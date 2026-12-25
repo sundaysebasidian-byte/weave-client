@@ -8,12 +8,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import io.weave.client.R
 import io.weave.client.domain.SkippedNodeNotice
+import io.weave.client.subscription.subscriptionNameOr
 import io.weave.client.subscription.SubscriptionImportCounts
 import io.weave.client.subscription.convert.SkipReason
 
 internal fun SkippedNodeNotice.text(resources: Resources): String = subscription.let { name ->
     if (name == null) resources.getString(R.string.skipped_connected, summary)
-    else resources.getString(R.string.skipped_imported, name, summary)
+    else resources.getString(R.string.skipped_imported, name.subscriptionNameOr(resources.getString(R.string.unnamed_subscription)), summary)
 }
 
 /** What an import left out and why; nothing when every node was usable. */

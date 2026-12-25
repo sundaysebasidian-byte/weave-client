@@ -1,5 +1,7 @@
 package io.weave.client.ui
 
+import androidx.compose.runtime.saveable.rememberSaveable
+
 import android.content.pm.PackageManager
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
@@ -101,10 +103,10 @@ internal fun NetworkProfilesEditor(
     commit: suspend (NetworkProfileStore.Snapshot, NetworkProfiles, NetworkChoices) -> NetworkProfileSaveReceipt,
     close: () -> Unit,
 ) {
-    var snapshot by remember { mutableStateOf<NetworkProfileStore.Snapshot?>(null) }
-    var choices by remember { mutableStateOf<NetworkChoices?>(null) }
-    var draft by remember { mutableStateOf(NetworkProfiles()) }
-    var url by remember { mutableStateOf("") }
+    var snapshot by rememberToolDraft { mutableStateOf<NetworkProfileStore.Snapshot?>(null) }
+    var choices by rememberToolDraft { mutableStateOf<NetworkChoices?>(null) }
+    var draft by rememberToolDraft { mutableStateOf(NetworkProfiles()) }
+    var url by rememberToolDraft { mutableStateOf("") }
     var failure by remember { mutableIntStateOf(0) }
     var saving by remember { mutableStateOf(false) }
     var needsReconnect by remember { mutableStateOf(false) }
@@ -112,6 +114,7 @@ internal fun NetworkProfilesEditor(
     val pager = rememberPagerState { 4 }
     val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) {
+        if (snapshot != null) return@LaunchedEffect
         try {
             val (loaded, options) = load()
             currentCoroutineContext().ensureActive()
@@ -299,7 +302,7 @@ private fun links(trusted: Boolean) = buildList {
 
 @Composable
 internal fun SceneSettings(base: NetworkPreferences, trusted: Boolean, profiles: NetworkProfiles, update: (NetworkProfiles) -> Unit) {
-    var key by remember { mutableStateOf(LinkClass.WIFI) }
+    var key by rememberSaveable { mutableStateOf(LinkClass.WIFI) }
     val scene = profiles.scenes[key]
     val owned = rememberAppOwnedCopy()
     val current = stringResource(R.string.net_current)
@@ -389,14 +392,14 @@ private fun RuleButton(
 
 @Composable
 internal fun AppExceptions(options: NetworkChoices, profiles: NetworkProfiles, update: (NetworkProfiles) -> Unit) {
-    var query by remember { mutableStateOf("") }
-    var app by remember { mutableStateOf<InstalledApp?>(null) }
-    var domain by remember { mutableStateOf("") }
-    var all by remember { mutableStateOf(false) }
-    var link by remember { mutableStateOf(LinkClass.ANY) }
-    var target by remember { mutableStateOf(DestinationAction.DEFAULT) }
-    var group by remember { mutableStateOf(options.groups.firstOrNull()?.id) }
-    var mins by remember { mutableIntStateOf(0) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var app by rememberToolDraft { mutableStateOf<InstalledApp?>(null) }
+    var domain by rememberToolDraft { mutableStateOf("") }
+    var all by rememberSaveable { mutableStateOf(false) }
+    var link by rememberSaveable { mutableStateOf(LinkClass.ANY) }
+    var target by rememberSaveable { mutableStateOf(DestinationAction.DEFAULT) }
+    var group by rememberSaveable { mutableStateOf(options.groups.firstOrNull()?.id) }
+    var mins by rememberSaveable { mutableIntStateOf(0) }
     val names = remember(options) { options.apps.associate { it.packageName to it.label } }
     val actions = mapOf(
         DestinationAction.DEFAULT to stringResource(R.string.net_auto),
@@ -491,10 +494,10 @@ private fun DomainField(domain: String, host: String?, change: (String) -> Unit)
 
 @Composable
 internal fun ResolverRules(profiles: NetworkProfiles, update: (NetworkProfiles) -> Unit) {
-    var domain by remember { mutableStateOf("") }
-    var real by remember { mutableStateOf(false) }
-    var selected by remember { mutableStateOf<DnsProfile?>(null) }
-    var servers by remember { mutableStateOf("") }
+    var domain by rememberToolDraft { mutableStateOf("") }
+    var real by rememberSaveable { mutableStateOf(false) }
+    var selected by rememberSaveable { mutableStateOf<DnsProfile?>(null) }
+    var servers by rememberToolDraft { mutableStateOf("") }
     val current = stringResource(R.string.net_current)
     val owned = rememberAppOwnedCopy()
     val host = remember(domain) { domainSuffixOrNull(domain) }
@@ -506,13 +509,15 @@ internal fun ResolverRules(profiles: NetworkProfiles, update: (NetworkProfiles) 
     val addresses = remember(servers) { DnsOverride.normalizedServers(servers) }
     if (custom) {
         val invalid = servers.isNotBlank() && addresses == null
-        OutlinedTextField(servers, { servers = it.take(MihomoFeatureCompiler.MAX_CUSTOM_DNS_INPUT) },
-            Modifier.fillMaxWidth().testTag("dns-rule-servers"), maxLines = 6, isError = invalid,
-            supportingText = if (invalid) {
-                { Text(stringResource(R.string.net_dns_servers_invalid), translate = false) }
-            } else null,
-            label = { Text(stringResource(R.string.net_dns_servers), translate = false) },
-            placeholder = { Text("https://dns.example.org/dns-query", translate = false) })
+        PrivateInput {
+            OutlinedTextField(servers, { servers = it.take(MihomoFeatureCompiler.MAX_CUSTOM_DNS_INPUT) },
+                Modifier.fillMaxWidth().testTag("dns-rule-servers"), maxLines = 6, isError = invalid,
+                supportingText = if (invalid) {
+                    { Text(stringResource(R.string.net_dns_servers_invalid), translate = false) }
+                } else null,
+                label = { Text(stringResource(R.string.net_dns_servers), translate = false) },
+                placeholder = { Text("https://dns.example.org/dns-query", translate = false) })
+        }
     }
     val existing = profiles.dns.indexOfFirst { it.domain == host }
     RuleButton("dns-rule-apply", host != null && (real || selected != null) && (!custom || addresses != null), existing >= 0,
@@ -532,11 +537,13 @@ internal fun ResolverRules(profiles: NetworkProfiles, update: (NetworkProfiles) 
 private fun ProbeSettings(
     profiles: NetworkProfiles, update: (NetworkProfiles) -> Unit, url: String, validUrl: Boolean, setUrl: (String) -> Unit,
 ) {
-    OutlinedTextField(url, setUrl, Modifier.fillMaxWidth(), singleLine = true, isError = !validUrl,
-        supportingText = if (!validUrl) {
-            { Text(stringResource(R.string.net_invalid_url), translate = false) }
-        } else null,
-        label = { Text(stringResource(R.string.net_url), translate = false) })
+    PrivateInput {
+        OutlinedTextField(url, setUrl, Modifier.fillMaxWidth(), singleLine = true, isError = !validUrl,
+            supportingText = if (!validUrl) {
+                { Text(stringResource(R.string.net_invalid_url), translate = false) }
+            } else null,
+            label = { Text(stringResource(R.string.net_url), translate = false) })
+    }
     Text(stringResource(R.string.net_hysteresis), translate = false)
     ChoiceChips(listOf(30, 80, 150, 300), profiles.tolerance, { "$it ms" }) { update(profiles.copy(tolerance = it)) }
     ControlSwitch(stringResource(R.string.net_quiet), profiles.quietHours) {

@@ -19,6 +19,8 @@
     <string name="vpn_shortcut_confirmation">请在 Weave 内确认快捷操作，再更改 VPN 连接。</string>
     <string name="shortcut_import_short">导入</string>
     <string name="shortcut_import_long">导入订阅</string>
+    <string name="unnamed_subscription">未命名订阅</string>
+    <string name="network_settings_unavailable">无法打开网络设置</string>
     <string name="update_applied_title">「%1$s」已更新</string>
     <string name="update_applied_body">新增 %1$d · 移除 %2$d · 保留 %3$d</string>
     <string name="update_review_title">「%1$s」需要预览</string>

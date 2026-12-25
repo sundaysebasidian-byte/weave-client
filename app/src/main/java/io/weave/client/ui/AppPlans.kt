@@ -1,5 +1,8 @@
 package io.weave.client.ui
 
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.*
@@ -19,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import io.weave.client.R
+import io.weave.client.subscription.subscriptionNameOr
 import io.weave.client.domain.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -99,8 +103,13 @@ internal fun MutableList<RouteTarget>.appendAppPlanFixedExits(
 @Composable
 internal fun AppPlans(viewModel: AppViewModel, close: () -> Unit) {
     val context = LocalContext.current
-    val epoch = remember { viewModel.groupProfileEpoch.value }
-    val base = remember { viewModel.routes.value }
+    val currentEpoch by viewModel.groupProfileEpoch.collectAsStateWithLifecycle()
+    if (currentEpoch == null) {
+        PowerSheet(R.string.power_plans, close, error = true) {}
+        return
+    }
+    val epoch = rememberSaveable { requireNotNull(currentEpoch) }
+    val base = rememberToolDraft { viewModel.routes.value }
     val subscriptions = remember { viewModel.subscriptions.value.filter { it.hasRuntimePayload } }
     val exits = remember {
         buildList {
@@ -115,7 +124,7 @@ internal fun AppPlans(viewModel: AppViewModel, close: () -> Unit) {
     }
     var missing by remember { mutableStateOf(emptySet<String>()) }
     var apps by remember { mutableStateOf<List<InstalledApp>?>(null) }
-    var failed by remember { mutableStateOf(epoch == null) }
+    var failed by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) {
@@ -126,8 +135,9 @@ internal fun AppPlans(viewModel: AppViewModel, close: () -> Unit) {
             }
         }.onFailure { failed = true }.onSuccess { (rows, absent) -> apps = rows; missing = absent }
     }
-    if (apps == null || epoch == null) {
-        PowerSheet(R.string.power_plans, close, error = failed) { if (!failed) item { LinearProgressIndicator() } }
+    if (apps == null || epoch != currentEpoch) {
+        val error = failed || epoch != currentEpoch
+        PowerSheet(R.string.power_plans, close, error = error) { if (!error) item { LinearProgressIndicator() } }
         return
     }
     AppPlanEditor(base, apps.orEmpty(), exits, saving, failed, close, missing) { changes ->
@@ -146,18 +156,18 @@ internal fun AppPlanEditor(
 ) {
     val old = remember(base) { base.associateBy { it.packageName } }
     val installed = remember(apps) { apps.associateBy { it.packageName } }
-    var mode by remember { mutableStateOf(PlanMode.APPS) }
-    var raw by remember(mode) { mutableStateOf("") }
-    var target by remember(mode) { mutableStateOf<RouteTarget?>(null) }
-    var source by remember(mode) { mutableStateOf<RouteTarget?>(null) }
+    var mode by rememberSaveable { mutableStateOf(PlanMode.APPS) }
+    var raw by rememberToolDraft(mode) { mutableStateOf("") }
+    var target by rememberToolDraft(mode) { mutableStateOf<RouteTarget?>(null) }
+    var source by rememberToolDraft(mode) { mutableStateOf<RouteTarget?>(null) }
     val sources = remember(base) { base.map { it.target }.distinctBy { it.copy(label = "") } }
     val transfer = remember(mode, raw, exits) {
         if (mode == PlanMode.SHARE) runCatching { decodePlan(raw, exits) }.getOrNull() else null
     }
-    var categories by remember(mode) { mutableStateOf(emptySet<Int>()) }
+    var categories by rememberToolDraft(mode) { mutableStateOf(emptySet<Int>()) }
     var overwrite by remember(mode) { mutableStateOf(false) }
-    var picked by remember(mode) { mutableStateOf(emptySet<String>()) }
-    var query by remember(mode) { mutableStateOf("") }
+    var picked by rememberToolDraft(mode) { mutableStateOf(emptySet<String>()) }
+    var query by rememberSaveable(mode) { mutableStateOf("") }
     val found = remember(apps, query) {
         apps.filter { query.isBlank() || it.label.contains(query.trim(), true) || it.packageName.contains(query.trim(), true) }.chunked(APPS_ABREAST)
     }
@@ -201,10 +211,14 @@ internal fun AppPlanEditor(
     val limit = AppPickerFilter.MAX_BATCH_SIZE
     val direct = stringResource(R.string.net_direct)
     val block = stringResource(R.string.library_block)
+    val unnamed = subscriptionDisplayName("")
     fun label(t: RouteTarget) = when (t.kind) {
         RouteKind.DIRECT -> direct
         RouteKind.BLOCK -> block
-        else -> "${t.kind} · ${t.label} · ${(t.groupId ?: t.subscriptionId).orEmpty().takeLast(6)}"
+        else -> {
+            val name = if (t.kind == RouteKind.AUTO) t.label.subscriptionNameOr(unnamed) else t.label
+            "${t.kind} · $name · ${(t.groupId ?: t.subscriptionId).orEmpty().takeLast(6)}"
+        }
     }
     PowerSheet(R.string.power_plans, close, saving, failed,
         apply = if (count in 1..limit && (target != null || transfer?.containsValue(null) != true)) ({ save(candidates - excluded) }) else null,

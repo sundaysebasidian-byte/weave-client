@@ -104,19 +104,20 @@ internal fun SubscriptionManagerDialog(
 ) {
     val editor = state.editor
     val copy = rememberAppOwnedCopy()
+    val displayName = subscriptionDisplayName(subscription.name)
     val committedName = editor?.name ?: subscription.name
     val list = androidx.compose.runtime.key(subscription.id) { rememberLazyListState() }
-    var editCadence by remember(subscription.id) { mutableStateOf(false) }
-    var editCheckpoint by remember(subscription.id) { mutableStateOf(false) }
-    var menu by remember(subscription.id) { mutableStateOf(false) }
-    var panel by remember(subscription.id) { mutableStateOf<DetailPanel?>(null) }
+    var editCadence by rememberSaveable(subscription.id) { mutableStateOf(false) }
+    var editCheckpoint by rememberSaveable(subscription.id) { mutableStateOf(false) }
+    var menu by rememberSaveable(subscription.id) { mutableStateOf(false) }
+    var panel by rememberSaveable(subscription.id) { mutableStateOf<DetailPanel?>(null) }
     var chosenNode by remember(subscription.id) { mutableStateOf<ProxyNode?>(null) }
     var historyNode by remember(subscription.id) { mutableStateOf<ProxyNode?>(null) }
-    var name by remember(subscription.id, committedName) { mutableStateOf(committedName) }
+    var name by rememberSaveable(subscription.id, committedName) { mutableStateOf(committedName) }
     // Renaming or refreshing details can advance the editor revision without touching the source.
     // Keep the draft only while this provider and its committed source are still the same.
     val committedUrl = editor?.sourceUrl.orEmpty()
-    var sourceUrl by remember(subscription.id, editor?.sourceKind, committedUrl) { mutableStateOf(committedUrl) }
+    var sourceUrl by rememberToolDraft(subscription.id, editor?.sourceKind, committedUrl) { mutableStateOf(committedUrl) }
     var revealSourceUrl by remember(subscription.id, editor?.sourceKind, committedUrl) { mutableStateOf(false) }
     var nodeQuery by rememberSaveable(subscription.id) { mutableStateOf("") }
     var confirmingDelete by remember(subscription.id) { mutableStateOf(false) }
@@ -174,7 +175,7 @@ internal fun SubscriptionManagerDialog(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "将永久删除「${subscription.name}」、加密订阅地址和 ${subscription.nodeCount} 个节点。",
+                        "将永久删除「$displayName」、加密订阅地址和 ${subscription.nodeCount} 个节点。",
                     )
                     if (affectedRouteCount > 0) {
                         Text(
@@ -214,7 +215,7 @@ internal fun SubscriptionManagerDialog(
 
     val ready = !state.loading && !nodesPending
     WeaveToolScreen(
-        title = subscription.name,
+        title = displayName,
         translateTitle = false,
         onDismiss = onDismiss,
         secure = true,
@@ -429,6 +430,7 @@ internal fun SubscriptionManagerDialog(
                 text = {
                     OutlinedTextField(
                         value = name, onValueChange = { name = LocalSubscriptionNameLimit.truncate(it) }, singleLine = true,
+                        placeholder = { Text("未命名订阅") },
                         enabled = !state.running, modifier = Modifier.fillMaxWidth().testTag("subscription-name"),
                     )
                 },
@@ -446,55 +448,57 @@ internal fun SubscriptionManagerDialog(
                 title = { Text(stringResource(R.string.subscription_address), translate = false) },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = sourceUrl,
-                            onValueChange = { sourceUrl = it.take(4096) },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
-                            supportingText = if (hasWideLinkPunctuation(sourceUrl)) {
-                                { Text("链接中有全角符号，请检查冒号、斜杠等是否为半角。") }
-                            } else null,
-                            label = {
-                                Text(
-                                    if (editor?.sourceKind ==
-                                        io.weave.client.domain.SubscriptionSourceKind.REMOTE
-                                    ) {
-                                        "HTTPS 订阅地址"
-                                    } else {
-                                        "改为 HTTPS 订阅地址（可选）"
-                                    },
-                                )
-                            },
-                            singleLine = true,
-                            enabled = !state.running,
-                            visualTransformation = if (revealSourceUrl) {
-                                VisualTransformation.None
-                            } else {
-                                PasswordVisualTransformation()
-                            },
-                            trailingIcon = if (sourceUrl.isNotEmpty()) {
-                                {
-                                    IconButton(
-                                        onClick = { revealSourceUrl = !revealSourceUrl },
-                                    ) {
-                                        Icon(
-                                            if (revealSourceUrl) {
-                                                WeaveIcons.EyeOff
-                                            } else {
-                                                WeaveIcons.Eye
-                                            },
-                                            contentDescription = if (revealSourceUrl) {
-                                                localizedContentDescription("隐藏订阅地址")
-                                            } else {
-                                                localizedContentDescription("显示订阅地址")
-                                            },
-                                        )
+                        PrivateInput {
+                            OutlinedTextField(
+                                value = sourceUrl,
+                                onValueChange = { sourceUrl = it.take(4096) },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
+                                supportingText = if (hasWideLinkPunctuation(sourceUrl)) {
+                                    { Text("链接中有全角符号，请检查冒号、斜杠等是否为半角。") }
+                                } else null,
+                                label = {
+                                    Text(
+                                        if (editor?.sourceKind ==
+                                            io.weave.client.domain.SubscriptionSourceKind.REMOTE
+                                        ) {
+                                            "HTTPS 订阅地址"
+                                        } else {
+                                            "改为 HTTPS 订阅地址（可选）"
+                                        },
+                                    )
+                                },
+                                singleLine = true,
+                                enabled = !state.running,
+                                visualTransformation = if (revealSourceUrl) {
+                                    VisualTransformation.None
+                                } else {
+                                    PasswordVisualTransformation()
+                                },
+                                trailingIcon = if (sourceUrl.isNotEmpty()) {
+                                    {
+                                        IconButton(
+                                            onClick = { revealSourceUrl = !revealSourceUrl },
+                                        ) {
+                                            Icon(
+                                                if (revealSourceUrl) {
+                                                    WeaveIcons.EyeOff
+                                                } else {
+                                                    WeaveIcons.Eye
+                                                },
+                                                contentDescription = if (revealSourceUrl) {
+                                                    localizedContentDescription("隐藏订阅地址")
+                                                } else {
+                                                    localizedContentDescription("显示订阅地址")
+                                                },
+                                            )
+                                        }
                                     }
-                                }
-                            } else {
-                                null
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
+                                } else {
+                                    null
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
                         TextButton(
                             modifier = Modifier.flushStart(),
                             onClick = {

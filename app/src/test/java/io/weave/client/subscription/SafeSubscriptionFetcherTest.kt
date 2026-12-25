@@ -93,6 +93,28 @@ class SafeSubscriptionFetcherTest {
         }
     }
 
+    @Test fun routerDnsOnRedirectAndProviderKeepsTheHostnameAndPinnedAnswer() = runBlocking<Unit> {
+        val sockets = RecordingSockets()
+        val names = mutableListOf<String>()
+        val client = OkHttpClient.Builder().socketFactory(sockets).retryOnConnectionFailure(false)
+            .addInterceptor { chain ->
+                val request = chain.request()
+                if (request.url.host == "example.com") response(request, 302, "", "https://redirect.example.com/sub")
+                else chain.proceed(request)
+            }.build()
+        val dns = SubscriptionDNSResolver({ false }, { error("Unexpected core lookup") }) {
+            names += it
+            arrayOf(InetAddress.getByName("198.19.0.2"))
+        }
+        val fetcher = SafeSubscriptionFetcher(resolver = dns::resolve, client = client)
+        assertThrowsSuspending(SubscriptionImportException::class.java) { fetcher.fetch("https://example.com/sub") }
+        assertThrowsSuspending(SubscriptionImportException::class.java) {
+            fetcher.fetch("https://provider.example.com/nodes", adaptMainSubscription = false)
+        }
+        assertEquals(listOf("redirect.example.com", "provider.example.com"), names)
+        assertEquals(listOf("198.19.0.2", "198.19.0.2"), sockets.attempts.map { it.address.hostAddress })
+    }
+
     private fun response(request: Request, status: Int, text: String, location: String? = null): Response =
         response(request, status, text.toResponseBody(), location)
 
@@ -100,12 +122,16 @@ class SafeSubscriptionFetcherTest {
         Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(status).message("fixture").body(body)
             .apply { location?.let { header("Location", it) } }.build()
 
-    private class RecordingSockets : SocketFactory() {
+    internal class RecordingSockets(private val routerPort: Int? = null) : SocketFactory() {
         val attempts = mutableListOf<InetSocketAddress>()
         override fun createSocket(): Socket = object : Socket() {
             override fun connect(endpoint: SocketAddress, timeout: Int) {
-                synchronized(attempts) { attempts += endpoint as InetSocketAddress }
-                throw IOException("Offline fixture refuses before connecting")
+                val target = endpoint as InetSocketAddress
+                synchronized(attempts) { attempts += target }
+                if (routerPort == null) throw IOException("Offline fixture refuses before connecting")
+                // Only the fixture router may forward a synthetic answer to the loopback listener.
+                check(target.port == routerPort && target.address.hostAddress == "198.18.0.1")
+                super.connect(InetSocketAddress("127.0.0.1", routerPort), timeout)
             }
         }
         override fun createSocket(host: String, port: Int): Socket = error("Unexpected resolving socket")

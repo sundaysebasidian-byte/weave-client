@@ -1,5 +1,7 @@
 package io.weave.client.ui
 
+import androidx.compose.runtime.saveable.rememberSaveable
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -38,12 +40,12 @@ internal fun ExactNodeReviewDialog(close: () -> Unit) {
     var reading by remember { mutableStateOf(true) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
-    var query by remember { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf("") }
     var receipt by remember { mutableStateOf<TagReceipt?>(null) }
     var group by remember { mutableStateOf<List<ExactNodeReview.Origin>?>(null) }
     var details by remember { mutableStateOf<List<ExactNodeReview.Origin>?>(null) }
     var bindings by remember { mutableStateOf<ExactNodeBindings?>(null) }
-    var draft by remember { mutableStateOf("") }
+    var draft by rememberToolDraft { mutableStateOf("") }
     var draftEdited by remember { mutableStateOf(false) }
 
     suspend fun reload() {
@@ -129,7 +131,7 @@ internal fun ExactNodeReviewDialog(close: () -> Unit) {
                 items(active) { origin ->
                     Column {
                         Text(origin.nodeLabel, translate = false, style = MaterialTheme.typography.titleSmall)
-                        Text(listOfNotNull(origin.sourceLabel, origin.identity?.label).joinToString(" · "),
+                        Text(listOfNotNull(subscriptionDisplayName(origin.sourceLabel), origin.identity?.label).joinToString(" · "),
                             translate = false, style = MaterialTheme.typography.bodySmall)
                     }
                 }
@@ -189,7 +191,7 @@ internal fun ExactBindingPreview(
             items(entries) { origin ->
                 Column {
                     Text(origin.nodeLabel, translate = false, style = MaterialTheme.typography.titleSmall)
-                    Text(origin.sourceLabel, translate = false, style = MaterialTheme.typography.bodySmall)
+                    Text(subscriptionDisplayName(origin.sourceLabel), translate = false, style = MaterialTheme.typography.bodySmall)
                     val flags = bindings?.forOrigin(origin)
                     val labels = buildList {
                         if (flags == null) add(stringResource(R.string.exact_bindings_unknown))

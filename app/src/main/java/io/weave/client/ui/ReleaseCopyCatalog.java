@@ -17,7 +17,7 @@ import java.util.Map;
 
 /** Admission for package-owned app-copy catalogs; loading does not choose or persist a locale. */
 final class ReleaseCopyCatalog {
-    static final int ROW_COUNT = 1576;
+    static final int ROW_COUNT = 1653;
     private ReleaseCopyCatalog() {}
 
     static String assetPath(String languageTag) {

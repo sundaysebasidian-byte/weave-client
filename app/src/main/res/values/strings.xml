@@ -20,6 +20,8 @@
     <string name="vpn_shortcut_confirmation">Confirm this shortcut in Weave to change the VPN connection.</string>
     <string name="shortcut_import_short">Import</string>
     <string name="shortcut_import_long">Import a subscription</string>
+    <string name="unnamed_subscription">Unnamed subscription</string>
+    <string name="network_settings_unavailable">Network settings unavailable</string>
     <string name="update_applied_title">%1$s updated</string>
     <string name="update_applied_body">%1$d added · %2$d removed · %3$d kept</string>
     <string name="update_review_title">%1$s needs review</string>

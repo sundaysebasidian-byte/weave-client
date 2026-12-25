@@ -124,3 +124,78 @@
 {"id":"安卓在更新 Weave 后仍拦着它的网络，请重启手机","en":"Android still blocks Weave's network access after the update; restart the phone"}
 {"id":"节点不通","en":"Node unreachable"}
 {"id":"还没有策略包","en":"No policy packs yet"}
+{"id":"订阅下载超时","en":"Subscription download timed out"}
+{"id":"无法连接订阅服务器","en":"Cannot connect to the subscription server"}
+{"id":"订阅服务器连接超时，请检查当前网络或暂时关闭其他 VPN 后重试","en":"Connection to the subscription server timed out. Check your network or temporarily disable other VPN apps and retry."}
+{"id":"无法连接订阅服务器，请检查当前网络或暂时关闭其他 VPN 后重试","en":"Cannot connect to the subscription server. Check your network or temporarily disable other VPN apps and retry."}
+{"id":"无法解析订阅服务器地址，请检查当前网络或节点","en":"Cannot resolve the subscription server. Check the network or node."}
+{"id":"订阅端口无效","en":"Invalid subscription port"}
+{"id":"订阅地址过长","en":"Subscription URL too long"}
+{"id":"订阅重定向地址无效","en":"Invalid subscription redirect URL"}
+{"id":"不是远程 HTTPS 订阅","en":"Not a remote HTTPS subscription"}
+{"id":"订阅预览已取消或替换","en":"Subscription preview canceled or replaced"}
+{"id":"订阅已变化，请重新打开","en":"Subscription changed. Reopen it."}
+{"id":"未能保存","en":"Could not save"}
+{"id":"无法确认 VPN 状态，已推迟订阅更新","en":"VPN status unknown. Subscription update postponed."}
+{"id":"订阅节点数量超过限制","en":"Too many nodes in the subscription"}
+{"id":"节点集合总大小超过限制","en":"Node collections exceed the total size limit"}
+{"id":"节点集合缺少 HTTPS 地址","en":"Node collection has no HTTPS URL"}
+{"id":"节点集合地址格式无效","en":"Invalid node collection URL"}
+{"id":"节点集合不能引用订阅自身","en":"A node collection cannot refer to its own subscription"}
+{"id":"节点列表格式无效","en":"Invalid node list format"}
+{"id":"节点字段格式无效","en":"Invalid node field format"}
+{"id":"节点集合未返回可用节点，原订阅已保留","en":"No usable nodes returned. Original subscription kept."}
+{"id":"节点索引无法完整读取","en":"Could not read the entire node index"}
+{"id":"节点地址格式无效，未导入任何节点","en":"Invalid node address. No nodes imported."}
+{"id":"仅支持 HTTPS 或内嵌节点集合，请导入完整节点文件","en":"Only HTTPS or embedded node collections are supported. Import the full node file."}
+{"id":"节点集合需要自定义请求头，请导入完整节点文件","en":"Custom headers required. Import the full node file."}
+{"id":"节点集合包含暂不支持的覆盖字段，请导入完整节点文件","en":"Unsupported node overrides. Import the full node file."}
+{"id":"节点集合带有导入过滤条件，请使用不含过滤条件的节点订阅","en":"This collection filters imports. Use a subscription without filters."}
+{"id":"Clash YAML 格式无效或超过安全解析限制","en":"Invalid Clash YAML or safe parsing limit exceeded"}
+{"id":"JSON 配置格式无效或超过安全解析限制","en":"Invalid JSON configuration or safe parsing limit exceeded"}
+{"id":"恢复点节点索引不完整","en":"Incomplete restore point node index"}
+{"id":"恢复点已变化，请重新预览","en":"Restore point changed. Preview again."}
+{"id":"已有恢复点无法读取","en":"Cannot read the saved restore point"}
+{"id":"恢复点写入失败","en":"Could not write restore point"}
+{"id":"恢复点内容已损坏","en":"Restore point data is corrupt"}
+{"id":"节点名称转义不完整","en":"Incomplete escape in node name"}
+{"id":"节点名称转义无效","en":"Invalid escape in node name"}
+{"id":"节点名称 Unicode 转义无效","en":"Invalid Unicode escape in node name"}
+{"id":"暂不支持带 plugin 参数的 Shadowsocks URI，请导入 Clash YAML","en":"Shadowsocks URIs with a plugin parameter are unsupported. Import Clash YAML."}
+{"id":"AnyTLS 节点缺少密码","en":"Missing AnyTLS node password"}
+{"id":"TUIC 节点缺少 UUID 或密码","en":"Missing TUIC node UUID or password"}
+{"id":"Tailscale 节点缺少 auth key","en":"Missing Tailscale node auth key"}
+{"id":"传输字段过大或不是有效 UTF-8","en":"Transfer field too large or invalid UTF-8"}
+{"id":"备份中的记录数超过上限","en":"Too many records in the backup"}
+{"id":"本地没网","en":"Offline"}
+{"id":"打开网络设置","en":"Open network settings"}
+{"id":"换节点","en":"Switch node"}
+{"id":"Mihomo 原生内核未初始化","en":"Mihomo core not initialized"}
+{"id":"订阅节点未成功载入：所选出口没有实际节点，已停止连接","en":"Nodes failed to load. The selected exit has no nodes, so the connection stopped."}
+{"id":"无法创建运行配置目录","en":"Cannot create runtime configuration folder"}
+{"id":"无法清理临时运行配置","en":"Cannot remove temporary runtime configuration"}
+{"id":"无法清理旧运行配置","en":"Cannot remove previous runtime configuration"}
+{"id":"应用分流未能保存","en":"Could not save app routing"}
+{"id":"局域网代理凭据无法解密","en":"Cannot decrypt LAN proxy credentials"}
+{"id":"版本必须高于已安装版本","en":"A newer version is required"}
+{"id":"签名密钥与已安装版本不符","en":"Signing key differs from the installed version"}
+{"id":"策略包已变化，请重新预览","en":"Policy pack changed. Preview again."}
+{"id":"备份不能更改已固定的策略包发布者或版本","en":"A backup cannot change a pinned policy pack publisher or version"}
+{"id":"服务分类数据不完整","en":"Incomplete service category data"}
+{"id":"下载测速端点未响应","en":"Download test server did not respond"}
+{"id":"下载测速响应已压缩","en":"Download test response was compressed"}
+{"id":"下载测速未收到数据","en":"Download test received no data"}
+{"id":"下载测速响应不完整","en":"Incomplete download test response"}
+{"id":"下载测速超时","en":"Download test timed out"}
+{"id":"无法替换 Geo 数据文件","en":"Cannot replace Geo data file"}
+{"id":"Mihomo 原生库复制不完整","en":"Incomplete copy of the Mihomo native library"}
+{"id":"无法替换文件","en":"Cannot replace file"}
+{"id":"指向的策略组已不存在，请重新选择","en":"Group no longer exists. Choose again."}
+{"id":"使用的策略组包含已删除的订阅","en":"Group contains a deleted subscription"}
+{"id":"使用的策略组包含已失效的节点","en":"Group contains an invalid node"}
+{"id":"预期 HTTP","en":"Expected HTTP"}
+{"id":"入口已响应，但地区可用性需复核","en":"Endpoint responded. Check regional availability."}
+{"id":"已响应重定向","en":"Redirect received"}
+{"id":"服务已响应（可能需要登录或地区权限）","en":"Service responded. Sign-in or regional access may be required."}
+{"id":"状态未知","en":"Unknown status"}
+{"id":"mieru 节点","en":"mieru node"}

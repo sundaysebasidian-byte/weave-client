@@ -787,7 +787,9 @@ private fun AppRouteRow(
             )
             Spacer(Modifier.width(5.dp))
             Text(
-                text = route.target.label,
+                text = if (route.target.kind == RouteKind.AUTO && route.target.subscriptionId != null) {
+                    subscriptionDisplayName(route.target.label)
+                } else route.target.label,
                 color = scheme.onSurfaceVariant,
                 fontSize = 12.sp,
                 maxLines = 1,

@@ -134,7 +134,7 @@ internal fun ExternalImportDialog(
         is ExternalImport.Document -> value.displayName.orEmpty()
         is ExternalImport.Inline -> ""
     }
-    var name by remember(value) { mutableStateOf(LocalSubscriptionNameLimit.truncate(suggested)) }
+    var name by rememberToolDraft(value) { mutableStateOf(LocalSubscriptionNameLimit.truncate(suggested)) }
     WeaveFormSheet(
         locked = running,
         onDismissRequest = { if (!running) onDismiss() },
@@ -159,13 +159,15 @@ internal fun ExternalImportDialog(
                         }
                     }
                 }
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = LocalSubscriptionNameLimit.truncate(it) },
-                    label = { Text("名称（可选）") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                PrivateInput {
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = LocalSubscriptionNameLimit.truncate(it) },
+                        label = { Text("名称（可选）") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
             }
         },
@@ -338,9 +340,9 @@ private fun ConnectedSessionScreen(
     var connections by remember { mutableStateOf<List<CoreConnection>>(emptyList()) }
     var totals by remember { mutableStateOf<Pair<Long, Long>?>(null) }
     var error by remember { mutableStateOf(false) }
-    // Persist intent only. Rows, labels and query text belong to this screen instance.
+    // A live filter can contain private hostnames. Keep it in memory with the session.
     var paused by rememberSaveable { mutableStateOf(false) }
-    var query by remember { mutableStateOf("") }
+    var query by rememberToolDraft { mutableStateOf("") }
     var criteria by remember { mutableStateOf(SocketOptions()) }
     var selectedUid by remember { mutableStateOf<Int?>(null) }
     var byApp by remember { mutableStateOf(false) }
@@ -524,21 +526,23 @@ private fun ConnectedSessionScreen(
         },
     ) {
         DiagnosticControls(reserveRows = true) {
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = boundedSearchInput(it, 100) },
-                label = { Text("按应用、域名或规则筛选") },
-                leadingIcon = { SocketTools(criteria) { criteria = it } },
-                trailingIcon = {
-                    if (query.isNotEmpty()) IconButton(onClick = { query = "" }) {
-                        Icon(Icons.Rounded.Close, localizedContentDescription("清除"))
-                    }
-                },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { keyboard?.hide() }),
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-            )
+            PrivateInput {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = boundedSearchInput(it, 100) },
+                    label = { Text("按应用、域名或规则筛选") },
+                    leadingIcon = { SocketTools(criteria) { criteria = it } },
+                    trailingIcon = {
+                        if (query.isNotEmpty()) IconButton(onClick = { query = "" }) {
+                            Icon(Icons.Rounded.Close, localizedContentDescription("清除"))
+                        }
+                    },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { keyboard?.hide() }),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                )
+            }
             FilterChip(
                 selected = byApp,
                 onClick = { if (selectedUid != null) selectedUid = null else byApp = !byApp },

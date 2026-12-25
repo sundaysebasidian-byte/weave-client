@@ -1,5 +1,7 @@
 package io.weave.client.ui
 
+import androidx.compose.runtime.saveable.rememberSaveable
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -79,14 +81,14 @@ internal fun RouteLensDialog(
     services: ServiceRoutes? = null,
 ) {
     // No app is assumed: the icons below choose one.
-    var packageName by remember { mutableStateOf("") }
-    var appName by remember { mutableStateOf("") }
-    var options by remember { mutableStateOf(false) }
-    var details by remember { mutableStateOf(false) }
-    var domain by remember { mutableStateOf("example.com") }
-    var ip by remember { mutableStateOf("") }
-    var port by remember { mutableStateOf("443") }
-    var protocol by remember { mutableStateOf(RouteLensTransport.TCP) }
+    var packageName by rememberSaveable { mutableStateOf("") }
+    var appName by rememberSaveable { mutableStateOf("") }
+    var options by rememberSaveable { mutableStateOf(false) }
+    var details by rememberSaveable { mutableStateOf(false) }
+    var domain by rememberSaveable { mutableStateOf("example.com") }
+    var ip by rememberSaveable { mutableStateOf("") }
+    var port by rememberSaveable { mutableStateOf("443") }
+    var protocol by rememberSaveable { mutableStateOf(RouteLensTransport.TCP) }
     // An explanation belongs to one query and one version of the rules being explained.
     var submission by remember(packageName, appName, domain, ip, port, protocol, routes, mode, defaultTarget, preferences, localRules, usableGroups, services) {
         mutableStateOf<RouteLensSubmission?>(null)
@@ -95,7 +97,7 @@ internal fun RouteLensDialog(
     val result = (submission as? RouteLensSubmission.Explained)?.result
 
     val listState = rememberLazyListState()
-    var showLive by remember { mutableStateOf(false) }
+    var showLive by rememberSaveable { mutableStateOf(false) }
     // Run after composition, not while the previous list is still being measured. A repeat
     // submission of identical data also needs to reveal the answer.
     var reveal by remember { mutableIntStateOf(0) }

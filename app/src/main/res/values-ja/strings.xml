@@ -19,6 +19,8 @@
     <string name="vpn_shortcut_confirmation">VPN 接続を変更するには、Weave でこのショートカットを確認してください。</string>
     <string name="shortcut_import_short">インポート</string>
     <string name="shortcut_import_long">購読をインポート</string>
+    <string name="unnamed_subscription">名前のない購読</string>
+    <string name="network_settings_unavailable">ネットワーク設定を開けません</string>
     <string name="update_applied_title">「%1$s」を更新しました</string>
     <string name="update_applied_body">追加 %1$d · 削除 %2$d · 維持 %3$d</string>
     <string name="update_review_title">「%1$s」の確認が必要です</string>

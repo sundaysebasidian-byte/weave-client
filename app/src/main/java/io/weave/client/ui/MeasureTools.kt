@@ -1,5 +1,7 @@
 package io.weave.client.ui
 
+import androidx.compose.runtime.saveable.rememberSaveable
+
 import android.text.format.DateFormat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -61,8 +63,8 @@ private class Compared(val line: MeasureLine, val report: LatencyReport? = null,
 @Composable
 internal fun CompareScreen(source: MeasureSource, nodes: List<ProxyNode>, onDismiss: () -> Unit) {
     val run = rememberMeasureRun()
-    var lines by remember { mutableStateOf(listOf(MeasureLine.DIRECT)) }
-    var address by remember { mutableStateOf(MeasureEndpoints.LATENCY_HOST) }
+    var lines by rememberToolDraft { mutableStateOf(listOf(MeasureLine.DIRECT)) }
+    var address by rememberToolDraft { mutableStateOf(MeasureEndpoints.LATENCY_HOST) }
     var rows by remember { mutableStateOf<List<Compared>>(emptyList()) }
     // Plain HTTP cannot tell a proxy that answers early from the site itself.
     val target = remember(address) { DiagnosisTarget.parse(address)?.takeIf { it.port != 80 } }
@@ -139,11 +141,11 @@ internal fun SpeedScreen(source: MeasureSource, nodes: List<ProxyNode>, onDismis
     val context = LocalContext.current
     val servers = remember(context) { MeasureServerStore(context.applicationContext) }
     val run = rememberMeasureRun()
-    var line by remember { mutableStateOf(MeasureLine.RULES) }
-    var megabytes by remember { mutableStateOf(SPEED_LIMITS.first()) }
-    var custom by remember { mutableStateOf(servers.customSpeed) }
-    var downloadUrl by remember { mutableStateOf(servers[MeasureServerStore.Key.DOWNLOAD]) }
-    var uploadUrl by remember { mutableStateOf(servers[MeasureServerStore.Key.UPLOAD]) }
+    var line by rememberToolDraft { mutableStateOf(MeasureLine.RULES) }
+    var megabytes by rememberSaveable { mutableStateOf(SPEED_LIMITS.first()) }
+    var custom by rememberSaveable { mutableStateOf(servers.customSpeed) }
+    var downloadUrl by rememberToolDraft { mutableStateOf(servers[MeasureServerStore.Key.DOWNLOAD]) }
+    var uploadUrl by rememberToolDraft { mutableStateOf(servers[MeasureServerStore.Key.UPLOAD]) }
     var download by remember { mutableStateOf<SpeedOutcome?>(null) }
     var upload by remember { mutableStateOf<SpeedOutcome?>(null) }
     fun reset() { download = null; upload = null; run.clear() }
@@ -228,9 +230,9 @@ internal fun UdpScreen(source: MeasureSource, nodes: List<ProxyNode>, onDismiss:
     val context = LocalContext.current
     val servers = remember(context) { MeasureServerStore(context.applicationContext) }
     val run = rememberMeasureRun()
-    var line by remember { mutableStateOf(MeasureLine.DIRECT) }
-    var custom by remember { mutableStateOf(servers.customStun) }
-    var address by remember { mutableStateOf(servers[MeasureServerStore.Key.STUN]) }
+    var line by rememberToolDraft { mutableStateOf(MeasureLine.DIRECT) }
+    var custom by rememberSaveable { mutableStateOf(servers.customStun) }
+    var address by rememberToolDraft { mutableStateOf(servers[MeasureServerStore.Key.STUN]) }
     var result by remember { mutableStateOf<UdpReport?>(null) }
     fun reset() { result = null; run.clear() }
     val stun = if (custom) listOfNotNull(MeasureEndpoints.stunServer(address)) else MeasureEndpoints.STUN
@@ -295,8 +297,8 @@ private fun UdpResult(result: UdpReport) {
 @Composable
 internal fun TlsScreen(source: MeasureSource, nodes: List<ProxyNode>, onDismiss: () -> Unit) {
     val run = rememberMeasureRun()
-    var line by remember { mutableStateOf(MeasureLine.RULES) }
-    var address by remember { mutableStateOf("") }
+    var line by rememberToolDraft { mutableStateOf(MeasureLine.RULES) }
+    var address by rememberToolDraft { mutableStateOf("") }
     var result by remember { mutableStateOf<TlsReport?>(null) }
     val target = remember(address) { DiagnosisTarget.parse(address) }
     fun reset() { result = null; run.clear() }
@@ -395,7 +397,7 @@ internal fun PathScreen(source: MeasureSource, nodes: List<ProxyNode>, onDismiss
     val run = rememberMeasureRun()
     var node by remember { mutableStateOf<MeasureLine?>(null) }
     var picking by remember { mutableStateOf(false) }
-    var address by remember { mutableStateOf("") }
+    var address by rememberToolDraft { mutableStateOf("") }
     var trace by remember { mutableStateOf<TraceReport?>(null) }
     var mtu by remember { mutableStateOf<MtuReport?>(null) }
     val target = remember(address) { DiagnosisTarget.parse(address) }

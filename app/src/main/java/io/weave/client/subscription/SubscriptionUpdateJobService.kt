@@ -197,10 +197,16 @@ internal class SubscriptionAutoUpdater(private val context: Context) {
             currentCoroutineContext().ensureActive()
             deliverSourceAlerts()
         }
+        // Replacing a periodic job can stop its current run. Finish all alerts and detach
+        // from the VPN before applying any interval changes from the downloaded metadata.
+        if (!SubscriptionUpdateScheduler.sync(context)) {
+            Log.w("WeaveSubscriptionJob", "Could not update the subscription schedule")
+        }
     }
 
     private suspend fun refreshDue(due: List<io.weave.client.domain.Subscription>, attempt: Int) {
 
+        val unnamed = context.getString(R.string.unnamed_subscription)
         var failed = 0
         var applied = false
         try {
@@ -220,7 +226,7 @@ internal class SubscriptionAutoUpdater(private val context: Context) {
                         if (outcome.diff.added > 0 || outcome.diff.removed > 0) {
                             notify(
                                 subscription.id.hashCode(),
-                                context.getString(R.string.update_applied_title, outcome.name),
+                                context.getString(R.string.update_applied_title, outcome.name.subscriptionNameOr(unnamed)),
                                 context.getString(
                                     R.string.update_applied_body,
                                     outcome.diff.added,
@@ -232,7 +238,7 @@ internal class SubscriptionAutoUpdater(private val context: Context) {
                     }
                     is AutoRefreshOutcome.NeedsReview -> notify(
                         subscription.id.hashCode(),
-                        context.getString(R.string.update_review_title, outcome.name),
+                        context.getString(R.string.update_review_title, outcome.name.subscriptionNameOr(unnamed)),
                         context.getString(R.string.update_review_body),
                     )
                     null -> Unit

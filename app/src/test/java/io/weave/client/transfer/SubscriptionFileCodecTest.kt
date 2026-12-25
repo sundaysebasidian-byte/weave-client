@@ -22,6 +22,15 @@ class SubscriptionFileCodecTest {
         assertThrows(IllegalArgumentException::class.java) { decrypt(data.replaceRange(16382, 16384, "==")) }
     }
 
+    @Test fun unnamedSubscriptionRoundTripsAndMatchesTheLegacyDefault() {
+        val empty = fixture.copy(name = "")
+        val encoded = SubscriptionFileCodec.encrypt(listOf(empty), password)
+        assertEquals(listOf(empty), SubscriptionFileCodec.decrypt(encoded, password))
+        assertThrows(IllegalArgumentException::class.java) {
+            SubscriptionFileCodec.encrypt(listOf(empty, fixture.copy(id = otherId, name = "未命名订阅")), password)
+        }
+    }
+
     @Test fun sameNameLocalImportsAreDistinctById() {
         val first = fixture.copy(source = "local://user-selected-file")
         val second = first.copy(id = otherId, payload = first.payload.replace("1080", "1081"))

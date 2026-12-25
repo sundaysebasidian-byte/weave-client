@@ -23,7 +23,8 @@ class NodeAlertPolicyTest {
         listOf(failing("n", failed = 2), failing("n", hosts = 1), failing("n", at = now - 120_001)).forEach {
             assertEquals(ExitSignal.UNANSWERED, exitSignal(listOf(it), "n", now))
         }
-        assertEquals("the phone is offline", ExitSignal.UNANSWERED, exitSignal(listOf(failing("n"), failing("DIRECT")), "n", now))
+        assertEquals(ExitSignal.SILENT, exitSignal(listOf(failing("n"), failing("DIRECT", now - 120_001)), "n", now))
+        assertEquals("the phone is offline", ExitSignal.NETWORK_DOWN, exitSignal(listOf(failing("n"), failing("DIRECT")), "n", now))
     }
 
     @Test fun aBrokenNetworkBlamesNoNode() {

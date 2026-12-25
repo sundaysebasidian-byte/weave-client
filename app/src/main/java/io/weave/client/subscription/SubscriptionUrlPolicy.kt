@@ -25,6 +25,8 @@ internal fun escapedSubscriptionUrl(raw: String): String {
 
 private const val UNESCAPED = " \"<>\\^`{|}"
 
+private val NUMERIC_COMPONENT = Regex("(?:[0-9]+|0x[0-9a-f]+)")
+
 class SubscriptionUrlPolicy(
     private val allowPrivateNetwork: Boolean = false,
 ) {
@@ -62,13 +64,21 @@ class SubscriptionUrlPolicy(
         uri: URI,
         resolver: (String) -> Array<InetAddress> = InetAddress::getAllByName,
     ): Array<InetAddress> {
-        val host = requireNotNull(uri.host) { "订阅地址缺少有效主机名" }
+        val host = uri.host ?: throw SubscriptionImportException("订阅地址缺少有效主机名")
         val addresses = runCatching { resolver(host) }
             .getOrElse { throw SubscriptionImportException("无法解析订阅服务器地址") }
         if (addresses.isEmpty()) {
             throw SubscriptionImportException("无法解析订阅服务器地址")
         }
-        if (addresses.size > 32 || (!allowPrivateNetwork && addresses.any { !PublicSubscriptionAddress.isPublic(it) })) {
+        // Routers may synthesize A records alongside public AAAA answers. Reject the whole
+        // answer set on any other non-public address. Keep the original name for TLS and SNI.
+        val name = host.lowercase().trimEnd('.')
+        val allowFakeIp = uri.scheme.equals("https", ignoreCase = true) &&
+            '.' in name && ':' !in name && !isLocalOrPrivateLiteral(name) &&
+            name.split('.').any { !NUMERIC_COMPONENT.matches(it) }
+        if (addresses.size > 32 || (!allowPrivateNetwork && addresses.any {
+                !PublicSubscriptionAddress.isPublic(it) && !(allowFakeIp && PublicSubscriptionAddress.isFakeIp(it))
+            })) {
             throw SubscriptionImportException("订阅服务器解析到了本机或私有网络地址")
         }
         return addresses.copyOf()

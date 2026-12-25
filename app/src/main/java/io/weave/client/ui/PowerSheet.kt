@@ -96,11 +96,13 @@ internal fun DocumentInput(text: String, hint: String, update: (String) -> Unit)
             } finally { reading = false }
         }
     }
-    OutlinedTextField(
-        value = text, onValueChange = { failed = it.length > MAX_TOOL_INPUT; update(if (failed) "" else it) },
-        enabled = !reading, isError = failed, modifier = Modifier.fillMaxWidth().testTag("power-input"),
-        minLines = 2, maxLines = 5, placeholder = { Text(hint, translate = false) },
-    )
+    PrivateInput {
+        OutlinedTextField(
+            value = text, onValueChange = { failed = it.length > MAX_TOOL_INPUT; update(if (failed) "" else it) },
+            enabled = !reading, isError = failed, modifier = Modifier.fillMaxWidth().testTag("power-input"),
+            minLines = 2, maxLines = 5, placeholder = { Text(hint, translate = false) },
+        )
+    }
     Row {
         PowerButton(R.string.power_file, "power-file", !reading) {
             failed = runCatching { picker.launch(arrayOf("*/*")) }.isFailure

@@ -22,8 +22,8 @@ import kotlinx.coroutines.withContext
 internal fun ExpertRoutingYamlDialog(close: () -> Unit) {
     val copy = rememberAppOwnedCopy()
     val scope = rememberCoroutineScope()
-    var base by remember { mutableStateOf("") }
-    var draft by remember { mutableStateOf("") }
+    var base by rememberToolDraft { mutableStateOf("") }
+    var draft by rememberToolDraft { mutableStateOf("") }
     var review by remember { mutableStateOf<ExpertRoutingYaml.Review?>(null) }
     var validated by remember { mutableStateOf(false) }
     var issue by remember { mutableStateOf<ExpertRoutingYaml.Issue?>(null) }
@@ -57,10 +57,14 @@ internal fun ExpertRoutingYamlDialog(close: () -> Unit) {
                     Text("草稿符合此处支持的格式。")
                 } else {
                     val mono = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
-                    OutlinedTextField(base, { edit(it, true) }, Modifier.fillMaxWidth(), enabled = !busy,
-                        label = { Text("对照 YAML") }, keyboardOptions = keyboard, minLines = 3, maxLines = 5, textStyle = mono)
-                    OutlinedTextField(draft, { edit(it, false) }, Modifier.fillMaxWidth(), enabled = !busy,
-                        label = { Text("配置草稿") }, keyboardOptions = keyboard, minLines = 3, maxLines = 5, textStyle = mono)
+                    PrivateInput {
+                        OutlinedTextField(base, { edit(it, true) }, Modifier.fillMaxWidth(), enabled = !busy,
+                            label = { Text("对照 YAML") }, keyboardOptions = keyboard, minLines = 3, maxLines = 5, textStyle = mono)
+                    }
+                    PrivateInput {
+                        OutlinedTextField(draft, { edit(it, false) }, Modifier.fillMaxWidth(), enabled = !busy,
+                            label = { Text("配置草稿") }, keyboardOptions = keyboard, minLines = 3, maxLines = 5, textStyle = mono)
+                    }
                     Text("仅支持静态 SOCKS5、select 组和 DOMAIN、DOMAIN-SUFFIX、MATCH。")
                 }
                 issue?.let { error ->

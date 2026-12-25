@@ -65,9 +65,9 @@ internal fun ClientExportImportDialog(
     clientScanStatus: InstalledAppsStatus = InstalledAppsStatus.READY,
 ) {
     val context = LocalContext.current
-    var name by remember { mutableStateOf("") }
-    var text by remember { mutableStateOf("") }
-    var selectedPackage by remember { mutableStateOf<String?>(null) }
+    var name by rememberSaveable { mutableStateOf("") }
+    var text by rememberToolDraft { mutableStateOf("") }
+    var selectedPackage by rememberSaveable { mutableStateOf<String?>(null) }
     var launcherError by remember { mutableStateOf(false) }
     var showScanner by remember { mutableStateOf(false) }
     var scannerError by remember { mutableStateOf<String?>(null) }
@@ -76,7 +76,7 @@ internal fun ClientExportImportDialog(
     var clipboardError by remember { mutableStateOf(false) }
     val catalogue = state.catalogue
     // Selection belongs to one catalogue token; a new listing starts empty.
-    var selection by remember(catalogue?.token) { mutableStateOf(emptySet<String>()) }
+    var selection by rememberToolDraft(catalogue?.token) { mutableStateOf(emptySet<String>()) }
     val confirmedClients = clients.takeIf { clientScanStatus == InstalledAppsStatus.READY }.orEmpty()
     val selected = confirmedClients.firstOrNull { it.packageName == selectedPackage }
     val karingInstalled = remember(clients) { clients.any { ClientSourceCapabilities.isKaring(it.packageName) } }
@@ -119,7 +119,7 @@ internal fun ClientExportImportDialog(
                         Icon(Icons.Rounded.CheckCircle, null, tint = MaterialTheme.colorScheme.primary)
                         Text("节点已导入", style = MaterialTheme.typography.titleMedium,
                             modifier = Modifier.testTag("client-import-complete"))
-                        Text(state.completed.name, translate = false)
+                        Text(subscriptionDisplayName(state.completed.name), translate = false)
                         Text("${state.completed.nodeCount} 个节点")
                         Text("订阅已加密保存，可在订阅详情中核对并选择出口。")
                     }
@@ -222,9 +222,11 @@ internal fun ClientExportImportDialog(
                             OutlinedTextField(value = name, onValueChange = { name = LocalSubscriptionNameLimit.truncate(it) },
                                 label = { Text("名称（可选）") }, singleLine = true,
                                 enabled = !busy, modifier = Modifier.fillMaxWidth())
-                            OutlinedTextField(value = text, onValueChange = { text = it },
-                                label = { Text("订阅链接或节点文本") }, minLines = 2, maxLines = 6,
-                                enabled = !busy, modifier = Modifier.fillMaxWidth().testTag("client-import-input"))
+                            PrivateInput {
+                                OutlinedTextField(value = text, onValueChange = { text = it },
+                                    label = { Text("订阅链接或节点文本") }, minLines = 2, maxLines = 6,
+                                    enabled = !busy, modifier = Modifier.fillMaxWidth().testTag("client-import-input"))
+                            }
                             TextButton(onClick = { onPreviewText(name, text) }, enabled = !busy && text.isNotBlank(),
                                 modifier = Modifier.fillMaxWidth().testTag("client-import-preview-text")) { Text("解析粘贴内容") }
                             TextButton(onClick = { filePicker.launch(arrayOf("text/*", "application/json", "application/yaml", "application/x-yaml", "application/octet-stream")) },
@@ -298,7 +300,7 @@ internal fun ClientExportImportDialog(
 @Composable
 private fun PreviewSummary(preview: MigrationPreview, modifier: Modifier = Modifier) {
     WeaveToolSection(modifier = modifier) {
-        Text(preview.name, fontWeight = FontWeight.SemiBold, translate = false)
+        Text(subscriptionDisplayName(preview.name), fontWeight = FontWeight.SemiBold, translate = false)
         if (!preview.remote) {
             WeaveStateTag("本地快照", MaterialTheme.colorScheme.tertiary)
         }
@@ -436,7 +438,7 @@ private fun CatalogueSelection(
                     Checkbox(checked = checked, onCheckedChange = null, enabled = enabled,
                         modifier = Modifier.padding(horizontal = 12.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(entry.name, fontWeight = FontWeight.SemiBold, translate = false,
+                        Text(subscriptionDisplayName(entry.name), fontWeight = FontWeight.SemiBold, translate = false,
                             maxLines = 3, overflow = TextOverflow.Ellipsis,
                             color = if (entry.available) MaterialTheme.colorScheme.onSurface
                             else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f))
@@ -495,7 +497,7 @@ private fun BatchCompleted(subscriptions: List<Subscription>, busy: Boolean, onO
         Text("订阅已加密保存，可在订阅详情中核对并选择出口。", color = MaterialTheme.colorScheme.onSurfaceVariant)
         subscriptions.forEach { subscription ->
             WeaveToolSection {
-                Text(subscription.name, fontWeight = FontWeight.SemiBold, translate = false,
+                Text(subscriptionDisplayName(subscription.name), fontWeight = FontWeight.SemiBold, translate = false,
                     maxLines = 3, overflow = TextOverflow.Ellipsis)
                 Text("${subscription.nodeCount} 个节点", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                 OutlinedButton(

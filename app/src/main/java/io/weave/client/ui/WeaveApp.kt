@@ -61,6 +61,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.gestures.stopScroll
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.testTag
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -511,32 +512,70 @@ fun WeaveApp(
     val appUpdates = viewModel.appUpdates
     var showAppUpdates by rememberSaveable { mutableStateOf(false) }
     val importDraft = viewModel.importDraft
-    var shortcutVpnRequest by remember { mutableStateOf<ExternalRequest?>(null) }
-    var showProxyMigration by remember { mutableStateOf(false) }
-    var showConnectionActions by remember { mutableStateOf(false) }
-    var showLanTransferDialog by remember { mutableStateOf(false) }
+    RememberImportForm(importDraft, viewModel.externalRequest.value == null)
+    var shortcutVpnRequest by rememberToolDraft { mutableStateOf<ExternalRequest?>(null) }
+    var showProxyMigration by rememberSaveable { mutableStateOf(false) }
+    var showConnectionActions by rememberSaveable { mutableStateOf(false) }
+    var showLanTransferDialog by rememberSaveable { mutableStateOf(false) }
     // Picker events must carry the profile revision when the picker was opened, even if a
     // restored profile has the same route IDs or the chosen target is the generic DIRECT option.
-    var appPickerEpoch by remember { mutableStateOf<String?>(null) }
-    var categoryPicker by remember { mutableStateOf(false) }
-    var categoryTarget by remember { mutableStateOf<RouteTarget?>(null) }
+    var routePickerSaving by rememberToolDraft { mutableStateOf(false) }
+    val pickerEpochSaver = androidx.compose.runtime.saveable.Saver<androidx.compose.runtime.MutableState<String?>, String>(
+        save = { if (routePickerSaving) null else it.value },
+        restore = { mutableStateOf<String?>(it) },
+    )
+    var appPickerEpoch by rememberSaveable(saver = pickerEpochSaver) { mutableStateOf<String?>(null) }
+    var category by rememberSaveable { mutableStateOf<RouteDot?>(null) }
+    val categoryPicker = category != null
+    val categoryTarget = category?.target
     val appPickerState = rememberSaveableStateHolder()
-    fun openAppPicker(category: Boolean, target: RouteTarget? = null) {
+    fun openAppPicker(column: RouteDot? = null) {
         appPickerState.removeState("route-app-picker")
-        categoryPicker = category
-        categoryTarget = target
+        category = column
         appPickerEpoch = viewModel.groupProfileEpoch.value
     }
-    var editingRoute by remember { mutableStateOf<AppRouteSelection?>(null) }
-    var routePickerSaving by remember { mutableStateOf(false) }
-    // A rotation can restore an open picker, never replay a submitted change. Keep the original
-    // profile revision so a replacement profile still rejects stale selections.
-    var defaultRoutePickerEpoch by rememberSaveable(
-        saver = androidx.compose.runtime.saveable.Saver<androidx.compose.runtime.MutableState<String?>, String>(
-            save = { if (routePickerSaving) null else it.value },
-            restore = { mutableStateOf<String?>(it) },
-        ),
-    ) { mutableStateOf<String?>(null) }
+    var editingRoute by rememberToolDraft { mutableStateOf<AppRouteSelection?>(null) }
+    // Keep only identifiers. Rebuild labels and installed apps from the current profile
+    // after process death, without saving a node label or replaying an in-flight write.
+    var pendingRoute by rememberSaveable(stateSaver = listSaver<List<String>, String>(
+        save = { pending ->
+            val route = editingRoute
+            when {
+                routePickerSaving -> emptyList()
+                route == null -> pending
+                route.newApps.isEmpty() -> listOf(route.epoch, route.packageName)
+                else -> listOf(route.epoch, "") + route.newApps.map { it.packageName }
+            }
+        },
+        restore = { it },
+    )) { mutableStateOf(emptyList<String>()) }
+    if (pendingRoute.isNotEmpty()) {
+        val epoch by viewModel.groupProfileEpoch.collectAsStateWithLifecycle()
+        val status by viewModel.installedAppsStatus.collectAsStateWithLifecycle()
+        val resources = androidx.compose.ui.platform.LocalResources.current
+        LaunchedEffect(epoch, status) {
+            val current = epoch ?: return@LaunchedEffect
+            val existing = pendingRoute[1]
+            if (current == pendingRoute.first() && editingRoute == null) {
+                if (existing.isNotEmpty()) {
+                    editingRoute = viewModel.routes.value.firstOrNull { it.packageName == existing }?.let {
+                        AppRouteSelection(current, it.packageName, it.appName, it.target)
+                    }
+                } else {
+                    if (status == InstalledAppsStatus.IDLE || status == InstalledAppsStatus.LOADING) return@LaunchedEffect
+                    val installed = viewModel.installedApps.value.associateBy { it.packageName }
+                    val apps = pendingRoute.drop(2).mapNotNull(installed::get)
+                    if (status != InstalledAppsStatus.READY || apps.size != pendingRoute.size - 2) {
+                        appPickerEpoch = current
+                    } else {
+                        editingRoute = appSelection(current, apps, resources)
+                    }
+                }
+            }
+            pendingRoute = emptyList()
+        }
+    }
+    var defaultRoutePickerEpoch by rememberSaveable(saver = pickerEpochSaver) { mutableStateOf<String?>(null) }
     val showAppPicker = appPickerEpoch != null
     val showDefaultRoutePicker = defaultRoutePickerEpoch != null
     var routePickerError by remember { mutableStateOf<String?>(null) }
@@ -549,30 +588,30 @@ fun WeaveApp(
             routePickerError = it.message ?: "本机配置已变化，请关闭后重新编辑"
         }
     }
-    var managedSubscriptionId by remember { mutableStateOf<String?>(null) }
-    var showManualBatch by remember { mutableStateOf(false) }
-    var copyNodeId by remember { mutableStateOf<String?>(null) }
-    var manualNodeAction by remember { mutableStateOf<String?>(null) }
+    var managedSubscriptionId by rememberSaveable { mutableStateOf<String?>(null) }
+    var showManualBatch by rememberSaveable { mutableStateOf(false) }
+    var copyNodeId by rememberSaveable { mutableStateOf<String?>(null) }
+    var manualNodeAction by rememberSaveable { mutableStateOf<String?>(null) }
     var disclosureMode by rememberSaveable { mutableStateOf<VpnDisclosureMode?>(null) }
-    var showRouteLens by remember { mutableStateOf(false) }
-    var showNetworkPrivacyCenter by remember { mutableStateOf(false) }
+    var showRouteLens by rememberSaveable { mutableStateOf(false) }
+    var showNetworkPrivacyCenter by rememberSaveable { mutableStateOf(false) }
     val browserProbe = remember { BrowserProbeSession() }
-    var showRecoveryCenter by remember { mutableStateOf(false) }
-    var showPolicyPacks by remember { mutableStateOf(false) }
-    var showRoutingPresets by remember { mutableStateOf(false) }
-    var showLocalRouteRules by remember { mutableStateOf(false) }
-    var showConnections by remember { mutableStateOf(false) }
-    var showLogs by remember { mutableStateOf(false) }
-    var showRecords by remember { mutableStateOf(false) }
-    var showMeasure by remember { mutableStateOf(false) }
-    var controlTool by remember { mutableStateOf<ControlTool?>(null) }
-    var routingTool by remember { mutableStateOf<RoutingTool?>(null) }
-    var recordsStartWithDiagnosis by remember { mutableStateOf(false) }
+    var showRecoveryCenter by rememberSaveable { mutableStateOf(false) }
+    var showPolicyPacks by rememberSaveable { mutableStateOf(false) }
+    var showRoutingPresets by rememberSaveable { mutableStateOf(false) }
+    var showLocalRouteRules by rememberSaveable { mutableStateOf(false) }
+    var showConnections by rememberSaveable { mutableStateOf(false) }
+    var showLogs by rememberSaveable { mutableStateOf(false) }
+    var showRecords by rememberSaveable { mutableStateOf(false) }
+    var showMeasure by rememberSaveable { mutableStateOf(false) }
+    var controlTool by rememberSaveable { mutableStateOf<ControlTool?>(null) }
+    var routingTool by rememberSaveable { mutableStateOf<RoutingTool?>(null) }
+    var recordsStartWithDiagnosis by rememberSaveable { mutableStateOf(false) }
     val openRecords = { diagnose: Boolean -> recordsStartWithDiagnosis = diagnose; showRecords = true }
-    var showRuleSets by remember { mutableStateOf(false) }
-    var showCustomGroups by remember { mutableStateOf(false) }
+    var showRuleSets by rememberSaveable { mutableStateOf(false) }
+    var showCustomGroups by rememberSaveable { mutableStateOf(false) }
     var showBackup by rememberSaveable { mutableStateOf(false) }
-    var externalImport by remember { mutableStateOf<OwnedExternalImport?>(null) }
+    var externalImport by rememberToolDraft { mutableStateOf<OwnedExternalImport?>(null) }
     var resumeRevision by remember { mutableStateOf(0) }
     val quickStartStore = remember(LocalContext.current.applicationContext) {
         io.weave.client.data.QuickStartStore(viewModel.getApplication())
@@ -758,7 +797,7 @@ fun WeaveApp(
         showNetworkPrivacyCenter ||
         showPolicyPacks ||
         showLocalRouteRules ||
-        showRecoveryCenter ||
+        showRecoveryCenter || showRuleSets || showBackup ||
         browserProbe.request != null
     LaunchedEffect(sensitiveSurfaceVisible) {
         // Sensitive URLs, credentials and one-time transfer keys should not enter screenshots or
@@ -766,7 +805,7 @@ fun WeaveApp(
         onSensitiveSurfaceChanged(sensitiveSurfaceVisible)
     }
 
-    val appPickerSessionOpen = showAppPicker || !editingRoute?.newApps.isNullOrEmpty()
+    val appPickerSessionOpen = showAppPicker || !editingRoute?.newApps.isNullOrEmpty() || pendingRoute.size > 2
     LaunchedEffect(destination, appPickerSessionOpen, showProxyMigration, showRecords, controlTool) {
         if (appPickerSessionOpen || showProxyMigration || showRecords || controlTool != null || destination == Destination.SUBSCRIPTIONS) {
             viewModel.ensureInstalledAppsLoaded()
@@ -997,7 +1036,7 @@ fun WeaveApp(
                 val routingMode by remember(routesDashboard) { derivedStateOf { routesDashboard.value.routingMode } }
                 val defaultTarget by remember(routesDashboard) { derivedStateOf { routesDashboard.value.defaultRouteTarget } }
                 val hasExit by remember(routesDashboard) { derivedStateOf { routesDashboard.value.hasUsableSubscription } }
-                var plans by remember { mutableStateOf(false) }
+                var plans by rememberSaveable { mutableStateOf(false) }
                 if (plans) AppPlans(viewModel) { plans = false }
                 RoutesScreen(
                     onOpenPlans = { plans = true },
@@ -1011,8 +1050,8 @@ fun WeaveApp(
                             }
                         }
                     },
-                    onAdd = { openAppPicker(false) },
-                    onAddToCategory = { target -> openAppPicker(true, target) },
+                    onAdd = { openAppPicker() },
+                    onAddToCategory = { target -> openAppPicker(RouteDot.entries.single { it.target == target }) },
                     onRouteLens = { showRouteLens = true },
                     contentPadding = innerPadding,
                     routingMode = routingMode,
@@ -1043,11 +1082,11 @@ fun WeaveApp(
                 )
             }
             Destination.SUBSCRIPTIONS -> {
-                val subscriptions by viewModel.subscriptions.collectAsStateWithLifecycle()
+                val subscriptions = viewModel.displaySubscriptions()
                 val installedApps by viewModel.installedApps.collectAsStateWithLifecycle()
                 val subscriptionRefreshState by viewModel.subscriptionRefreshState.collectAsStateWithLifecycle()
                 val migrationClients = remember(installedApps) { installedApps.filter(InstalledApp::migrationCandidate) }
-                var tools by remember { mutableStateOf(false) }
+                var tools by rememberSaveable { mutableStateOf(false) }
                 if (tools) SubscriptionTools(viewModel, { showManualBatch = true }) { tools = false }
                 SubscriptionsScreen(
                     onTools = { tools = true },
@@ -1133,7 +1172,7 @@ fun WeaveApp(
                         showCustomGroups = true
                     },
                     onOpenBackup = { showBackup = true },
-                    quotaSources = { viewModel.subscriptions.collectAsStateWithLifecycle().value },
+                    quotaSources = { viewModel.displaySubscriptions() },
                     refreshQuota = viewModel::refreshQuota,
                     onOpenLanTransfer = { showLanTransferDialog = true },
                     onGuideConnect = { destination = Destination.HOME },
@@ -1586,7 +1625,7 @@ fun WeaveApp(
             onDispose(viewModel::closeLanExportIfOpen)
         }
         val lanTransferState by viewModel.lanTransferState.collectAsStateWithLifecycle()
-        val subscriptions by viewModel.subscriptions.collectAsStateWithLifecycle()
+        val subscriptions = viewModel.displaySubscriptions()
         val transferEpoch by viewModel.groupProfileEpoch.collectAsStateWithLifecycle()
         // Drop stale selections and drafts across a full-profile restore.
         key(transferEpoch) {
@@ -1636,8 +1675,7 @@ fun WeaveApp(
                 onBatch = { apps ->
                     if (!routePickerSaving) {
                         appPickerEpoch = null
-                        editingRoute = AppRouteSelection(epoch, apps.take(3).joinToString(" · ") { it.label },
-                            pickerResources.getString(R.string.batch_selected, apps.size), newApps = apps)
+                        editingRoute = appSelection(epoch, apps, pickerResources)
                     }
                 },
                 onSelect = onSelectApp@{ packageName ->
@@ -1654,7 +1692,7 @@ fun WeaveApp(
                             }
                         } else {
                             appPickerEpoch = null
-                            editingRoute = AppRouteSelection(epoch, app.packageName, app.label, newApps = listOf(app))
+                            editingRoute = appSelection(epoch, listOf(app), pickerResources)
                         }
                     }
                 },
@@ -1665,7 +1703,7 @@ fun WeaveApp(
     editingRoute?.let { route ->
         val healthOwner = remember { Any() }
         val favorites by viewModel.favoriteNodes.collectAsStateWithLifecycle()
-        val subscriptions by viewModel.subscriptions.collectAsStateWithLifecycle()
+        val subscriptions = viewModel.displaySubscriptions()
         val nodes by viewModel.nodes.collectAsStateWithLifecycle()
         val subscriptionHealth by viewModel.subscriptionHealth.collectAsStateWithLifecycle()
         val pickerStatus = viewModel.exitPickerStatus()
@@ -1720,7 +1758,7 @@ fun WeaveApp(
         val healthOwner = remember { Any() }
         val favorites by viewModel.favoriteNodes.collectAsStateWithLifecycle()
         val pickerStatus = viewModel.exitPickerStatus()
-        val subscriptions by viewModel.subscriptions.collectAsStateWithLifecycle()
+        val subscriptions = viewModel.displaySubscriptions()
         val nodes by viewModel.nodes.collectAsStateWithLifecycle()
         val subscriptionHealth by viewModel.subscriptionHealth.collectAsStateWithLifecycle()
         val customGroups by viewModel.customGroups.collectAsStateWithLifecycle()
@@ -1821,7 +1859,7 @@ fun WeaveApp(
         }
 
         if (showMeasure) {
-            val subscriptions by viewModel.subscriptions.collectAsStateWithLifecycle()
+            val subscriptions = viewModel.displaySubscriptions()
             val nodes by viewModel.nodes.collectAsStateWithLifecycle()
             ExitNamesHost(viewModel) { MeasureScreen(subscriptions, nodes) { showMeasure = false } }
         }
@@ -1844,7 +1882,7 @@ fun WeaveApp(
                 ServiceRoutesScreen(viewModel.serviceRoutes, dashboard.routingMode == RoutingMode.RULE, { routingTool = null }) { name, key, selected, done ->
                     val healthOwner = remember { Any() }
                     val favorites by viewModel.favoriteNodes.collectAsStateWithLifecycle()
-                    val subscriptions by viewModel.subscriptions.collectAsStateWithLifecycle()
+                    val subscriptions = viewModel.displaySubscriptions()
                     val nodes by viewModel.nodes.collectAsStateWithLifecycle()
                     val subscriptionHealth by viewModel.subscriptionHealth.collectAsStateWithLifecycle()
                     val customGroups by viewModel.customGroups.collectAsStateWithLifecycle()
@@ -1899,7 +1937,7 @@ fun WeaveApp(
     if (showCustomGroups) {
         val customGroups by viewModel.customGroups.collectAsStateWithLifecycle()
         val groupProfileEpoch by viewModel.groupProfileEpoch.collectAsStateWithLifecycle()
-        val subscriptions by viewModel.subscriptions.collectAsStateWithLifecycle()
+        val subscriptions = viewModel.displaySubscriptions()
         val nodes by viewModel.nodes.collectAsStateWithLifecycle()
         CustomGroupsScreen(
             groups = customGroups,
@@ -1942,6 +1980,7 @@ fun WeaveApp(
     }
 
     managedSubscriptionId?.takeIf { manualNodeAction == null }?.let { subscriptionId ->
+        // File replacement and URL edits must use the stored name even while the editor loads.
         val subscriptions by viewModel.subscriptions.collectAsStateWithLifecycle()
         val nodes by viewModel.nodes.collectAsStateWithLifecycle()
         val editorState by viewModel.editorState.collectAsStateWithLifecycle()
@@ -1961,7 +2000,12 @@ fun WeaveApp(
         val subscriptionNodes = rememberNodeProjection(nodes.size, selectNodes, selectNodes)
         val affectedRoutes = remember(routes, subscriptionId) { routes.count { it.target.subscriptionId == subscriptionId } }
         if (editorState.subscriptionId != subscriptionId) {
-            LaunchedEffect(subscriptionId) { managedSubscriptionId = null }
+            val epoch by viewModel.groupProfileEpoch.collectAsStateWithLifecycle()
+            LaunchedEffect(subscriptionId, epoch, subscription) {
+                if (epoch != null && (subscription == null || !viewModel.openSubscriptionEditor(subscriptionId))) {
+                    managedSubscriptionId = null
+                }
+            }
         } else if (subscription != null) {
             SubscriptionManagerDialog(
                 subscription = subscription,
@@ -2016,6 +2060,16 @@ private data class OwnedExternalImport(
     val id: String,
     val value: io.weave.client.subscription.ExternalImport,
 )
+
+private fun appSelection(epoch: String, apps: List<InstalledApp>, resources: android.content.res.Resources): AppRouteSelection {
+    val app = apps.singleOrNull()
+    return AppRouteSelection(
+        epoch,
+        app?.packageName ?: apps.take(3).joinToString(" · ") { it.label },
+        app?.label ?: resources.getString(R.string.batch_selected, apps.size),
+        newApps = apps,
+    )
+}
 
 private data class AppRouteSelection(
     val epoch: String,

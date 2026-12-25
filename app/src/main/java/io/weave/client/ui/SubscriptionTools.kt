@@ -1,5 +1,7 @@
 package io.weave.client.ui
 
+import androidx.compose.runtime.saveable.rememberSaveable
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
@@ -24,30 +26,32 @@ import io.weave.client.subscription.SubscriptionSecretStore
 
 @Composable
 internal fun SubscriptionTools(vm: AppViewModel, onManageManual: () -> Unit, close: () -> Unit) {
-    var page by remember { mutableIntStateOf(0) }
+    var page by rememberSaveable { mutableIntStateOf(0) }
+    val liveEpoch by vm.groupProfileEpoch.collectAsStateWithLifecycle()
     when (page) {
-        R.string.source_alert_title -> {
-            val subs by vm.subscriptions.collectAsStateWithLifecycle()
-            val epoch by vm.groupProfileEpoch.collectAsStateWithLifecycle()
-            key(epoch) {
-                if (epoch == null) PowerSheet(page, close, error = true) {}
-                else AlertCenter(subs, epoch, close)
+        R.string.source_alert_title, R.string.net_refresh_usage, R.string.power_groups, R.string.power_links -> {
+            if (liveEpoch == null) {
+                PowerSheet(page, close, error = true) {}
+                return
             }
-        }
-        R.string.net_refresh_usage -> {
-            val subs by vm.subscriptions.collectAsStateWithLifecycle()
-            val epoch = remember { vm.groupProfileEpoch.value }
-            UsageBatch(subs, close) { id -> vm.refreshQuotaForBatch(id, requireNotNull(epoch)) }
-        }
-        R.string.power_groups -> GroupTools(vm, close)
-        R.string.power_links -> {
-            val epoch = remember { vm.groupProfileEpoch.value }
-            if (epoch == null) PowerSheet(page, close, error = true) {}
-            else LinkBatch(close) { links, progress -> vm.importLinks(epoch, links, progress) }
+            // A restored tool must wait for its profile and never write into a replacement.
+            val epoch = rememberSaveable { requireNotNull(liveEpoch) }
+            if (epoch != liveEpoch) {
+                PowerSheet(page, close, error = true) {}
+                return
+            }
+            when (page) {
+                R.string.source_alert_title -> AlertCenter(vm.displaySubscriptions(), epoch, close)
+                R.string.net_refresh_usage -> UsageBatch(vm.displaySubscriptions(), close) { id ->
+                    vm.refreshQuotaForBatch(id, epoch)
+                }
+                R.string.power_groups -> GroupTools(vm, close)
+                R.string.power_links -> LinkBatch(close) { links, progress -> vm.importLinks(epoch, links, progress) }
+            }
         }
         SAME_NODES -> ExactNodeReviewDialog(close)
         else -> {
-            val subs by vm.subscriptions.collectAsStateWithLifecycle()
+            val subs = vm.displaySubscriptions()
             WeaveSheet(close, Modifier.testTag("subscription-tools")) {
                 Column(
                     Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
@@ -96,11 +100,11 @@ internal fun parseLinks(raw: String): List<ImportLine> {
 @Composable
 internal fun LinkBatch(close: () -> Unit, load: suspend (List<ImportLine>, (Int, Boolean) -> Unit) -> Unit) {
     val scope = rememberCoroutineScope()
-    var raw by remember { mutableStateOf("") }
+    var raw by rememberToolDraft { mutableStateOf("") }
     var running by remember { mutableStateOf(false) }
-    var results by remember(raw) { mutableStateOf(emptyMap<Int, Boolean>()) }
+    var results by rememberToolDraft(raw) { mutableStateOf(emptyMap<Int, Boolean>()) }
     val lines = remember(raw) { runCatching { parseLinks(raw) }.getOrNull() }
-    var skipped by remember(raw) { mutableStateOf(emptySet<Int>()) }
+    var skipped by rememberToolDraft(raw) { mutableStateOf(emptySet<Int>()) }
     val pending = lines.orEmpty().filter { it.number !in skipped && results[it.number] != true }
     PowerSheet(R.string.power_links, close, running, lines == null,
         action = R.string.shortcut_import_short, apply = if (pending.isEmpty()) null else ({
@@ -133,8 +137,8 @@ private fun usage(plan: Subscription?) = plan?.quota?.let {
 internal fun UsageBatch(current: List<Subscription>, close: () -> Unit, refresh: suspend (String) -> Unit) {
     val initial = remember { current.filter { it.enabled && it.remote } }
     val live = current.associateBy { it.id }
-    var results by remember { mutableStateOf(emptyMap<String, Boolean>()) }
-    var selected by remember { mutableStateOf(emptySet<String>()) }
+    var results by rememberToolDraft { mutableStateOf(emptyMap<String, Boolean>()) }
+    var selected by rememberToolDraft { mutableStateOf(emptySet<String>()) }
     val scope = rememberCoroutineScope()
     var running by remember { mutableStateOf(false) }
     PowerSheet(R.string.net_refresh_usage, close, running, action = R.string.net_refresh_usage,
@@ -189,8 +193,8 @@ private fun AlertCenter(sources: List<Subscription>, epoch: String?, close: () -
     // Opening the store reads and decrypts, so leave that to the first background access.
     val store by remember { lazy { SubscriptionSecretStore(context) } }
     val plans = remember(sources) { sources.filter { it.remote && it.enabled } }
-    var before by remember { mutableStateOf<Map<String, SubscriptionSecretStore.SourceAlerts>?>(null) }
-    var chosen by remember { mutableStateOf(emptySet<String>()) }
+    var before by rememberToolDraft(epoch) { mutableStateOf<Map<String, SubscriptionSecretStore.SourceAlerts>?>(null) }
+    var chosen by rememberToolDraft(epoch) { mutableStateOf(emptySet<String>()) }
     var failed by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -198,6 +202,7 @@ private fun AlertCenter(sources: List<Subscription>, epoch: String?, close: () -
     val labels = remember(plans) { plans.associate { it.id to warningLabels(it, now) } }
     val sorted = remember(plans) { plans.sortedByDescending { labels.getValue(it.id).size } }
     LaunchedEffect(plans.map { it.id }) {
+        if (before?.keys == plans.mapTo(hashSetOf()) { it.id }) return@LaunchedEffect
         before = null
         failed = false
         withContext(Dispatchers.IO) {

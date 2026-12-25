@@ -10,6 +10,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
@@ -31,30 +32,30 @@ import kotlinx.coroutines.launch
 internal fun ManualNodeDialog(id: String?, copying: Boolean, load: suspend () -> SubscriptionRepository.ManualEditor,
     save: suspend (SubscriptionRepository.ManualEditor?, ManualNodeDraft) -> Unit, close: () -> Unit) {
     val scope = rememberCoroutineScope()
-    var expected by remember(id) { mutableStateOf<SubscriptionRepository.ManualEditor?>(null) }
-    var protocol by remember(id) { mutableStateOf(ManualProtocol.SOCKS) }
-    var tls by remember(id) { mutableStateOf(false) }
-    var transport by remember(id) { mutableStateOf("tcp") }
-    var path by remember(id) { mutableStateOf("") }
-    var wsHost by remember(id) { mutableStateOf("") }
-    var udp by remember(id) { mutableStateOf<Boolean?>(null) }
-    var sni by remember(id) { mutableStateOf("") }
-    var cipher by remember(id) { mutableStateOf(ManualNodeDraft.ciphers.first()) }
+    var expected by rememberToolDraft(id) { mutableStateOf<SubscriptionRepository.ManualEditor?>(null) }
+    var protocol by rememberSaveable(id) { mutableStateOf(ManualProtocol.SOCKS) }
+    var tls by rememberSaveable(id) { mutableStateOf(false) }
+    var transport by rememberSaveable(id) { mutableStateOf("tcp") }
+    var path by rememberToolDraft(id) { mutableStateOf("") }
+    var wsHost by rememberToolDraft(id) { mutableStateOf("") }
+    var udp by rememberSaveable(id) { mutableStateOf<Boolean?>(null) }
+    var sni by rememberToolDraft(id) { mutableStateOf("") }
+    var cipher by rememberSaveable(id) { mutableStateOf(ManualNodeDraft.ciphers.first()) }
     val changedServer = stringResource(R.string.net_manual_changed)
-    var name by remember(id) { mutableStateOf("") }
-    var host by remember(id) { mutableStateOf("") }
-    var port by remember(id) { mutableStateOf("") }
-    var user by remember(id) { mutableStateOf("") }
-    // Not saved across recreation and never revealed in the UI.
-    var secret by remember(id) { mutableStateOf("") }
+    var name by rememberSaveable(id) { mutableStateOf("") }
+    var host by rememberToolDraft(id) { mutableStateOf("") }
+    var port by rememberSaveable(id) { mutableStateOf("") }
+    var user by rememberToolDraft(id) { mutableStateOf("") }
+    // Retained in memory only and never revealed in the UI.
+    var secret by rememberToolDraft(id) { mutableStateOf("") }
     var failed by remember(id) { mutableStateOf(false) }
     var saving by remember(id) { mutableStateOf(false) }
     var message by remember(id) { mutableStateOf<String?>(null) }
-    var credentialsChanged by remember(id) { mutableStateOf(false) }
+    var credentialsChanged by rememberToolDraft(id) { mutableStateOf(false) }
     val ready = id == null || expected != null
 
     LaunchedEffect(id) {
-        if (id != null) {
+        if (id != null && expected == null) {
             try {
                 val stored = load()
                 name = stored.node.name; host = stored.node.host; port = stored.node.port
@@ -117,9 +118,11 @@ internal fun ManualNodeDialog(id: String?, copying: Boolean, load: suspend () ->
                                 wsHost = ""
                             }
                         }
-                        if (transport != "tcp") OutlinedTextField(path, { path = it.take(512) }, Modifier.fillMaxWidth(),
-                            enabled = !saving, singleLine = true,
-                            label = { Text(if (transport == "ws") "WebSocket · Path" else "gRPC · Service", translate = false) })
+                        if (transport != "tcp") PrivateInput {
+                            OutlinedTextField(path, { path = it.take(512) }, Modifier.fillMaxWidth(),
+                                enabled = !saving, singleLine = true,
+                                label = { Text(if (transport == "ws") "WebSocket · Path" else "gRPC · Service", translate = false) })
+                        }
                         if (transport == "ws") OutlinedTextField(wsHost, { wsHost = it.take(254) }, Modifier.fillMaxWidth(),
                             enabled = !saving, singleLine = true, label = { Text("WebSocket · Host", translate = false) })
                     }
@@ -138,11 +141,15 @@ internal fun ManualNodeDialog(id: String?, copying: Boolean, load: suspend () ->
                     if (id != null && !credentialsChanged) {
                         TextButton(onClick = { credentialsChanged = true }, enabled = !saving) { Text("替换或移除认证") }
                     } else {
-                        if (protocol.usesUser) OutlinedTextField(user, { user = it.take(256) }, Modifier.fillMaxWidth(), enabled = !saving,
-                            label = { Text("用户名") }, singleLine = true)
-                        OutlinedTextField(secret, { secret = it.take(256) }, Modifier.fillMaxWidth(), enabled = !saving,
-                            label = { Text(if (protocol.usesId) "UUID" else "密码") }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+                        if (protocol.usesUser) PrivateInput {
+                            OutlinedTextField(user, { user = it.take(256) }, Modifier.fillMaxWidth(), enabled = !saving,
+                                label = { Text("用户名") }, singleLine = true)
+                        }
+                        PrivateInput {
+                            OutlinedTextField(secret, { secret = it.take(256) }, Modifier.fillMaxWidth(), enabled = !saving,
+                                label = { Text(if (protocol.usesId) "UUID" else "密码") }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+                        }
                         if (protocol.usesUser) Text("无需认证时，两项都留空。")
                     }
                     if (id != null && !copying) Text("若此节点正在使用，重新连接后应用新参数。")

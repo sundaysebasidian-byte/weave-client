@@ -19,6 +19,8 @@
     <string name="vpn_shortcut_confirmation">VPN 연결을 변경하려면 Weave에서 바로가기 동작을 확인하세요.</string>
     <string name="shortcut_import_short">가져오기</string>
     <string name="shortcut_import_long">구독 가져오기</string>
+    <string name="unnamed_subscription">이름 없는 구독</string>
+    <string name="network_settings_unavailable">네트워크 설정을 열 수 없습니다</string>
     <string name="update_applied_title">구독 업데이트 완료: %1$s</string>
     <string name="update_applied_body">추가: %1$d개 · 삭제: %2$d개 · 유지: %3$d개</string>
     <string name="update_review_title">구독 검토 필요: %1$s</string>

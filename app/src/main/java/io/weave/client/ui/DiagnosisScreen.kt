@@ -1,5 +1,7 @@
 package io.weave.client.ui
 
+import androidx.compose.runtime.saveable.rememberSaveable
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -59,9 +61,9 @@ internal fun DiagnosisScreen(
     run: suspend (DiagnosisTarget, InstalledApp?) -> ConnectionDiagnosis, onDismiss: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    var address by remember(request) { mutableStateOf(request.address) }
-    var app by remember(request) { mutableStateOf(request.app) }
-    var picking by remember { mutableStateOf(false) }
+    var address by rememberToolDraft(request) { mutableStateOf(request.address) }
+    var app by rememberToolDraft(request) { mutableStateOf(request.app) }
+    var picking by rememberSaveable { mutableStateOf(false) }
     var running by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     var result by remember(request) { mutableStateOf<ConnectionDiagnosis?>(null) }
@@ -92,14 +94,16 @@ internal fun DiagnosisScreen(
             Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            OutlinedTextField(
-                value = address, onValueChange = { address = it.take(512); result = null; failed = false },
-                label = { Text(stringResource(R.string.diag_input), translate = false) },
-                enabled = !running, singleLine = true, isError = address.isNotBlank() && target == null,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
-                keyboardActions = KeyboardActions(onGo = { start(focus) }),
-                modifier = Modifier.fillMaxWidth().testTag("diagnosis-input"),
-            )
+            PrivateInput {
+                OutlinedTextField(
+                    value = address, onValueChange = { address = it.take(512); result = null; failed = false },
+                    label = { Text(stringResource(R.string.diag_input), translate = false) },
+                    enabled = !running, singleLine = true, isError = address.isNotBlank() && target == null,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
+                    keyboardActions = KeyboardActions(onGo = { start(focus) }),
+                    modifier = Modifier.fillMaxWidth().testTag("diagnosis-input"),
+                )
+            }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(
                     selected = app != null, enabled = !running,

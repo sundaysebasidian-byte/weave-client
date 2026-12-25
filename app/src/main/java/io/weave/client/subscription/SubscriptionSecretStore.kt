@@ -34,6 +34,9 @@ data class StoredSubscription(
     internal val manualNode: Boolean = false,
 )
 
+internal fun StoredSubscription.dueForScheduledRefresh(now: Long, globalHours: Int) =
+    SourceCadence.stored(localCadenceName).due(now, updatedAtMillis, globalHours, updateIntervalHours)
+
 data class StoredNode(
     val id: String,
     val name: String,
@@ -582,7 +585,7 @@ class SubscriptionSecretStore(
     internal fun reviewSources(): List<Pair<String, String>> = locked {
         val snapshot = preferences
         snapshot.getStringSet(KEY_IDS, emptySet()).orEmpty().sorted().mapNotNull { id ->
-            snapshot.getString(key(id, "name"), null)?.let { id to it }
+            snapshot.getString(key(id, "name"), null)?.let { id to it.subscriptionNameOr("") }
         }
     }
 
@@ -594,7 +597,11 @@ class SubscriptionSecretStore(
 
     internal inner class RuntimeSnapshot(private val values: SharedPreferences) {
         fun containsAll(ids: Set<String>): Boolean = values.getStringSet(KEY_IDS, null).orEmpty().containsAll(ids)
-        fun records(): List<StoredSubscription> = readRecords(values, includeNodes = false)
+        // Legacy YAML overrides reference the original provider key literally, independent
+        // of the interface language. Never persist this alias or use it for transfer identity.
+        fun records(): List<StoredSubscription> = readRecords(values, includeNodes = false).map {
+            if (it.name.isEmpty()) it.copy(name = UNNAMED_SUBSCRIPTION) else it
+        }
         fun nodesById(id: String): Map<String, StoredNode> = indexRuntimeSubscriptionNodes(readNodeMetadata(id, values))
         fun payload(id: String): String = readPayload(id, values)
     }
@@ -626,7 +633,7 @@ class SubscriptionSecretStore(
             ?: return null
         return StoredSubscription(
             id = id,
-            name = name,
+            name = name.subscriptionNameOr(""),
             nodeCount = snapshot.getInt(key(id, "nodes"), 0),
             format = format,
             // As the provider listed them; pages that need another order sort for themselves.
@@ -738,13 +745,19 @@ class SubscriptionSecretStore(
 
     internal fun schedulerHours(global: Int): Int = locked {
         val snapshot = preferences
-        SourceCadence.schedulerHours(global, snapshot.getStringSet(KEY_IDS, emptySet()).orEmpty()
-            .asSequence().map { id -> SourceCadence.stored(snapshot.getString(key(id, "local_cadence"), null)) })
+        val ids = snapshot.getStringSet(KEY_IDS, emptySet()).orEmpty().asSequence()
+        fun cadence(id: String) = SourceCadence.stored(snapshot.getString(key(id, "local_cadence"), null))
+        fun suggested(id: String) = snapshot.getInt(key(id, "update_interval_hours"), 0)
+        if (ids.none { ProfileUpdateInterval.valid(suggested(it)) }) {
+            SourceCadence.schedulerHours(global, ids.map(::cadence))
+        } else {
+            SourceCadence.sharedHours(global, ids.map { cadence(it).effective(global, suggested(it)) })
+        }
     }
 
     internal fun dueForScheduledRefresh(id: String, now: Long, globalHours: Int): Boolean = locked {
         val record = readIndexedRecord(id, preferences, includeNodes = false) ?: return@locked false
-        SourceCadence.stored(record.localCadenceName).due(now, record.updatedAtMillis, globalHours)
+        record.dueForScheduledRefresh(now, globalHours)
     }
 
     fun get(id: String): StoredSubscription? = locked { readIndexedRecord(id, preferences) }
@@ -1119,7 +1132,7 @@ class SubscriptionSecretStore(
     private fun key(id: String, field: String) = "subscription.$id.$field"
 
     private fun normalizeName(name: String): String =
-        LocalSubscriptionNameLimit.truncate(name.trim().ifEmpty { "未命名订阅" }).trimEnd()
+        LocalSubscriptionNameLimit.truncate(name.trim()).trimEnd().subscriptionNameOr("")
 
     private companion object {
         // UI, import worker and VPN service construct different instances in the same process.

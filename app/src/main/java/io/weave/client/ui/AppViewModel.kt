@@ -68,6 +68,8 @@ import io.weave.client.subscription.convert.OpenVpnCredentialsNeeded
 import io.weave.client.domain.WeavePalette
 import io.weave.client.domain.WeaveLanguage
 import io.weave.client.subscription.SubscriptionRepository
+import io.weave.client.subscription.UNNAMED_SUBSCRIPTION
+import io.weave.client.subscription.subscriptionNameOr
 import io.weave.client.subscription.SubscriptionGuardException
 import io.weave.client.subscription.SubscriptionUpdate
 import io.weave.client.subscription.withValidatedStartupSubscriptionIndexes
@@ -1552,8 +1554,9 @@ class AppViewModel internal constructor(
                     deletedOk = true
                     healthCache.remove(subscriptionId)
                     publishGroupProfile(persisted)
+                    viewModelScope.launch { syncSubscriptionSchedule() }
                     mutableFavoriteNodes.value = favorites
-                    mutableDashboard.update { it.copy(statusMessage = "已删除订阅「$deletedName」") }
+                    mutableDashboard.update { it.copy(statusMessage = "已删除订阅「${deletedName.subscriptionNameOr(UNNAMED_SUBSCRIPTION)}」") }
                     mutableEditorState.compareAndSet(active, SubscriptionEditorState())
                     val runtime = VpnRuntimeState.snapshot.value
                     if (runtime.state == ConnectionState.DISCONNECTED) return@onSuccess
@@ -2138,9 +2141,10 @@ class AppViewModel internal constructor(
                 save = { startupJob.join(); importer() },
                 refresh = { subscription ->
                     refreshSubscriptionsAndReferences(subscription.id)
+                    val name = subscription.name.subscriptionNameOr(UNNAMED_SUBSCRIPTION)
                     mutableDashboard.update { it.copy(statusMessage =
-                        subscription.skippedAtImport?.copy(subscription = subscription.name)?.encode()
-                            ?: "已安全导入「${subscription.name}」") }
+                        subscription.skippedAtImport?.copy(subscription = name)?.encode()
+                            ?: "已安全导入「$name」") }
                     reloadAfterSave("订阅已导入，正在安全更新运行配置", ReloadRequestWarning)
                 },
                 onSaved = { subscription, refreshed ->
@@ -2255,6 +2259,7 @@ class AppViewModel internal constructor(
             ids.forEach { healthCache.remove(it) }
             publishGroupProfile(current)
         }
+        syncSubscriptionSchedule()
     }
 
     /** The write is durable. Return any dispatch warning for the owning screen as well as the snackbar. */

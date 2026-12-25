@@ -50,7 +50,7 @@ internal fun AppearanceExchangeDialog(
     var step by remember { mutableStateOf(LookStep.HOME) }
     var trusted by remember { mutableStateOf(prefs.getString(PIN, null)) }
     var generation by remember { mutableLongStateOf(0L) }
-    var input by remember { mutableStateOf("") }
+    var input by rememberToolDraft { mutableStateOf("") }
     var outgoing by remember { mutableStateOf("") }
     var fingerprint by remember { mutableStateOf("") }
     var preview by remember { mutableStateOf<AppearanceExchange.Preview?>(null) }
@@ -120,9 +120,11 @@ internal fun AppearanceExchangeDialog(
                         if (!send) OutlinedButton(onClick = ::copyOutput, enabled = !busy) {
                             Text(stringResource(if (copied) R.string.look_copied else R.string.look_copy_request), translate = false)
                         }
-                        OutlinedTextField(input, { input = it.take(513); failed = false }, Modifier.fillMaxWidth(),
-                            enabled = !busy, maxLines = 3,
-                            label = { Text(stringResource(if (send) R.string.look_request else R.string.look_response), translate = false) })
+                        PrivateInput {
+                            OutlinedTextField(input, { input = it.take(513); failed = false }, Modifier.fillMaxWidth(),
+                                enabled = !busy, maxLines = 3,
+                                label = { Text(stringResource(if (send) R.string.look_request else R.string.look_response), translate = false) })
+                        }
                         Button(enabled = !busy && input.isNotBlank(), onClick = { work {
                             val entered = input.trim()
                             if (send) {

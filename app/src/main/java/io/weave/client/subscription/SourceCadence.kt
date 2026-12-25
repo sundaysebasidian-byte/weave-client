@@ -5,18 +5,41 @@ import java.util.concurrent.TimeUnit
 
 /** Only local users select these values. The global switch and unmetered constraint always win. */
 internal enum class SourceCadence(val hours: Int?, val label: String) {
-    INHERIT(null, "跟随全局"), PAUSED(0, "暂停"), SIX(6, "6 h"), DAILY(24, "24 h"), WEEKLY(168, "7 天");
+    INHERIT(null, "自动选择"), PAUSED(0, "暂停"), SIX(6, "6 h"), DAILY(24, "24 h"), WEEKLY(168, "7 天");
 
-    fun effective(global: Int): Int = if (global <= 0) 0 else hours ?: global
+    fun effective(global: Int, suggested: Int? = null): Int =
+        if (global <= 0) 0 else hours ?: suggested?.takeIf(ProfileUpdateInterval::valid) ?: global
 
-    fun due(now: Long, updatedAt: Long?, global: Int): Boolean {
-        val period = effective(global)
-        if (period == 0 || now <= 0) return false
-        val interval = TimeUnit.HOURS.toMillis(period.toLong()) - TimeUnit.MINUTES.toMillis(30)
-        return updatedAt == null || updatedAt > now || now - interval >= updatedAt
+    fun due(now: Long, updatedAt: Long?, global: Int, suggested: Int? = null): Boolean {
+        val period = effective(global, suggested)
+        if (period <= 0) return false
+        // Preserve the existing flex window for local schedules. A provider's one-hour
+        // recommendation must never turn into a half-hour retry window.
+        val flex = if (this == INHERIT && suggested != null && ProfileUpdateInterval.valid(suggested)) 0L
+            else TimeUnit.MINUTES.toMillis(30)
+        return isScheduledRefreshDue(now, updatedAt, TimeUnit.HOURS.toMillis(period.toLong()) - flex)
     }
 
     companion object {
+        // One periodic job for arbitrary provider intervals, including non-multiples of six.
+        fun sharedHours(global: Int, intervals: Sequence<Int>): Int {
+            if (global <= 0) return 0
+            // Only include the global interval when a source actually uses it. A single
+            // seven-hour source should not require hourly wakeups under a 24-hour default.
+            var period = 0
+            for (hours in intervals) {
+                if (!ProfileUpdateInterval.valid(hours)) continue
+                var remainder = hours
+                while (remainder != 0) {
+                    val next = period % remainder
+                    period = remainder
+                    remainder = next
+                }
+                if (period == 1) break
+            }
+            return period.takeIf { it > 0 } ?: global
+        }
+
         /** Null is normal (legacy subscriptions); malformed stored values never enable network work. */
         fun stored(raw: String?) = if (raw == null) INHERIT else entries.find { it.name == raw } ?: PAUSED
         fun schedulerHours(global: Int, overrides: Sequence<SourceCadence>): Int {

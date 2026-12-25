@@ -8,6 +8,28 @@ import org.junit.Test
 class SubscriptionUrlPolicyTest {
     private val policy = SubscriptionUrlPolicy()
 
+    @Test fun routerFakeIpOnlyForHttpsNamesAndNeverAlongsidePrivateAnswers() {
+        val uri = policy.validate("https://example.com/sub")
+        val synthetic = listOf("198.18.0.0", "198.19.255.255").map(InetAddress::getByName).toTypedArray()
+        assertEquals(synthetic.toList(), policy.validateResolvedAddresses(uri) { synthetic }.toList())
+        for (address in listOf("198.18.2.3", "198.19.0.1", "[::ffff:198.18.0.1]")) {
+            assertThrows(SubscriptionImportException::class.java) { policy.validate("https://$address/path") }
+        }
+        for (url in listOf("http://example.com", "https://192.0.2.1", "https://127.1", "https://0xc6120001",
+            "https://router.local", "https://[::1]")) {
+            assertThrows(SubscriptionImportException::class.java) {
+                policy.validateResolvedAddresses(java.net.URI(url)) { synthetic }
+            }
+        }
+        for (bad in listOf("10.0.0.1", "127.0.0.1", "169.254.1.1", "fe80::1", "fc00::1", "192.0.2.1")) {
+            assertThrows(SubscriptionImportException::class.java) {
+                policy.validateResolvedAddresses(uri) { synthetic + InetAddress.getByName(bad) }
+            }
+        }
+        val dns = SubscriptionDNSResolver({ true }, { synthetic }, { error("Unexpected system lookup") })
+        assertThrows(SubscriptionImportException::class.java) { policy.validateResolvedAddresses(uri, dns::resolve) }
+    }
+
     @Test
     fun `accepts public https address`() {
         assertEquals(

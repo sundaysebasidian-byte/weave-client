@@ -46,6 +46,31 @@ import java.io.File
 class HomeHeroGeometryTest {
     @get:Rule val compose = createComposeRule()
 
+    @Test fun brokenAndOfflineLinesOfferDifferentActionsAndRecover() {
+        val initial = HomeFixtures.byName("connected-unverified").state
+        val state = mutableStateOf(initial.copy(exitSignal = io.weave.client.core.control.ExitSignal.SILENT))
+        var switches = 0
+        var settings = 0
+        compose.setContent {
+            FixtureShell {
+                HomeScreen(onScrolling = {}, state = state.value, onConnect = {}, onModeSelected = {},
+                    onDefaultRouteClick = { switches++ }, onNetworkSettings = { settings++ },
+                    onMoreClick = {}, onIpQuality = {}, contentPadding = PaddingValues(0.dp),
+                    onCheckLink = { error("Repair actions must not probe") })
+            }
+        }
+        val line = compose.onNodeWithTag("home-link")
+        line.assertContentDescriptionEquals("节点不通").performClick()
+        compose.runOnIdle { state.value = state.value.copy(networkPathStatus = NetworkPathStatus.WAITING_NETWORK) }
+        line.assertContentDescriptionEquals("本地没网").performClick()
+        compose.runOnIdle {
+            assertEquals(1, switches)
+            assertEquals(1, settings)
+            state.value = initial
+        }
+        line.assertContentDescriptionEquals("连通性未检测")
+    }
+
     private data class Config(val widthDp: Int, val fontScale: Float, val language: WeaveLanguage)
 
     private val configs = listOf(320, 360, 411).flatMap { width ->
@@ -169,7 +194,7 @@ class HomeHeroGeometryTest {
         // A second tap while the first is on its way does nothing.
         link.assertIsNotEnabled()
         compose.runOnIdle { check.value = LinkCheck(running = false, latencyMs = null) }
-        link.assertContentDescriptionEquals("请检查出口或网络")
+        link.assertContentDescriptionEquals("节点不通")
         compose.onNodeWithText("请检查出口或网络").assertIsDisplayed()
         compose.runOnIdle {
             check.value = null

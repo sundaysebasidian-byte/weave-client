@@ -419,6 +419,37 @@ class SubscriptionStoreIntegrationTest {
         assertTrue(poll(800001).isEmpty())
     }
 
+    @Test fun unnamedSourcesKeepIdentityAndUseTheProviderWindowAtBothChecks() = isolated { context ->
+        val store = SubscriptionSecretStore(context)
+        val repository = SubscriptionRepository(context)
+        val body = "proxies: [{name: Unit, type: socks5, server: 192.0.2.4, port: 1080}]"
+        val parsed = SubscriptionPayloadParser().parse(body)
+        val first = store.save("  ", "https://example.com/a", body, parsed,
+            remoteMetadata = SubscriptionRemoteMetadata(null, 2))
+        val other = store.save("Named", "https://example.com/b", body, parsed)
+        val prefs = context.crossProcessPreferences("encrypted_subscriptions_v1")
+        val field = "subscription.${first.id}.name"
+        assertEquals("", prefs.getString(field, null))
+        assertTrue(prefs.edit().putString(field, "未命名订阅").commit())
+        assertEquals("", store.get(first.id)!!.name)
+        assertEquals("未命名订阅", store.withRuntimeSnapshot { catalog ->
+            catalog.records().single { it.id == first.id }.name
+        })
+        val item = store.exportForTransfer(setOf(first.id)).single()
+        assertEquals("", item.name)
+        assertEquals(listOf(first.id), store.captureTransfer(listOf(item.copy(id = ""))).ids)
+        assertEquals("", store.exportAllForBackup().single { it.id == first.id }.name)
+        val now = first.updatedAtMillis!! + TimeUnit.HOURS.toMillis(2)
+        assertEquals(2, store.schedulerHours(24))
+        assertTrue(repository.loadScheduledMetadata(now - 1, 24).isEmpty())
+        assertEquals(listOf(first.id), repository.loadScheduledMetadata(now, 24).map { it.id })
+        assertTrue(store.dueForScheduledRefresh(first.id, now, 24))
+        assertFalse(store.dueForScheduledRefresh(other.id, now, 24))
+        store.recordRemoteMetadata(first.id, null, 48)
+        assertFalse(store.dueForScheduledRefresh(first.id, now, 24))
+        assertEquals(24, store.schedulerHours(24))
+    }
+
     @Test fun localCadenceDoesNotOverrideGlobalDisableOrSurviveDeletion() = isolated { context ->
         val store = SubscriptionSecretStore(context)
         val repository = SubscriptionRepository(context)

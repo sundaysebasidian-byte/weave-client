@@ -19,6 +19,8 @@
     <string name="vpn_shortcut_confirmation">VPN कनेक्शन बदलने के लिए Weave में इस कार्रवाई की पुष्टि करें।</string>
     <string name="shortcut_import_short">इम्पोर्ट करें</string>
     <string name="shortcut_import_long">सदस्यता इम्पोर्ट करें</string>
+    <string name="unnamed_subscription">बिना नाम की सदस्यता</string>
+    <string name="network_settings_unavailable">नेटवर्क सेटिंग नहीं खुल सकीं</string>
     <string name="update_applied_title">%1$s अपडेट हुआ</string>
     <string name="update_applied_body">%1$d जोड़े गए · %2$d हटाए गए · %3$d रखे गए</string>
     <string name="update_review_title">%1$s की समीक्षा ज़रूरी है</string>

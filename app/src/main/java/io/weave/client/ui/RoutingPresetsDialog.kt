@@ -1,5 +1,7 @@
 package io.weave.client.ui
 
+import androidx.compose.runtime.saveable.rememberSaveable
+
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -66,15 +68,15 @@ internal fun RoutingPresetsDialog(
     overlayOwner: AppViewModel? = null,
     close: () -> Unit,
 ) {
-    var showOverlay by remember { mutableStateOf(false) }
-    var yamlReview by remember { mutableStateOf(false) }
+    var showOverlay by rememberSaveable { mutableStateOf(false) }
+    var yamlReview by rememberSaveable { mutableStateOf(false) }
     val copy = rememberLaneACopy()
     val owned = rememberAppOwnedCopy()
     val scope = rememberCoroutineScope()
-    var snapshot by remember { mutableStateOf<RoutingPresetSnapshot?>(null) }
-    var source by remember { mutableStateOf<RoutingPreset?>(null) }
-    var loadedSlot by remember { mutableStateOf<RoutingPresetSlot?>(null) }
-    var draft by remember { mutableStateOf(RoutingPresetOverride()) }
+    var snapshot by rememberToolDraft { mutableStateOf<RoutingPresetSnapshot?>(null) }
+    var source by rememberToolDraft { mutableStateOf<RoutingPreset?>(null) }
+    var loadedSlot by rememberToolDraft { mutableStateOf<RoutingPresetSlot?>(null) }
+    var draft by rememberToolDraft { mutableStateOf(RoutingPresetOverride()) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
@@ -98,7 +100,7 @@ internal fun RoutingPresetsDialog(
         catch (_: Exception) { error = "本地方案未能读取或保存，请重新载入。" }
         finally { busy = false }
     }
-    LaunchedEffect(Unit) { runLocal { loadFresh() } }
+    LaunchedEffect(Unit) { if (snapshot == null) runLocal { loadFresh() } }
     val current = snapshot
     val target = source?.let(draft::resolve)
     val changes = if (current == null || target == null) emptyList() else current.active.changesTo(target)

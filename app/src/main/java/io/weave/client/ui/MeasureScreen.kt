@@ -281,20 +281,22 @@ internal fun MeasureToolScreen(
 internal fun MeasureField(
     value: String, onChange: (String) -> Unit, label: String, valid: Boolean, enabled: Boolean, tag: String, onGo: () -> Unit,
 ) {
-    OutlinedTextField(
-        value = value, onValueChange = { onChange(it.take(1024)) }, label = { Text(label, translate = false) },
-        enabled = enabled, singleLine = true, isError = value.isNotBlank() && !valid,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
-        keyboardActions = KeyboardActions(onGo = { onGo() }),
-        modifier = Modifier.fillMaxWidth().testTag(tag),
-    )
+    PrivateInput {
+        OutlinedTextField(
+            value = value, onValueChange = { onChange(it.take(1024)) }, label = { Text(label, translate = false) },
+            enabled = enabled, singleLine = true, isError = value.isNotBlank() && !valid,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
+            keyboardActions = KeyboardActions(onGo = { onGo() }),
+            modifier = Modifier.fillMaxWidth().testTag(tag),
+        )
+    }
 }
 
 /** Chooses one exit. [rules] offers the exit the running rules would pick. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun LineChips(line: MeasureLine, onChange: (MeasureLine) -> Unit, nodes: List<ProxyNode>, enabled: Boolean, rules: Boolean = true) {
-    var picking by remember { mutableStateOf(false) }
+    var picking by rememberSaveable { mutableStateOf(false) }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (rules) FilterChip(line.kind == MeasureLine.Kind.RULES, { onChange(MeasureLine.RULES) }, enabled = enabled,
             label = { Text(stringResource(R.string.mt_rules), translate = false) }, modifier = Modifier.testTag("line-rules"))
@@ -326,7 +328,7 @@ internal fun NodePickerDialog(
     nodes: List<ProxyNode>, selected: Set<MeasureLine>, limit: Int, onDismiss: () -> Unit, onDone: (Set<MeasureLine>) -> Unit,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
-    var picks by remember { mutableStateOf(selected) }
+    var picks by rememberToolDraft { mutableStateOf(selected) }
     val term = query.trim()
     val scope = remember(nodes, term) { Any() }
     val filter = remember(scope) { { check: () -> Unit -> filterNamedPickerRows(nodes, term, checkActive = check) } }
@@ -374,7 +376,7 @@ internal fun MeasureLine.label(): String = when (kind) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun CompareChips(lines: List<MeasureLine>, onChange: (List<MeasureLine>) -> Unit, nodes: List<ProxyNode>, enabled: Boolean) {
-    var picking by remember { mutableStateOf(false) }
+    var picking by rememberSaveable { mutableStateOf(false) }
     val direct = MeasureLine.DIRECT in lines
     val chosen = lines.filter { it.kind == MeasureLine.Kind.NODE }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

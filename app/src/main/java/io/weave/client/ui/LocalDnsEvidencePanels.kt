@@ -8,6 +8,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -19,13 +20,13 @@ import kotlinx.coroutines.launch
 
 /** Intentionally accepts no write or networking callback. The draft is never saveable state. */
 @Composable internal fun PrivateHostsPreview(fakeIp: Boolean) {
-    var open by remember { mutableStateOf(false) }
+    var open by rememberSaveable { mutableStateOf(false) }
     TextButton(onClick = { open = !open }, modifier = Modifier.testTag("hosts-preview-toggle")) {
         Text(stringResource(R.string.local_hosts_title), translate = false)
     }
     if (!open) return
+    var draft by rememberToolDraft { mutableStateOf("") }
     CompositionLocalProvider(LocalSaveableStateRegistry provides null) {
-        var draft by remember { mutableStateOf("") }
         var checked by remember(draft, fakeIp) { mutableStateOf(false) }
         val result = remember(draft, fakeIp, checked) {
             if (!checked) null else try { Result.success(PrivateHostsDraft.parse(draft)) }
@@ -55,7 +56,7 @@ import kotlinx.coroutines.launch
 }
 
 @Composable internal fun ResolverHistoryPanel(state: DnsProbeState) {
-    var open by remember { mutableStateOf(false) }
+    var open by rememberSaveable { mutableStateOf(false) }
     TextButton(onClick = { open = !open }, modifier = Modifier.testTag("resolver-history-toggle")) {
         Text(stringResource(R.string.local_dns_title), translate = false)
     }

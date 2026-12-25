@@ -1,5 +1,6 @@
 package io.weave.client.ui
 
+import io.weave.client.core.control.ExitSignal
 import io.weave.client.domain.ConnectionState
 import io.weave.client.domain.DashboardState
 import io.weave.client.domain.NetworkPathStatus
@@ -17,6 +18,24 @@ import org.junit.Test
 
 /** What the Home hero says and offers in each state. Pure data; no Compose, device or network. */
 class HomeHeroModelTest {
+    @Test fun networkLossTakesPrecedenceAndRecoveryClearsTheBrokenLine() {
+        val silent = state(ConnectionState.CONNECTED, path = NetworkPathStatus.TUN_READY)
+            .copy(exitSignal = ExitSignal.SILENT)
+        assertTrue(exitUnreachable(silent, null))
+        assertFalse(exitUnreachable(silent.copy(routingMode = RoutingMode.DIRECT), null))
+        val offline = silent.copy(networkPathStatus = NetworkPathStatus.WAITING_NETWORK)
+        assertTrue(networkUnavailable(offline))
+        assertTrue(networkUnavailable(offline.copy(connectionState = ConnectionState.CONNECTING)))
+        assertFalse(exitUnreachable(offline, LinkCheck(running = false)))
+        assertTrue(networkUnavailable(silent.copy(exitSignal = ExitSignal.NETWORK_DOWN)))
+        val recovering = silent.copy(networkPathStatus = NetworkPathStatus.RECOVERING)
+        assertFalse(networkUnavailable(recovering))
+        assertFalse(exitUnreachable(recovering, null))
+        val restored = silent.copy(exitSignal = ExitSignal.FINE)
+        assertFalse(networkUnavailable(restored))
+        assertFalse(exitUnreachable(restored, null))
+    }
+
     private val auto = RouteTarget(RouteKind.AUTO, "自动选择")
     private val invalid = RouteTarget(RouteKind.BLOCK, INVALID_EXIT_LABEL)
 

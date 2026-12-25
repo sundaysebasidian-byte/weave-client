@@ -1,5 +1,7 @@
 package io.weave.client.ui
 
+import androidx.compose.runtime.saveable.rememberSaveable
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.*
@@ -27,10 +29,10 @@ internal fun ProxyNode.groupRef() = NodeRef(subscriptionId, id)
 @Composable
 internal fun GroupTools(vm: AppViewModel, close: () -> Unit) {
     val epoch = remember { vm.groupProfileEpoch.value }
-    val providers = remember { vm.subscriptions.value.filter { it.hasRuntimePayload } }
+    val subscriptions = vm.displaySubscriptions()
     val raw = remember { vm.nodes.value }
-    val names = remember { providers.associate { it.id to it.name } }
-    val nodes by produceState<List<ProxyNode>?>(null) {
+    val names = remember(subscriptions) { subscriptions.filter { it.hasRuntimePayload }.associate { it.id to it.name } }
+    val nodes by produceState<List<ProxyNode>?>(null, names) {
         value = withContext(Dispatchers.Default) { raw.filter { it.subscriptionId in names }.distinctBy { it.groupRef() } }
     }
     val scope = rememberCoroutineScope()
@@ -64,14 +66,14 @@ internal fun GroupBuilder(
     health: SubscriptionHealthState, observe: (String?) -> Unit, probe: (String) -> Unit,
     save: (CustomProxyGroup, CustomProxyGroup?) -> Unit,
 ) {
-    var mode by remember { mutableStateOf(GroupSource.MANUAL) }
+    var mode by rememberSaveable { mutableStateOf(GroupSource.MANUAL) }
     val copy = rememberAppOwnedCopy()
     val limit = CustomProxyGroupValidator.MAX_MEMBERS
-    var name by remember { mutableStateOf("") }
-    var strategy by remember(mode) { mutableStateOf(if (mode == GroupSource.REGIONS) CustomGroupStrategy.FAILOVER else CustomGroupStrategy.LOWEST_LATENCY) }
-    var query by remember(mode) { mutableStateOf("") }
-    var provider by remember(mode) { mutableStateOf<String?>(null) }
-    var selected by remember(mode) { mutableStateOf(emptySet<NodeRef>()) }
+    var name by rememberSaveable { mutableStateOf("") }
+    var strategy by rememberSaveable(mode) { mutableStateOf(if (mode == GroupSource.REGIONS) CustomGroupStrategy.FAILOVER else CustomGroupStrategy.LOWEST_LATENCY) }
+    var query by rememberSaveable(mode) { mutableStateOf("") }
+    var provider by rememberSaveable(mode) { mutableStateOf<String?>(null) }
+    var selected by rememberSaveable(mode, stateSaver = groupMembersSaver) { mutableStateOf(emptySet<NodeRef>()) }
     var review by remember(mode) { mutableStateOf(false) }
     val index = remember(nodes) { nodes.associateBy { it.groupRef() } }
     if (mode == GroupSource.REPAIR) {
@@ -88,8 +90,8 @@ internal fun GroupBuilder(
     val pickedFavorites = remember(nodes, favorites) {
         nodes.filter { "${it.subscriptionId}/${it.id}" in favorites }
     }
-    var maxDelay by remember { mutableIntStateOf(300) }
-    var maxLoss by remember { mutableIntStateOf(0) }
+    var maxDelay by rememberSaveable { mutableIntStateOf(300) }
+    var maxLoss by rememberSaveable { mutableIntStateOf(0) }
     val quality = mode == GroupSource.QUALITY
     LaunchedEffect(quality, provider) { observe(provider.takeIf { quality }) }
     val samples = health.takeIf { quality && provider != null && it.subscriptionId == provider && !it.running }
@@ -222,8 +224,8 @@ private fun RepairGroups(
     var id by remember { mutableStateOf(broken.firstOrNull()?.id) }
     val group = broken.firstOrNull { it.id == id }
     val missing = group?.nodeRefs.orEmpty().filterNot(index::containsKey)
-    var swaps by remember(id) { mutableStateOf(emptyMap<NodeRef, NodeRef>()) }
-    var search by remember(id) { mutableStateOf("") }
+    var swaps by rememberToolDraft(id) { mutableStateOf(emptyMap<NodeRef, NodeRef>()) }
+    var search by rememberSaveable(id) { mutableStateOf("") }
     val options = remember(group, swaps, search) {
         val used = group?.nodeRefs.orEmpty().toSet() + swaps.values
         index.keys.filter { it !in used && index.getValue(it).name.contains(search.trim(), true) }

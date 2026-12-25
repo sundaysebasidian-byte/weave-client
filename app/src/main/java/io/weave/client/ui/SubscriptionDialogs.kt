@@ -285,8 +285,8 @@ internal fun ImportSubscriptionDialog(
 /** Neither field may reach the Activity's saved state. */
 @Composable
 internal fun OpenVpnAccountDialog(onDismiss: () -> Unit, onSubmit: (user: String, password: String) -> Unit) {
-    var user by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
+    var user by rememberToolDraft { mutableStateOf("") }
+    var password by rememberToolDraft { mutableStateOf("") }
     WeaveFormSheet(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.ovpn_account_title), fontWeight = FontWeight.Bold, translate = false) },
@@ -333,15 +333,15 @@ internal fun LanTransferDialog(
     onScanQr: (String) -> Unit,
     fileDialog: (@Composable (Set<String>, () -> Unit) -> Unit)? = null,
 ) {
-    var fileSelection by remember { mutableStateOf<Set<String>?>(null) }
-    var importDraft by remember {
+    var fileSelection by rememberSaveable { mutableStateOf<Set<String>?>(null) }
+    var importDraft by rememberToolDraft {
         mutableStateOf(LanImportDraft().acceptValidatedScan(state.pendingLinkRevision, state.pendingLink))
     }
     LaunchedEffect(state.imported) {
         if (state.imported) importDraft = LanImportDraft()
     }
     fun visibleDraft() = importDraft.acceptValidatedScan(state.pendingLinkRevision, state.pendingLink)
-    var selectedIds by remember {
+    var selectedIds by rememberSaveable {
         mutableStateOf<Set<String>>(emptySet())
     }
     val copyLanguage = LocalWeaveLanguage.current
@@ -384,7 +384,7 @@ internal fun LanTransferDialog(
         mutableStateOf(if (state.pendingLink.isNotBlank()) LanTransferMode.IMPORT else LanTransferMode.EXPORT)
     }
     LaunchedEffect(state.pendingLinkRevision) {
-        if (state.pendingLink.isNotBlank()) {
+        if (state.pendingLink.isNotBlank() && state.pendingLinkRevision > importDraft.lastScanRevision) {
             importDraft = visibleDraft()
             mode = LanTransferMode.IMPORT
         }
@@ -531,17 +531,19 @@ internal fun LanTransferDialog(
                         }
                         item(key = "import-link", contentType = "lan-transfer-field") {
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                OutlinedTextField(
-                                    value = effectiveImportLink,
-                                    onValueChange = { importDraft = visibleDraft().editLink(it) },
-                                    label = { Text("weave://lan/…") },
-                                    singleLine = true,
-                                    enabled = !state.running,
-                                    textStyle = MaterialTheme.typography.bodyMedium.copy(
-                                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                                    ),
-                                    modifier = Modifier.fillMaxWidth().testTag("lan-transfer-link"),
-                                )
+                                PrivateInput {
+                                    OutlinedTextField(
+                                        value = effectiveImportLink,
+                                        onValueChange = { importDraft = visibleDraft().editLink(it) },
+                                        label = { Text("weave://lan/…") },
+                                        singleLine = true,
+                                        enabled = !state.running,
+                                        textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                                        ),
+                                        modifier = Modifier.fillMaxWidth().testTag("lan-transfer-link"),
+                                    )
+                                }
                                 OutlinedButton(
                                     onClick = {
                                         scannerError = null
@@ -566,29 +568,31 @@ internal fun LanTransferDialog(
                             }
                         }
                         item(key = "import-code", contentType = "lan-transfer-field") {
-                            OutlinedTextField(
-                                value = effectiveConfirmationCode,
-                                onValueChange = { importDraft = visibleDraft().editCode(it) },
-                                label = {
-                                    Text("确认短码", maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.testTag("lan-transfer-code-label"))
-                                },
-                                singleLine = true,
-                                enabled = !state.running,
-                                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                                    keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword,
-                                    imeAction = androidx.compose.ui.text.input.ImeAction.Done,
-                                ),
-                                textStyle = MaterialTheme.typography.titleMedium.merge(TabularNumbers).copy(letterSpacing = 3.sp),
-                                supportingText = {
-                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Text("发送设备显示的 6 位确认短码", style = MaterialTheme.typography.bodySmall, lineHeight = 16.sp,
-                                            modifier = Modifier.testTag("lan-transfer-code-guidance"))
-                                        Text("${effectiveConfirmationCode.length}/6", translate = false)
-                                    }
-                                },
-                                modifier = Modifier.fillMaxWidth().testTag("lan-transfer-code-input"),
-                            )
+                            PrivateInput {
+                                OutlinedTextField(
+                                    value = effectiveConfirmationCode,
+                                    onValueChange = { importDraft = visibleDraft().editCode(it) },
+                                    label = {
+                                        Text("确认短码", maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.testTag("lan-transfer-code-label"))
+                                    },
+                                    singleLine = true,
+                                    enabled = !state.running,
+                                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                        keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword,
+                                        imeAction = androidx.compose.ui.text.input.ImeAction.Done,
+                                    ),
+                                    textStyle = MaterialTheme.typography.titleMedium.merge(TabularNumbers).copy(letterSpacing = 3.sp),
+                                    supportingText = {
+                                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Text("发送设备显示的 6 位确认短码", style = MaterialTheme.typography.bodySmall, lineHeight = 16.sp,
+                                                modifier = Modifier.testTag("lan-transfer-code-guidance"))
+                                            Text("${effectiveConfirmationCode.length}/6", translate = false)
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth().testTag("lan-transfer-code-input"),
+                                )
+                            }
                         }
                         item(key = "import-action", contentType = "lan-transfer-action") {
                             Button(
@@ -681,7 +685,7 @@ private fun LanExportActiveSection(
         WeaveStatusPill(text = "分享中", tone = WeaveStatusTone.PROGRESS)
         if (state.sharedNames.isNotEmpty()) {
             Text(
-                state.sharedNames.joinToString(" · "),
+                state.sharedNames.map { subscriptionDisplayName(it) }.joinToString(" · "),
                 translate = false,
                 fontSize = 12.sp,
                 lineHeight = 17.sp,
