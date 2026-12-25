@@ -495,7 +495,7 @@
   "检查系统代理": "Check Windows proxy",
   "系统代理快照": "Windows proxy snapshot",
   "未连接 Weave，无法比较 Windows 手动代理入口。": "Connect Weave to compare the Windows manual proxy address.",
-  "本次连接使用 TUN。手动代理设置不能判断隧道是否可用。": "This session uses TUN. Manual proxy settings cannot confirm tunnel connectivity.",
+  "使用 TUN 时，浏览器仍可能采用 Windows 手动代理。这里只比较代理入口，不验证 TUN 路由。": "In TUN mode, browsers may still use the Windows manual proxy. This compares the proxy address, not the TUN route.",
   "Windows 未返回当前用户的代理设置。": "Windows did not return the current user's proxy settings.",
   "读取时，Windows 的 HTTP 和 HTTPS 手动代理均指向本次 Weave 入口。": "At the time of this check, both Windows manual web proxies pointed to this Weave session.",
   "读取时，Windows 没有设置手动代理。": "At the time of this check, no Windows manual proxy was configured.",

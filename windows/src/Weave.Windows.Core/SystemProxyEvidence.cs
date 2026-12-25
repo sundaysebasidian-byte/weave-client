@@ -3,6 +3,19 @@ namespace Weave.Windows.Core;
 // Local config evidence, not a request, browser policy inspection or proof of routing.
 // Never retain raw proxy/PAC/bypass strings in this result.
 internal enum ManualWebProxy { Unknown, None, Weave, Other }
+
+// The manual web-proxy setting is installed in both connection modes. Its ownership
+// and the kernel TUN route are separate observations, not substitutes for one another.
+internal sealed record SystemProxySnapshot(bool Current, bool UsesTun, SystemProxyEvidence? Evidence)
+{
+    internal static async Task<SystemProxySnapshot> ReadAsync(ConnectionEndpoint? endpoint, Func<bool> stillCurrent,
+        Func<int, Task<SystemProxyEvidence?>> read)
+    {
+        if (endpoint is null || !stillCurrent()) return new(false, false, null);
+        var evidence = await read(endpoint.MixedPort);
+        return stillCurrent() ? new(true, endpoint.RequiresTun, evidence) : new(false, false, null);
+    }
+}
 internal sealed record SystemProxyEvidence(ManualWebProxy Manual, bool Automatic)
 {
     internal static SystemProxyEvidence Inspect(int expectedPort, string? manualProxy, bool automatic)

@@ -28,6 +28,43 @@ public class SystemProxyEvidenceTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task BothConnectedModesInspectManualProxyOnce(bool tun)
+    {
+        var endpoint = new ConnectionEndpoint(49152, tun, new Dictionary<string,int>());
+        var calls = new List<int>();
+        var result = await SystemProxySnapshot.ReadAsync(endpoint, () => true, port =>
+        {
+            calls.Add(port); return Task.FromResult<SystemProxyEvidence?>(new(ManualWebProxy.Other, true));
+        });
+        Assert.Equal([49152], calls);
+        Assert.Equal(new SystemProxySnapshot(true, tun, new(ManualWebProxy.Other, true)), result);
+    }
+
+    [Fact]
+    public async Task InactiveSessionsAreNotReadAndChangedSessionsDiscardReturnedEvidence()
+    {
+        var endpoint = new ConnectionEndpoint(49152, true, new Dictionary<string,int>());
+        foreach (var e in new ConnectionEndpoint?[]{null,endpoint})
+            Assert.Equal(new(false, false, null),await SystemProxySnapshot.ReadAsync(e, () => false, _ => throw new Exception("Unexpected access")));
+        bool current = true;
+        var result = await SystemProxySnapshot.ReadAsync(endpoint, () => current, _ =>
+        {
+            current = false; return Task.FromResult<SystemProxyEvidence?>(new(ManualWebProxy.Weave, true));
+        });
+        Assert.Equal(new(false, false, null), result);
+    }
+
+    [Fact]
+    public async Task UnavailableWindowsObservationDoesNotBecomeAConfirmedProxyRoute()
+    {
+        var result = await SystemProxySnapshot.ReadAsync(new(49152, true, new Dictionary<string,int>()), () => true,
+            _ => Task.FromResult<SystemProxyEvidence?>(null));
+        Assert.Equal(new(true, true, null), result);
+    }
+
     [Fact]
     public void ClosingADialogDoesNotTurnTheConnectionOff()
     {
