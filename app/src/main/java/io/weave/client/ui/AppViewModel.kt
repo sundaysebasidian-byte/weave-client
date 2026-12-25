@@ -1624,7 +1624,10 @@ class AppViewModel internal constructor(
     internal suspend fun hasOtherFixedExit(ref: NodeRef): Boolean = withContext(Dispatchers.IO) {
         val app = getApplication<Application>()
         HotspotStore(app).read().node == ref ||
-            ServiceExitStore(app).read().values.any { it.fixedRef() == ref } ||
+            ServiceExitStore(app).book().let { book ->
+                book.exits.values.any { it.fixedRef() == ref } || book.custom.any { it.target.fixedRef() == ref }
+            } ||
+            io.weave.client.data.NetworkProfileStore(app).read().profiles.appRules.any { it.pinned.fixedRef() == ref } ||
             LanShareGrantStore(app).active().any { it.node == ref }
     }
 
@@ -2580,11 +2583,22 @@ class AppViewModel internal constructor(
 
             override suspend fun load() = withContext(Dispatchers.IO) {
                 val lists = catalogs.read()
-                ServiceRoutes(exits.read(), lists.catalog, lists.downloaded, rules.snapshot())
+                val book = exits.book()
+                ServiceRoutes(book.exits, lists.catalog, lists.downloaded, rules.snapshot(), book.custom)
+            }
+            override suspend fun setCustom(expected: List<io.weave.client.routing.CustomService>, next: List<io.weave.client.routing.CustomService>) = editConfiguration {
+                io.weave.client.data.ProfileStorage.access(getApplication<Application>()) {
+                    val current = exits.book()
+                    check(current.custom == expected)
+                    exits.save(current.copy(custom = next))
+                }
             }
             override suspend fun setExit(category: ServiceCategory, target: RouteTarget?) = editConfiguration {
-                val current = exits.read()
-                exits.save(if (target == null) current - category else current + (category to target))
+                ProfileStorage.access(getApplication<Application>()) {
+                    val current = exits.book()
+                    val updated = if (target == null) current.exits - category else current.exits + (category to target)
+                    exits.save(current.copy(exits = updated))
+                }
             }
             override suspend fun update() {
                 // The download may take a while and must not hold up other edits.

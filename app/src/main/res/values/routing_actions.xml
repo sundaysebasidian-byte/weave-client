@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="svc_custom">Custom service category</string>
+    <string name="svc_entries">Domains or subnets (up to 128)</string>
+    <string name="rule_any_app">Any app</string>
+    <string name="rule_quarter">15 minutes</string>
+    <string name="rule_hour">1 hour</string>
+    <string name="rule_today">Until midnight</string>
+    <string name="rule_root">Entire root domain</string>
+    <string name="rule_domains">Domain list</string>
+    <string name="rule_exchange">Import and export local rules</string>
+    <string name="rule_export">Export rules</string>
+    <string name="rule_conflict">Conflicts with rule %1$d</string>
+    <string name="rule_disable">Disable unused rule</string>
+    <string name="rule_new_apps">Exit reminders for new apps</string>
+    <string name="rule_new_apps_scope">Android limits background install alerts. Weave checks when opened.</string>
+    <string name="portal_open">Open Wi-Fi sign-in</string>
+    <string name="portal_pause">Pause VPN and sign in</string>
+    <string name="portal_warning">Traffic leaves the VPN until sign-in or automatic reconnection in 3 minutes.</string>
+    <string name="portal_wait">Waiting for Wi-Fi sign-in</string>
+    <string name="guard_manual">Manual reconnect</string>
+    <string name="guard_auto">Automatic reconnect</string>
+    <string name="guard_path">Network restored</string>
+</resources>

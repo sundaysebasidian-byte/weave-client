@@ -2,9 +2,8 @@ package io.weave.client.transfer
 
 import io.weave.client.core.engine.ConfigOverride
 import io.weave.client.core.engine.ConfigOverrideStore
-import io.weave.client.routing.ServiceExitCodec
+import io.weave.client.routing.ServiceBook
 import io.weave.client.routing.ServiceExitStore
-import io.weave.client.routing.ServiceExits
 import android.content.Context
 import androidx.compose.runtime.Immutable
 import io.weave.client.BuildConfig
@@ -270,7 +269,7 @@ class WeaveBackup(
         coroutine.ensureActive()
         val content = plan.content
         var profiles = NetworkProfiles()
-        var exits: ServiceExits = emptyMap()
+        var exits = ServiceBook()
         var ownConfig: ConfigOverrideStore.Saved? = null
         ProfileStorage.restore(context, plan.fingerprint, afterEpoch = {
             if (profiles != NetworkProfiles()) scenes.save(scenes.read(), profiles)
@@ -279,7 +278,7 @@ class WeaveBackup(
         }) applyRestore@ {
             if (scope != Scope.ALL) {
                 profiles = scenes.read().profiles
-                exits = serviceExits.read()
+                exits = serviceExits.book()
                 ownConfig = override.read()
                 val existing = groups.snapshot()
                 val merging = scope == Scope.MERGE_LOCAL || scope == Scope.MERGE_BACKUP
@@ -302,7 +301,7 @@ class WeaveBackup(
                 return@applyRestore
             }
             profiles = content.settings.optJSONObject("networkProfiles")?.let(NetworkProfileCodec::decode) ?: NetworkProfiles()
-            exits = content.settings.optJSONObject("serviceExits")?.let(ServiceExitCodec::decode).orEmpty()
+            exits = content.settings.optJSONObject("serviceExits")?.let(ServiceBook::decode) ?: ServiceBook()
             ownConfig = content.settings.optJSONObject("configOverride")?.let(ConfigOverrideStore::decode)
             plan.transfer?.let {
                 val saved = repository.commitTransfer(it, coroutine, content.subscriptionSettings)
@@ -373,7 +372,7 @@ class WeaveBackup(
             .put("customDns", prefs.customDnsEndpoint)
             .put("fakeIp", prefs.fakeIp)
             .put("mergeDuplicates", prefs.mergeDuplicates)
-            .put("serviceExits", serviceExits.read().takeIf { it.isNotEmpty() }?.let(ServiceExitCodec::encode))
+            .put("serviceExits", serviceExits.book().takeIf { it != ServiceBook() }?.encode())
             .put("configOverride", override.read()?.let(ConfigOverrideStore::encode))
             .put("ipv6Mode", prefs.ipv6Mode.name)
             .put("blockUdpStun", prefs.blockUdpStun)
@@ -446,7 +445,7 @@ class WeaveBackup(
             val profile = NetworkProfileCodec.decode(json.getJSONObject("networkProfiles"))
             require(profile.appRules.none { it.until != 0L })
         }
-        if (json.has("serviceExits")) ServiceExitCodec.decode(json.getJSONObject("serviceExits"))
+        if (json.has("serviceExits")) ServiceBook.decode(json.getJSONObject("serviceExits"))
         if (json.has("configOverride")) ConfigOverride.parse(ConfigOverrideStore.decode(json.getJSONObject("configOverride")).text)
         if (json.has("favorites")) {
             val favorites = json.getJSONArray("favorites")

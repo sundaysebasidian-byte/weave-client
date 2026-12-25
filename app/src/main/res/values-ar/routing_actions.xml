@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="svc_custom">فئة خدمة مخصصة</string>
+    <string name="svc_entries">النطاقات أو الشبكات الفرعية (حتى 128)</string>
+    <string name="rule_any_app">أي تطبيق</string>
+    <string name="rule_quarter">15 دقيقة</string>
+    <string name="rule_hour">ساعة واحدة</string>
+    <string name="rule_today">حتى منتصف الليل</string>
+    <string name="rule_root">النطاق الأساسي بالكامل</string>
+    <string name="rule_domains">قائمة النطاقات</string>
+    <string name="rule_exchange">استيراد القواعد المحلية وتصديرها</string>
+    <string name="rule_export">تصدير القواعد</string>
+    <string name="rule_conflict">تعارض مع القاعدة %1$d</string>
+    <string name="rule_disable">تعطيل القاعدة غير المستخدمة</string>
+    <string name="rule_new_apps">تذكير باختيار مخرج للتطبيقات الجديدة</string>
+    <string name="rule_new_apps_scope">يقيّد Android تنبيهات التثبيت في الخلفية. يتحقق Weave عند فتحه.</string>
+    <string name="portal_open">فتح تسجيل الدخول إلى Wi-Fi</string>
+    <string name="portal_pause">إيقاف VPN مؤقتًا وتسجيل الدخول</string>
+    <string name="portal_warning">حركة البيانات خارج VPN مؤقتًا. تتم إعادة الاتصال بعد تسجيل الدخول أو 3 دقائق.</string>
+    <string name="portal_wait">بانتظار تسجيل الدخول إلى Wi-Fi</string>
+    <string name="guard_manual">إعادة اتصال يدوية</string>
+    <string name="guard_auto">إعادة اتصال تلقائية</string>
+    <string name="guard_path">تمت استعادة الشبكة</string>
+</resources>

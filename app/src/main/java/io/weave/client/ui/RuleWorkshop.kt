@@ -13,10 +13,11 @@ import io.weave.client.R
 import io.weave.client.routing.*
 
 internal enum class RulePage(val label: Int) {
-    TEST(R.string.power_simulate), ORDER(R.string.power_order), AUDIT(R.string.power_audit), LIST(R.string.power_import), HOSTS(R.string.power_hosts),
+    LIST(R.string.power_import), DOMAINS(R.string.rule_domains), EXCHANGE(R.string.rule_exchange),
+    HOSTS(R.string.power_hosts), TEST(R.string.power_simulate), ORDER(R.string.power_order), AUDIT(R.string.power_audit),
 }
 
-internal data class RuleBatch(val rows: List<LocalRouteRule>, val invalid: List<Int>, val duplicates: Int)
+internal data class RuleBatch(val rows: List<LocalRouteRule>, val invalid: List<Int>, val duplicates: Int, val unknown: Set<Int> = emptySet())
 
 private fun clashRule(text: String): LocalRouteRule {
     val parts = text.removePrefix("- ").split(',').map(String::trim)
@@ -50,20 +51,23 @@ private fun hostsLine(text: String): List<LocalRouteRule> {
     }
 }
 
-internal fun parseRuleBatch(input: String, base: List<LocalRouteRule>, page: RulePage): RuleBatch {
+internal fun parseRuleBatch(input: String, base: List<LocalRouteRule>, page: RulePage, domainExit: RuleExit = RuleExit(LocalRuleAction.REJECT)): RuleBatch {
+    if (page == RulePage.EXCHANGE && input.isNotEmpty()) return parseLocalExchange(input)
     require(input.length <= MAX_TOOL_INPUT)
     val rows = mutableListOf<LocalRouteRule>()
     val invalid = mutableListOf<Int>()
     val seen = base.mapTo(hashSetOf()) { it.copy(id = "") }
     var duplicates = 0
     input.lineSequence().forEachIndexed { i, raw ->
-        val line = raw.substringBefore('#').trim()
-        if (line.isEmpty() || line == "rules:") return@forEachIndexed
+        val line = if (page == RulePage.DOMAINS) raw.trim() else raw.substringBefore('#').trim()
+        if (line.isEmpty() || page != RulePage.DOMAINS && line == "rules:") return@forEachIndexed
         runCatching {
             require(line.length <= 1024)
             val parsed = when (page) {
                 RulePage.LIST -> listOf(clashRule(line))
                 RulePage.HOSTS -> hostsLine(line)
+                RulePage.DOMAINS -> listOf(LocalRouteRule(type = LocalRuleType.DOMAIN, value = line,
+                    action = domainExit.action, groupId = domainExit.group))
                 else -> error("format")
             }
             parsed.map(LocalRouteRuleValidator::normalize)
@@ -77,7 +81,7 @@ internal fun parseRuleBatch(input: String, base: List<LocalRouteRule>, page: Rul
 internal typealias LocalRuleCommit = (List<LocalRouteRule>, List<LocalRouteRule>, (Boolean) -> Unit) -> Unit
 
 @Composable
-internal fun RuleWorkshop(initial: List<LocalRouteRule>, commit: LocalRuleCommit, close: () -> Unit) {
+internal fun RuleWorkshop(initial: List<LocalRouteRule>, commit: LocalRuleCommit, close: () -> Unit, groups: Map<String, String> = emptyMap()) {
     val base = rememberToolDraft { initial }
     var edits by rememberToolDraft { mutableStateOf(listOf(base)) }
     val draft = edits.last()
@@ -95,21 +99,30 @@ internal fun RuleWorkshop(initial: List<LocalRouteRule>, commit: LocalRuleCommit
     var busy by remember { mutableStateOf(false) }
     val simulation = page == RulePage.TEST
     val rulesInput = if (simulation) "" else input
-    val project = remember(rulesInput, page, draft) { { _: () -> Unit -> parseRuleBatch(rulesInput, draft, page) } }
+    var domainExit by rememberToolDraft { mutableStateOf(RuleExit(LocalRuleAction.REJECT)) }
+    val choices = rememberToolDraft(rulesInput, page) { mutableStateMapOf<Int, RuleExit>() }
+    val project = remember(rulesInput, page, draft, domainExit) {
+        { _: () -> Unit -> parseRuleBatch(rulesInput, draft, page, domainExit) }
+    }
     val batch = rememberNodeProjection(rulesInput.length, project, project, debounceMillis = 140, asyncAbove = 256)
     val cases = if (simulation && input.isNotBlank()) {
         val run = remember(input, draft) { { check: () -> Unit -> simulateRules(input, base, draft, check) } }
         rememberNodeProjection(Int.MAX_VALUE, run, run, debounceMillis = 160)
     } else emptyList()
     val conflicts = if (page == RulePage.AUDIT) remember(draft) { ruleConflicts(draft) } else emptyList()
-    val next = batch?.let { draft + it.rows }
-    val canApply = next != null && next != base && next.size <= LocalRouteRuleValidator.MAX_RULES && batch.invalid.isEmpty()
+    val rows = batch?.rows?.mapIndexed { index, row ->
+        choices[index]?.let { row.copy(action = it.action, groupId = it.group) } ?: row
+    }.orEmpty()
+    val next = draft + rows
+    val overlaps = remember(next) { if (rows.isNotEmpty() && next.size <= 512) LocalRuleOrder.explain(next) else emptyMap() }
+    val canApply = batch != null && next != base && next.size <= LocalRouteRuleValidator.MAX_RULES && batch.invalid.isEmpty() &&
+        batch.unknown.all { it in choices.keys } && rows.all { it.groupId == null || it.groupId in groups }
     PowerSheet(
         R.string.power_rules, close, busy, failed,
         apply = if (canApply) {
             {
                 busy = true
-                commit(base, requireNotNull(next)) { ok ->
+                commit(base, next) { ok ->
                     busy = false
                     failed = !ok
                     if (ok) close()
@@ -182,19 +195,42 @@ internal fun RuleWorkshop(initial: List<LocalRouteRule>, commit: LocalRuleCommit
             }
             return@PowerSheet
         }
-        item { DocumentInput(input, if (page == RulePage.HOSTS) "0.0.0.0 ads.example.org" else "DOMAIN-SUFFIX,example.org,DIRECT", updateInput) }
+        item {
+            if (page == RulePage.EXCHANGE) ExportRuleActions(draft)
+            if (page == RulePage.DOMAINS) RuleExitPicker(groups, domainExit) { domainExit = it }
+            DocumentInput(input, when (page) {
+                RulePage.HOSTS -> "0.0.0.0 ads.example.org"
+                RulePage.DOMAINS -> "example.org\nexample.com"
+                RulePage.EXCHANGE -> RULE_HEADER
+                else -> "DOMAIN-SUFFIX,example.org,DIRECT"
+            }, updateInput)
+        }
         if (batch == null) item { LinearProgressIndicator() }
         else {
             item {
-                Text(stringResource(R.string.power_batch, batch.rows.size, batch.duplicates), translate = false)
-                if (batch.invalid.isNotEmpty()) Text(
-                    stringResource(R.string.power_lines, batch.invalid.take(12).joinToString()),
-                    color = MaterialTheme.colorScheme.error, translate = false,
-                )
+                if (batch.duplicates > 0) Text(stringResource(R.string.power_batch, batch.rows.size, batch.duplicates), translate = false)
                 if (draft.size + batch.rows.size > LocalRouteRuleValidator.MAX_RULES) Text("最多保存 256 条本地规则")
             }
-            itemsIndexed(batch.rows.take(LocalRouteRuleValidator.MAX_RULES)) { _, rule ->
-                RuleSummary(rule)
+            itemsIndexed(batch.invalid.chunked(12)) { _, lines ->
+                Text(stringResource(R.string.power_lines, lines.joinToString()),
+                    color = MaterialTheme.colorScheme.error, translate = false)
+            }
+            itemsIndexed(rows.take(LocalRouteRuleValidator.MAX_RULES)) { index, rule ->
+                Column {
+                    Text(rule.value, translate = false)
+                    val copy = rememberAppOwnedCopy()
+                    val details = buildList {
+                        add(copy(rule.type.label))
+                        if (index !in batch.unknown) add(groups[rule.groupId] ?: copy(rule.action.label))
+                        if (!rule.enabled) add(stringResource(R.string.library_disabled))
+                    }
+                    Text(details.joinToString(" · "), style = MaterialTheme.typography.bodySmall, translate = false)
+                    if (index in batch.unknown) RuleExitPicker(groups, choices[index]) { choices[index] = it }
+                    overlaps[rule.id]?.let {
+                        Text(stringResource(R.string.rule_conflict, it.earlierIndex + 1),
+                            color = MaterialTheme.colorScheme.error, translate = false)
+                    }
+                }
             }
         }
     }

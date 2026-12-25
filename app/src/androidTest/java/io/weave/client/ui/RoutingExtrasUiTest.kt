@@ -62,12 +62,31 @@ class RoutingExtrasUiTest {
             ServiceCategory.entries.associateWith { listOf("192.0.2.0/24") },
         )
         private val rules = listOf(LocalRouteRule(type = LocalRuleType.DOMAIN, value = "games.example", action = LocalRuleAction.REJECT))
-        override suspend fun load() = ServiceRoutes(exits, lists, downloaded, rules)
+        override suspend fun load() = ServiceRoutes(exits, lists, downloaded, rules, custom)
+        private var custom = emptyList<io.weave.client.routing.CustomService>()
+        override suspend fun setCustom(expected: List<io.weave.client.routing.CustomService>, next: List<io.weave.client.routing.CustomService>) {
+            check(custom == expected)
+            custom = next
+        }
         override suspend fun setExit(category: ServiceCategory, target: RouteTarget?) {
             exits = if (target == null) exits - category else exits + (category to target)
         }
         override suspend fun update() { if (broken) throw IOException("fixture"); downloaded = true }
         override suspend fun rollBack() { downloaded = false }
+    }
+
+    @Test fun customServiceCanBeAddedAndFoundWithoutDownloading() {
+        val source = Services()
+        show { ServiceRoutesScreen(source, true, {}) { _, _, _, _ -> } }
+        waitForTag("service-host")
+        compose.onNodeWithTag("service-add").performClick()
+        compose.onNodeWithTag("service-name").performTextReplacement("Example")
+        compose.onNodeWithTag("service-entries").performTextReplacement("example.org\n192.0.2.0/24")
+        compose.onNodeWithText("保存").performClick()
+        waitForTag("service-host")
+        compose.onNodeWithTag("service-host").performTextReplacement("api.example.org")
+        waitForText("Example · example.org")
+        assertTrue(!source.downloaded)
     }
 
     @Test fun aServiceGetsItsExitAndShowsWhatOverridesIt() {

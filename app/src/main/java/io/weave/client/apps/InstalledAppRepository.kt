@@ -55,13 +55,13 @@ class InstalledAppRepository(
         }
     }
 
-    fun listLaunchableApps(): List<InstalledApp> {
+    internal fun launcherActivities(): List<android.content.pm.ResolveInfo> {
         val tv = context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_TYPE_MASK ==
             android.content.res.Configuration.UI_MODE_TYPE_TELEVISION
         val intent = Intent(Intent.ACTION_MAIN).addCategory(
             if (tv) Intent.CATEGORY_LEANBACK_LAUNCHER else Intent.CATEGORY_LAUNCHER,
         )
-        val resolved = if (Build.VERSION.SDK_INT >= 33) {
+        return if (Build.VERSION.SDK_INT >= 33) {
             context.packageManager.queryIntentActivities(
                 intent,
                 PackageManager.ResolveInfoFlags.of(0),
@@ -70,11 +70,13 @@ class InstalledAppRepository(
             @Suppress("DEPRECATION")
             context.packageManager.queryIntentActivities(intent, 0)
         }
+    }
 
-        val launchable = describeDistinctLauncherPackages(
-            resolved,
+    internal fun launcherApps(packageFilter: String? = null): List<InstalledApp> {
+        return describeDistinctLauncherPackages(
+            launcherActivities(),
             context.packageName,
-            packageName = { it.activityInfo?.packageName },
+            packageName = { info -> info.activityInfo?.packageName?.takeIf { packageFilter == null || it == packageFilter } },
         ) { info, packageName ->
             val label = info.loadLabel(context.packageManager).toString().trim()
                 .ifEmpty { packageName.substringAfterLast('.') }
@@ -88,6 +90,10 @@ class InstalledAppRepository(
                 category = info.activityInfo.applicationInfo.category,
             )
         }
+    }
+
+    fun listLaunchableApps(): List<InstalledApp> {
+        val launchable = launcherApps()
         // Exact package queries also find known clients whose launcher entry is hidden/disabled.
         // Never enumerate all packages or open another app's private configuration.
         return sortDistinctLauncherAndKnownApps(launchable, ProxyClientDetector.knownPackages) { packageName ->

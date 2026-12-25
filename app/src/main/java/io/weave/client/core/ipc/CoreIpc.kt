@@ -101,6 +101,12 @@ internal object CoreIpc {
         }
         if (snapshot.configuredGrantReceipts.isNotEmpty()) putStringArray(KEY_GRANT_RECEIPTS, snapshot.configuredGrantReceipts.toTypedArray())
         if (alwaysOn != null) putBoolean(KEY_ALWAYS_ON, alwaysOn)
+        snapshot.ruleStats?.let {
+            putLong("ruleStart", it.startedElapsed)
+            putInt("firstLocal", it.first)
+            putStringArray("localRuleIds", it.ids.toTypedArray())
+            putString("localRevision", it.revision)
+        }
         if (snapshot.connectedSince > 0) putLong(KEY_CONNECTED_SINCE, snapshot.connectedSince)
         if (snapshot.systemManagedSession && snapshot.state != ConnectionState.DISCONNECTED) {
             putBoolean(KEY_SYSTEM_MANAGED_SESSION, true)
@@ -126,6 +132,10 @@ internal object CoreIpc {
             configuredGrantReceipts = bundle.getStringArray(KEY_GRANT_RECEIPTS)?.toSet().orEmpty(),
             installedTunIpMode = ipMode,
             connectedSince = bundle.getLong(KEY_CONNECTED_SINCE),
+            ruleStats = bundle.getStringArray("localRuleIds")?.let {
+                io.weave.client.core.vpn.InstalledRuleStats(bundle.getLong("ruleStart"), bundle.getInt("firstLocal"),
+                    it.toList(), bundle.getString("localRevision").orEmpty())
+            },
             installedPrivacy = if (state == ConnectionState.CONNECTED && ipMode != null) {
                 bundle.getBundle(KEY_PRIVACY)?.decodePrivacy(ipMode)
             } else null,

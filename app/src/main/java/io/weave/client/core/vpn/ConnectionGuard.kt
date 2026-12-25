@@ -23,7 +23,12 @@ internal enum class Interruption {
     MEMORY, CRASH, SYSTEM_STOP, REVOKED, NETWORK, UNKNOWN
 }
 
-internal data class GuardEvent(val reason: Interruption, val time: Long)
+internal enum class RecoveryMethod { NETWORK, AUTOMATIC, MANUAL }
+
+internal data class GuardEvent(
+    val reason: Interruption, val time: Long, val duration: Long? = null, val method: RecoveryMethod? = null,
+    val pending: Boolean = false, val elapsed: Long? = null,
+)
 
 internal data class GuardSession(
     val pid: Int = 0,
@@ -39,9 +44,22 @@ internal data class GuardSession(
     fun noted(event: GuardEvent?): GuardSession {
         if (event == null || event === last || event.time > 0L && event in history) return copy(last = event ?: last)
         val previous = history.firstOrNull()
-        val repeated = event.reason == Interruption.NETWORK && previous?.reason == Interruption.NETWORK &&
+        val repeated = previous?.method == null && event.reason == Interruption.NETWORK && previous?.reason == Interruption.NETWORK &&
             event.time - previous.time in 0..60_000L
         return copy(last = event, history = (listOf(event) + if (repeated) history.drop(1) else history).take(MAX_EVENTS))
+    }
+
+    fun recovered(method: RecoveryMethod, now: Long, elapsed: Long, currentBoot: Int): GuardSession {
+        val event = history.firstOrNull()?.takeIf { it.pending } ?: return this
+        if (method == RecoveryMethod.NETWORK && event.reason != Interruption.NETWORK) return this
+        val duration = when {
+            !sameBoot(currentBoot) -> null
+            event.elapsed != null -> elapsed - event.elapsed
+            event.time > 0 -> now - event.time
+            else -> null
+        }?.takeIf { it >= 0 }
+        val finished = event.copy(duration = duration, method = method, pending = false, elapsed = null)
+        return copy(last = finished, history = listOf(finished) + history.drop(1))
     }
 
     fun pausedForUpdate(currentBoot: Int, now: Long) = updating > 0L && sameBoot(currentBoot) && now - updating in 0..600_000L
@@ -125,7 +143,7 @@ internal class ConnectionGuard(context: Context) {
             ApplicationExitInfo.REASON_USER_REQUESTED, ApplicationExitInfo.REASON_USER_STOPPED -> Interruption.SYSTEM_STOP
             else -> Interruption.UNKNOWN
         }
-        return GuardEvent(reason, exit.timestamp)
+        return GuardEvent(reason, exit.timestamp, pending = true)
     }
 
     private fun lost(session: GuardSession) = session.pid > 0 &&
@@ -184,14 +202,18 @@ internal class ConnectionGuard(context: Context) {
         return session.permitsResume(trigger, bootCount(), exitFor(session), false)
     }
 
-    fun connected(current: () -> Boolean, updated: Boolean) {
+    fun connected(current: () -> Boolean, updated: Boolean, automatic: Boolean = false) {
         val previous = ProfileStorage.access(app) { read() }
         val boot = bootCount()
         val recent = previous.interrupted(exitFor(previous), boot, replacing = !updated && previous.pid != Process.myPid())
             .takeIf { it !== previous.last }
         update { old ->
-            if (current()) old.noted(recent).copy(pid = Process.myPid(), started = System.currentTimeMillis(), boot = boot, updating = 0L)
-            else old
+            if (!current()) return@update old
+            val now = System.currentTimeMillis()
+            val method = if (automatic) RecoveryMethod.AUTOMATIC else RecoveryMethod.MANUAL
+            val interruption = recent?.copy(pending = true)
+            old.noted(interruption).recovered(method, now, android.os.SystemClock.elapsedRealtime(), boot)
+                .copy(pid = Process.myPid(), started = now, boot = boot, updating = 0L)
         }
         if (current()) ConnectionWatchJob.watch(app, wanted = true)
     }
@@ -199,7 +221,9 @@ internal class ConnectionGuard(context: Context) {
     fun disconnected(revoked: Boolean) {
         ConnectionWatchJob.watch(app, wanted = false)
         update {
-            it.noted(if (revoked) GuardEvent(Interruption.REVOKED, System.currentTimeMillis()) else null).ended()
+            val event = if (revoked) GuardEvent(Interruption.REVOKED, System.currentTimeMillis(),
+                pending = true, elapsed = android.os.SystemClock.elapsedRealtime()) else null
+            it.noted(event).ended()
         }
     }
 
@@ -224,9 +248,15 @@ internal class ConnectionGuard(context: Context) {
         return paused
     }
 
-    fun offline(current: () -> Boolean) = update {
+    fun restored(method: RecoveryMethod, current: () -> Boolean) = update {
         if (it.pid == Process.myPid() && current()) {
-            it.noted(GuardEvent(Interruption.NETWORK, System.currentTimeMillis()))
+            it.recovered(method, System.currentTimeMillis(), android.os.SystemClock.elapsedRealtime(), bootCount())
+        } else it
+    }
+
+    fun offline(time: Long, elapsed: Long, current: () -> Boolean) = update {
+        if (it.pid == Process.myPid() && current()) {
+            it.noted(GuardEvent(Interruption.NETWORK, time, pending = true, elapsed = elapsed))
         } else it
     }
 
@@ -235,7 +265,11 @@ internal class ConnectionGuard(context: Context) {
         return try {
             val json = JSONObject(file.readFully().decodeToString())
             fun event(from: JSONObject) = Interruption.entries.find { it.name == from.optString("reason") }
-                ?.let { GuardEvent(it, from.optLong("time")) }
+                ?.let { reason ->
+                    GuardEvent(reason, from.optLong("time"), from.optLong("duration", -1).takeIf { it >= 0 },
+                        RecoveryMethod.entries.find { it.name == from.optString("method") },
+                        from.optBoolean("pending"), from.optLong("elapsed", -1).takeIf { it >= 0 })
+                }
             val last = event(json)
             // Versions before 0.8.11 kept the latest one only.
             val history = json.optJSONArray("history")?.let { saved ->
@@ -260,6 +294,8 @@ internal class ConnectionGuard(context: Context) {
                 val json = JSONObject().put("pid", next.pid).put("started", next.started).put("boot", next.boot)
                 if (next.updating > 0L) json.put("updating", next.updating)
                 fun JSONObject.event(event: GuardEvent) = put("reason", event.reason.name).put("time", event.time)
+                    .put("duration", event.duration).put("method", event.method?.name)
+                    .put("pending", event.pending).put("elapsed", event.elapsed)
                 next.last?.let { json.event(it) }
                 json.put("history", JSONArray(next.history.map { JSONObject().event(it) }))
                 val stream = file.startWrite()

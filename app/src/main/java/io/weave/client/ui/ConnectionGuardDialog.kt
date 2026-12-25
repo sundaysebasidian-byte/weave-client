@@ -21,6 +21,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -37,6 +38,7 @@ import io.weave.client.R
 import io.weave.client.core.vpn.*
 import io.weave.client.domain.ConnectionState
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.DateFormat
 import java.util.Date
@@ -49,6 +51,7 @@ internal fun ConnectionGuardDialog(
     onVpn: () -> Unit,
     onClose: () -> Unit,
     readDevice: (suspend () -> GuardDevice)? = null,
+    requestNotifications: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -126,6 +129,7 @@ internal fun ConnectionGuardDialog(
             Text("重启解锁后尝试重连", Modifier.weight(1f).padding(end = 10.dp), color = colors.onSurface)
             WeaveSwitch(checked = boot, onCheckedChange = null)
         }
+        if (requestNotifications != null) NewAppReminderSwitch(requestNotifications)
         if (device.interruptions.isNotEmpty()) {
             HorizontalDivider(color = colors.outlineVariant.copy(alpha = .45f))
             Spacer(Modifier.height(12.dp))
@@ -166,17 +170,33 @@ private fun InterruptionList(events: List<GuardEvent>, all: Boolean, onAll: () -
     Text(stringResource(R.string.guard_last), style = MaterialTheme.typography.labelSmall, translate = false)
     Column(Modifier.padding(top = 4.dp, bottom = 8.dp).testTag("guard-history")) {
         for (event in if (all) events else events.take(SHOWN_INTERRUPTIONS)) {
-            Column(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
-                Text(stringResource(when (event.reason) {
-                    Interruption.MEMORY -> R.string.guard_memory
-                    Interruption.CRASH -> R.string.guard_crash
-                    Interruption.SYSTEM_STOP -> R.string.guard_stop
-                    Interruption.NETWORK -> R.string.guard_network
-                    Interruption.REVOKED -> R.string.guard_revoked
-                    Interruption.UNKNOWN -> R.string.guard_unknown
-                }), color = colors.onSurface, translate = false)
-                if (event.time > 0) Text(format.format(Date(event.time)), style = MaterialTheme.typography.bodySmall.merge(TabularNumbers),
-                    color = colors.onSurfaceVariant, translate = false)
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+                Canvas(Modifier.width(22.dp).fillMaxHeight()) {
+                    val dot = Offset(size.width / 2, 16.dp.toPx())
+                    drawLine(colors.outlineVariant, Offset(dot.x, 0f), Offset(dot.x, size.height), 1.dp.toPx())
+                    drawCircle(if (event.method == null) colors.outline else colors.primary, 4.dp.toPx(), dot)
+                }
+                Column(Modifier.weight(1f).padding(vertical = 5.dp)) {
+                    Text(stringResource(when (event.reason) {
+                        Interruption.MEMORY -> R.string.guard_memory
+                        Interruption.CRASH -> R.string.guard_crash
+                        Interruption.SYSTEM_STOP -> R.string.guard_stop
+                        Interruption.NETWORK -> R.string.guard_network
+                        Interruption.REVOKED -> R.string.guard_revoked
+                        Interruption.UNKNOWN -> R.string.guard_unknown
+                    }), color = colors.onSurface, translate = false)
+                    val recovery = event.method?.let {
+                        stringResource(when (it) {
+                            RecoveryMethod.NETWORK -> R.string.guard_path
+                            RecoveryMethod.AUTOMATIC -> R.string.guard_auto
+                            RecoveryMethod.MANUAL -> R.string.guard_manual
+                        })
+                    }
+                    val duration = event.duration?.let(::elapsedText) ?: stringResource(R.string.library_unknown)
+                    Text(listOfNotNull(event.time.takeIf { it > 0 }?.let { format.format(Date(it)) }, duration, recovery).joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall.merge(TabularNumbers),
+                        color = colors.onSurfaceVariant, translate = false)
+                }
             }
         }
         if (!all && events.size > SHOWN_INTERRUPTIONS) TextButton(onClick = onAll, modifier = Modifier.testTag("guard-history-all")) {
@@ -246,4 +266,32 @@ private fun GuardShield(ink: Color, animated: Boolean, closed: Boolean) {
             drawPath(path, if (side == 0) ink else secondary, style = Stroke(1.6.dp.toPx()))
         }
     }
+}
+
+@Composable
+private fun NewAppReminderSwitch(request: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var enabled by remember { mutableStateOf<Boolean?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var error by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(context) {
+        enabled = withContext(Dispatchers.IO) { io.weave.client.apps.NewAppReminders.enabled(context) }
+    }
+    ControlSwitch(stringResource(R.string.rule_new_apps), enabled == true, enabled != null && !busy) { on ->
+        busy = true
+        scope.launch {
+            val saved = withContext(Dispatchers.IO) {
+                runCatching { io.weave.client.apps.NewAppReminders.set(context, on) }.isSuccess
+            }
+            error = !saved
+            busy = false
+            if (saved) {
+                enabled = on
+                if (on && !context.getSystemService(android.app.NotificationManager::class.java).areNotificationsEnabled()) request()
+            }
+        }
+    }
+    if (error || enabled == true) Text(stringResource(if (error) R.string.net_error else R.string.rule_new_apps_scope),
+        translate = false, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }

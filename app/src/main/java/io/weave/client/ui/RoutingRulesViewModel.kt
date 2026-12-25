@@ -61,6 +61,9 @@ class RoutingRulesViewModel(application: Application) : AndroidViewModel(applica
     private val mutableLocalRouteRuleState = MutableStateFlow(LocalRouteRuleState())
     val localRouteRuleState = mutableLocalRouteRuleState.asStateFlow()
     private val localRuleSnapshotOrder = LocalRuleSnapshotOrder()
+    private val mutableUndo = MutableStateFlow<LocalRouteRule?>(null)
+    internal val undoDisabledRule = mutableUndo.asStateFlow()
+
     private val localRuleMutations = Mutex()
 
     private val mutableRuleSetState = MutableStateFlow(RuleSetState())
@@ -76,6 +79,7 @@ class RoutingRulesViewModel(application: Application) : AndroidViewModel(applica
     }
 
     private fun reload() {
+        mutableUndo.value = null
         policyPackReload.request()
         loadRuleSets()
         viewModelScope.launch {
@@ -186,6 +190,40 @@ class RoutingRulesViewModel(application: Application) : AndroidViewModel(applica
         }
     }
 
+    internal fun saveConnectionRule(
+        rule: LocalRouteRule, app: ConnectionSeed?, exit: RuleExit, minutes: Int, done: (Boolean) -> Unit,
+    ) {
+        if (app == null && minutes == 0 && exit.pinned == null) {
+            addLocalRuleTarget(rule.type, rule.value, exit.action, exit.group, done)
+            return
+        }
+        val context = getApplication<Application>()
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                probeSafely {
+                    val owner = app?.let { io.weave.client.apps.InstalledAppRepository(context)
+                        .connectionOwner(it.uid)?.appAt(it.at)?.packageName }
+                    if (app != null) require(owner != null && owner == app.owner)
+                    val store = io.weave.client.data.NetworkProfileStore(context)
+                    val current = store.read()
+                    if (owner != null) require(io.weave.client.data.AppRouteStore(context).snapshot().none {
+                        it.packageName == owner && it.target.kind == io.weave.client.domain.RouteKind.BLOCK
+                    })
+                    val clock = io.weave.client.routing.RuleClock.now(context)
+                    val action = if (exit.group != null) io.weave.client.routing.DestinationAction.GROUP
+                        else io.weave.client.routing.DestinationAction.valueOf(exit.action.name)
+                    val row = io.weave.client.routing.AppDomainRule(owner.orEmpty(), rule.value, action, group = exit.group,
+                        until = clock.deadline(minutes), created = clock.takeIf { minutes != 0 }, type = rule.type, pinned = exit.pinned)
+                    val rows = current.profiles.appRules
+                    require(rows.none { it.selector == row.selector })
+                    store.save(current, current.profiles.copy(appRules = rows + row))
+                }
+            }
+            if (result.isSuccess) reloadAfterSave("正在安全应用新规则")
+            done(result.isSuccess)
+        }
+    }
+
     internal fun commitRuleBatch(base: List<LocalRouteRule>, changed: List<LocalRouteRule>, done: (Boolean) -> Unit) {
         viewModelScope.launch {
             val result = localRuleMutations.withLock {
@@ -202,6 +240,36 @@ class RoutingRulesViewModel(application: Application) : AndroidViewModel(applica
                 }
             }
             done(result.isSuccess)
+        }
+    }
+
+    internal fun changeUnusedRule(rule: LocalRouteRule, row: io.weave.client.core.diagnostics.RuleUse? = null) {
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            localRuleMutations.withLock {
+                val result = withContext(Dispatchers.IO) {
+                    try {
+                        val state = io.weave.client.core.vpn.VpnRuntimeState.snapshot
+                        val stats = state.value.ruleStats
+                        val fresh = if (row == null) null else io.weave.client.core.diagnostics.CoreApi(app)
+                            .ruleUsage().unused.single { it.index == row.index && it.label == row.label && it.exit == row.exit }
+                        val next = localRouteRuleStore.edit { current ->
+                            if (fresh != null) {
+                                check(stats == state.value.ruleStats &&
+                                    unusedRule(fresh, stats, android.os.SystemClock.elapsedRealtime(), current) == rule)
+                            } else check(rule == mutableUndo.value && rule.copy(enabled = false) in current)
+                            current.map { if (it.id == rule.id) rule.copy(enabled = fresh == null) else it }
+                        }
+                        Result.success(next)
+                    } catch (error: CancellationException) { throw error }
+                    catch (error: Exception) { Result.failure(error) }
+                }
+                result.onSuccess {
+                    publishSavedLocalRules(it)
+                    mutableUndo.value = rule.takeIf { row != null }
+                    reloadAfterSave("本地路由规则已更新，正在安全应用")
+                }.onFailure { StatusBus.post("规则更新失败") }
+            }
         }
     }
 
@@ -242,6 +310,7 @@ class RoutingRulesViewModel(application: Application) : AndroidViewModel(applica
     }
 
     private fun publishSavedLocalRules(rules: List<LocalRouteRule>) {
+        mutableUndo.value = null
         localRuleSnapshotOrder.localWritePublished()
         mutableLocalRouteRuleState.value = LocalRouteRuleState(rules)
     }

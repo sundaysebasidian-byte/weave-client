@@ -250,6 +250,7 @@ internal fun HomeScreen(
                         history = if (connected) trafficHistory else emptyList(),
                     )
                 }
+                PortalSignIn()
                 heroIssue(overviewState)?.let { issue ->
                     Spacer(Modifier.height(20.dp))
                     ConnectionIssueNotice(issue = issue, onChooseExit = onDefaultRouteClick)

@@ -312,6 +312,29 @@ class BackupRestoreIntegrationTest {
         assertFalse(File(f.context.noBackupFilesDir, "profile-restore.active").exists())
     } }
 
+    @Test fun customServicesAndScopedHostsTravelWithoutWideningOldRules() = isolated { f -> runBlocking {
+        val services = ServiceExitStore(f.context)
+        val book = ServiceBook(mapOf(ServiceCategory.AI to RouteTarget(RouteKind.BLOCK, "")), listOf(
+            CustomService(UUID.randomUUID().toString(), "Example", ServiceCategory.GAMES,
+                listOf("example.org", "192.0.2.0/24"), RouteTarget(RouteKind.DIRECT, ""))))
+        services.save(book)
+        val store = io.weave.client.data.NetworkProfileStore(f.context)
+        val host = AppDomainRule("org.example.app", "example.org", DestinationAction.DIRECT, type = LocalRuleType.DOMAIN)
+        val clock = RuleClock.now(f.context)
+        val timer = host.copy(app = "", until = clock.deadline(15), created = clock)
+        store.save(store.read(), NetworkProfiles(appRules = listOf(host, timer)))
+        assertEquals(listOf(host, timer), store.read().profiles.appRules)
+        val saved = f.backup.exportEntries()
+        val settings = JSONObject(saved.getValue("settings.json"))
+        assertEquals(book.exits, ServiceExitCodec.decode(settings.getJSONObject("serviceExits")))
+        assertEquals(0, settings.getJSONObject("networkProfiles").getJSONArray("rules").length())
+        f.backup.restore(f.entries())
+        assertEquals(ServiceBook(), services.book())
+        f.backup.restore(saved)
+        assertEquals(book, services.book())
+        assertEquals(listOf(host), store.read().profiles.appRules)
+    } }
+
     @Test fun serviceExitsAndOverrideTravelWithABackupAndAreReplacedByIt() = isolated { f -> runBlocking {
         val exits = mapOf(ServiceCategory.AI to RouteTarget(RouteKind.FIXED, "Original", f.old.id, f.old.nodes.single().id),
             ServiceCategory.GAMES to RouteTarget(RouteKind.DIRECT, ""))

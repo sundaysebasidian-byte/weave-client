@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="svc_custom">Categoría personalizada</string>
+    <string name="svc_entries">Dominios o subredes (hasta 128)</string>
+    <string name="rule_any_app">Cualquier app</string>
+    <string name="rule_quarter">15 minutos</string>
+    <string name="rule_hour">1 hora</string>
+    <string name="rule_today">Hasta medianoche</string>
+    <string name="rule_root">Todo el dominio raíz</string>
+    <string name="rule_domains">Lista de dominios</string>
+    <string name="rule_exchange">Importar y exportar reglas locales</string>
+    <string name="rule_export">Exportar reglas</string>
+    <string name="rule_conflict">Conflicto con la regla %1$d</string>
+    <string name="rule_disable">Desactivar regla sin uso</string>
+    <string name="rule_new_apps">Recordar elegir salida para apps nuevas</string>
+    <string name="rule_new_apps_scope">Android limita las alertas en segundo plano. Weave revisa al abrirse.</string>
+    <string name="portal_open">Ir al inicio de sesión Wi-Fi</string>
+    <string name="portal_pause">Pausar VPN e iniciar sesión</string>
+    <string name="portal_warning">Tráfico sin protección VPN. Reconexión al iniciar sesión o tras 3 minutos.</string>
+    <string name="portal_wait">Esperando el acceso a Wi-Fi</string>
+    <string name="guard_manual">Reconexión manual</string>
+    <string name="guard_auto">Reconexión automática</string>
+    <string name="guard_path">Red restablecida</string>
+</resources>

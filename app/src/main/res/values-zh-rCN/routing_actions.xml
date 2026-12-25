@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="svc_custom">自建服务分类</string>
+    <string name="svc_entries">域名或网段（最多 128 条）</string>
+    <string name="rule_any_app">不限应用</string>
+    <string name="rule_quarter">15 分钟</string>
+    <string name="rule_hour">1 小时</string>
+    <string name="rule_today">到今天结束</string>
+    <string name="rule_root">整个主域</string>
+    <string name="rule_domains">批量域名</string>
+    <string name="rule_exchange">本地规则导入与导出</string>
+    <string name="rule_export">导出规则</string>
+    <string name="rule_conflict">与第 %1$d 条规则冲突</string>
+    <string name="rule_disable">停用未命中规则</string>
+    <string name="rule_new_apps">新应用出口提醒</string>
+    <string name="rule_new_apps_scope">系统限制后台安装通知，打开 Weave 时检查。</string>
+    <string name="portal_open">前往 Wi-Fi 登录</string>
+    <string name="portal_pause">暂停 VPN 并登录</string>
+    <string name="portal_warning">暂停期间流量不受 VPN 保护。登录完成或 3 分钟后自动重连。</string>
+    <string name="portal_wait">等待 Wi-Fi 登录</string>
+    <string name="guard_manual">手动重连</string>
+    <string name="guard_auto">自动重连</string>
+    <string name="guard_path">网络恢复</string>
+</resources>

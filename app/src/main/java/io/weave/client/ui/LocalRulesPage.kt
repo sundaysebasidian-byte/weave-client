@@ -49,15 +49,12 @@ internal fun LocalRouteRulesDialog(
 ) {
     val copy = rememberAppOwnedCopy()
     var workshop by rememberSaveable { mutableStateOf(false) }
-    if (workshop && onBatch != null) RuleWorkshop(state.rules, onBatch) { workshop = false }
     val precedence = remember(state.rules) { io.weave.client.routing.LocalRuleOrder.explain(state.rules) }
     var adding by rememberSaveable { mutableStateOf(false) }
     var group by rememberSaveable { mutableStateOf<String?>(null) }
     var type by rememberSaveable { mutableStateOf(LocalRuleType.DOMAIN_SUFFIX) }
     var action by rememberSaveable { mutableStateOf(LocalRuleAction.DIRECT) }
-    var draft by rememberSaveable(stateSaver = androidx.compose.runtime.saveable.Saver<LocalRuleValueDraft, String>(
-        save = { it.value }, restore = { LocalRuleValueDraft(it) },
-    )) { mutableStateOf(LocalRuleValueDraft()) }
+    var draft by rememberToolDraft { mutableStateOf(LocalRuleValueDraft()) }
 
     WeaveToolScreen(
         title = "本地域名 / IP 规则",
@@ -104,6 +101,7 @@ internal fun LocalRouteRulesDialog(
                     onToggle = { onToggle(rule.id, it) }, onDelete = { onDelete(rule.id) })
             }
         }
+        if (workshop && onBatch != null) RuleWorkshop(state.rules, onBatch, { workshop = false }, groups)
         if (adding) WeaveSheet({ adding = false }, title = "添加规则") {
             Column(Modifier.padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -111,27 +109,29 @@ internal fun LocalRouteRulesDialog(
                         FilterChip(selected = type == option, onClick = { type = option }, label = { Text(option.label) })
                     }
                 }
-        OutlinedTextField(
-            value = draft.value,
-            onValueChange = { draft = LocalRuleValueDraft(it) },
-            label = {
-                Text(
-                    when (type) {
-                        LocalRuleType.EXPRESSION -> "(*.example.test | api.test) & tcp & port:443"
-                        LocalRuleType.DOMAIN_SERVICE -> "+.example.test:443/tcp+udp"
-                        LocalRuleType.DOMAIN -> "例如 example.com"
-                        LocalRuleType.DOMAIN_SUFFIX -> "例如 google.com"
-                        LocalRuleType.DOMAIN_KEYWORD -> "例如 ads"
-                        LocalRuleType.IP_CIDR -> "例如 203.0.113.0/24"
-                        LocalRuleType.IP_CIDR6 -> "例如 2001:db8::/32"
-                    },
-                )
-            },
-            singleLine = true,
-            isError = state.error != null || draft.exceedsLimit,
-            supportingText = if (draft.exceedsLimit) ({ Text("规则值长度无效") }) else null,
-            modifier = Modifier.fillMaxWidth().testTag("local-rule-value"),
-        )
+                PrivateInput {
+                    OutlinedTextField(
+                        value = draft.value,
+                        onValueChange = { draft = LocalRuleValueDraft(it) },
+                        label = {
+                            Text(
+                                when (type) {
+                                    LocalRuleType.EXPRESSION -> "(*.example.test | api.test) & tcp & port:443"
+                                    LocalRuleType.DOMAIN_SERVICE -> "+.example.test:443/tcp+udp"
+                                    LocalRuleType.DOMAIN -> "例如 example.com"
+                                    LocalRuleType.DOMAIN_SUFFIX -> "例如 google.com"
+                                    LocalRuleType.DOMAIN_KEYWORD -> "例如 ads"
+                                    LocalRuleType.IP_CIDR -> "例如 203.0.113.0/24"
+                                    LocalRuleType.IP_CIDR6 -> "例如 2001:db8::/32"
+                                },
+                            )
+                        },
+                        singleLine = true,
+                        isError = state.error != null || draft.exceedsLimit,
+                        supportingText = if (draft.exceedsLimit) ({ Text("规则值长度无效") }) else null,
+                        modifier = Modifier.fillMaxWidth().testTag("local-rule-value"),
+                    )
+                }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     LocalRuleAction.entries.forEach { option ->
                         val dot = when (option) {

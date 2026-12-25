@@ -48,6 +48,7 @@ data class RouteLensResult(
     val checks: List<RouteLensCheck>,
     val localRule: LocalRouteRule? = null,
     val service: ServiceCategory? = null,
+    val customService: String? = null,
 )
 
 /**
@@ -66,6 +67,7 @@ object RouteLens {
         usableGroups: Map<String, String> = emptyMap(),
         serviceExits: ServiceExits = emptyMap(),
         serviceCatalog: ServiceCatalog? = null,
+        customServices: List<io.weave.client.routing.CustomService> = emptyList(),
     ): RouteLensResult {
         val rulesActive = mode == RoutingMode.RULE
         val ip = query.ip?.takeIf(String::isNotBlank) ?: numericHost(query.domain)
@@ -82,6 +84,10 @@ object RouteLens {
                 category in serviceExits && (serviceCatalog.match(category, query.domain) != null ||
                     ip != null && serviceCatalog.matchAddress(category, ip) != null)
             }
+        val custom = if (!rulesActive || safetyRule != null || appRoute != null || localRule != null || service != null) null
+            else customServices.firstOrNull {
+                it.target != null && (it.match(query.domain.trim().lowercase().trimEnd('.')) != null || ip != null && it.match(ip) != null)
+            }
         val selected = when {
             safetyRule != null -> RouteTarget(RouteKind.BLOCK, "阻止")
             mode == RoutingMode.DIRECT -> RouteTarget(RouteKind.DIRECT, "直连")
@@ -92,6 +98,7 @@ object RouteLens {
             localRule?.action == LocalRuleAction.DIRECT -> RouteTarget(RouteKind.DIRECT, "直连")
             localRule?.action == LocalRuleAction.REJECT -> RouteTarget(RouteKind.BLOCK, "阻止")
             service != null -> serviceExits.getValue(service)
+            custom != null -> custom.target
             defaultTarget != null -> defaultTarget
             else -> null
         }
@@ -100,7 +107,7 @@ object RouteLens {
             mode == RoutingMode.DIRECT -> "全局直连模式"
             appRoute != null -> "应用规则 · ${appRoute.appName}"
             localRule != null -> "本地规则 · ${localRule.type.label} ${localRule.value}"
-            service != null -> "服务分流"
+            service != null || custom != null -> "服务分流"
             defaultTarget != null -> "默认出口"
             else -> "未命中可用出口"
         }
@@ -174,7 +181,7 @@ object RouteLens {
             targetKind = targetKind,
             checks = checks,
             localRule = localRule,
-            service = service,
+            service = service, customService = custom?.name,
         )
     }
 

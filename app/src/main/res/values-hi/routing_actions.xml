@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="svc_custom">कस्टम सेवा श्रेणी</string>
+    <string name="svc_entries">डोमेन या सबनेट (अधिकतम 128)</string>
+    <string name="rule_any_app">सभी ऐप्लिकेशन</string>
+    <string name="rule_quarter">15 मिनट</string>
+    <string name="rule_hour">1 घंटा</string>
+    <string name="rule_today">आधी रात तक</string>
+    <string name="rule_root">पूरा मूल डोमेन</string>
+    <string name="rule_domains">डोमेन सूची</string>
+    <string name="rule_exchange">स्थानीय नियम आयात और निर्यात करें</string>
+    <string name="rule_export">नियम निर्यात करें</string>
+    <string name="rule_conflict">नियम %1$d से टकराव</string>
+    <string name="rule_disable">अप्रयुक्त नियम बंद करें</string>
+    <string name="rule_new_apps">नए ऐप्लिकेशन का निकास चुनने की याद दिलाएँ</string>
+    <string name="rule_new_apps_scope">Android में बैकग्राउंड सूचनाएँ सीमित हैं। Weave खोलने पर जाँच होती है।</string>
+    <string name="portal_open">वाई-फ़ाई लॉगिन खोलें</string>
+    <string name="portal_pause">VPN रोककर लॉग इन करें</string>
+    <string name="portal_warning">रुकने पर ट्रैफ़िक VPN से सुरक्षित नहीं है। लॉगिन के बाद या 3 मिनट में फिर जुड़ेंगे।</string>
+    <string name="portal_wait">वाई-फ़ाई लॉगिन का इंतज़ार है</string>
+    <string name="guard_manual">मैन्युअल रूप से फिर जुड़े</string>
+    <string name="guard_auto">अपने आप फिर जुड़े</string>
+    <string name="guard_path">नेटवर्क बहाल</string>
+</resources>
