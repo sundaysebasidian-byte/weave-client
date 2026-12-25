@@ -597,9 +597,12 @@ private fun ConnectedSessionScreen(
     val subtitle = remember(totals, connections.size, uninspected, filtered == null, visible.size, rtl) {
         connectionSummaryLabel(totals, connections.size, uninspected, filtered?.size, rtl)
     }
+    // Beside the actions there is no room for the totals once the text is enlarged.
+    val ownLine = LocalDensity.current.fontScale > 1.15f
     WeaveToolScreen(
         title = "实时连接",
-        fullWidthSubtitle = if (subtitle == null) null else ({ ConnectionSummary(subtitle) }),
+        subtitle = subtitle.takeUnless { ownLine },
+        fullWidthSubtitle = if (subtitle == null || !ownLine) null else ({ ConnectionSummary(subtitle) }),
         onDismiss = { if (selectedUid != null) selectedUid = null else onDismiss() },
         secure = true,
         actions = {
