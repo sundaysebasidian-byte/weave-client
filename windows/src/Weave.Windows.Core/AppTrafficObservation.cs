@@ -34,6 +34,20 @@ public sealed record ActiveAppTraffic(ActiveAppBytes[] ProxyApps, int Direct, in
         && !char.IsWhiteSpace(value[0]) && value.All(c => char.IsLetterOrDigit(c) || c is ' ' or '.' or '-' or '_' or '(' or ')');
 }
 
+internal enum ObservedRouteDraftState { Unavailable, AlreadySaved, ConfirmReplacement, Ready }
+
+internal static class ObservedRouteDraft
+{
+    internal static ObservedRouteDraftState Assess(string? observed, string currentDraft, IEnumerable<WindowsAppRoute> routes)
+    {
+        if (!ActiveAppTraffic.IsSafeName(observed)) return ObservedRouteDraftState.Unavailable;
+        if (routes.Any(r => string.Equals(r.ProcessName, observed, StringComparison.OrdinalIgnoreCase)))
+            return ObservedRouteDraftState.AlreadySaved;
+        return string.IsNullOrWhiteSpace(currentDraft) || string.Equals(currentDraft.Trim(), observed, StringComparison.OrdinalIgnoreCase)
+            ? ObservedRouteDraftState.Ready : ObservedRouteDraftState.ConfirmReplacement;
+    }
+}
+
 internal sealed class ActiveAppSample(IReadOnlySet<string> sessionProxyLeaves)
 {
     private readonly Dictionary<string, ActiveAppBytes> _proxy = new(StringComparer.OrdinalIgnoreCase);
