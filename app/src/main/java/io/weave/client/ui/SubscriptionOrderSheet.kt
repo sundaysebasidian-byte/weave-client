@@ -161,7 +161,7 @@ internal fun SubscriptionOrderSheet(rows: List<Subscription>, epoch: String?, cl
                                 scaleX = 1.01f
                                 scaleY = 1.03f
                             }.background(
-                                if (isGraphite()) Graphite.raised else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                if (isGraphite()) Graphite.raised else MaterialTheme.colorScheme.surfaceVariant,
                                 RoundedCornerShape(WeaveUiTokens.radiusSmall),
                             )
                         }

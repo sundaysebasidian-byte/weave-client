@@ -133,7 +133,7 @@ class SubscriptionLibraryUiTest {
         } }
         fun count(value: Int) = compose.onNodeWithTag("subscription-hidden-preview")
             .assertTextEquals(context.getString(io.weave.client.R.string.hidden_node_count, value))
-        count(0)
+        compose.onNodeWithTag("subscription-hidden-preview").assertDoesNotExist()
         compose.onNodeWithText("剩余流量").assertDoesNotExist()
         compose.onNodeWithText("expire").assertDoesNotExist()
         compose.onNodeWithText("官网").performScrollTo().performClick()

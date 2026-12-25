@@ -140,7 +140,7 @@ private fun HiddenWordSuggestions(names: List<String>, keywords: List<String>?, 
         val filter = remember(keywords) { SubscriptionOptions(hiddenWords = keywords) }
         val count = remember(names, filter) { { check: () -> Unit -> filter.hiddenCount(names, check) } }
         val hidden = if (keywords.isEmpty()) 0 else rememberNodeProjection(names.size, count, count)
-        if (hidden != null) Text(stringResource(R.string.hidden_node_count, hidden), translate = false,
+        if (hidden != null && hidden > 0) Text(stringResource(R.string.hidden_node_count, hidden), translate = false,
             style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("subscription-hidden-preview"))
     }
     if (suggestions.isEmpty()) return

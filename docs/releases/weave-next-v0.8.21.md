@@ -1,16 +1,16 @@
 # Weave Next for Android v0.8.21
 
-## 订阅
+## 改进
 
 - 订阅页汇总已知的流量余量和最近到期日。在订阅工具中可拖动排序，也可以用上移、下移按钮。拖到列表边缘时可自动滚动。
 - 每个订阅可跟随服务商建议、选择固定更新周期或从不自动更新。可单独选择或填写 User-Agent。设置损坏时，可在该订阅中重置。
 - 加密备份保留排序、隐藏词、User-Agent 和更新周期。恢复订阅后，自动代理重试保持关闭。
-- 更新失败时，连接中的用户可以点一次“走代理重试”，也可以为单个订阅开启自动重试。默认关闭，节点服务商可见订阅域名。
+- 更新失败时，连接时可以点一次“走代理重试”，也可以为单个订阅开启自动重试。默认关闭，节点服务商可见订阅域名。
 - 更换地址后先预览再保存，保留订阅名称和仍匹配的节点引用、收藏与标签。隐藏词建议来自当前节点名称，输入时可预览隐藏数量。隐藏节点不参与自动选择，已固定的节点仍可用。
 - 更新后可在“本地恢复点”中预览并退回上一版。删除后 10 秒内可撤销，同时恢复分流和收藏。
 - 在系统照片选择器中选取二维码图片，或选中文字后点“导入 Weave”。选中文字导入时，确认后才会下载。
 
-## Subscriptions
+## Improvements
 
 - See the total remaining data and earliest expiry across subscriptions with known figures. Drag subscriptions in the tools menu or use Move up and Move down. Dragging to the edge scrolls the list.
 - Follow the provider’s suggested refresh interval, set a fixed interval or disable scheduled updates for each subscription. Choose a User-Agent or enter your own. If a subscription’s settings become unreadable, you can reset them individually.

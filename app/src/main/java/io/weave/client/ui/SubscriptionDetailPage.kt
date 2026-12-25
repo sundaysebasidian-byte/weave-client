@@ -179,15 +179,6 @@ internal fun SubscriptionManagerDialog(
         uri?.let { onReplaceFile(name, it) }
     }
 
-
-    if (editOptions && optionsOwner != null) SubscriptionOptionsSheet(subscription.id, subscription.remote,
-        vpnConnected, optionsOwner::subscriptionOptions, optionsOwner::saveSubscriptionOptions) { editOptions = false }
-    if (editCadence) SourceCadenceDialog(subscription.id) { editCadence = false }
-    if (editCheckpoint && onPreviewCheckpoint != null) {
-        SubscriptionCheckpointDialog(subscription.id, { editCheckpoint = false }, { generation ->
-            editCheckpoint = false; onPreviewCheckpoint(generation)
-        })
-    }
     if (confirmingDelete) {
         WeaveDialog(
             onDismissRequest = { confirmingDelete = false },
@@ -552,6 +543,15 @@ internal fun SubscriptionManagerDialog(
             DetailPanel.ADVICE -> WeaveSheet({ panel = null }, title = "手动推荐") {
                 Column(Modifier.padding(horizontal = 14.dp)) { ManualScenarioPanel(subscription, displayed.orEmpty(), visibleHealth) }
             }
+        }
+        // Windows restored after recreation stack in composition order, so these belong inside the page.
+        if (editOptions && optionsOwner != null) SubscriptionOptionsSheet(subscription.id, subscription.remote,
+            vpnConnected, optionsOwner::subscriptionOptions, optionsOwner::saveSubscriptionOptions) { editOptions = false }
+        if (editCadence) SourceCadenceDialog(subscription.id) { editCadence = false }
+        if (editCheckpoint && onPreviewCheckpoint != null) {
+            SubscriptionCheckpointDialog(subscription.id, { editCheckpoint = false }, { generation ->
+                editCheckpoint = false; onPreviewCheckpoint(generation)
+            })
         }
     }
 }

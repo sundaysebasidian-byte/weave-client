@@ -237,6 +237,7 @@ internal fun ClientExportImportDialog(
                                 if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) showScanner = true
                                 else cameraPermission.launch(Manifest.permission.CAMERA)
                             }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("扫描二维码") }
+                            val pickerUnavailable = stringResource(io.weave.client.R.string.subscription_file_picker_unavailable)
                             TextButton(onClick = {
                                 try {
                                     scannerError = null

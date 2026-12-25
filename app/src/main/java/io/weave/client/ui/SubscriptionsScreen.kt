@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -677,20 +678,20 @@ private fun SubscriptionCard(
                         text = "已停用", tone = WeaveStatusTone.NEUTRAL, modifier = Modifier.padding(top = 4.dp),
                     )
                 }
-                if (failed && onRefresh != null) Button(
-                    onClick = onRefresh,
-                    enabled = refreshEnabled,
-                    modifier = Modifier.padding(top = 6.dp).heightIn(min = 48.dp).testTag("subscription-retry-${subscription.id}"),
-                ) {
-                    Text("重试", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                }
-                if (failed && onProxyRetry != null) {
-                    TextButton(onClick = onProxyRetry, enabled = refreshEnabled,
-                        modifier = Modifier.heightIn(min = 48.dp).testTag("subscription-proxy-retry-${subscription.id}")) {
-                        Text("走代理重试")
+                if (failed) FlowRow(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (onRefresh != null) Button(
+                        onClick = onRefresh,
+                        enabled = refreshEnabled,
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("subscription-retry-${subscription.id}"),
+                    ) {
+                        Text("重试", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     }
-                    Text("节点服务商可见订阅域名", style = MaterialTheme.typography.bodySmall)
+                    if (onProxyRetry != null) TextButton(onClick = onProxyRetry, enabled = refreshEnabled,
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("subscription-proxy-retry-${subscription.id}")) {
+                        Text("走代理重试", fontSize = 13.sp)
+                    }
                 }
+                if (failed && onProxyRetry != null) Text("节点服务商可见订阅域名", color = scheme.onSurfaceVariant, fontSize = 12.sp)
             }
             Spacer(Modifier.width(12.dp))
             val plain = quota == null || (quota.totalBytes <= 0 && (quota.expireAtMillis ?: 0L) <= 0L)
@@ -732,29 +733,34 @@ private fun SubscriptionCard(
 @Composable
 private fun SubscriptionTotalsPanel(totals: SubscriptionTotals, now: Long) {
     val copy = rememberAppOwnedCopy()
-    Column(Modifier.fillMaxWidth().padding(horizontal = WeaveUiTokens.screenHorizontal)
-        .testTag("subscription-totals"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        totals.remaining?.let { remaining ->
-            val amount = io.weave.client.domain.TrafficFormat.bytes(remaining)
-            Text(copy("总余量") + "  " + amount, style = MaterialTheme.typography.titleMedium, translate = false)
-            LinearProgressIndicator(progress = { totals.fraction }, modifier = Modifier.fillMaxWidth()
-                .semantics { contentDescription = amount })
-        }
-        totals.expiry?.let { expiry ->
-            val tag = LocalStagedWeaveLocale.current?.languageTag ?: LocalReleasedAppCopy.current?.renderer?.languageTag
-                ?: LocalWeaveLanguage.current.localeTag
-            val zone = java.util.TimeZone.getDefault()
-            val date = remember(tag, expiry, zone) {
-                java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM, java.util.Locale.forLanguageTag(tag))
-                    .apply { timeZone = zone }.format(java.util.Date(expiry))
+    val scheme = MaterialTheme.colorScheme
+    val amount = totals.remaining?.let(io.weave.client.domain.TrafficFormat::bytes)
+    Column(Modifier.fillMaxWidth().padding(horizontal = WeaveUiTokens.screenHorizontal + 18.dp, vertical = 8.dp)
+        .testTag("subscription-totals"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+            itemVerticalAlignment = Alignment.CenterVertically) {
+            if (amount != null) Text(copy("总余量") + "  " + amount, translate = false,
+                style = MaterialTheme.typography.titleMedium.merge(TabularNumbers))
+            totals.expiry?.let { expiry ->
+                val tag = LocalStagedWeaveLocale.current?.languageTag ?: LocalReleasedAppCopy.current?.renderer?.languageTag
+                    ?: LocalWeaveLanguage.current.localeTag
+                val zone = java.util.TimeZone.getDefault()
+                val date = remember(tag, expiry, zone) {
+                    java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM, java.util.Locale.forLanguageTag(tag))
+                        .apply { timeZone = zone }.format(java.util.Date(expiry))
+                }
+                val due = expiry > now
+                val spoken = (if (due) copy("最近到期") else copy("已到期")) + "  " + date
+                Row(Modifier.clearAndSetSemantics { contentDescription = spoken },
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    val tint = if (due) scheme.onSurfaceVariant else scheme.error
+                    Icon(Icons.Rounded.Schedule, null, Modifier.size(15.dp), tint = tint)
+                    Text(date, style = MaterialTheme.typography.bodySmall, fontSize = 13.sp, color = tint, translate = false)
+                }
             }
-            val label = if (expiry > now) copy("最近到期") else copy("已到期")
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Icon(Icons.Rounded.Schedule, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(label + "  " + date, style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, translate = false)
-            }
         }
+        if (amount != null) LinearProgressIndicator(progress = { totals.fraction },
+            modifier = Modifier.fillMaxWidth().clearAndSetSemantics {})
     }
 }
 
