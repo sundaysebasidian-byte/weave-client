@@ -48,6 +48,7 @@ public sealed partial class MainWindow
         if (Environment.GetEnvironmentVariable("WEAVE_UI_SELF_TEST") != "1") return;
         if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("WEAVE_DATA_ROOT")))
             throw new InvalidOperationException("Interaction acceptance requires isolated user data.");
+        DesktopFilePicker.CheckNativeLayout();
         CheckProbeCancellationControls();
         var originalPage = _page;
         foreach (var page in AcceleratorPages)
