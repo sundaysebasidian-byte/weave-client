@@ -1,17 +1,16 @@
 package io.weave.client.ui
 
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.weave.client.R
 import io.weave.client.core.diagnostics.*
@@ -103,16 +102,23 @@ internal fun NodeBatchScreen(
                     limit = it
                     reset()
                 }
-                if (ready) Text(estimate, translate = false)
-            } else Text(entrySites.joinToString(" · ") { it.label }, translate = false)
+            }
         },
     ) {
         if (download && speeds.isNotEmpty()) WeaveToolSection {
+            val fastest = speeds.values.maxOfOrNull { it?.mbps ?: 0.0 } ?: 0.0
             for (line in lines) {
                 if (line !in speeds) continue
                 val measured = speeds[line]
-                StepRow(labels[line].orEmpty(), measured?.let { String.format(Locale.ROOT, "%.2f Mbps", it.mbps) }
-                    ?: "—", if (measured == null) WeaveStatusTone.CAUTION else WeaveStatusTone.NEUTRAL)
+                Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        NodeName(labels[line].orEmpty(), Modifier.weight(1f))
+                        Text(measured?.let { String.format(Locale.ROOT, "%.2f Mbps", it.mbps) } ?: "—", translate = false,
+                            color = if (measured == null) weaveToneColor(WeaveStatusTone.CAUTION) else MaterialTheme.colorScheme.onSurface,
+                            style = MaterialTheme.typography.bodyMedium.merge(TabularNumbers))
+                    }
+                    WeaveMeterBar(if (fastest > 0.0) ((measured?.mbps ?: 0.0) / fastest).toFloat() else 0f, Modifier.fillMaxWidth())
+                }
             }
             if (speeds.size == lines.size && speeds.values.none { it == null }) {
                 StepRow(stringResource(R.string.mt_used), TrafficFormat.bytes(speeds.values.filterNotNull().sumOf { it.bytes }),
@@ -120,21 +126,16 @@ internal fun NodeBatchScreen(
             }
         }
         if (!download && entries.isNotEmpty()) WeaveToolSection {
-            Column(Modifier.horizontalScroll(rememberScrollState()).testTag("node-matrix"),
-                verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row {
-                    Spacer(Modifier.width(140.dp))
-                    entrySites.forEach { Text(it.label, Modifier.width(112.dp), translate = false) }
-                }
-                for (line in lines) Row {
-                    Text(labels[line].orEmpty(), Modifier.width(140.dp).padding(end = 8.dp), translate = false)
-                    for (site in entrySites) {
+            Column(Modifier.testTag("node-matrix"), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                for (line in lines) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    NodeName(labels[line].orEmpty())
+                    WeaveMetricGrid(entrySites.map { site ->
                         val key = line to site.id
-                        val value = entries[key]?.let { "$it ms" } ?: if (run.running && key !in entries) "…" else "—"
-                        val description = listOf(labels[line].orEmpty(), site.label, value).joinToString(" · ")
-                        Text(value, Modifier.width(112.dp).semantics { contentDescription = description },
-                            translate = false, style = MaterialTheme.typography.bodyMedium.merge(TabularNumbers))
-                    }
+                        val waiting = run.running && key !in entries
+                        val ms = entries[key]
+                        WeaveMetric(site.label, ms?.let { "$it ms" } ?: if (waiting) "…" else "—",
+                            if (ms == null && !waiting) WeaveStatusTone.CAUTION else WeaveStatusTone.NEUTRAL)
+                    })
                 }
             }
         }
@@ -148,3 +149,7 @@ internal fun NodeBatchScreen(
             }
         }, dismissButton = { TextButton({ confirm = false }) { Text("取消") } })
 }
+
+@Composable
+private fun NodeName(name: String, modifier: Modifier = Modifier) = Text(name, modifier, translate = false,
+    maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)

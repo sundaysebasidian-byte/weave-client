@@ -20,6 +20,8 @@ import androidx.compose.ui.window.SecureFlagPolicy
 import io.weave.client.R
 import io.weave.client.subscription.SubscriptionOptions
 import io.weave.client.subscription.SubscriptionSecretStore
+import io.weave.client.subscription.multiplierLabel
+import io.weave.client.subscription.nodeMultiplier
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -97,10 +99,13 @@ internal fun SubscriptionOptionsSheet(id: String, remote: Boolean, connected: Bo
                             minLines = 2, maxLines = 4, isError = keywords == null)
                     }
                     HiddenWordSuggestions(editor.nodeNames, keywords, busy) { words = it.joinToString(", ") }
-                    Text(stringResource(R.string.node_auto_limit), translate = false)
-                    ChoiceChips(listOf(null, 0.5, 1.0, 1.5, 2.0, 3.0, 5.0), limit,
-                        { it?.let { value -> "$value×" } ?: stringResource(R.string.node_no_limit) },
-                        enabled = !busy) { limit = it }
+                    val rated = remember(editor.nodeNames) { editor.nodeNames.any { nodeMultiplier(it) != null } }
+                    if (rated || limit != null) {
+                        Text(stringResource(R.string.node_auto_limit), translate = false)
+                        ChoiceChips(listOf(null, 0.5, 1.0, 1.5, 2.0, 3.0, 5.0), limit,
+                            { it?.let(::multiplierLabel) ?: stringResource(R.string.node_no_limit) },
+                            enabled = !busy) { limit = it }
+                    }
                 }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
