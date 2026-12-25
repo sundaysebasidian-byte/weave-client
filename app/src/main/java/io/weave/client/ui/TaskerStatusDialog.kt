@@ -35,7 +35,6 @@ internal fun TaskerStatusDialog(dismiss: () -> Unit) {
     WeavePage(
         title = "Tasker", translateTitle = false, secure = true, onDismiss = { if (!busy) dismiss() },
     ) {
-        AutomationGrants()
         val on = access == Access.ON
         val flow = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
         WeaveToolSection {
@@ -44,6 +43,9 @@ internal fun TaskerStatusDialog(dismiss: () -> Unit) {
                 PathLine(flow, Modifier.weight(1f), dashed = !on)
                 PathStop(WeaveIcons.Plug, "Tasker", tint = flow)
             }
+        }
+        AutomationGrants()
+        WeaveToolSection {
             val message = when (access) {
                 Access.NOT_INSTALLED -> R.string.tasker_status_missing
                 Access.OFF -> R.string.tasker_status_scope

@@ -1,8 +1,10 @@
 package io.weave.client.core.diagnostics
 
 import android.content.Context
+import android.net.ConnectivityManager
 import android.net.LocalSocket
 import android.net.LocalSocketAddress
+import android.os.Build
 import android.os.SystemClock
 import io.weave.client.core.engine.mihomoNodePrefix
 import io.weave.client.core.engine.mihomoProviderName
@@ -106,9 +108,25 @@ data class CoreLogLine(val level: String, val message: String)
  * Works from either process; nothing read here is written to disk.
  */
 class CoreApi(private val context: Context) {
+    @Volatile private var liveOwners: ConnectionOwnerCache? = null
+
+    internal fun observeOwners(active: Boolean) {
+        liveOwners?.stop()
+        liveOwners = if (active) ConnectionOwnerCache() else null
+    }
+
+    private suspend fun ownerLookup(all: Boolean): OwnerLookup? {
+        if (Build.VERSION.SDK_INT < 29) return null
+        val cache = liveOwners ?: return null
+        val manager = context.getSystemService(ConnectivityManager::class.java) ?: return null
+        return cache.reader(kotlin.coroutines.coroutineContext, all, manager::getConnectionOwnerUid)
+    }
+
     suspend fun connections(latestFirst: Boolean = false): CoreConnectionsSnapshot = withContext(Dispatchers.IO) {
         val body = request("GET", "/connections", MAX_RESPONSE_BYTES)
-        val snapshot = parseConnections(JSONObject(body), liveTable = latestFirst)
+        val snapshot = parseConnections(
+            JSONObject(body), liveTable = latestFirst, lookup = if (latestFirst) ownerLookup(all = false) else null,
+        )
         if (!latestFirst) return@withContext snapshot
         val ordered = snapshot.connections.latestFirst()
         if (ordered === snapshot.connections) snapshot else snapshot.copy(connections = ordered)
@@ -388,7 +406,7 @@ class CoreApi(private val context: Context) {
     internal suspend fun appConnections(uid: Int): CoreConnectionsSnapshot = withContext(Dispatchers.IO) {
         require(uid > 0)
         val body = request("GET", "/connections", MAX_RESPONSE_BYTES)
-        parseConnections(JSONObject(body), owner = uid)
+        parseConnections(JSONObject(body), owner = uid, lookup = ownerLookup(all = true))
     }
 
     suspend fun close(id: String): Boolean = withContext(Dispatchers.IO) {
@@ -524,7 +542,9 @@ class CoreApi(private val context: Context) {
         internal val ID = Regex("[A-Za-z0-9-]{1,64}")
         val LEVELS = listOf("debug", "info", "warning", "error")
 
-        internal fun parseConnections(json: JSONObject, liveTable: Boolean = false, owner: Int? = null): CoreConnectionsSnapshot {
+        internal fun parseConnections(
+            json: JSONObject, liveTable: Boolean = false, owner: Int? = null, lookup: OwnerLookup? = null,
+        ): CoreConnectionsSnapshot {
             val array = json.optJSONArray("connections")
             // The one-shot app action must include matching rows beyond the live display window.
             val limit = when {
@@ -535,11 +555,13 @@ class CoreApi(private val context: Context) {
             val seen = HashSet<String>()
             val connections = (0 until minOf(array?.length() ?: 0, limit)).mapNotNull { index ->
                 val value = array?.optJSONObject(index) ?: return@mapNotNull null
-                val metadata = value.optJSONObject("metadata")
-                val uid = metadata?.optInt("uid", -1) ?: -1
-                if (owner != null && uid != owner) return@mapNotNull null
                 val id = value.text("id")
                 if (!isConnectionId(id) || !seen.add(id)) return@mapNotNull null
+                val metadata = value.optJSONObject("metadata")
+                val start = value.text("start")
+                val reported = metadata?.optInt("uid", -1) ?: -1
+                val uid = if (reported <= 0 && metadata != null && lookup != null) lookup(id, start, metadata) else reported
+                if (owner != null && uid != owner) return@mapNotNull null
                 val chains = value.optJSONArray("chains")
                 val rule = value.text("rule")
                 val host = metadata?.text("host")?.ifBlank { metadata.text("destinationIP") }.orEmpty()
@@ -558,7 +580,7 @@ class CoreApi(private val context: Context) {
                     chain = chains.summary(),
                     uploadBytes = value.optLong("upload").coerceAtLeast(0),
                     downloadBytes = value.optLong("download").coerceAtLeast(0),
-                    startedAt = value.text("start").take(40),
+                    startedAt = start.take(40),
                     hasMeasuredCounters = isNonNegativeLong(value.opt("upload")) && isNonNegativeLong(value.opt("download")),
                     observedTerminal = (chains?.opt(0) as? String)?.takeIf { it.length in 1..256 },
                     observedRule = rule.take(40),

@@ -99,6 +99,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.weave.client.apps.InstalledAppRepository
+import io.weave.client.core.ipc.CoreClient
 import io.weave.client.core.diagnostics.CoreApi
 import io.weave.client.core.diagnostics.CoreConnection
 import io.weave.client.core.diagnostics.CoreConnectionsSnapshot
@@ -273,7 +274,7 @@ internal fun ConnectionsScreen(nodes: List<io.weave.client.domain.ProxyNode> = e
         archive, onDismiss, { api.connections(latestFirst = true) }, api::close, api::closeAll,
         sessionRevision = runtime.revision.takeIf { runtime.state == ConnectionState.CONNECTED },
         connecting = runtime.state == ConnectionState.CONNECTING,
-        memory = api::streamMemory, nodes = nodes, readApp = api::appConnections,
+        memory = api::streamMemory, nodes = nodes, readApp = api::appConnections, liveApi = api,
     )
 }
 
@@ -289,6 +290,7 @@ internal fun ConnectionsWithEvidence(
     memory: suspend ((Long) -> Unit) -> Unit = {},
     nodes: List<io.weave.client.domain.ProxyNode> = emptyList(),
     readApp: suspend (Int) -> CoreConnectionsSnapshot = { read() },
+    liveApi: CoreApi? = null,
 ) {
     val catalog by androidx.compose.runtime.produceState<io.weave.client.core.diagnostics.TrafficNodes?>(null, nodes) {
         value = withContext(Dispatchers.Default) { io.weave.client.core.diagnostics.TrafficNodes(nodes) }
@@ -300,7 +302,7 @@ internal fun ConnectionsWithEvidence(
         return
     }
     val sampling = remember(archive, sessionRevision, catalog) { ForegroundTraffic(archive, catalog) }
-    ConnectionsScreen(onDismiss, read, close, closeAll, sessionRevision, connecting, sampling, memory, readApp) {
+    ConnectionsScreen(onDismiss, read, close, closeAll, sessionRevision, connecting, sampling, memory, readApp, liveApi) {
         TextButton(onClick = { departing = sampling; showHistory = true }, modifier = Modifier.testTag("open-traffic-history")) {
             Text(stringResource(R.string.local_traffic_short), translate = false)
         }
@@ -318,6 +320,7 @@ internal fun ConnectionsScreen(
     sampling: ForegroundTraffic? = null,
     memory: suspend ((Long) -> Unit) -> Unit = {},
     readApp: suspend (Int) -> CoreConnectionsSnapshot = { read() },
+    liveApi: CoreApi? = null,
     evidenceAction: @Composable () -> Unit = {},
 ) {
     if (sessionRevision == null) {
@@ -326,7 +329,26 @@ internal fun ConnectionsScreen(
         }
         return
     }
-    key(sessionRevision) { ConnectedSessionScreen(onDismiss, read, close, closeAll, sampling, memory, readApp, evidenceAction) }
+    key(sessionRevision) {
+        ConnectedSessionScreen(
+            onDismiss, read, close, closeAll, sampling, memory, readApp, evidenceAction, liveApi, sessionRevision,
+        )
+    }
+}
+
+@Composable
+private fun ObserveLiveOwners(api: CoreApi, revision: Long, measuring: Boolean) {
+    // A paused list still supports an explicit close. Keep its identities, but stop observing
+    // new sockets in the VPN process until the user resumes the list.
+    DisposableEffect(api) {
+        api.observeOwners(true)
+        onDispose { api.observeOwners(false) }
+    }
+    val ready by CoreClient.connectionReady.collectAsState()
+    if (measuring && ready) DisposableEffect(revision) {
+        CoreClient.observeConnectionOwners(revision)
+        onDispose { CoreClient.observeConnectionOwners(null) }
+    }
 }
 
 @Composable
@@ -339,6 +361,8 @@ private fun ConnectedSessionScreen(
     memory: suspend ((Long) -> Unit) -> Unit,
     readApp: suspend (Int) -> CoreConnectionsSnapshot,
     evidenceAction: @Composable () -> Unit,
+    liveApi: CoreApi?,
+    revision: Long,
 ) {
     val context = LocalContext.current.applicationContext
     val apps = remember(context) { InstalledAppRepository(context) }
@@ -401,8 +425,10 @@ private fun ConnectedSessionScreen(
         selectedUid != null -> androidx.compose.runtime.key(selectedUid) { rememberLazyListState() }
         else -> flatState
     }
-    val reading = !paused && !listState.isScrollInProgress && lifecycle.isAtLeast(Lifecycle.State.RESUMED)
-    val measuring = !paused && lifecycle.isAtLeast(Lifecycle.State.RESUMED)
+    val resumed = lifecycle.isAtLeast(Lifecycle.State.RESUMED)
+    val measuring = !paused && resumed
+    val reading = measuring && !listState.isScrollInProgress
+    if (liveApi != null && resumed && Build.VERSION.SDK_INT >= 29) ObserveLiveOwners(liveApi, revision, measuring)
     var memoryBytes by remember { mutableStateOf<Long?>(null) }
     LaunchedEffect(measuring, readRevision) {
         memoryBytes = null
@@ -447,10 +473,13 @@ private fun ConnectedSessionScreen(
         scope.launch {
             try {
                 val snapshot = readApp(uid)
-                val installed = withContext(Dispatchers.IO) { apps.connectionOwner(uid)?.installedAt }
-                check(installed == expected.installedAt.toEpochMilli() && labels[uid] === expected)
+                val installed = withContext(Dispatchers.IO) { apps.connectionOwner(uid) }
+                check(lifecycle.isAtLeast(Lifecycle.State.RESUMED) && labels[uid] === expected &&
+                    expected.sameInstallation(installed?.app?.packageName, installed?.installedAt))
                 val ids = ownedConnectionIds(snapshot.connections, uid, expected)
-                val closed = io.weave.client.core.diagnostics.closeSharedConnections(ids, close)
+                val closed = io.weave.client.core.diagnostics.closeSharedConnections(ids) { id ->
+                    lifecycle.isAtLeast(Lifecycle.State.RESUMED) && labels[uid] === expected && close(id)
+                }
                 closeFailed = !closed || snapshot.uninspected != 0 || ids.size != snapshot.connections.count { it.uid == uid }
                 displayReads.disconnected(closed) {
                     val removed = ids.toHashSet()
@@ -523,7 +552,7 @@ private fun ConnectedSessionScreen(
                         val added = resolveConnectionAppLabels(snapshot.connections, labels.keys) { uid ->
                             val owner = apps.connectionOwner(uid)
                             val installed = owner?.installedAt?.takeIf { it > 0 }?.let(java.time.Instant::ofEpochMilli)
-                            ConnectionLabel(owner?.app?.label.orEmpty(), installed)
+                            ConnectionLabel(owner?.app?.label.orEmpty(), installed, owner?.app?.packageName)
                         }
                         if (added.isNotEmpty()) {
                             val merged = mergeConnectionLabels(labels, added, connections)
@@ -551,6 +580,7 @@ private fun ConnectedSessionScreen(
     val term = query.trim()
     val filtered = rememberFilteredConnections(connections, term, labels, prepared, options)
     val visible = filtered.orEmpty()
+    val allBytes = if (grouped) remember(connections) { measuredTraffic(connections) } else 0.0
     val groups = if (grouped && filtered != null) {
         val order = options.order
         val project = remember(visible, labels, order) {
@@ -669,7 +699,7 @@ private fun ConnectedSessionScreen(
                     val closeGroup: (() -> Unit)? = if (uid != null && group.label != null && canClose()) {
                         { closeApp(uid) }
                     } else null
-                    SocketGroupRow(group, closeGroup) { selectedUid = it }
+                    SocketGroupRow(group, allBytes, closeGroup) { selectedUid = it }
                 }
             } else items(visible, key = { it.id }, contentType = { "connection" }) { connection ->
                 ConnectionRow(

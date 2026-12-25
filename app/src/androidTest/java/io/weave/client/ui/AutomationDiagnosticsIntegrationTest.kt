@@ -91,6 +91,83 @@ class AutomationDiagnosticsIntegrationTest {
         } finally { file.delete() }
     }
 
+    @Test fun defaultLiveAndAppReadsShareOnlyExactSocketOwners() {
+        if (android.os.Build.VERSION.SDK_INT < 29) return
+        fun row(
+            id: String, mode: String = "normal", address: String = "192.0.2.2",
+            protocol: String = "tcp", uid: Int = 0, type: String = "Tun",
+        ) = JSONObject().put("id", id).put("start", "2026-01-01T00:00:00Z").put("metadata", JSONObject()
+            .put("type", type).put("network", protocol).put("uid", uid).put("dnsMode", mode)
+            .put("sourceIP", "192.0.2.1").put("sourcePort", "4444")
+            .put("destinationIP", address).put("destinationPort", "443"))
+        val sniffed = row("sniffed")
+        sniffed.getJSONObject("metadata").put("host", "example.com")
+        val body = JSONObject().put("connections", JSONArray()
+            .put(sniffed)
+            .put(row("mapped", "redir-host"))
+            .put(row("literal", protocol = "udp"))
+            .put(row("failed", address = "192.0.2.3"))
+            .put(row("missing", "fake-ip", ""))
+            .put(row("rewritten", "fake-ip"))
+            .put(row("native", "fake-ip", "", uid = 10123))
+            .put(row("other", uid = 10124))
+            .put(row("share", type = "Mixed"))
+            .put(row("invalid", address = "example.com"))
+            .put(row("wildcard", address = "0.0.0.0")))
+        val cache = ConnectionOwnerCache()
+        val queried = mutableListOf<Int>()
+        fun lookup(all: Boolean) = cache.reader(kotlin.coroutines.EmptyCoroutineContext, all) { protocol, from, to ->
+            queried += protocol
+            assertEquals("192.0.2.1", from.address.hostAddress)
+            assertEquals(4444, from.port)
+            assertEquals(443, to.port)
+            if (to.address.hostAddress == "192.0.2.3") throw SecurityException()
+            assertEquals("192.0.2.2", to.address.hostAddress)
+            10123
+        }
+        val live = CoreApi.parseConnections(body, liveTable = true, lookup = lookup(false))
+        val owned = CoreApi.parseConnections(body, owner = 10123, lookup = lookup(true))
+        assertEquals(listOf("mapped", "literal", "native"), owned.connections.map { it.id })
+        assertEquals(live.connections.filter { it.uid == 10123 }, owned.connections)
+        assertEquals(listOf(6, 17, 6), queried)
+        assertEquals(7, live.connections.count { it.uid == 0 })
+    }
+
+    @Test fun groupReadsCountAndShareAndOnlyShowsMissingCoverage() {
+        val group = androidx.compose.runtime.mutableStateOf(SocketGroup(10123, "Fixture", 4, 4, 10, 20, 5))
+        compose.setContent { WeaveTheme { SocketGroupRow(group.value, 120.0) {} } }
+        compose.onNodeWithContentDescription(context.getString(R.string.auto_socket_count, 4), substring = true, useUnmergedTree = true).assertExists()
+        compose.onNodeWithContentDescription(context.getString(R.string.auto_traffic_share, 25), substring = true, useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("4", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.library_measured, 4, 4)).assertDoesNotExist()
+        compose.runOnIdle { group.value = group.value.copy(measured = 3) }
+        compose.onNodeWithText(context.getString(R.string.library_measured, 3, 4)).assertIsDisplayed()
+    }
+
+    @Test fun applyingTimerReturnsToHomeOnlyAfterSuccess() {
+        val shown = androidx.compose.runtime.mutableStateOf(true)
+        compose.setContent {
+            WeaveTheme {
+                if (shown.value) ConnectionActionsDialog(ConnectionState.CONNECTED, { shown.value = false }, {}, {}) { token, minutes ->
+                    if (token == null) {
+                        assertEquals(-1, minutes)
+                        "fixture" to 0L
+                    } else {
+                        assertEquals("fixture", token)
+                        assertEquals(30, minutes)
+                        token to 1_800_000L
+                    }
+                }
+            }
+        }
+        compose.onNodeWithText(context.getString(R.string.power_timer)).performScrollTo().performClick()
+        compose.waitUntil(8000) { compose.onAllNodesWithTag("power-apply").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("power-apply").performClick()
+        compose.runOnIdle { assertFalse(shown.value) }
+        compose.onNodeWithTag("power-apply").assertDoesNotExist()
+        compose.onNodeWithTag("connection-actions-records").assertDoesNotExist()
+    }
+
     @Test fun liveTableUsesLargerBoundWithExplicitOverflow() {
         val items = JSONArray()
         repeat(4120) { items.put(JSONObject().put("id", "flow-$it")) }

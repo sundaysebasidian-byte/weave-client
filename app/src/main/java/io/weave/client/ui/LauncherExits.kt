@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.ShortcutInfo
 import android.content.pm.ShortcutManager
 import android.graphics.drawable.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.res.stringResource
@@ -103,7 +104,10 @@ internal fun LauncherSettings(activity: MainActivity, close: () -> Unit) {
     val choices by shortcuts.choices.collectAsStateWithLifecycle()
     val failed by shortcuts.failed.collectAsStateWithLifecycle()
     WeavePage(stringResource(R.string.auto_shortcuts), close, secure = true, translateTitle = false) {
-        Text(stringResource(R.string.auto_shortcuts_scope), translate = false)
+        Text(
+            stringResource(R.string.auto_shortcuts_scope), translate = false,
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         ChoiceChips(listOf("off", "wv-profiles"), mode, {
             stringResource(if (it == "off") R.string.net_off else R.string.network_profiles)
         }) { shortcuts.select(it) }

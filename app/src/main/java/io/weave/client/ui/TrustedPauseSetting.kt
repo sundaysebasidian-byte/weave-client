@@ -32,6 +32,7 @@ internal fun TrustedPauseSetting(managed: Boolean) {
     var pin by rememberToolDraft { mutableStateOf<TrustedWifiId?>(null) }
     var confirming by rememberSaveable { mutableStateOf(false) }
     var permitted by remember { mutableStateOf(hasWifiIdentityPermission(app)) }
+    var passwordless by remember { mutableStateOf(false) }
     var current by remember { mutableStateOf<TrustedWifiId?>(null) }
     var busy by remember { mutableStateOf(true) }
     var failed by remember { mutableStateOf(false) }
@@ -48,11 +49,19 @@ internal fun TrustedPauseSetting(managed: Boolean) {
     DisposableEffect(confirming, permitted, managed) {
         var active = true
         val watcher = if (confirming && permitted && !managed) {
-            TrustedWifiWatcher(app.getSystemService(ConnectivityManager::class.java)) { links ->
+            TrustedWifiWatcher(
+                app.getSystemService(ConnectivityManager::class.java),
+                onPasswordless = { open -> scope.launch { if (active) passwordless = open } },
+            ) { links ->
                 scope.launch { if (active) current = links.singleOrNull()?.id }
             }.also { if (runCatching(it::start).isFailure) failed = true }
         } else null
-        onDispose { active = false; watcher?.close(); current = null }
+        onDispose {
+            active = false
+            watcher?.close()
+            current = null
+            passwordless = false
+        }
     }
     fun update(id: TrustedWifiId?) {
         busy = true
@@ -86,12 +95,16 @@ internal fun TrustedPauseSetting(managed: Boolean) {
         title = { Text(title, translate = false) },
         text = { Text(stringResource(R.string.auto_trust_info), Modifier.verticalScroll(rememberScrollState()), translate = false) },
         confirmButton = {
-            Button(enabled = !busy && (!permitted || current != null), onClick = {
+            Button(enabled = !busy && (!permitted || !passwordless && current != null), onClick = {
                 if (!permitted) request.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION))
                 else current?.let(::update)
             }) {
-                Text(if (permitted) current?.ssid ?: stringResource(R.string.share_wait_trust)
-                    else stringResource(android.R.string.ok), translate = false, maxLines = 1,
+                val label = when {
+                    !permitted -> stringResource(android.R.string.ok)
+                    passwordless -> stringResource(R.string.auto_wifi_open)
+                    else -> current?.ssid ?: stringResource(R.string.share_wait_trust)
+                }
+                Text(label, translate = false, maxLines = if (passwordless) Int.MAX_VALUE else 1,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             }
         },

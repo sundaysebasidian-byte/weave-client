@@ -18,4 +18,7 @@
     <string name="auto_shortcuts">Launcher shortcuts</string>
     <string name="auto_shortcuts_scope">Show favorite node names and a Network profiles shortcut in the launcher</string>
     <string name="sg_harmony">Open Settings → WLAN → current network → Modify network → Advanced options → Proxy. Choose Manual and enter the server and port below. Sign in when prompted. If Auto-config is available, paste the PAC URL below and save. PAC contains no credentials.</string>
+    <string name="auto_wifi_open">This Wi-Fi has no password</string>
+    <string name="auto_socket_count">Connections: %1$d</string>
+    <string name="auto_traffic_share">Share of traffic: %1$d%%</string>
 </resources>

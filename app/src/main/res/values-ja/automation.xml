@@ -18,4 +18,7 @@
     <string name="auto_shortcuts">ホーム画面のショートカット</string>
     <string name="auto_shortcuts_scope">お気に入りのノード名とネットワーク設定へのショートカットをホームに表示</string>
     <string name="sg_harmony">設定 → WLAN → 接続中のネットワーク → 変更 → 詳細設定 → プロキシ。「手動」で下のサーバーとポートを入力し、求められたら認証します。「自動設定」があれば下の PAC URL を貼り付けて保存します。PAC は認証情報を含みません。</string>
+    <string name="auto_wifi_open">この Wi-Fi にはパスワードがありません</string>
+    <string name="auto_socket_count">接続数 %1$d</string>
+    <string name="auto_traffic_share">通信量の割合 %1$d%%</string>
 </resources>

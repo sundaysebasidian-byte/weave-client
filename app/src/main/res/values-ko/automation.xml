@@ -18,4 +18,7 @@
     <string name="auto_shortcuts">홈 화면 바로가기</string>
     <string name="auto_shortcuts_scope">홈에 즐겨찾는 노드 이름과 네트워크 프로필 바로가기 표시</string>
     <string name="sg_harmony">설정 → WLAN → 현재 네트워크 → 수정 → 고급 옵션 → 프록시에서 수동을 선택하고 아래 서버와 포트를 입력하세요. 요청 시 로그인하세요. 자동 설정이 있으면 아래 PAC 주소를 붙여 넣고 저장하세요. PAC에는 로그인 정보가 없습니다.</string>
+    <string name="auto_wifi_open">이 Wi-Fi에는 비밀번호가 없습니다</string>
+    <string name="auto_socket_count">연결 %1$d개</string>
+    <string name="auto_traffic_share">트래픽 비율 %1$d%%</string>
 </resources>

@@ -249,7 +249,7 @@ internal fun SettingsScreen(
     // Each group is remembered on just the values it shows, so flipping one switch rebuilds and
     // recomposes that group alone instead of every row and tile on the page.
     val appearanceSection = remember(
-        preferences.weavePalette, language, languageFollowsSystem, packagedActive, copy, lookExchangeLabel, onPaletteSelected, systemDark,
+        preferences.weavePalette, language, languageFollowsSystem, packagedActive, copy, lookExchangeLabel, shortcutLabel, onPaletteSelected, systemDark,
     ) {
         SettingsSection(
             key = "appearance",
@@ -271,6 +271,7 @@ internal fun SettingsScreen(
                     translateSubtitle = false,
                     keywords = listOf("locale", "language"),
                 ) { showLanguage = true },
+                LinkEntry(WeaveIcons.Bolt, shortcutLabel, null, keywords = listOf("shortcut")) { showShortcuts = true },
                 // Keep the default appearance reachable after choosing a neutral palette. It is
                 // intentionally absent from the gallery so the visual choice stays focused.
                 if (preferences.weavePalette.resolve(systemDark) in neutralPalettes &&
@@ -335,7 +336,7 @@ internal fun SettingsScreen(
     val controlLabels = ControlTool.entries.map { it to stringResource(it.title) }
     val protectionSection = remember(
         controlLabels, onOpenControl,
-        guardTitle, guardBackground, guardBattery, guardVpn,
+        guardTitle, guardBackground, guardBattery, guardVpn, lockLabel,
         preferences.reconnectAfterBoot, preferences.blockUdpStun, onBlockUdpStunChanged,
     ) {
         SettingsSection(
@@ -356,6 +357,7 @@ internal fun SettingsScreen(
                         "Always-on", "kill-switch", "boot", "reconnect", "lockdown", "battery", "background",
                     ),
                 ) { showAlwaysOn = true },
+                LinkEntry(WeaveIcons.Lock, lockLabel, null, keywords = listOf("biometric")) { showLock = true },
                 controlLabels.first { it.first == ControlTool.APPS }.let { (tool, label) ->
                     LinkEntry(tool.icon, label, null, keywords = tool.keywords) { onOpenControl(tool) }
                 },
@@ -379,7 +381,7 @@ internal fun SettingsScreen(
     }
     val quotaTitle = stringResource(R.string.net_quotas)
     val quotaTerms = stringResource(R.string.net_quota_terms)
-    val dataSection = remember(onOpenBackup, onOpenLanTransfer, quotaTitle, quotaTerms, taskerStatusLabel, lockLabel, shortcutLabel) {
+    val dataSection = remember(onOpenBackup, onOpenLanTransfer, quotaTitle, quotaTerms, taskerStatusLabel) {
         SettingsSection(
             key = "data",
             title = "数据管理",
@@ -389,8 +391,6 @@ internal fun SettingsScreen(
                 LinkEntry(WeaveIcons.Archive, "备份与恢复", null, keywords = listOf("backup", "restore", "export", "import"), onClick = onOpenBackup),
                 LinkEntry(Icons.Rounded.SyncAlt, "订阅互传", null, keywords = listOf("LAN", "transfer", "QR", "sync"), onClick = onOpenLanTransfer),
                 LinkEntry(WeaveIcons.Plug, taskerStatusLabel, null, keywords = listOf("Tasker", "automation", "URI")) { showTaskerStatus = true },
-                LinkEntry(WeaveIcons.Bolt, shortcutLabel, null, keywords = listOf("shortcut")) { showShortcuts = true },
-                LinkEntry(WeaveIcons.Lock, lockLabel, null, keywords = listOf("biometric")) { showLock = true },
             ),
         )
     }
@@ -719,7 +719,7 @@ internal fun SettingsScreen(
                             }
                             if (tiles.isNotEmpty()) SettingsShortcuts(tiles, preferences, tileHeight)
                             if (section == appearanceSection) {
-                                PaletteGallery(preferences.weavePalette, onPaletteSelected, body - rowHeight * 3 - gap - 2.dp)
+                                PaletteGallery(preferences.weavePalette, onPaletteSelected, body - rowHeight * 4 - gap - 2.dp)
                             }
                             val rows = section.entries.filterNot {
                                 // The path card is the way into the site check.

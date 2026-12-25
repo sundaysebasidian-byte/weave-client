@@ -47,6 +47,7 @@ internal object CoreIpc {
     const val MSG_TRACE_STOP = 21
     const val MSG_TRACE_CLEAR = 22
     const val MSG_TRACE_SNAPSHOT = 23
+    const val MSG_LIVE_OWNERS = 24
     const val MSG_REPLY = 100
 
     const val KEY_TRACE_DEADLINE = "trace_deadline"

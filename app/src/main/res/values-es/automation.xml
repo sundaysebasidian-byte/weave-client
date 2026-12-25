@@ -18,4 +18,7 @@
     <string name="auto_shortcuts">Accesos directos de inicio</string>
     <string name="auto_shortcuts_scope">Mostrar los nombres de nodos favoritos y el acceso a perfiles de red en el inicio</string>
     <string name="sg_harmony">Ajustes → WLAN → red actual → Modificar → Opciones avanzadas → Proxy. En Manual, introduce el servidor y el puerto de abajo e inicia sesión cuando se solicite. Si hay configuración automática, pega la URL PAC y guarda. PAC no incluye credenciales.</string>
+    <string name="auto_wifi_open">Esta red Wi-Fi no tiene contraseña</string>
+    <string name="auto_socket_count">Conexiones: %1$d</string>
+    <string name="auto_traffic_share">Porcentaje del tráfico: %1$d %%</string>
 </resources>

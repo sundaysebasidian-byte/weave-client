@@ -18,4 +18,7 @@
     <string name="auto_shortcuts">桌面快捷方式</string>
     <string name="auto_shortcuts_scope">在启动器显示收藏节点名称和网络场景入口</string>
     <string name="sg_harmony">设置 → WLAN → 当前网络 → 修改网络 → 高级选项 → 代理。选「手动」填写下方服务器和端口，提示时输入账号和密码。若有「自动配置」，粘贴下方 PAC 地址并保存。PAC 不包含账号和密码。</string>
+    <string name="auto_wifi_open">此 Wi-Fi 没有密码</string>
+    <string name="auto_socket_count">%1$d 条连接</string>
+    <string name="auto_traffic_share">流量占比 %1$d%%</string>
 </resources>

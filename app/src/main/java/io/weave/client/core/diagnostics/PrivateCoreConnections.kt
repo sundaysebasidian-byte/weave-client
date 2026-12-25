@@ -91,18 +91,29 @@ object PrivateCoreConnections {
             if (data.text("type") != "Tun" || data.optInt("uid", 0) > 0) continue
             val start = ConnectionStartTime.parse(row.text("start")) ?: continue
             if (start < from || start >= until) continue
-            val protocol = when (data.text("network")) {
-                "tcp" -> 6
-                "udp" -> 17
-                else -> continue
+            socketOwner(data) { protocol, source, destination ->
+                lookups++
+                val uid = owner(protocol, source, destination)
+                if (uid > 0) add(AppConnectionTrace.Entry(uid, protocol, destination.port, start.toEpochMilli()))
+                uid
             }
-            val source = data.socket("sourceIP", "sourcePort") ?: continue
-            val destination = data.socket("destinationIP", "destinationPort") ?: continue
-            lookups++
-            val uid = owner(protocol, source, destination)
-            if (uid > 0) add(AppConnectionTrace.Entry(uid, protocol, destination.port, start.toEpochMilli()))
         }
         sortBy { it.atMillis }
+    }
+
+    @androidx.annotation.RequiresApi(29)
+    internal fun socketOwner(
+        data: JSONObject, owner: (Int, InetSocketAddress, InetSocketAddress) -> Int,
+    ): Int {
+        val protocol = when (data.text("network")) {
+            "tcp" -> 6
+            "udp" -> 17
+            else -> return 0
+        }
+        val source = data.socket("sourceIP", "sourcePort") ?: return 0
+        val destination = data.socket("destinationIP", "destinationPort") ?: return 0
+        if (source.address.isAnyLocalAddress || destination.address.isAnyLocalAddress) return 0
+        return owner(protocol, source, destination)
     }
 
     @androidx.annotation.RequiresApi(29)

@@ -53,6 +53,14 @@ internal class TrafficArchive(file: File) {
     }
 }
 
+/** Exit identity comes from the terminal in chains, independently of socket ownership. */
+internal fun CoreConnection.trafficCounter(nodes: TrafficNodes?): ObservedCounter? {
+    if (!hasMeasuredCounters || startedAtInstant == null) return null
+    return ObservedCounter(
+        id, startedAt, evidenceRoute(observedTerminal), evidenceRule(observedRule), uploadBytes, downloadBytes, nodes?.key(this),
+    )
+}
+
 /** Accepts data from the existing foreground reader; never polls a second time. */
 internal class ForegroundTraffic(private val archive: TrafficArchive, private val nodes: TrafficNodes? = null) {
     private val counter = TrafficCounter()
@@ -72,12 +80,8 @@ internal class ForegroundTraffic(private val archive: TrafficArchive, private va
         }
         if (allowed == null) return
         val now = SystemClock.elapsedRealtime()
-        val rows = snapshot.connections.asSequence().mapNotNull { row ->
-            if (!row.hasMeasuredCounters || row.startedAtInstant == null) null else ObservedCounter(
-                row.id, row.startedAt, evidenceRoute(row.observedTerminal), evidenceRule(row.observedRule), row.uploadBytes, row.downloadBytes,
-                if (allowed?.nodes == true) nodes?.key(row) else null,
-            )
-        }
+        val catalog = nodes.takeIf { allowed?.nodes == true }
+        val rows = snapshot.connections.asSequence().mapNotNull { it.trafficCounter(catalog) }
         for ((key, bytes) in counter.sample(rows.asIterable(), now)) buffered[key] = (buffered[key] ?: TrafficCount()) + bytes
         if (now - lastWrite >= 15_000) { flush(); lastWrite = now }
     }

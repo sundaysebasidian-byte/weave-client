@@ -3,6 +3,11 @@ package io.weave.client.ui
 import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -130,7 +135,13 @@ internal data class SocketGroup(
     val sent: Long,
     val received: Long,
     val speed: Long? = null,
-)
+) {
+    fun shareOf(total: Double): Float? =
+        if (measured == 0 || total <= 0.0) null else ((sent.toDouble() + received) / total).toFloat().coerceIn(0f, 1f)
+}
+
+internal fun measuredTraffic(rows: List<CoreConnection>): Double =
+    rows.sumOf { if (it.hasMeasuredCounters) it.uploadBytes.toDouble() + it.downloadBytes else 0.0 }
 
 internal fun groupSockets(
     rows: List<CoreConnection>,
@@ -181,22 +192,48 @@ internal fun groupSockets(
 }
 
 @Composable
-internal fun SocketGroupRow(group: SocketGroup, close: (() -> Unit)? = null, open: (Int) -> Unit) {
+internal fun SocketGroupRow(group: SocketGroup, total: Double, close: (() -> Unit)? = null, open: (Int) -> Unit) {
     val name = group.label ?: group.uid?.let { "UID $it" } ?: stringResource(R.string.library_unknown)
-    val totals = if (group.measured == 0) "—" else
-        "↓ ${TrafficFormat.bytes(group.received)}   ↑ ${TrafficFormat.bytes(group.sent)}"
+    val count = stringResource(R.string.auto_socket_count, group.count)
+    val fraction = group.shareOf(total)
+    val coverage = if (group.measured < group.count) stringResource(R.string.library_measured, group.measured, group.count) else null
+    val down = TrafficFormat.bytes(group.received).replace(".0 ", " ")
+    val up = TrafficFormat.bytes(group.sent).replace(".0 ", " ")
+    val speed = group.speed?.let { TrafficFormat.rate(it).replace(".0 ", " ") }
+    val totals = if (group.measured > 0) {
+        "${stringResource(R.string.library_down)} $down, ${stringResource(R.string.library_up)} $up"
+    } else null
+    val rate = if (speed == null) null else "${stringResource(R.string.auto_speed)} $speed"
+    val share = fraction?.let { stringResource(R.string.auto_traffic_share, Math.round(it * 100)) }
+    val description = listOfNotNull(name, count, totals, rate, share, coverage).joinToString(", ")
     val action = if (group.uid == null) Modifier else Modifier.testTag("socket-uid-${group.uid}")
         .clickable { open(group.uid) }
-    LiquidGlassPanel(modifier = Modifier.fillMaxWidth().then(action), shape = RoundedCornerShape(WeaveUiTokens.radiusMedium)) {
+    LiquidGlassPanel(
+        modifier = Modifier.fillMaxWidth().then(action).semantics(mergeDescendants = true) { contentDescription = description },
+        shape = RoundedCornerShape(WeaveUiTokens.radiusMedium),
+    ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            Column(Modifier.weight(1f).padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(name, style = MaterialTheme.typography.titleSmall, translate = false, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                val rates = totals + group.speed?.let { " · ${TrafficFormat.rate(it)}" }.orEmpty()
-                Text(rates.replace(".0 ", " "), translate = false)
-                Text(
-                    stringResource(R.string.library_measured, group.measured, group.count),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
+            Column(
+                Modifier.weight(1f).padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(name, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, translate = false,
+                        maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    Text(group.count.toString(), style = MaterialTheme.typography.labelLarge, translate = false)
+                }
+                if (group.measured > 0) Text(
+                    "↓ $down   ↑ $up" + speed?.let { " · $it" }.orEmpty(),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     translate = false,
+                )
+                if (fraction != null) {
+                    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+                    WeaveMeterBar(fraction, Modifier.fillMaxWidth().scale(if (rtl) -1f else 1f, 1f))
+                }
+                if (coverage != null) Text(
+                    coverage, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall, translate = false,
                 )
             }
             if (close != null) HeaderActionButton(

@@ -18,4 +18,7 @@
     <string name="auto_shortcuts">اختصارات الشاشة الرئيسية</string>
     <string name="auto_shortcuts_scope">عرض أسماء العقد المفضلة واختصار ملفات الشبكة على الشاشة الرئيسية</string>
     <string name="sg_harmony">الإعدادات ← WLAN ← الشبكة الحالية ← تعديل ← خيارات متقدمة ← الوكيل. اختر يدويًا وأدخل الخادم والمنفذ أدناه وسجّل الدخول عند الطلب. إذا توفر الإعداد التلقائي، الصق عنوان PAC أدناه واحفظه. لا يتضمن PAC بيانات الدخول.</string>
+    <string name="auto_wifi_open">شبكة Wi-Fi هذه بلا كلمة مرور</string>
+    <string name="auto_socket_count">عدد الاتصالات: %1$d</string>
+    <string name="auto_traffic_share">نسبة حركة البيانات: %1$d%%</string>
 </resources>

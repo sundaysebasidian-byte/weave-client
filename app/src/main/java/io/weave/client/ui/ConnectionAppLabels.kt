@@ -7,7 +7,11 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 /** Cache by UID, but verify each socket against the current installation before naming it. */
-internal data class ConnectionLabel(val text: String, val installedAt: Instant?) {
+internal data class ConnectionLabel(val text: String, val installedAt: Instant?, val packageName: String? = null) {
+    fun sameInstallation(name: String?, firstInstallTime: Long?): Boolean =
+        !packageName.isNullOrBlank() && packageName == name && installedAt != null &&
+            installedAt.toEpochMilli() == firstInstallTime
+
     fun appliesTo(row: CoreConnection): Boolean {
         val start = row.startedAtInstant ?: return false
         return installedAt != null && start >= installedAt

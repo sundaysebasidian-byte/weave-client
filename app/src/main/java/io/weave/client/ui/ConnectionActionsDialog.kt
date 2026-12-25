@@ -26,10 +26,14 @@ internal fun ConnectionActionsDialog(
     state: ConnectionState, onDismiss: () -> Unit,
     onConnections: () -> Unit, onRecovery: () -> Unit,
     onRecords: (diagnose: Boolean) -> Unit = {},
+    timerRequest: suspend (String?, Int) -> Pair<String, Long>? = CoreClient::timer,
 ) {
     var timer by rememberSaveable { mutableStateOf(false) }
     if (timer && state == ConnectionState.CONNECTED) {
-        TimerSheet { timer = false }
+        TimerSheet(request = timerRequest, close = { timer = false }, onApplied = {
+            timer = false
+            onDismiss()
+        })
         return
     }
     WeaveSheet(onDismissRequest = onDismiss) {
@@ -52,14 +56,16 @@ internal fun ConnectionActionsDialog(
 }
 
 @Composable
-private fun TimerSheet(close: () -> Unit) {
+private fun TimerSheet(
+    request: suspend (String?, Int) -> Pair<String, Long>?, close: () -> Unit, onApplied: () -> Unit,
+) {
     val scope = rememberCoroutineScope()
     var timer by remember { mutableStateOf<Pair<String, Long>?>(null) }
     var loading by remember { mutableStateOf(true) }
     var input by rememberSaveable { mutableStateOf("30") }
     val minutes = input.toIntOrNull()
     LaunchedEffect(Unit) {
-        timer = CoreClient.timer()
+        timer = request(null, -1)
         loading = false
     }
     fun send(duration: Int) {
@@ -67,34 +73,41 @@ private fun TimerSheet(close: () -> Unit) {
         if (loading) return
         loading = true
         scope.launch {
-            timer = CoreClient.timer(token, duration)
+            timer = request(token, duration)
             loading = false
-            if (timer != null) close()
+            if (timer != null) {
+                if (duration > 0) onApplied() else close()
+            }
         }
     }
     PowerSheet(R.string.power_timer, close, loading,
         apply = if (timer != null && minutes != null && minutes in 1..1440) ({ send(minutes) }) else null) {
         if (timer == null && !loading) item { Text(stringResource(R.string.power_unavailable), translate = false) }
         if (timer != null) item {
-            val at = timer?.second ?: 0
-            if (at > 0) {
-                val wall = System.currentTimeMillis() + (at - android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0L)
-                Text(java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT)
-                    .format(java.util.Date(wall)), translate = false)
-                PowerButton(R.string.power_unschedule, "unschedule", !loading) { send(0) }
-            }
-            OutlinedTextField(input, { if (it.length <= 4 && it.all(Char::isDigit)) input = it },
-                singleLine = true, isError = minutes == null || minutes !in 1..1440,
-                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
-                label = { Text(stringResource(R.string.auto_minutes_range), translate = false) })
-            ChoiceChips(listOf(30, 60, 120), minutes ?: -1, { duration ->
-                when (duration) {
-                    60 -> stringResource(R.string.rule_hour)
-                    120 -> stringResource(R.string.auto_two_hours)
-                    else -> stringResource(R.string.auto_minutes, duration)
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                val at = timer?.second ?: 0
+                if (at > 0) {
+                    val wall = System.currentTimeMillis() + (at - android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+                    Text(java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT)
+                        .format(java.util.Date(wall)), translate = false)
+                    PowerButton(R.string.power_unschedule, "unschedule", !loading) { send(0) }
                 }
-            }, enabled = !loading) { input = it.toString() }
-            Text(stringResource(R.string.power_timer_note), translate = false)
+                OutlinedTextField(input, { if (it.length <= 4 && it.all(Char::isDigit)) input = it },
+                    modifier = Modifier.fillMaxWidth(), singleLine = true, isError = minutes == null || minutes !in 1..1440,
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                    label = { Text(stringResource(R.string.auto_minutes_range), translate = false) })
+                ChoiceChips(listOf(30, 60, 120), minutes ?: -1, { duration ->
+                    when (duration) {
+                        60 -> stringResource(R.string.rule_hour)
+                        120 -> stringResource(R.string.auto_two_hours)
+                        else -> stringResource(R.string.auto_minutes, duration)
+                    }
+                }, enabled = !loading) { input = it.toString() }
+                Text(
+                    stringResource(R.string.power_timer_note), translate = false,
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }

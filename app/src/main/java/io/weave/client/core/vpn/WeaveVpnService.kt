@@ -1988,12 +1988,14 @@ class WeaveVpnService : VpnService() {
 
     private fun querySocketUid(protocol: Int, source: String, target: String): Int {
         if (Build.VERSION.SDK_INT < 29) return -1
+        val lookupOnly = controls.lookupOnly
+        if (lookupOnly && !controls.observingOwners) return -1
         val sourceAddress = parseSocketAddress(source) ?: return -1
         val targetAddress = parseSocketAddress(target) ?: return -1
         val detectedUid = runCatching {
             connectivityManager.getConnectionOwnerUid(protocol, sourceAddress, targetAddress)
         }.getOrDefault(-1)
-        val resolvedUid = uidAttributionCache.resolve(protocol, source, detectedUid)
+        val resolvedUid = if (lookupOnly || controls.lookupOnly) detectedUid else uidAttributionCache.resolve(protocol, source, detectedUid)
         if (io.weave.client.core.diagnostics.AppConnectionTrace.enabled) {
             io.weave.client.core.diagnostics.AppConnectionTrace.record(resolvedUid, protocol, targetAddress.port)
         }
@@ -2129,6 +2131,13 @@ class WeaveVpnService : VpnService() {
         internal const val ACTION_WIFI_POLICY = "io.weave.client.action.WIFI_POLICY"
         private const val ACTION_EXPIRE = "io.weave.client.action.TIMER_ELAPSED"
         private const val ACTION_CANCEL_TIMER = "io.weave.client.action.CANCEL_TIMER"
+        internal fun observeConnectionOwners(enabled: Boolean) {
+            val service = timerOwner?.get() ?: return
+            service.controls.observeOwners(
+                enabled && !service.shutdownRequested && service.lastSuccessfulRuntime?.assembled?.processLookupOff == true,
+            )
+        }
+
         internal fun timerDeadline() = timerOwner?.get()?.deadline ?: 0L
         internal fun pausedOnWifi() = timerOwner?.get()?.pausedForWifi == true
         private const val ACTION_PORTAL = "io.weave.client.action.WIFI_SIGN_IN"
