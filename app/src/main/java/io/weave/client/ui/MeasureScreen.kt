@@ -81,6 +81,7 @@ internal interface MeasureSource {
     suspend fun load(lines: List<MeasureLine>)
     suspend fun latency(line: MeasureLine, target: DiagnosisTarget, samples: Int): LatencyReport
     suspend fun speed(line: MeasureLine, url: String, upload: Boolean, bytes: Long): SpeedReport
+    suspend fun entry(line: MeasureLine, service: String): Long?
     suspend fun udp(line: MeasureLine, stun: List<String>, quic: String): UdpReport
     suspend fun tls(line: MeasureLine, target: DiagnosisTarget): TlsReport
     suspend fun trace(node: MeasureLine?, host: String): TraceReport
@@ -111,6 +112,11 @@ internal class CoreMeasureSource(private val context: android.content.Context) :
 
     override suspend fun latency(line: MeasureLine, target: DiagnosisTarget, samples: Int) = api.measureLatency(line, target, samples)
     override suspend fun speed(line: MeasureLine, url: String, upload: Boolean, bytes: Long) = api.measureSpeed(line, url, upload, bytes)
+    override suspend fun entry(line: MeasureLine, service: String): Long? {
+        require(line.kind == MeasureLine.Kind.NODE)
+        return api.checkScenario(io.weave.client.core.engine.mihomoProviderName(line.subscriptionId),
+            io.weave.client.core.engine.mihomoNodePrefix(line.subscriptionId) + line.node, service)?.roundTripMs
+    }
     override suspend fun udp(line: MeasureLine, stun: List<String>, quic: String) = api.measureUdp(line, stun, quic)
     override suspend fun tls(line: MeasureLine, target: DiagnosisTarget) = api.inspectTls(line, target)
     override suspend fun trace(node: MeasureLine?, host: String) = api.traceRoute(node, host)
@@ -147,7 +153,8 @@ internal class MeasureSession {
 }
 
 internal enum class MeasureTool(val title: Int) {
-    COMPARE(R.string.mt_compare), SPEED(R.string.mt_speed), UDP(R.string.mt_udp), TLS(R.string.mt_tls), PATH(R.string.mt_path)
+    COMPARE(R.string.mt_compare), SPEED(R.string.mt_speed), UDP(R.string.mt_udp), TLS(R.string.mt_tls), PATH(R.string.mt_path),
+    BATCH(R.string.node_batch), ENTRIES(R.string.node_entries),
 }
 
 @Composable
@@ -177,7 +184,8 @@ internal fun MeasureScreen(source: MeasureSource, nodes: List<ProxyNode>, connec
                         WeaveActionRow(
                             icon = when (entry) {
                                 MeasureTool.COMPARE -> Icons.Rounded.SyncAlt
-                                MeasureTool.SPEED -> Icons.Rounded.Speed
+                                MeasureTool.ENTRIES -> Icons.Rounded.Public
+                                MeasureTool.BATCH, MeasureTool.SPEED -> Icons.Rounded.Speed
                                 MeasureTool.UDP -> Icons.Rounded.Public
                                 MeasureTool.TLS -> Icons.Rounded.VerifiedUser
                                 MeasureTool.PATH -> Icons.Rounded.Route
@@ -195,6 +203,7 @@ internal fun MeasureScreen(source: MeasureSource, nodes: List<ProxyNode>, connec
         val close = { tool = null }
         when (tool) {
             MeasureTool.COMPARE -> CompareScreen(source, nodes, close)
+            MeasureTool.BATCH, MeasureTool.ENTRIES -> NodeBatchScreen(source, nodes, tool == MeasureTool.BATCH, close)
             MeasureTool.SPEED -> SpeedScreen(source, nodes, close)
             MeasureTool.UDP -> UdpScreen(source, nodes, close)
             MeasureTool.TLS -> TlsScreen(source, nodes, close)
@@ -347,7 +356,7 @@ internal fun NodePickerDialog(
                         val line = remember(node) { node.measureLine() }
                         val checked = line in picks
                         WeaveChoiceRow(
-                            title = remember(node.name) { NodeDisplayName.core(node.name) }, selected = checked,
+                            title = node.displayName, selected = checked,
                             onClick = {
                                 if (limit == 1) onDone(setOf(line)) else picks = if (checked) picks - line else picks + line
                             },
@@ -372,19 +381,42 @@ internal fun MeasureLine.label(): String = when (kind) {
     MeasureLine.Kind.NODE -> NodeDisplayName.core(node)
 }
 
+@Composable
+internal fun rememberLineLabels(lines: List<MeasureLine>, nodes: List<ProxyNode>): Map<MeasureLine, String> {
+    val project = remember(nodes, lines) {
+        { check: () -> Unit ->
+            val labels = mutableMapOf<MeasureLine, String>()
+            for (line in lines) {
+                if (line.kind != MeasureLine.Kind.NODE) continue
+                for ((index, node) in nodes.withIndex()) {
+                    if (index % 128 == 0) check()
+                    if (!node.hidden && line.subscriptionId == node.subscriptionId && line.node == node.name) {
+                        labels[line] = node.displayName
+                        break
+                    }
+                }
+            }
+            labels
+        }
+    }
+    return rememberNodeProjection(nodes.size, project, project).orEmpty()
+}
+
 /** A chip for each chosen node plus one that adds more. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun CompareChips(lines: List<MeasureLine>, onChange: (List<MeasureLine>) -> Unit, nodes: List<ProxyNode>, enabled: Boolean) {
+internal fun CompareChips(lines: List<MeasureLine>, onChange: (List<MeasureLine>) -> Unit, nodes: List<ProxyNode>, enabled: Boolean,
+    nodesOnly: Boolean = false, labels: Map<MeasureLine, String> = rememberLineLabels(lines, nodes)) {
     var picking by rememberSaveable { mutableStateOf(false) }
-    val direct = MeasureLine.DIRECT in lines
+    val direct = !nodesOnly && MeasureLine.DIRECT in lines
     val chosen = lines.filter { it.kind == MeasureLine.Kind.NODE }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilterChip(direct, { onChange(if (direct) chosen else listOf(MeasureLine.DIRECT) + chosen) }, enabled = enabled,
+        if (!nodesOnly) FilterChip(direct, { onChange(if (direct) chosen else listOf(MeasureLine.DIRECT) + chosen) }, enabled = enabled,
             label = { Text("直连") }, modifier = Modifier.testTag("line-direct"))
         chosen.forEach { line ->
             FilterChip(true, { onChange(lines - line) }, enabled = enabled,
-                label = { Text(line.label(), translate = false, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
+                label = { Text(labels[line] ?: line.label(),
+                    translate = false, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
                 trailingIcon = { Icon(Icons.Rounded.Close, localizedContentDescription("清除")) })
         }
         FilterChip(false, { picking = true }, enabled = enabled && nodes.isNotEmpty(), modifier = Modifier.testTag("line-add"),

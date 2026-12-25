@@ -171,11 +171,13 @@ internal fun ExitPickerPage(
     val measured = health.takeIf { subscriptionId != null && it.subscriptionId == subscriptionId }
     val healthByName = remember(measured?.nodes) { NodeHealthIndex(measured?.nodes.orEmpty()) }
     val nameHints = subscriptionId?.let { rememberPickerNameHints(nodes, it) }
-    val filtering = searching && query.isNotBlank()
-    val rows = if (subscriptionId == null) emptyList() else rememberFilteredPickerNodes(
+    var filter by rememberSaveable(subscriptionId) { mutableStateOf(NodeFilter()) }
+    val filtering = searching && (query.isNotBlank() || filter != NodeFilter())
+    val searched = if (subscriptionId == null) emptyList() else rememberFilteredPickerNodes(
         rememberRankedPickerNodes(nodes, healthByName, subscriptionId = subscriptionId, nameHints = nameHints, keepOrder = true),
         if (searching) query else "",
     )
+    val rows = exploredNodes(searched, filter, healthByName, measured?.checkedAtMillis != null)
     val regions = if (rows == null || nameHints == null && subscriptionId != null) null else {
         val scope = remember(subscriptionId, nodes) { Any() }
         val project = remember(rows, favorites) { { check: () -> Unit -> joinSmallRegions(nodeRegions(rows, favorites, check)) } }
@@ -200,6 +202,7 @@ internal fun ExitPickerPage(
                     if (searching) Icons.Rounded.SearchOff else Icons.Rounded.Search,
                     localizedContentDescription(if (searching) "清除搜索" else "搜索节点或协议"),
                     onClick = {
+                        filter = NodeFilter()
                         searching = !searching
                         query = ""
                     },
@@ -227,12 +230,17 @@ internal fun ExitPickerPage(
         }
         if (searching && subscription != null) {
             val focus = LocalFocusManager.current
-            LibrarySearchField(
-                "搜索节点或协议", "exit-picker-search", query,
-                onQueryChange = { query = boundedSearchInput(it, 100) },
-                onSearch = { focus.clearFocus() },
-                autoFocus = true,
-            )
+            Row(Modifier.fillMaxWidth().padding(horizontal = WeaveUiTokens.screenHorizontal),
+                verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) {
+                    LibrarySearchField(
+                        "搜索节点或协议", "exit-picker-search", query,
+                        onQueryChange = { query = boundedSearchInput(it, 100) },
+                        onSearch = { focus.clearFocus() }, autoFocus = true, horizontalPadding = 0.dp,
+                    )
+                }
+                NodeTools(searched.orEmpty(), filter) { filter = it }
+            }
             Spacer(Modifier.height(4.dp))
         }
         key(subscriptionId, showGroups) {
@@ -488,7 +496,7 @@ internal fun SelectableNodeOptionRow(
     checked: Boolean,
     selected: Boolean,
     onClick: () -> Unit,
-    displayName: String = NodeDisplayName.core(node.name),
+    displayName: String = node.displayName,
     showProtocol: Boolean = false,
     first: Boolean = true,
     last: Boolean = true,

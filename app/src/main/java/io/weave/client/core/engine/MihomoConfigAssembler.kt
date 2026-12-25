@@ -20,6 +20,7 @@ import io.weave.client.subscription.ClashYamlCodec
 import io.weave.client.policy.PolicyPackCompiler
 import io.weave.client.policy.PolicyPackStore
 import io.weave.client.routing.CustomGroupStrategy
+import io.weave.client.routing.eligibleForAutomaticUse
 import io.weave.client.routing.CustomProxyGroup
 import io.weave.client.routing.CustomProxyGroupStore
 import io.weave.client.routing.CustomProxyGroupValidator
@@ -178,7 +179,7 @@ class MihomoConfigAssembler(
         val expanded = if (savedGroups.none(CustomProxyGroup::advanced)) null else {
             val indexed = mutableMapOf<String, Map<String, io.weave.client.routing.GroupNode>>()
             val graph = io.weave.client.routing.GroupMemberGraph(savedGroups) { id -> indexed.getOrPut(id) {
-                byId[id]?.let { sub -> nodesOf(sub).mapValues { (_, n) -> io.weave.client.routing.GroupNode(n.id, n.name, n.protocol, sub.options.hides(n.name)) } }.orEmpty()
+                byId[id]?.let { sub -> nodesOf(sub).mapValues { (_, n) -> io.weave.client.routing.GroupNode(n.id, n.name, n.protocol, sub.options.hides(n) || sub.options.exceedsLimit(n.name)) } }.orEmpty()
             } }
             savedGroups.mapNotNull { g -> graph.resolve(g.id)?.let { g.id to it } }.toMap()
         }
@@ -243,7 +244,13 @@ class MihomoConfigAssembler(
         )
         val neededGroups = expanded?.let { index -> plan.activeGroupIds.flatMapTo(linkedSetOf()) { index[it]?.groupIds.orEmpty() } }
             ?: plan.activeGroupIds
-        val activeGroups = neededGroups.mapNotNull(customGroups::get)
+        val activeGroups = neededGroups.mapNotNull(customGroups::get).map { group ->
+            group.eligibleForAutomaticUse { ref ->
+                val source = byId[ref.subscriptionId] ?: fail(RuntimeFailure.NODES_NOT_LOADED)
+                val node = nodesOf(source)[ref.nodeId] ?: fail(RuntimeFailure.NODES_NOT_LOADED)
+                source.options.hides(node) || source.options.exceedsLimit(node.name)
+            }
+        }
         val effectiveDefaultTarget = plan.effectiveDefaultTarget
         val effectiveRoutes = plan.effectiveRoutes
 
@@ -283,8 +290,14 @@ class MihomoConfigAssembler(
         // Only automatic groups use the exclusion list, with the same literal match as the UI.
         val automaticSources = activeSubscriptions.filterNot(StoredSubscription::manualNode)
         val excluded = automaticSources.associate { source ->
-            val names = if (source.options.hiddenWords.isEmpty()) emptyList() else
-                nodesBySubscription.getValue(source.id).mapNotNull { it["name"]?.toString()?.takeIf(source.options::hides) }
+            val options = source.options
+            val individual = if (options.hiddenIds.isEmpty()) emptySet() else
+                options.hiddenIds.mapNotNullTo(hashSetOf()) { nodesOf(source)[it]?.name }
+            val names = if (individual.isEmpty() && options.hiddenWords.isEmpty() && options.maxMultiplier == null) {
+                emptyList()
+            } else nodesBySubscription.getValue(source.id).mapNotNull { row ->
+                row["name"]?.toString()?.takeIf { it in individual || options.hides(it) || options.exceedsLimit(it) }
+            }
             source.id to names
         }
         fun StringBuilder.excludeNames(names: Map<String, List<String>>) {
@@ -326,7 +339,7 @@ class MihomoConfigAssembler(
             return sources[node.name] ?: fail(RuntimeFailure.NODES_NOT_LOADED)
         }
 
-        val chainedGroups = activeGroups.filter { it.entry != null }
+        val chainedGroups = activeGroups.filter { it.entry != null && it.members.isNotEmpty() }
         val chainOutbounds = siblingOutbounds + chainedGroups.flatMap { MihomoChain.outbounds(it, ::sourceOf) }
         chainedGroups.forEach { group ->
             val members = group.members.map { ref ->
@@ -626,8 +639,8 @@ class MihomoConfigAssembler(
                 if (networkPreferences.mergeDuplicates) {
                     val duplicates = NodeDuplicates.find(automaticSources.map { source ->
                         val rows = nodesBySubscription.getValue(source.id)
-                        source.id to if (excluded.getValue(source.id).isEmpty()) rows else
-                            rows.filterNot { source.options.hides(it["name"].toString()) }
+                        val omitted = excluded.getValue(source.id).toHashSet()
+                        source.id to if (omitted.isEmpty()) rows else rows.filterNot { it["name"] in omitted }
                     })
                     for ((id, rows) in duplicates.groupBy(DuplicateNode::subscription)) {
                         omissions[id] = omissions.getValue(id) + rows.map(DuplicateNode::name)
@@ -656,6 +669,10 @@ class MihomoConfigAssembler(
                     )
                 }
             activeGroups.forEach { group ->
+                if (group.members.isEmpty() && group.childGroups.isEmpty()) {
+                    blockEmptyGroup(CustomProxyGroupValidator.groupName(group.id))
+                    return@forEach
+                }
                 requiredNodeGroups += CustomProxyGroupValidator.groupName(group.id)
                 val config = profile.tune(MihomoFeatureCompiler.automaticGroup(
                     when (group.strategy) {

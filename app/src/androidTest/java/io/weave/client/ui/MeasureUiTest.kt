@@ -74,6 +74,10 @@ class MeasureUiTest {
             if (upload) throw MeasureFailure(FailureReason.STATUS)
             return SpeedReport(listOf("weave:abcdefgh:Fixture A", "Auto"), 88.4, bytes, 5_000)
         }
+        override suspend fun entry(line: MeasureLine, service: String): Long? {
+            calls += "entry ${line.node} $service"
+            return if (line.node == "Fixture A") 123L else null
+        }
         override suspend fun udp(line: MeasureLine, stun: List<String>, quic: String): UdpReport {
             calls += "udp ${stun.joinToString()}"
             return UdpReport(listOf("DIRECT"), true, DiagnosisStep(DiagnosisStep.State.OK, 20), DiagnosisStep(DiagnosisStep.State.OK, 60),
@@ -106,6 +110,52 @@ class MeasureUiTest {
     private fun waitForTag(tag: String) = compose.waitUntil(5_000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
     private fun waitFor(text: String) = compose.waitUntil(5_000) {
         compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
+    }
+
+    private fun selectTwo() {
+        compose.onNodeWithTag("line-add").performScrollTo().performClick()
+        waitFor("Fixture B")
+        compose.onNodeWithText("Fixture A").performClick()
+        compose.onNodeWithText("Fixture B").performClick()
+        compose.onNodeWithTag("measure-nodes-done").performClick()
+    }
+
+    @Test fun meteredBatchRequiresConsentAndDividesTheLimit() {
+        val source = Fixture()
+        compose.setContent { WeaveTheme { NodeBatchScreen(source, nodes, true, {}, metered = { true }) } }
+        compose.onNodeWithTag("measure-run").assertIsNotEnabled()
+        selectTwo()
+        run()
+        waitForTag("node-metered-confirm")
+        assertTrue(source.calls.isEmpty() && source.loads.isEmpty())
+        compose.onNodeWithTag("node-metered-confirm").performClick()
+        compose.waitUntil(5_000) { source.calls.size == 2 }
+        assertEquals(List(2) { "speed false 5000000 ${MeasureEndpoints.DOWNLOAD}" }, source.calls.toList())
+    }
+
+    @Test fun entryMatrixContainsOnlyMeasuredTimesAndGaps() {
+        val source = Fixture()
+        show(source)
+        compose.onNodeWithTag("measure-entries").performScrollTo().performClick()
+        selectTwo()
+        assertTrue(source.calls.isEmpty())
+        run()
+        waitForTag("node-matrix")
+        compose.waitUntil(5_000) { source.calls.size == 6 }
+        compose.waitForIdle()
+        assertEquals(3, compose.onAllNodesWithText("123 ms").fetchSemanticsNodes().size)
+        assertEquals(3, compose.onAllNodesWithText("—").fetchSemanticsNodes().size)
+    }
+
+    @Test fun shareWaitsForConsentAndExplainsLossyExports() {
+        var reads = 0
+        compose.setContent { WeaveTheme { NodeShareSheet({ reads++; null }) {} } }
+        compose.onNodeWithTag("node-link").assertDoesNotExist()
+        compose.runOnIdle { assertEquals(0, reads) }
+        compose.onNodeWithTag("node-reveal").performClick()
+        waitFor(context.getString(R.string.node_lossy))
+        compose.runOnIdle { assertEquals(1, reads) }
+        compose.onNodeWithTag("node-link").assertDoesNotExist()
     }
 
     @Test fun nothingIsAvailableWithoutAConnection() {

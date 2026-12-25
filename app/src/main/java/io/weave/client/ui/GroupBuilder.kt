@@ -102,7 +102,7 @@ internal fun GroupBuilder(
             val pool = if (mode == GroupSource.FAVORITES) pickedFavorites else nodes
             val scoped = pool.filter { !it.hidden && (provider == null || it.subscriptionId == provider) }
             val ranked = if (quality) rankedCandidates(scoped, scores, maxDelay, maxLoss) else scoped
-            ranked.filter { it.name.contains(query.trim(), true) }
+            ranked.filter { it.name.contains(query.trim(), true) || it.alias?.contains(query.trim(), true) == true }
         }
     }
     val visible = rows.orEmpty()
@@ -181,7 +181,7 @@ internal fun GroupBuilder(
             if (review && i > 0) {
                 PowerButton(R.string.power_promote, "top-$i") { selected = linkedSetOf(ref) + selected }
             }
-            val title = (if (review) "${i + 1}. " else "") + node.name
+            val title = (if (review) "${i + 1}. " else "") + (node.alias ?: node.name)
             val metric = if (quality && provider == node.subscriptionId) scores[node.name]?.let {
                 " · ${it.latencyMs ?: "—"} ms · ${it.packetLossPercent}%"
             }.orEmpty() else ""
@@ -226,9 +226,13 @@ private fun RepairGroups(
     val missing = group?.nodeRefs.orEmpty().filterNot(index::containsKey)
     var swaps by rememberToolDraft(id) { mutableStateOf(emptyMap<NodeRef, NodeRef>()) }
     var search by rememberSaveable(id) { mutableStateOf("") }
-    val options = remember(group, swaps, search) {
+    val options = remember(index, group, swaps, search) {
         val used = group?.nodeRefs.orEmpty().toSet() + swaps.values
-        index.keys.filter { it !in used && index.getValue(it).name.contains(search.trim(), true) }
+        index.keys.filter { ref ->
+            val node = index.getValue(ref)
+            ref !in used && !node.hidden && (node.name.contains(search.trim(), true) ||
+                node.alias?.contains(search.trim(), true) == true)
+        }
     }
     PowerSheet(R.string.power_repair, close, saving, failed,
         apply = if (group != null && swaps.size == missing.size) ({
@@ -247,9 +251,9 @@ private fun RepairGroups(
                 val ref = group.nodeRefs[i]
                 val node = index[ref]
                 val slot = if (ref in group.members) "→ ${group.members.indexOf(ref) + 1}" else "⇢ ${i + 1}"
-                Text("$slot · " + (node?.name ?: "${names[ref.subscriptionId].orEmpty()} / …${ref.nodeId.takeLast(8)}"), translate = false)
+                Text("$slot · " + (node?.alias ?: node?.name ?: "${names[ref.subscriptionId].orEmpty()} / …${ref.nodeId.takeLast(8)}"), translate = false)
                 if (node == null) PickValue(R.string.power_replace, options + listOfNotNull(swaps[ref]), swaps[ref], {
-                    "${names[it.subscriptionId]} · ${index[it]?.name} · …${it.nodeId.takeLast(5)}"
+                    "${names[it.subscriptionId]} · ${index[it]?.alias ?: index[it]?.name} · …${it.nodeId.takeLast(5)}"
                 }) { swaps = swaps + (ref to it) }
             }
         }

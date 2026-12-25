@@ -364,6 +364,9 @@ class SubscriptionRepository(
         ManualEditor(node, current.second.revision, epoch)
     }
 
+    internal fun nodeFields(node: ProxyNode, expected: SubscriptionSecretStore.OptionsEditor) =
+        store.nodeFields(node, expected)
+
     internal suspend fun copyNode(id: String, nodeId: String): ManualEditor = withContext(Dispatchers.IO) {
         ProfileStorage.access(appContext) {
             val (draft, revision) = store.copyNode(id, nodeId)
@@ -752,7 +755,7 @@ class SubscriptionRepository(
     ) = Subscription(
         id = record.id,
         position = record.position,
-        hiddenCount = if (record.options.hiddenWords.isEmpty()) 0 else record.nodes.count { record.options.hides(it.name) },
+        hiddenCount = record.nodes.count(record.options::hides),
         hasRuntimePayload = record.hasPayload,
         manualNode = record.manualNode,
         name = record.name,

@@ -16,8 +16,8 @@ internal fun previewGroupFilter(
     val examples = ArrayList<String>(3)
     for ((index, node) in nodes.withIndex()) {
         if (index % 128 == 0) checkActive()
-        if (node.subscriptionId != filter.subscriptionId || !filter.matches(node.name, node.protocol)) continue
-        if (examples.size < 3) examples.add(node.name)
+        if (node.hidden || node.aboveMultiplierLimit || node.subscriptionId != filter.subscriptionId || !filter.matches(node.name, node.protocol)) continue
+        if (examples.size < 3) examples.add(node.alias ?: node.name)
         if (++matches > CustomProxyGroupValidator.MAX_MEMBERS) break
     }
     return GroupFilterPreview(matches, examples)

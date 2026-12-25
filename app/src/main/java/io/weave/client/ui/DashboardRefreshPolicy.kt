@@ -57,7 +57,8 @@ internal fun DashboardState.withRuntime(runtime: EngineRuntimeSnapshot): Dashboa
     if (node === activeNode && uploadBytesPerSecond == runtime.uploadBytesPerSecond &&
         downloadBytesPerSecond == runtime.downloadBytesPerSecond &&
         sessionTraffic == runtime.sessionTraffic &&
-        attributedAppConnections == runtime.attributedAppConnections && exitSignal == runtime.exitSignal
+        attributedAppConnections == runtime.attributedAppConnections && exitSignal == runtime.exitSignal &&
+        fallbackToken == runtime.fallbackToken
     ) return this
     return copy(
         activeNode = node,
@@ -66,6 +67,7 @@ internal fun DashboardState.withRuntime(runtime: EngineRuntimeSnapshot): Dashboa
         sessionTraffic = runtime.sessionTraffic,
         attributedAppConnections = runtime.attributedAppConnections,
         exitSignal = runtime.exitSignal,
+        fallbackToken = runtime.fallbackToken,
     )
 }
 

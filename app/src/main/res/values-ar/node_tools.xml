@@ -1,0 +1,30 @@
+<resources>
+    <string name="node_multiplier">المضاعِف</string>
+    <string name="node_auto_limit">أقصى مضاعف للاختيار التلقائي</string>
+    <string name="node_no_limit">بلا حد</string>
+    <string name="node_alias">اسم العرض</string>
+    <string name="node_original">استعادة الاسم الأصلي</string>
+    <string name="node_hide">إخفاء العقدة</string>
+    <string name="node_unhide">إظهار العقدة</string>
+    <string name="node_keyword">مخفية بكلمة من إعدادات الاشتراك</string>
+    <string name="node_fixed">ستستمر المسارات المثبتة في استخدام هذه العقدة</string>
+    <string name="node_transport">النقل</string>
+    <string name="node_success">نسبة النجاح</string>
+    <string name="node_share">مشاركة العقدة</string>
+    <string name="node_warning">يحتوي الرابط ورمز QR على بيانات الدخول. اعرضهما فقط لمن تثق بهم.</string>
+    <string name="node_reveal">عرض الرابط ورمز QR</string>
+    <string name="node_lossy">لا يمكن للرابط حفظ كل إعدادات هذا البروتوكول أو التكوين.</string>
+    <string name="node_qr_long">الرابط أطول من سعة رمز QR</string>
+    <string name="node_copy_error">تعذّر نسخ الرابط</string>
+    <string name="node_spare">العقدة الاحتياطية</string>
+    <string name="node_switch">استخدام العقدة الاحتياطية</string>
+    <string name="node_automatic">التبديل تلقائيًا عند استمرار الفشل</string>
+    <string name="node_auto_record">آخر تبديل تلقائي</string>
+    <string name="node_manual_record">آخر تبديل يدوي</string>
+    <string name="node_batch">اختبار سرعة التنزيل لعدة عقد</string>
+    <string name="node_entries">مقارنة الوصول إلى المواقع</string>
+    <string name="node_limit">حد التنزيل الإجمالي</string>
+    <string name="node_estimate">حتى %1$d ميغابايت، إضافةً إلى بيانات البروتوكول</string>
+    <string name="node_metered">قد تُفرض رسوم بيانات. هل تريد بدء اختبار جديد؟</string>
+    <string name="node_evidence">وقت استجابة المدخل فقط. لم يُفحص التشغيل. تعني — عدم قياس استجابة.</string>
+</resources>

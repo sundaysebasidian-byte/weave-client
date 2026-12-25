@@ -60,7 +60,12 @@ internal object ShareLinkReader {
         val label = link.label.ifBlank { link.scheme }
         if (convert == null) {
             collector.skip(label, NodeRejected(SkipReason.PROTOCOL, "订阅包含暂不支持的节点协议，未导入任何节点"))
-        } else collector.collect(label) { convert(link) }
+        } else collector.collect(label) {
+            val nodes = convert(link)
+            // Respect an explicit TCP-only export without enabling UDP on any other protocol.
+            if (link.query["udp"] == "0") nodes.filter { it.protocol.udpSwitch }.forEach { it["udp"] = false }
+            nodes
+        }
     }
 
     private fun node(link: ShareLink, protocol: CoreProtocol, name: String = link.name, defaultPort: Int? = null) =

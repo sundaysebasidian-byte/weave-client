@@ -40,6 +40,63 @@ class SubscriptionStoreIntegrationTest {
         try { block(wrapper) } finally { root.deleteRecursively() }
     }
 
+    @Test fun exportedNodeQrReadsBackWithTheSameCredentialsAndName() = isolated { context ->
+        val parser = SubscriptionPayloadParser()
+        val fields = parser.runtimeNodes("trojan://p%40ss%23word@example.com:443?sni=example.com#Office").single()
+        val link = checkNotNull(NodeShareLink.export(fields))
+        val image = io.weave.client.transfer.QrCodeGenerator.create(link)
+        val text = runBlocking { QrCodeImageReader(context).readBitmap(image) }
+        assertEquals(link, text)
+        val decoded = QrSubscriptionDecoder().decode(checkNotNull(text)) as QrSubscriptionInput.InlinePayload
+        assertEquals(fields, parser.runtimeNodes(decoded.payload).single())
+    }
+
+    @Test fun nodeEditsSurviveRefreshAndFallbackIsOneWay() = isolated { context ->
+        val store = SubscriptionSecretStore(context)
+        val body = "proxies: [{name: Main, type: socks5, server: 192.0.2.10, port: 1080}," +
+            "{name: Spare, type: socks5, server: 192.0.2.11, port: 1080}," +
+            "{name: 'Extra 2x', type: socks5, server: 192.0.2.12, port: 1080}]"
+        fun save(id: String) = store.save("Fixture", "https://example.com/a", body, SubscriptionPayloadParser().parse(body), id)
+        val first = save(java.util.UUID.randomUUID().toString())
+        val main = first.nodes.first()
+        val spare = first.nodes[1]
+        val editor = store.optionsEditor(first.id)
+        val options = editor.options.copy(aliases = mapOf(main.id to "My exit"), hiddenIds = setOf(main.id), maxMultiplier = 1.0)
+        store.saveOptions(first.id, editor, options)
+        save(first.id)
+        val reopened = SubscriptionSecretStore(context)
+        val current = reopened.get(first.id)!!
+        val projected = projectStoredSubscriptionNodes(listOf(current))
+        assertTrue(projected.first().hidden)
+        assertEquals("My exit", projected.first().displayName)
+        assertEquals("Main", projected.first().name)
+        assertEquals(main.id, projected.first().id)
+        assertThrows(IllegalStateException::class.java) { reopened.saveOptions(first.id, editor, options) }
+        val assembled = io.weave.client.core.engine.MihomoConfigAssembler(context, reopened).assemble(
+            emptyList(), io.weave.client.domain.RoutingMode.RULE,
+            io.weave.client.domain.RouteTarget(io.weave.client.domain.RouteKind.AUTO, "Auto", first.id))
+        assertTrue(assembled.yaml.lineSequence().any { "exclude-filter" in it && "Main" in it && "Extra" in it })
+        assertFalse("My exit" in assembled.yaml)
+        val settings = io.weave.client.data.RuntimeSettingsStore(context)
+        settings.setDefaultRouteTarget(io.weave.client.domain.RouteTarget(io.weave.client.domain.RouteKind.FIXED,
+            "", first.id, main.id))
+        val plans = io.weave.client.data.FallbackStore(context)
+        val primary = io.weave.client.routing.NodeRef(first.id, main.id)
+        val backup = io.weave.client.routing.NodeRef(first.id, spare.id)
+        val manual = plans.configure(plans.read(), primary, backup, false)
+        assertEquals(manual.plan, plans.activePlan())
+        assertFalse(plans.switch(manual.plan!!, true, 1234) { true })
+        assertFalse(plans.switch(manual.plan, false, 1234) { false })
+        val auto = plans.configure(manual, primary, backup, true).plan!!
+        assertFalse(plans.switch(manual.plan, false, 1234) { true })
+        assertTrue(plans.switch(auto, true, 1234) { true })
+        assertEquals(spare.id, settings.defaultRouteTarget()?.nodeId)
+        assertFalse(plans.switch(auto, true, 2345) { true })
+        assertNull(plans.read().plan)
+        assertEquals(auto, plans.read().last)
+        assertEquals(1234L, plans.read().time)
+    }
+
     @Test fun brokenOptionsAreIsolatedUntilExplicitRepair() = isolated { context ->
         val store = SubscriptionSecretStore(context)
         val body = "proxies: [{name: Traffic, type: socks5, server: 192.0.2.10, port: 1080}," +

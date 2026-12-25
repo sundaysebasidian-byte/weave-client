@@ -1,0 +1,30 @@
+<resources>
+    <string name="node_multiplier">Множитель</string>
+    <string name="node_auto_limit">Максимальный множитель при автовыборе</string>
+    <string name="node_no_limit">Без ограничений</string>
+    <string name="node_alias">Отображаемое имя</string>
+    <string name="node_original">Вернуть исходное имя</string>
+    <string name="node_hide">Скрыть узел</string>
+    <string name="node_unhide">Показать узел</string>
+    <string name="node_keyword">Скрыт по ключевому слову подписки</string>
+    <string name="node_fixed">Закреплённые маршруты продолжат использовать узел</string>
+    <string name="node_transport">Транспорт</string>
+    <string name="node_success">Доля успехов</string>
+    <string name="node_share">Поделиться узлом</string>
+    <string name="node_warning">Ссылка и QR-код содержат данные доступа. Показывайте их только тем, кому доверяете.</string>
+    <string name="node_reveal">Показать ссылку и QR-код</string>
+    <string name="node_lossy">Ссылка не сохранит все параметры этой конфигурации.</string>
+    <string name="node_qr_long">Ссылка слишком длинная для QR-кода</string>
+    <string name="node_copy_error">Не удалось скопировать ссылку</string>
+    <string name="node_spare">Резервный узел</string>
+    <string name="node_switch">Перейти на резервный узел</string>
+    <string name="node_automatic">Автопереход при длительном сбое</string>
+    <string name="node_auto_record">Последний автопереход</string>
+    <string name="node_manual_record">Последний ручной переход</string>
+    <string name="node_batch">Групповой тест скорости загрузки</string>
+    <string name="node_entries">Сравнить доступ к сайтам</string>
+    <string name="node_limit">Общий лимит загрузки</string>
+    <string name="node_estimate">До %1$d МБ без учёта служебного трафика</string>
+    <string name="node_metered">Возможна плата за трафик. Начать новый тест?</string>
+    <string name="node_evidence">Только время ответа сайта. Воспроизведение не проверено. — означает отсутствие замера.</string>
+</resources>

@@ -25,6 +25,8 @@
 | 可达性 | `https://www.gstatic.com/generate_204` | 用户主动执行内核可用性测试；在首页点一下曲线；IP 质量检测也会测量该端点 | HTTPS 请求和响应状态/RTT |
 | 一键排查 | 用户输入的域名或 IP；走代理节点时另加 `https://www.gstatic.com/generate_204` | 用户点按「开始排查」；或在诊断页点按路径中的一段，此时目标固定为 `www.gstatic.com:443` | 按当前规则解析并连接目标：443 端口做 TLS 握手，80 端口发送一次 HTTP `HEAD`，其他端口只连接；结果只在内存中 |
 | 网络测量：线路对比 | `https://www.gstatic.com/generate_204` 或用户输入的 HTTPS 网站 | 用户点按「开始测试」 | 直连和最多 5 个节点同时测量，每条线路 10 次新连接，各发送一次 `HEAD`；记录耗时和失败原因 |
+| 网络测量：批量下载 | `https://speed.cloudflare.com/__down?bytes=25000000` | 用户选择节点和总量后点按开始，可能计费时再次确认 | 最多 5 个节点依次下载，按节点分配 10、50 或 200 MB 总下载预算，失败也不挪用份额。协议开销另计 |
+| 网络测量：解锁入口对比 | `https://www.netflix.com/title/80057281`、`https://www.facebook.com/`、`https://www.disneyplus.com/` | VPN 已连接，用户选节点后点按开始 | 通过各节点的内核健康检查访问已有 HTTPS 入口，最多 3 个节点并行。仅展示测得的响应耗时，不推断地区或播放权限 |
 | 网络测量：测速 | 下载 `https://speed.cloudflare.com/__down?bytes=25000000`，上传 `https://speed.cloudflare.com/__up`，或用户填写的地址 | 用户点按「开始测试」 | 先下载后上传，每个方向 4 个并发连接，最长 8 秒，流量上限 10、50 或 200 MB；下载内容不保存，上传内容为临时生成的数据 |
 | 网络测量：UDP、QUIC 和 NAT | `stun.cloudflare.com:3478`、`stun.l.google.com:19302`，或只用用户填写的 STUN 服务器；QUIC 为 `www.cloudflare.com:443` | 用户点按「开始测试」 | STUN 绑定请求和一次 QUIC 握手；服务器可见并返回公网地址和端口。只有支持 RFC 5780 的服务器才能区分锥形 NAT 的过滤类型 |
 | 网络测量：TLS 证书检查 | 用户输入的网站 | 用户点按「开始测试」 | 只做 TLS 握手，不发送 HTTP 请求 |

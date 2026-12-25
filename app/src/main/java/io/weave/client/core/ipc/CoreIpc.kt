@@ -42,6 +42,7 @@ internal object CoreIpc {
     const val MSG_TIMER = 13
     const val MSG_CONTROLS = 14
     const val MSG_HOTSPOT = 15
+    const val MSG_METERED = 16
     const val MSG_TRACE_START = 20
     const val MSG_TRACE_STOP = 21
     const val MSG_TRACE_CLEAR = 22
@@ -170,6 +171,7 @@ internal object CoreIpc {
         putLong("down", value.downloadBytesPerSecond)
         putLong("attributed", value.attributedAppConnections)
         putInt("signal", value.exitSignal.ordinal)
+        putString("fallback", value.fallbackToken)
         value.sessionTraffic?.let {
             putLong("sessionUp", it.uploadedBytes)
             putLong("sessionDown", it.downloadedBytes)
@@ -188,6 +190,7 @@ internal object CoreIpc {
             downloadBytesPerSecond = bundle.getLong("down"),
             attributedAppConnections = bundle.getLong("attributed"),
             sessionTraffic = if (up >= 0 && down >= 0) SessionTraffic(up, down) else null,
+            fallbackToken = bundle.getString("fallback"),
             exitSignal = ExitSignal.entries.getOrElse(bundle.getInt("signal")) { ExitSignal.FINE },
         )
     }

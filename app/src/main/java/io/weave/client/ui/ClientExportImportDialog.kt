@@ -71,6 +71,7 @@ internal fun ClientExportImportDialog(
     var launcherError by remember { mutableStateOf(false) }
     var showScanner by remember { mutableStateOf(false) }
     var scannerError by remember { mutableStateOf<String?>(null) }
+    val pickerUnavailable = stringResource(R.string.subscription_file_picker_unavailable)
     // The manual fallback is secondary when a client is visible, but open by default otherwise.
     var manualExpanded by rememberSaveable { mutableStateOf(clients.isEmpty()) }
     var clipboardError by remember { mutableStateOf(false) }
@@ -241,9 +242,9 @@ internal fun ClientExportImportDialog(
                                     scannerError = null
                                     imagePicker.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                                 } catch (_: android.content.ActivityNotFoundException) {
-                                    scannerError = context.getString(io.weave.client.R.string.subscription_file_picker_unavailable)
+                                    scannerError = pickerUnavailable
                                 } catch (_: SecurityException) {
-                                    scannerError = context.getString(io.weave.client.R.string.subscription_file_picker_unavailable)
+                                    scannerError = pickerUnavailable
                                 }
                             }, enabled = !busy,
                                 modifier = Modifier.fillMaxWidth()) { Text("识别图片") }

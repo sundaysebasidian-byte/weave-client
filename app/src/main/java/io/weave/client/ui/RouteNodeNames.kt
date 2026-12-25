@@ -8,7 +8,7 @@ import io.weave.client.routing.NodeRef
 internal fun routeNodeNames(
     nodes: List<ProxyNode>, selection: List<NodeRef>?, checkActive: (() -> Unit)? = null,
 ): Map<NodeRef, String> {
-    if (selection == null) return nodes.associate { NodeRef(it.subscriptionId, it.id) to it.name }
+    if (selection == null) return nodes.associate { NodeRef(it.subscriptionId, it.id) to (it.alias ?: it.name) }
     if (selection.isEmpty()) return emptyMap()
     val bySubscription = selection.groupBy { it.subscriptionId }
         .mapValues { (_, refs) -> refs.associateBy(NodeRef::nodeId) }
@@ -18,7 +18,7 @@ internal fun routeNodeNames(
             if (checkActive != null && index++ % 128 == 0) checkActive()
             // Look up the selected ref without allocating one for every unrelated catalog row.
             val target = bySubscription[node.subscriptionId]?.get(node.id)
-            if (target != null) put(target, node.name)
+            if (target != null) put(target, node.alias ?: node.name)
         }
     }
 }

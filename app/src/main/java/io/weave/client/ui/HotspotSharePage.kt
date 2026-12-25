@@ -57,7 +57,6 @@ import io.weave.client.core.ipc.CoreClient
 import io.weave.client.core.vpn.WeaveVpnService
 import io.weave.client.data.HotspotSettings
 import io.weave.client.data.HotspotStore
-import io.weave.client.domain.NodeDisplayName
 import io.weave.client.domain.ProxyNode
 import io.weave.client.routing.CustomProxyGroup
 import io.weave.client.routing.NodeRef
@@ -338,7 +337,7 @@ internal fun HotspotExitDialog(
                 if (matching == null) item { WeaveBusy(Modifier.size(20.dp)) }
                 items(matching.orEmpty(), key = { "${it.subscriptionId}/${it.id}" }) { node ->
                     val reference = NodeRef(node.subscriptionId, node.id)
-                    WeaveChoiceRow(remember(node.name) { NodeDisplayName.core(node.name) }, current.node == reference,
+                    WeaveChoiceRow(node.displayName, current.node == reference,
                         { onSelect(reference, null) }, translateTitle = false)
                 }
             }

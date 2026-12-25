@@ -13,12 +13,12 @@ import androidx.compose.ui.unit.dp
 import io.weave.client.core.quality.ProbeHistory
 
 @Composable
-internal fun ProbeSparkline(rows: List<ProbeHistory.Daily>, today: Long) {
+internal fun ProbeSparkline(rows: List<ProbeHistory.Daily>, today: Long, success: Boolean = false) {
     if (rows.isEmpty()) return
     val ink = MaterialTheme.colorScheme.primary
     val error = MaterialTheme.colorScheme.error
     Canvas(Modifier.fillMaxWidth().height(76.dp)) {
-        val high = rows.maxOf { it.median ?: 0 }.coerceAtLeast(1)
+        val high = if (success) 100 else rows.maxOf { it.median ?: 0 }.coerceAtLeast(1)
         // A month only where there is more than a week to show.
         val span = if (rows.any { it.day <= today - 7 }) ProbeHistory.MONTH else 7
         val gap = size.width / span
@@ -27,13 +27,13 @@ internal fun ProbeSparkline(rows: List<ProbeHistory.Daily>, today: Long) {
             val x = (index + 0.5f) * gap
             drawLine(ink.copy(alpha = 0.10f), Offset(x, size.height * .08f), Offset(x, size.height * .92f), 1.dp.toPx())
             val row = rows.firstOrNull { it.day == today - span + 1 + index }
-            val ms = row?.median
-            if (ms == null) {
+            val value = if (success) row?.let { it.successes * 100 / it.attempts.coerceAtLeast(1) } else row?.median
+            if (value == null) {
                 if (row != null) drawCircle(error, 3.dp.toPx(), Offset(x, size.height * .92f))
                 previous = null
                 continue
             }
-            val point = Offset(x, size.height * (.88f - .76f * ms / high))
+            val point = Offset(x, size.height * (.88f - .76f * value / high))
             previous?.let { last ->
                 val mid = (point.x + last.x) / 2
                 val segment = Path().apply {

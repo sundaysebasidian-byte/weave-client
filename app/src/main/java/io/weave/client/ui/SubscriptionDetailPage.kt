@@ -27,11 +27,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Compare
-import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DriveFileRenameOutline
 import androidx.compose.material.icons.rounded.GridView
-import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Restore
@@ -115,7 +113,17 @@ internal fun SubscriptionManagerDialog(
     var editCheckpoint by rememberSaveable(subscription.id) { mutableStateOf(false) }
     var menu by rememberSaveable(subscription.id) { mutableStateOf(false) }
     var panel by rememberSaveable(subscription.id) { mutableStateOf<DetailPanel?>(null) }
-    var chosenNode by remember(subscription.id) { mutableStateOf<ProxyNode?>(null) }
+    var chosenId by rememberSaveable(subscription.id) { mutableStateOf<String?>(null) }
+    var hiddenOnly by rememberSaveable(subscription.id, subscription.hiddenCount > 0) { mutableStateOf(false) }
+    val showingHidden = hiddenOnly && subscription.hiddenCount > 0
+    val project = remember(nodes, showingHidden) {
+        { check: () -> Unit -> nodes.filterIndexed { index, node ->
+            if (index % 128 == 0) check()
+            node.hidden == showingHidden
+        } }
+    }
+    val displayed = if (subscription.hiddenCount > 0) rememberNodeProjection(nodes.size, project, project) else nodes
+    val chosenNode = remember(nodes, chosenId) { chosenId?.let { id -> nodes.firstOrNull { it.id == id } } }
     var historyNode by remember(subscription.id) { mutableStateOf<ProxyNode?>(null) }
     var name by rememberSaveable(subscription.id, committedName) { mutableStateOf(committedName) }
     // Renaming or refreshing details can advance the editor revision without touching the source.
@@ -127,16 +135,16 @@ internal fun SubscriptionManagerDialog(
     var confirmingDelete by remember(subscription.id) { mutableStateOf(false) }
     val visibleHealth = remember(health, subscription.hiddenCount, nodes) {
         if (subscription.hiddenCount == 0 || health.nodes.isEmpty()) health else {
-            val visibleNames = nodes.mapTo(hashSetOf(), ProxyNode::name)
+            val visibleNames = nodes.filterNot { it.hidden }.mapTo(hashSetOf(), ProxyNode::name)
             health.copy(nodes = health.nodes.filter { it.name in visibleNames })
         }
     }
     val healthByName = remember(visibleHealth.nodes) {
         NodeHealthIndex(visibleHealth.nodes)
     }
-    val nameHints = rememberPickerNameHints(nodes, subscription.id)
-    var nodeFilter by remember(subscription.id) { mutableStateOf(NodeFilter()) }
-    var comparing by remember(subscription.id) { mutableStateOf(false) }
+    val nameHints = rememberPickerNameHints(displayed.orEmpty(), subscription.id)
+    var nodeFilter by rememberSaveable(subscription.id) { mutableStateOf(NodeFilter()) }
+    var comparing by rememberSaveable(subscription.id) { mutableStateOf(false) }
     var selected by remember(subscription.id, nodes) { mutableStateOf(emptyList<ProxyNode>()) }
     var showComparison by remember(subscription.id, nodes) { mutableStateOf(false) }
     if (showComparison && nameHints != null) {
@@ -146,18 +154,18 @@ internal fun SubscriptionManagerDialog(
         }
     }
     val searchedNodes = rememberFilteredPickerNodes(
-        rememberRankedPickerNodes(nodes, healthByName, nameHints = nameHints), nodeQuery,
+        rememberRankedPickerNodes(displayed.orEmpty(), healthByName, nameHints = nameHints), nodeQuery,
     )
     val orderedNodes = exploredNodes(searchedNodes, nodeFilter, healthByName, health.checkedAtMillis != null)
     val qualityRows = remember(visibleHealth.nodes) { QualityMatrixBuilder.previewRows(visibleHealth.nodes) }
     // Quality previews reference names, not IDs. Only index collisions and keep long scans off Main.
-    val qualityNames = if (qualityRows.isNotEmpty() && !nameHints.isNullOrEmpty()) {
+    val qualityNames = if (qualityRows.isNotEmpty() && nameHints != null) {
         val project = remember(nodes, nameHints) {
             { checkActive: () -> Unit ->
                 buildMap {
                     nodes.forEachIndexed { index, node ->
                         if (index % 128 == 0) checkActive()
-                        if (node.id in nameHints) put(node.name, pickerDisplayName(node, nameHints))
+                        if (node.alias != null || node.id in nameHints) put(node.name, pickerDisplayName(node, nameHints))
                     }
                 }
             }
@@ -218,7 +226,7 @@ internal fun SubscriptionManagerDialog(
     }
 
 
-    val ready = !state.loading && !nodesPending
+    val ready = !state.loading && !nodesPending && displayed != null
     WeaveToolScreen(
         title = displayName,
         translateTitle = false,
@@ -230,7 +238,7 @@ internal fun SubscriptionManagerDialog(
                 Icons.Rounded.Speed,
                 localizedContentDescription(if (vpnConnected) "多次测速并排序" else "连接后测速"),
                 onClick = onCheckHealth,
-                enabled = vpnConnected && !health.running && !state.running && ready,
+                enabled = vpnConnected && !health.running && !state.running && ready && !showingHidden && nodes.size > subscription.hiddenCount,
                 busy = health.running,
                 modifier = Modifier.testTag("subscription-probe"),
             )
@@ -257,9 +265,14 @@ internal fun SubscriptionManagerDialog(
                 DetailPicture(subscription, nodes.size.takeIf { ready } ?: subscription.nodeCount, nowMillis, state.running)
             }
             if (subscription.hiddenCount > 0) item(key = "hidden") {
-                Text(stringResource(R.string.hidden_node_count, subscription.hiddenCount),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, translate = false,
-                    modifier = Modifier.testTag("subscription-hidden-count"))
+                FilterChip(showingHidden, {
+                    hiddenOnly = !showingHidden
+                    nodeQuery = ""
+                    nodeFilter = NodeFilter()
+                    selected = emptyList()
+                    comparing = false
+                }, label = { Text(stringResource(R.string.hidden_node_count, subscription.hiddenCount), translate = false) },
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("subscription-hidden-count"))
             }
             editor?.importCounts?.takeIf { it.skippedTotal > 0 }?.let { counts -> item(key = "skipped") { SkippedNodesText(counts) } }
             if (health.error != null) item(key = "probe-error") {
@@ -342,7 +355,7 @@ internal fun SubscriptionManagerDialog(
                                     onSearch = { focus.clearFocus() }, horizontalPadding = 0.dp,
                                 )
                             }
-                            NodeTools(nodes, nodeFilter) { nodeFilter = it }
+                            NodeTools(displayed.orEmpty(), nodeFilter) { nodeFilter = it }
                         }
                     }
                 }
@@ -363,7 +376,7 @@ internal fun SubscriptionManagerDialog(
                         enabled = !comparing || chosen || selected.size < 3,
                         showProtocol = nodeQuery.isNotBlank(),
                         onClick = {
-                            if (!comparing) chosenNode = node
+                            if (!comparing) chosenId = node.id
                             else selected = if (chosen) selected - node else (selected + node).take(3)
                         },
                     )
@@ -381,19 +394,16 @@ internal fun SubscriptionManagerDialog(
             ) { Text("${stringResource(R.string.library_compare)} · ${selected.size}/3", translate = false) }
         }
         chosenNode?.let { node ->
-            WeaveSheet({ chosenNode = null }, title = pickerDisplayName(node, nameHints.orEmpty()), translateTitle = false) {
-                Box(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 8.dp)) {
-                    NodeHealthEvidence(node.protocol, healthByName[node.name], health.checkedAtMillis != null)
-                }
-                WeaveActionRow(
-                    Icons.Rounded.History, stringResource(R.string.node_history),
-                    { chosenNode = null; historyNode = node }, Modifier.testTag("probe-history-${node.id}"), translateTitle = false,
-                )
-                if (onCopyNode != null && !state.running) WeaveActionRow(
-                    Icons.Rounded.ContentCopy, stringResource(R.string.node_copy_here),
-                    { chosenNode = null; onCopyNode(node) }, Modifier.testTag("copy-node-${node.id}"), translateTitle = false,
-                )
-            }
+            NodeDetailPage(node, pickerDisplayName(node, nameHints.orEmpty()), optionsOwner,
+                healthByName[node.name], health.checkedAtMillis != null,
+                onHistory = { chosenId = null; historyNode = node },
+                onCopy = onCopyNode?.takeUnless { state.running }?.let { copyNode ->
+                    { chosenId = null; copyNode(node) }
+                },
+                onEdit = onEditManualNode?.takeIf { subscription.manualNode && !state.running }?.let { edit ->
+                    { chosenId = null; edit() }
+                },
+                close = { chosenId = null })
         }
         historyNode?.let { node ->
             NodeProbeHistoryDialog(subscription.id, node, health.checkedAtMillis) { historyNode = null }
@@ -408,11 +418,7 @@ internal fun SubscriptionManagerDialog(
             val idle = !state.running
             WeaveSheet({ menu = false }) {
                 WeaveActionRow(Icons.Rounded.DriveFileRenameOutline, "订阅名称", leave { panel = DetailPanel.NAME }, enabled = idle)
-                if (subscription.manualNode) {
-                    if (onEditManualNode != null) WeaveActionRow(
-                        Icons.Rounded.Tune, "编辑连接参数", leave(onEditManualNode), enabled = idle,
-                    )
-                } else WeaveActionRow(
+                if (!subscription.manualNode) WeaveActionRow(
                     Icons.Rounded.Link, stringResource(R.string.subscription_address), leave { panel = DetailPanel.ADDRESS },
                     Modifier.testTag("subscription-source"), supporting = source, enabled = idle,
                     translateTitle = false, translateSupporting = false,
@@ -427,12 +433,12 @@ internal fun SubscriptionManagerDialog(
                 if (onPreviewCheckpoint != null) WeaveActionRow(
                     Icons.Rounded.Restore, "本地恢复点", leave { editCheckpoint = true }, enabled = idle,
                 )
-                if (nodes.size > 1 && ready) WeaveActionRow(
+                if (displayed.orEmpty().size > 1 && ready && !showingHidden) WeaveActionRow(
                     Icons.Rounded.Compare, stringResource(R.string.library_compare), leave { comparing = true; selected = emptyList() },
                     Modifier.testTag("node-compare"), translateTitle = false,
                 )
                 if (qualityRows.isNotEmpty()) WeaveActionRow(Icons.Rounded.GridView, "质量矩阵", leave { panel = DetailPanel.QUALITY })
-                if (nodes.isNotEmpty()) WeaveActionRow(WeaveIcons.Sparkle, "手动推荐", leave { panel = DetailPanel.ADVICE })
+                if (!showingHidden && !displayed.isNullOrEmpty()) WeaveActionRow(WeaveIcons.Sparkle, "手动推荐", leave { panel = DetailPanel.ADVICE })
                 WeaveActionRow(Icons.Rounded.DeleteOutline, "删除订阅", leave { confirmingDelete = true }, enabled = idle)
             }
         }
@@ -544,7 +550,7 @@ internal fun SubscriptionManagerDialog(
                 }
             }
             DetailPanel.ADVICE -> WeaveSheet({ panel = null }, title = "手动推荐") {
-                Column(Modifier.padding(horizontal = 14.dp)) { ManualScenarioPanel(subscription, nodes, visibleHealth) }
+                Column(Modifier.padding(horizontal = 14.dp)) { ManualScenarioPanel(subscription, displayed.orEmpty(), visibleHealth) }
             }
         }
     }

@@ -1,0 +1,30 @@
+<resources>
+    <string name="node_multiplier">Multiplicateur</string>
+    <string name="node_auto_limit">Multiplicateur maximal en sélection automatique</string>
+    <string name="node_no_limit">Sans limite</string>
+    <string name="node_alias">Nom affiché</string>
+    <string name="node_original">Rétablir le nom initial</string>
+    <string name="node_hide">Masquer le nœud</string>
+    <string name="node_unhide">Afficher le nœud</string>
+    <string name="node_keyword">Masqué par un mot-clé de l’abonnement</string>
+    <string name="node_fixed">Les routes fixes utiliseront toujours ce nœud</string>
+    <string name="node_transport">Transport</string>
+    <string name="node_success">Taux de réussite</string>
+    <string name="node_share">Partager le nœud</string>
+    <string name="node_warning">Le lien et le code QR contiennent des identifiants. Ne les montrez qu’à des personnes de confiance.</string>
+    <string name="node_reveal">Afficher le lien et le code QR</string>
+    <string name="node_lossy">Un lien ne peut pas conserver tous les paramètres de cette configuration.</string>
+    <string name="node_qr_long">Lien trop long pour un code QR</string>
+    <string name="node_copy_error">Copie du lien impossible</string>
+    <string name="node_spare">Nœud de secours</string>
+    <string name="node_switch">Utiliser le nœud de secours</string>
+    <string name="node_automatic">Basculer automatiquement si les échecs persistent</string>
+    <string name="node_auto_record">Dernier basculement automatique</string>
+    <string name="node_manual_record">Dernier basculement manuel</string>
+    <string name="node_batch">Test de débit descendant par lot</string>
+    <string name="node_entries">Comparer les points d’accès</string>
+    <string name="node_limit">Limite totale de téléchargement</string>
+    <string name="node_estimate">Jusqu’à %1$d Mo, hors surdébit protocolaire</string>
+    <string name="node_metered">Des frais peuvent s’appliquer. Lancer un nouveau test ?</string>
+    <string name="node_evidence">Temps de réponse à l’entrée uniquement. Lecture non vérifiée. — indique une réponse non mesurée.</string>
+</resources>

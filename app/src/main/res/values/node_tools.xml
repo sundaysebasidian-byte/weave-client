@@ -1,0 +1,30 @@
+<resources>
+    <string name="node_multiplier">Multiplier</string>
+    <string name="node_auto_limit">Maximum multiplier for automatic selection</string>
+    <string name="node_no_limit">No limit</string>
+    <string name="node_alias">Display name</string>
+    <string name="node_original">Restore original name</string>
+    <string name="node_hide">Hide node</string>
+    <string name="node_unhide">Show node</string>
+    <string name="node_keyword">Hidden by a subscription keyword</string>
+    <string name="node_fixed">Pinned routes will still use this node</string>
+    <string name="node_transport">Transport</string>
+    <string name="node_success">Success rate</string>
+    <string name="node_share">Share node</string>
+    <string name="node_warning">The link and QR code contain credentials. Show them only to people you trust.</string>
+    <string name="node_reveal">Show link and QR code</string>
+    <string name="node_lossy">A link cannot preserve all settings for this protocol or configuration.</string>
+    <string name="node_qr_long">Link too long for a QR code</string>
+    <string name="node_copy_error">Could not copy link</string>
+    <string name="node_spare">Backup node</string>
+    <string name="node_switch">Use backup node</string>
+    <string name="node_automatic">Switch automatically after persistent failures</string>
+    <string name="node_auto_record">Last automatic switch</string>
+    <string name="node_manual_record">Last manual switch</string>
+    <string name="node_batch">Batch download speed test</string>
+    <string name="node_entries">Compare site entry points</string>
+    <string name="node_limit">Total download limit</string>
+    <string name="node_estimate">Up to %1$d MB of downloads, plus protocol overhead</string>
+    <string name="node_metered">Data charges may apply. Start a new test?</string>
+    <string name="node_evidence">Entry response time only. Playback is unverified. — means no response measured.</string>
+</resources>

@@ -54,7 +54,6 @@ import io.weave.client.core.vpn.WeaveVpnService
 import io.weave.client.data.LanShareGrant
 import io.weave.client.data.LanShareGrantStore
 import io.weave.client.data.ProfileStorage
-import io.weave.client.domain.NodeDisplayName
 import io.weave.client.domain.ProxyNode
 import io.weave.client.routing.NodeRef
 import io.weave.client.routing.CustomProxyGroup
@@ -278,7 +277,7 @@ internal fun ShareGrantDialog(
                         if (advanced && matching == null) item { WeaveBusy(Modifier.size(20.dp)) }
                         if (advanced) items(matching.orEmpty(), key = { "${it.subscriptionId}/${it.id}" }) { candidate ->
                             val reference = NodeRef(candidate.subscriptionId, candidate.id)
-                            val displayName = remember(candidate.name) { NodeDisplayName.core(candidate.name) }
+                            val displayName = candidate.displayName
                             WeaveChoiceRow(displayName, node == reference, { node = reference; groupId = null },
                                 enabled = !busy, translateTitle = false)
                         }

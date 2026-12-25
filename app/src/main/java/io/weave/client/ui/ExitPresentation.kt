@@ -25,7 +25,7 @@ internal fun pickerNameHints(
     nodes.forEachIndexed { index, node ->
         if (index % 128 == 0) checkActive()
         if (node.subscriptionId != subscriptionId) return@forEachIndexed
-        val label = NodeDisplayName.core(node.name)
+        val label = node.displayName
         if (!hasHintSeparator && '·' in label) hasHintSeparator = true
         val previous = first.putIfAbsent(label, node) ?: return@forEachIndexed
         collisions.getOrPut(label) { mutableListOf(previous) }.add(node)
@@ -78,7 +78,7 @@ private fun flagCode(name: String): String? {
 }
 
 internal fun pickerDisplayName(node: ProxyNode, hints: Map<String, String>): String {
-    val label = NodeDisplayName.core(node.name)
+    val label = node.displayName
     return hints[node.id]?.let { "$it · $label" } ?: label
 }
 
@@ -107,7 +107,7 @@ internal fun fixedExitDisplayName(
     nodes.forEachIndexed { index, node ->
         if (index % 128 == 0) checkActive()
         if (node.subscriptionId != provider) return@forEachIndexed
-        val raw = node.name
+        val raw = node.alias ?: node.name
         // Removing a prefix cannot change the suffix. Exclude unrelated rows before
         // decoding decorations and allocating a display string. Keep blank/trimmed names.
         if (raw.isNotEmpty()) {
@@ -116,11 +116,13 @@ internal fun fixedExitDisplayName(
                 if (!raw.endsWith(target.label)) return@forEachIndexed
             } else if (!last.isWhitespace()) return@forEachIndexed
         }
-        val label = NodeDisplayName.core(raw)
+        val label = node.alias ?: NodeDisplayName.core(raw)
         if (label == target.label) matches.add(node)
         else if (label.endsWith(suffix)) reserved.add(label)
     }
-    if (matches.size < 2) return null
+    if (matches.size < 2) return matches.singleOrNull()?.takeIf {
+        it.id == target.nodeId && (liveName == null || liveName == it.name)
+    }?.alias
     val selected = matches.firstOrNull { it.id == target.nodeId } ?: return null
     val visible = if (liveName == null || liveName == selected.name) {
         selected

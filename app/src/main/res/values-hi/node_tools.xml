@@ -1,0 +1,30 @@
+<resources>
+    <string name="node_multiplier">गुणक</string>
+    <string name="node_auto_limit">अपने आप चुनने के लिए अधिकतम गुणक</string>
+    <string name="node_no_limit">कोई सीमा नहीं</string>
+    <string name="node_alias">दिखने वाला नाम</string>
+    <string name="node_original">मूल नाम वापस लाएँ</string>
+    <string name="node_hide">नोड छिपाएँ</string>
+    <string name="node_unhide">नोड दिखाएँ</string>
+    <string name="node_keyword">सदस्यता के कीवर्ड से छिपा है</string>
+    <string name="node_fixed">तय रूट इस नोड का इस्तेमाल करते रहेंगे</string>
+    <string name="node_transport">ट्रांसपोर्ट</string>
+    <string name="node_success">सफलता दर</string>
+    <string name="node_share">नोड साझा करें</string>
+    <string name="node_warning">लिंक और QR कोड में लॉगिन विवरण हैं। केवल भरोसेमंद लोगों को दिखाएँ।</string>
+    <string name="node_reveal">लिंक और QR कोड दिखाएँ</string>
+    <string name="node_lossy">इस प्रोटोकॉल या कॉन्फ़िगरेशन की सभी सेटिंग लिंक में नहीं रखी जा सकतीं।</string>
+    <string name="node_qr_long">QR कोड के लिए लिंक बहुत लंबा है</string>
+    <string name="node_copy_error">लिंक कॉपी नहीं हुआ</string>
+    <string name="node_spare">बैकअप नोड</string>
+    <string name="node_switch">बैकअप नोड इस्तेमाल करें</string>
+    <string name="node_automatic">लगातार विफल होने पर अपने आप बदलें</string>
+    <string name="node_auto_record">पिछला स्वचालित बदलाव</string>
+    <string name="node_manual_record">पिछला मैन्युअल बदलाव</string>
+    <string name="node_batch">कई नोड की डाउनलोड गति जाँचें</string>
+    <string name="node_entries">साइटों तक पहुँच की तुलना</string>
+    <string name="node_limit">कुल डाउनलोड सीमा</string>
+    <string name="node_estimate">अधिकतम %1$d MB डाउनलोड, प्रोटोकॉल डेटा अलग</string>
+    <string name="node_metered">डेटा शुल्क लग सकता है। नई जाँच शुरू करें?</string>
+    <string name="node_evidence">केवल प्रवेश पृष्ठ का प्रतिक्रिया समय। प्लेबैक की पुष्टि नहीं हुई। — का मतलब है प्रतिक्रिया नहीं मापी गई।</string>
+</resources>

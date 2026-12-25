@@ -55,6 +55,16 @@ internal class GroupMemberGraph(groups: List<CustomProxyGroup>, private val cata
     }
 }
 
+/** Keep explicit selections and single forwarding hops fixed. Never drop a required chain. */
+internal fun CustomProxyGroup.eligibleForAutomaticUse(excluded: (NodeRef) -> Boolean): CustomProxyGroup {
+    if (strategy == CustomGroupStrategy.SELECT || members.isEmpty()) return this
+    val eligible = members.filterNot(excluded)
+    if (entryFallbacks.isEmpty()) return copy(members = eligible)
+    val candidates = entryCandidates.filterNot(excluded)
+    if (candidates.isEmpty()) return copy(members = emptyList())
+    return copy(members = eligible, entry = candidates.first(), entryFallbacks = candidates.drop(1))
+}
+
 /** Metadata-only index: runtime payloads, secrets and user destinations never enter a filter. */
 internal fun groupGraph(groups: List<CustomProxyGroup>, nodes: List<io.weave.client.domain.ProxyNode>,
     usable: Set<String>? = null, checkActive: () -> Unit = {}): GroupMemberGraph {
@@ -74,7 +84,7 @@ internal fun groupGraph(groups: List<CustomProxyGroup>, nodes: List<io.weave.cli
             if (index % 128 == 0) checkActive()
             if (node.subscriptionId !in required) continue
             table.getOrPut(node.subscriptionId) { LinkedHashMap() }[node.id] =
-                GroupNode(node.id, node.name, node.protocol, node.hidden)
+                GroupNode(node.id, node.name, node.protocol, node.hidden || node.aboveMultiplierLimit)
         }
     } else {
         val remaining = HashMap<String, MutableSet<String>>(required.size)
@@ -87,7 +97,7 @@ internal fun groupGraph(groups: List<CustomProxyGroup>, nodes: List<io.weave.cli
             val pending = remaining[provider] ?: continue
             if (!pending.remove(node.id)) continue
             // Fixed members and forwarding hops query only whether the scoped ID exists.
-            table.getOrPut(provider) { HashMap() }[node.id] = GroupNode(node.id, node.name, node.protocol, node.hidden)
+            table.getOrPut(provider) { HashMap() }[node.id] = GroupNode(node.id, node.name, node.protocol, node.hidden || node.aboveMultiplierLimit)
             if (pending.isEmpty()) {
                 remaining.remove(provider)
                 if (remaining.isEmpty()) break

@@ -7,15 +7,26 @@ data class SubscriptionOptions(
     val userAgent: String = "",
     val retryViaProxy: Boolean = false,
     val hiddenWords: List<String> = emptyList(),
+    val aliases: Map<String, String> = emptyMap(),
+    val hiddenIds: Set<String> = emptySet(),
+    val maxMultiplier: Double? = null,
 ) {
     init {
         require(validAgent(userAgent))
+        require(maxMultiplier == null || maxMultiplier.isFinite() && maxMultiplier > 0)
+        require(aliases.values.all { it.isNotBlank() && it.length <= 80 && it.none(Char::isISOControl) })
         require(hiddenWords.size <= MAX_WORDS && hiddenWords.all {
             it.length in 1..MAX_WORD_LENGTH && it == it.trim() && it.none(Char::isISOControl)
         })
     }
 
     fun hides(name: String): Boolean = hiddenWords.any { name.contains(it, ignoreCase = true) }
+
+    internal fun hides(node: StoredNode) = node.id in hiddenIds || hides(node.name)
+
+    internal fun exceedsLimit(name: String): Boolean = maxMultiplier?.let { limit ->
+        nodeMultiplier(name)?.let { it > limit }
+    } == true
 
     internal fun hiddenCount(names: List<String>, checkActive: () -> Unit = {}): Int {
         if (hiddenWords.isEmpty()) return 0
@@ -70,7 +81,8 @@ internal class SubscriptionBackupSettings(
             SubscriptionOptions.words(hiddenWords.joinToString(",")) == hiddenWords)
     }
 
-    fun merge(local: SubscriptionOptions) = SubscriptionOptions(
+    fun merge(local: SubscriptionOptions) = local.copy(
+        retryViaProxy = false,
         userAgent = userAgent ?: local.userAgent,
         hiddenWords = hiddenWords ?: local.hiddenWords,
     )

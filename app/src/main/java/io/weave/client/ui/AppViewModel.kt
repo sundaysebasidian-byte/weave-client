@@ -1,6 +1,12 @@
 package io.weave.client.ui
 
+import io.weave.client.data.HotspotStore
+import io.weave.client.data.LanShareGrantStore
+import io.weave.client.routing.NodeRef
 import io.weave.client.routing.ServiceExitStore
+import io.weave.client.subscription.NodeDetails
+import io.weave.client.subscription.NodeShareLink
+import io.weave.client.subscription.SubscriptionSecretStore
 import io.weave.client.routing.ServiceCategory
 import io.weave.client.routing.ServiceCatalogStore
 import io.weave.client.routing.LocalRouteRuleStore
@@ -25,6 +31,7 @@ import io.weave.client.apps.InstalledAppRepository
 import io.weave.client.data.AppRouteStore
 import io.weave.client.data.RecoveryVault
 import io.weave.client.data.RuntimeSettingsStore
+import io.weave.client.data.fixedRef
 import io.weave.client.data.RoutingPreset
 import io.weave.client.data.quickRoutingPreset
 import io.weave.client.data.RoutingPresetSlot
@@ -596,6 +603,15 @@ class AppViewModel internal constructor(
                     )
                 }
                 if (changed || newMessage != null) refreshRecoveryState()
+                if (changed && runtime.state == ConnectionState.CONNECTED) {
+                    profileOwner.withLock {
+                        val live = withContext(Dispatchers.IO) { probeSafely { settingsStore.defaultRouteTarget() } }
+                        val shown = mutableDashboard.value.defaultRouteTarget
+                        if (live.isSuccess && live.getOrNull().fixedRef() != shown.fixedRef()) {
+                            withContext(Dispatchers.IO) { probeSafely { groupProfile.read() } }.onSuccess(::publishGroupProfile)
+                        }
+                    }
+                }
             }
         }
         viewModelScope.launch {
@@ -617,6 +633,7 @@ class AppViewModel internal constructor(
                             downloadBytesPerSecond = 0,
                             attributedAppConnections = 0,
                             sessionTraffic = null,
+                            fallbackToken = null,
                             exitSignal = io.weave.client.core.control.ExitSignal.FINE,
                         )
                     }
@@ -1604,6 +1621,23 @@ class AppViewModel internal constructor(
             }
         }.await()
 
+    internal suspend fun hasOtherFixedExit(ref: NodeRef): Boolean = withContext(Dispatchers.IO) {
+        val app = getApplication<Application>()
+        HotspotStore(app).read().node == ref ||
+            ServiceExitStore(app).read().values.any { it.fixedRef() == ref } ||
+            LanShareGrantStore(app).active().any { it.node == ref }
+    }
+
+    internal suspend fun nodeDetails(node: ProxyNode, expected: SubscriptionSecretStore.OptionsEditor) =
+        withContext(Dispatchers.IO) {
+            NodeDetails.read(subscriptionRepository.nodeFields(node, expected))
+        }
+
+    internal suspend fun nodeLink(node: ProxyNode, expected: SubscriptionSecretStore.OptionsEditor) =
+        withContext(Dispatchers.IO) {
+            NodeShareLink.export(subscriptionRepository.nodeFields(node, expected))
+        }
+
     internal suspend fun subscriptionOptions(id: String) = withContext(Dispatchers.IO) {
         subscriptionRepository.optionsEditor(id)
     }
@@ -1619,7 +1653,8 @@ class AppViewModel internal constructor(
                 }
             }
             publishGroupProfile(snapshot)
-            if (initial.unreadable || initial.options.hiddenWords != next.hiddenWords) {
+            if (initial.unreadable || initial.options.hiddenWords != next.hiddenWords ||
+                initial.options.hiddenIds != next.hiddenIds || initial.options.maxMultiplier != next.maxMultiplier) {
                 reloadAfterSave("订阅已安全更新", ReloadRequestWarning, reportProgress = false)
             }
         }

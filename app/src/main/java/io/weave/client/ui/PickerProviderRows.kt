@@ -6,6 +6,7 @@ import io.weave.client.domain.ProxyNode
 internal class PickerProviderRows(
     private val nodes: List<ProxyNode>,
     private val subscriptionId: String?,
+    private val includeHidden: Boolean = false,
 ) {
     // Cancellation can overlap the old Default worker and its replacement. Only publish a complete
     // immutable-owned projection; either worker computes the same result if both are still active.
@@ -25,7 +26,7 @@ internal class PickerProviderRows(
         scoped?.let { return it }
         val rows = nodes.filterIndexed { index, node ->
             if (index % 128 == 0) checkActive()
-            !node.hidden && node.subscriptionId == subscriptionId
+            (includeHidden || !node.hidden) && node.subscriptionId == subscriptionId
         }
         checkActive()
         scoped = rows
