@@ -32,9 +32,9 @@ internal fun DavPanel(passphrase: String, canExport: Boolean, versions: List<Str
     var state by remember { mutableStateOf<DavSync.Status?>(null) }
     var changing by remember { mutableStateOf(false) }
     LaunchedEffect(schedule, busy) { state = withContext(Dispatchers.IO) { schedule.status() } }
-    var address by remember { mutableStateOf("") }
-    var user by remember { mutableStateOf("") }
-    var password by remember(address) { mutableStateOf("") }
+    var address by rememberToolDraft { mutableStateOf("") }
+    var user by rememberToolDraft { mutableStateOf("") }
+    var password by rememberToolDraft(address) { mutableStateOf("") }
     var invalid by remember(address, user, password) { mutableStateOf(false) }
     var listed by remember(address, user, password) { mutableStateOf(false) }
     var count by remember(versions) { mutableIntStateOf(6) }
@@ -68,14 +68,20 @@ internal fun DavPanel(passphrase: String, canExport: Boolean, versions: List<Str
         submit(folder, action, filename, if (listed) charArrayOf() else passphrase.toCharArray())
     }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedTextField(address, { address = it.take(2048) }, label = { Text(stringResource(R.string.dav_folder), translate = false) },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), enabled = !busy,
-            singleLine = true, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(user, { user = it.take(256) }, label = { Text(stringResource(R.string.dav_user), translate = false) },
-            enabled = !busy, singleLine = true, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(password, { password = it.take(1024) }, label = { Text(stringResource(R.string.dav_password), translate = false) },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), visualTransformation = PasswordVisualTransformation(),
-            enabled = !busy, singleLine = true, modifier = Modifier.fillMaxWidth())
+        PrivateInput {
+            OutlinedTextField(address, { address = it.take(2048) }, label = { Text(stringResource(R.string.dav_folder), translate = false) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), enabled = !busy,
+                singleLine = true, modifier = Modifier.fillMaxWidth())
+        }
+        PrivateInput {
+            OutlinedTextField(user, { user = it.take(256) }, label = { Text(stringResource(R.string.dav_user), translate = false) },
+                enabled = !busy, singleLine = true, modifier = Modifier.fillMaxWidth())
+        }
+        PrivateInput {
+            OutlinedTextField(password, { password = it.take(1024) }, label = { Text(stringResource(R.string.dav_password), translate = false) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), visualTransformation = PasswordVisualTransformation(),
+                enabled = !busy, singleLine = true, modifier = Modifier.fillMaxWidth())
+        }
         if (invalid) Text(stringResource(R.string.dav_invalid), translate = false, color = MaterialTheme.colorScheme.error)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(enabled = !busy && address.isNotBlank(), onClick = { run(DavAction.LIST) }) {

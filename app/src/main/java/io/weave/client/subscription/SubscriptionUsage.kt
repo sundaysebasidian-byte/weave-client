@@ -92,5 +92,6 @@ data class SubscriptionUsage(
 
 /** `profile-update-interval` is a whole number of hours; clamp to a sane window. */
 object ProfileUpdateInterval {
-    fun parse(header: String?): Int? = header?.trim()?.toIntOrNull()?.takeIf { it in 1..24 * 30 }
+    internal fun valid(hours: Int) = hours in 1..24 * 30
+    fun parse(header: String?): Int? = header?.trim()?.toIntOrNull()?.takeIf(::valid)
 }

@@ -62,6 +62,23 @@ class SubscriptionTLSTest {
         }
     }
 
+    @Test fun systemFakeIpRoutesHttpsWithoutChangingTheCertificateName() = runBlocking<Unit> {
+        Fixture().use { fixture ->
+            val router = SafeSubscriptionFetcherTest.RecordingSockets(fixture.port)
+            val fetcher = fixture.fetcher(allowLoopback = false, router = router)
+            assertThrowsSuspending(SubscriptionImportException::class.java) {
+                fetcher.fetch(fixture.url("success", "wrong.fixture.invalid"))
+            }
+            assertFalse(fixture.events().contains("\"event\": \"request\""))
+            val result = fetcher.fetch(fixture.url("redirect"))
+            assertEquals("proxies: []", result.body)
+            assertEquals("https.fixture.invalid", result.finalUri.host)
+            assertTrue(fixture.events().contains("\"name\": \"https.fixture.invalid\""))
+            assertTrue(fixture.events().contains("\"host\": \"https.fixture.invalid:${fixture.port}\""))
+            assertTrue(router.attempts.size >= 2)
+        }
+    }
+
     @Test fun `untrusted certificate and wrong hostname fail before HTTP`() = runBlocking<Unit> {
         for (wrongHost in listOf(false, true)) Fixture().use { fixture ->
             val host = if (wrongHost) "wrong.fixture.invalid" else "https.fixture.invalid"
@@ -117,8 +134,14 @@ class SubscriptionTLSTest {
         fun url(path: String, host: String = "https.fixture.invalid") = "https://$host:$port/$path"
         fun events(): String = directory.resolve("events.jsonl").let { if (Files.exists(it)) Files.readString(it) else "" }
 
-        fun fetcher(trustCertificate: Boolean = true, allowLoopback: Boolean = true, events: EventListener? = null): SafeSubscriptionFetcher {
+        fun fetcher(
+            trustCertificate: Boolean = true,
+            allowLoopback: Boolean = true,
+            events: EventListener? = null,
+            router: SafeSubscriptionFetcherTest.RecordingSockets? = null,
+        ): SafeSubscriptionFetcher {
             val builder = OkHttpClient.Builder()
+            router?.let(builder::socketFactory)
             events?.let(builder::eventListener)
             if (trustCertificate) {
                 val certificate = Files.newInputStream(fixture.resolve("test-only-cert.pem")).use {
@@ -135,7 +158,7 @@ class SubscriptionTLSTest {
             }
             return SafeSubscriptionFetcher(
                 urlPolicy = SubscriptionUrlPolicy(allowPrivateNetwork = allowLoopback),
-                resolver = { arrayOf(InetAddress.getByName("127.0.0.1")) },
+                resolver = { arrayOf(InetAddress.getByName(if (router == null) "127.0.0.1" else "198.18.0.1")) },
                 client = builder.build(),
             )
         }

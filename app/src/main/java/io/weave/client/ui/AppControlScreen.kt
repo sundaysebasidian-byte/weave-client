@@ -1,5 +1,7 @@
 package io.weave.client.ui
 
+import androidx.compose.runtime.saveable.rememberSaveable
+
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -127,8 +129,8 @@ internal fun AppControlScreen(
     var live by remember { mutableStateOf<LiveControls?>(null) }
     var asked by remember { mutableStateOf(false) }
     var reload by remember { mutableIntStateOf(0) }
-    var picking by remember { mutableStateOf(false) }
-    var editing by remember { mutableStateOf<ControlEdit?>(null) }
+    var picking by rememberSaveable { mutableStateOf(false) }
+    var editing by rememberToolDraft { mutableStateOf<ControlEdit?>(null) }
     var refused by remember { mutableStateOf<String?>(null) }
     var failed by remember { mutableStateOf(false) }
     val context = LocalContext.current
@@ -301,12 +303,12 @@ private fun ControlDialog(
     label: String, edit: ControlEdit, name: (String) -> String, access: Boolean, onDismiss: () -> Unit, onRemove: () -> Unit, onSave: (AppControl) -> Unit,
 ) {
     val old = edit.control
-    var offScreen by remember(edit) { mutableStateOf(old.offScreen) }
-    var metered by remember(edit) { mutableStateOf(old.metered) }
-    var limit by remember(edit) { mutableStateOf(if (old.limitBytes > 0) maxOf(1, old.limitBytes / MEGABYTE).toString() else "") }
-    var period by remember(edit) { mutableStateOf(old.period) }
-    var stop by remember(edit) { mutableStateOf(old.stopAtLimit) }
-    var background by remember(edit) { mutableStateOf(old.background) }
+    var offScreen by rememberSaveable(edit) { mutableStateOf(old.offScreen) }
+    var metered by rememberSaveable(edit) { mutableStateOf(old.metered) }
+    var limit by rememberSaveable(edit) { mutableStateOf(if (old.limitBytes > 0) maxOf(1, old.limitBytes / MEGABYTE).toString() else "") }
+    var period by rememberSaveable(edit) { mutableStateOf(old.period) }
+    var stop by rememberSaveable(edit) { mutableStateOf(old.stopAtLimit) }
+    var background by rememberSaveable(edit) { mutableStateOf(old.background) }
     var wantsAccess by remember(edit) { mutableStateOf(false) }
     val context = LocalContext.current
     LaunchedEffect(access, wantsAccess) {

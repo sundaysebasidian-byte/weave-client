@@ -46,6 +46,7 @@ import io.weave.client.policy.PolicyPackCodec
 import io.weave.client.policy.PolicyPackStore
 import io.weave.client.subscription.PreparedTransfer
 import io.weave.client.subscription.SubscriptionRepository
+import io.weave.client.subscription.fromTransferName
 import java.io.OutputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -174,7 +175,8 @@ class WeaveBackup(
         val subscriptions = array(SUBSCRIPTIONS).map { item ->
             val id = item.getString("id")
             require(UUID_ID.matches(id)) { "备份中的订阅 ID 无效" }
-            TransferSubscription(item.getString("name"), item.getString("source"), item.getString("payload"), id)
+            TransferSubscription(item.getString("name").fromTransferName(), item.getString("source"),
+                item.getString("payload"), id)
         }
         unique(subscriptions.map { it.id })
         val groups = array(GROUPS, CustomProxyGroupValidator.MAX_GROUPS).map { CustomProxyGroupValidator.normalize(readCustomProxyGroup(it)) }

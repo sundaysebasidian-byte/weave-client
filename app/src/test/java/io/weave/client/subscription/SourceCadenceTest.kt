@@ -5,6 +5,25 @@ import org.junit.Test
 import org.junit.Assert.*
 
 class SourceCadenceTest {
+    @Test fun providerHoursApplyOnlyToInheritedSchedulesAndShareOneWakeup() {
+        val hour = TimeUnit.HOURS.toMillis(1)
+        val updated = 50 * hour
+        val inherit = SourceCadence.INHERIT
+        assertFalse(inherit.due(updated + hour - 1, updated, 24, 1))
+        assertTrue(inherit.due(updated + hour, updated, 24, 1))
+        assertFalse(inherit.due(updated + 24 * hour, updated, 6, 48))
+        assertTrue(inherit.due(updated + 48 * hour, updated, 6, 48))
+        for (invalid in listOf(null, 0, -1, 721)) assertEquals(24, inherit.effective(24, invalid))
+        assertEquals(0, inherit.effective(0, 1))
+        assertEquals(0, SourceCadence.PAUSED.effective(24, 1))
+        assertEquals(6, SourceCadence.SIX.effective(24, 1))
+        assertEquals(2, SourceCadence.sharedHours(24, sequenceOf(10, 6, 0, 721)))
+        assertEquals(1, SourceCadence.sharedHours(6, sequenceOf(6, 7)))
+        assertEquals(7, SourceCadence.sharedHours(24, sequenceOf(7)))
+        assertEquals(24, SourceCadence.sharedHours(24, sequenceOf(0)))
+        assertEquals(0, SourceCadence.sharedHours(0, sequenceOf(1)))
+    }
+
     @Test fun doesNotReadEncryptedSourcePreferencesAfterReachingMinimum() {
         val never = sequence<SourceCadence> { error("no override can shorten this interval") }
         assertEquals(6, SourceCadence.schedulerHours(6, never))

@@ -1,5 +1,7 @@
 package io.weave.client.ui
 
+import androidx.compose.runtime.saveable.rememberSaveable
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.History
@@ -49,7 +51,7 @@ private fun TimerSheet(close: () -> Unit) {
     val scope = rememberCoroutineScope()
     var timer by remember { mutableStateOf<Pair<String, Long>?>(null) }
     var loading by remember { mutableStateOf(true) }
-    var input by remember { mutableStateOf("30") }
+    var input by rememberSaveable { mutableStateOf("30") }
     val minutes = input.toIntOrNull()
     LaunchedEffect(Unit) {
         timer = CoreClient.timer()

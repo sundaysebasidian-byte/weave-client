@@ -12,15 +12,21 @@ enum class ExitSignal {
     UNANSWERED,
     /** Several destinations failed in a row, just now. */
     SILENT,
+    /** Recent failures across both the active exit and direct connections. */
+    NETWORK_DOWN,
 }
 
 internal fun exitSignal(rows: List<NodeFailure>, name: String, now: Long): ExitSignal {
     val row = rows.firstOrNull { it.name == name && it.failed > 0 } ?: return ExitSignal.FINE
     // When direct connections fail as well, the phone's network is to blame.
-    val networkDown = rows.any { it.name == "DIRECT" && it.failed >= 3 && it.hosts >= 2 }
-    val silent = !networkDown && row.failed >= 3 && row.hosts >= 2 && now - row.lastAt in 0..NodeAlertPolicy.RECENT_MS
-    return if (silent) ExitSignal.SILENT else ExitSignal.UNANSWERED
+    if (!row.silent(now)) return ExitSignal.UNANSWERED
+    return if (rows.directUnavailable(now)) ExitSignal.NETWORK_DOWN else ExitSignal.SILENT
 }
+
+private fun NodeFailure.silent(now: Long) =
+    failed >= 3 && hosts >= 2 && now - lastAt in 0..NodeAlertPolicy.RECENT_MS
+
+private fun List<NodeFailure>.directUnavailable(now: Long) = any { it.name == "DIRECT" && it.silent(now) }
 
 /**
  * Decides when a failing node is worth a notification. One site being down must not look like a
@@ -38,7 +44,7 @@ internal class NodeAlertPolicy {
         shown -= recovered
         sentAt.values.removeAll { now - it >= PER_NODE_MS || it > now }
         if (lastSent > now) lastSent = 0
-        val networkDown = rows.any { it.name == "DIRECT" && it.failed >= 3 && it.hosts >= 2 }
+        val networkDown = rows.directUnavailable(now)
         if (networkDown || now - lastSent < BETWEEN_MS) return Decision(null, recovered)
         val alert = rows.firstOrNull {
             it.name !in BUILT_IN && it.name !in sentAt && it.failed >= MIN_FAILED && it.hosts >= MIN_HOSTS &&

@@ -3,6 +3,8 @@ package io.weave.client.ui
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import android.content.ActivityNotFoundException
 import android.net.Uri
@@ -52,7 +54,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberUpdatedState
@@ -90,6 +91,9 @@ import io.weave.client.routing.CustomProxyGroup
 import io.weave.client.routing.CustomProxyGroupValidator
 import io.weave.client.routing.LocalRuleAction
 import io.weave.client.routing.NodeRef
+import io.weave.client.routing.MemberFilter
+import io.weave.client.routing.readCustomProxyGroup
+import io.weave.client.routing.toJson
 import io.weave.client.routing.RemoteRuleSet
 import io.weave.client.routing.RuleSetBehavior
 import io.weave.client.routing.SignedRuleFeed
@@ -115,7 +119,10 @@ internal fun RuleSetsScreen(
     onDelete: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var editor by remember { mutableStateOf<RuleSetEditing?>(null) }
+    var editor by rememberSaveable(stateSaver = Saver<RuleSetEditing?, String>(
+        save = { editor -> editor?.let { it.setId.orEmpty() } },
+        restore = { RuleSetEditing(it.ifEmpty { null }) },
+    )) { mutableStateOf<RuleSetEditing?>(null) }
     val largestSet = remember(state.sets) { state.sets.maxOfOrNull { it.entryCount }?.coerceAtLeast(1) ?: 1 }
     WeaveToolScreen(
         title = "远程规则集",
@@ -297,18 +304,18 @@ internal fun RuleSetEditorDialog(
     onDelete: (() -> Unit)?,
     error: String? = null,
 ) {
-    var name by remember { mutableStateOf(initial?.name.orEmpty()) }
-    var url by remember { mutableStateOf(initial?.url.orEmpty()) }
+    var name by rememberSaveable { mutableStateOf(initial?.name.orEmpty()) }
+    var url by rememberToolDraft { mutableStateOf(initial?.url.orEmpty()) }
     val sourceUrl = url.trim()
     val urlTooLong = sourceUrl.length > RULE_SET_EDITOR_MAX_URL_LENGTH
-    var behavior by remember { mutableStateOf(initial?.behavior ?: RuleSetBehavior.DOMAIN) }
-    var action by remember { mutableStateOf(initial?.action ?: LocalRuleAction.DEFAULT) }
+    var behavior by rememberSaveable { mutableStateOf(initial?.behavior ?: RuleSetBehavior.DOMAIN) }
+    var action by rememberSaveable { mutableStateOf(initial?.action ?: LocalRuleAction.DEFAULT) }
     val pinned = initial?.signedTrust
-    var pin by remember { mutableStateOf(pinned?.publicKey.orEmpty()) }
+    var pin by rememberToolDraft { mutableStateOf(pinned?.publicKey.orEmpty()) }
     val fingerprint = remember(pin) { SignedRuleFeed.fingerprint(pin.trim()) }
-    var includePin by remember { mutableStateOf(pinned != null) }
+    var includePin by rememberSaveable { mutableStateOf(pinned != null) }
     var confirmRestore by remember(initial?.revision) { mutableStateOf(false) }
-    var rotating by remember(initial?.revision) { mutableStateOf(false) }
+    var rotating by rememberSaveable(initial?.revision) { mutableStateOf(false) }
     var reviewPin by remember(pin, rotating) { mutableStateOf(false) }
     val copy = rememberAppOwnedCopy()
     WeaveFormSheet(
@@ -325,16 +332,18 @@ internal fun RuleSetEditorDialog(
                 }
                 OutlinedTextField(value = name, onValueChange = { name = it.take(60) }, label = { Text("名称") },
                     singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(
-                    value = url,
-                    onValueChange = { url = it },
-                    label = { Text("HTTPS 地址") },
-                    enabled = pinned == null,
-                    singleLine = true,
-                    isError = urlTooLong,
-                    supportingText = if (urlTooLong) ({ Text(stringResource(R.string.rule_set_url_too_long), translate = false) }) else null,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                PrivateInput {
+                    OutlinedTextField(
+                        value = url,
+                        onValueChange = { url = it },
+                        label = { Text("HTTPS 地址") },
+                        enabled = pinned == null,
+                        singleLine = true,
+                        isError = urlTooLong,
+                        supportingText = if (urlTooLong) ({ Text(stringResource(R.string.rule_set_url_too_long), translate = false) }) else null,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
                 Text("格式", style = MaterialTheme.typography.labelLarge)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     RuleSetBehavior.entries.forEach { option ->
@@ -362,13 +371,15 @@ internal fun RuleSetEditorDialog(
                             Text("当前公钥指纹", style = MaterialTheme.typography.labelSmall)
                             Text(SignedRuleFeed.fingerprint(pinned.publicKey).orEmpty(), style = MaterialTheme.typography.bodySmall, translate = false)
                         }
-                        OutlinedTextField(
-                            value = pin, onValueChange = { pin = it.take(SignedRuleFeed.MAX_PIN + 1) },
-                            label = { Text("发布者公钥") }, placeholder = { Text("Base64 SPKI", translate = false) },
-                            isError = pin.isNotBlank() && fingerprint == null, singleLine = true,
-                            supportingText = { Text("从独立可信渠道核对公钥；不会随备份迁移。") },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
+                        PrivateInput {
+                            OutlinedTextField(
+                                value = pin, onValueChange = { pin = it.take(SignedRuleFeed.MAX_PIN + 1) },
+                                label = { Text("发布者公钥") }, placeholder = { Text("Base64 SPKI", translate = false) },
+                                isError = pin.isNotBlank() && fingerprint == null, singleLine = true,
+                                supportingText = { Text("从独立可信渠道核对公钥；不会随备份迁移。") },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
                     } else {
                         Text("已验证发布者", style = MaterialTheme.typography.labelLarge)
                         if (initial?.supportsScheduledVerification == true && onAutoRefresh != null) {
@@ -448,6 +459,24 @@ private enum class HopPicker { ENTRY, BACKUP, VIA }
 
 private data class GroupEditorSession(val epoch: String, val initial: CustomProxyGroup?)
 
+// Group snapshots contain labels, filters and opaque node IDs, never node credentials.
+private val groupSessionSaver = listSaver<GroupEditorSession?, String>(
+    save = { session -> listOfNotNull(session?.epoch, session?.initial?.toJson()?.toString()) },
+    restore = { fields ->
+        GroupEditorSession(fields.first(), fields.getOrNull(1)?.let { readCustomProxyGroup(org.json.JSONObject(it)) })
+    },
+)
+
+private fun savedRefs(refs: Collection<NodeRef>) = refs.flatMap { listOf(it.subscriptionId, it.nodeId) }
+private fun restoredRefs(fields: List<String>) = fields.chunked(2) { NodeRef(it[0], it[1]) }
+// Empty selections must round-trip too, including when the original group was nonempty.
+private val groupHopsSaver = Saver<List<NodeRef>, ArrayList<String>>(
+    save = { ArrayList(savedRefs(it)) }, restore = ::restoredRefs,
+)
+internal val groupMembersSaver = Saver<Set<NodeRef>, ArrayList<String>>(
+    save = { ArrayList(savedRefs(it)) }, restore = { restoredRefs(it).toSet() },
+)
+
 @Composable
 internal fun CustomGroupsScreen(
     groups: List<CustomProxyGroup>,
@@ -476,7 +505,7 @@ internal fun CustomGroupsScreen(
     }
     // An open editor retains its draft and opening epoch. Persistence rejects a stale
     // write, while the recommendation above must never outlive the current profile.
-    var session by remember { mutableStateOf<GroupEditorSession?>(null) }
+    var session by rememberSaveable(stateSaver = groupSessionSaver) { mutableStateOf<GroupEditorSession?>(null) }
     val scope = remember(groups, nodes, subscriptions) { Any() }
     val project = remember(scope) { { check: () -> Unit ->
         val graph = if (groups.none(CustomProxyGroup::advanced)) null else io.weave.client.routing.groupGraph(
@@ -605,25 +634,32 @@ private fun CustomGroupEditor(
     onSave: suspend (CustomProxyGroup) -> Result<Unit>,
     onDelete: (suspend () -> Result<Unit>)?,
 ) {
-    var mode by remember { mutableStateOf(when {
+    var mode by rememberSaveable { mutableStateOf(when {
         initial?.memberFilter != null -> GroupMode.FILTER
         !initial?.childGroups.isNullOrEmpty() -> GroupMode.NESTED
         else -> GroupMode.FIXED
     }) }
-    var filter by remember { mutableStateOf(initial?.memberFilter ?: io.weave.client.routing.MemberFilter(
+    var filter by rememberSaveable(stateSaver = listSaver<MemberFilter, String>(
+        save = { listOf(it.subscriptionId, it.include, it.exclude, it.protocol) },
+        restore = { MemberFilter(it[0], it[1], it[2], it[3]) },
+    )) { mutableStateOf(initial?.memberFilter ?: MemberFilter(
         subscriptions.firstOrNull { it.hasRuntimePayload }?.id.orEmpty(),
     )) }
-    var children by remember { mutableStateOf(initial?.childGroups.orEmpty()) }
-    var name by remember { mutableStateOf(initial?.name.orEmpty()) }
-    var strategy by remember { mutableStateOf(initial?.strategy ?: CustomGroupStrategy.LOWEST_LATENCY) }
+    var children by rememberSaveable { mutableStateOf(initial?.childGroups.orEmpty()) }
+    var name by rememberSaveable { mutableStateOf(initial?.name.orEmpty()) }
+    var strategy by rememberSaveable { mutableStateOf(initial?.strategy ?: CustomGroupStrategy.LOWEST_LATENCY) }
     // A Set's default equality ignores reordering, while select groups use the first member.
-    var members by remember { mutableStateOf(initial?.members?.toSet().orEmpty(), androidx.compose.runtime.referentialEqualityPolicy()) }
-    var entry by remember { mutableStateOf(initial?.entry) }
-    var chained by remember { mutableStateOf(initial?.entry != null) }
-    var query by remember { mutableStateOf("") }
-    var pickingHop by remember { mutableStateOf<HopPicker?>(null) }
-    var via by remember { mutableStateOf(initial?.via.orEmpty()) }
-    var fallbackEntries by remember { mutableStateOf(initial?.entryFallbacks.orEmpty()) }
+    var members by rememberSaveable(stateSaver = groupMembersSaver) {
+        mutableStateOf(initial?.members?.toSet().orEmpty(), androidx.compose.runtime.referentialEqualityPolicy())
+    }
+    var entry by rememberSaveable(stateSaver = Saver<NodeRef?, ArrayList<String>>(
+        save = { ArrayList(savedRefs(listOfNotNull(it))) }, restore = { restoredRefs(it).singleOrNull() },
+    )) { mutableStateOf(initial?.entry) }
+    var chained by rememberSaveable { mutableStateOf(initial?.entry != null) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var pickingHop by rememberSaveable { mutableStateOf<HopPicker?>(null) }
+    var via by rememberSaveable(stateSaver = groupHopsSaver) { mutableStateOf(initial?.via.orEmpty()) }
+    var fallbackEntries by rememberSaveable(stateSaver = groupHopsSaver) { mutableStateOf(initial?.entryFallbacks.orEmpty()) }
     val forwarding = remember(entry, fallbackEntries, via) { listOfNotNull(entry) + fallbackEntries + via }
     // Include every selected member, not just search matches: an unlisted ref must remain removable.
     // The same scoped labels cover diagnostics whenever the draft still matches the saved chain.
@@ -885,7 +921,7 @@ private fun CustomGroupEditor(
         )
     }
     pickingHop?.let { role ->
-        var entryQuery by remember { mutableStateOf("") }
+        var entryQuery by rememberSaveable { mutableStateOf("") }
         val reserved = remember(entry, forwarding, role) {
             if (role == HopPicker.ENTRY) entry?.let { forwarding - it } ?: forwarding else forwarding
         }
@@ -1006,14 +1042,13 @@ internal fun BackupScreen(
     onWebDav: DavExchange? = null,
     onDismiss: () -> Unit,
 ) {
-    var passphrase by remember { mutableStateOf("") }
-    var confirmation by remember { mutableStateOf("") }
-    var pickerPending by remember { mutableStateOf(false) }
+    var passphrase by rememberToolDraft { mutableStateOf("") }
+    var confirmation by rememberToolDraft { mutableStateOf("") }
+    var pickerPending by rememberToolDraft { mutableStateOf(false) }
     var pickerError by remember { mutableStateOf(false) }
     var pickerInterrupted by remember { mutableStateOf(false) }
     var way by rememberSaveable { mutableStateOf(BackupWay.EXPORT) }
-    val picker = remember { BackupPickerRequest() }
-    DisposableEffect(picker) { onDispose { picker.close() } }
+    val picker = rememberToolDraft { BackupPickerRequest() }
     fun picked(kind: BackupPickerRequest.Kind, uri: Uri?, callback: (Uri, CharArray) -> Unit) {
         val key = picker.consume(kind, uri != null)
         pickerPending = picker.active
@@ -1068,15 +1103,17 @@ internal fun BackupScreen(
                 }
             }
             WeaveToolSection(title = "备份密码", icon = WeaveIcons.Lock) {
-                    OutlinedTextField(
-                        value = passphrase,
-                        enabled = !busy,
-                        onValueChange = { passphrase = it },
-                        label = { Text("至少 8 个字符") },
-                        visualTransformation = PasswordVisualTransformation(),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                    PrivateInput {
+                        OutlinedTextField(
+                            value = passphrase,
+                            enabled = !busy,
+                            onValueChange = { passphrase = it },
+                            label = { Text("至少 8 个字符") },
+                            visualTransformation = PasswordVisualTransformation(),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                     if (passphrase.isNotEmpty() && way != BackupWay.RESTORE) {
                         val strength = passphraseStrength(passphrase, BackupCodec.MIN_PASSPHRASE_LENGTH)
                         WeaveSegmentMeter(
@@ -1092,24 +1129,26 @@ internal fun BackupScreen(
                             modifier = Modifier.padding(horizontal = 4.dp).testTag("backup-passphrase-strength"),
                         )
                     }
-                    if (way != BackupWay.RESTORE) OutlinedTextField(
-                        value = confirmation,
-                        enabled = !busy,
-                        onValueChange = { confirmation = it },
-                        label = { Text("再次输入（导出时）") },
-                        visualTransformation = PasswordVisualTransformation(),
-                        singleLine = true,
-                        trailingIcon = if (longEnough && confirmation == passphrase) {
-                            {
-                                Icon(
-                                    Icons.Rounded.CheckCircle,
-                                    contentDescription = null,
-                                    tint = weaveToneColor(WeaveStatusTone.POSITIVE),
-                                )
-                            }
-                        } else null,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                    if (way != BackupWay.RESTORE) PrivateInput {
+                        OutlinedTextField(
+                            value = confirmation,
+                            enabled = !busy,
+                            onValueChange = { confirmation = it },
+                            label = { Text("再次输入（导出时）") },
+                            visualTransformation = PasswordVisualTransformation(),
+                            singleLine = true,
+                            trailingIcon = if (longEnough && confirmation == passphrase) {
+                                {
+                                    Icon(
+                                        Icons.Rounded.CheckCircle,
+                                        contentDescription = null,
+                                        tint = weaveToneColor(WeaveStatusTone.POSITIVE),
+                                    )
+                                }
+                            } else null,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                     if (way == BackupWay.EXPORT) {
                         Button(
                             enabled = !busy && longEnough && passphrase == confirmation,

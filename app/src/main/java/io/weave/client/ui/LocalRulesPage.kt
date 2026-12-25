@@ -1,5 +1,7 @@
 package io.weave.client.ui
 
+import androidx.compose.runtime.saveable.rememberSaveable
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -46,14 +48,16 @@ internal fun LocalRouteRulesDialog(
     onGroupAdd: (LocalRuleType, String, String, (Boolean) -> Unit) -> Unit = { _, _, _, done -> done(false) },
 ) {
     val copy = rememberAppOwnedCopy()
-    var workshop by remember { mutableStateOf(false) }
+    var workshop by rememberSaveable { mutableStateOf(false) }
     if (workshop && onBatch != null) RuleWorkshop(state.rules, onBatch) { workshop = false }
     val precedence = remember(state.rules) { io.weave.client.routing.LocalRuleOrder.explain(state.rules) }
-    var adding by remember { mutableStateOf(false) }
-    var group by remember { mutableStateOf<String?>(null) }
-    var type by remember { mutableStateOf(LocalRuleType.DOMAIN_SUFFIX) }
-    var action by remember { mutableStateOf(LocalRuleAction.DIRECT) }
-    var draft by remember { mutableStateOf(LocalRuleValueDraft()) }
+    var adding by rememberSaveable { mutableStateOf(false) }
+    var group by rememberSaveable { mutableStateOf<String?>(null) }
+    var type by rememberSaveable { mutableStateOf(LocalRuleType.DOMAIN_SUFFIX) }
+    var action by rememberSaveable { mutableStateOf(LocalRuleAction.DIRECT) }
+    var draft by rememberSaveable(stateSaver = androidx.compose.runtime.saveable.Saver<LocalRuleValueDraft, String>(
+        save = { it.value }, restore = { LocalRuleValueDraft(it) },
+    )) { mutableStateOf(LocalRuleValueDraft()) }
 
     WeaveToolScreen(
         title = "本地域名 / IP 规则",

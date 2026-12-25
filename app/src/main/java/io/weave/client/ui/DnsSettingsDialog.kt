@@ -60,7 +60,7 @@ internal fun DnsSettingsDialog(
     var choosingTransport by rememberSaveable { mutableStateOf(false) }
     var choosingRouting by rememberSaveable { mutableStateOf(false) }
     var showingProbe by rememberSaveable { mutableStateOf(false) }
-    var endpoint by rememberSaveable { mutableStateOf(preferences.customDnsEndpoint) }
+    var endpoint by rememberToolDraft { mutableStateOf(preferences.customDnsEndpoint) }
     var error by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
     val endpointTooLong = endpoint.length > MihomoFeatureCompiler.MAX_CUSTOM_DNS_INPUT
@@ -168,21 +168,23 @@ internal fun DnsSettingsDialog(
             ),
             title = { Text("自定义 DNS") },
             text = {
-                OutlinedTextField(
-                    value = endpoint,
-                    onValueChange = {
-                        endpoint = capCustomDnsDraft(it)
-                        error = null
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text("DoH / DoT / DoQ", translate = false) },
-                    placeholder = { Text("https://dns.example/dns-query") },
-                    minLines = 2,
-                    maxLines = 6,
-                    enabled = !saving,
-                    isError = endpointTooLong || error != null,
-                    supportingText = { Text((if (endpointTooLong) "自定义 DNS 地址格式无效" else error) ?: "每行一个加密 DNS 地址，最多 6 个。支持 DoH、DoT 和 DoQ。") },
-                )
+                PrivateInput {
+                    OutlinedTextField(
+                        value = endpoint,
+                        onValueChange = {
+                            endpoint = capCustomDnsDraft(it)
+                            error = null
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("DoH / DoT / DoQ", translate = false) },
+                        placeholder = { Text("https://dns.example/dns-query") },
+                        minLines = 2,
+                        maxLines = 6,
+                        enabled = !saving,
+                        isError = endpointTooLong || error != null,
+                        supportingText = { Text((if (endpointTooLong) "自定义 DNS 地址格式无效" else error) ?: "每行一个加密 DNS 地址，最多 6 个。支持 DoH、DoT 和 DoQ。") },
+                    )
+                }
             },
             confirmButton = {
                 Button(

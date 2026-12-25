@@ -295,7 +295,7 @@ class SubscriptionRepository(
 
     internal fun loadScheduledMetadata(now: Long, globalHours: Int): List<Subscription> =
         store.listWithRemoteStatus(includeNodes = false) { record ->
-            SourceCadence.stored(record.localCadenceName).due(now, record.updatedAtMillis, globalHours)
+            record.dueForScheduledRefresh(now, globalHours)
         }.mapNotNull { (record, remote) -> if (remote) toDomain(record, remote = true) else null }
 
     /** One encrypted-index read for both UI lists; caller owns the IO dispatcher. */
@@ -544,7 +544,7 @@ class SubscriptionRepository(
         val record = snapshot.record
         val source = snapshot.source
         require(source.startsWith("https://", ignoreCase = true)) {
-            "「${record.name}」不是远程 HTTPS 订阅，已跳过自动刷新"
+            "「${record.name.subscriptionNameOr(UNNAMED_SUBSCRIPTION)}」不是远程 HTTPS 订阅，已跳过自动刷新"
         }
         downloadReplacement(snapshot, record.name, source)
     }

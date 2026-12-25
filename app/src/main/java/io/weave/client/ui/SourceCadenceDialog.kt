@@ -32,14 +32,15 @@ import kotlinx.coroutines.withContext
 internal fun SourceCadenceDialog(id: String, close: () -> Unit) {
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
-    var initial by remember(id) { mutableStateOf<Pair<String, SourceCadence>?>(null) }
-    var selected by remember(id) { mutableStateOf(SourceCadence.INHERIT) }
-    var alertsAtOpen by remember(id) { mutableStateOf(false) }
-    var alerts by remember(id) { mutableStateOf(false) }
+    var initial by rememberToolDraft(id) { mutableStateOf<Pair<String, SourceCadence>?>(null) }
+    var selected by rememberToolDraft(id) { mutableStateOf(SourceCadence.INHERIT) }
+    var alertsAtOpen by rememberToolDraft(id) { mutableStateOf(false) }
+    var alerts by rememberToolDraft(id) { mutableStateOf(false) }
     var error by remember(id) { mutableStateOf<String?>(null) }
-    var schedulingPending by remember(id) { mutableStateOf(false) }
+    var schedulingPending by rememberToolDraft(id) { mutableStateOf(false) }
     var busy by remember(id) { mutableStateOf(false) }
     LaunchedEffect(id) {
+        if (initial != null) return@LaunchedEffect
         try {
             val (value, policy) = withContext(Dispatchers.IO) {
                 val store = SubscriptionSecretStore(context)

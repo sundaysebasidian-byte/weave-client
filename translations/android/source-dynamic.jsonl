@@ -133,6 +133,8 @@
 {"id":"dynamic:v2:^(\\d+) 条本地规则$","sourcePattern":"^(\\d+) 条本地规则$","en":"{first} local rule(s)","kind":"template"}
 {"id":"dynamic:v2:^Weave ${RELEASE_VERSION_CAPTURE} 可用，可在设置中查看。$","sourcePattern":"^Weave ${RELEASE_VERSION_CAPTURE} 可用，可在设置中查看。$","en":"Weave {first} is available. See Settings.","kind":"template"}
 {"id":"dynamic:v2:^另有 (\\d+) 个$","sourcePattern":"^另有 (\\d+) 个$","en":"+{first} more","kind":"template"}
+{"id":"dynamic:v2:^已启用规则集合计超过 (\\d+) 条上限$","sourcePattern":"^已启用规则集合计超过 (\\d+) 条上限$","en":"Enabled rule sets exceed the combined limit of {first} entries","kind":"template"}
+{"id":"dynamic:v2:^已选 (\\d+) 个节点$","sourcePattern":"^已选 (\\d+) 个节点$","en":"Nodes selected: {first}","kind":"template"}
 {"id":"dynamic:v2:^所有规则集合计超过 (\\d+) 条上限$","sourcePattern":"^所有规则集合计超过 (\\d+) 条上限$","en":"All rule sets together exceed the {first}-entry limit","kind":"template"}
 {"id":"dynamic:v2:^显示 (\\d+) / (\\d+) 个订阅$","sourcePattern":"^显示 (\\d+) / (\\d+) 个订阅$","en":"Showing {first} of {second} subscription(s)","kind":"template"}
 {"id":"dynamic:v2:^最多保存 (\\d+) 个策略组$","sourcePattern":"^最多保存 (\\d+) 个策略组$","en":"You can save up to {first} groups","kind":"template"}

@@ -1,5 +1,7 @@
 package io.weave.client.transfer
 
+import io.weave.client.subscription.subscriptionNameOr
+
 import java.util.Base64
 
 /**
@@ -92,10 +94,10 @@ internal object SubscriptionFileCodec {
     private fun validateItem(item: TransferSubscription, identities: MutableSet<Pair<String, String>>) {
         // Legacy stores could clip the last character to whitespace. Keep an actual saved
         // name portable; the receiving store normalizes its trailing space on write.
-        require(item.name.isNotBlank() && item.name.length <= 80)
+        require(item.name.isEmpty() || (item.name.isNotBlank() && item.name.length <= 80))
         require(item.payload.isNotBlank())
         if (item.source.startsWith("https://", ignoreCase = true)) {
-            require(identities.add(item.name.trim() to item.source))
+            require(identities.add(item.name.trim().subscriptionNameOr("") to item.source))
         }
         // WVLAN001 validates UTF-8 at the codec boundary for both encoding and decoding.
     }

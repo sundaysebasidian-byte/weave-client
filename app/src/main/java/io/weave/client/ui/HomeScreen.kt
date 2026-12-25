@@ -97,6 +97,7 @@ import io.weave.client.core.control.ExitSignal
 import io.weave.client.core.engine.EngineRuntimeSnapshot
 import io.weave.client.domain.ConnectionState
 import io.weave.client.domain.DashboardState
+import io.weave.client.domain.NetworkPathStatus
 import io.weave.client.domain.NodeDisplayName
 import io.weave.client.domain.ProxyNode
 import io.weave.client.domain.RouteKind
@@ -122,7 +123,9 @@ internal fun HomeScreen(
     nodes: List<ProxyNode> = emptyList(),
     linkCheck: LinkCheck? = null,
     onCheckLink: () -> Unit = {},
+    onNetworkSettings: (() -> Unit)? = null,
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val scrollState = rememberScrollState()
     val fixedName = rememberFixedExitDisplayName(
         state.defaultRouteTarget, nodes,
@@ -190,6 +193,7 @@ internal fun HomeScreen(
         val statusHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
         val shortWide = constraints.hasBoundedHeight && maxHeight < 420.dp && maxWidth >= 560.dp
         val diameter = if (traffic != null && !shortWide) trafficRingDiameter(maxWidth) else 0.dp
+        val offline = networkUnavailable(state)
         val unreachable = exitUnreachable(state, linkCheck)
         val header: @Composable () -> Unit = {
             Box(Modifier.weaveEntrance("home/header", 0)) {
@@ -198,7 +202,8 @@ internal fun HomeScreen(
         }
         val status: @Composable () -> Unit = {
             Box(Modifier.weaveEntrance("home/status", 1)) {
-                StatusBlock(overviewState, exitState, fixedName, diameter, linkFailed = linkCheck?.failed == true, unreachable = unreachable)
+                StatusBlock(overviewState, exitState, fixedName, diameter, linkFailed = linkCheck?.failed == true,
+                    unreachable = unreachable, offline = offline)
                 androidx.compose.animation.AnimatedVisibility(
                     visible = traffic != null && diameter > 0.dp,
                     modifier = Modifier.align(Alignment.CenterEnd).padding(end = 24.dp),
@@ -216,7 +221,12 @@ internal fun HomeScreen(
                 check = linkCheck,
                 unreachable = unreachable,
                 traffic = { currentTraffic },
-                onCheck = onCheckLink,
+                offline = offline,
+                onCheck = when {
+                    offline -> onNetworkSettings ?: { openNetworkSettings(context) }
+                    unreachable -> onDefaultRouteClick
+                    else -> onCheckLink
+                },
                 modifier = Modifier.fillMaxSize().weaveEntrance("home/weave", 2),
             )
         }
@@ -332,15 +342,37 @@ internal data class LinkCheck(val running: Boolean, val latencyMs: Int? = null) 
 
     /** Newer evidence from the apps' own traffic retires an answer that no longer holds. */
     fun after(previous: ExitSignal, runtime: EngineRuntimeSnapshot): LinkCheck? = when {
+        runtime.exitSignal == ExitSignal.NETWORK_DOWN -> null
         running -> this
         failed -> takeUnless { runtime.exitSignal == ExitSignal.FINE && runtime.downloadBytesPerSecond > 0 }
         else -> takeUnless { runtime.exitSignal == ExitSignal.SILENT && previous != ExitSignal.SILENT }
     }
 }
 
+private fun openNetworkSettings(context: android.content.Context) {
+    for (action in listOf(android.provider.Settings.ACTION_WIRELESS_SETTINGS, android.provider.Settings.ACTION_SETTINGS)) {
+        try {
+            context.startActivity(android.content.Intent(action).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            return
+        } catch (_: android.content.ActivityNotFoundException) {
+            // Some TV builds only expose the top-level settings screen.
+        } catch (_: SecurityException) {
+            // Managed devices may restrict the network panel.
+        }
+    }
+    android.widget.Toast.makeText(context, io.weave.client.R.string.network_settings_unavailable,
+        android.widget.Toast.LENGTH_SHORT).show()
+}
+
+internal fun networkUnavailable(state: DashboardState): Boolean =
+    (state.connectionState == ConnectionState.CONNECTED || state.connectionState == ConnectionState.CONNECTING) &&
+        (state.networkPathStatus == NetworkPathStatus.WAITING_NETWORK ||
+            state.connectionState == ConnectionState.CONNECTED && state.exitSignal == ExitSignal.NETWORK_DOWN)
+
 /** The tunnel is up, but its node does not answer. Direct mode uses no node. */
 internal fun exitUnreachable(state: DashboardState, check: LinkCheck?): Boolean =
     state.connectionState == ConnectionState.CONNECTED && state.routingMode != RoutingMode.DIRECT &&
+        !networkUnavailable(state) && state.networkPathStatus != NetworkPathStatus.RECOVERING &&
         (check?.failed == true || state.exitSignal == ExitSignal.SILENT)
 
 /** The page's stroke. A tap measures the path; the reading below shows the answer. */
@@ -350,6 +382,7 @@ private fun LinkLine(
     path: io.weave.client.domain.NetworkPathStatus,
     check: LinkCheck?,
     unreachable: Boolean,
+    offline: Boolean,
     traffic: () -> Long,
     onCheck: () -> Unit,
     modifier: Modifier = Modifier,
@@ -367,33 +400,39 @@ private fun LinkLine(
     }
     val spoken = localizedContentDescription(
         when {
+            offline -> HeroHeadline.OFFLINE.source
             unreachable -> HeroHeadline.UNREACHABLE.source
             failed -> HeroDetail.CHECK_EXIT.source
             verified -> HeroDetail.EXIT_VERIFIED.source
             else -> HeroDetail.REACHABILITY_UNCHECKED.source
         },
     )
-    val action = localizedContentDescription("重新检测")
-    WeaveStrands(
-        stage = stage,
-        severed = unreachable,
-        traffic = traffic,
-        modifier = modifier.testTag("home-link").then(
-            if (!connected) Modifier else Modifier
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() }, indication = null,
-                    enabled = check?.running != true, role = Role.Button, onClickLabel = action,
-                    onClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
-                        onCheck()
-                    },
-                )
-                .semantics {
-                    contentDescription = spoken
-                    liveRegion = LiveRegionMode.Polite
-                },
-        ),
-    )
+    val repair = offline || unreachable
+    val action = localizedContentDescription(when {
+        offline -> "打开网络设置"
+        unreachable -> "换节点"
+        else -> "重新检测"
+    })
+    val interactive = if (!connected && !offline) Modifier else Modifier
+        .clickable(
+            interactionSource = remember { MutableInteractionSource() }, indication = null,
+            enabled = repair || check?.running != true, role = Role.Button, onClickLabel = action,
+            onClick = {
+                haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+                onCheck()
+            },
+        )
+        .semantics {
+            contentDescription = spoken
+            liveRegion = LiveRegionMode.Polite
+        }
+    Box(modifier.testTag("home-link").then(interactive)) {
+        WeaveStrands(stage, Modifier.fillMaxSize(), traffic = traffic, severed = unreachable, offline = offline)
+        if (repair) {
+            Text(action, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp).clearAndSetSemantics {},
+                color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge, translate = false)
+        }
+    }
 }
 
 /**
@@ -501,14 +540,18 @@ internal fun StatusBlock(
     trafficDiameter: androidx.compose.ui.unit.Dp = 0.dp,
     linkFailed: Boolean = false,
     unreachable: Boolean = false,
+    offline: Boolean = false,
 ) {
     val model = heroModel(state)
-    val hero = if ((linkFailed || unreachable) && state.connectionState == ConnectionState.CONNECTED) model.copy(
+    val hero = if (offline) model.copy(
+        headline = HeroHeadline.OFFLINE, detail = HeroDetail.WAITING_NETWORK,
+        tone = WeaveStatusTone.CAUTION, glyph = HeroGlyph.WARNING,
+    ) else if ((linkFailed || unreachable) && state.connectionState == ConnectionState.CONNECTED) model.copy(
         headline = if (unreachable) HeroHeadline.UNREACHABLE else model.headline,
         detail = HeroDetail.CHECK_EXIT, tone = WeaveStatusTone.CRITICAL, glyph = HeroGlyph.WARNING,
     ) else model
     // The headline and the line below already say these; the eyebrow speaks up only for the rest.
-    val quiet = hero.detail in QuietDetails
+    val quiet = offline || hero.detail in QuietDetails
     val eyebrow by animateFloatAsState(if (quiet) 0f else 1f, tween(300), label = "eyebrow")
     val onSurface = MaterialTheme.colorScheme.onSurface
     val muted = MaterialTheme.colorScheme.onSurfaceVariant

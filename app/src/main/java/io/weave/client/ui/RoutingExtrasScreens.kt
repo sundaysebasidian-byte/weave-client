@@ -14,6 +14,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -127,8 +128,8 @@ internal fun ServiceRoutesScreen(
 ) {
     val operation = rememberOperation()
     var state by remember { mutableStateOf<ServiceRoutes?>(null) }
-    var editing by remember { mutableStateOf<ServiceCategory?>(null) }
-    var host by remember { mutableStateOf("") }
+    var editing by rememberSaveable { mutableStateOf<ServiceCategory?>(null) }
+    var host by rememberToolDraft { mutableStateOf("") }
     fun change(message: Int = R.string.net_error, block: suspend () -> Unit) = operation.run(message) { block(); state = source.load() }
     LaunchedEffect(source) { change { } }
     val current = state
@@ -144,20 +145,22 @@ internal fun ServiceRoutesScreen(
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (!rulesActive) item { Text(stringResource(R.string.svc_rule_mode), translate = false, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             item {
-                OutlinedTextField(host, { host = it.take(253) }, Modifier.fillMaxWidth().testTag("service-host"),
-                    label = { Text(stringResource(R.string.svc_check), translate = false) }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
-                    supportingText = if (host.isBlank()) null else {
-                        {
-                            val matches = remember(host, current) {
-                                ServiceCategory.entries.mapNotNull { category -> current.catalog.match(category, host)?.let { category to it } }
+                PrivateInput {
+                    OutlinedTextField(host, { host = it.take(253) }, Modifier.fillMaxWidth().testTag("service-host"),
+                        label = { Text(stringResource(R.string.svc_check), translate = false) }, singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
+                        supportingText = if (host.isBlank()) null else {
+                            {
+                                val matches = remember(host, current) {
+                                    ServiceCategory.entries.mapNotNull { category -> current.catalog.match(category, host)?.let { category to it } }
+                                }
+                                // The one that decides comes first: an active category before those without an exit.
+                                val used = matches.firstOrNull { it.first in current.exits } ?: matches.firstOrNull()
+                                Text(if (used == null) stringResource(R.string.svc_no_match) else "${stringResource(used.first.title)} · ${used.second}",
+                                    Modifier.testTag("service-match"), translate = false)
                             }
-                            // The one that decides comes first: an active category before those without an exit.
-                            val used = matches.firstOrNull { it.first in current.exits } ?: matches.firstOrNull()
-                            Text(if (used == null) stringResource(R.string.svc_no_match) else "${stringResource(used.first.title)} · ${used.second}",
-                                Modifier.testTag("service-match"), translate = false)
-                        }
-                    })
+                        })
+                }
             }
             items(ServiceCategory.entries, key = { it.id }) { category ->
                 val target = current.exits[category]
@@ -201,7 +204,11 @@ private fun serviceExitLabel(target: RouteTarget): String {
     return when (target.kind) {
         RouteKind.DIRECT -> copy("直连")
         RouteKind.BLOCK -> copy("阻止")
-        RouteKind.AUTO -> listOf(copy("自动选择"), target.label).filter(String::isNotBlank).distinct().joinToString(" · ")
+        RouteKind.AUTO -> {
+            val automatic = copy("自动选择")
+            if (target.subscriptionId == null || target.label == "自动选择") automatic
+            else listOf(automatic, subscriptionDisplayName(target.label)).distinct().joinToString(" · ")
+        }
         RouteKind.FIXED, RouteKind.GROUP -> target.label
     }
 }
@@ -226,7 +233,7 @@ internal fun DuplicateNodesScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             }
             if (found.isEmpty()) item { WeaveStateBlock(title = stringResource(R.string.dup_none), translate = false) }
-            items(found) { row -> NetworkRow("${row.name} · ${row.source}", "= ${row.keptName} · ${row.keptSource}") }
+            items(found) { row -> NetworkRow("${row.name} · ${subscriptionDisplayName(row.source)}", "= ${row.keptName} · ${subscriptionDisplayName(row.keptSource)}") }
         }
     }
 }
@@ -239,12 +246,13 @@ internal interface OverrideSource {
 @Composable
 internal fun ConfigOverrideScreen(source: OverrideSource, onDismiss: () -> Unit) {
     val operation = rememberOperation()
-    var saved by remember { mutableStateOf<ConfigOverrideStore.Saved?>(null) }
-    var text by remember { mutableStateOf("") }
-    var enabled by remember { mutableStateOf(true) }
+    var saved by rememberToolDraft { mutableStateOf<ConfigOverrideStore.Saved?>(null) }
+    var text by rememberToolDraft { mutableStateOf("") }
+    var enabled by rememberToolDraft { mutableStateOf(true) }
     var reviewed by remember { mutableStateOf<ConfigOverride?>(null) }
     var problem by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(source) {
+        if (saved != null) return@LaunchedEffect
         operation.run {
             source.load().let { stored ->
                 saved = stored ?: ConfigOverrideStore.Saved("", true)
@@ -297,13 +305,15 @@ internal fun ConfigOverrideScreen(source: OverrideSource, onDismiss: () -> Unit)
                 }
             }
             item {
-                OutlinedTextField(text, { input ->
-                    if (input.length <= ConfigOverride.LIMIT) { text = input; reviewed = null; problem = null }
-                }, Modifier.fillMaxWidth().testTag("override-text"), enabled = !operation.busy, minLines = 12,
-                    label = { Text("YAML", translate = false) },
-                    textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                    // Keeps keyboards from learning credentials inside proxies.
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false))
+                PrivateInput {
+                    OutlinedTextField(text, { input ->
+                        if (input.length <= ConfigOverride.LIMIT) { text = input; reviewed = null; problem = null }
+                    }, Modifier.fillMaxWidth().testTag("override-text"), enabled = !operation.busy, minLines = 12,
+                        label = { Text("YAML", translate = false) },
+                        textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                        // Keeps keyboards from learning credentials inside proxies.
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false))
+                }
             }
         }
     }

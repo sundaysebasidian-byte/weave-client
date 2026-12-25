@@ -14,7 +14,12 @@ internal class SubscriptionDNSResolver(
     fun resolve(host: String): Array<InetAddress> = try {
         // A running Weave fake-IP DNS server requires real answers from our private core API.
         // A failed core query must not silently switch to a different network's DNS.
-        if (connected()) coreLookup(host) else systemLookup(host)
+        if (connected()) {
+            coreLookup(host).also { answers ->
+                // A synthetic address from our own tunnel would route back into it.
+                check(answers.none(PublicSubscriptionAddress::isFakeIp))
+            }
+        } else systemLookup(host)
     } catch (error: Exception) {
         throw SubscriptionImportException("无法解析订阅服务器地址，请检查当前网络或节点")
     }

@@ -19,6 +19,8 @@
     <string name="vpn_shortcut_confirmation">Confirma este acceso directo en Weave para cambiar la conexión VPN.</string>
     <string name="shortcut_import_short">Importar</string>
     <string name="shortcut_import_long">Importar una suscripción</string>
+    <string name="unnamed_subscription">Suscripción sin nombre</string>
+    <string name="network_settings_unavailable">No se pudo abrir la configuración de red</string>
     <string name="update_applied_title">Suscripción actualizada: %1$s</string>
     <string name="update_applied_body">Nodos añadidos: %1$d · Eliminados: %2$d · Sin cambios: %3$d</string>
     <string name="update_review_title">Revisa la suscripción %1$s</string>

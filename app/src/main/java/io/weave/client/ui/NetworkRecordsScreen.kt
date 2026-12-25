@@ -141,19 +141,13 @@ private fun RecordsContent(
     var busy by remember { mutableStateOf(false) }
     var reload by remember { mutableIntStateOf(0) }
     var labels by remember { mutableStateOf<Map<Int, ConnectionLabel>>(emptyMap()) }
-    var diagnosing by remember { mutableStateOf<DiagnosisRequest?>(null) }
-    var openedDiagnosis by rememberSaveable { mutableStateOf(!startWithDiagnosis) }
+    var diagnosing by rememberToolDraft { mutableStateOf<DiagnosisRequest?>(null) }
+    var showDiagnosis by rememberSaveable { mutableStateOf(startWithDiagnosis) }
     var diagnosis by remember { mutableStateOf<ConnectionDiagnosis?>(null) }
     var report by remember { mutableStateOf<String?>(null) }
     val listState = key(tab) { rememberLazyListState() }
     val visible = lifecycle.isAtLeast(Lifecycle.State.RESUMED)
 
-    LaunchedEffect(Unit) {
-        if (!openedDiagnosis) {
-            openedDiagnosis = true
-            diagnosing = DiagnosisRequest()
-        }
-    }
     val polling = connected && visible && !listState.isScrollInProgress
     LaunchedEffect(polling, tab, reload) {
         while (polling) {
@@ -196,7 +190,7 @@ private fun RecordsContent(
         secure = true,
         actions = {
             HeaderActionButton(Icons.Rounded.TravelExplore, stringResource(R.string.diag_title),
-                { diagnosing = DiagnosisRequest() }, enabled = connected, modifier = Modifier.testTag("record-diagnose"))
+                { showDiagnosis = true }, enabled = connected, modifier = Modifier.testTag("record-diagnose"))
             HeaderActionButton(Icons.Rounded.Share, stringResource(R.string.rep_title), {
                 if (!busy) {
                     busy = true
@@ -279,6 +273,7 @@ private fun RecordsContent(
                 if (rows.isEmpty()) item("empty") { EmptyRecords(current.requests.isNotEmpty()) }
                 items(rows, key = { it.seq }, contentType = { "request" }) { row ->
                     RequestRow(row, requestApp(row, labels)) {
+                        showDiagnosis = true
                         diagnosing = DiagnosisRequest(row.destination, apps.find { it.packageName == row.process })
                     }
                 }
@@ -292,8 +287,13 @@ private fun RecordsContent(
             }
         }
     }
-    diagnosing?.let { request ->
-        DiagnosisScreen(request, apps, appsStatus, record, { target, app -> source.diagnose(target, app).also { diagnosis = it } }) { diagnosing = null }
+    if (showDiagnosis) {
+        DiagnosisScreen(diagnosing ?: DiagnosisRequest(), apps, appsStatus, record, { target, app ->
+            source.diagnose(target, app).also { diagnosis = it }
+        }) {
+            showDiagnosis = false
+            diagnosing = null
+        }
     }
     report?.let { text -> ReportDialog(text) { report = null } }
 }

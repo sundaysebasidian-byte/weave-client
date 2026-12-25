@@ -9,11 +9,9 @@ import org.junit.Assert.fail
 import org.junit.Test
 
 class StagedComposeLocaleTest {
-    private val directory = listOf(File("translations/android"), File("../translations/android")).first(File::isDirectory)
-
     @Test fun allStaticCatalogsRenderExactReviewedValues() {
         val source = (read("source-static", "en") + read("source-rc6-delta", "en")).keys
-        assertEquals(1430, source.size)
+        assertEquals(1505, source.size)
         assertTrue("无法读取本地路由规则。请检查存储空间，或从备份恢复。" in source)
         for (language in listOf("ar", "es", "ko", "ru", "hi")) {
             val data = read(language, "text")
@@ -76,7 +74,7 @@ class StagedComposeLocaleTest {
 
     @Test fun allDynamicFormatsLoadAndConsumeEachNamedSlot() {
         val formats = readDynamic()
-        assertEquals(146, formats.size)
+        assertEquals(148, formats.size)
         val named = Regex("""\{([A-Za-z_]\w*)}""")
         for (language in listOf("ar", "es", "ko", "ru", "hi")) {
             val locale = StagedComposeLocale(language, read(language, "text"))
@@ -124,26 +122,32 @@ class StagedComposeLocaleTest {
         }
     }
 
-    private fun readDynamic() = read("source-dynamic", "en")
+    companion object {
+        private val directory = listOf(File("translations/android"), File("../translations/android")).first(File::isDirectory)
 
-    // Test-only decoder for the flat generated JSONL; production selection does not load these files.
-    private fun read(name: String, field: String): Map<String, String> {
-        val stringLiteral = """"((?:\\.|[^"\\])*)""""
-        val pair = Regex(""""(id|$field)"\s*:\s*$stringLiteral""")
-        return File(directory, "$name.jsonl").readLines().associate { line ->
-            val fields = pair.findAll(line).associate { match -> match.groupValues[1] to decode(match.groupValues[2]) }
-            fields.getValue("id") to fields.getValue(field)
+        internal fun catalog(tag: String) = StagedComposeLocale(tag, read(tag, "text"))
+
+        private fun readDynamic() = read("source-dynamic", "en")
+
+        // Test-only decoder for the flat generated JSONL; production selection does not load these files.
+        private fun read(name: String, field: String): Map<String, String> {
+            val stringLiteral = """"((?:\\.|[^"\\])*)""""
+            val pair = Regex(""""(id|$field)"\s*:\s*$stringLiteral""")
+            return File(directory, "$name.jsonl").readLines().associate { line ->
+                val fields = pair.findAll(line).associate { match -> match.groupValues[1] to decode(match.groupValues[2]) }
+                fields.getValue("id") to fields.getValue(field)
+            }
         }
-    }
 
-    private fun decode(text: String): String = Regex("""\\(u[0-9A-Fa-f]{4}|.)""").replace(text) { escaped ->
-        when (val value = escaped.groupValues[1]) {
-            "n" -> "\n"
-            "r" -> "\r"
-            "t" -> "\t"
-            "b" -> "\b"
-            "f" -> "\u000C"
-            else -> if (value.length == 5) value.drop(1).toInt(16).toChar().toString() else value
+        private fun decode(text: String): String = Regex("""\\(u[0-9A-Fa-f]{4}|.)""").replace(text) { escaped ->
+            when (val value = escaped.groupValues[1]) {
+                "n" -> "\n"
+                "r" -> "\r"
+                "t" -> "\t"
+                "b" -> "\b"
+                "f" -> "\u000C"
+                else -> if (value.length == 5) value.drop(1).toInt(16).toChar().toString() else value
+            }
         }
     }
 }

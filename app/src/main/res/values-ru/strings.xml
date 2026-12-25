@@ -19,6 +19,8 @@
     <string name="vpn_shortcut_confirmation">Подтвердите действие в Weave, чтобы изменить подключение VPN.</string>
     <string name="shortcut_import_short">Импорт</string>
     <string name="shortcut_import_long">Импортировать подписку</string>
+    <string name="unnamed_subscription">Безымянная подписка</string>
+    <string name="network_settings_unavailable">Не удалось открыть настройки сети</string>
     <string name="update_applied_title">Обновлено %1$s</string>
     <string name="update_applied_body">Добавлено %1$d · Удалено %2$d · Сохранено %3$d</string>
     <string name="update_review_title">Требуется проверка %1$s</string>

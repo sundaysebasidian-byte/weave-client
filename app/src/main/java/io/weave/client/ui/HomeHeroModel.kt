@@ -58,6 +58,7 @@ internal enum class HeroHeadline(val source: String) {
     CONNECTED("已连接"),
     /** The tunnel is up but its node does not answer; the VPN stays connected. */
     UNREACHABLE("节点不通"),
+    OFFLINE("本地没网"),
     FAILED("连接未建立"),
 }
 

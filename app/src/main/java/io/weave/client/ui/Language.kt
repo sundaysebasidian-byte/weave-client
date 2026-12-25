@@ -192,6 +192,38 @@ private fun translateCommonPatterns(
     fun localize(value: String): String = localizeWeaveText(value, language, locale)
     if (nonAscii) {
         translateV2Patterns(text, language, locale)?.let { return it }
+        if (text.endsWith("个同名同协议节点未自动删除")) {
+            val split = text.lastIndexOf(" · ")
+            if (split >= 0) {
+                val prefix = if (split == 0) "" else localize(text.substring(0, split))
+                return prefix + " " + localize(text.substring(split + 1))
+            }
+        }
+        if (text.startsWith("HTTP ")) {
+            val status = text.substringBefore(" · ")
+            val detail = text.substringAfter(" · ", "")
+            if (detail.isNotEmpty() && status.drop(5).toIntOrNull() != null) {
+                val message = if (detail.startsWith("预期 HTTP ")) {
+                    localize("预期 HTTP") + " " + detail.substringAfterLast(' ')
+                } else localize(detail)
+                return "$status · $message"
+            }
+        }
+        if (text.contains('：')) {
+            val prefix = text.substringBefore('：')
+            if (prefix == "无法替换文件" || prefix == "无法替换 Geo 数据文件" || prefix == "Mihomo 原生库复制不完整") {
+                return localize(prefix) + " · " + text.substringAfter('：')
+            }
+        }
+        if (text.contains("策略组")) {
+            val issue = text.substringAfterLast(' ')
+            if (issue != text && (issue == "指向的策略组已不存在，请重新选择" ||
+                    issue == "使用的策略组包含已删除的订阅" || issue == "使用的策略组包含已失效的节点")) {
+                val owner = text.substringBeforeLast(' ')
+                val label = if (owner == "默认出口") localize(owner) else owner
+                return "$label · " + localize(issue)
+            }
+        }
         if (text.startsWith("安全拦截 · ")) {
             val securityBlock = localize("安全拦截")
             val details = text.substringAfter(" · ")
@@ -424,7 +456,7 @@ private fun translateCommonPatterns(
         }
     }
     translatePattern("^「(.+)」不是远程 HTTPS 订阅，已跳过自动刷新$", text)?.let { (pattern, match) ->
-        val name = match.groupValues[1]
+        val name = match.groupValues[1].let { if (it == "未命名订阅") localize(it) else it }
         return when (language) {
             WeaveLanguage.TRADITIONAL_CHINESE -> "「$name」不是遠端 HTTPS 訂閱，已略過自動重新整理"
             WeaveLanguage.ENGLISH -> locale?.format("legacy:$pattern#1", "name" to name) ?: "“$name” is not a remote HTTPS subscription; automatic refresh skipped"
@@ -1302,7 +1334,7 @@ private fun translateCommonPatterns(
         }
     }
     translatePattern("^已删除订阅「(.+)」$", text)?.let { (pattern, match) ->
-        val name = match.groupValues[1]
+        val name = match.groupValues[1].let { if (it == "未命名订阅") localize(it) else it }
         return when (language) {
             WeaveLanguage.TRADITIONAL_CHINESE -> "已刪除訂閱「$name」"
             WeaveLanguage.ENGLISH -> locale?.format("legacy:$pattern#1", "name" to name) ?: "Deleted subscription “$name”"
@@ -1403,7 +1435,7 @@ private fun translateCommonPatterns(
         }
     }
     translatePattern("^已安全导入「(.+)」$", text)?.let { (pattern, match) ->
-        val name = match.groupValues[1]
+        val name = match.groupValues[1].let { if (it == "未命名订阅") localize(it) else it }
         return when (language) {
             WeaveLanguage.TRADITIONAL_CHINESE -> "已安全匯入「$name」"
             WeaveLanguage.ENGLISH -> locale?.format("legacy:$pattern#1", "name" to name) ?: "Imported “$name” safely"
@@ -2865,7 +2897,7 @@ private val SUPPLEMENTAL_TRANSLATIONS = mapOf(
     "无法创建 Mihomo 原生库临时目录" to SupplementalTranslation("Unable to create a temporary directory for the Mihomo native library"),
     "无法创建 Mihomo 数据目录" to SupplementalTranslation("Unable to create the Mihomo data directory"),
     "随包 Geo 数据校验失败" to SupplementalTranslation("Bundled Geo data verification failed"),
-    "无法解析订阅服务器地址" to SupplementalTranslation("Unable to resolve the subscription server address"),
+    "无法解析订阅服务器地址" to SupplementalTranslation("Unable to resolve the subscription server address", "無法解析訂閱伺服器位址", "購読サーバーの名前解決に失敗しました", "Impossible de résoudre l’adresse du serveur d’abonnement", "Abo-Serveradresse konnte nicht aufgelöst werden"),
     "无法读取所选二维码图片" to SupplementalTranslation("Unable to read the selected QR image"),
     "无法读取所选订阅文件" to SupplementalTranslation("Unable to read the selected subscription file"),
     "订阅不存在" to SupplementalTranslation("Subscription does not exist"),
@@ -2875,22 +2907,22 @@ private val SUPPLEMENTAL_TRANSLATIONS = mapOf(
     "订阅文本不是有效 UTF-8" to SupplementalTranslation("Subscription text is not valid UTF-8"),
     "订阅内容为空" to SupplementalTranslation("Subscription content is empty"),
     "订阅地址不能包含片段" to SupplementalTranslation("The subscription URL cannot contain a fragment"),
-    "订阅地址必须使用 HTTPS" to SupplementalTranslation("The subscription URL must use HTTPS"),
-    "订阅地址格式无效" to SupplementalTranslation("Invalid subscription URL format"),
-    "订阅地址缺少有效主机名" to SupplementalTranslation("The subscription URL has no valid hostname"),
-    "订阅主机名无效" to SupplementalTranslation("Invalid subscription hostname"),
+    "订阅地址必须使用 HTTPS" to SupplementalTranslation("The subscription URL must use HTTPS", "訂閱網址必須使用 HTTPS", "購読 URL には HTTPS が必要です", "L’URL d’abonnement doit utiliser HTTPS", "Die Abo-URL muss HTTPS verwenden"),
+    "订阅地址格式无效" to SupplementalTranslation("Invalid subscription URL format", "訂閱網址格式無效", "購読 URL の形式が無効です", "Format d’URL d’abonnement incorrect", "Ungültiges Format der Abo-URL"),
+    "订阅地址缺少有效主机名" to SupplementalTranslation("The subscription URL has no valid hostname", "訂閱網址缺少有效的主機名稱", "購読 URL に有効なホスト名がありません", "L’URL d’abonnement ne contient pas de nom d’hôte valide", "In der Abo-URL fehlt ein gültiger Hostname"),
+    "订阅主机名无效" to SupplementalTranslation("Invalid subscription hostname", "訂閱主機名稱無效", "購読先のホスト名が無効です", "Nom d’hôte de l’abonnement incorrect", "Ungültiger Abo-Hostname"),
     "订阅连接不是 HTTPS" to SupplementalTranslation("The subscription connection is not HTTPS"),
-    "默认不允许访问本机或私有网络订阅" to SupplementalTranslation("Access to local or private-network subscriptions is disabled by default"),
-    "订阅服务器解析到了本机或私有网络地址" to SupplementalTranslation("The subscription server resolved to a local or private-network address"),
-    "请勿把用户名或密码写入订阅地址" to SupplementalTranslation("Do not put a username or password in the subscription URL"),
+    "默认不允许访问本机或私有网络订阅" to SupplementalTranslation("Access to local or private-network subscriptions is disabled by default", "預設禁止存取本機或私人網路上的訂閱", "端末内やプライベートネットワーク上の購読へのアクセスは既定で無効です", "L’accès aux abonnements locaux ou sur un réseau privé est désactivé par défaut", "Der Zugriff auf lokale Abos und Abos in privaten Netzen ist standardmäßig gesperrt"),
+    "订阅服务器解析到了本机或私有网络地址" to SupplementalTranslation("The subscription server resolved to a local or private-network address", "訂閱伺服器解析為本機或私人網路位址", "購読サーバーの名前解決結果がローカルまたはプライベートアドレスです", "Le nom du serveur d’abonnement renvoie une adresse locale ou privée", "Der Abo-Server wurde in eine lokale oder private Adresse aufgelöst"),
+    "请勿把用户名或密码写入订阅地址" to SupplementalTranslation("Do not put a username or password in the subscription URL", "請勿在訂閱網址中加入使用者名稱或密碼", "購読 URL にユーザー名やパスワードを含めないでください", "N’incluez ni identifiant ni mot de passe dans l’URL d’abonnement", "Benutzername und Passwort dürfen nicht in der Abo-URL stehen"),
     "订阅重定向次数过多" to SupplementalTranslation("Too many subscription redirects"),
     "订阅重定向缺少目标地址" to SupplementalTranslation("The subscription redirect has no target URL"),
-    "订阅地址返回的是网页，不是节点配置；请复制完整的 Clash 订阅链接" to SupplementalTranslation("The subscription URL returned a web page, not node configuration; copy the complete Clash subscription URL"),
+    "订阅地址返回的是网页，不是节点配置；请复制完整的 Clash 订阅链接" to SupplementalTranslation("The subscription URL returned a web page, not node configuration; copy the complete Clash subscription URL", "訂閱網址傳回網頁，請複製完整的 Clash 訂閱連結", "購読 URL からウェブページが返されました。Clash の購読リンク全体をコピーしてください", "Le serveur a renvoyé une page web. Copiez le lien d’abonnement Clash complet.", "Die Abo-URL lieferte eine Webseite. Kopiere den vollständigen Clash-Abolink."),
     "订阅既不是配置，也不是有效的 Base64 节点列表" to SupplementalTranslation("The subscription is neither a configuration nor a valid Base64 node list"),
     "未识别到受支持的节点或配置" to SupplementalTranslation("No supported nodes or configuration were recognized"),
     "未识别到可转换的节点协议" to SupplementalTranslation("No convertible node protocol was recognized"),
     "未命名节点" to SupplementalTranslation("Unnamed node"),
-    "未命名订阅" to SupplementalTranslation("Unnamed subscription"),
+    "未命名订阅" to SupplementalTranslation("Unnamed subscription", "未命名訂閱", "名前のない購読", "Abonnement sans nom", "Unbenanntes Abo"),
     "刚刚" to SupplementalTranslation("Just now"),
     "已连接 · 直连规则" to SupplementalTranslation("Connected · direct rules", "已連線 · 直連規則", "接続済み · ダイレクトルール", "Connecté · règles directes", "Verbunden · Direktregeln"),
     "订阅来源主机发生变化" to SupplementalTranslation("The subscription source host changed"),

@@ -23,7 +23,7 @@ internal fun ClashOverlayDialog(owner: AppViewModel, close: () -> Unit) {
     val scope = rememberCoroutineScope()
     val scroll = rememberLazyListState()
     var busy by remember { mutableStateOf(false) }
-    var text by remember { mutableStateOf("") }
+    var text by rememberToolDraft { mutableStateOf("") }
     var error by remember { mutableStateOf(false) }
     var reviewed by remember { mutableStateOf<ClashOverlayStore.Review?>(null) }
     var selected by remember { mutableStateOf(ClashRouteOverlay.Selection()) }
@@ -72,13 +72,15 @@ internal fun ClashOverlayDialog(owner: AppViewModel, close: () -> Unit) {
             } else if (plan == null || delta == null) {
                 item { Text(stringResource(R.string.overlay_instructions), translate = false) }
                 item {
-                    OutlinedTextField(text, { input ->
-                        error = input.length > ClashRouteOverlay.LIMIT
-                        text = if (error) "" else input
-                    }, Modifier.fillMaxWidth(), enabled = !busy, minLines = 12, maxLines = 22,
-                        label = { Text("YAML", translate = false) },
-                        textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false))
+                    PrivateInput {
+                        OutlinedTextField(text, { input ->
+                            error = input.length > ClashRouteOverlay.LIMIT
+                            text = if (error) "" else input
+                        }, Modifier.fillMaxWidth(), enabled = !busy, minLines = 12, maxLines = 22,
+                            label = { Text("YAML", translate = false) },
+                            textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false))
+                    }
                 }
             } else {
                 val all = plan.additions

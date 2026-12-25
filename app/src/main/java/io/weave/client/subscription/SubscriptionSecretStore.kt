@@ -34,6 +34,9 @@ data class StoredSubscription(
     internal val manualNode: Boolean = false,
 )
 
+internal fun StoredSubscription.dueForScheduledRefresh(now: Long, globalHours: Int) =
+    SourceCadence.stored(localCadenceName).due(now, updatedAtMillis, globalHours, updateIntervalHours)
+
 data class StoredNode(
     val id: String,
     val name: String,
@@ -222,19 +225,23 @@ class SubscriptionSecretStore(
         }, coroutine)
     }
 
+    private fun StoredSubscription.forTransfer(snapshot: SharedPreferences) =
+        TransferSubscription(name.toTransferName(), readUrl(id, snapshot), readPayload(id, snapshot), id)
+
     internal fun exportForTransfer(selectedIds: Set<String>): List<TransferSubscription> = locked {
         val snapshot = preferences
         selectedTransferRecords(snapshot.getStringSet(KEY_IDS, emptySet()).orEmpty(), selectedIds) {
             readRecord(it, snapshot, includeNodes = false)
-        }.map { TransferSubscription(it.name, readUrl(it.id, snapshot), readPayload(it.id, snapshot), it.id) }
+        }.map { it.forTransfer(snapshot) }
     }
 
     internal fun exportAllForBackup(): List<TransferSubscription> = locked {
         val snapshot = preferences
-        val records = readRecords(snapshot)
+        // WebDAV compares serialized snapshots, including the order of subscriptions.
+        val records = readRecords(snapshot) { it.name.toTransferName() }
         check(records.mapTo(linkedSetOf()) { it.id } == snapshot.getStringSet(KEY_IDS, emptySet()).orEmpty() &&
             records.all { it.nodes.size == it.nodeCount }) { "订阅索引无法完整读取，已停止备份" }
-        records.map { TransferSubscription(it.name, readUrl(it.id, snapshot), readPayload(it.id, snapshot), it.id) }
+        records.map { it.forTransfer(snapshot) }
     }
 
     /** Staged generations remain unreachable until a single complete index commit succeeds. */
@@ -582,7 +589,7 @@ class SubscriptionSecretStore(
     internal fun reviewSources(): List<Pair<String, String>> = locked {
         val snapshot = preferences
         snapshot.getStringSet(KEY_IDS, emptySet()).orEmpty().sorted().mapNotNull { id ->
-            snapshot.getString(key(id, "name"), null)?.let { id to it }
+            snapshot.getString(key(id, "name"), null)?.let { id to it.subscriptionNameOr("") }
         }
     }
 
@@ -594,7 +601,11 @@ class SubscriptionSecretStore(
 
     internal inner class RuntimeSnapshot(private val values: SharedPreferences) {
         fun containsAll(ids: Set<String>): Boolean = values.getStringSet(KEY_IDS, null).orEmpty().containsAll(ids)
-        fun records(): List<StoredSubscription> = readRecords(values, includeNodes = false)
+        // Legacy YAML overrides reference the original provider key literally, independent
+        // of the interface language. Never persist this alias or use it for transfer identity.
+        fun records(): List<StoredSubscription> = readRecords(values, includeNodes = false).map {
+            if (it.name.isEmpty()) it.copy(name = UNNAMED_SUBSCRIPTION) else it
+        }
         fun nodesById(id: String): Map<String, StoredNode> = indexRuntimeSubscriptionNodes(readNodeMetadata(id, values))
         fun payload(id: String): String = readPayload(id, values)
     }
@@ -613,10 +624,10 @@ class SubscriptionSecretStore(
     }
 
     private fun readRecords(snapshot: SharedPreferences, includeNodes: Boolean = true,
-        startup: StartupIndexRead? = null): List<StoredSubscription> =
+        startup: StartupIndexRead? = null, sortName: (StoredSubscription) -> String = { it.name }): List<StoredSubscription> =
         snapshot.getStringSet(KEY_IDS, emptySet()).orEmpty()
             .mapNotNull { id -> readRecord(id, snapshot, includeNodes, startup) }
-            .sortedByFoldedName { it.name }
+            .sortedByFoldedName(sortName)
 
     private fun readRecord(id: String, snapshot: SharedPreferences, includeNodes: Boolean,
         startup: StartupIndexRead? = null): StoredSubscription? {
@@ -626,7 +637,7 @@ class SubscriptionSecretStore(
             ?: return null
         return StoredSubscription(
             id = id,
-            name = name,
+            name = name.subscriptionNameOr(""),
             nodeCount = snapshot.getInt(key(id, "nodes"), 0),
             format = format,
             // As the provider listed them; pages that need another order sort for themselves.
@@ -738,13 +749,19 @@ class SubscriptionSecretStore(
 
     internal fun schedulerHours(global: Int): Int = locked {
         val snapshot = preferences
-        SourceCadence.schedulerHours(global, snapshot.getStringSet(KEY_IDS, emptySet()).orEmpty()
-            .asSequence().map { id -> SourceCadence.stored(snapshot.getString(key(id, "local_cadence"), null)) })
+        val ids = snapshot.getStringSet(KEY_IDS, emptySet()).orEmpty().asSequence()
+        fun cadence(id: String) = SourceCadence.stored(snapshot.getString(key(id, "local_cadence"), null))
+        fun suggested(id: String) = snapshot.getInt(key(id, "update_interval_hours"), 0)
+        if (ids.none { ProfileUpdateInterval.valid(suggested(it)) }) {
+            SourceCadence.schedulerHours(global, ids.map(::cadence))
+        } else {
+            SourceCadence.sharedHours(global, ids.map { cadence(it).effective(global, suggested(it)) })
+        }
     }
 
     internal fun dueForScheduledRefresh(id: String, now: Long, globalHours: Int): Boolean = locked {
         val record = readIndexedRecord(id, preferences, includeNodes = false) ?: return@locked false
-        SourceCadence.stored(record.localCadenceName).due(now, record.updatedAtMillis, globalHours)
+        record.dueForScheduledRefresh(now, globalHours)
     }
 
     fun get(id: String): StoredSubscription? = locked { readIndexedRecord(id, preferences) }
@@ -1119,7 +1136,7 @@ class SubscriptionSecretStore(
     private fun key(id: String, field: String) = "subscription.$id.$field"
 
     private fun normalizeName(name: String): String =
-        LocalSubscriptionNameLimit.truncate(name.trim().ifEmpty { "未命名订阅" }).trimEnd()
+        LocalSubscriptionNameLimit.truncate(name.trim()).trimEnd().subscriptionNameOr("")
 
     private companion object {
         // UI, import worker and VPN service construct different instances in the same process.
@@ -1180,7 +1197,7 @@ internal fun selectedTransferRecords(index: Set<String>, selected: Set<String>, 
     for (id in index) {
         if (id in allowed) records += requireNotNull(read(id)) { "所选订阅已变化，请重新选择" }
     }
-    return records.sortedByFoldedName { it.name }
+    return records.sortedByFoldedName { it.name.toTransferName() }
 }
 
 /** One import may match several subscriptions with the same label but different source URLs. */

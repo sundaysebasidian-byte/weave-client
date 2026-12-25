@@ -19,6 +19,8 @@
     <string name="vpn_shortcut_confirmation">أكّد هذا الاختصار في Weave لتغيير اتصال VPN.</string>
     <string name="shortcut_import_short">استيراد</string>
     <string name="shortcut_import_long">استيراد اشتراك</string>
+    <string name="unnamed_subscription">اشتراك بلا اسم</string>
+    <string name="network_settings_unavailable">تعذر فتح إعدادات الشبكة</string>
     <string name="update_applied_title">تم تحديث الاشتراك: ⁨%1$s⁩</string>
     <string name="update_applied_body">العُقد المضافة: %1$d · المحذوفة: %2$d · دون تغيير: %3$d</string>
     <string name="update_review_title">يحتاج الاشتراك ⁨%1$s⁩ إلى مراجعة</string>

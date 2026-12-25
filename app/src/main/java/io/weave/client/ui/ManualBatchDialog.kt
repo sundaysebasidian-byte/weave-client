@@ -1,5 +1,7 @@
 package io.weave.client.ui
 
+import androidx.compose.runtime.saveable.rememberSaveable
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -20,10 +22,10 @@ internal fun ManualBatchDialog(load: suspend () -> List<ManualBatchRow>,
     save: suspend (List<ManualBatchRow>, String?, Boolean, String?) -> Unit, close: () -> Unit) {
     val scope = rememberCoroutineScope()
     var rows by remember { mutableStateOf(emptyList<ManualBatchRow>()) }
-    var selected by remember { mutableStateOf(emptySet<String>()) }
-    var prefix by remember { mutableStateOf("") }
-    var changeTag by remember { mutableStateOf(false) }
-    var tag by remember { mutableStateOf("") }
+    var selected by rememberSaveable { mutableStateOf(emptySet<String>()) }
+    var prefix by rememberSaveable { mutableStateOf("") }
+    var changeTag by rememberSaveable { mutableStateOf(false) }
+    var tag by rememberSaveable { mutableStateOf("") }
     var busy by remember { mutableStateOf(true) }
     var stale by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {

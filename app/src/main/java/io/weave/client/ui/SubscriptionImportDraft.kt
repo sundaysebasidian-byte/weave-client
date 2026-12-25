@@ -1,5 +1,9 @@
 package io.weave.client.ui
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -7,7 +11,7 @@ import androidx.compose.runtime.setValue
 /** The ways to bring a subscription in. */
 internal enum class ImportEntry { LINK, SCAN, IMAGE, FILE }
 
-/** Activity ViewModel only. No Bundle, SavedStateHandle, persistent storage or printable payload. */
+/** The input payload and launch request live only in the Activity ViewModel. */
 internal class SubscriptionImportDraft {
     var visible by mutableStateOf(false)
         private set
@@ -45,6 +49,24 @@ internal class SubscriptionImportDraft {
         pickerUnavailable = false
     }
 }
+
+// Restore ordinary form state once. Neither the link nor an entry that launches an
+// external picker is ever written to the Activity bundle.
+@Composable
+internal fun RememberImportForm(draft: SubscriptionImportDraft, canRestore: () -> Boolean) {
+    val restored = rememberSaveable(saver = Saver<ImportFormState, String>(
+        save = { draft.name.takeIf { draft.visible } },
+        restore = { ImportFormState(it) },
+    )) { ImportFormState(null) }
+    LaunchedEffect(Unit) {
+        if (restored.name != null && canRestore() && !draft.visible) {
+            draft.open()
+            draft.name = restored.name
+        }
+    }
+}
+
+private class ImportFormState(val name: String?)
 
 // A hint only: rewriting even one character could change a password, token or node name.
 // Bound the live check independently of the actual import limit for multi-MiB pasted configs.

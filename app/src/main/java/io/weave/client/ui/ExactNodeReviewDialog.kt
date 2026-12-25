@@ -1,5 +1,7 @@
 package io.weave.client.ui
 
+import androidx.compose.runtime.saveable.rememberSaveable
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -38,12 +40,12 @@ internal fun ExactNodeReviewDialog(close: () -> Unit) {
     var reading by remember { mutableStateOf(true) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
-    var query by remember { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf("") }
     var receipt by remember { mutableStateOf<TagReceipt?>(null) }
     var group by remember { mutableStateOf<List<ExactNodeReview.Origin>?>(null) }
     var details by remember { mutableStateOf<List<ExactNodeReview.Origin>?>(null) }
     var bindings by remember { mutableStateOf<ExactNodeBindings?>(null) }
-    var draft by remember { mutableStateOf("") }
+    var draft by rememberToolDraft { mutableStateOf("") }
     var draftEdited by remember { mutableStateOf(false) }
 
     suspend fun reload() {
@@ -113,15 +115,17 @@ internal fun ExactNodeReviewDialog(close: () -> Unit) {
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = 400.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 item {
                     Text("只给下列节点写标签，不改节点名称或连接。留空可移除标签。")
-                    OutlinedTextField(draft, {
-                        val next = it.take(65)
-                        if (next != draft) draftEdited = true
-                        draft = next
-                    }, modifier = Modifier.fillMaxWidth(),
-                        singleLine = true, label = { Text("本地标签") }, enabled = !busy,
-                        isError = valid.isFailure, supportingText = if (valid.isFailure) {
-                            { Text("标签限 32 字，可用字母、数字和常用分隔符。") }
-                        } else null)
+                    PrivateInput {
+                        OutlinedTextField(draft, {
+                            val next = it.take(65)
+                            if (next != draft) draftEdited = true
+                            draft = next
+                        }, modifier = Modifier.fillMaxWidth(),
+                            singleLine = true, label = { Text("本地标签") }, enabled = !busy,
+                            isError = valid.isFailure, supportingText = if (valid.isFailure) {
+                                { Text("标签限 32 字，可用字母、数字和常用分隔符。") }
+                            } else null)
+                    }
                 }
                 if (canClearMixed) item {
                     TextButton(enabled = !busy, onClick = { draftEdited = true }) { Text("清空全部标签") }
@@ -129,7 +133,7 @@ internal fun ExactNodeReviewDialog(close: () -> Unit) {
                 items(active) { origin ->
                     Column {
                         Text(origin.nodeLabel, translate = false, style = MaterialTheme.typography.titleSmall)
-                        Text(listOfNotNull(origin.sourceLabel, origin.identity?.label).joinToString(" · "),
+                        Text(listOfNotNull(subscriptionDisplayName(origin.sourceLabel), origin.identity?.label).joinToString(" · "),
                             translate = false, style = MaterialTheme.typography.bodySmall)
                     }
                 }
@@ -189,7 +193,7 @@ internal fun ExactBindingPreview(
             items(entries) { origin ->
                 Column {
                     Text(origin.nodeLabel, translate = false, style = MaterialTheme.typography.titleSmall)
-                    Text(origin.sourceLabel, translate = false, style = MaterialTheme.typography.bodySmall)
+                    Text(subscriptionDisplayName(origin.sourceLabel), translate = false, style = MaterialTheme.typography.bodySmall)
                     val flags = bindings?.forOrigin(origin)
                     val labels = buildList {
                         if (flags == null) add(stringResource(R.string.exact_bindings_unknown))

@@ -20,8 +20,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -44,6 +44,7 @@ import io.weave.client.R
 import io.weave.client.core.diagnostics.ConnectionDiagnosis
 import io.weave.client.core.diagnostics.DiagnosisStep
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
 /** Starts the connection from a tool that needs it. Null where there is nothing to start. */
@@ -67,23 +68,25 @@ internal data class DiagnosticsGlance(
     val recording: Boolean? = null,
     val latencyMs: Int? = null,
     val privacy: String? = null,
+    val connectionRevision: Long = 0L,
 )
+
+private class PathCheckStatus {
+    var result by mutableStateOf<ConnectionDiagnosis?>(null)
+    var failed by mutableStateOf(false)
+}
 
 /** This phone, the node and a website on one line; a tap on a stretch walks the whole line and colours it. */
 @Composable
 internal fun DiagnosisPathCard(
     connected: Boolean, check: suspend () -> ConnectionDiagnosis, onOpenDetails: () -> Unit, modifier: Modifier = Modifier,
+    connectionRevision: Long = 0L,
 ) {
-    val scope = rememberCoroutineScope()
+    // Retain only completed checks. A new tunnel invalidates the result even if we missed the disconnect.
+    val status = rememberToolDraft(connected, connectionRevision) { PathCheckStatus() }
+    val scope = key(status) { rememberCoroutineScope() }
     val connect = LocalConnectAction.current
-    var running by remember { mutableStateOf(false) }
-    var failed by remember { mutableStateOf(false) }
-    var result by remember { mutableStateOf<ConnectionDiagnosis?>(null) }
-    // An answer from one connection says nothing about the next.
-    LaunchedEffect(connected) {
-        result = null
-        failed = false
-    }
+    var running by remember(status) { mutableStateOf(false) }
     fun run() {
         if (running) return
         if (!connected) {
@@ -91,15 +94,18 @@ internal fun DiagnosisPathCard(
             return
         }
         running = true
-        failed = false
-        result = null
+        status.failed = false
+        status.result = null
         scope.launch {
             try {
-                result = check()
+                val answer = check()
+                ensureActive()
+                status.result = answer
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                failed = true
+                ensureActive()
+                status.failed = true
             } finally {
                 running = false
             }
@@ -110,7 +116,7 @@ internal fun DiagnosisPathCard(
         null, DiagnosisStep.State.SKIPPED -> quiet
         else -> weaveToneColor(stepTone(step))
     }
-    val answer = result
+    val answer = status.result
     WeaveToolSection(modifier.testTag("diagnosis-path")) {
         PathRow(Modifier.padding(top = 8.dp)) {
             PathStop(
@@ -124,7 +130,7 @@ internal fun DiagnosisPathCard(
             PathStop(Icons.Rounded.Public, stringResource(R.string.diag_target), Modifier.testTag("path-site"), tint = tint(answer?.target)) { onOpenDetails() }
         }
         val verdict = answer?.verdict
-        if (failed || verdict != null) Text(
+        if (status.failed || verdict != null) Text(
             stringResource(if (verdict == null) R.string.diag_error else diagnosisVerdict(verdict)),
             Modifier.fillMaxWidth().testTag("path-verdict").semantics { liveRegion = LiveRegionMode.Polite },
             translate = false, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium,

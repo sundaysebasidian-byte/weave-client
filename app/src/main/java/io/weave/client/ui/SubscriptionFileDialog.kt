@@ -34,11 +34,11 @@ internal fun SubscriptionFileDialog(
 ) {
     val exporting = selected.isNotEmpty()
     val scope = rememberCoroutineScope()
-    var password by remember { mutableStateOf("") }
-    var repeatPassword by remember { mutableStateOf("") }
-    var preview by remember { mutableStateOf<SubscriptionFiles.Preview?>(null) }
+    var password by rememberToolDraft { mutableStateOf("") }
+    var repeatPassword by rememberToolDraft { mutableStateOf("") }
+    var preview by rememberToolDraft { mutableStateOf<SubscriptionFiles.Preview?>(null) }
     var busy by remember { mutableStateOf(false) }
-    var picking by remember { mutableStateOf(false) }
+    var picking by rememberToolDraft { mutableStateOf(false) }
     var complete by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
 
@@ -81,13 +81,17 @@ internal fun SubscriptionFileDialog(
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("只传订阅和节点，不会覆盖已有订阅、分流或设置。")
                 if (!complete && candidate == null) {
-                    OutlinedTextField(password, { password = it.take(128) }, enabled = !busy && !picking, singleLine = true,
-                        label = { Text("至少 8 个字符") }, visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), modifier = Modifier.fillMaxWidth())
-                    if (exporting) OutlinedTextField(repeatPassword, { repeatPassword = it.take(128) },
-                        enabled = !busy && !picking, singleLine = true, label = { Text("再次输入（导出时）") },
-                        visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                        modifier = Modifier.fillMaxWidth())
+                    PrivateInput {
+                        OutlinedTextField(password, { password = it.take(128) }, enabled = !busy && !picking, singleLine = true,
+                            label = { Text("至少 8 个字符") }, visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), modifier = Modifier.fillMaxWidth())
+                    }
+                    if (exporting) PrivateInput {
+                        OutlinedTextField(repeatPassword, { repeatPassword = it.take(128) },
+                            enabled = !busy && !picking, singleLine = true, label = { Text("再次输入（导出时）") },
+                            visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                            modifier = Modifier.fillMaxWidth())
+                    }
                 }
                 if (candidate != null || exporting && !complete) {
                     Text("${localizeWeaveText("订阅", language)}: ${candidate?.subscriptions ?: selected.size}", translate = false)

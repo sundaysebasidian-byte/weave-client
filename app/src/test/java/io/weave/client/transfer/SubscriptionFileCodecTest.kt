@@ -1,5 +1,6 @@
 package io.weave.client.transfer
 
+import java.nio.ByteBuffer
 import java.util.Base64
 import org.junit.Assert.*
 import org.junit.Test
@@ -20,6 +21,42 @@ class SubscriptionFileCodecTest {
         assertEquals(listOf(big), decrypt(data))
         assertEquals(listOf(big), decrypt(data.trimEnd('=')))
         assertThrows(IllegalArgumentException::class.java) { decrypt(data.replaceRange(16382, 16384, "==")) }
+    }
+
+    @Test fun unnamedSubscriptionRoundTripsAndMatchesTheLegacyDefault() {
+        val empty = fixture.copy(name = "")
+        val encoded = SubscriptionFileCodec.encrypt(listOf(empty), password)
+        assertEquals(listOf(empty), SubscriptionFileCodec.decrypt(encoded, password))
+        assertThrows(IllegalArgumentException::class.java) {
+            SubscriptionFileCodec.encrypt(listOf(empty, fixture.copy(id = otherId, name = "未命名订阅")), password)
+        }
+    }
+
+    @Test fun unnamedExportsPassLegacyNameChecksBeforeTheNewDecoderRuns() {
+        val item = fixture.copy(name = "")
+        val file = SubscriptionFileCodec.encrypt(listOf(item), password)
+        val entry = BackupCodec.decrypt(file, password).getValue("sub-$id.json")
+        val packet = Base64.getDecoder().decode(entry.removeSurrounding("\""))
+        assertArrayEquals(LanTransferCodec.encode(listOf(item)), packet)
+        assertArrayEquals(LanTransferCodec.encode(listOf(item.copy(name = "未命名订阅"))), packet)
+
+        val input = ByteBuffer.wrap(packet)
+        assertEquals("WVLAN001", ByteArray(8).also { input.get(it) }.decodeToString())
+        assertEquals(1, input.int)
+        val nameBytes = input.int
+        assertTrue(nameBytes in 1..320)
+        val name = ByteArray(nameBytes).also { input.get(it) }.decodeToString()
+        assertTrue(name.isNotBlank() && name.length <= 80)
+        assertEquals("未命名订阅", name)
+        val received = listOf(item.copy(id = ""))
+        assertEquals(received, LanTransferCodec.decode(packet))
+
+        // Also accept the short-lived format with an empty WVLAN001 name field.
+        val emptyName = packet.copyOfRange(0, 12) + ByteArray(4) + packet.copyOfRange(input.position(), packet.size)
+        assertEquals(received, LanTransferCodec.decode(emptyName))
+        val text = Base64.getEncoder().encodeToString(emptyName)
+        val emptyFile = BackupCodec.encrypt(mapOf("sub-$id.json" to "\"${text}\""), password, iterations = 100000)
+        assertEquals(listOf(item), SubscriptionFileCodec.decrypt(emptyFile, password))
     }
 
     @Test fun sameNameLocalImportsAreDistinctById() {

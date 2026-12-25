@@ -104,6 +104,7 @@ internal fun WeaveStrands(
     onKnotTied: () -> Unit = {},
     /** Connected, but the node does not answer: the line parts and its far half is only dashes. */
     severed: Boolean = false,
+    offline: Boolean = false,
 ) {
     val scheme = MaterialTheme.colorScheme
     val live = weaveLiveTone()
@@ -118,7 +119,7 @@ internal fun WeaveStrands(
         animationSpec = if (stage == WeaveStage.IDLE) tween(900, easing = FastOutSlowInEasing) else tween(WEAVE_MS, easing = WeaveEasing),
         label = "weave-progress",
     )
-    val parted = severed && stage == WeaveStage.WOVEN
+    val parted = offline || (severed && stage == WeaveStage.WOVEN)
     val knotReady by remember(stage, parted) { derivedStateOf { stage == WeaveStage.WOVEN && !parted && progress.value > 0.98f } }
     val tension = animateFloatAsState(
         when (stage) {
@@ -348,7 +349,7 @@ internal fun WeaveStrands(
 
                     // Hairlines beside the stroke gather into it before the loop.
                     val amount = if (writing) reveal else 1f
-                    Companions.forEachIndexed { index, c ->
+                    if (!offline) Companions.forEachIndexed { index, c ->
                         sway.shift(TAU * 0.07f * t + c.phase)
                         companionPath.rewind()
                         var open = false
@@ -366,7 +367,14 @@ internal fun WeaveStrands(
                         drawPath(companionPath, companionBrushes[index], style = companionStroke)
                     }
 
-                    if (cut == 0f || drawn < POINTS) drawPath(outline(0, drawn - 1, 0f, drawn), ink) else {
+                    if (offline) {
+                        // The entire path is down. Keep the loop geometry, with no solid local half.
+                        var start = 0
+                        while (start < drawn - 1) {
+                            drawPath(outline(start, min(start + PART_DASH, drawn - 1), 0f, drawn), scheme.onSurfaceVariant)
+                            start += PART_DASH * 2 + 1
+                        }
+                    } else if (cut == 0f || drawn < POINTS) drawPath(outline(0, drawn - 1, 0f, drawn), ink) else {
                         val middle = (POINTS - 1) / 2
                         val space = (PART_POINTS * cut).roundToInt()
                         drawPath(outline(0, middle - space, 0f, drawn), ink)
@@ -378,7 +386,7 @@ internal fun WeaveStrands(
                         }
                     }
 
-                    val g = glow.value
+                    val g = if (offline) 0f else glow.value
                     val position = (t * 0.12f) % 1.5f - 0.25f
                     val total = if (g > 0.01f && !writing && position in -0.09f..1.09f) stroke.measure(drawn) else 0f
                     val centre = position * total

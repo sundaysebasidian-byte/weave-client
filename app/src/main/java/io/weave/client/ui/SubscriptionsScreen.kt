@@ -500,7 +500,7 @@ private fun RefreshStatus(
                         text = if (refreshState.total > 0) {
                             listOf(
                                 copy("正在刷新"),
-                                refreshState.currentName ?: copy("远程订阅"),
+                                refreshState.currentName?.let { subscriptionDisplayName(it) } ?: copy("远程订阅"),
                             ).joinToString(" ") + " · ${processed}/${refreshState.total}"
                         } else {
                             copy(refreshState.message ?: "正在刷新")

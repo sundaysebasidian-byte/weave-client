@@ -1,5 +1,7 @@
 package io.weave.client.ui
 
+import androidx.compose.runtime.saveable.rememberSaveable
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.*
@@ -76,16 +78,16 @@ internal typealias LocalRuleCommit = (List<LocalRouteRule>, List<LocalRouteRule>
 
 @Composable
 internal fun RuleWorkshop(initial: List<LocalRouteRule>, commit: LocalRuleCommit, close: () -> Unit) {
-    val base = remember { initial }
-    var edits by remember { mutableStateOf(listOf(base)) }
+    val base = rememberToolDraft { initial }
+    var edits by rememberToolDraft { mutableStateOf(listOf(base)) }
     val draft = edits.last()
     fun stage(rows: List<LocalRouteRule>) {
         if (draft != rows) edits = (edits + listOf(rows)).takeLast(40)
     }
-    var page by remember { mutableStateOf(RulePage.LIST) }
+    var page by rememberSaveable { mutableStateOf(RulePage.LIST) }
     // These are independent unsaved documents, not one value owned by whichever tab is visible.
     // Keep them in this dialog only; neither switching tabs nor entering text applies a rule.
-    val inputDrafts = remember { mutableStateMapOf<RulePage, String>() }
+    val inputDrafts = rememberToolDraft { mutableStateMapOf<RulePage, String>() }
     val inputPage = page
     val input = inputDrafts[inputPage].orEmpty()
     val updateInput: (String) -> Unit = { inputDrafts[inputPage] = it }
@@ -209,7 +211,7 @@ private fun RuleSummary(rule: LocalRouteRule) {
 
 @Composable
 private fun OrderedRule(rule: LocalRouteRule, index: Int, size: Int, replace: (LocalRouteRule, Int) -> Unit) {
-    var editing by remember { mutableStateOf(false) }
+    var editing by rememberSaveable { mutableStateOf(false) }
     LiquidGlassPanel(onClick = { editing = true }) {
         Column(Modifier.padding(12.dp)) {
             Text("#${index + 1}", style = MaterialTheme.typography.labelSmall, translate = false)
@@ -217,9 +219,9 @@ private fun OrderedRule(rule: LocalRouteRule, index: Int, size: Int, replace: (L
         }
     }
     if (!editing) return
-    var value by remember { mutableStateOf(rule.value) }
-    var position by remember { mutableStateOf((index + 1).toString()) }
-    var action by remember { mutableStateOf(rule.action) }
+    var value by rememberToolDraft { mutableStateOf(rule.value) }
+    var position by rememberSaveable { mutableStateOf((index + 1).toString()) }
+    var action by rememberSaveable { mutableStateOf(rule.action) }
     val valid = remember(value, action) {
         runCatching { LocalRouteRuleValidator.normalize(rule.copy(value = value, action = action)) }.getOrNull()
     }
@@ -229,7 +231,9 @@ private fun OrderedRule(rule: LocalRouteRule, index: Int, size: Int, replace: (L
         title = { Text(rule.type.label) },
         text = {
             Column {
-                OutlinedTextField(value, { value = it }, isError = valid == null, maxLines = 3)
+                PrivateInput {
+                    OutlinedTextField(value, { value = it }, isError = valid == null, maxLines = 3)
+                }
                 OutlinedTextField(position, { position = it }, isError = target == null,
                     label = { Text("# 1–$size", translate = false) }, singleLine = true)
                 if (rule.groupId == null) {
