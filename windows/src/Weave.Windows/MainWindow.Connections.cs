@@ -59,8 +59,8 @@ public sealed partial class MainWindow
             var list = new ListView { SelectionMode = ListViewSelectionMode.Single, MaxHeight = 370, MinWidth = 280,
                 HorizontalContentAlignment = HorizontalAlignment.Stretch };
             var refresh = new Button { Content = L.T("刷新") };
-            var connectionsTab = new Microsoft.UI.Xaml.Controls.Primitives.ToggleButton { Content = L.T("连接列表"), IsChecked = true };
-            var appsTab = new Microsoft.UI.Xaml.Controls.Primitives.ToggleButton { Content = L.T("应用流量") };
+            var connectionsTab = new RadioButton { Content = L.T("连接列表"), GroupName = "InspectorView", IsChecked = true };
+            var appsTab = new RadioButton { Content = L.T("应用流量"), GroupName = "InspectorView" };
             var tabs = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
             tabs.Children.Add(connectionsTab); tabs.Children.Add(appsTab);
             var appList = new ListView { SelectionMode = ListViewSelectionMode.None, MaxHeight = 270, MinWidth = 250,
@@ -107,15 +107,15 @@ public sealed partial class MainWindow
             }
             async Task SwitchAsync(bool toApps)
             {
-                connectionsTab.IsChecked = !toApps; appsTab.IsChecked = toApps;
+
                 if (toApps == showApps || busy) return;
                 showApps = toApps;
                 list.Visibility = closeOne.Visibility = showApps ? Visibility.Collapsed : Visibility.Visible;
                 appList.Visibility = showApps ? Visibility.Visible : Visibility.Collapsed;
                 await ReloadAsync();
             }
-            connectionsTab.Click += async (_, _) => await SwitchAsync(false);
-            appsTab.Click += async (_, _) => await SwitchAsync(true);
+            connectionsTab.Checked += async (_, _) => await SwitchAsync(false);
+            appsTab.Checked += async (_, _) => await SwitchAsync(true);
             list.SelectionChanged += (_, _) => closeOne.IsEnabled = !busy && list.SelectedItem is ListViewItem { Tag: Guid };
             refresh.Click += async (_, _) => await ReloadAsync();
             closeOne.Click += async (_, _) => { if (list.SelectedItem is ListViewItem { Tag: Guid id }) await ReloadAsync(id); };
