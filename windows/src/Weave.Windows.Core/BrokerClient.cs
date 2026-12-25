@@ -91,8 +91,8 @@ public sealed class BrokerClient : IAsyncDisposable
     }
 
     private volatile bool _connectionInspector;
-    private bool _connectionTotals;
-    public async Task<ConnectionSnapshot> ListConnectionsAsync(CancellationToken token)
+    private bool _connectionTotals, _connectionApps;
+    public async Task<ConnectionSnapshot> ListConnectionsAsync(CancellationToken token, bool includeApps = false)
     {
         if (!_connectionInspector)
         {
@@ -100,17 +100,19 @@ public sealed class BrokerClient : IAsyncDisposable
             if (caps.Ready != true || caps.Addresses?.Contains("connection-inspector-v1", StringComparer.Ordinal) != true)
                 throw new IOException(L.T("当前服务不支持连接列表，请更新 Windows 服务"));
             _connectionTotals = caps.Addresses.Contains("engine-byte-totals-v1", StringComparer.Ordinal);
+            _connectionApps = caps.Addresses.Contains("active-app-bytes-v1", StringComparer.Ordinal);
             _connectionInspector = true;
         }
-        var reply = await RequestAsync(id => new BrokerConnections(id, _connectionTotals ? true : null), token).ConfigureAwait(false);
+        var reply = await RequestAsync(id => new BrokerConnections(id, _connectionTotals ? true : null, includeApps && _connectionApps ? true : null), token).ConfigureAwait(false);
         var snapshot = reply.Connections;
-        if (snapshot is null || !IsValidConnectionSnapshot(snapshot)) throw InvalidReply();
+        if (snapshot is null || (!(includeApps && _connectionApps) && snapshot.Apps is not null) || !IsValidConnectionSnapshot(snapshot)) throw InvalidReply();
         return snapshot;
     }
 
     internal static bool IsValidConnectionSnapshot(ConnectionSnapshot snapshot) =>
         snapshot is { Total: >= 0, Rows.Length: <= MihomoController.ConnectionRows } &&
         snapshot.Totals is null or { Download: >= 0, Upload: >= 0 } &&
+        (snapshot.Apps is null || snapshot.Apps.IsValid(snapshot.Rows.Length)) &&
         snapshot.Rows.Length <= snapshot.Total && snapshot.Rows.All(r => r is not null && r.Id != Guid.Empty &&
             r.Host is { Length: <= 253 } && r.Network is "" or "TCP" or "UDP" && r.Rule is { Length: <= 48 } &&
             r.Download >= 0 && r.Upload >= 0);

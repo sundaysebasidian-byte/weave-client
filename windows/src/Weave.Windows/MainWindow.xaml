@@ -378,7 +378,7 @@
                                     <TextBox x:Name="NodeSearchBox" Grid.Column="1" Width="150" MinHeight="32" CornerRadius="16" Padding="14,5" PlaceholderText="{Binding SearchNodes, Source={StaticResource UiText}}" TextChanged="NodeSearchBox_TextChanged" AutomationProperties.Name="{Binding SearchNodes, Source={StaticResource UiText}}"/>
                                     <Button x:Name="TestNodesButton" Grid.Column="2" Style="{StaticResource IconButton}" Click="TestNodes_Click" ToolTipService.ToolTip="{Binding TestNodes, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding TestNodes, Source={StaticResource UiText}}"><FontIcon Glyph="&#xE945;" FontSize="14"/></Button>
                                     <Button x:Name="NodeQualityReportButton" Grid.Column="3" IsEnabled="False" Style="{StaticResource IconButton}" Click="ShowNodeQualityReport_Click" ToolTipService.ToolTip="节点质量 / Node quality" AutomationProperties.Name="节点质量 / Node quality"><FontIcon Glyph="&#xE9D9;" FontSize="14"/></Button>
-                                    <Button Grid.Column="4" Style="{StaticResource IconButton}" Click="StopDiagnostics_Click" ToolTipService.ToolTip="{Binding Stop, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding Stop, Source={StaticResource UiText}}"><FontIcon Glyph="&#xE71A;" FontSize="13"/></Button>
+                                    <Button x:Name="StopNodeTestButton" Grid.Column="4" IsEnabled="False" Style="{StaticResource IconButton}" Click="StopNodeTest_Click" ToolTipService.ToolTip="{Binding Stop, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding Stop, Source={StaticResource UiText}}"><FontIcon Glyph="&#xE71A;" FontSize="13"/></Button>
                                 </Grid>
                                 <Grid Grid.Row="1" Padding="14,0" ColumnSpacing="12" Height="24">
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="36"/><ColumnDefinition Width="*"/><ColumnDefinition Width="96"/><ColumnDefinition Width="84"/><ColumnDefinition Width="104"/></Grid.ColumnDefinitions>
@@ -560,8 +560,8 @@
                                 <Button Grid.Column="1" Style="{StaticResource InfoButton}" Content="&#xE946;" VerticalAlignment="Center" ToolTipService.ToolTip="{Binding CheckYourExitIPAndPopularWebsites, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding CheckYourExitIPAndPopularWebsites, Source={StaticResource UiText}}"/>
                             </Grid>
                             <local:FlowPanel>
-                                <Button Style="{StaticResource SmallPillButton}" Click="RunDiagnostics_Click"><TextBlock Style="{StaticResource ButtonLabel}" Text="{Binding RunTests, Source={StaticResource UiText}}"/></Button>
-                                <Button Content="{Binding Stop, Source={StaticResource UiText}}" Click="StopDiagnostics_Click"/>
+                                <Button x:Name="RunDiagnosticsButton" Style="{StaticResource SmallPillButton}" Click="RunDiagnostics_Click"><TextBlock Style="{StaticResource ButtonLabel}" Text="{Binding RunTests, Source={StaticResource UiText}}"/></Button>
+                                <Button x:Name="StopDiagnosticsButton" IsEnabled="False" Content="{Binding Stop, Source={StaticResource UiText}}" Click="StopDiagnostics_Click"/>
                                 <Button AutomationProperties.AutomationId="CheckWindowsProxy" Content="{Binding CheckWindowsProxy, Source={StaticResource UiText}}" Click="CheckWindowsProxy_Click"/>
                                 <Button Content="{Binding PreviewSafeSummary, Source={StaticResource UiText}}" Click="PreviewDiagnostics_Click"/>
                             </local:FlowPanel>

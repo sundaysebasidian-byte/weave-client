@@ -18,7 +18,8 @@ public sealed partial class MainWindow : Window
     private bool _closed;
     private bool _shuttingDown;
     private bool _shutdownComplete;
-    private CancellationTokenSource? _probeCancellation;
+    private CancellationTokenSource? _nodeProbeCancellation;
+    private CancellationTokenSource? _diagnosticsCancellation;
     private CancellationTokenSource? _operationCancellation;
     private CancellationTokenSource? _connectCancellation;
     private CancellationTokenSource? _networkCancellation;
@@ -39,7 +40,8 @@ public sealed partial class MainWindow : Window
     private ConnectionEndpoint? _observedBundle;
     private long _observedRevision;
     private bool _observedConnected;
-    private bool _diagnosticsStale;
+    private bool _diagnosticsHistorical;
+    private DiagnosticRunState _diagnosticRunState;
     private DateTimeOffset? _diagnosticsMeasuredAt;
     private readonly string _themePath = Path.Combine(AppPaths.DataRoot, "appearance.txt");
     // Ctrl+1..6 follow the sidebar order, not the page numbers.
@@ -125,7 +127,7 @@ public sealed partial class MainWindow : Window
         {
             if (_shutdownComplete) return;
             args.Cancel = true;
-            if (_closeToTray && _tray?.Available == true && !_shuttingDown) { _hiddenToTray = true; StopSampling(); Knot.StopWeaving(); AppWindow.Hide(); return; }
+            if (_closeToTray && _tray?.Available == true && !_shuttingDown) { _hiddenToTray = true; StopSampling(); SyncDashboardTelemetry(); Knot.StopWeaving(); AppWindow.Hide(); return; }
             await ShutdownAsync(closeWindow: true);
         };
         // Minimising pauses sampling; restoring (which activates the window) resumes it.
@@ -434,9 +436,9 @@ public sealed partial class MainWindow : Window
             _observedConnected != _model.IsConnected)
         {
             ClearQualityReport();
-            _probeCancellation?.Cancel();
+            CancelActiveProbe();
             _activePrivacyDialog?.Hide();
-            if (DiagnosticResults.ItemsSource is not null) _diagnosticsStale = true;
+            if (DiagnosticResults.ItemsSource is not null) _diagnosticsHistorical = true;
             if (SubscriptionNodesList.ItemsSource is NodeRow[] rows && rows.Any(row => row.Tested))
             {
                 ShowNodes((SubscriptionComboBox.SelectedItem as SubscriptionRecord)?.Nodes);
@@ -446,7 +448,8 @@ public sealed partial class MainWindow : Window
             _observedRevision = _model.NetworkRevision;
             _observedConnected = _model.IsConnected;
         }
-        DiagnosticEvidenceText.Text = _diagnosticsStale ? L.T("历史结果：网络或节点已变化，请重新检测") :
+        DiagnosticEvidenceText.Text = _diagnosticsHistorical ? L.T("历史结果：网络或节点已变化，请重新检测") :
+            _diagnosticRunState == DiagnosticRunState.Incomplete ? L.T("检测未完成") :
             _diagnosticsMeasuredAt is { } measured ? L.T("检测时间") + " · " + measured.ToString("g", L.Language == "en" ? System.Globalization.CultureInfo.GetCultureInfo("en-US") : System.Globalization.CultureInfo.GetCultureInfo("zh-CN")) : "";
         var connecting = _connectCancellation is not null;
         ConnectButton.Content = connecting ? L.T("取消连接") : _model.IsConnected ? L.T("断开连接") : L.T("连接");
@@ -496,7 +499,7 @@ public sealed partial class MainWindow : Window
     {
         if (_connectCancellation is { } connection) connection.Cancel();
         else if (_operationCancellation is { } operation) operation.Cancel();
-        else if (_probeCancellation is { } probe) probe.Cancel();
+        else if (_diagnosticsCancellation is not null || _nodeProbeCancellation is not null) CancelActiveProbe();
         else if (_page == "1" && _importOpen) SetImportOpen(false);
         else if (!string.IsNullOrEmpty(MessageText.Text)) MessageText.Text = "";
         else return;
@@ -510,6 +513,7 @@ public sealed partial class MainWindow : Window
 
     private void UpdateSampling()
     {
+        SyncDashboardTelemetry();
         var wanted = !_closed && !_hiddenToTray && _model.IsConnected && !IsMinimized();
         if (wanted && _samplingCancellation is null) { _idleTrafficSamples = 0; StartSampling(2); }
         else if (!wanted && _samplingCancellation is not null) StopSampling();
@@ -682,17 +686,20 @@ public sealed partial class MainWindow : Window
 
     private async void RunDiagnostics_Click(object sender, RoutedEventArgs e)
     {
+        if (_nodeProbeCancellation is not null || _diagnosticsCancellation is not null) return;
         if (DiagnosticConsent.IsChecked != true) { MessageText.Text = L.T("请先允许本次检测访问测试网站"); return; }
         if (!_model.IsConnected || _model.ActiveConnection is not { } bundle) { MessageText.Text = L.T("请先连接代理"); return; }
         await RunActionAsync(async () =>
         {
             using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
             cancellation.CancelAfter(TimeSpan.FromSeconds(45));
-            _probeCancellation = cancellation;
+            _diagnosticsCancellation = cancellation;
+            UpdateProbeControls();
             var revision = _model.NetworkRevision;
             var rows = new DiagnosticResultList();
             DiagnosticResults.ItemsSource = rows;
-            _diagnosticsStale = true;
+            _diagnosticsHistorical = false;
+            _diagnosticRunState = DiagnosticRunState.Running;
             _diagnosticsMeasuredAt = null;
             DiagnosticEvidenceText.Text = "";
             var acceptingProgress = true;
@@ -709,22 +716,48 @@ public sealed partial class MainWindow : Window
                 cancellation.Token.ThrowIfCancellationRequested();
                 if (!EvidenceStillCurrent(bundle, revision)) return;
                 foreach (var result in results) rows.Record(result);
-                _diagnosticsStale = false;
+                _diagnosticRunState = DiagnosticRunState.Completed;
                 _diagnosticsMeasuredAt = DateTimeOffset.Now;
                 DiagnosticProgress.Text = NetworkDiagnostics.CompletionText(results);
             }
             catch (OperationCanceledException)
             {
-                _diagnosticsStale = true;
                 DiagnosticProgress.Text = L.T("检测已停止，未完成项不作结论");
                 MessageText.Text = L.T("检测已停止，未完成项不作结论");
             }
-            finally { acceptingProgress = false; _probeCancellation = null; DiagnosticConsent.IsChecked = false; }
+            finally
+            {
+                acceptingProgress = false;
+                if (_diagnosticRunState == DiagnosticRunState.Running) _diagnosticRunState = DiagnosticRunState.Incomplete;
+                if (!_closed && !EvidenceStillCurrent(bundle, revision)) _diagnosticsHistorical = true;
+                _diagnosticsCancellation = null;
+                DiagnosticConsent.IsChecked = false;
+                UpdateProbeControls();
+            }
         });
     }
     private bool EvidenceStillCurrent(ConnectionEndpoint bundle, long revision) => !_closed && _model.IsConnected &&
         ReferenceEquals(bundle, _model.ActiveConnection) && revision == _model.NetworkRevision;
-    private void StopDiagnostics_Click(object sender, RoutedEventArgs e) => _probeCancellation?.Cancel();
+    private void UpdateProbeControls()
+    {
+        // A page's Stop belongs to its own operation; Escape and network changes
+        // deliberately cancel whichever operation is active.
+        var idle = _diagnosticsCancellation is null && _nodeProbeCancellation is null;
+        RunDiagnosticsButton.IsEnabled = idle;
+        TestNodesButton.IsEnabled = idle;
+        StopDiagnosticsButton.IsEnabled = _diagnosticsCancellation is { IsCancellationRequested: false };
+        StopNodeTestButton.IsEnabled = _nodeProbeCancellation is { IsCancellationRequested: false };
+    }
+
+    private void CancelProbe(CancellationTokenSource? running)
+    {
+        running?.Cancel();
+        UpdateProbeControls();
+    }
+
+    private void CancelActiveProbe() => CancelProbe(_diagnosticsCancellation ?? _nodeProbeCancellation);
+    private void StopDiagnostics_Click(object sender, RoutedEventArgs e) => CancelProbe(_diagnosticsCancellation);
+    private void StopNodeTest_Click(object sender, RoutedEventArgs e) => CancelProbe(_nodeProbeCancellation);
 
     private sealed record Preferences(string? SubscriptionId, string? NodeId, int Mode, int Dns, bool Ipv6, bool Stun, string CustomDns,
         bool Tun = true, bool ChinaDirect = true, bool Chain = false, string? ChainSubscriptionId = null, string? ChainNodeId = null, string DomainRules = "");
@@ -782,6 +815,7 @@ public sealed partial class MainWindow : Window
         Knot.StopRenderingForShutdown();
         SavePreferences();
         _closed = true;
+        StopUptimeTimer();
         System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged -= NetworkAddressChanged;
         _networkCancellation?.Cancel();
         _tray?.Dispose();

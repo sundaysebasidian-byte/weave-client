@@ -207,6 +207,24 @@ public sealed class BrokerClientTests
         Assert.False(BrokerClient.IsValidConnectionSnapshot(new(1, [new(Guid.NewGuid(), host!, network!, rule!, 0, 0)])));
     }
 
+    [Theory]
+    [InlineData(false,false)]
+    [InlineData(false,true)]
+    [InlineData(true,false)]
+    [InlineData(true,true)]
+    public async Task AppViewRequiresExplicitRequestAndCompatibleService(bool offered,bool requested)
+    {
+        await using var pair=await Pair.CreateAsync();
+        var listing=pair.Client.ListConnectionsAsync(pair.Token,requested);
+        var status=Assert.IsType<BrokerStatus>(await pair.ReadAsync());
+        await pair.ReplyAsync(new(status.Id,Ready:true,Addresses:offered?["connection-inspector-v1","active-app-bytes-v1"]:["connection-inspector-v1"]));
+        var request=Assert.IsType<BrokerConnections>(await pair.ReadAsync());
+        Assert.Equal<bool?>(offered && requested?true:null,request.IncludeApps);
+        Assert.Null(request.IncludeTotals);
+        await pair.ReplyAsync(new(request.Id,Connections:new(0,[],null,offered && requested?new([],0,0):null)));
+        Assert.Equal(offered && requested,(await listing).Apps is not null);
+    }
+
     private static BrokerProfile Profile() => new([], [], null, null,
         new(RoutingMode.Direct, false, false, false, DnsProfile.Privacy, null, "", null, null));
 
