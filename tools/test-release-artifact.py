@@ -1,4 +1,4 @@
-import importlib.util,unittest
+import importlib.util,re,unittest
 from pathlib import Path
 spec=importlib.util.spec_from_file_location('releasecheck',Path(__file__).with_name('verify-android-artifact.py'));check=importlib.util.module_from_spec(spec);spec.loader.exec_module(check)
 class ReleaseArtifactPolicyTest(unittest.TestCase):
@@ -37,6 +37,12 @@ class ReleaseArtifactPolicyTest(unittest.TestCase):
         self.assertEqual([], check.violations(next_apk, 'candidate', '0.4.0-rc1', 107,
                                                expected_application_id=check.NEXT_APP_ID))
 
+    def test_manifest_asks_only_for_reviewed_permissions(self):
+        # Catch a new permission in review, not after the release has been merged and signed.
+        manifest=(Path(__file__).parents[1]/'app/src/main/AndroidManifest.xml').read_text(encoding='utf-8')
+        asked=set(re.findall(r'<uses-permission[^>]*android:name="([^"]+)"',manifest))
+        self.assertTrue(asked)
+        self.assertEqual(set(),asked-check.ALLOWED_PERMISSIONS-check.NEXT_ONLY_PERMISSIONS)
     def test_lock_rejects_missing_duplicate_and_malformed_entries(self):
         key = 'libclash.arm64-v8a.sha256'
         digest = 'a' * 64

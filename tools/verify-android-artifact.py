@@ -20,6 +20,8 @@ NEXT_ONLY_PERMISSIONS = {
     # Hotspot sharing: Weave holds the helper's network, and Shizuku asks for its own permission.
     'android.permission.CHANGE_NETWORK_STATE',
     'moe.shizuku.manager.permission.API_V23',
+    # The optional app lock asks the system to check a biometric or the screen lock.
+    'android.permission.USE_BIOMETRIC',
 }
 
 def locked_value(lock, key, pattern):
