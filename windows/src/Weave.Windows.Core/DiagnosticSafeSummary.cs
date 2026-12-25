@@ -2,15 +2,21 @@ using System.Text;
 
 namespace Weave.Windows.Core;
 
+public enum DiagnosticRunState { NotRun, Running, Incomplete, Completed }
+
 /// <summary>Only typed, allowlisted evidence is exported. Never copy raw Result or error text.</summary>
 public static class DiagnosticSafeSummary
 {
-    public static string Build(IEnumerable<ProbeResult> evidence, bool historical)
+    public static string Build(IEnumerable<ProbeResult> evidence, bool historical) => Build(evidence, historical, null);
+
+    // A new network path invalidates prior results. A stopped test can still belong to the current path.
+    public static string Build(IEnumerable<ProbeResult> evidence, bool historical, DiagnosticRunState? runState)
     {
         var rows = evidence.Take(64).Where(row => !row.Pending).ToArray();
         var text = new StringBuilder("Weave Windows · diagnostic summary v1\n")
-            .Append("historical=").Append(historical).AppendLine()
-            .AppendLine("probe_path=shared_local_proxy; independent_system_ipv4_ipv6_test=False");
+            .Append("historical=").Append(historical).AppendLine();
+        if (runState is { } state) text.Append("run_state=").Append(state).AppendLine();
+        text.AppendLine("probe_path=shared_local_proxy; independent_system_ipv4_ipv6_test=False");
         foreach (var (name, ipv6) in new[] { ("代理出口 IPv4", false), ("代理出口 IPv6", true) })
         {
             var row = rows.FirstOrDefault(item => item.Name == name);

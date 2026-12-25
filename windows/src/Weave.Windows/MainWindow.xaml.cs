@@ -40,7 +40,8 @@ public sealed partial class MainWindow : Window
     private ConnectionEndpoint? _observedBundle;
     private long _observedRevision;
     private bool _observedConnected;
-    private bool _diagnosticsStale;
+    private bool _diagnosticsHistorical;
+    private DiagnosticRunState _diagnosticRunState;
     private DateTimeOffset? _diagnosticsMeasuredAt;
     private readonly string _themePath = Path.Combine(AppPaths.DataRoot, "appearance.txt");
     // Ctrl+1..6 follow the sidebar order, not the page numbers.
@@ -437,7 +438,7 @@ public sealed partial class MainWindow : Window
             ClearQualityReport();
             CancelActiveProbe();
             _activePrivacyDialog?.Hide();
-            if (DiagnosticResults.ItemsSource is not null) _diagnosticsStale = true;
+            if (DiagnosticResults.ItemsSource is not null) _diagnosticsHistorical = true;
             if (SubscriptionNodesList.ItemsSource is NodeRow[] rows && rows.Any(row => row.Tested))
             {
                 ShowNodes((SubscriptionComboBox.SelectedItem as SubscriptionRecord)?.Nodes);
@@ -447,7 +448,8 @@ public sealed partial class MainWindow : Window
             _observedRevision = _model.NetworkRevision;
             _observedConnected = _model.IsConnected;
         }
-        DiagnosticEvidenceText.Text = _diagnosticsStale ? L.T("历史结果：网络或节点已变化，请重新检测") :
+        DiagnosticEvidenceText.Text = _diagnosticsHistorical ? L.T("历史结果：网络或节点已变化，请重新检测") :
+            _diagnosticRunState == DiagnosticRunState.Incomplete ? L.T("检测未完成") :
             _diagnosticsMeasuredAt is { } measured ? L.T("检测时间") + " · " + measured.ToString("g", L.Language == "en" ? System.Globalization.CultureInfo.GetCultureInfo("en-US") : System.Globalization.CultureInfo.GetCultureInfo("zh-CN")) : "";
         var connecting = _connectCancellation is not null;
         ConnectButton.Content = connecting ? L.T("取消连接") : _model.IsConnected ? L.T("断开连接") : L.T("连接");
@@ -695,7 +697,8 @@ public sealed partial class MainWindow : Window
             var revision = _model.NetworkRevision;
             var rows = new DiagnosticResultList();
             DiagnosticResults.ItemsSource = rows;
-            _diagnosticsStale = true;
+            _diagnosticsHistorical = false;
+            _diagnosticRunState = DiagnosticRunState.Running;
             _diagnosticsMeasuredAt = null;
             DiagnosticEvidenceText.Text = "";
             var acceptingProgress = true;
@@ -712,19 +715,20 @@ public sealed partial class MainWindow : Window
                 cancellation.Token.ThrowIfCancellationRequested();
                 if (!EvidenceStillCurrent(bundle, revision)) return;
                 foreach (var result in results) rows.Record(result);
-                _diagnosticsStale = false;
+                _diagnosticRunState = DiagnosticRunState.Completed;
                 _diagnosticsMeasuredAt = DateTimeOffset.Now;
                 DiagnosticProgress.Text = NetworkDiagnostics.CompletionText(results);
             }
             catch (OperationCanceledException)
             {
-                _diagnosticsStale = true;
                 DiagnosticProgress.Text = L.T("检测已停止，未完成项不作结论");
                 MessageText.Text = L.T("检测已停止，未完成项不作结论");
             }
             finally
             {
                 acceptingProgress = false;
+                if (_diagnosticRunState == DiagnosticRunState.Running) _diagnosticRunState = DiagnosticRunState.Incomplete;
+                if (!_closed && !EvidenceStillCurrent(bundle, revision)) _diagnosticsHistorical = true;
                 _diagnosticsCancellation = null;
                 DiagnosticConsent.IsChecked = false;
                 UpdateProbeControls();

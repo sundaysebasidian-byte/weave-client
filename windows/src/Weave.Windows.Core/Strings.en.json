@@ -50,6 +50,7 @@
   "代理出口 IPv6": "Proxy exit IPv6",
   "检测时间": "Measured at",
   "网络已变化，请重新测速": "Network changed. Run the node test again.",
+  "检测未完成": "Incomplete test",
   "历史结果：网络或节点已变化，请重新检测": "Historical results: network or node changed. Run a new test.",
   "本次检测已完成；可达不代表解锁或无泄漏": "Tests completed. Reachability does not prove unlocking or absence of leaks.",
   "检测已停止，未完成项不作结论": "Test stopped. Unfinished checks have no conclusion.",

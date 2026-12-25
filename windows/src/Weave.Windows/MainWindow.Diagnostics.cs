@@ -64,7 +64,7 @@ public sealed partial class MainWindow
         try
         {
             var summary = DiagnosticSafeSummary.Build(
-                DiagnosticResults.ItemsSource as IEnumerable<ProbeResult> ?? Array.Empty<ProbeResult>(), _diagnosticsStale);
+                DiagnosticResults.ItemsSource as IEnumerable<ProbeResult> ?? Array.Empty<ProbeResult>(), _diagnosticsHistorical, _diagnosticRunState);
             var content = new StackPanel { Spacing = 14 };
             content.Children.Add(new TextBlock { Text = L.T("仅包含检测状态与耗时，不含 IP、订阅或节点信息。复制后，其他应用可能读取剪贴板。"), TextWrapping = TextWrapping.Wrap });
             content.Children.Add(new TextBlock { Text = summary, TextWrapping = TextWrapping.Wrap,
