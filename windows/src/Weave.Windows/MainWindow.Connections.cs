@@ -59,11 +59,18 @@ public sealed partial class MainWindow
             var list = new ListView { SelectionMode = ListViewSelectionMode.Single, MaxHeight = 370, MinWidth = 280,
                 HorizontalContentAlignment = HorizontalAlignment.Stretch };
             var refresh = new Button { Content = L.T("刷新") };
+            var connectionsTab = new Microsoft.UI.Xaml.Controls.Primitives.ToggleButton { Content = L.T("连接列表"), IsChecked = true };
+            var appsTab = new Microsoft.UI.Xaml.Controls.Primitives.ToggleButton { Content = L.T("应用流量") };
+            var tabs = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+            tabs.Children.Add(connectionsTab); tabs.Children.Add(appsTab);
+            var appList = new ListView { SelectionMode = ListViewSelectionMode.None, MaxHeight = 270, MinWidth = 250,
+                HorizontalContentAlignment = HorizontalAlignment.Stretch, Visibility = Visibility.Collapsed };
+            var showApps = false;
             var closeOne = new Button { Content = L.T("结束选中连接"), IsEnabled = false };
             var controls = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
             controls.Children.Add(refresh); controls.Children.Add(closeOne);
             var body = new StackPanel { Spacing = 12 };
-            body.Children.Add(controls); body.Children.Add(status); body.Children.Add(list);
+            body.Children.Add(tabs); body.Children.Add(controls); body.Children.Add(status); body.Children.Add(list); body.Children.Add(appList);
             var dialog = new ContentDialog { Title = L.T("活动连接"), XamlRoot = RootGrid.XamlRoot,
                 RequestedTheme = RootGrid.ActualTheme, Content = body, CloseButtonText = L.T("关闭面板"),
                 DefaultButton = ContentDialogButton.Close };
@@ -73,13 +80,14 @@ public sealed partial class MainWindow
             {
                 if (busy || token.IsCancellationRequested) return;
                 busy = true;
-                closeOne.IsEnabled = refresh.IsEnabled = false;
-                list.Items.Clear(); status.Text = L.T("正在读取连接…");
+                connectionsTab.IsEnabled = appsTab.IsEnabled = closeOne.IsEnabled = refresh.IsEnabled = false;
+                appList.Items.Clear(); list.Items.Clear(); status.Text = L.T("正在读取连接…");
                 try
                 {
                     if (endId.HasValue) await _model.CloseConnectionAsync(session, endId.Value, token);
-                    var snapshot = await _model.ListConnectionsAsync(session, token);
+                    var snapshot = await _model.ListConnectionsAsync(session, token, showApps);
                     if (token.IsCancellationRequested) return;
+                    if (showApps) { status.Text = ShowObservedAppTraffic(snapshot, appList); return; }
                     foreach (var row in snapshot.Rows)
                     {
                         var details = new StackPanel { Spacing = 2 };
@@ -95,8 +103,19 @@ public sealed partial class MainWindow
                 catch (Exception error) when (error is IOException or InvalidDataException or InvalidOperationException or HttpRequestException or
                     OperationCanceledException or System.Text.Json.JsonException)
                 { if (!token.IsCancellationRequested) status.Text = L.T("无法读取连接。请确认仍已连接，并使用与客户端配套的服务。"); }
-                finally { busy = false; if (!token.IsCancellationRequested) refresh.IsEnabled = true; }
+                finally { busy = false; if (!token.IsCancellationRequested) connectionsTab.IsEnabled = appsTab.IsEnabled = refresh.IsEnabled = true; }
             }
+            async Task SwitchAsync(bool toApps)
+            {
+                connectionsTab.IsChecked = !toApps; appsTab.IsChecked = toApps;
+                if (toApps == showApps || busy) return;
+                showApps = toApps;
+                list.Visibility = closeOne.Visibility = showApps ? Visibility.Collapsed : Visibility.Visible;
+                appList.Visibility = showApps ? Visibility.Visible : Visibility.Collapsed;
+                await ReloadAsync();
+            }
+            connectionsTab.Click += async (_, _) => await SwitchAsync(false);
+            appsTab.Click += async (_, _) => await SwitchAsync(true);
             list.SelectionChanged += (_, _) => closeOne.IsEnabled = !busy && list.SelectedItem is ListViewItem { Tag: Guid };
             refresh.Click += async (_, _) => await ReloadAsync();
             closeOne.Click += async (_, _) => { if (list.SelectedItem is ListViewItem { Tag: Guid id }) await ReloadAsync(id); };
@@ -108,6 +127,27 @@ public sealed partial class MainWindow
         { if (!_closed) MessageText.Text = L.T("请先关闭当前面板，再查看连接"); }
         finally { life.Cancel(); _connectionsOpen = false; }
 
+    }
+
+    private static string ShowObservedAppTraffic(ConnectionSnapshot snapshot, ListView list)
+    {
+        if (snapshot.Apps is not { } sample) return L.T("此快照没有应用统计；旧版服务不支持此功能。");
+        var total = sample.ProxyApps.Sum(x => (decimal)x.Download + x.Upload);
+        foreach (var app in sample.ProxyApps)
+        {
+            var name = app.Name ?? L.T("未识别应用");
+            var part = total == 0 ? 0 : (double)(((decimal)app.Download + app.Upload) * 100 / total);
+            var tile = new StackPanel { Spacing = 3 };
+            tile.Children.Add(new TextBlock { Text = name, TextTrimming = TextTrimming.CharacterEllipsis });
+            tile.Children.Add(new TextBlock { Text = L.F($"下载 {FormatCounter(app.Download)}，上传 {FormatCounter(app.Upload)}，{app.Connections} 个连接"),
+                TextWrapping = TextWrapping.Wrap, Opacity = 0.82 });
+            var bar = new ProgressBar { Minimum = 0, Maximum = 100, Value = part, Height = 3, Margin = new Thickness(0, 2, 0, 4) };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(bar, L.F($"占本次可见代理流量 {Math.Round(part)}%"));
+            tile.Children.Add(bar); list.Items.Add(new ListViewItem { Content = tile, HorizontalContentAlignment = HorizontalAlignment.Stretch });
+        }
+        return L.T("只统计刷新时仍打开的代理连接，按已传字节排序；不是历史用量。") + "\n" +
+            L.F($"本次观察 {snapshot.Rows.Length}/{snapshot.Total} 个连接；排除直连 {sample.Direct} 个、未分类 {sample.Unclassified} 个。") +
+            (sample.ProxyApps.Length == 0 ? "\n" + L.T("当前没有观察到可计量的代理连接。") : "");
     }
 
     private static string FormatInspectorSummary(ConnectionSnapshot snapshot)

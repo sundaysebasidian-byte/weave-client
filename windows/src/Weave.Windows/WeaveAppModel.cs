@@ -423,14 +423,14 @@ internal sealed class WeaveAppModel : IAsyncDisposable
         return await core.ReadTrafficAsync(token).ConfigureAwait(false);
     }
 
-    public async Task<ConnectionSnapshot> ListConnectionsAsync(ConnectionEndpoint expected, CancellationToken token)
+    public async Task<ConnectionSnapshot> ListConnectionsAsync(ConnectionEndpoint expected, CancellationToken token, bool includeApps = false)
     {
         var broker = _broker;
         var process = _process;
         if (!ReferenceEquals(expected, ActiveConnection) || !IsConnected || (broker is null && process is null))
             throw new IOException(L.T("当前连接已失效，请重新连接"));
-        var snapshot = broker is null ? await process!.ListConnectionsAsync(token).ConfigureAwait(false)
-            : await broker.ListConnectionsAsync(token).ConfigureAwait(false);
+        var snapshot = broker is null ? await process!.ListConnectionsAsync(token, includeApps).ConfigureAwait(false)
+            : await broker.ListConnectionsAsync(token, includeApps).ConfigureAwait(false);
         if (!ReferenceEquals(expected, ActiveConnection)) throw new IOException(L.T("当前连接已失效，请重新连接"));
         return snapshot;
     }

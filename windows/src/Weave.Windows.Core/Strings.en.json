@@ -502,5 +502,14 @@
   "无法确认这组手动代理设置是否指向本次 Weave 入口。": "These manual proxy settings could not be matched to this Weave session.",
   "Windows 启用了自动检测或代理脚本，可能选择不同入口。": "Windows auto-detection or a proxy script is enabled and may select a different route.",
   "这只是本地设置快照，没有访问网站。浏览器策略、扩展和绕过规则仍可能改变实际路径。": "This is a local settings snapshot. No website was contacted. Browser policy, extensions and bypass rules can still change the route.",
-  "撤销刷新": "Undo refresh"
+  "撤销刷新": "Undo refresh",
+  "连接列表": "Connections",
+  "应用流量": "App traffic",
+  "此快照没有应用统计；旧版服务不支持此功能。": "App statistics are unavailable for this snapshot. Older services do not provide them.",
+  "未识别应用": "Unidentified apps",
+  "下载 {0}，上传 {1}，{2} 个连接": "Down {0}, up {1} · {2} connections",
+  "占本次可见代理流量 {0}%": "{0}% of observed proxy traffic",
+  "只统计刷新时仍打开的代理连接，按已传字节排序；不是历史用量。": "Only proxy connections still open at refresh are counted, ranked by bytes transferred. This is not usage history.",
+  "本次观察 {0}/{1} 个连接；排除直连 {2} 个、未分类 {3} 个。": "Observed {0} of {1} connections; excluded {2} direct and {3} unclassified.",
+  "当前没有观察到可计量的代理连接。": "No measurable proxy connections are visible right now."
 }
