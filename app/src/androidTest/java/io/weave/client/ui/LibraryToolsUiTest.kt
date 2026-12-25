@@ -129,7 +129,9 @@ class LibraryToolsUiTest {
         compose.setContent {
             WeaveTheme {
                 SubscriptionsScreen(
-                    listOf(plan, plan.copy(id = "b", name = "Bravo"), plan.copy(id = "c", enabled = false)),
+                    listOf(plan, plan.copy(id = "b", name = "Bravo"), plan.copy(id = "c", enabled = false),
+                        // Search and filters appear from five subscriptions on.
+                        plan.copy(id = "d", name = "Delta"), plan.copy(id = "e", name = "Echo")),
                     emptyList(), {}, {}, {}, SubscriptionRefreshState(), { error("global refresh") }, {},
                     PaddingValues(0.dp), onRefreshMatching = { selected = it },
                 )
