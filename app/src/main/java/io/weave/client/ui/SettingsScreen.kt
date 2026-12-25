@@ -198,7 +198,14 @@ internal fun SettingsScreen(
     lanGroupsProvider: (@Composable () -> List<CustomProxyGroup>)? = null,
     quotaSources: @Composable () -> List<io.weave.client.domain.Subscription> = { emptyList() },
     refreshQuota: suspend (String) -> Unit = {},
+    diagnosticsGlance: @Composable () -> DiagnosticsGlance = { DiagnosticsGlance() },
+    onConnect: (() -> Unit)? = null,
+    onCheckPath: (suspend () -> io.weave.client.core.diagnostics.ConnectionDiagnosis)? = null,
+    ruleCounts: @Composable () -> RuleCounts = { RuleCounts() },
 ) {
+    val glance = diagnosticsGlance()
+    val counts = ruleCounts()
+
     var quotaBoard by rememberSaveable { mutableStateOf(false) }
     var showLookExchange by rememberSaveable { mutableStateOf(false) }
     var showTaskerStatus by rememberSaveable { mutableStateOf(false) }
@@ -425,7 +432,7 @@ internal fun SettingsScreen(
     var showNetworkProfiles by rememberSaveable { mutableStateOf(false) }
     val sceneTitle = stringResource(R.string.network_profiles)
     val sceneTerms = stringResource(R.string.net_scene_terms)
-    val routingSection = remember(sceneTitle, sceneTerms, routingTools, onOpenRoutingTool,
+    val routingSection = remember(counts, sceneTitle, sceneTerms, routingTools, onOpenRoutingTool,
         preferences.domesticDirect, routingPresetLabel, catRoutingSummary, onOpenRoutingPresets, onDomesticDirectChanged,
         onOpenLocalRouteRules, onOpenRuleSets, onOpenCustomGroups, onOpenPolicyPacks,
     ) {
@@ -442,13 +449,13 @@ internal fun SettingsScreen(
                     keywords = listOf("GeoIP", "GeoSite", "CN", "China", "direct"),
                 ),
                 LinkEntry(WeaveIcons.Shapes, routingTools.getValue(RoutingTool.SERVICES), null, keywords = RoutingTool.SERVICES.keywords) { onOpenRoutingTool(RoutingTool.SERVICES) },
-                LinkEntry(WeaveIcons.Rules, "本地域名 / IP 规则", null, keywords = listOf("domain", "CIDR", "IP", "rule"), onClick = onOpenLocalRouteRules),
-                LinkEntry(WeaveIcons.CloudDown, "远程规则集", null, keywords = listOf("rule-set", "HTTPS", "classical"), onClick = onOpenRuleSets),
-                LinkEntry(Icons.Rounded.Route, "Weave Chain", null, keywords = listOf("chain", "relay", "group", "dialer", "自定义策略组与链式代理"), onClick = onOpenCustomGroups),
+                LinkEntry(WeaveIcons.Rules, "本地域名 / IP 规则", counts.rules.shown(), translateSubtitle = false, keywords = listOf("domain", "CIDR", "IP", "rule"), onClick = onOpenLocalRouteRules),
+                LinkEntry(WeaveIcons.CloudDown, "远程规则集", counts.sets.shown(), translateSubtitle = false, keywords = listOf("rule-set", "HTTPS", "classical"), onClick = onOpenRuleSets),
+                LinkEntry(Icons.Rounded.Route, "Weave Chain", counts.groups.shown(), translateSubtitle = false, keywords = listOf("chain", "relay", "group", "dialer", "自定义策略组与链式代理"), onClick = onOpenCustomGroups),
                 LinkEntry(Icons.Rounded.Wifi, sceneTitle, null,
                     keywords = listOf("network scenes", "Wi-Fi", sceneTerms, "DNS")) { showNetworkProfiles = true },
                 LinkEntry(WeaveIcons.Document, routingPresetLabel, null, keywords = listOf("YAML", "preset", "profile"), onClick = onOpenRoutingPresets),
-                LinkEntry(WeaveIcons.Policy, "离线策略包", null, keywords = listOf("policy", "JSON", "offline"), onClick = onOpenPolicyPacks),
+                LinkEntry(WeaveIcons.Policy, "离线策略包", counts.packs.shown(), translateSubtitle = false, keywords = listOf("policy", "JSON", "offline"), onClick = onOpenPolicyPacks),
                 LinkEntry(WeaveIcons.Layers, "路由优先级", null, keywords = listOf("priority", "order", "routing", routingTools.getValue(RoutingTool.OVERRIDE)) + RoutingTool.OVERRIDE.keywords) { showRoutingDetails = true },
             ),
         )
@@ -458,7 +465,7 @@ internal fun SettingsScreen(
     val measureLabel = stringResource(R.string.mt_title)
     val measureKeywords = MeasureTool.entries.map { stringResource(it.title) }
     val diagnosticsSection = remember(
-        catDiagnosticsSummary, onOpenPrivacyObservatory, recordsLabel, diagnoseLabel, measureLabel, measureKeywords, controlLabels, onOpenRecords, onOpenMeasure, onOpenControl,
+        glance, catDiagnosticsSummary, onOpenPrivacyObservatory, recordsLabel, diagnoseLabel, measureLabel, measureKeywords, controlLabels, onOpenRecords, onOpenMeasure, onOpenControl,
         onOpenConnections, onOpenLogs, onOpenRecoveryCenter,
     ) {
         SettingsSection(
@@ -467,15 +474,16 @@ internal fun SettingsScreen(
             icon = SettingsCategoryIcons.diagnostics,
             summary = catDiagnosticsSummary,
             entries = listOf(
-                LinkEntry(WeaveIcons.Pulse, "实时连接", null, illustration = SettingsIllustration.LIVE,
+                LinkEntry(WeaveIcons.Pulse, "实时连接", glance.connections?.toString(), translateSubtitle = false, illustration = SettingsIllustration.LIVE,
                     keywords = listOf("connections", "traffic", "active", "活跃连接"), onClick = onOpenConnections),
                 LinkEntry(Icons.Rounded.TravelExplore, diagnoseLabel, null, illustration = SettingsIllustration.DIAGNOSE,
                     keywords = listOf("diagnose", "troubleshoot", "test")) { onOpenRecords(true) },
-                LinkEntry(Icons.Rounded.Speed, measureLabel, null, illustration = SettingsIllustration.MEASURE,
+                LinkEntry(Icons.Rounded.Speed, measureLabel, glance.latencyMs?.let { "$it ms" }, translateSubtitle = false, illustration = SettingsIllustration.MEASURE,
                     keywords = measureKeywords + listOf("speed", "latency", "traceroute"), onClick = onOpenMeasure),
-                LinkEntry(WeaveIcons.Eye, "网络与隐私检测", null, illustration = SettingsIllustration.PRIVACY,
+                LinkEntry(WeaveIcons.Eye, "网络与隐私检测", glance.privacy ?: "未检测", illustration = SettingsIllustration.PRIVACY,
                     keywords = listOf("WebRTC", "IP", "DNS", "leak", "speed", "privacy", "browser"), onClick = onOpenPrivacyObservatory),
-                LinkEntry(Icons.Rounded.History, recordsLabel, null, keywords = listOf("requests", "DNS", "rules", "history", "report")) { onOpenRecords(false) },
+                LinkEntry(Icons.Rounded.History, recordsLabel, glance.recording?.let { if (it) "已开启" else "未开启" },
+                    illustration = SettingsIllustration.RECORDS, keywords = listOf("requests", "DNS", "rules", "history", "report")) { onOpenRecords(false) },
             ) + controlLabels.filter { it.first != ControlTool.APPS }.map { (tool, label) ->
                 LinkEntry(tool.icon, label, null, keywords = tool.keywords) { onOpenControl(tool) }
             } + listOf(
@@ -698,12 +706,18 @@ internal fun SettingsScreen(
                             if (section == connectionSection) {
                                 SettingsShortcuts(dnsSection.entries.filterIsInstance<LinkEntry>(), preferences, tileHeight)
                             }
-                            val tiles = if (section == diagnosticsSection) section.entries.filterIsInstance<LinkEntry>().filter { it.illustration != null } else emptyList()
+                            val tiles = if (section == diagnosticsSection) section.entries.filterIsInstance<LinkEntry>().filter { it.illustration != null && it.illustration != SettingsIllustration.DIAGNOSE } else emptyList()
+                            if (tiles.isNotEmpty() && onCheckPath != null) androidx.compose.runtime.CompositionLocalProvider(LocalConnectAction provides onConnect) {
+                                DiagnosisPathCard(glance.connected, onCheckPath, { onOpenRecords(true) }, Modifier.padding(horizontal = WeaveUiTokens.screenHorizontal))
+                            }
                             if (tiles.isNotEmpty()) SettingsShortcuts(tiles, preferences, tileHeight)
                             if (section == appearanceSection) {
                                 PaletteGallery(preferences.weavePalette, onPaletteSelected, body - rowHeight * 3 - gap - 2.dp)
                             }
-                            val rows = section.entries.filterNot { it is ThemeEntry || it in tiles }
+                            val rows = section.entries.filterNot {
+                                // The path card is the way into the site check.
+                                it is ThemeEntry || it in tiles || onCheckPath != null && it is LinkEntry && it.illustration == SettingsIllustration.DIAGNOSE
+                            }
                             // A long page shrinks its own rows before it starts to scroll.
                             val fitted = if (tiles.isNotEmpty() || section == connectionSection || section == appearanceSection || section == helpSection) rowHeight
                                 else ((body - SETTINGS_CARD_GAP * (rows.size - 1)) / rows.size).coerceIn(WeaveUiTokens.minTouchTarget, WeaveUiTokens.rowMinHeight)
@@ -843,7 +857,7 @@ internal fun SettingsScreen(
             options = listOf(null) + WeaveLanguage.entries,
             selected = language.takeUnless { languageFollowsSystem },
             label = { it?.nativeLabel ?: "跟随系统" },
-            description = { it?.description.orEmpty() },
+            description = { "" },
             onDismiss = { showLanguage = false },
             onSelect = {
                 if (picker == null || (it != null && picker.active == null)) {
@@ -1076,6 +1090,12 @@ private sealed interface SettingEntry {
     /** Labels matched in Chinese and in the language people read; [keywords] match as written. */
     val searchSources: List<String> get() = listOfNotNull(title, subtitle)
 }
+
+/** How many of each the user has, shown at the end of their rows. */
+@androidx.compose.runtime.Immutable
+internal data class RuleCounts(val rules: Int = 0, val sets: Int = 0, val groups: Int = 0, val packs: Int = 0)
+
+private fun Int.shown(): String? = takeIf { it > 0 }?.toString()
 
 private data class LinkEntry(
     val icon: ImageVector,
@@ -1420,7 +1440,7 @@ private fun SettingsShortcuts(entries: List<LinkEntry>, preferences: NetworkPref
                         ) {
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(entry.title, fontSize = 15.sp, lineHeight = 19.sp, fontWeight = FontWeight.Medium)
-                                entry.subtitle?.let { Text(it, color = scheme.onSurfaceVariant, fontSize = 13.sp, lineHeight = 18.sp) }
+                                entry.subtitle?.let { Text(it, color = scheme.onSurfaceVariant, fontSize = 13.sp, lineHeight = 18.sp, translate = entry.translateSubtitle) }
                             }
                             if (density.fontScale < 1.7f) entry.illustration?.let { ShortcutEngraving(it, preferences, if (compact) 36.dp else 46.dp) }
                         }

@@ -54,6 +54,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.gestures.stopScroll
 import androidx.compose.runtime.setValue
@@ -1143,6 +1147,16 @@ fun WeaveApp(
                     lanCredentialsProvider = { viewModel.lanCredentials.collectAsStateWithLifecycle().value },
                     lanNodesProvider = { viewModel.nodes.collectAsStateWithLifecycle().value },
                     lanGroupsProvider = { viewModel.customGroups.collectAsStateWithLifecycle().value },
+                    diagnosticsGlance = { rememberDiagnosticsGlance(viewModel) },
+                    onConnect = { requestConnect(allowDisconnect = false) },
+                    onCheckPath = { io.weave.client.core.diagnostics.CoreApi(viewModel.getApplication<android.app.Application>()).diagnose(PATH_TARGET, 0, "") },
+                    ruleCounts = {
+                        val rules by rulesViewModel.localRouteRuleState.collectAsStateWithLifecycle()
+                        val sets by rulesViewModel.ruleSetState.collectAsStateWithLifecycle()
+                        val groups by viewModel.customGroups.collectAsStateWithLifecycle()
+                        val packs by rulesViewModel.policyPackState.collectAsStateWithLifecycle()
+                        RuleCounts(rules.rules.size, sets.sets.size, groups.size, packs.packs.size)
+                    },
                 )
             }
             }
@@ -1791,78 +1805,80 @@ fun WeaveApp(
         }
     }
 
-    if (showConnections) {
-        ConnectionRuleHost(rulesViewModel::addLocalRouteRule) {
-            ExitNamesHost(viewModel) { ConnectionsScreen(onDismiss = { showConnections = false }) }
-        }
-    }
-
-    if (showRecords) {
-        val installedApps by viewModel.installedApps.collectAsStateWithLifecycle()
-        val installedAppsStatus by viewModel.installedAppsStatus.collectAsStateWithLifecycle()
-        ExitNamesHost(viewModel) {
-            NetworkRecordsScreen(installedApps, installedAppsStatus, recordsStartWithDiagnosis) { showRecords = false }
-        }
-    }
-
-    if (showMeasure) {
-        val subscriptions by viewModel.subscriptions.collectAsStateWithLifecycle()
-        val nodes by viewModel.nodes.collectAsStateWithLifecycle()
-        ExitNamesHost(viewModel) { MeasureScreen(subscriptions, nodes) { showMeasure = false } }
-    }
-
-    controlTool?.let { tool ->
-        val installedApps by viewModel.installedApps.collectAsStateWithLifecycle()
-        val installedAppsStatus by viewModel.installedAppsStatus.collectAsStateWithLifecycle()
-        val nodes by viewModel.nodes.collectAsStateWithLifecycle()
-        val close = { controlTool = null }
-        when (tool) {
-            ControlTool.APPS -> AppControlScreen(installedApps, installedAppsStatus, close)
-            ControlTool.REPORT -> NodeReportScreen(nodes, close)
-            ControlTool.CAPTURE -> CaptureScreen(installedApps, installedAppsStatus, close)
-        }
-    }
-
-    when (routingTool) {
-        RoutingTool.SERVICES -> {
-            val dashboard by viewModel.dashboard.collectAsStateWithLifecycle()
-            ServiceRoutesScreen(viewModel.serviceRoutes, dashboard.routingMode == RoutingMode.RULE, { routingTool = null }) { name, key, selected, done ->
-                val healthOwner = remember { Any() }
-                val favorites by viewModel.favoriteNodes.collectAsStateWithLifecycle()
-                val subscriptions by viewModel.subscriptions.collectAsStateWithLifecycle()
-                val nodes by viewModel.nodes.collectAsStateWithLifecycle()
-                val subscriptionHealth by viewModel.subscriptionHealth.collectAsStateWithLifecycle()
-                val customGroups by viewModel.customGroups.collectAsStateWithLifecycle()
-                RouteTargetDialog(
-                    favorites = favorites,
-                    onFavorite = viewModel::toggleFavoriteNode,
-                    onSubscriptionSelected = { viewModel.selectRouteHealthSubscription(healthOwner, it) },
-                    appName = name,
-                    packageName = key,
-                    selectedTarget = selected,
-                    subscriptions = subscriptions,
-                    nodes = nodes,
-                    health = subscriptionHealth,
-                    vpnConnected = viewModel.exitPickerStatus().vpnConnected,
-                    onCheckHealth = { viewModel.checkRouteSubscriptionHealth(healthOwner, it) },
-                    onDismiss = { done(false, null) },
-                    onSelect = { done(true, it) },
-                    onDelete = if (selected == null) null else { { done(true, null) } },
-                    customGroups = customGroups,
-                )
+    androidx.compose.runtime.CompositionLocalProvider(LocalConnectAction provides { requestConnect(allowDisconnect = false) }) {
+        if (showConnections) {
+            ConnectionRuleHost(rulesViewModel::addLocalRouteRule) {
+                ExitNamesHost(viewModel) { ConnectionsScreen(onDismiss = { showConnections = false }) }
             }
         }
-        RoutingTool.DUPLICATES -> {
-            val preferences by viewModel.networkPreferences.collectAsStateWithLifecycle()
-            DuplicateNodesScreen(preferences.strategyScope, preferences.mergeDuplicates, viewModel::setMergeDuplicates,
-                viewModel::duplicateNodes) { routingTool = null }
-        }
-        RoutingTool.OVERRIDE -> ConfigOverrideScreen(viewModel.configOverride) { routingTool = null }
-        null -> Unit
-    }
 
-    if (showLogs) {
-        LogsScreen(onDismiss = { showLogs = false })
+        if (showRecords) {
+            val installedApps by viewModel.installedApps.collectAsStateWithLifecycle()
+            val installedAppsStatus by viewModel.installedAppsStatus.collectAsStateWithLifecycle()
+            ExitNamesHost(viewModel) {
+                NetworkRecordsScreen(installedApps, installedAppsStatus, recordsStartWithDiagnosis) { showRecords = false }
+            }
+        }
+
+        if (showMeasure) {
+            val subscriptions by viewModel.subscriptions.collectAsStateWithLifecycle()
+            val nodes by viewModel.nodes.collectAsStateWithLifecycle()
+            ExitNamesHost(viewModel) { MeasureScreen(subscriptions, nodes) { showMeasure = false } }
+        }
+
+        controlTool?.let { tool ->
+            val installedApps by viewModel.installedApps.collectAsStateWithLifecycle()
+            val installedAppsStatus by viewModel.installedAppsStatus.collectAsStateWithLifecycle()
+            val nodes by viewModel.nodes.collectAsStateWithLifecycle()
+            val close = { controlTool = null }
+            when (tool) {
+                ControlTool.APPS -> AppControlScreen(installedApps, installedAppsStatus, close)
+                ControlTool.REPORT -> NodeReportScreen(nodes, close)
+                ControlTool.CAPTURE -> CaptureScreen(installedApps, installedAppsStatus, close)
+            }
+        }
+
+        when (routingTool) {
+            RoutingTool.SERVICES -> {
+                val dashboard by viewModel.dashboard.collectAsStateWithLifecycle()
+                ServiceRoutesScreen(viewModel.serviceRoutes, dashboard.routingMode == RoutingMode.RULE, { routingTool = null }) { name, key, selected, done ->
+                    val healthOwner = remember { Any() }
+                    val favorites by viewModel.favoriteNodes.collectAsStateWithLifecycle()
+                    val subscriptions by viewModel.subscriptions.collectAsStateWithLifecycle()
+                    val nodes by viewModel.nodes.collectAsStateWithLifecycle()
+                    val subscriptionHealth by viewModel.subscriptionHealth.collectAsStateWithLifecycle()
+                    val customGroups by viewModel.customGroups.collectAsStateWithLifecycle()
+                    RouteTargetDialog(
+                        favorites = favorites,
+                        onFavorite = viewModel::toggleFavoriteNode,
+                        onSubscriptionSelected = { viewModel.selectRouteHealthSubscription(healthOwner, it) },
+                        appName = name,
+                        packageName = key,
+                        selectedTarget = selected,
+                        subscriptions = subscriptions,
+                        nodes = nodes,
+                        health = subscriptionHealth,
+                        vpnConnected = viewModel.exitPickerStatus().vpnConnected,
+                        onCheckHealth = { viewModel.checkRouteSubscriptionHealth(healthOwner, it) },
+                        onDismiss = { done(false, null) },
+                        onSelect = { done(true, it) },
+                        onDelete = if (selected == null) null else { { done(true, null) } },
+                        customGroups = customGroups,
+                    )
+                }
+            }
+            RoutingTool.DUPLICATES -> {
+                val preferences by viewModel.networkPreferences.collectAsStateWithLifecycle()
+                DuplicateNodesScreen(preferences.strategyScope, preferences.mergeDuplicates, viewModel::setMergeDuplicates,
+                    viewModel::duplicateNodes) { routingTool = null }
+            }
+            RoutingTool.OVERRIDE -> ConfigOverrideScreen(viewModel.configOverride) { routingTool = null }
+            null -> Unit
+        }
+
+        if (showLogs) {
+            LogsScreen(onDismiss = { showLogs = false })
+        }
     }
 
     if (showRuleSets) {
@@ -2204,3 +2220,38 @@ private fun AppViewModel.exitPickerStatus(): ExitPickerStatus {
     val initial = remember(source) { source.value.exitPickerStatus() }
     return state.collectAsStateWithLifecycle(initialValue = initial).value
 }
+
+/** Contacted only by a tap on the diagnostics path, like the tests that already use this host. */
+private val PATH_TARGET = io.weave.client.core.diagnostics.DiagnosisTarget(io.weave.client.core.diagnostics.MeasureEndpoints.LATENCY_HOST, 443)
+
+@Composable
+private fun rememberDiagnosticsGlance(viewModel: AppViewModel): DiagnosticsGlance {
+    val app = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    val runtime by io.weave.client.core.vpn.VpnRuntimeState.snapshot.collectAsStateWithLifecycle()
+    val leaks by viewModel.leaks.collectAsStateWithLifecycle()
+    val link by viewModel.linkCheck.collectAsStateWithLifecycle()
+    val connected = runtime.state == ConnectionState.CONNECTED
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    val core by androidx.compose.runtime.produceState<Pair<Int?, Boolean?>>(null to null, connected, owner) {
+        value = null to null
+        if (!connected) return@produceState
+        val api = io.weave.client.core.diagnostics.CoreApi(app)
+        owner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+            // The core is on this phone; nothing leaves it. Recording changes only on its own page.
+            while (true) {
+                val count = runCatching { api.connections().connections.size }
+                val recording = runCatching { api.networkRecord().enabled }
+                currentCoroutineContext().ensureActive()
+                value = count.getOrNull() to recording.getOrNull()
+                delay(GLANCE_MS)
+            }
+        }
+    }
+    val report = leaks.report?.takeUnless { leaks.stale }
+    return DiagnosticsGlance(
+        connected, core.first, core.second, link?.latencyMs,
+        report?.let { "${it.confirmed}/${it.results.size}" },
+    )
+}
+
+private const val GLANCE_MS = 5_000L

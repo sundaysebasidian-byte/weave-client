@@ -288,6 +288,8 @@ internal fun <T> ChoiceChips(
     }
 }
 
+private const val STRANDS = 13
+
 private fun links(trusted: Boolean) = buildList {
     add(LinkClass.WIFI)
     add(LinkClass.CELLULAR)
@@ -304,17 +306,28 @@ internal fun SceneSettings(base: NetworkPreferences, trusted: Boolean, profiles:
     val color = MaterialTheme.colorScheme.primary
     val secondary = MaterialTheme.colorScheme.tertiary
     Canvas(Modifier.fillMaxWidth().height(76.dp)) {
-        repeat(13) { i ->
-            val height = size.height
-            val y = height * (0.1f + i / 15f)
-            val line = Path().apply {
-                moveTo(0f, height * 0.55f)
-                cubicTo(size.width * 0.33f, y, size.width * 0.50f, height - y, size.width * 0.88f, y)
+        // One bundle from the phone; its far end is shaped by the kind of link.
+        val inset = 2.dp.toPx()
+        val rtl = layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl
+        fun x(at: Float) = (if (rtl) 1f - at else at) * (size.width - inset * 2) + inset
+        repeat(STRANDS) { i ->
+            val part = i / (STRANDS - 1f)
+            val across = part * 2f - 1f
+            val end = when (key) {
+                LinkClass.WIFI -> 0.86f + 0.14f * kotlin.math.sqrt(1f - across * across)
+                LinkClass.CELLULAR -> 0.72f + 0.07f * (i * 5 / STRANDS)
+                else -> 1f
             }
-            val tint = androidx.compose.ui.graphics.lerp(color, secondary, i / 12f)
-            drawPath(line, tint.copy(alpha = 0.65f), style = Stroke(0.8.dp.toPx()))
-            drawCircle(tint, 1.6.dp.toPx(), Offset(size.width * 0.88f, y))
+            val y = size.height * (0.06f + 0.88f * part)
+            val line = Path().apply {
+                moveTo(x(0f), size.height / 2f)
+                cubicTo(x(0.34f), size.height / 2f, x(0.42f), y, x(end), y)
+            }
+            val tint = androidx.compose.ui.graphics.lerp(color, secondary, part)
+            drawPath(line, tint.copy(alpha = 0.65f), style = Stroke(0.9.dp.toPx()))
+            drawCircle(tint, 1.8.dp.toPx(), Offset(x(end), y))
         }
+        drawCircle(color, 3.dp.toPx(), Offset(x(0f) + if (rtl) -inset else inset, size.height / 2f))
     }
     ChoiceChips(links(trusted || LinkClass.TRUSTED in profiles.scenes), key, { linkTitle(it) }) { key = it }
     fun put(item: NetworkScene?) = update(profiles.copy(scenes = if (item == null) profiles.scenes - key else profiles.scenes + (key to item)))

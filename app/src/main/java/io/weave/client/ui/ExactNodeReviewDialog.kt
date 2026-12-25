@@ -142,7 +142,7 @@ internal fun ExactNodeReviewDialog(close: () -> Unit) {
         return
     }
 
-    WeaveDialog(onDismissRequest = { if (!busy) close() }, title = { Text("相同节点") }, text = {
+    WeaveFormSheet(locked = busy, onDismissRequest = { if (!busy) close() }, title = { Text("相同节点") }, text = {
         LazyColumn(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             message?.let { info -> item { Text(info) } }
             receipt?.let { written ->

@@ -147,15 +147,7 @@ private fun DiagnosisResult(result: ConnectionDiagnosis) {
     }
     WeaveNotice(
         icon = if (verdict == ConnectionDiagnosis.Verdict.OK) Icons.Rounded.CheckCircle else Icons.Rounded.Warning,
-        message = stringResource(when (verdict) {
-            ConnectionDiagnosis.Verdict.OK -> R.string.diag_ok_verdict
-            ConnectionDiagnosis.Verdict.UNVERIFIED -> R.string.diag_unverified
-            ConnectionDiagnosis.Verdict.LOCAL -> R.string.diag_v_local
-            ConnectionDiagnosis.Verdict.DNS -> R.string.diag_v_dns
-            ConnectionDiagnosis.Verdict.RULE -> R.string.diag_v_rule
-            ConnectionDiagnosis.Verdict.NODE -> R.string.diag_v_node
-            ConnectionDiagnosis.Verdict.TARGET -> R.string.diag_v_target
-        }),
+        message = stringResource(diagnosisVerdict(verdict)),
         tone = tone, translateMessage = false,
         modifier = Modifier.testTag("diagnosis-verdict").semantics { liveRegion = LiveRegionMode.Polite },
     )

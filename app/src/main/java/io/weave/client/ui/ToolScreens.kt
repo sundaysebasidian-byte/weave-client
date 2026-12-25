@@ -135,7 +135,8 @@ internal fun ExternalImportDialog(
         is ExternalImport.Inline -> ""
     }
     var name by remember(value) { mutableStateOf(LocalSubscriptionNameLimit.truncate(suggested)) }
-    WeaveDialog(
+    WeaveFormSheet(
+        locked = running,
         onDismissRequest = { if (!running) onDismiss() },
         title = { Text("导入外部订阅？", fontWeight = FontWeight.Bold) },
         text = {
@@ -313,7 +314,7 @@ internal fun ConnectionsScreen(
 ) {
     if (sessionRevision == null) {
         WeaveToolScreen(title = "实时连接", onDismiss = onDismiss, secure = true, actions = { evidenceAction() }) {
-            WeaveStateBlock(title = if (connecting) "正在连接" else "未连接", loading = connecting)
+            if (connecting) WeaveStateBlock(title = "正在连接", loading = true) else NeedsConnection()
         }
         return
     }
@@ -934,7 +935,7 @@ internal fun LogsScreen(
         },
     ) {
         if (!connected && lines.isEmpty()) {
-            WeaveStateBlock(title = stringResource(R.string.rec_need_vpn), icon = Icons.Rounded.SyncAlt, translate = false)
+            NeedsConnection()
             return@WeaveToolScreen
         }
         DiagnosticControls(reserveRows = lines.isNotEmpty()) {

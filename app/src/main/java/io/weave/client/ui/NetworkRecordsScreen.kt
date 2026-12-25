@@ -213,7 +213,7 @@ private fun RecordsContent(
         },
     ) {
         if (!connected) {
-            WeaveStateBlock(title = stringResource(R.string.rec_need_vpn), icon = Icons.Rounded.SyncAlt, translate = false)
+            NeedsConnection()
             return@WeaveToolScreen
         }
         WeaveSegmentedTabs(
