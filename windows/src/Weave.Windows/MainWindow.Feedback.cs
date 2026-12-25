@@ -139,19 +139,26 @@ public sealed partial class MainWindow
         NavigateTo("1");
         await RunCancellableAsync(async token =>
         {
+            if (path is not null && Path.GetExtension(path).ToLowerInvariant() is ".png" or ".jpg" or ".jpeg" or ".bmp" or ".webp")
+            {
+                var value = await QrTransfer.ReadAsync(path);
+                token.ThrowIfCancellationRequested();
+                AcceptQr(value); // Preview only; importing a subscription or receiving a transfer still requires confirmation.
+                return;
+            }
             SubscriptionRecord record;
-            if (path is not null) record = await _model.ImportFileAsync(SubscriptionNameBox.Text, path, token);
+            if (path is not null) record = await _model.ImportFileAsync(string.Empty, path, token);
             else
             {
                 var value = text!.Trim();
                 record = value.StartsWith("https://", StringComparison.OrdinalIgnoreCase) && !value.Contains('\n')
-                    ? await _model.ImportUrlAsync(SubscriptionNameBox.Text, value, token)
-                    : await _model.ImportTextAsync(SubscriptionNameBox.Text, "clipboard://manual", value, token);
+                    ? await _model.ImportUrlAsync(string.Empty, value, token)
+                    : await _model.ImportTextAsync(string.Empty, "clipboard://manual", value, token);
             }
             SubscriptionComboBox.SelectedItem = record;
             SubscriptionListView.SelectedItems.Clear();
             SubscriptionListView.SelectedItems.Add(record);
-            SubscriptionUrlBox.Text = ""; SubscriptionTextBox.Text = "";
+            // A drop or global paste is a separate import: leave any unsent form draft intact.
             RefreshHealthRings();
             RefreshQuickNodes();
             Toast(L.F($"已导入 {record.Name}，发现 {record.Nodes.Count} 个节点"), MessageKind.Success);

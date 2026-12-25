@@ -63,6 +63,9 @@ public sealed partial class UiText
     public string CustomDomainIPRules => L.T("自订域名 / IP 规则");
     public string OneRulePerLineDOMAINSUFFIXExample => L.T("每行一条：DOMAIN-SUFFIX,example.com,DIRECT。也可使用 PROXY 或 REJECT；支持 DOMAIN、IP-CIDR、IP-CIDR6。应用规则优先。");
     public string ValidateAndSave => L.T("检查并保存规则");
+    public string SubscriptionTools => L.T("订阅工具");
+    public string RefreshRemoteSubscriptions => L.T("刷新所有远程订阅");
+    public string CloseImport => L.T("收起导入，保留草稿");
     public string ImportSubscription => L.T("导入订阅");
     public string ImportedContentIsEncryptedWithWindowsDPAPI => L.T("本地导入内容使用 Windows DPAPI 加密保存；远程订阅只接受 HTTPS。");
     public string NameOptional => L.T("名称（可选）");
