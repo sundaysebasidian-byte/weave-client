@@ -40,6 +40,7 @@ public sealed class ActiveAppTrafficTests
         var other = await controller.ListConnectionsAsync(default,true);
         var a = Assert.IsType<ActiveAppTraffic>(observed.Apps);
         Assert.Equal(1,a.Direct); Assert.Equal(3,a.Unclassified);
+        Assert.Equal((9m,10m),a.ObservedBytes()); // Includes unidentified apps, not Direct/unclassified or kernel totals.
         Assert.Collection(a.ProxyApps,x=>Assert.Equal(new ActiveAppBytes("Editor.exe",2,6,8),x),x=>Assert.Equal(new ActiveAppBytes(null,2,3,2),x));
         Assert.True(BrokerClient.IsValidConnectionSnapshot(observed)); Assert.Equal(a.ProxyApps,other.Apps!.ProxyApps);
         var wire = JsonSerializer.Serialize(a); Assert.DoesNotContain("private",wire); Assert.DoesNotContain(Proxy,wire);
@@ -71,6 +72,18 @@ public sealed class ActiveAppTrafficTests
     [InlineData(null,false)]
     public void OnlySafeBasenamesCrossInspectionBoundary(string? value,bool valid) =>
         Assert.Equal(valid, ActiveAppTraffic.IsSafeName(value));
+
+    [Fact]
+    public void ObservedTotalsStayExactAboveInt64AndAbsentFlowsAreNotBackfilled()
+    {
+        var max = long.MaxValue;
+        var empty = new ActiveAppTraffic([], 2, 3);
+        Assert.Equal((0m,0m),empty.ObservedBytes());
+        var sample = new ActiveAppTraffic([new("a.exe",1,max,max),new(null,1,max,2)],1,1);
+        Assert.True(sample.IsValid(4));
+        Assert.Equal((2m*max,(decimal)max+2),sample.ObservedBytes());
+        Assert.DoesNotContain("ObservedBytes",JsonSerializer.Serialize(sample));
+    }
 
     [Fact]
     public void MalformedOrContradictoryServiceReportsAreRejected()

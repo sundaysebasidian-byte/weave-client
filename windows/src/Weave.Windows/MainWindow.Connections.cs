@@ -83,6 +83,7 @@ public sealed partial class MainWindow
             var cached = new List<(LiveConnection Model, ListViewItem View)>();
             var appRows = new List<(ActiveAppBytes Model, ListViewItem View)>();
             string? lastTerm = null, lastAppTerm = null;
+            string sampleVolume = "";
             void FilterApps()
             {
                 if (current is null || !showApps || token.IsCancellationRequested) return;
@@ -92,7 +93,7 @@ public sealed partial class MainWindow
                 string unknown = L.T("未识别应用");
                 foreach (var (model, view) in appRows)
                     if (model.MatchesInspectorFilter(term, unknown)) appList.Items.Add(view);
-                status.Text = FormatObservedAppSummary(current, term.Length == 0 ? null : appList.Items.Count);
+                status.Text = FormatObservedAppSummary(current, sampleVolume, term.Length == 0 ? null : appList.Items.Count);
             }
             appFilter.TextChanged += (_, _) => FilterApps();
             void FilterRows()
@@ -142,7 +143,9 @@ public sealed partial class MainWindow
                     if (token.IsCancellationRequested) return;
                     if (showApps)
                     {
-                        appRows.AddRange(BuildObservedAppRows(snapshot)); current = snapshot; FilterApps(); return;
+                        var (down, up) = snapshot.Apps?.ObservedBytes() ?? (0m, 0m);
+                        sampleVolume = snapshot.Apps is null ? "" : L.F($"可见代理流量：下载 {FormatObservedCounter(down)}，上传 {FormatObservedCounter(up)}。");
+                        appRows.AddRange(BuildObservedAppRows(snapshot, down + up)); current = snapshot; FilterApps(); return;
                     }
                     foreach (var row in snapshot.Rows)
                     {
@@ -186,10 +189,9 @@ public sealed partial class MainWindow
 
     }
 
-    private static IEnumerable<(ActiveAppBytes, ListViewItem)> BuildObservedAppRows(ConnectionSnapshot snapshot)
+    private static IEnumerable<(ActiveAppBytes, ListViewItem)> BuildObservedAppRows(ConnectionSnapshot snapshot, decimal total)
     {
         if (snapshot.Apps is not { } sample) yield break;
-        var total = sample.ProxyApps.Sum(x => (decimal)x.Download + x.Upload);
         foreach (var app in sample.ProxyApps)
         {
             var name = app.Name ?? L.T("未识别应用");
@@ -204,12 +206,12 @@ public sealed partial class MainWindow
         }
     }
 
-    private static string FormatObservedAppSummary(ConnectionSnapshot snapshot, int? matches)
+    private static string FormatObservedAppSummary(ConnectionSnapshot snapshot, string sampleVolume, int? matches)
     {
         if (snapshot.Apps is not { } sample) return L.T("此快照没有应用统计；旧版服务不支持此功能。");
         var filtered = matches is int n && sample.ProxyApps.Length > 0
             ? L.F($"匹配的应用分组：{n}/{sample.ProxyApps.Length}。") + "\n" : "";
-        return filtered + L.T("只统计刷新时仍打开的代理连接，按已传字节排序；不是历史用量。") + "\n" +
+        return filtered + sampleVolume + "\n" + L.T("只统计刷新时仍打开的代理连接，按已传字节排序；不是历史用量。") + "\n" +
             L.F($"本次观察 {snapshot.Rows.Length}/{snapshot.Total} 个连接；排除直连 {sample.Direct} 个、未分类 {sample.Unclassified} 个。") +
             (sample.ProxyApps.Length == 0 ? "\n" + L.T("当前没有观察到可计量的代理连接。") : "");
     }
@@ -222,6 +224,10 @@ public sealed partial class MainWindow
         return snapshot.Totals is not { } totals ? rows : rows + "\n" +
             L.F($"内核累计（含直连）：下载 {FormatCounter(totals.Download)}，上传 {FormatCounter(totals.Upload)}");
     }
+
+    private static string FormatObservedCounter(decimal bytes) => bytes <= long.MaxValue
+        ? FormatCounter((long)bytes)
+        : (bytes / 1152921504606846976m).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + " EiB";
 
     private static string FormatCounter(long bytes) => bytes < 1024 ? $"{bytes} B" : Volume(bytes);
     private static string Volume(long value) { var (amount, unit) = RateFormat.Total(value); return $"{amount} {unit}"; }

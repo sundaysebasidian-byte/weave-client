@@ -11,6 +11,15 @@ public sealed record ActiveAppBytes(string? Name, int Connections, long Download
 }
 public sealed record ActiveAppTraffic(ActiveAppBytes[] ProxyApps, int Direct, int Unclassified)
 {
+    // Keep this derived value out of the broker payload. At most 100 validated groups
+    // contribute; their byte counts can sum above Int64 even when each group fits.
+    internal (decimal Down, decimal Up) ObservedBytes()
+    {
+        decimal down = 0, up = 0;
+        foreach (var app in ProxyApps) { down += app.Download; up += app.Upload; }
+        return (down, up);
+    }
+
     internal bool IsValid(int visible) =>
         ProxyApps is { Length: <= MihomoController.ConnectionRows } && Direct >= 0 && Unclassified >= 0 &&
         ProxyApps.All(x => x is { Connections: > 0, Download: >= 0, Upload: >= 0 } &&
