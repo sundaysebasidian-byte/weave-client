@@ -8,7 +8,7 @@
     <string name="rule_today">حتى منتصف الليل</string>
     <string name="rule_root">النطاق الأساسي بالكامل</string>
     <string name="rule_domains">قائمة النطاقات</string>
-    <string name="rule_exchange">استيراد القواعد المحلية وتصديرها</string>
+    <string name="rule_exchange">مشاركة القواعد</string>
     <string name="rule_export">تصدير القواعد</string>
     <string name="rule_conflict">تعارض مع القاعدة %1$d</string>
     <string name="rule_disable">تعطيل القاعدة غير المستخدمة</string>

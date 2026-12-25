@@ -8,7 +8,7 @@
     <string name="rule_today">到今天結束</string>
     <string name="rule_root">整個主網域</string>
     <string name="rule_domains">批次網域</string>
-    <string name="rule_exchange">匯入與匯出本機規則</string>
+    <string name="rule_exchange">分享規則</string>
     <string name="rule_export">匯出規則</string>
     <string name="rule_conflict">與第 %1$d 條規則衝突</string>
     <string name="rule_disable">停用未命中規則</string>

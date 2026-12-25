@@ -283,7 +283,12 @@ private fun CustomServiceEditor(rows: List<CustomService>, id: String, close: ()
             }
             androidx.compose.foundation.layout.FlowRow {
                 ServiceCategory.entries.forEach { option ->
-                    androidx.compose.material3.IconToggleButton(icon == option, { icon = option }) {
+                    androidx.compose.material3.FilledIconToggleButton(icon == option, { icon = option },
+                        colors = androidx.compose.material3.IconButtonDefaults.filledIconToggleButtonColors(
+                            containerColor = androidx.compose.ui.graphics.Color.Transparent,
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            checkedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            checkedContentColor = MaterialTheme.colorScheme.onPrimaryContainer)) {
                         Icon(option.icon, stringResource(option.title))
                     }
                 }

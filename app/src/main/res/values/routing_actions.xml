@@ -8,7 +8,7 @@
     <string name="rule_today">Until midnight</string>
     <string name="rule_root">Entire root domain</string>
     <string name="rule_domains">Domain list</string>
-    <string name="rule_exchange">Import and export local rules</string>
+    <string name="rule_exchange">Share rules</string>
     <string name="rule_export">Export rules</string>
     <string name="rule_conflict">Conflicts with rule %1$d</string>
     <string name="rule_disable">Disable unused rule</string>

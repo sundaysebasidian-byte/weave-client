@@ -8,7 +8,7 @@
     <string name="rule_today">今日の終わりまで</string>
     <string name="rule_root">ルートドメイン全体</string>
     <string name="rule_domains">ドメイン一覧</string>
-    <string name="rule_exchange">ローカルルールの入出力</string>
+    <string name="rule_exchange">ルールの共有</string>
     <string name="rule_export">ルールを書き出す</string>
     <string name="rule_conflict">ルール %1$d と競合</string>
     <string name="rule_disable">未使用のルールを無効化</string>

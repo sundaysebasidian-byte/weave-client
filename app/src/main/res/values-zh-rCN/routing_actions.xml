@@ -8,7 +8,7 @@
     <string name="rule_today">到今天结束</string>
     <string name="rule_root">整个主域</string>
     <string name="rule_domains">批量域名</string>
-    <string name="rule_exchange">本地规则导入与导出</string>
+    <string name="rule_exchange">分享规则</string>
     <string name="rule_export">导出规则</string>
     <string name="rule_conflict">与第 %1$d 条规则冲突</string>
     <string name="rule_disable">停用未命中规则</string>

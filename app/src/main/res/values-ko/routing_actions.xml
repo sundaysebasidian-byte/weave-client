@@ -8,7 +8,7 @@
     <string name="rule_today">자정까지</string>
     <string name="rule_root">전체 루트 도메인</string>
     <string name="rule_domains">도메인 목록</string>
-    <string name="rule_exchange">로컬 규칙 가져오기 및 내보내기</string>
+    <string name="rule_exchange">규칙 공유</string>
     <string name="rule_export">규칙 내보내기</string>
     <string name="rule_conflict">규칙 %1$d과 충돌</string>
     <string name="rule_disable">사용하지 않은 규칙 끄기</string>
