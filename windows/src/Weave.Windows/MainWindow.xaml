@@ -411,6 +411,10 @@
                                         </DataTemplate>
                                     </ListView.ItemTemplate>
                                 </ListView>
+                                <StackPanel x:Name="NodeFilterEmpty" Grid.Row="2" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="6" Margin="12,18">
+                                    <TextBlock Text="{Binding NoNodesMatchFilters, Source={StaticResource UiText}}" Style="{StaticResource CaptionText}" TextWrapping="Wrap" TextAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
+                                    <Button x:Name="ClearNodeFilters" Style="{StaticResource SmallPillButton}" Content="{Binding ClearNodeFilterLabel, Source={StaticResource UiText}}" Click="ClearNodeFilters_Click" HorizontalAlignment="Center"/>
+                                </StackPanel>
                                 <TextBlock x:Name="NodeTestText" Grid.Row="3" Visibility="Collapsed" Style="{StaticResource CaptionText}" Margin="14,2,0,0"/>
                             </Grid>
                         </ContentControl>

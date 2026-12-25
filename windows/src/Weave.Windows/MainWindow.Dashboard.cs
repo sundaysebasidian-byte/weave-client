@@ -540,12 +540,13 @@ public sealed partial class MainWindow
         IEnumerable<NodeRow> rows = _allNodeRows;
         if (_regionFilter != "*") rows = rows.Where(row => row.Region == _regionFilter);
         if (_nodeQuery.Length > 0)
-            rows = rows.Where(row => row.Name.Contains(_nodeQuery, StringComparison.OrdinalIgnoreCase) ||
-                row.Protocol.Contains(_nodeQuery, StringComparison.OrdinalIgnoreCase) || row.Region.Contains(_nodeQuery, StringComparison.OrdinalIgnoreCase));
+            rows = rows.Where(row => NodeRegion.MatchesSearch(row.Node!, row.Region, _nodeQuery));
         // Once something has been measured the fastest lead; until then the subscription's own order.
         rows = _allNodeRows.Any(row => row.Tested) ? rows.OrderBy(row => row.Delay ?? int.MaxValue).ThenBy(row => row.Node!.Index) : rows.OrderBy(row => row.Node!.Index);
         var list = rows.ToArray();
         SubscriptionNodesList.ItemsSource = list;
+        NodeFilterEmpty.Visibility = _allNodeRows.Length > 0 && list.Length == 0 &&
+            (_nodeQuery.Length > 0 || _regionFilter != "*") ? Visibility.Visible : Visibility.Collapsed;
         if (NodeComboBox.SelectedItem is ProxyNode current) SubscriptionNodesList.SelectedItem = list.FirstOrDefault(row => ReferenceEquals(row.Node, current));
         if (list.Length == 0 && _nodeQuery.Length == 0 && _regionFilter == "*" && string.IsNullOrEmpty(NodeTestText.Text))
             NodeTestText.Text = ((UiText)Application.Current.Resources["UiText"]).SelectASubscriptionToViewItsNodes;
@@ -557,6 +558,16 @@ public sealed partial class MainWindow
         if (_syncingChips || RegionChips.SelectedIndex < 0 || RegionChips.SelectedIndex >= _regionCodes.Count) return;
         _regionFilter = _regionCodes[RegionChips.SelectedIndex];
         ApplyNodeFilter();
+    }
+
+    private void ClearNodeFilters_Click(object sender, RoutedEventArgs e)
+    {
+        _syncingChips = true;
+        try { _regionFilter = "*"; RegionChips.SelectedIndex = _regionCodes.IndexOf("*"); }
+        finally { _syncingChips = false; }
+        if (NodeSearchBox.Text.Length == 0) ApplyNodeFilter();
+        else NodeSearchBox.Text = "";
+        NodeSearchBox.Focus(FocusState.Programmatic);
     }
 
     private void NodeSearchBox_TextChanged(object sender, TextChangedEventArgs e)

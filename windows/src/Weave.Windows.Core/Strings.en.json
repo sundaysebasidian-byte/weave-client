@@ -1,4 +1,6 @@
 {
+  "没有符合当前筛选条件的节点。": "No nodes match these filters.",
+  "清除筛选": "Clear filters",
   "订阅工具": "Subscription tools",
   "刷新所有远程订阅": "Refresh all remote subscriptions",
   "收起导入，保留草稿": "Close import and keep draft",

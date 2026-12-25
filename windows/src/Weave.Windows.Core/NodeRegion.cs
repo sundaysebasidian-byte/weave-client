@@ -60,6 +60,20 @@ public static class NodeRegion
         return "";
     }
 
+    // Search the same bilingual region labels as the visible chips, without rescanning the table per keystroke.
+    private static readonly Dictionary<string, (string Zh, string En)> SearchLabels =
+        Table.ToDictionary(entry => entry.Code, entry => (entry.Zh, entry.En), StringComparer.OrdinalIgnoreCase);
+
+    internal static bool MatchesSearch(ProxyNode node, string code, string query)
+    {
+        const StringComparison ignore = StringComparison.OrdinalIgnoreCase;
+        if (node.Name.Contains(query, ignore) || node.Protocol.Contains(query, ignore) ||
+            code.Contains(query, ignore) || node.RawName.Contains(query, ignore)) return true;
+        if (code.Length == 0) return "其他".Contains(query, ignore) || "Other".Contains(query, ignore);
+        return SearchLabels.TryGetValue(code, out var labels) &&
+            (labels.Zh.Contains(query, ignore) || labels.En.Contains(query, ignore));
+    }
+
     public static string RegionName(string code, bool english)
     {
         foreach (var entry in Table) if (entry.Code == code) return english ? entry.En : entry.Zh;
