@@ -1,0 +1,30 @@
+<resources>
+    <string name="node_multiplier">倍率</string>
+    <string name="node_auto_limit">自動選擇倍率上限</string>
+    <string name="node_no_limit">不限</string>
+    <string name="node_alias">顯示名稱</string>
+    <string name="node_original">恢復原名</string>
+    <string name="node_hide">隱藏節點</string>
+    <string name="node_unhide">取消隱藏</string>
+    <string name="node_keyword">受訂閱隱藏關鍵字影響</string>
+    <string name="node_fixed">隱藏後，固定參照仍會使用此節點</string>
+    <string name="node_transport">傳輸</string>
+    <string name="node_success">成功率</string>
+    <string name="node_share">分享節點</string>
+    <string name="node_warning">連結和 QR 碼含登入憑證。只向信任的人顯示。</string>
+    <string name="node_reveal">顯示連結和 QR 碼</string>
+    <string name="node_lossy">此協定或設定無法無損轉成連結</string>
+    <string name="node_qr_long">連結太長，無法產生 QR 碼</string>
+    <string name="node_copy_error">無法複製連結</string>
+    <string name="node_spare">備用節點</string>
+    <string name="node_switch">切換到備用節點</string>
+    <string name="node_automatic">持續無回應時自動切換</string>
+    <string name="node_auto_record">上次自動切換</string>
+    <string name="node_manual_record">上次手動切換</string>
+    <string name="node_batch">批次下載測速</string>
+    <string name="node_entries">解鎖入口比較</string>
+    <string name="node_limit">下載總量上限</string>
+    <string name="node_estimate">預計最多下載 %1$d MB，協定開銷另計</string>
+    <string name="node_metered">網路可能計費，開始新一輪測速？</string>
+    <string name="node_evidence">僅測入口回應時間，不能證明能播放。— 表示未測得回應。</string>
+</resources>

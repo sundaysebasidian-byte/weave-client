@@ -71,6 +71,7 @@ internal fun ClientExportImportDialog(
     var launcherError by remember { mutableStateOf(false) }
     var showScanner by remember { mutableStateOf(false) }
     var scannerError by remember { mutableStateOf<String?>(null) }
+    val pickerUnavailable = stringResource(R.string.subscription_file_picker_unavailable)
     // The manual fallback is secondary when a client is visible, but open by default otherwise.
     var manualExpanded by rememberSaveable { mutableStateOf(clients.isEmpty()) }
     var clipboardError by remember { mutableStateOf(false) }

@@ -154,7 +154,7 @@ internal fun filterNamedPickerRows(
     val hasHints = nameHints.isNotEmpty()
     val crossesSeparator = '·' in term
     fun matchesName(node: ProxyNode): Boolean {
-        if (needle.foundIn(node.name)) return true
+        if (needle.foundIn(node.name) || node.alias?.let(needle::foundIn) == true) return true
         if (!hasHints) return false
         val hint = nameHints[node.id] ?: return false
         // The core is already a substring of the raw name. Only a query spanning the
@@ -206,7 +206,7 @@ internal fun orderRoutePickerNodes(
     val ranked = ArrayList<RankedPickerNode>()
     for ((index, node) in nodes.withIndex()) {
         if (checkActive != null && index % 128 == 0) checkActive()
-        if (hasQuery && !needle.foundIn(node.name)) continue
+        if (hasQuery && !needle.foundIn(node.name) && node.alias?.let(needle::foundIn) != true) continue
         val favorite = isFavorite(node)
         if (favoritesOnly && !favorite) continue
         ranked.add(RankedPickerNode(node, favorite, scoreFor?.invoke(node.name)))

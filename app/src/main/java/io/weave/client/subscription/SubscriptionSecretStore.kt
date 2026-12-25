@@ -527,6 +527,18 @@ class SubscriptionSecretStore(
         Unit
     }
 
+    internal fun nodeFields(node: io.weave.client.domain.ProxyNode, expected: OptionsEditor): Map<String, Any?> {
+        val payload = locked {
+            val p = preferences
+            val id = node.subscriptionId
+            check(ProfileStorage.restoreEpoch(appContext) == expected.epoch &&
+                p.getString(key(id, "payload_generation"), null) == expected.generation)
+            check(readNodeMetadata(id, p).single { it.id == node.id }.name == node.name)
+            readPayload(id, p)
+        }
+        return SubscriptionPayloadParser().runtimeNodes(payload).single { it["name"] == node.name }
+    }
+
     internal fun copyNode(id: String, nodeId: String): Pair<ManualNodeDraft, String> = locked {
         withUpdatePayload(id, preferences) { body, current ->
             val name = current.record.nodes.single { it.id == nodeId }.name
@@ -804,10 +816,14 @@ class SubscriptionSecretStore(
         if (snapshot.contains(key(id, "options_revision")) && optionsRevision(id, snapshot) == null) {
             null
         } else {
-            snapshot.getString(key(id, "options"), null)?.let {
+            val base = snapshot.getString(key(id, "options"), null)?.let {
                 val bytes = secretBox.decrypt(it, "$id:options:v1".encodeToByteArray())
                 SubscriptionOptions.decode(bytes.decodeToString(throwOnInvalidSequence = true))
             } ?: SubscriptionOptions.DEFAULT
+            snapshot.getString(key(id, "node_options"), null)?.let {
+                val bytes = secretBox.decrypt(it, "$id:node-options:v1".encodeToByteArray())
+                base.withNodeOptions(bytes.decodeToString(throwOnInvalidSequence = true))
+            } ?: base
         }
     } catch (cancelled: CancellationException) {
         throw cancelled
@@ -819,6 +835,11 @@ class SubscriptionSecretStore(
         val box = if (options == SubscriptionOptions.DEFAULT) null else
             secretBox.encrypt(options.encode().encodeToByteArray(), "$id:options:v1".encodeToByteArray())
         val revision = UUID.randomUUID().toString()
+        // Keep the old envelope readable by previous versions. These edits never travel with a link.
+        val nodes = options.encodeNodeOptions()?.let {
+            secretBox.encrypt(it.encodeToByteArray(), "$id:node-options:v1".encodeToByteArray())
+        }
+        edit.putString(key(id, "node_options"), nodes)
         edit.putString(key(id, "options"), box).putString(key(id, "options_revision"), revision)
         return revision
     }
@@ -1378,6 +1399,7 @@ class SubscriptionSecretStore(
             "incomplete_counters",
             "options",
             "options_revision",
+            "node_options",
             "position",
         ) + (CHECKPOINT_SLOTS + PREVIOUS).flatMap { slot -> listOf("${slot}_generation", "${slot}_nodes", "${slot}_info") }
     }

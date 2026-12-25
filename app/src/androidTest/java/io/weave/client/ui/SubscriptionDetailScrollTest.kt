@@ -43,6 +43,32 @@ class SubscriptionDetailScrollTest {
         compose.onNodeWithText(row).performScrollTo().performClick()
     }
 
+    @Test fun hiddenRowsRemainReachableAndAliasesMatchOriginalNames() {
+        val nodes = listOf(
+            ProxyNode("visible", "Tokyo 2x", "", "fixture", "http", null, alias = "Office"),
+            ProxyNode("hidden", "Reserved", "", "fixture", "ss", null, hidden = true, individuallyHidden = true),
+        )
+        compose.setContent { WeaveTheme {
+            SubscriptionManagerDialog(Subscription("fixture", "Test source", 2, hiddenCount = 1), nodes,
+                SubscriptionEditorState(), SubscriptionHealthState(), true,
+                {}, {}, {}, { _, _ -> }, { _, _ -> }, 0, false, {})
+        } }
+        val list = compose.onNodeWithTag("subscription-detail-list")
+        for (term in listOf("Tokyo", "office")) {
+            list.performScrollToNode(hasTestTag("subscription-node-search"))
+            compose.onNodeWithTag("subscription-node-search").performTextReplacement(term)
+            assertReachable("Office")
+        }
+        list.performScrollToNode(hasTestTag("subscription-hidden-count"))
+        compose.onNodeWithTag("subscription-hidden-count").performClick()
+        assertReachable("Reserved")
+        compose.onNodeWithTag("subscription-probe").assertIsNotEnabled()
+        compose.onNodeWithText("Office").assertDoesNotExist()
+        compose.onNodeWithText("Reserved").performClick()
+        compose.onNodeWithTag("node-detail").assertExists()
+        compose.onNodeWithTag("probe-history-hidden").performScrollTo().assertIsDisplayed()
+    }
+
     @Test fun distinctProviderNodesWithMatchingCoreLabelsGetStableHints() {
         val nodes = listOf(
             ProxyNode("id-jp", "🇯🇵 Tokyo-01", "", "fixture", "http", null),

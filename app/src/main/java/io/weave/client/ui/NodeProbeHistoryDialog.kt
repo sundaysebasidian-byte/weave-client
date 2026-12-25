@@ -22,7 +22,6 @@ import io.weave.client.R
 import io.weave.client.core.quality.AndroidProbeHistory
 import io.weave.client.core.quality.ProbeHistory
 import io.weave.client.core.quality.ProbeTransport
-import io.weave.client.domain.NodeDisplayName
 import io.weave.client.domain.ProxyNode
 import java.io.IOException
 import java.time.LocalDate
@@ -85,7 +84,7 @@ internal fun NodeProbeHistoryDialog(
         }
     }
     WeavePage(
-        title = NodeDisplayName.core(node.name), translateTitle = false, onDismiss = { if (!busy) close() },
+        title = node.displayName, translateTitle = false, onDismiss = { if (!busy) close() },
         modifier = Modifier.testTag("node-probe-history"),
     ) {
         val receipt = view

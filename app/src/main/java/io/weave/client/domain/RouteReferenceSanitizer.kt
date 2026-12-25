@@ -38,7 +38,10 @@ object RouteReferenceSanitizer {
             RouteKind.BLOCK -> if (appRule) blockedDisplayLabel() else return this
             RouteKind.GROUP -> groups[groupId]
             RouteKind.AUTO -> if (usable()) "自动选择" else null
-            RouteKind.FIXED -> if (usable()) fixed()?.let { NodeDisplayName.core(it.name) } else null
+            RouteKind.FIXED -> if (usable()) fixed()?.let {
+                // App rules persist their label in backups. Aliases belong only to the local catalog.
+                if (appRule) NodeDisplayName.core(it.name) else it.displayName
+            } else null
         }
         // Keep the default reference for strict validation. Only per-app rules become blocks.
         val nextKind = if (appRule && updated == null) RouteKind.BLOCK else kind

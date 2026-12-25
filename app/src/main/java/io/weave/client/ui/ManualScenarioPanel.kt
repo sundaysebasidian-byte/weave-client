@@ -60,7 +60,10 @@ internal fun ManualScenarioPanel(subscription: Subscription, nodes: List<ProxyNo
         rememberNodeProjection(maxOf(nodes.size, health.nodes.size), scope, project)
     }
     val result = shortlist?.firstOrNull()
-    Text(result?.let { "${it.name} · ${it.successfulSamples}/${it.samples} · p50 ${it.latencyMs} ms · p95 ${it.p95LatencyMs} ms" +
+    val displayName = remember(result, nodes) { result?.let { row ->
+        nodes.find { it.name == row.name }?.alias ?: row.name
+    } }
+    Text(result?.let { "$displayName · ${it.successfulSamples}/${it.samples} · p50 ${it.latencyMs} ms · p95 ${it.p95LatencyMs} ms" +
         (if (selected == ManualScenario.GAMING) " · Δ ${it.jitterMs} ms" else "") } ?: copy("缺少实测依据"), translate = false)
     Text("推荐仅依据延迟和稳定性。", style = MaterialTheme.typography.bodySmall)
     if (result != null && (selected == ManualScenario.AI || selected == ManualScenario.GAMING)) {
@@ -102,6 +105,6 @@ private fun ThroughputChoice(subscription: Subscription, nodes: List<ProxyNode>,
             delay(minOf(10_000L, expiry - now))
         }
     }
-    Text(choice?.let { "${it.node.name} · ${"%.1f".format(it.mbps)} Mbps × ${it.count}" } ?: missing, translate = false)
+    Text(choice?.let { "${it.node.alias ?: it.node.name} · ${"%.1f".format(it.mbps)} Mbps × ${it.count}" } ?: missing, translate = false)
     Text(stringResource(R.string.net_speed_help), style = MaterialTheme.typography.bodySmall, translate = false)
 }

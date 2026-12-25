@@ -181,12 +181,16 @@ class CoreControlService : Service() {
                     CoreIpc.encodeTrace(entries)
                 }
             } else Unit
+            CoreIpc.MSG_METERED -> reply(replyTo, requestId) {
+                Bundle().apply { putBoolean("metered", io.weave.client.core.vpn.WeaveVpnService.metered()) }
+            }
             CoreIpc.MSG_QUERY_RUNTIME -> reply(replyTo, requestId) {
                 // A still-bound dashboard can outlive screen-off. Do not sample the native
                 // group, speed and totals for a frame the user cannot see.
                 val visible = getSystemService(android.os.PowerManager::class.java)?.isInteractive != false
                 val runtime = TrafficNotificationPolicy.dashboardSample(visible) { engine.queryRuntime(includeSessionTotal = true) }
-                CoreIpc.encodeRuntime(runtime).apply {
+                val offer = io.weave.client.core.vpn.WeaveVpnService.fallbackOffer()
+                CoreIpc.encodeRuntime(if (offer == null) runtime else runtime?.copy(fallbackToken = offer)).apply {
                     putLockdown(SystemVpnProtection.lockdownEnabled())
                 }
             }

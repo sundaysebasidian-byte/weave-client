@@ -192,6 +192,9 @@ object CoreClient {
         request(CoreIpc.MSG_CONTROLS, Bundle().apply { putBoolean("changed", changed) }, QUERY_TIMEOUT_MS)
             ?.getOrNull()?.let(CoreIpc::decodeControls)
 
+    internal suspend fun metered(): Boolean =
+        request(CoreIpc.MSG_METERED, timeoutMs = QUERY_TIMEOUT_MS)?.getOrNull()?.getBoolean("metered", true) ?: true
+
     suspend fun queryRuntime(): EngineRuntimeSnapshot? =
         request(CoreIpc.MSG_QUERY_RUNTIME, timeoutMs = QUERY_TIMEOUT_MS)?.getOrNull()?.let { bundle ->
             mutableLockdown.value = bundle.lockdown()

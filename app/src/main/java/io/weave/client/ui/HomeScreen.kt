@@ -224,9 +224,12 @@ internal fun HomeScreen(
                 offline = offline,
                 onCheck = when {
                     offline -> onNetworkSettings ?: { openNetworkSettings(context) }
+                    unreachable && state.fallbackToken != null && state.exitSignal == ExitSignal.SILENT ->
+                        { { io.weave.client.core.vpn.WeaveVpnService.useFallback(context, state.fallbackToken) } }
                     unreachable -> onDefaultRouteClick
                     else -> onCheckLink
                 },
+                fallback = state.fallbackToken != null && state.exitSignal == ExitSignal.SILENT,
                 modifier = Modifier.fillMaxSize().weaveEntrance("home/weave", 2),
             )
         }
@@ -383,6 +386,7 @@ private fun LinkLine(
     check: LinkCheck?,
     unreachable: Boolean,
     offline: Boolean,
+    fallback: Boolean,
     traffic: () -> Long,
     onCheck: () -> Unit,
     modifier: Modifier = Modifier,
@@ -408,7 +412,8 @@ private fun LinkLine(
         },
     )
     val repair = offline || unreachable
-    val action = localizedContentDescription(when {
+    val action = if (fallback && unreachable) androidx.compose.ui.res.stringResource(io.weave.client.R.string.node_switch)
+    else localizedContentDescription(when {
         offline -> "打开网络设置"
         unreachable -> "换节点"
         else -> "重新检测"

@@ -265,6 +265,7 @@ quality_cases=(
   io.weave.client.ui.ConnectionAuditUiTest#visibleExitLabelSearchSelectsTheRightProviderNode
   io.weave.client.ui.ConnectionAuditUiTest#deepExitListKeepsTheSearchInReachAndOpensAtTheChosenNode
   io.weave.client.ui.SubscriptionDetailScrollTest#subscriptionSearchFindsDisplayedOrdinalAndRawProtocol
+  io.weave.client.ui.SubscriptionDetailScrollTest#hiddenRowsRemainReachableAndAliasesMatchOriginalNames
   io.weave.client.ui.LargeNodePickerIntegrationTest#narrowPrefixSurvivesAHealthReorderWithoutFlashingAnEmptyList
   io.weave.client.ui.NetworkRuleEditorTest#fullAppListCanReplaceTheExactKeyButCannotAppend
   io.weave.client.ui.NetworkRuleEditorTest#fullDnsListCanReplaceOnlyAnExistingDomain
@@ -370,6 +371,9 @@ quality_cases=(
   io.weave.client.ui.MeasureUiTest#ownStunServerIsTheOnlyOneContacted
   io.weave.client.ui.MeasureUiTest#certificateProblemsAreNamed
   io.weave.client.ui.MeasureUiTest#pathCanTargetANodeServer
+  io.weave.client.ui.MeasureUiTest#meteredBatchRequiresConsentAndDividesTheLimit
+  io.weave.client.ui.MeasureUiTest#entryMatrixContainsOnlyMeasuredTimesAndGaps
+  io.weave.client.ui.MeasureUiTest#shareWaitsForConsentAndExplainsLossyExports
   io.weave.client.core.diagnostics.NetworkRecordsParsingTest#parsesRowsAndKeepsUnknownReasonsVisible
   io.weave.client.core.diagnostics.NetworkRecordsParsingTest#ruleUsageParses
   io.weave.client.core.diagnostics.NetworkRecordsParsingTest#diagnosisParses

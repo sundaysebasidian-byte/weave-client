@@ -8,7 +8,10 @@ internal fun projectStoredSubscriptionNodes(records: List<StoredSubscription>): 
     for (record in records) {
         val nodes = record.nodes
         for (node in nodes) {
-            result.add(ProxyNode(node.id, node.name, "", record.id, node.protocol, null, hidden = record.options.hides(node.name)))
+            result.add(ProxyNode(node.id, node.name, "", record.id, node.protocol, null,
+                hidden = record.options.hides(node), alias = record.options.aliases[node.id],
+                individuallyHidden = node.id in record.options.hiddenIds,
+                aboveMultiplierLimit = record.options.exceedsLimit(node.name)))
         }
     }
     return result

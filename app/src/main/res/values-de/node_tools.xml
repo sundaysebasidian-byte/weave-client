@@ -1,0 +1,30 @@
+<resources>
+    <string name="node_multiplier">Faktor</string>
+    <string name="node_auto_limit">Maximaler Faktor bei automatischer Auswahl</string>
+    <string name="node_no_limit">Unbegrenzt</string>
+    <string name="node_alias">Anzeigename</string>
+    <string name="node_original">Originalnamen wiederherstellen</string>
+    <string name="node_hide">Knoten ausblenden</string>
+    <string name="node_unhide">Einblenden</string>
+    <string name="node_keyword">Durch ein Abo-Schlüsselwort ausgeblendet</string>
+    <string name="node_fixed">Feste Routen nutzen diesen Knoten weiterhin</string>
+    <string name="node_transport">Transport</string>
+    <string name="node_success">Erfolgsquote</string>
+    <string name="node_share">Knoten teilen</string>
+    <string name="node_warning">Link und QR-Code enthalten Zugangsdaten. Nur vertrauten Personen zeigen.</string>
+    <string name="node_reveal">Link und QR-Code anzeigen</string>
+    <string name="node_lossy">Diese Konfiguration lässt sich nicht vollständig als Link teilen.</string>
+    <string name="node_qr_long">Link zu lang für einen QR-Code</string>
+    <string name="node_copy_error">Link konnte nicht kopiert werden</string>
+    <string name="node_spare">Ersatzknoten</string>
+    <string name="node_switch">Ersatzknoten nutzen</string>
+    <string name="node_automatic">Bei anhaltenden Fehlern automatisch wechseln</string>
+    <string name="node_auto_record">Letzter automatischer Wechsel</string>
+    <string name="node_manual_record">Letzter manueller Wechsel</string>
+    <string name="node_batch">Downloadrate mehrerer Knoten</string>
+    <string name="node_entries">Website-Zugänge vergleichen</string>
+    <string name="node_limit">Gesamtes Downloadlimit</string>
+    <string name="node_estimate">Bis zu %1$d MB zuzüglich Protokolldaten</string>
+    <string name="node_metered">Datenkosten möglich. Neuen Test starten?</string>
+    <string name="node_evidence">Nur Antwortzeit am Zugang. Wiedergabe ungeprüft. — bedeutet keine Antwort gemessen.</string>
+</resources>

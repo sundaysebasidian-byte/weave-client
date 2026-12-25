@@ -1997,7 +1997,7 @@ fun WeaveApp(
         val routes by viewModel.routes.collectAsStateWithLifecycle()
         val subscription = remember(subscriptions, subscriptionId) { subscriptions.firstOrNull { it.id == subscriptionId } }
         // Don't scan an entire multi-provider catalog on the UI thread just to open one editor.
-        val selectNodes = remember(nodes, subscriptionId) { PickerProviderRows(nodes, subscriptionId)::get }
+        val selectNodes = remember(nodes, subscriptionId) { PickerProviderRows(nodes, subscriptionId, includeHidden = true)::get }
         val subscriptionNodes = rememberNodeProjection(nodes.size, selectNodes, selectNodes)
         val affectedRoutes = remember(routes, subscriptionId) { routes.count { it.target.subscriptionId == subscriptionId } }
         if (editorState.subscriptionId != subscriptionId) {

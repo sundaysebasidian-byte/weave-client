@@ -898,7 +898,7 @@ private fun CustomGroupEditor(
                     ) {
                         Checkbox(checked = checked, onCheckedChange = null, enabled = available)
                         Spacer(Modifier.width(8.dp))
-                        Text(NodeDisplayName.core(node.name), translate = false, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        Text(node.displayName, translate = false, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f))
                         Text(node.protocol, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, translate = false)
                     }
@@ -958,7 +958,7 @@ private fun CustomGroupEditor(
                                 WeaveChoiceMark(role == HopPicker.ENTRY && entry == ref)
                                 Spacer(Modifier.width(8.dp))
                                 Column(Modifier.weight(1f)) {
-                                    Text(NodeDisplayName.core(node.name), translate = false, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(node.displayName, translate = false, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text(subscriptionNames[node.subscriptionId].orEmpty(), style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant, translate = false)
                                 }

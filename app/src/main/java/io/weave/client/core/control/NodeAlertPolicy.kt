@@ -23,6 +23,13 @@ internal fun exitSignal(rows: List<NodeFailure>, name: String, now: Long): ExitS
     return if (rows.directUnavailable(now)) ExitSignal.NETWORK_DOWN else ExitSignal.SILENT
 }
 
+internal fun sustainedFailure(rows: List<NodeFailure>, name: String, now: Long): Boolean {
+    if (exitSignal(rows, name, now) != ExitSignal.SILENT) return false
+    return rows.any { it.name == name && it.failed >= NodeAlertPolicy.MIN_FAILED &&
+        it.hosts >= NodeAlertPolicy.MIN_HOSTS && it.lastAt - it.firstAt >= NodeAlertPolicy.MIN_SPAN_MS &&
+        now - it.lastAt in 0..NodeAlertPolicy.RECENT_MS && it.answeredAt <= it.firstAt }
+}
+
 private fun NodeFailure.silent(now: Long) =
     failed >= 3 && hosts >= 2 && now - lastAt in 0..NodeAlertPolicy.RECENT_MS
 

@@ -13,6 +13,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.weave.client.R
 import io.weave.client.domain.ProxyNode
+import io.weave.client.subscription.multiplierLabel
+import io.weave.client.subscription.nodeMultiplier
 
 internal val ProxyNode.regionHint: String?
     get() = region.takeIf { it.isNotBlank() } ?: io.weave.client.domain.ExitMonogram.of(name)
@@ -33,7 +35,8 @@ internal data class NodeFilter(
     val probe: ProbeFilter = ProbeFilter.ALL,
     val region: String? = null,
     val protocol: String? = null,
-) {
+    val multiplier: Double? = null,
+) : java.io.Serializable {
     fun project(
         nodes: List<ProxyNode>, health: NodeHealthIndex, checked: Boolean, check: () -> Unit,
     ): List<ProxyNode> {
@@ -42,12 +45,13 @@ internal data class NodeFilter(
             if (index % 128 == 0) check()
             if ((region == null || region == node.regionHint) &&
                 (probe == ProbeFilter.ALL || probe == probeFilterFor(health[node.name], checked)) &&
-                (protocol == null || protocol == node.protocol)) rows.add(node)
+                (protocol == null || protocol == node.protocol) &&
+                (multiplier == null || nodeMultiplier(node.name) == multiplier)) rows.add(node)
         }
         check()
         when (order) {
             NodeOrder.DEFAULT -> Unit
-            NodeOrder.NAME -> rows.sortWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+            NodeOrder.NAME -> rows.sortWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.alias ?: it.name })
             else -> rows.sortWith(compareBy(nullsLast<Int>()) { node ->
                 val sample = health[node.name]
                 when (order) {
@@ -79,12 +83,14 @@ internal fun NodeTools(nodes: List<ProxyNode>, current: NodeFilter, apply: (Node
             { check: () -> Unit ->
                 val regions = sortedSetOf<String>()
                 val protocols = sortedSetOf<String>()
+                val rates = sortedSetOf<Double>()
                 nodes.forEachIndexed { index, node ->
                     if (index % 128 == 0) check()
                     node.regionHint?.let(regions::add)
+                    nodeMultiplier(node.name)?.let(rates::add)
                     if (node.protocol.isNotBlank()) protocols.add(node.protocol)
                 }
-                regions.toList() to protocols.toList()
+                Triple(regions.toList(), protocols.toList(), rates.map(::multiplierLabel))
             }
         }
         val facets = rememberNodeProjection(nodes.size, project, project)
@@ -106,6 +112,9 @@ internal fun NodeTools(nodes: List<ProxyNode>, current: NodeFilter, apply: (Node
                 NodeOrder.NAME -> R.string.library_name
             }
         }) { update(draft.copy(order = it)) }
+        ToolMenu(R.string.node_multiplier, facets?.third.orEmpty(), draft.multiplier?.let(::multiplierLabel)) {
+            update(draft.copy(multiplier = it?.removeSuffix("×")?.toDoubleOrNull()))
+        }
         ToolMenu(R.string.library_region, facets?.first.orEmpty(), draft.region) { update(draft.copy(region = it)) }
         ToolMenu(R.string.library_protocol, facets?.second.orEmpty(), draft.protocol) { update(draft.copy(protocol = it)) }
     }

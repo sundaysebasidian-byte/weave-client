@@ -48,6 +48,7 @@ data class EngineRuntimeSnapshot(
     val attributedAppConnections: Long,
     val sessionTraffic: SessionTraffic? = null,
     val exitSignal: ExitSignal = ExitSignal.FINE,
+    val fallbackToken: String? = null,
 )
 
 /** The core resets both cumulative counters on teardown. Never integrate the sampled rates. */

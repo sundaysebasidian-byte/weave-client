@@ -1,0 +1,30 @@
+<resources>
+    <string name="node_multiplier">Multiplicador</string>
+    <string name="node_auto_limit">Multiplicador máximo para selección automática</string>
+    <string name="node_no_limit">Sin límite</string>
+    <string name="node_alias">Nombre visible</string>
+    <string name="node_original">Restaurar nombre original</string>
+    <string name="node_hide">Ocultar nodo</string>
+    <string name="node_unhide">Mostrar nodo</string>
+    <string name="node_keyword">Oculto por una palabra clave de la suscripción</string>
+    <string name="node_fixed">Las rutas fijas seguirán usando este nodo</string>
+    <string name="node_transport">Transporte</string>
+    <string name="node_success">Tasa de éxito</string>
+    <string name="node_share">Compartir nodo</string>
+    <string name="node_warning">El enlace y el código QR contienen credenciales. Muéstralos solo a personas de confianza.</string>
+    <string name="node_reveal">Mostrar enlace y código QR</string>
+    <string name="node_lossy">Un enlace no puede conservar todos los ajustes de esta configuración.</string>
+    <string name="node_qr_long">Enlace demasiado largo para un código QR</string>
+    <string name="node_copy_error">No se pudo copiar el enlace</string>
+    <string name="node_spare">Nodo de reserva</string>
+    <string name="node_switch">Usar nodo de reserva</string>
+    <string name="node_automatic">Cambiar automáticamente si persisten los fallos</string>
+    <string name="node_auto_record">Último cambio automático</string>
+    <string name="node_manual_record">Último cambio manual</string>
+    <string name="node_batch">Velocidad de descarga por lotes</string>
+    <string name="node_entries">Comparar accesos a sitios</string>
+    <string name="node_limit">Límite total de descarga</string>
+    <string name="node_estimate">Hasta %1$d MB más los datos del protocolo</string>
+    <string name="node_metered">Pueden aplicarse cargos. ¿Iniciar otra prueba?</string>
+    <string name="node_evidence">Solo mide la respuesta de entrada. No verifica la reproducción. — indica que no se midió respuesta.</string>
+</resources>

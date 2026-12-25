@@ -1,0 +1,30 @@
+<resources>
+    <string name="node_multiplier">倍率</string>
+    <string name="node_auto_limit">自动选择倍率上限</string>
+    <string name="node_no_limit">不限</string>
+    <string name="node_alias">显示名</string>
+    <string name="node_original">恢复原名</string>
+    <string name="node_hide">隐藏节点</string>
+    <string name="node_unhide">取消隐藏</string>
+    <string name="node_keyword">受订阅隐藏关键词影响</string>
+    <string name="node_fixed">隐藏后，固定引用仍会使用该节点</string>
+    <string name="node_transport">传输</string>
+    <string name="node_success">成功率</string>
+    <string name="node_share">分享节点</string>
+    <string name="node_warning">链接和二维码含登录凭据。仅向信任的人展示。</string>
+    <string name="node_reveal">显示链接和二维码</string>
+    <string name="node_lossy">该协议或配置无法无损转成链接</string>
+    <string name="node_qr_long">链接太长，无法生成二维码</string>
+    <string name="node_copy_error">无法复制链接</string>
+    <string name="node_spare">备用节点</string>
+    <string name="node_switch">切换到备用节点</string>
+    <string name="node_automatic">持续不通时自动切换</string>
+    <string name="node_auto_record">上次自动切换</string>
+    <string name="node_manual_record">上次手动切换</string>
+    <string name="node_batch">批量下载测速</string>
+    <string name="node_entries">解锁入口对比</string>
+    <string name="node_limit">下载总量上限</string>
+    <string name="node_estimate">预计最多下载 %1$d MB，协议开销另计</string>
+    <string name="node_metered">网络可能计费，开始新一轮测速？</string>
+    <string name="node_evidence">仅测入口响应时间，不能证明能播放。— 表示未测得响应。</string>
+</resources>

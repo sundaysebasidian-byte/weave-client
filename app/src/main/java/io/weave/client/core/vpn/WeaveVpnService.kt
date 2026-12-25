@@ -111,6 +111,12 @@ class WeaveVpnService : VpnService() {
             },
         )
     }
+    private val fallback by lazy {
+        FallbackMonitor(this, serviceScope, ready = {
+            !shutdownRequested && !startInProgress && lastSuccessfulRuntime?.let { it.mode != RoutingMode.DIRECT } == true
+        }, updateNotification = ::refreshConnectedNotification, reload = ::requestRuntimeReload)
+    }
+
     private val controls: AppControlRuntime by lazy {
         AppControlRuntime(this, serviceScope, network = {
             underlyingNetworkMonitor.currentNetworks().firstOrNull()?.let { network ->
@@ -269,6 +275,8 @@ class WeaveVpnService : VpnService() {
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
+                ACTION_FALLBACK -> intent.getStringExtra("offer")?.let { fallback.restart(it) }
+                ACTION_FALLBACK_CHANGED -> fallback.restart()
                 Intent.ACTION_SCREEN_OFF -> {
                     WeaveStatusWidget.interactive(false)
                     stopTrafficNotification()
@@ -306,6 +314,8 @@ class WeaveVpnService : VpnService() {
             this,
             screenReceiver,
             IntentFilter().apply {
+                addAction(ACTION_FALLBACK)
+                addAction(ACTION_FALLBACK_CHANGED)
                 addAction(Intent.ACTION_SCREEN_ON)
                 addAction(Intent.ACTION_SCREEN_OFF)
                 addAction(WeaveStatusWidget.ACTION_INSTANCES_CHANGED)
@@ -1529,6 +1539,7 @@ class WeaveVpnService : VpnService() {
                 checkBackgroundPath(network, changed = true, pathPublished = true)
             }
         }
+        fallback.restart()
         scheduleProfileChange(prepared)
         if (!restored) reconsiderProfile()
         watchdog.reset()
@@ -1832,9 +1843,28 @@ class WeaveVpnService : VpnService() {
             this, cachedLanguage, status, detail, exit,
             connectedSince = if (status == connectedStatus) VpnRuntimeState.snapshot.value.connectedSince else 0L,
             canDisconnect = !startOwnership.isSystemManaged(platformAlwaysOn()),
+            offer = fallback.offer.takeIf { status == connectedStatus },
         )
 
     companion object {
+        private const val ACTION_FALLBACK = "io.weave.client.action.USE_BACKUP_NODE"
+        private const val ACTION_FALLBACK_CHANGED = "io.weave.client.action.BACKUP_NODE_CHANGED"
+
+        // The VPN itself can be marked unmetered even on mobile data. Ask about the physical path.
+        internal fun metered(): Boolean {
+            val service = timerOwner?.get() ?: return true
+            val network = service.preferredUnderlyingNetwork ?: return true
+            return service.connectivityManager.getNetworkCapabilities(network)?.isMetered() ?: true
+        }
+
+        internal fun fallbackOffer() = timerOwner?.get()?.fallback?.offer
+
+        internal fun useFallback(context: Context, offer: String) =
+            context.sendBroadcast(Intent(ACTION_FALLBACK).setPackage(context.packageName).putExtra("offer", offer))
+
+        internal fun fallbackChanged(context: Context) =
+            context.sendBroadcast(Intent(ACTION_FALLBACK_CHANGED).setPackage(context.packageName))
+
         private var timerOwner: java.lang.ref.WeakReference<WeaveVpnService>? = null
 
         internal fun disconnectTimer(token: String?, minutes: Int): Pair<String, Long> =
@@ -1881,6 +1911,7 @@ class WeaveVpnService : VpnService() {
             exit: String?,
             connectedSince: Long,
             canDisconnect: Boolean = true,
+            offer: String? = null,
         ): Notification {
             val title = localizeWeaveText(status, language)
             val connected = connectedSince > 0L
@@ -1903,6 +1934,13 @@ class WeaveVpnService : VpnService() {
                 .setCategory(NotificationCompat.CATEGORY_SERVICE)
             if (connected) {
                 builder.setWhen(connectedSince)
+                if (offer != null) {
+                    builder.addAction(0, context.getString(R.string.node_switch), PendingIntent.getBroadcast(
+                        context, offer.hashCode(),
+                        Intent(ACTION_FALLBACK).setPackage(context.packageName).putExtra("offer", offer),
+                        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_ONE_SHOT,
+                    ))
+                }
                 builder.addAction(
                     0,
                     context.getString(R.string.action_choose_exit),

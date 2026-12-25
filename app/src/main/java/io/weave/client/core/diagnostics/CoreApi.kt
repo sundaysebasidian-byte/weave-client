@@ -265,8 +265,8 @@ class CoreApi(private val context: Context) {
         withContext(Dispatchers.IO) {
             val path = "/providers/proxies/" + encodeSegment(provider, 128) + "/" + encodeSegment(member, 512)
             if (service == null) return@withContext proxyMetadata(path)?.let { PathProbe(null, it.opt("udp") as? Boolean) }
-            require(service == "gpt" || service == "claude")
             val endpoint = CommonEndpointProbe.COMMON_ENDPOINTS.single { it.id == service }
+            require(service == "gpt" || service == "claude" || endpoint.kind == CommonEndpointKind.UNLOCK_ENTRY)
             probeProxyPath(path, "$path/healthcheck", endpoint.url, 200)
         }
 

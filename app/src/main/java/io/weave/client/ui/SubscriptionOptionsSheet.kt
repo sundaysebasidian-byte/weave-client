@@ -20,6 +20,8 @@ import androidx.compose.ui.window.SecureFlagPolicy
 import io.weave.client.R
 import io.weave.client.subscription.SubscriptionOptions
 import io.weave.client.subscription.SubscriptionSecretStore
+import io.weave.client.subscription.multiplierLabel
+import io.weave.client.subscription.nodeMultiplier
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -33,6 +35,7 @@ internal fun SubscriptionOptionsSheet(id: String, remote: Boolean, connected: Bo
     var initial by rememberToolDraft(id) { mutableStateOf<SubscriptionSecretStore.OptionsEditor?>(null) }
     var agent by rememberToolDraft(id) { mutableStateOf("") }
     var words by rememberToolDraft(id) { mutableStateOf("") }
+    var limit by rememberToolDraft(id) { mutableStateOf<Double?>(null) }
     var retry by rememberToolDraft(id) { mutableStateOf(false) }
     var busy by remember(id) { mutableStateOf(false) }
     var error by remember(id) { mutableStateOf<String?>(null) }
@@ -43,6 +46,7 @@ internal fun SubscriptionOptionsSheet(id: String, remote: Boolean, connected: Bo
             val editor = load(id)
             agent = editor.options.userAgent
             words = editor.options.hiddenWords.joinToString(", ")
+            limit = editor.options.maxMultiplier
             retry = editor.options.retryViaProxy
             initial = editor
         } catch (e: CancellationException) {
@@ -54,7 +58,8 @@ internal fun SubscriptionOptionsSheet(id: String, remote: Boolean, connected: Bo
     val keywords = remember(words) { SubscriptionOptions.words(words) }
     val unreadable = initial?.unreadable == true
     val valid = SubscriptionOptions.validAgent(agent)
-    val next = if (valid && keywords != null) SubscriptionOptions(agent, retry, keywords) else null
+    val next = if (valid && keywords != null) initial?.options?.copy(
+        userAgent = agent, retryViaProxy = retry, hiddenWords = keywords, maxMultiplier = limit) else null
     WeaveFormSheet(
         locked = busy, onDismissRequest = close,
         properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
@@ -94,6 +99,13 @@ internal fun SubscriptionOptionsSheet(id: String, remote: Boolean, connected: Bo
                             minLines = 2, maxLines = 4, isError = keywords == null)
                     }
                     HiddenWordSuggestions(editor.nodeNames, keywords, busy) { words = it.joinToString(", ") }
+                    val rated = remember(editor.nodeNames) { editor.nodeNames.any { nodeMultiplier(it) != null } }
+                    if (rated || limit != null) {
+                        Text(stringResource(R.string.node_auto_limit), translate = false)
+                        ChoiceChips(listOf(null, 0.5, 1.0, 1.5, 2.0, 3.0, 5.0), limit,
+                            { it?.let(::multiplierLabel) ?: stringResource(R.string.node_no_limit) },
+                            enabled = !busy) { limit = it }
+                    }
                 }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }

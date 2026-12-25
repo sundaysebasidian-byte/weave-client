@@ -412,9 +412,17 @@ class RuntimeSettingsStore(context: Context) {
         )
     }
 
+    internal fun commitFallback(plan: NodeFallback, epoch: String, time: Long) {
+        check(preferences.edit().putString(KEY_DEFAULT_ROUTE_KIND, RouteKind.FIXED.name)
+            .putString(KEY_DEFAULT_SUBSCRIPTION_ID, plan.spare.subscriptionId)
+            .putString(KEY_DEFAULT_NODE_ID, plan.spare.nodeId).remove(KEY_DEFAULT_GROUP_ID)
+            .remove(FALLBACK_KEY).putString(FALLBACK_RECORD, plan.encode(epoch, time)).commit())
+    }
+
     fun setDefaultRouteTarget(target: RouteTarget) {
         require(target.kind != RouteKind.BLOCK) { "默认出口不能阻止所有联网" }
         preferences.edit(commit = true) {
+            remove(FALLBACK_KEY)
             putString(KEY_DEFAULT_ROUTE_KIND, target.kind.name)
             putString(KEY_DEFAULT_SUBSCRIPTION_ID, target.subscriptionId)
             putString(KEY_DEFAULT_NODE_ID, target.nodeId)
@@ -424,6 +432,7 @@ class RuntimeSettingsStore(context: Context) {
 
     fun clearDefaultRouteTarget() {
         preferences.edit(commit = true) {
+            remove(FALLBACK_KEY)
             remove(KEY_DEFAULT_ROUTE_KIND)
             remove(KEY_DEFAULT_SUBSCRIPTION_ID)
             remove(KEY_DEFAULT_NODE_ID)

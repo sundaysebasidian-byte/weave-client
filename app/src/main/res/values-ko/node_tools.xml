@@ -1,0 +1,30 @@
+<resources>
+    <string name="node_multiplier">배율</string>
+    <string name="node_auto_limit">자동 선택 최대 배율</string>
+    <string name="node_no_limit">제한 없음</string>
+    <string name="node_alias">표시 이름</string>
+    <string name="node_original">원래 이름 복원</string>
+    <string name="node_hide">노드 숨기기</string>
+    <string name="node_unhide">숨기기 취소</string>
+    <string name="node_keyword">구독 키워드로 숨겨짐</string>
+    <string name="node_fixed">숨겨도 고정 경로에서는 이 노드를 사용합니다</string>
+    <string name="node_transport">전송 방식</string>
+    <string name="node_success">성공률</string>
+    <string name="node_share">노드 공유</string>
+    <string name="node_warning">링크와 QR 코드에 인증 정보가 있습니다. 신뢰하는 사람에게만 보여 주세요.</string>
+    <string name="node_reveal">링크와 QR 코드 표시</string>
+    <string name="node_lossy">이 프로토콜이나 설정은 링크로 완전히 변환할 수 없습니다.</string>
+    <string name="node_qr_long">링크가 너무 길어 QR 코드를 만들 수 없습니다</string>
+    <string name="node_copy_error">링크 복사 실패</string>
+    <string name="node_spare">예비 노드</string>
+    <string name="node_switch">예비 노드로 전환</string>
+    <string name="node_automatic">장애가 지속되면 자동 전환</string>
+    <string name="node_auto_record">마지막 자동 전환</string>
+    <string name="node_manual_record">마지막 수동 전환</string>
+    <string name="node_batch">일괄 다운로드 속도 측정</string>
+    <string name="node_entries">사이트 접속 비교</string>
+    <string name="node_limit">총 다운로드 한도</string>
+    <string name="node_estimate">최대 %1$d MB 다운로드, 프로토콜 오버헤드 별도</string>
+    <string name="node_metered">데이터 요금이 발생할 수 있습니다. 새 테스트를 시작할까요?</string>
+    <string name="node_evidence">접속 응답 시간만 측정합니다. 재생 여부는 확인하지 않습니다. — 는 응답 미측정입니다.</string>
+</resources>

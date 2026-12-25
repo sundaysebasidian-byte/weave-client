@@ -1,0 +1,30 @@
+<resources>
+    <string name="node_multiplier">倍率</string>
+    <string name="node_auto_limit">自動選択の倍率上限</string>
+    <string name="node_no_limit">制限なし</string>
+    <string name="node_alias">表示名</string>
+    <string name="node_original">元の名前に戻す</string>
+    <string name="node_hide">ノードを非表示</string>
+    <string name="node_unhide">再表示</string>
+    <string name="node_keyword">サブスクリプションのキーワードで非表示</string>
+    <string name="node_fixed">非表示にしても固定ルートはこのノードを使います</string>
+    <string name="node_transport">トランスポート</string>
+    <string name="node_success">成功率</string>
+    <string name="node_share">ノードを共有</string>
+    <string name="node_warning">リンクと QR コードには認証情報が含まれます。信頼できる人だけに見せてください。</string>
+    <string name="node_reveal">リンクと QR コードを表示</string>
+    <string name="node_lossy">このプロトコルまたは設定はリンクに完全には変換できません</string>
+    <string name="node_qr_long">リンクが長すぎて QR コードにできません</string>
+    <string name="node_copy_error">リンクをコピーできません</string>
+    <string name="node_spare">予備ノード</string>
+    <string name="node_switch">予備ノードに切り替え</string>
+    <string name="node_automatic">失敗が続いたら自動で切り替え</string>
+    <string name="node_auto_record">前回の自動切り替え</string>
+    <string name="node_manual_record">前回の手動切り替え</string>
+    <string name="node_batch">ダウンロード速度の一括測定</string>
+    <string name="node_entries">サイト入口の比較</string>
+    <string name="node_limit">総ダウンロード上限</string>
+    <string name="node_estimate">最大 %1$d MB をダウンロード、通信の諸経費は別途</string>
+    <string name="node_metered">通信料がかかる場合があります。新しい測定を開始しますか？</string>
+    <string name="node_evidence">入口の応答時間のみです。再生可否は未確認です。— は応答未測定です。</string>
+</resources>

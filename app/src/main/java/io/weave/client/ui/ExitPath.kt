@@ -22,7 +22,7 @@ private val NODE_PREFIX = Regex("^(own\\.)?(chain:[^:]+:)?(weave:[^:]+:)?")
 internal fun exitNames(groups: List<CustomProxyGroup>, nodes: List<ProxyNode>): (String) -> String? = { exit ->
     when {
         exit.startsWith(GROUP) -> groups.find { it.id == exit.removePrefix(GROUP) }?.name
-        exit.startsWith(NODE) -> nodes.find { exit == "$NODE${it.subscriptionId}.${it.id}" }?.let { NodeDisplayName.core(it.name) }
+        exit.startsWith(NODE) -> nodes.find { exit == "$NODE${it.subscriptionId}.${it.id}" }?.let { it.displayName }
         else -> null
     }
 }

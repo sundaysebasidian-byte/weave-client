@@ -139,6 +139,8 @@ private fun materialColors(
         outline = Color(0xFF767676), outlineVariant = Color(0xFFE2E2E2),
         error = Color(0xFFBA1A1A),
         inverseSurface = tokens.ink, inverseOnSurface = tokens.paper, inversePrimary = Color(0xFFECECEC),
+        surfaceContainerLowest = tokens.paper, surfaceContainerLow = tokens.paper,
+        surfaceContainer = Color(0xFFF2F2F2), surfaceContainerHigh = Color(0xFFF2F2F2), surfaceContainerHighest = Color(0xFFF2F2F2),
     )
 } else if (dark && minimalDark) {
     // Four steps of graphite (canvas, card, raised fill, selected fill) carry the hierarchy; the
@@ -202,6 +204,8 @@ private fun materialColors(
         outlineVariant = Color(0xFFE0E5DC),
         error = Color(0xFFBA1A1A),
         inverseSurface = Color(0xFF151813), inverseOnSurface = Color(0xFFF9FAF8), inversePrimary = Color(0xFFE6F0DF),
+        surfaceContainerLowest = Color(0xFFF9FAF8), surfaceContainerLow = Color(0xFFF9FAF8),
+        surfaceContainer = Color(0xFFF1F3F0), surfaceContainerHigh = Color(0xFFF1F3F0), surfaceContainerHighest = Color(0xFFF1F3F0),
     )
 } else if (!dark && minimalLight) {
     // Minimal light uses a single cool-neutral canvas and a quiet blue control color. Avoid
@@ -227,6 +231,8 @@ private fun materialColors(
         outlineVariant = Color(0xFFD1D8DE),
         error = Color(0xFFBA1A1A),
         inverseSurface = Color(0xFF1D252D), inverseOnSurface = Color(0xFFFBFCFD), inversePrimary = Color(0xFFDCE7EE),
+        surfaceContainerLowest = Color(0xFFFBFCFD), surfaceContainerLow = Color(0xFFFBFCFD),
+        surfaceContainer = Color(0xFFE9EDF1), surfaceContainerHigh = Color(0xFFE9EDF1), surfaceContainerHighest = Color(0xFFE9EDF1),
     )
 } else if (dark) {
     darkColorScheme(
@@ -250,6 +256,8 @@ private fun materialColors(
         outlineVariant = tokens.muted.copy(alpha = 0.34f),
         error = tokens.coral,
         inverseSurface = tokens.ink, inverseOnSurface = tokens.paper, inversePrimary = tokens.paper,
+        surfaceContainerLowest = tokens.paper, surfaceContainerLow = tokens.paper,
+        surfaceContainer = mix(tokens.paper, tokens.accent, 0.24f), surfaceContainerHigh = mix(tokens.paper, tokens.accent, 0.24f), surfaceContainerHighest = mix(tokens.paper, tokens.accent, 0.24f),
     )
 } else {
     lightColorScheme(
@@ -273,6 +281,8 @@ private fun materialColors(
         outlineVariant = tokens.muted.copy(alpha = 0.18f),
         error = tokens.coral,
         inverseSurface = tokens.ink, inverseOnSurface = tokens.paper, inversePrimary = tokens.accent,
+        surfaceContainerLowest = tokens.paper, surfaceContainerLow = tokens.paper,
+        surfaceContainer = mix(tokens.canvas, tokens.accent, 0.24f), surfaceContainerHigh = mix(tokens.canvas, tokens.accent, 0.24f), surfaceContainerHighest = mix(tokens.canvas, tokens.accent, 0.24f),
     )
 }
 

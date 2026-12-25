@@ -37,7 +37,6 @@ import io.weave.client.R
 import io.weave.client.core.quality.AndroidProbeHistory
 import io.weave.client.core.quality.NodeReport
 import io.weave.client.core.quality.ProbeHistory
-import io.weave.client.domain.NodeDisplayName
 import io.weave.client.domain.ProxyNode
 import java.util.Locale
 import kotlin.math.floor
@@ -165,7 +164,7 @@ private fun ReportRow(row: NodeReport.Row) {
     LiquidGlassPanel(shape = RoundedCornerShape(WeaveUiTokens.radiusMedium), modifier = Modifier.fillMaxWidth().testTag("report-node-${row.node.id}")) {
         Column(Modifier.fillMaxWidth().padding(14.dp).semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(NodeDisplayName.core(row.node.name), fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), translate = false)
+                Text(row.node.displayName, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), translate = false)
                 Text(if (row.enough) percent(row.rate) else stringResource(R.string.rpt_few), fontSize = 13.sp, fontWeight = FontWeight.Medium,
                     color = if (row.enough) weaveToneColor(tone) else MaterialTheme.colorScheme.onSurfaceVariant, translate = false)
             }
