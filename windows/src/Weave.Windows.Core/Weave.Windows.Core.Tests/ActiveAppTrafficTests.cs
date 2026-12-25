@@ -4,6 +4,18 @@ namespace Weave.Windows.Core.Tests;
 
 public sealed class ActiveAppTrafficTests
 {
+    [Theory]
+    [InlineData("studio.exe"," Studio ",true)]
+    [InlineData("studio.exe","DIRECT",false)]
+    [InlineData("studio.exe","",true)]
+    [InlineData(null,"unIDENTified",true)]
+    [InlineData(null,".exe",false)]
+    [InlineData("程序.exe","程序",true)]
+    public void AppFilterOnlyMatchesTheDisplayedName(string? name,string query,bool match)
+    {
+        Assert.Equal(match,new ActiveAppBytes(name,2,513,1026).MatchesInspectorFilter(query,"Unidentified apps"));
+    }
+
     private const string Proxy = "weave-fixture::Test node";
     private sealed class Payload(object body) : HttpMessageHandler
     {

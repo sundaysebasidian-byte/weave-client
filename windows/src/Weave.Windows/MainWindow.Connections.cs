@@ -67,19 +67,34 @@ public sealed partial class MainWindow
                 HorizontalContentAlignment = HorizontalAlignment.Stretch, Visibility = Visibility.Collapsed };
             var filter = new TextBox { PlaceholderText = L.T("筛选目标、协议或规则"), MaxLength = 128 };
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(filter, L.T("筛选活动连接"));
+            var appFilter = new TextBox { PlaceholderText = L.T("按应用名称筛选"), MaxLength = 128, Visibility = Visibility.Collapsed };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(appFilter, appFilter.PlaceholderText);
             var showApps = false;
             var closeOne = new Button { Content = L.T("结束选中连接"), IsEnabled = false };
             var controls = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
             controls.Children.Add(refresh); controls.Children.Add(closeOne);
             var body = new StackPanel { Spacing = 12 };
-            body.Children.Add(tabs); body.Children.Add(filter); body.Children.Add(controls); body.Children.Add(status); body.Children.Add(list); body.Children.Add(appList);
+            body.Children.Add(tabs); body.Children.Add(filter); body.Children.Add(appFilter); body.Children.Add(controls); body.Children.Add(status); body.Children.Add(list); body.Children.Add(appList);
             var dialog = new ContentDialog { Title = L.T("活动连接"), XamlRoot = RootGrid.XamlRoot,
                 RequestedTheme = RootGrid.ActualTheme, Content = body, CloseButtonText = L.T("关闭面板"),
                 DefaultButton = ContentDialogButton.Close };
             var busy = false;
             ConnectionSnapshot? current = null;
             var cached = new List<(LiveConnection Model, ListViewItem View)>();
-            string? lastTerm = null;
+            var appRows = new List<(ActiveAppBytes Model, ListViewItem View)>();
+            string? lastTerm = null, lastAppTerm = null;
+            void FilterApps()
+            {
+                if (current is null || !showApps || token.IsCancellationRequested) return;
+                string term = appFilter.Text.Trim();
+                if (string.Equals(term, lastAppTerm, StringComparison.OrdinalIgnoreCase)) return;
+                lastAppTerm = term; appList.Items.Clear();
+                string unknown = L.T("未识别应用");
+                foreach (var (model, view) in appRows)
+                    if (model.MatchesInspectorFilter(term, unknown)) appList.Items.Add(view);
+                status.Text = FormatObservedAppSummary(current, term.Length == 0 ? null : appList.Items.Count);
+            }
+            appFilter.TextChanged += (_, _) => FilterApps();
             void FilterRows()
             {
                 if (current is null || showApps || token.IsCancellationRequested) return;
@@ -100,30 +115,35 @@ public sealed partial class MainWindow
             };
             find.Invoked += (_, args) =>
             {
-                if (showApps) return;
-                filter.Focus(FocusState.Keyboard); filter.SelectAll(); args.Handled = true;
+                var target = showApps ? appFilter : filter;
+                target.Focus(FocusState.Keyboard); target.SelectAll(); args.Handled = true;
             };
             body.KeyboardAccelerators.Add(find);
-            filter.KeyDown += (_, args) =>
+            void FilterKeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs args)
             {
-                if (args.Key == global::Windows.System.VirtualKey.Escape && filter.Text.Length > 0)
-                { filter.Text = ""; args.Handled = true; }
+                var target = (TextBox)sender;
+                if (args.Key == global::Windows.System.VirtualKey.Escape && target.Text.Length > 0)
+                { target.Text = ""; args.Handled = true; }
                 else if (args.Key == global::Windows.System.VirtualKey.Enter) args.Handled = true;
-            };
+            }
+            filter.KeyDown += FilterKeyDown; appFilter.KeyDown += FilterKeyDown;
 
             async Task ReloadAsync(Guid? endId = null)
             {
                 if (busy || token.IsCancellationRequested) return;
                 busy = true;
                 connectionsTab.IsEnabled = appsTab.IsEnabled = closeOne.IsEnabled = refresh.IsEnabled = false;
-                current = null; lastTerm = null; cached.Clear();
+                current = null; lastTerm = lastAppTerm = null; cached.Clear(); appRows.Clear();
                 appList.Items.Clear(); list.Items.Clear(); status.Text = L.T("正在读取连接…");
                 try
                 {
                     if (endId.HasValue) await _model.CloseConnectionAsync(session, endId.Value, token);
                     var snapshot = await _model.ListConnectionsAsync(session, token, showApps);
                     if (token.IsCancellationRequested) return;
-                    if (showApps) { status.Text = ShowObservedAppTraffic(snapshot, appList); return; }
+                    if (showApps)
+                    {
+                        appRows.AddRange(BuildObservedAppRows(snapshot)); current = snapshot; FilterApps(); return;
+                    }
                     foreach (var row in snapshot.Rows)
                     {
                         var details = new StackPanel { Spacing = 2 };
@@ -148,7 +168,7 @@ public sealed partial class MainWindow
                 if (toApps == showApps || busy) return;
                 showApps = toApps;
                 filter.Visibility = list.Visibility = closeOne.Visibility = showApps ? Visibility.Collapsed : Visibility.Visible;
-                appList.Visibility = showApps ? Visibility.Visible : Visibility.Collapsed;
+                appFilter.Visibility = appList.Visibility = showApps ? Visibility.Visible : Visibility.Collapsed;
                 await ReloadAsync();
             }
             connectionsTab.Checked += async (_, _) => await SwitchAsync(false);
@@ -166,9 +186,9 @@ public sealed partial class MainWindow
 
     }
 
-    private static string ShowObservedAppTraffic(ConnectionSnapshot snapshot, ListView list)
+    private static IEnumerable<(ActiveAppBytes, ListViewItem)> BuildObservedAppRows(ConnectionSnapshot snapshot)
     {
-        if (snapshot.Apps is not { } sample) return L.T("此快照没有应用统计；旧版服务不支持此功能。");
+        if (snapshot.Apps is not { } sample) yield break;
         var total = sample.ProxyApps.Sum(x => (decimal)x.Download + x.Upload);
         foreach (var app in sample.ProxyApps)
         {
@@ -180,9 +200,16 @@ public sealed partial class MainWindow
                 TextWrapping = TextWrapping.Wrap, Opacity = 0.82 });
             var bar = new ProgressBar { Minimum = 0, Maximum = 100, Value = part, Height = 3, Margin = new Thickness(0, 2, 0, 4) };
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(bar, L.F($"占本次可见代理流量 {Math.Round(part)}%"));
-            tile.Children.Add(bar); list.Items.Add(new ListViewItem { Content = tile, HorizontalContentAlignment = HorizontalAlignment.Stretch });
+            tile.Children.Add(bar); yield return (app, new ListViewItem { Content = tile, HorizontalContentAlignment = HorizontalAlignment.Stretch });
         }
-        return L.T("只统计刷新时仍打开的代理连接，按已传字节排序；不是历史用量。") + "\n" +
+    }
+
+    private static string FormatObservedAppSummary(ConnectionSnapshot snapshot, int? matches)
+    {
+        if (snapshot.Apps is not { } sample) return L.T("此快照没有应用统计；旧版服务不支持此功能。");
+        var filtered = matches is int n && sample.ProxyApps.Length > 0
+            ? L.F($"匹配的应用分组：{n}/{sample.ProxyApps.Length}。") + "\n" : "";
+        return filtered + L.T("只统计刷新时仍打开的代理连接，按已传字节排序；不是历史用量。") + "\n" +
             L.F($"本次观察 {snapshot.Rows.Length}/{snapshot.Total} 个连接；排除直连 {sample.Direct} 个、未分类 {sample.Unclassified} 个。") +
             (sample.ProxyApps.Length == 0 ? "\n" + L.T("当前没有观察到可计量的代理连接。") : "");
     }

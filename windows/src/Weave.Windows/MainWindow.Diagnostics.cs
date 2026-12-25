@@ -17,35 +17,25 @@ public sealed partial class MainWindow
         try
         {
             var endpoint = _model.ActiveConnection;
-            string line;
-            var automatic = false;
-            if (endpoint is null || !_model.IsConnected || _model.IsPreviewSession)
-                line = "未连接 Weave，无法比较 Windows 手动代理入口。";
-            else if (endpoint.RequiresTun)
-                line = "本次连接使用 TUN。手动代理设置不能判断隧道是否可用。";
-            else
+            bool StillCurrent() => !_closed && ReferenceEquals(endpoint, _model.ActiveConnection) &&
+                _model.IsConnected && !_model.IsPreviewSession;
+            var snapshot = await SystemProxySnapshot.ReadAsync(endpoint, StillCurrent, port => Task.Run(() => WindowsProxyObservation.Read(port)));
+            if (_closed) return;
+            string line = !snapshot.Current ? "未连接 Weave，无法比较 Windows 手动代理入口。" : snapshot.Evidence?.Manual switch
             {
-                var info = await Task.Run(() => WindowsProxyObservation.Read(endpoint.MixedPort));
-                if (_closed) return;
-                if (!ReferenceEquals(endpoint,_model.ActiveConnection) || !_model.IsConnected)
-                    line = "未连接 Weave，无法比较 Windows 手动代理入口。";
-                else
-                {
-                    automatic = info?.Automatic == true;
-                    line = info?.Manual switch
-                    {
-                        null => "Windows 未返回当前用户的代理设置。",
-                        ManualWebProxy.Weave => "读取时，Windows 的 HTTP 和 HTTPS 手动代理均指向本次 Weave 入口。",
-                        ManualWebProxy.None => "读取时，Windows 没有设置手动代理。",
-                        ManualWebProxy.Other => "读取时，Windows 手动代理使用的地址与本次 Weave 入口不完全一致。",
-                        _ => "无法确认这组手动代理设置是否指向本次 Weave 入口。",
-                    };
-                }
-            }
+                null => "Windows 未返回当前用户的代理设置。",
+                ManualWebProxy.Weave => "读取时，Windows 的 HTTP 和 HTTPS 手动代理均指向本次 Weave 入口。",
+                ManualWebProxy.HttpOnlyWeave => "Windows 的 HTTP 手动代理地址与本次 Weave 入口完全一致；HTTPS 地址不完全一致。",
+                ManualWebProxy.HttpsOnlyWeave => "Windows 的 HTTPS 手动代理地址与本次 Weave 入口完全一致；HTTP 地址不完全一致。",
+                ManualWebProxy.None => "读取时，Windows 没有设置手动代理。",
+                ManualWebProxy.Other => "读取时，Windows 手动代理使用的地址与本次 Weave 入口不完全一致。",
+                _ => "无法确认这组手动代理设置是否指向本次 Weave 入口。",
+            };
             var body = new StackPanel { Spacing = 12 };
             void AddLine(string key) => body.Children.Add(new TextBlock { Text = L.T(key), TextWrapping = TextWrapping.Wrap });
             AddLine(line);
-            if (automatic) AddLine("Windows 启用了自动检测或代理脚本，可能选择不同入口。");
+            if (snapshot.UsesTun) AddLine("使用 TUN 时，浏览器仍可能采用 Windows 手动代理。这里只比较代理入口，不验证 TUN 路由。");
+            if (snapshot.Evidence?.Automatic == true) AddLine("Windows 启用了自动检测或代理脚本，可能选择不同入口。");
             AddLine("这只是本地设置快照，没有访问网站。浏览器策略、扩展和绕过规则仍可能改变实际路径。");
             var dialog = new ContentDialog { Title = L.T("系统代理快照"), XamlRoot = RootGrid.XamlRoot, RequestedTheme = RootGrid.ActualTheme,
                 Content = body, CloseButtonText = L.T("关闭面板"), DefaultButton = ContentDialogButton.Close };

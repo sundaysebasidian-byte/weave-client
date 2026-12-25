@@ -3,7 +3,12 @@ using System.Text.Json;
 namespace Weave.Windows.Core;
 
 // A sample of lifetime counters on currently open rows, never a ledger of completed flows.
-public sealed record ActiveAppBytes(string? Name, int Connections, long Download, long Upload);
+public sealed record ActiveAppBytes(string? Name, int Connections, long Download, long Upload)
+{
+    // Search the label that the user can see, never the process path, host or controller row.
+    public bool MatchesInspectorFilter(string query, string unidentifiedLabel) =>
+        (Name ?? unidentifiedLabel).Contains(query.Trim(), StringComparison.OrdinalIgnoreCase);
+}
 public sealed record ActiveAppTraffic(ActiveAppBytes[] ProxyApps, int Direct, int Unclassified)
 {
     internal bool IsValid(int visible) =>
