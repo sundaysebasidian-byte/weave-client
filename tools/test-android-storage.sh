@@ -188,6 +188,8 @@ awk '
 
 # Extra isolated interaction cases; keep the existing storage, routing and manifest receipts unchanged.
 quality_cases=(
+  io.weave.client.ui.DiagnosticsHomeUiTest#stretchesStayOnTheCircleCentersWhenLabelsWrap
+  io.weave.client.ui.LiveConnectionUiTest#summaryNeverLeavesTheCountOnItsOwnAtLargeFont
   io.weave.client.ui.AutomationDiagnosticsIntegrationTest#structuredLogTimeAndLegacyPayloadShareTheSameExportFilter
   io.weave.client.ui.AutomationDiagnosticsIntegrationTest#trustedSwitchShowsTheSelectedAccessPointOnlyWhenEnabled
   io.weave.client.ui.AutomationDiagnosticsIntegrationTest#wifiNotificationOffersConnectOnlyForAppOwnedPauses

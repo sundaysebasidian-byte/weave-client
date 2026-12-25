@@ -1,13 +1,17 @@
 package io.weave.client.ui
 
 import io.weave.client.core.diagnostics.CoreLogLine
+import io.weave.client.core.diagnostics.coreLogReceiptTime
 import io.weave.client.core.diagnostics.coreLogTime
 import io.weave.client.core.diagnostics.diagnosticLog
 import io.weave.client.core.vpn.*
 import io.weave.client.domain.ConnectionState
 import org.junit.Assert.*
 import org.junit.Test
+import java.time.Clock
+import java.time.Instant
 import java.time.LocalTime
+import java.time.ZoneId
 
 class SessionDiagnosticsTest {
     private val home = TrustedWifiId("Fixture", "02:00:00:00:00:42", 2)
@@ -118,6 +122,29 @@ class SessionDiagnosticsTest {
                 "[error] udp certificate\n[warning] tcp\n[info] tcp port=443\n[error]\n",
             result,
         )
+    }
+
+    @Test fun logTimesUseThePhoneClockAtReceiptAcrossLocalMidnight() {
+        val zone = ZoneId.of("Asia/Kathmandu")
+        val before = Clock.fixed(Instant.parse("2026-01-01T18:14:59.999Z"), zone)
+        val after = Clock.fixed(Instant.parse("2026-01-01T18:15:00.001Z"), zone)
+        val lines = listOf(
+            CoreLogLine("info", "Fixture", coreLogReceiptTime("18:14:59", before)),
+            CoreLogLine("info", "Fixture", coreLogReceiptTime("18:14:59", after)),
+            CoreLogLine("info", "Fixture", coreLogReceiptTime("", after)),
+            CoreLogLine("info", "Fixture", coreLogReceiptTime("24:00:00", after)),
+        )
+        assertEquals("23:59:59 [info]\n00:00:00 [info]\n[info]\n[info]\n", diagnosticLog(lines))
+    }
+
+    @Test fun logTimesFollowBothDaylightSavingTransitionsAtReceipt() {
+        val zone = ZoneId.of("America/Los_Angeles")
+        fun local(utc: String) = coreLogReceiptTime(utc.substring(11, 19), Clock.fixed(Instant.parse(utc), zone))
+        assertEquals(LocalTime.of(9, 19), local("2026-01-01T17:19:00Z"))
+        assertEquals(LocalTime.of(1, 59, 59), local("2026-03-08T09:59:59Z"))
+        assertEquals(LocalTime.of(3, 0), local("2026-03-08T10:00:00Z"))
+        assertEquals(LocalTime.of(1, 59, 59), local("2026-11-01T08:59:59Z"))
+        assertEquals(LocalTime.of(1, 0), local("2026-11-01T09:00:00Z"))
     }
 
     @Test fun timestampIsStrictAndDoesNotBreakLogFolding() {

@@ -360,14 +360,16 @@ class AutomationDiagnosticsIntegrationTest {
 
     @Test fun structuredLogTimeAndLegacyPayloadShareTheSameExportFilter() {
         val text = "[UDP] 192.0.2.1:1024 --> example.com:53 match Domain(example.com) using DIRECT"
-        val event = JSONObject().put("level", "warn").put("message", text).put("time", "09:30:00")
+        val clock = java.time.Clock.fixed(java.time.Instant.parse("2026-01-01T17:30:00Z"), java.time.ZoneId.of("America/Los_Angeles"))
+        val event = JSONObject().put("level", "warn").put("message", text).put("time", "17:30:00")
             .put("fields", JSONObject().put("fixture", "192.0.2.1"))
         val legacy = JSONObject().put("type", "info").put("payload", text).put("time", "10:00:00")
-        val lines = listOfNotNull(parseCoreLogLine(event), parseCoreLogLine(legacy))
+        val lines = listOfNotNull(parseCoreLogLine(event, clock), parseCoreLogLine(legacy, clock))
         assertEquals(
             "09:30:00 [warning] udp port=53 rule=Domain route=direct\n[info] udp port=53 rule=Domain route=direct\n",
             diagnosticLog(lines),
         )
+        assertNull(parseCoreLogLine(event.put("time", "09:30:00\nforged"), clock)?.time)
         assertNull(parseCoreLogLine(event.put("message", JSONObject())))
     }
 

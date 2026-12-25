@@ -16,6 +16,7 @@ import io.weave.client.data.LanShareGrantStore
 import androidx.compose.runtime.Immutable
 import java.io.InputStream
 import java.net.URLEncoder
+import java.time.Clock
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -108,14 +109,14 @@ internal suspend fun closeSharedConnections(ids: List<String>, close: suspend (S
 @Immutable
 data class CoreLogLine(val level: String, val message: String, val time: java.time.LocalTime? = null)
 
-internal fun parseCoreLogLine(event: JSONObject): CoreLogLine? {
+internal fun parseCoreLogLine(event: JSONObject, clock: Clock = Clock.systemDefaultZone()): CoreLogLine? {
     val structured = event.has("message")
     val payload = event.text(if (structured) "message" else "payload")
     val level = event.text(if (structured) "level" else "type")
     if (payload.isEmpty() || level.isBlank()) return null
     return CoreLogLine(
         if (level == "warn") "warning" else level, payload,
-        if (structured) coreLogTime(event.text("time")) else null,
+        if (structured) coreLogReceiptTime(event.text("time"), clock) else null,
     )
 }
 

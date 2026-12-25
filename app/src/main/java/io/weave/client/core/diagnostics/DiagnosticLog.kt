@@ -1,5 +1,6 @@
 package io.weave.client.core.diagnostics
 
+import java.time.Clock
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
@@ -16,6 +17,10 @@ internal fun coreLogTime(text: String): LocalTime? {
         null
     }
 }
+
+// The core sends a time of day without a date or offset. Stamp the live row before buffering it.
+internal fun coreLogReceiptTime(text: String, clock: Clock): LocalTime? =
+    if (coreLogTime(text) == null) null else LocalTime.now(clock).withNano(0)
 
 // Canonical names from mihomo's RuleType.String(). Never render the candidate or its payload.
 private val ruleTypes = listOf(

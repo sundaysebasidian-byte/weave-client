@@ -9,7 +9,7 @@
 - Weave Share 设置网页增加鸿蒙的手动代理和 PAC 设置步骤。
 - 实时连接可按流量、速度、时间或应用排序。在 Android 10 及以上，按应用合并后可查看流量占比，展开连接明细或一次关闭该应用的连接。Android 11 及以上还可借助已有网络记录识别部分较早建立的连接。
 - 开启按节点记录后，可查看新记录中能识别节点的流量。流量记录可导出为 CSV。
-- 可预览并导出脱敏的内核日志，查看能识别的时间、级别、协议、目标端口、规则类型、去向和错误类别。
+- 可预览并导出脱敏的内核日志，查看能识别的级别、协议、目标端口、规则类型、去向和错误类别。时间按手机收到日志时的本地时间显示。
 - 应用锁支持系统生物识别或锁屏密码，可选择离开应用多久后上锁。锁定期间后台 VPN 继续运行，解锁后回到原页面。
 - 可在桌面长按应用图标，直达收藏节点或网络场景。开启应用锁后，先解锁再操作。
 
@@ -22,6 +22,6 @@
 - The Weave Share setup page now includes manual proxy and PAC instructions for HarmonyOS.
 - Sort live connections by traffic, speed, time or app. On Android 10 and later, group connections by app to see each app’s share of traffic, inspect individual connections or close them together. On Android 11 and later, existing network records can help identify the apps behind some earlier connections.
 - Enable per-node recording to see traffic attributable to a node in new records. Export traffic records as CSV.
-- Preview and export redacted core logs with the time, severity, protocol, destination port, rule type, route category and error category when available.
+- Preview and export redacted core logs with the severity, protocol, destination port, rule type, route category and error category when available. Timestamps show the local time when your phone received each entry.
 - Protect Weave with system biometrics or your screen lock. Choose how soon to lock after leaving the app. The VPN keeps running in the background. Unlock to return to the page you left.
 - Long-press the app icon to reach favorite nodes or network profiles. When the app is locked, unlock it before proceeding.

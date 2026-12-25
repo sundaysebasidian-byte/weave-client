@@ -593,12 +593,13 @@ private fun ConnectedSessionScreen(
         val scope = remember(options, term, labels) { Any() }
         rememberNodeProjection(visible.size, scope, project, asyncAbove = LIVE_SEARCH_ASYNC_THRESHOLD)
     } else null
-    val subtitle = remember(totals, connections.size, uninspected, filtered == null, visible.size) {
-        connectionSummaryLabel(totals, connections.size, uninspected, filtered?.size)
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val subtitle = remember(totals, connections.size, uninspected, filtered == null, visible.size, rtl) {
+        connectionSummaryLabel(totals, connections.size, uninspected, filtered?.size, rtl)
     }
     WeaveToolScreen(
         title = "实时连接",
-        subtitle = subtitle,
+        fullWidthSubtitle = if (subtitle == null) null else ({ ConnectionSummary(subtitle) }),
         onDismiss = { if (selectedUid != null) selectedUid = null else onDismiss() },
         secure = true,
         actions = {
@@ -742,6 +743,28 @@ internal fun rememberFilteredConnections(
     val owner = remember(rows, labels, term, options) { Any() }
     val project = remember(owner) { { check: () -> Unit -> options.project(rows, term, labels, check) } }
     return rememberNodeProjection(rows.size, owner, project, asyncAbove = LIVE_SEARCH_ASYNC_THRESHOLD)
+}
+
+@Composable
+internal fun ConnectionSummary(label: String) {
+    BoxWithConstraints(
+        Modifier.fillMaxWidth().padding(horizontal = WeaveUiTokens.screenHorizontal).padding(bottom = 8.dp),
+    ) {
+        val style = MaterialTheme.typography.bodySmall.merge(TabularNumbers).copy(
+            fontSize = 12.sp, lineHeight = 16.sp,
+            textDirection = if (LocalLayoutDirection.current == LayoutDirection.Rtl) TextDirection.Rtl else TextDirection.Ltr,
+        )
+        val measurer = rememberTextMeasurer()
+        // Keep the count with the download, even when both byte totals fit without it.
+        val text = remember(label, style, measurer, constraints.maxWidth) {
+            val width = measurer.measure(label, style = style, softWrap = false).size.width
+            if (width <= constraints.maxWidth) label else label.replaceFirst(" · ", "\n")
+        }
+        androidx.compose.material3.Text(
+            text, Modifier.testTag("connection-summary"), style = style,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, softWrap = false,
+        )
+    }
 }
 
 /** Live throughput, the route split and the heaviest apps of the inspected connections. */

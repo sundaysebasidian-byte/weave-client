@@ -1,9 +1,20 @@
 package io.weave.client.ui
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.style.ResolvedTextDirection
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performTextInput
 import androidx.test.platform.app.InstrumentationRegistry
@@ -18,6 +29,8 @@ import io.weave.client.domain.WeaveLanguage
 import io.weave.client.ui.theme.WeaveTheme
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -25,6 +38,40 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class LiveConnectionUiTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun summaryNeverLeavesTheCountOnItsOwnAtLargeFont() {
+        val width = mutableStateOf(320)
+        val direction = mutableStateOf(LayoutDirection.Ltr)
+        compose.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides direction.value) {
+                FixtureShell(fontScale = 1.5f) {
+                    Box(Modifier.requiredWidth(width.value.dp)) {
+                        ConnectionSummary(requireNotNull(connectionSummaryLabel(
+                            Long.MAX_VALUE to 1023L, 4096, 9000, 1234, direction.value == LayoutDirection.Rtl,
+                        )))
+                    }
+                }
+            }
+        }
+        for (w in listOf(320, 640)) for (dir in LayoutDirection.entries) {
+            compose.runOnIdle { width.value = w; direction.value = dir }
+            val layouts = mutableListOf<TextLayoutResult>()
+            compose.onNodeWithTag("connection-summary").performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+                assertTrue(it(layouts))
+            }
+            val layout = layouts.single()
+            val text = layout.layoutInput.text.text
+            assertFalse(layout.hasVisualOverflow)
+            assertTrue(layout.lineCount in 1..2)
+            if (w == 640) assertEquals(1, layout.lineCount)
+            assertEquals(layout.getLineForOffset(text.indexOf('↓')), layout.getLineForOffset(text.indexOf("1234/13096")))
+            assertEquals(ResolvedTextDirection.Ltr, layout.getBidiRunDirection(text.indexOf("1234/13096")))
+            if (dir == LayoutDirection.Rtl) {
+                assertEquals(ResolvedTextDirection.Rtl, layout.getParagraphDirection(0))
+                assertTrue(layout.getBoundingBox(text.indexOf('↓')).left > layout.getBoundingBox(text.indexOf("1234/13096")).left)
+            }
+        }
+    }
 
     @Test fun appInstalledAfterTheConnectionIsNotItsOwnerOrASearchMatch() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
