@@ -40,6 +40,51 @@ class SubscriptionStoreIntegrationTest {
         try { block(wrapper) } finally { root.deleteRecursively() }
     }
 
+    @Test fun brokenOptionsAreIsolatedUntilExplicitRepair() = isolated { context ->
+        val store = SubscriptionSecretStore(context)
+        val body = "proxies: [{name: Traffic, type: socks5, server: 192.0.2.10, port: 1080}," +
+            "{name: Test, type: socks5, server: 192.0.2.11, port: 1080}]"
+        val parsed = SubscriptionPayloadParser().parse(body)
+        val broken = store.save("One", "https://example.com/a", body, parsed).id
+        val healthy = store.save("Two", "https://example.com/b", body, parsed).id
+        val custom = SubscriptionOptions("Fixture/1", true, listOf("traffic"))
+        store.saveOptions(healthy, store.optionsEditor(healthy), custom)
+        val field = "subscription.$broken.options"
+        val invalidPlaintext = AndroidKeystoreSecretBox().encrypt("Fixture/1\ninvalid".encodeToByteArray(),
+            "$broken:options:v1".encodeToByteArray())
+        for (bad in listOf("invalid envelope", invalidPlaintext)) {
+            store.saveOptions(broken, store.optionsEditor(broken), custom)
+            assertTrue(context.crossProcessPreferences("encrypted_subscriptions_v1").edit().putString(field, bad).commit())
+            val profile = withValidatedStartupSubscriptionIndexes {
+                io.weave.client.routing.GroupProfileStore(context, SubscriptionRepository(context)).read()
+            }
+            assertEquals(2, profile.subscriptions.size)
+            assertEquals(0, profile.subscriptions.single { it.id == broken }.hiddenCount)
+            assertEquals(1, profile.subscriptions.single { it.id == healthy }.hiddenCount)
+            val reopened = SubscriptionSecretStore(context)
+            assertEquals(2, reopened.list().size)
+            assertEquals(SubscriptionOptions.DEFAULT, reopened.get(broken)!!.options)
+            assertFalse(reopened.quotaSnapshot(broken).options.retryViaProxy)
+            assertEquals(custom, reopened.get(healthy)!!.options)
+            val yaml = io.weave.client.core.engine.MihomoConfigAssembler(context, reopened).assemble(
+                emptyList(), io.weave.client.domain.RoutingMode.RULE,
+                io.weave.client.domain.RouteTarget(io.weave.client.domain.RouteKind.AUTO, "Auto", broken)).yaml
+            assertTrue("sub.$broken.auto" in yaml)
+            val repair = reopened.optionsEditor(broken)
+            assertTrue(repair.unreadable)
+            assertEquals(listOf("Traffic", "Test"), repair.nodeNames)
+            assertEquals(SubscriptionOptions.DEFAULT, repair.options)
+            assertEquals(bad, context.crossProcessPreferences("encrypted_subscriptions_v1").getString(field, null))
+            assertThrows(IllegalStateException::class.java) { reopened.exportAllForBackup() }
+            reopened.saveOptions(broken, repair, SubscriptionOptions.DEFAULT)
+            assertFalse(reopened.optionsEditor(broken).unreadable)
+            assertFalse(context.crossProcessPreferences("encrypted_subscriptions_v1").contains(field))
+            assertThrows(IllegalStateException::class.java) { reopened.saveOptions(broken, repair, custom) }
+            assertEquals(body, reopened.readPayload(broken))
+            assertEquals(custom, reopened.get(healthy)!!.options)
+        }
+    }
+
     @Test fun incompleteProviderCountersStayUnknownAfterReopening() = isolated { context ->
         val store = SubscriptionSecretStore(context)
         val body = "proxies: [{name: Test, type: socks5, server: 192.0.2.11, port: 1080}]"

@@ -1619,7 +1619,7 @@ class AppViewModel internal constructor(
                 }
             }
             publishGroupProfile(snapshot)
-            if (initial.options.hiddenWords != next.hiddenWords) {
+            if (initial.unreadable || initial.options.hiddenWords != next.hiddenWords) {
                 reloadAfterSave("订阅已安全更新", ReloadRequestWarning, reportProgress = false)
             }
         }

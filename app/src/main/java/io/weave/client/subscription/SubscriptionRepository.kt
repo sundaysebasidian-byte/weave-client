@@ -416,7 +416,6 @@ class SubscriptionRepository(
     internal fun deleteLocal(subscriptionId: String) = store.delete(subscriptionId)
     internal fun captureDeleted(id: String) = store.captureDeleted(id)
     internal fun restoreDeleted(value: SubscriptionSecretStore.Deleted) = store.restoreDeleted(value)
-    internal fun hasOrder() = store.hasOrder()
     internal fun saveOrder(ids: List<String>, expected: List<String>? = null) = store.saveOrder(ids, expected)
     internal fun optionsEditor(id: String) = store.optionsEditor(id)
     internal fun saveOptions(id: String, initial: SubscriptionSecretStore.OptionsEditor, next: SubscriptionOptions) =
@@ -443,8 +442,7 @@ class SubscriptionRepository(
     /** Caller holds the profile lock for the selected epoch. */
     internal fun exportFileSelection(ids: Set<String>) = store.exportForTransfer(ids)
 
-    internal fun exportAllForBackup(): List<TransferSubscription> =
-        store.exportAllForBackup()
+    internal fun backupRows() = store.backupRows()
 
     internal suspend fun prepareTransfer(
         items: List<TransferSubscription>,
@@ -470,8 +468,9 @@ class SubscriptionRepository(
         return PreparedTransfer(snapshot, validated)
     }
 
-    internal fun commitTransfer(prepared: PreparedTransfer, coroutine: CoroutineContext): List<Subscription> =
-        store.saveTransferredBatch(prepared.snapshot, prepared.entries, coroutine).map { toDomain(it) }
+    internal fun commitTransfer(prepared: PreparedTransfer, coroutine: CoroutineContext,
+        backup: List<SubscriptionBackupSettings>? = null): List<Subscription> =
+        store.saveTransferredBatch(prepared.snapshot, prepared.entries, coroutine, backup).map { toDomain(it) }
 
     suspend fun replaceRemote(
         subscriptionId: String,

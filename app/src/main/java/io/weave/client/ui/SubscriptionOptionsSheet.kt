@@ -12,10 +12,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
+import io.weave.client.R
 import io.weave.client.subscription.SubscriptionOptions
 import io.weave.client.subscription.SubscriptionSecretStore
 import kotlinx.coroutines.CancellationException
@@ -50,6 +52,7 @@ internal fun SubscriptionOptionsSheet(id: String, remote: Boolean, connected: Bo
         }
     }
     val keywords = remember(words) { SubscriptionOptions.words(words) }
+    val unreadable = initial?.unreadable == true
     val valid = SubscriptionOptions.validAgent(agent)
     val next = if (valid && keywords != null) SubscriptionOptions(agent, retry, keywords) else null
     WeaveFormSheet(
@@ -58,7 +61,10 @@ internal fun SubscriptionOptionsSheet(id: String, remote: Boolean, connected: Bo
         title = { Text("订阅设置") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (initial != null) {
+                val editor = initial
+                if (editor != null) {
+                    if (unreadable) Text("无法读取此订阅设置", color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.testTag("subscription-options-unreadable"))
                     if (remote) {
                         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("subscription-auto-retry").toggleable(
                             value = retry, enabled = !busy && (connected || retry), role = Role.Switch,
@@ -87,27 +93,14 @@ internal fun SubscriptionOptionsSheet(id: String, remote: Boolean, connected: Bo
                             label = { Text("隐藏关键词") }, placeholder = { Text("用逗号或换行分隔") },
                             minLines = 2, maxLines = 4, isError = keywords == null)
                     }
-                    if (keywords == null) Text("最多 24 个词，每个不超过 48 个字符", color = MaterialTheme.colorScheme.error)
-                    val copy = rememberAppOwnedCopy()
-                    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        for (key in listOf("剩余流量", "官网", "到期")) {
-                            val word = copy(key)
-                            val selected = keywords.orEmpty().any { it.equals(word, ignoreCase = true) }
-                            FilterChip(selected, onClick = {
-                                val list = keywords ?: return@FilterChip
-                                words = (if (selected) list.filterNot { it.equals(word, ignoreCase = true) }
-                                    else list + word).joinToString(", ")
-                            }, enabled = !busy && keywords != null && (selected || keywords.size < SubscriptionOptions.MAX_WORDS),
-                                label = { Text(word, translate = false) }, modifier = Modifier.heightIn(min = 48.dp))
-                        }
-                    }
+                    HiddenWordSuggestions(editor.nodeNames, keywords, busy) { words = it.joinToString(", ") }
                 }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
         },
         confirmButton = {
             Button(modifier = Modifier.testTag("subscription-options-save"),
-                enabled = !busy && initial != null && next != null && next != initial?.options, onClick = {
+                enabled = !busy && initial != null && next != null && (unreadable || next != initial?.options), onClick = {
                 val editor = initial ?: return@Button
                 val value = next ?: return@Button
                 busy = true
@@ -123,8 +116,36 @@ internal fun SubscriptionOptionsSheet(id: String, remote: Boolean, connected: Bo
                         busy = false
                     }
                 }
-            }) { Text("保存") }
+            }) { Text(if (unreadable && next == SubscriptionOptions.DEFAULT) "重置设置" else "保存") }
         },
         dismissButton = { TextButton(enabled = !busy, onClick = close) { Text("取消") } },
     )
+}
+
+@Composable
+private fun HiddenWordSuggestions(names: List<String>, keywords: List<String>?, busy: Boolean,
+    change: (List<String>) -> Unit) {
+    val matches = remember(names) { { check: () -> Unit -> matchingHiddenWords(names, check) } }
+    val suggestions = rememberNodeProjection(names.size, matches, matches).orEmpty()
+    if (keywords == null) {
+        Text("最多 24 个词，每个不超过 48 个字符", color = MaterialTheme.colorScheme.error)
+    } else {
+        val filter = remember(keywords) { SubscriptionOptions(hiddenWords = keywords) }
+        val count = remember(names, filter) { { check: () -> Unit -> filter.hiddenCount(names, check) } }
+        val hidden = if (keywords.isEmpty()) 0 else rememberNodeProjection(names.size, count, count)
+        if (hidden != null) Text(stringResource(R.string.hidden_node_count, hidden), translate = false,
+            style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("subscription-hidden-preview"))
+    }
+    if (suggestions.isEmpty()) return
+    FlowRow(Modifier.fillMaxWidth().testTag("subscription-word-suggestions"),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (word in suggestions) {
+            val selected = keywords.orEmpty().any { it.equals(word, ignoreCase = true) }
+            FilterChip(selected, onClick = {
+                val list = keywords ?: return@FilterChip
+                change(if (selected) list.filterNot { it.equals(word, ignoreCase = true) } else list + word)
+            }, enabled = !busy && keywords != null && (selected || keywords.size < SubscriptionOptions.MAX_WORDS),
+                label = { Text(word, translate = false) }, modifier = Modifier.heightIn(min = 48.dp))
+        }
+    }
 }

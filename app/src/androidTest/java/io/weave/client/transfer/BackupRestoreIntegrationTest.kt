@@ -69,6 +69,84 @@ class BackupRestoreIntegrationTest {
         try { block(Fixture(context)) } finally { root.deleteRecursively() }
     }
 
+    @Test fun subscriptionSettingsRoundTripWithoutRetryConsentOrExtraDefaultFields() = isolated { f -> runBlocking {
+        val body = "proxies: [{name: Test, type: socks5, server: 192.0.2.11, port: 1080}]"
+        val source = "https://example.com/a"
+        val id = f.store.save("Remote", source, body, SubscriptionPayloadParser().parse(body)).id
+        fun cadence(next: SourceCadence) {
+            val (epoch, old) = f.store.readCadence(id)
+            f.store.saveSourcePolicy(id, epoch, old, next, false, false)
+        }
+        val password = "fixture backup password".toCharArray()
+        val plain = f.backup.exportEntries().getValue("subscriptions.json")
+        val legacy = JSONArray().apply {
+            f.store.exportAllForBackup().forEach {
+                put(JSONObject().put("id", it.id).put("name", it.name).put("source", it.source).put("payload", it.payload))
+            }
+        }
+        assertEquals(legacy.toString(), plain)
+        val digest = f.backup.changedSnapshot(password, null).first
+        f.store.saveOptions(id, f.store.optionsEditor(id), SubscriptionOptions(retryViaProxy = true))
+        cadence(SourceCadence.INHERIT)
+        assertEquals(plain, f.backup.exportEntries().getValue("subscriptions.json"))
+        assertNull(f.backup.changedSnapshot(password, digest).second)
+
+        val custom = SubscriptionOptions("Fixture/1", true, listOf("剩余流量", "Traffic"))
+        f.store.saveOptions(id, f.store.optionsEditor(id), custom)
+        cadence(SourceCadence.PAUSED)
+        val bytes = requireNotNull(f.backup.changedSnapshot(password, digest).second)
+        val entries = BackupCodec.decrypt(bytes, password)
+        val rows = JSONArray(entries.getValue("subscriptions.json"))
+        val remote = (0 until rows.length()).map(rows::getJSONObject).single { it.getString("id") == id }
+        assertEquals(custom.userAgent, remote.getString("userAgent"))
+        assertEquals("PAUSED", remote.getString("cadence"))
+        assertEquals(2, remote.getJSONArray("hiddenWords").length())
+        assertFalse(remote.has("retryViaProxy"))
+        assertEquals(7, remote.length())
+        val lanBefore = f.store.exportForTransfer(setOf(id)).single()
+        assertEquals(body, lanBefore.payload)
+        assertEquals(source, lanBefore.source)
+        f.store.delete(id)
+        f.backup.restore(entries)
+        val reopened = SubscriptionSecretStore(f.context)
+        assertEquals(custom.copy(retryViaProxy = false), reopened.optionsEditor(id).options)
+        assertEquals(SourceCadence.PAUSED, reopened.readCadence(id).second)
+        assertEquals(SubscriptionOptions.DEFAULT, reopened.optionsEditor(f.old.id).options)
+
+        // The same ID merges only fields supplied by the snapshot. Consent is always local.
+        val local = SubscriptionOptions("Local/2", true, listOf("Local"))
+        reopened.saveOptions(id, reopened.optionsEditor(id), local)
+        cadence(SourceCadence.DAILY)
+        remote.remove("userAgent")
+        remote.remove("cadence")
+        remote.put("retryViaProxy", true)
+        val partial = entries + ("subscriptions.json" to rows.toString())
+        f.backup.restore(f.backup.prepareRestore(partial), WeaveBackup.Scope.ROUTES)
+        assertEquals(local, reopened.optionsEditor(id).options)
+        f.backup.restore(partial)
+        assertEquals(SubscriptionOptions("Local/2", false, custom.hiddenWords), reopened.optionsEditor(id).options)
+        assertEquals(SourceCadence.DAILY, reopened.readCadence(id).second)
+        reopened.saveOptions(id, reopened.optionsEditor(id), local)
+        f.backup.restore(entries + ("subscriptions.json" to plain))
+        assertEquals(local.copy(retryViaProxy = false), reopened.optionsEditor(id).options)
+        assertEquals(SourceCadence.DAILY, reopened.readCadence(id).second)
+    } }
+
+    @Test fun invalidSubscriptionSettingsNeverReachTheRestoreTransaction() = isolated { f ->
+        val entries = f.entries()
+        val before = f.fingerprint()
+        for ((key, value) in listOf("userAgent" to "test\r\nheader", "userAgent" to 42, "cadence" to "UNKNOWN",
+            "hiddenWords" to JSONArray().put(1), "hiddenWords" to JSONArray().put("x".repeat(49)))) {
+            val items = JSONArray(entries.getValue("subscriptions.json"))
+            items.getJSONObject(0).put(key, value)
+            val failure = assertThrows(BackupException::class.java) {
+                f.backup.preview(entries + ("subscriptions.json" to items.toString()))
+            }
+            assertEquals("无法读取此订阅设置", failure.message)
+        }
+        assertEquals(before, f.fingerprint())
+    }
+
     @Test fun manualOrderSurvivesBackupWithoutChangingVersionOrLegacyFields() = isolated { f -> runBlocking {
         val body = "proxies: [{name: Test, type: socks5, server: 192.0.2.7, port: 1080}]"
         val second = f.store.save("Z", "https://example.com/z", body, SubscriptionPayloadParser().parse(body))

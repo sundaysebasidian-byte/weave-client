@@ -18,6 +18,7 @@ import io.weave.client.transfer.SubscriptionShareSelection
 import io.weave.client.transfer.TransferSubscription
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
 
 data class StoredSubscription(
@@ -35,6 +36,7 @@ data class StoredSubscription(
     internal val options: SubscriptionOptions = SubscriptionOptions.DEFAULT,
     internal val optionsRevision: String? = null,
     internal val position: Int? = null,
+    internal val optionsUnreadable: Boolean = false,
 )
 
 internal fun StoredSubscription.dueForScheduledRefresh(now: Long, globalHours: Int) =
@@ -141,7 +143,8 @@ class SubscriptionSecretStore(
     private class SaveEntry(val id: String, val name: String, val source: String, val payload: String,
         val parsed: ParsedSubscription, val counts: SubscriptionImportCounts?, val metadata: SubscriptionRemoteMetadata?,
         val historicalIds: List<StoredNode>? = null, val reviewed: Boolean = false,
-        val rememberPrevious: Boolean = false, val restoreTags: Map<String, String> = emptyMap())
+        val rememberPrevious: Boolean = false, val restoreTags: Map<String, String> = emptyMap(),
+        val backup: SubscriptionBackupSettings? = null)
     private class StagedSave(val record: StoredSubscription, val payload: File, val obsoleteFiles: List<File>)
 
     internal fun saveNewRemote(
@@ -217,15 +220,16 @@ class SubscriptionSecretStore(
     }
 
     internal fun saveTransferredBatch(snapshot: SubscriptionTransferSnapshot, entries: List<NewSubscriptionBatchEntry>,
-        coroutine: CoroutineContext): List<StoredSubscription> = locked {
+        coroutine: CoroutineContext, backup: List<SubscriptionBackupSettings>? = null): List<StoredSubscription> = locked {
         require(entries.isNotEmpty() && entries.size == snapshot.ids.size)
+        require(backup == null || backup.size == entries.size)
         coroutine.ensureActive()
         check(preferences.all == snapshot.index) { "本地订阅已变化，请重新同步" }
         snapshot.previous.filterNotNull().forEach { requireRevision(it.record.id, it.revision) }
         commitBatch(entries.mapIndexed { i, entry ->
             val changedSource = snapshot.previous[i]?.source?.let { it != entry.source } == true
             SaveEntry(snapshot.ids[i], entry.name, entry.source, entry.payload, entry.parsed, entry.counts,
-                if (changedSource) SubscriptionRemoteMetadata(null, null) else null)
+                if (changedSource) SubscriptionRemoteMetadata(null, null) else null, backup = backup?.get(i))
         }, coroutine)
     }
 
@@ -239,13 +243,26 @@ class SubscriptionSecretStore(
         }.map { it.forTransfer(snapshot) }
     }
 
-    internal fun exportAllForBackup(): List<TransferSubscription> = locked {
+    internal class BackupRow(val item: TransferSubscription, val settings: SubscriptionBackupSettings, val ordered: Boolean)
+
+    internal fun exportAllForBackup(): List<TransferSubscription> = backupRows().map { it.item }
+
+    internal fun backupRows(): List<BackupRow> = locked {
         val snapshot = preferences
         // WebDAV compares serialized snapshots, including the order of subscriptions.
         val records = readRecords(snapshot) { it.name.toTransferName() }
         check(records.mapTo(linkedSetOf()) { it.id } == snapshot.getStringSet(KEY_IDS, emptySet()).orEmpty() &&
             records.all { it.nodes.size == it.nodeCount }) { "订阅索引无法完整读取，已停止备份" }
-        records.sortedBy { it.position ?: Int.MAX_VALUE }.map { it.forTransfer(snapshot) }
+        // Never upload a degraded snapshot over a known-good backup.
+        check(records.none { it.optionsUnreadable }) { "无法读取此订阅设置" }
+        records.sortedBy { it.position ?: Int.MAX_VALUE }.map { record ->
+            val settings = SubscriptionBackupSettings(
+                record.options.userAgent.takeIf { it.isNotEmpty() },
+                record.options.hiddenWords.takeIf { it.isNotEmpty() },
+                SourceCadence.stored(record.localCadenceName).takeUnless { it == SourceCadence.INHERIT },
+            )
+            BackupRow(record.forTransfer(snapshot), settings, record.position != null)
+        }
     }
 
     /** Staged generations remain unreachable until a single complete index commit succeeds. */
@@ -346,13 +363,15 @@ class SubscriptionSecretStore(
             }
         }
         // Do not carry a private header or consent to a different authority.
-        var options = old?.options ?: SubscriptionOptions.DEFAULT
-        var optionsRevision = old?.optionsRevision
-        if (old != null && (options.userAgent.isNotEmpty() || options.retryViaProxy) && !sameSource &&
-            !sameSubscriptionAuthority(oldSource, entry.source)) {
-            options = options.copy(userAgent = "", retryViaProxy = false)
-            optionsRevision = writeOptions(editor, old.id, options)
-        }
+        val current = old?.options ?: SubscriptionOptions.DEFAULT
+        val changedAuthority = old != null && (current.userAgent.isNotEmpty() || current.retryViaProxy || old.optionsUnreadable) &&
+            !sameSource && !sameSubscriptionAuthority(oldSource, entry.source)
+        val local = if (changedAuthority) current.copy(userAgent = "", retryViaProxy = false) else current
+        val options = entry.backup?.merge(local) ?: local
+        val replaceUnreadable = old?.optionsUnreadable == true && (changedAuthority || entry.backup != null)
+        val optionsRevision = if (options != current || replaceUnreadable) writeOptions(editor, entry.id, options)
+            else old?.optionsRevision
+        entry.backup?.cadence?.let { editor.putString(key(entry.id, "local_cadence"), it.name) }
         if (!keepSaved) CHECKPOINT_SLOTS.forEach { writeCheckpoint(editor, entry.id, it, null) }
         if (old != null && snapshot.contains(key(entry.id, "last_alert")) && !sameSource) {
             editor.remove(key(entry.id, "last_alert"))
@@ -390,8 +409,9 @@ class SubscriptionSecretStore(
             nodes, true,
             if (entry.metadata != null) entry.metadata.usage else old?.usage, updated,
             if (entry.metadata != null) entry.metadata.updateIntervalHours else old?.updateIntervalHours,
-            localCadenceName = old?.localCadenceName, manualNode = entry.source.isManualSource(),
-            options = options, optionsRevision = optionsRevision, position = old?.position)
+            localCadenceName = entry.backup?.cadence?.name ?: old?.localCadenceName, manualNode = entry.source.isManualSource(),
+            options = options, optionsRevision = optionsRevision, position = old?.position,
+            optionsUnreadable = old?.optionsUnreadable == true && !replaceUnreadable)
         return StagedSave(record, payload, obsolete)
     }
 
@@ -677,6 +697,7 @@ class SubscriptionSecretStore(
         val format = snapshot.getString(key(id, "format"), null)
             ?.let { runCatching { SubscriptionFormat.valueOf(it) }.getOrNull() }
             ?: return null
+        val options = readOptions(id, snapshot)
         return StoredSubscription(
             id = id,
             name = name.subscriptionNameOr(""),
@@ -690,8 +711,9 @@ class SubscriptionSecretStore(
             },
             updatedAtMillis = snapshot.getLong(key(id, "updated_at"), 0L).takeIf { it > 0L },
             position = snapshot.getInt(key(id, "position"), -1).takeIf { it >= 0 },
-            options = readOptions(id, snapshot),
-            optionsRevision = snapshot.getString(key(id, "options_revision"), null),
+            options = options ?: SubscriptionOptions.DEFAULT,
+            optionsUnreadable = options == null,
+            optionsRevision = optionsRevision(id, snapshot),
             localCadenceName = snapshot.getString(key(id, "local_cadence"), null),
             manualNode = snapshot.getBoolean(key(id, "manual_node"), false),
             updateIntervalHours = snapshot.getInt(key(id, "update_interval_hours"), 0).takeIf { it > 0 },
@@ -728,14 +750,14 @@ class SubscriptionSecretStore(
         check(id in data.getStringSet(KEY_IDS, emptySet()).orEmpty())
         QuotaSnapshot(id, readUrl(id, data), data.getString(key(id, "url"), null)!!,
             data.getString(key(id, "usage"), null), ProfileStorage.restoreEpoch(appContext),
-            readOptions(id, data), data.getString(key(id, "options_revision"), null))
+            readOptions(id, data) ?: SubscriptionOptions.DEFAULT, optionsRevision(id, data))
     }
 
     internal fun saveQuota(expected: QuotaSnapshot, usage: SubscriptionUsage, coroutine: CoroutineContext) = locked {
         val data = preferences
         val id = expected.id
         check(expected.epoch == ProfileStorage.restoreEpoch(appContext)) { "订阅已变化，请重新预览" }
-        check(data.getString(key(id, "options_revision"), null) == expected.optionsRevision)
+        check(optionsRevision(id, data) == expected.optionsRevision)
         check(data.getString(key(id, "url"), null) == expected.version && data.getString(key(id, "usage"), null) == expected.usage)
         coroutine.ensureActive()
         check(!usage.incompleteCounters)
@@ -770,10 +792,28 @@ class SubscriptionSecretStore(
         check(edit.commit())
     }
 
-    private fun readOptions(id: String, snapshot: SharedPreferences) =
-        snapshot.getString(key(id, "options"), null)?.let {
-            SubscriptionOptions.decode(secretBox.decrypt(it, "$id:options:v1".encodeToByteArray()).decodeToString())
-        } ?: SubscriptionOptions.DEFAULT
+    private fun optionsRevision(id: String, snapshot: SharedPreferences): String? = try {
+        snapshot.getString(key(id, "options_revision"), null)
+    } catch (_: ClassCastException) {
+        null
+    }
+
+    // Missing settings are normal. An unreadable envelope must not enable a network path or
+    // prevent loading the catalog. Retain the original bytes until an explicit repair.
+    private fun readOptions(id: String, snapshot: SharedPreferences): SubscriptionOptions? = try {
+        if (snapshot.contains(key(id, "options_revision")) && optionsRevision(id, snapshot) == null) {
+            null
+        } else {
+            snapshot.getString(key(id, "options"), null)?.let {
+                val bytes = secretBox.decrypt(it, "$id:options:v1".encodeToByteArray())
+                SubscriptionOptions.decode(bytes.decodeToString(throwOnInvalidSequence = true))
+            } ?: SubscriptionOptions.DEFAULT
+        }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        null
+    }
 
     private fun writeOptions(edit: SharedPreferences.Editor, id: String, options: SubscriptionOptions): String {
         val box = if (options == SubscriptionOptions.DEFAULT) null else
@@ -783,20 +823,27 @@ class SubscriptionSecretStore(
         return revision
     }
 
-    internal class OptionsEditor(val epoch: String, val generation: String?, val revision: String?, val options: SubscriptionOptions)
+    internal class OptionsEditor(
+        val epoch: String, val generation: String?, val revision: String?, val options: SubscriptionOptions,
+        val unreadable: Boolean = false, val nodeNames: List<String> = emptyList(),
+    )
 
     internal fun optionsEditor(id: String): OptionsEditor = locked {
         val p = preferences
         check(id in p.getStringSet(KEY_IDS, null).orEmpty()) { "订阅不存在" }
+        val options = readOptions(id, p)
         OptionsEditor(ProfileStorage.restoreEpoch(appContext), p.getString(key(id, "payload_generation"), null),
-            p.getString(key(id, "options_revision"), null), readOptions(id, p))
+            optionsRevision(id, p), options ?: SubscriptionOptions.DEFAULT, options == null,
+            readNodeMetadata(id, p).map(StoredNode::name))
     }
 
     internal fun saveOptions(id: String, initial: OptionsEditor, next: SubscriptionOptions) = locked {
-        val current = optionsEditor(id)
-        check(current.epoch == initial.epoch && current.generation == initial.generation &&
-            current.revision == initial.revision) { "订阅已变化，请重新打开" }
-        val edit = preferences.edit()
+        val p = preferences
+        check(id in p.getStringSet(KEY_IDS, null).orEmpty() && ProfileStorage.restoreEpoch(appContext) == initial.epoch &&
+            p.getString(key(id, "payload_generation"), null) == initial.generation &&
+            optionsRevision(id, p) == initial.revision &&
+            readOptions(id, p) == initial.options.takeUnless { initial.unreadable }) { "订阅已变化，请重新打开" }
+        val edit = p.edit()
         writeOptions(edit, id, next)
         check(edit.commit()) { "未能保存" }
     }
@@ -812,11 +859,6 @@ class SubscriptionSecretStore(
         val edit = p.edit()
         ids.forEachIndexed { index, id -> edit.putInt(key(id, "position"), index) }
         check(edit.commit()) { "未能保存" }
-    }
-
-    internal fun hasOrder(): Boolean = locked {
-        val p = preferences
-        p.getStringSet(KEY_IDS, null).orEmpty().any { p.contains(key(it, "position")) }
     }
 
     internal fun saveSourcePolicy(id: String, epoch: String, cadence: SourceCadence, nextCadence: SourceCadence,

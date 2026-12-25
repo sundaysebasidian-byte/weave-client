@@ -158,7 +158,7 @@ routing_classes+=,io.weave.client.ui.HotspotDeviceManagementUiTest#offlineDevice
 "${target[@]}" shell am instrument -w -r ${slow_timing[@]+"${slow_timing[@]}"} -e isolatedRoutingTest true -e class "$routing_classes" \
   "$component" > "$results/routing-instrumentation.txt" 2>&1
 # Includes the native startup matrix and the cancellable recovery control.
-expected_routing_tests=58
+expected_routing_tests=59
 grep -Fx "OK ($expected_routing_tests tests)" "$results/routing-instrumentation.txt" || {
   printf 'Expected %s passing routing tests; instrumentation summary:\n' "$expected_routing_tests" >&2
   grep -E '^OK \(|^Tests run:' "$results/routing-instrumentation.txt" >&2 || true
@@ -178,12 +178,12 @@ awk -v expected="$expected_routing_tests" '
 # Verify the installed manifest through PackageManager without launching a subscription or VPN.
 "${target[@]}" shell am instrument -w -r -e class io.weave.client.subscription.ExternalImportDispatchTest \
   "$component" > "$results/import-dispatch-instrumentation.txt" 2>&1
-grep -Fx "OK (2 tests)" "$results/import-dispatch-instrumentation.txt"
+grep -Fx "OK (3 tests)" "$results/import-dispatch-instrumentation.txt"
 awk '
   /^INSTRUMENTATION_STATUS_CODE: 1\r?$/ { started++ }
   /^INSTRUMENTATION_STATUS_CODE: 0\r?$/ { passed++ }
   /^INSTRUMENTATION_STATUS_CODE: -[0-9]+\r?$/ { unsuccessful++ }
-  END { exit !(started == 2 && passed == 2 && unsuccessful == 0) }
+  END { exit !(started == 3 && passed == 3 && unsuccessful == 0) }
 ' "$results/import-dispatch-instrumentation.txt"
 
 # Extra isolated interaction cases; keep the existing storage, routing and manifest receipts unchanged.
@@ -344,6 +344,9 @@ quality_cases=(
   io.weave.client.ui.SparklineCacheTest#replacingTrafficSamplesInvalidatesTheCachedArea
   io.weave.client.ui.TrafficHistoryRecoveryTest#temporaryReadFailureCanRetryWithoutRotatingConsentOrLosingOlderRows
   io.weave.client.ui.SubscriptionLibraryUiTest#subscriptionOptionsValidatePrivateFieldsAndRequireConnectionForRetry
+  io.weave.client.ui.SubscriptionLibraryUiTest#literalSuggestionsAndHiddenCountFollowThisSubscription
+  io.weave.client.ui.SubscriptionLibraryUiTest#unreadableOptionsOfferResetWithoutInventingSuggestions
+  io.weave.client.ui.SubscriptionLibraryUiTest#holdingTheDragAtTheEdgeMovesBeyondTheInitialViewport
   io.weave.client.ui.SubscriptionLibraryUiTest#reorderWithAccessibleButtonsAndRestoreDraft
   io.weave.client.ui.SubscriptionLibraryUiTest#dragHandleMovesTheSelectedSubscription
   io.weave.client.ui.SubscriptionLibraryUiTest#totalsRequireTwoSourcesAndProxyRetryIsSeparate

@@ -124,6 +124,73 @@ class SubscriptionLibraryUiTest {
         compose.runOnIdle { assertEquals(SubscriptionOptions("Fixture/1", true, listOf("Test", "Hidden")), submitted) }
     }
 
+    @Test fun literalSuggestionsAndHiddenCountFollowThisSubscription() {
+        val editor = SubscriptionSecretStore.OptionsEditor("epoch", "generation", null, SubscriptionOptions.DEFAULT,
+            nodeNames = listOf("官网 Traffic", "TRAFFIC", "套餐到期", "Test"))
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        compose.setContent { CompositionLocalProvider(LocalWeaveLanguage provides WeaveLanguage.ENGLISH) {
+            WeaveTheme { SubscriptionOptionsSheet("one", false, false, { editor }, { _, _, _ -> }, {}) }
+        } }
+        fun count(value: Int) = compose.onNodeWithTag("subscription-hidden-preview")
+            .assertTextEquals(context.getString(io.weave.client.R.string.hidden_node_count, value))
+        count(0)
+        compose.onNodeWithText("剩余流量").assertDoesNotExist()
+        compose.onNodeWithText("expire").assertDoesNotExist()
+        compose.onNodeWithText("官网").performScrollTo().performClick()
+        count(1)
+        compose.onNodeWithText("traffic").performScrollTo().performClick()
+        count(2)
+        compose.onNodeWithText("套餐到期").performScrollTo().performClick()
+        count(3)
+        compose.onNodeWithTag("subscription-hidden-words").performScrollTo().performTextReplacement("Test")
+        count(1)
+    }
+
+    @Test fun unreadableOptionsOfferResetWithoutInventingSuggestions() {
+        val initial = SubscriptionSecretStore.OptionsEditor("epoch", null, null, SubscriptionOptions.DEFAULT,
+            unreadable = true, nodeNames = listOf("Test", "Example"))
+        var submitted: SubscriptionOptions? = null
+        compose.setContent { WeaveTheme {
+            SubscriptionOptionsSheet("one", true, false, { initial }, { _, _, value -> submitted = value }, {})
+        } }
+        compose.onNodeWithTag("subscription-options-unreadable").assertIsDisplayed()
+        compose.onNodeWithTag("subscription-word-suggestions").assertDoesNotExist()
+        compose.onNodeWithTag("subscription-auto-retry").assertIsOff()
+        compose.onNodeWithTag("subscription-options-save").assertIsEnabled().performClick()
+        compose.runOnIdle { assertEquals(SubscriptionOptions.DEFAULT, submitted) }
+    }
+
+    @Test fun holdingTheDragAtTheEdgeMovesBeyondTheInitialViewport() {
+        val rows = List(80) { libSub("s$it", "Test $it", true) }
+        var saved: List<String>? = null
+        compose.setContent { WeaveTheme {
+            SubscriptionOrderSheet(rows, "epoch", {}) { _, _, order -> saved = order }
+        } }
+        val list = compose.onNodeWithTag("subscription-order")
+        val bounds = list.fetchSemanticsNode().boundsInRoot
+        val first = compose.onNodeWithTag("subscription-drag-s0").fetchSemanticsNode().boundsInRoot
+        val second = compose.onNodeWithTag("subscription-drag-s1").fetchSemanticsNode().boundsInRoot
+        val initiallyVisible = kotlin.math.ceil(bounds.height / (second.top - first.top)).toInt()
+        val start = first.center - bounds.topLeft
+        compose.mainClock.autoAdvance = false
+        try {
+            list.performTouchInput {
+                down(start)
+                moveTo(Offset(start.x, height - 2f))
+            }
+            compose.mainClock.advanceTimeBy(900)
+            list.performTouchInput { up() }
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        compose.onNodeWithTag("subscription-order-save").performClick()
+        compose.runOnIdle {
+            val order = requireNotNull(saved)
+            assertTrue(order.indexOf("s0") >= initiallyVisible)
+            assertEquals(rows.drop(1).map { it.id }, order - "s0")
+        }
+    }
+
     @Test fun reorderWithAccessibleButtonsAndRestoreDraft() {
         val restoration = StateRestorationTester(compose)
         var saved: List<String>? = null

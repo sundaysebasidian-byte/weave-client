@@ -4,9 +4,25 @@ package io.weave.client.ui
 internal fun subscriptionPolicyCopy(source: String, tag: String): String? =
     subscriptionPolicyRows.reviewTranslation(source, tag)
 
+// These are literal provider markers, independent of the interface language.
+private val commonHiddenWords = listOf(
+    "剩余流量", "套餐到期", "官网", "到期", "流量重置", "剩餘流量", "官網", "流量重設",
+    "traffic", "expire", "expiry", "website", "data left", "流量残り", "残り通信量", "有効期限", "公式サイト",
+    "données restantes", "expiration", "site officiel", "Restvolumen", "läuft ab", "datos restantes",
+    "caduca", "sitio web", "남은 데이터", "만료", "공식 사이트", "البيانات المتبقية", "تاريخ الانتهاء",
+    "शेष डेटा", "समाप्ति", "остаток трафика", "истекает", "официальный сайт",
+)
+
+internal fun matchingHiddenWords(names: List<String>, checkActive: () -> Unit = {}): List<String> =
+    commonHiddenWords.filter { word ->
+        checkActive()
+        names.any { it.contains(word, ignoreCase = true) }
+    }
+
 private val subscriptionPolicyRows by lazy {
     """
 订阅已删除|訂閱已刪除|Subscription deleted|購読を削除しました|Abonnement supprimé|Abo gelöscht|Suscripción eliminada|구독 삭제됨|تم حذف الاشتراك|सदस्यता हटाई गई|Подписка удалена
+重置设置|重設設定|Reset settings|設定をリセット|Réinitialiser les réglages|Einstellungen zurücksetzen|Restablecer ajustes|설정 초기화|إعادة ضبط الإعدادات|सेटिंग रीसेट करें|Сбросить настройки
 订阅设置|訂閱設定|Subscription settings|購読設定|Réglages de l’abonnement|Abo-Einstellungen|Ajustes de suscripción|구독 설정|إعدادات الاشتراك|सदस्यता सेटिंग|Настройки подписки
 跟随服务商建议|依服務商建議|Use provider interval|プロバイダの推奨間隔|Intervalle du fournisseur|Anbieterempfehlung|Intervalo del proveedor|제공업체 권장 주기|حسب توصية المزوّد|प्रदाता के सुझाव के अनुसार|По рекомендации провайдера
 从不|永不|Never|しない|Jamais|Nie|Nunca|안 함|أبدًا|कभी नहीं|Никогда

@@ -5,6 +5,8 @@ import io.weave.client.domain.Subscription
 import io.weave.client.domain.SubscriptionQuota
 import io.weave.client.ui.PickerProviderRows
 import io.weave.client.ui.subscriptionTotals
+import io.weave.client.ui.matchingHiddenWords
+import io.weave.client.ui.orderScrollFraction
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
@@ -79,6 +81,41 @@ class SubscriptionOptionsTest {
         assertEquals("1", catalog.first().id)
         assertEquals(listOf("2"), PickerProviderRows(catalog, "a").get {}.map(ProxyNode::id))
         assertEquals(2, PickerProviderRows(catalog, "b").get {}.size)
+    }
+
+    @Test fun hiddenWordSuggestionsUseLiteralProviderNamesAndCountEachNodeOnce() {
+        val names = listOf("官网 / Traffic", "TRAFFIC remaining", "套餐到期", "Plan Expires", "Test", "Test")
+        val words = matchingHiddenWords(names)
+        assertTrue(words.containsAll(listOf("官网", "traffic", "套餐到期", "expire")))
+        assertFalse("剩余流量" in words)
+        assertTrue(matchingHiddenWords(listOf("Test", "Example")).isEmpty())
+        assertEquals(4, SubscriptionOptions(hiddenWords = words).hiddenCount(names))
+        assertEquals(2, SubscriptionOptions(hiddenWords = listOf("test")).hiddenCount(names))
+        assertEquals(0, SubscriptionOptions.DEFAULT.hiddenCount(names))
+        assertEquals(listOf("剩余流量", "剩餘流量"), matchingHiddenWords(listOf("剩余流量", "剩餘流量")))
+    }
+
+    @Test fun restoreNeverInheritsProxyConsentAndValidatesIncomingFields() {
+        val local = SubscriptionOptions("Local", true, listOf("Test"))
+        assertEquals(local.copy(retryViaProxy = false), SubscriptionBackupSettings().merge(local))
+        assertEquals(SubscriptionOptions("Incoming", false, listOf("Test")),
+            SubscriptionBackupSettings(userAgent = "Incoming").merge(local))
+        assertEquals(SubscriptionOptions("Local"),
+            SubscriptionBackupSettings(hiddenWords = emptyList()).merge(local))
+        for (bad in listOf("a,b", "one，two", "", "a\nb", "z".repeat(49))) {
+            assertThrows(IllegalArgumentException::class.java) { SubscriptionBackupSettings(hiddenWords = listOf(bad)) }
+        }
+        assertThrows(IllegalArgumentException::class.java) { SubscriptionBackupSettings(userAgent = "a\nb") }
+    }
+
+    @Test fun dragScrollIsProportionalBoundedAndIdleOutsideTheEdges() {
+        fun speed(top: Float) = orderScrollFraction(top, height = 60, viewport = 300, edge = 40f)
+        assertEquals(-1f, speed(-100f), 0f)
+        assertEquals(-0.5f, speed(20f), 0f)
+        assertEquals(0f, speed(100f), 0f)
+        assertEquals(0.5f, speed(220f), 0f)
+        assertEquals(1f, speed(350f), 0f)
+        assertEquals(0f, orderScrollFraction(0f, 60, 60, 40f), 0f)
     }
 
     @Test fun selectionRejectsUntrustedTextAndOnlyBuildsAnOfflineOffer() {
