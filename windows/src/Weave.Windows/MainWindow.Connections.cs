@@ -65,22 +65,58 @@ public sealed partial class MainWindow
             tabs.Children.Add(connectionsTab); tabs.Children.Add(appsTab);
             var appList = new ListView { SelectionMode = ListViewSelectionMode.None, MaxHeight = 270, MinWidth = 250,
                 HorizontalContentAlignment = HorizontalAlignment.Stretch, Visibility = Visibility.Collapsed };
+            var filter = new TextBox { PlaceholderText = L.T("筛选目标、协议或规则"), MaxLength = 128 };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(filter, L.T("筛选活动连接"));
             var showApps = false;
             var closeOne = new Button { Content = L.T("结束选中连接"), IsEnabled = false };
             var controls = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
             controls.Children.Add(refresh); controls.Children.Add(closeOne);
             var body = new StackPanel { Spacing = 12 };
-            body.Children.Add(tabs); body.Children.Add(controls); body.Children.Add(status); body.Children.Add(list); body.Children.Add(appList);
+            body.Children.Add(tabs); body.Children.Add(filter); body.Children.Add(controls); body.Children.Add(status); body.Children.Add(list); body.Children.Add(appList);
             var dialog = new ContentDialog { Title = L.T("活动连接"), XamlRoot = RootGrid.XamlRoot,
                 RequestedTheme = RootGrid.ActualTheme, Content = body, CloseButtonText = L.T("关闭面板"),
                 DefaultButton = ContentDialogButton.Close };
             var busy = false;
+            ConnectionSnapshot? current = null;
+            var cached = new List<(LiveConnection Model, ListViewItem View)>();
+            string? lastTerm = null;
+            void FilterRows()
+            {
+                if (current is null || showApps || token.IsCancellationRequested) return;
+                string term = filter.Text.Trim();
+                if (string.Equals(term, lastTerm, StringComparison.OrdinalIgnoreCase)) return;
+                lastTerm = term;
+                var selected = list.SelectedItem as ListViewItem;
+                list.Items.Clear();
+                foreach (var (model, view) in cached)
+                    if (model.MatchesInspectorFilter(term)) list.Items.Add(view);
+                if (selected is not null && list.Items.Contains(selected)) list.SelectedItem = selected;
+                status.Text = FormatInspectorSummary(current, term.Length == 0 ? null : list.Items.Count);
+            }
+            filter.TextChanged += (_, _) => FilterRows();
+            var find = new Microsoft.UI.Xaml.Input.KeyboardAccelerator
+            {
+                Key = global::Windows.System.VirtualKey.F, Modifiers = global::Windows.System.VirtualKeyModifiers.Control,
+            };
+            find.Invoked += (_, args) =>
+            {
+                if (showApps) return;
+                filter.Focus(FocusState.Keyboard); filter.SelectAll(); args.Handled = true;
+            };
+            body.KeyboardAccelerators.Add(find);
+            filter.KeyDown += (_, args) =>
+            {
+                if (args.Key == global::Windows.System.VirtualKey.Escape && filter.Text.Length > 0)
+                { filter.Text = ""; args.Handled = true; }
+                else if (args.Key == global::Windows.System.VirtualKey.Enter) args.Handled = true;
+            };
 
             async Task ReloadAsync(Guid? endId = null)
             {
                 if (busy || token.IsCancellationRequested) return;
                 busy = true;
                 connectionsTab.IsEnabled = appsTab.IsEnabled = closeOne.IsEnabled = refresh.IsEnabled = false;
+                current = null; lastTerm = null; cached.Clear();
                 appList.Items.Clear(); list.Items.Clear(); status.Text = L.T("正在读取连接…");
                 try
                 {
@@ -95,9 +131,10 @@ public sealed partial class MainWindow
                             TextTrimming = TextTrimming.CharacterEllipsis });
                         details.Children.Add(new TextBlock { Text = $"{row.Network}  {row.Rule}     ↓ {Volume(row.Download)}   ↑ {Volume(row.Upload)}",
                             FontSize = 12, Opacity = 0.8, TextTrimming = TextTrimming.CharacterEllipsis });
-                        list.Items.Add(new ListViewItem { Content = details, Tag = row.Id, HorizontalContentAlignment = HorizontalAlignment.Stretch });
+                        cached.Add((row, new ListViewItem { Content = details, Tag = row.Id, HorizontalContentAlignment = HorizontalAlignment.Stretch }));
                     }
-                    status.Text = FormatInspectorSummary(snapshot);
+                    current = snapshot;
+                    FilterRows();
                 }
                 catch (OperationCanceledException) when (token.IsCancellationRequested) { }
                 catch (Exception error) when (error is IOException or InvalidDataException or InvalidOperationException or HttpRequestException or
@@ -110,7 +147,7 @@ public sealed partial class MainWindow
 
                 if (toApps == showApps || busy) return;
                 showApps = toApps;
-                list.Visibility = closeOne.Visibility = showApps ? Visibility.Collapsed : Visibility.Visible;
+                filter.Visibility = list.Visibility = closeOne.Visibility = showApps ? Visibility.Collapsed : Visibility.Visible;
                 appList.Visibility = showApps ? Visibility.Visible : Visibility.Collapsed;
                 await ReloadAsync();
             }
@@ -150,9 +187,11 @@ public sealed partial class MainWindow
             (sample.ProxyApps.Length == 0 ? "\n" + L.T("当前没有观察到可计量的代理连接。") : "");
     }
 
-    private static string FormatInspectorSummary(ConnectionSnapshot snapshot)
+    private static string FormatInspectorSummary(ConnectionSnapshot snapshot, int? matches = null)
     {
         var rows = snapshot.Total == 0 ? L.T("暂无活动连接") : L.F($"已显示 {snapshot.Rows.Length} / {snapshot.Total} 个连接");
+        if (matches is int count)
+            rows = L.F($"本次快照：匹配 {count} 个；已检查 {snapshot.Rows.Length} 个，共 {snapshot.Total} 个连接。");
         return snapshot.Totals is not { } totals ? rows : rows + "\n" +
             L.F($"内核累计（含直连）：下载 {FormatCounter(totals.Download)}，上传 {FormatCounter(totals.Upload)}");
     }

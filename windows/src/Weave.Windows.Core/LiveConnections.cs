@@ -3,7 +3,16 @@ using System.Text.Json;
 
 namespace Weave.Windows.Core;
 
-public sealed record LiveConnection(Guid Id, string Host, string Network, string Rule, long Download, long Upload);
+public sealed record LiveConnection(Guid Id, string Host, string Network, string Rule, long Download, long Upload)
+{
+    // Match only labels already shown in the inspector; never consult controller metadata, UUIDs or byte counters.
+    public bool MatchesInspectorFilter(string query)
+    {
+        string term = query.Trim();
+        return term.Length == 0 || Host.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+            Network.Contains(term, StringComparison.OrdinalIgnoreCase) || Rule.Contains(term, StringComparison.OrdinalIgnoreCase);
+    }
+}
 public sealed record EngineTrafficTotals(long Download, long Upload);
 public sealed record ConnectionSnapshot(int Total, LiveConnection[] Rows,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]

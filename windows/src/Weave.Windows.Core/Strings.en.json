@@ -511,5 +511,8 @@
   "占本次可见代理流量 {0}%": "{0}% of observed proxy traffic",
   "只统计刷新时仍打开的代理连接，按已传字节排序；不是历史用量。": "Only proxy connections still open at refresh are counted, ranked by bytes transferred. This is not usage history.",
   "本次观察 {0}/{1} 个连接；排除直连 {2} 个、未分类 {3} 个。": "Observed {0} of {1} connections; excluded {2} direct and {3} unclassified.",
-  "当前没有观察到可计量的代理连接。": "No measurable proxy connections are visible right now."
+  "当前没有观察到可计量的代理连接。": "No measurable proxy connections are visible right now.",
+  "筛选目标、协议或规则": "Filter by destination, protocol or rule",
+  "筛选活动连接": "Filter active connections",
+  "本次快照：匹配 {0} 个；已检查 {1} 个，共 {2} 个连接。": "Snapshot matches: {0}; inspected: {1} of {2} connections."
 }
