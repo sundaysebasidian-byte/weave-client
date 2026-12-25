@@ -70,7 +70,7 @@ public static class ConnectionHealth
         ConnectionHealthState.Checking => L.T("正在核验实际网络连接…"),
         ConnectionHealthState.Reachable => L.T("HTTPS 连通性已确认；不代表所有网站可达或无泄漏。"),
         ConnectionHealthState.ProxyUnconfirmed => L.T("W-N01：内核已运行，但未确认出口可达。请测试所选节点，并检查 DNS 或链式代理；未自动改走直连。"),
-        ConnectionHealthState.TunUnconfirmed => L.T("W-N02：经 Weave 代理的 HTTPS 检测通过了；不指定代理、让 Windows 选路时，同一组网址均未通过检测。原因未确定。若网页打不开，可在「隐私」页点「检查系统代理」。"),
+        ConnectionHealthState.TunUnconfirmed => L.T("W-N02：HTTPS 检测经 Weave 代理通过；不指定代理、由 Windows 选路时未通过，原因未确定。若网页打不开，请在「隐私」页点「检查系统代理」。"),
         _ => "",
     };
 }

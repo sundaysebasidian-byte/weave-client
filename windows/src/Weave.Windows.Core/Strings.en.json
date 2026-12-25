@@ -430,7 +430,7 @@
   "正在核验实际网络连接…": "Checking the actual network connection…",
   "HTTPS 连通性已确认；不代表所有网站可达或无泄漏。": "HTTPS connectivity confirmed; this does not verify every site or rule out leaks.",
   "W-N01：内核已运行，但未确认出口可达。请测试所选节点，并检查 DNS 或链式代理；未自动改走直连。": "W-N01: Core running, but exit connectivity is unconfirmed. Test the selected node and check DNS or the proxy chain. No direct fallback was used.",
-  "W-N02：经 Weave 代理的 HTTPS 检测通过了；不指定代理、让 Windows 选路时，同一组网址均未通过检测。原因未确定。若网页打不开，可在「隐私」页点「检查系统代理」。": "W-N02: An HTTPS check passed through Weave. None of the same checks passed using Windows routing without an explicit proxy. The cause is unknown. If pages won’t open in your browser, choose “Check Windows proxy” on the Privacy page.",
+  "W-N02：HTTPS 检测经 Weave 代理通过；不指定代理、由 Windows 选路时未通过，原因未确定。若网页打不开，请在「隐私」页点「检查系统代理」。": "W-N02: HTTPS check passed via Weave, not via the Windows route without an explicit proxy. Browser issues? Privacy → Check Windows proxy.",
   "W-P01：Windows 自动代理脚本可能覆盖浏览器出口。请先在 Windows 代理设置中关闭脚本后重连；Weave 未修改该脚本。": "W-P01: A Windows proxy script may override browser routing. Turn off the script in Windows proxy settings and reconnect. Weave did not modify it.",
   "W-P02：Windows 未确认系统代理变更，请检查本账户的代理策略。": "W-P02: Windows did not acknowledge the system proxy change. Check this account’s proxy policy.",
   "正在核验网络": "Checking connectivity",

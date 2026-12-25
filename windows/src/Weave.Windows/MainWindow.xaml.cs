@@ -877,7 +877,10 @@ public sealed partial class MainWindow : Window
         await RunCancellableAsync(async token =>
         {
             await _model.RecheckAsync(token);
-            Toast(_model.Health == ConnectionHealthState.Reachable ? L.T("网络连通性已确认") : ConnectionHealth.Description(_model.Health));
+            var health = _model.Health;
+            if (health == ConnectionHealthState.Reachable) Toast(L.T("网络连通性已确认"), MessageKind.Success);
+            else if (health is ConnectionHealthState.ProxyUnconfirmed or ConnectionHealthState.TunUnconfirmed)
+                Toast(ConnectionHealth.Description(health), MessageKind.Warning);
         });
     }
 
