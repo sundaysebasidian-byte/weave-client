@@ -20,8 +20,7 @@ internal sealed class WeaveAppModel : IAsyncDisposable
     private volatile ConnectionHealthState _health;
     public ConnectionHealthState Health { get => _health; private set => _health = value; }
     private readonly SemaphoreSlim _connectionGate = new(1, 1);
-    private readonly SemaphoreSlim _routeSaveGate = new(1, 1);
-    private long _routeSaveVersion;
+    private readonly DurableRouteEdits _routeEdits;
     private long _networkRevision;
     public long NetworkRevision => Interlocked.Read(ref _networkRevision);
     /// <summary>May be raised on a worker thread; subscribers must marshal to the UI thread.</summary>
@@ -46,6 +45,14 @@ internal sealed class WeaveAppModel : IAsyncDisposable
         _routeStore = new AppRouteStore(
             Path.Combine(_dataDirectory, "app-routes.bin"),
             new WindowsDpapiProtector());
+        _routeEdits = new DurableRouteEdits(AppRoutes, async snapshot =>
+        {
+            try { await Task.Run(() => _routeStore.Save(snapshot)); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                throw new IOException(L.T("分流规则未保存，原有规则未变。请关闭占用规则文件的程序或检查可用空间，然后重试。"), ex);
+            }
+        });
     }
 
     public ObservableCollection<SubscriptionRecord> Subscriptions { get; } = new();
@@ -216,48 +223,10 @@ internal sealed class WeaveAppModel : IAsyncDisposable
             DisplayName = string.IsNullOrWhiteSpace(route.DisplayName) ? processName : route.DisplayName.Trim(),
             Target = route.Target,
         };
-        var old = AppRoutes.FirstOrDefault(item =>
-            item.ProcessName.Equals(processName, StringComparison.OrdinalIgnoreCase));
-        if (old is not null)
-        {
-            AppRoutes[AppRoutes.IndexOf(old)] = normalized;
-        }
-        else
-        {
-            AppRoutes.Add(normalized);
-        }
-
-        await SaveRoutesAsync();
+        await _routeEdits.SetAsync(normalized);
     }
 
-    public async Task<bool> RemoveRouteAsync(string processName)
-    {
-        var route = AppRoutes.FirstOrDefault(item =>
-            item.ProcessName.Equals(processName, StringComparison.OrdinalIgnoreCase));
-        if (route is null)
-        {
-            return false;
-        }
-
-        AppRoutes.Remove(route);
-        await SaveRoutesAsync();
-        return true;
-    }
-
-    // The collection changes immediately on the UI thread; the encrypted write happens on a worker, one at a time.
-    // Each save carries an immutable snapshot, and a save that a newer one has overtaken is skipped.
-    private async Task SaveRoutesAsync()
-    {
-        var snapshot = AppRoutes.ToArray();
-        var version = Interlocked.Increment(ref _routeSaveVersion);
-        await _routeSaveGate.WaitAsync().ConfigureAwait(false);
-        try
-        {
-            if (version != Interlocked.Read(ref _routeSaveVersion)) return;
-            await Task.Run(() => _routeStore.Save(snapshot)).ConfigureAwait(false);
-        }
-        finally { _routeSaveGate.Release(); }
-    }
+    public Task<bool> RemoveRouteAsync(string processName) => _routeEdits.RemoveAsync(processName);
 
     public async Task ConnectAsync(string subscriptionId, string? nodeId, CancellationToken cancellationToken)
     {
@@ -481,8 +450,7 @@ internal sealed class WeaveAppModel : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         await DisconnectAsync().ConfigureAwait(false);
-        await _routeSaveGate.WaitAsync().ConfigureAwait(false); // let an in-flight route write finish
-        _routeSaveGate.Release();
+        await _routeEdits.DrainAsync().ConfigureAwait(false);
         _importer.Dispose();
     }
 

@@ -514,6 +514,7 @@
   "连接列表": "Connections",
   "应用流量": "App traffic",
   "删除 {0} 的分流规则": "Delete routing rule for {0}",
+  "分流规则未保存，原有规则未变。请关闭占用规则文件的程序或检查可用空间，然后重试。": "The routing change was not saved. Your previous rules are unchanged. Close any app holding the rules file or check available disk space, then retry.",
   "起草分流规则": "Draft routing rule",
   "已有分流规则": "Rule already exists",
   "替换草稿进程名": "Replace draft name",
