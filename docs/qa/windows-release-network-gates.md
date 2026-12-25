@@ -17,7 +17,7 @@ The result directory must not already exist. No proxy settings, services, adapte
 | IPv4 only (`127.0.0.1`) | Fresh JavaScript marker at browser, matching request at relay and origin | Exact request receives relay 503, no marker or origin hit | New marker and matching request |
 | IPv6 only (`[::1]`) | Same, independent IPv6 socket | Same, independent IPv6 socket | Same, independent IPv6 socket |
 
-`browser-path.json` identifies the browser version, core digest, each phase and temporary-profile cleanup. Inspect the counts, not Chrome’s process exit code: a browser can exit normally after rendering an error. Preconnections and favicons are not counted. Missing Chrome/core, renderer failure, or unavailable IPv6 leaves the gate incomplete; none proves a production outage. The result is a **browser-scoped HTTP loopback test**, not an outside HTTPS test, a TUN test, or a signed installer test.
+`browser-path.json` identifies the browser version, core digest, each phase and temporary-profile cleanup. Inspect the counts, not Chrome’s process exit code: a browser can exit normally after rendering an error. Preconnections and favicons are not counted. Two forced timing interleavings also check that a delayed response cannot supply evidence for a later phase. Missing Chrome/core, renderer failure, or unavailable IPv6 leaves the gate incomplete; none proves a production outage. The result is a **browser-scoped HTTP loopback test**, not an outside HTTPS test, a TUN test, or a signed installer test.
 
 ## 2. Real network on an approved disposable Windows environment
 

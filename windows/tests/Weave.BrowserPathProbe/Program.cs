@@ -31,9 +31,15 @@ var fixture = Directory.CreateTempSubdirectory("Weave-BrowserPath-");
 var phases = new List<BrowserPhase>();
 string? failure = null;
 var clean = false;
+var overlapChecks = 0;
 using var lifetime = new CancellationTokenSource(TimeSpan.FromMinutes(3));
 try
 {
+    foreach (bool oldRejected in new[] { false, true })
+    {
+        await LoopbackPath.VerifyLatePeerAsync(oldRejected, lifetime.Token);
+        ++overlapChecks;
+    }
     foreach (var address in new[] { IPAddress.Loopback, IPAddress.IPv6Loopback })
     {
         var family = address.Equals(IPAddress.Loopback) ? "IPv4" : "IPv6";
@@ -57,10 +63,10 @@ try
         foreach (var kind in new[] { "healthy", "reject", "recover" })
         {
             string nonce = Guid.NewGuid().ToString("N");
-            var before = path.Begin(nonce, reject: kind == "reject");
+            var activePhase = path.Begin(nonce, reject: kind == "reject");
             string profile = Path.Combine(fixture.FullName, family + "-" + kind);
             var rendered = await IsolatedChrome.RenderAsync(chrome, bundle.MixedPort, path.ProbeUrl(nonce), profile, nonce, lifetime.Token);
-            var counts = path.Delta(before);
+            var counts = activePhase.Counts;
             var phase = new BrowserPhase(family, kind, rendered.Exit, rendered.Nonce, counts.Forwarded, counts.Rejected, counts.Served);
             phases.Add(phase);
             Console.WriteLine($"{family} {kind}: DOM nonce={phase.RenderedNonce}, relay pages={phase.ExactRequestsForwarded}, refused nonce requests={phase.ExactRequestsRejected}, origin pages={phase.ExactPagesServed}.");
@@ -83,10 +89,11 @@ finally
     if (!clean) Console.Error.WriteLine("The owned test directory could not be safely removed: " + fixture.FullName);
     var result = new { CoreSha256 = pin.ToLowerInvariant(), BrowserVersion = FileVersionInfo.GetVersionInfo(chrome).FileVersion,
         Scope = "Chrome HTTP through a per-process proxy and independent loopback origins, not OS proxy inheritance, public egress, DNS, TLS, or TUN",
-        Passed = failure is null && phases.Count == 6 && clean, NetworkChecksPassed = failure is null && phases.Count == 6, Failure = failure, FixtureRemoved = clean, Phases = phases };
+        Passed = failure is null && phases.Count == 6 && overlapChecks == 2 && clean, NetworkChecksPassed = failure is null && phases.Count == 6,
+        OverlapChecksPassed = overlapChecks, Failure = failure, FixtureRemoved = clean, Phases = phases };
     File.WriteAllText(Path.Combine(reportDir, "browser-path.json"), JsonSerializer.Serialize(result, new JsonSerializerOptions { WriteIndented = true }));
 }
-return failure is null && phases.Count == 6 && clean ? 0 : 1;
+return failure is null && phases.Count == 6 && overlapChecks == 2 && clean ? 0 : 1;
 
 internal sealed record BrowserPhase(string Family, string Phase, int BrowserExit, bool RenderedNonce,
     int ExactRequestsForwarded, int ExactRequestsRejected, int ExactPagesServed);

@@ -11,16 +11,16 @@ internal sealed class LoopbackPath : IAsyncDisposable
     private readonly CancellationTokenSource _lifetime = new();
     private readonly ConcurrentBag<Task> _connections = new();
     private readonly Task[] _accept;
-    private volatile string? _nonce;
-    private volatile bool _reject;
-    private int _forwarded, _rejected, _served;
+    private ObservationPhase? _phase;
+    private readonly Func<ObservationPhase, CancellationToken, Task>? _beforeRelayDecision;
     public int ProxyPort => ((IPEndPoint)_relay.LocalEndpoint).Port;
     private int OriginPort => ((IPEndPoint)_origin.LocalEndpoint).Port;
     private string Authority => _address.AddressFamily == AddressFamily.InterNetworkV6 ? $"[::1]:{OriginPort}" : $"127.0.0.1:{OriginPort}";
 
-    public LoopbackPath(IPAddress address)
+    public LoopbackPath(IPAddress address, Func<ObservationPhase, CancellationToken, Task>? beforeRelayDecision = null)
     {
         _address = address;
+        _beforeRelayDecision = beforeRelayDecision;
         _origin = new TcpListener(address, 0);
         if (address.AddressFamily == AddressFamily.InterNetworkV6) _origin.Server.DualMode = false;
         try { _origin.Start(); _relay.Start(); }
@@ -29,14 +29,26 @@ internal sealed class LoopbackPath : IAsyncDisposable
     }
 
     public string ProbeUrl(string nonce) => $"http://{Authority}/probe/{nonce}";
-    public (int F, int R, int S) Begin(string nonce, bool reject)
+    public ObservationPhase Begin(string nonce, bool reject)
     {
-        _reject = reject;
-        _nonce = nonce;
-        return (Volatile.Read(ref _forwarded), Volatile.Read(ref _rejected), Volatile.Read(ref _served));
+        var phase = new ObservationPhase(nonce, reject);
+        Volatile.Write(ref _phase, phase);
+        return phase;
     }
-    public (int Forwarded, int Rejected, int Served) Delta((int F, int R, int S) old) =>
-        (Volatile.Read(ref _forwarded) - old.F, Volatile.Read(ref _rejected) - old.R, Volatile.Read(ref _served) - old.S);
+
+    // Both the immutable decision and the counters belong to one nonce. Late peers holding
+    // an old phase can never increment a later phase's evidence, even across an await.
+    internal sealed class ObservationPhase(string nonce, bool reject)
+    {
+        public string Nonce { get; } = nonce;
+        public bool Reject { get; } = reject;
+        private int _forwarded, _rejected, _served;
+        public void RecordForwarded() => Interlocked.Increment(ref _forwarded);
+        public void RecordRejected() => Interlocked.Increment(ref _rejected);
+        public void RecordServed() => Interlocked.Increment(ref _served);
+        public (int Forwarded, int Rejected, int Served) Counts =>
+            (Volatile.Read(ref _forwarded), Volatile.Read(ref _rejected), Volatile.Read(ref _served));
+    }
 
     private async Task AcceptAsync(TcpListener server, Func<TcpClient, CancellationToken, Task> handle)
     {
@@ -62,9 +74,10 @@ internal sealed class LoopbackPath : IAsyncDisposable
     {
         if (!Equals(((IPEndPoint)client.Client.LocalEndPoint!).Address, _address)) throw new InvalidDataException("Wrong address family.");
         string request = await ReadHeaderAsync(client.GetStream(), token);
-        var nonce = _nonce;
-        if (nonce is null || !IsNonceRequest(request, nonce)) { await ReplyAsync(client.GetStream(), "404 Not Found", "", token); return; }
-        Interlocked.Increment(ref _served);
+        var phase = Volatile.Read(ref _phase);
+        if (phase is null || !IsNonceRequest(request, phase.Nonce)) { await ReplyAsync(client.GetStream(), "404 Not Found", "", token); return; }
+        phase.RecordServed();
+        var nonce = phase.Nonce;
         // Browser JavaScript, not the literal source, must produce the final nonce marker.
         await ReplyAsync(client.GetStream(), "200 OK", $"<!doctype html><html><body data-nonce='{nonce}'><div id='result'></div>" +
             "<script>document.getElementById('result').textContent=['rendered',document.body.dataset.nonce].join(':')</script></body></html>", token);
@@ -79,21 +92,71 @@ internal sealed class LoopbackPath : IAsyncDisposable
         await down.WriteAsync("HTTP/1.1 200 Connection established\r\n\r\n"u8.ToArray(), token);
         // We serve a single local HTTP GET. Check the nonce INSIDE the tunnel; a favicon or speculative CONNECT is not evidence.
         string request = await ReadHeaderAsync(down, token);
-        var nonce = _nonce;
-        if (nonce is null || !IsNonceRequest(request, nonce))
+        var phase = Volatile.Read(ref _phase);
+        if (phase is null || !IsNonceRequest(request, phase.Nonce))
         { await ReplyAsync(down, "404 Not Found", "", token); return; }
-        if (_reject)
+        if (_beforeRelayDecision is not null) await _beforeRelayDecision(phase, token);
+        if (phase.Reject)
         {
-            Interlocked.Increment(ref _rejected);
+            phase.RecordRejected();
             await ReplyAsync(down, "503 Service Unavailable", "<!doctype html><title>Fixture unavailable</title>", token);
             return;
         }
         using var upstream = new TcpClient(_address.AddressFamily);
         await upstream.ConnectAsync(_address, OriginPort, token); // Never forward to any address supplied by the client.
         var up = upstream.GetStream();
-        Interlocked.Increment(ref _forwarded);
+        phase.RecordForwarded();
         await up.WriteAsync(Encoding.ASCII.GetBytes(request), token);
         await up.CopyToAsync(down, token);
+    }
+
+    // Deliberately interleave a previously matched real HTTP request with a new phase.
+    // Test BOTH directions; with independent mutable flags/counters either would misattribute the old request.
+    internal static async Task VerifyLatePeerAsync(bool oldRejected, CancellationToken token)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(8));
+        var ct = timeout.Token;
+        var captured = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var previousNonce = Guid.NewGuid().ToString("N");
+        await using var path = new LoopbackPath(IPAddress.Loopback, async (p, t) =>
+        {
+            if (p.Nonce != previousNonce) return;
+            captured.TrySetResult(); await resume.Task.WaitAsync(t);
+        });
+        var old = path.Begin(previousNonce, oldRejected);
+        var pending = RequestAsync(old.Nonce);
+        try
+        {
+            await captured.Task.WaitAsync(ct);
+            var current = path.Begin(Guid.NewGuid().ToString("N"), !oldRejected);
+            resume.TrySetResult();
+            string late = await pending.WaitAsync(ct);
+            // An old positive request may reach the origin after the handover; its stale nonce
+            // must then be refused there (404), never counted as a new positive or a new negative.
+            var priorCounts = oldRejected ? (0, 1, 0) : (1, 0, 0);
+            if (!late.StartsWith(oldRejected ? "HTTP/1.1 503 " : "HTTP/1.1 404 ", StringComparison.Ordinal) ||
+                old.Counts != priorCounts || current.Counts != (0, 0, 0))
+                throw new InvalidDataException("Late request contaminated a different phase.");
+            string fresh = await RequestAsync(current.Nonce);
+            var expected = current.Reject ? (0, 1, 0) : (1, 0, 1);
+            if (!fresh.StartsWith(current.Reject ? "HTTP/1.1 503 " : "HTTP/1.1 200 ", StringComparison.Ordinal) ||
+                current.Counts != expected || old.Counts != priorCounts)
+                throw new InvalidDataException("Current-phase control did not have isolated, exact evidence.");
+        }
+        finally { resume.TrySetResult(); }
+        async Task<string> RequestAsync(string nonce)
+        {
+            using var client = new TcpClient(AddressFamily.InterNetwork);
+            await client.ConnectAsync(IPAddress.Loopback, path.ProxyPort, ct);
+            var stream = client.GetStream();
+            await stream.WriteAsync(Encoding.ASCII.GetBytes($"CONNECT {path.Authority} HTTP/1.1\r\nHost: {path.Authority}\r\n\r\n"), ct);
+            if (!(await ReadHeaderAsync(stream, ct)).StartsWith("HTTP/1.1 200 ", StringComparison.Ordinal))
+                throw new InvalidDataException("Local control tunnel did not open.");
+            await stream.WriteAsync(Encoding.ASCII.GetBytes($"GET /probe/{nonce} HTTP/1.1\r\nHost: {path.Authority}\r\nConnection: close\r\n\r\n"), ct);
+            return await ReadHeaderAsync(stream, ct);
+        }
     }
 
     private static bool IsNonceRequest(string header, string nonce) =>
