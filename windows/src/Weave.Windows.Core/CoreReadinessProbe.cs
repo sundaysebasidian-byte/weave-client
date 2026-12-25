@@ -52,24 +52,31 @@ internal sealed class CoreReadinessProbe : IAsyncDisposable
 
     // The fixed forwarding tunnel has its own listener. Even with a responsive
     // controller it cannot prove the local proxy port used by Windows is accepting.
-    internal static async Task<bool> IsMixedProxyListeningAsync(int port, CancellationToken token)
+    internal static async Task<bool> IsMixedProxyListeningAsync(int port, CancellationToken token) =>
+        await ObserveLocalHandshakeAsync(port, token).ConfigureAwait(false) == LocalProxyHandshake.Answered;
+
+    // Distinguish the observed local phases without guessing which process answered,
+    // what happened beyond the listener, or whether either public IP family works.
+    internal static async Task<LocalProxyHandshake> ObserveLocalHandshakeAsync(int port, CancellationToken token)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(TimeSpan.FromSeconds(1));
         using var connection = new TcpClient(AddressFamily.InterNetwork) { NoDelay = true };
+        bool connected = false;
         try
         {
             await connection.ConnectAsync(IPAddress.Loopback, port, deadline.Token).ConfigureAwait(false);
+            connected = true;
             var stream = connection.GetStream();
             await stream.WriteAsync(new byte[] { 5, 1, 0 }, deadline.Token).ConfigureAwait(false);
             var response = new byte[2];
             await stream.ReadExactlyAsync(response, deadline.Token).ConfigureAwait(false);
-            return response[0] == 5 && response[1] == 0;
+            return response[0] == 5 && response[1] == 0 ? LocalProxyHandshake.Answered : LocalProxyHandshake.UnexpectedResponse;
         }
         catch (Exception ex) when (ex is SocketException or IOException or OperationCanceledException)
         {
             token.ThrowIfCancellationRequested();
-            return false;
+            return connected ? LocalProxyHandshake.HandshakeIncomplete : LocalProxyHandshake.ConnectNotEstablished;
         }
     }
 

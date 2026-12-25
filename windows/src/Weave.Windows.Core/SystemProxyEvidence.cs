@@ -1,8 +1,34 @@
 namespace Weave.Windows.Core;
 
 // Local config evidence, not a request, browser policy inspection or proof of routing.
+// "Weave" denotes a literal match to the address written by WindowsSystemProxy.Enable,
+// not a DNS or routing assertion: e.g. localhost and a zero-padded port may be equivalent.
 // Never retain raw proxy/PAC/bypass strings in this result.
-internal enum ManualWebProxy { Unknown, None, Weave, Other }
+internal enum LocalProxyHandshake { Stale, ConnectNotEstablished, HandshakeIncomplete, UnexpectedResponse, Answered }
+internal enum ManualWebProxy { Unknown, None, Weave, Other, HttpOnlyWeave, HttpsOnlyWeave }
+
+// The manual web-proxy setting is installed in both connection modes. Its ownership
+// and the kernel TUN route are separate observations, not substitutes for one another.
+internal sealed record SystemProxySnapshot(bool Current, bool UsesTun, SystemProxyEvidence? Evidence)
+{
+    internal static async Task<LocalProxyHandshake> CheckLocalPortAsync(ConnectionEndpoint? endpoint, Func<bool> stillCurrent,
+        Func<int, CancellationToken, Task<LocalProxyHandshake>> probe, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (endpoint is not { MixedPort: >= 1 and <= 65535 } || !stillCurrent()) return LocalProxyHandshake.Stale;
+        var outcome = await probe(endpoint.MixedPort, token);
+        token.ThrowIfCancellationRequested();
+        return !stillCurrent() ? LocalProxyHandshake.Stale : outcome;
+    }
+
+    internal static async Task<SystemProxySnapshot> ReadAsync(ConnectionEndpoint? endpoint, Func<bool> stillCurrent,
+        Func<int, Task<SystemProxyEvidence?>> read)
+    {
+        if (endpoint is null || !stillCurrent()) return new(false, false, null);
+        var evidence = await read(endpoint.MixedPort);
+        return stillCurrent() ? new(true, endpoint.RequiresTun, evidence) : new(false, false, null);
+    }
+}
 internal sealed record SystemProxyEvidence(ManualWebProxy Manual, bool Automatic)
 {
     internal static SystemProxyEvidence Inspect(int expectedPort, string? manualProxy, bool automatic)
@@ -36,7 +62,13 @@ internal sealed record SystemProxyEvidence(ManualWebProxy Manual, bool Automatic
         if (map.Count != 2 || !map.TryGetValue("http",out var http) || !map.TryGetValue("https",out var https))
             return new(ManualWebProxy.Unknown, automatic);
         var a=Endpoint(http); var b=Endpoint(https);
-        return new(a == ManualWebProxy.Unknown || b == ManualWebProxy.Unknown ? ManualWebProxy.Unknown :
-            a == ManualWebProxy.Weave && b == ManualWebProxy.Weave ? ManualWebProxy.Weave : ManualWebProxy.Other, automatic);
+        return new((a, b) switch
+        {
+            (ManualWebProxy.Weave, ManualWebProxy.Weave) => ManualWebProxy.Weave,
+            (ManualWebProxy.Weave, ManualWebProxy.Other) => ManualWebProxy.HttpOnlyWeave,
+            (ManualWebProxy.Other, ManualWebProxy.Weave) => ManualWebProxy.HttpsOnlyWeave,
+            (ManualWebProxy.Other, ManualWebProxy.Other) => ManualWebProxy.Other,
+            _ => ManualWebProxy.Unknown
+        }, automatic);
     }
 }

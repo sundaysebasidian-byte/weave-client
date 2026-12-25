@@ -18,14 +18,22 @@ public static class ConnectionHealth
             AllowAutoRedirect = false, UseCookies = false, ConnectTimeout = TimeSpan.FromSeconds(5),
         };
         using var proxyClient = new HttpClient(proxyHandler) { Timeout = Timeout.InfiniteTimeSpan };
+        return await CheckPathsAsync(proxyClient, bundle.RequiresTun, CreateWindowsRouteClient, token).ConfigureAwait(false);
+    }
+
+    // The second check runs only for a TUN session after a successful explicit proxy check.
+    // UseProxy=false does not observe which interface, DNS resolver, or route handles it.
+    private static HttpClient CreateWindowsRouteClient() => new(new SocketsHttpHandler {
+        UseProxy = false, AllowAutoRedirect = false, UseCookies = false, ConnectTimeout = TimeSpan.FromSeconds(5)
+    }) { Timeout = Timeout.InfiniteTimeSpan };
+
+    internal static async Task<ConnectionHealthState> CheckPathsAsync(
+        HttpClient proxyClient, bool requiresTun, Func<HttpClient> createWindowsRouteClient, CancellationToken token)
+    {
         if (!await AnyReachableAsync(proxyClient, Targets, token).ConfigureAwait(false)) return ConnectionHealthState.ProxyUnconfirmed;
-        if (!bundle.RequiresTun) return ConnectionHealthState.Reachable;
-        // This deliberately bypasses the HTTP proxy, NOT the OS route: it tests the
-        // actual TUN + system DNS path. Failure never silently downgrades to DIRECT.
-        using var tunHandler = new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false,
-            UseCookies = false, ConnectTimeout = TimeSpan.FromSeconds(5) };
-        using var tunClient = new HttpClient(tunHandler) { Timeout = Timeout.InfiniteTimeSpan };
-        return await AnyReachableAsync(tunClient, Targets, token).ConfigureAwait(false)
+        if (!requiresTun) return ConnectionHealthState.Reachable;
+        using var windowsClient = createWindowsRouteClient();
+        return await AnyReachableAsync(windowsClient, Targets, token).ConfigureAwait(false)
             ? ConnectionHealthState.Reachable : ConnectionHealthState.TunUnconfirmed;
     }
 
@@ -62,7 +70,7 @@ public static class ConnectionHealth
         ConnectionHealthState.Checking => L.T("正在核验实际网络连接…"),
         ConnectionHealthState.Reachable => L.T("HTTPS 连通性已确认；不代表所有网站可达或无泄漏。"),
         ConnectionHealthState.ProxyUnconfirmed => L.T("W-N01：内核已运行，但未确认出口可达。请测试所选节点，并检查 DNS 或链式代理；未自动改走直连。"),
-        ConnectionHealthState.TunUnconfirmed => L.T("W-N02：代理端口可用，但 TUN／系统 DNS 路径未通过检测。浏览器可使用系统代理，请关闭其他客户端的 TUN 后重连。"),
+        ConnectionHealthState.TunUnconfirmed => L.T("W-N02：HTTPS 检测经 Weave 代理通过；不指定代理、由 Windows 选路时未通过，原因未确定。若网页打不开，请在「隐私」页点「检查系统代理」。"),
         _ => "",
     };
 }
