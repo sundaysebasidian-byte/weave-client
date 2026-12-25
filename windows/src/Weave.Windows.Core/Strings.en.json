@@ -488,5 +488,7 @@
   "首页": "Home",
   "订阅概览": "Profiles",
   "会话事件": "Session events",
+  "本次估算": "Estimated total",
+  "内核累计（含直连）：下载 {0}，上传 {1}": "Core total (includes direct): {0} downloaded, {1} uploaded",
   "撤销刷新": "Undo refresh"
 }

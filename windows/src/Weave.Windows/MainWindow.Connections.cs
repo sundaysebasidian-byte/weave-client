@@ -89,8 +89,7 @@ public sealed partial class MainWindow
                             FontSize = 12, Opacity = 0.8, TextTrimming = TextTrimming.CharacterEllipsis });
                         list.Items.Add(new ListViewItem { Content = details, Tag = row.Id, HorizontalContentAlignment = HorizontalAlignment.Stretch });
                     }
-                    status.Text = snapshot.Total == 0 ? L.T("暂无活动连接") :
-                        L.F($"已显示 {snapshot.Rows.Length} / {snapshot.Total} 个连接");
+                    status.Text = FormatInspectorSummary(snapshot);
                 }
                 catch (OperationCanceledException) when (token.IsCancellationRequested) { }
                 catch (Exception error) when (error is IOException or InvalidDataException or InvalidOperationException or HttpRequestException or
@@ -109,6 +108,15 @@ public sealed partial class MainWindow
         { if (!_closed) MessageText.Text = L.T("请先关闭当前面板，再查看连接"); }
         finally { life.Cancel(); _connectionsOpen = false; }
 
-        static string Volume(long value) { var (amount, unit) = RateFormat.Total(value); return $"{amount} {unit}"; }
     }
+
+    private static string FormatInspectorSummary(ConnectionSnapshot snapshot)
+    {
+        var rows = snapshot.Total == 0 ? L.T("暂无活动连接") : L.F($"已显示 {snapshot.Rows.Length} / {snapshot.Total} 个连接");
+        return snapshot.Totals is not { } totals ? rows : rows + "\n" +
+            L.F($"内核累计（含直连）：下载 {FormatCounter(totals.Download)}，上传 {FormatCounter(totals.Upload)}");
+    }
+
+    private static string FormatCounter(long bytes) => bytes < 1024 ? $"{bytes} B" : Volume(bytes);
+    private static string Volume(long value) { var (amount, unit) = RateFormat.Total(value); return $"{amount} {unit}"; }
 }
