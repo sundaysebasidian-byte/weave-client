@@ -74,14 +74,14 @@ internal object QuickStartPolicy {
         if (nodes.isEmpty()) return emptyList()
         val liveIds = liveProviderIds(subscriptions)
         if (liveIds.isEmpty()) return emptyList()
-        return nodes.filter { it.subscriptionId in liveIds }
+        return nodes.filter { !it.hidden && it.subscriptionId in liveIds }
     }
 
     /** The import button only needs evidence of one usable node, never a projected catalog. */
     fun hasUsableNode(subscriptions: List<Subscription>, nodes: List<ProxyNode>): Boolean {
         if (nodes.isEmpty()) return false
         val liveIds = liveProviderIds(subscriptions)
-        return liveIds.isNotEmpty() && nodes.any { it.subscriptionId in liveIds }
+        return liveIds.isNotEmpty() && nodes.any { !it.hidden && it.subscriptionId in liveIds }
     }
 
     private fun liveProviderIds(subscriptions: List<Subscription>): Set<String> = buildSet {

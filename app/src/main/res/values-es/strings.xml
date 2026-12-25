@@ -51,4 +51,7 @@
     <string name="group_editor_unlisted_members">Nodos seleccionados que no aparecen en la lista actual</string>
     <string name="backup_picker_interrupted">Operación interrumpida. Vuelve a introducir la contraseña y a elegir el archivo.</string>
     <string name="chain_repair_failed">No se pudo reparar la entrada. Las mediciones no confirman su reparación.</string>
+    <string name="import_weave">Importar a Weave</string>
+    <string name="invalid_selection">Selección no válida o demasiado larga</string>
+    <string name="hidden_node_count">Nodos ocultos · %1$d</string>
 </resources>

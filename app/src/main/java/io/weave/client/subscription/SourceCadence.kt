@@ -5,7 +5,7 @@ import java.util.concurrent.TimeUnit
 
 /** Only local users select these values. The global switch and unmetered constraint always win. */
 internal enum class SourceCadence(val hours: Int?, val label: String) {
-    INHERIT(null, "自动选择"), PAUSED(0, "暂停"), SIX(6, "6 h"), DAILY(24, "24 h"), WEEKLY(168, "7 天");
+    INHERIT(null, "跟随服务商建议"), PAUSED(0, "从不"), SIX(6, "6 小时"), DAILY(24, "24 小时"), WEEKLY(168, "7 天");
 
     fun effective(global: Int, suggested: Int? = null): Int =
         if (global <= 0) 0 else hours ?: suggested?.takeIf(ProfileUpdateInterval::valid) ?: global

@@ -10,11 +10,13 @@ data class SubscriptionRemoteMetadata(val usage: SubscriptionUsage?, val updateI
  * `upload=455727941; download=6174315083; total=1073741824000; expire=1671815872`.
  * Providers send integers, decimals or exponent notation; anything unparsable is ignored.
  */
-data class SubscriptionUsage(
+data class SubscriptionUsage @JvmOverloads constructor(
     val uploadBytes: Long,
     val downloadBytes: Long,
     val totalBytes: Long,
     val expireEpochSeconds: Long?,
+    /** Local-only companion flag. Older records keep their original four-field encoding. */
+    val incompleteCounters: Boolean = false,
 ) {
     val usedBytes: Long get() = saturatingAdd(uploadBytes, downloadBytes)
     val expireAtMillis: Long?
@@ -41,12 +43,13 @@ data class SubscriptionUsage(
                 if (separator <= 0) continue
                 val key = field.substring(0, separator).trim().lowercase()
                 if (key != "upload" && key != "download" && key != "total" && key != "expire") continue
-                if (requireCounters && !fields.add(key)) return null
+                if (requireCounters && key in fields) return null
                 val amount = parseAmount(field.substring(separator + 1))
                 if (amount == null) {
                     if (requireCounters) return null
                     continue
                 }
+                fields.add(key)
                 when (key) {
                     "upload" -> upload = amount
                     "download" -> download = amount
@@ -55,8 +58,10 @@ data class SubscriptionUsage(
                 }
                 recognized = true
             }
-            if (requireCounters && !fields.containsAll(listOf("upload", "download", "total"))) return null
-            return if (recognized) SubscriptionUsage(upload, download, total, expire?.takeIf { it > 0 }) else null
+            val complete = fields.containsAll(listOf("upload", "download", "total"))
+            if (requireCounters && !complete) return null
+            return if (recognized) SubscriptionUsage(upload, download, total, expire?.takeIf { it > 0 },
+                incompleteCounters = total > 0 && !complete) else null
         }
 
         fun decode(value: String?): SubscriptionUsage? {

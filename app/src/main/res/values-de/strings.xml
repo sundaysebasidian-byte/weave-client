@@ -50,4 +50,7 @@
     <string name="group_editor_unlisted_members">Ausgewählte Knoten, die in der aktuellen Liste fehlen</string>
     <string name="backup_picker_interrupted">Sicherungsvorgang unterbrochen. Passwort erneut eingeben und die Datei erneut auswählen.</string>
     <string name="chain_repair_failed">Die Reparatur des Einstiegsknotens ist fehlgeschlagen. Die Messwerte bestätigen keine Reparatur.</string>
+    <string name="import_weave">In Weave importieren</string>
+    <string name="invalid_selection">Auswahl ungültig oder zu lang</string>
+    <string name="hidden_node_count">Ausgeblendete Knoten · %1$d</string>
 </resources>

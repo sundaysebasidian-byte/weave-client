@@ -4,6 +4,8 @@ import android.content.ActivityNotFoundException
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -101,12 +103,14 @@ internal fun SubscriptionManagerDialog(
     nodesPending: Boolean = false,
     nowMillis: Long = System.currentTimeMillis(),
     onRefresh: (() -> Unit)? = null,
+    optionsOwner: AppViewModel? = null,
 ) {
     val editor = state.editor
     val copy = rememberAppOwnedCopy()
     val displayName = subscriptionDisplayName(subscription.name)
     val committedName = editor?.name ?: subscription.name
     val list = androidx.compose.runtime.key(subscription.id) { rememberLazyListState() }
+    var editOptions by rememberSaveable(subscription.id) { mutableStateOf(false) }
     var editCadence by rememberSaveable(subscription.id) { mutableStateOf(false) }
     var editCheckpoint by rememberSaveable(subscription.id) { mutableStateOf(false) }
     var menu by rememberSaveable(subscription.id) { mutableStateOf(false) }
@@ -121,8 +125,14 @@ internal fun SubscriptionManagerDialog(
     var revealSourceUrl by remember(subscription.id, editor?.sourceKind, committedUrl) { mutableStateOf(false) }
     var nodeQuery by rememberSaveable(subscription.id) { mutableStateOf("") }
     var confirmingDelete by remember(subscription.id) { mutableStateOf(false) }
-    val healthByName = remember(health.nodes) {
-        NodeHealthIndex(health.nodes)
+    val visibleHealth = remember(health, subscription.hiddenCount, nodes) {
+        if (subscription.hiddenCount == 0 || health.nodes.isEmpty()) health else {
+            val visibleNames = nodes.mapTo(hashSetOf(), ProxyNode::name)
+            health.copy(nodes = health.nodes.filter { it.name in visibleNames })
+        }
+    }
+    val healthByName = remember(visibleHealth.nodes) {
+        NodeHealthIndex(visibleHealth.nodes)
     }
     val nameHints = rememberPickerNameHints(nodes, subscription.id)
     var nodeFilter by remember(subscription.id) { mutableStateOf(NodeFilter()) }
@@ -139,7 +149,7 @@ internal fun SubscriptionManagerDialog(
         rememberRankedPickerNodes(nodes, healthByName, nameHints = nameHints), nodeQuery,
     )
     val orderedNodes = exploredNodes(searchedNodes, nodeFilter, healthByName, health.checkedAtMillis != null)
-    val qualityRows = remember(health.nodes) { QualityMatrixBuilder.previewRows(health.nodes) }
+    val qualityRows = remember(visibleHealth.nodes) { QualityMatrixBuilder.previewRows(visibleHealth.nodes) }
     // Quality previews reference names, not IDs. Only index collisions and keep long scans off Main.
     val qualityNames = if (qualityRows.isNotEmpty() && !nameHints.isNullOrEmpty()) {
         val project = remember(nodes, nameHints) {
@@ -161,22 +171,14 @@ internal fun SubscriptionManagerDialog(
         uri?.let { onReplaceFile(name, it) }
     }
 
-
-    if (editCadence) SourceCadenceDialog(subscription.id) { editCadence = false }
-    if (editCheckpoint && onPreviewCheckpoint != null) {
-        SubscriptionCheckpointDialog(subscription.id, { editCheckpoint = false }, { generation ->
-            editCheckpoint = false; onPreviewCheckpoint(generation)
-        })
-    }
     if (confirmingDelete) {
         WeaveDialog(
             onDismissRequest = { confirmingDelete = false },
             title = { Text("删除订阅？", fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        "将永久删除「$displayName」、加密订阅地址和 ${subscription.nodeCount} 个节点。",
-                    )
+                    Text(displayName, translate = false)
+                    Text("删除后可在 10 秒内撤销")
                     if (affectedRouteCount > 0) {
                         Text(
                             "引用它的 $affectedRouteCount 条应用规则也会删除，这些应用随后使用默认出口。",
@@ -191,17 +193,11 @@ internal fun SubscriptionManagerDialog(
                             fontSize = 13.sp,
                         )
                     }
-                    Text(
-                        "此操作无法撤销。",
-                        color = MaterialTheme.colorScheme.error,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 13.sp,
-                    )
                 }
             },
             confirmButton = {
                 TextButton(onClick = onDelete) {
-                    Text("永久删除", color = MaterialTheme.colorScheme.error)
+                    Text("删除", color = MaterialTheme.colorScheme.error)
                 }
             },
             dismissButton = {
@@ -251,6 +247,11 @@ internal fun SubscriptionManagerDialog(
             item(key = "picture", contentType = "picture") {
                 DetailPicture(subscription, nodes.size.takeIf { ready } ?: subscription.nodeCount, nowMillis, state.running)
             }
+            if (subscription.hiddenCount > 0) item(key = "hidden") {
+                Text(stringResource(R.string.hidden_node_count, subscription.hiddenCount),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, translate = false,
+                    modifier = Modifier.testTag("subscription-hidden-count"))
+            }
             editor?.importCounts?.takeIf { it.skippedTotal > 0 }?.let { counts -> item(key = "skipped") { SkippedNodesText(counts) } }
             if (health.error != null) item(key = "probe-error") {
                 Text(health.error, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
@@ -294,8 +295,8 @@ internal fun SubscriptionManagerDialog(
                     }
                 }
             }
-            if (health.checkedAtMillis != null && health.nodes.isNotEmpty()) item(key = "metrics") {
-                val summary = remember(health.nodes) { SubscriptionProbeSummary.fromNodes(health.nodes) }
+            if (health.checkedAtMillis != null && visibleHealth.nodes.isNotEmpty()) item(key = "metrics") {
+                val summary = remember(visibleHealth.nodes) { SubscriptionProbeSummary.fromNodes(visibleHealth.nodes) }
                 val available = summary.availableNodes
                 // The same three measured values as before, as compact tiles.
                 // A missing value stays "—"; no tile is invented for DNS/TLS.
@@ -303,10 +304,10 @@ internal fun SubscriptionManagerDialog(
                     metrics = listOf(
                         WeaveMetric(
                             label = copy("可用"),
-                            value = "$available/${health.nodes.size}",
+                            value = "$available/${visibleHealth.nodes.size}",
                             tone = when {
                                 available == 0 -> WeaveStatusTone.CRITICAL
-                                available < health.nodes.size -> WeaveStatusTone.CAUTION
+                                available < visibleHealth.nodes.size -> WeaveStatusTone.CAUTION
                                 else -> WeaveStatusTone.POSITIVE
                             },
                         ),
@@ -410,6 +411,10 @@ internal fun SubscriptionManagerDialog(
                 if (subscription.remote) WeaveActionRow(
                     Icons.Rounded.Schedule, "此订阅的更新周期", leave { editCadence = true }, enabled = idle,
                 )
+                if (!subscription.manualNode && optionsOwner != null) WeaveActionRow(
+                    Icons.Rounded.Tune, "订阅设置", leave { editOptions = true },
+                    Modifier.testTag("subscription-options"), enabled = idle,
+                )
                 if (onPreviewCheckpoint != null) WeaveActionRow(
                     Icons.Rounded.Restore, "本地恢复点", leave { editCheckpoint = true }, enabled = idle,
                 )
@@ -447,11 +452,11 @@ internal fun SubscriptionManagerDialog(
                 properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
                 title = { Text(stringResource(R.string.subscription_address), translate = false) },
                 text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         PrivateInput {
                             OutlinedTextField(
                                 value = sourceUrl,
-                                onValueChange = { sourceUrl = it.take(4096) },
+                                onValueChange = { sourceUrl = it.take(8193) },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
                                 supportingText = if (hasWideLinkPunctuation(sourceUrl)) {
                                     { Text("链接中有全角符号，请检查冒号、斜杠等是否为半角。") }
@@ -518,8 +523,8 @@ internal fun SubscriptionManagerDialog(
                 },
                 confirmButton = {
                     Button(
-                        onClick = { panel = null; pickerUnavailable = false; onReplaceRemote(name, sourceUrl) },
-                        enabled = !state.running && sourceUrl.isNotBlank(),
+                        onClick = { panel = null; pickerUnavailable = false; onReplaceRemote(committedName, sourceUrl) },
+                        enabled = !state.running && editor != null && sourceUrl.isNotBlank(),
                     ) { Text("更新远程订阅") }
                 },
                 dismissButton = { TextButton(onClick = { panel = null }) { Text("取消") } },
@@ -530,8 +535,17 @@ internal fun SubscriptionManagerDialog(
                 }
             }
             DetailPanel.ADVICE -> WeaveSheet({ panel = null }, title = "手动推荐") {
-                Column(Modifier.padding(horizontal = 14.dp)) { ManualScenarioPanel(subscription, nodes, health) }
+                Column(Modifier.padding(horizontal = 14.dp)) { ManualScenarioPanel(subscription, nodes, visibleHealth) }
             }
+        }
+        // Windows restored after recreation stack in composition order, so these belong inside the page.
+        if (editOptions && optionsOwner != null) SubscriptionOptionsSheet(subscription.id, subscription.remote,
+            vpnConnected, optionsOwner::subscriptionOptions, optionsOwner::saveSubscriptionOptions) { editOptions = false }
+        if (editCadence) SourceCadenceDialog(subscription.id) { editCadence = false }
+        if (editCheckpoint && onPreviewCheckpoint != null) {
+            SubscriptionCheckpointDialog(subscription.id, { editCheckpoint = false }, { generation ->
+                editCheckpoint = false; onPreviewCheckpoint(generation)
+            })
         }
     }
 }

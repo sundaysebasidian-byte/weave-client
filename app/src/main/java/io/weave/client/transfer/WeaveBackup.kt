@@ -45,6 +45,9 @@ import io.weave.client.policy.PolicyPack
 import io.weave.client.policy.PolicyPackCodec
 import io.weave.client.policy.PolicyPackStore
 import io.weave.client.subscription.PreparedTransfer
+import io.weave.client.subscription.SourceCadence
+import io.weave.client.subscription.SubscriptionBackupSettings
+import io.weave.client.subscription.SubscriptionOptions
 import io.weave.client.subscription.SubscriptionRepository
 import io.weave.client.subscription.fromTransferName
 import java.io.OutputStream
@@ -88,7 +91,8 @@ class WeaveBackup(
     internal class Content(val preview: BackupPreview, val subscriptions: List<TransferSubscription>,
         val groups: List<CustomProxyGroup>, val localRules: List<LocalRouteRule>,
         val ruleSets: List<Pair<RemoteRuleSet, List<String>>>, val routes: List<AppRoute>,
-        val settings: JSONObject, val policies: List<PolicyPack>)
+        val settings: JSONObject, val policies: List<PolicyPack>, val manualOrder: Boolean,
+        val subscriptionSettings: List<SubscriptionBackupSettings>)
     internal class RestorePlan(
         val content: Content, val fingerprint: String, val transfer: PreparedTransfer?, conflicts: Int,
     ) {
@@ -113,7 +117,8 @@ class WeaveBackup(
     }
 
     internal fun exportEntries(): Map<String, String> = ProfileStorage.access(context) {
-        val subscriptions = repository.exportAllForBackup()
+        val subscriptions = repository.backupRows()
+        val manualOrder = subscriptions.any { it.ordered }
         mapOf(
             MANIFEST to JSONObject()
                 .put("format", FORMAT)
@@ -122,7 +127,16 @@ class WeaveBackup(
                 .put("app", BuildConfig.VERSION_NAME)
                 .toString(),
             SUBSCRIPTIONS to JSONArray().apply {
-                subscriptions.forEach { put(JSONObject().put("id", it.id).put("name", it.name).put("source", it.source).put("payload", it.payload)) }
+                subscriptions.forEach { row ->
+                    val item = row.item
+                    val json = JSONObject().put("id", item.id).put("name", item.name).put("source", item.source)
+                        .put("payload", item.payload)
+                    if (manualOrder) json.put("manualOrder", true)
+                    row.settings.hiddenWords?.let { json.put("hiddenWords", JSONArray(it)) }
+                    row.settings.userAgent?.let { json.put("userAgent", it) }
+                    row.settings.cadence?.let { json.put("cadence", it.name) }
+                    put(json)
+                }
             }.toString(),
             ROUTES to JSONArray().apply { routes.snapshot().forEach { put(encodeRoute(it)) } }.toString(),
             SETTINGS to encodeSettings().toString(),
@@ -157,6 +171,23 @@ class WeaveBackup(
         throw BackupException("备份内容格式无效，请使用完整的原始备份文件")
     }
 
+    private fun subscriptionSettings(item: JSONObject): SubscriptionBackupSettings = try {
+        fun optionalText(key: String): String? {
+            if (!item.has(key)) return null
+            return requireNotNull(item.get(key) as? String)
+        }
+        val words = if (!item.has("hiddenWords")) null else {
+            val array = item.getJSONArray("hiddenWords")
+            require(array.length() <= SubscriptionOptions.MAX_WORDS)
+            List(array.length()) { index -> requireNotNull(array.get(index) as? String) }
+        }
+        SubscriptionBackupSettings(optionalText("userAgent"), words,
+            optionalText("cadence")?.let(SourceCadence::valueOf))
+    } catch (_: IllegalArgumentException) {
+        // Do not surface arbitrary header values or enum names from the backup.
+        throw BackupException("无法读取此订阅设置")
+    }
+
     private fun decodeContent(entries: Map<String, String>): Content {
         val manifest = JSONObject(entries[MANIFEST] ?: throw BackupException("备份缺少清单"))
         if (manifest.optString("format") != FORMAT) throw BackupException("这不是有效的 Weave 备份")
@@ -172,7 +203,8 @@ class WeaveBackup(
             return (0 until array.length()).map(array::getJSONObject)
         }
         fun unique(ids: List<String>) { require(ids.map(String::lowercase).distinct().size == ids.size) { "备份中存在重复记录" } }
-        val subscriptions = array(SUBSCRIPTIONS).map { item ->
+        val items = array(SUBSCRIPTIONS)
+        val subscriptions = items.map { item ->
             val id = item.getString("id")
             require(UUID_ID.matches(id)) { "备份中的订阅 ID 无效" }
             TransferSubscription(item.getString("name").fromTransferName(), item.getString("source"),
@@ -207,7 +239,8 @@ class WeaveBackup(
         } else emptyList()
         unique(policies.map { it.id })
         return Content(BackupPreview(createdAt, subscriptions.size, routes.size, localRules.size, ruleSets.size, groups.size, policies.size),
-            subscriptions, groups, localRules, ruleSets, routes, settings, policies)
+            subscriptions, groups, localRules, ruleSets, routes, settings, policies,
+            items.isNotEmpty() && items.all { it.opt("manualOrder") == true }, items.map(::subscriptionSettings))
     }
 
     internal suspend fun prepareRestore(entries: Map<String, String>): RestorePlan = withContext(Dispatchers.IO) {
@@ -271,7 +304,10 @@ class WeaveBackup(
             profiles = content.settings.optJSONObject("networkProfiles")?.let(NetworkProfileCodec::decode) ?: NetworkProfiles()
             exits = content.settings.optJSONObject("serviceExits")?.let(ServiceExitCodec::decode).orEmpty()
             ownConfig = content.settings.optJSONObject("configOverride")?.let(ConfigOverrideStore::decode)
-            plan.transfer?.let { repository.commitTransfer(it, coroutine) }
+            plan.transfer?.let {
+                val saved = repository.commitTransfer(it, coroutine, content.subscriptionSettings)
+                if (content.manualOrder) repository.saveOrder(saved.map { row -> row.id })
+            }
             validateReferences(content)
             groups.save(content.groups)
             localRules.save(content.localRules)

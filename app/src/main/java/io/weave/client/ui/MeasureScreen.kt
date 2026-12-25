@@ -157,7 +157,7 @@ internal fun MeasureScreen(subscriptions: List<Subscription>, nodes: List<ProxyN
     val source = remember(app) { CoreMeasureSource(app) }
     val usable = remember(subscriptions, nodes) {
         val loaded = subscriptions.filter { it.enabled && it.hasRuntimePayload }.mapTo(hashSetOf()) { it.id }
-        nodes.filter { it.subscriptionId in loaded }
+        nodes.filter { !it.hidden && it.subscriptionId in loaded }
     }
     MeasureScreen(source, usable, source.session.connected(runtime), source.session.of(runtime), onDismiss)
 }

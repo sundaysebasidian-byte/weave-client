@@ -138,6 +138,7 @@ private fun materialColors(
         surfaceVariant = Color(0xFFF2F2F2), onSurfaceVariant = tokens.muted,
         outline = Color(0xFF767676), outlineVariant = Color(0xFFE2E2E2),
         error = Color(0xFFBA1A1A),
+        inverseSurface = tokens.ink, inverseOnSurface = tokens.paper, inversePrimary = Color(0xFFECECEC),
     )
 } else if (dark && minimalDark) {
     // Four steps of graphite (canvas, card, raised fill, selected fill) carry the hierarchy; the
@@ -200,6 +201,7 @@ private fun materialColors(
         outline = Color(0xFF858D7F),
         outlineVariant = Color(0xFFE0E5DC),
         error = Color(0xFFBA1A1A),
+        inverseSurface = Color(0xFF151813), inverseOnSurface = Color(0xFFF9FAF8), inversePrimary = Color(0xFFE6F0DF),
     )
 } else if (!dark && minimalLight) {
     // Minimal light uses a single cool-neutral canvas and a quiet blue control color. Avoid
@@ -224,6 +226,7 @@ private fun materialColors(
         outline = Color(0xFF6F7D89),
         outlineVariant = Color(0xFFD1D8DE),
         error = Color(0xFFBA1A1A),
+        inverseSurface = Color(0xFF1D252D), inverseOnSurface = Color(0xFFFBFCFD), inversePrimary = Color(0xFFDCE7EE),
     )
 } else if (dark) {
     darkColorScheme(
@@ -246,6 +249,7 @@ private fun materialColors(
         outline = tokens.muted.copy(alpha = 0.65f),
         outlineVariant = tokens.muted.copy(alpha = 0.34f),
         error = tokens.coral,
+        inverseSurface = tokens.ink, inverseOnSurface = tokens.paper, inversePrimary = tokens.paper,
     )
 } else {
     lightColorScheme(
@@ -268,6 +272,7 @@ private fun materialColors(
         outline = tokens.muted.copy(alpha = 0.34f),
         outlineVariant = tokens.muted.copy(alpha = 0.18f),
         error = tokens.coral,
+        inverseSurface = tokens.ink, inverseOnSurface = tokens.paper, inversePrimary = tokens.accent,
     )
 }
 

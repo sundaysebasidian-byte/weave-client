@@ -51,4 +51,7 @@
     <string name="group_editor_unlisted_members">Selected nodes not in the current list</string>
     <string name="backup_picker_interrupted">Backup interrupted. Enter the password again and choose the file again.</string>
     <string name="chain_repair_failed">Entry repair failed. Check results are shown below.</string>
+    <string name="import_weave">Import into Weave</string>
+    <string name="invalid_selection">Selection is invalid or too long</string>
+    <string name="hidden_node_count">Hidden nodes · %1$d</string>
 </resources>

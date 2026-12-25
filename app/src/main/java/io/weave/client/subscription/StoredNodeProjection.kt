@@ -8,7 +8,7 @@ internal fun projectStoredSubscriptionNodes(records: List<StoredSubscription>): 
     for (record in records) {
         val nodes = record.nodes
         for (node in nodes) {
-            result.add(ProxyNode(node.id, node.name, "", record.id, node.protocol, null))
+            result.add(ProxyNode(node.id, node.name, "", record.id, node.protocol, null, hidden = record.options.hides(node.name)))
         }
     }
     return result

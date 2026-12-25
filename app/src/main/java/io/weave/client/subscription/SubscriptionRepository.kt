@@ -37,11 +37,12 @@ class SubscriptionRepository(
 ) {
     // Subscription traffic follows the user's current system/VPN route.
     private val safeFetcher = fetcher ?: SafeSubscriptionFetcher(resolver = SubscriptionDNSResolver.forContext(context)::resolve)
-    private val providerResolver = ClashProviderResolver(
-        fetch = { safeFetcher.fetch(it, adaptMainSubscription = false) },
-        fetchWithHeaders = { url, headers -> safeFetcher.fetch(url, adaptMainSubscription = false, headers = headers) },
-    )
-    private val preparation = SubscriptionPreparation(providerResolver, parser)
+    private fun preparationFor(transport: SafeSubscriptionFetcher) = SubscriptionPreparation(ClashProviderResolver(
+        fetch = { transport.fetch(it, adaptMainSubscription = false) },
+        fetchWithHeaders = { url, headers -> transport.fetch(url, adaptMainSubscription = false, headers = headers) },
+    ), parser)
+    private val preparation = preparationFor(safeFetcher)
+    private val download = SubscriptionDownload(context.applicationContext, safeFetcher)
     private val appContext = context.applicationContext
     private val contentResolver = appContext.contentResolver
     private data class PendingUpdate(val preview: SubscriptionUpdatePreview, val revision: String,
@@ -153,16 +154,33 @@ class SubscriptionRepository(
         toDomain(saved, skipped = pending.prepared.skipped).also(onCommitted)
     }
 
-    suspend fun previewRemote(id: String, name: String, rawUrl: String): SubscriptionUpdatePreview = withContext(Dispatchers.IO) {
+    suspend fun previewRemote(id: String, name: String, rawUrl: String, expectedEpoch: String? = null):
+        SubscriptionUpdatePreview = withContext(Dispatchers.IO) {
         val generation = beginReview()
-        downloadReview(store.readForUpdate(id), name, rawUrl, generation)
+        val snapshot = if (expectedEpoch == null) store.readForUpdate(id) else
+            ProfileStorage.withCurrentEpoch(appContext, expectedEpoch) { store.readForUpdate(id) }
+        if (expectedEpoch != null) check(snapshot.record.name == name) { "订阅已变化，请重新打开" }
+        downloadReview(snapshot, name, rawUrl, generation)
+    }
+
+    private suspend fun downloadUpdate(snapshot: StoredSubscriptionSnapshot, rawUrl: String, once: Boolean = false,
+        allowed: () -> Boolean = { true }): Pair<SubscriptionFetchResult, PreparedSubscription> {
+        val options = if (sameSubscriptionAuthority(snapshot.source, rawUrl)) snapshot.record.options
+            else SubscriptionOptions.DEFAULT
+        return download.run(options, once, {
+            allowed() && store.readForUpdate(snapshot.record.id).revision == snapshot.revision
+        }) { transport ->
+            val fetched = transport.fetch(rawUrl, userAgent = options.userAgent)
+            val reader = if (transport === safeFetcher) preparation else preparationFor(transport)
+            fetched to reader.prepare(fetched.body, fetched.finalUri.toString())
+        }
     }
 
     private suspend fun downloadReview(snapshot: StoredSubscriptionSnapshot, name: String, rawUrl: String,
-        generation: Long): SubscriptionUpdatePreview {
-        val fetched = safeFetcher.fetch(rawUrl)
+        generation: Long, once: Boolean = false): SubscriptionUpdatePreview {
+        val (fetched, prepared) = downloadUpdate(snapshot, rawUrl, once)
         return prepareReview(snapshot, name, remoteSource(rawUrl),
-            fetched.body, fetched.finalUri.toString(), generation, fetched.remoteMetadata)
+            fetched.body, fetched.finalUri.toString(), generation, fetched.remoteMetadata, downloaded = prepared)
     }
 
     suspend fun previewFile(id: String, name: String, uri: Uri): SubscriptionUpdatePreview = withContext(Dispatchers.IO) {
@@ -182,10 +200,12 @@ class SubscriptionRepository(
 
     private suspend fun prepareReview(snapshot: StoredSubscriptionSnapshot, name: String, source: String,
         payload: String, resolutionSource: String, generation: Long, remoteMetadata: SubscriptionRemoteMetadata? = null,
-        localCheckpoint: SubscriptionSecretStore.CheckpointPreview? = null): SubscriptionUpdatePreview {
+        localCheckpoint: SubscriptionSecretStore.CheckpointPreview? = null,
+        downloaded: PreparedSubscription? = null): SubscriptionUpdatePreview {
         val previous = snapshot.record
         val id = previous.id
-        val prepared = if (localCheckpoint != null) preparation.prepareOffline(payload) else prepareRuntimePayload(payload, resolutionSource)
+        val prepared = downloaded ?: if (localCheckpoint != null) preparation.prepareOffline(payload)
+            else prepareRuntimePayload(payload, resolutionSource)
         require(prepared.second.nodeCount > 0) { "订阅中没有可用节点" }
         val restoredNodes = localCheckpoint?.let { restoreCheckpointNodeIds(it.historicalNodes, prepared.second.nodes) }
         val removed = if (restoredNodes != null) {
@@ -394,6 +414,12 @@ class SubscriptionRepository(
 
     /** Caller owns the IO dispatcher and, when updating routes/groups, the profile transaction. */
     internal fun deleteLocal(subscriptionId: String) = store.delete(subscriptionId)
+    internal fun captureDeleted(id: String) = store.captureDeleted(id)
+    internal fun restoreDeleted(value: SubscriptionSecretStore.Deleted) = store.restoreDeleted(value)
+    internal fun saveOrder(ids: List<String>, expected: List<String>? = null) = store.saveOrder(ids, expected)
+    internal fun optionsEditor(id: String) = store.optionsEditor(id)
+    internal fun saveOptions(id: String, initial: SubscriptionSecretStore.OptionsEditor, next: SubscriptionOptions) =
+        store.saveOptions(id, initial, next)
 
     suspend fun exportForLanTransfer(selectedIds: Set<String>): List<TransferSubscription> =
         withContext(Dispatchers.IO) { store.exportForTransfer(selectedIds) }
@@ -416,8 +442,7 @@ class SubscriptionRepository(
     /** Caller holds the profile lock for the selected epoch. */
     internal fun exportFileSelection(ids: Set<String>) = store.exportForTransfer(ids)
 
-    internal fun exportAllForBackup(): List<TransferSubscription> =
-        store.exportAllForBackup()
+    internal fun backupRows() = store.backupRows()
 
     internal suspend fun prepareTransfer(
         items: List<TransferSubscription>,
@@ -443,8 +468,9 @@ class SubscriptionRepository(
         return PreparedTransfer(snapshot, validated)
     }
 
-    internal fun commitTransfer(prepared: PreparedTransfer, coroutine: CoroutineContext): List<Subscription> =
-        store.saveTransferredBatch(prepared.snapshot, prepared.entries, coroutine).map { toDomain(it) }
+    internal fun commitTransfer(prepared: PreparedTransfer, coroutine: CoroutineContext,
+        backup: List<SubscriptionBackupSettings>? = null): List<Subscription> =
+        store.saveTransferredBatch(prepared.snapshot, prepared.entries, coroutine, backup).map { toDomain(it) }
 
     suspend fun replaceRemote(
         subscriptionId: String,
@@ -455,8 +481,9 @@ class SubscriptionRepository(
     }
 
     private suspend fun downloadReplacement(snapshot: StoredSubscriptionSnapshot, name: String, rawUrl: String): SubscriptionUpdate {
-        val fetched = safeFetcher.fetch(rawUrl)
+        val (fetched, prepared) = downloadUpdate(snapshot, rawUrl)
         return replacePayloadWithDiff(
+            downloaded = prepared,
             snapshot = snapshot,
             name = name,
             source = remoteSource(rawUrl),
@@ -500,8 +527,7 @@ class SubscriptionRepository(
         val subscriptionId = record.id
         val source = snapshot.source
         require(source.startsWith("https://", ignoreCase = true)) { "不是远程 HTTPS 订阅" }
-        val fetched = safeFetcher.fetch(source)
-        val prepared = prepareRuntimePayload(fetched.body, fetched.finalUri.toString())
+        val (fetched, prepared) = downloadUpdate(snapshot, source, allowed = stillScheduled)
         val (runtimePayload, parsed) = prepared
         if (parsed.nodeCount == 0) throw SubscriptionImportException("订阅中没有可用节点")
         val diff = SubscriptionDiffer.compare(record.nodes, parsed.nodes)
@@ -528,7 +554,10 @@ class SubscriptionRepository(
         val snapshot = store.quotaSnapshot(subscriptionId)
         if (snapshot.epoch != expectedEpoch) throw StaleProfileEditor()
         val previousExpiry = SubscriptionUsage.decode(snapshot.usage)?.expireEpochSeconds
-        val response = safeFetcher.fetch(snapshot.source, headersOnly = true, previousExpiry = previousExpiry)
+        val response = download.run(snapshot.options, false, {
+            val current = store.quotaSnapshot(subscriptionId)
+            current.epoch == snapshot.epoch && current.version == snapshot.version && current.optionsRevision == snapshot.optionsRevision
+        }) { it.fetch(snapshot.source, headersOnly = true, previousExpiry = previousExpiry, userAgent = snapshot.options.userAgent) }
         val usage = requireNotNull(response.usage)
         store.saveQuota(snapshot, usage, currentCoroutineContext())
         loadMetadata().single { it.id == subscriptionId }
@@ -551,10 +580,10 @@ class SubscriptionRepository(
 
     /** Single-source refresh uses the same review transaction as the subscription detail editor.
      * Its encrypted URL stays in this layer; confirming consumes the exact fetched candidate. */
-    suspend fun previewRemoteRefresh(subscriptionId: String): SubscriptionUpdatePreview = withContext(Dispatchers.IO) {
+    suspend fun previewRemoteRefresh(subscriptionId: String, onceViaProxy: Boolean = false): SubscriptionUpdatePreview = withContext(Dispatchers.IO) {
         val generation = beginReview()
         val snapshot = store.readForUpdate(subscriptionId)
-        downloadReview(snapshot, snapshot.record.name, snapshot.source, generation)
+        downloadReview(snapshot, snapshot.record.name, snapshot.source, generation, onceViaProxy)
     }
 
     suspend fun replaceFile(
@@ -674,9 +703,10 @@ class SubscriptionRepository(
         payload: String,
         resolutionSource: String = source,
         remoteMetadata: SubscriptionRemoteMetadata? = null,
+        downloaded: PreparedSubscription? = null,
     ): SubscriptionUpdate {
         val previous = snapshot.record
-        val prepared = prepareRuntimePayload(payload, resolutionSource)
+        val prepared = downloaded ?: prepareRuntimePayload(payload, resolutionSource)
         val (runtimePayload, parsed) = prepared
         if (parsed.nodeCount == 0) {
             throw SubscriptionImportException("订阅中没有可用节点")
@@ -721,6 +751,8 @@ class SubscriptionRepository(
         skipped: List<SkippedNode> = emptyList(),
     ) = Subscription(
         id = record.id,
+        position = record.position,
+        hiddenCount = if (record.options.hiddenWords.isEmpty()) 0 else record.nodes.count { record.options.hides(it.name) },
         hasRuntimePayload = record.hasPayload,
         manualNode = record.manualNode,
         name = record.name,
@@ -730,6 +762,7 @@ class SubscriptionRepository(
                 usedBytes = usage.usedBytes,
                 totalBytes = usage.totalBytes,
                 expireAtMillis = usage.expireAtMillis,
+                incompleteCounters = usage.incompleteCounters,
             )
         },
         updatedAtMillis = record.updatedAtMillis,

@@ -112,3 +112,30 @@ internal fun subscriptionRefreshLookup(
 internal fun List<Subscription>.refreshableIds(): Set<String> = buildSet {
     for (row in this@refreshableIds) if (row.enabled && row.remote) add(row.id)
 }
+
+internal data class SubscriptionTotals(val remaining: Long?, val fraction: Float, val expiry: Long?)
+
+/** Expiry and traffic are independent. Never offset one exhausted plan against another. */
+internal fun subscriptionTotals(rows: List<Subscription>, now: Long): SubscriptionTotals? {
+    if (rows.size < 2) return null
+    var remaining = 0L
+    var total = 0.0
+    var available = 0.0
+    var upcoming: Long? = null
+    var expired: Long? = null
+    for (row in rows) {
+        val quota = row.quota ?: continue
+        quota.expireAtMillis?.takeIf { it > 0 }?.let {
+            if (it > now) upcoming = minOf(upcoming ?: it, it)
+            else expired = maxOf(expired ?: it, it)
+        }
+        if (quota.incompleteCounters) continue
+        val left = row.remainingBytes ?: continue
+        remaining += minOf(left, Long.MAX_VALUE - remaining)
+        available += left.toDouble()
+        total += quota.totalBytes.toDouble()
+    }
+    val expiry = upcoming ?: expired
+    if (total == 0.0 && expiry == null) return null
+    return SubscriptionTotals(remaining.takeIf { total > 0 }, if (total > 0) (available / total).toFloat() else 0f, expiry)
+}

@@ -18,6 +18,7 @@ import io.weave.client.transfer.SubscriptionShareSelection
 import io.weave.client.transfer.TransferSubscription
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
 
 data class StoredSubscription(
@@ -32,6 +33,10 @@ data class StoredSubscription(
     val updateIntervalHours: Int? = null,
     internal val localCadenceName: String? = null,
     internal val manualNode: Boolean = false,
+    internal val options: SubscriptionOptions = SubscriptionOptions.DEFAULT,
+    internal val optionsRevision: String? = null,
+    internal val position: Int? = null,
+    internal val optionsUnreadable: Boolean = false,
 )
 
 internal fun StoredSubscription.dueForScheduledRefresh(now: Long, globalHours: Int) =
@@ -137,7 +142,9 @@ class SubscriptionSecretStore(
 
     private class SaveEntry(val id: String, val name: String, val source: String, val payload: String,
         val parsed: ParsedSubscription, val counts: SubscriptionImportCounts?, val metadata: SubscriptionRemoteMetadata?,
-        val historicalIds: List<StoredNode>? = null)
+        val historicalIds: List<StoredNode>? = null, val reviewed: Boolean = false,
+        val rememberPrevious: Boolean = false, val restoreTags: Map<String, String> = emptyMap(),
+        val backup: SubscriptionBackupSettings? = null)
     private class StagedSave(val record: StoredSubscription, val payload: File, val obsoleteFiles: List<File>)
 
     internal fun saveNewRemote(
@@ -213,15 +220,16 @@ class SubscriptionSecretStore(
     }
 
     internal fun saveTransferredBatch(snapshot: SubscriptionTransferSnapshot, entries: List<NewSubscriptionBatchEntry>,
-        coroutine: CoroutineContext): List<StoredSubscription> = locked {
+        coroutine: CoroutineContext, backup: List<SubscriptionBackupSettings>? = null): List<StoredSubscription> = locked {
         require(entries.isNotEmpty() && entries.size == snapshot.ids.size)
+        require(backup == null || backup.size == entries.size)
         coroutine.ensureActive()
         check(preferences.all == snapshot.index) { "本地订阅已变化，请重新同步" }
         snapshot.previous.filterNotNull().forEach { requireRevision(it.record.id, it.revision) }
         commitBatch(entries.mapIndexed { i, entry ->
             val changedSource = snapshot.previous[i]?.source?.let { it != entry.source } == true
             SaveEntry(snapshot.ids[i], entry.name, entry.source, entry.payload, entry.parsed, entry.counts,
-                if (changedSource) SubscriptionRemoteMetadata(null, null) else null)
+                if (changedSource) SubscriptionRemoteMetadata(null, null) else null, backup = backup?.get(i))
         }, coroutine)
     }
 
@@ -235,13 +243,26 @@ class SubscriptionSecretStore(
         }.map { it.forTransfer(snapshot) }
     }
 
-    internal fun exportAllForBackup(): List<TransferSubscription> = locked {
+    internal class BackupRow(val item: TransferSubscription, val settings: SubscriptionBackupSettings, val ordered: Boolean)
+
+    internal fun exportAllForBackup(): List<TransferSubscription> = backupRows().map { it.item }
+
+    internal fun backupRows(): List<BackupRow> = locked {
         val snapshot = preferences
         // WebDAV compares serialized snapshots, including the order of subscriptions.
         val records = readRecords(snapshot) { it.name.toTransferName() }
         check(records.mapTo(linkedSetOf()) { it.id } == snapshot.getStringSet(KEY_IDS, emptySet()).orEmpty() &&
             records.all { it.nodes.size == it.nodeCount }) { "订阅索引无法完整读取，已停止备份" }
-        records.map { it.forTransfer(snapshot) }
+        // Never upload a degraded snapshot over a known-good backup.
+        check(records.none { it.optionsUnreadable }) { "无法读取此订阅设置" }
+        records.sortedBy { it.position ?: Int.MAX_VALUE }.map { record ->
+            val settings = SubscriptionBackupSettings(
+                record.options.userAgent.takeIf { it.isNotEmpty() },
+                record.options.hiddenWords.takeIf { it.isNotEmpty() },
+                SourceCadence.stored(record.localCadenceName).takeUnless { it == SourceCadence.INHERIT },
+            )
+            BackupRow(record.forTransfer(snapshot), settings, record.position != null)
+        }
     }
 
     /** Staged generations remain unreachable until a single complete index commit succeeds. */
@@ -316,25 +337,58 @@ class SubscriptionSecretStore(
         val generation = UUID.randomUUID().toString().replace("-", "")
         val previousPayload = payloadFile(entry.id, snapshot).takeIf(File::isFile)
         val savedFiles = checkpointFiles(entry.id, snapshot)
-        // Local history is opt-in. A different source cannot inherit its contents.
+        // Manual pins are source-specific. The one automatic rollback slot is separate.
+        val previous = previousSlot(entry.id, snapshot)
+        val previousFile = previous?.let { checkpointFile(entry.id, it.second) }
         // One locked generation backs checkpoints, alert receipts and tags; decrypt its URL at most once.
-        val sameSource by lazy(LazyThreadSafetyMode.NONE) { old != null && entry.source == readUrl(entry.id, snapshot) }
+        val oldSource by lazy(LazyThreadSafetyMode.NONE) { readUrl(entry.id, snapshot) }
+        val sameSource by lazy(LazyThreadSafetyMode.NONE) { old != null && entry.source == oldSource }
         if (snapshot.contains(key(entry.id, "cycle_day")) && !sameSource) editor.remove(key(entry.id, "cycle_day"))
         val keepSaved = savedFiles.isNotEmpty() && sameSource
+        val rollback = when {
+            entry.rememberPrevious && old != null && previousPayload != null -> {
+                val version = snapshot.getString(key(old.id, "payload_generation"), null) ?: "legacy"
+                check(old.nodes.isNotEmpty() && old.nodes.size == old.nodeCount) { "节点索引无法完整读取" }
+                val index = old.nodes.joinToString("\n", transform = ::encodeStoredSubscriptionNode)
+                val bound = bindCheckpointIndex(old.id, version, previousPayload.readBytes(), index)
+                writeCheckpoint(editor, old.id, PREVIOUS, SavedCheckpoint(version, bound, null))
+                editor.putString(key(old.id, "previous_tags"), snapshot.getString(key(old.id, "local_node_tags"), null))
+                previousPayload
+            }
+            previous != null && sameSource && entry.reviewed -> previousFile
+            else -> {
+                writeCheckpoint(editor, entry.id, PREVIOUS, null)
+                editor.remove(key(entry.id, "previous_tags"))
+                null
+            }
+        }
+        // Do not carry a private header or consent to a different authority.
+        val current = old?.options ?: SubscriptionOptions.DEFAULT
+        val changedAuthority = old != null && (current.userAgent.isNotEmpty() || current.retryViaProxy || old.optionsUnreadable) &&
+            !sameSource && !sameSubscriptionAuthority(oldSource, entry.source)
+        val local = if (changedAuthority) current.copy(userAgent = "", retryViaProxy = false) else current
+        val options = entry.backup?.merge(local) ?: local
+        val replaceUnreadable = old?.optionsUnreadable == true && (changedAuthority || entry.backup != null)
+        val optionsRevision = if (options != current || replaceUnreadable) writeOptions(editor, entry.id, options)
+            else old?.optionsRevision
+        entry.backup?.cadence?.let { editor.putString(key(entry.id, "local_cadence"), it.name) }
         if (!keepSaved) CHECKPOINT_SLOTS.forEach { writeCheckpoint(editor, entry.id, it, null) }
         if (old != null && snapshot.contains(key(entry.id, "last_alert")) && !sameSource) {
             editor.remove(key(entry.id, "last_alert"))
         }
-        val obsolete = (listOfNotNull(previousPayload) + savedFiles).distinct()
-            .filterNot { keepSaved && it in savedFiles }
+        val obsolete = (listOfNotNull(previousPayload, previousFile) + savedFiles).distinct()
+            .filterNot { it == rollback || keepSaved && it in savedFiles }
         val tagsField = key(entry.id, "local_node_tags")
-        if (old != null && snapshot.contains(tagsField)) {
-            if (!sameSource) editor.remove(tagsField)
+        if (old != null && (snapshot.contains(tagsField) || entry.restoreTags.isNotEmpty())) {
+            if (!sameSource && !entry.reviewed) editor.remove(tagsField)
             else {
                 val tags = readNodeTags(entry.id, snapshot)
                 val live = nodes.mapTo(mutableSetOf()) { it.id }
-                val retained = tags.filterKeys(live::contains)
-                if (retained.size != tags.size) writeNodeTags(editor, entry.id, retained)
+                // Only resurrect tags of nodes that left the catalog. Respect intervening removals.
+                val restored = if (entry.restoreTags.isEmpty()) emptyMap() else
+                    entry.restoreTags - old.nodes.map(StoredNode::id).toSet()
+                val retained = (restored + tags).filterKeys(live::contains)
+                if (retained != tags) writeNodeTags(editor, entry.id, retained)
             }
         }
         val payload = writePayloadCandidate(entry.id, generation, encryptedPayload)
@@ -355,7 +409,9 @@ class SubscriptionSecretStore(
             nodes, true,
             if (entry.metadata != null) entry.metadata.usage else old?.usage, updated,
             if (entry.metadata != null) entry.metadata.updateIntervalHours else old?.updateIntervalHours,
-            manualNode = entry.source.isManualSource())
+            localCadenceName = entry.backup?.cadence?.name ?: old?.localCadenceName, manualNode = entry.source.isManualSource(),
+            options = options, optionsRevision = optionsRevision, position = old?.position,
+            optionsUnreadable = old?.optionsUnreadable == true && !replaceUnreadable)
         return StagedSave(record, payload, obsolete)
     }
 
@@ -363,8 +419,12 @@ class SubscriptionSecretStore(
         payload: String, parsed: ParsedSubscription, counts: SubscriptionImportCounts,
         remoteMetadata: SubscriptionRemoteMetadata? = null,
         coroutine: CoroutineContext = EmptyCoroutineContext): StoredSubscription = locked {
-        requireRevision(id, expectedRevision)
-        save(name, source, payload, parsed, id, counts, remoteMetadata, coroutine)
+        val remember = withUpdatePayload(id, preferences) { body, current ->
+            check(current.revision == expectedRevision) { "订阅已变化，请重新预览" }
+            !current.record.manualNode && body != payload
+        }
+        commitBatch(listOf(SaveEntry(id, name, source, payload, parsed, counts, remoteMetadata,
+            reviewed = true, rememberPrevious = remember)), coroutine).single()
     }
 
     /** An unchanged provider response advances the schedule, not the live tunnel or its rollback history. */
@@ -378,7 +438,8 @@ class SubscriptionSecretStore(
         check(updateRevision(record, currentBody, source) == previous.revision) { "订阅已变化，请重新预览" }
         coroutine.ensureActive()
         if (currentBody != payload) {
-            save(record.name, source, payload, parsed, id, counts, metadata, coroutine)
+            commitBatch(listOf(SaveEntry(id, record.name, source, payload, parsed, counts, metadata,
+                reviewed = true, rememberPrevious = true)), coroutine)
             return@locked true
         }
         val edit = p.edit().putLong(key(id, "updated_at"), System.currentTimeMillis())
@@ -392,12 +453,13 @@ class SubscriptionSecretStore(
         name: String, source: String, prepared: PreparedSubscription, coroutine: CoroutineContext): StoredSubscription = locked {
         val snapshot = preferences
         requireRevision(id, expectedRevision)
-        val slot = checkpointSlots(id, snapshot).firstOrNull { it.second == expectedCheckpoint }
-        checkNotNull(slot) { "恢复点已变化，请重新预览" }
-        val encrypted = checkpointFile(id, expectedCheckpoint).readBytes()
+        val slot = resolveCheckpoint(id, snapshot, expectedCheckpoint)
+        val encrypted = checkpointFile(id, slot.second).readBytes()
         val historical = restoreCheckpointNodeIds(checkpointNodes(id, snapshot, slot, encrypted), prepared.second.nodes)
         commitBatch(listOf(SaveEntry(id, name, source, prepared.first, prepared.second, prepared.counts, null,
-            historicalIds = historical)), coroutine).single()
+            historicalIds = historical, reviewed = true, rememberPrevious = slot.first == PREVIOUS,
+            restoreTags = if (slot.first == PREVIOUS) readNodeTags(id, snapshot, "previous_tags") else emptyMap())),
+            coroutine).single()
     }
 
     internal fun manualBatchRows(): List<ManualBatchRow> = locked {
@@ -538,8 +600,8 @@ class SubscriptionSecretStore(
             readNodeTags(id, snapshot), snapshot.getLong(key(id, "local_tag_revision"), 0L))
     }
 
-    private fun readNodeTags(id: String, snapshot: SharedPreferences): Map<String, String> =
-        snapshot.getString(key(id, "local_node_tags"), null)?.let {
+    private fun readNodeTags(id: String, snapshot: SharedPreferences, field: String = "local_node_tags"): Map<String, String> =
+        snapshot.getString(key(id, field), null)?.let {
             ReviewNodeTags.decode(secretBox.decrypt(it, "$id:local-node-tags:v1".toByteArray(Charsets.UTF_8))
                 .toString(Charsets.UTF_8))
         }.orEmpty()
@@ -635,6 +697,7 @@ class SubscriptionSecretStore(
         val format = snapshot.getString(key(id, "format"), null)
             ?.let { runCatching { SubscriptionFormat.valueOf(it) }.getOrNull() }
             ?: return null
+        val options = readOptions(id, snapshot)
         return StoredSubscription(
             id = id,
             name = name.subscriptionNameOr(""),
@@ -643,8 +706,14 @@ class SubscriptionSecretStore(
             // As the provider listed them; pages that need another order sort for themselves.
             nodes = if (includeNodes) readNodeMetadata(id, snapshot, startup) else emptyList(),
             hasPayload = payloadFile(id, snapshot).isFile,
-            usage = SubscriptionUsage.decode(snapshot.getString(key(id, "usage"), null)),
+            usage = SubscriptionUsage.decode(snapshot.getString(key(id, "usage"), null))?.let {
+                if (snapshot.getBoolean(key(id, "incomplete_counters"), false)) it.copy(incompleteCounters = true) else it
+            },
             updatedAtMillis = snapshot.getLong(key(id, "updated_at"), 0L).takeIf { it > 0L },
+            position = snapshot.getInt(key(id, "position"), -1).takeIf { it >= 0 },
+            options = options ?: SubscriptionOptions.DEFAULT,
+            optionsUnreadable = options == null,
+            optionsRevision = optionsRevision(id, snapshot),
             localCadenceName = snapshot.getString(key(id, "local_cadence"), null),
             manualNode = snapshot.getBoolean(key(id, "manual_node"), false),
             updateIntervalHours = snapshot.getInt(key(id, "update_interval_hours"), 0).takeIf { it > 0 },
@@ -664,6 +733,8 @@ class SubscriptionSecretStore(
 
     private fun writeRemoteMetadata(editor: SharedPreferences.Editor, id: String, metadata: SubscriptionRemoteMetadata) {
         if (metadata.usage != null) editor.putString(key(id, "usage"), metadata.usage.encode()) else editor.remove(key(id, "usage"))
+        if (metadata.usage?.incompleteCounters == true) editor.putBoolean(key(id, "incomplete_counters"), true)
+        else editor.remove(key(id, "incomplete_counters"))
         if (metadata.updateIntervalHours != null) {
             editor.putInt(key(id, "update_interval_hours"), metadata.updateIntervalHours)
         } else {
@@ -671,22 +742,26 @@ class SubscriptionSecretStore(
         }
     }
 
-    internal class QuotaSnapshot(val id: String, val source: String, val version: String, val usage: String?, val epoch: String)
+    internal class QuotaSnapshot(val id: String, val source: String, val version: String, val usage: String?, val epoch: String,
+        val options: SubscriptionOptions, val optionsRevision: String?)
 
     internal fun quotaSnapshot(id: String): QuotaSnapshot = locked {
         val data = preferences
         check(id in data.getStringSet(KEY_IDS, emptySet()).orEmpty())
         QuotaSnapshot(id, readUrl(id, data), data.getString(key(id, "url"), null)!!,
-            data.getString(key(id, "usage"), null), ProfileStorage.restoreEpoch(appContext))
+            data.getString(key(id, "usage"), null), ProfileStorage.restoreEpoch(appContext),
+            readOptions(id, data) ?: SubscriptionOptions.DEFAULT, optionsRevision(id, data))
     }
 
     internal fun saveQuota(expected: QuotaSnapshot, usage: SubscriptionUsage, coroutine: CoroutineContext) = locked {
         val data = preferences
         val id = expected.id
         check(expected.epoch == ProfileStorage.restoreEpoch(appContext)) { "订阅已变化，请重新预览" }
+        check(optionsRevision(id, data) == expected.optionsRevision)
         check(data.getString(key(id, "url"), null) == expected.version && data.getString(key(id, "usage"), null) == expected.usage)
         coroutine.ensureActive()
-        check(data.edit().putString(key(id, "usage"), usage.encode()).commit())
+        check(!usage.incompleteCounters)
+        check(data.edit().putString(key(id, "usage"), usage.encode()).remove(key(id, "incomplete_counters")).commit())
     }
 
     internal fun cycleDay(id: String): Int = locked { preferences.getInt(key(id, "cycle_day"), 0) }
@@ -715,6 +790,75 @@ class SubscriptionSecretStore(
             if (id !in enabled) edit.remove(key(id, "last_alert"))
         }
         check(edit.commit())
+    }
+
+    private fun optionsRevision(id: String, snapshot: SharedPreferences): String? = try {
+        snapshot.getString(key(id, "options_revision"), null)
+    } catch (_: ClassCastException) {
+        null
+    }
+
+    // Missing settings are normal. An unreadable envelope must not enable a network path or
+    // prevent loading the catalog. Retain the original bytes until an explicit repair.
+    private fun readOptions(id: String, snapshot: SharedPreferences): SubscriptionOptions? = try {
+        if (snapshot.contains(key(id, "options_revision")) && optionsRevision(id, snapshot) == null) {
+            null
+        } else {
+            snapshot.getString(key(id, "options"), null)?.let {
+                val bytes = secretBox.decrypt(it, "$id:options:v1".encodeToByteArray())
+                SubscriptionOptions.decode(bytes.decodeToString(throwOnInvalidSequence = true))
+            } ?: SubscriptionOptions.DEFAULT
+        }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        null
+    }
+
+    private fun writeOptions(edit: SharedPreferences.Editor, id: String, options: SubscriptionOptions): String {
+        val box = if (options == SubscriptionOptions.DEFAULT) null else
+            secretBox.encrypt(options.encode().encodeToByteArray(), "$id:options:v1".encodeToByteArray())
+        val revision = UUID.randomUUID().toString()
+        edit.putString(key(id, "options"), box).putString(key(id, "options_revision"), revision)
+        return revision
+    }
+
+    internal class OptionsEditor(
+        val epoch: String, val generation: String?, val revision: String?, val options: SubscriptionOptions,
+        val unreadable: Boolean = false, val nodeNames: List<String> = emptyList(),
+    )
+
+    internal fun optionsEditor(id: String): OptionsEditor = locked {
+        val p = preferences
+        check(id in p.getStringSet(KEY_IDS, null).orEmpty()) { "订阅不存在" }
+        val options = readOptions(id, p)
+        OptionsEditor(ProfileStorage.restoreEpoch(appContext), p.getString(key(id, "payload_generation"), null),
+            optionsRevision(id, p), options ?: SubscriptionOptions.DEFAULT, options == null,
+            readNodeMetadata(id, p).map(StoredNode::name))
+    }
+
+    internal fun saveOptions(id: String, initial: OptionsEditor, next: SubscriptionOptions) = locked {
+        val p = preferences
+        check(id in p.getStringSet(KEY_IDS, null).orEmpty() && ProfileStorage.restoreEpoch(appContext) == initial.epoch &&
+            p.getString(key(id, "payload_generation"), null) == initial.generation &&
+            optionsRevision(id, p) == initial.revision &&
+            readOptions(id, p) == initial.options.takeUnless { initial.unreadable }) { "订阅已变化，请重新打开" }
+        val edit = p.edit()
+        writeOptions(edit, id, next)
+        check(edit.commit()) { "未能保存" }
+    }
+
+    internal fun saveOrder(ids: List<String>, expected: List<String>? = null) = locked {
+        val p = preferences
+        val active = p.getStringSet(KEY_IDS, null).orEmpty()
+        check(ids.size == ids.toSet().size && active.containsAll(ids))
+        if (expected != null) {
+            check(active.size == ids.size && expected.toSet() == active)
+            check(expected.sortedBy { p.getInt(key(it, "position"), Int.MAX_VALUE) } == expected)
+        }
+        val edit = p.edit()
+        ids.forEachIndexed { index, id -> edit.putInt(key(id, "position"), index) }
+        check(edit.commit()) { "未能保存" }
     }
 
     internal fun saveSourcePolicy(id: String, epoch: String, cadence: SourceCadence, nextCadence: SourceCadence,
@@ -789,12 +933,52 @@ class SubscriptionSecretStore(
         }
     }
 
+    /** The journal protects the disk edit. Undo keeps only this source's encrypted files in RAM. */
+    internal class Deleted(val id: String, val fields: Map<String, *>, val files: Map<File, ByteArray>) {
+        fun clear() = files.values.forEach { it.fill(0) }
+    }
+
+    internal fun captureDeleted(id: String): Deleted = locked {
+        val p = preferences
+        check(id in p.getStringSet(KEY_IDS, null).orEmpty())
+        val files = (historyFiles(id, p) + payloadFile(id, p)).distinct().filter(File::isFile)
+        val fields = p.all.filterKeys { it.startsWith(key(id, "")) }
+        Deleted(id, fields, files.associateWith { it.readBytes() })
+    }
+
+    /** Called under the profile journal, so a failed write also rolls back staged files. */
+    internal fun restoreDeleted(value: Deleted) = locked {
+        val p = preferences
+        val ids = p.getStringSet(KEY_IDS, null).orEmpty()
+        check(value.id !in ids)
+        val editor = p.edit().putStringSet(KEY_IDS, ids + value.id)
+        for ((name, field) in value.fields) {
+            when (field) {
+                is String -> editor.putString(name, field)
+                is Int -> editor.putInt(name, field)
+                is Boolean -> editor.putBoolean(name, field)
+                is Long -> editor.putLong(name, field)
+                else -> error("无法读取此订阅设置")
+            }
+        }
+        // Invalidate any download or editor that started before the deletion.
+        editor.putString(key(value.id, "options_revision"), UUID.randomUUID().toString())
+        for ((file, bytes) in value.files) {
+            check(file.parentFile == payloadDirectory && file.createNewFile())
+            FileOutputStream(file).use {
+                it.write(bytes)
+                it.fd.sync()
+            }
+        }
+        check(editor.commit()) { "未能保存" }
+    }
+
     fun delete(id: String): StoredSubscription {
         locked {
             val snapshot = preferences
             val record = readIndexedRecord(id, snapshot) ?: throw NoSuchElementException("订阅不存在")
             val payload = payloadFile(id, snapshot)
-            val saved = checkpointFiles(id, snapshot)
+            val saved = historyFiles(id, snapshot)
 
             val ids = snapshot.getStringSet(KEY_IDS, emptySet()).orEmpty().toMutableSet()
             ids.remove(id)
@@ -823,7 +1007,7 @@ class SubscriptionSecretStore(
     internal data class CheckpointDetails(val savedAtMillis: Long, val nodeCount: Int)
     internal data class HistoricalCheckpoint(val generation: String, val details: CheckpointDetails?)
     internal data class CheckpointState(val epoch: String, val generation: String,
-        val history: List<HistoricalCheckpoint>) {
+        val history: List<HistoricalCheckpoint>, val previous: String? = null) {
         val checkpoint get() = history.firstOrNull()?.generation
         val details get() = history.firstOrNull()?.details
     }
@@ -852,7 +1036,7 @@ class SubscriptionSecretStore(
             checkpointSlots(id, snapshot).map { (slot, generation) ->
                 HistoricalCheckpoint(generation, checkpointDetails(id, generation,
                     optionalCheckpointValue(id, "${slot}_info", snapshot)))
-            })
+            }, previousSlot(id, snapshot)?.let { "previous:" + it.second })
     }
 
     // keep saves the active generation. Otherwise remove only the explicitly selected pin.
@@ -885,7 +1069,7 @@ class SubscriptionSecretStore(
         val retained = next.mapTo(mutableSetOf()) { it.generation }
         old.filterNot { it.generation in retained }.forEach {
             val file = checkpointFile(id, it.generation)
-            if (file != active) file.delete()
+            if (file != active && it.generation != previousSlot(id, snapshot)?.second) file.delete()
         }
         expected.copy(history = next.map { HistoricalCheckpoint(it.generation, checkpointDetails(id, it.generation, it.info)) })
     }
@@ -902,6 +1086,20 @@ class SubscriptionSecretStore(
             optionalCheckpointValue(id, "${slot}_generation", snapshot)
                 ?.takeIf { it == "legacy" || GENERATION.matches(it) }?.let { slot to it }
         }.distinctBy { it.second }
+
+    private fun previousSlot(id: String, snapshot: SharedPreferences): Pair<String, String>? =
+        optionalCheckpointValue(id, "previous_generation", snapshot)
+            ?.takeIf { it == "legacy" || GENERATION.matches(it) }?.let { PREVIOUS to it }
+
+    private fun resolveCheckpoint(id: String, snapshot: SharedPreferences, token: String?): Pair<String, String> {
+        val slot = if (token?.startsWith("previous:") == true) {
+            previousSlot(id, snapshot)?.takeIf { token == "previous:" + it.second }
+        } else checkpointSlots(id, snapshot).firstOrNull { token == null || it.second == token }
+        return checkNotNull(slot) { "恢复点已变化，请重新预览" }
+    }
+
+    private fun historyFiles(id: String, snapshot: SharedPreferences) =
+        checkpointFiles(id, snapshot) + listOfNotNull(previousSlot(id, snapshot)?.let { checkpointFile(id, it.second) })
 
     private fun checkpointFiles(id: String, snapshot: SharedPreferences): List<File> =
         checkpointSlots(id, snapshot).map { checkpointFile(id, it.second) }
@@ -951,13 +1149,12 @@ class SubscriptionSecretStore(
 
     internal fun readCheckpoint(id: String, generation: String? = null): CheckpointPreview = locked {
         val snapshot = preferences
-        val slot = checkpointSlots(id, snapshot).firstOrNull { generation == null || it.second == generation }
-        checkNotNull(slot) { "恢复点已变化，请重新预览" }
+        val slot = resolveCheckpoint(id, snapshot, generation)
         val encrypted = checkpointFile(id, slot.second).readBytes()
         val nodes = checkpointNodes(id, snapshot, slot, encrypted)
         val payload = secretBox.decrypt(encrypted.toString(Charsets.UTF_8),
             "$id:payload".toByteArray(Charsets.UTF_8)).toString(Charsets.UTF_8)
-        CheckpointPreview(readForUpdate(id, snapshot), payload, slot.second, nodes)
+        CheckpointPreview(readForUpdate(id, snapshot), payload, generation ?: slot.second, nodes)
     }
 
     fun readPayload(id: String): String = locked { readPayload(id, preferences) }
@@ -1125,7 +1322,7 @@ class SubscriptionSecretStore(
         return buildSet {
             for (id in current.getStringSet(KEY_IDS, emptySet()).orEmpty()) {
                 add(payloadFile(id, current).name)
-                checkpointFiles(id, current).forEach { add(it.name) }
+                historyFiles(id, current).forEach { add(it.name) }
             }
         }
     }
@@ -1148,6 +1345,7 @@ class SubscriptionSecretStore(
         val TRANSFER_ID = Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
         const val LOCK_FILE = "subscriptions.lock"
         val GENERATION = Regex("[a-f0-9]{32}")
+        const val PREVIOUS = "previous"
         val CHECKPOINT_SLOTS = listOf("checkpoint", "checkpoint_older")
         const val NODE_INDEX_VERSION = 3
         const val PREFERENCES_NAME = "encrypted_subscriptions_v1"
@@ -1176,7 +1374,12 @@ class SubscriptionSecretStore(
             "manual_node",
             "local_node_tags",
             "local_tag_revision",
-        ) + CHECKPOINT_SLOTS.flatMap { slot -> listOf("${slot}_generation", "${slot}_nodes", "${slot}_info") }
+            "previous_tags",
+            "incomplete_counters",
+            "options",
+            "options_revision",
+            "position",
+        ) + (CHECKPOINT_SLOTS + PREVIOUS).flatMap { slot -> listOf("${slot}_generation", "${slot}_nodes", "${slot}_info") }
     }
 }
 

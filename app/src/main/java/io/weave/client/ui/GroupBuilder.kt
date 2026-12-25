@@ -83,7 +83,7 @@ internal fun GroupBuilder(
     }
     val regions by produceState<Map<String, List<NodeRef>>?>(null, mode) {
         if (mode == GroupSource.REGIONS) value = withContext(Dispatchers.Default) {
-            nodes.mapNotNull { node -> ExitMonogram.of(node.name)?.let { it to node.groupRef() } }
+            nodes.filterNot { it.hidden }.mapNotNull { node -> ExitMonogram.of(node.name)?.let { it to node.groupRef() } }
                 .groupBy({ it.first }, { it.second }).toSortedMap()
         }
     }
@@ -100,7 +100,7 @@ internal fun GroupBuilder(
         value = null
         value = withContext(Dispatchers.Default) {
             val pool = if (mode == GroupSource.FAVORITES) pickedFavorites else nodes
-            val scoped = pool.filter { provider == null || it.subscriptionId == provider }
+            val scoped = pool.filter { !it.hidden && (provider == null || it.subscriptionId == provider) }
             val ranked = if (quality) rankedCandidates(scoped, scores, maxDelay, maxLoss) else scoped
             ranked.filter { it.name.contains(query.trim(), true) }
         }

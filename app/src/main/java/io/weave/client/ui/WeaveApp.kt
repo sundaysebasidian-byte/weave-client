@@ -1103,6 +1103,7 @@ fun WeaveApp(
                     onCancelRefresh = viewModel::cancelSubscriptionBatch,
                     onRefreshSubscription = viewModel::refreshRemoteSubscription,
                     onRetryFailed = viewModel::retryFailedRemoteSubscriptions,
+                    onProxyRetry = if (viewModel.exitPickerStatus().vpnConnected) viewModel::retryViaProxy else null,
                     onRefreshMatching = viewModel::refreshMatchingSubscriptions,
                     onSubscriptionClick = { subscriptionId ->
                         if (viewModel.openSubscriptionEditor(subscriptionId)) {
@@ -2030,6 +2031,7 @@ fun WeaveApp(
                         managedSubscriptionId = null
                     }
                 },
+                optionsOwner = viewModel,
                 onPreviewCheckpoint = { generation -> viewModel.previewSubscriptionCheckpoint(subscriptionId, generation) },
                 onEditManualNode = { manualNodeAction = subscriptionId },
                 onCopyNode = { node -> copyNodeId = node.id; manualNodeAction = subscriptionId },
@@ -2097,8 +2099,24 @@ private fun DashboardEffects(
 
     val latestPackaged by rememberUpdatedState(LocalReleasedAppCopy.current)
     val latestResources by rememberUpdatedState(androidx.compose.ui.platform.LocalResources.current)
-    LaunchedEffect(statusMessage, language) {
+    val undo by viewModel.undoOffer.collectAsStateWithLifecycle()
+    val undoLabel = androidx.compose.ui.res.stringResource(io.weave.client.R.string.power_undo)
+    val deleted = rememberAppOwnedCopy()("订阅已删除")
+    LaunchedEffect(undo, undoLabel) {
+        val offer = undo ?: return@LaunchedEffect
+        snackbar.currentSnackbarData?.dismiss()
+        if (snackbar.showSnackbar(deleted, actionLabel = undoLabel,
+                duration = androidx.compose.material3.SnackbarDuration.Indefinite) ==
+            androidx.compose.material3.SnackbarResult.ActionPerformed) {
+            viewModel.undoSubscriptionDeletion(offer)
+        }
+    }
+    LaunchedEffect(statusMessage, language, undo) {
         statusMessage?.let { displayed ->
+            if (undo != null && (displayed == undo?.message || displayed == "订阅已删除，正在安全更新运行配置")) {
+                viewModel.dismissDisplayedMessage(displayed)
+                return@LaunchedEffect
+            }
             snackbar.showSnackbar(SkippedNodeNotice.decode(displayed)?.text(latestResources)
                 ?: resolveAppOwnedCopy(displayed, language, staged = null, released = latestPackaged))
             viewModel.dismissDisplayedMessage(displayed)

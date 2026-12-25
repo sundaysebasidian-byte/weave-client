@@ -4,6 +4,8 @@ import android.content.ActivityNotFoundException
 import android.net.Uri
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.result.ActivityResultRegistry
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.runtime.CompositionLocalProvider
@@ -59,6 +61,32 @@ class SubscriptionPickerUnavailableTest {
         compose.runOnIdle { draft.cameraDenied = true }
         compose.onNodeWithTag("subscription-action-error", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
         textError.assertDoesNotExist()
+    }
+
+    @Test fun qrImagesUseTheImageOnlySystemPicker() {
+        val selected = Uri.parse("content://example.com/test.png")
+        var received: Uri? = null
+        val registryOwner = object : ActivityResultRegistryOwner {
+            override val activityResultRegistry = object : ActivityResultRegistry() {
+                override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>,
+                    input: I, options: ActivityOptionsCompat?) {
+                    check(contract is ActivityResultContracts.PickVisualMedia)
+                    assertEquals(ActivityResultContracts.PickVisualMedia.ImageOnly, (input as PickVisualMediaRequest).mediaType)
+                    dispatchResult(requestCode, selected)
+                }
+            }
+        }
+        compose.setContent { CompositionLocalProvider(LocalActivityResultRegistryOwner provides registryOwner) {
+            WeaveTheme {
+                ImportSubscriptionDialog(
+                    state = SubscriptionImportState(), onDismiss = {}, onImport = { _, _ -> },
+                    onImportFile = { _, _ -> error("Wrong picker") }, onImportQrImage = { _, uri -> received = uri },
+                    onScanQr = { _, _ -> },
+                )
+            }
+        } }
+        compose.onNodeWithTag("subscription-add-IMAGE").performClick()
+        compose.runOnIdle { assertEquals(selected, received) }
     }
 
     @Test fun unavailableDocumentProviderShowsMessageAndAllowsACanceledRetry() {

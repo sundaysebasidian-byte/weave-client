@@ -94,7 +94,8 @@ may store the file.
 
 When used, Weave connects to parties outside this project:
 
-- subscription URLs imported by the user;
+- subscription URLs imported by the user. Text from the selection menu is parsed locally and downloads require confirmation. The system photo picker grants access to selected images for on-device QR decoding.
+- A custom User-Agent is scoped to the subscription host and port. A retry via the current Weave tunnel can expose the subscription domain to the proxy provider. Automatic proxy retry is off by default. Enabling it allows a direct attempt while Weave is connected, which can reveal the physical network’s public IP to the provider, followed by a tunnel retry on connection failure. A manual retry applies only once.
 - public lists for Service routing, downloaded from the `MetaCubeX/meta-rules-dat` repository on
   GitHub only when you tap Update. GitHub can see your exit IP and ordinary HTTP metadata, but not
   the categories or exits you chose. The lists that ship with the app need no download;
@@ -109,7 +110,7 @@ When used, Weave connects to parties outside this project:
   a claim that every DNS request traverses a proxy or that no leakage is possible;
 - Mihomo health checks use `www.gstatic.com/generate_204` by default. Automatic groups can use a user-selected HTTPS endpoint and interval. The endpoint sees the exit IP and request timing. Use a public HTTP 204 endpoint without identifying information in the path.
 - A DNS lookup sends the entered domain through the active core. The optional watch runs up to 12 lookups, ten seconds apart while the screen is active. Results are kept in memory for this page only. Usage refresh sends one HTTPS HEAD request per selected source, including each enabled subscription for a batch refresh. A service comparison checks the selected site through up to three candidates. The UDP indicator counts live flows with measured bytes in both directions at the selected terminal and sends no test traffic to a game server.
-- WebDAV is optional. A manual exchange lists the selected HTTPS directory or transfers encrypted snapshots. It does not save credentials. If you separately enable six-hour sync on unmetered networks, Weave encrypts the WebDAV credentials and backup password with Android Keystore on this device. Android chooses the actual run time. The job uploads changed backups and checks for a new encrypted copy from another device. Downloads are authenticated and staged locally for your review. No remote changes are applied automatically. Turning sync off deletes the saved credentials and staged copy. The server can see login details, filenames, sizes, times and the IP. Use separate passwords. Backups may include network scenes, test URLs and persistent application and domain rules. They exclude trusted Wi-Fi identifiers, temporary rules, sync credentials and measurement history.
+- WebDAV is optional. A manual exchange lists the selected HTTPS directory or transfers encrypted snapshots. It does not save credentials. If you separately enable six-hour sync on unmetered networks, Weave encrypts the WebDAV credentials and backup password with Android Keystore on this device. Android chooses the actual run time. The job uploads changed backups and checks for a new encrypted copy from another device. Downloads are authenticated and staged locally for your review. No remote changes are applied automatically. Turning sync off deletes the saved credentials and staged copy. The server can see login details, filenames, sizes, times and the IP. Use separate passwords. Backups may include subscription order, hidden keywords, custom User-Agent values, refresh intervals, network scenes, test URLs and persistent application and domain rules. They exclude proxy retry consent, trusted Wi-Fi identifiers, temporary rules, sync credentials and measurement history.
 - **Find the problem** runs only when you tap Check, or a stretch of the path on the diagnostics page. It resolves and connects to the domain or IP you enter (on the diagnostics page always `www.gstatic.com`), following your current rules. Port 443 gets a TLS handshake and port 80 one HTTP `HEAD` request. When a proxy node is used, `www.gstatic.com/generate_204` is also contacted through it. Results stay in memory.
 - **Network measurements** run only when you tap Start, and stop when you cancel or close the page. Results are kept only in memory while the page is open. Every endpoint sees the exit IP of the line you chose; on a direct line that is your real public IP.
   - Compare lines sends 10 HTTPS `HEAD` requests per line to `www.gstatic.com` or the site you enter.
@@ -191,6 +192,8 @@ and selects that client's exported file in Android's system file picker; Weave c
 application's private storage and does not modify the source application.
 
 ## Deletion and reports
+
+When the content changes, one previous encrypted version stays on the device for rollback. After deletion, undo data including encrypted content and references stays in memory for up to 10 seconds or until the process exits.
 
 Deleting a subscription removes its encrypted payload, URL, node metadata, and
 affected references from the app's local storage. Uninstalling Weave removes its

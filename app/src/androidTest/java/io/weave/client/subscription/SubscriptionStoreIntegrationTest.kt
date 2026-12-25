@@ -5,6 +5,9 @@ import android.content.ContextWrapper
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.weave.client.ui.finishSubscriptionWrite
+import io.weave.client.core.diagnostics.PrivateCoreConnections
+import org.json.JSONArray
+import org.json.JSONObject
 import io.weave.client.security.AndroidKeystoreSecretBox
 import io.weave.client.security.SecretBox
 import io.weave.client.data.crossProcessPreferences
@@ -14,6 +17,10 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -31,6 +38,171 @@ class SubscriptionStoreIntegrationTest {
                 context.getSharedPreferences(root.name + name, mode)
         }
         try { block(wrapper) } finally { root.deleteRecursively() }
+    }
+
+    @Test fun brokenOptionsAreIsolatedUntilExplicitRepair() = isolated { context ->
+        val store = SubscriptionSecretStore(context)
+        val body = "proxies: [{name: Traffic, type: socks5, server: 192.0.2.10, port: 1080}," +
+            "{name: Test, type: socks5, server: 192.0.2.11, port: 1080}]"
+        val parsed = SubscriptionPayloadParser().parse(body)
+        val broken = store.save("One", "https://example.com/a", body, parsed).id
+        val healthy = store.save("Two", "https://example.com/b", body, parsed).id
+        val custom = SubscriptionOptions("Fixture/1", true, listOf("traffic"))
+        store.saveOptions(healthy, store.optionsEditor(healthy), custom)
+        val field = "subscription.$broken.options"
+        val invalidPlaintext = AndroidKeystoreSecretBox().encrypt("Fixture/1\ninvalid".encodeToByteArray(),
+            "$broken:options:v1".encodeToByteArray())
+        for (bad in listOf("invalid envelope", invalidPlaintext)) {
+            store.saveOptions(broken, store.optionsEditor(broken), custom)
+            assertTrue(context.crossProcessPreferences("encrypted_subscriptions_v1").edit().putString(field, bad).commit())
+            val profile = withValidatedStartupSubscriptionIndexes {
+                io.weave.client.routing.GroupProfileStore(context, SubscriptionRepository(context)).read()
+            }
+            assertEquals(2, profile.subscriptions.size)
+            assertEquals(0, profile.subscriptions.single { it.id == broken }.hiddenCount)
+            assertEquals(1, profile.subscriptions.single { it.id == healthy }.hiddenCount)
+            val reopened = SubscriptionSecretStore(context)
+            assertEquals(2, reopened.list().size)
+            assertEquals(SubscriptionOptions.DEFAULT, reopened.get(broken)!!.options)
+            assertFalse(reopened.quotaSnapshot(broken).options.retryViaProxy)
+            assertEquals(custom, reopened.get(healthy)!!.options)
+            val yaml = io.weave.client.core.engine.MihomoConfigAssembler(context, reopened).assemble(
+                emptyList(), io.weave.client.domain.RoutingMode.RULE,
+                io.weave.client.domain.RouteTarget(io.weave.client.domain.RouteKind.AUTO, "Auto", broken)).yaml
+            assertTrue("sub.$broken.auto" in yaml)
+            val repair = reopened.optionsEditor(broken)
+            assertTrue(repair.unreadable)
+            assertEquals(listOf("Traffic", "Test"), repair.nodeNames)
+            assertEquals(SubscriptionOptions.DEFAULT, repair.options)
+            assertEquals(bad, context.crossProcessPreferences("encrypted_subscriptions_v1").getString(field, null))
+            assertThrows(IllegalStateException::class.java) { reopened.exportAllForBackup() }
+            reopened.saveOptions(broken, repair, SubscriptionOptions.DEFAULT)
+            assertFalse(reopened.optionsEditor(broken).unreadable)
+            assertFalse(context.crossProcessPreferences("encrypted_subscriptions_v1").contains(field))
+            assertThrows(IllegalStateException::class.java) { reopened.saveOptions(broken, repair, custom) }
+            assertEquals(body, reopened.readPayload(broken))
+            assertEquals(custom, reopened.get(healthy)!!.options)
+        }
+    }
+
+    @Test fun incompleteProviderCountersStayUnknownAfterReopening() = isolated { context ->
+        val store = SubscriptionSecretStore(context)
+        val body = "proxies: [{name: Test, type: socks5, server: 192.0.2.11, port: 1080}]"
+        val id = store.save("Test", "https://example.com/", body, SubscriptionPayloadParser().parse(body)).id
+        store.recordRemoteMetadata(id, SubscriptionUsage.parse("total=100;expire=55"), null)
+        val repo = SubscriptionRepository(context)
+        assertTrue(repo.loadMetadata().single().quota!!.incompleteCounters)
+        assertEquals(55000L, repo.loadMetadata().single().quota!!.expireAtMillis)
+        store.recordRemoteMetadata(id, SubscriptionUsage.parse("upload=0;download=0;total=100"), null)
+        assertFalse(repo.loadMetadata().single().quota!!.incompleteCounters)
+    }
+
+    @Test fun proxyRetryRequiresOneMatchingTunnelExit() {
+        val destination = java.net.InetAddress.getByName("192.0.2.9")
+        fun row(exit: String) = JSONObject().put("metadata", JSONObject()
+            .put("type", "Tun").put("network", "tcp").put("sourcePort", "12000")
+            .put("destinationPort", 443).put("destinationIP", "192.0.2.9"))
+            .put("chains", JSONArray().put(exit).put("sub.test.auto"))
+        val match = row("weave:12345678:Test")
+        fun accepts(rows: JSONArray) = PrivateCoreConnections.proxyFlow(rows, 12000, destination, 443)
+        assertTrue(accepts(JSONArray().put(match)))
+        assertTrue(accepts(JSONArray().put(row("chain:123:Test"))))
+        for (exit in listOf("DIRECT", "WEAVE-DIRECT", "REJECT", "unknown")) {
+            assertFalse(accepts(JSONArray().put(row(exit))))
+        }
+        assertFalse(accepts(JSONArray().put(match).put(match)))
+        assertFalse(PrivateCoreConnections.proxyFlow(JSONArray().put(match), 12001, destination, 443))
+        assertFalse(PrivateCoreConnections.proxyFlow(JSONArray().put(match), 12000, destination, 8443))
+        assertFalse(PrivateCoreConnections.proxyFlow(JSONArray().put(match), 12000,
+            java.net.InetAddress.getByName("192.0.2.10"), 443))
+    }
+
+    @Test fun changingAnAddressAuditsBeforeWritingAndNeverForwardsThePrivateHeader() = isolated { context -> runBlocking {
+        val store = SubscriptionSecretStore(context)
+        val body = "proxies: [{name: Test, type: socks5, server: 192.0.2.10, port: 1080}]"
+        val original = "https://example.com/a"
+        val replacement = "https://other.example.com/b"
+        val saved = store.save("Source", original, body, SubscriptionPayloadParser().parse(body))
+        val epoch = store.optionsEditor(saved.id).epoch
+        store.saveOptions(saved.id, store.optionsEditor(saved.id), SubscriptionOptions("Fixture/1"))
+        var status = 503
+        val headers = mutableListOf<String?>()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            headers += chain.request().header("User-Agent")
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(status).message("fixture")
+                .body(body.replace("1080", "1081").toResponseBody()).build()
+        }.build()
+        val repo = SubscriptionRepository(context, SafeSubscriptionFetcher(client = client), store = store)
+        val before = store.readForUpdate(saved.id).revision
+        assertTrue(runCatching { repo.previewRemote(saved.id, saved.name, replacement, epoch) }.isFailure)
+        assertEquals(before, store.readForUpdate(saved.id).revision)
+        assertNull(store.checkpointState(saved.id).previous)
+        status = 200
+        val preview = repo.previewRemote(saved.id, saved.name, replacement, epoch)
+        assertTrue(preview.audit.findings.any { it.code == "source_host" })
+        assertEquals(original, store.readUrl(saved.id))
+        assertEquals(body, store.readPayload(saved.id))
+        repo.applyReview(preview.token, false)
+        assertEquals(replacement, store.readUrl(saved.id))
+        assertEquals(saved.name, store.get(saved.id)!!.name)
+        assertEquals(saved.nodes, store.get(saved.id)!!.nodes)
+        assertEquals(listOf(SubscriptionClientIdentity.USER_AGENT, SubscriptionClientIdentity.USER_AGENT), headers)
+        assertTrue(store.readPayload(saved.id).contains("1081"))
+    } }
+
+    @Test fun reviewedAddressChangeRetainsIdentityAndEncryptedPreviousVersion() = isolated { context -> runBlocking {
+        val store = SubscriptionSecretStore(context)
+        val repo = SubscriptionRepository(context, store = store)
+        val parser = SubscriptionPayloadParser()
+        fun body(port: Int) = "proxies: [{name: Fixture, type: socks5, server: 192.0.2.10, port: $port}]"
+        val old = store.save("Test", "https://example.com/a", body(1080), parser.parse(body(1080)))
+        val id = old.id
+        store.save("Pair", "https://example.com/b", body(1080), parser.parse(body(1080)))
+        store.changeReviewTags(repo.exactNodeReview().groups.single(), "Keep")
+        val options = SubscriptionOptions("Example/1", true, listOf("Fixture"))
+        val initial = store.optionsEditor(id)
+        store.saveOptions(id, initial, options)
+        assertTrue(runCatching { store.saveOptions(id, initial, SubscriptionOptions.DEFAULT) }.isFailure)
+        val index = File(context.applicationInfo.dataDir, "shared_prefs/encrypted_subscriptions_v1.xml")
+        assertFalse(index.readText().contains("Example/1"))
+        val previous = store.readForUpdate(id)
+        store.saveReviewed(id, previous.revision, old.name, "https://other.example.com/b",
+            body(1081), parser.parse(body(1081)), SubscriptionImportCounts(1, 0, 0, 1))
+        val reopened = SubscriptionSecretStore(context)
+        val active = requireNotNull(reopened.get(id))
+        assertEquals(old.nodes, active.nodes)
+        assertEquals(SubscriptionOptions(hiddenWords = listOf("Fixture")), active.options)
+        assertEquals("Keep", reopened.reviewBody(id, 100000)!!.labels[old.nodes.single().id])
+        assertTrue(repo.loadNodes(id).single().hidden)
+        val token = requireNotNull(reopened.checkpointState(id).previous)
+        val preview = repo.previewCheckpoint(id, token)
+        assertEquals(body(1081), reopened.readPayload(id))
+        repo.applyReview(preview.token, true)
+        assertTrue(reopened.readPayload(id).contains("1080"))
+        assertEquals(old.nodes, reopened.get(id)!!.nodes)
+        assertFalse(reopened.dueForScheduledRefresh(id, System.currentTimeMillis(), 6))
+        assertTrue(runCatching { reopened.readCheckpoint(id, token) }.isFailure)
+        assertEquals(2, File(context.noBackupFilesDir, "subscriptions").listFiles()!!.count { it.name.startsWith(id) })
+        reopened.delete(id)
+        assertTrue(File(context.noBackupFilesDir, "subscriptions").listFiles()!!.none { it.name.startsWith(id) })
+    } }
+
+    @Test fun automaticGroupExcludesHiddenNodesButFixedReferencesSurvive() = isolated { context ->
+        val store = SubscriptionSecretStore(context)
+        val body = "proxies: [{name: Hidden, type: socks5, server: 192.0.2.11, port: 1080}," +
+            "{name: Visible, type: socks5, server: 192.0.2.12, port: 1080}]"
+        val row = store.save("Test", "https://example.com/", body, SubscriptionPayloadParser().parse(body))
+        val id = row.id
+        store.saveOptions(id, store.optionsEditor(id), SubscriptionOptions(hiddenWords = listOf("Hidden")))
+        val assembler = io.weave.client.core.engine.MihomoConfigAssembler(context, store)
+        val fixed = io.weave.client.domain.RouteTarget(io.weave.client.domain.RouteKind.FIXED, "Hidden", id, row.nodes.first().id)
+        val route = io.weave.client.domain.AppRoute("com.example.test", "Test", "T", fixed, 0L)
+        val yaml = assembler.assemble(listOf(route), io.weave.client.domain.RoutingMode.RULE,
+            io.weave.client.domain.RouteTarget(io.weave.client.domain.RouteKind.AUTO, "Auto", id),
+            mapOf("com.example.test" to 12345)).yaml
+        assertTrue(yaml.lineSequence().any { "exclude-filter:" in it && "Hidden" in it && "Visible" !in it })
+        assertTrue(yaml.contains("node.$id." + row.nodes.first().id))
+        assertEquals(2, store.get(id)!!.nodeCount)
     }
 
     @Test fun repositoryImportsTextAndRestoresNodesAfterRecreation() = isolated { context ->

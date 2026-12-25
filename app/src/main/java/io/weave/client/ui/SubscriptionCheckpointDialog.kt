@@ -45,7 +45,10 @@ internal fun SubscriptionCheckpointDialog(id: String, close: () -> Unit, preview
         val current = base
         if (current == null && error == null) Text("正在读取")
         if (current != null) {
-            if (current.history.isEmpty()) Text("未保存恢复点")
+            current.previous?.let { token ->
+                TextButton(enabled = !busy, onClick = { preview(token) }) { Text("退回上一版") }
+            }
+            if (current.history.isEmpty() && current.previous == null) Text("未保存恢复点")
             current.history.forEachIndexed { index, checkpoint ->
                 HorizontalDivider()
                 Text(stringResource(if (index == 0) R.string.subscription_checkpoint_latest else

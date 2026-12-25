@@ -29,6 +29,7 @@ import io.weave.client.data.RoutingPreset
 import io.weave.client.data.quickRoutingPreset
 import io.weave.client.data.RoutingPresetSlot
 import io.weave.client.data.RoutingPresetSnapshot
+import io.weave.client.data.ProfileStorage
 import io.weave.client.data.StaleProfileEditor
 import io.weave.client.core.diagnostics.PrivacyConfiguration
 import io.weave.client.core.diagnostics.PrivacyObservationReport
@@ -1526,8 +1527,9 @@ class AppViewModel internal constructor(
     }
 
     fun replaceSubscriptionRemote(subscriptionId: String, name: String, url: String) {
+        val epoch = subscriptionEditorEpoch ?: return
         prepareUpdatePreview(subscriptionId) {
-            subscriptionRepository.previewRemote(subscriptionId, name, url)
+            subscriptionRepository.previewRemote(subscriptionId, name, url, epoch)
         }
     }
 
@@ -1536,6 +1538,92 @@ class AppViewModel internal constructor(
             subscriptionRepository.previewFile(subscriptionId, name, uri)
         }
     }
+
+    private var pendingUndo: GroupProfileStore.Undo? = null
+    private var undoExpiry: Job? = null
+    internal class UndoOffer(val deadline: Long, val message: String)
+    private val mutableUndo = MutableStateFlow<UndoOffer?>(null)
+    internal val undoOffer = mutableUndo.asStateFlow()
+
+    private fun clearUndo() {
+        undoExpiry?.cancel()
+        undoExpiry = null
+        mutableUndo.value = null
+        pendingUndo?.deleted?.clear()
+        pendingUndo = null
+    }
+
+    private fun offerUndo(undo: GroupProfileStore.Undo, message: String) {
+        clearUndo()
+        pendingUndo = undo
+        mutableUndo.value = UndoOffer(android.os.SystemClock.elapsedRealtime() + 10_000L, message)
+        undoExpiry = viewModelScope.launch {
+            delay(10_000)
+            if (pendingUndo === undo) clearUndo()
+        }
+    }
+
+    internal fun undoSubscriptionDeletion(offer: UndoOffer) {
+        if (offer !== mutableUndo.value) return
+        if (android.os.SystemClock.elapsedRealtime() >= offer.deadline) {
+            clearUndo()
+            return
+        }
+        val undo = pendingUndo ?: return
+        pendingUndo = null
+        clearUndo()
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                profileOwner.withLock {
+                    probeSafely { withContext(Dispatchers.IO) { groupProfile.undoDelete(undo) } }
+                        .onSuccess { (snapshot, favorites) ->
+                            publishGroupProfile(snapshot)
+                            mutableFavoriteNodes.value = favorites
+                            viewModelScope.launch { syncSubscriptionSchedule() }
+                            reloadAfterSave("订阅已导入，正在安全更新运行配置", ReloadRequestWarning)
+                        }.onFailure {
+                            mutableDashboard.update { it.copy(statusMessage = "无法撤销删除") }
+                        }
+                }
+            } finally {
+                undo.deleted.clear()
+            }
+        }
+    }
+
+    internal suspend fun saveOrder(epoch: String, previous: List<String>, ids: List<String>) =
+        viewModelScope.async {
+            profileOwner.withLock {
+                val snapshot = withContext(Dispatchers.IO) {
+                    ProfileStorage.withCurrentEpoch(getApplication(), epoch) {
+                        subscriptionRepository.saveOrder(ids, previous)
+                        groupProfile.read()
+                    }
+                }
+                publishGroupProfile(snapshot)
+            }
+        }.await()
+
+    internal suspend fun subscriptionOptions(id: String) = withContext(Dispatchers.IO) {
+        subscriptionRepository.optionsEditor(id)
+    }
+
+    internal suspend fun saveSubscriptionOptions(id: String,
+        initial: io.weave.client.subscription.SubscriptionSecretStore.OptionsEditor,
+        next: io.weave.client.subscription.SubscriptionOptions) = viewModelScope.async {
+        profileOwner.withLock {
+            val snapshot = withContext(Dispatchers.IO) {
+                ProfileStorage.withCurrentEpoch(getApplication(), initial.epoch) {
+                    subscriptionRepository.saveOptions(id, initial, next)
+                    groupProfile.read()
+                }
+            }
+            publishGroupProfile(snapshot)
+            if (initial.unreadable || initial.options.hiddenWords != next.hiddenWords) {
+                reloadAfterSave("订阅已安全更新", ReloadRequestWarning, reportProgress = false)
+            }
+        }
+    }.await()
 
     fun deleteSubscription(subscriptionId: String, onComplete: (Boolean) -> Unit = {}) {
         val current = mutableEditorState.value
@@ -1550,13 +1638,15 @@ class AppViewModel internal constructor(
                 val removal = withContext(Dispatchers.IO) {
                     probeSafely { groupProfile.deleteSubscription(checkNotNull(epoch) { "订阅仍在读取" }, subscriptionId) }
                 }
-                removal.onSuccess { (deletedName, persisted, favorites, missingRequiredProxy) ->
+                removal.onSuccess { (deletedName, persisted, favorites, missingRequiredProxy, undo) ->
                     deletedOk = true
                     healthCache.remove(subscriptionId)
                     publishGroupProfile(persisted)
                     viewModelScope.launch { syncSubscriptionSchedule() }
                     mutableFavoriteNodes.value = favorites
-                    mutableDashboard.update { it.copy(statusMessage = "已删除订阅「${deletedName.subscriptionNameOr(UNNAMED_SUBSCRIPTION)}」") }
+                    val message = "已删除订阅「${deletedName.subscriptionNameOr(UNNAMED_SUBSCRIPTION)}」"
+                    offerUndo(undo, message)
+                    mutableDashboard.update { it.copy(statusMessage = message) }
                     mutableEditorState.compareAndSet(active, SubscriptionEditorState())
                     val runtime = VpnRuntimeState.snapshot.value
                     if (runtime.state == ConnectionState.DISCONNECTED) return@onSuccess
@@ -1743,7 +1833,14 @@ class AppViewModel internal constructor(
 
     fun refreshAllRemoteSubscriptions() = refreshRemoteSubscriptions(requestedIds = null)
 
-    fun refreshRemoteSubscription(subscriptionId: String) {
+    fun refreshRemoteSubscription(subscriptionId: String) = refreshSingle(subscriptionId, false)
+
+    internal fun retryViaProxy(subscriptionId: String) {
+        if (subscriptionId in mutableSubscriptionRefreshState.value.failedIds &&
+            VpnRuntimeState.snapshot.value.state == ConnectionState.CONNECTED) refreshSingle(subscriptionId, true)
+    }
+
+    private fun refreshSingle(subscriptionId: String, onceViaProxy: Boolean) {
         if (mutableSubscriptionRefreshState.value.running || mutableEditorState.value.running ||
             mutableUpdatePreview.value != null) return
         val subscription = mutableSubscriptions.value.firstOrNull { it.id == subscriptionId && it.remote } ?: return
@@ -1762,7 +1859,7 @@ class AppViewModel internal constructor(
                 results = listOf(SubscriptionRefreshResult(subscriptionId, subscription.name,
                     succeeded = false, reviewRequired = offered)),
             ).forLibrary(mutableSubscriptions.value, previous)
-        }) { subscriptionRepository.previewRemoteRefresh(subscriptionId) }
+        }) { subscriptionRepository.previewRemoteRefresh(subscriptionId, onceViaProxy) }
     }
 
     fun refreshMatchingSubscriptions(ids: Set<String>) {
@@ -2313,6 +2410,7 @@ class AppViewModel internal constructor(
     }.await()
 
     private fun retireSubscriptionSession() {
+        clearUndo()
         mutableGroupProfileEpoch.value = null
         subscriptionBatchJob?.cancel()
         subscriptionPreviewJob?.cancel()
@@ -2594,6 +2692,7 @@ class AppViewModel internal constructor(
     }
 
     override fun onCleared() {
+        clearUndo()
         importDraft.close()
         if (appUpdateOwner.isInitialized()) appUpdates.close()
         cancelForegroundDiagnostics()

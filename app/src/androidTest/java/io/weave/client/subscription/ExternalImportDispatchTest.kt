@@ -26,6 +26,11 @@ class ExternalImportDispatchTest {
         assertFalse(matches(view("unsupported-fixture")))
     }
 
+    @Test fun processTextAcceptsOnlyPlainSelections() {
+        assertTrue(matches(Intent(Intent.ACTION_PROCESS_TEXT).setType("text/plain")))
+        assertFalse(matches(Intent(Intent.ACTION_PROCESS_TEXT).setType("image/png")))
+    }
+
     @Test fun yamlAttachmentAliasesReachTheShareReceiver() {
         for (mime in listOf("application/yaml", "application/x-yaml", "text/yaml", "text/x-yaml")) {
             assertTrue(mime, matches(Intent(Intent.ACTION_SEND).setType(mime)))

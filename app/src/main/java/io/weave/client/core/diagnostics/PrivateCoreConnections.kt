@@ -37,6 +37,34 @@ object PrivateCoreConnections {
         }
     }
 
+    /** Binding a socket to the TUN alone does not rule out a DIRECT routing rule.
+     * Verify this TCP flow before writing a subscription URL. Do not retain the snapshot. */
+    internal fun usesProxy(context: Context, socket: java.net.Socket): Boolean {
+        val rows = request(context, "/connections", 1024 * 1024).optJSONArray("connections") ?: return false
+        return proxyFlow(rows, socket.localPort, socket.inetAddress, socket.port)
+    }
+
+    internal fun proxyFlow(rows: JSONArray, sourcePort: Int, destination: InetAddress, port: Int): Boolean {
+        var matched = false
+        for (index in 0 until rows.length()) {
+            val row = rows.optJSONObject(index) ?: continue
+            val data = row.optJSONObject("metadata") ?: continue
+            if (data.text("type") != "Tun" || data.text("network") != "tcp" ||
+                data.optInt("sourcePort") != sourcePort || data.optInt("destinationPort") != port) continue
+            val ip = data.text("destinationIP")
+            if (ip.length !in 2..45) return false
+            if (':' in ip) {
+                if (ip.any { it !in "0123456789abcdefABCDEF:." }) return false
+                if (InetAddress.getByName(ip) != destination) continue
+            } else if (ip != destination.hostAddress) continue
+            val exit = row.optJSONArray("chains")?.opt(0) as? String ?: return false
+            // Only provider and chain exits emitted by MihomoConfigAssembler are eligible.
+            if (matched || !(exit.startsWith("weave:") || exit.startsWith("chain:"))) return false
+            matched = true
+        }
+        return matched
+    }
+
     /** The native UID callback is conditional on rule evaluation. For unattributed TUN
      * sockets ask Android directly, without enabling process discovery for all traffic. */
     @androidx.annotation.RequiresApi(29)
