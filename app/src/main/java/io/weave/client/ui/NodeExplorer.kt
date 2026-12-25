@@ -13,6 +13,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.weave.client.R
 import io.weave.client.domain.ProxyNode
+import io.weave.client.subscription.multiplierLabel
 import io.weave.client.subscription.nodeMultiplier
 
 internal val ProxyNode.regionHint: String?
@@ -89,7 +90,7 @@ internal fun NodeTools(nodes: List<ProxyNode>, current: NodeFilter, apply: (Node
                     nodeMultiplier(node.name)?.let(rates::add)
                     if (node.protocol.isNotBlank()) protocols.add(node.protocol)
                 }
-                Triple(regions.toList(), protocols.toList(), rates.map { "$it×" })
+                Triple(regions.toList(), protocols.toList(), rates.map(::multiplierLabel))
             }
         }
         val facets = rememberNodeProjection(nodes.size, project, project)
@@ -111,7 +112,7 @@ internal fun NodeTools(nodes: List<ProxyNode>, current: NodeFilter, apply: (Node
                 NodeOrder.NAME -> R.string.library_name
             }
         }) { update(draft.copy(order = it)) }
-        ToolMenu(R.string.node_multiplier, facets?.third.orEmpty(), draft.multiplier?.let { "$it×" }) {
+        ToolMenu(R.string.node_multiplier, facets?.third.orEmpty(), draft.multiplier?.let(::multiplierLabel)) {
             update(draft.copy(multiplier = it?.removeSuffix("×")?.toDoubleOrNull()))
         }
         ToolMenu(R.string.library_region, facets?.first.orEmpty(), draft.region) { update(draft.copy(region = it)) }

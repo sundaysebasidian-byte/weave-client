@@ -36,3 +36,6 @@ internal fun SubscriptionOptions.withNodeOptions(text: String): SubscriptionOpti
         maxMultiplier = if (json.has("limit")) json.getDouble("limit") else null,
     )
 }
+
+internal fun multiplierLabel(value: Double): String =
+    java.math.BigDecimal.valueOf(value).stripTrailingZeros().toPlainString() + "×"

@@ -3,6 +3,7 @@ package io.weave.client.ui
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.MaterialTheme
@@ -12,6 +13,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
@@ -37,6 +39,7 @@ import io.weave.client.subscription.SubscriptionOptions
 import io.weave.client.subscription.convert.CoreProtocol
 import io.weave.client.routing.CustomGroupStrategy
 import io.weave.client.subscription.SubscriptionSecretStore
+import io.weave.client.subscription.multiplierLabel
 import io.weave.client.subscription.nodeMultiplier
 import io.weave.client.transfer.QrCodeGenerator
 import kotlinx.coroutines.CancellationException
@@ -119,10 +122,9 @@ internal fun NodeDetailPage(
                 false -> stringResource(R.string.library_disabled)
                 null -> unknown
             }),
-            nodeMultiplier(node.name)?.let { WeaveMetric(stringResource(R.string.node_multiplier), "$it×") },
+            WeaveMetric(stringResource(R.string.mt_cipher), details?.encryption ?: unknown),
+            nodeMultiplier(node.name)?.let { WeaveMetric(stringResource(R.string.node_multiplier), multiplierLabel(it)) },
         ), columns = 2)
-        Text(stringResource(R.string.mt_cipher) + " · " + (details?.encryption ?: unknown),
-            translate = false, style = MaterialTheme.typography.bodyMedium)
         if (loadFailed) Text("无法读取此订阅设置", color = MaterialTheme.colorScheme.error)
         if (history.isNotEmpty()) {
             Text(stringResource(R.string.library_latency), translate = false)
@@ -131,11 +133,14 @@ internal fun NodeDetailPage(
             Text(stringResource(R.string.node_success) + " · $rate%", translate = false)
             ProbeSparkline(history, AndroidProbeHistory.today(), success = true)
         }
-        WeaveActionRow(Icons.Rounded.History, stringResource(R.string.node_history), onHistory,
-            Modifier.testTag("probe-history-${node.id}"), translateTitle = false)
         if (failed) Text("保存失败，请重新打开", color = MaterialTheme.colorScheme.error)
         val initial = editor
-        if (owner != null && initial != null) {
+        val historyRow = @Composable {
+            WeaveActionRow(Icons.Rounded.History, stringResource(R.string.node_history), onHistory,
+                Modifier.testTag("probe-history-${node.id}"), translateTitle = false)
+        }
+        if (owner == null || initial == null) WeaveToolSection(contentPadding = PaddingValues(6.dp)) { historyRow() }
+        else {
             val options = initial.options
             val dashboard = owner.dashboard.collectAsStateWithLifecycle()
             val routes by owner.routes.collectAsStateWithLifecycle()
@@ -149,6 +154,7 @@ internal fun NodeDetailPage(
             val editable = !initial.unreadable && !busy
             if (initial.unreadable) Text("无法读取此订阅设置", color = MaterialTheme.colorScheme.error)
             WeaveToolSection(contentPadding = PaddingValues(6.dp)) {
+                historyRow()
                 WeaveActionRow(Icons.Rounded.DriveFileRenameOutline, stringResource(R.string.node_alias),
                     { rename = true }, Modifier.testTag("node-rename"), enabled = editable, translateTitle = false)
                 val hidden = node.individuallyHidden
@@ -229,20 +235,22 @@ internal fun NodeShareSheet(load: suspend () -> String?, close: () -> Unit) {
         } finally { done = true }
     }
     WeaveSheet(close, title = title, translateTitle = false, secure = true) {
-        val value = link
-        when {
-            !done -> WeaveBusy()
-            failed -> Text("无法读取此订阅设置")
-            value == null -> Text(stringResource(R.string.node_lossy), translate = false)
-            else -> {
-                image?.let {
-                    Image(it, localizedContentDescription("二维码"), Modifier.align(Alignment.CenterHorizontally).size(240.dp))
-                } ?: Text(stringResource(R.string.node_qr_long), translate = false)
-                Text(value, translate = false, style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(vertical = 12.dp).testTag("node-link"))
-                Button({ copied = copySensitiveText(context, title, value) }, Modifier.fillMaxWidth()) { Text("复制链接") }
-                if (copied == true) Text(stringResource(R.string.share_copied), translate = false)
-                if (copied == false) Text(stringResource(R.string.node_copy_error), translate = false)
+        Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 8.dp)) {
+            val value = link
+            when {
+                !done -> WeaveBusy()
+                failed -> Text("无法读取此订阅设置")
+                value == null -> Text(stringResource(R.string.node_lossy), translate = false)
+                else -> {
+                    image?.let {
+                        Image(it, localizedContentDescription("二维码"), Modifier.align(Alignment.CenterHorizontally).size(240.dp).clip(RoundedCornerShape(WeaveUiTokens.radiusSmall)))
+                    } ?: Text(stringResource(R.string.node_qr_long), translate = false)
+                    Text(value, translate = false, style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(vertical = 12.dp).testTag("node-link"))
+                    Button({ copied = copySensitiveText(context, title, value) }, Modifier.fillMaxWidth()) { Text("复制链接") }
+                    if (copied == true) Text(stringResource(R.string.share_copied), translate = false)
+                    if (copied == false) Text(stringResource(R.string.node_copy_error), translate = false)
+                }
             }
         }
     }
@@ -299,13 +307,13 @@ private fun BackupNodePicker(owner: AppViewModel, primary: NodeRef) {
             finally { busy = false }
         }
     }
-    WeaveToolSection {
+    WeaveToolSection(contentPadding = PaddingValues(6.dp)) {
         WeaveActionRow(Icons.Rounded.SwapHoriz, stringResource(R.string.node_spare), { picking = true },
             Modifier.testTag("node-spare"), supporting = chosen?.displayName ?: if (spare != null) INVALID_EXIT_LABEL else null,
             enabled = !busy, translateTitle = false, translateSupporting = chosen == null)
         if (plan != null) {
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(plan.automatic, !busy && chosen != null,
-                role = Role.Switch, onValueChange = { save(spare, it) }), verticalAlignment = Alignment.CenterVertically) {
+                role = Role.Switch, onValueChange = { save(spare, it) }).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.node_automatic), Modifier.weight(1f), translate = false)
                 Switch(plan.automatic, null, enabled = !busy && chosen != null)
             }
@@ -317,6 +325,7 @@ private fun BackupNodePicker(owner: AppViewModel, primary: NodeRef) {
             val whenChanged = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(current.time))
             Text(stringResource(if (last.automatic) R.string.node_auto_record else R.string.node_manual_record) +
                 " · $whenChanged\n${previous?.displayName ?: "—"} → ${next?.displayName ?: "—"}",
+                Modifier.padding(start = 14.dp, end = 14.dp, bottom = 8.dp),
                 translate = false, style = MaterialTheme.typography.bodySmall)
         }
     }
