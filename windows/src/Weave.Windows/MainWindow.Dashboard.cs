@@ -21,6 +21,7 @@ public sealed partial class MainWindow
     private KnotPalette _knotPalette = new("2B3866", "7BA3A3", "A599C2", "27324F", "CF6A50", "5E657F", false);
     private ProxyNode[] _shownNodes = Array.Empty<ProxyNode>();
     private NodeRow[] _allNodeRows = Array.Empty<NodeRow>();
+    private NodeRow[]? _rankedNodeRows;
     private readonly List<string> _regionCodes = new() { "*" };
     private string _regionFilter = "*";
     private string _nodeQuery = "";
@@ -507,6 +508,7 @@ public sealed partial class MainWindow
     private void RebuildRows()
     {
         _allNodeRows = _shownNodes.Select(RowFor).ToArray();
+        _rankedNodeRows = null; // new history or subscription: never reuse prior row objects
         RebuildRegionChips();
         ApplyNodeFilter();
     }
@@ -537,17 +539,30 @@ public sealed partial class MainWindow
 
     private void ApplyNodeFilter()
     {
-        IEnumerable<NodeRow> rows = _allNodeRows;
-        if (_regionFilter != "*") rows = rows.Where(row => row.Region == _regionFilter);
-        if (_nodeQuery.Length > 0)
-            rows = rows.Where(row => NodeRegion.MatchesSearch(row.Node!, row.Region, _nodeQuery));
-        // Once something has been measured the fastest lead; until then the subscription's own order.
-        rows = _allNodeRows.Any(row => row.Tested) ? rows.OrderBy(row => row.Delay ?? int.MaxValue).ThenBy(row => row.Node!.Index) : rows.OrderBy(row => row.Node!.Index);
-        var list = rows.ToArray();
-        SubscriptionNodesList.ItemsSource = list;
+        bool Matches(NodeRow row) => (_regionFilter == "*" || row.Region == _regionFilter) &&
+            (_nodeQuery.Length == 0 || NodeRegion.MatchesSearch(row.Node!, row.Region, _nodeQuery));
+        static NodeRow[] Rank(NodeRow[] rows) => rows.Any(row => row.Tested)
+            ? rows.OrderBy(row => row.Delay ?? int.MaxValue).ThenBy(row => row.Node!.Index).ToArray()
+            : rows.OrderBy(row => row.Node!.Index).ToArray();
+
+        // Once requested, the full ranking is valid for every edit on this snapshot. If a
+        // measurement refreshed under a narrow filter, sort just those matches, not every node.
+        NodeRow[] list;
+        if (_regionFilter == "*" && _nodeQuery.Length == 0)
+            list = _rankedNodeRows ??= Rank(_allNodeRows);
+        else if (_rankedNodeRows is { } ranked)
+            list = ranked.Where(Matches).ToArray();
+        else
+            list = Rank(_allNodeRows.Where(Matches).ToArray());
+
+        // NodeRow uses reference identity: changed latency/trend objects still refresh even
+        // when IDs and order haven't changed. Identical searches keep containers and scroll.
+        if (SubscriptionNodesList.ItemsSource is not NodeRow[] previous || !list.AsSpan().SequenceEqual(previous))
+            SubscriptionNodesList.ItemsSource = list;
         NodeFilterEmpty.Visibility = _allNodeRows.Length > 0 && list.Length == 0 &&
             (_nodeQuery.Length > 0 || _regionFilter != "*") ? Visibility.Visible : Visibility.Collapsed;
-        if (NodeComboBox.SelectedItem is ProxyNode current) SubscriptionNodesList.SelectedItem = list.FirstOrDefault(row => ReferenceEquals(row.Node, current));
+        var selected = NodeComboBox.SelectedItem is ProxyNode current ? list.FirstOrDefault(row => ReferenceEquals(row.Node, current)) : null;
+        if (!ReferenceEquals(SubscriptionNodesList.SelectedItem, selected)) SubscriptionNodesList.SelectedItem = selected;
         if (list.Length == 0 && _nodeQuery.Length == 0 && _regionFilter == "*" && string.IsNullOrEmpty(NodeTestText.Text))
             NodeTestText.Text = ((UiText)Application.Current.Resources["UiText"]).SelectASubscriptionToViewItsNodes;
         else if (list.Length > 0 && NodeTestText.Text == ((UiText)Application.Current.Resources["UiText"]).SelectASubscriptionToViewItsNodes) NodeTestText.Text = "";
