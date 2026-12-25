@@ -1426,6 +1426,8 @@
 {"id":"OpenVPN 配置缺少 CA 证书","text":"OpenVPN 프로필에 CA 인증서가 없습니다"}
 {"id":"OpenVPN 配置缺少客户端证书","text":"OpenVPN 프로필에 클라이언트 인증서가 없습니다"}
 {"id":"安卓在更新 Weave 后仍拦着它的网络，请重启手机","text":"업데이트 후에도 Android가 Weave의 네트워크를 차단하고 있습니다. 휴대전화를 다시 시작하세요."}
+{"id":"节点不通","text":"노드 응답 없음"}
+{"id":"还没有策略包","text":"아직 정책 팩이 없습니다"}
 {"id": "dynamic:legacy:^(.*) \\[(S0[1-6])\\]$#compose", "text": "{message} [{code}]"}
 {"id": "dynamic:legacy:^(.+) · (.+) · (.+) · DNS 旁路保护 \\+ (.+)$#1", "text": "DNS 우회 방지"}
 {"id": "dynamic:legacy:^(.+) · (.+)；解析器域名的引导查询使用明文 DNS，实际泄漏情况需独立核验$#compose", "text": "{transport} · {profile} · {explanation}"}

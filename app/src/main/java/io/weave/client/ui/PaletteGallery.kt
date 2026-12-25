@@ -79,7 +79,7 @@ private fun PaletteCard(
     modifier: Modifier,
 ) {
     val tokens = remember(option, dark) { paletteTokens(option, dark) }
-    val artworkShape = RoundedCornerShape(11.dp)
+    val artworkShape = RoundedCornerShape(WeaveUiTokens.radiusSmall)
     val interaction = remember { MutableInteractionSource() }
     val description = rememberAppOwnedCopy()(option.description)
     val scheme = MaterialTheme.colorScheme
@@ -119,7 +119,7 @@ private fun PaletteCard(
             // preview's ink here made light themes disappear on a dark settings page.
             Text(option.label, modifier = Modifier.weight(1f), color = scheme.onSurface,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                fontSize = 14.sp, lineHeight = 19.sp)
+                fontSize = 15.sp, lineHeight = 19.sp)
             if (selected) {
                 Icon(Icons.Rounded.Check, null, tint = scheme.primary, modifier = Modifier.size(16.dp))
             }

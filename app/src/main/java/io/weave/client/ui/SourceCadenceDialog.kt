@@ -50,7 +50,7 @@ internal fun SourceCadenceDialog(id: String, close: () -> Unit) {
         catch (_: Exception) { error = "无法读取此订阅设置" }
     }
     val changed = initial?.second != selected || alerts != alertsAtOpen
-    WeaveDialog(onDismissRequest = { if (!busy) close() }, title = { Text("此订阅的更新周期") },
+    WeaveFormSheet(locked = busy, onDismissRequest = { if (!busy) close() }, title = { Text("此订阅的更新周期") },
         text = { Column {
             SourceCadence.entries.forEach { item ->
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(selected == item, enabled = initial != null && !busy,
@@ -68,8 +68,8 @@ internal fun SourceCadenceDialog(id: String, close: () -> Unit) {
             val status = error ?: if (schedulingPending) "Android 未能应用已保存的更新计划。" else null
             status?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
         } },
-        confirmButton = { TextButton(enabled = initial != null && (changed || schedulingPending) && !busy, onClick = {
-            val base = initial ?: return@TextButton
+        confirmButton = { Button(enabled = initial != null && (changed || schedulingPending) && !busy, onClick = {
+            val base = initial ?: return@Button
             val next = selected
             val nextAlerts = alerts
             val oldAlerts = alertsAtOpen

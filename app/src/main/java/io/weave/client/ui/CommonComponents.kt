@@ -18,7 +18,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -112,7 +111,7 @@ internal fun HeaderActionButton(
             contentAlignment = Alignment.Center,
         ) {
             if (busy) {
-                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                WeaveBusy(Modifier.size(18.dp), if (emphasized) scheme.onPrimary else scheme.primary)
             } else {
                 Icon(
                     icon,
@@ -227,9 +226,8 @@ internal fun WeaveStatusPill(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (inProgress) {
-                CircularProgressIndicator(
+                WeaveBusy(
                     modifier = Modifier.size(10.dp),
-                    strokeWidth = 1.5.dp,
                     color = accent,
                 )
             } else {

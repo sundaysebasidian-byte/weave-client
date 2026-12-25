@@ -5,7 +5,7 @@
     <string name="link_history_read_error">Historique indisponible. Réessayez ou effacez-le et désactivez l’enregistrement.</string>
     <string name="link_history_disable_clear">Effacer et désactiver</string>
     <string name="link_history_unavailable">Android ne signale pas le réseau actuel. Les anciennes entrées ne sont pas des mesures en direct.</string>
-    <string name="link_history_empty">Aucune observation.</string>
+    <string name="link_history_empty">Aucune observation</string>
     <string name="link_history_counts">Observations par type de réseau</string>
     <string name="link_history_count">%1$s · %2$d</string>
     <string name="link_history_timeline">Observations récentes</string>

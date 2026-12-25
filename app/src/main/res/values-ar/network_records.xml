@@ -12,8 +12,8 @@
     <string name="rec_unanswered">لم تُستلم بيانات</string>
     <string name="rec_duration">المدة %1$s</string>
     <string name="rec_dial">إنشاء الاتصال %1$s</string>
-    <string name="rec_need_vpn">متاح بعد الاتصال.</string>
-    <string name="rec_unreadable">تعذرت القراءة من النواة.</string>
+    <string name="rec_need_vpn">متاح بعد الاتصال</string>
+    <string name="rec_unreadable">تعذرت القراءة من النواة</string>
     <string name="rec_timeout">انتهت المهلة</string>
     <string name="rec_refused">مرفوض</string>
     <string name="rec_dns">فشل تحليل اسم النطاق</string>

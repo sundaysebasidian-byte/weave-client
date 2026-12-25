@@ -10,7 +10,7 @@
     <string name="share_credentials_warning">請使用可信任的區域網路。代理驗證不會加密區域網路連線。使用完請關閉共享。</string>
     <string name="qr_scan_hint">對準 QR Code 即可辨識；輕點畫面對焦，不會拍照或儲存圖片</string>
     <string name="settings_vpn_lock">在 Android 的 VPN 設定中開啟「永遠開啟 VPN」和「封鎖未使用 VPN 的連線」。</string>
-    <string name="rules_empty_help">新增網域或 IP 網段，再選擇直連、代理或封鎖。</string>
+    <string name="rules_empty_help">還沒有規則</string>
     <string name="settings_release_update_help">Android ARM64 版從 GitHub 檢查更新，可在「應用程式更新」關閉自動檢查。請手動下載並在系統中確認安裝。</string>
     <string name="karing_manual_hint">暫不支援直接從 Karing 匯入。請選擇下方其他匯入方式。</string>
 </resources>

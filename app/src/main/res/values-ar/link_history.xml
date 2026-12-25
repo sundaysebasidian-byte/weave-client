@@ -5,7 +5,7 @@
     <string name="link_history_read_error">السجل غير متاح. حاول مجددًا أو امسح السجل وأوقف التسجيل.</string>
     <string name="link_history_disable_clear">مسح وإيقاف التسجيل</string>
     <string name="link_history_unavailable">تعذر على Android الإبلاغ عن الشبكة الحالية. السجلات السابقة ليست قياسات آنية.</string>
-    <string name="link_history_empty">لا توجد سجلات بعد.</string>
+    <string name="link_history_empty">لا توجد سجلات بعد</string>
     <string name="link_history_counts">عدد السجلات بحسب نوع الشبكة</string>
     <string name="link_history_count">%1$s · %2$d</string>
     <string name="link_history_timeline">أحدث السجلات</string>

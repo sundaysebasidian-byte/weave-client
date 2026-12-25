@@ -9,7 +9,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.isSelectable
-import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -44,7 +44,7 @@ class ShareGrantPickerUiTest {
             runCatching { compose.onNode(make).assertIsEnabled(); true }.getOrDefault(false)
         }
         compose.onNodeWithTag("share-options").performClick()
-        val search = compose.onNode(hasSetTextAction() and hasText("搜索节点"))
+        val search = compose.onNode(hasTestTag("share-node-search"))
         search.performTextReplacement("Rare Start")
         search.performTextReplacement("Rare End")
         val list = compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollToIndex))

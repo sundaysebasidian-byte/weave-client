@@ -64,7 +64,7 @@ internal fun WeaveDialog(
 ) {
     val colors = MaterialTheme.colorScheme
     val graphite = isGraphite()
-    val shape = RoundedCornerShape(WeaveUiTokens.panelRadius + 2.dp)
+    val shape = RoundedCornerShape(WeaveUiTokens.radiusSheet)
     // A short settle as the dialog appears: it rises from slightly smaller instead of popping in.
     // It grows out of the touch that opened it, when there was one.
     val appear = remember { Animatable(0f) }

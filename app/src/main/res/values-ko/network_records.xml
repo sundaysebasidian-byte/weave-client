@@ -12,8 +12,8 @@
     <string name="rec_unanswered">받은 데이터 없음</string>
     <string name="rec_duration">소요 시간 %1$s</string>
     <string name="rec_dial">연결 수립 %1$s</string>
-    <string name="rec_need_vpn">연결 후 사용할 수 있습니다.</string>
-    <string name="rec_unreadable">코어에서 읽을 수 없습니다.</string>
+    <string name="rec_need_vpn">연결 후 사용할 수 있습니다</string>
+    <string name="rec_unreadable">코어에서 읽을 수 없습니다</string>
     <string name="rec_timeout">시간 초과</string>
     <string name="rec_refused">거부됨</string>
     <string name="rec_dns">도메인 조회 실패</string>

@@ -272,8 +272,8 @@ private fun materialColors(
 }
 
 /**
- * Seven sizes: 52 status, 36 page title, 25 metric, 22 card total, 15 list, 13 action, and 12 for
- * captions and labels, the smallest text the app shows. Only the status and page titles use the serif face; everything a user compares or
+ * Six sizes: 36 page title, 25 metric and total, 21 card and sheet title, 15 list, 13 action, and
+ * 12 for captions and labels, the smallest text the app shows. Home's status alone is 52. Only the status and page titles use the serif face; everything a user compares or
  * scans stays in the sans face with tabular figures where it holds numbers.
  */
 private val WeaveTypography = Typography(
@@ -301,14 +301,14 @@ private val WeaveTypography = Typography(
     headlineMedium = TextStyle(
         fontFamily = FontFamily.Serif,
         fontWeight = FontWeight.Medium,
-        fontSize = 29.sp,
-        lineHeight = 35.sp,
+        fontSize = 25.sp,
+        lineHeight = 32.sp,
         letterSpacing = (-0.45).sp,
     ),
     headlineSmall = TextStyle(
         fontFamily = FontFamily.Serif,
         fontWeight = FontWeight.Medium,
-        fontSize = 22.sp,
+        fontSize = 21.sp,
         lineHeight = 28.sp,
         letterSpacing = (-0.18).sp,
     ),
@@ -334,7 +334,7 @@ private val WeaveTypography = Typography(
     bodyMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Normal,
-        fontSize = 14.sp,
+        fontSize = 15.sp,
         lineHeight = 21.sp,
     ),
     labelLarge = TextStyle(
@@ -377,11 +377,11 @@ private val UntrackedTypography = WeaveTypography.run {
 }
 
 private val WeaveShapes = Shapes(
-    extraSmall = RoundedCornerShape(14.dp),
+    extraSmall = RoundedCornerShape(12.dp),
     small = RoundedCornerShape(12.dp),
     medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(26.dp),
-    extraLarge = RoundedCornerShape(30.dp),
+    large = RoundedCornerShape(24.dp),
+    extraLarge = RoundedCornerShape(28.dp),
 )
 
 val LocalWeavePalette = staticCompositionLocalOf { WeavePalette.MINIMAL_LIGHT }

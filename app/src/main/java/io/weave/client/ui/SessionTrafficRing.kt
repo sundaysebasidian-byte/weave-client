@@ -208,7 +208,7 @@ internal fun TrafficButton(traffic: SessionTraffic, diameter: Dp, modifier: Modi
                     }
                     Spacer(Modifier.height(20.dp))
                     Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(WeaveUiTokens.radiusLarge))
                             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.48f)).padding(4.dp),
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
@@ -241,7 +241,7 @@ private fun DirectionAmount(
 ) {
     val selected = direction == focus
     Column(
-        modifier.heightIn(min = WeaveUiTokens.minTouchTarget).clip(RoundedCornerShape(16.dp))
+        modifier.heightIn(min = WeaveUiTokens.minTouchTarget).clip(RoundedCornerShape(WeaveUiTokens.radiusMedium))
             .background(ink.copy(alpha = if (selected) 0.14f else 0f))
             .selectable(selected, enabled = enabled, role = Role.Button) { onSelect(direction) }
             .padding(horizontal = 4.dp, vertical = 10.dp),

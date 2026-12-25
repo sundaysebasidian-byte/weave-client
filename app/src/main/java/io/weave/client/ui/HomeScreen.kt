@@ -62,7 +62,6 @@ import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material.icons.rounded.Warning
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
@@ -94,6 +93,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.isSpecified
+import io.weave.client.core.control.ExitSignal
+import io.weave.client.core.engine.EngineRuntimeSnapshot
 import io.weave.client.domain.ConnectionState
 import io.weave.client.domain.DashboardState
 import io.weave.client.domain.NodeDisplayName
@@ -189,7 +190,7 @@ internal fun HomeScreen(
         val statusHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
         val shortWide = constraints.hasBoundedHeight && maxHeight < 420.dp && maxWidth >= 560.dp
         val diameter = if (traffic != null && !shortWide) trafficRingDiameter(maxWidth) else 0.dp
-        val failed = linkCheck != null && !linkCheck.running && linkCheck.latencyMs == null
+        val unreachable = exitUnreachable(state, linkCheck)
         val header: @Composable () -> Unit = {
             Box(Modifier.weaveEntrance("home/header", 0)) {
                 HomeHeader(onMoreClick, compactTraffic = traffic?.takeIf { diameter == 0.dp })
@@ -197,7 +198,7 @@ internal fun HomeScreen(
         }
         val status: @Composable () -> Unit = {
             Box(Modifier.weaveEntrance("home/status", 1)) {
-                StatusBlock(overviewState, exitState, fixedName, diameter, linkFailed = failed)
+                StatusBlock(overviewState, exitState, fixedName, diameter, linkFailed = linkCheck?.failed == true, unreachable = unreachable)
                 androidx.compose.animation.AnimatedVisibility(
                     visible = traffic != null && diameter > 0.dp,
                     modifier = Modifier.align(Alignment.CenterEnd).padding(end = 24.dp),
@@ -213,6 +214,7 @@ internal fun HomeScreen(
                 stage = weaveStage(state.connectionState),
                 path = state.networkPathStatus,
                 check = linkCheck,
+                unreachable = unreachable,
                 traffic = { currentTraffic },
                 onCheck = onCheckLink,
                 modifier = Modifier.fillMaxSize().weaveEntrance("home/weave", 2),
@@ -290,7 +292,8 @@ internal fun HomeScreen(
             // The weave takes whatever height the page has left, so the screen never ends in a gap.
             HomeStage(
                 viewport = viewport,
-                minimum = WeaveUiTokens.weaveMinHeight,
+                // Larger text needs the height more than the line does.
+                minimum = if (fontScale > 1.3f) 84.dp else WeaveUiTokens.weaveMinHeight,
                 top = {
                     Column {
                         header()
@@ -324,7 +327,21 @@ internal fun HomeScreen(
 }
 
 /** The answer to a tap on the line: how long one small request through the tunnel took. */
-internal data class LinkCheck(val running: Boolean, val latencyMs: Int? = null)
+internal data class LinkCheck(val running: Boolean, val latencyMs: Int? = null) {
+    val failed get() = !running && latencyMs == null
+
+    /** Newer evidence from the apps' own traffic retires an answer that no longer holds. */
+    fun after(previous: ExitSignal, runtime: EngineRuntimeSnapshot): LinkCheck? = when {
+        running -> this
+        failed -> takeUnless { runtime.exitSignal == ExitSignal.FINE && runtime.downloadBytesPerSecond > 0 }
+        else -> takeUnless { runtime.exitSignal == ExitSignal.SILENT && previous != ExitSignal.SILENT }
+    }
+}
+
+/** The tunnel is up, but its node does not answer. Direct mode uses no node. */
+internal fun exitUnreachable(state: DashboardState, check: LinkCheck?): Boolean =
+    state.connectionState == ConnectionState.CONNECTED && state.routingMode != RoutingMode.DIRECT &&
+        (check?.failed == true || state.exitSignal == ExitSignal.SILENT)
 
 /** The page's stroke. A tap measures the path; the reading below shows the answer. */
 @Composable
@@ -332,12 +349,13 @@ private fun LinkLine(
     stage: WeaveStage,
     path: io.weave.client.domain.NetworkPathStatus,
     check: LinkCheck?,
+    unreachable: Boolean,
     traffic: () -> Long,
     onCheck: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val verified = path == io.weave.client.domain.NetworkPathStatus.VERIFIED
-    val failed = check != null && !check.running && check.latencyMs == null
+    val failed = check?.failed == true
     val connected = stage == WeaveStage.WOVEN
     val haptics = LocalHapticFeedback.current
     val wasChecking = remember { booleanArrayOf(false) }
@@ -349,6 +367,7 @@ private fun LinkLine(
     }
     val spoken = localizedContentDescription(
         when {
+            unreachable -> HeroHeadline.UNREACHABLE.source
             failed -> HeroDetail.CHECK_EXIT.source
             verified -> HeroDetail.EXIT_VERIFIED.source
             else -> HeroDetail.REACHABILITY_UNCHECKED.source
@@ -357,6 +376,7 @@ private fun LinkLine(
     val action = localizedContentDescription("重新检测")
     WeaveStrands(
         stage = stage,
+        severed = unreachable,
         traffic = traffic,
         modifier = modifier.testTag("home-link").then(
             if (!connected) Modifier else Modifier
@@ -441,7 +461,7 @@ private fun HomeHeader(onMoreClick: () -> Unit, compactTraffic: SessionTraffic?)
         }
         Text(
             "Weave",
-            fontSize = 19.sp,
+            fontSize = 21.sp,
             fontWeight = FontWeight.SemiBold,
             letterSpacing = (-0.6).sp,
             translate = false,
@@ -480,11 +500,13 @@ internal fun StatusBlock(
     fixedName: String? = null,
     trafficDiameter: androidx.compose.ui.unit.Dp = 0.dp,
     linkFailed: Boolean = false,
+    unreachable: Boolean = false,
 ) {
     val model = heroModel(state)
-    val hero = if (linkFailed && state.connectionState == ConnectionState.CONNECTED) {
-        model.copy(detail = HeroDetail.CHECK_EXIT, tone = WeaveStatusTone.CRITICAL, glyph = HeroGlyph.WARNING)
-    } else model
+    val hero = if ((linkFailed || unreachable) && state.connectionState == ConnectionState.CONNECTED) model.copy(
+        headline = if (unreachable) HeroHeadline.UNREACHABLE else model.headline,
+        detail = HeroDetail.CHECK_EXIT, tone = WeaveStatusTone.CRITICAL, glyph = HeroGlyph.WARNING,
+    ) else model
     // The headline and the line below already say these; the eyebrow speaks up only for the rest.
     val quiet = hero.detail in QuietDetails
     val eyebrow by animateFloatAsState(if (quiet) 0f else 1f, tween(300), label = "eyebrow")
@@ -681,9 +703,9 @@ internal fun LiveMetrics(
     val values = remember(down, up, latency) { listOf(down, up, latency) }
     val labelStyle = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Normal)
     val large = MaterialTheme.typography.headlineLarge.merge(TabularNumbers)
-    val compact = large.copy(fontSize = 20.sp, lineHeight = 24.sp)
+    val compact = large.copy(fontSize = 21.sp, lineHeight = 24.sp)
     // Before giving up the three columns, try a smaller reading; a phone-width screen keeps the row.
-    val narrow = large.copy(fontSize = 16.sp, lineHeight = 20.sp)
+    val narrow = large.copy(fontSize = 15.sp, lineHeight = 20.sp)
     val measurer = androidx.compose.ui.text.rememberTextMeasurer()
     // TrafficFormat can round up to four digits and can return every unit through PB/s.
     val samples = remember(symbols, rtl) {
@@ -870,7 +892,7 @@ private fun ExitSummary(state: DashboardState, fixedName: String?, onClick: () -
                 needsChoice -> Icon(Icons.Rounded.Warning, null, tint = weaveToneColor(WeaveStatusTone.CAUTION), modifier = Modifier.size(20.dp))
                 monogram != null -> Text(
                     monogram,
-                    fontSize = 14.sp,
+                    fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
                     letterSpacing = 0.6.sp,
                     color = scheme.onPrimaryContainer,

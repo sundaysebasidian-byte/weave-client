@@ -614,6 +614,7 @@ class AppViewModel internal constructor(
                             downloadBytesPerSecond = 0,
                             attributedAppConnections = 0,
                             sessionTraffic = null,
+                            exitSignal = io.weave.client.core.control.ExitSignal.FINE,
                         )
                     }
                 }
@@ -631,7 +632,9 @@ class AppViewModel internal constructor(
                     ) return@collectLatest
                     if (runtime != null) {
                         val previousActiveNode = mutableDashboard.value.activeNode?.name
+                        val previousSignal = mutableDashboard.value.exitSignal
                         mutableDashboard.update { it.withRuntime(runtime) }
+                        mutableLinkCheck.update { it?.after(previousSignal, runtime) }
                         val currentActiveNode = mutableDashboard.value.activeNode?.name
                         // Automatic proxy-group failover can change the live exit without
                         // restarting the TUN revision; mark earlier diagnostics historical.

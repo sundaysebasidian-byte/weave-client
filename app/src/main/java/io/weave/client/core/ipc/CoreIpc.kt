@@ -12,6 +12,7 @@ import io.weave.client.core.hotspot.HotspotWifi
 import io.weave.client.core.diagnostics.AppConnectionTrace
 import io.weave.client.core.diagnostics.DirectExposure
 import io.weave.client.core.diagnostics.PrivacyConfiguration
+import io.weave.client.core.control.ExitSignal
 import io.weave.client.core.engine.EngineRuntimeSnapshot
 import io.weave.client.core.engine.NodeHealthSnapshot
 import io.weave.client.core.vpn.VpnRuntimeSnapshot
@@ -168,6 +169,7 @@ internal object CoreIpc {
         putLong("up", value.uploadBytesPerSecond)
         putLong("down", value.downloadBytesPerSecond)
         putLong("attributed", value.attributedAppConnections)
+        putInt("signal", value.exitSignal.ordinal)
         value.sessionTraffic?.let {
             putLong("sessionUp", it.uploadedBytes)
             putLong("sessionDown", it.downloadedBytes)
@@ -186,6 +188,7 @@ internal object CoreIpc {
             downloadBytesPerSecond = bundle.getLong("down"),
             attributedAppConnections = bundle.getLong("attributed"),
             sessionTraffic = if (up >= 0 && down >= 0) SessionTraffic(up, down) else null,
+            exitSignal = ExitSignal.entries.getOrElse(bundle.getInt("signal")) { ExitSignal.FINE },
         )
     }
 

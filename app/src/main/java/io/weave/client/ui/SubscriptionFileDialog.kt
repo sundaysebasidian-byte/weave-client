@@ -93,7 +93,7 @@ internal fun SubscriptionFileDialog(
                     Text("${localizeWeaveText("订阅", language)}: ${candidate?.subscriptions ?: selected.size}", translate = false)
                     if (candidate != null) Text("${localizeWeaveText("节点", language)}: ${candidate.nodes}", translate = false)
                 }
-                if (busy) CircularProgressIndicator(Modifier.size(22.dp))
+                if (busy) WeaveBusy(Modifier.size(22.dp))
                 notice?.let { Text(it) }
             }
         },

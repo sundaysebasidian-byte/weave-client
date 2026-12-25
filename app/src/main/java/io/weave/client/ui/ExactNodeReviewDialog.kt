@@ -180,7 +180,7 @@ internal fun ExactNodeReviewDialog(close: () -> Unit) {
 internal fun ExactBindingPreview(
     entries: List<ExactNodeReview.Origin>, bindings: ExactNodeBindings?, close: () -> Unit, edit: () -> Unit,
 ) {
-    WeaveDialog(onDismissRequest = close, title = {
+    WeaveFormSheet(onDismissRequest = close, title = {
         Text(stringResource(R.string.exact_bindings_title), translate = false)
     }, text = {
         LazyColumn(Modifier.fillMaxWidth().heightIn(max = 400.dp).testTag("exact-origin-list"),
@@ -204,7 +204,7 @@ internal fun ExactBindingPreview(
                 }
             }
         }
-    }, confirmButton = { TextButton(onClick = close) { Text("关闭") } }, dismissButton = {
+    }, confirmButton = { Button(onClick = close) { Text("关闭") } }, dismissButton = {
         if (entries.all { it.identity != null }) TextButton(onClick = edit) { Text("批量编辑本地标签") }
     })
 }

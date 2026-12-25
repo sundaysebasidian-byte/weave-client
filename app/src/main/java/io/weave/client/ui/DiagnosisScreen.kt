@@ -18,7 +18,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Warning
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -195,7 +194,7 @@ internal fun StepRow(label: String, value: String, tone: WeaveStatusTone) {
         Modifier.fillMaxWidth().padding(vertical = 4.dp).semantics(mergeDescendants = true) {},
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top,
     ) {
-        Text(label, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(0.38f), translate = false)
+        Text(label, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(0.38f), translate = false)
         Text(value, fontSize = 13.sp, lineHeight = 19.sp, modifier = Modifier.weight(0.62f), translate = false,
             style = MaterialTheme.typography.bodyMedium.merge(TabularNumbers),
             color = if (tone == WeaveStatusTone.NEUTRAL) MaterialTheme.colorScheme.onSurfaceVariant else weaveToneColor(tone))

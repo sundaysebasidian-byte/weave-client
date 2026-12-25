@@ -35,7 +35,7 @@ internal fun ExpertRoutingYamlDialog(close: () -> Unit) {
         issue = if (accepted) null else ExpertRoutingYaml.Issue(1, ExpertRoutingYaml.Reason.TOO_LARGE, baseline)
     }
     val keyboard = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false)
-    WeaveDialog(onDismissRequest = { if (!busy) close() },
+    WeaveFormSheet(locked = busy, onDismissRequest = { if (!busy) close() },
         properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
         title = { Text("检查路由 YAML") },
         text = {
@@ -79,7 +79,7 @@ internal fun ExpertRoutingYamlDialog(close: () -> Unit) {
             }
         },
         confirmButton = {
-            TextButton(enabled = !busy && (validated || review != null || (draft.isNotBlank() && issue?.reason != ExpertRoutingYaml.Reason.TOO_LARGE)), onClick = {
+            Button(enabled = !busy && (validated || review != null || (draft.isNotBlank() && issue?.reason != ExpertRoutingYaml.Reason.TOO_LARGE)), onClick = {
                 if (validated || review != null) { validated = false; review = null }
                 else {
                     busy = true

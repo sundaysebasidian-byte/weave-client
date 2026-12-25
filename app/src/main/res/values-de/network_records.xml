@@ -12,8 +12,8 @@
     <string name="rec_unanswered">Keine Daten empfangen</string>
     <string name="rec_duration">Dauer %1$s</string>
     <string name="rec_dial">Verbindungsaufbau %1$s</string>
-    <string name="rec_need_vpn">Nach dem Verbinden verfügbar.</string>
-    <string name="rec_unreadable">Der Kern konnte nicht gelesen werden.</string>
+    <string name="rec_need_vpn">Nach dem Verbinden verfügbar</string>
+    <string name="rec_unreadable">Der Kern konnte nicht gelesen werden</string>
     <string name="rec_timeout">Zeitüberschreitung</string>
     <string name="rec_refused">Abgelehnt</string>
     <string name="rec_dns">Namensauflösung fehlgeschlagen</string>

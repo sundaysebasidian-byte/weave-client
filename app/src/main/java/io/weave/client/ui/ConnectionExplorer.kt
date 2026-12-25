@@ -140,7 +140,7 @@ internal fun SocketGroupRow(group: SocketGroup, open: (Int) -> Unit) {
         "↓ ${TrafficFormat.bytes(group.received)}   ↑ ${TrafficFormat.bytes(group.sent)}"
     val action = if (group.uid == null) Modifier else Modifier.testTag("socket-uid-${group.uid}")
         .clickable { open(group.uid) }
-    LiquidGlassPanel(modifier = Modifier.fillMaxWidth().then(action), shape = RoundedCornerShape(18.dp)) {
+    LiquidGlassPanel(modifier = Modifier.fillMaxWidth().then(action), shape = RoundedCornerShape(WeaveUiTokens.radiusMedium)) {
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(name, style = MaterialTheme.typography.titleSmall, translate = false)
             Text(totals, translate = false)

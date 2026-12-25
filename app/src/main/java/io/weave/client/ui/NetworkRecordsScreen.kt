@@ -24,7 +24,6 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SyncAlt
 import androidx.compose.material.icons.rounded.TravelExplore
 import androidx.compose.material.icons.rounded.Warning
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -354,7 +353,7 @@ private fun clock(at: Long): String {
 @Composable
 private fun RecordRow(title: String, state: String, tone: WeaveStatusTone, lines: List<String>, onClick: (() -> Unit)? = null, clickLabel: String? = null) {
     val tap = if (onClick != null) Modifier.clickable(onClickLabel = clickLabel, onClick = onClick) else Modifier
-    LiquidGlassPanel(shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth().then(tap)) {
+    LiquidGlassPanel(shape = RoundedCornerShape(WeaveUiTokens.radiusMedium), modifier = Modifier.fillMaxWidth().then(tap)) {
         Column(
             Modifier.fillMaxWidth().padding(14.dp).semantics(mergeDescendants = true) {},
             verticalArrangement = Arrangement.spacedBy(3.dp),

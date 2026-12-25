@@ -133,7 +133,7 @@ internal fun ShareCopyRow(label: String, value: String, monospace: Boolean = fal
     val failed = copy("无法写入剪贴板，请重试")
     val action = copy("复制") + " · " + label
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(WeaveUiTokens.radiusSmall),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.52f),
         modifier = Modifier.fillMaxWidth(),
     ) {
@@ -145,7 +145,7 @@ internal fun ShareCopyRow(label: String, value: String, monospace: Boolean = fal
                 Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, translate = false)
                 Text(
                     value,
-                    fontSize = 14.sp,
+                    fontSize = 15.sp,
                     lineHeight = 18.sp,
                     fontWeight = FontWeight.Medium,
                     fontFamily = if (monospace) FontFamily.Monospace else null,

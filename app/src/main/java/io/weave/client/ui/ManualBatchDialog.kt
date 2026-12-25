@@ -38,7 +38,7 @@ internal fun ManualBatchDialog(load: suspend () -> List<ManualBatchRow>,
     val canSave = editable && names != null && (!changeTag || label.isSuccess) && selectedRows.any {
         names[it.sourceId] != it.name || changeTag && it.label != label.getOrNull()
     }
-    WeaveDialog(onDismissRequest = { if (!busy) close() }, title = { Text("整理手动节点") }, text = {
+    WeaveFormSheet(locked = busy, onDismissRequest = { if (!busy) close() }, title = { Text("整理手动节点") }, text = {
         LazyColumn(Modifier.fillMaxWidth().heightIn(max = 460.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item {
                 if (stale) Text("无法保存手动节点，请重新打开重试", color = MaterialTheme.colorScheme.error)
@@ -75,7 +75,7 @@ internal fun ManualBatchDialog(load: suspend () -> List<ManualBatchRow>,
             }
         }
     }, confirmButton = {
-        TextButton(modifier = Modifier.testTag("manual-batch-save"), enabled = canSave, onClick = {
+        Button(modifier = Modifier.testTag("manual-batch-save"), enabled = canSave, onClick = {
             busy = true
             scope.launch {
                 try { save(selectedRows, namePrefix, changeTag, if (changeTag) label.getOrNull() else null); close() }

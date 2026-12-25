@@ -50,8 +50,6 @@ import androidx.compose.material.icons.rounded.SyncAlt
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalTextStyle
@@ -153,7 +151,7 @@ internal fun ExternalImportDialog(
                     lineHeight = 19.sp,
                 )
                 if (value is ExternalImport.Remote) {
-                    LiquidGlassPanel(shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                    LiquidGlassPanel(shape = RoundedCornerShape(WeaveUiTokens.radiusSmall), modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(12.dp)) {
                             Text("来源", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(value.host, fontWeight = FontWeight.SemiBold, translate = false)
@@ -173,7 +171,7 @@ internal fun ExternalImportDialog(
         confirmButton = {
             Button(onClick = { onConfirm(name) }, enabled = !running && !blockedByOtherImport) {
                 if (running) {
-                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                    WeaveBusy(modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(8.dp))
                 }
                 Text(if (running) "正在校验" else "导入")
@@ -194,7 +192,7 @@ internal fun SubscriptionAutoUpdateDialog(
     var unmetered by rememberSaveable { mutableStateOf(unmeteredOnly) }
     val density = androidx.compose.ui.platform.LocalDensity.current
     val intervals = listOf(0, 6, 12, 24)
-    WeaveDialog(
+    WeaveFormSheet(
         onDismissRequest = onDismiss,
         title = { Text("自动更新订阅", fontWeight = FontWeight.Bold) },
         text = {
@@ -245,7 +243,7 @@ internal fun SubscriptionAutoUpdateDialog(
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { onSave(selectedHours, unmetered) }) { Text("保存") } },
+        confirmButton = { Button(onClick = { onSave(selectedHours, unmetered) }) { Text("保存") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
     )
 }
@@ -560,7 +558,7 @@ private fun ConnectedSessionScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (error && connections.isNotEmpty()) {
-                WeaveStateBlock(title = "无法读取内核连接；请确认 VPN 已连接。", icon = Icons.Rounded.Warning,
+                WeaveStateBlock(title = stringResource(R.string.rec_unreadable), translate = false, icon = Icons.Rounded.Warning,
                     tone = WeaveStatusTone.CRITICAL, actionLabel = "重试", onAction = ::refresh)
             }
         }
@@ -580,7 +578,7 @@ private fun ConnectedSessionScreen(
                 item(key = ConnectionListSlot.STATE, contentType = "state") {
                     when {
                         error && connections.isEmpty() -> WeaveStateBlock(
-                            title = "无法读取内核连接；请确认 VPN 已连接。",
+                            title = stringResource(R.string.rec_unreadable), translate = false,
                             icon = Icons.Rounded.Warning,
                             tone = WeaveStatusTone.CRITICAL,
                             actionLabel = "重试",
@@ -685,7 +683,7 @@ private fun ConnectionsOverview(
                     Text(
                         "↓ ${TrafficFormat.rate(currentRate.second)}",
                         fontWeight = FontWeight.SemiBold,
-                        fontSize = 18.sp,
+                        fontSize = 21.sp,
                         lineHeight = 22.sp,
                         style = MaterialTheme.typography.titleMedium.merge(TabularNumbers).copy(textDirection = TextDirection.Ltr),
                         translate = false,
@@ -731,7 +729,7 @@ internal fun ConnectionRow(
     val tap = if (create != null && connection.destination.isNotBlank()) {
         Modifier.clickable(onClickLabel = add) { create(connection.destination, connection.network) }
     } else Modifier
-    LiquidGlassPanel(shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth().then(tap)) {
+    LiquidGlassPanel(shape = RoundedCornerShape(WeaveUiTokens.radiusMedium), modifier = Modifier.fillMaxWidth().then(tap)) {
         BoxWithConstraints(
             Modifier.fillMaxWidth().padding(start = 14.dp, top = 12.dp, bottom = 12.dp, end = 4.dp),
         ) {
@@ -830,13 +828,15 @@ private fun ConnectionRowDetails(connection: CoreConnection, appName: String) {
 internal fun LogsScreen(onDismiss: () -> Unit) {
     val context = LocalContext.current
     val api = remember { CoreApi(context.applicationContext) }
-    LogsScreen(onDismiss, api::streamLogs)
+    val runtime by VpnRuntimeState.snapshot.collectAsStateWithLifecycle()
+    LogsScreen(onDismiss, runtime.state == ConnectionState.CONNECTED, api::streamLogs)
 }
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 internal fun LogsScreen(
     onDismiss: () -> Unit,
+    connected: Boolean = true,
     streamLogs: suspend (String, (CoreLogLine) -> Unit) -> Unit,
 ) {
     val context = LocalContext.current
@@ -865,7 +865,7 @@ internal fun LogsScreen(
         lines.clear()
         followsTail = true
     }
-    val running = !userPaused && !error
+    val running = connected && !userPaused && !error
     val collectionLevel = level
     val requestedEpoch = collectionEpoch
     val shouldCollect = running && lifecycle.isAtLeast(Lifecycle.State.RESUMED)
@@ -915,6 +915,7 @@ internal fun LogsScreen(
         onDismiss = onDismiss,
         secure = true,
         actions = {
+            if (!connected && lines.isEmpty()) return@WeaveToolScreen
             val notice = LocalDialogNotice.current
             HeaderActionButton(if (running) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                 localizedContentDescription(if (running) "暂停" else "继续"), onClick = {
@@ -932,6 +933,10 @@ internal fun LogsScreen(
                 enabled = lines.isNotEmpty())
         },
     ) {
+        if (!connected && lines.isEmpty()) {
+            WeaveStateBlock(title = stringResource(R.string.rec_need_vpn), icon = Icons.Rounded.SyncAlt, translate = false)
+            return@WeaveToolScreen
+        }
         DiagnosticControls(reserveRows = lines.isNotEmpty()) {
             // Level chips wrap instead of overflowing at narrow widths or large font scales.
             androidx.compose.foundation.layout.FlowRow(

@@ -1426,6 +1426,8 @@
 {"id":"OpenVPN 配置缺少 CA 证书","text":"OpenVPN प्रोफ़ाइल में CA प्रमाणपत्र नहीं है"}
 {"id":"OpenVPN 配置缺少客户端证书","text":"OpenVPN प्रोफ़ाइल में क्लाइंट प्रमाणपत्र नहीं है"}
 {"id":"安卓在更新 Weave 后仍拦着它的网络，请重启手机","text":"अपडेट के बाद भी Android, Weave का नेटवर्क रोक रहा है। फ़ोन को रीस्टार्ट करें।"}
+{"id":"节点不通","text":"नोड जवाब नहीं दे रहा"}
+{"id":"还没有策略包","text":"अभी कोई पॉलिसी पैक नहीं"}
 {"id":"dynamic:legacy:^(.*) \\[(S0[1-6])\\]$#compose","text":"{message} [{code}]"}
 {"id":"dynamic:legacy:^(.+) · (.+) · (.+) · DNS 旁路保护 \\+ (.+)$#1","text":"DNS बाइपास सुरक्षा"}
 {"id":"dynamic:legacy:^(.+) · (.+)；解析器域名的引导查询使用明文 DNS，实际泄漏情况需独立核验$#compose","text":"{transport} · {profile} · {explanation}"}

@@ -19,8 +19,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Speed
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TextButton
@@ -163,7 +161,7 @@ internal fun DnsSettingsDialog(
             editingCustom = false
             error = null
         }
-        WeaveDialog(
+        WeaveFormSheet(locked = saving, 
             onDismissRequest = { if (!saving) leave() },
             properties = DialogProperties(
                 securePolicy = androidx.compose.ui.window.SecureFlagPolicy.SecureOn, dismissOnClickOutside = !saving,
@@ -187,7 +185,7 @@ internal fun DnsSettingsDialog(
                 )
             },
             confirmButton = {
-                TextButton(
+                Button(
                     enabled = !saving && !endpointTooLong,
                     onClick = {
                         saving = true
@@ -226,9 +224,8 @@ private fun DnsProbePanel(
             modifier = Modifier.fillMaxWidth(),
         ) {
             if (state.running) {
-                CircularProgressIndicator(
+                WeaveBusy(
                     modifier = Modifier.size(16.dp),
-                    strokeWidth = 2.dp,
                     color = MaterialTheme.colorScheme.onPrimary,
                 )
                 Spacer(Modifier.width(8.dp))

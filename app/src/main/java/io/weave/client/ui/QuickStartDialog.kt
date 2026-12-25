@@ -42,13 +42,10 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Warning
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
@@ -762,32 +759,10 @@ private fun GuideButton(
     enabled: Boolean = true,
     busy: Boolean = false,
 ) {
-    val interaction = remember { MutableInteractionSource() }
-    val buttonModifier = modifier
-        .fillMaxWidth()
-        .heightIn(min = WeaveUiTokens.actionHeight)
-        .then(if (reducedMotion) Modifier else Modifier.pressScale(interaction))
-    val shape = RoundedCornerShape(WeaveUiTokens.actionRadius)
-    val padding = PaddingValues(horizontal = 20.dp, vertical = 12.dp)
+    val wide = modifier.fillMaxWidth().heightIn(min = WeaveUiTokens.actionHeight)
     when (tone) {
-        ButtonTone.Filled -> Button(
-            onClick = onClick,
-            modifier = buttonModifier,
-            enabled = enabled,
-            shape = shape,
-            contentPadding = padding,
-            interactionSource = interaction,
-        ) { ButtonLabel(label, showSpinner = busy && !reducedMotion) }
-
-        ButtonTone.Outlined -> OutlinedButton(
-            onClick = onClick,
-            modifier = buttonModifier,
-            enabled = enabled,
-            shape = shape,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-            contentPadding = padding,
-            interactionSource = interaction,
-        ) { ButtonLabel(label, showSpinner = busy && !reducedMotion) }
+        ButtonTone.Filled -> Button(onClick, wide, enabled) { ButtonLabel(label, showSpinner = busy && !reducedMotion) }
+        ButtonTone.Outlined -> OutlinedButton(onClick, wide, enabled) { ButtonLabel(label, showSpinner = busy && !reducedMotion) }
     }
 }
 
@@ -798,10 +773,9 @@ private fun GuideButton(
 @Composable
 private fun ButtonLabel(label: String, showSpinner: Boolean) {
     if (showSpinner) {
-        CircularProgressIndicator(
+        WeaveBusy(
             modifier = Modifier.size(18.dp),
             color = LocalContentColor.current,
-            strokeWidth = 2.dp,
         )
         Spacer(Modifier.width(10.dp))
     }

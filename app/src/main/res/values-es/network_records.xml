@@ -12,8 +12,8 @@
     <string name="rec_unanswered">Sin datos recibidos</string>
     <string name="rec_duration">Duración %1$s</string>
     <string name="rec_dial">Conexión %1$s</string>
-    <string name="rec_need_vpn">Disponible cuando te conectes.</string>
-    <string name="rec_unreadable">No se pudo leer el núcleo.</string>
+    <string name="rec_need_vpn">Disponible cuando te conectes</string>
+    <string name="rec_unreadable">No se pudo leer el núcleo</string>
     <string name="rec_timeout">Tiempo agotado</string>
     <string name="rec_refused">Rechazada</string>
     <string name="rec_dns">Error al resolver el dominio</string>

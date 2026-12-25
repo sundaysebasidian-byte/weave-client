@@ -5,6 +5,9 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.compose.runtime.Immutable
 import io.weave.client.core.bridge.NativeBridge
+import io.weave.client.core.control.CoreControlStatus
+import io.weave.client.core.control.ExitSignal
+import io.weave.client.core.control.exitSignal
 import io.weave.client.core.bridge.NativeTunCallback
 import io.weave.client.core.diagnostics.CoreApi
 import io.weave.client.core.vpn.RuntimeFailure
@@ -44,6 +47,7 @@ data class EngineRuntimeSnapshot(
     val downloadBytesPerSecond: Long,
     val attributedAppConnections: Long,
     val sessionTraffic: SessionTraffic? = null,
+    val exitSignal: ExitSignal = ExitSignal.FINE,
 )
 
 /** The core resets both cumulative counters on teardown. Never integrate the sampled rates. */
@@ -382,6 +386,11 @@ class MihomoEngineAdapter(context: Context) : EngineAdapter {
         return "$name type=$type members=${members.size} selected=$selectedKind shape=$shape"
     }
 
+    private fun readExitSignal(coreName: String): ExitSignal = runCatching {
+        NativeBridge.control(null)?.let(CoreControlStatus::parse)
+            ?.let { exitSignal(it.nodes, coreName, System.currentTimeMillis()) }
+    }.getOrNull() ?: ExitSignal.FINE
+
     private fun readLiveExit(): LiveExit? = LiveExitReader.read(NativeBridge::queryGroup)
 
     fun queryRuntime(includeSessionTotal: Boolean): EngineRuntimeSnapshot? = runCatching {
@@ -406,6 +415,7 @@ class MihomoEngineAdapter(context: Context) : EngineAdapter {
             downloadBytesPerSecond = traffic.getOrElse(1) { 0L },
             attributedAppConnections = ATTRIBUTION_MATCHES.get(),
             sessionTraffic = cumulative,
+            exitSignal = if (includeSessionTotal && exit.coreName.isNotEmpty()) readExitSignal(exit.coreName) else ExitSignal.FINE,
         )
     }.getOrNull()
 

@@ -10,7 +10,7 @@
     <string name="share_credentials_warning">استخدم شبكة محلية موثوقة. لا يؤدي تسجيل الدخول إلى الوكيل إلى تشفير الاتصال المحلي. أوقف المشاركة عند الانتهاء.</string>
     <string name="qr_scan_hint">وجّه الكاميرا نحو رمز QR. اضغط على المعاينة لضبط التركيز. لا يُلتقط ولا يُحفظ أي تصوير.</string>
     <string name="settings_vpn_lock">في إعدادات VPN في Android، فعّل الاتصال الدائم وحظر الاتصالات بدون VPN.</string>
-    <string name="rules_empty_help">أضف نطاقًا أو مجال عناوين IP، ثم اختر الاتصال المباشر أو الوكيل أو الحظر.</string>
+    <string name="rules_empty_help">لا توجد قواعد بعد</string>
     <string name="settings_release_update_help">يتحقق إصدار Android ARM64 من التحديثات عبر GitHub. يمكن إيقاف التحقق التلقائي في تحديثات التطبيق. نزّل الحزمة يدويًا وأكّد التثبيت في Android.</string>
     <string name="karing_manual_hint">الاستيراد المباشر من Karing غير متاح. اختر طريقة أخرى أدناه.</string>
 </resources>

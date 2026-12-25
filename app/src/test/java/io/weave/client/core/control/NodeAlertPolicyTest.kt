@@ -16,6 +16,16 @@ class NodeAlertPolicyTest {
         assertEquals("n", NodeAlertPolicy().decide(listOf(failing("n")), now).alert?.name)
     }
 
+    @Test fun theHomePageTurnsOnlyForSeveralRecentFailuresOfTheNodeInUse() {
+        assertEquals(ExitSignal.FINE, exitSignal(emptyList(), "n", now))
+        assertEquals(ExitSignal.FINE, exitSignal(listOf(failing("other")), "n", now))
+        assertEquals(ExitSignal.SILENT, exitSignal(listOf(failing("n", failed = 3, hosts = 2, span = 0)), "n", now))
+        listOf(failing("n", failed = 2), failing("n", hosts = 1), failing("n", at = now - 120_001)).forEach {
+            assertEquals(ExitSignal.UNANSWERED, exitSignal(listOf(it), "n", now))
+        }
+        assertEquals("the phone is offline", ExitSignal.UNANSWERED, exitSignal(listOf(failing("n"), failing("DIRECT")), "n", now))
+    }
+
     @Test fun aBrokenNetworkBlamesNoNode() {
         val rows = listOf(NodeFailure("DIRECT", 3, 2, now - 5_000, now, 0), failing("n"))
         assertNull(NodeAlertPolicy().decide(rows, now).alert)

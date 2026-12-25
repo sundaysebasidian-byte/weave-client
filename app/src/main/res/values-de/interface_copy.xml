@@ -10,7 +10,7 @@
     <string name="share_credentials_warning">Nutze ein vertrauenswürdiges lokales Netz. Die Proxy-Anmeldung verschlüsselt die lokale Verbindung nicht. Schalte die Freigabe danach aus.</string>
     <string name="qr_scan_hint">Auf den QR-Code richten; zum Fokussieren tippen. Es werden keine Fotos aufgenommen oder gespeichert.</string>
     <string name="settings_vpn_lock">Aktiviere in den VPN-Einstellungen von Android dauerhaftes VPN und das Blockieren von Verbindungen ohne VPN.</string>
-    <string name="rules_empty_help">Füge eine Domain oder einen IP-Bereich hinzu und wähle Direkt, Proxy oder Blockieren.</string>
+    <string name="rules_empty_help">Noch keine Regeln</string>
     <string name="settings_release_update_help">Die Android-ARM64-Version sucht auf GitHub nach Updates. Automatische Prüfungen lassen sich unter App-Updates abschalten. Lade das Paket manuell herunter und bestätige die Installation in Android.</string>
     <string name="karing_manual_hint">Direkter Import aus Karing ist nicht verfügbar. Wähle unten eine andere Importmethode.</string>
 </resources>

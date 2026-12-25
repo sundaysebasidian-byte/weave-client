@@ -5,7 +5,7 @@
     <string name="link_history_read_error">无法读取或保存记录。可重试，或清除数据并关闭记录。</string>
     <string name="link_history_disable_clear">清除并关闭</string>
     <string name="link_history_unavailable">当前网络未知。以下为历史记录。</string>
-    <string name="link_history_empty">还没有记录。</string>
+    <string name="link_history_empty">还没有记录</string>
     <string name="link_history_counts">各网络类型的记录次数</string>
     <string name="link_history_count">%1$s · %2$d</string>
     <string name="link_history_timeline">最近记录</string>

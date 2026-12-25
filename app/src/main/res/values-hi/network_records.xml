@@ -12,8 +12,8 @@
     <string name="rec_unanswered">कोई डेटा नहीं मिला</string>
     <string name="rec_duration">अवधि %1$s</string>
     <string name="rec_dial">कनेक्शन %1$s</string>
-    <string name="rec_need_vpn">कनेक्ट करने के बाद उपलब्ध।</string>
-    <string name="rec_unreadable">कोर से पढ़ा नहीं जा सका।</string>
+    <string name="rec_need_vpn">कनेक्ट करने के बाद उपलब्ध</string>
+    <string name="rec_unreadable">कोर से पढ़ा नहीं जा सका</string>
     <string name="rec_timeout">समय समाप्त</string>
     <string name="rec_refused">अस्वीकृत</string>
     <string name="rec_dns">डोमेन नहीं मिला</string>

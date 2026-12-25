@@ -12,6 +12,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -37,7 +38,6 @@ import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -237,7 +237,10 @@ internal fun ExitPickerPage(
                 if (!filtering) item(key = "kinds") {
                     ExitKinds(
                         automatic = subscription?.takeUnless { it.manualNode }, local = !proxyOnly, allowBlock = allowBlock,
-                        selected = selectedTarget, onSelect = onSelect,
+                        // With no exit saved the core picks one itself, so automatic is what is in use.
+                        selected = selectedTarget ?: subscription?.takeIf { !allowBlock && !showGroups }
+                            ?.let { RouteTarget(RouteKind.AUTO, "自动选择", subscriptionId = it.id) },
+                        onSelect = onSelect,
                     )
                 }
                 if (showGroups) items(customGroups, key = { "group.${it.id}" }, contentType = { "group" }) { group ->
@@ -261,9 +264,9 @@ internal fun ExitPickerPage(
                 }
                 if (subscription == null) return@LazyColumn
                 if (regions == null) {
-                    item(key = "loading") { CircularProgressIndicator(Modifier.padding(12.dp).size(24.dp), strokeWidth = 2.dp) }
+                    item(key = "loading") { WeaveBusy(Modifier.padding(12.dp).size(24.dp)) }
                 } else if (regions.isEmpty() && filtering) {
-                    item(key = "none") { Text("没有匹配的节点", modifier = Modifier.padding(vertical = 12.dp)) }
+                    item(key = "none") { WeaveStateBlock(title = "没有匹配的节点", icon = WeaveIcons.Servers) }
                 }
                 regions?.forEach { region ->
                     // One unnamed group needs no heading.
@@ -434,10 +437,10 @@ internal fun SelectableNodeOptionRow(
                 customActions = listOf(CustomAccessibilityAction(starLabel) { onFavorite(); true })
             }
             .heightIn(min = 54.dp)
-            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+            .padding(start = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
             Text(
                 displayName, fontWeight = FontWeight.Medium, fontSize = 15.sp, lineHeight = 20.sp,
                 color = if (selected) weaveOnSelectedColor() else scheme.onSurface,
@@ -449,16 +452,17 @@ internal fun SelectableNodeOptionRow(
                 modifier = Modifier.testTag("picker-protocol-${node.id}"),
             )
         }
-        if (favorite || selected) {
-            IconButton(onClick = onFavorite, modifier = Modifier.size(36.dp)) {
+        Spacer(Modifier.width(10.dp))
+        DelayLine(health, checked)
+        // Every row keeps the star's place at its end, so the delay lines stay in one column.
+        Box(Modifier.size(WeaveUiTokens.minTouchTarget), contentAlignment = Alignment.Center) {
+            if (favorite || selected) IconButton(onClick = onFavorite) {
                 Icon(
                     if (favorite) Icons.Rounded.Star else Icons.Rounded.StarBorder, starLabel,
                     Modifier.size(18.dp), tint = scheme.primary.copy(alpha = if (favorite) 1f else 0.55f),
                 )
             }
         }
-        Spacer(Modifier.width(10.dp))
-        DelayLine(health, checked)
     }
 }
 

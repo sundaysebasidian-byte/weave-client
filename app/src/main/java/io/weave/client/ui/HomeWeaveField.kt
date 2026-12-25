@@ -50,6 +50,9 @@ private val WeaveEasing = CubicBezierEasing(0.45f, 0.05f, 0.3f, 1f)
 private const val WEAVE_MS = 1700
 private const val TAU = (2 * PI).toFloat()
 private const val POINTS = 161
+/** Half the space between the two parts of a broken line, and the length of one dash, in samples. */
+private const val PART_POINTS = 5
+private const val PART_DASH = 2
 private const val GLINT_WASHES = 12
 /** The most of the line, around its middle, that the loop is tied in. */
 private const val LOOP_WINDOW = 0.3f
@@ -99,6 +102,8 @@ internal fun WeaveStrands(
     modifier: Modifier = Modifier,
     traffic: () -> Long = { 0L },
     onKnotTied: () -> Unit = {},
+    /** Connected, but the node does not answer: the line parts and its far half is only dashes. */
+    severed: Boolean = false,
 ) {
     val scheme = MaterialTheme.colorScheme
     val live = weaveLiveTone()
@@ -113,12 +118,13 @@ internal fun WeaveStrands(
         animationSpec = if (stage == WeaveStage.IDLE) tween(900, easing = FastOutSlowInEasing) else tween(WEAVE_MS, easing = WeaveEasing),
         label = "weave-progress",
     )
-    val knotReady by remember(stage) { derivedStateOf { stage == WeaveStage.WOVEN && progress.value > 0.98f } }
+    val parted = severed && stage == WeaveStage.WOVEN
+    val knotReady by remember(stage, parted) { derivedStateOf { stage == WeaveStage.WOVEN && !parted && progress.value > 0.98f } }
     val tension = animateFloatAsState(
         when (stage) {
             WeaveStage.IDLE -> 0f
             WeaveStage.WEAVING -> 0.78f
-            WeaveStage.WOVEN -> 1f
+            WeaveStage.WOVEN -> if (parted) 0f else 1f
             WeaveStage.FRAYED -> 0.4f
         },
         tween(1400, easing = WeaveEasing),
@@ -135,6 +141,7 @@ internal fun WeaveStrands(
         label = "weave-speed",
     )
     val fray = animateFloatAsState(if (frayed) 1f else 0f, tween(1100, easing = WeaveEasing), label = "weave-fray")
+    val part = animateFloatAsState(if (parted) 1f else 0f, tween(1100, easing = WeaveEasing), label = "weave-part")
     val glow = animateFloatAsState(if (knotReady) 1f else 0f, tween(900, easing = FastOutSlowInEasing), label = "weave-glint")
 
     // The moment the loop is tied: a short pull on the thread and an elastic release.
@@ -185,7 +192,7 @@ internal fun WeaveStrands(
                 // fast display need not redraw them at its full rate. Transitions still do.
                 when (currentStage) {
                     WeaveStage.IDLE -> if (tension.value == 0f) delay(IDLE_FRAME_GAP_MS)
-                    WeaveStage.WOVEN -> if (tension.value == 1f) delay(WOVEN_FRAME_GAP_MS)
+                    WeaveStage.WOVEN -> if (tension.value == (if (parted) 0f else 1f)) delay(WOVEN_FRAME_GAP_MS)
                     else -> Unit
                 }
             }
@@ -196,6 +203,7 @@ internal fun WeaveStrands(
         if (frayed) scheme.onSurfaceVariant.copy(alpha = 0.5f) else scheme.primary,
         WeaveMotion.standard(), label = "weave-ink",
     ).value
+    val broken = scheme.error
     val warp = scheme.onSurface.copy(alpha = 0.035f)
     val ground = scheme.background
     val glint = if (dark) live else lerp(live, Color.White, 0.25f)
@@ -323,6 +331,7 @@ internal fun WeaveStrands(
                     val ten = tension.value
                     val reveal = progress.value
                     val fr = fray.value
+                    val cut = part.value
                     val radius = maxRadius * ten * (1f + 0.025f * sin(TAU * t / 10f)) * (1f - 0.2f * pull.value)
                     // The loop grows upward; lowering the thread keeps the drawing centred.
                     val base = cy + 0.62f * radius
@@ -331,7 +340,7 @@ internal fun WeaveStrands(
                     stroke.shape(
                         x0, x1, base, radius, window,
                         drift = driftHeight * (1f - 0.8f * ten), driftPhase = -TAU * 0.06f * t,
-                        sag = fr * h * 0.22f, drawn = drawn,
+                        sag = fr * h * 0.22f + cut * h * 0.09f, sagSpan = if (cut > 0f) 0.5f else 0.16f, drawn = drawn,
                     )
                     drawPoints(warpEnds, PointMode.Lines, warpBrush, strokeWidth = 1f)
 
@@ -343,7 +352,7 @@ internal fun WeaveStrands(
                         sway.shift(TAU * 0.07f * t + c.phase)
                         companionPath.rewind()
                         var open = false
-                        for (i in 0 until drawn) {
+                        for (i in 0 until if (cut > 0.5f) minOf(drawn, POINTS / 2) else drawn) {
                             if (spreadAt[i] < 0f) {
                                 open = false
                                 continue
@@ -357,7 +366,17 @@ internal fun WeaveStrands(
                         drawPath(companionPath, companionBrushes[index], style = companionStroke)
                     }
 
-                    drawPath(outline(0, drawn - 1, 0f, drawn), ink)
+                    if (cut == 0f || drawn < POINTS) drawPath(outline(0, drawn - 1, 0f, drawn), ink) else {
+                        val middle = (POINTS - 1) / 2
+                        val space = (PART_POINTS * cut).roundToInt()
+                        drawPath(outline(0, middle - space, 0f, drawn), ink)
+                        if (cut < 1f) drawPath(outline(middle + space, drawn - 1, 0f, drawn), ink, alpha = 1f - cut)
+                        var i = middle + space
+                        while (i < drawn - 1) {
+                            drawPath(outline(i, min(i + PART_DASH, drawn - 1), 0f, drawn), broken, alpha = cut)
+                            i += PART_DASH * 2 + 1
+                        }
+                    }
 
                     val g = glow.value
                     val position = (t * 0.12f) % 1.5f - 0.25f
@@ -368,7 +387,7 @@ internal fun WeaveStrands(
                     if (under) drawGlint(centre, total * 0.09f, total, drawn, g)
 
                     // Where the loop crosses itself the second pass goes over the first.
-                    val crossing = if (ten > 0.5f && fr == 0f) OneStroke.crossing((x1 - x0) * window, radius) else null
+                    val crossing = if (ten > 0.5f && fr == 0f && cut == 0f) OneStroke.crossing((x1 - x0) * window, radius) else null
                     if (crossing != null) {
                         val j = (((0.5f - window / 2f) + window * (1f - crossing)) * (POINTS - 1)).roundToInt()
                         if (j + 4 < drawn) {

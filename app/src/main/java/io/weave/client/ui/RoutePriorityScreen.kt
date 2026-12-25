@@ -44,7 +44,7 @@ internal fun RoutePriorityScreen(overrideTitle: String, onOpenOverride: () -> Un
         Layer(Icons.AutoMirrored.Rounded.CallSplit, copy("默认出口")),
     )
     val scheme = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)
+    val shape = RoundedCornerShape(topStart = WeaveUiTokens.radiusLarge, topEnd = WeaveUiTokens.radiusLarge)
     WeaveToolScreen(title = "路由优先级", onDismiss = onDismiss) {
         LazyColumn(
             Modifier.weight(1f).fillMaxWidth(),
@@ -53,7 +53,7 @@ internal fun RoutePriorityScreen(overrideTitle: String, onOpenOverride: () -> Un
             itemsIndexed(layers) { index, layer ->
                 // Each card overlaps the one above and is a little wider and deeper in colour, like a stack seen from the front.
                 val last = index == layers.lastIndex
-                val edge = if (last) RoundedCornerShape(22.dp) else shape
+                val edge = if (last) RoundedCornerShape(WeaveUiTokens.radiusLarge) else shape
                 val side = 5.dp * (layers.lastIndex - index)
                 Row(
                     Modifier

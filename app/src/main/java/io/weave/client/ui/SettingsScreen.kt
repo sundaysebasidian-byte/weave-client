@@ -83,7 +83,6 @@ import androidx.compose.material.icons.rounded.TravelExplore
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.FilterNone
 import androidx.compose.material.icons.rounded.Wifi
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
@@ -853,7 +852,7 @@ internal fun SettingsScreen(
             choicesEnabled = pending == null && !loadingChoice,
             extraChoices = {
                 if (deferredLoading || loadingChoice) {
-                    CircularProgressIndicator(modifier = Modifier.padding(8.dp).size(16.dp), strokeWidth = 2.dp)
+                    WeaveBusy(modifier = Modifier.padding(8.dp).size(16.dp))
                 }
                 verifiedChoices.orEmpty().forEach { option ->
                     WeaveChoiceRow(
@@ -1203,10 +1202,12 @@ internal fun SettingsSearchRow(
             val fixed = if (LocalDensity.current.fontScale > 1.1f) Modifier
                 else Modifier.height(WeaveUiTokens.minTouchTarget).wrapContentHeight(unbounded = true)
             Column(fixed.padding(start = 24.dp).widthIn(max = 150.dp)) {
-                Text(
-                    title, translate = false,
-                    style = if (title.length > 8) MaterialTheme.typography.titleLarge
-                        else MaterialTheme.typography.displaySmall.copy(fontSize = 30.sp, lineHeight = 34.sp, fontWeight = FontWeight.Medium),
+                val style = MaterialTheme.typography.displaySmall
+                if (title.length > 8) Text(
+                    title, translate = false, style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() },
+                ) else androidx.compose.material3.Text(
+                    title, style = style.copy(fontWeight = FontWeight.Medium), maxLines = 1,
+                    autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(20.sp, style.fontSize, 1.sp),
                     modifier = Modifier.semantics { heading() },
                 )
             }
@@ -1268,7 +1269,6 @@ private fun SettingsCategoryStrip(
 ) {
     val scheme = MaterialTheme.colorScheme
     val copy = rememberAppOwnedCopy()
-    val scroll = rememberScrollState()
     val current = pager.currentPage
     var scrubbing by remember { mutableStateOf(false) }
     val track = if (isGraphite()) Modifier.graphiteSunken(CircleShape, scheme.surface) else
@@ -1277,19 +1277,23 @@ private fun SettingsCategoryStrip(
     val labelStyle = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold)
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
-    val widest = remember(categories, copy, labelStyle, density) {
-        with(density) { categories.maxOf { measurer.measure(copy(it.title), labelStyle, maxLines = 1).size.width }.toDp() }
+    val names = remember(categories, copy, labelStyle, density) {
+        with(density) { categories.map { measurer.measure(copy(it.title), labelStyle, maxLines = 1).size.width.toDp() } }
     }
-    val opened = TAB_SIDE * 2 + TAB_ICON + TAB_LABEL_GAP + widest
+    val opened = TAB_SIDE * 2 + TAB_ICON + TAB_LABEL_GAP
     BoxWithConstraints(
         Modifier.fillMaxWidth().testTag("settings-tabs")
             .then(if (pinned) Modifier.background(scheme.background) else Modifier),
     ) {
-        val minimum = TAB_CLOSED * (categories.size - 1) + opened
-        val inset = ((maxWidth - minimum) / 2).coerceIn(8.dp, WeaveUiTokens.screenHorizontal)
+        val closed = TAB_CLOSED * (categories.size - 1)
+        val inset = ((maxWidth - closed - opened - names.max()) / 2).coerceIn(8.dp, WeaveUiTokens.screenHorizontal)
         val available = maxWidth - inset * 2
-        val overflows = available < minimum
-        val gesture = if (overflows) Modifier.horizontalScroll(scroll) else Modifier.scrubTabs(
+        // A name that does not fit whole is left to the page below: the open tab then keeps to its icon.
+        val named = names.map { closed + opened + it + 1.dp <= available }
+        // A wide window has room for every name; otherwise only the open tab shows one.
+        val allNamed = opened + names.max() + 1.dp <= available / categories.size
+        val position = { motion.pill ?: (pager.currentPage + pager.currentPageOffsetFraction) }
+        val gesture = Modifier.scrubTabs(
             categories.size, current, 0.dp, 0.dp,
             onScrub = { target ->
                 if (!scrubbing) {
@@ -1303,8 +1307,7 @@ private fun SettingsCategoryStrip(
                 scrubbing = false
                 onSelect(it.roundToInt())
             },
-            openWidth = with(density) { measurer.measure(copy(categories[current].title), labelStyle, maxLines = 1).size.width.toDp() } +
-                TAB_SIDE * 2 + TAB_ICON + TAB_LABEL_GAP,
+            openWidth = if (named[current] && !allNamed) opened + names[current] else available / categories.size,
         )
         val height = WeaveUiTokens.minTouchTarget
         Box(Modifier.fillMaxWidth().padding(horizontal = inset).then(track).then(gesture)) {
@@ -1319,17 +1322,12 @@ private fun SettingsCategoryStrip(
                         val active = current == index
                         val title = copy(category.title)
                         val interaction = remember { MutableInteractionSource() }
-                        val bring = remember { BringIntoViewRequester() }
                         val indicators = remember(category.activeTitles, copy) {
                             category.activeTitles.joinToString(" · ", transform = copy)
                         }
-                        LaunchedEffect(active, pager.settledPage) {
-                            if (active && overflows) bring.bringIntoView()
-                        }
                         val ink by animateColorAsState(if (active) scheme.primary else scheme.onSurfaceVariant, WeaveMotion.quick(), label = "tab")
                         Row(
-                            Modifier.bringIntoViewRequester(bring)
-                                .pressScale(interaction, 0.94f).clip(CircleShape)
+                            Modifier.pressScale(interaction, 0.94f).clip(CircleShape)
                                 .selectable(
                                     selected = active, role = Role.Tab, onClick = { onSelect(index) },
                                     interactionSource = interaction, indication = WeaveIndication,
@@ -1347,15 +1345,16 @@ private fun SettingsCategoryStrip(
                         ) {
                             Icon(requireNotNull(category.icon), null, modifier = Modifier.size(TAB_ICON), tint = ink)
                             // The name takes the room its tab has beyond a closed one.
-                            Text(
+                            if (named[index]) Text(
                                 title, translate = false, style = labelStyle, color = ink, maxLines = 1,
                                 overflow = TextOverflow.Clip,
                                 modifier = Modifier.weight(1f, fill = false).layout { measurable, constraints ->
                                     val gap = TAB_LABEL_GAP.roundToPx()
                                     val natural = measurable.maxIntrinsicWidth(constraints.maxHeight)
-                                    val room = (constraints.maxWidth - TAB_SIDE.roundToPx() * 2 - gap).coerceIn(0, natural)
+                                    val share = if (allNamed) 1f else (1f - kotlin.math.abs(position() - index)).coerceIn(0f, 1f)
+                                    val room = (natural * share).roundToInt()
+                                        .coerceIn(0, (constraints.maxWidth - TAB_SIDE.roundToPx() * 2 - gap).coerceAtLeast(0))
                                     val text = measurable.measure(constraints.copy(minWidth = 0, maxWidth = natural))
-                                    val share = if (natural == 0) 0f else room / natural.toFloat()
                                     layout(if (room == 0) 0 else room + gap, text.height) {
                                         if (room > 0) text.placeRelativeWithLayer(gap, 0) { alpha = ((share - 0.45f) / 0.55f).coerceIn(0f, 1f) }
                                     }
@@ -1366,11 +1365,11 @@ private fun SettingsCategoryStrip(
                 },
             ) { measurables, _ ->
                 val count = categories.size
-                val total = (if (overflows) minimum else available).roundToPx()
-                val position = (motion.pill ?: (pager.currentPage + pager.currentPageOffsetFraction)).coerceIn(0f, count - 1f)
+                val total = available.roundToPx()
+                val position = position().coerceIn(0f, count - 1f)
                 val labels = List(count) { index ->
                     // Only the widths of the names differ between tabs.
-                    (TAB_SIDE * 2 + TAB_ICON + TAB_LABEL_GAP).toPx() + measurer.measure(copy(categories[index].title), labelStyle, maxLines = 1).size.width + 2f
+                    if (named[index] && !allNamed) (opened + names[index]).toPx() + 2f else total / count.toFloat()
                 }
                 val from = position.toInt().coerceAtMost(count - 1)
                 val to = (from + 1).coerceAtMost(count - 1)
@@ -1418,7 +1417,7 @@ private fun SettingsShortcuts(entries: List<LinkEntry>, preferences: NetworkPref
                     group.forEach { entry ->
                         LiquidGlassPanel(
                             modifier = Modifier.weight(1f).fillMaxHeight(),
-                            shape = RoundedCornerShape(WeaveUiTokens.iconTileRadius + 8.dp),
+                            shape = RoundedCornerShape(WeaveUiTokens.radiusMedium),
                             onClick = entry.onClick,
                         ) {
                         Row(
@@ -1427,7 +1426,7 @@ private fun SettingsShortcuts(entries: List<LinkEntry>, preferences: NetworkPref
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(entry.title, fontSize = 14.sp, lineHeight = 19.sp, fontWeight = FontWeight.Medium)
+                                Text(entry.title, fontSize = 15.sp, lineHeight = 19.sp, fontWeight = FontWeight.Medium)
                                 entry.subtitle?.let { Text(it, color = scheme.onSurfaceVariant, fontSize = 13.sp, lineHeight = 18.sp) }
                             }
                             if (density.fontScale < 1.7f) entry.illustration?.let { ShortcutEngraving(it, preferences, if (compact) 36.dp else 46.dp) }

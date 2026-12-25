@@ -41,13 +41,10 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.Composable
@@ -123,12 +120,12 @@ internal fun RuleSetsScreen(
             HeaderActionButton(Icons.Rounded.Refresh, localizedContentDescription("全部刷新"), onRefreshAll,
                 enabled = !state.running && state.sets.isNotEmpty())
             HeaderActionButton(Icons.Rounded.Add, localizedContentDescription("添加规则集"), { editor = RuleSetEditing(null) },
-                enabled = !state.running)
+                enabled = !state.running, emphasized = true)
         },
     ) {
         if (state.running) {
             Row(Modifier.padding(horizontal = 20.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                WeaveBusy(Modifier.size(16.dp))
                 Spacer(Modifier.width(8.dp))
                 Text("正在下载并校验", fontSize = 13.sp)
             }
@@ -163,7 +160,7 @@ internal fun RuleSetsScreen(
                 val language = LocalWeaveLanguage.current
                 val packaged = LocalReleasedAppCopy.current
                 val accent = if (set.enabled) ruleActionColor(set.action) else MaterialTheme.colorScheme.outline
-                LiquidGlassPanel(shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth(), onClick = { editor = RuleSetEditing(set.id) }) {
+                LiquidGlassPanel(shape = RoundedCornerShape(WeaveUiTokens.radiusMedium), modifier = Modifier.fillMaxWidth(), onClick = { editor = RuleSetEditing(set.id) }) {
                     Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -261,7 +258,7 @@ private fun RuleSetsOverview(sets: List<RemoteRuleSet>) {
                 Text(
                     "$enabled/${sets.size}",
                     fontWeight = FontWeight.SemiBold,
-                    fontSize = 14.sp,
+                    fontSize = 15.sp,
                     style = MaterialTheme.typography.labelLarge.merge(TabularNumbers),
                     translate = false,
                 )
@@ -271,7 +268,7 @@ private fun RuleSetsOverview(sets: List<RemoteRuleSet>) {
                 Text(
                     "$entries 条",
                     fontWeight = FontWeight.SemiBold,
-                    fontSize = 18.sp,
+                    fontSize = 21.sp,
                     lineHeight = 22.sp,
                     style = MaterialTheme.typography.titleMedium.merge(TabularNumbers),
                 )
@@ -310,7 +307,7 @@ internal fun RuleSetEditorDialog(
     var rotating by remember(initial?.revision) { mutableStateOf(false) }
     var reviewPin by remember(pin, rotating) { mutableStateOf(false) }
     val copy = rememberAppOwnedCopy()
-    WeaveDialog(
+    WeaveFormSheet(
         onDismissRequest = onDismiss,
         title = { Text(if (initial == null) "添加规则集" else "编辑规则集", fontWeight = FontWeight.Bold) },
         text = {
@@ -502,7 +499,7 @@ internal fun CustomGroupsScreen(
                 Icons.Rounded.Add, localizedContentDescription("新建策略组"),
                 onClick = { profileEpoch?.let { session = GroupEditorSession(it, null) } },
                 enabled = nodes.isNotEmpty() && profileEpoch != null,
-                modifier = Modifier.testTag("add-custom-group"),
+                modifier = Modifier.testTag("add-custom-group"), emphasized = true,
             )
         },
     ) {
@@ -537,7 +534,7 @@ internal fun CustomGroupsScreen(
             items(groups, key = { it.id }, contentType = { "group" }) { group ->
                 val language = LocalWeaveLanguage.current
                 val packaged = LocalReleasedAppCopy.current
-                LiquidGlassPanel(shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth(), onClick = { profileEpoch?.let { session = GroupEditorSession(it, group) } }) {
+                LiquidGlassPanel(shape = RoundedCornerShape(WeaveUiTokens.radiusMedium), modifier = Modifier.fillMaxWidth(), onClick = { profileEpoch?.let { session = GroupEditorSession(it, group) } }) {
                     Row(Modifier.padding(14.dp), verticalAlignment = Alignment.Top) {
                         val chained = group.entry != null
                         WeaveIconTile(
@@ -704,7 +701,7 @@ private fun CustomGroupEditor(
             ) { Text("保存") }
         },
     ) {
-        if (saving) CircularProgressIndicator(Modifier.testTag("saving-custom-group").padding(12.dp))
+        if (saving) WeaveBusy(Modifier.testTag("saving-custom-group").padding(12.dp))
         saveRejection?.let {
             WeaveNotice(
                 icon = Icons.Rounded.Warning,
@@ -764,7 +761,7 @@ private fun CustomGroupEditor(
             }
             if (mode == GroupMode.FIXED) {
             item {
-                LiquidGlassPanel(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+                LiquidGlassPanel(shape = RoundedCornerShape(WeaveUiTokens.radiusMedium), modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
@@ -815,8 +812,9 @@ private fun CustomGroupEditor(
                 item { ChainDiagnostics(initial, namesByRef) }
             }
             item {
-                OutlinedTextField(value = query, onValueChange = { query = boundedSearchInput(it, 100) }, label = { Text("搜索节点") },
-                    singleLine = true, modifier = Modifier.fillMaxWidth().testTag("custom-group-node-search"))
+                LibrarySearchField(
+                    "搜索节点", "custom-group-node-search", query, { query = boundedSearchInput(it, 100) }, onSearch = {}, horizontalPadding = 0.dp,
+                )
             }
             if (unlistedMembers.isNotEmpty()) {
                 item(key = "unlisted-members") { TargetSectionLabel(stringResource(R.string.group_editor_unlisted_members)) }
@@ -838,7 +836,7 @@ private fun CustomGroupEditor(
                 }
             }
             if (groupedNodes == null) item {
-                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                WeaveBusy(Modifier.size(20.dp))
             }
             groupedNodes?.forEach { (subscriptionId, subscriptionNodes) ->
                 item(key = "header.$subscriptionId") { TargetSectionLabel(subscriptionNames[subscriptionId] ?: "") }
@@ -888,7 +886,7 @@ private fun CustomGroupEditor(
             if (role == HopPicker.ENTRY) entry?.let { forwarding - it } ?: forwarding else forwarding
         }
         val entryCandidates = rememberNodeChoices(nodes, entryQuery, reserved)
-        WeaveDialog(
+        WeaveFormSheet(
             onDismissRequest = { pickingHop = null },
             title = { Text(when (role) {
                 HopPicker.ENTRY -> "选择入口节点"
@@ -897,11 +895,12 @@ private fun CustomGroupEditor(
             }, fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = entryQuery, onValueChange = { entryQuery = boundedSearchInput(it, 100) },
-                        label = { Text("搜索节点") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    LibrarySearchField(
+                        "搜索节点", "hop-node-search", entryQuery, { entryQuery = boundedSearchInput(it, 100) }, onSearch = {}, horizontalPadding = 0.dp,
+                    )
                     val listState = rememberLazyListState()
                     LazyColumn(Modifier.heightIn(max = 360.dp).weaveScrollRefreshRate(listState), state = listState) {
-                        if (entryCandidates == null) item { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) }
+                        if (entryCandidates == null) item { WeaveBusy(Modifier.size(20.dp)) }
                         items(entryCandidates.orEmpty(), key = { "${it.subscriptionId}/${it.id}" }) { node ->
                             val ref = NodeRef(node.subscriptionId, node.id)
                             Row(
@@ -928,7 +927,7 @@ private fun CustomGroupEditor(
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { pickingHop = null }) { Text("取消") } },
+            confirmButton = { Button(onClick = { pickingHop = null }) { Text("取消") } },
         )
     }
 }
@@ -1137,7 +1136,7 @@ internal fun BackupScreen(
                 message = stringResource(R.string.backup_picker_interrupted),
                 tone = WeaveStatusTone.CRITICAL,
             )
-            if (state.running) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+            if (state.running) WeaveBusy(Modifier.size(22.dp))
             state.error?.let {
                 WeaveNotice(icon = Icons.Rounded.Warning, message = it, tone = WeaveStatusTone.CRITICAL)
             }
@@ -1149,7 +1148,7 @@ internal fun BackupScreen(
                 val locale = androidx.compose.ui.platform.LocalResources.current.configuration.locales[0]
                 val formattedTime = DateFormat.getDateTimeInstance(DateFormat.DEFAULT, DateFormat.DEFAULT, locale)
                     .format(Date(preview.createdAtMillis))
-                LiquidGlassPanel(shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+                LiquidGlassPanel(shape = RoundedCornerShape(WeaveUiTokens.radiusMedium), modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("备份内容", fontWeight = FontWeight.SemiBold)
                         Text(formattedTime, fontSize = 12.sp,

@@ -237,9 +237,8 @@ internal fun AppPickerDialog(
                 }
             }
         }
-        if (onBatch != null && batch.isNotEmpty()) androidx.compose.material3.Button(
+        if (onBatch != null && batch.isNotEmpty()) Button(
             onClick = { onBatch(batch) },
-            shape = androidx.compose.foundation.shape.RoundedCornerShape(WeaveUiTokens.actionRadius),
             modifier = Modifier.padding(horizontal = side, vertical = 10.dp).fillMaxWidth()
                 .heightIn(min = WeaveUiTokens.actionHeight).testTag("app-batch"),
         ) { Text(stringResource(if (manual) R.string.batch_selected else R.string.batch_route, batch.size), translate = false) }

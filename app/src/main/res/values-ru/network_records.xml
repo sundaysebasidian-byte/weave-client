@@ -12,8 +12,8 @@
     <string name="rec_unanswered">Данные не получены</string>
     <string name="rec_duration">Длительность %1$s</string>
     <string name="rec_dial">Подключение %1$s</string>
-    <string name="rec_need_vpn">Доступно после подключения.</string>
-    <string name="rec_unreadable">Не удалось прочитать данные ядра.</string>
+    <string name="rec_need_vpn">Доступно после подключения</string>
+    <string name="rec_unreadable">Не удалось прочитать данные ядра</string>
     <string name="rec_timeout">Время ожидания истекло</string>
     <string name="rec_refused">Отклонено</string>
     <string name="rec_dns">Не удалось определить адрес домена</string>

@@ -30,7 +30,7 @@ internal fun <T> LibraryTools(
     }
     if (!open) return
     var draft by remember(current) { mutableStateOf(current) }
-    WeaveDialog(
+    WeaveFormSheet(
         onDismissRequest = { open = false },
         title = { Text(title, translate = false) },
         text = {
@@ -42,7 +42,7 @@ internal fun <T> LibraryTools(
             TextButton(onClick = { draft = initial }) { Text(stringResource(R.string.library_reset), translate = false) }
         },
         confirmButton = {
-            TextButton(onClick = { apply(draft); open = false }, modifier = Modifier.testTag("library-apply")) {
+            Button(onClick = { apply(draft); open = false }, modifier = Modifier.testTag("library-apply")) {
                 Text(stringResource(android.R.string.ok), translate = false)
             }
         },
@@ -65,7 +65,7 @@ internal fun ToolMenu(title: Int, values: List<String>, selected: String?, selec
         Text("$name · ${selected ?: all}", maxLines = 2, translate = false)
     }
     if (expanded) {
-        WeaveDialog(
+        WeaveFormSheet(
             onDismissRequest = { expanded = false },
             title = { Text(name, translate = false) },
             text = {
@@ -79,7 +79,7 @@ internal fun ToolMenu(title: Int, values: List<String>, selected: String?, selec
                 }
             },
             confirmButton = {
-                TextButton(onClick = { expanded = false }) { Text(stringResource(android.R.string.cancel), translate = false) }
+                Button(onClick = { expanded = false }) { Text(stringResource(android.R.string.cancel), translate = false) }
             },
         )
     }

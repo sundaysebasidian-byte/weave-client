@@ -289,7 +289,7 @@ internal fun WeaveSwitch(
 @Composable
 internal fun WeaveSnackbarHost(state: androidx.compose.material3.SnackbarHostState) {
     val scheme = MaterialTheme.colorScheme
-    val shape = androidx.compose.foundation.shape.RoundedCornerShape(18.dp)
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(WeaveUiTokens.radiusMedium)
     // A pearl glow under a light capsule reads as neon on graphite; a plain deep shadow does not.
     val glow = if (isGraphite()) Color.Black else scheme.primary
     val glowAlpha = if (isGraphite()) 0.6f else 0.18f

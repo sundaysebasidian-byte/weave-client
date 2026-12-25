@@ -471,7 +471,7 @@ private fun HopRow(hop: TraceHop) {
         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(hop.ttl.toString(), color = muted, fontSize = 13.sp, modifier = Modifier.widthIn(min = 22.dp), translate = false,
             style = MaterialTheme.typography.bodyMedium.merge(TabularNumbers))
-        Text(hop.address.ifEmpty { stringResource(R.string.mt_silent) }, fontSize = 14.sp, modifier = Modifier.weight(1f), translate = false,
+        Text(hop.address.ifEmpty { stringResource(R.string.mt_silent) }, fontSize = 15.sp, modifier = Modifier.weight(1f), translate = false,
             fontWeight = if (hop.address.isEmpty()) FontWeight.Normal else FontWeight.Medium,
             color = if (hop.address.isEmpty()) muted else MaterialTheme.colorScheme.onSurface,
             style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content))

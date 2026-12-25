@@ -230,7 +230,7 @@ private fun linkTitle(link: LinkClass) = stringResource(when (link) {
 internal fun NetworkRow(
     label: String, value: String, actionLabel: Int = R.string.net_delete, onAction: (() -> Unit)? = null,
 ) {
-    Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
+    Surface(shape = RoundedCornerShape(WeaveUiTokens.radiusLarge), color = MaterialTheme.colorScheme.surfaceContainer) {
         Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(label, translate = false)

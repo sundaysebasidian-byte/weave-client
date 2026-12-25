@@ -4,12 +4,18 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.Button as MaterialButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ProvideTextStyle
+import androidx.compose.material3.OutlinedButton as MaterialOutlinedButton
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.ProgressIndicatorDefaults
 import androidx.compose.material3.TextFieldColors
@@ -35,8 +41,43 @@ import androidx.compose.material3.OutlinedTextField as MaterialOutlinedTextField
  * in this package, so a screen gets the app's look simply by not importing the Material one.
  */
 
-private val ChipShape = RoundedCornerShape(12.dp)
-private val FieldShape = RoundedCornerShape(16.dp)
+private val ChipShape = RoundedCornerShape(WeaveUiTokens.radiusSmall)
+private val ActionShape = RoundedCornerShape(WeaveUiTokens.actionRadius)
+/** Room for a label that wraps in a longer language, without a pill's wide ends. */
+private val ActionPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp)
+
+/** The one filled action of a page, sheet or card. */
+@Composable
+internal fun Button(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    content: @Composable RowScope.() -> Unit,
+) {
+    val source = remember { MutableInteractionSource() }
+    MaterialButton(
+        onClick, modifier.heightIn(min = WeaveUiTokens.minTouchTarget).pressScale(source), enabled, ActionShape,
+        elevation = null, contentPadding = ActionPadding, interactionSource = source,
+    ) { ProvideTextStyle(MaterialTheme.typography.titleMedium) { content() } }
+}
+
+/** A second action beside or under the filled one. */
+@Composable
+internal fun OutlinedButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    content: @Composable RowScope.() -> Unit,
+) {
+    val source = remember { MutableInteractionSource() }
+    val edge = MaterialTheme.colorScheme.outline
+    MaterialOutlinedButton(
+        onClick, modifier.heightIn(min = WeaveUiTokens.minTouchTarget).pressScale(source), enabled, ActionShape,
+        border = BorderStroke(1.dp, if (enabled) edge else edge.copy(alpha = edge.alpha * 0.5f)),
+        contentPadding = ActionPadding, interactionSource = source,
+    ) { ProvideTextStyle(MaterialTheme.typography.titleMedium) { content() } }
+}
+private val FieldShape = RoundedCornerShape(WeaveUiTokens.radiusMedium)
 
 /** A soft key that takes the palette's accent when chosen, and answers a tap with a light tick. */
 @Composable

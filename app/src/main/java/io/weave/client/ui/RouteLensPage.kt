@@ -209,7 +209,7 @@ internal fun RouteLensDialog(
                         val chosen = route.packageName == packageName
                         Box(
                             Modifier
-                                .clip(RoundedCornerShape(17.dp))
+                                .clip(RoundedCornerShape(WeaveUiTokens.radiusMedium))
                                 .background(if (chosen) weaveSelectedColor() else Color.Transparent)
                                 .selectable(chosen, role = Role.RadioButton) {
                                     packageName = if (chosen) "" else route.packageName
@@ -327,7 +327,7 @@ private fun LensPath(result: io.weave.client.core.diagnostics.RouteLensResult) {
             )
         }
         Row(
-            Modifier.fillMaxWidth().background(tint.copy(alpha = 0.12f), RoundedCornerShape(18.dp)).padding(horizontal = 9.dp, vertical = 14.dp),
+            Modifier.fillMaxWidth().background(tint.copy(alpha = 0.12f), RoundedCornerShape(WeaveUiTokens.radiusMedium)).padding(horizontal = 9.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(RouteIcons.getValue(dot), null, Modifier.size(22.dp), tint = tint)
