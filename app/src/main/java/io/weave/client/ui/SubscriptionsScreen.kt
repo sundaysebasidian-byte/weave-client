@@ -402,10 +402,11 @@ internal fun WeaveTile(
             .clip(shape)
             .then(
                 if (selected == true) Modifier.background(weaveSelectedColor())
-                else if (isGraphite()) Modifier.background(Graphite.raised)
+                // Among a set on a page, the ones not chosen lie flat so the chosen one stands out.
+                else if (isGraphite()) Modifier.background(if (selected == null) Graphite.raised else scheme.surface)
                 else Modifier.background(Brush.linearGradient(listOf(scheme.surface, scheme.primaryContainer.copy(alpha = 0.46f)))),
             )
-            .border(0.5.dp, weaveRimBrush(), shape)
+            .then(if (selected == true) Modifier.border(1.dp, scheme.primary.copy(alpha = 0.6f), shape) else Modifier.border(0.5.dp, weaveRimBrush(), shape))
             .clickable(
                 interactionSource = interaction,
                 indication = androidx.compose.foundation.LocalIndication.current,

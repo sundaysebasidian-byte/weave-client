@@ -208,7 +208,7 @@ private fun PresetCard(
     ) {
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             Text(name, style = MaterialTheme.typography.titleLarge, translate = false)
-            if (inUse) Icon(Icons.Rounded.Check, localizedContentDescription("已启用"), Modifier.size(20.dp), tint = scheme.primary)
+            if (inUse) Icon(Icons.Rounded.Check, localizedContentDescription("已开启"), Modifier.size(20.dp), tint = scheme.primary)
         }
         Canvas(Modifier.fillMaxWidth().height(96.dp)) {
             val dash = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 5.dp.toPx()))
