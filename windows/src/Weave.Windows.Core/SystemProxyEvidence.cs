@@ -1,6 +1,8 @@
 namespace Weave.Windows.Core;
 
 // Local config evidence, not a request, browser policy inspection or proof of routing.
+// "Weave" denotes a literal match to the address written by WindowsSystemProxy.Enable,
+// not a DNS or routing assertion: e.g. localhost and a zero-padded port may be equivalent.
 // Never retain raw proxy/PAC/bypass strings in this result.
 internal enum ManualWebProxy { Unknown, None, Weave, Other, HttpOnlyWeave, HttpsOnlyWeave }
 

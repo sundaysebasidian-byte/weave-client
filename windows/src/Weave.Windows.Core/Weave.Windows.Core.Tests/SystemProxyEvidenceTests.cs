@@ -14,6 +14,9 @@ public class SystemProxyEvidenceTests
     [InlineData(" HTTPS =work.example:8080; http =127.0.0.1:49152 ", "HttpOnlyWeave")]
     [InlineData("http=127.0.0.1:49153;https=elsewhere.example:443", "Other")]
     [InlineData("http=127.0.0.1:49152;https=name:secret@work.example:80", "Unknown")]
+    // Only exact address spelling is compared, never DNS alias or socket equivalence.
+    [InlineData("http=127.0.0.1:49152;https=127.0.0.1:049152", "HttpOnlyWeave")]
+    [InlineData("https=127.0.0.1:49152;http=localhost:49152", "HttpsOnlyWeave")]
     [InlineData("https=127.0.0.1:49152", "Unknown")]
     [InlineData("http=127.0.0.1:49152;https=127.0.0.1:49152;unknown=bad", "Unknown")]
     [InlineData("https=work.example:80;https=127.0.0.1:49152;http=127.0.0.1:49152", "Unknown")]
