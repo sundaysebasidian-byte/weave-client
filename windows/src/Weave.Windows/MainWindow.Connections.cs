@@ -129,7 +129,7 @@ public sealed partial class MainWindow
                         var details = new StackPanel { Spacing = 2 };
                         details.Children.Add(new TextBlock { Text = string.IsNullOrEmpty(row.Host) ? L.T("未知目标") : row.Host,
                             TextTrimming = TextTrimming.CharacterEllipsis });
-                        details.Children.Add(new TextBlock { Text = $"{row.Network}  {row.Rule}     ↓ {Volume(row.Download)}   ↑ {Volume(row.Upload)}",
+                        details.Children.Add(new TextBlock { Text = $"{row.Network}  {row.Rule}     ↓ {FormatCounter(row.Download)}   ↑ {FormatCounter(row.Upload)}",
                             FontSize = 12, Opacity = 0.8, TextTrimming = TextTrimming.CharacterEllipsis });
                         cached.Add((row, new ListViewItem { Content = details, Tag = row.Id, HorizontalContentAlignment = HorizontalAlignment.Stretch }));
                     }

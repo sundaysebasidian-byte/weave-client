@@ -514,5 +514,5 @@
   "当前没有观察到可计量的代理连接。": "No measurable proxy connections are visible right now.",
   "筛选目标、协议或规则": "Filter by destination, protocol or rule",
   "筛选活动连接": "Filter active connections",
-  "本次快照：匹配 {0} 个；已检查 {1} 个，共 {2} 个连接。": "Snapshot matches: {0}; inspected: {1} of {2} connections."
+  "本次快照：匹配 {0} 个；已检查 {1} 个，共 {2} 个连接。": "Snapshot matches: {0}. Connections checked: {1} of {2}."
 }
