@@ -294,7 +294,7 @@
                     <!-- ============ Subscriptions ============ -->
                     <local:ResponsiveGrid x:Name="SubscriptionsPage" ColumnSpacing="12" RowSpacing="12" MinColumnWidth="230" Visibility="Collapsed">
                         <!-- Library: avatar rings show how many nodes of each subscription answered the last test. -->
-                        <ContentControl x:Name="SubscriptionsPanel" local:ResponsiveGrid.Weight="1.35" Style="{StaticResource Tile}">
+                        <ContentControl x:Name="SubscriptionsPanel" IsEnabled="False" local:ResponsiveGrid.Weight="1.35" Style="{StaticResource Tile}">
                             <Grid Padding="14,16,14,14" RowSpacing="8">
                                 <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                                 <Grid Margin="10,0,0,0">
@@ -366,7 +366,7 @@
                         </ContentControl>
 
                         <!-- Nodes: filter by region, search, test; delay as signal bars, number and a per-run trend. -->
-                        <ContentControl x:Name="NodesPanel" local:ResponsiveGrid.Weight="3.2" Style="{StaticResource Tile}">
+                        <ContentControl x:Name="NodesPanel" IsEnabled="False" local:ResponsiveGrid.Weight="3.2" Style="{StaticResource Tile}">
                             <Grid Padding="18,14,18,12" RowSpacing="6">
                                 <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                                 <Grid ColumnSpacing="8" MinHeight="38">
@@ -614,7 +614,7 @@
                                 <TextBox x:Name="ReceiveLink" Header="{Binding PasteTheWeaveLinkFromYourPhone, Source={StaticResource UiText}}" TextWrapping="Wrap"/>
                                 <TextBox x:Name="ReceiveCode" Header="{Binding SenderSSixDigitCode, Source={StaticResource UiText}}" MaxLength="6" KeyDown="ReceiveCode_KeyDown"/>
                                 <local:FlowPanel>
-                                    <Button x:Name="ReceiveButton" Style="{StaticResource SmallPillButton}" Click="ReceiveLan_Click"><TextBlock Style="{StaticResource ButtonLabel}" Text="{Binding ReceiveAndPreview, Source={StaticResource UiText}}"/></Button>
+                                    <Button x:Name="ReceiveButton" IsEnabled="False" Style="{StaticResource SmallPillButton}" Click="ReceiveLan_Click"><TextBlock Style="{StaticResource ButtonLabel}" Text="{Binding ReceiveAndPreview, Source={StaticResource UiText}}"/></Button>
                                     <Button Content="{Binding ReadQRImage, Source={StaticResource UiText}}" Click="QrFile_Click"/>
                                     <Button Content="{Binding CameraScan, Source={StaticResource UiText}}" Click="CameraQr_Click"/>
                                 </local:FlowPanel>

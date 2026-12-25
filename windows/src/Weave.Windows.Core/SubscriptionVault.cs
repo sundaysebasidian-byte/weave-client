@@ -180,14 +180,25 @@ public sealed class SubscriptionVault
 
     private List<SubscriptionRecord> ListUnsafe()
     {
-        if (!File.Exists(_path))
-        {
-            return new List<SubscriptionRecord>();
-        }
-
-        var encrypted = File.ReadAllBytes(_path);
+        byte[] encrypted;
+        try { encrypted = File.ReadAllBytes(_path); }
+        catch (FileNotFoundException) { return new(); }
+        catch (DirectoryNotFoundException) { return new(); }
         var json = _protector.Unprotect(encrypted);
-        try { return JsonSerializer.Deserialize<List<SubscriptionRecord>>(json, JsonOptions) ?? new List<SubscriptionRecord>(); }
+        try
+        {
+            var records = JsonSerializer.Deserialize<List<SubscriptionRecord>>(json, JsonOptions)
+                ?? throw new JsonException("The saved subscription list is null.");
+            var ids = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var record in records)
+            {
+                if (record is null || string.IsNullOrWhiteSpace(record.Id) || !ids.Add(record.Id) ||
+                    record.Name is null || record.Source is null || record.Payload is null || record.ProviderYaml is null ||
+                    record.Nodes is null || record.Nodes.Any(node => node is null || string.IsNullOrWhiteSpace(node.Id)))
+                    throw new JsonException("The saved subscription list is incomplete or contains duplicate profile IDs.");
+            }
+            return records;
+        }
         finally { System.Security.Cryptography.CryptographicOperations.ZeroMemory(json); }
     }
 

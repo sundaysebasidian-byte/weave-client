@@ -189,6 +189,7 @@ public sealed partial class MainWindow : Window
                 return;
             }
             _dataLoaded = true;
+            SubscriptionsPanel.IsEnabled = NodesPanel.IsEnabled = ReceiveButton.IsEnabled = true;
             DomainRulesBox.IsEnabled = DomainRuleSaveButton.IsEnabled = true;
             RouteReadWarning.Visibility = Visibility.Collapsed;
             RouteSaveButton.IsEnabled = true;
@@ -802,8 +803,6 @@ public sealed partial class MainWindow : Window
     private void StopDiagnostics_Click(object sender, RoutedEventArgs e) => CancelProbe(_diagnosticsCancellation);
     private void StopNodeTest_Click(object sender, RoutedEventArgs e) => CancelProbe(_nodeProbeCancellation);
 
-    private sealed record Preferences(string? SubscriptionId, string? NodeId, int Mode, int Dns, bool Ipv6, bool Stun, string CustomDns,
-        bool Tun = true, bool ChinaDirect = true, bool Chain = false, string? ChainSubscriptionId = null, string? ChainNodeId = null, string DomainRules = "");
     private string PreferencesPath => Path.Combine(Path.GetDirectoryName(_themePath)!, "preferences.bin");
     private bool TrySavePreferences(string? explicitDomainDraft = null)
     {
@@ -831,15 +830,8 @@ public sealed partial class MainWindow : Window
     {
         try
         {
-            byte[] encrypted;
-            try { encrypted = File.ReadAllBytes(PreferencesPath); }
-            catch (FileNotFoundException) { return true; }
-            catch (DirectoryNotFoundException) { return true; }
-            var data = new WindowsDpapiProtector().Unprotect(encrypted);
-            Preferences? value;
-            try { value = System.Text.Json.JsonSerializer.Deserialize<Preferences>(data); }
-            finally { System.Security.Cryptography.CryptographicOperations.ZeroMemory(data); }
-            if (value is null) return false;
+            var value = _model.InitialPreferences;
+            if (value is null) return true; // All three stores were read; preferences genuinely absent.
             var record = _model.Subscriptions.FirstOrDefault(item => item.Id == value.SubscriptionId);
             if (record is not null) { SubscriptionComboBox.SelectedItem = record; NodeComboBox.SelectedItem = record.Nodes.FirstOrDefault(node => node.Id == value.NodeId); }
             else if (value.SubscriptionId is not null) { SubscriptionComboBox.SelectedIndex = -1; _missingSubscriptionId = value.SubscriptionId; }

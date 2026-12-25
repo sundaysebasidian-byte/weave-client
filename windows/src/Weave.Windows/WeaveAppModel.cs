@@ -3,6 +3,9 @@ using Weave.Windows.Core;
 
 namespace Weave.Windows;
 
+internal sealed record Preferences(string? SubscriptionId, string? NodeId, int Mode, int Dns, bool Ipv6, bool Stun, string CustomDns,
+        bool Tun = true, bool ChinaDirect = true, bool Chain = false, string? ChainSubscriptionId = null, string? ChainNodeId = null, string DomainRules = "");
+
 internal sealed class WeaveAppModel : IAsyncDisposable
 {
     private readonly string _dataDirectory = AppPaths.DataRoot;
@@ -85,6 +88,19 @@ internal sealed class WeaveAppModel : IAsyncDisposable
     public string Status { get => L.T(_status) + (_runtimeCleanupPending ? " · " + L.T("会话配置尚未清理") : ""); private set { _status = value; if (!_previewConnected) SessionEvents.Record(value); } }
 
     /// <summary>Registry recovery, DPAPI and vault reads run on a worker; only the collections are filled on the caller's (UI) thread.</summary>
+    internal Preferences? InitialPreferences { get; private set; }
+    private Preferences? ReadPreferences()
+    {
+        byte[] encrypted;
+        try { encrypted = File.ReadAllBytes(Path.Combine(_dataDirectory, "preferences.bin")); }
+        catch (FileNotFoundException) { return null; }
+        catch (DirectoryNotFoundException) { return null; }
+        var plain = new WindowsDpapiProtector().Unprotect(encrypted);
+        try { return System.Text.Json.JsonSerializer.Deserialize<Preferences>(plain)
+                ?? throw new System.Text.Json.JsonException("The saved preferences are null."); }
+        finally { System.Security.Cryptography.CryptographicOperations.ZeroMemory(plain); }
+    }
+
     public Task LoadAsync(CancellationToken token = default) => _initialConfig.EnsureLoadedAsync(() => LoadOnceAsync(token), token);
 
     private async Task LoadOnceAsync(CancellationToken token)
@@ -93,9 +109,10 @@ internal sealed class WeaveAppModel : IAsyncDisposable
         {
             _systemProxy.Recover();
             var retained = RuntimeSession.Recover(Path.Combine(_dataDirectory, "runtime-sessions")).Retained > 0;
-            return (Retained: retained, Subscriptions: _vault.List(), Routes: _routeStore.Load());
+            return (Retained: retained, Subscriptions: _vault.List(), Routes: _routeStore.Load(), Preferences: ReadPreferences());
         }, token);
         token.ThrowIfCancellationRequested();
+        InitialPreferences = loaded.Preferences;
         _runtimeCleanupPending = loaded.Retained;
         Subscriptions.Clear();
         AppRoutes.Clear();
@@ -114,18 +131,21 @@ internal sealed class WeaveAppModel : IAsyncDisposable
 
     public async Task<SubscriptionRecord> ImportTextAsync(string name, string source, string payload, CancellationToken cancellationToken = default)
     {
+        _initialConfig.RequireReady();
         var record = await _importer.ImportTextAsync(name, source, payload, cancellationToken);
         return await StoreImportedAsync(record, cancellationToken);
     }
 
     public async Task<SubscriptionRecord> ImportUrlAsync(string name, string source, CancellationToken cancellationToken)
     {
+        _initialConfig.RequireReady();
         var record = await _importer.ImportUrlAsync(name, source, cancellationToken);
         return await StoreImportedAsync(record, cancellationToken);
     }
 
     public async Task<SubscriptionRecord> ImportFileAsync(string name, string path, CancellationToken cancellationToken = default)
     {
+        _initialConfig.RequireReady();
         var record = await _importer.ImportFileAsync(name, path, cancellationToken);
         return await StoreImportedAsync(record, cancellationToken);
     }
@@ -143,6 +163,7 @@ internal sealed class WeaveAppModel : IAsyncDisposable
 
     public async Task ImportTransferAsync(IReadOnlyList<TransferSubscription> items, CancellationToken cancellationToken = default)
     {
+        _initialConfig.RequireReady();
         // Parse every selected subscription before the single atomic vault write.
         var parsed = new List<SubscriptionRecord>(items.Count);
         foreach (var item in items)
@@ -174,6 +195,7 @@ internal sealed class WeaveAppModel : IAsyncDisposable
 
     private void EnsureSubscriptionCanBeRemoved(string id)
     {
+        _initialConfig.RequireReady();
         if (AppRoutes.Any(route => route.Target.SubscriptionId == id))
             throw new InvalidOperationException(L.T("请先删除引用此订阅的应用分流，避免应用意外改走其他出口。"));
     }
@@ -187,6 +209,7 @@ internal sealed class WeaveAppModel : IAsyncDisposable
     public async Task<ProfileRefreshResult> EditAsync(SubscriptionRecord existing, string name, string source, CancellationToken token,
         Func<SubscriptionRecord, SubscriptionRecord, Task<bool>> confirm)
     {
+        _initialConfig.RequireReady();
         var parsed = source.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
             ? await _importer.ImportUrlAsync(name, source, token)
             : await _importer.ImportTextAsync(name, existing.Source, existing.ProviderYaml, token);
@@ -204,6 +227,7 @@ internal sealed class WeaveAppModel : IAsyncDisposable
 
     public async Task<SubscriptionRecord> UndoSubscriptionAsync(SubscriptionRecord expected, CancellationToken token)
     {
+        _initialConfig.RequireReady();
         var referenced = AppRoutes.Where(route => route.Target.SubscriptionId == expected.Id && route.Target.NodeId is not null)
             .Select(route => route.Target.NodeId!).ToHashSet(StringComparer.Ordinal);
         if (NetworkOptions.ChainEntrySubscriptionId == expected.Id && NetworkOptions.ChainEntryNodeId is { } hop) referenced.Add(hop);
