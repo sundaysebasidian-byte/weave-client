@@ -18,7 +18,7 @@ object ExitMonogram {
             previous = point
             offset += Character.charCount(point)
         }
-        val lower = name.lowercase()
+        val lower = name.lowercase().replace('_', ' ').replace('-', ' ')
         return regions.firstOrNull { (_, keys) -> keys.any { containsKeyword(lower, it) } }?.first
     }
 

@@ -30,4 +30,15 @@ class ExitPickerPageTest {
         assertEquals(1f, delayReach(9_000))
         assertTrue(delayReach(0) > 0f)
     }
+
+    @Test fun smallNeighbouringPlacesShareOneList() {
+        fun region(code: String?, count: Int, favorite: Boolean = false) =
+            NodeRegion(code, favorite, List(count) { node("$code$it", code.orEmpty()) })
+        val joined = joinSmallRegions(listOf(
+            region("ST", 1, favorite = true), region("HK", 2), region("JP", 1), region("US", 3), region("SG", 1),
+        ))
+        assertEquals(listOf(1, 3, 3, 1), joined.map { it.nodes.size })
+        assertEquals(listOf(false, true, false, false), joined.map { it.mixed })
+        assertEquals("a single small place keeps its name", "SG", joined.last().code)
+    }
 }

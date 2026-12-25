@@ -13,6 +13,15 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -84,8 +93,27 @@ import io.weave.client.domain.Subscription
 
 private const val GROUPS_SOURCE = "groups"
 
-/** Nodes of one place, in the order the provider listed them. */
-internal class NodeRegion(val code: String?, val favorite: Boolean, val nodes: List<ProxyNode>)
+/** Nodes of one place, in the order the provider listed them. [mixed] joins several small places. */
+internal class NodeRegion(val code: String?, val favorite: Boolean, val nodes: List<ProxyNode>, val mixed: Boolean = false)
+
+/** A place with this many nodes or fewer gets no heading of its own. */
+private const val SMALL_REGION = 2
+
+/** Neighbouring small places share one list; each row carries its own region code instead. */
+internal fun joinSmallRegions(regions: List<NodeRegion>): List<NodeRegion> = buildList {
+    val run = ArrayList<NodeRegion>()
+    fun flush() {
+        if (run.size == 1) add(run[0]) else if (run.isNotEmpty()) add(NodeRegion(null, false, run.flatMap { it.nodes }, mixed = true))
+        run.clear()
+    }
+    regions.forEach { region ->
+        if (!region.favorite && region.nodes.size <= SMALL_REGION) run.add(region) else {
+            flush()
+            add(region)
+        }
+    }
+    flush()
+}
 
 /** Favourites first, then regions by first appearance; nothing is sorted, so a list never jumps. */
 internal fun nodeRegions(rows: List<ProxyNode>, favorites: Set<String>, checkActive: () -> Unit = {}): List<NodeRegion> {
@@ -150,7 +178,7 @@ internal fun ExitPickerPage(
     )
     val regions = if (rows == null || nameHints == null && subscriptionId != null) null else {
         val scope = remember(subscriptionId, nodes) { Any() }
-        val project = remember(rows, favorites) { { check: () -> Unit -> nodeRegions(rows, favorites, check) } }
+        val project = remember(rows, favorites) { { check: () -> Unit -> joinSmallRegions(nodeRegions(rows, favorites, check)) } }
         rememberNodeProjection(rows.size, scope, project)
     }
     val running = measured?.running == true
@@ -232,7 +260,6 @@ internal fun ExitPickerPage(
                 contentPadding = PaddingValues(
                     start = WeaveUiTokens.screenHorizontal, end = WeaveUiTokens.screenHorizontal, top = 8.dp, bottom = 24.dp,
                 ),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 if (!filtering) item(key = "kinds") {
                     ExitKinds(
@@ -245,6 +272,7 @@ internal fun ExitPickerPage(
                 }
                 if (showGroups) items(customGroups, key = { "group.${it.id}" }, contentType = { "group" }) { group ->
                     ExitCard(
+                        modifier = Modifier.padding(top = 8.dp),
                         selected = selectedTarget?.kind == RouteKind.GROUP && selectedTarget.groupId == group.id,
                         onClick = { onSelect(RouteTarget(RouteKind.GROUP, group.name, groupId = group.id)) },
                     ) {
@@ -268,14 +296,16 @@ internal fun ExitPickerPage(
                 } else if (regions.isEmpty() && filtering) {
                     item(key = "none") { WeaveStateBlock(title = "没有匹配的节点", icon = WeaveIcons.Servers) }
                 }
-                regions?.forEach { region ->
-                    // One unnamed group needs no heading.
-                    val key = if (region.favorite) "favorites" else region.code ?: "other"
-                    item(key = "region.$key", contentType = "region") {
-                        if (regions.size > 1 || region.code != null || region.favorite) RegionHeading(region)
+                regions?.forEachIndexed { part, region ->
+                    item(key = "region.$part", contentType = "region") {
+                        // One unnamed group needs no heading, and a joined list names each row.
+                        if (!region.mixed && (regions.size > 1 || region.code != null || region.favorite)) RegionHeading(region)
+                        else Spacer(Modifier.height(16.dp))
                     }
-                    items(region.nodes, key = { "node.${it.id}" }, contentType = { "target-node" }) { node ->
+                    itemsIndexed(region.nodes, key = { _, it -> "node.${it.id}" }, contentType = { _, _ -> "target-node" }) { index, node ->
                         SelectableNodeOptionRow(
+                            first = index == 0, last = index == region.nodes.lastIndex,
+                            showRegion = region.mixed || region.favorite,
                             favorite = region.favorite,
                             onFavorite = { onFavorite(node) },
                             node = node,
@@ -309,7 +339,7 @@ private fun RegionHeading(region: NodeRegion) {
     if (region.favorite) {
         Icon(
             Icons.Rounded.Star, localizedContentDescription("收藏节点"),
-            Modifier.padding(start = 4.dp, top = 12.dp).size(16.dp).semantics { heading() }, tint = muted,
+            Modifier.padding(start = 4.dp, top = 18.dp, bottom = 8.dp).size(16.dp).semantics { heading() }, tint = muted,
         )
         return
     }
@@ -326,7 +356,7 @@ private fun RegionHeading(region: NodeRegion) {
     }
     Text(
         name, color = muted, style = MaterialTheme.typography.labelLarge, translate = false,
-        modifier = Modifier.padding(start = 4.dp, top = 12.dp).semantics { heading() },
+        modifier = Modifier.padding(start = 4.dp, top = 18.dp, bottom = 8.dp).semantics { heading() },
     )
 }
 
@@ -379,10 +409,11 @@ internal fun Modifier.weaveCard(selected: Boolean): Modifier {
 
 @Composable
 private fun ExitCard(
-    selected: Boolean, onClick: () -> Unit, content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit,
+    selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier,
+    content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit,
 ) {
     Row(
-        Modifier
+        modifier
             .fillMaxWidth()
             .weaveCard(selected)
             .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
@@ -390,6 +421,57 @@ private fun ExitCard(
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically, content = content,
     )
+}
+
+/** One piece of a list drawn as a single card: only its outer rows are round. A hairline parts the rows. */
+@Composable
+private fun Modifier.listPiece(first: Boolean, last: Boolean, selected: Boolean): Modifier {
+    if (first && last) return weaveCard(selected)
+    val scheme = MaterialTheme.colorScheme
+    val graphite = isGraphite()
+    val round = WeaveUiTokens.radiusMedium
+    val shape = RoundedCornerShape(
+        topStart = if (first) round else 0.dp, topEnd = if (first) round else 0.dp,
+        bottomStart = if (last) round else 0.dp, bottomEnd = if (last) round else 0.dp,
+    )
+    val edge = scheme.outline.copy(alpha = 0.18f)
+    val line = if (graphite) scheme.outline.copy(alpha = 0.22f) else edge
+    return background(scheme.surface.copy(alpha = if (graphite) 1f else 0.86f), shape)
+        .weaveSelectionSurface(selected, shape)
+        .drawWithContent {
+            drawContent()
+            val width = WeaveUiTokens.panelBorderWidth.toPx()
+            val half = width / 2f
+            if (!graphite) {
+                // Open at the inner joints, so neighbours read as one outline.
+                val r = round.toPx()
+                val top = if (first) half else -r * 2
+                val bottom = if (last) size.height - half else size.height + r * 2
+                clipRect {
+                    drawRoundRect(edge, Offset(half, top), Size(size.width - width, bottom - top), CornerRadius(r), Stroke(width))
+                }
+            }
+            if (!last) {
+                val inset = 16.dp.toPx()
+                drawLine(line, Offset(inset, size.height - half), Offset(size.width - inset, size.height - half), width)
+            }
+        }
+}
+
+/** The two letters of a node's region, or a route glyph where the name gives none. */
+@Composable
+private fun RegionDisc(code: String?, selected: Boolean) {
+    val scheme = MaterialTheme.colorScheme
+    val ink = if (selected) weaveOnSelectedColor() else scheme.onPrimaryContainer
+    Box(
+        Modifier.size(32.dp).background(if (isGraphite()) Graphite.raised else scheme.primaryContainer, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (code != null && code.length <= 3) Text(
+            code, fontSize = 12.sp / LocalDensity.current.fontScale.coerceAtLeast(1f), fontWeight = FontWeight.SemiBold,
+            color = ink, translate = false, maxLines = 1,
+        ) else Icon(Icons.Rounded.Route, null, Modifier.size(16.dp), tint = ink)
+    }
 }
 
 /**
@@ -408,6 +490,9 @@ internal fun SelectableNodeOptionRow(
     onClick: () -> Unit,
     displayName: String = NodeDisplayName.core(node.name),
     showProtocol: Boolean = false,
+    first: Boolean = true,
+    last: Boolean = true,
+    showRegion: Boolean = false,
 ) {
     val haptics = LocalHapticFeedback.current
     val scheme = MaterialTheme.colorScheme
@@ -421,7 +506,7 @@ internal fun SelectableNodeOptionRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .weaveCard(selected)
+            .listPiece(first, last, selected)
             .combinedClickable(
                 role = Role.RadioButton,
                 onClick = onClick,
@@ -437,9 +522,13 @@ internal fun SelectableNodeOptionRow(
                 customActions = listOf(CustomAccessibilityAction(starLabel) { onFavorite(); true })
             }
             .heightIn(min = 54.dp)
-            .padding(start = 16.dp),
+            .padding(start = if (showRegion) 12.dp else 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (showRegion) {
+            RegionDisc(node.regionHint, selected)
+            Spacer(Modifier.width(12.dp))
+        }
         Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
             Text(
                 displayName, fontWeight = FontWeight.Medium, fontSize = 15.sp, lineHeight = 20.sp,
@@ -488,9 +577,16 @@ internal fun DelayLine(health: io.weave.client.core.engine.NodeHealthSnapshot?, 
     val broken = dead || (health?.packetLossPercent ?: 0) > 0
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     Canvas(Modifier.size(width = 72.dp, height = 12.dp)) {
-        if (reach <= 0f) return@Canvas
         val y = size.height / 2f
         val stroke = 2.5.dp.toPx()
+        if (reach <= 0f) {
+            // Not measured yet: a few dots where the line will start.
+            repeat(4) { step ->
+                val x = stroke + step * 6.dp.toPx()
+                drawCircle(scheme.outline.copy(alpha = 0.55f), 1.dp.toPx(), Offset(if (rtl) x else size.width - x, y))
+            }
+            return@Canvas
+        }
         // Every line ends at the card's edge, so their lengths compare at a glance.
         val end = if (rtl) stroke / 2f else size.width - stroke / 2f
         val start = if (rtl) end + (size.width - stroke) * reach else end - (size.width - stroke) * reach

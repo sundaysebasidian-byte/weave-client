@@ -1,5 +1,6 @@
 package io.weave.client.ui
 
+import androidx.compose.ui.test.performClick
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -34,7 +35,9 @@ class BackupPassphraseUiTest {
         fields[0].performTextReplacement(prefix + "a")
         fields[1].performTextReplacement(prefix + "b")
         export.assertIsNotEnabled()
+        compose.onNodeWithTag("backup-way-RESTORE").performClick()
         compose.onNodeWithTag("backup-legacy-password-read").assertIsEnabled()
+        compose.onNodeWithTag("backup-way-EXPORT").performClick()
         fields[1].performTextReplacement(prefix + "a")
         export.assertIsEnabled()
     }

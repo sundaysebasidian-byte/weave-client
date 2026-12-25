@@ -43,6 +43,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -264,7 +265,7 @@ internal fun RouteLensDialog(
                     modifier = Modifier.testTag("route-lens-error")
                         .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
                 )
-                if (result != null) LensPath(result)
+                if (result != null) LensPath(result) else if (error == null) LensPending()
             }
             if (result != null) {
                 val notes = result.checks.filter {
@@ -284,6 +285,27 @@ internal fun RouteLensDialog(
                 }
             }
         }
+    }
+}
+
+/** The empty track a request will take, before one is asked about. */
+@Composable
+private fun LensPending() {
+    val grey = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp).clearAndSetSemantics {}) {
+        LensStation(grey, first = true, line = grey) {}
+        repeat(4) { LensStation(grey, hollow = true, line = grey) {} }
+        LensStation(grey, line = grey) {}
+        Box(
+            Modifier.fillMaxWidth().height(50.dp).drawBehind {
+                drawRoundRect(
+                    grey, cornerRadius = androidx.compose.ui.geometry.CornerRadius(WeaveUiTokens.radiusMedium.toPx()),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(
+                        1.4.dp.toPx(), pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 5.dp.toPx())),
+                    ),
+                )
+            },
+        )
     }
 }
 
@@ -338,8 +360,8 @@ private fun LensPath(result: io.weave.client.core.diagnostics.RouteLensResult) {
 }
 
 @Composable
-private fun LensStation(
-    color: Color, first: Boolean = false, hollow: Boolean = false, line: Color, above: Color = line, content: @Composable () -> Unit,
+internal fun LensStation(
+    color: Color, first: Boolean = false, last: Boolean = false, hollow: Boolean = false, line: Color, above: Color = line, content: @Composable () -> Unit,
 ) {
     val paper = MaterialTheme.colorScheme.background
     Row(
@@ -348,7 +370,7 @@ private fun LensStation(
             val middle = Offset(x, size.height / 2f)
             val pen = 1.6.dp.toPx()
             if (!first) drawLine(above, Offset(x, 0f), middle, pen)
-            drawLine(line, middle, Offset(x, size.height), pen)
+            if (!last) drawLine(line, middle, Offset(x, size.height), pen)
             val radius = if (hollow) 3.5.dp.toPx() else 6.dp.toPx()
             drawCircle(if (hollow) paper else color, radius, middle)
             if (hollow) drawCircle(color, radius, middle, style = androidx.compose.ui.graphics.drawscope.Stroke(pen))

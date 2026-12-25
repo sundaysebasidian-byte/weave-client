@@ -6,6 +6,7 @@ import android.content.ContentResolver
 import android.content.Intent
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.result.ActivityResultRegistry
@@ -150,6 +151,7 @@ class BackupDocumentPickerIntegrationTest {
 
     private fun select() {
         compose.onAllNodes(hasSetTextAction())[0].performTextReplacement(password)
+        compose.onNodeWithTag("backup-way-RESTORE").performScrollTo().performClick()
         compose.onNodeWithText("读取备份").performScrollTo().performClick()
         compose.runOnIdle {
             val request = checkNotNull(pickerRequest)

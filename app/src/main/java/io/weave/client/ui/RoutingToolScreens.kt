@@ -1,5 +1,9 @@
 package io.weave.client.ui
 
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.saveable.rememberSaveable
 import android.content.ActivityNotFoundException
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -986,6 +990,12 @@ internal fun moveChainHop(hops: List<NodeRef>, ref: NodeRef, step: Int): List<No
 
 // Backup ------------------------------------------------------------------------------------------
 
+private enum class BackupWay(val label: String, val icon: () -> androidx.compose.ui.graphics.vector.ImageVector) {
+    EXPORT("导出", { WeaveIcons.Archive }),
+    RESTORE("恢复", { WeaveIcons.Update }),
+    WEBDAV("WebDAV", { WeaveIcons.CloudDown }),
+}
+
 @Composable
 internal fun BackupScreen(
     state: BackupState,
@@ -1001,6 +1011,7 @@ internal fun BackupScreen(
     var pickerPending by remember { mutableStateOf(false) }
     var pickerError by remember { mutableStateOf(false) }
     var pickerInterrupted by remember { mutableStateOf(false) }
+    var way by rememberSaveable { mutableStateOf(BackupWay.EXPORT) }
     val picker = remember { BackupPickerRequest() }
     DisposableEffect(picker) { onDispose { picker.close() } }
     fun picked(kind: BackupPickerRequest.Kind, uri: Uri?, callback: (Uri, CharArray) -> Unit) {
@@ -1048,6 +1059,14 @@ internal fun BackupScreen(
                 .padding(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                BackupWay.entries.forEach { option ->
+                    if (option != BackupWay.WEBDAV || onWebDav != null) WeaveTile(
+                        rememberAppOwnedCopy()(option.label), option.icon(), Modifier.weight(1f).fillMaxHeight().testTag("backup-way-${option.name}"),
+                        enabled = !busy, selected = way == option,
+                    ) { way = option }
+                }
+            }
             WeaveToolSection(title = "备份密码", icon = WeaveIcons.Lock) {
                     OutlinedTextField(
                         value = passphrase,
@@ -1058,7 +1077,7 @@ internal fun BackupScreen(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    if (passphrase.isNotEmpty()) {
+                    if (passphrase.isNotEmpty() && way != BackupWay.RESTORE) {
                         val strength = passphraseStrength(passphrase, BackupCodec.MIN_PASSPHRASE_LENGTH)
                         WeaveSegmentMeter(
                             filled = strength,
@@ -1073,7 +1092,7 @@ internal fun BackupScreen(
                             modifier = Modifier.padding(horizontal = 4.dp).testTag("backup-passphrase-strength"),
                         )
                     }
-                    OutlinedTextField(
+                    if (way != BackupWay.RESTORE) OutlinedTextField(
                         value = confirmation,
                         enabled = !busy,
                         onValueChange = { confirmation = it },
@@ -1091,7 +1110,7 @@ internal fun BackupScreen(
                         } else null,
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (way == BackupWay.EXPORT) {
                         Button(
                             enabled = !busy && longEnough && passphrase == confirmation,
                             onClick = {
@@ -1099,17 +1118,18 @@ internal fun BackupScreen(
                                     exportLauncher.launch("weave-${System.currentTimeMillis() / 1000}.${BackupCodec.FILE_EXTENSION}")
                                 }
                             },
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.fillMaxWidth(),
                         ) { Text("导出备份") }
-                        OutlinedButton(
+                    } else if (way == BackupWay.RESTORE) {
+                        Button(
                             enabled = !busy && longEnough,
                             onClick = {
                                 launchPicker(BackupPickerRequest.Kind.IMPORT) { importLauncher.launch(arrayOf("*/*")) }
                             },
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.fillMaxWidth(),
                         ) { Text("读取备份") }
                     }
-                    if (passphrase.length > BackupPickerRequest.LEGACY_PASSWORD_LIMIT) {
+                    if (way == BackupWay.RESTORE && passphrase.length > BackupPickerRequest.LEGACY_PASSWORD_LIMIT) {
                         TextButton(
                             enabled = !busy,
                             modifier = Modifier.testTag("backup-legacy-password-read"),
@@ -1121,9 +1141,9 @@ internal fun BackupScreen(
                         ) { Text(stringResource(R.string.backup_read_legacy_password), translate = false) }
                     }
             }
-            Text("已固定的规则集不随备份迁移。", style = MaterialTheme.typography.bodySmall,
+            if (way == BackupWay.EXPORT) Text("已固定的规则集不随备份迁移。", style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (onWebDav != null && state.preview == null) {
+            if (way == BackupWay.WEBDAV && onWebDav != null && state.preview == null) {
                 DavPanel(passphrase, longEnough && passphrase == confirmation, state.versions, busy, onWebDav)
             }
             if (pickerError) WeaveNotice(

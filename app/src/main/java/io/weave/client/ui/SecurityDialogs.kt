@@ -44,7 +44,6 @@ import io.weave.client.BuildConfig
 import io.weave.client.policy.PolicyPack
 import io.weave.client.policy.PolicyPackIntegrity
 
-@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 internal fun RecoveryCenterDialog(
     recovery: RecoveryCenterState,
@@ -63,68 +62,79 @@ internal fun RecoveryCenterDialog(
                 Text("正在刷新")
             } else {
                 WeaveNotice(icon = Icons.Rounded.Warning, message = "请求失败", tone = WeaveStatusTone.CRITICAL)
+                Button(onClick = onRefresh, modifier = Modifier.fillMaxWidth()) { Text("刷新") }
             }
         } else {
-        // One bounded scroll: current state first, then the recorded facts, then the local
-        // diagnostic copy. Every value shown comes from RecoveryState; nothing is estimated.
+            // Every value shown comes from RecoveryState; nothing is estimated.
             val evidence = state.localEvidence()
-            WeaveNotice(
-                icon = if (state.failureCount > 0 || state.safeMode) Icons.Rounded.Warning else WeaveIcons.Info,
-                message = stringResource(when (evidence) {
-                    RecoveryEvidence.SAFE_BOTH -> R.string.local_recovery_both
-                    RecoveryEvidence.SAFE -> R.string.local_recovery_safe
-                    RecoveryEvidence.RESTORED -> R.string.local_recovery_restored
-                    RecoveryEvidence.REJECTED -> R.string.local_recovery_rejected
-                    RecoveryEvidence.NO_UNDERLAY -> R.string.local_recovery_underlay
-                    RecoveryEvidence.NO_INTERFACE -> R.string.local_recovery_interface
-                    RecoveryEvidence.UNKNOWN -> R.string.local_recovery_unknown
-                    RecoveryEvidence.PAST -> R.string.local_recovery_past
-                    RecoveryEvidence.EMPTY -> R.string.local_recovery_empty
-                }),
-                tone = when {
-                    state.safeMode -> WeaveStatusTone.CRITICAL
-                    state.failureCount > 0 -> WeaveStatusTone.CAUTION
-                    else -> WeaveStatusTone.NEUTRAL
-                },
-                translateMessage = false,
-            )
-            WeaveToolSection {
-                Text(
-                    "连续失败：${state.failureCount} 次",
-                    fontSize = 13.sp,
-                    style = MaterialTheme.typography.bodyMedium.merge(TabularNumbers),
-                )
-                state.lastHealthyRevision?.let {
-                    Text("最近可用快照：${it.removeSuffix(" subscriptions")}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+            val scheme = MaterialTheme.colorScheme
+            val good = weaveToneColor(WeaveStatusTone.POSITIVE)
+            val now = when {
+                state.safeMode -> scheme.error
+                state.failureCount > 0 -> weaveToneColor(WeaveStatusTone.CAUTION)
+                else -> good
+            }
+            val healthy = state.lastHealthyAtMillis
+            val failures = state.failureCount.coerceIn(0, 6)
+            if (evidence == RecoveryEvidence.EMPTY) WeaveStateBlock(
+                title = stringResource(R.string.local_recovery_empty), icon = WeaveIcons.Buoy, translate = false,
+            ) else WeaveToolSection(Modifier.testTag("recovery-timeline")) {
+                val locale = androidx.compose.ui.platform.LocalResources.current.configuration.locales[0]
+                val alone = failures == 0 && !state.safeMode
+                Column {
+                    if (healthy != null) LensStation(good, first = true, last = alone, line = if (alone) good else now) {
+                        Column(Modifier.padding(vertical = 8.dp)) {
+                            Text(
+                                remember(healthy, locale) {
+                                    java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT, locale)
+                                        .format(java.util.Date(healthy))
+                                },
+                                translate = false, fontWeight = FontWeight.Medium,
+                            )
+                            if (alone) Text(
+                                stringResource(R.string.local_recovery_past), translate = false,
+                                style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    // One mark for each start that failed since then; the last one says why.
+                    repeat((failures - 1).coerceAtLeast(0)) { index -> LensStation(now, first = healthy == null && index == 0, hollow = true, line = now) {} }
+                    if (!alone) LensStation(now, first = healthy == null && failures < 2, last = true, line = now) {
+                        Column(Modifier.padding(vertical = 8.dp)) {
+                            Text(
+                                stringResource(when (evidence) {
+                                    RecoveryEvidence.SAFE_BOTH -> R.string.local_recovery_both
+                                    RecoveryEvidence.SAFE -> R.string.local_recovery_safe
+                                    RecoveryEvidence.RESTORED -> R.string.local_recovery_restored
+                                    RecoveryEvidence.REJECTED -> R.string.local_recovery_rejected
+                                    RecoveryEvidence.NO_UNDERLAY -> R.string.local_recovery_underlay
+                                    RecoveryEvidence.NO_INTERFACE -> R.string.local_recovery_interface
+                                    else -> R.string.local_recovery_unknown
+                                }),
+                                translate = false,
+                            )
+                            if (failures > 0) Text(
+                                "连续失败：${state.failureCount} 次", color = scheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodySmall.merge(TabularNumbers),
+                            )
+                        }
+                    }
                 }
             }
-            WeaveToolSection {
-                OutlinedButton(
-                    onClick = {
-                        val summary = io.weave.client.data.SupportDiagnostics.build(
-                            BuildConfig.VERSION_NAME, Build.VERSION.SDK_INT, state,
-                        )
-                        val copied = copySensitiveText(context, "Weave diagnostics", summary, expireAfterCopy = false)
-                        copyStatus = if (copied) "诊断摘要已复制" else "无法访问剪贴板"
-                    },
-                    modifier = Modifier.fillMaxWidth().heightIn(min = WeaveUiTokens.minTouchTarget),
-                ) { Text("复制诊断摘要", textAlign = TextAlign.Center) }
-                Text("仅包含版本、系统 API、恢复状态和错误代码；不包含原始日志、地址或订阅数据。",
-                    style = MaterialTheme.typography.bodySmall, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            copyStatus?.let { status ->
-                WeaveNotice(
-                    icon = if (status == "诊断摘要已复制") Icons.Rounded.CheckCircle else Icons.Rounded.Warning,
-                    message = status,
-                    tone = if (status == "诊断摘要已复制") WeaveStatusTone.POSITIVE else WeaveStatusTone.CRITICAL,
-                )
-            }
-        }
-        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            TextButton(onClick = onRefresh, enabled = !reading) { Text("刷新") }
-            if (state?.safeMode == true) {
-                TextButton(onClick = onClearSafeMode) { Text("解除安全模式") }
-            }
+            if (state.safeMode) Button(
+                onClick = onClearSafeMode, modifier = Modifier.fillMaxWidth().heightIn(min = WeaveUiTokens.actionHeight),
+            ) { Text("解除安全模式") }
+            if (evidence != RecoveryEvidence.EMPTY) WeaveActionRow(
+                icon = WeaveIcons.Document, title = copyStatus ?: "复制诊断摘要",
+                supporting = "仅包含版本、系统 API、恢复状态和错误代码；不包含原始日志、地址或订阅数据。",
+                onClick = {
+                    val summary = io.weave.client.data.SupportDiagnostics.build(
+                        BuildConfig.VERSION_NAME, Build.VERSION.SDK_INT, state,
+                    )
+                    val copied = copySensitiveText(context, "Weave diagnostics", summary, expireAfterCopy = false)
+                    copyStatus = if (copied) "诊断摘要已复制" else "无法访问剪贴板"
+                },
+            )
         }
     }
 }

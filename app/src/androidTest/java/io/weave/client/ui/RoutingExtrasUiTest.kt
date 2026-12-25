@@ -104,8 +104,12 @@ class RoutingExtrasUiTest {
         assertTrue(compose.onAllNodesWithTag("service-roll-back").fetchSemanticsNodes().isEmpty())
         compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasTestTag("service-update"))
         compose.onNodeWithTag("service-update").performClick()
-        waitForTag("service-roll-back")
+        // The new row lands below the button, out of view while the keyboard is open.
+        compose.waitUntil(timeout) {
+            runCatching { compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasTestTag("service-roll-back")) }.isSuccess
+        }
         source.broken = true
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasTestTag("service-update"))
         compose.onNodeWithTag("service-update").performClick()
         waitForText(text(R.string.svc_update_failed))
         // The message takes room above the list, and with a keyboard open the last row leaves the view.

@@ -1,13 +1,13 @@
 package io.weave.client.ui
 
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.ui.Modifier
 import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -35,28 +35,37 @@ internal fun TaskerStatusDialog(dismiss: () -> Unit) {
     WeavePage(
         title = stringResource(R.string.tasker_status_title), translateTitle = false, onDismiss = { if (!busy) dismiss() },
     ) {
-            Text(stringResource(R.string.tasker_status_scope), translate = false)
+        val on = access == Access.ON
+        val flow = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+        WeaveToolSection {
+            PathRow(Modifier.padding(vertical = 10.dp)) {
+                PathStop(WeaveIcons.Shield, "Weave", tint = MaterialTheme.colorScheme.primary)
+                PathLine(flow, Modifier.weight(1f), dashed = !on)
+                PathStop(WeaveIcons.Plug, "Tasker", tint = flow)
+            }
             val message = when (access) {
                 Access.NOT_INSTALLED -> R.string.tasker_status_missing
-                Access.OFF -> R.string.tasker_status_off
+                Access.OFF -> R.string.tasker_status_scope
                 Access.ON -> R.string.tasker_status_on
                 null -> if (failed) R.string.tasker_status_failed else R.string.tasker_status_reading
             }
-            Text(stringResource(message), translate = false)
-            if (failed && access != null) {
-                Text(stringResource(R.string.tasker_status_failed), translate = false, color = MaterialTheme.colorScheme.error)
-            }
-            if (access == Access.ON) {
-                Text(stringResource(R.string.tasker_status_query), translate = false)
-                TextButton(onClick = {
-                    val ok = runCatching {
-                        context.getSystemService(ClipboardManager::class.java)
-                            .setPrimaryClip(ClipData.newPlainText("Weave Tasker URI", TaskerStatusAccess.uri(context).toString()))
-                    }.isSuccess
-                    copied = ok
-                    if (!ok) failed = true
-                }) { Text(stringResource(if (copied) R.string.share_copied else R.string.tasker_status_copy), translate = false) }
-            }
+            Text(stringResource(message), translate = false, style = MaterialTheme.typography.bodyMedium)
+        }
+        if (failed && access != null) {
+            Text(stringResource(R.string.tasker_status_failed), translate = false, color = MaterialTheme.colorScheme.error)
+        }
+        if (on) WeaveActionRow(
+            icon = WeaveIcons.Document, title = stringResource(if (copied) R.string.share_copied else R.string.tasker_status_copy),
+            translateTitle = false, supporting = stringResource(R.string.tasker_status_query), translateSupporting = false,
+            onClick = {
+                val ok = runCatching {
+                    context.getSystemService(ClipboardManager::class.java)
+                        .setPrimaryClip(ClipData.newPlainText("Weave Tasker URI", TaskerStatusAccess.uri(context).toString()))
+                }.isSuccess
+                copied = ok
+                if (!ok) failed = true
+            },
+        )
         if (access == Access.ON || access == Access.OFF) {
             val revoking = access == Access.ON
             Button(enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = WeaveUiTokens.actionHeight), onClick = {
