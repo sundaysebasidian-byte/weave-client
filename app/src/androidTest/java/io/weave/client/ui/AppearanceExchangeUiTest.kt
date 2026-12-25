@@ -6,11 +6,14 @@ import android.content.ContextWrapper
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.platform.app.InstrumentationRegistry
 import io.weave.client.R
@@ -51,6 +54,9 @@ class AppearanceExchangeUiTest {
             }
         }
         fun button(id: Int) = compose.onNodeWithText(base.getString(id))
+        // The keyboard moves and covers these buttons as it opens and closes. This test is about the
+        // exchange, so press them without depending on where they are at that moment.
+        fun press(id: Int) = button(id).assertIsEnabled().performSemanticsAction(SemanticsActions.OnClick)
         button(R.string.look_receive).performClick()
         button(R.string.look_copy_request).performClick()
         val request = compose.runOnIdle {
@@ -61,7 +67,7 @@ class AppearanceExchangeUiTest {
         val sender = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair()
         val reply = AppearanceExchange.reply(request, WeavePalette.MINIMAL_DARK, sender)
         compose.onNode(hasSetTextAction()).performTextReplacement(reply.text)
-        button(R.string.look_check).performClick()
+        press(R.string.look_check)
         compose.waitUntil(5000) { runCatching { button(R.string.look_trust_apply).fetchSemanticsNode() }.isSuccess }
         button(R.string.look_trust_apply).assertIsNotEnabled()
         compose.onNode(hasSetTextAction()).performTextReplacement(AppearanceExchange.displayPin(reply.pin).substringAfterLast(' '))
@@ -69,14 +75,14 @@ class AppearanceExchangeUiTest {
         button(R.string.look_conflict).assertExists()
         button(R.string.look_trust_apply).assertIsNotEnabled()
         compose.runOnIdle { assertFalse(testPrefs.contains("peer")); palette.value = WeavePalette.MINIMAL_PAPER }
-        button(R.string.look_trust_apply).performClick()
+        press(R.string.look_trust_apply)
         compose.waitUntil(5000) { palette.value == WeavePalette.MINIMAL_DARK }
         assertEquals(reply.pin, testPrefs.getString("peer", null))
-        button(R.string.look_undo).performClick()
+        press(R.string.look_undo)
         compose.runOnIdle { assertEquals(WeavePalette.MINIMAL_PAPER, palette.value); open.value = false }
         compose.waitForIdle()
         compose.runOnIdle { open.value = true }
-        button(R.string.look_revoke).performClick()
+        press(R.string.look_revoke)
         compose.waitUntil(5000) { !testPrefs.contains("peer") }
     }
 
