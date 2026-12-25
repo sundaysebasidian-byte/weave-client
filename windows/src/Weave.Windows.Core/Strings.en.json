@@ -1,6 +1,9 @@
 {
   "没有符合当前筛选条件的节点。": "No nodes match these filters.",
   "清除筛选": "Clear filters",
+  "无法建立到本地代理端口的 TCP 连接。请先检查 Weave 是否仍在连接。没有访问网站。": "Could not establish a TCP connection to the local proxy port. Check that Weave is still connected. No website was contacted.",
+  "本地 TCP 已连接，但握手未完成。未确认代理可用，也没有访问网站。": "Connected to the local port, but the handshake did not finish. Proxy readiness is unconfirmed. No website was contacted.",
+  "本地端口已回应，但不是预期的 SOCKS5 匿名握手答复。未确认代理可用，也没有访问网站。": "The local port replied, but not with the expected anonymous SOCKS5 response. Proxy readiness is unconfirmed. No website was contacted.",
   "订阅工具": "Subscription tools",
   "刷新所有远程订阅": "Refresh all remote subscriptions",
   "收起导入，保留草稿": "Close import and keep draft",

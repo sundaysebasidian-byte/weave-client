@@ -55,10 +55,12 @@ public sealed partial class MainWindow
                     result.Visibility = Visibility.Visible; result.Text = L.T("正在测试本地端口…");
                     try
                     {
-                        var check = await SystemProxySnapshot.CheckLocalPortAsync(endpoint, StillCurrent, CoreReadinessProbe.IsMixedProxyListeningAsync, panelToken);
+                        var check = await SystemProxySnapshot.CheckLocalPortAsync(endpoint, StillCurrent, CoreReadinessProbe.ObserveLocalHandshakeAsync, panelToken);
                         if (!panelToken.IsCancellationRequested) result.Text = L.T(check switch {
                             LocalProxyHandshake.Answered => "本地端口回应了 SOCKS5 握手。未访问网站；这不证明响应者是 Weave，也不验证外网或 TUN。",
-                            LocalProxyHandshake.NoConfirmation => "未收到预期的 SOCKS5 握手回应。请检查 Weave 是否仍在连接；本次未访问网站或测试外网。",
+                            LocalProxyHandshake.ConnectNotEstablished => "无法建立到本地代理端口的 TCP 连接。请先检查 Weave 是否仍在连接。没有访问网站。",
+                            LocalProxyHandshake.HandshakeIncomplete => "本地 TCP 已连接，但握手未完成。未确认代理可用，也没有访问网站。",
+                            LocalProxyHandshake.UnexpectedResponse => "本地端口已回应，但不是预期的 SOCKS5 匿名握手答复。未确认代理可用，也没有访问网站。",
                             _ => "连接已改变。请关闭面板，再检查当前连接。",
                         });
                     }
