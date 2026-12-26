@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
@@ -307,7 +308,7 @@ private fun RecordsContent(
                 focus.clearFocus()
                 listState.requestScrollToItem(index + if (unreadable) 3 else 2)
             }
-            RecordList(listState) {
+            RecordList(tab, listState) {
                 if (unreadable) item("error") {
                     WeaveStateBlock(title = stringResource(R.string.rec_unreadable), icon = Icons.Rounded.Warning,
                         tone = WeaveStatusTone.CRITICAL, actionLabel = "重试", onAction = { reload++ }, translate = false)
@@ -395,11 +396,12 @@ private fun RecordsContent(
 }
 
 @Composable
-private fun RecordList(state: LazyListState, content: LazyListScope.() -> Unit) {
+private fun RecordList(tab: RecordTab, state: LazyListState, content: LazyListScope.() -> Unit) {
     val modifier = Modifier.fillMaxWidth().weaveScrollRefreshRate(state).testTag("record-list")
     val padding = PaddingValues(horizontal = WeaveUiTokens.screenHorizontal, vertical = 8.dp)
     LazyColumn(modifier.fillMaxSize(), state, contentPadding = padding,
-        verticalArrangement = Arrangement.spacedBy(WeaveUiTokens.listGap), content = content)
+        // Rules are many and short: their rows join into one card.
+        verticalArrangement = Arrangement.spacedBy(if (tab == RecordTab.RULES) 0.dp else WeaveUiTokens.listGap), content = content)
 }
 
 private fun matches(term: String, vararg fields: String): Boolean =
@@ -585,7 +587,7 @@ private fun LazyListScope.rules(
     val total = if (showUsed) usage.usedTotal else usage.total - usage.usedTotal
     val peak = rows.maxOfOrNull { it.hits }?.coerceAtLeast(1) ?: 1L
     item("rule-filter") {
-        Column(Modifier.padding(bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(Modifier.padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(selected = !showUsed, onClick = { select(false) }, modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("rules-unused"),
                     label = { Text(joined(stringResource(R.string.rec_unused), (usage.total - usage.usedTotal).takeIf { it > 0 }?.toString().orEmpty()), translate = false) })
@@ -596,20 +598,18 @@ private fun LazyListScope.rules(
                 style = MaterialTheme.typography.bodySmall, translate = false)
         }
     }
-    items(rows, key = { "rule:${it.index}" }, contentType = { "rule" }) { row ->
-        LiquidGlassPanel(Modifier.fillMaxWidth()) {
-            Column {
-                RuleRow(row, peak) { open(row) }
-                if (!showUsed && viewModel != null) {
-                    unusedRule(row, stats, measuredAt, local, revision)?.let { rule ->
-                        PowerButton(R.string.rule_disable, "disable-unused-${row.index}") { viewModel.changeUnusedRule(rule, row) }
-                    }
+    itemsIndexed(rows, key = { _, it -> "rule:${it.index}" }, contentType = { _, _ -> "rule" }) { index, row ->
+        Column(Modifier.fillMaxWidth().listPiece(index == 0, index == rows.lastIndex)) {
+            RuleRow(row, peak) { open(row) }
+            if (!showUsed && viewModel != null) {
+                unusedRule(row, stats, measuredAt, local, revision)?.let { rule ->
+                    PowerButton(R.string.rule_disable, "disable-unused-${row.index}") { viewModel.changeUnusedRule(rule, row) }
                 }
             }
         }
     }
     if (total > rows.size) item("rule-more") {
-        Text(stringResource(R.string.rec_more, (total - rows.size).toString()), style = MaterialTheme.typography.bodySmall,
+        Text(stringResource(R.string.rec_more, (total - rows.size).toString()), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant, translate = false)
     }
 }

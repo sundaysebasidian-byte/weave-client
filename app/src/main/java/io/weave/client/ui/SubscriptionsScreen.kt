@@ -704,10 +704,9 @@ private fun SubscriptionCard(
                 if (failed && onProxyRetry != null) Text("节点服务商可见订阅域名", color = scheme.onSurfaceVariant, fontSize = 12.sp)
             }
             Spacer(Modifier.width(12.dp))
-            // Nothing to measure and nothing to fetch again: the row only opens its page.
+            // Nothing to measure and nothing to fetch again: the nodes themselves are the picture.
             if (onRefresh == null && (quota == null || quota.totalBytes <= 0)) {
-                Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = scheme.onSurfaceVariant.copy(alpha = 0.7f),
-                    modifier = Modifier.padding(end = 4.dp).size(WeaveUiTokens.iconSize).mirrorInRtl())
+                NodeOrbit(subscription.nodeCount, Modifier.size(48.dp))
             } else SubscriptionRing(
                 quota = quota, nowMillis = nowMillis, enabled = subscription.enabled, busy = refreshing,
                 modifier = Modifier.size(48.dp).then(

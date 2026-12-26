@@ -5,14 +5,6 @@ internal object WeaveIcons {
     val Alert by lazy { strokeIcon("alert", "M12 3L22 20H2Z", "M12 9v4M12 16.5v.1") }
     val Start by lazy { strokeIcon("start", "M6 3.5L19 12 6 20.5Z") }
     val Stop by lazy { strokeIcon("stop", "M5 5h14v14H5z") }
-    val Globe by lazy { strokeIcon("globe", "M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17z", "M3.5 12h17", "M12 3.5c-4.8 4.8-4.8 12.200 0 17c4.800-4.800 4.800-12.200 0-17z") }
-    val Gauge by lazy { strokeIcon("gauge", "M5.200 18.200a8.800 8.800 0 1 1 13.600 0", "M12 13.500l4-4.500") }
-    val Wifi by lazy { strokeIcon("wifi", "M3.500 9.500a12.500 12.500 0 0 1 17 0M6.500 13a8 8 0 0 1 11 0M9.500 16.400a3.800 3.800 0 0 1 5 0", "M12 19.500v.010") }
-    val Schedule by lazy { strokeIcon("schedule", "M20.300 13.500a8.500 8.500 0 1 1-2.200-7.500l2.400 2.300", "M20.500 4v4.300h-4.300", "M12 7.800v4.400l2.800 1.800") }
-    val Swap by lazy { strokeIcon("swap", "M4 8h14M14.500 4.500L18 8l-3.500 3.500", "M20 16H6M9.500 12.500L6 16l3.500 3.500") }
-    val Radio by lazy { strokeIcon("radio", "M12 9.700a2.300 2.300 0 1 0 0 4.600a2.300 2.300 0 1 0 0-4.600z", "M7.400 7.400a6.500 6.500 0 0 0 0 9.200M16.600 7.400a6.500 6.500 0 0 1 0 9.200", "M4.500 4.500a10.600 10.600 0 0 0 0 15M19.500 4.500a10.600 10.600 0 0 1 0 15") }
-    val Path by lazy { strokeIcon("path", "M6 16.500a2 2 0 1 0 0 4a2 2 0 1 0 0-4zM18 3.500a2 2 0 1 0 0 4a2 2 0 1 0 0-4z", "M8 18.500h7.500a3.250 3.250 0 0 0 0-6.500h-7a3.250 3.250 0 0 1 0-6.500H16") }
-    val Grid by lazy { strokeIcon("grid", "M4.500 4.500h5.800v5.800H4.500zM13.700 4.500h5.800v5.800h-5.800zM4.500 13.700h5.800v5.800H4.500zM13.700 13.700h5.800v5.800h-5.800z") }
     val Pencil by lazy { strokeIcon("pencil", "M4 15L15.5 3.5l5 5L9 20l-6 1Z", "M13 6l5 5") }
     val Copy by lazy { strokeIcon("copy", "M8 8h12v13H8z", "M5 16H3V3h12v2") }
     val Check by lazy { strokeIcon("check", "M4 12l5 5L20 6") }
