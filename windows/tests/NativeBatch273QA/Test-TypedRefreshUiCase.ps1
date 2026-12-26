@@ -1,0 +1,1050 @@
+param(
+    [Parameter(Mandatory)][string] $AppPath,
+    [Parameter(Mandatory)][ValidatePattern('^[0-9a-fA-F]{64}$')][string] $ExpectedAppSha256,
+    [Parameter(Mandatory)][string] $CaseRoot,
+    [Parameter(Mandatory)][string] $EvidenceRoot,
+    [Parameter(Mandatory)][ValidateSet('selected-all','review-persistence','stale','cancel','observer','reopen')][string] $Mode,
+    [string] $ReopenFrom='',
+    [string] $ExpectedReopenReceipt='',
+    [string] $ExpectedReopenReceiptSha256='',
+    [string] $ExpectedPredecessorMode='',
+    [string] $ExpectedPredecessorCase='',
+    [Parameter(Mandatory)][ValidateSet('wide','compact')][string] $Layout,
+    [Parameter(Mandatory)][ValidateSet('en','zh')][string] $Locale
+)
+$ErrorActionPreference='Stop'
+if($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_OS -ne 'Windows' -or $env:GITHUB_EVENT_NAME -cne 'push' -or
+  $env:GITHUB_REPOSITORY -cne 'sundaysebasidian-byte/weave-client' -or $env:GITHUB_REF -cne 'refs/heads/windows/qa-typed-traffic-1226-v4-saturation' -or $env:GITHUB_WORKFLOW -cne 'Windows preview'){throw 'Disposable exact QA-only push workflow required'}
+
+if(-not [IO.Path]::IsPathFullyQualified($env:RUNNER_TEMP)){throw 'Runner temp missing or relative'}
+$runner=[IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($env:RUNNER_TEMP))
+function Canonical-RunnerPath([string]$Path){
+ if(-not [IO.Path]::IsPathFullyQualified($Path)){throw 'Relative QA path forbidden'}
+ $full=[IO.Path]::GetFullPath($Path)
+ if(-not $full.StartsWith($runner+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){throw 'QA path out of disposable runner temp'}
+ $current=$full
+ while($current){
+  if(Test-Path -LiteralPath $current){
+   $item=Get-Item -LiteralPath $current -Force
+   if(($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0){throw 'Reparse ancestor or destination forbidden in QA'}
+  }
+  $parent=[IO.Path]::GetDirectoryName($current)
+  if([string]::IsNullOrEmpty($parent) -or $parent -ceq $current){break}
+  $current=$parent
+ }
+ return $full
+}
+function Within([string]$Path,[string]$Directory){
+ return $Path.StartsWith([IO.Path]::TrimEndingDirectorySeparator($Directory)+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)
+}
+$CaseRoot=Canonical-RunnerPath $CaseRoot
+$EvidenceRoot=Canonical-RunnerPath $EvidenceRoot
+$AppPath=Canonical-RunnerPath $AppPath
+if((Test-Path -LiteralPath $CaseRoot) -or (Test-Path -LiteralPath $EvidenceRoot) -or
+  $CaseRoot.Equals($EvidenceRoot,[StringComparison]::OrdinalIgnoreCase) -or
+  (Within $CaseRoot $EvidenceRoot) -or (Within $EvidenceRoot $CaseRoot) -or
+  (Within $AppPath $CaseRoot) -or (Within $AppPath $EvidenceRoot) -or -not(Test-Path -LiteralPath $AppPath -PathType Leaf)){
+ throw 'Case/evidence must be distinct fresh runner roots and executable a separate existing file'
+}
+if((Get-FileHash -LiteralPath $AppPath -Algorithm SHA256).Hash -ine $ExpectedAppSha256){throw 'QA executable hash mismatch before launch'}
+$existing=@(Get-Process -Name ([IO.Path]::GetFileNameWithoutExtension($AppPath)) -ErrorAction SilentlyContinue)
+if($existing.Count -ne 0){throw 'Existing same executable process: no QA launch or activation'}
+New-Item -ItemType Directory -Path $CaseRoot,$EvidenceRoot -ErrorAction Stop|Out-Null
+$null=Canonical-RunnerPath $CaseRoot;$null=Canonical-RunnerPath $EvidenceRoot
+function Write-NewUtf8([string]$Path,[string]$Text){
+ $safe=Canonical-RunnerPath $Path
+ if(Test-Path -LiteralPath $safe){throw 'Preexisting trace/ack destination'}
+ $out=[IO.File]::Open($safe,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+ try{$bytes=[Text.UTF8Encoding]::new($false,$true).GetBytes($Text);$out.Write($bytes,0,$bytes.Length)}finally{$out.Dispose()}
+}
+function Read-BoundedRaw([string]$Path,[long]$Max){
+ $safe=Canonical-RunnerPath $Path
+ if(-not(Within $safe $CaseRoot) -or -not(Test-Path -LiteralPath $safe -PathType Leaf)){throw 'Missing or out of case raw file'}
+ $info=Get-Item -LiteralPath $safe -Force
+ if(($info.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0 -or $info.Length -lt 1 -or $info.Length -gt $Max){throw 'Unsafe or oversized case raw file'}
+ $bytes=[IO.File]::ReadAllBytes($safe)
+ if($bytes.LongLength -ne $info.Length -or $bytes.LongLength -gt $Max){throw 'Case raw file changed or exceeded bounded read'}
+ return ,$bytes
+}
+function Copy-BoundedRaw([string]$Source,[string]$Target,[long]$Max){
+ $bytes=Read-BoundedRaw $Source $Max
+ $targetPath=Canonical-RunnerPath $Target
+ if(-not(Within $targetPath $EvidenceRoot) -or (Test-Path -LiteralPath $targetPath)){throw 'Raw copy destination not fresh evidence'}
+ $stream=[IO.File]::Open($targetPath,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+ try{$stream.Write($bytes,0,$bytes.Length)}finally{$stream.Dispose()}
+}
+Write-NewUtf8 (Join-Path $CaseRoot 'typed-refresh-qa.marker') 'typed-refresh-qa-v1'
+$data=New-Item -ItemType Directory -Path (Join-Path $CaseRoot 'data') -ErrorAction Stop
+
+Write-NewUtf8 (Join-Path $data.FullName 'close-behavior.txt') 'exit'
+$reopenHashes=$null
+if($Mode -ceq 'reopen'){
+  $ReopenFrom=Canonical-RunnerPath $ReopenFrom
+  $expectedFile=Canonical-RunnerPath $ExpectedReopenReceipt
+  if($ReopenFrom.Equals($CaseRoot,[StringComparison]::OrdinalIgnoreCase) -or (Within $ReopenFrom $CaseRoot) -or
+     (Within $CaseRoot $ReopenFrom) -or -not(Test-Path -LiteralPath $expectedFile -PathType Leaf)){throw 'Invalid separate reopened source'}
+  $ei=Get-Item -LiteralPath $expectedFile -Force
+  if($ei.Length -lt 1 -or $ei.Length -gt 65536 -or ($ei.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Unsafe reopen receipt file'}
+
+  $expectedBytes=[IO.File]::ReadAllBytes($expectedFile)
+  $expectedDigest=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($expectedBytes)).ToLowerInvariant()
+  if($ExpectedReopenReceiptSha256 -cnotmatch '^[0-9a-f]{64}$' -or $expectedDigest -cne $ExpectedReopenReceiptSha256 -or
+     $expectedBytes.Length -ne $ei.Length -or $ExpectedPredecessorMode -cnotin @('selected-all','cancel','observer') -or
+     $ExpectedPredecessorCase -cne ('typed-'+$ExpectedPredecessorMode) -or
+     (Split-Path $ReopenFrom -Leaf) -cne $ExpectedPredecessorCase -or
+     (Split-Path (Split-Path $expectedFile -Parent) -Leaf) -cne $ExpectedPredecessorCase -or
+     (Split-Path $expectedFile -Leaf) -cne 'post-close-durable-hashes.json'){
+   throw 'Parent predecessor mode/case/exact closed-receipt hash mismatch'
+  }
+  $expected=[Text.UTF8Encoding]::new($false,$true).GetString($expectedBytes)|ConvertFrom-Json
+  if($expected.mode -cne $ExpectedPredecessorMode -or $expected.caseName -cne $ExpectedPredecessorCase -or $expected.actualJobDrain -ne $true){throw 'Source case did not carry actual closed job proof'}
+
+  if($expected.drained -ne $true -or $expected.synthetic -ne $true){throw 'No actual closed fixture receipt'}
+  if($expected.mode -cnotin @('selected-all','cancel','observer')){throw 'Reopen source is not a prior successful mutation case'}
+  $reopenHashes=$expected.hashes
+  if(@($reopenHashes.PSObject.Properties.Name).Count -ne 3){throw 'Expected exact three predecessor hash pins'}
+  foreach($name in @('subscriptions.bin','app-routes.bin','preferences.bin')){
+   $source=Canonical-RunnerPath (Join-Path $ReopenFrom ('data/'+$name))
+   $item=Get-Item -LiteralPath $source -Force
+   if($item.PSIsContainer -or $item.Length -lt 1 -or $item.Length -gt 4MB -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Unexpected synthetic ciphertext file'}
+   $bytes=[IO.File]::ReadAllBytes($source)
+   $hash=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
+   if($bytes.Length -ne $item.Length -or $hash -cne $reopenHashes.$name){throw 'Exact prior ciphertext pin mismatch'}
+   $target=Canonical-RunnerPath (Join-Path $data.FullName $name)
+   $stream=[IO.File]::Open($target,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+   try{$stream.Write($bytes,0,$bytes.Length)}finally{$stream.Dispose();[Security.Cryptography.CryptographicOperations]::ZeroMemory($bytes)}
+   if((Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash -ine $hash){throw 'Copied task ciphertext hash mismatch'}
+  }
+  Write-NewUtf8 (Join-Path $CaseRoot 'reopen-pins.json') ($reopenHashes|ConvertTo-Json -Compress)
+}elseif($ReopenFrom -ne '' -or $ExpectedReopenReceipt -ne '' -or $ExpectedReopenReceiptSha256 -ne '' -or $ExpectedPredecessorMode -ne '' -or $ExpectedPredecessorCase -ne ''){throw 'Unexpected reopen operands'}
+
+$envNames=@('WEAVE_DATA_ROOT','WEAVE_UI_CAPTURE','WEAVE_STARTUP_DIAGNOSTIC','WEAVE_UI_SELF_TEST','WEAVE_PREVIEW_LANGUAGE','WEAVE_PREVIEW_PAGE','WEAVE_PREVIEW_DEMO','WEAVE_PREVIEW_STATE','WEAVE_PREVIEW_WIDE','WEAVE_PREVIEW_COMPACT','WEAVE_PREVIEW_WIDTH','WEAVE_PREVIEW_SWITCH_LANGUAGE','WEAVE_CHART_SAMPLE','WEAVE_PREVIEW_DIAGNOSTICS','WEAVE_PREVIEW_KNOT','WEAVE_PREVIEW_LIBRARY','WEAVE_PREVIEW_MODE','WEAVE_PREVIEW_THEME','WEAVE_MIHOMO_PATH','WEAVE_TEST_TUN','WEAVE_QA_TYPED_ROOT','WEAVE_QA_TYPED_MODE','WEAVE_QA_TYPED_LAYOUT','WEAVE_QA_TYPED_LOCALE')
+$saved=@{}
+foreach($n in $envNames){$saved[$n]=[Environment]::GetEnvironmentVariable($n);[Environment]::SetEnvironmentVariable($n,$null)}
+$env:WEAVE_DATA_ROOT=$data.FullName
+$env:WEAVE_STARTUP_DIAGNOSTIC=Join-Path $CaseRoot 'startup.txt'
+$env:WEAVE_PREVIEW_LANGUAGE=if($Locale -eq 'en'){'en'}else{'zh-CN'}
+$env:WEAVE_PREVIEW_PAGE='1'
+if($Layout -eq 'compact'){$env:WEAVE_PREVIEW_COMPACT='1'}else{$env:WEAVE_PREVIEW_WIDE='1'}
+$env:WEAVE_QA_TYPED_ROOT=$CaseRoot
+$env:WEAVE_QA_TYPED_MODE=$Mode
+$env:WEAVE_QA_TYPED_LAYOUT=$Layout
+$env:WEAVE_QA_TYPED_LOCALE=$Locale
+$env:WEAVE_PREVIEW_MODE='Dark'
+$script:p=$null;$script:w=$null;$script:unsafeCase=$false;$appStartAttempted=$false;$normalAppClose=$false
+$jobHandle=[IntPtr]::Zero
+$caseBodyCompleted=$false;$primaryFailure=$null;$finalizationErrors=@();$lastOperation=0;$finalHashes=$null
+$jobProof=[ordered]@{attempted=$false;handleCreated=$false;driverAssigned=$false;driverMemberVerified=$false;prelaunchUnavailable=$false;prelaunchCleanupVerified=$false;prelaunchReason=$null;prelaunchFailureCode=$null;prelaunchHadHandle=$false;prelaunchMemberKnownFalse=$false;prelaunchHandleClosed=$false;launchMethod=$null;initialVerified=$false;initial=$null;appMember=$false;launchVerified=$false;launch=$null;final=$null;drainVerified=$false;handleClosed=$false;error='not-attempted';driverPid=$PID}
+Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
+Add-Type -AssemblyName System.Drawing.Common
+Add-Type -AssemblyName System.Windows.Forms
+if(-not ('BatchAWindowCapture' -as [type])){
+ Add-Type @'
+using System;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+public static class BatchAWindowCapture {
+ [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left,Top,Right,Bottom; }
+ [StructLayout(LayoutKind.Sequential)] private struct MONITORINFO { public uint Size; public RECT Monitor,Work; public uint Flags; }
+ public sealed class Frame {
+  public RECT Bounds,Monitor,Work; public uint Dpi,Owner;
+ }
+ [DllImport("user32.dll",SetLastError=true)] private static extern bool GetWindowRect(IntPtr hwnd,out RECT rect);
+ [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
+ [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+ [DllImport("user32.dll",SetLastError=true)] private static extern uint GetWindowThreadProcessId(IntPtr hwnd,out uint pid);
+ [DllImport("user32.dll")] private static extern IntPtr MonitorFromWindow(IntPtr hwnd,uint flags);
+ [DllImport("user32.dll",EntryPoint="GetMonitorInfoW",SetLastError=true)] private static extern bool GetMonitorInfo(IntPtr monitor,ref MONITORINFO info);
+ [DllImport("user32.dll",SetLastError=true)] private static extern bool SetWindowPos(IntPtr hwnd,IntPtr after,int x,int y,int w,int h,uint flags);
+ [DllImport("user32.dll")] private static extern uint GetDpiForWindow(IntPtr hwnd);
+ [DllImport("user32.dll",SetLastError=true)] private static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+ [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr hwnd,uint attribute,out RECT rect,uint size);
+ public static IntPtr EnterPhysicalPixels() {
+  IntPtr prior=SetThreadDpiAwarenessContext(new IntPtr(-4));
+  if(prior==IntPtr.Zero)throw new Win32Exception(Marshal.GetLastWin32Error(),"Physical screenshot DPI context unavailable");
+  return prior;
+ }
+ public static void LeavePhysicalPixels(IntPtr prior) {
+  if(prior==IntPtr.Zero || SetThreadDpiAwarenessContext(prior)==IntPtr.Zero)
+   throw new Win32Exception(Marshal.GetLastWin32Error(),"Could not restore driver DPI context");
+ }
+ private static void Owner(IntPtr hwnd,uint pid) {
+  uint owner;
+  if(hwnd==IntPtr.Zero || GetWindowThreadProcessId(hwnd,out owner)==0 || owner!=pid)
+   throw new InvalidOperationException("Window is not exact fixture process");
+ }
+ private static MONITORINFO MonitorInfo(IntPtr hwnd) {
+  var monitor=MonitorFromWindow(hwnd,2);var info=new MONITORINFO { Size=(uint)Marshal.SizeOf<MONITORINFO>() };
+  if(monitor==IntPtr.Zero || !GetMonitorInfo(monitor,ref info))throw new Win32Exception(Marshal.GetLastWin32Error(),"Monitor bounds unavailable");
+  return info;
+ }
+ public static void FitOwnedWindow(IntPtr hwnd,uint pid) {
+  Owner(hwnd,pid);
+  var m=MonitorInfo(hwnd);
+  RECT r;if(!GetWindowRect(hwnd,out r))throw new Win32Exception(Marshal.GetLastWin32Error());
+  int w=Math.Min(r.Right-r.Left,m.Work.Right-m.Work.Left-16),h=Math.Min(r.Bottom-r.Top,m.Work.Bottom-m.Work.Top-16);
+  if(w<320 || h<320)throw new InvalidOperationException("No sufficient owned viewport");
+  int x=Math.Max(m.Work.Left+8,Math.Min(r.Left,m.Work.Right-8-w));
+  int y=Math.Max(m.Work.Top+8,Math.Min(r.Top,m.Work.Bottom-8-h));
+  Owner(hwnd,pid);
+  if((x!=r.Left || y!=r.Top || w!=r.Right-r.Left || h!=r.Bottom-r.Top) &&
+   !SetWindowPos(hwnd,IntPtr.Zero,x,y,w,h,0x0014))throw new Win32Exception(Marshal.GetLastWin32Error(),"Owned window fit failed");
+ }
+ public static Frame ReadOwnedFullFrame(IntPtr hwnd,uint pid) {
+  Owner(hwnd,pid);var m=MonitorInfo(hwnd);
+  RECT r;int hr=DwmGetWindowAttribute(hwnd,9,out r,(uint)Marshal.SizeOf<RECT>());
+  if(hr!=0)throw new InvalidOperationException("DWM full frame query failed: "+hr.ToString("X8"));
+  uint dpi=GetDpiForWindow(hwnd);
+  if(dpi==0 || r.Left<m.Monitor.Left || r.Top<m.Monitor.Top || r.Right>m.Monitor.Right || r.Bottom>m.Monitor.Bottom ||
+   r.Left<m.Work.Left || r.Top<m.Work.Top || r.Right>m.Work.Right || r.Bottom>m.Work.Bottom ||
+   r.Right-r.Left<=300 || r.Bottom-r.Top<=300 || r.Right-r.Left>4000 || r.Bottom-r.Top>3000)
+   throw new InvalidOperationException("Complete physical DWM frame not on one monitor");
+  Owner(hwnd,pid);
+  return new Frame {Bounds=r,Monitor=m.Monitor,Work=m.Work,Dpi=dpi,Owner=pid};
+ }
+}
+// Unnamed job, no limit flags and no breakaway allowance. The disposable
+// driver is associated before using its unchanged normal Start-Process.
+// A failed optional association forbids red continuation; no privilege or
+// host configuration changes, no kill-on-close on a job containing the driver.
+public static class BatchACaseJob {
+ [StructLayout(LayoutKind.Sequential)] private struct Accounting {
+  public long TotalUserTime, TotalKernelTime, ThisPeriodTotalUserTime, ThisPeriodTotalKernelTime;
+  public uint TotalPageFaultCount, TotalProcesses, ActiveProcesses, TotalTerminatedProcesses;
+ }
+ [StructLayout(LayoutKind.Sequential)] private struct BasicLimits {
+  public long PerProcessUserTimeLimit, PerJobUserTimeLimit;
+  public uint LimitFlags;
+  public UIntPtr MinimumWorkingSetSize, MaximumWorkingSetSize;
+  public uint ActiveProcessLimit;
+  public UIntPtr Affinity;
+  public uint PriorityClass, SchedulingClass;
+ }
+ public sealed class Snapshot {
+  public uint LimitFlags {get;set;}
+  public uint TotalProcesses {get;set;}
+  public uint ActiveProcesses {get;set;}
+  public long[] ProcessIds {get;set;}
+ }
+ [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true, EntryPoint="CreateJobObjectW", ExactSpelling=true)]
+ private static extern IntPtr CreateJobObject(IntPtr attributes, string name);
+ [DllImport("kernel32.dll", SetLastError=true)] [return:MarshalAs(UnmanagedType.Bool)]
+ private static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
+ [DllImport("kernel32.dll")] private static extern IntPtr GetCurrentProcess();
+ [DllImport("kernel32.dll", SetLastError=true)] [return:MarshalAs(UnmanagedType.Bool)]
+ private static extern bool IsProcessInJob(IntPtr process, IntPtr job, [MarshalAs(UnmanagedType.Bool)] out bool member);
+ [DllImport("kernel32.dll", SetLastError=true)] [return:MarshalAs(UnmanagedType.Bool)]
+ private static extern bool QueryInformationJobObject(IntPtr job, int informationClass, IntPtr info, uint bytes, out uint returned);
+ [DllImport("kernel32.dll", SetLastError=true)] [return:MarshalAs(UnmanagedType.Bool)]
+ private static extern bool CloseHandle(IntPtr handle);
+ public sealed class SetupCleanupException : Exception {
+  public SetupCleanupException(Exception primary,int nativeError) : base("Owned job initialization handle release failed.",new AggregateException(primary,new Win32Exception(nativeError))) {}
+ }
+ public sealed class PrelaunchUnavailableException : Exception {
+  public string Reason {get;private set;}
+  public int NativeErrorCode {get;private set;}
+  public bool HadHandle {get;private set;}
+  public bool MemberKnownFalse {get;private set;}
+  public bool HandleClosed {get;private set;}
+  public PrelaunchUnavailableException(string reason,int code,bool hadHandle,bool knownFalse,bool closed)
+   : base(reason,new Win32Exception(code)) {Reason=reason;NativeErrorCode=code;HadHandle=hadHandle;MemberKnownFalse=knownFalse;HandleClosed=closed;}
+ }
+ public static IntPtr Begin() {
+  IntPtr job=CreateJobObject(IntPtr.Zero,null);
+  if(job==IntPtr.Zero)throw new PrelaunchUnavailableException("create-failed-no-handle",Marshal.GetLastWin32Error(),false,false,false);
+  bool assigned;
+  try { assigned=AssignProcessToJobObject(job,GetCurrentProcess()); }
+  catch(Exception error) {
+   if(!CloseHandle(job))throw new SetupCleanupException(error,Marshal.GetLastWin32Error());
+   throw;
+  }
+  // Return the retained handle immediately after ASSIGN success. There is
+  // no membership/query catch here that could incorrectly permit fallback.
+  if(assigned)return job;
+  int code=Marshal.GetLastWin32Error();
+  bool known=false,member=false;
+  try { known=IsProcessInJob(GetCurrentProcess(),job,out member); }
+  finally {
+   if(!CloseHandle(job))throw new SetupCleanupException(new Win32Exception(code),Marshal.GetLastWin32Error());
+  }
+  if(!known || member)throw new InvalidOperationException("Failed job association cannot be proven unassigned.");
+  throw new PrelaunchUnavailableException("assign-failed-proven-unassigned-closed",code,true,true,true);
+ }
+ public static void RequireDriverMemberOrThrow(IntPtr job) { RequireMemberOrThrow(job,GetCurrentProcess()); }
+ public static void RequireMemberOrThrow(IntPtr job, IntPtr process) {
+  bool value;
+  if(!IsProcessInJob(process,job,out value))throw new Win32Exception(Marshal.GetLastWin32Error());
+  if(!value)throw new InvalidOperationException("Actual process is not a member of the owned job.");
+ }
+ private static T ReadStruct<T>(IntPtr job,int kind) where T:struct {
+  int bytes=Marshal.SizeOf(typeof(T)); IntPtr mem=Marshal.AllocHGlobal(bytes);
+  try {
+   uint returned;
+   if(!QueryInformationJobObject(job,kind,mem,(uint)bytes,out returned))throw new Win32Exception(Marshal.GetLastWin32Error());
+   if(returned!=(uint)bytes)throw new InvalidOperationException("Unexpected job accounting struct length.");
+   return Marshal.PtrToStructure<T>(mem);
+  } finally { Marshal.FreeHGlobal(mem); }
+ }
+ public static Snapshot Read(IntPtr job) {
+  if(IntPtr.Size!=8 || Marshal.SizeOf(typeof(Accounting))!=48 || Marshal.SizeOf(typeof(BasicLimits))!=64)
+   throw new InvalidOperationException("Unexpected x64 job accounting layout.");
+  var acct=ReadStruct<Accounting>(job,1); var limits=ReadStruct<BasicLimits>(job,2);
+  const int maxProcesses=64;
+  int bytes=8+IntPtr.Size*maxProcesses; IntPtr mem=Marshal.AllocHGlobal(bytes);
+  try {
+   uint returned;
+   if(!QueryInformationJobObject(job,3,mem,(uint)bytes,out returned))throw new Win32Exception(Marshal.GetLastWin32Error());
+   int assigned=Marshal.ReadInt32(mem,0), listed=Marshal.ReadInt32(mem,4);
+   if(listed<0 || listed>maxProcesses || assigned!=listed || returned<8+listed*IntPtr.Size || returned>(uint)bytes)
+    throw new InvalidOperationException("Incomplete bounded owned-job PID list.");
+   var ids=new long[listed];
+   for(int i=0;i<listed;i++)ids[i]=Marshal.ReadIntPtr(mem,8+i*IntPtr.Size).ToInt64();
+   return new Snapshot {LimitFlags=limits.LimitFlags,TotalProcesses=acct.TotalProcesses,ActiveProcesses=acct.ActiveProcesses,ProcessIds=ids};
+  } finally { Marshal.FreeHGlobal(mem); }
+ }
+ public static void CloseOwnedJobOrThrow(IntPtr job) {
+  if(job==IntPtr.Zero)throw new InvalidOperationException("Missing owned job handle.");
+  if(!CloseHandle(job))throw new Win32Exception(Marshal.GetLastWin32Error(),"Owned job handle close failed.");
+ }
+}
+'@
+}
+$AE=[System.Windows.Automation.AutomationElement];$Depth=[System.Windows.Automation.TreeScope]::Descendants
+$allCondition=[System.Windows.Automation.Condition]::TrueCondition
+function Assert-QA([bool]$Ok,[string]$Msg){if(-not $Ok){throw "Batch A native control: $Msg"}}
+function Failure-Info([string]$Stage,$Failure){
+ [ordered]@{stage=$Stage;type=$Failure.Exception.GetType().FullName;errorId=$Failure.FullyQualifiedErrorId;message=$Failure.Exception.Message}
+}
+function Assert-OwnedSafety([bool]$Ok,[string]$Message){
+ if(-not $Ok){$script:unsafeCase=$true;throw "Unsafe QA continuation: $Message"}
+}
+function Require-Owned($el){Assert-OwnedSafety ($null -ne $el -and $el.Current.ProcessId -eq $script:p.Id) 'UIA target is not the owned QA process'}
+function Find-Id([string]$Id,$Scope=$script:w,[int]$Seconds=6){
+ $condition=[System.Windows.Automation.PropertyCondition]::new($AE::AutomationIdProperty,$Id)
+ $deadline=[DateTime]::UtcNow.AddSeconds($Seconds)
+ do{
+  $list=$Scope.FindAll($Depth,$condition)
+  $owned=@(foreach($e in $list){if($e.Current.ProcessId -eq $script:p.Id){$e}})
+  if($owned.Count -eq 1){Require-Owned $owned[0];return $owned[0]}
+  if($owned.Count -gt 1){throw "Ambiguous QA automation id $Id"}
+  if($script:p.HasExited){throw 'QA app exited'}
+  Start-Sleep -Milliseconds 50
+ }while([DateTime]::UtcNow -lt $deadline)
+ throw "Missing owned QA automation id $Id"
+}
+function Job-View($Snapshot){
+ return [ordered]@{limitFlags=$Snapshot.LimitFlags;totalProcesses=$Snapshot.TotalProcesses;activeProcesses=$Snapshot.ActiveProcesses;processIds=@($Snapshot.ProcessIds)}
+}
+function Job-ExactPids($Snapshot,[long[]]$Expected){
+ return ($Snapshot.limitFlags -eq 0 -and $Snapshot.activeProcesses -eq $Expected.Count -and
+         @($Snapshot.processIds).Count -eq $Expected.Count -and
+         (($Snapshot.processIds|Sort-Object) -join ':') -ceq (($Expected|Sort-Object) -join ':'))
+}
+
+function Read-CaseJson([string]$Name,[int]$Seconds=25) {
+ $path=Join-Path $CaseRoot ($Name+'.json')
+ $timer=[Diagnostics.Stopwatch]::StartNew()
+ do {
+   if((Test-Path -LiteralPath (Join-Path $CaseRoot 'case-failed.json')) -or @(Get-ChildItem -LiteralPath $CaseRoot -File -Filter 'operation-failed-*.json').Count -ne 0){throw 'Actual typed app fixture reported failure'}
+   if($script:p.HasExited){throw "QA process exited before $Name ($($script:p.ExitCode))"}
+   if(Test-Path -LiteralPath $path -PathType Leaf){
+     return ([Text.UTF8Encoding]::new($false,$true).GetString((Read-BoundedRaw $path 65536))|ConvertFrom-Json -ErrorAction Stop)
+   }
+   Start-Sleep -Milliseconds 40
+ }while($timer.Elapsed.TotalSeconds -lt $Seconds)
+ throw "Actual app readiness deadline $Name"
+}
+
+function Frame-Coordinates($f){
+ $r=$f.Bounds;$m=$f.Monitor;$w=$f.Work
+ [ordered]@{owner=[long]$f.Owner;dpi=[long]$f.Dpi;left=$r.Left;top=$r.Top;right=$r.Right;bottom=$r.Bottom;
+  monitorLeft=$m.Left;monitorTop=$m.Top;monitorRight=$m.Right;monitorBottom=$m.Bottom;
+  workLeft=$w.Left;workTop=$w.Top;workRight=$w.Right;workBottom=$w.Bottom}
+}
+function Frame-Equal($a,$b){return ((Frame-Coordinates $a|ConvertTo-Json -Compress) -ceq (Frame-Coordinates $b|ConvertTo-Json -Compress))}
+function Initialize-OwnedViewport {
+ $timer=[Diagnostics.Stopwatch]::StartNew();$h=[IntPtr]::Zero
+ while($timer.Elapsed.TotalSeconds -lt 15){
+  $script:p.Refresh();if($script:p.HasExited){throw 'Owned fixture exited before viewport'}
+  $h=$script:p.MainWindowHandle
+  if($h -ne [IntPtr]::Zero){break}
+  Start-Sleep -Milliseconds 100
+ }
+ Assert-OwnedSafety ($h -ne [IntPtr]::Zero) 'No actual owned app window for viewport'
+ $script:w=$AE::FromHandle($h);Require-Owned $script:w
+ $prior=[BatchAWindowCapture]::EnterPhysicalPixels()
+ try{
+  [BatchAWindowCapture]::FitOwnedWindow($h,[uint32]$script:p.Id)
+  $settle=[Diagnostics.Stopwatch]::StartNew();$previous=$null;$stable=0;$frame=$null
+  do {
+   Start-Sleep -Milliseconds 80
+   $frame=[BatchAWindowCapture]::ReadOwnedFullFrame($h,[uint32]$script:p.Id)
+   if($null -ne $previous -and (Frame-Equal $previous $frame)){$stable++}else{$stable=0}
+   $previous=$frame
+  }while($stable -lt 2 -and $settle.Elapsed.TotalSeconds -lt 3)
+  Assert-QA ($stable -ge 2) 'Actual owned full viewport did not settle'
+  Write-NewUtf8 (Join-Path $EvidenceRoot 'viewport-initial.json') ([ordered]@{ownedHwnd=[long]$h;frame=Frame-Coordinates $frame;stableReads=$stable+1}|ConvertTo-Json -Depth 6)
+ }finally{[BatchAWindowCapture]::LeavePhysicalPixels($prior)}
+ Write-NewUtf8 (Join-Path $CaseRoot 'viewport-ready.ack') 'viewport-ready'
+}
+function Save-OwnedFullFrame([string]$Label,[IntPtr]$Hwnd){
+ $prior=[BatchAWindowCapture]::EnterPhysicalPixels()
+ try {
+  [BatchAWindowCapture]::SetForegroundWindow($Hwnd)|Out-Null
+  Start-Sleep -Milliseconds 120
+  Assert-OwnedSafety ([BatchAWindowCapture]::GetForegroundWindow() -eq $Hwnd) 'Owned QA HWND not foreground'
+  $f=[BatchAWindowCapture]::ReadOwnedFullFrame($Hwnd,[uint32]$script:p.Id)
+  $r=$f.Bounds;$width=$r.Right-$r.Left;$height=$r.Bottom-$r.Top
+  $bmp=[System.Drawing.Bitmap]::new($width,$height);$g=[System.Drawing.Graphics]::FromImage($bmp)
+  try {
+   $g.CopyFromScreen($r.Left,$r.Top,0,0,$bmp.Size)
+   Assert-OwnedSafety ([BatchAWindowCapture]::GetForegroundWindow() -eq $Hwnd) 'Owned HWND foreground changed during capture'
+   $after=[BatchAWindowCapture]::ReadOwnedFullFrame($Hwnd,[uint32]$script:p.Id)
+   Assert-QA (Frame-Equal $f $after) 'Owned physical frame changed during capture'
+   $png=Canonical-RunnerPath (Join-Path $EvidenceRoot ($Label+'.png'))
+   Assert-QA (-not(Test-Path -LiteralPath $png)) 'Preexisting screenshot'
+   $bmp.Save($png,[System.Drawing.Imaging.ImageFormat]::Png)
+   return [ordered]@{ownedHwnd=[long]$Hwnd;width=$width;height=$height;frame=Frame-Coordinates $f;sha256=(Get-FileHash -LiteralPath $png -Algorithm SHA256).Hash.ToLowerInvariant()}
+  }finally{$g.Dispose();$bmp.Dispose()}
+ }finally{[BatchAWindowCapture]::LeavePhysicalPixels($prior)}
+}
+
+function Peer-Proof($el){
+ Require-Owned $el
+ $r=$el.Current.BoundingRectangle
+ return [ordered]@{id=$el.Current.AutomationId;name=$el.Current.Name;pid=$el.Current.ProcessId;
+  type=$el.Current.ControlType.ProgrammaticName;enabled=$el.Current.IsEnabled;offscreen=$el.Current.IsOffscreen;runtimeId=($el.GetRuntimeId() -join ':');
+  left=$r.Left;top=$r.Top;width=$r.Width;height=$r.Height}
+}
+function Ensure-PeerVisible($el,$scroll){
+ Require-Owned $el;Require-Owned $scroll
+ $patt=$null
+ if($el.Current.IsOffscreen -and $el.TryGetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern,[ref]$patt)){
+  ([System.Windows.Automation.ScrollItemPattern]$patt).ScrollIntoView()
+ }
+ $deadline=[Diagnostics.Stopwatch]::StartNew()
+ while($el.Current.IsOffscreen -and $deadline.Elapsed.TotalSeconds -lt 2){
+  $patt=$null
+  if(-not $scroll.TryGetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern,[ref]$patt)){break}
+  $axis=[System.Windows.Automation.ScrollPattern]$patt
+  if(-not $axis.Current.VerticallyScrollable){break}
+  $prior=$axis.Current.VerticalScrollPercent
+  if($prior -ge 100){break}
+  $axis.Scroll([System.Windows.Automation.ScrollAmount]::NoAmount,[System.Windows.Automation.ScrollAmount]::SmallIncrement)
+  Start-Sleep -Milliseconds 75
+ }
+ Require-Owned $el
+ Assert-QA (-not $el.Current.IsOffscreen) "actual peer remains hidden $($el.Current.AutomationId)"
+}
+
+function Local([string]$English,[string]$Chinese){if($Locale -eq 'en'){return $English};return $Chinese}
+function Own-Window(){
+ $script:p.Refresh();$h=$script:p.MainWindowHandle
+ Assert-OwnedSafety ($h -ne 0) 'actual typed app HWND absent'
+ $script:w=$AE::FromHandle($h);Require-Owned $script:w
+ return $h
+}
+function Find-OwnedUniqueId([string]$Id,[int]$Seconds=6){
+ $cond=[System.Windows.Automation.PropertyCondition]::new($AE::AutomationIdProperty,$Id)
+ $root=$AE::RootElement
+ $ownerCond=[System.Windows.Automation.PropertyCondition]::new($AE::ProcessIdProperty,$script:p.Id)
+ $clock=[Diagnostics.Stopwatch]::StartNew()
+ do{
+  $found=@{};$scopes=@($script:w)+@($root.FindAll([System.Windows.Automation.TreeScope]::Children,$ownerCond))
+  foreach($scope in $scopes){
+   Require-Owned $scope
+   foreach($e in $scope.FindAll($Depth,$cond)){
+    if($e.Current.ProcessId -ne $script:p.Id){continue}
+    $idKey=($e.GetRuntimeId() -join ':')
+    if([string]::IsNullOrWhiteSpace($idKey)){throw 'UIA runtime identity missing'}
+    $found[$idKey]=$e
+   }
+  }
+  if($found.Count -eq 1){$el=@($found.Values)[0];Require-Owned $el;return $el}
+  if($found.Count -gt 1){throw "Ambiguous owned UIA identity $Id"}
+  Start-Sleep -Milliseconds 45
+ }while($clock.Elapsed.TotalSeconds -lt $Seconds)
+ throw "Missing exact owned popup/control $Id"
+}
+function Invoke-Owned($el,[string]$Name,$Type){
+ Require-Owned $el
+ Assert-QA ($el.Current.Name -ceq $Name -and $el.Current.ControlType -eq $Type -and $el.Current.IsEnabled -and -not $el.Current.IsOffscreen) 'unexpected actual invoke peer'
+ $patt=$null
+ Assert-QA ($el.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern,[ref]$patt)) 'actual InvokePattern absent'
+ ([System.Windows.Automation.InvokePattern]$patt).Invoke()
+}
+function Select-Profile([string]$Tag){
+ $row=Find-Id ('TypedQa-'+$Tag)
+ Require-Owned $row
+ Assert-QA ($row.Current.ControlType -eq [System.Windows.Automation.ControlType]::ListItem -and -not $row.Current.IsOffscreen -and $row.Current.IsEnabled) 'actual selected row unavailable'
+ $patt=$null
+ Assert-QA ($row.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern,[ref]$patt)) 'row selection pattern absent'
+ $select=[System.Windows.Automation.SelectionItemPattern]$patt
+ $select.Select()
+ Assert-QA $select.Current.IsSelected 'actual profile selection failed'
+ $list=Find-Id TypedQaList
+ $container=$select.Current.SelectionContainer;Require-Owned $container
+ Assert-QA (($container.GetRuntimeId() -join ':') -ceq ($list.GetRuntimeId() -join ':')) 'selection belongs to different list'
+}
+function Refresh-Selected([string]$Tag){
+ Select-Profile $Tag
+ $tools=Find-Id TypedQaTools
+ # Tools has existing localized name. The exact app automation ID and real
+ # Button InvokePattern, not invented shortcut, anchor menu ownership.
+ Invoke-Owned $tools (Local 'Subscription tools' '订阅工具') ([System.Windows.Automation.ControlType]::Button)
+ $item=Find-OwnedUniqueId TypedQaRefreshSelected
+ Invoke-Owned $item (Local 'Refresh' '更新所选') ([System.Windows.Automation.ControlType]::MenuItem)
+}
+function Refresh-All(){
+ $all=Find-Id TypedQaRefreshAll
+ Invoke-Owned $all (Local 'Refresh all remote subscriptions' '刷新所有远程订阅') ([System.Windows.Automation.ControlType]::Button)
+}
+function Review-Decision([bool]$Confirm){
+ $dlg=Find-OwnedUniqueId TypedQaActualReviewDialog
+ Require-Owned $dlg
+ $title=Local 'Review subscription update' '订阅更新预览'
+ # UIA dialog Name may be empty; require actual unique owned title peer or dialog name.
+ $titleCond=[System.Windows.Automation.PropertyCondition]::new($AE::NameProperty,$title)
+ $titlePeers=@(foreach($e in $dlg.FindAll($Depth,$titleCond)){if($e.Current.ProcessId -eq $script:p.Id){$e}})
+ Assert-QA ($dlg.Current.Name -ceq $title -or $titlePeers.Count -eq 1) 'actual review title absent/ambiguous'
+ $want=if($Confirm){Local 'Confirm replacement' '确认替换'}else{Local 'Cancel' '取消'}
+ $nameCond=[System.Windows.Automation.PropertyCondition]::new($AE::NameProperty,$want)
+ $typeCond=[System.Windows.Automation.PropertyCondition]::new($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Button)
+ $and=[System.Windows.Automation.AndCondition]::new($nameCond,$typeCond)
+ $peers=@(foreach($e in $dlg.FindAll($Depth,$and)){if($e.Current.ProcessId -eq $script:p.Id -and $e.Current.IsEnabled -and -not $e.Current.IsOffscreen){$e}})
+ Assert-QA ($peers.Count -eq 1) 'actual dialog decision button ambiguous/missing'
+ $content=@(foreach($e in $dlg.FindAll($Depth,$allCondition)){if($e.Current.ProcessId -eq $script:p.Id -and -not $e.Current.IsOffscreen -and $e.Current.Name -like '*2 → 3*' -and $e.Current.Name -like '*+ extra-node*' -and $e.Current.Name.Contains((Local 'Removed nodes: 0' '移除节点: 0')) -and $e.Current.Name.Contains((Local 'Affected app rules: 0' '受影响的应用规则: 0'))){$e}})
+ Assert-QA ($content.Count -eq 1) 'actual review changed-node content absent/ambiguous'
+ Save-Shot ("review-"+($lastOperation+1)) @((Peer-Proof $dlg),(Peer-Proof $peers[0]),(Peer-Proof $content[0]))
+ Invoke-Owned $peers[0] $want ([System.Windows.Automation.ControlType]::Button)
+}
+
+function Require-VisibleShotPeer($Peer,$Frame){
+ Assert-QA ($null -ne $Peer -and $Peer.pid -eq $script:p.Id -and $Peer.offscreen -is [bool] -and -not $Peer.offscreen -and
+   $Peer.runtimeId) 'Actual typed screenshot peer ownership/visibility'
+ foreach($key in @('left','top','width','height')){
+  $v=$Peer.$key
+  Assert-QA (($v -is [double] -or $v -is [single] -or $v -is [int] -or $v -is [long]) -and
+    [double]::IsFinite([double]$v) -and [Math]::Abs([double]$v) -le 10000000) 'Actual typed screenshot peer finite numeric rectangle'
+ }
+ Assert-QA ($Peer.width -gt 0 -and $Peer.height -gt 0 -and $Peer.left -ge $Frame.left -and $Peer.top -ge $Frame.top -and
+   $Peer.left+$Peer.width -le $Frame.right -and $Peer.top+$Peer.height -le $Frame.bottom) 'Actual typed screenshot peer outside full physical frame'
+}
+function Require-SameShotAnchor($Peer,$Actual){
+ foreach($key in @('left','top','width','height')){
+  Assert-QA ($Peer.$key -eq $Actual.$key) 'Actual stable typed screenshot anchor rectangle changed'
+ }
+}
+function Save-Shot([string]$Label,$Peers){
+ $h=Own-Window
+ if($Peers.Count -eq 1 -and $Peers[0].id -and $Peers[0].visibleAtProbe -eq $true){
+  $anchor=Find-OwnedUniqueId $Peers[0].id 2
+  Require-Owned $anchor
+  Assert-QA (-not $anchor.Current.IsOffscreen -and ($anchor.GetRuntimeId() -join ':') -ceq $Peers[0].runtimeId -and
+   $anchor.Current.IsEnabled -eq $Peers[0].enabled -and $anchor.Current.Name -ceq $Peers[0].name) 'Actual screenshot anchor changed'
+  Require-SameShotAnchor $Peers[0] (Peer-Proof $anchor)
+ }
+ # Every expected receipt peer is an actual visible owned peer, not merely a
+ # nonempty rectangle. Bind its absolute extents to the same physical frame
+ # immediately before and after the unchanged foreground screenshot.
+ Assert-QA ($Peers.Count -gt 0) 'Actual typed screenshot anchor missing'
+ $prior=[BatchAWindowCapture]::EnterPhysicalPixels()
+ try{$before=[BatchAWindowCapture]::ReadOwnedFullFrame($h,[uint32]$script:p.Id)}finally{[BatchAWindowCapture]::LeavePhysicalPixels($prior)}
+ $frameBefore=Frame-Coordinates $before
+ foreach($peer in $Peers){Require-VisibleShotPeer $peer $frameBefore}
+ $shot=Save-OwnedFullFrame $Label $h
+ Assert-QA (($frameBefore|ConvertTo-Json -Compress) -ceq ($shot.frame|ConvertTo-Json -Compress)) 'Typed screenshot frame changed since peer proof'
+ foreach($peer in $Peers){Require-VisibleShotPeer $peer $shot.frame}
+ if($Peers.Count -eq 1 -and $Peers[0].id -and $Peers[0].visibleAtProbe -eq $true){
+  $anchor=Find-OwnedUniqueId $Peers[0].id 2
+  Require-Owned $anchor
+  Assert-QA (-not $anchor.Current.IsOffscreen -and ($anchor.GetRuntimeId() -join ':') -ceq $Peers[0].runtimeId -and
+   $anchor.Current.IsEnabled -eq $Peers[0].enabled -and $anchor.Current.Name -ceq $Peers[0].name) 'Actual screenshot anchor changed across capture'
+  $actual=Peer-Proof $anchor
+  Require-SameShotAnchor $Peers[0] $actual
+  Require-VisibleShotPeer $actual $shot.frame
+ }
+ Write-NewUtf8 (Join-Path $EvidenceRoot ($Label+'.uia.json')) ([ordered]@{label=$Label;peers=$Peers;ownedHwnd=$shot.ownedHwnd;width=$shot.width;height=$shot.height;frame=$shot.frame;sha256=$shot.sha256}|ConvertTo-Json -Depth 12)
+}
+function Preserve-TypedRed {
+ if($null -eq $script:p -or $script:p.HasExited -or $script:unsafeCase){return}
+ try{
+  $h=Own-Window;$shot=$null;$captureError=$null
+  $peers=@(foreach($e in $script:w.FindAll($Depth,$allCondition)|Select-Object -First 160){
+   if($e.Current.ProcessId -eq $script:p.Id){Peer-Proof $e}
+  })
+  try{$shot=Save-OwnedFullFrame 'red-case' $h}catch{$captureError=Failure-Info 'red-viewport' $_}
+  Write-NewUtf8 (Join-Path $EvidenceRoot 'red-case.uia.json') ([ordered]@{failure=$primaryFailure;peers=$peers;shot=$shot;captureError=$captureError}|ConvertTo-Json -Depth 14)
+ }catch{Write-Warning 'Owned red GUI diagnostic unavailable; acceptance remains red'}
+}
+
+function Require-Hashes($Proof){
+ $hashes=$Proof.durable.hashes
+ Assert-QA ($null -ne $hashes -and @($hashes.PSObject.Properties.Name).Count -eq 3) 'exact three synthetic ciphertext keys'
+ foreach($name in @('subscriptions.bin','app-routes.bin','preferences.bin')){Assert-QA ($hashes.$name -is [string] -and $hashes.$name -cmatch '^[0-9a-f]{64}$') 'synthetic SHA missing/invalid'}
+}
+function Require-Layout($Proof){
+ $v=$Proof.view
+ Assert-QA ($v.locale -ceq $Locale -and $v.layout -ceq $Layout -and $v.theme -ceq 'Dark' -and $v.clientWidthDip -gt 0 -and $v.clientHeightDip -gt 0 -and $v.compactThresholdDip -eq 720 -and
+   (($v.clientWidthDip -lt $v.compactThresholdDip) -eq ($Layout -eq 'compact'))) 'actual native typed locale/layout/theme'
+}
+function Check-HashSame($Before,$After,[string]$Name){
+ Require-Hashes $Before;Require-Hashes $After
+ Assert-QA ($Before.durable.hashes.$Name -ceq $After.durable.hashes.$Name) "synthetic $Name unexpectedly changed"
+}
+function Check-HashChanged($Before,$After,[string]$Name){
+ Require-Hashes $Before;Require-Hashes $After
+ Assert-QA ($Before.durable.hashes.$Name -cne $After.durable.hashes.$Name) "synthetic $Name did not change"
+}
+function Current-Row($Proof,[string]$Name){
+ $list=@($Proof.view.rows|Where-Object {$_.Name -ceq $Name})
+ # app JsonSerializer default preserves r.Name casing; ConvertFrom-Json property
+ # lookup is case insensitive. Require exactly one, never choose first ambiguous.
+ Assert-QA ($list.Count -eq 1) 'exact current synthetic row missing/ambiguous'
+ return $list[0]
+}
+function Durable-Row($Proof,[string]$Name){
+ $list=@($Proof.durable.records|Where-Object {$_.Name -ceq $Name})
+ Assert-QA ($list.Count -eq 1) 'exact durable synthetic row missing/ambiguous'
+ return $list[0]
+}
+function Check-RowMeta($Proof,[string]$Name,[string]$Suffix){
+ $row=Current-Row $Proof $Name
+ Assert-QA ($row.meta.EndsWith(' · '+$Suffix,[StringComparison]::Ordinal)) 'actual model row UI label did not match outcome'
+ $tag=switch($Name){'QA Bad'{'bad'};'QA Good'{'good'};'QA Local'{'local'};default{throw 'unknown row'}}
+ $peer=Find-Id ('TypedQa-'+$tag)
+ $matches=@(foreach($e in $peer.FindAll($Depth,$allCondition)){if($e.Current.ProcessId -eq $script:p.Id -and -not $e.Current.IsOffscreen -and $e.Current.Name.EndsWith(' · '+$Suffix,[StringComparison]::Ordinal)){$e}})
+ Assert-QA ($matches.Count -eq 1) 'actual visible UIA row status peer missing/ambiguous'
+ return Peer-Proof $matches[0]
+}
+function Read-Operation([int]$N,[string]$Expected,[int]$Requests){
+ $result=Read-CaseJson ('operation-'+$N) 30
+ Require-Hashes $result;Require-Layout $result
+ Assert-QA ($result.operation -eq $N -and $result.mode -ceq $Mode -and $result.view.message -ceq $Expected -and
+    $result.view.requests -eq $Requests -and $result.view.forbidden -eq 0 -and $result.view.traceFailures -eq 0 -and $result.view.busy -eq $false) 'actual typed operation outcome mismatch'
+ $null=Own-Window
+ $message=Find-Id TypedQaMessage
+ $peer=Peer-Proof $message
+ Assert-QA ($peer.name -ceq $Expected -and -not $peer.offscreen) 'actual visible UIA MessageText mismatch'
+ Save-Shot ('operation-'+$N) @($peer)
+
+ if(($Mode -ceq 'review-persistence' -and $N -ge 2) -or $Mode -cin @('stale','cancel','observer')){
+  $row=Check-RowNoTerminal $result 'QA Good'
+  Write-NewUtf8 (Join-Path $EvidenceRoot ("retired-row-"+$N+'.json')) ($row|ConvertTo-Json -Depth 8)
+ }
+ $script:lastOperation=$N
+ return $result
+}
+function Summary([int]$Updated,[int]$Unchanged,[int]$Skipped,[int]$Failed){
+ if($Locale -eq 'en'){return "Updated $Updated · Unchanged $Unchanged · Skipped $Skipped · Failed $Failed"}
+ return "已更新 $Updated · 无变化 $Unchanged · 跳过 $Skipped · 失败 $Failed"
+}
+function Cancel-Message([int]$Saved){
+ if($Locale -eq 'en'){return "Subscription refresh was cancelled. $Saved saves were confirmed; refreshes without a result were not counted as failures."}
+ return "订阅刷新已取消。已确认保存 $Saved 份；未获得结果的刷新未记为失败。"
+}
+
+function Wait-ActualRequest([int]$Id){
+ $held=Read-CaseJson ('held-request-'+$Id) 8
+ Assert-QA ($held.id -eq $Id -and $held.operation -eq 1 -and $held.tag -ceq 'good' -and $held.callerPending -eq $true -and
+  $held.startedTick -gt 0 -and $held.frequency -eq [Diagnostics.Stopwatch]::Frequency -and $held.deadlineMs -eq 15000) 'actual pending caller-owned request marker'
+ return $held
+}
+function Check-RowNoTerminal($Proof,[string]$Name){
+ $row=Current-Row $Proof $Name
+ Assert-QA (($row.meta -split ' · ').Count -eq 2) 'unexpected stale/terminal UI label'
+ $tag=switch($Name){'QA Bad'{'bad'};'QA Good'{'good'};'QA Local'{'local'};default{throw 'unknown row'}}
+ $parent=Find-Id ('TypedQa-'+$tag)
+ $matches=@(foreach($e in $parent.FindAll($Depth,$allCondition)){if($e.Current.ProcessId -eq $script:p.Id -and -not $e.Current.IsOffscreen -and $e.Current.Name -ceq $row.meta){$e}})
+ Assert-QA ($matches.Count -eq 1) 'actual visible retired row status peer missing/ambiguous'
+ return Peer-Proof $matches[0]
+}
+function Navigate-Owned([string]$Id){
+ $nav=Find-Id $Id;Require-Owned $nav
+ Assert-QA ($nav.Current.IsEnabled -and -not $nav.Current.IsOffscreen) 'actual nav unavailable'
+ $sel=$null;Assert-QA ($nav.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern,[ref]$sel)) 'nav selection unavailable'
+ ([System.Windows.Automation.SelectionItemPattern]$sel).Select()
+ Assert-QA (([System.Windows.Automation.SelectionItemPattern]$sel).Current.IsSelected) 'actual nav selection not applied'
+ Start-Sleep -Milliseconds 120
+}
+
+function Ensure-HeldVisible($El,[string]$Id,[bool]$AllowPageScroll){
+ Require-Owned $El
+ if($El.Current.IsOffscreen -and $AllowPageScroll){
+  # Scroll the actual owned page, never simulate a click on a disabled target.
+  $scroll=Find-Id TypedQaScroll
+  Require-Owned $scroll
+  $pattern=$null
+  Assert-QA ($scroll.TryGetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern,[ref]$pattern)) 'actual page scroll pattern unavailable'
+  $axis=[System.Windows.Automation.ScrollPattern]$pattern
+  Assert-QA $axis.Current.VerticallyScrollable 'offscreen target on unscrollable page'
+  if($axis.Current.VerticalScrollPercent -gt 0){$axis.SetScrollPercent([System.Windows.Automation.ScrollPattern]::NoScroll,0)}
+  $clock=[Diagnostics.Stopwatch]::StartNew()
+  do{
+   if($Id -ne ''){$El=Find-OwnedUniqueId $Id 2}
+   Require-Owned $El
+   if(-not $El.Current.IsOffscreen){break}
+   $prior=$axis.Current.VerticalScrollPercent
+   if($prior -ge 100){break}
+   $axis.Scroll([System.Windows.Automation.ScrollAmount]::NoAmount,[System.Windows.Automation.ScrollAmount]::SmallIncrement)
+   Start-Sleep -Milliseconds 40
+  }while($clock.Elapsed.TotalSeconds -lt 6)
+ }
+ Require-Owned $El;Assert-QA (-not $El.Current.IsOffscreen) 'actual disabled/anchor control remains offscreen'
+ return $El
+}
+function Visible-PeerAtProbe($El,[string]$Page,[bool]$RequireDisabled=$true){
+ Require-Owned $El
+ $r=Peer-Proof $El
+ if($RequireDisabled){Assert-QA (-not $r.enabled) "actual held write control enabled $($r.id)"}
+ $h=Own-Window
+ $prior=[BatchAWindowCapture]::EnterPhysicalPixels()
+ try{$frame=[BatchAWindowCapture]::ReadOwnedFullFrame($h,[uint32]$script:p.Id)}finally{[BatchAWindowCapture]::LeavePhysicalPixels($prior)}
+ $rect=$frame.Bounds
+ Assert-QA (-not $r.offscreen -and $r.width -gt 0 -and $r.height -gt 0 -and
+  $r.left -ge $rect.Left -and $r.top -ge $rect.Top -and $r.left+$r.width -le $rect.Right -and $r.top+$r.height -le $rect.Bottom) 'owned actual peer outside visible window'
+ $r['page']=$Page;$r['visibleAtProbe']=$true;$r['probeTick']=[Diagnostics.Stopwatch]::GetTimestamp()
+ return $r
+}
+function Disabled-Peers([string[]]$Ids,[string]$Page,[bool]$Scroll=$true){
+ $all=@()
+ foreach($id in $Ids){
+  $el=Find-OwnedUniqueId $id
+  $el=Ensure-HeldVisible $el $id $Scroll
+  $all+=@(Visible-PeerAtProbe $el $Page)
+ }
+ return $all
+}
+
+function Prepare-ObserverDomain {
+ Navigate-Owned Nav2
+ $exp=Find-OwnedUniqueId TypedQaDomainExpander
+ $exp=Ensure-HeldVisible $exp TypedQaDomainExpander $true
+ Require-Owned $exp
+ Assert-QA ($exp.Current.Name -ceq (Local 'Custom domain / IP rules' '自订域名 / IP 规则') -and $exp.Current.IsEnabled) 'actual enabled domain Expander/header'
+ $pat=$null
+ Assert-QA ($exp.TryGetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern,[ref]$pat)) 'actual domain Expander pattern absent'
+ $expand=[System.Windows.Automation.ExpandCollapsePattern]$pat
+ $before=$expand.Current.ExpandCollapseState.ToString()
+ Assert-QA ($before -ceq 'Collapsed' -or $before -ceq 'Expanded') 'unexpected prior domain expansion state'
+ if($before -ceq 'Collapsed'){$expand.Expand()}
+ Assert-QA ($expand.Current.ExpandCollapseState -eq [System.Windows.Automation.ExpandCollapseState]::Expanded) 'actual domain pre-hold expansion did not occur'
+ $expProof=Peer-Proof $exp
+ $inners=@()
+ foreach($id in @('TypedQaDomainInput','TypedQaDomainSave')){
+  $el=Ensure-HeldVisible (Find-OwnedUniqueId $id) $id $true
+  Assert-QA $el.Current.IsEnabled 'actual domain inner control not enabled before observer'
+  $inners+=@(Visible-PeerAtProbe $el Nav2 $false)
+ }
+ Save-Shot 'before-observer-domain-expand' @($inners[-1])
+ $script:domainExpanderBefore=[ordered]@{prior=$before;expanded='Expanded';expander=$expProof;inners=$inners;page='Nav2'}
+ Write-NewUtf8 (Join-Path $EvidenceRoot 'domain-expanded-before-hold.json') ($script:domainExpanderBefore|ConvertTo-Json -Depth 10)
+ Navigate-Owned Nav1
+}
+function Hold-Controls {
+ # The disabled ContentControl parent's actual IsEnabled is separately in
+ # app receipt; UIA proof covers actual list/actions, not a non-action panel.
+ $library=@(Disabled-Peers @('TypedQaList','TypedQaRefreshAll','TypedQaTools','TypedQaAdd') Nav1)
+ Save-Shot 'hold-library' @($library[-1])
+ Navigate-Owned Nav0
+ $home=@(Disabled-Peers @('TypedQaConnect','TypedQaExitSubscription','TypedQaQuickNodes','TypedQaRoutingMode','TypedQaTun') Nav0)
+ Save-Shot 'hold-home' @($home[-1])
+ # Actual non-writing opener of chain flyout. Scope by exact owned name/type;
+ # if content is initially below the page fold, make it visible first.
+ $name=Local 'Proxy chain' '链式代理'
+ $a=[System.Windows.Automation.PropertyCondition]::new($AE::NameProperty,$name)
+ $b=[System.Windows.Automation.PropertyCondition]::new($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Button)
+ $cond=[System.Windows.Automation.AndCondition]::new($a,$b)
+ $chain=@(foreach($item in $script:w.FindAll($Depth,$cond)){if($item.Current.ProcessId -eq $script:p.Id){$item}})
+ Assert-QA ($chain.Count -eq 1) 'actual chain flyout opener absent/ambiguous'
+ $opener=Ensure-HeldVisible $chain[0] '' $true
+ Invoke-Owned $opener $name ([System.Windows.Automation.ControlType]::Button)
+ $chainPeers=@(Disabled-Peers @('TypedQaChain','TypedQaChainSubscription','TypedQaChainNode') Nav0 $false)
+ Save-Shot 'hold-chain' @($chainPeers[-1])
+ $h=Own-Window
+ [BatchAWindowCapture]::SetForegroundWindow($h)|Out-Null
+ Assert-OwnedSafety ([BatchAWindowCapture]::GetForegroundWindow() -eq $h) 'owned chain popup dismiss'
+ [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
+ Navigate-Owned Nav2
+
+ # Existing actual Expander was expanded while enabled before refresh.
+ # Never try to expand a disabled/routes-held control now.
+ $exp=Find-OwnedUniqueId TypedQaDomainExpander
+ $exp=Ensure-HeldVisible $exp TypedQaDomainExpander $true
+ $pat=$null
+ Assert-QA ($null -ne $script:domainExpanderBefore -and -not $exp.Current.IsEnabled -and ($exp.GetRuntimeId() -join ':') -ceq $script:domainExpanderBefore.expander.runtimeId -and
+   $exp.TryGetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern,[ref]$pat)) 'actual same disabled domain Expander identity'
+ Assert-QA (([System.Windows.Automation.ExpandCollapsePattern]$pat).Current.ExpandCollapseState -eq [System.Windows.Automation.ExpandCollapseState]::Expanded) 'actual prior domain expansion not preserved'
+ $post=[ordered]@{expanded='Expanded';expander=(Peer-Proof $exp);page='Nav2'}
+ Write-NewUtf8 (Join-Path $EvidenceRoot 'domain-expanded-after-hold.json') ($post|ConvertTo-Json -Depth 10)
+ $routes=@(Disabled-Peers @('TypedQaChooseExecutable','TypedQaRouteSave','TypedQaDomainExpander','TypedQaDomainInput','TypedQaDomainSave') Nav2)
+ Save-Shot 'hold-routes' @($routes[-1])
+ Navigate-Owned Nav3
+ $settings=@(Disabled-Peers @('TypedQaChinaDirect','TypedQaIpv6','TypedQaDns','TypedQaCustomDns','TypedQaStun') Nav3)
+ Save-Shot 'hold-settings' @($settings[-1])
+ Navigate-Owned Nav5
+ $sync=@(Disabled-Peers @('TypedQaReceive') Nav5)
+ Save-Shot 'hold-sync' @($sync[-1])
+ Navigate-Owned Nav1
+ return [ordered]@{library=$library;home=$home;chain=$chainPeers;routes=$routes;settings=$settings;sync=$sync}
+}
+
+try{
+ # Only a proved prelaunch-unassociated failure permits the old normal
+ # startup. Once assignment succeeds, retain the handle and require every
+ # initial/app/final job identity query; never fall back after association.
+ $jobProof.attempted=$true
+ try{
+  $jobHandle=[BatchACaseJob]::Begin()
+  $jobProof.handleCreated=$true;$jobProof.driverAssigned=$true
+ }catch{
+  $cause=$_.Exception;$unavailable=$null
+  while($null -ne $cause){
+   if($cause -is [BatchACaseJob+PrelaunchUnavailableException]){$unavailable=$cause;break}
+   $cause=$cause.InnerException
+  }
+  if($null -eq $unavailable){$script:unsafeCase=$true;$jobProof.error='prelaunch-association-uncertain';throw}
+  $jobProof.prelaunchUnavailable=$true;$jobProof.prelaunchCleanupVerified=$true
+  $jobProof.prelaunchReason=$unavailable.Reason;$jobProof.prelaunchFailureCode=$unavailable.NativeErrorCode
+  $jobProof.prelaunchHadHandle=$unavailable.HadHandle;$jobProof.prelaunchMemberKnownFalse=$unavailable.MemberKnownFalse;$jobProof.prelaunchHandleClosed=$unavailable.HandleClosed
+  $jobProof.error='proved-prelaunch-unassociated'
+ }
+ if($jobProof.driverAssigned){
+  try{
+   [BatchACaseJob]::RequireDriverMemberOrThrow($jobHandle)
+   $jobProof.driverMemberVerified=$true
+   Assert-OwnedSafety $jobProof.driverMemberVerified 'initial driver job membership not proven'
+   $jobProof.initial=Job-View ([BatchACaseJob]::Read($jobHandle))
+   $jobProof.initialVerified=((Job-ExactPids $jobProof.initial @([long]$PID)) -and $jobProof.initial.totalProcesses -eq 1)
+   Assert-OwnedSafety $jobProof.initialVerified 'initial assigned driver accounting not exact'
+  }catch{$script:unsafeCase=$true;$jobProof.error='assigned-driver-query-failed';throw}
+  $jobProof.error='none'
+  # Direct executable launch has the same exact file/cwd/no arguments and
+  # inherited child environment; avoids a shell-broker launch out of job.
+  $startInfo=[Diagnostics.ProcessStartInfo]::new()
+  $startInfo.FileName=$AppPath;$startInfo.WorkingDirectory=(Split-Path $AppPath -Parent)
+  $startInfo.UseShellExecute=$false
+  $jobProof.launchMethod='direct-associated'
+  $appStartAttempted=$true
+  $script:p=[Diagnostics.Process]::Start($startInfo)
+  Assert-OwnedSafety ($null -ne $script:p) 'contained app launch did not return process'
+  try{
+   [BatchACaseJob]::RequireMemberOrThrow($jobHandle,$script:p.Handle)
+   $jobProof.appMember=$true
+   Assert-OwnedSafety $jobProof.appMember 'actual app not contained in assigned job'
+   $jobProof.launch=Job-View ([BatchACaseJob]::Read($jobHandle))
+   $jobProof.launchVerified=($jobProof.initialVerified -and (Job-ExactPids $jobProof.launch @([long]$PID,[long]$script:p.Id)) -and $jobProof.launch.totalProcesses -eq 2)
+   Assert-OwnedSafety $jobProof.launchVerified 'assigned job launch accounting not exact'
+  }catch{$script:unsafeCase=$true;$jobProof.error='assigned-app-query-failed';throw}
+ }else{
+  throw 'Traffic UI QA requires contained driver/app; pre-launch job unavailable'
+ }
+
+
+ Initialize-OwnedViewport
+ $ready=Read-CaseJson 'ready' 30
+ Require-Hashes $ready;Require-Layout $ready
+ Assert-QA ($ready.mode -ceq $Mode -and $ready.view.requests -eq 0 -and $ready.view.forbidden -eq 0 -and $ready.view.traceFailures -eq 0 -and
+    @($ready.durable.records).Count -eq 3 -and @($ready.durable.routes).Count -eq 1) 'actual synthetic startup fixture'
+ $null=Own-Window
+ Save-Shot 'ready' @((Peer-Proof (Find-Id TypedQaList)))
+ if($Mode -ceq 'reopen'){
+  foreach($n in @('subscriptions.bin','app-routes.bin','preferences.bin')){Assert-QA ($ready.durable.hashes.$n -ceq $reopenHashes.$n) 'actual fresh process reopened exact prior bytes'}
+
+  $good=Durable-Row $ready 'QA Good'
+  $prefs=$ready.durable.preferences
+  Assert-QA (@($good.nodes).Count -eq 3 -and $ready.view.usable -eq $true -and $ready.view.requiresReopen -eq $false) 'fresh reopen did not restore updated library'
+  Assert-QA ($prefs.subscriptionId -ceq $good.Id -and $prefs.nodeId -ceq $good.nodes[0].Id -and $prefs.chainSubscriptionId -ceq $good.Id -and
+   $prefs.chainNodeId -ceq $good.nodes[1].Id -and $ready.view.selected -ceq $prefs.subscriptionId -and $ready.view.fixedNode -ceq $prefs.nodeId -and
+   $ready.view.chainSubscription -ceq $prefs.chainSubscriptionId -and $ready.view.chainNode -ceq $prefs.chainNodeId) 'actual decoded and visible fixed/chain reopen'
+
+ }else{
+  $before=Durable-Row $ready 'QA Good'
+  Assert-QA (@($before.nodes).Count -eq 2 -and $ready.view.usable -eq $true -and $ready.view.requiresReopen -eq $false) 'fresh base record'
+  if($Mode -ceq 'selected-all'){
+   Refresh-Selected 'bad'
+   $one=Read-Operation 1 (Summary 0 0 0 1) 1
+   $p1=Check-RowMeta $one 'QA Bad' (Local 'Invalid profile' '配置无效')
+   Check-HashSame $ready $one 'subscriptions.bin';Check-HashSame $ready $one 'app-routes.bin'
+   Select-Profile 'good'
+   # Explicit actual UIA node selection is mandatory before all. If tag is
+   # not realized on this newly selected list, fail rather than force model state.
+   $node=Find-Id 'TypedQa-node-fixed-main' $script:w 4
+   Require-Owned $node
+   $sel=$null
+   Assert-QA ($node.Current.ControlType -eq [System.Windows.Automation.ControlType]::ListItem -and $node.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern,[ref]$sel)) 'actual fixed node selection'
+   ([System.Windows.Automation.SelectionItemPattern]$sel).Select()
+   Assert-QA (([System.Windows.Automation.SelectionItemPattern]$sel).Current.IsSelected) 'actual fixed node not selected'
+   $nodeList=Find-Id TypedQaNodes
+   $container=([System.Windows.Automation.SelectionItemPattern]$sel).Current.SelectionContainer;Require-Owned $container
+   Assert-QA (($container.GetRuntimeId() -join ':') -ceq ($nodeList.GetRuntimeId() -join ':')) 'actual fixed node belongs to different control'
+   Refresh-All
+   Review-Decision $true
+   $two=Read-Operation 2 (Summary 1 0 0 1) 3
+   $p2=Check-RowMeta $two 'QA Bad' (Local 'Invalid profile' '配置无效')
+   $p3=Check-RowMeta $two 'QA Good' (Local 'Updated' '已更新')
+   $after=Durable-Row $two 'QA Good'
+   Assert-QA ($before.Id -ceq $after.Id -and @($after.nodes).Count -eq 3 -and $two.view.selected -ceq $before.Id -and
+     $two.view.fixedNode -ceq $before.nodes[0].Id -and $two.view.chainSubscription -ceq $before.Id -and $two.view.chainNode -ceq $before.nodes[1].Id) 'fixed and chain exact identity preserved'
+   foreach($nodeBefore in $before.nodes){Assert-QA (@($after.nodes|Where-Object {$_.Id -ceq $nodeBefore.Id -and $_.Name -ceq $nodeBefore.Name}).Count -eq 1) 'stable node lost'}
+   Check-HashChanged $one $two 'subscriptions.bin';Check-HashSame $ready $two 'app-routes.bin'
+   Write-NewUtf8 (Join-Path $EvidenceRoot 'actual-row-peers.json') (@($p1,$p2,$p3)|ConvertTo-Json -Depth 8)
+  }elseif($Mode -ceq 'review-persistence'){
+   Refresh-Selected 'good';Review-Decision $false
+   $one=Read-Operation 1 (Summary 0 0 1 0) 1
+   $declined=Check-RowMeta $one 'QA Good' (Local 'Kept current' '保留原配置')
+   Refresh-Selected 'good'
+   $two=Read-Operation 2 (Local 'The subscription update review could not be completed. Saving has not started.' '订阅更新预览未能完成，尚未开始保存。') 2
+   Refresh-Selected 'good';Review-Decision $true
+   $three=Read-Operation 3 (Local 'Could not confirm that the local subscription save completed. Reopen Weave and verify it before continuing; do not retry blindly.' '无法确认本地订阅保存阶段完成。请重新打开 Weave 核对后再继续，不要直接重试。') 3
+   foreach($res in @($one,$two,$three)){Check-HashSame $ready $res 'subscriptions.bin';Check-HashSame $ready $res 'app-routes.bin';Check-HashSame $ready $res 'preferences.bin'}
+   foreach($res in @($two,$three)){
+    $row=Current-Row $res 'QA Good'
+    Assert-QA (-not $row.meta.EndsWith(' · '+(Local 'Network unavailable' '网络不可用')) -and -not $row.meta.EndsWith(' · '+(Local 'Kept current' '保留原配置'))) 'stale or false remote label after local phase'
+   }
+   Write-NewUtf8 (Join-Path $EvidenceRoot 'actual-row-peers.json') ($declined|ConvertTo-Json -Depth 8)
+  }elseif($Mode -ceq 'stale'){
+   Refresh-Selected 'good'
+   $one=Read-Operation 1 (Local 'The subscription changed during review. Load it again.' '订阅在预览期间已变化，请重新读取') 1
+   Check-HashSame $ready $one 'subscriptions.bin';Check-HashSame $ready $one 'app-routes.bin'
+   Assert-QA (@((Current-Row $one 'QA Good').nodes).Count -eq 2) 'stale replacement reached new nodes'
+  }elseif($Mode -ceq 'cancel'){
+   Refresh-Selected 'good';$held=Wait-ActualRequest 1
+   $h=Own-Window
+   [BatchAWindowCapture]::SetForegroundWindow($h)|Out-Null
+   Start-Sleep -Milliseconds 80
+   Assert-OwnedSafety ([BatchAWindowCapture]::GetForegroundWindow() -eq $h) 'own HWND required for actual Escape'
+
+   $escapeStart=[Diagnostics.Stopwatch]::GetTimestamp()
+   Assert-QA ((($escapeStart-[long]$held.startedTick)*1000.0/$held.frequency) -ge 0 -and (($escapeStart-[long]$held.startedTick)*1000.0/$held.frequency) -lt 15000) 'actual Escape must precede pending request deadline'
+   [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
+   $escapeEnd=[Diagnostics.Stopwatch]::GetTimestamp()
+   Write-NewUtf8 (Join-Path $EvidenceRoot 'actual-owned-escape.json') ([ordered]@{requestId=1;startTick=$escapeStart;endTick=$escapeEnd;frequency=[Diagnostics.Stopwatch]::Frequency;ownedPid=$script:p.Id;ownedHwnd=[long]$h;held=$held}|ConvertTo-Json -Depth 10)
+   $one=Read-Operation 1 (Cancel-Message 0) 1
+   Check-HashSame $ready $one 'subscriptions.bin';Check-HashSame $ready $one 'app-routes.bin'
+   Refresh-Selected 'good';Review-Decision $true
+   $two=Read-Operation 2 (Cancel-Message 1) 2
+   Check-HashChanged $one $two 'subscriptions.bin';Check-HashSame $ready $two 'app-routes.bin'
+   Assert-QA (@((Durable-Row $two 'QA Good').nodes).Count -eq 3 -and @((Current-Row $two 'QA Good').nodes).Count -eq 3 -and $two.view.usable -eq $true) 'acknowledged cancel suppressed durable publication'
+  }elseif($Mode -ceq 'observer'){
+   Prepare-ObserverDomain
+   Refresh-Selected 'good';Review-Decision $true
+   $one=Read-Operation 1 (Local 'The subscription library did not fully refresh. The subscriptions were saved. Exit Weave and reopen it. Connecting and changes to subscriptions, routing, and connection preferences are paused until then. You can still disconnect an active session.' '订阅列表未完整刷新。已保存的数据仍在；请退出并重新打开 Weave。重新打开前不能连接或修改订阅、分流和连接偏好，已连接的会话仍可断开。') 1
+   Check-HashChanged $ready $one 'subscriptions.bin';Check-HashSame $ready $one 'app-routes.bin'
+   Assert-QA (@((Durable-Row $one 'QA Good').nodes).Count -eq 3 -and $one.view.usable -eq $false -and $one.view.requiresReopen -eq $true) 'durable observer failure did not enter hold'
+
+   $hold=Hold-Controls
+   Write-NewUtf8 (Join-Path $EvidenceRoot 'actual-hold-peers.json') ($hold|ConvertTo-Json -Depth 10)
+
+  }
+ }
+ $null=Own-Window
+ Assert-QA ($script:p.CloseMainWindow()) 'owned typed app rejected close'
+ Assert-QA ($script:p.WaitForExit(10000)) 'owned typed app did not drain'
+ Assert-QA ($script:p.ExitCode -eq 0) 'owned typed app abnormal exit'
+ $normalAppClose=$true;$caseBodyCompleted=$true
+ 'Body completed; final cleanup/evidence pending.'|Set-Content -LiteralPath (Join-Path $EvidenceRoot 'case-body-exit.txt') -Encoding utf8
+}catch{
+ $primaryFailure=Failure-Info 'case-body' $_
+ Preserve-TypedRed
+ $primaryFailure|ConvertTo-Json -Compress|Write-Output
+ throw
+}finally{
+ $appFinal=[ordered]@{mode=$Mode;locale=$Locale;startAttempted=$appStartAttempted;started=($null -ne $script:p);ownedProcessId=$null;cleanupKillRequested=$false;cleanupKillFailed=$false;drained=$false;actualExitCode=$null;normalClose=$normalAppClose;cleanupCompleted=$false;unsafeContinuation=$script:unsafeCase;job=$jobProof;bodyCompleted=$caseBodyCompleted;primaryFailure=$primaryFailure;finalizationErrors=@()}
+ # Each fallible stage has its own boundary: failure is retained and unsafe,
+ # but must not suppress later handle/trace/child-environment cleanup.
+ try{
+  if($script:p){
+   $appFinal.ownedProcessId=$script:p.Id
+   if(-not $script:p.HasExited){
+    $appFinal.cleanupKillRequested=$true
+    try{$script:p.Kill($true)}catch{$appFinal.cleanupKillFailed=$true;throw}
+    if(-not $script:p.WaitForExit(10000)){throw 'Owned app process cleanup did not drain'}
+   }
+   $appFinal.drained=$script:p.HasExited
+   if($appFinal.drained){$appFinal.actualExitCode=$script:p.ExitCode;$appFinal.cleanupCompleted=$true}
+  }
+ }catch{
+  $script:unsafeCase=$true;$appFinal.cleanupCompleted=$false
+  $finalizationErrors+=@(Failure-Info 'owned-app-drain' $_)
+ }
+ if($script:p){
+  try{$script:p.Dispose()}catch{
+   $script:unsafeCase=$true;$appFinal.cleanupCompleted=$false
+   $finalizationErrors+=@(Failure-Info 'owned-app-dispose' $_)
+  }
+ }
+ # No further process launch follows final job accounting/closure. The
+ # managed void call validates the native Boolean inside C#, avoiding an
+ # assignment of a static Boolean DLR return in PowerShell cleanup.
+ if($jobHandle -ne [IntPtr]::Zero){
+  try{
+   $end=[DateTime]::UtcNow.AddSeconds(3)
+   do{
+    $jobProof.final=Job-View ([BatchACaseJob]::Read($jobHandle))
+    $jobProof.drainVerified=($jobProof.launchVerified -and (Job-ExactPids $jobProof.final @([long]$PID)) -and
+     $jobProof.final.totalProcesses -ge $jobProof.launch.totalProcesses)
+    if($jobProof.drainVerified -or -not $jobProof.launchVerified){break}
+    Start-Sleep -Milliseconds 50
+   }while([DateTime]::UtcNow -lt $end)
+   if(-not $jobProof.drainVerified){
+    $jobProof.error='contained-job-drain-not-proven';$script:unsafeCase=$true
+    $finalizationErrors+=@([ordered]@{stage='owned-job-drain';type='Unverified';errorId='contained-job-drain-not-proven';message='No exact final sole-driver accounting proof.'})
+   }
+  }catch{
+   $jobProof.error='final-job-query-failed';$script:unsafeCase=$true
+   $finalizationErrors+=@(Failure-Info 'owned-job-final-query' $_)
+  }finally{
+   try{
+    [BatchACaseJob]::CloseOwnedJobOrThrow($jobHandle)
+    $jobProof.handleClosed=$true
+   }catch{
+    $jobProof.handleClosed=$false;$jobProof.error='owned-job-handle-close-failed';$script:unsafeCase=$true
+    $finalizationErrors+=@(Failure-Info 'owned-job-handle-close' $_)
+   }finally{$jobHandle=[IntPtr]::Zero}
+  }
+ }
+ try{
+  $tracePath=Join-Path $CaseRoot 'typed-refresh-native-trace.jsonl'
+  if(Test-Path -LiteralPath $tracePath -PathType Leaf){Copy-BoundedRaw $tracePath (Join-Path $EvidenceRoot 'typed-refresh-native-trace.jsonl') 2097152}
+  elseif($caseBodyCompleted){throw 'Completed canonical trace absent'}
+
+
+  $names=@('ready','case-failed','held-request-1','operation-1','operation-2','operation-3','operation-failed-1','operation-failed-2','operation-failed-3')
+  foreach($name in $names){
+   $source=Join-Path $CaseRoot ($name+'.json')
+   if(Test-Path -LiteralPath $source -PathType Leaf){Copy-BoundedRaw $source (Join-Path $EvidenceRoot ('app-'+$name+'.json')) 65536}
+  }
+  if((Get-FileHash -LiteralPath (Canonical-RunnerPath $AppPath) -Algorithm SHA256).Hash -ine $ExpectedAppSha256){throw 'QA executable hash changed during case'}
+  if($caseBodyCompleted -and -not(Test-Path -LiteralPath (Join-Path $CaseRoot 'ready.json') -PathType Leaf)){throw 'Completed typed app ready receipt missing'}
+ }catch{
+  $script:unsafeCase=$true;$finalizationErrors+=@(Failure-Info 'canonical-trace-copy' $_)
+ }
+ foreach($n in $envNames){
+  try{[Environment]::SetEnvironmentVariable($n,$saved[$n])}catch{
+   $script:unsafeCase=$true;$finalizationErrors+=@(Failure-Info 'child-environment-restore' $_)
+  }
+ }
+ $appFinal.unsafeContinuation=$script:unsafeCase;$appFinal.job=$jobProof
+ $appFinal.finalizationErrors=@($finalizationErrors)
+ # Receipt I/O failure prevents the positive marker; parent still salvages
+ # available trace and bounded driver outcome for diagnosis.
+ $appFinal|ConvertTo-Json -Depth 12|Set-Content -LiteralPath (Join-Path $EvidenceRoot 'app-process-final.json') -Encoding utf8
+ if($finalizationErrors.Count -ne 0 -or $script:unsafeCase){
+  throw 'QA finalization failed or unsafe; preserved available stage receipts and trace; no continuation'
+ }
+ if($caseBodyCompleted -and $null -eq $primaryFailure){
+  Assert-QA ($jobProof.driverAssigned -eq $true -and $jobProof.drainVerified -eq $true -and $jobProof.handleClosed -eq $true -and $appFinal.actualExitCode -eq 0) 'post-close fixture hash capture requires actual contained normal drain'
+  $finalHashes=[ordered]@{}
+  foreach($name in @('subscriptions.bin','app-routes.bin','preferences.bin')){
+    $path=Canonical-RunnerPath (Join-Path $CaseRoot ('data/'+$name))
+    $item=Get-Item -LiteralPath $path -Force
+    Assert-QA (-not $item.PSIsContainer -and $item.Length -gt 0 -and $item.Length -le 4MB) 'bounded task ciphertext'
+    $finalHashes[$name]=(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
+  }
+  # No ciphertext copied into evidence artifacts. Only exact hash, synthetic
+  # mode, proven normal exit and parent-controlled source path association.
+  Write-NewUtf8 (Join-Path $EvidenceRoot 'post-close-durable-hashes.json') ([ordered]@{synthetic=$true;drained=$true;actualJobDrain=$true;mode=$Mode;caseName=(Split-Path $CaseRoot -Leaf);hashes=$finalHashes}|ConvertTo-Json -Depth 4)
+  'PASS: owned native QA case and final cleanup completed; independent raw/structural verification pending'|Set-Content -LiteralPath (Join-Path $EvidenceRoot 'case-exit.txt') -Encoding utf8
+ }
+}
