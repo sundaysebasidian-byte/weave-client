@@ -46,4 +46,20 @@ class NetworkAvailabilityTrackerTest {
             tracker.update("cellular", false),
         )
     }
+
+
+    @Test fun stableSnapshotIsImmutableAndOldSnapshotDoesNotChange() {
+        val tracker = NetworkAvailabilityTracker<String>()
+        tracker.update("wifi", true)
+        tracker.update("ethernet", true)
+        val old = tracker.snapshot()
+        org.junit.Assert.assertSame(old, tracker.snapshot())
+        org.junit.Assert.assertTrue(runCatching { (old as MutableList<String>).add("unexpected") }.isFailure)
+        tracker.update("cellular", true)
+        assertEquals(listOf("wifi", "ethernet"), old)
+        assertEquals(listOf("wifi", "ethernet", "cellular"), tracker.snapshot())
+        tracker.clear()
+        assertEquals(emptyList<String>(), tracker.snapshot())
+    }
+
 }

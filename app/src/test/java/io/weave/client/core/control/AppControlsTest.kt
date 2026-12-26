@@ -135,4 +135,70 @@ class AppControlsTest {
         listOf(null, 1, "", "a;b;c", "a;-1;0", "a;1;101", "a;1").forEach { assertNull(SavedUsage.decode(it)) }
         assertEquals("2027-03", LimitPeriod.MONTH.key(day))
     }
+
+
+    @Test fun smallAndUnevenQuotasReachEightyPercentOnlyAtCeiling() {
+        for (bytes in 1L..20L) {
+            val ledger = AppControlLedger()
+            val apps = mapOf(limit("a", bytes) to 1)
+            val threshold = (bytes * 4 + 4) / 5
+            for (used in 0L..bytes) {
+                val alerts = ledger.observe(apps, mapOf(1 to used), day)
+                val expected = when {
+                    used == bytes -> listOf(100)
+                    used == threshold && threshold < bytes -> listOf(80)
+                    else -> emptyList()
+                }
+                assertEquals("limit=$bytes used=$used", expected, alerts.map { it.percent })
+            }
+        }
+    }
+
+    @Test fun restoredUsageSaturatesWithoutDisablingTheLimit() {
+        val ledger = AppControlLedger(mapOf("a" to SavedUsage(day.toString(), Long.MAX_VALUE - 1, 100)))
+        val apps = mapOf(limit("a", 100) to 1)
+        ledger.observe(apps, mapOf(1 to 10L), day)
+        ledger.observe(apps, mapOf(1 to 12L), day)
+        assertEquals(Long.MAX_VALUE, ledger.used("a"))
+        val policy = ledger.policy(apps, awake).single()
+        assertEquals(100L, policy.limit)
+        assertEquals(Long.MAX_VALUE - 12L, policy.offset)
+    }
+
+    @Test fun invalidNegativeCounterCannotReplaceLastGoodBaseline() {
+        val ledger = AppControlLedger()
+        val apps = mapOf(limit("a", 1000) to 1)
+        ledger.observe(apps, mapOf(1 to 100L), day)
+        ledger.observe(apps, mapOf(1 to -1L), day)
+        ledger.observe(apps, mapOf(1 to 101L), day)
+        assertEquals(1L, ledger.used("a"))
+    }
+
+    @Test fun unavailableNewUidCannotInheritPriorCounterBeforeObservation() {
+        val app = limit("a", 1000)
+        val ledger = AppControlLedger()
+        ledger.observe(mapOf(app to 1), mapOf(1 to 100L), day)
+        ledger.observe(mapOf(app to 1), mapOf(1 to 120L), day)
+        val replacement = mapOf(app to 2)
+        assertFalse(ledger.ready(replacement))
+        assertEquals(CoreAppPolicy(2, false, meter = true), ledger.policy(replacement, awake).single())
+        ledger.observe(replacement, mapOf(2 to 400L), day)
+        assertTrue(ledger.ready(replacement))
+        assertEquals(20L, ledger.used("a"))
+    }
+
+
+
+    @Test fun policyKeepsFirstStrictestAppWhenRemainingBytesTie() {
+        val a = limit("a", 1000)
+        val b = limit("b", 1200)
+        val ledger = AppControlLedger(mapOf("a" to SavedUsage(day.toString(), 100, 0),
+            "b" to SavedUsage(day.toString(), 300, 0)))
+        val apps = linkedMapOf(a to 1, b to 1)
+        ledger.observe(apps, mapOf(1 to 50L), day)
+        assertEquals(1000L, ledger.policy(apps, awake).single().limit)
+        assertEquals(50L, ledger.policy(apps, awake).single().offset)
+        assertEquals(1200L, ledger.policy(linkedMapOf(b to 1, a to 1), awake).single().limit)
+    }
+
 }

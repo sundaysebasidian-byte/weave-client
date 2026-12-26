@@ -39,7 +39,8 @@ internal object MeasureEndpoints {
             val uri = URI(text)
             text.takeIf {
                 (uri.scheme.equals("https", true) || uri.scheme.equals("http", true)) && !uri.host.isNullOrBlank() &&
-                    uri.rawUserInfo == null && uri.rawFragment == null
+                    uri.rawUserInfo == null && uri.rawFragment == null &&
+                    (uri.port == -1 || uri.port in 1..65535) && uri.rawAuthority?.endsWith(':') == false
             }
         } catch (_: java.net.URISyntaxException) {
             null

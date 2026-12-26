@@ -90,4 +90,14 @@ class SocketUidAttributionCacheTest {
             cache.resolve(17, "172.19.0.1:41000", -1),
         )
     }
+
+
+    @Test fun tcpOrUnknownProtocolNeverBorrowsTheUdpRetryException() {
+        val cache = SocketUidAttributionCache()
+        for (protocol in listOf(6, 1, 58, 255)) {
+            assertEquals(10200, cache.resolve(protocol, "192.0.2.1:41000", 10200))
+            assertEquals(-1, cache.resolve(protocol, "192.0.2.1:41000", -1))
+        }
+    }
+
 }

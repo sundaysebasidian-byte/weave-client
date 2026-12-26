@@ -105,7 +105,8 @@ internal class AppControlLedger(saved: Map<String, SavedUsage> = emptyMap()) {
 
     /** False while the counter that an app starts from is still unknown. */
     fun ready(apps: Map<AppControl, Int>): Boolean =
-        apps.keys.all { it.limitBytes == 0L || rows[it.packageName]?.counted != null }
+        apps.all { (app, uid) -> app.limitBytes == 0L ||
+            rows[app.packageName]?.takeIf { it.uid == uid }?.counted != null }
 
     /**
      * Adds what was counted since the last reading and returns the reminders that became due.
@@ -114,11 +115,13 @@ internal class AppControlLedger(saved: Map<String, SavedUsage> = emptyMap()) {
     fun observe(
         apps: Map<AppControl, Int>, counted: Map<Int, Long>, today: LocalDate, listed: Collection<AppControl> = apps.keys,
     ): List<LimitAlert> {
-        val limited = apps.filterKeys { it.limitBytes > 0 }
-        val kept = listed.filter { it.limitBytes > 0 }.mapTo(hashSetOf()) { it.packageName }
+        val kept = hashSetOf<String>()
+        for (app in listed) if (app.limitBytes > 0) kept += app.packageName
         rows.keys.retainAll(kept)
         restored.keys.retainAll(kept)
-        return limited.mapNotNull { (app, uid) ->
+        val alerts = ArrayList<LimitAlert>()
+        for ((app, uid) in apps) {
+            if (app.limitBytes <= 0L) continue
             val period = app.period.key(today)
             val row = rows.getOrPut(app.packageName) {
                 val old = restored.remove(app.packageName)
@@ -128,8 +131,13 @@ internal class AppControlLedger(saved: Map<String, SavedUsage> = emptyMap()) {
                 row.uid = uid
                 row.counted = null
             }
-            counted[uid]?.let { now ->
-                row.counted?.let { before -> if (now > before) row.used += now - before }
+            counted[uid]?.takeIf { it >= 0 }?.let { now ->
+                row.counted?.let { before ->
+                    if (now > before) {
+                        val delta = now - before
+                        row.used = if (delta > Long.MAX_VALUE - row.used) Long.MAX_VALUE else row.used + delta
+                    }
+                }
                 row.counted = now
             }
             if (row.period != period) {
@@ -139,33 +147,52 @@ internal class AppControlLedger(saved: Map<String, SavedUsage> = emptyMap()) {
             }
             val reached = when {
                 row.used >= app.limitBytes -> 100
-                row.used >= app.limitBytes / 5 * 4 -> 80
+                row.used >= (app.limitBytes * 4 + 4) / 5 -> 80
                 else -> 0
             }
             if (reached <= row.alerted) {
                 // A raised limit makes the same reminder useful again.
                 row.alerted = reached
-                return@mapNotNull null
+                continue
             }
             row.alerted = reached
-            LimitAlert(app.packageName, reached, row.used, app.limitBytes, reached == 100 && app.stopAtLimit)
+            alerts += LimitAlert(app.packageName, reached, row.used, app.limitBytes, reached == 100 && app.stopAtLimit)
         }
+        return alerts
+    }
+
+    private class Aggregate {
+        var block = false
+        var meter = false
+        var remaining = Long.MAX_VALUE
+        var offset = 0L
+        var limit = 0L
     }
 
     /** Apps with one UID cannot be told apart, so the strictest of their settings holds for all. */
-    fun policy(apps: Map<AppControl, Int>, state: DeviceState): List<CoreAppPolicy> =
-        apps.entries.groupBy({ it.value }, { it.key }).map { (uid, group) ->
-            val metered = group.filter { it.limitBytes > 0 }
-            val stopping = metered.filter { it.stopAtLimit && rows[it.packageName]?.counted != null }
-                .minByOrNull { it.limitBytes - used(it.packageName) }
-            CoreAppPolicy(
-                uid = uid,
-                block = group.any { it.offScreen && state.offScreen || it.metered && state.metered || it.background && uid !in state.onScreen },
-                meter = metered.isNotEmpty(),
-                offset = stopping?.let { used(it.packageName) - (rows[it.packageName]?.counted ?: 0) } ?: 0,
-                limit = stopping?.limitBytes ?: 0,
-            )
+    fun policy(apps: Map<AppControl, Int>, state: DeviceState): List<CoreAppPolicy> {
+        val byUid = HashMap<Int, Aggregate>()
+        for ((app, uid) in apps) {
+            val aggregate = byUid.getOrPut(uid) { Aggregate() }
+            if (!aggregate.block && (app.offScreen && state.offScreen || app.metered && state.metered ||
+                        app.background && uid !in state.onScreen)) aggregate.block = true
+            if (app.limitBytes <= 0L) continue
+            aggregate.meter = true
+            if (!app.stopAtLimit) continue
+            val row = rows[app.packageName]?.takeIf { it.uid == uid } ?: continue
+            val counted = row.counted ?: continue
+            val remaining = app.limitBytes - row.used
+            // First entry wins exact ties, as minByOrNull did.
+            if (aggregate.limit == 0L || remaining < aggregate.remaining) {
+                aggregate.remaining = remaining
+                aggregate.offset = row.used - counted
+                aggregate.limit = app.limitBytes
+            }
+        }
+        return byUid.map { (uid, row) ->
+            CoreAppPolicy(uid, row.block, row.meter, row.offset, row.limit)
         }.sortedBy { it.uid }
+    }
 
     companion object {
         fun encode(apps: List<CoreAppPolicy>, watchNodes: Boolean, watchEpoch: Long): String = buildString {

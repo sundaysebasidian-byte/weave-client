@@ -148,4 +148,19 @@ class LocalEvidenceTest {
         assertEquals("hello", readEvidenceText(stream, 5, 3))
     }
 
+
+    @Test fun manyCounterDeltasSaturatePerAxisAndKeepNewAppearanceSeparate() {
+        val sampler = TrafficCounter()
+        val first = counter(up = 0, down = 0, id = "a").copy(node = "node-a")
+        val second = counter(up = 0, down = 0, id = "b").copy(node = "node-b")
+        assertTrue(sampler.sample(listOf(first, second), 1).isEmpty())
+        val latest = sampler.sample(listOf(first.copy(up = Long.MAX_VALUE, down = 4),
+            second.copy(up = 1, down = Long.MAX_VALUE, node = "new-node"),
+            counter(up = Long.MAX_VALUE, down = Long.MAX_VALUE, id = "new")), 100)
+        assertEquals(TrafficCount(Long.MAX_VALUE, Long.MAX_VALUE, 1), latest[direct])
+        assertEquals(latest[direct], latest[domain])
+        assertEquals(TrafficCount(Long.MAX_VALUE, 4), latest[TrafficKey(EvidenceAxis.NODE, "node-a")])
+        assertNull(latest[TrafficKey(EvidenceAxis.NODE, "new-node")])
+        assertEquals(listOf(direct, domain, TrafficKey(EvidenceAxis.NODE, "node-a")), latest.keys.toList())
+    }
 }

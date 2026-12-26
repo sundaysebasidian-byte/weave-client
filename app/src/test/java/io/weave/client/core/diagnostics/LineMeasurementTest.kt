@@ -56,4 +56,13 @@ class LineMeasurementTest {
         assertEquals("[2001:db8::1]:5349", MeasureEndpoints.stunServer("[2001:db8::1]:5349"))
         listOf("", "https://stun.example", "stun.example/path").forEach { assertNull(it, MeasureEndpoints.stunServer(it)) }
     }
+
+
+    @Test fun customSpeedUrlRejectsOutOfRangeAndEmptyExplicitPorts() {
+        for (bad in listOf("https://example.com:0/x", "https://example.com:65536/x", "https://example.com:/x",
+            "http://[2001:db8::1]:65536/x")) assertNull(bad, MeasureEndpoints.speedUrl(bad))
+        for (good in listOf("https://example.com/x", "https://example.com:1/x", "https://example.com:65535/x",
+            "http://[2001:db8::1]/x", "http://[2001:db8::1]:8080/x")) assertEquals(good, MeasureEndpoints.speedUrl(good))
+    }
+
 }

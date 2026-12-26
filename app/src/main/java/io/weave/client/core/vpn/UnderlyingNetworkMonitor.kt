@@ -116,23 +116,33 @@ internal class UnderlyingNetworkMonitor(
             // DHCP, IPv6 prefix and carrier DNS changes do not necessarily change capabilities.
             // They still invalidate a long-lived protected socket path, so feed the same debounced
             // recovery path used for a Wi-Fi/cellular handover.
+            // Keep one route snapshot for the path signature and, only on the
+            // preferred link, the default-family check below.
+            val routes = linkProperties.routes
             val snapshot = listOf(
                 linkProperties.interfaceName.orEmpty(),
                 if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
                     linkProperties.mtu.toString()
                 } else "",
                 linkProperties.linkAddresses.map { it.toString() }.sorted().joinToString(),
-                linkProperties.routes.map { it.toString() }.sorted().joinToString(),
+                routes.map { it.toString() }.sorted().joinToString(),
                 linkProperties.dnsServers.joinToString { it.hostAddress.orEmpty() },
             )
             val changed = paths.changed(network, snapshot)
             val networks = publishCurrent(changedPath = network.takeIf { changed })
             if (networks.firstOrNull() != network) return@event
-            val defaults = linkProperties.routes.filter { it.isDefaultRoute }
+            var defaultV4 = false
+            var defaultV6 = false
+            for (route in routes) if (route.isDefaultRoute) {
+                when (route.destination.address) {
+                    is java.net.Inet4Address -> defaultV4 = true
+                    is java.net.Inet6Address -> defaultV6 = true
+                    else -> Unit
+                }
+                if (defaultV4 && defaultV6) break
+            }
             val merged = handover.observe(
-                network, linkProperties.interfaceName,
-                ipv4 = defaults.any { it.destination.address is java.net.Inet4Address },
-                ipv6 = defaults.any { it.destination.address is java.net.Inet6Address },
+                network, linkProperties.interfaceName, ipv4 = defaultV4, ipv6 = defaultV6,
             )
             if (changed && !merged) onPathChanged(network)
         }
@@ -289,6 +299,10 @@ internal class UnderlyingNetworkMonitor(
     private fun orderedNetworks(): List<Network> {
         val available = tracker.snapshot()
         if (available.isEmpty()) return emptyList()
+        if (available.size == 1) return synchronized(capabilityLock) {
+            val network = available[0]
+            if (capabilities[network].isEligible() && network !in blockedNetworks) available else emptyList()
+        }
         val ranked = synchronized(capabilityLock) {
             val now = android.os.SystemClock.elapsedRealtime()
             available.mapNotNull { network ->

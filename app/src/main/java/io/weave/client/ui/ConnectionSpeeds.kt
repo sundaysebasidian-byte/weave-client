@@ -20,7 +20,7 @@ internal class ConnectionSpeeds {
                 row.uploadBytes < old.uploadBytes || row.downloadBytes < old.downloadBytes
             ) row else {
                 val delta = saturatedSum(row.uploadBytes - old.uploadBytes, row.downloadBytes - old.downloadBytes)
-                row.copy(bytesPerSecond = (delta * 1000.0 / elapsed).toLong())
+                row.withBytesPerSecond((delta * 1000.0 / elapsed).toLong())
             }
         }
     }

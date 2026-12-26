@@ -158,4 +158,14 @@ class ConnectionGuardTest {
         val crash = GuardEvent(Interruption.CRASH, 300)
         assertEquals(listOf(crash), GuardSession(last = crash).history)
     }
+
+
+    @Test fun replayingAnOlderInterruptionDoesNotMoveTheLastMarkerBackwards() {
+        val old = GuardEvent(Interruption.MEMORY, 100L)
+        val recent = GuardEvent(Interruption.NETWORK, 200L, pending = true)
+        val state = GuardSession(last = recent, history = listOf(recent, old))
+        assertEquals(state, state.noted(old.copy()))
+        assertEquals(recent, state.noted(old.copy()).last)
+    }
+
 }
