@@ -58,9 +58,12 @@ internal fun NodeLatencyCard(
     WeaveToolSection {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            val value = Modifier.weight(1f).clearAndSetSemantics { contentDescription = evidence }
-            val color = weaveToneColor(nodeHealthTone(health, checked))
-            val latency = health?.latencyMs
+            // Before this session's first test, show the latest recorded day, without a verdict colour.
+            val recorded = if (health == null && !checked) days.lastOrNull { it.median != null }?.median?.toLong() else null
+            val latency = health?.latencyMs?.toLong() ?: recorded
+            val reading = if (recorded != null) "$historyLabel, $recorded ms" else evidence
+            val value = Modifier.weight(1f).clearAndSetSemantics { contentDescription = reading }
+            val color = if (recorded != null) MaterialTheme.colorScheme.onSurface else weaveToneColor(nodeHealthTone(health, checked))
             if (latency == null) {
                 Text(evidence.substringBefore('\n'), value, translate = false, color = color,
                     style = MaterialTheme.typography.titleLarge)

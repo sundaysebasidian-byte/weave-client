@@ -69,6 +69,8 @@ internal fun Reachability(label: String, step: DiagnosisStep?, unsupported: Stri
     val tone = when {
         step == null -> WeaveStatusTone.CAUTION
         step.failed -> measureFailureTone(step.reason ?: FailureReason.OTHER)
+        // This row answers whether it gets through. A slow answer still does.
+        step.state == DiagnosisStep.State.OK -> WeaveStatusTone.POSITIVE
         else -> stepReadingTone(step)
     }
     val icon = when (step?.state) {

@@ -188,7 +188,12 @@ private fun EntryMatrix(
                                 else -> localizedContentDescription("未检测")
                             }
                             val description = "$name, ${site.label}, $value"
-                            val ink = if (ms == null) MaterialTheme.colorScheme.onSurfaceVariant else weaveToneColor(latencyTone(ms))
+                            // Any answer is reachable, so a slow one must not look blocked.
+                            val ink = when {
+                                ms == null -> MaterialTheme.colorScheme.onSurfaceVariant
+                                ms < 500 -> weaveToneColor(WeaveStatusTone.POSITIVE)
+                                else -> weaveToneColor(WeaveStatusTone.CAUTION)
+                            }
                             val active = choice == id
                             Box(Modifier.weight(1f).height(48.dp).testTag("entry-$row-$column")
                                 .clickable(enabled = !waiting, role = Role.Button) { choice = if (active) -1 else id }
