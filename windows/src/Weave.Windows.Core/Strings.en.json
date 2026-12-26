@@ -589,5 +589,13 @@
   "排序：下载字节": "Sort: Download",
   "排序：上传字节": "Sort: Upload",
   "排序活动连接": "Sort inspected connections",
-  "— 表示未确认的计数。按字节排序时，未知值排在末尾。": "— indicates unconfirmed bytes. Unknown values come last when sorting by bytes."
+  "— 表示未确认的计数。按字节排序时，未知值排在末尾。": "— indicates unconfirmed bytes. Unknown values come last when sorting by bytes.",
+  "搜索订阅": "Search subscriptions",
+  "没有匹配的订阅。": "No matching subscriptions.",
+  "显示 {0} / {1} 份订阅": "Showing {0} of {1} subscriptions",
+  "当前出口不在搜索结果中；节点列表保持不变。": "Current exit is outside the filter; node list is unchanged.",
+  "未知协议": "Unknown protocol",
+  "按连接协议筛选": "Filter by connection protocol",
+  "正在准备分享…": "Preparing share…",
+  "正在停止分享…": "Stopping share…"
 }

@@ -162,8 +162,7 @@ public sealed partial class MainWindow
                     : await _model.ImportTextAsync(string.Empty, "clipboard://manual", value, token);
             }
             SubscriptionComboBox.SelectedItem = record;
-            SubscriptionListView.SelectedItems.Clear();
-            SubscriptionListView.SelectedItems.Add(record);
+            SyncVisibleLibraryExit(record, replace: true);
             // A drop or global paste is a separate import: leave any unsent form draft intact.
             RefreshHealthRings();
             RefreshQuickNodes();

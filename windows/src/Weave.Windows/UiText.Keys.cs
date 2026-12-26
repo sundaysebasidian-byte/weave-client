@@ -141,6 +141,7 @@ public sealed partial class UiText
     public string Latency => L.T("延迟");
     public string Uptime => L.T("时长");
     public string SearchNodes => L.T("搜索节点");
+    public string SearchSubscriptions => L.T("搜索订阅");
     public string DropToImport => L.T("拖入链接、文件或二维码图片");
     public string Protocol => L.T("协议");
     public string Trend => L.T("趋势");

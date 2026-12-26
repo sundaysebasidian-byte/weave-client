@@ -80,6 +80,14 @@ public sealed partial class MainWindow
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(sort, "ConnectionInspectorSort");
             var connectionFilters = new ResponsiveGrid { MinColumnWidth = 166, RowSpacing = 8, ColumnSpacing = 8 };
             connectionFilters.Children.Add(filter); connectionFilters.Children.Add(sort);
+            var protocolSelector = new SelectorBar();
+            foreach (var label in new[] { L.T("全部"), "TCP", "UDP", L.T("未知协议") })
+                protocolSelector.Items.Add(new SelectorBarItem { Text = label });
+            protocolSelector.SelectedItem = protocolSelector.Items[0];
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(protocolSelector, L.T("按连接协议筛选"));
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(protocolSelector, "ConnectionInspectorProtocol");
+            var protocolPanel = new StackPanel();
+            protocolPanel.Children.Add(protocolSelector);
             var appFilter = new TextBox { PlaceholderText = L.T("按应用名称筛选"), MaxLength = 128, Visibility = Visibility.Collapsed };
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(appFilter, appFilter.PlaceholderText);
             var showApps = false;
@@ -91,7 +99,7 @@ public sealed partial class MainWindow
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(draftRule, "DraftObservedAppRoute");
             controls.Children.Add(refresh); controls.Children.Add(closeOne); controls.Children.Add(draftRule);
             var body = new StackPanel { Spacing = 12 };
-            body.Children.Add(tabs); body.Children.Add(connectionFilters); body.Children.Add(appFilter); body.Children.Add(controls); body.Children.Add(draftWarning); body.Children.Add(status); body.Children.Add(list); body.Children.Add(appList);
+            body.Children.Add(tabs); body.Children.Add(connectionFilters); body.Children.Add(protocolPanel); body.Children.Add(appFilter); body.Children.Add(controls); body.Children.Add(draftWarning); body.Children.Add(status); body.Children.Add(list); body.Children.Add(appList);
             var dialog = new ContentDialog { Title = L.T("活动连接"), XamlRoot = RootGrid.XamlRoot,
                 RequestedTheme = RootGrid.ActualTheme, Content = body, CloseButtonText = L.T("关闭面板"),
                 DefaultButton = ContentDialogButton.Close };
@@ -100,6 +108,8 @@ public sealed partial class MainWindow
             var cached = new List<(LiveConnection Model, ListViewItem View)>();
             (LiveConnection Model, ListViewItem View)[] ordered = [];
             var order = LiveConnectionOrder.Default;
+            var protocol = LiveConnectionProtocol.All;
+            LiveConnectionProtocol? lastProtocol = null;
             bool hasUnknownCounters = false;
             var selectionEpoch = new ConnectionSelectionEpoch();
             var appRows = new List<(ActiveAppBytes Model, ListViewItem View)>();
@@ -140,16 +150,17 @@ public sealed partial class MainWindow
             {
                 if (current is null || showApps || token.IsCancellationRequested) return;
                 string term = filter.Text.Trim();
-                if (string.Equals(term, lastTerm, StringComparison.OrdinalIgnoreCase)) return;
+                if (string.Equals(term, lastTerm, StringComparison.OrdinalIgnoreCase) && lastProtocol == protocol) return;
                 lastTerm = term;
-                OrderedFilter.Apply(ordered, list.Items, model => model.MatchesInspectorFilter(term), view =>
+                lastProtocol = protocol;
+                OrderedFilter.Apply(ordered, list.Items, model => model.MatchesInspectorFilter(term) && model.MatchesInspectorProtocol(protocol), view =>
                 {
                     // A detached ListViewItem can retain IsSelected and reselect itself when it returns.
                     if (view.IsSelected) view.IsSelected = false;
                 });
                 if (list.SelectedItem is ListViewItem selected && !list.Items.Contains(selected)) list.SelectedItem = null;
                 UpdateCloseAction();
-                status.Text = FormatInspectorSummary(current, term.Length == 0 ? null : list.Items.Count);
+                status.Text = FormatInspectorSummary(current, term.Length == 0 && protocol == LiveConnectionProtocol.All ? null : list.Items.Count);
                 if (hasUnknownCounters)
                     status.Text += "\n" + L.T("— 表示未确认的计数。按字节排序时，未知值排在末尾。");
             }
@@ -182,6 +193,15 @@ public sealed partial class MainWindow
             }
             sort.SelectionChanged += (_, _) => SortRows();
             filter.TextChanged += (_, _) => { selectionEpoch.Invalidate(); FilterRows(); };
+            protocolSelector.SelectionChanged += (_, _) =>
+            {
+                if (protocolSelector.SelectedItem is not SelectorBarItem selected) return;
+                var index = protocolSelector.Items.IndexOf(selected);
+                if (index < 0 || index > 3 || protocol == (LiveConnectionProtocol)index) return;
+                protocol = (LiveConnectionProtocol)index;
+                selectionEpoch.Invalidate();
+                FilterRows();
+            };
             var find = new Microsoft.UI.Xaml.Input.KeyboardAccelerator
             {
                 Key = global::Windows.System.VirtualKey.F, Modifiers = global::Windows.System.VirtualKeyModifiers.Control,
@@ -221,7 +241,7 @@ public sealed partial class MainWindow
                         var details = new StackPanel { Spacing = 2 };
                         details.Children.Add(new TextBlock { Text = string.IsNullOrEmpty(row.Host) ? L.T("未知目标") : row.Host,
                             TextTrimming = TextTrimming.CharacterEllipsis });
-                        details.Children.Add(new TextBlock { Text = $"{row.Network}  {row.Rule}     ↓ {FormatRowCounter(row.MeasuredDownload)}   ↑ {FormatRowCounter(row.MeasuredUpload)}",
+                        details.Children.Add(new TextBlock { Text = $"{(row.Network.Length == 0 ? L.T("未知协议") : row.Network)}  {row.Rule}     ↓ {FormatRowCounter(row.MeasuredDownload)}   ↑ {FormatRowCounter(row.MeasuredUpload)}",
                             FontSize = 12, Opacity = 0.8, TextTrimming = TextTrimming.CharacterEllipsis });
                         cached.Add((row, new ListViewItem { Content = details, Tag = row.Id, HorizontalContentAlignment = HorizontalAlignment.Stretch }));
                     }
@@ -263,7 +283,7 @@ public sealed partial class MainWindow
                 if (toApps == showApps || token.IsCancellationRequested) return;
                 selectionEpoch.Invalidate();
                 showApps = toApps;
-                connectionFilters.Visibility = list.Visibility = closeOne.Visibility = showApps ? Visibility.Collapsed : Visibility.Visible;
+                connectionFilters.Visibility = protocolPanel.Visibility = list.Visibility = closeOne.Visibility = showApps ? Visibility.Collapsed : Visibility.Visible;
                 UpdateCloseAction();
                 appFilter.Visibility = appList.Visibility = draftRule.Visibility = showApps ? Visibility.Visible : Visibility.Collapsed;
                 ResetDraftAction();

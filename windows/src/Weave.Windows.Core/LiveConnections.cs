@@ -3,6 +3,8 @@ using System.Text.Json;
 
 namespace Weave.Windows.Core;
 
+internal enum LiveConnectionProtocol { All, Tcp, Udp, Unknown }
+
 public sealed record LiveConnection(Guid Id, string Host, string Network, string Rule, long Download, long Upload,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     byte? CounterMask = null)
@@ -13,6 +15,17 @@ public sealed record LiveConnection(Guid Id, string Host, string Network, string
     internal long? MeasuredUpload => CounterMask is byte mask ? ((mask & 2) != 0 ? Upload : null) : Upload > 0 ? Upload : null;
     internal bool CounterMaskIsValid => CounterMask is not byte mask ||
         (mask <= 3 && ((mask & 1) != 0 || Download == 0) && ((mask & 2) != 0 || Upload == 0));
+
+    // The broker wire deliberately normalizes unsupported or missing transport to the empty value.
+    // Unknown is not a claim about an unsupported protocol, destination or route.
+    internal bool MatchesInspectorProtocol(LiveConnectionProtocol protocol) => protocol switch
+    {
+        LiveConnectionProtocol.All => true,
+        LiveConnectionProtocol.Tcp => Network == "TCP",
+        LiveConnectionProtocol.Udp => Network == "UDP",
+        LiveConnectionProtocol.Unknown => Network.Length == 0,
+        _ => false,
+    };
 
     // Match only labels already shown in the inspector; never consult controller metadata, UUIDs or byte counters.
     public bool MatchesInspectorFilter(string query)
