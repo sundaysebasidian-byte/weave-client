@@ -24,6 +24,7 @@ public sealed partial class MainWindow
 
     private async void ShareLan_Click(object sender, RoutedEventArgs e)
     {
+        if (RejectUnavailableLibrary()) return;
         var selected = SubscriptionListView.SelectedItems.Cast<SubscriptionRecord>().ToArray();
         if (selected.Length == 0) { MessageText.Text = L.T("先在订阅列表勾选要同步的订阅"); return; }
         await RunActionAsync(async () =>
@@ -76,6 +77,7 @@ public sealed partial class MainWindow
     }
     private async void ReceiveLan_Click(object sender, RoutedEventArgs e)
     {
+        if (RejectUnavailableLibrary()) return;
         if (!_dataLoaded) { MessageText.Text = L.T("本地规则尚未成功读取。请在分流页重试读取后再保存或连接。"); return; }
         await RunCancellableAsync(async token =>
         {
@@ -96,6 +98,7 @@ public sealed partial class MainWindow
     }
     private async void ConfirmTransfer_Click(object sender, RoutedEventArgs e)
     {
+        if (RejectUnavailableLibrary()) return;
         if (!_dataLoaded) { MessageText.Text = L.T("本地规则尚未成功读取。请在分流页重试读取后再保存或连接。"); return; }
         var selected = ReceivePreview.SelectedItems.Cast<TransferSubscription>().ToArray();
         if (selected.Length == 0) { MessageText.Text = L.T("请先接收并选择订阅"); return; }
@@ -109,6 +112,7 @@ public sealed partial class MainWindow
     }
     private async void QrFile_Click(object sender, RoutedEventArgs e)
     {
+        if (RejectUnavailableLibrary()) return;
         await RunActionAsync(async () =>
         {
             var path = DesktopFilePicker.Open(WindowNative.GetWindowHandle(this), L.T("二维码图片\0*.png;*.jpg;*.jpeg;*.bmp;*.webp\0\0"));
@@ -137,6 +141,7 @@ public sealed partial class MainWindow
 
     private async void CameraQr_Click(object sender, RoutedEventArgs e)
     {
+        if (RejectUnavailableLibrary()) return;
         if (_busy || _cameraScanning) return;
         _cameraScanning = true;
         var preview = new Image { Width = 480, Height = 360 };

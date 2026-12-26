@@ -562,5 +562,20 @@
   "已保存脱敏摘要": "Redacted summary saved",
   "无法保存摘要，请选择新的 TXT 文件名。已有文件不会被覆盖；保存失败时可能保留临时文件。": "Could not save the report. Choose a new TXT filename. Existing files will not be replaced; a temporary file may remain if saving failed.",
   "无法打开脱敏摘要，请重试": "Could not open the redacted summary. Please try again.",
-  "这是历史结果。当前连接已变化，或无法确认仍是同一次连接。": "This is a historical result. The connection changed, or we cannot confirm it is still the same session."
+  "这是历史结果。当前连接已变化，或无法确认仍是同一次连接。": "This is a historical result. The connection changed, or we cannot confirm it is still the same session.",
+  "订阅配置或 Weave 导出包\u0000*.yaml;*.yml;*.json;*.txt;*.zip\u0000\u0000": "Subscription files or Weave exports\u0000*.yaml;*.yml;*.json;*.txt;*.zip\u0000\u0000",
+  "这不是 Weave Windows 订阅导出包。请解压后选择有效的 YAML 文件。": "This is not a Weave Windows subscription export. Choose a valid provider YAML file instead.",
+  "此导出包超出直接导入限制：最多 128 份，每份 5 MiB，合计 32 MiB。可解压后分批导入。": "This archive exceeds the direct-import limits: 128 providers, 5 MiB each and 32 MiB total. Import individual provider files instead.",
+  "没有要添加的订阅；导出包中的节点配置已存在。": "Nothing to add. These provider configurations already exist.",
+  "新增订阅：{0}；节点：{1}；已跳过重复项：{2}。": "New subscriptions: {0}. Nodes: {1}. Duplicates skipped: {2}.",
+  "仅添加节点配置（可能包含节点密码）。不会替换已有订阅、恢复更新链接或分流设置，也不会连接网络。": "Adds only node configurations, which may include node credentials. Existing subscriptions, refresh links and routing settings stay unchanged. No network connection is made.",
+  "从导出包添加订阅": "Add subscriptions from export",
+  "导入完成。新增：{0}；跳过：{1}。": "Import complete. Added: {0}. Skipped: {1}.",
+  "添加订阅": "Add subscriptions",
+  "第 {0} 份节点配置无效或不受支持。没有添加任何订阅。": "Provider {0} is invalid or unsupported. No subscriptions were added.",
+  "订阅列表未完整刷新。已保存的数据仍在；请退出并重新打开 Weave。重新打开前不能连接或修改订阅、分流和连接偏好，已连接的会话仍可断开。": "The subscription library did not fully refresh. The subscriptions were saved. Exit Weave and reopen it. Connecting and changes to subscriptions, routing, and connection preferences are paused until then. You can still disconnect an active session.",
+  "正在保存订阅，请稍候。": "Saving subscriptions. Please wait.",
+  "已添加 {0} 份订阅，跳过 {1} 份。列表未完整刷新，请退出并重新打开 Weave。": "Added {0} subscriptions; skipped {1}. The library did not fully refresh. Exit Weave and reopen it.",
+  "已添加 {0} 份订阅，跳过 {1} 份。部分显示信息未刷新，订阅已保存，无需重复导入。": "Added {0} subscriptions; skipped {1}. Some display details did not refresh. Subscriptions are saved; do not import them again.",
+  "未能完成订阅导入，请检查本地订阅文件是否可读写，然后重试。": "Could not complete the import. Check access to the local subscription library and try again."
 }

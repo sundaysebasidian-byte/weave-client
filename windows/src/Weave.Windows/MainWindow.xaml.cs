@@ -315,6 +315,7 @@ public sealed partial class MainWindow : Window
 
     private async void ImportTextButton_Click(object sender, RoutedEventArgs e)
     {
+        if (RejectUnavailableLibrary()) return;
         await RunCancellableAsync(async token =>
         {
             var record = await _model.ImportTextAsync(
@@ -329,6 +330,7 @@ public sealed partial class MainWindow : Window
 
     private async void ImportUrlButton_Click(object sender, RoutedEventArgs e)
     {
+        if (RejectUnavailableLibrary()) return;
         await RunCancellableAsync(async token =>
         {
             var record = await _model.ImportUrlAsync(
@@ -342,6 +344,7 @@ public sealed partial class MainWindow : Window
 
     private async void ImportFileButton_Click(object sender, RoutedEventArgs e)
     {
+        if (RejectUnavailableLibrary()) return;
         await RunCancellableAsync(async token =>
         {
             var path = DesktopFilePicker.Open(WindowNative.GetWindowHandle(this));
@@ -350,6 +353,11 @@ public sealed partial class MainWindow : Window
                 return;
             }
 
+            if (Path.GetExtension(path).Equals(".zip", StringComparison.OrdinalIgnoreCase))
+            {
+                await PreviewProviderArchiveAsync(path, token);
+                return;
+            }
             var record = await _model.ImportFileAsync(SubscriptionNameBox.Text, path, token);
             SubscriptionComboBox.SelectedItem = record;
             MessageText.Text = L.F($"已导入 {record.Name}，发现 {record.Nodes.Count} 个节点");
@@ -377,6 +385,7 @@ public sealed partial class MainWindow : Window
             MessageText.Text = L.T("本地规则尚未成功读取。请在分流页重试读取后再保存或连接。");
             return;
         }
+        if (RejectUnavailableLibrary()) return;
         if (RoutingSelector.SelectedIndex == 0 && _domainDraft.Differs(DomainRulesBox.Text))
         {
             MessageText.Text = L.T("自订域名规则有未保存的修改。请先在分流页保存或恢复原文，再连接。");
@@ -460,10 +469,10 @@ public sealed partial class MainWindow : Window
         {
             _busy = false;
             BusyBar.Visibility = Visibility.Collapsed;
-            ConnectButton.IsEnabled = _dataLoaded;
-            ImportPanel.IsEnabled = true;
-            RoutesPanel.IsEnabled = true;
-            SubscriptionsPanel.IsEnabled = true;
+            ConnectButton.IsEnabled = _model.IsConnected || (_dataLoaded && _model.LibraryViewUsable);
+            ImportPanel.IsEnabled = _dataLoaded && _model.LibraryViewUsable;
+            RoutesPanel.IsEnabled = _dataLoaded && _model.LibraryViewUsable;
+            SubscriptionsPanel.IsEnabled = _dataLoaded && _model.LibraryViewUsable;
             if (!_closed) UpdateStatus();
         }
 
@@ -506,6 +515,7 @@ public sealed partial class MainWindow : Window
         UpdateDashboard();
         UpdateApplyBar();
         UpdateSampling();
+        UpdateLibraryViewHold();
         _tray?.SetTip("Weave · " + _model.Status);
     }
 
@@ -516,7 +526,7 @@ public sealed partial class MainWindow : Window
         _settingsDirty = true;
         UpdateApplyBar();
     }
-    private void UpdateApplyBar() => ApplyBar.IsOpen = _settingsDirty && _model.IsConnected;
+    private void UpdateApplyBar() => ApplyBar.IsOpen = _settingsDirty && _model.IsConnected && _model.LibraryViewUsable;
     private void Setting_Changed(object sender, RoutedEventArgs e) => MarkSettingsDirty();
     private void CustomDnsBox_TextChanged(object sender, TextChangedEventArgs e) => MarkSettingsDirty();
 
@@ -622,7 +632,7 @@ public sealed partial class MainWindow : Window
 
     // --- Tray: menu state is read when the menu opens, so it always matches the window. ---
 
-    private TrayState CurrentTrayState() => new(_model.IsConnected, _connectCancellation is not null, !_dataLoaded || (_busy && _connectCancellation is null));
+    private TrayState CurrentTrayState() => new(_model.IsConnected, _connectCancellation is not null, !_dataLoaded || (!_model.LibraryViewUsable && !_model.IsConnected && _connectCancellation is null) || (_busy && _connectCancellation is null));
 
     private void ShowFromTray()
     {
@@ -795,7 +805,7 @@ public sealed partial class MainWindow : Window
     private bool TrySavePreferences(string? explicitDomainDraft = null)
     {
         // Until the library has been read the selectors are empty; saving now would overwrite the stored choices.
-        if (!_dataLoaded) return false;
+        if (!_dataLoaded || !_model.LibraryViewUsable) return false;
         try
         {
             var value = ReadPreferenceControls(explicitDomainDraft);
@@ -885,6 +895,7 @@ public sealed partial class MainWindow : Window
 
     private void ValidateRules_Click(object sender, RoutedEventArgs e)
     {
+        if (RejectUnavailableLibrary()) return;
         if (!_dataLoaded)
         {
             MessageText.Text = L.T("本地规则尚未成功读取。请在分流页重试读取后再保存或连接。");
@@ -941,6 +952,7 @@ public sealed partial class MainWindow : Window
 
     private async void ReconnectNetwork_Click(object sender, RoutedEventArgs e)
     {
+        if (RejectUnavailableLibrary()) return;
         if (_busy) return;
         var stopped = false;
         await RunActionAsync(async () => { await _model.DisconnectAsync(); stopped = true; });
