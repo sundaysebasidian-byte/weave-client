@@ -61,7 +61,9 @@ class UiShotsTest(private val index: Int, private val name: String) {
         compose.waitForIdle()
         try { shot.act(compose) } finally {
             compose.waitForIdle()
-            Thread.sleep(1500)
+            compose.mainClock.advanceTimeBy(900)
+            compose.waitForIdle()
+            Thread.sleep(1200)
             val out = File(target.getExternalFilesDir(null), "shots/${args.getString("tag", "x")}").apply { mkdirs() }
             val bitmap = checkNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
             @Suppress("DEPRECATION")

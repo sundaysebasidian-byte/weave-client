@@ -53,7 +53,7 @@ internal fun SubscriptionRing(
     )
     val ink = when {
         !enabled || ended -> scheme.outline
-        hasTotal && left <= 0.2f -> scheme.tertiary
+        hasTotal && left <= 0.2f -> weaveAmberMark()
         else -> scheme.primary
     }
     val track = scheme.surfaceVariant

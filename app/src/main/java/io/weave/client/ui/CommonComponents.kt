@@ -164,6 +164,12 @@ internal fun weaveToneContainer(tone: WeaveStatusTone): Color {
     }
 }
 
+/** Amber for thick drawn marks. The text amber has to be so dark on white that a ring in it reads as brown. */
+@Composable
+internal fun weaveAmberMark(): Color = with(MaterialTheme.colorScheme) {
+    if (LocalWeavePalette.current != WeavePalette.MINIMAL_PAPER && surface.luminance() > 0.35f) Color(0xFFC97A0A) else tertiary
+}
+
 private val ClearGreen = Color(0xFF14A873)
 private val ClearAmber = Color(0xFFF0A21C)
 private val ClearRed = Color(0xFFE5484D)

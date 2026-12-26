@@ -553,7 +553,7 @@ internal fun DelayLine(health: io.weave.client.core.engine.NodeHealthSnapshot?, 
     Column(Modifier.clearAndSetSemantics {}, horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
     if (reading != null) Text(
         reading, color = color, fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.Medium, maxLines = 1, translate = false,
-        style = MaterialTheme.typography.bodySmall.merge(TabularNumbers),
+        style = MaterialTheme.typography.bodySmall.merge(TabularNumbers).copy(textDirection = readingDirection(reading)),
     )
     Canvas(Modifier.size(width = 72.dp, height = 4.dp)) {
         val y = size.height / 2f

@@ -9,7 +9,7 @@ import androidx.compose.foundation.progressSemantics
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -412,9 +412,14 @@ internal fun WeaveTile(
                 if (selected == true) Modifier.background(weaveSelectedColor())
                 // Among a set on a page, the ones not chosen lie flat so the chosen one stands out.
                 else if (isGraphite()) Modifier.background(if (selected == null) Graphite.raised else scheme.surface)
-                else Modifier.background(Brush.linearGradient(listOf(scheme.surface, scheme.primaryContainer.copy(alpha = 0.46f)))),
+                // Plain actions also sit on white sheets, where a white tile would vanish.
+                else Modifier.background(if (selected == null) lerp(scheme.surface, scheme.primaryContainer, 0.5f) else scheme.surface),
             )
-            .then(if (selected == true) Modifier.border(1.dp, scheme.primary.copy(alpha = 0.6f), shape) else Modifier.border(0.5.dp, weaveRimBrush(), shape))
+            .then(when (selected) {
+                true -> Modifier.border(1.dp, scheme.primary.copy(alpha = 0.6f), shape)
+                false -> Modifier.border(0.5.dp, weaveRimBrush(), shape)
+                null -> Modifier
+            })
             .clickable(
                 interactionSource = interaction,
                 indication = androidx.compose.foundation.LocalIndication.current,

@@ -603,7 +603,7 @@ internal fun WeaveFact(label: String, value: String, color: Color = MaterialThem
         Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp, lineHeight = 20.sp, translate = false,
             modifier = Modifier.padding(end = 12.dp))
         Text(value, color = color, fontWeight = FontWeight.Medium, fontSize = 14.sp, lineHeight = 20.sp, translate = false,
-            style = MaterialTheme.typography.bodyMedium.merge(TabularNumbers))
+            style = MaterialTheme.typography.bodyMedium.merge(TabularNumbers).copy(textDirection = readingDirection(value)))
     }
 }
 
