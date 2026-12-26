@@ -12,7 +12,9 @@ run=$pkg.test/androidx.test.runner.AndroidJUnitRunner
 names=$(grep -oE 'Shot\("[0-9][^"]*' app/src/androidTest/java/io/weave/client/ui/UiShotsTest.kt | cut -d'"' -f2)
 read -r tag palette locale font size density only < <(grep "^$ONLY_TAG " .github/ui-shots.txt)
 
+./gradlew --stop >/dev/null 2>&1; pkill -9 java; free -m
 start() {
+  [ -f "$logs/emulator.log" ] && { sudo dmesg | grep -iE 'qemu|oom|killed' | tail -5; free -m | head -2; } | tee -a "$out/kernel.txt"
   pkill -9 qemu; pkill -9 crashpad; adb kill-server; rm -f "$ANDROID_AVD_HOME"/shots.avd/*.lock; sleep 2
   emulator @shots -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 -cores 4 >>"$logs/emulator.log" 2>&1 &
   timeout 240 adb wait-for-device shell 'while [[ -z $(getprop sys.boot_completed) ]]; do sleep 2; done' || return 1
