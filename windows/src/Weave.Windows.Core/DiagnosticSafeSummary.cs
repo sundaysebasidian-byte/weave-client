@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 
 namespace Weave.Windows.Core;
@@ -10,13 +11,32 @@ public static class DiagnosticSafeSummary
     public static string Build(IEnumerable<ProbeResult> evidence, bool historical) => Build(evidence, historical, null);
 
     // A new network path invalidates prior results. A stopped test can still belong to the current path.
-    public static string Build(IEnumerable<ProbeResult> evidence, bool historical, DiagnosticRunState? runState)
+    public static string Build(IEnumerable<ProbeResult> evidence, bool historical, DiagnosticRunState? runState) =>
+        BuildCore(evidence, historical, runState, null, null);
+
+    // The times describe this immutable preview, not a later copy or save action.
+    // A stopped test may have rows but never has a completed-at value.
+    public static DiagnosticSummarySnapshot Capture(IEnumerable<ProbeResult> evidence, bool historical,
+        DiagnosticRunState runState, DateTimeOffset? completedAt, DateTimeOffset previewedAt) =>
+        new(BuildCore(evidence, historical, runState,
+            runState == DiagnosticRunState.Completed ? completedAt : null, previewedAt));
+
+    private static string BuildCore(IEnumerable<ProbeResult> evidence, bool historical, DiagnosticRunState? runState,
+        DateTimeOffset? completedAt, DateTimeOffset? previewedAt)
     {
         static string Duration(long? value) => value is >= 0 and <= 60_000
             ? value.Value.ToString(System.Globalization.CultureInfo.InvariantCulture) : "unknown";
         var rows = evidence.Take(64).Where(row => !row.Pending).ToArray();
-        var text = new StringBuilder("Weave Windows · diagnostic summary v1\n")
+        var text = new StringBuilder(previewedAt.HasValue
+            ? "Weave Windows · diagnostic summary v2\n" : "Weave Windows · diagnostic summary v1\n")
             .Append("historical=").Append(historical).AppendLine();
+        if (previewedAt is { } preview)
+        {
+            static string Utc(DateTimeOffset time) => time.UtcDateTime.ToString("O", CultureInfo.InvariantCulture);
+            text.AppendLine("historical_scope=at_preview");
+            text.Append("previewed_at_utc=").AppendLine(Utc(preview));
+            text.Append("completed_at_utc=").AppendLine(completedAt is { } completed ? Utc(completed) : "unknown");
+        }
         if (runState is { } state) text.Append("run_state=").Append(state).AppendLine();
         text.AppendLine("probe_path=shared_local_proxy; independent_system_ipv4_ipv6_test=False");
         foreach (var (name, ipv6) in new[] { ("代理出口 IPv4", false), ("代理出口 IPv6", true) })

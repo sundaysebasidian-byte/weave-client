@@ -9,7 +9,9 @@ internal static class DesktopFilePicker
 {
     internal static string? Open(IntPtr owner, string? filter = null) =>
         Pick(owner, filter ?? L.T("Clash 配置\0*.yaml;*.yml;*.json;*.txt\0\0"), false, "");
-    internal static string? SaveZip(IntPtr owner) => Pick(owner, L.T("ZIP 配置包\0*.zip\0\0"), true, "Weave-subscriptions.zip");
+    internal static string? SaveZip(IntPtr owner) => Pick(owner, L.T("ZIP 配置包\0*.zip\0\0"), true, "Weave-subscriptions.zip", "zip");
+    internal static string? SaveDiagnosticText(IntPtr owner) =>
+        Pick(owner, L.T("脱敏检测文本\0*.txt\0\0"), true, "Weave-diagnostics.txt", "txt", promptOverwrite: false);
     // The existing isolated UI self-test checks the actual SDK layout without opening a dialog.
     internal static void CheckNativeLayout()
     {
@@ -18,7 +20,8 @@ internal static class DesktopFilePicker
             throw new InvalidOperationException("Unexpected OPENFILENAMEW size or output-buffer offset.");
     }
 
-    private static string? Pick(IntPtr owner, string filter, bool save, string initialName)
+    private static string? Pick(IntPtr owner, string filter, bool save, string initialName,
+        string? defaultExtension = null, bool promptOverwrite = true)
     {
         // OPENFILENAMEW requires a caller-owned, writable WCHAR buffer, not a
         // managed StringBuilder embedded in the native structure. Keep both the
@@ -37,8 +40,11 @@ internal static class DesktopFilePicker
                     Size = Marshal.SizeOf<OpenFileName>(), Owner = owner, Filter = filterPin.AddrOfPinnedObject(), FilterIndex = 1,
                     File = filePin.AddrOfPinnedObject(), MaxFile = file.Length,
                     // Explorer, path must exist, leave current directory alone, no Recent list entry.
-                    Flags = 0x00080000 | 0x00000800 | 0x00000008 | 0x02000000 | (save ? 0x2 : 0x1000),
-                    DefaultExtension = save ? "zip" : null,
+                    // For the new-only report picker, OFN_NOTESTFILECREATE prevents the dialog
+                    // from creating the selected destination before our verified commit.
+                    Flags = 0x00080000 | 0x00000800 | 0x00000008 | 0x02000000 |
+                        (save ? (promptOverwrite ? 0x2 : 0x00010000) : 0x1000),
+                    DefaultExtension = defaultExtension,
                 };
                 if (!(save ? GetSaveFileNameW(ref data) : GetOpenFileNameW(ref data)))
                 {

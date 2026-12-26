@@ -19,7 +19,8 @@ internal sealed class WeaveAppModel : IAsyncDisposable
     private BrokerClient? _broker;
     private RuntimeSession? _runtimeSession;
     private volatile bool _runtimeCleanupPending;
-    public ConnectionEndpoint? ActiveConnection { get; private set; }
+    private volatile ConnectionEndpoint? _activeConnection;
+    public ConnectionEndpoint? ActiveConnection { get => _activeConnection; private set => _activeConnection = value; }
     private volatile ConnectionHealthState _health;
     public ConnectionHealthState Health { get => _health; private set => _health = value; }
     private readonly SemaphoreSlim _connectionGate = new(1, 1);

@@ -717,6 +717,7 @@ public sealed partial class MainWindow : Window
             _diagnosticsCancellation = cancellation;
             UpdateProbeControls();
             var revision = _model.NetworkRevision;
+            _diagnosticEvidenceIdentity = new DiagnosticEvidenceIdentity(bundle, revision);
             var rows = new DiagnosticResultList();
             DiagnosticResults.ItemsSource = rows;
             _diagnosticsHistorical = false;
@@ -858,8 +859,8 @@ public sealed partial class MainWindow : Window
         _minSize?.Dispose();
         _lifetime.Cancel();
         StopSampling();
-        try { await Task.WhenAll(StopShareAsync(), _model.DisposeAsync().AsTask(), _subscriptionExport ?? Task.CompletedTask); }
-        catch (Exception) { /* Encrypted system-proxy recovery record remains for the next launch. */ }
+        try { await Task.WhenAll(StopShareAsync(), _model.DisposeAsync().AsTask(), _subscriptionExport ?? Task.CompletedTask, _diagnosticSaveTask ?? Task.CompletedTask); }
+        catch (Exception) { /* On core cleanup failure the encrypted recovery record remains; canceled exports are also awaited. */ }
         finally
         {
             _lifetime.Dispose();

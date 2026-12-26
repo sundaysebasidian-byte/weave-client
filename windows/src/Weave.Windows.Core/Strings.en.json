@@ -555,5 +555,12 @@
   "导出未能确认完成。原文件的恢复副本保存在：{0}": "Export could not be confirmed. A verified copy of the previous file is at: {0}",
   "导出状态未能确认。请保留目标文件并检查恢复路径 {0} 和暂存路径 {1}。": "Export could not be confirmed. Keep the destination and check the recovery path {0} and staged path {1}.",
   "导出未完成；原文件已恢复。": "Export did not finish; the previous file was restored.",
-  "新备份已保存；未能删除旧副本：{0}": "The new backup was saved; the previous copy could not be removed: {0}"
+  "新备份已保存；未能删除旧副本：{0}": "The new backup was saved; the previous copy could not be removed: {0}",
+  "脱敏检测文本\u0000*.txt\u0000\u0000": "Redacted diagnostic text\u0000*.txt\u0000\u0000",
+  "此摘要固定在预览时刻，包括检测状态与时间，不含 IP、订阅或节点信息。网络或节点变化后，请重新检测并打开新摘要。复制后，其他应用可能读取剪贴板。": "This report is frozen at preview time. It contains test status and timing, not IP addresses, subscriptions or nodes. If the connection changes, run a new test and open a new report. Other apps may read the clipboard after copying.",
+  "保存文本": "Save text",
+  "已保存脱敏摘要": "Redacted summary saved",
+  "无法保存摘要，请选择新的 TXT 文件名。已有文件不会被覆盖；保存失败时可能保留临时文件。": "Could not save the report. Choose a new TXT filename. Existing files will not be replaced; a temporary file may remain if saving failed.",
+  "无法打开脱敏摘要，请重试": "Could not open the redacted summary. Please try again.",
+  "这是历史结果。当前连接已变化，或无法确认仍是同一次连接。": "This is a historical result. The connection changed, or we cannot confirm it is still the same session."
 }
