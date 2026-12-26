@@ -1,0 +1,138 @@
+{
+  "base": "1c141ec1b3ff07cf0fdcced7b244f8ea050dad4e",
+  "tree": "edaed74b9185e56996643a9c840895e637644157",
+  "windowsSourceTree": "1cd733c7a9ee80f5c3a9b6a6881ad8358f654e07",
+  "geodataTree": "0c774b99cbbb27e05bdfeee872c96c0b0e0cd132",
+  "workflowBlob": "b4d909ce39054bbd2704846706f91007819dd839",
+  "serviceProbeBlob": "61532cb370d3e60e21852170ea6077c292edd63d",
+  "priorCoreTrxSHA256": "991d3e4ffd221887b83a8d350ab77989e3b87f5b5769985c3b1d4b756d73772c",
+  "overlays": {
+    "traffic": {
+      "patch": "traffic-overlay.patch",
+      "pins": [
+        {
+          "path": "windows/src/Weave.Windows/MainWindow.xaml.cs",
+          "oldSHA256": "4ec52f55b0f32932252528c0206f5a7143069d66702c3cd267e4c58c42c9cf3b",
+          "oldBytes": 52340,
+          "newSHA256": "58b67dd364e38812e46f2ea7c2e242650aa1a67be4e5a33ee929410463e85682",
+          "newBytes": 52958
+        },
+        {
+          "path": "windows/src/Weave.Windows/WeaveAppModel.cs",
+          "oldSHA256": "140c8f9f7fa059952eec32756a747927a8ac20eb944cc6c78cb96985551ed662",
+          "oldBytes": 32727,
+          "newSHA256": "6ed4a1cfe44be6645123764e6eba97e3dc77c1b46c547376fd16807167dd408e",
+          "newBytes": 34003
+        },
+        {
+          "path": "windows/src/Weave.Windows/TrafficUiQa.cs",
+          "oldSHA256": null,
+          "oldBytes": null,
+          "newSHA256": "299b1c152d70cfb0e0d2ebe9c562ce08bebf9c758f01a319e0d60245bd12b4ae",
+          "newBytes": 30208
+        },
+        {
+          "path": "windows/src/Weave.Windows/MainWindow.Dashboard.cs",
+          "oldSHA256": "d71244399d9a8e02bbaaa18e31063344034c2be69f9f2957b1319cfb6fb3e521",
+          "oldBytes": 55318,
+          "newSHA256": "8a1e93278a691c0bd84bcaa4e6fb237b65d67f1ff9e14bf22aa708091763f0c4",
+          "newBytes": 55436
+        }
+      ]
+    },
+    "typed": {
+      "patch": "typed-overlay.patch",
+      "pins": [
+        {
+          "path": "windows/src/Weave.Windows/WeaveAppModel.cs",
+          "oldSHA256": "140c8f9f7fa059952eec32756a747927a8ac20eb944cc6c78cb96985551ed662",
+          "oldBytes": 32727,
+          "newSHA256": "65620447f6eedda52d8077ff3772762ec5fa5cc28c5750d2525e714e756bb885",
+          "newBytes": 34677
+        },
+        {
+          "path": "windows/src/Weave.Windows/MainWindow.xaml.cs",
+          "oldSHA256": "4ec52f55b0f32932252528c0206f5a7143069d66702c3cd267e4c58c42c9cf3b",
+          "oldBytes": 52340,
+          "newSHA256": "b1da348ac5e7dcc0fc7bca2ddb5994d8f22319294453f7e078719e4e36e87fa9",
+          "newBytes": 53319
+        },
+        {
+          "path": "windows/src/Weave.Windows/MainWindow.Subscriptions.cs",
+          "oldSHA256": "6015c4a3cd46abd629a7f0e361783e890c570c9b08cd00ec00db4dc1a69df2d8",
+          "oldBytes": 6020,
+          "newSHA256": "eff8a2542d7eb2fc79ebf622b65ce93c091cf702149d6758c80754859c7351fe",
+          "newBytes": 6627
+        },
+        {
+          "path": "windows/src/Weave.Windows/TypedRefreshUiQa.cs",
+          "oldSHA256": null,
+          "oldBytes": null,
+          "newSHA256": "f9cdf4937b495e43dfa3e5f910dd1a4f412ac9a7286fd73b6957a58862fac525",
+          "newBytes": 29835
+        },
+        {
+          "path": "windows/src/Weave.Windows/App.xaml.cs",
+          "oldSHA256": "a1a793697609bde23291d477c9b7b782cb40713b3d4b91c26d1986fd40191a23",
+          "oldBytes": 2441,
+          "newSHA256": "2a50119c2b00f312d2ea47585febc3e3b44792696ccfd16e8f73db5b466a056d",
+          "newBytes": 2658
+        },
+        {
+          "path": "windows/src/Weave.Windows/MainWindow.xaml",
+          "oldSHA256": "bfb809fbfd6274e97769604ac2396486567c0dff3862ceff12d1fd2f885c6ad0",
+          "oldBytes": 91308,
+          "newSHA256": "a61c2a923f2eafb1a8e5e45e789f5cc94e44de837dbce20ca71a8a024038992b",
+          "newBytes": 91366
+        }
+      ]
+    }
+  },
+  "files": {
+    "Test-TypedRefreshUiCase.ps1": {
+      "sha256": "40d1b5f34fcf69ece7f1585fd88b54a91c935275b52660dbb5f5c9d796d20f04",
+      "bytes": 67675
+    },
+    "aggregate-native-raw.py": {
+      "sha256": "b4326a50c48cd7b1836358ed8b95dadca1768f63d8bf8bd12fe97c5a0b62bf6f",
+      "bytes": 90510
+    },
+    "typed-overlay.patch": {
+      "sha256": "02a290ef7e92c641bc7d54c3a1155eb7b438e0ced7bbf4d6ba657f8bca36e813",
+      "bytes": 43117
+    },
+    "Test-TrafficUiCase.ps1": {
+      "sha256": "8f174ee234ed61abde11ce335f1e31b965c82706e3059da7522ac0746f56ca6c",
+      "bytes": 43152
+    },
+    "expected-core-796.json": {
+      "sha256": "7895a8db43e28633df938cbba7b729d95d39cae44a47b9929be10614fc3bfe9f",
+      "bytes": 154700
+    },
+    "traffic-overlay.patch": {
+      "sha256": "0a89ebc681d51a6c2e5cac929ae54ee11a24c3633ba1815e617ab6118b9d644b",
+      "bytes": 38246
+    },
+    "HistoricalTrafficDriverV3.txt": {
+      "sha256": "626d3f3cb91027170217f3f9b09891ee6228d44de73e7fa2260c8410528463bc",
+      "bytes": 33110
+    },
+    "Invoke-NativeBatch273Preflight.ps1": {
+      "sha256": "125fda540d76bae0cb2ed7fdff4040ae6cfd4e30c6f3933c1dcc0659eaa37a61",
+      "bytes": 18287
+    }
+  },
+  "conditionalCoreCount": 798,
+  "newCoreFacts": [
+    "Weave.Windows.Core.Tests.TelemetryTests.SessionTotalsScaleByBinaryUnitWithoutOversizedValues",
+    "Weave.Windows.Core.Tests.TelemetryTests.SessionTotalTooltipRetainsExactCounterBytes"
+  ],
+  "pushRef": "refs/heads/windows/qa-typed-traffic-1226-v5-license503",
+  "pushRepo": "sundaysebasidian-byte/weave-client",
+  "runAttemptRequired": 1,
+  "qaRecoveryBuildBlob": "75867631b86bf00432bc645a4ef1130a763dd965",
+  "qaRecoveryBuildSha256": "9dd4697d6fcdba220b300e749c0db8c1ade156c05f9556b5c0c7c37a1d35f371",
+  "qaRecoveryBuildBytes": 6650,
+  "licenseSha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+  "licenseBlob": "f288702d2fa16d3cdf0035b15a9fcbc552cd88e7"
+}
