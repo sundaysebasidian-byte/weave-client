@@ -40,6 +40,17 @@ jobs:
           python3 tools/test-android-test-code.py
           python3 tools/check-android-compose-locales.py --release
           ./gradlew testDebugUnitTest --no-daemon --no-configuration-cache
+      - name: Report Build 196 paired host-JVM benchmark measurements
+        if: ${{ github.event_name == 'pull_request' && github.head_ref == 'ux/android-daily-2026-12-26-b196' }}
+        run: python3 tools/read-android-b196-benchmarks.py app/build/test-results/testDebugUnitTest
+      - name: Preserve Build 196 raw benchmark XML
+        if: ${{ always() && github.event_name == 'pull_request' && github.head_ref == 'ux/android-daily-2026-12-26-b196' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Weave-Android-B196-benchmark-results
+          path: app/build/test-results/testDebugUnitTest/TEST-*Android196*BenchmarkTest.xml
+          if-no-files-found: warn
+          retention-days: 1
       # The pinned core's own parser judges the nodes that the unit tests converted.
       - name: Core compatibility
         working-directory: tools/core-compat

@@ -51,4 +51,39 @@ class TrafficHistoryRecoveryTest {
             assertEquals(30, archive.read(day).days.size)
         } finally { archive.configure(0, day) }
     }
+    @Test fun sameDayConsentChangeResetsLiveSamplingAndEnablesWithoutReopeningScreen() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val file = File.createTempFile("traffic-consent-fixture-", ".tmp", context.cacheDir)
+        val archive = TrafficArchive(file)
+        val day = TrafficArchive.today()
+        var clock = 100L
+        val traffic = ForegroundTraffic(archive, today = { day }, elapsed = { clock })
+        fun sample(bytes: Long) {
+            traffic.accept(CoreConnectionsSnapshot(listOf(CoreConnection("a", 10, "", "tcp",
+                "example.invalid", "Match", listOf("DIRECT"), bytes, 0,
+                "2026-02-01T00:00:00Z", true, "DIRECT")), bytes, 0))
+            clock += 100
+        }
+        try {
+            sample(100)
+            archive.configure(7, day)
+            sample(200)
+            sample(230)
+            traffic.finish()
+            assertEquals(TrafficCount(30, 0), archive.read(day).totals()[day])
+            sample(300)
+            sample(350)
+            archive.configure(0, day)
+            sample(500)
+            archive.configure(7, day)
+            sample(800)
+            sample(817)
+            traffic.finish()
+            assertEquals(TrafficCount(17, 0), archive.read(day).totals()[day])
+        } finally {
+            traffic.finish()
+            archive.configure(0, day)
+        }
+    }
+
 }

@@ -70,7 +70,9 @@ internal fun RecordHistogram(bins: List<TimeBin?>, scroll: (Int) -> Unit) {
                 detectTapGestures { tap -> jump((tap.x - inset) / (size.width - 2 * inset).coerceAtLeast(1f)) }
             }) {
             val inset = RecordChartInset.toPx()
-            val slot = (size.width - 2 * inset) / bins.size
+            val available = size.width - 2 * inset
+            if (available <= 0f || size.height <= 2 * inset || peak <= 0) return@Canvas
+            val slot = available / bins.size
             val width = minOf(slot * 0.66f, 8.dp.toPx())
             val bottom = size.height - inset
             val radius = CornerRadius(width / 2)

@@ -1,6 +1,7 @@
 package io.weave.client.core.diagnostics
 
 import androidx.compose.runtime.Immutable
+import io.weave.client.routing.LocalRouteRuleValidator
 import org.json.JSONObject
 
 @Immutable
@@ -40,6 +41,7 @@ internal data class ConnectionDiagnosis(
     val verdict: Verdict
         get() = when {
             exit == Exit.REJECT -> Verdict.RULE
+            target.state == DiagnosisStep.State.SKIPPED -> Verdict.UNVERIFIED
             !target.failed -> if (verified) Verdict.OK else Verdict.UNVERIFIED
             // The local network is blamed only when nothing at all got through it.
             !localValidated && (exit == Exit.DIRECT || node.failed) -> Verdict.LOCAL
@@ -72,7 +74,6 @@ internal data class ConnectionDiagnosis(
 internal data class DiagnosisTarget(val host: String, val port: Int) {
     companion object {
         private val NAME = Regex("[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*\\.?")
-        private val V6 = Regex("[0-9A-Fa-f:.]{2,45}")
 
         /** Accepts a name, an address, host:port or a pasted link. Path and query are dropped here. */
         fun parse(input: String): DiagnosisTarget? {
@@ -94,6 +95,7 @@ internal data class DiagnosisTarget(val host: String, val port: Int) {
                 val end = text.indexOf(']')
                 if (end < 0) return null
                 host = text.substring(1, end)
+                if (':' !in host) return null
                 val rest = text.substring(end + 1)
                 if (rest.isNotEmpty()) explicit = if (rest.startsWith(':')) rest.drop(1) else return null
             } else if (text.count { it == ':' } == 1) {
@@ -102,7 +104,7 @@ internal data class DiagnosisTarget(val host: String, val port: Int) {
             }
             if (explicit != null) port = explicit.toIntOrNull()?.takeIf { it in 1..65535 } ?: return null
             if (':' in host) {
-                if (!V6.matches(host)) return null
+                if (LocalRouteRuleValidator.parseIpv6Address(host) == null) return null
             } else {
                 host = try {
                     java.net.IDN.toASCII(host)

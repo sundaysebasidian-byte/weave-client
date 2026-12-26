@@ -39,9 +39,11 @@ internal fun mergeLocalRules(
 
 internal fun contentDigest(entries: Map<String, String>): String {
     val digest = MessageDigest.getInstance("SHA-256")
+    val length = ByteBuffer.allocate(4)
     fun add(value: String) {
         val bytes = value.toByteArray()
-        digest.update(ByteBuffer.allocate(4).putInt(bytes.size).array())
+        length.putInt(0, bytes.size)
+        digest.update(length.array())
         digest.update(bytes)
     }
     entries.toSortedMap().forEach { (name, value) ->

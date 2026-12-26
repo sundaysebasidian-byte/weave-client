@@ -52,14 +52,20 @@ internal data class NodeFilter(
         when (order) {
             NodeOrder.DEFAULT -> Unit
             NodeOrder.NAME -> rows.sortWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.alias ?: it.name })
-            else -> rows.sortWith(compareBy(nullsLast<Int>()) { node ->
-                val sample = health[node.name]
-                when (order) {
-                    NodeOrder.LATENCY -> sample?.latencyMs
-                    NodeOrder.JITTER -> sample?.jitterMs
-                    NodeOrder.P95 -> sample?.p95LatencyMs
-                }
-            })
+            else -> {
+                val keyed = rows.mapIndexed { index, node ->
+                    if (index % 128 == 0) check()
+                    val sample = health[node.name]
+                    node to when (order) {
+                        NodeOrder.LATENCY -> sample?.latencyMs
+                        NodeOrder.JITTER -> sample?.jitterMs
+                        NodeOrder.P95 -> sample?.p95LatencyMs
+                        else -> null
+                    }
+                }.sortedWith(compareBy(nullsLast<Int>()) { it.second })
+                check()
+                return keyed.map { it.first }
+            }
         }
         return rows
     }

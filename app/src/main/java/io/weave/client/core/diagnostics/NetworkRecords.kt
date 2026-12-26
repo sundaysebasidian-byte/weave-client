@@ -72,7 +72,13 @@ internal data class NetworkRecord(
      * The apps that later connected to the same name are the closest thing that can be observed.
      */
     val uidsByHost: Map<String, List<Int>> by lazy(LazyThreadSafetyMode.PUBLICATION) {
-        requests.filter { it.uid > 0 }.groupBy({ it.host.lowercase() }, { it.uid }).mapValues { it.value.distinct() }
+        val byHost = LinkedHashMap<String, LinkedHashSet<Int>>()
+        for (row in requests) {
+            if (row.uid > 0 && row.host.isNotBlank()) {
+                byHost.getOrPut(row.host.lowercase()) { LinkedHashSet() }.add(row.uid)
+            }
+        }
+        byHost.mapValues { it.value.toList() }
     }
 
     companion object {

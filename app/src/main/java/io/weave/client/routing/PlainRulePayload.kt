@@ -14,7 +14,7 @@ internal object PlainRulePayload {
     fun read(body: String): List<String>? {
         var header = false
         var indent = -1
-        val items = ArrayList<String>(if (body.length < 64) 4 else body.length / 24)
+        val items = ArrayList<String>(if (body.length < 64) 4 else minOf(MAX_ITEMS, body.length / 24))
         var lineStart = 0
         while (lineStart < body.length) {
             val newline = body.indexOf('\n', lineStart).let { if (it < 0) body.length else it }

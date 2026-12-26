@@ -17,7 +17,7 @@ enum class ExitSignal {
 }
 
 internal fun exitSignal(rows: List<NodeFailure>, name: String, now: Long): ExitSignal {
-    val row = rows.firstOrNull { it.name == name && it.failed > 0 } ?: return ExitSignal.FINE
+    val row = rows.firstOrNull { it.name == name && it.unanswered() } ?: return ExitSignal.FINE
     // When direct connections fail as well, the phone's network is to blame.
     if (!row.silent(now)) return ExitSignal.UNANSWERED
     return if (rows.directUnavailable(now)) ExitSignal.NETWORK_DOWN else ExitSignal.SILENT
@@ -25,13 +25,19 @@ internal fun exitSignal(rows: List<NodeFailure>, name: String, now: Long): ExitS
 
 internal fun sustainedFailure(rows: List<NodeFailure>, name: String, now: Long): Boolean {
     if (exitSignal(rows, name, now) != ExitSignal.SILENT) return false
-    return rows.any { it.name == name && it.failed >= NodeAlertPolicy.MIN_FAILED &&
-        it.hosts >= NodeAlertPolicy.MIN_HOSTS && it.lastAt - it.firstAt >= NodeAlertPolicy.MIN_SPAN_MS &&
-        now - it.lastAt in 0..NodeAlertPolicy.RECENT_MS && it.answeredAt <= it.firstAt }
+    return rows.any { it.name == name && it.sustained(now) }
 }
 
+private fun NodeFailure.unanswered() = failed > 0 && (answeredAt <= 0 || answeredAt < lastAt)
+
+private fun NodeFailure.recent(now: Long) = firstAt >= 0 && lastAt >= firstAt && lastAt <= now &&
+    now - lastAt <= NodeAlertPolicy.RECENT_MS
+
 private fun NodeFailure.silent(now: Long) =
-    failed >= 3 && hosts >= 2 && now - lastAt in 0..NodeAlertPolicy.RECENT_MS
+    unanswered() && failed >= 3 && hosts >= 2 && recent(now)
+
+private fun NodeFailure.sustained(now: Long) = silent(now) && failed >= NodeAlertPolicy.MIN_FAILED &&
+    hosts >= NodeAlertPolicy.MIN_HOSTS && lastAt - firstAt >= NodeAlertPolicy.MIN_SPAN_MS && answeredAt <= firstAt
 
 private fun List<NodeFailure>.directUnavailable(now: Long) = any { it.name == "DIRECT" && it.silent(now) }
 
@@ -47,15 +53,15 @@ internal class NodeAlertPolicy {
     private var lastSent = 0L
 
     fun decide(rows: List<NodeFailure>, now: Long): Decision {
-        val recovered = shown - rows.mapTo(hashSetOf()) { it.name }
+        val recovered = if (shown.isEmpty()) emptySet() else shown - rows.asSequence()
+            .filter { it.name in shown && it.unanswered() }.map { it.name }.toSet()
         shown -= recovered
         sentAt.values.removeAll { now - it >= PER_NODE_MS || it > now }
         if (lastSent > now) lastSent = 0
         val networkDown = rows.directUnavailable(now)
         if (networkDown || now - lastSent < BETWEEN_MS) return Decision(null, recovered)
         val alert = rows.firstOrNull {
-            it.name !in BUILT_IN && it.name !in sentAt && it.failed >= MIN_FAILED && it.hosts >= MIN_HOSTS &&
-                it.lastAt - it.firstAt >= MIN_SPAN_MS && now - it.lastAt <= RECENT_MS
+            it.name !in BUILT_IN && it.name !in sentAt && it.sustained(now)
         }
         if (alert != null) {
             sentAt[alert.name] = now
