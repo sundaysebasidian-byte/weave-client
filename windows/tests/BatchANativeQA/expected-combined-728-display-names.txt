@@ -1,0 +1,728 @@
+Weave.Windows.Core.Tests.ActiveAppTrafficTests.AppFilterOnlyMatchesTheDisplayedName(name: "studio.exe", query: " Studio ", match: True)
+Weave.Windows.Core.Tests.ActiveAppTrafficTests.AppFilterOnlyMatchesTheDisplayedName(name: "studio.exe", query: "", match: True)
+Weave.Windows.Core.Tests.ActiveAppTrafficTests.AppFilterOnlyMatchesTheDisplayedName(name: "studio.exe", query: "DIRECT", match: False)
+Weave.Windows.Core.Tests.ActiveAppTrafficTests.AppFilterOnlyMatchesTheDisplayedName(name: "程序.exe", query: "程序", match: True)
+Weave.Windows.Core.Tests.ActiveAppTrafficTests.AppFilterOnlyMatchesTheDisplayedName(name: null, query: ".exe", match: False)
+Weave.Windows.Core.Tests.ActiveAppTrafficTests.AppFilterOnlyMatchesTheDisplayedName(name: null, query: "unIDENTified", match: True)
+Weave.Windows.Core.Tests.ActiveAppTrafficTests.CapsCoverageAtVisibleRowsAndDoesNotAllocateVanishedUsage
+Weave.Windows.Core.Tests.ActiveAppTrafficTests.MalformedOrContradictoryServiceReportsAreRejected
+Weave.Windows.Core.Tests.ActiveAppTrafficTests.ObservedTotalsStayExactAboveInt64AndAbsentFlowsAreNotBackfilled
+Weave.Windows.Core.Tests.ActiveAppTrafficTests.OnlySafeBasenamesCrossInspectionBoundary(value: " app.exe", valid: False)
+Weave.Windows.Core.Tests.ActiveAppTrafficTests.OnlySafeBasenamesCrossInspectionBoundary(value: ".exe", valid: False)
+Weave.Windows.Core.Tests.ActiveAppTrafficTests.OnlySafeBasenamesCrossInspectionBoundary(value: "C:\\Users\\private.exe", valid: False)
+Weave.Windows.Core.Tests.ActiveAppTrafficTests.OnlySafeBasenamesCrossInspectionBoundary(value: "edge.exe", valid: True)
+Weave.Windows.Core.Tests.ActiveAppTrafficTests.OnlySafeBasenamesCrossInspectionBoundary(value: "evil‮txt.exe", valid: False)
+Weave.Windows.Core.Tests.ActiveAppTrafficTests.OnlySafeBasenamesCrossInspectionBoundary(value: "site?token=private.exe", valid: False)
+Weave.Windows.Core.Tests.ActiveAppTrafficTests.OnlySafeBasenamesCrossInspectionBoundary(value: "weird/path.exe", valid: False)
+Weave.Windows.Core.Tests.ActiveAppTrafficTests.OnlySafeBasenamesCrossInspectionBoundary(value: "工具 (64-bit).exe", valid: True)
+Weave.Windows.Core.Tests.ActiveAppTrafficTests.OnlySafeBasenamesCrossInspectionBoundary(value: null, valid: False)
+Weave.Windows.Core.Tests.ActiveAppTrafficTests.RealLeafNotGroupNameDecidesClassificationAndSamplesNeverAccumulate
+Weave.Windows.Core.Tests.AdaptiveChartTests.TooltipAgeAndValuesSurviveWraparoundAndPollFrequencyChanges
+Weave.Windows.Core.Tests.AppearanceTests.EveryPaletteIsComplete
+Weave.Windows.Core.Tests.AppearanceTests.PreviousPaletteIndexKeepsItsBrightness
+Weave.Windows.Core.Tests.AppearanceTests.SettingRoundTrips
+Weave.Windows.Core.Tests.AppearanceTests.SystemModeFollowsWindows
+Weave.Windows.Core.Tests.AppearanceTests.TextAndFilledButtonsMeetContrast
+Weave.Windows.Core.Tests.AppearanceTests.UnreadableTextFallsBackToDefault(text: "")
+Weave.Windows.Core.Tests.AppearanceTests.UnreadableTextFallsBackToDefault(text: "-3")
+Weave.Windows.Core.Tests.AppearanceTests.UnreadableTextFallsBackToDefault(text: "42")
+Weave.Windows.Core.Tests.AppearanceTests.UnreadableTextFallsBackToDefault(text: "garbage")
+Weave.Windows.Core.Tests.AppearanceTests.UnreadableTextFallsBackToDefault(text: "v2:1")
+Weave.Windows.Core.Tests.AppearanceTests.UnreadableTextFallsBackToDefault(text: "v2:1:sepia")
+Weave.Windows.Core.Tests.AppearanceTests.UnreadableTextFallsBackToDefault(text: "v2:99:light")
+Weave.Windows.Core.Tests.AppearanceTests.UnreadableTextFallsBackToDefault(text: null)
+Weave.Windows.Core.Tests.ArchiveLibraryPublicationTests.AuxiliaryRefreshFaultPreservesCommittedCountAndModelUsability
+Weave.Windows.Core.Tests.ArchiveLibraryPublicationTests.CancellationAfterAcknowledgedCommitDoesNotSuppressPublication
+Weave.Windows.Core.Tests.ArchiveLibraryPublicationTests.InFlightCommitBlocksSelectorUseAndAnotherCommitUntilPublicationFinishes
+Weave.Windows.Core.Tests.ArchiveLibraryPublicationTests.ObserverFailureAfterDurableCommitCannotHideCountOrAllowStaleMutations(failAt: 1)
+Weave.Windows.Core.Tests.ArchiveLibraryPublicationTests.ObserverFailureAfterDurableCommitCannotHideCountOrAllowStaleMutations(failAt: 2)
+Weave.Windows.Core.Tests.ArchiveLibraryPublicationTests.PrecommitCancellationAndIoFailureRemainErrorsWithoutLatchingView
+Weave.Windows.Core.Tests.ArchiveLibraryPublicationTests.SuccessfulPublicationReturnsDurableCountAndAllowsNextOperation
+Weave.Windows.Core.Tests.AtomicFileTests.FailedReplacementRemovesOnlyItsStagingFile
+Weave.Windows.Core.Tests.AtomicFileTests.ReplaceIsCompleteAndLeavesNoPendingFile
+Weave.Windows.Core.Tests.BrokerBoundaryTests.AStoredLocalKeyReferenceIsStillRejectedAtTheServiceBoundary
+Weave.Windows.Core.Tests.BrokerBoundaryTests.CancelledPartialFrameDoesNotWaitForTheFullWireDeadline
+Weave.Windows.Core.Tests.BrokerBoundaryTests.DirectModeCarriesNoSubscriptionMaterial
+Weave.Windows.Core.Tests.BrokerBoundaryTests.InvalidLengthIsRejectedWithoutWaitingForPayload(length: -1)
+Weave.Windows.Core.Tests.BrokerBoundaryTests.InvalidLengthIsRejectedWithoutWaitingForPayload(length: 0)
+Weave.Windows.Core.Tests.BrokerBoundaryTests.InvalidLengthIsRejectedWithoutWaitingForPayload(length: 41943041)
+Weave.Windows.Core.Tests.BrokerBoundaryTests.MalformedOrUnreferencedMetadataFailsBeforeRuntimeCreation
+Weave.Windows.Core.Tests.BrokerBoundaryTests.OversizeOutgoingFrameSendsNothing
+Weave.Windows.Core.Tests.BrokerBoundaryTests.ProfileAndReplyDoNotExposeUnneededSecretsOrFilesystemPaths
+Weave.Windows.Core.Tests.BrokerBoundaryTests.RawRulesCannotBypassStructuredRuleValidation(rules: "DOMAIN-SUFFIX,example.com,DIRECT\nRULE-SET,local-f"···)
+Weave.Windows.Core.Tests.BrokerBoundaryTests.RawRulesCannotBypassStructuredRuleValidation(rules: "DOMAIN-SUFFIX,example.com,missing-group")
+Weave.Windows.Core.Tests.BrokerBoundaryTests.ServiceDnsCannotSelectLocalFilesOrCallerInterfaces(dns: "file:///private/config")
+Weave.Windows.Core.Tests.BrokerBoundaryTests.ServiceDnsCannotSelectLocalFilesOrCallerInterfaces(dns: "https://example.com/dns-query#interface=Ethernet")
+Weave.Windows.Core.Tests.BrokerBoundaryTests.ServiceDnsCannotSelectLocalFilesOrCallerInterfaces(dns: "https://name:password@example.com/dns-query")
+Weave.Windows.Core.Tests.BrokerBoundaryTests.ServiceDnsCannotSelectLocalFilesOrCallerInterfaces(dns: "tls://example.com/file")
+Weave.Windows.Core.Tests.BrokerBoundaryTests.SlowPipeReaderReceivesStopBeforeTheInstanceIsReused
+Weave.Windows.Core.Tests.BrokerBoundaryTests.TruncatedFrameIsAnErrorButBoundaryEofIsClean
+Weave.Windows.Core.Tests.BrokerBoundaryTests.UnknownCommandsFieldsDuplicateKeysAndMissingParametersAreRejected(json: "{\"operation\":\"reload\",\"id\":1,\"path\":\"conf"···)
+Weave.Windows.Core.Tests.BrokerBoundaryTests.UnknownCommandsFieldsDuplicateKeysAndMissingParametersAreRejected(json: "{\"operation\":\"resolve\",\"id\":1}")
+Weave.Windows.Core.Tests.BrokerBoundaryTests.UnknownCommandsFieldsDuplicateKeysAndMissingParametersAreRejected(json: "{\"operation\":\"start\",\"id\":1,\"profile\":null"···)
+Weave.Windows.Core.Tests.BrokerBoundaryTests.UnknownCommandsFieldsDuplicateKeysAndMissingParametersAreRejected(json: "{\"operation\":\"start\",\"id\":1,\"profile\":{\"g"···)
+Weave.Windows.Core.Tests.BrokerBoundaryTests.UnknownCommandsFieldsDuplicateKeysAndMissingParametersAreRejected(json: "{\"operation\":\"status\",\"id\":1,\"id\":2}")
+Weave.Windows.Core.Tests.BrokerBoundaryTests.UnknownCommandsFieldsDuplicateKeysAndMissingParametersAreRejected(json: "{\"operation\":\"stop\",\"id\":1,\"executable\":\""···)
+Weave.Windows.Core.Tests.BrokerBoundaryTests.UnsupportedVersionAndMalformedUtf8AreRejected
+Weave.Windows.Core.Tests.BrokerBoundaryTests.WindowsPipeAuthenticatesOsIdentityAndRejectsUnexpectedExecutable
+Weave.Windows.Core.Tests.BrokerClientTests.AppViewRequiresExplicitRequestAndCompatibleService(offered: False, requested: False)
+Weave.Windows.Core.Tests.BrokerClientTests.AppViewRequiresExplicitRequestAndCompatibleService(offered: False, requested: True)
+Weave.Windows.Core.Tests.BrokerClientTests.AppViewRequiresExplicitRequestAndCompatibleService(offered: True, requested: False)
+Weave.Windows.Core.Tests.BrokerClientTests.AppViewRequiresExplicitRequestAndCompatibleService(offered: True, requested: True)
+Weave.Windows.Core.Tests.BrokerClientTests.CancelledProbeIsDrainedWithoutDisconnectingOtherRequests
+Weave.Windows.Core.Tests.BrokerClientTests.CancelledRequestsStillExpireAndReleaseTheLease
+Weave.Windows.Core.Tests.BrokerClientTests.CancellingStartRevokesTheConnectionInsteadOfLeavingTheCoreStarting
+Weave.Windows.Core.Tests.BrokerClientTests.CompatibleServiceReceivesOnlyTypedListAndSingleIdOperations
+Weave.Windows.Core.Tests.BrokerClientTests.ConcurrentRepliesAreMatchedByIdAndQueryFailuresDoNotCloseTheLease
+Weave.Windows.Core.Tests.BrokerClientTests.MalformedConnectionLabelsAreInvalidEvenBeforeSerializing(host: "example.com", network: "FTP", rule: "Match")
+Weave.Windows.Core.Tests.BrokerClientTests.MalformedConnectionLabelsAreInvalidEvenBeforeSerializing(host: "example.com", network: "TCP", rule: null)
+Weave.Windows.Core.Tests.BrokerClientTests.MalformedConnectionLabelsAreInvalidEvenBeforeSerializing(host: "example.com", network: null, rule: "Match")
+Weave.Windows.Core.Tests.BrokerClientTests.MalformedConnectionLabelsAreInvalidEvenBeforeSerializing(host: null, network: "TCP", rule: "Match")
+Weave.Windows.Core.Tests.BrokerClientTests.MalformedDnsResponseClosesConnectionWithoutReturningPartialAddresses
+Weave.Windows.Core.Tests.BrokerClientTests.NewServiceNegotiatesBothZeroAndNonzeroEngineCounters
+Weave.Windows.Core.Tests.BrokerClientTests.OlderServiceDeclinesInspectionWithoutLosingItsExistingTunnel
+Weave.Windows.Core.Tests.BrokerClientTests.RowCounterQualityRequiresCapabilityAndAbsenceForLegacy(offered: False, responseMask: False, valid: True)
+Weave.Windows.Core.Tests.BrokerClientTests.RowCounterQualityRequiresCapabilityAndAbsenceForLegacy(offered: False, responseMask: True, valid: False)
+Weave.Windows.Core.Tests.BrokerClientTests.RowCounterQualityRequiresCapabilityAndAbsenceForLegacy(offered: True, responseMask: False, valid: False)
+Weave.Windows.Core.Tests.BrokerClientTests.RowCounterQualityRequiresCapabilityAndAbsenceForLegacy(offered: True, responseMask: True, valid: True)
+Weave.Windows.Core.Tests.BrokerClientTests.StopHasAReservedSlotAndConcurrentStopsWaitForTheSameAcknowledgement
+Weave.Windows.Core.Tests.BrokerClientTests.SuccessfulStartBecomesNotReadyWhenTheServiceExitsWhileIdle
+Weave.Windows.Core.Tests.BrokerClientTests.UnknownResponseOrPeerEofFailsPendingWorkAndNotifiesExactlyOnce(eof: False)
+Weave.Windows.Core.Tests.BrokerClientTests.UnknownResponseOrPeerEofFailsPendingWorkAndNotifiesExactlyOnce(eof: True)
+Weave.Windows.Core.Tests.BrokerInstallationTests.AncestorsMayAllowCreatingSiblingsButNeverReplacingExistingChildren
+Weave.Windows.Core.Tests.BrokerInstallationTests.ChosenLocationsMustBeDedicatedLocalWeaveFolders
+Weave.Windows.Core.Tests.BrokerInstallationTests.NullDaclAndPerUserInstallationsAreRejected
+Weave.Windows.Core.Tests.BrokerInstallationTests.OrdinaryUsersMayReadInstalledBinariesButCannotReadPrivateSessions
+Weave.Windows.Core.Tests.BrokerInstallationTests.UserWritableOrUserOwnedInstallationIsRejected
+Weave.Windows.Core.Tests.BrokerInstallationTests.VolumeRootsMayGrantDeleteButNothingElseThatReplacesChildren
+Weave.Windows.Core.Tests.BrokerSessionTests.ProcessStopCancelsInFlightValidationAndConcurrentStops(concurrentStops: True)
+Weave.Windows.Core.Tests.BrokerSessionTests.RevokingConnectionDuringValidationStopsOnlyItsChildAndCleansItsSession(explicitStop: False)
+Weave.Windows.Core.Tests.BrokerSessionTests.RevokingConnectionDuringValidationStopsOnlyItsChildAndCleansItsSession(explicitStop: True)
+Weave.Windows.Core.Tests.BrokerSessionTests.SessionRejectsQueriesOutsideItsOwnedNodeSetAndInvalidRequestIds
+Weave.Windows.Core.Tests.BrokerSessionTests.StartupChildExitDoesNotAbortTheStartupErrorReply(failStartup: True)
+Weave.Windows.Core.Tests.BrokerSessionTests.StopReplyRemainsAvailableUntilClientClosesOrServiceStops(serviceStopping: False)
+Weave.Windows.Core.Tests.BrokerSessionTests.StopReplyRemainsAvailableUntilClientClosesOrServiceStops(serviceStopping: True)
+Weave.Windows.Core.Tests.BrokerSessionTests.UnconfirmedValidationExitRetainsTheLeaseAcrossStopRetries(failTermination: True)
+Weave.Windows.Core.Tests.ConnectionHealthEvidenceTests.DistinguishesExplicitProxyAndWindowsRouteWithoutDirectFallback(requiresTun: False, proxyCode: 204, windowsCode: 502, expected: Reachable, expectedWindowsClients: 0)
+Weave.Windows.Core.Tests.ConnectionHealthEvidenceTests.DistinguishesExplicitProxyAndWindowsRouteWithoutDirectFallback(requiresTun: False, proxyCode: 502, windowsCode: 204, expected: ProxyUnconfirmed, expectedWindowsClients: 0)
+Weave.Windows.Core.Tests.ConnectionHealthEvidenceTests.DistinguishesExplicitProxyAndWindowsRouteWithoutDirectFallback(requiresTun: True, proxyCode: 204, windowsCode: 200, expected: TunUnconfirmed, expectedWindowsClients: 1)
+Weave.Windows.Core.Tests.ConnectionHealthEvidenceTests.DistinguishesExplicitProxyAndWindowsRouteWithoutDirectFallback(requiresTun: True, proxyCode: 204, windowsCode: 204, expected: Reachable, expectedWindowsClients: 1)
+Weave.Windows.Core.Tests.ConnectionHealthEvidenceTests.DistinguishesExplicitProxyAndWindowsRouteWithoutDirectFallback(requiresTun: True, proxyCode: 204, windowsCode: 302, expected: TunUnconfirmed, expectedWindowsClients: 1)
+Weave.Windows.Core.Tests.ConnectionHealthEvidenceTests.DistinguishesExplicitProxyAndWindowsRouteWithoutDirectFallback(requiresTun: True, proxyCode: 204, windowsCode: 502, expected: TunUnconfirmed, expectedWindowsClients: 1)
+Weave.Windows.Core.Tests.ConnectionHealthEvidenceTests.DistinguishesExplicitProxyAndWindowsRouteWithoutDirectFallback(requiresTun: True, proxyCode: 502, windowsCode: 204, expected: ProxyUnconfirmed, expectedWindowsClients: 0)
+Weave.Windows.Core.Tests.ConnectionInspectorTests.ClosedConnectionsStillHaveRealEngineByteTotals
+Weave.Windows.Core.Tests.ConnectionInspectorTests.CompatibleBrokerFramesRemainReadableByOlderClientsAndServices
+Weave.Windows.Core.Tests.ConnectionInspectorTests.ExpiredConnectionIsAnIdempotentCloseAndDoesNotStopCore
+Weave.Windows.Core.Tests.ConnectionInspectorTests.FailedRefreshInvalidatesDisplayedClosureTargets
+Weave.Windows.Core.Tests.ConnectionInspectorTests.ListingOmitsPrivateMetadataAndRestrictsActionsToThisSnapshot
+Weave.Windows.Core.Tests.ConnectionInspectorTests.MissingOrInvalidCountersDoNotInventZeroOrDiscardRows(raw: "{\"downloadTotal\":0}")
+Weave.Windows.Core.Tests.ConnectionInspectorTests.MissingOrInvalidCountersDoNotInventZeroOrDiscardRows(raw: "{\"downloadTotal\":12,\"uploadTotal\":-1}")
+Weave.Windows.Core.Tests.ConnectionInspectorTests.MissingOrInvalidCountersDoNotInventZeroOrDiscardRows(raw: "{\"downloadTotal\":2,\"uploadTotal\":9223372036854"···)
+Weave.Windows.Core.Tests.ConnectionInspectorTests.MissingOrInvalidCountersDoNotInventZeroOrDiscardRows(raw: "{\"downloadTotal\":\"2\",\"uploadTotal\":1}")
+Weave.Windows.Core.Tests.ConnectionInspectorTests.MissingOrInvalidCountersDoNotInventZeroOrDiscardRows(raw: "{}")
+Weave.Windows.Core.Tests.ConnectionInspectorTests.OneDisplayedTargetCanBeClosedOnlyOnceEvenWhenTheFirstRequestFails
+Weave.Windows.Core.Tests.ConnectionInspectorTests.SnapshotBoundsVisibleRowsAndNeverClosesHiddenSessions
+Weave.Windows.Core.Tests.ConnectionInspectorTests.V1EnvelopeOmitsUnnegotiatedTotalsBothWays
+Weave.Windows.Core.Tests.ConnectionSelectionEpochTests.AnyViewOrQueryExcursionInvalidatesPendingSelection(changes: 1)
+Weave.Windows.Core.Tests.ConnectionSelectionEpochTests.AnyViewOrQueryExcursionInvalidatesPendingSelection(changes: 2)
+Weave.Windows.Core.Tests.ConnectionSelectionEpochTests.AnyViewOrQueryExcursionInvalidatesPendingSelection(changes: 4)
+Weave.Windows.Core.Tests.ConnectionSelectionEpochTests.SameViewUneditedRefreshPreservesExactGuid
+Weave.Windows.Core.Tests.CoreReadinessTests.LoadedControllerCannotReportReadyUntilForwardingStarts(cancelWhileLoading: False)
+Weave.Windows.Core.Tests.CoreReadinessTests.LoadedControllerCannotReportReadyUntilForwardingStarts(cancelWhileLoading: True)
+Weave.Windows.Core.Tests.CoreReadinessTests.MixedPortMustSpeakConfiguredProxyProtocol(version: 4, method: 0, ready: False)
+Weave.Windows.Core.Tests.CoreReadinessTests.MixedPortMustSpeakConfiguredProxyProtocol(version: 5, method: 0, ready: True)
+Weave.Windows.Core.Tests.CoreReadinessTests.MixedPortMustSpeakConfiguredProxyProtocol(version: 5, method: 255, ready: False)
+Weave.Windows.Core.Tests.CoreReadinessTests.UnrelatedListenerCannotConfirmReadiness
+Weave.Windows.Core.Tests.CoreTests.BundledCoreAcceptsGeneratedConfiguration
+Weave.Windows.Core.Tests.CoreTests.ImporterKeepsOnlyProxyEntries
+Weave.Windows.Core.Tests.CoreTests.NodeNameRemovesDecorativePrefixButKeepsCoreName
+Weave.Windows.Core.Tests.CoreTests.ProcessRuleCompilerRejectsMissingNode
+Weave.Windows.Core.Tests.DataPathTests.FailedProxyResponsesNeverConfirmConnectivity(status: 204, expected: True)
+Weave.Windows.Core.Tests.DataPathTests.FailedProxyResponsesNeverConfirmConnectivity(status: 302, expected: False)
+Weave.Windows.Core.Tests.DataPathTests.FailedProxyResponsesNeverConfirmConnectivity(status: 403, expected: False)
+Weave.Windows.Core.Tests.DataPathTests.FailedProxyResponsesNeverConfirmConnectivity(status: 502, expected: False)
+Weave.Windows.Core.Tests.DataPathTests.FilteringCannotBlockNodeBootstrap(profile: AdBlock)
+Weave.Windows.Core.Tests.DataPathTests.FilteringCannotBlockNodeBootstrap(profile: Family)
+Weave.Windows.Core.Tests.DataPathTests.ImportedHttpNodeActuallyForwardsTrafficWithAuthentication(automatic: False, tun: False)
+Weave.Windows.Core.Tests.DataPathTests.ImportedHttpNodeActuallyForwardsTrafficWithAuthentication(automatic: False, tun: True)
+Weave.Windows.Core.Tests.DataPathTests.ImportedHttpNodeActuallyForwardsTrafficWithAuthentication(automatic: True, tun: False)
+Weave.Windows.Core.Tests.DataPathTests.RepeatedTunStartStopKeepsDataPathUsable
+Weave.Windows.Core.Tests.DiagnosticEvidenceIdentityTests.CompletedEvidenceFromExactCurrentSessionIsCurrent
+Weave.Windows.Core.Tests.DiagnosticEvidenceIdentityTests.EqualValuedReplacementAndDisconnectedSessionAreHistorical
+Weave.Windows.Core.Tests.DiagnosticEvidenceIdentityTests.LateRevisionBeforeQueuedUiStatusUpdateMakesFrozenReportHistorical
+Weave.Windows.Core.Tests.DiagnosticEvidenceIdentityTests.MissingIdentityAndStickyHistoryRemainConservativeButNoEvidenceIsNotHistorical
+Weave.Windows.Core.Tests.DiagnosticEvidenceIdentityTests.RevisionChangingInsideConnectionReadIsHistoricalEvenIfEndpointAndReadyMatch
+Weave.Windows.Core.Tests.DiagnosticResultListTests.OutOfOrderResultsKeepFixedSlotsAndIgnoreDuplicates
+Weave.Windows.Core.Tests.DiagnosticResultListTests.PendingSlotsNeverBecomeMeasuredOrExportedEvidence
+Weave.Windows.Core.Tests.DiagnosticResultListTests.RedirectDetailsPreserveStatusWithoutClaimingVerification
+Weave.Windows.Core.Tests.DiagnosticSafeSummaryTests.ExportNeverCopiesRawAddressesNamesOrErrors
+Weave.Windows.Core.Tests.DiagnosticSafeSummaryTests.FailureClassificationIsStructured
+Weave.Windows.Core.Tests.DiagnosticSafeSummaryTests.StatusFieldsAreBoundedAndRedirectIsNotVerified
+Weave.Windows.Core.Tests.DiagnosticSafeSummaryTests.TestCompletionDoesNotImplyOrRequireANetworkChange(historical: False, state: Completed)
+Weave.Windows.Core.Tests.DiagnosticSafeSummaryTests.TestCompletionDoesNotImplyOrRequireANetworkChange(historical: False, state: Incomplete)
+Weave.Windows.Core.Tests.DiagnosticSafeSummaryTests.TestCompletionDoesNotImplyOrRequireANetworkChange(historical: False, state: NotRun)
+Weave.Windows.Core.Tests.DiagnosticSafeSummaryTests.TestCompletionDoesNotImplyOrRequireANetworkChange(historical: False, state: Running)
+Weave.Windows.Core.Tests.DiagnosticSafeSummaryTests.TestCompletionDoesNotImplyOrRequireANetworkChange(historical: True, state: Completed)
+Weave.Windows.Core.Tests.DiagnosticSafeSummaryTests.TestCompletionDoesNotImplyOrRequireANetworkChange(historical: True, state: Incomplete)
+Weave.Windows.Core.Tests.DiagnosticSummarySnapshotTests.CancellationAtVerifiedPrecommitBoundaryLeavesNoDestination
+Weave.Windows.Core.Tests.DiagnosticSummarySnapshotTests.CancellationBeforeWritingAndInvalidFilenameLeaveNoFiles
+Weave.Windows.Core.Tests.DiagnosticSummarySnapshotTests.CompletedSnapshotCarriesActualAndPreviewTimeInUtcAndNeverRawValues
+Weave.Windows.Core.Tests.DiagnosticSummarySnapshotTests.ExistingDestinationIsNeverReplaced
+Weave.Windows.Core.Tests.DiagnosticSummarySnapshotTests.ExistingDirectoryCannotBecomeAReport
+Weave.Windows.Core.Tests.DiagnosticSummarySnapshotTests.LockedExistingDestinationIsNeverReplaced
+Weave.Windows.Core.Tests.DiagnosticSummarySnapshotTests.MissingCompletionClockIsNotInvented
+Weave.Windows.Core.Tests.DiagnosticSummarySnapshotTests.MissingParentIsNotCreated
+Weave.Windows.Core.Tests.DiagnosticSummarySnapshotTests.PreviewAndSavedBytesRemainExactlyTheSameAfterRowsAndConnectionChange
+Weave.Windows.Core.Tests.DiagnosticSummarySnapshotTests.TargetAppearingAfterStageVerificationIsNotReplaced
+Weave.Windows.Core.Tests.DiagnosticSummarySnapshotTests.UnfinishedCaptureNeverClaimsCompletionEvenIfCallerHasAnOldTimestamp(state: Incomplete)
+Weave.Windows.Core.Tests.DiagnosticSummarySnapshotTests.UnfinishedCaptureNeverClaimsCompletionEvenIfCallerHasAnOldTimestamp(state: NotRun)
+Weave.Windows.Core.Tests.DiagnosticSummarySnapshotTests.UnfinishedCaptureNeverClaimsCompletionEvenIfCallerHasAnOldTimestamp(state: Running)
+Weave.Windows.Core.Tests.DiagnosticTimingTests.AnUnmeasuredExitHasNoInventedZeroDuration
+Weave.Windows.Core.Tests.DiagnosticTimingTests.EveryAttemptGetsElapsedTimeWithoutImplyingReachability(timeout: False)
+Weave.Windows.Core.Tests.DiagnosticTimingTests.EveryAttemptGetsElapsedTimeWithoutImplyingReachability(timeout: True)
+Weave.Windows.Core.Tests.DomainRuleDraftTests.InvalidOrFailedSaveNeverChangesCommittedRules
+Weave.Windows.Core.Tests.DomainRuleDraftTests.SuccessfulExplicitSaveAlonePublishesOrClearsRules
+Weave.Windows.Core.Tests.DurableRouteEditsTests.AFailedSnapshotIsNeverPublishedAndRetryWorks(operation: "add")
+Weave.Windows.Core.Tests.DurableRouteEditsTests.AFailedSnapshotIsNeverPublishedAndRetryWorks(operation: "delete")
+Weave.Windows.Core.Tests.DurableRouteEditsTests.AFailedSnapshotIsNeverPublishedAndRetryWorks(operation: "replace")
+Weave.Windows.Core.Tests.DurableRouteEditsTests.MissingDeleteDoesNotWriteOrPublish
+Weave.Windows.Core.Tests.DurableRouteEditsTests.QueuedChangesStartFromCommittedStateAndDrainWaits(failFirst: False)
+Weave.Windows.Core.Tests.DurableRouteEditsTests.QueuedChangesStartFromCommittedStateAndDrainWaits(failFirst: True)
+Weave.Windows.Core.Tests.ExecutableRouteDraftTests.ExplicitFilenameChoiceDoesNotWidenUntrustedObservedAppNamePolicy
+Weave.Windows.Core.Tests.ExecutableRouteDraftTests.ExtractsOnlyBasenameWithoutReadingPath(path: "C:/apps/Tool.exe", expected: "Tool.exe")
+Weave.Windows.Core.Tests.ExecutableRouteDraftTests.ExtractsOnlyBasenameWithoutReadingPath(path: "C:\\Program Files\\Notepad++\\notepad++.exe", expected: "notepad++.exe")
+Weave.Windows.Core.Tests.ExecutableRouteDraftTests.ExtractsOnlyBasenameWithoutReadingPath(path: "D:\\工具\\我的 工具.EXE", expected: "我的 工具.EXE")
+Weave.Windows.Core.Tests.ExecutableRouteDraftTests.ExtractsOnlyBasenameWithoutReadingPath(path: "\\\\?\\C:\\Apps\\selected (x64).exe", expected: "selected (x64).exe")
+Weave.Windows.Core.Tests.ExecutableRouteDraftTests.ExtractsOnlyBasenameWithoutReadingPath(path: "\\\\server\\share\\portable.exe", expected: "portable.exe")
+Weave.Windows.Core.Tests.ExecutableRouteDraftTests.InvalidOrAmbiguousProcessNameIsNotOffered(path: "")
+Weave.Windows.Core.Tests.ExecutableRouteDraftTests.InvalidOrAmbiguousProcessNameIsNotOffered(path: "C:\\Apps\\   .exe")
+Weave.Windows.Core.Tests.ExecutableRouteDraftTests.InvalidOrAmbiguousProcessNameIsNotOffered(path: "C:\\Apps\\ leading.exe")
+Weave.Windows.Core.Tests.ExecutableRouteDraftTests.InvalidOrAmbiguousProcessNameIsNotOffered(path: "C:\\Apps\\")
+Weave.Windows.Core.Tests.ExecutableRouteDraftTests.InvalidOrAmbiguousProcessNameIsNotOffered(path: "C:\\Apps\\.exe")
+Weave.Windows.Core.Tests.ExecutableRouteDraftTests.InvalidOrAmbiguousProcessNameIsNotOffered(path: "C:\\Apps\\bad,name.exe")
+Weave.Windows.Core.Tests.ExecutableRouteDraftTests.InvalidOrAmbiguousProcessNameIsNotOffered(path: "C:\\Apps\\hidden‮.exe")
+Weave.Windows.Core.Tests.ExecutableRouteDraftTests.InvalidOrAmbiguousProcessNameIsNotOffered(path: "C:\\Apps\\newline\n.exe")
+Weave.Windows.Core.Tests.ExecutableRouteDraftTests.InvalidOrAmbiguousProcessNameIsNotOffered(path: "C:\\Apps\\not-an-executable.dll")
+Weave.Windows.Core.Tests.ExecutableRouteDraftTests.InvalidOrAmbiguousProcessNameIsNotOffered(path: "C:relative.exe")
+Weave.Windows.Core.Tests.ExecutableRouteDraftTests.InvalidOrAmbiguousProcessNameIsNotOffered(path: "just-a-name.exe")
+Weave.Windows.Core.Tests.ExecutableRouteDraftTests.InvalidOrAmbiguousProcessNameIsNotOffered(path: null)
+Weave.Windows.Core.Tests.ExecutableRouteDraftTests.OverlongFilenameIsRejected
+Weave.Windows.Core.Tests.ExecutableRouteDraftTests.SavedRuleCollisionsAreCaseInsensitiveAndLeaveDraftChoiceToCaller
+Weave.Windows.Core.Tests.ExitEvidenceRegressionTests.AWorkingIpv4ExitOrAnUnmeasuredIpv6IsNotADoubleFailure
+Weave.Windows.Core.Tests.ExitEvidenceRegressionTests.ExpectedNoContentIsNotSatisfiedByALoginPage(code: 200, verified: False)
+Weave.Windows.Core.Tests.ExitEvidenceRegressionTests.ExpectedNoContentIsNotSatisfiedByALoginPage(code: 201, verified: False)
+Weave.Windows.Core.Tests.ExitEvidenceRegressionTests.ExpectedNoContentIsNotSatisfiedByALoginPage(code: 204, verified: True)
+Weave.Windows.Core.Tests.ExitEvidenceRegressionTests.ExpectedNoContentIsNotSatisfiedByALoginPage(code: 302, verified: False)
+Weave.Windows.Core.Tests.ExitEvidenceRegressionTests.NoSuccessfulWebsitesDoNotImplyIndependentSystemFailures
+Weave.Windows.Core.Tests.ExitEvidenceRegressionTests.WebsiteEvidenceAndSharedExitFailuresRemainDistinct
+Weave.Windows.Core.Tests.InitialConfigReadTests.CancelledReadCannotOpenTheBarrierAndAnIndependentRetryMaySucceed
+Weave.Windows.Core.Tests.InitialConfigReadTests.DirectWritersCannotSaveWhilePendingOrFailedAndRetryKeepsOriginalRows
+Weave.Windows.Core.Tests.InitialConfigReadTests.FailedReadKeepsOldDataAndSuccessfulRetryAloneUnlocksWrites
+Weave.Windows.Core.Tests.InitialConfigReadTests.PendingReadCannotBeUsedByMutationOrConnectionAndIsNotRepublished
+Weave.Windows.Core.Tests.KnotTests.EveryThemeRendersInBothModes
+Weave.Windows.Core.Tests.KnotTests.IdleIsMuchFainterThanConnected
+Weave.Windows.Core.Tests.KnotTests.PremultipliedChannelsNeverExceedAlpha
+Weave.Windows.Core.Tests.KnotTests.RenderHasTheRequestedShapeAndTransparentCorners
+Weave.Windows.Core.Tests.KnotTests.RenderIsDeterministic
+Weave.Windows.Core.Tests.KnotTests.TrefoilPassesOverItselfThreeTimes
+Weave.Windows.Core.Tests.KnotTests.WeavingRevealsMoreRibbonAsProgressGrows
+Weave.Windows.Core.Tests.LazyOrderedFilterTests.AHiddenFaultingFactoryIsNotInvokedAndARequestedErrorIsObservable
+Weave.Windows.Core.Tests.LazyOrderedFilterTests.AllSixRowTransitionsMaterializeOnlyMatchedViewsAndPreserveReferenceOrder
+Weave.Windows.Core.Tests.LazyOrderedFilterTests.ConnectionOrderingDoesNotMaterializeHiddenViews
+Weave.Windows.Core.Tests.LazyOrderedFilterTests.HiddenRowsAreNeverBuiltUntilRevealedAndRevealAgainReusesTheSameViews
+Weave.Windows.Core.Tests.LiveConnectionCounterQualityTests.DuplicateConnectionIdentifiersCannotMakeSelectedCloseAmbiguous
+Weave.Windows.Core.Tests.LiveConnectionCounterQualityTests.KnownZeroAndUnknownRemainDifferentOnCurrentAndLegacyRows
+Weave.Windows.Core.Tests.LiveConnectionCounterQualityTests.MaskMustBeConsistentWithSanitizedCounters(down: -1, up: 0, mask: 1, valid: False)
+Weave.Windows.Core.Tests.LiveConnectionCounterQualityTests.MaskMustBeConsistentWithSanitizedCounters(down: 0, up: 0, mask: 0, valid: True)
+Weave.Windows.Core.Tests.LiveConnectionCounterQualityTests.MaskMustBeConsistentWithSanitizedCounters(down: 0, up: 0, mask: 3, valid: True)
+Weave.Windows.Core.Tests.LiveConnectionCounterQualityTests.MaskMustBeConsistentWithSanitizedCounters(down: 0, up: 0, mask: 4, valid: False)
+Weave.Windows.Core.Tests.LiveConnectionCounterQualityTests.MaskMustBeConsistentWithSanitizedCounters(down: 0, up: 12, mask: 1, valid: False)
+Weave.Windows.Core.Tests.LiveConnectionCounterQualityTests.MaskMustBeConsistentWithSanitizedCounters(down: 0, up: 12, mask: 2, valid: True)
+Weave.Windows.Core.Tests.LiveConnectionCounterQualityTests.MaskMustBeConsistentWithSanitizedCounters(down: 12, up: 0, mask: 0, valid: False)
+Weave.Windows.Core.Tests.LiveConnectionCounterQualityTests.MaskMustBeConsistentWithSanitizedCounters(down: 12, up: 0, mask: 1, valid: True)
+Weave.Windows.Core.Tests.LiveConnectionCounterQualityTests.MaskMustBeConsistentWithSanitizedCounters(down: 12, up: 0, mask: 2, valid: False)
+Weave.Windows.Core.Tests.LiveConnectionCounterQualityTests.OldRequestStripsQualityFieldsButNewRequestPreservesActualZeroBits
+Weave.Windows.Core.Tests.LiveConnectionCounterQualityTests.SortIsStableBoundedAndDoesNotInventTotalsFromPartialCounters
+Weave.Windows.Core.Tests.LiveConnectionCounterQualityTests.StrictControllerParserDistinguishesZeroNegativeMissingStringAndOverflow
+Weave.Windows.Core.Tests.LiveConnectionFilterTests.EmptyMetadataDoesNotPretendToMatchAUserTerm
+Weave.Windows.Core.Tests.LiveConnectionFilterTests.SearchesOnlyVisibleLabels(term: "   ", expected: True)
+Weave.Windows.Core.Tests.LiveConnectionFilterTests.SearchesOnlyVisibleLabels(term: "  DEMO.  ", expected: True)
+Weave.Windows.Core.Tests.LiveConnectionFilterTests.SearchesOnlyVisibleLabels(term: "", expected: True)
+Weave.Windows.Core.Tests.LiveConnectionFilterTests.SearchesOnlyVisibleLabels(term: "43197", expected: False)
+Weave.Windows.Core.Tests.LiveConnectionFilterTests.SearchesOnlyVisibleLabels(term: "71255", expected: False)
+Weave.Windows.Core.Tests.LiveConnectionFilterTests.SearchesOnlyVisibleLabels(term: "ample", expected: True)
+Weave.Windows.Core.Tests.LiveConnectionFilterTests.SearchesOnlyVisibleLabels(term: "c37ddc73", expected: False)
+Weave.Windows.Core.Tests.LiveConnectionFilterTests.SearchesOnlyVisibleLabels(term: "suffix", expected: True)
+Weave.Windows.Core.Tests.LiveConnectionFilterTests.SearchesOnlyVisibleLabels(term: "tCP", expected: True)
+Weave.Windows.Core.Tests.LiveConnectionFilterTests.SearchesOnlyVisibleLabels(term: "unknown", expected: False)
+Weave.Windows.Core.Tests.LiveConnectionProtocolTests.ExactCanonicalWireFieldOnly(network: "", protocol: 0, expected: True)
+Weave.Windows.Core.Tests.LiveConnectionProtocolTests.ExactCanonicalWireFieldOnly(network: "", protocol: 1, expected: False)
+Weave.Windows.Core.Tests.LiveConnectionProtocolTests.ExactCanonicalWireFieldOnly(network: "", protocol: 2, expected: False)
+Weave.Windows.Core.Tests.LiveConnectionProtocolTests.ExactCanonicalWireFieldOnly(network: "", protocol: 3, expected: True)
+Weave.Windows.Core.Tests.LiveConnectionProtocolTests.ExactCanonicalWireFieldOnly(network: "TCP", protocol: 0, expected: True)
+Weave.Windows.Core.Tests.LiveConnectionProtocolTests.ExactCanonicalWireFieldOnly(network: "TCP", protocol: 1, expected: True)
+Weave.Windows.Core.Tests.LiveConnectionProtocolTests.ExactCanonicalWireFieldOnly(network: "TCP", protocol: 2, expected: False)
+Weave.Windows.Core.Tests.LiveConnectionProtocolTests.ExactCanonicalWireFieldOnly(network: "TCP", protocol: 3, expected: False)
+Weave.Windows.Core.Tests.LiveConnectionProtocolTests.ExactCanonicalWireFieldOnly(network: "UDP", protocol: 0, expected: True)
+Weave.Windows.Core.Tests.LiveConnectionProtocolTests.ExactCanonicalWireFieldOnly(network: "UDP", protocol: 1, expected: False)
+Weave.Windows.Core.Tests.LiveConnectionProtocolTests.ExactCanonicalWireFieldOnly(network: "UDP", protocol: 2, expected: True)
+Weave.Windows.Core.Tests.LiveConnectionProtocolTests.ExactCanonicalWireFieldOnly(network: "UDP", protocol: 3, expected: False)
+Weave.Windows.Core.Tests.LiveConnectionProtocolTests.FuzzyTextAndExactProtocolComposeWithoutChangingExistingQueryOrOrder
+Weave.Windows.Core.Tests.LocalMixedPortTests.CandidateSearchLeavesAnEntireExcludedClientPortRangeAndDoesNotRepeat
+Weave.Windows.Core.Tests.LocalMixedPortTests.ReservedUdpAfterConfigBuildRejectsStartBeforeSpawningAndAllowsFreshAttempt
+Weave.Windows.Core.Tests.LocalMixedPortTests.SelectedPortSupportsBothProtocolsAndIsReleasedForTheChild
+Weave.Windows.Core.Tests.LocalMixedPortTests.UdpOccupiedTcpFreeCandidateIsNotSelected
+Weave.Windows.Core.Tests.LocalNodeUriImportTests.ExistingPasteWorkflowConvertsOneNode(protocol: "socks5", link: "socks5://sample:sample%3Apassword@example.test:108"···, name: "Example", port: 1080)
+Weave.Windows.Core.Tests.LocalNodeUriImportTests.ExistingPasteWorkflowConvertsOneNode(protocol: "ss", link: "ss://aes-128-gcm:sample%3Apassword@example.test:83"···, name: "Example", port: 8388)
+Weave.Windows.Core.Tests.LocalNodeUriImportTests.ExistingPasteWorkflowConvertsOneNode(protocol: "trojan", link: "trojan://sample%3Apassword@example.test:443#Exampl"···, name: "Example TLS", port: 443)
+Weave.Windows.Core.Tests.LocalNodeUriImportTests.RejectsUnsupportedOrAmbiguousValuesWithoutEchoingInput(link: "socks5://sample@example.test:1080")
+Weave.Windows.Core.Tests.LocalNodeUriImportTests.RejectsUnsupportedOrAmbiguousValuesWithoutEchoingInput(link: "ss://aes-128-gcm:sample@example.test:8388?plugin=u"···)
+Weave.Windows.Core.Tests.LocalNodeUriImportTests.RejectsUnsupportedOrAmbiguousValuesWithoutEchoingInput(link: "ss://unsupported:sample@example.test:8388")
+Weave.Windows.Core.Tests.LocalNodeUriImportTests.RejectsUnsupportedOrAmbiguousValuesWithoutEchoingInput(link: "trojan://sample%0a@example.test:443")
+Weave.Windows.Core.Tests.LocalNodeUriImportTests.RejectsUnsupportedOrAmbiguousValuesWithoutEchoingInput(link: "trojan://sample%FF@example.test:443")
+Weave.Windows.Core.Tests.LocalNodeUriImportTests.RejectsUnsupportedOrAmbiguousValuesWithoutEchoingInput(link: "trojan://sample@example.test")
+Weave.Windows.Core.Tests.LocalNodeUriImportTests.RejectsUnsupportedOrAmbiguousValuesWithoutEchoingInput(link: "trojan://sample@example.test:443/cannot-drop-this")
+Weave.Windows.Core.Tests.LocalNodeUriImportTests.RejectsUnsupportedOrAmbiguousValuesWithoutEchoingInput(link: "trojan://sample@example.test:443?allowInsecure=1")
+Weave.Windows.Core.Tests.LocalNodeUriImportTests.RejectsUnsupportedOrAmbiguousValuesWithoutEchoingInput(link: "trojan://sample@example.test:443?sni=example.org&s"···)
+Weave.Windows.Core.Tests.LocalNodeUriImportTests.RejectsUnsupportedOrAmbiguousValuesWithoutEchoingInput(link: "trojan://sample@example.test:443\nsocks5://example"···)
+Weave.Windows.Core.Tests.LocalNodeUriImportTests.RemoteFlowStillRequiresHttpsAndNoEmbeddedCredentials
+Weave.Windows.Core.Tests.LocalNodeUriImportTests.Sip002Base64KeepsPercentDecodedPasswordAndIpv6
+Weave.Windows.Core.Tests.LocalNodeUriImportTests.TrojanSniRetainsVerifiedTlsDefaults
+Weave.Windows.Core.Tests.LocalProxyHandshakeTests.BoundButNotListeningIsNotAHandshakeFailure
+Weave.Windows.Core.Tests.LocalProxyHandshakeTests.ClosureSuppressesEvenAnAlreadySuccessfulProbe
+Weave.Windows.Core.Tests.LocalProxyHandshakeTests.EstablishedConnectionWithPartialOrNoReplyIsNotAConnectFailure(partial: False)
+Weave.Windows.Core.Tests.LocalProxyHandshakeTests.EstablishedConnectionWithPartialOrNoReplyIsNotAConnectFailure(partial: True)
+Weave.Windows.Core.Tests.LocalProxyHandshakeTests.LocalSnapshotActionSendsOnlyAnAnonymousGreeting(version: 4, method: 0, answers: False)
+Weave.Windows.Core.Tests.LocalProxyHandshakeTests.LocalSnapshotActionSendsOnlyAnAnonymousGreeting(version: 5, method: 0, answers: True)
+Weave.Windows.Core.Tests.LocalProxyHandshakeTests.LocalSnapshotActionSendsOnlyAnAnonymousGreeting(version: 5, method: 2, answers: False)
+Weave.Windows.Core.Tests.LocalProxyHandshakeTests.ReplacedSessionSuppressesResponseAndDisconnectedSessionNeverProbes
+Weave.Windows.Core.Tests.LocalizationTests.AllLiteralMessageKeysHaveTranslations
+Weave.Windows.Core.Tests.LocalizationTests.AllXamlLabelsHaveLiveTranslations
+Weave.Windows.Core.Tests.LocalizationTests.CatalogIsCompleteAndPreservesFormatArguments
+Weave.Windows.Core.Tests.LocalizationTests.FormattingDoesNotTranslateUserNamesOrAddresses
+Weave.Windows.Core.Tests.LocalizationTests.PrivacyLabHasCompleteEnglishAndUnchangedChinese
+Weave.Windows.Core.Tests.MaturityTests.BatchProbesAreBoundedDeduplicatedAndCancellable
+Weave.Windows.Core.Tests.MaturityTests.CancelledImportDoesNotReadOrParse
+Weave.Windows.Core.Tests.MaturityTests.CancelledProcessOperationsDoNotLaunchChildren
+Weave.Windows.Core.Tests.MaturityTests.FileReaderEnforcesActualBytesAndRejectsInvalidUtf8
+Weave.Windows.Core.Tests.MaturityTests.MalformedDelayIsNotAResult(json: "[]")
+Weave.Windows.Core.Tests.MaturityTests.MalformedDelayIsNotAResult(json: "{\"delay\":\"oops\"}")
+Weave.Windows.Core.Tests.MaturityTests.MalformedDelayIsNotAResult(json: "{\"delay\":null}")
+Weave.Windows.Core.Tests.MaturityTests.SamplingPushesOnWorkerAndStopsWithoutLateEvents
+Weave.Windows.Core.Tests.MaturityTests.SamplingThrottlesAndRejectsOverlappingRuns
+Weave.Windows.Core.Tests.NativeConnectionInspectorTests.CloseOneRealLocalConnectionDoesNotDropTheSiblingOrStopMihomo
+Weave.Windows.Core.Tests.NetworkDiagnosticsTests.CancellationDoesNotPublishSuccessfulRows
+Weave.Windows.Core.Tests.NetworkDiagnosticsTests.DualStackResultsArriveIndependentlyAndRedirectsAreNotVerified
+Weave.Windows.Core.Tests.NetworkDiagnosticsTests.ExitEvidenceRejectsWrongFamiliesAndPlaceholders(value: "0x08080808", ipv6: False, expected: False)
+Weave.Windows.Core.Tests.NetworkDiagnosticsTests.ExitEvidenceRejectsWrongFamiliesAndPlaceholders(value: "10.0.0.2", ipv6: False, expected: False)
+Weave.Windows.Core.Tests.NetworkDiagnosticsTests.ExitEvidenceRejectsWrongFamiliesAndPlaceholders(value: "100.64.0.1", ipv6: False, expected: False)
+Weave.Windows.Core.Tests.NetworkDiagnosticsTests.ExitEvidenceRejectsWrongFamiliesAndPlaceholders(value: "127.0.0.1", ipv6: False, expected: False)
+Weave.Windows.Core.Tests.NetworkDiagnosticsTests.ExitEvidenceRejectsWrongFamiliesAndPlaceholders(value: "192.0.2.10", ipv6: False, expected: False)
+Weave.Windows.Core.Tests.NetworkDiagnosticsTests.ExitEvidenceRejectsWrongFamiliesAndPlaceholders(value: "192.88.99.17", ipv6: False, expected: False)
+Weave.Windows.Core.Tests.NetworkDiagnosticsTests.ExitEvidenceRejectsWrongFamiliesAndPlaceholders(value: "2001:db8::1", ipv6: True, expected: False)
+Weave.Windows.Core.Tests.NetworkDiagnosticsTests.ExitEvidenceRejectsWrongFamiliesAndPlaceholders(value: "2002:0808:0808::1", ipv6: True, expected: False)
+Weave.Windows.Core.Tests.NetworkDiagnosticsTests.ExitEvidenceRejectsWrongFamiliesAndPlaceholders(value: "2606:4700:4700::1111", ipv6: True, expected: True)
+Weave.Windows.Core.Tests.NetworkDiagnosticsTests.ExitEvidenceRejectsWrongFamiliesAndPlaceholders(value: "2606:4700:4700::1111%0", ipv6: True, expected: False)
+Weave.Windows.Core.Tests.NetworkDiagnosticsTests.ExitEvidenceRejectsWrongFamiliesAndPlaceholders(value: "3fff:00ff::1", ipv6: True, expected: False)
+Weave.Windows.Core.Tests.NetworkDiagnosticsTests.ExitEvidenceRejectsWrongFamiliesAndPlaceholders(value: "3fff:ffff::1", ipv6: True, expected: True)
+Weave.Windows.Core.Tests.NetworkDiagnosticsTests.ExitEvidenceRejectsWrongFamiliesAndPlaceholders(value: "64:ff9b::808:808", ipv6: True, expected: False)
+Weave.Windows.Core.Tests.NetworkDiagnosticsTests.ExitEvidenceRejectsWrongFamiliesAndPlaceholders(value: "8.8.2056", ipv6: False, expected: False)
+Weave.Windows.Core.Tests.NetworkDiagnosticsTests.ExitEvidenceRejectsWrongFamiliesAndPlaceholders(value: "8.8.8.8", ipv6: False, expected: True)
+Weave.Windows.Core.Tests.NetworkDiagnosticsTests.ExitEvidenceRejectsWrongFamiliesAndPlaceholders(value: "8.8.8.8", ipv6: True, expected: False)
+Weave.Windows.Core.Tests.NetworkDiagnosticsTests.ExitEvidenceRejectsWrongFamiliesAndPlaceholders(value: "::1", ipv6: True, expected: False)
+Weave.Windows.Core.Tests.NetworkDiagnosticsTests.ExitEvidenceRejectsWrongFamiliesAndPlaceholders(value: "fd00::1", ipv6: True, expected: False)
+Weave.Windows.Core.Tests.NetworkDiagnosticsTests.OversizedExitResponseCannotSuppressSiblingOrReadBeyondBound(declaredLength: False)
+Weave.Windows.Core.Tests.NetworkDiagnosticsTests.OversizedExitResponseCannotSuppressSiblingOrReadBeyondBound(declaredLength: True)
+Weave.Windows.Core.Tests.NodeQualityMatrixArithmeticTests.AllFailedRunPublishesCompletedRowsButPartialOrUnknownIdentitiesDoNot
+Weave.Windows.Core.Tests.NodeQualityMatrixArithmeticTests.AndroidJitterTruncatesAndUsesArrivalOrder
+Weave.Windows.Core.Tests.NodeQualityMatrixArithmeticTests.BoundaryLatencyAndScoreClampAreDistinctFromMissingScore
+Weave.Windows.Core.Tests.NodeQualityMatrixArithmeticTests.CancelledOrStaleGenerationOrNetworkNeverReturnsPublishableRows
+Weave.Windows.Core.Tests.NodeQualityMatrixArithmeticTests.DuplicateControllerIdentitiesNeverCreditTwoNodesWithOneMeasurement
+Weave.Windows.Core.Tests.NodeQualityMatrixArithmeticTests.FailureDoesNotBecomeDelayAndDoesNotBreakSuccessToSuccessJitter
+Weave.Windows.Core.Tests.NodeQualityMatrixArithmeticTests.NativeSentinelsAndAllFailureDoNotGetAFabricatedScore
+Weave.Windows.Core.Tests.NodeQualityMatrixArithmeticTests.P95UsesAndroidCeilingOverLastIndexRatherThanNearestRank
+Weave.Windows.Core.Tests.NodeQualityMatrixArithmeticTests.RanksScoredNodesFirstAndFullTiesInCatalogOrderNotArrivalOrder
+Weave.Windows.Core.Tests.NodeQualityMatrixArithmeticTests.UsesLatencyAndOrdinalDisplayNameForDifferentTies
+Weave.Windows.Core.Tests.NodeRegionTests.RecognisesRegions(raw: "", name: "Frankfurt 1", code: "DE")
+Weave.Windows.Core.Tests.NodeRegionTests.RecognisesRegions(raw: "", name: "Premium 01", code: "")
+Weave.Windows.Core.Tests.NodeRegionTests.RecognisesRegions(raw: "", name: "US-LA-01", code: "US")
+Weave.Windows.Core.Tests.NodeRegionTests.RecognisesRegions(raw: "", name: "新加坡 02", code: "SG")
+Weave.Windows.Core.Tests.NodeRegionTests.RecognisesRegions(raw: "", name: "香港 IEPL 05", code: "HK")
+Weave.Windows.Core.Tests.NodeRegionTests.RecognisesRegions(raw: "🇯🇵 Tokyo 03", name: "Tokyo 03", code: "JP")
+Weave.Windows.Core.Tests.NodeRegionTests.RecognisesRegions(raw: "🇺🇸 LA", name: "LA", code: "US")
+Weave.Windows.Core.Tests.NodeRegionTests.TitleIsTheFirstMeaningfulWord(name: "01", code: "", english: False, title: "01")
+Weave.Windows.Core.Tests.NodeRegionTests.TitleIsTheFirstMeaningfulWord(name: "HK 05", code: "HK", english: False, title: "香港")
+Weave.Windows.Core.Tests.NodeRegionTests.TitleIsTheFirstMeaningfulWord(name: "HK 05", code: "HK", english: True, title: "Hong Kong")
+Weave.Windows.Core.Tests.NodeRegionTests.TitleIsTheFirstMeaningfulWord(name: "IEPL 专线 香港 02", code: "HK", english: False, title: "香港")
+Weave.Windows.Core.Tests.NodeRegionTests.TitleIsTheFirstMeaningfulWord(name: "Premium 01", code: "", english: False, title: "Premium 01")
+Weave.Windows.Core.Tests.NodeRegionTests.TitleIsTheFirstMeaningfulWord(name: "Tokyo 03", code: "JP", english: False, title: "Tokyo")
+Weave.Windows.Core.Tests.NodeRegionTests.TitleIsTheFirstMeaningfulWord(name: "东京 03", code: "JP", english: False, title: "东京")
+Weave.Windows.Core.Tests.NodeSearchTermsTests.MatchesVisibleNamesProtocolOriginalFlagAndBilingualRegion(term: "Other", expected: False)
+Weave.Windows.Core.Tests.NodeSearchTermsTests.MatchesVisibleNamesProtocolOriginalFlagAndBilingualRegion(term: "Singapore", expected: False)
+Weave.Windows.Core.Tests.NodeSearchTermsTests.MatchesVisibleNamesProtocolOriginalFlagAndBilingualRegion(term: "VlEsS", expected: True)
+Weave.Windows.Core.Tests.NodeSearchTermsTests.MatchesVisibleNamesProtocolOriginalFlagAndBilingualRegion(term: "jApAn", expected: True)
+Weave.Windows.Core.Tests.NodeSearchTermsTests.MatchesVisibleNamesProtocolOriginalFlagAndBilingualRegion(term: "jp", expected: True)
+Weave.Windows.Core.Tests.NodeSearchTermsTests.MatchesVisibleNamesProtocolOriginalFlagAndBilingualRegion(term: "private-id", expected: False)
+Weave.Windows.Core.Tests.NodeSearchTermsTests.MatchesVisibleNamesProtocolOriginalFlagAndBilingualRegion(term: "东京", expected: True)
+Weave.Windows.Core.Tests.NodeSearchTermsTests.MatchesVisibleNamesProtocolOriginalFlagAndBilingualRegion(term: "日本", expected: True)
+Weave.Windows.Core.Tests.NodeSearchTermsTests.MatchesVisibleNamesProtocolOriginalFlagAndBilingualRegion(term: "🇯🇵 东京", expected: True)
+Weave.Windows.Core.Tests.NodeSearchTermsTests.MatchesVisibleNamesProtocolOriginalFlagAndBilingualRegion(term: "🇯🇵", expected: True)
+Weave.Windows.Core.Tests.NodeSearchTermsTests.UnclassifiedUsesTheNamesShownOnTheOtherChip(term: "Japan", expected: False)
+Weave.Windows.Core.Tests.NodeSearchTermsTests.UnclassifiedUsesTheNamesShownOnTheOtherChip(term: "Other", expected: True)
+Weave.Windows.Core.Tests.NodeSearchTermsTests.UnclassifiedUsesTheNamesShownOnTheOtherChip(term: "其他", expected: True)
+Weave.Windows.Core.Tests.ObservedAppShareTests.AZeroByteGroupInANonzeroSnapshotHasALegitimateZeroPercentShare
+Weave.Windows.Core.Tests.ObservedAppShareTests.PositiveMeasuredSharesAreUnchanged
+Weave.Windows.Core.Tests.ObservedAppShareTests.ShareUsesDecimalWhenLifetimeCountersSumBeyondInt64
+Weave.Windows.Core.Tests.ObservedAppShareTests.ZeroTotalIsUndefinedWhileMeasuredZeroBytesAndConnectionCountsRemainAvailable
+Weave.Windows.Core.Tests.ObservedRouteDraftTests.ExistingSavedRuleWinsEvenIfDraftCouldBeFilled
+Weave.Windows.Core.Tests.ObservedRouteDraftTests.PreservesExistingDraftUnlessExplicitlyReplaced(draft: "  ", ready: True)
+Weave.Windows.Core.Tests.ObservedRouteDraftTests.PreservesExistingDraftUnlessExplicitlyReplaced(draft: " BROWSER.EXE ", ready: True)
+Weave.Windows.Core.Tests.ObservedRouteDraftTests.PreservesExistingDraftUnlessExplicitlyReplaced(draft: "", ready: True)
+Weave.Windows.Core.Tests.ObservedRouteDraftTests.PreservesExistingDraftUnlessExplicitlyReplaced(draft: "Browser.exe", ready: True)
+Weave.Windows.Core.Tests.ObservedRouteDraftTests.PreservesExistingDraftUnlessExplicitlyReplaced(draft: "notes.exe", ready: False)
+Weave.Windows.Core.Tests.ObservedRouteDraftTests.UnknownOrUnsafeNameNeverBecomesDraft(name: "")
+Weave.Windows.Core.Tests.ObservedRouteDraftTests.UnknownOrUnsafeNameNeverBecomesDraft(name: "C:\\Private\\app.exe")
+Weave.Windows.Core.Tests.ObservedRouteDraftTests.UnknownOrUnsafeNameNeverBecomesDraft(name: "other")
+Weave.Windows.Core.Tests.ObservedRouteDraftTests.UnknownOrUnsafeNameNeverBecomesDraft(name: "proxy.exe\n")
+Weave.Windows.Core.Tests.ObservedRouteDraftTests.UnknownOrUnsafeNameNeverBecomesDraft(name: null)
+Weave.Windows.Core.Tests.OrderedFilterTests.AllSixRowTransitionsPreserveIdentityOrderAndChangeOnlyTheDifference
+Weave.Windows.Core.Tests.PortableSubscriptionArchiveTests.AfterPreviewOnlyApprovedStillMissingItemsCanBeAdded
+Weave.Windows.Core.Tests.PortableSubscriptionArchiveTests.CancellationAndUnreadableVaultCannotWrite
+Weave.Windows.Core.Tests.PortableSubscriptionArchiveTests.DuplicateNumbersAndEmptyArchivesAreRefused
+Weave.Windows.Core.Tests.PortableSubscriptionArchiveTests.LateInvalidEntryAndExternalProviderDoNotOfferPartialImport
+Weave.Windows.Core.Tests.PortableSubscriptionArchiveTests.OutOfOrderProvidersReturnInNumberOrderWithStableLocalSources
+Weave.Windows.Core.Tests.PortableSubscriptionArchiveTests.PreviewAndDuplicateConfirmDoNotWriteOrChangeExistingRecords
+Weave.Windows.Core.Tests.PortableSubscriptionArchiveTests.TooManyEntriesOrOversizeSingleMemberAreRefused
+Weave.Windows.Core.Tests.PortableSubscriptionArchiveTests.UnknownEntryNamesAreRejectedWithoutExtraction(name: "../subscription-1.yaml")
+Weave.Windows.Core.Tests.PortableSubscriptionArchiveTests.UnknownEntryNamesAreRejectedWithoutExtraction(name: "folder/subscription-1.yaml")
+Weave.Windows.Core.Tests.PortableSubscriptionArchiveTests.UnknownEntryNamesAreRejectedWithoutExtraction(name: "settings.json")
+Weave.Windows.Core.Tests.PortableSubscriptionArchiveTests.UnknownEntryNamesAreRejectedWithoutExtraction(name: "subscription-.yaml")
+Weave.Windows.Core.Tests.PortableSubscriptionArchiveTests.UnknownEntryNamesAreRejectedWithoutExtraction(name: "subscription-01.yaml")
+Weave.Windows.Core.Tests.PortableSubscriptionArchiveTests.UnknownEntryNamesAreRejectedWithoutExtraction(name: "subscription-2.yaml")
+Weave.Windows.Core.Tests.ProcessLifetimeTests.FailedTerminationRetainsTheOwnedCoreForRetry
+Weave.Windows.Core.Tests.ProcessLifetimeTests.StopHonoursPreCancelledToken
+Weave.Windows.Core.Tests.ProcessLifetimeTests.StopInterruptsPendingOperation(validate: False, dispose: False)
+Weave.Windows.Core.Tests.ProcessLifetimeTests.StopInterruptsPendingOperation(validate: False, dispose: True)
+Weave.Windows.Core.Tests.ProcessLifetimeTests.StopInterruptsPendingOperation(validate: True, dispose: False)
+Weave.Windows.Core.Tests.ProcessLifetimeTests.StopInterruptsPendingOperation(validate: True, dispose: True)
+Weave.Windows.Core.Tests.ProcessRouteValidationTests.EquivalentDuplicateIsRemovedButConflictingTargetRequiresCorrection
+Weave.Windows.Core.Tests.ProcessRouteValidationTests.NativeConfigurationUsesSpecificExecutableBeforeNameButKeepsExistingDefault
+Weave.Windows.Core.Tests.ProcessRouteValidationTests.ProcessPathIsAnExactLocalWindowsPath(path: "./app.exe", expected: null)
+Weave.Windows.Core.Tests.ProcessRouteValidationTests.ProcessPathIsAnExactLocalWindowsPath(path: "C:/Program Files/便携版/app.EXE", expected: "C:\\Program Files\\便携版\\app.EXE")
+Weave.Windows.Core.Tests.ProcessRouteValidationTests.ProcessPathIsAnExactLocalWindowsPath(path: "C:\\App\\..\\app.exe", expected: null)
+Weave.Windows.Core.Tests.ProcessRouteValidationTests.ProcessPathIsAnExactLocalWindowsPath(path: "C:\\Apps\\*.exe", expected: null)
+Weave.Windows.Core.Tests.ProcessRouteValidationTests.ProcessPathIsAnExactLocalWindowsPath(path: "C:\\Apps\\.exe", expected: null)
+Weave.Windows.Core.Tests.ProcessRouteValidationTests.ProcessPathIsAnExactLocalWindowsPath(path: "C:\\Apps\\portable.exe", expected: "C:\\Apps\\portable.exe")
+Weave.Windows.Core.Tests.ProcessRouteValidationTests.ProcessPathIsAnExactLocalWindowsPath(path: "C:my.exe", expected: null)
+Weave.Windows.Core.Tests.ProcessRouteValidationTests.ProcessPathIsAnExactLocalWindowsPath(path: "\\\\remote\\app.exe", expected: null)
+Weave.Windows.Core.Tests.ProcessRouteValidationTests.RejectedRouteLeavesNoCredentialBearingRuntimeArtifacts
+Weave.Windows.Core.Tests.ProcessRouteValidationTests.SupportedUnicodeAndSpacesArePreserved
+Weave.Windows.Core.Tests.ProcessRouteValidationTests.WontProduceNeverMatchingWindowsAppRules(process: "*.exe")
+Weave.Windows.Core.Tests.ProcessRouteValidationTests.WontProduceNeverMatchingWindowsAppRules(process: ".exe")
+Weave.Windows.Core.Tests.ProcessRouteValidationTests.WontProduceNeverMatchingWindowsAppRules(process: "C:\\apps\\tool.exe")
+Weave.Windows.Core.Tests.ProcessRouteValidationTests.WontProduceNeverMatchingWindowsAppRules(process: "a/b.exe")
+Weave.Windows.Core.Tests.ProcessRouteValidationTests.WontProduceNeverMatchingWindowsAppRules(process: "bad,app.exe")
+Weave.Windows.Core.Tests.ProcessRouteValidationTests.WontProduceNeverMatchingWindowsAppRules(process: "bad\napp.exe")
+Weave.Windows.Core.Tests.ProcessRouteValidationTests.WontProduceNeverMatchingWindowsAppRules(process: "tool")
+Weave.Windows.Core.Tests.ProfileRefreshTests.OneFailedSourceDoesNotStopIndependentProfilesOrFetchLocalFiles
+Weave.Windows.Core.Tests.ProfileRefreshTests.ResultIsPerProfileAndNeverStoredInVault
+Weave.Windows.Core.Tests.ProfileRefreshTests.StorageFailureStopsBatchRatherThanMislabelAsNetwork
+Weave.Windows.Core.Tests.ProfileRefreshTests.UnchangedIgnoresRefreshClockButNeverDifferentProviderOrVisibleName
+Weave.Windows.Core.Tests.ProfileRefreshTests.UserCancellationNeverContinuesToOtherProfiles
+Weave.Windows.Core.Tests.ProviderBoundaryTests.AliasExpansionAndYamlEscapingCannotExceedTheProviderBudget(escaped: False)
+Weave.Windows.Core.Tests.ProviderBoundaryTests.AliasExpansionAndYamlEscapingCannotExceedTheProviderBudget(escaped: True)
+Weave.Windows.Core.Tests.ProviderBoundaryTests.CombinedProvidersCannotBypassTheTotalRuntimeLimit
+Weave.Windows.Core.Tests.ProviderBoundaryTests.CoreValidationActuallyRejectsAnInvalidInlineAdapter
+Weave.Windows.Core.Tests.ProviderBoundaryTests.Hysteria2SubscriptionUdpFlagSurvivesBrokerAndCoreValidation(udp: "false")
+Weave.Windows.Core.Tests.ProviderBoundaryTests.Hysteria2SubscriptionUdpFlagSurvivesBrokerAndCoreValidation(udp: "true")
+Weave.Windows.Core.Tests.ProviderBoundaryTests.Hysteria2UdpCompatibilityDoesNotPermitArbitraryOptions(udp: "[true]")
+Weave.Windows.Core.Tests.ProviderBoundaryTests.Hysteria2UdpCompatibilityDoesNotPermitArbitraryOptions(udp: "not-a-boolean")
+Weave.Windows.Core.Tests.ProviderBoundaryTests.Hysteria2UdpCompatibilityDoesNotPermitArbitraryOptions(udp: "{path: file.yaml}")
+Weave.Windows.Core.Tests.ProviderBoundaryTests.InlineClientCertificateAndKeyRemainUsable
+Weave.Windows.Core.Tests.ProviderBoundaryTests.MetadataCannotForgeANodeThatIsAbsentFromTheProvider
+Weave.Windows.Core.Tests.ProviderBoundaryTests.ProviderSizeIsBoundedBeforeParsingOrWritingFiles
+Weave.Windows.Core.Tests.ProviderBoundaryTests.StoredProviderIsCheckedEvenWhenImportWasBypassed
+Weave.Windows.Core.Tests.ProviderBoundaryTests.SupportedOptionsSurviveTheBoundaryAndCoreValidation(protocol: "anytls", options: "password: fixture, sni: example.com")
+Weave.Windows.Core.Tests.ProviderBoundaryTests.SupportedOptionsSurviveTheBoundaryAndCoreValidation(protocol: "http", options: "username: fixture, password: fixture")
+Weave.Windows.Core.Tests.ProviderBoundaryTests.SupportedOptionsSurviveTheBoundaryAndCoreValidation(protocol: "hysteria", options: "auth-str: fixture, up: 10, down: 50")
+Weave.Windows.Core.Tests.ProviderBoundaryTests.SupportedOptionsSurviveTheBoundaryAndCoreValidation(protocol: "hysteria2", options: "password: fixture, ports: 443-445, up: 10, down: 5"···)
+Weave.Windows.Core.Tests.ProviderBoundaryTests.SupportedOptionsSurviveTheBoundaryAndCoreValidation(protocol: "snell", options: "psk: isolated-fixture, version: 3, udp: true")
+Weave.Windows.Core.Tests.ProviderBoundaryTests.SupportedOptionsSurviveTheBoundaryAndCoreValidation(protocol: "socks5", options: "username: fixture, password: fixture, udp: true")
+Weave.Windows.Core.Tests.ProviderBoundaryTests.SupportedOptionsSurviveTheBoundaryAndCoreValidation(protocol: "ss", options: "cipher: aes-128-gcm, password: fixture, plugin: v2"···)
+Weave.Windows.Core.Tests.ProviderBoundaryTests.SupportedOptionsSurviveTheBoundaryAndCoreValidation(protocol: "ssh", options: "username: fixture, password: fixture")
+Weave.Windows.Core.Tests.ProviderBoundaryTests.SupportedOptionsSurviveTheBoundaryAndCoreValidation(protocol: "ssr", options: "cipher: aes-128-cfb, password: fixture, obfs: plai"···)
+Weave.Windows.Core.Tests.ProviderBoundaryTests.SupportedOptionsSurviveTheBoundaryAndCoreValidation(protocol: "trojan", options: "password: fixture, sni: example.com, network: ws, "···)
+Weave.Windows.Core.Tests.ProviderBoundaryTests.SupportedOptionsSurviveTheBoundaryAndCoreValidation(protocol: "tuic", options: "uuid: 11111111-1111-4111-8111-111111111111, passwo"···)
+Weave.Windows.Core.Tests.ProviderBoundaryTests.SupportedOptionsSurviveTheBoundaryAndCoreValidation(protocol: "vless", options: "uuid: 11111111-1111-4111-8111-111111111111, tls: t"···)
+Weave.Windows.Core.Tests.ProviderBoundaryTests.SupportedOptionsSurviveTheBoundaryAndCoreValidation(protocol: "vmess", options: "uuid: 11111111-1111-4111-8111-111111111111, alterI"···)
+Weave.Windows.Core.Tests.ProviderBoundaryTests.SupportedOptionsSurviveTheBoundaryAndCoreValidation(protocol: "wireguard", options: "ip: 10.9.0.1, private-key: AQEBAQEBAQEBAQEBAQEBAQE"···)
+Weave.Windows.Core.Tests.ProviderBoundaryTests.UnreviewedOrFilesystemOptionsNeverReachRuntimeFiles(protocol: "http", options: "certificate: 'file.pem'")
+Weave.Windows.Core.Tests.ProviderBoundaryTests.UnreviewedOrFilesystemOptionsNeverReachRuntimeFiles(protocol: "http", options: "dialer-proxy: DIRECT")
+Weave.Windows.Core.Tests.ProviderBoundaryTests.UnreviewedOrFilesystemOptionsNeverReachRuntimeFiles(protocol: "http", options: "future-core-option: {path: config.yaml}")
+Weave.Windows.Core.Tests.ProviderBoundaryTests.UnreviewedOrFilesystemOptionsNeverReachRuntimeFiles(protocol: "openvpn", options: "config: 'vpn.conf'")
+Weave.Windows.Core.Tests.ProviderBoundaryTests.UnreviewedOrFilesystemOptionsNeverReachRuntimeFiles(protocol: "socks5", options: "private-key: '../key.pem'")
+Weave.Windows.Core.Tests.ProviderBoundaryTests.UnreviewedOrFilesystemOptionsNeverReachRuntimeFiles(protocol: "ss", options: "plugin: external-command, plugin-opts: {path: dang"···)
+Weave.Windows.Core.Tests.ProviderBoundaryTests.UnreviewedOrFilesystemOptionsNeverReachRuntimeFiles(protocol: "ss", options: "plugin: v2ray-plugin, plugin-opts: {certificate: '"···)
+Weave.Windows.Core.Tests.ProviderBoundaryTests.UnreviewedOrFilesystemOptionsNeverReachRuntimeFiles(protocol: "ssh", options: "private-key: 'C:\\Users\\other\\.ssh\\id_rsa'")
+Weave.Windows.Core.Tests.ProviderBoundaryTests.UnreviewedOrFilesystemOptionsNeverReachRuntimeFiles(protocol: "ssh", options: "private-key: 'not-a-key PRIVATE KEY'")
+Weave.Windows.Core.Tests.ProviderBoundaryTests.UnreviewedOrFilesystemOptionsNeverReachRuntimeFiles(protocol: "trojan", options: "certificate: '-----BEGIN CERTIFICATE----- fake ---"···)
+Weave.Windows.Core.Tests.ProviderBoundaryTests.UnreviewedOrFilesystemOptionsNeverReachRuntimeFiles(protocol: "trojan", options: "interface-name: Ethernet")
+Weave.Windows.Core.Tests.ProviderBoundaryTests.UnreviewedOrFilesystemOptionsNeverReachRuntimeFiles(protocol: "vless", options: "xhttp-opts: {download-settings: {private-key: 'nes"···)
+Weave.Windows.Core.Tests.ProviderBoundaryTests.WebSocketPathsAndHeadersAreDataRatherThanFilesystemReferences
+Weave.Windows.Core.Tests.ProxyRegistryRecoveryTests.InterruptedRestoreCanResumeWithoutOverwritingUserEdits
+Weave.Windows.Core.Tests.ProxyRegistryRecoveryTests.RestoresOriginalEnabledValueIncludingAbsent(prior: 0)
+Weave.Windows.Core.Tests.ProxyRegistryRecoveryTests.RestoresOriginalEnabledValueIncludingAbsent(prior: 1)
+Weave.Windows.Core.Tests.ProxyRegistryRecoveryTests.RestoresOriginalEnabledValueIncludingAbsent(prior: null)
+Weave.Windows.Core.Tests.ProxyTunnelDiagnosticTests.PartialOrConflictingEvidenceDoesNotAttributeTheWholeRunToAProxy(scenario: "duplicate")
+Weave.Windows.Core.Tests.ProxyTunnelDiagnosticTests.PartialOrConflictingEvidenceDoesNotAttributeTheWholeRunToAProxy(scenario: "missing")
+Weave.Windows.Core.Tests.ProxyTunnelDiagnosticTests.PartialOrConflictingEvidenceDoesNotAttributeTheWholeRunToAProxy(scenario: "pending")
+Weave.Windows.Core.Tests.ProxyTunnelDiagnosticTests.PartialOrConflictingEvidenceDoesNotAttributeTheWholeRunToAProxy(scenario: "timeout")
+Weave.Windows.Core.Tests.ProxyTunnelDiagnosticTests.PartialOrConflictingEvidenceDoesNotAttributeTheWholeRunToAProxy(scenario: "website-success")
+Weave.Windows.Core.Tests.ProxyTunnelDiagnosticTests.RealMixedPortRejectionIsNeitherAnOriginResponseNorTwoBrokenStacks(status: 407, expectedFailure: "ProxyAuthentication", expectedSummary: "代理需要身份验证，未建立 HTTPS 隧道。请检查当前代理配置；网站和出口状态仍未确认。")
+Weave.Windows.Core.Tests.ProxyTunnelDiagnosticTests.RealMixedPortRejectionIsNeitherAnOriginResponseNorTwoBrokenStacks(status: 502, expectedFailure: "ProxyTunnel", expectedSummary: "代理未建立 HTTPS 隧道。请检查当前代理连接；本次没有验证网站或出口状态。")
+Weave.Windows.Core.Tests.RemoteSubscriptionEncodingTests.MalformedProviderDoesNotAbortIndependentBatchOrReplaceOldRecord(nested: False)
+Weave.Windows.Core.Tests.RemoteSubscriptionEncodingTests.MalformedProviderDoesNotAbortIndependentBatchOrReplaceOldRecord(nested: True)
+Weave.Windows.Core.Tests.RemoteSubscriptionEncodingTests.MalformedProviderUtf8IsAClassifiedSafeImportError(nested: False)
+Weave.Windows.Core.Tests.RemoteSubscriptionEncodingTests.MalformedProviderUtf8IsAClassifiedSafeImportError(nested: True)
+Weave.Windows.Core.Tests.RemoteSubscriptionEncodingTests.ValidBomUtf8AndMultibyteNodeNameRemainSupported
+Weave.Windows.Core.Tests.RouteAppMarkTests.BoundedNamesRespectSuffixWordsAndUnicode(input: " .exe", expected: "▦")
+Weave.Windows.Core.Tests.RouteAppMarkTests.BoundedNamesRespectSuffixWordsAndUnicode(input: "7.exe", expected: "7")
+Weave.Windows.Core.Tests.RouteAppMarkTests.BoundedNamesRespectSuffixWordsAndUnicode(input: "Quick Notes.exe", expected: "QN")
+Weave.Windows.Core.Tests.RouteAppMarkTests.BoundedNamesRespectSuffixWordsAndUnicode(input: "alpha-beta.exe", expected: "AB")
+Weave.Windows.Core.Tests.RouteAppMarkTests.BoundedNamesRespectSuffixWordsAndUnicode(input: "browser.exe", expected: "BR")
+Weave.Windows.Core.Tests.RouteAppMarkTests.BoundedNamesRespectSuffixWordsAndUnicode(input: "écho.exe", expected: "ÉC")
+Weave.Windows.Core.Tests.RouteAppMarkTests.BoundedNamesRespectSuffixWordsAndUnicode(input: "终端.exe", expected: "终端")
+Weave.Windows.Core.Tests.RouteAppMarkTests.BoundedNamesRespectSuffixWordsAndUnicode(input: "𐐨-tool.EXE", expected: "𐐀T")
+Weave.Windows.Core.Tests.RouteAppMarkTests.BoundedNamesRespectSuffixWordsAndUnicode(input: "🛸.exe", expected: "▦")
+Weave.Windows.Core.Tests.RouteAppMarkTests.BoundedNamesRespectSuffixWordsAndUnicode(input: null, expected: "▦")
+Weave.Windows.Core.Tests.RouteAppMarkTests.DecorativeAndAccessibleLabelsAreNotPersisted
+Weave.Windows.Core.Tests.RouteAppMarkTests.InvalidLegacyUtf16FallsBackSafely
+Weave.Windows.Core.Tests.RuntimeSessionTests.ActiveLeaseProtectsSessionUntilReleased
+Weave.Windows.Core.Tests.RuntimeSessionTests.ConfirmedExitedSessionRetriesTemporaryWindowsFileSharingLock
+Weave.Windows.Core.Tests.RuntimeSessionTests.ExistingUnknownFoldersAreNeverSwept
+Weave.Windows.Core.Tests.RuntimeSessionTests.FinishedCleanupIsIdempotent
+Weave.Windows.Core.Tests.RuntimeSessionTests.FinishedSessionRemovesJournalAndConfiguration
+Weave.Windows.Core.Tests.RuntimeSessionTests.UnknownFilesAreRetained
+Weave.Windows.Core.Tests.ServiceFixtureTests.IncompleteTargetRequestCannotProduceSuccess(partialRequest: "", reset: False)
+Weave.Windows.Core.Tests.ServiceFixtureTests.IncompleteTargetRequestCannotProduceSuccess(partialRequest: "", reset: True)
+Weave.Windows.Core.Tests.ServiceFixtureTests.IncompleteTargetRequestCannotProduceSuccess(partialRequest: "GET /check HTTP/1.1\r\n", reset: False)
+Weave.Windows.Core.Tests.ServiceFixtureTests.OnlyEmptyInitialResetIsAnIgnorableProbe(prefix: "", allowEmptyProbe: False, code: ConnectionReset, ignored: False)
+Weave.Windows.Core.Tests.ServiceFixtureTests.OnlyEmptyInitialResetIsAnIgnorableProbe(prefix: "", allowEmptyProbe: True, code: ConnectionAborted, ignored: True)
+Weave.Windows.Core.Tests.ServiceFixtureTests.OnlyEmptyInitialResetIsAnIgnorableProbe(prefix: "", allowEmptyProbe: True, code: ConnectionRefused, ignored: False)
+Weave.Windows.Core.Tests.ServiceFixtureTests.OnlyEmptyInitialResetIsAnIgnorableProbe(prefix: "", allowEmptyProbe: True, code: ConnectionReset, ignored: True)
+Weave.Windows.Core.Tests.ServiceFixtureTests.OnlyEmptyInitialResetIsAnIgnorableProbe(prefix: "C", allowEmptyProbe: True, code: ConnectionReset, ignored: False)
+Weave.Windows.Core.Tests.ServiceFixtureTests.TcpHealthCheckDoesNotKillTheSyntheticUpstream(resetProbe: False)
+Weave.Windows.Core.Tests.ServiceFixtureTests.TcpHealthCheckDoesNotKillTheSyntheticUpstream(resetProbe: True)
+Weave.Windows.Core.Tests.SessionEventJournalTests.NeverRecordsUnknownTextAndKeepsOnlyRecentTransitions
+Weave.Windows.Core.Tests.ShareOwnershipTests.ExactOwnerRetiresOnceAndOldCompletionCannotClearReplacement
+Weave.Windows.Core.Tests.ShareOwnershipTests.LateCreateCannotOwnARevokedGeneration
+Weave.Windows.Core.Tests.ShareOwnershipTests.LoopbackServerConcurrentDisposeDrainsAndZerosKeyExactlyOnce
+Weave.Windows.Core.Tests.ShareOwnershipTests.NaturallyCompletedLoopbackServerCanBeRetiredWithoutReplayingOrRetainingKey
+Weave.Windows.Core.Tests.SubscriptionArchiveExportTests.CancelBetweenEntriesPreservesPriorAndCleansOnlyItsOwnFile(existing: False)
+Weave.Windows.Core.Tests.SubscriptionArchiveExportTests.CancelBetweenEntriesPreservesPriorAndCleansOnlyItsOwnFile(existing: True)
+Weave.Windows.Core.Tests.SubscriptionArchiveExportTests.CancellationDuringReadbackDoesNotPublish
+Weave.Windows.Core.Tests.SubscriptionArchiveExportTests.EmptySelectionNeverTruncatesAnExistingArchive
+Weave.Windows.Core.Tests.SubscriptionArchiveExportTests.FailedReadbackNeverPublishesStagedContent
+Weave.Windows.Core.Tests.SubscriptionArchiveExportTests.FailureAfterFirstEntryLeavesDestinationExactlyAsItWas(existing: False)
+Weave.Windows.Core.Tests.SubscriptionArchiveExportTests.FailureAfterFirstEntryLeavesDestinationExactlyAsItWas(existing: True)
+Weave.Windows.Core.Tests.SubscriptionArchiveExportTests.FinalizedAllEntriesReplaceOrCreate(existing: False)
+Weave.Windows.Core.Tests.SubscriptionArchiveExportTests.FinalizedAllEntriesReplaceOrCreate(existing: True)
+Weave.Windows.Core.Tests.SubscriptionArchiveRecoveryTests.FailedRestoreReadbackDoesNotDeleteVerifiedOldArchive
+Weave.Windows.Core.Tests.SubscriptionArchiveRecoveryTests.IfRestoreCannotPublishItRetainsVerifiedOldArchiveAndReportsItsName(appeared: False)
+Weave.Windows.Core.Tests.SubscriptionArchiveRecoveryTests.IfRestoreCannotPublishItRetainsVerifiedOldArchiveAndReportsItsName(appeared: True)
+Weave.Windows.Core.Tests.SubscriptionArchiveRecoveryTests.OccupiedTargetAfterPartialCommitIsNotOverwritten
+Weave.Windows.Core.Tests.SubscriptionArchiveRecoveryTests.OrdinaryOverwriteCommitsAndRemovesOnlyItsOwnRollback
+Weave.Windows.Core.Tests.SubscriptionArchiveRecoveryTests.OriginalRelocatedIsRestoredBeforeVerifiedRollbackIsRemoved
+Weave.Windows.Core.Tests.SubscriptionArchiveRecoveryTests.ReplaceFailsWithoutRenameKeepsOriginalAndCleansOnlyStage(error: 1175)
+Weave.Windows.Core.Tests.SubscriptionArchiveRecoveryTests.ReplaceFailsWithoutRenameKeepsOriginalAndCleansOnlyStage(error: 1176)
+Weave.Windows.Core.Tests.SubscriptionArchiveRecoveryTests.ReplaceFailsWithoutRenameKeepsOriginalAndCleansOnlyStage(error: 32)
+Weave.Windows.Core.Tests.SubscriptionArchiveRecoveryTests.SuccessfulCommitWithLockedRollbackReportsRetainedPriorCopyNotFailure
+Weave.Windows.Core.Tests.SubscriptionArchiveRecoveryTests.UnknownReplacementStateKeepsStageAndDoesNotGuessWhichFileIsSafe(suspectRollback: False)
+Weave.Windows.Core.Tests.SubscriptionArchiveRecoveryTests.UnknownReplacementStateKeepsStageAndDoesNotGuessWhichFileIsSafe(suspectRollback: True)
+Weave.Windows.Core.Tests.SubscriptionChoiceTests.AutomaticRemainsAutomaticEvenWhenNodesExist
+Weave.Windows.Core.Tests.SubscriptionChoiceTests.FixedAndChainResolveIndependentlyAcrossProviders
+Weave.Windows.Core.Tests.SubscriptionChoiceTests.MissingNodeDoesNotFallBackToNameOrOtherProvider
+Weave.Windows.Core.Tests.SubscriptionChoiceTests.MissingProviderDoesNotResolveSharedNode
+Weave.Windows.Core.Tests.SubscriptionChoiceTests.ReplacementResolvesExactNewObjectAfterReordering
+Weave.Windows.Core.Tests.SubscriptionChoiceTests.UnresolvedChoiceCanResolveAgainIfExactIdentityReturns
+Weave.Windows.Core.Tests.SubscriptionNameSearchTests.EveryTermMatchesSingleVisibleName(query: "", name: "Tokyo Relay", expected: True)
+Weave.Windows.Core.Tests.SubscriptionNameSearchTests.EveryTermMatchesSingleVisibleName(query: "42", name: "Fixture 142", expected: True)
+Weave.Windows.Core.Tests.SubscriptionNameSearchTests.EveryTermMatchesSingleVisibleName(query: "Tokyo rELay", name: "Tokyo Relay", expected: True)
+Weave.Windows.Core.Tests.SubscriptionNameSearchTests.EveryTermMatchesSingleVisibleName(query: "alpha alpha", name: "Alpha", expected: True)
+Weave.Windows.Core.Tests.SubscriptionNameSearchTests.EveryTermMatchesSingleVisibleName(query: "east 42", name: "West 42", expected: False)
+Weave.Windows.Core.Tests.SubscriptionNameSearchTests.EveryTermMatchesSingleVisibleName(query: "fixture 42", name: "Fixture 142", expected: False)
+Weave.Windows.Core.Tests.SubscriptionNameSearchTests.EveryTermMatchesSingleVisibleName(query: "fixture 42", name: "Fixture 420", expected: True)
+Weave.Windows.Core.Tests.SubscriptionNameSearchTests.EveryTermMatchesSingleVisibleName(query: "fixture ４２", name: "Fixture 42", expected: True)
+Weave.Windows.Core.Tests.SubscriptionNameSearchTests.EveryTermMatchesSingleVisibleName(query: "private-source", name: "Tokyo Relay", expected: False)
+Weave.Windows.Core.Tests.SubscriptionNameSearchTests.EveryTermMatchesSingleVisibleName(query: "relay Tokyo", name: "Tokyo Relay", expected: True)
+Weave.Windows.Core.Tests.SubscriptionNameSearchTests.EveryTermMatchesSingleVisibleName(query: "　\t ", name: "Tokyo Relay", expected: True)
+Weave.Windows.Core.Tests.SubscriptionNameSearchTests.EveryTermMatchesSingleVisibleName(query: "东京 Cafe", name: "东京 Cafe Alpha", expected: True)
+Weave.Windows.Core.Tests.SubscriptionNameSearchTests.EveryTermMatchesSingleVisibleName(query: "東京 Cafe", name: "東京 Café Alpha", expected: False)
+Weave.Windows.Core.Tests.SubscriptionNameSearchTests.EveryTermMatchesSingleVisibleName(query: "東京　Ｃａｆｅ", name: "東京 Cafe Alpha", expected: True)
+Weave.Windows.Core.Tests.SubscriptionNameSearchTests.EveryTermMatchesSingleVisibleName(query: "🐱 西", name: "🐱 西站", expected: True)
+Weave.Windows.Core.Tests.SubscriptionNameSearchTests.ProjectionRetainsSourceOrderAndNeverMutatesRecords
+Weave.Windows.Core.Tests.SubscriptionNetworkTests.ActualCoreDNSReturnsUpstreamAddressesInFakeIPMode
+Weave.Windows.Core.Tests.SubscriptionNetworkTests.CoreDNSUsesAuthenticatedAPIAndKeepsOneWorkingAddressFamily
+Weave.Windows.Core.Tests.SubscriptionNetworkTests.OversizedCoreResponseIsRejected
+Weave.Windows.Core.Tests.SubscriptionNetworkTests.ResolvedPrivateAddressCannotOpenSocket
+Weave.Windows.Core.Tests.SubscriptionNetworkTests.SharedAddressPolicyMatchesEveryPlatformFixture
+Weave.Windows.Core.Tests.SubscriptionNetworkTests.UnusableCoreDNSNeverReturnsAnAddress(body: "[]")
+Weave.Windows.Core.Tests.SubscriptionNetworkTests.UnusableCoreDNSNeverReturnsAnAddress(body: "{\"Status\":0,\"Answer\":[{\"type\":1,\"data\":\"n"···)
+Weave.Windows.Core.Tests.SubscriptionNetworkTests.UnusableCoreDNSNeverReturnsAnAddress(body: "{\"Status\":3}")
+Weave.Windows.Core.Tests.SubscriptionNetworkTests.UnusableCoreDNSNeverReturnsAnAddress(body: "{\"Status\":\"invalid\"}")
+Weave.Windows.Core.Tests.SubscriptionReviewTests.AbsentListIsEmptyButExistingDirectoryAtListPathIsNotAnEmptyList
+Weave.Windows.Core.Tests.SubscriptionReviewTests.AsyncRemovalPersistsAndHonoursCancellation
+Weave.Windows.Core.Tests.SubscriptionReviewTests.NewReviewedReplacementReplacesOnlyUndoSlotAndDeleteClearsIt
+Weave.Windows.Core.Tests.SubscriptionReviewTests.RegionHintSkipsMalformedSurrogatesAndFindsLaterValidFlag
+Weave.Windows.Core.Tests.SubscriptionReviewTests.ReviewCannotRestoreDeletedSubscription
+Weave.Windows.Core.Tests.SubscriptionReviewTests.ReviewedReplacementCommitsOnlyTheExpectedVersion
+Weave.Windows.Core.Tests.SubscriptionReviewTests.UndoCannotBreakNewlyReferencedFixedNodeButMayRepairAlreadyMissingReference
+Weave.Windows.Core.Tests.SubscriptionReviewTests.UndoDoesNotRevertUnrelatedImportsAndRejectsStalePreview
+Weave.Windows.Core.Tests.SubscriptionReviewTests.UndoNeverOverwritesANewerExternalUpdateOrResurrectsRemoval(delete: False)
+Weave.Windows.Core.Tests.SubscriptionReviewTests.UndoNeverOverwritesANewerExternalUpdateOrResurrectsRemoval(delete: True)
+Weave.Windows.Core.Tests.SubscriptionReviewTests.UndoRestoresExactRecordAndIsSingleUseAndSessionLocal
+Weave.Windows.Core.Tests.SubscriptionReviewTests.UnreadableExistingListNeverBecomesAnEmptyWritableVault(document: "[null]")
+Weave.Windows.Core.Tests.SubscriptionReviewTests.UnreadableExistingListNeverBecomesAnEmptyWritableVault(document: "[{}]")
+Weave.Windows.Core.Tests.SubscriptionReviewTests.UnreadableExistingListNeverBecomesAnEmptyWritableVault(document: "null")
+Weave.Windows.Core.Tests.SubscriptionReviewTests.UnreadableExistingListNeverBecomesAnEmptyWritableVault(document: "{")
+Weave.Windows.Core.Tests.SubscriptionReviewTests.UnreadableExistingListNeverBecomesAnEmptyWritableVault(document: "{}")
+Weave.Windows.Core.Tests.SystemProxyEvidenceTests.BothConnectedModesInspectManualProxyOnce(tun: False)
+Weave.Windows.Core.Tests.SystemProxyEvidenceTests.BothConnectedModesInspectManualProxyOnce(tun: True)
+Weave.Windows.Core.Tests.SystemProxyEvidenceTests.ClassifiesOnlyUnambiguousManualSettings(raw: "  ", expected: "None")
+Weave.Windows.Core.Tests.SystemProxyEvidenceTests.ClassifiesOnlyUnambiguousManualSettings(raw: " HTTPS =work.example:8080; http =127.0.0.1:49152 ", expected: "HttpOnlyWeave")
+Weave.Windows.Core.Tests.SystemProxyEvidenceTests.ClassifiesOnlyUnambiguousManualSettings(raw: "127.0.0.12:49152", expected: "Other")
+Weave.Windows.Core.Tests.SystemProxyEvidenceTests.ClassifiesOnlyUnambiguousManualSettings(raw: "127.0.0.1:4915", expected: "Other")
+Weave.Windows.Core.Tests.SystemProxyEvidenceTests.ClassifiesOnlyUnambiguousManualSettings(raw: "127.0.0.1:49152", expected: "Weave")
+Weave.Windows.Core.Tests.SystemProxyEvidenceTests.ClassifiesOnlyUnambiguousManualSettings(raw: "127.0.0.1:49152;work.example:80", expected: "Unknown")
+Weave.Windows.Core.Tests.SystemProxyEvidenceTests.ClassifiesOnlyUnambiguousManualSettings(raw: "127.0.0.1:99999", expected: "Unknown")
+Weave.Windows.Core.Tests.SystemProxyEvidenceTests.ClassifiesOnlyUnambiguousManualSettings(raw: "http=127.0.0.1:49152;https=127.0.0.1:049152", expected: "HttpOnlyWeave")
+Weave.Windows.Core.Tests.SystemProxyEvidenceTests.ClassifiesOnlyUnambiguousManualSettings(raw: "http=127.0.0.1:49152;https=127.0.0.1:49152;unknown"···, expected: "Unknown")
+Weave.Windows.Core.Tests.SystemProxyEvidenceTests.ClassifiesOnlyUnambiguousManualSettings(raw: "http=127.0.0.1:49152;https=name:secret@work.exampl"···, expected: "Unknown")
+Weave.Windows.Core.Tests.SystemProxyEvidenceTests.ClassifiesOnlyUnambiguousManualSettings(raw: "http=127.0.0.1:49153;https=elsewhere.example:443", expected: "Other")
+Weave.Windows.Core.Tests.SystemProxyEvidenceTests.ClassifiesOnlyUnambiguousManualSettings(raw: "https=127.0.0.1:49152", expected: "Unknown")
+Weave.Windows.Core.Tests.SystemProxyEvidenceTests.ClassifiesOnlyUnambiguousManualSettings(raw: "https=127.0.0.1:49152; HTTP=127.0.0.1:49152", expected: "Weave")
+Weave.Windows.Core.Tests.SystemProxyEvidenceTests.ClassifiesOnlyUnambiguousManualSettings(raw: "https=127.0.0.1:49152;http=https://work.example:80", expected: "Unknown")
+Weave.Windows.Core.Tests.SystemProxyEvidenceTests.ClassifiesOnlyUnambiguousManualSettings(raw: "https=127.0.0.1:49152;http=localhost:49152", expected: "HttpsOnlyWeave")
+Weave.Windows.Core.Tests.SystemProxyEvidenceTests.ClassifiesOnlyUnambiguousManualSettings(raw: "https=127.0.0.1:49152;http=work.example:8080", expected: "HttpsOnlyWeave")
+Weave.Windows.Core.Tests.SystemProxyEvidenceTests.ClassifiesOnlyUnambiguousManualSettings(raw: "https=work.example:80;https=127.0.0.1:49152;http=1"···, expected: "Unknown")
+Weave.Windows.Core.Tests.SystemProxyEvidenceTests.ClassifiesOnlyUnambiguousManualSettings(raw: "name:secret@work.example:80", expected: "Unknown")
+Weave.Windows.Core.Tests.SystemProxyEvidenceTests.ClassifiesOnlyUnambiguousManualSettings(raw: "work.example:8080", expected: "Other")
+Weave.Windows.Core.Tests.SystemProxyEvidenceTests.ClassifiesOnlyUnambiguousManualSettings(raw: null, expected: "None")
+Weave.Windows.Core.Tests.SystemProxyEvidenceTests.ClosingADialogDoesNotTurnTheConnectionOff
+Weave.Windows.Core.Tests.SystemProxyEvidenceTests.InactiveSessionsAreNotReadAndChangedSessionsDiscardReturnedEvidence
+Weave.Windows.Core.Tests.SystemProxyEvidenceTests.InvalidPortOrUnboundedInputRemainsUnknown
+Weave.Windows.Core.Tests.SystemProxyEvidenceTests.UnavailableWindowsObservationDoesNotBecomeAConfirmedProxyRoute
+Weave.Windows.Core.Tests.TelemetryTests.ChartLayoutIsRightAlignedAndInsideItsBox
+Weave.Windows.Core.Tests.TelemetryTests.FullRingAndClearInvalidateRenderEvenWhenTotalsOrCountMatch
+Weave.Windows.Core.Tests.TelemetryTests.HealthIsUnknownUntilSomethingIsMeasured
+Weave.Windows.Core.Tests.TelemetryTests.HistoryKeepsRecentSamplesAndDistinguishesUntested
+Weave.Windows.Core.Tests.TelemetryTests.ProbeReportsEachNodeAsItFinishes
+Weave.Windows.Core.Tests.TelemetryTests.QuietTrafficDoesNotFillTheChart
+Weave.Windows.Core.Tests.TelemetryTests.RatesKeepDigitCountSteady(bytes: -5, value: "0.0", unit: "KB/s")
+Weave.Windows.Core.Tests.TelemetryTests.RatesKeepDigitCountSteady(bytes: 0, value: "0.0", unit: "KB/s")
+Weave.Windows.Core.Tests.TelemetryTests.RatesKeepDigitCountSteady(bytes: 1048576, value: "1.0", unit: "MB/s")
+Weave.Windows.Core.Tests.TelemetryTests.RatesKeepDigitCountSteady(bytes: 153600, value: "150", unit: "KB/s")
+Weave.Windows.Core.Tests.TelemetryTests.RatesKeepDigitCountSteady(bytes: 2048, value: "2.0", unit: "KB/s")
+Weave.Windows.Core.Tests.TelemetryTests.RatesKeepDigitCountSteady(bytes: 2516582, value: "2.4", unit: "MB/s")
+Weave.Windows.Core.Tests.TelemetryTests.RatesKeepDigitCountSteady(bytes: 262144000, value: "250", unit: "MB/s")
+Weave.Windows.Core.Tests.TelemetryTests.SeriesKeepsTheNewestSamplesAndTotals
+Weave.Windows.Core.Tests.TelemetryTests.SignalLevelFollowsDelay(milliseconds: 100, level: 2)
+Weave.Windows.Core.Tests.TelemetryTests.SignalLevelFollowsDelay(milliseconds: 12, level: 4)
+Weave.Windows.Core.Tests.TelemetryTests.SignalLevelFollowsDelay(milliseconds: 169, level: 2)
+Weave.Windows.Core.Tests.TelemetryTests.SignalLevelFollowsDelay(milliseconds: 170, level: 1)
+Weave.Windows.Core.Tests.TelemetryTests.SignalLevelFollowsDelay(milliseconds: 2400, level: 1)
+Weave.Windows.Core.Tests.TelemetryTests.SignalLevelFollowsDelay(milliseconds: 44, level: 4)
+Weave.Windows.Core.Tests.TelemetryTests.SignalLevelFollowsDelay(milliseconds: 45, level: 3)
+Weave.Windows.Core.Tests.TelemetryTests.SignalLevelFollowsDelay(milliseconds: 99, level: 3)
+Weave.Windows.Core.Tests.TelemetryTests.SignalLevelFollowsDelay(milliseconds: null, level: 0)
+Weave.Windows.Core.Tests.TelemetryTests.ToneSeparatesUntestedFromLost
+Weave.Windows.Core.Tests.TelemetryTests.TotalsAndDurationsAreReadable
+Weave.Windows.Core.Tests.TransferAndRoutingTests.AndroidJavaWireFormatIsCompatible
+Weave.Windows.Core.Tests.TransferAndRoutingTests.AuthenticatedTransferRoundTripAndTamperRejection
+Weave.Windows.Core.Tests.TransferAndRoutingTests.ChainRejectsLoopAndHttpEntryForUdpExit
+Weave.Windows.Core.Tests.TransferAndRoutingTests.DirectModeNeedsNoSubscriptionAndGlobalIgnoresStaleAppRules
+Weave.Windows.Core.Tests.TransferAndRoutingTests.LinkRoundTripAndCodeAreStable
+Weave.Windows.Core.Tests.TransferAndRoutingTests.NativeCoreAcceptsChainAndPinnedChinaRules
+Weave.Windows.Core.Tests.TransferAndRoutingTests.OneTimeServerIsCompatibleAndCannotBeFetchedTwice
+Weave.Windows.Core.Tests.TransferAndRoutingTests.ReceiverDistinguishesTransferTimeoutFromCancellation(sendHeaders: False, cancel: False)
+Weave.Windows.Core.Tests.TransferAndRoutingTests.ReceiverDistinguishesTransferTimeoutFromCancellation(sendHeaders: True, cancel: False)
+Weave.Windows.Core.Tests.TransferAndRoutingTests.ReceiverDistinguishesTransferTimeoutFromCancellation(sendHeaders: True, cancel: True)
+Weave.Windows.Core.Tests.TransferAndRoutingTests.RoutingModesHaveExplicitPrecedence(mode: Direct, hasRules: False)
+Weave.Windows.Core.Tests.TransferAndRoutingTests.RoutingModesHaveExplicitPrecedence(mode: Global, hasRules: False)
+Weave.Windows.Core.Tests.TransferAndRoutingTests.RoutingModesHaveExplicitPrecedence(mode: Rule, hasRules: True)
+Weave.Windows.Core.Tests.TransferAndRoutingTests.RulesAcceptOnlyStructuredTargets(text: "DOMAIN-SUFFIX,example.com,DIRECT")
+Weave.Windows.Core.Tests.TransferAndRoutingTests.RulesAcceptOnlyStructuredTargets(text: "IP-CIDR,192.168.0.0/16,DIRECT")
+Weave.Windows.Core.Tests.TransferAndRoutingTests.RulesAcceptOnlyStructuredTargets(text: "IP-CIDR6,fc00::/7,REJECT")
+Weave.Windows.Core.Tests.TransferAndRoutingTests.RulesRejectInvalidOrInjectedContent(text: "DOMAIN,example.com,DIRECT\nMATCH,DIRECT")
+Weave.Windows.Core.Tests.TransferAndRoutingTests.RulesRejectInvalidOrInjectedContent(text: "DOMAIN,example.com,unknown")
+Weave.Windows.Core.Tests.TransferAndRoutingTests.RulesRejectInvalidOrInjectedContent(text: "IP-CIDR,192.168.0.0/55,DIRECT")
+Weave.Windows.Core.Tests.TransferAndRoutingTests.RulesRejectInvalidOrInjectedContent(text: "IP-CIDR6,127.0.0.1/16,DIRECT")
+Weave.Windows.Core.Tests.TransferAndRoutingTests.SenderDisconnectDuringTheBodyExplainsHowToRetry
+Weave.Windows.Core.Tests.TransferAndRoutingTests.TransferNeverConnectsToPublicOrAmbiguousAddresses(host: "+192.168.1.2")
+Weave.Windows.Core.Tests.TransferAndRoutingTests.TransferNeverConnectsToPublicOrAmbiguousAddresses(host: "0x7f000001")
+Weave.Windows.Core.Tests.TransferAndRoutingTests.TransferNeverConnectsToPublicOrAmbiguousAddresses(host: "127.0.0.1.evil.example")
+Weave.Windows.Core.Tests.TransferAndRoutingTests.TransferNeverConnectsToPublicOrAmbiguousAddresses(host: "192.168.01.1")
+Weave.Windows.Core.Tests.TransferAndRoutingTests.TransferNeverConnectsToPublicOrAmbiguousAddresses(host: "192.168.1.2 ")
+Weave.Windows.Core.Tests.TransferAndRoutingTests.TransferNeverConnectsToPublicOrAmbiguousAddresses(host: "8.8.8.8")
+Weave.Windows.Core.Tests.TransferAndRoutingTests.TransferNeverConnectsToPublicOrAmbiguousAddresses(host: "localhost")
+Weave.Windows.Core.Tests.TransferAndRoutingTests.TruncatedAndTrailingPacketsAreRejected
+Weave.Windows.Core.Tests.TunAddressSpaceTests.AvoidsTheDefaultMihomoAdapterAddresses
+Weave.Windows.Core.Tests.TunAddressSpaceTests.ConsumesJustOnePassAndStopsAfterAllSlotsAreOccupied
+Weave.Windows.Core.Tests.TunAddressSpaceTests.DoesNotReuseAnOccupiedAddressWhenAllCandidatesAreTaken
+Weave.Windows.Core.Tests.TunAddressSpaceTests.IPv4OnlyIgnoresOccupiedIPv6SlotsButStillAvoidsBusyIPv4Pools
+Weave.Windows.Core.Tests.TunAddressSpaceTests.SkipsAnOccupiedIpv4PoolOrIpv6Subnet(occupied: "198.19.0.1")
+Weave.Windows.Core.Tests.TunAddressSpaceTests.SkipsAnOccupiedIpv4PoolOrIpv6Subnet(occupied: "198.19.63.254")
+Weave.Windows.Core.Tests.TunAddressSpaceTests.SkipsAnOccupiedIpv4PoolOrIpv6Subnet(occupied: "fd57:6561:7665::2")
+Weave.Windows.Core.Tests.UnresolvedChainSelectionTests.AvailableReplacementClearsTheMissingNode
+Weave.Windows.Core.Tests.UnresolvedChainSelectionTests.RestoreOnlyPairsANodeWithItsOwner(oldSub: "s", oldNode: "n", shownSub: "s", shownNode: "n", savedSub: "s", savedNode: "n")
+Weave.Windows.Core.Tests.UnresolvedChainSelectionTests.RestoreOnlyPairsANodeWithItsOwner(oldSub: "s", oldNode: "n", shownSub: "s", shownNode: null, savedSub: "s", savedNode: "n")
+Weave.Windows.Core.Tests.UnresolvedChainSelectionTests.RestoreOnlyPairsANodeWithItsOwner(oldSub: "s", oldNode: "n", shownSub: null, shownNode: null, savedSub: "s", savedNode: "n")
+Weave.Windows.Core.Tests.UnresolvedChainSelectionTests.RestoreOnlyPairsANodeWithItsOwner(oldSub: null, oldNode: "orphan", shownSub: null, shownNode: null, savedSub: null, savedNode: null)
+Weave.Windows.Core.Tests.UnresolvedChainSelectionTests.RestoreOnlyPairsANodeWithItsOwner(oldSub: null, oldNode: null, shownSub: null, shownNode: null, savedSub: null, savedNode: null)
+Weave.Windows.Core.Tests.UnresolvedChainSelectionTests.SwitchingSubscriptionsNeverReusesTheOldNode
+Weave.Windows.Core.Tests.WindowsRefreshTests.DnsFamilyMismatchDoesNotBecomeUsableAddress
+Weave.Windows.Core.Tests.WindowsRefreshTests.InvalidCountersNeverAppearAsValidTraffic(frame: "[0,1]")
+Weave.Windows.Core.Tests.WindowsRefreshTests.InvalidCountersNeverAppearAsValidTraffic(frame: "{\"down\":-1,\"up\":100}")
+Weave.Windows.Core.Tests.WindowsRefreshTests.InvalidCountersNeverAppearAsValidTraffic(frame: "{\"down\":0,\"up\":-1}")
+Weave.Windows.Core.Tests.WindowsRefreshTests.InvalidCountersNeverAppearAsValidTraffic(frame: "{\"down\":0,\"up\":\"1\"}")
+Weave.Windows.Core.Tests.WindowsRefreshTests.InvalidCountersNeverAppearAsValidTraffic(frame: "{\"down\":0}")
+Weave.Windows.Core.Tests.WindowsRefreshTests.InvalidCountersNeverAppearAsValidTraffic(frame: "{\"down\":9223372036854775808,\"up\":0}")
+Weave.Windows.Core.Tests.WindowsRefreshTests.InvalidProviderDoesNotPartiallyOverwriteImportedNodes(malformed: "proxies: bad")
+Weave.Windows.Core.Tests.WindowsRefreshTests.InvalidProviderDoesNotPartiallyOverwriteImportedNodes(malformed: "proxy-providers: []")
+Weave.Windows.Core.Tests.WindowsRefreshTests.InvalidProviderDoesNotPartiallyOverwriteImportedNodes(malformed: "proxy-providers: {partial: {type: inline, filter: "···)
+Weave.Windows.Core.Tests.WindowsRefreshTests.InvalidProviderDoesNotPartiallyOverwriteImportedNodes(malformed: "proxy-providers: {remote: {type: http, url: 'https"···)
+Weave.Windows.Core.Tests.WindowsRefreshTests.InvalidRulesNamePhysicalLineWithoutEchoingDestination(rule: "DOMAIN,test.local,PROXY,no-resolve")
+Weave.Windows.Core.Tests.WindowsRefreshTests.InvalidRulesNamePhysicalLineWithoutEchoingDestination(rule: "DOMAIN-KEYWORD,*foo,PROXY")
+Weave.Windows.Core.Tests.WindowsRefreshTests.InvalidRulesNamePhysicalLineWithoutEchoingDestination(rule: "DST-PORT,0,DIRECT")
+Weave.Windows.Core.Tests.WindowsRefreshTests.InvalidRulesNamePhysicalLineWithoutEchoingDestination(rule: "NETWORK,t ls,REJECT")
+Weave.Windows.Core.Tests.WindowsRefreshTests.InvalidRulesNamePhysicalLineWithoutEchoingDestination(rule: "SRC-PORT,65536,PROXY")
+Weave.Windows.Core.Tests.WindowsRefreshTests.InvalidRulesNamePhysicalLineWithoutEchoingDestination(rule: "SRC-PORT,81-80,DIRECT")
+Weave.Windows.Core.Tests.WindowsRefreshTests.LocalImportCanUseSelfContainedProviderAndPreservesItsNodes
+Weave.Windows.Core.Tests.WindowsRefreshTests.PortalWithNormal200PageDoesNotPassGenerate204
+Weave.Windows.Core.Tests.WindowsRefreshTests.PreserveSavedNodeIdsAcrossACompleteReorderWithoutQuadraticScanning
+Weave.Windows.Core.Tests.WindowsRefreshTests.RulesPasteAndRoundTripThroughServiceProfile(source: "DOMAIN-KEYWORD,devbox,proxy", expected: "DOMAIN-KEYWORD,devbox,DEFAULT")
+Weave.Windows.Core.Tests.WindowsRefreshTests.RulesPasteAndRoundTripThroughServiceProfile(source: "dst-port,0080-00443,PROXY", expected: "DST-PORT,80-443,DEFAULT")
+Weave.Windows.Core.Tests.WindowsRefreshTests.RulesPasteAndRoundTripThroughServiceProfile(source: "dst-port,65535,DIRECT", expected: "DST-PORT,65535,DIRECT")
+Weave.Windows.Core.Tests.WindowsRefreshTests.RulesPasteAndRoundTripThroughServiceProfile(source: "ip-cidr,10.0.0.0/8,direct,no-resolve", expected: "IP-CIDR,10.0.0.0/8,DIRECT,no-resolve")
+Weave.Windows.Core.Tests.WindowsRefreshTests.RulesPasteAndRoundTripThroughServiceProfile(source: "network,UDP,reject", expected: "NETWORK,udp,REJECT")
+Weave.Windows.Core.Tests.WindowsRefreshTests.RulesPasteAndRoundTripThroughServiceProfile(source: "src-port,00053,DIRECT", expected: "SRC-PORT,53,DIRECT")
+Weave.Windows.Core.Tests.WindowsRefreshTests.TrafficReadsOnlyFirstFrameEvenWhenFramesShareAChunk(chunk: 4)
+Weave.Windows.Core.Tests.WindowsRefreshTests.TrafficReadsOnlyFirstFrameEvenWhenFramesShareAChunk(chunk: 4096)
+Weave.Windows.Core.Tests.WindowsV1Tests.AliasMergeKeepsProtocolAndCredentials
+Weave.Windows.Core.Tests.WindowsV1Tests.BadDocumentsAreNotPartiallyImported(text: "a: &a {loop: *a}\nproxies: []")
+Weave.Windows.Core.Tests.WindowsV1Tests.BadDocumentsAreNotPartiallyImported(text: "proxies: []")
+Weave.Windows.Core.Tests.WindowsV1Tests.BadDocumentsAreNotPartiallyImported(text: "proxies: [oops]")
+Weave.Windows.Core.Tests.WindowsV1Tests.BadDocumentsAreNotPartiallyImported(text: "proxies: [{name: duplicate, type: http}, {name: du"···)
+Weave.Windows.Core.Tests.WindowsV1Tests.BadDocumentsAreNotPartiallyImported(text: "proxies:\n- {name: no-type}")
+Weave.Windows.Core.Tests.WindowsV1Tests.BundledCoreLoadsDuplicateNamesAcrossSubscriptionsAndStopsCleanly
+Weave.Windows.Core.Tests.WindowsV1Tests.JsonAndBase64RetainNodes
+Weave.Windows.Core.Tests.WindowsV1Tests.NodeIdsDoNotChangeWithOrdering
+Weave.Windows.Core.Tests.WindowsV1Tests.ReadinessChecksSessionPortAndTun(json: "[]", expected: False)
+Weave.Windows.Core.Tests.WindowsV1Tests.ReadinessChecksSessionPortAndTun(json: "{\"mixed-port\":42,\"tun\":{\"enable\":false}}", expected: False)
+Weave.Windows.Core.Tests.WindowsV1Tests.ReadinessChecksSessionPortAndTun(json: "{\"mixed-port\":42,\"tun\":{\"enable\":true}}", expected: True)
+Weave.Windows.Core.Tests.WindowsV1Tests.ReadinessChecksSessionPortAndTun(json: "{\"mixed-port\":43,\"tun\":{\"enable\":true}}", expected: False)
+Weave.Windows.Core.Tests.WindowsV1Tests.ReadinessChecksSessionPortAndTun(json: "{\"mixed-port\":\"42\",\"tun\":{\"enable\":true}}", expected: False)
+Weave.Windows.Core.Tests.WindowsV1Tests.RedirectAndProviderPreserveOriginalSource
+Weave.Windows.Core.Tests.WindowsV1Tests.SessionConfigUsesPrivateControllerAndNeverDefaultsToDirect
+Weave.Windows.Core.Tests.WindowsV1Tests.SevenThemesAndNineDiagnosticTargets
+Weave.Windows.Core.Tests.WindowsV1Tests.UnindentedSequenceRetainsAll65Nodes
