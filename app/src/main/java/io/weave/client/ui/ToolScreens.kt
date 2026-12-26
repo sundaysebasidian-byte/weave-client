@@ -754,7 +754,7 @@ private fun ConnectedSessionScreen(
                     { detail = connection }, packageName = label?.takeIf { it.appliesTo(connection) }?.packageName,
                     unknown = connection.uid <= 0, blocked = exit.kind == ConnectionRouteKind.REJECT, live = true,
                 ) {
-                    WeaveMeterBar(bytes.toFloat() / flow.peak.coerceAtLeast(1),
+                    if (bytes > 0) WeaveMeterBar(bytes.toFloat() / flow.peak.coerceAtLeast(1),
                         Modifier.fillMaxWidth().scale(if (rtl) -1f else 1f, 1f), color = ink)
                 }
             }
@@ -851,7 +851,7 @@ private fun ConnectionDetails(
     DiagnosticSheet(row.destination.ifBlank { stringResource(R.string.library_unknown) }, dismiss, seed,
         close = close, closeEnabled = enabled) {
         val speed = row.bytesPerSecond?.takeIf { row.hasMeasuredCounters }?.let { TrafficFormat.rate(it).replace(".0 ", " ") }
-        Text(listOfNotNull(app, row.network.uppercase(), speed).filter(String::isNotBlank).joinToString(" · "), translate = false)
+        Text(listOfNotNull(app, row.network.uppercase(), speed?.let(::leftToRight)).filter(String::isNotBlank).joinToString(" · "), translate = false)
         ConnectionMetrics(
             row.uploadBytes, row.downloadBytes, row.hasMeasuredCounters,
             durationMs = started?.let { (System.currentTimeMillis() - it).coerceAtLeast(0) },

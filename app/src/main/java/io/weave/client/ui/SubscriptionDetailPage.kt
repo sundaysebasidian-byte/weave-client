@@ -218,6 +218,7 @@ internal fun SubscriptionManagerDialog(
 
 
     val ready = !state.loading && !nodesPending && displayed != null
+    val canProbe = vpnConnected && !health.running && !state.running && ready && !showingHidden && nodes.size > subscription.hiddenCount
     WeaveToolScreen(
         title = displayName,
         translateTitle = false,
@@ -229,7 +230,7 @@ internal fun SubscriptionManagerDialog(
                 Icons.Rounded.Speed,
                 localizedContentDescription(if (vpnConnected) "多次测速并排序" else "连接后测速"),
                 onClick = onCheckHealth,
-                enabled = vpnConnected && !health.running && !state.running && ready && !showingHidden && nodes.size > subscription.hiddenCount,
+                enabled = canProbe,
                 busy = health.running,
                 modifier = Modifier.testTag("subscription-probe"),
             )
@@ -386,7 +387,7 @@ internal fun SubscriptionManagerDialog(
         }
         chosenNode?.let { node ->
             NodeDetailPage(node, pickerDisplayName(node, nameHints.orEmpty()), optionsOwner,
-                healthByName[node.name], health.checkedAtMillis != null,
+                healthByName[node.name], health, canProbe, onCheckHealth,
                 onHistory = { chosenId = null; historyNode = node },
                 onCopy = onCopyNode?.takeUnless { state.running }?.let { copyNode ->
                     { chosenId = null; copyNode(node) }

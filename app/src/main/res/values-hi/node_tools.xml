@@ -26,5 +26,5 @@
     <string name="node_limit">कुल डाउनलोड सीमा</string>
     <string name="node_estimate">अधिकतम %1$d MB डाउनलोड, प्रोटोकॉल डेटा अलग</string>
     <string name="node_metered">डेटा शुल्क लग सकता है। नई जाँच शुरू करें?</string>
-    <string name="node_evidence">केवल प्रवेश पृष्ठ का प्रतिक्रिया समय। प्लेबैक की पुष्टि नहीं हुई। — का मतलब है प्रतिक्रिया नहीं मापी गई।</string>
+    <string name="node_evidence">केवल प्रवेश पृष्ठ का प्रतिक्रिया समय। प्लेबैक की पुष्टि नहीं हुई। ○ का मतलब है प्रतिक्रिया नहीं मापी गई।</string>
 </resources>

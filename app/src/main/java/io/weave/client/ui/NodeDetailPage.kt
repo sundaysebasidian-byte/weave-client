@@ -4,8 +4,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
@@ -36,11 +34,8 @@ import io.weave.client.domain.ProxyNode
 import io.weave.client.routing.NodeRef
 import io.weave.client.subscription.NodeDetails
 import io.weave.client.subscription.SubscriptionOptions
-import io.weave.client.subscription.convert.CoreProtocol
 import io.weave.client.routing.CustomGroupStrategy
 import io.weave.client.subscription.SubscriptionSecretStore
-import io.weave.client.subscription.multiplierLabel
-import io.weave.client.subscription.nodeMultiplier
 import io.weave.client.transfer.QrCodeGenerator
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -51,7 +46,8 @@ import java.util.Date
 
 @Composable
 internal fun NodeDetailPage(
-    node: ProxyNode, title: String, owner: AppViewModel?, health: NodeHealthSnapshot?, checked: Boolean,
+    node: ProxyNode, title: String, owner: AppViewModel?, health: NodeHealthSnapshot?,
+    checks: SubscriptionHealthState, canProbe: Boolean, onProbe: () -> Unit,
     onHistory: () -> Unit, onCopy: (() -> Unit)?, onEdit: (() -> Unit)?, close: () -> Unit,
 ) {
     val context = LocalContext.current.applicationContext
@@ -60,11 +56,12 @@ internal fun NodeDetailPage(
     var otherFixedExit by remember(node) { mutableStateOf(false) }
     var details by remember(node) { mutableStateOf<NodeDetails?>(null) }
     var history by remember(node) { mutableStateOf<List<ProbeHistory.Daily>>(emptyList()) }
+    var historyFailed by remember(node) { mutableStateOf(false) }
     var loadFailed by remember(node) { mutableStateOf(false) }
     var failed by remember(node) { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var rename by rememberSaveable(node.id) { mutableStateOf(false) }
-    var sharing by remember(node) { mutableStateOf(false) }
+    var sharing by rememberSaveable(node.id) { mutableStateOf(false) }
     var alias by rememberToolDraft(node.id, node.alias) { mutableStateOf(node.alias.orEmpty()) }
     LaunchedEffect(node, owner) {
         try {
@@ -80,16 +77,17 @@ internal fun NodeDetailPage(
             loadFailed = true
         }
     }
-    LaunchedEffect(node, checked, health) {
+    LaunchedEffect(node, checks.checkedAtMillis, health) {
         try {
             history = withContext(Dispatchers.IO) {
                 AndroidProbeHistory.archive(context).daily(AndroidProbeHistory.today(), System.currentTimeMillis(),
                     node.subscriptionId, node.id).orEmpty()
             }
+            historyFailed = false
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            loadFailed = true
+            historyFailed = true
         }
     }
     fun save(next: SubscriptionOptions) {
@@ -111,36 +109,13 @@ internal fun NodeDetailPage(
     }
     WeavePage(title, { if (!busy) close() }, secure = true, translateTitle = false,
         modifier = Modifier.testTag("node-detail")) {
-        if (node.alias != null) Text(node.name, translate = false, style = MaterialTheme.typography.bodySmall)
-        val unknown = stringResource(R.string.library_unknown)
-        val protocol = CoreProtocol.entries.find { it.type == node.protocol }?.type ?: unknown
-        NodeHealthEvidence(protocol, health, checked)
-        WeaveMetricGrid(listOfNotNull(
-            WeaveMetric(stringResource(R.string.node_transport), details?.transport ?: unknown),
-            WeaveMetric("UDP", when (details?.udp) {
-                true -> stringResource(R.string.library_enabled)
-                false -> stringResource(R.string.library_disabled)
-                null -> unknown
-            }),
-            WeaveMetric(stringResource(R.string.mt_cipher), details?.encryption ?: unknown),
-            nodeMultiplier(node.name)?.let { WeaveMetric(stringResource(R.string.node_multiplier), multiplierLabel(it)) },
-        ), columns = 2)
+        NodeLatencyCard(node, health, checks, history, canProbe, onProbe, onHistory)
+        NodeAttributes(node, details)
+        if (historyFailed) Text(stringResource(R.string.probe_history_error), translate = false, color = MaterialTheme.colorScheme.error)
         if (loadFailed) Text("无法读取此订阅设置", color = MaterialTheme.colorScheme.error)
-        if (history.isNotEmpty()) {
-            Text(stringResource(R.string.library_latency), translate = false)
-            ProbeSparkline(history, AndroidProbeHistory.today())
-            val rate = 100L * history.sumOf { it.successes } / history.sumOf { it.attempts }.coerceAtLeast(1)
-            Text(stringResource(R.string.node_success) + " · $rate%", translate = false)
-            ProbeSparkline(history, AndroidProbeHistory.today(), success = true)
-        }
         if (failed) Text("保存失败，请重新打开", color = MaterialTheme.colorScheme.error)
         val initial = editor
-        val historyRow = @Composable {
-            WeaveActionRow(Icons.Rounded.History, stringResource(R.string.node_history), onHistory,
-                Modifier.testTag("probe-history-${node.id}"), translateTitle = false)
-        }
-        if (owner == null || initial == null) WeaveToolSection(contentPadding = PaddingValues(6.dp)) { historyRow() }
-        else {
+        if (owner != null && initial != null) {
             val options = initial.options
             val dashboard = owner.dashboard.collectAsStateWithLifecycle()
             val routes by owner.routes.collectAsStateWithLifecycle()
@@ -153,25 +128,18 @@ internal fun NodeDetailPage(
             }
             val editable = !initial.unreadable && !busy
             if (initial.unreadable) Text("无法读取此订阅设置", color = MaterialTheme.colorScheme.error)
+            val hidden = node.individuallyHidden
+            val keyword = options.hides(node.name)
             WeaveToolSection(contentPadding = PaddingValues(6.dp)) {
-                historyRow()
-                WeaveActionRow(Icons.Rounded.DriveFileRenameOutline, stringResource(R.string.node_alias),
-                    { rename = true }, Modifier.testTag("node-rename"), enabled = editable, translateTitle = false)
-                val hidden = node.individuallyHidden
-                WeaveActionRow(if (hidden) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
-                    stringResource(if (hidden) R.string.node_unhide else R.string.node_hide), {
+                NodeActions(node.id, hidden, editable, hidden || !keyword,
+                    onRename = { rename = true },
+                    onHide = {
                         save(options.copy(hiddenIds = if (hidden) options.hiddenIds - node.id else options.hiddenIds + node.id))
-                    }, Modifier.testTag("node-hide"),
-                    supporting = when {
-                        fixed -> stringResource(R.string.node_fixed)
-                        options.hides(node.name) -> stringResource(R.string.node_keyword)
-                        else -> null
-                    }, enabled = editable && (hidden || !options.hides(node.name)), translateTitle = false, translateSupporting = false)
-                WeaveActionRow(Icons.Rounded.QrCode, stringResource(R.string.node_share), { sharing = true },
-                    Modifier.testTag("node-share"), translateTitle = false)
-                if (onCopy != null) WeaveActionRow(Icons.Rounded.ContentCopy, stringResource(R.string.node_copy_here),
-                    onCopy, Modifier.testTag("copy-node-${node.id}"), translateTitle = false)
-                if (onEdit != null) WeaveActionRow(Icons.Rounded.Tune, "编辑连接参数", onEdit)
+                    },
+                    onShare = { sharing = true }, onCopy = onCopy)
+                if (fixed || keyword) Text(stringResource(if (fixed) R.string.node_fixed else R.string.node_keyword),
+                    Modifier.padding(horizontal = 10.dp), translate = false, style = MaterialTheme.typography.bodySmall)
+                if (onEdit != null) WeaveActionRow(SettingsCategoryIcons.connection, "编辑连接参数", onEdit)
             }
             if (primary) BackupNodePicker(owner, ref)
             if (sharing) NodeShareSheet({ owner.nodeLink(node, initial) }) { sharing = false }
@@ -308,7 +276,7 @@ private fun BackupNodePicker(owner: AppViewModel, primary: NodeRef) {
         }
     }
     WeaveToolSection(contentPadding = PaddingValues(6.dp)) {
-        WeaveActionRow(Icons.Rounded.SwapHoriz, stringResource(R.string.node_spare), { picking = true },
+        WeaveActionRow(WeaveIcons.Branches, stringResource(R.string.node_spare), { picking = true },
             Modifier.testTag("node-spare"), supporting = chosen?.displayName ?: if (spare != null) INVALID_EXIT_LABEL else null,
             enabled = !busy, translateTitle = false, translateSupporting = chosen == null)
         if (plan != null) {

@@ -1,6 +1,21 @@
 package io.weave.client.ui
 
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import io.weave.client.R
+import io.weave.client.subscription.NodeDetails
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
@@ -43,16 +58,42 @@ class SubscriptionDetailScrollTest {
         compose.onNodeWithText(row).performScrollTo().performClick()
     }
 
+    @Test fun compactNodeActionsPreserveAllCallbacksAndDisabledUdpAtLargeFont() {
+        val taps = mutableListOf<String>()
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val node = ProxyNode("a", "Fixture A", "", "fixture", "http", null)
+        compose.setContent {
+            WeaveTheme {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.5f),
+                    LocalLayoutDirection provides LayoutDirection.Rtl) {
+                    Column(Modifier.width(280.dp).verticalScroll(rememberScrollState())) {
+                        NodeAttributes(node, NodeDetails("TCP", null, false))
+                        NodeActions(node.id, false, true, true, { taps += "rename" }, { taps += "hide" },
+                            { taps += "share" }, { taps += "copy" })
+                    }
+                }
+            }
+        }
+        compose.onNodeWithContentDescription("UDP " + context.getString(R.string.library_disabled)).assertExists()
+        for (tag in listOf("node-rename", "node-hide", "node-share", "copy-node-a")) {
+            val button = compose.onNodeWithTag(tag).performScrollTo()
+            compose.waitUntil(5_000) { button.isDisplayed() }
+            button.assertHasClickAction().performClick()
+        }
+        compose.onNodeWithTag("copy-node-a").assert(hasContentDescription(context.getString(R.string.node_copy_here)))
+        compose.runOnIdle { assertEquals(listOf("rename", "hide", "share", "copy"), taps) }
+    }
+
     @Test fun hiddenRowsRemainReachableAndAliasesMatchOriginalNames() {
         val nodes = listOf(
             ProxyNode("visible", "Tokyo 2x", "", "fixture", "http", null, alias = "Office"),
             ProxyNode("hidden", "Reserved", "", "fixture", "ss", null, hidden = true, individuallyHidden = true),
         )
-        compose.setContent { WeaveTheme {
+        compose.setContent { StillKeyboard { WeaveTheme {
             SubscriptionManagerDialog(Subscription("fixture", "Test source", 2, hiddenCount = 1), nodes,
                 SubscriptionEditorState(), SubscriptionHealthState(), true,
                 {}, {}, {}, { _, _ -> }, { _, _ -> }, 0, false, {})
-        } }
+        } } }
         val list = compose.onNodeWithTag("subscription-detail-list")
         for (term in listOf("Tokyo", "office")) {
             list.performScrollToNode(hasTestTag("subscription-node-search"))
@@ -60,6 +101,7 @@ class SubscriptionDetailScrollTest {
             assertReachable("Office")
         }
         list.performScrollToNode(hasTestTag("subscription-hidden-count"))
+        compose.waitUntil(5_000) { compose.onNodeWithTag("subscription-hidden-count").isDisplayed() }
         compose.onNodeWithTag("subscription-hidden-count").performClick()
         assertReachable("Reserved")
         compose.onNodeWithTag("subscription-probe").assertIsNotEnabled()

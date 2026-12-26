@@ -81,7 +81,7 @@ internal fun FlowExit.ink(colors: ExitColors): Color {
     return when (kind) {
         ConnectionRouteKind.PROXY -> colors.proxies[colors.slots.indices[name] ?: 0]
         ConnectionRouteKind.DIRECT -> weaveToneColor(WeaveStatusTone.POSITIVE)
-        ConnectionRouteKind.REJECT -> weaveToneColor(WeaveStatusTone.CRITICAL)
+        ConnectionRouteKind.REJECT -> weaveToneColor(WeaveStatusTone.CAUTION)
         ConnectionRouteKind.UNKNOWN -> scheme.onSurfaceVariant
     }
 }

@@ -26,5 +26,5 @@
     <string name="node_limit">総ダウンロード上限</string>
     <string name="node_estimate">最大 %1$d MB をダウンロード、通信の諸経費は別途</string>
     <string name="node_metered">通信料がかかる場合があります。新しい測定を開始しますか？</string>
-    <string name="node_evidence">入口の応答時間のみです。再生可否は未確認です。— は応答未測定です。</string>
+    <string name="node_evidence">入口の応答時間のみです。再生可否は未確認です。○ は応答未測定です。</string>
 </resources>

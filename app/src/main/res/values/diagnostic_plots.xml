@@ -9,4 +9,12 @@
     <string name="plot_break">The last interval is compressed.</string>
     <string name="plot_days">Daily success rates for the last %1$d days, oldest first, are %2$s.</string>
     <string name="plot_gap">No data</string>
+    <string name="plot_hide">Hide</string>
+    <string name="plot_speed">Upload &amp; download</string>
+    <string name="plot_trace">Traceroute</string>
+    <string name="plot_tls">TLS certificates</string>
+    <string name="plot_batch">Batch test</string>
+    <string name="plot_entries">Compare access</string>
+    <string name="plot_chain">Certificate chain</string>
+    <string name="plot_history">%1$d-day history, from oldest to newest</string>
 </resources>

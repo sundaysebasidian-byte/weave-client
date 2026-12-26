@@ -20,12 +20,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Language
-import androidx.compose.material.icons.rounded.Speed
-import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -44,7 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -111,7 +105,7 @@ internal data class PrivacyDnsState(
     fun stopped(): PrivacyDnsState = copy(running = false, stale = stale || (running && path != null))
 }
 
-private enum class DiagnosticSection(val label: String?) {
+internal enum class DiagnosticSection(val label: String?) {
     OVERVIEW(null), HISTORY(null), LOCAL(null), EXIT("IP 出口"), SITES("站点"), BROWSER("浏览器"), DNS("DNS")
 }
 
@@ -169,16 +163,17 @@ internal fun NetworkPrivacyCenterDialog(
     }
     // Give even a retiring callback its own state delegate, never the new request's view.
     var webView by remember(browserProbeRequest) { mutableStateOf<WebView?>(null) }
-    var summaryPreview by remember { mutableStateOf<String?>(null) }
+    var summaryPreview by rememberToolDraft { mutableStateOf<String?>(null) }
     var summaryCopied by remember(report, ipQualityState.report, endpointState.report, browserResult,
         ipQualityState.stale, endpointState.stale, dns, leaks) { mutableStateOf(false) }
     val browserRunning = browserProbeRequest != null && browserResult == null && browserError == null
-    var section by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(DiagnosticSection.OVERVIEW) }
+    var section by rememberSaveable { mutableStateOf(DiagnosticSection.OVERVIEW) }
     val tabsState = rememberLazyListState()
     LaunchedEffect(section) {
         tabsState.animateScrollToItem(section.ordinal)
     }
     val running = leaks.running || dns.running || ipQualityState.running || endpointState.running || browserRunning || downloadState.running
+    var selection by rememberSaveable(running) { mutableStateOf<DiagnosticSection?>(null) }
     val webRtc = webRtcCrossCheck(
         result = browserResult?.takeIf { browserError == null },
         browserRunning = browserRunning,
@@ -195,39 +190,39 @@ internal fun NetworkPrivacyCenterDialog(
         }
     }
 
-    summaryPreview?.let { snapshot ->
-        val summaryNotice = rememberDialogNotice()
-        WeaveDialog(
-            onDismissRequest = { summaryPreview = null },
-            title = { Text(l("脱敏检测摘要")) },
-            text = {
-                DialogNoticeHost(summaryNotice) {
-                    LazyColumn(modifier = Modifier.heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        item { Text(l("仅包含检测状态与耗时，不含 IP、订阅或节点信息。复制后，其他应用可能读取剪贴板。")) }
-                        item { Text(snapshot, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = {
-                summaryCopied = copySensitiveText(context, "Weave diagnostics", snapshot, expireAfterCopy = false)
-                if (summaryCopied) {
-                    summaryPreview = null
-                } else {
-                    summaryNotice.show(l("无法写入剪贴板，请重试"))
-                }
-            }) { Text(l("复制")) } },
-            dismissButton = { TextButton(onClick = { summaryPreview = null }) { Text(l("取消")) } },
-        )
-    }
-
     WeaveToolScreen(
         title = l("网络与隐私检测"),
         onDismiss = onDismiss,
         actions = {
             // Stops the run but keeps the page and earlier results open.
-            if (running) TextButton(onClick = onCancel, modifier = Modifier.testTag("diagnostic-dismiss-or-cancel")) { Text(l("取消检测")) }
+            if (running && section != DiagnosticSection.OVERVIEW) TextButton(onClick = onCancel, modifier = Modifier.testTag("diagnostic-dismiss-or-cancel")) { Text(l("取消检测")) }
         },
     ) {
+        summaryPreview?.let { snapshot ->
+            val summaryNotice = rememberDialogNotice()
+            WeaveDialog(
+                onDismissRequest = { summaryPreview = null },
+                title = { Text(l("脱敏检测摘要")) },
+                text = {
+                    DialogNoticeHost(summaryNotice) {
+                        LazyColumn(modifier = Modifier.heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            item { Text(l("仅包含检测状态与耗时，不含 IP、订阅或节点信息。复制后，其他应用可能读取剪贴板。")) }
+                            item { Text(snapshot, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
+                        }
+                    }
+                },
+                confirmButton = { TextButton(onClick = {
+                    summaryCopied = copySensitiveText(context, "Weave diagnostics", snapshot, expireAfterCopy = false)
+                    if (summaryCopied) {
+                        summaryPreview = null
+                    } else {
+                        summaryNotice.show(l("无法写入剪贴板，请重试"))
+                    }
+                }) { Text(l("复制")) } },
+                dismissButton = { TextButton(onClick = { summaryPreview = null }) { Text(l("取消")) } },
+            )
+        }
+
             Column(Modifier.padding(horizontal = WeaveUiTokens.screenHorizontal)) {
                 // Keep the probe owned by the dialog, outside LazyColumn's recycling lifecycle.
                 if (browserRunning) {
@@ -281,30 +276,15 @@ internal fun NetworkPrivacyCenterDialog(
                             report = report,
                             ipState = ipQualityState,
                             endpointState = endpointState,
-                            browserRunning = browserRunning,
-                            downloadRunning = downloadState.running,
+                            checking = running,
+                            browserFailed = browserError != null || browserResult?.error != null,
                             dns = dns,
                             leaks = leaks,
                             webRtc = webRtc.verdict,
                             onSection = { section = it },
-                            action = {
-                                Button(
-                                    onClick = onRunFullCheck,
-                                    enabled = !running,
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    if (running) {
-                                        WeaveBusy(
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                        Spacer(Modifier.width(8.dp))
-                                    } else {
-                                        Icon(Icons.Rounded.Speed, contentDescription = null)
-                                        Spacer(Modifier.width(8.dp))
-                                    }
-                                    Text(if (running) l("检测中…") else l("运行完整检测"))
-                                }
-                            },
+                            selection = selection,
+                            onSelect = { selection = it },
+                            onRun = if (running) onCancel else onRunFullCheck,
                         )
                     }
                     if (section == DiagnosticSection.OVERVIEW) item {
@@ -691,10 +671,11 @@ internal fun NetworkPrivacyCenterDialog(
     }
 }
 
-private class EvidenceArea(
+internal class EvidenceArea(
     val section: DiagnosticSection,
     val icon: androidx.compose.ui.graphics.vector.ImageVector,
     val label: String,
+    val shortLabel: String,
     val metric: Pair<String, EvidenceTone>,
 )
 
@@ -703,54 +684,40 @@ private fun DiagnosticsSummary(
     report: PrivacyObservationReport,
     ipState: IpQualityProbeState,
     endpointState: CommonEndpointProbeState,
-    browserRunning: Boolean,
-    downloadRunning: Boolean,
+    checking: Boolean,
+    browserFailed: Boolean,
     dns: PrivacyDnsState,
     leaks: LeakProbeState,
     webRtc: WebRtcVerdict,
     onSection: (DiagnosticSection) -> Unit,
-    action: @Composable () -> Unit,
+    selection: DiagnosticSection?,
+    onSelect: (DiagnosticSection) -> Unit,
+    onRun: () -> Unit,
 ) {
     val language = LocalWeaveLanguage.current
     val packaged = LocalReleasedAppCopy.current
     fun copy(source: String): String = resolveAppOwnedCopy(source, language, staged = null, released = packaged)
-    val checking = ipState.running || endpointState.running || browserRunning || dns.running || downloadRunning || leaks.running
-    val changed = ipState.stale || endpointState.stale || dns.stale || leaks.stale
-    val explicitFailure = ipState.error != null || endpointState.error != null || dns.failure != null
     val ip = ipState.report
     val endpoints = endpointState.report
     val ipAttention = ip != null && (
         ip.crossFamilyRegionMismatch ||
             ip.checks.any { it.state == IpQualityState.ATTENTION && it.id != "proxy" }
         )
-    val sitesAttention = endpoints != null && endpoints.results.isNotEmpty() && endpoints.availableCount == 0
-    val dnsAttention = dns.path?.answered == false
     val found = leaks.report?.takeUnless { leaks.stale }
     // Settings alone are no result: nothing is coloured until a check has run.
     val localWarning = found != null && report.attentionCount > 0
-    val hasAttention = (found?.leaks ?: 0) > 0 || localWarning || webRtc.leak || ipAttention || sitesAttention || dnsAttention
-    val webRtcErrorOrUnknown = webRtc in setOf(WebRtcVerdict.UNAVAILABLE, WebRtcVerdict.EXIT_UNKNOWN)
     val untested = copy("未检测")
     val unknown = copy("未知")
     val testing = copy("检测中…")
     val retest = copy("重新检测")
 
-    val overall = when {
-        checking -> testing to EvidenceTone.RUNNING
-        changed -> retest to EvidenceTone.QUIET
-        hasAttention -> copy("注意") to EvidenceTone.ATTENTION
-        explicitFailure || webRtcErrorOrUnknown ->
-            unknown to EvidenceTone.UNKNOWN
-        ip != null || endpoints != null || dns.path != null || webRtc.clear || webRtc == WebRtcVerdict.NO_PUBLIC_CANDIDATE ->
-            null to EvidenceTone.QUIET
-        else -> untested to EvidenceTone.QUIET
-    }
+    val failed = copy("请求失败") to EvidenceTone.FAILED
     val ipMetric = when {
         ipState.running -> testing to EvidenceTone.RUNNING
         ipState.stale -> retest to EvidenceTone.QUIET
-        ipState.error != null -> unknown to EvidenceTone.UNKNOWN
+        ipState.error != null -> failed
         ip == null -> untested to EvidenceTone.QUIET
-        ip.crossFamilyRegionMismatch -> copy("注意") to EvidenceTone.ATTENTION
+        ip.crossFamilyRegionMismatch -> stringResource(R.string.privacy_ip_cross_family_mismatch) to EvidenceTone.ATTENTION
         else -> when {
             ip.ipv4 != null && ip.ipv6 != null -> "IPv4 · IPv6" to if (ipAttention) EvidenceTone.ATTENTION else EvidenceTone.OBSERVED
             ip.ipv4 != null -> "IPv4" to if (ipAttention) EvidenceTone.ATTENTION else EvidenceTone.OBSERVED
@@ -758,21 +725,27 @@ private fun DiagnosticsSummary(
             else -> unknown to EvidenceTone.UNKNOWN
         }
     }
-    val browserMetric = webRtcMetric(webRtc, unknown, testing, untested)
+    val browserMetric = when (webRtc) {
+        WebRtcVerdict.HOST_EXPOSED -> stringResource(R.string.privacy_webrtc_host_exposed) to EvidenceTone.EXPOSURE
+        WebRtcVerdict.MISMATCH -> stringResource(R.string.privacy_webrtc_leak) to EvidenceTone.EXPOSURE
+        WebRtcVerdict.UNAVAILABLE -> if (browserFailed) failed else unknown to EvidenceTone.UNKNOWN
+        else -> webRtcMetric(webRtc, unknown, testing, untested)
+    }
     val siteMetric = when {
         endpointState.running ->
             "${endpointState.progress.size}/${io.weave.client.core.diagnostics.CommonEndpointProbe.COMMON_ENDPOINTS.size}" to EvidenceTone.RUNNING
         endpointState.stale -> retest to EvidenceTone.QUIET
-        endpointState.error != null -> unknown to EvidenceTone.UNKNOWN
+        endpointState.error != null -> failed
         endpoints == null -> untested to EvidenceTone.QUIET
         endpoints.results.isEmpty() -> unknown to EvidenceTone.UNKNOWN
         else -> "${endpoints.availableCount}/${endpoints.results.size}" to
-            if (endpoints.availableCount == 0) EvidenceTone.ATTENTION else EvidenceTone.OBSERVED
+            if (endpoints.availableCount < endpoints.results.size) EvidenceTone.ATTENTION else EvidenceTone.OBSERVED
     }
     val dnsMetric = when {
         dns.running -> testing to EvidenceTone.RUNNING
         dns.stale -> retest to EvidenceTone.QUIET
-        dns.failure != null -> unknown to EvidenceTone.UNKNOWN
+        dns.failure == PrivacyDnsFailure.NO_TUNNEL -> copy("网络尚未就绪，请连接并等待恢复后重试") to EvidenceTone.UNKNOWN
+        dns.failure == PrivacyDnsFailure.QUERY_FAILED -> failed
         dns.path == null -> untested to EvidenceTone.QUIET
         dns.path.answered -> "${dns.path.elapsedMs} ms" to EvidenceTone.OBSERVED
         else -> copy("DNS 未返回有效地址") to EvidenceTone.ATTENTION
@@ -781,43 +754,35 @@ private fun DiagnosticsSummary(
     val localMetric = when {
         leaks.running -> testing to EvidenceTone.RUNNING
         leaks.stale -> retest to EvidenceTone.QUIET
-        found != null && found.leaks > 0 -> stringResource(R.string.leak_count, found.leaks) to EvidenceTone.ATTENTION
+        leaks.unavailable -> copy("网络尚未就绪，请连接并等待恢复后重试") to EvidenceTone.UNKNOWN
+        found != null && found.leaks > 0 -> stringResource(R.string.leak_count, found.leaks) to EvidenceTone.EXPOSURE
         found != null && found.confirmed == 0 -> unknown to EvidenceTone.UNKNOWN
-        localWarning && found?.notices == 0 -> stringResource(R.string.privacy_local_attention, report.attentionCount) to EvidenceTone.ATTENTION
+        localWarning && found.notices == 0 -> stringResource(R.string.privacy_local_attention, report.attentionCount) to EvidenceTone.ATTENTION
         found != null && found.notices > 0 -> stringResource(R.string.leak_notice, found.notices) to EvidenceTone.ATTENTION
         found != null -> stringResource(R.string.leak_none) to EvidenceTone.OBSERVED
         else -> untested to EvidenceTone.QUIET
     }
     val covered = privacyEvidenceCoverage(
-        local = found != null,
+        local = found != null && !leaks.running && !leaks.unavailable,
         exit = ip != null && ip.completedProbes > 0 && !ipState.stale && ipState.error == null && !ipState.running,
-        sites = endpoints != null && !endpointState.stale && endpointState.error == null && !endpointState.running,
+        sites = !endpoints?.results.isNullOrEmpty() && !endpointState.stale && endpointState.error == null && !endpointState.running,
         browser = webRtc !in setOf(WebRtcVerdict.NOT_TESTED, WebRtcVerdict.RUNNING, WebRtcVerdict.UNAVAILABLE),
-        dns = dns.path != null && !dns.stale && !dns.running,
+        dns = dns.path != null && dns.failure == null && !dns.stale && !dns.running,
     )
     val areas = listOf(
-        EvidenceArea(DiagnosticSection.LOCAL, WeaveIcons.Shield, stringResource(R.string.leak_title), localMetric),
-        EvidenceArea(DiagnosticSection.EXIT, SettingsCategoryIcons.routing, copy("IP 出口"), ipMetric),
-        EvidenceArea(DiagnosticSection.BROWSER, WeaveIcons.Eye, copy("浏览器"), browserMetric),
-        EvidenceArea(DiagnosticSection.SITES, WeaveIcons.Apps, copy("站点"), siteMetric),
-        EvidenceArea(DiagnosticSection.DNS, WeaveIcons.Servers, "DNS", dnsMetric),
+        EvidenceArea(DiagnosticSection.LOCAL, WeaveIcons.Shield, stringResource(R.string.leak_title),
+            stringResource(R.string.leak_state), localMetric),
+        EvidenceArea(DiagnosticSection.EXIT, SettingsCategoryIcons.routing, copy("IP 出口"),
+            stringResource(R.string.library_exit), ipMetric),
+        EvidenceArea(DiagnosticSection.BROWSER, WeaveIcons.Eye, copy("浏览器"), copy("浏览器"), browserMetric),
+        EvidenceArea(DiagnosticSection.SITES, WeaveIcons.Apps, copy("站点"), copy("站点"), siteMetric),
+        EvidenceArea(DiagnosticSection.DNS, WeaveIcons.Servers, "DNS", "DNS", dnsMetric),
     )
-    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        EvidenceRing(
-            areas.map { it.metric.second }, "$covered/$PRIVACY_EVIDENCE_AREAS", overall.first, overall.second,
-            stringResource(R.string.privacy_coverage, covered, PRIVACY_EVIDENCE_AREAS),
-        )
-        action()
-        LiquidGlassPanel(
-            modifier = Modifier.fillMaxWidth(),
-            shape = androidx.compose.foundation.shape.RoundedCornerShape(WeaveUiTokens.panelRadius),
-        ) {
-            Column {
-                areas.forEachIndexed { index, area ->
-                    if (index > 0) WeaveInsetDivider(Modifier.padding(horizontal = WeaveUiTokens.rowHorizontal))
-                    EvidenceAreaRow(area.icon, area.label, area.metric.first, area.metric.second) { onSection(area.section) }
-                }
-            }
+    val selected = areas.find { it.section == selection } ?: preferredEvidence(areas.map { it.metric.second })?.let(areas::get)
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        EvidenceRing(areas, selected, covered, checking, onSelect, onRun)
+        if (selected != null && selected.metric.first != untested) {
+            EvidenceAreaCard(selected) { onSection(selected.section) }
         }
     }
 }
@@ -862,7 +827,7 @@ private fun DiagnosticSectionRunButton(
         }
     } else {
         Button(onClick = onRun, enabled = !running, modifier = Modifier.fillMaxWidth()) {
-            Icon(Icons.Rounded.Speed, contentDescription = null)
+            Icon(WeaveIcons.Pulse, contentDescription = null)
             Spacer(Modifier.width(8.dp))
             Text(label, translate = false)
         }
@@ -875,11 +840,11 @@ private fun ExternalPrivacyLinks(
     onOpen: (String) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        DiagnosticsSectionTitle(stringResource(R.string.privacy_external_title), Icons.Rounded.Language)
+        DiagnosticsSectionTitle(stringResource(R.string.privacy_external_title), WeaveIcons.Branches)
         links.forEach { (label, url) ->
             TextButton(onClick = { onOpen(url) }, modifier = Modifier.fillMaxWidth()) {
                 Text(label, modifier = Modifier.weight(1f), translate = false)
-                Icon(Icons.Rounded.ChevronRight, modifier = Modifier.mirrorInRtl(), contentDescription = null)
+                Icon(WeaveIcons.Next, modifier = Modifier.mirrorInRtl(), contentDescription = null)
             }
         }
     }
@@ -914,9 +879,9 @@ private fun LeakResultRow(result: LeakResult) {
     val packaged = LocalReleasedAppCopy.current
     fun l(source: String) = resolveAppOwnedCopy(source, language, staged = null, released = packaged)
     val (icon, color, label) = when (result.finding.verdict) {
-        LeakVerdict.SAFE -> Triple(Icons.Rounded.CheckCircle, scheme.secondary, l("已确认"))
-        LeakVerdict.LEAK -> Triple(Icons.Rounded.Warning, scheme.error, stringResource(R.string.leak_state))
-        LeakVerdict.NOTICE -> Triple(Icons.Rounded.Warning, scheme.tertiary, l("注意"))
+        LeakVerdict.SAFE -> Triple(WeaveIcons.Check, scheme.secondary, l("已确认"))
+        LeakVerdict.LEAK -> Triple(WeaveIcons.Alert, scheme.error, stringResource(R.string.leak_state))
+        LeakVerdict.NOTICE -> Triple(WeaveIcons.Alert, scheme.tertiary, l("注意"))
         LeakVerdict.UNKNOWN -> Triple(WeaveIcons.Info, scheme.tertiary, l("未知"))
     }
     Column {
@@ -965,9 +930,9 @@ internal fun leakText(finding: LeakFinding): Int = when (finding) {
 @Composable
 private fun NetworkObservationRow(observation: PrivacyObservation) {
     val (icon, color, label) = when (observation.state) {
-        ObservatoryState.VERIFIED -> Triple(Icons.Rounded.CheckCircle, MaterialTheme.colorScheme.secondary, "已确认")
+        ObservatoryState.VERIFIED -> Triple(WeaveIcons.Check, MaterialTheme.colorScheme.secondary, "已确认")
         ObservatoryState.CONFIGURED -> Triple(WeaveIcons.Info, MaterialTheme.colorScheme.onSurfaceVariant, "已配置")
-        ObservatoryState.ATTENTION -> Triple(Icons.Rounded.Warning, MaterialTheme.colorScheme.error, "注意")
+        ObservatoryState.ATTENTION -> Triple(WeaveIcons.Alert, MaterialTheme.colorScheme.error, "注意")
         ObservatoryState.UNKNOWN -> Triple(WeaveIcons.Info, MaterialTheme.colorScheme.tertiary, "未知")
         ObservatoryState.NOT_TESTED -> Triple(WeaveIcons.Info, MaterialTheme.colorScheme.onSurfaceVariant, "未测试")
     }
@@ -1061,7 +1026,7 @@ private fun NetworkLatencyRow(latency: IpQualityLatency, scaleMillis: Int?) {
         DiagnosticMeasureBar(it, color = color)
     }
     Text(
-        "P95 ${latency.p95Ms?.let { "$it ms" } ?: "—"} · ${localizeWeaveText("抖动", language)} ${latency.jitterMs?.let { "$it ms" } ?: "—"}",
+        "P95 ${latency.p95Ms?.let { "$it ms" } ?: "—"} · ${localizeWeaveText("抖动", language)} ${latency.jitterMs?.let { leftToRight("$it ms") } ?: "—"}",
         color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, translate = false,
     )
     Text(
@@ -1079,8 +1044,8 @@ private fun NetworkLatencyRow(latency: IpQualityLatency, scaleMillis: Int?) {
 @Composable
 private fun NetworkIpCheckRow(check: IpQualityCheck) {
     val (icon, color, label) = when (check.state) {
-        IpQualityState.VERIFIED -> Triple(Icons.Rounded.CheckCircle, MaterialTheme.colorScheme.secondary, "已确认")
-        IpQualityState.ATTENTION -> Triple(Icons.Rounded.Warning, MaterialTheme.colorScheme.error, "注意")
+        IpQualityState.VERIFIED -> Triple(WeaveIcons.Check, MaterialTheme.colorScheme.secondary, "已确认")
+        IpQualityState.ATTENTION -> Triple(WeaveIcons.Alert, MaterialTheme.colorScheme.error, "注意")
         IpQualityState.UNKNOWN -> Triple(WeaveIcons.Info, MaterialTheme.colorScheme.tertiary, "未知")
         IpQualityState.NOT_TESTED -> Triple(WeaveIcons.Info, MaterialTheme.colorScheme.onSurfaceVariant, "未测试")
     }
@@ -1099,16 +1064,16 @@ private fun CommonEndpointRow(result: CommonEndpointResult?, endpoint: io.weave.
     val language = LocalWeaveLanguage.current
     val (icon, color, label) = when {
         result == null -> Triple(WeaveIcons.Info, MaterialTheme.colorScheme.onSurfaceVariant, "尚未检测")
-        result.failure != null -> Triple(Icons.Rounded.Warning, MaterialTheme.colorScheme.error, "未响应")
+        result.failure != null -> Triple(WeaveIcons.Alert, MaterialTheme.colorScheme.error, "未响应")
         result.statusCode?.let { it in 300..399 } == true -> Triple(WeaveIcons.Info, MaterialTheme.colorScheme.tertiary, "需复核")
         result.state == CommonEndpointState.VERIFIED -> Triple(
-            Icons.Rounded.CheckCircle,
+            WeaveIcons.Check,
             MaterialTheme.colorScheme.secondary,
             if (endpoint.kind == CommonEndpointKind.UNLOCK_ENTRY) "入口可用" else "可达",
         )
         result.state == CommonEndpointState.ATTENTION -> Triple(
-            Icons.Rounded.Warning,
-            MaterialTheme.colorScheme.error,
+            WeaveIcons.Info,
+            weaveToneColor(WeaveStatusTone.CAUTION),
             if (endpoint.kind == CommonEndpointKind.UNLOCK_ENTRY) "可能受限" else "受限",
         )
         else -> Triple(WeaveIcons.Info, MaterialTheme.colorScheme.tertiary, "未知")
@@ -1134,7 +1099,7 @@ private fun CommonEndpointRow(result: CommonEndpointResult?, endpoint: io.weave.
             }
             Text(
                 buildString {
-                    result?.latencyMs?.let { append(it).append(" ms") }
+                    result?.latencyMs?.let { append(leftToRight("$it ms")) }
                     result?.statusCode?.let {
                         if (isNotEmpty()) append(" · ")
                         append("HTTP ").append(it)
@@ -1148,7 +1113,7 @@ private fun CommonEndpointRow(result: CommonEndpointResult?, endpoint: io.weave.
         }
     }
     if (result?.regionBlocked == true) {
-        Text(stringResource(R.string.site_region_blocked), color = MaterialTheme.colorScheme.error,
+        Text(stringResource(R.string.site_region_blocked), color = weaveToneColor(WeaveStatusTone.CAUTION),
             style = MaterialTheme.typography.bodySmall, translate = false)
     } else if (result != null && result.state != CommonEndpointState.VERIFIED &&
         result.detail.isNotBlank() && result.statusCode?.let { it in 300..399 } != true

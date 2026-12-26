@@ -26,5 +26,5 @@
     <string name="node_limit">Total download limit</string>
     <string name="node_estimate">Up to %1$d MB of downloads, plus protocol overhead</string>
     <string name="node_metered">Data charges may apply. Start a new test?</string>
-    <string name="node_evidence">Entry response time only. Playback is unverified. — means no response measured.</string>
+    <string name="node_evidence">Entry response time only. Playback is unverified. ○ means no response measured.</string>
 </resources>

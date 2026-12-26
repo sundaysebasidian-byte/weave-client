@@ -60,7 +60,7 @@ internal fun DiagnosticRow(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)
             .semantics(mergeDescendants = true) { contentDescription = description },
     ) {
-        val valueColor = if (failed || blocked && live) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+        val valueColor = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
         val minHeight = if (inlineDot) WeaveUiTokens.minTouchTarget else WeaveUiTokens.rowMinHeight
         Row(Modifier.fillMaxWidth().heightIn(min = minHeight).padding(horizontal = 12.dp, vertical = if (inlineDot) 6.dp else 8.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -76,7 +76,7 @@ internal fun DiagnosticRow(
                     if (blocked) Icon(Icons.Rounded.Block, null, Modifier.size(16.dp), tint = valueColor)
                     if (inlineDot) Box(Modifier.size(8.dp)) { graph() }
                     Text(value, Modifier.widthIn(max = 108.dp), translate = false, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.bodySmall.merge(TabularNumbers),
+                        style = MaterialTheme.typography.bodySmall.merge(TabularNumbers).copy(textDirection = readingDirection(value)),
                         color = valueColor)
                 }
                 if (!live && !inlineDot) graph()

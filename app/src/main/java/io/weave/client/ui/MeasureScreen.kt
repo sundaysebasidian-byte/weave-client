@@ -19,12 +19,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Public
-import androidx.compose.material.icons.rounded.Route
-import androidx.compose.material.icons.rounded.Speed
-import androidx.compose.material.icons.rounded.SyncAlt
-import androidx.compose.material.icons.rounded.VerifiedUser
-import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TextButton
@@ -177,38 +171,19 @@ internal fun MeasureScreen(source: MeasureSource, nodes: List<ProxyNode>, connec
             NeedsConnection()
             return@WeaveToolScreen
         }
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp)) {
-            WeaveToolSection(contentPadding = androidx.compose.foundation.layout.PaddingValues(6.dp)) {
-                Column {
-                    MeasureTool.entries.forEach { entry ->
-                        WeaveActionRow(
-                            icon = when (entry) {
-                                MeasureTool.COMPARE -> Icons.Rounded.SyncAlt
-                                MeasureTool.ENTRIES -> Icons.Rounded.Public
-                                MeasureTool.BATCH, MeasureTool.SPEED -> Icons.Rounded.Speed
-                                MeasureTool.UDP -> Icons.Rounded.Public
-                                MeasureTool.TLS -> Icons.Rounded.VerifiedUser
-                                MeasureTool.PATH -> Icons.Rounded.Route
-                            },
-                            title = stringResource(entry.title), onClick = { tool = entry },
-                            modifier = Modifier.testTag("measure-${entry.name.lowercase()}"),
-                        )
-                    }
-                }
+        MeasureDirectory { tool = it }
+        // Results from one connection never carry over into the next.
+        key(session) {
+            val close = { tool = null }
+            when (tool) {
+                MeasureTool.COMPARE -> CompareScreen(source, nodes, close)
+                MeasureTool.BATCH, MeasureTool.ENTRIES -> NodeBatchScreen(source, nodes, tool == MeasureTool.BATCH, close)
+                MeasureTool.SPEED -> SpeedScreen(source, nodes, close)
+                MeasureTool.UDP -> UdpScreen(source, nodes, close)
+                MeasureTool.TLS -> TlsScreen(source, nodes, close)
+                MeasureTool.PATH -> PathScreen(source, nodes, close)
+                null -> Unit
             }
-        }
-    }
-    // Results from one connection never carry over into the next.
-    if (connected) key(session) {
-        val close = { tool = null }
-        when (tool) {
-            MeasureTool.COMPARE -> CompareScreen(source, nodes, close)
-            MeasureTool.BATCH, MeasureTool.ENTRIES -> NodeBatchScreen(source, nodes, tool == MeasureTool.BATCH, close)
-            MeasureTool.SPEED -> SpeedScreen(source, nodes, close)
-            MeasureTool.UDP -> UdpScreen(source, nodes, close)
-            MeasureTool.TLS -> TlsScreen(source, nodes, close)
-            MeasureTool.PATH -> PathScreen(source, nodes, close)
-            null -> Unit
         }
     }
 }
@@ -257,6 +232,7 @@ internal fun rememberMeasureRun(): MeasureRun {
 internal fun MeasureToolScreen(
     title: Int, run: MeasureRun, ready: Boolean, note: String = "", onStart: () -> Unit, onDismiss: () -> Unit,
     inlineAction: Boolean = false,
+    showProgress: Boolean = true,
     inputs: @Composable ColumnScope.(go: () -> Unit) -> Unit, results: @Composable ColumnScope.() -> Unit,
 ) {
     WeaveToolScreen(title = stringResource(title), onDismiss = onDismiss, secure = true) {
@@ -279,9 +255,9 @@ internal fun MeasureToolScreen(
                 else Button(onClick = go, enabled = ready, modifier = button) { Text(stringResource(R.string.mt_start), translate = false) }
             }
             if (note.isNotEmpty()) Text(note, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, translate = false)
-            if (run.running) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (run.running && showProgress) LinearProgressIndicator(Modifier.fillMaxWidth())
             run.failure?.let {
-                WeaveNotice(Icons.Rounded.Warning, reasonText(it), WeaveStatusTone.CRITICAL, translateMessage = false,
+                WeaveNotice(WeaveIcons.Info, reasonText(it), measureFailureTone(it), translateMessage = false,
                     modifier = Modifier.testTag("measure-failure"))
             }
             results()
@@ -297,6 +273,7 @@ internal fun MeasureField(
         OutlinedTextField(
             value = value, onValueChange = { onChange(it.take(1024)) }, label = { Text(label, translate = false) },
             enabled = enabled, singleLine = true, isError = value.isNotBlank() && !valid,
+            textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
             keyboardActions = KeyboardActions(onGo = { onGo() }),
             modifier = Modifier.fillMaxWidth().testTag(tag),

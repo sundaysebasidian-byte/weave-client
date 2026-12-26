@@ -9,4 +9,12 @@
     <string name="plot_break">Das letzte Intervall ist gestaucht.</string>
     <string name="plot_days">Die täglichen Erfolgsquoten der letzten %1$d Tage lauten in zeitlicher Reihenfolge %2$s.</string>
     <string name="plot_gap">Keine Daten</string>
+    <string name="plot_hide">Ausblenden</string>
+    <string name="plot_speed">Up- und Download</string>
+    <string name="plot_trace">Routenverfolgung</string>
+    <string name="plot_tls">TLS-Zertifikate</string>
+    <string name="plot_batch">Sammeltest</string>
+    <string name="plot_entries">Zugriff vergleichen</string>
+    <string name="plot_chain">Zertifikatskette</string>
+    <string name="plot_history">Letzte %1$d Tage, älteste zuerst</string>
 </resources>

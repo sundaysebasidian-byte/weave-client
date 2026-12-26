@@ -435,7 +435,7 @@ internal fun WeaveTile(
     }
 }
 
-private object AddMethodIcons {
+internal object AddMethodIcons {
     val link by lazy {
         strokeIcon(
             "add-link",

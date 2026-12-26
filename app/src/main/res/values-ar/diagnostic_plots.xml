@@ -9,4 +9,12 @@
     <string name="plot_break">الفاصل الأخير مضغوط.</string>
     <string name="plot_days">نسب النجاح اليومية لآخر %1$d يومًا من الأقدم إلى الأحدث هي %2$s.</string>
     <string name="plot_gap">لا توجد بيانات</string>
+    <string name="plot_hide">إخفاء</string>
+    <string name="plot_speed">الرفع والتنزيل</string>
+    <string name="plot_trace">تتبّع المسار</string>
+    <string name="plot_tls">شهادات TLS</string>
+    <string name="plot_batch">اختبار جماعي</string>
+    <string name="plot_entries">مقارنة الوصول</string>
+    <string name="plot_chain">سلسلة الشهادات</string>
+    <string name="plot_history">آخر %1$d أيام، من الأقدم إلى الأحدث</string>
 </resources>

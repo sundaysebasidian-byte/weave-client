@@ -26,5 +26,5 @@
     <string name="node_limit">Limite totale de téléchargement</string>
     <string name="node_estimate">Jusqu’à %1$d Mo, hors surdébit protocolaire</string>
     <string name="node_metered">Des frais peuvent s’appliquer. Lancer un nouveau test ?</string>
-    <string name="node_evidence">Temps de réponse à l’entrée uniquement. Lecture non vérifiée. — indique une réponse non mesurée.</string>
+    <string name="node_evidence">Temps de réponse à l’entrée uniquement. Lecture non vérifiée. ○ indique une réponse non mesurée.</string>
 </resources>

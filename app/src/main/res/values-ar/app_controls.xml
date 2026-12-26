@@ -46,7 +46,7 @@
     <string name="rpt_short">أيام السجل المحفوظة: %1$s. يغطي التقرير هذه الأيام فقط.</string>
     <string name="rpt_empty">لا توجد اختبارات سرعة يدوية في هذه الفترة</string>
     <string name="rpt_few">اختبارات قليلة جدًا</string>
-    <string name="rpt_median">وسيط زمن الاستجابة %1$s ms</string>
+    <string name="rpt_median">وسيط زمن الاستجابة \u2066%1$s ms\u2069</string>
     <string name="rpt_spread">التفاوت</string>
     <string name="rpt_runs">عدد الاختبارات</string>
     <string name="rpt_days">الأيام المشمولة</string>
