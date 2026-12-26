@@ -1,2 +1,0 @@
-h7 TESTS ProductExperienceUiTest#compactSettingsFitAndTabDragsCanBeCancelled,ProductExperienceUiTest#compactSettingsFitAndTabDragsCanBeCancelled - - -
-b7 TESTS ProductExperienceUiTest#compactSettingsFitAndTabDragsCanBeCancelled,ProductExperienceUiTest#compactSettingsFitAndTabDragsCanBeCancelled - - -
