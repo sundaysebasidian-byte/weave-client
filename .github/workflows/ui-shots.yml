@@ -5,7 +5,7 @@ on:
 permissions:
   contents: write
 concurrency:
-  group: ui-shots-9
+  group: ui-shots-10
   cancel-in-progress: true
 jobs:
   shots:
@@ -13,7 +13,7 @@ jobs:
     timeout-minutes: 60
     strategy:
       fail-fast: false
-      matrix: { tag: [m1, m2, m3, m4, m5] }
+      matrix: { tag: [h7, b7] }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with: { fetch-depth: 0 }

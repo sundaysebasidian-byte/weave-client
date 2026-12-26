@@ -28,12 +28,13 @@ start() {
 if [[ "$palette" == TESTS ]]; then
   start; n=0
   for class in ${locale//,/ }; do
+    ( sleep 100; { echo "== $class at 100s"; adb get-state; adb shell pidof $pkg; adb shell top -b -n1 -m 8; adb logcat -d -t 150; pid=$(adb shell pidof $pkg); adb root; sleep 3; adb shell debuggerd -j $pid | grep -A45 '"main"\|InstrumentationThr\|Instr:' | head -160; } >> "$out/$tag-hang.txt" 2>&1 ) < /dev/null & hang=$!
     for try in 1; do
       timeout 150 adb shell am instrument -w -r -e weaveIsolatedEmulator 1 -e class io.weave.client.ui.$class $run > "$logs/one.txt" 2>&1 < /dev/null
       grep -q 'INSTRUMENTATION_CODE' "$logs/one.txt" && break
       echo "== $class lost" >> "$out/$tag-lost.txt"; timeout 20 adb shell am force-stop $pkg || start < /dev/null
     done
-    cat "$logs/one.txt" >> "$out/$tag-full.txt"
+    kill $hang 2>/dev/null; cat "$logs/one.txt" >> "$out/$tag-full.txt"
   done
   exit 0
 fi
