@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- The starting window exists before the process can read a profile. -->
-    <color name="weave_launch_light">#F4F6F8</color>
+    <color name="weave_launch_light">#EDF0F3</color>
     <color name="weave_launch_dark">#0C0D10</color>
     <color name="weave_launch_background">@color/weave_launch_light</color>
     <bool name="weave_light_bars">true</bool>
