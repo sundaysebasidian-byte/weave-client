@@ -83,4 +83,26 @@ class NetworkRecordsTest {
         assertTrue(text, "diagnosis=target; exit=proxy" in text)
         assertTrue("app=unknown" in NetworkReport.build("https://secret", "x y", 36, false, NetworkRecord(), null, null))
     }
+    @Test fun attributionRequiresAnObservedNameAndDeduplicatesInFirstSeenOrder() {
+        val rows = listOf(
+            request(1, "tcp", "", RecordedRequest.Outcome.CLOSED, 1, uid = 1),
+            request(2, "tcp", " ", RecordedRequest.Outcome.CLOSED, 1, uid = 2),
+            request(3, "tcp", "EXAMPLE.COM", RecordedRequest.Outcome.CLOSED, 1, uid = 31),
+            request(4, "tcp", "example.com", RecordedRequest.Outcome.CLOSED, 1, uid = 32),
+            request(5, "tcp", "example.com", RecordedRequest.Outcome.CLOSED, 1, uid = 31),
+            request(6, "tcp", "example.com", RecordedRequest.Outcome.CLOSED, 1, uid = 0),
+        )
+        assertEquals(mapOf("example.com" to listOf(31, 32)), NetworkRecord(requests = rows).uidsByHost)
+    }
+    @Test fun untestedTargetCannotClaimSuccessfulDiagnosis() {
+        assertEquals(ConnectionDiagnosis.Verdict.UNVERIFIED, diagnosis("proxy", target = "skipped", verified = true).verdict)
+    }
+
+    @Test fun malformedIpv6OrBracketedDomainNeverStartsDiagnosis() {
+        listOf("2001:::1", "2001::1::", "[example.com]", "[127.0.0.1]:443", "[::ffff:999.2.3.4]").forEach {
+            assertNull(it, DiagnosisTarget.parse(it))
+        }
+        assertEquals(DiagnosisTarget("2001:db8::1", 443), DiagnosisTarget.parse("[2001:db8::1]"))
+    }
+
 }

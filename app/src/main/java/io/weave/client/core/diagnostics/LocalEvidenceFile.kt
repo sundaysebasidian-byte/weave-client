@@ -8,14 +8,7 @@ import java.io.IOException
 internal class LocalEvidenceFile(private val file: AtomicFile, private val maxBytes: Int) {
     fun read(): String? = try {
         file.openRead().use { stream ->
-            val buffer = ByteArray(maxBytes + 1)
-            var count = 0
-            while (count < buffer.size) {
-                val read = stream.read(buffer, count, buffer.size - count)
-                if (read <= 0) break
-                count += read
-            }
-            if (count > maxBytes) "" else String(buffer, 0, count, Charsets.UTF_8)
+            readEvidenceText(stream, maxBytes, stream.channel.size())
         }
     } catch (failure: FileNotFoundException) {
         if (file.baseFile.exists()) throw failure
@@ -43,4 +36,31 @@ internal class LocalEvidenceFile(private val file: AtomicFile, private val maxBy
             if (read() != text) throw IOException("Local evidence could not be persisted")
         }
     }
+}
+
+/** Start at the observed file length, but keep the hard byte limit even if it grows during read. */
+internal fun readEvidenceText(stream: java.io.InputStream, maxBytes: Int, length: Long): String {
+    require(maxBytes in 0 until Int.MAX_VALUE)
+    val cap = maxBytes + 1
+    var buffer = ByteArray(length.coerceIn(1L, cap.toLong()).toInt())
+    var count = 0
+    while (true) {
+        if (count == buffer.size) {
+            if (count == cap) return ""
+            val next = stream.read()
+            if (next < 0) break
+            val capacity = minOf(cap.toLong(), maxOf(count.toLong() + 1, count.toLong() * 2)).toInt()
+            buffer = buffer.copyOf(capacity)
+            buffer[count++] = next.toByte()
+        } else {
+            val read = stream.read(buffer, count, buffer.size - count)
+            if (read < 0) break
+            if (read == 0) {
+                val next = stream.read()
+                if (next < 0) break
+                buffer[count++] = next.toByte()
+            } else count += read
+        }
+    }
+    return if (count > maxBytes) "" else String(buffer, 0, count, Charsets.UTF_8)
 }

@@ -23,7 +23,9 @@ import io.weave.client.core.diagnostics.CoreConnection
 
 internal fun ownedConnectionIds(rows: List<CoreConnection>, uid: Int, installation: ConnectionLabel): List<String> {
     if (uid <= 0 || installation.text.isBlank() || installation.installedAt == null) return emptyList()
-    return rows.filter { it.uid == uid && installation.appliesTo(it) }.map { it.id }
+    val result = ArrayList<String>()
+    for (row in rows) if (row.uid == uid && installation.appliesTo(row)) result.add(row.id)
+    return result
 }
 
 /** An explicit anchor also covers moves beyond LazyColumn's nearby key window. */
@@ -79,10 +81,14 @@ internal data class SocketOptions(
         when (order) {
             SocketOrder.DEFAULT -> Unit
             SocketOrder.SPEED -> result.sortByDescending { it.bytesPerSecond }
-            SocketOrder.APP -> result.sortWith(compareBy<CoreConnection>(
-                { labels[it.uid]?.takeIf { name -> name.appliesTo(it) }?.text ?: "\uffff" },
-                { it.uid },
-            ))
+            SocketOrder.APP -> {
+                val keyed = result.mapIndexed { index, row ->
+                    if (index % 128 == 0) check()
+                    row to (labels[row.uid]?.takeIf { it.appliesTo(row) }?.text ?: "\uffff")
+                }.sortedWith(compareBy<Pair<CoreConnection, String>> { it.second }.thenBy { it.first.uid })
+                check()
+                return keyed.map { it.first }
+            }
             SocketOrder.OLDEST -> result.sortWith(compareBy(nullsLast<java.time.Instant>()) { it.startedAtInstant })
             SocketOrder.NEWEST -> result.sortByDescending { it.startedAtInstant }
             SocketOrder.UP -> result.sortByDescending { if (it.hasMeasuredCounters) it.uploadBytes else null }

@@ -55,4 +55,20 @@ class NodeAlertPolicyTest {
         val earlier = now - 86_400_000
         assertEquals("a", policy.decide(listOf(failing("a", earlier)), earlier).alert?.name)
     }
+    @Test fun futureOrPartiallyRecoveredFailuresDoNotNotify() {
+        assertNull(NodeAlertPolicy().decide(listOf(failing("n", at = now + 1)), now).alert)
+        assertNull(NodeAlertPolicy().decide(listOf(failing("n").copy(answeredAt = now - 1)), now).alert)
+        assertNull(NodeAlertPolicy().decide(listOf(failing("n").copy(firstAt = Long.MIN_VALUE)), now).alert)
+    }
+
+    @Test fun answeredRowsRecoverAndDirectNoLongerBlamesThePhone() {
+        val policy = NodeAlertPolicy()
+        policy.decide(listOf(failing("n")), now)
+        val recovered = failing("n").copy(answeredAt = now)
+        assertEquals(ExitSignal.FINE, exitSignal(listOf(recovered), "n", now))
+        assertEquals(setOf("n"), policy.decide(listOf(recovered), now + 1).recovered)
+        assertTrue(policy.decide(listOf(recovered), now + 2).recovered.isEmpty())
+        assertEquals(ExitSignal.SILENT, exitSignal(listOf(failing("n"), recovered.copy(name = "DIRECT")), "n", now))
+        assertEquals("n", NodeAlertPolicy().decide(listOf(failing("n"), recovered.copy(name = "DIRECT")), now).alert?.name)
+    }
 }

@@ -134,4 +134,18 @@ class LocalEvidenceTest {
         assertEquals(listOf(99L, 100L), totals.keys.toList())
         assertEquals(TrafficCount(Long.MAX_VALUE, 9), totals[100L])
     }
+    @Test fun boundedEvidenceReadHandlesGrowthExactLimitAndShortReads() {
+        fun read(value: String, cap: Int, length: Long) =
+            readEvidenceText(value.byteInputStream(), cap, length)
+        assertEquals("猫a", read("猫a", 4, 4))
+        assertEquals("猫a", read("猫a", 4, 0))
+        assertEquals("", read("猫ab", 4, 1))
+        assertEquals("", read("", 0, 0))
+        val bytes = "hello".byteInputStream()
+        val stream = object : java.io.FilterInputStream(bytes) {
+            override fun read(b: ByteArray, off: Int, len: Int): Int = 0
+        }
+        assertEquals("hello", readEvidenceText(stream, 5, 3))
+    }
+
 }

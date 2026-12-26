@@ -20,6 +20,10 @@ internal data class LogView(
     val level: String? = null,
     val fold: Boolean = false,
 ) {
+    private val needle by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        query.trim().takeIf { it.isNotEmpty() }?.let(::CaseFoldNeedle)
+    }
+
     fun repetitions(rows: List<VisibleLogLine>): Map<Long, Int> {
         if (!fold) return emptyMap()
         val counts = mutableMapOf<Long, Int>()
@@ -39,10 +43,8 @@ internal data class LogView(
     }
 
     fun project(rows: List<VisibleLogLine>, redacted: Boolean): List<VisibleLogLine> {
-        val term = query.trim()
-        if (level == null && term.isEmpty()) return rows
-        // Runs on every arriving batch over all retained lines, not only when the query changes.
-        val needle = if (term.isEmpty()) null else CaseFoldNeedle(term)
+        val needle = needle
+        if (level == null && needle == null) return rows
         return rows.filter {
             (level == null || level == it.line.level) && (needle == null || needle.foundIn(it.message(redacted)))
         }

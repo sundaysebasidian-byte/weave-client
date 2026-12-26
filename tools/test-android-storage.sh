@@ -372,6 +372,7 @@ quality_cases=(
   io.weave.client.ui.PrimaryActionLightDeviceTest#onlyTheConnectingStateMovesTheArcAndGeometryFollowsSizeChanges
   io.weave.client.ui.SparklineCacheTest#replacingTrafficSamplesInvalidatesTheCachedArea
   io.weave.client.ui.TrafficHistoryRecoveryTest#temporaryReadFailureCanRetryWithoutRotatingConsentOrLosingOlderRows
+  io.weave.client.ui.TrafficHistoryRecoveryTest#sameDayConsentChangeResetsLiveSamplingAndEnablesWithoutReopeningScreen
   io.weave.client.ui.SubscriptionLibraryUiTest#subscriptionOptionsValidatePrivateFieldsAndRequireConnectionForRetry
   io.weave.client.ui.SubscriptionLibraryUiTest#literalSuggestionsAndHiddenCountFollowThisSubscription
   io.weave.client.ui.SubscriptionLibraryUiTest#unreadableOptionsOfferResetWithoutInventingSuggestions
@@ -413,6 +414,7 @@ quality_cases=(
   io.weave.client.core.diagnostics.NetworkRecordsParsingTest#parsesRowsAndKeepsUnknownReasonsVisible
   io.weave.client.core.diagnostics.NetworkRecordsParsingTest#ruleUsageParses
   io.weave.client.core.diagnostics.NetworkRecordsParsingTest#diagnosisParses
+  io.weave.client.core.diagnostics.NetworkRecordsParsingTest#malformedMatchingFlowCannotProveProxy
   io.weave.client.core.diagnostics.LineMeasurementParsingTest#latencyAndSpeedParse
   io.weave.client.core.diagnostics.LineMeasurementParsingTest#udpParses
   io.weave.client.core.diagnostics.LineMeasurementParsingTest#tlsParsesAndKeepsUnknownProblems

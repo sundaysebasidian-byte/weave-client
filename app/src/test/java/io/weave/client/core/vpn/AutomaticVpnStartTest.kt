@@ -153,4 +153,13 @@ class AutomaticVpnStartTest {
         }.isFailure)
         assertEquals(1, tries)
     }
+    @Test fun patientBackoffRetainsRouteChangeDuringSettling() = runBlocking {
+        val gate = AutomaticVpnStart(settleMillis = 20)
+        val retry = async(start = CoroutineStart.UNDISPATCHED) {
+            gate.pauseBeforeRetry(NetworkRecoveryPolicy.retryDelays().size)
+        }
+        gate.changed()
+        withTimeout(2000) { retry.await() }
+    }
+
 }

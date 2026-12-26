@@ -8,7 +8,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** Event-driven cold start. A network event racing the first TUN attempt must not be lost. */
-internal class AutomaticVpnStart {
+internal class AutomaticVpnStart(private val settleMillis: Long = SETTLE_MS) {
     private val changes = MutableStateFlow(0L)
 
     fun changed() { changes.update { it + 1 } }
@@ -17,9 +17,9 @@ internal class AutomaticVpnStart {
     suspend fun pauseBeforeRetry(attempt: Int) {
         val wait = NetworkRecoveryPolicy.retryDelay(attempt)
         if (!NetworkRecoveryPolicy.isPatient(attempt)) return delay(wait)
-        delay(SETTLE_MS)
         val observed = changes.value
-        withTimeoutOrNull(wait - SETTLE_MS) { changes.first { it != observed } }
+        delay(settleMillis)
+        withTimeoutOrNull(wait - settleMillis) { changes.first { it != observed } }
     }
 
     // A recreated sticky service can establish a TUN before Android publishes its route.

@@ -14,7 +14,7 @@ internal object PlainRulePayload {
     fun read(body: String): List<String>? {
         var header = false
         var indent = -1
-        val items = ArrayList<String>(if (body.length < 64) 4 else body.length / 24)
+        var items: ArrayList<String>? = null
         var lineStart = 0
         while (lineStart < body.length) {
             val newline = body.indexOf('\n', lineStart).let { if (it < 0) body.length else it }
@@ -35,10 +35,15 @@ internal object PlainRulePayload {
             }
             if (indent < 0) indent = column else if (indent != column) return null
             if (end - start < 3 || body[start] != '-' || body[start + 1] != ' ') return null
-            items += item(body, start + 2, end) ?: return null
-            if (items.size > MAX_ITEMS) return null
+            val value = item(body, start + 2, end) ?: return null
+            // Leading comments are not entries. Estimate only after the first actual
+            // item; otherwise a large comment block allocates a large empty array.
+            val values = items ?: ArrayList<String>(minOf(MAX_ITEMS, maxOf(4, (body.length - start) / 24)))
+                .also { items = it }
+            values.add(value)
+            if (values.size > MAX_ITEMS) return null
         }
-        return items.takeIf { header && it.isNotEmpty() }
+        return items?.takeIf { header && it.isNotEmpty() }
     }
 
     /** Leaves characters that YAML refuses, or reads as another line break, to the full parser. */

@@ -5,6 +5,7 @@ import android.net.ConnectivityManager
 import android.net.InetAddresses
 import android.net.LocalSocket
 import android.system.Os
+import io.weave.client.routing.LocalRouteRuleValidator
 import java.io.File
 import java.net.InetAddress
 import java.net.InetSocketAddress
@@ -54,11 +55,8 @@ object PrivateCoreConnections {
             if (data.text("type") != "Tun" || data.text("network") != "tcp" ||
                 data.optInt("sourcePort") != sourcePort || data.optInt("destinationPort") != port) continue
             val ip = data.text("destinationIP")
-            if (ip.length !in 2..45) return false
-            if (':' in ip) {
-                if (ip.any { it !in "0123456789abcdefABCDEF:." }) return false
-                if (InetAddress.getByName(ip) != destination) continue
-            } else if (ip != destination.hostAddress) continue
+            val address = numericControllerAddress(ip) ?: return false
+            if (address != destination) continue
             val exit = row.optJSONArray("chains")?.opt(0) as? String ?: return false
             // Only provider and chain exits emitted by MihomoConfigAssembler are eligible.
             if (matched || !(exit.startsWith("weave:") || exit.startsWith("chain:"))) return false
@@ -126,8 +124,6 @@ object PrivateCoreConnections {
         return InetSocketAddress(InetAddresses.parseNumericAddress(host), port)
     }
 
-    private val IPV4_LITERAL = Regex("[0-9]+(\\.[0-9]+){3}")
-
     /** The core's query API returns upstream addresses, not the DNS server's fake-IP mapping. */
     fun resolve(context: Context, hostname: String): Array<InetAddress> {
         val host = URLEncoder.encode(hostname, Charsets.UTF_8.name())
@@ -140,9 +136,8 @@ object PrivateCoreConnections {
                 val record = records.getJSONObject(index)
                 if (record.getInt("type") != code) return@mapNotNull null
                 val literal = record.getString("data")
-                check(literal.length in 2..45 && literal.all { it in "0123456789abcdefABCDEF:." } &&
-                    (if (code == 1) IPV4_LITERAL.matches(literal) else ':' in literal)) { "Invalid core DNS address" }
-                InetAddress.getByName(literal)
+                check((code == 1) == (':' !in literal)) { "Invalid core DNS address family" }
+                checkNotNull(numericControllerAddress(literal)) { "Invalid core DNS address" }
             }
         }.getOrDefault(emptyList())
         // Run AAAA lookup in parallel with A lookup so dual-stack resolution finishes in ~1 RTT.
@@ -164,6 +159,16 @@ object PrivateCoreConnections {
         socket.outputStream.flush()
         JSONObject(readControllerResponse(socket.inputStream, limit, 200..200))
     }
+}
+
+/** Numeric controller data must never invoke the device resolver, even when malformed. */
+internal fun numericControllerAddress(literal: String): InetAddress? {
+    if (literal.length !in 2..45) return null
+    val bytes = if (':' in literal) LocalRouteRuleValidator.parseIpv6Address(literal) ?: return null else {
+        val address = LocalRouteRuleValidator.parseIpv4Address(literal, literal.length) ?: return null
+        ByteArray(4) { (address ushr ((3 - it) * 8)).toByte() }
+    }
+    return InetAddress.getByAddress(bytes)
 }
 
 internal fun java.io.InputStream.readBytesBounded(limit: Int): ByteArray =
