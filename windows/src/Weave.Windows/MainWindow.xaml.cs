@@ -18,7 +18,8 @@ public sealed partial class MainWindow : Window
     private bool _closed;
     private bool _shuttingDown;
     private bool _shutdownComplete;
-    private CancellationTokenSource? _probeCancellation;
+    private CancellationTokenSource? _nodeProbeCancellation;
+    private CancellationTokenSource? _diagnosticsCancellation;
     private CancellationTokenSource? _operationCancellation;
     private CancellationTokenSource? _connectCancellation;
     private CancellationTokenSource? _networkCancellation;
@@ -30,6 +31,10 @@ public sealed partial class MainWindow : Window
     private TrayIcon? _tray;
     private bool _hiddenToTray;
     private bool _dataLoaded;
+    private bool _initialReadRunning;
+    private readonly DomainRuleDraft _domainDraft = new();
+    private readonly UnresolvedChainSelection _unresolvedChain = new();
+    private Preferences? _lastPreferenceView;
     private readonly TaskCompletionSource _dataReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private bool _settingsDirty;
     private bool _connectAccent = true;
@@ -39,7 +44,8 @@ public sealed partial class MainWindow : Window
     private ConnectionEndpoint? _observedBundle;
     private long _observedRevision;
     private bool _observedConnected;
-    private bool _diagnosticsStale;
+    private bool _diagnosticsHistorical;
+    private DiagnosticRunState _diagnosticRunState;
     private DateTimeOffset? _diagnosticsMeasuredAt;
     private readonly string _themePath = Path.Combine(AppPaths.DataRoot, "appearance.txt");
     // Ctrl+1..6 follow the sidebar order, not the page numbers.
@@ -94,6 +100,8 @@ public sealed partial class MainWindow : Window
         // Connecting is disabled until the encrypted library has been read (see InitializeDataAsync).
         ConnectButton.IsEnabled = false;
         _model.StatusChanged += (_, _) => DispatcherQueue.TryEnqueue(() => { if (!_closed) UpdateStatus(); });
+        _model.SubscriptionReplacing += CaptureReplacementChoices;
+        _model.SubscriptionReplaced += RestoreReplacementChoices;
         _model.Subscriptions.CollectionChanged += (_, _) => UpdateEmptyStates();
         _model.AppRoutes.CollectionChanged += (_, _) => UpdateEmptyStates();
         InitializeAppearanceControls();
@@ -125,7 +133,7 @@ public sealed partial class MainWindow : Window
         {
             if (_shutdownComplete) return;
             args.Cancel = true;
-            if (_closeToTray && _tray?.Available == true && !_shuttingDown) { _hiddenToTray = true; StopSampling(); Knot.StopWeaving(); AppWindow.Hide(); return; }
+            if (_closeToTray && _tray?.Available == true && !_shuttingDown) { _hiddenToTray = true; StopSampling(); SyncDashboardTelemetry(); Knot.StopWeaving(); AppWindow.Hide(); return; }
             await ShutdownAsync(closeWindow: true);
         };
         // Minimising pauses sampling; restoring (which activates the window) resumes it.
@@ -146,13 +154,26 @@ public sealed partial class MainWindow : Window
     }
 
     // Registry recovery and the encrypted vault are read on a worker; selections and preferences are restored here.
+    private async void RetryInitialRead_Click(object sender, RoutedEventArgs e) => await InitializeDataAsync();
+
     private async Task InitializeDataAsync()
     {
+        if (_closed || _dataLoaded || _initialReadRunning) return;
+        _initialReadRunning = true;
+        RetryInitialReadButton.IsEnabled = false;
         try
         {
             try { await _model.LoadAsync(_lifetime.Token); }
             catch (OperationCanceledException) { return; }
-            catch (Exception) { if (!_closed) MessageText.Text = L.T("本地配置读取失败。原文件已保留，请检查当前 Windows 用户与文件权限。"); }
+            catch (Exception)
+            {
+                if (!_closed)
+                {
+                    RouteReadWarning.Visibility = Visibility.Visible;
+                    MessageText.Text = L.T("本地配置读取失败，原文件已保留。请在分流页重试读取。");
+                }
+                return;
+            }
             if (_closed) return;
             if (PreviewFixtures.Demo && _model.Subscriptions.Count == 0)
             {
@@ -165,20 +186,38 @@ public sealed partial class MainWindow : Window
                 RouteSubscriptionComboBox.SelectedIndex = 0;
                 SubscriptionListView.SelectedItem = _model.Subscriptions[0]; // also fills the node table
             }
-            LoadPreferences();
+            if (!TryLoadPreferences())
+            {
+                RouteReadWarning.Visibility = Visibility.Visible;
+                MessageText.Text = L.T("本地配置读取失败，原文件已保留。请在分流页重试读取。");
+                return;
+            }
+            // Compare later automatic saves with what was actually displayed after a
+            // successful load, not with the raw file or defaults from before restore.
+            _lastPreferenceView = ReadPreferenceControls();
             _dataLoaded = true;
+            SubscriptionsPanel.IsEnabled = NodesPanel.IsEnabled = ReceiveButton.IsEnabled = true;
+            DomainRulesBox.IsEnabled = DomainRuleSaveButton.IsEnabled = true;
+            RouteReadWarning.Visibility = Visibility.Collapsed;
+            RouteSaveButton.IsEnabled = ChooseExecutableButton.IsEnabled = true;
             ConnectButton.IsEnabled = !_busy;
             RefreshHealthRings();
             UpdateEmptyStates();
             if (PreviewFixtures.Connected) EnterPreviewSession();
             UpdateStatus();
         }
-        finally { _dataReady.TrySetResult(); }
+        finally
+        {
+            _initialReadRunning = false;
+            if (!_closed) RetryInitialReadButton.IsEnabled = !_dataLoaded;
+            _dataReady.TrySetResult(); // capture/diagnostics may also report a failed attempt
+        }
     }
 
     private void SubscriptionComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (!_initialized) return;
+        if (!_initialized || _replacingChoices is not null) return;
+        ClearQualityReport();
         NodeComboBox.ItemsSource = (SubscriptionComboBox.SelectedItem as SubscriptionRecord)?.Nodes;
         NodeComboBox.SelectedItem = null;
         _missingFixedNodeId = null;
@@ -188,8 +227,8 @@ public sealed partial class MainWindow : Window
         UpdateDashboard();
         MarkSettingsDirty();
         // Keep the library highlight in step when the subscription is picked on the connect page.
-        if (SubscriptionComboBox.SelectedItem is SubscriptionRecord picked && !SubscriptionListView.SelectedItems.Contains(picked))
-            SubscriptionListView.SelectedItem = picked;
+        if (SubscriptionComboBox.SelectedItem is SubscriptionRecord picked)
+            SyncVisibleLibraryExit(picked);
     }
 
     [System.Runtime.InteropServices.DllImport("user32.dll")]
@@ -197,7 +236,7 @@ public sealed partial class MainWindow : Window
 
     private void SubscriptionListView_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (!_initialized) return;
+        if (!_initialized || _applyingSubscriptionSearch || _replacingChoices is not null) return;
         if (e.AddedItems.FirstOrDefault() is SubscriptionRecord selected)
         {
             SubscriptionComboBox.SelectedItem = selected;
@@ -225,6 +264,11 @@ public sealed partial class MainWindow : Window
 
     private async void AddRouteButton_Click(object sender, RoutedEventArgs e)
     {
+        if (!_dataLoaded)
+        {
+            MessageText.Text = L.T("本地规则尚未成功读取。请在分流页重试读取后再保存或连接。");
+            return;
+        }
         await RunActionAsync(async () =>
         {
             var mode = RouteTargetModeComboBox.SelectedIndex;
@@ -273,33 +317,34 @@ public sealed partial class MainWindow : Window
 
     private async void ImportTextButton_Click(object sender, RoutedEventArgs e)
     {
+        if (RejectUnavailableLibrary()) return;
         await RunCancellableAsync(async token =>
         {
-            var record = await _model.ImportTextAsync(
+            var record = await ImportAndSelectNewAsync(() => _model.ImportTextAsync(
                 SubscriptionNameBox.Text,
                 "clipboard://manual",
                 SubscriptionTextBox.Text,
-                token);
-            SubscriptionComboBox.SelectedItem = record;
+                token));
             MessageText.Text = L.F($"已导入 {record.Name}，发现 {record.Nodes.Count} 个节点");
         });
     }
 
     private async void ImportUrlButton_Click(object sender, RoutedEventArgs e)
     {
+        if (RejectUnavailableLibrary()) return;
         await RunCancellableAsync(async token =>
         {
-            var record = await _model.ImportUrlAsync(
+            var record = await ImportAndSelectNewAsync(() => _model.ImportUrlAsync(
                 SubscriptionNameBox.Text,
                 SubscriptionUrlBox.Text,
-                token);
-            SubscriptionComboBox.SelectedItem = record;
+                token));
             MessageText.Text = L.F($"已导入 {record.Name}，发现 {record.Nodes.Count} 个节点");
         });
     }
 
     private async void ImportFileButton_Click(object sender, RoutedEventArgs e)
     {
+        if (RejectUnavailableLibrary()) return;
         await RunCancellableAsync(async token =>
         {
             var path = DesktopFilePicker.Open(WindowNative.GetWindowHandle(this));
@@ -308,8 +353,12 @@ public sealed partial class MainWindow : Window
                 return;
             }
 
-            var record = await _model.ImportFileAsync(SubscriptionNameBox.Text, path, token);
-            SubscriptionComboBox.SelectedItem = record;
+            if (Path.GetExtension(path).Equals(".zip", StringComparison.OrdinalIgnoreCase))
+            {
+                await PreviewProviderArchiveAsync(path, token);
+                return;
+            }
+            var record = await ImportAndSelectNewAsync(() => _model.ImportFileAsync(SubscriptionNameBox.Text, path, token));
             MessageText.Text = L.F($"已导入 {record.Name}，发现 {record.Nodes.Count} 个节点");
         });
     }
@@ -330,6 +379,17 @@ public sealed partial class MainWindow : Window
             return;
         }
 
+        if (!_dataLoaded)
+        {
+            MessageText.Text = L.T("本地规则尚未成功读取。请在分流页重试读取后再保存或连接。");
+            return;
+        }
+        if (RejectUnavailableLibrary()) return;
+        if (RoutingSelector.SelectedIndex == 0 && _domainDraft.Differs(DomainRulesBox.Text))
+        {
+            MessageText.Text = L.T("自订域名规则有未保存的修改。请先在分流页保存或恢复原文，再连接。");
+            return;
+        }
         var subscription = SubscriptionComboBox.SelectedItem as SubscriptionRecord;
         if (RoutingSelector.SelectedIndex != 2 && _missingFixedNodeId is not null)
         {
@@ -338,13 +398,13 @@ public sealed partial class MainWindow : Window
         }
         if (RoutingSelector.SelectedIndex != 2 && subscription is null)
         {
-            // Nothing to connect to yet: take the user to where a subscription is added instead of just saying so.
-            NavigateTo("1");
+            // Nothing to connect to yet: open the same Add surface used by the library.
+            NavigateTo("1"); SetImportOpen(true);
             MessageText.Text = L.T("请先导入并选择订阅");
             return;
         }
 
-        SavePreferences();
+        if (!TrySavePreferences()) return;
         await RunActionAsync(async () =>
         {
             using var connection = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
@@ -359,7 +419,7 @@ public sealed partial class MainWindow : Window
             _model.NetworkOptions = new WindowsNetworkOptions { Ipv6Enabled = Ipv6Toggle.IsOn,
                 EnableTun = TunToggle.IsOn, ChinaDirect = ChinaDirectToggle.IsOn,
                 GeoDataDirectory = Path.Combine(AppContext.BaseDirectory, "geodata"),
-                DomainRules = RoutingSelector.SelectedIndex == 0 ? DomainRoute.Parse(DomainRulesBox.Text) : Array.Empty<DomainRoute>(),
+                DomainRules = RoutingSelector.SelectedIndex == 0 ? DomainRoute.Parse(_domainDraft.Committed) : Array.Empty<DomainRoute>(),
                 ChainEntrySubscriptionId = ChainToggle.IsOn && RoutingSelector.SelectedIndex != 2 ? (ChainSubscription.SelectedItem as SubscriptionRecord)?.Id ?? throw new InvalidDataException(L.T("请选择入口订阅")) : null,
                 ChainEntryNodeId = ChainToggle.IsOn && RoutingSelector.SelectedIndex != 2 ? (ChainNode.SelectedItem as ProxyNode)?.Id ?? throw new InvalidDataException(L.T("请选择入口节点")) : null,
                 RoutingMode = (RoutingMode)Math.Max(0, RoutingSelector.SelectedIndex),
@@ -408,10 +468,10 @@ public sealed partial class MainWindow : Window
         {
             _busy = false;
             BusyBar.Visibility = Visibility.Collapsed;
-            ConnectButton.IsEnabled = _dataLoaded;
-            ImportPanel.IsEnabled = true;
-            RoutesPanel.IsEnabled = true;
-            SubscriptionsPanel.IsEnabled = true;
+            ConnectButton.IsEnabled = _model.IsConnected || (_dataLoaded && _model.LibraryViewUsable);
+            ImportPanel.IsEnabled = _dataLoaded && _model.LibraryViewUsable;
+            RoutesPanel.IsEnabled = _dataLoaded && _model.LibraryViewUsable;
+            SubscriptionsPanel.IsEnabled = _dataLoaded && _model.LibraryViewUsable;
             if (!_closed) UpdateStatus();
         }
 
@@ -432,9 +492,10 @@ public sealed partial class MainWindow : Window
         if (!ReferenceEquals(_observedBundle, _model.ActiveConnection) || _observedRevision != _model.NetworkRevision ||
             _observedConnected != _model.IsConnected)
         {
-            _probeCancellation?.Cancel();
+            ClearQualityReport();
+            CancelActiveProbe();
             _activePrivacyDialog?.Hide();
-            if (DiagnosticResults.ItemsSource is not null) _diagnosticsStale = true;
+            if (DiagnosticResults.ItemsSource is not null) _diagnosticsHistorical = true;
             if (SubscriptionNodesList.ItemsSource is NodeRow[] rows && rows.Any(row => row.Tested))
             {
                 ShowNodes((SubscriptionComboBox.SelectedItem as SubscriptionRecord)?.Nodes);
@@ -444,7 +505,8 @@ public sealed partial class MainWindow : Window
             _observedRevision = _model.NetworkRevision;
             _observedConnected = _model.IsConnected;
         }
-        DiagnosticEvidenceText.Text = _diagnosticsStale ? L.T("历史结果：网络或节点已变化，请重新检测") :
+        DiagnosticEvidenceText.Text = _diagnosticsHistorical ? L.T("历史结果：网络或节点已变化，请重新检测") :
+            _diagnosticRunState == DiagnosticRunState.Incomplete ? L.T("检测未完成") :
             _diagnosticsMeasuredAt is { } measured ? L.T("检测时间") + " · " + measured.ToString("g", L.Language == "en" ? System.Globalization.CultureInfo.GetCultureInfo("en-US") : System.Globalization.CultureInfo.GetCultureInfo("zh-CN")) : "";
         var connecting = _connectCancellation is not null;
         ConnectButton.Content = connecting ? L.T("取消连接") : _model.IsConnected ? L.T("断开连接") : L.T("连接");
@@ -452,6 +514,7 @@ public sealed partial class MainWindow : Window
         UpdateDashboard();
         UpdateApplyBar();
         UpdateSampling();
+        UpdateLibraryViewHold();
         _tray?.SetTip("Weave · " + _model.Status);
     }
 
@@ -462,7 +525,7 @@ public sealed partial class MainWindow : Window
         _settingsDirty = true;
         UpdateApplyBar();
     }
-    private void UpdateApplyBar() => ApplyBar.IsOpen = _settingsDirty && _model.IsConnected;
+    private void UpdateApplyBar() => ApplyBar.IsOpen = _settingsDirty && _model.IsConnected && _model.LibraryViewUsable;
     private void Setting_Changed(object sender, RoutedEventArgs e) => MarkSettingsDirty();
     private void CustomDnsBox_TextChanged(object sender, TextChangedEventArgs e) => MarkSettingsDirty();
 
@@ -471,6 +534,8 @@ public sealed partial class MainWindow : Window
         _missingFixedNodeId = null;
         NodeComboBox.SelectedItem = null;
         NodeComboBox.PlaceholderText = L.T("自动选择 · 最低延迟");
+        SyncQuickSelection();
+        UpdateDashboard();
         MarkSettingsDirty();
     }
 
@@ -494,7 +559,10 @@ public sealed partial class MainWindow : Window
     {
         if (_connectCancellation is { } connection) connection.Cancel();
         else if (_operationCancellation is { } operation) operation.Cancel();
-        else if (_probeCancellation is { } probe) probe.Cancel();
+        else if (_diagnosticsCancellation is not null || _nodeProbeCancellation is not null) CancelActiveProbe();
+        else if (_page == "1" && _importOpen) SetImportOpen(false);
+        else if (_page == "1" && SubscriptionSearchBox.FocusState != FocusState.Unfocused && SubscriptionSearchBox.Text.Length > 0)
+            SubscriptionSearchBox.Text = "";
         else if (!string.IsNullOrEmpty(MessageText.Text)) MessageText.Text = "";
         else return;
         args.Handled = true;
@@ -507,6 +575,7 @@ public sealed partial class MainWindow : Window
 
     private void UpdateSampling()
     {
+        SyncDashboardTelemetry();
         var wanted = !_closed && !_hiddenToTray && _model.IsConnected && !IsMinimized();
         if (wanted && _samplingCancellation is null) { _idleTrafficSamples = 0; StartSampling(2); }
         else if (!wanted && _samplingCancellation is not null) StopSampling();
@@ -566,7 +635,7 @@ public sealed partial class MainWindow : Window
 
     // --- Tray: menu state is read when the menu opens, so it always matches the window. ---
 
-    private TrayState CurrentTrayState() => new(_model.IsConnected, _connectCancellation is not null, !_dataLoaded || (_busy && _connectCancellation is null));
+    private TrayState CurrentTrayState() => new(_model.IsConnected, _connectCancellation is not null, !_dataLoaded || (!_model.LibraryViewUsable && !_model.IsConnected && _connectCancellation is null) || (_busy && _connectCancellation is null));
 
     private void ShowFromTray()
     {
@@ -592,6 +661,17 @@ public sealed partial class MainWindow : Window
     {
         var selected = SubscriptionListView.SelectedItems.Cast<SubscriptionRecord>().ToArray();
         if (selected.Length == 0) { MessageText.Text = L.T("请先勾选需要更新的订阅"); return; }
+        await RefreshSubscriptionsAsync(selected);
+    }
+
+    private async void RefreshRemoteSubscriptions_Click(object sender, RoutedEventArgs e)
+    {
+        var remote = _model.Subscriptions.Where(ProfileRefresh.CanRefresh).ToArray();
+        if (remote.Length != 0) await RefreshSubscriptionsAsync(remote);
+    }
+
+    private async Task RefreshSubscriptionsAsync(SubscriptionRecord[] selected)
+    {
         await RunCancellableAsync(async token =>
         {
             int updated = 0, unchanged = 0, failed = 0, skipped = 0;
@@ -633,34 +713,6 @@ public sealed partial class MainWindow : Window
             });
     }
 
-    private async void ExportSubscriptions_Click(object sender, RoutedEventArgs e)
-    {
-        if (_busy) return;
-        var selected = SubscriptionListView.SelectedItems.Cast<SubscriptionRecord>().ToArray();
-        if (selected.Length == 0) { MessageText.Text = L.T("请先勾选要分享的订阅；未勾选的不会导出"); return; }
-        var warning = new ContentDialog { Title = L.F($"导出 {selected.Length} 份订阅？"),
-            Content = L.T("文件包含服务器和连接密码，不加密。请妥善保管，勿上传公开仓库。"),
-            PrimaryButtonText = L.T("继续导出"), CloseButtonText = L.T("取消"), XamlRoot = RootGrid.XamlRoot, RequestedTheme = RootGrid.ActualTheme,
-            DefaultButton = ContentDialogButton.Close };
-        if (await warning.ShowAsync() != ContentDialogResult.Primary) return;
-        await RunActionAsync(async () =>
-        {
-            var path = DesktopFilePicker.SaveZip(WindowNative.GetWindowHandle(this));
-            if (path is null) return;
-            await Task.Run(() =>
-            {
-                using var output = File.Create(path);
-                using var zip = new System.IO.Compression.ZipArchive(output, System.IO.Compression.ZipArchiveMode.Create);
-                for (var i = 0; i < selected.Length; i++)
-                {
-                    using var writer = new StreamWriter(zip.CreateEntry($"subscription-{i + 1}.yaml").Open());
-                    writer.Write(selected[i].ProviderYaml);
-                }
-            });
-            MessageText.Text = L.F($"已导出 {selected.Length} 份订阅。接收方解压后导入 YAML 即可。");
-        });
-    }
-
     private void NodeList_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (SubscriptionNodesList.SelectedItem is NodeRow row) NodeComboBox.SelectedItem = row.Node;
@@ -668,17 +720,21 @@ public sealed partial class MainWindow : Window
 
     private async void RunDiagnostics_Click(object sender, RoutedEventArgs e)
     {
+        if (_nodeProbeCancellation is not null || _diagnosticsCancellation is not null) return;
         if (DiagnosticConsent.IsChecked != true) { MessageText.Text = L.T("请先允许本次检测访问测试网站"); return; }
         if (!_model.IsConnected || _model.ActiveConnection is not { } bundle) { MessageText.Text = L.T("请先连接代理"); return; }
         await RunActionAsync(async () =>
         {
             using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
             cancellation.CancelAfter(TimeSpan.FromSeconds(45));
-            _probeCancellation = cancellation;
+            _diagnosticsCancellation = cancellation;
+            UpdateProbeControls();
             var revision = _model.NetworkRevision;
+            _diagnosticEvidenceIdentity = new DiagnosticEvidenceIdentity(bundle, revision);
             var rows = new DiagnosticResultList();
             DiagnosticResults.ItemsSource = rows;
-            _diagnosticsStale = true;
+            _diagnosticsHistorical = false;
+            _diagnosticRunState = DiagnosticRunState.Running;
             _diagnosticsMeasuredAt = null;
             DiagnosticEvidenceText.Text = "";
             var acceptingProgress = true;
@@ -695,67 +751,110 @@ public sealed partial class MainWindow : Window
                 cancellation.Token.ThrowIfCancellationRequested();
                 if (!EvidenceStillCurrent(bundle, revision)) return;
                 foreach (var result in results) rows.Record(result);
-                _diagnosticsStale = false;
+                _diagnosticRunState = DiagnosticRunState.Completed;
                 _diagnosticsMeasuredAt = DateTimeOffset.Now;
-                DiagnosticProgress.Text = L.T("本次检测已完成；可达不代表解锁或无泄漏");
+                DiagnosticProgress.Text = NetworkDiagnostics.CompletionText(results);
             }
             catch (OperationCanceledException)
             {
-                _diagnosticsStale = true;
                 DiagnosticProgress.Text = L.T("检测已停止，未完成项不作结论");
                 MessageText.Text = L.T("检测已停止，未完成项不作结论");
             }
-            finally { acceptingProgress = false; _probeCancellation = null; DiagnosticConsent.IsChecked = false; }
+            finally
+            {
+                acceptingProgress = false;
+                if (_diagnosticRunState == DiagnosticRunState.Running) _diagnosticRunState = DiagnosticRunState.Incomplete;
+                if (!_closed && !EvidenceStillCurrent(bundle, revision)) _diagnosticsHistorical = true;
+                _diagnosticsCancellation = null;
+                DiagnosticConsent.IsChecked = false;
+                UpdateProbeControls();
+            }
         });
     }
     private bool EvidenceStillCurrent(ConnectionEndpoint bundle, long revision) => !_closed && _model.IsConnected &&
         ReferenceEquals(bundle, _model.ActiveConnection) && revision == _model.NetworkRevision;
-    private void StopDiagnostics_Click(object sender, RoutedEventArgs e) => _probeCancellation?.Cancel();
+    private void UpdateProbeControls()
+    {
+        // A page's Stop belongs to its own operation; Escape and network changes
+        // deliberately cancel whichever operation is active.
+        var idle = _diagnosticsCancellation is null && _nodeProbeCancellation is null;
+        RunDiagnosticsButton.IsEnabled = idle;
+        TestNodesButton.IsEnabled = idle;
+        StopDiagnosticsButton.IsEnabled = _diagnosticsCancellation is { IsCancellationRequested: false };
+        StopNodeTestButton.IsEnabled = _nodeProbeCancellation is { IsCancellationRequested: false };
+    }
 
-    private sealed record Preferences(string? SubscriptionId, string? NodeId, int Mode, int Dns, bool Ipv6, bool Stun, string CustomDns,
-        bool Tun = true, bool ChinaDirect = true, bool Chain = false, string? ChainSubscriptionId = null, string? ChainNodeId = null, string DomainRules = "");
+    private void CancelProbe(CancellationTokenSource? running)
+    {
+        running?.Cancel();
+        UpdateProbeControls();
+    }
+
+    private void CancelActiveProbe() => CancelProbe(_diagnosticsCancellation ?? _nodeProbeCancellation);
+    private void StopDiagnostics_Click(object sender, RoutedEventArgs e) => CancelProbe(_diagnosticsCancellation);
+    private void StopNodeTest_Click(object sender, RoutedEventArgs e) => CancelProbe(_nodeProbeCancellation);
+
     private string PreferencesPath => Path.Combine(Path.GetDirectoryName(_themePath)!, "preferences.bin");
-    private void SavePreferences()
+    private Preferences ReadPreferenceControls(string? explicitDomainDraft = null)
+    {
+        var chain = _unresolvedChain.ForStorage((ChainSubscription.SelectedItem as SubscriptionRecord)?.Id,
+            (ChainNode.SelectedItem as ProxyNode)?.Id);
+        return new Preferences((SubscriptionComboBox.SelectedItem as SubscriptionRecord)?.Id ?? _missingSubscriptionId,
+            (NodeComboBox.SelectedItem as ProxyNode)?.Id ?? _missingFixedNodeId, RoutingSelector.SelectedIndex, DnsSelector.SelectedIndex,
+            Ipv6Toggle.IsOn, StunToggle.IsOn, CustomDnsBox.Text.Trim(), TunToggle.IsOn, ChinaDirectToggle.IsOn, ChainToggle.IsOn,
+            chain.Subscription, chain.Node, explicitDomainDraft ?? _domainDraft.Committed);
+    }
+
+    private bool TrySavePreferences(string? explicitDomainDraft = null)
     {
         // Until the library has been read the selectors are empty; saving now would overwrite the stored choices.
-        if (!_dataLoaded) return;
+        if (!_dataLoaded || !_model.LibraryViewUsable) return false;
         try
         {
-            var value = new Preferences((SubscriptionComboBox.SelectedItem as SubscriptionRecord)?.Id ?? _missingSubscriptionId,
-                (NodeComboBox.SelectedItem as ProxyNode)?.Id ?? _missingFixedNodeId, RoutingSelector.SelectedIndex, DnsSelector.SelectedIndex,
-                Ipv6Toggle.IsOn, StunToggle.IsOn, CustomDnsBox.Text.Trim(), TunToggle.IsOn, ChinaDirectToggle.IsOn, ChainToggle.IsOn,
-                (ChainSubscription.SelectedItem as SubscriptionRecord)?.Id, (ChainNode.SelectedItem as ProxyNode)?.Id, DomainRulesBox.Text);
+            var value = ReadPreferenceControls(explicitDomainDraft);
+            // Merely opening/closing the app is not an edit. In particular, don't
+            // replace a newer file with a snapshot when nothing in this UI changed.
+            // An explicit Save must still report a real filesystem failure.
+            if (explicitDomainDraft is null && value == _lastPreferenceView) return true;
             Directory.CreateDirectory(Path.GetDirectoryName(PreferencesPath)!);
             var data = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(value);
             try { AtomicFile.WriteAllBytes(PreferencesPath, new WindowsDpapiProtector().Protect(data)); }
             finally { System.Security.Cryptography.CryptographicOperations.ZeroMemory(data); }
+            _lastPreferenceView = value;
+            return true;
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception) { MessageText.Text = L.T("偏好暂未保存"); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        {
+            MessageText.Text = L.T("偏好暂未保存");
+            return false;
+        }
     }
-    private void LoadPreferences()
+    private bool TryLoadPreferences()
     {
         try
         {
-            if (!File.Exists(PreferencesPath)) return;
-            var data = new WindowsDpapiProtector().Unprotect(File.ReadAllBytes(PreferencesPath));
-            Preferences? value;
-            try { value = System.Text.Json.JsonSerializer.Deserialize<Preferences>(data); }
-            finally { System.Security.Cryptography.CryptographicOperations.ZeroMemory(data); }
-            if (value is null) return;
+            var value = _model.InitialPreferences;
+            if (value is null) return true; // All three stores were read; preferences genuinely absent.
             var record = _model.Subscriptions.FirstOrDefault(item => item.Id == value.SubscriptionId);
             if (record is not null) { SubscriptionComboBox.SelectedItem = record; NodeComboBox.SelectedItem = record.Nodes.FirstOrDefault(node => node.Id == value.NodeId); }
             else if (value.SubscriptionId is not null) { SubscriptionComboBox.SelectedIndex = -1; _missingSubscriptionId = value.SubscriptionId; }
             _missingFixedNodeId = value.NodeId is not null && NodeComboBox.SelectedItem is null ? value.NodeId : null;
             NodeComboBox.PlaceholderText = L.T(_missingFixedNodeId is null ? "自动选择 · 最低延迟" : "原固定节点已移除，请重新选择；不会自动切换出口");
+            SyncQuickSelection();
             RoutingSelector.SelectedIndex = Math.Clamp(value.Mode, 0, 2);
             DnsSelector.SelectedIndex = Math.Clamp(value.Dns, 0, 3);
             Ipv6Toggle.IsOn = value.Ipv6; StunToggle.IsOn = value.Stun; CustomDnsBox.Text = value.CustomDns;
             TunToggle.IsOn = value.Tun; ChinaDirectToggle.IsOn = value.ChinaDirect; ChainToggle.IsOn = value.Chain;
             ChainSubscription.SelectedItem = _model.Subscriptions.FirstOrDefault(item => item.Id == value.ChainSubscriptionId);
             ChainNode.SelectedItem = (ChainSubscription.SelectedItem as SubscriptionRecord)?.Nodes.FirstOrDefault(node => node.Id == value.ChainNodeId);
-            DomainRulesBox.Text = value.DomainRules;
+            _unresolvedChain.Restore(value.ChainSubscriptionId, value.ChainNodeId,
+                (ChainSubscription.SelectedItem as SubscriptionRecord)?.Id, (ChainNode.SelectedItem as ProxyNode)?.Id);
+            RefreshChainPlaceholders();
+            _domainDraft.Restore(value.DomainRules);
+            DomainRulesBox.Text = _domainDraft.Committed;
+            return true;
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or System.ComponentModel.Win32Exception) { }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or System.ComponentModel.Win32Exception) { return false; }
     }
 
     private async void MainWindow_Closed(object sender, WindowEventArgs args)
@@ -765,16 +864,18 @@ public sealed partial class MainWindow : Window
     {
         if (_shuttingDown || _shutdownComplete) return;
         _shuttingDown = true;
-        SavePreferences();
+        Knot.StopRenderingForShutdown();
+        TrySavePreferences();
         _closed = true;
+        StopUptimeTimer();
         System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged -= NetworkAddressChanged;
         _networkCancellation?.Cancel();
         _tray?.Dispose();
         _minSize?.Dispose();
         _lifetime.Cancel();
         StopSampling();
-        try { await Task.WhenAll(StopShareAsync(), _model.DisposeAsync().AsTask()); }
-        catch (Exception) { /* Encrypted system-proxy recovery record remains for the next launch. */ }
+        try { await Task.WhenAll(StopShareAsync(), _model.DisposeAsync().AsTask(), _subscriptionExport ?? Task.CompletedTask, _diagnosticSaveTask ?? Task.CompletedTask); }
+        catch (Exception) { /* On core cleanup failure the encrypted recovery record remains; canceled exports are also awaited. */ }
         finally
         {
             _lifetime.Dispose();
@@ -785,14 +886,36 @@ public sealed partial class MainWindow : Window
 
     private void ChainSubscription_Changed(object sender, SelectionChangedEventArgs e)
     {
-        if (!_initialized) return;
+        if (!_initialized || _replacingChoices is not null) return;
+        if (_dataLoaded) _unresolvedChain.SelectSubscription((ChainSubscription.SelectedItem as SubscriptionRecord)?.Id);
         ChainNode.ItemsSource = (ChainSubscription.SelectedItem as SubscriptionRecord)?.Nodes;
         ChainNode.SelectedIndex = -1;
+        RefreshChainPlaceholders();
         MarkSettingsDirty();
     }
+    private void ChainNode_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_initialized || _replacingChoices is not null) return;
+        if (_dataLoaded) _unresolvedChain.SelectNode((ChainNode.SelectedItem as ProxyNode)?.Id);
+        RefreshChainPlaceholders();
+        MarkSettingsDirty();
+    }
+
     private void ValidateRules_Click(object sender, RoutedEventArgs e)
     {
-        try { var rules = DomainRoute.Parse(DomainRulesBox.Text); SavePreferences(); MarkSettingsDirty(); MessageText.Text = L.F($"已保存 {rules.Count} 条规则，重新连接后生效"); }
+        if (RejectUnavailableLibrary()) return;
+        if (!_dataLoaded)
+        {
+            MessageText.Text = L.T("本地规则尚未成功读取。请在分流页重试读取后再保存或连接。");
+            return;
+        }
+        try
+        {
+            var count = _domainDraft.ValidateAndSave(DomainRulesBox.Text, text => TrySavePreferences(text));
+            if (count is null) return;
+            MarkSettingsDirty();
+            MessageText.Text = count == 1 ? L.T("已保存 1 条规则，重新连接后生效") : L.F($"已保存 {count.Value} 条规则，重新连接后生效");
+        }
         catch (InvalidDataException error) { MessageText.Text = error.Message; }
     }
 
@@ -828,12 +951,16 @@ public sealed partial class MainWindow : Window
         await RunCancellableAsync(async token =>
         {
             await _model.RecheckAsync(token);
-            Toast(_model.Health == ConnectionHealthState.Reachable ? L.T("网络连通性已确认") : ConnectionHealth.Description(_model.Health));
+            var health = _model.Health;
+            if (health == ConnectionHealthState.Reachable) Toast(L.T("网络连通性已确认"), MessageKind.Success);
+            else if (health is ConnectionHealthState.ProxyUnconfirmed or ConnectionHealthState.TunUnconfirmed)
+                Toast(ConnectionHealth.Description(health), MessageKind.Warning);
         });
     }
 
     private async void ReconnectNetwork_Click(object sender, RoutedEventArgs e)
     {
+        if (RejectUnavailableLibrary()) return;
         if (_busy) return;
         var stopped = false;
         await RunActionAsync(async () => { await _model.DisconnectAsync(); stopped = true; });

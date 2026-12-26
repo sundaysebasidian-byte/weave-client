@@ -5,6 +5,9 @@ namespace Weave.Windows;
 // Named properties keep XAML bindings explicit and compiler-friendly. Values live in Strings.en.json.
 public sealed partial class UiText
 {
+    public string ChooseExecutable => L.T("选择程序");
+    public string NoNodesMatchFilters => L.T("没有符合当前筛选条件的节点。");
+    public string ClearNodeFilterLabel => L.T("清除筛选");
     public string AutomaticWindowsUpdates => L.T("自动检查更新");
     public string CheckWindowsUpdates => L.T("检查更新");
     public string NavOverview => L.T("首页");
@@ -13,6 +16,7 @@ public sealed partial class UiText
     public string SessionEventsLabel => L.T("会话事件");
     public string UndoSubscriptionRefresh => L.T("撤销刷新");
     public string LiveConnectionsLabel => L.T("活动连接");
+    public string CheckWindowsProxy => L.T("检查系统代理");
     public string PreviewSafeSummary => L.T("预览脱敏摘要");
     public string RecheckNetwork => L.T("重新检测网络");
     public string ReconnectNetwork => L.T("重新连接并应用");
@@ -57,12 +61,17 @@ public sealed partial class UiText
     public string RouteByWindowsProcessNameReconnectAfter => L.T("按 Windows 进程名分流。添加或修改规则后，需要断开再连接才能应用。");
     public string ProcessName => L.T("进程名");
     public string ExitType => L.T("出口类型");
+    public string RouteReadFailure => L.T("未能读取完整本地配置。保存和连接已暂停，原文件未改动。");
+    public string RetryRead => L.T("重试读取");
     public string SaveRule => L.T("保存规则");
     public string NodeSpecificNodeRoutingOnly => L.T("固定节点（仅固定节点时使用）");
     public string Delete => L.T("删除");
     public string CustomDomainIPRules => L.T("自订域名 / IP 规则");
     public string OneRulePerLineDOMAINSUFFIXExample => L.T("每行一条：DOMAIN-SUFFIX,example.com,DIRECT。也可使用 PROXY 或 REJECT；支持 DOMAIN、IP-CIDR、IP-CIDR6。应用规则优先。");
     public string ValidateAndSave => L.T("检查并保存规则");
+    public string SubscriptionTools => L.T("订阅工具");
+    public string RefreshRemoteSubscriptions => L.T("刷新所有远程订阅");
+    public string CloseImport => L.T("收起导入，保留草稿");
     public string ImportSubscription => L.T("导入订阅");
     public string ImportedContentIsEncryptedWithWindowsDPAPI => L.T("本地导入内容使用 Windows DPAPI 加密保存；远程订阅只接受 HTTPS。");
     public string NameOptional => L.T("名称（可选）");
@@ -73,7 +82,7 @@ public sealed partial class UiText
     public string QRImage => L.T("二维码图片");
     public string CameraScan => L.T("摄像头扫描");
     public string PasteConfiguration => L.T("粘贴配置内容");
-    public string ClashMihomoYAMLBase64 => L.T("或粘贴 Clash/Mihomo YAML / Base64");
+    public string ClashMihomoYAMLBase64 => L.T("或粘贴 Clash/Mihomo 配置或单节点链接（Shadowsocks、Trojan、SOCKS5）");
     public string ImportText => L.T("导入粘贴内容");
     public string YourLibrary => L.T("已导入订阅");
     public string SelectASubscriptionToViewItsNodes => L.T("选择订阅查看节点；可多选导出。导出的配置含连接凭据，请只分享给可信任的人。");
@@ -128,10 +137,11 @@ public sealed partial class UiText
     public string NavSync => L.T("同步");
     public string ToggleLightDark => L.T("切换浅色 / 深色");
     public string ExitLabel => L.T("出口");
-    public string SessionTotal => L.T("本次");
+    public string SessionTotal => L.T("本次估算");
     public string Latency => L.T("延迟");
     public string Uptime => L.T("时长");
     public string SearchNodes => L.T("搜索节点");
+    public string SearchSubscriptions => L.T("搜索订阅");
     public string DropToImport => L.T("拖入链接、文件或二维码图片");
     public string Protocol => L.T("协议");
     public string Trend => L.T("趋势");

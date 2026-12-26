@@ -207,6 +207,24 @@ public class TelemetryTests
     }
 
     [Fact]
+    public void FullRingAndClearInvalidateRenderEvenWhenTotalsOrCountMatch()
+    {
+        var series = new TrafficSeries(2);
+        Assert.Equal(0L, series.Revision);
+        series.Add(1, 1, 0); series.Add(1, 1, 0);
+        var full = series.Revision;
+        series.Add(2, 2, 0);
+        Assert.Equal(2, series.Count);
+        Assert.Equal(0L, series.TotalUp);
+        Assert.NotEqual(full, series.Revision);
+        var beforeClear = series.Revision;
+        Assert.Throws<ArgumentOutOfRangeException>(() => series.Add(1, 1, double.NaN));
+        Assert.Equal(beforeClear, series.Revision);
+        series.Clear();
+        Assert.NotEqual(beforeClear, series.Revision);
+    }
+
+    [Fact]
     public void QuietTrafficDoesNotFillTheChart()
     {
         var series = new TrafficSeries(10);

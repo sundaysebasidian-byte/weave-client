@@ -132,7 +132,9 @@ public static class LanTransferCodec
 public sealed class OneTimeLanTransferServer : IAsyncDisposable
 {
     private readonly TcpListener _listener;
-    private readonly CancellationTokenSource _stop = new(TimeSpan.FromMinutes(5));
+    private readonly CancellationTokenSource _stop;
+    private readonly object _disposeGate = new();
+    private Task? _disposeTask;
     private readonly Task _task;
     public LanTransferLink Link { get; }
     public Task Completion => _task;
@@ -140,15 +142,33 @@ public sealed class OneTimeLanTransferServer : IAsyncDisposable
     {
         if (!LanTransferLink.IsPrivateIpv4(host)) throw new InvalidDataException(L.T("请选择局域网地址"));
         var key = RandomNumberGenerator.GetBytes(32);
-        var plain = LanTransferCodec.Encode(items);
-        byte[] packet;
-        try { packet = LanTransferCodec.Seal(plain, key); }
-        finally { CryptographicOperations.ZeroMemory(plain); }
-        _listener = new TcpListener(IPAddress.Parse(host), 0);
-        try { _listener.Start(); }
-        catch { CryptographicOperations.ZeroMemory(key); _stop.Dispose(); throw; }
-        Link = new(host, ((IPEndPoint)_listener.LocalEndpoint).Port, Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant(), key);
-        _task = ServeAsync(packet, _stop.Token);
+        byte[]? packet = null;
+        TcpListener? listener = null;
+        CancellationTokenSource? stop = null;
+        try
+        {
+            var plain = LanTransferCodec.Encode(items);
+            try { packet = LanTransferCodec.Seal(plain, key); }
+            finally { CryptographicOperations.ZeroMemory(plain); }
+            listener = new TcpListener(IPAddress.Parse(host), 0);
+            listener.Start();
+            stop = new CancellationTokenSource(TimeSpan.FromMinutes(5));
+            _listener = listener;
+            _stop = stop;
+            Link = new(host, ((IPEndPoint)_listener.LocalEndpoint).Port, Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant(), key);
+            _task = ServeAsync(packet, _stop.Token);
+        }
+        catch
+        {
+            try { listener?.Stop(); }
+            finally
+            {
+                if (packet is not null) CryptographicOperations.ZeroMemory(packet);
+                CryptographicOperations.ZeroMemory(key);
+                stop?.Dispose();
+            }
+            throw;
+        }
     }
     private async Task ServeAsync(byte[] packet, CancellationToken token)
     {
@@ -190,12 +210,27 @@ public sealed class OneTimeLanTransferServer : IAsyncDisposable
         catch (Exception error) when (error is OperationCanceledException or SocketException or ObjectDisposedException) { }
         finally { _listener.Stop(); CryptographicOperations.ZeroMemory(packet); }
     }
-    public async ValueTask DisposeAsync()
+    public ValueTask DisposeAsync()
     {
-        await _stop.CancelAsync(); _listener.Stop();
-        await _task.ConfigureAwait(false);
-        CryptographicOperations.ZeroMemory(Link.Key);
-        _stop.Dispose();
+        lock (_disposeGate) return new(_disposeTask ??= DisposeOwnedAsync());
+    }
+
+    private async Task DisposeOwnedAsync()
+    {
+        try { await _stop.CancelAsync().ConfigureAwait(false); }
+        finally
+        {
+            try
+            {
+                _listener.Stop();
+                await _task.ConfigureAwait(false);
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(Link.Key);
+                _stop.Dispose();
+            }
+        }
     }
     public static IReadOnlyList<string> LocalAddresses() => NetworkInterface.GetAllNetworkInterfaces()
         .Where(n => n.OperationalStatus == OperationalStatus.Up && n.NetworkInterfaceType != NetworkInterfaceType.Loopback &&

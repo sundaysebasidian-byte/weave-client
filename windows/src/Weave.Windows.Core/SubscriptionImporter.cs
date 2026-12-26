@@ -29,6 +29,13 @@ public sealed class SubscriptionImporter : IDisposable
 
     public SubscriptionRecord ImportText(string name, string source, string payload)
     {
+        if (source.StartsWith("clipboard:", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(payload) &&
+            LocalNodeUri.TryParse(payload, out var local))
+        {
+            var record = MakeRecord(name, source, local);
+            ProxyProviderSecurity.Validate(record);
+            return record;
+        }
         var root = ClashPayloadParser.Read(Normalize(payload));
         var nodes = ReadInlineNodes(root);
         foreach (var provider in Providers(root))
@@ -125,7 +132,12 @@ public sealed class SubscriptionImporter : IDisposable
                 if (budget.Bytes > MaxBytes) throw new InvalidDataException(L.T("订阅及提供器总内容超过 5 MiB"));
                 memory.Write(buffer, 0, count);
             }
-            return new UTF8Encoding(false, true).GetString(memory.GetBuffer(), 0, checked((int)memory.Length));
+            try { return new UTF8Encoding(false, true).GetString(memory.GetBuffer(), 0, checked((int)memory.Length)); }
+            catch (DecoderFallbackException)
+            {
+                token.ThrowIfCancellationRequested();
+                throw new InvalidDataException(L.T("订阅文本不是有效的 UTF-8 编码。"));
+            }
         }
         throw new InvalidDataException(L.T("订阅重定向过多"));
     }

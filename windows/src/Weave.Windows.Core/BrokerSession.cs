@@ -32,9 +32,10 @@ public sealed class BrokerSession(string runtimeRoot, string coreExecutable, str
             case BrokerStatus:
                 // v1's strict decoder rejects unknown properties, so use its existing string-list
                 // slot on *status* only. Old clients read Ready; old services return no capabilities.
-                return new(request.Id, Ready: IsReady, Addresses: ["connection-inspector-v1"]);
-            case BrokerConnections:
-                return new(request.Id, Connections: await Controller().ListConnectionsAsync(token).ConfigureAwait(false));
+                return new(request.Id, Ready: IsReady, Addresses: ["connection-inspector-v1", "engine-byte-totals-v1", "active-app-bytes-v1", "connection-row-counters-v1"]);
+            case BrokerConnections list:
+                var snapshot = await Controller().ListConnectionsAsync(token, list.IncludeApps == true).ConfigureAwait(false);
+                return new(request.Id, Connections: snapshot.ForRequest(list));
             case BrokerCloseConnection close:
                 await Controller().CloseConnectionAsync(close.ConnectionId, token).ConfigureAwait(false);
                 return new(request.Id, Ready: true);

@@ -9,8 +9,10 @@ namespace Weave.Windows.Core;
 public sealed partial class MihomoController : IDisposable
 {
     private readonly HttpClient _client;
+    private readonly IReadOnlySet<string> _proxyTrafficLeaves;
     public MihomoController(RuntimeBundle bundle, HttpMessageHandler? handler = null)
     {
+        _proxyTrafficLeaves = bundle.ProxyTrafficLeaves;
         _client = new HttpClient(handler ?? new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false })
         {
             BaseAddress = new Uri($"http://127.0.0.1:{bundle.ControllerPort}/"),

@@ -147,6 +147,38 @@ public sealed class SubscriptionReviewTests
         Assert.Equal("a", temp.Vault.UndoReviewed(b, new HashSet<string> { "missing" }).Payload);
     }
 
+    [Theory]
+    [InlineData("null")]
+    [InlineData("{")]
+    [InlineData("{}")]
+    [InlineData("[null]")]
+    [InlineData("[{}]")]
+    public void UnreadableExistingListNeverBecomesAnEmptyWritableVault(string document)
+    {
+        using var temp = new VaultFixture();
+        Directory.CreateDirectory(temp.Dir);
+        var path = Path.Combine(temp.Dir, "profiles.bin");
+        var original = new TestProtector().Protect(System.Text.Encoding.UTF8.GetBytes(document));
+        File.WriteAllBytes(path, original);
+        Assert.Throws<System.Text.Json.JsonException>(() => temp.Vault.List());
+        Assert.Throws<System.Text.Json.JsonException>(() => temp.Vault.Upsert(Record("new")));
+        Assert.Throws<System.Text.Json.JsonException>(() => temp.Vault.Merge([Record("merged")]));
+        Assert.Throws<System.Text.Json.JsonException>(() => temp.Vault.Remove("test"));
+        Assert.Throws<System.Text.Json.JsonException>(() => temp.Vault.ReplaceReviewed(Record("a"),Record("b")));
+        Assert.Equal(original, File.ReadAllBytes(path));
+    }
+
+    [Fact]
+    public void AbsentListIsEmptyButExistingDirectoryAtListPathIsNotAnEmptyList()
+    {
+        using var temp = new VaultFixture();
+        Assert.Empty(temp.Vault.List());
+        Directory.CreateDirectory(Path.Combine(temp.Dir, "profiles.bin"));
+        Assert.ThrowsAny<UnauthorizedAccessException>(() => temp.Vault.List());
+        Assert.ThrowsAny<UnauthorizedAccessException>(() => temp.Vault.Upsert(Record("new")));
+        Assert.True(Directory.Exists(Path.Combine(temp.Dir, "profiles.bin")));
+    }
+
     private sealed class VaultFixture : IDisposable
     {
         internal readonly string Dir = Path.Combine(Path.GetTempPath(), "weave-undo-" + Guid.NewGuid().ToString("N"));

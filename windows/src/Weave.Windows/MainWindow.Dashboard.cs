@@ -21,11 +21,13 @@ public sealed partial class MainWindow
     private KnotPalette _knotPalette = new("2B3866", "7BA3A3", "A599C2", "27324F", "CF6A50", "5E657F", false);
     private ProxyNode[] _shownNodes = Array.Empty<ProxyNode>();
     private NodeRow[] _allNodeRows = Array.Empty<NodeRow>();
+    private NodeRow[]? _rankedNodeRows;
     private readonly List<string> _regionCodes = new() { "*" };
     private string _regionFilter = "*";
     private string _nodeQuery = "";
     private bool _syncingQuick, _syncingChips, _importOpen;
     private DispatcherQueueTimer? _uptimeTimer, _probeRefreshTimer;
+    private bool _dashboardTelemetryVisible;
 
     private void BuildPages()
     {
@@ -60,7 +62,7 @@ public sealed partial class MainWindow
         var viewport = ContentScroll.ViewportHeight;
         if (viewport <= 0) return;
         SubscriptionNodesList.MaxHeight = Math.Max(240, viewport - 150);
-        SubscriptionListView.MaxHeight = Math.Max(120, viewport - 150 - (ImportPanel.Visibility == Visibility.Visible ? 360 : 0));
+        SubscriptionListView.MaxHeight = Math.Max(120, viewport - 150 - (ImportPanel.Visibility == Visibility.Visible ? 360 : 0) - (LibrarySearchPanel.Visibility == Visibility.Visible ? Math.Max(32, LibrarySearchPanel.ActualHeight) : 0));
         // The library page fills the window, so a short list does not leave a hollow card floating at the top.
         NodesPanel.MinHeight = Math.Max(320, ContentScroll.ActualHeight - 32);
     }
@@ -71,6 +73,8 @@ public sealed partial class MainWindow
     {
         var english = L.Language == "en";
         if (direct) return new(L.T("直连"), "DIRECT", "", null);
+        if (_missingFixedNodeId is not null && node is null)
+            return new(L.T("固定节点不可用"), L.T("请选择固定节点或自动选择"), "", null);
         if (empty) return new(L.T("尚未连接"), L.T("请先导入订阅"), "", null);
         if (node is not null)
         {
@@ -229,9 +233,9 @@ public sealed partial class MainWindow
         }
         if (empty && state == 0) ConnectButton.Content = L.T("导入订阅");
 
-        if (connected && _connectedAt is null) { _connectedAt = DateTimeOffset.UtcNow; _traffic.Clear(); StartUptimeTimer(); }
+        if (connected && _connectedAt is null) { _connectedAt = DateTimeOffset.UtcNow; _traffic.Clear(); if (_dashboardTelemetryVisible) StartUptimeTimer(); }
         else if (!connected && _connectedAt is not null) { _connectedAt = null; StopUptimeTimer(); _traffic.Clear(); }
-        UpdateTrafficTexts(exit.Latency);
+        if (_dashboardTelemetryVisible) UpdateTrafficTexts(exit.Latency);
 
         if (state != _dashState)
         {
@@ -267,6 +271,21 @@ public sealed partial class MainWindow
         Chart.SetData(_traffic, Math.Max(1, _samplingSeconds), have);
     }
 
+    // Sampling feeds the session series even on other pages. Only its presentation
+    // is suspended. Re-entering the page paints the latest values before the next sample.
+    private void SyncDashboardTelemetry()
+    {
+        var visible = _initialized && !_closed && !_hiddenToTray && !_minimized && _page == "0";
+        if (_dashboardTelemetryVisible == visible) return;
+        _dashboardTelemetryVisible = visible;
+        if (!visible) { StopUptimeTimer(); return; }
+        if (_connectedAt is not null) StartUptimeTimer();
+        PaintTrafficSample();
+    }
+
+    private void PaintTrafficSample() => UpdateTrafficTexts(
+        DescribeExit(RoutingSelector.SelectedIndex == 2, false, SubscriptionComboBox.SelectedItem as SubscriptionRecord, NodeComboBox.SelectedItem as ProxyNode).Latency);
+
     private void StartUptimeTimer()
     {
         if (_uptimeTimer is not null) return;
@@ -289,7 +308,7 @@ public sealed partial class MainWindow
         if (_closed || generation != _samplingGeneration || !_model.IsConnected) return;
         if (!sample.Ready || sample.Down < 0) return; // not ready, or a transient read failure: keep the last values
         _traffic.Add(sample.Down, sample.Up, _samplingSeconds);
-        UpdateTrafficTexts(DescribeExit(RoutingSelector.SelectedIndex == 2, false, SubscriptionComboBox.SelectedItem as SubscriptionRecord, NodeComboBox.SelectedItem as ProxyNode).Latency);
+        if (_dashboardTelemetryVisible) PaintTrafficSample();
         // Back off to 10 s after three idle samples; return to 2 s as soon as traffic resumes.
         _idleTrafficSamples = sample.Down == 0 && sample.Up == 0 ? Math.Min(3, _idleTrafficSamples + 1) : 0;
         var seconds = _idleTrafficSamples >= 3 ? 10 : 2;
@@ -312,7 +331,7 @@ public sealed partial class MainWindow
             var wave = 0.5 + 0.35 * Math.Sin(i / 7.0) + 0.1 * Math.Sin(i / 2.3);
             _traffic.Add((long)(wave * 2.6 * 1048576), (long)((0.3 + 0.2 * Math.Sin(i / 5.0)) * 180 * 1024), 12);
         }
-        StartUptimeTimer();
+        if (_dashboardTelemetryVisible) StartUptimeTimer();
         // Picking the exit above is setup, not a change to apply. Selection and toggle events from that setup arrive later,
         // so settle the flag again once the queue has drained.
         _settingsDirty = false;
@@ -341,9 +360,10 @@ public sealed partial class MainWindow
         _page = page;
         foreach (var element in _pageElements[int.Parse(page)]) element.Visibility = Visibility.Visible;
         UpdateNavigation();
+        SyncDashboardTelemetry();
         UpdateListHeights();
         if (page == "1" && _dataLoaded && _model.Subscriptions.Count == 0)
-            DispatcherQueue.TryEnqueue(() => SubscriptionUrlBox.Focus(FocusState.Keyboard));
+            DispatcherQueue.TryEnqueue(() => (_importOpen ? (Control)SubscriptionUrlBox : EmptyAddButton).Focus(FocusState.Keyboard));
         DispatcherQueue.TryEnqueue(() => ContentScroll.ChangeView(null, _scrollOffsets.GetValueOrDefault(_page), null, true));
     }
 
@@ -368,8 +388,8 @@ public sealed partial class MainWindow
         ManageSubscriptionsButton.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
         RouteListView.Visibility = _model.AppRoutes.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         RouteCountText.Text = _model.AppRoutes.Count.ToString();
-        // With a library the import form folds away behind the + button; with none it is the whole point of the page.
-        ImportPanel.Visibility = !any || _importOpen ? Visibility.Visible : Visibility.Collapsed;
+        UpdateImportSurface();
+        ApplySubscriptionSearch();
         UpdateListHeights();
         if (!any) { _shownNodes = Array.Empty<ProxyNode>(); RebuildRows(); }
         UpdateDashboard();
@@ -379,7 +399,7 @@ public sealed partial class MainWindow
     {
         if (!_initialized) return;
         var direct = RoutingSelector.SelectedIndex == 2;
-        SubscriptionComboBox.IsEnabled = NodeComboBox.IsEnabled = QuickNodes.IsEnabled = ChainToggle.IsEnabled = !direct;
+        SubscriptionComboBox.IsEnabled = NodeComboBox.IsEnabled = QuickNodes.IsEnabled = ChainToggle.IsEnabled = !direct && _model.LibraryViewUsable;
         ModeExplanation.Text = RoutingSelector.SelectedIndex switch
         {
             1 => L.T("全部走默认出口（或默认链），忽略应用、域名和国内直连规则。"),
@@ -391,13 +411,32 @@ public sealed partial class MainWindow
         MarkSettingsDirty();
     }
 
-    private void AddSubscription_Click(object sender, RoutedEventArgs e)
+    private void UpdateImportSurface()
     {
-        _importOpen = !_importOpen;
-        UpdateEmptyStates();
-        if (ImportPanel.Visibility == Visibility.Visible)
-            DispatcherQueue.TryEnqueue(() => SubscriptionUrlBox.Focus(FocusState.Keyboard));
+        var any = _model.Subscriptions.Count > 0;
+        LibraryToolsButton.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
+        RefreshRemoteButton.Visibility = _model.Subscriptions.Any(ProfileRefresh.CanRefresh) ? Visibility.Visible : Visibility.Collapsed;
+        AddSubscriptionButton.Visibility = any && !_importOpen ? Visibility.Visible : Visibility.Collapsed;
+        LibraryFirstImport.Visibility = !any && !_importOpen ? Visibility.Visible : Visibility.Collapsed;
+        ImportPanel.Visibility = _importOpen ? Visibility.Visible : Visibility.Collapsed;
     }
+
+    private void SetImportOpen(bool open)
+    {
+        if (open && RejectUnavailableLibrary()) return;
+        _importOpen = open;
+        UpdateImportSurface();
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (_page != "1" || _importOpen != open) return;
+            Control focus = open ? SubscriptionUrlBox : _model.Subscriptions.Count == 0 ? EmptyAddButton : AddSubscriptionButton;
+            focus.Focus(FocusState.Keyboard);
+        });
+    }
+
+    private void AddSubscription_Click(object sender, RoutedEventArgs e) => SetImportOpen(true);
+    private void CloseImport_Click(object sender, RoutedEventArgs e) => SetImportOpen(false);
+    private void LibraryTools_Click(object sender, RoutedEventArgs e) => LibraryMenu.ShowAt(LibraryToolsButton);
 
     // ---------------------------------------------------------------- quick exit grid
 
@@ -446,14 +485,16 @@ public sealed partial class MainWindow
         try
         {
             var current = NodeComboBox.SelectedItem as ProxyNode;
-            QuickNodes.SelectedItem = rows.FirstOrDefault(row => current is null ? row.IsAuto : ReferenceEquals(row.Node, current));
+            QuickNodes.SelectedItem = rows.FirstOrDefault(row => current is null
+                ? _missingFixedNodeId is null && row.IsAuto
+                : ReferenceEquals(row.Node, current));
         }
         finally { _syncingQuick = previous; }
     }
 
     private void QuickNodes_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (_syncingQuick || QuickNodes.SelectedItem is not NodeRow row) return;
+        if (_syncingQuick || _replacingChoices is not null || QuickNodes.SelectedItem is not NodeRow row) return;
         _missingFixedNodeId = null;
         NodeComboBox.PlaceholderText = L.T("自动选择 · 最低延迟");
         var target = row.IsAuto ? null : row.Node;
@@ -473,6 +514,7 @@ public sealed partial class MainWindow
     private void RebuildRows()
     {
         _allNodeRows = _shownNodes.Select(RowFor).ToArray();
+        _rankedNodeRows = null; // new history or subscription: never reuse prior row objects
         RebuildRegionChips();
         ApplyNodeFilter();
     }
@@ -503,16 +545,30 @@ public sealed partial class MainWindow
 
     private void ApplyNodeFilter()
     {
-        IEnumerable<NodeRow> rows = _allNodeRows;
-        if (_regionFilter != "*") rows = rows.Where(row => row.Region == _regionFilter);
-        if (_nodeQuery.Length > 0)
-            rows = rows.Where(row => row.Name.Contains(_nodeQuery, StringComparison.OrdinalIgnoreCase) ||
-                row.Protocol.Contains(_nodeQuery, StringComparison.OrdinalIgnoreCase) || row.Region.Contains(_nodeQuery, StringComparison.OrdinalIgnoreCase));
-        // Once something has been measured the fastest lead; until then the subscription's own order.
-        rows = _allNodeRows.Any(row => row.Tested) ? rows.OrderBy(row => row.Delay ?? int.MaxValue).ThenBy(row => row.Node!.Index) : rows.OrderBy(row => row.Node!.Index);
-        var list = rows.ToArray();
-        SubscriptionNodesList.ItemsSource = list;
-        if (NodeComboBox.SelectedItem is ProxyNode current) SubscriptionNodesList.SelectedItem = list.FirstOrDefault(row => ReferenceEquals(row.Node, current));
+        bool Matches(NodeRow row) => (_regionFilter == "*" || row.Region == _regionFilter) &&
+            (_nodeQuery.Length == 0 || NodeRegion.MatchesSearch(row.Node!, row.Region, _nodeQuery));
+        static NodeRow[] Rank(NodeRow[] rows) => rows.Any(row => row.Tested)
+            ? rows.OrderBy(row => row.Delay ?? int.MaxValue).ThenBy(row => row.Node!.Index).ToArray()
+            : rows.OrderBy(row => row.Node!.Index).ToArray();
+
+        // Once requested, the full ranking is valid for every edit on this snapshot. If a
+        // measurement refreshed under a narrow filter, sort just those matches, not every node.
+        NodeRow[] list;
+        if (_regionFilter == "*" && _nodeQuery.Length == 0)
+            list = _rankedNodeRows ??= Rank(_allNodeRows);
+        else if (_rankedNodeRows is { } ranked)
+            list = ranked.Where(Matches).ToArray();
+        else
+            list = Rank(_allNodeRows.Where(Matches).ToArray());
+
+        // NodeRow uses reference identity: changed latency/trend objects still refresh even
+        // when IDs and order haven't changed. Identical searches keep containers and scroll.
+        if (SubscriptionNodesList.ItemsSource is not NodeRow[] previous || !list.AsSpan().SequenceEqual(previous))
+            SubscriptionNodesList.ItemsSource = list;
+        NodeFilterEmpty.Visibility = _allNodeRows.Length > 0 && list.Length == 0 &&
+            (_nodeQuery.Length > 0 || _regionFilter != "*") ? Visibility.Visible : Visibility.Collapsed;
+        var selected = NodeComboBox.SelectedItem is ProxyNode current ? list.FirstOrDefault(row => ReferenceEquals(row.Node, current)) : null;
+        if (!ReferenceEquals(SubscriptionNodesList.SelectedItem, selected)) SubscriptionNodesList.SelectedItem = selected;
         if (list.Length == 0 && _nodeQuery.Length == 0 && _regionFilter == "*" && string.IsNullOrEmpty(NodeTestText.Text))
             NodeTestText.Text = ((UiText)Application.Current.Resources["UiText"]).SelectASubscriptionToViewItsNodes;
         else if (list.Length > 0 && NodeTestText.Text == ((UiText)Application.Current.Resources["UiText"]).SelectASubscriptionToViewItsNodes) NodeTestText.Text = "";
@@ -523,6 +579,16 @@ public sealed partial class MainWindow
         if (_syncingChips || RegionChips.SelectedIndex < 0 || RegionChips.SelectedIndex >= _regionCodes.Count) return;
         _regionFilter = _regionCodes[RegionChips.SelectedIndex];
         ApplyNodeFilter();
+    }
+
+    private void ClearNodeFilters_Click(object sender, RoutedEventArgs e)
+    {
+        _syncingChips = true;
+        try { _regionFilter = "*"; RegionChips.SelectedIndex = _regionCodes.IndexOf("*"); }
+        finally { _syncingChips = false; }
+        if (NodeSearchBox.Text.Length == 0) ApplyNodeFilter();
+        else NodeSearchBox.Text = "";
+        NodeSearchBox.Focus(FocusState.Programmatic);
     }
 
     private void NodeSearchBox_TextChanged(object sender, TextChangedEventArgs e)
@@ -560,9 +626,37 @@ public sealed partial class MainWindow
         UpdateDashboard();
     }
 
+    private long _qualityEpoch;
+    private IReadOnlyList<NodeQualityRow>? _qualityRows;
+
+    private void ClearQualityReport()
+    {
+        ++_qualityEpoch;
+        _qualityRows = null;
+        NodeQualityReportButton.IsEnabled = false;
+    }
+
+    private async void ShowNodeQualityReport_Click(object sender, RoutedEventArgs e)
+    {
+        if (_qualityRows is not { } rows) return;
+        string label(string zh, string en) => L.Language == "en" ? en : zh;
+        string ms(int? value) => value is int n ? $"{n} ms" : "—";
+        string number(int? value) => value?.ToString() ?? "—";
+        var heading = label("节点质量排行", "Node quality ranking");
+        var report = new ListView { ItemsSource = rows.Select((row, i) =>
+            $"{i + 1}. {row.Name} ({row.Protocol})\n" +
+            $"{label("中位数", "Median")} {ms(row.MedianLatencyMs)} · P95 {ms(row.P95LatencyMs)} · " +
+            $"{label("抖动", "Jitter")} {ms(row.JitterMs)} · {label("失败率", "Loss")} {row.FailedProbePercent}% · " +
+            $"{label("稳定性", "Stability")} {number(row.StabilityScore)}").ToArray(),
+            SelectionMode = ListViewSelectionMode.None, MaxHeight = 380 };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(report, heading);
+        await new ContentDialog { Title = heading, Content = report, CloseButtonText = label("关闭", "Close"),
+            XamlRoot = Content.XamlRoot }.ShowAsync();
+    }
+
     private async void TestNodes_Click(object sender, RoutedEventArgs e)
     {
-        if (_probeCancellation is { } running) { running.Cancel(); return; }
+        if (_nodeProbeCancellation is not null || _diagnosticsCancellation is not null) return;
         if (_model.ActiveConnection is not { } bundle || !_model.IsConnected ||
             SubscriptionComboBox.SelectedItem is not SubscriptionRecord record)
         { MessageText.Text = L.T("请先连接，再测试当前订阅节点"); return; }
@@ -571,42 +665,67 @@ public sealed partial class MainWindow
         await RunActionAsync(async () =>
         {
             using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
-            _probeCancellation = cancellation;
-            var revision = _model.NetworkRevision;
+            _nodeProbeCancellation = cancellation;
+            UpdateProbeControls();
+            var stamp = new NodeQualityRunStamp(++_qualityEpoch, _model.NetworkRevision);
+            bool current() => _qualityEpoch == stamp.RequestGeneration &&
+                ReferenceEquals(record, SubscriptionComboBox.SelectedItem) &&
+                EvidenceStillCurrent(bundle, stamp.NetworkRevision);
             try
             {
-                // Snapshot on the UI thread; the probes run on workers, three at a time.
                 var nodes = record.Nodes.ToArray();
                 if (!ReferenceEquals(_shownNodes.FirstOrDefault(), nodes.FirstOrDefault())) ShowNodes(nodes);
                 var prefix = MihomoConfigBuilder.NodePrefix(record.Id);
                 var byName = nodes.ToLookup(node => prefix + node.RawName, StringComparer.Ordinal);
-                var total = byName.Count;
-                var done = 0;
-                NodeTestText.Text = L.F($"测速中 {done} / {total}");
-                await ConnectionSampling.ProbeNodesAsync(byName.Select(group => group.Key),
-                    async (name, token) =>
-                    {
-                        try { return await _model.ProbeNodeAsync(bundle, name, token); }
-                        catch (Exception error) when (error is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException or IOException)
-                        { token.ThrowIfCancellationRequested(); return null; }
-                    }, cancellation.Token, 3,
-                    (name, delay) => DispatcherQueue.TryEnqueue(() =>
-                    {
-                        if (_closed || !EvidenceStillCurrent(bundle, revision)) return;
-                        foreach (var node in byName[name]) _history.Record(node.Id, delay);
-                        done++;
-                        NodeTestText.Text = L.F($"测速中 {done} / {total}");
-                        ScheduleProbeRefresh();
-                    }));
-                cancellation.Token.ThrowIfCancellationRequested();
-                if (!EvidenceStillCurrent(bundle, revision)) return;
+                if (byName.Count == 0) return;
+                var rounds = new List<IReadOnlyDictionary<string, int?>>(NodeQualityMatrix.RoundsPerNode);
+                for (int round = 0; round < NodeQualityMatrix.RoundsPerNode; round++)
+                {
+                    cancellation.Token.ThrowIfCancellationRequested();
+                    if (!current()) return;
+                    var results = await ConnectionSampling.ProbeNodesAsync(byName.Select(group => group.Key),
+                        (name, token) => ReadQualityDelayAsync(_model.ProbeNodeAsync, bundle, name, token),
+                        cancellation.Token, 3);
+                    cancellation.Token.ThrowIfCancellationRequested();
+                    if (!current()) return;
+                    rounds.Add(results);
+                    // Retain the existing latency history, keyed by the local node ID.
+                    foreach (var entry in results)
+                        foreach (var node in byName[entry.Key]) _history.Record(node.Id, entry.Value);
+                    NodeTestText.Text = $"{round + 1} / {NodeQualityMatrix.RoundsPerNode}";
+                    ScheduleProbeRefresh();
+                }
                 _probeRefreshTimer?.Stop();
                 FlushProbeRefresh();
-                var answered = nodes.Count(node => _history.Latest(node.Id).Last.HasValue);
-                NodeTestText.Text = L.F($"已测 {nodes.Length} 个，响应 {answered} 个。点击节点可选为默认出口，重新连接后生效。");
+                var observations = byName.Select(group => new NodeQualityProbe(group.Key,
+                    group.First().DisplayName, group.First().Protocol,
+                    rounds.Select(round => round[group.Key]).ToArray())).ToArray();
+                // One controller identity cannot substantiate two catalog rows.
+                var rows = NodeQualityMatrix.BuildCompleted(nodes.Select(node => prefix + node.RawName).ToArray(),
+                    observations, stamp, new NodeQualityRunStamp(_qualityEpoch, _model.NetworkRevision), cancellation.Token);
+                if (!current() || cancellation.IsCancellationRequested) return;
+                if (rows is null)
+                {
+                    NodeTestText.Text = L.Language == "en"
+                        ? "Could not rank this run. The last complete report is unchanged."
+                        : "本轮无法生成排行，上一份完整报告不变。";
+                    return;
+                }
+                _qualityRows = rows;
+                NodeQualityReportButton.IsEnabled = true;
+                NodeTestText.Text = L.F($"已测 {nodes.Length} 个，响应 {nodes.Count(node => _history.Latest(node.Id).Last.HasValue)} 个。点击节点可选为默认出口，重新连接后生效。");
             }
-            finally { _probeCancellation = null; }
+            finally { _nodeProbeCancellation = null; UpdateProbeControls(); }
         });
+    }
+
+    private static async Task<int?> ReadQualityDelayAsync(
+        Func<ConnectionEndpoint, string, CancellationToken, Task<int?>> probe, ConnectionEndpoint bundle,
+        string name, CancellationToken token)
+    {
+        try { return await probe(bundle, name, token); }
+        catch (Exception error) when (error is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException or IOException)
+        { token.ThrowIfCancellationRequested(); return null; }
     }
 
     // ---------------------------------------------------------------- subscriptions
@@ -697,7 +816,16 @@ public sealed partial class MainWindow
     private async Task CapturePreviewAsync(string path)
     {
         await _dataReady.Task;
+#if WEAVE_CHART_MEASUREMENTS
+        if (_page == "0" && Environment.GetEnvironmentVariable("WEAVE_CHART_SAMPLE") == "1"
+            && !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("WEAVE_DATA_ROOT")) && !_model.IsConnected)
+        {
+            RootGrid.UpdateLayout();
+            Chart.MeasureFixture(path);
+        }
+#endif
         await CheckInteractionsAsync(path);
+        await CheckLibrarySurfaceAsync(path);
         if (_page == "4" && Environment.GetEnvironmentVariable("WEAVE_PREVIEW_DIAGNOSTICS") == "1")
         {
             // Synthetic evidence exclusively for layout review; no requests or user data.
@@ -708,6 +836,36 @@ public sealed partial class MainWindow
                 new ProbeResult("X", "域名解析失败", Failure: ProbeFailure.Dns),
             };
             DiagnosticProgress.Text = "CI · synthetic layout fixture";
+        }
+        if (_page == "4" && Environment.GetEnvironmentVariable("WEAVE_PREVIEW_DIAGNOSTICS") == "shared-exit")
+        {
+            if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("WEAVE_DATA_ROOT")))
+                throw new InvalidOperationException("Shared-exit acceptance requires isolated data.");
+            if (_model.IsConnected) throw new InvalidOperationException("Preview must remain disconnected.");
+            // Exercise the real button's consent and disconnected guards. No networking is requested.
+            DiagnosticConsent.IsChecked = false;
+            RunDiagnostics_Click(this, new RoutedEventArgs());
+            if (MessageText.Text != L.T("请先允许本次检测访问测试网站")) throw new InvalidOperationException("Consent guard not displayed.");
+            DiagnosticConsent.IsChecked = true;
+            RunDiagnostics_Click(this, new RoutedEventArgs());
+            DiagnosticConsent.IsChecked = false;
+            if (MessageText.Text != L.T("请先连接代理")) throw new InvalidOperationException("Disconnected guard not displayed.");
+            MessageClose_Click(this, new RoutedEventArgs());
+            var rows = new DiagnosticResultList();
+            rows.Record(new("代理出口 IPv4", "连接超时", Failure: ProbeFailure.Timeout));
+            rows.Record(new("代理出口 IPv6", "连接超时", Failure: ProbeFailure.Timeout));
+            rows.Record(new("Google", "", 24, 200));
+            rows.Record(new("YouTube", "", 18, 200));
+            DiagnosticResults.ItemsSource = rows;
+            DiagnosticProgress.Text = NetworkDiagnostics.CompletionText(rows);
+            RootGrid.UpdateLayout();
+            var summaryAt = DiagnosticProgress.TransformToVisual(ContentScroll).TransformPoint(new WinPoint());
+            if (rows[2].EndpointVerified || !rows[3].EndpointVerified ||
+                DiagnosticProgress.Visibility != Visibility.Visible || DiagnosticProgress.ActualHeight < 18 ||
+                summaryAt.X < -1 || summaryAt.X + DiagnosticProgress.ActualWidth > ContentScroll.ActualWidth + 1)
+                throw new InvalidOperationException("Diagnostic evidence was incorrect, hidden or clipped.");
+            File.WriteAllText(path + ".diagnostics.txt",
+                $"Consent and disconnected guards passed; Google 200 unconfirmed, YouTube 200 confirmed. Summary rendered {DiagnosticProgress.ActualWidth:F0}x{DiagnosticProgress.ActualHeight:F0}.\n{DiagnosticProgress.Text}");
         }
         await Task.Delay(1500);
         // Preview only: play the connect sequence and stop mid-way, so the weave, bloom and ripple can be reviewed.

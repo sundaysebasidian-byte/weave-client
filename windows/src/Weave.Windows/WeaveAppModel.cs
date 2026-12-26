@@ -3,6 +3,9 @@ using Weave.Windows.Core;
 
 namespace Weave.Windows;
 
+internal sealed record Preferences(string? SubscriptionId, string? NodeId, int Mode, int Dns, bool Ipv6, bool Stun, string CustomDns,
+        bool Tun = true, bool ChinaDirect = true, bool Chain = false, string? ChainSubscriptionId = null, string? ChainNodeId = null, string DomainRules = "");
+
 internal sealed class WeaveAppModel : IAsyncDisposable
 {
     private readonly string _dataDirectory = AppPaths.DataRoot;
@@ -16,12 +19,13 @@ internal sealed class WeaveAppModel : IAsyncDisposable
     private BrokerClient? _broker;
     private RuntimeSession? _runtimeSession;
     private volatile bool _runtimeCleanupPending;
-    public ConnectionEndpoint? ActiveConnection { get; private set; }
+    private volatile ConnectionEndpoint? _activeConnection;
+    public ConnectionEndpoint? ActiveConnection { get => _activeConnection; private set => _activeConnection = value; }
     private volatile ConnectionHealthState _health;
     public ConnectionHealthState Health { get => _health; private set => _health = value; }
     private readonly SemaphoreSlim _connectionGate = new(1, 1);
-    private readonly SemaphoreSlim _routeSaveGate = new(1, 1);
-    private long _routeSaveVersion;
+    private readonly DurableRouteEdits _routeEdits;
+    private readonly InitialConfigRead _initialConfig = new();
     private long _networkRevision;
     public long NetworkRevision => Interlocked.Read(ref _networkRevision);
     /// <summary>May be raised on a worker thread; subscribers must marshal to the UI thread.</summary>
@@ -46,6 +50,14 @@ internal sealed class WeaveAppModel : IAsyncDisposable
         _routeStore = new AppRouteStore(
             Path.Combine(_dataDirectory, "app-routes.bin"),
             new WindowsDpapiProtector());
+        _routeEdits = new DurableRouteEdits(AppRoutes, async snapshot =>
+        {
+            try { await Task.Run(() => _routeStore.Save(snapshot)); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                throw new IOException(L.T("分流规则未保存，原有规则未变。请关闭占用规则文件的程序或检查可用空间，然后重试。"), ex);
+            }
+        }, RequireLibraryReady);
     }
 
     public ObservableCollection<SubscriptionRecord> Subscriptions { get; } = new();
@@ -77,14 +89,31 @@ internal sealed class WeaveAppModel : IAsyncDisposable
     public string Status { get => L.T(_status) + (_runtimeCleanupPending ? " · " + L.T("会话配置尚未清理") : ""); private set { _status = value; if (!_previewConnected) SessionEvents.Record(value); } }
 
     /// <summary>Registry recovery, DPAPI and vault reads run on a worker; only the collections are filled on the caller's (UI) thread.</summary>
-    public async Task LoadAsync(CancellationToken token = default)
+    internal Preferences? InitialPreferences { get; private set; }
+    private Preferences? ReadPreferences()
+    {
+        byte[] encrypted;
+        try { encrypted = File.ReadAllBytes(Path.Combine(_dataDirectory, "preferences.bin")); }
+        catch (FileNotFoundException) { return null; }
+        catch (DirectoryNotFoundException) { return null; }
+        var plain = new WindowsDpapiProtector().Unprotect(encrypted);
+        try { return System.Text.Json.JsonSerializer.Deserialize<Preferences>(plain)
+                ?? throw new System.Text.Json.JsonException("The saved preferences are null."); }
+        finally { System.Security.Cryptography.CryptographicOperations.ZeroMemory(plain); }
+    }
+
+    public Task LoadAsync(CancellationToken token = default) => _initialConfig.EnsureLoadedAsync(() => LoadOnceAsync(token), token);
+
+    private async Task LoadOnceAsync(CancellationToken token)
     {
         var loaded = await Task.Run(() =>
         {
             _systemProxy.Recover();
             var retained = RuntimeSession.Recover(Path.Combine(_dataDirectory, "runtime-sessions")).Retained > 0;
-            return (Retained: retained, Subscriptions: _vault.List(), Routes: _routeStore.Load());
+            return (Retained: retained, Subscriptions: _vault.List(), Routes: _routeStore.Load(), Preferences: ReadPreferences());
         }, token);
+        token.ThrowIfCancellationRequested();
+        InitialPreferences = loaded.Preferences;
         _runtimeCleanupPending = loaded.Retained;
         Subscriptions.Clear();
         AppRoutes.Clear();
@@ -103,20 +132,52 @@ internal sealed class WeaveAppModel : IAsyncDisposable
 
     public async Task<SubscriptionRecord> ImportTextAsync(string name, string source, string payload, CancellationToken cancellationToken = default)
     {
+        RequireLibraryReady();
         var record = await _importer.ImportTextAsync(name, source, payload, cancellationToken);
         return await StoreImportedAsync(record, cancellationToken);
     }
 
     public async Task<SubscriptionRecord> ImportUrlAsync(string name, string source, CancellationToken cancellationToken)
     {
+        RequireLibraryReady();
         var record = await _importer.ImportUrlAsync(name, source, cancellationToken);
         return await StoreImportedAsync(record, cancellationToken);
     }
 
     public async Task<SubscriptionRecord> ImportFileAsync(string name, string path, CancellationToken cancellationToken = default)
     {
+        RequireLibraryReady();
         var record = await _importer.ImportFileAsync(name, path, cancellationToken);
         return await StoreImportedAsync(record, cancellationToken);
+    }
+
+
+    internal async Task<(int Total, IReadOnlyList<ArchivedProvider> Adds)> PreviewArchiveAsync(string path, CancellationToken token)
+    {
+        RequireLibraryReady();
+        return await Task.Run(() =>
+        {
+            var entries = PortableSubscriptionArchive.Read(path, _importer, token);
+            return (entries.Count, _vault.SelectArchiveAdds(entries, false, token));
+        }, token);
+    }
+
+    private readonly ArchiveLibraryPublication _libraryPublication = new();
+    internal bool LibraryViewUsable => _libraryPublication.IsUsable;
+    internal bool LibraryRequiresReopen => _libraryPublication.RequiresReopen;
+
+    private void RequireLibraryReady()
+    {
+        _initialConfig.RequireReady();
+        _libraryPublication.RequireUsable();
+    }
+
+    internal Task<ArchiveImportOutcome> ImportArchiveAddsAsync(IReadOnlyList<ArchivedProvider> approved, CancellationToken token)
+    {
+        RequireLibraryReady();
+        return _libraryPublication.CommitAndPublishAsync(
+            () => Task.Run(() => _vault.SelectArchiveAdds(approved, true, token), token),
+            item => ReplaceInCollection(item.Parsed));
     }
 
     // Runs on the UI thread (callers await without ConfigureAwait(false)): identity lookup and the collection are UI-owned.
@@ -132,6 +193,7 @@ internal sealed class WeaveAppModel : IAsyncDisposable
 
     public async Task ImportTransferAsync(IReadOnlyList<TransferSubscription> items, CancellationToken cancellationToken = default)
     {
+        RequireLibraryReady();
         // Parse every selected subscription before the single atomic vault write.
         var parsed = new List<SubscriptionRecord>(items.Count);
         foreach (var item in items)
@@ -163,6 +225,7 @@ internal sealed class WeaveAppModel : IAsyncDisposable
 
     private void EnsureSubscriptionCanBeRemoved(string id)
     {
+        RequireLibraryReady();
         if (AppRoutes.Any(route => route.Target.SubscriptionId == id))
             throw new InvalidOperationException(L.T("请先删除引用此订阅的应用分流，避免应用意外改走其他出口。"));
     }
@@ -176,6 +239,7 @@ internal sealed class WeaveAppModel : IAsyncDisposable
     public async Task<ProfileRefreshResult> EditAsync(SubscriptionRecord existing, string name, string source, CancellationToken token,
         Func<SubscriptionRecord, SubscriptionRecord, Task<bool>> confirm)
     {
+        RequireLibraryReady();
         var parsed = source.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
             ? await _importer.ImportUrlAsync(name, source, token)
             : await _importer.ImportTextAsync(name, existing.Source, existing.ProviderYaml, token);
@@ -193,6 +257,7 @@ internal sealed class WeaveAppModel : IAsyncDisposable
 
     public async Task<SubscriptionRecord> UndoSubscriptionAsync(SubscriptionRecord expected, CancellationToken token)
     {
+        RequireLibraryReady();
         var referenced = AppRoutes.Where(route => route.Target.SubscriptionId == expected.Id && route.Target.NodeId is not null)
             .Select(route => route.Target.NodeId!).ToHashSet(StringComparer.Ordinal);
         if (NetworkOptions.ChainEntrySubscriptionId == expected.Id && NetworkOptions.ChainEntryNodeId is { } hop) referenced.Add(hop);
@@ -216,51 +281,14 @@ internal sealed class WeaveAppModel : IAsyncDisposable
             DisplayName = string.IsNullOrWhiteSpace(route.DisplayName) ? processName : route.DisplayName.Trim(),
             Target = route.Target,
         };
-        var old = AppRoutes.FirstOrDefault(item =>
-            item.ProcessName.Equals(processName, StringComparison.OrdinalIgnoreCase));
-        if (old is not null)
-        {
-            AppRoutes[AppRoutes.IndexOf(old)] = normalized;
-        }
-        else
-        {
-            AppRoutes.Add(normalized);
-        }
-
-        await SaveRoutesAsync();
+        await _routeEdits.SetAsync(normalized);
     }
 
-    public async Task<bool> RemoveRouteAsync(string processName)
-    {
-        var route = AppRoutes.FirstOrDefault(item =>
-            item.ProcessName.Equals(processName, StringComparison.OrdinalIgnoreCase));
-        if (route is null)
-        {
-            return false;
-        }
-
-        AppRoutes.Remove(route);
-        await SaveRoutesAsync();
-        return true;
-    }
-
-    // The collection changes immediately on the UI thread; the encrypted write happens on a worker, one at a time.
-    // Each save carries an immutable snapshot, and a save that a newer one has overtaken is skipped.
-    private async Task SaveRoutesAsync()
-    {
-        var snapshot = AppRoutes.ToArray();
-        var version = Interlocked.Increment(ref _routeSaveVersion);
-        await _routeSaveGate.WaitAsync().ConfigureAwait(false);
-        try
-        {
-            if (version != Interlocked.Read(ref _routeSaveVersion)) return;
-            await Task.Run(() => _routeStore.Save(snapshot)).ConfigureAwait(false);
-        }
-        finally { _routeSaveGate.Release(); }
-    }
+    public Task<bool> RemoveRouteAsync(string processName) => _routeEdits.RemoveAsync(processName);
 
     public async Task ConnectAsync(string subscriptionId, string? nodeId, CancellationToken cancellationToken)
     {
+        RequireLibraryReady();
         await _connectionGate.WaitAsync(cancellationToken);
         try
         {
@@ -423,14 +451,14 @@ internal sealed class WeaveAppModel : IAsyncDisposable
         return await core.ReadTrafficAsync(token).ConfigureAwait(false);
     }
 
-    public async Task<ConnectionSnapshot> ListConnectionsAsync(ConnectionEndpoint expected, CancellationToken token)
+    public async Task<ConnectionSnapshot> ListConnectionsAsync(ConnectionEndpoint expected, CancellationToken token, bool includeApps = false)
     {
         var broker = _broker;
         var process = _process;
         if (!ReferenceEquals(expected, ActiveConnection) || !IsConnected || (broker is null && process is null))
             throw new IOException(L.T("当前连接已失效，请重新连接"));
-        var snapshot = broker is null ? await process!.ListConnectionsAsync(token).ConfigureAwait(false)
-            : await broker.ListConnectionsAsync(token).ConfigureAwait(false);
+        var snapshot = broker is null ? await process!.ListConnectionsAsync(token, includeApps).ConfigureAwait(false)
+            : await broker.ListConnectionsAsync(token, includeApps).ConfigureAwait(false);
         if (!ReferenceEquals(expected, ActiveConnection)) throw new IOException(L.T("当前连接已失效，请重新连接"));
         return snapshot;
     }
@@ -481,8 +509,7 @@ internal sealed class WeaveAppModel : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         await DisconnectAsync().ConfigureAwait(false);
-        await _routeSaveGate.WaitAsync().ConfigureAwait(false); // let an in-flight route write finish
-        _routeSaveGate.Release();
+        await _routeEdits.DrainAsync().ConfigureAwait(false);
         _importer.Dispose();
     }
 
@@ -518,13 +545,20 @@ internal sealed class WeaveAppModel : IAsyncDisposable
         return candidates.FirstOrDefault(path => !string.IsNullOrWhiteSpace(path) && File.Exists(path));
     }
 
+    // Raised synchronously around existing-record publication on the UI thread,
+    // after the durable write. The view can restore identities before returning.
+    internal event Action? SubscriptionReplacing;
+    internal event Action? SubscriptionReplaced;
+
     private void ReplaceInCollection(SubscriptionRecord record)
     {
         var old = Subscriptions.FirstOrDefault(item => item.Id == record.Id);
         if (old is not null)
         {
             var index = Subscriptions.IndexOf(old);
-            Subscriptions[index] = record;
+            SubscriptionReplacing?.Invoke();
+            try { Subscriptions[index] = record; }
+            finally { SubscriptionReplaced?.Invoke(); }
         }
         else
         {

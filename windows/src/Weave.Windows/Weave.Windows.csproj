@@ -20,6 +20,10 @@
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
   </PropertyGroup>
 
+  <PropertyGroup Condition="'$(WeaveChartMeasurements)' == 'true'">
+    <DefineConstants>$(DefineConstants);WEAVE_CHART_MEASUREMENTS</DefineConstants>
+  </PropertyGroup>
+
   <ItemGroup>
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.6.4" />
     <PackageReference Include="ZXing.Net" Version="0.16.10" />

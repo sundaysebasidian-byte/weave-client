@@ -173,6 +173,7 @@ public sealed class BrokerClientTests
         var status = Assert.IsType<BrokerStatus>(await pair.ReadAsync());
         await pair.ReplyAsync(new(status.Id, Ready: true, Addresses: ["connection-inspector-v1"]));
         var list = Assert.IsType<BrokerConnections>(await pair.ReadAsync());
+        Assert.Null(list.IncludeTotals);
         var id = Guid.NewGuid();
         await pair.ReplyAsync(new(list.Id, Connections: new(1, [new(id,"example.com","TCP","Match",10,20)])));
         Assert.Equal(id, Assert.Single((await listing).Rows).Id);
@@ -181,6 +182,19 @@ public sealed class BrokerClientTests
         Assert.Equal(id, stop.ConnectionId);
         await pair.ReplyAsync(new(stop.Id, Ready: true));
         await close;
+    }
+
+    [Fact]
+    public async Task NewServiceNegotiatesBothZeroAndNonzeroEngineCounters()
+    {
+        await using var pair = await Pair.CreateAsync();
+        var listing = pair.Client.ListConnectionsAsync(pair.Token);
+        var status = Assert.IsType<BrokerStatus>(await pair.ReadAsync());
+        await pair.ReplyAsync(new(status.Id, Ready: true, Addresses: ["connection-inspector-v1", "engine-byte-totals-v1"]));
+        var req = Assert.IsType<BrokerConnections>(await pair.ReadAsync());
+        Assert.True(req.IncludeTotals);
+        await pair.ReplyAsync(new(req.Id, Connections: new(0, [], new(0, 451))));
+        Assert.Equal(new EngineTrafficTotals(0, 451), (await listing).Totals);
     }
 
     [Theory]
@@ -192,6 +206,47 @@ public sealed class BrokerClientTests
     {
         Assert.False(BrokerClient.IsValidConnectionSnapshot(new(1, [new(Guid.NewGuid(), host!, network!, rule!, 0, 0)])));
     }
+
+    [Theory]
+    [InlineData(false,false)]
+    [InlineData(false,true)]
+    [InlineData(true,false)]
+    [InlineData(true,true)]
+    public async Task AppViewRequiresExplicitRequestAndCompatibleService(bool offered,bool requested)
+    {
+        await using var pair=await Pair.CreateAsync();
+        var listing=pair.Client.ListConnectionsAsync(pair.Token,requested);
+        var status=Assert.IsType<BrokerStatus>(await pair.ReadAsync());
+        await pair.ReplyAsync(new(status.Id,Ready:true,Addresses:offered?["connection-inspector-v1","active-app-bytes-v1"]:["connection-inspector-v1"]));
+        var request=Assert.IsType<BrokerConnections>(await pair.ReadAsync());
+        Assert.Equal<bool?>(offered && requested?true:null,request.IncludeApps);
+        Assert.Null(request.IncludeTotals);
+        await pair.ReplyAsync(new(request.Id,Connections:new(0,[],null,offered && requested?new([],0,0):null)));
+        Assert.Equal(offered && requested,(await listing).Apps is not null);
+    }
+
+    [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(true, true, true)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    public async Task RowCounterQualityRequiresCapabilityAndAbsenceForLegacy(bool offered, bool responseMask, bool valid)
+    {
+        await using var pair = await Pair.CreateAsync();
+        var listing = pair.Client.ListConnectionsAsync(pair.Token);
+        var status = Assert.IsType<BrokerStatus>(await pair.ReadAsync());
+        await pair.ReplyAsync(new(status.Id, Ready:true, Addresses:offered
+            ? ["connection-inspector-v1","connection-row-counters-v1"] : ["connection-inspector-v1"]));
+        var req = Assert.IsType<BrokerConnections>(await pair.ReadAsync());
+        Assert.Equal<bool?>(offered ? true : null, req.IncludeRowCounterQuality);
+        var id = Guid.NewGuid();
+        await pair.ReplyAsync(new(req.Id, Connections:new(1, [new(id,"fixture.invalid","TCP","Match",0,12,responseMask ? (byte?)3 : null)])));
+        if (!valid) { await Assert.ThrowsAsync<InvalidDataException>(() => listing); return; }
+        var row = Assert.Single((await listing).Rows);
+        Assert.Equal<long?>(offered ? 0 : null, row.MeasuredDownload);
+        Assert.Equal<long?>(12,row.MeasuredUpload);
+    }
+
 
     private static BrokerProfile Profile() => new([], [], null, null,
         new(RoutingMode.Direct, false, false, false, DnsProfile.Privacy, null, "", null, null));
