@@ -28,7 +28,14 @@
     <string name="rec_used">مطابقة</string>
     <string name="rec_unused">لم تطابق قط</string>
     <string name="rec_hits">عدد المطابقات: %1$s</string>
-    <string name="rec_last">آخر مرة %1$s</string>
+    <string name="rec_up">الرفع</string>
+    <string name="rec_down">التنزيل</string>
+    <string name="rec_elapsed">المدة</string>
+    <string name="rec_started">وقت البدء</string>
+    <string name="rec_setup">مدة إنشاء الاتصال</string>
+    <string name="rec_query_time">وقت الاستعلام</string>
+    <string name="rec_hit_count">عدد المطابقات</string>
+    <string name="rec_last">آخر مطابقة</string>
     <string name="rec_unreached">لم يصل أي اتصال إلى هذه القاعدة</string>
     <string name="rec_scope">العدّ منذ آخر تحميل للإعدادات.</string>
     <string name="rec_more">%1$s أخرى غير معروضة</string>

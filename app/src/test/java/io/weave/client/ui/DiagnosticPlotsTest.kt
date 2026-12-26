@@ -30,7 +30,7 @@ class DiagnosticPlotsTest {
         assertEquals(Long.MAX_VALUE, band.bytes)
         assertEquals(26f, band.exitY, 0f)
         assertEquals(26f, band.appY, 0f)
-        assertEquals(30f, band.width, 0f)
+        assertEquals(14f, band.width, 0f)
         assertEquals("n1.example.com", connectionHost(row.destination))
         assertEquals("[2001:db8::1]", connectionHost("[2001:db8::1]:443"))
         assertEquals("2001:db8::1", connectionHost("2001:db8::1"))
@@ -46,7 +46,7 @@ class DiagnosticPlotsTest {
         assertTrue(FlowExit.of("DIRECT") in flow.exits)
         assertTrue(FlowExit.of("REJECT") in flow.exits)
         assertEquals(rows.sumOf { it.trafficBytes }, flow.bands.sumOf { it.bytes })
-        assertTrue(flow.bands.all { it.width in 2f..30f })
+        assertTrue(flow.bands.all { it.width in 2f..24f })
         assertEquals(flow.apps, trafficFlow(rows.reversed()).apps)
         for (selections in listOf(flow.apps.map { FlowSelection(app = it) }, flow.exits.map { FlowSelection(exit = it) })) {
             val filters = selections.map { checkNotNull(flow.filter(it)) }
@@ -55,6 +55,28 @@ class DiagnosticPlotsTest {
         val direct = SocketOptions(flow = flow.filter(FlowSelection(exit = FlowExit.of("DIRECT"))))
         assertEquals(listOf("s-1", "s3"), direct.project(rows, "", emptyMap()) {}.map { it.id })
         assertNull(flow.filter(FlowSelection(app = 9999)))
+    }
+
+    @Test fun flowCapsBandsAfterGroupingAndCentersTheCappedStackOnItsExit() {
+        val heavy = socket(1, "West", 9)
+        val light = socket(2, "West", 1)
+        assertEquals(14f, trafficFlow(listOf(heavy, heavy)).bands.single().width, 0f)
+        val (first, second) = trafficFlow(listOf(heavy, light)).bands
+        assertEquals(24f, first.width, 0f)
+        assertEquals(4.8f, second.width, 0.0001f)
+        assertEquals(first.exitY + first.width / 2, second.exitY - second.width / 2, 0.0001f)
+        assertEquals(52f, (first.exitY - first.width / 2 + second.exitY + second.width / 2) / 2, 0.0001f)
+        val equal = trafficFlow(listOf(heavy, heavy.copy(uid = 2)))
+        assertEquals(listOf(16f, 16f), equal.bands.map { it.width })
+    }
+
+    @Test fun connectionSheetKeepsTheRuleAndOnlyDropsTheExactTitleHost() {
+        val host = connectionHost("video.example.com:443")
+        assertEquals("Domain", detailRule("Domain · VIDEO.EXAMPLE.COM.", host))
+        assertEquals("", detailRule(host, host))
+        assertEquals("DomainSuffix · example.com", detailRule("DomainSuffix · example.com", host))
+        assertEquals("Match", detailRule("Match", host))
+        assertEquals("Match", detailRule("Match", ""))
     }
 
     @Test fun flowUsesOldestSocketToAvoidMisattributionAndCombinesUnknownOwners() {

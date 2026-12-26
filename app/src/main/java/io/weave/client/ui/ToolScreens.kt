@@ -850,16 +850,14 @@ private fun ConnectionDetails(
     val seed = ConnectionSeed(row.destination, row.network, row.uid, started ?: 0L, chain)
     DiagnosticSheet(row.destination.ifBlank { stringResource(R.string.library_unknown) }, dismiss, seed,
         close = close, closeEnabled = enabled) {
-        Text(listOf(app, row.network.uppercase()).filter(String::isNotBlank).joinToString(" · "), translate = false)
-        Text(exitPath(row.rule, chain), translate = false)
-        if (row.hasMeasuredCounters) Text(
-            ConnectionTrafficLabel.format(TrafficFormat.bytes(row.uploadBytes), TrafficFormat.bytes(row.downloadBytes)) +
-                row.bytesPerSecond?.let { " · ${TrafficFormat.rate(it)}" }.orEmpty(),
-            style = MaterialTheme.typography.bodyMedium.merge(TabularNumbers), translate = false)
-        if (started != null) {
-            val duration = recordDuration((System.currentTimeMillis() - started).coerceAtLeast(0))
-            Text(stringResource(R.string.rec_duration, duration), translate = false)
-        }
+        val speed = row.bytesPerSecond?.takeIf { row.hasMeasuredCounters }?.let { TrafficFormat.rate(it).replace(".0 ", " ") }
+        Text(listOfNotNull(app, row.network.uppercase(), speed).filter(String::isNotBlank).joinToString(" · "), translate = false)
+        ConnectionMetrics(
+            row.uploadBytes, row.downloadBytes, row.hasMeasuredCounters,
+            durationMs = started?.let { (System.currentTimeMillis() - it).coerceAtLeast(0) },
+            established = started?.let { WeaveMetric(stringResource(R.string.rec_started), recordClock(it)) },
+        )
+        ConnectionPath(connectionHost(row.destination), row.rule, chain)
     }
 }
 

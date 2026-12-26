@@ -47,8 +47,9 @@
     <string name="rpt_empty">Keine manuellen Tests in diesem Zeitraum</string>
     <string name="rpt_few">Zu wenige Tests</string>
     <string name="rpt_median">Mittlere Latenz %1$s ms</string>
-    <string name="rpt_spread">Schwankung %1$s ms</string>
-    <string name="rpt_runs">Tests: %1$s · Tage: %2$s</string>
+    <string name="rpt_spread">Streuung</string>
+    <string name="rpt_runs">Tests</string>
+    <string name="rpt_days">Erfasste Tage</string>
     <string name="rpt_poor">Tage unter 80 %% Erfolg: %1$s</string>
     <string name="rpt_previous">Vorheriger Zeitraum: %1$s</string>
     <string name="cap_title">App-Pakete aufzeichnen</string>

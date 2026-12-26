@@ -6,12 +6,15 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -35,7 +38,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
@@ -124,6 +129,7 @@ internal fun NodeReportScreen(source: NodeReportSource, nodes: List<ProxyNode>, 
     }
 
     WeaveToolScreen(title = stringResource(R.string.rpt_title), onDismiss = onDismiss, secure = true) {
+        val rateWidth = reportRateWidth()
         LazyColumn(
             Modifier.fillMaxSize().padding(horizontal = 20.dp), verticalArrangement = Arrangement.Top,
             contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 8.dp),
@@ -151,7 +157,7 @@ internal fun NodeReportScreen(source: NodeReportSource, nodes: List<ProxyNode>, 
             }
             val rows = if (!loading && !failed) report?.rows.orEmpty() else emptyList()
             itemsIndexed(rows, key = { _, row -> "${row.node.subscriptionId}:${row.node.id}" }) { index, row ->
-                ReportRow(row, index == 0, index == rows.lastIndex) { selected = row }
+                ReportRow(row, index == 0, index == rows.lastIndex, rateWidth) { selected = row }
             }
             item("alerts") {
                 Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -184,7 +190,21 @@ private fun successTone(rate: Double) = when {
 }
 
 @Composable
-private fun ReportRow(row: NodeReport.Row, first: Boolean, last: Boolean, open: () -> Unit) {
+private fun reportRateWidth(): Dp {
+    val measurer = rememberTextMeasurer()
+    val style = MaterialTheme.typography.labelLarge.merge(TabularNumbers).copy(fontWeight = FontWeight.SemiBold)
+    val few = stringResource(R.string.rpt_few)
+    val locale = LocalConfiguration.current.locales[0]
+    val width = remember(measurer, style, few, locale) {
+        val sample = String.format(locale, "%.1f%%", 100.0)
+        maxOf(measurer.measure(sample, style, softWrap = false).size.width,
+            measurer.measure(few, style, softWrap = false).size.width)
+    }
+    return with(LocalDensity.current) { width.toDp() }
+}
+
+@Composable
+private fun ReportRow(row: NodeReport.Row, first: Boolean, last: Boolean, rateWidth: Dp, open: () -> Unit) {
     val gap = stringResource(R.string.plot_gap)
     val summary = stringResource(R.string.plot_days, row.dailyRates.size,
         row.dailyRates.joinToString(", ") { it?.let(::percent) ?: gap })
@@ -200,7 +220,7 @@ private fun ReportRow(row: NodeReport.Row, first: Boolean, last: Boolean, open: 
             .semantics(mergeDescendants = true) { contentDescription = description },
     ) {
         BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)) {
-            val available = maxWidth
+            val columnWidth = minOf(rateWidth, maxWidth / 3)
             Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Column(Modifier.weight(0.9f)) {
@@ -211,8 +231,9 @@ private fun ReportRow(row: NodeReport.Row, first: Boolean, last: Boolean, open: 
                             style = MaterialTheme.typography.bodySmall.merge(TabularNumbers))
                     }
                 }
-                DailyCells(row.dailyRates, Modifier.weight(1.35f))
-                Text(rate, Modifier.widthIn(max = available * 0.33f), fontWeight = FontWeight.SemiBold, translate = false,
+                DailyCells(row.dailyRates, Modifier.weight(1.35f).testTag("report-cells-${row.node.id}"))
+                Text(rate, Modifier.width(columnWidth), fontWeight = FontWeight.SemiBold, translate = false,
+                    textAlign = TextAlign.End, maxLines = if (row.enough) 1 else 2, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.labelLarge.merge(TabularNumbers),
                     color = if (row.enough) weaveToneColor(successTone(row.rate)) else MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -251,10 +272,12 @@ private fun DailyCells(rates: List<Double?>, modifier: Modifier) {
 @Composable
 private fun ReportDetails(row: NodeReport.Row, dismiss: () -> Unit) {
     DiagnosticSheet(row.node.displayName, dismiss) {
-        val latency = row.median?.let { stringResource(R.string.rpt_median, it.toString()) }
-        val spread = row.spread?.let { stringResource(R.string.rpt_spread, it.toString()) }
-        Detail(listOfNotNull(latency, spread).joinToString(" · "))
-        Detail(stringResource(R.string.rpt_runs, row.runs.toString(), row.days.toString()))
+        WeaveMetricGrid(listOf(
+            WeaveMetric(stringResource(R.string.mt_latency), row.median?.let { "$it ms" } ?: "—"),
+            WeaveMetric(stringResource(R.string.rpt_spread), row.spread?.let { "$it ms" } ?: "—"),
+            WeaveMetric(stringResource(R.string.rpt_runs), row.runs.toString()),
+            WeaveMetric(stringResource(R.string.rpt_days), row.days.toString()),
+        ), columns = 2)
         if (row.enough && row.poorDays > 0) Detail(stringResource(R.string.rpt_poor, row.poorDays.toString()))
         row.previousRate?.let { rate ->
             Detail(stringResource(R.string.rpt_previous, listOfNotNull(percent(rate), row.previousMedian?.let { "$it ms" }).joinToString(" · ")))

@@ -180,13 +180,32 @@ class NetworkRecordsUiTest {
         compose.onNodeWithTag("record-tab-dns").performClick()
         waitFor("25 ms")
         compose.onNodeWithText("fine.fixture").performClick()
-        waitFor("dns.fixture:853 · DoT · 25 ms")
+        waitFor("dns.fixture:853 · DoT")
+        compose.onNode(hasText(context.getString(R.string.rec_elapsed)) and hasText("25 ms")).assertExists()
+        compose.onNodeWithText(context.getString(R.string.rec_query_time)).assertExists()
         compose.onNodeWithTag("diagnostic-dismiss").performClick()
         compose.onNodeWithTag("record-tab-rules").performClick()
         waitFor("Domain-unused")
         compose.onNodeWithTag("rules-used").performClick()
         waitFor("Match-used")
         compose.onNodeWithText("Domain-unused").assertDoesNotExist()
+        compose.onNodeWithText("Match-used").performClick()
+        waitFor(context.getString(R.string.rec_hit_count))
+        compose.onNode(hasText(context.getString(R.string.rec_hit_count)) and hasText("7")).assertExists()
+        compose.onNodeWithText(context.getString(R.string.rec_last)).assertExists()
+    }
+
+    @Test fun closedRequestShowsMeasuredBytesDurationAndSetupTime() {
+        show(Fixture().apply { recording = true })
+        waitFor("fine.fixture")
+        compose.onNodeWithText("fine.fixture").performClick()
+        waitFor(context.getString(R.string.rec_up))
+        compose.onNodeWithText("fine.fixture:443").assertExists()
+        compose.onNode(hasText(context.getString(R.string.rec_up)) and hasText("10 B")).assertExists()
+        compose.onNode(hasText(context.getString(R.string.rec_down)) and hasText("20 B")).assertExists()
+        compose.onNode(hasText(context.getString(R.string.rec_elapsed)) and hasText("700 ms")).assertExists()
+        compose.onNode(hasText(context.getString(R.string.rec_setup)) and hasText("40 ms")).assertExists()
+        compose.onNodeWithText("Match · 直连").assertExists()
     }
 
     @Test fun requestAndDnsSheetsKeepRuleSeedsAndNeverRunACheckOnOpen() {

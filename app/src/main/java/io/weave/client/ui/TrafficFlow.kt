@@ -41,6 +41,14 @@ internal fun connectionHost(destination: String): String {
     return if (':' !in host || host.startsWith('[') && host.endsWith(']')) host else destination
 }
 
+/** A domain rule can contain the exact host already shown in the sheet title. */
+internal fun detailRule(rule: String, host: String): String {
+    val payload = rule.substringAfter(" · ")
+    return if (host.isNotBlank() && payload.trimEnd('.').equals(host.trimEnd('.'), ignoreCase = true)) {
+        rule.substringBefore(" · ", missingDelimiterValue = "")
+    } else rule
+}
+
 internal data class FlowSelection(val app: Int? = null, val exit: FlowExit? = null)
 
 internal data class FlowFilter(val selection: FlowSelection, val apps: List<Int>, val exits: List<FlowExit>) {
@@ -73,7 +81,7 @@ internal data class TrafficFlow(
     fun displayedExit(exit: FlowExit) = if (exit !in exits && FlowExit.Other in exits) FlowExit.Other else exit
 }
 
-/** A 48 dp slot has room for a minimum stroke on every edge plus 28 dp of proportional ink. */
+/** Cap each aggregated app-to-exit band before stacking it at either end. */
 internal fun trafficFlow(rows: List<CoreConnection>): TrafficFlow {
     val appTotals = mutableMapOf<Int, Long>()
     val exitTotals = mutableMapOf<FlowExit, Long>()
@@ -108,7 +116,10 @@ internal fun trafficFlow(rows: List<CoreConnection>): TrafficFlow {
         weights[key] = saturatedSum(weights[key] ?: 0, row.trafficBytes)
     }
     val total = weights.values.sumOf { it.toDouble() }
-    val widths = weights.mapValues { (_, bytes) -> 2f + (28 * (bytes / total)).toFloat() }
+    val maxWidth = if (weights.size == 1) 14f else 24f
+    val widths = weights.mapValues { (_, bytes) ->
+        (2f + (28 * (bytes / total)).toFloat()).coerceAtMost(maxWidth)
+    }
     val height = maxOf(apps.size, exits.size) * 52
     val left = apps.mapIndexed { i, app ->
         app to ((i + 0.5f) * height / apps.size - widths.filterKeys { it.first == app }.values.sum() / 2)

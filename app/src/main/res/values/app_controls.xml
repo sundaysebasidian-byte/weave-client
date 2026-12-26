@@ -47,8 +47,9 @@
     <string name="rpt_empty">No manual speed tests in this period</string>
     <string name="rpt_few">Too few tests</string>
     <string name="rpt_median">Median latency %1$s ms</string>
-    <string name="rpt_spread">variation %1$s ms</string>
-    <string name="rpt_runs">Tests: %1$s · Days: %2$s</string>
+    <string name="rpt_spread">Spread</string>
+    <string name="rpt_runs">Tests</string>
+    <string name="rpt_days">Days covered</string>
     <string name="rpt_poor">Days below 80%% success: %1$s</string>
     <string name="rpt_previous">Previous period: %1$s</string>
     <string name="cap_title">Capture app packets</string>

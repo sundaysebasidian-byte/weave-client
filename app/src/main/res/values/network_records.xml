@@ -28,7 +28,14 @@
     <string name="rec_used">Matched</string>
     <string name="rec_unused">Never matched</string>
     <string name="rec_hits">Matched %1$s times</string>
-    <string name="rec_last">Last %1$s</string>
+    <string name="rec_up">Upload</string>
+    <string name="rec_down">Download</string>
+    <string name="rec_elapsed">Duration</string>
+    <string name="rec_started">Started at</string>
+    <string name="rec_setup">Setup time</string>
+    <string name="rec_query_time">Query time</string>
+    <string name="rec_hit_count">Hits</string>
+    <string name="rec_last">Last hit</string>
     <string name="rec_unreached">No connection has reached this rule</string>
     <string name="rec_scope">Counted since the configuration was last loaded.</string>
     <string name="rec_more">%1$s more not shown</string>

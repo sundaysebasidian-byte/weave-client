@@ -28,7 +28,14 @@
     <string name="rec_used">Zutreffend</string>
     <string name="rec_unused">Nie zutreffend</string>
     <string name="rec_hits">%1$s-mal zutreffend</string>
-    <string name="rec_last">Zuletzt %1$s</string>
+    <string name="rec_up">Upload</string>
+    <string name="rec_down">Download</string>
+    <string name="rec_elapsed">Dauer</string>
+    <string name="rec_started">Beginn</string>
+    <string name="rec_setup">Aufbaudauer</string>
+    <string name="rec_query_time">Abfragezeit</string>
+    <string name="rec_hit_count">Treffer</string>
+    <string name="rec_last">Letzter Treffer</string>
     <string name="rec_unreached">Noch keine Verbindung hat diese Regel erreicht</string>
     <string name="rec_scope">Gezählt seit dem letzten Laden der Konfiguration.</string>
     <string name="rec_more">%1$s weitere nicht angezeigt</string>

@@ -388,6 +388,7 @@ quality_cases=(
   io.weave.client.ui.NetworkRecordsUiTest#recordingIsOffUntilStartedAndStopForgetsRows
   io.weave.client.ui.NetworkRecordsUiTest#rtlHistogramHasOldestIntervalOnRight
   io.weave.client.ui.NetworkRecordsUiTest#dnsAndRuleTabsShowTheirRows
+  io.weave.client.ui.NetworkRecordsUiTest#closedRequestShowsMeasuredBytesDurationAndSetupTime
   io.weave.client.ui.NetworkRecordsUiTest#requestAndDnsSheetsKeepRuleSeedsAndNeverRunACheckOnOpen
   io.weave.client.ui.NetworkRecordsUiTest#aFailedRequestOpensTheCheckWithItsAddress
   io.weave.client.ui.NetworkRecordsUiTest#invalidAddressCannotBeChecked
@@ -412,6 +413,7 @@ quality_cases=(
   io.weave.client.core.diagnostics.LineMeasurementParsingTest#tlsParsesAndKeepsUnknownProblems
   io.weave.client.core.diagnostics.LineMeasurementParsingTest#pathParses
   io.weave.client.ui.ControlToolsUiTest#dailySuccessRatesAreReadInOrderWithGaps
+  io.weave.client.ui.ControlToolsUiTest#dailyCellsAlignForWholeFractionalAndSparseRatesAtLargeFont
   io.weave.client.ui.ControlToolsUiTest#aLimitIsChosenSavedAppliedAndRemoved
   io.weave.client.ui.ControlToolsUiTest#systemAppsAreRefusedAndLimitsThatDoNotApplyAreCalledOut
   io.weave.client.ui.ControlToolsUiTest#backgroundBlockingNeedsUsageAccessAndTurnsOnOnceItIsGranted

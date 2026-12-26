@@ -28,7 +28,14 @@
     <string name="rec_used">Срабатывали</string>
     <string name="rec_unused">Не срабатывали</string>
     <string name="rec_hits">Срабатываний: %1$s</string>
-    <string name="rec_last">Последнее %1$s</string>
+    <string name="rec_up">Отправлено</string>
+    <string name="rec_down">Получено</string>
+    <string name="rec_elapsed">Длительность</string>
+    <string name="rec_started">Начало</string>
+    <string name="rec_setup">Время установки</string>
+    <string name="rec_query_time">Время запроса</string>
+    <string name="rec_hit_count">Совпадения</string>
+    <string name="rec_last">Последнее совпадение</string>
     <string name="rec_unreached">Ни одно соединение не дошло до этого правила</string>
     <string name="rec_scope">Подсчёт с последней загрузки конфигурации.</string>
     <string name="rec_more">Ещё не показано: %1$s</string>

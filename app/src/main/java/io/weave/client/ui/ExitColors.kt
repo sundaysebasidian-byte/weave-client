@@ -79,7 +79,7 @@ internal fun rememberExitColors(): ExitColors {
 internal fun FlowExit.ink(colors: ExitColors): Color {
     val scheme = MaterialTheme.colorScheme
     return when (kind) {
-        ConnectionRouteKind.PROXY -> colors.proxies[colors.slots.indices.getValue(name)]
+        ConnectionRouteKind.PROXY -> colors.proxies[colors.slots.indices[name] ?: 0]
         ConnectionRouteKind.DIRECT -> weaveToneColor(WeaveStatusTone.POSITIVE)
         ConnectionRouteKind.REJECT -> weaveToneColor(WeaveStatusTone.CRITICAL)
         ConnectionRouteKind.UNKNOWN -> scheme.onSurfaceVariant

@@ -28,7 +28,14 @@
     <string name="rec_used">已命中</string>
     <string name="rec_unused">從未命中</string>
     <string name="rec_hits">命中 %1$s 次</string>
-    <string name="rec_last">最近 %1$s</string>
+    <string name="rec_up">上行</string>
+    <string name="rec_down">下行</string>
+    <string name="rec_elapsed">時長</string>
+    <string name="rec_started">建立時間</string>
+    <string name="rec_setup">建立耗時</string>
+    <string name="rec_query_time">查詢時間</string>
+    <string name="rec_hit_count">命中次數</string>
+    <string name="rec_last">最近命中</string>
     <string name="rec_unreached">還沒有連線走到這條規則</string>
     <string name="rec_scope">從最近一次載入設定起統計。</string>
     <string name="rec_more">另有 %1$s 條未顯示</string>

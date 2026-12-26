@@ -15,6 +15,7 @@ import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
+import io.weave.client.R
 import io.weave.client.core.diagnostics.CoreConnection
 import io.weave.client.core.diagnostics.CoreConnectionsSnapshot
 import io.weave.client.core.diagnostics.TrafficArchive
@@ -93,7 +94,8 @@ class ObservationUiRegressionTest {
         val direct = row("first").copy(uid = 45001, chain = listOf("DIRECT"), destination = "first.example.com:443",
             downloadBytes = 150, hasMeasuredCounters = true)
         val other = direct.copy(id = "second", uid = 45002, destination = "second.example.com:80",
-            chain = listOf("weave:12345678:Example"), downloadBytes = 75)
+            chain = listOf("weave:12345678:Example"), downloadBytes = 75, startedAt = "2025-01-01T00:00:00Z",
+            rule = "Domain · second.example.com")
         compose.setContent {
             Shell {
                 ConnectionsScreen({}, { CoreConnectionsSnapshot(listOf(direct, other), 0, 225) },
@@ -114,6 +116,12 @@ class ObservationUiRegressionTest {
         compose.onNodeWithText("first.example.com").assertDoesNotExist()
         compose.onNodeWithText("second.example.com").performClick()
         compose.onNodeWithText("second.example.com:80").assertExists()
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        compose.onNode(hasText(context.getString(R.string.rec_down)) and hasText("75 B")).assertExists()
+        compose.onNodeWithText(context.getString(R.string.rec_elapsed)).assertExists()
+        compose.onNodeWithText(context.getString(R.string.rec_started)).assertExists()
+        compose.onNodeWithText("Domain · Example").assertExists()
+        compose.onNodeWithText("Domain · second.example.com", substring = true).assertDoesNotExist()
         compose.onNodeWithTag("socket-close").performScrollTo().performClick()
         compose.waitUntil(5_000) { closed.get() == "second" }
         compose.waitUntil(5_000) { compose.onAllNodesWithText("first.example.com").fetchSemanticsNodes().isNotEmpty() }

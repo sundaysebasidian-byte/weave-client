@@ -81,7 +81,6 @@ import io.weave.client.core.vpn.InstalledRuleStats
 import io.weave.client.routing.LocalRouteRule
 import io.weave.client.routing.LocalRuleCompiler
 import io.weave.client.domain.ConnectionState
-import io.weave.client.domain.TrafficFormat
 import java.time.Instant
 import java.util.Date
 import kotlinx.coroutines.Dispatchers
@@ -528,11 +527,11 @@ private fun RequestDetails(row: RecordedRequest, app: String, dismiss: () -> Uni
     val seed = ConnectionSeed(row.destination, row.network, row.uid, row.at, row.chain)
     DiagnosticSheet(row.destination, dismiss, seed, diagnose) {
         Text(joined(app, row.network.uppercase(), recordClock(row.at), row.status()), translate = false)
-        Text(exitPath(row.rule, row.chain), translate = false)
-        Text(row.timing(), translate = false)
-        if (row.outcome == RecordedRequest.Outcome.CLOSED) {
-            Text(ConnectionTrafficLabel.format(TrafficFormat.bytes(row.upload), TrafficFormat.bytes(row.download)), translate = false)
-        }
+        ConnectionMetrics(
+            row.upload, row.download, row.outcome == RecordedRequest.Outcome.CLOSED, row.durationMs,
+            established = row.dialMs.takeIf { it > 0 }?.let { WeaveMetric(stringResource(R.string.rec_setup), recordDuration(it)) },
+        )
+        ConnectionPath(row.host, row.rule, row.chain)
     }
 }
 
@@ -544,8 +543,9 @@ private fun RecordedQuery.status() = when (outcome) {
 }
 
 @Composable
-private fun RecordedQuery.origin() = when (source) {
-    RecordedQuery.Source.UPSTREAM -> joined(server, transport.let { if (it == "udp" || it == "tcp") it.uppercase() else it }, recordDuration(elapsedMs))
+private fun RecordedQuery.origin(includeDuration: Boolean = true) = when (source) {
+    RecordedQuery.Source.UPSTREAM -> joined(server, transport.let { if (it == "udp" || it == "tcp") it.uppercase() else it },
+        if (includeDuration) recordDuration(elapsedMs) else "")
     RecordedQuery.Source.CACHE -> stringResource(R.string.rec_cache)
     RecordedQuery.Source.FAKE_IP -> "Fake-IP"
     RecordedQuery.Source.HOSTS -> "Hosts"
@@ -572,8 +572,12 @@ private fun QueryRow(row: RecordedQuery, scale: Long, rtl: Boolean, open: () -> 
 private fun QueryDetails(row: RecordedQuery, apps: String, dismiss: () -> Unit, diagnose: () -> Unit) {
     val seed = ConnectionSeed(row.name.trimEnd('.'), "", 0, row.at, emptyList())
     DiagnosticSheet(row.name, dismiss, seed, diagnose) {
-        Text(joined(row.status(), if (row.outcome == RecordedQuery.Outcome.ANSWERED) "" else row.type, recordClock(row.at)), translate = false)
-        Text(row.origin(), translate = false)
+        Text(joined(row.status(), if (row.outcome == RecordedQuery.Outcome.ANSWERED) "" else row.type,
+            row.origin(includeDuration = false)), translate = false)
+        WeaveMetricGrid(listOfNotNull(
+            WeaveMetric(stringResource(R.string.rec_query_time), recordClock(row.at)),
+            row.timedMs?.let { WeaveMetric(stringResource(R.string.rec_elapsed), recordDuration(it)) },
+        ), columns = 2)
         if (row.answers.isNotEmpty()) Text(row.answers.joinToString("  "), translate = false)
         if (apps.isNotEmpty()) Text(stringResource(R.string.rec_apps, apps), translate = false)
     }
@@ -637,9 +641,12 @@ private fun RuleRow(row: RuleUse, peak: Long, open: () -> Unit) {
 private fun RuleDetails(row: RuleUse, dismiss: () -> Unit) {
     DiagnosticSheet("#${row.index + 1}  ${row.label}", dismiss) {
         Text(exitText(row.exit), translate = false)
-        if (row.hits > 0) Text(joined(stringResource(R.string.rec_hits, row.hits.toString()),
-            if (row.hitAt > 0) stringResource(R.string.rec_last, clock(row.hitAt)) else ""), translate = false)
-        else Text(stringResource(if (row.checked) R.string.rec_unused else R.string.rec_unreached), translate = false)
+        if (row.hits > 0) {
+            WeaveMetricGrid(listOfNotNull(
+                WeaveMetric(stringResource(R.string.rec_hit_count), row.hits.toString()),
+                row.hitAt.takeIf { it > 0 }?.let { WeaveMetric(stringResource(R.string.rec_last), clock(it)) },
+            ), columns = 2)
+        } else Text(stringResource(if (row.checked) R.string.rec_unused else R.string.rec_unreached), translate = false)
     }
 }
 

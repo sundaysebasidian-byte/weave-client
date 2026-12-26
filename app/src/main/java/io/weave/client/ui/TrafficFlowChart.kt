@@ -95,12 +95,16 @@ internal fun TrafficFlowChart(
             flow.exits.forEachIndexed { index, exit ->
                 val name = exitNames.getValue(exit)
                 val routes = flow.bands.filter { it.exit == exit }
-                val weight = routes.sumOf { it.width.toDouble() }.toFloat().coerceAtLeast(14f)
+                val weight = routes.sumOf { it.width.toDouble() }.toFloat()
+                val markerHeight = key(exit) {
+                    animateFloatAsState(weight, WeaveMotion.standard(), label = "exit-height")
+                }
                 val paths = routes.joinToString(", ") { "${appNames.getValue(it.app)} ${TrafficFormat.bytes(it.bytes)}" }
                 Row(Modifier.weight(1f).fillMaxWidth().testTag("flow-exit-$index")
                     .filterButton(FlowSelection(exit = exit), "$name, $paths"),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Box(Modifier.width(6.dp).height(weight.dp).background(exit.ink(exitColors), RoundedCornerShape(3.dp)))
+                    Box(Modifier.width(6.dp).height((if (motion) markerHeight.value else weight).dp)
+                        .background(exit.ink(exitColors), RoundedCornerShape(3.dp)))
                     Text(name, style = MaterialTheme.typography.labelLarge, translate = false, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }

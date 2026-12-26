@@ -47,8 +47,9 @@
     <string name="rpt_empty">この期間に手動の測定はありません</string>
     <string name="rpt_few">測定回数が不足</string>
     <string name="rpt_median">遅延の中央値 %1$s ms</string>
-    <string name="rpt_spread">変動幅 %1$s ms</string>
-    <string name="rpt_runs">測定 %1$s 回 · %2$s 日</string>
+    <string name="rpt_spread">変動幅</string>
+    <string name="rpt_runs">測定回数</string>
+    <string name="rpt_days">測定日数</string>
     <string name="rpt_poor">成功率 80%% 未満の日：%1$s 日</string>
     <string name="rpt_previous">前の期間：%1$s</string>
     <string name="cap_title">アプリのパケットを記録</string>

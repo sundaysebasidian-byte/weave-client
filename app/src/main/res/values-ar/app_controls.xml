@@ -47,8 +47,9 @@
     <string name="rpt_empty">لا توجد اختبارات سرعة يدوية في هذه الفترة</string>
     <string name="rpt_few">اختبارات قليلة جدًا</string>
     <string name="rpt_median">وسيط زمن الاستجابة %1$s ms</string>
-    <string name="rpt_spread">التفاوت %1$s ms</string>
-    <string name="rpt_runs">الاختبارات: %1$s · الأيام: %2$s</string>
+    <string name="rpt_spread">التفاوت</string>
+    <string name="rpt_runs">عدد الاختبارات</string>
+    <string name="rpt_days">الأيام المشمولة</string>
     <string name="rpt_poor">أيام النجاح دون 80%%: %1$s</string>
     <string name="rpt_previous">الفترة السابقة: %1$s</string>
     <string name="cap_title">التقاط حزم التطبيق</string>

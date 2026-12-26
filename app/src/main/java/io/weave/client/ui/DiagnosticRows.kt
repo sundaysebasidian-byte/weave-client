@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
 import io.weave.client.R
+import io.weave.client.domain.TrafficFormat
 
 @Composable
 internal fun FlowExit.label(): String = when {
@@ -82,6 +83,24 @@ internal fun DiagnosticRow(
             }
         }
     }
+}
+
+@Composable
+internal fun ConnectionMetrics(
+    upload: Long, download: Long, measured: Boolean, durationMs: Long?, established: WeaveMetric?,
+) {
+    WeaveMetricGrid(listOfNotNull(
+        if (measured) WeaveMetric(stringResource(R.string.rec_up), TrafficFormat.bytes(upload).replace(".0 ", " ")) else null,
+        if (measured) WeaveMetric(stringResource(R.string.rec_down), TrafficFormat.bytes(download).replace(".0 ", " ")) else null,
+        durationMs?.let { WeaveMetric(stringResource(R.string.rec_elapsed), recordDuration(it)) },
+        established,
+    ), columns = 2)
+}
+
+@Composable
+internal fun ConnectionPath(host: String, rule: String, chain: List<String>) {
+    val path = exitPath(detailRule(rule, host), chain)
+    if (path.isNotBlank()) Text(path, translate = false)
 }
 
 @Composable

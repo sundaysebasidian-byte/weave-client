@@ -47,8 +47,9 @@
     <string name="rpt_empty">这段时间没有手动测速记录</string>
     <string name="rpt_few">测速次数太少</string>
     <string name="rpt_median">延迟中位数 %1$s ms</string>
-    <string name="rpt_spread">波动 %1$s ms</string>
-    <string name="rpt_runs">测速 %1$s 次 · 覆盖 %2$s 天</string>
+    <string name="rpt_spread">波动</string>
+    <string name="rpt_runs">测速次数</string>
+    <string name="rpt_days">覆盖天数</string>
     <string name="rpt_poor">成功率低于 80%% 的天数：%1$s</string>
     <string name="rpt_previous">上一期：%1$s</string>
     <string name="cap_title">按应用抓包</string>
