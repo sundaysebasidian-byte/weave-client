@@ -24,8 +24,19 @@ start() {
 }
 
 if [[ "$palette" == TESTS ]]; then
-  start; timeout 1500 adb shell am instrument -w -r -e package io.weave.client.ui -e notClass io.weave.client.ui.UiShotsTest $run > "$out/$tag-full.txt" 2>&1
-  grep -A3 -E '^OK|^Tests run|INSTRUMENTATION_RESULT' "$out/$tag-full.txt"; exit 0
+  start; n=0
+  for file in app/src/androidTest/java/io/weave/client/ui/*Test.kt; do
+    class=$(basename "$file" .kt); [[ $class == UiShotsTest ]] && continue
+    grep -q '@Test' "$file" || continue
+    n=$((n+1)); [[ $((n % 6)) == "$locale" ]] || continue
+    for try in 1 2; do
+      timeout 420 adb shell am instrument -w -r -e weaveIsolatedEmulator 1 -e class io.weave.client.ui.$class $run > "$logs/one.txt" 2>&1 < /dev/null
+      grep -q 'INSTRUMENTATION_CODE' "$logs/one.txt" && break
+      echo "$class: guest lost, try $try" >> "$out/$tag-lost.txt"; start < /dev/null
+    done
+    cat "$logs/one.txt" >> "$out/$tag-full.txt"
+  done
+  exit 0
 fi
 
 for boot in 1 2 3 4 5; do
@@ -50,7 +61,7 @@ for boot in 1 2 3 4 5; do
   } >/dev/null
   # A software-rendered guest can die midway, so finished pictures are brought over as they appear.
   ( while sleep 6; do timeout 20 adb pull "/sdcard/Android/data/$pkg/files/shots/$tag" "$logs/pulled" >/dev/null 2>&1
-      mkdir -p "$out/$tag"; ls -t "$logs/pulled/$tag" "$logs/pulled" 2>/dev/null | grep webp | tail -n +2 | sort -u | while read -r f; do
+      mkdir -p "$out/$tag"; find "$logs/pulled" -size 0 -delete; ls -t "$logs/pulled/$tag" "$logs/pulled" 2>/dev/null | grep webp | tail -n +2 | sort -u | while read -r f; do
         cp -n "$logs/pulled/$tag/$f" "$out/$tag/" 2>/dev/null || cp -n "$logs/pulled/$f" "$out/$tag/" 2>/dev/null; done; done ) & puller=$!
   timeout 480 adb shell am instrument -w -r -e class io.weave.client.ui.UiShotsTest -e palette "$palette" -e tag "$tag" -e locale "$locale" -e only "${left#+}" $run > "$logs/$tag-$boot.log" 2>&1
   kill $puller; cp "$logs/$tag-$boot.log" "$out/$tag-full-$boot.txt"

@@ -1,7 +1,6 @@
 package io.weave.client.ui
 
 import androidx.compose.material.icons.rounded.Route
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.window.DialogProperties

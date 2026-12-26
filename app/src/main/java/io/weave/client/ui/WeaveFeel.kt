@@ -388,7 +388,9 @@ internal fun Modifier.weaveCompactTitle(title: String, state: androidx.compose.f
             else ((state.firstVisibleItemScrollOffset - start) / range).coerceIn(0f, 1f)
         }
     }
-    val surface = scheme.surface
+    // Flat palettes continue the page itself: in the card tone the band would read as one more card.
+    val flat = io.weave.client.ui.theme.LocalWeavePalette.current.group == io.weave.client.domain.WeaveAppearanceGroup.MINIMAL
+    val surface = if (flat) scheme.background else scheme.surface
     val hairline = scheme.outlineVariant
     val bandHeight = WeaveUiTokens.compactTitleHeight
     return pointerInput(topInset, progress) {
