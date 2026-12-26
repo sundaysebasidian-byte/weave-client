@@ -75,6 +75,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
@@ -529,6 +530,8 @@ internal fun SelectableNodeOptionRow(
 internal fun delayReach(latencyMs: Int): Float =
     kotlin.math.sqrt((latencyMs.coerceIn(0, 800)) / 800f).coerceIn(0.12f, 1f)
 
+private val DelayWidth = 72.dp
+
 @Composable
 internal fun DelayLine(health: io.weave.client.core.engine.NodeHealthSnapshot?, checked: Boolean) {
     val latency = health?.latencyMs
@@ -544,18 +547,24 @@ internal fun DelayLine(health: io.weave.client.core.engine.NodeHealthSnapshot?, 
     }
     val broken = dead || (health?.packetLossPercent ?: 0) > 0
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val style = MaterialTheme.typography.bodySmall.merge(TabularNumbers).copy(fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.Medium)
     val reading = when {
-        dead -> localizedContentDescription("超时")
+        dead -> {
+            // In some languages the word is longer than the node's own name; the name keeps the room.
+            val word = localizedContentDescription("超时")
+            val measurer = rememberTextMeasurer(cacheSize = 1)
+            val density = LocalDensity.current
+            remember(word, style, density) { if (measurer.measure(word, style, density = density).size.width <= with(density) { DelayWidth.toPx() }) word else "—" }
+        }
         latency == null -> null
         else -> "$latency ms"
     }
     // The figure to read and the line to compare. The row's own state already speaks both.
     Column(Modifier.clearAndSetSemantics {}, horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
     if (reading != null) Text(
-        reading, color = color, fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.Medium, maxLines = 1, translate = false,
-        style = MaterialTheme.typography.bodySmall.merge(TabularNumbers).copy(textDirection = readingDirection(reading)),
+        reading, color = color, maxLines = 1, translate = false, style = style.copy(textDirection = readingDirection(reading)),
     )
-    Canvas(Modifier.size(width = 72.dp, height = 4.dp)) {
+    Canvas(Modifier.size(width = DelayWidth, height = 4.dp)) {
         val y = size.height / 2f
         val stroke = 2.5.dp.toPx()
         if (reach <= 0f) {
