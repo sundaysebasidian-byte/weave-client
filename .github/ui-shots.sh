@@ -4,9 +4,11 @@ set -uo pipefail
 export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
 out="$RUNNER_TEMP/shots"; logs="$RUNNER_TEMP/shot-logs"; mkdir -p "$out" "$logs"
 avd=$(command -v avdmanager || echo "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager")
-echo no | "$avd" create avd -n shots -k "system-images;android-36;google_apis;x86_64" -d pixel_6 >/dev/null
+export ANDROID_AVD_HOME="$RUNNER_TEMP/avds"; mkdir -p "$ANDROID_AVD_HOME"
+echo no | "$avd" create avd -n shots -k "system-images;android-36;google_apis;x86_64" >/dev/null
+printf 'hw.lcd.width=1080\nhw.lcd.height=2400\nhw.lcd.density=420\nhw.keyboard=yes\ndisk.dataPartition.size=6G\n' >> "$ANDROID_AVD_HOME/shots.avd/config.ini"
 emulator @shots -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 -cores 4 >"$logs/emulator.log" 2>&1 &
-timeout 400 adb wait-for-device shell 'while [[ -z $(getprop sys.boot_completed) ]]; do sleep 2; done' || { tail -30 "$logs/emulator.log"; exit 1; }
+timeout 240 adb wait-for-device shell 'while [[ -z $(getprop sys.boot_completed) ]]; do sleep 2; done' || { tail -30 "$logs/emulator.log"; exit 1; }
 sleep 15
 adb shell svc power stayon true; adb shell input keyevent 82
 adb shell settings put global window_animation_scale 0; adb shell settings put global transition_animation_scale 0

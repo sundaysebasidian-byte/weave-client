@@ -391,7 +391,7 @@ internal object ShotList {
         Shot("53-measure-tls", { tap("measure-tls"); onNodeWithTag("measure-target").performTextReplacement("www.example.com"); tap("measure-run") }) { Measure() },
         Shot("54-measure-path", { tap("measure-path"); onNodeWithTag("measure-target").performTextReplacement("www.example.com"); tap("measure-run") }) { Measure() },
         Shot("55-measure-udp", { tap("measure-udp"); tap("measure-run") }) { Measure() },
-        Shot("56-measure-unlock", { tap("measure-entries") }) { Measure() },
+        Shot("56-measure-entries", { tap("measure-entries") }) { Measure() },
         Shot("60-privacy") { Privacy() },
         Shot("61-privacy-exit", privacyTab("EXIT")) { Privacy() },
         Shot("62-privacy-sites", privacyTab("SITES")) { Privacy() },
