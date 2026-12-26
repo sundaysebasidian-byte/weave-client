@@ -178,7 +178,16 @@
                                     <local:TrafficChart x:Name="Chart" Grid.Row="1" MinHeight="116" Margin="0,16,0,14"/>
                                     <Grid Grid.Row="2" ColumnSpacing="0" Padding="0,14,0,0" BorderBrush="{ThemeResource WeaveHairBrush}" BorderThickness="0,1,0,0">
                                         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                                        <StackPanel Spacing="6"><TextBlock Style="{StaticResource MicroText}" Text="{Binding SessionTotal, Source={StaticResource UiText}}" ToolTipService.ToolTip="{Binding SessionTotalHelp, Source={StaticResource UiText}}"/><StackPanel Orientation="Horizontal" Spacing="4"><TextBlock x:Name="SessionValue" Style="{StaticResource NumberText}" FontSize="24" Text="—" Typography.NumeralAlignment="Tabular"/><TextBlock x:Name="SessionUnit" Style="{StaticResource UnitText}" VerticalAlignment="Bottom" Margin="0,0,0,3"/></StackPanel></StackPanel>
+                                        <StackPanel x:Name="SessionTotalGroup" Spacing="6">
+                                            <TextBlock x:Name="SessionTotalLabel" Style="{StaticResource MicroText}" Text="{Binding SessionTotal, Source={StaticResource UiText}}" ToolTipService.ToolTip="{Binding SessionTotalHelp, Source={StaticResource UiText}}"/>
+                                            <Grid x:Name="SessionNumberRow" ColumnSpacing="4" HorizontalAlignment="Left">
+                                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                                <Viewbox x:Name="SessionValueFit" Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Left" VerticalAlignment="Bottom">
+                                                    <TextBlock x:Name="SessionValue" Style="{StaticResource NumberText}" FontSize="24" Text="—" Typography.NumeralAlignment="Tabular"/>
+                                                </Viewbox>
+                                                <TextBlock x:Name="SessionUnit" Grid.Column="1" Style="{StaticResource UnitText}" VerticalAlignment="Bottom" Margin="0,0,0,3"/>
+                                            </Grid>
+                                        </StackPanel>
                                         <StackPanel Grid.Column="1" Spacing="6" Padding="18,0,0,0" BorderBrush="{ThemeResource WeaveHairBrush}" BorderThickness="1,0,0,0"><TextBlock Style="{StaticResource MicroText}" Text="{Binding Latency, Source={StaticResource UiText}}"/><StackPanel Orientation="Horizontal" Spacing="4"><TextBlock x:Name="LatencyValue" Style="{StaticResource NumberText}" FontSize="24" Text="—" Typography.NumeralAlignment="Tabular"/><TextBlock x:Name="LatencyUnit" Style="{StaticResource UnitText}" VerticalAlignment="Bottom" Margin="0,0,0,3"/></StackPanel></StackPanel>
                                         <StackPanel Grid.Column="2" Spacing="6" Padding="18,0,0,0" BorderBrush="{ThemeResource WeaveHairBrush}" BorderThickness="1,0,0,0"><TextBlock Style="{StaticResource MicroText}" Text="{Binding Uptime, Source={StaticResource UiText}}"/><TextBlock x:Name="UptimeValue" Style="{StaticResource NumberText}" FontSize="24" Text="—" Typography.NumeralAlignment="Tabular"/></StackPanel>
                                     </Grid>

@@ -274,8 +274,14 @@ public sealed partial class MainWindow
         DownloadValue.Text = dv; DownloadUnit.Text = du;
         var (uv, uu) = have ? RateFormat.Parts(_traffic.LastUp) : ("—", "");
         UploadValue.Text = uv; UploadUnit.Text = uu;
-        var (sv, su) = current && _sessionTraffic.Total is long total ? RateFormat.Total(total) : ("—", "");
+        var total = current ? _sessionTraffic.Total : null;
+        var (sv, su) = total is long measured ? RateFormat.Total(measured) : ("—", "");
         SessionValue.Text = sv; SessionUnit.Text = su;
+        // Preserve the complete available counter without forcing the rounded
+        // number to consume the unit's width. The label keeps its existing help.
+        var exactBytes = current ? RateFormat.ExactTotalBytes(_sessionTraffic.Current) : null;
+        if (!Equals(ToolTipService.GetToolTip(SessionValue), exactBytes))
+            ToolTipService.SetToolTip(SessionValue, exactBytes);
         LatencyValue.Text = connected && latency.HasValue ? latency.Value.ToString() : "—";
         LatencyUnit.Text = connected && latency.HasValue ? "ms" : "";
         UptimeValue.Text = current && _connectedAt is { } since ? RateFormat.Duration(DateTimeOffset.UtcNow - since) : "—";
