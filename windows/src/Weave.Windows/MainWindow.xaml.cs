@@ -24,6 +24,7 @@ public sealed partial class MainWindow : Window
     private CancellationTokenSource? _connectCancellation;
     private CancellationTokenSource? _networkCancellation;
     private CancellationTokenSource? _samplingCancellation;
+    private ConnectionEndpoint? _samplingEndpoint;
     private int _samplingGeneration;
     private int _samplingSeconds;
     private int _idleTrafficSamples;
@@ -576,51 +577,58 @@ public sealed partial class MainWindow : Window
     private void UpdateSampling()
     {
         SyncDashboardTelemetry();
-        var wanted = !_closed && !_hiddenToTray && _model.IsConnected && !IsMinimized();
-        if (wanted && _samplingCancellation is null) { _idleTrafficSamples = 0; StartSampling(2); }
+        var endpoint = _model.ActiveConnection;
+        // Preview uses a synthetic port-zero endpoint; it never starts a sampler.
+        var wanted = !_closed && !_hiddenToTray && _model.IsConnected && endpoint is { MixedPort: > 0 } && !IsMinimized();
+        if (wanted && (_samplingCancellation is null || !ReferenceEquals(endpoint, _samplingEndpoint)))
+        { _idleTrafficSamples = 0; StartSampling(2); }
         else if (!wanted && _samplingCancellation is not null) StopSampling();
     }
 
     private void StartSampling(int seconds)
     {
         StopSampling();
+        if (_model.ActiveConnection is not { MixedPort: > 0 } endpoint || !_model.IsConnected) return;
         var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         _samplingCancellation = cancellation;
+        _samplingEndpoint = endpoint;
         _samplingSeconds = seconds;
         var generation = _samplingGeneration;
-        var sampling = new ConnectionSampling(
-            _ => Task.FromResult(_model.IsConnected && _model.ActiveConnection is not null),
+        var sampling = ConnectionSampling.WithTrafficFrames(
+            _ => Task.FromResult(_model.IsConnected && ReferenceEquals(endpoint, _model.ActiveConnection)),
             async token =>
             {
-                if (_model.ActiveConnection is not { } bundle) return (-1L, -1L);
-                try { return await _model.ReadTrafficAsync(bundle, token); }
+                try { return await _model.ReadTrafficFrameAsync(endpoint, token); }
                 catch (Exception error) when (error is HttpRequestException or System.Text.Json.JsonException or IOException or KeyNotFoundException or FormatException or InvalidOperationException)
-                { return (-1L, -1L); }
-                catch (OperationCanceledException) when (!token.IsCancellationRequested) { return (-1L, -1L); } // one slow request, not shutdown
+                { return new(-1L, -1L); }
+                catch (OperationCanceledException) when (!token.IsCancellationRequested) { return new(-1L, -1L); } // one slow request, not shutdown
             });
-        sampling.Updated += (_, sample) => DispatcherQueue.TryEnqueue(() => ApplySample(sample, generation));
-        _ = ObserveSamplingAsync(sampling, cancellation, TimeSpan.FromSeconds(seconds));
+        sampling.Updated += (_, sample) => DispatcherQueue.TryEnqueue(() => ApplySample(sample, generation, endpoint));
+        _ = ObserveSamplingAsync(sampling, cancellation, TimeSpan.FromSeconds(seconds), endpoint);
     }
 
     private void StopSampling()
     {
         var cancellation = _samplingCancellation;
         _samplingCancellation = null;
+        _samplingEndpoint = null;
         _samplingGeneration++;
         try { cancellation?.Cancel(); }
         catch (ObjectDisposedException) { }
     }
 
     // Awaiting the run task is how a sampling failure reaches the UI; cancellation is the normal way out.
-    private async Task ObserveSamplingAsync(ConnectionSampling sampling, CancellationTokenSource cancellation, TimeSpan interval)
+    private async Task ObserveSamplingAsync(ConnectionSampling sampling, CancellationTokenSource cancellation, TimeSpan interval, ConnectionEndpoint endpoint)
     {
         try { await sampling.RunAsync(cancellation.Token, interval); }
         catch (OperationCanceledException) { }
         catch (Exception error)
         {
-            if (!_closed && ReferenceEquals(_samplingCancellation, cancellation))
+            if (!_closed && ReferenceEquals(_samplingCancellation, cancellation) &&
+                ReferenceEquals(endpoint, _model.ActiveConnection) && ReferenceEquals(endpoint, _sessionTraffic.Endpoint))
             {
                 _traffic.Clear();
+                _sessionTraffic.Observe(endpoint, null);
                 UpdateTrafficTexts();
                 _messageKind = MessageKind.Error;
                 MessageText.Text = error.Message;
@@ -628,7 +636,11 @@ public sealed partial class MainWindow : Window
         }
         finally
         {
-            if (ReferenceEquals(_samplingCancellation, cancellation)) _samplingCancellation = null;
+            if (ReferenceEquals(_samplingCancellation, cancellation))
+            {
+                _samplingCancellation = null;
+                _samplingEndpoint = null;
+            }
             cancellation.Dispose();
         }
     }
@@ -675,18 +687,41 @@ public sealed partial class MainWindow : Window
         await RunCancellableAsync(async token =>
         {
             int updated = 0, unchanged = 0, failed = 0, skipped = 0;
-            await ProfileRefresh.RunBatchAsync(selected,
-                (record, ct) => UpdateSubscriptionWithReviewAsync(record, record.Name, record.Source, ct),
-                (record, outcome) => {
-                    (_model.Subscriptions.FirstOrDefault(current => current.Id == record.Id) ?? record).ReportRefresh(outcome);
+            try
+            {
+                foreach (var record in selected)
+                {
+                    token.ThrowIfCancellationRequested();
+                    // A superseded instance never fetches by a reused provider ID.
+                    if (!_model.IsCurrentProfileReference(record)) { skipped++; continue; }
+
+                    // Retire the prior terminal label before this attempt. If
+                    // cancellation/commit failure prevents an acknowledgement, it
+                    // must not become a new remote failure or keep an old result.
+                    RetireRefreshPresentation(record);
+                    token.ThrowIfCancellationRequested();
+                    var (outcome, subject) = await UpdateSubscriptionWithReviewAsync(
+                        record, record.Name, record.Source, token, refreshOnly: true);
+                    // Remember a model-acknowledged save BEFORE checking caller
+                    // cancellation. Do not invent an outcome for an unknown attempt.
+                    if (outcome == ProfileRefreshResult.Updated) updated++;
+                    token.ThrowIfCancellationRequested();
+                    ReportRefreshPresentation(subject, outcome);
                     switch (outcome)
                     {
-                        case ProfileRefreshResult.Updated: updated++; break;
+                        case ProfileRefreshResult.Updated: break;
                         case ProfileRefreshResult.Unchanged: unchanged++; break;
                         case ProfileRefreshResult.Declined or ProfileRefreshResult.LocalFile: skipped++; break;
                         default: failed++; break;
                     }
-                }, token);
+                }
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                _messageKind = MessageKind.Warning;
+                MessageText.Text = L.F($"订阅刷新已取消。已确认保存 {updated} 份；未获得结果的刷新未记为失败。");
+                return;
+            }
             if (failed > 0) _messageKind = MessageKind.Warning;
             MessageText.Text = L.F($"已更新 {updated} · 无变化 {unchanged} · 跳过 {skipped} · 失败 {failed}");
         });
@@ -707,9 +742,26 @@ public sealed partial class MainWindow : Window
             DefaultButton = ContentDialogButton.Primary };
         if (await dialog.ShowAsync() == ContentDialogResult.Primary)
             await RunCancellableAsync(async token => {
-                var result = await UpdateSubscriptionWithReviewAsync(record, name.Text, url.Text, token);
-                (_model.Subscriptions.FirstOrDefault(current => current.Id == record.Id) ?? record).ReportRefresh(result);
-                if (result != ProfileRefreshResult.Declined) MessageText.Text = L.T(result == ProfileRefreshResult.Updated ? "订阅已保存" : "已是最新");
+                bool acknowledgedSave = false;
+                try
+                {
+                    if (!_model.IsCurrentProfileReference(record))
+                        throw new InvalidOperationException(L.T("订阅在预览期间已变化，请重新读取"));
+                    RetireRefreshPresentation(record);
+                    token.ThrowIfCancellationRequested();
+                    var (result, subject) = await UpdateSubscriptionWithReviewAsync(record, name.Text, url.Text, token);
+                    acknowledgedSave = result == ProfileRefreshResult.Updated;
+                    token.ThrowIfCancellationRequested();
+                    ReportRefreshPresentation(subject, result);
+                    if (result != ProfileRefreshResult.Declined) MessageText.Text = L.T(acknowledgedSave ? "订阅已保存" : "已是最新");
+                }
+                catch (OperationCanceledException) when (token.IsCancellationRequested)
+                {
+                    _messageKind = MessageKind.Warning;
+                    MessageText.Text = L.T(acknowledgedSave
+                        ? "操作已取消，本次已确认保存的订阅仍然保留。"
+                        : "订阅编辑已取消。已保存的修改不会回滚；未确认的结果不记为失败。");
+                }
             });
     }
 

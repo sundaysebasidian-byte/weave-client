@@ -236,21 +236,82 @@ internal sealed class WeaveAppModel : IAsyncDisposable
         if (item is not null) Subscriptions.Remove(item);
     }
 
-    public async Task<ProfileRefreshResult> EditAsync(SubscriptionRecord existing, string name, string source, CancellationToken token,
-        Func<SubscriptionRecord, SubscriptionRecord, Task<bool>> confirm)
+    internal bool IsCurrentProfileReference(SubscriptionRecord expected) =>
+        Subscriptions.Count(record => string.Equals(record.Id, expected.Id, StringComparison.Ordinal)) == 1 &&
+        Subscriptions.Any(record => ReferenceEquals(record, expected));
+
+    private void RequireCurrentProfileReference(SubscriptionRecord expected)
+    {
+        if (!IsCurrentProfileReference(expected))
+            throw new InvalidOperationException(L.T("订阅在预览期间已变化，请重新读取"));
+    }
+
+    // The ordinary refresh action now classifies exceptions only inside the
+    // actual remote fetch/parse call. Review, persistence and publication never
+    // run inside the old generic batch's remote-error catch.
+    internal async Task<(ProfileRefreshResult Outcome, SubscriptionRecord Subject)> RefreshWithReportAsync(
+        SubscriptionRecord existing, CancellationToken token, Func<SubscriptionRecord, SubscriptionRecord, Task<bool>> confirm)
     {
         RequireLibraryReady();
+        RequireCurrentProfileReference(existing);
+        var fetched = await RemoteProfileFetch.FetchAsync(_importer, existing, token);
+        token.ThrowIfCancellationRequested();
+        RequireLibraryReady();
+        RequireCurrentProfileReference(existing);
+        if (fetched.OutcomeWithoutReview is { } outcome) return (outcome, existing);
+        return await ReviewAndReplaceAsync(existing, fetched.Candidate!, token, confirm, requireCurrentReference: true);
+    }
+
+    public async Task<ProfileRefreshResult> EditAsync(SubscriptionRecord existing, string name, string source, CancellationToken token,
+        Func<SubscriptionRecord, SubscriptionRecord, Task<bool>> confirm) =>
+        (await EditWithReportAsync(existing, name, source, token, confirm, requireCurrentReference: false)).Outcome;
+
+    internal async Task<(ProfileRefreshResult Outcome, SubscriptionRecord Subject)> EditWithReportAsync(
+        SubscriptionRecord existing, string name, string source, CancellationToken token,
+        Func<SubscriptionRecord, SubscriptionRecord, Task<bool>> confirm, bool requireCurrentReference)
+    {
+        RequireLibraryReady();
+        if (requireCurrentReference) RequireCurrentProfileReference(existing);
         var parsed = source.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
             ? await _importer.ImportUrlAsync(name, source, token)
             : await _importer.ImportTextAsync(name, existing.Source, existing.ProviderYaml, token);
-        var updated = SubscriptionReconciliation.PreserveNodeIds(existing, parsed);
+        return await ReviewAndReplaceAsync(existing, parsed, token, confirm, requireCurrentReference);
+    }
+
+    private async Task<(ProfileRefreshResult Outcome, SubscriptionRecord Subject)> ReviewAndReplaceAsync(
+        SubscriptionRecord existing, SubscriptionRecord parsed, CancellationToken token,
+        Func<SubscriptionRecord, SubscriptionRecord, Task<bool>> confirm, bool requireCurrentReference)
+    {
         token.ThrowIfCancellationRequested();
-        if (ProfileRefresh.SameContents(existing, updated)) return ProfileRefreshResult.Unchanged;
-        if (!await confirm(existing, updated)) return ProfileRefreshResult.Declined;
+        RequireLibraryReady();
+        if (requireCurrentReference) RequireCurrentProfileReference(existing);
+        var reviewed = await ProfileEditPhases.RunAsync<(SubscriptionRecord Candidate, ProfileRefreshResult? Outcome)>(
+            ProfileEditPhase.Review, async () =>
+            {
+                var candidate = SubscriptionReconciliation.PreserveNodeIds(existing, parsed);
+                token.ThrowIfCancellationRequested();
+                if (ProfileRefresh.SameContents(existing, candidate)) return (candidate, ProfileRefreshResult.Unchanged);
+                if (!await confirm(existing, candidate)) return (candidate, ProfileRefreshResult.Declined);
+                return (candidate, null);
+            }, token);
+        if (reviewed.Outcome is { } noWrite) return (noWrite, existing);
+        var updated = reviewed.Candidate;
         token.ThrowIfCancellationRequested();
-        await Task.Run(() => _vault.ReplaceReviewed(existing, updated), token);
-        ReplaceInCollection(updated);
-        return ProfileRefreshResult.Updated;
+        RequireLibraryReady();
+        if (requireCurrentReference) RequireCurrentProfileReference(existing);
+
+        // Use the existing durable-publication gate for one reviewed replacement.
+        // Once ReplaceReviewed acknowledges, always publish or hold the stale view.
+        // Expected pre-ack write errors carry a local phase (not network) message.
+        var publication = await ProfileEditPhases.RunAsync(ProfileEditPhase.Persistence,
+            () => _libraryPublication.CommitAndPublishAsync<SubscriptionRecord>(async () =>
+            {
+                await Task.Run(() => _vault.ReplaceReviewed(existing, updated), token);
+                return new[] { updated };
+            }, ReplaceInCollection), token);
+        if (publication.Presentation != ArchivePresentation.Published)
+            throw new InvalidOperationException(L.T(ArchiveLibraryPublication.ReopenMessage));
+        return (ProfileRefreshResult.Updated, updated);
     }
 
     public string? UndoableSubscriptionId => _vault.UndoableId;
@@ -443,12 +504,21 @@ internal sealed class WeaveAppModel : IAsyncDisposable
 
     public async Task<(long Down, long Up)> ReadTrafficAsync(ConnectionEndpoint expected, CancellationToken token)
     {
+        var frame = await ReadTrafficFrameAsync(expected, token).ConfigureAwait(false);
+        return (frame.Down, frame.Up);
+    }
+
+    public async Task<TrafficRateFrame> ReadTrafficFrameAsync(ConnectionEndpoint expected, CancellationToken token)
+    {
         var broker = _broker;
         var process = _process;
-        if (!ReferenceEquals(expected, ActiveConnection) || !IsConnected) throw new IOException(L.T("当前连接已失效，请重新连接"));
-        if (broker is not null) return await broker.ReadTrafficAsync(token).ConfigureAwait(false);
-        var core = process ?? throw new IOException(L.T("当前连接已失效，请重新连接"));
-        return await core.ReadTrafficAsync(token).ConfigureAwait(false);
+        if (!ReferenceEquals(expected, ActiveConnection) || !IsConnected || (broker is null && process is null))
+            throw new IOException(L.T("当前连接已失效，请重新连接"));
+        var frame = broker is null ? await process!.ReadTrafficFrameAsync(token).ConfigureAwait(false)
+            : await broker.ReadTrafficFrameAsync(token).ConfigureAwait(false);
+        if (!ReferenceEquals(expected, ActiveConnection) || !IsConnected)
+            throw new IOException(L.T("当前连接已失效，请重新连接"));
+        return frame;
     }
 
     public async Task<ConnectionSnapshot> ListConnectionsAsync(ConnectionEndpoint expected, CancellationToken token, bool includeApps = false)

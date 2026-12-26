@@ -60,6 +60,30 @@ public sealed class ProfileRefreshTests
     }
 
     [Fact]
+    public void RetiringPriorReportBeforeAttemptIsEphemeralAndDoesNotInventOutcome()
+    {
+        var a=Record("a");var b=Record("b");
+        var original=a.Meta;var peer=b.Meta;var json=JsonSerializer.Serialize(a);
+        a.ReportRefresh(ProfileRefreshResult.Offline);
+        Assert.NotEqual(original,a.Meta);
+        int notifications=0;
+        a.PropertyChanged+=(_,args)=>{ if(args.PropertyName=="Meta") notifications++; };
+        a.RetireRefreshReport();
+        Assert.Equal(original,a.Meta);
+        Assert.Equal(peer,b.Meta);
+        Assert.Equal(json,JsonSerializer.Serialize(a));
+        Assert.Equal(1,notifications);
+        // An unacknowledged cancellation has no invented failure and a second
+        // retirement must not produce redundant UI notification.
+        a.RetireRefreshReport();
+        Assert.Equal(1,notifications);
+        a.ReportRefresh(ProfileRefreshResult.Unchanged);
+        Assert.NotEqual(original,a.Meta);
+        Assert.Equal(2,notifications);
+        Assert.Equal(json,JsonSerializer.Serialize(a));
+    }
+
+    [Fact]
     public void ResultIsPerProfileAndNeverStoredInVault()
     {
         var a=Record("a");var b=Record("b");var meta=b.Meta;var json=JsonSerializer.Serialize(a);

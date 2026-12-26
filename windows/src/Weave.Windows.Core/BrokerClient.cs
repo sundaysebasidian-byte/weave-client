@@ -26,6 +26,7 @@ public sealed class BrokerClient : IAsyncDisposable
     private int _stopping, _disposeRequested, _startAttempted;
     private Task? _stopTask;
     private BrokerRuntimeInfo? _runtime;
+    private volatile bool _trafficTotals;
     public bool IsReady { get { lock (_gate) return !_closed && _runtime is not null; } }
     public event EventHandler? Exited;
 
@@ -52,6 +53,7 @@ public sealed class BrokerClient : IAsyncDisposable
             lock (_gate)
             {
                 if (_closed) throw new IOException("The core service disconnected during startup.");
+                _trafficTotals = reply.Addresses?.Contains("traffic-totals-v1", StringComparer.Ordinal) == true;
                 _runtime = runtime;
             }
             return runtime;
@@ -88,6 +90,18 @@ public sealed class BrokerClient : IAsyncDisposable
         var reply = await RequestAsync(id => new BrokerTraffic(id), token).ConfigureAwait(false);
         if (reply.Down is not >= 0 || reply.Up is not >= 0) throw InvalidReply();
         return (reply.Down.Value, reply.Up.Value);
+    }
+
+    public async Task<TrafficRateFrame> ReadTrafficFrameAsync(CancellationToken token)
+    {
+        // Negotiation is part of the existing successful Start reply; no extra
+        // status or traffic request. Legacy services receive the old wire shape.
+        bool include = _trafficTotals;
+        var reply = await RequestAsync(id => new BrokerTraffic(id, include ? true : null), token).ConfigureAwait(false);
+        if (reply.Down is not >= 0 || reply.Up is not >= 0 ||
+            (!include && reply.TrafficTotals is not null) ||
+            reply.TrafficTotals is { Download: < 0 } or { Upload: < 0 }) throw InvalidReply();
+        return new(reply.Down.Value, reply.Up.Value, reply.TrafficTotals);
     }
 
     private volatile bool _connectionInspector;

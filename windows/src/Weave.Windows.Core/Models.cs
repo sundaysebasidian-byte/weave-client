@@ -57,6 +57,14 @@ public sealed class SubscriptionRecord : System.ComponentModel.INotifyPropertyCh
     [JsonIgnore]
     public string Meta => $"{Nodes.Count} · {Age(DateTimeOffset.UtcNow - UpdatedAt)}" + (_refreshKey is null ? "" : " · " + L.T(_refreshKey));
     private string? _refreshKey;
+    // A started attempt invalidates the older terminal presentation. Do not
+    // invent a new result if fetch/review/commit is cancelled or fails later.
+    internal void RetireRefreshReport()
+    {
+        if (_refreshKey is null) return;
+        _refreshKey = null;
+        PropertyChanged?.Invoke(this, new(nameof(Meta)));
+    }
     public void ReportRefresh(ProfileRefreshResult result)
     {
         _refreshKey = result switch {
