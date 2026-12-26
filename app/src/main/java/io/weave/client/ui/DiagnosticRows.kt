@@ -15,8 +15,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -39,21 +37,6 @@ internal fun FlowExit.label(): String = when {
 }
 
 @Composable
-internal fun FlowExit.ink(): Color {
-    val scheme = MaterialTheme.colorScheme
-    return when (kind) {
-        // Derive the tint from identity, so ranking changes and the records tab keep the same ink.
-        ConnectionRouteKind.PROXY -> {
-            val shade = ((name.hashCode() * 0x9E3779B9L) and 0xffff_ffffL) / 0xffff_ffffL.toFloat()
-            lerp(scheme.primary, scheme.surface, shade * 0.42f)
-        }
-        ConnectionRouteKind.DIRECT -> weaveToneColor(WeaveStatusTone.POSITIVE)
-        ConnectionRouteKind.REJECT -> weaveToneColor(WeaveStatusTone.CRITICAL)
-        ConnectionRouteKind.UNKNOWN -> scheme.onSurfaceVariant
-    }
-}
-
-@Composable
 internal fun OwnerIcon(packageName: String?, unknown: Boolean = false, dns: Boolean = false) {
     val image = packageName?.let { rememberAppIcon(it, WeaveUiTokens.iconTile) }
     when {
@@ -68,7 +51,7 @@ internal fun OwnerIcon(packageName: String?, unknown: Boolean = false, dns: Bool
 internal fun DiagnosticRow(
     host: String, value: String, description: String, onClick: () -> Unit,
     packageName: String? = null, unknown: Boolean = false, dns: Boolean = false,
-    failed: Boolean = false, blocked: Boolean = false, live: Boolean = false,
+    failed: Boolean = false, blocked: Boolean = false, live: Boolean = false, inlineDot: Boolean = false,
     graph: @Composable () -> Unit,
 ) {
     LiquidGlassPanel(
@@ -76,7 +59,9 @@ internal fun DiagnosticRow(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)
             .semantics(mergeDescendants = true) { contentDescription = description },
     ) {
-        Row(Modifier.fillMaxWidth().heightIn(min = WeaveUiTokens.rowMinHeight).padding(horizontal = 12.dp, vertical = 8.dp),
+        val valueColor = if (failed || blocked && live) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+        val minHeight = if (inlineDot) WeaveUiTokens.minTouchTarget else WeaveUiTokens.rowMinHeight
+        Row(Modifier.fillMaxWidth().heightIn(min = minHeight).padding(horizontal = 12.dp, vertical = if (inlineDot) 6.dp else 8.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             OwnerIcon(packageName, unknown, dns)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -87,12 +72,13 @@ internal fun DiagnosticRow(
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                         if (live) graph()
                     }
-                    if (blocked) Icon(Icons.Rounded.Block, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.error)
+                    if (blocked) Icon(Icons.Rounded.Block, null, Modifier.size(16.dp), tint = valueColor)
+                    if (inlineDot) Box(Modifier.size(8.dp)) { graph() }
                     Text(value, Modifier.widthIn(max = 108.dp), translate = false, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.bodySmall.merge(TabularNumbers),
-                        color = if (failed || blocked) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                        color = valueColor)
                 }
-                if (!live) graph()
+                if (!live && !inlineDot) graph()
             }
         }
     }

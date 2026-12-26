@@ -17,8 +17,13 @@ internal fun latencyTone(ms: Long) = when {
     else -> WeaveStatusTone.CRITICAL
 }
 
-internal val RecordedRequest.failed get() = outcome != RecordedRequest.Outcome.CLOSED || unanswered
-internal val RecordedQuery.failed get() = outcome != RecordedQuery.Outcome.ANSWERED
+internal val RecordedRequest.failed get() = outcome == RecordedRequest.Outcome.FAILED || unanswered
+internal val RecordedQuery.failed get() = outcome == RecordedQuery.Outcome.FAILED ||
+    (outcome == RecordedQuery.Outcome.EMPTY && reason != null)
+
+// The DNS filter historically includes empty answers, even an ordinary AAAA miss.
+internal val RecordedQuery.inFailureFilter get() = outcome != RecordedQuery.Outcome.ANSWERED
+internal val RecordedQuery.timedMs get() = elapsedMs.takeIf { source == RecordedQuery.Source.UPSTREAM && it > 0 }
 
 internal const val MINUTE_MS = 60_000L
 internal data class Timeline(val start: Float, val dial: Float, val end: Float, val continues: Boolean, val dot: Boolean)
@@ -36,6 +41,22 @@ internal fun timeline(at: Long, duration: Long?, dial: Long, rtl: Boolean, dnsSc
 internal data class RecordMinute<T>(val minute: Long, val at: Long, val rows: List<T>)
 internal data class TimeBin(val at: Long, val index: Int, val count: Int, val failures: Int)
 internal data class RecordPlot<T>(val minutes: List<RecordMinute<T>>, val bins: List<TimeBin?>)
+
+/** Bins are already in screen order, including empty intervals and RTL mirroring. */
+internal fun nearestRecordBin(bins: List<TimeBin?>, fraction: Float): TimeBin? {
+    if (!fraction.isFinite()) return null
+    val x = fraction.coerceIn(0f, 1f) * bins.size
+    var nearest: TimeBin? = null
+    var distance = Float.POSITIVE_INFINITY
+    bins.forEachIndexed { index, bin ->
+        val delta = kotlin.math.abs(index + 0.5f - x)
+        if (bin != null && (delta < distance || delta == distance && bin.at > (nearest?.at ?: Long.MIN_VALUE))) {
+            nearest = bin
+            distance = delta
+        }
+    }
+    return nearest
+}
 
 /** The list is newest first. Each bin points to its newest matching row, including preceding headers. */
 internal fun <T> recordPlot(rows: List<T>, columns: Int, rtl: Boolean, time: (T) -> Long, failed: (T) -> Boolean): RecordPlot<T> {

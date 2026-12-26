@@ -44,6 +44,7 @@ internal object WeaveIcons {
     }
     val Pie by lazy { strokeIcon("pie", "M10.5 4.2a8.2 8.2 0 1 0 9.3 9.3h-9.3z", "M14.2 3.6a8.2 8.2 0 0 1 6.2 6.2h-6.2z") }
     val Filter by lazy { strokeIcon("filter", "M4 7h16M7 12h10M10 17h4") }
+    val Search by lazy { strokeIcon("search", "M10.5 4a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13z", "M15.2 15.2L20 20") }
     val Servers by lazy {
         strokeIcon(
             "servers",

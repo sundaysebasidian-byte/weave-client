@@ -26,7 +26,8 @@ import io.weave.client.domain.TrafficFormat
 
 @Composable
 internal fun TrafficFlowChart(
-    flow: TrafficFlow, labels: Map<Int, ConnectionLabel>, selection: FlowSelection?, select: (FlowSelection?) -> Unit,
+    flow: TrafficFlow, labels: Map<Int, ConnectionLabel>, selection: FlowSelection?, exitColors: ExitColors,
+    select: (FlowSelection?) -> Unit,
 ) {
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val motion = homeMotionAllowed()
@@ -69,8 +70,8 @@ internal fun TrafficFlowChart(
         Box(Modifier.weight(1f).fillMaxHeight().clip(androidx.compose.ui.graphics.RectangleShape).semantics { contentDescription = summary }) {
             for (band in flow.bands) key(band.app, band.exit) {
                 val active = selection == null || selection.app == band.app || selection.exit == band.exit
-                val ink = band.exit.ink()
-                val alpha = if (active) 0.58f else 0.10f
+                val ink = band.exit.ink(exitColors)
+                val alpha = if (active) 0.88f else 0.10f
                 val from = band.appY
                 val to = band.exitY
                 val start = animateFloatAsState(from, WeaveMotion.standard(), label = "owner")
@@ -99,7 +100,7 @@ internal fun TrafficFlowChart(
                 Row(Modifier.weight(1f).fillMaxWidth().testTag("flow-exit-$index")
                     .filterButton(FlowSelection(exit = exit), "$name, $paths"),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Box(Modifier.width(6.dp).height(weight.dp).background(exit.ink(), RoundedCornerShape(3.dp)))
+                    Box(Modifier.width(6.dp).height(weight.dp).background(exit.ink(exitColors), RoundedCornerShape(3.dp)))
                     Text(name, style = MaterialTheme.typography.labelLarge, translate = false, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }

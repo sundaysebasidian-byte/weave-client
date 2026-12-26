@@ -41,7 +41,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.ui.draw.scale
 import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.SyncAlt
@@ -50,6 +49,7 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -376,6 +376,7 @@ private fun ConnectedSessionScreen(
     var selectedUid by rememberSaveable { mutableStateOf<Int?>(null) }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     var flow by remember { mutableStateOf(trafficFlow(emptyList())) }
+    val exitColors = rememberExitColors()
     var selectedFlow by rememberToolDraft(revision) { mutableStateOf<FlowSelection?>(null) }
     var detail by rememberToolDraft(revision) { mutableStateOf<CoreConnection?>(null) }
     var byApp by rememberSaveable { mutableStateOf(false) }
@@ -450,6 +451,7 @@ private fun ConnectedSessionScreen(
     }
     fun canClose() = connections.isNotEmpty() && !closing && !error
     fun publishFlow(next: TrafficFlow) {
+        exitColors.slots.observe(next.observedExits)
         flow = next
         if (next.filter(selectedFlow) == null) selectedFlow = null
     }
@@ -645,7 +647,7 @@ private fun ConnectedSessionScreen(
                         selectedFlow = null
                         if (selectedUid != null) selectedUid = null else byApp = !byApp
                     },
-                    modifier = Modifier.weight(1f, fill = false).heightIn(min = 48.dp).testTag("socket-apps")
+                    modifier = Modifier.weight(1f, fill = false).minimumInteractiveComponentSize().testTag("socket-apps")
                         .semantics { if (selectedUid == null) contentDescription = grouping },
                     label = {
                         val apps = stringResource(R.string.net_apps)
@@ -658,7 +660,10 @@ private fun ConnectedSessionScreen(
                     IconButton({
                         if (query.isEmpty()) searchOpen = !searchOpen else keyboard?.hide()
                     }, Modifier.size(48.dp).testTag("socket-search")) {
-                        Icon(Icons.Rounded.Search, localizedContentDescription("按应用、域名或规则筛选"))
+                        Icon(WeaveIcons.Search, localizedContentDescription("按应用、域名或规则筛选"),
+                            Modifier.size(WeaveUiTokens.iconSize),
+                            tint = if (searchOpen || query.isNotEmpty()) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
@@ -695,7 +700,7 @@ private fun ConnectedSessionScreen(
             if (overview) {
                 item(key = ConnectionListSlot.OVERVIEW, contentType = "overview") {
                     val liveRate = rate.takeIf { reading }
-                    ConnectionsOverview(flow, labels, selectedFlow, liveRate, memoryBytes) { selectedFlow = it }
+                    ConnectionsOverview(flow, labels, selectedFlow, liveRate, memoryBytes, exitColors) { selectedFlow = it }
                 }
             }
             if (visible.isEmpty()) {
@@ -742,7 +747,7 @@ private fun ConnectedSessionScreen(
                 val value = if (connection.hasMeasuredCounters) TrafficFormat.bytes(bytes).replace(".0 ", " ") else "—"
                 val label = labels[connection.uid]
                 val app = connectionAppLabel(connection, label, unknownApp)
-                val ink = flow.displayedExit(exit).ink()
+                val ink = flow.displayedExit(exit).ink(exitColors)
                 DiagnosticRow(
                     connectionHost(connection.destination).ifBlank { unknownApp }, value,
                     stringResource(R.string.plot_connection, app, connection.destination, exit.label(), value),
@@ -814,10 +819,10 @@ internal fun ConnectionSummary(label: String) {
 @Composable
 private fun ConnectionsOverview(
     flow: TrafficFlow, labels: Map<Int, ConnectionLabel>, selection: FlowSelection?,
-    rate: ConnectionRateDisplay?, memoryBytes: Long?, select: (FlowSelection?) -> Unit,
+    rate: ConnectionRateDisplay?, memoryBytes: Long?, exitColors: ExitColors, select: (FlowSelection?) -> Unit,
 ) {
     WeaveToolSection(modifier = Modifier.testTag("connections-overview"), contentPadding = PaddingValues(10.dp)) {
-        if (flow.bands.isNotEmpty()) TrafficFlowChart(flow, labels, selection, select)
+        if (flow.bands.isNotEmpty()) TrafficFlowChart(flow, labels, selection, exitColors, select)
         rate?.current?.let { current ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(ConnectionTrafficLabel.format(TrafficFormat.rate(current.first), TrafficFormat.rate(current.second)),

@@ -5,6 +5,7 @@ import android.content.Intent
 import android.text.format.DateFormat
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.imePadding
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -46,6 +48,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -149,6 +152,7 @@ private fun RecordsContent(
     var failuresOnly by rememberSaveable { mutableStateOf(false) }
     var showUsed by rememberSaveable { mutableStateOf(false) }
     var record by remember { mutableStateOf<NetworkRecord?>(null) }
+    val exitColors = rememberExitColors()
     val rulesViewModel: RoutingRulesViewModel? = if (source is CoreRecordSource) androidx.lifecycle.viewmodel.compose.viewModel() else null
     var usage by remember { mutableStateOf<RuleUsage?>(null) }
     var measuredAt by remember { androidx.compose.runtime.mutableLongStateOf(0) }
@@ -173,6 +177,7 @@ private fun RecordsContent(
                 } else {
                     val latest = source.record()
                     ensureActive()
+                    if (latest.enabled) exitColors.slots.observe(latest.requests.map { FlowExit.of(it.chain.firstOrNull()) })
                     record = latest
                     if (!latest.enabled) {
                         request = null
@@ -274,7 +279,8 @@ private fun RecordsContent(
         val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
         val focus = androidx.compose.ui.platform.LocalFocusManager.current
         BoxWithConstraints(Modifier.fillMaxSize().imePadding()) {
-            val columns = ((maxWidth - 52.dp) / WeaveUiTokens.minTouchTarget).toInt().coerceAtLeast(1)
+            val plotWidth = maxWidth - (WeaveUiTokens.screenHorizontal + RecordChartInset) * 2
+            val columns = (plotWidth / 11.dp).toInt().coerceIn(24, 30)
             val current = record
             val requests = remember(current, tab, failuresOnly, term, labels, columns, rtl) {
                 if (tab == RecordTab.REQUESTS && current != null) {
@@ -287,14 +293,14 @@ private fun RecordsContent(
             val queries = remember(current, tab, failuresOnly, term, labels, columns, rtl) {
                 if (tab == RecordTab.DNS && current != null) {
                     val rows = current.queries.filter { row ->
-                        (!failuresOnly || row.failed) && matches(term, row.name, row.server, queryApps(row, current, labels))
+                        (!failuresOnly || row.inFailureFilter) && matches(term, row.name, row.server, queryApps(row, current, labels))
                     }
                     recordPlot(rows, columns, rtl, { it.at }, { it.failed })
                 } else null
             }
             val dnsScale = remember(queries) {
                 queries?.minutes?.maxOfOrNull { minute ->
-                    minute.rows.maxOf { if (it.source == RecordedQuery.Source.UPSTREAM) it.elapsedMs else 0L }
+                    minute.rows.maxOf { it.timedMs ?: 0L }
                 } ?: 0L
             }
             val jump: (Int) -> Unit = { index ->
@@ -302,12 +308,7 @@ private fun RecordsContent(
                 focus.clearFocus()
                 listState.requestScrollToItem(index + if (unreadable) 3 else 2)
             }
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize().weaveScrollRefreshRate(listState).testTag("record-list"),
-                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
+            RecordList(tab, listState) {
                 if (unreadable) item("error") {
                     WeaveStateBlock(title = stringResource(R.string.rec_unreadable), icon = Icons.Rounded.Warning,
                         tone = WeaveStatusTone.CRITICAL, actionLabel = "重试", onAction = { reload++ }, translate = false)
@@ -317,9 +318,9 @@ private fun RecordsContent(
                         rules(it, showUsed, rulesViewModel, stats, local, revision, measuredAt,
                             open = { row -> ruleDetail = row }, select = { used -> showUsed = used })
                     }
-                    return@LazyColumn
+                    return@RecordList
                 }
-                if (current == null) return@LazyColumn
+                if (current == null) return@RecordList
                 if (!recording) item("start") {
                     WeaveToolSection {
                         Text(stringResource(R.string.rec_note), color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -330,18 +331,22 @@ private fun RecordsContent(
                         }
                     }
                 }
-                if (!recording) return@LazyColumn
+                if (!recording) return@RecordList
                 item("filter") {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
                             HeaderActionButton(Icons.Rounded.Search, localizedContentDescription("按应用、域名或规则筛选"),
                                 { searchOpen = !searchOpen }, modifier = Modifier.size(48.dp).testTag("record-search"))
-                            FilterChip(selected = failuresOnly, onClick = { failuresOnly = !failuresOnly },
-                                label = { Text("失败", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                modifier = Modifier.weight(1f, fill = false).heightIn(min = 48.dp).testTag("record-failures"))
-                            TextButton(onClick = { switchRecording(false) }, enabled = !busy,
-                                modifier = Modifier.weight(1.6f, fill = false).heightIn(min = 48.dp).testTag("record-stop")) {
-                                Text(stringResource(R.string.rec_stop), translate = false)
+                            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                                FilterChip(selected = failuresOnly, onClick = { failuresOnly = !failuresOnly },
+                                    label = { Text("失败", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    modifier = Modifier.heightIn(min = 48.dp).testTag("record-failures"))
+                            }
+                            Box(Modifier.weight(1.6f), contentAlignment = Alignment.CenterEnd) {
+                                TextButton(onClick = { switchRecording(false) }, enabled = !busy,
+                                    modifier = Modifier.heightIn(min = 48.dp).testTag("record-stop")) {
+                                    Text(stringResource(R.string.rec_stop), translate = false)
+                                }
                             }
                         }
                         if (searchOpen || query.isNotEmpty()) PrivateInput {
@@ -354,7 +359,7 @@ private fun RecordsContent(
                     records(requests, current.requests.isNotEmpty(), jump, { it.seq }) { row ->
                         val label = labels[row.uid]
                         val pkg = label?.takeIf { it.installedAt != null && Instant.ofEpochMilli(row.at) >= it.installedAt }?.packageName
-                        RequestRow(row, requestApp(row, labels), pkg, rtl) { request = row }
+                        RequestRow(row, requestApp(row, labels), pkg, rtl, exitColors) { request = row }
                     }
                 } else if (queries != null) {
                     records(queries, current.queries.isNotEmpty(), jump, { it.seq }) { row ->
@@ -387,6 +392,20 @@ private fun RecordsContent(
             }
         }
         report?.let { text -> ReportDialog(text) { report = null } }
+    }
+}
+
+@Composable
+private fun RecordList(tab: RecordTab, state: LazyListState, content: LazyListScope.() -> Unit) {
+    val modifier = Modifier.fillMaxWidth().weaveScrollRefreshRate(state).testTag("record-list")
+    val padding = PaddingValues(horizontal = WeaveUiTokens.screenHorizontal, vertical = 8.dp)
+    if (tab == RecordTab.RULES) {
+        WeaveToolSection(Modifier.padding(padding), contentPadding = PaddingValues(6.dp)) {
+            LazyColumn(modifier, state, content = content)
+        }
+    } else {
+        LazyColumn(modifier.fillMaxSize(), state, contentPadding = padding,
+            verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
     }
 }
 
@@ -444,8 +463,9 @@ private fun clock(at: Long): String {
 }
 
 @Composable
-internal fun recordClock(at: Long): String = remember(at) {
-    java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(Date(at))
+internal fun recordClock(at: Long): String {
+    val locale = LocalConfiguration.current.locales[0]
+    return remember(at, locale) { java.text.SimpleDateFormat("HH:mm:ss", locale).format(Date(at)) }
 }
 
 private fun <T> LazyListScope.records(
@@ -485,14 +505,21 @@ private fun RecordedRequest.timing(): String = joined(
 )
 
 @Composable
-private fun RequestRow(row: RecordedRequest, app: String, pkg: String?, rtl: Boolean, open: () -> Unit) {
+private fun RequestRow(row: RecordedRequest, app: String, pkg: String?, rtl: Boolean, exitColors: ExitColors, open: () -> Unit) {
     val exit = FlowExit.of(row.chain.firstOrNull())
     val status = row.status()
     val description = stringResource(R.string.plot_timeline, joined(app, row.destination), recordClock(row.at),
         row.timing(), joined(exit.label(), status))
-    DiagnosticRow(row.host, if (row.failed) status else recordDuration(row.durationMs), description, open,
-        packageName = pkg, unknown = app.isEmpty(), failed = row.failed) {
-        RecordTimeline(timeline(row.at, row.durationMs, row.dialMs, rtl), exit.ink(), row.failed)
+    val rejected = row.outcome == RecordedRequest.Outcome.REJECTED
+    val value = when {
+        rejected -> stringResource(R.string.rec_rejected)
+        row.failed -> status
+        else -> recordDuration(row.durationMs)
+    }
+    DiagnosticRow(row.host, value, description, open,
+        packageName = pkg, unknown = app.isEmpty(), failed = row.failed, blocked = rejected) {
+        val ink = if (rejected) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f) else exit.ink(exitColors)
+        RecordTimeline(timeline(row.at, row.durationMs, row.dialMs, rtl), ink, row.failed, rejected)
     }
 }
 
@@ -526,11 +553,18 @@ private fun RecordedQuery.origin() = when (source) {
 
 @Composable
 private fun QueryRow(row: RecordedQuery, scale: Long, rtl: Boolean, open: () -> Unit) {
-    val elapsed = row.elapsedMs.takeIf { row.source == RecordedQuery.Source.UPSTREAM }
-    val value = if (row.failed) row.status() else elapsed?.let(::recordDuration) ?: row.origin()
+    val elapsed = row.timedMs
+    val value = when {
+        row.outcome != RecordedQuery.Outcome.ANSWERED -> row.status()
+        elapsed != null -> recordDuration(elapsed)
+        row.source == RecordedQuery.Source.UPSTREAM -> row.type
+        else -> row.origin()
+    }
     val description = stringResource(R.string.plot_timeline, row.name, recordClock(row.at), row.origin(), row.status())
-    DiagnosticRow(row.name, value, description, open, dns = true, failed = row.failed) {
-        RecordTimeline(timeline(row.at, elapsed, 0, rtl, scale), MaterialTheme.colorScheme.primary, row.failed)
+    DiagnosticRow(row.name, value, description, open, dns = true, failed = row.failed, inlineDot = elapsed == null) {
+        val ink = if (row.outcome == RecordedQuery.Outcome.EMPTY) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
+            else MaterialTheme.colorScheme.primary
+        RecordTimeline(timeline(row.at, elapsed, 0, rtl, scale), ink, row.failed)
     }
 }
 
@@ -538,7 +572,7 @@ private fun QueryRow(row: RecordedQuery, scale: Long, rtl: Boolean, open: () -> 
 private fun QueryDetails(row: RecordedQuery, apps: String, dismiss: () -> Unit, diagnose: () -> Unit) {
     val seed = ConnectionSeed(row.name.trimEnd('.'), "", 0, row.at, emptyList())
     DiagnosticSheet(row.name, dismiss, seed, diagnose) {
-        Text(joined(row.status(), if (row.failed) row.type else "", recordClock(row.at)), translate = false)
+        Text(joined(row.status(), if (row.outcome == RecordedQuery.Outcome.ANSWERED) "" else row.type, recordClock(row.at)), translate = false)
         Text(row.origin(), translate = false)
         if (row.answers.isNotEmpty()) Text(row.answers.joinToString("  "), translate = false)
         if (apps.isNotEmpty()) Text(stringResource(R.string.rec_apps, apps), translate = false)
@@ -553,7 +587,7 @@ private fun LazyListScope.rules(
     val total = if (showUsed) usage.usedTotal else usage.total - usage.usedTotal
     val peak = rows.maxOfOrNull { it.hits }?.coerceAtLeast(1) ?: 1L
     item("rule-filter") {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(Modifier.padding(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(selected = !showUsed, onClick = { select(false) }, modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("rules-unused"),
                     label = { Text(joined(stringResource(R.string.rec_unused), (usage.total - usage.usedTotal).takeIf { it > 0 }?.toString().orEmpty()), translate = false) })
@@ -565,12 +599,11 @@ private fun LazyListScope.rules(
         }
     }
     items(rows, key = { "rule:${it.index}" }, contentType = { "rule" }) { row ->
-        WeaveToolSection(contentPadding = PaddingValues(6.dp)) {
-            RuleRow(row, peak) { open(row) }
-            if (!showUsed && viewModel != null) {
-                unusedRule(row, stats, measuredAt, local, revision)?.let { rule ->
-                    PowerButton(R.string.rule_disable, "disable-unused-${row.index}") { viewModel.changeUnusedRule(rule, row) }
-                }
+        WeaveInsetDivider(Modifier.padding(horizontal = 6.dp))
+        RuleRow(row, peak) { open(row) }
+        if (!showUsed && viewModel != null) {
+            unusedRule(row, stats, measuredAt, local, revision)?.let { rule ->
+                PowerButton(R.string.rule_disable, "disable-unused-${row.index}") { viewModel.changeUnusedRule(rule, row) }
             }
         }
     }
@@ -586,17 +619,17 @@ private fun RuleRow(row: RuleUse, peak: Long, open: () -> Unit) {
     val hits = if (row.hits == 0L) stringResource(R.string.rec_unused) else stringResource(R.string.rec_hits, row.hits.toString())
     val description = joined(row.label, exitText(row.exit), hits)
     Column(
-        Modifier.fillMaxWidth().heightIn(min = WeaveUiTokens.rowMinHeight)
+        Modifier.fillMaxWidth().heightIn(min = WeaveUiTokens.minTouchTarget)
             .clickable(onClick = open).semantics(mergeDescendants = true) { contentDescription = description }
             .alpha(if (row.hits > 0) 1f else 0.65f).padding(6.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(row.label, Modifier.weight(1f), fontWeight = FontWeight.SemiBold, maxLines = 1,
                 overflow = TextOverflow.Ellipsis, translate = false, style = MaterialTheme.typography.titleSmall)
             if (row.hits > 0) Text(row.hits.toString(), translate = false, style = MaterialTheme.typography.labelLarge)
         }
-        WeaveMeterBar(row.hits.toFloat() / peak, Modifier.fillMaxWidth().scale(if (rtl) -1f else 1f, 1f))
+        if (row.hits > 0) WeaveMeterBar(row.hits.toFloat() / peak, Modifier.fillMaxWidth().scale(if (rtl) -1f else 1f, 1f))
     }
 }
 

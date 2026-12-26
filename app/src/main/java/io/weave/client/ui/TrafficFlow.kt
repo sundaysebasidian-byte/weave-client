@@ -17,6 +17,20 @@ internal data class FlowExit(val kind: ConnectionRouteKind, val name: String = "
 }
 
 internal val CoreConnection.flowExit get() = FlowExit.of(observedTerminal ?: chain.firstOrNull())
+
+internal const val PROXY_COLOR_COUNT = 4
+
+/** Keep first-seen order, independent of traffic rank, filters and the current theme. */
+internal fun assignProxySlots(known: Map<String, Int>, exits: Iterable<FlowExit>): Map<String, Int> {
+    var updated: MutableMap<String, Int>? = null
+    for (exit in exits) {
+        if (exit.kind != ConnectionRouteKind.PROXY || exit.name in (updated ?: known)) continue
+        val slots = updated ?: known.toMutableMap().also { updated = it }
+        slots[exit.name] = slots.size % PROXY_COLOR_COUNT
+    }
+    return updated ?: known
+}
+
 internal val CoreConnection.trafficBytes get() = if (hasMeasuredCounters)
     saturatedSum(uploadBytes.coerceAtLeast(0), downloadBytes.coerceAtLeast(0)) else 0L
 
@@ -48,7 +62,7 @@ internal data class FlowBand(
 
 internal data class TrafficFlow(
     val apps: List<Int>, val exits: List<FlowExit>, val bands: List<FlowBand>, val peak: Long,
-    val owners: Map<Int, CoreConnection>, val height: Int,
+    val owners: Map<Int, CoreConnection>, val height: Int, val observedExits: List<FlowExit>,
 ) {
     fun filter(selection: FlowSelection?): FlowFilter? {
         if (selection == null || selection.app !in apps && selection.exit !in exits) return null
@@ -76,7 +90,8 @@ internal fun trafficFlow(rows: List<CoreConnection>): TrafficFlow {
         val old = owners[uid]
         if (old == null || compareValues(row.startedAtInstant, old.startedAtInstant) < 0) owners[uid] = row
     }
-    if (peak == 0L) return TrafficFlow(emptyList(), emptyList(), emptyList(), 0, emptyMap(), 0)
+    val observedExits = exitTotals.keys.toList()
+    if (peak == 0L) return TrafficFlow(emptyList(), emptyList(), emptyList(), 0, emptyMap(), 0, observedExits)
     val apps = appTotals.keys.sortedWith(compareByDescending<Int> { appTotals[it] }.thenBy { it })
         .let { if (it.size <= 5) it else it.take(4) + OTHER_APPS }
     val ranked = exitTotals.keys.sortedWith(compareByDescending<FlowExit> { exitTotals[it] }
@@ -111,5 +126,5 @@ internal fun trafficFlow(rows: List<CoreConnection>): TrafficFlow {
             right[exit] = b + width
         }
     }
-    return TrafficFlow(apps, exits, bands, peak, owners.filterKeys { it in apps }, height)
+    return TrafficFlow(apps, exits, bands, peak, owners.filterKeys { it in apps }, height, observedExits)
 }

@@ -119,7 +119,7 @@ private fun mix(first: Color, second: Color, secondWeight: Float): Color {
     )
 }
 
-private fun materialColors(
+internal fun materialColors(
     tokens: PaletteTokens,
     dark: Boolean,
     minimalDark: Boolean,

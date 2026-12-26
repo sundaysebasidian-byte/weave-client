@@ -383,6 +383,8 @@ quality_cases=(
   io.weave.client.ui.LocalNetworkEvidenceUiTest#showsSavedModeApartFromInstalledAndDropsMissingIpcEvidence
   io.weave.client.ui.LocalNetworkEvidenceUiTest#coreVersionIsExplicitAndRetiredOperationsDoNotPublish
   io.weave.client.ui.NetworkRecordsUiTest#histogramScrollsToTheMinuteOfTheSelectedBin
+  io.weave.client.ui.NetworkRecordsUiTest#histogramOffersTimeJumpsOnOneAccessibleNode
+  io.weave.client.ui.NetworkRecordsUiTest#neutralRecordsKeepTheOriginalFailureFiltersAndAccessibleCounts
   io.weave.client.ui.NetworkRecordsUiTest#recordingIsOffUntilStartedAndStopForgetsRows
   io.weave.client.ui.NetworkRecordsUiTest#rtlHistogramHasOldestIntervalOnRight
   io.weave.client.ui.NetworkRecordsUiTest#dnsAndRuleTabsShowTheirRows

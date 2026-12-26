@@ -2,9 +2,16 @@ package io.weave.client.ui
 
 import io.weave.client.core.diagnostics.CoreConnection
 import io.weave.client.core.diagnostics.DiagnosisStep
+import io.weave.client.core.diagnostics.FailureReason
 import io.weave.client.core.diagnostics.LatencyReport
 import io.weave.client.core.diagnostics.LatencySample
+import io.weave.client.core.diagnostics.RecordedQuery
+import io.weave.client.core.diagnostics.RecordedRequest
 import io.weave.client.core.engine.NodeHealthSnapshot
+import io.weave.client.domain.WeavePalette
+import io.weave.client.ui.theme.fixedDarkMode
+import io.weave.client.ui.theme.materialColors
+import io.weave.client.ui.theme.paletteTokens
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -60,6 +67,85 @@ class DiagnosticPlotsTest {
         assertEquals(0f, visualX(1f, true), 0f)
     }
 
+    @Test fun proxySlotsFollowFirstObservationAcrossBothToolsAndResetWithTheSession() {
+        val rows = listOf(socket(1, "DIRECT"), socket(2, "West", 2), socket(3, "REJECT"), socket(4, "East", 500))
+        val flow = trafficFlow(rows)
+        assertEquals("East", flow.exits.first().name)
+        val live = assignProxySlots(emptyMap(), flow.observedExits)
+        assertEquals(mapOf("West" to 0, "East" to 1), live)
+        val records = listOf(null, "", "East", "North", "South", "REJECT-DROP", "West", "Fifth").map(FlowExit::of)
+        val combined = assignProxySlots(live, records)
+        assertEquals(mapOf("West" to 0, "East" to 1, "North" to 2, "South" to 3, "Fifth" to 0), combined)
+        assertEquals(2, live.size)
+        assertSame(combined, assignProxySlots(combined, flow.exits.reversed() + FlowExit.Other))
+        val next = ExitSlots()
+        next.observe(records)
+        assertEquals(0, next.indices["East"])
+        assertEquals(3, next.indices["West"])
+        val many = assignProxySlots(emptyMap(), List(4096) { FlowExit.of("Exit $it") })
+        assertEquals(4096, many.size)
+        assertEquals(3, many["Exit 4095"])
+    }
+
+    @Test fun proxyColorsStayDistinctOnEveryResolvedTheme() {
+        for (systemDark in listOf(false, true)) for (choice in WeavePalette.entries) {
+            val palette = choice.resolve(systemDark)
+            val dark = palette.fixedDarkMode ?: systemDark
+            val scheme = materialColors(paletteTokens(palette, dark), dark, palette.forceDark,
+                palette == WeavePalette.MINIMAL_LIGHT, palette == WeavePalette.MINIMAL_WHITE_GREEN,
+                palette == WeavePalette.MINIMAL_PAPER)
+            val colors = proxyColors(scheme)
+            assertEquals(scheme.primary, colors.first())
+            assertEquals(scheme.tertiary, colors[1])
+            assertEquals(4, colors.size)
+            val swatches = colors + scheme.surface
+            for (i in colors.indices) for (j in i + 1 until swatches.size) {
+                val a = swatches[i]
+                val b = swatches[j]
+                val difference = maxOf(kotlin.math.abs(a.red - b.red), kotlin.math.abs(a.green - b.green),
+                    kotlin.math.abs(a.blue - b.blue))
+                assertTrue("$palette dark=$dark, swatches $i and $j: $difference", difference >= 0.12f)
+            }
+        }
+    }
+
+    @Test fun onlyFailedOrUnansweredRequestsCountAsFailures() {
+        val row = RecordedRequest(1, 1000, 8, 2, "tcp", "test.example.com", 443, 0, "", "Match",
+            listOf("DIRECT"), 10, 10, RecordedRequest.Outcome.CLOSED, null)
+        val rejected = row.copy(outcome = RecordedRequest.Outcome.REJECTED, reason = FailureReason.REJECTED, download = 0)
+        val unanswered = row.copy(download = 0)
+        val failed = row.copy(outcome = RecordedRequest.Outcome.FAILED)
+        val rows = listOf(row, rejected, rejected.copy(reason = FailureReason.CONTROL), unanswered,
+            unanswered.copy(network = "udp"), unanswered.copy(upload = 0), failed)
+        assertEquals(listOf(unanswered, failed), rows.filter { it.failed })
+        assertEquals(2, recordPlot(rows, 24, false, { it.at }, { it.failed }).bins.single()!!.failures)
+    }
+
+    @Test fun dnsEmptyWithoutReasonRemainsFilterableButDoesNotCountAsFailure() {
+        val empty = RecordedQuery(1, 1000, 10, "test.example.com", "AAAA", RecordedQuery.Source.UPSTREAM, "", "udp",
+            emptyList(), RecordedQuery.Outcome.EMPTY, null)
+        val answer = empty.copy(outcome = RecordedQuery.Outcome.ANSWERED, answers = listOf("2001:db8::1"))
+        val missing = empty.copy(reason = FailureReason.NXDOMAIN)
+        val failed = empty.copy(outcome = RecordedQuery.Outcome.FAILED)
+        val rows = listOf(answer, empty, missing, failed)
+        assertEquals(listOf(empty, missing, failed), rows.filter { it.inFailureFilter })
+        assertEquals(listOf(missing, failed), rows.filter { it.failed })
+        val bin = recordPlot(rows.filter { it.inFailureFilter }, 32, true, { it.at }, { it.failed }).bins.single()
+        assertEquals(TimeBin(1000, 0, 3, 2), bin)
+    }
+
+    @Test fun onlyTimedUpstreamQueriesContributeToTheDnsScale() {
+        val query = RecordedQuery(1, 1000, 8, "test.example.com", "A", RecordedQuery.Source.UPSTREAM, "", "udp",
+            listOf("192.0.2.1"), RecordedQuery.Outcome.ANSWERED, null)
+        assertEquals(8L, query.timedMs)
+        assertNull(query.copy(elapsedMs = 0).timedMs)
+        for (source in listOf(RecordedQuery.Source.CACHE, RecordedQuery.Source.FAKE_IP, RecordedQuery.Source.HOSTS)) {
+            val local = query.copy(source = source, elapsedMs = Long.MAX_VALUE)
+            assertNull(local.timedMs)
+            assertTrue(timeline(local.at, local.timedMs, 0, true, 8).dot)
+        }
+    }
+
     @Test fun minuteAndDnsTracksClampDialFadeAcrossMinutesAndMirror() {
         val request = timeline(15_000, 30_000, 15_000, false)
         assertEquals(Timeline(0.25f, 0.5f, 0.75f, false, false), request)
@@ -89,6 +175,32 @@ class DiagnosticPlotsTest {
         assertEquals(chart.bins.reversed(), plot(times, true).bins)
         assertEquals(2, plot(listOf(Long.MAX_VALUE - 1, Long.MAX_VALUE)).bins.first()!!.index)
         assertEquals(2, plot(listOf(Long.MIN_VALUE, Long.MAX_VALUE)).bins.filterNotNull().size)
+    }
+
+    @Test fun histogramTapFindsClosestOccupiedCenterAcrossGapsAndMirrorsTies() {
+        val first = TimeBin(0, 8, 1, 0)
+        val last = TimeBin(Long.MAX_VALUE, 0, 2, 1)
+        val bins = listOf(first, null, null, null, null, last)
+        assertNull(nearestRecordBin(emptyList(), 0.5f))
+        assertNull(nearestRecordBin(listOf(null, null), 0f))
+        assertNull(nearestRecordBin(bins, Float.NaN))
+        assertSame(first, nearestRecordBin(listOf(first), 0.95f))
+        assertSame(first, nearestRecordBin(bins, -1f))
+        assertSame(last, nearestRecordBin(bins, 1.1f))
+        assertSame(first, nearestRecordBin(bins, 0.49f))
+        assertSame(last, nearestRecordBin(bins, 0.5f))
+        for (i in 0..100) {
+            val x = i / 100f
+            assertEquals(nearestRecordBin(bins, x), nearestRecordBin(bins.reversed(), 1f - x))
+        }
+        val times = List(4096) { it.toLong() }
+        for (width in 24..32) {
+            val plot = recordPlot(times, width, false, { it }, { false })
+            assertEquals(width, plot.bins.size)
+            plot.bins.forEachIndexed { i, bin ->
+                assertSame(bin, nearestRecordBin(plot.bins, (i + 0.5f) / width))
+            }
+        }
     }
 
     @Test fun axesAreMonotoneAtExtremesAndDoNotCrowdOrdinarySamples() {

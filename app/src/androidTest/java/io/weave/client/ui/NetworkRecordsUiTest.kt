@@ -2,10 +2,13 @@ package io.weave.client.ui
 
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
@@ -41,6 +44,7 @@ class NetworkRecordsUiTest {
     private class Fixture : NetworkRecordSource {
         var recording = false
         var recentCount = 0
+        var includeNeutral = false
         var rule: ConnectionSeed? = null
         var tested: DiagnosisTarget? = null
         override suspend fun record() = if (!recording) NetworkRecord() else NetworkRecord(
@@ -51,12 +55,18 @@ class NetworkRecordsUiTest {
                     RecordedRequest.Outcome.FAILED, FailureReason.TIMEOUT),
                 RecordedRequest(1, 1_000, 700, 40, "tcp", "fine.fixture", 443, 0, "app.fixture", "Match", listOf("DIRECT"), 10, 20,
                     RecordedRequest.Outcome.CLOSED, null),
-            ) + List(recentCount) { index ->
+            ) + if (includeNeutral) listOf(
+                RecordedRequest(4, 3_000, 0, 0, "tcp", "blocked.example.com", 443, 0, "", "Domain",
+                    listOf("REJECT"), 0, 0, RecordedRequest.Outcome.REJECTED, FailureReason.REJECTED)
+            ) else List(recentCount) { index ->
                 RecordedRequest(10L + index, 120_000L + index, 20, 5, "tcp", "n$index.example.com", 443,
                     0, "", "Match", listOf("DIRECT"), 1, 10, RecordedRequest.Outcome.CLOSED, null)
             },
             queries = listOf(RecordedQuery(3, 1_000, 25, "fine.fixture", "A", RecordedQuery.Source.UPSTREAM, "dns.fixture:853", "DoT",
-                listOf("192.0.2.1"), RecordedQuery.Outcome.ANSWERED, null)),
+                listOf("192.0.2.1"), RecordedQuery.Outcome.ANSWERED, null)) + if (includeNeutral) listOf(
+                RecordedQuery(5, 2_000, 0, "empty.example.com", "AAAA", RecordedQuery.Source.CACHE, "", "",
+                    emptyList(), RecordedQuery.Outcome.EMPTY, null)
+            ) else emptyList(),
         )
         override suspend fun start(): Boolean { recording = true; return true }
         override suspend fun stop(): Boolean { recording = false; return true }
@@ -110,12 +120,45 @@ class NetworkRecordsUiTest {
         assertFalse(source.recording)
     }
 
+    private fun chart() = compose.onNodeWithTag("record-chart").also {
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("record-chart").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test fun neutralRecordsKeepTheOriginalFailureFiltersAndAccessibleCounts() {
+        show(Fixture().apply { recording = true; includeNeutral = true })
+        chart().assertContentDescriptionEquals(context.getString(R.string.plot_records, 3, 1))
+        compose.onNodeWithText(context.getString(R.string.rec_rejected)).assertIsDisplayed()
+        compose.onNodeWithTag("record-failures").performClick()
+        chart().assertContentDescriptionEquals(context.getString(R.string.plot_records, 1, 1))
+        compose.onNodeWithText("blocked.example.com").assertDoesNotExist()
+        compose.onNodeWithText("slow.fixture").assertIsDisplayed()
+        compose.onNodeWithTag("record-tab-dns").performClick()
+        chart().assertContentDescriptionEquals(context.getString(R.string.plot_records, 1, 0))
+        compose.onNodeWithText("empty.example.com").assertIsDisplayed()
+        compose.onNodeWithText("fine.fixture").assertDoesNotExist()
+        compose.onNodeWithTag("record-failures").performClick()
+        chart().assertContentDescriptionEquals(context.getString(R.string.plot_records, 2, 0))
+        compose.onNodeWithText("fine.fixture").assertIsDisplayed()
+    }
+
+    @Test fun histogramOffersTimeJumpsOnOneAccessibleNode() {
+        show(Fixture().apply { recording = true; recentCount = 120 })
+        val node = chart().assertContentDescriptionEquals(context.getString(R.string.plot_records, 122, 1))
+            .fetchSemanticsNode()
+        assertTrue(node.children.isEmpty())
+        val actions = node.config[SemanticsActions.CustomActions]
+        assertEquals(2, actions.size)
+        compose.runOnIdle { assertTrue(actions.first().action()) }
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("minute-0").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("slow.fixture").assertIsDisplayed()
+    }
+
     @Test fun histogramScrollsToTheMinuteOfTheSelectedBin() {
         val source = Fixture().apply { recording = true; recentCount = 120 }
         show(source)
-        compose.waitUntil(5_000) { compose.onAllNodesWithTag("record-bin-0").fetchSemanticsNodes().isNotEmpty() }
+        val histogram = chart()
         compose.onNodeWithTag("minute-0").assertDoesNotExist()
-        compose.onNodeWithTag("record-bin-0").performClick()
+        histogram.performTouchInput { click(Offset(width * 0.2f, center.y)) }
         compose.waitUntil(5_000) { compose.onAllNodesWithTag("minute-0").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("minute-0").assertIsDisplayed()
         compose.onNodeWithText("slow.fixture").assertIsDisplayed()
@@ -124,13 +167,11 @@ class NetworkRecordsUiTest {
 
     @Test fun rtlHistogramHasOldestIntervalOnRight() {
         show(Fixture().apply { recording = true; recentCount = 120 }, direction = LayoutDirection.Rtl)
-        compose.waitUntil(5_000) { compose.onAllNodesWithTag("record-bin-0").fetchSemanticsNodes().isNotEmpty() }
-        val chart = compose.onNodeWithTag("record-chart").fetchSemanticsNode().boundsInRoot
-        val oldest = compose.onNodeWithTag("record-bin-0")
-        val bar = oldest.fetchSemanticsNode().boundsInRoot
-        assertTrue(bar.center.x > chart.center.x && bar.right <= chart.right)
-        oldest.performTouchInput { click() }
+        val histogram = chart()
+        compose.onNodeWithTag("minute-0").assertDoesNotExist()
+        histogram.performTouchInput { click(Offset(width * 0.8f, center.y)) }
         compose.waitUntil(5_000) { compose.onAllNodesWithTag("minute-0").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("minute-0").assertIsDisplayed()
         compose.onNodeWithText("slow.fixture").assertIsDisplayed()
     }
 
