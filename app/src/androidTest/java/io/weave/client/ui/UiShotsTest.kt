@@ -294,7 +294,7 @@ internal object ShotList {
     private class Reports : NodeReportSource {
         override suspend fun report(days: Int, nodes: List<ProxyNode>): NodeReport? = NodeReport(days, days, days, nodes.take(7).mapIndexed { i, node ->
             val cells = List<Double?>(days) { d -> when { i == 5 && d < 3 -> null; i == 3 && d % 3 == 1 -> 0.6; i == 6 && d % 2 == 0 -> 0.2; else -> 1.0 } }
-            NodeReport.Row(node, 6, 60 - i * 6, 60, 48 + i * 40, 6 + i * 3, days, if (i > 4) 2 else 0, 0.95, 60 + i * 30, cells)
+            NodeReport.Row(node, 6, 60L - i * 6, 60L, 48 + i * 40, 6 + i * 3, days, if (i > 4) 2 else 0, 0.95, 60 + i * 30, cells)
         })
         override suspend fun keepMonth() = Unit
         override suspend fun alerts() = true
@@ -391,7 +391,7 @@ internal object ShotList {
         Shot("53-measure-tls", { tap("measure-tls"); onNodeWithTag("measure-target").performTextReplacement("www.example.com"); tap("measure-run") }) { Measure() },
         Shot("54-measure-path", { tap("measure-path"); onNodeWithTag("measure-target").performTextReplacement("www.example.com"); tap("measure-run") }) { Measure() },
         Shot("55-measure-udp", { tap("measure-udp"); tap("measure-run") }) { Measure() },
-        Shot("56-measure-unlock", { tap("measure-unlock") }) { Measure() },
+        Shot("56-measure-unlock", { tap("measure-entries") }) { Measure() },
         Shot("60-privacy") { Privacy() },
         Shot("61-privacy-exit", privacyTab("EXIT")) { Privacy() },
         Shot("62-privacy-sites", privacyTab("SITES")) { Privacy() },
