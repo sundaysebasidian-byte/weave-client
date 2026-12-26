@@ -33,6 +33,8 @@ public sealed partial class MainWindow : Window
     private bool _dataLoaded;
     private bool _initialReadRunning;
     private readonly DomainRuleDraft _domainDraft = new();
+    private readonly UnresolvedChainSelection _unresolvedChain = new();
+    private Preferences? _lastPreferenceView;
     private readonly TaskCompletionSource _dataReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private bool _settingsDirty;
     private bool _connectAccent = true;
@@ -188,6 +190,9 @@ public sealed partial class MainWindow : Window
                 MessageText.Text = L.T("本地配置读取失败，原文件已保留。请在分流页重试读取。");
                 return;
             }
+            // Compare later automatic saves with what was actually displayed after a
+            // successful load, not with the raw file or defaults from before restore.
+            _lastPreferenceView = ReadPreferenceControls();
             _dataLoaded = true;
             SubscriptionsPanel.IsEnabled = NodesPanel.IsEnabled = ReceiveButton.IsEnabled = true;
             DomainRulesBox.IsEnabled = DomainRuleSaveButton.IsEnabled = true;
@@ -695,34 +700,6 @@ public sealed partial class MainWindow : Window
             });
     }
 
-    private async void ExportSubscriptions_Click(object sender, RoutedEventArgs e)
-    {
-        if (_busy) return;
-        var selected = SubscriptionListView.SelectedItems.Cast<SubscriptionRecord>().ToArray();
-        if (selected.Length == 0) { MessageText.Text = L.T("请先勾选要分享的订阅；未勾选的不会导出"); return; }
-        var warning = new ContentDialog { Title = L.F($"导出 {selected.Length} 份订阅？"),
-            Content = L.T("文件包含服务器和连接密码，不加密。请妥善保管，勿上传公开仓库。"),
-            PrimaryButtonText = L.T("继续导出"), CloseButtonText = L.T("取消"), XamlRoot = RootGrid.XamlRoot, RequestedTheme = RootGrid.ActualTheme,
-            DefaultButton = ContentDialogButton.Close };
-        if (await warning.ShowAsync() != ContentDialogResult.Primary) return;
-        await RunActionAsync(async () =>
-        {
-            var path = DesktopFilePicker.SaveZip(WindowNative.GetWindowHandle(this));
-            if (path is null) return;
-            await Task.Run(() =>
-            {
-                using var output = File.Create(path);
-                using var zip = new System.IO.Compression.ZipArchive(output, System.IO.Compression.ZipArchiveMode.Create);
-                for (var i = 0; i < selected.Length; i++)
-                {
-                    using var writer = new StreamWriter(zip.CreateEntry($"subscription-{i + 1}.yaml").Open());
-                    writer.Write(selected[i].ProviderYaml);
-                }
-            });
-            MessageText.Text = L.F($"已导出 {selected.Length} 份订阅。接收方解压后导入 YAML 即可。");
-        });
-    }
-
     private void NodeList_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (SubscriptionNodesList.SelectedItem is NodeRow row) NodeComboBox.SelectedItem = row.Node;
@@ -804,20 +781,32 @@ public sealed partial class MainWindow : Window
     private void StopNodeTest_Click(object sender, RoutedEventArgs e) => CancelProbe(_nodeProbeCancellation);
 
     private string PreferencesPath => Path.Combine(Path.GetDirectoryName(_themePath)!, "preferences.bin");
+    private Preferences ReadPreferenceControls(string? explicitDomainDraft = null)
+    {
+        var chain = _unresolvedChain.ForStorage((ChainSubscription.SelectedItem as SubscriptionRecord)?.Id,
+            (ChainNode.SelectedItem as ProxyNode)?.Id);
+        return new Preferences((SubscriptionComboBox.SelectedItem as SubscriptionRecord)?.Id ?? _missingSubscriptionId,
+            (NodeComboBox.SelectedItem as ProxyNode)?.Id ?? _missingFixedNodeId, RoutingSelector.SelectedIndex, DnsSelector.SelectedIndex,
+            Ipv6Toggle.IsOn, StunToggle.IsOn, CustomDnsBox.Text.Trim(), TunToggle.IsOn, ChinaDirectToggle.IsOn, ChainToggle.IsOn,
+            chain.Subscription, chain.Node, explicitDomainDraft ?? _domainDraft.Committed);
+    }
+
     private bool TrySavePreferences(string? explicitDomainDraft = null)
     {
         // Until the library has been read the selectors are empty; saving now would overwrite the stored choices.
         if (!_dataLoaded) return false;
         try
         {
-            var value = new Preferences((SubscriptionComboBox.SelectedItem as SubscriptionRecord)?.Id ?? _missingSubscriptionId,
-                (NodeComboBox.SelectedItem as ProxyNode)?.Id ?? _missingFixedNodeId, RoutingSelector.SelectedIndex, DnsSelector.SelectedIndex,
-                Ipv6Toggle.IsOn, StunToggle.IsOn, CustomDnsBox.Text.Trim(), TunToggle.IsOn, ChinaDirectToggle.IsOn, ChainToggle.IsOn,
-                (ChainSubscription.SelectedItem as SubscriptionRecord)?.Id, (ChainNode.SelectedItem as ProxyNode)?.Id, explicitDomainDraft ?? _domainDraft.Committed);
+            var value = ReadPreferenceControls(explicitDomainDraft);
+            // Merely opening/closing the app is not an edit. In particular, don't
+            // replace a newer file with a snapshot when nothing in this UI changed.
+            // An explicit Save must still report a real filesystem failure.
+            if (explicitDomainDraft is null && value == _lastPreferenceView) return true;
             Directory.CreateDirectory(Path.GetDirectoryName(PreferencesPath)!);
             var data = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(value);
             try { AtomicFile.WriteAllBytes(PreferencesPath, new WindowsDpapiProtector().Protect(data)); }
             finally { System.Security.Cryptography.CryptographicOperations.ZeroMemory(data); }
+            _lastPreferenceView = value;
             return true;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
@@ -843,6 +832,8 @@ public sealed partial class MainWindow : Window
             TunToggle.IsOn = value.Tun; ChinaDirectToggle.IsOn = value.ChinaDirect; ChainToggle.IsOn = value.Chain;
             ChainSubscription.SelectedItem = _model.Subscriptions.FirstOrDefault(item => item.Id == value.ChainSubscriptionId);
             ChainNode.SelectedItem = (ChainSubscription.SelectedItem as SubscriptionRecord)?.Nodes.FirstOrDefault(node => node.Id == value.ChainNodeId);
+            _unresolvedChain.Restore(value.ChainSubscriptionId, value.ChainNodeId,
+                (ChainSubscription.SelectedItem as SubscriptionRecord)?.Id, (ChainNode.SelectedItem as ProxyNode)?.Id);
             _domainDraft.Restore(value.DomainRules);
             DomainRulesBox.Text = _domainDraft.Committed;
             return true;
@@ -867,7 +858,7 @@ public sealed partial class MainWindow : Window
         _minSize?.Dispose();
         _lifetime.Cancel();
         StopSampling();
-        try { await Task.WhenAll(StopShareAsync(), _model.DisposeAsync().AsTask()); }
+        try { await Task.WhenAll(StopShareAsync(), _model.DisposeAsync().AsTask(), _subscriptionExport ?? Task.CompletedTask); }
         catch (Exception) { /* Encrypted system-proxy recovery record remains for the next launch. */ }
         finally
         {
@@ -880,10 +871,17 @@ public sealed partial class MainWindow : Window
     private void ChainSubscription_Changed(object sender, SelectionChangedEventArgs e)
     {
         if (!_initialized) return;
+        if (_dataLoaded) _unresolvedChain.SelectSubscription((ChainSubscription.SelectedItem as SubscriptionRecord)?.Id);
         ChainNode.ItemsSource = (ChainSubscription.SelectedItem as SubscriptionRecord)?.Nodes;
         ChainNode.SelectedIndex = -1;
         MarkSettingsDirty();
     }
+    private void ChainNode_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (_dataLoaded) _unresolvedChain.SelectNode((ChainNode.SelectedItem as ProxyNode)?.Id);
+        MarkSettingsDirty();
+    }
+
     private void ValidateRules_Click(object sender, RoutedEventArgs e)
     {
         if (!_dataLoaded)
