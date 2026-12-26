@@ -435,7 +435,13 @@
                                 <Button x:Name="RetryInitialReadButton" Content="{Binding RetryRead, Source={StaticResource UiText}}" Click="RetryInitialRead_Click"/>
                             </StackPanel>
                             <local:ResponsiveGrid ColumnSpacing="16" RowSpacing="16" MinColumnWidth="240">
-                                <TextBox x:Name="ProcessNameBox" Header="{Binding ProcessName, Source={StaticResource UiText}}" PlaceholderText="chrome.exe" KeyDown="ProcessNameBox_KeyDown"/>
+                                <Grid ColumnSpacing="8">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                    <TextBox x:Name="ProcessNameBox" Header="{Binding ProcessName, Source={StaticResource UiText}}" PlaceholderText="chrome.exe" KeyDown="ProcessNameBox_KeyDown"/>
+                                    <Button x:Name="ChooseExecutableButton" Grid.Column="1" IsEnabled="False" VerticalAlignment="Bottom" Style="{StaticResource SmallPillButton}" MinHeight="32" Click="ChooseExecutable_Click" AutomationProperties.Name="{Binding ChooseExecutable, Source={StaticResource UiText}}" ToolTipService.ToolTip="{Binding ChooseExecutable, Source={StaticResource UiText}}">
+                                        <TextBlock Style="{StaticResource ButtonLabel}" Text="{Binding ChooseExecutable, Source={StaticResource UiText}}"/>
+                                    </Button>
+                                </Grid>
                                 <ComboBox x:Name="RouteTargetModeComboBox" Header="{Binding ExitType, Source={StaticResource UiText}}" SelectionChanged="RouteTargetModeComboBox_SelectionChanged"/>
                             </local:ResponsiveGrid>
                             <local:ResponsiveGrid ColumnSpacing="16" RowSpacing="16" MinColumnWidth="240">

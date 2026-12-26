@@ -197,7 +197,7 @@ public sealed partial class MainWindow : Window
             SubscriptionsPanel.IsEnabled = NodesPanel.IsEnabled = ReceiveButton.IsEnabled = true;
             DomainRulesBox.IsEnabled = DomainRuleSaveButton.IsEnabled = true;
             RouteReadWarning.Visibility = Visibility.Collapsed;
-            RouteSaveButton.IsEnabled = true;
+            RouteSaveButton.IsEnabled = ChooseExecutableButton.IsEnabled = true;
             ConnectButton.IsEnabled = !_busy;
             RefreshHealthRings();
             UpdateEmptyStates();

@@ -577,5 +577,11 @@
   "正在保存订阅，请稍候。": "Saving subscriptions. Please wait.",
   "已添加 {0} 份订阅，跳过 {1} 份。列表未完整刷新，请退出并重新打开 Weave。": "Added {0} subscriptions; skipped {1}. The library did not fully refresh. Exit Weave and reopen it.",
   "已添加 {0} 份订阅，跳过 {1} 份。部分显示信息未刷新，订阅已保存，无需重复导入。": "Added {0} subscriptions; skipped {1}. Some display details did not refresh. Subscriptions are saved; do not import them again.",
-  "未能完成订阅导入，请检查本地订阅文件是否可读写，然后重试。": "Could not complete the import. Check access to the local subscription library and try again."
+  "未能完成订阅导入，请检查本地订阅文件是否可读写，然后重试。": "Could not complete the import. Check access to the local subscription library and try again.",
+  "选择程序": "Choose .exe",
+  "Windows 程序\u0000*.exe\u0000\u0000": "Windows executables\u0000*.exe\u0000\u0000",
+  "请选择有效的 .exe 程序文件名，不含逗号或控制字符。": "Choose a valid .exe filename without commas or control characters.",
+  "该程序名已有分流规则，草稿未改动。请先核对已保存的规则。": "A rule already exists for this executable name. The draft is unchanged. Review the saved rule first.",
+  "已有未保存的进程名。只替换进程名，当前出口和其他设置不变。": "Replace the unsaved process name only? The current outbound and other settings stay unchanged.",
+  "已填入程序名。同名 .exe 共享该规则；选择出口并保存后，重新连接生效。": "Process name filled in. All .exe processes with this filename share the rule. Choose an outbound, save, then reconnect to apply."
 }

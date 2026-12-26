@@ -59,6 +59,7 @@ public sealed partial class MainWindow
         LibraryReopenBar.IsOpen = true;
         ApplyBar.IsOpen = false;
         ImportPanel.IsEnabled = RoutesPanel.IsEnabled = SubscriptionsPanel.IsEnabled = NodesPanel.IsEnabled = false;
+        ChooseExecutableButton.IsEnabled = RouteSaveButton.IsEnabled = false;
         ReceiveButton.IsEnabled = ConfirmTransferButton.IsEnabled = DomainRulesBox.IsEnabled = DomainRuleSaveButton.IsEnabled = false;
         SubscriptionComboBox.IsEnabled = NodeComboBox.IsEnabled = QuickNodes.IsEnabled = QuickTestButton.IsEnabled = AutomaticNodeButton.IsEnabled = false;
         ChainToggle.IsEnabled = ChainSubscription.IsEnabled = ChainNode.IsEnabled = false;
