@@ -73,6 +73,8 @@ public sealed partial class MainWindow
     {
         var english = L.Language == "en";
         if (direct) return new(L.T("直连"), "DIRECT", "", null);
+        if (_missingFixedNodeId is not null && node is null)
+            return new(L.T("固定节点不可用"), L.T("请选择固定节点或自动选择"), "", null);
         if (empty) return new(L.T("尚未连接"), L.T("请先导入订阅"), "", null);
         if (node is not null)
         {
@@ -483,14 +485,16 @@ public sealed partial class MainWindow
         try
         {
             var current = NodeComboBox.SelectedItem as ProxyNode;
-            QuickNodes.SelectedItem = rows.FirstOrDefault(row => current is null ? row.IsAuto : ReferenceEquals(row.Node, current));
+            QuickNodes.SelectedItem = rows.FirstOrDefault(row => current is null
+                ? _missingFixedNodeId is null && row.IsAuto
+                : ReferenceEquals(row.Node, current));
         }
         finally { _syncingQuick = previous; }
     }
 
     private void QuickNodes_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (_syncingQuick || QuickNodes.SelectedItem is not NodeRow row) return;
+        if (_syncingQuick || _replacingChoices is not null || QuickNodes.SelectedItem is not NodeRow row) return;
         _missingFixedNodeId = null;
         NodeComboBox.PlaceholderText = L.T("自动选择 · 最低延迟");
         var target = row.IsAuto ? null : row.Node;

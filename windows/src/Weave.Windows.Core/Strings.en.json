@@ -597,5 +597,9 @@
   "未知协议": "Unknown protocol",
   "按连接协议筛选": "Filter by connection protocol",
   "正在准备分享…": "Preparing share…",
-  "正在停止分享…": "Stopping share…"
+  "正在停止分享…": "Stopping share…",
+  "固定节点不可用": "Node missing",
+  "请选择固定节点或自动选择": "Pick a node or Auto",
+  "入口订阅不可用，请重新选择": "Entry provider missing",
+  "入口节点不可用，请重新选择": "Entry node missing"
 }

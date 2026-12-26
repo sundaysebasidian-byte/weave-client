@@ -40,15 +40,7 @@ public sealed partial class MainWindow
             };
             return await dialog.ShowAsync() == ContentDialogResult.Primary;
         });
-        if (changed == ProfileRefreshResult.Updated && selected?.Id == record.Id)
-        {
-            var updated = _model.Subscriptions.First(item => item.Id == record.Id);
-            SubscriptionComboBox.SelectedItem = updated;
-            NodeComboBox.SelectedItem = updated.Nodes.FirstOrDefault(node => node.Id == nodeId);
-            _missingFixedNodeId = nodeId is not null && NodeComboBox.SelectedItem is null ? nodeId : null;
-            NodeComboBox.PlaceholderText = L.T(_missingFixedNodeId is null ? "自动选择 · 最低延迟" : "原固定节点已移除，请重新选择；不会自动切换出口");
-            ShowNodes(updated.Nodes);
-        }
+
         return changed;
     }
 
@@ -64,24 +56,19 @@ public sealed partial class MainWindow
         };
         if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
         await RunActionAsync(async () => {
-            var wasSelected = (SubscriptionComboBox.SelectedItem as SubscriptionRecord)?.Id == before.Id;
-            var desiredId = (NodeComboBox.SelectedItem as ProxyNode)?.Id ?? _missingFixedNodeId;
-            var restored = await _model.UndoSubscriptionAsync(before, _lifetime.Token);
-            if (wasSelected)
-            {
-                SubscriptionComboBox.SelectedItem = restored;
-                NodeComboBox.SelectedItem = restored.Nodes.FirstOrDefault(n => n.Id == desiredId);
-                _missingFixedNodeId = desiredId is not null && NodeComboBox.SelectedItem is null ? desiredId : null;
-                NodeComboBox.PlaceholderText = L.T(_missingFixedNodeId is null ? "自动选择 · 最低延迟" : "原固定节点已移除，请重新选择；不会自动切换出口");
-                ShowNodes(restored.Nodes);
-            }
+            await _model.UndoSubscriptionAsync(before, _lifetime.Token);
             MessageText.Text = L.T("已恢复上次更新前的订阅");
         });
     }
 
     private void DefaultNode_Changed(object sender, SelectionChangedEventArgs e)
     {
-        if (NodeComboBox.SelectedItem is ProxyNode) _missingFixedNodeId = null;
+        if (_replacingChoices is not null) return;
+        if (NodeComboBox.SelectedItem is ProxyNode)
+        {
+            _missingFixedNodeId = null;
+            NodeComboBox.PlaceholderText = L.T("自动选择 · 最低延迟");
+        }
         SyncQuickSelection();
         UpdateDashboard();
         MarkSettingsDirty();
