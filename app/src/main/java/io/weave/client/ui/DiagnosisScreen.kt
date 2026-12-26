@@ -195,7 +195,8 @@ internal fun StepRow(label: String, value: String, tone: WeaveStatusTone) {
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top,
     ) {
         Text(label, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(0.38f), translate = false)
-        Text(value, fontSize = 13.sp, lineHeight = 19.sp, modifier = Modifier.weight(0.62f), translate = false,
+        Text(value, fontSize = 14.sp, lineHeight = 20.sp, modifier = Modifier.weight(0.62f), translate = false,
+            textAlign = androidx.compose.ui.text.style.TextAlign.End,
             style = MaterialTheme.typography.bodyMedium.merge(TabularNumbers),
             color = if (tone == WeaveStatusTone.NEUTRAL) MaterialTheme.colorScheme.onSurfaceVariant else weaveToneColor(tone))
     }

@@ -35,6 +35,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
@@ -246,7 +248,7 @@ internal fun NetworkPrivacyCenterDialog(
                 androidx.compose.foundation.lazy.LazyRow(
                     state = tabsState,
                     modifier = Modifier.testTag("diagnostic-tabs"),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     items(DiagnosticSection.entries, key = { it.name }) { tab ->
                         FilterChip(
@@ -267,8 +269,8 @@ internal fun NetworkPrivacyCenterDialog(
                 LazyColumn(
                     state = key(section) { androidx.compose.foundation.lazy.rememberLazyListState() },
                     modifier = Modifier.weight(1f).testTag("network-privacy-list"),
-                    contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(WeaveUiTokens.listGap),
                 ) {
                     if (section == DiagnosticSection.HISTORY) item { LinkHistoryPanel() }
                     if (section == DiagnosticSection.OVERVIEW) item {
@@ -288,7 +290,7 @@ internal fun NetworkPrivacyCenterDialog(
                         )
                     }
                     if (section == DiagnosticSection.OVERVIEW) item {
-                        TextButton(onClick = {
+                        WeaveLinkCard(l(if (summaryCopied) "已复制脱敏摘要" else "预览脱敏摘要"), {
                             summaryPreview = DiagnosticSafeSummary.build(
                                 BuildConfig.VERSION_NAME,
                                 report,
@@ -302,13 +304,11 @@ internal fun NetworkPrivacyCenterDialog(
                                 leaks = leaks.report,
                                 webrtcVerdict = webRtc.verdict.name.takeIf { browserResult != null || browserError != null },
                             )
-                        }, enabled = !running, modifier = Modifier.fillMaxWidth()) {
-                            Text(l(if (summaryCopied) "已复制脱敏摘要" else "预览脱敏摘要"))
-                        }
+                        }, icon = WeaveIcons.Document, enabled = !running)
                     }
                     if (section == DiagnosticSection.BROWSER && !running && browserResult != null) {
                         item {
-                            TextButton(
+                            Button(
                                 onClick = onRunBrowserCheck,
                                 enabled = browserCheckEnabled,
                                 modifier = Modifier.fillMaxWidth(),
@@ -371,8 +371,8 @@ internal fun NetworkPrivacyCenterDialog(
                                 sectionOnly = onRunLeakCheck != null,
                             )
                         }
-                        item { DiagnosticsSectionTitle(stringResource(R.string.leak_config), WeaveIcons.Lock) }
-                        item { AndroidLinkEvidenceRow(report.generatedAtEpochMillis, ipQualityState.report?.generatedAtEpochMillis) }
+                        item { DiagnosticsSectionTitle(stringResource(R.string.leak_config)) }
+                        item { WeaveToolSection { AndroidLinkEvidenceRow(report.generatedAtEpochMillis, ipQualityState.report?.generatedAtEpochMillis) } }
                         items(
                             // A measured result says more than the setting behind it.
                             items = if (leaks.report == null || leaks.stale) report.observations
@@ -395,12 +395,11 @@ internal fun NetworkPrivacyCenterDialog(
                             }
                         }
                         item {
-                            TextButton(onClick = onOpenVpnSettings, modifier = Modifier.fillMaxWidth()) {
-                                Text(
-                                    if (systemAlwaysOn == true) stringResource(R.string.diag_system_always_on) +
-                                        " · " + l("系统 VPN 设置") else l("系统 VPN 设置"),
-                                )
-                            }
+                            WeaveLinkCard(
+                                if (systemAlwaysOn == true) stringResource(R.string.diag_system_always_on) +
+                                    " · " + l("系统 VPN 设置") else l("系统 VPN 设置"),
+                                onOpenVpnSettings, icon = WeaveIcons.Gear,
+                            )
                         }
                     }
                     if (section == DiagnosticSection.EXIT) {
@@ -478,7 +477,7 @@ internal fun NetworkPrivacyCenterDialog(
                         }
                         item {
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                TextButton(onClick = onDownloadProbe, enabled = !running && (downloadLimit ?: 0) > 0, modifier = Modifier.fillMaxWidth()) {
+                                OutlinedButton(onClick = onDownloadProbe, enabled = !running && (downloadLimit ?: 0) > 0, modifier = Modifier.fillMaxWidth()) {
                                     val caption = when (downloadLimit) {
                                         null -> stringResource(R.string.net_loading)
                                         -1 -> stringResource(R.string.net_error)
@@ -635,11 +634,11 @@ internal fun NetworkPrivacyCenterDialog(
                                 dns.running -> DiagnosticProgress(l("检测中…"))
                                 dns.failure == PrivacyDnsFailure.NO_TUNNEL -> Text(l("网络尚未就绪，请连接并等待恢复后重试"))
                                 dns.failure == PrivacyDnsFailure.QUERY_FAILED -> Text(l("请求失败"))
-                                dns.path != null -> DnsPathReading(dns.path)
+                                dns.path != null -> WeaveToolSection { DnsPathReading(dns.path) }
                                 else -> Text(l("尚未检测"))
                             }
                             if (dns.running && dns.path != null) {
-                                DnsPathReading(dns.path)
+                                WeaveToolSection { DnsPathReading(dns.path) }
                             }
                             DiagnosticSectionRunButton(
                                 hasResult = dns.path != null || dns.failure != null,
@@ -655,13 +654,9 @@ internal fun NetworkPrivacyCenterDialog(
                     }
                     if (section == DiagnosticSection.OVERVIEW) item {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            TextButton(onClick = { showScope = !showScope }, modifier = Modifier.fillMaxWidth()) {
-                                Icon(WeaveIcons.Info, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(stringResource(R.string.privacy_about_check), translate = false)
-                            }
+                            WeaveLinkCard(stringResource(R.string.privacy_about_check), { showScope = !showScope }, icon = WeaveIcons.Info)
                             if (showScope) {
-                                Text(stringResource(R.string.net_active_disclosure),
+                                Text(stringResource(R.string.net_active_disclosure), Modifier.padding(horizontal = 4.dp),
                                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
@@ -821,16 +816,10 @@ private fun DiagnosticSectionRunButton(
     } else {
         resolveAppOwnedCopy(if (hasResult) "重新检测" else "运行完整检测", language, staged = null, released = packaged)
     }
-    if (hasResult) {
-        TextButton(onClick = onRun, enabled = !running, modifier = Modifier.fillMaxWidth()) {
-            Text(label, translate = false)
-        }
-    } else {
-        Button(onClick = onRun, enabled = !running, modifier = Modifier.fillMaxWidth()) {
-            Icon(WeaveIcons.Pulse, contentDescription = null)
-            Spacer(Modifier.width(8.dp))
-            Text(label, translate = false)
-        }
+    Button(onClick = onRun, enabled = !running, modifier = Modifier.padding(vertical = 4.dp).fillMaxWidth()) {
+        Icon(WeaveIcons.Pulse, contentDescription = null, modifier = Modifier.size(WeaveUiTokens.iconSize))
+        Spacer(Modifier.width(8.dp))
+        Text(label, translate = false)
     }
 }
 
@@ -839,27 +828,16 @@ private fun ExternalPrivacyLinks(
     links: List<Pair<String, String>>,
     onOpen: (String) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        DiagnosticsSectionTitle(stringResource(R.string.privacy_external_title), WeaveIcons.Branches)
-        links.forEach { (label, url) ->
-            TextButton(onClick = { onOpen(url) }, modifier = Modifier.fillMaxWidth()) {
-                Text(label, modifier = Modifier.weight(1f), translate = false)
-                Icon(WeaveIcons.Next, modifier = Modifier.mirrorInRtl(), contentDescription = null)
-            }
-        }
+    Column(verticalArrangement = Arrangement.spacedBy(WeaveUiTokens.listGap)) {
+        DiagnosticsSectionTitle(stringResource(R.string.privacy_external_title))
+        links.forEach { (label, url) -> WeaveLinkCard(label, { onOpen(url) }) }
     }
 }
 
 @Composable
-private fun DiagnosticsSectionTitle(title: String, icon: androidx.compose.ui.graphics.vector.ImageVector) {
-    Row(
-        modifier = Modifier.padding(top = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(7.dp))
-        Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-    }
+private fun DiagnosticsSectionTitle(title: String) {
+    Text(title, style = io.weave.client.ui.theme.WeaveSectionTitle, translate = false,
+        modifier = Modifier.padding(start = 4.dp, top = 12.dp, bottom = 2.dp).semantics { heading() })
 }
 
 @Composable
@@ -873,6 +851,13 @@ private fun DiagnosticProgress(label: String) {
 private val MEASURED_SETTINGS = setOf("dns-leak-guard", "ipv6", "webrtc")
 
 @Composable
+private fun EvidenceCard(content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    LiquidGlassPanel(Modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = WeaveUiTokens.rowHorizontal, vertical = 10.dp), content = content)
+    }
+}
+
+@Composable
 private fun LeakResultRow(result: LeakResult) {
     val scheme = MaterialTheme.colorScheme
     val language = LocalWeaveLanguage.current
@@ -884,10 +869,10 @@ private fun LeakResultRow(result: LeakResult) {
         LeakVerdict.NOTICE -> Triple(WeaveIcons.Alert, scheme.tertiary, l("注意"))
         LeakVerdict.UNKNOWN -> Triple(WeaveIcons.Info, scheme.tertiary, l("未知"))
     }
-    Column {
-        WeaveEvidenceRow(icon, color, label, stringResource(leakTitle(result.finding)), stringResource(leakText(result.finding)), titleSize = 13.sp)
+    EvidenceCard {
+        WeaveEvidenceRow(icon, color, label, stringResource(leakTitle(result.finding)), stringResource(leakText(result.finding)))
         if (result.evidence.isNotEmpty()) Text(
-            result.evidence, Modifier.padding(start = 27.dp), color = scheme.onSurfaceVariant,
+            result.evidence, Modifier.padding(start = 32.dp), color = scheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodySmall.merge(TabularNumbers), translate = false,
         )
     }
@@ -936,45 +921,24 @@ private fun NetworkObservationRow(observation: PrivacyObservation) {
         ObservatoryState.UNKNOWN -> Triple(WeaveIcons.Info, MaterialTheme.colorScheme.tertiary, "未知")
         ObservatoryState.NOT_TESTED -> Triple(WeaveIcons.Info, MaterialTheme.colorScheme.onSurfaceVariant, "未测试")
     }
-    WeaveEvidenceRow(
-        icon = icon,
-        color = color,
-        stateLabel = label,
-        title = observation.title,
-        detail = observation.detail,
-        titleSize = 12.sp,
-    )
+    EvidenceCard { WeaveEvidenceRow(icon, color, label, observation.title, observation.detail) }
 }
 
 @Composable
 private fun NetworkIpIdentityCard(report: IpQualityReport) {
     val language = LocalWeaveLanguage.current
     val metadata = report.metadata
-    LiquidGlassPanel(
-        modifier = Modifier.fillMaxWidth(),
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(WeaveUiTokens.radiusMedium),
-    ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(5.dp),
-        ) {
-            Text(
-                "${metadata?.country ?: localizeWeaveText("未知地区", language)}${metadata?.region?.let { " · $it" } ?: ""}${metadata?.city?.let { " · $it" } ?: ""}",
-                fontWeight = FontWeight.Bold,
-            )
-            Text("IPv4  ${report.ipv4 ?: "—"}", fontSize = 12.sp, translate = false)
-            Text("IPv6  ${report.ipv6 ?: "—"}", fontSize = 12.sp, translate = false)
-            Text(
-                "ASN  ${metadata?.asn ?: "—"} · ${metadata?.organization ?: metadata?.isp ?: localizeWeaveText("未知运营商", language)}",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodySmall,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                translate = false,
-            )
-            metadata?.edgeLocation?.let {
-                Text("${localizeWeaveText("边缘节点  $it", language)}", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-            }
+    WeaveToolSection {
+        Text(
+            "${metadata?.country ?: localizeWeaveText("未知地区", language)}${metadata?.region?.let { " · $it" } ?: ""}${metadata?.city?.let { " · $it" } ?: ""}",
+            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, translate = false,
+        )
+        WeaveFact("IPv4", report.ipv4 ?: "—")
+        WeaveFact("IPv6", report.ipv6 ?: "—")
+        WeaveFact("ASN", "${metadata?.asn ?: "—"} · ${metadata?.organization ?: metadata?.isp ?: localizeWeaveText("未知运营商", language)}")
+        metadata?.edgeLocation?.let {
+            // The sentence keeps its two parts apart by a double space in every language.
+            WeaveFact(localizeWeaveText("边缘节点  $it", language).substringBefore("  "), it)
         }
     }
 }
@@ -982,12 +946,7 @@ private fun NetworkIpIdentityCard(report: IpQualityReport) {
 @Composable
 private fun NetworkLatencySummary(report: IpQualityReport) {
     val language = LocalWeaveLanguage.current
-    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        Text(
-            localizeWeaveText("HTTPS 延迟", language),
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 13.sp,
-        )
+    WeaveToolSection(title = localizeWeaveText("HTTPS 延迟", language), translateTitle = false) {
         val latencyScale = remember(report.latency) {
             report.latency.asSequence()
                 .filter { it.successfulSamples > 0 }
@@ -1004,7 +963,7 @@ private fun NetworkLatencySummary(report: IpQualityReport) {
                 staged = LocalStagedWeaveLocale.current,
                 released = LocalReleasedAppCopy.current,
             ),
-            fontSize = 12.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, translate = false,
         )
     }
 }
@@ -1013,32 +972,32 @@ private fun NetworkLatencySummary(report: IpQualityReport) {
 private fun NetworkLatencyRow(latency: IpQualityLatency, scaleMillis: Int?) {
     val language = LocalWeaveLanguage.current
     val color = weaveToneColor(latency.latencyMs?.let { latencyTone(it.toLong()) } ?: WeaveStatusTone.CRITICAL)
-    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(latency.provider, modifier = Modifier.weight(1f), fontSize = 12.sp, translate = false)
-        Text(
-            latency.latencyMs?.let { "P50 $it ms" } ?: localizeWeaveText("失败", language),
-            color = color,
-            style = MaterialTheme.typography.bodySmall,
-            translate = false,
-        )
+    val quiet = MaterialTheme.colorScheme.onSurfaceVariant
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(latency.provider, Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.Medium, translate = false)
+            Text(
+                latency.latencyMs?.let { "P50 $it ms" } ?: localizeWeaveText("失败", language), color = color,
+                style = MaterialTheme.typography.titleMedium.merge(TabularNumbers), translate = false,
+            )
+        }
+        observedLatencyFraction(latency.latencyMs, latency.successfulSamples, scaleMillis)?.let {
+            DiagnosticMeasureBar(it, color = color)
+        }
+        androidx.compose.foundation.layout.FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(
+                "P95 ${latency.p95Ms?.let { "$it ms" } ?: "—"} · ${localizeWeaveText("抖动", language)} ${latency.jitterMs?.let { leftToRight("$it ms") } ?: "—"}",
+                Modifier.padding(end = 12.dp), color = quiet, style = MaterialTheme.typography.bodySmall.merge(TabularNumbers), translate = false,
+            )
+            Text(
+                probeResultText(
+                    latency.attemptedSamples, latency.successfulSamples, language,
+                    staged = LocalStagedWeaveLocale.current, released = LocalReleasedAppCopy.current,
+                ),
+                color = quiet, style = MaterialTheme.typography.bodySmall, translate = false,
+            )
+        }
     }
-    observedLatencyFraction(latency.latencyMs, latency.successfulSamples, scaleMillis)?.let {
-        DiagnosticMeasureBar(it, color = color)
-    }
-    Text(
-        "P95 ${latency.p95Ms?.let { "$it ms" } ?: "—"} · ${localizeWeaveText("抖动", language)} ${latency.jitterMs?.let { leftToRight("$it ms") } ?: "—"}",
-        color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, translate = false,
-    )
-    Text(
-        probeResultText(
-            latency.attemptedSamples,
-            latency.successfulSamples,
-            language,
-            staged = LocalStagedWeaveLocale.current,
-            released = LocalReleasedAppCopy.current,
-        ),
-        color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
-    )
 }
 
 @Composable
@@ -1049,14 +1008,7 @@ private fun NetworkIpCheckRow(check: IpQualityCheck) {
         IpQualityState.UNKNOWN -> Triple(WeaveIcons.Info, MaterialTheme.colorScheme.tertiary, "未知")
         IpQualityState.NOT_TESTED -> Triple(WeaveIcons.Info, MaterialTheme.colorScheme.onSurfaceVariant, "未测试")
     }
-    WeaveEvidenceRow(
-        icon = icon,
-        color = color,
-        stateLabel = label,
-        title = check.title,
-        detail = check.detail,
-        titleSize = 12.sp,
-    )
+    EvidenceCard { WeaveEvidenceRow(icon, color, label, check.title, check.detail) }
 }
 
 @Composable
@@ -1079,8 +1031,8 @@ private fun CommonEndpointRow(result: CommonEndpointResult?, endpoint: io.weave.
         else -> Triple(WeaveIcons.Info, MaterialTheme.colorScheme.tertiary, "未知")
     }
     LiquidGlassPanel(modifier = Modifier.fillMaxWidth(),
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(WeaveUiTokens.radiusMedium), elevation = 0.dp) {
-    Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(WeaveUiTokens.radiusLarge), elevation = 0.dp) {
+    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -1088,15 +1040,12 @@ private fun CommonEndpointRow(result: CommonEndpointResult?, endpoint: io.weave.
         Icon(icon, contentDescription = localizeWeaveText(label, language), tint = color, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(8.dp))
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Text(endpoint.label, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, translate = false)
+            Text(endpoint.label, fontWeight = FontWeight.Medium, fontSize = 15.sp, lineHeight = 21.sp, translate = false)
             Text(result?.region?.let { "${endpoint.host} · $it" } ?: endpoint.host, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall, translate = false)
         }
-        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Surface(color = color.copy(alpha = 0.08f), shape = androidx.compose.foundation.shape.RoundedCornerShape(6.dp)) {
-                Text(localizeWeaveText(label, language), color = color, style = MaterialTheme.typography.labelMedium,
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp), translate = false)
-            }
+        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            WeaveStateTag(localizeWeaveText(label, language), color, translate = false)
             Text(
                 buildString {
                     result?.latencyMs?.let { append(leftToRight("$it ms")) }
@@ -1132,8 +1081,7 @@ private fun CommonEndpointRow(result: CommonEndpointResult?, endpoint: io.weave.
 @Composable
 private fun BrowserCandidatesSummary(result: BrowserPrivacyResult, language: io.weave.client.domain.WeaveLanguage) {
     val l: (String) -> String = { localizeWeaveText(it, language) }
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(l("WebRTC 候选"), style = MaterialTheme.typography.titleSmall)
+    WeaveToolSection(title = l("WebRTC 候选"), translateTitle = false) {
         when {
             !result.webrtcSupported -> Text(l("当前 WebView 不支持 RTCPeerConnection，结果未知。"), fontSize = 12.sp)
             result.candidates.isEmpty() -> Text(

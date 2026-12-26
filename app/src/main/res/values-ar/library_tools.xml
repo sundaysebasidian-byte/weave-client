@@ -48,5 +48,5 @@
     <string name="library_another">اختر يومًا آخر له بيانات</string>
     <string name="library_peak">الذروة · %1$s · %2$s</string>
     <string name="library_left">المتبقي</string>
-    <string name="library_total">الإجمالي</string>
+    <string name="library_quota">الإجمالي</string>
 </resources>

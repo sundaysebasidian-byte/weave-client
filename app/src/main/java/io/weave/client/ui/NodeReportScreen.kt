@@ -157,7 +157,7 @@ internal fun NodeReportScreen(source: NodeReportSource, nodes: List<ProxyNode>, 
             }
             val rows = if (!loading && !failed) report?.rows.orEmpty() else emptyList()
             itemsIndexed(rows, key = { _, row -> "${row.node.subscriptionId}:${row.node.id}" }) { index, row ->
-                ReportRow(row, index == 0, index == rows.lastIndex, rateWidth) { selected = row }
+                ReportRow(row, index == 0, rateWidth) { selected = row }
             }
             item("alerts") {
                 Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -204,22 +204,20 @@ private fun reportRateWidth(): Dp {
 }
 
 @Composable
-private fun ReportRow(row: NodeReport.Row, first: Boolean, last: Boolean, rateWidth: Dp, open: () -> Unit) {
+private fun ReportRow(row: NodeReport.Row, first: Boolean, rateWidth: Dp, open: () -> Unit) {
     val gap = stringResource(R.string.plot_gap)
     val summary = stringResource(R.string.plot_days, row.dailyRates.size,
         row.dailyRates.joinToString(", ") { it?.let(::percent) ?: gap })
     val rate = if (row.enough) percent(row.rate) else stringResource(R.string.rpt_few)
     val median = row.median?.let { stringResource(R.string.rpt_median, it.toString()) }
     val description = listOfNotNull(row.node.displayName, median, rate, summary).joinToString(", ")
-    val top = if (first) WeaveUiTokens.radiusLarge else 0.dp
-    val bottom = if (last) WeaveUiTokens.radiusLarge else 0.dp
     LiquidGlassPanel(
-        shape = RoundedCornerShape(top, top, bottom, bottom), elevation = 0.dp,
-        modifier = Modifier.fillMaxWidth().padding(top = if (first) 10.dp else 0.dp)
+        shape = RoundedCornerShape(WeaveUiTokens.radiusLarge), elevation = 0.dp,
+        modifier = Modifier.padding(top = if (first) 12.dp else WeaveUiTokens.listGap).fillMaxWidth()
             .testTag("report-node-${row.node.id}").clickable(onClick = open)
             .semantics(mergeDescendants = true) { contentDescription = description },
     ) {
-        BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)) {
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
             val columnWidth = minOf(rateWidth, maxWidth / 3)
             Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -562,21 +562,20 @@ internal fun WeaveEvidenceRow(
     title: String,
     detail: String?,
     modifier: Modifier = Modifier,
-    titleSize: androidx.compose.ui.unit.TextUnit = 13.sp,
-    detailSize: androidx.compose.ui.unit.TextUnit = 12.sp,
 ) {
     Row(modifier = modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.Top) {
-        Icon(icon, contentDescription = null, tint = color, modifier = Modifier.padding(top = 1.dp).size(18.dp))
-        Spacer(Modifier.width(9.dp))
+        Icon(icon, contentDescription = null, tint = color, modifier = Modifier.padding(top = 1.dp).size(20.dp))
+        Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text(
                     title,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = titleSize,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 15.sp,
+                    lineHeight = 21.sp,
                     modifier = Modifier.align(Alignment.CenterVertically),
                 )
                 WeaveStateTag(stateLabel, color, modifier = Modifier.align(Alignment.CenterVertically))
@@ -585,10 +584,47 @@ internal fun WeaveEvidenceRow(
                 Text(
                     detail,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = detailSize,
-                    lineHeight = 17.sp,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
                 )
             }
+        }
+    }
+}
+
+/** A name and its value at the two ends of a line; a pair too long for one breaks into two. */
+@Composable
+internal fun WeaveFact(label: String, value: String, color: Color = MaterialTheme.colorScheme.onSurface) {
+    FlowRow(
+        Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp, lineHeight = 20.sp, translate = false,
+            modifier = Modifier.padding(end = 12.dp))
+        Text(value, color = color, fontWeight = FontWeight.Medium, fontSize = 14.sp, lineHeight = 20.sp, translate = false,
+            style = MaterialTheme.typography.bodyMedium.merge(TabularNumbers))
+    }
+}
+
+/** One way onward from a page, as a card of its own. */
+@Composable
+internal fun WeaveLinkCard(
+    title: String, onClick: () -> Unit, modifier: Modifier = Modifier, icon: ImageVector? = null, enabled: Boolean = true,
+) {
+    val ink = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+    val quiet = if (enabled) MaterialTheme.colorScheme.onSurfaceVariant else ink
+    LiquidGlassPanel(modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+                .heightIn(min = WeaveUiTokens.rowMinHeight).padding(horizontal = WeaveUiTokens.rowHorizontal, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (icon != null) {
+                WeaveRowIcon(icon, quiet)
+                Spacer(Modifier.width(WeaveUiTokens.rowIconGap))
+            }
+            Text(title, Modifier.weight(1f), color = ink, fontSize = 15.sp, fontWeight = FontWeight.Medium, translate = false)
+            Spacer(Modifier.width(8.dp))
+            Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = quiet, modifier = Modifier.size(WeaveUiTokens.iconSize).mirrorInRtl())
         }
     }
 }

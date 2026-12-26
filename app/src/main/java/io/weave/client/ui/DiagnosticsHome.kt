@@ -134,7 +134,11 @@ internal fun DiagnosisPathCard(
             stringResource(if (verdict == null) R.string.diag_error else diagnosisVerdict(verdict)),
             Modifier.fillMaxWidth().testTag("path-verdict").semantics { liveRegion = LiveRegionMode.Polite },
             translate = false, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium,
-            color = if (verdict == ConnectionDiagnosis.Verdict.OK) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
+            color = when (verdict) {
+                ConnectionDiagnosis.Verdict.OK -> MaterialTheme.colorScheme.onSurfaceVariant
+                ConnectionDiagnosis.Verdict.UNVERIFIED -> weaveToneColor(WeaveStatusTone.CAUTION)
+                else -> MaterialTheme.colorScheme.error
+            },
         )
     }
 }
@@ -151,7 +155,7 @@ private fun RowScope.Stretch(color: Color, dashed: Boolean, running: Boolean, ta
     ) {
         PathLine(color, Modifier.fillMaxWidth(), dashed)
         Box(Modifier.size(26.dp).background(MaterialTheme.colorScheme.surface, CircleShape), contentAlignment = Alignment.Center) {
-            if (running) WeaveBusy(Modifier.size(16.dp)) else Icon(Icons.Rounded.PlayArrow, null, Modifier.size(20.dp), tint = color)
+            if (running) WeaveBusy(Modifier.size(16.dp)) else Icon(Icons.Rounded.PlayArrow, null, Modifier.size(20.dp).mirrorInRtl(), tint = color)
         }
     }
 }

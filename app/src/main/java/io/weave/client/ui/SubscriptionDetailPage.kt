@@ -597,10 +597,10 @@ private fun DetailPicture(subscription: Subscription, count: Int, nowMillis: Lon
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (quota != null && (left != null || quota.usedBytes > 0)) {
-                    DetailFact(copy("已用"), io.weave.client.domain.TrafficFormat.bytes(quota.usedBytes))
+                    WeaveFact(copy("已用"), io.weave.client.domain.TrafficFormat.bytes(quota.usedBytes))
                 }
-                if (left != null) DetailFact(stringResource(R.string.library_total), io.weave.client.domain.TrafficFormat.bytes(quota!!.totalBytes))
-                if (date != null) DetailFact(
+                if (left != null) WeaveFact(stringResource(R.string.library_quota), io.weave.client.domain.TrafficFormat.bytes(quota!!.totalBytes))
+                if (date != null) WeaveFact(
                     copy(if (expiry == SubscriptionExpiryStatus.EXPIRED) "已到期" else "到期"), date,
                     when (expiry) {
                         SubscriptionExpiryStatus.EXPIRED -> scheme.error
@@ -608,22 +608,9 @@ private fun DetailPicture(subscription: Subscription, count: Int, nowMillis: Lon
                         else -> scheme.onSurface
                     },
                 )
-                DetailFact(copy("节点"), count.toString())
+                if (left == null) WeaveFact(copy("节点"), count.toString())
             }
         }
-    }
-}
-
-/** A name and its figure at the two ends of a line; a long pair breaks into two. */
-@Composable
-private fun DetailFact(label: String, value: String, color: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurface) {
-    androidx.compose.foundation.layout.FlowRow(
-        Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp, lineHeight = 20.sp, translate = false,
-            modifier = Modifier.padding(end = 10.dp))
-        Text(value, color = color, fontWeight = FontWeight.Medium, fontSize = 14.sp, lineHeight = 20.sp, translate = false,
-            style = MaterialTheme.typography.bodyMedium.merge(TabularNumbers))
     }
 }
 

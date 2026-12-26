@@ -30,7 +30,7 @@ jobs:
           grep -rl 'SecureFlagPolicy.SecureOn' app/src/main | xargs sed -i 's/SecureFlagPolicy.SecureOn/SecureFlagPolicy.SecureOff/g'
           sed -i 's/listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64")/listOf("x86_64")/' app/build.gradle.kts
           ./gradlew assembleDebug assembleDebugAndroidTest --no-configuration-cache > build.log 2>&1 || {
-            grep -E '^e: |error:|FAILED|went wrong' build.log | head -9 | sed 's/^/::error::/'; tail -30 build.log; exit 1; }
+            grep -E '^e: |error:|FAILED|went wrong' build.log | head -60 | sed 's/^/::error::/'; tail -30 build.log; exit 1; }
       - name: Shoot
         run: bash .github/ui-shots.sh
       - name: Hand over

@@ -229,7 +229,7 @@ private fun PolicyPackRow(
     }
     LiquidGlassPanel(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(WeaveUiTokens.radiusMedium),
+        shape = RoundedCornerShape(WeaveUiTokens.radiusLarge),
         elevation = 0.dp,
     ) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {

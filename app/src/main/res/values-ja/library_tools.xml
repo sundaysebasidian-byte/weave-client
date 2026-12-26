@@ -48,5 +48,5 @@
     <string name="library_another">記録のある別の日を選択</string>
     <string name="library_peak">ピーク日 · %1$s · %2$s</string>
     <string name="library_left">残り</string>
-    <string name="library_total">合計</string>
+    <string name="library_quota">合計</string>
 </resources>

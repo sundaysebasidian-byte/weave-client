@@ -48,5 +48,5 @@
     <string name="library_another">डेटा वाला दूसरा दिन चुनें</string>
     <string name="library_peak">सर्वाधिक · %1$s · %2$s</string>
     <string name="library_left">शेष</string>
-    <string name="library_total">कुल</string>
+    <string name="library_quota">कुल</string>
 </resources>
