@@ -5,6 +5,10 @@ namespace Weave.Windows.Core;
 // A sample of lifetime counters on currently open rows, never a ledger of completed flows.
 public sealed record ActiveAppBytes(string? Name, int Connections, long Download, long Upload)
 {
+    // A measured zero-byte group has a real zero share only when the observed total is positive.
+    internal double? ObservedSharePercent(decimal total) => total <= 0 ? null :
+        (double)(((decimal)Download + Upload) * 100 / total);
+
     // Search the label that the user can see, never the process path, host or controller row.
     public bool MatchesInspectorFilter(string query, string unidentifiedLabel) =>
         (Name ?? unidentifiedLabel).Contains(query.Trim(), StringComparison.OrdinalIgnoreCase);

@@ -26,4 +26,28 @@ internal static class OrderedFilter
             }
         }
     }
+
+    // The caller owns one lazy cache per snapshot. Nonmatching, never-created rows
+    // remain unmaterialized; previously-created rows keep their reference identity.
+    internal static void ApplyLazy<TModel,TView>(IReadOnlyList<(TModel Model,Lazy<TView> View)> source,
+        IList<object> visible, Func<TModel,bool> matches, Action<TView>? beforeRemove = null) where TView : class
+    {
+        int write = 0;
+        for (int i = 0; i < source.Count; i++)
+        {
+            var (model, lazy) = source[i];
+            bool present = write < visible.Count && lazy.IsValueCreated &&
+                ReferenceEquals(visible[write], lazy.Value);
+            if (matches(model))
+            {
+                if (!present) visible.Insert(write, lazy.Value);
+                write++;
+            }
+            else if (present)
+            {
+                beforeRemove?.Invoke(lazy.Value);
+                visible.RemoveAt(write);
+            }
+        }
+    }
 }
