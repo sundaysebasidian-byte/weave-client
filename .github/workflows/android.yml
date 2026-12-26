@@ -130,7 +130,7 @@ jobs:
   storage-on-disposable-emulator:
     # The daily branch uses a fresh Google APIs guest after default API 35 and 36
     # guests hit SystemUI ANRs before any APK was installed. Keep the same acceptance gate.
-    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.number == 196 && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-18') && 'ubuntu-24.04' || github.event_name == 'pull_request' && startsWith(github.head_ref, 'ux/') && !startsWith(github.head_ref, 'ux/android-daily-') && 'macos-26-intel' || 'macos-15-intel' }}
+    runs-on: ${{ (((github.event_name == 'pull_request' && github.event.pull_request.number == 196 && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-18') || (github.event_name == 'pull_request' && github.event.pull_request.number == 276 && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-26-b196'))) && 'ubuntu-24.04' || github.event_name == 'pull_request' && startsWith(github.head_ref, 'ux/') && !startsWith(github.head_ref, 'ux/android-daily-') && 'macos-26-intel' || 'macos-15-intel' }}
     timeout-minutes: 90
     env:
       WEAVE_ANDROID_IMAGE: ${{ github.event_name == 'pull_request' && startsWith(github.head_ref, 'ux/android-daily-') && 'system-images;android-36;google_apis;x86_64' || (github.event_name == 'pull_request' && startsWith(github.head_ref, 'ux/') && 'system-images;android-35;default;x86_64' || 'system-images;android-36;default;x86_64') }}
@@ -143,12 +143,12 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
-        if: ${{ github.event_name == 'pull_request' && github.event.pull_request.number == 196 && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-18' }}
+        if: ${{ ((github.event_name == 'pull_request' && github.event.pull_request.number == 196 && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-18') || (github.event_name == 'pull_request' && github.event.pull_request.number == 276 && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-26-b196')) }}
         with:
           packages: platform-tools
           cmdline-tools-version: '15859902'
-      - name: Qualify hardware acceleration for temporary PR 196 runner
-        if: ${{ github.event_name == 'pull_request' && github.event.pull_request.number == 196 && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-18' }}
+      - name: Qualify hardware acceleration for scoped daily runner
+        if: ${{ ((github.event_name == 'pull_request' && github.event.pull_request.number == 196 && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-18') || (github.event_name == 'pull_request' && github.event.pull_request.number == 276 && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-26-b196')) }}
         shell: bash
         run: |
           set -euo pipefail
@@ -159,10 +159,13 @@ jobs:
           fi
           [[ -x "$sdk/emulator/emulator" ]] || exit 1
           [[ "$GITHUB_REPOSITORY" == 'sundaysebasidian-byte/weave-client' && "$GITHUB_EVENT_NAME" == pull_request &&
-             "$GITHUB_REF" == 'refs/pull/196/merge' &&
              "$(jq -r '.pull_request.head.repo.full_name' "$GITHUB_EVENT_PATH")" == "$GITHUB_REPOSITORY" &&
-             "$(jq -r '.pull_request.head.ref' "$GITHUB_EVENT_PATH")" == 'ux/android-daily-2026-12-18' &&
-             "$(jq -r '.number' "$GITHUB_EVENT_PATH")" == 196 &&
+             ( ( "$GITHUB_REF" == 'refs/pull/196/merge' &&
+                 "$(jq -r '.pull_request.head.ref' "$GITHUB_EVENT_PATH")" == 'ux/android-daily-2026-12-18' &&
+                 "$(jq -r '.number' "$GITHUB_EVENT_PATH")" == 196 ) ||
+               ( "$GITHUB_REF" == 'refs/pull/276/merge' &&
+                 "$(jq -r '.pull_request.head.ref' "$GITHUB_EVENT_PATH")" == 'ux/android-daily-2026-12-26-b196' &&
+                 "$(jq -r '.number' "$GITHUB_EVENT_PATH")" == 276 ) ) &&
              "$(id -u)" -ne 0 && -c /dev/kvm && ! -L /dev/kvm ]] || exit 1
           [[ "$(stat -c '%a %U %G' /dev/kvm)" == '660 root kvm' ]] || exit 1
           command -v setfacl >/dev/null && command -v getfacl >/dev/null || exit 1
@@ -171,7 +174,7 @@ jobs:
             # Keep the existing rw ACL mask implied by 0660. Never grant group/other access.
             ! getfacl -cpn /dev/kvm | grep -q "^user:$uid:" || exit 1
             sudo -n setfacl -n -m "u:$uid:rw" /dev/kvm
-            printf '%s\n' "$uid" > "$RUNNER_TEMP/weave-pr196-kvm-uid"
+            printf '%s\n' "$uid" > "$RUNNER_TEMP/weave-scoped-kvm-uid"
           fi
           if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
             echo 'Job UID cannot open KVM for read/write' >&2; exit 1
@@ -205,7 +208,7 @@ jobs:
         timeout-minutes: 80
         env:
           WEAVE_UX_CONTROL: ${{ github.event_name == 'pull_request' && startsWith(github.head_ref, 'ux/') && '1' || '0' }}
-          WEAVE_EMULATOR_GPU: ${{ (github.event_name == 'pull_request' && github.event.pull_request.number == 196 && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-18') && 'lavapipe' || 'swiftshader' }}
+          WEAVE_EMULATOR_GPU: ${{ (((github.event_name == 'pull_request' && github.event.pull_request.number == 196 && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-18') || (github.event_name == 'pull_request' && github.event.pull_request.number == 276 && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-26-b196'))) && 'lavapipe' || 'swiftshader' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -271,7 +274,10 @@ jobs:
           if [[ "$WEAVE_UX_CONTROL" == 1 ]]; then
             stable_control_sha=''
             # Use the verified public stable release for the one scoped PR acceptance.
-            if [[ "$WEAVE_EMULATOR_GPU" == lavapipe ]]; then
+            if [[ "$WEAVE_EMULATOR_GPU" == lavapipe && "$GITHUB_REF" == 'refs/pull/276/merge' ]]; then
+              stable=weave-next-v0.8.27
+              stable_control_sha=102135fc69854af28375fc097aa43ffe6c0c99ce
+            elif [[ "$WEAVE_EMULATOR_GPU" == lavapipe ]]; then
               stable=weave-next-v0.5.6
               stable_control_sha=aaf971fe9f8cd1e5f2c85bd0aa53351abb13e824
             else
@@ -335,11 +341,11 @@ jobs:
           # Preserve every previously passing storage test, not just the count.
           python3 tools/verify-android-storage-roster.py tools/android-storage-test-roster.txt "$WEAVE_TEST_RESULTS/instrumentation.txt"
       - name: Revoke this job UID's temporary KVM permission
-        if: ${{ always() && (github.event_name == 'pull_request' && github.event.pull_request.number == 196 && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-18') }}
+        if: ${{ always() && (((github.event_name == 'pull_request' && github.event.pull_request.number == 196 && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-18') || (github.event_name == 'pull_request' && github.event.pull_request.number == 276 && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-26-b196'))) }}
         shell: bash
         run: |
           set -euo pipefail
-          receipt="$RUNNER_TEMP/weave-pr196-kvm-uid"
+          receipt="$RUNNER_TEMP/weave-scoped-kvm-uid"
           if [[ -f "$receipt" ]]; then
             read -r uid < "$receipt"
             [[ "$uid" == "$(id -u)" && "$uid" -ne 0 && -c /dev/kvm && ! -L /dev/kvm ]] || exit 1

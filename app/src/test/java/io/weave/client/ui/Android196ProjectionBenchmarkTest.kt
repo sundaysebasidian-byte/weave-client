@@ -15,7 +15,8 @@ class Android196ProjectionBenchmarkTest {
         val expected = prior()
         val elapsed = listOf(mutableListOf<Long>(), mutableListOf<Long>())
         val allocations = listOf(mutableListOf<Long>(), mutableListOf<Long>())
-        val reportAllocated = label == "4096 connections / owned close IDs"
+        val reportLogSamples = label == "1000 retained log rows / 20 polls"
+        val reportAllocated = reportLogSamples || label == "4096 connections / owned close IDs"
         val allocationCounter = if (reportAllocated) HostAllocationCounter() else null
         repeat(60) { pass ->
             for (version in if (pass % 2 == 0) listOf(0, 1) else listOf(1, 0)) {
@@ -35,6 +36,10 @@ class Android196ProjectionBenchmarkTest {
             val medians = allocations.map { it.sorted()[20] }
             assertEquals(true, medians.all { it >= 0 })
             println("BUILD196-CONTROL $label prior/current allocated bytes = $medians")
+            if (reportLogSamples) {
+                println("BUILD196-SAMPLES $label median ns prior=${elapsed[0]} current=${elapsed[1]}")
+                println("BUILD196-SAMPLES $label allocated bytes prior=${allocations[0]} current=${allocations[1]}")
+            }
         }
     }
 
