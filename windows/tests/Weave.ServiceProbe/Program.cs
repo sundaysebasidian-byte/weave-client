@@ -36,6 +36,15 @@ try
         new() { EnableTun = true, RoutingMode = RoutingMode.Global, Ipv6Enabled = false });
     await client.StartAsync(profile, timeout.Token);
     Console.WriteLine($"SERVICE_CORE_STARTED {DateTime.UtcNow:O}");
+    // This ordinary-user hosted service probe already owns the synthetic TUN session.
+    // Do not change crash mode's original timing or launch an additional session.
+    EngineTrafficTotals? beforeTraffic = null;
+    if (mode == "check")
+    {
+        var before = await client.ReadTrafficFrameAsync(timeout.Token);
+        if (before.Totals is not { Download: >= 0, Upload: >= 0 } baseline) return 11;
+        beforeTraffic = baseline;
+    }
     using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false });
     try
     {
@@ -49,6 +58,20 @@ try
     }
     var header = await server;
     if (!header.Contains("Proxy-Authorization: Basic " + Convert.ToBase64String(Encoding.ASCII.GetBytes("fixture-user:fixture-password")), StringComparison.OrdinalIgnoreCase)) return 7;
+    if (mode == "check")
+    {
+        var after = await client.ReadTrafficFrameAsync(timeout.Token);
+        if (beforeTraffic is not { } baseline || after.Totals is not { Download: >= 0, Upload: >= 0 } measured ||
+            measured.Download < baseline.Download || measured.Upload < baseline.Upload ||
+            measured.Download - baseline.Download < Encoding.UTF8.GetByteCount("weave-service-upstream") ||
+            measured.Upload <= baseline.Upload) return 12;
+        // Exercise the unnegotiated legacy rate-only API against the same owned service.
+        // The strict old-schema raw serialization control is separate; this call alone
+        // proves the actual legacy API, not independent raw-field inspection.
+        var legacy = await client.ReadTrafficAsync(timeout.Token);
+        if (legacy.Down < 0 || legacy.Up < 0 || !client.IsReady) return 13;
+        Console.WriteLine($"SERVICE_TRAFFIC_TOTALS_VERIFIED beforeDown={baseline.Download} beforeUp={baseline.Upload} afterDown={measured.Download} afterUp={measured.Upload} legacyRatePath=True");
+    }
     Console.WriteLine("CORE_READY");
     if (mode == "crash")
     {

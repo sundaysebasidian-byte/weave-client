@@ -1,13 +1,28 @@
 namespace Weave.Windows.Core;
 
-public sealed record ConnectionSample(bool Ready, long Down, long Up);
+public sealed record ConnectionSample(bool Ready, long Down, long Up, EngineTrafficTotals? Totals = null);
 
 /// <summary>Await RunAsync for errors/shutdown. Events run on a worker; marshal UI updates explicitly.</summary>
-public sealed class ConnectionSampling(
-    Func<CancellationToken, Task<bool>> checkReady,
-    Func<CancellationToken, Task<(long Down, long Up)>> readTraffic)
+public sealed class ConnectionSampling
 {
+    private readonly Func<CancellationToken, Task<bool>> _checkReady;
+    private readonly Func<CancellationToken, Task<TrafficRateFrame>> _readTraffic;
     private int _running;
+
+    public ConnectionSampling(Func<CancellationToken, Task<bool>> checkReady,
+        Func<CancellationToken, Task<(long Down, long Up)>> readTraffic)
+        : this(checkReady, async token =>
+        {
+            var rate = await readTraffic(token).ConfigureAwait(false);
+            return new TrafficRateFrame(rate.Down, rate.Up);
+        }) { }
+
+    private ConnectionSampling(Func<CancellationToken, Task<bool>> checkReady,
+        Func<CancellationToken, Task<TrafficRateFrame>> readTraffic)
+        => (_checkReady, _readTraffic) = (checkReady, readTraffic);
+
+    public static ConnectionSampling WithTrafficFrames(Func<CancellationToken, Task<bool>> checkReady,
+        Func<CancellationToken, Task<TrafficRateFrame>> readTraffic) => new(checkReady, readTraffic);
     public event EventHandler<ConnectionSample>? Updated;
 
     public async Task RunAsync(CancellationToken token, TimeSpan? interval = null)
@@ -22,10 +37,10 @@ public sealed class ConnectionSampling(
                 while (true)
                 {
                     token.ThrowIfCancellationRequested();
-                    var ready = await checkReady(token).ConfigureAwait(false);
-                    var traffic = ready ? await readTraffic(token).ConfigureAwait(false) : (Down: 0L, Up: 0L);
+                    var ready = await _checkReady(token).ConfigureAwait(false);
+                    var traffic = ready ? await _readTraffic(token).ConfigureAwait(false) : default;
                     token.ThrowIfCancellationRequested();
-                    Updated?.Invoke(this, new(ready, traffic.Down, traffic.Up));
+                    Updated?.Invoke(this, new(ready, traffic.Down, traffic.Up, traffic.Totals));
                     await Task.Delay(period, token).ConfigureAwait(false);
                 }
             }, token).ConfigureAwait(false);

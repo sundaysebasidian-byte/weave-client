@@ -14,6 +14,7 @@ public sealed partial class MainWindow
     private static bool CaptureRequested => !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WEAVE_UI_CAPTURE"));
 
     private readonly TrafficSeries _traffic = new(60);
+    private readonly SessionTrafficEvidence _sessionTraffic = new();
     private readonly NodeHistory _history = new();
     private DateTimeOffset? _connectedAt;
     private int _dashState = -1; // 0 idle, 1 connecting, 2 connected, 3 connected but unconfirmed
@@ -233,8 +234,16 @@ public sealed partial class MainWindow
         }
         if (empty && state == 0) ConnectButton.Content = L.T("导入订阅");
 
-        if (connected && _connectedAt is null) { _connectedAt = DateTimeOffset.UtcNow; _traffic.Clear(); if (_dashboardTelemetryVisible) StartUptimeTimer(); }
-        else if (!connected && _connectedAt is not null) { _connectedAt = null; StopUptimeTimer(); _traffic.Clear(); }
+        // A coalesced reconnect may keep IsConnected true while replacing the core.
+        // Rates, uptime and cumulative counters belong to one actual endpoint instance.
+        var endpoint = connected ? _model.ActiveConnection : null;
+        if (_sessionTraffic.Activate(endpoint))
+        {
+            _traffic.Clear();
+            _connectedAt = endpoint is null ? null : DateTimeOffset.UtcNow;
+            StopUptimeTimer();
+            if (endpoint is not null && _dashboardTelemetryVisible) StartUptimeTimer();
+        }
         if (_dashboardTelemetryVisible) UpdateTrafficTexts(exit.Latency);
 
         if (state != _dashState)
@@ -258,16 +267,18 @@ public sealed partial class MainWindow
     private void UpdateTrafficTexts(int? latency = null)
     {
         var connected = _model.IsConnected;
-        var have = connected && _traffic.Count > 0;
+        var current = connected && _sessionTraffic.Endpoint is { } endpoint &&
+            ReferenceEquals(endpoint, _model.ActiveConnection);
+        var have = current && _traffic.Count > 0;
         var (dv, du) = have ? RateFormat.Parts(_traffic.LastDown) : ("—", "");
         DownloadValue.Text = dv; DownloadUnit.Text = du;
         var (uv, uu) = have ? RateFormat.Parts(_traffic.LastUp) : ("—", "");
         UploadValue.Text = uv; UploadUnit.Text = uu;
-        var (sv, su) = have ? RateFormat.Total(_traffic.TotalDown + _traffic.TotalUp) : ("—", "");
+        var (sv, su) = current && _sessionTraffic.Total is long total ? RateFormat.Total(total) : ("—", "");
         SessionValue.Text = sv; SessionUnit.Text = su;
         LatencyValue.Text = connected && latency.HasValue ? latency.Value.ToString() : "—";
         LatencyUnit.Text = connected && latency.HasValue ? "ms" : "";
-        UptimeValue.Text = connected && _connectedAt is { } since ? RateFormat.Duration(DateTimeOffset.UtcNow - since) : "—";
+        UptimeValue.Text = current && _connectedAt is { } since ? RateFormat.Duration(DateTimeOffset.UtcNow - since) : "—";
         Chart.SetData(_traffic, Math.Max(1, _samplingSeconds), have);
     }
 
@@ -303,10 +314,19 @@ public sealed partial class MainWindow
     private void StopUptimeTimer() { _uptimeTimer?.Stop(); _uptimeTimer = null; }
 
     // Traffic is pushed by ConnectionSampling from a worker and marshalled here; each sample feeds the chart and the totals.
-    private void ApplySample(ConnectionSample sample, int generation)
+    private void ApplySample(ConnectionSample sample, int generation, ConnectionEndpoint endpoint)
     {
-        if (_closed || generation != _samplingGeneration || !_model.IsConnected) return;
-        if (!sample.Ready || sample.Down < 0) return; // not ready, or a transient read failure: keep the last values
+        if (_closed || generation != _samplingGeneration || !_model.IsConnected ||
+            !ReferenceEquals(endpoint, _model.ActiveConnection) || !ReferenceEquals(endpoint, _sessionTraffic.Endpoint)) return;
+        var validRates = sample.Ready && sample.Down >= 0 && sample.Up >= 0;
+        _sessionTraffic.Observe(endpoint, validRates ? sample.Totals : null);
+        if (!validRates)
+        {
+            // Keep the chart's last rates as before, but never label stale counters as
+            // fresh measured volume after a failed frame.
+            if (_dashboardTelemetryVisible) PaintTrafficSample();
+            return;
+        }
         _traffic.Add(sample.Down, sample.Up, _samplingSeconds);
         if (_dashboardTelemetryVisible) PaintTrafficSample();
         // Back off to 10 s after three idle samples; return to 2 s as soon as traffic resumes.
@@ -319,6 +339,9 @@ public sealed partial class MainWindow
     private void EnterPreviewSession()
     {
         _model.EnterPreviewConnected();
+        // Synthetic preview has its own explicitly seeded cumulative values.
+        _sessionTraffic.Activate(_model.ActiveConnection);
+        _traffic.Clear();
         if (_model.Subscriptions.Count > 0)
         {
             SubscriptionComboBox.SelectedItem = _model.Subscriptions[0];
@@ -331,6 +354,8 @@ public sealed partial class MainWindow
             var wave = 0.5 + 0.35 * Math.Sin(i / 7.0) + 0.1 * Math.Sin(i / 2.3);
             _traffic.Add((long)(wave * 2.6 * 1048576), (long)((0.3 + 0.2 * Math.Sin(i / 5.0)) * 180 * 1024), 12);
         }
+        if (_model.ActiveConnection is { } previewEndpoint)
+            _sessionTraffic.Observe(previewEndpoint, new(_traffic.TotalDown, _traffic.TotalUp));
         if (_dashboardTelemetryVisible) StartUptimeTimer();
         // Picking the exit above is setup, not a change to apply. Selection and toggle events from that setup arrive later,
         // so settle the flag again once the queue has drained.

@@ -25,7 +25,9 @@ public sealed class BrokerSession(string runtimeRoot, string coreExecutable, str
         switch (request)
         {
             case BrokerStart start:
-                return new(request.Id, Runtime: await StartAsync(start.Profile, token).ConfigureAwait(false), Ready: true);
+                // Advertise in an existing v1 reply field: old decoders reject new properties.
+                return new(request.Id, Runtime: await StartAsync(start.Profile, token).ConfigureAwait(false), Ready: true,
+                    Addresses: ["traffic-totals-v1"]);
             case BrokerStop:
                 await DisposeAsync().ConfigureAwait(false);
                 return new(request.Id, Ready: false);
@@ -47,9 +49,10 @@ public sealed class BrokerSession(string runtimeRoot, string coreExecutable, str
             case BrokerProbe probe:
                 if (probe.NodeName is null || !_nodes.Contains(probe.NodeName)) throw new InvalidDataException("Node is not part of this session.");
                 return new(request.Id, Delay: await Controller().ProbeNodeAsync(probe.NodeName, token).ConfigureAwait(false));
-            case BrokerTraffic:
-                var traffic = await Controller().ReadTrafficAsync(token).ConfigureAwait(false);
-                return new(request.Id, Down: traffic.Down, Up: traffic.Up);
+            case BrokerTraffic query:
+                var traffic = await Controller().ReadTrafficFrameAsync(token).ConfigureAwait(false);
+                return new(request.Id, Down: traffic.Down, Up: traffic.Up,
+                    TrafficTotals: query.IncludeTotals == true ? traffic.Totals : null);
             default:
                 throw new InvalidDataException("Unsupported service operation.");
         }

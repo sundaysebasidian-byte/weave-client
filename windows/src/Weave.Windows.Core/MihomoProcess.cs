@@ -70,6 +70,9 @@ public sealed class MihomoProcess : IAsyncDisposable
     public Task<(long Down, long Up)> ReadTrafficAsync(CancellationToken token) =>
         ReadyController().ReadTrafficAsync(token);
 
+    public Task<TrafficRateFrame> ReadTrafficFrameAsync(CancellationToken token) =>
+        ReadyController().ReadTrafficFrameAsync(token);
+
     public Task<ConnectionSnapshot> ListConnectionsAsync(CancellationToken token, bool includeApps = false) => ReadyController().ListConnectionsAsync(token, includeApps);
     public Task CloseConnectionAsync(Guid id, CancellationToken token) => ReadyController().CloseConnectionAsync(id, token);
 
