@@ -1,6 +1,7 @@
 package io.weave.client.core.diagnostics
 
 import org.json.JSONObject
+import org.json.JSONArray
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -46,5 +47,14 @@ class NetworkRecordsParsingTest {
         assertEquals(DiagnosisStep(DiagnosisStep.State.FAILED, 6000, FailureReason.TIMEOUT), result.target)
         assertEquals(listOf("n", "g"), result.chain)
         assertTrue(runCatching { ConnectionDiagnosis.parse(JSONObject("{}"), true) }.isFailure)
+    }
+    @Test fun malformedMatchingFlowCannotProveProxy() {
+        fun row(ip: String) = JSONObject().put("metadata", JSONObject().put("type", "Tun")
+            .put("network", "tcp").put("sourcePort", 1234).put("destinationPort", 443)
+            .put("destinationIP", ip)).put("chains", JSONArray().put("weave:example"))
+        val destination = requireNotNull(numericControllerAddress("::1"))
+        assertTrue(PrivateCoreConnections.proxyFlow(JSONArray().put(row("0:0:0:0:0:0:0:1")), 1234, destination, 443))
+        assertFalse(PrivateCoreConnections.proxyFlow(JSONArray().put(row("2001:::1")).put(row("::1")), 1234, destination, 443))
+        assertFalse(PrivateCoreConnections.proxyFlow(JSONArray().put(row("::1")).put(row("::1")), 1234, destination, 443))
     }
 }

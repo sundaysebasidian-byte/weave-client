@@ -414,6 +414,7 @@ quality_cases=(
   io.weave.client.core.diagnostics.NetworkRecordsParsingTest#parsesRowsAndKeepsUnknownReasonsVisible
   io.weave.client.core.diagnostics.NetworkRecordsParsingTest#ruleUsageParses
   io.weave.client.core.diagnostics.NetworkRecordsParsingTest#diagnosisParses
+  io.weave.client.core.diagnostics.NetworkRecordsParsingTest#malformedMatchingFlowCannotProveProxy
   io.weave.client.core.diagnostics.LineMeasurementParsingTest#latencyAndSpeedParse
   io.weave.client.core.diagnostics.LineMeasurementParsingTest#udpParses
   io.weave.client.core.diagnostics.LineMeasurementParsingTest#tlsParsesAndKeepsUnknownProblems
