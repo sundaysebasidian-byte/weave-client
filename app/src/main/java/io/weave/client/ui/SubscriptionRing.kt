@@ -14,15 +14,22 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import io.weave.client.domain.SubscriptionQuota
+import io.weave.client.domain.WeaveAppearanceGroup
+import io.weave.client.ui.theme.LocalWeavePalette
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 private const val RING_DAYS = 30
 private const val DAY_MS = 86_400_000L
@@ -76,4 +83,38 @@ internal fun SubscriptionRing(
         }
         content()
     }
+}
+
+/** Beads over tilted orbits, one for each node until the picture is full. */
+@Composable
+internal fun NodeOrbit(count: Int, modifier: Modifier, most: Int = 9) {
+    val scheme = MaterialTheme.colorScheme
+    val plain = LocalWeavePalette.current.group == WeaveAppearanceGroup.MINIMAL
+    Box(modifier.drawWithCache {
+        val radius = size.minDimension * 0.41f
+        val outline = Stroke(0.65.dp.toPx())
+        val beads = count.coerceIn(0, most)
+        val positions = List(beads) { i ->
+            val orbit = i % 3
+            val orbitSize = (beads + 2 - orbit) / 3
+            val angle = PI * (2.0 * (i / 3) / orbitSize + orbit * 0.31)
+            Offset(size.width / 2, size.height / 2) + Offset(cos(angle).toFloat() * radius, sin(angle).toFloat() * radius * 0.48f)
+        }
+        val colors = if (plain) List(3) { scheme.primary } else listOf(scheme.primary, scheme.secondary, scheme.tertiary)
+        onDrawBehind {
+            for (i in 0..2) {
+                rotate(-32f + 60f * i) {
+                    drawOval(
+                        colors[i].copy(alpha = 0.5f), center - Offset(radius, radius * 0.48f),
+                        Size(radius * 2, radius * 0.96f), style = outline,
+                    )
+                    for (index in i until beads step 3) {
+                        val bead = positions[index]
+                        drawCircle(scheme.surface, 2.3.dp.toPx(), bead)
+                        drawCircle(colors[i], 1.65.dp.toPx(), bead)
+                    }
+                }
+            }
+        }
+    })
 }

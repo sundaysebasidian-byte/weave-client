@@ -19,7 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -250,12 +250,11 @@ internal fun SubscriptionManagerDialog(
             contentPadding = PaddingValues(
                 start = WeaveUiTokens.screenHorizontal, end = WeaveUiTokens.screenHorizontal, top = 12.dp, bottom = 24.dp,
             ),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            item(key = "picture", contentType = "picture") {
+            spacedItem(key = "picture", contentType = "picture") {
                 DetailPicture(subscription, nodes.size.takeIf { ready } ?: subscription.nodeCount, nowMillis, state.running)
             }
-            if (subscription.hiddenCount > 0) item(key = "hidden") {
+            if (subscription.hiddenCount > 0) spacedItem(key = "hidden") {
                 FilterChip(showingHidden, {
                     hiddenOnly = !showingHidden
                     nodeQuery = ""
@@ -265,19 +264,19 @@ internal fun SubscriptionManagerDialog(
                 }, label = { Text(stringResource(R.string.hidden_node_count, subscription.hiddenCount), translate = false) },
                     modifier = Modifier.heightIn(min = 48.dp).testTag("subscription-hidden-count"))
             }
-            editor?.importCounts?.takeIf { it.skippedTotal > 0 }?.let { counts -> item(key = "skipped") { SkippedNodesText(counts) } }
-            if (health.error != null) item(key = "probe-error") {
+            editor?.importCounts?.takeIf { it.skippedTotal > 0 }?.let { counts -> spacedItem(key = "skipped") { SkippedNodesText(counts) } }
+            if (health.error != null) spacedItem(key = "probe-error") {
                 Text(health.error, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             }
             val problem = state.error
-            if (pickerUnavailable || problem != null) item(key = "error") {
+            if (pickerUnavailable || problem != null) spacedItem(key = "error") {
                 Text(
                     if (pickerUnavailable) stringResource(R.string.subscription_file_picker_unavailable) else problem.orEmpty(),
                     color = MaterialTheme.colorScheme.error, fontSize = 13.sp, translate = !pickerUnavailable,
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 )
             }
-            if (state.audit != null) item(key = "audit") {
+            if (state.audit != null) spacedItem(key = "audit") {
                 state.audit?.let { audit ->
                     val auditColor = when (audit.severity) {
                         SubscriptionAuditSeverity.CLEAN -> MaterialTheme.colorScheme.secondary
@@ -308,7 +307,7 @@ internal fun SubscriptionManagerDialog(
                     }
                 }
             }
-            if (health.checkedAtMillis != null && visibleHealth.nodes.isNotEmpty()) item(key = "metrics") {
+            if (health.checkedAtMillis != null && visibleHealth.nodes.isNotEmpty()) spacedItem(key = "metrics") {
                 val summary = remember(visibleHealth.nodes) { SubscriptionProbeSummary.fromNodes(visibleHealth.nodes) }
                 val available = summary.availableNodes
                 // The same three measured values as before, as compact tiles.
@@ -332,11 +331,11 @@ internal fun SubscriptionManagerDialog(
                     ),
                 )
             }
-            if (!ready) item(key = "loading") {
+            if (!ready) spacedItem(key = "loading") {
                 WeaveBusy(Modifier.padding(12.dp).size(24.dp).testTag("subscription-nodes-loading"))
             } else {
                 if (nodes.size > 1 || nodeFilter != NodeFilter() || shouldShowSubscriptionNodeSearch(nodes.size, nodeQuery)) {
-                    item(key = "find", contentType = "find") {
+                    spacedItem(key = "find", contentType = "find") {
                         val focus = androidx.compose.ui.platform.LocalFocusManager.current
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             Box(Modifier.weight(1f)) {
@@ -351,15 +350,16 @@ internal fun SubscriptionManagerDialog(
                     }
                 }
                 if (orderedNodes == null || nameHints == null) {
-                    item(key = "sorting") { WeaveBusy(Modifier.padding(12.dp).size(24.dp)) }
+                    spacedItem(key = "sorting") { WeaveBusy(Modifier.padding(12.dp).size(24.dp)) }
                 } else if (orderedNodes.isEmpty()) {
-                    item(key = "empty", contentType = "subscription-empty") {
+                    spacedItem(key = "empty", contentType = "subscription-empty") {
                         WeaveStateBlock(title = "没有匹配的节点", icon = WeaveIcons.Servers)
                     }
-                } else items(orderedNodes, key = { "node.${it.id}" }, contentType = { "subscription-node" }) { node ->
+                } else itemsIndexed(orderedNodes, key = { _, it -> "node.${it.id}" }, contentType = { _, _ -> "subscription-node" }) { index, node ->
                     val chosen = comparing && node in selected
                     DetailNodeRow(
                         node = node,
+                        first = index == 0, last = index == orderedNodes.lastIndex,
                         displayName = pickerDisplayName(node, nameHints),
                         health = healthByName[node.name],
                         checked = health.checkedAtMillis != null,
@@ -556,7 +556,7 @@ internal fun SubscriptionManagerDialog(
     }
 }
 
-/** What is left in the ring, the figures behind it beside it. A plan without a limit has no ring to draw. */
+/** What is left in the ring, the figures behind it beside it. A plan without a limit shows its nodes instead. */
 @Composable
 private fun DetailPicture(subscription: Subscription, count: Int, nowMillis: Long, busy: Boolean) {
     val scheme = MaterialTheme.colorScheme
@@ -594,6 +594,7 @@ private fun DetailPicture(subscription: Subscription, count: Int, nowMillis: Lon
                     }
                 }
             }
+            if (left == null) NodeOrbit(count, Modifier.size(104.dp), most = 24)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (quota != null && (left != null || quota.usedBytes > 0)) {
                     WeaveFact(copy("已用"), io.weave.client.domain.TrafficFormat.bytes(quota.usedBytes))
@@ -613,10 +614,16 @@ private fun DetailPicture(subscription: Subscription, count: Int, nowMillis: Lon
     }
 }
 
-/** The same card as in the exit picker: a name and a line as long as its delay. */
+/** Everything above the nodes keeps a gap below it; the nodes themselves join into one card. */
+private fun androidx.compose.foundation.lazy.LazyListScope.spacedItem(key: Any, contentType: Any? = null, content: @Composable () -> Unit) =
+    item(key, contentType) { Box(Modifier.fillMaxWidth().padding(bottom = 8.dp)) { content() } }
+
+/** The same row as in the exit picker: a name and a line as long as its delay. */
 @Composable
 private fun DetailNodeRow(
     node: ProxyNode,
+    first: Boolean,
+    last: Boolean,
     displayName: String,
     health: io.weave.client.core.engine.NodeHealthSnapshot?,
     checked: Boolean,
@@ -635,13 +642,13 @@ private fun DetailNodeRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .weaveCard(chosen == true)
+            .listPiece(first, last, chosen == true)
             .then(
                 if (chosen == null) Modifier.clickable(role = Role.Button, onClick = onClick)
                 else Modifier.toggleable(chosen, enabled = enabled, role = Role.Checkbox, onValueChange = { onClick() }).testTag("compare-${node.id}"),
             )
             .semantics { stateDescription = "${node.protocol} $evidence" }
-            .heightIn(min = WeaveUiTokens.rowMinHeight)
+            .heightIn(min = 54.dp)
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

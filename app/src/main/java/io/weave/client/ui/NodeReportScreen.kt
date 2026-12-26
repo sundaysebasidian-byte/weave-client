@@ -3,6 +3,7 @@ package io.weave.client.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -23,7 +24,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.MaterialTheme
@@ -157,7 +157,7 @@ internal fun NodeReportScreen(source: NodeReportSource, nodes: List<ProxyNode>, 
             }
             val rows = if (!loading && !failed) report?.rows.orEmpty() else emptyList()
             itemsIndexed(rows, key = { _, row -> "${row.node.subscriptionId}:${row.node.id}" }) { index, row ->
-                ReportRow(row, index == 0, rateWidth) { selected = row }
+                ReportRow(row, index == 0, index == rows.lastIndex, rateWidth) { selected = row }
             }
             item("alerts") {
                 Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -204,16 +204,15 @@ private fun reportRateWidth(): Dp {
 }
 
 @Composable
-private fun ReportRow(row: NodeReport.Row, first: Boolean, rateWidth: Dp, open: () -> Unit) {
+private fun ReportRow(row: NodeReport.Row, first: Boolean, last: Boolean, rateWidth: Dp, open: () -> Unit) {
     val gap = stringResource(R.string.plot_gap)
     val summary = stringResource(R.string.plot_days, row.dailyRates.size,
         row.dailyRates.joinToString(", ") { it?.let(::percent) ?: gap })
     val rate = if (row.enough) percent(row.rate) else stringResource(R.string.rpt_few)
     val median = row.median?.let { stringResource(R.string.rpt_median, it.toString()) }
     val description = listOfNotNull(row.node.displayName, median, rate, summary).joinToString(", ")
-    LiquidGlassPanel(
-        shape = RoundedCornerShape(WeaveUiTokens.radiusLarge), elevation = 0.dp,
-        modifier = Modifier.padding(top = if (first) 12.dp else WeaveUiTokens.listGap).fillMaxWidth()
+    Box(
+        Modifier.padding(top = if (first) 12.dp else 0.dp).fillMaxWidth().listPiece(first, last)
             .testTag("report-node-${row.node.id}").clickable(onClick = open)
             .semantics(mergeDescendants = true) { contentDescription = description },
     ) {
