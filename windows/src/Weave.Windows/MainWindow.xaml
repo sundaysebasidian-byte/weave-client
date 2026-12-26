@@ -26,6 +26,7 @@
             <VisualState x:Name="CompactLayout"><VisualState.StateTriggers><AdaptiveTrigger MinWindowWidth="0"/></VisualState.StateTriggers><VisualState.Setters>
                 <Setter Target="PageHeader.Padding" Value="16,8,16,8"/>
                 <Setter Target="ApplyBar.Margin" Value="16,0,16,8"/>
+                <Setter Target="LibraryReopenBar.Margin" Value="16,0,16,8"/>
                 <Setter Target="ContentScroll.Padding" Value="8,4,16,24"/>
                 <Setter Target="MessageBar.Margin" Value="16,0,16,16"/>
                 <Setter Target="BusyBar.Margin" Value="16,0"/>
@@ -106,6 +107,8 @@
             <InfoBar x:Name="ApplyBar" Grid.Row="1" Margin="6,0,28,8" MaxWidth="1120" HorizontalAlignment="Stretch" Severity="Informational" IsOpen="False" IsClosable="True" Message="{Binding ReconnectToApplyChanges, Source={StaticResource UiText}}">
                 <InfoBar.ActionButton><Button Content="{Binding ReconnectNetwork, Source={StaticResource UiText}}" Click="ReconnectNetwork_Click" HorizontalAlignment="Right"/></InfoBar.ActionButton>
             </InfoBar>
+
+            <InfoBar x:Name="LibraryReopenBar" Grid.Row="1" Margin="6,0,28,8" MaxWidth="1120" HorizontalAlignment="Stretch" Severity="Warning" IsOpen="False" IsClosable="False"/>
 
             <ScrollViewer x:Name="ContentScroll" Grid.Row="2" Padding="6,4,28,28" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" IsDeferredScrollingEnabled="False">
                 <!-- Width is set in UpdateListHeights: Stretch + MaxWidth would centre the stack by its desired width and shift narrow pages. -->
@@ -432,7 +435,13 @@
                                 <Button x:Name="RetryInitialReadButton" Content="{Binding RetryRead, Source={StaticResource UiText}}" Click="RetryInitialRead_Click"/>
                             </StackPanel>
                             <local:ResponsiveGrid ColumnSpacing="16" RowSpacing="16" MinColumnWidth="240">
-                                <TextBox x:Name="ProcessNameBox" Header="{Binding ProcessName, Source={StaticResource UiText}}" PlaceholderText="chrome.exe" KeyDown="ProcessNameBox_KeyDown"/>
+                                <Grid ColumnSpacing="8">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                    <TextBox x:Name="ProcessNameBox" Header="{Binding ProcessName, Source={StaticResource UiText}}" PlaceholderText="chrome.exe" KeyDown="ProcessNameBox_KeyDown"/>
+                                    <Button x:Name="ChooseExecutableButton" Grid.Column="1" IsEnabled="False" VerticalAlignment="Bottom" Style="{StaticResource SmallPillButton}" MinHeight="32" Click="ChooseExecutable_Click" AutomationProperties.Name="{Binding ChooseExecutable, Source={StaticResource UiText}}" ToolTipService.ToolTip="{Binding ChooseExecutable, Source={StaticResource UiText}}">
+                                        <TextBlock Style="{StaticResource ButtonLabel}" Text="{Binding ChooseExecutable, Source={StaticResource UiText}}"/>
+                                    </Button>
+                                </Grid>
                                 <ComboBox x:Name="RouteTargetModeComboBox" Header="{Binding ExitType, Source={StaticResource UiText}}" SelectionChanged="RouteTargetModeComboBox_SelectionChanged"/>
                             </local:ResponsiveGrid>
                             <local:ResponsiveGrid ColumnSpacing="16" RowSpacing="16" MinColumnWidth="240">
@@ -620,7 +629,7 @@
                                 </local:FlowPanel>
                                 <StackPanel x:Name="ReceiveConfirmArea" Visibility="Collapsed" Spacing="16">
                                     <ListView x:Name="ReceivePreview" MaxHeight="200" SelectionMode="Multiple" DisplayMemberPath="Name"/>
-                                    <Button Style="{StaticResource SmallPillButton}" Click="ConfirmTransfer_Click" HorizontalAlignment="Left"><TextBlock Style="{StaticResource ButtonLabel}" Text="{Binding ImportSelectedSubscriptions, Source={StaticResource UiText}}"/></Button>
+                                    <Button x:Name="ConfirmTransferButton" Style="{StaticResource SmallPillButton}" Click="ConfirmTransfer_Click" HorizontalAlignment="Left"><TextBlock Style="{StaticResource ButtonLabel}" Text="{Binding ImportSelectedSubscriptions, Source={StaticResource UiText}}"/></Button>
                                 </StackPanel>
                             </StackPanel></Expander>
                             <Expander x:Name="SendSection" Header="{Binding SendToPhoneLabel, Source={StaticResource UiText}}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"><StackPanel Spacing="16">

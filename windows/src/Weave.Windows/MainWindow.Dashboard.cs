@@ -396,7 +396,7 @@ public sealed partial class MainWindow
     {
         if (!_initialized) return;
         var direct = RoutingSelector.SelectedIndex == 2;
-        SubscriptionComboBox.IsEnabled = NodeComboBox.IsEnabled = QuickNodes.IsEnabled = ChainToggle.IsEnabled = !direct;
+        SubscriptionComboBox.IsEnabled = NodeComboBox.IsEnabled = QuickNodes.IsEnabled = ChainToggle.IsEnabled = !direct && _model.LibraryViewUsable;
         ModeExplanation.Text = RoutingSelector.SelectedIndex switch
         {
             1 => L.T("全部走默认出口（或默认链），忽略应用、域名和国内直连规则。"),
@@ -420,6 +420,7 @@ public sealed partial class MainWindow
 
     private void SetImportOpen(bool open)
     {
+        if (open && RejectUnavailableLibrary()) return;
         _importOpen = open;
         UpdateImportSurface();
         DispatcherQueue.TryEnqueue(() =>

@@ -35,7 +35,7 @@ public sealed class ConnectionInspectorTests
         }));
         await Assert.ThrowsAsync<InvalidDataException>(()=>c.CloseConnectionAsync(a,default));
         var first=await c.ListConnectionsAsync(default);
-        Assert.Equal(new LiveConnection(a,"example.com","TCP","DomainSuffix",234,12),Assert.Single(first.Rows));
+        Assert.Equal(new LiveConnection(a,"example.com","TCP","DomainSuffix",234,12,3),Assert.Single(first.Rows));
         var wire=JsonSerializer.Serialize(first); Assert.DoesNotContain("10.0.0.3",wire); Assert.DoesNotContain("Private",wire); Assert.DoesNotContain("private-suffix",wire);
         Assert.Equal("192.0.2.4",Assert.Single((await c.ListConnectionsAsync(default)).Rows).Host);
         await Assert.ThrowsAsync<InvalidDataException>(()=>c.CloseConnectionAsync(a,default));

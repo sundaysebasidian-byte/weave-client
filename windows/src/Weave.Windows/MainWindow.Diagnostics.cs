@@ -7,6 +7,10 @@ namespace Weave.Windows;
 public sealed partial class MainWindow
 {
     private bool _summaryOpen;
+    // Both fields are owned by the UI thread. Do not wait for a queued StatusChanged callback
+    // to determine whether a completed run still belongs to the current network.
+    private DiagnosticEvidenceIdentity? _diagnosticEvidenceIdentity;
+    private Task? _diagnosticSaveTask;
 
     private bool _proxySnapshotOpen;
 
@@ -83,24 +87,79 @@ public sealed partial class MainWindow
         _summaryOpen = true;
         try
         {
-            var summary = DiagnosticSafeSummary.Build(
-                DiagnosticResults.ItemsSource as IEnumerable<ProbeResult> ?? Array.Empty<ProbeResult>(), _diagnosticsHistorical, _diagnosticRunState);
-            var content = new StackPanel { Spacing = 14 };
-            content.Children.Add(new TextBlock { Text = L.T("仅包含检测状态与耗时，不含 IP、订阅或节点信息。复制后，其他应用可能读取剪贴板。"), TextWrapping = TextWrapping.Wrap });
-            content.Children.Add(new TextBlock { Text = summary, TextWrapping = TextWrapping.Wrap,
-                FontFamily = new Microsoft.UI.Xaml.Media.FontFamily("Consolas"), FontSize = 12, IsTextSelectionEnabled = true });
-            var dialog = new ContentDialog { Title = L.T("脱敏检测摘要"), XamlRoot = RootGrid.XamlRoot, RequestedTheme = RootGrid.ActualTheme,
-                Content = new ScrollViewer { MaxHeight = 420, Content = content },
-                PrimaryButtonText = L.T("复制"), CloseButtonText = L.T("取消"), DefaultButton = ContentDialogButton.Close };
-            if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
-            var package = new global::Windows.ApplicationModel.DataTransfer.DataPackage();
-            package.SetText(summary);
-            var copied = global::Windows.ApplicationModel.DataTransfer.Clipboard.SetContentWithOptions(package,
-                new global::Windows.ApplicationModel.DataTransfer.ClipboardContentOptions { IsAllowedInHistory = false, IsRoamable = false });
-            MessageText.Text = L.T(copied ? "已复制脱敏摘要" : "无法写入剪贴板，请重试");
+            // All row and run-state fields are UI-owned and sampled without an await.
+            var rows = (DiagnosticResults.ItemsSource as IEnumerable<ProbeResult> ?? Array.Empty<ProbeResult>()).Take(64).ToArray();
+            var runState = _diagnosticRunState;
+            // Timestamp before checking the monotonic model revision: if it changes during
+            // the check, conservatively mark historical. A later change does not alter this preview.
+            var previewedAt = DateTimeOffset.UtcNow;
+            var historical = DiagnosticEvidenceIdentity.IsHistoricalAtPreview(_diagnosticsHistorical,
+                runState != DiagnosticRunState.NotRun || rows.Any(row => !row.Pending), _diagnosticEvidenceIdentity,
+                () => _model.NetworkRevision, () => _model.ActiveConnection, () => _model.IsConnected);
+            var snapshot = DiagnosticSafeSummary.Capture(rows, historical, runState, _diagnosticsMeasuredAt, previewedAt);
+            var cancellation = _lifetime.Token;
+            string? notice = null;
+            while (!_closed && !cancellation.IsCancellationRequested)
+            {
+                var content = new StackPanel { Spacing = 14 };
+                content.Children.Add(new TextBlock { Text = L.T("此摘要固定在预览时刻，包括检测状态与时间，不含 IP、订阅或节点信息。网络或节点变化后，请重新检测并打开新摘要。复制后，其他应用可能读取剪贴板。"), TextWrapping = TextWrapping.Wrap });
+                if (historical)
+                    content.Children.Add(new TextBlock { Text = L.T("这是历史结果。当前连接已变化，或无法确认仍是同一次连接。"), TextWrapping = TextWrapping.Wrap });
+                if (notice is not null)
+                {
+                    var status = new TextBlock { Text = L.T(notice), TextWrapping = TextWrapping.Wrap };
+                    Microsoft.UI.Xaml.Automation.AutomationProperties.SetLiveSetting(status, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
+                    content.Children.Add(status);
+                }
+                content.Children.Add(new TextBlock { Text = snapshot.Text, TextWrapping = TextWrapping.Wrap,
+                    FontFamily = new Microsoft.UI.Xaml.Media.FontFamily("Consolas"), FontSize = 12, IsTextSelectionEnabled = true });
+                var dialog = new ContentDialog { Title = L.T("脱敏检测摘要"), XamlRoot = RootGrid.XamlRoot, RequestedTheme = RootGrid.ActualTheme,
+                    Content = new ScrollViewer { MaxHeight = 420, Content = content },
+                    PrimaryButtonText = L.T("复制"), SecondaryButtonText = L.T("保存文本"), CloseButtonText = L.T("取消"),
+                    DefaultButton = ContentDialogButton.Close };
+                var choice = await dialog.ShowAsync();
+                if (_closed || cancellation.IsCancellationRequested) return;
+                if (choice == ContentDialogResult.Primary)
+                {
+                    bool copied;
+                    try
+                    {
+                        var package = new global::Windows.ApplicationModel.DataTransfer.DataPackage();
+                        package.SetText(snapshot.Text);
+                        copied = global::Windows.ApplicationModel.DataTransfer.Clipboard.SetContentWithOptions(package,
+                            new global::Windows.ApplicationModel.DataTransfer.ClipboardContentOptions { IsAllowedInHistory = false, IsRoamable = false });
+                    }
+                    catch (Exception error) when (error is System.Runtime.InteropServices.COMException or InvalidOperationException or UnauthorizedAccessException)
+                    { copied = false; }
+                    if (!_closed) MessageText.Text = L.T(copied ? "已复制脱敏摘要" : "无法写入剪贴板，请重试");
+                    return;
+                }
+                if (choice != ContentDialogResult.Secondary) return;
+                try
+                {
+                    var path = DesktopFilePicker.SaveDiagnosticText(WinRT.Interop.WindowNative.GetWindowHandle(this));
+                    if (_closed || cancellation.IsCancellationRequested) return;
+                    if (path is null) { notice = null; continue; }
+                    // Register before yielding the dispatcher so normal Close can cancel
+                    // and wait for the task. No more than one save belongs to this preview.
+                    var save = Task.Run(() => snapshot.SaveNew(path, cancellation), cancellation);
+                    _diagnosticSaveTask = save;
+                    try { await save; }
+                    finally { if (ReferenceEquals(_diagnosticSaveTask, save)) _diagnosticSaveTask = null; }
+                    if (!_closed) MessageText.Text = L.T("已保存脱敏摘要");
+                    return;
+                }
+                catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { return; }
+                catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or
+                    ArgumentException or NotSupportedException or System.ComponentModel.Win32Exception)
+                {
+                    // Reopen the exact frozen preview. A different destination may be chosen; never overwrite.
+                    notice = "无法保存摘要，请选择新的 TXT 文件名。已有文件不会被覆盖；保存失败时可能保留临时文件。";
+                }
+            }
         }
         catch (Exception error) when (error is System.Runtime.InteropServices.COMException or InvalidOperationException or UnauthorizedAccessException)
-        { MessageText.Text = L.T("无法写入剪贴板，请重试"); }
+        { if (!_closed) MessageText.Text = L.T("无法打开脱敏摘要，请重试"); }
         finally { _summaryOpen = false; }
     }
 }

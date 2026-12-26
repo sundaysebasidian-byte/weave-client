@@ -71,6 +71,15 @@ public sealed partial class MainWindow
                 HorizontalContentAlignment = HorizontalAlignment.Stretch, Visibility = Visibility.Collapsed };
             var filter = new TextBox { PlaceholderText = L.T("筛选目标、协议或规则"), MaxLength = 128 };
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(filter, L.T("筛选活动连接"));
+            var sort = new ComboBox
+            {
+                ItemsSource = new[] { L.T("排序：默认顺序"), L.T("排序：总字节"), L.T("排序：下载字节"), L.T("排序：上传字节") },
+                SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch,
+            };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(sort, L.T("排序活动连接"));
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(sort, "ConnectionInspectorSort");
+            var connectionFilters = new ResponsiveGrid { MinColumnWidth = 166, RowSpacing = 8, ColumnSpacing = 8 };
+            connectionFilters.Children.Add(filter); connectionFilters.Children.Add(sort);
             var appFilter = new TextBox { PlaceholderText = L.T("按应用名称筛选"), MaxLength = 128, Visibility = Visibility.Collapsed };
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(appFilter, appFilter.PlaceholderText);
             var showApps = false;
@@ -82,13 +91,17 @@ public sealed partial class MainWindow
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(draftRule, "DraftObservedAppRoute");
             controls.Children.Add(refresh); controls.Children.Add(closeOne); controls.Children.Add(draftRule);
             var body = new StackPanel { Spacing = 12 };
-            body.Children.Add(tabs); body.Children.Add(filter); body.Children.Add(appFilter); body.Children.Add(controls); body.Children.Add(draftWarning); body.Children.Add(status); body.Children.Add(list); body.Children.Add(appList);
+            body.Children.Add(tabs); body.Children.Add(connectionFilters); body.Children.Add(appFilter); body.Children.Add(controls); body.Children.Add(draftWarning); body.Children.Add(status); body.Children.Add(list); body.Children.Add(appList);
             var dialog = new ContentDialog { Title = L.T("活动连接"), XamlRoot = RootGrid.XamlRoot,
                 RequestedTheme = RootGrid.ActualTheme, Content = body, CloseButtonText = L.T("关闭面板"),
                 DefaultButton = ContentDialogButton.Close };
             var busy = false;
             ConnectionSnapshot? current = null;
             var cached = new List<(LiveConnection Model, ListViewItem View)>();
+            (LiveConnection Model, ListViewItem View)[] ordered = [];
+            var order = LiveConnectionOrder.Default;
+            bool hasUnknownCounters = false;
+            var selectionEpoch = new ConnectionSelectionEpoch();
             var appRows = new List<(ActiveAppBytes Model, ListViewItem View)>();
             string? lastTerm = null, lastAppTerm = null;
             string sampleVolume = "";
@@ -97,6 +110,12 @@ public sealed partial class MainWindow
             {
                 pendingApp = confirmedDraft = null;
                 draftWarning.Visibility = Visibility.Collapsed;
+                if (!_dataLoaded || !_model.LibraryViewUsable)
+                {
+                    draftRule.Content = L.T("起草分流规则");
+                    draftRule.IsEnabled = false;
+                    return;
+                }
                 var name = (appList.SelectedItem as ListViewItem)?.Tag as string;
                 var state = ObservedRouteDraft.Assess(name, ProcessNameBox.Text, _model.AppRoutes);
                 draftRule.Content = L.T(state == ObservedRouteDraftState.AlreadySaved ? "已有分流规则" : "起草分流规则");
@@ -123,14 +142,46 @@ public sealed partial class MainWindow
                 string term = filter.Text.Trim();
                 if (string.Equals(term, lastTerm, StringComparison.OrdinalIgnoreCase)) return;
                 lastTerm = term;
-                OrderedFilter.Apply(cached, list.Items, model => model.MatchesInspectorFilter(term), view =>
+                OrderedFilter.Apply(ordered, list.Items, model => model.MatchesInspectorFilter(term), view =>
                 {
                     // A detached ListViewItem can retain IsSelected and reselect itself when it returns.
                     if (view.IsSelected) view.IsSelected = false;
                 });
+                if (list.SelectedItem is ListViewItem selected && !list.Items.Contains(selected)) list.SelectedItem = null;
+                UpdateCloseAction();
                 status.Text = FormatInspectorSummary(current, term.Length == 0 ? null : list.Items.Count);
+                if (hasUnknownCounters)
+                    status.Text += "\n" + L.T("— 表示未确认的计数。按字节排序时，未知值排在末尾。");
             }
-            filter.TextChanged += (_, _) => FilterRows();
+            Guid? SelectedId() => list.SelectedItem is ListViewItem { Tag: Guid id } selected && list.Items.Contains(selected) ? id : null;
+            void RestoreVisibleSelection(Guid? selected)
+            {
+                if (selected is not Guid id) return;
+                foreach (var view in list.Items.OfType<ListViewItem>())
+                    if (view.Tag is Guid visibleId && visibleId == id) { list.SelectedItem = view; return; }
+            }
+            bool CanCloseSelection() => !busy && !showApps && current is not null && !token.IsCancellationRequested &&
+                ReferenceEquals(_model.ActiveConnection, session) && _model.IsConnected && SelectedId().HasValue;
+            void UpdateCloseAction() => closeOne.IsEnabled = CanCloseSelection();
+            void SortRows()
+            {
+                if (sort.SelectedIndex < 0 || sort.SelectedIndex > 3) return;
+                order = (LiveConnectionOrder)sort.SelectedIndex;
+                if (current is null || showApps || token.IsCancellationRequested) return;
+                var next = LiveConnectionOrdering.Order(cached, order);
+                if (ordered.SequenceEqual(next)) return;
+                var selected = SelectedId();
+                list.SelectedItem = null;
+                foreach (var (_, view) in ordered) if (view.IsSelected) view.IsSelected = false;
+                list.Items.Clear(); // explicit user reorder; incremental filtering still retains existing rows
+                ordered = next;
+                lastTerm = null;
+                FilterRows();
+                RestoreVisibleSelection(selected);
+                UpdateCloseAction();
+            }
+            sort.SelectionChanged += (_, _) => SortRows();
+            filter.TextChanged += (_, _) => { selectionEpoch.Invalidate(); FilterRows(); };
             var find = new Microsoft.UI.Xaml.Input.KeyboardAccelerator
             {
                 Key = global::Windows.System.VirtualKey.F, Modifiers = global::Windows.System.VirtualKeyModifiers.Control,
@@ -150,10 +201,10 @@ public sealed partial class MainWindow
             }
             filter.KeyDown += FilterKeyDown; appFilter.KeyDown += FilterKeyDown;
 
-            async Task ReadPageAsync(bool requestedApps, Guid? endId)
+            async Task ReadPageAsync(bool requestedApps, Guid? endId, ConnectionSelectionEpoch.Bookmark? keepSelection)
             {
-                current = null; lastTerm = lastAppTerm = null; cached.Clear(); appRows.Clear();
-                appList.Items.Clear(); list.Items.Clear(); ResetDraftAction(); status.Text = L.T("正在读取连接…");
+                current = null; lastTerm = lastAppTerm = null; cached.Clear(); ordered = []; hasUnknownCounters = false; appRows.Clear();
+                appList.Items.Clear(); list.SelectedItem = null; list.Items.Clear(); ResetDraftAction(); status.Text = L.T("正在读取连接…");
                 try
                 {
                     if (endId.HasValue) await _model.CloseConnectionAsync(session, endId.Value, token);
@@ -170,12 +221,16 @@ public sealed partial class MainWindow
                         var details = new StackPanel { Spacing = 2 };
                         details.Children.Add(new TextBlock { Text = string.IsNullOrEmpty(row.Host) ? L.T("未知目标") : row.Host,
                             TextTrimming = TextTrimming.CharacterEllipsis });
-                        details.Children.Add(new TextBlock { Text = $"{row.Network}  {row.Rule}     ↓ {FormatCounter(row.Download)}   ↑ {FormatCounter(row.Upload)}",
+                        details.Children.Add(new TextBlock { Text = $"{row.Network}  {row.Rule}     ↓ {FormatRowCounter(row.MeasuredDownload)}   ↑ {FormatRowCounter(row.MeasuredUpload)}",
                             FontSize = 12, Opacity = 0.8, TextTrimming = TextTrimming.CharacterEllipsis });
                         cached.Add((row, new ListViewItem { Content = details, Tag = row.Id, HorizontalContentAlignment = HorizontalAlignment.Stretch }));
                     }
+                    ordered = LiveConnectionOrdering.Order(cached, order);
+                    hasUnknownCounters = snapshot.Rows.Any(row => row.MeasuredDownload is null || row.MeasuredUpload is null);
                     current = snapshot;
                     FilterRows();
+                    if (ReferenceEquals(_model.ActiveConnection, session) && _model.IsConnected)
+                        RestoreVisibleSelection(selectionEpoch.Resolve(keepSelection));
                 }
                 catch (OperationCanceledException) when (token.IsCancellationRequested) { }
                 catch (Exception error) when (error is IOException or InvalidDataException or InvalidOperationException or HttpRequestException or
@@ -185,6 +240,8 @@ public sealed partial class MainWindow
             async Task ReloadAsync(Guid? endId = null)
             {
                 if (busy || token.IsCancellationRequested) return;
+                ConnectionSelectionEpoch.Bookmark? keepSelection = !showApps && current is not null && !endId.HasValue
+                    ? selectionEpoch.Capture(SelectedId()) : null;
                 busy = true;
                 closeOne.IsEnabled = refresh.IsEnabled = false;
                 try
@@ -195,17 +252,19 @@ public sealed partial class MainWindow
                     do
                     {
                         requestedApps = showApps;
-                        await ReadPageAsync(requestedApps, endId);
-                        endId = null; // a close action is never replayed for the next view
+                        await ReadPageAsync(requestedApps, endId, keepSelection);
+                        endId = null; keepSelection = null; // never replay an action or old selection for another view
                     } while (!token.IsCancellationRequested && requestedApps != showApps);
                 }
-                finally { busy = false; if (!token.IsCancellationRequested) { refresh.IsEnabled = true; ResetDraftAction(); } }
+                finally { busy = false; if (!token.IsCancellationRequested) { refresh.IsEnabled = true; UpdateCloseAction(); ResetDraftAction(); } }
             }
             async Task SwitchAsync(bool toApps)
             {
                 if (toApps == showApps || token.IsCancellationRequested) return;
+                selectionEpoch.Invalidate();
                 showApps = toApps;
-                filter.Visibility = list.Visibility = closeOne.Visibility = showApps ? Visibility.Collapsed : Visibility.Visible;
+                connectionFilters.Visibility = list.Visibility = closeOne.Visibility = showApps ? Visibility.Collapsed : Visibility.Visible;
+                UpdateCloseAction();
                 appFilter.Visibility = appList.Visibility = draftRule.Visibility = showApps ? Visibility.Visible : Visibility.Collapsed;
                 ResetDraftAction();
                 await ReloadAsync();
@@ -214,12 +273,12 @@ public sealed partial class MainWindow
             {
                 if (tabs.SelectedItem is { } selected) await SwitchAsync(ReferenceEquals(selected, appsTab));
             };
-            list.SelectionChanged += (_, _) => closeOne.IsEnabled = !busy && list.SelectedItem is ListViewItem { Tag: Guid };
+            list.SelectionChanged += (_, _) => UpdateCloseAction();
             refresh.Click += async (_, _) => await ReloadAsync();
-            closeOne.Click += async (_, _) => { if (list.SelectedItem is ListViewItem { Tag: Guid id }) await ReloadAsync(id); };
+            closeOne.Click += async (_, _) => { if (CanCloseSelection() && SelectedId() is Guid id) await ReloadAsync(id); };
             draftRule.Click += (_, _) =>
             {
-                if (busy || !showApps || current is null || token.IsCancellationRequested ||
+                if (busy || !showApps || current is null || token.IsCancellationRequested || !_dataLoaded || !_model.LibraryViewUsable ||
                     !ReferenceEquals(_model.ActiveConnection, session) || appList.SelectedItem is not ListViewItem { Tag: string name })
                 { ResetDraftAction(); return; }
                 var state = ObservedRouteDraft.Assess(name, ProcessNameBox.Text, _model.AppRoutes);
@@ -238,7 +297,7 @@ public sealed partial class MainWindow
             dialog.Opened += async (_, _) => await ReloadAsync();
             dialog.Closing += (_, _) => life.Cancel();
             await dialog.ShowAsync();
-            if (selectedForRoute is not { } appName || _closed || _lifetime.IsCancellationRequested || !ReferenceEquals(_model.ActiveConnection, session)) return;
+            if (selectedForRoute is not { } appName || _closed || _lifetime.IsCancellationRequested || !_dataLoaded || !_model.LibraryViewUsable || !ReferenceEquals(_model.ActiveConnection, session)) return;
             var latest = ObservedRouteDraft.Assess(appName, ProcessNameBox.Text, _model.AppRoutes);
             if (latest != ObservedRouteDraftState.Ready && !(latest == ObservedRouteDraftState.ConfirmReplacement && replacedDraft == ProcessNameBox.Text)) return;
             NavigateTo("2");
@@ -247,7 +306,7 @@ public sealed partial class MainWindow
             // routing page's layout, without stealing focus after a later navigation.
             DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
             {
-                if (_closed || _page != "2" || ProcessNameBox.Text != appName) return;
+                if (_closed || _page != "2" || !_dataLoaded || !_model.LibraryViewUsable || ProcessNameBox.Text != appName) return;
                 RoutesPanel.UpdateLayout();
                 ProcessNameBox.Focus(FocusState.Keyboard);
             });
@@ -299,6 +358,7 @@ public sealed partial class MainWindow
         ? FormatCounter((long)bytes)
         : (bytes / 1152921504606846976m).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + " EiB";
 
+    private static string FormatRowCounter(long? bytes) => bytes is long count ? FormatCounter(count) : "—";
     private static string FormatCounter(long bytes) => bytes < 1024 ? $"{bytes} B" : Volume(bytes);
     private static string Volume(long value) { var (amount, unit) = RateFormat.Total(value); return $"{amount} {unit}"; }
 }

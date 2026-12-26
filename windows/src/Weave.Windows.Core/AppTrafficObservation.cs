@@ -41,6 +41,11 @@ internal static class ObservedRouteDraft
     internal static ObservedRouteDraftState Assess(string? observed, string currentDraft, IEnumerable<WindowsAppRoute> routes)
     {
         if (!ActiveAppTraffic.IsSafeName(observed)) return ObservedRouteDraftState.Unavailable;
+        return AssessValidatedName(observed!, currentDraft, routes);
+    }
+
+    internal static ObservedRouteDraftState AssessValidatedName(string observed, string currentDraft, IEnumerable<WindowsAppRoute> routes)
+    {
         if (routes.Any(r => string.Equals(r.ProcessName, observed, StringComparison.OrdinalIgnoreCase)))
             return ObservedRouteDraftState.AlreadySaved;
         return string.IsNullOrWhiteSpace(currentDraft) || string.Equals(currentDraft.Trim(), observed, StringComparison.OrdinalIgnoreCase)

@@ -19,7 +19,8 @@ internal sealed class WeaveAppModel : IAsyncDisposable
     private BrokerClient? _broker;
     private RuntimeSession? _runtimeSession;
     private volatile bool _runtimeCleanupPending;
-    public ConnectionEndpoint? ActiveConnection { get; private set; }
+    private volatile ConnectionEndpoint? _activeConnection;
+    public ConnectionEndpoint? ActiveConnection { get => _activeConnection; private set => _activeConnection = value; }
     private volatile ConnectionHealthState _health;
     public ConnectionHealthState Health { get => _health; private set => _health = value; }
     private readonly SemaphoreSlim _connectionGate = new(1, 1);
@@ -56,7 +57,7 @@ internal sealed class WeaveAppModel : IAsyncDisposable
             {
                 throw new IOException(L.T("分流规则未保存，原有规则未变。请关闭占用规则文件的程序或检查可用空间，然后重试。"), ex);
             }
-        }, _initialConfig.RequireReady);
+        }, RequireLibraryReady);
     }
 
     public ObservableCollection<SubscriptionRecord> Subscriptions { get; } = new();
@@ -131,23 +132,52 @@ internal sealed class WeaveAppModel : IAsyncDisposable
 
     public async Task<SubscriptionRecord> ImportTextAsync(string name, string source, string payload, CancellationToken cancellationToken = default)
     {
-        _initialConfig.RequireReady();
+        RequireLibraryReady();
         var record = await _importer.ImportTextAsync(name, source, payload, cancellationToken);
         return await StoreImportedAsync(record, cancellationToken);
     }
 
     public async Task<SubscriptionRecord> ImportUrlAsync(string name, string source, CancellationToken cancellationToken)
     {
-        _initialConfig.RequireReady();
+        RequireLibraryReady();
         var record = await _importer.ImportUrlAsync(name, source, cancellationToken);
         return await StoreImportedAsync(record, cancellationToken);
     }
 
     public async Task<SubscriptionRecord> ImportFileAsync(string name, string path, CancellationToken cancellationToken = default)
     {
-        _initialConfig.RequireReady();
+        RequireLibraryReady();
         var record = await _importer.ImportFileAsync(name, path, cancellationToken);
         return await StoreImportedAsync(record, cancellationToken);
+    }
+
+
+    internal async Task<(int Total, IReadOnlyList<ArchivedProvider> Adds)> PreviewArchiveAsync(string path, CancellationToken token)
+    {
+        RequireLibraryReady();
+        return await Task.Run(() =>
+        {
+            var entries = PortableSubscriptionArchive.Read(path, _importer, token);
+            return (entries.Count, _vault.SelectArchiveAdds(entries, false, token));
+        }, token);
+    }
+
+    private readonly ArchiveLibraryPublication _libraryPublication = new();
+    internal bool LibraryViewUsable => _libraryPublication.IsUsable;
+    internal bool LibraryRequiresReopen => _libraryPublication.RequiresReopen;
+
+    private void RequireLibraryReady()
+    {
+        _initialConfig.RequireReady();
+        _libraryPublication.RequireUsable();
+    }
+
+    internal Task<ArchiveImportOutcome> ImportArchiveAddsAsync(IReadOnlyList<ArchivedProvider> approved, CancellationToken token)
+    {
+        RequireLibraryReady();
+        return _libraryPublication.CommitAndPublishAsync(
+            () => Task.Run(() => _vault.SelectArchiveAdds(approved, true, token), token),
+            item => ReplaceInCollection(item.Parsed));
     }
 
     // Runs on the UI thread (callers await without ConfigureAwait(false)): identity lookup and the collection are UI-owned.
@@ -163,7 +193,7 @@ internal sealed class WeaveAppModel : IAsyncDisposable
 
     public async Task ImportTransferAsync(IReadOnlyList<TransferSubscription> items, CancellationToken cancellationToken = default)
     {
-        _initialConfig.RequireReady();
+        RequireLibraryReady();
         // Parse every selected subscription before the single atomic vault write.
         var parsed = new List<SubscriptionRecord>(items.Count);
         foreach (var item in items)
@@ -195,7 +225,7 @@ internal sealed class WeaveAppModel : IAsyncDisposable
 
     private void EnsureSubscriptionCanBeRemoved(string id)
     {
-        _initialConfig.RequireReady();
+        RequireLibraryReady();
         if (AppRoutes.Any(route => route.Target.SubscriptionId == id))
             throw new InvalidOperationException(L.T("请先删除引用此订阅的应用分流，避免应用意外改走其他出口。"));
     }
@@ -209,7 +239,7 @@ internal sealed class WeaveAppModel : IAsyncDisposable
     public async Task<ProfileRefreshResult> EditAsync(SubscriptionRecord existing, string name, string source, CancellationToken token,
         Func<SubscriptionRecord, SubscriptionRecord, Task<bool>> confirm)
     {
-        _initialConfig.RequireReady();
+        RequireLibraryReady();
         var parsed = source.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
             ? await _importer.ImportUrlAsync(name, source, token)
             : await _importer.ImportTextAsync(name, existing.Source, existing.ProviderYaml, token);
@@ -227,7 +257,7 @@ internal sealed class WeaveAppModel : IAsyncDisposable
 
     public async Task<SubscriptionRecord> UndoSubscriptionAsync(SubscriptionRecord expected, CancellationToken token)
     {
-        _initialConfig.RequireReady();
+        RequireLibraryReady();
         var referenced = AppRoutes.Where(route => route.Target.SubscriptionId == expected.Id && route.Target.NodeId is not null)
             .Select(route => route.Target.NodeId!).ToHashSet(StringComparer.Ordinal);
         if (NetworkOptions.ChainEntrySubscriptionId == expected.Id && NetworkOptions.ChainEntryNodeId is { } hop) referenced.Add(hop);
@@ -258,7 +288,7 @@ internal sealed class WeaveAppModel : IAsyncDisposable
 
     public async Task ConnectAsync(string subscriptionId, string? nodeId, CancellationToken cancellationToken)
     {
-        _initialConfig.RequireReady();
+        RequireLibraryReady();
         await _connectionGate.WaitAsync(cancellationToken);
         try
         {

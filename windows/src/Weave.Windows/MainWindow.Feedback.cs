@@ -88,7 +88,7 @@ public sealed partial class MainWindow
 
     private void Root_DragOver(object sender, DragEventArgs e)
     {
-        if (_busy || !_dataLoaded || !CanImport(e.DataView))
+        if (_busy || !_dataLoaded || !_model.LibraryViewUsable || !CanImport(e.DataView))
         {
             e.AcceptedOperation = DataPackageOperation.None;
             DropHint.Opacity = 0;
@@ -105,7 +105,7 @@ public sealed partial class MainWindow
     private async void Root_Drop(object sender, DragEventArgs e)
     {
         DropHint.Opacity = 0;
-        if (_busy || !_dataLoaded) return;
+        if (_busy || !_dataLoaded || !_model.LibraryViewUsable) return;
         var deferral = e.GetDeferral();
         try
         {
@@ -125,7 +125,7 @@ public sealed partial class MainWindow
     // Ctrl+V on the Subscriptions page imports a copied link or configuration; inside a text field it stays an ordinary paste.
     private async void PasteAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
     {
-        if (_page != "1" || _busy || !_dataLoaded) return;
+        if (_page != "1" || _busy || !_dataLoaded || !_model.LibraryViewUsable) return;
         if (FocusManager.GetFocusedElement(RootGrid.XamlRoot) is TextBox or ComboBox or RichEditBox or PasswordBox) return;
         var view = Clipboard.GetContent();
         if (!view.Contains(StandardDataFormats.Text)) return;
@@ -135,6 +135,7 @@ public sealed partial class MainWindow
 
     private async Task ImportSourceAsync(string? path, string? text)
     {
+        if (RejectUnavailableLibrary()) return;
         if (path is null && string.IsNullOrWhiteSpace(text)) return;
         NavigateTo("1");
         await RunCancellableAsync(async token =>
@@ -144,6 +145,11 @@ public sealed partial class MainWindow
                 var value = await QrTransfer.ReadAsync(path);
                 token.ThrowIfCancellationRequested();
                 AcceptQr(value); // Preview only; importing a subscription or receiving a transfer still requires confirmation.
+                return;
+            }
+            if (path is not null && Path.GetExtension(path).Equals(".zip", StringComparison.OrdinalIgnoreCase))
+            {
+                await PreviewProviderArchiveAsync(path, token);
                 return;
             }
             SubscriptionRecord record;

@@ -60,6 +60,37 @@ public sealed class SubscriptionVault
         }
     }
 
+
+    // Snapshot and commit share the same add-only comparison. Commit always rereads
+    // the current vault and can only shrink the exact list the user previewed.
+    internal IReadOnlyList<ArchivedProvider> SelectArchiveAdds(IReadOnlyList<ArchivedProvider> entries, bool commit, CancellationToken token)
+    {
+        lock (_gate)
+        {
+            token.ThrowIfCancellationRequested();
+            var records = ListUnsafe();
+            var ids = records.Select(r => r.Id).ToHashSet(StringComparer.Ordinal);
+            var contents = records.Select(r => r.ProviderYaml).ToHashSet(StringComparer.Ordinal);
+            var added = new List<ArchivedProvider>();
+            foreach (var candidate in entries)
+            {
+                token.ThrowIfCancellationRequested();
+                if (candidate.IsIn(contents) || !ids.Add(candidate.Parsed.Id)) continue;
+                contents.Add(candidate.OriginalYaml);
+                contents.Add(candidate.Parsed.ProviderYaml);
+                added.Add(candidate);
+            }
+            if (commit && added.Count > 0)
+            {
+                records.AddRange(added.Select(item => item.Parsed));
+                token.ThrowIfCancellationRequested();
+                SaveUnsafe(records);
+                foreach (var item in added) ForgetUndo(item.Parsed.Id);
+            }
+            return added;
+        }
+    }
+
     public void Merge(IReadOnlyList<SubscriptionRecord> incoming)
     {
         lock (_gate)

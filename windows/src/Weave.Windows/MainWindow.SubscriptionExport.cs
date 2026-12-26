@@ -13,19 +13,19 @@ public sealed partial class MainWindow
 
     private async void ExportSubscriptions_Click(object sender, RoutedEventArgs e)
     {
-        if (_busy) return;
+        if (_busy || !_dataLoaded || RejectUnavailableLibrary()) return;
         var selected = SubscriptionListView.SelectedItems.Cast<SubscriptionRecord>().ToArray();
         if (selected.Length == 0) { MessageText.Text = L.T("请先勾选要分享的订阅；未勾选的不会导出"); return; }
         var warning = new ContentDialog { Title = L.F($"导出 {selected.Length} 份订阅？"),
             Content = L.T("文件包含服务器和连接密码，不加密。请妥善保管，勿上传公开仓库。"),
             PrimaryButtonText = L.T("继续导出"), CloseButtonText = L.T("取消"), XamlRoot = RootGrid.XamlRoot, RequestedTheme = RootGrid.ActualTheme,
             DefaultButton = ContentDialogButton.Close };
-        if (await warning.ShowAsync() != ContentDialogResult.Primary) return;
+        if (await warning.ShowAsync() != ContentDialogResult.Primary || !_dataLoaded || RejectUnavailableLibrary()) return;
 
         var export = RunCancellableAsync(async token =>
         {
             var path = DesktopFilePicker.SaveZip(WindowNative.GetWindowHandle(this));
-            if (path is null) return;
+            if (path is null || !_dataLoaded || RejectUnavailableLibrary()) return;
             var providers = selected.Select(record => record.ProviderYaml).ToArray();
             string? previousCopy;
             try
