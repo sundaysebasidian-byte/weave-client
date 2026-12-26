@@ -16,6 +16,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -304,12 +309,15 @@ internal fun ExitPickerPage(
                 regions?.forEachIndexed { part, region ->
                     item(key = "region.$part", contentType = "region") {
                         // One unnamed group needs no heading; after a named one it does, or it reads as its tail.
-                        if (regions.size > 1 || region.code != null || region.favorite) RegionHeading(region)
+                        // Joined small places and nodes of no known place are both "other"; one heading serves both.
+                        val before = regions.getOrNull(part - 1)
+                        val repeated = region.code == null && !region.favorite && before != null && before.code == null && !before.favorite
+                        if (!repeated && (regions.size > 1 || region.code != null || region.favorite)) RegionHeading(region)
                         else Spacer(Modifier.height(16.dp))
                     }
                     itemsIndexed(region.nodes, key = { _, it -> "node.${it.id}" }, contentType = { _, _ -> "target-node" }) { index, node ->
                         SelectableNodeOptionRow(
-                            first = index == 0,
+                            first = index == 0, last = index == region.nodes.lastIndex,
                             showRegion = region.mixed || region.favorite,
                             favorite = region.favorite,
                             onFavorite = { onFavorite(node) },
@@ -427,6 +435,40 @@ private fun ExitCard(
     )
 }
 
+/** One piece of a long list drawn as a single card: only its outer rows are round. A hairline parts the rows. */
+@Composable
+internal fun Modifier.listPiece(first: Boolean, last: Boolean, selected: Boolean = false): Modifier {
+    if (first && last) return weaveCard(selected)
+    val scheme = MaterialTheme.colorScheme
+    val plain = isGraphite() || io.weave.client.ui.theme.LocalWeavePalette.current == io.weave.client.domain.WeavePalette.MINIMAL_LIGHT
+    val round = WeaveUiTokens.radiusLarge
+    val shape = RoundedCornerShape(
+        topStart = if (first) round else 0.dp, topEnd = if (first) round else 0.dp,
+        bottomStart = if (last) round else 0.dp, bottomEnd = if (last) round else 0.dp,
+    )
+    val edge = scheme.outline.copy(alpha = 0.18f)
+    return background(scheme.surface, shape)
+        .weaveSelectionSurface(selected, shape)
+        .drawWithContent {
+            drawContent()
+            val width = WeaveUiTokens.panelBorderWidth.toPx()
+            val half = width / 2f
+            if (!plain) {
+                // Open at the inner joints, so neighbours read as one outline.
+                val r = round.toPx()
+                val top = if (first) half else -r * 2
+                val bottom = if (last) size.height - half else size.height + r * 2
+                clipRect {
+                    drawRoundRect(edge, Offset(half, top), Size(size.width - width, bottom - top), CornerRadius(r), Stroke(width))
+                }
+            }
+            if (!last) {
+                val inset = 16.dp.toPx()
+                drawLine(scheme.outlineVariant, Offset(inset, size.height - half), Offset(size.width - inset, size.height - half), width)
+            }
+        }
+}
+
 /** The two letters of a node's region, or a route glyph where the name gives none. */
 @Composable
 internal fun RegionDisc(code: String?, selected: Boolean) {
@@ -460,6 +502,7 @@ internal fun SelectableNodeOptionRow(
     displayName: String = node.displayName,
     showProtocol: Boolean = false,
     first: Boolean = true,
+    last: Boolean = true,
     showRegion: Boolean = false,
 ) {
     val haptics = LocalHapticFeedback.current
@@ -473,9 +516,8 @@ internal fun SelectableNodeOptionRow(
     }
     Row(
         Modifier
-            .padding(top = if (first) 0.dp else WeaveUiTokens.listGap)
             .fillMaxWidth()
-            .weaveCard(selected)
+            .listPiece(first, last, selected)
             .combinedClickable(
                 role = Role.RadioButton,
                 onClick = onClick,
@@ -490,7 +532,7 @@ internal fun SelectableNodeOptionRow(
                 stateDescription = "${node.protocol} $evidence"
                 customActions = listOf(CustomAccessibilityAction(starLabel) { onFavorite(); true })
             }
-            .heightIn(min = WeaveUiTokens.rowMinHeight)
+            .heightIn(min = 54.dp)
             .padding(start = if (showRegion) 12.dp else 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
