@@ -225,6 +225,29 @@ public sealed class BrokerClientTests
         Assert.Equal(offered && requested,(await listing).Apps is not null);
     }
 
+    [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(true, true, true)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    public async Task RowCounterQualityRequiresCapabilityAndAbsenceForLegacy(bool offered, bool responseMask, bool valid)
+    {
+        await using var pair = await Pair.CreateAsync();
+        var listing = pair.Client.ListConnectionsAsync(pair.Token);
+        var status = Assert.IsType<BrokerStatus>(await pair.ReadAsync());
+        await pair.ReplyAsync(new(status.Id, Ready:true, Addresses:offered
+            ? ["connection-inspector-v1","connection-row-counters-v1"] : ["connection-inspector-v1"]));
+        var req = Assert.IsType<BrokerConnections>(await pair.ReadAsync());
+        Assert.Equal<bool?>(offered ? true : null, req.IncludeRowCounterQuality);
+        var id = Guid.NewGuid();
+        await pair.ReplyAsync(new(req.Id, Connections:new(1, [new(id,"fixture.invalid","TCP","Match",0,12,responseMask ? (byte?)3 : null)])));
+        if (!valid) { await Assert.ThrowsAsync<InvalidDataException>(() => listing); return; }
+        var row = Assert.Single((await listing).Rows);
+        Assert.Equal<long?>(offered ? 0 : null, row.MeasuredDownload);
+        Assert.Equal<long?>(12,row.MeasuredUpload);
+    }
+
+
     private static BrokerProfile Profile() => new([], [], null, null,
         new(RoutingMode.Direct, false, false, false, DnsProfile.Privacy, null, "", null, null));
 

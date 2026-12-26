@@ -583,5 +583,11 @@
   "请选择有效的 .exe 程序文件名，不含逗号或控制字符。": "Choose a valid .exe filename without commas or control characters.",
   "该程序名已有分流规则，草稿未改动。请先核对已保存的规则。": "A rule already exists for this executable name. The draft is unchanged. Review the saved rule first.",
   "已有未保存的进程名。只替换进程名，当前出口和其他设置不变。": "Replace the unsaved process name only? The current outbound and other settings stay unchanged.",
-  "已填入程序名。同名 .exe 共享该规则；选择出口并保存后，重新连接生效。": "Process name filled in. All .exe processes with this filename share the rule. Choose an outbound, save, then reconnect to apply."
+  "已填入程序名。同名 .exe 共享该规则；选择出口并保存后，重新连接生效。": "Process name filled in. All .exe processes with this filename share the rule. Choose an outbound, save, then reconnect to apply.",
+  "排序：默认顺序": "Sort: Default",
+  "排序：总字节": "Sort: Total bytes",
+  "排序：下载字节": "Sort: Download",
+  "排序：上传字节": "Sort: Upload",
+  "排序活动连接": "Sort inspected connections",
+  "— 表示未确认的计数。按字节排序时，未知值排在末尾。": "— indicates unconfirmed bytes. Unknown values come last when sorting by bytes."
 }

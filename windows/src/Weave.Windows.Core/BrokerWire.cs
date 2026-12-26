@@ -23,7 +23,8 @@ public sealed record BrokerProbe(long Id, string NodeName) : BrokerRequest(Id);
 public sealed record BrokerTraffic(long Id) : BrokerRequest(Id);
 public sealed record BrokerConnections(long Id,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? IncludeTotals = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? IncludeApps = null) : BrokerRequest(Id);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? IncludeApps = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? IncludeRowCounterQuality = null) : BrokerRequest(Id);
 public sealed record BrokerCloseConnection(long Id, Guid ConnectionId) : BrokerRequest(Id);
 public sealed record BrokerReply(long Id, string? Error = null, BrokerRuntimeInfo? Runtime = null,
     string[]? Addresses = null, int? Delay = null, long? Down = null, long? Up = null, bool? Ready = null,

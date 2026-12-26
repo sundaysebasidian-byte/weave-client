@@ -3,8 +3,17 @@ using System.Text.Json;
 
 namespace Weave.Windows.Core;
 
-public sealed record LiveConnection(Guid Id, string Host, string Network, string Rule, long Download, long Upload)
+public sealed record LiveConnection(Guid Id, string Host, string Network, string Rule, long Download, long Upload,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    byte? CounterMask = null)
 {
+    // Bit 0 = measured download, bit 1 = measured upload. Old services encode
+    // absent/invalid as zero, so only a positive legacy counter is unambiguous.
+    internal long? MeasuredDownload => CounterMask is byte mask ? ((mask & 1) != 0 ? Download : null) : Download > 0 ? Download : null;
+    internal long? MeasuredUpload => CounterMask is byte mask ? ((mask & 2) != 0 ? Upload : null) : Upload > 0 ? Upload : null;
+    internal bool CounterMaskIsValid => CounterMask is not byte mask ||
+        (mask <= 3 && ((mask & 1) != 0 || Download == 0) && ((mask & 2) != 0 || Upload == 0));
+
     // Match only labels already shown in the inspector; never consult controller metadata, UUIDs or byte counters.
     public bool MatchesInspectorFilter(string query)
     {
@@ -21,7 +30,12 @@ public sealed record ConnectionSnapshot(int Total, LiveConnection[] Rows,
     ActiveAppTraffic? Apps = null)
 {
     internal ConnectionSnapshot ForRequest(BrokerConnections request) => this with
-    { Totals = request.IncludeTotals == true ? Totals : null, Apps = request.IncludeApps == true ? Apps : null };
+    {
+        Totals = request.IncludeTotals == true ? Totals : null,
+        Apps = request.IncludeApps == true ? Apps : null,
+        Rows = request.IncludeRowCounterQuality == true || Rows.All(row => row.CounterMask is null)
+            ? Rows : Rows.Select(row => row with { CounterMask = null }).ToArray(),
+    };
 }
 
 public sealed partial class MihomoController
@@ -63,12 +77,14 @@ public sealed partial class MihomoController
                     !Guid.TryParseExact(Text(entry, "id"), "D", out var id) || id == Guid.Empty ||
                     !entry.TryGetProperty("metadata", out var meta) || meta.ValueKind != JsonValueKind.Object ||
                     !presented.Add(id)) continue;
-                apps?.Add(entry, meta, Counter(entry, "download"), Counter(entry, "upload"));
+                var downBytes = Counter(entry, "download");
+                var upBytes = Counter(entry, "upload");
+                apps?.Add(entry, meta, downBytes, upBytes);
                 var host = Text(meta, "host");
                 if (Uri.CheckHostName(host) == UriHostNameType.Unknown || host is null or { Length: > 253 })
                     host = IPAddress.TryParse(Text(meta, "destinationIP"), out var ip) ? ip.ToString() : "";
                 rows.Add(new(id, host, Text(meta, "network")?.ToLowerInvariant() switch { "tcp" => "TCP", "udp" => "UDP", _ => "" },
-                    Label(Text(entry, "rule")), Volume(entry, "download"), Volume(entry, "upload")));
+                    Label(Text(entry, "rule")), downBytes ?? 0, upBytes ?? 0, (byte)((downBytes.HasValue ? 1 : 0) | (upBytes.HasValue ? 2 : 0))));
                 if (rows.Count == ConnectionRows) break;
             }
         }
@@ -83,7 +99,7 @@ public sealed partial class MihomoController
             v.ValueKind == JsonValueKind.Number && v.TryGetInt64(out var count) && count >= 0 ? count : null;
 
         static string? Text(JsonElement item, string key) => item.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
-        static long Volume(JsonElement item, string key) => item.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt64(out var n) ? Math.Max(0, n) : 0;
+
         static string Label(string? value) => value is { Length: > 0 and <= 48 } && value.All(c => char.IsAsciiLetterOrDigit(c) || c == '-') ? value : "";
     }
 
