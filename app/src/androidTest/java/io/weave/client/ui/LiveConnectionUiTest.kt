@@ -1,6 +1,7 @@
 package io.weave.client.ui
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
@@ -42,6 +43,28 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class LiveConnectionUiTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun latencyAndTrafficStayLeftToRightInNarrowRtlRows() {
+        compose.setContent {
+            FixtureShell(fontScale = 1.5f) {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                    Column(Modifier.requiredWidth(280.dp)) {
+                        DiagnosticRow("example.com", "3.7 KB", "example.com", {}, live = true) {}
+                        WeaveMetricGrid(listOf(WeaveMetric("زمن الاستجابة", "48 ms")))
+                    }
+                }
+            }
+        }
+        for (text in listOf("3.7 KB", "48 ms")) {
+            val layouts = mutableListOf<TextLayoutResult>()
+            compose.onNodeWithText(text, useUnmergedTree = true).assertIsDisplayed()
+                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(layouts)) }
+            val layout = layouts.single()
+            assertFalse(layout.hasVisualOverflow)
+            assertEquals(ResolvedTextDirection.Ltr, layout.getParagraphDirection(0))
+            assertTrue(layout.getBoundingBox(0).left < layout.getBoundingBox(text.lastIndex).left)
+        }
+    }
 
     @Test fun summaryNeverLeavesTheCountOnItsOwnAtLargeFont() {
         val width = mutableStateOf(320)

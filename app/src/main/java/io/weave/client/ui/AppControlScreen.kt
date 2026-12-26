@@ -6,20 +6,22 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -39,7 +41,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -185,32 +186,33 @@ internal fun AppControlScreen(
 
     WeaveToolScreen(title = stringResource(R.string.ctl_title), onDismiss = onDismiss, secure = true) {
         val current = book
+        val active = live?.takeIf { connected && it.enforced }?.apps
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             when {
-                unreadable -> WeaveNotice(Icons.Rounded.Warning, stringResource(R.string.ctl_unreadable), WeaveStatusTone.CRITICAL,
+                unreadable -> WeaveNotice(WeaveIcons.Alert, stringResource(R.string.ctl_unreadable), WeaveStatusTone.CRITICAL,
                     translateMessage = false, actionLabel = stringResource(R.string.ctl_reset), onAction = { change(source::reset) },
                     modifier = Modifier.testTag("control-unreadable"))
                 current == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
                 else -> {
                     val limited = current.apps
-                    if (failed) WeaveNotice(Icons.Rounded.Warning, stringResource(R.string.ctl_save_failed), WeaveStatusTone.CRITICAL,
+                    if (failed) WeaveNotice(WeaveIcons.Alert, stringResource(R.string.ctl_save_failed), WeaveStatusTone.CRITICAL,
                         translateMessage = false)
                     if (limited.isNotEmpty() && !connected) WeaveNotice(WeaveIcons.Info, stringResource(R.string.ctl_off),
                         WeaveStatusTone.NEUTRAL, translateMessage = false, modifier = Modifier.testTag("control-off"))
-                    if (limited.isNotEmpty() && connected && asked && live?.enforced != true) WeaveNotice(Icons.Rounded.Warning,
+                    if (limited.isNotEmpty() && connected && asked && live?.enforced != true) WeaveNotice(WeaveIcons.Alert,
                         stringResource(R.string.ctl_not_enforced), WeaveStatusTone.CRITICAL, translateMessage = false,
                         modifier = Modifier.testTag("control-not-enforced"))
                     val waiting = limited.filter { it.background }
-                    if (waiting.isNotEmpty() && !access) WeaveNotice(Icons.Rounded.Warning,
+                    if (waiting.isNotEmpty() && !access) WeaveNotice(WeaveIcons.Alert,
                         stringResource(R.string.ctl_access_lost, waiting.joinToString { label(it.packageName) }), WeaveStatusTone.CRITICAL,
                         translateMessage = false, actionLabel = stringResource(R.string.ctl_access_open),
                         onAction = { openUsageAccess(context) }, modifier = Modifier.testTag("control-access-lost"))
                     if (limited.any { it.limitBytes > 0 }) AlertsOffNotice(visible)
                     if (limited.isEmpty()) WeaveStateBlock(title = stringResource(R.string.ctl_empty), translate = false)
-                    for (control in limited) ControlRow(label(control.packageName), control, live?.apps?.get(control.packageName)) {
+                    for (control in limited) ControlRow(label(control.packageName), control, active?.get(control.packageName)) {
                         edit(control.packageName)
                     }
                     Button(onClick = { picking = true }, enabled = limited.size < AppControlStore.MAX_APPS,
@@ -220,17 +222,17 @@ internal fun AppControlScreen(
                 }
             }
         }
-    }
-    if (picking) AppPickerDialog(apps = apps, status = appsStatus, onDismiss = { picking = false }, onSelect = { picking = false; edit(it) })
-    refused?.let { name ->
-        WeaveDialog(onDismissRequest = { refused = null }, title = { Text(label(name), translate = false) },
-            confirmButton = { TextButton(onClick = { refused = null }) { Text("关闭") } },
-            text = { Text(stringResource(R.string.ctl_system), translate = false) })
-    }
-    editing?.let { edit ->
-        ControlDialog(label(edit.control.packageName), edit, ::label, access, onDismiss = { editing = null },
-            onRemove = { editing = null; change { source.remove(edit.control.packageName) } },
-            onSave = { control -> editing = null; change { source.put(control) } })
+        if (picking) AppPickerDialog(apps = apps, status = appsStatus, onDismiss = { picking = false }, onSelect = { picking = false; edit(it) })
+        refused?.let { name ->
+            WeaveDialog(onDismissRequest = { refused = null }, title = { Text(label(name), translate = false) },
+                confirmButton = { TextButton(onClick = { refused = null }) { Text("关闭") } },
+                text = { Text(stringResource(R.string.ctl_system), translate = false) })
+        }
+        editing?.let { edit ->
+            ControlDialog(label(edit.control.packageName), edit, active?.get(edit.control.packageName), ::label, access, onDismiss = { editing = null },
+                onRemove = { editing = null; change { source.remove(edit.control.packageName) } },
+                onSave = { control -> editing = null; change { source.put(control) } })
+        }
     }
 }
 
@@ -243,7 +245,7 @@ internal fun AlertsOffNotice(visible: Boolean) {
         !manager.areNotificationsEnabled() ||
             manager.getNotificationChannel(AppAlerts.CHANNEL)?.importance == android.app.NotificationManager.IMPORTANCE_NONE
     }
-    if (hidden) WeaveNotice(Icons.Rounded.Warning, stringResource(R.string.ctl_alerts_off), WeaveStatusTone.CAUTION, translateMessage = false,
+    if (hidden) WeaveNotice(WeaveIcons.Alert, stringResource(R.string.ctl_alerts_off), WeaveStatusTone.CAUTION, translateMessage = false,
         actionLabel = stringResource(R.string.ctl_alerts_open), onAction = {
             runCatching {
                 context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
@@ -261,34 +263,71 @@ private fun openUsageAccess(context: Context) {
 
 @Composable
 private fun ControlRow(label: String, control: AppControl, live: LiveControl?, onClick: () -> Unit) {
-    LiquidGlassPanel(shape = RoundedCornerShape(WeaveUiTokens.radiusMedium),
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).testTag("control-${control.packageName}")) {
-        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(label, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), translate = false)
-                if (live?.blocked == true) Text(stringResource(R.string.ctl_blocked), color = weaveToneColor(WeaveStatusTone.CAUTION),
-                    fontSize = 12.sp, fontWeight = FontWeight.Medium, translate = false)
+    val limit = control.limitBytes.takeIf { it > 0 }?.let { TrafficFormat.bytes(it).replace(".0 ", " ") }
+    val meter = limitMeter(live?.used, control.limitBytes)
+    val used = if (meter != null && live != null) TrafficFormat.bytes(live.used).replace(".0 ", " ") else null
+    val description = listOfNotNull(
+        label,
+        if (control.damaged) stringResource(R.string.ctl_damaged) else null,
+        if (control.background) stringResource(R.string.ctl_background) else null,
+        if (control.metered) stringResource(R.string.ctl_metered) else null,
+        if (control.offScreen) stringResource(R.string.ctl_offscreen) else null,
+        if (limit != null) stringResource(if (control.period == LimitPeriod.DAY) R.string.ctl_day else R.string.ctl_month) else null,
+        if (limit != null && used != null) stringResource(R.string.ctl_used, used, limit) else limit,
+        if (limit != null && control.stopAtLimit) stringResource(R.string.ctl_stop) else null,
+        if (live?.blocked == true) stringResource(R.string.ctl_blocked) else null,
+    ).joinToString(", ")
+    LiquidGlassPanel(shape = RoundedCornerShape(WeaveUiTokens.panelRadius),
+        modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick)
+            .semantics(mergeDescendants = true) { contentDescription = description }
+            .testTag("control-${control.packageName}")) {
+        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box {
+                    OwnerIcon(control.packageName)
+                    if (live?.blocked == true) Icon(WeaveIcons.AppLimit, null,
+                        Modifier.align(Alignment.BottomEnd).offset(x = 4.dp, y = 3.dp)
+                            .size(20.dp).background(MaterialTheme.colorScheme.surface, CircleShape),
+                        tint = weaveToneColor(WeaveStatusTone.CAUTION))
+                }
+                Text(label, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f).padding(start = 4.dp),
+                    translate = false, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                ControlStatus(WeaveIcons.Layers, control.background)
+                ControlStatus(WeaveIcons.Signal, control.metered)
+                ControlStatus(WeaveIcons.Lock, control.offScreen)
             }
             if (control.damaged) Text(stringResource(R.string.ctl_damaged), color = weaveToneColor(WeaveStatusTone.CRITICAL),
                 style = MaterialTheme.typography.bodySmall, translate = false)
-            if (control.offScreen) Line(stringResource(R.string.ctl_offscreen))
-            if (control.metered) Line(stringResource(R.string.ctl_metered))
-            if (control.background) Line(stringResource(R.string.ctl_background))
-            if (control.limitBytes > 0) {
-                val limit = TrafficFormat.bytes(control.limitBytes)
-                val period = stringResource(if (control.period == LimitPeriod.DAY) R.string.ctl_day else R.string.ctl_month)
-                Line("$period · " + (live?.let { stringResource(R.string.ctl_used, TrafficFormat.bytes(it.used), limit) } ?: limit))
-                if (live != null) LinearProgressIndicator({ (live.used.toFloat() / control.limitBytes).coerceIn(0f, 1f) },
-                    Modifier.fillMaxWidth())
+            if (limit != null) BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val reading = if (used == null) "— / $limit" else "$used / $limit"
+                val stacked = maxWidth < 280.dp || LocalDensity.current.fontScale >= 1.3f
+                val style = MaterialTheme.typography.bodySmall.merge(TabularNumbers).copy(textDirection = TextDirection.Ltr)
+                if (meter == null || stacked) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(reading, translate = false, style = style)
+                        if (meter != null) WeaveMeterBar(meter.fraction, Modifier.fillMaxWidth().mirrorInRtl(),
+                            weaveToneColor(meter.tone), height = 6.dp)
+                    }
+                } else {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        WeaveMeterBar(meter.fraction, Modifier.weight(1f).mirrorInRtl(), weaveToneColor(meter.tone), height = 6.dp)
+                        Text(reading, Modifier.fillMaxWidth(0.46f), translate = false, style = style,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.End)
+                    }
+                }
             }
-            if (live != null && live.refused > 0) Line(stringResource(R.string.ctl_refused, live.refused.toString()))
         }
     }
 }
 
 @Composable
-private fun Line(text: String) = Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant,
-    style = MaterialTheme.typography.bodySmall.merge(TabularNumbers), translate = false)
+private fun ControlStatus(icon: ImageVector, active: Boolean) {
+    val scheme = MaterialTheme.colorScheme
+    val background = if (active) Modifier.background(weaveSelectedColor(), CircleShape)
+        else Modifier.border(1.dp, scheme.outlineVariant, CircleShape)
+    Icon(icon, null, Modifier.size(28.dp).then(background).padding(5.dp),
+        tint = if (active) weaveOnSelectedColor() else scheme.onSurfaceVariant.copy(alpha = 0.45f))
+}
 
 private const val MEGABYTE = 1L shl 20
 
@@ -300,7 +339,7 @@ internal fun parseLimit(text: String): Long? {
 
 @Composable
 private fun ControlDialog(
-    label: String, edit: ControlEdit, name: (String) -> String, access: Boolean, onDismiss: () -> Unit, onRemove: () -> Unit, onSave: (AppControl) -> Unit,
+    label: String, edit: ControlEdit, live: LiveControl?, name: (String) -> String, access: Boolean, onDismiss: () -> Unit, onRemove: () -> Unit, onSave: (AppControl) -> Unit,
 ) {
     val old = edit.control
     var offScreen by rememberSaveable(edit) { mutableStateOf(old.offScreen) }
@@ -309,7 +348,7 @@ private fun ControlDialog(
     var period by rememberSaveable(edit) { mutableStateOf(old.period) }
     var stop by rememberSaveable(edit) { mutableStateOf(old.stopAtLimit) }
     var background by rememberSaveable(edit) { mutableStateOf(old.background) }
-    var wantsAccess by remember(edit) { mutableStateOf(false) }
+    var wantsAccess by rememberSaveable(edit) { mutableStateOf(false) }
     val context = LocalContext.current
     LaunchedEffect(access, wantsAccess) {
         if (access && wantsAccess) {
@@ -332,6 +371,8 @@ private fun ControlDialog(
         },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (live != null && live.refused > 0) Text(stringResource(R.string.ctl_refused, live.refused.toString()),
+                    style = MaterialTheme.typography.bodySmall.merge(TabularNumbers), translate = false)
                 Column(Modifier.testTag("control-offscreen")) { ControlSwitch(stringResource(R.string.ctl_offscreen), offScreen) { offScreen = it } }
                 Column(Modifier.testTag("control-metered")) { ControlSwitch(stringResource(R.string.ctl_metered), metered) { metered = it } }
                 Column(Modifier.testTag("control-background")) {

@@ -26,5 +26,5 @@
     <string name="node_limit">총 다운로드 한도</string>
     <string name="node_estimate">최대 %1$d MB 다운로드, 프로토콜 오버헤드 별도</string>
     <string name="node_metered">데이터 요금이 발생할 수 있습니다. 새 테스트를 시작할까요?</string>
-    <string name="node_evidence">접속 응답 시간만 측정합니다. 재생 여부는 확인하지 않습니다. — 는 응답 미측정입니다.</string>
+    <string name="node_evidence">접속 응답 시간만 측정합니다. 재생 여부는 확인하지 않습니다. ○ 는 응답 미측정입니다.</string>
 </resources>

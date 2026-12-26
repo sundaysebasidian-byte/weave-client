@@ -7,6 +7,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
@@ -53,7 +54,7 @@ class ControlToolsUiTest {
     private val apps = listOf(InstalledApp("fixture.one", "Fixture One", "F", 0xff336699), InstalledApp("fixture.two", "Fixture Two", "T", 0xff996633))
 
     private fun show(content: @Composable () -> Unit) = compose.setContent {
-        CompositionLocalProvider(LocalWeaveLanguage provides WeaveLanguage.SIMPLIFIED_CHINESE) { WeaveTheme { content() } }
+        CompositionLocalProvider(LocalWeaveLanguage provides WeaveLanguage.SIMPLIFIED_CHINESE) { WeaveTheme { StillKeyboard { content() } } }
     }
     private fun text(id: Int, vararg args: Any) = context.getString(id, *args)
     private fun waitForTag(tag: String) = compose.waitUntil(timeout) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
@@ -90,8 +91,13 @@ class ControlToolsUiTest {
         compose.onNodeWithTag("control-limit").performTextReplacement("1.5")
         compose.onNodeWithTag("control-save").assertIsNotEnabled()
         compose.onNodeWithTag("control-limit").performTextReplacement("500")
-        compose.onNodeWithText(text(R.string.ctl_day)).performScrollTo().performClick()
-        switchIn("control-stop").performScrollTo().performClick()
+        val daily = compose.onNodeWithText(text(R.string.ctl_day)).performScrollTo()
+        compose.waitUntil(timeout) { daily.isDisplayed() }
+        daily.performClick()
+        val stop = switchIn("control-stop").performScrollTo()
+        compose.waitUntil(timeout) { stop.isDisplayed() }
+        stop.performClick()
+        compose.waitUntil(timeout) { compose.onNodeWithTag("control-save").isDisplayed() }
         compose.onNodeWithTag("control-save").assertIsEnabled().performClick()
         waitForTag("control-fixture.one")
         assertEquals(listOf("1;S;${500L shl 20};D;remind", "apply"), source.calls)
@@ -146,9 +152,35 @@ class ControlToolsUiTest {
             running = LiveControls(mapOf("fixture.one" to LiveControl(10L shl 20, true, 7)), 0, true)
         }
         show { AppControlScreen(source, apps, InstalledAppsStatus.READY, connected = true) {} }
-        waitForText(text(R.string.ctl_blocked))
-        waitForText(text(R.string.ctl_used, "10.0 MB", "10.0 MB"))
+        waitForText("10 MB / 10 MB")
+        val row = compose.onNodeWithTag("control-fixture.one").performScrollTo()
+        compose.waitUntil(timeout) { row.isDisplayed() }
+        row.assert(hasContentDescription(text(R.string.ctl_blocked), substring = true))
+            .assert(hasContentDescription(text(R.string.ctl_used, "10 MB", "10 MB"), substring = true))
+        compose.onNodeWithText(text(R.string.ctl_refused, "7")).assertDoesNotExist()
+        row.performClick()
         waitForText(text(R.string.ctl_refused, "7"))
+    }
+
+    @Test fun applicationRowReadsEveryEnabledRestrictionAndOpensTheEditor() {
+        val source = Controls(AppControlBook(listOf(AppControl("fixture.one", background = true, metered = true,
+            offScreen = true, limitBytes = 20L shl 20, period = LimitPeriod.DAY)))).apply {
+            access = true
+            running = LiveControls(mapOf("fixture.one" to LiveControl(17L shl 20, true, 1)), 0, true)
+        }
+        show { AppControlScreen(source, apps, InstalledAppsStatus.READY, connected = true) {} }
+        waitForText("17 MB / 20 MB")
+        val row = compose.onNodeWithTag("control-fixture.one").performScrollTo()
+        compose.waitUntil(timeout) { row.isDisplayed() }
+        for (label in listOf(R.string.ctl_background, R.string.ctl_metered, R.string.ctl_offscreen,
+            R.string.ctl_day, R.string.ctl_stop, R.string.ctl_blocked)) {
+            row.assert(hasContentDescription(text(label), substring = true))
+        }
+        row.performClick()
+        waitForTag("control-save")
+        switchIn("control-background").assertIsOn()
+        switchIn("control-offscreen").assertIsOn()
+        switchIn("control-metered").assertIsOn()
     }
 
     @Test fun anUnreadableFileIsNotShownAsNoLimits() {

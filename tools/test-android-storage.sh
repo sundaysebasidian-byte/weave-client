@@ -190,6 +190,7 @@ awk '
 quality_cases=(
   io.weave.client.ui.DiagnosticsHomeUiTest#stretchesStayOnTheCircleCentersWhenLabelsWrap
   io.weave.client.ui.LiveConnectionUiTest#summaryNeverLeavesTheCountOnItsOwnAtLargeFont
+  io.weave.client.ui.LiveConnectionUiTest#latencyAndTrafficStayLeftToRightInNarrowRtlRows
   io.weave.client.ui.AutomationDiagnosticsIntegrationTest#structuredLogTimeAndLegacyPayloadShareTheSameExportFilter
   io.weave.client.ui.AutomationDiagnosticsIntegrationTest#trustedSwitchShowsTheSelectedAccessPointOnlyWhenEnabled
   io.weave.client.ui.AutomationDiagnosticsIntegrationTest#wifiNotificationOffersConnectOnlyForAppOwnedPauses
@@ -256,6 +257,7 @@ quality_cases=(
   io.weave.client.ui.ProductGuideUiTest#guideOpensTheSelectedTask
   io.weave.client.ui.ProductGuideUiTest#disabledShareStatesItAndShowsNoPairingSecrets
   io.weave.client.ui.DiagnosticSummaryUiTest#nativeDnsPageShowsObservedAnswerAndKeepsResolverAddressPrivate
+  io.weave.client.ui.DiagnosticSummaryUiTest#overviewArcAndLabelSelectOneCardAndOpenTheOriginalDetail
   io.weave.client.ui.DiagnosticSummaryUiTest#firstDnsCheckLabelsAndRunsOnlyThatSection
   io.weave.client.ui.MainActivityRoutingJourneyTest#addingFromEmptyBlockCategoryWritesTheChosenAppWithoutAnExitPicker
   io.weave.client.ui.ShareGrantPickerUiTest#onlyTheLatestLargeShareGrantQueryHasSelectableNodes
@@ -290,6 +292,7 @@ quality_cases=(
   io.weave.client.ui.ConnectionAuditUiTest#deepExitListKeepsTheSearchInReachAndOpensAtTheChosenNode
   io.weave.client.ui.SubscriptionDetailScrollTest#subscriptionSearchFindsDisplayedOrdinalAndRawProtocol
   io.weave.client.ui.SubscriptionDetailScrollTest#hiddenRowsRemainReachableAndAliasesMatchOriginalNames
+  io.weave.client.ui.SubscriptionDetailScrollTest#compactNodeActionsPreserveAllCallbacksAndDisabledUdpAtLargeFont
   io.weave.client.ui.LargeNodePickerIntegrationTest#narrowPrefixSurvivesAHealthReorderWithoutFlashingAnEmptyList
   io.weave.client.ui.NetworkRuleEditorTest#fullAppListCanReplaceTheExactKeyButCannotAppend
   io.weave.client.ui.NetworkRuleEditorTest#fullDnsListCanReplaceOnlyAnExistingDomain
@@ -395,6 +398,8 @@ quality_cases=(
   io.weave.client.ui.NetworkRecordsUiTest#reportPreviewHasNoHostNames
   io.weave.client.ui.NetworkRecordsUiTest#disconnectingRemovesEveryRow
   io.weave.client.ui.MeasureUiTest#nothingIsAvailableWithoutAConnection
+  io.weave.client.ui.MeasureUiTest#allSevenCardsOpenTheMatchingToolWithoutStartingAProbeAtLargeFontInRtl
+  io.weave.client.ui.MeasureUiTest#uploadInProgressKeepsTheActualDownloadAndStopsOnTheFinalValue
   io.weave.client.ui.MeasureUiTest#comparisonRunsOnlyAfterATapAndRanksLines
   io.weave.client.ui.MeasureUiTest#leavingARunningMeasurementCancelsIt
   io.weave.client.ui.MeasureUiTest#loadingANodeKeepsTheOpenToolAcrossTheReconnect
@@ -419,6 +424,7 @@ quality_cases=(
   io.weave.client.ui.ControlToolsUiTest#backgroundBlockingNeedsUsageAccessAndTurnsOnOnceItIsGranted
   io.weave.client.ui.ControlToolsUiTest#withdrawnUsageAccessIsShownUntilItIsBack
   io.weave.client.ui.ControlToolsUiTest#usageIsShownAndAnUnreadableFileCanBeCleared
+  io.weave.client.ui.ControlToolsUiTest#applicationRowReadsEveryEnabledRestrictionAndOpensTheEditor
   io.weave.client.ui.ControlToolsUiTest#anUnreadableFileIsNotShownAsNoLimits
   io.weave.client.ui.ControlToolsUiTest#theReportAsksForHistoryThenComparesNodes
   io.weave.client.ui.ControlToolsUiTest#captureNeedsAnAppAndItsFileCanBeDeleted

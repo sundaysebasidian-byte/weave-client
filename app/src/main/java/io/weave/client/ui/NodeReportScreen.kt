@@ -183,7 +183,7 @@ internal fun percent(rate: Double): String {
     return String.format(Locale.getDefault(), pattern, tenths / 10.0)
 }
 
-private fun successTone(rate: Double) = when {
+internal fun successTone(rate: Double) = when {
     rate >= 0.95 -> WeaveStatusTone.POSITIVE
     rate >= 0.8 -> WeaveStatusTone.CAUTION
     else -> WeaveStatusTone.CRITICAL
@@ -228,7 +228,7 @@ private fun ReportRow(row: NodeReport.Row, first: Boolean, last: Boolean, rateWi
                         style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     row.median?.let {
                         Text("$it ms", translate = false, color = weaveToneColor(latencyTone(it.toLong())),
-                            style = MaterialTheme.typography.bodySmall.merge(TabularNumbers))
+                            style = MaterialTheme.typography.bodySmall.merge(TabularNumbers).copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr))
                     }
                 }
                 DailyCells(row.dailyRates, Modifier.weight(1.35f).testTag("report-cells-${row.node.id}"))
@@ -280,7 +280,9 @@ private fun ReportDetails(row: NodeReport.Row, dismiss: () -> Unit) {
         ), columns = 2)
         if (row.enough && row.poorDays > 0) Detail(stringResource(R.string.rpt_poor, row.poorDays.toString()))
         row.previousRate?.let { rate ->
-            Detail(stringResource(R.string.rpt_previous, listOfNotNull(percent(rate), row.previousMedian?.let { "$it ms" }).joinToString(" · ")))
+            val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == LayoutDirection.Rtl
+            val previous = row.previousMedian?.let { if (rtl) leftToRight("$it ms") else "$it ms" }
+            Detail(stringResource(R.string.rpt_previous, listOfNotNull(percent(rate), previous).joinToString(" · ")))
         }
     }
 }

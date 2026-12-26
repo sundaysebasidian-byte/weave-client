@@ -26,5 +26,5 @@
     <string name="node_limit">Gesamtes Downloadlimit</string>
     <string name="node_estimate">Bis zu %1$d MB zuzüglich Protokolldaten</string>
     <string name="node_metered">Datenkosten möglich. Neuen Test starten?</string>
-    <string name="node_evidence">Nur Antwortzeit am Zugang. Wiedergabe ungeprüft. — bedeutet keine Antwort gemessen.</string>
+    <string name="node_evidence">Nur Antwortzeit am Zugang. Wiedergabe ungeprüft. ○ bedeutet keine Antwort gemessen.</string>
 </resources>

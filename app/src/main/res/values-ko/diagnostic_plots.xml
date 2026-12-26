@@ -9,4 +9,12 @@
     <string name="plot_break">마지막 구간은 압축되었습니다.</string>
     <string name="plot_days">최근 %1$d일의 일별 성공률은 오래된 순으로 %2$s입니다.</string>
     <string name="plot_gap">데이터 없음</string>
+    <string name="plot_hide">숨기기</string>
+    <string name="plot_speed">업로드 및 다운로드</string>
+    <string name="plot_trace">경로 추적</string>
+    <string name="plot_tls">TLS 인증서</string>
+    <string name="plot_batch">일괄 속도 측정</string>
+    <string name="plot_entries">접속 비교</string>
+    <string name="plot_chain">인증서 체인</string>
+    <string name="plot_history">최근 %1$d일, 오래된 순</string>
 </resources>

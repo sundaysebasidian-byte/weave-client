@@ -26,5 +26,5 @@
     <string name="node_limit">下載總量上限</string>
     <string name="node_estimate">預計最多下載 %1$d MB，協定開銷另計</string>
     <string name="node_metered">網路可能計費，開始新一輪測速？</string>
-    <string name="node_evidence">僅測入口回應時間，不能證明能播放。— 表示未測得回應。</string>
+    <string name="node_evidence">僅測入口回應時間，不能證明能播放。○ 表示未測得回應。</string>
 </resources>

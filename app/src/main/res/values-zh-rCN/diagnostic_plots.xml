@@ -9,4 +9,12 @@
     <string name="plot_break">最后一段刻度已压缩。</string>
     <string name="plot_days">最近 %1$d 天的成功率从早到晚依次为 %2$s。</string>
     <string name="plot_gap">无数据</string>
+    <string name="plot_hide">隐藏</string>
+    <string name="plot_speed">上传和下载</string>
+    <string name="plot_trace">路由跟踪</string>
+    <string name="plot_tls">TLS 证书</string>
+    <string name="plot_batch">批量测速</string>
+    <string name="plot_entries">解锁对比</string>
+    <string name="plot_chain">证书链</string>
+    <string name="plot_history">最近 %1$d 天，从早到晚</string>
 </resources>

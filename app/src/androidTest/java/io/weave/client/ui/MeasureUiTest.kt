@@ -5,6 +5,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.isDisplayed
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasContentDescription
@@ -55,6 +62,7 @@ class MeasureUiTest {
         val loads = CopyOnWriteArrayList<String>()
         var onLoad: suspend () -> Unit = {}
         var hold = false
+        var waitForUpload: CompletableDeferred<Unit>? = null
         val stopped = CompletableDeferred<Unit>()
         var problems = emptyList<TlsReport.Problem>()
 
@@ -71,7 +79,11 @@ class MeasureUiTest {
         }
         override suspend fun speed(line: MeasureLine, url: String, upload: Boolean, bytes: Long): SpeedReport {
             calls += "speed $upload $bytes $url"
-            if (upload) throw MeasureFailure(FailureReason.STATUS)
+            if (upload) {
+                val paused = waitForUpload ?: throw MeasureFailure(FailureReason.STATUS)
+                paused.await()
+                return SpeedReport(listOf("DIRECT"), 12.0, bytes, 7_000)
+            }
             return SpeedReport(listOf("weave:abcdefgh:Fixture A", "Auto"), 88.4, bytes, 5_000)
         }
         override suspend fun entry(line: MeasureLine, service: String): Long? {
@@ -101,12 +113,19 @@ class MeasureUiTest {
 
     private fun show(source: Fixture, session: () -> Long = { 1L }, connected: Boolean = true) = compose.setContent {
         CompositionLocalProvider(LocalWeaveLanguage provides WeaveLanguage.SIMPLIFIED_CHINESE) {
-            WeaveTheme { MeasureScreen(source, nodes, connected, session(), onDismiss = {}) }
+            WeaveTheme { StillKeyboard { MeasureScreen(source, nodes, connected, session(), onDismiss = {}) } }
         }
     }
 
-    private fun open(tool: String) = compose.onNodeWithTag("measure-$tool").performClick()
-    private fun run() = compose.onNodeWithTag("measure-run").performScrollTo().performClick()
+    private fun tap(tag: String) {
+        waitForTag(tag)
+        val target = compose.onNodeWithTag(tag).performScrollTo()
+        compose.waitUntil(5_000) { target.isDisplayed() }
+        target.assertIsEnabled().performClick()
+    }
+
+    private fun open(tool: String) = tap("measure-$tool")
+    private fun run() = tap("measure-run")
     private fun waitForTag(tag: String) = compose.waitUntil(5_000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
     private fun waitFor(text: String) = compose.waitUntil(5_000) {
         compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
@@ -118,6 +137,44 @@ class MeasureUiTest {
         compose.onNodeWithText("Fixture A").performClick()
         compose.onNodeWithText("Fixture B").performClick()
         compose.onNodeWithTag("measure-nodes-done").performClick()
+    }
+
+    @Test fun allSevenCardsOpenTheMatchingToolWithoutStartingAProbeAtLargeFontInRtl() {
+        val source = Fixture()
+        var current by mutableStateOf(MeasureTool.COMPARE)
+        compose.setContent {
+            WeaveTheme {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.5f),
+                    LocalLayoutDirection provides LayoutDirection.Rtl) {
+                    androidx.compose.runtime.key(current) {
+                        MeasureScreen(source, nodes, true, 1L, onDismiss = {})
+                    }
+                }
+            }
+        }
+        for (tool in MeasureTool.entries) {
+            compose.runOnIdle { current = tool }
+            open(tool.name.lowercase())
+            waitForTag("measure-run")
+            val heading = androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.Heading)
+            compose.onNode(hasText(context.getString(tool.title)) and heading).assertIsDisplayed()
+            assertTrue(source.calls.isEmpty() && source.loads.isEmpty())
+        }
+    }
+
+    @Test fun uploadInProgressKeepsTheActualDownloadAndStopsOnTheFinalValue() {
+        val gate = CompletableDeferred<Unit>()
+        val source = Fixture().apply { waitForUpload = gate }
+        show(source)
+        open("speed")
+        run()
+        waitForTag("speed-active")
+        waitFor("88.4 Mbps")
+        gate.complete(Unit)
+        waitFor("12 Mbps")
+        compose.onNodeWithTag("speed-active").assertDoesNotExist()
+        compose.onNodeWithText("88.4 Mbps").assertExists()
+        assertEquals(2, source.calls.size)
     }
 
     @Test fun meteredBatchRequiresConsentAndDividesTheLimit() {
@@ -136,15 +193,26 @@ class MeasureUiTest {
     @Test fun entryMatrixContainsOnlyMeasuredTimesAndGaps() {
         val source = Fixture()
         show(source)
-        compose.onNodeWithTag("measure-entries").performScrollTo().performClick()
+        open("entries")
         selectTwo()
         assertTrue(source.calls.isEmpty())
         run()
         waitForTag("node-matrix")
         compose.waitUntil(5_000) { source.calls.size == 6 }
         compose.waitForIdle()
-        assertEquals(3, compose.onAllNodesWithText("123 ms").fetchSemanticsNodes().size)
-        assertEquals(3, compose.onAllNodesWithText("—").fetchSemanticsNodes().size)
+        for ((column, site) in entrySites.withIndex()) {
+            val measured = compose.onNodeWithTag("entry-0-$column")
+            measured.assert(hasContentDescription("Fixture A, ${site.label}, 123 ms"))
+            val gap = compose.onNodeWithTag("entry-1-$column")
+            gap.assert(hasContentDescription("Fixture B, ${site.label}, " + context.getString(R.string.mt_silent)))
+            tap("entry-0-$column")
+            measured.assertIsSelected()
+            compose.onNodeWithText("123 ms").performScrollTo().assertIsDisplayed()
+            tap("entry-1-$column")
+            gap.assertIsSelected()
+            compose.onNodeWithText(context.getString(R.string.mt_silent)).performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("123 ms").assertDoesNotExist()
+        }
     }
 
     @Test fun shareWaitsForConsentAndExplainsLossyExports() {
@@ -272,7 +340,10 @@ class MeasureUiTest {
         waitForTag("tls-verdict")
         waitFor(context.getString(R.string.mt_tls_expired))
         waitFor(context.getString(R.string.mt_tls_name))
-        compose.onNodeWithTag("certificate").performScrollTo()
+        compose.onNodeWithTag("certificate").assertDoesNotExist()
+        tap("tls-chain")
+        waitForTag("certificate")
+        compose.onNodeWithTag("certificate").performScrollTo().assertIsDisplayed()
         waitFor("+2")
         assertEquals(listOf("tls site.fixture:8443"), source.calls.toList())
     }

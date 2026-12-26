@@ -227,10 +227,10 @@ internal fun SocketGroupRow(group: SocketGroup, total: Double, close: (() -> Uni
                 }
                 if (group.measured > 0) Text(
                     "↓ $down   ↑ $up" + speed?.let { " · $it" }.orEmpty(),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    translate = false,
+                    style = MaterialTheme.typography.bodySmall.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, translate = false,
                 )
-                if (fraction != null) {
+                if (fraction != null && group.measured > 0) {
                     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
                     WeaveMeterBar(fraction, Modifier.fillMaxWidth().scale(if (rtl) -1f else 1f, 1f))
                 }

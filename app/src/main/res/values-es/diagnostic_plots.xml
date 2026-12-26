@@ -9,4 +9,12 @@
     <string name="plot_break">El último intervalo está comprimido.</string>
     <string name="plot_days">Las tasas de éxito diarias de los últimos %1$d días, en orden cronológico, son %2$s.</string>
     <string name="plot_gap">Sin datos</string>
+    <string name="plot_hide">Ocultar</string>
+    <string name="plot_speed">Subida y bajada</string>
+    <string name="plot_trace">Trazar ruta</string>
+    <string name="plot_tls">Certificados TLS</string>
+    <string name="plot_batch">Prueba en lote</string>
+    <string name="plot_entries">Comparar acceso</string>
+    <string name="plot_chain">Cadena de certificados</string>
+    <string name="plot_history">Últimos %1$d días, del más antiguo al más reciente</string>
 </resources>

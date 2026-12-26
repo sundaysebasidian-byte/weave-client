@@ -26,5 +26,5 @@
     <string name="node_limit">Общий лимит загрузки</string>
     <string name="node_estimate">До %1$d МБ без учёта служебного трафика</string>
     <string name="node_metered">Возможна плата за трафик. Начать новый тест?</string>
-    <string name="node_evidence">Только время ответа сайта. Воспроизведение не проверено. — означает отсутствие замера.</string>
+    <string name="node_evidence">Только время ответа сайта. Воспроизведение не проверено. ○ означает отсутствие замера.</string>
 </resources>

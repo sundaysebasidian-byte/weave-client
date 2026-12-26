@@ -9,4 +9,12 @@
     <string name="plot_break">अंतिम अंतराल छोटा करके दिखाया गया है।</string>
     <string name="plot_days">पिछले %1$d दिनों की दैनिक सफलता दर पुराने से नए क्रम में %2$s है।</string>
     <string name="plot_gap">डेटा नहीं है</string>
+    <string name="plot_hide">छिपाएँ</string>
+    <string name="plot_speed">अपलोड और डाउनलोड</string>
+    <string name="plot_trace">मार्ग ट्रेस</string>
+    <string name="plot_tls">TLS प्रमाणपत्र</string>
+    <string name="plot_batch">समूह परीक्षण</string>
+    <string name="plot_entries">पहुँच की तुलना</string>
+    <string name="plot_chain">प्रमाणपत्र शृंखला</string>
+    <string name="plot_history">पिछले %1$d दिन, पुराने से नए क्रम में</string>
 </resources>

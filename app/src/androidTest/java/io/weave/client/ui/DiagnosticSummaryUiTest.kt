@@ -52,6 +52,7 @@ class DiagnosticSummaryUiTest {
         val row = CommonEndpointResult(CommonEndpointProbe.COMMON_ENDPOINTS.first(),
             CommonEndpointState.ATTENTION, null, null, "域名解析失败", EndpointFailure.DNS)
         compose.setContent {
+            var checking by remember { mutableStateOf(running) }
             val currentContext = LocalContext.current
             val context = remember(currentContext, clipboardService) {
                 if (clipboardService == null) currentContext else object : ContextWrapper(currentContext) {
@@ -65,11 +66,12 @@ class DiagnosticSummaryUiTest {
                         dns = dns,
                         report = localReport,
                         ipQualityState = IpQualityProbeState(),
-                        endpointState = CommonEndpointProbeState(running = running,
-                            report = if (running) null else CommonEndpointReport(1, listOf(row), 10),
-                            progress = if (running) listOf(row) + extraProgress else emptyList()),
+                        endpointState = CommonEndpointProbeState(running = checking,
+                            report = if (checking) null else CommonEndpointReport(1, listOf(row), 10),
+                            progress = if (checking) listOf(row) + extraProgress else emptyList()),
                         browserResult = browser, browserProbeRequest = null, browserError = null,
-                        onRunFullCheck = {}, onRunBrowserCheck = {}, onBrowserResult = {}, onBrowserError = {},
+                        onRunFullCheck = { checking = true }, onCancel = { checking = false },
+                        onRunBrowserCheck = {}, onBrowserResult = {}, onBrowserError = {},
                         onRunDnsCheck = onRunDnsCheck,
                         leaks = leaks,
                         canCreateBrowserProbe = { false }, browserCheckEnabled = false,
@@ -234,6 +236,34 @@ class DiagnosticSummaryUiTest {
         }
     }
 
+    @Test fun overviewArcAndLabelSelectOneCardAndOpenTheOriginalDetail() {
+        show(false, PrivacyDnsState(path = CoreApi.DnsPath(41, true, emptyList())))
+        val list = compose.onNodeWithTag("network-privacy-list")
+        val ring = compose.onNodeWithTag("evidence-ring")
+        for (tag in listOf("diagnostic-start", "diagnostic-dismiss-or-cancel")) {
+            val action = compose.onNodeWithTag(tag)
+            compose.waitUntil(5_000) { action.isDisplayed() }
+            action.performClick()
+        }
+        compose.waitUntil(5_000) { compose.onNodeWithTag("diagnostic-start").isDisplayed() }
+        compose.waitUntil(5_000) { ring.isDisplayed() }
+        compose.onNodeWithTag("evidence-SITES").assertIsSelected()
+        ring.performTouchInput {
+            click(androidx.compose.ui.geometry.Offset(center.x - height * 0.26f, center.y - height * 0.36f))
+        }
+        val dns = compose.onNodeWithTag("evidence-DNS")
+        dns.assertIsSelected()
+        compose.onNodeWithTag("evidence-SITES").assertIsDisplayed().performClick().assertIsSelected()
+        dns.assertIsDisplayed().performClick()
+        list.performScrollToNode(hasTestTag("evidence-detail"))
+        val card = compose.onNodeWithTag("evidence-detail")
+        compose.waitUntil(5_000) { card.isDisplayed() }
+        card.assert(hasText("41 ms")).performClick()
+        compose.waitUntil(5_000) { compose.onNodeWithTag("diagnostic-DNS").isDisplayed() }
+        compose.onNodeWithTag("diagnostic-DNS").assertIsSelected()
+        compose.onNodeWithText("example.com · 41 ms", substring = true).assertIsDisplayed()
+    }
+
     @Test fun nativeDnsPageShowsObservedAnswerAndKeepsResolverAddressPrivate() {
         show(false, PrivacyDnsState(path = CoreApi.DnsPath(41, true, listOf(
             CoreApi.DnsAttempt("private.example", "DoH", 39, "answered", true),
@@ -253,6 +283,7 @@ class DiagnosticSummaryUiTest {
             stun = null, addedCertificates = listOf("Fixture authority"),
         ))
         show(running = false, leaks = LeakProbeState(report = measured))
+        compose.onNodeWithTag("network-privacy-list").performScrollToNode(hasTestTag("evidence-detail"))
         compose.onNodeWithText(app.getString(io.weave.client.R.string.leak_count, 1)).assertIsDisplayed()
         openTab("LOCAL")
         val list = compose.onNodeWithTag("network-privacy-list")

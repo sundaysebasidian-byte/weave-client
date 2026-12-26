@@ -646,7 +646,8 @@ private fun WeaveMetricTile(metric: WeaveMetric, modifier: Modifier) {
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 15.sp,
                     lineHeight = 20.sp,
-                    style = MaterialTheme.typography.bodyLarge.merge(TabularNumbers),
+                    style = MaterialTheme.typography.bodyLarge.merge(TabularNumbers)
+                        .copy(textDirection = readingDirection(metric.value)),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     translate = false,

@@ -9,4 +9,12 @@
     <string name="plot_break">最後の区間は圧縮されています。</string>
     <string name="plot_days">過去 %1$d 日間の成功率は古い順に %2$s です。</string>
     <string name="plot_gap">データなし</string>
+    <string name="plot_hide">隠す</string>
+    <string name="plot_speed">上りと下り</string>
+    <string name="plot_trace">経路追跡</string>
+    <string name="plot_tls">TLS 証明書</string>
+    <string name="plot_batch">一括速度測定</string>
+    <string name="plot_entries">アクセス比較</string>
+    <string name="plot_chain">証明書チェーン</string>
+    <string name="plot_history">過去 %1$d 日間、古い順</string>
 </resources>

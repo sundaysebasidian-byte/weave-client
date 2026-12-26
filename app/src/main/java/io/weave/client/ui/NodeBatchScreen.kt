@@ -17,7 +17,17 @@ import io.weave.client.core.diagnostics.*
 import io.weave.client.core.ipc.CoreClient
 import io.weave.client.domain.ProxyNode
 import io.weave.client.domain.TrafficFormat
-import java.util.Locale
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
@@ -34,9 +44,9 @@ internal fun NodeBatchScreen(
     val run = rememberMeasureRun()
     var lines by rememberToolDraft(download) { mutableStateOf(emptyList<MeasureLine>()) }
     var limit by rememberSaveable { mutableIntStateOf(10) }
-    var confirm by remember { mutableStateOf(false) }
-    val speeds = remember { mutableStateMapOf<MeasureLine, SpeedReport?>() }
-    val entries = remember { mutableStateMapOf<Pair<MeasureLine, String>, Long?>() }
+    var confirm by rememberSaveable { mutableStateOf(false) }
+    val speeds = rememberToolDraft(download) { mutableStateMapOf<MeasureLine, SpeedReport?>() }
+    val entries = rememberToolDraft(download) { mutableStateMapOf<Pair<MeasureLine, String>, Long?>() }
     val labels = rememberLineLabels(lines, nodes)
     val estimate = stringResource(R.string.node_estimate, limit)
     val ready = lines.isNotEmpty() && labels.size == lines.size
@@ -98,7 +108,7 @@ internal fun NodeBatchScreen(
             CompareChips(lines, { lines = it; reset() }, nodes, !run.running, nodesOnly = true, labels = labels)
             if (download) {
                 Text(stringResource(R.string.node_limit), translate = false)
-                ChoiceChips(listOf(10, 50, 200), limit, { "$it MB" }, enabled = !run.running) {
+                ChoiceChips(listOf(10, 50, 200), limit, { leftToRight("$it MB") }, enabled = !run.running) {
                     limit = it
                     reset()
                 }
@@ -113,43 +123,103 @@ internal fun NodeBatchScreen(
                 Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         NodeName(labels[line].orEmpty(), Modifier.weight(1f))
-                        Text(measured?.let { String.format(Locale.ROOT, "%.2f Mbps", it.mbps) } ?: "—", translate = false,
+                        Text(measured?.let { compactReading(it.mbps, 2) + " Mbps" } ?: "—", translate = false,
                             color = if (measured == null) weaveToneColor(WeaveStatusTone.CAUTION) else MaterialTheme.colorScheme.onSurface,
-                            style = MaterialTheme.typography.bodyMedium.merge(TabularNumbers))
+                            style = MaterialTheme.typography.bodyMedium.merge(TabularNumbers).copy(textDirection = TextDirection.Ltr))
                     }
-                    WeaveMeterBar(if (fastest > 0.0) ((measured?.mbps ?: 0.0) / fastest).toFloat() else 0f, Modifier.fillMaxWidth())
+                    meterFraction(measured?.mbps, fastest)?.let { WeaveMeterBar(it, Modifier.fillMaxWidth().mirrorInRtl()) }
                 }
             }
             if (speeds.size == lines.size && speeds.values.none { it == null }) {
-                StepRow(stringResource(R.string.mt_used), TrafficFormat.bytes(speeds.values.filterNotNull().sumOf { it.bytes }),
+                val total = speeds.values.filterNotNull().fold(0L) { sum, report -> saturatedSum(sum, report.bytes.coerceAtLeast(0)) }
+                StepRow(stringResource(R.string.mt_used), leftToRight(TrafficFormat.bytes(total).replace(".0 ", " ")),
                     WeaveStatusTone.NEUTRAL)
             }
         }
-        if (!download && entries.isNotEmpty()) WeaveToolSection {
-            Column(Modifier.testTag("node-matrix"), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                for (line in lines) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    NodeName(labels[line].orEmpty())
-                    WeaveMetricGrid(entrySites.map { site ->
-                        val key = line to site.id
-                        val waiting = run.running && key !in entries
-                        val ms = entries[key]
-                        WeaveMetric(site.label, ms?.let { "$it ms" } ?: if (waiting) "…" else "—",
-                            if (ms == null && !waiting) WeaveStatusTone.CAUTION else WeaveStatusTone.NEUTRAL)
-                    })
+        if (!download && entries.isNotEmpty()) EntryMatrix(lines, labels, entries, run.running)
+        if (confirm && !run.running) WeaveDialog(onDismissRequest = { confirm = false },
+            title = { Text(stringResource(R.string.node_metered), translate = false) },
+            text = { Text(estimate, translate = false) },
+            confirmButton = {
+                Button({ confirm = false; start(true) }, Modifier.testTag("node-metered-confirm"), enabled = ready) {
+                    Text(stringResource(R.string.mt_start), translate = false)
                 }
-            }
-        }
+            }, dismissButton = { TextButton({ confirm = false }) { Text("取消") } })
     }
-    if (confirm && !run.running) WeaveDialog(onDismissRequest = { confirm = false },
-        title = { Text(stringResource(R.string.node_metered), translate = false) },
-        text = { Text(estimate, translate = false) },
-        confirmButton = {
-            Button({ confirm = false; start(true) }, Modifier.testTag("node-metered-confirm"), enabled = ready) {
-                Text(stringResource(R.string.mt_start), translate = false)
-            }
-        }, dismissButton = { TextButton({ confirm = false }) { Text("取消") } })
 }
 
 @Composable
 private fun NodeName(name: String, modifier: Modifier = Modifier) = Text(name, modifier, translate = false,
     maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
+
+@Composable
+private fun EntryMatrix(
+    lines: List<MeasureLine>, labels: Map<MeasureLine, String>, entries: Map<Pair<MeasureLine, String>, Long?>,
+    running: Boolean,
+) {
+    var choice by rememberSaveable { mutableIntStateOf(-1) }
+    val services = entrySites.size
+    WeaveToolSection(Modifier.testTag("node-matrix")) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val stacked = maxWidth < 320.dp || LocalDensity.current.fontScale >= 1.3f
+            val nameWidth = if (stacked) 0.dp else maxWidth * 0.28f
+            Column {
+                Row(Modifier.fillMaxWidth()) {
+                    Spacer(Modifier.width(nameWidth))
+                    entrySites.forEach { site ->
+                        Text(site.label, Modifier.weight(1f), translate = false, textAlign = TextAlign.Center,
+                            style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+                lines.forEachIndexed { row, line ->
+                    val name = labels[line] ?: line.label()
+                    if (stacked) NodeName(name, Modifier.padding(top = 6.dp))
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        if (!stacked) NodeName(name, Modifier.width(nameWidth))
+                        entrySites.forEachIndexed { column, site ->
+                            val key = line to site.id
+                            val id = row * services + column
+                            val ms = entries[key]
+                            val waiting = running && key !in entries
+                            val value = when {
+                                ms != null -> "$ms ms"
+                                waiting -> localizedContentDescription("检测中…")
+                                key in entries -> stringResource(R.string.mt_silent)
+                                else -> localizedContentDescription("未检测")
+                            }
+                            val description = "$name, ${site.label}, $value"
+                            val ink = if (ms == null) MaterialTheme.colorScheme.onSurfaceVariant else weaveToneColor(latencyTone(ms))
+                            val active = choice == id
+                            Box(Modifier.weight(1f).height(48.dp).testTag("entry-$row-$column")
+                                .clickable(enabled = !waiting, role = Role.Button) { choice = if (active) -1 else id }
+                                .semantics { contentDescription = description; selected = active },
+                                contentAlignment = Alignment.Center) {
+                                Canvas(Modifier.size(30.dp)) {
+                                    val r = 7.dp.toPx()
+                                    when {
+                                        ms != null -> drawCircle(ink, r)
+                                        key in entries -> drawCircle(ink, r, style = Stroke(1.5.dp.toPx()))
+                                        else -> drawLine(ink, center - Offset(r, 0f), center + Offset(r, 0f),
+                                            1.5.dp.toPx(), StrokeCap.Round)
+                                    }
+                                    if (active) drawCircle(ink, 12.dp.toPx(), style = Stroke(1.5.dp.toPx()))
+                                }
+                            }
+                        }
+                    }
+                    if (choice >= 0 && choice / services == row) {
+                        val site = entrySites[choice % services]
+                        val key = line to site.id
+                        val reading = entries[key]?.let { "$it ms" }
+                            ?: if (key in entries) stringResource(R.string.mt_silent) else localizedContentDescription("未检测")
+                        Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(site.label, Modifier.weight(1f), translate = false, style = MaterialTheme.typography.bodySmall)
+                            Text(reading, translate = false, style = MaterialTheme.typography.bodySmall.merge(TabularNumbers)
+                                .copy(textDirection = readingDirection(reading)))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -2,6 +2,15 @@ package io.weave.client.ui
 
 /** Line icons for glyphs the Material set only draws as solid shapes. */
 internal object WeaveIcons {
+    val Alert by lazy { strokeIcon("alert", "M12 3L22 20H2Z", "M12 9v4M12 16.5v.1") }
+    val Start by lazy { strokeIcon("start", "M6 3.5L19 12 6 20.5Z") }
+    val Stop by lazy { strokeIcon("stop", "M5 5h14v14H5z") }
+    val Pencil by lazy { strokeIcon("pencil", "M4 15L15.5 3.5l5 5L9 20l-6 1Z", "M13 6l5 5") }
+    val Copy by lazy { strokeIcon("copy", "M8 8h12v13H8z", "M5 16H3V3h12v2") }
+    val Check by lazy { strokeIcon("check", "M4 12l5 5L20 6") }
+    val Cross by lazy { strokeIcon("cross", "M5 5l14 14M19 5L5 19") }
+    val Next by lazy { strokeIcon("next", "M9 5l7 7-7 7") }
+    val Signal by lazy { strokeIcon("signal", "M4 19v-3M9 19v-7M14 19V8M19 19V4") }
     val Eye by lazy {
         strokeIcon(
             "eye",

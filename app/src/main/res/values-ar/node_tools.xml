@@ -26,5 +26,5 @@
     <string name="node_limit">حد التنزيل الإجمالي</string>
     <string name="node_estimate">حتى %1$d ميغابايت، إضافةً إلى بيانات البروتوكول</string>
     <string name="node_metered">قد تُفرض رسوم بيانات. هل تريد بدء اختبار جديد؟</string>
-    <string name="node_evidence">وقت استجابة المدخل فقط. لم يُفحص التشغيل. تعني — عدم قياس استجابة.</string>
+    <string name="node_evidence">وقت استجابة المدخل فقط. لم يُفحص التشغيل. تعني ○ عدم قياس استجابة.</string>
 </resources>

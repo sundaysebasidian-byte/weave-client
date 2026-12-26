@@ -9,4 +9,12 @@
     <string name="plot_break">Последний интервал сжат.</string>
     <string name="plot_days">Доля успешных проверок за последние %1$d дн. от ранних к поздним — %2$s.</string>
     <string name="plot_gap">Нет данных</string>
+    <string name="plot_hide">Скрыть</string>
+    <string name="plot_speed">Отдача и загрузка</string>
+    <string name="plot_trace">Трассировка</string>
+    <string name="plot_tls">Сертификаты TLS</string>
+    <string name="plot_batch">Групповой тест</string>
+    <string name="plot_entries">Сравнить доступ</string>
+    <string name="plot_chain">Цепочка сертификатов</string>
+    <string name="plot_history">Последние %1$d дней в хронологическом порядке</string>
 </resources>
