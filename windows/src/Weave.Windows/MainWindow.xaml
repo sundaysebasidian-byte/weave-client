@@ -258,7 +258,7 @@
                                                     <StackPanel Width="320" Spacing="14">
                                                         <ToggleSwitch x:Name="ChainToggle" Header="{Binding EntryCurrentExit, Source={StaticResource UiText}}" Toggled="Setting_Changed" OnContent="{Binding On, Source={StaticResource UiText}}" OffContent="{Binding Off, Source={StaticResource UiText}}"/>
                                                         <ComboBox x:Name="ChainSubscription" Header="{Binding EntrySubscription, Source={StaticResource UiText}}" PlaceholderText="{Binding SelectASubscription, Source={StaticResource UiText}}" DisplayMemberPath="Name" SelectionChanged="ChainSubscription_Changed"/>
-                                                        <ComboBox x:Name="ChainNode" Header="{Binding EntryNode, Source={StaticResource UiText}}" DisplayMemberPath="DisplayName" SelectionChanged="Setting_Changed"/>
+                                                        <ComboBox x:Name="ChainNode" Header="{Binding EntryNode, Source={StaticResource UiText}}" DisplayMemberPath="DisplayName" SelectionChanged="ChainNode_Changed"/>
                                                         <TextBlock Text="{Binding DeviceEntryExitWebsiteSelectTheExit, Source={StaticResource UiText}}" Style="{StaticResource CaptionText}"/>
                                                     </StackPanel>
                                                 </Flyout>
