@@ -28,7 +28,14 @@
     <string name="rec_used">Utilisées</string>
     <string name="rec_unused">Jamais utilisées</string>
     <string name="rec_hits">Utilisée %1$s fois</string>
-    <string name="rec_last">Dernière fois %1$s</string>
+    <string name="rec_up">Envoi</string>
+    <string name="rec_down">Réception</string>
+    <string name="rec_elapsed">Durée</string>
+    <string name="rec_started">Début</string>
+    <string name="rec_setup">Établissement</string>
+    <string name="rec_query_time">Heure de requête</string>
+    <string name="rec_hit_count">Correspondances</string>
+    <string name="rec_last">Dernière correspondance</string>
     <string name="rec_unreached">Aucune connexion n’a atteint cette règle</string>
     <string name="rec_scope">Compté depuis le dernier chargement de la configuration.</string>
     <string name="rec_more">%1$s autres non affichées</string>

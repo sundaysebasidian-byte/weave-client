@@ -4,6 +4,7 @@ import androidx.compose.runtime.Immutable
 import java.net.URI
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -59,14 +60,17 @@ internal data class LatencySample(val setupMs: Long, val rttMs: Long, val reason
 
 @Immutable
 internal data class LatencyReport(val chain: List<String>, val samples: List<LatencySample>) {
-    private val times = samples.filter { it.reason == null }.map { it.rttMs }
+    private val times = samples.filter { it.reason == null }.map { it.rttMs.coerceAtLeast(0) }
 
     val succeeded: Int get() = times.size
     val failurePercent: Int get() = if (samples.isEmpty()) 100 else ((samples.size - times.size) * 100.0 / samples.size).roundToInt()
-    val medianMs: Long? = times.sorted().let { if (it.isEmpty()) null else (it[(it.size - 1) / 2] + it[it.size / 2]) / 2 }
+    val medianMs: Long? = times.sorted().takeIf { it.isNotEmpty() }?.let {
+        val low = it[(it.size - 1) / 2]
+        low + (it[it.size / 2] - low) / 2
+    }
 
     /** Mean change between neighbouring answers. One answer has no jitter. */
-    val jitterMs: Long? = times.zipWithNext { a, b -> abs(a - b) }.let { if (it.isEmpty()) null else it.average().roundToInt().toLong() }
+    val jitterMs: Long? = times.zipWithNext { a, b -> abs(a - b) }.let { if (it.isEmpty()) null else it.average().roundToLong() }
 
     /** The most frequent reason stands for the line. */
     val reason: FailureReason? = samples.mapNotNull { it.reason }.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key

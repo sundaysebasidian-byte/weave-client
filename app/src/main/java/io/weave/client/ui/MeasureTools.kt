@@ -11,6 +11,21 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.runtime.key
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -65,7 +80,9 @@ internal fun CompareScreen(source: MeasureSource, nodes: List<ProxyNode>, onDism
     val run = rememberMeasureRun()
     var lines by rememberToolDraft { mutableStateOf(listOf(MeasureLine.DIRECT)) }
     var address by rememberToolDraft { mutableStateOf(MeasureEndpoints.LATENCY_HOST) }
-    var rows by remember { mutableStateOf<List<Compared>>(emptyList()) }
+    var rows by rememberToolDraft { mutableStateOf<List<Compared>>(emptyList()) }
+    var detail by rememberToolDraft { mutableStateOf<Compared?>(null) }
+    val names = rememberLineLabels(lines, nodes)
     // Plain HTTP cannot tell a proxy that answers early from the site itself.
     val target = remember(address) { DiagnosisTarget.parse(address)?.takeIf { it.port != 80 } }
     MeasureToolScreen(
@@ -90,45 +107,100 @@ internal fun CompareScreen(source: MeasureSource, nodes: List<ProxyNode>, onDism
                 }
             }
         },
+        inlineAction = true,
         inputs = { go ->
-            CompareChips(lines, { lines = it; rows = emptyList() }, nodes, !run.running)
-            MeasureField(address, { address = it; rows = emptyList() }, stringResource(R.string.diag_input), target != null, !run.running,
-                "measure-target", go)
+            CompareChips(lines, { lines = it; rows = emptyList() }, nodes, !run.running, labels = names)
+            PrivateInput {
+                OutlinedTextField(
+                    address, { address = it.take(1024); rows = emptyList() },
+                    modifier = Modifier.fillMaxWidth().testTag("measure-target"),
+                    label = { Text(stringResource(R.string.diag_input), translate = false, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    singleLine = true, readOnly = run.running, isError = address.isNotBlank() && target == null,
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
+                    keyboardActions = KeyboardActions(onGo = { go() }),
+                    trailingIcon = {
+                        HeaderActionButton(
+                            if (run.running) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                            if (run.running) localizedContentDescription("取消") else stringResource(R.string.mt_start),
+                            if (run.running) run::cancel else go, Modifier.testTag("measure-run"),
+                            enabled = run.running || target != null && lines.isNotEmpty(), emphasized = true,
+                        )
+                    },
+                )
+            }
         },
     ) {
-        val ordered = remember(rows) {
-            rows.sortedWith(compareBy(nullsLast(LatencyReport.BEST_FIRST)) { it.report })
+        val ordered = remember(rows, run.running) {
+            rows.filter { run.running || it.report != null || it.failure != null }
+                .sortedWith(compareBy(nullsLast(LatencyReport.BEST_FIRST)) { it.report })
         }
-        ordered.forEach { row ->
-            if (row.report == null && row.failure == null && !run.running) return@forEach
-            CompareRow(row)
+        if (ordered.isNotEmpty()) CompareChart(ordered, names) { detail = it }
+        detail?.let { row -> CompareDetails(row, names[row.line] ?: row.line.label()) { detail = null } }
+    }
+}
+
+@Composable
+private fun CompareChart(ordered: List<Compared>, names: Map<MeasureLine, String>, open: (Compared) -> Unit) {
+    val axis = remember(ordered) { latencyAxis(ordered.mapNotNull { it.report?.medianMs }) }
+    val failures = ordered.any { it.failedSamples > 0 }
+    WeaveToolSection(contentPadding = PaddingValues(10.dp)) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val nameWidth = maxWidth * 0.27f
+            val failureWidth = if (failures) 50.dp else 0.dp
+            Column {
+                for (row in ordered) key(row.line) {
+                    val name = names[row.line] ?: row.line.label()
+                    val report = row.report
+                    val failure = row.failure ?: report?.takeIf { it.succeeded == 0 }?.let { it.reason ?: FailureReason.OTHER }
+                    val reason = failure?.let { reasonText(it) }
+                    val description = listOfNotNull(name, reason,
+                        report?.medianMs?.let { stringResource(R.string.rpt_median, it.toString()) },
+                        report?.jitterMs?.let { stringResource(R.string.mt_jitter) + " $it ms" },
+                        report?.let { stringResource(R.string.mt_failed) + " ${it.failurePercent}%" },
+                    ).joinToString(", ")
+                    Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).testTag("compare-row")
+                        .clickable(enabled = report != null || failure != null) { open(row) }
+                        .semantics(mergeDescendants = true) { contentDescription = description },
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text(name, Modifier.width(nameWidth).padding(end = 6.dp), translate = false, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
+                        if (reason != null) Text(reason, Modifier.weight(1f), translate = false,
+                            color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                        else LatencyMark(axis, report, Modifier.weight(1f))
+                        if (failures) FailureMarks(row.failedSamples, Modifier.width(failureWidth))
+                    }
+                }
+                Row(Modifier.fillMaxWidth()) {
+                    Spacer(Modifier.width(nameWidth))
+                    LatencyTicks(axis, Modifier.weight(1f))
+                    Spacer(Modifier.width(failureWidth))
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun CompareRow(row: Compared) {
-    val report = row.report
-    val failure = row.failure ?: report?.reason?.takeIf { report.succeeded == 0 }
-    WeaveToolSection(title = row.line.label(), translateTitle = false, modifier = Modifier.testTag("compare-row"),
-        trailing = report?.let { { WeaveSampleMeter(it.succeeded, it.samples.size) } }) {
-        if (failure != null) {
-            Text(reasonText(failure), color = weaveToneColor(WeaveStatusTone.CRITICAL), fontSize = 13.sp, translate = false)
-            return@WeaveToolSection
-        }
-        WeaveMetricGrid(listOf(
-            WeaveMetric(stringResource(R.string.mt_latency), millis(report?.medianMs)),
-            WeaveMetric(stringResource(R.string.mt_jitter), millis(report?.jitterMs)),
-            WeaveMetric(stringResource(R.string.mt_failed), report?.let { "${it.failurePercent}%" } ?: "—",
-                if ((report?.failurePercent ?: 0) > 0) WeaveStatusTone.CAUTION else WeaveStatusTone.NEUTRAL),
+private fun CompareDetails(row: Compared, name: String, dismiss: () -> Unit) {
+    DiagnosticSheet(name, dismiss) {
+        val report = row.report
+        if (report != null) WeaveMetricGrid(listOf(
+            WeaveMetric(stringResource(R.string.mt_latency), report.medianMs?.let { "$it ms" } ?: "—"),
+            WeaveMetric(stringResource(R.string.mt_jitter), report.jitterMs?.let { "$it ms" } ?: "—"),
+            WeaveMetric(stringResource(R.string.mt_failed), "${report.failurePercent}%"),
         ))
-        report?.reason?.let {
-            Text(reasonText(it), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, translate = false)
+        val reasons = when {
+            row.failure != null -> listOf(row.failure)
+            report == null || report.samples.isEmpty() -> listOf(FailureReason.OTHER)
+            else -> report.samples.mapNotNull { it.reason }.distinct()
         }
+        reasons.forEach { Text(reasonText(it), color = MaterialTheme.colorScheme.error, translate = false) }
     }
 }
 
-private fun millis(value: Long?): String = value?.let(::elapsedText) ?: "—"
+private val Compared.failedSamples: Int
+    get() = report?.let { it.samples.size - it.succeeded } ?: if (failure != null) 1 else 0
 
 private val SPEED_LIMITS = listOf(10L, 50L, 200L)
 
@@ -275,9 +347,9 @@ private fun UdpResult(result: UdpReport) {
             StepRow("UDP", stringResource(R.string.mt_udp_off), WeaveStatusTone.CAUTION)
             return@WeaveToolSection
         }
-        StepRow("UDP", stepText(result.udp), stepTone(result.udp))
+        StepRow("UDP", stepText(result.udp), stepReadingTone(result.udp))
         WeaveInsetDivider()
-        StepRow("QUIC", stepText(result.quic), stepTone(result.quic))
+        StepRow("QUIC", stepText(result.quic), stepReadingTone(result.quic))
         if (result.udp.state != DiagnosisStep.State.OK) return@WeaveToolSection
         WeaveInsetDivider()
         StepRow(stringResource(R.string.mt_nat), stringResource(when (result.nat) {

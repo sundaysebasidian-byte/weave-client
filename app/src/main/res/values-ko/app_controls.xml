@@ -47,8 +47,9 @@
     <string name="rpt_empty">이 기간에 수동 속도 테스트가 없습니다</string>
     <string name="rpt_few">테스트 부족</string>
     <string name="rpt_median">지연 중앙값 %1$s ms</string>
-    <string name="rpt_spread">변동 폭 %1$s ms</string>
-    <string name="rpt_runs">테스트 %1$s회 · %2$s일</string>
+    <string name="rpt_spread">변동 폭</string>
+    <string name="rpt_runs">테스트 횟수</string>
+    <string name="rpt_days">측정 일수</string>
     <string name="rpt_poor">성공률 80%% 미만인 날: %1$s일</string>
     <string name="rpt_previous">이전 기간: %1$s</string>
     <string name="cap_title">앱 패킷 캡처</string>

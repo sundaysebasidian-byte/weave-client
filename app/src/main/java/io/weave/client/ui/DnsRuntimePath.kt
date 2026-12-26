@@ -89,6 +89,7 @@ internal fun DnsRuntimePath(preferences: NetworkPreferences) {
     val provider = copy(preferences.dnsProfile.label)
     val ends = if (split) listOf(stringResource(R.string.dns_domestic), stringResource(R.string.dns_overseas)) else listOf(provider)
     val reading = result?.let { "${it.elapsedMs} ms" }
+    val readingColor = result?.takeIf { it.answered && !measuring }?.let { weaveToneColor(latencyTone(it.elapsedMs)) } ?: ink
     val label = localizedContentDescription("检测当前解析")
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         // App, how the question travels, and who answers it. Tapping sends one test question.
@@ -123,7 +124,7 @@ internal fun DnsRuntimePath(preferences: NetworkPreferences) {
                         )
                     }
                     Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-                        if (reading != null) Text(reading, translate = false, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = ink,
+                        if (reading != null) Text(reading, translate = false, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = readingColor,
                             modifier = Modifier.padding(top = 5.dp, end = if (split) 34.dp else 0.dp))
                     }
                 }

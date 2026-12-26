@@ -16,6 +16,10 @@ import androidx.compose.ui.text.style.ResolvedTextDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.performTextInput
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -95,12 +99,14 @@ class LiveConnectionUiTest {
             }
         }
         compose.waitUntil(5_000) {
-            compose.onAllNodesWithText(label, substring = true).fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithContentDescription(label, substring = true).fetchSemanticsNodes().isNotEmpty()
         }
-        compose.onNodeWithText("UID $uid", substring = true).assertIsDisplayed()
-        compose.onNodeWithText("按应用、域名或规则筛选").performTextInput(label)
-        compose.onNodeWithText("new.fixture:443").assertIsDisplayed()
-        compose.onNodeWithText("old.fixture:443").assertDoesNotExist()
+        compose.onNode(hasText("old.fixture") and hasContentDescription("UID $uid", substring = true)).assertIsDisplayed()
+        compose.onNodeWithText("new.fixture").assert(hasContentDescription(label, substring = true))
+        compose.onNodeWithTag("socket-search").performClick()
+        compose.onNodeWithTag("socket-query").performTextInput(label)
+        compose.onNodeWithText("new.fixture").assertIsDisplayed()
+        compose.onNodeWithText("old.fixture").assertDoesNotExist()
     }
 
     @Test fun largeLiveSearchDoesNotFlashLoadingWhenOnlyCountersChange() {
@@ -151,12 +157,13 @@ class LiveConnectionUiTest {
                 }
             }
         }
-        compose.onNodeWithText("old.fixture:443").assertIsDisplayed()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("old.fixture").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("old.fixture").assertIsDisplayed()
         compose.runOnIdle { revision.value = null }
         val needsConnection = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
             .getString(io.weave.client.R.string.rec_need_vpn)
         compose.onNodeWithText(needsConnection).assertIsDisplayed()
-        compose.onNodeWithText("old.fixture:443").assertDoesNotExist()
+        compose.onNodeWithText("old.fixture").assertDoesNotExist()
         val stopped = reads.get()
         compose.mainClock.advanceTimeBy(6_000)
         assertEquals(stopped, reads.get())
@@ -164,7 +171,8 @@ class LiveConnectionUiTest {
             host.value = "new.fixture:443"
             revision.value = 2
         }
-        compose.onNodeWithText("new.fixture:443").assertIsDisplayed()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("new.fixture").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("new.fixture").assertIsDisplayed()
     }
 
     @Test fun pauseRetainsRowsAndBulkCloseRequiresConfirmation() {
@@ -183,7 +191,8 @@ class LiveConnectionUiTest {
                 }
             }
         }
-        compose.onNodeWithText("fixture.test:443").assertIsDisplayed()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("fixture.test").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("fixture.test").assertIsDisplayed()
         compose.onNodeWithContentDescription("暂停").performClick()
         compose.onNodeWithText("连接列表已暂停").assertIsDisplayed()
         compose.onNodeWithContentDescription("断开全部").performClick()
@@ -194,7 +203,7 @@ class LiveConnectionUiTest {
         compose.onNodeWithContentDescription("断开全部").performClick()
         compose.onNodeWithText("断开全部").performClick()
         compose.onNodeWithText("断开连接失败").assertIsDisplayed()
-        compose.onNodeWithText("fixture.test:443").assertIsDisplayed()
+        compose.onNodeWithText("fixture.test").assertIsDisplayed()
         compose.onNodeWithContentDescription("断开全部").performClick()
         compose.onNodeWithText("断开全部").performClick()
         compose.onNodeWithText("当前没有活动连接").assertIsDisplayed()

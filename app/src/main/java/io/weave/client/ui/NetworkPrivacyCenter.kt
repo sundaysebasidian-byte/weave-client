@@ -1047,17 +1047,18 @@ private fun NetworkLatencySummary(report: IpQualityReport) {
 @Composable
 private fun NetworkLatencyRow(latency: IpQualityLatency, scaleMillis: Int?) {
     val language = LocalWeaveLanguage.current
+    val color = weaveToneColor(latency.latencyMs?.let { latencyTone(it.toLong()) } ?: WeaveStatusTone.CRITICAL)
     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(latency.provider, modifier = Modifier.weight(1f), fontSize = 12.sp, translate = false)
         Text(
             latency.latencyMs?.let { "P50 $it ms" } ?: localizeWeaveText("失败", language),
-            color = if (latency.latencyMs != null) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error,
+            color = color,
             style = MaterialTheme.typography.bodySmall,
             translate = false,
         )
     }
     observedLatencyFraction(latency.latencyMs, latency.successfulSamples, scaleMillis)?.let {
-        DiagnosticMeasureBar(it)
+        DiagnosticMeasureBar(it, color = color)
     }
     Text(
         "P95 ${latency.p95Ms?.let { "$it ms" } ?: "—"} · ${localizeWeaveText("抖动", language)} ${latency.jitterMs?.let { "$it ms" } ?: "—"}",

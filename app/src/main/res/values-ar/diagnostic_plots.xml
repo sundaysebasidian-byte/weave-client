@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="plot_flow">تتدفق البيانات من %1$d مجموعات تطبيقات إلى %2$d مخارج. يشير الشريط الأعرض إلى بيانات أكثر.</string>
+    <string name="plot_connection">اتصل %1$s بالوجهة %2$s عبر %3$s ونقل %4$s.</string>
+    <string name="plot_records">يعرض المخطط %1$d سجلًا بمرور الوقت، منها %2$d حالات فشل.</string>
+    <string name="plot_bin">قرب %1$s كان هناك %2$d سجلًا، منها %3$d حالات فشل.</string>
+    <string name="plot_timeline">بدأ %1$s عند %2$s، %3$s، %4$s.</string>
+    <string name="plot_axis">المقياس بالمللي ثانية. تشير النقاط إلى وسيط زمن الاستجابة والأشرطة إلى التذبذب وعلامات الضرب إلى الفشل.</string>
+    <string name="plot_break">الفاصل الأخير مضغوط.</string>
+    <string name="plot_days">نسب النجاح اليومية لآخر %1$d يومًا من الأقدم إلى الأحدث هي %2$s.</string>
+    <string name="plot_gap">لا توجد بيانات</string>
+</resources>

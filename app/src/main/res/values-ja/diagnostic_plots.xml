@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="plot_flow">%1$d 個のアプリグループから %2$d 個の出口への通信量を示します。帯が太いほど通信量が多くなります。</string>
+    <string name="plot_connection">%1$s が %3$s 経由で %2$s に接続し、%4$s を転送しました。</string>
+    <string name="plot_records">時系列の記録 %1$d 件のうち、%2$d 件が失敗しました。</string>
+    <string name="plot_bin">%1$s 頃の記録 %2$d 件のうち、%3$d 件が失敗しました。</string>
+    <string name="plot_timeline">%1$s は %2$s に開始、%3$s、%4$s。</string>
+    <string name="plot_axis">横軸はミリ秒で、点は遅延の中央値、帯はジッター、バツ印は失敗を示します。</string>
+    <string name="plot_break">最後の区間は圧縮されています。</string>
+    <string name="plot_days">過去 %1$d 日間の成功率は古い順に %2$s です。</string>
+    <string name="plot_gap">データなし</string>
+</resources>

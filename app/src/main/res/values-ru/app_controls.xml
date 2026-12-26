@@ -47,8 +47,9 @@
     <string name="rpt_empty">За этот период нет ручных проверок</string>
     <string name="rpt_few">Мало проверок</string>
     <string name="rpt_median">Медианная задержка %1$s ms</string>
-    <string name="rpt_spread">разброс %1$s ms</string>
-    <string name="rpt_runs">Проверок: %1$s · Дней: %2$s</string>
+    <string name="rpt_spread">Разброс</string>
+    <string name="rpt_runs">Проверки</string>
+    <string name="rpt_days">Дней с замерами</string>
     <string name="rpt_poor">Дней с успехом ниже 80 %%: %1$s</string>
     <string name="rpt_previous">Предыдущий период: %1$s</string>
     <string name="cap_title">Захват пакетов приложения</string>

@@ -47,8 +47,9 @@
     <string name="rpt_empty">इस अवधि में कोई मैनुअल स्पीड टेस्ट नहीं</string>
     <string name="rpt_few">बहुत कम टेस्ट</string>
     <string name="rpt_median">माध्यिका लेटेंसी %1$s ms</string>
-    <string name="rpt_spread">उतार-चढ़ाव %1$s ms</string>
-    <string name="rpt_runs">टेस्ट: %1$s · दिन: %2$s</string>
+    <string name="rpt_spread">उतार-चढ़ाव</string>
+    <string name="rpt_runs">टेस्ट की संख्या</string>
+    <string name="rpt_days">जाँच के दिन</string>
     <string name="rpt_poor">80%% से कम सफलता वाले दिन: %1$s</string>
     <string name="rpt_previous">पिछली अवधि: %1$s</string>
     <string name="cap_title">ऐप पैकेट कैप्चर करें</string>

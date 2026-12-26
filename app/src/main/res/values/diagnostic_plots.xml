@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="plot_flow">Traffic flows from %1$d app groups to %2$d exits. Wider bands mean more traffic.</string>
+    <string name="plot_connection">%1$s connected to %2$s via %3$s and transferred %4$s.</string>
+    <string name="plot_records">The chart shows %1$d records over time, including %2$d failures.</string>
+    <string name="plot_bin">Around %1$s there were %2$d records, including %3$d failures.</string>
+    <string name="plot_timeline">%1$s started at %2$s, %3$s, %4$s.</string>
+    <string name="plot_axis">The scale is in milliseconds. Dots show median latency, bands show jitter and crosses show failures.</string>
+    <string name="plot_break">The last interval is compressed.</string>
+    <string name="plot_days">Daily success rates for the last %1$d days, oldest first, are %2$s.</string>
+    <string name="plot_gap">No data</string>
+</resources>

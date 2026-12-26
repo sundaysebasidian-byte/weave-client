@@ -14,24 +14,26 @@ internal data class NodeReport(
 ) {
     @Immutable
     data class Row(
-        val node: ProxyNode, val runs: Int, val successes: Int, val attempts: Int,
+        val node: ProxyNode, val runs: Int, val successes: Long, val attempts: Long,
         val median: Int?, /** Middle 80 % of the latencies, from low to high. */ val spread: Int?,
         val days: Int, val poorDays: Int,
         val previousRate: Double?, val previousMedian: Int?,
+        val dailyRates: List<Double?> = emptyList(),
     ) {
-        val rate: Double get() = successes.toDouble() / attempts
+        val rate: Double get() = if (attempts > 0) successes.toDouble() / attempts else 0.0
         /** One lucky check says nothing about stability. */
         val enough: Boolean get() = runs >= MIN_RUNS
     }
 
     class Tally {
-        private class Day(var successes: Int = 0, var attempts: Int = 0)
+        private class Day(var successes: Long = 0, var attempts: Long = 0)
 
         private val days = HashMap<Long, Day>()
         private val delays = ArrayList<Int>()
         private var runs = 0
 
         fun add(day: Long, attempts: Int, successes: Int, median: Int?) {
+            if (attempts <= 0 || successes !in 0..attempts) return
             runs++
             days.getOrPut(day) { Day() }.let { it.attempts += attempts; it.successes += successes }
             median?.let(delays::add)
@@ -39,20 +41,25 @@ internal data class NodeReport(
 
         private val attempts get() = days.values.sumOf { it.attempts }
         private val successes get() = days.values.sumOf { it.successes }
-        private fun median(): Int? {
-            if (delays.isEmpty()) return null
-            val sorted = delays.sorted()
-            return (sorted[(sorted.size - 1) / 2] + sorted[sorted.size / 2]) / 2
+        private fun median(sorted: List<Int> = delays.sorted()): Int? {
+            if (sorted.isEmpty()) return null
+            return ((sorted[(sorted.size - 1) / 2].toLong() + sorted[sorted.size / 2]) / 2).toInt()
         }
 
-        fun row(node: ProxyNode, before: Tally?): Row {
+        /** Oldest first. Keep unmeasured days distinct from days with only failures. */
+        fun dailyRates(today: Long, count: Int): List<Double?> = List(count) { index ->
+            val age = count - index - 1
+            if (today < Long.MIN_VALUE + age) null else days[today - age]?.let { it.successes.toDouble() / it.attempts }
+        }
+
+        fun row(node: ProxyNode, before: Tally?, today: Long, count: Int): Row {
             val earlier = before?.takeIf { it.runs >= MIN_RUNS }
             val sorted = delays.sorted()
             val spread = if (sorted.size < MIN_SPREAD) null else
                 sorted[(sorted.size - 1) * 9 / 10] - sorted[(sorted.size - 1) / 10]
-            return Row(node, runs, successes, attempts, median(), spread, days.size,
+            return Row(node, runs, successes, attempts, median(sorted), spread, days.size,
                 days.values.count { it.successes < it.attempts * POOR_RATE },
-                earlier?.let { it.successes.toDouble() / it.attempts }, earlier?.median())
+                earlier?.let { it.successes.toDouble() / it.attempts }, earlier?.median(), dailyRates(today, count))
         }
     }
 

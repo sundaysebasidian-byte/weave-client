@@ -28,7 +28,14 @@
     <string name="rec_used">Con coincidencias</string>
     <string name="rec_unused">Sin coincidencias</string>
     <string name="rec_hits">%1$s coincidencias</string>
-    <string name="rec_last">Última %1$s</string>
+    <string name="rec_up">Subida</string>
+    <string name="rec_down">Bajada</string>
+    <string name="rec_elapsed">Duración</string>
+    <string name="rec_started">Inicio</string>
+    <string name="rec_setup">Tiempo de conexión</string>
+    <string name="rec_query_time">Hora de consulta</string>
+    <string name="rec_hit_count">Coincidencias</string>
+    <string name="rec_last">Última coincidencia</string>
     <string name="rec_unreached">Ninguna conexión ha llegado a esta regla</string>
     <string name="rec_scope">Recuento desde la última carga de la configuración.</string>
     <string name="rec_more">%1$s más sin mostrar</string>

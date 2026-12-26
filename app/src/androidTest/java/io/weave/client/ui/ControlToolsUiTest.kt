@@ -1,8 +1,12 @@
 package io.weave.client.ui
 
 import android.net.Uri
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
@@ -10,6 +14,9 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -18,6 +25,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.weave.client.R
@@ -160,8 +169,9 @@ class ControlToolsUiTest {
             asked += days
             if (kept == 0) return null
             return NodeReport(days, minOf(days, kept), 5, listOf(
-                NodeReport.Row(nodes[0], 6, 17, 18, 88, 12, 5, 1, 0.5, 120),
-                NodeReport.Row(nodes[1], 1, 0, 3, null, null, 1, 1, null, null),
+                NodeReport.Row(nodes[0], 6, 17, 18, 88, 12, 5, 1, 0.5, 120,
+                    List<Double?>(days - 7) { null } + listOf(1.0, null, 1.0, 1.0, null, 2.0 / 3, 1.0)),
+                NodeReport.Row(nodes[1], 1, 0, 3, null, null, 1, 1, null, null, List<Double?>(days - 1) { null } + 0.0),
             ))
         }
         override suspend fun keepMonth() { kept = 31 }
@@ -180,9 +190,77 @@ class ControlToolsUiTest {
         compose.onNodeWithText(text(R.string.rpt_keep)).performScrollTo().performClick()
         waitForTag("report-node-a")
         waitForText("94.4%")
+        compose.onNodeWithTag("report-node-a").performClick()
         waitForText(text(R.string.rpt_poor, "1"))
+        compose.onNode(hasText(text(R.string.mt_latency)) and hasText("88 ms")).assertExists()
+        compose.onNode(hasText(text(R.string.rpt_spread)) and hasText("12 ms")).assertExists()
+        compose.onNode(hasText(text(R.string.rpt_runs)) and hasText("6")).assertExists()
+        compose.onNode(hasText(text(R.string.rpt_days)) and hasText("5")).assertExists()
+        compose.onNodeWithText(text(R.string.rpt_previous, "${percent(0.5)} · 120 ms")).assertExists()
+        compose.onNodeWithTag("diagnostic-dismiss").performClick()
         compose.onNodeWithTag("report-month").performClick()
         compose.waitUntil(timeout) { source.asked.last() == NodeReport.MONTH_DAYS }
+    }
+
+    @Test fun dailyCellsAlignForWholeFractionalAndSparseRatesAtLargeFont() {
+        val nodes = listOf("a", "b", "c").map { ProxyNode(it, "Fixture $it", "", "sub", "http", null) }
+        val reports = Reports().apply { kept = 31 }
+        val source = object : NodeReportSource by reports {
+            override suspend fun report(days: Int, nodes: List<ProxyNode>): NodeReport {
+                val report = checkNotNull(reports.report(days, nodes))
+                val full = report.rows.first().copy(successes = 40, attempts = 40, poorDays = 0, previousRate = null, previousMedian = null)
+                return report.copy(rows = listOf(full, full.copy(node = nodes[1], successes = 39), report.rows.last().copy(node = nodes[2])))
+            }
+        }
+        val direction = mutableStateOf(LayoutDirection.Ltr)
+        show {
+            BoxWithConstraints {
+                CompositionLocalProvider(
+                    LocalDensity provides Density(constraints.maxWidth / 320f, fontScale = 1.5f),
+                    LocalLayoutDirection provides direction.value,
+                ) { NodeReportScreen(source, nodes) {} }
+            }
+        }
+        fun checkCells() {
+            waitForTag("report-node-c")
+            compose.waitForIdle()
+            val cells = nodes.map {
+                compose.onNodeWithTag("report-cells-${it.id}", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            }
+            assertTrue(cells.first().width > 0)
+            cells.drop(1).forEach {
+                assertEquals(cells.first().left, it.left, 0.5f)
+                assertEquals(cells.first().right, it.right, 0.5f)
+            }
+        }
+        checkCells()
+        compose.onNodeWithText(percent(1.0)).assertExists()
+        compose.onNodeWithText(percent(0.975)).assertExists()
+        compose.onNodeWithTag("report-node-a").performClick()
+        waitForText(text(R.string.rpt_days))
+        compose.onNodeWithText(text(R.string.rpt_poor, "0")).assertDoesNotExist()
+        compose.onNodeWithText(text(R.string.rpt_previous, ""), substring = true).assertDoesNotExist()
+        compose.onNodeWithTag("diagnostic-dismiss").performClick()
+        compose.runOnIdle { direction.value = LayoutDirection.Rtl }
+        compose.onNodeWithTag("report-month").performClick()
+        compose.waitUntil(timeout) { reports.asked.last() == NodeReport.MONTH_DAYS }
+        checkCells()
+    }
+
+    @Test fun dailySuccessRatesAreReadInOrderWithGaps() {
+        val nodes = listOf(ProxyNode("a", "Fixture A", "", "sub", "http", null), ProxyNode("b", "Fixture B", "", "sub", "http", null))
+        val source = Reports().apply { kept = 31 }
+        show { NodeReportScreen(source, nodes) {} }
+        val gap = text(R.string.plot_gap)
+        val week = listOf(percent(1.0), gap, percent(1.0), percent(1.0), gap, percent(2.0 / 3), percent(1.0))
+        waitForTag("report-node-a")
+        compose.onNodeWithTag("report-node-a").assert(hasContentDescription(
+            text(R.string.plot_days, 7, week.joinToString(", ")), substring = true))
+        compose.onNodeWithTag("report-node-b").assert(hasContentDescription(text(R.string.rpt_few), substring = true))
+        compose.onNodeWithTag("report-month").performClick()
+        val month = text(R.string.plot_days, 30, (List(23) { gap } + week).joinToString(", "))
+        compose.waitUntil(timeout) { compose.onAllNodes(hasContentDescription(month, substring = true)).fetchSemanticsNodes().size == 1 }
+        compose.onNodeWithTag("report-node-a").assert(hasContentDescription(month, substring = true))
     }
 
     private class Captures : CaptureSource {

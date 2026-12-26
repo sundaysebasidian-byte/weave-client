@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="plot_flow">流向圖顯示 %1$d 組應用程式到 %2$d 個出口的流量，帶越寬，流量越大。</string>
+    <string name="plot_connection">%1$s 連線至 %2$s，出口為 %3$s，流量 %4$s。</string>
+    <string name="plot_records">依時間排列的 %1$d 筆記錄中，%2$d 筆失敗。</string>
+    <string name="plot_bin">%1$s 附近有 %2$d 筆記錄，%3$d 筆失敗。</string>
+    <string name="plot_timeline">%1$s 於 %2$s 開始，%3$s，%4$s。</string>
+    <string name="plot_axis">橫軸為毫秒，點表示延遲中位數，淺色帶表示抖動，叉表示失敗。</string>
+    <string name="plot_break">最後一段刻度已壓縮。</string>
+    <string name="plot_days">最近 %1$d 天的成功率由早到晚依序為 %2$s。</string>
+    <string name="plot_gap">無資料</string>
+</resources>

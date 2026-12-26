@@ -28,7 +28,14 @@
     <string name="rec_used">일치함</string>
     <string name="rec_unused">일치한 적 없음</string>
     <string name="rec_hits">%1$s회 일치</string>
-    <string name="rec_last">최근 %1$s</string>
+    <string name="rec_up">업로드</string>
+    <string name="rec_down">다운로드</string>
+    <string name="rec_elapsed">소요 시간</string>
+    <string name="rec_started">시작 시각</string>
+    <string name="rec_setup">연결 수립 시간</string>
+    <string name="rec_query_time">조회 시각</string>
+    <string name="rec_hit_count">일치 횟수</string>
+    <string name="rec_last">마지막 일치</string>
     <string name="rec_unreached">이 규칙까지 도달한 연결이 없습니다</string>
     <string name="rec_scope">마지막으로 구성을 불러온 이후의 집계입니다.</string>
     <string name="rec_more">%1$s개 더 있음</string>

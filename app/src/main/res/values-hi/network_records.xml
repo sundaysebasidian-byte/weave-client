@@ -28,7 +28,14 @@
     <string name="rec_used">मेल हुए</string>
     <string name="rec_unused">कभी मेल नहीं हुए</string>
     <string name="rec_hits">%1$s बार मेल हुआ</string>
-    <string name="rec_last">पिछली बार %1$s</string>
+    <string name="rec_up">अपलोड</string>
+    <string name="rec_down">डाउनलोड</string>
+    <string name="rec_elapsed">अवधि</string>
+    <string name="rec_started">शुरू होने का समय</string>
+    <string name="rec_setup">कनेक्शन बनने में समय</string>
+    <string name="rec_query_time">क्वेरी का समय</string>
+    <string name="rec_hit_count">मिलानों की संख्या</string>
+    <string name="rec_last">पिछला मिलान</string>
     <string name="rec_unreached">कोई कनेक्शन इस नियम तक नहीं पहुँचा</string>
     <string name="rec_scope">कॉन्फ़िगरेशन पिछली बार लोड होने से अब तक की गिनती।</string>
     <string name="rec_more">%1$s और नहीं दिखाए गए</string>

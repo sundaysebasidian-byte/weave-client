@@ -216,7 +216,7 @@ private fun NodeStatusLabel(status: String, tone: WeaveStatusTone, modifier: Mod
         Text(
             status,
             translate = false,
-            color = textColor,
+            color = weaveToneColor(tone),
             lineHeight = 16.sp,
             fontWeight = if (tone == WeaveStatusTone.NEUTRAL) FontWeight.Normal else FontWeight.SemiBold,
             style = MaterialTheme.typography.bodySmall.merge(TabularNumbers),
@@ -244,13 +244,12 @@ private fun NodeStatusLabel(status: String, tone: WeaveStatusTone, modifier: Mod
     }
 }
 
-/** Same thresholds as before: loss with a delay is caution, no delay after a check is a failure. */
+/** Loss has its own sample meter and text. The dot always describes the displayed delay. */
 internal fun nodeHealthTone(
     health: io.weave.client.core.engine.NodeHealthSnapshot?,
     checked: Boolean,
 ): WeaveStatusTone = when {
-    health?.latencyMs != null && health.packetLossPercent > 0 -> WeaveStatusTone.CAUTION
-    health?.latencyMs != null -> WeaveStatusTone.POSITIVE
+    health?.latencyMs != null -> latencyTone(health.latencyMs.toLong())
     health != null && checked -> WeaveStatusTone.CRITICAL
     else -> WeaveStatusTone.NEUTRAL
 }

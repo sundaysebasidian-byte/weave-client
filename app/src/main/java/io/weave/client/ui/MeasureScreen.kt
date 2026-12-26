@@ -256,6 +256,7 @@ internal fun rememberMeasureRun(): MeasureRun {
 @Composable
 internal fun MeasureToolScreen(
     title: Int, run: MeasureRun, ready: Boolean, note: String = "", onStart: () -> Unit, onDismiss: () -> Unit,
+    inlineAction: Boolean = false,
     inputs: @Composable ColumnScope.(go: () -> Unit) -> Unit, results: @Composable ColumnScope.() -> Unit,
 ) {
     WeaveToolScreen(title = stringResource(title), onDismiss = onDismiss, secure = true) {
@@ -272,9 +273,11 @@ internal fun MeasureToolScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             inputs(go)
-            val button = Modifier.fillMaxWidth().heightIn(min = WeaveUiTokens.minTouchTarget).testTag("measure-run")
-            if (run.running) OutlinedButton(onClick = run::cancel, modifier = button) { Text("取消") }
-            else Button(onClick = go, enabled = ready, modifier = button) { Text(stringResource(R.string.mt_start), translate = false) }
+            if (!inlineAction) {
+                val button = Modifier.fillMaxWidth().heightIn(min = WeaveUiTokens.minTouchTarget).testTag("measure-run")
+                if (run.running) OutlinedButton(onClick = run::cancel, modifier = button) { Text("取消") }
+                else Button(onClick = go, enabled = ready, modifier = button) { Text(stringResource(R.string.mt_start), translate = false) }
+            }
             if (note.isNotEmpty()) Text(note, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, translate = false)
             if (run.running) LinearProgressIndicator(Modifier.fillMaxWidth())
             run.failure?.let {

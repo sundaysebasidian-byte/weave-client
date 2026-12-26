@@ -160,14 +160,14 @@ private fun DiagnosisResult(result: ConnectionDiagnosis) {
             stringResource(if (result.localValidated) R.string.diag_ok else R.string.diag_unvalidated),
             if (result.localValidated) WeaveStatusTone.POSITIVE else WeaveStatusTone.CAUTION)
         WeaveInsetDivider()
-        StepRow("DNS", stepText(result.dns), stepTone(result.dns))
+        StepRow("DNS", stepText(result.dns), stepReadingTone(result.dns))
         WeaveInsetDivider()
         StepRow(stringResource(R.string.diag_rule), exitPath(result.rule, result.chain),
             if (result.exit == ConnectionDiagnosis.Exit.REJECT) WeaveStatusTone.CAUTION else WeaveStatusTone.NEUTRAL)
         WeaveInsetDivider()
-        StepRow(stringResource(R.string.diag_node), stepText(result.node), stepTone(result.node))
+        StepRow(stringResource(R.string.diag_node), stepText(result.node), stepReadingTone(result.node))
         WeaveInsetDivider()
-        StepRow(stringResource(R.string.diag_target), stepText(result.target), stepTone(result.target))
+        StepRow(stringResource(R.string.diag_target), stepText(result.target), stepReadingTone(result.target))
     }
 }
 
@@ -177,6 +177,10 @@ internal fun stepText(step: DiagnosisStep): String = when (step.state) {
     DiagnosisStep.State.FAILED -> "${reasonText(step.reason ?: FailureReason.OTHER)} · ${elapsedText(step.elapsedMs)}"
     DiagnosisStep.State.SKIPPED -> stringResource(R.string.diag_skipped)
 }
+
+/** The path illustrates reachability. Only a successful timing label is graded by delay. */
+internal fun stepReadingTone(step: DiagnosisStep) =
+    if (step.state == DiagnosisStep.State.OK) latencyTone(step.elapsedMs) else stepTone(step)
 
 internal fun stepTone(step: DiagnosisStep) = when (step.state) {
     DiagnosisStep.State.OK -> WeaveStatusTone.POSITIVE

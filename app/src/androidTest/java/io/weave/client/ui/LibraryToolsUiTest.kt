@@ -37,6 +37,7 @@ class LibraryToolsUiTest {
         compose.onNodeWithText("first.example").assertIsDisplayed()
         compose.onNodeWithText("other.example").assertDoesNotExist()
         compose.onNodeWithTag("socket-apps").performClick()
+        compose.waitUntil(8000) { compose.onAllNodesWithTag("socket-uid-32").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("socket-uid-32").assertIsDisplayed()
     }
 

@@ -57,6 +57,7 @@ internal data class SocketOptions(
     val transport: Transport = Transport.ALL,
     val route: ConnectionRouteKind? = null,
     val matchUnknown: Boolean = false,
+    val flow: FlowFilter? = null,
 ) {
     fun project(
         rows: List<CoreConnection>, term: String, labels: Map<Int, ConnectionLabel>, check: () -> Unit,
@@ -66,6 +67,7 @@ internal data class SocketOptions(
         val result = matches.filterIndexedTo(ArrayList()) { index, row ->
             if (index % 128 == 0) check()
             if (uid != null && row.uid != uid) return@filterIndexedTo false
+            if (flow != null && !flow.matches(row)) return@filterIndexedTo false
             val protocol = when {
                 row.network.equals("tcp", true) -> Transport.TCP
                 row.network.equals("udp", true) -> Transport.UDP

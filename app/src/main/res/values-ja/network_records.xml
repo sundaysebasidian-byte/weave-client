@@ -28,7 +28,14 @@
     <string name="rec_used">一致あり</string>
     <string name="rec_unused">一致なし</string>
     <string name="rec_hits">%1$s 回一致</string>
-    <string name="rec_last">最終 %1$s</string>
+    <string name="rec_up">上り</string>
+    <string name="rec_down">下り</string>
+    <string name="rec_elapsed">接続時間</string>
+    <string name="rec_started">開始時刻</string>
+    <string name="rec_setup">接続確立時間</string>
+    <string name="rec_query_time">照会時刻</string>
+    <string name="rec_hit_count">一致回数</string>
+    <string name="rec_last">最終一致時刻</string>
     <string name="rec_unreached">このルールまで到達した接続はありません</string>
     <string name="rec_scope">設定を最後に読み込んだ時点からの集計です。</string>
     <string name="rec_more">ほか %1$s 件は非表示</string>

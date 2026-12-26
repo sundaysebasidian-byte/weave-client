@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="plot_flow">%1$d ऐप समूहों से %2$d निकासों तक ट्रैफ़िक दिखाया गया है। चौड़ी पट्टी अधिक ट्रैफ़िक दिखाती है।</string>
+    <string name="plot_connection">%1$s ने %3$s के ज़रिए %2$s से कनेक्ट करके %4$s डेटा भेजा और पाया।</string>
+    <string name="plot_records">समय के अनुसार दिखाए गए %1$d रिकॉर्ड में से %2$d विफल रहे।</string>
+    <string name="plot_bin">%1$s के आसपास %2$d रिकॉर्ड में से %3$d विफल रहे।</string>
+    <string name="plot_timeline">%1$s का आरंभ %2$s पर हुआ, %3$s, %4$s।</string>
+    <string name="plot_axis">पैमाना मिलीसेकंड में है। बिंदु मध्य विलंब, पट्टी उतार-चढ़ाव और क्रॉस विफलता दिखाते हैं।</string>
+    <string name="plot_break">अंतिम अंतराल छोटा करके दिखाया गया है।</string>
+    <string name="plot_days">पिछले %1$d दिनों की दैनिक सफलता दर पुराने से नए क्रम में %2$s है।</string>
+    <string name="plot_gap">डेटा नहीं है</string>
+</resources>

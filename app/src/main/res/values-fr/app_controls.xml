@@ -47,8 +47,9 @@
     <string name="rpt_empty">Aucun test manuel sur cette période</string>
     <string name="rpt_few">Trop peu de tests</string>
     <string name="rpt_median">Latence médiane %1$s ms</string>
-    <string name="rpt_spread">variation %1$s ms</string>
-    <string name="rpt_runs">Tests : %1$s · Jours : %2$s</string>
+    <string name="rpt_spread">Variation</string>
+    <string name="rpt_runs">Tests</string>
+    <string name="rpt_days">Jours couverts</string>
     <string name="rpt_poor">Jours sous 80 %% de réussite : %1$s</string>
     <string name="rpt_previous">Période précédente : %1$s</string>
     <string name="cap_title">Capturer les paquets d’une appli</string>
