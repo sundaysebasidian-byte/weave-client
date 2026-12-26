@@ -367,6 +367,7 @@ internal fun AddMethodTiles(
     modifier: Modifier = Modifier.padding(horizontal = WeaveUiTokens.screenHorizontal),
     entries: List<ImportEntry> = ImportEntry.entries,
     enabled: Boolean = true,
+    onPage: Boolean = false,
 ) {
     BoxWithConstraints(modifier.fillMaxWidth()) {
         // Side by side while the labels fit, otherwise two by two.
@@ -374,7 +375,7 @@ internal fun AddMethodTiles(
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             entries.chunked(perRow).forEach { line ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    line.forEach { AddMethodTile(Modifier.weight(1f), it, enabled, onAddFrom) }
+                    line.forEach { AddMethodTile(Modifier.weight(1f), it, enabled, onPage, onAddFrom) }
                     repeat(perRow - line.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
@@ -383,14 +384,14 @@ internal fun AddMethodTiles(
 }
 
 @Composable
-private fun AddMethodTile(modifier: Modifier, kind: ImportEntry, enabled: Boolean, onAddFrom: (ImportEntry) -> Unit) {
+private fun AddMethodTile(modifier: Modifier, kind: ImportEntry, enabled: Boolean, onPage: Boolean, onAddFrom: (ImportEntry) -> Unit) {
     val (label, icon) = when (kind) {
         ImportEntry.LINK -> rememberAppOwnedCopy()("链接") to AddMethodIcons.link
         ImportEntry.SCAN -> androidx.compose.ui.res.stringResource(io.weave.client.R.string.import_scan) to AddMethodIcons.qr
         ImportEntry.IMAGE -> androidx.compose.ui.res.stringResource(io.weave.client.R.string.import_image) to AddMethodIcons.image
         ImportEntry.FILE -> rememberAppOwnedCopy()("文件") to AddMethodIcons.file
     }
-    WeaveTile(label, icon, modifier.testTag("subscription-add-${kind.name}"), enabled) { onAddFrom(kind) }
+    WeaveTile(label, icon, modifier.testTag("subscription-add-${kind.name}"), enabled, onPage = onPage) { onAddFrom(kind) }
 }
 
 /** An icon over its name: one of a few ways to go on, shown side by side. The label is already translated. */
@@ -399,6 +400,8 @@ internal fun WeaveTile(
     label: String, icon: ImageVector, modifier: Modifier = Modifier, enabled: Boolean = true,
     /** Null for a plain action; otherwise one of a set, of which one is chosen. */
     selected: Boolean? = null,
+    /** On the canvas a tile is a white card; on a white sheet it needs a tint to show at all. */
+    onPage: Boolean = selected != null,
     onClick: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -412,13 +415,12 @@ internal fun WeaveTile(
                 if (selected == true) Modifier.background(weaveSelectedColor())
                 // Among a set on a page, the ones not chosen lie flat so the chosen one stands out.
                 else if (isGraphite()) Modifier.background(if (selected == null) Graphite.raised else scheme.surface)
-                // Plain actions also sit on white sheets, where a white tile would vanish.
-                else Modifier.background(if (selected == null) lerp(scheme.surface, scheme.primaryContainer, 0.5f) else scheme.surface),
+                else Modifier.background(if (onPage) scheme.surface else lerp(scheme.surface, scheme.primaryContainer, 0.5f)),
             )
-            .then(when (selected) {
-                true -> Modifier.border(1.dp, scheme.primary.copy(alpha = 0.6f), shape)
-                false -> Modifier.border(0.5.dp, weaveRimBrush(), shape)
-                null -> Modifier
+            .then(when {
+                selected == true -> Modifier.border(1.dp, scheme.primary.copy(alpha = 0.6f), shape)
+                onPage -> Modifier.border(0.5.dp, weaveRimBrush(), shape)
+                else -> Modifier
             })
             .clickable(
                 interactionSource = interaction,

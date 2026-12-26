@@ -51,6 +51,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -66,8 +67,10 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -82,6 +85,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
 import kotlin.math.PI
 import kotlin.math.sin
 
@@ -147,6 +152,12 @@ internal fun QuickStartDialog(
         val safeInsets = WindowInsets.safeDrawing.asPaddingValues()
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val wide = maxWidth >= WideMinWidth && maxHeight >= WideMinHeight
+            val view = LocalView.current
+            // Its own window: full screen, the clock sits on the canvas; as a card, on the scrim.
+            val darkIcons = !wide && colors.background.luminance() > 0.5f
+            SideEffect {
+                (view.parent as? DialogWindowProvider)?.window?.let { WindowCompat.getInsetsController(it, view).isAppearanceLightStatusBars = darkIcons }
+            }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -343,7 +354,7 @@ private fun ImportBody(state: GuideState, onImportSource: (ImportEntry) -> Unit)
         GuideNotice(icon = Icons.Rounded.CheckCircle, title = "已有可用节点", tone = NoticeTone.Positive)
         Spacer(Modifier.height(WeaveUiTokens.sectionGap))
     }
-    AddMethodTiles(onAddFrom = onImportSource, modifier = Modifier)
+    AddMethodTiles(onAddFrom = onImportSource, modifier = Modifier, onPage = true)
 }
 
 @Composable

@@ -375,7 +375,7 @@ internal object ShotList {
         Shot("32-set-protection", settingsTab("protection")) { Settings() },
         Shot("33-set-diagnostics", settingsTab("diagnostics")) { Settings() },
         Shot("34-set-diagnostics-2", settingsTab("diagnostics", true)) { Settings() },
-        Shot("35-set-appearance", settingsTab("appearance")) { Settings() },
+        Shot("35-set-appearance", { tap("settings-jump-appearance"); mainClock.advanceTimeBy(1500); waitForIdle(); Thread.sleep(5000) }) { Settings() },
         Shot("36-set-data", settingsTab("data")) { Settings() },
         Shot("37-set-help", settingsTab("help")) { Settings() },
         Shot("38-set-connection-2", { swipeUpOnce() }) { Settings() },
