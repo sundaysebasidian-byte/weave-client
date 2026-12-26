@@ -105,8 +105,8 @@ public sealed partial class MainWindow
                 DefaultButton = ContentDialogButton.Close };
             var busy = false;
             ConnectionSnapshot? current = null;
-            var cached = new List<(LiveConnection Model, ListViewItem View)>();
-            (LiveConnection Model, ListViewItem View)[] ordered = [];
+            var cached = new List<(LiveConnection Model, Lazy<ListViewItem> View)>();
+            (LiveConnection Model, Lazy<ListViewItem> View)[] ordered = [];
             var order = LiveConnectionOrder.Default;
             var protocol = LiveConnectionProtocol.All;
             LiveConnectionProtocol? lastProtocol = null;
@@ -153,11 +153,27 @@ public sealed partial class MainWindow
                 if (string.Equals(term, lastTerm, StringComparison.OrdinalIgnoreCase) && lastProtocol == protocol) return;
                 lastTerm = term;
                 lastProtocol = protocol;
-                OrderedFilter.Apply(ordered, list.Items, model => model.MatchesInspectorFilter(term) && model.MatchesInspectorProtocol(protocol), view =>
+                try
                 {
-                    // A detached ListViewItem can retain IsSelected and reselect itself when it returns.
-                    if (view.IsSelected) view.IsSelected = false;
-                });
+                    OrderedFilter.ApplyLazy(ordered, list.Items, model => model.MatchesInspectorFilter(term) && model.MatchesInspectorProtocol(protocol), view =>
+                    {
+                        // A detached ListViewItem can retain IsSelected and reselect itself when it returns.
+                        if (view.IsSelected) view.IsSelected = false;
+                    });
+                }
+                catch (Exception error) when (error is InvalidOperationException or System.Runtime.InteropServices.COMException)
+                {
+                    // A deferred view can fail during a filter event, outside the read's
+                    // error handler. No partial snapshot may leave an actionable old row.
+                    current = null; lastTerm = null; lastProtocol = null; hasUnknownCounters = false;
+                    closeOne.IsEnabled = false; cached.Clear(); ordered = [];
+                    if (!token.IsCancellationRequested)
+                    {
+                        list.SelectedItem = null; list.Items.Clear();
+                        status.Text = L.T("无法读取连接。请确认仍已连接，并使用与客户端配套的服务。");
+                    }
+                    return;
+                }
                 if (list.SelectedItem is ListViewItem selected && !list.Items.Contains(selected)) list.SelectedItem = null;
                 UpdateCloseAction();
                 status.Text = FormatInspectorSummary(current, term.Length == 0 && protocol == LiveConnectionProtocol.All ? null : list.Items.Count);
@@ -183,7 +199,8 @@ public sealed partial class MainWindow
                 if (ordered.SequenceEqual(next)) return;
                 var selected = SelectedId();
                 list.SelectedItem = null;
-                foreach (var (_, view) in ordered) if (view.IsSelected) view.IsSelected = false;
+                foreach (var (_, view) in ordered)
+                    if (view.IsValueCreated && view.Value.IsSelected) view.Value.IsSelected = false;
                 list.Items.Clear(); // explicit user reorder; incremental filtering still retains existing rows
                 ordered = next;
                 lastTerm = null;
@@ -238,12 +255,18 @@ public sealed partial class MainWindow
                     }
                     foreach (var row in snapshot.Rows)
                     {
-                        var details = new StackPanel { Spacing = 2 };
-                        details.Children.Add(new TextBlock { Text = string.IsNullOrEmpty(row.Host) ? L.T("未知目标") : row.Host,
-                            TextTrimming = TextTrimming.CharacterEllipsis });
-                        details.Children.Add(new TextBlock { Text = $"{(row.Network.Length == 0 ? L.T("未知协议") : row.Network)}  {row.Rule}     ↓ {FormatRowCounter(row.MeasuredDownload)}   ↑ {FormatRowCounter(row.MeasuredUpload)}",
-                            FontSize = 12, Opacity = 0.8, TextTrimming = TextTrimming.CharacterEllipsis });
-                        cached.Add((row, new ListViewItem { Content = details, Tag = row.Id, HorizontalContentAlignment = HorizontalAlignment.Stretch }));
+                        // Freeze the same display strings at read time. Only the native
+                        // elements are deferred until the current snapshot's filter needs them.
+                        var hostText = string.IsNullOrEmpty(row.Host) ? L.T("未知目标") : row.Host;
+                        var counterText = $"{(row.Network.Length == 0 ? L.T("未知协议") : row.Network)}  {row.Rule}     ↓ {FormatRowCounter(row.MeasuredDownload)}   ↑ {FormatRowCounter(row.MeasuredUpload)}";
+                        cached.Add((row, new Lazy<ListViewItem>(() =>
+                        {
+                            var details = new StackPanel { Spacing = 2 };
+                            details.Children.Add(new TextBlock { Text = hostText, TextTrimming = TextTrimming.CharacterEllipsis });
+                            details.Children.Add(new TextBlock { Text = counterText, FontSize = 12, Opacity = 0.8,
+                                TextTrimming = TextTrimming.CharacterEllipsis });
+                            return new ListViewItem { Content = details, Tag = row.Id, HorizontalContentAlignment = HorizontalAlignment.Stretch };
+                        }, isThreadSafe: false)));
                     }
                     ordered = LiveConnectionOrdering.Order(cached, order);
                     hasUnknownCounters = snapshot.Rows.Any(row => row.MeasuredDownload is null || row.MeasuredUpload is null);
@@ -344,14 +367,18 @@ public sealed partial class MainWindow
         foreach (var app in sample.ProxyApps)
         {
             var name = app.Name ?? L.T("未识别应用");
-            var part = total == 0 ? 0 : (double)(((decimal)app.Download + app.Upload) * 100 / total);
+            var part = app.ObservedSharePercent(total);
             var tile = new StackPanel { Spacing = 3 };
             tile.Children.Add(new TextBlock { Text = name, TextTrimming = TextTrimming.CharacterEllipsis });
             tile.Children.Add(new TextBlock { Text = L.F($"下载 {FormatCounter(app.Download)}，上传 {FormatCounter(app.Upload)}，{app.Connections} 个连接"),
                 TextWrapping = TextWrapping.Wrap, Opacity = 0.82 });
-            var bar = new ProgressBar { Minimum = 0, Maximum = 100, Value = part, Height = 3, Margin = new Thickness(0, 2, 0, 4) };
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(bar, L.F($"占本次可见代理流量 {Math.Round(part)}%"));
-            tile.Children.Add(bar); yield return (app, new ListViewItem { Content = tile, Tag = app.Name, HorizontalContentAlignment = HorizontalAlignment.Stretch });
+            if (part is double percent)
+            {
+                var bar = new ProgressBar { Minimum = 0, Maximum = 100, Value = percent, Height = 3, Margin = new Thickness(0, 2, 0, 4) };
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(bar, L.F($"占本次可见代理流量 {Math.Round(percent)}%"));
+                tile.Children.Add(bar);
+            }
+            yield return (app, new ListViewItem { Content = tile, Tag = app.Name, HorizontalContentAlignment = HorizontalAlignment.Stretch });
         }
     }
 
