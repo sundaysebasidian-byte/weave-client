@@ -27,11 +27,23 @@ SUITES = {
     ),
 }
 pattern = re.compile(r"^BUILD196 (.+) prior/current median ns = \[(\d+), (\d+)\]$")
+control_pattern = re.compile(r"^BUILD196-CONTROL (.+) prior/current (median ns|allocated bytes) = \[(\d+), (\d+)\]$")
+EXPECTED_CONTROLS = {
+    "io.weave.client.ui.Android196ProjectionBenchmarkTest": {
+        ("4096 connections / owned close IDs", "allocated bytes"),
+    },
+    "io.weave.client.routing.Android196RuleBenchmarkTest": {
+        ("comment-heavy rule candidate", "allocated bytes"),
+        ("10000 normal rule rows", "median ns"),
+        ("10000 normal rule rows", "allocated bytes"),
+    },
+}
 root = pathlib.Path(sys.argv[1])
 paths = {path.name: path for path in root.glob("TEST-*Android196*BenchmarkTest.xml")}
 if paths.keys() != {f"TEST-{name}.xml" for name in SUITES}:
     raise SystemExit("Build 196 benchmark XML suite roster mismatch")
 measurements = {}
+controls = {}
 for suite_name, (expected_cases, expected_labels) in SUITES.items():
     path = paths[f"TEST-{suite_name}.xml"]
     suite = ET.parse(path).getroot()
@@ -49,10 +61,23 @@ for suite_name, (expected_cases, expected_labels) in SUITES.items():
     ) for case in cases):
         raise SystemExit(f"Incorrect testcase outcome or identity: {path.name}")
     labels = set()
+    local_controls = set()
+    expected_controls = EXPECTED_CONTROLS.get(suite_name, set())
     for node in suite.iter("system-out"):
         for line in (node.text or "").splitlines():
             match = pattern.fullmatch(line.strip())
             if not match:
+                control = control_pattern.fullmatch(line.strip())
+                if control:
+                    name, unit, prior, current = control.groups()
+                    key = name, unit
+                    if key not in expected_controls or key in controls:
+                        raise SystemExit(f"Unexpected or duplicate benchmark control: {key}")
+                    prior, current = int(prior), int(current)
+                    if unit == "median ns" and (prior <= 0 or current <= 0):
+                        raise SystemExit(f"Invalid control timing: {name}")
+                    local_controls.add(key)
+                    controls[key] = prior, current
                 continue
             name, prior, current = match.groups()
             if name not in expected_labels or name in measurements:
@@ -64,6 +89,10 @@ for suite_name, (expected_cases, expected_labels) in SUITES.items():
             measurements[name] = prior, current
     if labels != expected_labels:
         raise SystemExit(f"Missing benchmark measurements: {sorted(expected_labels - labels)}")
+    if local_controls != expected_controls:
+        raise SystemExit(f"Missing benchmark controls: {sorted(expected_controls - local_controls)}")
+for (name, unit), (prior, current) in sorted(controls.items()):
+    print(f"BUILD196-CONTROL {name}: prior={prior} {unit}, current={current} {unit}")
 for name, (prior, current) in sorted(measurements.items()):
     print(f"BUILD196 {name}: prior={prior} ns, current={current} ns, ratio={prior/current:.4f}x")
 print(f"BUILD196 suites={len(SUITES)}; passing testcases={sum(len(cases) for cases, _ in SUITES.values())}; measured pairs={len(measurements)}; faster={sum(a > b for a,b in measurements.values())}; no device-wide speed claim")

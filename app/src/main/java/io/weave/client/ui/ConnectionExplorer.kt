@@ -23,9 +23,9 @@ import io.weave.client.core.diagnostics.CoreConnection
 
 internal fun ownedConnectionIds(rows: List<CoreConnection>, uid: Int, installation: ConnectionLabel): List<String> {
     if (uid <= 0 || installation.text.isBlank() || installation.installedAt == null) return emptyList()
-    return buildList {
-        for (row in rows) if (row.uid == uid && installation.appliesTo(row)) add(row.id)
-    }
+    val result = ArrayList<String>()
+    for (row in rows) if (row.uid == uid && installation.appliesTo(row)) result.add(row.id)
+    return result
 }
 
 /** An explicit anchor also covers moves beyond LazyColumn's nearby key window. */

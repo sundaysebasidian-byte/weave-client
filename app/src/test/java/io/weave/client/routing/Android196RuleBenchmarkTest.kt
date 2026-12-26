@@ -1,25 +1,44 @@
 package io.weave.client.routing
 
 import org.junit.Assert.assertEquals
+import io.weave.client.HostAllocationCounter
 import org.junit.Test
 import kotlin.system.measureNanoTime
 
 class Android196RuleBenchmarkTest {
     @Test fun largeCommentHeavyRulePayload() {
-        val text = "#0123456789abcdef0123456789abcdef\n".repeat(120_000) + "payload:\n  - DOMAIN-SUFFIX,example.invalid\n"
-        val expected = listOf("DOMAIN-SUFFIX,example.invalid")
-        val times = listOf(mutableListOf<Long>(), mutableListOf<Long>())
-        repeat(30) { pass ->
-            for (version in if (pass % 2 == 0) listOf(0, 1) else listOf(1, 0)) {
-                var actual: List<String>? = null
-                val duration = measureNanoTime {
-                    actual = if (version == 0) PriorPlainRulePayload.read(text) else PlainRulePayload.read(text)
+        val commentHeavy = "#0123456789abcdef0123456789abcdef\n".repeat(120_000) + "payload:\n  - DOMAIN-SUFFIX,example.invalid\n"
+        val normalRows = List(10_000) { "DOMAIN-SUFFIX,host-$it.example" }
+        val normal = normalRows.joinToString("\n  - ", prefix = "payload:\n  - ", postfix = "\n")
+        val allocationsCounter = HostAllocationCounter()
+
+        fun compare(label: String, text: String, expected: List<String>, primary: Boolean) {
+            val times = listOf(mutableListOf<Long>(), mutableListOf<Long>())
+            val allocations = listOf(mutableListOf<Long>(), mutableListOf<Long>())
+            repeat(40) { pass ->
+                for (version in if (pass % 2 == 0) listOf(0, 1) else listOf(1, 0)) {
+                    var actual: List<String>? = null
+                    val before = allocationsCounter.bytes()
+                    val duration = measureNanoTime {
+                        actual = if (version == 0) PriorPlainRulePayload.read(text) else PlainRulePayload.read(text)
+                    }
+                    val bytes = allocationsCounter.bytes() - before
+                    assertEquals(expected, actual)
+                    if (pass >= 20) {
+                        times[version].add(duration)
+                        allocations[version].add(bytes)
+                    }
                 }
-                assertEquals(expected, actual)
-                if (pass >= 10) times[version].add(duration)
             }
+            val medians = times.map { it.sorted()[10] }
+            val allocationMedians = allocations.map { it.sorted()[10] }
+            assertEquals(true, allocationMedians.all { it >= 0 })
+            if (primary) println("BUILD196 $label prior/current median ns = $medians")
+            else println("BUILD196-CONTROL $label prior/current median ns = $medians")
+            println("BUILD196-CONTROL $label prior/current allocated bytes = $allocationMedians")
         }
-        println("BUILD196 comment-heavy rule candidate prior/current median ns = ${times.map { it.sorted()[10] }}")
+        compare("comment-heavy rule candidate", commentHeavy, listOf("DOMAIN-SUFFIX,example.invalid"), true)
+        compare("10000 normal rule rows", normal, normalRows, false)
     }
 }
 

@@ -1,5 +1,6 @@
 package io.weave.client.ui
 
+import io.weave.client.HostAllocationCounter
 import io.weave.client.core.diagnostics.CoreLogLine
 import io.weave.client.core.diagnostics.CoreConnection
 import java.time.Instant
@@ -13,15 +14,28 @@ class Android196ProjectionBenchmarkTest {
     private fun <T> compare(label: String, prior: () -> T, current: () -> T) {
         val expected = prior()
         val elapsed = listOf(mutableListOf<Long>(), mutableListOf<Long>())
+        val allocations = listOf(mutableListOf<Long>(), mutableListOf<Long>())
+        val reportAllocated = label == "4096 connections / owned close IDs"
+        val allocationCounter = if (reportAllocated) HostAllocationCounter() else null
         repeat(60) { pass ->
             for (version in if (pass % 2 == 0) listOf(0, 1) else listOf(1, 0)) {
                 var actual: T? = null
+                val before = allocationCounter?.bytes()
                 val duration = measureNanoTime { actual = if (version == 0) prior() else current() }
+                val bytes = before?.let { allocationCounter?.bytes()?.minus(it) }
                 assertEquals(expected, actual)
-                if (pass >= 20) elapsed[version].add(duration)
+                if (pass >= 20) {
+                    elapsed[version].add(duration)
+                    if (bytes != null) allocations[version].add(bytes)
+                }
             }
         }
         println("BUILD196 $label prior/current median ns = ${elapsed.map { it.sorted()[20] }}")
+        if (reportAllocated) {
+            val medians = allocations.map { it.sorted()[20] }
+            assertEquals(true, medians.all { it >= 0 })
+            println("BUILD196-CONTROL $label prior/current allocated bytes = $medians")
+        }
     }
 
     @Test fun repeatedNodeMetricSort() {
