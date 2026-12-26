@@ -1,5 +1,6 @@
-h1 TESTS HomeHeroGeometryTest,ProductExperienceUiTest - - -
-h2 TESTS ImportDialogOwnershipUiTest,NativeNodeLayoutMatrixTest - - -
-h3 TESTS FilmPlateExportTest,SubscriptionLibraryUiTest,SubscriptionsScreenUiTest,RoutesScreenUiTest,SettingsScreenUiTest - - -
-b1 TESTS HomeHeroGeometryTest,ProductExperienceUiTest - - -
-b2 TESTS ImportDialogOwnershipUiTest,NativeNodeLayoutMatrixTest,FilmPlateExportTest - - -
+h1 TESTS HomeHeroGeometryTest,ProductExperienceUiTest,DeviceFeedbackUiTest - - -
+h2 TESTS ImportDialogOwnershipUiTest,NativeNodeLayoutMatrixTest,ProductFlowVisualTest - - -
+h3 TESTS SettingsScreenUiTest,VpnShortcutConfirmationIntegrationTest,SubscriptionLibraryUiTest,SubscriptionsScreenUiTest,RoutesScreenUiTest - - -
+b1 TESTS HomeHeroGeometryTest,ProductExperienceUiTest,DeviceFeedbackUiTest - - -
+b2 TESTS ImportDialogOwnershipUiTest,NativeNodeLayoutMatrixTest,ProductFlowVisualTest,FilmPlateExportTest - - -
+b3 TESTS SettingsScreenUiTest,VpnShortcutConfirmationIntegrationTest - - -
