@@ -152,17 +152,16 @@ public sealed partial class MainWindow
                 await PreviewProviderArchiveAsync(path, token);
                 return;
             }
-            SubscriptionRecord record;
-            if (path is not null) record = await _model.ImportFileAsync(string.Empty, path, token);
-            else
+            var record = await ImportAndSelectNewAsync(() =>
             {
+                if (path is not null) return _model.ImportFileAsync(string.Empty, path, token);
                 var value = text!.Trim();
-                record = value.StartsWith("https://", StringComparison.OrdinalIgnoreCase) && !value.Contains('\n')
-                    ? await _model.ImportUrlAsync(string.Empty, value, token)
-                    : await _model.ImportTextAsync(string.Empty, "clipboard://manual", value, token);
-            }
-            SubscriptionComboBox.SelectedItem = record;
-            SyncVisibleLibraryExit(record, replace: true);
+                return value.StartsWith("https://", StringComparison.OrdinalIgnoreCase) && !value.Contains('\n')
+                    ? _model.ImportUrlAsync(string.Empty, value, token)
+                    : _model.ImportTextAsync(string.Empty, "clipboard://manual", value, token);
+            });
+            if (SubscriptionComboBox.SelectedItem is SubscriptionRecord picked)
+                SyncVisibleLibraryExit(picked, replace: true);
             // A drop or global paste is a separate import: leave any unsent form draft intact.
             RefreshHealthRings();
             RefreshQuickNodes();

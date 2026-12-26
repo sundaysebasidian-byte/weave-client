@@ -100,6 +100,8 @@ public sealed partial class MainWindow : Window
         // Connecting is disabled until the encrypted library has been read (see InitializeDataAsync).
         ConnectButton.IsEnabled = false;
         _model.StatusChanged += (_, _) => DispatcherQueue.TryEnqueue(() => { if (!_closed) UpdateStatus(); });
+        _model.SubscriptionReplacing += CaptureReplacementChoices;
+        _model.SubscriptionReplaced += RestoreReplacementChoices;
         _model.Subscriptions.CollectionChanged += (_, _) => UpdateEmptyStates();
         _model.AppRoutes.CollectionChanged += (_, _) => UpdateEmptyStates();
         InitializeAppearanceControls();
@@ -214,7 +216,7 @@ public sealed partial class MainWindow : Window
 
     private void SubscriptionComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (!_initialized) return;
+        if (!_initialized || _replacingChoices is not null) return;
         ClearQualityReport();
         NodeComboBox.ItemsSource = (SubscriptionComboBox.SelectedItem as SubscriptionRecord)?.Nodes;
         NodeComboBox.SelectedItem = null;
@@ -234,7 +236,7 @@ public sealed partial class MainWindow : Window
 
     private void SubscriptionListView_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (!_initialized || _applyingSubscriptionSearch) return;
+        if (!_initialized || _applyingSubscriptionSearch || _replacingChoices is not null) return;
         if (e.AddedItems.FirstOrDefault() is SubscriptionRecord selected)
         {
             SubscriptionComboBox.SelectedItem = selected;
@@ -318,12 +320,11 @@ public sealed partial class MainWindow : Window
         if (RejectUnavailableLibrary()) return;
         await RunCancellableAsync(async token =>
         {
-            var record = await _model.ImportTextAsync(
+            var record = await ImportAndSelectNewAsync(() => _model.ImportTextAsync(
                 SubscriptionNameBox.Text,
                 "clipboard://manual",
                 SubscriptionTextBox.Text,
-                token);
-            SubscriptionComboBox.SelectedItem = record;
+                token));
             MessageText.Text = L.F($"已导入 {record.Name}，发现 {record.Nodes.Count} 个节点");
         });
     }
@@ -333,11 +334,10 @@ public sealed partial class MainWindow : Window
         if (RejectUnavailableLibrary()) return;
         await RunCancellableAsync(async token =>
         {
-            var record = await _model.ImportUrlAsync(
+            var record = await ImportAndSelectNewAsync(() => _model.ImportUrlAsync(
                 SubscriptionNameBox.Text,
                 SubscriptionUrlBox.Text,
-                token);
-            SubscriptionComboBox.SelectedItem = record;
+                token));
             MessageText.Text = L.F($"已导入 {record.Name}，发现 {record.Nodes.Count} 个节点");
         });
     }
@@ -358,8 +358,7 @@ public sealed partial class MainWindow : Window
                 await PreviewProviderArchiveAsync(path, token);
                 return;
             }
-            var record = await _model.ImportFileAsync(SubscriptionNameBox.Text, path, token);
-            SubscriptionComboBox.SelectedItem = record;
+            var record = await ImportAndSelectNewAsync(() => _model.ImportFileAsync(SubscriptionNameBox.Text, path, token));
             MessageText.Text = L.F($"已导入 {record.Name}，发现 {record.Nodes.Count} 个节点");
         });
     }
@@ -535,6 +534,8 @@ public sealed partial class MainWindow : Window
         _missingFixedNodeId = null;
         NodeComboBox.SelectedItem = null;
         NodeComboBox.PlaceholderText = L.T("自动选择 · 最低延迟");
+        SyncQuickSelection();
+        UpdateDashboard();
         MarkSettingsDirty();
     }
 
@@ -839,6 +840,7 @@ public sealed partial class MainWindow : Window
             else if (value.SubscriptionId is not null) { SubscriptionComboBox.SelectedIndex = -1; _missingSubscriptionId = value.SubscriptionId; }
             _missingFixedNodeId = value.NodeId is not null && NodeComboBox.SelectedItem is null ? value.NodeId : null;
             NodeComboBox.PlaceholderText = L.T(_missingFixedNodeId is null ? "自动选择 · 最低延迟" : "原固定节点已移除，请重新选择；不会自动切换出口");
+            SyncQuickSelection();
             RoutingSelector.SelectedIndex = Math.Clamp(value.Mode, 0, 2);
             DnsSelector.SelectedIndex = Math.Clamp(value.Dns, 0, 3);
             Ipv6Toggle.IsOn = value.Ipv6; StunToggle.IsOn = value.Stun; CustomDnsBox.Text = value.CustomDns;
@@ -847,6 +849,7 @@ public sealed partial class MainWindow : Window
             ChainNode.SelectedItem = (ChainSubscription.SelectedItem as SubscriptionRecord)?.Nodes.FirstOrDefault(node => node.Id == value.ChainNodeId);
             _unresolvedChain.Restore(value.ChainSubscriptionId, value.ChainNodeId,
                 (ChainSubscription.SelectedItem as SubscriptionRecord)?.Id, (ChainNode.SelectedItem as ProxyNode)?.Id);
+            RefreshChainPlaceholders();
             _domainDraft.Restore(value.DomainRules);
             DomainRulesBox.Text = _domainDraft.Committed;
             return true;
@@ -883,15 +886,18 @@ public sealed partial class MainWindow : Window
 
     private void ChainSubscription_Changed(object sender, SelectionChangedEventArgs e)
     {
-        if (!_initialized) return;
+        if (!_initialized || _replacingChoices is not null) return;
         if (_dataLoaded) _unresolvedChain.SelectSubscription((ChainSubscription.SelectedItem as SubscriptionRecord)?.Id);
         ChainNode.ItemsSource = (ChainSubscription.SelectedItem as SubscriptionRecord)?.Nodes;
         ChainNode.SelectedIndex = -1;
+        RefreshChainPlaceholders();
         MarkSettingsDirty();
     }
     private void ChainNode_Changed(object sender, SelectionChangedEventArgs e)
     {
+        if (!_initialized || _replacingChoices is not null) return;
         if (_dataLoaded) _unresolvedChain.SelectNode((ChainNode.SelectedItem as ProxyNode)?.Id);
+        RefreshChainPlaceholders();
         MarkSettingsDirty();
     }
 

@@ -545,13 +545,20 @@ internal sealed class WeaveAppModel : IAsyncDisposable
         return candidates.FirstOrDefault(path => !string.IsNullOrWhiteSpace(path) && File.Exists(path));
     }
 
+    // Raised synchronously around existing-record publication on the UI thread,
+    // after the durable write. The view can restore identities before returning.
+    internal event Action? SubscriptionReplacing;
+    internal event Action? SubscriptionReplaced;
+
     private void ReplaceInCollection(SubscriptionRecord record)
     {
         var old = Subscriptions.FirstOrDefault(item => item.Id == record.Id);
         if (old is not null)
         {
             var index = Subscriptions.IndexOf(old);
-            Subscriptions[index] = record;
+            SubscriptionReplacing?.Invoke();
+            try { Subscriptions[index] = record; }
+            finally { SubscriptionReplaced?.Invoke(); }
         }
         else
         {
