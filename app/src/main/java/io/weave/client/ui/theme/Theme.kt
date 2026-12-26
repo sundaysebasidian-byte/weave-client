@@ -39,20 +39,20 @@ internal fun paletteTokens(palette: WeavePalette, dark: Boolean): PaletteTokens 
     )
     // The system choice is resolved before tokens are read; it only needs a branch to be exhaustive.
     WeavePalette.MINIMAL_LIGHT, WeavePalette.MINIMAL_SYSTEM -> PaletteTokens(
-        ink = Color(0xFF1D252D), accent = Color(0xFF3F596F), lavender = Color(0xFFE8EDF1),
-        coral = Color(0xFF9B6254), canvas = Color(0xFFF4F6F8), paper = Color(0xFFFBFCFD),
-        muted = Color(0xFF5D6873), good = Color(0xFF3D6F63),
+        ink = Color(0xFF17222C), accent = Color(0xFF21394B), lavender = Color(0xFFE3E8ED),
+        coral = Color(0xFF9A5B00), canvas = Color(0xFFEDF0F3), paper = Color.White,
+        muted = Color(0xFF55636F), good = Color(0xFF137A55),
     )
     // Graphite and pearl: a near-neutral canvas, cards that lift by lightness alone and controls in
-    // a cool pearl, so colour is left to state (green for verified, coral for caution).
+    // a cool pearl, so colour is left to state (green for verified, amber for caution, red for failure).
     WeavePalette.MINIMAL_DARK -> PaletteTokens(
         ink = Color(0xFFECEEF1), accent = Color(0xFFE4E8ED), lavender = Color(0xFF262A31),
-        coral = Color(0xFFE6B2A8), canvas = Color(0xFF0C0D10), paper = Color(0xFF17181C),
-        muted = Color(0xFFA3A9B3), good = Color(0xFF8FD0B7),
+        coral = Color(0xFFF2BE62), canvas = Color(0xFF0C0D10), paper = Color(0xFF191B1F),
+        muted = Color(0xFFA3A9B3), good = Color(0xFF6FD3A8),
     )
     WeavePalette.MINIMAL_WHITE_GREEN -> PaletteTokens(
         ink = Color(0xFF151813), accent = Color(0xFF2C6E16), lavender = Color(0xFFEAF2E6),
-        coral = Color(0xFFA94E40), canvas = Color.White, paper = Color(0xFFF9FAF8),
+        coral = Color(0xFF9A5B00), canvas = Color.White, paper = Color(0xFFF9FAF8),
         muted = Color(0xFF646960), good = Color(0xFF2C6E16),
     )
     WeavePalette.IMPRESSION_SUNRISE -> if (dark) {
@@ -137,7 +137,7 @@ internal fun materialColors(
         surface = tokens.paper, onSurface = tokens.ink,
         surfaceVariant = Color(0xFFF2F2F2), onSurfaceVariant = tokens.muted,
         outline = Color(0xFF767676), outlineVariant = Color(0xFFE2E2E2),
-        error = Color(0xFFBA1A1A),
+        error = Color(0xFFC0282D),
         inverseSurface = tokens.ink, inverseOnSurface = tokens.paper, inversePrimary = Color(0xFFECECEC),
         surfaceContainerLowest = tokens.paper, surfaceContainerLow = tokens.paper,
         surfaceContainer = Color(0xFFF2F2F2), surfaceContainerHigh = Color(0xFFF2F2F2), surfaceContainerHighest = Color(0xFFF2F2F2),
@@ -148,11 +148,11 @@ internal fun materialColors(
     darkColorScheme(
         primary = tokens.accent,
         onPrimary = tokens.canvas,
-        primaryContainer = Color(0xFF2A2D33),
+        primaryContainer = Color(0xFF2C3037),
         onPrimaryContainer = tokens.ink,
         secondary = tokens.good,
         onSecondary = tokens.canvas,
-        secondaryContainer = Color(0xFF272A2F),
+        secondaryContainer = Color(0xFF292C32),
         onSecondaryContainer = tokens.ink,
         tertiary = tokens.coral,
         onTertiary = tokens.canvas,
@@ -160,13 +160,13 @@ internal fun materialColors(
         onBackground = tokens.ink,
         surface = tokens.paper,
         onSurface = tokens.ink,
-        surfaceVariant = Color(0xFF212328),
+        surfaceVariant = Color(0xFF24272C),
         onSurfaceVariant = tokens.muted,
         // Field and button outlines stay visible but recede; pearl takes over on focus.
         outline = Color(0xFF555960),
         outlineVariant = Color(0xFF2B2D33),
         inverseSurface = Color(0xFFE6E8EB),
-        inverseOnSurface = Color(0xFF17181C),
+        inverseOnSurface = Color(0xFF191B1F),
         inversePrimary = Color(0xFF3E4650),
         surfaceTint = tokens.accent,
         scrim = Color.Black,
@@ -175,11 +175,11 @@ internal fun materialColors(
         surfaceDim = tokens.canvas,
         surfaceBright = Color(0xFF2A2C31),
         surfaceContainerLowest = Color(0xFF08090B),
-        surfaceContainerLow = Color(0xFF131417),
-        surfaceContainer = Color(0xFF1A1B1F),
-        surfaceContainerHigh = Color(0xFF1F2125),
-        surfaceContainerHighest = Color(0xFF26282D),
-        error = Color(0xFFF2B8B0),
+        surfaceContainerLow = Color(0xFF141519),
+        surfaceContainer = Color(0xFF1C1E22),
+        surfaceContainerHigh = Color(0xFF212328),
+        surfaceContainerHighest = Color(0xFF292C32),
+        error = Color(0xFFFF8A80),
         onError = Color(0xFF3A1410),
     )
 } else if (!dark && minimalWhiteGreen) {
@@ -192,7 +192,7 @@ internal fun materialColors(
         onSecondary = Color.White,
         secondaryContainer = Color(0xFFEAF2E6),
         onSecondaryContainer = Color(0xFF23401A),
-        tertiary = Color(0xFF8A5A4C),
+        tertiary = Color(0xFF9A5B00),
         onTertiary = Color.White,
         background = Color.White,
         onBackground = Color(0xFF151813),
@@ -202,37 +202,37 @@ internal fun materialColors(
         onSurfaceVariant = Color(0xFF60665C),
         outline = Color(0xFF858D7F),
         outlineVariant = Color(0xFFE0E5DC),
-        error = Color(0xFFBA1A1A),
+        error = Color(0xFFC0282D),
         inverseSurface = Color(0xFF151813), inverseOnSurface = Color(0xFFF9FAF8), inversePrimary = Color(0xFFE6F0DF),
         surfaceContainerLowest = Color(0xFFF9FAF8), surfaceContainerLow = Color(0xFFF9FAF8),
         surfaceContainer = Color(0xFFF1F3F0), surfaceContainerHigh = Color(0xFFF1F3F0), surfaceContainerHighest = Color(0xFFF1F3F0),
     )
 } else if (!dark && minimalLight) {
-    // Minimal light uses a single cool-neutral canvas and a quiet blue control color. Avoid
-    // stacking white, lavender and coral surfaces, which made adjacent cards look dirty.
+    // Minimal light puts white cards on one cool grey canvas, so a card is told apart by its own
+    // tone instead of an outline. Ink is the only control colour; green, amber and red are states.
     lightColorScheme(
-        primary = Color(0xFF2F4858),
-        onPrimary = Color(0xFFFFFFFF),
-        primaryContainer = Color(0xFFDCE7EE),
-        onPrimaryContainer = Color(0xFF132B38),
-        secondary = Color(0xFF4C6A61),
-        onSecondary = Color(0xFFFFFFFF),
-        secondaryContainer = Color(0xFFDCEAE4),
-        onSecondaryContainer = Color(0xFF1C3831),
-        tertiary = Color(0xFF8B5B4E),
-        onTertiary = Color(0xFFFFFFFF),
-        background = Color(0xFFF4F6F8),
-        onBackground = Color(0xFF1D252D),
-        surface = Color(0xFFFBFCFD),
-        onSurface = Color(0xFF1D252D),
-        surfaceVariant = Color(0xFFE9EDF1),
-        onSurfaceVariant = Color(0xFF56616E),
+        primary = tokens.accent,
+        onPrimary = Color.White,
+        primaryContainer = Color(0xFFD9E5EE),
+        onPrimaryContainer = Color(0xFF17303F),
+        secondary = tokens.good,
+        onSecondary = Color.White,
+        secondaryContainer = Color(0xFFD8F0E5),
+        onSecondaryContainer = Color(0xFF0E3D2B),
+        tertiary = tokens.coral,
+        onTertiary = Color.White,
+        background = tokens.canvas,
+        onBackground = tokens.ink,
+        surface = tokens.paper,
+        onSurface = tokens.ink,
+        surfaceVariant = tokens.lavender,
+        onSurfaceVariant = tokens.muted,
         outline = Color(0xFF6F7D89),
         outlineVariant = Color(0xFFD1D8DE),
-        error = Color(0xFFBA1A1A),
-        inverseSurface = Color(0xFF1D252D), inverseOnSurface = Color(0xFFFBFCFD), inversePrimary = Color(0xFFDCE7EE),
-        surfaceContainerLowest = Color(0xFFFBFCFD), surfaceContainerLow = Color(0xFFFBFCFD),
-        surfaceContainer = Color(0xFFE9EDF1), surfaceContainerHigh = Color(0xFFE9EDF1), surfaceContainerHighest = Color(0xFFE9EDF1),
+        error = Color(0xFFC0282D),
+        inverseSurface = tokens.ink, inverseOnSurface = tokens.paper, inversePrimary = Color(0xFFD9E5EE),
+        surfaceContainerLowest = tokens.paper, surfaceContainerLow = tokens.paper,
+        surfaceContainer = tokens.lavender, surfaceContainerHigh = tokens.lavender, surfaceContainerHighest = tokens.lavender,
     )
 } else if (dark) {
     darkColorScheme(
@@ -244,7 +244,7 @@ internal fun materialColors(
         onSecondary = tokens.ink,
         secondaryContainer = mix(tokens.lavender, tokens.canvas, 0.30f),
         onSecondaryContainer = tokens.ink,
-        tertiary = tokens.coral,
+        tertiary = Color(0xFFEBC07E),
         onTertiary = tokens.ink,
         background = tokens.canvas,
         onBackground = tokens.ink,
@@ -254,7 +254,8 @@ internal fun materialColors(
         onSurfaceVariant = tokens.muted,
         outline = tokens.muted.copy(alpha = 0.65f),
         outlineVariant = tokens.muted.copy(alpha = 0.34f),
-        error = tokens.coral,
+        // The canvas keeps its coral elsewhere; a failure must not look like a caution.
+        error = Color(0xFFFF8A80),
         inverseSurface = tokens.ink, inverseOnSurface = tokens.paper, inversePrimary = tokens.paper,
         surfaceContainerLowest = tokens.paper, surfaceContainerLow = tokens.paper,
         surfaceContainer = mix(tokens.paper, tokens.accent, 0.24f), surfaceContainerHigh = mix(tokens.paper, tokens.accent, 0.24f), surfaceContainerHighest = mix(tokens.paper, tokens.accent, 0.24f),
@@ -279,7 +280,7 @@ internal fun materialColors(
         onSurfaceVariant = tokens.muted,
         outline = tokens.muted.copy(alpha = 0.34f),
         outlineVariant = tokens.muted.copy(alpha = 0.18f),
-        error = tokens.coral,
+        error = Color(0xFFB3261E),
         inverseSurface = tokens.ink, inverseOnSurface = tokens.paper, inversePrimary = tokens.accent,
         surfaceContainerLowest = tokens.paper, surfaceContainerLow = tokens.paper,
         surfaceContainer = mix(tokens.canvas, tokens.accent, 0.24f), surfaceContainerHigh = mix(tokens.canvas, tokens.accent, 0.24f), surfaceContainerHighest = mix(tokens.canvas, tokens.accent, 0.24f),
@@ -287,9 +288,10 @@ internal fun materialColors(
 }
 
 /**
- * Six sizes: 36 page title, 25 metric and total, 21 card and sheet title, 15 list, 13 action, and
- * 12 for captions and labels, the smallest text the app shows. Home's status alone is 52. Only the status and page titles use the serif face; everything a user compares or
- * scans stays in the sans face with tabular figures where it holds numbers.
+ * One job per size: 36 page title, 25 metric and total, 21 card and sheet title, 16 section title,
+ * 15 list, 14 text action, 13 supporting line and 12 for captions, the smallest text the app shows.
+ * Home's status alone is 52. Only the status and page titles use the serif face; everything a user
+ * compares or scans stays in the sans face with tabular figures where it holds numbers.
  */
 private val WeaveTypography = Typography(
     displayMedium = TextStyle(
@@ -340,6 +342,12 @@ private val WeaveTypography = Typography(
         fontSize = 15.sp,
         lineHeight = 21.sp,
     ),
+    titleSmall = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 15.sp,
+        lineHeight = 21.sp,
+    ),
     bodyLarge = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Normal,
@@ -354,9 +362,9 @@ private val WeaveTypography = Typography(
     ),
     labelLarge = TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Medium,
-        fontSize = 12.sp,
-        lineHeight = 18.sp,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
     ),
     labelMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
@@ -391,11 +399,19 @@ private val UntrackedTypography = WeaveTypography.run {
     )
 }
 
+/** What stands above a list or heads a card: larger than the rows under it, so it is seen first. */
+internal val WeaveSectionTitle = TextStyle(
+    fontFamily = FontFamily.SansSerif,
+    fontWeight = FontWeight.SemiBold,
+    fontSize = 16.sp,
+    lineHeight = 22.sp,
+)
+
 private val WeaveShapes = Shapes(
     extraSmall = RoundedCornerShape(12.dp),
     small = RoundedCornerShape(12.dp),
     medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(24.dp),
+    large = RoundedCornerShape(20.dp),
     extraLarge = RoundedCornerShape(28.dp),
 )
 
@@ -420,9 +436,9 @@ data class GraphiteTones(
 val LocalGraphiteTones = staticCompositionLocalOf<GraphiteTones?> { null }
 
 internal val MinimalGraphiteTones = GraphiteTones(
-    raised = Color(0xFF25272C),
+    raised = Color(0xFF2C3037),
     sunken = Color(0xFF0F1013),
-    floating = Color(0xFF1B1C20),
+    floating = Color(0xFF1D1F24),
     thumbOff = Color(0xFF82888F),
 )
 

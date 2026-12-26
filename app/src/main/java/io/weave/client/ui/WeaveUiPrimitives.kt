@@ -35,13 +35,16 @@ import io.weave.client.domain.WeavePalette
 import io.weave.client.ui.theme.LocalWeavePalette
 
 /**
- * The page behind every screen: the palette's canvas with one soft fall of its paper tone around
- * the upper middle, like light on a sheet. No tinted blobs: colour belongs to the palette's
- * canvas and to the few marks that mean something.
+ * The page behind every screen. Neutral palettes are one flat tone, so white cards stand on it
+ * evenly and no gradient bands show; art palettes keep a soft fall of their paper tone.
  */
 @Composable
 internal fun MonetAtmosphere(modifier: Modifier = Modifier) {
     val background = MaterialTheme.colorScheme.background
+    if (LocalWeavePalette.current.group == WeaveAppearanceGroup.MINIMAL) {
+        Spacer(modifier.background(background))
+        return
+    }
     val paper = MaterialTheme.colorScheme.surface
     val strength = if (background.luminance() < 0.35f) 0.55f else 0.7f
     Spacer(
@@ -130,6 +133,20 @@ internal fun LiquidGlassPanel(
         val floats = elevation != null && elevation >= WeaveUiTokens.navigationElevation
         Box(modifier.then(pressModifier).clip(shape)
             .background(if (floats) Graphite.floating else MaterialTheme.colorScheme.surface)
+            .then(clickModifier)) {
+            content()
+        }
+        return
+    }
+    if (palette == WeavePalette.MINIMAL_LIGHT) {
+        // White on cool grey already reads as a card: no rim, no gradient, one shallow shadow.
+        val ink = MaterialTheme.colorScheme.onSurface
+        val lift = elevation ?: WeaveUiTokens.panelElevation
+        Box(modifier.then(pressModifier)
+            .then(if (lift > 0.dp) Modifier.shadow(lift, shape, clip = false,
+                ambientColor = ink.copy(alpha = 0.14f), spotColor = ink.copy(alpha = 0.22f)) else Modifier)
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surface)
             .then(clickModifier)) {
             content()
         }

@@ -66,6 +66,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -83,7 +84,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.Alignment
@@ -93,6 +93,7 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -164,17 +165,6 @@ internal fun RoutesScreen(
     val haptics = LocalHapticFeedback.current
     val columnWidth = (LocalConfiguration.current.screenWidthDp.dp - WeaveUiTokens.screenHorizontal * 2 - COLUMN_GAP * 2) / 3
     val move by rememberUpdatedState(onMove)
-    // The columns hang down to the dock even with few apps in them.
-    var tail by remember { mutableIntStateOf(0) }
-    LaunchedEffect(listState) {
-        snapshotFlow {
-            val info = listState.layoutInfo
-            val last = info.visibleItemsInfo.lastOrNull()?.takeIf { it.index == info.totalItemsCount - 1 && it.contentType == ROUTES_ROW }
-            if (last == null || listState.firstVisibleItemIndex != 0 || listState.firstVisibleItemScrollOffset != 0) null
-            else info.viewportEndOffset - info.afterContentPadding - last.offset
-        }.collect { if (it != null) tail = it }
-    }
-    val tailHeight = with(LocalDensity.current) { tail.coerceAtLeast(0).toDp() }
     Box(Modifier.fillMaxSize().onGloballyPositioned { drag.root = it }) {
         LazyColumn(
             state = listState,
@@ -243,13 +233,12 @@ internal fun RoutesScreen(
             val longest = lists.maxOf { it.size } + 1
             val perRow = if (longest <= ONE_ABREAST) 1 else (columnWidth / ICON_CELL).toInt().coerceIn(1, 6)
             val rows = (longest + perRow - 1) / perRow
-            items(rows, key = { "routes:row:$it" }, contentType = { ROUTES_ROW }) { row ->
+            items(rows, key = { "routes:row:$it" }, contentType = { "routes-row" }) { row ->
                 Row(
                     Modifier
                         .then(EntranceRowSlots.ROUTES.key(row)?.let { Modifier.weaveEntrance(it, 4 + row, enabled = true) } ?: Modifier)
                         .fillMaxWidth()
                         .padding(horizontal = WeaveUiTokens.screenHorizontal)
-                        .then(if (row == rows - 1) Modifier.heightIn(min = tailHeight) else Modifier)
                         .height(IntrinsicSize.Min),
                     horizontalArrangement = Arrangement.spacedBy(COLUMN_GAP),
                 ) {
@@ -281,7 +270,6 @@ internal fun RoutesScreen(
     }
 }
 
-private const val ROUTES_ROW = "routes-row"
 private val COLUMN_GAP = 10.dp
 private val ICON_CELL = 52.dp
 private const val ONE_ABREAST = 5
@@ -342,15 +330,20 @@ private fun ExitSource(
             .then(if (onClick == null) Modifier else Modifier.clickable(role = Role.Button, onClickLabel = description, onClick = onClick))
             .testTag("routes-default-exit")
             .heightIn(min = 60.dp)
-            .padding(horizontal = 18.dp, vertical = 12.dp)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
             .graphicsLayer { alpha = if (active) 1f else 0.45f },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
-            color = if (label == INVALID_EXIT_LABEL) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-            maxLines = 2, overflow = TextOverflow.Ellipsis, translate = false,
-        )
+        RegionDisc(remember(target) { target?.takeIf { it.kind == RouteKind.FIXED }?.let(::routeMark) }, selected = false)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(
+                name, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
+                color = if (label == INVALID_EXIT_LABEL) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                maxLines = 2, overflow = TextOverflow.Ellipsis, translate = false,
+            )
+            Text(description, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, lineHeight = 18.sp, translate = false)
+        }
         if (onClick != null) Icon(
             Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -368,7 +361,7 @@ private fun RouteStrands(groups: RouteScreenGroups, over: RouteDot?) {
             val gap = COLUMN_GAP.toPx()
             val column = (size.width - gap * 2f) / 3f
             val direction = if (layoutDirection == LayoutDirection.Rtl) -1 else 1
-            val pen = Stroke(1.1.dp.toPx(), cap = StrokeCap.Round)
+            val pen = Stroke(1.5.dp.toPx(), cap = StrokeCap.Round)
             val bundles = RouteDot.entries.map { dot ->
                 val count = groups.count(dot)
                 val strands = if (count == 0) 1 else 3 + (count.toFloat() / total * 5f).roundToInt()
@@ -400,29 +393,48 @@ private fun RouteStrands(groups: RouteScreenGroups, over: RouteDot?) {
 private fun RouteColumnPiece(
     dot: RouteDot, first: Boolean, last: Boolean, lit: Boolean, modifier: Modifier, content: @Composable () -> Unit,
 ) {
-    val tint = routeDotColor(dot)
-    // Some palettes select with a deep colour; the column stays as light as the two beside it.
-    val selected = weaveSelectedColor().let { if (!isGraphite() && it.luminance() < 0.6f) it.copy(alpha = 0.42f) else it }
-    val wash by androidx.compose.animation.animateColorAsState(
-        if (!lit && dot == RouteDot.PROXY) selected else tint.copy(alpha = if (lit) 0.26f else 0.11f),
-        WeaveMotion.quick(), label = "column",
+    val scheme = MaterialTheme.colorScheme
+    val tone = when (dot) {
+        RouteDot.PROXY -> WeaveStatusTone.PROGRESS
+        RouteDot.DIRECT -> WeaveStatusTone.POSITIVE
+        RouteDot.BLOCK -> WeaveStatusTone.CRITICAL
+    }
+    val container = weaveToneContainer(tone)
+    val ground by androidx.compose.animation.animateColorAsState(
+        if (lit) container else scheme.surface, WeaveMotion.quick(), label = "column",
     )
-    val top = if (first) 22.dp else 0.dp
-    val bottom = if (last) 22.dp else 0.dp
+    // The canvas of the default light theme sets a white card off by itself, and so does graphite.
+    val edge = if (isGraphite() || LocalWeavePalette.current == WeavePalette.MINIMAL_LIGHT) null else scheme.outline.copy(alpha = 0.18f)
     Column(
-        modifier
-            .background(wash, RoundedCornerShape(top, top, bottom, bottom))
-            .padding(top = if (first) 12.dp else 0.dp, bottom = if (last) 12.dp else 0.dp),
+        modifier.drawBehind {
+            // Rows of one card: only the outer ones show their rounded end.
+            val round = WeaveUiTokens.radiusLarge.toPx()
+            val line = WeaveUiTokens.panelBorderWidth.toPx()
+            val top = if (first) 0f else -round * 2
+            val bottom = if (last) size.height else size.height + round * 2
+            clipRect {
+                drawRoundRect(ground, Offset(0f, top), Size(size.width, bottom - top), CornerRadius(round))
+                if (edge != null) drawRoundRect(
+                    edge, Offset(line / 2, top + line / 2), Size(size.width - line, bottom - top - line), CornerRadius(round), Stroke(line),
+                )
+            }
+        }.padding(bottom = if (last) 12.dp else 0.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        if (first) Row(
-            Modifier.padding(start = 4.dp, end = 4.dp, bottom = 6.dp).testTag("routes-column-${dot.name.lowercase()}").semantics { heading() },
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(RouteIcons.getValue(dot), null, Modifier.size(15.dp), tint = tint)
-            Spacer(Modifier.width(4.dp))
-            Text(dot.label, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1,
-                overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurface)
+        if (first) {
+            Row(
+                Modifier.fillMaxWidth()
+                    .background(container, RoundedCornerShape(topStart = WeaveUiTokens.radiusLarge, topEnd = WeaveUiTokens.radiusLarge))
+                    .heightIn(min = 44.dp).padding(horizontal = 6.dp)
+                    .testTag("routes-column-${dot.name.lowercase()}").semantics { heading() },
+                horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val ink = routeDotColor(dot)
+                Icon(RouteIcons.getValue(dot), null, Modifier.size(16.dp), tint = ink)
+                Spacer(Modifier.width(5.dp))
+                Text(dot.label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, color = ink)
+            }
+            Spacer(Modifier.height(8.dp))
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) { content() }
     }
@@ -531,7 +543,7 @@ private fun String.firstLetters(): String? {
 
 @Composable
 private fun AddToColumn(dot: RouteDot, onClick: () -> Unit) {
-    val tint = routeDotColor(dot)
+    val tint = MaterialTheme.colorScheme.outline
     val label = localizedContentDescription(dot.label) + " · " + localizedContentDescription("添加规则")
     Box(
         Modifier
@@ -543,13 +555,13 @@ private fun AddToColumn(dot: RouteDot, onClick: () -> Unit) {
                 val side = 42.dp.toPx()
                 val from = Offset((size.width - side) / 2f, (size.height - side) / 2f)
                 drawRoundRect(
-                    tint.copy(alpha = 0.45f), from, Size(side, side), CornerRadius(13.dp.toPx()),
+                    tint.copy(alpha = 0.6f), from, Size(side, side), CornerRadius(13.dp.toPx()),
                     style = Stroke(1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx()))),
                 )
             },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(Icons.Rounded.Add, null, Modifier.size(20.dp), tint = tint.copy(alpha = 0.8f))
+        Icon(Icons.Rounded.Add, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -637,7 +649,7 @@ private fun PresetPill(routingMode: RoutingMode, domesticDirect: Boolean, onPres
         Row(
             modifier = Modifier
                 .heightIn(min = WeaveUiTokens.minTouchTarget)
-                .clip(RoundedCornerShape(WeaveUiTokens.radiusMedium))
+                .clip(CircleShape)
                 .clickable(role = Role.Button) { open = true }
                 .testTag("routes-preset"),
             verticalAlignment = Alignment.CenterVertically,
@@ -645,9 +657,8 @@ private fun PresetPill(routingMode: RoutingMode, domesticDirect: Boolean, onPres
             Row(
                 modifier = Modifier
                     .heightIn(min = 34.dp)
-                    .clip(RoundedCornerShape(WeaveUiTokens.radiusMedium))
+                    .clip(CircleShape)
                     .background(scheme.primaryContainer)
-                    .border(WeaveUiTokens.panelBorderWidth, weaveRimBrush(), RoundedCornerShape(WeaveUiTokens.radiusMedium))
                     .padding(start = 14.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

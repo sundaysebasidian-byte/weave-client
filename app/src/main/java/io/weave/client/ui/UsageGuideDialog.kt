@@ -1,19 +1,12 @@
 package io.weave.client.ui
 
-import androidx.compose.foundation.Canvas
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import io.weave.client.domain.NetworkPreferences
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -51,14 +44,14 @@ internal fun UsageGuideDialog(
 ) {
     WeaveToolScreen(title = stringResource(R.string.usage_guide), translateTitle = false, onDismiss = onDismiss) {
         val scroll = rememberLazyListState()
-        LazyColumn(Modifier.weight(1f).fadeBelow { scroll.canScrollForward }.testTag("usage-guide"), state = scroll, contentPadding = WeavePagePadding, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        LazyColumn(Modifier.weight(1f).fadeBelow { scroll.canScrollForward }.testTag("usage-guide"), state = scroll, contentPadding = WeavePagePadding, verticalArrangement = Arrangement.spacedBy(WeaveUiTokens.listGap)) {
             item(key = "quick-start") { GuideQuickStart() }
-            item(key = "connect") { GuideTopic(GuidePicture.CONNECT, "连接", R.string.guide_connect, onConnect) }
-            item(key = "routes") { GuideTopic(GuidePicture.ROUTES, "分流", R.string.guide_routes, onRoutes) }
-            item(key = "privacy") { GuideTopic(GuidePicture.PRIVACY, "网络与隐私检测", R.string.guide_privacy, onPrivacy) }
-            item(key = "share") { GuideTopic(GuidePicture.SHARE, "Weave Share", R.string.guide_share, onShare) }
-            if (onDns != null) item(key = "dns") { GuideTopic(GuidePicture.DNS, "DNS", R.string.guide_dns_setup, onDns) }
-            if (onBackup != null) item(key = "backup") { GuideTopic(GuidePicture.BACKUP, "备份与恢复", R.string.guide_backup, onBackup) }
+            item(key = "connect") { GuideTopic(Icons.Rounded.PowerSettingsNew, "连接", R.string.guide_connect, onConnect) }
+            item(key = "routes") { GuideTopic(SettingsCategoryIcons.routing, "分流", R.string.guide_routes, onRoutes) }
+            item(key = "privacy") { GuideTopic(WeaveIcons.Eye, "网络与隐私检测", R.string.guide_privacy, onPrivacy) }
+            item(key = "share") { GuideTopic(WeaveIcons.Wifi, "Weave Share", R.string.guide_share, onShare) }
+            if (onDns != null) item(key = "dns") { GuideTopic(WeaveIcons.Globe, "DNS", R.string.guide_dns_setup, onDns) }
+            if (onBackup != null) item(key = "backup") { GuideTopic(WeaveIcons.Archive, "备份与恢复", R.string.guide_backup, onBackup) }
         }
     }
 }
@@ -71,7 +64,7 @@ private fun GuideQuickStart() {
     val line = MaterialTheme.colorScheme.primary
     WeaveToolSection(Modifier.testTag("usage-guide-steps")) {
         Text(
-            stringResource(R.string.guide_quick_start), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
+            stringResource(R.string.guide_quick_start), style = io.weave.client.ui.theme.WeaveSectionTitle,
             translate = false, modifier = Modifier.semantics { heading() },
         )
         PathRow(Modifier.padding(vertical = 6.dp).clearAndSetSemantics { contentDescription = spoken }) {
@@ -84,26 +77,19 @@ private fun GuideQuickStart() {
     }
 }
 
-private enum class GuidePicture { CONNECT, ROUTES, PRIVACY, SHARE, DNS, BACKUP }
-
-/** The picture says what the page does; the sentence behind it is read out. */
+/** One card per page; the sentence behind it is read out. */
 @Composable
-private fun GuideTopic(picture: GuidePicture, title: String, body: Int, open: () -> Unit) {
+private fun GuideTopic(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, body: Int, open: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val spoken = stringResource(body)
     LiquidGlassPanel(modifier = Modifier.fillMaxWidth(), onClick = open) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).semantics { contentDescription = spoken },
+            Modifier.fillMaxWidth().heightIn(min = WeaveUiTokens.rowMinHeight).padding(horizontal = 16.dp, vertical = 12.dp).semantics { contentDescription = spoken },
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            when (picture) {
-                GuidePicture.PRIVACY -> ShortcutEngraving(SettingsIllustration.PRIVACY, GuideLook, 56.dp)
-                GuidePicture.SHARE -> ShortcutEngraving(SettingsIllustration.SHARE, GuideLook, 56.dp)
-                GuidePicture.DNS -> ShortcutEngraving(SettingsIllustration.DNS, GuideLook, 56.dp)
-                else -> GuideDrawing(picture)
-            }
-            Spacer(Modifier.width(16.dp))
+            WeaveRowIcon(icon, scheme.primary)
+            Spacer(Modifier.width(WeaveUiTokens.rowIconGap))
             Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
             Icon(
                 Icons.Rounded.ChevronRight,
@@ -111,52 +97,6 @@ private fun GuideTopic(picture: GuidePicture, title: String, body: Int, open: ()
                 tint = scheme.onSurfaceVariant,
                 modifier = Modifier.padding(start = 4.dp).size(20.dp).graphicsLayer { scaleX = if (rtl) -1f else 1f },
             )
-        }
-    }
-}
-
-private val GuideLook = NetworkPreferences(lanSharing = true)
-
-@Composable
-private fun GuideDrawing(picture: GuidePicture) {
-    val scheme = MaterialTheme.colorScheme
-    val tints = RouteDot.entries.map { routeDotColor(it) }
-    Canvas(Modifier.size(56.dp)) {
-        val pen = Stroke(1.6.dp.toPx(), cap = StrokeCap.Round)
-        val w = size.width
-        val h = size.height
-        when (picture) {
-            GuidePicture.ROUTES -> {
-                // An app carried from the first column to the second.
-                tints.forEachIndexed { i, tint ->
-                    drawRoundRect(tint.copy(alpha = 0.22f), Offset(w * (0.04f + 0.33f * i), h * 0.34f), Size(w * 0.26f, h * 0.58f), CornerRadius(4.dp.toPx()))
-                }
-                drawRoundRect(tints[0].copy(alpha = 0.5f), Offset(w * 0.09f, h * 0.44f), Size(w * 0.16f, h * 0.16f), CornerRadius(2.dp.toPx()), style = pen)
-                drawRoundRect(tints[1], Offset(w * 0.42f, h * 0.44f), Size(w * 0.16f, h * 0.16f), CornerRadius(2.dp.toPx()))
-                val hop = Path().apply { moveTo(w * 0.17f, h * 0.36f); quadraticTo(w * 0.33f, h * 0.02f, w * 0.50f, h * 0.36f) }
-                drawPath(hop, scheme.onSurfaceVariant, style = pen)
-                drawLine(scheme.onSurfaceVariant, Offset(w * 0.50f, h * 0.36f), Offset(w * 0.40f, h * 0.30f), pen.width, StrokeCap.Round)
-                drawLine(scheme.onSurfaceVariant, Offset(w * 0.50f, h * 0.36f), Offset(w * 0.54f, h * 0.24f), pen.width, StrokeCap.Round)
-            }
-            GuidePicture.BACKUP -> {
-                // From the old phone to the new one.
-                val phone = Size(w * 0.28f, h * 0.56f)
-                drawRoundRect(scheme.outline, Offset(w * 0.04f, h * 0.22f), phone, CornerRadius(4.dp.toPx()), style = pen)
-                drawRoundRect(scheme.primary, Offset(w * 0.68f, h * 0.22f), phone, CornerRadius(4.dp.toPx()), style = pen)
-                drawLine(scheme.primary, Offset(w * 0.40f, h * 0.5f), Offset(w * 0.60f, h * 0.5f), pen.width, StrokeCap.Round)
-                drawLine(scheme.primary, Offset(w * 0.60f, h * 0.5f), Offset(w * 0.53f, h * 0.43f), pen.width, StrokeCap.Round)
-                drawLine(scheme.primary, Offset(w * 0.60f, h * 0.5f), Offset(w * 0.53f, h * 0.57f), pen.width, StrokeCap.Round)
-            }
-            else -> {
-                // The single line and its loop, as on the home page.
-                val line = Path().apply {
-                    moveTo(w * 0.02f, h * 0.66f)
-                    cubicTo(w * 0.45f, h * 0.66f, w * 0.80f, h * 0.60f, w * 0.72f, h * 0.30f)
-                    cubicTo(w * 0.64f, h * 0.08f, w * 0.36f, h * 0.08f, w * 0.28f, h * 0.30f)
-                    cubicTo(w * 0.20f, h * 0.60f, w * 0.55f, h * 0.66f, w * 0.98f, h * 0.66f)
-                }
-                drawPath(line, scheme.primary, style = pen)
-            }
         }
     }
 }

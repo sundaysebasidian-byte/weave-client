@@ -297,14 +297,14 @@ internal fun SettingsScreen(
                     WeaveIcons.Servers,
                     "DNS",
                     preferences.dnsProfile.label,
-                    illustration = SettingsIllustration.DNS,
+                    tile = WeaveIcons.Globe,
                     keywords = listOf("DoH", "DoT", "DoQ", "Fake-IP", "Cloudflare", "AdGuard", "Quad9", "Google", "Ali", "Tencent", "resolver"),
                 ) { showDnsSettings = true },
                 LinkEntry(
                     Icons.Rounded.Speed,
                     "自动节点策略",
                     preferences.automaticStrategy.label,
-                    illustration = SettingsIllustration.STRATEGY,
+                    tile = WeaveIcons.Branches,
                     keywords = listOf("url-test", "fallback", "load-balance", "auto", "latency"),
                 ) {
                     showAutomaticStrategy = true
@@ -313,7 +313,7 @@ internal fun SettingsScreen(
                     Icons.Rounded.Wifi,
                     "Weave Share",
                     if (preferences.lanSharing) "已开启" else "未开启",
-                    illustration = SettingsIllustration.SHARE,
+                    tile = WeaveIcons.Wifi,
                     keywords = listOf("LAN", "Wi-Fi", "hotspot", "SOCKS5", "HTTP", "share", "proxy"),
                 ) { showLanProxy = true },
                 LinkEntry(
@@ -323,7 +323,7 @@ internal fun SettingsScreen(
                         0 -> "未开启"
                         else -> "每 ${preferences.subscriptionAutoUpdateHours} 小时"
                     },
-                    illustration = SettingsIllustration.UPDATE,
+                    tile = WeaveIcons.Schedule,
                     keywords = listOf("subscription", "refresh", "schedule", "Wi-Fi"),
                 ) { showAutoUpdate = true },
             ),
@@ -475,16 +475,16 @@ internal fun SettingsScreen(
             icon = SettingsCategoryIcons.diagnostics,
             summary = catDiagnosticsSummary,
             entries = listOf(
-                LinkEntry(WeaveIcons.Pulse, "实时连接", glance.connections?.toString(), translateSubtitle = false, illustration = SettingsIllustration.LIVE,
+                LinkEntry(WeaveIcons.Pulse, "实时连接", glance.connections?.toString(), translateSubtitle = false, tile = WeaveIcons.Pulse,
                     keywords = listOf("connections", "traffic", "active", "活跃连接"), onClick = onOpenConnections),
-                LinkEntry(Icons.Rounded.TravelExplore, diagnoseLabel, null, illustration = SettingsIllustration.DIAGNOSE,
+                LinkEntry(Icons.Rounded.TravelExplore, diagnoseLabel, null,
                     keywords = listOf("diagnose", "troubleshoot", "test")) { onOpenRecords(true) },
-                LinkEntry(Icons.Rounded.Speed, measureLabel, glance.latencyMs?.let { "$it ms" }, translateSubtitle = false, illustration = SettingsIllustration.MEASURE,
+                LinkEntry(Icons.Rounded.Speed, measureLabel, glance.latencyMs?.let { "$it ms" }, translateSubtitle = false, tile = WeaveIcons.Gauge,
                     keywords = measureKeywords + listOf("speed", "latency", "traceroute"), onClick = onOpenMeasure),
-                LinkEntry(WeaveIcons.Eye, "网络与隐私检测", glance.privacy ?: "未检测", illustration = SettingsIllustration.PRIVACY,
+                LinkEntry(WeaveIcons.Eye, "网络与隐私检测", glance.privacy ?: "未检测", tile = WeaveIcons.Eye,
                     keywords = listOf("WebRTC", "IP", "DNS", "leak", "speed", "privacy", "browser"), onClick = onOpenPrivacyObservatory),
                 LinkEntry(Icons.Rounded.History, recordsLabel, glance.recording?.let { if (it) "已开启" else "未开启" },
-                    illustration = SettingsIllustration.RECORDS, keywords = listOf("requests", "DNS", "rules", "history", "report")) { onOpenRecords(false) },
+                    tile = WeaveIcons.Document, keywords = listOf("requests", "DNS", "rules", "history", "report")) { onOpenRecords(false) },
             ) + controlLabels.filter { it.first != ControlTool.APPS }.map { (tool, label) ->
                 LinkEntry(tool.icon, label, null, keywords = tool.keywords) { onOpenControl(tool) }
             } + listOf(
@@ -707,9 +707,9 @@ internal fun SettingsScreen(
                         val section = categories[index]
                         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(gap)) {
                             if (section == connectionSection) {
-                                SettingsShortcuts(dnsSection.entries.filterIsInstance<LinkEntry>(), preferences, tileHeight)
+                                SettingsShortcuts(dnsSection.entries.filterIsInstance<LinkEntry>(), tileHeight)
                             }
-                            val tiles = if (section == diagnosticsSection) section.entries.filterIsInstance<LinkEntry>().filter { it.illustration != null && it.illustration != SettingsIllustration.DIAGNOSE } else emptyList()
+                            val tiles = if (section == diagnosticsSection) section.entries.filterIsInstance<LinkEntry>().filter { it.tile != null } else emptyList()
                             if (tiles.isNotEmpty() && onCheckPath != null) androidx.compose.runtime.CompositionLocalProvider(LocalConnectAction provides onConnect) {
                                 DiagnosisPathCard(
                                     glance.connected, onCheckPath, { onOpenRecords(true) },
@@ -717,13 +717,13 @@ internal fun SettingsScreen(
                                     connectionRevision = glance.connectionRevision,
                                 )
                             }
-                            if (tiles.isNotEmpty()) SettingsShortcuts(tiles, preferences, tileHeight)
+                            if (tiles.isNotEmpty()) SettingsShortcuts(tiles, tileHeight)
                             if (section == appearanceSection) {
                                 PaletteGallery(preferences.weavePalette, onPaletteSelected, body - rowHeight * 4 - gap - 2.dp)
                             }
                             val rows = section.entries.filterNot {
                                 // The path card is the way into the site check.
-                                it is ThemeEntry || it in tiles || onCheckPath != null && it is LinkEntry && it.illustration == SettingsIllustration.DIAGNOSE
+                                it is ThemeEntry || it in tiles || onCheckPath != null && it is LinkEntry && it.title == diagnoseLabel
                             }
                             // A long page shrinks its own rows before it starts to scroll.
                             val fitted = if (tiles.isNotEmpty() || section == connectionSection || section == appearanceSection || section == helpSection) rowHeight
@@ -1116,7 +1116,8 @@ private data class LinkEntry(
     val translateSubtitle: Boolean = true,
     override val keywords: List<String> = emptyList(),
     val allowImeOpen: Boolean = true,
-    val illustration: SettingsIllustration? = null,
+    /** The line icon of an entry that is shown as a tile. */
+    val tile: ImageVector? = null,
     val onClick: () -> Unit,
 ) : SettingEntry
 
@@ -1275,7 +1276,7 @@ private fun SettingsCards(entries: List<SettingEntry>, onOpenAppearance: () -> U
     }
 }
 
-private val SETTINGS_CARD_GAP = 8.dp
+private val SETTINGS_CARD_GAP = WeaveUiTokens.listGap
 private val TAB_ICON = 21.dp
 private val TAB_LABEL_GAP = 6.dp
 private val TAB_SIDE = 13.dp
@@ -1296,9 +1297,8 @@ private fun SettingsCategoryStrip(
     val copy = rememberAppOwnedCopy()
     val current = pager.currentPage
     var scrubbing by remember { mutableStateOf(false) }
-    val track = if (isGraphite()) Modifier.graphiteSunken(CircleShape, scheme.surface) else
-        Modifier.clip(CircleShape).background(scheme.surfaceVariant.copy(alpha = 0.72f))
-            .border(WeaveUiTokens.panelBorderWidth, weaveRimBrush(), CircleShape)
+    val track = Modifier.clip(CircleShape).background(weaveSegmentTrack())
+    val key = weaveSegmentKey()
     val labelStyle = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold)
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
@@ -1340,8 +1340,7 @@ private fun SettingsCategoryStrip(
                 modifier = Modifier.selectableGroup(),
                 content = {
                     Box(
-                        Modifier.padding(4.dp).background(if (isGraphite()) Graphite.raised else scheme.surface, CircleShape)
-                            .border(WeaveUiTokens.panelBorderWidth, weaveRimBrush(), CircleShape),
+                        Modifier.padding(4.dp).background(key, CircleShape),
                     )
                     categories.forEachIndexed { index, category ->
                         val active = current == index
@@ -1426,7 +1425,7 @@ private fun SettingsCategoryStrip(
 }
 
 @Composable
-private fun SettingsShortcuts(entries: List<LinkEntry>, preferences: NetworkPreferences, tileHeight: Dp) {
+private fun SettingsShortcuts(entries: List<LinkEntry>, tileHeight: Dp) {
     val density = LocalDensity.current
     val scheme = MaterialTheme.colorScheme
     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = WeaveUiTokens.screenHorizontal)) {
@@ -1442,19 +1441,29 @@ private fun SettingsShortcuts(entries: List<LinkEntry>, preferences: NetworkPref
                     group.forEach { entry ->
                         LiquidGlassPanel(
                             modifier = Modifier.weight(1f).fillMaxHeight(),
-                            shape = RoundedCornerShape(WeaveUiTokens.radiusMedium),
+                            shape = RoundedCornerShape(WeaveUiTokens.radiusLarge),
                             onClick = entry.onClick,
                         ) {
                         Row(
                             modifier = Modifier.fillMaxWidth().heightIn(min = tileHeight)
-                                .padding(start = if (compact) 12.dp else 16.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
+                                .padding(horizontal = if (compact) 12.dp else 16.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(entry.title, fontSize = 15.sp, lineHeight = 19.sp, fontWeight = FontWeight.Medium)
-                                entry.subtitle?.let { Text(it, color = scheme.onSurfaceVariant, fontSize = 13.sp, lineHeight = 18.sp, translate = entry.translateSubtitle) }
+                                entry.subtitle?.let {
+                                    val on = it == "已开启"
+                                    Text(
+                                        it, color = if (on) weaveToneColor(WeaveStatusTone.POSITIVE) else scheme.onSurfaceVariant,
+                                        fontWeight = if (on) FontWeight.Medium else null,
+                                        fontSize = 13.sp, lineHeight = 18.sp, translate = entry.translateSubtitle,
+                                    )
+                                }
                             }
-                            if (density.fontScale < 1.7f) entry.illustration?.let { ShortcutEngraving(it, preferences, if (compact) 36.dp else 46.dp) }
+                            if (density.fontScale < 1.7f) entry.tile?.let {
+                                Spacer(Modifier.width(8.dp))
+                                Icon(it, contentDescription = null, tint = scheme.primary, modifier = Modifier.size(26.dp))
+                            }
                         }
                         }
                     }
@@ -1465,8 +1474,8 @@ private fun SettingsShortcuts(entries: List<LinkEntry>, preferences: NetworkPref
 }
 
 /** Rows' leading icons share one column; dividers start where the row text starts. */
-private val SettingsRowIconBox = 24.dp
-private val SettingsRowIconGap = 14.dp
+private val SettingsRowIconBox = WeaveUiTokens.rowIconBox
+private val SettingsRowIconGap = WeaveUiTokens.rowIconGap
 
 @Composable
 internal fun SettingsRowDivider(inset: androidx.compose.ui.unit.Dp = SettingsRowIconBox + SettingsRowIconGap) {
@@ -1475,19 +1484,6 @@ internal fun SettingsRowDivider(inset: androidx.compose.ui.unit.Dp = SettingsRow
         thickness = 0.5.dp,
         color = MaterialTheme.colorScheme.hairline,
     )
-}
-
-/** A plain line icon, like the leading glyphs of a phone's own settings list. */
-@Composable
-private fun SettingRowIcon(icon: ImageVector) {
-    Box(modifier = Modifier.size(SettingsRowIconBox), contentAlignment = Alignment.Center) {
-        Icon(
-            icon,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
-            modifier = Modifier.size(22.dp),
-        )
-    }
 }
 
 @Composable
@@ -1523,7 +1519,7 @@ internal fun LinkSetting(
             .padding(horizontal = WeaveUiTokens.rowHorizontal, vertical = (rowHeight - 32.dp) / 2),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SettingRowIcon(icon)
+        WeaveRowIcon(icon)
         Spacer(Modifier.width(SettingsRowIconGap))
         if (subtitle == null) {
             Text(title, fontSize = 15.sp, fontWeight = FontWeight.Medium, translate = translateTitle, modifier = Modifier.weight(1f))
@@ -1609,7 +1605,7 @@ internal fun ToggleSetting(
             .padding(horizontal = WeaveUiTokens.rowHorizontal, vertical = (rowHeight - 32.dp) / 2),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SettingRowIcon(icon)
+        WeaveRowIcon(icon)
         Spacer(Modifier.width(SettingsRowIconGap))
         Column(modifier = Modifier.weight(1f).animateContentSize(WeaveMotion.quick())) {
             Text(title, fontSize = 15.sp, fontWeight = FontWeight.Medium)

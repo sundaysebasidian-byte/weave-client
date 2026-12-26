@@ -47,4 +47,6 @@
     <string name="library_pin">이 날짜 기준 비교</string>
     <string name="library_another">기록이 있는 다른 날 선택</string>
     <string name="library_peak">최고 사용일 · %1$s · %2$s</string>
+    <string name="library_left">남음</string>
+    <string name="library_total">전체</string>
 </resources>

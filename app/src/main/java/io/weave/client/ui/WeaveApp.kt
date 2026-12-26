@@ -1020,8 +1020,6 @@ fun WeaveApp(
                     },
                 contentAlignment = Alignment.TopCenter,
             ) {
-            // Spans the window: held to the content's width it would end in a hard edge on a tablet.
-            if (shown != Destination.HOME) HeaderLight(Modifier.fillMaxWidth().height(232.dp), intensity = 0.5f)
             Box(
                 Modifier
                     .fillMaxHeight()

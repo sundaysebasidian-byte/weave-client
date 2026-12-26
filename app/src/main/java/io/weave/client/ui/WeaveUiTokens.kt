@@ -18,10 +18,10 @@ internal object WeaveUiTokens {
     /** Four corner steps, and nothing in between: small parts, controls, cards, sheets and dialogs. */
     val radiusSmall: Dp = 12.dp
     val radiusMedium: Dp = 16.dp
-    val radiusLarge: Dp = 24.dp
+    val radiusLarge: Dp = 20.dp
     val radiusSheet: Dp = 28.dp
     val panelRadius: Dp = radiusLarge
-    val compactPanelRadius: Dp = radiusMedium
+    val compactPanelRadius: Dp = radiusLarge
     val navigationRadius: Dp = radiusSheet
     val navigationHeight: Dp = 64.dp
     val navigationItemHeight: Dp = 52.dp
@@ -48,7 +48,10 @@ internal object WeaveUiTokens {
     val rowMinHeight: Dp = 56.dp
     val rowHorizontal: Dp = 16.dp
     val rowVertical: Dp = 12.dp
-    /** Leading icon container used by rows, cards and empty states. */
+    /** A row's plain leading glyph, and the space before its text. */
+    val rowIconBox: Dp = 24.dp
+    val rowIconGap: Dp = 14.dp
+    /** Leading icon container used by cards and empty states. */
     val iconTile: Dp = 36.dp
     val iconTileRadius: Dp = radiusSmall
     val iconSize: Dp = 20.dp
@@ -59,6 +62,8 @@ internal object WeaveUiTokens {
     /** Text that stands free on the page sits a little inside the rounded cards around it. */
     val sectionLabelHorizontal: Dp = 24.dp
     val itemGap: Dp = 10.dp
+    /** Between the cards of a list: every row is a card of its own. */
+    val listGap: Dp = 8.dp
     val evidenceTileRadius: Dp = radiusSmall
     val evidenceMeterHeight: Dp = 5.dp
 

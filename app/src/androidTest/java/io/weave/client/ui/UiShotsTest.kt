@@ -61,7 +61,7 @@ class UiShotsTest(private val index: Int, private val name: String) {
         compose.waitForIdle()
         try { shot.act(compose) } finally {
             compose.waitForIdle()
-            Thread.sleep(700)
+            Thread.sleep(1500)
             val out = File(target.getExternalFilesDir(null), "shots/${args.getString("tag", "x")}").apply { mkdirs() }
             val bitmap = checkNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
             @Suppress("DEPRECATION")
@@ -149,7 +149,6 @@ internal object ShotList {
                 },
             ) { padding ->
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-                    if (page != Destination.HOME) HeaderLight(Modifier.fillMaxWidth().height(232.dp), intensity = 0.5f)
                     content(padding)
                 }
             }

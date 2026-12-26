@@ -47,4 +47,6 @@
     <string name="library_pin">Сравнить с этим днём</string>
     <string name="library_another">Выберите другой день с данными</string>
     <string name="library_peak">Пик · %1$s · %2$s</string>
+    <string name="library_left">Остаток</string>
+    <string name="library_total">Всего</string>
 </resources>

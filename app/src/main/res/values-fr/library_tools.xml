@@ -47,4 +47,6 @@
     <string name="library_pin">Comparer à cette date</string>
     <string name="library_another">Choisir un autre jour enregistré</string>
     <string name="library_peak">Pic · %1$s · %2$s</string>
+    <string name="library_left">Restant</string>
+    <string name="library_total">Total</string>
 </resources>

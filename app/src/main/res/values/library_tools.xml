@@ -47,4 +47,6 @@
     <string name="library_pin">Compare from this day</string>
     <string name="library_another">Select another day with data</string>
     <string name="library_peak">Peak · %1$s · %2$s</string>
+    <string name="library_left">Left</string>
+    <string name="library_total">Total</string>
 </resources>

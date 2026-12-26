@@ -41,6 +41,9 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import io.weave.client.domain.WeavePalette
+import io.weave.client.ui.theme.LocalWeavePalette
+import io.weave.client.ui.theme.WeaveSectionTitle
 
 @Composable
 internal fun ScreenHeader(
@@ -105,7 +108,7 @@ internal fun HeaderActionButton(
             Modifier
                 .size(WeaveUiTokens.headerActionDisc)
                 .clip(CircleShape)
-                .background(if (emphasized) scheme.primary else scheme.surface.copy(alpha = 0.82f))
+                .background(if (emphasized) scheme.primary else scheme.surface)
                 // Light catches the top of the rim and fades into the outline below, like the dock.
                 .border(WeaveUiTokens.panelBorderWidth, weaveRimBrush(), CircleShape),
             contentAlignment = Alignment.Center,
@@ -147,17 +150,25 @@ internal fun weaveToneColor(tone: WeaveStatusTone): Color = when (tone) {
  */
 @Composable
 internal fun weaveToneContainer(tone: WeaveStatusTone): Color {
-    val surface = MaterialTheme.colorScheme.surface
+    val scheme = MaterialTheme.colorScheme
+    val surface = scheme.surface
+    // The accents are dark enough to read as text, so thinned on white they turn muddy. Light
+    // containers mix a clear sibling of the same hue instead; ink-only paper has no hue to clear.
+    val clear = LocalWeavePalette.current != WeavePalette.MINIMAL_PAPER && surface.luminance() > 0.35f
     return when (tone) {
-        WeaveStatusTone.NEUTRAL -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.62f)
-        WeaveStatusTone.PROGRESS -> lerp(surface, MaterialTheme.colorScheme.primary, 0.10f)
-        WeaveStatusTone.POSITIVE -> lerp(surface, MaterialTheme.colorScheme.secondary, 0.14f)
-        WeaveStatusTone.CAUTION -> lerp(surface, MaterialTheme.colorScheme.tertiary, 0.14f)
-        WeaveStatusTone.CRITICAL -> lerp(surface, MaterialTheme.colorScheme.error, 0.12f)
+        WeaveStatusTone.NEUTRAL -> scheme.surfaceVariant.copy(alpha = 0.62f)
+        WeaveStatusTone.PROGRESS -> lerp(surface, scheme.primary, 0.10f)
+        WeaveStatusTone.POSITIVE -> if (clear) lerp(surface, ClearGreen, 0.15f) else lerp(surface, scheme.secondary, 0.16f)
+        WeaveStatusTone.CAUTION -> if (clear) lerp(surface, ClearAmber, 0.20f) else lerp(surface, scheme.tertiary, 0.16f)
+        WeaveStatusTone.CRITICAL -> if (clear) lerp(surface, ClearRed, 0.15f) else lerp(surface, scheme.error, 0.16f)
     }
 }
 
-/** Small section title placed above a panel; announced as a heading by TalkBack. */
+private val ClearGreen = Color(0xFF14A873)
+private val ClearAmber = Color(0xFFF0A21C)
+private val ClearRed = Color(0xFFE5484D)
+
+/** Section title placed above a panel; announced as a heading by TalkBack. */
 @Composable
 internal fun WeaveSectionHeading(
     title: String,
@@ -171,17 +182,16 @@ internal fun WeaveSectionHeading(
     ) {
         Text(
             text = title,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = WeaveSectionTitle,
+            color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.semantics { heading() },
         )
         if (supporting != null) {
             Text(
                 text = supporting,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 12.sp,
-                lineHeight = 17.sp,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
                 modifier = Modifier.padding(top = 2.dp),
             )
         }

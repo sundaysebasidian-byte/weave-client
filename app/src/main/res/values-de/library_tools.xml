@@ -47,4 +47,6 @@
     <string name="library_pin">Mit diesem Tag vergleichen</string>
     <string name="library_another">Anderen erfassten Tag wählen</string>
     <string name="library_peak">Höchstwert · %1$s · %2$s</string>
+    <string name="library_left">Übrig</string>
+    <string name="library_total">Gesamt</string>
 </resources>
