@@ -307,11 +307,13 @@ jobs:
             local name=$1
             log="$WEAVE_TEST_RESULTS/$name-emulator.log"
             printf 'no\n' | "$WEAVE_AVDMANAGER" create avd -n "$name" -k "$WEAVE_ANDROID_IMAGE"
-            local emulator_prefix=()
+            # Bash 3.2 with nounset treats an empty prefix array as unbound.
+            # Always include the emulator executable, even on the direct hosted path.
+            local emulator_command=("$ANDROID_HOME/emulator/emulator")
             if [[ "$scoped_cleanup" == 1 ]]; then
-              emulator_prefix=(python3 tools/cleanup-android-hosted-runner.py launch "$emulator_ready_receipt" "$emulator_done_receipt" --)
+              emulator_command=(python3 tools/cleanup-android-hosted-runner.py launch "$emulator_ready_receipt" "$emulator_done_receipt" -- "$ANDROID_HOME/emulator/emulator")
             fi
-            "${emulator_prefix[@]}" "$ANDROID_HOME/emulator/emulator" "@$name" -port 5580 -accel on \
+            "${emulator_command[@]}" "@$name" -port 5580 -accel on \
               -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics \
               -gpu "$WEAVE_EMULATOR_GPU" -memory "$guest_memory" -show-kernel -camera-back none -camera-front none \
               > "$log" 2>&1 &
