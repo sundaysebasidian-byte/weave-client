@@ -29,9 +29,9 @@ if [[ "$palette" == TESTS ]]; then
   start; n=0
   for class in ${locale//,/ }; do
     for try in 1; do
-      timeout 420 adb shell am instrument -w -r -e weaveIsolatedEmulator 1 -e class io.weave.client.ui.$class $run > "$logs/one.txt" 2>&1 < /dev/null
+      timeout 150 adb shell am instrument -w -r -e weaveIsolatedEmulator 1 -e class io.weave.client.ui.$class $run > "$logs/one.txt" 2>&1 < /dev/null
       grep -q 'INSTRUMENTATION_CODE' "$logs/one.txt" && break
-      { echo "== $class lost"; grep "test=" "$logs/one.txt" | tail -2; timeout 20 adb shell dumpsys activity top | head -60; timeout 20 adb shell pidof $pkg; timeout 30 adb logcat -d -t 400; } >> "$out/$tag-lost.txt" 2>&1; timeout 20 adb shell am force-stop $pkg || start < /dev/null
+      echo "== $class lost" >> "$out/$tag-lost.txt"; timeout 20 adb shell am force-stop $pkg || start < /dev/null
     done
     cat "$logs/one.txt" >> "$out/$tag-full.txt"
   done
