@@ -1,0 +1,690 @@
+--- a/windows/src/Weave.Windows/App.xaml.cs
++++ b/windows/src/Weave.Windows/App.xaml.cs
+@@ -18,12 +18,14 @@
+     {
+         try
+         {
++            if(TypedRefreshUiQa.Enabled) TypedRefreshUiQa.ValidateBeforeLock();
+             var directory = AppPaths.DataRoot;
+             Directory.CreateDirectory(directory);
+             try { _instanceLock = new FileStream(Path.Combine(directory, "desktop-instance.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
+             catch (IOException) { /* Activate the existing instance below. */ }
+             if (_instanceLock is null)
+             {
++                if(TypedRefreshUiQa.Enabled) throw new InvalidOperationException("Typed fixture cannot activate an existing instance.");
+                 var current = System.Diagnostics.Process.GetCurrentProcess();
+                 foreach (var process in System.Diagnostics.Process.GetProcessesByName(current.ProcessName))
+                 {
+--- a/windows/src/Weave.Windows/MainWindow.Subscriptions.cs
++++ b/windows/src/Weave.Windows/MainWindow.Subscriptions.cs
+@@ -16,6 +16,7 @@
+         var nodeId = (NodeComboBox.SelectedItem as ProxyNode)?.Id ?? _missingFixedNodeId;
+         async Task<bool> ConfirmAsync(SubscriptionRecord before, SubscriptionRecord after)
+         {
++            TypedRefreshUiQa.Review(before,after);
+             var retained = after.Nodes.Select(node => node.Id).ToHashSet();
+             var previous = before.Nodes.Select(node => node.Id).ToHashSet();
+             var removed = before.Nodes.Where(node => !retained.Contains(node.Id)).ToArray();
+@@ -39,7 +40,10 @@
+                 PrimaryButtonText = L.T("确认替换"), CloseButtonText = L.T("取消"), XamlRoot = RootGrid.XamlRoot, RequestedTheme = RootGrid.ActualTheme,
+                 DefaultButton = ContentDialogButton.Close,
+             };
+-            return await dialog.ShowAsync() == ContentDialogResult.Primary;
++            if(TypedRefreshUiQa.Enabled)Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(dialog,"TypedQaActualReviewDialog");
++            var decision=await dialog.ShowAsync()==ContentDialogResult.Primary;
++            if(TypedRefreshUiQa.Enabled)TypedRefreshUiQa.Note("actual-review-decision",new { name=before.Name,confirmed=decision });
++            return decision;
+         }
+ 
+         return refreshOnly
+@@ -49,7 +53,7 @@
+ 
+     private static void RetireRefreshPresentation(SubscriptionRecord subject)
+     {
+-        try { subject.RetireRefreshReport(); }
++        try { subject.RetireRefreshReport(); if(TypedRefreshUiQa.Enabled)TypedRefreshUiQa.Note("actual-row-report-retired",new { subject.Name,subject.Meta }); }
+         catch (Exception)
+         {
+             // No fetch has happened yet; do not expose raw observer exception text.
+@@ -64,7 +68,7 @@
+         if (!_model.IsCurrentProfileReference(subject))
+             throw new InvalidOperationException(L.T(outcome == ProfileRefreshResult.Updated
+                 ? "订阅已保存，但列表已变化，请重新读取后再操作。" : "订阅在预览期间已变化，请重新读取"));
+-        try { subject.ReportRefresh(outcome); }
++        try { subject.ReportRefresh(outcome); if(TypedRefreshUiQa.Enabled)TypedRefreshUiQa.Note("actual-row-report",new { subject.Name,subject.Meta,outcome=outcome.ToString() }); }
+         catch (Exception)
+         {
+             // Acknowledged durable replacement stays acknowledged even if the
+--- a/windows/src/Weave.Windows/MainWindow.xaml
++++ b/windows/src/Weave.Windows/MainWindow.xaml
+@@ -474,7 +474,7 @@
+                                     </DataTemplate>
+                                 </ListView.ItemTemplate>
+                             </ListView>
+-                            <Expander Header="{Binding CustomDomainIPRules, Source={StaticResource UiText}}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"><StackPanel Spacing="16">
++                            <Expander AutomationProperties.AutomationId="TypedQaDomainExpander" Header="{Binding CustomDomainIPRules, Source={StaticResource UiText}}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"><StackPanel Spacing="16">
+                                 <TextBlock Text="{Binding OneRulePerLineDOMAINSUFFIXExample, Source={StaticResource UiText}}" Style="{StaticResource CaptionText}"/>
+                                 <TextBox x:Name="DomainRulesBox" IsEnabled="False" AcceptsReturn="True" MinHeight="152" TextWrapping="Wrap" FontFamily="Consolas" PlaceholderText="DOMAIN-SUFFIX,example.com,DIRECT"/>
+                                 <Button x:Name="DomainRuleSaveButton" IsEnabled="False" Content="{Binding ValidateAndSave, Source={StaticResource UiText}}" Click="ValidateRules_Click"/>
+--- a/windows/src/Weave.Windows/MainWindow.xaml.cs
++++ b/windows/src/Weave.Windows/MainWindow.xaml.cs
+@@ -206,6 +206,7 @@
+             UpdateEmptyStates();
+             if (PreviewFixtures.Connected) EnterPreviewSession();
+             UpdateStatus();
++            if(TypedRefreshUiQa.Enabled) _=TypedQaReadyAsync();
+         }
+         finally
+         {
+@@ -438,6 +439,7 @@
+ 
+     private async Task RunActionAsync(Func<Task> action)
+     {
++        if(TypedRefreshUiQa.Enabled && !_typedQaRefreshInProgress) TypedRefreshUiQa.RejectRealCall("non-refresh RunActionAsync");
+         if (_closed) return;
+         if (_busy) { Toast(L.T("操作正在进行，请稍候或按 Esc 取消。"), MessageKind.Warning); return; }
+         _busy = true;
+@@ -684,6 +686,11 @@
+ 
+     private async Task RefreshSubscriptionsAsync(SubscriptionRecord[] selected)
+     {
++        if(TypedRefreshUiQa.Enabled && (_busy || _typedQaRefreshInProgress))TypedRefreshUiQa.RejectRealCall("overlapping native refresh");
++        var qaOperation=TypedRefreshUiQa.Begin(selected);
++        if(TypedRefreshUiQa.Enabled)_typedQaRefreshInProgress=true;
++        try
++        {
+         await RunCancellableAsync(async token =>
+         {
+             int updated = 0, unchanged = 0, failed = 0, skipped = 0;
+@@ -718,6 +725,7 @@
+             }
+             catch (OperationCanceledException) when (token.IsCancellationRequested)
+             {
++                if(TypedRefreshUiQa.Enabled)TypedRefreshUiQa.Note("actual-refresh-outer-cancel",new { updated,callerTokenCancelled=token.IsCancellationRequested });
+                 _messageKind = MessageKind.Warning;
+                 MessageText.Text = L.F($"订阅刷新已取消。已确认保存 {updated} 份；未获得结果的刷新未记为失败。");
+                 return;
+@@ -725,6 +733,15 @@
+             if (failed > 0) _messageKind = MessageKind.Warning;
+             MessageText.Text = L.F($"已更新 {updated} · 无变化 {unchanged} · 跳过 {skipped} · 失败 {failed}");
+         });
++        }
++        finally
++        {
++            if(TypedRefreshUiQa.Enabled)
++            {
++                _typedQaRefreshInProgress=false;
++                await TypedQaCaptureOperationAsync(qaOperation);
++            }
++        }
+     }
+ 
+     private async void EditSubscription_Click(object sender, RoutedEventArgs e)
+@@ -976,6 +993,7 @@
+ 
+     private async void ScheduleNetworkCheck()
+     {
++        if(TypedRefreshUiQa.Enabled){TypedRefreshUiQa.Note("ambient-network-check-suppressed");return;}
+         if (_closed || !_model.IsConnected) return;
+         _networkCancellation?.Cancel();
+         var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+--- /dev/null
++++ b/windows/src/Weave.Windows/TypedRefreshUiQa.cs
+@@ -0,0 +1,456 @@
++// Typed refresh QA only. Do not install or ship this temporary overlay.
++using System.Net;
++using System.Text;
++using System.Text.Json;
++using System.Security.Cryptography;
++using Microsoft.UI.Xaml;
++using Microsoft.UI.Xaml.Controls;
++using Microsoft.UI.Xaml.Automation;
++using Weave.Windows.Core;
++
++namespace Weave.Windows;
++
++internal static class TypedRefreshUiQa
++{
++    internal const string BadName="QA Bad", GoodName="QA Good", LocalName="QA Local";
++    private const string BadUrl="https://refresh-qa.invalid/bad", GoodUrl="https://refresh-qa.invalid/good";
++    private const string BadYaml="proxies: [{name: bad-base, type: http, server: example.com, port: 8001}]";
++    private const string GoodYaml="proxies: [{name: fixed-main, type: http, server: example.com, port: 8002}, {name: fixed-chain, type: http, server: example.com, port: 8003}]";
++    private const string UpdatedYaml="proxies: [{name: fixed-main, type: http, server: example.com, port: 8002}, {name: fixed-chain, type: http, server: example.com, port: 8003}, {name: extra-node, type: http, server: example.com, port: 8004}]";
++    private const string LocalYaml="proxies: [{name: local-base, type: http, server: example.com, port: 8005}]";
++    internal static string Mode => Environment.GetEnvironmentVariable("WEAVE_QA_TYPED_MODE") ?? "";
++    internal static bool Enabled => Mode is "selected-all" or "review-persistence" or "stale" or "cancel" or "observer" or "reopen";
++    private static readonly object Gate=new();
++    private static int _forbidden,_traceFailures,_requestId,_goodRequests,_operation;
++    private static HttpClient? _http;
++    internal static int Operation => Volatile.Read(ref _operation);
++    internal static int Requests => Volatile.Read(ref _requestId);
++    internal static int Forbidden => Volatile.Read(ref _forbidden);
++    internal static int TraceFailures => Volatile.Read(ref _traceFailures);
++    internal static TaskCompletionSource GoodHeld {get;}=new(TaskCreationOptions.RunContinuationsAsynchronously);
++    internal static TaskCompletionSource ReleaseGood {get;}=new(TaskCreationOptions.RunContinuationsAsynchronously);
++    private static readonly UTF8Encoding Utf8=new(false,true);
++    internal static string Root
++    {
++        get
++        {
++            if(!Enabled || Environment.GetEnvironmentVariable("GITHUB_ACTIONS")!="true" ||
++               Environment.GetEnvironmentVariable("RUNNER_OS")!="Windows" || Environment.GetEnvironmentVariable("GITHUB_EVENT_NAME")!="workflow_dispatch")
++                throw new InvalidOperationException("Disposable typed refresh QA runner required.");
++            var tmp=Path.TrimEndingDirectorySeparator(Path.GetFullPath(Environment.GetEnvironmentVariable("RUNNER_TEMP") ?? throw new InvalidOperationException("Missing runner temp")));
++            var root=Path.GetFullPath(Environment.GetEnvironmentVariable("WEAVE_QA_TYPED_ROOT") ?? throw new InvalidOperationException("Missing case root"));
++            if(!root.StartsWith(tmp+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase) ||
++               !string.Equals(AppPaths.DataRoot,Path.Combine(root,"data"),StringComparison.OrdinalIgnoreCase))
++                throw new InvalidOperationException("Invalid typed QA data root");
++            for(DirectoryInfo? d=new(AppPaths.DataRoot);d is not null;d=d.Parent)
++                if(d.Exists && (d.Attributes&FileAttributes.ReparsePoint)!=0)throw new InvalidOperationException("Reparse typed QA root");
++            var marker=Path.Combine(root,"typed-refresh-qa.marker");
++            if(!File.Exists(marker)||(File.GetAttributes(marker)&FileAttributes.ReparsePoint)!=0||
++               new FileInfo(marker).Length!=19||File.ReadAllText(marker,Utf8)!="typed-refresh-qa-v1")
++                throw new InvalidOperationException("Missing exact synthetic marker");
++            return root;
++        }
++    }
++    private static readonly string[] DataFiles=["subscriptions.bin","app-routes.bin","preferences.bin"];
++    private static void ValidateDirectoryContents(bool beforeLock,bool beforeSeed)
++    {
++        _=Root;
++        var allowed=new HashSet<string>(StringComparer.OrdinalIgnoreCase){"close-behavior.txt"};
++        if(!beforeLock)allowed.Add("desktop-instance.lock");
++        if(Mode=="reopen"||!beforeSeed)
++            foreach(var name in DataFiles)allowed.Add(name);
++        // Ordinary harmless UI preferences may be created by actual UI after
++        // startup. Never read arbitrary runtime, backup, or profile files.
++        if(!beforeSeed){allowed.Add("appearance.txt");allowed.Add("language.txt");}
++        foreach(var item in new DirectoryInfo(AppPaths.DataRoot).EnumerateFileSystemInfos())
++            if(!allowed.Contains(item.Name) || item is not FileInfo file ||
++               (item.Attributes&FileAttributes.ReparsePoint)!=0 || file.Length>4*1024*1024)
++                throw new InvalidOperationException("Unexpected synthetic QA data entry.");
++        var behavior=Path.Combine(AppPaths.DataRoot,"close-behavior.txt");
++        if(!File.Exists(behavior)||new FileInfo(behavior).Length!=4||File.ReadAllText(behavior,Utf8)!="exit")
++            throw new InvalidOperationException("Unexpected synthetic close preference.");
++    }
++    private static byte[] BoundedRegular(string path,int max)
++    {
++        var info=new FileInfo(path);
++        if(!info.Exists || (info.Attributes&FileAttributes.ReparsePoint)!=0 || info.Length<1 || info.Length>max)
++            throw new InvalidOperationException("Missing, nonregular or oversized synthetic input.");
++        var bytes=File.ReadAllBytes(path);
++        if(bytes.LongLength!=info.Length||bytes.Length>max)throw new InvalidOperationException("Synthetic input changed during read.");
++        return bytes;
++    }
++    private static Dictionary<string,string> HashCurrentFiles()
++    {
++        var hashes=new Dictionary<string,string>(StringComparer.Ordinal);
++        foreach(var name in DataFiles)
++            hashes[name]=Convert.ToHexString(SHA256.HashData(BoundedRegular(Path.Combine(AppPaths.DataRoot,name),4*1024*1024))).ToLowerInvariant();
++        return hashes;
++    }
++    private static void VerifyReopenPins()
++    {
++        if(Mode!="reopen")return;
++        var pinsPath=Path.Combine(Root,"reopen-pins.json");
++        using var json=JsonDocument.Parse(BoundedRegular(pinsPath,65536));
++        if(json.RootElement.ValueKind!=JsonValueKind.Object)throw new InvalidOperationException("Reopen expected hash object missing");
++        var fields=json.RootElement.EnumerateObject().ToArray();
++        if(fields.Length!=3 || fields.Select(f=>f.Name).Distinct(StringComparer.Ordinal).Count()!=3)
++            throw new InvalidOperationException("Reopen expected exact three SHA pins");
++        var actual=HashCurrentFiles();
++        foreach(var pair in actual)
++            if(!json.RootElement.TryGetProperty(pair.Key,out var value)||value.ValueKind!=JsonValueKind.String||
++               value.GetString()!=pair.Value)
++                throw new InvalidOperationException("Pre-decryption synthetic reopen hash mismatch.");
++    }
++    internal static void ValidateBeforeLock()
++    {
++        if(!Enabled)return;
++        if(Environment.GetEnvironmentVariable("WEAVE_PREVIEW_DEMO")=="1" || Environment.GetEnvironmentVariable("WEAVE_PREVIEW_STATE")=="connected")
++            throw new InvalidOperationException("Non-fixture preview forbidden before instance lock");
++        ValidateDirectoryContents(beforeLock:true,beforeSeed:true);
++        VerifyReopenPins();
++    }
++    internal static void Validate()
++    {
++        if(!Enabled)return;
++        _=Root;
++        if(Environment.GetEnvironmentVariable("WEAVE_PREVIEW_DEMO")=="1" ||
++           Environment.GetEnvironmentVariable("WEAVE_PREVIEW_STATE")=="connected")
++            throw new InvalidOperationException("Non-fixture preview state forbidden");
++        ValidateDirectoryContents(beforeLock:false,beforeSeed:true);
++        VerifyReopenPins();
++    }
++    internal static void ValidateBeforeDataLoad()
++    {
++        ValidateCurrentFiles();
++        VerifyReopenPins();
++    }
++    internal static void ValidateCurrentFiles()
++    {
++        if(!Enabled)return;
++        ValidateDirectoryContents(beforeLock:false,beforeSeed:false);
++        _=HashCurrentFiles();
++    }
++
++    internal static void Note(string kind,object? value=null)
++    {
++        if(!Enabled)return;
++        try
++        {
++            lock(Gate)
++            {
++                var path=Path.Combine(Root,"typed-refresh-native-trace.jsonl");
++                if(File.Exists(path)&&(File.GetAttributes(path)&FileAttributes.ReparsePoint)!=0)throw new InvalidOperationException("Reparse QA trace");
++                using var stream=new FileStream(path,File.Exists(path)?FileMode.Append:FileMode.CreateNew,FileAccess.Write,FileShare.Read);
++                using var writer=new StreamWriter(stream,Utf8);
++                writer.WriteLine(JsonSerializer.Serialize(new { kind,operation=Operation,tick=System.Diagnostics.Stopwatch.GetTimestamp(),value }));
++            }
++        }
++        catch { Interlocked.Increment(ref _traceFailures);throw; }
++    }
++    internal static void RejectRealCall(string action)
++    {
++        Interlocked.Increment(ref _forbidden);
++        Note("forbidden-real-call",new{action});
++        throw new InvalidOperationException("Forbidden real action in synthetic refresh QA.");
++    }
++
++    internal static SubscriptionImporter Importer()
++    {
++        _=Root;
++        if(_http is not null)throw new InvalidOperationException("Second typed QA importer");
++        _http=new HttpClient(new ClosedHandler()) { Timeout=Timeout.InfiniteTimeSpan };
++        return new SubscriptionImporter(_http,(_,_)=>{RejectRealCall("DNS");throw new InvalidOperationException();});
++    }
++    internal static void DisposeHttp()
++    {
++        var client=Interlocked.Exchange(ref _http,null);
++        client?.Dispose();
++        Note("closed-http-handler");
++    }
++
++    private sealed class ClosedHandler:HttpMessageHandler
++    {
++        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken token)
++        {
++            token.ThrowIfCancellationRequested();
++            var u=request.RequestUri;
++            if(request.Method!=HttpMethod.Get || u is null || u.AbsoluteUri is not (BadUrl or GoodUrl))
++                RejectRealCall("unexpected HTTP request");
++            var tag=u!.AbsoluteUri==BadUrl?"bad":"good";
++            var id=Interlocked.Increment(ref _requestId);
++            var good=tag=="good"?Interlocked.Increment(ref _goodRequests):0;
++            Note("request-start",new{id,tag,good});
++            try
++            {
++                if(tag=="good" && (Mode=="stale" || (Mode=="cancel" && good==1)))
++                {
++                    // Create actual bounded pending wait before the atomic held-ready
++                    // marker. Driver never polls a trace being appended concurrently.
++                    var started=System.Diagnostics.Stopwatch.GetTimestamp();
++                    var held=ReleaseGood.Task.WaitAsync(TimeSpan.FromSeconds(15),token);
++                    if(held.IsCompleted||token.IsCancellationRequested)throw new InvalidOperationException("Request not pending at fixture handoff.");
++                    WriteReceipt("held-request-"+id,new { id,tag,operation=Operation,startedTick=started,
++                        frequency=System.Diagnostics.Stopwatch.Frequency,callerPending=true,deadlineMs=15000 });
++                    GoodHeld.TrySetResult();
++                    await held.ConfigureAwait(false);
++                }
++                token.ThrowIfCancellationRequested();
++                var bytes=tag=="bad"?new byte[]{0xC3,0x28}:Utf8.GetBytes(UpdatedYaml);
++                Note("request-returned",new{id,tag,bytes=bytes.Length});
++                return new(HttpStatusCode.OK){Content=new ByteArrayContent(bytes)};
++            }
++            catch(OperationCanceledException) when(token.IsCancellationRequested)
++            {Note("request-caller-cancelled",new{id,tag,tokenCancelled=true});throw;}
++        }
++    }
++
++    internal static void Seed(SubscriptionVault vault,AppRouteStore routes,SubscriptionImporter importer)
++    {
++        if(!Enabled || Mode=="reopen")return;
++        _=Root;
++        var bad=importer.ImportText(BadName,BadUrl,BadYaml);
++        var good=importer.ImportText(GoodName,GoodUrl,GoodYaml);
++        var local=importer.ImportText(LocalName,"inline://typed-refresh-fixture",LocalYaml);
++        foreach(var record in new[]{bad,good,local})vault.Upsert(record);
++        routes.Save([new WindowsAppRoute { ProcessName="fixture.exe",DisplayName="Fixture",Target=RouteTarget.Fixed(good.Id,good.Nodes[0].Id) }]);
++        var prefs=new Preferences(good.Id,good.Nodes[0].Id,0,0,false,false,"",false,true,true,good.Id,good.Nodes[1].Id,"");
++        var plain=JsonSerializer.SerializeToUtf8Bytes(prefs);
++        try{AtomicFile.WriteAllBytes(Path.Combine(AppPaths.DataRoot,"preferences.bin"),new WindowsDpapiProtector().Protect(plain));}
++        finally{CryptographicOperations.ZeroMemory(plain);}
++        Note("fresh-synthetic-seed",new { profiles=3, nodes=4, routes=1,preferences=true });
++    }
++
++    internal static object RecordView(SubscriptionRecord r) => new { r.Id,r.Name,
++        nodes=r.Nodes.Select(n=>new { n.Id,n.Name }).ToArray(),meta=r.Meta,
++        updatedUtc=r.UpdatedAt.ToUniversalTime().ToString("O"),
++        providerSha256=Convert.ToHexString(SHA256.HashData(Utf8.GetBytes(r.ProviderYaml))).ToLowerInvariant(),
++        payloadSha256=Convert.ToHexString(SHA256.HashData(Utf8.GetBytes(r.Payload))).ToLowerInvariant() };
++    internal static object Durable()
++    {
++        _=Root;
++        ValidateDirectoryContents(beforeLock:false,beforeSeed:false);
++        // Check bounded regular known files before any DPAPI decrypt.
++        var hashes=HashCurrentFiles();
++        var vault=new SubscriptionVault(Path.Combine(AppPaths.DataRoot,"subscriptions.bin"),new WindowsDpapiProtector());
++        var routes=new AppRouteStore(Path.Combine(AppPaths.DataRoot,"app-routes.bin"),new WindowsDpapiProtector());
++        var records=vault.List();
++        var savedRoutes=routes.Load();
++        var encrypted=BoundedRegular(Path.Combine(AppPaths.DataRoot,"preferences.bin"),4*1024*1024);
++        var plain=new WindowsDpapiProtector().Unprotect(encrypted);
++        Preferences prefs;
++        try{prefs=JsonSerializer.Deserialize<Preferences>(plain)??throw new InvalidOperationException("Synthetic prefs missing");}
++        finally{CryptographicOperations.ZeroMemory(plain);}
++        var after=HashCurrentFiles();
++        if(hashes.Any(pair=>after[pair.Key]!=pair.Value))throw new InvalidOperationException("Synthetic files changed across reread");
++        return new { hashes,preferences=new {subscriptionId=prefs.SubscriptionId,nodeId=prefs.NodeId,chainSubscriptionId=prefs.ChainSubscriptionId,
++          chainNodeId=prefs.ChainNodeId,chain=prefs.Chain,mode=prefs.Mode,tun=prefs.Tun,dns=prefs.Dns,ipv6=prefs.Ipv6,stun=prefs.Stun,
++          chinaDirect=prefs.ChinaDirect,customDns=prefs.CustomDns,domainRules=prefs.DomainRules},records=records.Select(RecordView).ToArray(),
++            routes=savedRoutes.Select(r=>new{r.ProcessName,r.DisplayName,r.Target.Kind,r.Target.SubscriptionId,r.Target.NodeId}).ToArray() };
++    }
++    internal static int Begin(SubscriptionRecord[] subjects)
++    {
++        if(!Enabled)return 0;
++        if(Mode=="reopen")RejectRealCall("refresh in reopen");
++        var id=Interlocked.Increment(ref _operation);
++        Note("refresh-begin",new{id,subjects=subjects.Select(r=>r.Name).ToArray()});
++        return id;
++    }
++    internal static void Review(SubscriptionRecord before,SubscriptionRecord after)
++    {
++        if(!Enabled)return;
++        Note("review-phase",new{name=before.Name,before=before.Nodes.Count,after=after.Nodes.Count});
++        if(Mode=="review-persistence" && Operation==2)
++        {
++            Note("injected-local-review-http-shaped");
++            throw new HttpRequestException("synthetic-local-review-marker");
++        }
++    }
++    // QA evidence must not steal a model-acknowledged write from publication.
++    // Note itself increments traceFailures when I/O fails; allow real return
++    // to continue and let the external strict evidence checker fail the case.
++    internal static void NoteAfterCommit(SubscriptionRecord updated)
++    {
++        try{Note("real-vault-replacement-acknowledged",new { updated.Id,updated.Name });}
++        catch(Exception) { }
++    }
++    internal static IDisposable? AcquireActualVaultLock()
++    {
++        if(!Enabled || Mode!="review-persistence" || Operation!=3)return null;
++        _=Root;
++        var path=Path.Combine(AppPaths.DataRoot,"subscriptions.bin");
++        if((File.GetAttributes(path)&FileAttributes.ReparsePoint)!=0)throw new InvalidOperationException("Unexpected QA vault");
++        var stream=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.None);
++        try{Note("synthetic-vault-locked-before-real-replacement");return stream;}
++        catch{stream.Dispose();throw;}
++    }
++    internal static void WriteReceipt(string name,object value)
++    {
++        var path=Path.Combine(Root,name+".json");
++        var stage=path+".pending";
++        using(var stream=new FileStream(stage,FileMode.CreateNew,FileAccess.Write,FileShare.None))
++        using(var w=new StreamWriter(stream,Utf8))w.Write(JsonSerializer.Serialize(value));
++        File.Move(stage,path,overwrite:false);
++    }
++}
++
++public sealed partial class MainWindow
++{
++    private bool _typedQaRefreshInProgress;
++    private async Task TypedQaTagActualRowsAsync()
++    {
++        if(!TypedRefreshUiQa.Enabled)return;
++        AutomationProperties.SetAutomationId(RefreshRemoteButton,"TypedQaRefreshAll");
++        AutomationProperties.SetAutomationId(LibraryToolsButton,"TypedQaTools");
++        AutomationProperties.SetAutomationId(SubscriptionListView,"TypedQaList");
++        AutomationProperties.SetAutomationId(SubscriptionNodesList,"TypedQaNodes");
++        AutomationProperties.SetAutomationId(SubscriptionsPanel,"TypedQaSubscriptionsPanel");
++        AutomationProperties.SetAutomationId(ContentScroll,"TypedQaScroll");
++        AutomationProperties.SetAutomationId(CustomDnsBox,"TypedQaCustomDns");
++        AutomationProperties.SetAutomationId(DomainRulesBox,"TypedQaDomainInput");
++        AutomationProperties.SetAutomationId(AddSubscriptionButton,"TypedQaAdd");
++        AutomationProperties.SetAutomationId(ConnectButton,"TypedQaConnect");
++        AutomationProperties.SetAutomationId(SubscriptionComboBox,"TypedQaExitSubscription");
++        AutomationProperties.SetAutomationId(QuickNodes,"TypedQaQuickNodes");
++        AutomationProperties.SetAutomationId(RoutingSelector,"TypedQaRoutingMode");
++        AutomationProperties.SetAutomationId(RouteSaveButton,"TypedQaRouteSave");
++        AutomationProperties.SetAutomationId(ChooseExecutableButton,"TypedQaChooseExecutable");
++        AutomationProperties.SetAutomationId(DomainRuleSaveButton,"TypedQaDomainSave");
++        AutomationProperties.SetAutomationId(DnsSelector,"TypedQaDns");
++        AutomationProperties.SetAutomationId(Ipv6Toggle,"TypedQaIpv6");
++        AutomationProperties.SetAutomationId(StunToggle,"TypedQaStun");
++        AutomationProperties.SetAutomationId(TunToggle,"TypedQaTun");
++        AutomationProperties.SetAutomationId(ChinaDirectToggle,"TypedQaChinaDirect");
++        AutomationProperties.SetAutomationId(ChainToggle,"TypedQaChain");
++        AutomationProperties.SetAutomationId(ChainSubscription,"TypedQaChainSubscription");
++        AutomationProperties.SetAutomationId(ChainNode,"TypedQaChainNode");
++        AutomationProperties.SetAutomationId(ReceiveButton,"TypedQaReceive");
++        AutomationProperties.SetAutomationId(MessageText,"TypedQaMessage");
++        AutomationProperties.SetAutomationId(LibraryMenu.Items[0],"TypedQaRefreshSelected");
++        foreach(var record in _model.Subscriptions)
++        {
++            var tag=record.Name switch {TypedRefreshUiQa.BadName=>"bad",TypedRefreshUiQa.GoodName=>"good",TypedRefreshUiQa.LocalName=>"local",_=>throw new InvalidOperationException("Unexpected QA provider")};
++            var start=System.Diagnostics.Stopwatch.GetTimestamp();
++            while(SubscriptionListView.ContainerFromItem(record) is not ListViewItem)
++            {
++                if(System.Diagnostics.Stopwatch.GetElapsedTime(start)>TimeSpan.FromSeconds(5))throw new TimeoutException("Actual list row not realized");
++                SubscriptionListView.ScrollIntoView(record);
++                await Task.Delay(30,_lifetime.Token);
++            }
++            if(SubscriptionListView.ContainerFromItem(record) is ListViewItem row)
++                AutomationProperties.SetAutomationId(row,"TypedQa-"+tag);
++        }
++        if(SubscriptionComboBox.SelectedItem is SubscriptionRecord current && current.Name==TypedRefreshUiQa.GoodName &&
++           SubscriptionNodesList.ItemsSource is NodeRow[] nodes)
++        {
++            foreach(var node in nodes.Where(r=>r.Node.Name is "fixed-main" or "fixed-chain"))
++            {
++                var start=System.Diagnostics.Stopwatch.GetTimestamp();
++                while(SubscriptionNodesList.ContainerFromItem(node) is not ListViewItem)
++                {
++                    if(System.Diagnostics.Stopwatch.GetElapsedTime(start)>TimeSpan.FromSeconds(5))throw new TimeoutException("Actual node row not realized");
++                    SubscriptionNodesList.ScrollIntoView(node);
++                    await Task.Delay(30,_lifetime.Token);
++                }
++                if(SubscriptionNodesList.ContainerFromItem(node) is ListViewItem row)
++                    AutomationProperties.SetAutomationId(row,"TypedQa-node-"+node.Node.Name);
++            }
++        }
++    }
++    private object TypedQaView()
++    {
++        var loc=L.Language=="en"?"en":"zh";
++        var layout=RootGrid.ActualWidth<CompactLayoutThreshold?"compact":"wide";
++        if(loc!=Environment.GetEnvironmentVariable("WEAVE_QA_TYPED_LOCALE")||layout!=Environment.GetEnvironmentVariable("WEAVE_QA_TYPED_LAYOUT")||
++           RootGrid.ActualWidth<=0||RootGrid.ActualHeight<=0||RootGrid.ActualTheme!=ElementTheme.Dark)
++            throw new InvalidOperationException("Unexpected actual typed case locale/layout/theme");
++        return new { message=MessageText.Text,busy=_busy,usable=_model.LibraryViewUsable,requiresReopen=_model.LibraryRequiresReopen,
++            locale=loc,layout,clientWidthDip=RootGrid.ActualWidth,clientHeightDip=RootGrid.ActualHeight,compactThresholdDip=CompactLayoutThreshold,theme=RootGrid.ActualTheme.ToString(),
++            selected=(SubscriptionComboBox.SelectedItem as SubscriptionRecord)?.Id,
++            fixedNode=(NodeComboBox.SelectedItem as ProxyNode)?.Id,missingFixedNode=_missingFixedNodeId,
++            chainSubscription=(ChainSubscription.SelectedItem as SubscriptionRecord)?.Id,chainNode=(ChainNode.SelectedItem as ProxyNode)?.Id,
++            rows=_model.Subscriptions.Select(TypedRefreshUiQa.RecordView).ToArray(),
++            writeControls=new {subscriptionsEnabled=SubscriptionsPanel.IsEnabled,refreshAllEnabled=RefreshRemoteButton.IsEnabled,
++                libraryToolsEnabled=LibraryToolsButton.IsEnabled,refreshAllVisibility=RefreshRemoteButton.Visibility.ToString(),
++                libraryToolsVisibility=LibraryToolsButton.Visibility.ToString(),connectEnabled=ConnectButton.IsEnabled,
++                nodesEnabled=NodesPanel.IsEnabled,routeSaveEnabled=RouteSaveButton.IsEnabled,chainEnabled=ChainToggle.IsEnabled,
++                selectedListEnabled=SubscriptionListView.IsEnabled,addEnabled=AddSubscriptionButton.IsEnabled,exitSubscriptionEnabled=SubscriptionComboBox.IsEnabled,
++                nodeComboEnabled=NodeComboBox.IsEnabled,quickNodesEnabled=QuickNodes.IsEnabled,routingModeEnabled=RoutingSelector.IsEnabled,
++                chooseExecutableEnabled=ChooseExecutableButton.IsEnabled,domainSaveEnabled=DomainRuleSaveButton.IsEnabled,
++                dnsEnabled=DnsSelector.IsEnabled,ipv6Enabled=Ipv6Toggle.IsEnabled,stunEnabled=StunToggle.IsEnabled,tunEnabled=TunToggle.IsEnabled,
++                chinaDirectEnabled=ChinaDirectToggle.IsEnabled,chainSubscriptionEnabled=ChainSubscription.IsEnabled,chainNodeEnabled=ChainNode.IsEnabled,
++                receiveEnabled=ReceiveButton.IsEnabled,domainInputEnabled=DomainRulesBox.IsEnabled,customDnsEnabled=CustomDnsBox.IsEnabled,
++                importPanelEnabled=ImportPanel.IsEnabled,routesPanelEnabled=RoutesPanel.IsEnabled,confirmReceiveEnabled=ConfirmTransferButton.IsEnabled },
++            forbidden=TypedRefreshUiQa.Forbidden,traceFailures=TypedRefreshUiQa.TraceFailures,requests=TypedRefreshUiQa.Requests };
++    }
++    private async Task TypedQaReadyAsync()
++    {
++        if(!TypedRefreshUiQa.Enabled)return;
++        try
++        {
++            if(!_dataLoaded || _model.IsConnected)throw new InvalidOperationException("Typed QA initial state invalid");
++            NavigateTo("1");
++            SubscriptionNodesList.ContainerContentChanging += (_,args)=>
++            {
++                if(args.ItemContainer is ListViewItem container)
++                    AutomationProperties.SetAutomationId(container,!args.InRecycleQueue && args.Item is NodeRow row && (row.Node.Name is "fixed-main" or "fixed-chain")
++                        ? "TypedQa-node-"+row.Node.Name : "");
++            };
++            await TypedQaTagActualRowsAsync();
++            // Set prior report on actual view only, so the retire/failure paths
++            // can prove it no longer survives an attempt. No write on report.
++            if(TypedRefreshUiQa.Mode!="reopen")
++                foreach(var record in _model.Subscriptions)record.ReportRefresh(ProfileRefreshResult.Offline);
++            if(TypedRefreshUiQa.Mode=="observer")
++                _model.SubscriptionReplacing+=()=>{TypedRefreshUiQa.Note("injected-postcommit-observer");throw new HttpRequestException("synthetic-postcommit-observer-marker");};
++            if(TypedRefreshUiQa.Mode=="cancel")
++                _model.SubscriptionReplaced+=()=>
++                {
++                    if(TypedRefreshUiQa.Operation!=2)return;
++                    TypedRefreshUiQa.Note("actual-publication-during-post-ack-cancel");
++                    var op=_operationCancellation??throw new InvalidOperationException("No actual refresh token");
++                    op.Cancel();
++                    TypedRefreshUiQa.Note("post-ack-token-cancelled",new { callerTokenCancelled=op.IsCancellationRequested });
++                };
++            var readyStart=System.Diagnostics.Stopwatch.GetTimestamp();
++            while(RootGrid.ActualWidth<=0 || RootGrid.ActualHeight<=0 || RootGrid.ActualTheme!=ElementTheme.Dark ||
++             (RootGrid.ActualWidth<CompactLayoutThreshold)!=(Environment.GetEnvironmentVariable("WEAVE_QA_TYPED_LAYOUT")=="compact"))
++            {
++                if(System.Diagnostics.Stopwatch.GetElapsedTime(readyStart)>TimeSpan.FromSeconds(5))throw new TimeoutException("Native layout/theme did not settle");
++                await Task.Delay(30,_lifetime.Token);
++            }
++            var view=TypedQaView();
++            var durable=await Task.Run(TypedRefreshUiQa.Durable);
++            TypedRefreshUiQa.WriteReceipt("ready",new{view,durable,mode=TypedRefreshUiQa.Mode,frequency=System.Diagnostics.Stopwatch.Frequency});
++            if(TypedRefreshUiQa.Mode=="stale")
++            {
++                // Real request is held in the closed HTTP handler. Publish a newly
++                // reread same-ID object without writing or reloading system state.
++                await TypedRefreshUiQa.GoodHeld.Task.WaitAsync(TimeSpan.FromSeconds(45),_lifetime.Token);
++                _model.ReplaceTypedQaSameIdentityFromVault(TypedRefreshUiQa.GoodName);
++                TypedRefreshUiQa.ReleaseGood.TrySetResult();
++            }
++        }
++        catch(Exception error)
++        {
++            TypedRefreshUiQa.WriteReceipt("case-failed",new{kind=error.GetType().Name,message=error.Message});
++        }
++    }
++
++    private async Task TypedQaCaptureOperationAsync(int operation)
++    {
++        if(!TypedRefreshUiQa.Enabled || operation==0)return;
++        try
++        {
++            if(_model.LibraryViewUsable)await TypedQaTagActualRowsAsync();
++            var view=TypedQaView();
++            var durable=await Task.Run(TypedRefreshUiQa.Durable);
++            TypedRefreshUiQa.WriteReceipt("operation-"+operation,new{operation,view,durable,mode=TypedRefreshUiQa.Mode});
++        }
++        catch(Exception error)
++        {
++            TypedRefreshUiQa.WriteReceipt("operation-failed-"+operation,new{operation,kind=error.GetType().Name,message=error.Message});
++        }
++        // Ordinary selected/all and user-visible review remain real UIA action
++        // requirements for external driver. This receipt alone is NOT a native PASS.
++    }
++}
+--- a/windows/src/Weave.Windows/WeaveAppModel.cs
++++ b/windows/src/Weave.Windows/WeaveAppModel.cs
+@@ -34,7 +34,8 @@
+ 
+     public WeaveAppModel()
+     {
+-        _importer = new SubscriptionImporter(resolveHost: (host, token) =>
++        TypedRefreshUiQa.Validate();
++        _importer = TypedRefreshUiQa.Enabled ? TypedRefreshUiQa.Importer() : new SubscriptionImporter(resolveHost: (host, token) =>
+         {
+             var broker = _broker;
+             if (broker is not null) return broker.ResolveHostAsync(host, token);
+@@ -50,6 +51,7 @@
+         _routeStore = new AppRouteStore(
+             Path.Combine(_dataDirectory, "app-routes.bin"),
+             new WindowsDpapiProtector());
++        if(TypedRefreshUiQa.Enabled) TypedRefreshUiQa.Seed(_vault,_routeStore,_importer);
+         _routeEdits = new DurableRouteEdits(AppRoutes, async snapshot =>
+         {
+             try { await Task.Run(() => _routeStore.Save(snapshot)); }
+@@ -108,8 +110,11 @@
+     {
+         var loaded = await Task.Run(() =>
+         {
+-            _systemProxy.Recover();
+-            var retained = RuntimeSession.Recover(Path.Combine(_dataDirectory, "runtime-sessions")).Retained > 0;
++            if(TypedRefreshUiQa.Enabled) TypedRefreshUiQa.ValidateBeforeDataLoad();
++            if(!TypedRefreshUiQa.Enabled) _systemProxy.Recover();
++            else TypedRefreshUiQa.Note("initial-system-proxy-recover-skipped");
++            var retained = !TypedRefreshUiQa.Enabled && RuntimeSession.Recover(Path.Combine(_dataDirectory,"runtime-sessions")).Retained > 0;
++            if(TypedRefreshUiQa.Enabled) TypedRefreshUiQa.Note("runtime-recovery-skipped");
+             return (Retained: retained, Subscriptions: _vault.List(), Routes: _routeStore.Load(), Preferences: ReadPreferences());
+         }, token);
+         token.ThrowIfCancellationRequested();
+@@ -306,7 +311,12 @@
+         var publication = await ProfileEditPhases.RunAsync(ProfileEditPhase.Persistence,
+             () => _libraryPublication.CommitAndPublishAsync<SubscriptionRecord>(async () =>
+             {
+-                await Task.Run(() => _vault.ReplaceReviewed(existing, updated), token);
++                await Task.Run(() =>
++                {
++                    using var qaLock=TypedRefreshUiQa.AcquireActualVaultLock();
++                    _vault.ReplaceReviewed(existing,updated);
++                },token);
++                if(TypedRefreshUiQa.Enabled) TypedRefreshUiQa.NoteAfterCommit(updated);
+                 return new[] { updated };
+             }, ReplaceInCollection), token);
+         if (publication.Presentation != ArchivePresentation.Published)
+@@ -349,6 +359,7 @@
+ 
+     public async Task ConnectAsync(string subscriptionId, string? nodeId, CancellationToken cancellationToken)
+     {
++        if(TypedRefreshUiQa.Enabled) TypedRefreshUiQa.RejectRealCall("ConnectAsync");
+         RequireLibraryReady();
+         await _connectionGate.WaitAsync(cancellationToken);
+         try
+@@ -477,7 +488,7 @@
+             _previewConnected = false;
+             Interlocked.Increment(ref _networkRevision);
+             Exception? recoveryError = null;
+-            try { _systemProxy.Recover(); } catch (Exception error) { recoveryError = error; }
++            try { if(!TypedRefreshUiQa.Enabled) _systemProxy.Recover(); else TypedRefreshUiQa.Note("disconnect-system-proxy-recover-skipped"); } catch (Exception error) { recoveryError = error; }
+             Health = ConnectionHealthState.Unchecked;
+             try
+             {
+@@ -558,6 +569,7 @@
+ 
+     public async Task RecheckAsync(CancellationToken token)
+     {
++        if(TypedRefreshUiQa.Enabled) TypedRefreshUiQa.RejectRealCall("RecheckAsync");
+         await _connectionGate.WaitAsync(token);
+         try
+         {
+@@ -581,6 +593,7 @@
+         await DisconnectAsync().ConfigureAwait(false);
+         await _routeEdits.DrainAsync().ConfigureAwait(false);
+         _importer.Dispose();
++        if(TypedRefreshUiQa.Enabled) TypedRefreshUiQa.DisposeHttp();
+     }
+ 
+     private async Task CleanupRuntimeAsync()
+@@ -617,6 +630,19 @@
+ 
+     // Raised synchronously around existing-record publication on the UI thread,
+     // after the durable write. The view can restore identities before returning.
++    internal void ReplaceTypedQaSameIdentityFromVault(string name)
++    {
++        if(!TypedRefreshUiQa.Enabled || TypedRefreshUiQa.Mode!="stale")throw new InvalidOperationException("Unauthorized QA reference replacement");
++        RequireLibraryReady();
++        var old=Subscriptions.Single(r=>r.Name==name);
++        TypedRefreshUiQa.ValidateCurrentFiles();
++        var same=_vault.List().Single(r=>r.Id==old.Id);
++        if(ReferenceEquals(old,same) || !ProfileRefresh.SameContents(old,same))throw new InvalidOperationException("Same-ID stale fixture mismatch");
++        ReplaceInCollection(same);
++        if(!IsCurrentProfileReference(same) || IsCurrentProfileReference(old))throw new InvalidOperationException("Stale fixture failed");
++        TypedRefreshUiQa.Note("actual-reference-superseded-by-fresh-vault-reread",new { same.Id,same.Name,oldCurrent=false,newCurrent=true });
++    }
++
+     internal event Action? SubscriptionReplacing;
+     internal event Action? SubscriptionReplaced;
+ 

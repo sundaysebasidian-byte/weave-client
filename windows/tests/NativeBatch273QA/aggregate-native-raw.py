@@ -1,0 +1,727 @@
+"""Strict offline verifier for exact PR273 synthetic native QA raw evidence.
+Source prep only; no generated fixture can be confused with actual runner output.
+All reads/writes explicit UTF-8, no raw profile/ciphertext is an evidence member.
+"""
+from __future__ import annotations
+import argparse, hashlib, json, pathlib, struct, xml.etree.ElementTree as ET
+from collections import Counter
+
+MAX_JSON=2*1024*1024
+MAX_PNG=16*1024*1024
+MIB=1024*1024
+MAX_I64=(1<<63)-1
+PARENT="9f73d7a94516d6adcc727b60dc7aac6ba3f3fc15"
+TREE="acf6a023f9f0841f88b1e3bf2e6ba892e57cd73e"
+TRAFFIC={
+ "traffic-full-en-wide":("en","wide","full"),
+ "traffic-full-zh-compact":("zh","compact","full"),
+ "traffic-localization-en-compact":("en","compact","localization"),
+ "traffic-localization-zh-wide":("zh","wide","localization"),
+}
+TYPED={
+ "typed-selected-all":("selected-all","en",2),
+ "typed-review-persistence":("review-persistence","zh",3),
+ "typed-stale":("stale","en",1),
+ "typed-cancel":("cancel","zh",2),
+ "typed-observer":("observer","en",1),
+ "typed-reopen-selected-all":("reopen","en",0),
+ "typed-reopen-cancel":("reopen","zh",0),
+ "typed-reopen-observer":("reopen","en",0),
+}
+STAGES=[
+ ("01-unknown",None,"—",""),("01b-rate-only-unknown",None,"—",""),("02-zero",0,"0","KB"),
+ ("03-measured",3*MIB,"3.0","MB"),("04-visible-resume",4*MIB,"4.0","MB"),
+ ("05a-missing-after-known",None,"—",""),("05-invalid-frame",None,"—",""),
+ ("06a-rising-sum-regression",None,"—",""),("06-regression-latches",None,"—",""),
+ ("07-generation-resume",9*MIB,"9.0","MB"),("08-saturation",MAX_I64,"8589934592.00","GB"),
+]
+LOC_STAGES=STAGES[:3]+[("02b-localization-known",3*MIB,"3.0","MB")]
+LABELS={
+ "en":("Core total","Latest cumulative bytes reported by this connection’s core (includes direct traffic). Not whole-PC usage. — means no reliable cumulative total."),
+ "zh":("内核累计","当前连接内核最近报告的累计流量（含直连）；不代表整台电脑用量。无法确认累计数据时显示“—”。"),
+}
+def must(x,msg):
+ if not x: raise ValueError(msg)
+def int_is(x): return type(x) is int
+def flag(x): return type(x) is bool
+def yes(x): return x is True
+def no(x): return x is False
+def obj_no_dupes(items):
+ d={}
+ for k,v in items:
+  must(k not in d,"duplicate JSON key: "+k);d[k]=v
+ return d
+def parse(raw):
+ return json.loads(raw.decode("utf-8"),object_pairs_hook=obj_no_dupes,parse_constant=lambda s: (_ for _ in ()).throw(ValueError("non-finite JSON "+s)))
+def safe_file(root,name,max_size=MAX_JSON):
+ q=root/name
+ must(not q.is_symlink() and q.is_file(),"missing/unsafe "+str(q))
+ # root is the artifact directory; every path below it must be regular.
+ must(q.resolve().is_relative_to(root.resolve()),"file escapes raw root")
+ must(all(not p.is_symlink() for p in [q,*q.parents] if p==root or root in p.parents),"reparse-equivalent path")
+ size=q.stat().st_size;must(0<size<=max_size,"empty/oversized "+str(q));b=q.read_bytes();must(len(b)==size,"raw file changed while bounded reading "+str(q));return b
+def read(root,n,max_size=MAX_JSON):return parse(safe_file(root,n,max_size))
+def digest(b):return hashlib.sha256(b).hexdigest()
+def png(root,n,sha,w,h):
+ b=safe_file(root,n,MAX_PNG);must(digest(b)==sha,"PNG SHA mismatch "+n)
+ must(b[:8]==b"\x89PNG\r\n\x1a\n" and b[12:16]==b"IHDR" and struct.unpack(">II",b[16:24])==(w,h),"PNG dimensions "+n)
+def eq(x,y,msg):must(type(x)==type(y) and x==y,msg)
+def trace(root,n):
+ lines=safe_file(root,n).splitlines();a=[parse(x) for x in lines if x.strip()]
+ must(a and all(int_is(x.get("tick")) for x in a) and all(a[i]["tick"]<=a[i+1]["tick"] for i in range(len(a)-1)),"actual monotonic trace ticks")
+ return a
+def jobproof(app,driver):
+ for k in ("started","startAttempted","drained","cleanupCompleted","normalClose","bodyCompleted"):must(yes(app[k]),"actual app "+k)
+ for k in ("cleanupKillRequested","cleanupKillFailed","unsafeContinuation"):must(no(app[k]),"unsafe app "+k)
+ must(int_is(app["actualExitCode"]) and app["actualExitCode"]==0 and app["primaryFailure"] is None and app["finalizationErrors"]==[],"app final red")
+ for k in ("started","driverDrained","stdoutComplete","stderrComplete"):must(yes(driver[k]),"driver "+k)
+ for k in ("timedOut","treeKillRequested"):must(no(driver[k]),"driver "+k)
+ must(int_is(driver["actualExitCode"]) and driver["actualExitCode"]==0,"driver nonzero/noninteger")
+ j=app["job"]; a=app["ownedProcessId"];d=driver["ownedProcessId"]
+ must(int_is(a) and int_is(d) and a>0 and d>0 and a!=d and int_is(j["driverPid"]) and j["driverPid"]==d,"owned distinct PID")
+ for k in ("attempted","handleCreated","driverAssigned","driverMemberVerified","initialVerified","appMember","launchVerified","drainVerified","handleClosed"):must(yes(j[k]),"owned job "+k)
+ must(no(j["prelaunchUnavailable"]) and no(j["prelaunchCleanupVerified"]) and j["prelaunchReason"] is None and j["prelaunchFailureCode"] is None and
+  no(j["prelaunchHadHandle"]) and no(j["prelaunchMemberKnownFalse"]) and no(j["prelaunchHandleClosed"]) and
+  j["launchMethod"]=="direct-associated" and j["error"]=="none","no fallback/uncertain job")
+ for name,pids,total in (("initial",[d],1),("launch",[a,d],2),("final",[d],None)):
+  s=j[name];must(int_is(s["limitFlags"]) and s["limitFlags"]==0 and int_is(s["activeProcesses"]) and s["activeProcesses"]==len(pids) and
+    type(s["processIds"]) is list and all(int_is(pid) for pid in s["processIds"]) and sorted(s["processIds"])==sorted(pids),"exact "+name+" integer job member set")
+  must(int_is(s["totalProcesses"]) and (s["totalProcesses"]==total if total is not None else s["totalProcesses"]>=2),"actual "+name+" process count")
+ return a
+def check_peer(peer,expected,pid,window):
+ must(peer and peer["pid"]==pid and peer["name"]==expected and no(peer["offscreen"]) and peer["runtimeId"],"actual visible owned peer")
+ x,y,w,h=(peer[k] for k in ("left","top","width","height"))
+ must(w>0 and h>0,"actual nonempty peer bounds")
+ # Driver separately checks desktop-absolute left/top against HWND.
+ must(w<=window[0] and h<=window[1],"peer exceeds owned window")
+def totals(frame):
+ t=frame.get("Totals")
+ if t is None:return None
+ a,b=t["Download"],t["Upload"]
+ must(int_is(a) and int_is(b),"counter pair numeric")
+ return a,b
+class Evidence:
+ def __init__(self):self.endpoint=None;self.prev=None;self.latched=False;self.shown=None
+ def apply(self,e,pair,valid):
+  if e!=self.endpoint:self.endpoint=e;self.prev=None;self.latched=False;self.shown=None
+  if not valid or pair is None or min(pair)<0 or self.latched:
+   self.shown=None;return None
+  if self.prev is not None and (pair[0]<self.prev[0] or pair[1]<self.prev[1]):
+   self.latched=True;self.shown=None;return None
+  self.prev=pair;self.shown=min(MAX_I64,sum(pair));return self.shown
+def traffic_trace(a,receipt,mode,captures=None):
+ # Exact closed fixture deliveries, independent of reported self-count.
+ zero=(0,0,(0,0));unknown=(9*MIB,7*MIB,None);known=(1,1,(MIB,2*MIB))
+ short=[unknown,zero,known]
+ full=[unknown,zero,zero,zero,zero,known,(1,1,(2*MIB,2*MIB)),unknown,(-1,-1,(3*MIB,3*MIB)),
+       (1,1,(3*MIB,3*MIB)),(1,1,(MIB,8*MIB)),(1,1,(10*MIB,10*MIB)),(1,1,(5*MIB,5*MIB)),
+       (1,1,(0,0)),(1,1,(2*MIB,2*MIB)),(1,1,(4*MIB,5*MIB)),(1,1,(MAX_I64,1))]
+ wanted=full if mode=="full" else short
+ starts={};returned={};cancelled={};holds={};dispatch={};running=set();ended=set();all_gens=set()
+ model=Evidence();regression=[];last_ticks=-1;skip_init=skip_close=0
+ for idx,event in enumerate(a):
+  kind=event["kind"];v=event["value"]
+  if kind=="sampler-started":
+   g=v["generation"];must(int_is(g) and g not in all_gens and (not all_gens or g>max(all_gens)),"duplicate/non-increasing actual sampler");all_gens.add(g);running.add(g)
+  elif kind=="sampler-ended":
+   g=v["generation"];must(g in running,"unknown sampler drain");running.remove(g);ended.add(g)
+  elif kind=="read-start":
+   r=v["id"];must(int_is(r) and r not in starts and v["generation"] in running,"duplicate/unknown actual read");starts[r]=(idx,v)
+  elif kind in ("read-returned","read-cancelled"):
+   r=v["id"];must(r in starts and r not in returned and r not in cancelled,"unknown/duplicate read completion")
+   for k in ("generation","endpoint"):must(v[k]==starts[r][1][k],"changed actual read identity")
+   if kind=="read-cancelled":must(yes(v["callerTokenCancelled"]),"actual supplied token not canceled");cancelled[r]=(idx,v)
+   else:returned[r]=(idx,v)
+  elif kind in ("updated-held-after-real-event","updated-dispatched"):
+   r=v["requestId"];must(r in returned and returned[r][0]<idx,"Updated without actual returned frame")
+   rv=returned[r][1]
+   for k in ("generation","endpoint","Down","Up","Totals"):must(v[k]==rv[k],"actual callback frame/identity drift")
+   if kind=="updated-held-after-real-event":
+    must(r not in holds and r not in dispatch and yes(v["currentEndpoint"]) and v["currentGeneration"]==v["generation"],"held callback not actual current")
+    holds[r]=(idx,v);continue
+   must(r not in dispatch,"duplicate actual dispatch")
+   must(flag(v["passed"]) and flag(v["preSessionMatches"]) and flag(v["preModelMatches"]),"actual guard flags not booleans")
+   expected=v["preGeneration"]==v["generation"] and yes(v["preSessionMatches"]) and yes(v["preModelMatches"])
+   must(v["passed"]==expected,"actual guard disagrees with captured pre-ApplySample ref/generation")
+   dispatch[r]=(idx,v)
+   if expected:
+    result=model.apply(v["endpoint"],totals(v),v["Down"]>=0 and v["Up"]>=0)
+    must(v["shownTotal"]==result,"actual cumulative evidence disagrees with independent pair/latch model")
+    if totals(v) in ((MIB,8*MIB),(10*MIB,10*MIB)):regression.append((totals(v),result))
+   else:
+    must(r in holds,"rejected callback not actually held")
+    if v["preGeneration"]==v["generation"]:must(no(v["preSessionMatches"]) and no(v["preModelMatches"]) and v["shownTotal"] is None,"endpoint stale guard")
+    else:must(yes(v["preSessionMatches"]) and yes(v["preModelMatches"]) and v["shownTotal"]==0,"generation stale guard")
+  elif kind=="forbidden-real-call":raise ValueError("actual forbidden traffic call")
+  elif kind=="initial-system-proxy-recover-skipped":skip_init+=1
+  elif kind=="disconnect-system-proxy-recover-skipped":skip_close+=1
+  elif kind=="ambient-network-check-suppressed":pass
+  else:raise ValueError("unknown traffic trace event "+kind)
+ must(skip_init==skip_close==1,"actual synthetic proxy recovery suppression")
+ must(not running and ended==all_gens and set(starts)==set(returned)|set(cancelled),"actual worker/read drain")
+ must(set(returned)==set(dispatch) and set(holds)<=set(dispatch) and not (set(cancelled)&set(dispatch)),"returned/cancelled/held callback mismatch")
+ delivered=sorted(returned,key=lambda r:returned[r][0])
+ eq([(returned[r][1]["Down"],returned[r][1]["Up"],totals(returned[r][1])) for r in delivered],wanted,"actual exact closed fixture returned frames")
+ must(all(starts[r][0]<returned[r][0] for r in delivered),"actual frame completion precedes start")
+ must(all(starts[r][0]<cancelled[r][0] for r in cancelled),"actual canceled completion precedes start")
+ eq([r for r in delivered if r in holds],([delivered[12],delivered[14]] if mode=="full" else []),"exact actual two held callback frames")
+ eq([r for r in delivered if no(dispatch[r][1]["passed"])],([delivered[12],delivered[14]] if mode=="full" else []),"exact rejected callback frames")
+ eps=[returned[r][1]["endpoint"] for r in delivered]
+ if mode=="full":
+  must(len(set(eps))==3 and len(set(eps[:13]))==1 and len(set(eps[13:16]))==1 and eps[16] not in eps[:16] and eps[13] not in eps[:13],"exact three actual endpoint reference groups")
+  # App receipt asserts 9.5s interval, page/no-poll guards and real minimize.
+  # Raw trace lacks Stopwatch frequency; do not independently convert ticks.
+ else:must(len(set(eps))==1,"exact localization endpoint")
+ if captures is not None:
+  indexes=[0,1,2,6,7,8,9,11,12,16,17] if mode=="full" else [0,1,2,3]
+  must(len(captures)==len(indexes),"actual capture request coverage")
+  prev=-1
+  for cap,n in zip(captures,indexes):
+   requested=cap["requested"];gen=cap["generation"]
+   must(int_is(requested) and int_is(gen) and prev<=requested<=len(starts) and gen in all_gens,"actual captured request/generation state")
+   if n:
+    r=delivered[n-1];d=dispatch[r][1]
+    must(yes(d["passed"]) and requested>=r and gen==d["postGeneration"] and cap["total"]==d["shownTotal"],"actual capture matches delivered and accepted frame")
+    if n<len(delivered):must(requested<=delivered[n],"capture cannot follow a later delivered fixture request")
+   else:must(requested<=delivered[0] and gen==starts[delivered[0]][1]["generation"],"initial unknown capture")
+   prev=requested
+ must(set(starts)==set(range(1,len(starts)+1)),"noncontiguous actual request IDs")
+ accepted=sum(yes(v[1]["passed"]) for v in dispatch.values()); rejected=len(dispatch)-accepted
+ for k,x in {"requested":len(starts),"dispatched":len(dispatch),"accepted":accepted,"rejected":rejected}.items():eq(receipt[k],x,"actual final "+k)
+ must(receipt["forbiddenRealCalls"]==receipt["traceFailures"]==0 and yes(receipt["samplersDrained"]) and yes(receipt["disconnectCleared"]),"actual final traffic drain")
+ if mode=="full":
+  must(accepted==15 and rejected==2 and len(holds)==2 and regression==[((MIB,8*MIB),None),((10*MIB,10*MIB),None)],"two actual stale controls and both regression observations")
+  stale_gen=[v for _,v in dispatch.values() if no(v["passed"]) and v["preGeneration"]!=v["generation"]]
+  must(len(stale_gen)==1 and any(c[1]["generation"]==stale_gen[0]["generation"] for c in cancelled.values()),"actual pending read cancelled in held old generation")
+  must(receipt["intervalMs"]>=9500 and yes(receipt["staleEndpointRejected"]) and yes(receipt["staleGenerationRejected"]),"actual adaptive/race controls")
+ else:must(accepted==3 and rejected==0 and not holds,"short locale exact accepted count/no stale controls")
+ return {"requests":len(starts),"accepted":accepted,"rejected":rejected,"canceledReads":len(cancelled)}
+def check_traffic(root,case,pid,loc,layout,mode):
+ r=read(root,"app-case-complete.json");must(r["result"]=="PASS" and r["mode"]==mode and yes(r["synthetic"]),"app case completion")
+ stages=STAGES if mode=="full" else LOC_STAGES
+ eq(r["captures"],len(stages),"capture count")
+ must(not (root/"app-case-failed.json").exists(),"traffic failure raw present")
+ captures=[]
+ for name,total,value,unit in stages:
+  raw=read(root,"app-capture-"+name+".json");u=read(root,name+".uia.json")
+  eq(u["app"],raw,"actual screenshot receipt checkpoint");captures.append(raw)
+  for k,v in {"name":name,"lang":loc,"layout":layout,"total":total,"value":value,"unit":unit,"label":LABELS[loc][0],"tooltip":LABELS[loc][1]}.items():eq(raw[k],v,"actual App field "+name+" "+k)
+  must(raw["compactThresholdDip"]==720 and raw["clientWidthDip"]>0 and raw["clientHeightDip"]>0 and (raw["clientWidthDip"]<720)==(layout=="compact"),"actual layout DIP")
+  for k,v in {"stage":name,"locale":loc,"layout":layout,"mode":mode}.items():eq(u[k],v,"external UIA stage "+k)
+  window=(u["windowWidth"],u["windowHeight"]);must(u["ownedHwnd"]>0 and min(window)>300,"owned actual frame")
+  check_peer(u["label"],LABELS[loc][0],pid,window);check_peer(u["value"],value,pid,window)
+  must(u["label"]["runtimeId"]!=u["value"]["runtimeId"],"distinct label/value")
+  if unit:check_peer(u["unit"],unit,pid,window);must(u["unit"]["runtimeId"]!=u["value"]["runtimeId"],"distinct unit")
+  else:must(u["unit"] is None or u["unit"]["name"]=="","unknown unit not blank")
+  if name in ("01b-rate-only-unknown","05a-missing-after-known"):
+   for k,v in {"lastDown":9*MIB,"lastUp":7*MIB,"downloadValue":"9.0","downloadUnit":"MB/s","uploadValue":"7.0","uploadUnit":"MB/s"}.items():eq(raw[k],v,"actual rates "+k)
+   peers=u["ratePeers"];must(len(peers)==4 and len({p["runtimeId"] for p in peers})==4,"distinct actual rate peers")
+   want={"TrafficQaDownValue":"9.0","TrafficQaDownUnit":"MB/s","TrafficQaUpValue":"7.0","TrafficQaUpUnit":"MB/s"}
+   must(set(p["id"] for p in peers)==set(want),"actual rate peer identities")
+   for p in peers:check_peer(p,want[p["id"]],pid,window)
+  else:must(u["ratePeers"]==[],"unexpected extra rate peers")
+  png(root,name+".png",u["screenshotSha256"],*window)
+ actual={p.name for p in root.glob("app-capture-*.json")}
+ must(actual=={"app-capture-"+s[0]+".json" for s in stages},"unexpected/missing actual captures")
+ return traffic_trace(trace(root,"traffic-native-trace.jsonl"),r,mode,captures)
+
+FILES=("subscriptions.bin","app-routes.bin","preferences.bin")
+def records(proof,area):
+ a=proof[area]["records" if area=="durable" else "rows"]
+ must(len(a)==3 and {r["Name"] for r in a}=={"QA Bad","QA Good","QA Local"},"exact synthetic record set")
+ must(all(isinstance(r["Id"],str) and r["Id"] for r in a) and len({r["Id"] for r in a})==3,"exact distinct synthetic subscription IDs")
+ by={r["Name"]:r for r in a};ids=[]
+ for name in by:
+  r=by[name];nodes=r["nodes"];names=[n["Name"] for n in nodes]
+  if name=="QA Good":must(names in (["fixed-main","fixed-chain"],["fixed-main","fixed-chain","extra-node"]),"exact Good synthetic nodes")
+  elif name=="QA Bad":eq(names,["bad-base"],"exact Bad synthetic nodes")
+  else:eq(names,["local-base"],"exact Local synthetic nodes")
+  must(all(isinstance(n["Id"],str) and n["Id"] for n in nodes),"exact nonblank synthetic node IDs")
+  ids.extend(n["Id"] for n in nodes)
+ must(len(ids)==len(set(ids)),"distinct fixture node IDs")
+ return by
+def identity(r):return (r["Id"],[(n["Id"],n["Name"]) for n in r["nodes"]])
+def durable_identity(r):return (*identity(r),r["providerSha256"],r["payloadSha256"],r["updatedUtc"])
+def typed_layout(v,loc,case):
+ expected_layout="compact" if case in ("typed-review-persistence","typed-cancel","typed-reopen-cancel") else "wide"
+ must(v["locale"]==loc and v["layout"]==expected_layout and v["theme"]=="Dark" and v["clientWidthDip"]>0 and v["clientHeightDip"]>0 and v["compactThresholdDip"]==720 and (v["clientWidthDip"]<720)==(expected_layout=="compact"),"actual typed native DIP locale/theme")
+def pref_semantics(proof):
+ p=proof["durable"]["preferences"];good=records(proof,"durable")["QA Good"]
+ eq(proof["durable"]["routes"],[{"ProcessName":"fixture.exe","DisplayName":"Fixture","Kind":1,"SubscriptionId":good["Id"],"NodeId":good["nodes"][0]["Id"]}],"actual exact synthetic fixed process route")
+ for k,v in {"subscriptionId":good["Id"],"nodeId":good["nodes"][0]["Id"],"chainSubscriptionId":good["Id"],"chainNodeId":good["nodes"][1]["Id"],
+  "chain":True,"mode":0,"tun":False,"dns":0,"ipv6":False,"stun":False,"chinaDirect":True,"customDns":"","domainRules":""}.items():eq(p[k],v,"decoded synthetic preference "+k)
+ return p
+def hashmap(stage):
+ h=stage["durable"]["hashes"];must(set(h)==set(FILES) and all(isinstance(v,str) and len(v)==64 and all(c in "0123456789abcdef" for c in v) for v in h.values()),"actual DPAPI three hash fields");return h
+def compare_typed_stage(before,after,vault_changed):
+ a,b=hashmap(before),hashmap(after)
+ must((a["subscriptions.bin"]!=b["subscriptions.bin"])==vault_changed and a["app-routes.bin"]==b["app-routes.bin"] and a["preferences.bin"]==b["preferences.bin"],"actual vault/routes/preferences durability")
+ old,new=records(before,"durable"),records(after,"durable")
+ for name in ("QA Bad","QA Local"):eq(durable_identity(old[name]),durable_identity(new[name]),"unrelated actual record changed")
+ if vault_changed:
+  x,y=old["QA Good"],new["QA Good"];must(x["Id"]==y["Id"] and len(x["nodes"])==2 and len(y["nodes"])==3 and set(identity(x)[1])<=set(identity(y)[1]) and y["providerSha256"]!=x["providerSha256"] and y["payloadSha256"]!=x["payloadSha256"] and any(n["Name"]=="extra-node" for n in y["nodes"]),"actual durable stable node identity and changed provider")
+ else:eq(durable_identity(old["QA Good"]),durable_identity(new["QA Good"]),"unchanged actual Good record")
+ eq(pref_semantics(before),pref_semantics(after),"unchanged decoded unrelated synthetic preferences")
+def typed_expected(loc,mode):
+ en=loc=="en"
+ def summ(u,n,s,f):return f"Updated {u} · Unchanged {n} · Skipped {s} · Failed {f}" if en else f"已更新 {u} · 无变化 {n} · 跳过 {s} · 失败 {f}"
+ def cancel(saved):return f"Subscription refresh was cancelled. {saved} saves were confirmed; refreshes without a result were not counted as failures." if en else f"订阅刷新已取消。已确认保存 {saved} 份；未获得结果的刷新未记为失败。"
+ if mode=="selected-all":return [(summ(0,0,0,1),1,False),(summ(1,0,0,1),3,True)]
+ if mode=="review-persistence":return [(summ(0,0,1,0),1,False),
+ ("The subscription update review could not be completed. Saving has not started." if en else "订阅更新预览未能完成，尚未开始保存。",2,False),
+ ("Could not confirm that the local subscription save completed. Reopen Weave and verify it before continuing; do not retry blindly." if en else "无法确认本地订阅保存阶段完成。请重新打开 Weave 核对后再继续，不要直接重试。",3,False)]
+ if mode=="stale":return [("The subscription changed during review. Load it again." if en else "订阅在预览期间已变化，请重新读取",1,False)]
+ if mode=="cancel":return [(cancel(0),1,False),(cancel(1),2,True)]
+ if mode=="observer":return [("The subscription library did not fully refresh. The subscriptions were saved. Exit Weave and reopen it. Connecting and changes to subscriptions, routing, and connection preferences are paused until then. You can still disconnect an active session." if en else "订阅列表未完整刷新。已保存的数据仍在；请退出并重新打开 Weave。重新打开前不能连接或修改订阅、分流和连接偏好，已连接的会话仍可断开。",1,True)]
+ return []
+def typed_trace(a,mode,stages,root,pid,ready):
+ events=Counter(x["kind"] for x in a)
+ allowed={"forbidden-real-call","initial-system-proxy-recover-skipped","disconnect-system-proxy-recover-skipped","runtime-recovery-skipped",
+          "closed-http-handler","fresh-synthetic-seed","ambient-network-check-suppressed","request-start","request-returned","request-caller-cancelled",
+          "refresh-begin","actual-row-report-retired","review-phase","actual-review-decision","real-vault-replacement-acknowledged",
+          "actual-row-report","injected-local-review-http-shaped","synthetic-vault-locked-before-real-replacement",
+          "actual-reference-superseded-by-fresh-vault-reread","actual-refresh-outer-cancel","actual-publication-during-post-ack-cancel",
+          "post-ack-token-cancelled","injected-postcommit-observer"}
+ must(set(events)<=allowed and events["forbidden-real-call"]==0,"unknown/forbidden actual typed call")
+ must(events["fresh-synthetic-seed"]==(0 if mode=="reopen" else 1),"actual fresh/reopen seed distinction")
+ if mode!="reopen":
+  eq(next(x["value"] for x in a if x["kind"]=="fresh-synthetic-seed"),{"profiles":3,"nodes":4,"routes":1,"preferences":True},"exact actual fixture seed")
+ must(events["initial-system-proxy-recover-skipped"]==1 and events["disconnect-system-proxy-recover-skipped"]==1 and events["runtime-recovery-skipped"]==1 and events["closed-http-handler"]==1,"actual typed safe lifecycle")
+ starts=[x for x in a if x["kind"]=="request-start"];ends=[x for x in a if x["kind"] in ("request-returned","request-caller-cancelled")]
+ must([x["value"]["id"] for x in starts]==list(range(1,len(starts)+1)) and len(ends)==len(starts),"actual closed HTTP request coverage")
+ must({(x["operation"],x["value"]["id"],x["value"]["tag"]) for x in starts}=={(x["operation"],x["value"]["id"],x["value"]["tag"]) for x in ends},"actual request result identity")
+ must(all(x["value"]["tag"] in ("bad","good") for x in starts),"unexpected actual synthetic remote path")
+ ops=[x for x in a if x["kind"]=="refresh-begin"]
+ eq([x["operation"] for x in ops],list(range(1,len(stages)+1)),"actual refresh operations")
+ wanted={
+ "selected-all":[["QA Bad"],["QA Bad","QA Good"]],
+ "review-persistence":[["QA Good"]]*3,"stale":[["QA Good"]],"cancel":[["QA Good"]]*2,"observer":[["QA Good"]],"reopen":[]
+ }[mode]
+ eq([x["value"]["subjects"] for x in ops],wanted,"actual selected/all scope")
+ retired=[(i,x["operation"],x["value"]["Name"]) for i,x in enumerate(a) if x["kind"]=="actual-row-report-retired"]
+ eq([(op,name) for _,op,name in retired],[(i+1,name) for i,names in enumerate(wanted) for name in names],"actual prior row retirement")
+ for i,x in enumerate(a):
+  if x["kind"]=="request-start":
+   wantedName="QA Bad" if x["value"]["tag"]=="bad" else "QA Good"
+   must(any(k<i and op==x["operation"] and name==wantedName for k,op,name in retired),"retirement before actual request")
+  if x["kind"]=="request-returned":must(x["value"]["bytes"]==(2 if x["value"]["tag"]=="bad" else 205),"exact actual closed synthetic response bytes")
+  if x["kind"]=="request-start":
+   op=x["operation"];must(any(y["kind"]=="refresh-begin" and y["operation"]==op for y in a[:i]),"actual request before operation")
+   end=[k for k,y in enumerate(a) if y["kind"] in ("request-returned","request-caller-cancelled") and y["value"]["id"]==x["value"]["id"]]
+   must(len(end)==1 and i<end[0],"actual request completion order")
+ wanted_req={"selected-all":[(1,"bad"),(2,"bad"),(2,"good")],"review-persistence":[(1,"good"),(2,"good"),(3,"good")],"stale":[(1,"good")],"cancel":[(1,"good"),(2,"good")],"observer":[(1,"good")],"reopen":[]}[mode]
+ eq([(x["operation"],x["value"]["tag"]) for x in starts],wanted_req,"actual closed handler request set")
+ decisions=[(x["operation"],x["value"]["confirmed"]) for x in a if x["kind"]=="actual-review-decision"]
+ eq(decisions,{"selected-all":[(2,True)],"review-persistence":[(1,False),(3,True)],"stale":[],"cancel":[(2,True)],"observer":[(1,True)],"reopen":[]}[mode],"actual modal decisions")
+ reviews=[(i,x["operation"],x["value"]) for i,x in enumerate(a) if x["kind"]=="review-phase"]
+ eq([op for _,op,_ in reviews],{"selected-all":[2],"review-persistence":[1,2,3],"stale":[],"cancel":[2],"observer":[1],"reopen":[]}[mode],"actual review phase operation set")
+ for i,op,v in reviews:
+  eq(v,{"name":"QA Good","before":2,"after":3},"actual review phase exact shape")
+  must(any(y["kind"]=="request-returned" and y["operation"]==op and y["value"]["tag"]=="good" for y in a[:i]),"actual review before good response")
+ for i,x in enumerate(a):
+  if x["kind"]=="actual-review-decision":
+   must(x["value"]["name"]=="QA Good" and flag(x["value"]["confirmed"]) and any(k<i and op==x["operation"] for k,op,_ in reviews),"actual decision before same operation review")
+ ack=[(i,x["operation"]) for i,x in enumerate(a) if x["kind"]=="real-vault-replacement-acknowledged"]
+ for i,op in ack:
+  v=a[i]["value"];must(v["Name"]=="QA Good" and v["Id"]==records(ready,"durable")["QA Good"]["Id"] and
+   any(y["kind"]=="actual-review-decision" and y["operation"]==op and yes(y["value"]["confirmed"]) for y in a[:i]),"actual same-ID acknowledged commit order")
+ eq([v for _,v in ack],{"selected-all":[2],"review-persistence":[],"stale":[],"cancel":[2],"observer":[1],"reopen":[]}[mode],"actual acknowledged commit set")
+ reports=[(x["operation"],x["value"]["Name"],x["value"]["outcome"]) for x in a if x["kind"]=="actual-row-report"]
+ eq(reports,{"selected-all":[(1,"QA Bad","InvalidProfile"),(2,"QA Bad","InvalidProfile"),(2,"QA Good","Updated")],"review-persistence":[(1,"QA Good","Declined")],"stale":[],"cancel":[],"observer":[],"reopen":[]}[mode],"actual presentation only acknowledged terminal results")
+ for i,x in enumerate(a):
+  if x["kind"]=="actual-row-report":
+   op=x["operation"];outcome=x["value"]["outcome"]
+   if outcome=="Updated":must(any(k<i and n==op for k,n in ack),"actual Updated before acknowledged write")
+   if outcome=="Declined":must(any(y["kind"]=="actual-review-decision" and y["operation"]==op and no(y["value"]["confirmed"]) for y in a[:i]),"actual Declined before decision")
+   if outcome=="InvalidProfile":must(any(y["kind"]=="request-returned" and y["operation"]==op and y["value"]["tag"]=="bad" for y in a[:i]),"actual malformed row report before response")
+ special={"review-persistence":{"injected-local-review-http-shaped":1,"synthetic-vault-locked-before-real-replacement":1},
+          "stale":{"actual-reference-superseded-by-fresh-vault-reread":1},
+          "cancel":{"actual-refresh-outer-cancel":2,"actual-publication-during-post-ack-cancel":1,"post-ack-token-cancelled":1,"request-caller-cancelled":1},
+          "observer":{"injected-postcommit-observer":1}}
+ for kind in set().union(*(x.keys() for x in special.values())):
+  must(events[kind]==special.get(mode,{}).get(kind,0),"unexpected/missing actual phase "+kind)
+ if mode=="review-persistence":
+  injected=next(i for i,x in enumerate(a) if x["kind"]=="injected-local-review-http-shaped")
+  lock=next(i for i,x in enumerate(a) if x["kind"]=="synthetic-vault-locked-before-real-replacement")
+  must(a[injected]["operation"]==2 and reviews[1][0]<injected and a[lock]["operation"]==3 and
+   any(x["kind"]=="actual-review-decision" and x["operation"]==3 and yes(x["value"]["confirmed"]) for x in a[:lock]),"actual local review failure and pre-ack persistence lock order")
+ if mode=="stale":
+  must(events["actual-reference-superseded-by-fresh-vault-reread"]==1,"actual stale replacement")
+  stale=[i for i,x in enumerate(a) if x["kind"]=="actual-reference-superseded-by-fresh-vault-reread"][0]
+  value=a[stale]["value"];must(value["Name"]=="QA Good" and value["Id"]==records(ready,"durable")["QA Good"]["Id"] and no(value["oldCurrent"]) and yes(value["newCurrent"]),"actual same-Good-ID stale/current reference proof")
+  start=[i for i,x in enumerate(a) if x["kind"]=="request-start"][0];end=[i for i,x in enumerate(a) if x["kind"]=="request-returned"][0]
+  must(start<stale<end,"actual stale elapsed between request and result")
+  held=read(root,"app-held-request-1.json");must(held["id"]==1 and held["operation"]==1 and held["callerPending"] is True and held["deadlineMs"]==15000,"actual atomic held stale request")
+ if mode=="cancel":
+  c=[x for x in ends if x["kind"]=="request-caller-cancelled"];must(len(c)==1 and c[0]["operation"]==1 and yes(c[0]["value"]["tokenCancelled"]),"actual caller cancellation")
+  outer=[(i,x) for i,x in enumerate(a) if x["kind"]=="actual-refresh-outer-cancel"]
+  eq([(x["operation"],x["value"]["updated"],x["value"]["callerTokenCancelled"]) for _,x in outer],[(1,0,True),(2,1,True)],"actual outer cancellation confirmed saves")
+  held=read(root,"app-held-request-1.json");esc=read(root,"actual-owned-escape.json")
+  eq(esc["held"],held,"actual driver atomic pending marker")
+  must(held["id"]==1 and held["operation"]==1 and held["callerPending"] is True and held["deadlineMs"]==15000 and held["frequency"]==esc["frequency"] and held["frequency"]>0 and esc["requestId"]==1 and esc["ownedPid"]==pid and esc["ownedHwnd"]>0 and int_is(esc["startTick"]) and int_is(esc["endTick"]) and esc["endTick"]>=esc["startTick"],"actual held/Escape scope")
+  must(starts[0]["tick"]<=held["startedTick"]<=esc["startTick"]<=c[0]["tick"] and (c[0]["tick"]-held["startedTick"])*1000<15000*held["frequency"],"actual caller cancel before hold deadline")
+  must(a.index(c[0])<outer[0][0]<a.index(starts[1]),"actual pending cancellation before outer cancellation and second request")
+  post=[i for i,x in enumerate(a) if x["kind"]=="actual-publication-during-post-ack-cancel"]
+  token=[(i,x) for i,x in enumerate(a) if x["kind"]=="post-ack-token-cancelled"]
+  must(len(post)==len(token)==1 and yes(token[0][1]["value"]["callerTokenCancelled"]) and ack[0][0]<post[0]<token[0][0]<outer[1][0],"actual post-ack cancellation ordering")
+ if mode=="observer":
+  post=[i for i,x in enumerate(a) if x["kind"]=="injected-postcommit-observer"]
+  must(len(post)==1 and ack[0][0]<post[0],"actual persisted then observer")
+ return {"requests":len(starts),"acks":len(ack),"mode":mode}
+
+def typed_ready_peer(root,pid):
+ readyShot=read(root,"ready.uia.json");must(readyShot["label"]=="ready" and readyShot["ownedHwnd"]>0 and len(readyShot["peers"])==1,"actual typed ready screenshot proof")
+ readyPeer=readyShot["peers"][0]
+ must(readyPeer["id"]=="TypedQaList" and readyPeer["type"]=="ControlType.List" and readyPeer["pid"]==pid and no(readyPeer["offscreen"]) and readyPeer["runtimeId"] and readyPeer["width"]>0 and readyPeer["height"]>0,"actual visible owned initial library peer")
+ png(root,"ready.png",readyShot["sha256"],readyShot["width"],readyShot["height"])
+def typed_row_peers(root,pid,mode,loc,stages):
+ # Each actual row status UIA probe is anchored by the standalone driver to
+ # its exact selected/visible synthetic row. Compare the exact outcome and
+ # actual node-count prefix; dynamic age can legitimately advance seconds.
+ if mode in ("selected-all","review-persistence"):
+  rawPeers=read(root,"actual-row-peers.json")
+  peers=rawPeers if isinstance(rawPeers,list) else [rawPeers]
+  expects=[(0,"QA Bad","Invalid profile" if loc=="en" else "配置无效"),(1,"QA Bad","Invalid profile" if loc=="en" else "配置无效"),(1,"QA Good","Updated" if loc=="en" else "已更新")] if mode=="selected-all" else [(0,"QA Good","Kept current" if loc=="en" else "保留原配置")]
+  must(len(peers)==len(expects),"actual UIA row state proof count")
+  for peer,(index,name,outcome) in zip(peers,expects):
+   subject=records(stages[index],"view")[name];count=len(subject["nodes"]);parts=peer["name"].split(" · ")
+   must(peer["pid"]==pid and no(peer["offscreen"]) and peer["runtimeId"] and peer["width"]>0 and peer["height"]>0 and
+    len(parts)==3 and parts[0]==subject["meta"].split(" · ")[0] and parts[0]==str(count) and bool(parts[1]) and parts[2]==outcome,"actual owned visible row status peer")
+   must(subject["meta"].endswith(" · "+outcome),"actual model row status mismatch")
+  if mode=="selected-all":must(peers[1]["runtimeId"]!=peers[2]["runtimeId"],"distinct actual Bad/Good simultaneous status peers")
+def check_typed(root,case,pid,mode,loc,n):
+ ready=read(root,"app-ready.json");must(ready["mode"]==mode and ready["view"]["requests"]==0 and ready["view"]["forbidden"]==0 and ready["view"]["traceFailures"]==0,"actual typed initial state")
+ hashmap(ready);records(ready,"durable");records(ready,"view");typed_layout(ready["view"],loc,case);pref_semantics(ready)
+ typed_ready_peer(root,pid)
+ expected=typed_expected(loc,mode);eq(len(expected),n,"exact expected operations")
+ stages=[];before=ready
+ for i,(message,count,changed) in enumerate(expected,1):
+  s=read(root,f"app-operation-{i}.json");must(s["operation"]==i and s["mode"]==mode and s["view"]["message"]==message and s["view"]["requests"]==count and s["view"]["forbidden"]==s["view"]["traceFailures"]==0 and no(s["view"]["busy"]),"actual typed stage")
+  typed_layout(s["view"],loc,case);records(s,"view");compare_typed_stage(before,s,changed)
+  u=read(root,f"operation-{i}.uia.json");must(u["label"]==f"operation-{i}" and u["ownedHwnd"]>0 and len(u["peers"])==1,"actual typed UIA operation proof")
+  check_peer(u["peers"][0],message,pid,(u["width"],u["height"]));png(root,f"operation-{i}.png",u["sha256"],u["width"],u["height"])
+  if (mode=="review-persistence" and i>=2) or mode in ("stale","cancel","observer"):
+   row=records(s,"view")["QA Good"]
+   must(len(row["meta"].split(" · "))==2,"unacknowledged or local failure row label was not retired")
+   peer=read(root,f"retired-row-{i}.json");check_peer(peer,row["meta"],pid,(u["width"],u["height"]))
+  stages.append(s);before=s
+ must({p.name for p in root.glob("app-operation-*.json")}=={f"app-operation-{i}.json" for i in range(1,n+1)},"missing/extra typed operation")
+ typed_row_peers(root,pid,mode,loc,stages)
+ must(not (root/"app-case-failed.json").exists() and not list(root.glob("app-operation-failed-*.json")),"typed failure raw present")
+ decisions={"selected-all":{2:True},"review-persistence":{1:False,3:True},"stale":{},"cancel":{2:True},"observer":{1:True},"reopen":{}}[mode]
+ for op,confirm in decisions.items():
+  shot=read(root,f"review-{op}.uia.json");peers=shot["peers"]
+  must(len(peers)==3 and all(e["pid"]==pid for e in peers) and yes(peers[1]["enabled"]) and no(peers[1]["offscreen"]) and no(peers[2]["offscreen"]),"actual owned review UIA peers")
+  want=("Confirm replacement" if loc=="en" else "确认替换") if confirm else ("Cancel" if loc=="en" else "取消")
+  eq(peers[1]["name"],want,"actual review choice label")
+  text=peers[2]["name"]
+  must("2 → 3" in text and "+ extra-node" in text and ("Removed nodes: 0" if loc=="en" else "移除节点: 0") in text and ("Affected app rules: 0" if loc=="en" else "受影响的应用规则: 0") in text,"actual review content")
+  png(root,f"review-{op}.png",shot["sha256"],shot["width"],shot["height"])
+ must({p.name for p in root.glob("review-*.uia.json")}=={f"review-{i}.uia.json" for i in decisions},"actual review popup proof coverage")
+ close=read(root,"post-close-durable-hashes.json");must(yes(close["synthetic"]) and yes(close["drained"]) and yes(close["actualJobDrain"]) and close["caseName"]==case and close["mode"]==mode and set(close["hashes"])==set(FILES) and all(isinstance(v,str) and len(v)==64 and all(c in "0123456789abcdef" for c in v) for v in close["hashes"].values()),"actual closed synthetic hashes")
+ # The UI close may save a real selection preference. Vault/routes must not
+ # change during close; actual decoded prefs and fresh controls independently verified.
+ for name in ("subscriptions.bin","app-routes.bin"):eq(close["hashes"][name],hashmap(before)[name],"actual closed vault/route")
+ if mode=="selected-all":
+  good=records(before,"durable")["QA Good"];v=before["view"]
+  must(v["selected"]==good["Id"] and v["fixedNode"]==good["nodes"][0]["Id"] and v["chainSubscription"]==good["Id"] and v["chainNode"]==good["nodes"][1]["Id"],"actual post-refresh fixed/chain selection preserved")
+ if mode=="observer":
+  must(no(before["view"]["usable"]) and yes(before["view"]["requiresReopen"]) and len(records(before,"view")["QA Good"]["nodes"])==2 and len(records(before,"durable")["QA Good"]["nodes"])==3,"actual observer stale/durable divergence")
+  # app V2 must record these actual controls; no silent fallback.
+  controls=before["view"]["writeControls"]
+  for k in ("subscriptionsEnabled","connectEnabled","nodesEnabled","routeSaveEnabled","chainEnabled","exitSubscriptionEnabled","nodeComboEnabled","quickNodesEnabled","routingModeEnabled","chooseExecutableEnabled","domainSaveEnabled","dnsEnabled","ipv6Enabled","stunEnabled","tunEnabled","chinaDirectEnabled","chainSubscriptionEnabled","chainNodeEnabled","receiveEnabled","domainInputEnabled","customDnsEnabled","importPanelEnabled","routesPanelEnabled","confirmReceiveEnabled"):must(no(controls[k]),"actual app hold "+k)
+  hold=read(root,"actual-hold-peers.json")
+  expected={
+    "library":("Nav1",["TypedQaList","TypedQaRefreshAll","TypedQaTools","TypedQaAdd"]),
+    "home":("Nav0",["TypedQaConnect","TypedQaExitSubscription","TypedQaQuickNodes","TypedQaRoutingMode","TypedQaTun"]),
+    "chain":("Nav0",["TypedQaChain","TypedQaChainSubscription","TypedQaChainNode"]),
+    "routes":("Nav2",["TypedQaChooseExecutable","TypedQaRouteSave","TypedQaDomainExpander","TypedQaDomainInput","TypedQaDomainSave"]),
+    "settings":("Nav3",["TypedQaChinaDirect","TypedQaIpv6","TypedQaDns","TypedQaCustomDns","TypedQaStun"]),"sync":("Nav5",["TypedQaReceive"])}
+  must(set(hold)==set(expected),"actual hold page set")
+  for page,(nav,ids) in expected.items():
+   peers=hold[page];eq([x["id"] for x in peers],ids,"actual "+page+" hold peer set")
+   must(len({x["runtimeId"] for x in peers})==len(ids) and all(x["pid"]==pid and no(x["enabled"]) and no(x["offscreen"]) and
+    yes(x["visibleAtProbe"]) and x["page"]==nav and x["width"]>0 and x["height"]>0 and int_is(x["probeTick"]) for x in peers),"actual visible owned affected controls disabled")
+   must(all(peers[i]["probeTick"]<=peers[i+1]["probeTick"] for i in range(len(peers)-1)),"actual sequential hold probes")
+   shot=read(root,"hold-"+page+".uia.json");eq(shot["peers"],[peers[-1]],"actual hold screenshot last currently visible anchor only")
+   png(root,"hold-"+page+".png",shot["sha256"],shot["width"],shot["height"])
+  pre=read(root,"domain-expanded-before-hold.json");post=read(root,"domain-expanded-after-hold.json")
+  must(pre["prior"] in ("Collapsed","Expanded") and pre["expanded"]==post["expanded"]=="Expanded" and pre["page"]==post["page"]=="Nav2","actual enabled pre-expansion and preserved expanded state")
+  must(pre["expander"]["id"]==post["expander"]["id"]=="TypedQaDomainExpander" and pre["expander"]["pid"]==post["expander"]["pid"]==pid and
+    yes(pre["expander"]["enabled"]) and no(post["expander"]["enabled"]) and pre["expander"]["runtimeId"]==post["expander"]["runtimeId"],"same actual domain Expander identity before/after hold")
+  must([x["id"] for x in pre["inners"]]==["TypedQaDomainInput","TypedQaDomainSave"] and all(x["pid"]==pid and yes(x["enabled"]) and no(x["offscreen"]) and yes(x["visibleAtProbe"]) and x["page"]=="Nav2" for x in pre["inners"]),"actual pre-hold enabled visible domain inner controls")
+  shot=read(root,"before-observer-domain-expand.uia.json");eq(shot["peers"],[pre["inners"][-1]],"actual preexpand screenshot anchor")
+  png(root,"before-observer-domain-expand.png",shot["sha256"],shot["width"],shot["height"])
+  actual_route_exp=[x for x in hold["routes"] if x["id"]=="TypedQaDomainExpander"];must(len(actual_route_exp)==1 and actual_route_exp[0]["runtimeId"]==post["expander"]["runtimeId"],"posthold same expanded actual route control")
+ elif mode!="reopen":must(yes(before["view"]["usable"]) and no(before["view"]["requiresReopen"]),"unexpected typed stale hold")
+ tr=typed_trace(trace(root,"typed-refresh-native-trace.jsonl"),mode,stages,root,pid,ready)
+ return ready,before,close,tr
+
+def manifest(path):
+ data=read(path.parent,path.name,16*MAX_JSON);must(isinstance(data,list) and data,"manifest")
+ names=[x["path"] for x in data];must(len(names)==len(set(names)) and all(not n.startswith("/") and ".." not in pathlib.PurePosixPath(n).parts for n in names),"manifest paths")
+ for x in data:must(int_is(x["bytes"]) and x["bytes"]>=0 and isinstance(x["sha256"],str) and len(x["sha256"])==64,"manifest pin")
+ return data
+def source_proof(raw,expected_manifest_sha):
+ raw_manifest=safe_file(raw,"source-input-pins.json");eq(digest(raw_manifest),expected_manifest_sha,"independently pinned input manifest bytes")
+ p=parse(raw_manifest);must(p["base"]==PARENT and p["tree"]==TREE,"exact QA source manifest")
+ events=[parse(line) for line in safe_file(raw,"source-pins.jsonl").splitlines() if line.strip()]
+ must(events and all(yes(x["matched"]) for x in events),"all actual source pin checks matched")
+ def one(stage,file):
+  found=[e for e in events if e["stage"]==stage and e["file"]==file]
+  must(len(found)==1,"actual source pin missing/duplicate "+stage+" "+file);return found[0]
+ seen=0
+ for name,v in p["files"].items():
+  e=one("qa-file",name);seen+=1
+  must(e["actualSha256"]==e["expectedSha256"]==v["sha256"] and e["actualBytes"]==e["expectedBytes"]==v["bytes"] and yes(e["exists"]),"actual QA input pin "+name)
+ pin=one("input-manifest","source-pins.json");seen+=1
+ must(pin["actualSha256"]==digest(safe_file(raw,"source-input-pins.json")),"actual input manifest SHA")
+ for kind,ov in p["overlays"].items():
+  for stage,applied in (("candidate-archive",False),("overlay-applied",True),("overlay-reversed",False),("overlay-reapplied",True),("post-build",True),("post-build-reversed",False)):
+   for entry in ov["pins"]:
+    absent=not applied and entry["oldSHA256"] is None
+    e=one(kind+"-"+stage,entry["path"] if absent else pathlib.PurePosixPath(entry["path"]).name);seen+=1
+    if absent:must(yes(e["expectedAbsent"]) and no(e["exists"]),"QA hook remained after reverse")
+    else:
+     sha=entry["newSHA256" if applied else "oldSHA256"];size=entry["newBytes" if applied else "oldBytes"]
+     must(e["actualSha256"]==e["expectedSha256"]==sha and e["actualBytes"]==e["expectedBytes"]==size,"exact source copy pin")
+ must(seen==len(events),"extra/missing actual source pin events")
+ return p
+
+def main(raw,expected_core,expected_manifest_sha):
+ must(raw.is_dir() and not raw.is_symlink(),"raw input root")
+ matrix=read(raw,"case-matrix.json");must(matrix["expected"]==list(TRAFFIC)+list(TYPED),"exact case matrix")
+ rows=matrix["entries"];must(len(rows)==12 and {x["name"] for x in rows}==set(TRAFFIC)|set(TYPED) and all(x["status"]=="passed" for x in rows),"case matrix incomplete/red")
+ before=manifest(raw/"ordinary-before.json");after=manifest(raw/"ordinary-after.json");eq(before,after,"ordinary publication bytes changed")
+ inputPins=source_proof(raw,expected_manifest_sha)
+ qapins=read(raw,"qa-build-pins.json");ordinary=[x["sha256"] for x in before if x["path"]=="Weave.Windows.dll"];must(len(ordinary)==1,"ordinary DLL absent")
+ must(set(qapins)=={"traffic","typed"} and all(v["dll"]!=ordinary[0] for v in qapins.values()) and qapins["traffic"]["dll"]!=qapins["typed"]["dll"],"separate ordinary/QA binary identities")
+ for kind,v in qapins.items():
+  qb=manifest(raw/(kind+"-publish-before.json"));qa=manifest(raw/(kind+"-publish-after.json"));eq(qb,qa,"actual QA publish remained unchanged")
+  must(v["manifest"]==digest(safe_file(raw,kind+"-publish-before.json",16*MAX_JSON)) and v["patch"]==inputPins["files"][kind+"-overlay.patch"]["sha256"],"QA manifest/patch provenance")
+  hashes={x["path"]:x["sha256"] for x in qb}
+  must(hashes["Weave.Windows.dll"]==v["dll"] and hashes["Weave.Windows.exe"]==v["exe"] and not any(n.endswith(("mihomo.exe","Weave.Core.Service.exe")) for n in hashes),"exact separate QA DLL/EXE and no real core/service runtime")
+ core=safe_file(raw,"ordinary-core-tests.trx",8*MAX_JSON);t=ET.fromstring(core);results=t.findall(".//{*}UnitTestResult")
+ expected=read(expected_core.parent,expected_core.name)
+ actual={x.get("testName"):[x.get("testId"),x.get("outcome")] for x in results}
+ must(len(actual)==len(results)==796 and len({v[0] for v in actual.values()})==796 and all(v[1]=="Passed" for v in actual.values()),"actual Core identity/outcome")
+ eq(actual,expected,"all prior actual PR273 Core names and IDs")
+ checks={};typed={}
+ for case in list(TRAFFIC)+list(TYPED):
+  c=raw/case;driver=read(raw,case+"-driver.owned-process.json");app=read(c,"app-process-final.json");pid=jobproof(app,driver)
+  must(safe_file(c,"case-exit.txt",65536).decode("utf-8").startswith("PASS:"),"missing complete actual driver proof")
+  trName="traffic-native-trace.jsonl" if case in TRAFFIC else "typed-refresh-native-trace.jsonl"
+  proof=read(c,"parent-case-proof.json");trace_bytes=safe_file(c,trName)
+  must(proof["case"]==case and yes(proof["normalDrainVerified"]) and yes(proof["canonicalTraceMatched"]) and proof["canonicalTraceSHA256"]==digest(trace_bytes) and proof["sourceTraceSHA256"]==digest(trace_bytes) and proof["traceBytes"]==len(trace_bytes),"parent independently verified canonical raw case trace")
+  if case in TRAFFIC:
+   loc,layout,mode=TRAFFIC[case];eq(app["mode"],mode,"driver mode");eq(app["locale"],loc,"driver locale")
+   checks[case]=check_traffic(c,case,pid,loc,layout,mode)
+  else:
+   mode,loc,n=TYPED[case];eq(app["mode"],mode,"driver mode");eq(app["locale"],loc,"driver locale")
+   typed[case]=check_typed(c,case,pid,mode,loc,n);checks[case]=typed[case][3]
+ for source in ("selected-all","cancel","observer"):
+  origin=typed["typed-"+source];reopen=typed["typed-reopen-"+source]
+  proof=read(raw/("typed-reopen-"+source),"reopen-parent-proof.json")
+  must(proof["sourceCase"]=="typed-"+source and proof["sourceMode"]==source and proof["targetCase"]=="typed-reopen-"+source and yes(proof["normalDrainVerified"]),"actual predecessor parent binding")
+  sourceRoot=raw/("typed-"+source)
+  eq(proof["postCloseSHA256"],digest(safe_file(sourceRoot,"post-close-durable-hashes.json")),"actual predecessor post-close receipt digest")
+  eq(proof["appFinalSHA256"],digest(safe_file(sourceRoot,"app-process-final.json")),"actual predecessor app drain digest")
+  eq(proof["driverSHA256"],digest(safe_file(raw,"typed-"+source+"-driver.owned-process.json")),"actual predecessor driver drain digest")
+  eq(reopen[0]["durable"]["hashes"],origin[2]["hashes"],"actual fresh process copied exact post-close encrypted bytes "+source)
+  for name,r in records(origin[1],"durable").items():eq(durable_identity(records(reopen[0],"durable")[name]),durable_identity(r),"actual fresh reopened full durable identity")
+  eq(reopen[0]["durable"]["routes"],origin[1]["durable"]["routes"],"actual fresh reopened routes")
+  good=records(reopen[0],"durable")["QA Good"]
+  must(len(good["nodes"])==3 and yes(reopen[0]["view"]["usable"]) and no(reopen[0]["view"]["requiresReopen"]),"fresh process library readiness")
+  # App V2 must expose decrypted synthetic prefs, not only changed ciphertext.
+  pref=reopen[0]["durable"]["preferences"];must(pref["nodeId"]==good["nodes"][0]["Id"] and pref["chainNodeId"]==good["nodes"][1]["Id"] and pref["subscriptionId"]==good["Id"] and pref["chainSubscriptionId"]==good["Id"],"actual reopened synthetic fixed and chain preferences")
+  v=reopen[0]["view"];must(v["selected"]==pref["subscriptionId"] and v["fixedNode"]==pref["nodeId"] and v["chainSubscription"]==pref["chainSubscriptionId"] and v["chainNode"]==pref["chainNodeId"],"actual fresh controls match decoded preferences")
+ # Strict no upload of any data roots/ciphertext. Only approved source,
+ # logs, actual raw semantic receipts/checkpoints and screenshots.
+ for f in raw.rglob("*"):
+  must(not f.is_symlink() and not (f.is_file() and f.name in FILES),"unexpected raw/ciphertext evidence file")
+ pins={}
+ for name in ["case-matrix.json","ordinary-before.json","ordinary-after.json","source-input-pins.json","source-pins.jsonl","qa-build-pins.json",
+              "traffic-publish-before.json","traffic-publish-after.json","typed-publish-before.json","typed-publish-after.json","ordinary-core-tests.trx"]:
+  b=safe_file(raw,name,16*MAX_JSON);pins[name]={"bytes":len(b),"sha256":digest(b)}
+ for case in list(TRAFFIC)+list(TYPED):
+  for f in sorted((raw/case).iterdir()):
+   must(f.is_file() and not f.is_symlink(),"unexpected case artifact")
+   name=str(f.relative_to(raw)).replace("\\","/");b=safe_file(raw,name,MAX_PNG);pins[name]={"bytes":len(b),"sha256":digest(b)}
+  for suffix in ("owned-process.json","stdout.txt","stderr.txt"):
+   name=case+"-driver."+suffix;f=raw/name;must(f.is_file() and not f.is_symlink(),"actual bounded driver stream missing")
+   b=f.read_bytes();must(len(b)<=MAX_JSON,"driver stream bound");pins[name]={"bytes":len(b),"sha256":digest(b)}
+ receipt={"schema":"pr273-native-qa-v1","parent":PARENT,"tree":TREE,"cases":checks,"core":796,"ordinaryDLL":ordinary[0],"qaBuilds":qapins,"artifactPins":pins,"scope":"Actual structural raw checks; independent optical screenshots/tooltip binding, no real external network or release acceptance."}
+ return receipt
+
+def self_test():
+ # Pure helper negative controls only; never native output.
+ m=Evidence();must(m.apply(1,None,True) is None,"no rate integration");must(m.apply(1,(0,0),True)==0,"genuine zero")
+ must(m.apply(1,(3*MIB,3*MIB),True)==6*MIB,"pair");must(m.apply(1,(MIB,8*MIB),True) is None,"rising sum component regression");must(m.apply(1,(10*MIB,10*MIB),True) is None,"latch")
+ must(m.apply(2,(0,0),True)==0,"same-valued new reference");must(m.apply(2,None,True) is None,"missing after known");must(m.apply(3,(MAX_I64,1),True)==MAX_I64,"saturating pair")
+ for v in (b'{"x":1,"x":2}',b'{"x":NaN}',b'{"x":"\xff"}'):
+  try:parse(v)
+  except (ValueError,UnicodeError):pass
+  else:raise AssertionError("invalid JSON accepted")
+ # Build only a synthetic logic trace, never an asserted native artifact.
+ events=[]
+ def add(kind,value=None):events.append({"kind":kind,"tick":len(events)+1,"value":value})
+ add("initial-system-proxy-recover-skipped");add("sampler-started",{"generation":1})
+ frames=[(9*MIB,7*MIB,None,None),(0,0,{"Download":0,"Upload":0},0),(1,1,{"Download":MIB,"Upload":2*MIB},3*MIB)]
+ for id,(down,up,pair,shown) in enumerate(frames,1):
+  add("read-start",{"id":id,"generation":1,"endpoint":1})
+  add("read-returned",{"id":id,"generation":1,"endpoint":1,"Down":down,"Up":up,"Totals":pair})
+  add("updated-dispatched",{"requestId":id,"generation":1,"endpoint":1,"Down":down,"Up":up,"Totals":pair,"shownTotal":shown,
+      "preGeneration":1,"postGeneration":1,"passed":True,"preSessionMatches":True,"preModelMatches":True})
+ add("read-start",{"id":4,"generation":1,"endpoint":1});add("read-cancelled",{"id":4,"generation":1,"endpoint":1,"callerTokenCancelled":True})
+ add("sampler-ended",{"generation":1});add("disconnect-system-proxy-recover-skipped")
+ r={"requested":4,"dispatched":3,"accepted":3,"rejected":0,"forbiddenRealCalls":0,"traceFailures":0,"samplersDrained":True,"disconnectCleared":True}
+ must(traffic_trace(events,r,"localization")["accepted"]==3,"synthetic valid trace control")
+ import copy
+ mutations=[(4,"shownTotal",1),(4,"passed",False),(4,"preGeneration",0),(4,"preModelMatches",False),(4,"requestId",2),(7,"shownTotal",None),(12,"callerTokenCancelled",False)]
+ for index,key,value in mutations:
+  bad=copy.deepcopy(events);bad[index]["value"][key]=value
+  try:traffic_trace(bad,r,"localization")
+  except ValueError:pass
+  else:raise AssertionError("bad synthetic trace accepted "+str((index,key)))
+ # Synthetic source-pin producer/verifier contract, exact positive and three
+ # negative absence/duplicate controls. No actual repo/build/native evidence.
+ import tempfile
+ with tempfile.TemporaryDirectory(prefix="weave-source-proof-pure-") as tmp:
+  root=pathlib.Path(tmp)
+  manifest={"base":PARENT,"tree":TREE,"files":{"fixture.ps1":{"sha256":"1"*64,"bytes":5}},
+            "overlays":{"traffic":{"pins":[{"path":"windows/src/FakeTraffic.cs","oldSHA256":None,"oldBytes":None,"newSHA256":"2"*64,"newBytes":6}]},
+                        "typed":{"pins":[{"path":"windows/src/FakeTyped.cs","oldSHA256":None,"oldBytes":None,"newSHA256":"3"*64,"newBytes":7}]}}}
+  m=(root/"source-input-pins.json");m.write_text(json.dumps(manifest),encoding="utf-8")
+  rows=[{"stage":"input-manifest","file":"source-pins.json","matched":True,"exists":True,"actualSha256":digest(m.read_bytes())},
+    {"stage":"qa-file","file":"fixture.ps1","matched":True,"exists":True,"actualSha256":"1"*64,"expectedSha256":"1"*64,"actualBytes":5,"expectedBytes":5}]
+  for kind,ov in manifest["overlays"].items():
+   e=ov["pins"][0]
+   for stage,applied in (("candidate-archive",False),("overlay-applied",True),("overlay-reversed",False),("overlay-reapplied",True),("post-build",True),("post-build-reversed",False)):
+    if applied:
+     rows.append({"stage":kind+"-"+stage,"file":pathlib.PurePosixPath(e["path"]).name,"matched":True,
+                  "actualSha256":e["newSHA256"],"expectedSha256":e["newSHA256"],"actualBytes":e["newBytes"],"expectedBytes":e["newBytes"]})
+    else:
+     rows.append({"stage":kind+"-"+stage,"file":e["path"],"matched":True,"expectedAbsent":True,"exists":False})
+  f=root/"source-pins.jsonl"
+  def write_rows(data):f.write_text("\n".join(json.dumps(x) for x in data)+"\n",encoding="utf-8")
+  write_rows(rows);must(source_proof(root,digest(m.read_bytes()))==manifest,"pure exact source pin positive")
+  bad=copy.deepcopy(rows);bad[2].pop("exists")
+  bad2=copy.deepcopy(rows);bad2[2]["exists"]=True
+  bad3=copy.deepcopy(rows);bad3.append(bad3[2])
+  for bad_rows in (bad,bad2,bad3):
+   write_rows(bad_rows)
+   try:source_proof(root,digest(m.read_bytes()))
+   except (ValueError,KeyError):pass
+   else:raise AssertionError("bad synthetic source pin contract accepted")
+  write_rows(rows)
+  negatives=0
+  def reject(fn):
+   nonlocal negatives
+   try:fn()
+   except (ValueError,KeyError):negatives+=1
+   else:raise AssertionError("invalid pure control accepted")
+  reject(lambda:source_proof(root,"0"*64))
+  # Adjust counters consistently with an extra accepted frame. Exact fixture
+  # roster rejects it independently of self-reported totals.
+  t=copy.deepcopy(events);extra=copy.deepcopy(t[8:11])
+  # t[8:11] is the third returned/dispatch group by exact indexes (8..10).
+  for e in extra:
+   if "id" in e["value"]:e["value"]["id"]=4
+   if "requestId" in e["value"]:e["value"]["requestId"]=4
+  t[11]["value"]["id"]=5;t[12]["value"]["id"]=5
+  t[11:11]=extra
+  for i,e in enumerate(t):e["tick"]=i+1
+  reject(lambda:traffic_trace(t,dict(r,requested=5,dispatched=4,accepted=4),"localization"))
+  cs=[{"requested":1,"generation":1,"total":None},{"requested":1,"generation":1,"total":None},
+      {"requested":2,"generation":1,"total":0},{"requested":3,"generation":1,"total":3*MIB}]
+  must(traffic_trace(events,r,"localization",cs)["accepted"]==3,"pure capture frame binding")
+  bad=copy.deepcopy(cs);bad[2]["requested"]=1;reject(lambda:traffic_trace(events,r,"localization",bad))
+  job={k:True for k in ("attempted","handleCreated","driverAssigned","driverMemberVerified","initialVerified","appMember","launchVerified","drainVerified","handleClosed")}
+  job.update({k:False for k in ("prelaunchUnavailable","prelaunchCleanupVerified","prelaunchHadHandle","prelaunchMemberKnownFalse","prelaunchHandleClosed")})
+  job.update(driverPid=101,prelaunchReason=None,prelaunchFailureCode=None,launchMethod="direct-associated",error="none",
+             initial={"limitFlags":0,"activeProcesses":1,"processIds":[101],"totalProcesses":1},
+             launch={"limitFlags":0,"activeProcesses":2,"processIds":[101,102],"totalProcesses":2},
+             final={"limitFlags":0,"activeProcesses":1,"processIds":[101],"totalProcesses":2})
+  app={k:True for k in ("started","startAttempted","drained","cleanupCompleted","normalClose","bodyCompleted")}
+  app.update({k:False for k in ("cleanupKillRequested","cleanupKillFailed","unsafeContinuation")})
+  app.update(actualExitCode=0,primaryFailure=None,finalizationErrors=[],ownedProcessId=102,job=job)
+  driver={k:True for k in ("started","driverDrained","stdoutComplete","stderrComplete")}
+  driver.update(timedOut=False,treeKillRequested=False,actualExitCode=0,ownedProcessId=101)
+  must(jobproof(app,driver)==102,"pure contained-job contract")
+  for k,v in (("prelaunchReason","bad"),("prelaunchFailureCode",5),("prelaunchHadHandle",True),
+              ("prelaunchMemberKnownFalse",True),("prelaunchHandleClosed",True)):
+   bad=copy.deepcopy(app);bad["job"][k]=v;reject(lambda:jobproof(bad,driver))
+  # Integer-only native Job schema: JSON bool, float and string are never
+  # accepted as numeric success, ownership, or accounting evidence.
+  numeric_negatives=0
+  for field in ("actualExitCode",):
+   for x in (False,0.0,"0",None):
+    malformed=copy.deepcopy(app);malformed[field]=x;reject(lambda:jobproof(malformed,driver));numeric_negatives+=1
+    malformed=copy.deepcopy(driver);malformed[field]=x;reject(lambda:jobproof(app,malformed));numeric_negatives+=1
+  for x in (101.0,"101",True,None):
+   malformed=copy.deepcopy(app);malformed["job"]["driverPid"]=x;reject(lambda:jobproof(malformed,driver));numeric_negatives+=1
+  for obj,name,id in ((app,"app",102),(driver,"driver",101)):
+   for x in (float(id),str(id),True,None):
+    malformed=copy.deepcopy(obj);malformed["ownedProcessId"]=x
+    reject(lambda:jobproof(malformed,driver) if name=="app" else jobproof(app,malformed));numeric_negatives+=1
+  for key,values in (("limitFlags",(False,0.0,"0")),("activeProcesses",(True,1.0,"1")),
+                     ("processIds",([101.0],["101"],[True],101)),("totalProcesses",(True,1.0,"1"))):
+   for x in values:
+    malformed=copy.deepcopy(app);malformed["job"]["initial"][key]=x;reject(lambda:jobproof(malformed,driver));numeric_negatives+=1
+  must(numeric_negatives==33,"exact strict numeric countercontrol count")
+  def record(name,id,nodes):
+   return {"Name":name,"Id":id,"nodes":[{"Name":n,"Id":n+"-id"} for n in nodes],"meta":str(len(nodes))+" · age"}
+  good=record("QA Good","b",["fixed-main","fixed-chain"])
+  bad=record("QA Bad","a",["bad-base"]);local=record("QA Local","c",["local-base"])
+  prefs={"subscriptionId":"b","nodeId":"fixed-main-id","chainSubscriptionId":"b","chainNodeId":"fixed-chain-id","chain":True,
+         "mode":0,"tun":False,"dns":0,"ipv6":False,"stun":False,"chinaDirect":True,"customDns":"","domainRules":""}
+  ready={"durable":{"records":[bad,good,local],"preferences":prefs,"routes":[{"ProcessName":"fixture.exe","DisplayName":"Fixture","Kind":1,"SubscriptionId":"b","NodeId":"fixed-main-id"}]}}
+  must(pref_semantics(ready)==prefs,"pure fixed route and preference contract")
+  altered=copy.deepcopy(ready);altered["durable"]["routes"][0]["NodeId"]="wrong";reject(lambda:pref_semantics(altered))
+  altered=copy.deepcopy(ready);altered["durable"]["records"][1]["nodes"][1]["Id"]="fixed-main-id";reject(lambda:records(altered,"durable"))
+  held={"id":1,"operation":1,"tag":"good","callerPending":True,"deadlineMs":15000,"startedTick":8,"frequency":1000}
+  (root/"app-held-request-1.json").write_text(json.dumps(held),encoding="utf-8")
+  typed=[]
+  def te(kind,op=0,value=None):typed.append({"kind":kind,"operation":op,"tick":len(typed)+1,"value":value})
+  te("initial-system-proxy-recover-skipped");te("runtime-recovery-skipped");te("fresh-synthetic-seed",0,{"profiles":3,"nodes":4,"routes":1,"preferences":True})
+  te("refresh-begin",1,{"id":1,"subjects":["QA Good"]});te("actual-row-report-retired",1,{"Name":"QA Good"})
+  te("request-start",1,{"id":1,"tag":"good","good":1})
+  te("actual-reference-superseded-by-fresh-vault-reread",1,{"Id":"b","Name":"QA Good","oldCurrent":False,"newCurrent":True})
+  te("request-returned",1,{"id":1,"tag":"good","bytes":205});te("disconnect-system-proxy-recover-skipped",1);te("closed-http-handler",1)
+  must(typed_trace(typed,"stale",[{}],root,102,ready)["requests"]==1,"pure stale trace contract")
+  for index,key,value in ((6,"Id","other"),(6,"Name","QA Bad"),(6,"oldCurrent",True),(6,"newCurrent",False),(7,"bytes",0)):
+   mutated=copy.deepcopy(typed);mutated[index]["value"][key]=value;reject(lambda:typed_trace(mutated,"stale",[{}],root,102,ready))
+  mutated=copy.deepcopy(typed);mutated.append({"kind":"unexpected","operation":1,"tick":11,"value":None});reject(lambda:typed_trace(mutated,"stale",[{}],root,102,ready))
+  # Source-only synthetic screenshot HEADER and fake semantic peers: test the
+  # parser's mandatory artifact predicates, not an actual PNG/native screenshot.
+  peer={"id":"TypedQaList","type":"ControlType.List","pid":102,"runtimeId":"1:2","offscreen":False,"width":300,"height":200}
+  stub=(b"\x89PNG\r\n\x1a\n"+struct.pack(">I",13)+b"IHDR"+struct.pack(">II",400,320))
+  (root/"ready.png").write_bytes(stub)
+  sr={"label":"ready","ownedHwnd":10,"peers":[peer],"sha256":digest(stub),"width":400,"height":320}
+  sj=root/"ready.uia.json";sj.write_text(json.dumps(sr),encoding="utf-8")
+  typed_ready_peer(root,102)
+  altered=copy.deepcopy(sr);altered["peers"][0]["pid"]=103;sj.write_text(json.dumps(altered),encoding="utf-8");reject(lambda:typed_ready_peer(root,102))
+  sj.write_text(json.dumps(sr),encoding="utf-8");(root/"ready.png").unlink();reject(lambda:typed_ready_peer(root,102))
+  sj.unlink();reject(lambda:typed_ready_peer(root,102))
+  s1=copy.deepcopy(ready["durable"]["records"]);s1[0]["meta"]="1 · age · Invalid profile"
+  s2=copy.deepcopy(s1);s2[1]["meta"]="2 · age · Updated"
+  stages=[{"view":{"rows":s1}},{"view":{"rows":s2}}]
+  rowPeers=[dict(peer,name="1 · later · Invalid profile"),dict(peer,name="1 · later · Invalid profile"),dict(peer,name="2 · later · Updated",runtimeId="1:3")]
+  rp=root/"actual-row-peers.json";rp.write_text(json.dumps(rowPeers),encoding="utf-8");typed_row_peers(root,102,"selected-all","en",stages)
+  altered=copy.deepcopy(rowPeers);altered[2]["runtimeId"]="1:2";rp.write_text(json.dumps(altered),encoding="utf-8");reject(lambda:typed_row_peers(root,102,"selected-all","en",stages))
+  altered=copy.deepcopy(rowPeers);altered[2]["name"]="1 · later · Updated";rp.write_text(json.dumps(altered),encoding="utf-8");reject(lambda:typed_row_peers(root,102,"selected-all","en",stages))
+  rp.unlink();reject(lambda:typed_row_peers(root,102,"selected-all","en",stages))
+ print(f"PURE AGGREGATE CONTROLS PASS; 7 original trace + 3 absence/duplicate + {negatives} strict successor negatives ({numeric_negatives} numeric-schema); no native claims")
+
+if __name__=="__main__":
+ ap=argparse.ArgumentParser();ap.add_argument("--self-test",action="store_true");ap.add_argument("--raw-root",type=pathlib.Path);ap.add_argument("--expected-core",type=pathlib.Path);ap.add_argument("--manifest-sha256");ap.add_argument("--output",type=pathlib.Path);ap.add_argument("--check",action="store_true");ns=ap.parse_args()
+ if ns.self_test:self_test()
+ else:
+  must(ns.raw_root and ns.expected_core and ns.output and ns.manifest_sha256 and len(ns.manifest_sha256)==64,"missing raw verification parameters including independently pinned manifest SHA")
+  result=main(ns.raw_root,ns.expected_core,ns.manifest_sha256)
+  if ns.check:
+   eq(read(ns.output.parent,ns.output.name,16*MAX_JSON),result,"persisted strict aggregate exact replay")
+   print("Persisted UTF-8 structural acceptance replay PASS; independent optical review still required.")
+  else:
+   with ns.output.open("x",encoding="utf-8",newline="\n") as f:json.dump(result,f,ensure_ascii=False,indent=2);f.write("\n")
+   print("Native raw structural acceptance PASS, independent optical review still required.")
