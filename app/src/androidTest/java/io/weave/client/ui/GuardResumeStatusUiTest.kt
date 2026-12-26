@@ -3,6 +3,7 @@ package io.weave.client.ui
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
@@ -78,8 +79,12 @@ class GuardResumeStatusUiTest {
             WeaveTheme { ConnectionGuardDialog(false, true, {}, {}, {}, readDevice = { GuardDevice(false, true, events) }) }
         }
         val recovery = context.getString(R.string.guard_path)
-        compose.onNodeWithText("8.0 s · $recovery", substring = true).performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText(context.getString(R.string.library_unknown), substring = true).performScrollTo().assertIsDisplayed()
+        val history = hasAnyAncestor(hasTestTag("guard-history"))
+        compose.onNode(history and hasText("8.0 s · $recovery", substring = true)).performScrollTo().assertIsDisplayed()
+        // The device header can itself read "Unknown · Android". Check the actual
+        // timeline duration, not any product label containing the same word.
+        val unknown = context.getString(R.string.library_unknown)
+        compose.onNode(history and hasText(" · $unknown", substring = true)).performScrollTo().assertIsDisplayed()
     }
 
     @Test fun recentInterruptionsOpenToTheFullList() {
