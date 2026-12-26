@@ -28,9 +28,9 @@ while read -r tag palette locale font size density only; do
   adb shell am broadcast -a com.android.systemui.demo -e command notifications -e visible false
   adb shell am broadcast -a com.android.systemui.demo -e command battery -e level 100 -e plugged false
   } </dev/null >/dev/null
-  adb shell am instrument -w -r -e class io.weave.client.ui.UiShotsTest -e palette "$palette" -e tag "$tag" -e locale "$locale" ${only:+-e only "$only"} \
+  timeout 400 adb shell am instrument -w -r -e class io.weave.client.ui.UiShotsTest -e palette "$palette" -e tag "$tag" -e locale "$locale" ${only:+-e only "$only"} \
     $pkg.test/androidx.test.runner.AndroidJUnitRunner < /dev/null > "$logs/$tag.log" 2>&1
-  tail -3 "$logs/$tag.log"
+  tail -3 "$logs/$tag.log"; cp "$logs/$tag.log" "$out/$tag-full.txt"; adb logcat -d -t 1500 </dev/null > "$out/$tag-logcat.txt"
   adb pull "/sdcard/Android/data/$pkg/files/shots/$tag" "$out/" >/dev/null </dev/null
   grep -A6 -E '^INSTRUMENTATION_STATUS: stack=|^OK|^Tests run|INSTRUMENTATION_RESULT' "$logs/$tag.log" | head -400 > "$out/$tag.txt"
   adb logcat -d -b crash </dev/null | tail -60 > "$out/$tag-crash.txt"
