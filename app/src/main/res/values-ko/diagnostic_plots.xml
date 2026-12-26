@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="plot_flow">앱 그룹 %1$d개에서 출구 %2$d개로 흐르는 트래픽입니다. 띠가 넓을수록 트래픽이 많습니다.</string>
+    <string name="plot_connection">%1$s에서 %3$s 경유로 %2$s에 연결하여 %4$s 전송했습니다.</string>
+    <string name="plot_records">시간순 기록 %1$d건 중 %2$d건이 실패했습니다.</string>
+    <string name="plot_bin">%1$s경 기록 %2$d건 중 %3$d건이 실패했습니다.</string>
+    <string name="plot_timeline">%1$s 시작 시각은 %2$s이며 %3$s, %4$s입니다.</string>
+    <string name="plot_axis">가로축은 밀리초 단위입니다. 점은 지연 시간 중앙값, 띠는 지터, 가위표는 실패를 나타냅니다.</string>
+    <string name="plot_break">마지막 구간은 압축되었습니다.</string>
+    <string name="plot_days">최근 %1$d일의 일별 성공률은 오래된 순으로 %2$s입니다.</string>
+    <string name="plot_gap">데이터 없음</string>
+</resources>

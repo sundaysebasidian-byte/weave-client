@@ -145,7 +145,7 @@ internal class ProbeHistory(private val dir: File) {
             }
         }
         return NodeReport(days, minOf(days, cfg.days), measured.size, NodeReport.rank(
-            current.map { (key, tally) -> tally.row(names.getValue(key), before[key]) },
+            current.map { (key, tally) -> tally.row(names.getValue(key), before[key], today, days) },
         ))
     }
 

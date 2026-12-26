@@ -578,9 +578,7 @@ internal fun DelayLine(health: io.weave.client.core.engine.NodeHealthSnapshot?, 
     val color = when {
         dead -> scheme.error
         latency == null -> scheme.outline
-        latency < 200 -> weaveToneColor(WeaveStatusTone.POSITIVE)
-        latency < 500 -> weaveToneColor(WeaveStatusTone.CAUTION)
-        else -> scheme.error
+        else -> weaveToneColor(latencyTone(latency.toLong()))
     }
     val broken = dead || (health?.packetLossPercent ?: 0) > 0
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl

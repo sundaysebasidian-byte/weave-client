@@ -1,13 +1,25 @@
 package io.weave.client.ui
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Warning
@@ -29,7 +41,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -85,6 +96,7 @@ internal fun NodeReportScreen(source: NodeReportSource, nodes: List<ProxyNode>, 
     var alerts by remember { mutableStateOf<Boolean?>(null) }
     val days = if (month) NodeReport.MONTH_DAYS else NodeReport.WEEK_DAYS
 
+    var selected by rememberToolDraft(days) { mutableStateOf<NodeReport.Row?>(null) }
     LaunchedEffect(Unit) { alerts = runCatching { source.alerts() }.getOrNull() }
     LaunchedEffect(days, refresh, nodes) {
         loading = true
@@ -113,19 +125,11 @@ internal fun NodeReportScreen(source: NodeReportSource, nodes: List<ProxyNode>, 
 
     WeaveToolScreen(title = stringResource(R.string.rpt_title), onDismiss = onDismiss, secure = true) {
         LazyColumn(
-            Modifier.fillMaxSize().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp),
+            Modifier.fillMaxSize().padding(horizontal = 20.dp), verticalArrangement = Arrangement.Top,
             contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 8.dp),
         ) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    WeaveToolSection {
-                        Column(Modifier.testTag("report-alerts")) {
-                            ControlSwitch(stringResource(R.string.rpt_alert), alerts == true, enabled = alerts != null) { on ->
-                                change { source.setAlerts(on); alerts = on }
-                            }
-                        }
-                    }
-                    if (alerts == true) AlertsOffNotice(lifecycle.isAtLeast(Lifecycle.State.RESUMED))
                     WeaveSegmentedTabs(listOf(stringResource(R.string.rpt_week), stringResource(R.string.rpt_month)), if (month) 1 else 0,
                         { month = it == 1 }, testTags = listOf("report-week", "report-month"))
                     val current = report
@@ -145,37 +149,115 @@ internal fun NodeReportScreen(source: NodeReportSource, nodes: List<ProxyNode>, 
                     }
                 }
             }
-            if (!loading && !failed) items(report?.rows.orEmpty(), key = { "${it.node.subscriptionId}:${it.node.id}" }) { ReportRow(it) }
+            val rows = if (!loading && !failed) report?.rows.orEmpty() else emptyList()
+            itemsIndexed(rows, key = { _, row -> "${row.node.subscriptionId}:${row.node.id}" }) { index, row ->
+                ReportRow(row, index == 0, index == rows.lastIndex) { selected = row }
+            }
+            item("alerts") {
+                Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    WeaveToolSection(contentPadding = androidx.compose.foundation.layout.PaddingValues(6.dp)) {
+                        Column(Modifier.testTag("report-alerts")) {
+                            ControlSwitch(stringResource(R.string.rpt_alert), alerts == true, enabled = alerts != null) { on ->
+                                change { source.setAlerts(on); alerts = on }
+                            }
+                        }
+                    }
+                    if (alerts == true) AlertsOffNotice(lifecycle.isAtLeast(Lifecycle.State.RESUMED))
+                }
+            }
         }
+        selected?.let { ReportDetails(it) { selected = null } }
     }
 }
 
 /** Rounded down, so a node with one failure never reads 100 %. */
-internal fun percent(rate: Double): String = String.format(Locale.getDefault(), "%.1f%%", floor(rate * 1000 + 1e-9) / 10)
+internal fun percent(rate: Double): String {
+    val tenths = floor(rate * 1000 + 1e-9).toInt()
+    val pattern = if (tenths % 10 == 0) "%.0f%%" else "%.1f%%"
+    return String.format(Locale.getDefault(), pattern, tenths / 10.0)
+}
+
+private fun successTone(rate: Double) = when {
+    rate >= 0.95 -> WeaveStatusTone.POSITIVE
+    rate >= 0.8 -> WeaveStatusTone.CAUTION
+    else -> WeaveStatusTone.CRITICAL
+}
 
 @Composable
-private fun ReportRow(row: NodeReport.Row) {
-    val tone = when {
-        !row.enough -> WeaveStatusTone.NEUTRAL
-        row.rate >= 0.95 -> WeaveStatusTone.POSITIVE
-        row.rate >= 0.8 -> WeaveStatusTone.CAUTION
-        else -> WeaveStatusTone.CRITICAL
+private fun ReportRow(row: NodeReport.Row, first: Boolean, last: Boolean, open: () -> Unit) {
+    val gap = stringResource(R.string.plot_gap)
+    val summary = stringResource(R.string.plot_days, row.dailyRates.size,
+        row.dailyRates.joinToString(", ") { it?.let(::percent) ?: gap })
+    val rate = if (row.enough) percent(row.rate) else stringResource(R.string.rpt_few)
+    val median = row.median?.let { stringResource(R.string.rpt_median, it.toString()) }
+    val description = listOfNotNull(row.node.displayName, median, rate, summary).joinToString(", ")
+    val top = if (first) WeaveUiTokens.radiusLarge else 0.dp
+    val bottom = if (last) WeaveUiTokens.radiusLarge else 0.dp
+    LiquidGlassPanel(
+        shape = RoundedCornerShape(top, top, bottom, bottom), elevation = 0.dp,
+        modifier = Modifier.fillMaxWidth().padding(top = if (first) 10.dp else 0.dp)
+            .testTag("report-node-${row.node.id}").clickable(onClick = open)
+            .semantics(mergeDescendants = true) { contentDescription = description },
+    ) {
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)) {
+            val available = maxWidth
+            Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.weight(0.9f)) {
+                    Text(row.node.displayName, fontWeight = FontWeight.SemiBold, translate = false,
+                        style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    row.median?.let {
+                        Text("$it ms", translate = false, color = weaveToneColor(latencyTone(it.toLong())),
+                            style = MaterialTheme.typography.bodySmall.merge(TabularNumbers))
+                    }
+                }
+                DailyCells(row.dailyRates, Modifier.weight(1.35f))
+                Text(rate, Modifier.widthIn(max = available * 0.33f), fontWeight = FontWeight.SemiBold, translate = false,
+                    style = MaterialTheme.typography.labelLarge.merge(TabularNumbers),
+                    color = if (row.enough) weaveToneColor(successTone(row.rate)) else MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
     }
-    LiquidGlassPanel(shape = RoundedCornerShape(WeaveUiTokens.radiusMedium), modifier = Modifier.fillMaxWidth().testTag("report-node-${row.node.id}")) {
-        Column(Modifier.fillMaxWidth().padding(14.dp).semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(row.node.displayName, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), translate = false)
-                Text(if (row.enough) percent(row.rate) else stringResource(R.string.rpt_few), fontSize = 13.sp, fontWeight = FontWeight.Medium,
-                    color = if (row.enough) weaveToneColor(tone) else MaterialTheme.colorScheme.onSurfaceVariant, translate = false)
+}
+
+@Composable
+private fun DailyCells(rates: List<Double?>, modifier: Modifier) {
+    val missing = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f)
+    val colors = rates.map { if (it == null) missing else weaveToneColor(successTone(it)).copy(alpha = 0.64f) }
+    Canvas(modifier.height(38.dp)) {
+        if (rates.isEmpty()) return@Canvas
+        val lines = if (rates.size == NodeReport.MONTH_DAYS && size.width < 210.dp.toPx()) 2 else 1
+        val columns = rates.size / lines
+        val slot = size.width / columns
+        val gap = minOf(4.dp.toPx(), slot * 0.24f)
+        val step = size.height / lines
+        val rtl = layoutDirection == LayoutDirection.Rtl
+        rates.forEachIndexed { index, value ->
+            val fraction = when (value?.let(::successTone)) {
+                WeaveStatusTone.CRITICAL -> 0.48f
+                WeaveStatusTone.CAUTION -> 0.75f
+                else -> 1f
             }
-            val latency = row.median?.let { stringResource(R.string.rpt_median, it.toString()) }
-            val spread = row.spread?.let { stringResource(R.string.rpt_spread, it.toString()) }
-            Detail(listOfNotNull(latency, spread).joinToString(" · "))
-            Detail(stringResource(R.string.rpt_runs, row.runs.toString(), row.days.toString()))
-            if (row.enough && row.poorDays > 0) Detail(stringResource(R.string.rpt_poor, row.poorDays.toString()))
-            row.previousRate?.let { rate ->
-                Detail(stringResource(R.string.rpt_previous, listOfNotNull(percent(rate), row.previousMedian?.let { "$it ms" }).joinToString(" · ")))
-            }
+            val height = (step - gap) * fraction
+            val x = dayCenter(index, columns, rtl) * size.width
+            val y = (index / columns + 1) * step - gap / 2
+            val radius = minOf((slot - gap) / 2, 5.dp.toPx())
+            drawRoundRect(colors[index], Offset(x - (slot - gap) / 2, y - height),
+                Size(slot - gap, height), CornerRadius(radius))
+        }
+    }
+}
+
+@Composable
+private fun ReportDetails(row: NodeReport.Row, dismiss: () -> Unit) {
+    DiagnosticSheet(row.node.displayName, dismiss) {
+        val latency = row.median?.let { stringResource(R.string.rpt_median, it.toString()) }
+        val spread = row.spread?.let { stringResource(R.string.rpt_spread, it.toString()) }
+        Detail(listOfNotNull(latency, spread).joinToString(" · "))
+        Detail(stringResource(R.string.rpt_runs, row.runs.toString(), row.days.toString()))
+        if (row.enough && row.poorDays > 0) Detail(stringResource(R.string.rpt_poor, row.poorDays.toString()))
+        row.previousRate?.let { rate ->
+            Detail(stringResource(R.string.rpt_previous, listOfNotNull(percent(rate), row.previousMedian?.let { "$it ms" }).joinToString(" · ")))
         }
     }
 }
@@ -183,5 +265,5 @@ private fun ReportRow(row: NodeReport.Row) {
 @Composable
 private fun Detail(text: String) {
     if (text.isNotEmpty()) Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        style = MaterialTheme.typography.bodySmall.merge(TabularNumbers), translate = false)
+        style = MaterialTheme.typography.bodyMedium.merge(TabularNumbers), translate = false)
 }

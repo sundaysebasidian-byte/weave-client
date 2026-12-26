@@ -93,7 +93,8 @@ internal class ConnectionMatches private constructor(
             rows: List<CoreConnection>, term: String, labels: Map<Int, ConnectionLabel>,
             options: SocketOptions = SocketOptions(),
         ): ConnectionMatches? {
-            if ((term.isEmpty() && options == SocketOptions()) || rows.size <= LIVE_SEARCH_ASYNC_THRESHOLD) return null
+            if ((term.isEmpty() && options == SocketOptions()) ||
+                (rows.size <= LIVE_SEARCH_ASYNC_THRESHOLD && options.order == SocketOrder.DEFAULT)) return null
             return withContext(Dispatchers.Default) {
                 ConnectionMatches(rows, term, labels, options.project(rows, term, labels) { ensureActive() }, options)
             }

@@ -309,6 +309,7 @@ quality_cases=(
   io.weave.client.ui.HomeMotionScaleTest#followsReducedMotionWithoutRecreatingThePage
   io.weave.client.ui.HomeMotionScaleTest#reducedMotionKeepsTheFailedTipVisibleOnColdOpenAndRetry
   io.weave.client.ui.LogTailScrollTest#clearingLiveLogsDetachesTheOldProducerAndShowsOnlyNewRows
+  io.weave.client.ui.ObservationUiRegressionTest#flowFiltersToggleAndCloseOnlyTheChosenSocketFromItsSheet
   io.weave.client.ui.ObservationUiRegressionTest#compactControlsLeaveAListViewportAndTheirFinalActionReachable
   io.weave.client.ui.ObservationUiRegressionTest#overviewAndStateAreValidRowIdsAndFilterKeepsTheCorrectRowAction
   io.weave.client.ui.ObservationUiRegressionTest#aFailedRefreshDisablesActionsOnTheLastDisplayedSnapshot
@@ -381,8 +382,11 @@ quality_cases=(
   io.weave.client.data.LocalNetworkEvidenceStoreTest#malformedIpModeRecoversWithoutTurningOnAppBypass
   io.weave.client.ui.LocalNetworkEvidenceUiTest#showsSavedModeApartFromInstalledAndDropsMissingIpcEvidence
   io.weave.client.ui.LocalNetworkEvidenceUiTest#coreVersionIsExplicitAndRetiredOperationsDoNotPublish
+  io.weave.client.ui.NetworkRecordsUiTest#histogramScrollsToTheMinuteOfTheSelectedBin
   io.weave.client.ui.NetworkRecordsUiTest#recordingIsOffUntilStartedAndStopForgetsRows
+  io.weave.client.ui.NetworkRecordsUiTest#rtlHistogramHasOldestIntervalOnRight
   io.weave.client.ui.NetworkRecordsUiTest#dnsAndRuleTabsShowTheirRows
+  io.weave.client.ui.NetworkRecordsUiTest#requestAndDnsSheetsKeepRuleSeedsAndNeverRunACheckOnOpen
   io.weave.client.ui.NetworkRecordsUiTest#aFailedRequestOpensTheCheckWithItsAddress
   io.weave.client.ui.NetworkRecordsUiTest#invalidAddressCannotBeChecked
   io.weave.client.ui.NetworkRecordsUiTest#reportPreviewHasNoHostNames
@@ -405,6 +409,7 @@ quality_cases=(
   io.weave.client.core.diagnostics.LineMeasurementParsingTest#udpParses
   io.weave.client.core.diagnostics.LineMeasurementParsingTest#tlsParsesAndKeepsUnknownProblems
   io.weave.client.core.diagnostics.LineMeasurementParsingTest#pathParses
+  io.weave.client.ui.ControlToolsUiTest#dailySuccessRatesAreReadInOrderWithGaps
   io.weave.client.ui.ControlToolsUiTest#aLimitIsChosenSavedAppliedAndRemoved
   io.weave.client.ui.ControlToolsUiTest#systemAppsAreRefusedAndLimitsThatDoNotApplyAreCalledOut
   io.weave.client.ui.ControlToolsUiTest#backgroundBlockingNeedsUsageAccessAndTurnsOnOnceItIsGranted

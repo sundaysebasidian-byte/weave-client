@@ -20,9 +20,6 @@ import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -42,9 +39,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.ui.draw.scale
 import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.SyncAlt
 import androidx.compose.material.icons.rounded.Warning
@@ -52,7 +50,6 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -63,8 +60,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.runtime.key
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.foundation.clickable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -89,7 +84,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
@@ -304,9 +298,8 @@ internal fun ConnectionsWithEvidence(
     }
     val sampling = remember(archive, sessionRevision, catalog) { ForegroundTraffic(archive, catalog) }
     ConnectionsScreen(onDismiss, read, close, closeAll, sessionRevision, connecting, sampling, memory, readApp, liveApi) {
-        TextButton(onClick = { departing = sampling; showHistory = true }, modifier = Modifier.testTag("open-traffic-history")) {
-            Text(stringResource(R.string.local_traffic_short), translate = false)
-        }
+        HeaderActionButton(WeaveIcons.Pulse, stringResource(R.string.local_traffic_short),
+            { departing = sampling; showHistory = true }, modifier = Modifier.testTag("open-traffic-history"))
     }
 }
 
@@ -381,12 +374,17 @@ private fun ConnectedSessionScreen(
             route = it[2].takeIf(String::isNotEmpty)?.let(ConnectionRouteKind::valueOf)) },
     )) { mutableStateOf(SocketOptions()) }
     var selectedUid by rememberSaveable { mutableStateOf<Int?>(null) }
+    var searchOpen by rememberSaveable { mutableStateOf(false) }
+    var flow by remember { mutableStateOf(trafficFlow(emptyList())) }
+    var selectedFlow by rememberToolDraft(revision) { mutableStateOf<FlowSelection?>(null) }
+    var detail by rememberToolDraft(revision) { mutableStateOf<CoreConnection?>(null) }
     var byApp by rememberSaveable { mutableStateOf(false) }
     val grouped = byApp && selectedUid == null
     // Keep the poller alive across edits, but prepare the next snapshot for the current filters.
     val unknownApp = stringResource(R.string.library_unknown)
     val options by androidx.compose.runtime.rememberUpdatedState(criteria.copy(
-        uid = selectedUid, matchUnknown = query.isNotBlank() && unknownApp.contains(query.trim(), ignoreCase = true),
+        flow = flow.filter(selectedFlow), uid = selectedUid,
+        matchUnknown = query.isNotBlank() && unknownApp.contains(query.trim(), ignoreCase = true),
     ))
     var confirmCloseAll by remember { mutableStateOf(false) }
     var closing by remember { mutableStateOf(false) }
@@ -411,6 +409,7 @@ private fun ConnectedSessionScreen(
                 // Invalidate even during a lookup, including cached unknown or shared owners.
                 displayReads.packagesChanged()
                 if (selectedUid != null) selectedUid = null
+                if (selectedFlow?.app != null) selectedFlow = null
                 val uid = intent.getIntExtra(Intent.EXTRA_UID, -1)
                 if (uid >= 0 && uid !in labels) return
                 labels = if (uid < 0) emptyMap() else labels - uid
@@ -450,6 +449,19 @@ private fun ConnectedSessionScreen(
         readRevision++
     }
     fun canClose() = connections.isNotEmpty() && !closing && !error
+    fun publishFlow(next: TrafficFlow) {
+        flow = next
+        if (next.filter(selectedFlow) == null) selectedFlow = null
+    }
+    fun removeClosed(keep: (CoreConnection) -> Boolean) {
+        val remaining = connections.filter(keep)
+        connections = remaining
+        prepared = null
+        scope.launch {
+            val next = withContext(Dispatchers.Default) { trafficFlow(remaining) }
+            if (connections == remaining) publishFlow(next)
+        }
+    }
     fun closeConnections(id: String? = null) {
         if (!canClose()) return
         closing = true
@@ -459,12 +471,15 @@ private fun ConnectedSessionScreen(
                 val succeeded = if (id == null) closeAll() else close(id)
                 closeFailed = !succeeded
                 displayReads.disconnected(succeeded) {
-                    prepared = null
                     if (id == null) uninspected = 0
-                    connections = if (id == null) emptyList() else connections.filterNot { it.id == id }
+                    removeClosed { id != null && it.id != id }
                     loaded = true
                     error = false
                 }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                closeFailed = true
             } finally {
                 closing = false
             }
@@ -487,8 +502,7 @@ private fun ConnectedSessionScreen(
                 closeFailed = !closed || snapshot.uninspected != 0 || ids.size != snapshot.connections.count { it.uid == uid }
                 displayReads.disconnected(closed) {
                     val removed = ids.toHashSet()
-                    connections = connections.filterNot { it.id in removed }
-                    prepared = null
+                    removeClosed { it.id !in removed }
                 }
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
@@ -510,25 +524,30 @@ private fun ConnectedSessionScreen(
         try {
             while (reading) {
                 var pending: ConnectionMatches? = null
+                var pendingFlow = flow
                 var mergedLabels: Map<Int, ConnectionLabel>? = null
                 displayReads.read(
                     load = {
                         val raw = read()
                         val snapshot = withContext(Dispatchers.Default) {
-                            raw.copy(connections = speeds.sample(raw.connections, SystemClock.elapsedRealtime()))
+                            val rows = speeds.sample(raw.connections, SystemClock.elapsedRealtime())
+                            pendingFlow = trafficFlow(rows)
+                            raw.copy(connections = rows)
                         }
                         val term = query.trim()
+                        val nextOptions = options.copy(flow = pendingFlow.filter(selectedFlow))
                         pending = when {
-                            term.isEmpty() && options == SocketOptions() -> null
+                            term.isEmpty() && nextOptions == SocketOptions() -> null
                             connections == snapshot.connections -> prepared
-                            else -> ConnectionMatches.prepare(snapshot.connections, term, labels, options)
+                            else -> ConnectionMatches.prepare(snapshot.connections, term, labels, nextOptions)
                         }
                         snapshot
                     },
                     publishSnapshot = { result ->
                         result.onSuccess { snapshot ->
                             connections = snapshot.connections
-                            prepared = pending?.takeIf { it.forDisplay(connections, query.trim(), labels, options) != null }
+                            publishFlow(pendingFlow)
+                            prepared = pending
                             uninspected = snapshot.uninspected
                             totals = snapshot.uploadTotal to snapshot.downloadTotal
                             error = false
@@ -590,15 +609,17 @@ private fun ConnectedSessionScreen(
         val project = remember(visible, labels, order) {
             { check: () -> Unit -> groupSockets(visible, labels, order, check) }
         }
-        val scope = remember(options, term, labels) { Any() }
-        rememberNodeProjection(visible.size, scope, project, asyncAbove = LIVE_SEARCH_ASYNC_THRESHOLD)
+        // Keep the current group anchors while a refresh resolves newly seen UIDs.
+        val groupScope = remember(options, term) { Any() }
+        rememberNodeProjection(visible.size, groupScope, project, asyncAbove = 0)
     } else null
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val subtitle = remember(totals, connections.size, uninspected, filtered == null, visible.size, rtl) {
         connectionSummaryLabel(totals, connections.size, uninspected, filtered?.size, rtl)
     }
     // Beside the actions there is no room for the totals once the text is enlarged.
-    val ownLine = LocalDensity.current.fontScale > 1.15f
+    val window = androidx.compose.ui.platform.LocalWindowInfo.current
+    val ownLine = with(LocalDensity.current) { fontScale > 1.15f || window.containerSize.width.toDp() < 400.dp }
     WeaveToolScreen(
         title = "实时连接",
         subtitle = subtitle.takeUnless { ownLine },
@@ -615,34 +636,36 @@ private fun ConnectedSessionScreen(
     ) {
         LocalRulePanel.current()
         DiagnosticControls(reserveRows = true) {
-            PrivateInput {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = boundedSearchInput(it, 100) },
-                    label = { Text("按应用、域名或规则筛选") },
-                    leadingIcon = { SocketTools(criteria) { criteria = it } },
-                    trailingIcon = {
-                        if (query.isNotEmpty()) IconButton(onClick = { query = "" }) {
-                            Icon(Icons.Rounded.Close, localizedContentDescription("清除"))
-                        }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween) {
+                val grouping = stringResource(R.string.auto_group_apps)
+                FilterChip(
+                    selected = byApp,
+                    onClick = {
+                        selectedFlow = null
+                        if (selectedUid != null) selectedUid = null else byApp = !byApp
                     },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { keyboard?.hide() }),
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                    modifier = Modifier.weight(1f, fill = false).heightIn(min = 48.dp).testTag("socket-apps")
+                        .semantics { if (selectedUid == null) contentDescription = grouping },
+                    label = {
+                        val apps = stringResource(R.string.net_apps)
+                        Text(selectedUid?.let { "$apps  /  UID $it  ×" } ?: apps, translate = false,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    },
                 )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    SocketTools(criteria) { criteria = it }
+                    IconButton({
+                        if (query.isEmpty()) searchOpen = !searchOpen else keyboard?.hide()
+                    }, Modifier.size(48.dp).testTag("socket-search")) {
+                        Icon(Icons.Rounded.Search, localizedContentDescription("按应用、域名或规则筛选"))
+                    }
+                }
             }
-            val grouping = stringResource(R.string.auto_group_apps)
-            FilterChip(
-                selected = byApp,
-                onClick = { if (selectedUid != null) selectedUid = null else byApp = !byApp },
-                modifier = Modifier.padding(horizontal = 20.dp).testTag("socket-apps")
-                    .semantics { if (selectedUid == null) contentDescription = grouping },
-                label = {
-                    val apps = stringResource(R.string.net_apps)
-                    Text(selectedUid?.let { "$apps  /  UID $it  ×" } ?: apps, translate = false)
-                },
-            )
+            if (searchOpen || query.isNotEmpty()) PrivateInput {
+                LibrarySearchField("按应用、域名或规则筛选", "socket-query", query,
+                    { query = boundedSearchInput(it, 100) }, { keyboard?.hide() }, autoFocus = true)
+            }
             if (closeFailed) {
                 WeaveNotice(Icons.Rounded.Warning, "断开连接失败", WeaveStatusTone.CRITICAL,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
@@ -658,7 +681,8 @@ private fun ConnectedSessionScreen(
                     tone = WeaveStatusTone.CRITICAL, actionLabel = "重试", onAction = ::refresh)
             }
         }
-        val overview = !grouped && loaded && term.isEmpty() && options == SocketOptions() && connections.isNotEmpty()
+        val overview = !grouped && selectedUid == null && loaded && connections.isNotEmpty() &&
+            (term.isEmpty() || selectedFlow != null) && (flow.bands.isNotEmpty() || rate != null || memoryBytes != null)
         if (visible.isNotEmpty() && (!grouped || groups != null)) {
             KeepConnectionPosition(listState, visible, groups, overview)
         }
@@ -671,7 +695,7 @@ private fun ConnectedSessionScreen(
             if (overview) {
                 item(key = ConnectionListSlot.OVERVIEW, contentType = "overview") {
                     val liveRate = rate.takeIf { reading }
-                    ConnectionsOverview(connections, labels, liveRate?.samples.orEmpty(), liveRate?.current, memoryBytes)
+                    ConnectionsOverview(flow, labels, selectedFlow, liveRate, memoryBytes) { selectedFlow = it }
                 }
             }
             if (visible.isEmpty()) {
@@ -696,7 +720,7 @@ private fun ConnectedSessionScreen(
                             title = "没有匹配的连接",
                             icon = Icons.Rounded.FilterList,
                             actionLabel = "清除",
-                            onAction = { query = ""; criteria = SocketOptions(); selectedUid = null },
+                            onAction = { query = ""; criteria = SocketOptions(); selectedUid = null; selectedFlow = null },
                         )
                         else -> WeaveStateBlock(title = "当前没有活动连接", icon = Icons.Rounded.SyncAlt)
                     }
@@ -706,19 +730,35 @@ private fun ConnectedSessionScreen(
                 if (groups == null) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
                 else items(groups, key = { "app:${it.uid}" }) { group ->
                     val uid = group.uid
-                    val closeGroup: (() -> Unit)? = if (uid != null && group.label != null && canClose()) {
+                    val identified = group.label != null && group.label == labels[uid]?.text
+                    val closeGroup: (() -> Unit)? = if (uid != null && identified && canClose()) {
                         { closeApp(uid) }
                     } else null
                     SocketGroupRow(group, allBytes, closeGroup) { selectedUid = it }
                 }
             } else items(visible, key = { it.id }, contentType = { "connection" }) { connection ->
-                ConnectionRow(
-                    connection = connection,
-                    appName = connectionAppLabel(connection, labels[connection.uid], unknownApp),
-                    closeEnabled = canClose(),
-                    onClose = { closeConnections(connection.id) },
-                )
+                val exit = connection.flowExit
+                val bytes = connection.trafficBytes
+                val value = if (connection.hasMeasuredCounters) TrafficFormat.bytes(bytes).replace(".0 ", " ") else "—"
+                val label = labels[connection.uid]
+                val app = connectionAppLabel(connection, label, unknownApp)
+                val ink = flow.displayedExit(exit).ink()
+                DiagnosticRow(
+                    connectionHost(connection.destination).ifBlank { unknownApp }, value,
+                    stringResource(R.string.plot_connection, app, connection.destination, exit.label(), value),
+                    { detail = connection }, packageName = label?.takeIf { it.appliesTo(connection) }?.packageName,
+                    unknown = connection.uid <= 0, blocked = exit.kind == ConnectionRouteKind.REJECT, live = true,
+                ) {
+                    WeaveMeterBar(bytes.toFloat() / flow.peak.coerceAtLeast(1),
+                        Modifier.fillMaxWidth().scale(if (rtl) -1f else 1f, 1f), color = ink)
+                }
             }
+        }
+        detail?.let { original ->
+            val current = connections.find { it.id == original.id && it.startedAt == original.startedAt }
+            val row = current ?: original
+            ConnectionDetails(row, connectionAppLabel(row, labels[row.uid], unknownApp), canClose() && current != null,
+                { detail = null }, { closeConnections(row.id) })
         }
         if (confirmCloseAll) {
             WeaveDialog(
@@ -745,7 +785,8 @@ internal fun rememberFilteredConnections(
     prepared?.forDisplay(rows, term, labels, options)?.let { return it }
     val owner = remember(rows, labels, term, options) { Any() }
     val project = remember(owner) { { check: () -> Unit -> options.project(rows, term, labels, check) } }
-    return rememberNodeProjection(rows.size, owner, project, asyncAbove = LIVE_SEARCH_ASYNC_THRESHOLD)
+    val threshold = if (options.order == SocketOrder.DEFAULT) LIVE_SEARCH_ASYNC_THRESHOLD else 0
+    return rememberNodeProjection(rows.size, owner, project, asyncAbove = threshold)
 }
 
 @Composable
@@ -770,187 +811,51 @@ internal fun ConnectionSummary(label: String) {
     }
 }
 
-/** Live throughput, the route split and the heaviest apps of the inspected connections. */
 @Composable
 private fun ConnectionsOverview(
-    connections: List<CoreConnection>,
-    labels: Map<Int, ConnectionLabel>,
-    rateSamples: List<Long>,
-    currentRate: Pair<Long, Long>?,
-    memoryBytes: Long?,
+    flow: TrafficFlow, labels: Map<Int, ConnectionLabel>, selection: FlowSelection?,
+    rate: ConnectionRateDisplay?, memoryBytes: Long?, select: (FlowSelection?) -> Unit,
 ) {
-    val direct = weaveToneColor(WeaveStatusTone.POSITIVE)
-    val reject = weaveToneColor(WeaveStatusTone.CRITICAL)
-    val unknown = MaterialTheme.colorScheme.outline
-    val proxy = MaterialTheme.colorScheme.tertiary
-    val proxyLabel = stringResource(R.string.net_proxy)
-    val shares = remember(connections, direct, reject, unknown, proxy, proxyLabel) {
-        connectionRouteCounts(connections).map { (kind, count) ->
-            WeaveShare(
-                label = if (kind == ConnectionRouteKind.PROXY) proxyLabel else kind.label,
-                value = count.toLong(),
-                valueText = count.toString(),
-                color = when (kind) {
-                    ConnectionRouteKind.PROXY -> proxy
-                    ConnectionRouteKind.DIRECT -> direct
-                    ConnectionRouteKind.REJECT -> reject
-                    ConnectionRouteKind.UNKNOWN -> unknown
-                },
-            )
-        }
-    }
-    val unknownApp = stringResource(R.string.library_unknown)
-    val leaders = remember(connections, labels, unknownApp) {
-        connectionTrafficLeaders(connections, { connectionLeaderLabel(it, connections, labels, unknownApp) }).map {
-            WeaveRank(it.key, it.label, it.bytes, TrafficFormat.bytes(it.bytes))
-        }
-    }
-    WeaveToolSection(modifier = Modifier.testTag("connections-overview")) {
-        if (currentRate != null) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        "↓ ${TrafficFormat.rate(currentRate.second)}",
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 21.sp,
-                        lineHeight = 22.sp,
-                        style = MaterialTheme.typography.titleMedium.merge(TabularNumbers).copy(textDirection = TextDirection.Ltr),
-                        translate = false,
-                    )
-                    Text(
-                        "↑ ${TrafficFormat.rate(currentRate.first)}",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 12.sp,
-                        lineHeight = 16.sp,
-                        style = MaterialTheme.typography.labelMedium.merge(TabularNumbers).copy(textDirection = TextDirection.Ltr),
-                        translate = false,
-                    )
-                }
-                Spacer(Modifier.width(14.dp))
-                WeaveAreaSparkline(
-                    samples = rateSamples,
-                    modifier = Modifier.weight(1f).height(44.dp),
-                )
+    WeaveToolSection(modifier = Modifier.testTag("connections-overview"), contentPadding = PaddingValues(10.dp)) {
+        if (flow.bands.isNotEmpty()) TrafficFlowChart(flow, labels, selection, select)
+        rate?.current?.let { current ->
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(ConnectionTrafficLabel.format(TrafficFormat.rate(current.first), TrafficFormat.rate(current.second)),
+                    Modifier.weight(3f), translate = false, style = MaterialTheme.typography.labelSmall.merge(TabularNumbers))
+                WeaveAreaSparkline(rate.samples, Modifier.weight(1f).height(26.dp))
             }
         }
-        WeaveShareBar(shares)
         if (memoryBytes != null) {
             Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { }.testTag("core-memory")) {
                 Text(stringResource(R.string.core_memory), Modifier.weight(1f), translate = false,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
                 Text(TrafficFormat.bytes(memoryBytes), translate = false,
-                    style = MaterialTheme.typography.labelMedium.merge(TabularNumbers).copy(textDirection = TextDirection.Ltr))
+                    style = MaterialTheme.typography.labelSmall.merge(TabularNumbers).copy(textDirection = TextDirection.Ltr))
             }
-        }
-        if (leaders.isNotEmpty()) {
-            WeaveInsetDivider()
-            WeaveRankBars(leaders)
         }
     }
 }
 
 @Composable
-internal fun ConnectionRow(
-    connection: CoreConnection, appName: String, closeEnabled: Boolean = true, onClose: () -> Unit,
+private fun ConnectionDetails(
+    row: CoreConnection, app: String, enabled: Boolean, dismiss: () -> Unit, close: () -> Unit,
 ) {
-    val create = LocalConnectionRule.current
-    val add = androidx.compose.ui.res.stringResource(io.weave.client.R.string.power_new_rule)
-    val tap = if (create != null && connection.destination.isNotBlank()) {
-        Modifier.clickable(onClickLabel = add) {
-            create(ConnectionSeed(connection.destination, connection.network, connection.uid,
-                connection.startedAtInstant?.toEpochMilli() ?: 0, connection.chain.ifEmpty { listOfNotNull(connection.observedTerminal) }))
-        }
-    } else Modifier
-    LiquidGlassPanel(shape = RoundedCornerShape(WeaveUiTokens.radiusMedium), modifier = Modifier.fillMaxWidth().then(tap)) {
-        BoxWithConstraints(
-            Modifier.fillMaxWidth().padding(start = 14.dp, top = 12.dp, bottom = 12.dp, end = 4.dp),
-        ) {
-            val closeSize = 48.dp
-            val titleStyle = LocalTextStyle.current.copy(
-                fontWeight = FontWeight.SemiBold,
-                textDirection = TextDirection.Ltr,
-            )
-            val measurer = rememberTextMeasurer()
-            val destination = connection.destination.ifBlank { localizedContentDescription("未知") }
-            val titleWidth = remember(measurer, destination, titleStyle) {
-                measurer.measure(destination, style = titleStyle, softWrap = false, maxLines = 1).size.width
-            }
-            val closeWidth = with(LocalDensity.current) { closeSize.roundToPx() }
-            val fit = ConnectionEndpointFit.choose(titleWidth, constraints.maxWidth, closeWidth)
-            val title: @Composable () -> Unit = {
-                // Keep IP punctuation and ports together and leave the literal value available to semantics.
-                val content: @Composable (Modifier) -> Unit = { modifier ->
-                    androidx.compose.material3.Text(
-                        destination, modifier = modifier, style = titleStyle,
-                        softWrap = false, maxLines = 1,
-                    )
-                }
-                if (fit == ConnectionEndpointFit.SCROLL) {
-                    // Start at the address prefix even when the surrounding screen is RTL.
-                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                        content(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()))
-                    }
-                } else {
-                    content(Modifier)
-                }
-            }
-            val close: @Composable () -> Unit = {
-                IconButton(onClick = onClose, enabled = closeEnabled, modifier = Modifier.size(closeSize)) {
-                    Icon(Icons.Rounded.Close, localizedContentDescription("断开连接"))
-                }
-            }
-
-            if (fit == ConnectionEndpointFit.INLINE) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        title()
-                        ConnectionRowDetails(connection, appName)
-                    }
-                    close()
-                }
-            } else {
-                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    title()
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            ConnectionRowDetails(connection, appName)
-                        }
-                        close()
-                    }
-                }
-            }
+    val chain = row.chain.ifEmpty { listOfNotNull(row.observedTerminal) }
+    val started = row.startedAtInstant?.takeIf { it >= java.time.Instant.EPOCH && it <= java.time.Instant.now() }?.toEpochMilli()
+    val seed = ConnectionSeed(row.destination, row.network, row.uid, started ?: 0L, chain)
+    DiagnosticSheet(row.destination.ifBlank { stringResource(R.string.library_unknown) }, dismiss, seed,
+        close = close, closeEnabled = enabled) {
+        Text(listOf(app, row.network.uppercase()).filter(String::isNotBlank).joinToString(" · "), translate = false)
+        Text(exitPath(row.rule, chain), translate = false)
+        if (row.hasMeasuredCounters) Text(
+            ConnectionTrafficLabel.format(TrafficFormat.bytes(row.uploadBytes), TrafficFormat.bytes(row.downloadBytes)) +
+                row.bytesPerSecond?.let { " · ${TrafficFormat.rate(it)}" }.orEmpty(),
+            style = MaterialTheme.typography.bodyMedium.merge(TabularNumbers), translate = false)
+        if (started != null) {
+            val duration = recordDuration((System.currentTimeMillis() - started).coerceAtLeast(0))
+            Text(stringResource(R.string.rec_duration, duration), translate = false)
         }
     }
-}
-
-@Composable
-private fun ConnectionRowDetails(connection: CoreConnection, appName: String) {
-    Text(
-        if (connection.network.isBlank()) appName else "$appName · ${connection.network.uppercase()}",
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        fontSize = 12.sp,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        translate = false,
-    )
-    Text(
-        exitPath(connection.rule, connection.chain),
-        color = MaterialTheme.colorScheme.secondary,
-        style = MaterialTheme.typography.bodySmall,
-        maxLines = 2,
-        overflow = TextOverflow.Ellipsis,
-        translate = false,
-    )
-    Text(
-        remember(connection.uploadBytes, connection.downloadBytes, connection.bytesPerSecond) {
-            ConnectionTrafficLabel.format(
-                TrafficFormat.bytes(connection.uploadBytes), TrafficFormat.bytes(connection.downloadBytes),
-            ) + connection.bytesPerSecond?.let { " · ${TrafficFormat.rate(it)}" }.orEmpty()
-        },
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        style = MaterialTheme.typography.bodySmall.merge(TabularNumbers).copy(textDirection = TextDirection.Ltr),
-        translate = false,
-    )
 }
 
 /**

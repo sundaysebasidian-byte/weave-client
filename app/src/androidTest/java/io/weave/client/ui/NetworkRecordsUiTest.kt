@@ -2,12 +2,18 @@ package io.weave.client.ui
 
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -34,6 +40,8 @@ class NetworkRecordsUiTest {
 
     private class Fixture : NetworkRecordSource {
         var recording = false
+        var recentCount = 0
+        var rule: ConnectionSeed? = null
         var tested: DiagnosisTarget? = null
         override suspend fun record() = if (!recording) NetworkRecord() else NetworkRecord(
             enabled = true,
@@ -43,7 +51,10 @@ class NetworkRecordsUiTest {
                     RecordedRequest.Outcome.FAILED, FailureReason.TIMEOUT),
                 RecordedRequest(1, 1_000, 700, 40, "tcp", "fine.fixture", 443, 0, "app.fixture", "Match", listOf("DIRECT"), 10, 20,
                     RecordedRequest.Outcome.CLOSED, null),
-            ),
+            ) + List(recentCount) { index ->
+                RecordedRequest(10L + index, 120_000L + index, 20, 5, "tcp", "n$index.example.com", 443,
+                    0, "", "Match", listOf("DIRECT"), 1, 10, RecordedRequest.Outcome.CLOSED, null)
+            },
             queries = listOf(RecordedQuery(3, 1_000, 25, "fine.fixture", "A", RecordedQuery.Source.UPSTREAM, "dns.fixture:853", "DoT",
                 listOf("192.0.2.1"), RecordedQuery.Outcome.ANSWERED, null)),
         )
@@ -59,12 +70,20 @@ class NetworkRecordsUiTest {
         }
     }
 
-    private fun show(source: Fixture, diagnose: Boolean = false, connected: () -> Boolean = { true }) = compose.setContent {
+    private fun show(source: Fixture, diagnose: Boolean = false, direction: LayoutDirection = LayoutDirection.Ltr,
+        connected: () -> Boolean = { true }) = compose.setContent {
         CompositionLocalProvider(
             LocalWeaveLanguage provides WeaveLanguage.SIMPLIFIED_CHINESE,
+            LocalConnectionRule provides { seed -> source.rule = seed },
             LocalExitNames provides { exit -> "My group".takeIf { exit == "group.fixture" } },
         ) {
-            WeaveTheme { NetworkRecordsScreen(source, emptyList(), diagnose, connected(), 1L, onDismiss = {}) }
+            StillKeyboard {
+                WeaveTheme {
+                    CompositionLocalProvider(LocalLayoutDirection provides direction) {
+                        NetworkRecordsScreen(source, emptyList(), diagnose, connected(), 1L, onDismiss = {})
+                    }
+                }
+            }
         }
     }
 
@@ -80,7 +99,9 @@ class NetworkRecordsUiTest {
         compose.onNodeWithTag("record-start").performClick()
         waitFor("slow.fixture")
         compose.onNodeWithText("fine.fixture", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("slow.fixture").performClick()
         compose.onNodeWithText("Match · 默认出口 → My group → NODE", substring = true).assertExists()
+        compose.onNodeWithTag("diagnostic-dismiss").performClick()
         compose.onNodeWithTag("record-failures").performClick()
         compose.onNodeWithText("fine.fixture", substring = true).assertDoesNotExist()
         compose.onNodeWithTag("record-stop").performClick()
@@ -89,10 +110,37 @@ class NetworkRecordsUiTest {
         assertFalse(source.recording)
     }
 
+    @Test fun histogramScrollsToTheMinuteOfTheSelectedBin() {
+        val source = Fixture().apply { recording = true; recentCount = 120 }
+        show(source)
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("record-bin-0").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("minute-0").assertDoesNotExist()
+        compose.onNodeWithTag("record-bin-0").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("minute-0").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("minute-0").assertIsDisplayed()
+        compose.onNodeWithText("slow.fixture").assertIsDisplayed()
+        compose.onNodeWithTag("record-chart").assertDoesNotExist()
+    }
+
+    @Test fun rtlHistogramHasOldestIntervalOnRight() {
+        show(Fixture().apply { recording = true; recentCount = 120 }, direction = LayoutDirection.Rtl)
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("record-bin-0").fetchSemanticsNodes().isNotEmpty() }
+        val chart = compose.onNodeWithTag("record-chart").fetchSemanticsNode().boundsInRoot
+        val oldest = compose.onNodeWithTag("record-bin-0")
+        val bar = oldest.fetchSemanticsNode().boundsInRoot
+        assertTrue(bar.center.x > chart.center.x && bar.right <= chart.right)
+        oldest.performTouchInput { click() }
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("minute-0").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("slow.fixture").assertIsDisplayed()
+    }
+
     @Test fun dnsAndRuleTabsShowTheirRows() {
         show(Fixture().apply { recording = true })
         compose.onNodeWithTag("record-tab-dns").performClick()
+        waitFor("25 ms")
+        compose.onNodeWithText("fine.fixture").performClick()
         waitFor("dns.fixture:853 · DoT · 25 ms")
+        compose.onNodeWithTag("diagnostic-dismiss").performClick()
         compose.onNodeWithTag("record-tab-rules").performClick()
         waitFor("Domain-unused")
         compose.onNodeWithTag("rules-used").performClick()
@@ -100,11 +148,29 @@ class NetworkRecordsUiTest {
         compose.onNodeWithText("Domain-unused").assertDoesNotExist()
     }
 
+    @Test fun requestAndDnsSheetsKeepRuleSeedsAndNeverRunACheckOnOpen() {
+        val source = Fixture().apply { recording = true }
+        show(source)
+        waitFor("slow.fixture")
+        compose.onNodeWithText("slow.fixture").performClick()
+        compose.onNodeWithTag("record-check").assertExists()
+        compose.onNodeWithTag("record-rule").performScrollTo().performClick()
+        assertEquals(ConnectionSeed("slow.fixture:443", "tcp", 0, 2_000L,
+            listOf("weave:0a1b2c3d:NODE", "group.fixture", "DEFAULT")), source.rule)
+        compose.onNodeWithTag("record-tab-dns").performClick()
+        waitFor("25 ms")
+        compose.onNodeWithText("fine.fixture").performClick()
+        compose.onNodeWithTag("record-rule").performScrollTo().performClick()
+        assertEquals(ConnectionSeed("fine.fixture", "", 0, 1_000L, emptyList()), source.rule)
+        assertEquals(null, source.tested)
+    }
+
     @Test fun aFailedRequestOpensTheCheckWithItsAddress() {
         val source = Fixture().apply { recording = true }
         show(source)
         waitFor("slow.fixture")
         compose.onNode(hasText("slow.fixture", substring = true)).performClick()
+        compose.onNodeWithTag("record-check").performScrollTo().performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("diagnosis-run").performClick()
         waitFor(context.getString(R.string.diag_v_target))

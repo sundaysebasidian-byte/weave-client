@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="plot_flow">Трафик идёт от %1$d групп приложений к %2$d выходам. Чем шире полоса, тем больше трафика.</string>
+    <string name="plot_connection">%1$s подключается к %2$s через %3$s и передаёт %4$s.</string>
+    <string name="plot_records">На графике по времени показано записей — %1$d, из них с ошибками — %2$d.</string>
+    <string name="plot_bin">Около %1$s было записей — %2$d, из них с ошибками — %3$d.</string>
+    <string name="plot_timeline">%1$s начато в %2$s, %3$s, %4$s.</string>
+    <string name="plot_axis">Шкала в миллисекундах. Точки показывают медианную задержку, полосы — джиттер, крестики — ошибки.</string>
+    <string name="plot_break">Последний интервал сжат.</string>
+    <string name="plot_days">Доля успешных проверок за последние %1$d дн. от ранних к поздним — %2$s.</string>
+    <string name="plot_gap">Нет данных</string>
+</resources>

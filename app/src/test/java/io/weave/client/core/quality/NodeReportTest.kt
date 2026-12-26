@@ -71,6 +71,33 @@ class NodeReportTest {
         assertTrue(store.report(day, time, 7, emptyList())!!.rows.isEmpty())
     }
 
+    @Test fun dailyRatesUseAttemptsAndLeaveUnrecordedDaysEmptyAcrossWindows() {
+        val store = ProbeHistory(File(temp.root, "history")).apply { configure(7, day) }
+        store.add(day, a, 100, 2)
+        store.add(day, a, null)
+        store.add(day - 2, a, null)
+        store.add(day - 6, a, 80)
+        val week = store.report(day, time, 7, listOf(a))!!.rows.single()
+        assertEquals(listOf(1.0, null, null, null, 0.0, null, 1.0 / 3), week.dailyRates)
+        val month = store.report(day, time, 30, listOf(a))!!.rows.single()
+        assertEquals(List<Double?>(23) { null } + week.dailyRates, month.dailyRates)
+        assertEquals(2, month.poorDays)
+    }
+
+    @Test fun dailyRatesHandleEmptyZeroAndLargeWeightedSamplesWithoutOverflow() {
+        val tally = NodeReport.Tally()
+        assertEquals(List<Double?>(7) { null }, tally.dailyRates(day, 7))
+        tally.add(day, 0, 0, null)
+        assertNull(tally.dailyRates(day, 1).single())
+        repeat(4096) { tally.add(day, Int.MAX_VALUE, if (it % 2 == 0) Int.MAX_VALUE else 0, Int.MAX_VALUE) }
+        val row = tally.row(a, null, day, 7)
+        assertEquals(0.5, row.rate, 0.0)
+        assertEquals(0.5, row.dailyRates.last()!!, 0.0)
+        assertEquals(Int.MAX_VALUE, row.median)
+        tally.add(Long.MAX_VALUE, 1, 1, 1)
+        assertEquals(listOf(null, null), tally.dailyRates(Long.MIN_VALUE, 2))
+    }
+
     @Test fun numbersAreReadAndRoundedCarefully() {
         assertEquals(0L, parseLimit(" "))
         assertEquals(500L shl 20, parseLimit("500"))
@@ -79,8 +106,8 @@ class NodeReportTest {
         try {
             Locale.setDefault(Locale.ROOT)
             assertEquals("99.9%", percent(0.9999))
-            assertEquals("100.0%", percent(1.0))
-            assertEquals("80.0%", percent(0.8))
+            assertEquals("100%", percent(1.0))
+            assertEquals("80%", percent(0.8))
         } finally { Locale.setDefault(old) }
     }
 }

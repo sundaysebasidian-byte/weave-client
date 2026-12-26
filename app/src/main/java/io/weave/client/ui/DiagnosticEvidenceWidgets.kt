@@ -121,10 +121,12 @@ private val TabularEvidence = TextStyle(fontWeight = FontWeight.SemiBold, fontFe
 
 /** Numeric labels beside the bar are the accessible values; meters are purely decorative. */
 @Composable
-internal fun DiagnosticMeasureBar(fraction: Float, split: Boolean = false) {
+internal fun DiagnosticMeasureBar(
+    fraction: Float, split: Boolean = false, color: Color = MaterialTheme.colorScheme.primary,
+) {
     val track = if (split) MaterialTheme.colorScheme.secondary.copy(alpha = 0.60f)
         else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.13f)
-    val segment = MaterialTheme.colorScheme.primary.copy(alpha = 0.80f)
+    val segment = color.copy(alpha = 0.80f)
     Canvas(
         Modifier.fillMaxWidth().height(WeaveUiTokens.evidenceMeterHeight)
             .clip(RoundedCornerShape(WeaveUiTokens.evidenceMeterHeight)),

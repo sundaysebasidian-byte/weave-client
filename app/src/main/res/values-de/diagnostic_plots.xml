@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="plot_flow">Daten fließen von %1$d App-Gruppen zu %2$d Ausgängen. Breitere Bänder zeigen mehr Datenverkehr.</string>
+    <string name="plot_connection">%1$s hat über %3$s eine Verbindung zu %2$s hergestellt und %4$s übertragen.</string>
+    <string name="plot_records">Das Diagramm zeigt %1$d Einträge im Zeitverlauf, davon %2$d fehlgeschlagen.</string>
+    <string name="plot_bin">Um %1$s gab es %2$d Einträge, davon %3$d fehlgeschlagen.</string>
+    <string name="plot_timeline">%1$s begann um %2$s, %3$s, %4$s.</string>
+    <string name="plot_axis">Auf der Millisekundenskala zeigen Punkte die mediane Latenz, Bänder den Jitter und Kreuze die Fehler.</string>
+    <string name="plot_break">Das letzte Intervall ist gestaucht.</string>
+    <string name="plot_days">Die täglichen Erfolgsquoten der letzten %1$d Tage lauten in zeitlicher Reihenfolge %2$s.</string>
+    <string name="plot_gap">Keine Daten</string>
+</resources>

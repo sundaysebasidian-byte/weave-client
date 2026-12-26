@@ -7,7 +7,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -179,8 +179,8 @@ class MeasureUiTest {
         waitFor(context.getString(R.string.mt_line_missing))
         val rows = compose.onAllNodesWithTag("compare-row")
         assertEquals(3, rows.fetchSemanticsNodes().size)
-        rows[0].assert(hasAnyDescendant(hasText("Fixture A")))
-        rows[2].assert(hasAnyDescendant(hasText("Fixture B")))
+        rows[0].assert(hasText("Fixture A")).assert(hasContentDescription("45 ms", substring = true))
+        rows[2].assert(hasText("Fixture B")).assert(hasText(context.getString(R.string.mt_line_missing)))
         assertEquals(3, source.calls.size)
         assertEquals("the chosen nodes load together, once", listOf("Fixture A, Fixture B"), source.loads.toList())
         assertTrue(source.calls.all { it.endsWith(MeasureEndpoints.LATENCY_HOST) })
@@ -195,7 +195,7 @@ class MeasureUiTest {
         compose.waitUntil(5_000) { source.calls.isNotEmpty() }
         compose.waitForIdle()
         compose.onNodeWithTag("compare-row").assertExists()
-        compose.onNodeWithTag("measure-run").assert(hasText(localizeWeaveText("取消", WeaveLanguage.SIMPLIFIED_CHINESE)))
+        compose.onNodeWithTag("measure-run").assert(hasContentDescription(localizeWeaveText("取消", WeaveLanguage.SIMPLIFIED_CHINESE)))
         session.value = 2L
         compose.waitUntil(5_000) { source.stopped.isCompleted }
         compose.onAllNodesWithTag("compare-row").fetchSemanticsNodes().let { assertTrue(it.isEmpty()) }

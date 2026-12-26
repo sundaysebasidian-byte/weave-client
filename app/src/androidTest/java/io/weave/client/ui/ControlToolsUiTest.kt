@@ -10,6 +10,8 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -160,8 +162,9 @@ class ControlToolsUiTest {
             asked += days
             if (kept == 0) return null
             return NodeReport(days, minOf(days, kept), 5, listOf(
-                NodeReport.Row(nodes[0], 6, 17, 18, 88, 12, 5, 1, 0.5, 120),
-                NodeReport.Row(nodes[1], 1, 0, 3, null, null, 1, 1, null, null),
+                NodeReport.Row(nodes[0], 6, 17, 18, 88, 12, 5, 1, 0.5, 120,
+                    List<Double?>(days - 7) { null } + listOf(1.0, null, 1.0, 1.0, null, 2.0 / 3, 1.0)),
+                NodeReport.Row(nodes[1], 1, 0, 3, null, null, 1, 1, null, null, List<Double?>(days - 1) { null } + 0.0),
             ))
         }
         override suspend fun keepMonth() { kept = 31 }
@@ -180,9 +183,27 @@ class ControlToolsUiTest {
         compose.onNodeWithText(text(R.string.rpt_keep)).performScrollTo().performClick()
         waitForTag("report-node-a")
         waitForText("94.4%")
+        compose.onNodeWithTag("report-node-a").performClick()
         waitForText(text(R.string.rpt_poor, "1"))
+        compose.onNodeWithTag("diagnostic-dismiss").performClick()
         compose.onNodeWithTag("report-month").performClick()
         compose.waitUntil(timeout) { source.asked.last() == NodeReport.MONTH_DAYS }
+    }
+
+    @Test fun dailySuccessRatesAreReadInOrderWithGaps() {
+        val nodes = listOf(ProxyNode("a", "Fixture A", "", "sub", "http", null), ProxyNode("b", "Fixture B", "", "sub", "http", null))
+        val source = Reports().apply { kept = 31 }
+        show { NodeReportScreen(source, nodes) {} }
+        val gap = text(R.string.plot_gap)
+        val week = listOf(percent(1.0), gap, percent(1.0), percent(1.0), gap, percent(2.0 / 3), percent(1.0))
+        waitForTag("report-node-a")
+        compose.onNodeWithTag("report-node-a").assert(hasContentDescription(
+            text(R.string.plot_days, 7, week.joinToString(", ")), substring = true))
+        compose.onNodeWithTag("report-node-b").assert(hasContentDescription(text(R.string.rpt_few), substring = true))
+        compose.onNodeWithTag("report-month").performClick()
+        val month = text(R.string.plot_days, 30, (List(23) { gap } + week).joinToString(", "))
+        compose.waitUntil(timeout) { compose.onAllNodes(hasContentDescription(month, substring = true)).fetchSemanticsNodes().size == 1 }
+        compose.onNodeWithTag("report-node-a").assert(hasContentDescription(month, substring = true))
     }
 
     private class Captures : CaptureSource {

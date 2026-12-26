@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="plot_flow">El tráfico va de %1$d grupos de aplicaciones a %2$d salidas. Las bandas más anchas indican más tráfico.</string>
+    <string name="plot_connection">%1$s se conectó a %2$s mediante %3$s y transfirió %4$s.</string>
+    <string name="plot_records">El gráfico muestra %1$d registros en el tiempo, con %2$d fallos.</string>
+    <string name="plot_bin">Cerca de las %1$s hubo %2$d registros, con %3$d fallos.</string>
+    <string name="plot_timeline">%1$s comenzó a las %2$s, %3$s, %4$s.</string>
+    <string name="plot_axis">En la escala de milisegundos, los puntos indican la mediana de latencia, las bandas la variación y las cruces los fallos.</string>
+    <string name="plot_break">El último intervalo está comprimido.</string>
+    <string name="plot_days">Las tasas de éxito diarias de los últimos %1$d días, en orden cronológico, son %2$s.</string>
+    <string name="plot_gap">Sin datos</string>
+</resources>

@@ -68,19 +68,56 @@ class ObservationUiRegressionTest {
 
     @Test fun overviewAndStateAreValidRowIdsAndFilterKeepsTheCorrectRowAction() {
         val closed = AtomicReference<String>()
-        val snapshot = CoreConnectionsSnapshot(listOf(row("overview"), row("state")), 0, 0)
+        val snapshot = CoreConnectionsSnapshot(
+            listOf(row("overview").copy(hasMeasuredCounters = true, downloadBytes = 100), row("state")), 0, 100,
+        )
         compose.setContent {
-            Shell { ConnectionsScreen({}, { snapshot }, { closed.set(it); true }, { false }) }
+            StillKeyboard { Shell { ConnectionsScreen({}, { snapshot }, { closed.set(it); true }, { false }) } }
         }
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("traffic-flow").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("connections-overview").assertIsDisplayed()
         compose.onNodeWithText("overview.invalid").assertIsDisplayed()
+        compose.onNodeWithTag("socket-query").assertDoesNotExist()
+        compose.onNodeWithTag("socket-search").performClick()
         val search = compose.onNode(hasSetTextAction())
         search.performTextReplacement("no match")
         compose.onNodeWithText("没有匹配的连接").assertExists()
         search.performTextReplacement("state.invalid")
-        compose.onNode(hasText("state.invalid") and !hasSetTextAction()).assertIsDisplayed()
-        compose.onNodeWithContentDescription("断开连接").performClick()
+        compose.onNode(hasText("state.invalid") and !hasSetTextAction()).assertIsDisplayed().performClick()
+        compose.onNodeWithTag("socket-close").performScrollTo().performClick()
         compose.waitUntil(5_000) { closed.get() == "state" }
+    }
+
+    @Test fun flowFiltersToggleAndCloseOnlyTheChosenSocketFromItsSheet() {
+        val closed = AtomicReference<String>()
+        val direct = row("first").copy(uid = 45001, chain = listOf("DIRECT"), destination = "first.example.com:443",
+            downloadBytes = 150, hasMeasuredCounters = true)
+        val other = direct.copy(id = "second", uid = 45002, destination = "second.example.com:80",
+            chain = listOf("weave:12345678:Example"), downloadBytes = 75)
+        compose.setContent {
+            Shell {
+                ConnectionsScreen({}, { CoreConnectionsSnapshot(listOf(direct, other), 0, 225) },
+                    { closed.set(it); true }, { false })
+            }
+        }
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("flow-app-45001").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("暂停").performClick()
+        val app = compose.onNodeWithTag("flow-app-45001")
+        app.assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp).performClick()
+        app.assertIsSelected()
+        compose.onNodeWithText("first.example.com").assertIsDisplayed()
+        compose.onNodeWithText("second.example.com").assertDoesNotExist()
+        app.performClick().assertIsNotSelected()
+        compose.onNodeWithText("second.example.com").assertIsDisplayed()
+        val exit = compose.onNodeWithTag("flow-exit-1")
+        exit.assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp).performClick()
+        compose.onNodeWithText("first.example.com").assertDoesNotExist()
+        compose.onNodeWithText("second.example.com").performClick()
+        compose.onNodeWithText("second.example.com:80").assertExists()
+        compose.onNodeWithTag("socket-close").performScrollTo().performClick()
+        compose.waitUntil(5_000) { closed.get() == "second" }
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("first.example.com").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("second.example.com").assertDoesNotExist()
     }
 
     @Test fun aFailedRefreshDisablesActionsOnTheLastDisplayedSnapshot() {
@@ -93,11 +130,13 @@ class ObservationUiRegressionTest {
                 }, { false }, { false })
             }
         }
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("sample.invalid").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithContentDescription("断开全部").assertIsEnabled()
         compose.mainClock.advanceTimeBy(2_500)
         compose.waitUntil(10_000) { reads.get() >= 2 }
         compose.onNodeWithContentDescription("断开全部").assertIsNotEnabled()
-        compose.onNodeWithContentDescription("断开连接").assertIsNotEnabled()
+        compose.onNodeWithText("sample.invalid").performClick()
+        compose.onNodeWithTag("socket-close").assertIsNotEnabled()
     }
 
     @Test fun pendingTotalsAreAbsentAndPausingSurvivesRecreation() {

@@ -301,9 +301,9 @@ private fun DnsProbePanel(
                                     !it.measured -> "尚未检测"
                                     else -> "不可达"
                                 },
-                                color = if (it.available) {
-                                    MaterialTheme.colorScheme.primary
-                                } else if (it.measured) {
+                                color = if (it.available && it.latencyMs != null) {
+                                    weaveToneColor(latencyTone(it.latencyMs.toLong()))
+                                } else if (it.measured && !it.available) {
                                     MaterialTheme.colorScheme.error
                                 } else {
                                     MaterialTheme.colorScheme.onSurfaceVariant
@@ -321,6 +321,7 @@ private fun DnsProbePanel(
                     if (latency != null && slowestMs != null && slowestMs > 0) {
                         WeaveMeterBar(
                             fraction = latency.toFloat() / slowestMs,
+                            color = weaveToneColor(latencyTone(latency.toLong())),
                             modifier = Modifier.fillMaxWidth(),
                             height = 3.dp,
                         )
