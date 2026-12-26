@@ -1,0 +1,3207 @@
+{
+  "proxyLeaf": "weave-fixture::Test node",
+  "scenarioPayloads": {
+    "apps-25-75": {
+      "connections": [
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 10,
+          "id": "00000000-0000-0000-0000-0000000000dd",
+          "metadata": {
+            "host": "small-fixture.fixture.invalid",
+            "network": "tcp",
+            "process": "small.exe"
+          },
+          "rule": "MATCH",
+          "upload": 0
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 0,
+          "id": "00000000-0000-0000-0000-0000000000de",
+          "metadata": {
+            "host": "large-fixture.fixture.invalid",
+            "network": "tcp",
+            "process": "large.exe"
+          },
+          "rule": "MATCH",
+          "upload": 30
+        }
+      ],
+      "downloadTotal": 4400,
+      "uploadTotal": 2200
+    },
+    "apps-large": {
+      "connections": [
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 9223372036854775807,
+          "id": "00000000-0000-0000-0000-0000000000e7",
+          "metadata": {
+            "host": "large-a.fixture.invalid",
+            "network": "tcp",
+            "process": "alpha.exe"
+          },
+          "rule": "MATCH",
+          "upload": 9223372036854775807
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 9223372036854775807,
+          "id": "00000000-0000-0000-0000-0000000000e8",
+          "metadata": {
+            "host": "large-b.fixture.invalid",
+            "network": "tcp",
+            "process": "beta.exe"
+          },
+          "rule": "MATCH",
+          "upload": 9223372036854775807
+        }
+      ],
+      "downloadTotal": 9223372036854775807,
+      "uploadTotal": 9223372036854775807
+    },
+    "apps-positive-zero": {
+      "connections": [
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 0,
+          "id": "00000000-0000-0000-0000-0000000000d3",
+          "metadata": {
+            "host": "zero-app.fixture.invalid",
+            "network": "tcp",
+            "process": "zero.exe"
+          },
+          "rule": "MATCH",
+          "upload": 0
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 12,
+          "id": "00000000-0000-0000-0000-0000000000d4",
+          "metadata": {
+            "host": "positive-fixture.fixture.invalid",
+            "network": "tcp",
+            "process": "positive.exe"
+          },
+          "rule": "MATCH",
+          "upload": 8
+        }
+      ],
+      "downloadTotal": 4400,
+      "uploadTotal": 2200
+    },
+    "apps-zero": {
+      "connections": [
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 0,
+          "id": "00000000-0000-0000-0000-0000000000c9",
+          "metadata": {
+            "host": "zero-app.fixture.invalid",
+            "network": "tcp",
+            "process": "zero.exe"
+          },
+          "rule": "MATCH",
+          "upload": 0
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 0,
+          "id": "00000000-0000-0000-0000-0000000000ca",
+          "metadata": {
+            "host": "unknown-one.fixture.invalid",
+            "network": "tcp",
+            "process": null
+          },
+          "rule": "MATCH",
+          "upload": 0
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 0,
+          "id": "00000000-0000-0000-0000-0000000000cb",
+          "metadata": {
+            "host": "unknown-two.fixture.invalid",
+            "network": "tcp",
+            "process": null
+          },
+          "rule": "MATCH",
+          "upload": 0
+        },
+        {
+          "chains": [
+            "DIRECT"
+          ],
+          "download": 99,
+          "id": "00000000-0000-0000-0000-0000000000cc",
+          "metadata": {
+            "host": "direct-fixture.fixture.invalid",
+            "network": "tcp",
+            "process": "direct.exe"
+          },
+          "rule": "MATCH",
+          "upload": 88
+        },
+        {
+          "chains": [
+            "unclassified-fixture"
+          ],
+          "download": 77,
+          "id": "00000000-0000-0000-0000-0000000000cd",
+          "metadata": {
+            "host": "unclassified-fixture.fixture.invalid",
+            "network": "tcp",
+            "process": "other.exe"
+          },
+          "rule": "MATCH",
+          "upload": 66
+        }
+      ],
+      "downloadTotal": 4400,
+      "uploadTotal": 2200
+    },
+    "empty": {
+      "connections": [],
+      "downloadTotal": 4400,
+      "uploadTotal": 2200
+    },
+    "lazy100": {
+      "connections": [
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 1024,
+          "id": "00000000-0000-0000-0000-000000000001",
+          "metadata": {
+            "host": "take-quarter-001.fixture.invalid",
+            "network": "tcp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 1
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 2048,
+          "id": "00000000-0000-0000-0000-000000000002",
+          "metadata": {
+            "host": "take-quarter-002.fixture.invalid",
+            "network": "udp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 2
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 3072,
+          "id": "00000000-0000-0000-0000-000000000003",
+          "metadata": {
+            "host": "take-quarter-003.fixture.invalid",
+            "network": "unknown-fixture",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 3
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 4096,
+          "id": "00000000-0000-0000-0000-000000000004",
+          "metadata": {
+            "host": "take-quarter-004.fixture.invalid",
+            "network": "tcp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 4
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 5120,
+          "id": "00000000-0000-0000-0000-000000000005",
+          "metadata": {
+            "host": "take-quarter-005.fixture.invalid",
+            "network": "udp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 5
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 6144,
+          "id": "00000000-0000-0000-0000-000000000006",
+          "metadata": {
+            "host": "take-quarter-006.fixture.invalid",
+            "network": "unknown-fixture",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 6
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 7168,
+          "id": "00000000-0000-0000-0000-000000000007",
+          "metadata": {
+            "host": "take-quarter-007.fixture.invalid",
+            "network": "tcp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 7
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 8192,
+          "id": "00000000-0000-0000-0000-000000000008",
+          "metadata": {
+            "host": "take-quarter-008.fixture.invalid",
+            "network": "udp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 8
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 9216,
+          "id": "00000000-0000-0000-0000-000000000009",
+          "metadata": {
+            "host": "take-quarter-009.fixture.invalid",
+            "network": "unknown-fixture",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 9
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 10240,
+          "id": "00000000-0000-0000-0000-00000000000a",
+          "metadata": {
+            "host": "take-quarter-010.fixture.invalid",
+            "network": "tcp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 10
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 11264,
+          "id": "00000000-0000-0000-0000-00000000000b",
+          "metadata": {
+            "host": "quarter-011.fixture.invalid",
+            "network": "udp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 11
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 12288,
+          "id": "00000000-0000-0000-0000-00000000000c",
+          "metadata": {
+            "host": "quarter-012.fixture.invalid",
+            "network": "unknown-fixture",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 12
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 13312,
+          "id": "00000000-0000-0000-0000-00000000000d",
+          "metadata": {
+            "host": "quarter-013.fixture.invalid",
+            "network": "tcp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 13
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 14336,
+          "id": "00000000-0000-0000-0000-00000000000e",
+          "metadata": {
+            "host": "quarter-014.fixture.invalid",
+            "network": "udp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 14
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 15360,
+          "id": "00000000-0000-0000-0000-00000000000f",
+          "metadata": {
+            "host": "quarter-015.fixture.invalid",
+            "network": "unknown-fixture",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 15
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 16384,
+          "id": "00000000-0000-0000-0000-000000000010",
+          "metadata": {
+            "host": "quarter-016.fixture.invalid",
+            "network": "tcp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 16
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 17408,
+          "id": "00000000-0000-0000-0000-000000000011",
+          "metadata": {
+            "host": "quarter-017.fixture.invalid",
+            "network": "udp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 17
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 18432,
+          "id": "00000000-0000-0000-0000-000000000012",
+          "metadata": {
+            "host": "quarter-018.fixture.invalid",
+            "network": "unknown-fixture",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 18
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 19456,
+          "id": "00000000-0000-0000-0000-000000000013",
+          "metadata": {
+            "host": "quarter-019.fixture.invalid",
+            "network": "tcp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 19
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 20480,
+          "id": "00000000-0000-0000-0000-000000000014",
+          "metadata": {
+            "host": "quarter-020.fixture.invalid",
+            "network": "udp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 20
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 21504,
+          "id": "00000000-0000-0000-0000-000000000015",
+          "metadata": {
+            "host": "quarter-021.fixture.invalid",
+            "network": "unknown-fixture",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 21
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 22528,
+          "id": "00000000-0000-0000-0000-000000000016",
+          "metadata": {
+            "host": "quarter-022.fixture.invalid",
+            "network": "tcp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 22
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 23552,
+          "id": "00000000-0000-0000-0000-000000000017",
+          "metadata": {
+            "host": "quarter-023.fixture.invalid",
+            "network": "udp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 23
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 24576,
+          "id": "00000000-0000-0000-0000-000000000018",
+          "metadata": {
+            "host": "quarter-024.fixture.invalid",
+            "network": "unknown-fixture",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 24
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 25600,
+          "id": "00000000-0000-0000-0000-000000000019",
+          "metadata": {
+            "host": "quarter-025.fixture.invalid",
+            "network": "tcp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 25
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 26624,
+          "id": "00000000-0000-0000-0000-00000000001a",
+          "metadata": {
+            "host": "other-026.fixture.invalid",
+            "network": "udp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 26
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 27648,
+          "id": "00000000-0000-0000-0000-00000000001b",
+          "metadata": {
+            "host": "other-027.fixture.invalid",
+            "network": "unknown-fixture",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 27
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 28672,
+          "id": "00000000-0000-0000-0000-00000000001c",
+          "metadata": {
+            "host": "other-028.fixture.invalid",
+            "network": "tcp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 28
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 29696,
+          "id": "00000000-0000-0000-0000-00000000001d",
+          "metadata": {
+            "host": "other-029.fixture.invalid",
+            "network": "udp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 29
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 30720,
+          "id": "00000000-0000-0000-0000-00000000001e",
+          "metadata": {
+            "host": "other-030.fixture.invalid",
+            "network": "unknown-fixture",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 30
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 31744,
+          "id": "00000000-0000-0000-0000-00000000001f",
+          "metadata": {
+            "host": "other-031.fixture.invalid",
+            "network": "tcp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 31
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 32768,
+          "id": "00000000-0000-0000-0000-000000000020",
+          "metadata": {
+            "host": "other-032.fixture.invalid",
+            "network": "udp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 32
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 33792,
+          "id": "00000000-0000-0000-0000-000000000021",
+          "metadata": {
+            "host": "other-033.fixture.invalid",
+            "network": "unknown-fixture",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 33
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 34816,
+          "id": "00000000-0000-0000-0000-000000000022",
+          "metadata": {
+            "host": "other-034.fixture.invalid",
+            "network": "tcp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 34
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 35840,
+          "id": "00000000-0000-0000-0000-000000000023",
+          "metadata": {
+            "host": "other-035.fixture.invalid",
+            "network": "udp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 35
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 36864,
+          "id": "00000000-0000-0000-0000-000000000024",
+          "metadata": {
+            "host": "other-036.fixture.invalid",
+            "network": "unknown-fixture",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 36
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 37888,
+          "id": "00000000-0000-0000-0000-000000000025",
+          "metadata": {
+            "host": "other-037.fixture.invalid",
+            "network": "tcp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 37
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 38912,
+          "id": "00000000-0000-0000-0000-000000000026",
+          "metadata": {
+            "host": "other-038.fixture.invalid",
+            "network": "udp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 38
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 39936,
+          "id": "00000000-0000-0000-0000-000000000027",
+          "metadata": {
+            "host": "other-039.fixture.invalid",
+            "network": "unknown-fixture",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 39
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 40960,
+          "id": "00000000-0000-0000-0000-000000000028",
+          "metadata": {
+            "host": "other-040.fixture.invalid",
+            "network": "tcp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 40
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 41984,
+          "id": "00000000-0000-0000-0000-000000000029",
+          "metadata": {
+            "host": "other-041.fixture.invalid",
+            "network": "udp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 41
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 43008,
+          "id": "00000000-0000-0000-0000-00000000002a",
+          "metadata": {
+            "host": "other-042.fixture.invalid",
+            "network": "unknown-fixture",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 42
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 44032,
+          "id": "00000000-0000-0000-0000-00000000002b",
+          "metadata": {
+            "host": "other-043.fixture.invalid",
+            "network": "tcp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 43
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 45056,
+          "id": "00000000-0000-0000-0000-00000000002c",
+          "metadata": {
+            "host": "other-044.fixture.invalid",
+            "network": "udp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 44
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 46080,
+          "id": "00000000-0000-0000-0000-00000000002d",
+          "metadata": {
+            "host": "other-045.fixture.invalid",
+            "network": "unknown-fixture",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 45
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 47104,
+          "id": "00000000-0000-0000-0000-00000000002e",
+          "metadata": {
+            "host": "other-046.fixture.invalid",
+            "network": "tcp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 46
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 48128,
+          "id": "00000000-0000-0000-0000-00000000002f",
+          "metadata": {
+            "host": "other-047.fixture.invalid",
+            "network": "udp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 47
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 49152,
+          "id": "00000000-0000-0000-0000-000000000030",
+          "metadata": {
+            "host": "other-048.fixture.invalid",
+            "network": "unknown-fixture",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 48
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 50176,
+          "id": "00000000-0000-0000-0000-000000000031",
+          "metadata": {
+            "host": "other-049.fixture.invalid",
+            "network": "tcp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 49
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 51200,
+          "id": "00000000-0000-0000-0000-000000000032",
+          "metadata": {
+            "host": "other-050.fixture.invalid",
+            "network": "udp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 50
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 52224,
+          "id": "00000000-0000-0000-0000-000000000033",
+          "metadata": {
+            "host": "other-051.fixture.invalid",
+            "network": "unknown-fixture",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 51
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 53248,
+          "id": "00000000-0000-0000-0000-000000000034",
+          "metadata": {
+            "host": "other-052.fixture.invalid",
+            "network": "tcp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 52
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 54272,
+          "id": "00000000-0000-0000-0000-000000000035",
+          "metadata": {
+            "host": "other-053.fixture.invalid",
+            "network": "udp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 53
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 55296,
+          "id": "00000000-0000-0000-0000-000000000036",
+          "metadata": {
+            "host": "other-054.fixture.invalid",
+            "network": "unknown-fixture",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 54
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 56320,
+          "id": "00000000-0000-0000-0000-000000000037",
+          "metadata": {
+            "host": "other-055.fixture.invalid",
+            "network": "tcp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 55
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 57344,
+          "id": "00000000-0000-0000-0000-000000000038",
+          "metadata": {
+            "host": "other-056.fixture.invalid",
+            "network": "udp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 56
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 58368,
+          "id": "00000000-0000-0000-0000-000000000039",
+          "metadata": {
+            "host": "other-057.fixture.invalid",
+            "network": "unknown-fixture",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 57
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 59392,
+          "id": "00000000-0000-0000-0000-00000000003a",
+          "metadata": {
+            "host": "other-058.fixture.invalid",
+            "network": "tcp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 58
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 60416,
+          "id": "00000000-0000-0000-0000-00000000003b",
+          "metadata": {
+            "host": "other-059.fixture.invalid",
+            "network": "udp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 59
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 61440,
+          "id": "00000000-0000-0000-0000-00000000003c",
+          "metadata": {
+            "host": "other-060.fixture.invalid",
+            "network": "unknown-fixture",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 60
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 62464,
+          "id": "00000000-0000-0000-0000-00000000003d",
+          "metadata": {
+            "host": "other-061.fixture.invalid",
+            "network": "tcp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 61
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 63488,
+          "id": "00000000-0000-0000-0000-00000000003e",
+          "metadata": {
+            "host": "other-062.fixture.invalid",
+            "network": "udp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 62
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 64512,
+          "id": "00000000-0000-0000-0000-00000000003f",
+          "metadata": {
+            "host": "other-063.fixture.invalid",
+            "network": "unknown-fixture",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 63
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 65536,
+          "id": "00000000-0000-0000-0000-000000000040",
+          "metadata": {
+            "host": "other-064.fixture.invalid",
+            "network": "tcp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 64
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 66560,
+          "id": "00000000-0000-0000-0000-000000000041",
+          "metadata": {
+            "host": "other-065.fixture.invalid",
+            "network": "udp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 65
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 67584,
+          "id": "00000000-0000-0000-0000-000000000042",
+          "metadata": {
+            "host": "other-066.fixture.invalid",
+            "network": "unknown-fixture",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 66
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 68608,
+          "id": "00000000-0000-0000-0000-000000000043",
+          "metadata": {
+            "host": "other-067.fixture.invalid",
+            "network": "tcp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 67
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 69632,
+          "id": "00000000-0000-0000-0000-000000000044",
+          "metadata": {
+            "host": "other-068.fixture.invalid",
+            "network": "udp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 68
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 70656,
+          "id": "00000000-0000-0000-0000-000000000045",
+          "metadata": {
+            "host": "other-069.fixture.invalid",
+            "network": "unknown-fixture",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 69
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 71680,
+          "id": "00000000-0000-0000-0000-000000000046",
+          "metadata": {
+            "host": "other-070.fixture.invalid",
+            "network": "tcp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 70
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 72704,
+          "id": "00000000-0000-0000-0000-000000000047",
+          "metadata": {
+            "host": "other-071.fixture.invalid",
+            "network": "udp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 71
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 73728,
+          "id": "00000000-0000-0000-0000-000000000048",
+          "metadata": {
+            "host": "other-072.fixture.invalid",
+            "network": "unknown-fixture",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 72
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 74752,
+          "id": "00000000-0000-0000-0000-000000000049",
+          "metadata": {
+            "host": "other-073.fixture.invalid",
+            "network": "tcp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 73
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 75776,
+          "id": "00000000-0000-0000-0000-00000000004a",
+          "metadata": {
+            "host": "other-074.fixture.invalid",
+            "network": "udp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 74
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 76800,
+          "id": "00000000-0000-0000-0000-00000000004b",
+          "metadata": {
+            "host": "other-075.fixture.invalid",
+            "network": "unknown-fixture",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 75
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 77824,
+          "id": "00000000-0000-0000-0000-00000000004c",
+          "metadata": {
+            "host": "other-076.fixture.invalid",
+            "network": "tcp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 76
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 78848,
+          "id": "00000000-0000-0000-0000-00000000004d",
+          "metadata": {
+            "host": "other-077.fixture.invalid",
+            "network": "udp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 77
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 79872,
+          "id": "00000000-0000-0000-0000-00000000004e",
+          "metadata": {
+            "host": "other-078.fixture.invalid",
+            "network": "unknown-fixture",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 78
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 80896,
+          "id": "00000000-0000-0000-0000-00000000004f",
+          "metadata": {
+            "host": "other-079.fixture.invalid",
+            "network": "tcp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 79
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 81920,
+          "id": "00000000-0000-0000-0000-000000000050",
+          "metadata": {
+            "host": "other-080.fixture.invalid",
+            "network": "udp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 80
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 82944,
+          "id": "00000000-0000-0000-0000-000000000051",
+          "metadata": {
+            "host": "other-081.fixture.invalid",
+            "network": "unknown-fixture",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 81
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 83968,
+          "id": "00000000-0000-0000-0000-000000000052",
+          "metadata": {
+            "host": "other-082.fixture.invalid",
+            "network": "tcp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 82
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 84992,
+          "id": "00000000-0000-0000-0000-000000000053",
+          "metadata": {
+            "host": "other-083.fixture.invalid",
+            "network": "udp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 83
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 86016,
+          "id": "00000000-0000-0000-0000-000000000054",
+          "metadata": {
+            "host": "other-084.fixture.invalid",
+            "network": "unknown-fixture",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 84
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 87040,
+          "id": "00000000-0000-0000-0000-000000000055",
+          "metadata": {
+            "host": "other-085.fixture.invalid",
+            "network": "tcp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 85
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 88064,
+          "id": "00000000-0000-0000-0000-000000000056",
+          "metadata": {
+            "host": "other-086.fixture.invalid",
+            "network": "udp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 86
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 89088,
+          "id": "00000000-0000-0000-0000-000000000057",
+          "metadata": {
+            "host": "other-087.fixture.invalid",
+            "network": "unknown-fixture",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 87
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 90112,
+          "id": "00000000-0000-0000-0000-000000000058",
+          "metadata": {
+            "host": "other-088.fixture.invalid",
+            "network": "tcp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 88
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 91136,
+          "id": "00000000-0000-0000-0000-000000000059",
+          "metadata": {
+            "host": "other-089.fixture.invalid",
+            "network": "udp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 89
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 92160,
+          "id": "00000000-0000-0000-0000-00000000005a",
+          "metadata": {
+            "host": "other-090.fixture.invalid",
+            "network": "unknown-fixture",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 90
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 93184,
+          "id": "00000000-0000-0000-0000-00000000005b",
+          "metadata": {
+            "host": "other-091.fixture.invalid",
+            "network": "tcp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 91
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 94208,
+          "id": "00000000-0000-0000-0000-00000000005c",
+          "metadata": {
+            "host": "other-092.fixture.invalid",
+            "network": "udp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 92
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 95232,
+          "id": "00000000-0000-0000-0000-00000000005d",
+          "metadata": {
+            "host": "other-093.fixture.invalid",
+            "network": "unknown-fixture",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 93
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 96256,
+          "id": "00000000-0000-0000-0000-00000000005e",
+          "metadata": {
+            "host": "other-094.fixture.invalid",
+            "network": "tcp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 94
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 97280,
+          "id": "00000000-0000-0000-0000-00000000005f",
+          "metadata": {
+            "host": "other-095.fixture.invalid",
+            "network": "udp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 95
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 98304,
+          "id": "00000000-0000-0000-0000-000000000060",
+          "metadata": {
+            "host": "other-096.fixture.invalid",
+            "network": "unknown-fixture",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 96
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 99328,
+          "id": "00000000-0000-0000-0000-000000000061",
+          "metadata": {
+            "host": "other-097.fixture.invalid",
+            "network": "tcp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 97
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 100352,
+          "id": "00000000-0000-0000-0000-000000000062",
+          "metadata": {
+            "host": "other-098.fixture.invalid",
+            "network": "udp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 98
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "id": "00000000-0000-0000-0000-000000000063",
+          "metadata": {
+            "host": "other-099.fixture.invalid",
+            "network": "unknown-fixture",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 99
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 102400,
+          "id": "00000000-0000-0000-0000-000000000064",
+          "metadata": {
+            "host": "other-100.fixture.invalid",
+            "network": "tcp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH"
+        }
+      ],
+      "downloadTotal": 4400,
+      "uploadTotal": 2200
+    },
+    "lazy100-fresh": {
+      "connections": [
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 1024,
+          "id": "00000000-0000-0000-0000-000000000001",
+          "metadata": {
+            "host": "take-quarter-001-fresh.fixture.invalid",
+            "network": "tcp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 1
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 2048,
+          "id": "00000000-0000-0000-0000-000000000002",
+          "metadata": {
+            "host": "take-quarter-002-fresh.fixture.invalid",
+            "network": "udp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 2
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 3072,
+          "id": "00000000-0000-0000-0000-000000000003",
+          "metadata": {
+            "host": "take-quarter-003-fresh.fixture.invalid",
+            "network": "unknown-fixture",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 3
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 4096,
+          "id": "00000000-0000-0000-0000-000000000004",
+          "metadata": {
+            "host": "take-quarter-004-fresh.fixture.invalid",
+            "network": "tcp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 4
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 5120,
+          "id": "00000000-0000-0000-0000-000000000005",
+          "metadata": {
+            "host": "take-quarter-005-fresh.fixture.invalid",
+            "network": "udp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 5
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 6144,
+          "id": "00000000-0000-0000-0000-000000000006",
+          "metadata": {
+            "host": "take-quarter-006-fresh.fixture.invalid",
+            "network": "unknown-fixture",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 6
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 7168,
+          "id": "00000000-0000-0000-0000-000000000007",
+          "metadata": {
+            "host": "take-quarter-007-fresh.fixture.invalid",
+            "network": "tcp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 7
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 8192,
+          "id": "00000000-0000-0000-0000-000000000008",
+          "metadata": {
+            "host": "take-quarter-008-fresh.fixture.invalid",
+            "network": "udp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 8
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 9216,
+          "id": "00000000-0000-0000-0000-000000000009",
+          "metadata": {
+            "host": "take-quarter-009-fresh.fixture.invalid",
+            "network": "unknown-fixture",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 9
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 10240,
+          "id": "00000000-0000-0000-0000-00000000000a",
+          "metadata": {
+            "host": "take-quarter-010-fresh.fixture.invalid",
+            "network": "tcp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 10
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 11264,
+          "id": "00000000-0000-0000-0000-00000000000b",
+          "metadata": {
+            "host": "quarter-011-fresh.fixture.invalid",
+            "network": "udp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 11
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 12288,
+          "id": "00000000-0000-0000-0000-00000000000c",
+          "metadata": {
+            "host": "quarter-012-fresh.fixture.invalid",
+            "network": "unknown-fixture",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 12
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 13312,
+          "id": "00000000-0000-0000-0000-00000000000d",
+          "metadata": {
+            "host": "quarter-013-fresh.fixture.invalid",
+            "network": "tcp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 13
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 14336,
+          "id": "00000000-0000-0000-0000-00000000000e",
+          "metadata": {
+            "host": "quarter-014-fresh.fixture.invalid",
+            "network": "udp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 14
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 15360,
+          "id": "00000000-0000-0000-0000-00000000000f",
+          "metadata": {
+            "host": "quarter-015-fresh.fixture.invalid",
+            "network": "unknown-fixture",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 15
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 16384,
+          "id": "00000000-0000-0000-0000-000000000010",
+          "metadata": {
+            "host": "quarter-016-fresh.fixture.invalid",
+            "network": "tcp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 16
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 17408,
+          "id": "00000000-0000-0000-0000-000000000011",
+          "metadata": {
+            "host": "quarter-017-fresh.fixture.invalid",
+            "network": "udp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 17
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 18432,
+          "id": "00000000-0000-0000-0000-000000000012",
+          "metadata": {
+            "host": "quarter-018-fresh.fixture.invalid",
+            "network": "unknown-fixture",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 18
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 19456,
+          "id": "00000000-0000-0000-0000-000000000013",
+          "metadata": {
+            "host": "quarter-019-fresh.fixture.invalid",
+            "network": "tcp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 19
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 20480,
+          "id": "00000000-0000-0000-0000-000000000014",
+          "metadata": {
+            "host": "quarter-020-fresh.fixture.invalid",
+            "network": "udp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 20
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 21504,
+          "id": "00000000-0000-0000-0000-000000000015",
+          "metadata": {
+            "host": "quarter-021-fresh.fixture.invalid",
+            "network": "unknown-fixture",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 21
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 22528,
+          "id": "00000000-0000-0000-0000-000000000016",
+          "metadata": {
+            "host": "quarter-022-fresh.fixture.invalid",
+            "network": "tcp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 22
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 23552,
+          "id": "00000000-0000-0000-0000-000000000017",
+          "metadata": {
+            "host": "quarter-023-fresh.fixture.invalid",
+            "network": "udp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 23
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 24576,
+          "id": "00000000-0000-0000-0000-000000000018",
+          "metadata": {
+            "host": "quarter-024-fresh.fixture.invalid",
+            "network": "unknown-fixture",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 24
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 25600,
+          "id": "00000000-0000-0000-0000-000000000019",
+          "metadata": {
+            "host": "quarter-025-fresh.fixture.invalid",
+            "network": "tcp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 25
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 26624,
+          "id": "00000000-0000-0000-0000-00000000001a",
+          "metadata": {
+            "host": "other-026-fresh.fixture.invalid",
+            "network": "udp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 26
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 27648,
+          "id": "00000000-0000-0000-0000-00000000001b",
+          "metadata": {
+            "host": "other-027-fresh.fixture.invalid",
+            "network": "unknown-fixture",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 27
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 28672,
+          "id": "00000000-0000-0000-0000-00000000001c",
+          "metadata": {
+            "host": "other-028-fresh.fixture.invalid",
+            "network": "tcp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 28
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 29696,
+          "id": "00000000-0000-0000-0000-00000000001d",
+          "metadata": {
+            "host": "other-029-fresh.fixture.invalid",
+            "network": "udp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 29
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 30720,
+          "id": "00000000-0000-0000-0000-00000000001e",
+          "metadata": {
+            "host": "other-030-fresh.fixture.invalid",
+            "network": "unknown-fixture",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 30
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 31744,
+          "id": "00000000-0000-0000-0000-00000000001f",
+          "metadata": {
+            "host": "other-031-fresh.fixture.invalid",
+            "network": "tcp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 31
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 32768,
+          "id": "00000000-0000-0000-0000-000000000020",
+          "metadata": {
+            "host": "other-032-fresh.fixture.invalid",
+            "network": "udp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 32
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 33792,
+          "id": "00000000-0000-0000-0000-000000000021",
+          "metadata": {
+            "host": "other-033-fresh.fixture.invalid",
+            "network": "unknown-fixture",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 33
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 34816,
+          "id": "00000000-0000-0000-0000-000000000022",
+          "metadata": {
+            "host": "other-034-fresh.fixture.invalid",
+            "network": "tcp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 34
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 35840,
+          "id": "00000000-0000-0000-0000-000000000023",
+          "metadata": {
+            "host": "other-035-fresh.fixture.invalid",
+            "network": "udp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 35
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 36864,
+          "id": "00000000-0000-0000-0000-000000000024",
+          "metadata": {
+            "host": "other-036-fresh.fixture.invalid",
+            "network": "unknown-fixture",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 36
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 37888,
+          "id": "00000000-0000-0000-0000-000000000025",
+          "metadata": {
+            "host": "other-037-fresh.fixture.invalid",
+            "network": "tcp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 37
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 38912,
+          "id": "00000000-0000-0000-0000-000000000026",
+          "metadata": {
+            "host": "other-038-fresh.fixture.invalid",
+            "network": "udp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 38
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 39936,
+          "id": "00000000-0000-0000-0000-000000000027",
+          "metadata": {
+            "host": "other-039-fresh.fixture.invalid",
+            "network": "unknown-fixture",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 39
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 40960,
+          "id": "00000000-0000-0000-0000-000000000028",
+          "metadata": {
+            "host": "other-040-fresh.fixture.invalid",
+            "network": "tcp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 40
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 41984,
+          "id": "00000000-0000-0000-0000-000000000029",
+          "metadata": {
+            "host": "other-041-fresh.fixture.invalid",
+            "network": "udp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 41
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 43008,
+          "id": "00000000-0000-0000-0000-00000000002a",
+          "metadata": {
+            "host": "other-042-fresh.fixture.invalid",
+            "network": "unknown-fixture",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 42
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 44032,
+          "id": "00000000-0000-0000-0000-00000000002b",
+          "metadata": {
+            "host": "other-043-fresh.fixture.invalid",
+            "network": "tcp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 43
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 45056,
+          "id": "00000000-0000-0000-0000-00000000002c",
+          "metadata": {
+            "host": "other-044-fresh.fixture.invalid",
+            "network": "udp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 44
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 46080,
+          "id": "00000000-0000-0000-0000-00000000002d",
+          "metadata": {
+            "host": "other-045-fresh.fixture.invalid",
+            "network": "unknown-fixture",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 45
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 47104,
+          "id": "00000000-0000-0000-0000-00000000002e",
+          "metadata": {
+            "host": "other-046-fresh.fixture.invalid",
+            "network": "tcp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 46
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 48128,
+          "id": "00000000-0000-0000-0000-00000000002f",
+          "metadata": {
+            "host": "other-047-fresh.fixture.invalid",
+            "network": "udp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 47
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 49152,
+          "id": "00000000-0000-0000-0000-000000000030",
+          "metadata": {
+            "host": "other-048-fresh.fixture.invalid",
+            "network": "unknown-fixture",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 48
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 50176,
+          "id": "00000000-0000-0000-0000-000000000031",
+          "metadata": {
+            "host": "other-049-fresh.fixture.invalid",
+            "network": "tcp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 49
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 51200,
+          "id": "00000000-0000-0000-0000-000000000032",
+          "metadata": {
+            "host": "other-050-fresh.fixture.invalid",
+            "network": "udp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 50
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 52224,
+          "id": "00000000-0000-0000-0000-000000000033",
+          "metadata": {
+            "host": "other-051-fresh.fixture.invalid",
+            "network": "unknown-fixture",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 51
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 53248,
+          "id": "00000000-0000-0000-0000-000000000034",
+          "metadata": {
+            "host": "other-052-fresh.fixture.invalid",
+            "network": "tcp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 52
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 54272,
+          "id": "00000000-0000-0000-0000-000000000035",
+          "metadata": {
+            "host": "other-053-fresh.fixture.invalid",
+            "network": "udp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 53
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 55296,
+          "id": "00000000-0000-0000-0000-000000000036",
+          "metadata": {
+            "host": "other-054-fresh.fixture.invalid",
+            "network": "unknown-fixture",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 54
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 56320,
+          "id": "00000000-0000-0000-0000-000000000037",
+          "metadata": {
+            "host": "other-055-fresh.fixture.invalid",
+            "network": "tcp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 55
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 57344,
+          "id": "00000000-0000-0000-0000-000000000038",
+          "metadata": {
+            "host": "other-056-fresh.fixture.invalid",
+            "network": "udp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 56
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 58368,
+          "id": "00000000-0000-0000-0000-000000000039",
+          "metadata": {
+            "host": "other-057-fresh.fixture.invalid",
+            "network": "unknown-fixture",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 57
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 59392,
+          "id": "00000000-0000-0000-0000-00000000003a",
+          "metadata": {
+            "host": "other-058-fresh.fixture.invalid",
+            "network": "tcp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 58
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 60416,
+          "id": "00000000-0000-0000-0000-00000000003b",
+          "metadata": {
+            "host": "other-059-fresh.fixture.invalid",
+            "network": "udp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 59
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 61440,
+          "id": "00000000-0000-0000-0000-00000000003c",
+          "metadata": {
+            "host": "other-060-fresh.fixture.invalid",
+            "network": "unknown-fixture",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 60
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 62464,
+          "id": "00000000-0000-0000-0000-00000000003d",
+          "metadata": {
+            "host": "other-061-fresh.fixture.invalid",
+            "network": "tcp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 61
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 63488,
+          "id": "00000000-0000-0000-0000-00000000003e",
+          "metadata": {
+            "host": "other-062-fresh.fixture.invalid",
+            "network": "udp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 62
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 64512,
+          "id": "00000000-0000-0000-0000-00000000003f",
+          "metadata": {
+            "host": "other-063-fresh.fixture.invalid",
+            "network": "unknown-fixture",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 63
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 65536,
+          "id": "00000000-0000-0000-0000-000000000040",
+          "metadata": {
+            "host": "other-064-fresh.fixture.invalid",
+            "network": "tcp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 64
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 66560,
+          "id": "00000000-0000-0000-0000-000000000041",
+          "metadata": {
+            "host": "other-065-fresh.fixture.invalid",
+            "network": "udp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 65
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 67584,
+          "id": "00000000-0000-0000-0000-000000000042",
+          "metadata": {
+            "host": "other-066-fresh.fixture.invalid",
+            "network": "unknown-fixture",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 66
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 68608,
+          "id": "00000000-0000-0000-0000-000000000043",
+          "metadata": {
+            "host": "other-067-fresh.fixture.invalid",
+            "network": "tcp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 67
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 69632,
+          "id": "00000000-0000-0000-0000-000000000044",
+          "metadata": {
+            "host": "other-068-fresh.fixture.invalid",
+            "network": "udp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 68
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 70656,
+          "id": "00000000-0000-0000-0000-000000000045",
+          "metadata": {
+            "host": "other-069-fresh.fixture.invalid",
+            "network": "unknown-fixture",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 69
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 71680,
+          "id": "00000000-0000-0000-0000-000000000046",
+          "metadata": {
+            "host": "other-070-fresh.fixture.invalid",
+            "network": "tcp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 70
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 72704,
+          "id": "00000000-0000-0000-0000-000000000047",
+          "metadata": {
+            "host": "other-071-fresh.fixture.invalid",
+            "network": "udp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 71
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 73728,
+          "id": "00000000-0000-0000-0000-000000000048",
+          "metadata": {
+            "host": "other-072-fresh.fixture.invalid",
+            "network": "unknown-fixture",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 72
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 74752,
+          "id": "00000000-0000-0000-0000-000000000049",
+          "metadata": {
+            "host": "other-073-fresh.fixture.invalid",
+            "network": "tcp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 73
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 75776,
+          "id": "00000000-0000-0000-0000-00000000004a",
+          "metadata": {
+            "host": "other-074-fresh.fixture.invalid",
+            "network": "udp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 74
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 76800,
+          "id": "00000000-0000-0000-0000-00000000004b",
+          "metadata": {
+            "host": "other-075-fresh.fixture.invalid",
+            "network": "unknown-fixture",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 75
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 77824,
+          "id": "00000000-0000-0000-0000-00000000004c",
+          "metadata": {
+            "host": "other-076-fresh.fixture.invalid",
+            "network": "tcp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 76
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 78848,
+          "id": "00000000-0000-0000-0000-00000000004d",
+          "metadata": {
+            "host": "other-077-fresh.fixture.invalid",
+            "network": "udp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 77
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 79872,
+          "id": "00000000-0000-0000-0000-00000000004e",
+          "metadata": {
+            "host": "other-078-fresh.fixture.invalid",
+            "network": "unknown-fixture",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 78
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 80896,
+          "id": "00000000-0000-0000-0000-00000000004f",
+          "metadata": {
+            "host": "other-079-fresh.fixture.invalid",
+            "network": "tcp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 79
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 81920,
+          "id": "00000000-0000-0000-0000-000000000050",
+          "metadata": {
+            "host": "other-080-fresh.fixture.invalid",
+            "network": "udp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 80
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 82944,
+          "id": "00000000-0000-0000-0000-000000000051",
+          "metadata": {
+            "host": "other-081-fresh.fixture.invalid",
+            "network": "unknown-fixture",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 81
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 83968,
+          "id": "00000000-0000-0000-0000-000000000052",
+          "metadata": {
+            "host": "other-082-fresh.fixture.invalid",
+            "network": "tcp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 82
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 84992,
+          "id": "00000000-0000-0000-0000-000000000053",
+          "metadata": {
+            "host": "other-083-fresh.fixture.invalid",
+            "network": "udp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 83
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 86016,
+          "id": "00000000-0000-0000-0000-000000000054",
+          "metadata": {
+            "host": "other-084-fresh.fixture.invalid",
+            "network": "unknown-fixture",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 84
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 87040,
+          "id": "00000000-0000-0000-0000-000000000055",
+          "metadata": {
+            "host": "other-085-fresh.fixture.invalid",
+            "network": "tcp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 85
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 88064,
+          "id": "00000000-0000-0000-0000-000000000056",
+          "metadata": {
+            "host": "other-086-fresh.fixture.invalid",
+            "network": "udp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 86
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 89088,
+          "id": "00000000-0000-0000-0000-000000000057",
+          "metadata": {
+            "host": "other-087-fresh.fixture.invalid",
+            "network": "unknown-fixture",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 87
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 90112,
+          "id": "00000000-0000-0000-0000-000000000058",
+          "metadata": {
+            "host": "other-088-fresh.fixture.invalid",
+            "network": "tcp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 88
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 91136,
+          "id": "00000000-0000-0000-0000-000000000059",
+          "metadata": {
+            "host": "other-089-fresh.fixture.invalid",
+            "network": "udp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 89
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 92160,
+          "id": "00000000-0000-0000-0000-00000000005a",
+          "metadata": {
+            "host": "other-090-fresh.fixture.invalid",
+            "network": "unknown-fixture",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 90
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 93184,
+          "id": "00000000-0000-0000-0000-00000000005b",
+          "metadata": {
+            "host": "other-091-fresh.fixture.invalid",
+            "network": "tcp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 91
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 94208,
+          "id": "00000000-0000-0000-0000-00000000005c",
+          "metadata": {
+            "host": "other-092-fresh.fixture.invalid",
+            "network": "udp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 92
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 95232,
+          "id": "00000000-0000-0000-0000-00000000005d",
+          "metadata": {
+            "host": "other-093-fresh.fixture.invalid",
+            "network": "unknown-fixture",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 93
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 96256,
+          "id": "00000000-0000-0000-0000-00000000005e",
+          "metadata": {
+            "host": "other-094-fresh.fixture.invalid",
+            "network": "tcp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 94
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 97280,
+          "id": "00000000-0000-0000-0000-00000000005f",
+          "metadata": {
+            "host": "other-095-fresh.fixture.invalid",
+            "network": "udp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 95
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 98304,
+          "id": "00000000-0000-0000-0000-000000000060",
+          "metadata": {
+            "host": "other-096-fresh.fixture.invalid",
+            "network": "unknown-fixture",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 96
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 99328,
+          "id": "00000000-0000-0000-0000-000000000061",
+          "metadata": {
+            "host": "other-097-fresh.fixture.invalid",
+            "network": "tcp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 97
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 100352,
+          "id": "00000000-0000-0000-0000-000000000062",
+          "metadata": {
+            "host": "other-098-fresh.fixture.invalid",
+            "network": "udp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 98
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "id": "00000000-0000-0000-0000-000000000063",
+          "metadata": {
+            "host": "other-099-fresh.fixture.invalid",
+            "network": "unknown-fixture",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH",
+          "upload": 99
+        },
+        {
+          "chains": [
+            "weave-fixture::Test node",
+            "DEFAULT"
+          ],
+          "download": 102400,
+          "id": "00000000-0000-0000-0000-000000000064",
+          "metadata": {
+            "host": "other-100-fresh.fixture.invalid",
+            "network": "tcp",
+            "process": "fixture.exe"
+          },
+          "rule": "MATCH"
+        }
+      ],
+      "downloadTotal": 4400,
+      "uploadTotal": 2200
+    }
+  },
+  "schema": "weave-batch-a-fixture-v1",
+  "synthetic": true
+}

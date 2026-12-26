@@ -1,0 +1,297 @@
+--- a/windows/src/Weave.Windows.Core/AppTrafficObservation.cs
++++ b/windows/src/Weave.Windows.Core/AppTrafficObservation.cs
+@@ -5,6 +5,10 @@
+ // A sample of lifetime counters on currently open rows, never a ledger of completed flows.
+ public sealed record ActiveAppBytes(string? Name, int Connections, long Download, long Upload)
+ {
++    // A measured zero-byte group has a real zero share only when the observed total is positive.
++    internal double? ObservedSharePercent(decimal total) => total <= 0 ? null :
++        (double)(((decimal)Download + Upload) * 100 / total);
++
+     // Search the label that the user can see, never the process path, host or controller row.
+     public bool MatchesInspectorFilter(string query, string unidentifiedLabel) =>
+         (Name ?? unidentifiedLabel).Contains(query.Trim(), StringComparison.OrdinalIgnoreCase);
+--- a/windows/src/Weave.Windows.Core/OrderedFilter.cs
++++ b/windows/src/Weave.Windows.Core/OrderedFilter.cs
+@@ -26,4 +26,28 @@
+             }
+         }
+     }
++
++    // The caller owns one lazy cache per snapshot. Nonmatching, never-created rows
++    // remain unmaterialized; previously-created rows keep their reference identity.
++    internal static void ApplyLazy<TModel,TView>(IReadOnlyList<(TModel Model,Lazy<TView> View)> source,
++        IList<object> visible, Func<TModel,bool> matches, Action<TView>? beforeRemove = null) where TView : class
++    {
++        int write = 0;
++        for (int i = 0; i < source.Count; i++)
++        {
++            var (model, lazy) = source[i];
++            bool present = write < visible.Count && lazy.IsValueCreated &&
++                ReferenceEquals(visible[write], lazy.Value);
++            if (matches(model))
++            {
++                if (!present) visible.Insert(write, lazy.Value);
++                write++;
++            }
++            else if (present)
++            {
++                beforeRemove?.Invoke(lazy.Value);
++                visible.RemoveAt(write);
++            }
++        }
++    }
+ }
+--- /dev/null
++++ b/windows/src/Weave.Windows.Core/Weave.Windows.Core.Tests/LazyOrderedFilterTests.cs
+@@ -0,0 +1,96 @@
++using System.Collections.ObjectModel;
++using System.Collections.Specialized;
++
++namespace Weave.Windows.Core.Tests;
++
++public sealed class LazyOrderedFilterTests
++{
++    // Equal-by-value rows still have unique reference identity.
++    private sealed record Row(string Title);
++
++    [Fact]
++    public void AllSixRowTransitionsMaterializeOnlyMatchedViewsAndPreserveReferenceOrder()
++    {
++        for (int before = 0; before < 64; before++)
++        for (int after = 0; after < 64; after++)
++        {
++            var calls = new int[6];
++            var source = Enumerable.Range(0, 6).Select(i =>
++                (Model: 1 << i, View: new Lazy<Row>(() => { calls[i]++; return new("same"); }, false))).ToArray();
++            var visible = new ObservableCollection<object>();
++            OrderedFilter.ApplyLazy(source, visible, model => (before & model) != 0);
++            var previous = visible.Cast<Row>().ToArray();
++            var removed = new List<Row>();
++            int additions = 0, removals = 0;
++            visible.CollectionChanged += (_, e) =>
++            {
++                if (e.Action == NotifyCollectionChangedAction.Add) additions++;
++                else if (e.Action == NotifyCollectionChangedAction.Remove) removals++;
++                else Assert.Fail("Filter must not reset, move or replace unchanged rows");
++            };
++            OrderedFilter.ApplyLazy(source, visible, model => (after & model) != 0, removed.Add);
++            var expected = source.Where(x => (after & x.Model) != 0).ToArray();
++            Assert.Equal(expected.Length, visible.Count);
++            for (int i = 0; i < expected.Length; i++) Assert.Same(expected[i].View.Value, visible[i]);
++            var leaving = source.Where(x => (before & ~after & x.Model) != 0).ToArray();
++            Assert.Equal(leaving.Length, removals);
++            Assert.Equal(leaving.Length, removed.Count);
++            for (int i = 0; i < leaving.Length; i++) Assert.Same(leaving[i].View.Value, removed[i]);
++            Assert.Equal(source.Count(x => (after & ~before & x.Model) != 0), additions);
++            foreach (var view in previous.Where(v => !removed.Any(r => ReferenceEquals(v, r))))
++                Assert.Contains(visible, item => ReferenceEquals(item, view));
++            for (int i = 0; i < calls.Length; i++)
++                Assert.Equal(((before | after) & (1 << i)) != 0 ? 1 : 0, calls[i]);
++        }
++    }
++
++    [Fact]
++    public void HiddenRowsAreNeverBuiltUntilRevealedAndRevealAgainReusesTheSameViews()
++    {
++        int calls = 0;
++        var source = Enumerable.Range(0, 100).Select(i =>
++            (Model: i, View: new Lazy<Row>(() => { calls++; return new(i.ToString()); }, false))).ToArray();
++        var visible = new List<object>();
++        OrderedFilter.ApplyLazy(source, visible, model => model < 10);
++        Assert.Equal(10, calls);
++        var selected = visible[5];
++        OrderedFilter.ApplyLazy(source, visible, _ => true);
++        Assert.Equal(100, calls);
++        OrderedFilter.ApplyLazy(source, visible, _ => false);
++        Assert.Empty(visible);
++        OrderedFilter.ApplyLazy(source, visible, model => model < 10);
++        Assert.Equal(100, calls);
++        Assert.Same(selected, visible[5]);
++    }
++
++    [Fact]
++    public void ConnectionOrderingDoesNotMaterializeHiddenViews()
++    {
++        int calls = 0;
++        var source = Enumerable.Range(0, 100).Select(i =>
++            (Model: new LiveConnection(new Guid(i + 1, 0, 0, new byte[8]), "fixture", "TCP", "", i, 0, 3),
++             View: new Lazy<Row>(() => { calls++; return new(i.ToString()); }, false))).ToArray();
++        var ordered = LiveConnectionOrdering.Order(source, LiveConnectionOrder.Download);
++        Assert.Equal(0, calls);
++        var visible = new List<object>();
++        OrderedFilter.ApplyLazy(ordered, visible, model => model.Download < 10);
++        Assert.Equal(10, calls);
++        Assert.Equal(Enumerable.Range(0, 10).Reverse().Select(i => i.ToString()),
++            visible.Cast<Row>().Select(row => row.Title));
++    }
++
++    [Fact]
++    public void AHiddenFaultingFactoryIsNotInvokedAndARequestedErrorIsObservable()
++    {
++        var safe = new Lazy<Row>(() => new("safe"), false);
++        int failures = 0;
++        var fault = new Lazy<Row>(() => { failures++; throw new InvalidOperationException("fixture"); }, false);
++        var source = new[] { (Model: 0, View: safe), (Model: 1, View: fault) };
++        var visible = new List<object>();
++        OrderedFilter.ApplyLazy(source, visible, model => model == 0);
++        Assert.Equal(0, failures);
++        Assert.Same(safe.Value, Assert.Single(visible));
++        Assert.Throws<InvalidOperationException>(() => OrderedFilter.ApplyLazy(source, visible, _ => true));
++        Assert.Equal(1, failures);
++    }
++}
+--- /dev/null
++++ b/windows/src/Weave.Windows.Core/Weave.Windows.Core.Tests/ObservedAppShareTests.cs
+@@ -0,0 +1,47 @@
++namespace Weave.Windows.Core.Tests;
++
++public sealed class ObservedAppShareTests
++{
++    [Fact]
++    public void ZeroTotalIsUndefinedWhileMeasuredZeroBytesAndConnectionCountsRemainAvailable()
++    {
++        var sample = new ActiveAppTraffic([new("one.exe", 1, 0, 0), new(null, 2, 0, 0)], 1, 1);
++        Assert.True(sample.IsValid(5));
++        var (down, up) = sample.ObservedBytes();
++        Assert.Equal(0m, down);
++        Assert.Equal(0m, up);
++        Assert.Equal(3, sample.ProxyApps.Sum(group => group.Connections));
++        Assert.All(sample.ProxyApps, group => Assert.Null(group.ObservedSharePercent(down + up)));
++    }
++
++    [Fact]
++    public void AZeroByteGroupInANonzeroSnapshotHasALegitimateZeroPercentShare()
++    {
++        var sample = new ActiveAppTraffic([new("one.exe", 1, 0, 0), new("two.exe", 1, 12, 8)], 0, 0);
++        Assert.True(sample.IsValid(2));
++        var (down, up) = sample.ObservedBytes();
++        Assert.Equal<double?>(0, sample.ProxyApps[0].ObservedSharePercent(down + up));
++        Assert.Equal<double?>(100, sample.ProxyApps[1].ObservedSharePercent(down + up));
++    }
++
++    [Fact]
++    public void PositiveMeasuredSharesAreUnchanged()
++    {
++        var sample = new ActiveAppTraffic([new("one.exe", 1, 10, 0), new("two.exe", 1, 0, 30)], 0, 0);
++        Assert.True(sample.IsValid(2));
++        var (down, up) = sample.ObservedBytes();
++        Assert.Equal<double?>(25, sample.ProxyApps[0].ObservedSharePercent(down + up));
++        Assert.Equal<double?>(75, sample.ProxyApps[1].ObservedSharePercent(down + up));
++    }
++
++    [Fact]
++    public void ShareUsesDecimalWhenLifetimeCountersSumBeyondInt64()
++    {
++        var sample = new ActiveAppTraffic([new("one.exe", 1, long.MaxValue, long.MaxValue),
++                                           new("two.exe", 1, long.MaxValue, long.MaxValue)], 0, 0);
++        Assert.True(sample.IsValid(2));
++        var (down, up) = sample.ObservedBytes();
++        Assert.True(down + up > long.MaxValue);
++        Assert.All(sample.ProxyApps, group => Assert.Equal<double?>(50, group.ObservedSharePercent(down + up)));
++    }
++}
+--- a/windows/src/Weave.Windows/MainWindow.Connections.cs
++++ b/windows/src/Weave.Windows/MainWindow.Connections.cs
+@@ -105,8 +105,8 @@
+                 DefaultButton = ContentDialogButton.Close };
+             var busy = false;
+             ConnectionSnapshot? current = null;
+-            var cached = new List<(LiveConnection Model, ListViewItem View)>();
+-            (LiveConnection Model, ListViewItem View)[] ordered = [];
++            var cached = new List<(LiveConnection Model, Lazy<ListViewItem> View)>();
++            (LiveConnection Model, Lazy<ListViewItem> View)[] ordered = [];
+             var order = LiveConnectionOrder.Default;
+             var protocol = LiveConnectionProtocol.All;
+             LiveConnectionProtocol? lastProtocol = null;
+@@ -153,11 +153,27 @@
+                 if (string.Equals(term, lastTerm, StringComparison.OrdinalIgnoreCase) && lastProtocol == protocol) return;
+                 lastTerm = term;
+                 lastProtocol = protocol;
+-                OrderedFilter.Apply(ordered, list.Items, model => model.MatchesInspectorFilter(term) && model.MatchesInspectorProtocol(protocol), view =>
+-                {
+-                    // A detached ListViewItem can retain IsSelected and reselect itself when it returns.
+-                    if (view.IsSelected) view.IsSelected = false;
+-                });
++                try
++                {
++                    OrderedFilter.ApplyLazy(ordered, list.Items, model => model.MatchesInspectorFilter(term) && model.MatchesInspectorProtocol(protocol), view =>
++                    {
++                        // A detached ListViewItem can retain IsSelected and reselect itself when it returns.
++                        if (view.IsSelected) view.IsSelected = false;
++                    });
++                }
++                catch (Exception error) when (error is InvalidOperationException or System.Runtime.InteropServices.COMException)
++                {
++                    // A deferred view can fail during a filter event, outside the read's
++                    // error handler. No partial snapshot may leave an actionable old row.
++                    current = null; lastTerm = null; lastProtocol = null; hasUnknownCounters = false;
++                    closeOne.IsEnabled = false; cached.Clear(); ordered = [];
++                    if (!token.IsCancellationRequested)
++                    {
++                        list.SelectedItem = null; list.Items.Clear();
++                        status.Text = L.T("无法读取连接。请确认仍已连接，并使用与客户端配套的服务。");
++                    }
++                    return;
++                }
+                 if (list.SelectedItem is ListViewItem selected && !list.Items.Contains(selected)) list.SelectedItem = null;
+                 UpdateCloseAction();
+                 status.Text = FormatInspectorSummary(current, term.Length == 0 && protocol == LiveConnectionProtocol.All ? null : list.Items.Count);
+@@ -183,7 +199,8 @@
+                 if (ordered.SequenceEqual(next)) return;
+                 var selected = SelectedId();
+                 list.SelectedItem = null;
+-                foreach (var (_, view) in ordered) if (view.IsSelected) view.IsSelected = false;
++                foreach (var (_, view) in ordered)
++                    if (view.IsValueCreated && view.Value.IsSelected) view.Value.IsSelected = false;
+                 list.Items.Clear(); // explicit user reorder; incremental filtering still retains existing rows
+                 ordered = next;
+                 lastTerm = null;
+@@ -238,12 +255,18 @@
+                     }
+                     foreach (var row in snapshot.Rows)
+                     {
+-                        var details = new StackPanel { Spacing = 2 };
+-                        details.Children.Add(new TextBlock { Text = string.IsNullOrEmpty(row.Host) ? L.T("未知目标") : row.Host,
+-                            TextTrimming = TextTrimming.CharacterEllipsis });
+-                        details.Children.Add(new TextBlock { Text = $"{(row.Network.Length == 0 ? L.T("未知协议") : row.Network)}  {row.Rule}     ↓ {FormatRowCounter(row.MeasuredDownload)}   ↑ {FormatRowCounter(row.MeasuredUpload)}",
+-                            FontSize = 12, Opacity = 0.8, TextTrimming = TextTrimming.CharacterEllipsis });
+-                        cached.Add((row, new ListViewItem { Content = details, Tag = row.Id, HorizontalContentAlignment = HorizontalAlignment.Stretch }));
++                        // Freeze the same display strings at read time. Only the native
++                        // elements are deferred until the current snapshot's filter needs them.
++                        var hostText = string.IsNullOrEmpty(row.Host) ? L.T("未知目标") : row.Host;
++                        var counterText = $"{(row.Network.Length == 0 ? L.T("未知协议") : row.Network)}  {row.Rule}     ↓ {FormatRowCounter(row.MeasuredDownload)}   ↑ {FormatRowCounter(row.MeasuredUpload)}";
++                        cached.Add((row, new Lazy<ListViewItem>(() =>
++                        {
++                            var details = new StackPanel { Spacing = 2 };
++                            details.Children.Add(new TextBlock { Text = hostText, TextTrimming = TextTrimming.CharacterEllipsis });
++                            details.Children.Add(new TextBlock { Text = counterText, FontSize = 12, Opacity = 0.8,
++                                TextTrimming = TextTrimming.CharacterEllipsis });
++                            return new ListViewItem { Content = details, Tag = row.Id, HorizontalContentAlignment = HorizontalAlignment.Stretch };
++                        }, isThreadSafe: false)));
+                     }
+                     ordered = LiveConnectionOrdering.Order(cached, order);
+                     hasUnknownCounters = snapshot.Rows.Any(row => row.MeasuredDownload is null || row.MeasuredUpload is null);
+@@ -344,14 +367,18 @@
+         foreach (var app in sample.ProxyApps)
+         {
+             var name = app.Name ?? L.T("未识别应用");
+-            var part = total == 0 ? 0 : (double)(((decimal)app.Download + app.Upload) * 100 / total);
++            var part = app.ObservedSharePercent(total);
+             var tile = new StackPanel { Spacing = 3 };
+             tile.Children.Add(new TextBlock { Text = name, TextTrimming = TextTrimming.CharacterEllipsis });
+             tile.Children.Add(new TextBlock { Text = L.F($"下载 {FormatCounter(app.Download)}，上传 {FormatCounter(app.Upload)}，{app.Connections} 个连接"),
+                 TextWrapping = TextWrapping.Wrap, Opacity = 0.82 });
+-            var bar = new ProgressBar { Minimum = 0, Maximum = 100, Value = part, Height = 3, Margin = new Thickness(0, 2, 0, 4) };
+-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(bar, L.F($"占本次可见代理流量 {Math.Round(part)}%"));
+-            tile.Children.Add(bar); yield return (app, new ListViewItem { Content = tile, Tag = app.Name, HorizontalContentAlignment = HorizontalAlignment.Stretch });
++            if (part is double percent)
++            {
++                var bar = new ProgressBar { Minimum = 0, Maximum = 100, Value = percent, Height = 3, Margin = new Thickness(0, 2, 0, 4) };
++                Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(bar, L.F($"占本次可见代理流量 {Math.Round(percent)}%"));
++                tile.Children.Add(bar);
++            }
++            yield return (app, new ListViewItem { Content = tile, Tag = app.Name, HorizontalContentAlignment = HorizontalAlignment.Stretch });
+         }
+     }
+ 

@@ -43,3 +43,7 @@ try {
     }
     foreach ($name in $names) { [Environment]::SetEnvironmentVariable($name, $saved[$name]) }
 }
+
+# QA-only branch extension; existing normal desktop acceptance ran unchanged above.
+# The invoked script refuses non-dispatched/non-hosted execution and isolates QA builds.
+& (Join-Path $PSScriptRoot 'BatchANativeQA\Invoke-BatchANativeQA.ps1') -OrdinaryAppPath $AppPath -OutputDirectory $OutputDirectory
