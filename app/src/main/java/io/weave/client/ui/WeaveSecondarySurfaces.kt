@@ -599,6 +599,7 @@ internal fun WeaveEvidenceRow(
 internal fun WeaveFact(label: String, value: String, color: Color = MaterialTheme.colorScheme.onSurface) {
     FlowRow(
         Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.SpaceBetween,
+        itemVerticalAlignment = Alignment.CenterVertically,
     ) {
         Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp, lineHeight = 20.sp, translate = false,
             modifier = Modifier.padding(end = 12.dp))
