@@ -281,6 +281,7 @@
   "订阅服务器返回 HTTP {0}，请检查链接权限或稍后重试": "Subscription server returned HTTP {0}. Check URL access or try again later.",
   "订阅超过 5 MiB": "Subscription exceeds 5 MiB.",
   "订阅及提供器总内容超过 5 MiB": "Combined subscription and provider content exceeds 5 MiB.",
+  "订阅文本不是有效的 UTF-8 编码。": "Subscription text is not valid UTF-8.",
   "订阅重定向过多": "Too many subscription redirects.",
   "文件不存在或超过 5 MiB": "File is missing or exceeds 5 MiB.",
   "未命名订阅": "Unnamed subscription",
