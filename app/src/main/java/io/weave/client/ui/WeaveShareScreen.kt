@@ -293,10 +293,12 @@ internal fun WeaveShareScreen(
                             if (!on && hotspotOn) direct.enable(false)
                         },
                     )
-                    SettingsRowDivider()
-                    ShareFlowStrip(stage, Modifier.padding(horizontal = WeaveUiTokens.rowHorizontal, vertical = 14.dp))
-                    direct.settings?.takeIf { it.enabled }?.let { settings ->
-                        SettingsRowDivider()
+                    ShareFlowStrip(stage, Modifier.padding(start = WeaveUiTokens.rowHorizontal, end = WeaveUiTokens.rowHorizontal, top = 6.dp, bottom = 16.dp))
+                }
+            }
+            direct.settings?.takeIf { it.enabled }?.let { settings ->
+                item(key = "direct") {
+                    SettingsGroup {
                         LinkSetting(Icons.Rounded.Wifi, stringResource(R.string.hs_tab),
                             hotspotMessage(settings, direct.status, connected).first,
                             translateSubtitle = false, translateTitle = false, onClick = { direct.opened = true })
@@ -315,15 +317,15 @@ internal fun WeaveShareScreen(
                     modifier = Modifier.padding(horizontal = WeaveUiTokens.sectionLabelHorizontal))
             }
             item(key = "devices") {
-                SettingsGroup(stringResource(R.string.share_devices)) {
-                    if (devices.isEmpty()) Text(
+                Column(verticalArrangement = Arrangement.spacedBy(WeaveUiTokens.listGap)) {
+                    WeaveSectionHeading(stringResource(R.string.share_devices))
+                    if (devices.isEmpty()) SettingsGroup { Text(
                         stringResource(R.string.sp_none), translate = false, textAlign = TextAlign.Center,
                         color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.fillMaxWidth().padding(vertical = 28.dp),
-                    )
-                    devices.forEachIndexed { index, device ->
-                        if (index > 0) SettingsRowDivider(inset = WeaveUiTokens.iconTile + 12.dp)
-                        ShareDeviceRow(device, now) { openDevice = device.key }
+                    ) }
+                    devices.forEach { device ->
+                        SettingsGroup { ShareDeviceRow(device, now) { openDevice = device.key } }
                     }
                 }
             }
@@ -355,7 +357,7 @@ internal fun WeaveShareScreen(
     if (direct.opened) WeaveToolScreen(
         title = stringResource(R.string.hs_tab), translateTitle = false, onDismiss = { direct.opened = false }, secure = true,
     ) {
-        LazyColumn(Modifier.weight(1f), contentPadding = WeavePagePadding, verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        LazyColumn(Modifier.weight(1f), contentPadding = WeavePagePadding, verticalArrangement = Arrangement.spacedBy(WeaveUiTokens.listGap)) {
             hotspotSharePage(direct, connected) { settings ->
                 if (settings.node == null && settings.groupId == null) stringResource(R.string.hs_follow)
                 else exitName(settings.node, settings.groupId, nodes, groups)

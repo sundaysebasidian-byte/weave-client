@@ -7,6 +7,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -31,7 +32,9 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.material3.FilterChip as MaterialFilterChip
 import androidx.compose.material3.LinearProgressIndicator as MaterialLinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField as MaterialOutlinedTextField
@@ -41,7 +44,7 @@ import androidx.compose.material3.OutlinedTextField as MaterialOutlinedTextField
  * in this package, so a screen gets the app's look simply by not importing the Material one.
  */
 
-private val ChipShape = RoundedCornerShape(WeaveUiTokens.radiusSmall)
+private val ChipShape = CircleShape
 private val ActionShape = RoundedCornerShape(WeaveUiTokens.actionRadius)
 /** Room for a label that wraps in a longer language, without a pill's wide ends. */
 private val ActionPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp)
@@ -93,13 +96,9 @@ internal fun FilterChip(
     val scheme = MaterialTheme.colorScheme
     val haptics = LocalHapticFeedback.current
     val source = remember { MutableInteractionSource() }
-    val graphite = isGraphite()
-    val rest = scheme.surfaceVariant.copy(alpha = if (graphite) 0.7f else 0.6f)
+    val rest = scheme.surfaceVariant
     val container by animateColorAsState(
         if (selected) weaveSelectedColor() else rest, WeaveMotion.quick(), label = "chip",
-    )
-    val edge by animateColorAsState(
-        scheme.primary.copy(alpha = if (selected && enabled) 0.14f else 0f), WeaveMotion.quick(), label = "chip-edge",
     )
     MaterialFilterChip(
         selected = selected,
@@ -107,7 +106,7 @@ internal fun FilterChip(
             haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
             onClick()
         },
-        label = label,
+        label = { ProvideTextStyle(MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium), label) },
         modifier = modifier.pressScale(source),
         enabled = enabled,
         leadingIcon = leadingIcon,
@@ -124,7 +123,7 @@ internal fun FilterChip(
             selectedLeadingIconColor = weaveOnSelectedColor(),
             selectedTrailingIconColor = weaveOnSelectedColor(),
         ),
-        border = BorderStroke(1.dp, edge),
+        border = null,
         interactionSource = source,
     )
 }

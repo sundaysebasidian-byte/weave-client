@@ -16,11 +16,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -50,6 +45,7 @@ import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -79,6 +75,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
@@ -280,7 +277,7 @@ internal fun ExitPickerPage(
                 }
                 if (showGroups) items(customGroups, key = { "group.${it.id}" }, contentType = { "group" }) { group ->
                     ExitCard(
-                        modifier = Modifier.padding(top = 8.dp),
+                        modifier = Modifier.padding(top = WeaveUiTokens.listGap),
                         selected = selectedTarget?.kind == RouteKind.GROUP && selectedTarget.groupId == group.id,
                         onClick = { onSelect(RouteTarget(RouteKind.GROUP, group.name, groupId = group.id)) },
                     ) {
@@ -306,13 +303,13 @@ internal fun ExitPickerPage(
                 }
                 regions?.forEachIndexed { part, region ->
                     item(key = "region.$part", contentType = "region") {
-                        // One unnamed group needs no heading, and a joined list names each row.
-                        if (!region.mixed && (regions.size > 1 || region.code != null || region.favorite)) RegionHeading(region)
+                        // One unnamed group needs no heading; after a named one it does, or it reads as its tail.
+                        if (regions.size > 1 || region.code != null || region.favorite) RegionHeading(region)
                         else Spacer(Modifier.height(16.dp))
                     }
                     itemsIndexed(region.nodes, key = { _, it -> "node.${it.id}" }, contentType = { _, _ -> "target-node" }) { index, node ->
                         SelectableNodeOptionRow(
-                            first = index == 0, last = index == region.nodes.lastIndex,
+                            first = index == 0,
                             showRegion = region.mixed || region.favorite,
                             favorite = region.favorite,
                             onFavorite = { onFavorite(node) },
@@ -343,14 +340,7 @@ private fun RouteTarget?.isNode(node: ProxyNode): Boolean =
 
 @Composable
 private fun RegionHeading(region: NodeRegion) {
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    if (region.favorite) {
-        Icon(
-            Icons.Rounded.Star, localizedContentDescription("收藏节点"),
-            Modifier.padding(start = 4.dp, top = 18.dp, bottom = 8.dp).size(16.dp).semantics { heading() }, tint = muted,
-        )
-        return
-    }
+    val favorites = localizedContentDescription("收藏节点")
     val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
     val other = stringResource(R.string.batch_other)
     val name = remember(region.code, locale, other) {
@@ -363,8 +353,8 @@ private fun RegionHeading(region: NodeRegion) {
         }
     }
     Text(
-        name, color = muted, style = MaterialTheme.typography.labelLarge, translate = false,
-        modifier = Modifier.padding(start = 4.dp, top = 18.dp, bottom = 8.dp).semantics { heading() },
+        if (region.favorite) favorites else name, style = io.weave.client.ui.theme.WeaveSectionTitle, translate = false,
+        modifier = Modifier.padding(start = 4.dp, top = 18.dp, bottom = 10.dp).semantics { heading() },
     )
 }
 
@@ -399,21 +389,27 @@ private fun ExitKind(icon: ImageVector, label: String, selected: Boolean, modifi
         verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
     ) {
         Icon(icon, null, Modifier.size(22.dp), tint = if (selected) weaveOnSelectedColor() else MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(label, fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
+        Text(label, fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
     }
 }
 
-/** A row that stands on its own; chosen, the whole of it takes the selected colour. */
+/** The one card of every list: a row stands on its own, and chosen, the whole of it takes the selected colour. */
 @Composable
 internal fun Modifier.weaveCard(selected: Boolean): Modifier {
     val scheme = MaterialTheme.colorScheme
+    // White on the grey canvas needs no outline; the other light canvases are too close to their cards.
+    val plain = isGraphite() || io.weave.client.ui.theme.LocalWeavePalette.current == io.weave.client.domain.WeavePalette.MINIMAL_LIGHT
+    val rest = if (plain) scheme.outline.copy(alpha = 0f) else scheme.outline.copy(alpha = 0.18f)
     val edge by androidx.compose.animation.animateColorAsState(
-        if (selected) scheme.primary.copy(alpha = 0.55f) else if (isGraphite()) androidx.compose.ui.graphics.Color.Transparent else scheme.outline.copy(alpha = 0.18f), WeaveMotion.quick(), label = "card-edge",
+        if (selected) scheme.primary.copy(alpha = 0.55f) else rest, WeaveMotion.quick(), label = "card-edge",
     )
-    return background(scheme.surface.copy(alpha = if (selected) 0f else if (isGraphite()) 1f else 0.86f), WeaveRowShape)
-        .border(if (selected) 1.dp else WeaveUiTokens.panelBorderWidth, edge, WeaveRowShape)
-        .weaveSelectionSurface(selected)
+    return background(scheme.surface, WeaveCardShape)
+        .border(if (selected) 1.dp else WeaveUiTokens.panelBorderWidth, edge, WeaveCardShape)
+        .weaveSelectionSurface(selected, WeaveCardShape)
 }
+
+/** Rows of a list on the page. Rows inside a card or a sheet keep [WeaveRowShape]. */
+internal val WeaveCardShape = RoundedCornerShape(WeaveUiTokens.radiusLarge)
 
 @Composable
 private fun ExitCard(
@@ -425,50 +421,15 @@ private fun ExitCard(
             .fillMaxWidth()
             .weaveCard(selected)
             .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
-            .heightIn(min = 54.dp)
+            .heightIn(min = WeaveUiTokens.rowMinHeight)
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically, content = content,
     )
 }
 
-/** One piece of a list drawn as a single card: only its outer rows are round. A hairline parts the rows. */
-@Composable
-private fun Modifier.listPiece(first: Boolean, last: Boolean, selected: Boolean): Modifier {
-    if (first && last) return weaveCard(selected)
-    val scheme = MaterialTheme.colorScheme
-    val graphite = isGraphite()
-    val round = WeaveUiTokens.radiusMedium
-    val shape = RoundedCornerShape(
-        topStart = if (first) round else 0.dp, topEnd = if (first) round else 0.dp,
-        bottomStart = if (last) round else 0.dp, bottomEnd = if (last) round else 0.dp,
-    )
-    val edge = scheme.outline.copy(alpha = 0.18f)
-    val line = if (graphite) scheme.outline.copy(alpha = 0.22f) else edge
-    return background(scheme.surface.copy(alpha = if (graphite) 1f else 0.86f), shape)
-        .weaveSelectionSurface(selected, shape)
-        .drawWithContent {
-            drawContent()
-            val width = WeaveUiTokens.panelBorderWidth.toPx()
-            val half = width / 2f
-            if (!graphite) {
-                // Open at the inner joints, so neighbours read as one outline.
-                val r = round.toPx()
-                val top = if (first) half else -r * 2
-                val bottom = if (last) size.height - half else size.height + r * 2
-                clipRect {
-                    drawRoundRect(edge, Offset(half, top), Size(size.width - width, bottom - top), CornerRadius(r), Stroke(width))
-                }
-            }
-            if (!last) {
-                val inset = 16.dp.toPx()
-                drawLine(line, Offset(inset, size.height - half), Offset(size.width - inset, size.height - half), width)
-            }
-        }
-}
-
 /** The two letters of a node's region, or a route glyph where the name gives none. */
 @Composable
-private fun RegionDisc(code: String?, selected: Boolean) {
+internal fun RegionDisc(code: String?, selected: Boolean) {
     val scheme = MaterialTheme.colorScheme
     val ink = if (selected) weaveOnSelectedColor() else scheme.onPrimaryContainer
     Box(
@@ -499,7 +460,6 @@ internal fun SelectableNodeOptionRow(
     displayName: String = node.displayName,
     showProtocol: Boolean = false,
     first: Boolean = true,
-    last: Boolean = true,
     showRegion: Boolean = false,
 ) {
     val haptics = LocalHapticFeedback.current
@@ -513,8 +473,9 @@ internal fun SelectableNodeOptionRow(
     }
     Row(
         Modifier
+            .padding(top = if (first) 0.dp else WeaveUiTokens.listGap)
             .fillMaxWidth()
-            .listPiece(first, last, selected)
+            .weaveCard(selected)
             .combinedClickable(
                 role = Role.RadioButton,
                 onClick = onClick,
@@ -529,7 +490,7 @@ internal fun SelectableNodeOptionRow(
                 stateDescription = "${node.protocol} $evidence"
                 customActions = listOf(CustomAccessibilityAction(starLabel) { onFavorite(); true })
             }
-            .heightIn(min = 54.dp)
+            .heightIn(min = WeaveUiTokens.rowMinHeight)
             .padding(start = if (showRegion) 12.dp else 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -553,10 +514,12 @@ internal fun SelectableNodeOptionRow(
         DelayLine(health, checked)
         // Every row keeps the star's place at its end, so the delay lines stay in one column.
         Box(Modifier.size(WeaveUiTokens.minTouchTarget), contentAlignment = Alignment.Center) {
-            if (favorite || selected) IconButton(onClick = onFavorite) {
+            // Screen readers find it among the row's actions; only a set or current star is a stop of its own.
+            IconButton(onClick = onFavorite, modifier = if (favorite || selected) Modifier else Modifier.clearAndSetSemantics {}) {
                 Icon(
-                    if (favorite) Icons.Rounded.Star else Icons.Rounded.StarBorder, starLabel,
-                    Modifier.size(18.dp), tint = scheme.primary.copy(alpha = if (favorite) 1f else 0.55f),
+                    if (favorite) Icons.Rounded.Star else Icons.Rounded.StarBorder, starLabel, Modifier.size(18.dp),
+                    tint = if (favorite || selected) scheme.primary.copy(alpha = if (favorite) 1f else 0.55f)
+                        else scheme.onSurfaceVariant.copy(alpha = 0.45f),
                 )
             }
         }
@@ -566,6 +529,8 @@ internal fun SelectableNodeOptionRow(
 /** 0–1 of the line for a delay: short is quick. The scale bends, so 40 and 120 ms still differ. */
 internal fun delayReach(latencyMs: Int): Float =
     kotlin.math.sqrt((latencyMs.coerceIn(0, 800)) / 800f).coerceIn(0.12f, 1f)
+
+private val DelayWidth = 72.dp
 
 @Composable
 internal fun DelayLine(health: io.weave.client.core.engine.NodeHealthSnapshot?, checked: Boolean) {
@@ -582,7 +547,24 @@ internal fun DelayLine(health: io.weave.client.core.engine.NodeHealthSnapshot?, 
     }
     val broken = dead || (health?.packetLossPercent ?: 0) > 0
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    Canvas(Modifier.size(width = 72.dp, height = 12.dp)) {
+    val style = MaterialTheme.typography.bodySmall.merge(TabularNumbers).copy(fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.Medium)
+    val reading = when {
+        dead -> {
+            // In some languages the word is longer than the node's own name; the name keeps the room.
+            val word = localizedContentDescription("超时")
+            val measurer = rememberTextMeasurer(cacheSize = 1)
+            val density = LocalDensity.current
+            remember(word, style, density) { if (measurer.measure(word, style, density = density).size.width <= with(density) { DelayWidth.toPx() }) word else "—" }
+        }
+        latency == null -> null
+        else -> "$latency ms"
+    }
+    // The figure to read and the line to compare. The row's own state already speaks both.
+    Column(Modifier.clearAndSetSemantics {}, horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    if (reading != null) Text(
+        reading, color = color, maxLines = 1, translate = false, style = style.copy(textDirection = readingDirection(reading)),
+    )
+    Canvas(Modifier.size(width = DelayWidth, height = 4.dp)) {
         val y = size.height / 2f
         val stroke = 2.5.dp.toPx()
         if (reach <= 0f) {
@@ -600,5 +582,6 @@ internal fun DelayLine(health: io.weave.client.core.engine.NodeHealthSnapshot?, 
             color.copy(alpha = if (dead) 0.55f else 1f), Offset(start, y), Offset(end, y), stroke, StrokeCap.Round,
             pathEffect = if (broken) PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 6.dp.toPx())) else null,
         )
+    }
     }
 }

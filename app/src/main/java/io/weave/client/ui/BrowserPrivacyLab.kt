@@ -10,8 +10,6 @@ import android.webkit.WebSettings
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
@@ -23,7 +21,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import io.weave.client.domain.WeaveLanguage
@@ -59,15 +56,15 @@ internal data class BrowserPrivacyResult(
 @Composable
 internal fun BrowserIdentitySummary(result: BrowserPrivacyResult, language: WeaveLanguage) {
     fun l(source: String) = localizeWeaveText(source, language)
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(l("浏览器身份表面"), style = MaterialTheme.typography.titleSmall)
-        Text("UA  ${result.userAgent}", style = MaterialTheme.typography.bodySmall, maxLines = 3)
-        Text("${l("平台")}  ${result.platform} · ${result.languages}", style = MaterialTheme.typography.bodySmall)
-        Text("${l("时区 / 屏幕")}  ${result.timezone} · ${result.screen}", style = MaterialTheme.typography.bodySmall)
-        Text("${l("硬件提示")}  ${result.hardware}", style = MaterialTheme.typography.bodySmall)
-        Text("${l("客户端提示")}  ${result.clientHints}", style = MaterialTheme.typography.bodySmall, maxLines = 2)
-        Text("${l("隐私信号")}  ${result.privacySignals}", style = MaterialTheme.typography.bodySmall, maxLines = 2)
-        Text("Canvas  ${result.canvasHash} · WebGL  ${result.webGl}", style = MaterialTheme.typography.bodySmall, maxLines = 2)
+    WeaveToolSection(title = l("浏览器身份表面"), translateTitle = false) {
+        WeaveFact("UA", result.userAgent)
+        WeaveFact(l("平台"), "${result.platform} · ${result.languages}")
+        WeaveFact(l("时区 / 屏幕"), "${result.timezone} · ${result.screen}")
+        WeaveFact(l("硬件提示"), result.hardware)
+        WeaveFact(l("客户端提示"), result.clientHints)
+        WeaveFact(l("隐私信号"), result.privacySignals)
+        WeaveFact("Canvas", result.canvasHash)
+        WeaveFact("WebGL", result.webGl)
         Text(
             l("这些字段组合后可能用于跨站指纹识别；本页只在本机展示，不保存唯一标识。"),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -105,21 +102,20 @@ internal fun WebRtcExitCrossCheck(
         WebRtcVerdict.NO_PUBLIC_CANDIDATE, WebRtcVerdict.NOT_TESTED ->
             l("未取得可比对的 WebRTC 公网候选，不作无泄漏结论。") to scheme.tertiary
     }
-    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Text(l("出口交叉验证"), style = MaterialTheme.typography.titleSmall)
-        Text(message, color = color, fontSize = 13.sp, lineHeight = 18.sp, translate = false)
+    WeaveToolSection(title = l("出口交叉验证"), translateTitle = false) {
+        Text(message, color = color, fontSize = 14.sp, lineHeight = 20.sp, translate = false)
         if (check.exit.isNotEmpty()) {
-            Text("HTTPS  ${check.exit.joinToString()}", fontSize = 12.sp, translate = false)
+            WeaveFact("HTTPS", check.exit.joinToString())
         }
         if (check.reflected.isNotEmpty()) {
-            Text("WebRTC  ${check.reflected.joinToString()}", fontSize = 12.sp, translate = false)
+            WeaveFact("WebRTC", check.reflected.joinToString())
         }
         if (check.exposedHosts.isNotEmpty()) {
-            Text("host  ${check.exposedHosts.joinToString()}", color = scheme.error, fontSize = 12.sp, translate = false)
+            WeaveFact("host", check.exposedHosts.joinToString(), scheme.error)
         }
         if (check.unmatchedHosts.isNotEmpty()) {
-            Text(stringResource(R.string.privacy_webrtc_unmatched_host), color = scheme.error, fontSize = 12.sp, translate = false)
-            Text("host  ${check.unmatchedHosts.joinToString()}", color = scheme.error, fontSize = 12.sp, translate = false)
+            Text(stringResource(R.string.privacy_webrtc_unmatched_host), color = scheme.error, fontSize = 14.sp, lineHeight = 20.sp, translate = false)
+            WeaveFact("host", check.unmatchedHosts.joinToString(), scheme.error)
         }
     }
 }

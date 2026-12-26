@@ -502,7 +502,7 @@ class SubscriptionLibraryUiTest {
         val usage = inCard("subscription-usage", "a")
         val visible = usage.fetchSemanticsNode().config[SemanticsProperties.Text].joinToString { it.text }
         val accessibility = usage.fetchSemanticsNode().config[SemanticsProperties.ContentDescription].joinToString()
-        assertTrue(visible.contains("6.0 KB / 16.0 KB"))
+        assertTrue(visible, visible.contains("10.0 KB") && visible.contains("/ 16.0 KB"))
         assertTrue(accessibility.contains("6.0 KB / 16.0 KB"))
     }
 

@@ -47,4 +47,6 @@
     <string name="library_pin">Comparar desde este día</string>
     <string name="library_another">Elige otro día con datos</string>
     <string name="library_peak">Pico · %1$s · %2$s</string>
+    <string name="library_left">Restante</string>
+    <string name="library_quota">Total</string>
 </resources>

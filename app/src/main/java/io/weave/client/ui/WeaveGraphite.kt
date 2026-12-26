@@ -42,6 +42,3 @@ internal object Graphite {
 
 /** A small control on a card, told apart by its tone alone. */
 internal fun Modifier.graphiteRaised(shape: Shape, base: Color): Modifier = clip(shape).background(base)
-
-/** The track such a control sits on. */
-internal fun Modifier.graphiteSunken(shape: Shape, base: Color): Modifier = clip(shape).background(base)

@@ -68,7 +68,14 @@ internal fun EvidenceRing(
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val selectSegment = rememberUpdatedState(onSelect)
     val quiet = MaterialTheme.colorScheme.outlineVariant
-    val inks = areas.map { if (it.metric.second == EvidenceTone.QUIET) quiet else it.metric.second.ink() }
+    val amber = weaveAmberMark()
+    val inks = areas.map {
+        when (it.metric.second) {
+            EvidenceTone.QUIET -> quiet
+            EvidenceTone.UNKNOWN, EvidenceTone.ATTENTION -> amber
+            else -> it.metric.second.ink()
+        }
+    }
     val coverage = stringResource(R.string.privacy_coverage, covered, areas.size)
     val review = localizedContentDescription("需复核")
     @Composable

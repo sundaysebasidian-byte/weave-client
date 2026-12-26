@@ -9,7 +9,7 @@ import androidx.compose.foundation.progressSemantics
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -59,7 +59,6 @@ import androidx.compose.material.icons.rounded.JoinInner
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Sync
-import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.SyncAlt
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Icon
@@ -368,6 +367,7 @@ internal fun AddMethodTiles(
     modifier: Modifier = Modifier.padding(horizontal = WeaveUiTokens.screenHorizontal),
     entries: List<ImportEntry> = ImportEntry.entries,
     enabled: Boolean = true,
+    onPage: Boolean = false,
 ) {
     BoxWithConstraints(modifier.fillMaxWidth()) {
         // Side by side while the labels fit, otherwise two by two.
@@ -375,7 +375,7 @@ internal fun AddMethodTiles(
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             entries.chunked(perRow).forEach { line ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    line.forEach { AddMethodTile(Modifier.weight(1f), it, enabled, onAddFrom) }
+                    line.forEach { AddMethodTile(Modifier.weight(1f), it, enabled, onPage, onAddFrom) }
                     repeat(perRow - line.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
@@ -384,14 +384,14 @@ internal fun AddMethodTiles(
 }
 
 @Composable
-private fun AddMethodTile(modifier: Modifier, kind: ImportEntry, enabled: Boolean, onAddFrom: (ImportEntry) -> Unit) {
+private fun AddMethodTile(modifier: Modifier, kind: ImportEntry, enabled: Boolean, onPage: Boolean, onAddFrom: (ImportEntry) -> Unit) {
     val (label, icon) = when (kind) {
         ImportEntry.LINK -> rememberAppOwnedCopy()("链接") to AddMethodIcons.link
         ImportEntry.SCAN -> androidx.compose.ui.res.stringResource(io.weave.client.R.string.import_scan) to AddMethodIcons.qr
         ImportEntry.IMAGE -> androidx.compose.ui.res.stringResource(io.weave.client.R.string.import_image) to AddMethodIcons.image
         ImportEntry.FILE -> rememberAppOwnedCopy()("文件") to AddMethodIcons.file
     }
-    WeaveTile(label, icon, modifier.testTag("subscription-add-${kind.name}"), enabled) { onAddFrom(kind) }
+    WeaveTile(label, icon, modifier.testTag("subscription-add-${kind.name}"), enabled, onPage = onPage) { onAddFrom(kind) }
 }
 
 /** An icon over its name: one of a few ways to go on, shown side by side. The label is already translated. */
@@ -400,6 +400,8 @@ internal fun WeaveTile(
     label: String, icon: ImageVector, modifier: Modifier = Modifier, enabled: Boolean = true,
     /** Null for a plain action; otherwise one of a set, of which one is chosen. */
     selected: Boolean? = null,
+    /** On the canvas a tile is a white card; on a white sheet it needs a tint to show at all. */
+    onPage: Boolean = selected != null,
     onClick: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -413,9 +415,13 @@ internal fun WeaveTile(
                 if (selected == true) Modifier.background(weaveSelectedColor())
                 // Among a set on a page, the ones not chosen lie flat so the chosen one stands out.
                 else if (isGraphite()) Modifier.background(if (selected == null) Graphite.raised else scheme.surface)
-                else Modifier.background(Brush.linearGradient(listOf(scheme.surface, scheme.primaryContainer.copy(alpha = 0.46f)))),
+                else Modifier.background(if (onPage) scheme.surface else lerp(scheme.surface, scheme.primaryContainer, 0.5f)),
             )
-            .then(if (selected == true) Modifier.border(1.dp, scheme.primary.copy(alpha = 0.6f), shape) else Modifier.border(0.5.dp, weaveRimBrush(), shape))
+            .then(when {
+                selected == true -> Modifier.border(1.dp, scheme.primary.copy(alpha = 0.6f), shape)
+                onPage -> Modifier.border(0.5.dp, weaveRimBrush(), shape)
+                else -> Modifier
+            })
             .clickable(
                 interactionSource = interaction,
                 indication = androidx.compose.foundation.LocalIndication.current,
@@ -652,22 +658,26 @@ private fun SubscriptionCard(
         onClick = onClick,
     ) {
         Row(
-            Modifier.padding(start = 18.dp, end = 10.dp, top = 9.dp, bottom = 9.dp)
+            Modifier.padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 12.dp)
                 // An expired plan steps back; one about to expire keeps its full weight.
                 .graphicsLayer { alpha = if (expiry == SubscriptionExpiryStatus.EXPIRED) 0.55f else 1f },
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                // The user's own subscription name leads and is never translated.
-                Text(
-                    subscription.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = if (subscription.enabled) scheme.onSurface else scheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    translate = false,
-                )
-                SubscriptionFigures(subscription, expiry, nowMillis)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // The user's own subscription name leads and is never translated.
+                    Text(
+                        subscription.name,
+                        modifier = Modifier.weight(1f, fill = false),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = if (subscription.enabled) scheme.onSurface else scheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        translate = false,
+                    )
+                    SubscriptionExpiryTag(subscription, expiry, nowMillis)
+                }
+                SubscriptionUsage(subscription)
                 val tag = "subscription-outcome-${subscription.id}"
                 when {
                     refreshing -> Text("正在刷新", color = scheme.primary, fontSize = 12.sp, modifier = Modifier.testTag(tag))
@@ -694,16 +704,18 @@ private fun SubscriptionCard(
                 if (failed && onProxyRetry != null) Text("节点服务商可见订阅域名", color = scheme.onSurfaceVariant, fontSize = 12.sp)
             }
             Spacer(Modifier.width(12.dp))
-            val plain = quota == null || (quota.totalBytes <= 0 && (quota.expireAtMillis ?: 0L) <= 0L)
-            SubscriptionRing(
+            // Nothing to measure and nothing to fetch again: the row only opens its page.
+            if (onRefresh == null && (quota == null || quota.totalBytes <= 0)) {
+                Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = scheme.onSurfaceVariant.copy(alpha = 0.7f),
+                    modifier = Modifier.padding(end = 4.dp).size(WeaveUiTokens.iconSize).mirrorInRtl())
+            } else SubscriptionRing(
                 quota = quota, nowMillis = nowMillis, enabled = subscription.enabled, busy = refreshing,
-                modifier = Modifier.size(56.dp).then(
+                modifier = Modifier.size(48.dp).then(
                     if (quota == null || quota.totalBytes <= 0) Modifier
                     else Modifier.testTag("subscription-quota-${subscription.id}").progressSemantics(quota.usedFraction),
                 ),
             ) {
-                when {
-                    onRefresh != null -> {
+                if (onRefresh != null) {
                         val updateLabel = copy("更新订阅") + " " + subscription.name
                         val busyLabel = copy("正在刷新")
                         IconButton(
@@ -722,8 +734,6 @@ private fun SubscriptionCard(
                                 tint = scheme.onSurfaceVariant.copy(alpha = if (refreshing) 0.3f else 0.75f),
                             )
                         }
-                    }
-                    plain -> NodeOrbit(subscription.nodeCount, Modifier.size(36.dp))
                 }
             }
         }
@@ -735,12 +745,15 @@ private fun SubscriptionTotalsPanel(totals: SubscriptionTotals, now: Long) {
     val copy = rememberAppOwnedCopy()
     val scheme = MaterialTheme.colorScheme
     val amount = totals.remaining?.let(io.weave.client.domain.TrafficFormat::bytes)
-    Column(Modifier.fillMaxWidth().padding(horizontal = WeaveUiTokens.screenHorizontal + 18.dp, vertical = 8.dp)
-        .testTag("subscription-totals"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    LiquidGlassPanel(
+        Modifier.padding(horizontal = WeaveUiTokens.screenHorizontal).fillMaxWidth().testTag("subscription-totals"),
+    ) {
+    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-            itemVerticalAlignment = Alignment.CenterVertically) {
-            if (amount != null) Text(copy("总余量") + "  " + amount, translate = false,
-                style = MaterialTheme.typography.titleMedium.merge(TabularNumbers))
+            itemVerticalAlignment = Alignment.Bottom) {
+            if (amount != null) TotalsFigure(copy("总余量"), Alignment.Start) {
+                Text(amount, translate = false, style = MaterialTheme.typography.headlineLarge.merge(TabularNumbers).copy(fontSize = 30.sp, lineHeight = 38.sp, fontWeight = FontWeight.Medium))
+            }
             totals.expiry?.let { expiry ->
                 val tag = LocalStagedWeaveLocale.current?.languageTag ?: LocalReleasedAppCopy.current?.renderer?.languageTag
                     ?: LocalWeaveLanguage.current.localeTag
@@ -750,27 +763,30 @@ private fun SubscriptionTotalsPanel(totals: SubscriptionTotals, now: Long) {
                         .apply { timeZone = zone }.format(java.util.Date(expiry))
                 }
                 val due = expiry > now
-                val spoken = (if (due) copy("最近到期") else copy("已到期")) + "  " + date
-                Row(Modifier.clearAndSetSemantics { contentDescription = spoken },
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    val tint = if (due) scheme.onSurfaceVariant else scheme.error
-                    Icon(Icons.Rounded.Schedule, null, Modifier.size(15.dp), tint = tint)
-                    Text(date, style = MaterialTheme.typography.bodySmall, fontSize = 13.sp, color = tint, translate = false)
+                TotalsFigure(copy(if (due) "最近到期" else "已到期"), if (amount == null) Alignment.Start else Alignment.End) {
+                    Text(date, style = MaterialTheme.typography.titleMedium.merge(TabularNumbers),
+                        color = if (due) scheme.onSurface else scheme.error, translate = false)
                 }
             }
         }
         if (amount != null) LinearProgressIndicator(progress = { totals.fraction },
             modifier = Modifier.fillMaxWidth().clearAndSetSemantics {})
     }
+    }
 }
 
-/** One quiet line: the traffic when the provider reports it, otherwise the nodes. */
+/** A figure under its name, read out as one. */
 @Composable
-internal fun SubscriptionFigures(
-    subscription: Subscription, expiry: SubscriptionExpiryStatus,
-    /** Null writes the date out instead of the days left. */
-    nowMillis: Long?, modifier: Modifier = Modifier,
-) {
+private fun TotalsFigure(label: String, align: Alignment.Horizontal, value: @Composable () -> Unit) {
+    Column(Modifier.semantics(mergeDescendants = true) {}, horizontalAlignment = align, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, lineHeight = 18.sp, translate = false)
+        value()
+    }
+}
+
+/** One quiet line: what is left when the provider reports it, otherwise the nodes. */
+@Composable
+private fun SubscriptionUsage(subscription: Subscription) {
     val scheme = MaterialTheme.colorScheme
     val copy = rememberAppOwnedCopy()
     val quota = subscription.quota
@@ -779,18 +795,28 @@ internal fun SubscriptionFigures(
     // A missing total is never presented as unlimited or as "0 B" left.
     if (quota != null && (total != null || quota.usedBytes > 0)) {
         val used = io.weave.client.domain.TrafficFormat.bytes(quota.usedBytes)
-        val line = if (total != null) "$used / $total" else used
-        val spoken = copy("已用") + " " + line
+        val left = subscription.remainingBytes?.let { io.weave.client.domain.TrafficFormat.bytes(it) }
+        val line = when {
+            total == null -> copy("已用") + " " + used
+            left == null -> "$used / $total"
+            else -> androidx.compose.ui.res.stringResource(R.string.sp_left, left) + " / " + total
+        }
+        val spoken = copy("已用") + " " + if (total != null) "$used / $total" else used
         Text(
-            line, color = scheme.onSurfaceVariant, style = small, fontSize = 13.sp, translate = false,
-            modifier = modifier.testTag("subscription-usage-${subscription.id}").semantics { contentDescription = spoken },
+            line, color = scheme.onSurfaceVariant, style = small, fontSize = 13.sp, lineHeight = 18.sp, translate = false,
+            modifier = Modifier.testTag("subscription-usage-${subscription.id}").semantics { contentDescription = spoken },
         )
     } else {
-        Text("${subscription.nodeCount} 个节点", color = scheme.onSurfaceVariant, style = small, fontSize = 13.sp, modifier = modifier)
+        Text("${subscription.nodeCount} 个节点", color = scheme.onSurfaceVariant, style = small, fontSize = 13.sp, lineHeight = 18.sp)
     }
-    val expireAt = quota?.expireAtMillis
+}
+
+/** Days left beside the name once they are few. The date itself is read out here and drawn on the plan's own page. */
+@Composable
+private fun SubscriptionExpiryTag(subscription: Subscription, expiry: SubscriptionExpiryStatus, nowMillis: Long) {
+    val copy = rememberAppOwnedCopy()
+    val expireAt = subscription.quota?.expireAtMillis
     if (expiry == SubscriptionExpiryStatus.UNKNOWN || expireAt == null) return
-    val attention = expiry == SubscriptionExpiryStatus.EXPIRED || expiry == SubscriptionExpiryStatus.EXPIRING_SOON
     val language = LocalWeaveLanguage.current
     val staged = LocalStagedWeaveLocale.current
     val released = LocalReleasedAppCopy.current
@@ -798,45 +824,26 @@ internal fun SubscriptionFigures(
     val until = remember(expireAt, expiry, language, staged, released, zone) {
         subscriptionExpiryText(expireAt, expiry, language, staged, released, zone)
     }
-    val tag = modifier.testTag("subscription-expiry-${subscription.id}")
-    // The ticks already draw an ordinary date; it is written out only when it is close.
-    if (attention && nowMillis == null) Text(until, color = scheme.tertiary, style = small, fontSize = 12.sp, translate = false, modifier = tag)
-    else if (attention && nowMillis != null) {
-        val expired = expiry == SubscriptionExpiryStatus.EXPIRED
-        val days = ((expireAt - nowMillis + DAY_MS - 1) / DAY_MS).coerceAtLeast(1)
-        Text(
-            if (expired) copy("已到期") else androidx.compose.ui.res.stringResource(io.weave.client.R.string.mt_days, days.toString()),
-            color = if (expired) scheme.onSurfaceVariant else scheme.tertiary, style = small, fontSize = 12.sp, translate = false,
-            // The date itself is read out here and drawn on the subscription's own page.
-            modifier = tag.clearAndSetSemantics { text = androidx.compose.ui.text.AnnotatedString(until) },
-        )
+    val tag = Modifier.testTag("subscription-expiry-${subscription.id}")
+    val expired = expiry == SubscriptionExpiryStatus.EXPIRED
+    if (!expired && expiry != SubscriptionExpiryStatus.EXPIRING_SOON) {
+        Spacer(tag.size(1.dp).semantics { text = androidx.compose.ui.text.AnnotatedString(until) })
+        return
     }
-    else Spacer(tag.size(1.dp).semantics { text = androidx.compose.ui.text.AnnotatedString(until) })
+    val days = ((expireAt - nowMillis + DAY_MS - 1) / DAY_MS).coerceAtLeast(1)
+    WeaveToneTag(
+        if (expired) copy("已到期") else androidx.compose.ui.res.stringResource(R.string.mt_days, days.toString()),
+        if (expired) WeaveStatusTone.NEUTRAL else WeaveStatusTone.CAUTION,
+        tag.clearAndSetSemantics { text = androidx.compose.ui.text.AnnotatedString(until) },
+    )
 }
 
-/** A small ochre chip for a subscription that needs the user: failed, awaiting review or expired. */
+/** A tag for a subscription that needs the user: failed or awaiting review. */
 @Composable
-private fun AttentionChip(text: String, modifier: Modifier = Modifier, textTag: String? = null) {
-    val ochre = MaterialTheme.colorScheme.tertiary
-    Row(
-        modifier = modifier
-            .heightIn(min = 22.dp)
-            .clip(RoundedCornerShape(WeaveUiTokens.radiusSmall))
-            .background(ochre.copy(alpha = 0.12f))
-            .padding(horizontal = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(AddMethodIcons.alert, contentDescription = null, tint = ochre, modifier = Modifier.size(12.dp))
-        Spacer(Modifier.width(4.dp))
-        Text(
-            text,
-            color = ochre,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.SemiBold,
-            modifier = if (textTag != null) Modifier.testTag(textTag) else Modifier,
-        )
-    }
-}
+private fun AttentionChip(text: String, modifier: Modifier = Modifier, textTag: String? = null) = WeaveToneTag(
+    text, WeaveStatusTone.CAUTION, modifier, translate = true, icon = AddMethodIcons.alert,
+    textModifier = if (textTag != null) Modifier.testTag(textTag) else Modifier,
+)
 
 private const val MAX_QUERY_LENGTH = 120
 /** Fewer cards fit on one screen and need neither search nor filters. */

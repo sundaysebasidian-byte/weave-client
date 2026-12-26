@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -557,19 +556,60 @@ internal fun SubscriptionManagerDialog(
     }
 }
 
-/** The ring of the card, larger, with the nodes in it. */
+/** What is left in the ring, the figures behind it beside it. A plan without a limit has no ring to draw. */
 @Composable
 private fun DetailPicture(subscription: Subscription, count: Int, nowMillis: Long, busy: Boolean) {
-    val expiry = subscriptionExpiryStatus(subscription.quota?.expireAtMillis, nowMillis)
-    Column(
-        Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        SubscriptionRing(subscription.quota, nowMillis, Modifier.size(176.dp), subscription.enabled, busy) {
-            NodeOrbit(count, Modifier.size(104.dp), most = 24)
+    val scheme = MaterialTheme.colorScheme
+    val copy = rememberAppOwnedCopy()
+    val quota = subscription.quota
+    val expiry = subscriptionExpiryStatus(quota?.expireAtMillis, nowMillis)
+    val left = subscription.remainingBytes?.let(io.weave.client.domain.TrafficFormat::bytes)
+    val date = quota?.expireAtMillis?.takeIf { it > 0 }?.let { at ->
+        val tag = LocalStagedWeaveLocale.current?.languageTag ?: LocalReleasedAppCopy.current?.renderer?.languageTag
+            ?: LocalWeaveLanguage.current.localeTag
+        val zone = java.util.TimeZone.getDefault()
+        remember(tag, at, zone) {
+            java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM, java.util.Locale.forLanguageTag(tag))
+                .apply { timeZone = zone }.format(java.util.Date(at))
         }
-        Spacer(Modifier.height(6.dp))
-        SubscriptionFigures(subscription, expiry, nowMillis = null)
+    }
+    LiquidGlassPanel(Modifier.fillMaxWidth().padding(bottom = 8.dp).testTag("subscription-picture")) {
+        Row(
+            Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(20.dp),
+        ) {
+            if (left != null) {
+                val grown = androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceIn(1f, 1.3f)
+                SubscriptionRing(quota, nowMillis, Modifier.size(116.dp * grown), subscription.enabled, busy, stroke = 8.dp) {
+                    Column(
+                        Modifier.semantics(mergeDescendants = true) {}.padding(horizontal = 12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(stringResource(R.string.library_left), color = scheme.onSurfaceVariant, fontSize = 12.sp, lineHeight = 16.sp,
+                            maxLines = 1, translate = false)
+                        Text(left.substringBefore(' '), style = MaterialTheme.typography.headlineLarge.merge(TabularNumbers).copy(fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Medium),
+                            maxLines = 1, translate = false)
+                        Text(left.substringAfter(' '), color = scheme.onSurfaceVariant, fontSize = 12.sp, lineHeight = 16.sp,
+                            maxLines = 1, translate = false)
+                    }
+                }
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (quota != null && (left != null || quota.usedBytes > 0)) {
+                    WeaveFact(copy("已用"), io.weave.client.domain.TrafficFormat.bytes(quota.usedBytes))
+                }
+                if (left != null) WeaveFact(stringResource(R.string.library_quota), io.weave.client.domain.TrafficFormat.bytes(quota!!.totalBytes))
+                if (date != null) WeaveFact(
+                    copy(if (expiry == SubscriptionExpiryStatus.EXPIRED) "已到期" else "到期"), date,
+                    when (expiry) {
+                        SubscriptionExpiryStatus.EXPIRED -> scheme.error
+                        SubscriptionExpiryStatus.EXPIRING_SOON -> scheme.tertiary
+                        else -> scheme.onSurface
+                    },
+                )
+                if (left == null) WeaveFact(copy("节点"), count.toString())
+            }
+        }
     }
 }
 
@@ -601,7 +641,7 @@ private fun DetailNodeRow(
                 else Modifier.toggleable(chosen, enabled = enabled, role = Role.Checkbox, onValueChange = { onClick() }).testTag("compare-${node.id}"),
             )
             .semantics { stateDescription = "${node.protocol} $evidence" }
-            .heightIn(min = 54.dp)
+            .heightIn(min = WeaveUiTokens.rowMinHeight)
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

@@ -65,6 +65,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.lerp
+import io.weave.client.ui.theme.WeaveSectionTitle
 
 /*
  * Shared building blocks for the secondary pages (pickers, tool screens, choice and information
@@ -86,6 +88,15 @@ internal fun weaveSelectedColor(): Color =
 @Composable
 internal fun weaveOnSelectedColor(): Color =
     if (isGraphite()) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onPrimaryContainer
+
+/** The track of every segmented control, and the key that slides in it. */
+@Composable
+internal fun weaveSegmentTrack(): Color = MaterialTheme.colorScheme.surfaceVariant
+
+@Composable
+internal fun weaveSegmentKey(): Color = with(MaterialTheme.colorScheme) {
+    if (isGraphite()) lerp(surfaceVariant, Color.White, 0.11f) else surface
+}
 
 /**
  * The single "this is the current choice" treatment: a faint primary wash that fades in and out.
@@ -162,6 +173,8 @@ internal fun WeaveChoiceRow(
     translateSupporting: Boolean = true,
     role: Role = Role.RadioButton,
     selectedDescription: String = "已选择",
+    /** On a page every option is a card of its own; in a sheet the sheet is the card. */
+    card: Boolean = false,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val disabled = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
@@ -169,8 +182,8 @@ internal fun WeaveChoiceRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 52.dp)
-            .weaveSelectionSurface(selected)
+            .then(if (card) Modifier.weaveCard(selected) else Modifier.weaveSelectionSurface(selected))
+            .heightIn(min = if (card) WeaveUiTokens.rowMinHeight else 52.dp)
             .selectable(selected = selected, enabled = enabled, role = role, onClick = {
                 haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
                 onClick()
@@ -220,8 +233,16 @@ internal fun WeaveChoiceRow(
     }
 }
 
+/** The leading glyph of a row: a plain line icon. Only a thing with a face of its own (an app, a node) gets a disc. */
+@Composable
+internal fun WeaveRowIcon(icon: ImageVector, tint: Color = MaterialTheme.colorScheme.onSurfaceVariant) {
+    Box(Modifier.size(WeaveUiTokens.rowIconBox), contentAlignment = Alignment.Center) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
+    }
+}
+
 /**
- * A navigation-style action row: icon tile, title, optional supporting copy and a chevron. Used for
+ * A navigation-style action row: icon, title, optional supporting copy and a chevron. Used for
  * short action menus where every entry opens a real feature; disabled rows keep their explanation.
  */
 @Composable
@@ -247,12 +268,8 @@ internal fun WeaveActionRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
-            WeaveIconTile(
-                icon = icon,
-                tint = if (enabled) MaterialTheme.colorScheme.primary else disabled,
-                container = if (enabled) weaveToneContainer(WeaveStatusTone.PROGRESS) else weaveToneContainer(WeaveStatusTone.NEUTRAL),
-            )
-            Spacer(Modifier.width(12.dp))
+            WeaveRowIcon(icon, if (enabled) MaterialTheme.colorScheme.onSurfaceVariant else disabled)
+            Spacer(Modifier.width(WeaveUiTokens.rowIconGap))
         }
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             Text(title, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = if (enabled) MaterialTheme.colorScheme.onSurface else disabled, translate = translateTitle)
@@ -291,10 +308,6 @@ internal fun WeaveSegmentedTabs(
 ) {
     val track = RoundedCornerShape(WeaveUiTokens.radiusMedium)
     val segment = RoundedCornerShape(WeaveUiTokens.radiusSmall)
-    // Graphite: the chosen segment is a raised key sitting in a recessed track.
-    val graphite = isGraphite()
-    val raisedTone = Graphite.raised
-    val sunkenTone = Graphite.sunken
     val haptics = LocalHapticFeedback.current
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     // One key slides between the segments, so the eye follows the change instead of finding it.
@@ -305,23 +318,16 @@ internal fun WeaveSegmentedTabs(
         modifier = modifier
             .fillMaxWidth()
             .height(IntrinsicSize.Min)
-            .then(
-                if (graphite) {
-                    Modifier.graphiteSunken(track, sunkenTone)
-                } else {
-                    Modifier.clip(track).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
-                },
-            )
+            .clip(track)
+            .background(weaveSegmentTrack())
             .padding(3.dp),
     ) {
     Row(Modifier.matchParentSize(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
         Box(
             Modifier.weight(1f).fillMaxHeight()
                 .graphicsLayer { translationX = (size.width + 3.dp.toPx()) * position * if (rtl) -1f else 1f }
-                .then(
-                    if (graphite) Modifier.graphiteRaised(segment, raisedTone)
-                    else Modifier.clip(segment).background(weaveSelectedColor()),
-                ),
+                .clip(segment)
+                .background(weaveSegmentKey()),
         )
         repeat(options.size - 1) { Spacer(Modifier.weight(1f)) }
     }
@@ -344,10 +350,10 @@ internal fun WeaveSegmentedTabs(
             ) {
                 Text(
                     label,
-                    fontSize = 13.sp,
-                    lineHeight = 17.sp,
+                    fontSize = 14.sp,
+                    lineHeight = 18.sp,
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                    color = if (selected) weaveOnSelectedColor() else MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -370,7 +376,7 @@ internal fun WeaveToolSection(
     icon: ImageVector? = null,
     translateTitle: Boolean = true,
     trailing: (@Composable () -> Unit)? = null,
-    contentPadding: PaddingValues = PaddingValues(14.dp),
+    contentPadding: PaddingValues = PaddingValues(16.dp),
     content: @Composable ColumnScope.() -> Unit,
 ) {
     LiquidGlassPanel(
@@ -380,7 +386,7 @@ internal fun WeaveToolSection(
     ) {
         Column(
             modifier = Modifier.padding(contentPadding),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (title != null) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -396,8 +402,7 @@ internal fun WeaveToolSection(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             title,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
+                            style = WeaveSectionTitle,
                             translate = translateTitle,
                             modifier = Modifier.semantics { heading() },
                         )
@@ -501,6 +506,27 @@ private fun StrandPicture(icon: ImageVector, ink: Color) {
     }
 }
 
+/** A short state in its tone's own container: the one shape of every tag in a list. */
+@Composable
+internal fun WeaveToneTag(
+    label: String,
+    tone: WeaveStatusTone,
+    modifier: Modifier = Modifier,
+    translate: Boolean = false,
+    icon: ImageVector? = null,
+    textModifier: Modifier = Modifier,
+) {
+    val ink = weaveToneColor(tone)
+    Row(
+        modifier.clip(CircleShape).background(weaveToneContainer(tone)).padding(horizontal = 9.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        if (icon != null) Icon(icon, contentDescription = null, tint = ink, modifier = Modifier.size(12.dp))
+        Text(label, color = ink, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
+            maxLines = 1, translate = translate, modifier = textModifier)
+    }
+}
+
 /** A short state label tinted with its evidence color (for example 已确认 / 注意 / 未知). */
 @Composable
 internal fun WeaveStateTag(
@@ -511,8 +537,8 @@ internal fun WeaveStateTag(
 ) {
     Surface(
         modifier = modifier,
-        color = color.copy(alpha = 0.10f),
-        shape = RoundedCornerShape(6.dp),
+        color = color.copy(alpha = 0.12f),
+        shape = CircleShape,
     ) {
         Text(
             label,
@@ -520,7 +546,7 @@ internal fun WeaveStateTag(
             style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.Medium,
             translate = translate,
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
         )
     }
 }
@@ -538,21 +564,20 @@ internal fun WeaveEvidenceRow(
     title: String,
     detail: String?,
     modifier: Modifier = Modifier,
-    titleSize: androidx.compose.ui.unit.TextUnit = 13.sp,
-    detailSize: androidx.compose.ui.unit.TextUnit = 12.sp,
 ) {
     Row(modifier = modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.Top) {
-        Icon(icon, contentDescription = null, tint = color, modifier = Modifier.padding(top = 1.dp).size(18.dp))
-        Spacer(Modifier.width(9.dp))
+        Icon(icon, contentDescription = null, tint = color, modifier = Modifier.padding(top = 1.dp).size(20.dp))
+        Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text(
                     title,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = titleSize,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 15.sp,
+                    lineHeight = 21.sp,
                     modifier = Modifier.align(Alignment.CenterVertically),
                 )
                 WeaveStateTag(stateLabel, color, modifier = Modifier.align(Alignment.CenterVertically))
@@ -561,10 +586,47 @@ internal fun WeaveEvidenceRow(
                 Text(
                     detail,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = detailSize,
-                    lineHeight = 17.sp,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
                 )
             }
+        }
+    }
+}
+
+/** A name and its value at the two ends of a line; a pair too long for one breaks into two. */
+@Composable
+internal fun WeaveFact(label: String, value: String, color: Color = MaterialTheme.colorScheme.onSurface) {
+    FlowRow(
+        Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp, lineHeight = 20.sp, translate = false,
+            modifier = Modifier.padding(end = 12.dp))
+        Text(value, color = color, fontWeight = FontWeight.Medium, fontSize = 14.sp, lineHeight = 20.sp, translate = false,
+            style = MaterialTheme.typography.bodyMedium.merge(TabularNumbers).copy(textDirection = readingDirection(value)))
+    }
+}
+
+/** One way onward from a page, as a card of its own. */
+@Composable
+internal fun WeaveLinkCard(
+    title: String, onClick: () -> Unit, modifier: Modifier = Modifier, icon: ImageVector? = null, enabled: Boolean = true,
+) {
+    val ink = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+    val quiet = if (enabled) MaterialTheme.colorScheme.onSurfaceVariant else ink
+    LiquidGlassPanel(modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+                .heightIn(min = WeaveUiTokens.rowMinHeight).padding(horizontal = WeaveUiTokens.rowHorizontal, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (icon != null) {
+                WeaveRowIcon(icon, quiet)
+                Spacer(Modifier.width(WeaveUiTokens.rowIconGap))
+            }
+            Text(title, Modifier.weight(1f), color = ink, fontSize = 15.sp, fontWeight = FontWeight.Medium, translate = false)
+            Spacer(Modifier.width(8.dp))
+            Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = quiet, modifier = Modifier.size(WeaveUiTokens.iconSize).mirrorInRtl())
         }
     }
 }
@@ -602,7 +664,7 @@ internal fun WeaveMetricGrid(
         maxItemsInEachRow = effectiveColumns,
     ) {
         metrics.forEach { metric ->
-            WeaveMetricTile(metric, Modifier.weight(1f))
+            WeaveMetricTile(metric, Modifier.weight(1f).fillMaxRowHeight())
         }
     }
 }
@@ -644,8 +706,8 @@ private fun WeaveMetricTile(metric: WeaveMetric, modifier: Modifier) {
                 Text(
                     metric.value,
                     fontWeight = FontWeight.SemiBold,
-                    fontSize = 15.sp,
-                    lineHeight = 20.sp,
+                    fontSize = 16.sp,
+                    lineHeight = 22.sp,
                     style = MaterialTheme.typography.bodyLarge.merge(TabularNumbers)
                         .copy(textDirection = readingDirection(metric.value)),
                     maxLines = 1,

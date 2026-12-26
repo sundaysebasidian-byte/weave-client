@@ -56,19 +56,19 @@ internal fun DiagnosticRow(
     graph: @Composable () -> Unit,
 ) {
     LiquidGlassPanel(
-        shape = RoundedCornerShape(WeaveUiTokens.radiusMedium),
+        shape = RoundedCornerShape(WeaveUiTokens.radiusLarge),
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)
             .semantics(mergeDescendants = true) { contentDescription = description },
     ) {
         val valueColor = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
         val minHeight = if (inlineDot) WeaveUiTokens.minTouchTarget else WeaveUiTokens.rowMinHeight
-        Row(Modifier.fillMaxWidth().heightIn(min = minHeight).padding(horizontal = 12.dp, vertical = if (inlineDot) 6.dp else 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().heightIn(min = minHeight).padding(start = 12.dp, end = 16.dp, top = if (inlineDot) 6.dp else 8.dp, bottom = if (inlineDot) 6.dp else 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             OwnerIcon(packageName, unknown, dns)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Text(host, fontWeight = FontWeight.SemiBold, translate = false,
+                        Text(host, fontWeight = FontWeight.Medium, translate = false,
                             style = MaterialTheme.typography.titleSmall.copy(textDirection = TextDirection.Ltr),
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                         if (live) graph()

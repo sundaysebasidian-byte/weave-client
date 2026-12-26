@@ -213,7 +213,7 @@ internal fun SocketGroupRow(group: SocketGroup, total: Double, close: (() -> Uni
         .clickable { open(group.uid) }
     LiquidGlassPanel(
         modifier = Modifier.fillMaxWidth().then(action).semantics(mergeDescendants = true) { contentDescription = description },
-        shape = RoundedCornerShape(WeaveUiTokens.radiusMedium),
+        shape = RoundedCornerShape(WeaveUiTokens.radiusLarge),
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             Column(

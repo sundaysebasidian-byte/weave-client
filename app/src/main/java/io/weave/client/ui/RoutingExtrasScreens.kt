@@ -165,7 +165,7 @@ internal fun ServiceRoutesScreen(
     }) {
         OperationStatus(operation)
         if (current == null) return@WeaveToolScreen
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(WeaveUiTokens.listGap)) {
             if (!rulesActive) item { Text(stringResource(R.string.svc_rule_mode), translate = false, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             item {
                 PrivateInput {
@@ -196,20 +196,20 @@ internal fun ServiceRoutesScreen(
             }
             items(ServiceCategory.entries, key = { it.id }) { category ->
                 val target = current.exits[category]
-                WeaveToolSection(Modifier.testTag("service-${category.id}")) {
+                WeaveToolSection(Modifier.testTag("service-${category.id}"), contentPadding = PaddingValues(horizontal = 8.dp)) {
                     WeaveActionRow(
                         icon = category.icon, title = stringResource(category.title), translateTitle = false, enabled = !operation.busy, onClick = { editing = category },
                         supporting = target?.let { serviceExitLabel(it) }, translateSupporting = false,
                     )
                     conflicts.filter { it.category == category }.forEach { conflict ->
                         val winner = conflict.winner?.let { stringResource(it.title) } ?: stringResource(R.string.svc_local_rules)
-                        Text(stringResource(R.string.svc_conflict, winner, conflict.count, conflict.example), translate = false,
+                        Text(stringResource(R.string.svc_conflict, winner, conflict.count, conflict.example), Modifier.padding(start = 8.dp, end = 8.dp, bottom = 12.dp), translate = false,
                             color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
             items(current.custom, key = { it.id }) { row ->
-                WeaveToolSection {
+                WeaveToolSection(contentPadding = PaddingValues(horizontal = 8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         WeaveActionRow(row.icon.icon, row.name, { customPicker = row.id }, Modifier.weight(1f),
                             supporting = row.target?.let { serviceExitLabel(it) }, enabled = !operation.busy,
@@ -220,7 +220,7 @@ internal fun ServiceRoutesScreen(
                     }
                     customConflicts.filter { it.id == row.id }.forEach { conflict ->
                         val winner = conflict.earlier ?: conflict.builtin?.let { stringResource(it.title) } ?: stringResource(R.string.svc_local_rules)
-                        Text(stringResource(R.string.svc_conflict, winner, conflict.count, conflict.example), translate = false,
+                        Text(stringResource(R.string.svc_conflict, winner, conflict.count, conflict.example), Modifier.padding(start = 8.dp, end = 8.dp, bottom = 12.dp), translate = false,
                             color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                     }
                 }
@@ -342,7 +342,7 @@ internal fun DuplicateNodesScreen(
     WeaveToolScreen(stringResource(R.string.dup_title), onDismiss = onDismiss) {
         OperationStatus(operation)
         val found = rows ?: return@WeaveToolScreen
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(WeaveUiTokens.listGap)) {
             item {
                 ControlSwitch(stringResource(R.string.dup_merge), merging, change = setMerging)
                 if (scope != StrategyScope.CROSS_SUBSCRIPTION) Text(stringResource(R.string.dup_scope), translate = false,
@@ -402,7 +402,7 @@ internal fun ConfigOverrideScreen(source: OverrideSource, onDismiss: () -> Unit)
     }) {
         OperationStatus(operation)
         if (saved == null) return@WeaveToolScreen
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(WeaveUiTokens.listGap)) {
             item { ControlSwitch(stringResource(R.string.ovr_enabled), enabled, !operation.busy) { enabled = it; reviewed = null } }
             problem?.let { path ->
                 item {

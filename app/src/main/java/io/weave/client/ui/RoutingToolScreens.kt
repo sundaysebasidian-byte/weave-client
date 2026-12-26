@@ -154,7 +154,7 @@ internal fun RuleSetsScreen(
             state = listState,
             modifier = Modifier.fillMaxSize().weaveScrollRefreshRate(listState),
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(WeaveUiTokens.listGap),
         ) {
             if (state.sets.isNotEmpty()) {
                 item(key = "overview", contentType = "overview") { RuleSetsOverview(state.sets) }
@@ -171,13 +171,13 @@ internal fun RuleSetsScreen(
                 val language = LocalWeaveLanguage.current
                 val packaged = LocalReleasedAppCopy.current
                 val accent = if (set.enabled) ruleActionColor(set.action) else MaterialTheme.colorScheme.outline
-                LiquidGlassPanel(shape = RoundedCornerShape(WeaveUiTokens.radiusMedium), modifier = Modifier.fillMaxWidth(), onClick = { editor = RuleSetEditing(set.id) }) {
-                    Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                LiquidGlassPanel(shape = RoundedCornerShape(WeaveUiTokens.radiusLarge), modifier = Modifier.fillMaxWidth(), onClick = { editor = RuleSetEditing(set.id) }) {
+                    Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Box(Modifier.size(8.dp).clip(CircleShape).background(accent))
                                 Spacer(Modifier.width(8.dp))
-                                Text(set.name, fontWeight = FontWeight.SemiBold, translate = false)
+                                Text(set.name, fontWeight = FontWeight.Medium, translate = false)
                             }
                             Text(
                                 listOf(set.behavior.label, set.action.label, "${set.entryCount} 条").joinToString(" · ") {
@@ -541,7 +541,7 @@ internal fun CustomGroupsScreen(
             state = listState,
             modifier = Modifier.fillMaxSize().weaveScrollRefreshRate(listState),
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(WeaveUiTokens.listGap),
         ) {
             if (groups.isEmpty()) {
                 item {
@@ -567,7 +567,7 @@ internal fun CustomGroupsScreen(
             items(groups, key = { it.id }, contentType = { "group" }) { group ->
                 val language = LocalWeaveLanguage.current
                 val packaged = LocalReleasedAppCopy.current
-                LiquidGlassPanel(shape = RoundedCornerShape(WeaveUiTokens.radiusMedium), modifier = Modifier.fillMaxWidth(), onClick = { profileEpoch?.let { session = GroupEditorSession(it, group) } }) {
+                LiquidGlassPanel(shape = RoundedCornerShape(WeaveUiTokens.radiusLarge), modifier = Modifier.fillMaxWidth(), onClick = { profileEpoch?.let { session = GroupEditorSession(it, group) } }) {
                     Row(Modifier.padding(14.dp), verticalAlignment = Alignment.Top) {
                         val chained = group.entry != null
                         WeaveIconTile(
@@ -801,7 +801,7 @@ private fun CustomGroupEditor(
             }
             if (mode == GroupMode.FIXED) {
             item {
-                LiquidGlassPanel(shape = RoundedCornerShape(WeaveUiTokens.radiusMedium), modifier = Modifier.fillMaxWidth()) {
+                LiquidGlassPanel(shape = RoundedCornerShape(WeaveUiTokens.radiusLarge), modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
@@ -1207,7 +1207,7 @@ internal fun BackupScreen(
                 val locale = androidx.compose.ui.platform.LocalResources.current.configuration.locales[0]
                 val formattedTime = DateFormat.getDateTimeInstance(DateFormat.DEFAULT, DateFormat.DEFAULT, locale)
                     .format(Date(preview.createdAtMillis))
-                LiquidGlassPanel(shape = RoundedCornerShape(WeaveUiTokens.radiusMedium), modifier = Modifier.fillMaxWidth()) {
+                LiquidGlassPanel(shape = RoundedCornerShape(WeaveUiTokens.radiusLarge), modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("备份内容", fontWeight = FontWeight.SemiBold)
                         Text(formattedTime, fontSize = 12.sp,

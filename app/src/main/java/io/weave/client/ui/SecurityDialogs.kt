@@ -156,7 +156,7 @@ internal fun PolicyPackDialog(
         LazyColumn(
             modifier = Modifier.weight(1f),
             contentPadding = WeavePagePadding,
-            verticalArrangement = Arrangement.spacedBy(9.dp),
+            verticalArrangement = Arrangement.spacedBy(WeaveUiTokens.listGap),
         ) {
             item(key = "import", contentType = "policy-import") {
                 Button(
@@ -229,10 +229,10 @@ private fun PolicyPackRow(
     }
     LiquidGlassPanel(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(WeaveUiTokens.radiusMedium),
+        shape = RoundedCornerShape(WeaveUiTokens.radiusLarge),
         elevation = 0.dp,
     ) {
-        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             // Same integrity label as the metadata line, as a tinted tag so review/invalid packs
             // stand out; the value comes straight from PolicyPack.integrity.
             WeaveStateTag(integrityLabel, integrityColor)

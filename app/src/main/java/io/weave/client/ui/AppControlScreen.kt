@@ -281,7 +281,7 @@ private fun ControlRow(label: String, control: AppControl, live: LiveControl?, o
         modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick)
             .semantics(mergeDescendants = true) { contentDescription = description }
             .testTag("control-${control.packageName}")) {
-        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Box {
                     OwnerIcon(control.packageName)
@@ -290,7 +290,7 @@ private fun ControlRow(label: String, control: AppControl, live: LiveControl?, o
                             .size(20.dp).background(MaterialTheme.colorScheme.surface, CircleShape),
                         tint = weaveToneColor(WeaveStatusTone.CAUTION))
                 }
-                Text(label, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f).padding(start = 4.dp),
+                Text(label, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f).padding(start = 6.dp),
                     translate = false, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 ControlStatus(WeaveIcons.Layers, control.background)
                 ControlStatus(WeaveIcons.Signal, control.metered)

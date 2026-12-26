@@ -90,6 +90,6 @@ internal fun SecurityFlowPage(onDisclosure: () -> Unit, onDismiss: () -> Unit) {
         WeaveToolSection(Modifier.testTag("flow-detail").semantics { liveRegion = LiveRegionMode.Polite }) {
             Text(sections[shown].second, style = MaterialTheme.typography.bodyMedium)
         }
-        WeaveActionRow(WeaveIcons.Policy, "VPN 数据路径说明", onDisclosure)
+        WeaveLinkCard(localizedContentDescription("VPN 数据路径说明"), onDisclosure, icon = WeaveIcons.Policy)
     }
 }
