@@ -154,7 +154,7 @@ internal fun RuleSetsScreen(
             state = listState,
             modifier = Modifier.fillMaxSize().weaveScrollRefreshRate(listState),
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(WeaveUiTokens.listGap),
         ) {
             if (state.sets.isNotEmpty()) {
                 item(key = "overview", contentType = "overview") { RuleSetsOverview(state.sets) }
@@ -172,12 +172,12 @@ internal fun RuleSetsScreen(
                 val packaged = LocalReleasedAppCopy.current
                 val accent = if (set.enabled) ruleActionColor(set.action) else MaterialTheme.colorScheme.outline
                 LiquidGlassPanel(shape = RoundedCornerShape(WeaveUiTokens.radiusLarge), modifier = Modifier.fillMaxWidth(), onClick = { editor = RuleSetEditing(set.id) }) {
-                    Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Box(Modifier.size(8.dp).clip(CircleShape).background(accent))
                                 Spacer(Modifier.width(8.dp))
-                                Text(set.name, fontWeight = FontWeight.SemiBold, translate = false)
+                                Text(set.name, fontWeight = FontWeight.Medium, translate = false)
                             }
                             Text(
                                 listOf(set.behavior.label, set.action.label, "${set.entryCount} 条").joinToString(" · ") {
@@ -541,7 +541,7 @@ internal fun CustomGroupsScreen(
             state = listState,
             modifier = Modifier.fillMaxSize().weaveScrollRefreshRate(listState),
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(WeaveUiTokens.listGap),
         ) {
             if (groups.isEmpty()) {
                 item {

@@ -188,12 +188,11 @@ internal fun NetworkProfilesEditor(
         }
         val options = choices ?: return@WeaveToolScreen
         val labels = listOf(stringResource(R.string.net_scene), stringResource(R.string.net_apps), "DNS", stringResource(R.string.net_probes))
-        PrimaryTabRow(selectedTabIndex = pager.currentPage, containerColor = androidx.compose.ui.graphics.Color.Transparent) {
-            labels.forEachIndexed { index, label ->
-                Tab(pager.currentPage == index, { scope.launch { pager.animateScrollToPage(index) } },
-                    modifier = Modifier.testTag("network-page-$index"), text = { Text(label, translate = false) })
-            }
-        }
+        WeaveSegmentedTabs(
+            labels, pager.currentPage, { scope.launch { pager.animateScrollToPage(it) } },
+            Modifier.padding(horizontal = WeaveUiTokens.screenHorizontal, vertical = 8.dp),
+            testTags = labels.indices.map { "network-page-$it" },
+        )
         if (!validUrl && pager.currentPage != 3) {
             TextButton(onClick = { scope.launch { pager.animateScrollToPage(3) } }) {
                 Text(stringResource(R.string.net_invalid_url), color = MaterialTheme.colorScheme.error, translate = false)

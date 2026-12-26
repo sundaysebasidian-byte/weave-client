@@ -307,7 +307,7 @@ private fun RecordsContent(
                 focus.clearFocus()
                 listState.requestScrollToItem(index + if (unreadable) 3 else 2)
             }
-            RecordList(tab, listState) {
+            RecordList(listState) {
                 if (unreadable) item("error") {
                     WeaveStateBlock(title = stringResource(R.string.rec_unreadable), icon = Icons.Rounded.Warning,
                         tone = WeaveStatusTone.CRITICAL, actionLabel = "重试", onAction = { reload++ }, translate = false)
@@ -395,17 +395,11 @@ private fun RecordsContent(
 }
 
 @Composable
-private fun RecordList(tab: RecordTab, state: LazyListState, content: LazyListScope.() -> Unit) {
+private fun RecordList(state: LazyListState, content: LazyListScope.() -> Unit) {
     val modifier = Modifier.fillMaxWidth().weaveScrollRefreshRate(state).testTag("record-list")
     val padding = PaddingValues(horizontal = WeaveUiTokens.screenHorizontal, vertical = 8.dp)
-    if (tab == RecordTab.RULES) {
-        WeaveToolSection(Modifier.padding(padding), contentPadding = PaddingValues(6.dp)) {
-            LazyColumn(modifier, state, content = content)
-        }
-    } else {
-        LazyColumn(modifier.fillMaxSize(), state, contentPadding = padding,
-            verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
-    }
+    LazyColumn(modifier.fillMaxSize(), state, contentPadding = padding,
+        verticalArrangement = Arrangement.spacedBy(WeaveUiTokens.listGap), content = content)
 }
 
 private fun matches(term: String, vararg fields: String): Boolean =
@@ -478,8 +472,8 @@ private fun <T> LazyListScope.records(
     item("chart") { RecordHistogram(plot.bins, jump) }
     for (minute in plot.minutes) {
         item("minute-${minute.minute}", contentType = "minute") {
-            Text(clock(minute.at), Modifier.semantics { heading() }.testTag("minute-${minute.minute}"),
-                style = MaterialTheme.typography.labelMedium.merge(TabularNumbers),
+            Text(clock(minute.at), Modifier.padding(start = 4.dp, top = 8.dp).semantics { heading() }.testTag("minute-${minute.minute}"),
+                style = MaterialTheme.typography.labelLarge.merge(TabularNumbers),
                 color = MaterialTheme.colorScheme.onSurfaceVariant, translate = false)
         }
         items(minute.rows, key = { sequence(it) }, contentType = { "record" }) { show(it) }
@@ -591,7 +585,7 @@ private fun LazyListScope.rules(
     val total = if (showUsed) usage.usedTotal else usage.total - usage.usedTotal
     val peak = rows.maxOfOrNull { it.hits }?.coerceAtLeast(1) ?: 1L
     item("rule-filter") {
-        Column(Modifier.padding(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(Modifier.padding(bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(selected = !showUsed, onClick = { select(false) }, modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("rules-unused"),
                     label = { Text(joined(stringResource(R.string.rec_unused), (usage.total - usage.usedTotal).takeIf { it > 0 }?.toString().orEmpty()), translate = false) })
@@ -603,11 +597,14 @@ private fun LazyListScope.rules(
         }
     }
     items(rows, key = { "rule:${it.index}" }, contentType = { "rule" }) { row ->
-        WeaveInsetDivider(Modifier.padding(horizontal = 6.dp))
-        RuleRow(row, peak) { open(row) }
-        if (!showUsed && viewModel != null) {
-            unusedRule(row, stats, measuredAt, local, revision)?.let { rule ->
-                PowerButton(R.string.rule_disable, "disable-unused-${row.index}") { viewModel.changeUnusedRule(rule, row) }
+        LiquidGlassPanel(Modifier.fillMaxWidth()) {
+            Column {
+                RuleRow(row, peak) { open(row) }
+                if (!showUsed && viewModel != null) {
+                    unusedRule(row, stats, measuredAt, local, revision)?.let { rule ->
+                        PowerButton(R.string.rule_disable, "disable-unused-${row.index}") { viewModel.changeUnusedRule(rule, row) }
+                    }
+                }
             }
         }
     }
@@ -625,11 +622,11 @@ private fun RuleRow(row: RuleUse, peak: Long, open: () -> Unit) {
     Column(
         Modifier.fillMaxWidth().heightIn(min = WeaveUiTokens.minTouchTarget)
             .clickable(onClick = open).semantics(mergeDescendants = true) { contentDescription = description }
-            .alpha(if (row.hits > 0) 1f else 0.65f).padding(6.dp),
+            .alpha(if (row.hits > 0) 1f else 0.65f).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(row.label, Modifier.weight(1f), fontWeight = FontWeight.SemiBold, maxLines = 1,
+            Text(row.label, Modifier.weight(1f), fontWeight = FontWeight.Medium, maxLines = 1,
                 overflow = TextOverflow.Ellipsis, translate = false, style = MaterialTheme.typography.titleSmall)
             if (row.hits > 0) Text(row.hits.toString(), translate = false, style = MaterialTheme.typography.labelLarge)
         }

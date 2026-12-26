@@ -17,6 +17,7 @@ pkg=io.weave.client.next
 adb shell settings put global sysui_demo_allowed 1
 while read -r tag palette locale font size density only; do
   [[ -z "$tag" ]] && continue
+  [[ -n "${ONLY_TAG:-}" && "$tag" != "$ONLY_TAG" ]] && continue
   {
   adb shell wm size "$size"; adb shell wm density "$density"; adb shell settings put system font_scale "$font"
   adb shell cmd locale set-app-locales $pkg --locales "$locale"

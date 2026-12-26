@@ -99,15 +99,17 @@ internal fun DnsSettingsDialog(
             }
             Spacer(Modifier.height(4.dp))
             val customProfile = preferences.dnsProfile == DnsProfile.CUSTOM
-            LiquidGlassPanel(Modifier.fillMaxWidth(), shape = RoundedCornerShape(WeaveUiTokens.panelRadius)) {
-                Column {
+            Column(verticalArrangement = Arrangement.spacedBy(WeaveUiTokens.listGap)) {
+                LiquidGlassPanel(Modifier.fillMaxWidth()) {
                     LinkSetting(
                         WeaveIcons.Lock, "解析协议", preferences.dnsTransportLabel,
                         onClick = if (customProfile) null else ({ choosingTransport = true }),
                     )
-                    SettingsRowDivider()
+                }
+                LiquidGlassPanel(Modifier.fillMaxWidth()) {
                     LinkSetting(Icons.Rounded.Route, "解析策略", preferences.dnsRoutingMode.label, onClick = { choosingRouting = true })
-                    SettingsRowDivider()
+                }
+                LiquidGlassPanel(Modifier.fillMaxWidth()) {
                     val ipv4 = preferences.ipv6Mode.ipv4Enabled
                     if (ipv4) ToggleSetting(WeaveIcons.Bolt, "Fake-IP", null, preferences.usesFakeIp, onFakeIpChanged)
                     else LinkSetting(WeaveIcons.Bolt, "Fake-IP", stringResource(R.string.dns_fake_ip_requires_ipv4), translateSubtitle = false)

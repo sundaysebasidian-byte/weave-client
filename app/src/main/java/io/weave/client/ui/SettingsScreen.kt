@@ -127,7 +127,6 @@ import io.weave.client.domain.WeaveLanguage
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -677,7 +676,7 @@ internal fun SettingsScreen(
                     inlineResult = if (firstMatch == null) null else {
                         {
                             SettingsGroup {
-                                SettingEntries(listOf(firstMatch), openAppearance, forceShowToggleSubtitles = true,
+                                SettingRow(firstMatch, openAppearance, forceShowToggleSubtitles = true,
                                     beforeAction = clearSearchFocus)
                             }
                         }
@@ -743,11 +742,12 @@ internal fun SettingsScreen(
                 val entries = if (index == 0 && firstMatch != null) section.entries.drop(1) else section.entries
                 if (entries.isEmpty()) return@forEachIndexed
                 item(key = section.key, contentType = "settings-group") {
-                    SettingsGroup(title = section.title.takeUnless { shortSearch }) {
+                    Column(verticalArrangement = Arrangement.spacedBy(WeaveUiTokens.listGap)) {
+                        if (!shortSearch) WeaveSectionHeading(section.title)
                         // A tapped result closes the keyboard first, so the dialog it opens is not
                         // squeezed above the keyboard and the keyboard does not pop back afterwards.
-                        SettingEntries(
-                            entries, openAppearance,
+                        SettingsCards(
+                            entries, openAppearance, WeaveUiTokens.rowMinHeight,
                             forceShowToggleSubtitles = searching,
                             beforeAction = if (searching) clearSearchFocus else null,
                         )
@@ -1158,32 +1158,27 @@ private data class SettingsSection(
 )
 
 @Composable
-private fun ColumnScope.SettingEntries(
-    entries: List<SettingEntry>,
+private fun SettingRow(
+    entry: SettingEntry,
     onOpenAppearance: () -> Unit,
     rowHeight: Dp = WeaveUiTokens.rowMinHeight,
     forceShowToggleSubtitles: Boolean = false,
     /** Runs before any row action, e.g. to close the search keyboard. */
     beforeAction: (() -> Unit)? = null,
-) {
-    entries.forEachIndexed { index, entry ->
-        if (index > 0) SettingsRowDivider()
-        when (entry) {
-            is LinkEntry -> LinkSetting(
-                entry.icon, entry.title, entry.subtitle, translateSubtitle = entry.translateSubtitle, rowHeight = rowHeight,
-                onClick = if (beforeAction == null) entry.onClick else { { beforeAction(); entry.onClick() } },
-            )
-            is ToggleEntry -> ToggleSetting(
-                entry.icon, entry.title, entry.subtitle, entry.checked,
-                if (beforeAction == null) entry.onCheckedChange else { { value: Boolean -> beforeAction(); entry.onCheckedChange(value) } },
-                forceShowSubtitle = forceShowToggleSubtitles, rowHeight = rowHeight,
-            )
-            is ThemeEntry -> LinkSetting(
-                WeaveIcons.Sparkle, entry.title, entry.subtitle, translateSubtitle = false,
-                onClick = { beforeAction?.invoke(); onOpenAppearance() },
-            )
-        }
-    }
+) = when (entry) {
+    is LinkEntry -> LinkSetting(
+        entry.icon, entry.title, entry.subtitle, translateSubtitle = entry.translateSubtitle, rowHeight = rowHeight,
+        onClick = if (beforeAction == null) entry.onClick else { { beforeAction(); entry.onClick() } },
+    )
+    is ToggleEntry -> ToggleSetting(
+        entry.icon, entry.title, entry.subtitle, entry.checked,
+        if (beforeAction == null) entry.onCheckedChange else { { value: Boolean -> beforeAction(); entry.onCheckedChange(value) } },
+        forceShowSubtitle = forceShowToggleSubtitles, rowHeight = rowHeight,
+    )
+    is ThemeEntry -> LinkSetting(
+        WeaveIcons.Sparkle, entry.title, entry.subtitle, translateSubtitle = false,
+        onClick = { beforeAction?.invoke(); onOpenAppearance() },
+    )
 }
 
 /**
@@ -1263,14 +1258,17 @@ internal fun SettingsGroup(
 
 /** Each setting as a card of its own. */
 @Composable
-private fun SettingsCards(entries: List<SettingEntry>, onOpenAppearance: () -> Unit, rowHeight: Dp) {
+private fun SettingsCards(
+    entries: List<SettingEntry>, onOpenAppearance: () -> Unit, rowHeight: Dp,
+    forceShowToggleSubtitles: Boolean = false, beforeAction: (() -> Unit)? = null,
+) {
     Column(
         Modifier.fillMaxWidth().padding(horizontal = WeaveUiTokens.screenHorizontal),
         verticalArrangement = Arrangement.spacedBy(SETTINGS_CARD_GAP),
     ) {
         entries.forEach { entry ->
             LiquidGlassPanel(Modifier.fillMaxWidth(), shape = RoundedCornerShape(WeaveUiTokens.panelRadius)) {
-                Column { SettingEntries(listOf(entry), onOpenAppearance, rowHeight) }
+                SettingRow(entry, onOpenAppearance, rowHeight, forceShowToggleSubtitles, beforeAction)
             }
         }
     }
@@ -1473,18 +1471,7 @@ private fun SettingsShortcuts(entries: List<LinkEntry>, tileHeight: Dp) {
     }
 }
 
-/** Rows' leading icons share one column; dividers start where the row text starts. */
-private val SettingsRowIconBox = WeaveUiTokens.rowIconBox
 private val SettingsRowIconGap = WeaveUiTokens.rowIconGap
-
-@Composable
-internal fun SettingsRowDivider(inset: androidx.compose.ui.unit.Dp = SettingsRowIconBox + SettingsRowIconGap) {
-    HorizontalDivider(
-        modifier = Modifier.padding(start = WeaveUiTokens.rowHorizontal + inset, end = WeaveUiTokens.rowHorizontal),
-        thickness = 0.5.dp,
-        color = MaterialTheme.colorScheme.hairline,
-    )
-}
 
 @Composable
 internal fun LinkSetting(
