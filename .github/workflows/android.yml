@@ -228,7 +228,18 @@ jobs:
             guest_memory=3072
           fi
           mkdir -p "$ANDROID_USER_HOME" "$ANDROID_EMULATOR_HOME" "$ANDROID_AVD_HOME" "$WEAVE_TEST_RESULTS"
-          "$ANDROID_HOME/platform-tools/adb" -P 5041 --one-device weave-isolated-no-usb start-server
+          scoped_cleanup=0
+          if [[ "$WEAVE_EMULATOR_GPU" == lavapipe && "$GITHUB_REF" == 'refs/pull/276/merge' ]]; then
+            scoped_cleanup=1
+            command -v ss >/dev/null || exit 1
+          fi
+          adb_owner=''
+          emulator_owner=''
+          emulator_ready_receipt="$WEAVE_TEST_RESULTS/emulator-supervisor-ready.json"
+          emulator_done_receipt="$WEAVE_TEST_RESULTS/emulator-supervisor-done.json"
+          if [[ "$scoped_cleanup" == 0 ]]; then
+            "$ANDROID_HOME/platform-tools/adb" -P 5041 --one-device weave-isolated-no-usb start-server
+          fi
           emulator_pid=''
           log="$WEAVE_TEST_RESULTS/emulator.log"
           stop_guest() {
@@ -242,10 +253,31 @@ jobs:
           cleanup() {
             result=$?
             if [[ $result != 0 ]]; then tail -80 "$log" || true; fi
+            if [[ "$scoped_cleanup" == 1 ]]; then
+              trap - EXIT
+              cleanup_rc=0
+              if [[ -n "$emulator_pid" && -z "$emulator_owner" ]]; then
+                emulator_owner=$(python3 tools/cleanup-android-hosted-runner.py capture-session "$emulator_pid" "$$" "$emulator_ready_receipt") || cleanup_rc=1
+              fi
+              python3 tools/cleanup-android-hosted-runner.py cleanup "$ANDROID_HOME/platform-tools/adb" "$adb_owner" "$emulator_owner" "$emulator_done_receipt" \
+                | tee "$WEAVE_TEST_RESULTS/hosted-cleanup.txt" || cleanup_rc=1
+              if [[ "$cleanup_rc" == 0 && -n "$emulator_owner" ]]; then
+                # The verified subreaper receipt proves all children reaped; reap its ended shell child.
+                wait "$emulator_pid" 2>/dev/null || true
+              fi
+              printf 'CLEANUP original_exit=%s cleanup_exit=%s\n' "$result" "$cleanup_rc" | tee -a "$WEAVE_TEST_RESULTS/hosted-cleanup.txt" || cleanup_rc=1
+              if [[ "$result" != 0 ]]; then exit "$result"; fi
+              exit "$cleanup_rc"
+            fi
             stop_guest
             "$ANDROID_HOME/platform-tools/adb" -P 5041 kill-server || true
           }
           trap cleanup EXIT
+          if [[ "$scoped_cleanup" == 1 ]]; then
+            python3 tools/cleanup-android-hosted-runner.py assert-empty
+            "$ANDROID_HOME/platform-tools/adb" -P 5041 --one-device weave-isolated-no-usb start-server
+            adb_owner=$(python3 tools/cleanup-android-hosted-runner.py capture-adb "$ANDROID_HOME/platform-tools/adb")
+          fi
           # Device acceptance requires an already authorized hardware accelerator.
           if ! "$ANDROID_HOME/emulator/emulator" -accel-check 2>&1 | tee "$WEAVE_TEST_RESULTS/acceleration.txt"; then
             echo 'Android device acceptance needs a runner with an available host hypervisor. Check runner hardware acceleration and device permissions.' >&2
@@ -264,12 +296,23 @@ jobs:
             local name=$1
             log="$WEAVE_TEST_RESULTS/$name-emulator.log"
             printf 'no\n' | "$WEAVE_AVDMANAGER" create avd -n "$name" -k "$WEAVE_ANDROID_IMAGE"
-            "$ANDROID_HOME/emulator/emulator" "@$name" -port 5580 -accel on \
+            local emulator_prefix=()
+            if [[ "$scoped_cleanup" == 1 ]]; then
+              emulator_prefix=(python3 tools/cleanup-android-hosted-runner.py launch "$emulator_ready_receipt" "$emulator_done_receipt" --)
+            fi
+            "${emulator_prefix[@]}" "$ANDROID_HOME/emulator/emulator" "@$name" -port 5580 -accel on \
               -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics \
               -gpu "$WEAVE_EMULATOR_GPU" -memory "$guest_memory" -show-kernel -camera-back none -camera-front none \
               > "$log" 2>&1 &
             emulator_pid=$!
-            export WEAVE_TEST_EMULATOR_PID="$emulator_pid"
+            if [[ "$scoped_cleanup" == 1 ]]; then
+              emulator_owner=$(python3 tools/cleanup-android-hosted-runner.py capture-session "$emulator_pid" "$$" "$emulator_ready_receipt")
+              # Keep existing readiness gate bound to the actual emulator child, not the supervisor.
+              emulator_main_pid=$(python3 tools/cleanup-android-hosted-runner.py main-pid "$emulator_owner" "$emulator_ready_receipt")
+              export WEAVE_TEST_EMULATOR_PID="$emulator_main_pid"
+            else
+              export WEAVE_TEST_EMULATOR_PID="$emulator_pid"
+            fi
           }
           if [[ "$WEAVE_UX_CONTROL" == 1 ]]; then
             stable_control_sha=''
