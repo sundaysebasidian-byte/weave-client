@@ -60,7 +60,10 @@ class LiveConnectionUiTest {
             compose.onNodeWithText(text, useUnmergedTree = true).assertIsDisplayed()
                 .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(layouts)) }
             val layout = layouts.single()
-            assertFalse(layout.hasVisualOverflow)
+            // hasVisualOverflow compares against the paragraph's maximum width, so it is true for any short LTR text here.
+            assertFalse(layout.isLineEllipsized(0))
+            assertFalse(layout.didOverflowHeight)
+            assertTrue(layout.getLineLeft(0) >= 0f && layout.getLineRight(0) <= layout.size.width)
             assertEquals(ResolvedTextDirection.Ltr, layout.getParagraphDirection(0))
             assertTrue(layout.getBoundingBox(0).left < layout.getBoundingBox(text.lastIndex).left)
         }
