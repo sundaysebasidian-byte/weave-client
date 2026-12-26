@@ -62,7 +62,7 @@ public sealed partial class MainWindow
         var viewport = ContentScroll.ViewportHeight;
         if (viewport <= 0) return;
         SubscriptionNodesList.MaxHeight = Math.Max(240, viewport - 150);
-        SubscriptionListView.MaxHeight = Math.Max(120, viewport - 150 - (ImportPanel.Visibility == Visibility.Visible ? 360 : 0));
+        SubscriptionListView.MaxHeight = Math.Max(120, viewport - 150 - (ImportPanel.Visibility == Visibility.Visible ? 360 : 0) - (LibrarySearchPanel.Visibility == Visibility.Visible ? Math.Max(32, LibrarySearchPanel.ActualHeight) : 0));
         // The library page fills the window, so a short list does not leave a hollow card floating at the top.
         NodesPanel.MinHeight = Math.Max(320, ContentScroll.ActualHeight - 32);
     }
@@ -387,6 +387,7 @@ public sealed partial class MainWindow
         RouteListView.Visibility = _model.AppRoutes.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         RouteCountText.Text = _model.AppRoutes.Count.ToString();
         UpdateImportSurface();
+        ApplySubscriptionSearch();
         UpdateListHeights();
         if (!any) { _shownNodes = Array.Empty<ProxyNode>(); RebuildRows(); }
         UpdateDashboard();

@@ -8,18 +8,53 @@ namespace Weave.Windows;
 
 public sealed partial class MainWindow
 {
-    private OneTimeLanTransferServer? _transferServer;
+    private readonly ShareOwnership<OneTimeLanTransferServer> _shareOwner = new();
+    private Task _shareCleanup = Task.CompletedTask;
+    private Task? _shareStartTask;
+    private CancellationTokenSource? _shareStartupCancellation;
     private IReadOnlyList<TransferSubscription> _pendingTransfer = Array.Empty<TransferSubscription>();
     private bool _cameraScanning;
     private int _shareCount;
+    private bool _sharePublished;
+    private string _shareStatusKey = "尚未开始分享";
+    private const string ShareFinished = "分享通道已关闭（已传送、超时或连接中断）。如接收未完成，请重新生成。";
+
+    private void ClearSharePresentation(string status)
+    {
+        _sharePublished = false;
+        _shareCount = 0;
+        _shareStatusKey = status;
+        ShareQr.Source = null; ShareQr.Visibility = Visibility.Collapsed;
+        ShareLink.Text = ""; ShareCode.Text = ""; ShareCode.Visibility = Visibility.Collapsed;
+        ShareStatus.Text = L.T(status);
+    }
+
     private void RefreshShareLanguage()
     {
-        if (_transferServer is { } server && !server.Completion.IsCompleted)
+        if (_sharePublished && _shareOwner.Current is { } server && !server.Completion.IsCompleted)
         {
             ShareCode.Text = L.T("两端核对码  ") + server.Link.ConfirmationCode();
             ShareStatus.Text = L.F($"正在分享 {_shareCount} 份订阅 · 5 分钟有效 · 接收一次即关闭");
         }
-        else ShareStatus.Text = L.T("尚未开始分享");
+        else ShareStatus.Text = L.T(_sharePublished ? ShareFinished : _shareStatusKey);
+    }
+
+    // Detach happens on the UI dispatcher before any await. Only the detached owner is retired.
+    // Keep every outstanding retirement available to Stop/Shutdown, including natural completion.
+    private Task QueueShareRetirement(OneTimeLanTransferServer? server)
+    {
+        if (server is null) return _shareCleanup;
+        var disposal = server.DisposeAsync().AsTask();
+        return _shareCleanup = _shareCleanup.IsCompletedSuccessfully ? disposal : Task.WhenAll(_shareCleanup, disposal);
+    }
+
+    private async Task AwaitShareRetirementAsync(Task cleanup)
+    {
+        try { await cleanup; }
+        finally
+        {
+            if (ReferenceEquals(_shareCleanup, cleanup) && cleanup.IsCompleted) _shareCleanup = Task.CompletedTask;
+        }
     }
 
     private async void ShareLan_Click(object sender, RoutedEventArgs e)
@@ -29,38 +64,92 @@ public sealed partial class MainWindow
         if (selected.Length == 0) { MessageText.Text = L.T("先在订阅列表勾选要同步的订阅"); return; }
         await RunActionAsync(async () =>
         {
-            await StopShareAsync();
             var host = LanAddress.SelectedItem as string ?? throw new InvalidOperationException(L.T("请选择连接手机的 Wi-Fi、热点或 USB 网络地址"));
-            _transferServer = await Task.Run(() => new OneTimeLanTransferServer(host,
-                selected.Select(record => new TransferSubscription(record.Name, record.Source, record.ProviderYaml)).ToArray()));
-            ShareLink.Text = _transferServer.Link.Encode();
-            _shareCount = selected.Length;
-            ShareCode.Text = L.T("两端核对码  ") + _transferServer.Link.ConfirmationCode();
-            ShareQr.Source = await QrTransfer.RenderAsync(ShareLink.Text);
-            ShareQr.Visibility = Visibility.Visible;
-            ShareStatus.Text = L.F($"正在分享 {selected.Length} 份订阅 · 5 分钟有效 · 接收一次即关闭");
+            var items = selected.Select(record => new TransferSubscription(record.Name, record.Source, record.ProviderYaml)).ToArray();
+            var (revision, retired) = _shareOwner.Advance();
+            ClearSharePresentation("正在准备分享…");
+            using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+            _shareStartupCancellation = cancellation;
+            var start = StartOwnedShareAsync(revision, host, items, QueueShareRetirement(retired), cancellation.Token);
+            _shareStartTask = start;
+            try { await start; }
+            finally
+            {
+                if (ReferenceEquals(_shareStartTask, start)) _shareStartTask = null;
+                if (ReferenceEquals(_shareStartupCancellation, cancellation)) _shareStartupCancellation = null;
+            }
+        });
+    }
+
+    private async Task StartOwnedShareAsync(ulong revision, string host, TransferSubscription[] items, Task prior, CancellationToken token)
+    {
+        OneTimeLanTransferServer? server = null;
+        try
+        {
+            await AwaitShareRetirementAsync(prior);
+            if (_closed || !_shareOwner.IsCurrent(revision)) return;
+            token.ThrowIfCancellationRequested();
+            server = await Task.Run(() => new OneTimeLanTransferServer(host, items), token);
+            // Constructor/QR may finish after Stop or Close. Never publish a stale owner's link.
+            if (_closed || token.IsCancellationRequested || !_shareOwner.TryOwn(revision, server))
+            {
+                await server.DisposeAsync();
+                return;
+            }
+            var link = server.Link.Encode();
+            var code = server.Link.ConfirmationCode();
+            _ = ObserveTransferAsync(revision, server);
+            var image = await QrTransfer.RenderAsync(link);
+            if (_closed || token.IsCancellationRequested || !_shareOwner.IsOwner(revision, server) || server.Completion.IsCompleted) return;
+
+            // All active presentation fields are published together, only after rendering succeeds.
+            _shareCount = items.Length;
+            _sharePublished = true;
+            ShareLink.Text = link;
+            ShareCode.Text = L.T("两端核对码  ") + code; ShareCode.Visibility = Visibility.Visible;
+            ShareQr.Source = image; ShareQr.Visibility = Visibility.Visible;
+            ShareStatus.Text = L.F($"正在分享 {items.Length} 份订阅 · 5 分钟有效 · 接收一次即关闭");
             SendSection.IsExpanded = true; ReceiveSection.IsExpanded = false;
             NavigateTo("5");
-            _ = ObserveTransferAsync(_transferServer);
-        });
-    }
-    private async Task ObserveTransferAsync(OneTimeLanTransferServer server)
-    {
-        await server.Completion;
-        DispatcherQueue.TryEnqueue(() =>
+        }
+        catch
         {
-            if (_closed || !ReferenceEquals(server, _transferServer)) return;
-            ShareStatus.Text = L.T("分享通道已关闭（已传送、超时或连接中断）。如接收未完成，请重新生成。");
-            ShareQr.Source = null; ShareQr.Visibility = Visibility.Collapsed; ShareLink.Text = ""; ShareCode.Text = "";
-        });
+            if (server is not null && _shareOwner.ReleaseIfOwned(revision, server))
+                await AwaitShareRetirementAsync(QueueShareRetirement(server));
+            // A revoked action cannot overwrite the current generation's feedback.
+            if (_closed || token.IsCancellationRequested || !_shareOwner.IsCurrent(revision)) return;
+            ClearSharePresentation(ShareFinished);
+            throw;
+        }
     }
+
+    private async Task ObserveTransferAsync(ulong revision, OneTimeLanTransferServer server)
+    {
+        try { await server.Completion; }
+        catch (Exception) { /* The listener is closed in the server's finally; retire its key below. */ }
+        if (!_shareOwner.ReleaseIfOwned(revision, server)) return;
+        if (!_closed) ClearSharePresentation(ShareFinished);
+        try { await AwaitShareRetirementAsync(QueueShareRetirement(server)); }
+        catch (Exception) { if (!_closed && _shareOwner.IsCurrent(revision)) MessageText.Text = L.T("分享已关闭"); }
+    }
+
     private async Task StopShareAsync()
     {
-        var server = _transferServer; _transferServer = null;
-        if (server is not null) await server.DisposeAsync();
-        ShareQr.Source = null; ShareQr.Visibility = Visibility.Collapsed; ShareLink.Text = ""; ShareCode.Text = "";
-        ShareStatus.Text = L.T("分享已停止");
+        var (revision, retired) = _shareOwner.Advance();
+        ClearSharePresentation("正在停止分享…");
+        var pending = _shareStartTask ?? Task.CompletedTask;
+        var cleanup = AwaitShareRetirementAsync(QueueShareRetirement(retired));
+        try
+        {
+            try { _shareStartupCancellation?.Cancel(); }
+            finally { await Task.WhenAll(pending, cleanup); }
+        }
+        finally
+        {
+            if (_shareOwner.IsCurrent(revision)) ClearSharePresentation("分享已停止");
+        }
     }
+
     private async void StopShare_Click(object sender, RoutedEventArgs e)
     {
         try { await StopShareAsync(); } catch { MessageText.Text = L.T("分享已关闭"); }
@@ -72,7 +161,7 @@ public sealed partial class MainWindow
     }
     private void CopyShareLink_Click(object sender, RoutedEventArgs e)
     {
-        if (ShareLink.Text.Length == 0) { Toast(L.T("请先开始分享，再复制一次性链接。"), MessageKind.Warning); return; }
+        if (!_sharePublished || _shareOwner.Current is not { } server || server.Completion.IsCompleted || ShareLink.Text.Length == 0) { Toast(L.T("请先开始分享，再复制一次性链接。"), MessageKind.Warning); return; }
         CopyText(ShareLink.Text, L.T("已复制一次性链接，已请求禁用剪贴板历史和跨设备漫游；不要发到公开群聊"));
     }
     private async void ReceiveLan_Click(object sender, RoutedEventArgs e)

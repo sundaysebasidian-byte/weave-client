@@ -225,8 +225,8 @@ public sealed partial class MainWindow : Window
         UpdateDashboard();
         MarkSettingsDirty();
         // Keep the library highlight in step when the subscription is picked on the connect page.
-        if (SubscriptionComboBox.SelectedItem is SubscriptionRecord picked && !SubscriptionListView.SelectedItems.Contains(picked))
-            SubscriptionListView.SelectedItem = picked;
+        if (SubscriptionComboBox.SelectedItem is SubscriptionRecord picked)
+            SyncVisibleLibraryExit(picked);
     }
 
     [System.Runtime.InteropServices.DllImport("user32.dll")]
@@ -234,7 +234,7 @@ public sealed partial class MainWindow : Window
 
     private void SubscriptionListView_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (!_initialized) return;
+        if (!_initialized || _applyingSubscriptionSearch) return;
         if (e.AddedItems.FirstOrDefault() is SubscriptionRecord selected)
         {
             SubscriptionComboBox.SelectedItem = selected;
@@ -560,6 +560,8 @@ public sealed partial class MainWindow : Window
         else if (_operationCancellation is { } operation) operation.Cancel();
         else if (_diagnosticsCancellation is not null || _nodeProbeCancellation is not null) CancelActiveProbe();
         else if (_page == "1" && _importOpen) SetImportOpen(false);
+        else if (_page == "1" && SubscriptionSearchBox.FocusState != FocusState.Unfocused && SubscriptionSearchBox.Text.Length > 0)
+            SubscriptionSearchBox.Text = "";
         else if (!string.IsNullOrEmpty(MessageText.Text)) MessageText.Text = "";
         else return;
         args.Handled = true;

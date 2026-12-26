@@ -309,9 +309,17 @@
                                         <Button x:Name="AddSubscriptionButton" Visibility="Collapsed" Style="{StaticResource SmallPillButton}" MinWidth="34" MinHeight="32" Padding="8,0" Click="AddSubscription_Click" ToolTipService.ToolTip="{Binding ImportSubscription, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding ImportSubscription, Source={StaticResource UiText}}"><FontIcon Glyph="&#xE710;" FontSize="14"/></Button>
                                     </StackPanel>
                                 </Grid>
-                                <StackPanel x:Name="LibraryFirstImport" Grid.Row="1" Visibility="Collapsed" Padding="10,6" Spacing="6">
-                                    <TextBlock Style="{StaticResource SecondaryText}" Text="{Binding DropToImport, Source={StaticResource UiText}}"/>
-                                    <Button x:Name="EmptyAddButton" Style="{StaticResource SmallPillButton}" HorizontalAlignment="Left" Click="AddSubscription_Click" Content="{Binding ImportSubscription, Source={StaticResource UiText}}"/>
+                                <StackPanel Grid.Row="1" Spacing="8">
+                                    <StackPanel x:Name="LibrarySearchPanel" Visibility="Collapsed" Spacing="6">
+
+                                        <TextBox x:Name="SubscriptionSearchBox" MinHeight="32" CornerRadius="16" Padding="14,5" MaxLength="120" PlaceholderText="{Binding SearchSubscriptions, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding SearchSubscriptions, Source={StaticResource UiText}}" TextChanged="SubscriptionSearchBox_TextChanged"/>
+                                        <TextBlock x:Name="LibrarySearchSummary" Visibility="Collapsed" Margin="10,0" Style="{StaticResource SecondaryText}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                                        <TextBlock x:Name="LibrarySearchHiddenExit" Visibility="Collapsed" Margin="10,0" Style="{StaticResource CaptionText}" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                    <StackPanel x:Name="LibraryFirstImport" Visibility="Collapsed" Padding="10,6" Spacing="6">
+                                        <TextBlock Style="{StaticResource SecondaryText}" Text="{Binding DropToImport, Source={StaticResource UiText}}"/>
+                                        <Button x:Name="EmptyAddButton" Style="{StaticResource SmallPillButton}" HorizontalAlignment="Left" Click="AddSubscription_Click" Content="{Binding ImportSubscription, Source={StaticResource UiText}}"/>
+                                    </StackPanel>
                                 </StackPanel>
                                 <ListView x:Name="SubscriptionListView" Grid.Row="2" SelectionMode="Extended" ItemContainerStyle="{StaticResource WeaveListRow}" SelectionChanged="SubscriptionListView_SelectionChanged" RightTapped="SubscriptionListView_RightTapped" KeyDown="SubscriptionListView_KeyDown" MaxHeight="360">
                                     <FlyoutBase.AttachedFlyout>
