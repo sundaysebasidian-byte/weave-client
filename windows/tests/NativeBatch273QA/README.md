@@ -1,0 +1,98 @@
+# PR273 saturation successor: isolated native QA V4 push-only source
+This is a test-only source candidate, unbuilt and unexecuted. Exact product parent
+`1c141ec1b3ff07cf0fdcced7b244f8ea050dad4e` has tree
+`edaed74b9185e56996643a9c840895e637644157`; original PR273 is unchanged.
+The four product paths and two new Facts were independently source reviewed, not
+runtime accepted. Original 796 Core identities plus exactly the two new test
+names are required (798 passed, unique actual test IDs); all prior normal checks
+remain mandatory. No user host, no credentials or external networking. The ordinary
+published artifact remains byte-identical across all QA; exact overlay forward and
+reverse in two isolated publishes, no actual core/service in QA publishes. No workflow permission/action/job/timeout or ordinary test command change. Existing checkout alone sets fetch-depth: 2 so exact sole-parent tree is actually available (depth1 prior run was shallow). In this isolated
+branch only, the existing Windows preview workflow trigger is narrowed to push
+on exactly `windows/qa-typed-traffic-1226-v7-scrollproof`, job guard exact repository/ref/event and
+non-created/non-deleted/non-forced advancement from 1c141ec1b3ff07cf0fdcced7b244f8ea050dad4e. Source proof
+requires same actual GitHub push event and checkout SHA before any QA roots; only
+sanitized fields retained, no full payload, credentials or unrelated environment.
+Both standalone and temporary C# fixture guards bind the same event/repo/ref.
+Create ref at exact ordinary product parent first (original workflow has no
+push-on-branch trigger), then one non-force expected-parent update to the final
+reviewed QA commit; verify exactly one official run. No PR, no main/candidate
+mutation or branch deletion. Do not push until independently reviewed and root
+authorized. No user-device manual workflow dispatch.
+
+## Earlier and affected gates
+- #223 parser red, actual #224 fixed parser 4 files/all historical controls green;
+  #224 stopped at the first full EN-wide saturation actual unit peer, 10 prior
+  stage screenshots, no completed case, no screenshot on 08. Actual app long.Max,
+  previous 8589934592.00 GB; no claim that prior screen clipping alone was a product defect.
+- V4 setup-boundary test-only hook executes actual PowerShell ParseFile all six
+  files, exact original broken historical full source reconstructed from a frozen
+  nonexecuted V3 text, tiny old/fixed AST, and original managed void-cleanup
+  positive/negative controls before ordinary SDK/product build. Actual event JSON is bounded and checked against the current checkout; early and later proof must agree. Existing setup
+  acceptance preserved, early artifact uploaded by unchanged existing workflow.
+  Desktop wrapper binds and copies those exact three receipts, no duplicate
+  parser/managed invocation. Actual externally pinned all six source SHA/size and
+  early job timing required. No local PowerShell runtime or actual C# compilation.
+- First affected native case is fast zh compact Dark saturation. Then the original
+  full EN-wide Light, full ZH-compact Light, EN-compact Dark localization, ZH-wide Dark
+  localization plus all 8 typed fixtures. Five traffic cases/31 captures, all 13
+  cases real normal contained exit0 and canonical trace; no skip fallback/kill;
+  global 10min hard deadline unchanged. Existing typed synthetic exact DPAPI
+  predecessor and UIA controls remain mandatory.
+- Both independently built QA drivers fit only the actual contained owned app
+  HWND into a single hosted monitor work area before actual fixture readiness,
+  using thread-scoped PMv2 context restored afterward. External ack binds initial
+  stable DWM frame. Each full screenshot is exact DWM extended frame physical
+  pixel rectangle, entirely within actual monitor/work area, foreground owner and
+  unchanged before/after, PNG dimensions independently checked. No host display
+  mode change, no crop/scale. Traffic requires actual width threshold, actual
+  light/dark and locale, stable rendered group/value/unit geometry and bounded
+  distinct UIA peers before/after capture; new full failure diagnostics only on
+  provably owned full frame, never acknowledge failed stage. Typed screenshots
+  likewise full frame; typed semantic peer gates unchanged. Independent optical
+  review remains required; actual screenshot from synthetic QA is not production install.
+- Actual saturation display 8.00 EB, underlying long.MaxValue preserved, observed
+  pair Max+1 and actual value tooltip ≥9,223,372,036,854,775,808 B. Existing title
+  help exact. Complete pair unsigned sum, conservative ceiling lower-bound
+  semantics, unmeasured clears tooltip. Earlier full/localization timings/pair
+  guards unchanged. No UI rate integration. Fixture actual app 2 stable renderer
+  frames and UIA two stable snapshots only, not a speed benchmark.
+- UTF-8 explicit aggregate/checker, exact early managed proof, source pins, real
+  owned Job membership+drain, no red evidence credited, raw only allowlisted
+  and bounded, no uploaded DPAPI ciphertext. Prior V3 guard controls preserved;
+  new pure types/early receipt/physical viewport/counter/798 identity controls
+  executed only on synthetic model source. Raw actual receipt and strict replay
+  required. If inability to fit requested DIP layout or runtime budget, fail closed.
+
+V4 push successor 2: all actual expected typed screenshot peers require finite numeric absolute rectangles within the same complete owned physical frame before/across/after capture; the held visible anchor also retains exact rectangle and identity across capture. The strict raw checker independently rechecks every typed screenshot peer. All app/traffic screenshots and client/group/render geometry exclude bool/nonfinite/coercible scalars. This is a test-evidence-only correction; no product or trigger/workflow change.
+
+V4 push successor 3: exact once-only GitHub run attempt 1 required in isolated workflow admission, early preflight and desktop wrapper; sanitized bound receipt actual runAttempt=1 must be JSON integer, never bool/string/float or later attempts. Child driver and synthetic app guards remain exact ref/repo/push and reachable only behind the validated parent. No rerun or native acceptance credit.
+
+V5 QA-only dependency recovery after actual #225 official failure: all798 Core Passed and ordinary WinUI/service publish passed, then raw.githubusercontent.com exact pinned Mihomo LICENSE HTTP503. This source changes isolated packaging line only: actual license acquisition before expensive ordinary SDK via same early preflight, 3 bounded total attempts, delays 1s/2s only on HTTP503; exact tag Git blob and existing product root LICENSE are independently byte-identical (35149 bytes, SHA3972dc97…); verified checkout fallback only after all three 503, any other status or content mismatch hard-red. Stage fresh, exact temp cleanup, final exact bytes and early receipt; packaging copy verifies bytes before/after and ordinary strict aggregate requires same license pin. Actual parser all seven includes changed recovery build, no repeat same guarded event. Existing workflow only changes ref allowlist; same product, run attempt1, 13 required native cases, no broader production packaging fix or release claim.
+
+V6 QA-only viewport correction after actual #226: genuine compact Dark
+Chinese saturation app and UIA value 8.00 EB, correct observed pair tooltip,
+but initial scroll viewport clipped the bottom (value bottom 717, unit 714,
+whole DWM frame bottom 713) while UIA IsOffscreen was false. Actual real
+ContentScroll is vertically scrollable. Driver now measures the full
+required peer envelope against the owned ContentScroll and DWM intersection,
+with conservative 32-DIP vertical inset covering actual 24/28-DIP padding,
+uses only an owned actual ScrollPattern bounded to at most 8 small moves and
+5 seconds, and requires observed directional percentage and peer movement,
+settled exact geometry and same owned frame/viewport/peers across screenshot.
+The raw strict checker derives viewport coverage independently and verifies
+actual move chain and final peers. Original physical whole-frame, optical,
+group/number/unit and all13 native gates unchanged. No product layout change;
+initial compact card visibility is a separate responsive UX assessment.
+
+V7 strict scroll proof correction after independent V6 source audit: stable
+ordered id/pid/runtimeId/name/type/size for every required semantic peer and
+owned frame/ContentScroll identity through every snapshot. No unrecorded
+percentage or peer geometry transition between moves or final capture; a
+genuine visibility-only Wait→Fit settle is allowed without motion. Each
+recorded actual vertical move preserves target horizontal coordinates and
+moves all peer tops in one direction, with at most one physical pixel
+rounding spread and independently observed scroll percentage. The clipped
+initial viewport cannot earn success without an actual recorded move.
+Three exact V6 counterexamples and unequal displacement/drift negatives
+are tested; no change to product or final full physical screenshot gate.

@@ -1,19 +1,18 @@
 name: Windows preview
 on:
   push:
-    branches: [main]
-    paths: ['windows/**', 'tests/fixtures/**', '.github/workflows/windows-preview.yml', 'geodata-lock.properties']
-  pull_request:
-    paths: ['windows/**', 'tests/fixtures/**', '.github/workflows/windows-preview.yml', 'geodata-lock.properties']
-  workflow_dispatch:
+    branches: ['windows/qa-typed-traffic-1226-v7-scrollproof']
 permissions:
   contents: read
 jobs:
   build:
+    if: ${{ github.repository == 'sundaysebasidian-byte/weave-client' && github.event_name == 'push' && github.ref == 'refs/heads/windows/qa-typed-traffic-1226-v7-scrollproof' && github.event.before == '1c141ec1b3ff07cf0fdcced7b244f8ea050dad4e' && github.event.after == github.sha && github.run_attempt == 1 && toJSON(github.event.created) == 'false' && toJSON(github.event.deleted) == 'false' && toJSON(github.event.forced) == 'false' }}
     runs-on: windows-2022
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
       - name: Validate native installer storage boundary
         shell: pwsh
         env:
