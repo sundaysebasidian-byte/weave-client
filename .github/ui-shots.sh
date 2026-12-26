@@ -36,4 +36,4 @@ while read -r tag palette locale font size density only; do
   grep -A6 -E '^INSTRUMENTATION_STATUS: stack=|^OK|^Tests run|INSTRUMENTATION_RESULT' "$logs/$tag.log" | head -400 > "$out/$tag.txt"
   timeout 20 adb logcat -d -b crash </dev/null | tail -60 > "$out/$tag-crash.txt"
 done < .github/ui-shots.txt
-timeout 10 adb emu kill || pkill -9 qemu || true
+cp "$logs/emulator.log" "$out/"; cp -r "$ANDROID_AVD_HOME"/shots.avd/*.log "$out/" 2>/dev/null; timeout 10 adb emu kill || pkill -9 qemu || true
