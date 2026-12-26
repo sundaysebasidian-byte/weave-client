@@ -45,7 +45,6 @@ import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -398,18 +397,12 @@ private fun ExitKind(icon: ImageVector, label: String, selected: Boolean, modifi
 internal fun Modifier.weaveCard(selected: Boolean): Modifier {
     val scheme = MaterialTheme.colorScheme
     // White on the grey canvas needs no outline; the other light canvases are too close to their cards.
-    val lifted = io.weave.client.ui.theme.LocalWeavePalette.current == io.weave.client.domain.WeavePalette.MINIMAL_LIGHT
-    val rest = if (lifted || isGraphite()) scheme.outline.copy(alpha = 0f) else scheme.outline.copy(alpha = 0.18f)
+    val plain = isGraphite() || io.weave.client.ui.theme.LocalWeavePalette.current == io.weave.client.domain.WeavePalette.MINIMAL_LIGHT
+    val rest = if (plain) scheme.outline.copy(alpha = 0f) else scheme.outline.copy(alpha = 0.18f)
     val edge by androidx.compose.animation.animateColorAsState(
         if (selected) scheme.primary.copy(alpha = 0.55f) else rest, WeaveMotion.quick(), label = "card-edge",
     )
-    return then(
-        if (lifted) Modifier.shadow(
-            WeaveUiTokens.panelElevation, WeaveCardShape, clip = false,
-            ambientColor = scheme.onSurface.copy(alpha = 0.14f), spotColor = scheme.onSurface.copy(alpha = 0.22f),
-        ) else Modifier,
-    )
-        .background(scheme.surface, WeaveCardShape)
+    return background(scheme.surface, WeaveCardShape)
         .border(if (selected) 1.dp else WeaveUiTokens.panelBorderWidth, edge, WeaveCardShape)
         .weaveSelectionSurface(selected, WeaveCardShape)
 }
@@ -520,10 +513,12 @@ internal fun SelectableNodeOptionRow(
         DelayLine(health, checked)
         // Every row keeps the star's place at its end, so the delay lines stay in one column.
         Box(Modifier.size(WeaveUiTokens.minTouchTarget), contentAlignment = Alignment.Center) {
-            if (favorite || selected) IconButton(onClick = onFavorite) {
+            // Screen readers find it among the row's actions; only a set or current star is a stop of its own.
+            IconButton(onClick = onFavorite, modifier = if (favorite || selected) Modifier else Modifier.clearAndSetSemantics {}) {
                 Icon(
-                    if (favorite) Icons.Rounded.Star else Icons.Rounded.StarBorder, starLabel,
-                    Modifier.size(18.dp), tint = scheme.primary.copy(alpha = if (favorite) 1f else 0.55f),
+                    if (favorite) Icons.Rounded.Star else Icons.Rounded.StarBorder, starLabel, Modifier.size(18.dp),
+                    tint = if (favorite || selected) scheme.primary.copy(alpha = if (favorite) 1f else 0.55f)
+                        else scheme.onSurfaceVariant.copy(alpha = 0.45f),
                 )
             }
         }

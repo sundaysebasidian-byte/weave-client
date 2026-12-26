@@ -333,7 +333,7 @@ private fun TrafficRing(
             ) {
                 MaterialText(
                     number, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
-                    style = TabularNumbers, fontFamily = FontFamily.Serif,
+                    style = TabularNumbers, fontFamily = FontFamily.SansSerif,
                     color = when (focus) {
                         Direction.DOWN -> download
                         Direction.UP -> upload.copy(alpha = 1f)

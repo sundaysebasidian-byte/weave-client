@@ -1282,14 +1282,10 @@ private fun PrivacyCheckEntry(onClick: () -> Unit) {
                 .padding(horizontal = WeaveUiTokens.rowHorizontal, vertical = WeaveUiTokens.rowVertical),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            WeaveIconTile(
-                icon = Icons.Rounded.Language,
-                container = MaterialTheme.colorScheme.primaryContainer,
-                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-            )
-            Spacer(Modifier.width(12.dp))
+            WeaveRowIcon(WeaveIcons.Shield)
+            Spacer(Modifier.width(WeaveUiTokens.rowIconGap))
             Column(modifier = Modifier.weight(1f)) {
-                Text("网络与隐私检测", style = MaterialTheme.typography.titleMedium)
+                Text("网络与隐私检测", style = MaterialTheme.typography.titleSmall)
             }
             Icon(
                 Icons.Rounded.ChevronRight,

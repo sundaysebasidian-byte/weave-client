@@ -588,7 +588,7 @@ private fun DetailPicture(subscription: Subscription, count: Int, nowMillis: Lon
                     ) {
                         Text(stringResource(R.string.library_left), color = scheme.onSurfaceVariant, fontSize = 12.sp, lineHeight = 16.sp,
                             maxLines = 1, translate = false)
-                        Text(left.substringBefore(' '), style = MaterialTheme.typography.headlineSmall.merge(TabularNumbers),
+                        Text(left.substringBefore(' '), style = MaterialTheme.typography.headlineLarge.merge(TabularNumbers).copy(fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Medium),
                             maxLines = 1, translate = false)
                         Text(left.substringAfter(' '), color = scheme.onSurfaceVariant, fontSize = 12.sp, lineHeight = 16.sp,
                             maxLines = 1, translate = false)

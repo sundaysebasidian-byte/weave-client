@@ -46,7 +46,7 @@ class UiShotsTest(private val index: Int, private val name: String) {
         val palette = WeavePalette.valueOf(args.getString("palette", "MINIMAL_LIGHT"))
         val rtl = args.getString("locale") == "ar"
         val target = InstrumentationRegistry.getInstrumentation().targetContext
-        val released = if (rtl) checkNotNull(PackagedAppLocale.readChoice(target, PackagedLocaleChoice("ar", "العربية"))).copy else null
+        val released = if (rtl) checkNotNull(PackagedAppLocale.readChoice(target, PackagedLocaleChoice("ar-EG", "العربية"))).copy else null
         compose.setContent {
             CompositionLocalProvider(
                 LocalWeaveLanguage provides if (rtl) WeaveLanguage.ENGLISH else WeaveLanguage.SIMPLIFIED_CHINESE,

@@ -745,7 +745,7 @@ private fun SubscriptionTotalsPanel(totals: SubscriptionTotals, now: Long) {
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
             itemVerticalAlignment = Alignment.Bottom) {
             if (amount != null) TotalsFigure(copy("总余量"), Alignment.Start) {
-                Text(amount, translate = false, style = MaterialTheme.typography.headlineLarge.merge(TabularNumbers))
+                Text(amount, translate = false, style = MaterialTheme.typography.headlineLarge.merge(TabularNumbers).copy(fontSize = 30.sp, lineHeight = 38.sp, fontWeight = FontWeight.Medium))
             }
             totals.expiry?.let { expiry ->
                 val tag = LocalStagedWeaveLocale.current?.languageTag ?: LocalReleasedAppCopy.current?.renderer?.languageTag

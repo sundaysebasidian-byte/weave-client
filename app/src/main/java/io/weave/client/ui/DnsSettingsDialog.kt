@@ -84,6 +84,7 @@ internal fun DnsSettingsDialog(
             Spacer(Modifier.height(4.dp))
             DnsProfile.entries.forEach { profile ->
                 WeaveChoiceRow(
+                    card = true,
                     title = profile.label,
                     supporting = profile.description.takeIf { profile == preferences.dnsProfile && profile != DnsProfile.CUSTOM },
                     selected = profile == preferences.dnsProfile,

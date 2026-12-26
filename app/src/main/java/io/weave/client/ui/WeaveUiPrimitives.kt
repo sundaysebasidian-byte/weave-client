@@ -139,11 +139,11 @@ internal fun LiquidGlassPanel(
         return
     }
     if (palette == WeavePalette.MINIMAL_LIGHT) {
-        // White on cool grey already reads as a card: no rim, no gradient, one shallow shadow.
+        // White on cool grey already reads as a card: no rim, no gradient, and a shadow only under what floats.
         val ink = MaterialTheme.colorScheme.onSurface
-        val lift = elevation ?: WeaveUiTokens.panelElevation
+        val floats = elevation != null && elevation >= WeaveUiTokens.navigationElevation
         Box(modifier.then(pressModifier)
-            .then(if (lift > 0.dp) Modifier.shadow(lift, shape, clip = false,
+            .then(if (floats) Modifier.shadow(elevation, shape, clip = false,
                 ambientColor = ink.copy(alpha = 0.14f), spotColor = ink.copy(alpha = 0.22f)) else Modifier)
             .clip(shape)
             .background(MaterialTheme.colorScheme.surface)

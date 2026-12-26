@@ -173,6 +173,8 @@ internal fun WeaveChoiceRow(
     translateSupporting: Boolean = true,
     role: Role = Role.RadioButton,
     selectedDescription: String = "已选择",
+    /** On a page every option is a card of its own; in a sheet the sheet is the card. */
+    card: Boolean = false,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val disabled = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
@@ -180,8 +182,8 @@ internal fun WeaveChoiceRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 52.dp)
-            .weaveSelectionSurface(selected)
+            .then(if (card) Modifier.weaveCard(selected) else Modifier.weaveSelectionSurface(selected))
+            .heightIn(min = if (card) WeaveUiTokens.rowMinHeight else 52.dp)
             .selectable(selected = selected, enabled = enabled, role = role, onClick = {
                 haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
                 onClick()

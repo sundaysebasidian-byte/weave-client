@@ -5,7 +5,7 @@ on:
 permissions:
   contents: write
 concurrency:
-  group: ui-shots-2
+  group: ui-shots-3
   cancel-in-progress: true
 jobs:
   shots:

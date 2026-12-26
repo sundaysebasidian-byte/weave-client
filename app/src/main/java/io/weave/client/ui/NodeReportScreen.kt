@@ -161,7 +161,7 @@ internal fun NodeReportScreen(source: NodeReportSource, nodes: List<ProxyNode>, 
             }
             item("alerts") {
                 Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    WeaveToolSection(contentPadding = androidx.compose.foundation.layout.PaddingValues(6.dp)) {
+                    WeaveToolSection(contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
                         Column(Modifier.testTag("report-alerts")) {
                             ControlSwitch(stringResource(R.string.rpt_alert), alerts == true, enabled = alerts != null) { on ->
                                 change { source.setAlerts(on); alerts = on }
