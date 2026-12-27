@@ -40,6 +40,20 @@ public sealed class SubscriptionVault
         }
     }
 
+    // Retry only: compare the exact already offered profile against the
+    // current durable snapshot under the existing read lock. No write, undo,
+    // or auto reload. A later external write is still checked at commit.
+    internal bool MatchesCurrent(SubscriptionRecord expected, CancellationToken token)
+    {
+        lock (_gate)
+        {
+            token.ThrowIfCancellationRequested();
+            var records = ListUnsafe();
+            token.ThrowIfCancellationRequested();
+            return records.Any(record => SameProfile(record, expected));
+        }
+    }
+
     public void Upsert(SubscriptionRecord record)
     {
         lock (_gate)
@@ -60,6 +74,32 @@ public sealed class SubscriptionVault
         }
     }
 
+
+    // The whole comparison/add decision is under the existing vault lock.
+    // No legacy record, undo slot or same-name item is ever replaced here.
+    internal ClipboardAddCommit AddAnonymousClipboard(SubscriptionRecord parsed, CancellationToken token)
+    {
+        lock (_gate)
+        {
+            token.ThrowIfCancellationRequested();
+            if (parsed.Source != AnonymousClipboardImport.ManualSource)
+                throw new InvalidDataException(L.T("无法识别匿名本地订阅"));
+            var records = ListUnsafe();
+            var matches = records.Where(record => AnonymousClipboardImport.SameLocalContents(record, parsed)).Take(2).ToArray();
+            token.ThrowIfCancellationRequested();
+            if (matches.Length > 1)
+                throw new InvalidOperationException(L.T("已有多份相同的本地订阅，请在订阅页选择现有记录。未重复导入。"));
+            if (matches.Length == 1) return new(matches[0], false);
+            var added = AnonymousClipboardImport.WithFreshIdentity(parsed, Guid.NewGuid(),
+                AnonymousClipboardImport.NextDisplayName(parsed.Name, records));
+            if (records.Any(record => record.Id == added.Id || record.Source == added.Source))
+                throw new InvalidOperationException(L.T("无法为本地订阅创建独立标识，请重试。"));
+            records.Add(added);
+            token.ThrowIfCancellationRequested();
+            SaveUnsafe(records); // a started atomic write is acknowledged even if canceled
+            return new(added, true);
+        }
+    }
 
     // Snapshot and commit share the same add-only comparison. Commit always rereads
     // the current vault and can only shrink the exact list the user previewed.
@@ -91,10 +131,13 @@ public sealed class SubscriptionVault
         }
     }
 
-    public void Merge(IReadOnlyList<SubscriptionRecord> incoming)
+    public void Merge(IReadOnlyList<SubscriptionRecord> incoming) => Merge(incoming, CancellationToken.None);
+
+    internal void Merge(IReadOnlyList<SubscriptionRecord> incoming, CancellationToken token)
     {
         lock (_gate)
         {
+            token.ThrowIfCancellationRequested();
             if (incoming.Count == 0) return;
             var records = ListUnsafe();
             var indices = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -104,6 +147,7 @@ public sealed class SubscriptionVault
                 if (indices.TryGetValue(record.Id, out var index)) records[index] = record;
                 else { indices.Add(record.Id, records.Count); records.Add(record); }
             }
+            token.ThrowIfCancellationRequested();
             SaveUnsafe(records);
             if (_undo is { } undo && incoming.Any(record => record.Id == undo.Id)) ForgetUndo(undo.Id);
         }
@@ -133,6 +177,40 @@ public sealed class SubscriptionVault
 
             return removed;
         }
+    }
+
+    // One exact reviewed batch, one read and one atomic encrypted write. The
+    // ID-only legacy Remove API is unchanged for its existing callers.
+    internal Task<IReadOnlyList<SubscriptionRecord>> RemoveReviewedBatchAsync(
+        IReadOnlyList<SubscriptionRecord> subjects, CancellationToken token)
+    {
+        var expected = subjects.ToArray();
+        return Task.Run<IReadOnlyList<SubscriptionRecord>>(() =>
+        {
+            lock (_gate)
+            {
+                token.ThrowIfCancellationRequested();
+                if (expected.Length == 0 || expected.Any(record => record is null) ||
+                    expected.Select(record => record.Id).Distinct(StringComparer.Ordinal).Count() != expected.Length)
+                    throw new InvalidOperationException(L.T("订阅在预览期间已变化，请重新读取"));
+                var records = ListUnsafe();
+                var current = records.ToDictionary(record => record.Id, StringComparer.Ordinal);
+                foreach (var record in expected)
+                {
+                    token.ThrowIfCancellationRequested();
+                    if (!current.TryGetValue(record.Id, out var durable) || !SameProfile(durable, record))
+                        throw new InvalidOperationException(L.T("订阅在预览期间已变化，请重新读取"));
+                }
+                var ids = expected.Select(record => record.Id).ToHashSet(StringComparer.Ordinal);
+                records.RemoveAll(record => ids.Contains(record.Id));
+                // Before the write, cancellation has no effect on durable data.
+                // Once it starts, finish and acknowledge the entire batch.
+                token.ThrowIfCancellationRequested();
+                SaveUnsafe(records);
+                foreach (var id in ids) ForgetUndo(id);
+                return expected;
+            }
+        }, token);
     }
 
     public void ReplaceReviewed(SubscriptionRecord expected, SubscriptionRecord replacement)
@@ -189,7 +267,7 @@ public sealed class SubscriptionVault
         }
     }
 
-    private static bool SameProfile(SubscriptionRecord a, SubscriptionRecord b) =>
+    internal static bool SameProfile(SubscriptionRecord a, SubscriptionRecord b) =>
         a.Id == b.Id && a.UpdatedAt.EqualsExact(b.UpdatedAt) && a.Name == b.Name &&
         a.Source == b.Source && a.Payload == b.Payload && a.ProviderYaml == b.ProviderYaml &&
         a.Nodes.Select(n => (n.Id, n.RawName, n.Name, n.Protocol, n.Index))

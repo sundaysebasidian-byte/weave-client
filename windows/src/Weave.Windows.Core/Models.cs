@@ -138,16 +138,25 @@ public sealed class WindowsAppRoute : System.ComponentModel.INotifyPropertyChang
     {
         PropertyChanged?.Invoke(this, new(nameof(TargetLabel)));
         PropertyChanged?.Invoke(this, new(nameof(DeleteLabel)));
+        PropertyChanged?.Invoke(this, new(nameof(EditLabel)));
     }
     // The routing record contains an executable name, not verified icon artwork.
     [JsonIgnore] public string AppMark => RouteAppMark.From(ProcessName);
     [JsonIgnore] public string DeleteLabel => L.F($"删除 {ProcessName} 的分流规则");
+    [JsonIgnore] public string EditLabel => L.F($"编辑 {ProcessName} 的分流规则");
+    private RouteTargetPresentation? _targetPresentation;
+    private bool _targetLabelNotifyPending;
     [JsonIgnore]
-    public string TargetLabel => Target.Kind switch
+    public string TargetLabel => (_targetPresentation ?? RouteTargetPresentation.Unverified(Target)).Label(L.Language);
+
+    internal void ApplyTargetPresentation(RouteTargetPresentation presentation)
     {
-        RouteKind.Automatic => L.T("自动测速"), RouteKind.FixedNode => L.T("固定节点"),
-        RouteKind.Direct => L.T("直连"), _ => L.T("阻止"),
-    };
+        if (_targetPresentation == presentation && !_targetLabelNotifyPending) return;
+        _targetPresentation = presentation;
+        _targetLabelNotifyPending = true;
+        PropertyChanged?.Invoke(this, new(nameof(TargetLabel)));
+        _targetLabelNotifyPending = false;
+    }
     public required string ProcessName { get; init; }
     public required string DisplayName { get; init; }
     public required RouteTarget Target { get; init; }

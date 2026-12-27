@@ -64,7 +64,7 @@ public sealed partial class MainWindow
         if (!SubscriptionListView.Items.Contains(picked))
         {
             SubscriptionListView.SelectedItems.Clear();
-            ShowNodes(picked.Nodes);
+            ShowNodes(picked);
         }
         else if (replace || !SubscriptionListView.SelectedItems.Contains(picked))
         {

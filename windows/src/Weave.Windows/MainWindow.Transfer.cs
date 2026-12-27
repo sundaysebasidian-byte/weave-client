@@ -12,7 +12,9 @@ public sealed partial class MainWindow
     private Task _shareCleanup = Task.CompletedTask;
     private Task? _shareStartTask;
     private CancellationTokenSource? _shareStartupCancellation;
-    private IReadOnlyList<TransferSubscription> _pendingTransfer = Array.Empty<TransferSubscription>();
+    private readonly LanReceivePreviewState _receiveDraft = new();
+    private (object Owner, CancellationTokenSource Cancellation)? _receiveOperation;
+    private bool _settingReceiveFields, _receiveDiscardNotice;
     private bool _cameraScanning;
     private bool _requireLanAddressChoice, _updatingLanAddresses, _lanAddressReadFailed;
     private sealed class StaleLanShareAddressException : InvalidOperationException { }
@@ -379,41 +381,195 @@ public sealed partial class MainWindow
             published.Owner.Completion.IsCompleted || ShareLink.Text.Length == 0) return;
         CopyText(ShareLink.Text, L.T("已复制一次性链接，已请求禁用剪贴板历史和跨设备漫游；不要发到公开群聊"));
     }
+    // TextChanging is synchronous (including non-user text updates). It
+    // changes authority only; do not update the visual tree inside it.
+    private void ReceiveLink_TextChanging(TextBox sender, TextBoxTextChangingEventArgs e)
+    {
+        if (!_initialized || _closed || _settingReceiveFields) return;
+        _receiveDiscardNotice |= _receiveDraft.LinkChanged();
+    }
+
+    private void ReceiveCode_TextChanging(TextBox sender, TextBoxTextChangingEventArgs e)
+    {
+        if (!_initialized || _closed || _settingReceiveFields) return;
+        _receiveDiscardNotice |= _receiveDraft.CodeChanged();
+    }
+
+    private void ReceiveDraft_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_initialized && !_closed && !_settingReceiveFields) SynchronizeReceiveDraft();
+    }
+
+    private void SetReceiveFields(string link, string code)
+    {
+        _settingReceiveFields = true;
+        try { ReceiveLink.Text = link; ReceiveCode.Text = code; }
+        finally { _settingReceiveFields = false; }
+    }
+
+    private void ClearReceivePreviewVisuals()
+    {
+        ReceiveConfirmArea.Visibility = Visibility.Collapsed;
+        ReceivePreview.ItemsSource = null;
+        ConfirmTransferButton.IsEnabled = false;
+    }
+
+    private void SynchronizeReceiveDraft()
+    {
+        if (_closed || !_initialized) return;
+        if (_receiveDraft.TakeCodeClear()) SetReceiveFields(ReceiveLink.Text, "");
+        if (_receiveOperation is { } operation && !_receiveDraft.Owns(operation.Owner) &&
+            !operation.Cancellation.IsCancellationRequested)
+        {
+            // Only cancel receive work owned by the obsolete invitation/offer.
+            // The authority has already been retired even if a callback fails.
+            try { operation.Cancellation.Cancel(); } catch (AggregateException) { }
+        }
+        if (_receiveDraft.Current is null) ClearReceivePreviewVisuals();
+        if (_receiveDiscardNotice)
+        {
+            _receiveDiscardNotice = false;
+            Toast(L.T("接收邀请已更改，旧预览已丢弃。请重新核对后接收。"), MessageKind.Warning);
+        }
+        UpdateReceiveActions();
+    }
+
+    private void UpdateReceiveActions()
+    {
+        if (!_initialized || _closed) return;
+        var ready = _dataLoaded && _model.LibraryViewUsable && !_busy;
+        ReceiveButton.IsEnabled = ready && LanReceivePreviewState.CanSubmit(ReceiveLink.Text, ReceiveCode.Text);
+        ReceivePreview.IsEnabled = ready && _receiveDraft.Current is not null;
+        ConfirmTransferButton.IsEnabled = ready && ReceiveConfirmArea.Visibility == Visibility.Visible && _receiveDraft.Current is { } offer &&
+            _receiveDraft.TrySelect(offer, ReceivePreview.SelectedItems.Cast<TransferSubscription>(), out _);
+        DiscardReceivePreviewButton.IsEnabled = ready && _receiveDraft.Current is not null;
+    }
+
+    private void ReceivePreview_SelectionChanged(object sender, SelectionChangedEventArgs e) => UpdateReceiveActions();
+
+    private void InstallReceiveInvitation(string value)
+    {
+        _receiveDraft.Retire();
+        _receiveDraft.TakeCodeClear();
+        _receiveDiscardNotice = false;
+        SetReceiveFields(value, ""); // every validated scan requires its own code
+        SynchronizeReceiveDraft();
+    }
+
+    private void DiscardReceivePreview_Click(object sender, RoutedEventArgs e)
+    {
+        if (_closed || _busy || _receiveDraft.Current is null) return;
+        _receiveDraft.Retire();
+        SynchronizeReceiveDraft();
+        Toast(L.T("已丢弃接收预览，未导入订阅。"), MessageKind.Info);
+    }
+
     private async void ReceiveLan_Click(object sender, RoutedEventArgs e)
     {
-        if (RejectUnavailableLibrary()) return;
+        if (_busy || _closed || RejectUnavailableLibrary()) return;
         if (!_dataLoaded) { MessageText.Text = L.T("本地规则尚未成功读取。请在分流页重试读取后再保存或连接。"); return; }
+        SynchronizeReceiveDraft();
+        if (!LanReceivePreviewState.CanSubmit(ReceiveLink.Text, ReceiveCode.Text))
+        { Toast(L.T("请粘贴有效互传链接，并填写发送设备显示的六位核对码。"), MessageKind.Warning); return; }
+
         await RunCancellableAsync(async token =>
         {
-            _pendingTransfer = Array.Empty<TransferSubscription>(); ReceivePreview.ItemsSource = null;
-            ReceiveConfirmArea.Visibility = Visibility.Collapsed;
-            var link = LanTransferLink.Parse(ReceiveLink.Text);
+            SynchronizeReceiveDraft();
+            var raw = ReceiveLink.Text;
+            var code = ReceiveCode.Text;
+            if (!LanReceivePreviewState.CanSubmit(raw, code)) return;
+            var ticket = _receiveDraft.Begin();
+            ClearReceivePreviewVisuals();
+            UpdateReceiveActions();
+            using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
+            _receiveOperation = (ticket, cancellation);
+            LanTransferLink? link = null;
+            var attempted = false;
             try
             {
-                if (ReceiveCode.Text.Trim() != link.ConfirmationCode()) throw new InvalidDataException(L.T("请填写发送设备显示的六位核对码"));
-                _pendingTransfer = await LanTransferClient.FetchAsync(link, token);
-                ReceivePreview.ItemsSource = _pendingTransfer;
-                ReceivePreview.SelectAll();
-                ReceiveConfirmArea.Visibility = Visibility.Visible;
-                MessageText.Text = L.T("已解密，尚未写入。请确认勾选要导入的订阅；同源订阅会更新，不删除其他订阅。");
+                link = LanTransferLink.Parse(raw);
+                if (code != link.ConfirmationCode())
+                {
+                    SetReceiveFields(raw, "");
+                    throw new InvalidDataException(L.T("请填写发送设备显示的六位核对码"));
+                }
+                cancellation.Token.ThrowIfCancellationRequested();
+                attempted = true;
+                IReadOnlyList<TransferSubscription> received;
+                try { received = await LanTransferClient.FetchAsync(link, cancellation.Token); }
+                catch (Exception error) when (!_receiveDraft.Owns(ticket) &&
+                    error is OperationCanceledException or HttpRequestException or IOException or TimeoutException)
+                { return; } // an old request must not overwrite a new invitation's feedback
+
+                if (_closed || !_receiveDraft.Owns(ticket)) return;
+                cancellation.Token.ThrowIfCancellationRequested();
+                SetReceiveFields("", ""); // discard the secret only for this exact invitation
+                var offer = _receiveDraft.TryPublish(ticket, received, cancellation.Token);
+                if (offer is null) return;
+                try
+                {
+                    ReceivePreview.ItemsSource = offer.Items;
+                    ReceivePreview.SelectAll();
+                    ReceiveConfirmArea.Visibility = Visibility.Visible;
+                    MessageText.Text = L.T("已解密，尚未写入。请确认勾选要导入的订阅；同源订阅会更新，不删除其他订阅。");
+                }
+                catch
+                {
+                    // If the UI never fully presented this offer, it cannot
+                    // authorize importing unseen contents.
+                    _receiveDraft.RetireOwner(offer);
+                    throw;
+                }
             }
-            finally { System.Security.Cryptography.CryptographicOperations.ZeroMemory(link.Key); ReceiveLink.Text = ""; ReceiveCode.Text = ""; }
+            finally
+            {
+                if (link is not null) System.Security.Cryptography.CryptographicOperations.ZeroMemory(link.Key);
+                if (_receiveOperation is { } operation && ReferenceEquals(operation.Owner, ticket)) _receiveOperation = null;
+                if (_receiveDraft.RetireOwner(ticket) && attempted && !_closed) SetReceiveFields("", "");
+                if (!_closed) SynchronizeReceiveDraft();
+            }
         });
     }
+
     private async void ConfirmTransfer_Click(object sender, RoutedEventArgs e)
     {
-        if (RejectUnavailableLibrary()) return;
+        if (_busy || _closed || RejectUnavailableLibrary()) return;
         if (!_dataLoaded) { MessageText.Text = L.T("本地规则尚未成功读取。请在分流页重试读取后再保存或连接。"); return; }
-        var selected = ReceivePreview.SelectedItems.Cast<TransferSubscription>().ToArray();
-        if (selected.Length == 0) { MessageText.Text = L.T("请先接收并选择订阅"); return; }
+        SynchronizeReceiveDraft();
+        if (ReceiveConfirmArea.Visibility != Visibility.Visible || _receiveDraft.Current is not { } offer ||
+            !_receiveDraft.TrySelect(offer, ReceivePreview.SelectedItems.Cast<TransferSubscription>(), out var selected))
+        { MessageText.Text = L.T("请先接收并选择订阅"); return; }
         await RunCancellableAsync(async token =>
         {
-            await _model.ImportTransferAsync(selected, token);
-            _pendingTransfer = Array.Empty<TransferSubscription>(); ReceivePreview.ItemsSource = null;
-            ReceiveConfirmArea.Visibility = Visibility.Collapsed;
-            MessageText.Text = L.F($"已安全同步 {selected.Length} 份订阅；未选中的内容未导入。重新连接后应用新配置。");
+            SynchronizeReceiveDraft();
+            if (!_receiveDraft.TrySelect(offer, selected, out var approved)) return;
+            using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
+            _receiveOperation = (offer, cancellation);
+            try
+            {
+                ArchiveImportOutcome outcome;
+                try { outcome = await _model.ImportTransferAsync(approved, cancellation.Token); }
+                catch (OperationCanceledException) when (!_receiveDraft.Owns(offer) && cancellation.IsCancellationRequested)
+                { return; }
+                // An acknowledged write is not canceled by a newer form edit.
+                // Do not clear any newer invitation and do not offer it twice.
+                _receiveDraft.RetireOwner(offer);
+                if (!_closed)
+                {
+                    if (outcome.Presentation == ArchivePresentation.LibraryReopenRequired)
+                        Toast(L.F($"已同步 {outcome.CommittedAdds} 份订阅。列表未完整刷新，请退出并重新打开 Weave。"), MessageKind.Error);
+                    else
+                        Toast(L.F($"已安全同步 {outcome.CommittedAdds} 份订阅；未选中的内容未导入。重新连接后应用新配置。"), MessageKind.Success);
+                }
+            }
+            finally
+            {
+                if (_receiveOperation is { } operation && ReferenceEquals(operation.Owner, offer)) _receiveOperation = null;
+                if (!_closed) SynchronizeReceiveDraft();
+            }
         });
     }
+
     private async void QrFile_Click(object sender, RoutedEventArgs e)
     {
         if (RejectUnavailableLibrary()) return;
@@ -425,15 +581,24 @@ public sealed partial class MainWindow
             AcceptQr(value);
         });
     }
+    private void AcceptLanInvitation(string value, bool scanned)
+    {
+        var link = LanTransferLink.Parse(value);
+        System.Security.Cryptography.CryptographicOperations.ZeroMemory(link.Key);
+        // A validated new invitation is a preview, never authorization from
+        // the previous link, previous code, or older decrypted contents.
+        InstallReceiveInvitation(value);
+        NavigateTo("5");
+        ReceiveSection.IsExpanded = true; SendSection.IsExpanded = false;
+        MessageText.Text = L.T(scanned ? "已识别手机互传二维码，请核对发送端六位码再接收" :
+            "已识别互传链接，请核对发送端六位码再接收");
+    }
+
     private void AcceptQr(string value)
     {
         if (value.StartsWith("weave://", StringComparison.OrdinalIgnoreCase))
         {
-            var link = LanTransferLink.Parse(value);
-            System.Security.Cryptography.CryptographicOperations.ZeroMemory(link.Key);
-            ReceiveLink.Text = value; NavigateTo("5");
-            ReceiveSection.IsExpanded = true; SendSection.IsExpanded = false;
-            MessageText.Text = L.T("已识别手机互传二维码，请核对发送端六位码再接收");
+            AcceptLanInvitation(value, scanned: true);
         }
         else if (Uri.TryCreate(value, UriKind.Absolute, out var uri) && uri.Scheme == "https")
         {

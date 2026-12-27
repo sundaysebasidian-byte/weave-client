@@ -43,6 +43,7 @@ public sealed partial class MainWindow
             RefreshChainPlaceholders();
             RefreshShareLanguage();
             if (_dataLoaded) UpdateSubscriptionSearchLabels();
+            ScheduleFailedRefreshSurface();
             Directory.CreateDirectory(Path.GetDirectoryName(LanguagePath)!);
             File.WriteAllText(LanguagePath, next);
         }

@@ -55,6 +55,8 @@ public sealed partial class MainWindow
     private void UpdateLibraryViewHold()
     {
         if (!_model.LibraryRequiresReopen) return;
+        _failedRetries.BlockUntilReopen();
+        ScheduleFailedRefreshSurface();
         LibraryReopenBar.Message = L.T(ArchiveLibraryPublication.ReopenMessage);
         LibraryReopenBar.IsOpen = true;
         ApplyBar.IsOpen = false;

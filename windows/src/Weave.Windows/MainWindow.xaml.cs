@@ -10,11 +10,12 @@ namespace Weave.Windows;
 public sealed partial class MainWindow : Window
 {
     private readonly WeaveAppModel _model = new();
+    private RouteTargetLabelProjection? _routeLabels;
     private readonly CancellationTokenSource _lifetime = new();
     private bool _busy;
     private bool _initialized;
     private string _page = "0";
-    private readonly Dictionary<string, double> _scrollOffsets = new();
+    private readonly PageVisitMemory _pageVisits = new();
     private bool _closed;
     private bool _shuttingDown;
     private bool _shutdownComplete;
@@ -63,6 +64,10 @@ public sealed partial class MainWindow : Window
     {
         LoadLanguage();
         InitializeComponent();
+        _routeLabels = new(_model.Subscriptions, _model.AppRoutes,
+            () => _dataLoaded && _model.LibraryViewUsable,
+            work => DispatcherQueue.TryEnqueue(() => { if (!_closed) work(); }),
+            () => { if (!_closed) Toast(L.T("分流出口标签未能刷新。请打开规则核对。"), MessageKind.Warning); });
         _accentConnectStyle = ConnectButton.Style;
         foreach (var tile in new ContentControl[] { ConnectionHero, TrafficTile, ExitCard, ConnectionNote, SubscriptionsPanel, NodesPanel, SettingsPanel, BehaviorCard, NetworkSettingsCard, PrivacySettingsCard, RoutesPanel, DiagnosticsPanel, TransferPanel })
         {
@@ -104,7 +109,7 @@ public sealed partial class MainWindow : Window
         _model.StatusChanged += (_, _) => DispatcherQueue.TryEnqueue(() => { if (!_closed) UpdateStatus(); });
         _model.SubscriptionReplacing += CaptureReplacementChoices;
         _model.SubscriptionReplaced += RestoreReplacementChoices;
-        _model.Subscriptions.CollectionChanged += (_, _) => UpdateEmptyStates();
+        _model.Subscriptions.CollectionChanged += (_, _) => { UpdateEmptyStates(); ScheduleFailedRefreshSurface(); };
         _model.AppRoutes.CollectionChanged += (_, _) => UpdateEmptyStates();
         InitializeAppearanceControls();
         LanguageSelector.SelectedIndex = L.Language == "en" ? 1 : 0;
@@ -246,7 +251,7 @@ public sealed partial class MainWindow : Window
         if (e.AddedItems.FirstOrDefault() is SubscriptionRecord selected)
         {
             SubscriptionComboBox.SelectedItem = selected;
-            ShowNodes(selected.Nodes);
+            ShowNodes(selected);
         }
     }
 
@@ -324,15 +329,8 @@ public sealed partial class MainWindow : Window
     private async void ImportTextButton_Click(object sender, RoutedEventArgs e)
     {
         if (RejectUnavailableLibrary()) return;
-        await RunCancellableAsync(async token =>
-        {
-            var record = await ImportAndSelectNewAsync(() => _model.ImportTextAsync(
-                SubscriptionNameBox.Text,
-                "clipboard://manual",
-                SubscriptionTextBox.Text,
-                token));
-            MessageText.Text = L.F($"已导入 {record.Name}，发现 {record.Nodes.Count} 个节点");
-        });
+        await RunCancellableAsync(token => ImportClipboardTextWithDetailsAsync(
+            SubscriptionNameBox.Text, SubscriptionTextBox.Text, token, updateGlobalDetails: false));
     }
 
     private async void ImportUrlButton_Click(object sender, RoutedEventArgs e)
@@ -385,61 +383,7 @@ public sealed partial class MainWindow : Window
             return;
         }
 
-        if (!_dataLoaded)
-        {
-            MessageText.Text = L.T("本地规则尚未成功读取。请在分流页重试读取后再保存或连接。");
-            return;
-        }
-        if (RejectUnavailableLibrary()) return;
-        if (RoutingSelector.SelectedIndex == 0 && _domainDraft.Differs(DomainRulesBox.Text))
-        {
-            MessageText.Text = L.T("自订域名规则有未保存的修改。请先在分流页保存或恢复原文，再连接。");
-            return;
-        }
-        var subscription = SubscriptionComboBox.SelectedItem as SubscriptionRecord;
-        if (RoutingSelector.SelectedIndex != 2 && _missingFixedNodeId is not null)
-        {
-            MessageText.Text = L.T("原固定节点已移除，请重新选择；不会自动切换出口");
-            return;
-        }
-        if (RoutingSelector.SelectedIndex != 2 && subscription is null)
-        {
-            // Nothing to connect to yet: open the same Add surface used by the library.
-            NavigateTo("1"); SetImportOpen(true);
-            MessageText.Text = L.T("请先导入并选择订阅");
-            return;
-        }
-
-        if (!ValidateDnsBeforeConnection()) return;
-        if (!TrySavePreferences()) return;
-        await RunActionAsync(async () =>
-        {
-            using var connection = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
-            connection.CancelAfter(TimeSpan.FromSeconds(60));
-            _connectCancellation = connection;
-            ConnectButton.IsEnabled = true;
-            ConnectButton.Content = L.T("取消连接");
-            UpdateStatus();
-            try
-            {
-            var node = NodeComboBox.SelectedItem as ProxyNode;
-            _model.NetworkOptions = new WindowsNetworkOptions { Ipv6Enabled = Ipv6Toggle.IsOn,
-                EnableTun = TunToggle.IsOn, ChinaDirect = ChinaDirectToggle.IsOn,
-                GeoDataDirectory = Path.Combine(AppContext.BaseDirectory, "geodata"),
-                DomainRules = RoutingSelector.SelectedIndex == 0 ? DomainRoute.Parse(_domainDraft.Committed) : Array.Empty<DomainRoute>(),
-                ChainEntrySubscriptionId = ChainToggle.IsOn && RoutingSelector.SelectedIndex != 2 ? (ChainSubscription.SelectedItem as SubscriptionRecord)?.Id ?? throw new InvalidDataException(L.T("请选择入口订阅")) : null,
-                ChainEntryNodeId = ChainToggle.IsOn && RoutingSelector.SelectedIndex != 2 ? (ChainNode.SelectedItem as ProxyNode)?.Id ?? throw new InvalidDataException(L.T("请选择入口节点")) : null,
-                RoutingMode = (RoutingMode)Math.Max(0, RoutingSelector.SelectedIndex),
-                BlockUdpStun = StunToggle.IsOn, CustomDnsEndpoint = CustomDnsBox.Text.Trim(),
-                DnsProfile = (DnsProfile)Math.Max(0, DnsSelector.SelectedIndex) };
-            await _model.ConnectAsync(subscription?.Id ?? "", node?.Id, connection.Token);
-            _settingsDirty = false;
-            ConnectButton.Content = L.T("断开连接");
-            MessageText.Text = ConnectionHealth.Description(_model.Health);
-            UpdateStatus();
-            }
-            finally { _connectCancellation = null; }
-        });
+        await ConnectTransitionAsync(reconnect: false);
     }
 
     private async Task RunActionAsync(Func<Task> action)
@@ -454,6 +398,7 @@ public sealed partial class MainWindow : Window
         SubscriptionsPanel.IsEnabled = false;
         try
         {
+            ScheduleFailedRefreshSurface();
             await action();
         }
         catch (OperationCanceledException)
@@ -479,7 +424,7 @@ public sealed partial class MainWindow : Window
             ImportPanel.IsEnabled = _dataLoaded && _model.LibraryViewUsable;
             RoutesPanel.IsEnabled = _dataLoaded && _model.LibraryViewUsable;
             SubscriptionsPanel.IsEnabled = ShareStartButton.IsEnabled = _dataLoaded && _model.LibraryViewUsable;
-            if (!_closed) UpdateStatus();
+            if (!_closed) { UpdateStatus(); ScheduleFailedRefreshSurface(); }
         }
 
         UpdateStatus();
@@ -496,6 +441,7 @@ public sealed partial class MainWindow : Window
 
     private void UpdateStatus()
     {
+        _routeLabels?.RefreshTrust();
         if (!ReferenceEquals(_observedBundle, _model.ActiveConnection) || _observedRevision != _model.NetworkRevision ||
             _observedConnected != _model.IsConnected)
         {
@@ -505,7 +451,7 @@ public sealed partial class MainWindow : Window
             if (DiagnosticResults.ItemsSource is not null) _diagnosticsHistorical = true;
             if (SubscriptionNodesList.ItemsSource is NodeRow[] rows && rows.Any(row => row.Tested))
             {
-                ShowNodes((SubscriptionComboBox.SelectedItem as SubscriptionRecord)?.Nodes);
+                ShowNodes(SubscriptionComboBox.SelectedItem as SubscriptionRecord);
                 NodeTestText.Text = L.T("网络已变化，请重新测速");
             }
             _observedBundle = _model.ActiveConnection;
@@ -521,6 +467,7 @@ public sealed partial class MainWindow : Window
         UpdateDashboard();
         UpdateApplyBar();
         UpdateSampling();
+        UpdateReceiveActions();
         UpdateLibraryViewHold();
         _tray?.SetTip("Weave · " + _model.Status);
     }
@@ -688,10 +635,19 @@ public sealed partial class MainWindow : Window
         if (remote.Length != 0) await RefreshSubscriptionsAsync(remote);
     }
 
-    private async Task RefreshSubscriptionsAsync(SubscriptionRecord[] selected)
+    private async Task RefreshSubscriptionsAsync(SubscriptionRecord[] selected, ProfileFailedRetry? retryOffer = null)
     {
         await RunCancellableAsync(async token =>
         {
+            if (retryOffer is not null)
+            {
+                // RunCancellableAsync has synchronously acquired _busy for
+                // this action; false here means no *other* running action.
+                selected = _failedRetries.Resolve(retryOffer, _model.Subscriptions.ToArray(),
+                    !_closed && _dataLoaded && _model.LibraryViewUsable, running: false);
+                if (selected.Length == 0) { MessageText.Text = L.T("没有仍可重试的失败订阅。"); return; }
+            }
+            _failedRetries.BeginOperation();
             int updated = 0, unchanged = 0, failed = 0, skipped = 0;
             try
             {
@@ -700,6 +656,14 @@ public sealed partial class MainWindow : Window
                     token.ThrowIfCancellationRequested();
                     // A superseded instance never fetches by a reused provider ID.
                     if (!_model.IsCurrentProfileReference(record)) { skipped++; continue; }
+
+                    // The added preflight applies only to explicit failed-only
+                    // retry. Read-only, per exact item, after preceding awaits.
+                    if (retryOffer is not null && !await _model.VerifyRetryProfileAsync(record, token))
+                    { skipped++; continue; }
+                    token.ThrowIfCancellationRequested();
+                    if (!_model.IsCurrentProfileReference(record)) { skipped++; continue; }
+                    _failedRetries.Retire(record);
 
                     // Retire the prior terminal label before this attempt. If
                     // cancellation/commit failure prevents an acknowledgement, it
@@ -713,6 +677,7 @@ public sealed partial class MainWindow : Window
                     if (outcome == ProfileRefreshResult.Updated) updated++;
                     token.ThrowIfCancellationRequested();
                     ReportRefreshPresentation(subject, outcome);
+                    _failedRetries.RecordReported(record, subject, outcome);
                     switch (outcome)
                     {
                         case ProfileRefreshResult.Updated: break;
@@ -727,6 +692,16 @@ public sealed partial class MainWindow : Window
                 _messageKind = MessageKind.Warning;
                 MessageText.Text = L.F($"订阅刷新已取消。已确认保存 {updated} 份；未获得结果的刷新未记为失败。");
                 return;
+            }
+            catch (ProfileRetrySourceUnverified)
+            {
+                _failedRetries.BlockUntilReopen();
+                throw;
+            }
+            catch (ProfileEditPhaseFailure error) when (error.Phase == ProfileEditPhase.Persistence)
+            {
+                _failedRetries.BlockUntilReopen();
+                throw;
             }
             if (failed > 0) _messageKind = MessageKind.Warning;
             MessageText.Text = L.F($"已更新 {updated} · 无变化 {unchanged} · 跳过 {skipped} · 失败 {failed}");
@@ -753,6 +728,10 @@ public sealed partial class MainWindow : Window
                 {
                     if (!_model.IsCurrentProfileReference(record))
                         throw new InvalidOperationException(L.T("订阅在预览期间已变化，请重新读取"));
+                    // An edit may contain an unsaved new URL. Retire the old
+                    // failure but never make an edit failure a refresh offer.
+                    _failedRetries.BeginOperation();
+                    _failedRetries.Retire(record);
                     RetireRefreshPresentation(record);
                     token.ThrowIfCancellationRequested();
                     var (result, subject) = await UpdateSubscriptionWithReviewAsync(record, name.Text, url.Text, token);
@@ -767,6 +746,11 @@ public sealed partial class MainWindow : Window
                     MessageText.Text = L.T(acknowledgedSave
                         ? "操作已取消，本次已确认保存的订阅仍然保留。"
                         : "订阅编辑已取消。已保存的修改不会回滚；未确认的结果不记为失败。");
+                }
+                catch (ProfileEditPhaseFailure error) when (error.Phase == ProfileEditPhase.Persistence)
+                {
+                    _failedRetries.BlockUntilReopen();
+                    throw;
                 }
             });
     }
@@ -950,6 +934,7 @@ public sealed partial class MainWindow : Window
         Knot.StopRenderingForShutdown();
         TrySavePreferences();
         _closed = true;
+        _routeLabels?.Dispose();
         StopUptimeTimer();
         System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged -= NetworkAddressChanged;
         _networkCancellation?.Cancel();
@@ -1043,11 +1028,7 @@ public sealed partial class MainWindow : Window
 
     private async void ReconnectNetwork_Click(object sender, RoutedEventArgs e)
     {
-        if (RejectUnavailableLibrary()) return;
-        if (_busy) return;
-        if (!ValidateDnsBeforeConnection()) return;
-        var stopped = false;
-        await RunActionAsync(async () => { await _model.DisconnectAsync(); stopped = true; });
-        if (stopped && !_closed) ConnectButton_Click(sender, e);
+        if (_closed || _busy) return;
+        await ConnectTransitionAsync(reconnect: true);
     }
 }

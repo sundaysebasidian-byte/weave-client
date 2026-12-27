@@ -15,11 +15,12 @@ public sealed partial class MainWindow
 
     private readonly TrafficSeries _traffic = new(60);
     private readonly SessionTrafficEvidence _sessionTraffic = new();
-    private readonly NodeHistory _history = new();
+    private readonly SubscriptionNodeHistory _history = new();
     private DateTimeOffset? _connectedAt;
     private int _dashState = -1; // 0 idle, 1 connecting, 2 connected, 3 connected but unconfirmed
     // Replaced as soon as the saved appearance is applied; the default keeps early selection events from drawing with nulls.
     private KnotPalette _knotPalette = new("2B3866", "7BA3A3", "A599C2", "27324F", "CF6A50", "5E657F", false);
+    private SubscriptionRecord? _shownProfile;
     private ProxyNode[] _shownNodes = Array.Empty<ProxyNode>();
     private NodeRow[] _allNodeRows = Array.Empty<NodeRow>();
     private NodeRow[]? _rankedNodeRows;
@@ -89,12 +90,14 @@ public sealed partial class MainWindow
         {
             var code = NodeRegion.Code(node);
             var protocol = node.Protocol.ToUpperInvariant();
-            var (tested, last) = _history.Latest(node.Id);
+            var (tested, last) = record is not null && record.Nodes.Contains(node)
+                ? _history.For(record).Latest(node.Id) : (false, (int?)null);
             return new(NodeRegion.Title(node.Name, code, english), (code.Length > 0 ? code + " · " : "") + protocol, protocol, tested ? last : null);
         }
         if (record is not null)
         {
-            var known = record.Nodes.Select(item => _history.Latest(item.Id)).Where(item => item.Tested && item.Last.HasValue).Select(item => item.Last!.Value).ToArray();
+            var history = _history.For(record);
+            var known = record.Nodes.Select(item => history.Latest(item.Id)).Where(item => item.Tested && item.Last.HasValue).Select(item => item.Last!.Value).ToArray();
             return new(L.T("自动"), "AUTO · " + record.Name, "", known.Length > 0 ? known.Min() : null);
         }
         return new(L.T("尚未连接"), "", "", null);
@@ -408,17 +411,30 @@ public sealed partial class MainWindow
 
     private void NavigateTo(string page)
     {
-        if (_page == page) return;
-        _scrollOffsets[_page] = ContentScroll.VerticalOffset;
+        if (_closed || _page == page) return;
+        var visit = _pageVisits.Begin(_page, page, ContentScroll.VerticalOffset);
         foreach (var element in _pageElements[int.Parse(_page)]) element.Visibility = Visibility.Collapsed;
         _page = page;
         foreach (var element in _pageElements[int.Parse(page)]) element.Visibility = Visibility.Visible;
         UpdateNavigation();
         SyncDashboardTelemetry();
         UpdateListHeights();
-        if (page == "1" && _dataLoaded && _model.Subscriptions.Count == 0)
-            DispatcherQueue.TryEnqueue(() => (_importOpen ? (Control)SubscriptionUrlBox : EmptyAddButton).Focus(FocusState.Keyboard));
-        DispatcherQueue.TryEnqueue(() => ContentScroll.ChangeView(null, _scrollOffsets.GetValueOrDefault(_page), null, true));
+        var focusEmptyLibrary = page == "1" && _dataLoaded && _model.Subscriptions.Count == 0;
+        // Another visit may start before this one ever owns the shared viewport.
+        // Do not apply a superseded scroll or remember that viewport for its page.
+        // Focus follows the live restoration, not a departed (or now populated) library.
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (_closed || !_pageVisits.IsCurrent(visit) || _page != visit.Page) return;
+            try
+            {
+                ContentScroll.ChangeView(null, visit.Offset, null, true);
+                if (focusEmptyLibrary && !_closed && !_hiddenToTray && !_minimized &&
+                    _pageVisits.IsCurrent(visit) && _page == "1" && _dataLoaded && _model.Subscriptions.Count == 0)
+                    (_importOpen ? (Control)SubscriptionUrlBox : EmptyAddButton).Focus(FocusState.Keyboard);
+            }
+            finally { _pageVisits.Complete(visit); }
+        });
     }
 
     private void UpdateNavigation()
@@ -445,7 +461,7 @@ public sealed partial class MainWindow
         UpdateImportSurface();
         ApplySubscriptionSearch();
         UpdateListHeights();
-        if (!any) { _shownNodes = Array.Empty<ProxyNode>(); RebuildRows(); }
+        if (!any) { _shownProfile = null; _shownNodes = Array.Empty<ProxyNode>(); RebuildRows(); }
         UpdateDashboard();
     }
 
@@ -480,9 +496,11 @@ public sealed partial class MainWindow
         if (open && RejectUnavailableLibrary()) return;
         _importOpen = open;
         UpdateImportSurface();
+        var visit = _pageVisits.Current;
         DispatcherQueue.TryEnqueue(() =>
         {
-            if (_page != "1" || _importOpen != open) return;
+            if (_closed || _hiddenToTray || _minimized || !_pageVisits.IsCurrent(visit) ||
+                _page != "1" || _importOpen != open) return;
             Control focus = open ? SubscriptionUrlBox : _model.Subscriptions.Count == 0 ? EmptyAddButton : AddSubscriptionButton;
             focus.Focus(FocusState.Keyboard);
         });
@@ -494,16 +512,16 @@ public sealed partial class MainWindow
 
     // ---------------------------------------------------------------- quick exit grid
 
-    private NodeRow RowFor(ProxyNode node)
+    private static NodeRow RowFor(ProxyNode node, NodeHistory history)
     {
-        var (tested, last) = _history.Latest(node.Id);
-        return new NodeRow(node, tested, last, _history.Samples(node.Id));
+        var (tested, last) = history.Latest(node.Id);
+        return new NodeRow(node, tested, last, history.Samples(node.Id));
     }
 
     private void RefreshHealthRings()
     {
         foreach (var record in _model.Subscriptions)
-            record.Health = SubscriptionHealth.Fraction(record.Nodes, _history) ?? double.NaN;
+            record.Health = SubscriptionHealth.Fraction(record.Nodes, _history.For(record)) ?? double.NaN;
     }
 
     private void RefreshQuickNodes()
@@ -515,15 +533,17 @@ public sealed partial class MainWindow
         {
             if (SubscriptionComboBox.SelectedItem is not SubscriptionRecord record) { QuickNodes.ItemsSource = null; return; }
             var current = NodeComboBox.SelectedItem as ProxyNode;
+            if (current is not null && !record.Nodes.Contains(current)) current = null;
+            var history = _history.For(record);
             // Fastest known first; before any test the subscription's own order stands.
             var ranked = record.Nodes
-                .Select(node => (Node: node, Seen: _history.Latest(node.Id)))
+                .Select(node => (Node: node, Seen: history.Latest(node.Id)))
                 .OrderBy(item => item.Seen.Tested ? item.Seen.Last ?? int.MaxValue - 1 : int.MaxValue)
                 .ThenBy(item => item.Node.Index)
                 .Select(item => item.Node).Take(5).ToList();
             if (current is not null && ranked.Count > 0 && !ranked.Contains(current)) ranked[^1] = current;
             var rows = new List<NodeRow> { new(null, isAuto: true) };
-            rows.AddRange(ranked.Select(RowFor));
+            rows.AddRange(ranked.Select(node => RowFor(node, history)));
             QuickNodes.ItemsSource = rows;
         }
         finally { _syncingQuick = previous; }
@@ -559,18 +579,26 @@ public sealed partial class MainWindow
 
     // ---------------------------------------------------------------- node table
 
-    private void ShowNodes(IEnumerable<ProxyNode>? nodes)
+    private void ShowNodes(SubscriptionRecord? profile)
     {
-        _shownNodes = nodes?.ToArray() ?? Array.Empty<ProxyNode>();
+        _shownProfile = profile;
+        _shownNodes = profile?.Nodes.ToArray() ?? Array.Empty<ProxyNode>();
         RebuildRows();
     }
 
     private void RebuildRows()
     {
-        _allNodeRows = _shownNodes.Select(RowFor).ToArray();
+        _allNodeRows = _shownProfile is { } profile
+            ? BuildNodeRows(profile) : Array.Empty<NodeRow>();
         _rankedNodeRows = null; // new history or subscription: never reuse prior row objects
         RebuildRegionChips();
         ApplyNodeFilter();
+    }
+
+    private NodeRow[] BuildNodeRows(SubscriptionRecord profile)
+    {
+        var history = _history.For(profile);
+        return _shownNodes.Select(node => RowFor(node, history)).ToArray();
     }
 
     private void RebuildRegionChips()
@@ -714,8 +742,13 @@ public sealed partial class MainWindow
         if (_model.ActiveConnection is not { } bundle || !_model.IsConnected ||
             SubscriptionComboBox.SelectedItem is not SubscriptionRecord record)
         { MessageText.Text = L.T("请先连接，再测试当前订阅节点"); return; }
-        if (!bundle.ProviderNodeCounts.ContainsKey("provider-" + record.Id))
-        { MessageText.Text = L.T("此订阅不在当前会话中。请先选择它并重新连接，再测试节点；直连模式不加载订阅。"); return; }
+        if (!_model.IsCurrentProfileReference(record) || !_model.CanProbeSubscription(bundle, record))
+        {
+            MessageText.Text = L.T(bundle.ProviderNodeCounts.ContainsKey("provider-" + record.Id)
+                ? "当前订阅版本不在已连接的会话中。请重新连接后再测速。"
+                : "此订阅不在当前会话中。请先选择它并重新连接，再测试节点；直连模式不加载订阅。");
+            return;
+        }
         await RunActionAsync(async () =>
         {
             using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
@@ -723,12 +756,13 @@ public sealed partial class MainWindow
             UpdateProbeControls();
             var stamp = new NodeQualityRunStamp(++_qualityEpoch, _model.NetworkRevision);
             bool current() => _qualityEpoch == stamp.RequestGeneration &&
-                ReferenceEquals(record, SubscriptionComboBox.SelectedItem) &&
-                EvidenceStillCurrent(bundle, stamp.NetworkRevision);
+                ReferenceEquals(record, SubscriptionComboBox.SelectedItem) && _model.IsCurrentProfileReference(record) &&
+                _model.CanProbeSubscription(bundle, record) && EvidenceStillCurrent(bundle, stamp.NetworkRevision);
             try
             {
                 var nodes = record.Nodes.ToArray();
-                if (!ReferenceEquals(_shownNodes.FirstOrDefault(), nodes.FirstOrDefault())) ShowNodes(nodes);
+                var history = _history.For(record);
+                if (!ReferenceEquals(_shownProfile, record)) ShowNodes(record);
                 var prefix = MihomoConfigBuilder.NodePrefix(record.Id);
                 var byName = nodes.ToLookup(node => prefix + node.RawName, StringComparer.Ordinal);
                 if (byName.Count == 0) return;
@@ -738,14 +772,14 @@ public sealed partial class MainWindow
                     cancellation.Token.ThrowIfCancellationRequested();
                     if (!current()) return;
                     var results = await ConnectionSampling.ProbeNodesAsync(byName.Select(group => group.Key),
-                        (name, token) => ReadQualityDelayAsync(_model.ProbeNodeAsync, bundle, name, token),
+                        (name, token) => ReadQualityDelayAsync(_model.ProbeNodeAsync, bundle, record, name, token),
                         cancellation.Token, 3);
                     cancellation.Token.ThrowIfCancellationRequested();
                     if (!current()) return;
                     rounds.Add(results);
-                    // Retain the existing latency history, keyed by the local node ID.
+                    // The node ID is local to this exact published profile, not globally unique.
                     foreach (var entry in results)
-                        foreach (var node in byName[entry.Key]) _history.Record(node.Id, entry.Value);
+                        foreach (var node in byName[entry.Key]) history.Record(node.Id, entry.Value);
                     NodeTestText.Text = $"{round + 1} / {NodeQualityMatrix.RoundsPerNode}";
                     ScheduleProbeRefresh();
                 }
@@ -767,17 +801,17 @@ public sealed partial class MainWindow
                 }
                 _qualityRows = rows;
                 NodeQualityReportButton.IsEnabled = true;
-                NodeTestText.Text = L.F($"已测 {nodes.Length} 个，响应 {nodes.Count(node => _history.Latest(node.Id).Last.HasValue)} 个。点击节点可选为默认出口，重新连接后生效。");
+                NodeTestText.Text = L.F($"已测 {nodes.Length} 个，响应 {nodes.Count(node => history.Latest(node.Id).Last.HasValue)} 个。点击节点可选为默认出口，重新连接后生效。");
             }
             finally { _nodeProbeCancellation = null; UpdateProbeControls(); }
         });
     }
 
     private static async Task<int?> ReadQualityDelayAsync(
-        Func<ConnectionEndpoint, string, CancellationToken, Task<int?>> probe, ConnectionEndpoint bundle,
-        string name, CancellationToken token)
+        Func<ConnectionEndpoint, SubscriptionRecord, string, CancellationToken, Task<int?>> probe, ConnectionEndpoint bundle,
+        SubscriptionRecord record, string name, CancellationToken token)
     {
-        try { return await probe(bundle, name, token); }
+        try { return await probe(bundle, record, name, token); }
         catch (Exception error) when (error is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException or IOException)
         { token.ThrowIfCancellationRequested(); return null; }
     }
@@ -819,16 +853,27 @@ public sealed partial class MainWindow
         // subscription list while it runs, so a repeat click cannot queue a second delete.
         await RunActionAsync(async () =>
         {
-            foreach (var record in selected)
+            var outcome = await _model.RemoveReviewedBatchAsync(selected, _lifetime.Token);
+            // After the atomic write only, retire this batch's history and
+            // refresh details. No implicit first-provider/automatic-exit swap:
+            // the model's replacement notifications preserve exact choices.
+            outcome = outcome.RefreshDetails(() =>
             {
-                await _model.RemoveAsync(record.Id, _lifetime.Token);
-                foreach (var node in record.Nodes) _history.Forget(node.Id);
-            }
-            if (SubscriptionComboBox.SelectedItem is not SubscriptionRecord stillThere || !_model.Subscriptions.Contains(stillThere))
-                SubscriptionComboBox.SelectedIndex = _model.Subscriptions.Count > 0 ? 0 : -1;
-            if (_model.Subscriptions.Count == 0) ShowNodes(null);
-            RefreshQuickNodes();
-            MessageText.Text = L.T("订阅已删除");
+                foreach (var record in selected)
+                {
+                    _history.Forget(record);
+                }
+                RefreshQuickNodes();
+            });
+            var deleted = outcome.CommittedAdds;
+            if (outcome.Presentation == ArchivePresentation.LibraryReopenRequired)
+                Toast(L.F($"已删除 {deleted} 份订阅。列表未完整刷新，请退出并重新打开 Weave。"), MessageKind.Error);
+            else if (outcome.Presentation == ArchivePresentation.DetailsRefreshFailed)
+                Toast(L.F($"已删除 {deleted} 份订阅。部分显示信息未刷新，无需重复删除。"), MessageKind.Warning);
+            else
+                Toast(_model.IsConnected
+                    ? L.F($"已删除 {deleted} 份订阅。当前连接不变，重新连接后生效。")
+                    : L.F($"已删除 {deleted} 份订阅。"), MessageKind.Success);
         });
     }
 

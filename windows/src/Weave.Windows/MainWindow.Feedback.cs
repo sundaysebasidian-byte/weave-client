@@ -83,12 +83,19 @@ public sealed partial class MainWindow
 
     // ---------------------------------------------------------------- drag and drop, paste
 
-    private static bool CanImport(DataPackageView view) =>
-        view.Contains(StandardDataFormats.StorageItems) || view.Contains(StandardDataFormats.WebLink) || view.Contains(StandardDataFormats.Text);
+    private static bool IsImportReadFailure(Exception error) =>
+        error is System.Runtime.InteropServices.COMException or UnauthorizedAccessException or IOException or
+            InvalidOperationException or ArgumentException or NotSupportedException;
+
+    private static bool CanImport(DataPackageView view)
+    {
+        try { return view.Contains(StandardDataFormats.StorageItems) || view.Contains(StandardDataFormats.WebLink) || view.Contains(StandardDataFormats.Text); }
+        catch (Exception error) when (IsImportReadFailure(error)) { return false; }
+    }
 
     private void Root_DragOver(object sender, DragEventArgs e)
     {
-        if (_busy || !_dataLoaded || !_model.LibraryViewUsable || !CanImport(e.DataView))
+        if (_closed || _busy || !_dataLoaded || !_model.LibraryViewUsable || !CanImport(e.DataView))
         {
             e.AcceptedOperation = DataPackageOperation.None;
             DropHint.Opacity = 0;
@@ -105,67 +112,156 @@ public sealed partial class MainWindow
     private async void Root_Drop(object sender, DragEventArgs e)
     {
         DropHint.Opacity = 0;
-        if (_busy || !_dataLoaded || !_model.LibraryViewUsable) return;
+        if (_closed || _busy || !_dataLoaded || !_model.LibraryViewUsable) return;
         var deferral = e.GetDeferral();
         try
         {
-            string? path = null, text = null;
-            if (e.DataView.Contains(StandardDataFormats.StorageItems))
+            // Acquire the existing busy/cancellation owner BEFORE any asynchronous
+            // platform data read. The same operation handles the resulting intent.
+            await RunCancellableAsync(async token =>
             {
-                var items = await e.DataView.GetStorageItemsAsync();
-                path = items.OfType<global::Windows.Storage.StorageFile>().Select(file => file.Path).FirstOrDefault(value => !string.IsNullOrEmpty(value));
-            }
-            if (path is null && e.DataView.Contains(StandardDataFormats.WebLink)) text = (await e.DataView.GetWebLinkAsync()).AbsoluteUri;
-            if (path is null && text is null && e.DataView.Contains(StandardDataFormats.Text)) text = await e.DataView.GetTextAsync();
-            await ImportSourceAsync(path, text);
+                bool storage = false;
+                int count = 0;
+                string? path = null, text = null;
+                try
+                {
+                    var view = e.DataView;
+                    storage = view.Contains(StandardDataFormats.StorageItems);
+                    if (storage)
+                    {
+                        var items = await view.GetStorageItemsAsync().AsTask(token);
+                        count = items.Count;
+                        if (count == 1 && items[0] is global::Windows.Storage.StorageFile file) path = file.Path;
+                    }
+                    else if (view.Contains(StandardDataFormats.WebLink))
+                    {
+                        var link = await view.GetWebLinkAsync().AsTask(token);
+                        if (link is null) throw new InvalidDataException(L.T("无法读取拖入的文件或文本，请重试。"));
+                        text = link.AbsoluteUri;
+                    }
+                    else if (view.Contains(StandardDataFormats.Text))
+                        text = await view.GetTextAsync().AsTask(token);
+                }
+                catch (Exception error) when (IsImportReadFailure(error) || (error is OperationCanceledException && !token.IsCancellationRequested))
+                {
+                    token.ThrowIfCancellationRequested();
+                    if (!_closed) Toast(L.T("无法读取拖入的文件或文本，请重试。"), MessageKind.Error);
+                    return;
+                }
+                token.ThrowIfCancellationRequested();
+                if (_closed || !_dataLoaded || !_model.LibraryViewUsable) return;
+                if (storage) path = ImportIngress.SingleStoragePath(count, path);
+                await ImportSourceCoreAsync(path, text, token);
+            });
         }
         finally { deferral.Complete(); }
     }
 
-    // Ctrl+V on the Subscriptions page imports a copied link or configuration; inside a text field it stays an ordinary paste.
-    private async void PasteAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    // A focused text control may expose an internal visual child; never
+    // convert its ordinary paste into an import while focus is ambiguous.
+    private bool IsEditablePasteFocus()
     {
-        if (_page != "1" || _busy || !_dataLoaded || !_model.LibraryViewUsable) return;
-        if (FocusManager.GetFocusedElement(RootGrid.XamlRoot) is TextBox or ComboBox or RichEditBox or PasswordBox) return;
-        var view = Clipboard.GetContent();
-        if (!view.Contains(StandardDataFormats.Text)) return;
-        args.Handled = true;
-        await ImportSourceAsync(null, await view.GetTextAsync());
+        try
+        {
+            var focused = FocusManager.GetFocusedElement(RootGrid.XamlRoot);
+            if (focused is TextBox or ComboBox or RichEditBox or PasswordBox) return true;
+            var current = focused as DependencyObject;
+            for (var depth = 0; current is not null && depth < 64; depth++)
+            {
+                if (current is TextBox or ComboBox or RichEditBox or PasswordBox) return true;
+                current = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(current);
+            }
+            return current is not null;
+        }
+        catch (Exception error) when (IsImportReadFailure(error)) { return true; }
     }
 
-    private async Task ImportSourceAsync(string? path, string? text)
+    // Ctrl+V on Library is an explicit import/receive intent. Text controls
+    // keep normal paste; no clipboard read outside this page.
+    private async void PasteAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
     {
-        if (RejectUnavailableLibrary()) return;
-        if (path is null && string.IsNullOrWhiteSpace(text)) return;
-        NavigateTo("1");
+        if (_page != "1" || _closed || _busy || !_dataLoaded || !_model.LibraryViewUsable || IsEditablePasteFocus()) return;
+        DataPackageView view;
+        try
+        {
+            view = Clipboard.GetContent();
+            if (!view.Contains(StandardDataFormats.Text)) return;
+        }
+        catch (Exception error) when (IsImportReadFailure(error))
+        {
+            args.Handled = true;
+            Toast(L.T("无法读取剪贴板内容，请重试。"), MessageKind.Error);
+            return;
+        }
+        args.Handled = true;
         await RunCancellableAsync(async token =>
         {
-            if (path is not null && Path.GetExtension(path).ToLowerInvariant() is ".png" or ".jpg" or ".jpeg" or ".bmp" or ".webp")
+            string text;
+            try { text = await view.GetTextAsync().AsTask(token); }
+            catch (Exception error) when (IsImportReadFailure(error) || (error is OperationCanceledException && !token.IsCancellationRequested))
             {
-                var value = await QrTransfer.ReadAsync(path);
                 token.ThrowIfCancellationRequested();
-                AcceptQr(value); // Preview only; importing a subscription or receiving a transfer still requires confirmation.
+                if (!_closed) Toast(L.T("无法读取剪贴板内容，请重试。"), MessageKind.Error);
                 return;
             }
-            if (path is not null && Path.GetExtension(path).Equals(".zip", StringComparison.OrdinalIgnoreCase))
-            {
-                await PreviewProviderArchiveAsync(path, token);
-                return;
-            }
-            var record = await ImportAndSelectNewAsync(() =>
-            {
-                if (path is not null) return _model.ImportFileAsync(string.Empty, path, token);
-                var value = text!.Trim();
-                return value.StartsWith("https://", StringComparison.OrdinalIgnoreCase) && !value.Contains('\n')
-                    ? _model.ImportUrlAsync(string.Empty, value, token)
-                    : _model.ImportTextAsync(string.Empty, "clipboard://manual", value, token);
-            });
-            if (SubscriptionComboBox.SelectedItem is SubscriptionRecord picked)
-                SyncVisibleLibraryExit(picked, replace: true);
-            // A drop or global paste is a separate import: leave any unsent form draft intact.
-            RefreshHealthRings();
-            RefreshQuickNodes();
-            Toast(L.F($"已导入 {record.Name}，发现 {record.Nodes.Count} 个节点"), MessageKind.Success);
+            token.ThrowIfCancellationRequested();
+            if (_page != "1" || _closed || !_dataLoaded || !_model.LibraryViewUsable) return;
+            await ImportSourceCoreAsync(null, text, token);
         });
     }
+
+    // Keep the same native acceptance entrypoint used by the library fixture.
+    private async Task ImportSourceAsync(string? path, string? text)
+    {
+        if (_closed || !_dataLoaded || RejectUnavailableLibrary()) return;
+        await RunCancellableAsync(token => ImportSourceCoreAsync(path, text, token));
+    }
+
+    private async Task ImportSourceCoreAsync(string? path, string? text, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (_closed || !_dataLoaded || RejectUnavailableLibrary()) return;
+        var kind = ImportIngress.Classify(path, text);
+        if (kind == ImportIngressKind.None) return;
+        if (kind == ImportIngressKind.TransferInvitation)
+        {
+            // The exact existing six-digit/decrypt/preview/confirm process still
+            // governs this invitation. Pasting or dropping it never fetches.
+            AcceptLanInvitation(text!.Trim(), scanned: false);
+            return;
+        }
+
+        NavigateTo("1");
+        if (kind == ImportIngressKind.QrImage)
+        {
+            var value = await QrTransfer.ReadAsync(path!);
+            token.ThrowIfCancellationRequested();
+            if (!_closed && _dataLoaded && !RejectUnavailableLibrary()) AcceptQr(value);
+            return;
+        }
+        if (kind == ImportIngressKind.ProviderArchive)
+        {
+            await PreviewProviderArchiveAsync(path!, token);
+            return;
+        }
+        if (kind == ImportIngressKind.SubscriptionText)
+        {
+            await ImportClipboardTextWithDetailsAsync(string.Empty, text!.Trim(), token, updateGlobalDetails: true);
+            return;
+        }
+        var record = await ImportAndSelectNewAsync(() => kind switch
+        {
+            ImportIngressKind.SubscriptionFile => _model.ImportFileAsync(string.Empty, path!, token),
+            ImportIngressKind.RemoteSubscription => _model.ImportUrlAsync(string.Empty, text!.Trim(), token),
+            _ => throw new InvalidOperationException(L.T("无法识别导入内容"))
+        });
+        if (_closed) return;
+        if (SubscriptionComboBox.SelectedItem is SubscriptionRecord picked)
+            SyncVisibleLibraryExit(picked, replace: true);
+        // Leave any unsent form draft intact, as in the original global import.
+        RefreshHealthRings();
+        RefreshQuickNodes();
+        Toast(L.F($"已导入 {record.Name}，发现 {record.Nodes.Count} 个节点"), MessageKind.Success);
+    }
+
 }

@@ -121,6 +121,7 @@ public sealed partial class UiText
     public string ReceiveAndPreview => L.T("接收并预览");
     public string ReadQRImage => L.T("识别二维码图片");
     public string ImportSelectedSubscriptions => L.T("确认导入勾选订阅");
+    public string DiscardReceivePreview => L.T("丢弃接收预览");
     public string SendToPhoneLabel => L.T("发送到手机");
     public string ThisDeviceSLANAddress => L.T("发送所用的本机局域网地址");
     public string RefreshAddresses => L.T("刷新网络地址");

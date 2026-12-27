@@ -43,7 +43,7 @@ public sealed partial class MainWindow
 
             ClearQualityReport();
             if (exit.Subscription is { } picked) SyncVisibleLibraryExit(picked);
-            ShowNodes(exit.Subscription?.Nodes);
+            ShowNodes(exit.Subscription);
             RefreshQuickNodes();
             UpdateDashboard();
         }
@@ -60,6 +60,46 @@ public sealed partial class MainWindow
         if (!_closed && !previousIds.Contains(record.Id))
             SubscriptionComboBox.SelectedItem = record;
         return record;
+    }
+
+    // Both the explicit text form and global paste use the same honest
+    // receipt. Repeating an unchanged anonymous import does not select it,
+    // modify its history, or claim a new import.
+    private async Task ImportClipboardTextWithDetailsAsync(string name, string text,
+        CancellationToken token, bool updateGlobalDetails)
+    {
+        var previousIds = _model.Subscriptions.Select(record => record.Id).ToHashSet(StringComparer.Ordinal);
+        var receipt = await _model.ImportTextWithReceiptAsync(name, AnonymousClipboardImport.ManualSource, text, token);
+        if (_closed) return;
+        if (receipt.Presentation != ArchivePresentation.Published)
+        {
+            Toast(L.T(receipt.AlreadyPresent ? "相同本地配置已存在。列表未完整刷新，请退出并重新打开 Weave。" :
+                "新本地订阅已保存。列表未完整刷新，请退出并重新打开 Weave。"), MessageKind.Error);
+            return;
+        }
+        if (receipt.AlreadyPresent)
+        {
+            Toast(L.T("相同本地配置已存在，已保留原订阅，未重复导入。"), MessageKind.Info);
+            return;
+        }
+        var record = receipt.Record;
+        try
+        {
+            if (!previousIds.Contains(record.Id)) SubscriptionComboBox.SelectedItem = record;
+            if (updateGlobalDetails)
+            {
+                if (SubscriptionComboBox.SelectedItem is SubscriptionRecord picked)
+                    SyncVisibleLibraryExit(picked, replace: true);
+                RefreshHealthRings();
+                RefreshQuickNodes();
+            }
+        }
+        catch (Exception)
+        {
+            Toast(L.T("订阅已保存，但部分显示信息未刷新，无需重复导入。"), MessageKind.Warning);
+            return;
+        }
+        Toast(L.F($"已导入 {record.Name}，发现 {record.Nodes.Count} 个节点"), MessageKind.Success);
     }
 
     private void RefreshChainPlaceholders()
