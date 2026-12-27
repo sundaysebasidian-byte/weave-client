@@ -167,7 +167,7 @@ public sealed partial class MainWindow
                         }
                     }
 
-                    dialog.PrimaryButtonClick += (_, args) =>
+                    dialog.PrimaryButtonClick += (sender, args) =>
                     {
                         args.Cancel = true; // Close remains the default
                         if (closing || panelToken.IsCancellationRequested || !dialog.IsPrimaryButtonEnabled || pending is { IsCompleted: false }) return;
