@@ -37,9 +37,24 @@ public static class RateFormat
     public static (string Value, string Unit) Total(long bytes)
     {
         bytes = Math.Max(0, bytes);
+        // Preserve the existing binary unit convention and precision while
+        // preventing large valid counters from growing into an oversized GB label.
+        if (bytes >= 1L << 60) return ((bytes / (decimal)(1L << 60)).ToString("F2", Invariant), "EB");
+        if (bytes >= 1L << 50) return ((bytes / (decimal)(1L << 50)).ToString("F2", Invariant), "PB");
+        if (bytes >= 1L << 40) return ((bytes / (decimal)(1L << 40)).ToString("F2", Invariant), "TB");
         if (bytes >= 1L << 30) return ((bytes / (double)(1L << 30)).ToString("F2", Invariant), "GB");
         if (bytes >= 1L << 20) { var mb = bytes / (double)(1L << 20); return (mb >= 100 ? mb.ToString("F0", Invariant) : mb.ToString("F1", Invariant), "MB"); }
         return ((bytes / 1024.0).ToString("F0", Invariant), "KB");
+    }
+
+    /// <summary>Observed complete pair, summed without the display counter's saturation.
+    /// At a component's representable ceiling, report a conservative lower bound.</summary>
+    public static string? ExactTotalBytes(EngineTrafficTotals? totals)
+    {
+        if (totals is not { Download: >= 0, Upload: >= 0 } pair) return null;
+        var sum = (ulong)pair.Download + (ulong)pair.Upload;
+        var prefix = pair.Download == long.MaxValue || pair.Upload == long.MaxValue ? "≥" : "";
+        return prefix + sum.ToString("N0", Invariant) + " B";
     }
 
     public static string Duration(TimeSpan span)

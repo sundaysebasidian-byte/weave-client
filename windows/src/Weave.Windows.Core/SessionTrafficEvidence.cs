@@ -1,0 +1,52 @@
+namespace Weave.Windows.Core;
+
+/// <summary>One existing /traffic frame: one-second rates and, when fully observed, engine cumulative bytes.</summary>
+public readonly record struct TrafficRateFrame(long Down, long Up, EngineTrafficTotals? Totals = null);
+
+/// <summary>
+/// Current connection's latest complete engine counter pair. Sparse rates are
+/// never integrated as measured volume. Keep the last good pair only to detect a
+/// reset; a missing/invalid observation is not measured zero or fresh data.
+/// </summary>
+internal sealed class SessionTrafficEvidence
+{
+    private EngineTrafficTotals? _lastGood;
+    private bool _resetDetected;
+    internal ConnectionEndpoint? Endpoint { get; private set; }
+    internal EngineTrafficTotals? Current { get; private set; }
+
+    internal bool Activate(ConnectionEndpoint? endpoint)
+    {
+        if (ReferenceEquals(Endpoint, endpoint)) return false;
+        Endpoint = endpoint;
+        Current = _lastGood = null;
+        _resetDetected = false;
+        return true;
+    }
+
+    internal bool Observe(ConnectionEndpoint endpoint, EngineTrafficTotals? totals)
+    {
+        if (Endpoint is null || !ReferenceEquals(Endpoint, endpoint)) return false;
+        if (_resetDetected || totals is not { Download: >= 0, Upload: >= 0 } valid)
+        {
+            Current = null;
+            return true;
+        }
+
+        // A decrease within the same session cannot prove cumulative bytes since
+        // its start. Do not stitch counters or present a smaller session total.
+        if (_lastGood is { } previous &&
+            (valid.Download < previous.Download || valid.Upload < previous.Upload))
+        {
+            _resetDetected = true;
+            Current = null;
+            return true;
+        }
+        Current = _lastGood = valid;
+        return true;
+    }
+
+    internal long? Total => Current is { } pair
+        ? pair.Download > long.MaxValue - pair.Upload ? long.MaxValue : pair.Download + pair.Upload
+        : null;
+}

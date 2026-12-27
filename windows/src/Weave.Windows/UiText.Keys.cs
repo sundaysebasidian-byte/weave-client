@@ -137,7 +137,8 @@ public sealed partial class UiText
     public string NavSync => L.T("同步");
     public string ToggleLightDark => L.T("切换浅色 / 深色");
     public string ExitLabel => L.T("出口");
-    public string SessionTotal => L.T("本次估算");
+    public string SessionTotal => L.T("内核累计");
+    public string SessionTotalHelp => L.T("当前连接内核最近报告的累计流量（含直连）；不代表整台电脑用量。无法确认累计数据时显示“—”。");
     public string Latency => L.T("延迟");
     public string Uptime => L.T("时长");
     public string SearchNodes => L.T("搜索节点");

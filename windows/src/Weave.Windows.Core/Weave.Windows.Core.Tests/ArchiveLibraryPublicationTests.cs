@@ -114,6 +114,39 @@ public sealed class ArchiveLibraryPublicationTests
         Assert.Equal(new[] { 1, 2 }, view);
     }
 
+    [Theory]
+    [InlineData("http")]
+    [InlineData("invalid")]
+    [InlineData("timeout")]
+    public async Task SingleReviewedReplacementObserverFailureHoldsAcknowledgedCommit(string kind)
+    {
+        var publication = new ArchiveLibraryPublication();
+        var durable = new List<int> { 10, 20 };
+        var view = new ObservableCollection<int> { 10, 20 };
+        Exception error = kind switch {
+            "http" => new HttpRequestException("injected observer"),
+            "invalid" => new InvalidDataException("injected observer"),
+            _ => new TaskCanceledException("injected observer")
+        };
+        int commits = 0;
+        view.CollectionChanged += (_, args) =>
+        {
+            if (args.Action == NotifyCollectionChangedAction.Replace) throw error;
+        };
+        var result = await publication.CommitAndPublishAsync(() =>
+        {
+            durable[0] = 11;
+            commits++;
+            return Task.FromResult<IReadOnlyList<int>>(new[] { 11 });
+        }, replacement => view[0] = replacement);
+        Assert.Equal(new ArchiveImportOutcome(1, ArchivePresentation.LibraryReopenRequired), result);
+        Assert.Equal(1, commits);
+        Assert.Equal(new[] { 11, 20 }, durable);
+        Assert.True(publication.RequiresReopen);
+        Assert.False(publication.IsUsable);
+        Assert.Throws<InvalidOperationException>(() => publication.RequireUsable());
+    }
+
     [Fact]
     public async Task AuxiliaryRefreshFaultPreservesCommittedCountAndModelUsability()
     {

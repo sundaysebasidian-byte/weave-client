@@ -192,6 +192,43 @@ public class TelemetryTests
     }
 
     [Fact]
+    public void SessionTotalsScaleByBinaryUnitWithoutOversizedValues()
+    {
+        // Exact unit boundaries, rounding on either side, and the saturated
+        // counter. Existing KB/MB/GB behavior stays intact.
+        (long Bytes, string Value, string Unit)[] cases =
+        [
+            (0, "0", "KB"), (-1, "0", "KB"),
+            ((1L << 40) - 1, "1024.00", "GB"), (1L << 40, "1.00", "TB"),
+            ((1L << 40) + (1L << 38), "1.25", "TB"),
+            ((1L << 40) + (1L << 33), "1.01", "TB"),
+            ((1L << 40) + (1L << 32), "1.00", "TB"),
+            ((1L << 50) - 1, "1024.00", "TB"), (1L << 50, "1.00", "PB"),
+            ((1L << 50) + (1L << 49), "1.50", "PB"),
+            ((1L << 60) - 1, "1024.00", "PB"), (1L << 60, "1.00", "EB"),
+            (long.MaxValue, "8.00", "EB"),
+        ];
+        foreach (var item in cases)
+            Assert.Equal((item.Value, item.Unit), RateFormat.Total(item.Bytes));
+    }
+
+    [Fact]
+    public void SessionTotalTooltipRetainsExactCounterBytes()
+    {
+        Assert.Null(RateFormat.ExactTotalBytes(null));
+        Assert.Null(RateFormat.ExactTotalBytes(new(-1, 0)));
+        Assert.Null(RateFormat.ExactTotalBytes(new(0, -1)));
+        Assert.Equal("0 B", RateFormat.ExactTotalBytes(new(0, 0)));
+        Assert.Equal("1 B", RateFormat.ExactTotalBytes(new(0, 1)));
+        Assert.Equal("1,234,567,890 B", RateFormat.ExactTotalBytes(new(1_234_567_889L, 1)));
+        Assert.Equal("9,223,372,036,854,775,807 B", RateFormat.ExactTotalBytes(new(long.MaxValue - 1, 1)));
+        Assert.Equal("9,223,372,036,854,775,808 B", RateFormat.ExactTotalBytes(new(long.MaxValue - 1, 2)));
+        Assert.Equal("≥9,223,372,036,854,775,807 B", RateFormat.ExactTotalBytes(new(long.MaxValue, 0)));
+        Assert.Equal("≥9,223,372,036,854,775,808 B", RateFormat.ExactTotalBytes(new(long.MaxValue, 1)));
+        Assert.Equal("≥18,446,744,073,709,551,614 B", RateFormat.ExactTotalBytes(new(long.MaxValue, long.MaxValue)));
+    }
+
+    [Fact]
     public void SeriesKeepsTheNewestSamplesAndTotals()
     {
         var series = new TrafficSeries(4);

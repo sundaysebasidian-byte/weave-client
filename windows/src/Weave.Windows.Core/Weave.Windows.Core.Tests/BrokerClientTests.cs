@@ -248,6 +248,80 @@ public sealed class BrokerClientTests
     }
 
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SameTrafficRequestNegotiatesTotalsOnlyFromSuccessfulStart(bool offered)
+    {
+        await using var pair = await Pair.CreateAsync();
+        var start = pair.Client.StartAsync(Profile(), pair.Token);
+        var startRequest = Assert.IsType<BrokerStart>(await pair.ReadAsync());
+        await pair.ReplyAsync(new(startRequest.Id, Runtime: new(8123, false, new Dictionary<string, int>()),
+            Ready: true, Addresses: offered ? ["traffic-totals-v1"] : null));
+        await start;
+
+        var read = pair.Client.ReadTrafficFrameAsync(pair.Token);
+        var query = Assert.IsType<BrokerTraffic>(await pair.ReadAsync()); // no extra BrokerStatus
+        Assert.Equal<bool?>(offered ? true : null, query.IncludeTotals);
+        var totals = offered ? new EngineTrafficTotals(0, 451) : null;
+        await pair.ReplyAsync(new(query.Id, Down: 12, Up: 34, TrafficTotals: totals));
+        Assert.Equal(new TrafficRateFrame(12, 34, totals), await read);
+        Assert.True(pair.Client.IsReady);
+
+        var legacy = pair.Client.ReadTrafficAsync(pair.Token);
+        var oldQuery = Assert.IsType<BrokerTraffic>(await pair.ReadAsync());
+        Assert.Null(oldQuery.IncludeTotals);
+        await pair.ReplyAsync(new(oldQuery.Id, Down: 56, Up: 78));
+        Assert.Equal((56L, 78L), await legacy);
+    }
+
+    [Theory]
+    [InlineData(false, 1L, 2L)]
+    [InlineData(true, -1L, 2L)]
+    [InlineData(true, 1L, -2L)]
+    public async Task UnsolicitedOrInvalidTrafficTotalsAreRejected(bool offered, long down, long up)
+    {
+        await using var pair = await Pair.CreateAsync();
+        var start = pair.Client.StartAsync(Profile(), pair.Token);
+        var startRequest = Assert.IsType<BrokerStart>(await pair.ReadAsync());
+        await pair.ReplyAsync(new(startRequest.Id, Runtime: new(8123, false, new Dictionary<string, int>()),
+            Ready: true, Addresses: offered ? ["traffic-totals-v1"] : null));
+        await start;
+        var read = pair.Client.ReadTrafficFrameAsync(pair.Token);
+        var query = Assert.IsType<BrokerTraffic>(await pair.ReadAsync());
+        Assert.Equal<bool?>(offered ? true : null, query.IncludeTotals);
+        await pair.ReplyAsync(new(query.Id, Down: 12, Up: 34, TrafficTotals: new(down, up)));
+        await Assert.ThrowsAsync<InvalidDataException>(() => read);
+    }
+
+    [Fact]
+    public async Task NegotiatedTrafficCanHonestlyOmitUnavailableCumulativePair()
+    {
+        await using var pair = await Pair.CreateAsync();
+        var start = pair.Client.StartAsync(Profile(), pair.Token);
+        var startRequest = Assert.IsType<BrokerStart>(await pair.ReadAsync());
+        await pair.ReplyAsync(new(startRequest.Id, Runtime: new(8123, false, new Dictionary<string, int>()),
+            Ready: true, Addresses: ["traffic-totals-v1"]));
+        await start;
+        var read = pair.Client.ReadTrafficFrameAsync(pair.Token);
+        var query = Assert.IsType<BrokerTraffic>(await pair.ReadAsync());
+        Assert.True(query.IncludeTotals);
+        await pair.ReplyAsync(new(query.Id, Down: 12, Up: 34));
+        Assert.Equal(new TrafficRateFrame(12, 34), await read);
+        Assert.True(pair.Client.IsReady);
+    }
+
+    [Fact]
+    public async Task LegacyTrafficWireOmitsBothNewFieldNames()
+    {
+        using var request = new MemoryStream();
+        await BrokerWire.WriteAsync<BrokerRequest>(request, new BrokerTraffic(1), CancellationToken.None);
+        Assert.DoesNotContain("includeTotals", System.Text.Encoding.UTF8.GetString(request.ToArray().AsSpan(8)));
+        using var reply = new MemoryStream();
+        await BrokerWire.WriteAsync(reply, new BrokerReply(1, Down: 12, Up: 34), CancellationToken.None);
+        Assert.DoesNotContain("trafficTotals", System.Text.Encoding.UTF8.GetString(reply.ToArray().AsSpan(8)));
+    }
+
     private static BrokerProfile Profile() => new([], [], null, null,
         new(RoutingMode.Direct, false, false, false, DnsProfile.Privacy, null, "", null, null));
 

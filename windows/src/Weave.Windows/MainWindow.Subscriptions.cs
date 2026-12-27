@@ -9,11 +9,12 @@ public sealed partial class MainWindow
     private string? _missingFixedNodeId;
     private string? _missingSubscriptionId;
 
-    private async Task<ProfileRefreshResult> UpdateSubscriptionWithReviewAsync(SubscriptionRecord record, string name, string source, CancellationToken token)
+    private async Task<(ProfileRefreshResult Outcome, SubscriptionRecord Subject)> UpdateSubscriptionWithReviewAsync(
+        SubscriptionRecord record, string name, string source, CancellationToken token, bool refreshOnly = false)
     {
         var selected = SubscriptionComboBox.SelectedItem as SubscriptionRecord;
         var nodeId = (NodeComboBox.SelectedItem as ProxyNode)?.Id ?? _missingFixedNodeId;
-        var changed = await _model.EditAsync(record, name, source, token, async (before, after) =>
+        async Task<bool> ConfirmAsync(SubscriptionRecord before, SubscriptionRecord after)
         {
             var retained = after.Nodes.Select(node => node.Id).ToHashSet();
             var previous = before.Nodes.Select(node => node.Id).ToHashSet();
@@ -39,9 +40,38 @@ public sealed partial class MainWindow
                 DefaultButton = ContentDialogButton.Close,
             };
             return await dialog.ShowAsync() == ContentDialogResult.Primary;
-        });
+        }
 
-        return changed;
+        return refreshOnly
+            ? await _model.RefreshWithReportAsync(record, token, ConfirmAsync)
+            : await _model.EditWithReportAsync(record, name, source, token, ConfirmAsync, requireCurrentReference: true);
+    }
+
+    private static void RetireRefreshPresentation(SubscriptionRecord subject)
+    {
+        try { subject.RetireRefreshReport(); }
+        catch (Exception)
+        {
+            // No fetch has happened yet; do not expose raw observer exception text.
+            throw new InvalidOperationException(L.T("无法清除旧的刷新状态。本次尚未请求订阅。"));
+        }
+    }
+
+    private void ReportRefreshPresentation(SubscriptionRecord subject, ProfileRefreshResult outcome)
+    {
+        // Use the exact subject acknowledged by the model, never a same-ID
+        // replacement selected after the operation.
+        if (!_model.IsCurrentProfileReference(subject))
+            throw new InvalidOperationException(L.T(outcome == ProfileRefreshResult.Updated
+                ? "订阅已保存，但列表已变化，请重新读取后再操作。" : "订阅在预览期间已变化，请重新读取"));
+        try { subject.ReportRefresh(outcome); }
+        catch (Exception)
+        {
+            // Acknowledged durable replacement stays acknowledged even if the
+            // transient row label's observer fails; no retry is implied.
+            throw new InvalidOperationException(L.T(outcome == ProfileRefreshResult.Updated
+                ? "订阅已保存，但刷新状态未能显示。无需重复更新。" : "本次刷新结果未能显示。"));
+        }
     }
 
     private async void UndoSubscriptionRefresh_Click(object sender, RoutedEventArgs e)

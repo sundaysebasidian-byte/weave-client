@@ -223,6 +223,11 @@ public class NativeConnectionInspectorTests(Xunit.Abstractions.ITestOutputHelper
             // IDs before opening either peer; select by set difference, not list order.
             var starting = await process.ListConnectionsAsync(token);
             var counters = Assert.IsType<EngineTrafficTotals>(starting.Totals);
+            // Same existing real pinned Mihomo /traffic stream, no new core or route.
+            // Use its own complete baseline rather than assuming readiness traffic is zero.
+            var trafficBefore = await process.ReadTrafficFrameAsync(token);
+            var frameBaseline = Assert.IsType<EngineTrafficTotals>(trafficBefore.Totals);
+            Assert.True(frameBaseline.Download >= 0 && frameBaseline.Upload >= 0);
             var baseline = starting.Rows.Select(row=>row.Id).ToHashSet();
             using var a=await OpenAsync();
             // The core dials lazily after the first byte on a CONNECT stream.
@@ -266,6 +271,12 @@ public class NativeConnectionInspectorTests(Xunit.Abstractions.ITestOutputHelper
             var afterClose = await Until(x => x.Rows.All(row => !FirstPeer(row)) &&
                 x.Totals is { } t && t.Upload - counters.Upload >= sent.Length && t.Download - counters.Download >= returned.Length);
             output.WriteLine($"Pinned loopback controller: before down={counters.Download}, up={counters.Upload}; after both peers closed down={afterClose.Totals!.Download}, up={afterClose.Totals.Upload}, active rows={afterClose.Total}.");
+            var trafficAfter = await process.ReadTrafficFrameAsync(token);
+            var frameFinal = Assert.IsType<EngineTrafficTotals>(trafficAfter.Totals);
+            Assert.True(frameFinal.Download >= frameBaseline.Download && frameFinal.Upload >= frameBaseline.Upload);
+            Assert.True(frameFinal.Download - frameBaseline.Download >= returned.Length);
+            Assert.True(frameFinal.Upload - frameBaseline.Upload >= sent.Length);
+            output.WriteLine($"PINNED_TRAFFIC_FRAME_LOCAL beforeDown={frameBaseline.Download} beforeUp={frameBaseline.Upload} afterDown={frameFinal.Download} afterUp={frameFinal.Upload} verifiedBodyDown={returned.Length} verifiedBodyUp={sent.Length}");
         }
         catch
         {

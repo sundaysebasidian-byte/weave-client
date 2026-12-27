@@ -129,6 +129,12 @@ public sealed partial class MihomoController : IDisposable
 
     public async Task<(long Down, long Up)> ReadTrafficAsync(CancellationToken token)
     {
+        var frame = await ReadTrafficFrameAsync(token).ConfigureAwait(false);
+        return (frame.Down, frame.Up);
+    }
+
+    public async Task<TrafficRateFrame> ReadTrafficFrameAsync(CancellationToken token)
+    {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromSeconds(3));
         using var response = await _client.GetAsync("traffic", HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false);
@@ -149,7 +155,25 @@ public sealed partial class MihomoController : IDisposable
         if (json.RootElement.ValueKind != JsonValueKind.Object ||
             !TryCounter(json.RootElement, "down", out var down) || !TryCounter(json.RootElement, "up", out var up))
             throw new IOException("Invalid traffic sample.");
-        return (down, up);
+        var totals = TryUniqueCounter(json.RootElement, "downTotal", out var downTotal) &&
+            TryUniqueCounter(json.RootElement, "upTotal", out var upTotal)
+            ? new EngineTrafficTotals(downTotal, upTotal) : null;
+        return new(down, up, totals);
+
+        // Optional cumulative fields are one complete nonnegative pair. Missing,
+        // malformed or repeated fields do not turn into observed zero.
+        static bool TryUniqueCounter(JsonElement frame, string key, out long counter)
+        {
+            counter = 0;
+            int matches = 0;
+            foreach (var property in frame.EnumerateObject())
+            {
+                if (!property.NameEquals(key)) continue;
+                if (++matches != 1 || property.Value.ValueKind != JsonValueKind.Number ||
+                    !property.Value.TryGetInt64(out counter) || counter < 0) return false;
+            }
+            return matches == 1;
+        }
 
         static bool TryCounter(JsonElement frame, string key, out long counter)
         {
