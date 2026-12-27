@@ -1,0 +1,6 @@
+{
+  "schema": "weave-ftl-short-lived-create-ref-v1",
+  "enabled": true,
+  "authorized_tuple_sha256": "7646f567ffc79285cf61ddc51bf29d04a44d008f666b10b848ebfb7cd1125271",
+  "authorized_mode": "preflight-then-submit"
+}
