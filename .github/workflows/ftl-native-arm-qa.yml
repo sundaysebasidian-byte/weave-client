@@ -1,4 +1,4 @@
-name: Authorized exact ARM public-pair preflight and one conditional submission
+name: Authorized Google physical streaming capability diagnosis only
 on:
   push:
     branches: [weave-ftl-arm-qa]
@@ -24,24 +24,13 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    env:
-      FTL_MODE: preflight-then-submit
-      FTL_PROJECT_ID: weave-arm-qa
-      FTL_PROJECT_NUMBER: '796863346067'
-      FTL_WIF_PROVIDER: projects/796863346067/locations/global/workloadIdentityPools/weave-ftl-qa/providers/github-weave-qa
-      FTL_SERVICE_ACCOUNT: weave-ftl-runner@weave-arm-qa.iam.gserviceaccount.com
-      FTL_MODEL_NAME: Medium Phone (Arm)
-      FTL_PRIOR_PREFLIGHT_SHA: ''
     steps:
-      - name: Checkout the exact reviewed existing-branch push commit
+      - name: Checkout exact diagnostic commit
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
           fetch-depth: 1
-      - name: Verify exact existing non-force push event, identity tuple and controller APK bytes
-        shell: bash
-        run: python3 qa/ftl-native-arm/directed.py prepare
       - name: Mint a short-lived token without a persistent credential file or key
         id: auth
         uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093
@@ -55,8 +44,8 @@ jobs:
           create_credentials_file: false
           export_environment_variables: false
           cleanup_credentials: true
-      - name: Read-only catalog, billing and storage checks; one test only if all pass
+      - name: Read-only existing identity, free-billing and physical catalog/session capabilities
         shell: bash
         env:
           FTL_SHORT_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
-        run: python3 qa/ftl-native-arm/directed.py directed
+        run: python3 qa/device-streaming/diagnostic.py
