@@ -15,7 +15,7 @@ jobs:
       github.ref == 'refs/heads/weave-ftl-arm-qa' &&
       github.workflow_ref == 'sundaysebasidian-byte/weave-client/.github/workflows/ftl-native-arm-qa.yml@refs/heads/weave-ftl-arm-qa' &&
       github.event_name == 'push' &&
-      github.event.before == 'f961ea7796ba67be8b98b60d9f4ad26817c7d326' &&
+      github.event.before == 'b063eb4faf82a9df4a37340c7edc7672eb35331a' &&
       github.event.created == false &&
       github.event.deleted == false &&
       github.event.forced == false &&
