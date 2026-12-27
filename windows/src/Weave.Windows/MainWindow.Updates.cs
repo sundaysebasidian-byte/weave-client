@@ -9,6 +9,7 @@ namespace Weave.Windows;
 public sealed partial class MainWindow
 {
     private bool _updateInFlight;
+    private bool _updateInstallerUnconfirmed;
     private bool _updatePreferenceReady;
     private CancellationTokenSource? _automaticFeedCheck;
     private readonly WindowsUpdatePreference _updatePreference =
@@ -51,7 +52,10 @@ public sealed partial class MainWindow
             // after Setup has dropped its handle. A regular launch preserves recent in-progress installers.
             bool restarted = Environment.GetCommandLineArgs().Contains("--weave-after-update",StringComparer.Ordinal);
             await Task.Delay(TimeSpan.FromSeconds(20), ct);
-            RemoveOldUpdateDownloads(restarted ? TimeSpan.Zero : TimeSpan.FromDays(1));
+            // A manual check may already have launched an installer during
+            // this startup delay. Never sweep an in-flight/unconfirmed stage.
+            if (!_updateInFlight && !_updateInstallerUnconfirmed)
+                RemoveOldUpdateDownloads(restarted ? TimeSpan.Zero : TimeSpan.FromDays(1));
             Activated += ForegroundUpdateActivated;
             while (!ct.IsCancellationRequested)
             {
@@ -65,12 +69,17 @@ public sealed partial class MainWindow
 
     internal async Task CheckWindowsUpdatesAsync(bool manual)
     {
-        if (_closed || _shuttingDown || _updateInFlight ||
-            (!manual && (!_updatePreference.CanProbeAutomatically || _hiddenToTray || IsMinimized()))) return;
+        if (_closed || _shuttingDown || _updateInFlight) return;
+        if (_updateInstallerUnconfirmed)
+        {
+            if (manual) Toast(L.T(UpdateInstallerExit.UnconfirmedKey), MessageKind.Warning);
+            return;
+        }
+        if (!manual && (!_updatePreference.CanProbeAutomatically || _hiddenToTray || IsMinimized())) return;
         _updateInFlight = true;
         ManualWindowsUpdateButton.IsEnabled = false;
         string? directory = null;
-        bool installerStillRunning = false;
+        var installer = new UpdateInstallerHandoff<Process>();
         var lifetime = _lifetime.Token;
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
         try
@@ -110,36 +119,50 @@ public sealed partial class MainWindow
             if (result != ContentDialogResult.Primary || _closed || _shuttingDown) return;
             deadline.CancelAfter(TimeSpan.FromMinutes(10));
             directory = Path.Combine(UpdateCache,Guid.NewGuid().ToString("N"));
-            Process process;
             using (UpdateFiles.PinDirectories(directory,create:true))
             {
                 var path = Path.Combine(directory,"Weave-Setup.exe");
                 await using var hold = await StageWindowsUpdateAsync(update,path,deadline.Token);
                 deadline.Token.ThrowIfCancellationRequested();
-                process = Process.Start(new ProcessStartInfo(path, "/WEAVEUPDATE") { UseShellExecute = true, WorkingDirectory = Environment.SystemDirectory })
-                    ?? throw new IOException("No installer process.");
+                // Acquire the exact process before either verified staging lease can dispose.
+                installer.Launch(() => Process.Start(new ProcessStartInfo(path, "/WEAVEUPDATE")
+                    { UseShellExecute = true, WorkingDirectory = Environment.SystemDirectory }));
             }
-            // A confirmed update may close this app. If it remains alive (cancel/failure), clean the staging file
-            // after the interactive installer exits. If shutdown interrupts this wait, the restarted app sweeps it.
-            installerStillRunning = true;
-            using (process) await process.WaitForExitAsync(lifetime);
-            installerStillRunning = false;
+            // A committed update may close this app. If the old app survives,
+            // report the launched process result, not a claim about the running version or rollback.
+            var completion = await installer.ObserveExitAsync((process, token) => process.WaitForExitAsync(token),
+                process => process.ExitCode, lifetime);
+            if (!_closed && !_shuttingDown && !lifetime.IsCancellationRequested && completion.FeedbackKey is { } notice)
+                Toast(L.T(notice), completion.IsWarning ? MessageKind.Warning : MessageKind.Info);
         }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
         catch (UpdateDownloadCanceledException)
         { if (!_closed) Toast(L.T("已取消下载")); }
-        catch (System.ComponentModel.Win32Exception e) when (e.NativeErrorCode == 1223)
+        catch (System.ComponentModel.Win32Exception e) when (e.NativeErrorCode == 1223 && !installer.HasAcquiredProcess)
         { if (!_closed) Toast(UpdateText("已取消安装","Installation canceled")); }
         catch (Exception)
         {
             // Background outages are silent; a click always gets actionable feedback without sensitive details.
-            if (manual || directory is not null) if (!_closed) Toast(UpdateText("更新未完成，请稍后重试","Update not completed. Try again later."),MessageKind.Warning);
+            if ((manual || directory is not null) && !_closed)
+                Toast(installer.RequiresReopen ? L.T(UpdateInstallerExit.UnconfirmedKey) :
+                    UpdateText("更新未完成，请稍后重试","Update not completed. Try again later."), MessageKind.Warning);
         }
         finally
         {
-            if (directory is not null && !installerStillRunning) RemoveUpdateDownload(directory);
-            _updateInFlight = false;
-            if (!_closed) ManualWindowsUpdateButton.IsEnabled = true;
+            // An unconfirmed launched process may still be installing. Keep its
+            // staged executable and do not launch a second installer in this app run.
+            _updateInstallerUnconfirmed |= installer.RequiresReopen;
+            try { installer.ReleaseHandle(); } // release only our handle; never terminate Setup
+            catch (Exception error) { Debug.WriteLine("Installer process handle release failed: " + error.GetType().Name); }
+            finally
+            {
+                try { if (directory is not null && installer.MayRemoveStage) RemoveUpdateDownload(directory); }
+                finally
+                {
+                    _updateInFlight = false;
+                    if (!_closed) ManualWindowsUpdateButton.IsEnabled = true;
+                }
+            }
         }
     }
 

@@ -28,7 +28,7 @@ public sealed partial class MainWindow
             return RejectConnectionInput("路由模式无效，请重新选择");
         var mode = (RoutingMode)RoutingSelector.SelectedIndex;
         if (mode == RoutingMode.Rule && _domainDraft.Differs(DomainRulesBox.Text))
-            return RejectConnectionInput("自订域名规则有未保存的修改。请先在分流页保存或恢复原文，再连接。");
+            return RejectUnsavedDomainRules();
 
         var subscription = SubscriptionComboBox.SelectedItem as SubscriptionRecord;
         var node = NodeComboBox.SelectedItem as ProxyNode;
@@ -44,6 +44,13 @@ public sealed partial class MainWindow
         // Reuse the active-custom-DNS field focus and original draft policy.
         if (!ValidateDnsBeforeConnection()) return false;
 
+        IReadOnlyList<DomainRoute> domainRules = Array.Empty<DomainRoute>();
+        if (mode == RoutingMode.Rule)
+        {
+            try { domainRules = DomainRoute.Parse(_domainDraft.Committed); }
+            catch (InvalidDataException error) { return RejectInvalidSavedDomainRules(error.Message); }
+        }
+
         var preferences = ReadPreferenceControls();
         var library = _model.Subscriptions.ToArray();
         var routes = _model.AppRoutes.ToArray();
@@ -57,7 +64,7 @@ public sealed partial class MainWindow
             {
                 Ipv6Enabled = preferences.Ipv6, EnableTun = preferences.Tun, ChinaDirect = preferences.ChinaDirect,
                 GeoDataDirectory = Path.Combine(AppContext.BaseDirectory, "geodata"),
-                DomainRules = mode == RoutingMode.Rule ? DomainRoute.Parse(_domainDraft.Committed) : Array.Empty<DomainRoute>(),
+                DomainRules = domainRules,
                 ChainEntrySubscriptionId = chain ? entry?.Id ?? throw new InvalidDataException(L.T("请选择入口订阅")) : null,
                 ChainEntryNodeId = chain ? entryNode?.Id ?? throw new InvalidDataException(L.T("请选择入口节点")) : null,
                 RoutingMode = mode, BlockUdpStun = preferences.Stun, CustomDnsEndpoint = preferences.CustomDns,
@@ -95,6 +102,33 @@ public sealed partial class MainWindow
         plan.Library.SequenceEqual(_model.Subscriptions, ReferenceEqualityComparer.Instance) &&
         plan.Routes.SequenceEqual(_model.AppRoutes, ReferenceEqualityComparer.Instance);
 
+    // The old session must complete its existing safe stop/recovery. This
+    // owner cancels only the subsequent start; it never interrupts cleanup.
+    private CancellationTokenSource? _reconnectStopCancellation;
+    private string? ReconnectStopStatus => _reconnectStopCancellation is { } stop
+        ? L.T(stop.IsCancellationRequested ? "已取消重连，等待停止完成" : "正在停止旧连接") : null;
+    private string? ReconnectStopAction => _reconnectStopCancellation is { } stop
+        ? L.T(stop.IsCancellationRequested ? "等待停止完成" : "取消重新连接") : null;
+
+    private bool TryCancelReconnectStop()
+    {
+        if (_reconnectStopCancellation is not { } stop) return false;
+        if (!stop.IsCancellationRequested)
+        {
+            stop.Cancel();
+            if (!_closed && !_shuttingDown) UpdateStatus();
+        }
+        return true;
+    }
+
+    private bool StopIntentRetired(CancellationTokenSource stop, bool stopped)
+    {
+        if (_closed || _shuttingDown) return true;
+        if (!stop.IsCancellationRequested) return false;
+        Toast(L.T(stopped ? "已取消重新连接；旧连接已停止，未启动新的连接。" : "已取消重新连接。"), MessageKind.Warning);
+        return true;
+    }
+
     private Task ConnectTransitionAsync(bool reconnect) => RunActionAsync(async () =>
     {
         // One busy owner from local input validation through a possible stop
@@ -102,25 +136,40 @@ public sealed partial class MainWindow
         if (!TryPrepareConnection(out var plan) || plan is null) return;
         if (reconnect)
         {
-            await _model.DisconnectAsync();
-            if (_closed) return;
-            if (_model.IsConnected)
+            using var stop = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+            _reconnectStopCancellation = stop;
+            try
             {
-                RejectConnectionInput("核心停止尚未确认，请检查服务状态");
-                return;
+                UpdateStatus();
+                if (StopIntentRetired(stop, stopped: false)) return;
+                // Intentionally no token: cancellation must never interrupt
+                // safe core shutdown, proxy recovery or owned-file cleanup.
+                await _model.DisconnectAsync();
+                if (_closed || _shuttingDown) return;
+                // A failed/uncertain stop takes priority over cancellation
+                // feedback. Exceptions still reach the existing action guard.
+                if (_model.IsConnected)
+                {
+                    RejectConnectionInput("核心停止尚未确认，请检查服务状态");
+                    return;
+                }
+                if (StopIntentRetired(stop, stopped: true)) return;
+                // Revalidate changed input only if the user still wants a
+                // replacement connection. A canceled intent never resaves it.
+                if (!PreparedStillCurrent(plan) && (!TryPrepareConnection(out plan) || plan is null)) return;
+                if (StopIntentRetired(stop, stopped: true)) return;
             }
-            // A user may have changed a selector/draft while real cleanup was
-            // awaited. Do not start the old snapshot or skip fresh validation.
-            // Unchanged input reuses the already validated/saved plan.
-            if (!PreparedStillCurrent(plan) && (!TryPrepareConnection(out plan) || plan is null)) return;
+            finally { _reconnectStopCancellation = null; }
         }
-        await ConnectPreparedAsync(plan);
+        if (!_closed && !_shuttingDown) await ConnectPreparedAsync(plan);
     });
 
     private async Task ConnectPreparedAsync(PreparedConnection plan)
     {
         using var connection = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         connection.CancelAfter(TimeSpan.FromSeconds(60));
+        _pendingDashboardExit = DashboardExitSelection.Capture(plan.Options.RoutingMode, plan.Options.EnableTun,
+            plan.Library, plan.Subscription?.Id, plan.Node?.Id);
         _connectCancellation = connection;
         ConnectButton.IsEnabled = true;
         ConnectButton.Content = L.T("取消连接");
@@ -138,6 +187,6 @@ public sealed partial class MainWindow
             MessageText.Text = ConnectionHealth.Description(_model.Health);
             UpdateStatus();
         }
-        finally { _connectCancellation = null; }
+        finally { _pendingDashboardExit = null; _connectCancellation = null; }
     }
 }

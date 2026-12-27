@@ -84,5 +84,5 @@ internal sealed class ProfileFailedRetry
     }
 
     internal static bool IsRetryable(ProfileRefreshResult outcome) =>
-        outcome is ProfileRefreshResult.Offline or ProfileRefreshResult.TimedOut or ProfileRefreshResult.InvalidProfile;
+        outcome is ProfileRefreshResult.Offline or ProfileRefreshResult.TimedOut or ProfileRefreshResult.InvalidProfile or ProfileRefreshResult.RemoteHttpFailure;
 }

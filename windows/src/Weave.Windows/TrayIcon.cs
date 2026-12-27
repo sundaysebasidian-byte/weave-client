@@ -4,7 +4,13 @@ using Weave.Windows.Core;
 namespace Weave.Windows;
 
 /// <summary>What the tray menu needs to know about the window right now.</summary>
-internal readonly record struct TrayState(bool Connected, bool Connecting, bool Busy);
+internal readonly record struct TrayState(bool Connected, bool Connecting, bool Busy,
+    CancellationTokenSource? ReconnectStopOwner = null, bool ReconnectCancellationRequested = false)
+{
+    internal string ToggleLabel => ReconnectStopOwner is not null
+        ? L.T(ReconnectCancellationRequested ? "等待停止完成" : "取消重新连接")
+        : L.T(Connecting ? "取消连接" : Connected ? "断开连接" : "连接");
+}
 
 /// <summary>Small native tray integration; no timer, web view or background UI rendering.</summary>
 internal sealed class TrayIcon : IDisposable
@@ -13,7 +19,8 @@ internal sealed class TrayIcon : IDisposable
     private const int OpenCommand = 1, ExitCommand = 2, ToggleCommand = 3, ShortcutCommand = 4;
     private readonly IntPtr _window;
     private readonly Func<TrayState> _state;
-    private readonly Action _show, _toggle, _exit, _resume;
+    private readonly Action _show, _exit, _resume;
+    private readonly Action<TrayState> _toggle;
     private readonly Action<string> _feedback;
     private bool _shortcutRegistered;
     private readonly SubclassProc _procedure;
@@ -23,7 +30,7 @@ internal sealed class TrayIcon : IDisposable
     private bool _disposed;
     public bool Available { get; private set; }
 
-    public TrayIcon(IntPtr window, Func<TrayState> state, Action show, Action toggle, Action exit, Action resume, Action<string> feedback)
+    public TrayIcon(IntPtr window, Func<TrayState> state, Action show, Action<TrayState> toggle, Action exit, Action resume, Action<string> feedback)
     {
         _window = window; _state = state; _show = show; _toggle = toggle; _exit = exit; _resume = resume;
         _procedure = HandleMessage;
@@ -119,14 +126,14 @@ internal sealed class TrayIcon : IDisposable
             SetMenuDefaultItem(menu, OpenCommand, 0);
             AppendMenu(menu, _shortcutRegistered ? 0x8u : 0u, new UIntPtr(ShortcutCommand), L.T("快捷键打开 Weave") + "\tCtrl+Alt+Shift+W");
             AppendMenu(menu, 0x800, UIntPtr.Zero, null);
-            var toggle = state.Connecting ? L.T("取消连接") : state.Connected ? L.T("断开连接") : L.T("连接");
+            var toggle = state.ToggleLabel;
             AppendMenu(menu, state.Busy ? 0x1u : 0u, new UIntPtr(ToggleCommand), toggle); // MF_GRAYED while an operation runs
             AppendMenu(menu, 0x800, UIntPtr.Zero, null);
             AppendMenu(menu, 0, new UIntPtr(ExitCommand), L.T("断开并退出"));
             GetCursorPos(out var point); SetForegroundWindow(_window);
             var selected = TrackPopupMenu(menu, 0x100 | 0x2, point.X, point.Y, 0, _window, IntPtr.Zero);
             if (selected == OpenCommand) _show();
-            else if (selected == ToggleCommand) _toggle();
+            else if (selected == ToggleCommand) _toggle(state);
             else if (selected == ExitCommand) _exit();
             else if (selected == ShortcutCommand) ToggleShowShortcut();
             PostMessage(_window, 0, IntPtr.Zero, IntPtr.Zero);

@@ -41,6 +41,10 @@ public sealed class SubscriptionRecord : System.ComponentModel.INotifyPropertyCh
     {
         PropertyChanged?.Invoke(this, new(nameof(Summary)));
         PropertyChanged?.Invoke(this, new(nameof(Meta)));
+        PropertyChanged?.Invoke(this, new(nameof(RefreshStatusHelp)));
+        PropertyChanged?.Invoke(this, new(nameof(RefreshAccessibleHelp)));
+        PropertyChanged?.Invoke(this, new(nameof(HealthCoverageText)));
+        PropertyChanged?.Invoke(this, new(nameof(HealthCoverageHelp)));
     }
     public required string Id { get; init; }
     public required string Name { get; set; }
@@ -55,25 +59,40 @@ public sealed class SubscriptionRecord : System.ComponentModel.INotifyPropertyCh
 
     /// <summary>Compact list line: "12 · 2h". Language-neutral on purpose.</summary>
     [JsonIgnore]
-    public string Meta => $"{Nodes.Count} · {Age(DateTimeOffset.UtcNow - UpdatedAt)}" + (_refreshKey is null ? "" : " · " + L.T(_refreshKey));
+    public string Meta => $"{Nodes.Count} · {Age(DateTimeOffset.UtcNow - UpdatedAt)}" +
+        (_refreshKey is null ? "" : " · " + (_refreshHttpFailure?.ShortText(L.Language) ?? L.T(_refreshKey)));
+    [JsonIgnore]
+    public string? RefreshStatusHelp => _refreshHttpFailure?.Describe(L.Language);
+    [JsonIgnore]
+    public string RefreshAccessibleHelp => RefreshStatusHelp ?? "";
     private string? _refreshKey;
+    private SubscriptionHttpFailure? _refreshHttpFailure;
     // A started attempt invalidates the older terminal presentation. Do not
     // invent a new result if fetch/review/commit is cancelled or fails later.
     internal void RetireRefreshReport()
     {
         if (_refreshKey is null) return;
         _refreshKey = null;
+        _refreshHttpFailure = null;
         PropertyChanged?.Invoke(this, new(nameof(Meta)));
+        PropertyChanged?.Invoke(this, new(nameof(RefreshStatusHelp)));
+        PropertyChanged?.Invoke(this, new(nameof(RefreshAccessibleHelp)));
     }
-    public void ReportRefresh(ProfileRefreshResult result)
+    public void ReportRefresh(ProfileRefreshResult result) => ReportRefresh(result, null);
+
+    internal void ReportRefresh(ProfileRefreshResult result, SubscriptionHttpFailure? httpFailure)
     {
+        _refreshHttpFailure = result == ProfileRefreshResult.RemoteHttpFailure ? httpFailure : null;
         _refreshKey = result switch {
             ProfileRefreshResult.Updated => "已更新", ProfileRefreshResult.Unchanged => "已是最新",
             ProfileRefreshResult.Declined => "保留原配置", ProfileRefreshResult.LocalFile => "本地文件",
             ProfileRefreshResult.Offline => "网络不可用", ProfileRefreshResult.TimedOut => "请求超时",
+            ProfileRefreshResult.RemoteHttpFailure => "订阅 HTTP 响应未成功",
             _ => "配置无效",
         };
         PropertyChanged?.Invoke(this, new(nameof(Meta)));
+        PropertyChanged?.Invoke(this, new(nameof(RefreshStatusHelp)));
+        PropertyChanged?.Invoke(this, new(nameof(RefreshAccessibleHelp)));
     }
 
     /// <summary>First visible character of the name, shown inside the avatar ring.</summary>
@@ -87,8 +106,26 @@ public sealed class SubscriptionRecord : System.ComponentModel.INotifyPropertyCh
         }
     }
 
+    private SubscriptionHealthCoverage? _healthCoverage;
+
+    [JsonIgnore]
+    public string HealthCoverageText => (_healthCoverage ?? new(Nodes.Count, 0, 0)).ShortText(L.Language);
+
+    [JsonIgnore]
+    public string HealthCoverageHelp => (_healthCoverage ?? new(Nodes.Count, 0, 0)).Describe(L.Language);
+
+    internal void SetHealthCoverage(SubscriptionHealthCoverage coverage)
+    {
+        var changed = _healthCoverage != coverage;
+        _healthCoverage = coverage;
+        Health = coverage.CompleteFraction ?? double.NaN;
+        if (!changed) return;
+        PropertyChanged?.Invoke(this, new(nameof(HealthCoverageText)));
+        PropertyChanged?.Invoke(this, new(nameof(HealthCoverageHelp)));
+    }
+
     private double _health = double.NaN;
-    /// <summary>Share of nodes that answered the last test, 0..1. NaN until measured. UI state only, never stored.</summary>
+    /// <summary>Share of all nodes whose last recorded test answered, 0..1. NaN when coverage is unknown or partial. UI state only.</summary>
     [JsonIgnore]
     public double Health
     {
@@ -302,6 +339,7 @@ public sealed class RuntimeBundle
     internal TunAddressSpace? TunAddresses { get; init; }
     public string TunDevice { get; init; } = "WeaveTun";
     public IReadOnlyDictionary<string, int> ProviderNodeCounts { get; init; } = new Dictionary<string, int>();
+    internal DefaultAutomaticExit? DefaultAutomaticExit { get; init; }
     internal IReadOnlySet<string> ProxyTrafficLeaves { get; init; } = new HashSet<string>(StringComparer.Ordinal);
     public IReadOnlyDictionary<string, string> RequiredSelections { get; init; } = new Dictionary<string, string>();
 }

@@ -3,6 +3,11 @@ namespace Weave.Windows.Core;
 /// <summary>The exact connection and revision that owned the diagnostic run.</summary>
 internal sealed record DiagnosticEvidenceIdentity(ConnectionEndpoint Bundle, long Revision)
 {
+    // Callers can compare a coherently sampled state under their publication
+    // lock. Reference identity, never record equality, owns the observation.
+    internal bool Matches(ConnectionEndpoint? current, long revision, bool connected) =>
+        connected && ReferenceEquals(Bundle, current) && revision == Revision;
+
     // Read the current model, not a delayed UI notification. The revision is monotonic and
     // read through Interlocked; the endpoint reference is published by a volatile field.
     // Reject a mismatch or missing identity; bracket the connection reads with revision reads.

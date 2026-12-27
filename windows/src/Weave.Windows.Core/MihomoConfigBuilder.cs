@@ -113,6 +113,8 @@ public sealed class MihomoConfigBuilder
             ProviderNodeCounts = usable.ToDictionary(ProviderName, subscription => subscription.Nodes.Count),
             RequiredSelections = requiredSelections,
             ProxyTrafficLeaves = proxyLeaves,
+            DefaultAutomaticExit = selectedNodeId is null && !ProxyChain.Enabled(options)
+                ? DefaultAutomaticExit.Capture(selectedSubscription, usable) : null,
         };
     }
 
@@ -508,7 +510,7 @@ public sealed class MihomoConfigBuilder
 
     private static string ProviderFileName(SubscriptionRecord subscription) => $"{ProviderName(subscription)}.yaml";
 
-    private static string AutomaticGroup(SubscriptionRecord subscription) => $"sub-{subscription.Id}-auto";
+    internal static string AutomaticGroup(SubscriptionRecord subscription) => $"sub-{subscription.Id}-auto";
 
     private static string FixedGroup(SubscriptionRecord subscription, string nodeId) => $"node-{subscription.Id}-{nodeId}";
 

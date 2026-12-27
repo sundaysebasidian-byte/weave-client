@@ -113,14 +113,18 @@ public sealed class SubscriptionImporter : IDisposable
             using var request = new HttpRequestMessage(HttpMethod.Get, uri);
             request.Headers.UserAgent.ParseAdd("clash.meta/1.19.30 Weave-Windows/0.1");
             using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
-            if ((int)response.StatusCode is >= 300 and < 400)
+            // 304/305/306 are not redirects to follow. A received non-success
+            // status is HTTP evidence, not a malformed node payload.
+            if ((int)response.StatusCode is 300 or 301 or 302 or 303 or 307 or 308)
             {
-                var location = response.Headers.Location ?? throw new InvalidDataException(L.T("订阅重定向缺少地址"));
+                var location = response.Headers.Location ?? throw new SubscriptionHttpFailureException(SubscriptionHttpFailure.FromResponse(response, DateTimeOffset.UtcNow));
                 uri = ValidateUri(new Uri(uri, location).AbsoluteUri);
                 continue;
             }
-            if (!response.IsSuccessStatusCode)
-                throw new InvalidDataException(L.F($"订阅服务器返回 HTTP {(int)response.StatusCode}，请检查链接权限或稍后重试"));
+            // No Range was requested; a syntactically valid partial YAML
+            // is still not a complete replacement subscription.
+            if (!response.IsSuccessStatusCode || response.StatusCode == HttpStatusCode.PartialContent)
+                throw new SubscriptionHttpFailureException(SubscriptionHttpFailure.FromResponse(response, DateTimeOffset.UtcNow));
             if (response.Content.Headers.ContentLength > MaxBytes) throw new InvalidDataException(L.T("订阅超过 5 MiB"));
             using var memory = new MemoryStream();
             await using var stream = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);

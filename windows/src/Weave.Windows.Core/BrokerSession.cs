@@ -14,6 +14,7 @@ public sealed class BrokerSession(string runtimeRoot, string coreExecutable, str
     internal Action<RuntimeBundle>? TestBundleObserver { get; init; }
     internal Action<string>? TestLogObserver { get; init; }
     internal Func<System.Diagnostics.Process, Task>? TestTerminateAsync { get; init; }
+    internal const string DefaultAutomaticMemberCapability = "default-auto-member-v1";
     public bool CleanupPending { get; private set; }
     public bool IsReady => _core?.IsReady == true;
     public event EventHandler? Exited;
@@ -27,7 +28,7 @@ public sealed class BrokerSession(string runtimeRoot, string coreExecutable, str
             case BrokerStart start:
                 // Advertise in an existing v1 reply field: old decoders reject new properties.
                 return new(request.Id, Runtime: await StartAsync(start.Profile, token).ConfigureAwait(false), Ready: true,
-                    Addresses: ["traffic-totals-v1", TunReadiness.Capability(_core?.TunIpv6 ?? TunIpv6Readiness.Unknown)]);
+                    Addresses: ["traffic-totals-v1", TunReadiness.Capability(_core?.TunIpv6 ?? TunIpv6Readiness.Unknown), DefaultAutomaticMemberCapability]);
             case BrokerStop:
                 await DisposeAsync().ConfigureAwait(false);
                 return new(request.Id, Ready: false);
@@ -46,6 +47,11 @@ public sealed class BrokerSession(string runtimeRoot, string coreExecutable, str
                     Uri.CheckHostName(resolve.Host) != UriHostNameType.Dns) throw new InvalidDataException("Invalid service DNS name.");
                 var addresses = await Controller().ResolveHostAsync(resolve.Host, token).ConfigureAwait(false);
                 return new(request.Id, Addresses: addresses.Select(address => address.ToString()).ToArray());
+            case BrokerDefaultAutomaticMember:
+                var memberId = await Controller().ReadDefaultAutomaticMemberAsync(token).ConfigureAwait(false);
+                // Operation-scoped existing string-list field; no controller
+                // output, name, credential or arbitrary data crosses the pipe.
+                return new(request.Id, Addresses: memberId is null ? [] : [memberId]);
             case BrokerProbe probe:
                 if (probe.NodeName is null || !_nodes.Contains(probe.NodeName)) throw new InvalidDataException("Node is not part of this session.");
                 return new(request.Id, Delay: await Controller().ProbeNodeAsync(probe.NodeName, token).ConfigureAwait(false));

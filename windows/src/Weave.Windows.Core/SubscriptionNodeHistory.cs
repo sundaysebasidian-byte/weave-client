@@ -46,6 +46,13 @@ internal sealed class NodeProbeSession
             snapshot.Profiles.Contains(record) && ReferenceEquals(snapshot, Volatile.Read(ref _snapshot));
     }
 
+    // The UI captures one network revision for the whole run. Even when the
+    // endpoint instance is unchanged and its UI notification has not run, no
+    // new read may start with that old revision or publish an old result.
+    internal Task<int?> ReadForRevisionAsync(ConnectionEndpoint expected, SubscriptionRecord record, long expectedRevision,
+        Func<long> revision, Func<bool> live, Func<CancellationToken, Task<int?>> read, CancellationToken token) =>
+        ReadAsync(expected, record, () => revision() == expectedRevision && live() && revision() == expectedRevision, read, token);
+
     // Check twice around the existing probe. Never send for an unbound profile;
     // never return late evidence from a retired/replaced endpoint. The caller
     // separately binds the live UI record and network revision at publication.

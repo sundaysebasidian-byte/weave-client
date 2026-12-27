@@ -51,8 +51,11 @@ public sealed partial class MainWindow
         if (_model.ActiveConnection is not { } session || !_model.IsConnected || _model.IsPreviewSession)
         { MessageText.Text = L.T("请先连接，再查看活动连接"); return; }
         _connectionsOpen = true;
-        using var life = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
-        var token = life.Token;
+        var revision = _model.NetworkRevision;
+        using var lease = new ConnectionInspectorLease(session, revision, _lifetime.Token);
+        var token = lease.Token;
+        EventHandler? statusHandler = null;
+        Task? pendingRead = null;
         try
         {
             var status = new TextBlock { TextWrapping = TextWrapping.Wrap };
@@ -116,10 +119,66 @@ public sealed partial class MainWindow
             string? lastTerm = null, lastAppTerm = null;
             string sampleVolume = "";
             string? pendingApp = null, confirmedDraft = null, selectedForRoute = null, replacedDraft = null;
+            var rowFence = new InspectorRowMutationFence(ClearRetiredSnapshot);
+            void MutateRows(Action mutation) => rowFence.Mutate(mutation);
+            void ClearRetiredSnapshot()
+            {
+                // This modal belongs to a retired endpoint/revision. Never
+                // show its observed bytes or actionable rows as current.
+                current = null;
+                lastTerm = lastAppTerm = null;
+                lastProtocol = null;
+                sampleVolume = "";
+                hasUnknownCounters = false;
+                pendingApp = confirmedDraft = selectedForRoute = replacedDraft = null;
+                selectionEpoch.Invalidate();
+                cached.Clear(); ordered = []; appRows.Clear();
+                var retiredMessage = L.T("活动连接所属的会话或网络已变化。旧快照已清除；关闭并重新打开查看当前连接。");
+                try
+                {
+                    closeOne.IsEnabled = refresh.IsEnabled = draftRule.IsEnabled = false;
+                    tabs.IsEnabled = filter.IsEnabled = sort.IsEnabled = protocolSelector.IsEnabled = appFilter.IsEnabled = false;
+                    status.Text = retiredMessage;
+                    draftWarning.Visibility = Visibility.Collapsed;
+                    draftWarning.Text = "";
+                    list.SelectedItem = null; appList.SelectedItem = null;
+                    list.Items.Clear(); appList.Items.Clear();
+                }
+                catch (Exception error) when (error is InvalidOperationException or System.Runtime.InteropServices.COMException)
+                {
+                    // A failing retired UI must not become an actionable
+                    // historical surface. The logical lease is already
+                    // canceled; close the unusable dialog if still possible.
+                    System.Diagnostics.Debug.WriteLine("Inspector retirement view unavailable: " + error.GetType().Name);
+                    try { dialog.Hide(); }
+                    catch (Exception hideError) when (hideError is InvalidOperationException or System.Runtime.InteropServices.COMException)
+                    { System.Diagnostics.Debug.WriteLine("Inspector retirement close unavailable: " + hideError.GetType().Name); }
+                    try { if (!_closed) MessageText.Text = L.T("请先关闭当前面板，再查看连接"); }
+                    catch (Exception messageError) when (messageError is InvalidOperationException or System.Runtime.InteropServices.COMException)
+                    { System.Diagnostics.Debug.WriteLine("Inspector retirement message unavailable: " + messageError.GetType().Name); }
+                }
+            }
+            bool RequireLiveOwner(bool? requestedApps = null)
+            {
+                if (_closed || lease.IsClosed || lease.IsRetired || token.IsCancellationRequested) return false;
+                var active = _model.ActiveConnection;
+                var observedRevision = _model.NetworkRevision;
+                var connected = _model.IsConnected;
+                if (lease.TryRetireIfChanged(active, observedRevision, connected))
+                {
+                    rowFence.RequestClear();
+                    return false;
+                }
+                return requestedApps is bool view
+                    ? lease.CanPublish(active, observedRevision, connected, view, showApps)
+                    : lease.CanUse(active, observedRevision, connected);
+            }
             void ResetDraftAction()
             {
+                if (rowFence.IsMutating || _closed || lease.IsClosed || token.IsCancellationRequested) return;
                 pendingApp = confirmedDraft = null;
                 draftWarning.Visibility = Visibility.Collapsed;
+                if (!RequireLiveOwner()) return;
                 if (!_dataLoaded || !_model.LibraryViewUsable)
                 {
                     draftRule.Content = L.T("起草分流规则");
@@ -128,54 +187,75 @@ public sealed partial class MainWindow
                 }
                 var name = (appList.SelectedItem as ListViewItem)?.Tag as string;
                 var state = ObservedRouteDraft.Assess(name, ProcessNameBox.Text, _model.AppRoutes);
+                if (!RequireLiveOwner()) return;
                 draftRule.Content = L.T(state == ObservedRouteDraftState.AlreadySaved ? "已有分流规则" : "起草分流规则");
-                draftRule.IsEnabled = !busy && current is not null && showApps && ReferenceEquals(_model.ActiveConnection, session)
+                draftRule.IsEnabled = !busy && current is not null && showApps
                     && state is ObservedRouteDraftState.Ready or ObservedRouteDraftState.ConfirmReplacement;
             }
             appList.SelectionChanged += (_, _) => ResetDraftAction();
             void FilterApps()
             {
-                if (current is null || !showApps || token.IsCancellationRequested) return;
+                if (!RequireLiveOwner() || current is null || !showApps) return;
                 string term = appFilter.Text.Trim();
                 if (string.Equals(term, lastAppTerm, StringComparison.OrdinalIgnoreCase)) return;
                 lastAppTerm = term;
                 string unknown = L.T("未识别应用");
-                OrderedFilter.Apply(appRows, appList.Items, model => model.MatchesInspectorFilter(term, unknown),
-                    view => { if (view.IsSelected) view.IsSelected = false; });
+                try
+                {
+                    MutateRows(() => OrderedFilter.Apply(appRows, appList.Items, model => model.MatchesInspectorFilter(term, unknown),
+                        view => { if (view.IsSelected) view.IsSelected = false; }));
+                }
+                catch (Exception error) when (error is InvalidOperationException or System.Runtime.InteropServices.COMException)
+                {
+                    if (!RequireLiveOwner()) return;
+                    current = null; lastAppTerm = null; appRows.Clear();
+                    draftRule.IsEnabled = false;
+                    MutateRows(() => { appList.SelectedItem = null; appList.Items.Clear(); });
+                    if (RequireLiveOwner()) status.Text = L.T("无法读取连接。请确认仍已连接，并使用与客户端配套的服务。");
+                    return;
+                }
+                // SelectionChanged can synchronously retire an owner while
+                // the incremental filter is mutating the native Items list.
+                if (!RequireLiveOwner() || current is null) return;
                 ResetDraftAction();
+                if (!RequireLiveOwner() || current is null) return;
                 status.Text = FormatObservedAppSummary(current, sampleVolume, term.Length == 0 ? null : appList.Items.Count);
             }
             appFilter.TextChanged += (_, _) => FilterApps();
             void FilterRows()
             {
-                if (current is null || showApps || token.IsCancellationRequested) return;
+                if (!RequireLiveOwner() || current is null || showApps) return;
                 string term = filter.Text.Trim();
                 if (string.Equals(term, lastTerm, StringComparison.OrdinalIgnoreCase) && lastProtocol == protocol) return;
                 lastTerm = term;
                 lastProtocol = protocol;
                 try
                 {
-                    OrderedFilter.ApplyLazy(ordered, list.Items, model => model.MatchesInspectorFilter(term) && model.MatchesInspectorProtocol(protocol), view =>
+                    MutateRows(() => OrderedFilter.ApplyLazy(ordered, list.Items, model => model.MatchesInspectorFilter(term) && model.MatchesInspectorProtocol(protocol), view =>
                     {
                         // A detached ListViewItem can retain IsSelected and reselect itself when it returns.
                         if (view.IsSelected) view.IsSelected = false;
-                    });
+                    }));
                 }
                 catch (Exception error) when (error is InvalidOperationException or System.Runtime.InteropServices.COMException)
                 {
                     // A deferred view can fail during a filter event, outside the read's
                     // error handler. No partial snapshot may leave an actionable old row.
+                    if (!RequireLiveOwner()) return;
                     current = null; lastTerm = null; lastProtocol = null; hasUnknownCounters = false;
                     closeOne.IsEnabled = false; cached.Clear(); ordered = [];
                     if (!token.IsCancellationRequested)
                     {
-                        list.SelectedItem = null; list.Items.Clear();
-                        status.Text = L.T("无法读取连接。请确认仍已连接，并使用与客户端配套的服务。");
+                        MutateRows(() => { list.SelectedItem = null; list.Items.Clear(); });
+                        if (RequireLiveOwner()) status.Text = L.T("无法读取连接。请确认仍已连接，并使用与客户端配套的服务。");
                     }
                     return;
                 }
-                if (list.SelectedItem is ListViewItem selected && !list.Items.Contains(selected)) list.SelectedItem = null;
+                if (!RequireLiveOwner() || current is null) return;
+                if (list.SelectedItem is ListViewItem selected && !list.Items.Contains(selected))
+                    MutateRows(() => list.SelectedItem = null);
                 UpdateCloseAction();
+                if (!RequireLiveOwner() || current is null) return;
                 status.Text = FormatInspectorSummary(current, term.Length == 0 && protocol == LiveConnectionProtocol.All ? null : list.Items.Count);
                 if (hasUnknownCounters)
                     status.Text += "\n" + L.T("— 表示未确认的计数。按字节排序时，未知值排在末尾。");
@@ -185,26 +265,36 @@ public sealed partial class MainWindow
             {
                 if (selected is not Guid id) return;
                 foreach (var view in list.Items.OfType<ListViewItem>())
-                    if (view.Tag is Guid visibleId && visibleId == id) { list.SelectedItem = view; return; }
+                    if (view.Tag is Guid visibleId && visibleId == id) { MutateRows(() => list.SelectedItem = view); return; }
             }
-            bool CanCloseSelection() => !busy && !showApps && current is not null && !token.IsCancellationRequested &&
-                ReferenceEquals(_model.ActiveConnection, session) && _model.IsConnected && SelectedId().HasValue;
-            void UpdateCloseAction() => closeOne.IsEnabled = CanCloseSelection();
+            bool CanCloseSelection() => RequireLiveOwner() && !busy && !showApps && current is not null && SelectedId().HasValue;
+            void UpdateCloseAction()
+            {
+                if (rowFence.IsMutating || _closed || lease.IsClosed || token.IsCancellationRequested) return;
+                var enabled = CanCloseSelection();
+                if (_closed || lease.IsClosed || token.IsCancellationRequested) return;
+                closeOne.IsEnabled = enabled;
+            }
             void SortRows()
             {
-                if (sort.SelectedIndex < 0 || sort.SelectedIndex > 3) return;
+                if (!RequireLiveOwner() || sort.SelectedIndex < 0 || sort.SelectedIndex > 3) return;
                 order = (LiveConnectionOrder)sort.SelectedIndex;
-                if (current is null || showApps || token.IsCancellationRequested) return;
+                if (!RequireLiveOwner() || current is null || showApps) return;
                 var next = LiveConnectionOrdering.Order(cached, order);
                 if (ordered.SequenceEqual(next)) return;
                 var selected = SelectedId();
-                list.SelectedItem = null;
-                foreach (var (_, view) in ordered)
-                    if (view.IsValueCreated && view.Value.IsSelected) view.Value.IsSelected = false;
-                list.Items.Clear(); // explicit user reorder; incremental filtering still retains existing rows
+                MutateRows(() =>
+                {
+                    list.SelectedItem = null;
+                    foreach (var (_, view) in ordered)
+                        if (view.IsValueCreated && view.Value.IsSelected) view.Value.IsSelected = false;
+                    list.Items.Clear(); // explicit user reorder; incremental filtering still retains existing rows
+                });
+                if (!RequireLiveOwner()) return;
                 ordered = next;
                 lastTerm = null;
                 FilterRows();
+                if (!RequireLiveOwner()) return;
                 RestoreVisibleSelection(selected);
                 UpdateCloseAction();
             }
@@ -212,7 +302,7 @@ public sealed partial class MainWindow
             filter.TextChanged += (_, _) => { selectionEpoch.Invalidate(); FilterRows(); };
             protocolSelector.SelectionChanged += (_, _) =>
             {
-                if (protocolSelector.SelectedItem is not SelectorBarItem selected) return;
+                if (!RequireLiveOwner() || protocolSelector.SelectedItem is not SelectorBarItem selected) return;
                 var index = protocolSelector.Items.IndexOf(selected);
                 if (index < 0 || index > 3 || protocol == (LiveConnectionProtocol)index) return;
                 protocol = (LiveConnectionProtocol)index;
@@ -225,12 +315,14 @@ public sealed partial class MainWindow
             };
             find.Invoked += (_, args) =>
             {
+                if (!RequireLiveOwner()) return;
                 var target = showApps ? appFilter : filter;
                 target.Focus(FocusState.Keyboard); target.SelectAll(); args.Handled = true;
             };
             body.KeyboardAccelerators.Add(find);
             void FilterKeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs args)
             {
+                if (!RequireLiveOwner()) return;
                 var target = (TextBox)sender;
                 if (args.Key == global::Windows.System.VirtualKey.Escape && target.Text.Length > 0)
                 { target.Text = ""; args.Handled = true; }
@@ -240,18 +332,31 @@ public sealed partial class MainWindow
 
             async Task ReadPageAsync(bool requestedApps, Guid? endId, ConnectionSelectionEpoch.Bookmark? keepSelection)
             {
+                if (!RequireLiveOwner(requestedApps)) return;
                 current = null; lastTerm = lastAppTerm = null; cached.Clear(); ordered = []; hasUnknownCounters = false; appRows.Clear();
-                appList.Items.Clear(); list.SelectedItem = null; list.Items.Clear(); ResetDraftAction(); status.Text = L.T("正在读取连接…");
+                MutateRows(() => { appList.Items.Clear(); list.SelectedItem = null; list.Items.Clear(); });
+                if (!RequireLiveOwner(requestedApps)) return;
+                ResetDraftAction();
+                if (!RequireLiveOwner(requestedApps)) return;
+                status.Text = L.T("正在读取连接…");
                 try
                 {
-                    if (endId.HasValue) await _model.CloseConnectionAsync(session, endId.Value, token);
+                    if (endId.HasValue)
+                    {
+                        await _model.CloseConnectionAsync(session, endId.Value, token);
+                        if (!RequireLiveOwner(requestedApps)) return;
+                    }
                     var snapshot = await _model.ListConnectionsAsync(session, token, requestedApps);
-                    if (token.IsCancellationRequested || requestedApps != showApps) return;
+                    // The caller's session/revision and current tab can change
+                    // during the native controller or broker await.
+                    if (!RequireLiveOwner(requestedApps)) return;
                     if (requestedApps)
                     {
                         var (down, up) = snapshot.Apps?.ObservedBytes() ?? (0m, 0m);
                         sampleVolume = snapshot.Apps is null ? "" : L.F($"可见代理流量：下载 {FormatObservedCounter(down)}，上传 {FormatObservedCounter(up)}。");
-                        appRows.AddRange(BuildObservedAppRows(snapshot, down + up)); current = snapshot; FilterApps(); return;
+                        appRows.AddRange(BuildObservedAppRows(snapshot, down + up));
+                        if (!RequireLiveOwner(requestedApps)) return;
+                        current = snapshot; FilterApps(); return;
                     }
                     foreach (var row in snapshot.Rows)
                     {
@@ -270,19 +375,27 @@ public sealed partial class MainWindow
                     }
                     ordered = LiveConnectionOrdering.Order(cached, order);
                     hasUnknownCounters = snapshot.Rows.Any(row => row.MeasuredDownload is null || row.MeasuredUpload is null);
+                    if (!RequireLiveOwner(requestedApps)) return;
                     current = snapshot;
                     FilterRows();
-                    if (ReferenceEquals(_model.ActiveConnection, session) && _model.IsConnected)
+                    if (RequireLiveOwner(requestedApps))
+                    {
                         RestoreVisibleSelection(selectionEpoch.Resolve(keepSelection));
+                        UpdateCloseAction();
+                    }
                 }
                 catch (OperationCanceledException) when (token.IsCancellationRequested) { }
                 catch (Exception error) when (error is IOException or InvalidDataException or InvalidOperationException or HttpRequestException or
-                    OperationCanceledException or System.Text.Json.JsonException)
-                { if (!token.IsCancellationRequested && requestedApps == showApps) status.Text = L.T("无法读取连接。请确认仍已连接，并使用与客户端配套的服务。"); }
+                    OperationCanceledException or System.Text.Json.JsonException or System.Runtime.InteropServices.COMException)
+                { if (RequireLiveOwner(requestedApps)) status.Text = L.T("无法读取连接。请确认仍已连接，并使用与客户端配套的服务。"); }
             }
-            async Task ReloadAsync(Guid? endId = null)
+            Task ReloadAsync(Guid? endId = null)
             {
-                if (busy || token.IsCancellationRequested) return;
+                if (busy || !RequireLiveOwner()) return Task.CompletedTask;
+                return pendingRead = ReloadCoreAsync(endId);
+            }
+            async Task ReloadCoreAsync(Guid? endId)
+            {
                 ConnectionSelectionEpoch.Bookmark? keepSelection = !showApps && current is not null && !endId.HasValue
                     ? selectionEpoch.Capture(SelectedId()) : null;
                 busy = true;
@@ -297,32 +410,33 @@ public sealed partial class MainWindow
                         requestedApps = showApps;
                         await ReadPageAsync(requestedApps, endId, keepSelection);
                         endId = null; keepSelection = null; // never replay an action or old selection for another view
-                    } while (!token.IsCancellationRequested && requestedApps != showApps);
+                    } while (RequireLiveOwner() && requestedApps != showApps);
                 }
-                finally { busy = false; if (!token.IsCancellationRequested) { refresh.IsEnabled = true; UpdateCloseAction(); ResetDraftAction(); } }
+                finally { busy = false; if (RequireLiveOwner()) { refresh.IsEnabled = true; UpdateCloseAction(); ResetDraftAction(); } }
             }
             async Task SwitchAsync(bool toApps)
             {
-                if (toApps == showApps || token.IsCancellationRequested) return;
+                if (!RequireLiveOwner() || toApps == showApps) return;
                 selectionEpoch.Invalidate();
                 showApps = toApps;
                 connectionFilters.Visibility = protocolPanel.Visibility = list.Visibility = closeOne.Visibility = showApps ? Visibility.Collapsed : Visibility.Visible;
                 UpdateCloseAction();
+                if (!RequireLiveOwner()) return;
                 appFilter.Visibility = appList.Visibility = draftRule.Visibility = showApps ? Visibility.Visible : Visibility.Collapsed;
                 ResetDraftAction();
                 await ReloadAsync();
             }
             tabs.SelectionChanged += async (_, _) =>
             {
-                if (tabs.SelectedItem is { } selected) await SwitchAsync(ReferenceEquals(selected, appsTab));
+                if (RequireLiveOwner() && tabs.SelectedItem is { } selected) await SwitchAsync(ReferenceEquals(selected, appsTab));
             };
             list.SelectionChanged += (_, _) => UpdateCloseAction();
             refresh.Click += async (_, _) => await ReloadAsync();
             closeOne.Click += async (_, _) => { if (CanCloseSelection() && SelectedId() is Guid id) await ReloadAsync(id); };
             draftRule.Click += (_, _) =>
             {
-                if (busy || !showApps || current is null || token.IsCancellationRequested || !_dataLoaded || !_model.LibraryViewUsable ||
-                    !ReferenceEquals(_model.ActiveConnection, session) || appList.SelectedItem is not ListViewItem { Tag: string name })
+                if (!RequireLiveOwner() || busy || !showApps || current is null || !_dataLoaded || !_model.LibraryViewUsable ||
+                    appList.SelectedItem is not ListViewItem { Tag: string name })
                 { ResetDraftAction(); return; }
                 var state = ObservedRouteDraft.Assess(name, ProcessNameBox.Text, _model.AppRoutes);
                 if (state is ObservedRouteDraftState.Unavailable or ObservedRouteDraftState.AlreadySaved) { ResetDraftAction(); return; }
@@ -338,9 +452,32 @@ public sealed partial class MainWindow
                 dialog.Hide();
             };
             dialog.Opened += async (_, _) => await ReloadAsync();
-            dialog.Closing += (_, _) => life.Cancel();
+            dialog.Closing += (_, _) => lease.Close();
+            statusHandler = (_, _) =>
+            {
+                // Status events can originate on the model's worker. Capture
+                // immutable ownership evidence, then use only this dialog's
+                // dispatcher. A queued event cannot revive a closed dialog.
+                var observed = _model.ActiveConnection;
+                var changedRevision = _model.NetworkRevision;
+                DispatcherQueue.TryEnqueue(() =>
+                {
+                    if (_closed || lease.IsClosed || lease.IsRetired || token.IsCancellationRequested) return;
+                    if (lease.TryRetireIfChanged(observed, changedRevision, connected: true))
+                        rowFence.RequestClear();
+                    else
+                        RequireLiveOwner();
+                });
+            };
+            _model.StatusChanged += statusHandler;
+            // Covers a session change between the original click and
+            // subscription, without introducing a background request.
+            RequireLiveOwner();
             await dialog.ShowAsync();
-            if (selectedForRoute is not { } appName || _closed || _lifetime.IsCancellationRequested || !_dataLoaded || !_model.LibraryViewUsable || !ReferenceEquals(_model.ActiveConnection, session)) return;
+            lease.Close();
+            if (pendingRead is { } read) await read;
+            if (selectedForRoute is not { } appName || _closed || !_dataLoaded || !_model.LibraryViewUsable ||
+                !lease.CanHandoff(_model.ActiveConnection, _model.NetworkRevision, _model.IsConnected)) return;
             var latest = ObservedRouteDraft.Assess(appName, ProcessNameBox.Text, _model.AppRoutes);
             if (latest != ObservedRouteDraftState.Ready && !(latest == ObservedRouteDraftState.ConfirmReplacement && replacedDraft == ProcessNameBox.Text)) return;
             NavigateTo("2");
@@ -349,7 +486,8 @@ public sealed partial class MainWindow
             // routing page's layout, without stealing focus after a later navigation.
             DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
             {
-                if (_closed || _page != "2" || !_dataLoaded || !_model.LibraryViewUsable || ProcessNameBox.Text != appName) return;
+                if (_closed || _page != "2" || !_dataLoaded || !_model.LibraryViewUsable || ProcessNameBox.Text != appName ||
+                    !ReferenceEquals(_model.ActiveConnection, session) || _model.NetworkRevision != revision || !_model.IsConnected) return;
                 RoutesPanel.UpdateLayout();
                 ProcessNameBox.Focus(FocusState.Keyboard);
             });
@@ -357,7 +495,17 @@ public sealed partial class MainWindow
         }
         catch (Exception error) when (error is System.Runtime.InteropServices.COMException or InvalidOperationException)
         { if (!_closed) MessageText.Text = L.T("请先关闭当前面板，再查看连接"); }
-        finally { life.Cancel(); _connectionsOpen = false; }
+        finally
+        {
+            if (statusHandler is not null) _model.StatusChanged -= statusHandler;
+            lease.Close();
+            // The controller/broker read already has its own bounded
+            // deadline. Drain it before allowing a fresh inspector owner.
+            try { if (pendingRead is { } read) await read; }
+            catch (Exception error) when (error is OperationCanceledException or IOException or InvalidOperationException or HttpRequestException or System.Runtime.InteropServices.COMException)
+            { System.Diagnostics.Debug.WriteLine("Inspector read retired: " + error.GetType().Name); }
+            finally { _connectionsOpen = false; }
+        }
 
     }
 

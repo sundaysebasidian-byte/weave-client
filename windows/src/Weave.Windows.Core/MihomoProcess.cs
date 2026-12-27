@@ -66,6 +66,9 @@ public sealed class MihomoProcess : IAsyncDisposable
         }
     }
 
+    internal Task<string?> ReadDefaultAutomaticMemberAsync(CancellationToken token) =>
+        ReadyController().ReadDefaultAutomaticMemberAsync(token);
+
     public Task<int?> ProbeNodeAsync(string name, CancellationToken token) =>
         ReadyController().ProbeNodeAsync(name, token);
 

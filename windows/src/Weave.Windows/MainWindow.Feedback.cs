@@ -68,17 +68,17 @@ public sealed partial class MainWindow
 
     private void CopyText(string text, string confirmation)
     {
-        try
+        if (_closed) return;
+        bool copied = PrivateClipboardWrite.TryWrite(() =>
         {
             var package = new DataPackage();
             package.SetText(text);
-            Clipboard.SetContentWithOptions(package, new ClipboardContentOptions { IsAllowedInHistory = false, IsRoamable = false });
-            Toast(confirmation, MessageKind.Success);
-        }
-        catch (Exception error) when (error is System.Runtime.InteropServices.COMException or InvalidOperationException or UnauthorizedAccessException)
-        {
-            Toast(L.T("无法写入剪贴板，请重试"), MessageKind.Error);
-        }
+            return Clipboard.SetContentWithOptions(package,
+                new ClipboardContentOptions { IsAllowedInHistory = false, IsRoamable = false });
+        });
+        if (!_closed)
+            Toast(copied ? confirmation : L.T("无法写入剪贴板，请重试"),
+                copied ? MessageKind.Success : MessageKind.Error);
     }
 
     // ---------------------------------------------------------------- drag and drop, paste
@@ -249,19 +249,16 @@ public sealed partial class MainWindow
             await ImportClipboardTextWithDetailsAsync(string.Empty, text!.Trim(), token, updateGlobalDetails: true);
             return;
         }
-        var record = await ImportAndSelectNewAsync(() => kind switch
+        // The same receipt and replacement review govern explicit form,
+        // pasted URLs and single-file drop. Preserve any unsent form draft.
+        await ImportAndSelectNewAsync(() => kind switch
         {
-            ImportIngressKind.SubscriptionFile => _model.ImportFileAsync(string.Empty, path!, token),
-            ImportIngressKind.RemoteSubscription => _model.ImportUrlAsync(string.Empty, text!.Trim(), token),
+            ImportIngressKind.SubscriptionFile => _model.ImportFileWithReceiptAsync(string.Empty, path!, token,
+                (before, after) => ConfirmSubscriptionReplacementAsync(before, after, token)),
+            ImportIngressKind.RemoteSubscription => _model.ImportUrlWithReceiptAsync(string.Empty, text!.Trim(), token,
+                (before, after) => ConfirmSubscriptionReplacementAsync(before, after, token)),
             _ => throw new InvalidOperationException(L.T("无法识别导入内容"))
-        });
-        if (_closed) return;
-        if (SubscriptionComboBox.SelectedItem is SubscriptionRecord picked)
-            SyncVisibleLibraryExit(picked, replace: true);
-        // Leave any unsent form draft intact, as in the original global import.
-        RefreshHealthRings();
-        RefreshQuickNodes();
-        Toast(L.F($"已导入 {record.Name}，发现 {record.Nodes.Count} 个节点"), MessageKind.Success);
+        }, updateGlobalDetails: true);
     }
 
 }

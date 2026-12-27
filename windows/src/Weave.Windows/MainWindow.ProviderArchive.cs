@@ -59,7 +59,9 @@ public sealed partial class MainWindow
         ScheduleFailedRefreshSurface();
         LibraryReopenBar.Message = L.T(ArchiveLibraryPublication.ReopenMessage);
         LibraryReopenBar.IsOpen = true;
-        ApplyBar.IsOpen = false;
+        // Canceling an already-owned reconnect stop remains safe even under
+        // a library write hold: it prevents rather than starts a connection.
+        if (_reconnectStopCancellation is null) ApplyBar.IsOpen = false;
         ImportPanel.IsEnabled = RoutesPanel.IsEnabled = SubscriptionsPanel.IsEnabled = NodesPanel.IsEnabled = false;
         ChooseExecutableButton.IsEnabled = RouteSaveButton.IsEnabled = false;
         ReceiveButton.IsEnabled = ConfirmTransferButton.IsEnabled = ShareStartButton.IsEnabled = DomainRulesBox.IsEnabled = DomainRuleSaveButton.IsEnabled = false;

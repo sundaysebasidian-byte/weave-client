@@ -9,9 +9,14 @@ internal sealed class RemoteProfileFetch
     // Exactly one arm is set. Parsed candidate does NOT mean Updated/Unchanged.
     internal SubscriptionRecord? Candidate { get; }
     internal ProfileRefreshResult? OutcomeWithoutReview { get; }
+    internal SubscriptionHttpFailure? HttpFailure { get; }
 
     private RemoteProfileFetch(SubscriptionRecord candidate) => Candidate = candidate;
-    private RemoteProfileFetch(ProfileRefreshResult outcome) => OutcomeWithoutReview = outcome;
+    private RemoteProfileFetch(ProfileRefreshResult outcome, SubscriptionHttpFailure? httpFailure = null)
+    {
+        OutcomeWithoutReview = outcome;
+        HttpFailure = httpFailure;
+    }
 
     internal static async Task<RemoteProfileFetch> FetchAsync(
         SubscriptionImporter importer, SubscriptionRecord submitted, CancellationToken token)
@@ -33,6 +38,11 @@ internal sealed class RemoteProfileFetch
             token.ThrowIfCancellationRequested();
             return new(ProfileRefreshResult.TimedOut);
         }
+        catch (SubscriptionHttpFailureException error)
+        {
+            token.ThrowIfCancellationRequested();
+            return new(ProfileRefreshResult.RemoteHttpFailure, error.Failure);
+        }
         catch (HttpRequestException)
         {
             token.ThrowIfCancellationRequested();
@@ -46,5 +56,19 @@ internal sealed class RemoteProfileFetch
 
         token.ThrowIfCancellationRequested();
         return new(candidate);
+    }
+}
+
+
+// The existing success/subject deconstruction is retained. The safe HTTP
+// receipt follows the exact acknowledged per-row fetch outcome to presentation;
+// never attach it from an unexpected edit/publication exception.
+internal readonly record struct ProfileRefreshReceipt(ProfileRefreshResult Outcome, SubscriptionRecord Subject,
+    SubscriptionHttpFailure? HttpFailure = null, ArchivePresentation Presentation = ArchivePresentation.Published)
+{
+    internal void Deconstruct(out ProfileRefreshResult outcome, out SubscriptionRecord subject)
+    {
+        outcome = Outcome;
+        subject = Subject;
     }
 }

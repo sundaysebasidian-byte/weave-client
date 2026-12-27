@@ -10,9 +10,11 @@ public sealed partial class MihomoController : IDisposable
 {
     private readonly HttpClient _client;
     private readonly IReadOnlySet<string> _proxyTrafficLeaves;
+    private readonly DefaultAutomaticExit? _defaultAutomaticExit;
     public MihomoController(RuntimeBundle bundle, HttpMessageHandler? handler = null)
     {
         _proxyTrafficLeaves = bundle.ProxyTrafficLeaves;
+        _defaultAutomaticExit = bundle.DefaultAutomaticExit;
         _client = new HttpClient(handler ?? new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false })
         {
             BaseAddress = new Uri($"http://127.0.0.1:{bundle.ControllerPort}/"),
@@ -65,6 +67,44 @@ public sealed partial class MihomoController : IDisposable
             }
         }
         return effective;
+    }
+
+    // Explicit local snapshot, never a /delay test, health check or PUT.
+    // Both group reads share one bounded deadline and use the owned loopback
+    // client. Query only two groups, not every leaf and its delay history.
+    internal async Task<string?> ReadDefaultAutomaticMemberAsync(CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (_defaultAutomaticExit is not { } expected) return null;
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(3));
+        try
+        {
+            using var selector = await ReadGroupAsync("DEFAULT").ConfigureAwait(false);
+            if (selector is null || !expected.MatchesDefault(selector.RootElement)) return null;
+            deadline.Token.ThrowIfCancellationRequested();
+            using var members = await ReadGroupAsync(expected.Group).ConfigureAwait(false);
+            deadline.Token.ThrowIfCancellationRequested();
+            var result = members is null ? null : expected.ReadMember(members.RootElement);
+            deadline.Token.ThrowIfCancellationRequested();
+            return result;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException or IOException or ObjectDisposedException or OperationCanceledException)
+        {
+            token.ThrowIfCancellationRequested();
+            return null;
+        }
+
+        async Task<JsonDocument?> ReadGroupAsync(string group)
+        {
+            using var response = await _client.GetAsync("proxies/" + Uri.EscapeDataString(group),
+                HttpCompletionOption.ResponseHeadersRead, deadline.Token).ConfigureAwait(false);
+            if (response.StatusCode != HttpStatusCode.OK) return null;
+            const int maxBytes = 4 * 1024 * 1024; // oversized data is unknown, never truncated
+            await response.Content.LoadIntoBufferAsync(maxBytes, deadline.Token).ConfigureAwait(false);
+            return JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(deadline.Token).ConfigureAwait(false),
+                new JsonDocumentOptions { AllowDuplicateProperties = false, MaxDepth = 24 });
+        }
     }
 
     public async Task DisableTunAsync(CancellationToken cancellationToken)

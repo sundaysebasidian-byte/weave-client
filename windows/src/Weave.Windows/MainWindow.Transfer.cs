@@ -15,7 +15,7 @@ public sealed partial class MainWindow
     private readonly LanReceivePreviewState _receiveDraft = new();
     private (object Owner, CancellationTokenSource Cancellation)? _receiveOperation;
     private bool _settingReceiveFields, _receiveDiscardNotice;
-    private bool _cameraScanning;
+    private readonly CameraScanSlot _cameraScan = new();
     private bool _requireLanAddressChoice, _updatingLanAddresses, _lanAddressReadFailed;
     private sealed class StaleLanShareAddressException : InvalidOperationException { }
     private int _shareCount;
@@ -608,48 +608,222 @@ public sealed partial class MainWindow
         else throw new InvalidDataException(L.T("二维码不是 HTTPS 订阅或 Weave 加密互传链接"));
     }
 
+    private static bool IsCameraFailure(Exception error) =>
+        error is UnauthorizedAccessException or System.Runtime.InteropServices.COMException or
+            InvalidOperationException or InvalidDataException or IOException or ArgumentException or NotSupportedException or OperationCanceledException;
+
     private async void CameraQr_Click(object sender, RoutedEventArgs e)
     {
-        if (RejectUnavailableLibrary()) return;
-        if (_busy || _cameraScanning) return;
-        _cameraScanning = true;
+        if (_closed || _busy || RejectUnavailableLibrary()) return;
+        if (_cameraScan.CleanupUnconfirmed)
+        {
+            Toast(L.T("摄像头关闭尚未确认，请退出并重新打开 Weave，或改用二维码图片 / 链接。"), MessageKind.Warning);
+            return;
+        }
+        // Reserve synchronously before any native await. Shutdown can join
+        // this exact owner even if camera startup hasn't happened yet.
+        var owner = _cameraScan.TryBegin();
+        if (owner is null) return;
+        bool cleanupConfirmed = false;
+        try { cleanupConfirmed = await RunCameraScanAsync(owner); }
+        catch (Exception error) when (IsCameraFailure(error))
+        { if (!_closed) MessageText.Text = L.T("无法扫描：请检查 Windows 摄像头权限，或改用二维码图片 / 链接。"); }
+        finally
+        {
+            if (!owner.IsFinished)
+            {
+                owner.Cancel();
+                owner.CompleteAfterCleanup(false, false);
+            }
+            _cameraScan.End(owner, cleanupConfirmed);
+        }
+    }
+
+    private async Task<bool> RunCameraScanAsync(CameraScanLease owner)
+    {
+        var windowLife = _lifetime.Token;
+        using var captureLife = CancellationTokenSource.CreateLinkedTokenSource(windowLife);
+        var captureToken = captureLife.Token;
         var preview = new Image { Width = 480, Height = 360 };
         var panel = new StackPanel { Spacing = 12 };
         panel.Children.Add(preview);
         panel.Children.Add(new TextBlock { Text = L.T("对准订阅或 Weave 互传二维码。图像只在本机识别，不保存、不上传。"), TextWrapping = TextWrapping.Wrap });
-        var dialog = new ContentDialog { Title = L.T("扫描二维码"), Content = panel, CloseButtonText = L.T("完成"), XamlRoot = RootGrid.XamlRoot, RequestedTheme = RootGrid.ActualTheme };
-        string? scanned = null;
-        var renderPending = 0;
-        var active = true;
+        var dialog = new ContentDialog { Title = L.T("扫描二维码"), Content = panel, CloseButtonText = L.T("取消"), XamlRoot = RootGrid.XamlRoot, RequestedTheme = RootGrid.ActualTheme };
+        var opened = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task<ContentDialogResult>? display = null;
+        Task renderTask = Task.CompletedTask;
+        int renderPending = 0;
+        bool dialogOpened = false, displayClosed = false, cleanupConfirmed = true, scanFailed = false;
         Microsoft.UI.Xaml.Media.Imaging.WriteableBitmap? previewBitmap = null;
-        await using var scanner = new CameraQrScanner();
-        scanner.Preview += (pixels, width, height) =>
+        CameraQrScanner? scanner = null;
+
+        void CancelCapture()
         {
-            if (!active || Interlocked.Exchange(ref renderPending, 1) != 0) return;
-            if (!DispatcherQueue.TryEnqueue(async () =>
-            {
-                try
-                {
-                    if (!active) return;
-                    if (previewBitmap is null || previewBitmap.PixelWidth != width || previewBitmap.PixelHeight != height)
-                        previewBitmap = new Microsoft.UI.Xaml.Media.Imaging.WriteableBitmap(width, height);
-                    using var stream = previewBitmap.PixelBuffer.AsStream();
-                    await stream.WriteAsync(pixels);
-                    previewBitmap.Invalidate(); preview.Source = previewBitmap;
-                }
-                catch (Exception error) when (error is System.Runtime.InteropServices.COMException or ObjectDisposedException) { }
-                finally { Volatile.Write(ref renderPending, 0); }
-            })) Volatile.Write(ref renderPending, 0);
+            try { captureLife.Cancel(); }
+            catch (AggregateException error)
+            { System.Diagnostics.Debug.WriteLine("Camera cancellation callback failed: " + error.GetType().Name); }
+        }
+
+        void HidePendingDialog()
+        {
+            if (!dialogOpened || display is not { IsCompleted: false }) return;
+            try { dialog.Hide(); }
+            catch (Exception error) when (IsCameraFailure(error))
+            { System.Diagnostics.Debug.WriteLine("Camera dialog close unavailable: " + error.GetType().Name); }
+        }
+
+        dialog.Opened += (_, _) =>
+        {
+            dialogOpened = true;
+            bool canOpen = !windowLife.IsCancellationRequested && owner.TryOpen();
+            opened.TrySetResult(canOpen);
+            if (!canOpen) HidePendingDialog();
         };
-        scanner.Found += value => DispatcherQueue.TryEnqueue(() => { if (active) { scanned = value; dialog.Hide(); } });
+        dialog.Closing += (_, _) =>
+        {
+            owner.Closing();
+            CancelCapture();
+        };
+        using var closeOnShutdown = windowLife.Register(() =>
+        {
+            // The logical result is retired before any queued UI work;
+            // WinUI access itself remains on the modal dispatcher.
+            owner.Cancel();
+            DispatcherQueue.TryEnqueue(HidePendingDialog);
+        });
+
+        async Task RenderPreviewAsync(byte[] pixels, int width, int height)
+        {
+            try
+            {
+                if (_closed || !owner.CanCapture || captureToken.IsCancellationRequested) return;
+                if (previewBitmap is null || previewBitmap.PixelWidth != width || previewBitmap.PixelHeight != height)
+                    previewBitmap = new Microsoft.UI.Xaml.Media.Imaging.WriteableBitmap(width, height);
+                var target = previewBitmap;
+                using var stream = target.PixelBuffer.AsStream();
+                await stream.WriteAsync(pixels, captureToken);
+                // A queued frame or in-progress write can outlive dismissal.
+                if (_closed || !owner.CanCapture || captureToken.IsCancellationRequested || !ReferenceEquals(target, previewBitmap)) return;
+                target.Invalidate();
+                preview.Source = target;
+            }
+            catch (Exception error) when (IsCameraFailure(error)) { }
+            finally { Volatile.Write(ref renderPending, 0); }
+        }
+        void PreviewFrame(byte[] pixels, int width, int height)
+        {
+            if (!owner.CanCapture || Interlocked.Exchange(ref renderPending, 1) != 0) return;
+            if (!DispatcherQueue.TryEnqueue(() =>
+            {
+                if (_closed || !owner.CanCapture || captureToken.IsCancellationRequested)
+                { Volatile.Write(ref renderPending, 0); return; }
+                renderTask = RenderPreviewAsync(pixels, width, height);
+            })) Volatile.Write(ref renderPending, 0);
+        }
+        void FoundValue(string value)
+        {
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                if (_closed || windowLife.IsCancellationRequested || !owner.TryAccept(value)) return;
+                // Only an actually opened owner can accept. Hide directly
+                // on its dispatcher; a user Closing event that ran first
+                // permanently canceled this callback's ownership.
+                try { dialog.Hide(); }
+                catch (Exception error) when (IsCameraFailure(error))
+                {
+                    owner.Cancel();
+                    CancelCapture();
+                    scanFailed = true;
+                }
+            });
+        }
+
         try
         {
-            await scanner.StartAsync();
-            if (scanned is null) await dialog.ShowAsync();
-            if (scanned is not null) AcceptQr(scanned);
+            windowLife.ThrowIfCancellationRequested();
+            display = dialog.ShowAsync().AsTask();
+            var first = await Task.WhenAny(opened.Task, display).WaitAsync(windowLife);
+            if (ReferenceEquals(first, opened.Task) && await opened.Task && !display.IsCompleted && owner.CanCapture)
+            {
+                // No camera request before the actual visible scan sheet.
+                scanner = new CameraQrScanner();
+                scanner.Preview += PreviewFrame;
+                scanner.Found += FoundValue;
+                try { await scanner.StartAsync(captureToken); }
+                catch (OperationCanceledException) when (captureToken.IsCancellationRequested)
+                {
+                    // A valid first frame can close the sheet during native
+                    // startup too; actual Closing arbitration decides.
+                    if (windowLife.IsCancellationRequested) owner.Cancel();
+                }
+            }
+            await display.WaitAsync(windowLife);
+            displayClosed = true;
         }
-        catch (Exception error) when (error is UnauthorizedAccessException or System.Runtime.InteropServices.COMException or InvalidOperationException or InvalidDataException)
-        { MessageText.Text = L.T("无法扫描：请检查 Windows 摄像头权限，或改用二维码图片 / 链接。"); }
-        finally { active = false; preview.Source = null; _cameraScanning = false; }
+        catch (OperationCanceledException) when (windowLife.IsCancellationRequested)
+        { owner.Cancel(); }
+        catch (Exception error) when (IsCameraFailure(error))
+        {
+            owner.Cancel();
+            scanFailed = true;
+        }
+        finally
+        {
+            if (!displayClosed || _closed || windowLife.IsCancellationRequested) owner.Cancel();
+            CancelCapture();
+            // A native startup error must also close the scan modal; no
+            // pending display task owns a QR after this cancellation.
+            HidePendingDialog();
+            if (scanner is not null)
+            {
+                scanner.Preview -= PreviewFrame;
+                scanner.Found -= FoundValue;
+                try { await scanner.DisposeAsync(); }
+                catch (Exception error) when (IsCameraFailure(error))
+                {
+                    // Stop/disposal was attempted for every owned resource,
+                    // but release is unconfirmed. Never open another camera
+                    // in this process or accept this provisional result.
+                    cleanupConfirmed = false;
+                    owner.Cancel();
+                }
+            }
+            // A frame write that had already started must settle before the
+            // bitmap is released. Queued, not-started callbacks see retired
+            // ownership and cannot create a new render task.
+            await renderTask;
+            try { preview.Source = null; }
+            catch (Exception error) when (IsCameraFailure(error)) { }
+            previewBitmap = null;
+            // Only now may a lingering failed/canceled modal wait for its
+            // UI close. No owned camera or in-flight frame remains active.
+            if (display is { IsCompleted: false } unfinished && !windowLife.IsCancellationRequested)
+            {
+                try { await unfinished.WaitAsync(windowLife); }
+                catch (Exception error) when (IsCameraFailure(error)) { owner.Cancel(); }
+            }
+        }
+
+        var scanned = owner.CompleteAfterCleanup(cleanupConfirmed && displayClosed,
+            !_closed && !windowLife.IsCancellationRequested && _cameraScan.IsOwner(owner) && _dataLoaded && _model.LibraryViewUsable);
+        try
+        {
+            if (!_closed)
+            {
+                if (!cleanupConfirmed)
+                    Toast(L.T("摄像头关闭尚未确认，请退出并重新打开 Weave，或改用二维码图片 / 链接。"), MessageKind.Warning);
+                else if (scanFailed)
+                    MessageText.Text = L.T("无法扫描：请检查 Windows 摄像头权限，或改用二维码图片 / 链接。");
+                else if (scanned is not null)
+                {
+                    try { AcceptQr(scanned); }
+                    catch (Exception error) when (IsCameraFailure(error))
+                    { MessageText.Text = L.T("无法扫描：请检查 Windows 摄像头权限，或改用二维码图片 / 链接。"); }
+                }
+            }
+        }
+        catch (Exception error) when (IsCameraFailure(error))
+        { System.Diagnostics.Debug.WriteLine("Camera completion UI unavailable: " + error.GetType().Name); }
+        return cleanupConfirmed;
     }
 }

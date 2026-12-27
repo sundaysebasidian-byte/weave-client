@@ -131,9 +131,9 @@ public sealed partial class MainWindow : Window
         _tray = new TrayIcon(WindowNative.GetWindowHandle(this),
             CurrentTrayState,
             () => DispatcherQueue.TryEnqueue(ShowFromTray),
-            () => DispatcherQueue.TryEnqueue(TrayToggleConnection),
+            state => DispatcherQueue.TryEnqueue(() => TrayToggleConnection(state)),
             () => DispatcherQueue.TryEnqueue(async () => await ShutdownAsync(closeWindow: true)),
-            () => DispatcherQueue.TryEnqueue(ScheduleNetworkCheck),
+            QueueNetworkCheck,
             message => DispatcherQueue.TryEnqueue(() => { ShowFromTray(); Toast(message, MessageKind.Warning); }));
         System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged += NetworkAddressChanged;
         AppWindow.Closing += async (_, args) =>
@@ -228,6 +228,7 @@ public sealed partial class MainWindow : Window
     private void SubscriptionComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (!_initialized || _replacingChoices is not null) return;
+        RetireNodeContextMenu();
         ClearQualityReport();
         NodeComboBox.ItemsSource = (SubscriptionComboBox.SelectedItem as SubscriptionRecord)?.Nodes;
         NodeComboBox.SelectedItem = null;
@@ -239,7 +240,18 @@ public sealed partial class MainWindow : Window
         MarkSettingsDirty();
         // Keep the library highlight in step when the subscription is picked on the connect page.
         if (SubscriptionComboBox.SelectedItem is SubscriptionRecord picked)
-            SyncVisibleLibraryExit(picked);
+        {
+            if (_activatingLibraryExit)
+            {
+                if (!ReferenceEquals(_shownProfile, picked)) ShowNodes(picked);
+            }
+            else SyncVisibleLibraryExit(picked);
+        }
+        else
+        {
+            if (_shownProfile is not null) ShowNodes(null);
+            UpdateSubscriptionSearchLabels();
+        }
     }
 
     [System.Runtime.InteropServices.DllImport("user32.dll")]
@@ -247,12 +259,10 @@ public sealed partial class MainWindow : Window
 
     private void SubscriptionListView_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (!_initialized || _applyingSubscriptionSearch || _replacingChoices is not null) return;
-        if (e.AddedItems.FirstOrDefault() is SubscriptionRecord selected)
-        {
-            SubscriptionComboBox.SelectedItem = selected;
-            ShowNodes(selected);
-        }
+        if (!_initialized || _applyingSubscriptionSearch || _syncingLibraryActions || _replacingChoices is not null) return;
+        // Native selection (including right-click and range changes) is just
+        // the management batch. Item activation owns any configured exit edit.
+        UpdateSubscriptionSearchLabels();
     }
 
     private void RouteSubscriptionComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -338,11 +348,9 @@ public sealed partial class MainWindow : Window
         if (RejectUnavailableLibrary()) return;
         await RunCancellableAsync(async token =>
         {
-            var record = await ImportAndSelectNewAsync(() => _model.ImportUrlAsync(
-                SubscriptionNameBox.Text,
-                SubscriptionUrlBox.Text,
-                token));
-            MessageText.Text = L.F($"已导入 {record.Name}，发现 {record.Nodes.Count} 个节点");
+            await ImportAndSelectNewAsync(() => _model.ImportUrlWithReceiptAsync(
+                SubscriptionNameBox.Text, SubscriptionUrlBox.Text, token,
+                (before, after) => ConfirmSubscriptionReplacementAsync(before, after, token)));
         });
     }
 
@@ -362,13 +370,14 @@ public sealed partial class MainWindow : Window
                 await PreviewProviderArchiveAsync(path, token);
                 return;
             }
-            var record = await ImportAndSelectNewAsync(() => _model.ImportFileAsync(SubscriptionNameBox.Text, path, token));
-            MessageText.Text = L.F($"已导入 {record.Name}，发现 {record.Nodes.Count} 个节点");
+            await ImportAndSelectNewAsync(() => _model.ImportFileWithReceiptAsync(SubscriptionNameBox.Text, path, token,
+                (before, after) => ConfirmSubscriptionReplacementAsync(before, after, token)));
         });
     }
 
     private async void ConnectButton_Click(object sender, RoutedEventArgs e)
     {
+        if (_closed || _shuttingDown || TryCancelReconnectStop()) return;
         if (_connectCancellation is not null) { _connectCancellation.Cancel(); return; }
         if (_busy) return;
         if (_model.IsConnected)
@@ -406,6 +415,11 @@ public sealed partial class MainWindow : Window
             _messageKind = MessageKind.Warning;
             MessageText.Text = L.T("操作已取消或超时。连接超时请检查核心服务及防火墙；订阅超时请检查当前网络。");
         }
+        catch (SubscriptionHttpFailureException error)
+        {
+            _messageKind = MessageKind.Warning;
+            MessageText.Text = error.Failure.Describe(L.Language);
+        }
         catch (HttpRequestException)
         {
             _messageKind = MessageKind.Error;
@@ -442,12 +456,13 @@ public sealed partial class MainWindow : Window
     private void UpdateStatus()
     {
         _routeLabels?.RefreshTrust();
+        UpdateAutomaticMemberPanel();
         if (!ReferenceEquals(_observedBundle, _model.ActiveConnection) || _observedRevision != _model.NetworkRevision ||
             _observedConnected != _model.IsConnected)
         {
             ClearQualityReport();
             CancelActiveProbe();
-            _activePrivacyDialog?.Hide();
+            RetirePrivacyIfChanged();
             if (DiagnosticResults.ItemsSource is not null) _diagnosticsHistorical = true;
             if (SubscriptionNodesList.ItemsSource is NodeRow[] rows && rows.Any(row => row.Tested))
             {
@@ -458,18 +473,24 @@ public sealed partial class MainWindow : Window
             _observedRevision = _model.NetworkRevision;
             _observedConnected = _model.IsConnected;
         }
+        RetireQualityReportIfChanged(); // also retires an unavailable library, even without a new network revision
+        RetireProxySnapshotIfChanged();
+        RetireNodeContextIfChanged();
         DiagnosticEvidenceText.Text = _diagnosticsHistorical ? L.T("历史结果：网络或节点已变化，请重新检测") :
             _diagnosticRunState == DiagnosticRunState.Incomplete ? L.T("检测未完成") :
             _diagnosticsMeasuredAt is { } measured ? L.T("检测时间") + " · " + measured.ToString("g", L.Language == "en" ? System.Globalization.CultureInfo.GetCultureInfo("en-US") : System.Globalization.CultureInfo.GetCultureInfo("zh-CN")) : "";
         var connecting = _connectCancellation is not null;
-        ConnectButton.Content = connecting ? L.T("取消连接") : _model.IsConnected ? L.T("断开连接") : L.T("连接");
+        ConnectButton.Content = ReconnectStopAction ??
+            (connecting ? L.T("取消连接") : _model.IsConnected ? L.T("断开连接") : L.T("连接"));
+        if (_reconnectStopCancellation is { } stop) ConnectButton.IsEnabled = !stop.IsCancellationRequested;
         if (!_model.IsConnected) _settingsDirty = false;
         UpdateDashboard();
         UpdateApplyBar();
+        RefreshDomainDraftSurface();
         UpdateSampling();
         UpdateReceiveActions();
         UpdateLibraryViewHold();
-        _tray?.SetTip("Weave · " + _model.Status);
+        _tray?.SetTip("Weave · " + (ReconnectStopStatus ?? _model.Status));
     }
 
     // Changes made while connected take effect on the next connection; offer to apply them in one click.
@@ -479,16 +500,39 @@ public sealed partial class MainWindow : Window
         _settingsDirty = true;
         UpdateApplyBar();
     }
-    private void UpdateApplyBar() => ApplyBar.IsOpen = _settingsDirty && _model.IsConnected && _model.LibraryViewUsable;
-    private void Setting_Changed(object sender, RoutedEventArgs e) => MarkSettingsDirty();
+    private void UpdateApplyBar()
+    {
+        if (_reconnectStopCancellation is { } stop)
+        {
+            ApplyBar.Message = L.T(stop.IsCancellationRequested
+                ? "已取消重新连接。正在安全完成停止，不会自动启动新的连接。"
+                : "正在安全停止旧连接。现在可以取消后续启动，但不会中断停止。");
+            ApplyReconnectButton.Content = ReconnectStopAction;
+            ApplyReconnectButton.IsEnabled = !stop.IsCancellationRequested;
+            ApplyBar.IsOpen = true;
+            return;
+        }
+        ApplyBar.Message = L.T("设置修改后重新连接生效。");
+        ApplyReconnectButton.Content = L.T("重新连接并应用");
+        ApplyReconnectButton.IsEnabled = true;
+        ApplyBar.IsOpen = _settingsDirty && _model.IsConnected && _model.LibraryViewUsable;
+    }
+    private void Setting_Changed(object sender, RoutedEventArgs e)
+    {
+        MarkSettingsDirty();
+        if (ReferenceEquals(sender, TunToggle)) UpdateDashboard();
+    }
     private void CustomDnsBox_TextChanged(object sender, TextChangedEventArgs e) => MarkSettingsDirty();
 
     private void AutomaticNode_Click(object sender, RoutedEventArgs e)
     {
+        if (!CanChooseExit || SubscriptionComboBox.SelectedItem is not SubscriptionRecord profile ||
+            !NodeExitTarget.IsCurrentProfile(profile, _model.Subscriptions)) return;
         _missingFixedNodeId = null;
         NodeComboBox.SelectedItem = null;
         NodeComboBox.PlaceholderText = L.T("自动选择 · 最低延迟");
         SyncQuickSelection();
+        SyncVisibleNodeExit();
         UpdateDashboard();
         MarkSettingsDirty();
     }
@@ -511,6 +555,7 @@ public sealed partial class MainWindow : Window
     }
     private void EscapeAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
     {
+        if (TryCancelReconnectStop()) { args.Handled = true; return; }
         if (_connectCancellation is { } connection) connection.Cancel();
         else if (_operationCancellation is { } operation) operation.Cancel();
         else if (_diagnosticsCancellation is not null || _nodeProbeCancellation is not null) CancelActiveProbe();
@@ -582,7 +627,7 @@ public sealed partial class MainWindow : Window
             {
                 _traffic.Clear();
                 _sessionTraffic.ObserveSample(endpoint, new(false, 0, 0));
-                UpdateTrafficTexts();
+                PaintTrafficSample();
                 _messageKind = MessageKind.Error;
                 MessageText.Text = error.Message;
             }
@@ -600,7 +645,15 @@ public sealed partial class MainWindow : Window
 
     // --- Tray: menu state is read when the menu opens, so it always matches the window. ---
 
-    private TrayState CurrentTrayState() => new(_model.IsConnected, _connectCancellation is not null, !_dataLoaded || (!_model.LibraryViewUsable && !_model.IsConnected && _connectCancellation is null) || (_busy && _connectCancellation is null));
+    private TrayState CurrentTrayState()
+    {
+        var stop = _reconnectStopCancellation;
+        var cancellable = _connectCancellation is not null || stop is not null;
+        return new(_model.IsConnected, _connectCancellation is not null,
+            _closed || _shuttingDown || !_dataLoaded || stop?.IsCancellationRequested == true ||
+            (!_model.LibraryViewUsable && !_model.IsConnected && !cancellable) || (_busy && !cancellable),
+            stop, stop?.IsCancellationRequested == true);
+    }
 
     private void ShowFromTray()
     {
@@ -610,9 +663,19 @@ public sealed partial class MainWindow : Window
         UpdateSampling();
     }
 
-    private void TrayToggleConnection()
+    private void TrayToggleConnection(TrayState expected)
     {
-        if (_closed) return;
+        // The native menu may outlive the stop phase; a queued old Cancel
+        // must never become a fresh Connect or target a different stop owner.
+        if (_closed || _shuttingDown || expected.Busy) return;
+        if (expected.ReconnectStopOwner is { } owner)
+        {
+            // IsConnected may already be false while the same stop still
+            // owns cleanup. The exact cancellation intent remains valid.
+            if (ReferenceEquals(owner, _reconnectStopCancellation)) TryCancelReconnectStop();
+            return;
+        }
+        if (_reconnectStopCancellation is not null || expected != CurrentTrayState()) return;
         // Without a usable selection the connect attempt could only fail with a message nobody would see: show the window instead.
         if (!_model.IsConnected && _connectCancellation is null && RoutingSelector.SelectedIndex != 2 && SubscriptionComboBox.SelectedItem is null)
         {
@@ -670,13 +733,14 @@ public sealed partial class MainWindow : Window
                     // must not become a new remote failure or keep an old result.
                     RetireRefreshPresentation(record);
                     token.ThrowIfCancellationRequested();
-                    var (outcome, subject) = await UpdateSubscriptionWithReviewAsync(
+                    var receipt = await UpdateSubscriptionWithReviewAsync(
                         record, record.Name, record.Source, token, refreshOnly: true);
+                    var (outcome, subject) = receipt;
                     // Remember a model-acknowledged save BEFORE checking caller
                     // cancellation. Do not invent an outcome for an unknown attempt.
                     if (outcome == ProfileRefreshResult.Updated) updated++;
                     token.ThrowIfCancellationRequested();
-                    ReportRefreshPresentation(subject, outcome);
+                    ReportRefreshPresentation(subject, outcome, receipt.HttpFailure);
                     _failedRetries.RecordReported(record, subject, outcome);
                     switch (outcome)
                     {
@@ -755,11 +819,6 @@ public sealed partial class MainWindow : Window
             });
     }
 
-    private void NodeList_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (SubscriptionNodesList.SelectedItem is NodeRow row) NodeComboBox.SelectedItem = row.Node;
-    }
-
     private async void RunDiagnostics_Click(object sender, RoutedEventArgs e)
     {
         if (_nodeProbeCancellation is not null || _diagnosticsCancellation is not null) return;
@@ -822,6 +881,8 @@ public sealed partial class MainWindow : Window
         var idle = _diagnosticsCancellation is null && _nodeProbeCancellation is null;
         RunDiagnosticsButton.IsEnabled = idle;
         TestNodesButton.IsEnabled = idle;
+        QuickTestButton.IsEnabled = idle && _model.LibraryViewUsable;
+        UpdateFilteredProbeButton();
         StopDiagnosticsButton.IsEnabled = _diagnosticsCancellation is { IsCancellationRequested: false };
         StopNodeTestButton.IsEnabled = _nodeProbeCancellation is { IsCancellationRequested: false };
     }
@@ -933,7 +994,11 @@ public sealed partial class MainWindow : Window
         _shuttingDown = true;
         Knot.StopRenderingForShutdown();
         TrySavePreferences();
+        RetireQualityReport();
+        RetireNodeContextMenu();
+        RetireProxySnapshotForShutdown();
         _closed = true;
+        RetirePrivacyForShutdown();
         _routeLabels?.Dispose();
         StopUptimeTimer();
         System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged -= NetworkAddressChanged;
@@ -942,7 +1007,7 @@ public sealed partial class MainWindow : Window
         _minSize?.Dispose();
         _lifetime.Cancel();
         StopSampling();
-        try { await Task.WhenAll(StopShareAsync(), _model.DisposeAsync().AsTask(), _subscriptionExport ?? Task.CompletedTask, _diagnosticSaveTask ?? Task.CompletedTask); }
+        try { await Task.WhenAll(StopShareAsync(), _model.DisposeAsync().AsTask(), _subscriptionExport ?? Task.CompletedTask, _undoCommit ?? Task.CompletedTask, _diagnosticSaveTask ?? Task.CompletedTask, _proxySnapshotProbe ?? Task.CompletedTask, _cameraScan.Drain); }
         catch (Exception) { /* On core cleanup failure the encrypted recovery record remains; canceled exports are also awaited. */ }
         finally
         {
@@ -969,43 +1034,51 @@ public sealed partial class MainWindow : Window
         MarkSettingsDirty();
     }
 
-    private void ValidateRules_Click(object sender, RoutedEventArgs e)
+    private void NetworkAddressChanged(object? sender, EventArgs e) => QueueNetworkCheck();
+
+    private void QueueNetworkCheck()
     {
-        if (RejectUnavailableLibrary()) return;
-        if (!_dataLoaded)
-        {
-            MessageText.Text = L.T("本地规则尚未成功读取。请在分流页重试读取后再保存或连接。");
-            return;
-        }
-        try
-        {
-            var count = _domainDraft.ValidateAndSave(DomainRulesBox.Text, text => TrySavePreferences(text));
-            if (count is null) return;
-            MarkSettingsDirty();
-            MessageText.Text = count == 1 ? L.T("已保存 1 条规则，重新连接后生效") : L.F($"已保存 {count.Value} 条规则，重新连接后生效");
-        }
-        catch (InvalidDataException error) { MessageText.Text = error.Message; }
+        // Capture the volatile endpoint at the raw network/resume event. A
+        // queued dispatcher callback must not acquire a later session.
+        if (_model.ActiveConnection is not { } endpoint) return;
+        try { DispatcherQueue.TryEnqueue(() => ScheduleNetworkCheck(endpoint)); }
+        catch (Exception error) when (error is InvalidOperationException or System.Runtime.InteropServices.COMException)
+        { System.Diagnostics.Debug.WriteLine("Network event dispatcher unavailable: " + error.GetType().Name); }
     }
 
-    private void NetworkAddressChanged(object? sender, EventArgs e)
-        => DispatcherQueue.TryEnqueue(ScheduleNetworkCheck);
-
-    private async void ScheduleNetworkCheck()
+    private async void ScheduleNetworkCheck(ConnectionEndpoint expected)
     {
-        if (_closed || !_model.IsConnected) return;
-        _networkCancellation?.Cancel();
+        if (_closed || _shuttingDown || _model.IsPreviewSession ||
+            !ReferenceEquals(expected, _model.ActiveConnection)) return;
+        var previous = _networkCancellation;
         var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         _networkCancellation = cancellation;
-        _model.InvalidateNetworkEvidence();
+        DiagnosticEvidenceIdentity? lease = null;
+        bool StillCurrent() => !_closed && !_shuttingDown && !cancellation.IsCancellationRequested &&
+            ReferenceEquals(_networkCancellation, cancellation) && lease is not null && _model.IsCurrentNetworkEvidence(lease);
         try
         {
+            previous?.Cancel();
+            lease = _model.InvalidateNetworkEvidence(expected);
+            if (lease is null || !StillCurrent()) return;
             await Task.Delay(2500, cancellation.Token);
-            // Wait for an in-flight import/connect instead of abandoning the recheck.
-            while (_busy) await Task.Delay(500, cancellation.Token);
-            await _model.RecheckAsync(cancellation.Token);
+            // Keep the existing debounce and wait. An owned old event cannot
+            // follow a reconnect or a newer revision into another check.
+            while (_busy && StillCurrent()) await Task.Delay(500, cancellation.Token);
+            if (!StillCurrent()) return;
+            await _model.RecheckAsync(cancellation.Token, lease);
         }
-        catch (OperationCanceledException) { }
-        catch (Exception) { if (!_closed) MessageText.Text = L.T("网络核验失败，可手动重新连接；未改走直连。"); }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
+        catch (Exception error)
+        {
+            System.Diagnostics.Debug.WriteLine("Scheduled network check failed: " + error.GetType().Name);
+            try
+            {
+                if (StillCurrent()) MessageText.Text = L.T("网络核验失败，可手动重新连接；未改走直连。");
+            }
+            catch (Exception viewError)
+            { System.Diagnostics.Debug.WriteLine("Network check feedback unavailable: " + viewError.GetType().Name); }
+        }
         finally
         {
             if (ReferenceEquals(_networkCancellation, cancellation)) _networkCancellation = null;
@@ -1015,10 +1088,13 @@ public sealed partial class MainWindow : Window
 
     private async void RecheckNetwork_Click(object sender, RoutedEventArgs e)
     {
-        if (!_model.IsConnected) { Toast(L.T("请先连接代理"), MessageKind.Warning); return; }
+        if (_closed || _shuttingDown) return;
         await RunCancellableAsync(async token =>
         {
-            await _model.RecheckAsync(token);
+            var lease = _model.CaptureNetworkEvidence();
+            if (lease is null) { Toast(L.T("请先连接代理"), MessageKind.Warning); return; }
+            await _model.RecheckAsync(token, lease);
+            if (_closed || _shuttingDown || token.IsCancellationRequested || !_model.IsCurrentNetworkEvidence(lease)) return;
             var health = _model.Health;
             if (health == ConnectionHealthState.Reachable) Toast(L.T("网络连通性已确认"), MessageKind.Success);
             else if (health is ConnectionHealthState.ProxyUnconfirmed or ConnectionHealthState.TunUnconfirmed)
@@ -1028,7 +1104,7 @@ public sealed partial class MainWindow : Window
 
     private async void ReconnectNetwork_Click(object sender, RoutedEventArgs e)
     {
-        if (_closed || _busy) return;
+        if (_closed || _shuttingDown || TryCancelReconnectStop() || _busy) return;
         await ConnectTransitionAsync(reconnect: true);
     }
 }

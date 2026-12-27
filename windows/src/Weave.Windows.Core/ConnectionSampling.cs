@@ -62,7 +62,9 @@ public sealed class ConnectionSampling
             new ParallelOptions { MaxDegreeOfParallelism = maxConcurrency, CancellationToken = token },
             async (name, cancellation) =>
             {
+                cancellation.ThrowIfCancellationRequested();
                 var delay = await probe(name, cancellation).ConfigureAwait(false);
+                cancellation.ThrowIfCancellationRequested();
                 results[name] = delay;
                 report?.Invoke(name, delay);
             }).ConfigureAwait(false);

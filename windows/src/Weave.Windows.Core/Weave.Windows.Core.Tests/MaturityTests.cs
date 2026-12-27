@@ -94,8 +94,17 @@ public sealed class MaturityTests
         var first = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var timer = System.Diagnostics.Stopwatch.StartNew();
         var timestamps = new List<TimeSpan>();
-        var sampling = new ConnectionSampling(_ => Task.FromResult(false),
-            _ => throw new InvalidOperationException("Disconnected sessions must not read traffic."));
+        var allowSecondReadiness = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var readinessChecks = 0;
+        var sampling = new ConnectionSampling(async token =>
+        {
+            // A heavily scheduled test continuation may not run before the
+            // second 100ms sample. Keep the original run active until the
+            // overlap assertion has actually been made, without changing its interval.
+            if (Interlocked.Increment(ref readinessChecks) > 1)
+                await allowSecondReadiness.Task.WaitAsync(token);
+            return false;
+        }, _ => throw new InvalidOperationException("Disconnected sessions must not read traffic."));
         sampling.Updated += (_, sample) =>
         {
             Assert.False(sample.Ready);
@@ -104,9 +113,16 @@ public sealed class MaturityTests
             if (timestamps.Count == 2) cancellation.Cancel();
         };
         var running = sampling.RunAsync(cancellation.Token, TimeSpan.FromMilliseconds(100));
-        await first.Task.WaitAsync(cancellation.Token);
-        await Assert.ThrowsAsync<InvalidOperationException>(() => sampling.RunAsync(cancellation.Token));
+        try
+        {
+            await first.Task.WaitAsync(cancellation.Token);
+            Assert.False(running.IsCompleted);
+            Assert.False(cancellation.IsCancellationRequested);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => sampling.RunAsync(cancellation.Token));
+        }
+        finally { allowSecondReadiness.TrySetResult(); }
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => running);
+        Assert.Equal(2, readinessChecks);
         Assert.Equal(2, timestamps.Count);
         Assert.True(timestamps[1] - timestamps[0] >= TimeSpan.FromMilliseconds(90));
     }

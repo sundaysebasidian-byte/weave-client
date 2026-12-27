@@ -1,7 +1,6 @@
 namespace Weave.Windows.Core;
 
 internal readonly record struct ClipboardAddCommit(SubscriptionRecord Record, bool Added);
-internal readonly record struct ClipboardImportReceipt(SubscriptionRecord Record, bool AlreadyPresent, ArchivePresentation Presentation);
 
 // A new unnamed paste has no remote/file identity permitting replacement.
 // Use an opaque ID, never a persisted digest or substring of pasted secrets.

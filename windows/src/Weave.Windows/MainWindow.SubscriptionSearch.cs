@@ -53,24 +53,33 @@ public sealed partial class MainWindow
         LibrarySearchSummary.Text = shown == 0 ? L.T("没有匹配的订阅。") : L.F($"显示 {shown} / {total} 份订阅");
         bool hiddenExit = _subscriptionSearchActive && SubscriptionComboBox.SelectedItem is SubscriptionRecord picked &&
             !SubscriptionListView.Items.Contains(picked);
-        LibrarySearchHiddenExit.Visibility = hiddenExit ? Visibility.Visible : Visibility.Collapsed;
-        LibrarySearchHiddenExit.Text = L.T("当前出口不在搜索结果中；节点列表保持不变。");
+        var actionCount = SubscriptionListView.SelectedItems.Count;
+        bool managementOnly = actionCount > 0 && (actionCount != 1 ||
+            !ReferenceEquals(SubscriptionListView.SelectedItem, SubscriptionComboBox.SelectedItem));
+        LibrarySearchHiddenExit.Visibility = hiddenExit || managementOnly ? Visibility.Visible : Visibility.Collapsed;
+        LibrarySearchHiddenExit.Text = hiddenExit ? L.T("当前出口不在搜索结果中；节点列表保持不变。")
+            : managementOnly ? L.F($"已选 {actionCount} 份用于管理，默认代理出口不变。普通点击或按 Enter 可切换。") : "";
     }
 
     // Explicit selection from the dashboard/import still determines the exit. If the current filter
     // hides it, clear the action selection instead of attempting to select a non-member.
     private void SyncVisibleLibraryExit(SubscriptionRecord picked, bool replace = false)
     {
-        if (!SubscriptionListView.Items.Contains(picked))
+        var previous = _syncingLibraryActions;
+        _syncingLibraryActions = true;
+        try
         {
-            SubscriptionListView.SelectedItems.Clear();
-            ShowNodes(picked);
+            if (!SubscriptionListView.Items.Contains(picked)) SubscriptionListView.SelectedItems.Clear();
+            else if (replace || !SubscriptionListView.SelectedItems.Contains(picked))
+            {
+                if (replace) SubscriptionListView.SelectedItems.Clear();
+                SubscriptionListView.SelectedItem = picked;
+            }
         }
-        else if (replace || !SubscriptionListView.SelectedItems.Contains(picked))
-        {
-            if (replace) SubscriptionListView.SelectedItems.Clear();
-            SubscriptionListView.SelectedItem = picked;
-        }
+        finally { _syncingLibraryActions = previous; }
+        // A profile can already be selected for management. Home activation
+        // still changes the desired exit and its actual node table.
+        if (!ReferenceEquals(_shownProfile, picked)) ShowNodes(picked);
         UpdateSubscriptionSearchLabels();
     }
 }

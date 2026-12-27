@@ -213,34 +213,82 @@ public sealed class SubscriptionVault
         }, token);
     }
 
-    public void ReplaceReviewed(SubscriptionRecord expected, SubscriptionRecord replacement)
+    internal void AddDirectImport(SubscriptionRecord incoming, CancellationToken token)
     {
         lock (_gate)
         {
+            token.ThrowIfCancellationRequested();
             var records = ListUnsafe();
+            token.ThrowIfCancellationRequested();
+            if (DirectProfileImport.Existing(records, incoming) is not null || records.Any(row => row.Id == incoming.Id))
+                throw new InvalidOperationException(L.T(DirectProfileImport.ConflictMessage));
+            records.Add(incoming);
+            token.ThrowIfCancellationRequested();
+            SaveUnsafe(records); // never overwrite or consume an unrelated undo slot
+        }
+    }
+
+    internal void RequireDirectImportCurrent(SubscriptionRecord expected, CancellationToken token)
+    {
+        lock (_gate)
+        {
+            token.ThrowIfCancellationRequested();
+            var records = ListUnsafe();
+            token.ThrowIfCancellationRequested();
+            var current = DirectProfileImport.Existing(records, expected);
+            if (current is null || !SameProfile(current, expected))
+                throw new InvalidOperationException(L.T(DirectProfileImport.ConflictMessage));
+        }
+    }
+
+    public void ReplaceReviewed(SubscriptionRecord expected, SubscriptionRecord replacement) =>
+        ReplaceReviewedCore(expected, replacement, directImport: false, CancellationToken.None);
+
+    internal void ReplaceImportedReviewed(SubscriptionRecord expected, SubscriptionRecord replacement, CancellationToken token) =>
+        ReplaceReviewedCore(expected, replacement, directImport: true, token);
+
+    private void ReplaceReviewedCore(SubscriptionRecord expected, SubscriptionRecord replacement, bool directImport, CancellationToken token)
+    {
+        lock (_gate)
+        {
+            token.ThrowIfCancellationRequested();
+            var records = ListUnsafe();
+            token.ThrowIfCancellationRequested();
             var index = records.FindIndex(record => record.Id == expected.Id);
             if (replacement.Id != expected.Id || index < 0 || !SameProfile(records[index], expected))
                 throw new InvalidOperationException(L.T("订阅在预览期间已变化，请重新读取"));
+            if (directImport && (!DirectProfileImport.SameIdentity(expected, replacement) ||
+                !ReferenceEquals(DirectProfileImport.Existing(records, replacement), records[index])))
+                throw new InvalidOperationException(L.T(DirectProfileImport.ConflictMessage));
             var previousBytes = JsonSerializer.SerializeToUtf8Bytes(records[index], JsonOptions);
             byte[] previous;
             try { previous = _protector.Protect(previousBytes); }
             finally { CryptographicOperations.ZeroMemory(previousBytes); }
-            var digest = Fingerprint(replacement);
-            records[index] = replacement;
-            try { SaveUnsafe(records); }
+            byte[] digest;
+            try
+            {
+                token.ThrowIfCancellationRequested();
+                digest = Fingerprint(replacement);
+                records[index] = replacement;
+                token.ThrowIfCancellationRequested();
+                SaveUnsafe(records);
+            }
             catch { CryptographicOperations.ZeroMemory(previous); throw; }
             if (_undo is { } prior) ForgetUndo(prior.Id);
             _undo = (replacement.Id, previous, digest);
         }
     }
 
-    public SubscriptionRecord UndoReviewed(SubscriptionRecord expected, IReadOnlySet<string>? referencedNodeIds = null)
+    public SubscriptionRecord UndoReviewed(SubscriptionRecord expected, IReadOnlySet<string>? referencedNodeIds = null,
+        CancellationToken token = default)
     {
         lock (_gate)
         {
+            token.ThrowIfCancellationRequested();
             if (_undo is not { } undo || undo.Id != expected.Id)
                 throw new InvalidOperationException(L.T("本次运行没有可撤销的订阅更新"));
             var records = ListUnsafe();
+            token.ThrowIfCancellationRequested();
             var index = records.FindIndex(record => record.Id == expected.Id);
             if (index < 0 || !CryptographicOperations.FixedTimeEquals(Fingerprint(records[index]), undo.CurrentDigest))
             {
@@ -254,13 +302,17 @@ public sealed class SubscriptionVault
             try { previous = JsonSerializer.Deserialize<SubscriptionRecord>(plain, JsonOptions)
                       ?? throw new InvalidDataException(L.T("无法恢复订阅")); }
             finally { CryptographicOperations.ZeroMemory(plain); }
+            token.ThrowIfCancellationRequested();
             if (referencedNodeIds is { Count: > 0 })
             {
                 var restored = previous.Nodes.Select(n => n.Id).ToHashSet(StringComparer.Ordinal);
                 if (records[index].Nodes.Any(n => referencedNodeIds.Contains(n.Id) && !restored.Contains(n.Id)))
-                    throw new InvalidOperationException(L.T("请先调整引用新节点的应用规则或代理链，再撤销更新"));
+                    throw new InvalidOperationException(L.T("请先调整引用新节点的默认出口、应用规则或代理链，再撤销更新"));
             }
             records[index] = previous;
+            token.ThrowIfCancellationRequested();
+            // An acknowledged atomic save must reach publication even if the
+            // caller cancels while it is writing. Never cancel after this line.
             SaveUnsafe(records);
             ForgetUndo(undo.Id);
             return previous;

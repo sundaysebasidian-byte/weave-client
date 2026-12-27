@@ -17,6 +17,7 @@ public sealed partial class UiText
     public string UndoSubscriptionRefresh => L.T("撤销刷新");
     public string LiveConnectionsLabel => L.T("活动连接");
     public string CheckWindowsProxy => L.T("检查系统代理");
+    public string ReadAutomaticMember => L.T("查看自动出口");
     public string PreviewSafeSummary => L.T("预览脱敏摘要");
     public string RecheckNetwork => L.T("重新检测网络");
     public string ReconnectNetwork => L.T("重新连接并应用");
@@ -69,6 +70,7 @@ public sealed partial class UiText
     public string CustomDomainIPRules => L.T("自订域名 / IP 规则");
     public string OneRulePerLineDOMAINSUFFIXExample => L.T("每行一条：DOMAIN-SUFFIX,example.com,DIRECT。也可使用 PROXY 或 REJECT；支持 DOMAIN、IP-CIDR、IP-CIDR6。应用规则优先。");
     public string ValidateAndSave => L.T("检查并保存规则");
+    public string RestoreSavedRules => L.T("恢复已保存文本");
     public string SubscriptionTools => L.T("订阅工具");
     public string RefreshRemoteSubscriptions => L.T("刷新所有远程订阅");
     public string CloseImport => L.T("收起导入，保留草稿");
@@ -142,6 +144,8 @@ public sealed partial class UiText
     public string SessionTotal => L.T("内核累计");
     public string SessionTotalHelp => L.T("当前连接内核最近报告的累计流量（含直连）；不代表整台电脑用量。无法确认累计数据时显示“—”。");
     public string Latency => L.T("延迟");
+    public string LastNodeTest => L.T("上次测速");
+    public string LastNodeTestExplanation => L.T("上次节点测速，不代表实时连接延迟。");
     public string Uptime => L.T("时长");
     public string SearchNodes => L.T("搜索节点");
     public string SearchSubscriptions => L.T("搜索订阅");

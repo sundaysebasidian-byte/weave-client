@@ -51,44 +51,57 @@ public sealed partial class MainWindow
         MarkSettingsDirty();
     }
 
-    // A new subscription is explicitly selected as before. Reimporting an existing
-    // record only updates that provider; it is not a command to change exits.
-    private async Task<SubscriptionRecord> ImportAndSelectNewAsync(Func<Task<SubscriptionRecord>> import)
+    // Select only a genuinely new provider, and never override a newer
+    // deliberate home selection made while the file/network operation waited.
+    private async Task ImportAndSelectNewAsync(Func<Task<ProfileImportReceipt>> import,
+        bool updateGlobalDetails = false, bool anonymous = false)
     {
-        var previousIds = _model.Subscriptions.Select(record => record.Id).ToHashSet(StringComparer.Ordinal);
-        var record = await import();
-        if (!_closed && !previousIds.Contains(record.Id))
-            SubscriptionComboBox.SelectedItem = record;
-        return record;
-    }
-
-    // Both the explicit text form and global paste use the same honest
-    // receipt. Repeating an unchanged anonymous import does not select it,
-    // modify its history, or claim a new import.
-    private async Task ImportClipboardTextWithDetailsAsync(string name, string text,
-        CancellationToken token, bool updateGlobalDetails)
-    {
-        var previousIds = _model.Subscriptions.Select(record => record.Id).ToHashSet(StringComparer.Ordinal);
-        var receipt = await _model.ImportTextWithReceiptAsync(name, AnonymousClipboardImport.ManualSource, text, token);
-        if (_closed) return;
+        var selectedBefore = SubscriptionComboBox.SelectedItem;
+        ProfileImportReceipt receipt;
+        try { receipt = await import(); }
+        catch (ProfileEditPhaseFailure error) when (error.Phase == ProfileEditPhase.Persistence)
+        {
+            _failedRetries.BlockUntilReopen();
+            throw;
+        }
+        if (_closed || _shuttingDown) return;
         if (receipt.Presentation != ArchivePresentation.Published)
         {
-            Toast(L.T(receipt.AlreadyPresent ? "相同本地配置已存在。列表未完整刷新，请退出并重新打开 Weave。" :
-                "新本地订阅已保存。列表未完整刷新，请退出并重新打开 Weave。"), MessageKind.Error);
+            _failedRetries.BlockUntilReopen();
+            Toast(L.T(receipt.Disposition switch
+            {
+                ProfileImportDisposition.Updated => "订阅已更新并保存。列表未完整刷新，请退出并重新打开 Weave，无需重复导入。",
+                ProfileImportDisposition.Unchanged => "相同本地配置已存在。列表未完整刷新，请退出并重新打开 Weave。",
+                _ => "新订阅已保存。列表未完整刷新，请退出并重新打开 Weave，无需重复导入。",
+            }), MessageKind.Error);
             return;
         }
-        if (receipt.AlreadyPresent)
+        if (receipt.Disposition == ProfileImportDisposition.Declined)
         {
-            Toast(L.T("相同本地配置已存在，已保留原订阅，未重复导入。"), MessageKind.Info);
+            Toast(L.T("已取消替换；原订阅及当前出口保持不变。"), MessageKind.Info);
+            return;
+        }
+        if (receipt.Disposition == ProfileImportDisposition.Unchanged)
+        {
+            Toast(L.T(anonymous ? "相同本地配置已存在，已保留原订阅，未重复导入。" : "同源订阅内容无变化，保留原订阅和当前出口。"), MessageKind.Info);
+            return;
+        }
+        if (receipt.Disposition == ProfileImportDisposition.Updated)
+        {
+            _failedRetries.BeginOperation();
+            Toast(L.T("已确认并更新订阅；重新连接后生效，可撤销上次更新。"), MessageKind.Success);
             return;
         }
         var record = receipt.Record;
         try
         {
-            if (!previousIds.Contains(record.Id)) SubscriptionComboBox.SelectedItem = record;
+            if (!_model.IsCurrentProfileReference(record))
+                throw new InvalidOperationException(L.T(ArchiveLibraryPublication.ReopenMessage));
+            var selectionUnchanged = ReferenceEquals(selectedBefore, SubscriptionComboBox.SelectedItem);
+            if (selectionUnchanged) SubscriptionComboBox.SelectedItem = record;
             if (updateGlobalDetails)
             {
-                if (SubscriptionComboBox.SelectedItem is SubscriptionRecord picked)
+                if (selectionUnchanged && SubscriptionComboBox.SelectedItem is SubscriptionRecord picked)
                     SyncVisibleLibraryExit(picked, replace: true);
                 RefreshHealthRings();
                 RefreshQuickNodes();
@@ -101,6 +114,12 @@ public sealed partial class MainWindow
         }
         Toast(L.F($"已导入 {record.Name}，发现 {record.Nodes.Count} 个节点"), MessageKind.Success);
     }
+
+    private Task ImportClipboardTextWithDetailsAsync(string name, string text,
+        CancellationToken token, bool updateGlobalDetails) =>
+        ImportAndSelectNewAsync(() => _model.ImportTextWithReceiptAsync(name, AnonymousClipboardImport.ManualSource,
+            text, token, (before, after) => ConfirmSubscriptionReplacementAsync(before, after, token)),
+            updateGlobalDetails, anonymous: AnonymousClipboardImport.IsIndependent(name, AnonymousClipboardImport.ManualSource));
 
     private void RefreshChainPlaceholders()
     {

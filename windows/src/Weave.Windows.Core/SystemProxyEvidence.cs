@@ -29,6 +29,29 @@ internal sealed record SystemProxySnapshot(bool Current, bool UsesTun, SystemPro
         return stillCurrent() ? new(true, endpoint.RequiresTun, evidence) : new(false, false, null);
     }
 }
+// The manual proxy settings may change on the same endpoint and port after a
+// network revision. A once-retired panel cannot be reactivated by a later
+// equal-value endpoint, even if its caller still holds an old callback.
+internal sealed class SystemProxyPanelLease(ConnectionEndpoint endpoint, long revision)
+{
+    private readonly DiagnosticEvidenceIdentity _identity = new(endpoint, revision);
+    private int _retired;
+    internal bool IsRetired => Volatile.Read(ref _retired) != 0;
+    internal void Retire() => Interlocked.Exchange(ref _retired, 1);
+
+    internal bool CanUse(Func<long> readRevision, Func<ConnectionEndpoint?> readEndpoint, Func<bool> eligible)
+    {
+        if (IsRetired) return false;
+        if (endpoint.MixedPort is < 1 or > 65535 ||
+            DiagnosticEvidenceIdentity.IsHistoricalAtPreview(false, true, _identity, readRevision, readEndpoint, eligible))
+        {
+            Retire();
+            return false;
+        }
+        return !IsRetired;
+    }
+}
+
 internal sealed record SystemProxyEvidence(ManualWebProxy Manual, bool Automatic)
 {
     internal static SystemProxyEvidence Inspect(int expectedPort, string? manualProxy, bool automatic)

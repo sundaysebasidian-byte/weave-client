@@ -174,8 +174,44 @@ public sealed class NodeHistory(int capacity = 12)
     public void Clear() => _samples.Clear();
 }
 
+internal readonly record struct SubscriptionHealthCoverage(int Total, int Tested, int Responded)
+{
+    // Untested is neither a failure nor evidence of full-catalog health.
+    internal double? CompleteFraction => Total > 0 && Tested == Total ? (double)Responded / Total : null;
+
+    internal string ShortText(string language) => L.Format($"已测 {Tested}/{Total} · 响应 {Responded}", language);
+
+    internal string Describe(string language) => L.Format(
+        $"历史测速覆盖：{Tested}/{Total} 个节点已有记录；其中 {Responded} 个最近一次有响应。未测节点状态未知，不计为失败。此处不是实时连接状态。", language);
+}
+
 public static class SubscriptionHealth
 {
+    internal static SubscriptionHealthCoverage MeasureCoverage(IEnumerable<ProxyNode> nodes, NodeHistory history)
+    {
+        int total = 0, tested = 0, responded = 0;
+        var seenTested = new HashSet<string>(StringComparer.Ordinal);
+        HashSet<string>? ambiguous = null;
+        foreach (var node in nodes)
+        {
+            total++;
+            if (node is null || string.IsNullOrEmpty(node.Id)) continue;
+            var (done, last) = history.Latest(node.Id);
+            if (!done) continue;
+            if (seenTested.Add(node.Id))
+            { tested++; if (last.HasValue) responded++; }
+            else
+            {
+                // History is keyed by ID. Two rows with the same ID cannot
+                // establish either row's individual response evidence.
+                ambiguous ??= new(StringComparer.Ordinal);
+                if (ambiguous.Add(node.Id))
+                { tested--; if (last.HasValue) responded--; }
+            }
+        }
+        return new(total, tested, responded);
+    }
+
     /// <summary>
     /// Share of a subscription's nodes that answered in the last measurement; null while nothing has been measured.
     /// A subscription with no node measured yet is "unknown", not "bad".

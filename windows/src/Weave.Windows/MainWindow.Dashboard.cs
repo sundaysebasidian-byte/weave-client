@@ -77,30 +77,17 @@ public sealed partial class MainWindow
         NodesPanel.MinHeight = Math.Max(320, ContentScroll.ActualHeight - 32);
     }
 
-    private readonly record struct ExitInfo(string Title, string Eyebrow, string Protocol, int? Latency);
+    private DashboardExitSelection? _pendingDashboardExit;
 
-    private ExitInfo DescribeExit(bool direct, bool empty, SubscriptionRecord? record, ProxyNode? node)
+    private DashboardExitView CurrentDashboardExit(bool connected, ConnectionEndpoint? endpoint, bool connecting)
     {
-        var english = L.Language == "en";
-        if (direct) return new(L.T("直连"), "DIRECT", "", null);
-        if (_missingFixedNodeId is not null && node is null)
-            return new(L.T("固定节点不可用"), L.T("请选择固定节点或自动选择"), "", null);
-        if (empty) return new(L.T("尚未连接"), L.T("请先导入订阅"), "", null);
-        if (node is not null)
-        {
-            var code = NodeRegion.Code(node);
-            var protocol = node.Protocol.ToUpperInvariant();
-            var (tested, last) = record is not null && record.Nodes.Contains(node)
-                ? _history.For(record).Latest(node.Id) : (false, (int?)null);
-            return new(NodeRegion.Title(node.Name, code, english), (code.Length > 0 ? code + " · " : "") + protocol, protocol, tested ? last : null);
-        }
-        if (record is not null)
-        {
-            var history = _history.For(record);
-            var known = record.Nodes.Select(item => history.Latest(item.Id)).Where(item => item.Tested && item.Last.HasValue).Select(item => item.Last!.Value).ToArray();
-            return new(L.T("自动"), "AUTO · " + record.Name, "", known.Length > 0 ? known.Min() : null);
-        }
-        return new(L.T("尚未连接"), "", "", null);
+        var applied = _model.ResolveDashboardExit(connected, endpoint, connecting, _pendingDashboardExit);
+        if (applied is { } current) return current;
+        var direct = RoutingSelector.SelectedIndex == 2;
+        var empty = _dataLoaded && _model.Subscriptions.Count == 0 && !direct;
+        return new(DashboardExitSelection.Draft(direct, TunToggle.IsOn, empty,
+            SubscriptionComboBox.SelectedItem as SubscriptionRecord, NodeComboBox.SelectedItem as ProxyNode,
+            _missingFixedNodeId is not null), DashboardExitSource.Draft);
     }
 
     // The illustration takes under half of the hero so the headline, chips and buttons keep their room in narrower tiles.
@@ -210,14 +197,18 @@ public sealed partial class MainWindow
     {
         if (!_initialized || _closed) return;
         var connecting = _connectCancellation is not null;
+        var stopping = ReconnectStopStatus;
         var connected = _model.IsConnected;
         var endpoint = connected ? _model.ActiveConnection : null;
         var family = endpoint is { RequiresTun: true } ? endpoint.TunIpv6 : TunIpv6Readiness.NotRequested;
         var familyWarning = TunReadiness.StatusLabel(family);
         var state = connecting ? 1 : !connected ? 0 : _model.Health == ConnectionHealthState.Reachable ? 2 : 3;
-        var direct = RoutingSelector.SelectedIndex == 2;
-        var empty = _dataLoaded && _model.Subscriptions.Count == 0 && !direct;
-        var exit = DescribeExit(direct, empty, SubscriptionComboBox.SelectedItem as SubscriptionRecord, NodeComboBox.SelectedItem as ProxyNode);
+        var view = CurrentDashboardExit(connected, endpoint, connecting);
+        // The idle import action keeps its prior empty-library behavior even
+        // when a saved fixed-node ID is now missing.
+        var empty = view.Source == DashboardExitSource.Draft && _dataLoaded &&
+            _model.Subscriptions.Count == 0 && RoutingSelector.SelectedIndex != 2;
+        var exit = view.Describe(_history, L.Language);
 
         HeroCity.Text = exit.Title;
         FitHeroTitle();
@@ -227,35 +218,39 @@ public sealed partial class MainWindow
         HeroProtocolChip.Visibility = exit.Protocol.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         HeroLatency.Text = exit.Latency is { } ms ? $"{ms} ms" : "";
         HeroLatencyChip.Visibility = exit.Latency.HasValue ? Visibility.Visible : Visibility.Collapsed;
-        HeroMode.Text = direct ? L.T("直连") : TunToggle.IsOn ? "TUN" : L.T("系统代理");
-        HeroModeChip.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
+        HeroMode.Text = exit.Mode;
+        HeroModeChip.Visibility = empty || exit.Mode.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        if (!Equals(ToolTipService.GetToolTip(HeroCity), exit.ExitHelp)) ToolTipService.SetToolTip(HeroCity, exit.ExitHelp);
+        if (!Equals(ToolTipService.GetToolTip(HeroEyebrow), exit.ExitHelp)) ToolTipService.SetToolTip(HeroEyebrow, exit.ExitHelp);
+        if (!Equals(ToolTipService.GetToolTip(HeroLatencyChip), exit.LatencyHelp)) ToolTipService.SetToolTip(HeroLatencyChip, exit.LatencyHelp);
 
-        var dot = ThemeBrush(state switch { 2 when familyWarning.Length == 0 => "WeaveSunBrush", 1 or 2 or 3 => "WeaveCautionBrush", _ => "WeaveFaintBrush" });
+        var dot = ThemeBrush(stopping is not null ? "WeaveCautionBrush" :
+            state switch { 2 when familyWarning.Length == 0 => "WeaveSunBrush", 1 or 2 or 3 => "WeaveCautionBrush", _ => "WeaveFaintBrush" });
         UpdateHeroOrb(state, empty);
         StatusDot.Fill = dot;
         // The pill is a polite live region, so it names the state only; live numbers stay out of it.
         var status = state switch
         {
-            2 => exit.Title + (exit.Latency is { } latency ? $" · {latency} ms" : ""),
+            2 => exit.Title,
             3 => L.T("网络待确认"),
             1 => _model.Status,
             _ => empty ? L.T("请先导入订阅") : L.T("未连接"),
         };
         // The compact pill trims the tail; put the important family warning first.
         var showFamilyWarning = state is 2 or 3 && familyWarning.Length > 0;
-        StatusText.Text = showFamilyWarning ? familyWarning + " · " + status : status;
-        var statusHelp = showFamilyWarning ? status + TunReadiness.StatusSuffix(family) : null;
+        StatusText.Text = stopping ?? (showFamilyWarning ? familyWarning + " · " + status : status);
+        var statusHelp = stopping ?? (showFamilyWarning ? status + TunReadiness.StatusSuffix(family) : null);
         if (!Equals(ToolTipService.GetToolTip(StatusText), statusHelp))
             ToolTipService.SetToolTip(StatusText, statusHelp);
 
         // Primary (accent) while a connection can be started or a subscription imported; neutral while it can only be cancelled or ended.
-        var accent = state == 0;
+        var accent = state == 0 && stopping is null;
         if (accent != _connectAccent)
         {
             _connectAccent = accent;
             ConnectButton.Style = accent ? _accentConnectStyle : (Style)Application.Current.Resources["QuietPillButton"];
         }
-        if (empty && state == 0) ConnectButton.Content = L.T("导入订阅");
+        if (empty && state == 0 && stopping is null) ConnectButton.Content = L.T("导入订阅");
 
         // A coalesced reconnect may keep IsConnected true while replacing the core.
         // Rates, uptime and cumulative counters belong to one actual endpoint instance.
@@ -266,7 +261,8 @@ public sealed partial class MainWindow
             StopUptimeTimer();
             if (endpoint is not null && _dashboardTelemetryVisible) StartUptimeTimer();
         }
-        if (_dashboardTelemetryVisible) UpdateTrafficTexts(exit.Latency);
+        if (_dashboardTelemetryVisible) UpdateTrafficTexts(
+            view.Source == DashboardExitSource.Applied ? exit.Latency : null, endpoint);
 
         if (state != _dashState)
         {
@@ -286,11 +282,12 @@ public sealed partial class MainWindow
         }
     }
 
-    private void UpdateTrafficTexts(int? latency = null)
+    private void UpdateTrafficTexts(int? latency = null, ConnectionEndpoint? latencyEndpoint = null)
     {
         var connected = _model.IsConnected;
+        var active = _model.ActiveConnection;
         var current = connected && _sessionTraffic.Endpoint is { } endpoint &&
-            ReferenceEquals(endpoint, _model.ActiveConnection);
+            ReferenceEquals(endpoint, active);
         var latest = current && _traffic.Count > 0 ? _sessionTraffic.CurrentRates : null;
         var (dv, du) = latest is { } rates ? RateFormat.Parts(rates.Down) : ("—", "");
         DownloadValue.Text = dv; DownloadUnit.Text = du;
@@ -304,8 +301,9 @@ public sealed partial class MainWindow
         var exactBytes = current ? RateFormat.ExactTotalBytes(_sessionTraffic.Current) : null;
         if (!Equals(ToolTipService.GetToolTip(SessionValue), exactBytes))
             ToolTipService.SetToolTip(SessionValue, exactBytes);
-        LatencyValue.Text = connected && latency.HasValue ? latency.Value.ToString() : "—";
-        LatencyUnit.Text = connected && latency.HasValue ? "ms" : "";
+        var showLastTest = current && ReferenceEquals(latencyEndpoint, active) && latency.HasValue;
+        LatencyValue.Text = showLastTest ? latency!.Value.ToString() : "—";
+        LatencyUnit.Text = showLastTest ? "ms" : "";
         UptimeValue.Text = current && _connectedAt is { } since ? RateFormat.Duration(DateTimeOffset.UtcNow - since) : "—";
         Chart.SetData(_traffic, Math.Max(1, _samplingSeconds), latest.HasValue);
     }
@@ -326,8 +324,13 @@ public sealed partial class MainWindow
         PaintTrafficSample();
     }
 
-    private void PaintTrafficSample() => UpdateTrafficTexts(
-        DescribeExit(RoutingSelector.SelectedIndex == 2, false, SubscriptionComboBox.SelectedItem as SubscriptionRecord, NodeComboBox.SelectedItem as ProxyNode).Latency);
+    private void PaintTrafficSample()
+    {
+        var connected = _model.IsConnected;
+        var endpoint = connected ? _model.ActiveConnection : null;
+        var view = CurrentDashboardExit(connected, endpoint, _connectCancellation is not null);
+        UpdateTrafficTexts(view.Source == DashboardExitSource.Applied ? view.LastTest(_history) : null, endpoint);
+    }
 
     private void StartUptimeTimer()
     {
@@ -369,15 +372,17 @@ public sealed partial class MainWindow
     // Preview only: a believable connected session without a core.
     private void EnterPreviewSession()
     {
-        _model.EnterPreviewConnected();
-        // Synthetic preview has its own explicitly seeded cumulative values.
-        _sessionTraffic.Activate(_model.ActiveConnection);
-        _traffic.Clear();
         if (_model.Subscriptions.Count > 0)
         {
             SubscriptionComboBox.SelectedItem = _model.Subscriptions[0];
             NodeComboBox.SelectedItem = _model.Subscriptions[0].Nodes[0];
         }
+        var syntheticSelection = DashboardExitSelection.Capture(RoutingMode.Rule, false, _model.Subscriptions.ToArray(),
+            (SubscriptionComboBox.SelectedItem as SubscriptionRecord)?.Id, (NodeComboBox.SelectedItem as ProxyNode)?.Id);
+        _model.EnterPreviewConnected(syntheticSelection);
+        // Synthetic preview has its own explicitly seeded cumulative values.
+        _sessionTraffic.Activate(_model.ActiveConnection);
+        _traffic.Clear();
         _samplingSeconds = 2;
         _connectedAt = DateTimeOffset.UtcNow - TimeSpan.FromSeconds(728);
         for (var i = 0; i < 60; i++)
@@ -412,6 +417,7 @@ public sealed partial class MainWindow
     private void NavigateTo(string page)
     {
         if (_closed || _page == page) return;
+        RetireNodeContextMenu();
         var visit = _pageVisits.Begin(_page, page, ContentScroll.VerticalOffset);
         foreach (var element in _pageElements[int.Parse(_page)]) element.Visibility = Visibility.Collapsed;
         _page = page;
@@ -477,6 +483,8 @@ public sealed partial class MainWindow
             _ => L.T("应用规则 → 自订规则 → 局域网 / 国内直连 → 默认出口。"),
         };
         ToolTipService.SetToolTip(RoutingSelector, ModeExplanation.Text);
+        RefreshDomainDraftSurface();
+        UpdateConfiguredNodeHint();
         UpdateDashboard();
         MarkSettingsDirty();
     }
@@ -521,7 +529,7 @@ public sealed partial class MainWindow
     private void RefreshHealthRings()
     {
         foreach (var record in _model.Subscriptions)
-            record.Health = SubscriptionHealth.Fraction(record.Nodes, _history.For(record)) ?? double.NaN;
+            record.SetHealthCoverage(SubscriptionHealth.MeasureCoverage(record.Nodes, _history.For(record)));
     }
 
     private void RefreshQuickNodes()
@@ -564,17 +572,6 @@ public sealed partial class MainWindow
                 : ReferenceEquals(row.Node, current));
         }
         finally { _syncingQuick = previous; }
-    }
-
-    private void QuickNodes_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (_syncingQuick || _replacingChoices is not null || QuickNodes.SelectedItem is not NodeRow row) return;
-        _missingFixedNodeId = null;
-        NodeComboBox.PlaceholderText = L.T("自动选择 · 最低延迟");
-        var target = row.IsAuto ? null : row.Node;
-        // A changed selection runs DefaultNode_Changed; an unchanged one still has to repaint.
-        if (!ReferenceEquals(NodeComboBox.SelectedItem, target)) NodeComboBox.SelectedItem = target;
-        else { UpdateDashboard(); MarkSettingsDirty(); }
     }
 
     // ---------------------------------------------------------------- node table
@@ -627,8 +624,7 @@ public sealed partial class MainWindow
 
     private void ApplyNodeFilter()
     {
-        bool Matches(NodeRow row) => (_regionFilter == "*" || row.Region == _regionFilter) &&
-            (_nodeQuery.Length == 0 || NodeRegion.MatchesSearch(row.Node!, row.Region, _nodeQuery));
+        bool Matches(NodeRow row) => NodeProbePlan.MatchesFilter(row.Node!, row.Region, _regionFilter, _nodeQuery);
         static NodeRow[] Rank(NodeRow[] rows) => rows.Any(row => row.Tested)
             ? rows.OrderBy(row => row.Delay ?? int.MaxValue).ThenBy(row => row.Node!.Index).ToArray()
             : rows.OrderBy(row => row.Node!.Index).ToArray();
@@ -647,13 +643,31 @@ public sealed partial class MainWindow
         // when IDs and order haven't changed. Identical searches keep containers and scroll.
         if (SubscriptionNodesList.ItemsSource is not NodeRow[] previous || !list.AsSpan().SequenceEqual(previous))
             SubscriptionNodesList.ItemsSource = list;
+        RetireNodeContextIfChanged();
+        UpdateFilteredProbeButton();
         NodeFilterEmpty.Visibility = _allNodeRows.Length > 0 && list.Length == 0 &&
             (_nodeQuery.Length > 0 || _regionFilter != "*") ? Visibility.Visible : Visibility.Collapsed;
-        var selected = NodeComboBox.SelectedItem is ProxyNode current ? list.FirstOrDefault(row => ReferenceEquals(row.Node, current)) : null;
-        if (!ReferenceEquals(SubscriptionNodesList.SelectedItem, selected)) SubscriptionNodesList.SelectedItem = selected;
+        SyncVisibleNodeExit();
         if (list.Length == 0 && _nodeQuery.Length == 0 && _regionFilter == "*" && string.IsNullOrEmpty(NodeTestText.Text))
             NodeTestText.Text = ((UiText)Application.Current.Resources["UiText"]).SelectASubscriptionToViewItsNodes;
         else if (list.Length > 0 && NodeTestText.Text == ((UiText)Application.Current.Resources["UiText"]).SelectASubscriptionToViewItsNodes) NodeTestText.Text = "";
+    }
+
+    private bool NodeFilterActive => _regionFilter != "*" || _nodeQuery.Length != 0;
+
+    private void UpdateFilteredProbeButton()
+    {
+        if (!_initialized) return;
+        var count = SubscriptionNodesList.ItemsSource is NodeRow[] rows ? rows.Length : 0;
+        var shown = NodeFilterActive && count > 0 && _shownProfile is not null &&
+            ReferenceEquals(_shownProfile, SubscriptionComboBox.SelectedItem);
+        TestFilteredNodesButton.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
+        TestFilteredNodesButton.IsEnabled = shown && _model.LibraryViewUsable &&
+            _nodeProbeCancellation is null && _diagnosticsCancellation is null;
+        if (!shown) return;
+        var title = L.F($"测试筛选节点（{count}）");
+        TestFilteredNodesButton.Content = title;
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(TestFilteredNodesButton, title);
     }
 
     private void RegionChips_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -684,6 +698,8 @@ public sealed partial class MainWindow
         foreach (var row in _allNodeRows) row.RefreshLanguage();
         if (QuickNodes.ItemsSource is IEnumerable<NodeRow> quick) foreach (var row in quick) row.RefreshLanguage();
         RebuildRegionChips();
+        UpdateFilteredProbeButton();
+        UpdateConfiguredNodeHint();
     }
 
     // A test fills rows in as nodes answer; refreshes are coalesced so a long list does not re-sort per node.
@@ -709,39 +725,135 @@ public sealed partial class MainWindow
     }
 
     private long _qualityEpoch;
-    private IReadOnlyList<NodeQualityRow>? _qualityRows;
+    private NodeQualityReportSnapshot? _qualityReport;
+    private bool _qualityReportOpen;
+    private Action? _retireQualityView;
+
+    private bool QualityReportStillCurrent(NodeQualityReportSnapshot report)
+    {
+        if (_closed || _shuttingDown) return false;
+        var revision = _model.NetworkRevision;
+        return report.Matches(_model.ActiveConnection, SubscriptionComboBox.SelectedItem as SubscriptionRecord,
+            revision, _model.IsConnected, _model.IsCurrentProfileReference(report.Profile),
+            _model.CanProbeSubscription(report.Endpoint, report.Profile), _model.LibraryViewUsable) &&
+            EvidenceStillCurrent(report.Endpoint, revision) && _model.LibraryViewUsable;
+    }
+
+    private void SetQualityReportButton(bool enabled)
+    {
+        try { NodeQualityReportButton.IsEnabled = enabled; }
+        catch (Exception error) when (error is InvalidOperationException or System.Runtime.InteropServices.COMException)
+        { System.Diagnostics.Debug.WriteLine("Quality report button unavailable: " + error.GetType().Name); }
+    }
+
+    private void RetireQualityReport()
+    {
+        _qualityReport = null;
+        var retire = _retireQualityView;
+        _retireQualityView = null; // once, even if clearing native content reenters a status callback
+        SetQualityReportButton(false);
+        retire?.Invoke();
+    }
+
+    private void RetireQualityReportIfChanged()
+    {
+        if (_qualityReport is { } report && !QualityReportStillCurrent(report)) RetireQualityReport();
+    }
 
     private void ClearQualityReport()
     {
         ++_qualityEpoch;
-        _qualityRows = null;
-        NodeQualityReportButton.IsEnabled = false;
+        RetireQualityReport();
+        _probeRefreshTimer?.Stop();
+        NodeTestText.Text = "";
+        // Changing the selected catalog retires the existing node operation,
+        // not the independent network diagnostics owner. Do not keep probing
+        // a previous selection until an entire round eventually returns.
+        if (_nodeProbeCancellation is { IsCancellationRequested: false } running) CancelProbe(running);
     }
 
     private async void ShowNodeQualityReport_Click(object sender, RoutedEventArgs e)
     {
-        if (_qualityRows is not { } rows) return;
-        string label(string zh, string en) => L.Language == "en" ? en : zh;
-        string ms(int? value) => value is int n ? $"{n} ms" : "—";
-        string number(int? value) => value?.ToString() ?? "—";
-        var heading = label("节点质量排行", "Node quality ranking");
-        var report = new ListView { ItemsSource = rows.Select((row, i) =>
-            $"{i + 1}. {row.Name} ({row.Protocol})\n" +
-            $"{label("中位数", "Median")} {ms(row.MedianLatencyMs)} · P95 {ms(row.P95LatencyMs)} · " +
-            $"{label("抖动", "Jitter")} {ms(row.JitterMs)} · {label("失败率", "Loss")} {row.FailedProbePercent}% · " +
-            $"{label("稳定性", "Stability")} {number(row.StabilityScore)}").ToArray(),
-            SelectionMode = ListViewSelectionMode.None, MaxHeight = 380 };
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(report, heading);
-        await new ContentDialog { Title = heading, Content = report, CloseButtonText = label("关闭", "Close"),
-            XamlRoot = Content.XamlRoot }.ShowAsync();
+        if (_closed || _shuttingDown || _qualityReportOpen || _qualityReport is not { } snapshot) return;
+        _qualityReportOpen = true; // claim before checking native state, constructing or opening a control
+        try
+        {
+            if (!QualityReportStillCurrent(snapshot)) { RetireQualityReport(); return; }
+            SetQualityReportButton(false);
+            var heading = L.T("节点质量排行");
+            var context = new TextBlock { Text = snapshot.Describe(L.Language), TextWrapping = TextWrapping.Wrap };
+            var report = new ListView { ItemsSource = snapshot.RowText(L.Language),
+                SelectionMode = ListViewSelectionMode.None, MaxHeight = 320 };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(report, heading);
+            var content = new StackPanel { Spacing = 12 };
+            content.Children.Add(context);
+            content.Children.Add(report);
+            var dialog = new ContentDialog { Title = heading, Content = content, CloseButtonText = L.T("关闭"),
+                DefaultButton = ContentDialogButton.Close, XamlRoot = RootGrid.XamlRoot, RequestedTheme = RootGrid.ActualTheme };
+            _retireQualityView = () =>
+            {
+                // No new data or action is available in a retired report.
+                // Clearing this exact view also works if another modal cannot
+                // open or native Hide is unavailable until the open transition.
+                try
+                {
+                    context.Text = L.T("排行所属的网络、连接或订阅已变化。旧结果已清除；关闭后重新测速。");
+                    report.ItemsSource = null;
+                }
+                catch (Exception error) when (error is InvalidOperationException or System.Runtime.InteropServices.COMException)
+                {
+                    // A native UI failure must never target an unrelated dialog.
+                    System.Diagnostics.Debug.WriteLine("Quality report retirement unavailable: " + error.GetType().Name);
+                    try { dialog.Hide(); }
+                    catch (Exception hideError) when (hideError is InvalidOperationException or System.Runtime.InteropServices.COMException)
+                    { System.Diagnostics.Debug.WriteLine("Quality report close unavailable: " + hideError.GetType().Name); }
+                }
+            };
+            if (!ReferenceEquals(_qualityReport, snapshot) || !QualityReportStillCurrent(snapshot))
+            { RetireQualityReport(); return; }
+            await dialog.ShowAsync();
+        }
+        catch (Exception error) when (error is InvalidOperationException or System.Runtime.InteropServices.COMException)
+        {
+            if (!_closed && !_shuttingDown)
+            {
+                try
+                {
+                    if (QualityReportStillCurrent(snapshot))
+                        MessageText.Text = L.T("请先关闭当前面板，再查看节点排行。");
+                }
+                catch (Exception messageError) when (messageError is InvalidOperationException or System.Runtime.InteropServices.COMException)
+                { RetireQualityReport(); }
+            }
+        }
+        finally
+        {
+            _retireQualityView = null;
+            _qualityReportOpen = false;
+            if (!_closed && !_shuttingDown)
+            {
+                try
+                {
+                    RetireQualityReportIfChanged();
+                    SetQualityReportButton(_qualityReport is not null);
+                }
+                catch (Exception stateError) when (stateError is InvalidOperationException or System.Runtime.InteropServices.COMException)
+                { RetireQualityReport(); }
+            }
+        }
     }
 
-    private async void TestNodes_Click(object sender, RoutedEventArgs e)
+    private async void TestNodes_Click(object sender, RoutedEventArgs e) => await RunNodeQualityAsync(filtered: false);
+    private async void TestFilteredNodes_Click(object sender, RoutedEventArgs e) => await RunNodeQualityAsync(filtered: true);
+
+    private async Task RunNodeQualityAsync(bool filtered)
     {
-        if (_nodeProbeCancellation is not null || _diagnosticsCancellation is not null) return;
+        if (_closed || _shuttingDown || _nodeProbeCancellation is not null || _diagnosticsCancellation is not null) return;
+        if (_busy) { Toast(L.T("操作正在进行，请稍候或按 Esc 取消。"), MessageKind.Warning); return; }
         if (_model.ActiveConnection is not { } bundle || !_model.IsConnected ||
             SubscriptionComboBox.SelectedItem is not SubscriptionRecord record)
         { MessageText.Text = L.T("请先连接，再测试当前订阅节点"); return; }
+        if (!_model.LibraryViewUsable) { MessageText.Text = L.T("订阅列表尚未就绪，请稍后重试。"); return; }
         if (!_model.IsCurrentProfileReference(record) || !_model.CanProbeSubscription(bundle, record))
         {
             MessageText.Text = L.T(bundle.ProviderNodeCounts.ContainsKey("provider-" + record.Id)
@@ -749,40 +861,86 @@ public sealed partial class MainWindow
                 : "此订阅不在当前会话中。请先选择它并重新连接，再测试节点；直连模式不加载订阅。");
             return;
         }
+        IEnumerable<ProxyNode?>? visible = filtered && NodeFilterActive &&
+            ReferenceEquals(_shownProfile, record) && SubscriptionNodesList.ItemsSource is NodeRow[] matches
+            ? matches.Select(row => row.Node) : null;
+        var plan = NodeProbePlan.Create(record, filtered, visible, _regionFilter, _nodeQuery, out var planFailure);
+        if (plan is null)
+        {
+            NodeTestText.Text = L.T(planFailure == NodeProbePlanFailure.InvalidCatalog
+                ? "订阅节点标识不唯一，无法安全测速。"
+                : planFailure == NodeProbePlanFailure.Empty ? "没有可测速的节点。" : "筛选或订阅已变化，请重新选择后测速。");
+            return;
+        }
+        string scope(string text) => plan.Filtered ? plan.Describe(L.Language) + "\n" + text : text;
         await RunActionAsync(async () =>
         {
             using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
             _nodeProbeCancellation = cancellation;
             UpdateProbeControls();
             var stamp = new NodeQualityRunStamp(++_qualityEpoch, _model.NetworkRevision);
-            bool current() => _qualityEpoch == stamp.RequestGeneration &&
+            bool current() => !_shuttingDown && _model.LibraryViewUsable && _qualityEpoch == stamp.RequestGeneration &&
                 ReferenceEquals(record, SubscriptionComboBox.SelectedItem) && _model.IsCurrentProfileReference(record) &&
                 _model.CanProbeSubscription(bundle, record) && EvidenceStillCurrent(bundle, stamp.NetworkRevision);
+            NodeProbeProgress? progress = null;
             try
             {
-                var nodes = record.Nodes.ToArray();
+                var nodes = plan.Nodes;
                 var history = _history.For(record);
                 if (!ReferenceEquals(_shownProfile, record)) ShowNodes(record);
                 var prefix = MihomoConfigBuilder.NodePrefix(record.Id);
                 var byName = nodes.ToLookup(node => prefix + node.RawName, StringComparer.Ordinal);
-                if (byName.Count == 0) return;
+
+                var queue = DispatcherQueue;
+                void ShowProgress(int completed, int total)
+                {
+                    if (_closed || _shuttingDown || cancellation.IsCancellationRequested || !current()) return;
+                    var text = scope(L.F($"测速进度 {completed} / {total} 次尝试"));
+                    if (NodeTestText.Text != text) NodeTestText.Text = text;
+                }
+                bool QueueProgress(Action action)
+                {
+                    try { return queue.TryEnqueue(() => action()); }
+                    catch (Exception error) when (error is InvalidOperationException or System.Runtime.InteropServices.COMException)
+                    { return false; }
+                }
+                var activeProgress = new NodeProbeProgress(checked(byName.Count * NodeQualityMatrix.RoundsPerNode), QueueProgress, ShowProgress);
+                progress = activeProgress;
+                ShowProgress(0, activeProgress.Total);
+                async Task<int?> ProbeOwnedAsync(string name, CancellationToken token)
+                {
+                    // Worker-only model reads, never read a XAML control here.
+                    // Stop queueing the stale round even before its status
+                    // event gets to the dispatcher. Model independently fences
+                    // the actual controller call and its completed evidence.
+                    bool SameRuntime() => ReferenceEquals(bundle, _model.ActiveConnection) &&
+                        _model.NetworkRevision == stamp.NetworkRevision;
+                    if (!SameRuntime()) cancellation.Cancel();
+                    token.ThrowIfCancellationRequested();
+                    var delay = await ReadQualityDelayAsync(_model.ProbeNodeAsync, bundle, record, name, stamp.NetworkRevision, token).ConfigureAwait(false);
+                    if (!SameRuntime()) cancellation.Cancel();
+                    token.ThrowIfCancellationRequested();
+                    return delay;
+                }
+
                 var rounds = new List<IReadOnlyDictionary<string, int?>>(NodeQualityMatrix.RoundsPerNode);
                 for (int round = 0; round < NodeQualityMatrix.RoundsPerNode; round++)
                 {
                     cancellation.Token.ThrowIfCancellationRequested();
                     if (!current()) return;
                     var results = await ConnectionSampling.ProbeNodesAsync(byName.Select(group => group.Key),
-                        (name, token) => ReadQualityDelayAsync(_model.ProbeNodeAsync, bundle, record, name, token),
-                        cancellation.Token, 3);
+                        ProbeOwnedAsync, cancellation.Token, 3, (_, _) => activeProgress.Report());
                     cancellation.Token.ThrowIfCancellationRequested();
                     if (!current()) return;
                     rounds.Add(results);
                     // The node ID is local to this exact published profile, not globally unique.
                     foreach (var entry in results)
                         foreach (var node in byName[entry.Key]) history.Record(node.Id, entry.Value);
-                    NodeTestText.Text = $"{round + 1} / {NodeQualityMatrix.RoundsPerNode}";
                     ScheduleProbeRefresh();
                 }
+                activeProgress.Close(); // queued progress can no longer replace the terminal presentation
+                if (activeProgress.Completed != activeProgress.Total)
+                    throw new InvalidOperationException(L.T("测速尝试未完整确认，请重新测试。"));
                 _probeRefreshTimer?.Stop();
                 FlushProbeRefresh();
                 var observations = byName.Select(group => new NodeQualityProbe(group.Key,
@@ -794,47 +952,51 @@ public sealed partial class MainWindow
                 if (!current() || cancellation.IsCancellationRequested) return;
                 if (rows is null)
                 {
-                    NodeTestText.Text = L.Language == "en"
+                    NodeTestText.Text = scope(L.Language == "en"
                         ? "Could not rank this run. The last complete report is unchanged."
-                        : "本轮无法生成排行，上一份完整报告不变。";
+                        : "本轮无法生成排行，上一份完整报告不变。");
                     return;
                 }
-                _qualityRows = rows;
-                NodeQualityReportButton.IsEnabled = true;
-                NodeTestText.Text = L.F($"已测 {nodes.Length} 个，响应 {nodes.Count(node => history.Latest(node.Id).Last.HasValue)} 个。点击节点可选为默认出口，重新连接后生效。");
+                var completed = new NodeQualityReportSnapshot(bundle, record, stamp.NetworkRevision, DateTimeOffset.UtcNow, rows, plan);
+                if (!current() || cancellation.IsCancellationRequested || !QualityReportStillCurrent(completed)) return;
+                _qualityReport = completed;
+                SetQualityReportButton(!_qualityReportOpen);
+                NodeTestText.Text = scope(L.F($"已测 {nodes.Count} 个，最后一轮响应 {nodes.Count(node => history.Latest(node.Id).Last.HasValue)} 个。点击节点可选为默认出口，重新连接后生效。"));
             }
-            finally { _nodeProbeCancellation = null; UpdateProbeControls(); }
+            catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+            {
+                progress?.Close();
+                // Keep whatever complete rounds were recorded, but identify a
+                // stopped attempt only while its own selection/revision is current.
+                if (!_closed && !_shuttingDown && current() && progress is { } stopped)
+                    NodeTestText.Text = scope(L.F($"测速已取消，完成 {stopped.Completed} / {stopped.Total} 次尝试。"));
+            }
+            catch
+            {
+                progress?.Close();
+                if (!_closed && !_shuttingDown && current() && progress is { } incomplete)
+                    NodeTestText.Text = scope(L.F($"测速未完成，完成 {incomplete.Completed} / {incomplete.Total} 次尝试。"));
+                throw;
+            }
+            finally
+            {
+                progress?.Close();
+                _nodeProbeCancellation = null;
+                if (!_closed && !_shuttingDown) UpdateProbeControls();
+            }
         });
     }
 
     private static async Task<int?> ReadQualityDelayAsync(
-        Func<ConnectionEndpoint, SubscriptionRecord, string, CancellationToken, Task<int?>> probe, ConnectionEndpoint bundle,
-        SubscriptionRecord record, string name, CancellationToken token)
+        Func<ConnectionEndpoint, SubscriptionRecord, string, long, CancellationToken, Task<int?>> probe, ConnectionEndpoint bundle,
+        SubscriptionRecord record, string name, long revision, CancellationToken token)
     {
-        try { return await probe(bundle, record, name, token); }
+        try { return await probe(bundle, record, name, revision, token); }
         catch (Exception error) when (error is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException or IOException)
         { token.ThrowIfCancellationRequested(); return null; }
     }
 
     // ---------------------------------------------------------------- subscriptions
-
-    private void SubscriptionListView_RightTapped(object sender, RightTappedRoutedEventArgs e)
-    {
-        if ((e.OriginalSource as FrameworkElement)?.DataContext is not SubscriptionRecord record) return;
-        if (!SubscriptionListView.SelectedItems.Contains(record))
-        {
-            SubscriptionListView.SelectedItems.Clear();
-            SubscriptionListView.SelectedItems.Add(record);
-        }
-        LibraryMenu.ShowAt(SubscriptionListView, new FlyoutShowOptions { Position = e.GetPosition(SubscriptionListView) });
-    }
-
-    private void SubscriptionListView_KeyDown(object sender, KeyRoutedEventArgs e)
-    {
-        if (e.Key != global::Windows.System.VirtualKey.Delete) return;
-        e.Handled = true;
-        DeleteSelectedSubscriptions_Click(sender, e);
-    }
 
     private async void DeleteSelectedSubscriptions_Click(object sender, RoutedEventArgs e)
     {
@@ -875,26 +1037,6 @@ public sealed partial class MainWindow
                     ? L.F($"已删除 {deleted} 份订阅。当前连接不变，重新连接后生效。")
                     : L.F($"已删除 {deleted} 份订阅。"), MessageKind.Success);
         });
-    }
-
-    private void NodeList_RightTapped(object sender, RightTappedRoutedEventArgs e)
-    {
-        if ((e.OriginalSource as FrameworkElement)?.DataContext is not NodeRow row) return;
-        SubscriptionNodesList.SelectedItem = row;
-        NodeMenu.ShowAt(SubscriptionNodesList, new FlyoutShowOptions { Position = e.GetPosition(SubscriptionNodesList) });
-    }
-
-    private void SetAsExit_Click(object sender, RoutedEventArgs e)
-    {
-        if (SubscriptionNodesList.SelectedItem is not NodeRow { Node: { } node } row) return;
-        NodeComboBox.SelectedItem = node;
-        MessageText.Text = L.F($"出口已设为 {row.Name}；重新连接后生效");
-    }
-
-    private void CopyNodeName_Click(object sender, RoutedEventArgs e)
-    {
-        if (SubscriptionNodesList.SelectedItem is not NodeRow row) return;
-        CopyText(row.Name, L.T("已复制"));
     }
 
     // ---------------------------------------------------------------- capture (CI and local layout review only)

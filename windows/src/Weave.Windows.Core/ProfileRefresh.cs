@@ -1,6 +1,6 @@
 namespace Weave.Windows.Core;
 
-public enum ProfileRefreshResult { Updated, Unchanged, Declined, LocalFile, Offline, TimedOut, InvalidProfile }
+public enum ProfileRefreshResult { Updated, Unchanged, Declined, LocalFile, Offline, TimedOut, InvalidProfile, RemoteHttpFailure }
 
 public static class ProfileRefresh
 {
@@ -29,6 +29,7 @@ public static class ProfileRefresh
             {
                 try { result = await refresh(record, token); }
                 catch (OperationCanceledException) when (!token.IsCancellationRequested) { result = ProfileRefreshResult.TimedOut; }
+                catch (SubscriptionHttpFailureException) { result = ProfileRefreshResult.RemoteHttpFailure; }
                 catch (HttpRequestException) { result = ProfileRefreshResult.Offline; }
                 catch (InvalidDataException) { result = ProfileRefreshResult.InvalidProfile; }
             }
