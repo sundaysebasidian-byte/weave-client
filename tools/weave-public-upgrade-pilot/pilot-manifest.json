@@ -1,0 +1,41 @@
+{
+  "schema": "weave-public-signed-arm64-upgrade-pilot-v1",
+  "repository": "sundaysebasidian-byte/weave-client",
+  "branch": "qa/public-signed-arm64-upgrade-pilot-kvm-20261227",
+  "base": "102135fc69854af28375fc097aa43ffe6c0c99ce",
+  "package": "io.weave.client.next",
+  "signer": "db8942893e99bc290f7853685542876b62b0d8aca967db6aa1c40071d283320e",
+  "core": "af0c8cd6fe314e01cad8bb6bfbe3df717262a1a0",
+  "serial": "emulator-5580",
+  "serverPort": 5041,
+  "sdk": 36,
+  "image": "system-images;android-36;google_apis;x86_64",
+  "marker": "WeavePilotLocal194",
+  "host": "127.0.0.1",
+  "port": "49193",
+  "old": {
+    "tag": "weave-next-v0.8.26",
+    "commit": "cea41e995500e91d7da79e69fc96a4341804a58f",
+    "release": 498174847,
+    "asset": 945206955,
+    "name": "Weave-Next-0.8.26-build194-arm64-v8a.apk",
+    "size": 23665287,
+    "sha256": "6504e1946f91cbe1c6380fd52cfa532cad556b1455aa23031f24c074a5c18f03",
+    "code": 194,
+    "version": "0.8.26"
+  },
+  "new": {
+    "tag": "weave-next-v0.8.27",
+    "commit": "102135fc69854af28375fc097aa43ffe6c0c99ce",
+    "release": 498608461,
+    "asset": 947387012,
+    "name": "Weave-Next-0.8.27-build195-arm64-v8a.apk",
+    "size": 23661191,
+    "sha256": "e49e654c3317c8b0083a47732726027b8583ae9724feed1c871c35da44a05e8e",
+    "code": 195,
+    "version": "0.8.27"
+  },
+  "emulatorRevision": "37.3.10",
+  "emulatorSHA256": "5c48296df39c35bad694a361312e3c9915e47d4061eed475b061c98625599173",
+  "guestFingerprint": "google/sdk_gphone64_x86_64/emu64xa:16/BE2A.250530.026.F3/13894323:userdebug/dev-keys"
+}
