@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""One trusted branch-create event, exact approved identity tuple, preflight-only default."""
+"""One trusted existing-branch push, exact approved identity and diagnosed catalog ID; fail-closed."""
 import hashlib
 import json
 import os
@@ -18,6 +18,7 @@ REPO = "sundaysebasidian-byte/weave-client"
 REF = "refs/heads/weave-ftl-arm-qa"
 WORKFLOW = REPO + "/.github/workflows/ftl-native-arm-qa.yml@" + REF
 API = "36"
+PINNED_MODEL_ID = "MediumPhone.arm"
 SELECTOR = "io.weave.qa.armhostprobe.PlatformPublicPairTest#exactPublicNativeArmVirtualPairKeepsIdentityMarkerAndCurrentCore"
 RUNNER = "io.weave.qa.armhostprobe.ArmHostInstrumentation"
 PUBLIC = {
@@ -60,13 +61,16 @@ def validate_scope(env,event):
     for key, value in {
         "GITHUB_ACTIONS":"true", "GITHUB_REPOSITORY":REPO, "GITHUB_REPOSITORY_ID":"1335945585",
         "GITHUB_REPOSITORY_OWNER_ID":"292981763", "GITHUB_REF":REF, "GITHUB_WORKFLOW_REF":WORKFLOW,
-        "GITHUB_EVENT_NAME":"create", "GITHUB_RUN_ATTEMPT":"1"
+        "GITHUB_EVENT_NAME":"push", "GITHUB_RUN_ATTEMPT":"1"
     }.items():
         need(env.get(key) == value, "FORBIDDEN_DISPATCH_SCOPE")
     sha = env.get("GITHUB_SHA","")
     need(re.fullmatch(r"[a-f0-9]{40}",sha) and env.get("GITHUB_WORKFLOW_SHA") == sha, "WORKFLOW_REF_SHA_MISMATCH")
-    need(isinstance(event,dict) and event.get("ref")=="weave-ftl-arm-qa" and event.get("ref_type")=="branch",
-         "NOT_EXACT_BRANCH_CREATE_EVENT")
+    need(isinstance(event,dict) and event.get("ref")==REF and event.get("after")==sha and
+         isinstance(event.get("before"),str) and re.fullmatch(r"[a-f0-9]{40}",event["before"]) and
+         event["before"] not in {sha,"0"*40} and
+         event.get("created") is False and event.get("deleted") is False and event.get("forced") is False,
+         "NOT_EXACT_EXISTING_NONFORCE_BRANCH_PUSH")
     repository=event.get("repository",{})
     need(repository.get("id")==1335945585 and repository.get("owner",{}).get("id")==292981763,"EVENT_REPO_OWNER_MISMATCH")
 
@@ -75,7 +79,7 @@ def tuple_values(env):
 
 def validate_config(env, config, event):
     validate_scope(env,event)
-    need(config == {"schema":"weave-ftl-short-lived-create-ref-v1","enabled":True,
+    need(config == {"schema":"weave-ftl-short-lived-existing-push-v2","enabled":True,
                     "authorized_tuple_sha256":config.get("authorized_tuple_sha256"),"authorized_mode":config.get("authorized_mode")}, "UNAPPROVED_IDENTITY_CONFIG")
     approved = config.get("authorized_tuple_sha256")
     need(isinstance(approved,str) and re.fullmatch(r"[a-f0-9]{64}",approved) and approved != "0"*64, "UNAPPROVED_IDENTITY_CONFIG")
@@ -88,7 +92,7 @@ def validate_config(env, config, event):
     need(digest(t)==approved, "WRONG_APPROVED_IDENTITY_TUPLE")
     mode=env.get("FTL_MODE","")
     prior=env.get("FTL_PRIOR_PREFLIGHT_SHA","")
-    need(mode in {"preflight","preflight-then-submit"} and mode==config.get("authorized_mode") and prior=="", "MODE_NOT_PINNED_IN_THIS_EXACT_CREATE_EVENT")
+    need(mode in {"preflight","preflight-then-submit"} and mode==config.get("authorized_mode") and prior=="", "MODE_NOT_PINNED_IN_THIS_EXACT_PUSH_EVENT")
     return t,mode,prior
 
 def fresh_gcloud(require_submit=False):
@@ -170,10 +174,17 @@ def check_catalog(obj,t):
     need(isinstance(models,list) and isinstance(versions,list),"CATALOG_RESPONSE")
     api=[v for v in versions if v.get("id")==API]
     need(len(api)==1 and api[0].get("apiLevel")==36,"CATALOG_API_MISSING")
+    need(sum(1 for m in models if isinstance(m,dict) and m.get("id")==PINNED_MODEL_ID)==1,
+         "UNIQUE_APPROVED_ARM_CATALOG_MODEL_NOT_FOUND")
     eligible=[]
     for m in models:
-        if m.get("name") not in {t["model_name"],"Medium Phone"}:continue
-        if not (isinstance(m.get("id"),str) and re.fullmatch(r"[A-Za-z0-9_-]{1,64}\.arm",m["id"]) and m.get("form")=="VIRTUAL" and API in m.get("supportedVersionIds",[]) and "deprecated" not in m.get("tags",[])):continue
+        # Diagnostic run found the actual exact ID. Never choose a sibling, alias or name match.
+        if not isinstance(m,dict) or m.get("id")!=PINNED_MODEL_ID:continue
+        tags=m.get("tags",[])
+        versions=m.get("supportedVersionIds",[])
+        if not (m.get("form")=="VIRTUAL" and isinstance(versions,list) and API in versions and
+                isinstance(tags,list) and all(isinstance(x,str) for x in tags) and
+                "deprecated" not in {x.lower() for x in tags}):continue
         abis=m.get("supportedAbis",[])
         if not(isinstance(abis,list) and all(isinstance(x,str) for x in abis)):continue
         filtered=[]
@@ -184,7 +195,7 @@ def check_catalog(obj,t):
             else:abi=a
             if abi not in filtered:filtered.append(abi)
         if filtered and filtered[0]=="arm64-v8a" and set(filtered)<={"arm64-v8a","armeabi-v7a","armeabi"}:
-            eligible.append({"id":m["id"],"name":m["name"],"api":36,"form":"VIRTUAL","abis":filtered})
+            eligible.append({"id":PINNED_MODEL_ID,"api":36,"form":"VIRTUAL","abis":filtered})
     need(len(eligible)==1,"UNIQUE_APPROVED_ARM_CATALOG_MODEL_NOT_FOUND")
     return eligible[0]
 
@@ -233,7 +244,7 @@ def preflight(t,client,report=print):
     return digest({"schema":"weave-ftl-read-only-preflight-v1","tuple":digest(t),"checks":record}), selected["id"]
 
 def build_run_argv(gcloud,t,model,token_path,dirpath):
-    need(re.fullmatch(r"[A-Za-z0-9_-]{1,64}\.arm",model),"SUBMIT_MODEL_NOT_CATALOG_BOUND")
+    need(model==PINNED_MODEL_ID,"SUBMIT_MODEL_NOT_CATALOG_BOUND")
     # Explicitly use the one ephemeral token and exact project, not any runner default identity.
     paths={n:str((dirpath/n).resolve()) for n in PUBLIC}
     for path in paths.values(): need("," not in path and "=" not in path and "\n" not in path,"UNSAFE_STAGE_PATH")
@@ -259,7 +270,7 @@ def launch_once(t,model,gcloud,token,dirpath):
     need(gcloud is not None,"GCLOUD_REQUIRED_FOR_SUBMISSION")
     for n,(_,size,sha) in PUBLIC.items(): check_file(dirpath/n,size,sha)
     for n,(size,sha) in CONTROLLER.items(): check_file(HERE/n,size,sha)
-    # Branch-create event + exact commit WIF pin protects separate jobs; also reserve local invocation.
+    # Existing non-forced push event + exact commit WIF pin protects separate jobs; also reserve local invocation.
     try:
         fd=os.open(dirpath/"submission-attempted",os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600);os.close(fd)
     except FileExistsError: raise Hold("SUBMISSION_ALREADY_ATTEMPTED_IN_JOB") from None
