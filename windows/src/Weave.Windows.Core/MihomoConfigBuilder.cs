@@ -7,6 +7,10 @@ namespace Weave.Windows.Core;
 
 public sealed class MihomoConfigBuilder
 {
+    internal const string NodeHealthCheckUrl = "https://www.gstatic.com/generate_204";
+    internal const string NodeHealthExpectedStatus = "204";
+    private const int AutomaticHealthIntervalSeconds = 180;
+
     public RuntimeBundle Build(
         IReadOnlyCollection<SubscriptionRecord> subscriptions,
         IReadOnlyCollection<WindowsAppRoute> routes,
@@ -137,6 +141,14 @@ public sealed class MihomoConfigBuilder
 
         // DIRECT is built into Mihomo; redefining it is a duplicate-name error.
         if (ProxyChain.Enabled(options)) builder.AppendLine(ProxyChain.Build(byId, selectedSubscription, selectedNodeId, options));
+        // Mihomo v1.19.30 ignores an identical group test URL registered on
+        // an already configured provider. A disabled provider then has interval
+        // zero, so its automatic group has no initial/periodic health schedule.
+        // Enable the existing lazy schedule only for actual automatic routes,
+        // not for fixed/chain-only providers.
+        var automatic = routes.Where(route => route.Target.Kind == RouteKind.Automatic)
+            .Select(route => route.Target.SubscriptionId).ToHashSet(StringComparer.Ordinal);
+        if (selectedNodeId is null && !ProxyChain.Enabled(options)) automatic.Add(selectedSubscription.Id);
         builder.AppendLine("proxy-providers:");
         foreach (var subscription in subscriptions)
         {
@@ -146,10 +158,12 @@ public sealed class MihomoConfigBuilder
             builder.AppendLine("    override:");
             builder.AppendLine($"      additional-prefix: {YamlString(NodePrefix(subscription.Id))}");
             builder.AppendLine("    health-check:");
-            builder.AppendLine("      enable: false");
+            var activeAutomatic = automatic.Contains(subscription.Id);
+            builder.AppendLine($"      enable: {(activeAutomatic ? "true" : "false")}");
             builder.AppendLine("      lazy: true");
-            builder.AppendLine("      url: https://www.gstatic.com/generate_204");
-            builder.AppendLine("      interval: 300");
+            builder.AppendLine($"      url: {NodeHealthCheckUrl}");
+            builder.AppendLine($"      interval: {(activeAutomatic ? AutomaticHealthIntervalSeconds : 300)}");
+            builder.AppendLine($"      expected-status: {YamlString(NodeHealthExpectedStatus)}");
         }
 
         builder.AppendLine("proxy-groups:");
@@ -165,8 +179,9 @@ public sealed class MihomoConfigBuilder
             builder.AppendLine("    type: url-test");
             builder.AppendLine("    use:");
             builder.AppendLine($"      - {YamlString(ProviderName(subscription))}");
-            builder.AppendLine("    url: https://www.gstatic.com/generate_204");
-            builder.AppendLine("    interval: 180");
+            builder.AppendLine($"    url: {NodeHealthCheckUrl}");
+            builder.AppendLine($"    interval: {AutomaticHealthIntervalSeconds}");
+            builder.AppendLine($"    expected-status: {YamlString(NodeHealthExpectedStatus)}");
             builder.AppendLine("    lazy: true");
             builder.AppendLine("    tolerance: 50");
             builder.AppendLine("    timeout: 5000");

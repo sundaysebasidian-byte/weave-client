@@ -112,7 +112,11 @@ public sealed partial class MihomoController : IDisposable
 
     public async Task<int?> ProbeNodeAsync(string nodeName, CancellationToken cancellationToken)
     {
-        var path = $"proxies/{Uri.EscapeDataString(nodeName)}/delay?timeout=5000&url={Uri.EscapeDataString("https://www.gstatic.com/generate_204")}";
+        // The core stores alive state per URL. Use the same expected status as
+        // automatic health checks so a manual probe cannot mark a non-204 exit
+        // alive for that group. The pinned /delay response is still latency,
+        // not independent proof of the upstream status.
+        var path = $"proxies/{Uri.EscapeDataString(nodeName)}/delay?timeout=5000&url={Uri.EscapeDataString(MihomoConfigBuilder.NodeHealthCheckUrl)}&expected={MihomoConfigBuilder.NodeHealthExpectedStatus}";
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(7));
         // Per-request client timeout is bounded by this operation's token, never by a retry loop.

@@ -269,10 +269,10 @@ public sealed partial class MainWindow
         var connected = _model.IsConnected;
         var current = connected && _sessionTraffic.Endpoint is { } endpoint &&
             ReferenceEquals(endpoint, _model.ActiveConnection);
-        var have = current && _traffic.Count > 0;
-        var (dv, du) = have ? RateFormat.Parts(_traffic.LastDown) : ("—", "");
+        var latest = current && _traffic.Count > 0 ? _sessionTraffic.CurrentRates : null;
+        var (dv, du) = latest is { } rates ? RateFormat.Parts(rates.Down) : ("—", "");
         DownloadValue.Text = dv; DownloadUnit.Text = du;
-        var (uv, uu) = have ? RateFormat.Parts(_traffic.LastUp) : ("—", "");
+        var (uv, uu) = latest is { } upload ? RateFormat.Parts(upload.Up) : ("—", "");
         UploadValue.Text = uv; UploadUnit.Text = uu;
         var total = current ? _sessionTraffic.Total : null;
         var (sv, su) = total is long measured ? RateFormat.Total(measured) : ("—", "");
@@ -285,7 +285,7 @@ public sealed partial class MainWindow
         LatencyValue.Text = connected && latency.HasValue ? latency.Value.ToString() : "—";
         LatencyUnit.Text = connected && latency.HasValue ? "ms" : "";
         UptimeValue.Text = current && _connectedAt is { } since ? RateFormat.Duration(DateTimeOffset.UtcNow - since) : "—";
-        Chart.SetData(_traffic, Math.Max(1, _samplingSeconds), have);
+        Chart.SetData(_traffic, Math.Max(1, _samplingSeconds), latest.HasValue);
     }
 
     // Sampling feeds the session series even on other pages. Only its presentation
@@ -324,16 +324,15 @@ public sealed partial class MainWindow
     {
         if (_closed || generation != _samplingGeneration || !_model.IsConnected ||
             !ReferenceEquals(endpoint, _model.ActiveConnection) || !ReferenceEquals(endpoint, _sessionTraffic.Endpoint)) return;
-        var validRates = sample.Ready && sample.Down >= 0 && sample.Up >= 0;
-        _sessionTraffic.Observe(endpoint, validRates ? sample.Totals : null);
-        if (!validRates)
+        if (!_sessionTraffic.ObserveSample(endpoint, sample)) return;
+        if (_sessionTraffic.CurrentRates is not { } rates)
         {
-            // Keep the chart's last rates as before, but never label stale counters as
-            // fresh measured volume after a failed frame.
+            // Keep history in the series, but do not paint its previous rate
+            // or a hover point as "now" after a failed observation.
             if (_dashboardTelemetryVisible) PaintTrafficSample();
             return;
         }
-        _traffic.Add(sample.Down, sample.Up, _samplingSeconds);
+        _traffic.Add(rates.Down, rates.Up, _samplingSeconds);
         if (_dashboardTelemetryVisible) PaintTrafficSample();
         // Back off to 10 s after three idle samples; return to 2 s as soon as traffic resumes.
         _idleTrafficSamples = sample.Down == 0 && sample.Up == 0 ? Math.Min(3, _idleTrafficSamples + 1) : 0;
@@ -361,7 +360,8 @@ public sealed partial class MainWindow
             _traffic.Add((long)(wave * 2.6 * 1048576), (long)((0.3 + 0.2 * Math.Sin(i / 5.0)) * 180 * 1024), 12);
         }
         if (_model.ActiveConnection is { } previewEndpoint)
-            _sessionTraffic.Observe(previewEndpoint, new(_traffic.TotalDown, _traffic.TotalUp));
+            _sessionTraffic.ObserveSample(previewEndpoint, new(true, _traffic.LastDown, _traffic.LastUp,
+                new(_traffic.TotalDown, _traffic.TotalUp)));
         if (_dashboardTelemetryVisible) StartUptimeTimer();
         // Picking the exit above is setup, not a change to apply. Selection and toggle events from that setup arrive later,
         // so settle the flag again once the queue has drained.

@@ -14,13 +14,26 @@ internal sealed class SessionTrafficEvidence
     private bool _resetDetected;
     internal ConnectionEndpoint? Endpoint { get; private set; }
     internal EngineTrafficTotals? Current { get; private set; }
+    // Latest observed rate pair, separate from cumulative evidence and history.
+    // A failed frame is unknown; a valid zero pair is still a measured sample.
+    internal (long Down, long Up)? CurrentRates { get; private set; }
 
     internal bool Activate(ConnectionEndpoint? endpoint)
     {
         if (ReferenceEquals(Endpoint, endpoint)) return false;
         Endpoint = endpoint;
         Current = _lastGood = null;
+        CurrentRates = null;
         _resetDetected = false;
+        return true;
+    }
+
+    internal bool ObserveSample(ConnectionEndpoint endpoint, ConnectionSample sample)
+    {
+        var validRates = sample.Ready && sample.Down >= 0 && sample.Up >= 0;
+        // Observe also rejects obsolete endpoint instances before changing any evidence.
+        if (!Observe(endpoint, validRates ? sample.Totals : null)) return false;
+        CurrentRates = validRates ? (sample.Down, sample.Up) : null;
         return true;
     }
 

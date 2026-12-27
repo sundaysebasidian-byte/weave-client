@@ -628,7 +628,7 @@ public sealed partial class MainWindow : Window
                 ReferenceEquals(endpoint, _model.ActiveConnection) && ReferenceEquals(endpoint, _sessionTraffic.Endpoint))
             {
                 _traffic.Clear();
-                _sessionTraffic.Observe(endpoint, null);
+                _sessionTraffic.ObserveSample(endpoint, new(false, 0, 0));
                 UpdateTrafficTexts();
                 _messageKind = MessageKind.Error;
                 MessageText.Text = error.Message;
