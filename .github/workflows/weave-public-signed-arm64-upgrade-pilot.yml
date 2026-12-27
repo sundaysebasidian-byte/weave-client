@@ -1,0 +1,37 @@
+name: Public signed ARM64 upgrade pilot (late UID-scoped KVM with owned VM proof)
+on:
+  push:
+    branches:
+      - qa/public-signed-arm64-upgrade-pilot-kvm-v4b-20261227
+permissions:
+  contents: read
+jobs:
+  public-pair:
+    if: github.repository == 'sundaysebasidian-byte/weave-client' && github.event.created == true && github.event.deleted == false && github.event.forced == false && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Read-only KVM device and exact scope preflight
+        run: python3 tools/weave-public-upgrade-pilot/pilot.py scope-preflight
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+      - name: Public signed pair only
+        run: bash tools/weave-public-upgrade-pilot/launch.sh
+      - name: Exact ACL restoration fallback (always, bounded)
+        if: always()
+        run: bash tools/weave-public-upgrade-pilot/launch.sh cleanup-only
+      - name: Public synthetic pilot receipts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: weave-public-signed-upgrade-pilot
+          path: ${{ runner.temp }}/weave-public-pilot-receipts
+          retention-days: 3
+          if-no-files-found: ignore
