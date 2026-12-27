@@ -32,6 +32,10 @@ public sealed class KnotView : UserControl
     private readonly ScaleTransform _rippleScale = new();
     private WriteableBitmap? _frontBitmap;
     private KnotPalette _palette;
+    private readonly KnotPresentation _presentation = new();
+    private KnotState? _paintedState;
+    private KnotPalette _paintedPalette;
+    private bool CanRender => _presentation.CanRender(_unloaded, _sealedForClose);
     private KnotState _state = KnotState.Idle;
     private double _progress = 1;
     private DispatcherQueueTimer? _timer;
@@ -60,14 +64,21 @@ public sealed class KnotView : UserControl
         IsTabStop = false;
         IsHitTestVisible = false;
         AutomationProperties.SetAccessibilityView(this, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
+        // A live compact layout changes this actual element's Visibility
+        // independently of page/tray/minimize state. Static self-callback:
+        // no external observation, timer, or captured owner.
+        RegisterPropertyChangedCallback(UIElement.VisibilityProperty, static (owner, _) =>
+            ((KnotView)owner).ReconcileElementVisibility());
         Loaded += (_, _) =>
         {
             if (_sealedForClose) return;
+            // Reconcile the actual element before enabling the loaded path.
+            ReconcileElementVisibility();
             _unloaded = false;
             _observedRoot = XamlRoot;
             if (_observedRoot is not null) _observedRoot.Changed += RasterScaleChanged;
             _rasterScale = XamlRoot?.RasterizationScale ?? 1;
-            if (_palette != default) Render();
+            if (_palette != default && CanRender) RestorePresentation();
         };
         Unloaded += (_, _) => SuspendRendering();
         SizeChanged += (_, _) => { PlaceSun(); Render(); };
@@ -88,6 +99,46 @@ public sealed class KnotView : UserControl
         _unloaded = true;
         ++_renderGeneration;
         _pendingFrame = null;
+        StopPresentationMotion();
+        SettleTarget();
+        if (_observedRoot is not null) _observedRoot.Changed -= RasterScaleChanged;
+        _observedRoot = null;
+        _frontBitmap = null;
+    }
+
+    // Called from the same dashboard visibility lifecycle as its traffic UI.
+    // Do not queue hidden raster frames; a single already-running worker is
+    // bounded by the existing renderer and fenced before it can publish.
+    internal void SetPresentationVisible(bool visible)
+    {
+        if (_sealedForClose || !_presentation.SetVisible(visible)) return;
+        ReconcileEffectiveVisibility();
+    }
+
+    private void ReconcileElementVisibility()
+    {
+        if (_sealedForClose || !_presentation.SetElementVisible(Visibility == Microsoft.UI.Xaml.Visibility.Visible)) return;
+        ReconcileEffectiveVisibility();
+    }
+
+    private void ReconcileEffectiveVisibility()
+    {
+        ++_renderGeneration;
+        _pendingFrame = null;
+        StopPresentationMotion();
+        SettleTarget();
+        if (CanRender) RestorePresentation();
+        else if (!_unloaded) ResetCompositing();
+    }
+
+    private void SettleTarget()
+    {
+        _state = _presentation.Target;
+        _progress = _presentation.SettledProgress;
+    }
+
+    private void StopPresentationMotion()
+    {
         StopWeaving();
         var fade = _fade;
         _fade = null;
@@ -95,19 +146,48 @@ public sealed class KnotView : UserControl
         var ignite = _ignite;
         _ignite = null;
         ignite?.Stop();
-        if (_observedRoot is not null) _observedRoot.Changed -= RasterScaleChanged;
-        _observedRoot = null;
-        _frontBitmap = null;
+    }
+
+    // Only called from a live loaded presentation, never from Unloaded/close.
+    private void ResetCompositing()
+    {
+        _back.Source = null;
+        _back.Opacity = 1;
+        _front.Opacity = 1;
+        _frontScale.ScaleX = _frontScale.ScaleY = 1;
+        _bloom.Opacity = _ripple.Opacity = 0;
+    }
+
+    private void RestorePresentation()
+    {
+        if (!CanRender || _palette == default) return;
+        ResetCompositing();
+        SettleTarget();
+        // Do not briefly display a previously connecting/connected or old-theme
+        // bitmap after a hidden state change. A matching real last frame can be
+        // retained until the fresh raster, preserving smooth visible return.
+        if (!_presentation.CanReusePaint(_paintedState, _paintedPalette, _palette))
+        {
+            _front.Source = null;
+            _frontBitmap = null;
+            _paintedState = null;
+        }
+        Render();
+        if (_state == KnotState.Connecting && PageMotion.AnimationsAllowed)
+            RunWeaveTimer(_progress);
     }
 
     /// <summary>Draws the knot in a fixed state immediately (first frame, theme change).</summary>
     public void Apply(KnotPalette palette, KnotState state, double progress = 1)
     {
         if (_sealedForClose) return;
+        _presentation.Request(state);
+        _palette = palette;
+        if (!CanRender) { SettleTarget(); return; }
         StopWeaving();
         _fade?.Stop();
         _renderGeneration++;
-        _palette = palette; _state = state; _progress = progress;
+        _state = state; _progress = progress;
         _back.Source = null;
         _front.Opacity = 1;
         _frontScale.ScaleX = _frontScale.ScaleY = 1;
@@ -118,18 +198,25 @@ public sealed class KnotView : UserControl
     public void BeginWeaving(KnotPalette palette)
     {
         if (_sealedForClose) return;
+        _presentation.Request(KnotState.Connecting);
         _palette = palette;
+        if (!CanRender) { SettleTarget(); return; }
         if (!PageMotion.AnimationsAllowed) { Apply(palette, KnotState.Connecting, 0.7); return; }
         Snapshot();
         _state = KnotState.Connecting;
         _progress = 0;
         _front.Opacity = 1; // the ghost stays underneath while the ribbon is woven over it
         Render();
+        RunWeaveTimer(0);
+    }
+
+    private void RunWeaveTimer(double start)
+    {
         RunTimer(elapsed =>
         {
-            // Approaches 85% and breathes there until the connection is confirmed.
-            var t = elapsed.TotalSeconds;
-            _progress = 0.85 * (1 - Math.Exp(-t / 0.75)) + 0.015 * Math.Sin(t * 2.4);
+            // Same visible entry curve (start=0); resume from a settled
+            // connecting ribbon instead of replaying or freezing that entry.
+            _progress = KnotPresentation.ConnectingProgress(start, elapsed);
             Render();
             return false;
         });
@@ -139,7 +226,9 @@ public sealed class KnotView : UserControl
     public void CompleteWeave(KnotPalette palette)
     {
         if (_sealedForClose) return;
+        _presentation.Request(KnotState.Connected);
         _palette = palette;
+        if (!CanRender) { SettleTarget(); return; }
         if (!PageMotion.AnimationsAllowed) { Apply(palette, KnotState.Connected); return; }
         var start = _state == KnotState.Connecting ? Math.Clamp(_progress, 0, 1) : 0;
         if (_state != KnotState.Connecting)
@@ -167,8 +256,10 @@ public sealed class KnotView : UserControl
     public void FadeTo(KnotPalette palette, KnotState state)
     {
         if (_sealedForClose) return;
-        StopWeaving();
+        _presentation.Request(state);
         _palette = palette;
+        if (!CanRender) { SettleTarget(); return; }
+        StopWeaving();
         if (!PageMotion.AnimationsAllowed) { Apply(palette, state); return; }
         Snapshot();
         _state = state; _progress = state == KnotState.Connecting ? 0.3 : 1;
@@ -180,7 +271,7 @@ public sealed class KnotView : UserControl
     {
         var generation = _renderGeneration;
         await WaitForRenderAsync();
-        if (_unloaded || generation != _renderGeneration) return;
+        if (!CanRender || generation != _renderGeneration) return;
         CrossFade(duration, scale);
         if (ignite) Ignite();
     }
@@ -194,12 +285,12 @@ public sealed class KnotView : UserControl
 
     private void RunTimer(Func<TimeSpan, bool> frame)
     {
-        if (_unloaded) return;
+        if (!CanRender) return;
         StopWeaving();
-        var started = DateTimeOffset.UtcNow;
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
         var timer = DispatcherQueue.CreateTimer();
         timer.Interval = TimeSpan.FromMilliseconds(33);
-        timer.Tick += (_, _) => { if (ReferenceEquals(_timer, timer) && frame(DateTimeOffset.UtcNow - started)) StopWeaving(); };
+        timer.Tick += (_, _) => { if (ReferenceEquals(_timer, timer) && CanRender && frame(System.Diagnostics.Stopwatch.GetElapsedTime(started))) StopWeaving(); };
         _timer = timer;
         timer.Start();
     }
@@ -245,7 +336,7 @@ public sealed class KnotView : UserControl
     // The sun catches: a warm bloom swells and settles while a thin ring ripples outwards.
     private void Ignite()
     {
-        if (_palette == default) return;
+        if (_palette == default || !CanRender) return;
         var (r, g, b, _) = Appearance.ParseHex(_palette.Sun);
         var sun = global::Windows.UI.Color.FromArgb(255, r, g, b);
         var clear = sun; clear.A = 0;
@@ -298,7 +389,7 @@ public sealed class KnotView : UserControl
 
     private void Render()
     {
-        if (_palette == default || _unloaded) return;
+        if (_palette == default || !CanRender) return;
         var scale = XamlRoot?.RasterizationScale ?? 1.25;
         var side = ActualWidth > 0 && ActualHeight > 0 ? Math.Min(ActualWidth, ActualHeight) : LogicalSize;
         var pixels = (int)Math.Clamp(Math.Ceiling(side * scale), 160, 1100);
@@ -326,7 +417,7 @@ public sealed class KnotView : UserControl
             {
                 _pendingFrame = null;
                 var bytes = await Task.Run(() => KnotRenderer.Render(frame.Pixels, frame.Palette, frame.State, frame.Progress));
-                if (_unloaded || frame.Generation != _renderGeneration || frame.Palette != _palette || frame.State != _state) continue;
+                if (!_presentation.CanPublish(_unloaded, _sealedForClose, frame.Generation, _renderGeneration) || frame.Palette != _palette || frame.State != _state) continue;
                 if (_frontBitmap is null || _frontBitmap.PixelWidth != frame.Pixels)
                 {
                     _frontBitmap = new WriteableBitmap(frame.Pixels, frame.Pixels);
@@ -334,6 +425,8 @@ public sealed class KnotView : UserControl
                 }
                 bytes.CopyTo(_frontBitmap.PixelBuffer);
                 _frontBitmap.Invalidate();
+                _paintedState = frame.State;
+                _paintedPalette = frame.Palette;
             }
         }
         catch (Exception error) { App.RecordStartupFailure(error); }

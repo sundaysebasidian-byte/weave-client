@@ -3,6 +3,7 @@ package io.weave.client.ui
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.os.Looper
 import android.provider.Settings
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.result.ActivityResult
@@ -11,6 +12,7 @@ import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -24,7 +26,7 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -35,6 +37,7 @@ import io.weave.client.domain.WeaveLanguage
 import io.weave.client.ui.update.fixtureNextRelease
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -108,10 +111,12 @@ class NextUpdateUiTest {
         val checks = AtomicInteger()
         val cancelledChecks = AtomicInteger()
         val launches = AtomicInteger()
+        val appliedStatuses = ConcurrentHashMap.newKeySet<String>()
         val owner = object : ActivityResultRegistryOwner {
             override val activityResultRegistry = object : ActivityResultRegistry() {
                 override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>,
                     input: I, options: ActivityOptionsCompat?) {
+                    assertEquals(Looper.getMainLooper(), Looper.myLooper())
                     assertEquals(Intent.ACTION_CREATE_DOCUMENT, contract.createIntent(context, input).action)
                     launches.incrementAndGet()
                     dispatchResult(requestCode, Activity.RESULT_CANCELED, null)
@@ -126,16 +131,26 @@ class NextUpdateUiTest {
                         downloadApk = { _, _, _ -> apk },
                         saveApk = { _, _, _, _ -> error("Cancelled picker must not write an APK") },
                     ) { _, _ ->
+                        assertTrue("Fixture feed must exercise the worker dispatch", Looper.myLooper() != Looper.getMainLooper())
                         when (checks.incrementAndGet()) {
                             1 -> true to release
                             2 -> try {
                                 awaitCancellation()
                             } finally {
+                                assertTrue("Cancellation must return through the worker", Looper.myLooper() != Looper.getMainLooper())
                                 cancelledChecks.incrementAndGet()
                             }
                             else -> true to null
                         }
                     }
+                }
+                // Observe the real controller transitions without adding any Compose state.
+                val statusAtApply = controller.status
+                SideEffect {
+                    check(Looper.myLooper() == Looper.getMainLooper()) {
+                        "Updater composition must apply on Android main: $statusAtApply"
+                    }
+                    statusAtApply?.let(appliedStatuses::add)
                 }
                 val snackbar = remember { SnackbarHostState() }
                 androidx.compose.runtime.LaunchedEffect(controller) { controller.foreground() }
@@ -165,6 +180,8 @@ class NextUpdateUiTest {
             }
             compose.onNodeWithTag("app-update-install").assertDoesNotExist()
             compose.onNodeWithTag("app-update-save").assertDoesNotExist()
+            compose.waitForIdle()
+            assertTrue(appliedStatuses.containsAll(listOf("CHECKING", "VERIFIED", "CURRENT")))
         } finally {
             apk.delete()
             context.deleteSharedPreferences(prefsName)

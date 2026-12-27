@@ -36,6 +36,7 @@ public sealed partial class MainWindow : Window
     private readonly DomainRuleDraft _domainDraft = new();
     private readonly UnresolvedChainSelection _unresolvedChain = new();
     private Preferences? _lastPreferenceView;
+    private DnsPreferenceSelection _savedDnsPreference = new((int)DnsProfile.Privacy, "");
     private readonly TaskCompletionSource _dataReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private bool _settingsDirty;
     private bool _connectAccent = true;
@@ -195,6 +196,11 @@ public sealed partial class MainWindow : Window
             // Compare later automatic saves with what was actually displayed after a
             // successful load, not with the raw file or defaults from before restore.
             _lastPreferenceView = ReadPreferenceControls();
+            // The displayed view is trimmed for change detection; retain the
+            // exact saved DNS value separately so an unrelated save cannot
+            // silently rewrite or activate a legacy invalid custom value.
+            _savedDnsPreference = new(_lastPreferenceView.Dns,
+                _model.InitialPreferences?.CustomDns ?? _lastPreferenceView.CustomDns);
             _dataLoaded = true;
             SubscriptionsPanel.IsEnabled = NodesPanel.IsEnabled = ReceiveButton.IsEnabled = ShareStartButton.IsEnabled = true;
             DomainRulesBox.IsEnabled = DomainRuleSaveButton.IsEnabled = true;
@@ -404,6 +410,7 @@ public sealed partial class MainWindow : Window
             return;
         }
 
+        if (!ValidateDnsBeforeConnection()) return;
         if (!TrySavePreferences()) return;
         await RunActionAsync(async () =>
         {
@@ -856,6 +863,23 @@ public sealed partial class MainWindow : Window
             chain.Subscription, chain.Node, explicitDomainDraft ?? _domainDraft.Committed);
     }
 
+    private bool ValidateDnsBeforeConnection()
+    {
+        if (DnsPreferenceDraft.CanConnect(DnsSelector.SelectedIndex, CustomDnsBox.Text)) return true;
+        if (_hiddenToTray) ShowFromTray();
+        NavigateTo("3");
+        MessageText.Text = L.T("自订 DNS 必须是有效的 HTTPS 或 TLS 地址");
+        // NavigateTo enqueues restoration of the page's old scroll offset.
+        // Queue this after restoration so the invalid field is actually in view.
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (_closed || _page != "3" || DnsPreferenceDraft.CanConnect(DnsSelector.SelectedIndex, CustomDnsBox.Text)) return;
+            CustomDnsBox.StartBringIntoView();
+            CustomDnsBox.Focus(FocusState.Programmatic);
+        });
+        return false;
+    }
+
     private bool TrySavePreferences(string? explicitDomainDraft = null)
     {
         // Until the library has been read the selectors are empty; saving now would overwrite the stored choices.
@@ -863,15 +887,23 @@ public sealed partial class MainWindow : Window
         try
         {
             var value = ReadPreferenceControls(explicitDomainDraft);
+            // An invalid active custom draft may remain in the textbox, but
+            // automatic close or unrelated explicit rule saves must not persist
+            // that new setting. Keep the previous DNS selection/value while
+            // saving any independent valid changes.
+            var dns = DnsPreferenceDraft.ForStorage(value.Dns, CustomDnsBox.Text, _savedDnsPreference);
+            value = value with { Dns = dns.Profile, CustomDns = dns.Endpoint };
+            var comparison = value with { CustomDns = value.CustomDns.Trim() };
             // Merely opening/closing the app is not an edit. In particular, don't
             // replace a newer file with a snapshot when nothing in this UI changed.
             // An explicit Save must still report a real filesystem failure.
-            if (explicitDomainDraft is null && value == _lastPreferenceView) return true;
+            if (explicitDomainDraft is null && comparison == _lastPreferenceView) return true;
             Directory.CreateDirectory(Path.GetDirectoryName(PreferencesPath)!);
             var data = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(value);
             try { AtomicFile.WriteAllBytes(PreferencesPath, new WindowsDpapiProtector().Protect(data)); }
             finally { System.Security.Cryptography.CryptographicOperations.ZeroMemory(data); }
-            _lastPreferenceView = value;
+            _lastPreferenceView = comparison;
+            _savedDnsPreference = dns;
             return true;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
@@ -1013,6 +1045,7 @@ public sealed partial class MainWindow : Window
     {
         if (RejectUnavailableLibrary()) return;
         if (_busy) return;
+        if (!ValidateDnsBeforeConnection()) return;
         var stopped = false;
         await RunActionAsync(async () => { await _model.DisconnectAsync(); stopped = true; });
         if (stopped && !_closed) ConnectButton_Click(sender, e);

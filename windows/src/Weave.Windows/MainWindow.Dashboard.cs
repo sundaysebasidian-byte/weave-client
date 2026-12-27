@@ -312,6 +312,10 @@ public sealed partial class MainWindow
     private void SyncDashboardTelemetry()
     {
         var visible = _initialized && !_closed && !_hiddenToTray && !_minimized && _page == "0";
+        // This is presentation-only: traffic sampling semantics are unchanged.
+        // The knot has an independent initial visibility flag, so reconcile it
+        // even if the traffic presentation's state has not changed.
+        Knot?.SetPresentationVisible(visible);
         if (_dashboardTelemetryVisible == visible) return;
         _dashboardTelemetryVisible = visible;
         if (!visible) { StopUptimeTimer(); return; }
