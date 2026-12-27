@@ -124,7 +124,8 @@ public sealed partial class UiText
     public string SendToPhoneLabel => L.T("发送到手机");
     public string ThisDeviceSLANAddress => L.T("发送所用的本机局域网地址");
     public string RefreshAddresses => L.T("刷新网络地址");
-    public string ToSendSelectSubscriptionsInYourLibrary => L.T("发送：先到订阅页勾选订阅，再点击“同步到手机”。");
+    public string ToSendSelectSubscriptionsInYourLibrary => L.T("先在订阅页勾选订阅，然后生成一次性链接。");
+    public string GenerateOneTimeLink => L.T("生成一次性链接");
     public string OneTimeEncryptedLink => L.T("一次性加密链接");
     public string NotSharing => L.T("尚未开始分享");
     public string CopyLink => L.T("复制链接");

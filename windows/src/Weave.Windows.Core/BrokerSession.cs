@@ -27,7 +27,7 @@ public sealed class BrokerSession(string runtimeRoot, string coreExecutable, str
             case BrokerStart start:
                 // Advertise in an existing v1 reply field: old decoders reject new properties.
                 return new(request.Id, Runtime: await StartAsync(start.Profile, token).ConfigureAwait(false), Ready: true,
-                    Addresses: ["traffic-totals-v1"]);
+                    Addresses: ["traffic-totals-v1", TunReadiness.Capability(_core?.TunIpv6 ?? TunIpv6Readiness.Unknown)]);
             case BrokerStop:
                 await DisposeAsync().ConfigureAwait(false);
                 return new(request.Id, Ready: false);

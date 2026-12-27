@@ -14,14 +14,20 @@ public sealed partial class MainWindow
     private CancellationTokenSource? _shareStartupCancellation;
     private IReadOnlyList<TransferSubscription> _pendingTransfer = Array.Empty<TransferSubscription>();
     private bool _cameraScanning;
+    private bool _requireLanAddressChoice, _updatingLanAddresses, _lanAddressReadFailed;
+    private sealed class StaleLanShareAddressException : InvalidOperationException { }
     private int _shareCount;
-    private bool _sharePublished;
+    private readonly LanTransferPublication<OneTimeLanTransferServer> _sharePublication = new();
+    private bool SharePublished => _sharePublication.Current is not null;
+    private const string ShareAddressRetired = "旧分享地址已改变或无法确认，旧链接已撤销。请确认网络后重新生成。";
+    private const string ShareCloseUnconfirmed = "旧链接已撤销，但通道关闭尚未确认。";
     private string _shareStatusKey = "尚未开始分享";
     private const string ShareFinished = "分享通道已关闭（已传送、超时或连接中断）。如接收未完成，请重新生成。";
 
     private void ClearSharePresentation(string status)
     {
-        _sharePublished = false;
+        _sharePublication.Clear();
+        CopyShareLinkButton.IsEnabled = false;
         _shareCount = 0;
         _shareStatusKey = status;
         ShareQr.Source = null; ShareQr.Visibility = Visibility.Collapsed;
@@ -31,12 +37,152 @@ public sealed partial class MainWindow
 
     private void RefreshShareLanguage()
     {
-        if (_sharePublished && _shareOwner.Current is { } server && !server.Completion.IsCompleted)
+        if (_sharePublication.Current is { } published && _shareOwner.IsOwner(published.Revision, published.Owner) && !published.Owner.Completion.IsCompleted)
         {
-            ShareCode.Text = L.T("两端核对码  ") + server.Link.ConfirmationCode();
-            ShareStatus.Text = L.F($"正在分享 {_shareCount} 份订阅 · 5 分钟有效 · 接收一次即关闭");
+            ShareCode.Text = L.T("两端核对码  ") + published.Owner.Link.ConfirmationCode();
+            ShareStatus.Text = SharingStatus(_shareCount, published.Address.Address);
         }
-        else ShareStatus.Text = L.T(_sharePublished ? ShareFinished : _shareStatusKey);
+        else ShareStatus.Text = L.T(SharePublished ? ShareFinished : _shareStatusKey);
+        UpdateLanAddressHint();
+    }
+
+    private static string SharingStatus(int count, string host) =>
+        L.F($"正在分享 {count} 份订阅 · 5 分钟有效 · 接收一次即关闭") +
+        "\n" + L.T("当前分享地址") + " " + host;
+
+    private void OpenShareAddressPanel()
+    {
+        NavigateTo("5");
+        SendSection.IsExpanded = true;
+        ReceiveSection.IsExpanded = false;
+    }
+
+    private string LanAddressFeedback() => _lanAddressReadFailed ? L.T("无法读取网络接口") :
+        (LanAddress.Items.Count == 0 ? L.T("没有可用的局域网 IPv4 地址，请连接与手机相同的 Wi-Fi、热点或 USB 网络。") :
+            L.T("请选择连接手机的 Wi-Fi、热点或 USB 网络地址"));
+
+    private void UpdateLanAddressHint()
+    {
+        if (LanAddressHint is null) return;
+        var show = _lanAddressReadFailed || LanAddress.SelectedItem is not LanTransferAddressChoice;
+        LanAddressHint.Text = show ? LanAddressFeedback() : "";
+        LanAddressHint.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    // Once an explicit read observes an invalid/unknown old owner, revoke the
+    // publication and copyable UI synchronously, before awaiting owned cleanup.
+    private bool RetireObservedInvalidShare(IReadOnlyList<LanTransferAddressChoice>? choices)
+    {
+        var snapshot = _sharePublication.Current;
+        if (snapshot is null) return false;
+        var retired = _sharePublication.RetireInvalid(_shareOwner, snapshot, choices, snapshot.Owner.Completion.IsCompleted);
+        if (retired is not { } invalid) return false;
+        _requireLanAddressChoice = true; // no auto-selection after a stale/unknown publication
+        try
+        {
+            ClearSharePresentation(ShareAddressRetired);
+            if (!_closed)
+            {
+                MessageText.Text = L.T(ShareAddressRetired);
+                Toast(MessageText.Text, MessageKind.Warning);
+            }
+        }
+        finally
+        {
+            // A synchronous failed retirement must publish its warning AFTER the
+            // revocation feedback. Cancellation is still tracked even if UI fails.
+            var cleanup = QueueShareRetirement(invalid.Retired);
+            _ = ObserveAddressRetirementAsync(invalid.Revision, cleanup);
+        }
+        return true;
+    }
+
+    private async Task ObserveAddressRetirementAsync(ulong revision, Task cleanup)
+    {
+        try
+        {
+            await cleanup;
+            if (ReferenceEquals(_shareCleanup, cleanup) && cleanup.IsCompletedSuccessfully)
+                _shareCleanup = Task.CompletedTask;
+        }
+        // A failed close remains tracked until an explicit transition awaits it.
+        // Otherwise a synchronously failed observer could allow the next start
+        // in the same dispatcher action to bypass the failed cleanup.
+        catch (Exception)
+        {
+            if (!_closed && _shareOwner.IsCurrent(revision))
+            {
+                ClearSharePresentation(ShareCloseUnconfirmed);
+                MessageText.Text = L.T(ShareCloseUnconfirmed);
+                Toast(MessageText.Text, MessageKind.Warning);
+            }
+        }
+    }
+
+    private LanTransferAddressChoice? RefreshLanAddressChoices() => RefreshLanAddressChoices(out _);
+
+    private LanTransferAddressChoice? RefreshLanAddressChoices(out bool revoked)
+    {
+        revoked = false;
+        var previous = LanAddress.SelectedItem as LanTransferAddressChoice;
+        _updatingLanAddresses = true;
+        try
+        {
+            IReadOnlyList<LanTransferAddressChoice>? choices;
+            try { choices = OneTimeLanTransferServer.LocalAddressChoices(); }
+            // Scope the fallback strictly to the actual NIC observation. Unknown
+            // provider failures cannot crash a synchronous UI action or leave
+            // an old owner actionable; do not catch UI/ownership errors here.
+            catch (Exception) { choices = null; }
+            revoked = RetireObservedInvalidShare(choices);
+            if (choices is null)
+            {
+                _requireLanAddressChoice |= previous is not null;
+                _lanAddressReadFailed = true;
+                LanAddress.ItemsSource = Array.Empty<LanTransferAddressChoice>();
+                LanAddress.SelectedItem = null;
+                LanAddress.SelectedIndex = -1;
+                return null;
+            }
+            var decision = LanTransferAddressCatalog.Reconcile(choices, previous, _requireLanAddressChoice);
+            _lanAddressReadFailed = false;
+            _requireLanAddressChoice = decision.RequireExplicitChoice;
+            LanAddress.ItemsSource = choices;
+            LanAddress.SelectedItem = decision.Selected;
+            if (decision.Selected is null) LanAddress.SelectedIndex = -1;
+            return decision.Selected;
+        }
+        finally
+        {
+            _updatingLanAddresses = false;
+            UpdateLanAddressHint();
+        }
+    }
+
+    private void LanAddress_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_updatingLanAddresses) return;
+        if (LanAddress.SelectedItem is LanTransferAddressChoice) _requireLanAddressChoice = false;
+        UpdateLanAddressHint();
+    }
+
+    private void SendSection_Expanding(Expander sender, ExpanderExpandingEventArgs args)
+    {
+        // Opening the panel merely reads interface identities; no listener starts.
+        if (!_closed && !_busy) RefreshLanAddressChoices();
+    }
+
+    private static void RequireCurrentShareAddress(LanTransferAddressChoice choice)
+    {
+        try
+        {
+            if (LanTransferAddressCatalog.Find(OneTimeLanTransferServer.LocalAddressChoices(), choice) is null)
+                throw new StaleLanShareAddressException();
+        }
+        catch (System.Net.NetworkInformation.NetworkInformationException)
+        {
+            throw new StaleLanShareAddressException();
+        }
     }
 
     // Detach happens on the UI dispatcher before any await. Only the detached owner is retired.
@@ -61,27 +207,49 @@ public sealed partial class MainWindow
     {
         if (RejectUnavailableLibrary()) return;
         var selected = SubscriptionListView.SelectedItems.Cast<SubscriptionRecord>().ToArray();
-        if (selected.Length == 0) { MessageText.Text = L.T("先在订阅列表勾选要同步的订阅"); return; }
+        if (selected.Length == 0)
+        {
+            MessageText.Text = L.T("先在订阅列表勾选要同步的订阅");
+            Toast(MessageText.Text, MessageKind.Warning);
+            return;
+        }
         await RunActionAsync(async () =>
         {
-            var host = LanAddress.SelectedItem as string ?? throw new InvalidOperationException(L.T("请选择连接手机的 Wi-Fi、热点或 USB 网络地址"));
+            // The picker can hold an address from an earlier network. Always
+            // reconcile current local owners before creating a server.
+            var choice = RefreshLanAddressChoices(out var revoked);
+            OpenShareAddressPanel();
+            if (choice is null)
+            {
+                if (!revoked)
+                {
+                    MessageText.Text = LanAddressFeedback();
+                    Toast(MessageText.Text, MessageKind.Warning);
+                }
+                return;
+            }
+            // A synchronous close failure must not start a new listener in
+            // this same action. Keep its specific warning and tracked error.
+            if (revoked && _shareCleanup.IsCompleted && !_shareCleanup.IsCompletedSuccessfully) return;
             var items = selected.Select(record => new TransferSubscription(record.Name, record.Source, record.ProviderYaml)).ToArray();
             var (revision, retired) = _shareOwner.Advance();
             ClearSharePresentation("正在准备分享…");
+            LanAddress.IsEnabled = ShareAddressRefreshButton.IsEnabled = false;
             using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
             _shareStartupCancellation = cancellation;
-            var start = StartOwnedShareAsync(revision, host, items, QueueShareRetirement(retired), cancellation.Token);
+            var start = StartOwnedShareAsync(revision, choice, items, QueueShareRetirement(retired), cancellation.Token);
             _shareStartTask = start;
             try { await start; }
             finally
             {
                 if (ReferenceEquals(_shareStartTask, start)) _shareStartTask = null;
                 if (ReferenceEquals(_shareStartupCancellation, cancellation)) _shareStartupCancellation = null;
+                if (!_closed) LanAddress.IsEnabled = ShareAddressRefreshButton.IsEnabled = true;
             }
         });
     }
 
-    private async Task StartOwnedShareAsync(ulong revision, string host, TransferSubscription[] items, Task prior, CancellationToken token)
+    private async Task StartOwnedShareAsync(ulong revision, LanTransferAddressChoice choice, TransferSubscription[] items, Task prior, CancellationToken token)
     {
         OneTimeLanTransferServer? server = null;
         try
@@ -89,7 +257,12 @@ public sealed partial class MainWindow
             await AwaitShareRetirementAsync(prior);
             if (_closed || !_shareOwner.IsCurrent(revision)) return;
             token.ThrowIfCancellationRequested();
-            server = await Task.Run(() => new OneTimeLanTransferServer(host, items), token);
+            server = await Task.Run(() =>
+            {
+                RequireCurrentShareAddress(choice);
+                token.ThrowIfCancellationRequested();
+                return new OneTimeLanTransferServer(choice.Address, items);
+            }, token);
             // Constructor/QR may finish after Stop or Close. Never publish a stale owner's link.
             if (_closed || token.IsCancellationRequested || !_shareOwner.TryOwn(revision, server))
             {
@@ -102,22 +275,49 @@ public sealed partial class MainWindow
             var image = await QrTransfer.RenderAsync(link);
             if (_closed || token.IsCancellationRequested || !_shareOwner.IsOwner(revision, server) || server.Completion.IsCompleted) return;
 
+            // The interface could have changed while generating the QR. Never
+            // publish an invitation to a different or now-ambiguous address owner.
+            RequireCurrentShareAddress(choice);
             // All active presentation fields are published together, only after rendering succeeds.
+            if (!_sharePublication.TryPublish(_shareOwner, revision, server, choice))
+                throw new InvalidOperationException(L.T(ShareFinished));
             _shareCount = items.Length;
-            _sharePublished = true;
             ShareLink.Text = link;
             ShareCode.Text = L.T("两端核对码  ") + code; ShareCode.Visibility = Visibility.Visible;
             ShareQr.Source = image; ShareQr.Visibility = Visibility.Visible;
-            ShareStatus.Text = L.F($"正在分享 {items.Length} 份订阅 · 5 分钟有效 · 接收一次即关闭");
+            ShareStatus.Text = SharingStatus(items.Length, server.Link.Host);
+            CopyShareLinkButton.IsEnabled = true;
             SendSection.IsExpanded = true; ReceiveSection.IsExpanded = false;
             NavigateTo("5");
         }
-        catch
+        catch (Exception error)
         {
             if (server is not null && _shareOwner.ReleaseIfOwned(revision, server))
                 await AwaitShareRetirementAsync(QueueShareRetirement(server));
             // A revoked action cannot overwrite the current generation's feedback.
             if (_closed || token.IsCancellationRequested || !_shareOwner.IsCurrent(revision)) return;
+            if (server is null && prior.IsCompleted && !prior.IsCompletedSuccessfully)
+            {
+                // A failed retired owner is not a successful predecessor.
+                // No new server was constructed; explain the unconfirmed close.
+                ClearSharePresentation(ShareCloseUnconfirmed);
+                MessageText.Text = L.T(ShareCloseUnconfirmed);
+                Toast(MessageText.Text, MessageKind.Warning);
+                return;
+            }
+            if (error is StaleLanShareAddressException)
+            {
+                // An observed stale owner must be explicitly chosen again even
+                // if the next enumeration happens to return one address.
+                _requireLanAddressChoice = true;
+                LanAddress.SelectedItem = null;
+                RefreshLanAddressChoices();
+                ClearSharePresentation("所选网络地址已改变，请重新选择后再分享。");
+                OpenShareAddressPanel();
+                MessageText.Text = L.T("所选网络地址已改变，请重新选择后再分享。");
+                Toast(MessageText.Text, MessageKind.Warning);
+                return;
+            }
             ClearSharePresentation(ShareFinished);
             throw;
         }
@@ -139,29 +339,44 @@ public sealed partial class MainWindow
         ClearSharePresentation("正在停止分享…");
         var pending = _shareStartTask ?? Task.CompletedTask;
         var cleanup = AwaitShareRetirementAsync(QueueShareRetirement(retired));
+        var stopped = false;
         try
         {
             try { _shareStartupCancellation?.Cancel(); }
             finally { await Task.WhenAll(pending, cleanup); }
+            stopped = true;
         }
         finally
         {
-            if (_shareOwner.IsCurrent(revision)) ClearSharePresentation("分享已停止");
+            if (_shareOwner.IsCurrent(revision)) ClearSharePresentation(stopped ? "分享已停止" : ShareCloseUnconfirmed);
         }
     }
 
     private async void StopShare_Click(object sender, RoutedEventArgs e)
     {
-        try { await StopShareAsync(); } catch { MessageText.Text = L.T("分享已关闭"); }
+        try { await StopShareAsync(); }
+        catch
+        {
+            if (!_closed && _shareStatusKey == ShareCloseUnconfirmed)
+                MessageText.Text = L.T(ShareCloseUnconfirmed);
+        }
     }
     private void RefreshAddresses_Click(object sender, RoutedEventArgs e)
     {
-        try { LanAddress.ItemsSource = OneTimeLanTransferServer.LocalAddresses(); LanAddress.SelectedIndex = 0; }
-        catch (System.Net.NetworkInformation.NetworkInformationException) { MessageText.Text = L.T("无法读取网络接口"); }
+        if (_busy || _closed) return;
+        if (RefreshLanAddressChoices(out var revoked) is null && !revoked) MessageText.Text = LanAddressFeedback();
     }
     private void CopyShareLink_Click(object sender, RoutedEventArgs e)
     {
-        if (!_sharePublished || _shareOwner.Current is not { } server || server.Completion.IsCompleted || ShareLink.Text.Length == 0) { Toast(L.T("请先开始分享，再复制一次性链接。"), MessageKind.Warning); return; }
+        var published = _sharePublication.Current;
+        if (published is null || !_shareOwner.IsOwner(published.Revision, published.Owner) ||
+            published.Owner.Completion.IsCompleted || ShareLink.Text.Length == 0)
+        { Toast(L.T("请先开始分享，再复制一次性链接。"), MessageKind.Warning); return; }
+        // Copy is a deliberate action too: observe the current interface owner
+        // before copying an invitation. No background listener or polling added.
+        RefreshLanAddressChoices();
+        if (!ReferenceEquals(_sharePublication.Current, published) || !_shareOwner.IsOwner(published.Revision, published.Owner) ||
+            published.Owner.Completion.IsCompleted || ShareLink.Text.Length == 0) return;
         CopyText(ShareLink.Text, L.T("已复制一次性链接，已请求禁用剪贴板历史和跨设备漫游；不要发到公开群聊"));
     }
     private async void ReceiveLan_Click(object sender, RoutedEventArgs e)

@@ -15,6 +15,7 @@ public sealed record BrokerProfile(BrokerSubscription[] Subscriptions, BrokerApp
     public static BrokerProfile FromLocal(IReadOnlyCollection<SubscriptionRecord> subscriptions,
         IReadOnlyCollection<WindowsAppRoute> routes, string? subscriptionId, string? nodeId, WindowsNetworkOptions options)
     {
+        MihomoConfigBuilder.ValidateDnsOptions(options);
         var activeRoutes = options.RoutingMode == RoutingMode.Rule ? routes : [];
         var required = MihomoConfigBuilder.RequiredSubscriptions(subscriptions, activeRoutes, subscriptionId, options);
         return new(required.Select(item => new BrokerSubscription(item.Id, item.ProviderYaml,
@@ -42,10 +43,7 @@ public sealed record BrokerProfile(BrokerSubscription[] Subscriptions, BrokerApp
         CheckId(Settings.ChainEntryNodeId);
         if (Settings.DnsProfile == DnsProfile.Custom)
         {
-            if (Settings.CustomDnsEndpoint is not { Length: > 0 and <= 2048 } dns || dns.Any(char.IsControl) ||
-                !Uri.TryCreate(dns, UriKind.Absolute, out var uri) || uri.Scheme is not ("https" or "tls") ||
-                string.IsNullOrEmpty(uri.Host) || uri.UserInfo.Length != 0 || uri.Fragment.Length != 0 ||
-                (uri.Scheme == "tls" && (uri.AbsolutePath is not ("" or "/") || uri.Query.Length != 0))) throw Invalid();
+            if (!MihomoConfigBuilder.IsSupportedCustomDnsEndpoint(Settings.CustomDnsEndpoint)) throw Invalid();
         }
         else if (Settings.CustomDnsEndpoint is not null) throw Invalid();
 

@@ -28,6 +28,7 @@ public static class PrivacyLabText
         ["HTTPS 出口未知，无法进行一致性判断。"] = "HTTPS exit is unknown; consistency cannot be assessed.",
         ["公网候选与本次 HTTPS 出口一致（仅当前浏览器）。"] = "Public candidates match this HTTPS exit (this browser only).",
         ["发现不一致的公网候选，请检查 WebRTC、IPv6 路由或多出口配置。"] = "Different public candidates found. Check WebRTC, IPv6 routes or multiple exits.",
+        ["部分候选地址或对应 IP 族的 HTTPS 出口无法确认，无法判断整体一致性，不能证明无泄漏。"] = "Some candidates or their corresponding HTTPS family lookups could not be verified. Overall consistency is unknown; this does not prove the absence of leaks.",
         ["当前环境无法执行 WebRTC 测试，结果未知。"] = "WebRTC testing is unavailable in this environment. Result unknown.",
         ["平台: "] = "Platform: ", ["语言: "] = "Languages: ", ["时区: "] = "Time zone: ",
         ["屏幕: "] = "Screen: ", ["逻辑处理器: "] = "Logical processors: ",

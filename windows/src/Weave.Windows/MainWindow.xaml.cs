@@ -150,7 +150,6 @@ public sealed partial class MainWindow : Window
         UpdateNavigation();
         if (int.TryParse(Environment.GetEnvironmentVariable("WEAVE_PREVIEW_PAGE"), out var previewPage) && previewPage is >= 0 and <= 5)
             NavigateTo(previewPage.ToString());
-        RefreshAddresses_Click(this, new RoutedEventArgs());
         _ = InitializeDataAsync();
     }
 
@@ -197,7 +196,7 @@ public sealed partial class MainWindow : Window
             // successful load, not with the raw file or defaults from before restore.
             _lastPreferenceView = ReadPreferenceControls();
             _dataLoaded = true;
-            SubscriptionsPanel.IsEnabled = NodesPanel.IsEnabled = ReceiveButton.IsEnabled = true;
+            SubscriptionsPanel.IsEnabled = NodesPanel.IsEnabled = ReceiveButton.IsEnabled = ShareStartButton.IsEnabled = true;
             DomainRulesBox.IsEnabled = DomainRuleSaveButton.IsEnabled = true;
             RouteReadWarning.Visibility = Visibility.Collapsed;
             RouteSaveButton.IsEnabled = ChooseExecutableButton.IsEnabled = true;
@@ -442,7 +441,7 @@ public sealed partial class MainWindow : Window
         if (_busy) { Toast(L.T("操作正在进行，请稍候或按 Esc 取消。"), MessageKind.Warning); return; }
         _busy = true;
         BusyBar.Visibility = Visibility.Visible;
-        ConnectButton.IsEnabled = false;
+        ConnectButton.IsEnabled = ShareStartButton.IsEnabled = false;
         ImportPanel.IsEnabled = false;
         RoutesPanel.IsEnabled = false;
         SubscriptionsPanel.IsEnabled = false;
@@ -472,7 +471,7 @@ public sealed partial class MainWindow : Window
             ConnectButton.IsEnabled = _model.IsConnected || (_dataLoaded && _model.LibraryViewUsable);
             ImportPanel.IsEnabled = _dataLoaded && _model.LibraryViewUsable;
             RoutesPanel.IsEnabled = _dataLoaded && _model.LibraryViewUsable;
-            SubscriptionsPanel.IsEnabled = _dataLoaded && _model.LibraryViewUsable;
+            SubscriptionsPanel.IsEnabled = ShareStartButton.IsEnabled = _dataLoaded && _model.LibraryViewUsable;
             if (!_closed) UpdateStatus();
         }
 

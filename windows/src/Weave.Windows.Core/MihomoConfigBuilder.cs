@@ -19,6 +19,7 @@ public sealed class MihomoConfigBuilder
         WindowsNetworkOptions options,
         string runtimeDirectory)
     {
+        ValidateDnsOptions(options);
         if (options.RoutingMode == RoutingMode.Direct) return BuildDirect(options, runtimeDirectory);
         var activeRoutes = options.RoutingMode == RoutingMode.Rule ? routes : Array.Empty<WindowsAppRoute>();
         var usable = RequiredSubscriptions(subscriptions, activeRoutes, selectedSubscriptionId, options);
@@ -54,7 +55,7 @@ public sealed class MihomoConfigBuilder
 
         // Check the whole configuration before persisting any credential-bearing
         // provider snippets; stale routes or invalid options leave no partial session.
-        var yaml = BuildYaml(usable, byId, activeRoutes, selectedSubscription, selectedNodeId, options, mixedPort, controllerPort, secret)
+        var yaml = BuildYamlWithAddresses(usable, byId, activeRoutes, selectedSubscription, selectedNodeId, options, mixedPort, controllerPort, secret, out var addressSpace)
             + ReadinessTunnel(readinessListenPort, readinessTargetPort);
 
         var providersDirectory = Path.Combine(runtimeDirectory, "providers");
@@ -108,7 +109,7 @@ public sealed class MihomoConfigBuilder
             ControllerSecret = secret,
             ReadinessListenPort = readinessListenPort,
             ReadinessTargetPort = readinessTargetPort,
-            RequiresTun = options.EnableTun,
+            RequiresTun = options.EnableTun, TunAddresses = addressSpace,
             ProviderNodeCounts = usable.ToDictionary(ProviderName, subscription => subscription.Nodes.Count),
             RequiredSelections = requiredSelections,
             ProxyTrafficLeaves = proxyLeaves,
@@ -131,13 +132,23 @@ public sealed class MihomoConfigBuilder
         IReadOnlyCollection<WindowsAppRoute> routes,
         SubscriptionRecord selectedSubscription,
         string? selectedNodeId,
-        WindowsNetworkOptions options, int mixedPort, int controllerPort, string secret)
+        WindowsNetworkOptions options, int mixedPort, int controllerPort, string secret) =>
+        BuildYamlWithAddresses(subscriptions, byId, routes, selectedSubscription, selectedNodeId, options, mixedPort, controllerPort, secret, out _);
+
+    private static string BuildYamlWithAddresses(
+        IReadOnlyList<SubscriptionRecord> subscriptions,
+        IReadOnlyDictionary<string, SubscriptionRecord> byId,
+        IReadOnlyCollection<WindowsAppRoute> routes,
+        SubscriptionRecord selectedSubscription,
+        string? selectedNodeId,
+        WindowsNetworkOptions options, int mixedPort, int controllerPort, string secret,
+        out TunAddressSpace? addressSpace)
     {
         var selectedGroup = ProxyChain.Enabled(options) ? "WEAVE-CHAIN" : selectedNodeId is null
             ? AutomaticGroup(selectedSubscription)
             : FixedGroup(selectedSubscription, selectedNodeId);
         var builder = new StringBuilder();
-        AppendNetworkSettings(builder, options, mixedPort, controllerPort, secret);
+        addressSpace = AppendNetworkSettings(builder, options, mixedPort, controllerPort, secret);
 
         // DIRECT is built into Mihomo; redefining it is a duplicate-name error.
         if (ProxyChain.Enabled(options)) builder.AppendLine(ProxyChain.Build(byId, selectedSubscription, selectedNodeId, options));
@@ -254,7 +265,7 @@ public sealed class MihomoConfigBuilder
         return builder.ToString();
     }
 
-    private static void AppendNetworkSettings(StringBuilder builder, WindowsNetworkOptions options, int mixedPort, int controllerPort, string secret)
+    private static TunAddressSpace? AppendNetworkSettings(StringBuilder builder, WindowsNetworkOptions options, int mixedPort, int controllerPort, string secret)
     {
         var addressSpace = options.EnableTun ? TunAddressSpace.Current(options.Ipv6Enabled) : null;
         builder.AppendLine($"mixed-port: {mixedPort}");
@@ -312,7 +323,7 @@ public sealed class MihomoConfigBuilder
         builder.AppendLine("  proxy-server-nameserver:");
         builder.AppendLine("    - 'https://223.5.5.5/dns-query'");
         builder.AppendLine("    - 'https://1.1.1.1/dns-query'");
-
+        return addressSpace;
     }
 
     private static RuntimeBundle BuildDirect(WindowsNetworkOptions options, string directory)
@@ -324,7 +335,7 @@ public sealed class MihomoConfigBuilder
         var readinessTargetPort = AvailablePort(mixedPort, controllerPort, readinessListenPort);
         var secret = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
         var builder = new StringBuilder();
-        AppendNetworkSettings(builder, options, mixedPort, controllerPort, secret);
+        var addressSpace = AppendNetworkSettings(builder, options, mixedPort, controllerPort, secret);
         builder.AppendLine("rules:");
         if (options.BlockUdpStun)
         {
@@ -337,23 +348,141 @@ public sealed class MihomoConfigBuilder
         var path = Path.Combine(directory, "config.yaml");
         File.WriteAllText(path, builder.ToString(), new UTF8Encoding(false));
         return new RuntimeBundle { Directory = directory, ConfigPath = path, MixedPort = mixedPort,
-            ControllerPort = controllerPort, ControllerSecret = secret, RequiresTun = options.EnableTun,
+            ControllerPort = controllerPort, ControllerSecret = secret, RequiresTun = options.EnableTun, TunAddresses = addressSpace,
             ReadinessListenPort = readinessListenPort, ReadinessTargetPort = readinessTargetPort };
+    }
+
+    internal static bool IsSupportedCustomDnsEndpoint(string? text)
+    {
+        // Mihomo treats literal fragments as proxy/interface parameters and drops
+        // URL queries from its HTTPS/TLS DNS endpoint. Reject unsupported syntax,
+        // rather than silently altering it or allowing mode-dependent routing.
+        if (text is not { Length: > 0 and <= 2048 } ||
+            !text.Equals(text.Trim(), StringComparison.Ordinal) || text.Any(char.IsControl) ||
+            text.Contains('#') || text.Contains('?') ||
+            !Uri.TryCreate(text, UriKind.Absolute, out var endpoint) ||
+            endpoint.Scheme is not ("https" or "tls") || string.IsNullOrEmpty(endpoint.Host) ||
+            endpoint.UserInfo.Length != 0 || endpoint.Fragment.Length != 0 || endpoint.Query.Length != 0)
+            return false;
+
+        // Uri may repair malformed percent escapes but the pinned core parses the raw text.
+        for (var i = 0; i < text.Length; i++)
+        {
+            if (text[i] != '%') continue;
+            if (i + 2 >= text.Length || !char.IsAsciiHexDigit(text[i + 1]) || !char.IsAsciiHexDigit(text[i + 2]))
+                return false;
+            i += 2;
+        }
+
+        // Uri can normalize away invalid raw suffixes such as "[::1]foo".
+        // Examine the actual authority passed to Mihomo, never the path.
+        var authority = text.IndexOf("://", StringComparison.Ordinal);
+        if (authority < 0) return false;
+        var hostStart = authority + 3;
+        var path = text.IndexOf('/', hostStart);
+        var rawAuthority = text.AsSpan(hostStart, (path < 0 ? text.Length : path) - hostStart);
+        if (rawAuthority.IsEmpty || rawAuthority.Contains('@') || rawAuthority.Contains('\\'))
+            return false;
+        if (rawAuthority[0] == '[')
+        {
+            var close = rawAuthority.IndexOf(']');
+            if (close <= 1 || !IsSupportedRawDnsIpv6Literal(rawAuthority[1..close]))
+                return false;
+            var suffix = rawAuthority[(close + 1)..];
+            if (!suffix.IsEmpty &&
+                (suffix[0] != ':' || suffix.Length == 1 ||
+                 !ushort.TryParse(suffix[1..], System.Globalization.NumberStyles.None,
+                     System.Globalization.CultureInfo.InvariantCulture, out _)))
+                return false;
+        }
+        else if (rawAuthority.Contains('[') || rawAuthority.Contains(']'))
+            return false;
+
+        if (endpoint.Scheme != "tls") return true;
+        if (endpoint.AbsolutePath is not ("" or "/")) return false;
+        // Also reject non-root raw paths that Uri might normalize to "/".
+        return path < 0 || path == text.Length - 1;
+    }
+
+    private static bool IsSupportedRawDnsIpv6Literal(ReadOnlySpan<char> literal)
+    {
+        // Uri may treat an arbitrary '%' as a scope delimiter and discard the
+        // raw zone text. The actual core uses Go's net/url, then netip and
+        // SplitHostPort. Only RFC 6874's literal %25 starts the URI zone.
+        var zoneStart = literal.IndexOf("%25", StringComparison.Ordinal);
+        var address = zoneStart < 0 ? literal : literal[..zoneStart];
+        foreach (var c in address)
+            if (!char.IsAsciiHexDigit(c) && c is not (':' or '.')) return false;
+        if (!System.Net.IPAddress.TryParse(address, out var ip) ||
+            ip.AddressFamily != System.Net.Sockets.AddressFamily.InterNetworkV6)
+            return false;
+
+        // Go's netip rejects embedded dotted IPv4 octets with leading zeros,
+        // even when Uri and IPAddress accept that normalized IPv6 address.
+        if (address.Contains('.'))
+        {
+            var octets = address[(address.LastIndexOf(':') + 1)..];
+            var count = 0;
+            while (true)
+            {
+                var dot = octets.IndexOf('.');
+                var part = dot < 0 ? octets : octets[..dot];
+                if (part.IsEmpty || part.Length > 3 ||
+                    (part.Length > 1 && part[0] == '0') ||
+                    !byte.TryParse(part, System.Globalization.NumberStyles.None,
+                        System.Globalization.CultureInfo.InvariantCulture, out _))
+                    return false;
+                count++;
+                if (dot < 0) break;
+                octets = octets[(dot + 1)..];
+            }
+            if (count != 4) return false;
+        }
+
+        if (zoneStart < 0) return true;
+        var zone = literal[(zoneStart + 3)..];
+        if (zone.IsEmpty) return false;
+        for (var i = 0; i < zone.Length; i++)
+        {
+            var c = zone[i];
+            if (c == '%')
+            {
+                // Unlike escaped DNS path bytes, Go's encodeZone accepts only
+                // %25, %20, or unescaped ASCII host bytes. Escaped non-ASCII
+                // is invalid; raw non-ASCII zone characters stay permitted.
+                if (i + 2 >= zone.Length ||
+                    !byte.TryParse(zone.Slice(i + 1, 2), System.Globalization.NumberStyles.AllowHexSpecifier,
+                        System.Globalization.CultureInfo.InvariantCulture, out var decoded) ||
+                    (decoded != '%' && decoded != ' ' && !IsRawDnsZoneAscii((char)decoded)))
+                    return false;
+                i += 2;
+            }
+            else if (c < 128 && !IsRawDnsZoneAscii(c))
+                return false;
+        }
+        return true;
+    }
+
+    private static bool IsRawDnsZoneAscii(char c) =>
+        char.IsAsciiLetterOrDigit(c) ||
+        // Go's encodeHost/encodeZone host punctuation, excluding brackets:
+        // decoded or nested brackets fail the core's SplitHostPort/parseHost.
+        c is '!' or '$' or '&' or '\'' or '(' or ')' or '*' or '+' or ',' or ';' or '=' or ':' or '<' or '>' or '"' or '-' or '_' or '.' or '~';
+
+    internal static void ValidateDnsOptions(WindowsNetworkOptions options)
+    {
+        if (options.DnsProfile == DnsProfile.Custom && !IsSupportedCustomDnsEndpoint(options.CustomDnsEndpoint))
+            throw new InvalidDataException(L.T("自订 DNS 必须是有效的 HTTPS 或 TLS 地址"));
     }
 
     private static IEnumerable<string> DnsEndpoints(WindowsNetworkOptions options)
     {
-        if (options.DnsProfile == DnsProfile.Custom &&
-            (!Uri.TryCreate(options.CustomDnsEndpoint, UriKind.Absolute, out var endpoint) ||
-             endpoint.Scheme is not ("https" or "tls") || string.IsNullOrEmpty(endpoint.Host) ||
-             !string.IsNullOrEmpty(endpoint.UserInfo)))
-            throw new InvalidDataException(L.T("自订 DNS 必须是有效的 HTTPS 或 TLS 地址"));
+        ValidateDnsOptions(options);
         return options.DnsProfile switch
         {
             DnsProfile.AdBlock => new[] { "https://dns.adguard-dns.com/dns-query" },
             DnsProfile.Family => new[] { "https://family.adguard-dns.com/dns-query" },
-            DnsProfile.Custom when Uri.TryCreate(options.CustomDnsEndpoint, UriKind.Absolute, out var custom) &&
-                                   custom.Scheme is "https" or "tls" => new[] { options.CustomDnsEndpoint! },
+            DnsProfile.Custom => new[] { options.CustomDnsEndpoint! },
             _ => new[] { "https://dns.alidns.com/dns-query", "https://doh.pub/dns-query" },
         };
     }

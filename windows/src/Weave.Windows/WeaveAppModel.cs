@@ -26,6 +26,9 @@ internal sealed class WeaveAppModel : IAsyncDisposable
     private readonly SemaphoreSlim _connectionGate = new(1, 1);
     private readonly DurableRouteEdits _routeEdits;
     private readonly InitialConfigRead _initialConfig = new();
+    // Serializes recheck publication with observed network/core invalidation.
+    // The connection gate already serializes actual connect/disconnect with a recheck.
+    private readonly object _networkEvidenceGate = new();
     private long _networkRevision;
     public long NetworkRevision => Interlocked.Read(ref _networkRevision);
     /// <summary>May be raised on a worker thread; subscribers must marshal to the UI thread.</summary>
@@ -86,7 +89,8 @@ internal sealed class WeaveAppModel : IAsyncDisposable
 
     public SessionEventJournal SessionEvents { get; } = new();
     private volatile string _status = "未连接";
-    public string Status { get => L.T(_status) + (_runtimeCleanupPending ? " · " + L.T("会话配置尚未清理") : ""); private set { _status = value; if (!_previewConnected) SessionEvents.Record(value); } }
+    public string Status { get => L.T(_status) + (IsConnected && ActiveConnection is { RequiresTun: true } connection
+        ? TunReadiness.StatusSuffix(connection.TunIpv6) : "") + (_runtimeCleanupPending ? " · " + L.T("会话配置尚未清理") : ""); private set { _status = value; if (!_previewConnected) SessionEvents.Record(value); } }
 
     /// <summary>Registry recovery, DPAPI and vault reads run on a worker; only the collections are filled on the caller's (UI) thread.</summary>
     internal Preferences? InitialPreferences { get; private set; }
@@ -359,6 +363,7 @@ internal sealed class WeaveAppModel : IAsyncDisposable
             var routes = AppRoutes.ToArray();
             var options = NetworkOptions;
             if (IsConnected) return;
+            MihomoConfigBuilder.ValidateDnsOptions(options);
             await StopCoreAsync().ConfigureAwait(false);
             _systemProxy.Recover();
             try
@@ -386,10 +391,10 @@ internal sealed class WeaveAppModel : IAsyncDisposable
                     { throw new IOException(error.Code switch
                         {
                             "invalid-profile" => L.T("W-S03：订阅或路由配置未通过核心服务校验。请检查节点协议及选项，更新订阅后重试。"),
-                            "timeout" => L.T("W-S04：核心服务启动超时。请检查其他客户端的 TUN 状态后重试。"),
+                            "timeout" => L.T("W-S04：核心服务启动超时。请检查其他 VPN 占用的 TUN 和 IPv4/IPv6 适配器状态后重试。"),
                             _ => L.T("W-S02：核心服务未能启动连接。请检查订阅、路由设置和其他客户端的 TUN 状态。"),
                         }, error); }
-                    ActiveConnection = new(runtime.MixedPort, true, runtime.ProviderNodeCounts);
+                    ActiveConnection = new(runtime.MixedPort, true, runtime.ProviderNodeCounts) { TunIpv6 = broker.TunIpv6 };
                 }
                 else
                 {
@@ -438,11 +443,18 @@ internal sealed class WeaveAppModel : IAsyncDisposable
 
     private void CoreExited()
     {
-        Interlocked.Increment(ref _networkRevision);
-        Health = ConnectionHealthState.Unchecked;
-        Status = "核心已停止";
+        lock (_networkEvidenceGate)
+        {
+            Interlocked.Increment(ref _networkRevision);
+            Health = ConnectionHealthState.Unchecked;
+            Status = "核心已停止";
+        }
         try { _systemProxy.Recover(); }
-        catch { Status = "核心已停止；系统代理恢复失败，请在 Windows 设置中检查"; }
+        catch
+        {
+            lock (_networkEvidenceGate)
+                Status = "核心已停止；系统代理恢复失败，请在 Windows 设置中检查";
+        }
         StatusChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -549,10 +561,24 @@ internal sealed class WeaveAppModel : IAsyncDisposable
 
     public void InvalidateNetworkEvidence()
     {
-        Interlocked.Increment(ref _networkRevision);
-        if (!IsConnected) return;
-        Health = ConnectionHealthState.Unchecked;
-        Status = "网络已变化，等待重新确认";
+        // IsConnected may inspect the broker or OS process. Read it outside the
+        // evidence lock and retry a changed snapshot before publishing.
+        while (true)
+        {
+            var revision = Interlocked.Read(ref _networkRevision);
+            var endpoint = ActiveConnection;
+            var connected = IsConnected;
+            lock (_networkEvidenceGate)
+            {
+                if (revision != Interlocked.Read(ref _networkRevision) || !ReferenceEquals(endpoint, ActiveConnection))
+                    continue;
+                Interlocked.Increment(ref _networkRevision);
+                if (!connected) return;
+                Health = ConnectionHealthState.Unchecked;
+                Status = "网络已变化，等待重新确认";
+                break;
+            }
+        }
         StatusChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -561,17 +587,61 @@ internal sealed class WeaveAppModel : IAsyncDisposable
         await _connectionGate.WaitAsync(token);
         try
         {
-            if (!IsConnected || ActiveConnection is not { } bundle) return;
-            Health = ConnectionHealthState.Checking;
-            Status = "正在核验网络";
-            StatusChanged?.Invoke(this, EventArgs.Empty);
-            var revision = Interlocked.Read(ref _networkRevision);
-            var result = await ConnectionHealth.CheckAsync(bundle, token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
-            if (!IsConnected || !ReferenceEquals(bundle, ActiveConnection) || revision != Interlocked.Read(ref _networkRevision)) return;
-            Health = result;
-            Status = result == ConnectionHealthState.Reachable ? "网络连通性已确认" : "内核运行中 · 网络待确认";
-            StatusChanged?.Invoke(this, EventArgs.Empty);
+            var revision = Interlocked.Read(ref _networkRevision);
+            var bundle = ActiveConnection;
+            var connected = IsConnected;
+            lock (_networkEvidenceGate)
+            {
+                token.ThrowIfCancellationRequested();
+                if (!connected || bundle is null || !ReferenceEquals(bundle, ActiveConnection) ||
+                    revision != Interlocked.Read(ref _networkRevision)) return;
+                Health = ConnectionHealthState.Checking;
+                Status = "正在核验网络";
+            }
+            try
+            {
+                StatusChanged?.Invoke(this, EventArgs.Empty);
+                var result = await ConnectionHealth.CheckAsync(bundle, token).ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+                connected = IsConnected;
+                lock (_networkEvidenceGate)
+                {
+                    token.ThrowIfCancellationRequested();
+                    if (!connected || !ReferenceEquals(bundle, ActiveConnection) || revision != Interlocked.Read(ref _networkRevision)) return;
+                    Health = result;
+                    Status = result == ConnectionHealthState.Reachable ? "网络连通性已确认" : "内核运行中 · 网络待确认";
+                }
+                StatusChanged?.Invoke(this, EventArgs.Empty);
+            }
+            catch
+            {
+                // Cancellation or a failed checker is not a live checking operation.
+                // Never retire a newer endpoint/network revision's state.
+                try
+                {
+                    connected = IsConnected;
+                    var retired = false;
+                    lock (_networkEvidenceGate)
+                    {
+                        if (connected && ReferenceEquals(bundle, ActiveConnection) &&
+                            revision == Interlocked.Read(ref _networkRevision) && Health == ConnectionHealthState.Checking)
+                        {
+                            Health = ConnectionHealthState.Unchecked;
+                            Status = "内核运行中 · 网络待确认";
+                            retired = true;
+                        }
+                    }
+                    if (retired) StatusChanged?.Invoke(this, EventArgs.Empty);
+                }
+                catch (Exception error)
+                {
+                    // Do not replace the original cancellation/checker error if
+                    // reading the current lease or notifying observers itself fails.
+                    System.Diagnostics.Debug.WriteLine("Network recheck retirement failed: " + error.GetType().Name);
+                }
+                throw;
+            }
         }
         finally { _connectionGate.Release(); }
     }

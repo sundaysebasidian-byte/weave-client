@@ -32,6 +32,11 @@
                 <Setter Target="BusyBar.Margin" Value="16,0"/>
                 <Setter Target="Knot.Visibility" Value="Collapsed"/>
                 <Setter Target="HeroGlow.Visibility" Value="Collapsed"/>
+                <Setter Target="ConnectionHero.MinHeight" Value="300"/>
+                <Setter Target="HeroContent.Padding" Value="24,22,16,22"/>
+                <Setter Target="HeroCity.Margin" Value="0,10,0,10"/>
+                <Setter Target="TrafficContent.Padding" Value="28,18,28,18"/>
+                <Setter Target="Chart.Margin" Value="0,10,0,8"/>
             </VisualState.Setters></VisualState>
         </VisualStateGroup>
     </VisualStateManager.VisualStateGroups>
@@ -119,7 +124,7 @@
                         <local:ResponsiveGrid ColumnSpacing="12" RowSpacing="12" MinColumnWidth="330">
                             <!-- Hero: where the connection is going, and the one big button. -->
                             <ContentControl x:Name="ConnectionHero" local:ResponsiveGrid.Weight="1.4" Style="{StaticResource Tile}" MinHeight="340">
-                                <Grid Padding="34,30,16,30" ColumnSpacing="8">
+                                <Grid x:Name="HeroContent" Padding="34,30,16,30" ColumnSpacing="8">
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                     <Grid x:Name="HeroText">
                                     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
@@ -160,7 +165,7 @@
 
                             <!-- Live traffic. -->
                             <ContentControl x:Name="TrafficTile" local:ResponsiveGrid.Weight="1" Style="{StaticResource Tile}">
-                                <Grid Padding="28,26,28,22" RowSpacing="0">
+                                <Grid x:Name="TrafficContent" Padding="28,26,28,22" RowSpacing="0">
                                     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                                     <Grid ColumnSpacing="16">
                                         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -649,18 +654,20 @@
                                     <Button x:Name="ConfirmTransferButton" Style="{StaticResource SmallPillButton}" Click="ConfirmTransfer_Click" HorizontalAlignment="Left"><TextBlock Style="{StaticResource ButtonLabel}" Text="{Binding ImportSelectedSubscriptions, Source={StaticResource UiText}}"/></Button>
                                 </StackPanel>
                             </StackPanel></Expander>
-                            <Expander x:Name="SendSection" Header="{Binding SendToPhoneLabel, Source={StaticResource UiText}}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"><StackPanel Spacing="16">
+                            <Expander x:Name="SendSection" Expanding="SendSection_Expanding" Header="{Binding SendToPhoneLabel, Source={StaticResource UiText}}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"><StackPanel Spacing="16">
                                 <local:ResponsiveGrid ColumnSpacing="16" RowSpacing="16" MinColumnWidth="240">
-                                    <ComboBox x:Name="LanAddress" local:ResponsiveGrid.Weight="1" Header="{Binding ThisDeviceSLANAddress, Source={StaticResource UiText}}"/>
-                                    <Button local:ResponsiveGrid.Weight="0" Content="{Binding RefreshAddresses, Source={StaticResource UiText}}" Click="RefreshAddresses_Click" VerticalAlignment="Bottom"/>
+                                    <ComboBox x:Name="LanAddress" local:ResponsiveGrid.Weight="1" DisplayMemberPath="DisplayLabel" SelectionChanged="LanAddress_SelectionChanged" Header="{Binding ThisDeviceSLANAddress, Source={StaticResource UiText}}"/>
+                                    <Button x:Name="ShareAddressRefreshButton" local:ResponsiveGrid.Weight="0" Content="{Binding RefreshAddresses, Source={StaticResource UiText}}" Click="RefreshAddresses_Click" VerticalAlignment="Bottom"/>
                                 </local:ResponsiveGrid>
+                                <TextBlock x:Name="LanAddressHint" Visibility="Collapsed" TextWrapping="Wrap" Style="{StaticResource CaptionText}"/>
                                 <TextBlock Text="{Binding ToSendSelectSubscriptionsInYourLibrary, Source={StaticResource UiText}}" Style="{StaticResource CaptionText}"/>
+                                <Button x:Name="ShareStartButton" IsEnabled="False" Style="{StaticResource SmallPillButton}" Click="ShareLan_Click" HorizontalAlignment="Left"><TextBlock Style="{StaticResource ButtonLabel}" Text="{Binding GenerateOneTimeLink, Source={StaticResource UiText}}"/></Button>
                                 <Image x:Name="ShareQr" Width="280" Height="280" HorizontalAlignment="Left" Visibility="Collapsed"/>
                                 <TextBlock x:Name="ShareCode" Visibility="Collapsed" Style="{StaticResource SubtitleText}"/>
                                 <TextBox x:Name="ShareLink" IsReadOnly="True" TextWrapping="Wrap" Header="{Binding OneTimeEncryptedLink, Source={StaticResource UiText}}"/>
                                 <TextBlock x:Name="ShareStatus" Text="{Binding NotSharing, Source={StaticResource UiText}}" Style="{StaticResource SecondaryText}"/>
                                 <local:FlowPanel>
-                                    <Button Content="{Binding CopyLink, Source={StaticResource UiText}}" Click="CopyShareLink_Click"/>
+                                    <Button x:Name="CopyShareLinkButton" IsEnabled="False" Content="{Binding CopyLink, Source={StaticResource UiText}}" Click="CopyShareLink_Click"/>
                                     <Button Content="{Binding StopSharing, Source={StaticResource UiText}}" Click="StopShare_Click"/>
                                 </local:FlowPanel>
                             </StackPanel></Expander>

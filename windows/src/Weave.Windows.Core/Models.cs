@@ -235,9 +235,10 @@ public sealed record DomainRoute(string Kind, string Value, string Target)
             case "IP-CIDR":
             case "IP-CIDR6":
                 var parts = value.Split('/');
-                if (parts.Length != 2 || !System.Net.IPAddress.TryParse(parts[0], out var ip) ||
-                    !int.TryParse(parts[1], out var bits) || bits < 0 || bits > (kind == "IP-CIDR" ? 32 : 128) ||
-                    (ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork) != (kind == "IP-CIDR"))
+                // Mihomo uses Go netip.ParsePrefix, which does not accept the
+                // permissive address spellings and prefix signs accepted by IPAddress/int.TryParse.
+                if (parts.Length != 2 || !CanonicalPrefixLength(parts[1], kind == "IP-CIDR" ? 32 : 128) ||
+                    !StrictCidrAddress(parts[0], kind == "IP-CIDR"))
                     throw new InvalidDataException(L.T("规则 IP 网段无效"));
                 break;
             default:
@@ -246,12 +247,38 @@ public sealed record DomainRoute(string Kind, string Value, string Target)
         return new(kind, value, target);
         static bool ValidPort(string text, out ushort port) =>
             ushort.TryParse(text, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out port) && port != 0;
+
+        static bool CanonicalPrefixLength(string text, int max) =>
+            int.TryParse(text, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var bits) &&
+            bits >= 0 && bits <= max && text == bits.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+        static bool StrictCidrAddress(string text, bool ipv4)
+        {
+            // Reject bracketed addresses, IPv6 zones and non-ASCII spellings before parsing.
+            if (text.Any(c => !char.IsAsciiHexDigit(c) && c is not (':' or '.')) ||
+                !System.Net.IPAddress.TryParse(text, out var address))
+                return false;
+            if (ipv4)
+                return address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork &&
+                    text.Equals(address.ToString(), StringComparison.Ordinal);
+            if (address.AddressFamily != System.Net.Sockets.AddressFamily.InterNetworkV6)
+                return false;
+            if (!text.Contains('.')) return true;
+            // IPv6 may legitimately contain a dotted IPv4 tail; it must also be canonical.
+            var tail = text[(text.LastIndexOf(':') + 1)..];
+            return System.Net.IPAddress.TryParse(tail, out var embedded) &&
+                embedded.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork &&
+                tail.Equals(embedded.ToString(), StringComparison.Ordinal);
+        }
     }
 
     public string Compile() => $"{Kind},{Value},{(Target == "PROXY" ? "DEFAULT" : Target)}{(Kind.StartsWith("IP-", StringComparison.Ordinal) ? ",no-resolve" : "")}";
 }
 
-public sealed record ConnectionEndpoint(int MixedPort, bool RequiresTun, IReadOnlyDictionary<string, int> ProviderNodeCounts);
+public sealed record ConnectionEndpoint(int MixedPort, bool RequiresTun, IReadOnlyDictionary<string, int> ProviderNodeCounts)
+{
+    public TunIpv6Readiness TunIpv6 { get; init; }
+}
 
 public sealed class RuntimeBundle
 {
@@ -263,6 +290,7 @@ public sealed class RuntimeBundle
     internal int ReadinessListenPort { get; init; }
     internal int ReadinessTargetPort { get; init; }
     public bool RequiresTun { get; init; }
+    internal TunAddressSpace? TunAddresses { get; init; }
     public string TunDevice { get; init; } = "WeaveTun";
     public IReadOnlyDictionary<string, int> ProviderNodeCounts { get; init; } = new Dictionary<string, int>();
     internal IReadOnlySet<string> ProxyTrafficLeaves { get; init; } = new HashSet<string>(StringComparer.Ordinal);

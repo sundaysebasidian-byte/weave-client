@@ -48,6 +48,68 @@ public class ExitEvidenceRegressionTests
             new("代理出口 IPv6", "", Pending: true)]));
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task CompleteSplitExitProbeExplainsWebsiteOutcomeWithoutClaimingSystemFamily(bool ipv6, bool websitesPass)
+    {
+        using var client = new HttpClient(new SplitExitFixture(ipv6, websitesPass));
+        var rows = await NetworkDiagnostics.RunUsingClientAsync(client, CancellationToken.None);
+        Assert.Equal(11, rows.Count);
+        Assert.Equal(ipv6, rows[1].ExitVerified);
+        Assert.Equal(!ipv6, rows[0].ExitVerified);
+        Assert.Equal(ProbeFailure.Timeout, rows[ipv6 ? 0 : 1].Failure);
+        var confirmed = ipv6 ? "IPv6" : "IPv4";
+        var unconfirmed = ipv6 ? "IPv4" : "IPv6";
+        var expected = websitesPass
+            ? L.F($"代理出口 {confirmed} 已确认，{unconfirmed} 未确认，且有网站通过检测。两项共用本地代理，不代表系统双栈状态。")
+            : L.F($"代理出口 {confirmed} 已确认，{unconfirmed} 未确认，但无网站通过检测。两项共用本地代理，不代表系统双栈状态；若网页打不开，可检查系统代理。");
+        Assert.Equal(expected, NetworkDiagnostics.CompletionText(rows));
+        Assert.Contains("independent_system_ipv4_ipv6_test=False", DiagnosticSafeSummary.Build(rows, false));
+    }
+
+    [Theory]
+    [InlineData("missing")]
+    [InlineData("duplicate")]
+    [InlineData("pending")]
+    [InlineData("both-confirmed")]
+    [InlineData("contradictory")]
+    public async Task SplitExitHeadlineRequiresCompleteConsistentEvidence(string scenario)
+    {
+        using var client = new HttpClient(new SplitExitFixture(false, false));
+        var rows = (await NetworkDiagnostics.RunUsingClientAsync(client, CancellationToken.None)).ToList();
+        switch (scenario)
+        {
+            case "missing": rows.RemoveAt(rows.Count - 1); break;
+            case "duplicate": rows[^1] = rows[^2]; break;
+            case "pending": rows[^1] = rows[^1] with { Pending = true }; break;
+            case "both-confirmed": rows[1] = new(rows[1].Name, "2606:4700:4700::1111"); break;
+            case "contradictory": rows[0] = rows[0] with { Failure = ProbeFailure.Timeout }; break;
+        }
+        Assert.Equal(L.T("本次检测已完成；可达不代表解锁或无泄漏"), NetworkDiagnostics.CompletionText(rows));
+    }
+
+    private sealed class SplitExitFixture(bool ipv6, bool websitesPass) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            var host = request.RequestUri!.Host;
+            if (host.EndsWith("ipify.org", StringComparison.Ordinal))
+            {
+                var isIpv6 = host.StartsWith("api6.", StringComparison.Ordinal);
+                if (isIpv6 != ipv6) throw new TaskCanceledException("synthetic family probe timeout");
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) {
+                    Content = new StringContent(isIpv6 ? "{\"ip\":\"2606:4700:4700::1111\"}" : "{\"ip\":\"8.8.8.8\"}") });
+            }
+            // Google 200 is NOT a successful check (it expects HTTP 204).
+            return Task.FromResult(new HttpResponseMessage(host == "www.google.com" ? HttpStatusCode.OK :
+                websitesPass && host == "www.youtube.com" ? HttpStatusCode.OK : HttpStatusCode.Forbidden));
+        }
+    }
+
     private sealed class ProbeFixture(int code) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)

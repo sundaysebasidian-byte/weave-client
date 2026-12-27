@@ -62,12 +62,30 @@ public static class NetworkDiagnostics
         // actually reached this outcome. Unknown/pending rows must not fill the gaps.
         bool TunnelFailure(ProbeResult row) => !row.Pending &&
             row.Failure is ProbeFailure.ProxyAuthentication or ProbeFailure.ProxyTunnel;
-        if (results.Count == Targets.Count + 2 && results.All(TunnelFailure) &&
+        var completeRoster = results.Count == Targets.Count + 2 && results.All(row => !row.Pending) &&
             Targets.Select(target => target.Name).Append("代理出口 IPv4").Append("代理出口 IPv6")
-                .All(name => results.Any(row => row.Name == name)))
+                .All(name => results.Any(row => row.Name == name));
+        if (completeRoster && results.All(TunnelFailure))
             return results.All(row => row.Failure == ProbeFailure.ProxyAuthentication)
                 ? L.T("代理需要身份验证，未建立 HTTPS 隧道。请检查当前代理配置；网站和出口状态仍未确认。")
                 : L.T("代理未建立 HTTPS 隧道。请检查当前代理连接；本次没有验证网站或出口状态。");
+        if (completeRoster)
+        {
+            var v4 = results.Single(row => row.Name == "代理出口 IPv4");
+            var v6 = results.Single(row => row.Name == "代理出口 IPv6");
+            // The two IP endpoints share the same local proxy. A split result
+            // says which lookup was verified, not which Windows stack works.
+            bool Confirmed(ProbeResult row) => row.ExitVerified && row.Failure is null && row.HttpStatus is null;
+            bool Unconfirmed(ProbeResult row) => !row.ExitVerified && row.Failure is not null && row.HttpStatus is null;
+            if ((Confirmed(v4) && Unconfirmed(v6)) || (Confirmed(v6) && Unconfirmed(v4)))
+            {
+                var confirmed = Confirmed(v4) ? "IPv4" : "IPv6";
+                var unconfirmed = Confirmed(v4) ? "IPv6" : "IPv4";
+                return results.Any(row => row.EndpointVerified && row.Failure is null && ExpectedStatuses.ContainsKey(row.Name))
+                    ? L.F($"代理出口 {confirmed} 已确认，{unconfirmed} 未确认，且有网站通过检测。两项共用本地代理，不代表系统双栈状态。")
+                    : L.F($"代理出口 {confirmed} 已确认，{unconfirmed} 未确认，但无网站通过检测。两项共用本地代理，不代表系统双栈状态；若网页打不开，可检查系统代理。");
+            }
+        }
         bool MissingExit(string name) => results.Any(row => row.Name == name && !row.Pending && !row.ExitVerified);
         if (MissingExit("代理出口 IPv4") && MissingExit("代理出口 IPv6"))
             return results.Any(row => row.EndpointVerified && ExpectedStatuses.ContainsKey(row.Name))

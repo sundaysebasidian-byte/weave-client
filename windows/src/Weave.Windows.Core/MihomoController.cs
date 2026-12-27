@@ -21,46 +21,50 @@ public sealed partial class MihomoController : IDisposable
         _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", bundle.ControllerSecret);
     }
 
-    public async Task<bool> IsReadyAsync(RuntimeBundle bundle, CancellationToken cancellationToken)
+    public async Task<bool> IsReadyAsync(RuntimeBundle bundle, CancellationToken cancellationToken) =>
+        (await ReadEffectiveConfigurationAsync(bundle, cancellationToken).ConfigureAwait(false)) is not null;
+
+    // This is effective controller configuration, not Windows adapter or Internet readiness.
+    internal async Task<TunCoreIpv6Configuration?> ReadEffectiveConfigurationAsync(RuntimeBundle bundle, CancellationToken cancellationToken)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(3));
         using var response = await _client.GetAsync("configs", timeout.Token).ConfigureAwait(false);
-        if (response.StatusCode != HttpStatusCode.OK) return false;
-        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false));
+        if (response.StatusCode != HttpStatusCode.OK) return null;
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false),
+            new JsonDocumentOptions { AllowDuplicateProperties = false });
         var root = json.RootElement;
         var configured = root.ValueKind == JsonValueKind.Object && root.TryGetProperty("mixed-port", out var port) &&
-            port.ValueKind == JsonValueKind.Number && port.TryGetInt32(out var portValue) && portValue == bundle.MixedPort &&
-            (!bundle.RequiresTun || (root.TryGetProperty("tun", out var tun) &&
-                tun.ValueKind == JsonValueKind.Object &&
-                tun.TryGetProperty("enable", out var enabled) && enabled.ValueKind == JsonValueKind.True));
-        if (!configured || bundle.ProviderNodeCounts.Count == 0) return configured;
+            port.ValueKind == JsonValueKind.Number && port.TryGetInt32(out var portValue) && portValue == bundle.MixedPort;
+        if (!configured) return null;
+        var effective = bundle.RequiresTun ? TunReadiness.EffectiveConfiguration(bundle, root) : TunCoreIpv6Configuration.NotRequested;
+        if (effective is null || bundle.ProviderNodeCounts.Count == 0) return effective;
         using var providersResponse = await _client.GetAsync("providers/proxies", timeout.Token).ConfigureAwait(false);
-        if (!providersResponse.IsSuccessStatusCode) return false;
+        if (!providersResponse.IsSuccessStatusCode) return null;
         using var providersJson = JsonDocument.Parse(await providersResponse.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false));
         if (providersJson.RootElement.ValueKind != JsonValueKind.Object ||
-            !providersJson.RootElement.TryGetProperty("providers", out var providers) || providers.ValueKind != JsonValueKind.Object) return false;
+            !providersJson.RootElement.TryGetProperty("providers", out var providers) || providers.ValueKind != JsonValueKind.Object) return null;
         foreach (var expected in bundle.ProviderNodeCounts)
         {
             if (!providers.TryGetProperty(expected.Key, out var provider) || provider.ValueKind != JsonValueKind.Object ||
                 !provider.TryGetProperty("proxies", out var nodes) || nodes.ValueKind != JsonValueKind.Array ||
-                nodes.GetArrayLength() != expected.Value) return false;
+                nodes.GetArrayLength() != expected.Value) return null;
         }
         if (bundle.RequiredSelections.Count > 0)
         {
             using var proxiesResponse = await _client.GetAsync("proxies", timeout.Token).ConfigureAwait(false);
-            if (!proxiesResponse.IsSuccessStatusCode) return false;
+            if (!proxiesResponse.IsSuccessStatusCode) return null;
             using var proxyJson = JsonDocument.Parse(await proxiesResponse.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false));
             if (proxyJson.RootElement.ValueKind != JsonValueKind.Object ||
-                !proxyJson.RootElement.TryGetProperty("proxies", out var proxies) || proxies.ValueKind != JsonValueKind.Object) return false;
+                !proxyJson.RootElement.TryGetProperty("proxies", out var proxies) || proxies.ValueKind != JsonValueKind.Object) return null;
             foreach (var expected in bundle.RequiredSelections)
             {
                 if (!proxies.TryGetProperty(expected.Key, out var group) || group.ValueKind != JsonValueKind.Object ||
                     !group.TryGetProperty("now", out var selected) || selected.ValueKind != JsonValueKind.String ||
-                    selected.GetString() != expected.Value) return false;
+                    selected.GetString() != expected.Value) return null;
             }
         }
-        return true;
+        return effective;
     }
 
     public async Task DisableTunAsync(CancellationToken cancellationToken)

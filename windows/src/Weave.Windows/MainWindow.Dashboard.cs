@@ -40,7 +40,15 @@ public sealed partial class MainWindow
         foreach (var page in _pageElements) PageMotion.Entrance(page[0], 0);
         LoadCloseBehavior();
         ContentScroll.SizeChanged += (_, _) => UpdateListHeights();
-        RootGrid.SizeChanged += (_, _) => { UpdateTitleBarInset(); UpdateCellWidths(); };
+        RootGrid.SizeChanged += (_, e) =>
+        {
+            UpdateTitleBarInset(); UpdateCellWidths();
+            // Refit when the actual window size class changes, even when a
+            // coincident column resize does not raise HeroText.SizeChanged.
+            if (e.PreviousSize.Width <= 0 ||
+                (e.PreviousSize.Width < CompactLayoutThreshold) != (e.NewSize.Width < CompactLayoutThreshold))
+                FitHeroTitle();
+        };
         RootGrid.Loaded += (_, _) => { UpdateTitleBarInset(); UpdateCellWidths(); UpdateListHeights(); UpdateDashboard(); };
         QuickNodes.SizeChanged += (_, _) => UpdateCellWidths();
         HeroText.SizeChanged += (_, _) => FitHeroTitle();
@@ -170,8 +178,11 @@ public sealed partial class MainWindow
         var text = HeroCity.Text;
         if (string.IsNullOrEmpty(text)) return;
         var room = HeroText.ActualWidth; // the column, not the text block, so a small headline can grow back
+        // Compact uses the same measured title fitting but does not let a
+        // short headline monopolize the vertically stacked dashboard.
+        var compact = RootGrid.ActualWidth > 0 && RootGrid.ActualWidth < CompactLayoutThreshold;
         double chosen;
-        if (room <= 0) chosen = text.Length <= 3 ? 92 : text.Length <= 5 ? 72 : 54;
+        if (room <= 0) chosen = compact ? 54 : text.Length <= 3 ? 92 : text.Length <= 5 ? 72 : 54;
         else
         {
             var probe = _heroProbe ??= new TextBlock
@@ -181,7 +192,7 @@ public sealed partial class MainWindow
             };
             probe.Text = text;
             chosen = 34;
-            foreach (var size in new double[] { 92, 72, 54, 44, 38 })
+            foreach (var size in compact ? new double[] { 54, 44, 38 } : new double[] { 92, 72, 54, 44, 38 })
             {
                 probe.FontSize = size;
                 probe.Measure(new global::Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
@@ -197,6 +208,9 @@ public sealed partial class MainWindow
         if (!_initialized || _closed) return;
         var connecting = _connectCancellation is not null;
         var connected = _model.IsConnected;
+        var endpoint = connected ? _model.ActiveConnection : null;
+        var family = endpoint is { RequiresTun: true } ? endpoint.TunIpv6 : TunIpv6Readiness.NotRequested;
+        var familyWarning = TunReadiness.StatusLabel(family);
         var state = connecting ? 1 : !connected ? 0 : _model.Health == ConnectionHealthState.Reachable ? 2 : 3;
         var direct = RoutingSelector.SelectedIndex == 2;
         var empty = _dataLoaded && _model.Subscriptions.Count == 0 && !direct;
@@ -205,7 +219,7 @@ public sealed partial class MainWindow
         HeroCity.Text = exit.Title;
         FitHeroTitle();
         HeroCity.Opacity = state is 2 or 3 ? 1 : 0.55;
-        HeroEyebrow.Text = exit.Eyebrow.ToUpperInvariant();
+        HeroEyebrow.Text = exit.Eyebrow;
         HeroProtocol.Text = exit.Protocol;
         HeroProtocolChip.Visibility = exit.Protocol.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         HeroLatency.Text = exit.Latency is { } ms ? $"{ms} ms" : "";
@@ -213,17 +227,23 @@ public sealed partial class MainWindow
         HeroMode.Text = direct ? L.T("直连") : TunToggle.IsOn ? "TUN" : L.T("系统代理");
         HeroModeChip.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
 
-        var dot = ThemeBrush(state switch { 2 => "WeaveSunBrush", 1 or 3 => "WeaveCautionBrush", _ => "WeaveFaintBrush" });
+        var dot = ThemeBrush(state switch { 2 when familyWarning.Length == 0 => "WeaveSunBrush", 1 or 2 or 3 => "WeaveCautionBrush", _ => "WeaveFaintBrush" });
         UpdateHeroOrb(state, empty);
         StatusDot.Fill = dot;
         // The pill is a polite live region, so it names the state only; live numbers stay out of it.
-        StatusText.Text = state switch
+        var status = state switch
         {
             2 => exit.Title + (exit.Latency is { } latency ? $" · {latency} ms" : ""),
             3 => L.T("网络待确认"),
             1 => _model.Status,
             _ => empty ? L.T("请先导入订阅") : L.T("未连接"),
         };
+        // The compact pill trims the tail; put the important family warning first.
+        var showFamilyWarning = state is 2 or 3 && familyWarning.Length > 0;
+        StatusText.Text = showFamilyWarning ? familyWarning + " · " + status : status;
+        var statusHelp = showFamilyWarning ? status + TunReadiness.StatusSuffix(family) : null;
+        if (!Equals(ToolTipService.GetToolTip(StatusText), statusHelp))
+            ToolTipService.SetToolTip(StatusText, statusHelp);
 
         // Primary (accent) while a connection can be started or a subscription imported; neutral while it can only be cancelled or ended.
         var accent = state == 0;
@@ -236,7 +256,6 @@ public sealed partial class MainWindow
 
         // A coalesced reconnect may keep IsConnected true while replacing the core.
         // Rates, uptime and cumulative counters belong to one actual endpoint instance.
-        var endpoint = connected ? _model.ActiveConnection : null;
         if (_sessionTraffic.Activate(endpoint))
         {
             _traffic.Clear();

@@ -14,7 +14,7 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import io.weave.client.R
@@ -142,6 +142,11 @@ class NetworkProfilesUiTest {
         var batch = emptyList<InstalledApp>()
         compose.setContent {
             WeaveTheme(palette = WeavePalette.MINIMAL_LIGHT) {
+                SideEffect {
+                    check(android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+                        "App picker composition must publish on the Android main thread"
+                    }
+                }
                 AppPickerDialog(catalog, {}, {}, onBatch = { batch = it })
             }
         }
@@ -163,6 +168,7 @@ class NetworkProfilesUiTest {
         }
         compose.onNodeWithTag("app-batch").assertDoesNotExist()
         compose.onNodeWithText("Editor 31").assertDoesNotExist()
+        compose.waitForIdle() // Complete pending composition before the rule disposes the activity.
     }
 
     @Test fun appPickerShowsLimitAndNeverSilentlyTruncatesMatches() {

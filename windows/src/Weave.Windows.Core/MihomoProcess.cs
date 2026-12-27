@@ -19,6 +19,8 @@ public sealed class MihomoProcess : IAsyncDisposable
     private MihomoController? _controller;
     private CoreReadinessProbe? _readinessProbe;
     private volatile bool _ready;
+    private volatile TunIpv6Readiness _tunIpv6;
+    internal TunIpv6Readiness TunIpv6 => IsReady ? _tunIpv6 : TunIpv6Readiness.Unknown;
     // Only synthetic integration fixtures consume raw lines; the app receives redacted diagnostics.
     internal Action<string>? TestLogObserver { get; init; }
     internal Func<Process, Task>? TestTerminateAsync { get; init; }
@@ -114,6 +116,7 @@ public sealed class MihomoProcess : IAsyncDisposable
                 throw new InvalidOperationException(L.T("Mihomo 已经在运行"));
             }
             _ready = false;
+            _tunIpv6 = TunIpv6Readiness.Unknown;
             LastDiagnostics = string.Empty;
         }
 
@@ -161,7 +164,7 @@ public sealed class MihomoProcess : IAsyncDisposable
             if (OperatingSystem.IsWindows()) _childLifetime = new ChildProcessLifetime(process);
             _controller = new MihomoController(bundle);
             _readinessProbe = new(bundle.ReadinessTargetPort);
-            await WaitForReadyAsync(bundle, process, cancellationToken).ConfigureAwait(false);
+            _tunIpv6 = await WaitForReadyAsync(bundle, process, cancellationToken).ConfigureAwait(false);
             if (process.HasExited) throw new InvalidOperationException(L.T("内核已退出"));
             _ready = true;
         }
@@ -306,7 +309,7 @@ public sealed class MihomoProcess : IAsyncDisposable
         await process.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
     }
 
-    private async Task WaitForReadyAsync(RuntimeBundle bundle, Process process, CancellationToken cancellationToken)
+    private async Task<TunIpv6Readiness> WaitForReadyAsync(RuntimeBundle bundle, Process process, CancellationToken cancellationToken)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(20));
@@ -321,21 +324,49 @@ public sealed class MihomoProcess : IAsyncDisposable
 
                 try
                 {
+                    // Preserve the old adapter-before-controller ordering. No requests
+                    // are made while the named adapter is unavailable.
                     stage = "TUN adapter";
-                    if (!bundle.RequiresTun || (OperatingSystem.IsWindows() &&
-                        NetworkInterface.GetAllNetworkInterfaces().Any(adapter =>
-                            adapter.Name.Equals(bundle.TunDevice, StringComparison.OrdinalIgnoreCase) &&
-                            adapter.OperationalStatus == OperationalStatus.Up)))
+                    if (!bundle.RequiresTun || (OperatingSystem.IsWindows() && TunReadiness.NamedAdapterUp(bundle)))
                     {
-                        stage = "controller";
-                        if (await _controller!.IsReadyAsync(bundle, timeout.Token).ConfigureAwait(false))
+                        stage = "controller / TUN configuration";
+                        var effective = await _controller!.ReadEffectiveConfigurationAsync(bundle, timeout.Token).ConfigureAwait(false);
+                        if (effective is not null)
                         {
-                            stage = "forwarding tunnel";
-                            if (await _readinessProbe!.IsForwardingAsync(bundle.ReadinessListenPort, timeout.Token).ConfigureAwait(false))
+                            TunAdapterIdentity? before = null;
+                            if (bundle.RequiresTun)
                             {
-                                stage = "mixed proxy";
-                                if (await CoreReadinessProbe.IsMixedProxyListeningAsync(bundle.MixedPort, timeout.Token).ConfigureAwait(false))
-                                    return;
+                                stage = OperatingSystem.IsWindows()
+                                    ? TunReadiness.CheckAdapter(bundle, effective.Value, out before)
+                                    : "TUN adapter unavailable";
+                            }
+                            if (!bundle.RequiresTun || stage.Length == 0)
+                            {
+                                stage = "forwarding tunnel";
+                                if (await _readinessProbe!.IsForwardingAsync(bundle.ReadinessListenPort, timeout.Token).ConfigureAwait(false))
+                                {
+                                    stage = "mixed proxy";
+                                    if (await CoreReadinessProbe.IsMixedProxyListeningAsync(bundle.MixedPort, timeout.Token).ConfigureAwait(false))
+                                    {
+                                        // Re-observe after the awaited probes; a disappearing adapter must not
+                                        // be certified from an earlier snapshot.
+                                        if (!bundle.RequiresTun)
+                                        {
+                                            timeout.Token.ThrowIfCancellationRequested();
+                                            return TunReadiness.ConfirmedStartupState(effective.Value);
+                                        }
+                                        if (OperatingSystem.IsWindows())
+                                        {
+                                            stage = TunReadiness.CheckAdapter(bundle, effective.Value, out var after);
+                                            if (stage.Length == 0 && TunReadiness.SameIdentity(before, after))
+                                            {
+                                                timeout.Token.ThrowIfCancellationRequested();
+                                                return TunReadiness.ConfirmedStartupState(effective.Value);
+                                            }
+                                            if (stage.Length == 0) stage = "TUN adapter changed";
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

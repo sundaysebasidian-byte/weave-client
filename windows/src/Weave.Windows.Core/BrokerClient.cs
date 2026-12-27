@@ -27,6 +27,8 @@ public sealed class BrokerClient : IAsyncDisposable
     private Task? _stopTask;
     private BrokerRuntimeInfo? _runtime;
     private volatile bool _trafficTotals;
+    private TunIpv6Readiness _tunIpv6;
+    public TunIpv6Readiness TunIpv6 { get { lock (_gate) return !_closed && _runtime is not null ? _tunIpv6 : TunIpv6Readiness.Unknown; } }
     public bool IsReady { get { lock (_gate) return !_closed && _runtime is not null; } }
     public event EventHandler? Exited;
 
@@ -50,10 +52,13 @@ public sealed class BrokerClient : IAsyncDisposable
             if (reply.Ready != true || reply.Runtime is not { MixedPort: > 0 and <= 65535 } runtime ||
                 runtime.ProviderNodeCounts is null || runtime.ProviderNodeCounts.Any(item => item.Value < 0))
                 throw InvalidReply();
+            var tunIpv6 = TunReadiness.ParseCapability(reply.Addresses, profile.Settings.Ipv6Enabled);
+            if (tunIpv6 is null || (tunIpv6 != TunIpv6Readiness.Unknown && runtime.Ipv6Enabled != profile.Settings.Ipv6Enabled)) throw InvalidReply();
             lock (_gate)
             {
                 if (_closed) throw new IOException("The core service disconnected during startup.");
                 _trafficTotals = reply.Addresses?.Contains("traffic-totals-v1", StringComparer.Ordinal) == true;
+                _tunIpv6 = tunIpv6.Value;
                 _runtime = runtime;
             }
             return runtime;
