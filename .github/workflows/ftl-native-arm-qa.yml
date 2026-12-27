@@ -1,6 +1,7 @@
-name: Authorized ARM public-pair preflight and one conditional submission
+name: Authorized ARM catalog and role read-only diagnosis
 on:
-  create:
+  push:
+    branches: [weave-ftl-arm-qa]
 permissions: {}
 concurrency:
   group: weave-ftl-native-arm-one-approved-lane
@@ -13,33 +14,23 @@ jobs:
       github.repository_owner_id == '292981763' &&
       github.ref == 'refs/heads/weave-ftl-arm-qa' &&
       github.workflow_ref == 'sundaysebasidian-byte/weave-client/.github/workflows/ftl-native-arm-qa.yml@refs/heads/weave-ftl-arm-qa' &&
-      github.event_name == 'create' &&
-      github.event.ref_type == 'branch' &&
-      github.event.ref == 'weave-ftl-arm-qa' &&
+      github.event_name == 'push' &&
+      github.event.created == false &&
+      github.event.deleted == false &&
+      github.event.forced == false &&
       github.run_attempt == '1'
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     permissions:
       contents: read
       id-token: write
-    env:
-      FTL_MODE: preflight-then-submit
-      FTL_PROJECT_ID: weave-arm-qa
-      FTL_PROJECT_NUMBER: '796863346067'
-      FTL_WIF_PROVIDER: projects/796863346067/locations/global/workloadIdentityPools/weave-ftl-qa/providers/github-weave-qa
-      FTL_SERVICE_ACCOUNT: weave-ftl-runner@weave-arm-qa.iam.gserviceaccount.com
-      FTL_MODEL_NAME: Medium Phone (Arm)
-      FTL_PRIOR_PREFLIGHT_SHA: ''
     steps:
-      - name: Checkout the exact branch-creation commit
+      - name: Checkout exact diagnostic commit
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
           fetch-depth: 1
-      - name: Verify exact branch-create event, identity tuple and controller APK bytes
-        shell: bash
-        run: python3 qa/ftl-native-arm/directed.py prepare
       - name: Mint a short-lived token without a persistent credential file or key
         id: auth
         uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093
@@ -53,8 +44,8 @@ jobs:
           create_credentials_file: false
           export_environment_variables: false
           cleanup_credentials: true
-      - name: Read-only catalog, billing and storage checks; one test only if all pass
+      - name: Read-only catalog identifiers and structured role errors
         shell: bash
         env:
           FTL_SHORT_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
-        run: python3 qa/ftl-native-arm/directed.py directed
+        run: python3 qa/ftl-native-arm/diagnostic.py
