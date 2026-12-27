@@ -7,9 +7,13 @@ import lease_contract as C
 P=C.P; NUMBER=C.NUMBER
 REPO="sundaysebasidian-byte/weave-client"; REF="refs/heads/weave-ftl-arm-qa"
 WORKFLOW=REPO+"/.github/workflows/ftl-native-arm-qa.yml@"+REF
-PARENT="449403a53fec4d5dd00af56d3ce214d9f9f09702"
+PARENT="f961ea7796ba67be8b98b60d9f4ad26817c7d326"
 HERE=Path(__file__).resolve().parent
-SID="weave-public-arm-pair-20261227"; NAME=C.session_name(SID)
+# Fresh fixed ID; conforms to both current 4–63 lowercase/digit/hyphen rule and older
+# letter/hyphen-only wording. The prior ID also matched the current documented rule.
+SID="session-weave-public-december-twenty-seven-b"; NAME=C.session_name(SID)
+PROJECT_PREFIXES=(f"projects/{P}/deviceSessions/",f"projects/{NUMBER}/deviceSessions/")
+OWN_NAMES={prefix+SID for prefix in PROJECT_PREFIXES}
 CATALOG_ID="frankel-36"; MODEL="frankel"; API="36"
 STREAM="https://devicestreaming.googleapis.com/v1/"; BASE=STREAM+NAME
 CATALOG="https://devicerun.googleapis.com/v1alpha/projects/"+P+"/locations/global/devices/"+CATALOG_ID
@@ -121,13 +125,18 @@ def errtag(body,code):
  for x in details if isinstance(details,list) else []:
   if isinstance(x,dict) and x.get("@type")=="type.googleapis.com/google.rpc.ErrorInfo":
    rows.append({"reason":safe(x.get("reason"),r"[A-Z0-9_]{1,80}"),"service":safe(x.get("metadata",{}).get("service"),r"[a-z0-9.-]{1,90}\.googleapis\.com")})
- return {"http":code,"status":safe(e.get("status") if isinstance(e,dict) else None,r"[A-Z0-9_]{1,60}"),"errorInfo":rows[:4]}
+ message=e.get("message","") if isinstance(e,dict) else ""
+ msg=message.lower() if isinstance(message,str) else ""
+ # Fixed diagnostic classifications only; do not emit raw messages or request/response bodies.
+ categories=[k for k,phrases in {"RESOURCE_NAME":("resource name","session name"),"SESSION_ID":("session id","session identifier","devicesessionid"),"PROJECT":("project id","project number"),"NOT_FOUND_WORDING":("not found","does not exist"),"QUOTA":("quota","resource exhausted")}.items() if any(x in msg for x in phrases)]
+ return {"http":code,"status":safe(e.get("status") if isinstance(e,dict) else None,r"[A-Z0-9_]{1,60}"),"errorInfo":rows[:4],"messageCategories":categories}
 class Client:
  def __init__(self,token):
   need(isinstance(token,str) and 20<=len(token)<=8192 and all(32<ord(c)<127 for c in token),"TOKEN")
   self.token=token;self.opener=urllib.request.build_opener(NoRedirect())
  def call(self,label,method,url,body=None):
-  allowed={("GET",BILLING),("GET",PROJECT),("POST",IAM),("GET",CATALOG),("GET",SESSIONS+"?pageSize=100"),("GET",BASE),("POST",CREATE),("POST",BASE+":cancel")}
+  allowed={("GET",BILLING),("GET",PROJECT),("POST",IAM),("GET",CATALOG),("GET",SESSIONS+"?pageSize=100"),("POST",CREATE)}
+  allowed|={("GET",STREAM+n) for n in OWN_NAMES}|{("POST",STREAM+n+":cancel") for n in OWN_NAMES}
   need((method,url) in allowed,"API_ENDPOINT")
   data=json.dumps(body,separators=(",",":")).encode() if body is not None else None
   if method=="POST" and body is None:data=b""
@@ -148,6 +157,21 @@ class Client:
 def get200(client,label,url,method="GET",body=None):
  status,obj=client.call(label,method,url,body);need(status==200,f"{label}_HTTP_{status}")
  return obj
+def resource_id(name):
+ need(isinstance(name,str),"SESSION_LIST_NAME")
+ for prefix in PROJECT_PREFIXES:
+  if name.startswith(prefix):
+   suffix=name[len(prefix):]
+   need(re.fullmatch(r"[a-z0-9-]{4,63}",suffix) is not None,"SESSION_LIST_ID")
+   return suffix
+ raise Hold("SESSION_LIST_PROJECT")
+def complete_list(c,label):
+ obj=get200(c,label,SESSIONS+"?pageSize=100")
+ rows=obj.get("deviceSessions",[])
+ need(isinstance(rows,list) and not obj.get("nextPageToken") and len(rows)<=100 and all(isinstance(x,dict) and x.get("state") in ACTIVE_STATES|TERMINAL for x in rows),"SESSION_LIST_INCOMPLETE")
+ ids=[resource_id(x.get("name")) for x in rows]
+ need(len(ids)==len(set(ids)),"SESSION_LIST_DUPLICATE_ID")
+ return rows,ids
 def preflight(c,clock=now):
  t=clock();checked=C.instant(FREEZE_RECEIPT["ownerCheckedUtc"])
  need(checked<=t<checked+dt.timedelta(hours=2) and t+dt.timedelta(seconds=1200)<EXPIRED_ROLE,"OWNER_QUOTA_OR_PERMISSION_EXPIRED")
@@ -161,65 +185,86 @@ def preflight(c,clock=now):
  emit("IAM_READBACK",missing=sorted(missing),broad=sorted(broad))
  obj=get200(c,"CATALOG_FRANKEL_36",CATALOG);cat=C.catalog(obj,CATALOG_ID)
  need(cat["model"]==MODEL and cat["api"]==API and obj.get("lifecycle",{}).get("state")=="ACTIVE","CATALOG_EXACT_ACTIVE")
- sessions=get200(c,"SESSIONS",SESSIONS+"?pageSize=100")
- rows=sessions.get("deviceSessions",[])
- need(isinstance(rows,list) and not sessions.get("nextPageToken") and all(isinstance(x,dict) and x.get("state") in TERMINAL for x in rows),"OTHER_ACTIVE_OR_UNCHECKABLE_SESSIONS")
- status,_=c.call("EXACT_UNUSED_ID","GET",BASE);need(status==404,"SESSION_ID_NOT_PROVED_UNUSED")
- emit("LEASE_PREFLIGHT_GO",project=P,billingDisabled=True,ownerUsage=0,ownerLimit=30,catalog=CATALOG_ID,model=MODEL,api=API,googlePhysical=True,availability=obj["availability"]["available"],activeCallerSessions=0,oneUnusedId=True)
+ # Official list enumerates caller-owned resources. No pre-create GET: the actual earlier
+ # missing-resource request returned INVALID_ARGUMENT, which is not a NOT_FOUND proof.
+ rows,ids=complete_list(c,"SESSIONS")
+ need(all(x["state"] in TERMINAL for x in rows),"OTHER_ACTIVE_OR_UNCHECKABLE_SESSIONS")
+ need(SID not in ids,"SESSION_ID_ALREADY_IN_COMPLETE_LIST")
+ emit("LEASE_PREFLIGHT_GO",project=P,billingDisabled=True,ownerUsage=0,ownerLimit=30,catalog=CATALOG_ID,model=MODEL,api=API,googlePhysical=True,availability=obj["availability"]["available"],activeCallerSessions=0,callerListComplete=True,callerListedSessions=len(rows),newIdAbsentFromCallerList=True)
  return cat
-def owned(obj,run,created_after,clock=now):
- need(obj.get("name")==NAME,"SESSION_IDENTITY")
+def owned(obj,run,created_after,clock=now,expected_name=None):
+ name=obj.get("name")
+ need(name in OWN_NAMES and (expected_name is None or name==expected_name),"SESSION_IDENTITY")
  ci=obj.get("clientInfo",{});need(ci.get("client")==CLIENT_NAME+"-gh-"+run and ci.get("version","gh-"+run)=="gh-"+run,"SESSION_CLIENT_IDENTITY")
  created=C.instant(obj.get("createTime"));need(created_after-dt.timedelta(seconds=3)<=created<=clock()+dt.timedelta(seconds=3),"SESSION_CREATION_TIME")
  need(obj.get("state") in ACTIVE_STATES|TERMINAL,"SESSION_STATE")
  return obj
-def identity(obj,run,created_after,clock=now):
- owned(obj,run,created_after,clock)
+def identity(obj,run,created_after,clock=now,expected_name=None):
+ owned(obj,run,created_after,clock,expected_name)
  need(obj.get("androidDevice",{}).get("androidModelId")==MODEL and obj.get("androidDevice",{}).get("androidVersionId")==API,"SESSION_MODEL")
  return obj
+def active_receipt(obj,cat,clock=now):
+ name=obj.get("name");need(name in OWN_NAMES,"SESSION_CANONICAL_NAME")
+ # The offline frozen contract uses the verified project ID. If the provider emits its
+ # verified numeric alias, normalize solely for that shape check, then preserve the actual
+ # server-emitted name for every device GET, forwarding, cancellation and receipt digest.
+ result=C.active_session(dict(obj,name=NAME),cat,SID,clock())
+ result["resourceName"]=name;result["sessionSHA"]=digest(name.encode())
+ return result
 def summary_session(obj):
- return {"sessionSHA":digest(NAME.encode()),"state":obj["state"]}
-def cleanup(c,run,created,clock=now,sleep=time.sleep):
- # Unknown submit is resolved only by authenticated GET to the exact prechecked ID.
- obj=None;last_status=0;until=clock()+dt.timedelta(seconds=75)
- for i in range(3):
-  if clock()>=until:break
-  last_status,o=c.call("CLEANUP_EXACT_GET","GET",BASE)
-  if last_status==200:obj=owned(o,run,created,clock);break
-  if i<2:sleep(3)
+ return {"sessionSHA":digest(obj["name"].encode()),"state":obj["state"]}
+def cleanup(c,run,created,known_name=None,clock=now,sleep=time.sleep):
+ # Only cancel an actual authenticated owned session with the exact selected ID, unique
+ # client+run tag, creation time and verified project alias. No second create, ever.
+ obj=None;until=clock()+dt.timedelta(seconds=75)
+ if known_name is not None:
+  need(known_name in OWN_NAMES,"CLEANUP_NAME_SCOPE")
+  status,o=c.call("CLEANUP_EXACT_GET","GET",STREAM+known_name)
+  if status==200:obj=owned(o,run,created,clock)
+ # Unknown create, or a failing exact GET: use the actual complete caller list. A 400/404
+ # by itself never authorizes treating a session as absent, or canceling unrelated IDs.
  if obj is None:
-  emit("CLEANUP_NOT_CONFIRMED",exactGetStatus=last_status);return False
+  for i in range(3):
+   if clock()>=until:break
+   rows,ids=complete_list(c,"CLEANUP_OWNED_LIST")
+   if SID in ids:
+    obj=owned(rows[ids.index(SID)],run,created,clock);break
+   if i<2:sleep(3)
+ if obj is None:
+  emit("CLEANUP_NO_MATCH_IN_COMPLETE_CALLER_LIST",returnConfirmed=False);return False
+ name=obj["name"];sha_name=digest(name.encode())
  if obj["state"]!="FINISHED":
-  status,_=c.call("CANCEL_EXACT_ONCE","POST",BASE+":cancel")
-  emit("CANCEL_RECEIPT",http=status,sessionSHA=digest(NAME.encode()))
+  status,_=c.call("CANCEL_EXACT_ONCE","POST",STREAM+name+":cancel")
+  emit("CANCEL_RECEIPT",http=status,sessionSHA=sha_name)
   cancel_ok=status==200
  else:
-  emit("SESSION_ALREADY_FINISHED_NO_CANCEL_NEEDED",sessionSHA=digest(NAME.encode()));cancel_ok=False
+  emit("SESSION_ALREADY_FINISHED_NO_CANCEL_NEEDED",sessionSHA=sha_name);cancel_ok=False
  for _ in range(9):
   if clock()>=until:break
-  s,o=c.call("CLEANUP_FINISHED_GET","GET",BASE)
-  if s==200:
+  status,o=c.call("CLEANUP_FINISHED_GET","GET",STREAM+name)
+  if status==200:
    o=owned(o,run,created,clock)
    if o["state"]=="FINISHED":
-    emit("CLEANUP_FINISHED",sessionSHA=digest(NAME.encode()),cancelAcknowledged=cancel_ok);return cancel_ok
+    emit("CLEANUP_FINISHED",sessionSHA=sha_name,cancelAcknowledged=cancel_ok);return cancel_ok
   sleep(3)
- emit("CLEANUP_NOT_CONFIRMED",sessionSHA=digest(NAME.encode()))
+ emit("CLEANUP_NOT_CONFIRMED",sessionSHA=sha_name)
  return False
 def lifecycle(c,run,exercise,clock=now,sleep=time.sleep):
  cat=preflight(c,clock);created=clock();create_attempted=False
- tested=False;returned=False
+ tested=False;returned=False;known_name=None
  try:
   # Mark before request so timeout/unknown result still triggers exact cleanup.
   create_attempted=True
   status,o=c.call("CREATE_EXACT_ONCE","POST",CREATE,{"androidDevice":{"androidModelId":MODEL,"androidVersionId":API},"ttl":"900s","clientInfo":{"client":CLIENT_NAME+"-gh-"+run,"version":"gh-"+run}})
-  emit("CREATE_RECEIPT",http=status,sessionSHA=digest(NAME.encode()))
+  emit("CREATE_RECEIPT",http=status,requestedIdSHA=digest(SID.encode()))
   need(status in (200,201),"CREATE_NOT_CONFIRMED")
-  identity(o,run,created,clock)
+  owned(o,run,created,clock);known_name=o["name"]
+  identity(o,run,created,clock,known_name)
   for _ in range(24):
-   status,o=c.call("GET_EXACT_ALLOCATION","GET",BASE);need(status==200,"ALLOCATION_READ_FAILED")
-   identity(o,run,created,clock)
+   status,o=c.call("GET_EXACT_ALLOCATION","GET",STREAM+known_name);need(status==200,"ALLOCATION_READ_FAILED")
+   identity(o,run,created,clock,known_name)
    if o["state"]=="ACTIVE":
-    lease=C.active_session(o,cat,SID,clock());emit("ACTIVE_DEVICE_RECEIPT",model=MODEL,api=API,**summary_session(o),remaining=lease["remainingSeconds"]);break
+    lease=active_receipt(o,cat,clock);emit("ACTIVE_DEVICE_RECEIPT",model=MODEL,api=API,**summary_session(o),remaining=lease["remainingSeconds"]);break
    need(o["state"] in {"REQUESTED","PENDING"},"ALLOCATION_TERMINAL")
    need(clock()<created+dt.timedelta(seconds=115),"ALLOCATION_DEADLINE")
    sleep(5)
@@ -231,10 +276,10 @@ def lifecycle(c,run,exercise,clock=now,sleep=time.sleep):
   raise
  finally:
   if create_attempted:
-   try:returned=cleanup(c,run,created,clock,sleep)
+   try:returned=cleanup(c,run,created,known_name,clock,sleep)
    except BaseException as problem:emit("CLEANUP_HOLD",reason=safe_reason(problem))
  need(tested and returned,"RUNTIME_OR_RETURN_INCOMPLETE")
- emit("PUBLIC_PAIR_REAL_ARM_CORE_GATE_GO",sessionSHA=digest(NAME.encode()),model=MODEL,api=API,cleanup="FINISHED",old="0.8.26",new="0.8.27")
+ emit("PUBLIC_PAIR_REAL_ARM_CORE_GATE_GO",sessionSHA=digest(known_name.encode()),model=MODEL,api=API,cleanup="FINISHED",old="0.8.26",new="0.8.27")
 
 def parse_instrument(text):
  need(isinstance(text,str) and len(text)<=1_000_000,"INSTRUMENT_SIZE")
@@ -346,7 +391,8 @@ class LocalAdb:
    except subprocess.TimeoutExpired:self.proc.kill();self.proc.wait(timeout=3)
   emit("PRIVATE_ADB_LOCAL_STOPPED",ownedChildStarted=self.proc is not None,ownedChildStopped=self.proc is not None and self.proc.poll() is not None)
 async def device_test(c,run,created,cat,lease,adb,module,d):
- f=module.AdbForwarder(NAME,access_token=c.token,endpoint="devicestreaming.googleapis.com",timeout=float(lease["remainingSeconds"]))
+ resource_name=lease.get("resourceName");need(resource_name in OWN_NAMES,"FORWARDER_CANONICAL_NAME")
+ f=module.AdbForwarder(resource_name,access_token=c.token,endpoint="devicestreaming.googleapis.com",timeout=float(lease["remainingSeconds"]))
  try:
   stage_deadline=time.monotonic()+lease["remainingSeconds"]-590
   need(stage_deadline-time.monotonic()>=30,"INSUFFICIENT_INITIAL_TIME")
@@ -390,9 +436,9 @@ async def device_test(c,run,created,cat,lease,adb,module,d):
    out=await cmd("install","--no-streaming",str(HERE/name),timeout=50)
    need(sum(x.strip()=="Success" for x in out.splitlines())==1 and not re.search(r"Failure|Error",out,re.I),"QA_INSTALL_RECEIPT")
   # Rebind provider receipt and inventory immediately before the actual exact single-test instrumentation.
-  status,obj=await asyncio.to_thread(c.call,"PREINSTRUMENT_EXACT_ACTIVE","GET",BASE)
-  need(status==200,"PREINSTRUMENT_SESSION");identity(obj,run,created)
-  fresh=C.active_session(obj,cat,SID,now());budget=min(720,fresh["remainingSeconds"]-110)
+  status,obj=await asyncio.to_thread(c.call,"PREINSTRUMENT_EXACT_ACTIVE","GET",STREAM+resource_name)
+  need(status==200,"PREINSTRUMENT_SESSION");identity(obj,run,created,now,resource_name)
+  fresh=active_receipt(obj,cat,now);budget=min(720,fresh["remainingSeconds"]-110)
   need(budget>=480,"INSUFFICIENT_TEST_TIME_AFTER_STAGING")
   staging=False
   out,_=await adb.command("devices","-l",timeout=5);C.inventory(out,serial)
