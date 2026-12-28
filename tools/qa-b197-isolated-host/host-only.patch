@@ -1,0 +1,214 @@
+diff --git a/app/src/test/java/io/weave/client/benchmark/Android197AdditionalHostBenchmarkTest.kt b/app/src/test/java/io/weave/client/benchmark/Android197AdditionalHostBenchmarkTest.kt
+--- a/app/src/test/java/io/weave/client/benchmark/Android197AdditionalHostBenchmarkTest.kt
++++ b/app/src/test/java/io/weave/client/benchmark/Android197AdditionalHostBenchmarkTest.kt
+@@ -18,37 +18,43 @@
+ import com.sun.management.ThreadMXBean
+ import kotlin.random.Random
+ import org.junit.Test
++import org.junit.FixMethodOrder
++import org.junit.runners.MethodSorters
+ 
+ /** Exercise actual host production methods with real domain classes, no controller or networking. */
++@FixMethodOrder(MethodSorters.NAME_ASCENDING)
+ class Android197AdditionalHostBenchmarkTest {
+     private val bean = ManagementFactory.getThreadMXBean() as ThreadMXBean
+     @Volatile private var sink: Any? = null
+ 
+-    private data class Sample(val cpu: Long, val wall: Long, val alloc: Long, val gc: Long)
++    private data class Sample(val cpu: Long, val wall: Long, val alloc: Long, val gc: Long, val jit: Long)
+     private fun gcCount(): Long = ManagementFactory.getGarbageCollectorMXBeans().sumOf { it.collectionCount.coerceAtLeast(0) }
+ 
+     private fun measure(action: () -> Any?): Sample {
+         val gc = gcCount()
++        val jit = HostIsolationMetrics.jitMillis()
+         val tid = Thread.currentThread().id
+         val allocation = bean.getThreadAllocatedBytes(tid)
+         val cpu = bean.currentThreadCpuTime
+         val time = System.nanoTime()
+         sink = action()
+         return Sample(bean.currentThreadCpuTime - cpu, System.nanoTime() - time,
+-            bean.getThreadAllocatedBytes(tid) - allocation, gcCount() - gc)
++            bean.getThreadAllocatedBytes(tid) - allocation, gcCount() - gc, HostIsolationMetrics.jitDelta(jit))
+     }
+ 
+     private fun paired(label: String, old: () -> Any?, current: () -> Any?) {
+         check(bean.isThreadAllocatedMemorySupported && bean.isCurrentThreadCpuTimeSupported)
+         bean.isThreadAllocatedMemoryEnabled = true
+         bean.isThreadCpuTimeEnabled = true
+-        repeat(24) { if (it % 2 == 0) { sink = old(); sink = current() } else { sink = current(); sink = old() } }
++        repeat(152) { if (it % 2 == 0) { sink = old(); sink = current() } else { sink = current(); sink = old() } }
+         val a = ArrayList<Sample>(40)
+         val b = ArrayList<Sample>(40)
+         repeat(40) { if (it % 2 == 0) { a += measure(old); b += measure(current) }
+             else { b += measure(current); a += measure(old) } }
+         fun raw(rows: List<Sample>) = rows.joinToString(";") { listOf(it.cpu, it.wall, it.alloc, it.gc).joinToString(",") }
+         println("BUILD197-PORT " + label + " old=" + raw(a) + " new=" + raw(b))
++        fun diagnostic(rows: List<Sample>) = rows.joinToString(";") { listOf(it.cpu, it.wall, it.alloc, it.gc, it.jit).joinToString(",") }
++        println("BUILD197-DIAG-PORT " + label + " old=" + diagnostic(a) + " new=" + diagnostic(b))
+     }
+ 
+     // Literal B197 pre-port expression, not a substitute algorithm.
+@@ -187,6 +193,7 @@
+     }
+ 
+     @Test fun sparseThroughputPortsPositiveTieFreshnessAndMeasuredWork() {
++        HostIsolationMetrics.header("ports",152)
+         val sub = Subscription("b197-port-edge", "fixture", 2, updatedAtMillis=10)
+         // This process contains synthetic test records only. Prune both benchmark stores
+         // at the same fixed outside-window timestamp before seeding any comparison.
+diff --git a/app/src/test/java/io/weave/client/benchmark/Android197HostBenchmarkTest.kt b/app/src/test/java/io/weave/client/benchmark/Android197HostBenchmarkTest.kt
+--- a/app/src/test/java/io/weave/client/benchmark/Android197HostBenchmarkTest.kt
++++ b/app/src/test/java/io/weave/client/benchmark/Android197HostBenchmarkTest.kt
+@@ -5,28 +5,34 @@
+ import io.weave.client.ui.*
+ import java.time.LocalDate
+ import org.junit.Test
++import io.weave.client.benchmark.HostIsolationMetrics
+ import java.lang.management.ManagementFactory
+ import kotlin.random.Random
+ @Volatile private var sink:Any?=null
+ private val bean=ManagementFactory.getThreadMXBean() as com.sun.management.ThreadMXBean
+-private data class Sample(val ns:Long,val bytes:Long)
++private data class Sample(val cpu:Long,val ns:Long,val bytes:Long,val gc:Long,val jit:Long)
+ private fun one(f:()->Any?):Sample {
++ val gc=HostIsolationMetrics.gcCount();val jit=HostIsolationMetrics.jitMillis()
+  val id=Thread.currentThread().id
+- val a=bean.getThreadAllocatedBytes(id);val t=System.nanoTime()
++ val a=bean.getThreadAllocatedBytes(id);val c=bean.currentThreadCpuTime;val t=System.nanoTime()
+  sink=f()
+- val ns=System.nanoTime()-t;val b=bean.getThreadAllocatedBytes(id)-a
+- return Sample(ns,b)
++ val ns=System.nanoTime()-t;val cpu=bean.currentThreadCpuTime-c;val b=bean.getThreadAllocatedBytes(id)-a
++ return Sample(cpu,ns,b,HostIsolationMetrics.gcCount()-gc,HostIsolationMetrics.jitDelta(jit))
+ }
+ private fun bench(label:String,old:()->Any?,new:()->Any?) {
++ check(bean.isCurrentThreadCpuTimeSupported);bean.isThreadCpuTimeEnabled=true
+  repeat(20){if(it%2==0){sink=old();sink=new()}else{sink=new();sink=old()}}
+  val a=ArrayList<Sample>();val b=ArrayList<Sample>()
+  repeat(40){if(it%2==0){a+=one(old);b+=one(new)}else{b+=one(new);a+=one(old)}}
+  fun med(xs:List<Long>)=xs.sorted()[xs.size/2]
+  println("$label old_ns=${med(a.map{it.ns})} new_ns=${med(b.map{it.ns})} old_alloc=${med(a.map{it.bytes})} new_alloc=${med(b.map{it.bytes})} timewins=${a.indices.count{b[it].ns<a[it].ns}} allocwins=${a.indices.count{b[it].bytes<a[it].bytes}}")
+  println("BUILD197-RAW $label old=${a.joinToString(";"){it.ns.toString()+","+it.bytes}} new=${b.joinToString(";"){it.ns.toString()+","+it.bytes}}")
++ fun diagnostic(rows:List<Sample>)=rows.joinToString(";"){listOf(it.cpu,it.ns,it.bytes,it.gc,it.jit).joinToString(",")}
++ println("BUILD197-DIAG-LEGACY $label old=${diagnostic(a)} new=${diagnostic(b)}")
+ }
+ class Android197HostBenchmarkTest {
+  @Test fun pairedHostBenchmarks(){
++ HostIsolationMetrics.header("legacy-host",20)
+  require(bean.isThreadAllocatedMemorySupported);bean.isThreadAllocatedMemoryEnabled=true
+  val day=LocalDate.of(2027,3,4);val rng=Random(196)
+  repeat(100){
+diff --git a/app/src/test/java/io/weave/client/benchmark/HostIsolationMetrics.kt b/app/src/test/java/io/weave/client/benchmark/HostIsolationMetrics.kt
+new file mode 100644
+--- /dev/null
++++ b/app/src/test/java/io/weave/client/benchmark/HostIsolationMetrics.kt
+@@ -0,0 +1,29 @@
++package io.weave.client.benchmark
++
++import java.lang.management.ManagementFactory
++
++/** Host-only test instrumentation; JIT observation is process-wide, not proof of causation. */
++object HostIsolationMetrics {
++    @JvmStatic fun gcCount(): Long =
++        ManagementFactory.getGarbageCollectorMXBeans().sumOf { it.collectionCount.coerceAtLeast(0) }
++
++    @JvmStatic fun jitMillis(): Long {
++        val bean = ManagementFactory.getCompilationMXBean() ?: return -1L
++        return if (bean.isCompilationTimeMonitoringSupported) bean.totalCompilationTime else -1L
++    }
++
++    @JvmStatic fun jitDelta(before: Long): Long {
++        val after = jitMillis()
++        return if (before < 0 || after < before) -1L else after - before
++    }
++
++    @JvmStatic fun header(role: String, warmup: Int) {
++        val fork = System.getProperty("weave.qa.fork") ?: error("missing fork")
++        val worker = System.getProperty("org.gradle.test.worker") ?: error("missing worker")
++        val bean = ManagementFactory.getRuntimeMXBean()
++        val pid = bean.name.substringBefore('@')
++        check(fork in setOf("1","2","3") && worker.matches(Regex("[0-9]+")) &&
++            pid.matches(Regex("[0-9]+")) && bean.startTime > 0)
++        println("BUILD197-DIAG-PROCESS role=$role fork=$fork pid=$pid start=${bean.startTime} worker=$worker warmup=$warmup")
++    }
++}
+diff --git a/app/src/test/java/io/weave/client/core/diagnostics/Android197TrafficBenchmarkTest.kt b/app/src/test/java/io/weave/client/core/diagnostics/Android197TrafficBenchmarkTest.kt
+--- a/app/src/test/java/io/weave/client/core/diagnostics/Android197TrafficBenchmarkTest.kt
++++ b/app/src/test/java/io/weave/client/core/diagnostics/Android197TrafficBenchmarkTest.kt
+@@ -1,21 +1,33 @@
+ package io.weave.client.core.diagnostics
+ import java.lang.management.ManagementFactory
+ import org.junit.Test
++import io.weave.client.benchmark.HostIsolationMetrics
+ import kotlin.random.Random
+ @Volatile private var sink:Any?=null
+ private val bean=ManagementFactory.getThreadMXBean() as com.sun.management.ThreadMXBean
+-private data class Sample(val ns:Long,val bytes:Long)
+-private fun one(f:()->Any?):Sample {val id=Thread.currentThread().id;val a=bean.getThreadAllocatedBytes(id);val t=System.nanoTime();sink=f();return Sample(System.nanoTime()-t,bean.getThreadAllocatedBytes(id)-a)}
++private data class Sample(val cpu:Long,val ns:Long,val bytes:Long,val gc:Long,val jit:Long)
++private fun one(f:()->Any?):Sample {
++ val gc=HostIsolationMetrics.gcCount();val jit=HostIsolationMetrics.jitMillis()
++ val id=Thread.currentThread().id
++ val a=bean.getThreadAllocatedBytes(id);val c=bean.currentThreadCpuTime;val t=System.nanoTime()
++ sink=f()
++ val ns=System.nanoTime()-t;val cpu=bean.currentThreadCpuTime-c;val b=bean.getThreadAllocatedBytes(id)-a
++ return Sample(cpu,ns,b,HostIsolationMetrics.gcCount()-gc,HostIsolationMetrics.jitDelta(jit))
++}
+ private fun bench(label:String,old:()->Any?,new:()->Any?) {
++ check(bean.isCurrentThreadCpuTimeSupported);bean.isThreadCpuTimeEnabled=true
+  repeat(20){if(it%2==0){sink=old();sink=new()}else{sink=new();sink=old()}}
+  val a=ArrayList<Sample>();val b=ArrayList<Sample>()
+  repeat(40){if(it%2==0){a+=one(old);b+=one(new)}else{b+=one(new);a+=one(old)}}
+  fun med(xs:List<Long>)=xs.sorted()[xs.size/2]
+  println("$label old_ns=${med(a.map{it.ns})} new_ns=${med(b.map{it.ns})} old_alloc=${med(a.map{it.bytes})} new_alloc=${med(b.map{it.bytes})} timewins=${a.indices.count{b[it].ns<a[it].ns}} allocwins=${a.indices.count{b[it].bytes<a[it].bytes}}")
+  println("BUILD197-RAW $label old=${a.joinToString(";"){it.ns.toString()+","+it.bytes}} new=${b.joinToString(";"){it.ns.toString()+","+it.bytes}}")
++ fun diagnostic(rows:List<Sample>)=rows.joinToString(";"){listOf(it.cpu,it.ns,it.bytes,it.gc,it.jit).joinToString(",")}
++ println("BUILD197-DIAG-LEGACY $label old=${diagnostic(a)} new=${diagnostic(b)}")
+ }
+ class Android197TrafficBenchmarkTest {
+  @Test fun pairedTrafficAggregation(){
++ HostIsolationMetrics.header("legacy-traffic",20)
+  bean.isThreadAllocatedMemoryEnabled=true
+  val a=PriorTrafficCounter();val b=TrafficCounter();val rng=Random(197);var now=1L
+  repeat(240){k->
+diff --git a/app/src/test/java/io/weave/client/subscription/StoredUsageDiagnostic.java b/app/src/test/java/io/weave/client/subscription/StoredUsageDiagnostic.java
+--- a/app/src/test/java/io/weave/client/subscription/StoredUsageDiagnostic.java
++++ b/app/src/test/java/io/weave/client/subscription/StoredUsageDiagnostic.java
+@@ -1,6 +1,7 @@
+ package io.weave.client.subscription;
+ import java.math.BigInteger;
+ import java.util.*;
++import io.weave.client.benchmark.HostIsolationMetrics;
+ public final class StoredUsageDiagnostic {
+  static volatile Object sink;
+  static final BigInteger MAX=BigInteger.valueOf(Long.MAX_VALUE);
+@@ -16,11 +17,13 @@
+   for(int i=-20;i<=20;i++)for(int pos=0;pos<4;pos++){String[] a={"1","2","3","0"};a[pos]=MAX.add(BigInteger.valueOf(i)).toString();check(String.join(",",a));for(int z:new int[]{1,2,128}){a[pos]="0".repeat(z)+MAX.add(BigInteger.valueOf(i));check(String.join(",",a));}}
+   Random r=new Random(198+fork);for(int i=0;i<20000;i++){String s=valid(r);check(s);int at=r.nextInt(s.length());char replacement=new char[]{'-','+',',',' ','x','9','０','\n','\u0000'}[r.nextInt(9)];check(s.substring(0,at)+replacement+s.substring(at+1));}
+  }
+- record Timing(long cpu,long bytes,long wall){}
++ record Timing(long cpu,long bytes,long wall,long gc,long jit){}
+  static Timing sample(String[] data,boolean current,int repeat){
++  long gc=HostIsolationMetrics.gcCount(),jit=HostIsolationMetrics.jitMillis();
+   long id=Thread.currentThread().getId(),a=StoredUsageHostMetrics.allocatedBytes(id),c=StoredUsageHostMetrics.currentCpuTime(),w=System.nanoTime();
+   for(int i=0;i<repeat;i++)for(String s:data)sink=current?StoredUsageDecoder.decodeAscii(s):PriorStoredUsageDecoder.decodeAscii(s);
+-  return new Timing(StoredUsageHostMetrics.currentCpuTime()-c,StoredUsageHostMetrics.allocatedBytes(id)-a,System.nanoTime()-w);
++  long cpu=StoredUsageHostMetrics.currentCpuTime()-c,bytes=StoredUsageHostMetrics.allocatedBytes(id)-a,wall=System.nanoTime()-w;
++  return new Timing(cpu,bytes,wall,HostIsolationMetrics.gcCount()-gc,HostIsolationMetrics.jitDelta(jit));
+  }
+  static String[] workload(int n,String label,Random r){
+   String[] rows=new String[n];for(int i=0;i<n;i++){
+@@ -29,10 +32,11 @@
+  }
+  static void benchmark(int fork,String label,int n){
+   String[] rows=workload(n,label,new Random(198+n));int repeat=Math.max(2,2048/n);
+-  for(int i=0;i<30;i++){sample(rows,i%2==0,repeat);sample(rows,i%2!=0,repeat);}
++  for(int i=0;i<152;i++){sample(rows,i%2==0,repeat);sample(rows,i%2!=0,repeat);}
+   for(int i=0;i<60;i++){boolean first=(fork+i)%2==0;Timing a,b;if(first){a=sample(rows,false,repeat);b=sample(rows,true,repeat);}else{b=sample(rows,true,repeat);a=sample(rows,false,repeat);}
+    System.out.printf(Locale.ROOT,"%d,%s,%d,%d,%d,%s,%d,%d,%d,%d,%d,%d%n",fork,label,n,repeat,i,first?"old":"new",a.cpu(),a.bytes(),a.wall(),b.cpu(),b.bytes(),b.wall());
++   System.err.printf(Locale.ROOT,"BUILD197-DIAG-DECODER %s-%d %d %s old=%d,%d,%d,%d,%d new=%d,%d,%d,%d,%d%n",label,n,i,first?"old":"new",a.cpu(),a.wall(),a.bytes(),a.gc(),a.jit(),b.cpu(),b.wall(),b.bytes(),b.gc(),b.jit());
+   }
+  }
+- public static void main(String[] args){int fork=Integer.parseInt(args[0]);StoredUsageHostMetrics.enable();parity(fork);System.err.println("exact Java decoder parity "+tests+" cases");System.out.println("fork,label,n,repeat,pair,first,old_cpu,old_alloc,old_wall,new_cpu,new_alloc,new_wall");for(String l:new String[]{"normal","wide","mixed"})for(int n:new int[]{16,256,4096})benchmark(fork,l,n);}
++ public static void main(String[] args){int fork=Integer.parseInt(args[0]);StoredUsageHostMetrics.enable();HostIsolationMetrics.header("decoder",152);parity(fork);System.err.println("exact Java decoder parity "+tests+" cases");System.out.println("fork,label,n,repeat,pair,first,old_cpu,old_alloc,old_wall,new_cpu,new_alloc,new_wall");for(String l:new String[]{"normal","wide","mixed"})for(int n:new int[]{16,256,4096})benchmark(fork,l,n);}
+ }
