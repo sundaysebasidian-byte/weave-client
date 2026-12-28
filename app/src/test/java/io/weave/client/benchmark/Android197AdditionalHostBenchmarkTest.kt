@@ -93,13 +93,31 @@ class Android197AdditionalHostBenchmarkTest {
         val odd = listOf(extreme, extreme.copy(count=TrafficCount(-1,Long.MIN_VALUE,-3)), tied)
         check(priorRankTraffic(odd) == rankTraffic(odd))
         println("BUILD197-PORT-PARITY traffic=203")
-        for ((n, loops) in listOf(12 to 1200, 420 to 250, 3600 to 50)) {
-            val rows = List(n) { i -> TrafficDay((i % 30).toLong(), TrafficKey(EvidenceAxis.NODE,
-                "node-" + (i % (if (n == 12) 6 else 30))), TrafficCount(i.toLong(), i.toLong()*2, 1)) }
-            check(priorRankTraffic(rows) == rankTraffic(rows))
-            paired("traffic-rank-" + n, { repeat(loops) { sink = priorRankTraffic(rows) }; sink },
-                { repeat(loops) { sink = rankTraffic(rows) }; sink })
+        // Keep all three original workload labels and exact original inputs/call counts.
+        // Extend to actual empty/singleton, both sides of the conservative cutoff, and high uniqueness.
+        data class RankWork(val label: String, val rows: Int, val names: Int, val loops: Int)
+        val work = listOf(
+            RankWork("traffic-rank-0", 0, 1, 1200),
+            RankWork("traffic-rank-1", 1, 1, 1200),
+            RankWork("traffic-rank-12", 12, 6, 1200),
+            RankWork("traffic-rank-419", 419, 30, 250),
+            RankWork("traffic-rank-420", 420, 30, 250),
+            RankWork("traffic-rank-421", 421, 30, 250),
+            RankWork("traffic-rank-3600", 3600, 30, 50),
+            RankWork("traffic-rank-420-high-unique", 420, 378, 80),
+            RankWork("traffic-rank-420-all-unique", 420, 420, 80),
+            RankWork("traffic-rank-3600-high-unique", 3600, 3240, 15),
+            RankWork("traffic-rank-3600-all-unique", 3600, 3600, 15),
+        )
+        for (w in work) {
+            val rows = List(w.rows) { i -> TrafficDay((i % 30).toLong(), TrafficKey(EvidenceAxis.NODE,
+                "node-" + (i % w.names)), TrafficCount(i.toLong(), i.toLong()*2, 1)) }
+            val wanted = independentNonnegativeRanking(rows)
+            check(priorRankTraffic(rows) == wanted && rankTraffic(rows) == wanted)
+            paired(w.label, { repeat(w.loops) { sink = priorRankTraffic(rows) }; sink },
+                { repeat(w.loops) { sink = rankTraffic(rows) }; sink })
         }
+        println("BUILD197-PORT-PARITY traffic-boundary=11")
     }
 
     private data class ChoiceView(val node: ProxyNode, val mbps: Double, val count: Int, val expires: Long)

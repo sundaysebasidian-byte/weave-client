@@ -38,6 +38,12 @@ internal fun prepareTrafficEvidence(history: TrafficHistory, today: Long, viewDa
 }
 
 internal fun rankTraffic(rows: List<TrafficDay>): List<Pair<String, TrafficCount>> {
+    // Preserve the literal original path for every unqualified small/medium table.
+    // Actual paired host measurements support the allocation-saving path from 420 rows.
+    if (rows.size < 420) {
+        return rows.groupingBy { it.key.name }.fold(TrafficCount()) { total, row -> total + row.count }
+            .toList().sortedWith(compareByDescending<Pair<String, TrafficCount>> { it.second.volume }.thenBy { it.first })
+    }
     val counts = LinkedHashMap<String, TrafficRankCount>()
     for (row in rows) counts.getOrPut(row.key.name) { TrafficRankCount() }.add(row.count)
     return counts.map { (key, count) -> key to TrafficCount(count.up, count.down, count.appearances) }
