@@ -27,6 +27,16 @@ class WebDavSnapshotsTest {
         assertFalse(folder.toString().contains("fixture-only"))
     }
 
+    @Test fun encodedVersionSegmentIsDecodedOnceAndStillInsideFolder() {
+        val name = "weave-1700000000000-abcdef123456.weavebackup"
+        assertEquals(name,folder.filename(name.replaceFirst("w","%77")))
+        assertEquals(name,folder.filename(name.replace(".","%2E")))
+        assertNull(folder.filename("%2577"+name.drop(1)))
+        assertNull(folder.filename("%2F"+name))
+        assertNull(folder.filename("../"+name))
+        assertNull(folder.filename(name+"?x=1"))
+    }
+
     @Test fun directoriesWithEncodedNamesStillListTheirVersions() {
         val name = DavFolder.nextVersion()
         for ((typed, listed) in listOf("备份" to "%E5%A4%87%E4%BB%BD", "a@b.com" to "a%40b.com", "it's" to "it%27s", "%e5%a4%87" to "%E5%A4%87")) {

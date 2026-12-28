@@ -18,7 +18,7 @@ class StorageRosterTests(unittest.TestCase):
         return f"INSTRUMENTATION_STATUS: class={cls}\nINSTRUMENTATION_STATUS: test={method}\nINSTRUMENTATION_STATUS_CODE: {code}\n"
 
     def transcript(self, names):
-        return "".join(self.event(name, 1) + self.event(name, 0) for name in names) + "OK (171 tests)\n"
+        return "".join(self.event(name, 1) + self.event(name, 0) for name in names) + f"OK ({len(names)} tests)\n"
 
     def test_exact_roster_passes(self):
         verifier.verify(self.roster, self.transcript(self.names))
@@ -38,10 +38,32 @@ class StorageRosterTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 verifier.verify(self.roster, changed)
 
+    def test_build198_exact_added_storage_identity_and_stale_171_fail(self):
+        added = "io.weave.client.subscription.SubscriptionStoreIntegrationTest#incompleteCounterReceiptKeepsQuotaAlertWhileExpiryAdvances"
+        self.assertEqual(verifier.EXPECTED_COUNT, 172)
+        self.assertEqual(len(self.names), 172)
+        self.assertEqual(self.names.count(added), 1)
+        old_names = [name for name in self.names if name != added]
+        self.assertEqual(len(old_names), 171)
+        actual = self.transcript(self.names)
+        for candidate in (
+            self.transcript(old_names),
+            actual.replace(self.event(added, 1), ""),
+            actual.replace(self.event(added, 0), ""),
+            actual + self.event(added, 1),
+            actual + self.event(added, 0),
+            actual.replace("OK (172 tests)", "OK (171 tests)"),
+            actual.replace(added.split("#")[1], "staleQuotaReceipt"),
+        ):
+            with self.assertRaises(ValueError):
+                verifier.verify(self.roster, candidate)
+        with self.assertRaises(ValueError):
+            verifier.verify("\n".join(old_names), actual)
+
     def test_missing_summary_or_invalid_roster_fails(self):
         actual = self.transcript(self.names)
         for roster, result in (
-            (self.roster, actual.replace("OK (171 tests)", "")),
+            (self.roster, actual.replace(f"OK ({verifier.EXPECTED_COUNT} tests)", "")),
             ("\n".join(self.names[:154]), actual),
             ("\n".join(self.names[:-1] + self.names[:1]), actual),
         ):

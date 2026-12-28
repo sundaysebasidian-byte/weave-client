@@ -32,4 +32,15 @@ class LeadingMetricNumberTest {
             assertEquals(label, expected?.toRawBits(), leadingMetricNumber(label)?.toRawBits())
         }
     }
+
+    @Test fun rawMeasurementDirectionSurvivesUnitAndClockRollover() {
+        val owner = RollingReadingDirection { error("Typed readings do not parse localized display") }
+        assertEquals(true, owner.update("1023 B/s", true, 1023))
+        assertEquals(true, owner.update("1.0 KB/s", true, 1024))
+        assertEquals(false, owner.update("1023 B/s", true, 1023))
+        assertEquals(true, owner.update("59:59", false, 3599))
+        assertEquals(true, owner.update("1:00:00", true, 3600))
+        assertEquals(true, owner.update("same", true, Long.MAX_VALUE))
+        assertEquals(false, owner.update("same", true, Long.MAX_VALUE - 1))
+    }
 }

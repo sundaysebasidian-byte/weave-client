@@ -41,7 +41,7 @@ internal enum class PlanState {
         DISABLED -> !row.enabled
         SOON -> subscriptionExpiryStatus(row.quota?.expireAtMillis, now) == SubscriptionExpiryStatus.EXPIRING_SOON
         EXPIRED -> subscriptionExpiryStatus(row.quota?.expireAtMillis, now) == SubscriptionExpiryStatus.EXPIRED
-        LOW -> row.quota?.run { totalBytes > 0 && usedBytes >= totalBytes - totalBytes / 10 } == true
+        LOW -> row.quota?.run { !incompleteCounters && totalBytes > 0 && usedBytes >= totalBytes - totalBytes / 10 } == true
     }
 }
 
@@ -53,7 +53,7 @@ internal data class PlanOptions(
 )
 
 internal val Subscription.remainingBytes: Long?
-    get() = quota?.takeIf { it.totalBytes > 0 && it.usedBytes >= 0 }
+    get() = quota?.takeIf { !it.incompleteCounters && it.totalBytes > 0 && it.usedBytes >= 0 }
         ?.run { totalBytes - usedBytes.coerceAtMost(totalBytes) }
 
 internal fun projectSubscriptions(
@@ -78,11 +78,28 @@ internal fun projectSubscriptions(
     when (options.order) {
         PlanOrder.ORIGINAL -> Unit
         PlanOrder.EXPIRY -> matches?.sortWith(compareBy(nullsLast<Long>()) { it.quota?.expireAtMillis?.takeIf { t -> t > 0 } })
-        PlanOrder.REMAINING -> matches?.sortWith(compareBy(nullsLast<Long>()) { it.remainingBytes })
+        PlanOrder.REMAINING -> matches?.sortWith(remainingQuotaOrder)
         PlanOrder.UPDATED -> matches?.sortByDescending { it.updatedAtMillis }
         PlanOrder.NODES -> matches?.sortByDescending { it.nodeCount }
     }
     return SubscriptionProjection(matches ?: subscriptions, nodes, timed)
+}
+
+/** Nonnegative remaining is a real key; -1 is the only unknown sentinel. */
+private fun remainingQuotaKey(row: Subscription): Long {
+    val quota = row.quota ?: return -1
+    if (quota.incompleteCounters || quota.totalBytes <= 0 || quota.usedBytes < 0) return -1
+    return quota.totalBytes - quota.usedBytes.coerceAtMost(quota.totalBytes)
+}
+
+private val remainingQuotaOrder = Comparator<Subscription> { a, b ->
+    val left = remainingQuotaKey(a)
+    val right = remainingQuotaKey(b)
+    when {
+        left < 0 -> if (right < 0) 0 else 1
+        right < 0 -> -1
+        else -> left.compareTo(right)
+    }
 }
 
 /** Pure: the caller supplies the clock. A missing or nonpositive expiry says nothing about the plan. */

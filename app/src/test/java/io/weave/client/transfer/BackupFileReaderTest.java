@@ -8,6 +8,7 @@ import java.io.InputStream;
 import java.util.Random;
 
 import static org.junit.Assert.assertArrayEquals;
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertThrows;
 
@@ -122,4 +123,33 @@ public final class BackupFileReaderTest {
         assertThrows(IllegalStateException.class, () ->
             BackupFileReader.read(new ByteArrayInputStream(data), data.length - 1));
     }
+
+    @Test public void ownedSubscriptionReadStopsCancelledCloseBeforeDecoder() throws IOException {
+        var cancelled = new java.util.concurrent.CancellationException("fixture owner");
+        int[] closes = {0};
+        boolean[] ownerCancelled = {false};
+        byte[] data = {1, 2, 3};
+        var input = new ByteArrayInputStream(data) {
+            @Override public void close() { closes[0]++; ownerCancelled[0] = true; }
+        };
+        assertSame(cancelled, assertThrows(java.util.concurrent.CancellationException.class, () ->
+                BackupFileReader.readOwned(input, data.length, () -> {
+                    if (ownerCancelled[0]) throw cancelled;
+                })));
+        assertEquals(1, closes[0]);
+    }
+
+    @Test public void ownedSubscriptionReadClosesOnceAndPreservesActiveIoFailure() throws IOException {
+        IOException failure = new IOException("synthetic provider");
+        int[] closes = {0};
+        InputStream input = new InputStream() {
+            @Override public int read() throws IOException { throw failure; }
+            @Override public int read(byte[] buffer, int offset, int count) throws IOException { throw failure; }
+            @Override public void close() { closes[0]++; }
+        };
+        assertSame(failure, assertThrows(IOException.class,
+                () -> BackupFileReader.readOwned(input, 20, () -> {})));
+        assertEquals(1, closes[0]);
+    }
+
 }

@@ -190,14 +190,19 @@ internal fun groupSockets(
     if (order == SocketOrder.SPEED) return groups.sortedByDescending { it.speed }
     // For age, the first socket in each group already has the requested extreme timestamp.
     if (order == SocketOrder.OLDEST || order == SocketOrder.NEWEST) return groups
-    return groups.sortedWith(compareByDescending<SocketGroup> { it.measured > 0 }
-        .thenByDescending {
-            when (order) {
-                SocketOrder.UP -> it.sent
-                SocketOrder.DOWN -> it.received
-                else -> saturatedSum(it.sent, it.received)
+    // Keep the same stable lexicographic ordering without boxing per-comparison
+    // measured, byte and count keys as Comparable values.
+    return groups.sortedWith { left, right ->
+        val coverage = (right.measured > 0).compareTo(left.measured > 0)
+        if (coverage != 0) coverage else {
+            val bytes = when (order) {
+                SocketOrder.UP -> right.sent.compareTo(left.sent)
+                SocketOrder.DOWN -> right.received.compareTo(left.received)
+                else -> saturatedSum(right.sent, right.received).compareTo(saturatedSum(left.sent, left.received))
             }
-        }.thenByDescending { it.count })
+            if (bytes != 0) bytes else right.count.compareTo(left.count)
+        }
+    }
 }
 
 @Composable

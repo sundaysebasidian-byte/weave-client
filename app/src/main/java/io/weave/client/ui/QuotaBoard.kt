@@ -126,9 +126,10 @@ internal fun QuotaBoard(
                         val quota = sub.quota
                         if (quota != null) {
                             val total = if (quota.totalBytes > 0) TrafficFormat.bytes(quota.totalBytes) else "—"
-                            Text("${TrafficFormat.bytes(quota.usedBytes)} / $total", translate = false,
+                            val used = if (quota.incompleteCounters || quota.usedBytes < 0) "—" else TrafficFormat.bytes(quota.usedBytes)
+                            Text("$used / $total", translate = false,
                                 style = MaterialTheme.typography.headlineSmall.merge(TabularNumbers))
-                            if (quota.totalBytes > 0) {
+                            if (quota.totalBytes > 0 && !quota.incompleteCounters && quota.usedBytes >= 0) {
                                 QuotaThreads(quota.usedFraction)
                                 val left = (quota.totalBytes - quota.usedBytes).coerceAtLeast(0L)
                                 Text(stringResource(R.string.quota_left, TrafficFormat.bytes(left)), translate = false)

@@ -127,4 +127,17 @@ class ExternalImportParserTest {
         assertNull(ExternalImportParser.fromLink(link))
         assertNotNull(ExternalImportParser.fromLink("weave://import?url=https%3A%2F%2Fexample.invalid%2Fdemo"))
     }
+
+    @Test fun suggestedNameKeepsNaturalUnicodeWithoutDirectionalOverrides() {
+        val prefix="weave://import?url=https%3A%2F%2Fexample.invalid%2Fsub&name="
+        val value=ExternalImportParser.fromLink(prefix+"safe%E2%80%AEtxt.exe%E2%80%AC") as ExternalImport.Remote
+        assertEquals("safetxt.exe",value.suggestedName)
+        assertEquals("https://example.invalid/sub",value.url)
+        val bidi=java.text.Bidi(value.suggestedName,java.text.Bidi.DIRECTION_LEFT_TO_RIGHT)
+        assertTrue((0 until value.suggestedName!!.length).all { bidi.getLevelAt(it)==0 })
+        for(label in listOf("普通名字","مرحبا","emoji😀","a\u200Db","a\u200Cb")){
+            val raw=prefix+java.net.URLEncoder.encode(label,"UTF-8")
+            assertEquals(label,(ExternalImportParser.fromLink(raw) as ExternalImport.Remote).suggestedName)
+        }
+    }
 }

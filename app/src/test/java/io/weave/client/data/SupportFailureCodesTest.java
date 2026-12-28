@@ -19,6 +19,19 @@ public class SupportFailureCodesTest {
     }
 
     @Test
+    public void distinguishesStaleProfileStopWithoutCopyingUnexpectedDetails() {
+        assertEquals("stale_profile:dns_configuration_failed",
+                project("stale_profile:dns_configuration_failed"));
+        assertEquals("stale_profile:subscription_parse_failed",
+                project("stale_profile:subscription_parse_failed"));
+        assertEquals("stale_profile", project("stale_profile:IllegalStateException"));
+        assertEquals("stale_profile", project("stale_profile:opaque-fixture-S01"));
+        assertEquals("stale_profile", project("stale_profile:dns_configuration_failed fixture"));
+        assertEquals("unavailable", project("stale_profile"));
+        assertEquals("unavailable", project("other_stale_profile:dns_configuration_failed"));
+    }
+
+    @Test
     public void includesOnlyAnExactKnownValidationCode() {
         assertEquals("candidate_validation_failed:dns_configuration_failed",
                 project("candidate_validation_failed:dns_configuration_failed"));
