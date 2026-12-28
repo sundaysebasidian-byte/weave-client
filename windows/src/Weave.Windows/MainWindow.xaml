@@ -126,10 +126,9 @@
                             <ContentControl x:Name="ConnectionHero" local:ResponsiveGrid.Weight="1.4" Style="{StaticResource Tile}" MinHeight="340">
                                 <Grid x:Name="HeroContent" Padding="34,30,16,30" ColumnSpacing="8">
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                    <Grid x:Name="HeroText">
-                                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
                                     <!-- Status orb, as on Android: a halo around a disc. The disc fills only for a confirmed exit. -->
-                                    <Grid ColumnSpacing="12">
+                                    <Grid x:Name="HeroHeader" Grid.ColumnSpan="2" ColumnSpacing="12">
                                         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                                         <Grid x:Name="HeroOrb" Width="42" Height="42" RenderTransformOrigin="0.5,0.5">
                                             <Grid.RenderTransform><ScaleTransform x:Name="HeroOrbScale"/></Grid.RenderTransform>
@@ -139,17 +138,21 @@
                                             <ProgressRing x:Name="HeroOrbProgress" Width="16" Height="16" IsActive="False" Visibility="Collapsed" Foreground="{ThemeResource WeaveAccentBrush}"/>
                                         </Grid>
                                         <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
-                                            <TextBlock x:Name="HeroState" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" MaxLines="1" AutomationProperties.LiveSetting="Polite"/>
-                                            <TextBlock x:Name="HeroEyebrow" Style="{StaticResource MicroText}" TextTrimming="CharacterEllipsis" MaxLines="1"/>
+                                            <TextBlock x:Name="HeroState" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" TextWrapping="Wrap" MaxLines="2" AutomationProperties.LiveSetting="Polite"/>
+                                            <TextBlock x:Name="HeroEyebrow" Style="{StaticResource MicroText}" TextTrimming="CharacterEllipsis" TextWrapping="Wrap" MaxLines="2"/>
                                         </StackPanel>
                                     </Grid>
-                                    <TextBlock x:Name="HeroCity" Grid.Row="1" Margin="0,14,0,14" FontFamily="{StaticResource WeaveDisplayFont}" FontWeight="Normal" FontSize="92" CharacterSpacing="-30" TextTrimming="CharacterEllipsis" MaxLines="1" TextWrapping="NoWrap" OpticalMarginAlignment="TrimSideBearings" Opacity="0.55" AutomationProperties.HeadingLevel="Level1"/>
-                                    <StackPanel x:Name="HeroChips" Grid.Row="2" Orientation="Horizontal" Spacing="8">
+                                    <!-- The header gets both columns; the illustration starts below it.
+                                         Names can wrap without shrinking text or clipping into the knot. -->
+                                    <Grid x:Name="HeroText" Grid.Row="1">
+                                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                                    <TextBlock x:Name="HeroCity" Margin="0,14,0,14" FontFamily="{StaticResource WeaveDisplayFont}" FontWeight="Normal" FontSize="92" CharacterSpacing="-30" TextTrimming="CharacterEllipsis" MaxLines="2" TextWrapping="Wrap" OpticalMarginAlignment="TrimSideBearings" Opacity="0.55" AutomationProperties.HeadingLevel="Level1"/>
+                                    <StackPanel x:Name="HeroChips" Grid.Row="1" Orientation="Horizontal" Spacing="8">
                                         <Border x:Name="HeroProtocolChip" Style="{StaticResource ChipBorder}"><TextBlock x:Name="HeroProtocol" FontSize="12"/></Border>
                                         <Border x:Name="HeroLatencyChip" Style="{StaticResource ChipBorder}"><StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE9D9;" FontSize="11" Foreground="{ThemeResource WeaveMutedBrush}"/><TextBlock x:Name="HeroLatency" FontSize="12"/></StackPanel></Border>
                                         <Border x:Name="HeroModeChip" Style="{StaticResource ChipBorder}"><TextBlock x:Name="HeroMode" FontSize="12"/></Border>
                                     </StackPanel>
-                                    <StackPanel x:Name="HeroActions" Grid.Row="4" Orientation="Horizontal" Spacing="10" VerticalAlignment="Bottom">
+                                    <StackPanel x:Name="HeroActions" Grid.Row="3" Orientation="Horizontal" Spacing="10" VerticalAlignment="Bottom">
                                         <Button x:Name="ConnectButton" Style="{StaticResource PillButton}" Content="{Binding Connect, Source={StaticResource UiText}}" Click="ConnectButton_Click" AccessKey="C">
                                             <Button.KeyboardAccelerators><KeyboardAccelerator Key="Enter" Modifiers="Control"/></Button.KeyboardAccelerators>
                                             <Button.ContentTemplate><DataTemplate><StackPanel Orientation="Horizontal" Spacing="10"><FontIcon Glyph="&#xE7E8;" FontSize="16"/><TextBlock Style="{StaticResource ButtonLabel}" Text="{Binding}"/></StackPanel></DataTemplate></Button.ContentTemplate>
@@ -158,8 +161,8 @@
                                     </StackPanel>
                                     </Grid>
                                     <!-- A soft pool of the state colour behind the knot; it brightens when the link is up. -->
-                                    <Ellipse x:Name="HeroGlow" Canvas.ZIndex="-1" Grid.Column="1" Width="375" Height="375" Margin="-37,-40,-37,-40" HorizontalAlignment="Center" VerticalAlignment="Center" Fill="{ThemeResource WeaveHeroGlowBrush}" Opacity="0.25" IsHitTestVisible="False"/>
-                                    <local:KnotView x:Name="Knot" Grid.Column="1" Width="300" Height="300" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                    <Ellipse x:Name="HeroGlow" Canvas.ZIndex="-1" Grid.Row="1" Grid.Column="1" Width="375" Height="375" Margin="-37,-40,-37,-40" HorizontalAlignment="Center" VerticalAlignment="Center" Fill="{ThemeResource WeaveHeroGlowBrush}" Opacity="0.25" IsHitTestVisible="False"/>
+                                    <local:KnotView x:Name="Knot" Grid.Row="1" Grid.Column="1" Width="300" Height="300" HorizontalAlignment="Right" VerticalAlignment="Center"/>
                                 </Grid>
                             </ContentControl>
 

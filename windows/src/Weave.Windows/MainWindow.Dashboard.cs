@@ -160,7 +160,8 @@ public sealed partial class MainWindow
         story.Begin();
     }
 
-    // The headline is as large as the column allows: a short city name is monumental, a longer phrase steps down instead of being cut.
+    // The headline is as large as the column allows. Try a single measured line first;
+    // the bounded two-line XAML fallback keeps longer titles readable without going below 34 DIPs.
     private TextBlock? _heroProbe;
 
     private void FitHeroTitle()
@@ -220,8 +221,12 @@ public sealed partial class MainWindow
         HeroLatencyChip.Visibility = exit.Latency.HasValue ? Visibility.Visible : Visibility.Collapsed;
         HeroMode.Text = exit.Mode;
         HeroModeChip.Visibility = empty || exit.Mode.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
-        if (!Equals(ToolTipService.GetToolTip(HeroCity), exit.ExitHelp)) ToolTipService.SetToolTip(HeroCity, exit.ExitHelp);
-        if (!Equals(ToolTipService.GetToolTip(HeroEyebrow), exit.ExitHelp)) ToolTipService.SetToolTip(HeroEyebrow, exit.ExitHelp);
+        // Preserve the full applied identity/scope, and expose the complete label
+        // for unusually long draft names as a bounded two-line card cannot show every glyph.
+        var titleHelp = exit.ExitHelp ?? (exit.Title.Length > 0 ? exit.Title : null);
+        var eyebrowHelp = exit.ExitHelp ?? (exit.Eyebrow.Length > 0 ? exit.Eyebrow : null);
+        if (!Equals(ToolTipService.GetToolTip(HeroCity), titleHelp)) ToolTipService.SetToolTip(HeroCity, titleHelp);
+        if (!Equals(ToolTipService.GetToolTip(HeroEyebrow), eyebrowHelp)) ToolTipService.SetToolTip(HeroEyebrow, eyebrowHelp);
         if (!Equals(ToolTipService.GetToolTip(HeroLatencyChip), exit.LatencyHelp)) ToolTipService.SetToolTip(HeroLatencyChip, exit.LatencyHelp);
 
         var dot = ThemeBrush(stopping is not null ? "WeaveCautionBrush" :
