@@ -1,0 +1,344 @@
+name: B197 H withdrawal and three independent measured ports custody
+on: create
+permissions:
+  contents: read
+concurrency:
+  group: b197-H-ports-host-bridge-exact-custody-20261228
+  cancel-in-progress: false
+jobs:
+  custody:
+    if: >-
+      github.repository == 'sundaysebasidian-byte/weave-client' &&
+      github.repository_id == '1335945585' &&
+      github.repository_owner_id == '292981763' &&
+      github.event_name == 'create' &&
+      github.event.ref_type == 'branch' &&
+      github.event.ref == 'qa/b197-H-ports-host-bridge-release-custody-20261228' &&
+      github.ref == 'refs/heads/qa/b197-H-ports-host-bridge-release-custody-20261228' &&
+      github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      WEAVE_RELEASE_COMMIT: df97afbe4da57db17abe7354fe559e7df3e22206
+      WEAVE_RELEASE_TREE: 8d87df67aac3e2b5ae9b670e6db3b708f336162a
+      WEAVE_RELEASE_PARENT: cde07037c56ce1ed5888f9cfc5934fdf5b53aed9
+      WEAVE_RELEASE_BRANCH: refs/heads/qa/b197-H-ports-host-bridge-release-custody-20261228
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          path: control
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: df97afbe4da57db17abe7354fe559e7df3e22206
+          path: source
+          persist-credentials: false
+      - id: source_pin
+        name: Pin exact B197 H withdrawal and source ancestry before tool setup
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = sundaysebasidian-byte/weave-client
+          test "$GITHUB_REF" = "$WEAVE_RELEASE_BRANCH"
+          test "$GITHUB_EVENT_NAME" = create
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(jq -r .ref_type "$GITHUB_EVENT_PATH")" = branch
+          test "$(jq -r .ref "$GITHUB_EVENT_PATH")" = qa/b197-H-ports-host-bridge-release-custody-20261228
+          test "$(git -C control rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C source rev-parse HEAD)" = "$WEAVE_RELEASE_COMMIT"
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = "$WEAVE_RELEASE_TREE"
+          test -z "$(git -C source status --porcelain)"
+          test ! -e source/app/build
+          python3 -B control/tools/qa-b197-custody/capture_same_build_v3.py --scope-preflight
+          python3 -B control/tools/qa-b197-custody/source_parent_preflight.py source control
+          test "$(git -C source rev-parse HEAD:app/src/main/java/io/weave/client/core/diagnostics/TrafficEvidence.kt)" = 4aa036f5431e89016b6f75997e22e3e3ab8bfc09
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '17.0.21+2'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: platform-tools
+          cmdline-tools-version: '15859902'
+      - name: Install existing exact toolchain pins
+        run: sdkmanager "build-tools;36.0.0" "platforms;android-37.0" "ndk;29.0.14206865" "cmake;3.31.6"
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a
+        with:
+          cache-read-only: true
+      - id: unit
+        name: Exact-tree unit/lint/debug checks
+        working-directory: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/test-android-core-hashes.py
+          python3 tools/test-android-ready.py
+          python3 tools/test-android-failure.py
+          python3 tools/test-android-test-code.py
+          python3 tools/test-android-storage-roster.py
+          python3 tools/check-android-compose-locales.py --release
+          # One QA-only synthetic host test; original production and test roster unchanged.
+          qa_file="app/src/test/java/io/weave/client/core/diagnostics/Android197TrafficRollbackDiagnosticTest.kt"
+          qa_origin="$GITHUB_WORKSPACE/control/tools/qa-b197-custody/Android197TrafficRollbackDiagnosticTest.kt"
+          test ! -e "$qa_file" && test ! -L "$qa_file"
+          test -f "$qa_origin" && test ! -L "$qa_origin"
+          cp "$qa_origin" "$qa_file"
+          remove_qa() {
+            test -f "$qa_file" && test ! -L "$qa_file" && cmp -s "$qa_file" "$qa_origin" || return 1
+            rm "$qa_file"
+          }
+          trap remove_qa EXIT
+          ./gradlew testDebugUnitTest lintDebug assembleDebug assembleDebugAndroidTest --no-daemon --no-configuration-cache
+          remove_qa
+          trap - EXIT
+          test -z "$(git diff --name-only HEAD --)"
+          test ! -e "$qa_file"
+          python3 "$GITHUB_WORKSPACE/control/tools/qa-b197-custody/read_traffic_rollback_diagnostic.py" "app/build/test-results/testDebugUnitTest/TEST-io.weave.client.core.diagnostics.Android197TrafficRollbackDiagnosticTest.xml" "$RUNNER_TEMP/b197-traffic-rollback-diagnostic.json"
+          python3 tools/read-android-b197-benchmarks.py --host app/build/test-results/testDebugUnitTest > "$RUNNER_TEMP/b197-host-benchmark.json"
+          test -s "$RUNNER_TEMP/b197-host-benchmark.json"
+          test -z "$(find app/build/outputs/apk/release -type f -name '*.apk' -print 2>/dev/null || true)"
+      - name: Preserve optional raw failed early host diagnostic
+        if: always() && steps.source_pin.outcome == 'success' && steps.unit.outcome == 'failure' && hashFiles('source/app/build/test-results/testDebugUnitTest/TEST-io.weave.client.core.diagnostics.Android197TrafficRollbackDiagnosticTest.xml') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Weave-B197-E-v2-HOLD-host-${{ github.run_id }}-${{ github.run_attempt }}
+          path: source/app/build/test-results/testDebugUnitTest/TEST-io.weave.client.core.diagnostics.Android197TrafficRollbackDiagnosticTest.xml
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 1
+          overwrite: false
+      - id: port_raw
+        name: Preserve four exact ported-host XML inputs before release build
+        if: always() && steps.source_pin.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C source rev-parse HEAD)" = "$WEAVE_RELEASE_COMMIT"
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = "$WEAVE_RELEASE_TREE"
+          out="$RUNNER_TEMP/b197-ported-host-raw"
+          mkdir -m 700 "$out"
+          printf '%s\n%s\n%s\n%s\n' "$WEAVE_RELEASE_COMMIT" "$WEAVE_RELEASE_TREE" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > "$out/binding.txt"
+          : > "$out/SHA256SUMS"
+          : > "$out/missing.txt"
+          for report in \
+            TEST-io.weave.client.benchmark.Android197AdditionalHostBenchmarkTest.xml \
+            TEST-io.weave.client.subscription.StoredUsageActualHostBenchmarkTest.xml \
+            TEST-io.weave.client.subscription.StoredUsageDecoderOverflowTest.xml \
+            TEST-io.weave.client.core.quality.ThroughputSamplesTest.xml; do
+            input="source/app/build/test-results/testDebugUnitTest/$report"
+            if [[ -f "$input" && ! -L "$input" ]] &&
+              size=$(wc -c < "$input") && [[ "$size" -gt 0 && "$size" -le 2097152 ]]; then
+              cp "$input" "$out/$report"
+              (cd "$out"; sha256sum "$report") >> "$out/SHA256SUMS"
+            else
+              printf '%s\n' "$report" >> "$out/missing.txt"
+            fi
+          done
+      - name: Upload original scoped ported-host raw evidence
+        if: always() && steps.port_raw.outcome == 'success'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Weave-B197-H-ported-host-raw-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/b197-ported-host-raw/
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 1
+          overwrite: false
+      - id: port_parse
+        name: Bind actual three-ported-workload result
+        if: success() && steps.unit.outcome == 'success' && steps.port_raw.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test ! -s "$RUNNER_TEMP/b197-ported-host-raw/missing.txt"
+          (cd "$RUNNER_TEMP/b197-ported-host-raw"; sha256sum --check --strict SHA256SUMS)
+          for report in \
+            TEST-io.weave.client.benchmark.Android197AdditionalHostBenchmarkTest.xml \
+            TEST-io.weave.client.subscription.StoredUsageActualHostBenchmarkTest.xml \
+            TEST-io.weave.client.subscription.StoredUsageDecoderOverflowTest.xml \
+            TEST-io.weave.client.core.quality.ThroughputSamplesTest.xml; do
+            cmp -s "$RUNNER_TEMP/b197-ported-host-raw/$report" "source/app/build/test-results/testDebugUnitTest/$report"
+          done
+          python3 -B control/tools/qa-b197-custody/read_ported_host.py \
+            --source source --expected-commit "$WEAVE_RELEASE_COMMIT" \
+            --run-id "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT" \
+            --out "$RUNNER_TEMP/b197-ported-host-result.json"
+      - name: Upload bound actual host measurement receipt (not release approval)
+        if: success() && steps.port_parse.outcome == 'success'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Weave-B197-H-ported-host-result-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/b197-ported-host-result.json
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 1
+          overwrite: false
+      - id: compat
+        name: Retain original core parser compatibility gate
+        working-directory: source/tools/core-compat
+        shell: bash
+        run: |
+          set -euo pipefail
+          go build -tags foss,with_gvisor,cmfa,no_easytier,no_zerotier -o "$RUNNER_TEMP/b197-core-compat" .
+          "$RUNNER_TEMP/b197-core-compat" schema | diff ../../app/src/test/resources/core-schema.json -
+          "$RUNNER_TEMP/b197-core-compat" check ../../app/build/core-compat/nodes.yaml
+      - id: debug_fixtures
+        name: Preserve exact ordinary ARM64 debug/test pair before any different variant
+        working-directory: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -m 700 "$RUNNER_TEMP/b197-native-fixtures"
+          test -s app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
+          test -s app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          aapt="$ANDROID_HOME/build-tools/36.0.0/aapt2"
+          test "$("$aapt" dump packagename app/build/outputs/apk/debug/app-arm64-v8a-debug.apk)" = io.weave.client.next
+          test "$("$aapt" dump packagename app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk)" = io.weave.client.next.test
+          cp app/build/outputs/apk/debug/app-arm64-v8a-debug.apk "$RUNNER_TEMP/b197-native-fixtures/ordinary-arm64-debug.apk"
+          cp app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk "$RUNNER_TEMP/b197-native-fixtures/ordinary-android-test.apk"
+      - id: release
+        name: One release invocation; real R8 and exact variant capture
+        working-directory: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test ! -e app/build/outputs/weave-provenance
+          test ! -e app/build/outputs/mapping/release/mapping.txt
+          ./gradlew --no-daemon --no-configuration-cache --no-build-cache \
+            --init-script "$GITHUB_WORKSPACE/control/tools/qa-b197-custody/capture-release-variants.init.gradle" \
+            :app:weaveCaptureReleaseProvenance
+          test -z "$(find app/build/outputs/apk -iname '*universal*.apk' -print -quit)"
+          bash tools/verify-android-core-hashes.sh
+      - id: raw_rescue
+        name: Freeze actual unsigned originals before optional collector/index can fail
+        if: >-
+          always() && steps.source_pin.outcome == 'success' &&
+          steps.unit.outcome == 'success' && steps.compat.outcome == 'success' &&
+          steps.debug_fixtures.outcome == 'success' &&
+          (steps.release.outcome == 'success' || steps.release.outcome == 'failure')
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          apks=(source/app/build/outputs/apk/release/*-arm64-v8a-release-unsigned.apk)
+          test "${#apks[@]}" = 1
+          apk="${apks[0]}"
+          mapping=source/app/build/outputs/mapping/release/mapping.txt
+          test -s "$apk" && test -s "$mapping" && test ! -L "$apk" && test ! -L "$mapping"
+          aapt="$ANDROID_HOME/build-tools/36.0.0/aapt2"
+          test "$("$aapt" dump packagename "$apk")" = io.weave.client.next
+          "$aapt" dump badging "$apk" > "$RUNNER_TEMP/b197-release-badging.txt"
+          grep -Fq "package: name='io.weave.client.next' versionCode='197' versionName='0.8.29'" "$RUNNER_TEMP/b197-release-badging.txt"
+          set +e
+          result="$(java -jar "$ANDROID_HOME/build-tools/36.0.0/lib/apksigner.jar" verify "$apk" 2>&1)"
+          rc=$?
+          set -e
+          test "$rc" = 1
+          grep -Fq 'Missing META-INF/MANIFEST.MF' <<<"$result"
+          mkdir -m 700 "$RUNNER_TEMP/b197-raw-preserve"
+          cp "$apk" "$RUNNER_TEMP/b197-raw-preserve/unsigned-arm64.apk"
+          cp "$mapping" "$RUNNER_TEMP/b197-raw-preserve/mapping.txt"
+          python3 -B control/tools/qa-b197-custody/rescue.py "$RUNNER_TEMP/b197-raw-preserve"
+      - id: raw_projection
+        name: Immediately preserve actual raw projection receipt and object SHA inventory
+        if: always() && steps.raw_rescue.outcome == 'success' && (steps.release.outcome == 'success' || steps.release.outcome == 'failure') && hashFiles('source/app/build/outputs/weave-provenance/receipt.pending-native.json') != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B control/tools/qa-b197-custody/preserve_raw_projection.py freeze source/app/build/outputs/weave-provenance "$RUNNER_TEMP/b197-raw-preserve" "$RUNNER_TEMP/b197-raw-projection" control/tools/qa-b197-custody/raw-public-metadata-allowlist.json --run "$GITHUB_RUN_ID" --control "$GITHUB_SHA" --ref "$GITHUB_REF"
+      - id: raw_projection_upload
+        name: Independently retain exact raw manifest and SHA roster only
+        if: always() && steps.raw_projection.outcome == 'success'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Weave-B197-E-v2-raw-projection-inputs-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/b197-raw-projection/*
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 1
+          overwrite: false
+      - id: collect
+        name: Freeze exact source, ordinary fixtures and verified raw host benchmark
+        if: always() && steps.raw_rescue.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B control/tools/qa-b197-custody/custody.py gather source "$RUNNER_TEMP/b197-raw-preserve" "$RUNNER_TEMP/b197-native-fixtures" "$RUNNER_TEMP/b197-host-benchmark.json" "$RUNNER_TEMP/b197-traffic-rollback-diagnostic.json" "$RUNNER_TEMP/b197-custody"
+      - id: early_project
+        name: Preserve actual sanitized projection and direct notices before comparator
+        if: always() && steps.collect.outcome == 'success' && steps.release.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B control/tools/qa-b197-custody/capture_same_build_v3.py source source/app/build/outputs/weave-provenance "$RUNNER_TEMP/b197-early-projection" control/tools/qa-b197-custody/actual-B196-fresh-baseline-commitments.json "$ANDROID_HOME" "$JAVA_HOME/bin/java" --run "$GITHUB_RUN_ID" --control "$GITHUB_SHA" --ref "$GITHUB_REF" --early-only
+      - id: early_projection_upload
+        name: Independently retain actual sanitized metadata/notices and early index
+        if: always() && steps.early_project.outcome == 'success'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Weave-B197-E-v2-early-projection-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/b197-early-projection/*
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 1
+          overwrite: false
+      - id: project
+        name: Exact later comparator from independently retained actual projection
+        if: steps.collect.outcome == 'success' && steps.release.outcome == 'success' && steps.raw_projection_upload.outcome == 'success' && steps.early_projection_upload.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B control/tools/qa-b197-custody/preserve_raw_projection.py final "$RUNNER_TEMP/b197-early-projection" "$RUNNER_TEMP/b197-raw-projection" control/tools/qa-b197-custody/actual-B196-fresh-baseline-commitments.json "$RUNNER_TEMP/b197-projection" --run "$GITHUB_RUN_ID" --control "$GITHUB_SHA" --ref "$GITHUB_REF"
+      - id: picker
+        name: Build original separate namespace picker fixture (not release build)
+        if: always() && steps.collect.outcome == 'success' && steps.release.outcome == 'success'
+        working-directory: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew --no-daemon --no-configuration-cache -PweaveDeviceTest=true :app:assembleDebug :app:assembleDebugAndroidTest
+          aapt="$ANDROID_HOME/build-tools/36.0.0/aapt2"
+          debug=app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
+          test=app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          test "$("$aapt" dump packagename "$debug")" = io.weave.client.next.acceptance
+          test "$("$aapt" dump packagename "$test")" = io.weave.client.next.acceptance.test
+          cp "$debug" "$RUNNER_TEMP/b197-native-fixtures/picker-arm64-debug.apk"
+          cp "$test" "$RUNNER_TEMP/b197-native-fixtures/picker-android-test.apk"
+      - id: finalize
+        name: Exact whitelist artifact index and native fixture outcome
+        if: always() && steps.collect.outcome == 'success'
+        env:
+          WEAVE_PICKER_OUTCOME: ${{ steps.picker.outcome }}
+          WEAVE_RELEASE_OUTCOME: ${{ steps.release.outcome }}
+          WEAVE_PROJECTION_OUTCOME: ${{ steps.project.outcome }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B control/tools/qa-b197-custody/custody.py finalize "$RUNNER_TEMP/b197-custody" "$RUNNER_TEMP/b197-native-fixtures" "$RUNNER_TEMP/b197-projection"
+      - name: Preserve one immutable artifact from this exact run/attempt
+        if: always() && steps.finalize.outcome == 'success'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Weave-B197-E-v2-exact-unsigned-custody-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/b197-custody/*
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 1
+          overwrite: false
+      - name: Preserve raw unsafe-to-promote diagnostic originals only when full custody failed
+        if: always() && steps.raw_rescue.outcome == 'success' && steps.finalize.outcome != 'success'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Weave-B197-E-v2-HOLD-raw-unsigned-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/b197-raw-preserve/*
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 1
+          overwrite: false
+      - name: Require full same-build custody (native/product/release still separate)
+        if: always() && steps.finalize.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B control/tools/qa-b197-custody/custody.py qualify "$RUNNER_TEMP/b197-custody"
