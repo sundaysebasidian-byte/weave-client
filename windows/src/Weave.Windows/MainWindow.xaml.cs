@@ -65,7 +65,15 @@ public sealed partial class MainWindow : Window
         LoadLanguage();
         InitializeComponent();
         CustomDnsBox.BringIntoViewRequested += CustomDnsBox_BringIntoViewRequested;
-        CustomDnsBox.LostFocus += (_, _) => _dnsValidationReveal = null;
+        CustomDnsBox.GotFocus += (_, _) => DnsValidationEditorGotFocus();
+        CustomDnsBox.LostFocus += (_, _) => DnsValidationEditorLostFocus();
+        // TextChanging observes real draft edits synchronously, before a
+        // delayed TextChanged notification can arrive after validation.
+        CustomDnsBox.TextChanging += (_, _) => RetireDnsRevealIfInputChanged();
+        // A deliberate new user input supersedes deferred automatic focus,
+        // even if the editor has not yet acquired it.
+        RootGrid.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, _) => _dnsValidationReveal = null), true);
+        RootGrid.PreviewKeyDown += (_, _) => _dnsValidationReveal = null;
         _routeLabels = new(_model.Subscriptions, _model.AppRoutes,
             () => _dataLoaded && _model.LibraryViewUsable,
             work => DispatcherQueue.TryEnqueue(() => { if (!_closed) work(); }),
@@ -142,6 +150,7 @@ public sealed partial class MainWindow : Window
         {
             if (_shutdownComplete) return;
             args.Cancel = true;
+            _dnsValidationReveal = null;
             if (_closeToTray && _tray?.Available == true && !_shuttingDown) { _hiddenToTray = true; StopSampling(); SyncDashboardTelemetry(); Knot.StopWeaving(); AppWindow.Hide(); return; }
             await ShutdownAsync(closeWindow: true);
         };
@@ -151,9 +160,14 @@ public sealed partial class MainWindow : Window
             var minimized = IsMinimized();
             if (minimized == _minimized) return;
             _minimized = minimized;
+            if (minimized) _dnsValidationReveal = null;
             DispatcherQueue.TryEnqueue(UpdateSampling);
         };
-        Activated += (_, _) => { if (!_closed) UpdateSampling(); };
+        Activated += (_, args) =>
+        {
+            if (args.WindowActivationState == WindowActivationState.Deactivated) _dnsValidationReveal = null;
+            if (!_closed) UpdateSampling();
+        };
         UpdateStatus();
         UpdateNavigation();
         if (int.TryParse(Environment.GetEnvironmentVariable("WEAVE_PREVIEW_PAGE"), out var previewPage) && previewPage is >= 0 and <= 5)
@@ -522,12 +536,12 @@ public sealed partial class MainWindow : Window
     private void Setting_Changed(object sender, RoutedEventArgs e)
     {
         MarkSettingsDirty();
-        if (ReferenceEquals(sender, DnsSelector)) _dnsValidationReveal = null;
+        if (ReferenceEquals(sender, DnsSelector)) RetireDnsRevealIfInputChanged();
         if (ReferenceEquals(sender, TunToggle)) UpdateDashboard();
     }
     private void CustomDnsBox_TextChanged(object sender, TextChangedEventArgs e)
     {
-        _dnsValidationReveal = null;
+        RetireDnsRevealIfInputChanged();
         MarkSettingsDirty();
     }
 
@@ -562,6 +576,7 @@ public sealed partial class MainWindow : Window
     }
     private void EscapeAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
     {
+        _dnsValidationReveal = null;
         if (TryCancelReconnectStop()) { args.Handled = true; return; }
         if (_connectCancellation is { } connection) connection.Cancel();
         else if (_operationCancellation is { } operation) operation.Cancel();
@@ -915,11 +930,37 @@ public sealed partial class MainWindow : Window
             chain.Subscription, chain.Node, explicitDomainDraft ?? _domainDraft.Committed);
     }
 
-    private sealed record DnsValidationReveal(PageVisitMemory.Visit? Visit, int Index, string Draft, string Message);
+    private sealed record DnsValidationReveal(PageVisitMemory.Visit? Visit, int Index, string Draft, string Message)
+    {
+        internal bool FocusAttempted { get; set; }
+        internal bool FocusAcquired { get; set; }
+    }
     private DnsValidationReveal? _dnsValidationReveal;
 
+    private void RetireDnsRevealIfInputChanged()
+    {
+        if (_dnsValidationReveal is { } reveal &&
+            (DnsSelector.SelectedIndex != reveal.Index || !string.Equals(CustomDnsBox.Text, reveal.Draft, StringComparison.Ordinal)))
+            _dnsValidationReveal = null;
+    }
+
+    private void DnsValidationEditorGotFocus()
+    {
+        if (_dnsValidationReveal is { FocusAttempted: true } reveal && OwnsDnsValidationReveal(reveal) &&
+            CustomDnsBox.FocusState != FocusState.Unfocused) reveal.FocusAcquired = true;
+    }
+
+    private void DnsValidationEditorLostFocus()
+    {
+        // A same-page reconnect click may deliver the old editor's loss of
+        // focus after queuing its replacement correction. Only retire a
+        // correction that actually acquired focus and has now lost it.
+        if (_dnsValidationReveal is { FocusAcquired: true } && CustomDnsBox.FocusState == FocusState.Unfocused)
+            _dnsValidationReveal = null;
+    }
+
     private bool OwnsDnsValidationReveal(DnsValidationReveal reveal) =>
-        ReferenceEquals(_dnsValidationReveal, reveal) && !_closed && !_hiddenToTray && !_minimized &&
+        ReferenceEquals(_dnsValidationReveal, reveal) && !_closed && !_shuttingDown && !_hiddenToTray && !_minimized &&
         _page == "3" && _pageVisits.IsCurrent(reveal.Visit) && DnsSelector.SelectedIndex == reveal.Index &&
         string.Equals(CustomDnsBox.Text, reveal.Draft, StringComparison.Ordinal) &&
         !DnsPreferenceDraft.CanConnect(reveal.Index, reveal.Draft) &&
@@ -946,10 +987,14 @@ public sealed partial class MainWindow : Window
             // Do not compete with an automatic focus-to-bottom request.
             // Other focus changes keep the normal ScrollViewer behavior.
             var autoBring = ContentScroll.BringIntoViewOnFocusChange;
+            bool focusAccepted;
             try
             {
                 ContentScroll.BringIntoViewOnFocusChange = false;
-                CustomDnsBox.Focus(FocusState.Programmatic);
+                reveal.FocusAttempted = true;
+                focusAccepted = CustomDnsBox.Focus(FocusState.Programmatic);
+                if (focusAccepted && OwnsDnsValidationReveal(reveal) && CustomDnsBox.FocusState != FocusState.Unfocused)
+                    reveal.FocusAcquired = true;
             }
             finally { ContentScroll.BringIntoViewOnFocusChange = autoBring; }
             if (!OwnsDnsValidationReveal(reveal)) return;
@@ -969,6 +1014,9 @@ public sealed partial class MainWindow : Window
                     AnimationDesired = PageMotion.AnimationsAllowed,
                 });
             }
+            // A refused focus request gets the same visible correction but
+            // no continuing ownership of future caret/scroll requests.
+            if (!focusAccepted && ReferenceEquals(_dnsValidationReveal, reveal)) _dnsValidationReveal = null;
         });
         return false;
     }
