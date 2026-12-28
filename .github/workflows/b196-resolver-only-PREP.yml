@@ -1,0 +1,99 @@
+name: B196 exact-tree resolver-only diagnostic PREP
+on: create
+permissions:
+  contents: read
+concurrency:
+  group: b196-resolve-only-20261228
+  cancel-in-progress: false
+jobs:
+  resolve-diagnostic:
+    if: >-
+      github.repository == 'sundaysebasidian-byte/weave-client' &&
+      github.repository_id == '1335945585' &&
+      github.repository_owner_id == '292981763' &&
+      github.event_name == 'create' &&
+      github.event.ref_type == 'branch' &&
+      github.event.ref == 'qa/b196-resolve-only-20261228' &&
+      github.ref == 'refs/heads/qa/b196-resolve-only-20261228' &&
+      github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      WEAVE_RELEASE_COMMIT: 5da51605951ec7e2be304e7a760a688bb5fe71ff
+      WEAVE_RELEASE_TREE: 737925a73f6dbf2def5e14f94fd59c6de336952c
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          path: control
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 5da51605951ec7e2be304e7a760a688bb5fe71ff
+          path: source
+          persist-credentials: false
+      - name: Exact source, immutable lock and one-run scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = sundaysebasidian-byte/weave-client
+          test "$GITHUB_REF" = refs/heads/qa/b196-resolve-only-20261228
+          test "$GITHUB_EVENT_NAME" = create
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(jq -r .ref_type "$GITHUB_EVENT_PATH")" = branch
+          test "$(jq -r .ref "$GITHUB_EVENT_PATH")" = qa/b196-resolve-only-20261228
+          test "$(git -C control rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C source rev-parse HEAD)" = "$WEAVE_RELEASE_COMMIT"
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = "$WEAVE_RELEASE_TREE"
+          test -z "$(git -C source status --porcelain)"
+          test ! -e source/app/build
+          test ! -e "$RUNNER_TEMP/weave-b196-resolved-runtime"
+          printf '%s  %s\n' 02447b131b132f5f25bf0dcdce51dc34fee3eb5cd8e4ee33cb2d747fed6a0c3a source/app/gradle.lockfile | sha256sum -c -
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '17.0.21+2'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: platform-tools
+          cmdline-tools-version: '15859902'
+      - name: Preserve existing configured Android tool pins
+        run: sdkmanager "build-tools;36.0.0" "platforms;android-37.0" "ndk;29.0.14206865" "cmake;3.31.6"
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a
+        with:
+          cache-read-only: true
+      - name: Only one resolver task; no R8, assemble, tests or signing
+        working-directory: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew --no-daemon --no-configuration-cache --no-build-cache \
+            --init-script "$GITHUB_WORKSPACE/control/tools/qa-b196-resolver/capture-runtime-resolution.init.gradle" \
+            :app:weaveCaptureRuntimeResolution
+          test -s "$RUNNER_TEMP/weave-b196-resolved-runtime/receipt.pending-fresh-resolution.json"
+          test ! -e app/build/outputs/apk
+          test ! -e app/build/outputs/mapping
+      - id: collect
+        name: Preserve fresh direct artifact metadata and embedded public legal evidence even if classifier HOLD
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 "$GITHUB_WORKSPACE/control/tools/qa-b196-resolver/resolve_only_collect.py" \
+            "$GITHUB_WORKSPACE/source" "$RUNNER_TEMP/weave-b196-resolved-runtime" "$RUNNER_TEMP/weave-b196-resolver-diagnostic"
+          python3 - "$RUNNER_TEMP/weave-b196-resolver-diagnostic" <<'PY'
+          import json,pathlib,sys,hashlib
+          p=pathlib.Path(sys.argv[1]);i=json.loads((p/'diagnostic-index.json').read_text())
+          assert i['status']=='DIAGNOSTIC_CAPTURED' and i['releaseReady'] is False and i['historicArtifactEquivalenceClaimed'] is False
+          required={'fresh-runtime-artifact-metadata.json','exact-source-notice-lock-inputs.zip'}
+          allowed=required|{'fresh-observed-runtime-notices.zip'}
+          assert required<=set(i['files'])<=allowed and {f.name for f in p.iterdir()}==set(i['files'])|{'diagnostic-index.json'}
+          for n,r in i['files'].items():
+              f=p/n;assert f.is_file() and not f.is_symlink() and f.stat().st_size==r['bytes'] and hashlib.sha256(f.read_bytes()).hexdigest()==r['sha256']
+          PY
+      - name: Preserve bounded diagnostic only, no APK/source binaries or raw dependency archives
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Weave-B196-fresh-runtime-resolution-${{ github.run_id }}-1
+          path: ${{ runner.temp }}/weave-b196-resolver-diagnostic
+          if-no-files-found: error
+          retention-days: 7

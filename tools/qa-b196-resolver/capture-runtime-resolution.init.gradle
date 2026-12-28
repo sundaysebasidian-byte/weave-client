@@ -1,0 +1,87 @@
+// PREP. Fresh exact runtime resolution only. No compile, no R8, no APK.
+import groovy.json.JsonOutput
+import java.security.MessageDigest
+import java.nio.file.Files
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import org.gradle.api.artifacts.component.ProjectComponentIdentifier
+import org.gradle.api.artifacts.result.UnresolvedDependencyResult
+import org.gradle.api.Named
+import org.gradle.util.GradleVersion
+def need = { boolean ok, String code -> if (!ok) throw new GradleException(code) }
+def digest = { File f ->
+    need(f.isFile() && !Files.isSymbolicLink(f.toPath()), 'NONREGULAR_ARTIFACT')
+    def h=MessageDigest.getInstance('SHA-256')
+    f.withInputStream { stream -> byte[] b=new byte[65536];int n;while((n=stream.read(b))!=-1)h.update(b,0,n) }
+    h.digest().encodeHex().toString()
+}
+def coord = { id ->
+    need(id instanceof ModuleComponentIdentifier, 'NON_MAVEN_COMPONENT')
+    "${id.group}:${id.module}:${id.version}".toString()
+}
+def safeValue = { o ->
+    // Reject unknown object serialization and private/absolute-looking attributes.
+    need(o instanceof Named || o instanceof CharSequence || o instanceof Boolean || o instanceof Number,'UNKNOWN_ATTRIBUTE_TYPE')
+    String s=o instanceof Named ? o.name : o.toString()
+    need(s==~ /[A-Za-z0-9_.+,:\/()= -]{1,250}/ && !s.startsWith('/') && !(s.split('/') as List).contains('..'),'UNSAFE_ATTRIBUTE')
+    s
+}
+def variant
+variant = { v, int depth=0 ->
+    need(depth<=12,'EXTERNAL_VARIANT_DEPTH')
+    def attrs=new TreeMap()
+    v.attributes.keySet().each { a -> attrs[safeValue(a.name)]=safeValue(v.attributes.getAttribute(a)) }
+    // Capability version is nullable in Gradle 9.4.1. Preserve JSON null, not GString "null".
+    def caps=v.capabilities.collect { c -> [group:safeValue(c.group),name:safeValue(c.name),version:c.version==null ? null : safeValue(c.version)] }.sort{JsonOutput.toJson(it)}
+    def other=v.externalVariant
+    // Hash diagnostic text rather than exporting absolute paths; exact selected link includes it.
+    String nameHash=MessageDigest.getInstance('SHA-256').digest(v.displayName.getBytes('UTF-8')).encodeHex().toString()
+    [owner:coord(v.owner),displayNameSha256:nameHash,attributes:attrs,capabilities:caps,externalVariant:other.present ? variant(other.get(),depth+1) : null]
+}
+gradle.projectsEvaluated {
+    def p=gradle.rootProject.findProject(':app')
+    need(p!=null && GradleVersion.current().version=='9.4.1','UNEXPECTED_GRADLE_APP')
+    def agpVersion=p.extensions.getByName('androidComponents').pluginVersion
+    need(agpVersion.major==9 && agpVersion.minor==2 && agpVersion.micro==0 && agpVersion.previewType==null,'UNEXPECTED_AGP')
+    p.tasks.register('weaveCaptureRuntimeResolution') { task ->
+        doLast {
+            def cfg=p.configurations.getByName('releaseRuntimeClasspath')
+            def incoming=cfg.incoming
+            def graph=incoming.resolutionResult
+            need(!graph.allDependencies.any { it instanceof UnresolvedDependencyResult },'UNRESOLVED_RELEASE_DEPENDENCY')
+            def ac=incoming.artifacts
+            need(ac.failures.empty,'RELEASE_ARTIFACT_FAILURE')
+            def tmp=System.getenv('RUNNER_TEMP')
+            need(tmp && new File(tmp).isDirectory(),'RUNNER_TEMP_REQUIRED')
+            def out=new File(tmp,'weave-b196-resolved-runtime')
+            need(!out.exists() && out.mkdir(),'STALE_OR_UNWRITABLE_RESOLUTION_OUTPUT')
+            def files=new File(out,'objects');need(files.mkdir(),'CREATE_OBJECT_DIR')
+            def copy = { File f ->
+                String h=digest(f)
+                File dest=new File(files,h)
+                if (!dest.exists()) Files.copy(f.toPath(),dest.toPath())
+                need(digest(dest)==h && dest.length()==f.length(),'ARTIFACT_COPY_MISMATCH')
+                [path:"objects/${h}".toString(),size:dest.length(),sha256:h]
+            }
+            def components=graph.allComponents.findAll { c ->
+                if(c.id instanceof ProjectComponentIdentifier) {
+                    need(c.id.projectPath==':app','NON_APP_PROJECT_DEPENDENCY'); return false
+                }
+                need(c.id instanceof ModuleComponentIdentifier,'NON_MAVEN_COMPONENT');true
+            }.collect { c ->
+                [coordinate:coord(c.id),variants:c.variants.collect { v -> variant(v) }.sort{JsonOutput.toJson(it)}]
+            }.sort{it.coordinate}
+            def artifacts=ac.artifacts.collect { a ->
+                [coordinate:coord(a.id.componentIdentifier),selectionVariant:variant(a.variant),name:safeValue(a.file.name),evidence:copy(a.file),scope:'resolved-runtime-artifact']
+            }.sort{JsonOutput.toJson(it)}
+            def lock=p.file('gradle.lockfile')
+            String commit=System.getenv('WEAVE_RELEASE_COMMIT'),tree=System.getenv('WEAVE_RELEASE_TREE'),run=System.getenv('GITHUB_RUN_ID'),attempt=System.getenv('GITHUB_RUN_ATTEMPT'),control=System.getenv('GITHUB_SHA')
+            need(commit=='5da51605951ec7e2be304e7a760a688bb5fe71ff' && tree=='737925a73f6dbf2def5e14f94fd59c6de336952c' && run==~ /[1-9][0-9]*/ && attempt=='1' && control==~ /[a-f0-9]{40}/,'BUILD_CONTEXT_MISSING')
+            def receipt=[schema:'weave-b196-fresh-runtime-resolution-v1',build:[commit:commit,tree:tree,run:run,attempt:1,control:control,gradle:'9.4.1',agp:'9.2.0',configuration:'releaseRuntimeClasspath',sourceApi:'configuration.incoming.artifacts',r8Executed:false,historicalBuildClaimed:false],
+                         lock:copy(lock),components:components,artifacts:artifacts]
+            new File(out,'receipt.pending-fresh-resolution.json').withWriter('UTF-8') { it.write(JsonOutput.toJson(receipt));it.write('\n') }
+        }
+    }
+}
+gradle.taskGraph.whenReady { g ->
+    need(g.allTasks.collect { it.path }==[':app:weaveCaptureRuntimeResolution'],'RESOLVER_ONLY_TASK_GRAPH')
+}
