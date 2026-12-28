@@ -1,19 +1,18 @@
 name: Windows preview
 on:
   push:
-    branches: [main]
-    paths: ['windows/**', 'tests/fixtures/**', '.github/workflows/windows-preview.yml', 'geodata-lock.properties']
-  pull_request:
-    paths: ['windows/**', 'tests/fixtures/**', '.github/workflows/windows-preview.yml', 'geodata-lock.properties']
-  workflow_dispatch:
+    branches: ['windows/qa-279-native60-1228-3cfed98-v11-dns-measured-reveal']
 permissions:
   contents: read
 jobs:
   build:
+    if: ${{ github.repository == 'sundaysebasidian-byte/weave-client' && github.event_name == 'push' && github.ref == 'refs/heads/windows/qa-279-native60-1228-3cfed98-v11-dns-measured-reveal' && github.event.before == '3cfed9877330330af56f0df72b1e38297ed209e8' && github.event.after == github.sha && github.run_attempt == 1 && toJSON(github.event.created) == 'false' && toJSON(github.event.deleted) == 'false' && toJSON(github.event.forced) == 'false' }}
     runs-on: windows-2022
-    timeout-minutes: 25
+    timeout-minutes: 65
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
       - name: Validate native installer storage boundary
         shell: pwsh
         env:
@@ -54,7 +53,32 @@ jobs:
         env:
           # Only the disposable CI host opts into tests that change real network routes.
           WEAVE_TEST_TUN: '1'
-        run: ./windows/build.ps1 -Platform x64 -Configuration Release
+        run: |
+          $dotnetApplications = @(Get-Command -Name dotnet.exe -CommandType Application -ErrorAction Stop)
+          if ($dotnetApplications.Count -lt 1) { throw 'Ordinary dotnet application missing' }
+          $dotnetApplication = $dotnetApplications[0]
+          $ordinaryCommand = Get-Command -Name dotnet -ErrorAction Stop
+          if ($ordinaryCommand.CommandType -ne 'Application' -or $ordinaryCommand.Path -cne $dotnetApplication.Path) { throw 'Ordinary dotnet is not the exact selected Application' }
+          $ordinarySdkRows = @(& $dotnetApplication.Path --version)
+          $ordinarySdkExit = $LASTEXITCODE
+          $sdkRowsBounded = ($ordinarySdkRows.Count -le 8)
+          foreach($row in $ordinarySdkRows){if($row -isnot [string] -or $row.Length -gt 128){$sdkRowsBounded=$false}}
+          $sdkProbe = [ordered]@{exitCode=$ordinarySdkExit;rowCount=$ordinarySdkRows.Count;rowsBounded=$sdkRowsBounded;rows=@()}
+          if($sdkRowsBounded){$sdkProbe.rows=@($ordinarySdkRows)}
+          $sdkProbeJson = $sdkProbe | ConvertTo-Json -Depth 4 -Compress
+          Write-Host ('ORDINARY_DOTNET_SDK_PROBE='+$sdkProbeJson)
+          if ($null -eq $ordinarySdkExit -or $ordinarySdkExit -ne 0 -or -not $sdkRowsBounded -or $ordinarySdkRows.Count -ne 1 -or $ordinarySdkRows[0] -cnotmatch '^[1-9][0-9]\.(?:0|[1-9][0-9]?)\.[1-9][0-9]{2}$') { throw 'Ordinary stable SDK 10 or later version unavailable' }
+          $ordinarySdkProbeFile = Join-Path $env:RUNNER_TEMP 'weave-qa-278-ordinary-sdk-probe.json'
+          $probeStream = [IO.File]::Open($ordinarySdkProbeFile,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+          try { $probeBytes = [Text.UTF8Encoding]::new($false,$true).GetBytes($sdkProbeJson); $probeStream.Write($probeBytes,0,$probeBytes.Length) }
+          finally { $probeStream.Dispose() }
+          $ordinarySdk = [string]$ordinarySdkRows[0]
+          $ordinarySdkFile = Join-Path $env:RUNNER_TEMP 'weave-qa-278-ordinary-sdk-version.txt'
+          $sdkStream = [IO.File]::Open($ordinarySdkFile,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+          try { $sdkBytes = [Text.UTF8Encoding]::new($false,$true).GetBytes($ordinarySdk); $sdkStream.Write($sdkBytes,0,$sdkBytes.Length) }
+          finally { $sdkStream.Dispose() }
+          Write-Host ('ORDINARY_DOTNET_SDK='+$ordinarySdk)
+          ./windows/build.ps1 -Platform x64 -Configuration Release
       - name: Preserve core test diagnostics
         if: always()
         uses: actions/upload-artifact@v4
@@ -188,6 +212,16 @@ jobs:
         with:
           name: Weave-Windows-desktop-interaction
           path: windows/artifacts/desktop-interaction/
+          if-no-files-found: warn
+      - name: Validate isolated affected native Core fixtures
+        shell: pwsh
+        run: ./windows/tests/NativeBatch273QA/Invoke-NativeBatch278Core.ps1 -OrdinaryAppPath windows/artifacts/x64/Weave.Windows.exe
+      - name: Preserve affected native Core fixture evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Weave-Windows-affected-native-core-QA
+          path: windows/artifacts/affected-native-core-qa/
           if-no-files-found: warn
       - name: Validate isolated Windows core service
         id: service
