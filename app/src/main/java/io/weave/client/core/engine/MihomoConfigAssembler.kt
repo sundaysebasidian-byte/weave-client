@@ -309,11 +309,8 @@ class MihomoConfigAssembler(
             source.id to names
         }
         fun StringBuilder.excludeNames(names: Map<String, List<String>>) {
-            val expressions = names.filterValues { it.isNotEmpty() }.map { (id, entries) ->
-                exactBody(mihomoNodePrefix(id)) + entries.joinToString("|", "(?:", ")") { exactBody(it) }
-            }
-            if (expressions.isNotEmpty()) appendLine("    exclude-filter: " +
-                yamlString(expressions.joinToString("|", "^(?:", ")$")))
+            val expression = providerExclusionRegex(names)
+            if (expression != null) appendLine("    exclude-filter: " + yamlString(expression))
         }
         fun StringBuilder.blockEmptyGroup(name: String) {
             appendLine("  - name: ${yamlString(name)}")
@@ -913,7 +910,7 @@ class MihomoConfigAssembler(
         private const val HOTSPOT_INBOUND = "IN-NAME,weave-hotspot"
         private const val CROSS_SUBSCRIPTION_GROUP = "WEAVE-CROSS-AUTO"
         internal const val HEALTH_CHECK_URL = "http://www.gstatic.com/generate_204"
-        private const val REGEX_META_CHARACTERS = "\\.^$|?*+()[]{}"
+        private const val REGEX_META_CHARACTERS = PROVIDER_REGEX_META_CHARACTERS
     }
 }
 

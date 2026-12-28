@@ -76,6 +76,21 @@ class RemoteRuleSetStoreIntegrationTest {
         try { block(Fixture(context, root)) } finally { root.deleteRecursively() }
     }
 
+    @Test fun ruleSetNameAtSupplementaryBoundarySurvivesEncryptedIndexRoundTrip() = isolated { f ->
+        val prefix = "a".repeat(59)
+        val emoji = "\uD83D\uDE80"
+        val written = f.store.restore(f.old.copy(name = " " + prefix + emoji + "z "), listOf("old.example"))
+        assertEquals(prefix, written.name)
+        val read = f.otherStore().list().single()
+        assertEquals(written.name, read.name)
+        assertEquals(f.old.id, read.id)
+        assertEquals(listOf("old.example"), f.store.entries(read.id))
+        assertEquals(0, f.requests)
+        val whole = f.store.restore(read.copy(name = "a".repeat(58) + emoji), listOf("old.example"))
+        assertEquals("a".repeat(58) + emoji, whole.name)
+        assertEquals(whole.name, f.otherStore().list().single().name)
+    }
+
     @Test fun corruptIndexFailsReadsAndCannotBeReplacedByAnEmptyStore() = isolated { f ->
         f.index.writeText("damaged ciphertext")
         assertTrue(runCatching { f.store.list() }.isFailure)

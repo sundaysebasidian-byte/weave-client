@@ -46,14 +46,28 @@ class AppRouteStoreReadTest {
         assertEquals(listOf("route.bad.missing.kind"), calls)
     }
 
-    private fun fixture(packages: Set<String>): Pair<() -> SharedPreferences, () -> Int> {
+    @Test fun equalCaseFoldedAppLabelsKeepDeterministicPackageOrderAcrossSnapshots() {
+        val (first, firstAcquisitions) = fixture(linkedSetOf("fixture.zulu", "fixture.alpha"), tiedLabels = true)
+        val (second, secondAcquisitions) = fixture(linkedSetOf("fixture.alpha", "fixture.zulu"), tiedLabels = true)
+        val a = AppRouteStore.readAll(first)
+        val b = AppRouteStore.readAll(second, strict = true)
+        assertEquals(listOf("fixture.alpha", "fixture.zulu"), a.map { it.packageName })
+        assertEquals(a, b)
+        assertEquals(1, firstAcquisitions())
+        assertEquals(1, secondAcquisitions())
+        assertEquals(RouteKind.DIRECT, a.first().target.kind)
+        assertEquals(RouteKind.FIXED, a.last().target.kind)
+        assertEquals("node", a.last().target.nodeId)
+    }
+
+    private fun fixture(packages: Set<String>, tiedLabels: Boolean = false): Pair<() -> SharedPreferences, () -> Int> {
         var count = 0
         val values = mapOf(
             "route.packages" to packages,
             "route.fixture.alpha.kind" to "DIRECT",
             "route.fixture.alpha.name" to "alpha",
             "route.fixture.zulu.kind" to "FIXED",
-            "route.fixture.zulu.name" to "Zulu",
+            "route.fixture.zulu.name" to (if (tiedLabels) "Alpha" else "Zulu"),
             "route.fixture.zulu.subscription" to "sub",
             "route.fixture.zulu.node" to "node",
             "route.fixture.missing.kind" to "FIXED",

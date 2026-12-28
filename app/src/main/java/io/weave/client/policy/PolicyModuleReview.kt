@@ -23,10 +23,25 @@ internal class PolicyModuleReview(val previous: PolicyPack?, val next: PolicyPac
 
     val replacesActiveVersion: Boolean = previous?.active == true
     val capabilities: List<Capability> = capabilities(previous?.rules.orEmpty(), next.rules)
-    val added: List<PolicyRule> = difference(next.rules, previous?.rules.orEmpty())
-    val removed: List<PolicyRule> = difference(previous?.rules.orEmpty(), next.rules)
-    val orderChanged: Boolean = previous != null &&
-        commonOrder(previous.rules, next.rules) != commonOrder(next.rules, previous.rules)
+    val added: List<PolicyRule>
+    val removed: List<PolicyRule>
+    val orderChanged: Boolean
+
+    init {
+        if (previous == null) {
+            added = ArrayList(next.rules)
+            removed = ArrayList()
+            orderChanged = false
+        } else {
+            // Each occurrence has exactly one destination. Derive common order and
+            // unmatched rows in the same pass, rather than rebuilding each count map.
+            val candidate = partition(next.rules, previous.rules)
+            val installed = partition(previous.rules, next.rules)
+            added = candidate.unmatched
+            removed = installed.unmatched
+            orderChanged = installed.common != candidate.common
+        }
+    }
 
     private fun capabilities(before: List<PolicyRule>, after: List<PolicyRule>): List<Capability> {
         // The compiler collapses identical declarations; don't overstate this module's scope.
@@ -38,25 +53,28 @@ internal class PolicyModuleReview(val previous: PolicyPack?, val next: PolicyPac
             .map { key -> Capability(key.first, key.second, previousCounts[key] ?: 0, candidateCounts[key] ?: 0) }
     }
 
-    private fun commonOrder(a: List<PolicyRule>, b: List<PolicyRule>): List<PolicyRule> {
-        val counts = b.groupingBy { it }.eachCount().toMutableMap()
-        return a.filter { rule ->
-            val n = counts[rule] ?: 0
-            if (n > 0) counts[rule] = n - 1
-            n > 0
+    private data class OccurrencePartition(val common: List<PolicyRule>, val unmatched: List<PolicyRule>)
+
+    private fun partition(a: List<PolicyRule>, b: List<PolicyRule>): OccurrencePartition {
+        val counts = HashMap<PolicyRule, Int>()
+        for (rule in b) counts[rule] = (counts[rule] ?: 0) + 1
+        val common = ArrayList<PolicyRule>()
+        val unmatched = ArrayList<PolicyRule>()
+        for (rule in a) {
+            val remaining = counts[rule] ?: 0
+            if (remaining > 0) {
+                counts[rule] = remaining - 1
+                common.add(rule)
+            } else {
+                unmatched.add(rule)
+            }
         }
+        return OccurrencePartition(common, unmatched)
     }
+
     fun matches(current: PolicyPack?): Boolean = previous?.let { before ->
         current != null && current.sha256 == before.sha256 && current.version == before.version &&
             current.signaturePublicKey == before.signaturePublicKey && current.active == before.active
     } ?: (current == null)
 
-    private fun difference(a: List<PolicyRule>, b: List<PolicyRule>): List<PolicyRule> {
-        val counts = b.groupingBy { it }.eachCount().toMutableMap()
-        return a.filter { rule ->
-            val remaining = counts[rule] ?: 0
-            if (remaining > 0) counts[rule] = remaining - 1
-            remaining == 0
-        }
-    }
 }

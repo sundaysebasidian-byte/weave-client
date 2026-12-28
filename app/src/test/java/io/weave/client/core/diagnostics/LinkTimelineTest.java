@@ -73,4 +73,17 @@ public class LinkTimelineTest {
         assertEquals(MULTIPLE,LinkTimeline.transport(true,true,false,true));
         assertEquals(OTHER,LinkTimeline.transport(false,false,false,false));
     }
+    @Test public void invalidClockCannotPruneValidHistory() {
+        LinkTimeline j = new LinkTimeline();
+        assertTrue(j.observe(100, WIFI, YES));
+        String before = j.encode();
+        assertFalse(j.prune(-1));
+        assertFalse(j.prune(Long.MIN_VALUE));
+        assertEquals(before, j.encode());
+        assertFalse(j.observe(-1, CELLULAR, NO));
+        assertEquals(before, j.encode());
+        assertTrue(j.observe(101, CELLULAR, NO));
+        assertTrue(j.prune(100));
+        assertEquals(before, j.encode());
+    }
 }

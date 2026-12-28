@@ -60,11 +60,16 @@ internal object OpenVpnReader {
             // A <connection> block only groups the options of one server.
             if (block != null && block != "connection") {
                 val content = StringBuilder()
+                var closed = false
                 while (lines.hasNext()) {
                     val inner = lines.next()
-                    if (inner.trim() == "</$block>") break
+                    if (inner.trim() == "</$block>") {
+                        closed = true
+                        break
+                    }
                     content.append(inner.trimEnd()).append('\n')
                 }
+                if (!closed) throw NodeRejected(SkipReason.MALFORMED, "OpenVPN 内嵌配置缺少结束标签")
                 blocks[block] = content.toString().trim('\n')
                 continue
             }

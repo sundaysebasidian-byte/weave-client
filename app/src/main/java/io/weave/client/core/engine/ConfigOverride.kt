@@ -116,8 +116,16 @@ internal class ConfigOverride private constructor(
         }
         // With real addresses only there is no such list, and nothing to exclude from it.
         val filter = lines.indexOf("  fake-ip-filter:")
-        if (filter >= 0) fakeIpFilter.filterNot { "    - ${quote(it)}" in lines }.asReversed()
-            .forEach { lines.add(filter + 1, "    - ${quote(it)}") }
+        if (filter >= 0 && fakeIpFilter.isNotEmpty()) {
+            // For large user lists, check exact existing YAML lines once, then insert
+            // all new items at their original position without repeatedly shifting the tail.
+            val existing = if (fakeIpFilter.size >= 32) lines.toHashSet() else null
+            val additions = fakeIpFilter.mapNotNull { value ->
+                val line = "    - ${quote(value)}"
+                line.takeUnless { existing?.contains(it) ?: (it in lines) }
+            }
+            lines.addAll(filter + 1, additions)
+        }
         if (policies.isNotEmpty()) {
             if ("  nameserver-policy:" !in lines) lines += "  nameserver-policy:"
             for (key in policies.keys) {

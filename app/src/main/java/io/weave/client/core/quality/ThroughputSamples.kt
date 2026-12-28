@@ -13,19 +13,37 @@ internal object ThroughputSamples {
 
     fun identify(rows: List<CoreConnection>, uid: Int, nodes: List<ProxyNode>): ProxyNode? {
         val connection = rows.singleOrNull {
-            it.uid == uid && it.destination in setOf("speed.cloudflare.com:443", "speed.cloudflare.com")
+            it.uid == uid && (it.destination == "speed.cloudflare.com:443" || it.destination == "speed.cloudflare.com")
         } ?: return null
-        val selected = connection.chain.filter { it.startsWith("node.") }
-        if (selected.size > 1) return null
+        var selected: String? = null
+        for (hop in connection.chain) {
+            if (!hop.startsWith("node.")) continue
+            if (selected != null) return null
+            selected = hop
+        }
         val observed = connection.observedTerminal
         if (observed != null && io.weave.client.core.diagnostics.evidenceRoute(observed) !=
             io.weave.client.core.diagnostics.EvidenceRoute.PROXY) return null
-        val fixed = selected.singleOrNull()
+        val fixed = selected
         if (observed == null && fixed == null) return null
         return nodes.singleOrNull {
-            (fixed == null || fixed == "node.${it.subscriptionId}.${it.id}") &&
-                (observed == null || observed == io.weave.client.core.engine.mihomoNodePrefix(it.subscriptionId) + it.name)
+            (fixed == null || fixedMatches(fixed, it.subscriptionId, it.id)) &&
+                (observed == null || observedMatches(observed, it.subscriptionId, it.name))
         }
+    }
+
+    // Compare the same UTF-16 concatenations without allocating an alias per candidate node.
+    // Long length arithmetic also keeps the offset calculations safe before indexed checks.
+    private fun fixedMatches(value: String, subscription: String, id: String): Boolean =
+        value.length.toLong() == 6L + subscription.length + id.length &&
+            value.startsWith("node.") && value.startsWith(subscription, 5) &&
+            value[5 + subscription.length] == '.' && value.startsWith(id, 6 + subscription.length)
+
+    private fun observedMatches(value: String, subscription: String, name: String): Boolean {
+        val prefixUnits = minOf(8, subscription.length)
+        return value.length.toLong() == 7L + prefixUnits + name.length &&
+            value.startsWith("weave:") && value.regionMatches(6, subscription, 0, prefixUnits) &&
+            value[6 + prefixUnits] == ':' && value.startsWith(name, 7 + prefixUnits)
     }
 
     @Synchronized fun record(node: ProxyNode, network: ProbeTransport, measurement: DownloadMeasurement) {

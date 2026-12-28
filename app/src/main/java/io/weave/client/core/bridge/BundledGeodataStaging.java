@@ -18,6 +18,7 @@ final class BundledGeodataStaging {
         Path path = pending.toPath();
         // Keep the installer's original, non-recursive pre-delete and copy behavior.
         boolean ownsStage = pending.delete() || Files.notExists(path, LinkOption.NOFOLLOW_LINKS);
+        if (!ownsStage) throw new IOException("Could not acquire bundled-data staging file");
         try {
             write.run();
         } finally {

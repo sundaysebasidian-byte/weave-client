@@ -82,6 +82,18 @@ internal class TrafficCounter {
         timestamp = null
     }
 
+    // Only the fixed ROUTE/RULE axes use primitive per-sample slots. The
+    // immutable sentinel records first insertion order, including interleaved
+    // NODE keys. It is replaced before any result escapes the sample.
+    private val pendingAxisCount = TrafficCount()
+
+    private fun addAxis(sums: LongArray, slot: Int, up: Long, down: Long, appearances: Long) {
+        fun saturating(a: Long, b: Long) = if (Long.MAX_VALUE - a < b) Long.MAX_VALUE else a + b
+        sums[slot] = saturating(sums[slot], up)
+        sums[slot + 1] = saturating(sums[slot + 1], down)
+        sums[slot + 2] = saturating(sums[slot + 2], appearances)
+    }
+
     fun sample(rows: Iterable<ObservedCounter>, elapsed: Long): Map<TrafficKey, TrafficCount> {
         val before = previous
         val gap = timestamp?.let { elapsed - it }
@@ -91,22 +103,59 @@ internal class TrafficCounter {
         timestamp = elapsed
         if (gap == null || gap !in 1..6_000) return emptyMap()
         val result = mutableMapOf<TrafficKey, TrafficCount>()
+        var axisSums: LongArray? = null
+        // A tiny snapshot cannot amortize fixed slots. Keep its original immutable update path.
+        val aggregateAxes = previous.size >= 16
+        val ruleBase = routeKeys.size * 3
         for (current in previous.values) {
             val old = before[current.id]
-            val delta = when {
-                old == null -> TrafficCount(appearances = 1)
-                old.lifetime != current.lifetime || old.rule != current.rule || old.route != current.route ||
-                    current.up < old.up || current.down < old.down -> continue
-                current.up == old.up && current.down == old.down -> continue
-                else -> TrafficCount(current.up - old.up, current.down - old.down)
+            val up: Long
+            val down: Long
+            val appearances: Long
+            if (old == null) {
+                up = 0L; down = 0L; appearances = 1L
+            } else {
+                if (old.lifetime != current.lifetime || old.rule != current.rule || old.route != current.route ||
+                    current.up < old.up || current.down < old.down ||
+                    (current.up == old.up && current.down == old.down)) continue
+                up = current.up - old.up; down = current.down - old.down; appearances = 0L
             }
             val route = routeKeys[current.route.ordinal]
             val rule = ruleKeys[current.rule.ordinal]
-            result[route] = result[route]?.plus(delta) ?: delta
-            result[rule] = result[rule]?.plus(delta) ?: delta
+            if (!aggregateAxes) {
+                val delta = TrafficCount(up, down, appearances)
+                result[route] = result[route]?.plus(delta) ?: delta
+                result[rule] = result[rule]?.plus(delta) ?: delta
+                if (current.node != null && (old == null || old.node == current.node)) {
+                    val key = TrafficKey(EvidenceAxis.NODE, current.node)
+                    result[key] = result[key]?.plus(delta) ?: delta
+                }
+                continue
+            }
+            val sums = axisSums ?: LongArray(ruleBase + ruleKeys.size * 3).also { axisSums = it }
+            if (route !in result) result[route] = pendingAxisCount
+            if (rule !in result) result[rule] = pendingAxisCount
+            addAxis(sums, current.route.ordinal * 3, up, down, appearances)
+            addAxis(sums, ruleBase + current.rule.ordinal * 3, up, down, appearances)
             if (current.node != null && (old == null || old.node == current.node)) {
                 val key = TrafficKey(EvidenceAxis.NODE, current.node)
+                val delta = TrafficCount(up, down, appearances)
                 result[key] = result[key]?.plus(delta) ?: delta
+            }
+        }
+        val sums = axisSums
+        if (sums != null) {
+            // Replacing existing keys does not change LinkedHashMap order.
+            for (i in routeKeys.indices) {
+                val key = routeKeys[i]
+                if (key in result) result[key] = TrafficCount(sums[i * 3], sums[i * 3 + 1], sums[i * 3 + 2])
+            }
+            for (i in ruleKeys.indices) {
+                val key = ruleKeys[i]
+                if (key in result) {
+                    val slot = ruleBase + i * 3
+                    result[key] = TrafficCount(sums[slot], sums[slot + 1], sums[slot + 2])
+                }
             }
         }
         return result

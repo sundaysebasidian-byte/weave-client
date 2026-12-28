@@ -11,6 +11,9 @@ private val multiplierPattern = java.util.regex.Pattern.compile(
 )
 
 internal fun nodeMultiplier(name: String): Double? {
+    // Every accepted multiplier contains an explicit marker. Most catalog labels do not.
+    // Keep the exact regex for all possible matches, including Unicode and conflicting values.
+    if ('x' !in name && 'X' !in name && '×' !in name && MULTIPLIER_SUFFIX !in name) return null
     var value: Double? = null
     val match = multiplierPattern.matcher(name)
     while (match.find()) {

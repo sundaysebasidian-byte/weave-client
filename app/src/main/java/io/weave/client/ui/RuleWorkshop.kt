@@ -39,10 +39,13 @@ private fun clashRule(text: String): LocalRouteRule {
     return LocalRouteRule(type = type, value = parts[1], action = action)
 }
 
+private val HOST_FIELDS = Regex("\\s+")
+private val LOCAL_HOSTS_REJECT_ADDRESSES = setOf("0.0.0.0", "127.0.0.1", "::", "::1")
+
 private fun hostsLine(text: String): List<LocalRouteRule> {
-    val words = text.split(Regex("\\s+"))
+    val words = text.split(HOST_FIELDS)
     val domains = if (words.size == 1) words else {
-        require(words.first() in setOf("0.0.0.0", "127.0.0.1", "::", "::1"))
+        require(words.first() in LOCAL_HOSTS_REJECT_ADDRESSES)
         words.drop(1)
     }
     return domains.map { name ->

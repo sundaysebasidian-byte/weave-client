@@ -35,7 +35,7 @@ class AppRouteStore(context: Context) {
                 }
                 ranked.add(NamedRoute(route.appName.lowercase(), route))
             }
-            ranked.sortBy { it.name }
+            ranked.sortWith(compareBy<NamedRoute> { it.name }.thenBy { it.route.packageName })
             return ranked.map { it.route }
         }
 

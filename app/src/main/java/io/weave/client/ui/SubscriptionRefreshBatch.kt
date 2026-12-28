@@ -69,9 +69,11 @@ internal object SubscriptionRefreshBatch {
         for (subscription in targets) {
             currentCoroutineContext().ensureActive()
             onProgress(subscription, progress)
+            currentCoroutineContext().ensureActive()
             var reviewRequired = false
             val succeeded = try {
                 refresh(subscription.id)
+                currentCoroutineContext().ensureActive()
                 onUpdated(subscription.id)
                 true
             } catch (cancelled: CancellationException) {
@@ -82,6 +84,10 @@ internal object SubscriptionRefreshBatch {
             } catch (_: Exception) {
                 false
             }
+            // A provider may return or throw a non-cancellation exception after the
+            // owner was cancelled. Do not publish an unowned outcome; the ViewModel's
+            // durable committed ledger reconciles completed writes in its finally.
+            currentCoroutineContext().ensureActive()
             val outcome = SubscriptionRefreshResult(subscription.id, subscription.name, succeeded, reviewRequired)
             // Fixed bounds preserve every published snapshot without copying all earlier receipts.
             val index = progress.results.size

@@ -55,4 +55,27 @@ class OpenVpnReaderTest {
         assertFalse(OpenVpnAccount("a\nb", "x").valid)
         assertEquals("proxies: []", OpenVpnReader.withAccount("proxies: []", OpenVpnAccount("a", "b")))
     }
+    @Test fun unterminatedInlineBlocksNeverBecomeUsableProfiles() {
+        val truncatedKey = certificates.substringBefore("</key>")
+        assertEquals(SkipReason.MALFORMED, refused("", truncatedKey))
+
+        val credentials = "<auth-user-pass>\nfixture-user\nfixture-password\n</auth-user-pass>\n"
+        val truncatedCa = certificates.substringBefore("</ca>")
+        assertEquals(SkipReason.MALFORMED, refused("", credentials + truncatedCa))
+
+        // Even an ignored optional tag must not absorb the rest of a truncated document.
+        assertEquals(SkipReason.MALFORMED, refused("", certificates + "<fixture>\ntext"))
+        assertEquals(SkipReason.MALFORMED, refused("", truncatedKey + "</cert>\n"))
+    }
+
+    @Test fun properlyClosedInlineBlocksRetainExistingWindowsWhitespaceAndCredentialValues() {
+        val text = profile("", certificates.replace("</key>", "  </key>  ")).replace("\n", "\r\n")
+        val actual = OpenVpnReader.read(text).nodes.single()
+        assertEquals(node(""), actual)
+        val ca = certificates.substringBefore("<cert>")
+        val withAccount = OpenVpnReader.read(profile("", ca + "<auth-user-pass>\nfixture-user\nfixture-password\n</auth-user-pass>\n")).nodes.single()
+        assertEquals("fixture-user", withAccount["username"])
+        assertEquals("fixture-password", withAccount["password"])
+    }
+
 }

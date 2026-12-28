@@ -13,17 +13,18 @@ ARM64，Android 8.0+。v0.4.0-rc5 起改用新包名 Weave Next，可与旧版�
 
 | 版本 | 日期 | 主要变化 |
 |---|---|---|
-| [v0.8.30](docs/releases/weave-next-v0.8.30.md) | 待发布 | 订阅与备份可靠性、连接和列表展示修正，减少节点校验、匹配、连接历史解码和版本排序的重复工作 |
-| [v0.8.29](docs/releases/weave-next-v0.8.29.md) | 待发布 | 应用限额与流量计数、连接归属及关闭安全、自动连接和线路测速；减少诊断与网络状态的重复处理 |
-| [v0.8.28](docs/releases/weave-next-v0.8.28.md) | 待发布 | 诊断与连接证据校验、节点通知和自动恢复、流量记录授权切换；优化常用列表与本地记录处理 |
-| [v0.8.27](docs/releases/weave-next-v0.8.27.md) | 待发布 | 统一界面样式：浅色配色、卡片、区块标题和插画，订阅显示剩余流量，节点显示毫秒数，分流三列改为白卡 |
-| [v0.8.26](docs/releases/weave-next-v0.8.26.md) | 待发布 | 隐私检测交互圆环、节点延迟与成功率趋势、网络测量图表、应用限额与限制图标，修复阿拉伯语数字和单位顺序 |
-| [v0.8.25](docs/releases/weave-next-v0.8.25.md) | 待发布 | 实时连接流向图、网络记录时间线和规则命中条形图、线路延迟与抖动对比图、节点每日稳定性、统一延迟颜色 |
-| [v0.8.24](docs/releases/weave-next-v0.8.24.md) | 待发布 | 可信 Wi-Fi 暂停与手动连接优先、Tasker 控制、定时断开、桌面小组件与快捷方式、应用锁、鸿蒙代理步骤、按应用查看流量占比和管理连接、利用已有网络记录识别部分旧连接、按节点统计、CSV 和带本地时间的脱敏日志导出 |
-| [v0.8.23](docs/releases/weave-next-v0.8.23.md) | 待发布 | 自建服务分类、从连接生成规则、临时分流、新应用提醒、本地规则分享与批量导入、停用未命中规则、Wi-Fi 登录与中断时间线 |
-| [v0.8.22](docs/releases/weave-next-v0.8.22.md) | 待发布 | 固定出口备用节点，单节点详情和链接分享，显示名、隐藏与倍率筛选，批量下载测速和站点入口对比 |
-| [v0.8.21](docs/releases/weave-next-v0.8.21.md) | 待发布 | 订阅余量汇总和排序，按订阅设置更新与隐藏关键词，备份保留订阅偏好，换址保留匹配的引用和标签，更新回退、删除撤销和选中文字导入 |
-| [v0.8.20](docs/releases/weave-next-v0.8.20.md) | 待发布 | 兼容路由器的 fake-IP 解析，按订阅建议间隔更新，补齐错误翻译，修复工具页恢复和系统备份排除，首页区分节点故障与断网 |
+| [v0.8.31](docs/releases/weave-next-v0.8.31.md) | 待发布 | 改善订阅、导入、备份和共享连接的可靠性，减少大型节点目录、策略审查、网络诊断及配置生成的重复处理 |
+| [v0.8.30](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.8.30) | 2026-12-29 | 订阅与备份可靠性、连接和列表展示修正，减少节点校验、匹配、连接历史解码和版本排序的重复工作 |
+| [v0.8.29](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.8.29) | 2026-12-29 | 应用限额与流量计数、连接归属及关闭安全、自动连接和线路测速；减少诊断与网络状态的重复处理 |
+| [v0.8.28](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.8.28) | 2026-12-28 | 诊断与连接证据校验、节点通知和自动恢复、流量记录授权切换；优化常用列表与本地记录处理 |
+| [v0.8.27](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.8.27) | 2026-12-27 | 统一界面样式：浅色配色、卡片、区块标题和插画，订阅显示剩余流量，节点显示毫秒数，分流三列改为白卡 |
+| [v0.8.26](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.8.26) | 2026-12-26 | 隐私检测交互圆环、节点延迟与成功率趋势、网络测量图表、应用限额与限制图标，修复阿拉伯语数字和单位顺序 |
+| [v0.8.25](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.8.25) | 2026-12-26 | 实时连接流向图、网络记录时间线和规则命中条形图、线路延迟与抖动对比图、节点每日稳定性、统一延迟颜色 |
+| [v0.8.24](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.8.24) | 2026-12-26 | 可信 Wi-Fi 暂停与手动连接优先、Tasker 控制、定时断开、桌面小组件与快捷方式、应用锁、鸿蒙代理步骤、按应用查看流量占比和管理连接、利用已有网络记录识别部分旧连接、按节点统计、CSV 和带本地时间的脱敏日志导出 |
+| [v0.8.23](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.8.23) | 2026-12-26 | 自建服务分类、从连接生成规则、临时分流、新应用提醒、本地规则分享与批量导入、停用未命中规则、Wi-Fi 登录与中断时间线 |
+| [v0.8.22](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.8.22) | 2026-12-25 | 固定出口备用节点，单节点详情和链接分享，显示名、隐藏与倍率筛选，批量下载测速和站点入口对比 |
+| [v0.8.21](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.8.21) | 2026-12-25 | 订阅余量汇总和排序，按订阅设置更新与隐藏关键词，备份保留订阅偏好，换址保留匹配的引用和标签，更新回退、删除撤销和选中文字导入 |
+| [v0.8.20](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.8.20) | 2026-12-25 | 兼容路由器的 fake-IP 解析，按订阅建议间隔更新，补齐错误翻译，修复工具页恢复和系统备份排除，首页区分节点故障与断网 |
 | [v0.8.19](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.8.19) | 2026-12-25 | 诊断首页画成手机、节点、网站的一条路径，点一下即可检查；工具入口直接显示当前数值；未连接时可直接连接；使用指南改为图示 |
 | [v0.8.18](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.8.18) | 2026-12-25 | 选节点改为连续列表；路由方案整页并排对比；安全与隐私画成数据流向图；订阅工具改为底部抽屉；备份、恢复中心、分流方案和 Tasker 页重做 |
 | [v0.8.17](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.8.17) | 2026-12-25 | 节点连不上时首页曲线断开并显示“节点不通”；表单改为底部抽屉；按钮、圆角、字号、搜索框和加载动画统一 |

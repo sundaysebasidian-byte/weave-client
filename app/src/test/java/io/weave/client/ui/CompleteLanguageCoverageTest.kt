@@ -61,6 +61,31 @@ class CompleteLanguageCoverageTest {
         }
     }
 
+    @Test fun malformedOpenVpnInlineBlockHasNativeCopyInEveryLanguage() {
+        val source = "OpenVPN 内嵌配置缺少结束标签"
+        val expected = mapOf(
+            "zh-CN" to "OpenVPN 内嵌配置缺少结束标签",
+            "zh-TW" to "OpenVPN 內嵌設定缺少結束標籤",
+            "en" to "The embedded OpenVPN configuration is missing a closing tag",
+            "ja" to "OpenVPN の埋め込み設定に終了タグがありません",
+            "fr" to "Il manque une balise de fermeture dans la configuration OpenVPN intégrée",
+            "de" to "In der eingebetteten OpenVPN-Konfiguration fehlt ein End-Tag",
+            "es" to "Falta una etiqueta de cierre en la configuración OpenVPN incrustada",
+            "ko" to "OpenVPN 내장 구성에 닫는 태그가 없습니다",
+            "ar" to "يفتقد إعداد OpenVPN المضمّن وسم إغلاق",
+            "hi" to "एम्बेड किए गए OpenVPN कॉन्फ़िगरेशन में समापन टैग नहीं है",
+            "ru" to "Во встроенной конфигурации OpenVPN отсутствует закрывающий тег",
+        )
+        for (language in WeaveLanguage.entries) {
+            org.junit.Assert.assertEquals(language.localeTag, expected.getValue(language.localeTag),
+                localizeWeaveText(source, language))
+        }
+        for (tag in listOf("ar", "es", "hi", "ko", "ru")) {
+            org.junit.Assert.assertEquals(tag, expected.getValue(tag),
+                localizeStagedWeaveText(source, StagedComposeLocaleTest.catalog(tag)))
+        }
+    }
+
     private fun visibleSourceFiles(): List<File> {
         val tables = setOf("Language.kt", "LanguageV2.kt", "LanguageRouteReview.kt",
             "LanguageSubscriptionPolicyCopy.kt", "NodeReviewCopy.kt", "LaneALocalCopy.kt")
