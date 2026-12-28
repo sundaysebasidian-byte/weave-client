@@ -758,7 +758,7 @@ object LogRedactor {
         val equals = '=' in value
         // The case-insensitive keywords are ASCII. Platform regex case folding can also map a
         // few non-ASCII letters (Kelvin sign, long s) onto them, so such rows keep the regex.
-        val asciiOnly = !colon && !equals || isAscii(value)
+        val asciiOnly = isAscii(value)
         var redacted = value
         if (colon) {
             if ("//" in value) {

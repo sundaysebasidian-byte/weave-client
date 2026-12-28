@@ -38,9 +38,16 @@ internal fun prepareTrafficEvidence(history: TrafficHistory, today: Long, viewDa
 }
 
 internal fun rankTraffic(rows: List<TrafficDay>): List<Pair<String, TrafficCount>> {
-    // Preserve the literal original path for every unqualified small/medium table.
-    // Actual paired host measurements support the allocation-saving path from 420 rows.
-    if (rows.size < 420) {
+    val size = rows.size
+    // Exact empty/singleton result: TrafficCount is immutable and zero + count equals count
+    // componentwise for every signed Long. There is no ranking comparison for one row.
+    if (size == 0) return emptyList()
+    if (size == 1) {
+        val row = rows[0]
+        return listOf(row.key.name to row.count)
+    }
+    // Preserve the literal original path for two through 419 rows.
+    if (size < 420) {
         return rows.groupingBy { it.key.name }.fold(TrafficCount()) { total, row -> total + row.count }
             .toList().sortedWith(compareByDescending<Pair<String, TrafficCount>> { it.second.volume }.thenBy { it.first })
     }

@@ -129,6 +129,21 @@ class Android197AdditionalHostBenchmarkTest {
             }
         }
         println("BUILD197-PORT-PARITY traffic-signed=32")
+        // Prove empty/singleton fast path against literal prior and independently exact signed values.
+        check(rankTraffic(emptyList()) == priorRankTraffic(emptyList()))
+        var singletonChecks = 0
+        for (up in signed) for (down in signed) for (appearances in signed) {
+            val count = TrafficCount(up, down, appearances)
+            val row = TrafficDay(1L, TrafficKey(EvidenceAxis.NODE, "singleton"), count)
+            val rows = listOf(row)
+            val actual = rankTraffic(rows)
+            check(TrafficCount() + count == count)
+            check(actual == priorRankTraffic(rows) && actual == listOf("singleton" to count))
+            check(actual.single().second === count)
+            singletonChecks++
+        }
+        println("BUILD197-SINGLETON-PARITY cases=$singletonChecks empty=1")
+
         // Keep all three original workload labels and exact original inputs/call counts.
         // Extend to actual empty/singleton, both sides of the conservative cutoff, and high uniqueness.
         data class RankWork(val label: String, val rows: Int, val names: Int, val loops: Int)
