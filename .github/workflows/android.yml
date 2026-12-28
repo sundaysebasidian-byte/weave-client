@@ -226,7 +226,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Qualify existing non-root KVM access for PR277 before tools
+      - name: Grant one authorized temporary PR277 runner UID KVM ACL
+        id: pr277_single_kvm_acl
+        if: ${{ ((github.event_name == 'pull_request' && github.event.pull_request.number == 277 && github.repository == 'sundaysebasidian-byte/weave-client' && github.repository_id == '1335945585' && github.repository_owner_id == '292981763' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-27-b197') && github.event.action == 'synchronize' && github.event.before == 'f1db45e03a12b67f4af82bd714b6333dfcc23fcb' && github.event.after == github.event.pull_request.head.sha && github.event.pull_request.base.sha == 'c97ac5ea24cfe9dd3b337805fabe0ec7e137f566' && github.run_attempt == 1) }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/weave-storage-results"
+          python3 tools/qualify-pr277-kvm-single-acl.py grant 2>&1 | tee "$RUNNER_TEMP/weave-storage-results/pr277-single-kvm-acl-grant.txt"
+      - name: Verify non-root KVM capability for PR277 before tools
         if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.number == 277 && github.repository == 'sundaysebasidian-byte/weave-client' && github.repository_id == '1335945585' && github.repository_owner_id == '292981763' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-27-b197') }}
         shell: bash
         run: |
@@ -241,13 +249,13 @@ jobs:
                "$(jq -r '.number' "$GITHUB_EVENT_PATH")" == 277 &&
                "$(git rev-parse HEAD)" == "$GITHUB_SHA" && "$RUNNER_OS" == Linux &&
                "$(uname -m)" == x86_64 && "$(id -u)" -ne 0 ]] || exit 1
-            # Read-only ownership/capability admission; never grant access or modify the device mode/ACL.
+            # Read-only ownership/capability check after the one authorized grant if needed; this check never modifies ACL.
             python3 - <<'PY_KVM'
           import os, stat, fcntl
           path = '/dev/kvm'
           before = os.lstat(path)
           if os.getuid() == 0 or not stat.S_ISCHR(before.st_mode) or not os.access(path, os.R_OK | os.W_OK):
-              raise SystemExit('Existing non-root KVM read/write access required; no permission change attempted')
+              raise SystemExit('Non-root KVM read/write access required; capability check made no permission change')
           kvm = os.open(path, os.O_RDWR | os.O_CLOEXEC | os.O_NOFOLLOW)
           try:
               after = os.fstat(kvm)
@@ -259,7 +267,7 @@ jobs:
               try:
                   if type(vm) is not int or vm < 0:
                       raise SystemExit('KVM_CREATE_VM failed')
-                  print('Existing non-root KVM API12 and disposable VM creation verified; no access changes')
+                  print('Non-root KVM API12 and disposable VM creation verified; capability check made no access changes')
               finally:
                   if type(vm) is int and vm >= 0:
                       os.close(vm)
@@ -483,7 +491,7 @@ jobs:
                "$guest_memory" == 3072 && "$scoped_cleanup" == 1 &&
                "$WEAVE_TEST_STOCK_LAUNCHER" == com.google.android.apps.nexuslauncher &&
                -r /dev/kvm && -w /dev/kvm ]] || exit 1
-            grep -Fx 'Existing non-root KVM API12 and disposable VM creation verified; no access changes' "$WEAVE_TEST_RESULTS/existing-kvm-preflight.txt"
+            grep -Fx 'Non-root KVM API12 and disposable VM creation verified; capability check made no access changes' "$WEAVE_TEST_RESULTS/existing-kvm-preflight.txt"
             start_guest weave-storage
             if ! python3 tools/wait-android-ready.py emulator-5580 "$WEAVE_TEST_RESULTS/guest-ui-before-build.txt" |
               tee "$WEAVE_TEST_RESULTS/guest-readiness-before-build.txt"; then
@@ -611,6 +619,13 @@ jobs:
           ' "$WEAVE_TEST_RESULTS/instrumentation.txt"
           # Preserve every previously passing storage test, not just the count.
           python3 tools/verify-android-storage-roster.py tools/android-storage-test-roster.txt "$WEAVE_TEST_RESULTS/instrumentation.txt"
+      - name: Revoke and verify exact one-time PR277 runner UID KVM ACL restoration
+        if: ${{ always() && ((github.event_name == 'pull_request' && github.event.pull_request.number == 277 && github.repository == 'sundaysebasidian-byte/weave-client' && github.repository_id == '1335945585' && github.repository_owner_id == '292981763' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-27-b197') && github.event.action == 'synchronize' && github.event.before == 'f1db45e03a12b67f4af82bd714b6333dfcc23fcb' && github.event.after == github.event.pull_request.head.sha && github.event.pull_request.base.sha == 'c97ac5ea24cfe9dd3b337805fabe0ec7e137f566' && github.run_attempt == 1) }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/weave-storage-results"
+          python3 tools/qualify-pr277-kvm-single-acl.py revoke 2>&1 | tee "$RUNNER_TEMP/weave-storage-results/pr277-single-kvm-acl-revoke.txt"
       - name: Revoke this job UID's temporary KVM permission
         if: ${{ always() && (((github.event_name == 'pull_request' && github.event.pull_request.number == 196 && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-18') || (github.event_name == 'pull_request' && github.event.pull_request.number == 276 && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-26-b196'))) }}
         shell: bash
