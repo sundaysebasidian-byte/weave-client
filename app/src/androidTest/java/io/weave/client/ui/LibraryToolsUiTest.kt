@@ -149,4 +149,119 @@ class LibraryToolsUiTest {
         compose.onNodeWithTag("plan-confirm").performClick()
         compose.runOnIdle { assertEquals(setOf("a"), selected) }
     }
+
+    @Test fun refreshedCatalogKeepsCurrentComparisonSelection() {
+        val initial = List(4) { ProxyNode("id-$it", "Tokyo-$it", "", "fixture", "HTTP", null) }
+        val nodes = androidx.compose.runtime.mutableStateOf(initial)
+        compose.setContent { WeaveTheme {
+            SubscriptionManagerDialog(Subscription("fixture", "Test source", 4), nodes.value,
+                SubscriptionEditorState(), SubscriptionHealthState(), false,
+                {}, {}, {}, { _, _ -> }, { _, _ -> }, 0, false, {})
+        } }
+        compose.onNodeWithTag("subscription-menu").performClick()
+        compose.onNodeWithTag("node-compare").performScrollTo().performClick()
+        val list=compose.onNodeWithTag("subscription-detail-list")
+        for(id in listOf("id-0","id-1")) {
+            list.performScrollToNode(hasTestTag("compare-$id"))
+            compose.onNodeWithTag("compare-$id").performClick()
+        }
+        compose.onNodeWithTag("node-compare-show").assertIsEnabled()
+        compose.runOnIdle { nodes.value=initial.map { if(it.id=="id-0") it.copy(alias="Fresh alias") else it } }
+        compose.onNodeWithTag("node-compare-show").assertIsEnabled()
+        compose.runOnIdle { nodes.value=nodes.value.filterNot { it.id=="id-0" } }
+        compose.onNodeWithTag("node-compare-show").assertIsEnabled()
+        compose.runOnIdle { nodes.value=nodes.value.filterNot { it.id=="id-1" } }
+        compose.onNodeWithTag("node-compare-show").assertIsNotEnabled()
+    }
+
+    @Test fun pendingCatalogRetainsComparisonIntentWithoutResurrectingCancelledSelection() {
+        val initial = List(4) { ProxyNode("id-$it", "Tokyo-$it", "", "fixture", "HTTP", null) }
+        val refreshed = initial.map { if (it.id == "id-0") it.copy(name = "Fresh Tokyo-0") else it }
+        val nodes = androidx.compose.runtime.mutableStateOf(initial)
+        val pending = androidx.compose.runtime.mutableStateOf(false)
+        val owner = androidx.compose.runtime.mutableStateOf(Subscription("fixture", "Test source", 4))
+        val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        fun remove(name: String) = compose.onNodeWithContentDescription(
+            context.getString(io.weave.client.R.string.library_remove, name)
+        )
+        compose.setContent { WeaveTheme {
+            SubscriptionManagerDialog(owner.value, nodes.value,
+                SubscriptionEditorState(), SubscriptionHealthState(), false,
+                {}, {}, {}, { _, _ -> }, { _, _ -> }, 0, false, {}, nodesPending = pending.value)
+        } }
+        val button = compose.onNodeWithTag("node-compare-show")
+        fun startComparison() {
+            compose.onNodeWithTag("subscription-menu").performClick()
+            compose.onNodeWithTag("node-compare").performScrollTo().performClick()
+        }
+        fun select(id: String) {
+            val tag = "compare-$id"
+            compose.onNodeWithTag("subscription-detail-list").performScrollToNode(hasTestTag(tag))
+            compose.onNodeWithTag(tag).performClick()
+        }
+        fun project(values: List<ProxyNode>, loading: Boolean) {
+            compose.runOnIdle { nodes.value = values; pending.value = loading }
+            compose.waitForIdle()
+        }
+
+        startComparison()
+        select("id-0")
+        select("id-1")
+        button.performClick()
+        remove("Tokyo-0").assertExists()
+        remove("Tokyo-1").assertExists()
+        project(emptyList(), true)
+        remove("Tokyo-0").assertDoesNotExist()
+        button.assertIsNotEnabled()
+        project(refreshed, false)
+        // The old effect cleared these IDs and closed the dialog on the pending empty list.
+        remove("Fresh Tokyo-0").assertExists()
+        remove("Tokyo-1").assertExists()
+        remove("Tokyo-0").assertDoesNotExist()
+
+        // A stale nonempty pending snapshot cannot open or show stale comparison rows.
+        project(refreshed, true)
+        remove("Fresh Tokyo-0").assertDoesNotExist()
+        button.assertIsNotEnabled()
+        project(refreshed.filterNot { it.id == "id-1" }, false)
+        remove("Fresh Tokyo-0").assertExists()
+        remove("Tokyo-1").assertDoesNotExist()
+        project(emptyList(), true)
+        project(emptyList(), false)
+        remove("Fresh Tokyo-0").assertDoesNotExist()
+        button.assertIsNotEnabled()
+
+        // A user's explicit cancellation while pending must discard the remembered intent.
+        project(initial, false)
+        select("id-0")
+        button.performClick()
+        remove("Tokyo-0").assertExists()
+        project(emptyList(), true)
+        compose.onNodeWithTag("node-compare-cancel").performClick()
+        project(initial, false)
+        button.assertDoesNotExist()
+        startComparison()
+        select("id-1")
+        button.assertIsEnabled()
+        remove("Tokyo-1").assertDoesNotExist()
+        button.performClick()
+        remove("Tokyo-1").assertExists()
+        remove("Tokyo-1").performClick()
+        button.assertIsNotEnabled()
+        select("id-1")
+        button.performClick()
+        remove("Tokyo-1").assertExists()
+
+        // A different subscription with a colliding node ID never inherits selection or intent.
+        project(emptyList(), true)
+        compose.runOnIdle {
+            owner.value = Subscription("other", "Other source", 4)
+            nodes.value = List(4) { ProxyNode("id-$it", "Osaka-$it", "", "other", "HTTP", null) }
+            pending.value = false
+        }
+        compose.waitForIdle()
+        button.assertDoesNotExist()
+        remove("Osaka-1").assertDoesNotExist()
+    }
+
 }

@@ -76,9 +76,48 @@ public final class NextRelease {
     }
 
     static int compareTags(String first, String second) {
-        Matcher a = VERSION.matcher(first.substring(PREFIX.length())), b = VERSION.matcher(second.substring(PREFIX.length()));
-        if (!a.matches() || !b.matches()) throw new IllegalArgumentException("Invalid release tag");
-        return compare(a,b);
+        // The release feed compares many already-filtered tags. Preserve the exact
+        // canonical numeric grammar and validation without two regex Matchers or substrings.
+        final int start = PREFIX.length();
+        if (first.length() < start) first.substring(start); // preserve the old boundary failure
+        if (second.length() < start) second.substring(start);
+        int a = start, b = start, order = 0;
+        for (int k = 0; k < 3; k++) {
+            long av = component(first, a, false), bv = component(second, b, false);
+            a = (int) (av >>> 20); b = (int) (bv >>> 20);
+            if (order == 0) order = Integer.compare((int) (av & 0xfffff), (int) (bv & 0xfffff));
+            if (k < 2) {
+                if (a >= first.length() || first.charAt(a++) != '.' ||
+                        b >= second.length() || second.charAt(b++) != '.') throw invalidTag();
+            }
+        }
+        int ar = candidateOrder(first, a), br = candidateOrder(second, b);
+        return order != 0 ? order : Integer.compare(ar, br);
+    }
+
+    private static long component(String value, int start, boolean positive) {
+        int end = start, result = 0;
+        while (end < value.length()) {
+            int digit = value.charAt(end) - '0';
+            if (digit < 0 || digit > 9) break;
+            if (end - start >= 6 || (end > start && value.charAt(start) == '0')) throw invalidTag();
+            result = result * 10 + digit;
+            end++;
+        }
+        if (end == start || positive && result == 0) throw invalidTag();
+        return ((long) end << 20) | result;
+    }
+
+    private static int candidateOrder(String tag, int start) {
+        if (start == tag.length()) return Integer.MAX_VALUE;
+        if (!tag.startsWith("-rc", start)) throw invalidTag();
+        long value = component(tag, start + 3, true);
+        if ((int) (value >>> 20) != tag.length()) throw invalidTag();
+        return (int) (value & 0xfffff);
+    }
+
+    private static IllegalArgumentException invalidTag() {
+        return new IllegalArgumentException("Invalid release tag");
     }
 
     private static int compare(Matcher a, Matcher b) {

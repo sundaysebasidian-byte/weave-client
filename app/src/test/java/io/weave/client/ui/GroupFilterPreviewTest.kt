@@ -40,4 +40,16 @@ class GroupFilterPreviewTest {
         }
         assertEquals(2, checks)
     }
+
+    @Test fun overlongPastesRemainInvalidInsteadOfBecomingShorterLiteralFilters() {
+        val include="x".repeat(64)+"tail"
+        val old=MemberFilter("a",include=include.take(64))
+        assertTrue(old.valid())
+        assertTrue(old.matches("x".repeat(64)+"wrong","ss"))
+        assertFalse(MemberFilter("a",include=boundedGroupFilterDraft(include,64)).valid())
+        assertFalse(MemberFilter("a",exclude=boundedGroupFilterDraft(include,64)).valid())
+        assertFalse(MemberFilter("a",protocol=boundedGroupFilterDraft("p".repeat(25),24)).valid())
+        assertEquals("x".repeat(64)+"🙂",boundedGroupFilterDraft("x".repeat(64)+"🙂tail",64))
+        assertEquals("x".repeat(64),boundedGroupFilterDraft("x".repeat(64),64))
+    }
 }

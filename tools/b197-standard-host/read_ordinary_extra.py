@@ -13,6 +13,12 @@ LATENCY='io.weave.client.core.diagnostics.LatencyReport197HostWorkloadTest'
 
 LATENCY_METHOD='actualLatencyReportParityAndNineMatchedWorkloads'
 
+# B197 historical evidence is immutable; B198 must select its own exact contract.
+LATENCY_PARITY_BY_BUILD={
+    197:'BUILD197-LATENCY-PARITY reports=3005 ordering=5000 roundedComparator=unchanged',
+    198:'BUILD198-LATENCY-PARITY reports=3005 ordering=5000 historicalRoundedOrdering=5000 roundedDisplay=unchanged exactComparator=fractions roundedTieReversed=true',
+}
+
 LATENCY_LABELS={'latency-'+str(n)+'-'+m for n in (1,4,20) for m in ('all','mixed','fail')}
 
 LATENCY_RE=re.compile(r'BUILD197-LATENCY ([A-Za-z0-9-]+) old=([0-9,;\-]+) new=([0-9,;\-]+)')
@@ -34,14 +40,16 @@ def rows(s,n,k):
  need(len(out)==n and all(len(x)==k and min(x[:2])>0 and all(v>=0 for v in x[2:4]) and (k!=5 or x[4]>=-1) for x in out),'ROW')
  return out
 
-def latency_suite(path):
+def latency_suite(path,build=197):
+    need(type(build) is int and build in LATENCY_PARITY_BY_BUILD,'LATENCY_UNKNOWN_BUILD')
     need(path.is_file() and not path.is_symlink(),'LATENCY_REGULAR_XML');raw=path.read_bytes()
     need(0<len(raw)<=2*1024*1024 and not re.search(br'<!\s*(?:DOCTYPE|ENTITY)',raw,re.I),'LATENCY_XML_DECLARATION')
     root=ET.fromstring(raw);need(root.tag=='testsuite' and root.get('name')==LATENCY and root.get('tests')=='1' and all(root.get(k)=='0' for k in ('skipped','failures','errors')),'LATENCY_SUITE_STATUS')
     cases=root.findall('testcase');need(len(cases)==1 and cases[0].get('name')==LATENCY_METHOD and cases[0].get('classname')==LATENCY and not any(list(root.iter(k)) for k in ('skipped','failure','error')),'LATENCY_EXACT_IDENTITY')
     out=root.findall('system-out');need(len(out)==1 and len(list(root.iter('system-out')))==1,'LATENCY_OUTPUT')
     text=out[0].text or ''
-    need(text.splitlines().count('BUILD197-LATENCY-PARITY reports=3005 ordering=5000 roundedComparator=unchanged')==1,'LATENCY_PARITY')
+    markers=[l for l in text.splitlines() if re.match(r'BUILD[0-9]+-LATENCY-PARITY',l)]
+    need(markers==[LATENCY_PARITY_BY_BUILD[build]],'LATENCY_PARITY')
     return text
 
 def latency_records(text):
@@ -53,9 +61,9 @@ def latency_records(text):
     need(set(out)==LATENCY_LABELS,'LATENCY_COMPLETE')
     return out
 
-def ordinary_latency(path):
-    text=latency_suite(path);need(not any(x.startswith('BUILD197-DIAG-PROCESS') for x in text.splitlines()),'ORDINARY_LATENCY_NOT_ISOLATED')
-    return {'schema':'b197-ordinary-latency-report-measurement-v1','reportSHA256':hashlib.sha256(path.read_bytes()).hexdigest(),'metrics':{k:stats(v,k) for k,v in latency_records(text).items()},'performanceApprovalClaimed':False}
+def ordinary_latency(path,build=197):
+    text=latency_suite(path,build);need(not any(x.startswith('BUILD197-DIAG-PROCESS') for x in text.splitlines()),'ORDINARY_LATENCY_NOT_ISOLATED')
+    return {'schema':f'b{build}-ordinary-latency-report-measurement-v1','reportSHA256':hashlib.sha256(path.read_bytes()).hexdigest(),'metrics':{k:stats(v,k) for k,v in latency_records(text).items()},'performanceApprovalClaimed':False}
 
 def node_suite(path):
     need(path.is_file() and not path.is_symlink(),'NODE_REGULAR_XML');raw=path.read_bytes()

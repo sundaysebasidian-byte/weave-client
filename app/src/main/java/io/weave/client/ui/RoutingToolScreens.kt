@@ -221,8 +221,9 @@ internal fun RuleSetsScreen(
     val active = open?.setId?.let { id -> state.sets.firstOrNull { it.id == id } }
     if (open != null && (open.setId == null || active != null)) {
         val submit = { save: ((Boolean) -> Unit) -> Unit ->
-            editor = open.copy(saveFailed = false)
-            save { saved -> editor = editor.afterSave(open, saved) }
+            val submitted = open.beginSave()
+            editor = submitted
+            save { saved -> editor = editor.afterSave(submitted, saved) }
         }
         RuleSetEditorDialog(
             initial = active,

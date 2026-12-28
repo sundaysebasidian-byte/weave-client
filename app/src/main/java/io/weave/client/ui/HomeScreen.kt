@@ -666,7 +666,7 @@ private fun SessionClock(since: Long, style: TextStyle, color: Color, modifier: 
     }
     RollingText(
         android.text.format.DateUtils.formatElapsedTime(seconds.coerceAtLeast(0)), style = style, color = color,
-        modifier = modifier.testTag("home-session-clock"),
+        modifier = modifier.testTag("home-session-clock"), measuredValue = seconds.coerceAtLeast(0),
     )
 }
 
@@ -763,6 +763,11 @@ internal fun LiveMetrics(
         localReading(latencyMs?.takeIf { connected && it in 1..10_000 }?.let { "$it ms" } ?: "—")
     }
     val values = remember(down, up, latency) { listOf(down, up, latency) }
+    fun measured(index: Int): Long? = when (index) {
+        0 -> download.takeIf { connected }
+        1 -> upload.takeIf { connected }
+        else -> latencyMs?.takeIf { connected && it in 1..10_000 }?.toLong()
+    }
     val labelStyle = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Normal)
     val large = MaterialTheme.typography.headlineLarge.merge(TabularNumbers)
     val compact = large.copy(fontSize = 21.sp, lineHeight = 24.sp)
@@ -812,7 +817,7 @@ internal fun LiveMetrics(
                         Spacer(Modifier.height(6.dp))
                         // The entire reading fits this cell. Otherwise all metrics use the
                         // full-width stack, without a live wrap changing the dock geometry.
-                        Box(Modifier.fillMaxWidth()) { RollingText(values[index], style = valueStyle) }
+                        Box(Modifier.fillMaxWidth()) { RollingText(values[index], style = valueStyle, measuredValue = measured(index)) }
                     }
                 }
             }
@@ -825,7 +830,7 @@ internal fun LiveMetrics(
                     if (index > 0) Box(Modifier.fillMaxWidth().height(dividerWidth).background(divider))
                     Column(Modifier.fillMaxWidth().metricPresence(values[index]).semantics(mergeDescendants = true) {}) {
                         Text(label, style = labelStyle, color = MaterialTheme.colorScheme.onSurfaceVariant, translate = false)
-                        Box(Modifier.fillMaxWidth()) { RollingText(values[index], style = valueStyle, softWrap = true) }
+                        Box(Modifier.fillMaxWidth()) { RollingText(values[index], style = valueStyle, softWrap = true, measuredValue = measured(index)) }
                         if (index == 0) Box(Modifier.fillMaxWidth().height(14.dp)) {
                             if (history.size >= 2) Sparkline(history, Modifier.fillMaxSize(), MaterialTheme.colorScheme.secondary)
                         }

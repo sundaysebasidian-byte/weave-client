@@ -54,7 +54,7 @@ internal fun SubscriptionRing(
 ) {
     val scheme = MaterialTheme.colorScheme
     val ended = ringDaysLeft(quota?.expireAtMillis, nowMillis) == 0
-    val hasTotal = quota != null && quota.totalBytes > 0
+    val hasTotal = quota != null && !quota.incompleteCounters && quota.totalBytes > 0 && quota.usedBytes >= 0
     val left by animateFloatAsState(
         if (hasTotal) 1f - quota.usedFraction.coerceIn(0f, 1f) else 0f, WeaveMotion.standard(), label = "quota",
     )

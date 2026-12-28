@@ -31,6 +31,16 @@ public class LinkTimelineTest {
             assertThrows(IllegalArgumentException.class, () -> LinkTimeline.decode(s));
         assertTrue(LinkTimeline.decode("WEAVE_LINK_TIMELINE_1\n").entries().isEmpty());
     }
+    @Test public void canonicalDecodeRejectsOverflowUnicodeSeparatorsAndNoncanonicalTime() {
+        String header = "WEAVE_LINK_TIMELINE_1\n";
+        String valid = header + "0,WIFI,YES\n9223372036854775807,VPN_ONLY,UNKNOWN\n";
+        assertEquals(valid, LinkTimeline.decode(valid).encode());
+        for (String row : new String[]{"9223372036854775808,WIFI,YES\n", "-0,WIFI,YES\n",
+                "+1,WIFI,YES\n", "01,WIFI,YES\n", "\u0661,WIFI,YES\n", "\uFF10,WIFI,YES\n",
+                "1,WIFI,YES\r\n", "1,WIFI,YES,EXTRA\n", "1,WIFI,yes\n", "1,,YES\n",
+                "1,WIFI,YES\n\n", "2,WIFI,YES\n1,CELLULAR,NO\n", "1,NO_DEFAULT,NO\n"})
+            assertThrows(IllegalArgumentException.class, () -> LinkTimeline.decode(header + row));
+    }
     @Test public void stableRoundTripAndNoOpaqueNetworkIdentifiers() {
         LinkTimeline j = new LinkTimeline();
         j.observe(22,WIFI,YES); j.observe(23,NO_DEFAULT,UNKNOWN);

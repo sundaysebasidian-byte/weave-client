@@ -97,7 +97,14 @@ internal data class LatencyReport(val chain: List<String>, val samples: List<Lat
     companion object {
         /** Reliability first: a fast line that drops requests is not the better one. */
         val BEST_FIRST: Comparator<LatencyReport> =
-            compareBy<LatencyReport> { it.medianMs == null }.thenBy { it.failurePercent }.thenBy { it.medianMs }
+            compareBy<LatencyReport> { it.medianMs == null }.thenComparator { a, b ->
+                // Compare the observed fractions, not their rounded display percentages.
+                val at = a.samples.size.coerceAtLeast(1).toLong()
+                val bt = b.samples.size.coerceAtLeast(1).toLong()
+                val af = at - a.succeeded
+                val bf = bt - b.succeeded
+                (af * bt).compareTo(bf * at)
+            }.thenBy { it.medianMs }
 
         fun parse(json: JSONObject) = LatencyReport(
             json.optJSONArray("chains").summary(),

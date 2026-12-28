@@ -8,6 +8,7 @@ import java.util.regex.Pattern;
 final class SupportFailureCodes {
     private static final String VALIDATION = "candidate_validation_failed";
     private static final String SHARING_RELOAD = "disabled_sharing_reload_failed";
+    private static final String STALE_PROFILE = "stale_profile";
     private static final String PREVIOUS_RESTORED = "candidate_start_failed;previous_runtime_restored";
     private static final String BOTH_FAILED = "candidate_and_rollback_failed";
     private static final Pattern STARTUP = Pattern.compile("(?i)\\bS\\d{2}(?::[A-Z]{2}\\d{1,3})?\\b");
@@ -21,7 +22,7 @@ final class SupportFailureCodes {
         int separator = failure.indexOf(':');
         if (separator >= 0) {
             String stage = failure.substring(0, separator);
-            if (stage.equals(VALIDATION) || stage.equals(SHARING_RELOAD)) {
+            if (stage.equals(VALIDATION) || stage.equals(SHARING_RELOAD) || stage.equals(STALE_PROFILE)) {
                 String code = failure.substring(separator + 1);
                 return runtimeCodes.contains(code) ? failure : stage;
             }

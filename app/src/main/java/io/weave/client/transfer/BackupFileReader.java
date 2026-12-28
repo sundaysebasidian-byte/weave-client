@@ -16,6 +16,24 @@ public final class BackupFileReader {
         return read(input, limit, () -> {});
     }
 
+    /** Owns an already-opened selected document through close and the final owner check.
+     * A provider may block or cancel the caller while reading or closing. Do not hand
+     * bytes to the expensive decoder after that cancellation. Active IO errors retain
+     * their original identity; the owner's own cancellation still takes precedence.
+     */
+    public static byte[] readOwned(InputStream input, int limit, Runnable checkActive) throws IOException {
+        byte[] result;
+        try (InputStream owned = input) {
+            checkActive.run();
+            result = read(owned, limit, checkActive);
+        } catch (IOException unavailable) {
+            checkActive.run();
+            throw unavailable;
+        }
+        checkActive.run();
+        return result;
+    }
+
     public static byte[] read(InputStream input, int limit, Runnable checkActive) throws IOException {
         List<byte[]> chunks = new ArrayList<>();
         int size = 0;

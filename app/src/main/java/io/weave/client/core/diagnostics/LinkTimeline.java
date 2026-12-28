@@ -46,23 +46,38 @@ public final class LinkTimeline {
         if (text == null || text.length() > 8192 || !text.startsWith(HEADER) || !text.endsWith("\n"))
             throw new IllegalArgumentException("Invalid history");
         LinkTimeline journal = new LinkTimeline();
-        String body = text.substring(HEADER.length());
-        if (body.isEmpty()) return journal;
-        String[] rows = body.substring(0, body.length() - 1).split("\n", -1);
-        if (rows.length > LIMIT) throw new IllegalArgumentException("Oversized history");
+        int start = HEADER.length();
         long previous = -1;
-        for (String row : rows) {
-            String[] fields = row.split(",", -1);
-            if (fields.length != 3) throw new IllegalArgumentException("Invalid history");
-            long minute = Long.parseLong(fields[0]);
-            if (minute < 0 || minute < previous || !Long.toString(minute).equals(fields[0])) throw new IllegalArgumentException("Invalid time");
-            Transport kind = Transport.valueOf(fields[1]);
-            Validation validation = Validation.valueOf(fields[2]);
+        while (start < text.length()) {
+            if (journal.entries.size() >= LIMIT) throw new IllegalArgumentException("Oversized history");
+            int end = text.indexOf('\n', start);
+            int first = text.indexOf(',', start);
+            int second = first < 0 ? -1 : text.indexOf(',', first + 1);
+            int third = second < 0 ? -1 : text.indexOf(',', second + 1);
+            if (first < 0 || first >= end || second < 0 || second >= end || third >= 0 && third < end)
+                throw new IllegalArgumentException("Invalid history");
+            long minute = canonicalMinute(text, start, first);
+            if (minute < previous) throw new IllegalArgumentException("Invalid time");
+            Transport kind = Transport.valueOf(text.substring(first + 1, second));
+            Validation validation = Validation.valueOf(text.substring(second + 1, end));
             if (kind == Transport.NO_DEFAULT && validation != Validation.UNKNOWN) throw new IllegalArgumentException("Invalid state");
             journal.entries.add(new Entry(minute, kind, validation));
             previous = minute;
+            start = end + 1;
         }
         return journal;
+    }
+    private static long canonicalMinute(String text, int start, int end) {
+        if (start >= end || end - start > 1 && text.charAt(start) == '0')
+            throw new IllegalArgumentException("Invalid time");
+        long minute = 0;
+        for (int i = start; i < end; i++) {
+            int digit = text.charAt(i) - '0';
+            if (digit < 0 || digit > 9 || minute > (Long.MAX_VALUE - digit) / 10)
+                throw new IllegalArgumentException("Invalid time");
+            minute = minute * 10 + digit;
+        }
+        return minute;
     }
     public static Transport transport(boolean wifi, boolean cellular, boolean ethernet, boolean vpn) {
         if ((wifi ? 1 : 0) + (cellular ? 1 : 0) + (ethernet ? 1 : 0) > 1) return Transport.MULTIPLE;
