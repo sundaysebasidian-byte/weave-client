@@ -29,6 +29,7 @@ internal class ShareGuideServer(context: Context) {
     private var scope: GuideScope? = null
     private var sockets = emptyList<ServerSocket>()
     private var workers: ThreadPoolExecutor? = null
+    private val clients = mutableSetOf<Socket>()
 
     @Synchronized
     fun update(next: GuideScope?) {
@@ -37,7 +38,8 @@ internal class ShareGuideServer(context: Context) {
         if (next == null || next.addresses?.isEmpty() == true) return
         scope = next
         // A crowd of slow clients must not hold more than a few threads.
-        workers = ThreadPoolExecutor(0, 4, 5, TimeUnit.SECONDS, SynchronousQueue())
+        val pool = ThreadPoolExecutor(0, 4, 5, TimeUnit.SECONDS, SynchronousQueue())
+        workers = pool
         sockets = (next.addresses ?: listOf(null)).mapNotNull { address ->
             val socket = ServerSocket()
             try {
@@ -50,30 +52,48 @@ internal class ShareGuideServer(context: Context) {
                 null
             }
         }
-        for (socket in sockets) Thread({ accept(socket, next) }, "share-guide").apply { isDaemon = true }.start()
+        for (socket in sockets) Thread({ accept(socket, next, pool) }, "share-guide").apply { isDaemon = true }.start()
     }
 
     @Synchronized
     fun close() {
         sockets.forEach { runCatching { it.close() } }
         sockets = emptyList()
+        // A worker blocked on a request stream does not stop on Thread.interrupt().
+        // Retire accepted clients as well as listeners before publishing a new scope.
+        clients.forEach { runCatching { it.close() } }
+        clients.clear()
         workers?.shutdownNow()
         workers = null
         scope = null
     }
 
-    private fun accept(server: ServerSocket, scope: GuideScope) {
-        val pool = synchronized(this) { workers } ?: return
+    private fun accept(server: ServerSocket, scope: GuideScope, pool: ThreadPoolExecutor) {
         while (!server.isClosed) {
             val client = try {
                 server.accept()
             } catch (_: IOException) {
                 return
             }
+            val owned = synchronized(this) {
+                // An accept returning after close must not bind itself to the next scope.
+                if (workers !== pool || server.isClosed) false else clients.add(client)
+            }
+            if (!owned) {
+                runCatching { client.close() }
+                return
+            }
             try {
-                pool.execute { client.use { runCatching { serve(it, scope) } } }
+                pool.execute {
+                    try {
+                        client.use { runCatching { serve(it, scope) } }
+                    } finally {
+                        synchronized(this) { clients.remove(client) }
+                    }
+                }
             } catch (_: java.util.concurrent.RejectedExecutionException) {
                 runCatching { client.close() }
+                synchronized(this) { clients.remove(client) }
             }
         }
     }

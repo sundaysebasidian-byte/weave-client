@@ -40,10 +40,14 @@ class StorageRosterTests(unittest.TestCase):
 
     def test_build198_exact_added_storage_identity_and_stale_171_fail(self):
         added = "io.weave.client.subscription.SubscriptionStoreIntegrationTest#incompleteCounterReceiptKeepsQuotaAlertWhileExpiryAdvances"
-        self.assertEqual(verifier.EXPECTED_COUNT, 172)
-        self.assertEqual(len(self.names), 172)
+        b199 = "io.weave.client.routing.RemoteRuleSetStoreIntegrationTest#ruleSetNameAtSupplementaryBoundarySurvivesEncryptedIndexRoundTrip"
+        self.assertEqual(verifier.EXPECTED_COUNT, 173)
+        self.assertEqual(len(self.names), 173)
         self.assertEqual(self.names.count(added), 1)
-        old_names = [name for name in self.names if name != added]
+        self.assertEqual(self.names.count(b199), 1)
+        b198_names = [name for name in self.names if name != b199]
+        self.assertEqual(len(b198_names), 172)
+        old_names = [name for name in b198_names if name != added]
         self.assertEqual(len(old_names), 171)
         actual = self.transcript(self.names)
         for candidate in (
@@ -52,13 +56,36 @@ class StorageRosterTests(unittest.TestCase):
             actual.replace(self.event(added, 0), ""),
             actual + self.event(added, 1),
             actual + self.event(added, 0),
-            actual.replace("OK (172 tests)", "OK (171 tests)"),
+            actual.replace("OK (173 tests)", "OK (171 tests)"),
             actual.replace(added.split("#")[1], "staleQuotaReceipt"),
         ):
             with self.assertRaises(ValueError):
                 verifier.verify(self.roster, candidate)
         with self.assertRaises(ValueError):
             verifier.verify("\n".join(old_names), actual)
+
+    def test_build199_exact_rule_set_identity_and_stale_172_fail(self):
+        added = "io.weave.client.routing.RemoteRuleSetStoreIntegrationTest#ruleSetNameAtSupplementaryBoundarySurvivesEncryptedIndexRoundTrip"
+        self.assertEqual(verifier.EXPECTED_COUNT, 173)
+        self.assertEqual(len(self.names), 173)
+        self.assertEqual(self.names.count(added), 1)
+        prior = [name for name in self.names if name != added]
+        self.assertEqual(len(prior), 172)
+        actual = self.transcript(self.names)
+        for candidate in (
+            self.transcript(prior),
+            actual.replace(self.event(added, 1), ""),
+            actual.replace(self.event(added, 0), ""),
+            actual + self.event(added, 1),
+            actual + self.event(added, 0),
+            actual.replace("OK (173 tests)", "OK (172 tests)"),
+            actual.replace(added.split("#")[1], "staleRuleSetNameReceipt"),
+            self.transcript(prior + ["io.weave.fixture.Unrelated#bad"]),
+        ):
+            with self.assertRaises(ValueError):
+                verifier.verify(self.roster, candidate)
+        with self.assertRaises(ValueError):
+            verifier.verify("\n".join(prior), actual)
 
     def test_missing_summary_or_invalid_roster_fails(self):
         actual = self.transcript(self.names)

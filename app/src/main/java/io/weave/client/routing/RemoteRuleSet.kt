@@ -601,7 +601,7 @@ class RemoteRuleSetStore(
 
     private fun normalize(candidate: RemoteRuleSet): RemoteRuleSet {
         if (!ID.matches(candidate.id)) throw RuleSetException("规则集标识无效")
-        val name = candidate.name.trim().take(60).ifEmpty { throw RuleSetException("请填写规则集名称") }
+        val name = clipRuleSetName(candidate.name.trim()).ifEmpty { throw RuleSetException("请填写规则集名称") }
         val url = candidate.url.trim()
         if (!url.startsWith("https://", ignoreCase = true)) throw RuleSetException("规则集地址必须使用 HTTPS")
         val trust = candidate.signedTrust?.let {

@@ -11,8 +11,26 @@ internal class KaringBackupSource {
     fun catalogue(input: InputStream, checkActive: () -> Unit = {}): List<ClientSourceRecord> {
         var compressed = 0L
         val bounded = object : FilterInputStream(input) {
-            override fun read(): Int = super.read().also { if (it >= 0) checkSize(1) }
-            override fun read(b: ByteArray, off: Int, len: Int): Int = `in`.read(b, off, len).also { if (it > 0) checkSize(it) }
+            override fun read(): Int {
+                checkActive()
+                return `in`.read().also { if (it >= 0) checkSize(1) }
+            }
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                if (len == 0) return 0
+                checkActive()
+                val count = `in`.read(b, off, len)
+                if (count == 0) {
+                    // Some document providers return zero from a positive-length read.
+                    // Recover before ZipInputStream's internal fill loop can spin, and
+                    // respect cancellation before starting the fallback provider read.
+                    val single = read()
+                    if (single < 0) return -1
+                    b[off] = single.toByte()
+                    return 1
+                }
+                if (count > 0) checkSize(count)
+                return count
+            }
             fun checkSize(count: Int) { compressed += count; require(compressed <= MAX_BYTES) { "订阅内容超过大小限制" } }
         }
         var index: String? = null

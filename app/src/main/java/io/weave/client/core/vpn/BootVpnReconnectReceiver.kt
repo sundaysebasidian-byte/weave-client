@@ -8,8 +8,11 @@ import android.net.NetworkCapabilities
 import android.net.VpnService
 import android.util.Log
 import io.weave.client.data.RuntimeSettingsStore
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -63,8 +66,11 @@ class BootVpnReconnectReceiver : BroadcastReceiver() {
                     ResumeTrigger.RECREATE -> store.hasResumableConnection() && ready()
                 }
                 if (!allowed || VpnService.prepare(app) != null) return false
+                currentCoroutineContext().ensureActive()
                 WeaveVpnService.resume(app, trigger)
                 return true
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (_: IllegalStateException) {
                 Log.i("ConnectionGuard", "System declined background start")
             } catch (_: SecurityException) {

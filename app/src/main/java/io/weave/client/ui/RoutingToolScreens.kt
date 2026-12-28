@@ -331,7 +331,7 @@ internal fun RuleSetEditorDialog(
                 else error?.let {
                     WeaveNotice(icon = Icons.Rounded.Warning, message = it, tone = WeaveStatusTone.CRITICAL)
                 }
-                OutlinedTextField(value = name, onValueChange = { name = it.take(60) }, label = { Text("名称") },
+                OutlinedTextField(value = name, onValueChange = { name = io.weave.client.routing.clipRuleSetName(it) }, label = { Text("名称") },
                     singleLine = true, modifier = Modifier.fillMaxWidth())
                 PrivateInput {
                     OutlinedTextField(

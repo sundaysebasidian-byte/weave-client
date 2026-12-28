@@ -6,7 +6,7 @@ import re
 import sys
 
 IDENTITY = re.compile(r"[A-Za-z0-9_.$]+#[A-Za-z0-9_$]+")
-EXPECTED_COUNT = 172
+EXPECTED_COUNT = 173
 
 
 def verify(roster_text: str, result_text: str) -> None:

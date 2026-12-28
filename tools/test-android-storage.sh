@@ -156,10 +156,14 @@ routing_classes+=,io.weave.client.core.engine.MihomoStartupConfigurationTest
 routing_classes+=,io.weave.client.core.vpn.TrustedLanIntegrationTest#trustedConfigBindsOnlySelectedAddressesAndKeepsSystemHttpOnLoopback
 routing_classes+=,io.weave.client.core.vpn.HotspotScopedGrantsTest#onlyEndpointSpecificGuestsMayUseThePersonalHotspot
 routing_classes+=,io.weave.client.ui.HotspotDeviceManagementUiTest#offlineDevicePageCanRevokeAnEarlierGatewayWithoutExposingCredentials
+routing_classes+=,io.weave.client.core.share.ShareGuideServerTest#thePageFollowsItsAccountAndTheReceiversLanguage
+routing_classes+=,io.weave.client.core.share.ShareGuideServerTest#aHotspotShareServesOnlyItsOwnGrantsAndStopsWithSharing
+routing_classes+=,io.weave.client.core.share.ShareGuideServerTest#acceptedPartialRequestsAreRetiredWhenSharingChangesOrStops
+routing_classes+=,io.weave.client.core.share.ShareGuideServerTest#silentClientsCannotBlockThePageForLong
 "${target[@]}" shell am instrument -w -r ${slow_timing[@]+"${slow_timing[@]}"} -e isolatedRoutingTest true -e class "$routing_classes" \
   "$component" > "$results/routing-instrumentation.txt" 2>&1
 # Includes the native startup matrix and the cancellable recovery control.
-expected_routing_tests=61
+expected_routing_tests=65
 grep -Fx "OK ($expected_routing_tests tests)" "$results/routing-instrumentation.txt" || {
   printf 'Expected %s passing routing tests; instrumentation summary:\n' "$expected_routing_tests" >&2
   grep -E '^OK \(|^Tests run:' "$results/routing-instrumentation.txt" >&2 || true

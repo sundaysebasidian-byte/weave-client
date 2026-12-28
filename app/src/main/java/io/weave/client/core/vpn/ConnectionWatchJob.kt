@@ -11,7 +11,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
 
 /**
  * The last resort when every process of the app is gone. After repeated losses Android itself may wait
@@ -20,20 +19,22 @@ import kotlinx.coroutines.launch
 class ConnectionWatchJob : JobService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    private val owner = WatchJobOwner(scope)
+
     override fun onStartJob(params: JobParameters): Boolean {
-        scope.launch {
-            try {
-                ConnectionGuard(applicationContext).resumeIfLost()
-            } finally {
-                jobFinished(params, false)
-            }
+        owner.start(params.jobId, { ConnectionGuard(applicationContext).resumeIfLost() }) {
+            jobFinished(params, false)
         }
         return true
     }
 
-    override fun onStopJob(params: JobParameters) = false
+    override fun onStopJob(params: JobParameters): Boolean {
+        owner.stop(params.jobId)
+        return false
+    }
 
     override fun onDestroy() {
+        owner.stopAll()
         scope.cancel()
         super.onDestroy()
     }

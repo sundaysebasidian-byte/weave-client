@@ -21,6 +21,8 @@ public final class LinkTimeline {
     private final ArrayList<Entry> entries = new ArrayList<>();
     public List<Entry> entries() { return java.util.Collections.unmodifiableList(new ArrayList<>(entries)); }
     public boolean prune(long nowMinute) {
+        // An invalid clock is not evidence that all retained observations are in the future.
+        if (nowMinute < 0) return false;
         // Entries are chronological. Most callbacks are inside the retention window.
         if (entries.isEmpty() || (entries.get(0).minute > nowMinute - WINDOW
                 && entries.get(entries.size() - 1).minute <= nowMinute)) return false;

@@ -87,6 +87,45 @@ class ShareGuideServerTest {
         assertThrows(ConnectException::class.java) { get(address, "/") }
     }
 
+    @Test fun acceptedPartialRequestsAreRetiredWhenSharingChangesOrStops() = withServer { _, server, address ->
+        fun currentPool(): java.util.concurrent.ThreadPoolExecutor = server.javaClass.getDeclaredField("workers")
+            .apply { isAccessible = true }.get(server) as java.util.concurrent.ThreadPoolExecutor
+        fun partial(): Socket {
+            val pool = currentPool()
+            val socket = Socket()
+            try {
+                socket.soTimeout = 1_000
+                socket.connect(InetSocketAddress(address, ShareGuide.PORT), 3_000)
+                socket.getOutputStream().write("GET / HTTP/1.1\r\nHost: $address:${ShareGuide.PORT}\r\n".toByteArray())
+                socket.getOutputStream().flush()
+                val deadline = SystemClock.elapsedRealtime() + 2_000
+                while (pool.activeCount == 0 && SystemClock.elapsedRealtime() < deadline) Thread.sleep(10)
+                assertTrue("request was accepted", pool.activeCount > 0)
+                return socket
+            } catch (failure: Throwable) {
+                socket.close()
+                throw failure
+            }
+        }
+        fun closed(socket: Socket) {
+            try {
+                assertEquals(-1, socket.getInputStream().read())
+            } catch (_: java.net.SocketTimeoutException) {
+                fail("accepted request remained connected after sharing was retired")
+            } catch (_: java.net.SocketException) {
+                // A reset also proves the accepted connection is closed.
+            }
+        }
+        server.update(GuideScope(listOf(address), false))
+        partial().use { old ->
+            val pool = currentPool()
+            server.update(GuideScope(listOf(address), true))
+            assertNotSame(pool, currentPool())
+            closed(old)
+            partial().use { next -> server.update(null); closed(next) }
+        }
+    }
+
     @Test fun silentClientsCannotBlockThePageForLong() = withServer { context, server, address ->
         val (user, password) = RuntimeSettingsStore(context).lanProxyCredentials()
         server.update(GuideScope(null, false))

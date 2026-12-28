@@ -44,6 +44,7 @@ object ExternalImportParser {
      */
     private val FOREIGN_SCHEMES = setOf("sub", "v2rayng", "v2raytun", "shadowrocket", "stash", "surge", "happ", "sn")
     internal val PASTED_SCHEMES = LINK_SCHEMES + FOREIGN_SCHEMES
+    private val PASTED_LINK_PREFIXES = PASTED_SCHEMES.map { "$it://" }
 
     fun fromLink(raw: String): ExternalImport? = parseLink(raw, 0)
 
@@ -128,7 +129,7 @@ object ExternalImportParser {
         for (raw in value.lineSequence()) {
             val line = raw.trimImportText()
             if (!line.startsWith("https://", ignoreCase = true) &&
-                PASTED_SCHEMES.none { line.startsWith("$it://", ignoreCase = true) }) continue
+                PASTED_LINK_PREFIXES.none { line.startsWith(it, ignoreCase = true) }) continue
             val remote = fromLink(line) ?: continue
             if (ClashSubscriptionDocument.hasNodeSectionLine(value)) break
             return remote

@@ -19,7 +19,62 @@ object ExitMonogram {
             offset += Character.charCount(point)
         }
         val lower = name.lowercase().replace('_', ' ').replace('-', ' ')
-        return regions.firstOrNull { (_, keys) -> keys.any { containsKeyword(lower, it) } }?.first
+        // Common early regions keep the original priority-first string searches.
+        for (priority in 0 until EARLY_REGIONS) {
+            val region = regions[priority]
+            if (region.second.any { containsKeyword(lower, it) }) return region.first
+        }
+        val lookup = keywordIndex
+        var best = regions.size
+        for (start in lower.indices) {
+            val first = lower[start]
+            val candidates = if (first.code < lookup.ascii.size) lookup.ascii[first.code]
+                else {
+                    val index = lookup.nonAsciiKeys.binarySearch(first)
+                    if (index >= 0) lookup.nonAscii[index] else null
+                }
+            if (candidates == null) continue
+            // Per-initial entries are in the original region order, not text occurrence order.
+            for (keyword in candidates) {
+                if (keyword.priority >= best) break
+                val word = keyword.word
+                if (word.length > lower.length - start) continue
+                val end = start + word.length
+                if (first.code < 128 && ((start > 0 && lower[start - 1] in 'a'..'z') ||
+                        (end < lower.length && lower[end] in 'a'..'z'))) continue
+                if (lower.regionMatches(start, word, 0, word.length)) {
+                    best = keyword.priority
+                    if (best == EARLY_REGIONS) return regions[best].first
+                    break
+                }
+            }
+        }
+        return regions.getOrNull(best)?.first
+    }
+
+    private const val EARLY_REGIONS = 3
+    private class Keyword(val priority: Int, val word: String)
+    private class KeywordIndex(
+        val ascii: Array<Array<Keyword>?>,
+        val nonAsciiKeys: CharArray,
+        val nonAscii: Array<Array<Keyword>>,
+    )
+
+    // A single small immutable alias index. No per-node cache, and flag/early-region lookups
+    // do not initialize it. A primitive sorted non-ASCII key array avoids per-character boxing.
+    private val keywordIndex by lazy {
+        val byInitial = linkedMapOf<Char, MutableList<Keyword>>()
+        for (priority in EARLY_REGIONS until regions.size) {
+            for (word in regions[priority].second) {
+                byInitial.getOrPut(word[0]) { ArrayList() }.add(Keyword(priority, word))
+            }
+        }
+        val ascii = arrayOfNulls<Array<Keyword>>(128)
+        val nonAsciiKeys = byInitial.keys.filter { it.code >= 128 }.sorted().toCharArray()
+        for ((first, entries) in byInitial) {
+            if (first.code < ascii.size) ascii[first.code] = entries.toTypedArray()
+        }
+        KeywordIndex(ascii, nonAsciiKeys, Array(nonAsciiKeys.size) { byInitial.getValue(nonAsciiKeys[it]).toTypedArray() })
     }
 
     private const val REGIONAL_A = 0x1F1E6

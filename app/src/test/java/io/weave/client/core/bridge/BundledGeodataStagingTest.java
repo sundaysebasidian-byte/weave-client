@@ -67,4 +67,34 @@ public class BundledGeodataStagingTest {
         assertFalse(Files.exists(pending));
         assertEquals("fixture verified data", Files.readString(active));
     }
+    @Test
+    public void refusesUnownedStageBeforeInvokingWriter() throws Exception {
+        Path pending = Files.writeString(folder.getRoot().toPath().resolve("stage"), "previous");
+        java.io.File denied = new java.io.File(pending.toString()) {
+            @Override public boolean delete() { return false; }
+        };
+        int[] writes = {0};
+        try {
+            BundledGeodataStaging.run(denied, () -> {
+                writes[0]++;
+                Files.writeString(pending, "unexpected");
+            });
+            fail("must reject unowned staging path");
+        } catch (IOException expected) { }
+        assertEquals(0, writes[0]);
+        assertEquals("previous", Files.readString(pending));
+    }
+
+    @Test
+    public void occupiedStageDirectoryCannotInvokeWriter() throws Exception {
+        Path pending = Files.createDirectory(folder.getRoot().toPath().resolve("occupied"));
+        Path child = Files.writeString(pending.resolve("child"), "keep");
+        int[] writes = {0};
+        try {
+            BundledGeodataStaging.run(pending.toFile(), () -> writes[0]++);
+            fail("must reject nonempty directory");
+        } catch (IOException expected) { }
+        assertEquals(0, writes[0]);
+        assertEquals("keep", Files.readString(child));
+    }
 }

@@ -15,7 +15,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  linux-build:
+  linux-verification:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -149,8 +149,117 @@ jobs:
       - name: Android lint
         timeout-minutes: 15
         run: ./gradlew lintDebug --no-daemon --no-configuration-cache
+
+  linux-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          # Legacy SDK "tools" is no longer available; the action installs cmdline-tools itself.
+          packages: platform-tools
+          cmdline-tools-version: '15859902'
+      - name: Install locked Android toolchain
+        run: sdkmanager "build-tools;36.0.0" "platforms;android-37.0" "ndk;29.0.14206865" "cmake;3.31.6"
+      - uses: gradle/actions/setup-gradle@v4
       - name: Debug build
         run: ./gradlew assembleDebug assembleDebugAndroidTest --no-daemon --no-configuration-cache
+      # Allow exact native debug regressions to overlap the separate release build.
+      # The final combined artifact below remains mandatory and its debug/test digests
+      # must agree with this early receipt before any native result is credited.
+      - name: Record early ARM64 debug acceptance inputs
+        if: ${{ github.event_name == 'pull_request' && startsWith(github.head_ref, 'ux/android-daily-') }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          debug=(app/build/outputs/apk/debug/*-arm64-v8a-debug.apk)
+          tests=(app/build/outputs/apk/androidTest/debug/*.apk)
+          test "${#debug[@]}" -eq 1
+          test "${#tests[@]}" -eq 1
+          {
+            printf 'commit=%s\n' "$(git rev-parse HEAD)"
+            printf 'tree=%s\n' "$(git rev-parse 'HEAD^{tree}')"
+            printf 'workflow_run=%s\nrun_attempt=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+            sha256sum "${debug[0]}" "${tests[0]}"
+          } > app/build/outputs/weave-early-debug-build.txt
+      - name: Preserve early ARM64 debug acceptance APKs
+        if: ${{ github.event_name == 'pull_request' && startsWith(github.head_ref, 'ux/android-daily-') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Weave-Android-ARM64-debug-acceptance
+          path: |
+            app/build/outputs/apk/debug/*-arm64-v8a-debug.apk
+            app/build/outputs/apk/androidTest/debug/*.apk
+            app/build/outputs/weave-early-debug-build.txt
+          if-no-files-found: error
+          retention-days: 1
+      # The picker build reuses the debug output paths. Keep the previously uploaded
+      # ordinary pair in a private runner-temp snapshot before building the picker.
+      - name: Snapshot exact ordinary ARM64 pair before picker
+        if: ${{ github.event_name == 'pull_request' && startsWith(github.head_ref, 'ux/android-daily-') }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          debug=(app/build/outputs/apk/debug/*-arm64-v8a-debug.apk)
+          tests=(app/build/outputs/apk/androidTest/debug/*.apk)
+          test "${#debug[@]}" -eq 1
+          test "${#tests[@]}" -eq 1
+          test "${debug[0]}" = app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
+          test "${tests[0]}" = app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          pair_dir=$(mktemp -d "$RUNNER_TEMP/weave-ordinary-pair.XXXXXX")
+          cp -- "${debug[0]}" "$pair_dir/ordinary-debug.apk"
+          cp -- "${tests[0]}" "$pair_dir/ordinary-test.apk"
+          cmp -- "${debug[0]}" "$pair_dir/ordinary-debug.apk"
+          cmp -- "${tests[0]}" "$pair_dir/ordinary-test.apk"
+          printf 'WEAVE_ORDINARY_PAIR_DIR=%s\n' "$pair_dir" >> "$GITHUB_ENV"
+      # Build the namespace-isolated picker pair on CI, never on the signing host.
+      - name: Build namespace-isolated ARM64 backup picker APKs
+        if: ${{ github.event_name == 'pull_request' && startsWith(github.head_ref, 'ux/android-daily-') }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew --no-daemon --no-configuration-cache -PweaveDeviceTest=true \
+            :app:assembleDebug :app:assembleDebugAndroidTest
+          aapt="$ANDROID_HOME/build-tools/36.0.0/aapt2"
+          debug=app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
+          test=app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          [[ $("$aapt" dump packagename "$debug") == io.weave.client.next.acceptance ]]
+          [[ $("$aapt" dump packagename "$test") == io.weave.client.next.acceptance.test ]]
+      - name: Preserve namespace-isolated ARM64 backup picker APKs
+        if: ${{ github.event_name == 'pull_request' && startsWith(github.head_ref, 'ux/android-daily-') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Weave-Android-ARM64-backup-picker
+          path: |
+            app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
+            app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          if-no-files-found: error
+          retention-days: 1
+      - name: Restore and verify exact ordinary ARM64 pair
+        if: ${{ github.event_name == 'pull_request' && startsWith(github.head_ref, 'ux/android-daily-') }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          pair_dir=${WEAVE_ORDINARY_PAIR_DIR:?missing ordinary snapshot}
+          case "$pair_dir" in "$RUNNER_TEMP"/weave-ordinary-pair.*) ;; *) exit 2;; esac
+          test -f "$pair_dir/ordinary-debug.apk" && test -f "$pair_dir/ordinary-test.apk"
+          cp -- "$pair_dir/ordinary-debug.apk" app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
+          cp -- "$pair_dir/ordinary-test.apk" app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          awk 'length($1)==64 && $1 !~ /[^0-9a-f]/ && $2 ~ /^app\/build\/outputs\/apk\// {print}' app/build/outputs/weave-early-debug-build.txt > "$pair_dir/ordinary-digests.txt"
+          test "$(wc -l < "$pair_dir/ordinary-digests.txt")" -eq 2
+          test "$(grep -Ec '^[0-9a-f]{64}  app/build/outputs/apk/debug/app-arm64-v8a-debug\.apk$' "$pair_dir/ordinary-digests.txt")" -eq 1
+          test "$(grep -Ec '^[0-9a-f]{64}  app/build/outputs/apk/androidTest/debug/app-debug-androidTest\.apk$' "$pair_dir/ordinary-digests.txt")" -eq 1
+          sha256sum -c "$pair_dir/ordinary-digests.txt"
+          aapt="$ANDROID_HOME/build-tools/36.0.0/aapt2"
+          [[ $("$aapt" dump packagename app/build/outputs/apk/debug/app-arm64-v8a-debug.apk) == io.weave.client.next ]]
+          [[ $("$aapt" dump packagename app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk) == io.weave.client.next.test ]]
       - name: Release build (ABI splits)
         run: ./gradlew assembleRelease --no-daemon --no-configuration-cache
       - name: Ensure no universal APK is published
@@ -175,6 +284,15 @@ jobs:
             sha256sum "${apks[0]}" "$mapping" LICENSE NOTICE core-lock.properties
           } > "$output"
 
+      - name: Verify ordinary pair unchanged by release build
+        if: ${{ github.event_name == 'pull_request' && startsWith(github.head_ref, 'ux/android-daily-') }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          pair_dir=${WEAVE_ORDINARY_PAIR_DIR:?missing ordinary snapshot}
+          case "$pair_dir" in "$RUNNER_TEMP"/weave-ordinary-pair.*) ;; *) exit 2;; esac
+          sha256sum -c "$pair_dir/ordinary-digests.txt"
+
       # The authorized ARM64 device and signing host use these exact bytes; no keys leave it.
       - name: Preserve unsigned ARM64 acceptance APKs
         if: ${{ github.event_name == 'pull_request' && startsWith(github.head_ref, 'ux/android-daily-') }}
@@ -190,29 +308,6 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-      # Build the namespace-isolated picker pair on CI, never on the signing host.
-      - name: Build namespace-isolated ARM64 backup picker APKs
-        if: ${{ github.event_name == 'pull_request' && startsWith(github.head_ref, 'ux/android-daily-') }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          ./gradlew --no-daemon --no-configuration-cache -PweaveDeviceTest=true \
-            :app:assembleDebug :app:assembleDebugAndroidTest
-          aapt="$ANDROID_HOME/build-tools/36.0.0/aapt2"
-          debug=app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
-          test=app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-          [[ $("$aapt" dump packagename "$debug") == io.weave.client.next.acceptance ]]
-          [[ $("$aapt" dump packagename "$test") == io.weave.client.next.acceptance.test ]]
-      - name: Preserve namespace-isolated ARM64 backup picker APKs
-        if: ${{ github.event_name == 'pull_request' && startsWith(github.head_ref, 'ux/android-daily-') }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: Weave-Android-ARM64-backup-picker
-          path: |
-            app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
-            app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-          if-no-files-found: error
-          retention-days: 1
 
   storage-on-disposable-emulator:
     # The daily branch uses a fresh Google APIs guest after default API 35 and 36
@@ -601,7 +696,7 @@ jobs:
           fi
           bash tools/test-android-storage.sh emulator-5580
           # Includes saved reload, restore, and focused subscription read regressions.
-          expected_storage_tests=172
+          expected_storage_tests=173
           if ! grep -Fx "OK ($expected_storage_tests tests)" "$WEAVE_TEST_RESULTS/instrumentation.txt"; then
             printf 'Expected %s passing storage tests; instrumentation summary:\n' "$expected_storage_tests" >&2
             grep -E '^OK \(|^Tests run:' "$WEAVE_TEST_RESULTS/instrumentation.txt" >&2 || true
@@ -650,16 +745,17 @@ jobs:
   test-and-build:
     name: test-and-build
     if: always()
-    needs: [linux-build, storage-on-disposable-emulator]
+    needs: [linux-verification, linux-build, storage-on-disposable-emulator]
     runs-on: ubuntu-latest
     permissions: {}
     timeout-minutes: 2
     steps:
-      - name: Require both Android checks
+      - name: Require all Android checks
         shell: bash
         env:
+          VERIFY_RESULT: ${{ needs.linux-verification.result }}
           LINUX_RESULT: ${{ needs.linux-build.result }}
           STORAGE_RESULT: ${{ needs.storage-on-disposable-emulator.result }}
         run: |
-          printf 'Linux build: %s\nDevice storage: %s\n' "$LINUX_RESULT" "$STORAGE_RESULT"
-          test "$LINUX_RESULT" = success && test "$STORAGE_RESULT" = success
+          printf 'Linux verification: %s\nLinux build: %s\nDevice storage: %s\n' "$VERIFY_RESULT" "$LINUX_RESULT" "$STORAGE_RESULT"
+          test "$VERIFY_RESULT" = success && test "$LINUX_RESULT" = success && test "$STORAGE_RESULT" = success
