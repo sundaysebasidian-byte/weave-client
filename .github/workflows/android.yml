@@ -40,7 +40,14 @@ jobs:
           python3 tools/test-android-test-code.py
           python3 tools/test-android-storage-roster.py
           python3 tools/check-android-compose-locales.py --release
-          ./gradlew testDebugUnitTest --no-daemon --no-configuration-cache
+          if [[ "$GITHUB_EVENT_NAME" == pull_request && "$GITHUB_HEAD_REF" == ux/android-daily-2026-12-27-b197 ]]; then
+            python3 tools/b197-standard-host/report.py prepare --root . --out "$RUNNER_TEMP/b197-standard-host"
+            # Rerun the actual unit-test task only, not its compilation dependencies.
+            set -o pipefail
+            ./gradlew :app:testDebugUnitTest --rerun --no-daemon --no-configuration-cache --console=plain | tee "$RUNNER_TEMP/b197-standard-unit.log"
+          else
+            ./gradlew testDebugUnitTest --no-daemon --no-configuration-cache
+          fi
       - name: Report Build 196 paired host-JVM benchmark measurements
         if: ${{ github.event_name == 'pull_request' && github.head_ref == 'ux/android-daily-2026-12-26-b196' }}
         run: python3 tools/read-android-b196-benchmarks.py app/build/test-results/testDebugUnitTest
@@ -52,15 +59,18 @@ jobs:
           path: app/build/test-results/testDebugUnitTest/TEST-*Android196*BenchmarkTest.xml
           if-no-files-found: warn
           retention-days: 1
+      - name: Capture exact Build 197 ordinary host XML
+        if: ${{ always() && github.event_name == 'pull_request' && github.head_ref == 'ux/android-daily-2026-12-27-b197' }}
+        run: python3 tools/b197-standard-host/report.py capture --root . --out "$RUNNER_TEMP/b197-standard-host" --log "$RUNNER_TEMP/b197-standard-unit.log"
       - name: Report Build 197 paired host-JVM benchmark measurements
         if: ${{ github.event_name == 'pull_request' && github.head_ref == 'ux/android-daily-2026-12-27-b197' }}
-        run: python3 tools/read-android-b197-benchmarks.py --host app/build/test-results/testDebugUnitTest
-      - name: Preserve Build 197 raw benchmark XML
+        run: python3 tools/b197-standard-host/report.py report --root . --out "$RUNNER_TEMP/b197-standard-host"
+      - name: Preserve exact Build 197 ordinary host XML and receipt
         if: ${{ always() && github.event_name == 'pull_request' && github.head_ref == 'ux/android-daily-2026-12-27-b197' }}
         uses: actions/upload-artifact@v4
         with:
           name: Weave-Android-B197-benchmark-results
-          path: app/build/test-results/testDebugUnitTest/TEST-*Android197*BenchmarkTest.xml
+          path: ${{ runner.temp }}/b197-standard-host
           if-no-files-found: warn
           retention-days: 1
       # The pinned core's own parser judges the nodes that the unit tests converted.
