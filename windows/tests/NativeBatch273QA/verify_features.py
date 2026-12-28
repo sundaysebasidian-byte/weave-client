@@ -1,0 +1,372 @@
+"""Strict raw verification for the ten new disabled synthetic GUI cases.
+No shipping source, native execution, external network or release claim."""
+from collections import Counter
+
+SPECS={
+ 'failed-retry':('en','wide','Dark', [('first-failure','refresh'),('hidden-retry','refresh'),('stale-offer','none'),('new-failure','refresh'),('recover','refresh')]),
+ 'history-owner':('zh','compact','Dark',[('probe-good','node-probe'),('switch-bad','none'),('probe-bad','node-probe'),('held-supersede','node-probe'),('obsolete-blocked','node-probe'),('reconnect-probe','node-probe'),('delete-bad','delete')]),
+ 'connection-draft':('en','wide','Dark',[('dirty-domain','reconnect'),('missing-chain','reconnect'),('save-fault','reconnect'),('unconfirmed-stop','reconnect'),('late-draft','reconnect'),('valid','connect')]),
+ 'batch-delete':('en','wide','Dark',[('referenced','delete'),('review-cancel','delete'),('stale-review','delete'),('locked-vault','delete'),('acknowledged-observer','delete')]),
+ 'batch-delete-reopen':('zh','compact','Dark',[('fresh-reopen','none')]),
+ 'receive-owner':('en','wide','Dark',[('held-old','receive'),('preview-new','receive'),('discard','discard-receive'),('preview-final','receive'),('confirm-final','confirm-receive')]),
+ 'receive-owner-reopen':('zh','compact','Dark',[('fresh-reopen','none')]),
+ 'import-ingress':('en','wide','Dark',[('form-anonymous','import-form'),('paste-distinct','import-paste'),('paste-repeat','import-paste'),('named-first','import-form'),('named-update','import-form'),('invitation','import-paste'),('editable-paste','none')]),
+ 'import-ingress-reopen':('zh','compact','Dark',[('fresh-reopen','none')]),
+ 'navigation-visits':('zh','compact','Dark',[('seed-routes','none'),('seed-settings','none'),('rapid-switch','none'),('return-routes','none'),('return-settings','none'),('return-library','none')]),
+}
+CONCURRENT={'held-supersede','late-draft','held-old','stale-review','rapid-switch'}
+HELD={'held-supersede':'probe','late-draft':'stop','held-old':'receive'}
+DELETE={'referenced','review-cancel','stale-review','locked-vault','acknowledged-observer','delete-bad'}
+REOPEN={m for m in SPECS if m.endswith('-reopen')}
+BASE={'QA Good','QA Bad','QA Local'}
+HEX=set('0123456789abcdef')
+
+def sigs(mode):
+ e={'viewport-ready.ack':b'viewport-ready'}
+ for i,(s,_) in enumerate(SPECS[mode][3],1):
+  sig=f'feature-{i}-{s}'
+  for suffix,payload in [('request',sig),('done',sig+'-done'),('ack',sig+'-captured')]+([('inject',sig+'-inject')]if s in CONCURRENT else []):
+   e[sig+'.'+suffix]=payload.encode('ascii')
+ return e
+
+def roster(mode):
+ common={'app-process-final.json','app-ready.json','case-body-exit.txt','case-exit.txt','ipc-signals.json','parent-case-proof.json','post-close-durable-hashes.json','ready.png','ready.uia.json','typed-refresh-native-trace.jsonl','viewport-initial.json','app-feature-complete.json','feature-checks.json'}
+ if mode in REOPEN: common.add('reopen-parent-proof.json')
+ for i,(stage,_) in enumerate(SPECS[mode][3],1):
+  sig=f'feature-{i}-{stage}'
+  common|={f'app-{sig}.json',f'app-{sig}-armed.json',sig+'.png',sig+'.uia.json'}
+  if stage in CONCURRENT:common.add(f'app-{sig}-injected.json')
+  if stage in HELD:common.add(f'app-feature-held-{HELD[stage]}.json')
+  if stage in DELETE:common|={sig+'-review.png',sig+'-review.uia.json'}
+  if mode=='receive-owner' and stage in ('preview-new','preview-final') or mode=='failed-retry' and stage in ('first-failure','hidden-retry','new-failure'):common|={sig+'-result.png',sig+'-result.uia.json'}
+ # No credentials or private invitation files; private case red screenshots are also forbidden.
+ allowed=common-{'parent-case-proof.json','reopen-parent-proof.json'}|{'app-case-failed.json'}
+ if mode not in ('receive-owner','import-ingress'):allowed|={'red-case.png','red-case.uia.json','red-startup.png','red-startup.uia.json','typed-viewport-diagnostic.json'}
+ if mode=='import-ingress':
+  reviewed={'app-feature-named-review.json','reviewed-legacy-named-update-top.png','reviewed-legacy-named-update-top.uia.json','reviewed-legacy-named-update-bottom.png','reviewed-legacy-named-update-bottom.uia.json'};common|=reviewed;allowed|=reviewed
+ if mode=='failed-retry':
+  ops={f'app-operation-{i}.json' for i in range(1,5)}
+  common|=ops;allowed|=ops|{f'app-operation-failed-{i}.json' for i in range(1,5)}
+ return sorted(common),sorted(allowed)
+
+def hash64(s):return type(s)is str and len(s)==64 and set(s)<=HEX
+
+def rows(p,area,agg):
+ x=p[area]['records' if area=='durable' else 'rows']
+ agg.must(type(x)is list and 1<=len(x)<=6 and len({r['Id'] for r in x})==len(x),'exact finite distinct profile records')
+ for r in x:
+  agg.must(type(r['Id'])is str and len(r['Id'])>0 and type(r['Name'])is str and len(r['Name'])>0 and hash64(r['providerSha256']) and hash64(r['payloadSha256']) and
+    type(r['nodes'])is list and 1<=len(r['nodes'])<=2 and len({n['Id']for n in r['nodes']})==len(r['nodes'])and
+    all(type(n['Id'])is str and n['Id'] and type(n['Name'])is str and n['Name'] for n in r['nodes']),'actual synthetic profile/node identity')
+ return {r['Id']:r for r in x}
+
+def by_name(p,name,agg):
+ found=[r for r in rows(p,'durable',agg).values()if r['Name']==name]
+ agg.must(len(found)==1,'exact unique named fixture '+name)
+ return found[0]
+
+def by_raw(p,name,agg):
+ found=[r for r in rows(p,'durable',agg).values()if len(r['nodes'])==1 and r['nodes'][0]['Name']==name]
+ agg.must(len(found)==1,'exact unique payload node fixture '+name)
+ return found[0]
+
+def rowset(p,agg):return {r['Name']for r in rows(p,'durable',agg).values()}
+def same(a,b,agg,fields=('subscriptions.bin','app-routes.bin','preferences.bin')):
+ ha=agg.hashmap(a);hb=agg.hashmap(b)
+ for name in fields:agg.eq(ha[name],hb[name],'actual no write '+name)
+
+def trueint(x,n,agg,label):agg.must(agg.int_is(x) and x==n,label)
+def boolval(x,w,agg,label):agg.must((agg.yes(x)if w else agg.no(x)),label)
+def exact_counts(p,n,agg):
+ for k,v in n.items():trueint(p[k],v,agg,'actual '+k)
+def state(p,mode,loc,layout,theme,agg,allow_hold=False):
+ v=p['view'];agg.must(v['locale']==loc and v['layout']==layout and v['theme']==theme and all(agg.finite_coord(v[k])for k in ('clientWidthDip','clientHeightDip','compactThresholdDip')) and
+  v['clientWidthDip']>0 and v['clientHeightDip']>0 and v['compactThresholdDip']==720 and (v['clientWidthDip']<720)==(layout=='compact'),'exact real locale/layout/theme')
+ for k in ('forbidden','traceFailures'):trueint(v[k],0,agg,'no forbidden/trace failure')
+ agg.hashmap(p);d=rows(p,'durable',agg);r=rows(p,'view',agg)
+ if not allow_hold:
+  boolval(v['usable'],True,agg,'library usable');boolval(v['requiresReopen'],False,agg,'library not blocked')
+  agg.eq({k:agg.identity(x)for k,x in d.items()},{k:agg.identity(x)for k,x in r.items()},'actual published and durable identities')
+ good=by_name(p,'QA Good',agg)
+ agg.eq(p['durable']['routes'],[{'ProcessName':'fixture.exe','DisplayName':'Fixture','Kind':1,'SubscriptionId':good['Id'],'NodeId':good['nodes'][0]['Id']}],'unchanged actual fixed process rule')
+ return v
+
+def safe_peer(p,pid,agg,id=None):
+ agg.must(agg.int_is(p['pid']) and p['pid']==pid and type(p['runtimeId'])is str and p['runtimeId'] and agg.no(p['offscreen']) and type(p['type'])is str,'owned visible actual peer')
+ if id:agg.eq(p['id'],id,'exact actual UIA id')
+
+def shot(root,sig,pid,agg,expected=None):
+ p=agg.read(root,sig+'.uia.json');agg.eq(p['label'],sig,'shot identity')
+ agg.typed_shot_frame(root,pid,p)
+ agg.png(root,sig+'.png',p['sha256'],p['width'],p['height'])
+ if expected is not None:agg.must(expected in p['peers'],'exact captured anchor')
+ return p
+
+def history(p,name,node,agg):
+ r=by_name(p,name,agg);nodes=[x for x in r['nodes']if x['Name']==node];agg.must(len(nodes)==1,'exact history fixture node')
+ h=[x for x in p['view']['history']if x['id']==r['Id']];agg.must(len(h)==1,'exact profile history owner')
+ a=[x for x in h[0]['nodes'] if x['id']==nodes[0]['Id']];agg.must(len(a)==1,'exact history node ID')
+ return a[0]
+
+def events(tr,stage,kind):return [e for e in tr if e['kind']==kind and type(e.get('value'))is dict and e['value'].get('stage')==stage]
+def event(tr,stage,kind,agg):
+ e=events(tr,stage,'feature-'+kind)
+ agg.must(len(e)==1,'exact feature event '+stage+'/'+kind)
+ return e[0]
+def validate_actions(tr,mode,stage,action,a,b,agg):
+ armed=event(tr,stage,'arm',agg)
+ agg.must(armed['value']=={'stage':stage,'action':action} and armed['tick']<=a['tick']<=b['tick'],'actual arm and completion chronology')
+ c=b['counts'];agg.must(set(c)=={'started','ended','runs'},'exact actual action count fields')
+ n=0 if action=='none' else 1
+ exact_counts(c,{'started':n,'ended':n},agg)
+ if not n:
+  agg.must(not events(tr,stage,'feature-action-begin') and not events(tr,stage,'feature-action-end') and not events(tr,stage,'feature-run-gate'),'no invented user busy action')
+  trueint(c['runs'],0,agg,'no actual busy run')
+ else:
+  start=event(tr,stage,'action-begin',agg);end=event(tr,stage,'action-end',agg)
+  agg.must(a['tick']<=start['tick']<=end['tick']<=b['tick'] and start['value']==end['value']=={'stage':stage,'action':action},'exact actual handler action')
+  runs=0 if stage in ('review-cancel','obsolete-blocked','discard') else 1
+  trueint(c['runs'],runs,agg,'actual busy owner count')
+  gate=events(tr,stage,'feature-run-gate')
+  agg.must(len(gate)==runs and all(start['tick']<=e['tick']<=end['tick']and e['value']==start['value']for e in gate),'actual gated operation')
+
+def verify_semantics(mode,stage,a,b,prior,ready,tr,agg):
+ v=b['view'];before=a['view'];d=rows(b,'durable',agg);r0=rows(ready,'durable',agg)
+ if mode=='failed-retry':
+  expected={'first-failure':(1,1),'hidden-retry':(2,1),'stale-offer':(2,0),'new-failure':(3,1),'recover':(4,0)}
+  requests,retry=expected[stage];trueint(v['requests'],requests,agg,'exact cumulative closed failed-only requests')
+  trueint(v['retryCount'],retry,agg,'actual failed offer size')
+  boolval(v['retryVisible'],bool(retry),agg,'actual failed-only visibility')
+  boolval(v['retryEnabled'],bool(retry),agg,'actual failed-only action enabled')
+  if retry:agg.eq(v['retryText'],'Retry only 1 failed subscriptions','exact failed-only button label')
+  if stage=='hidden-retry':
+   agg.must(by_name(b,'QA Bad',agg)['Id'] not in v['visibleRows'] and by_name(b,'QA Good',agg)['Id'] in v['visibleRows'],'actual hidden failure not dropped')
+  if stage=='stale-offer':trueint(before['retryCount'],0,agg,'old retry retired on exact refreshed identity')
+  if stage!='recover':same(ready,b,agg,('subscriptions.bin','app-routes.bin'))
+  else:agg.eq(agg.identity(by_name(b,'QA Bad',agg)),agg.identity(by_name(ready,'QA Bad',agg)),'actual recovered same provider')
+ elif mode=='history-owner':
+  names={x['Name']for x in d.values()}
+  agg.eq(names,BASE-({'QA Bad'}if stage=='delete-bad' else set()),'actual retained profile roster')
+  good=history(b,'QA Good','fixed-main',agg)
+  boolval(good['tested'],True,agg,'Good actual history remains tested');trueint(good['last'],33,agg,'Good actual retained result')
+  if stage!='delete-bad':
+   bad=history(b,'QA Bad','fixed-main',agg)
+   agg.eq(good['id'],bad['id'],'actual colliding node IDs')
+   if stage in ('probe-bad','held-supersede','obsolete-blocked','reconnect-probe'):
+    if stage in ('held-supersede','obsolete-blocked'):boolval(bad['tested'],False,agg,'new reference cannot inherit history');agg.eq(bad['last'],None,'no invented obsolete result')
+    else:boolval(bad['tested'],True,agg,'Bad actual result');trueint(bad['last'],77,agg,'Bad actual distinct history')
+   else:boolval(bad['tested'],False,agg,'other subscription remains untested')
+  want={'probe-good':6,'switch-bad':0,'probe-bad':3,'held-supersede':1,'obsolete-blocked':0,'reconnect-probe':3,'delete-bad':0}[stage]
+  trueint(v['transport']['probes'],want,agg,'exact actual probe call count')
+  if stage!='delete-bad':same(a,b,agg,('subscriptions.bin','app-routes.bin'))
+  else:agg.must(set(d)==set(r0)-{by_name(ready,'QA Bad',agg)['Id']},'deleted exact Bad only')
+ elif mode=='connection-draft':
+  expected={'dirty-domain':(0,0,True),'missing-chain':(0,0,True),'save-fault':(0,0,True),'unconfirmed-stop':(1,0,True),'late-draft':(1,0,False),'valid':(0,1,True)}
+  stop,connect,connected=expected[stage];exact_counts(v['transport'],{'stops':stop,'connects':connect,'probes':0},agg)
+  boolval(v['connected'],connected,agg,'actual local endpoint state')
+  trueint(v['port'],0,agg,'no real core port')
+  boolval(v['sameInitialEndpoint'],stage not in ('late-draft','valid'),agg,'same actual previous synthetic endpoint unless completed stop')
+  if stage in ('dirty-domain','missing-chain','save-fault'):same(a,b,agg)
+  same(ready,b,agg,('subscriptions.bin','app-routes.bin'))
+  if stage=='valid':agg.eq(b['durable']['preferences']['customDns'],'https://dns.example.invalid/dns-query','valid saved exact DNS')
+ elif mode=='batch-delete':
+  if stage!='acknowledged-observer':
+   same(a,b,agg);agg.eq(set(d),set(r0),'no partial deletion')
+   boolval(v['requiresReopen'],False,agg,'failed or canceled delete does not enter hold')
+   agg.must(not events(tr,stage,'feature-delete-durable-ack'),'no acknowledged durable deletion on red/cancel/stale')
+  else:
+   agg.eq({x['Name']for x in d.values()},{'QA Good'},'exact atomic two-profile removal')
+   boolval(v['requiresReopen'],True,agg,'post-ack observer failure blocks further writes')
+   boolval(v['usable'],False,agg,'actual old view not usable')
+   agg.must(agg.hashmap(a)['subscriptions.bin']!=agg.hashmap(b)['subscriptions.bin'],'actual one durable batch write')
+   ack=event(tr,stage,'delete-durable-ack',agg);obs=event(tr,stage,'delete-observer-injected',agg)
+   agg.must(ack['tick']<=obs['tick'] and {x['Name']for x in ack['value']['detail']['subjects']}=={'QA Bad','QA Local'},'exact acknowledged subjects before observer fault')
+   same(a,b,agg,('app-routes.bin','preferences.bin'))
+ elif mode=='receive-owner':
+  expected={'held-old':(0,False,False),'preview-new':(1,True,True),'discard':(0,False,False),'preview-final':(1,True,True),'confirm-final':(0,False,False)}
+  count,owned,confirm=expected[stage]
+  trueint(v['receivePreviewCount'],count,agg,'actual receive preview count')
+  boolval(v['receivePreviewOwned'],owned,agg,'actual preview reference owner')
+  boolval(v['receiveConfirm'],confirm,agg,'actual preview confirmation enablement')
+  trueint(v['receiveSelected'],count,agg,'actual selected receive preview')
+  boolval(v['receiveBusy'],False,agg,'actual old caller completed')
+  if stage=='held-old':
+   boolval(v['receiveInputCorrectNew'],True,agg,'new invitation survives late old result')
+   agg.must(v['receiveLinkLength']>0 and v['receiveCodeLength']==6 and hash64(v['receiveLinkSha256']),'sanitized current invite values')
+   event(tr,stage,'receive-old-caller-cancel',agg)
+  elif stage in ('preview-new','preview-final'):trueint(v['receiveLinkLength'],0,agg,'actual receive secret cleared');trueint(v['receiveCodeLength'],0,agg,'actual code cleared')
+  if stage!='confirm-final':same(ready,b,agg);agg.eq(set(d),set(r0),'receive unconfirmed leaves vault unchanged')
+  else:
+   agg.eq({x['Name']for x in d.values()},BASE|{'QA Received'},'exact selected received provider')
+   agg.eq(by_name(b,'QA Received',agg)['nodes'][0]['Name'],'received-node','actual received node')
+   same(ready,b,agg,('app-routes.bin','preferences.bin'))
+ elif mode=='import-ingress':
+  desired={'form-anonymous':4,'paste-distinct':5,'paste-repeat':5,'named-first':6,'named-update':6,'invitation':6,'editable-paste':6}
+  agg.must(len(d)==desired[stage] and set(r0)<=set(d),'actual additive imports retain every original provider')
+  for k,v0 in r0.items():agg.eq(agg.durable_identity(d[k]),agg.durable_identity(v0),'import must not replace prior records')
+  anonA=by_raw(b,'anon-a',agg)
+  if stage!='form-anonymous':anonB=by_raw(b,'anon-b',agg);agg.must(anonA['Id']!=anonB['Id'],'actual distinct anonymous payload identities')
+  if stage in ('named-first','named-update','invitation','editable-paste'):
+   named=by_name(b,'QA Named',agg);agg.eq(named['nodes'][0]['Name'],'named-node','explicit upsert retained named identity')
+  if stage=='named-update':
+   old=by_name(a,'QA Named',agg);agg.eq(old['Id'],named['Id'],'explicit named import same identity')
+   agg.must(old['payloadSha256']!=named['payloadSha256'],'actual named payload changed')
+  if stage in ('paste-repeat','invitation','editable-paste'):same(a,b,agg);agg.eq(v['selected'],a['view']['selected'],'no unrelated exit selection')
+  if stage=='invitation':agg.must(v['page']=='5' and v['receiveLinkLength']>0 and v['receiveCodeLength']==0 and v['receivePreviewCount']==0 and v['requests']==0,'invitation only opens actual receive input')
+  if stage=='editable-paste':boolval(v['focusEditable'],True,agg,'actual ordinary focused paste')
+ elif mode=='navigation-visits':
+  expected={'seed-routes':'2','seed-settings':'3','rapid-switch':'2','return-routes':'2','return-settings':'3','return-library':'1'}
+  agg.eq(v['page'],expected[stage],'actual page visit')
+  same(a,b,agg)
+  if stage in ('seed-routes','seed-settings'):
+   agg.must(v['scrollable']>0 and v['vertical']>0 and abs(v['vertical']/v['scrollable']*100-(60 if stage=='seed-routes' else 40))<=1,'actual nontrivial native scroll')
+  if stage=='rapid-switch':
+   held=events(tr,stage,'feature-nav-dispatch-held')
+   agg.eq([e['value']['detail']['count']for e in held],[1,2,3],'actual three held native callbacks')
+   release=event(tr,stage,'nav-dispatch-release',agg);trueint(release['value']['detail']['count'],3,agg,'actual three release callbacks')
+   changes=events(tr,stage,'feature-nav-change-view')
+   agg.must(len(changes)==1 and changes[0]['value']['detail']['page']=='2','only current visit restores native viewport')
+ elif mode in REOPEN:
+  same(ready,b,agg);agg.eq(set(rows(ready,'durable',agg)),set(d),'fresh actual decoded predecessor')
+  if mode=='batch-delete-reopen':agg.eq(rowset(b,agg),{'QA Good'},'fresh exact post-ack atomic deletion')
+  elif mode=='receive-owner-reopen':agg.eq(rowset(b,agg),BASE|{'QA Received'},'fresh exactly received profile only')
+  else:agg.must(len(d)==6 and by_raw(b,'anon-a',agg)['Id']!=by_raw(b,'anon-b',agg)['Id'] and by_name(b,'QA Named',agg)['nodes'][0]['Name']=='named-node','fresh exact add-only anonymous and named library')
+
+def check(root,case,pid,mode,loc,layout,theme,agg):
+ ready=agg.read(root,'app-ready.json');v=state(ready,mode,loc,layout,theme,agg)
+ agg.eq(ready['mode'],mode,'actual mode ready')
+ initial=agg.viewport(root,pid)
+ agg.typed_ready_peer(root,pid)
+ if mode not in REOPEN:
+  agg.eq(rowset(ready,agg),BASE,'fresh three synthetic fixture profiles')
+  if mode=='history-owner':
+   a=by_name(ready,'QA Good',agg);b=by_name(ready,'QA Bad',agg);agg.must(a['Id']!=b['Id'] and a['nodes'][0]['Id']==b['nodes'][0]['Id'],'deliberately shared node identity but distinct profile identity')
+  else:agg.pref_semantics(ready)
+ else:
+  source='typed-'+mode[:-7]+'-en-wide';source_root=root.parent/source
+  proof=agg.read(root,'reopen-parent-proof.json')
+  agg.must(proof['sourceCase']==source and proof['targetCase']==case and proof['sourceMode']==mode[:-7] and agg.yes(proof['normalDrainVerified']),'actual verified predecessor identity')
+  for k,n in [('postCloseSHA256','post-close-durable-hashes.json'),('appFinalSHA256','app-process-final.json')]:
+   agg.eq(proof[k],agg.digest(agg.safe_file(source_root,n)),'actual exact predecessor proof bytes')
+  agg.eq(proof['driverSHA256'],agg.digest(agg.safe_file(root.parent,source+'-driver.owned-process.json')),'actual predecessor driver drain bytes')
+  final_signal=f'feature-{len(SPECS[mode[:-7]][3])}-{SPECS[mode[:-7]][3][-1][0]}'
+  origin=agg.read(source_root,'app-'+final_signal+'.json')
+  closed=agg.read(source_root,'post-close-durable-hashes.json')
+  agg.eq(agg.hashmap(ready),closed['hashes'],'fresh exact three encrypted prior pins')
+  agg.eq({k:agg.durable_identity(r)for k,r in rows(ready,'durable',agg).items()},{k:agg.durable_identity(r)for k,r in rows(origin,'durable',agg).items()},'actual reopened all predecessor profile contents')
+  agg.eq(ready['durable']['preferences'],origin['durable']['preferences'],'actual reopened prior decoded preferences')
+  agg.eq(ready['durable']['routes'],origin['durable']['routes'],'actual reopened prior decoded rules')
+ tr=agg.trace(root,'typed-refresh-native-trace.jsonl')
+ agg.must(type(tr)is list and tr and all(type(e)is dict and set(e)=={'kind','tick','operation','value'}and agg.int_is(e['operation'])and agg.int_is(e['tick'])for e in tr),'exact actual feature trace schema')
+ lifecycle={'fresh-synthetic-seed','initial-system-proxy-recover-skipped','runtime-recovery-skipped','disconnect-system-proxy-recover-skipped','closed-http-handler','ambient-network-check-suppressed'}
+ actionKinds={'feature-arm','feature-action-begin','feature-action-end','feature-run-gate','feature-delete-reviewed','feature-delete-decision','feature-delete-ui-result','feature-delete-durable-ack','feature-delete-observer-injected','feature-probe-entered','feature-probe-returned','feature-synthetic-endpoint','feature-node-session-ready','feature-model-connect-entry','feature-model-stop-entry','feature-model-stop-released','feature-connect-validated','feature-receive-listener-created','feature-receive-fetch-entered','feature-receive-decrypted','feature-receive-old-caller-cancel','feature-receive-listeners-drained','feature-clipboard-armed','feature-nav-visit','feature-nav-view-changed','feature-nav-change-view','feature-nav-dispatch-held','feature-nav-dispatch-release'}
+ # Old closed refresh events must also remain actual typed refresh evidence.
+ refreshKinds={'refresh-begin','request-start','request-returned','review-phase','real-vault-replacement-acknowledged','actual-row-report-retired','actual-row-report','actual-review-decision'}
+ # The retry operation uses the actual existing named trace kinds; all other modes remain transport-free except exact owned loopback/probe hooks above.
+ for e in tr:
+  agg.must(e['kind'] in lifecycle|actionKinds|(refreshKinds if mode=='failed-retry' else {'review-phase','actual-review-decision','real-vault-replacement-acknowledged','feature-actual-named-review'} if mode=='import-ingress' else set())|({'actual-reference-superseded-by-fresh-vault-reread'} if mode in ('failed-retry','history-owner','batch-delete') else set()),'unknown feature trace event '+e['kind'])
+ agg.must(not any(e['kind']=='forbidden-real-call' for e in tr),'no real ambient transport')
+ for k in ('initial-system-proxy-recover-skipped','runtime-recovery-skipped','closed-http-handler'):
+  agg.must(sum(e['kind']==k for e in tr)==1,'actual lifecycle '+k)
+ if mode not in REOPEN:agg.must(sum(e['kind']=='fresh-synthetic-seed'for e in tr)==1,'fresh actual synthetic seed')
+ else:agg.must(not any(e['kind']=='fresh-synthetic-seed'for e in tr),'no reseeding reopened profile')
+ check=agg.read(root,'feature-checks.json');agg.eq(check['mode'],mode,'driver mode')
+ stages=SPECS[mode][3];ledger=check['rows'];agg.must(type(ledger)is list and len(ledger)==len(stages),'all actual driver stage entries')
+ prior=ready;stage_proofs={}
+ for i,((stage,action),row) in enumerate(zip(stages,ledger),1):
+  sig=f'feature-{i}-{stage}'
+  agg.must(row['stage']==stage and row['signal']==sig and agg.int_is(row['ordinal']) and row['ordinal']==i and type(row['action'])is dict and row['action'],'actual driver action evidence')
+  a=agg.read(root,'app-'+sig+'-armed.json');b=agg.read(root,'app-'+sig+'.json')
+  for p in (a,b):
+   agg.must(p['stage']==stage and p['action']==action and agg.int_is(p['ordinal']) and p['ordinal']==i and agg.int_is(p['tick']) and p['tick']>0,'exact app stage/ordinal/real tick')
+   state(p,mode,loc,layout,theme,agg,stage=='acknowledged-observer' and p is b)
+  agg.must(a['tick']<=b['tick'],'actual action timeline')
+  boolval(b['view']['busy'],False,agg,'actual no unfinished busy owner')
+  validate_actions(tr,mode,stage,action,a,b,agg)
+  verify_semantics(mode,stage,a,b,prior,ready,tr,agg)
+  if mode=="import-ingress" and stage=="named-update":
+   from verify_extended_native import check_review_capture
+   c=check_review_capture(root,row["action"]["review"],"legacy-named-update",pid,by_name(a,"QA Named",agg),by_name(b,"QA Named",agg),agg)
+   phase=[(i,e)for i,e in enumerate(tr)if e["kind"]=="review-phase"]
+   actual=[(i,e)for i,e in enumerate(tr)if e["kind"]=="feature-actual-named-review"]
+   decision=[(i,e)for i,e in enumerate(tr)if e["kind"]=="actual-review-decision"]
+   ack=[(i,e)for i,e in enumerate(tr)if e["kind"]=="real-vault-replacement-acknowledged"]
+   agg.must(all(len(x)==1 for x in (phase,actual,decision,ack))and phase[0][0]<actual[0][0]<decision[0][0]<ack[0][0] and phase[0][1]["value"]=={"name":"QA Named","before":1,"after":1}and agg.held_json_equal(actual[0][1]["value"],c)and decision[0][1]["value"]=={"name":"QA Named","confirmed":True}and ack[0][1]["value"]=={"Id":by_name(b,"QA Named",agg)["Id"],"Name":"QA Named"},"actual exact mandatory named replacement review, choice and durable acknowledgement")
+  safe_peer(row['anchor'],pid,agg)
+  shot(root,sig,pid,agg,row['anchor'])
+  expected_result='FeatureReceivePreview' if mode=='receive-owner' and stage in ('preview-new','preview-final') else 'FeatureRetry' if mode=='failed-retry' and stage in ('first-failure','hidden-retry','new-failure')else None
+  if expected_result:
+   rp=row['resultPeer'];safe_peer(rp,pid,agg,expected_result);rs=shot(root,sig+'-result',pid,agg,rp);agg.held_viewport_proof(rp,pid,True,initial);agg.held_screenshot_proof(rs,rp,pid,True,initial)
+  else:agg.eq(row['resultPeer'],None,'no invented result screenshot')
+  if stage in CONCURRENT:
+   inject=agg.read(root,'app-'+sig+'-injected.json')
+   agg.must(inject['stage']==stage and agg.int_is(inject['tick'])and a['tick']<=inject['tick']<=b['tick'],'actual bounded concurrent injected action')
+  if stage in HELD:
+   held=agg.read(root,'app-feature-held-'+HELD[stage]+'.json')
+   agg.must(held['stage']==stage and agg.int_is(held['tick']) and a['tick']<=held['tick']<=inject['tick'],'actual real interleaving entered before release')
+  if stage in DELETE:
+   ac=row['action'];agg.must(type(ac['selected'])is list and len(ac['selected'])==(1 if stage=='delete-bad' else 2) and len({p['runtimeId']for p in ac['selected']})==len(ac['selected']),'exact distinct visible selected delete subjects')
+   for p in ac['selected']+ [ac['title'],ac['body'],ac['decision']]:safe_peer(p,pid,agg)
+   agg.must(ac['title']['type']==ac['body']['type']=='ControlType.Text' and ac['decision']['type']=='ControlType.Button','actual semantic review peers')
+   boolval(ac['confirm'],stage!='review-cancel',agg,'actual reviewed decision')
+   rev=shot(root,sig+'-review',pid,agg)
+   agg.eq(rev['peers'],[ac['title'],ac['body'],ac['decision']],'actual exact visible delete review')
+   reviewed=event(tr,stage,'delete-reviewed',agg)['value']['detail']['subjects']
+   names={'QA Bad'}if stage=='delete-bad'else {'QA Good','QA Bad'}if stage=='referenced'else {'QA Bad','QA Local'}
+   agg.eq({x['Name']for x in reviewed},names,'actual selected submitted delete subjects')
+   agg.eq({x['Id']for x in reviewed},{by_name(a,n,agg)['Id']for n in names},'actual selected stable delete identity')
+   boolval(event(tr,stage,'delete-decision',agg)['value']['detail']['confirmed'],stage!='review-cancel',agg,'actual modal confirmation')
+  if mode=='navigation-visits':
+   s=row['scroll'];safe_peer(s['pane'],pid,agg,'TypedQaScroll')
+   if stage in ('seed-routes','return-routes','rapid-switch','seed-settings','return-settings'):
+    agg.must(agg.finite_coord(s['observed'])and abs(s['observed']-(60 if stage in ('seed-routes','return-routes','rapid-switch')else 40))<=1,'actual UIA restored page-specific scroll')
+  else:agg.eq(row['scroll'],None,'no unrelated scroll claim')
+  stage_proofs[stage]=b;prior=b
+ if mode=='receive-owner':
+  x=event(tr,'confirm-final','receive-listeners-drained',agg)
+  agg.must(x['value']['detail']=={'count':3,'allDrained':True},'exact owned receive servers drained')
+  for k in ('receive-listener-created','receive-fetch-entered','receive-decrypted'):
+   agg.must(sum(e['kind']=='feature-'+k for e in tr)==3,'exact three owned loopback '+k)
+ if mode=='failed-retry':
+  for i in range(1,5):
+   op=agg.read(root,f'app-operation-{i}.json')
+   agg.must(op['operation']==i and op['view']['requests']==i,'actual original refresh receipt retained')
+ complete=agg.read(root,'app-feature-complete.json')
+ agg.eq(complete['mode'],mode,'exact feature final mode')
+ exact_counts(complete,{'stages':len(stages),'forbidden':0,'traceFailures':0,'requests':4 if mode=='failed-retry'else 0},agg)
+ closed=agg.read(root,'post-close-durable-hashes.json')
+ agg.must(closed['caseName']==case and closed['mode']==mode and agg.yes(closed['synthetic'])and agg.yes(closed['drained'])and agg.yes(closed['actualJobDrain'])and set(closed['hashes'])==set(agg.FILES)and all(hash64(x)for x in closed['hashes'].values()),'actual normal close and safe durable proof')
+ for k in ('subscriptions.bin','app-routes.bin'):agg.eq(closed['hashes'][k],agg.hashmap(prior)[k],'actual final closed vault and route unchanged after recorded stage')
+ agg.check_ipc_signals(root,sigs(mode))
+ return {'mode':mode,'stages':len(stages),'requests':complete['requests'],'exactOwnedFrames':len(stages),'privatePayloadFilesExported':0}
+
+def self_test(agg):
+ import copy
+ # Independently exercise actual validator functions against synthetic proof
+ # shapes; never call these native GUI or actual user validation.
+ cases=[('failed-retry','first-failure','refresh',1),('history-owner','obsolete-blocked','node-probe',0),
+ ('connection-draft','late-draft','reconnect',1),('batch-delete','review-cancel','delete',0),('receive-owner','discard','discard-receive',0),
+ ('import-ingress','editable-paste','none',0),('navigation-visits','rapid-switch','none',0)]
+ negatives=0
+ def reject(call):
+  nonlocal negatives
+  try:call()
+  except (ValueError,KeyError,TypeError,IndexError):negatives+=1;return
+  raise AssertionError('strict feature control false pass')
+ for mode,stage,action,runs in cases:
+  value={'stage':stage,'action':action}
+  n=0 if action=='none'else 1
+  tr=[{'kind':'feature-arm','tick':10,'value':value}]+([{'kind':'feature-action-begin','tick':22,'value':value}]+([{'kind':'feature-run-gate','tick':23,'value':value}]if runs else [])+[{'kind':'feature-action-end','tick':24,'value':value}]if n else [])
+  a={'tick':20};b={'tick':30,'counts':{'started':n,'ended':n,'runs':runs}}
+  validate_actions(tr,mode,stage,action,a,b,agg)
+  for k in b['counts']:
+   bad=copy.deepcopy(b);bad['counts'][k]=bool(b['counts'][k]);reject(lambda:validate_actions(tr,mode,stage,action,a,bad,agg))
+   bad=copy.deepcopy(b);bad['counts'][k]+=1;reject(lambda:validate_actions(tr,mode,stage,action,a,bad,agg))
+  bad=copy.deepcopy(tr);bad[0]['tick']=31;reject(lambda:validate_actions(bad,mode,stage,action,a,b,agg))
+  bad=copy.deepcopy(tr);bad.append(copy.deepcopy(bad[0]));reject(lambda:validate_actions(bad,mode,stage,action,a,b,agg))
+  bad=copy.deepcopy(tr);bad[0]['value']={'stage':'wrong','action':action};reject(lambda:validate_actions(bad,mode,stage,action,a,b,agg))
+ for m,spec in SPECS.items():
+  required,allowed=roster(m);agg.must(len(required)==len(set(required)) and len(allowed)==len(set(allowed))and set(required)-{'parent-case-proof.json','reopen-parent-proof.json'}<=set(allowed),'exact finite feature copy roster')
+  agg.must(not any('private-'in n or n.endswith(('.bin','.pending'))for n in allowed),'no private fixture data in exported receipt')
+  signals=sigs(m);agg.must(len(signals)==1+3*len(spec[3])+sum(s in CONCURRENT for s,_ in spec[3]),'exact feature IPC roster')
+ print(f'FEATURE STRICT SYNTHETIC CONTROLS PASS; {len(cases)} positive action shapes, {negatives} negatives, 10 finite rosters; native unexecuted')
