@@ -8,7 +8,10 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** Event-driven cold start. A network event racing the first TUN attempt must not be lost. */
-internal class AutomaticVpnStart(private val settleMillis: Long = SETTLE_MS) {
+internal class AutomaticVpnStart(
+    private val settleMillis: Long = SETTLE_MS,
+    private val elapsedNanos: () -> Long = System::nanoTime,
+) {
     private val changes = MutableStateFlow(0L)
 
     fun changed() { changes.update { it + 1 } }
@@ -58,7 +61,7 @@ internal class AutomaticVpnStart(private val settleMillis: Long = SETTLE_MS) {
         attempt: suspend () -> T?,
     ): T? {
         var announced = false
-        var waitingSince: Long? = null
+        var offlineNanos = 0L
         while (current()) {
             val observed = changes.value
             if (hasNetwork()) attempt()?.let { return it }
@@ -73,10 +76,14 @@ internal class AutomaticVpnStart(private val settleMillis: Long = SETTLE_MS) {
                 awaitChange()
             } else {
                 // Limit the offline wait only. Never cancel a running native launch on this timer.
-                val now = System.nanoTime()
-                val start = waitingSince ?: now.also { waitingSince = it }
-                val remaining = maxOfflineMs - (now - start) / 1_000_000
-                if (withTimeoutOrNull(remaining) { awaitChange() } == null) {
+                val budget = java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(maxOfflineMs)
+                val remainingNanos = budget - offlineNanos
+                val remaining = if (remainingNanos <= 0) 0L else (remainingNanos - 1) / 1_000_000 + 1
+                val beganWaiting = elapsedNanos()
+                val changed = withTimeoutOrNull(remaining) { awaitChange() }
+                val waited = (elapsedNanos() - beganWaiting).coerceAtLeast(0)
+                offlineNanos = if (waited > Long.MAX_VALUE - offlineNanos) Long.MAX_VALUE else offlineNanos + waited
+                if (changed == null) {
                     if (!current()) return null
                     throw RuntimeFailureException(RuntimeFailure.UNDERLYING_NETWORK)
                 }

@@ -11,9 +11,14 @@ import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.coroutines.CoroutineContext
 
+internal data class OwnerSocketIdentity(
+    val mode: String, val network: String, val source: String, val sourcePort: String,
+    val host: String, val destination: String, val destinationPort: String,
+)
+
 /** One foreground session. Never key by local port, which another app can reuse. */
 internal class ConnectionOwnerCache(val revision: Long = -1L) {
-    private data class Entry(val start: String, val uid: Int)
+    private data class Entry(val start: String, val endpoint: OwnerSocketIdentity?, val uid: Int)
     private class Session {
         val entries = LinkedHashMap<String, Entry>(128, 0.75f, true)
         @Volatile var requested = false
@@ -37,15 +42,15 @@ internal class ConnectionOwnerCache(val revision: Long = -1L) {
 
     // Only IO readers take this lock. An app-close read can overlap a display refresh.
     @Synchronized
-    fun resolve(id: String, start: String, lookup: (Instant) -> Int?): Int {
+    fun resolve(id: String, start: String, endpoint: OwnerSocketIdentity? = null, lookup: (Instant) -> Int?): Int {
         val current = session ?: return 0
         val entries = current.entries
-        entries[id]?.takeIf { it.start == start }?.let { return it.uid }
+        entries[id]?.takeIf { it.start == start && it.endpoint == endpoint }?.let { return it.uid }
         val started = ConnectionStartTime.parse(start) ?: return 0
         val uid = lookup(started)?.coerceAtLeast(0) ?: return 0 // null defers work to a later frame
         if (session !== current) return 0
-        if (entries.size >= 8192) entries.remove(entries.keys.first())
-        entries[id] = Entry(start, uid)
+        if (entries.size >= 8192 && id !in entries) entries.remove(entries.keys.first())
+        entries[id] = Entry(start, endpoint, uid)
         return uid
     }
 
@@ -91,28 +96,34 @@ internal class FakeOwnerBudget(private val nanos: () -> Long = System::nanoTime)
 internal fun ConnectionOwnerCache.reader(
     context: CoroutineContext, all: Boolean,
     currentVpn: () -> Boolean = { false },
+    budget: FakeOwnerBudget = FakeOwnerBudget(),
     query: (Int, InetSocketAddress, InetSocketAddress) -> Int,
 ): OwnerLookup {
     var remaining = if (all) Int.MAX_VALUE else 128
-    val budget = FakeOwnerBudget()
-    val available by lazy(LazyThreadSafetyMode.NONE) { answers?.isEmpty == false && currentVpn() }
     var ambiguous: Set<FakeEndpoint>? = null
     return lookup@{ id, start, data, rows ->
         context.ensureActive()
         if (data.text("type") != "Tun") return@lookup 0
         val mode = data.text("dnsMode")
-        if (mode == "fake-ip") {
-            if (data.text("host").isBlank()) return@lookup 0
-            if (answers == null) requestAnswers()
-            if (!available) return@lookup 0
+        when (mode) {
+            "fake-ip" -> {
+                if (data.text("host").isBlank()) return@lookup 0
+                if (answers == null) requestAnswers()
+                if (answers?.isEmpty != false || !currentVpn()) return@lookup 0
+                val conflicts = ambiguous ?: ambiguousEndpoints(rows, context).also { ambiguous = it }
+                if (data.fakeEndpoint() in conflicts) return@lookup 0
+            }
+            "normal" -> if (data.text("host").isNotEmpty()) return@lookup 0
+            "redir-host" -> Unit
+            else -> return@lookup 0
         }
-        resolve(id, start) { started ->
+        val endpoint = OwnerSocketIdentity(mode, data.text("network"), data.text("sourceIP"),
+            data.optString("sourcePort"), data.text("host"), data.text("destinationIP"), data.optString("destinationPort"))
+        resolve(id, start, endpoint) { started ->
             if (remaining == 0) return@resolve null
             val fakeIp = when (mode) {
                 "fake-ip" -> {
                     val ip = answers?.destination(data.text("host"), data.text("sourceIP"), started) ?: return@resolve 0
-                    val conflicts = ambiguous ?: ambiguousEndpoints(rows, context).also { ambiguous = it }
-                    if (data.fakeEndpoint() in conflicts) return@resolve 0
                     if (!budget.acquire() || !currentVpn()) return@resolve null
                     ip
                 }

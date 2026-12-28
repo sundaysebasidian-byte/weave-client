@@ -46,7 +46,21 @@ data class CoreConnection(
     val observedRule: String = "",
     val bytesPerSecond: Long? = null,
 ) {
-    internal val startedAtInstant = ConnectionStartTime.parse(startedAt)
+    // A speed-only copy shares the immutable parsed lifetime instead of parsing
+    // ISO time again. Ordinary copies with a new startedAt get a fresh cache.
+    @Volatile private var parsedStart: Any? = null
+    internal val startedAtInstant: java.time.Instant?
+        get() {
+            val cached = parsedStart
+            if (cached is java.time.Instant) return cached
+            if (cached === InvalidStart) return null
+            return ConnectionStartTime.parse(startedAt).also { parsedStart = it ?: InvalidStart }
+        }
+
+    internal fun withBytesPerSecond(rate: Long): CoreConnection =
+        copy(bytesPerSecond = rate).also { it.parsedStart = parsedStart }
+
+    private object InvalidStart
 }
 
 internal fun CoreConnection.bidirectionalUdpOn(terminal: String): Boolean =
@@ -597,14 +611,43 @@ class CoreApi(private val context: Context) {
                 liveTable -> 4096
                 else -> MAX_CONNECTIONS
             }
+            // A display may deduplicate first-wins. An app-specific DELETE must not
+            // accept an ID for which a second row names another owner or endpoint.
+            // Exact positive-owner duplicates of the same lifetime/socket remain one row.
+            val conflicting = HashSet<String>()
+            val occurrenceCounts = HashMap<String, Int>()
+            if (owner != null && array != null) {
+                val identities = HashMap<String, CloseIdentity>()
+                for (index in 0 until array.length()) {
+                    val value = array.optJSONObject(index) ?: continue
+                    val id = value.text("id")
+                    if (!isConnectionId(id)) continue
+                    val metadata = value.optJSONObject("metadata")
+                    val strictUid = actionUid(metadata?.opt("uid"))
+                    if (strictUid == null) conflicting += id
+                    val identity = CloseIdentity(
+                        value.text("start"), strictUid ?: -1,
+                        metadata?.text("type").orEmpty(), metadata?.text("dnsMode").orEmpty(),
+                        metadata?.text("network").orEmpty(), metadata?.text("sourceIP").orEmpty(),
+                        metadata?.optString("sourcePort").orEmpty(), metadata?.text("host").orEmpty(),
+                        metadata?.text("destinationIP").orEmpty(), metadata?.optString("destinationPort").orEmpty(),
+                    )
+                    occurrenceCounts[id] = (occurrenceCounts[id] ?: 0) + 1
+                    val previous = identities.putIfAbsent(id, identity)
+                    if (previous != null && (identity.uid <= 0 || identity.start.isBlank() || previous != identity)) {
+                        conflicting += id
+                    }
+                }
+            }
             val seen = HashSet<String>()
             val connections = (0 until minOf(array?.length() ?: 0, limit)).mapNotNull { index ->
                 val value = array?.optJSONObject(index) ?: return@mapNotNull null
                 val id = value.text("id")
-                if (!isConnectionId(id) || !seen.add(id)) return@mapNotNull null
+                if (!isConnectionId(id) || id in conflicting || !seen.add(id)) return@mapNotNull null
                 val metadata = value.optJSONObject("metadata")
                 val start = value.text("start")
-                val reported = metadata?.optInt("uid", -1) ?: -1
+                val reported = if (owner == null) metadata?.optInt("uid", -1) ?: -1
+                    else actionUid(metadata?.opt("uid")) ?: return@mapNotNull null
                 val uid = if (reported <= 0 && metadata != null && lookup != null) lookup(id, start, metadata, array) else reported
                 if (owner != null && uid != owner) return@mapNotNull null
                 val chains = value.optJSONArray("chains")
@@ -632,8 +675,25 @@ class CoreApi(private val context: Context) {
                 )
             }
             return CoreConnectionsSnapshot(connections, json.optLong("uploadTotal").coerceAtLeast(0),
-                json.optLong("downloadTotal").coerceAtLeast(0), ((array?.length() ?: 0) - limit).coerceAtLeast(0))
+                json.optLong("downloadTotal").coerceAtLeast(0),
+                ((array?.length() ?: 0) - limit).coerceAtLeast(0) + conflicting.sumOf { occurrenceCounts[it] ?: 0 })
         }
+
+        // Android JSONObject.optInt also coerces strings and fractions. A destructive
+        // action must never turn malformed evidence into a positive app UID.
+        private fun actionUid(raw: Any?): Int? = when (raw) {
+            null, JSONObject.NULL -> -1
+            is Int -> raw.takeIf { it > 0 } ?: -1
+            is Long -> if (raw in Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong()) {
+                raw.toInt().takeIf { it > 0 } ?: -1
+            } else null
+            else -> null
+        }
+
+        private data class CloseIdentity(
+            val start: String, val uid: Int, val type: String, val mode: String, val network: String,
+            val source: String, val sourcePort: String, val host: String, val destination: String, val destinationPort: String,
+        )
 
         /** Same as [ID] matching the whole id, without running a regex for every row of every poll. */
         internal fun isConnectionId(id: String): Boolean {

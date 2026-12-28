@@ -42,7 +42,7 @@ internal data class GuardSession(
 ) {
     /** The same interruption may be read again later; a run of network losses counts as one. */
     fun noted(event: GuardEvent?): GuardSession {
-        if (event == null || event === last || event.time > 0L && event in history) return copy(last = event ?: last)
+        if (event == null || event === last || event.time > 0L && event in history) return this
         val previous = history.firstOrNull()
         val repeated = previous?.method == null && event.reason == Interruption.NETWORK && previous?.reason == Interruption.NETWORK &&
             event.time - previous.time in 0..60_000L

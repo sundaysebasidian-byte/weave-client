@@ -40,7 +40,80 @@ jobs:
           python3 tools/test-android-test-code.py
           python3 tools/test-android-storage-roster.py
           python3 tools/check-android-compose-locales.py --release
-          ./gradlew testDebugUnitTest --no-daemon --no-configuration-cache
+          if [[ "$GITHUB_EVENT_NAME" == pull_request && "$GITHUB_HEAD_REF" == ux/android-daily-2026-12-27-b197 ]]; then
+            python3 tools/b197-standard-host/report.py prepare --root . --out "$RUNNER_TEMP/b197-standard-host"
+            set -euo pipefail
+            # Restore the exact QA-only E rollback diagnostic used in the verified custody run.
+            # It must not become tracked product/test source or survive this unit step.
+            qa_file=app/src/test/java/io/weave/client/core/diagnostics/Android197TrafficRollbackDiagnosticTest.kt
+            qa_origin=tools/b197-standard-host/Android197TrafficRollbackDiagnosticTest.kt
+            qa_sha=df0d8e25e3689ac9a79885d293e0771fb395af1d3b3b44948c22fcaa4ad90617
+            if [[ -e "$qa_file" || -L "$qa_file" ]]; then echo B197_QA_DESTINATION_EXISTS >&2; exit 1; fi
+            if [[ ! -f "$qa_origin" || -L "$qa_origin" ]]; then echo B197_QA_ORIGIN_HOLD >&2; exit 1; fi
+            test -z "$(git ls-files -- "$qa_file")"
+            printf '%s  %s\n' "$qa_sha" "$qa_origin" | sha256sum -c -
+            (set -o noclobber; cat "$qa_origin" > "$qa_file")
+            remove_qa() {
+              test -f "$qa_file" && test ! -L "$qa_file" && cmp -s "$qa_file" "$qa_origin" &&
+                test "$(sha256sum "$qa_file" | cut -d' ' -f1)" = "$qa_sha" || return 1
+              rm -- "$qa_file"
+            }
+            cleanup_qa() {
+              local status=$?
+              trap - EXIT
+              if ! remove_qa; then
+                echo 'B197_QA_CLEANUP_HOLD: exact owned file not removed' >&2
+                if [[ "$status" -eq 0 ]]; then status=1; fi
+              fi
+              exit "$status"
+            }
+            trap cleanup_qa EXIT
+            # Every expected XML class must have an exact tracked source file, or the
+            # one explicitly pinned temporary E harness, BEFORE invoking Gradle.
+            python3 -B - <<'PY'
+          import hashlib, pathlib, re, subprocess, sys
+          sys.path.insert(0, "tools/b197-standard-host")
+          import report
+          expected_e = "io.weave.client.core.diagnostics.Android197TrafficRollbackDiagnosticTest"
+          pinned_e = "df0d8e25e3689ac9a79885d293e0771fb395af1d3b3b44948c22fcaa4ad90617"
+          if len(report.EXPECTED) != 9 or ("TEST-" + expected_e + ".xml") not in report.EXPECTED:
+              raise SystemExit("B197_EXPECTED_ROSTER_HOLD")
+          for xml in sorted(report.EXPECTED):
+              classname = xml.removeprefix("TEST-").removesuffix(".xml")
+              stem = pathlib.Path("app/src/test/java") / pathlib.Path(*classname.split("."))
+              paths = [stem.with_suffix(s) for s in (".kt", ".java")]
+              if any(p.is_symlink() or (p.exists() and not p.is_file()) for p in paths):
+                  raise SystemExit("B197_EXPECTED_NONREGULAR_HOLD " + classname)
+              existing = [p for p in paths if p.is_file()]
+              if len(existing) != 1:
+                  raise SystemExit("B197_EXPECTED_SOURCE_HOLD " + classname)
+              path = existing[0]
+              source = path.read_bytes()
+              if not re.search(rb"\bclass\s+" + re.escape(classname.split(".")[-1].encode()) + rb"\b", source):
+                  raise SystemExit("B197_EXPECTED_CLASS_HOLD " + classname)
+              tracked = subprocess.check_output(["git", "ls-files", "--", str(path)], text=True).strip()
+              if classname == expected_e:
+                  if tracked or hashlib.sha256(source).hexdigest() != pinned_e:
+                      raise SystemExit("B197_STAGED_E_SOURCE_HOLD")
+              else:
+                  if tracked != str(path):
+                      raise SystemExit("B197_TRACKED_SOURCE_HOLD " + classname)
+                  expected_blob = subprocess.check_output(["git", "rev-parse", "HEAD:" + str(path)], text=True).strip()
+                  actual_blob = subprocess.check_output(["git", "hash-object", "--no-filters", str(path)], text=True).strip()
+                  if actual_blob != expected_blob:
+                      raise SystemExit("B197_CHECKOUT_SOURCE_HOLD " + classname)
+          print("B197_EXPECTED_SOURCE_ROSTER 8 tracked + 1 immutable temporary QA")
+          PY
+            # Rerun the actual unit-test task only, not its compilation dependencies.
+            set -o pipefail
+            ./gradlew :app:testDebugUnitTest --rerun --no-daemon --no-configuration-cache --console=plain | tee "$RUNNER_TEMP/b197-standard-unit.log"
+            remove_qa
+            trap - EXIT
+            if [[ -e "$qa_file" || -L "$qa_file" ]]; then echo B197_QA_CLEANUP_HOLD >&2; exit 1; fi
+            test -z "$(git diff --name-only HEAD -- app/src/test)"
+          else
+            ./gradlew testDebugUnitTest --no-daemon --no-configuration-cache
+          fi
       - name: Report Build 196 paired host-JVM benchmark measurements
         if: ${{ github.event_name == 'pull_request' && github.head_ref == 'ux/android-daily-2026-12-26-b196' }}
         run: python3 tools/read-android-b196-benchmarks.py app/build/test-results/testDebugUnitTest
@@ -50,6 +123,20 @@ jobs:
         with:
           name: Weave-Android-B196-benchmark-results
           path: app/build/test-results/testDebugUnitTest/TEST-*Android196*BenchmarkTest.xml
+          if-no-files-found: warn
+          retention-days: 1
+      - name: Capture exact Build 197 ordinary host XML
+        if: ${{ always() && github.event_name == 'pull_request' && github.head_ref == 'ux/android-daily-2026-12-27-b197' }}
+        run: python3 tools/b197-standard-host/report.py capture --root . --out "$RUNNER_TEMP/b197-standard-host" --log "$RUNNER_TEMP/b197-standard-unit.log"
+      - name: Report Build 197 paired host-JVM benchmark measurements
+        if: ${{ github.event_name == 'pull_request' && github.head_ref == 'ux/android-daily-2026-12-27-b197' }}
+        run: python3 tools/b197-standard-host/report.py report --root . --out "$RUNNER_TEMP/b197-standard-host"
+      - name: Preserve exact Build 197 ordinary host XML and receipt
+        if: ${{ always() && github.event_name == 'pull_request' && github.head_ref == 'ux/android-daily-2026-12-27-b197' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Weave-Android-B197-benchmark-results
+          path: ${{ runner.temp }}/b197-standard-host
           if-no-files-found: warn
           retention-days: 1
       # The pinned core's own parser judges the nodes that the unit tests converted.
@@ -130,23 +217,89 @@ jobs:
   storage-on-disposable-emulator:
     # The daily branch uses a fresh Google APIs guest after default API 35 and 36
     # guests hit SystemUI ANRs before any APK was installed. Keep the same acceptance gate.
-    runs-on: ${{ (((github.event_name == 'pull_request' && github.event.pull_request.number == 196 && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-18') || (github.event_name == 'pull_request' && github.event.pull_request.number == 276 && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-26-b196'))) && 'ubuntu-24.04' || github.event_name == 'pull_request' && startsWith(github.head_ref, 'ux/') && !startsWith(github.head_ref, 'ux/android-daily-') && 'macos-26-intel' || 'macos-15-intel' }}
-    timeout-minutes: 90
+    runs-on: ${{ ((((github.event_name == 'pull_request' && github.event.pull_request.number == 196 && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-18') || (github.event_name == 'pull_request' && github.event.pull_request.number == 276 && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-26-b196')) || (github.event_name == 'pull_request' && github.event.pull_request.number == 277 && github.repository == 'sundaysebasidian-byte/weave-client' && github.repository_id == '1335945585' && github.repository_owner_id == '292981763' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-27-b197'))) && 'ubuntu-24.04' || github.event_name == 'pull_request' && startsWith(github.head_ref, 'ux/') && !startsWith(github.head_ref, 'ux/android-daily-') && 'macos-26-intel' || 'macos-15-intel' }}
+    timeout-minutes: ${{ (github.event_name == 'pull_request' && github.event.pull_request.number == 277 && github.repository == 'sundaysebasidian-byte/weave-client' && github.repository_id == '1335945585' && github.repository_owner_id == '292981763' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-27-b197') && 135 || 90 }}
     env:
-      WEAVE_ANDROID_IMAGE: ${{ github.event_name == 'pull_request' && startsWith(github.head_ref, 'ux/android-daily-') && 'system-images;android-36;google_apis;x86_64' || (github.event_name == 'pull_request' && startsWith(github.head_ref, 'ux/') && 'system-images;android-35;default;x86_64' || 'system-images;android-36;default;x86_64') }}
+      WEAVE_B197_KVM36: ${{ (github.event_name == 'pull_request' && github.event.pull_request.number == 277 && github.repository == 'sundaysebasidian-byte/weave-client' && github.repository_id == '1335945585' && github.repository_owner_id == '292981763' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-27-b197') && '1' || '0' }}
+      WEAVE_ANDROID_IMAGE: ${{ (github.event_name == 'pull_request' && github.event.pull_request.number == 277 && github.repository == 'sundaysebasidian-byte/weave-client' && github.repository_id == '1335945585' && github.repository_owner_id == '292981763' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-27-b197') && 'system-images;android-36;google_apis;x86_64' || github.event_name == 'pull_request' && startsWith(github.head_ref, 'ux/android-daily-') && 'system-images;android-36;google_apis;x86_64' || (github.event_name == 'pull_request' && startsWith(github.head_ref, 'ux/') && 'system-images;android-35;default;x86_64' || 'system-images;android-36;default;x86_64') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Grant one authorized temporary PR277 runner UID KVM ACL
+        id: pr277_single_kvm_acl
+        if: ${{ ((github.event_name == 'pull_request' && github.event.pull_request.number == 277 && github.repository == 'sundaysebasidian-byte/weave-client' && github.repository_id == '1335945585' && github.repository_owner_id == '292981763' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-27-b197') && github.event.action == 'synchronize' && github.event.before == 'f1db45e03a12b67f4af82bd714b6333dfcc23fcb' && github.event.after == github.event.pull_request.head.sha && github.event.pull_request.base.sha == 'c97ac5ea24cfe9dd3b337805fabe0ec7e137f566' && github.run_attempt == 1) }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/weave-storage-results"
+          python3 tools/qualify-pr277-kvm-single-acl.py grant 2>&1 | tee "$RUNNER_TEMP/weave-storage-results/pr277-single-kvm-acl-grant.txt"
+      - name: Verify non-root KVM capability for PR277 before tools
+        if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.number == 277 && github.repository == 'sundaysebasidian-byte/weave-client' && github.repository_id == '1335945585' && github.repository_owner_id == '292981763' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-27-b197') }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/weave-storage-results"
+          {
+            [[ "$GITHUB_REPOSITORY" == 'sundaysebasidian-byte/weave-client' &&
+               "$GITHUB_REPOSITORY_ID" == '1335945585' && "$GITHUB_REPOSITORY_OWNER_ID" == '292981763' &&
+               "$GITHUB_EVENT_NAME" == pull_request && "$GITHUB_REF" == 'refs/pull/277/merge' &&
+               "$(jq -r '.pull_request.head.repo.full_name' "$GITHUB_EVENT_PATH")" == "$GITHUB_REPOSITORY" &&
+               "$(jq -r '.pull_request.head.ref' "$GITHUB_EVENT_PATH")" == 'ux/android-daily-2026-12-27-b197' &&
+               "$(jq -r '.number' "$GITHUB_EVENT_PATH")" == 277 &&
+               "$(git rev-parse HEAD)" == "$GITHUB_SHA" && "$RUNNER_OS" == Linux &&
+               "$(uname -m)" == x86_64 && "$(id -u)" -ne 0 ]] || exit 1
+            # Read-only ownership/capability check after the one authorized grant if needed; this check never modifies ACL.
+            python3 - <<'PY_KVM'
+          import os, stat, fcntl
+          path = '/dev/kvm'
+          before = os.lstat(path)
+          if os.getuid() == 0 or not stat.S_ISCHR(before.st_mode) or not os.access(path, os.R_OK | os.W_OK):
+              raise SystemExit('Non-root KVM read/write access required; capability check made no permission change')
+          kvm = os.open(path, os.O_RDWR | os.O_CLOEXEC | os.O_NOFOLLOW)
+          try:
+              after = os.fstat(kvm)
+              if (before.st_dev, before.st_ino, before.st_rdev) != (after.st_dev, after.st_ino, after.st_rdev) or not stat.S_ISCHR(after.st_mode):
+                  raise SystemExit('KVM identity drift')
+              if fcntl.ioctl(kvm, 0xAE00) != 12:
+                  raise SystemExit('KVM API version 12 required')
+              vm = fcntl.ioctl(kvm, 0xAE01, 0)
+              try:
+                  if type(vm) is not int or vm < 0:
+                      raise SystemExit('KVM_CREATE_VM failed')
+                  print('Non-root KVM API12 and disposable VM creation verified; capability check made no access changes')
+              finally:
+                  if type(vm) is int and vm >= 0:
+                      os.close(vm)
+          finally:
+              os.close(kvm)
+          PY_KVM
+          } 2>&1 | tee "$RUNNER_TEMP/weave-storage-results/existing-kvm-preflight.txt"
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
         with:
           distribution: temurin
           java-version: '17'
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
-        if: ${{ ((github.event_name == 'pull_request' && github.event.pull_request.number == 196 && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-18') || (github.event_name == 'pull_request' && github.event.pull_request.number == 276 && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-26-b196')) }}
+        if: ${{ (((github.event_name == 'pull_request' && github.event.pull_request.number == 196 && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-18') || (github.event_name == 'pull_request' && github.event.pull_request.number == 276 && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-26-b196')) || (github.event_name == 'pull_request' && github.event.pull_request.number == 277 && github.repository == 'sundaysebasidian-byte/weave-client' && github.repository_id == '1335945585' && github.repository_owner_id == '292981763' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-27-b197')) }}
         with:
           packages: platform-tools
           cmdline-tools-version: '15859902'
+      - name: Verify exact known PR276 Linux emulator and existing accelerator for PR277
+        if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.number == 277 && github.repository == 'sundaysebasidian-byte/weave-client' && github.repository_id == '1335945585' && github.repository_owner_id == '292981763' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-27-b197') }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          [[ -n "$sdk" && -d "$sdk" && -r /dev/kvm && -w /dev/kvm && "$(id -u)" -ne 0 ]] || exit 1
+          if [[ ! -x "$sdk/emulator/emulator" ]]; then
+            sdkmanager --sdk_root="$sdk" emulator
+          fi
+          [[ -x "$sdk/emulator/emulator" ]] || exit 1
+          [[ "$(grep -E '^Pkg\.Revision[[:space:]]*=' "$sdk/emulator/source.properties")" == 'Pkg.Revision=37.3.10' ]] || exit 1
+          [[ "$(sha256sum "$sdk/emulator/emulator" | awk '{print $1}')" == '5c48296df39c35bad694a361312e3c9915e47d4061eed475b061c98625599173' ]] || exit 1
+          check=$("$sdk/emulator/emulator" -accel-check 2>&1) || { printf '%s\n' "$check" >&2; exit 1; }
+          printf '%s\n' "$check" | tee "$RUNNER_TEMP/weave-storage-results/existing-kvm-acceleration.txt"
+          grep -Eqi 'KVM.*(is installed and usable|is usable)' <<<"$check"
       - name: Qualify hardware acceleration for scoped daily runner
         if: ${{ ((github.event_name == 'pull_request' && github.event.pull_request.number == 196 && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-18') || (github.event_name == 'pull_request' && github.event.pull_request.number == 276 && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-26-b196')) }}
         shell: bash
@@ -205,10 +358,10 @@ jobs:
         if: ${{ !(github.event_name == 'pull_request' && startsWith(github.head_ref, 'ux/')) }}
         run: ./gradlew assembleDebug assembleDebugAndroidTest --no-daemon --no-configuration-cache
       - name: Storage transactions on a disposable Android emulator
-        timeout-minutes: 80
+        timeout-minutes: ${{ (github.event_name == 'pull_request' && github.event.pull_request.number == 277 && github.repository == 'sundaysebasidian-byte/weave-client' && github.repository_id == '1335945585' && github.repository_owner_id == '292981763' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-27-b197') && 120 || 80 }}
         env:
           WEAVE_UX_CONTROL: ${{ github.event_name == 'pull_request' && startsWith(github.head_ref, 'ux/') && '1' || '0' }}
-          WEAVE_EMULATOR_GPU: ${{ (((github.event_name == 'pull_request' && github.event.pull_request.number == 196 && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-18') || (github.event_name == 'pull_request' && github.event.pull_request.number == 276 && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-26-b196'))) && 'lavapipe' || 'swiftshader' }}
+          WEAVE_EMULATOR_GPU: ${{ ((((github.event_name == 'pull_request' && github.event.pull_request.number == 196 && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-18') || (github.event_name == 'pull_request' && github.event.pull_request.number == 276 && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-26-b196')) || (github.event_name == 'pull_request' && github.event.pull_request.number == 277 && github.repository == 'sundaysebasidian-byte/weave-client' && github.repository_id == '1335945585' && github.repository_owner_id == '292981763' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-27-b197'))) && 'lavapipe' || 'swiftshader' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -229,7 +382,7 @@ jobs:
           fi
           mkdir -p "$ANDROID_USER_HOME" "$ANDROID_EMULATOR_HOME" "$ANDROID_AVD_HOME" "$WEAVE_TEST_RESULTS"
           scoped_cleanup=0
-          if [[ "$WEAVE_EMULATOR_GPU" == lavapipe && "$GITHUB_REF" == 'refs/pull/276/merge' ]]; then
+          if [[ "$WEAVE_EMULATOR_GPU" == lavapipe && ( "$GITHUB_REF" == 'refs/pull/276/merge' || ( "$WEAVE_B197_KVM36" == 1 && "$GITHUB_REF" == 'refs/pull/277/merge' ) ) ]]; then
             scoped_cleanup=1
             command -v ss >/dev/null || exit 1
           fi
@@ -296,11 +449,13 @@ jobs:
             local name=$1
             log="$WEAVE_TEST_RESULTS/$name-emulator.log"
             printf 'no\n' | "$WEAVE_AVDMANAGER" create avd -n "$name" -k "$WEAVE_ANDROID_IMAGE"
-            local emulator_prefix=()
+            # Bash 3.2 with nounset treats an empty prefix array as unbound.
+            # Always include the emulator executable, even on the direct hosted path.
+            local emulator_command=("$ANDROID_HOME/emulator/emulator")
             if [[ "$scoped_cleanup" == 1 ]]; then
-              emulator_prefix=(python3 tools/cleanup-android-hosted-runner.py launch "$emulator_ready_receipt" "$emulator_done_receipt" --)
+              emulator_command=(python3 tools/cleanup-android-hosted-runner.py launch "$emulator_ready_receipt" "$emulator_done_receipt" -- "$ANDROID_HOME/emulator/emulator")
             fi
-            "${emulator_prefix[@]}" "$ANDROID_HOME/emulator/emulator" "@$name" -port 5580 -accel on \
+            "${emulator_command[@]}" "@$name" -port 5580 -accel on \
               -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics \
               -gpu "$WEAVE_EMULATOR_GPU" -memory "$guest_memory" -show-kernel -camera-back none -camera-front none \
               > "$log" 2>&1 &
@@ -314,10 +469,62 @@ jobs:
               export WEAVE_TEST_EMULATOR_PID="$emulator_pid"
             fi
           }
+          # PR277 uses the earlier successful PR276 Linux KVM/API36 Google APIs
+          # guest configuration, only with existing non-root KVM access. Prove it
+          # before either costly build, then require the exact same owned supervisor
+          # and actual main emulator process for the post-build gate.
+          prebuild_emulator_pid=''
+          prebuild_emulator_birth=''
+          prebuild_supervisor_pid=''
+          prebuild_supervisor_token=''
+          if [[ "$WEAVE_B197_KVM36" == 1 ]]; then
+            [[ "$GITHUB_REPOSITORY" == 'sundaysebasidian-byte/weave-client' &&
+               "$GITHUB_REPOSITORY_ID" == '1335945585' && "$GITHUB_REPOSITORY_OWNER_ID" == '292981763' &&
+               "$GITHUB_EVENT_NAME" == pull_request && "$GITHUB_REF" == 'refs/pull/277/merge' &&
+               "$(jq -r '.pull_request.head.repo.full_name' "$GITHUB_EVENT_PATH")" == "$GITHUB_REPOSITORY" &&
+               "$(jq -r '.pull_request.head.ref' "$GITHUB_EVENT_PATH")" == 'ux/android-daily-2026-12-27-b197' &&
+               "$(jq -r '.number' "$GITHUB_EVENT_PATH")" == 277 &&
+               "$(git rev-parse HEAD)" == "$GITHUB_SHA" &&
+               "$RUNNER_OS" == Linux && "$(uname -m)" == x86_64 &&
+               "$WEAVE_UX_CONTROL" == 1 && "$WEAVE_EMULATOR_GPU" == lavapipe &&
+               "$WEAVE_ANDROID_IMAGE" == 'system-images;android-36;google_apis;x86_64' &&
+               "$guest_memory" == 3072 && "$scoped_cleanup" == 1 &&
+               "$WEAVE_TEST_STOCK_LAUNCHER" == com.google.android.apps.nexuslauncher &&
+               -r /dev/kvm && -w /dev/kvm ]] || exit 1
+            grep -Fx 'Non-root KVM API12 and disposable VM creation verified; capability check made no access changes' "$WEAVE_TEST_RESULTS/existing-kvm-preflight.txt"
+            start_guest weave-storage
+            if ! python3 tools/wait-android-ready.py emulator-5580 "$WEAVE_TEST_RESULTS/guest-ui-before-build.txt" |
+              tee "$WEAVE_TEST_RESULTS/guest-readiness-before-build.txt"; then
+              python3 tools/collect-android-failure.py "$ANDROID_HOME/platform-tools/adb" 5041 \
+                emulator-5580 "$WEAVE_TEST_RESULTS" || true
+              exit 1
+            fi
+            # Reject renderer drift before costly builds, then preserve a second post-build receipt.
+            grep -F 'vulkan_mode_selected:lavapipe' "$log" | tee "$WEAVE_TEST_RESULTS/renderer-before-build.txt"
+            grep -F "ICD set to 'lavapipe'" "$log" | tee -a "$WEAVE_TEST_RESULTS/renderer-before-build.txt"
+            grep -F 'Selecting Vulkan device: llvmpipe' "$log" | tee -a "$WEAVE_TEST_RESULTS/renderer-before-build.txt"
+            prebuild_emulator_pid="$WEAVE_TEST_EMULATOR_PID"
+            prebuild_supervisor_pid="$emulator_pid"
+            prebuild_supervisor_token="$emulator_owner"
+            [[ "$prebuild_emulator_pid" =~ ^[1-9][0-9]*$ && "$prebuild_supervisor_pid" =~ ^[1-9][0-9]*$ &&
+               "$prebuild_emulator_pid" != "$prebuild_supervisor_pid" && -n "$prebuild_supervisor_token" &&
+               "$(python3 tools/cleanup-android-hosted-runner.py main-pid "$prebuild_supervisor_token" "$emulator_ready_receipt")" == "$prebuild_emulator_pid" ]] || exit 1
+            kill -0 "$prebuild_emulator_pid"
+            kill -0 "$prebuild_supervisor_pid"
+            prebuild_emulator_birth="$(LC_ALL=C ps -p "$prebuild_emulator_pid" -o lstart=)"
+            [[ -n "$prebuild_emulator_birth" ]] || exit 1
+            printf 'emulator_pid=%s\nemulator_birth=%s\nsupervisor_pid=%s\nsupervisor_token=%s\nimage=%s\n' \
+              "$prebuild_emulator_pid" "$prebuild_emulator_birth" "$prebuild_supervisor_pid" "$prebuild_supervisor_token" "$WEAVE_ANDROID_IMAGE" > "$WEAVE_TEST_RESULTS/guest-owner-before-build.txt"
+          fi
           if [[ "$WEAVE_UX_CONTROL" == 1 ]]; then
             stable_control_sha=''
-            # Use the verified public stable release for the one scoped PR acceptance.
-            if [[ "$WEAVE_EMULATOR_GPU" == lavapipe && "$GITHUB_REF" == 'refs/pull/276/merge' ]]; then
+            stable_control_tree=''
+            # Use the verified public stable release for each scoped PR acceptance.
+            if [[ "$WEAVE_B197_KVM36" == 1 ]]; then
+              stable=weave-next-v0.8.28
+              stable_control_sha=c97ac5ea24cfe9dd3b337805fabe0ec7e137f566
+              stable_control_tree=737925a73f6dbf2def5e14f94fd59c6de336952c
+            elif [[ "$WEAVE_EMULATOR_GPU" == lavapipe && "$GITHUB_REF" == 'refs/pull/276/merge' ]]; then
               stable=weave-next-v0.8.27
               stable_control_sha=102135fc69854af28375fc097aa43ffe6c0c99ce
             elif [[ "$WEAVE_EMULATOR_GPU" == lavapipe ]]; then
@@ -339,14 +546,37 @@ jobs:
               echo 'Stable control tag did not resolve to the verified public Android release commit.' >&2
               exit 1
             fi
+            if [[ -n "$stable_control_tree" && "$(git rev-parse 'FETCH_HEAD^{tree}')" != "$stable_control_tree" ]]; then
+              echo 'Stable control tag did not resolve to the verified public Android release tree.' >&2
+              exit 1
+            fi
             control="$RUNNER_TEMP/weave-stable-control"
             git worktree add --detach "$control" FETCH_HEAD
+            if [[ "$WEAVE_B197_KVM36" == 1 ]]; then
+              [[ "$(git -C "$control" rev-parse HEAD)" == "$stable_control_sha" &&
+                 "$(git -C "$control" rev-parse 'HEAD^{tree}')" == "$stable_control_tree" ]] || exit 1
+            fi
             (cd "$control" && ./gradlew assembleDebug --no-daemon --no-configuration-cache)
             export WEAVE_STABLE_DEBUG_APK="$control/app/build/outputs/apk/debug/app-x86_64-debug.apk"
             export WEAVE_STABLE_DEBUG_REF="$stable@$(git -C "$control" rev-parse HEAD)"
             ./gradlew assembleDebug assembleDebugAndroidTest --no-daemon --no-configuration-cache
           fi
-          start_guest weave-storage
+          if [[ "$WEAVE_B197_KVM36" == 1 ]]; then
+            # Gradle ran with the already-qualified empty guest idle. Reject any
+            # process change, then requalify the same guest before installing either APK.
+            [[ -n "$prebuild_emulator_pid" && "$WEAVE_TEST_EMULATOR_PID" == "$prebuild_emulator_pid" &&
+               "$emulator_pid" == "$prebuild_supervisor_pid" && "$emulator_owner" == "$prebuild_supervisor_token" &&
+               "$(python3 tools/cleanup-android-hosted-runner.py main-pid "$prebuild_supervisor_token" "$emulator_ready_receipt")" == "$prebuild_emulator_pid" ]] || exit 1
+            kill -0 "$prebuild_emulator_pid"
+            kill -0 "$prebuild_supervisor_pid"
+            postbuild_emulator_birth="$(LC_ALL=C ps -p "$prebuild_emulator_pid" -o lstart=)"
+            [[ -n "$postbuild_emulator_birth" && "$postbuild_emulator_birth" == "$prebuild_emulator_birth" ]] || exit 1
+            printf 'emulator_pid=%s\nemulator_birth=%s\nsupervisor_pid=%s\nsupervisor_token=%s\nimage=%s\n' \
+              "$prebuild_emulator_pid" "$postbuild_emulator_birth" "$prebuild_supervisor_pid" "$prebuild_supervisor_token" "$WEAVE_ANDROID_IMAGE" > "$WEAVE_TEST_RESULTS/guest-owner-after-build.txt"
+            cmp -s "$WEAVE_TEST_RESULTS/guest-owner-before-build.txt" "$WEAVE_TEST_RESULTS/guest-owner-after-build.txt"
+          else
+            start_guest weave-storage
+          fi
           if [[ "$WEAVE_UX_CONTROL" == 1 ]]; then
             # Qualify this empty guest before either APK is installed.
             if ! python3 tools/wait-android-ready.py emulator-5580 "$WEAVE_TEST_RESULTS/guest-ui.txt" |
@@ -362,6 +592,12 @@ jobs:
               > "$WEAVE_TEST_RESULTS/emulator-renderer-startup.txt" || true
             timeout 10s "$ANDROID_HOME/platform-tools/adb" -P 5041 -s emulator-5580 shell dumpsys SurfaceFlinger |
               grep -iE 'GLES:|VkPhysicalDevice|llvmpipe|lavapipe' > "$WEAVE_TEST_RESULTS/guest-renderer.txt" || true
+            if [[ "$WEAVE_B197_KVM36" == 1 ]]; then
+              grep -F 'vulkan_mode_selected:lavapipe' "$WEAVE_TEST_RESULTS/emulator-renderer-startup.txt"
+              grep -F "ICD set to 'lavapipe'" "$WEAVE_TEST_RESULTS/emulator-renderer-startup.txt"
+              grep -F 'Selecting Vulkan device: llvmpipe' "$WEAVE_TEST_RESULTS/emulator-renderer-startup.txt"
+              test -s "$WEAVE_TEST_RESULTS/guest-renderer.txt"
+            fi
           fi
           bash tools/test-android-storage.sh emulator-5580
           # Includes saved reload, restore, and focused subscription read regressions.
@@ -383,6 +619,13 @@ jobs:
           ' "$WEAVE_TEST_RESULTS/instrumentation.txt"
           # Preserve every previously passing storage test, not just the count.
           python3 tools/verify-android-storage-roster.py tools/android-storage-test-roster.txt "$WEAVE_TEST_RESULTS/instrumentation.txt"
+      - name: Revoke and verify exact one-time PR277 runner UID KVM ACL restoration
+        if: ${{ always() && ((github.event_name == 'pull_request' && github.event.pull_request.number == 277 && github.repository == 'sundaysebasidian-byte/weave-client' && github.repository_id == '1335945585' && github.repository_owner_id == '292981763' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-27-b197') && github.event.action == 'synchronize' && github.event.before == 'f1db45e03a12b67f4af82bd714b6333dfcc23fcb' && github.event.after == github.event.pull_request.head.sha && github.event.pull_request.base.sha == 'c97ac5ea24cfe9dd3b337805fabe0ec7e137f566' && github.run_attempt == 1) }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/weave-storage-results"
+          python3 tools/qualify-pr277-kvm-single-acl.py revoke 2>&1 | tee "$RUNNER_TEMP/weave-storage-results/pr277-single-kvm-acl-revoke.txt"
       - name: Revoke this job UID's temporary KVM permission
         if: ${{ always() && (((github.event_name == 'pull_request' && github.event.pull_request.number == 196 && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-18') || (github.event_name == 'pull_request' && github.event.pull_request.number == 276 && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-26-b196'))) }}
         shell: bash

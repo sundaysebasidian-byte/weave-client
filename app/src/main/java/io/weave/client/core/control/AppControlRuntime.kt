@@ -35,7 +35,12 @@ internal data class CoreControlStatus(
             json.optJSONArray("apps")?.let { rows ->
                 for (i in 0 until rows.length()) rows.getJSONObject(i).let {
                     val uid = it.getInt("uid")
-                    counted[uid] = it.getLong("counted")
+                    val count = when (val raw = it.opt("counted")) {
+                        is Int -> raw.toLong()
+                        is Long -> raw
+                        else -> null
+                    }
+                    if (count != null && count >= 0) counted[uid] = count else counted.remove(uid)
                     refused[uid] = it.getLong("refused")
                     if (it.getBoolean("blocked")) blocked += uid
                 }
@@ -51,6 +56,14 @@ internal data class CoreControlStatus(
             return CoreControlStatus(counted, blocked, refused, json.optLong("unknown"), nodes)
         }
     }
+}
+
+/** Apply and report against one provider identity snapshot. The caller owns the lock. */
+internal inline fun <A, S, R> withResolvedControlSnapshot(
+    resolve: () -> A, apply: (A) -> S, report: (A, S) -> R,
+): R {
+    val apps = resolve()
+    return report(apps, apply(apps))
 }
 
 /** What the control page shows for one app while the VPN runs. */
@@ -153,14 +166,14 @@ internal class AppControlRuntime(
     }
 
     suspend fun live(): LiveControls = lock.withLock {
-        val status = apply()
-        val apps = resolve()
-        LiveControls(
-            apps.entries.associate { (app, uid) ->
-                app.packageName to LiveControl(ledger.used(app.packageName), status != null && uid in status.blocked, status?.refused?.get(uid) ?: 0)
-            },
-            status?.unknown ?: 0, enforced,
-        )
+        withResolvedControlSnapshot({ resolve() }, { apply(it) }) { apps, status ->
+            LiveControls(
+                apps.entries.associate { (app, uid) ->
+                    app.packageName to LiveControl(ledger.used(app.packageName), status != null && uid in status.blocked, status?.refused?.get(uid) ?: 0)
+                },
+                status?.unknown ?: 0, enforced,
+            )
+        }
     }
 
     suspend fun stop() = withContext(NonCancellable) {
@@ -262,9 +275,8 @@ internal class AppControlRuntime(
         }
     }
 
-    private fun apply(): CoreControlStatus? {
+    private fun apply(apps: Map<AppControl, Int> = resolve()): CoreControlStatus? {
         val current = book ?: AppControlBook()
-        val apps = resolve()
         val today = LocalDate.now()
         network()?.let { (handle, isMetered) ->
             metered = isMetered

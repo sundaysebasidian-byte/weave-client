@@ -37,6 +37,9 @@ internal class SocketUidAttributionCache(
         source: String,
         detectedUid: Int,
     ): Int {
+        // The identity retry exception only belongs to UDP. A TCP source port
+        // may be reused by a distinct socket connecting to a different destination.
+        if (protocol != 17) return detectedUid
         val now = nowMillis()
         val key = FlowKey(protocol, source)
         if (detectedUid > 0) {

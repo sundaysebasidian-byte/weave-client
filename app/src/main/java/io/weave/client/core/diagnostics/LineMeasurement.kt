@@ -39,7 +39,8 @@ internal object MeasureEndpoints {
             val uri = URI(text)
             text.takeIf {
                 (uri.scheme.equals("https", true) || uri.scheme.equals("http", true)) && !uri.host.isNullOrBlank() &&
-                    uri.rawUserInfo == null && uri.rawFragment == null
+                    uri.rawUserInfo == null && uri.rawFragment == null &&
+                    (uri.port == -1 || uri.port in 1..65535) && uri.rawAuthority?.endsWith(':') == false
             }
         } catch (_: java.net.URISyntaxException) {
             null
@@ -60,20 +61,38 @@ internal data class LatencySample(val setupMs: Long, val rttMs: Long, val reason
 
 @Immutable
 internal data class LatencyReport(val chain: List<String>, val samples: List<LatencySample>) {
-    private val times = samples.filter { it.reason == null }.map { it.rttMs.coerceAtLeast(0) }
-
-    val succeeded: Int get() = times.size
-    val failurePercent: Int get() = if (samples.isEmpty()) 100 else ((samples.size - times.size) * 100.0 / samples.size).roundToInt()
-    val medianMs: Long? = times.sorted().takeIf { it.isNotEmpty() }?.let {
-        val low = it[(it.size - 1) / 2]
-        low + (it[it.size / 2] - low) / 2
-    }
-
+    val succeeded: Int
+    val failurePercent: Int get() = if (samples.isEmpty()) 100 else ((samples.size - succeeded) * 100.0 / samples.size).roundToInt()
+    val medianMs: Long?
     /** Mean change between neighbouring answers. One answer has no jitter. */
-    val jitterMs: Long? = times.zipWithNext { a, b -> abs(a - b) }.let { if (it.isEmpty()) null else it.average().roundToLong() }
+    val jitterMs: Long?
+    /** The most frequent reason stands for the line; a tie keeps first occurrence. */
+    val reason: FailureReason?
 
-    /** The most frequent reason stands for the line. */
-    val reason: FailureReason? = samples.mapNotNull { it.reason }.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key
+    init {
+        val times = LongArray(samples.size)
+        var count = 0
+        var changes = 0.0
+        var failures: MutableMap<FailureReason, Int>? = null
+        for (sample in samples) {
+            val failure = sample.reason
+            if (failure != null) {
+                val tally = failures ?: LinkedHashMap<FailureReason, Int>().also { failures = it }
+                tally[failure] = (tally[failure] ?: 0) + 1
+                continue
+            }
+            val time = sample.rttMs.coerceAtLeast(0)
+            if (count != 0) changes += abs(time - times[count - 1]).toDouble()
+            times[count++] = time
+        }
+        succeeded = count
+        jitterMs = if (count < 2) null else (changes / (count - 1)).roundToLong()
+        java.util.Arrays.sort(times, 0, count)
+        medianMs = if (count == 0) null else times[(count - 1) / 2].let { low ->
+            low + (times[count / 2] - low) / 2
+        }
+        reason = failures?.entries?.maxByOrNull { it.value }?.key
+    }
 
     companion object {
         /** Reliability first: a fast line that drops requests is not the better one. */

@@ -22,7 +22,8 @@ final class StoredUsageDecoder {
                 amount = 0;
             } else {
                 int digit = ch - '0';
-                if (digit < 0 || digit > 9 || amount > (Long.MAX_VALUE - digit) / 10) return null;
+                if (digit < 0 || digit > 9 || amount > Long.MAX_VALUE / 10
+                        || (amount == Long.MAX_VALUE / 10 && digit > Long.MAX_VALUE % 10)) return null;
                 hasDigit = true;
                 amount = amount * 10 + digit;
             }

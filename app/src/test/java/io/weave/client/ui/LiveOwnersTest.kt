@@ -175,4 +175,23 @@ class LiveOwnersTest {
         assertFalse(TrustedWifiId.passwordless(WifiInfo.SECURITY_TYPE_WEP))
         assertFalse(TrustedWifiId.passwordless(WifiInfo.SECURITY_TYPE_PSK))
     }
+
+
+    @Test fun replacingKnownIdAtCapacityDoesNotEvictAnUnrelatedOwner() {
+        val cache = ConnectionOwnerCache()
+        repeat(8192) { cache.resolve("id$it", start) { 10123 } }
+        assertEquals(10124, cache.resolve("id8191", "2026-02-01T00:00:01Z") { 10124 })
+        assertEquals(10123, cache.resolve("id0", start) { error("unrelated owner was evicted") })
+    }
+
+    @Test fun speedCopyReusesParsedLifetimeButOrdinaryLifetimeChangesRemainFresh() {
+        val initial = requireNotNull(row.startedAtInstant)
+        val speed = row.withBytesPerSecond(123)
+        assertSame(initial, speed.startedAtInstant)
+        assertEquals(123L, speed.bytesPerSecond)
+        assertNull(speed.copy(startedAt = "invalid").startedAtInstant)
+        assertEquals(Instant.parse("2026-02-01T00:00:01Z"),
+            speed.copy(startedAt = "2026-02-01T00:00:01Z").startedAtInstant)
+    }
+
 }

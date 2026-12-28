@@ -162,4 +162,25 @@ class AutomaticVpnStartTest {
         withTimeout(2000) { retry.await() }
     }
 
+
+
+    @Test fun nativeAttemptTimeDoesNotConsumeOfflineBudgetAfterAnEarlierWait() = runBlocking {
+        var online = false
+        var calls = 0
+        val gate = AutomaticVpnStart()
+        val pending = async(start = CoroutineStart.UNDISPATCHED) {
+            gate.await({ true }, { online }, {}, maxOfflineMs = 100) {
+                if (++calls == 1) {
+                    kotlinx.coroutines.delay(175)
+                    gate.changed()
+                    null
+                } else "connected"
+            }
+        }
+        online = true
+        gate.changed()
+        assertEquals("connected", withTimeout(2000) { pending.await() })
+        assertEquals(2, calls)
+    }
+
 }

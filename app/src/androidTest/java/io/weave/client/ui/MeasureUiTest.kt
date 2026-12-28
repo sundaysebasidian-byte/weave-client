@@ -306,6 +306,10 @@ class MeasureUiTest {
         compose.onNodeWithTag("measure-run").assertIsNotEnabled()
         compose.onNodeWithTag("speed-upload-url").performTextReplacement("not an address")
         compose.onNodeWithTag("measure-run").assertIsNotEnabled()
+        for (url in listOf("https://up.fixture:0/", "https://up.fixture:65536/", "https://up.fixture:/")) {
+            compose.onNodeWithTag("speed-upload-url").performTextReplacement(url)
+            compose.onNodeWithTag("measure-run").assertIsNotEnabled()
+        }
         compose.onNodeWithTag("speed-upload-url").performTextReplacement("https://up.fixture/")
         compose.onNodeWithTag("speed-download-url").performTextReplacement("https://down.fixture/file")
         compose.onNodeWithTag("measure-run").assertIsEnabled()

@@ -53,18 +53,28 @@ internal data class NodeFilter(
             NodeOrder.DEFAULT -> Unit
             NodeOrder.NAME -> rows.sortWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.alias ?: it.name })
             else -> {
-                val keyed = rows.mapIndexed { index, node ->
+                // At most 31 bits for a List index and 33 for signed Int score plus null.
+                // Flip the sign bit before the signed primitive sort to obtain unsigned order.
+                val keys = LongArray(rows.size)
+                rows.forEachIndexed { index, node ->
                     if (index % 128 == 0) check()
                     val sample = health[node.name]
-                    node to when (order) {
+                    val metric = when (order) {
                         NodeOrder.LATENCY -> sample?.latencyMs
                         NodeOrder.JITTER -> sample?.jitterMs
                         NodeOrder.P95 -> sample?.p95LatencyMs
                         else -> null
                     }
-                }.sortedWith(compareBy(nullsLast<Int>()) { it.second })
+                    val rank = metric?.let { it.toLong() - Int.MIN_VALUE } ?: (1L shl 32)
+                    keys[index] = ((rank shl 31) or index.toLong()) xor Long.MIN_VALUE
+                }
                 check()
-                return keyed.map { it.first }
+                keys.sort()
+                check()
+                return List(keys.size) { index ->
+                    if (index % 128 == 0) check()
+                    rows[(keys[index] and Int.MAX_VALUE.toLong()).toInt()]
+                }
             }
         }
         return rows

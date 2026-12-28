@@ -11,11 +11,13 @@ internal enum class NetworkAvailabilityTransition {
  */
 internal class NetworkAvailabilityTracker<T> {
     private val available = linkedSetOf<T>()
+    private var snapshot = emptyList<T>()
 
     @Synchronized
     fun update(network: T, isAvailable: Boolean): NetworkAvailabilityTransition {
         val changed = if (isAvailable) available.add(network) else available.remove(network)
         if (!changed) return NetworkAvailabilityTransition.NONE
+        snapshot = java.util.Collections.unmodifiableList(ArrayList(available))
         return if (available.isEmpty()) {
             NetworkAvailabilityTransition.UNAVAILABLE
         } else {
@@ -26,8 +28,9 @@ internal class NetworkAvailabilityTracker<T> {
     @Synchronized
     fun clear() {
         available.clear()
+        snapshot = emptyList()
     }
 
     @Synchronized
-    fun snapshot(): List<T> = available.toList()
+    fun snapshot(): List<T> = snapshot
 }
