@@ -114,7 +114,7 @@ class Android197AdditionalHostBenchmarkTest {
         val odd = listOf(extreme, extreme.copy(count=TrafficCount(-1,Long.MIN_VALUE,-3)), tied)
         check(priorRankTraffic(odd) == rankTraffic(odd))
         println("BUILD197-PORT-PARITY traffic=203")
-        // Exercise the lazy duplicate-aggregation path with signed/wrap/saturation extremes,
+        // Preserve all observed withdrawn ranking workloads and signed/wrap/saturation extremes,
         // singleton and duplicate keys, including both sides of the unchanged 420 cutoff.
         val signed = longArrayOf(Long.MIN_VALUE, Long.MIN_VALUE + 1, -2, -1, 0, 1, 2, Long.MAX_VALUE - 1, Long.MAX_VALUE)
         for (n in listOf(419, 420, 421, 3600)) {
@@ -129,7 +129,7 @@ class Android197AdditionalHostBenchmarkTest {
             }
         }
         println("BUILD197-PORT-PARITY traffic-signed=32")
-        // Prove empty/singleton fast path against literal prior and independently exact signed values.
+        // Exact .28 rank rollback: preserve all signed values and original freshly aggregated count identity.
         check(rankTraffic(emptyList()) == priorRankTraffic(emptyList()))
         var singletonChecks = 0
         for (up in signed) for (down in signed) for (appearances in signed) {
@@ -139,7 +139,7 @@ class Android197AdditionalHostBenchmarkTest {
             val actual = rankTraffic(rows)
             check(TrafficCount() + count == count)
             check(actual == priorRankTraffic(rows) && actual == listOf("singleton" to count))
-            check(actual.single().second === count)
+            check(actual.single().second !== count)
             singletonChecks++
         }
         println("BUILD197-SINGLETON-PARITY cases=$singletonChecks empty=1")
