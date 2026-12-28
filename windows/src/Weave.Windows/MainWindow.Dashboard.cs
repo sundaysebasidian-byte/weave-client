@@ -41,6 +41,12 @@ public sealed partial class MainWindow
         foreach (var page in _pageElements) PageMotion.Entrance(page[0], 0);
         LoadCloseBehavior();
         ContentScroll.SizeChanged += (_, _) => UpdateListHeights();
+        // A deliberate interaction with the page/scrollbar supersedes an
+        // unfinished automatic viewport restoration, including touch and
+        // nested controls which already handled the routed input.
+        ContentScroll.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, _) => ReleasePageRestoreForUser()), true);
+        ContentScroll.AddHandler(UIElement.PointerWheelChangedEvent, new PointerEventHandler((_, _) => ReleasePageRestoreForUser()), true);
+        ContentScroll.PreviewKeyDown += (_, _) => ReleasePageRestoreForUser();
         RootGrid.SizeChanged += (_, e) =>
         {
             UpdateTitleBarInset(); UpdateCellWidths();
@@ -423,6 +429,7 @@ public sealed partial class MainWindow
     {
         if (_closed || _page == page) return;
         RetireNodeContextMenu();
+        RetirePageRestore(); // leave an unowned outgoing viewport pending in the memory
         var visit = _pageVisits.Begin(_page, page, ContentScroll.VerticalOffset);
         foreach (var element in _pageElements[int.Parse(_page)]) element.Visibility = Visibility.Collapsed;
         _page = page;
@@ -434,18 +441,151 @@ public sealed partial class MainWindow
         // Another visit may start before this one ever owns the shared viewport.
         // Do not apply a superseded scroll or remember that viewport for its page.
         // Focus follows the live restoration, not a departed (or now populated) library.
-        DispatcherQueue.TryEnqueue(() =>
+        Action restore = () => RestorePageVisit(visit, focusEmptyLibrary);
+        DispatcherQueue.TryEnqueue(() => restore());
+    }
+
+    private sealed class PageRestoreAttempt(PageVisitMemory.Visit visit, bool focusEmpty)
+    {
+        internal readonly PageVisitMemory.Visit Visit = visit;
+        internal readonly bool FocusEmpty = focusEmpty;
+        internal bool UpdatingLayout, MeasuringLayout, CallingChangeView;
+        internal int LayoutChecks, UnmatchedFinalViews;
+        internal double? Target;
+    }
+
+    private PageRestoreAttempt? _pageRestore;
+    private const int MaxUnmatchedPageRestoreFinalViews = 4;
+
+    private bool OwnsPageRestore(PageVisitMemory.Visit visit) =>
+        !_closed && !_shuttingDown && !_hiddenToTray && !_minimized &&
+        _page == visit.Page && _pageVisits.OwnsRestore(visit);
+
+    private void RetirePageRestore(PageRestoreAttempt? expected = null)
+    {
+        if (_pageRestore is null || (expected is not null && !ReferenceEquals(_pageRestore, expected))) return;
+        _pageRestore = null;
+        PageStack.LayoutUpdated -= PageRestoreLayoutUpdated;
+        ContentScroll.ViewChanged -= PageRestoreViewChanged;
+    }
+
+    private void AbandonPageRestore()
+    {
+        if (_pageVisits.Current is { } visit) _pageVisits.AbandonRestore(visit);
+        RetirePageRestore();
+    }
+
+    private void AbandonPageRestore(PageRestoreAttempt attempt)
+    {
+        if (!ReferenceEquals(_pageRestore, attempt)) return;
+        _pageVisits.AbandonRestore(attempt.Visit);
+        RetirePageRestore(attempt);
+    }
+
+    private void ReleasePageRestoreForUser()
+    {
+        _pageVisits.TakeViewportForUser();
+        RetirePageRestore();
+    }
+
+    private void RestorePageVisit(PageVisitMemory.Visit visit, bool focusEmptyLibrary)
+    {
+        if (!OwnsPageRestore(visit)) return;
+        var attempt = new PageRestoreAttempt(visit, focusEmptyLibrary);
+        RetirePageRestore();
+        _pageRestore = attempt;
+        PageStack.LayoutUpdated += PageRestoreLayoutUpdated;
+        // The normal-priority dispatcher callback can precede arrange of the
+        // newly visible page. ChangeView would then clamp against the previous
+        // page's scrollable range. Force at most one pending layout pass for
+        // the still-current visit, never for superseded rapid callbacks.
+        if (ContentScroll.IsLoaded)
         {
-            if (_closed || !_pageVisits.IsCurrent(visit) || _page != visit.Page) return;
-            try
-            {
-                ContentScroll.ChangeView(null, visit.Offset, null, true);
-                if (focusEmptyLibrary && !_closed && !_hiddenToTray && !_minimized &&
-                    _pageVisits.IsCurrent(visit) && _page == "1" && _dataLoaded && _model.Subscriptions.Count == 0)
-                    (_importOpen ? (Control)SubscriptionUrlBox : EmptyAddButton).Focus(FocusState.Keyboard);
-            }
-            finally { _pageVisits.Complete(visit); }
-        });
+            attempt.UpdatingLayout = true;
+            try { ContentScroll.UpdateLayout(); }
+            catch { AbandonPageRestore(attempt); throw; }
+            finally { attempt.UpdatingLayout = false; }
+        }
+        ApplyMeasuredPageRestore(attempt);
+    }
+
+    private void PageRestoreLayoutUpdated(object? sender, object args)
+    {
+        if (_pageRestore is { } attempt) ApplyMeasuredPageRestore(attempt);
+    }
+
+    private void ApplyMeasuredPageRestore(PageRestoreAttempt attempt)
+    {
+        if (!ReferenceEquals(_pageRestore, attempt)) return;
+        if (!OwnsPageRestore(attempt.Visit)) { AbandonPageRestore(attempt); return; }
+        if (attempt.UpdatingLayout || attempt.MeasuringLayout || attempt.Target is not null) return;
+        attempt.MeasuringLayout = true;
+        try { ApplyMeasuredPageRestoreCore(attempt); }
+        finally { attempt.MeasuringLayout = false; }
+    }
+
+    private void ApplyMeasuredPageRestoreCore(PageRestoreAttempt attempt)
+    {
+        var page = (FrameworkElement)_pageElements[int.Parse(attempt.Visit.Page)][0];
+        if (!ContentScroll.IsLoaded || !PageStack.IsLoaded || !page.IsLoaded) return;
+        var view = new PageVisitMemory.Viewport(page.ActualHeight, PageStack.ActualHeight,
+            ContentScroll.ExtentHeight, ContentScroll.ViewportHeight, ContentScroll.ScrollableHeight,
+            ContentScroll.Padding.Top + ContentScroll.Padding.Bottom);
+        // A small bounded number of *actual layout notifications*, no timers
+        // or polling, covers a further ScrollViewer extent publication after
+        // UpdateLayout. Preserve the previous remembered offset on failure.
+        attempt.LayoutChecks++;
+        if (page.Visibility != Visibility.Visible || !ReferenceEquals(ContentScroll.Content, PageStack) ||
+            !double.IsFinite(ContentScroll.ZoomFactor) || Math.Abs(ContentScroll.ZoomFactor - 1) > 0.001 ||
+            !_pageVisits.TryPlanRestore(attempt.Visit, view, out var target))
+        {
+            if (attempt.LayoutChecks >= 3) AbandonPageRestore(attempt);
+            return;
+        }
+
+        // Layout observers can synchronously reenter the UI or move to a
+        // new visit. Only the still-owned, not-yet-armed attempt may write.
+        if (!ReferenceEquals(_pageRestore, attempt) || !OwnsPageRestore(attempt.Visit)) return;
+        PageStack.LayoutUpdated -= PageRestoreLayoutUpdated;
+        attempt.Target = target;
+        ContentScroll.ViewChanged += PageRestoreViewChanged;
+        attempt.CallingChangeView = true;
+        bool changed;
+        try { changed = ContentScroll.ChangeView(null, target, null, true); }
+        catch { AbandonPageRestore(attempt); throw; }
+        finally { attempt.CallingChangeView = false; }
+        if (!FinishPageRestore(attempt) &&
+            (!changed || attempt.UnmatchedFinalViews >= MaxUnmatchedPageRestoreFinalViews))
+            AbandonPageRestore(attempt);
+    }
+
+    private void PageRestoreViewChanged(object? sender, ScrollViewerViewChangedEventArgs e)
+    {
+        if (e.IsIntermediate || _pageRestore is not { } attempt) return;
+        if (!OwnsPageRestore(attempt.Visit)) { AbandonPageRestore(attempt); return; }
+        // Shared ScrollViewer final events are not tagged with their originating
+        // ChangeView. An older nonmatching final must not immediately retire
+        // an accepted current target. Only actual matching offset grants
+        // ownership. Never issue a second ChangeView; bound unmatched finals
+        // and let user input/new visit/lifecycle explicitly retire the attempt.
+        if (!attempt.CallingChangeView && FinishPageRestore(attempt)) return;
+        if (attempt.UnmatchedFinalViews < MaxUnmatchedPageRestoreFinalViews)
+            attempt.UnmatchedFinalViews++;
+        if (!attempt.CallingChangeView && attempt.UnmatchedFinalViews >= MaxUnmatchedPageRestoreFinalViews)
+            AbandonPageRestore(attempt);
+    }
+
+    private bool FinishPageRestore(PageRestoreAttempt attempt)
+    {
+        if (!ReferenceEquals(_pageRestore, attempt) || !OwnsPageRestore(attempt.Visit) ||
+            attempt.Target is not double target ||
+            !_pageVisits.TryCompleteRestore(attempt.Visit, target, ContentScroll.VerticalOffset))
+            return false;
+        RetirePageRestore(attempt);
+        if (attempt.FocusEmpty && !_closed && !_shuttingDown && !_hiddenToTray && !_minimized &&
+            _pageVisits.IsCurrent(attempt.Visit) && _page == "1" && _dataLoaded && _model.Subscriptions.Count == 0)
+            (_importOpen ? (Control)SubscriptionUrlBox : EmptyAddButton).Focus(FocusState.Keyboard);
+        return true;
     }
 
     private void UpdateNavigation()

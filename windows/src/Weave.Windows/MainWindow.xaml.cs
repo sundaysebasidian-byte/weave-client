@@ -151,6 +151,7 @@ public sealed partial class MainWindow : Window
             if (_shutdownComplete) return;
             args.Cancel = true;
             _dnsValidationReveal = null;
+            AbandonPageRestore();
             if (_closeToTray && _tray?.Available == true && !_shuttingDown) { _hiddenToTray = true; StopSampling(); SyncDashboardTelemetry(); Knot.StopWeaving(); AppWindow.Hide(); return; }
             await ShutdownAsync(closeWindow: true);
         };
@@ -160,12 +161,12 @@ public sealed partial class MainWindow : Window
             var minimized = IsMinimized();
             if (minimized == _minimized) return;
             _minimized = minimized;
-            if (minimized) _dnsValidationReveal = null;
+            if (minimized) { _dnsValidationReveal = null; AbandonPageRestore(); }
             DispatcherQueue.TryEnqueue(UpdateSampling);
         };
         Activated += (_, args) =>
         {
-            if (args.WindowActivationState == WindowActivationState.Deactivated) _dnsValidationReveal = null;
+            if (args.WindowActivationState == WindowActivationState.Deactivated) { _dnsValidationReveal = null; AbandonPageRestore(); }
             if (!_closed) UpdateSampling();
         };
         UpdateStatus();
@@ -1181,6 +1182,7 @@ public sealed partial class MainWindow : Window
     {
         if (_shuttingDown || _shutdownComplete) return;
         _shuttingDown = true;
+        AbandonPageRestore();
         Knot.StopRenderingForShutdown();
         TrySavePreferences();
         RetireQualityReport();
