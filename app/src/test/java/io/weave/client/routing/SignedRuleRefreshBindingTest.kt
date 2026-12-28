@@ -2,28 +2,38 @@ package io.weave.client.routing
 
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.*
 import org.junit.Assert.*
 import org.junit.Test
 
 class SignedRuleRefreshBindingTest {
     private class Fixture : AutoCloseable {
-        val owner = Executors.newSingleThreadExecutor { Thread(it, "signed-rule-test-owner") }.asCoroutineDispatcher()
-        val worker = Executors.newSingleThreadExecutor { Thread(it, "signed-rule-test-worker") }.asCoroutineDispatcher()
+        // Coroutine debug mode appends coroutine labels to thread names. The actual
+        // executor-owned Thread identity is the ownership contract, not its display name.
+        private val ownerThread = AtomicReference<Thread>()
+        private val workerThread = AtomicReference<Thread>()
+        val owner = Executors.newSingleThreadExecutor {
+            Thread(it, "signed-rule-test-owner").also(ownerThread::set)
+        }.asCoroutineDispatcher()
+        val worker = Executors.newSingleThreadExecutor {
+            Thread(it, "signed-rule-test-worker").also(workerThread::set)
+        }.asCoroutineDispatcher()
+        fun assertWorker() = assertSame(workerThread.get(), Thread.currentThread())
         val held = AtomicInteger()
         var published = 0
         var detached = 0
         fun attach() {
-            assertEquals("signed-rule-test-owner", Thread.currentThread().name)
+            assertSame(ownerThread.get(), Thread.currentThread())
             assertEquals(1, held.incrementAndGet())
         }
         fun detach() {
-            assertEquals("signed-rule-test-owner", Thread.currentThread().name)
+            assertSame(ownerThread.get(), Thread.currentThread())
             assertEquals(0, held.decrementAndGet())
             detached++
         }
         fun publish() {
-            assertEquals("signed-rule-test-owner", Thread.currentThread().name)
+            assertSame(ownerThread.get(), Thread.currentThread())
             assertEquals(1, held.get())
             published++
         }
@@ -61,7 +71,12 @@ class SignedRuleRefreshBindingTest {
                         publish = { f.publish(); throw failure }) { committed -> committed() }
                 }
             }
-            assertSame(failure, result.exceptionOrNull())
+            // Debug stack-trace recovery may wrap the original throwable in an equal
+            // type/message copy. Still require the exact fixture failure as the original object.
+            val observed = result.exceptionOrNull()
+            assertEquals(failure.javaClass, observed?.javaClass)
+            assertEquals(failure.message, observed?.message)
+            assertSame(failure, if (observed === failure) observed else observed?.cause)
             assertEquals("publication failure leaked reference", 0, f.held.get())
             assertEquals(1, f.detached)
             assertEquals(1, f.published)
@@ -73,7 +88,7 @@ class SignedRuleRefreshBindingTest {
             val reached = CompletableDeferred<Unit>()
             val job = launch(f.worker) {
                 withSignedRuleRefreshBinding(f.owner, f.worker, f::attach, f::detach, f::publish) { committed ->
-                    assertEquals("signed-rule-test-worker", Thread.currentThread().name)
+                    f.assertWorker()
                     committed(); committed()
                     reached.complete(Unit)
                     awaitCancellation()

@@ -20,7 +20,7 @@
 - 订阅变更对比针对单一匹配对象减少临时容器。
 - 流量图表直接按原顺序累计横纵轴宽度数据，减少中间映射分配。
 - 启动器没有收藏节点时跳过不必要的大目录映射。
-- 历史流量排行在重复分组时复用计数，减少重复聚合分配。
+- 密集重复分组的历史流量排行使用私有累加器，减少聚合分配；小型或稀疏历史沿用原有路径，输出计数保持独立对象。
 - 内核短日志流按需扩充读取缓冲区，减少未使用的字符数组分配。
 - 内核的小型响应按需扩充读取缓冲区，减少热点流量和抓包状态查询的临时字节数组分配。
 - 清空应用搜索时预分配完整结果列表，保留原有顺序和取消机制。
@@ -46,7 +46,7 @@
 - Reduce temporary collections for single-item subscription comparisons.
 - Accumulate traffic chart axis widths directly in the original order, avoiding intermediate maps.
 - Skip an unnecessary large-catalog mapping when launcher favorites are empty.
-- Reuse counts in repeated-group historical traffic rankings, reducing aggregation allocations.
+- Reduce aggregation allocations for dense repeated-group historical traffic rankings. Small or sparse histories retain the original path, and every emitted count remains a fresh value.
 - Grow the core log-reader buffer only as needed, avoiding unused character arrays for short streams.
 - Grow buffers for small core responses only when needed, reducing temporary byte arrays for hotspot traffic and capture-status queries.
 - Preallocate the complete result when clearing an application search, preserving order and cancellation behavior.
