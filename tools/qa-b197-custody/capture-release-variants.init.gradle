@@ -1,0 +1,125 @@
+// PREP: opt-in Gradle 9.4.1 / AGP 9.2.0 capture after the SAME assembleRelease.
+// Requires --no-configuration-cache; no additional build or publication.
+import groovy.json.JsonOutput
+import java.security.MessageDigest
+import java.nio.file.Files
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import org.gradle.api.artifacts.component.ProjectComponentIdentifier
+import org.gradle.api.artifacts.result.UnresolvedDependencyResult
+import org.gradle.api.Named
+import org.gradle.util.GradleVersion
+def need = { boolean ok, String code -> if (!ok) throw new GradleException(code) }
+def digest = { File f ->
+    need(f.isFile() && !Files.isSymbolicLink(f.toPath()), 'NONREGULAR_ARTIFACT')
+    def h=MessageDigest.getInstance('SHA-256')
+    f.withInputStream { stream -> byte[] b=new byte[65536];int n;while((n=stream.read(b))!=-1)h.update(b,0,n) }
+    h.digest().encodeHex().toString()
+}
+def coord = { id ->
+    need(id instanceof ModuleComponentIdentifier, 'NON_MAVEN_COMPONENT')
+    "${id.group}:${id.module}:${id.version}".toString()
+}
+def safeValue = { o ->
+    // Reject unknown object serialization and private/absolute-looking attributes.
+    need(o instanceof Named || o instanceof CharSequence || o instanceof Boolean || o instanceof Number,'UNKNOWN_ATTRIBUTE_TYPE')
+    String s=o instanceof Named ? o.name : o.toString()
+    need(s==~ /[A-Za-z0-9_.+,:\/()= -]{1,250}/ && !s.startsWith('/') && !(s.split('/') as List).contains('..'),'UNSAFE_ATTRIBUTE')
+    s
+}
+def variant
+variant = { v, int depth=0 ->
+    need(depth<=12,'EXTERNAL_VARIANT_DEPTH')
+    def attrs=new TreeMap()
+    v.attributes.keySet().each { a -> attrs[safeValue(a.name)]=safeValue(v.attributes.getAttribute(a)) }
+    // Capability version is nullable in Gradle 9.4.1. Preserve JSON null, not GString "null".
+    def caps=v.capabilities.collect { c -> [group:safeValue(c.group),name:safeValue(c.name),version:c.version==null ? null : safeValue(c.version)] }.sort{JsonOutput.toJson(it)}
+    def other=v.externalVariant
+    // Hash diagnostic text rather than exporting absolute paths; exact selected link includes it.
+    String nameHash=MessageDigest.getInstance('SHA-256').digest(v.displayName.getBytes('UTF-8')).encodeHex().toString()
+    [owner:coord(v.owner),displayNameSha256:nameHash,attributes:attrs,capabilities:caps,externalVariant:other.present ? variant(other.get(),depth+1) : null]
+}
+def snapshotR8 = { t ->
+            // Hash the actual declared R8 task inputs, not a guessed dependency-to-DEX mapping.
+            // Paths/contents not exported; each root directory commits to relative entry names/lengths/hashes.
+            def declared=t.inputs.files.files
+            def absent=declared.count{!it.exists()}
+            def roots=declared.findAll { it.exists() }.collect { File f ->
+                need(!Files.isSymbolicLink(f.toPath()),'SYMLINK_R8_INPUT')
+                if(f.isFile()) return [kind:'file',count:1,bytes:f.length(),sha256:digest(f)]
+                need(f.isDirectory(),'NONREGULAR_R8_INPUT')
+                def entries=[];long total=0
+                def stream=Files.walk(f.toPath())
+                try {
+                    stream.forEach { q ->
+                        need(!Files.isSymbolicLink(q),'SYMLINK_R8_TREE')
+                        if(Files.isRegularFile(q)) {
+                            File child=q.toFile();String relative=f.toPath().relativize(q).toString().replace(File.separator,'/')
+                            entries.add([relative,child.length(),digest(child)]);total+=child.length()
+                        } else need(Files.isDirectory(q),'NONREGULAR_R8_TREE')
+                    }
+                } finally { stream.close() }
+                // Empty directories are not evidence of input bytes.
+                if(entries.empty) return null
+                entries.sort{it[0]}
+                String h=MessageDigest.getInstance('SHA-256').digest(JsonOutput.toJson(entries).getBytes('UTF-8')).encodeHex().toString()
+                [kind:'directory',count:entries.size(),bytes:total,sha256:h]
+            }.findAll{it!=null}.sort{JsonOutput.toJson(it)}
+            need(!roots.empty,'R8_INPUT_CENSUS_EMPTY')
+            [scope:'declared-task-inputs-capture-only',roots:roots,declaredRoots:declared.size(),absentRoots:absent,emptyDirectoryRoots:declared.size()-absent-roots.size()]
+}
+gradle.projectsEvaluated {
+    def p=gradle.rootProject.findProject(':app')
+    need(p!=null && GradleVersion.current().version=='9.4.1','UNEXPECTED_GRADLE_APP')
+    def agpVersion=p.extensions.getByName('androidComponents').pluginVersion
+    need(agpVersion.major==9 && agpVersion.minor==2 && agpVersion.micro==0 && agpVersion.previewType==null,'UNEXPECTED_AGP')
+    def r8=p.tasks.named('minifyReleaseWithR8')
+    def r8Snapshot=null
+    r8.configure { t -> t.doFirst { r8Snapshot=snapshotR8(t) } }
+    def assemble=p.tasks.named('assembleRelease')
+    p.tasks.register('weaveCaptureReleaseProvenance') { task ->
+        dependsOn(assemble)
+        doLast {
+            def t=r8.get()
+            need(t.state.executed && t.state.didWork && !t.state.skipped && t.state.failure==null,'R8_NOT_EXECUTED_THIS_BUILD')
+            def cfg=p.configurations.getByName('releaseRuntimeClasspath')
+            def incoming=cfg.incoming
+            def graph=incoming.resolutionResult
+            need(!graph.allDependencies.any { it instanceof UnresolvedDependencyResult },'UNRESOLVED_RELEASE_DEPENDENCY')
+            def ac=incoming.artifacts
+            need(ac.failures.empty,'RELEASE_ARTIFACT_FAILURE')
+            def out=p.layout.buildDirectory.dir('outputs/weave-provenance').get().asFile
+            need(!out.exists(),'STALE_PROVENANCE_DIRECTORY')
+            need(out.mkdirs(),'CREATE_EVIDENCE_DIR')
+            def files=new File(out,'objects');need(files.mkdir(),'CREATE_OBJECT_DIR')
+            def copy = { File f ->
+                String h=digest(f)
+                File dest=new File(files,h)
+                if (!dest.exists()) Files.copy(f.toPath(),dest.toPath())
+                need(digest(dest)==h && dest.length()==f.length(),'ARTIFACT_COPY_MISMATCH')
+                [path:"objects/${h}".toString(),size:dest.length(),sha256:h]
+            }
+            def components=graph.allComponents.findAll { c ->
+                if(c.id instanceof ProjectComponentIdentifier) {
+                    need(c.id.projectPath==':app','NON_APP_PROJECT_DEPENDENCY'); return false
+                }
+                need(c.id instanceof ModuleComponentIdentifier,'NON_MAVEN_COMPONENT');true
+            }.collect { c ->
+                [coordinate:coord(c.id),variants:c.variants.collect { v -> variant(v) }.sort{JsonOutput.toJson(it)}]
+            }.sort{it.coordinate}
+            def artifacts=ac.artifacts.collect { a ->
+                [coordinate:coord(a.id.componentIdentifier),selectionVariant:variant(a.variant),name:safeValue(a.file.name),evidence:copy(a.file),scope:'resolved-runtime-artifact']
+            }.sort{JsonOutput.toJson(it)}
+            need(r8Snapshot!=null,'R8_INPUT_SNAPSHOT_MISSING')
+            def apks=p.fileTree(p.layout.buildDirectory.dir('outputs/apk/release')) { include '*-arm64-v8a-release-unsigned.apk' }.files
+            need(apks.size()==1,'UNSIGNED_ARM64_APK_NOT_UNIQUE')
+            def mapping=p.layout.buildDirectory.file('outputs/mapping/release/mapping.txt').get().asFile
+            def lock=p.file('gradle.lockfile')
+            String commit=System.getenv('WEAVE_RELEASE_COMMIT'),tree=System.getenv('WEAVE_RELEASE_TREE'),run=System.getenv('GITHUB_RUN_ID'),attempt=System.getenv('GITHUB_RUN_ATTEMPT')
+            need(commit==~ /[a-f0-9]{40}/ && tree==~ /[a-f0-9]{40}/ && run==~ /[1-9][0-9]*/ && attempt==~ /[1-9][0-9]*/,'BUILD_CONTEXT_MISSING')
+            def receipt=[schema:'weave-release-provenance-v2',build:[commit:commit,tree:tree,run:run,attempt:attempt.toInteger(),gradle:'9.4.1',agp:'9.2.0',configuration:'releaseRuntimeClasspath',r8Task:t.path,r8Executed:true],
+                 lock:copy(lock),apk:copy(apks.first()),mapping:copy(mapping),
+                 components:components,artifacts:artifacts,r8Inputs:r8Snapshot,native:[]]
+            new File(out,'receipt.pending-native.json').withWriter('UTF-8') { it.write(JsonOutput.toJson(receipt));it.write('\n') }
+        }
+    }
+}
