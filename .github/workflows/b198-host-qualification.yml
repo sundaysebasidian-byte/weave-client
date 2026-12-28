@@ -1,0 +1,78 @@
+# TEMPLATE ONLY. Never publish or activate with unresolved binding tokens.
+name: B198 single-invocation exact host qualification
+on: create
+permissions:
+  contents: read
+concurrency:
+  group: b198-single-invocation-exact-host-qualification-20261228
+  cancel-in-progress: false
+jobs:
+  qualification:
+    if: >-
+      github.repository == 'sundaysebasidian-byte/weave-client' &&
+      github.repository_id == '1335945585' &&
+      github.repository_owner_id == '292981763' &&
+      github.event_name == 'create' &&
+      github.event.ref_type == 'branch' &&
+      github.event.ref == 'qa/b198-single-host-pr277-import-fix-qualification-20261228' &&
+      github.ref == 'refs/heads/qa/b198-single-host-pr277-import-fix-qualification-20261228' &&
+      github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    env:
+      WEAVE_B198_SOURCE_SHA: '739ebbd0289174e170ddbd0922016fccc3c71ada'
+      WEAVE_B198_SOURCE_PARENT: '859f0b1a3b35e9d16c114c28f4cbcc2b59eb43db'
+      WEAVE_B198_EXPECTED_REF: 'refs/heads/qa/b198-single-host-pr277-import-fix-qualification-20261228'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          path: control
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: '739ebbd0289174e170ddbd0922016fccc3c71ada'
+          path: source
+          fetch-depth: 1
+          persist-credentials: false
+      - id: source_pin
+        name: Exact immutable source and complete source test roster before toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          export WEAVE_B198_CONTROL_SHA="$GITHUB_SHA"
+          export WEAVE_B198_CONTROL_TREE="$(git -C control rev-parse HEAD^{tree})"
+          bash control/tools/qa-b198-host/run-host-only.sh source "$RUNNER_TEMP/b198-host-qualification" preflight
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '17.0.21+2'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: platform-tools
+          cmdline-tools-version: '15859902'
+      - name: Install existing exact toolchain pins
+        shell: bash
+        run: sdkmanager "build-tools;36.0.0" "platforms;android-37.0" "ndk;29.0.14206865" "cmake;3.31.6"
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a
+        with:
+          cache-read-only: true
+      - id: qualification
+        name: Single serial Gradle test invocation exact 87 fresh workers and 17 parity classes
+        shell: bash
+        run: |
+          set -euo pipefail
+          export WEAVE_B198_CONTROL_SHA="$GITHUB_SHA"
+          export WEAVE_B198_CONTROL_TREE="$(git -C control rev-parse HEAD^{tree})"
+          bash control/tools/qa-b198-host/run-host-only.sh source "$RUNNER_TEMP/b198-host-qualification"
+      - name: Preserve actual host-only raw and failed partial evidence
+        if: always() && (steps.qualification.outcome == 'success' || steps.qualification.outcome == 'failure') && steps.source_pin.outcome == 'success'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Weave-B198-single-host-qualification-${{ github.run_id }}-1
+          path: ${{ runner.temp }}/b198-host-qualification/
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 1
+          overwrite: false
