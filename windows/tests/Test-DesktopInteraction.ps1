@@ -43,3 +43,6 @@ try {
     }
     foreach ($name in $names) { [Environment]::SetEnvironmentVariable($name, $saved[$name]) }
 }
+
+# QA-only branch: ordinary product acceptance above remains unchanged.
+& (Join-Path $PSScriptRoot 'NativeBatch273QA\Invoke-NativeBatch273QA.ps1') -OrdinaryAppPath $AppPath -OutputDirectory $OutputDirectory
