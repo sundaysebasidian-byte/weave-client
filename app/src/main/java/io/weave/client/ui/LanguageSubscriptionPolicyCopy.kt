@@ -21,6 +21,7 @@ internal fun matchingHiddenWords(names: List<String>, checkActive: () -> Unit = 
 
 private val subscriptionPolicyRows by lazy {
     """
+OpenVPN 内嵌配置缺少结束标签|OpenVPN 內嵌設定缺少結束標籤|The embedded OpenVPN configuration is missing a closing tag|OpenVPN の埋め込み設定に終了タグがありません|Il manque une balise de fermeture dans la configuration OpenVPN intégrée|In der eingebetteten OpenVPN-Konfiguration fehlt ein End-Tag|Falta una etiqueta de cierre en la configuración OpenVPN incrustada|OpenVPN 내장 구성에 닫는 태그가 없습니다|يفتقد إعداد OpenVPN المضمّن وسم إغلاق|एम्बेड किए गए OpenVPN कॉन्फ़िगरेशन में समापन टैग नहीं है|Во встроенной конфигурации OpenVPN отсутствует закрывающий тег
 订阅已删除|訂閱已刪除|Subscription deleted|購読を削除しました|Abonnement supprimé|Abo gelöscht|Suscripción eliminada|구독 삭제됨|تم حذف الاشتراك|सदस्यता हटाई गई|Подписка удалена
 重置设置|重設設定|Reset settings|設定をリセット|Réinitialiser les réglages|Einstellungen zurücksetzen|Restablecer ajustes|설정 초기화|إعادة ضبط الإعدادات|सेटिंग रीसेट करें|Сбросить настройки
 订阅设置|訂閱設定|Subscription settings|購読設定|Réglages de l’abonnement|Abo-Einstellungen|Ajustes de suscripción|구독 설정|إعدادات الاشتراك|सदस्यता सेटिंग|Настройки подписки
