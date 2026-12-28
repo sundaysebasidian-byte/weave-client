@@ -157,7 +157,7 @@ object ExternalImportParser {
     private fun decodeUriComponent(value: String): String = decode(value.replace("+", "%2B"))
 
     private fun cleanName(name: String?): String? = name
-        ?.filterNot(Char::isISOControl)
+        ?.filterNot { it.isISOControl() || it in '\u202A'..'\u202E' || it in '\u2066'..'\u2069' }
         ?.trim()
         ?.let(LocalSubscriptionNameLimit::truncate)
         ?.takeIf(String::isNotEmpty)

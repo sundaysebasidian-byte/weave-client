@@ -53,6 +53,15 @@ internal data class NodeFilter(
             NodeOrder.DEFAULT -> Unit
             NodeOrder.NAME -> rows.sortWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.alias ?: it.name })
             else -> {
+                // An owned zero- or one-row result is already sorted. Retain the
+                // numeric branch's key, pre/post-sort and output cancellation polls.
+                if (rows.size < 2) {
+                    if (rows.isNotEmpty()) check()
+                    check()
+                    check()
+                    if (rows.isNotEmpty()) check()
+                    return rows
+                }
                 // At most 31 bits for a List index and 33 for signed Int score plus null.
                 // Flip the sign bit before the signed primitive sort to obtain unsigned order.
                 val keys = LongArray(rows.size)

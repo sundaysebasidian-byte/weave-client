@@ -52,14 +52,23 @@ internal object ThroughputSamples {
         for (node in nodes) {
             if (node.subscriptionId != subscription.id) continue
             val measured = byId[node.id] ?: continue
-            val current = measured.filter {
-                now - it.measuredAt in 0 until ManualScenario.FRESH_MS && it.measuredAt >= (subscription.updatedAtMillis ?: 0)
+            var count = 0
+            var sum = 0.0
+            var minimum = Double.POSITIVE_INFINITY
+            var oldest = Long.MAX_VALUE
+            val video = scenario == ManualScenario.VIDEO
+            for (sample in measured) {
+                if (now - sample.measuredAt !in 0 until ManualScenario.FRESH_MS ||
+                    sample.measuredAt < (subscription.updatedAtMillis ?: 0)) continue
+                oldest = minOf(oldest, sample.measuredAt)
+                val rate = sample.bodyMegabitsPerSecond ?: continue
+                count++
+                if (video) minimum = minOf(minimum, rate) else sum += rate
             }
-            val rates = current.mapNotNull { it.bodyMegabitsPerSecond }
-            if (rates.isEmpty() || (scenario == ManualScenario.VIDEO && rates.size < 2)) continue
-            val rate = if (scenario == ManualScenario.VIDEO) rates.min() else rates.average()
+            if (count == 0 || (video && count < 2)) continue
+            val rate = if (video) minimum else sum / count
             if (best == null || rate > best.mbps) {
-                best = Choice(node, rate, rates.size, current.minOf { it.measuredAt } + ManualScenario.FRESH_MS)
+                best = Choice(node, rate, count, oldest + ManualScenario.FRESH_MS)
             }
         }
         return best

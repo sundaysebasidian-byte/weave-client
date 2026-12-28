@@ -117,7 +117,8 @@ for node_case in crossSourceTagsAreEncryptedAtomicAndStableAcrossSameSourceRefre
   staleQueueSkipsDeletedAndManuallyRefreshedSourcesWithoutHttp \
   disabledOrMeteredDuringRefreshNeverAppliesPendingData \
   unchangedProviderResponseUpdatesQuotaWithoutRestartingTheTunnelOrInvalidatingPins \
-  refreshWithoutAnyRemovedIdentityNeverLoadsPinStores; do
+  refreshWithoutAnyRemovedIdentityNeverLoadsPinStores \
+  incompleteCounterReceiptKeepsQuotaAlertWhileExpiryAdvances; do
   grep -Fx "INSTRUMENTATION_STATUS: test=$node_case" "$results/instrumentation.txt"
 done
 
@@ -446,6 +447,10 @@ quality_cases=(
   io.weave.client.core.diagnostics.CoreApiParseTest#destructiveOwnerUidNeverCoercesTextFractionOrOutOfRangeNumber
   io.weave.client.core.diagnostics.CoreApiParseTest#fakeOwnerCacheCannotBypassCurrentFrameEligibility
   io.weave.client.core.vpn.Android197NativeBenchmarkTest#frameworkSnapshotsAndActualPackageResolution
+  io.weave.client.ui.CustomGroupLargeSearchUiTest#overlongFilterPasteCannotEnableSavingTheTruncatedPrefix
+  io.weave.client.ui.LibraryToolsUiTest#refreshedCatalogKeepsCurrentComparisonSelection
+  io.weave.client.ui.LibraryToolsUiTest#pendingCatalogRetainsComparisonIntentWithoutResurrectingCancelledSelection
+  io.weave.client.ui.RuleSetSaveFailureTest#oldSaveCannotCloseReopenedEditorForTheSameSet
 )
 if [[ $(printf '%s\n' "${quality_cases[@]}" | LC_ALL=C sort -u | awk 'END { print NR }') != "${#quality_cases[@]}" ]]; then
   echo "Android regression case names must be unique." >&2

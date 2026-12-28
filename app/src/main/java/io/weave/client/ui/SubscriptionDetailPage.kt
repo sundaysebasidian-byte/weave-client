@@ -144,12 +144,24 @@ internal fun SubscriptionManagerDialog(
     val nameHints = rememberPickerNameHints(displayed.orEmpty(), subscription.id)
     var nodeFilter by rememberSaveable(subscription.id) { mutableStateOf(NodeFilter()) }
     var comparing by rememberSaveable(subscription.id) { mutableStateOf(false) }
-    var selected by remember(subscription.id, nodes) { mutableStateOf(emptyList<ProxyNode>()) }
-    var showComparison by remember(subscription.id, nodes) { mutableStateOf(false) }
-    if (showComparison && nameHints != null) {
+    var selectedIds by remember(subscription.id) { mutableStateOf(emptyList<String>()) }
+    var showComparison by remember(subscription.id) { mutableStateOf(false) }
+    val selected = remember(subscription.id, nodes, selectedIds) {
+        currentComparisonNodes(subscription.id, nodes, selectedIds)
+    }
+    // A pending projection is not an authoritative empty catalog. Keep the IDs and
+    // comparison intent until this provider's current nodes are resolved.
+    val requestedComparisonIds = selectedIds
+    LaunchedEffect(subscription.id, requestedComparisonIds, selected, nodesPending) {
+        if (nodesPending || selectedIds != requestedComparisonIds) return@LaunchedEffect
+        val surviving = selected.map(ProxyNode::id)
+        if (selectedIds != surviving) selectedIds = surviving
+        if (surviving.isEmpty()) showComparison = false
+    }
+    if (!nodesPending && showComparison && selected.isNotEmpty() && nameHints != null) {
         CompareNodes(selected, nameHints, healthByName, health.checkedAtMillis != null, { showComparison = false }) {
-            selected = selected - it
-            if (selected.isEmpty()) showComparison = false
+            selectedIds = selectedIds.filterNot { id -> id == it.id }
+            if (selectedIds.isEmpty()) showComparison = false
         }
     }
     val searchedNodes = rememberFilteredPickerNodes(
@@ -259,7 +271,8 @@ internal fun SubscriptionManagerDialog(
                     hiddenOnly = !showingHidden
                     nodeQuery = ""
                     nodeFilter = NodeFilter()
-                    selected = emptyList()
+                    selectedIds = emptyList()
+                    showComparison = false
                     comparing = false
                 }, label = { Text(stringResource(R.string.hidden_node_count, subscription.hiddenCount), translate = false) },
                     modifier = Modifier.heightIn(min = 48.dp).testTag("subscription-hidden-count"))
@@ -368,7 +381,8 @@ internal fun SubscriptionManagerDialog(
                         showProtocol = nodeQuery.isNotBlank(),
                         onClick = {
                             if (!comparing) chosenId = node.id
-                            else selected = if (chosen) selected - node else (selected + node).take(3)
+                            else selectedIds = if (chosen) selected.filterNot { it.id == node.id }.map(ProxyNode::id)
+                                else (selected.map(ProxyNode::id) + node.id).take(3)
                         },
                     )
                 }
@@ -378,9 +392,12 @@ internal fun SubscriptionManagerDialog(
             Modifier.fillMaxWidth().padding(horizontal = WeaveUiTokens.screenHorizontal, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
         ) {
-            TextButton(onClick = { comparing = false; selected = emptyList() }) { Text("取消") }
+            TextButton(
+                onClick = { comparing = false; selectedIds = emptyList(); showComparison = false },
+                modifier = Modifier.testTag("node-compare-cancel"),
+            ) { Text("取消") }
             Button(
-                onClick = { showComparison = true }, enabled = selected.isNotEmpty(),
+                onClick = { showComparison = true }, enabled = !nodesPending && selected.isNotEmpty(),
                 modifier = Modifier.weight(1f).heightIn(min = WeaveUiTokens.minTouchTarget).testTag("node-compare-show"),
             ) { Text("${stringResource(R.string.library_compare)} · ${selected.size}/3", translate = false) }
         }
@@ -425,7 +442,8 @@ internal fun SubscriptionManagerDialog(
                     Icons.Rounded.Restore, "本地恢复点", leave { editCheckpoint = true }, enabled = idle,
                 )
                 if (displayed.orEmpty().size > 1 && ready && !showingHidden) WeaveActionRow(
-                    Icons.Rounded.Compare, stringResource(R.string.library_compare), leave { comparing = true; selected = emptyList() },
+                    Icons.Rounded.Compare, stringResource(R.string.library_compare),
+                    leave { comparing = true; selectedIds = emptyList(); showComparison = false },
                     Modifier.testTag("node-compare"), translateTitle = false,
                 )
                 if (qualityRows.isNotEmpty()) WeaveActionRow(Icons.Rounded.GridView, "质量矩阵", leave { panel = DetailPanel.QUALITY })
@@ -556,6 +574,12 @@ internal fun SubscriptionManagerDialog(
     }
 }
 
+/** Compare current provider rows by stable scoped IDs, preserving the user's tap order. */
+internal fun currentComparisonNodes(provider: String, nodes: List<ProxyNode>, selectedIds: List<String>): List<ProxyNode> {
+    if (selectedIds.isEmpty()) return emptyList()
+    return selectedIds.mapNotNull { id -> nodes.firstOrNull { it.subscriptionId == provider && it.id == id && !it.hidden } }
+}
+
 /** What is left in the ring, the figures behind it beside it. A plan without a limit shows its nodes instead. */
 @Composable
 private fun DetailPicture(subscription: Subscription, count: Int, nowMillis: Long, busy: Boolean) {
@@ -596,10 +620,10 @@ private fun DetailPicture(subscription: Subscription, count: Int, nowMillis: Lon
             }
             if (left == null) NodeOrbit(count, Modifier.size(104.dp), most = 24)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (quota != null && (left != null || quota.usedBytes > 0)) {
-                    WeaveFact(copy("已用"), io.weave.client.domain.TrafficFormat.bytes(quota.usedBytes))
+                if (quota != null && (left != null || quota.usedBytes > 0 || quota.incompleteCounters)) {
+                    WeaveFact(copy("已用"), if (quota.incompleteCounters || quota.usedBytes < 0) "—" else io.weave.client.domain.TrafficFormat.bytes(quota.usedBytes))
                 }
-                if (left != null) WeaveFact(stringResource(R.string.library_quota), io.weave.client.domain.TrafficFormat.bytes(quota!!.totalBytes))
+                if (quota != null && quota.totalBytes > 0) WeaveFact(stringResource(R.string.library_quota), io.weave.client.domain.TrafficFormat.bytes(quota.totalBytes))
                 if (date != null) WeaveFact(
                     copy(if (expiry == SubscriptionExpiryStatus.EXPIRED) "已到期" else "到期"), date,
                     when (expiry) {

@@ -6,14 +6,15 @@ import org.json.JSONObject
 // An ASCII word or a decimal fragment beside the number is usually a model, version or resolution.
 private const val NUMBER = """([0-9]{1,5}(?:\.[0-9]{1,4})?)"""
 private const val MULTIPLIER_SUFFIX = '倍'
-private val multiplierPattern = Regex(
+private val multiplierPattern = java.util.regex.Pattern.compile(
     """(?<![A-Za-z0-9.])(?:$NUMBER\s*[xX×$MULTIPLIER_SUFFIX]|[xX×]\s*$NUMBER)(?![A-Za-z0-9.])""",
 )
 
 internal fun nodeMultiplier(name: String): Double? {
     var value: Double? = null
-    for (match in multiplierPattern.findAll(name)) {
-        val next = (match.groups[1] ?: match.groups[2])?.value?.toDoubleOrNull() ?: return null
+    val match = multiplierPattern.matcher(name)
+    while (match.find()) {
+        val next = (match.group(1) ?: match.group(2))?.toDoubleOrNull() ?: return null
         if (next <= 0 || value != null && value != next) return null
         value = next
     }

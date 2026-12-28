@@ -710,7 +710,7 @@ private fun SubscriptionCard(
             } else SubscriptionRing(
                 quota = quota, nowMillis = nowMillis, enabled = subscription.enabled, busy = refreshing,
                 modifier = Modifier.size(48.dp).then(
-                    if (quota == null || quota.totalBytes <= 0) Modifier
+                    if (quota == null || quota.incompleteCounters || quota.totalBytes <= 0 || quota.usedBytes < 0) Modifier
                     else Modifier.testTag("subscription-quota-${subscription.id}").progressSemantics(quota.usedFraction),
                 ),
             ) {
@@ -793,7 +793,7 @@ private fun SubscriptionUsage(subscription: Subscription) {
     val total = quota?.totalBytes?.takeIf { it > 0 }?.let { io.weave.client.domain.TrafficFormat.bytes(it) }
     // A missing total is never presented as unlimited or as "0 B" left.
     if (quota != null && (total != null || quota.usedBytes > 0)) {
-        val used = io.weave.client.domain.TrafficFormat.bytes(quota.usedBytes)
+        val used = if (quota.incompleteCounters || quota.usedBytes < 0) "—" else io.weave.client.domain.TrafficFormat.bytes(quota.usedBytes)
         val left = subscription.remainingBytes?.let { io.weave.client.domain.TrafficFormat.bytes(it) }
         val line = when {
             total == null -> copy("已用") + " " + used

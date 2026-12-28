@@ -10,7 +10,12 @@ internal class ConnectionSpeeds {
     fun sample(rows: List<CoreConnection>, now: Long): List<CoreConnection> {
         val before = previous
         val elapsed = now - timestamp
-        previous = rows.associateBy { it.id }
+        // The previous snapshot is private; it is used only for keyed lookup and
+        // isEmpty(), never for iteration. Match associateBy's capacity and last-ID wins.
+        val size = rows.size
+        val capacity = if (size < (1 shl 30)) ((size / 0.75F) + 1.0F).toInt().coerceAtLeast(16)
+            else Int.MAX_VALUE
+        previous = rows.associateByTo(HashMap<String, CoreConnection>(capacity)) { it.id }
         timestamp = now
         if (elapsed !in 1..6_000 || before.isEmpty()) return rows
         return rows.map { row ->

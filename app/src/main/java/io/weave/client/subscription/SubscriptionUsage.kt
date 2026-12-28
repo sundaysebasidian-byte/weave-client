@@ -36,31 +36,35 @@ data class SubscriptionUsage @JvmOverloads constructor(
             var total = 0L
             // Quota-only HEAD responses can omit expiry. An explicit zero still removes it.
             var expire: Long? = previousExpiry.takeIf { requireCounters }
-            var recognized = false
-            val fields = mutableSetOf<String>()
+            var fields = 0
             for (field in header.split(';', ',')) {
                 val separator = field.indexOf('=')
                 if (separator <= 0) continue
                 val key = field.substring(0, separator).trim().lowercase()
-                if (key != "upload" && key != "download" && key != "total" && key != "expire") continue
-                if (requireCounters && key in fields) return null
+                val flag = when (key) {
+                    "upload" -> 1
+                    "download" -> 2
+                    "total" -> 4
+                    "expire" -> 8
+                    else -> continue
+                }
+                if (requireCounters && (fields and flag) != 0) return null
                 val amount = parseAmount(field.substring(separator + 1))
                 if (amount == null) {
                     if (requireCounters) return null
                     continue
                 }
-                fields.add(key)
-                when (key) {
-                    "upload" -> upload = amount
-                    "download" -> download = amount
-                    "total" -> total = amount
-                    "expire" -> expire = amount
+                fields = fields or flag
+                when (flag) {
+                    1 -> upload = amount
+                    2 -> download = amount
+                    4 -> total = amount
+                    8 -> expire = amount
                 }
-                recognized = true
             }
-            val complete = fields.containsAll(listOf("upload", "download", "total"))
+            val complete = (fields and 7) == 7
             if (requireCounters && !complete) return null
-            return if (recognized) SubscriptionUsage(upload, download, total, expire?.takeIf { it > 0 },
+            return if (fields != 0) SubscriptionUsage(upload, download, total, expire?.takeIf { it > 0 },
                 incompleteCounters = total > 0 && !complete) else null
         }
 

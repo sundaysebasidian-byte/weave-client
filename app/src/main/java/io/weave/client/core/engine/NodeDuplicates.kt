@@ -20,7 +20,20 @@ internal object NodeDuplicates {
         }
     }
 
-    private fun fingerprint(node: Map<String, Any?>): String = buildString { write(node - IGNORED) }
+    private fun fingerprint(node: Map<String, Any?>): String = buildString {
+        // Only these top-level keys are ignored. Sort the retained entries
+        // directly, rather than copying the provider's complete map and then sorting it.
+        val fields = ArrayList<Map.Entry<String, Any?>>(node.size)
+        for (entry in node.entries) if (entry.key !in IGNORED) fields.add(entry)
+        fields.sortBy { it.key }
+        append('{')
+        for ((key, child) in fields) {
+            append(key).append('=')
+            write(child)
+            append(',')
+        }
+        append('}')
+    }
 
     /** Independent of key order and of whether a number was written with quotes. */
     private fun StringBuilder.write(value: Any?) {

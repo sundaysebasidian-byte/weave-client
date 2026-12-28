@@ -69,4 +69,25 @@ class CustomGroupLargeSearchUiTest {
         compose.waitUntil(5_000) { runCatching { examples.assertTextEquals("Only Z"); true }.getOrDefault(false) }
         compose.onNodeWithTag("save-custom-group").assertIsEnabled()
     }
+
+    @Test fun overlongFilterPasteCannotEnableSavingTheTruncatedPrefix() {
+        val prefix="x".repeat(64)
+        val nodes=listOf(ProxyNode("n",prefix+"wrong","","p","ss",null))
+        compose.setContent { WeaveTheme {
+            CustomGroupsScreen(emptyList(),listOf(Subscription("p","Fixture",1)),nodes,"fixture",
+                onSave={_,_,_->error("Must not save a truncated filter")},
+                onDelete={_,_->error("Must not delete")},onDismiss={})
+        } }
+        compose.onNodeWithTag("add-custom-group").performClick()
+        compose.onNodeWithTag("custom-group-name").performTextReplacement("Preview")
+        val list=compose.onNodeWithTag("custom-group-draft-list")
+        list.performScrollToNode(hasTestTag("group-mode-FILTER"))
+        compose.onNodeWithTag("group-mode-FILTER").performClick()
+        list.performScrollToNode(hasTestTag("group-filter-include"))
+        compose.onNodeWithTag("group-filter-include").performTextReplacement(prefix+"tail")
+        compose.onNodeWithText("65/64").assertExists()
+        compose.onNodeWithTag("save-custom-group").assertIsNotEnabled()
+        compose.onNodeWithTag("group-filter-include").performTextReplacement(prefix)
+        compose.waitUntil(5_000){ runCatching { compose.onNodeWithTag("save-custom-group").assertIsEnabled();true }.getOrDefault(false) }
+    }
 }

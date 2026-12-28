@@ -898,7 +898,9 @@ class SubscriptionSecretStore(
         for (id in snapshot.getStringSet(KEY_IDS, emptySet()).orEmpty()) {
             if (!snapshot.getBoolean(key(id, "local_alerts"), false)) continue
             val usage = SubscriptionUsage.decode(snapshot.getString(key(id, "usage"), null)) ?: continue
-            val alert = SubscriptionAlert.evaluate(usage.usedBytes, usage.totalBytes, usage.expireAtMillis, now)
+            // Legacy four-field usage encoding omits the local incompleteness companion.
+            val used = if (snapshot.getBoolean(key(id, "incomplete_counters"), false)) -1L else usage.usedBytes
+            val alert = SubscriptionAlert.evaluate(used, usage.totalBytes, usage.expireAtMillis, now)
             val last = key(id, "last_alert")
             val before = snapshot.getString(last, null)
             val after = alert.deliver(before) { notice -> post(id, notice) }
