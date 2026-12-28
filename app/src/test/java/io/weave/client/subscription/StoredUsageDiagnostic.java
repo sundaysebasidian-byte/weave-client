@@ -1,11 +1,9 @@
 package io.weave.client.subscription;
 import java.math.BigInteger;
-import java.lang.management.ManagementFactory;
 import java.util.*;
 public final class StoredUsageDiagnostic {
  static volatile Object sink;
  static final BigInteger MAX=BigInteger.valueOf(Long.MAX_VALUE);
- static final com.sun.management.ThreadMXBean bean=(com.sun.management.ThreadMXBean)ManagementFactory.getThreadMXBean();
  static SubscriptionUsage oracle(String s){
   String[] f=s.split(",",-1);if(f.length!=4)return null;long[] vals=new long[4];for(int i=0;i<4;i++){if(f[i].isEmpty())return null;for(int k=0;k<f[i].length();k++)if(f[i].charAt(k)<'0'||f[i].charAt(k)>'9')return null;BigInteger x=new BigInteger(f[i]);if(x.compareTo(MAX)>0)return null;vals[i]=x.longValueExact();}
   return new SubscriptionUsage(vals[0],vals[1],vals[2],vals[3]==0?null:vals[3]);
@@ -20,9 +18,9 @@ public final class StoredUsageDiagnostic {
  }
  record Timing(long cpu,long bytes,long wall){}
  static Timing sample(String[] data,boolean current,int repeat){
-  long id=Thread.currentThread().getId(),a=bean.getThreadAllocatedBytes(id),c=bean.getCurrentThreadCpuTime(),w=System.nanoTime();
+  long id=Thread.currentThread().getId(),a=StoredUsageHostMetrics.allocatedBytes(id),c=StoredUsageHostMetrics.currentCpuTime(),w=System.nanoTime();
   for(int i=0;i<repeat;i++)for(String s:data)sink=current?StoredUsageDecoder.decodeAscii(s):PriorStoredUsageDecoder.decodeAscii(s);
-  return new Timing(bean.getCurrentThreadCpuTime()-c,bean.getThreadAllocatedBytes(id)-a,System.nanoTime()-w);
+  return new Timing(StoredUsageHostMetrics.currentCpuTime()-c,StoredUsageHostMetrics.allocatedBytes(id)-a,System.nanoTime()-w);
  }
  static String[] workload(int n,String label,Random r){
   String[] rows=new String[n];for(int i=0;i<n;i++){
@@ -36,5 +34,5 @@ public final class StoredUsageDiagnostic {
    System.out.printf(Locale.ROOT,"%d,%s,%d,%d,%d,%s,%d,%d,%d,%d,%d,%d%n",fork,label,n,repeat,i,first?"old":"new",a.cpu(),a.bytes(),a.wall(),b.cpu(),b.bytes(),b.wall());
   }
  }
- public static void main(String[] args){int fork=Integer.parseInt(args[0]);bean.setThreadAllocatedMemoryEnabled(true);bean.setThreadCpuTimeEnabled(true);parity(fork);System.err.println("exact Java decoder parity "+tests+" cases");System.out.println("fork,label,n,repeat,pair,first,old_cpu,old_alloc,old_wall,new_cpu,new_alloc,new_wall");for(String l:new String[]{"normal","wide","mixed"})for(int n:new int[]{16,256,4096})benchmark(fork,l,n);}
+ public static void main(String[] args){int fork=Integer.parseInt(args[0]);StoredUsageHostMetrics.enable();parity(fork);System.err.println("exact Java decoder parity "+tests+" cases");System.out.println("fork,label,n,repeat,pair,first,old_cpu,old_alloc,old_wall,new_cpu,new_alloc,new_wall");for(String l:new String[]{"normal","wide","mixed"})for(int n:new int[]{16,256,4096})benchmark(fork,l,n);}
 }
