@@ -914,13 +914,24 @@ public sealed partial class MainWindow : Window
         if (_hiddenToTray) ShowFromTray();
         NavigateTo("3");
         MessageText.Text = L.T("自订 DNS 必须是有效的 HTTPS 或 TLS 地址");
-        // NavigateTo enqueues restoration of the page's old scroll offset.
-        // Queue this after restoration so the invalid field is actually in view.
-        DispatcherQueue.TryEnqueue(() =>
+        // The notice floats over the bottom of ContentScroll. Merely revealing
+        // the field at that edge can leave the invalid text behind the notice.
+        // Restore the live Settings visit first, then focus and explicitly align
+        // the field in the upper-middle viewport, using the existing motion setting.
+        var visit = _pageVisits.Current;
+        var index = DnsSelector.SelectedIndex;
+        var draft = CustomDnsBox.Text;
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
         {
-            if (_closed || _page != "3" || DnsPreferenceDraft.CanConnect(DnsSelector.SelectedIndex, CustomDnsBox.Text)) return;
-            CustomDnsBox.StartBringIntoView();
+            if (_closed || _page != "3" || !_pageVisits.IsCurrent(visit) ||
+                DnsSelector.SelectedIndex != index || !string.Equals(CustomDnsBox.Text, draft, StringComparison.Ordinal) ||
+                DnsPreferenceDraft.CanConnect(index, draft)) return;
             CustomDnsBox.Focus(FocusState.Programmatic);
+            CustomDnsBox.StartBringIntoView(new BringIntoViewOptions
+            {
+                VerticalAlignmentRatio = 0.35,
+                AnimationDesired = PageMotion.AnimationsAllowed,
+            });
         });
         return false;
     }
