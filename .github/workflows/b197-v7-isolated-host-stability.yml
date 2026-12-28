@@ -1,0 +1,135 @@
+name: B197 V7 isolated paired host stability diagnostic
+on: create
+permissions:
+  contents: read
+concurrency:
+  group: b197-v7-isolated-host-stability-20261228
+  cancel-in-progress: false
+jobs:
+  custody:
+    if: >-
+      github.repository == 'sundaysebasidian-byte/weave-client' &&
+      github.repository_id == '1335945585' &&
+      github.repository_owner_id == '292981763' &&
+      github.event_name == 'create' &&
+      github.event.ref_type == 'branch' &&
+      github.event.ref == 'qa/b197-v7-isolated-host-stability-20261228' &&
+      github.ref == 'refs/heads/qa/b197-v7-isolated-host-stability-20261228' &&
+      github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      WEAVE_RELEASE_COMMIT: 66e4c6cc330c5865a21dd33cac8aeaf6868961e9
+      WEAVE_RELEASE_TREE: 93103066a5f771c3676408b467a5964147f869e1
+      WEAVE_RELEASE_PARENT: 94e5c989bd911ab98a43f49c32001eb86025e524
+      WEAVE_RELEASE_BRANCH: refs/heads/qa/b197-v7-isolated-host-stability-20261228
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          path: control
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 66e4c6cc330c5865a21dd33cac8aeaf6868961e9
+          path: source
+          persist-credentials: false
+      - id: source_pin
+        name: Exact source and create-only control preflight
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B control/tools/qa-b197-isolated-host/guard.py scope source --control control
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '17.0.21+2'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: platform-tools
+          cmdline-tools-version: '15859902'
+      - name: Install existing exact toolchain pins
+        run: sdkmanager "build-tools;36.0.0" "platforms;android-37.0" "ndk;29.0.14206865" "cmake;3.31.6"
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a
+        with:
+          cache-read-only: true
+      - id: overlay
+        name: Apply only five exact host diagnostic test paths
+        shell: bash
+        run: |
+          set -euo pipefail
+          q="$GITHUB_WORKSPACE/control/tools/qa-b197-isolated-host"
+          git -C source apply --index --check "$q/host-only.patch"
+          git -C source apply --index "$q/host-only.patch"
+          python3 -B "$q/guard.py" new source
+      - id: fork_1
+        name: Fresh sequential host fork 1
+        shell: bash
+        run: bash control/tools/qa-b197-isolated-host/run-fork.sh 1
+      - name: Preserve exact host-only raw diagnostic fork 1
+        if: always() && (steps.fork_1.outcome == 'success' || steps.fork_1.outcome == 'failure') && steps.overlay.outcome == 'success'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Weave-B197-isolated-host-fork-1-${{ github.run_id }}-1
+          path: ${{ runner.temp }}/b197-isolated-fork-1/
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 1
+          overwrite: false
+      - id: fork_2
+        name: Fresh sequential host fork 2
+        shell: bash
+        run: bash control/tools/qa-b197-isolated-host/run-fork.sh 2
+      - name: Preserve exact host-only raw diagnostic fork 2
+        if: always() && (steps.fork_2.outcome == 'success' || steps.fork_2.outcome == 'failure') && steps.overlay.outcome == 'success'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Weave-B197-isolated-host-fork-2-${{ github.run_id }}-1
+          path: ${{ runner.temp }}/b197-isolated-fork-2/
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 1
+          overwrite: false
+      - id: fork_3
+        name: Fresh sequential host fork 3
+        shell: bash
+        run: bash control/tools/qa-b197-isolated-host/run-fork.sh 3
+      - name: Preserve exact host-only raw diagnostic fork 3
+        if: always() && (steps.fork_3.outcome == 'success' || steps.fork_3.outcome == 'failure') && steps.overlay.outcome == 'success'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Weave-B197-isolated-host-fork-3-${{ github.run_id }}-1
+          path: ${{ runner.temp }}/b197-isolated-fork-3/
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 1
+          overwrite: false
+      - id: summary
+        name: Bind every fork, all measured cohorts and fresh worker identities
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B control/tools/qa-b197-isolated-host/read_diagnostic.py all "$RUNNER_TEMP" source > "$RUNNER_TEMP/b197-isolated-all-three.json"
+      - name: Preserve independent diagnostic summary
+        if: success() && steps.summary.outcome == 'success'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Weave-B197-isolated-host-summary-${{ github.run_id }}-1
+          path: ${{ runner.temp }}/b197-isolated-all-three.json
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 1
+          overwrite: false
+      - id: restore
+        name: Reverse diagnostic overlay exactly; no product or runner changes
+        if: always() && steps.overlay.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          q="$GITHUB_WORKSPACE/control/tools/qa-b197-isolated-host"
+          python3 -B "$q/guard.py" new source
+          git -C source apply --index --reverse --check "$q/host-only.patch"
+          git -C source apply --index --reverse "$q/host-only.patch"
+          python3 -B "$q/guard.py" old source
+          test ! -d source/app/build/outputs/apk/release

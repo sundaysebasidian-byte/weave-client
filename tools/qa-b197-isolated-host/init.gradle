@@ -1,0 +1,21 @@
+import org.gradle.api.tasks.testing.Test
+def fork=System.getenv("WEAVE_QA_FORK")
+if (!(fork in ["1","2","3"])) throw new GradleException("EXACT_DIAGNOSTIC_FORK")
+gradle.projectsEvaluated {
+    def target = gradle.rootProject.project(":app").tasks.named("testDebugUnitTest", Test)
+    target.configure {
+        maxParallelForks = 1
+        forkEvery = 1L
+        systemProperty "weave.qa.fork", fork
+    }
+}
+gradle.taskGraph.whenReady { graph ->
+    if (!graph.allTasks.any { it.path == ":app:testDebugUnitTest" }) {
+        throw new GradleException("EXACT_TEST_TASK_MISSING")
+    }
+    for (def task : graph.allTasks) {
+        if (task.path.toLowerCase(java.util.Locale.ROOT) =~ /lint|assemble|r8|minify|connected|bundle|package.*apk|cmake|externalnativebuild/) {
+            throw new GradleException("FORBIDDEN_HOST_ONLY_TASK:" + task.path)
+        }
+    }
+}
