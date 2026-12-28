@@ -1,0 +1,36 @@
+// Exact ordinary unit generation marker only when :app:testDebugUnitTest actually executes.
+import groovy.json.JsonSlurper
+import java.nio.file.Files
+import java.nio.file.LinkOption
+import org.gradle.api.tasks.testing.Test
+
+def dir = new File(System.getenv('RUNNER_TEMP'), 'b197-ordinary-generation')
+def pending = new File(dir, 'pending.json')
+def started = new File(dir, 'started.json')
+def names = ['io.weave.client.benchmark.Android197HostBenchmarkTest',
+ 'io.weave.client.core.diagnostics.Android197TrafficBenchmarkTest',
+ 'io.weave.client.benchmark.Android197AdditionalHostBenchmarkTest',
+ 'io.weave.client.subscription.StoredUsageActualHostBenchmarkTest',
+ 'io.weave.client.subscription.StoredUsageDecoderOverflowTest',
+ 'io.weave.client.core.quality.ThroughputSamplesTest',
+ 'io.weave.client.core.diagnostics.LatencyReport197HostWorkloadTest',
+ 'io.weave.client.ui.NodeMetricSort197HostWorkloadTest',
+ 'io.weave.client.core.diagnostics.Android197TrafficRollbackDiagnosticTest'].collect { 'TEST-' + it + '.xml' }
+gradle.projectsEvaluated {
+    gradle.rootProject.project(':app').tasks.named('testDebugUnitTest', Test).configure { Test t ->
+        t.doFirst {
+            if (t.path != ':app:testDebugUnitTest' || !Files.isRegularFile(pending.toPath(), LinkOption.NOFOLLOW_LINKS)) throw new GradleException('ORDINARY_PENDING_MARKER')
+            def p = new JsonSlurper().parse(pending)
+            def env = System.getenv()
+            if (p.schema != 'b197-ordinary-pending-v1' || p.task != t.path || p.reports != names ||
+                p.binding.source != env.WEAVE_RELEASE_COMMIT || p.binding.tree != env.WEAVE_RELEASE_TREE ||
+                p.binding.control != env.GITHUB_SHA || p.binding.run != env.GITHUB_RUN_ID ||
+                p.binding.ref != env.GITHUB_REF || p.binding.attempt != 1 || env.GITHUB_RUN_ATTEMPT != '1') throw new GradleException('ORDINARY_PENDING_IDENTITY')
+            def reports = new File(t.project.layout.buildDirectory.get().asFile, 'test-results/testDebugUnitTest')
+            if (t.reports.junitXml.outputLocation.get().asFile.canonicalFile != reports.canonicalFile) throw new GradleException('ORDINARY_REPORT_LOCATION')
+            if (names.any { Files.exists(new File(reports, it).toPath(), LinkOption.NOFOLLOW_LINKS) }) throw new GradleException('ORDINARY_XML_EXISTS_AT_TEST_START')
+            Files.copy(pending.toPath(), started.toPath()) // no replace; only actual task action creates marker
+            println('B197_ORDINARY_TEST_TASK_STARTED ' + p.generation)
+        }
+    }
+}

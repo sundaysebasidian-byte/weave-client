@@ -1,0 +1,62 @@
+{
+  "files": {
+    "app/src/test/java/io/weave/client/benchmark/Android197AdditionalHostBenchmarkTest.kt": {
+      "new": {
+        "bytes": 15343,
+        "gitBlob": "ad58ff59c15605e6362aebc37524aec34be8e811",
+        "sha256": "d994e9f8c9e6aa20889293d11be3d48b270b73663bec440fb31f90acf10afc52"
+      },
+      "old": {
+        "bytes": 14836,
+        "gitBlob": "028f538d06bffccb7769eba82d0697e85b1d32e3",
+        "sha256": "730861fa42e67ba376e8bf1f89a8c80f1a822a7532f0f7b4acb7437fe26d8d6c"
+      }
+    },
+    "app/src/test/java/io/weave/client/benchmark/Android197HostBenchmarkTest.kt": {
+      "new": {
+        "bytes": 6842,
+        "gitBlob": "fb1a8a89444ccabb741ccfeef8357e29e399baee",
+        "sha256": "b867296fa980cdac938458610a8df0e015e992c0207f3f0c09416d0ca6b7b92a"
+      },
+      "old": {
+        "bytes": 6202,
+        "gitBlob": "407d4a0efa86db5ead1202ad8d470934dcb14110",
+        "sha256": "d3f7b761df847bdffba0605bb61f77b210c49b34996a1844a1e94f6c13038ef7"
+      }
+    },
+    "app/src/test/java/io/weave/client/benchmark/HostIsolationMetrics.kt": {
+      "new": {
+        "bytes": 1336,
+        "gitBlob": "7693cf567de4aef906c3ee0f83e4c0ff58f1f1c8",
+        "sha256": "07223aa9e7bf276cb7b648508c5cc2e4594fca5d4a6496909ce57260edfd1d51"
+      },
+      "old": null
+    },
+    "app/src/test/java/io/weave/client/core/diagnostics/Android197TrafficBenchmarkTest.kt": {
+      "new": {
+        "bytes": 4584,
+        "gitBlob": "de548ba4e563189f35acacbbbc6b1d34b4d0c8ba",
+        "sha256": "a966e4fac2c5c54c4aa3ce93da93ea44a8bcad6a3ed79c0c1025758d52e98697"
+      },
+      "old": {
+        "bytes": 3916,
+        "gitBlob": "036ac70eb6d2f19b7008e5fe3650f1281d6890df",
+        "sha256": "8f88caf4950a78ebaa487a78885ad9e535af870007cbe117717dfd33e3c8b3ee"
+      }
+    },
+    "app/src/test/java/io/weave/client/subscription/StoredUsageDiagnostic.java": {
+      "new": {
+        "bytes": 4458,
+        "gitBlob": "94751ea12581774f11976cad8f10d1ef816ca3d5",
+        "sha256": "100412d7b054c06f8f5bb48daa8f7f02294d12dc4060b43539607b3570c8aee7"
+      },
+      "old": {
+        "bytes": 3933,
+        "gitBlob": "fcaea271ed620c21fa67a48b6d0b5822f92cbb19",
+        "sha256": "5e49dd2d647600e79dd59567f469b9209bd4e79016d0ac7b77970fe57eb1e722"
+      }
+    }
+  },
+  "source": "8943bca59a35cda96f9ed671b9f2f7498026afe9",
+  "tree": "1177113562d8dd16f843ea1d1bb45d9160c1672a"
+}
