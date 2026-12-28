@@ -63,21 +63,6 @@ internal class TrafficCounter {
     private val ruleKeys = EvidenceRule.entries.map { TrafficKey(EvidenceAxis.RULE, it.name) }
     private var timestamp: Long? = null
 
-    private class Accumulator {
-        var up = 0L
-        var down = 0L
-        var appearances = 0L
-
-        fun add(forward: Long, backward: Long, added: Long) {
-            up = saturated(up, forward)
-            down = saturated(down, backward)
-            appearances = saturated(appearances, added)
-        }
-
-        private fun saturated(a: Long, b: Long) = if (Long.MAX_VALUE - a < b) Long.MAX_VALUE else a + b
-        fun count() = TrafficCount(up, down, appearances)
-    }
-
     fun reset() {
         previous = emptyMap()
         timestamp = null
@@ -91,8 +76,6 @@ internal class TrafficCounter {
         }
         timestamp = elapsed
         if (gap == null || gap !in 1..6_000) return emptyMap()
-        // Keep the small-frame collector unchanged. Dense aggregation has its own method.
-        if (previous.size >= 512) return collectDense(before, previous)
         val result = mutableMapOf<TrafficKey, TrafficCount>()
         for (current in previous.values) {
             val old = before[current.id]
@@ -113,46 +96,6 @@ internal class TrafficCounter {
             }
         }
         return result
-    }
-
-    private fun collectDense(before: Map<String, ObservedCounter>, currentRows: Map<String, ObservedCounter>): Map<TrafficKey, TrafficCount> {
-        val result = LinkedHashMap<TrafficKey, Accumulator>()
-        val routes = arrayOfNulls<Accumulator>(routeKeys.size)
-        val rules = arrayOfNulls<Accumulator>(ruleKeys.size)
-        val nodes = HashMap<String, Accumulator>()
-        for (current in currentRows.values) {
-            val old = before[current.id]
-            val up: Long
-            val down: Long
-            val appearances: Long
-            if (old == null) {
-                up = 0L
-                down = 0L
-                appearances = 1L
-            } else {
-                if (old.lifetime != current.lifetime || old.rule != current.rule || old.route != current.route ||
-                    current.up < old.up || current.down < old.down ||
-                    current.up == old.up && current.down == old.down) continue
-                up = current.up - old.up
-                down = current.down - old.down
-                appearances = 0L
-            }
-            val route = current.route.ordinal
-            val rule = current.rule.ordinal
-            val routeCount = routes[route] ?: Accumulator().also { routes[route] = it; result[routeKeys[route]] = it }
-            val ruleCount = rules[rule] ?: Accumulator().also { rules[rule] = it; result[ruleKeys[rule]] = it }
-            routeCount.add(up, down, appearances)
-            ruleCount.add(up, down, appearances)
-            val node = current.node
-            if (node != null && (old == null || old.node == node)) {
-                val nodeCount = nodes[node] ?: Accumulator().also {
-                    nodes[node] = it
-                    result[TrafficKey(EvidenceAxis.NODE, node)] = it
-                }
-                nodeCount.add(up, down, appearances)
-            }
-        }
-        return result.mapValues { (_, value) -> value.count() }
     }
 }
 
