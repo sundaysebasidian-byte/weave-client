@@ -64,6 +64,8 @@ public sealed partial class MainWindow : Window
     {
         LoadLanguage();
         InitializeComponent();
+        CustomDnsBox.BringIntoViewRequested += CustomDnsBox_BringIntoViewRequested;
+        CustomDnsBox.LostFocus += (_, _) => _dnsValidationReveal = null;
         _routeLabels = new(_model.Subscriptions, _model.AppRoutes,
             () => _dataLoaded && _model.LibraryViewUsable,
             work => DispatcherQueue.TryEnqueue(() => { if (!_closed) work(); }),
@@ -520,9 +522,14 @@ public sealed partial class MainWindow : Window
     private void Setting_Changed(object sender, RoutedEventArgs e)
     {
         MarkSettingsDirty();
+        if (ReferenceEquals(sender, DnsSelector)) _dnsValidationReveal = null;
         if (ReferenceEquals(sender, TunToggle)) UpdateDashboard();
     }
-    private void CustomDnsBox_TextChanged(object sender, TextChangedEventArgs e) => MarkSettingsDirty();
+    private void CustomDnsBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        _dnsValidationReveal = null;
+        MarkSettingsDirty();
+    }
 
     private void AutomaticNode_Click(object sender, RoutedEventArgs e)
     {
@@ -908,31 +915,154 @@ public sealed partial class MainWindow : Window
             chain.Subscription, chain.Node, explicitDomainDraft ?? _domainDraft.Committed);
     }
 
+    private sealed record DnsValidationReveal(PageVisitMemory.Visit? Visit, int Index, string Draft, string Message);
+    private DnsValidationReveal? _dnsValidationReveal;
+
+    private bool OwnsDnsValidationReveal(DnsValidationReveal reveal) =>
+        ReferenceEquals(_dnsValidationReveal, reveal) && !_closed && !_hiddenToTray && !_minimized &&
+        _page == "3" && _pageVisits.IsCurrent(reveal.Visit) && DnsSelector.SelectedIndex == reveal.Index &&
+        string.Equals(CustomDnsBox.Text, reveal.Draft, StringComparison.Ordinal) &&
+        !DnsPreferenceDraft.CanConnect(reveal.Index, reveal.Draft) &&
+        MessageBar.Visibility == Visibility.Visible && MessageBar.Opacity > 0 && MessageBar.IsHitTestVisible &&
+        string.Equals(MessageText.Text, reveal.Message, StringComparison.Ordinal);
+
     private bool ValidateDnsBeforeConnection()
     {
+        _dnsValidationReveal = null;
         if (DnsPreferenceDraft.CanConnect(DnsSelector.SelectedIndex, CustomDnsBox.Text)) return true;
         if (_hiddenToTray) ShowFromTray();
         NavigateTo("3");
-        Toast(L.T("自订 DNS 必须是有效的 HTTPS 或 TLS 地址"));
-        // The notice floats over the bottom of ContentScroll. Merely revealing
-        // the field at that edge can leave the invalid text behind the notice.
-        // Restore the live Settings visit first, then focus and explicitly align
-        // the field in the upper-middle viewport, using the existing motion setting.
-        var visit = _pageVisits.Current;
-        var index = DnsSelector.SelectedIndex;
-        var draft = CustomDnsBox.Text;
+        var message = L.T("自订 DNS 必须是有效的 HTTPS 或 TLS 地址");
+        Toast(message);
+        var reveal = new DnsValidationReveal(_pageVisits.Current, DnsSelector.SelectedIndex, CustomDnsBox.Text, message);
+        _dnsValidationReveal = reveal;
         DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
         {
-            if (_closed || _page != "3" || !_pageVisits.IsCurrent(visit) ||
-                DnsSelector.SelectedIndex != index || !string.Equals(CustomDnsBox.Text, draft, StringComparison.Ordinal) ||
-                DnsPreferenceDraft.CanConnect(index, draft)) return;
-            CustomDnsBox.Focus(FocusState.Programmatic);
-            CustomDnsBox.StartBringIntoView(new BringIntoViewOptions
+            if (!OwnsDnsValidationReveal(reveal)) return;
+            // The normal page restoration was already queued. Flush the live
+            // Settings layout before measuring, not a cached page or assumed height.
+            RootGrid.UpdateLayout();
+            if (!OwnsDnsValidationReveal(reveal)) return;
+            // Do not compete with an automatic focus-to-bottom request.
+            // Other focus changes keep the normal ScrollViewer behavior.
+            var autoBring = ContentScroll.BringIntoViewOnFocusChange;
+            try
             {
-                VerticalAlignmentRatio = 0.35,
-                AnimationDesired = PageMotion.AnimationsAllowed,
-            });
+                ContentScroll.BringIntoViewOnFocusChange = false;
+                CustomDnsBox.Focus(FocusState.Programmatic);
+            }
+            finally { ContentScroll.BringIntoViewOnFocusChange = autoBring; }
+            if (!OwnsDnsValidationReveal(reveal)) return;
+            RootGrid.UpdateLayout();
+            if (!OwnsDnsValidationReveal(reveal)) return;
+            if (TryMeasureDnsReveal(out var target, out _, out _))
+            {
+                ContentScroll.ChangeView(null, target, null, !PageMotion.AnimationsAllowed);
+            }
+            else
+            {
+                // A transient or extremely small layout may not admit a full
+                // measured reveal; still offer the normal focus affordance.
+                CustomDnsBox.StartBringIntoView(new BringIntoViewOptions
+                {
+                    VerticalAlignmentRatio = 0.35,
+                    AnimationDesired = PageMotion.AnimationsAllowed,
+                });
+            }
         });
+        return false;
+    }
+
+    // A framework focus/caret request may be routed after Focus() returns.
+    // While this exact validation visit owns the notice, let the normal
+    // scrolling parent reveal the editor *and* the space behind the notice.
+    private void CustomDnsBox_BringIntoViewRequested(UIElement sender, BringIntoViewRequestedEventArgs args)
+    {
+        if (_dnsValidationReveal is not { } reveal || !OwnsDnsValidationReveal(reveal) ||
+            !IsDnsEditorDescendant(args.OriginalSource as DependencyObject) ||
+            !IsDnsEditorDescendant(args.TargetElement) ||
+            !TryMeasureDnsReveal(out _, out var above, out var below)) return;
+        args.TargetElement = CustomDnsBox;
+        args.TargetRect = new global::Windows.Foundation.Rect(0, -above,
+            CustomDnsBox.ActualWidth, CustomDnsBox.ActualHeight + above + below);
+        args.AnimationDesired = PageMotion.AnimationsAllowed;
+    }
+
+    private bool IsDnsEditorDescendant(DependencyObject? child)
+    {
+        for (var i = 0; child is not null && i < 64; i++)
+        {
+            if (ReferenceEquals(child, CustomDnsBox)) return true;
+            child = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(child);
+        }
+        return false;
+    }
+
+    private bool TryMeasureDnsReveal(out double target, out double above, out double below)
+    {
+        target = above = below = 0;
+        var xamlRoot = RootGrid.XamlRoot;
+        if (xamlRoot is null || !ReferenceEquals(CustomDnsBox.XamlRoot, xamlRoot) ||
+            !double.IsFinite(ContentScroll.ZoomFactor) || Math.Abs(ContentScroll.ZoomFactor - 1) > 0.001) return false;
+        ScrollContentPresenter? presenter = null;
+        var current = (DependencyObject)CustomDnsBox;
+        for (var depth = 0; depth < 64 && !ReferenceEquals(current, ContentScroll); depth++)
+        {
+            var parent = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(current);
+            if (parent is null) return false;
+            current = parent;
+            if (current is not ScrollContentPresenter view) continue;
+            if (presenter is not null) return false;
+            presenter = view;
+        }
+        if (presenter is null || !ReferenceEquals(current, ContentScroll)) return false;
+        global::Windows.Foundation.Rect Bounds(FrameworkElement element, double width, double height) =>
+            element.TransformToVisual(null).TransformBounds(new global::Windows.Foundation.Rect(0, 0, width, height));
+        var root = Bounds(RootGrid, RootGrid.ActualWidth, RootGrid.ActualHeight);
+        var viewport = Bounds(presenter, presenter.ViewportWidth, presenter.ViewportHeight);
+        var editor = Bounds(CustomDnsBox, CustomDnsBox.ActualWidth, CustomDnsBox.ActualHeight);
+        var toast = Bounds(MessageBar, MessageBar.ActualWidth, MessageBar.ActualHeight);
+        return TryDnsRevealOffset(root, viewport, editor, toast, xamlRoot.RasterizationScale,
+            ContentScroll.VerticalOffset, ContentScroll.ScrollableHeight, out target, out above, out below);
+    }
+
+    private static bool TryDnsRevealOffset(global::Windows.Foundation.Rect root, global::Windows.Foundation.Rect viewport,
+        global::Windows.Foundation.Rect editor, global::Windows.Foundation.Rect toast, double scale,
+        double offset, double extent, out double target, out double above, out double below)
+    {
+        target = above = below = 0;
+        static double Right(global::Windows.Foundation.Rect r) => r.X + r.Width;
+        static double Bottom(global::Windows.Foundation.Rect r) => r.Y + r.Height;
+        static bool Valid(global::Windows.Foundation.Rect r) =>
+            double.IsFinite(r.X) && double.IsFinite(r.Y) && double.IsFinite(r.Width) && double.IsFinite(r.Height) &&
+            double.IsFinite(Right(r)) && double.IsFinite(Bottom(r)) && r.Width > 0 && r.Height > 0;
+        if (!Valid(root) || !Valid(viewport) || !Valid(editor) || !Valid(toast) ||
+            !double.IsFinite(scale) || scale <= 0 || !double.IsFinite(offset) || !double.IsFinite(extent) ||
+            offset < 0 || offset > extent) return false;
+        var min = 2 / scale;
+        var left = Math.Max(root.X, viewport.X);
+        var right = Math.Min(Right(root), Right(viewport));
+        if (editor.X < left + min || Right(editor) > right - min) return false;
+        var clipTop = Math.Max(root.Y, viewport.Y);
+        var clipBottom = Math.Min(Math.Min(Bottom(root), Bottom(viewport)), toast.Y);
+        // Prefer comfortable breathing room; if it is physically unattainable
+        // at an endpoint, still require the complete field and a 2px clearance.
+        foreach (var gap in new[] { Math.Max(12, min), min })
+        {
+            var top = clipTop + gap;
+            var bottom = clipBottom - gap;
+            var low = Math.Max(0, offset + Bottom(editor) - bottom);
+            var high = Math.Min(extent, offset + editor.Y - top);
+            if (!double.IsFinite(low) || !double.IsFinite(high) || low > high) continue;
+            // Preserve a position that already fits. Otherwise choose an actual
+            // legal offset with the field in the upper-middle unobscured region.
+            var preferred = offset >= low && offset <= high ? offset :
+                offset + editor.Y - (top + 0.35 * (bottom - top - editor.Height));
+            target = Math.Clamp(preferred, low, high);
+            above = top - viewport.Y;
+            below = Bottom(viewport) - bottom;
+            return double.IsFinite(target) && double.IsFinite(above) && double.IsFinite(below);
+        }
         return false;
     }
 
