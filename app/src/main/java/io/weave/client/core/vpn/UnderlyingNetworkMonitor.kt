@@ -299,10 +299,6 @@ internal class UnderlyingNetworkMonitor(
     private fun orderedNetworks(): List<Network> {
         val available = tracker.snapshot()
         if (available.isEmpty()) return emptyList()
-        if (available.size == 1) return synchronized(capabilityLock) {
-            val network = available[0]
-            if (capabilities[network].isEligible() && network !in blockedNetworks) available else emptyList()
-        }
         val ranked = synchronized(capabilityLock) {
             val now = android.os.SystemClock.elapsedRealtime()
             available.mapNotNull { network ->

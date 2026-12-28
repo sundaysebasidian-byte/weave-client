@@ -35,4 +35,20 @@ class ThroughputSamplesTest {
         assertNull(select(ProbeTransport.MOBILE, 22))
         assertNull(select(ProbeTransport.WIFI, 22 + ManualScenario.FRESH_MS))
     }
+    @Test fun sparseRecommendationKeepsFirstEqualRateAndFreshUpdatedNetwork() {
+        val sub=Subscription("b198-sparse","fixture",8192,updatedAtMillis=10)
+        val rows=List(8192){i->ProxyNode("id$i","Node $i","",sub.id,"ss",null)}
+        val a=rows[4000];val b=rows[300]
+        for(node in listOf(a,b)) {
+            ThroughputSamples.record(node,ProbeTransport.WIFI,DownloadMeasurement(2_000,4_000,2_000,20))
+            ThroughputSamples.record(node,ProbeTransport.WIFI,DownloadMeasurement(2_000,4_000,2_000,21))
+        }
+        for(scenario in listOf(ManualScenario.VIDEO,ManualScenario.DOWNLOAD)) {
+            val choice=ThroughputSamples.choose(sub,rows,ProbeTransport.WIFI,scenario,21)!!
+            assertEquals(b,choice.node)
+            assertEquals(2,choice.count)
+            assertNull(ThroughputSamples.choose(sub.copy(updatedAtMillis=22),rows,ProbeTransport.WIFI,scenario,21))
+            assertNull(ThroughputSamples.choose(sub,rows,ProbeTransport.MOBILE,scenario,21))
+        }
+    }
 }

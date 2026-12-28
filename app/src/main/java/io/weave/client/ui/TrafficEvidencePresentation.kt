@@ -37,9 +37,24 @@ internal fun prepareTrafficEvidence(history: TrafficHistory, today: Long, viewDa
     return TrafficEvidencePresentation(totals, routes, rules, nodes)
 }
 
-internal fun rankTraffic(rows: List<TrafficDay>): List<Pair<String, TrafficCount>> =
-    rows.groupingBy { it.key.name }.fold(TrafficCount()) { total, row -> total + row.count }
-        .toList().sortedWith(compareByDescending<Pair<String, TrafficCount>> { it.second.volume }.thenBy { it.first })
+internal fun rankTraffic(rows: List<TrafficDay>): List<Pair<String, TrafficCount>> {
+    val counts = LinkedHashMap<String, TrafficRankCount>()
+    for (row in rows) counts.getOrPut(row.key.name) { TrafficRankCount() }.add(row.count)
+    return counts.map { (key, count) -> key to TrafficCount(count.up, count.down, count.appearances) }
+        .sortedWith(compareByDescending<Pair<String, TrafficCount>> { it.second.volume }.thenBy { it.first })
+}
+
+private class TrafficRankCount {
+    var up = 0L
+    var down = 0L
+    var appearances = 0L
+    fun add(count: TrafficCount) {
+        up = add(up, count.up)
+        down = add(down, count.down)
+        appearances = add(appearances, count.appearances)
+    }
+    private fun add(a: Long, b: Long) = if (Long.MAX_VALUE - a < b) Long.MAX_VALUE else a + b
+}
 
 internal fun peakDay(totals: Map<Long, TrafficCount>): Long? =
     totals.entries.maxWithOrNull(compareBy<Map.Entry<Long, TrafficCount>> { it.value.volume }.thenBy { it.key })

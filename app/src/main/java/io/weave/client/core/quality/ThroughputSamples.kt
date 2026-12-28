@@ -42,16 +42,26 @@ internal object ThroughputSamples {
         scenario: ManualScenario, now: Long): Choice? {
         if (scenario != ManualScenario.VIDEO && scenario != ManualScenario.DOWNLOAD) return null
         samples.entries.removeAll { (_, values) -> values.none { now - it.measuredAt in 0 until ManualScenario.FRESH_MS } }
-        val byId = samples.filterKeys { it.subscription == subscription.id && it.network == network }
+        // At most 64 measured keys, but a provider may list thousands of unmeasured nodes.
+        val byId = HashMap<String, List<DownloadMeasurement>>()
+        for ((key, values) in samples) {
+            if (key.subscription == subscription.id && key.network == network) byId[key.node] = values
+        }
         if (byId.isEmpty()) return null
-        return nodes.asSequence().filter { it.subscriptionId == subscription.id }.mapNotNull { node ->
-            val current = byId[Key(node.subscriptionId, node.id, network)].orEmpty().filter {
+        var best: Choice? = null
+        for (node in nodes) {
+            if (node.subscriptionId != subscription.id) continue
+            val measured = byId[node.id] ?: continue
+            val current = measured.filter {
                 now - it.measuredAt in 0 until ManualScenario.FRESH_MS && it.measuredAt >= (subscription.updatedAtMillis ?: 0)
             }
             val rates = current.mapNotNull { it.bodyMegabitsPerSecond }
-            if (rates.isEmpty() || (scenario == ManualScenario.VIDEO && rates.size < 2)) return@mapNotNull null
+            if (rates.isEmpty() || (scenario == ManualScenario.VIDEO && rates.size < 2)) continue
             val rate = if (scenario == ManualScenario.VIDEO) rates.min() else rates.average()
-            Choice(node, rate, rates.size, current.minOf { it.measuredAt } + ManualScenario.FRESH_MS)
-        }.maxByOrNull { it.mbps }
+            if (best == null || rate > best.mbps) {
+                best = Choice(node, rate, rates.size, current.minOf { it.measuredAt } + ManualScenario.FRESH_MS)
+            }
+        }
+        return best
     }
 }

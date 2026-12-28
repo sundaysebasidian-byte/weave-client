@@ -119,6 +119,42 @@ class Android197NativeBenchmarkTest {
         File(context.cacheDir, "weave-b197-native-performance.txt").writeText(records.joinToString("\n", postfix = "\n"))
     }
 
+    // Explicit diagnostics, not replacements for the unchanged full native benchmark.
+    // Run each method in a fresh instrumentation process; warm only its own cardinality.
+    @Test fun isolatedRankingOneFreshProcess() = isolatedRanking(1)
+    @Test fun isolatedRankingFourFreshProcess() = isolatedRanking(4)
+
+    private fun isolatedRanking(size: Int) {
+        val cm = requireNotNull(context.getSystemService(ConnectivityManager::class.java))
+        val pair = monitors(cm)
+        val networks = (0 until size).map { token(70_000 + it) }
+        for (index in 0 until size) {
+            val cap = capabilities(index)
+            pair.oldCallback.onCapabilitiesChanged(networks[index], cap)
+            pair.currentCallback.onCapabilitiesChanged(networks[index], cap)
+        }
+        pair.requireSeeded()
+        check(pair.oldOrder() == pair.currentOrder() && pair.currentOrder().size == size)
+        val prior: () -> Any? = { repeat(256) { sink = pair.oldOrder() }; sink }
+        val current: () -> Any? = { repeat(256) { sink = pair.currentOrder() }; sink }
+        // Fixed, symmetric 32,768 ranking entries per implementation, plus the
+        // original paired() 24 warm rounds; no warm-until-passing or discarded timing blocks.
+        repeat(128) { if (it % 2 == 0) { sink = prior(); sink = current() } else {
+            sink = current(); sink = prior()
+        } }
+        paired("isolated-rank-H-$size", prior, current)
+        pair.oldCallback.onBlockedStatusChanged(networks[0], true)
+        pair.currentCallback.onBlockedStatusChanged(networks[0], true)
+        check(pair.oldOrder() == pair.currentOrder() && networks[0] !in pair.currentOrder())
+        pair.oldCallback.onLost(networks[0])
+        pair.currentCallback.onLost(networks[0])
+        check(pair.oldOrder() == pair.currentOrder() && pair.oldEvents == pair.currentEvents)
+        val receipt = "BUILD197-ISOLATED-RANK size=$size pid=${android.os.Process.myPid()} warmup=152 pairs=60\n"
+        File(context.cacheDir, "weave-b197-native-rank-isolated-$size.txt").writeText(
+            receipt + records.joinToString("\n", postfix = "\n")
+        )
+    }
+
     private fun token(id: Int): Network {
         val parcel = Parcel.obtain()
         return try {
