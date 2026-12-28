@@ -74,6 +74,27 @@ class Android197AdditionalHostBenchmarkTest {
         }
     }
 
+    private fun independentSignedRanking(rows: List<TrafficDay>): List<Pair<String, TrafficCount>> {
+        val sign = BigInteger.ONE.shiftLeft(63)
+        val modulus = sign.shiftLeft(1)
+        val maximum = sign.subtract(BigInteger.ONE)
+        fun signed(value: BigInteger) = value.add(sign).mod(modulus).subtract(sign)
+        fun add(a: BigInteger, b: Long): BigInteger {
+            val operand = BigInteger.valueOf(b)
+            return if (signed(maximum.subtract(a)) < operand) maximum else signed(a.add(operand))
+        }
+        val groups = LinkedHashMap<String, Array<BigInteger>>()
+        for (row in rows) {
+            val sums = groups.getOrPut(row.key.name) { Array(3) { BigInteger.ZERO } }
+            sums[0] = add(sums[0], row.count.up)
+            sums[1] = add(sums[1], row.count.down)
+            sums[2] = add(sums[2], row.count.appearances)
+        }
+        return groups.map { (name, sums) ->
+            name to TrafficCount(sums[0].longValueExact(), sums[1].longValueExact(), sums[2].longValueExact())
+        }.sortedWith(compareByDescending<Pair<String, TrafficCount>> { it.second.volume }.thenBy { it.first })
+    }
+
     @Test fun trafficRankPortsSaturationOrderAndMeasuredWork() {
         val rng = Random(197)
         repeat(201) {
@@ -93,6 +114,21 @@ class Android197AdditionalHostBenchmarkTest {
         val odd = listOf(extreme, extreme.copy(count=TrafficCount(-1,Long.MIN_VALUE,-3)), tied)
         check(priorRankTraffic(odd) == rankTraffic(odd))
         println("BUILD197-PORT-PARITY traffic=203")
+        // Exercise the lazy duplicate-aggregation path with signed/wrap/saturation extremes,
+        // singleton and duplicate keys, including both sides of the unchanged 420 cutoff.
+        val signed = longArrayOf(Long.MIN_VALUE, Long.MIN_VALUE + 1, -2, -1, 0, 1, 2, Long.MAX_VALUE - 1, Long.MAX_VALUE)
+        for (n in listOf(419, 420, 421, 3600)) {
+            for ((kind, names) in listOf(1, 2, 17, 30, n / 2, n * 9 / 10, n, n - 1).withIndex()) {
+                val entries = List(n) { i ->
+                    val value = TrafficCount(signed[(i + kind) % signed.size],
+                        signed[(i * 3 + 2 * kind) % signed.size], signed[(i * 7 + kind) % signed.size])
+                    TrafficDay((i % 30).toLong(), TrafficKey(EvidenceAxis.NODE, "signed-" + (i % names)), value)
+                }
+                val wanted = independentSignedRanking(entries)
+                check(priorRankTraffic(entries) == wanted && rankTraffic(entries) == wanted)
+            }
+        }
+        println("BUILD197-PORT-PARITY traffic-signed=32")
         // Keep all three original workload labels and exact original inputs/call counts.
         // Extend to actual empty/singleton, both sides of the conservative cutoff, and high uniqueness.
         data class RankWork(val label: String, val rows: Int, val names: Int, val loops: Int)
