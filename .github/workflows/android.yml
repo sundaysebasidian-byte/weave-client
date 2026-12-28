@@ -42,9 +42,75 @@ jobs:
           python3 tools/check-android-compose-locales.py --release
           if [[ "$GITHUB_EVENT_NAME" == pull_request && "$GITHUB_HEAD_REF" == ux/android-daily-2026-12-27-b197 ]]; then
             python3 tools/b197-standard-host/report.py prepare --root . --out "$RUNNER_TEMP/b197-standard-host"
+            set -euo pipefail
+            # Restore the exact QA-only E rollback diagnostic used in the verified custody run.
+            # It must not become tracked product/test source or survive this unit step.
+            qa_file=app/src/test/java/io/weave/client/core/diagnostics/Android197TrafficRollbackDiagnosticTest.kt
+            qa_origin=tools/b197-standard-host/Android197TrafficRollbackDiagnosticTest.kt
+            qa_sha=df0d8e25e3689ac9a79885d293e0771fb395af1d3b3b44948c22fcaa4ad90617
+            if [[ -e "$qa_file" || -L "$qa_file" ]]; then echo B197_QA_DESTINATION_EXISTS >&2; exit 1; fi
+            if [[ ! -f "$qa_origin" || -L "$qa_origin" ]]; then echo B197_QA_ORIGIN_HOLD >&2; exit 1; fi
+            test -z "$(git ls-files -- "$qa_file")"
+            printf '%s  %s\n' "$qa_sha" "$qa_origin" | sha256sum -c -
+            (set -o noclobber; cat "$qa_origin" > "$qa_file")
+            remove_qa() {
+              test -f "$qa_file" && test ! -L "$qa_file" && cmp -s "$qa_file" "$qa_origin" &&
+                test "$(sha256sum "$qa_file" | cut -d' ' -f1)" = "$qa_sha" || return 1
+              rm -- "$qa_file"
+            }
+            cleanup_qa() {
+              local status=$?
+              trap - EXIT
+              if ! remove_qa; then
+                echo 'B197_QA_CLEANUP_HOLD: exact owned file not removed' >&2
+                if [[ "$status" -eq 0 ]]; then status=1; fi
+              fi
+              exit "$status"
+            }
+            trap cleanup_qa EXIT
+            # Every expected XML class must have an exact tracked source file, or the
+            # one explicitly pinned temporary E harness, BEFORE invoking Gradle.
+            python3 -B - <<'PY'
+          import hashlib, pathlib, re, subprocess, sys
+          sys.path.insert(0, "tools/b197-standard-host")
+          import report
+          expected_e = "io.weave.client.core.diagnostics.Android197TrafficRollbackDiagnosticTest"
+          pinned_e = "df0d8e25e3689ac9a79885d293e0771fb395af1d3b3b44948c22fcaa4ad90617"
+          if len(report.EXPECTED) != 9 or ("TEST-" + expected_e + ".xml") not in report.EXPECTED:
+              raise SystemExit("B197_EXPECTED_ROSTER_HOLD")
+          for xml in sorted(report.EXPECTED):
+              classname = xml.removeprefix("TEST-").removesuffix(".xml")
+              stem = pathlib.Path("app/src/test/java") / pathlib.Path(*classname.split("."))
+              paths = [stem.with_suffix(s) for s in (".kt", ".java")]
+              if any(p.is_symlink() or (p.exists() and not p.is_file()) for p in paths):
+                  raise SystemExit("B197_EXPECTED_NONREGULAR_HOLD " + classname)
+              existing = [p for p in paths if p.is_file()]
+              if len(existing) != 1:
+                  raise SystemExit("B197_EXPECTED_SOURCE_HOLD " + classname)
+              path = existing[0]
+              source = path.read_bytes()
+              if not re.search(rb"\bclass\s+" + re.escape(classname.split(".")[-1].encode()) + rb"\b", source):
+                  raise SystemExit("B197_EXPECTED_CLASS_HOLD " + classname)
+              tracked = subprocess.check_output(["git", "ls-files", "--", str(path)], text=True).strip()
+              if classname == expected_e:
+                  if tracked or hashlib.sha256(source).hexdigest() != pinned_e:
+                      raise SystemExit("B197_STAGED_E_SOURCE_HOLD")
+              else:
+                  if tracked != str(path):
+                      raise SystemExit("B197_TRACKED_SOURCE_HOLD " + classname)
+                  expected_blob = subprocess.check_output(["git", "rev-parse", "HEAD:" + str(path)], text=True).strip()
+                  actual_blob = subprocess.check_output(["git", "hash-object", "--no-filters", str(path)], text=True).strip()
+                  if actual_blob != expected_blob:
+                      raise SystemExit("B197_CHECKOUT_SOURCE_HOLD " + classname)
+          print("B197_EXPECTED_SOURCE_ROSTER 8 tracked + 1 immutable temporary QA")
+          PY
             # Rerun the actual unit-test task only, not its compilation dependencies.
             set -o pipefail
             ./gradlew :app:testDebugUnitTest --rerun --no-daemon --no-configuration-cache --console=plain | tee "$RUNNER_TEMP/b197-standard-unit.log"
+            remove_qa
+            trap - EXIT
+            if [[ -e "$qa_file" || -L "$qa_file" ]]; then echo B197_QA_CLEANUP_HOLD >&2; exit 1; fi
+            test -z "$(git diff --name-only HEAD -- app/src/test)"
           else
             ./gradlew testDebugUnitTest --no-daemon --no-configuration-cache
           fi
