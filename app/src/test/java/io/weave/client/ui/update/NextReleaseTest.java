@@ -56,6 +56,27 @@ public class NextReleaseTest {
         assertNull(NextRelease.parse(TAG,false,false,LOCAL,APK,DIGEST,1,URL));
         assertNull(NextRelease.parse(TAG,false,true,"0.4.0",APK,DIGEST,1,URL));
     }
+    @Test public void releaseOrderPreservesCanonicalVersionAndRcBoundaries() {
+        String p = NextRelease.PREFIX;
+        String[] ordered = {"0.0.0-rc1", "0.0.0-rc999999", "0.0.0", "0.0.1",
+            "0.999999.999999", "1.0.0-rc1", "1.0.0", "999999.999999.999999-rc999999",
+            "999999.999999.999999"};
+        for (int i = 0; i < ordered.length; i++) for (int j = 0; j < ordered.length; j++)
+            assertEquals(Integer.compare(i, j), Integer.signum(NextRelease.compareTags(p + ordered[i], p + ordered[j])));
+        for (String invalid : new String[]{"01.2.3", "1.2", "1.2.3-rc0", "1.2.3-rc01",
+                "1.2.3-rc1000000", "1.2.3-rc", "1000000.0.0", "1.2.3\n", "１.2.3"}) {
+            try {
+                // Even if the first numeric component determines order, malformed later text must fail.
+                NextRelease.compareTags(p + invalid, p + "999999.0.0");
+                fail("accepted malformed version " + invalid);
+            } catch (IllegalArgumentException expected) { }
+            try {
+                NextRelease.compareTags(p + "0.0.0", p + invalid);
+                fail("accepted malformed version " + invalid);
+            } catch (IllegalArgumentException expected) { }
+        }
+    }
+    
     @Test public void durableOncePerDayGateAndManualOverride() throws Exception {
         AtomicLong last = new AtomicLong(); AtomicInteger count = new AtomicInteger();
         Runnable f = () -> { if (NextRelease.reserve(false,1000,()->true,last::get,

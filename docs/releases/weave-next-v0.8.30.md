@@ -10,7 +10,7 @@
 
 - 减少订阅地址、流量余量、节点倍率和排序筛选中的重复处理。
 - 单订阅无需进行跨订阅重复节点扫描；多订阅比较保留原参数匹配规则。
-- 连接流量标签直接生成，节点记录和出口识别减少临时字符串处理；连接历史解码减少中间对象。
+- 连接流量标签直接生成，节点记录减少临时字符串处理；连接历史解码减少中间对象，版本更新列表的比较避免了重复正则解析。
 
 ## Fixes
 
@@ -22,4 +22,4 @@
 
 - Reduce repeated work in subscription addresses, remaining traffic, node multipliers and sort/filter operations.
 - Single-provider lists avoid cross-provider duplicate scanning; multi-provider comparison retains the existing parameter-matching rules.
-- Generate connection traffic labels directly, reduce temporary work in node records and route classification, and reduce intermediate objects when decoding the connection history.
+- Generate connection traffic labels directly, reduce temporary work in node records, and reduce intermediate objects when decoding the connection history, and avoid repeated regular-expression parsing when ordering release versions.
