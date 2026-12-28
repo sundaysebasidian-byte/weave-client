@@ -12,25 +12,50 @@ internal class RouteExpression private constructor(private val root: Term) {
         private val range = Regex("""([1-9][0-9]{0,4})(?:-([1-9][0-9]{0,4}))?""")
         // Fixed-width, anchored DNS labels only. No quantifiers, groups, alternations or backreferences.
         private val regexTokens = listOf("[a-z0-9]", "[a-z]", "[0-9]", """\.""")
-        private fun domainRegex(pattern: String): Regex? {
+        private class FixedDomainPattern(private val slots: CharArray, private val width: Int) {
+            fun matches(host: String): Boolean {
+                if (host.length != width) return false
+                for (index in 0 until width) {
+                    val c = host[index]
+                    val same = when (val slot = slots[index]) {
+                        '\u0000' -> c in 'a'..'z' || c in '0'..'9'
+                        '\u0001' -> c in 'a'..'z'
+                        '\u0002' -> c in '0'..'9'
+                        else -> c == slot
+                    }
+                    if (!same) return false
+                }
+                return true
+            }
+        }
+        private fun domainRegex(pattern: String): FixedDomainPattern? {
             if (!pattern.startsWith('^') || !pattern.endsWith('$') || pattern.length !in 4..128) return null
             var i = 1
             var labelWidth = 0
             var labels = 1
+            val slots = CharArray(pattern.length)
+            var width = 0
             while (i < pattern.lastIndex) {
                 val token = regexTokens.firstOrNull { pattern.startsWith(it, i) }
                 if (token == """\.""") {
                     if (labelWidth == 0) return null
                     labels++
                     labelWidth = 0
+                    slots[width++] = '.'
                 } else {
                     val c = pattern[i]
                     if (token == null && c !in 'a'..'z' && c !in '0'..'9' && c != '-') return null
                     if (++labelWidth > 63) return null
+                    slots[width++] = when (token) {
+                        "[a-z0-9]" -> '\u0000'
+                        "[a-z]" -> '\u0001'
+                        "[0-9]" -> '\u0002'
+                        else -> c
+                    }
                 }
                 i += token?.length ?: 1
             }
-            return if (labels < 2 || labelWidth == 0) null else Regex(pattern)
+            return if (labels < 2 || labelWidth == 0) null else FixedDomainPattern(slots, width)
         }
 
         fun parse(value: String): RouteExpression? {

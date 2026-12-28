@@ -8,13 +8,18 @@ internal fun RouteTarget.hasLiveSubscriptionExit(
     nodes: List<ProxyNode>,
     groups: List<CustomProxyGroup> = emptyList(),
 ): Boolean = when (kind) {
-    RouteKind.FIXED, RouteKind.AUTO -> subscriptionId != null &&
+    RouteKind.FIXED -> subscriptionId != null &&
         subscriptions.any { it.id == subscriptionId && it.hasRuntimePayload } &&
-        (kind == RouteKind.AUTO || nodeId != null && nodes.any { it.subscriptionId == subscriptionId && it.id == nodeId })
+        nodeId != null && nodes.any { it.subscriptionId == subscriptionId && it.id == nodeId }
+    RouteKind.AUTO -> subscriptionId != null &&
+        subscriptions.any { it.id == subscriptionId && it.hasAutomaticRuntimePayload() }
     RouteKind.GROUP -> groupId != null &&
         groupId in liveGroupNames(groups, subscriptions, nodes)
     RouteKind.DIRECT, RouteKind.BLOCK -> true
 }
+
+/** Manual providers offer explicit node exits, not a Mihomo automatic provider group. */
+internal fun Subscription.hasAutomaticRuntimePayload() = hasRuntimePayload && !manualNode
 
 /** Groups whose every member and optional chain entry still exist in a usable subscription. */
 internal fun liveGroupNames(

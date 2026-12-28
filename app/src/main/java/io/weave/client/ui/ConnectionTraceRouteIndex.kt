@@ -19,7 +19,16 @@ internal fun indexConnectionTraceRoutes(
         }
         return owner?.let { mapOf(it to route) }.orEmpty()
     }
-    val owners = buildMap {
+    val owners = if (routes.size <= 64 && routes.size <= visibleUids.size / 2) {
+        // Sparse saved overrides: store only relevant packages, retaining the last
+        // visible owner even when a package is reported under several UIDs.
+        val relevant = HashMap<String, Int?>(routes.size + routes.size / 3 + 1)
+        for (route in routes) relevant[route.packageName] = null
+        for (uid in visibleUids) {
+            packagesForUid(uid)?.forEach { relevant.replace(it, uid) }
+        }
+        relevant
+    } else buildMap {
         for (uid in visibleUids) {
             packagesForUid(uid)?.forEach { put(it, uid) }
         }

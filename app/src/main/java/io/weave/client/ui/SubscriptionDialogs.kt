@@ -572,6 +572,7 @@ internal fun LanTransferDialog(
                                 OutlinedTextField(
                                     value = effectiveConfirmationCode,
                                     onValueChange = { importDraft = visibleDraft().editCode(it) },
+                                    isError = effectiveConfirmationCode.length > 6,
                                     label = {
                                         Text("确认短码", maxLines = 1, overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.testTag("lan-transfer-code-label"))

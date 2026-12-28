@@ -7,7 +7,7 @@
 - OpenVPN 导入拒绝未闭合的内联配置块，避免把不完整内容当作有效配置。
 - 规则集名称的长度边界不再拆开 UTF-16 代理对；同名应用的路由列表按包名稳定排列。
 - 连接监控任务结束后不再由旧任务触发后续回调；订阅刷新正确区分取消、失败及已提交的更新。
-- 关闭 Weave Share 引导页或切换共享范围时，已接收的旧连接也会关闭，而不只是停止接收新连接。
+- 关闭 Weave Share 引导页会关闭监听器和已接收的连接；切换共享范围会撤销旧连接，监听地址不变时保留监听器，避免不必要的重新绑定。
 
 ## 改进
 
@@ -25,7 +25,7 @@
 - Reject unclosed inline OpenVPN configuration blocks instead of accepting incomplete content.
 - Keep UTF-16 surrogate pairs intact at the rule-set name limit; order app routes with identical labels consistently by package name.
 - Retire stopped connection-monitoring jobs without stale callbacks, and distinguish cancellation, failure and committed subscription updates correctly.
-- When a Weave Share guide stops or changes scope, close already accepted connections as well as its listeners.
+- Stopping a Weave Share guide closes its listeners and accepted connections. Scope changes retire old connections; an unchanged bind address retains its listener to avoid an unnecessary rebind.
 
 ## Improvements
 

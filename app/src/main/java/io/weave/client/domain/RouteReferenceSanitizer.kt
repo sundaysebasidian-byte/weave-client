@@ -17,13 +17,16 @@ object RouteReferenceSanitizer {
     ): List<AppRoute> {
         if (routes.isEmpty()) return routes
         val subscriptionIds = subscriptions.asSequence().filter { it.hasRuntimePayload }.map { it.id }.toSet()
+        val automaticIds = if (routes.any { it.target.kind == RouteKind.AUTO }) {
+            subscriptions.asSequence().filter(Subscription::hasAutomaticRuntimePayload).map(Subscription::id).toSet()
+        } else emptySet()
         val fixedNodes = fixedNodeMatches(routes, subscriptionIds, nodes)
         val seenPackages = HashSet<String>()
         return routes.mapNotNull { route ->
             if (!seenPackages.add(route.packageName)) return@mapNotNull null
             val target = route.target
             val refreshed = target.refreshLabel(groups, appRule = true,
-                usable = { target.subscriptionId in subscriptionIds },
+                usable = { target.subscriptionId in if (target.kind == RouteKind.AUTO) automaticIds else subscriptionIds },
                 fixed = { fixedNodes[target.subscriptionId]?.get(target.nodeId) })
             if (refreshed === target) route else route.copy(target = refreshed)
         }
@@ -84,7 +87,10 @@ object RouteReferenceSanitizer {
         nodes: List<ProxyNode>,
         groups: Map<String, String> = emptyMap(),
     ): RouteTarget? = target?.refreshLabel(groups, appRule = false,
-        usable = { subscriptions.any { it.id == target.subscriptionId && it.hasRuntimePayload } },
+        usable = { subscriptions.any {
+            it.id == target.subscriptionId &&
+                (if (target.kind == RouteKind.AUTO) it.hasAutomaticRuntimePayload() else it.hasRuntimePayload)
+        } },
         fixed = { nodes.firstOrNull { it.subscriptionId == target.subscriptionId && it.id == target.nodeId } })
 }
 

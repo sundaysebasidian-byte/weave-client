@@ -2,19 +2,22 @@ package io.weave.client.core.diagnostics;
 
 import java.io.IOException;
 import java.io.Reader;
+import java.util.Arrays;
 
 /** Reads log records with fixed scratch space; returned strings outlive the buffer. */
 final class BoundedLogLineReader {
     private final Reader input;
     private final char[] chunk = new char[2048];
-    private final char[] line;
+    private final int maxLength;
+    private char[] line;
     private int position;
     private int end;
     private boolean skipLf;
 
     BoundedLogLineReader(Reader input, int maxLength) {
         this.input = input;
-        line = new char[maxLength];
+        if (maxLength < 0) throw new NegativeArraySizeException(Integer.toString(maxLength));
+        this.maxLength = maxLength;
     }
 
     /** Returns null at EOF, and an empty string for overlength or empty records. */
@@ -75,16 +78,23 @@ final class BoundedLogLineReader {
             if (position < end && size == 0 && !dropped) {
                 // A complete row in the current chunk does not need the spanning-row buffer.
                 skipLf = chunk[position++] == '\r';
-                if (count > line.length && rejectOverlong) throw new IOException("log response header too long");
-                return count == 0 || count > line.length ? "" : new String(chunk, start, count);
+                if (count > maxLength && rejectOverlong) throw new IOException("log response header too long");
+                return count == 0 || count > maxLength ? "" : new String(chunk, start, count);
             }
             if (!dropped) {
-                if (count > line.length - size) {
+                if (count > maxLength - size) {
                     if (rejectOverlong) throw new IOException("log response header too long");
                     dropped = true;
                 } else {
-                    System.arraycopy(chunk, start, line, size, count);
-                    size += count;
+                    if (count > 0) {
+                        // Short spanning rows need only a small scratch; one promotion
+                        // covers every longer record without repeatedly growing buffers.
+                        int needed = size + count;
+                        if (line == null) line = new char[needed <= 128 ? Math.min(128, maxLength) : maxLength];
+                        else if (needed > line.length) line = Arrays.copyOf(line, maxLength);
+                        System.arraycopy(chunk, start, line, size, count);
+                        size = needed;
+                    }
                 }
             }
             if (position < end) {

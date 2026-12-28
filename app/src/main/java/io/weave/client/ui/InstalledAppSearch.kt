@@ -7,6 +7,14 @@ internal fun matchingInstalledApps(
     term: String,
     checkActive: () -> Unit,
 ): List<InstalledApp> {
+    // Clearing a broad query returns every row. Reserve the exact output capacity
+    // without changing iteration, cancellation cadence or the detached result list.
+    if (term.isEmpty() && apps.size >= 128) {
+        return apps.filterIndexedTo(ArrayList(apps.size)) { index, _ ->
+            if (index % 128 == 0) checkActive()
+            true
+        }
+    }
     val needle = CaseFoldNeedle(term)
     return apps.filterIndexed { index, app ->
         if (index % 128 == 0) checkActive()

@@ -47,7 +47,10 @@ final class BoundedCoreResponse {
 
     private static Reply read(InputStream input, int limit) throws IOException {
         if (limit < 0) throw new IllegalArgumentException("Negative response limit");
-        byte[] buffer = new byte[Math.min(8192, limit)];
+        // Common controller status/counter replies fit a small initial buffer.
+        // On overflow, resume the previous 8 KiB capacity and growth policy.
+        int initialCapacity = Math.min(8192, limit);
+        byte[] buffer = new byte[Math.min(256, initialCapacity)];
         int size = 0;
         byte[] probe = null;
         while (true) {
@@ -73,7 +76,7 @@ final class BoundedCoreResponse {
             if (next < 0) return new Reply(buffer, size);
             if (size == limit) throw new IllegalStateException("Local response too large");
             if (size == buffer.length) {
-                int capacity = size <= limit / 2 ? size * 2 : limit;
+                int capacity = size < initialCapacity ? initialCapacity : size <= limit / 2 ? size * 2 : limit;
                 buffer = Arrays.copyOf(buffer, capacity);
             }
             buffer[size++] = (byte) next;

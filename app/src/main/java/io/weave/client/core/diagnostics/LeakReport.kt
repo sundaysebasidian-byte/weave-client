@@ -1,6 +1,7 @@
 package io.weave.client.core.diagnostics
 
 import androidx.compose.runtime.Immutable
+import io.weave.client.routing.LocalRouteRuleValidator
 import java.net.InetAddress
 
 internal enum class LeakVerdict { LEAK, NOTICE, UNKNOWN, SAFE }
@@ -82,10 +83,18 @@ internal data class LeakReport(val generatedAtEpochMillis: Long, val results: Li
 
             val (subnets, resolvers) = e.resolver.partition { it.startsWith(SUBNET) }
             val networks = subnets.map { it.removePrefix(SUBNET).trim() }
-            val exposed = resolvers.filter { it in e.own } + networks.filter { net -> e.own.any { inNetwork(it, net) } }
+            val own = e.own.mapNotNull(::numeric)
+            val resolverAddresses = resolvers.map { it to numeric(it) }
+            val resolverSubnets = networks.map { it to subnet(it) }
+            val exposed = resolverAddresses.mapNotNull { (text, address) ->
+                text.takeIf { address != null && own.any(address::contentEquals) }
+            } + resolverSubnets.mapNotNull { (text, network) ->
+                text.takeIf { network != null && own.any { contains(it, network) } }
+            }
+            val malformed = resolverAddresses.any { it.second == null } || resolverSubnets.any { it.second == null }
             add(when {
                 exposed.isNotEmpty() -> LeakResult(LeakFinding.RESOLVER_SEES_ADDRESS, exposed.joinToString("\n"))
-                resolvers.isEmpty() || e.own.isEmpty() -> LeakResult(LeakFinding.RESOLVER_UNKNOWN, resolvers.joinToString("\n"))
+                resolvers.isEmpty() || own.isEmpty() || malformed -> LeakResult(LeakFinding.RESOLVER_UNKNOWN, resolvers.joinToString("\n"))
                 else -> LeakResult(LeakFinding.RESOLVER_BLIND, resolvers.joinToString("\n"))
             })
 
@@ -110,23 +119,40 @@ internal data class LeakReport(val generatedAtEpochMillis: Long, val results: Li
 
         private const val SUBNET = "edns0-client-subnet "
 
-        /** [network] is written like 192.0.2.0/24. Both come from numbers only, so nothing is looked up. */
-        fun inNetwork(address: String, network: String): Boolean {
-            val bits = network.substringAfter('/', "").toIntOrNull() ?: return false
-            val ip = numeric(address) ?: return false
-            val net = numeric(network.substringBefore('/')) ?: return false
+        /** A resolver-supplied subnet is strictly numeric; no DNS lookup is allowed. */
+        fun inNetwork(address: String, network: String): Boolean =
+            numeric(address)?.let { ip -> subnet(network)?.let { contains(ip, it) } } ?: false
+
+        private data class ResolverSubnet(val address: ByteArray, val bits: Int)
+
+        private fun subnet(network: String): ResolverSubnet? {
+            val slash = network.indexOf('/')
+            if (slash <= 0 || slash == network.lastIndex || network.indexOf('/', slash + 1) >= 0) return null
+            val prefix = network.substring(slash + 1)
+            if (prefix.any { it !in '0'..'9' }) return null
+            val bits = prefix.toIntOrNull() ?: return null
+            val address = numeric(network.substring(0, slash)) ?: return null
+            return ResolverSubnet(address, bits).takeIf { bits in 0..address.size * 8 }
+        }
+
+        private fun contains(ip: ByteArray, network: ResolverSubnet): Boolean {
+            val net = network.address
+            val bits = network.bits
             // A /0 is what a resolver sends when it hides the subnet.
-            if (ip.size != net.size || bits !in 1..ip.size * 8) return false
+            if (ip.size != net.size || bits == 0) return false
             return (0 until bits).all { bit ->
                 val mask = 0x80 shr (bit % 8)
                 (ip[bit / 8].toInt() and mask) == (net[bit / 8].toInt() and mask)
             }
         }
 
-        private fun numeric(address: String): ByteArray? =
-            if (address.isEmpty() || address.any { it !in '0'..'9' && it !in 'a'..'f' && it !in 'A'..'F' && it != '.' && it != ':' } ||
-                ('.' !in address && ':' !in address)
-            ) null
-            else runCatching { InetAddress.getByName(address).address }.getOrNull()
+        private fun numeric(address: String): ByteArray? {
+            if (':' in address) {
+                // getByAddress is numeric and preserves the prior mapped-IPv4 family behavior.
+                return LocalRouteRuleValidator.parseIpv6Address(address)?.let { InetAddress.getByAddress(it).address }
+            }
+            val value = LocalRouteRuleValidator.parseIpv4Address(address, address.length) ?: return null
+            return byteArrayOf((value ushr 24).toByte(), (value ushr 16).toByte(), (value ushr 8).toByte(), value.toByte())
+        }
     }
 }

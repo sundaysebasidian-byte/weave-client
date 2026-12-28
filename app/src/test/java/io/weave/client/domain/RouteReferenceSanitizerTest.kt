@@ -163,4 +163,24 @@ class RouteReferenceSanitizerTest {
         target = target,
         tint = 0L,
     )
+    @Test fun manualOnlyAutomaticReferenceIsBlockedOrMarkedInvalidWithoutChangingExplicitNode() {
+        val manual = subscription.copy(id = "manual", manualNode = true)
+        val manualNode = node.copy(subscriptionId = manual.id)
+        val auto = RouteTarget(RouteKind.AUTO, "old", manual.id)
+        val fixed = RouteTarget(RouteKind.FIXED, "old", manual.id, manualNode.id)
+        val routes = RouteReferenceSanitizer.routes(
+            listOf(route("stale.auto", auto), route("valid.fixed", fixed),
+                route("normal.auto", RouteTarget(RouteKind.AUTO, "old", subscription.id))),
+            listOf(manual, subscription), listOf(manualNode, node),
+        )
+        assertEquals(RouteKind.BLOCK, routes[0].target.kind)
+        assertEquals(manual.id, routes[0].target.subscriptionId)
+        assertEquals("出口已失效，请重新选择", routes[0].target.label)
+        assertEquals(fixed.copy(label = node.displayName), routes[1].target)
+        assertEquals(RouteKind.AUTO, routes[2].target.kind)
+        assertEquals(auto.copy(label = "出口已失效，请重新选择"),
+            RouteReferenceSanitizer.defaultTarget(auto, listOf(manual, subscription), listOf(manualNode, node)))
+        assertEquals(fixed.copy(label = node.displayName),
+            RouteReferenceSanitizer.defaultTarget(fixed, listOf(manual), listOf(manualNode)))
+    }
 }

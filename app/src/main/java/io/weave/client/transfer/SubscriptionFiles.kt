@@ -22,8 +22,7 @@ internal class SubscriptionFiles(private val context: Context, private val repos
             require(target.scheme == "content")
             val items = ProfileStorage.withCurrentEpoch(context, epoch) { repository.exportFileSelection(selection) }
             val bytes = SubscriptionFileCodec.encrypt(items, password)
-            currentCoroutineContext().ensureActive()
-            requireNotNull(context.contentResolver.openOutputStream(target, "wt")).use { it.write(bytes) }
+            writeSubscriptionFileOwned(bytes) { context.contentResolver.openOutputStream(target, "wt") }
         }
     } finally { password.fill('\u0000') }
 

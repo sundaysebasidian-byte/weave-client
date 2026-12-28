@@ -1,5 +1,6 @@
 package io.weave.client.ui
 
+import io.weave.client.transfer.LanTransferLink
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -39,11 +40,38 @@ class LanImportDraftTest {
     @Test fun `ordinary state changes and older tickets keep the live manual draft`() {
         val draft = LanImportDraft().acceptValidatedScan(3, "fixture A")
             .editLink("fixture B").editCode("12x34567")
-        assertEquals("123456", draft.confirmationCode)
+        assertEquals("1234567", draft.confirmationCode)
+        assertFalse(draft.canImport)
         assertSame(draft, draft.acceptValidatedScan(0, ""))
         assertSame(draft, draft.acceptValidatedScan(2, "obsolete"))
         assertSame(draft, draft.editLink("fixture B"))
         assertEquals("", draft.editLink("fixture C").confirmationCode)
         assertEquals(2_048, draft.editLink("x".repeat(2_049)).link.length)
+    }
+
+    @Test fun overflowingPastedConfirmationDoesNotBecomeTheActualSenderProof() {
+        val link = LanTransferLink("192.168.1.2", 7892, "0123456789abcdef0123456789abcdef", ByteArray(32) { it.toByte() })
+        val actual = link.confirmationCode()
+        val overlong = LanImportDraft(link.encode()).editCode(actual + "9")
+        assertFalse(overlong.canImport)
+        assertEquals(actual + "9", overlong.confirmationCode)
+        assertThrows(IllegalStateException::class.java) { link.requireConfirmation(overlong.confirmationCode) }
+
+        val corrected = overlong.editCode(actual)
+        assertTrue(corrected.canImport)
+        link.requireConfirmation(corrected.confirmationCode)
+    }
+
+    @Test fun formattedAndUnicodeSixDigitsRetainProofSemanticsWithoutOverflowTruncation() {
+        val link = LanTransferLink("192.168.1.2", 7892, "0123456789abcdef0123456789abcdef", ByteArray(32) { it.toByte() })
+        val unicode = link.confirmationCode().map { ('٠'.code + it.digitToInt()).toChar() }.joinToString("")
+        val formatted = LanImportDraft(link.encode()).editCode(unicode.take(3) + " " + unicode.takeLast(3))
+        assertTrue(formatted.canImport)
+        assertEquals(unicode, formatted.confirmationCode)
+        link.requireConfirmation(formatted.confirmationCode)
+        val tooMany = formatted.editCode(unicode + "٨٩١")
+        assertFalse(tooMany.canImport)
+        assertEquals(7, tooMany.confirmationCode.length)
+        assertEquals("", tooMany.acceptValidatedScan(1, link.encode()).confirmationCode)
     }
 }

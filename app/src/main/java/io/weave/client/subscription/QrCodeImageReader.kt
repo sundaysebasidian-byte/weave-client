@@ -30,7 +30,7 @@ class QrCodeImageReader(context: Context) {
     }
 
     suspend fun read(uri: Uri): String = withContext(Dispatchers.IO) {
-        val declaredLength = runCatching {
+        val declaredLength = qrImageReadStage {
             appContext.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length }
         }.getOrNull()
         if (declaredLength != null && declaredLength > MAX_QR_IMAGE_BYTES) {
@@ -39,7 +39,7 @@ class QrCodeImageReader(context: Context) {
 
         val resolver = appContext.contentResolver
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        runCatching {
+        qrImageReadStage {
             resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
         }.getOrElse {
             throw SubscriptionImportException("无法读取所选二维码图片")
@@ -53,7 +53,9 @@ class QrCodeImageReader(context: Context) {
             // QR decoding only needs luminance; RGB_565 halves the native bitmap allocation.
             inPreferredConfig = Bitmap.Config.RGB_565
         }
-        val bitmap = runCatching {
+        val bitmap = qrImageReadStage(disposeOnCancellation = { decoded: Bitmap? ->
+            if (decoded != null && !decoded.isRecycled) decoded.recycle()
+        }) {
             resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
         }.getOrNull() ?: throw SubscriptionImportException("无法读取所选二维码图片")
 
@@ -108,4 +110,21 @@ class QrCodeImageReader(context: Context) {
         // bounded when a user selects a very large camera image.
         const val MAX_DECODE_DIMENSION = 1536
     }
+}
+
+/** A synchronous document-provider read can return after its UI owner was cancelled. */
+internal suspend fun <T> qrImageReadStage(disposeOnCancellation: (T) -> Unit = {}, read: () -> T): Result<T> {
+    val owner = currentCoroutineContext()
+    owner.ensureActive()
+    val result = runCatching(read)
+    try {
+        owner.ensureActive()
+    } catch (cancelled: CancellationException) {
+        // A successful last-stage decode may have allocated a bitmap before cancellation arrived.
+        result.getOrNull()?.let(disposeOnCancellation)
+        throw cancelled
+    }
+    val failure = result.exceptionOrNull()
+    if (failure is CancellationException) throw failure
+    return result
 }

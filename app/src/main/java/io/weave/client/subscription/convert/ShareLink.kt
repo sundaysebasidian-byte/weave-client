@@ -79,7 +79,11 @@ internal class ShareLink private constructor(
             if (authority.startsWith('[')) {
                 val end = authority.indexOf(']')
                 if (end < 0) return "" to null
-                return authority.substring(1, end) to authority.substring(end + 1).takeIf { it.startsWith(':') }?.drop(1)
+                val suffix = authority.substring(end + 1)
+                // A bracketed host may have no port, or a colon-delimited port/range.
+                // Discarding another suffix would silently substitute the protocol's default port.
+                if (suffix.isNotEmpty() && !suffix.startsWith(':')) return "" to null
+                return authority.substring(1, end) to suffix.takeIf { it.isNotEmpty() }?.drop(1)
             }
             val colon = authority.lastIndexOf(':')
             if (colon < 0) return percentDecode(authority) to null

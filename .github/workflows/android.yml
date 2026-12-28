@@ -610,6 +610,26 @@ jobs:
             [[ -n "$prebuild_emulator_birth" ]] || exit 1
             printf 'emulator_pid=%s\nemulator_birth=%s\nsupervisor_pid=%s\nsupervisor_token=%s\nimage=%s\n' \
               "$prebuild_emulator_pid" "$prebuild_emulator_birth" "$prebuild_supervisor_pid" "$prebuild_supervisor_token" "$WEAVE_ANDROID_IMAGE" > "$WEAVE_TEST_RESULTS/guest-owner-before-build.txt"
+          elif [[ "${RUNNER_OS:-}" == macOS && "$WEAVE_UX_CONTROL" == 1 &&
+                   "$WEAVE_EMULATOR_GPU" == swiftshader && "$GITHUB_EVENT_NAME" == pull_request &&
+                   "${GITHUB_HEAD_REF:-}" == ux/android-daily-* ]]; then
+            # Hosted daily runs have repeatedly failed the neutral Settings UI before
+            # installing any APK. Qualify the same empty guest before two costly builds.
+            # This never skips or weakens either the neutral post-build or app test gate.
+            start_guest weave-storage
+            if ! python3 tools/wait-android-ready.py emulator-5580 "$WEAVE_TEST_RESULTS/guest-ui-before-build.txt" |
+              tee "$WEAVE_TEST_RESULTS/guest-readiness-before-build.txt"; then
+              python3 tools/collect-android-failure.py "$ANDROID_HOME/platform-tools/adb" 5041 \
+                emulator-5580 "$WEAVE_TEST_RESULTS" || true
+              exit 1
+            fi
+            prebuild_emulator_pid="$WEAVE_TEST_EMULATOR_PID"
+            [[ "$prebuild_emulator_pid" =~ ^[1-9][0-9]*$ && "$prebuild_emulator_pid" == "$emulator_pid" ]] || exit 1
+            kill -0 "$prebuild_emulator_pid"
+            prebuild_emulator_birth="$(LC_ALL=C ps -p "$prebuild_emulator_pid" -o lstart=)"
+            [[ -n "$prebuild_emulator_birth" ]] || exit 1
+            printf 'emulator_pid=%s\nemulator_birth=%s\nimage=%s\n' \
+              "$prebuild_emulator_pid" "$prebuild_emulator_birth" "$WEAVE_ANDROID_IMAGE" > "$WEAVE_TEST_RESULTS/guest-owner-before-build.txt"
           fi
           if [[ "$WEAVE_UX_CONTROL" == 1 ]]; then
             stable_control_sha=''
@@ -669,6 +689,16 @@ jobs:
             printf 'emulator_pid=%s\nemulator_birth=%s\nsupervisor_pid=%s\nsupervisor_token=%s\nimage=%s\n' \
               "$prebuild_emulator_pid" "$postbuild_emulator_birth" "$prebuild_supervisor_pid" "$prebuild_supervisor_token" "$WEAVE_ANDROID_IMAGE" > "$WEAVE_TEST_RESULTS/guest-owner-after-build.txt"
             cmp -s "$WEAVE_TEST_RESULTS/guest-owner-before-build.txt" "$WEAVE_TEST_RESULTS/guest-owner-after-build.txt"
+          elif [[ -n "$prebuild_emulator_pid" ]]; then
+            # Hosted daily path: the qualified empty guest must survive the builds.
+            [[ "$WEAVE_TEST_EMULATOR_PID" == "$prebuild_emulator_pid" &&
+               "$emulator_pid" == "$prebuild_emulator_pid" ]] || exit 1
+            kill -0 "$prebuild_emulator_pid"
+            postbuild_emulator_birth="$(LC_ALL=C ps -p "$prebuild_emulator_pid" -o lstart=)"
+            [[ -n "$postbuild_emulator_birth" && "$postbuild_emulator_birth" == "$prebuild_emulator_birth" ]] || exit 1
+            printf 'emulator_pid=%s\nemulator_birth=%s\nimage=%s\n' \
+              "$prebuild_emulator_pid" "$postbuild_emulator_birth" "$WEAVE_ANDROID_IMAGE" > "$WEAVE_TEST_RESULTS/guest-owner-after-build.txt"
+            cmp -s "$WEAVE_TEST_RESULTS/guest-owner-before-build.txt" "$WEAVE_TEST_RESULTS/guest-owner-after-build.txt"
           else
             start_guest weave-storage
           fi
@@ -696,7 +726,7 @@ jobs:
           fi
           bash tools/test-android-storage.sh emulator-5580
           # Includes saved reload, restore, and focused subscription read regressions.
-          expected_storage_tests=173
+          expected_storage_tests=177
           if ! grep -Fx "OK ($expected_storage_tests tests)" "$WEAVE_TEST_RESULTS/instrumentation.txt"; then
             printf 'Expected %s passing storage tests; instrumentation summary:\n' "$expected_storage_tests" >&2
             grep -E '^OK \(|^Tests run:' "$WEAVE_TEST_RESULTS/instrumentation.txt" >&2 || true

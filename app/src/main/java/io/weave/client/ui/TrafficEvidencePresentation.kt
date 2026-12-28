@@ -37,9 +37,40 @@ internal fun prepareTrafficEvidence(history: TrafficHistory, today: Long, viewDa
     return TrafficEvidencePresentation(totals, routes, rules, nodes)
 }
 
-internal fun rankTraffic(rows: List<TrafficDay>): List<Pair<String, TrafficCount>> =
-    rows.groupingBy { it.key.name }.fold(TrafficCount()) { total, row -> total + row.count }
-        .toList().sortedWith(compareByDescending<Pair<String, TrafficCount>> { it.second.volume }.thenBy { it.first })
+private class RankTrafficTally(first: TrafficCount) {
+    var up = first.up
+        private set
+    var down = first.down
+        private set
+    var appearances = first.appearances
+        private set
+
+    fun add(count: TrafficCount) {
+        up = saturatedSum(up, count.up)
+        down = saturatedSum(down, count.down)
+        appearances = saturatedSum(appearances, count.appearances)
+    }
+
+    fun freeze() = TrafficCount(up, down, appearances)
+}
+
+internal fun rankTraffic(rows: List<TrafficDay>): List<Pair<String, TrafficCount>> {
+    if (rows.isEmpty()) return emptyList()
+    // A singleton can reuse its immutable count; repeated days coalesce into one
+    // private aggregate before emitting the same immutable ranked result.
+    val totals = LinkedHashMap<String, Any>()
+    for (row in rows) {
+        val name = row.key.name
+        val count = row.count
+        when (val previous = totals[name]) {
+            null -> totals[name] = count
+            is TrafficCount -> totals[name] = RankTrafficTally(previous).also { it.add(count) }
+            else -> (previous as RankTrafficTally).add(count)
+        }
+    }
+    return totals.map { (name, value) -> name to if (value is TrafficCount) value else (value as RankTrafficTally).freeze() }
+        .sortedWith(compareByDescending<Pair<String, TrafficCount>> { it.second.volume }.thenBy { it.first })
+}
 
 internal fun peakDay(totals: Map<Long, TrafficCount>): Long? =
     totals.entries.maxWithOrNull(compareBy<Map.Entry<Long, TrafficCount>> { it.value.volume }.thenBy { it.key })
