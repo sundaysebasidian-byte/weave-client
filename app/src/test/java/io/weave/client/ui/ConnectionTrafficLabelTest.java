@@ -36,4 +36,26 @@ public class ConnectionTrafficLabelTest {
         String label = ConnectionTrafficLabel.format("128 B", "4.0 KB");
         assertEquals("↑ 128 B · ↓ 4.0 KB", visual(label, Bidi.DIRECTION_LEFT_TO_RIGHT));
     }
+
+    @Test public void directBufferPreservesAllUtf16UnitsAndOnlyReplacesAsciiSpaces() {
+        String[] samples = {"", "0 B/s", "  ", "4.0 KB/s", "\u00a0", "中文🙂", "مرحبا",
+                "a\t b", "\u2066\u2069", "\ud801", "\udc00", "\u0000"};
+        for (String up : samples) for (String down : samples) {
+            String expected = "\u2066↑\u00a0" + up.replace(' ', '\u00a0') + "\u2069 · " +
+                    "\u2066↓\u00a0" + down.replace(' ', '\u00a0') + "\u2069";
+            assertEquals(expected, ConnectionTrafficLabel.format(up, down));
+        }
+        java.util.Random random = new java.util.Random(198);
+        for (int i = 0; i < 1024; i++) {
+            StringBuilder first = new StringBuilder(), second = new StringBuilder();
+            for (int j = 0, n = random.nextInt(64); j < n; j++)
+                first.append((char) (random.nextInt(4) == 0 ? ' ' : random.nextInt(65536)));
+            for (int j = 0, n = random.nextInt(64); j < n; j++)
+                second.append((char) (random.nextInt(4) == 0 ? ' ' : random.nextInt(65536)));
+            String up = first.toString(), down = second.toString();
+            String expected = "\u2066↑\u00a0" + up.replace(' ', '\u00a0') + "\u2069 · " +
+                    "\u2066↓\u00a0" + down.replace(' ', '\u00a0') + "\u2069";
+            assertEquals(expected, ConnectionTrafficLabel.format(up, down));
+        }
+    }
 }

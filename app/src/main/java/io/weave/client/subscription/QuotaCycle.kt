@@ -15,7 +15,7 @@ internal data class QuotaCycle(val reset: LocalDate, val daysRemaining: Int?) {
             val next = boundary(current.plusMonths(1))
             val elapsed = now.toEpochSecond() - boundary(current).atStartOfDay(now.zone).toEpochSecond()
             val days = when {
-                quota == null || quota.totalBytes <= 0 || quota.usedBytes <= 0 -> null
+                quota == null || quota.incompleteCounters || quota.totalBytes <= 0 || quota.usedBytes <= 0 -> null
                 quota.usedBytes >= quota.totalBytes -> 0
                 elapsed < 86400 -> null
                 else -> {

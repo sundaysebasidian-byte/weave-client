@@ -115,12 +115,23 @@ internal object TrafficHistoryCodec {
     fun retain(history: TrafficHistory, today: Long): TrafficHistory {
         val consent = history.consent ?: return TrafficHistory(null)
         if (consent.keepDays !in periods) return TrafficHistory(null)
+        val window = (today - consent.keepDays + 1)..today
+        // At most thirty day buckets; first row per day/key wins, exactly as distinctBy.
+        val buckets = arrayOfNulls<LinkedHashMap<TrafficKey, TrafficDay>>(consent.keepDays)
+        for (row in history.days) {
+            if (row.epochDay !in window || (row.key.axis == EvidenceAxis.NODE && !consent.nodes) ||
+                !row.key.valid() || row.count.up < 0 || row.count.down < 0 || row.count.appearances < 0) continue
+            val index = (today - row.epochDay).toInt()
+            val day = buckets[index] ?: LinkedHashMap<TrafficKey, TrafficDay>().also { buckets[index] = it }
+            day.putIfAbsent(row.key, row)
+        }
         var nodeRows = 0
-        return history.copy(days = history.days.asSequence().filter {
-            it.epochDay in (today - consent.keepDays + 1)..today && it.key.valid() &&
-                it.count.up >= 0 && it.count.down >= 0 && it.count.appearances >= 0
-        }.distinctBy { it.epochDay to it.key }.sortedByDescending { it.epochDay }
-            .filter { it.key.axis != EvidenceAxis.NODE || (consent.nodes && ++nodeRows <= 3600) }.toList())
+        val result = ArrayList<TrafficDay>()
+        // Index zero is newest. Within a day, retain stable original order.
+        for (day in buckets) if (day != null) {
+            for (row in day.values) if (row.key.axis != EvidenceAxis.NODE || ++nodeRows <= 3600) result.add(row)
+        }
+        return history.copy(days = result)
     }
 
     fun encode(history: TrafficHistory): String? {

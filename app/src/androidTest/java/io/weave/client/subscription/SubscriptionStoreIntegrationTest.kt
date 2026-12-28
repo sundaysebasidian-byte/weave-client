@@ -620,6 +620,32 @@ class SubscriptionStoreIntegrationTest {
         assertEquals(3, notices)
     }
 
+    @Test fun incompleteCounterReceiptKeepsQuotaAlertWhileExpiryAdvances() = isolated { context ->
+        val store = SubscriptionSecretStore(context)
+        val body = "proxies: [{name: Local, type: socks5, server: 127.0.0.1, port: 1080}]"
+        val id = store.save("test", "https://example.invalid/test", body, SubscriptionPayloadParser().parse(body)).id
+        val (epoch,cadence) = store.readCadence(id)
+        store.saveSourcePolicy(id,epoch,cadence,cadence,false,true)
+        fun poll(at: Long): List<String?> = buildList {
+            SubscriptionSecretStore(context).deliverSourceAlerts(at) { source, alert ->
+                assertEquals(id,source); add(alert.key); true
+            }
+        }
+        store.recordRemoteMetadata(id,SubscriptionUsage.parse("upload=100;download=0;total=100;expire=500"),null)
+        assertEquals(listOf("EXHAUSTED:SOON:500000"),poll(1000))
+        store.recordRemoteMetadata(id,SubscriptionUsage.parse("upload=0;total=100;expire=500"),null)
+        assertTrue(poll(1000).isEmpty())
+        assertEquals(listOf("OK:EXPIRED:500000"),poll(500000))
+        store.recordRemoteMetadata(id,SubscriptionUsage.parse("upload=100;download=0;total=100;expire=500"),null)
+        assertTrue(poll(500000).isEmpty())
+        store.recordRemoteMetadata(id,SubscriptionUsage.parse("upload=0;total=100;expire=800"),null)
+        assertEquals(listOf("OK:SOON:800000"),poll(500000))
+        store.recordRemoteMetadata(id,SubscriptionUsage.parse("upload=0;download=0;total=100;expire=800"),null)
+        assertTrue(poll(500000).isEmpty())
+        store.recordRemoteMetadata(id,SubscriptionUsage.parse("upload=100;download=0;total=100;expire=800"),null)
+        assertEquals(listOf("EXHAUSTED:NONE:0"),poll(500000))
+    }
+
     @Test fun twoSourcesKeepSeparateThresholdsAcrossReopenAndProviderHeaderGaps() = isolated { context ->
         val store = SubscriptionSecretStore(context)
         val body = "proxies: [{name: Local, type: socks5, server: 127.0.0.1, port: 1080}]"

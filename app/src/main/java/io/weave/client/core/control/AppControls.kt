@@ -120,9 +120,16 @@ internal class AppControlLedger(saved: Map<String, SavedUsage> = emptyMap()) {
         rows.keys.retainAll(kept)
         restored.keys.retainAll(kept)
         val alerts = ArrayList<LimitAlert>()
+        // The supplied date is immutable and the ledger has only two period kinds.
+        // Compute each formatted key once, lazily so unused kinds allocate nothing.
+        var dayKey: String? = null
+        var monthKey: String? = null
         for ((app, uid) in apps) {
             if (app.limitBytes <= 0L) continue
-            val period = app.period.key(today)
+            val period = when (app.period) {
+                LimitPeriod.DAY -> dayKey ?: LimitPeriod.DAY.key(today).also { dayKey = it }
+                LimitPeriod.MONTH -> monthKey ?: LimitPeriod.MONTH.key(today).also { monthKey = it }
+            }
             val row = rows.getOrPut(app.packageName) {
                 val old = restored.remove(app.packageName)
                 Row(old?.period ?: period, old?.used ?: 0, old?.alerted ?: 0)
@@ -197,8 +204,14 @@ internal class AppControlLedger(saved: Map<String, SavedUsage> = emptyMap()) {
     companion object {
         fun encode(apps: List<CoreAppPolicy>, watchNodes: Boolean, watchEpoch: Long): String = buildString {
             append("{\"apps\":[")
-            apps.joinTo(this, ",") {
-                "{\"uid\":${it.uid},\"block\":${it.block},\"meter\":${it.meter},\"offset\":${it.offset},\"limit\":${it.limit}}"
+            var first = true
+            for (app in apps) {
+                if (first) first = false else append(',')
+                append("{\"uid\":").append(app.uid)
+                append(",\"block\":").append(app.block)
+                append(",\"meter\":").append(app.meter)
+                append(",\"offset\":").append(app.offset)
+                append(",\"limit\":").append(app.limit).append('}')
             }
             append("],\"watch\":").append(watchNodes).append(",\"watchEpoch\":").append(watchEpoch).append('}')
         }

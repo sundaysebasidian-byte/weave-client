@@ -36,8 +36,24 @@ internal class RollingReadingDirection(private val parse: (String) -> Double? = 
     private var previousText: String? = null
     private var previousNumber: Double? = null
     private var parsed = false
+    private var previousMeasured: Long? = null
 
-    fun update(text: String, rolling: Boolean): Boolean {
+    fun update(text: String, rolling: Boolean, measured: Long? = null): Boolean {
+        val beforeMeasured = previousMeasured
+        previousMeasured = measured
+        if (measured != null) {
+            previousText = text
+            previousNumber = null
+            parsed = false
+            // Raw bytes/second, milliseconds or elapsed seconds stay in the same unit
+            // even when a formatted reading switches units or locale punctuation.
+            return !rolling || beforeMeasured == null || measured >= beforeMeasured
+        }
+        if (beforeMeasured != null) {
+            previousText = null
+            previousNumber = null
+            parsed = false
+        }
         val beforeText = previousText
         previousText = text
         if (!rolling) {

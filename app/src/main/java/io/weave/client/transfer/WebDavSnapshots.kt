@@ -43,7 +43,8 @@ internal class DavFolder(address: String, user: String, password: String) {
 
     fun filename(href: String): String? {
         val file = try { directory.resolve(href) } catch (_: IllegalArgumentException) { return null }
-        val name = file.rawPath?.substringAfterLast('/') ?: return null
+        val raw = file.rawPath?.substringAfterLast('/') ?: return null
+        val name = if ('%' in raw) URI("x:/$raw").path.substring(1) else raw
         return name.takeIf { VERSION.matches(it) && DavSyncPolicy.isInside(directory, it, file) }
     }
 

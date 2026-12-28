@@ -92,14 +92,21 @@ internal fun List<CoreConnection>.latestFirst(): List<CoreConnection> {
 internal fun connectionRuleLabel(rule: String, payload: String): String {
     val limit = 160
     val separator = " · "
-    if (rule.isBlank()) return if (payload.isBlank()) "" else payload.take(limit)
-    if (rule.length >= limit || payload.isBlank()) return rule.take(limit)
-    val remaining = limit - rule.length
-    val separatorEnd = minOf(separator.length, remaining)
-    val payloadEnd = minOf(payload.length, remaining - separatorEnd)
-    return buildString(rule.length + separatorEnd + payloadEnd) {
+    // Preserve the existing UTF-16 length cap, but never create a lone surrogate.
+    fun safeEnd(text: String, length: Int): Int {
+        val end = minOf(text.length, length)
+        return if (end > 0 && end < text.length && Character.isHighSurrogate(text[end - 1]) &&
+            Character.isLowSurrogate(text[end])) end - 1 else end
+    }
+    if (rule.isBlank()) return if (payload.isBlank()) "" else payload.take(safeEnd(payload, limit))
+    if (rule.length >= limit || payload.isBlank()) return rule.take(safeEnd(rule, limit))
+    val remaining = limit - rule.length - separator.length
+    if (remaining <= 0) return rule
+    val payloadEnd = safeEnd(payload, remaining)
+    if (payloadEnd == 0) return rule
+    return buildString(rule.length + separator.length + payloadEnd) {
         append(rule)
-        append(separator, 0, separatorEnd)
+        append(separator)
         append(payload, 0, payloadEnd)
     }
 }
