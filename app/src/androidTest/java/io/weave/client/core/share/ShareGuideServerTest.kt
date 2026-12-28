@@ -81,8 +81,31 @@ class ShareGuideServerTest {
         assertTrue(get(address, path(user, password)).startsWith("HTTP/1.1 404"))
         // Bound to that one address only.
         assertThrows(ConnectException::class.java) { get("127.0.0.1", "/") }
+        val listeners = server.javaClass.getDeclaredField("sockets").apply { isAccessible = true }
+        val workers = server.javaClass.getDeclaredField("workers").apply { isAccessible = true }
+        val previousListeners = listeners.get(server) as List<*>
+        val previousWorkers = workers.get(server)
         server.update(scope.copy(hotspotOnly = false))
+        val currentListeners = listeners.get(server) as List<*>
+        assertEquals(previousListeners.size, currentListeners.size)
+        previousListeners.zip(currentListeners).forEach { (before, after) -> assertSame(before, after) }
+        assertNotSame(previousWorkers, workers.get(server))
         assertTrue(get(address, path(user, password)).startsWith("HTTP/1.1 200"))
+        // A real request can be queued in the kernel while policy changes. Acceptance and
+        // ownership registration are atomic; only the current hotspot grants can answer it.
+        Socket().use { queued ->
+            queued.soTimeout = 5_000
+            synchronized(server) {
+                queued.connect(InetSocketAddress(address, ShareGuide.PORT), 3_000)
+                queued.getOutputStream().write(
+                    "GET ${path(user, password)} HTTP/1.1\r\nHost: $address:${ShareGuide.PORT}\r\n\r\n".toByteArray(),
+                )
+                queued.getOutputStream().flush()
+                server.update(scope)
+            }
+            assertTrue(queued.getInputStream().readBytes().decodeToString().startsWith("HTTP/1.1 404"))
+        }
+        assertTrue(get(address, path(hotspot.user, hotspot.password)).startsWith("HTTP/1.1 200"))
         server.update(null)
         assertThrows(ConnectException::class.java) { get(address, "/") }
     }

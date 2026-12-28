@@ -12,7 +12,11 @@ import io.weave.client.data.RuntimeSettingsStore
 import java.io.IOException
 import java.io.InputStream
 import java.net.InetSocketAddress
-import java.net.ServerSocket
+import java.nio.channels.CancelledKeyException
+import java.nio.channels.ClosedSelectorException
+import java.nio.channels.SelectionKey
+import java.nio.channels.Selector
+import java.nio.channels.ServerSocketChannel
 import java.net.Socket
 import java.time.Instant
 import java.util.Locale
@@ -27,74 +31,131 @@ internal data class GuideScope(val addresses: List<String>?, val hotspotOnly: Bo
 internal class ShareGuideServer(context: Context) {
     private val app = context.applicationContext
     private var scope: GuideScope? = null
-    private var sockets = emptyList<ServerSocket>()
+    private var sockets = emptyList<GuideListener>()
     private var workers: ThreadPoolExecutor? = null
     private val clients = mutableSetOf<Socket>()
 
-    @Synchronized
-    fun update(next: GuideScope?) {
-        if (next == scope && (next == null || sockets.isNotEmpty() && sockets.none(ServerSocket::isClosed))) return
-        close()
-        if (next == null || next.addresses?.isEmpty() == true) return
-        scope = next
-        // A crowd of slow clients must not hold more than a few threads.
-        val pool = ThreadPoolExecutor(0, 4, 5, TimeUnit.SECONDS, SynchronousQueue())
-        workers = pool
-        sockets = (next.addresses ?: listOf(null)).mapNotNull { address ->
-            val socket = ServerSocket()
-            try {
-                socket.reuseAddress = true
-                socket.bind(if (address == null) InetSocketAddress(ShareGuide.PORT) else InetSocketAddress(address, ShareGuide.PORT), 8)
-                socket
-            } catch (_: IOException) {
-                runCatching { socket.close() }
-                Log.w(TAG, "The guide page has no port")
-                null
-            }
+    private class GuideListener(val channel: ServerSocketChannel, val selector: Selector) {
+        val closed get() = !channel.isOpen || !selector.isOpen
+        fun close() {
+            runCatching { channel.close() }
+            runCatching { selector.close() } // wakes a blocked select; no acceptor join under our monitor
         }
-        for (socket in sockets) Thread({ accept(socket, next, pool) }, "share-guide").apply { isDaemon = true }.start()
     }
 
+    private data class Accepted(val client: Socket, val scope: GuideScope, val pool: ThreadPoolExecutor)
+
+    private fun workerPool() = ThreadPoolExecutor(0, 4, 5, TimeUnit.SECONDS, SynchronousQueue())
+
     @Synchronized
-    fun close() {
-        sockets.forEach { runCatching { it.close() } }
-        sockets = emptyList()
+    fun update(next: GuideScope?) {
+        if (next == scope && (next == null || sockets.isNotEmpty() && sockets.none(GuideListener::closed))) return
+        val addresses = next?.addresses ?: listOf(null)
+        if (next != null && scope != null && next.addresses == scope?.addresses &&
+            addresses.isNotEmpty() && sockets.size == addresses.size && sockets.none(GuideListener::closed)
+        ) {
+            // An account/policy change on the same bound addresses needs no new port.
+            // Retire all already registered clients and their pool before publishing the next policy.
+            retireClients()
+            scope = next
+            workers = workerPool()
+            return
+        }
+        close()
+        if (next == null || addresses.isEmpty()) return
+        scope = next
+        workers = workerPool()
+        sockets = addresses.mapNotNull(::bind)
+        for (listener in sockets) Thread({ accept(listener) }, "share-guide").apply { isDaemon = true }.start()
+    }
+
+    private fun bind(address: String?): GuideListener? {
+        var channel: ServerSocketChannel? = null
+        var selector: Selector? = null
+        var ready = false
+        return try {
+            val server = ServerSocketChannel.open().also { channel = it }
+            server.configureBlocking(false)
+            server.socket().reuseAddress = true
+            server.socket().bind(if (address == null) InetSocketAddress(ShareGuide.PORT) else InetSocketAddress(address, ShareGuide.PORT), 8)
+            val readiness = Selector.open().also { selector = it }
+            server.register(readiness, SelectionKey.OP_ACCEPT)
+            GuideListener(server, readiness).also { ready = true }
+        } catch (error: IOException) {
+            Log.w(TAG, "The guide page has no port (${error.javaClass.simpleName})")
+            null
+        } finally {
+            if (!ready) {
+                runCatching { channel?.close() }
+                runCatching { selector?.close() }
+            }
+        }
+    }
+
+    private fun retireClients() {
         // A worker blocked on a request stream does not stop on Thread.interrupt().
-        // Retire accepted clients as well as listeners before publishing a new scope.
         clients.forEach { runCatching { it.close() } }
         clients.clear()
         workers?.shutdownNow()
         workers = null
+    }
+
+    @Synchronized
+    fun close() {
+        sockets.forEach(GuideListener::close)
+        sockets = emptyList()
+        retireClients()
         scope = null
     }
 
-    private fun accept(server: ServerSocket, scope: GuideScope, pool: ThreadPoolExecutor) {
-        while (!server.isClosed) {
-            val client = try {
-                server.accept()
-            } catch (_: IOException) {
-                return
-            }
-            val owned = synchronized(this) {
-                // An accept returning after close must not bind itself to the next scope.
-                if (workers !== pool || server.isClosed) false else clients.add(client)
-            }
-            if (!owned) {
-                runCatching { client.close() }
-                return
-            }
-            try {
-                pool.execute {
+    private fun accept(listener: GuideListener) {
+        try {
+            while (!listener.closed) {
+                val ready = listener.selector.select()
+                if (ready == 0) continue
+                val accepting = listener.selector.selectedKeys().any { it.isValid && it.isAcceptable }
+                listener.selector.selectedKeys().clear()
+                if (!accepting) continue
+                val accepted = synchronized(this) {
+                    if (listener !in sockets || listener.closed) return
+                    val currentScope = scope ?: return
+                    val pool = workers ?: return
+                    // Readiness waits outside the monitor. Nonblocking accept and registration
+                    // are one lifecycle operation: no already accepted old-policy socket can
+                    // straddle retirement, and no first post-transition connection is discarded.
+                    val channel = listener.channel.accept() ?: return@synchronized null
                     try {
-                        client.use { runCatching { serve(it, scope) } }
-                    } finally {
-                        synchronized(this) { clients.remove(client) }
+                        channel.configureBlocking(true)
+                        val client = channel.socket()
+                        clients.add(client)
+                        Accepted(client, currentScope, pool)
+                    } catch (_: IOException) {
+                        runCatching { channel.close() }
+                        null
                     }
+                } ?: continue
+                val client = accepted.client
+                try {
+                    accepted.pool.execute {
+                        try {
+                            client.use { runCatching { serve(it, accepted.scope) } }
+                        } finally {
+                            synchronized(this) { clients.remove(client) }
+                        }
+                    }
+                } catch (_: java.util.concurrent.RejectedExecutionException) {
+                    runCatching { client.close() }
+                    synchronized(this) { clients.remove(client) }
                 }
-            } catch (_: java.util.concurrent.RejectedExecutionException) {
-                runCatching { client.close() }
-                synchronized(this) { clients.remove(client) }
             }
+        } catch (_: ClosedSelectorException) {
+            // Scope retired while waiting.
+        } catch (_: CancelledKeyException) {
+            // A listener key was retired while checking readiness.
+        } catch (_: IOException) {
+            // Listener retired or failed. The next update may repair it.
+        } finally {
+            listener.close()
         }
     }
 
