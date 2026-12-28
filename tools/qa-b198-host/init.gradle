@@ -1,0 +1,28 @@
+import org.gradle.api.tasks.testing.Test
+gradle.projectsEvaluated {
+    gradle.rootProject.project(":app").tasks.named("testDebugUnitTest", Test).configure {
+        maxParallelForks = 1
+        forkEvery = 1L
+    }
+}
+// Retain the proven B197 exact task graph guard: only the two class JAR tasks are permitted.
+def classJars = [":app:bundleDebugClassesToCompileJar", ":app:bundleDebugClassesToRuntimeJar"] as Set
+def jarClass = "com.android.build.gradle.internal.feature.BundleAllClasses"
+def forbidden = /lint|assemble|r8|minify|connected|bundle|package.*apk|cmake|externalnativebuild|mergenativelib|mergedebugnativelib|mergereleasenativelib|strip.*debugsymbols/
+def forbiddenPackage = [":app:packageDebug", ":app:packageRelease", ":app:packageDebugAndroidTest"] as Set
+gradle.taskGraph.whenReady { graph ->
+    if (!graph.allTasks.any { it.path == ":app:testDebugUnitTest" }) throw new GradleException("EXACT_TEST_TASK_MISSING")
+    def violations = []
+    for (def task : graph.allTasks) {
+        def classes = []
+        for (Class c = task.getClass(); c != null; c = c.getSuperclass()) classes.add(c.name)
+        def kind = classes.contains(jarClass) ? jarClass : task.getClass().name
+        println("BUILD198-Q-TASK-GRAPH " + task.path + " " + kind)
+        if (classJars.contains(task.path)) {
+            if (kind != jarClass) violations.add(task.path + ":WRONG_CLASS_JAR_TYPE")
+        } else if (forbiddenPackage.contains(task.path) || task.path.toLowerCase(java.util.Locale.ROOT) =~ forbidden) {
+            violations.add(task.path)
+        }
+    }
+    if (!violations.isEmpty()) throw new GradleException("FORBIDDEN_HOST_ONLY_TASKS:" + violations.join(","))
+}

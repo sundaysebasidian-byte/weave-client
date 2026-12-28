@@ -1,0 +1,1832 @@
+{
+  "authorityMode": "verified-current-pr-head-conditional-host",
+  "delegateClasses": [
+    {
+      "class": "io.weave.client.core.control.B198IndependentPathHostBenchmarkTest",
+      "git": "493efebc11434e0753a138586bb909412c09af66",
+      "methods": [
+        "freshWorkerOneIndependentCandidate"
+      ],
+      "path": "app/src/test/java/io/weave/client/core/control/B198IndependentPathHostBenchmarkTest.kt"
+    },
+    {
+      "class": "io.weave.client.core.diagnostics.TrafficHistoryRetainB198PerfTest",
+      "git": "45857ecbd8f43ef19c62c51230e951e661507a91",
+      "methods": [
+        "actualPriorAndCurrentRetainForEveryConsentAndBoundedHistory"
+      ],
+      "path": "app/src/test/java/io/weave/client/core/diagnostics/TrafficHistoryRetainB198PerfTest.kt"
+    },
+    {
+      "class": "io.weave.client.core.engine.NodeDuplicatesB198PerfTest",
+      "git": "06f711b4fb82c209e39c12cc04867c8b4c756f17",
+      "methods": [
+        "exactPriorAndCurrentDuplicateFinderHostPairs"
+      ],
+      "path": "app/src/test/java/io/weave/client/core/engine/NodeDuplicatesB198PerfTest.kt"
+    },
+    {
+      "class": "io.weave.client.subscription.B198AddressQuotaPerfTest",
+      "git": "6e8106b90d2da6e9b5a28a1256ccd49c36b4b4f8",
+      "methods": [
+        "actualAddressPredicateRetainsPolicyAndReducesWork",
+        "actualQuotaParserPreservesEveryFieldAndUsesFewerSets"
+      ],
+      "path": "app/src/test/java/io/weave/client/subscription/B198AddressQuotaPerfTest.kt"
+    },
+    {
+      "class": "io.weave.client.subscription.NodeMultiplierB198PerfTest",
+      "git": "c4eedf16bbfe39765bc32e04bc603bbdf68d9ec5",
+      "methods": [
+        "actualMatcherParityAndHostWork"
+      ],
+      "path": "app/src/test/java/io/weave/client/subscription/NodeMultiplierB198PerfTest.kt"
+    },
+    {
+      "class": "io.weave.client.ui.B198SmallWorkloadThreeWayBenchmarkTest",
+      "git": "809d00748f9ed5268d088bbf8ac41dae04caef5d",
+      "methods": [
+        "freshWorkerSingleExactWorkload"
+      ],
+      "path": "app/src/test/java/io/weave/client/ui/B198SmallWorkloadThreeWayBenchmarkTest.kt"
+    },
+    {
+      "class": "io.weave.client.ui.ConnectionTrafficLabelB198PerfTest",
+      "git": "e6241ad07fff6d9419cd7e7afacdfd1af37cd9ea",
+      "methods": [
+        "actualPriorAndCurrentDisplayLabelSameUtf16AndWork"
+      ],
+      "path": "app/src/test/java/io/weave/client/ui/ConnectionTrafficLabelB198PerfTest.kt"
+    },
+    {
+      "class": "io.weave.client.ui.RemainingQuotaOrderB198PerfTest",
+      "git": "b159f163875b92d52b10b14567eedf880374ef2c",
+      "methods": [
+        "actualRemainingComparatorExactPriorAfterQuotaFix"
+      ],
+      "path": "app/src/test/java/io/weave/client/ui/RemainingQuotaOrderB198PerfTest.kt"
+    }
+  ],
+  "originConditionalProfileTree": "3db325f4cbe435e3a4280b9cc4a3dfd20cb5cba1",
+  "parentProvenance": {
+    "authoritySHA256": "cd847005dd86d9fd72c74dbddc3d0a1d2ab2d9747012d4f233ba887924b515f9",
+    "kind": "current-pr-head-not-final-main",
+    "mainAtQualification": "c97ac5ea24cfe9dd3b337805fabe0ec7e137f566",
+    "mainTreeAtQualification": "737925a73f6dbf2def5e14f94fd59c6de336952c",
+    "pr": 277,
+    "requireFinalMainEntireTreeEqual": "cfe73027be7f2b176140e11db17e40c83a186ad2",
+    "requireFinalQualificationTreeEqual": "fab044e6e7d1baf2793128f3c3536275260c417e"
+  },
+  "parityClasses": [
+    {
+      "class": "io.weave.client.core.control.B198LedgerIndependentParityTest",
+      "git": "e116168391969b046435f639fa534d99328d6ffe",
+      "methods": [
+        "encodesIdenticalOrderedBytesIncludingExtrema",
+        "observesExactV9LedgerAcrossPeriodUidAndCounterBoundaries"
+      ],
+      "path": "app/src/test/java/io/weave/client/core/control/B198LedgerIndependentParityTest.kt"
+    },
+    {
+      "class": "io.weave.client.ui.B198ConnectionMapParityTest",
+      "git": "d45a72e1544b52eaa40f3886650422a75af7400f",
+      "methods": [
+        "preservesLastDuplicateAndStateAcrossAllSnapshots"
+      ],
+      "path": "app/src/test/java/io/weave/client/ui/B198ConnectionMapParityTest.kt"
+    },
+    {
+      "class": "io.weave.client.ui.B198SmallNodeProjectionParityTest",
+      "git": "0cdb1f6f106cda7ad41361c6e7eeeab361ff9961",
+      "methods": [
+        "preservesV9OutputIdentityAndEveryCancellationPoll"
+      ],
+      "path": "app/src/test/java/io/weave/client/ui/B198SmallNodeProjectionParityTest.kt"
+    },
+    {
+      "class": "io.weave.client.core.quality.B198ThroughputFoldParityTest",
+      "git": "701e35e2b3369b1aefae9d83f997e5f88631cc6b",
+      "methods": [
+        "originalOrderExpiryAverageMinimumAndIsolation"
+      ],
+      "path": "app/src/test/java/io/weave/client/core/quality/B198ThroughputFoldParityTest.kt"
+    },
+    {
+      "class": "io.weave.client.core.engine.NodeDuplicatesTest",
+      "git": "1989c502693e82ad54ba81cf8ffe9b0b1355c0f2",
+      "methods": [
+        "anyDifferentParameterKeepsBoth",
+        "oneSubscriptionMayRepeatItselfAndDialersAreNotCompared",
+        "theSameServerUnderAnotherNameIsFoundOnceAndTheFirstSubscriptionWins",
+        "topLevelIgnoredFieldsDoNotHideDifferentNestedParameters"
+      ],
+      "path": "app/src/test/java/io/weave/client/core/engine/NodeDuplicatesTest.kt"
+    },
+    {
+      "class": "io.weave.client.subscription.PublicAddressBytesEquivalenceTest",
+      "git": "b007b2d8b336cd5722139fa951b89eb5e2639183",
+      "methods": [
+        "binaryAddressObjectsPreserveOriginalDecisionWithoutDns"
+      ],
+      "path": "app/src/test/java/io/weave/client/subscription/PublicAddressBytesEquivalenceTest.java"
+    },
+    {
+      "class": "io.weave.client.subscription.SubscriptionUsageRecognizedMaskTest",
+      "git": "419464c419e854a3dc72ebe97c6b5674a0c51663",
+      "methods": [
+        "lenientInvalidFieldsDoNotSetCompletenessOrEraseEarlierValues",
+        "strictRecognizedDuplicatesAndMalformedFieldsRemainRejected"
+      ],
+      "path": "app/src/test/java/io/weave/client/subscription/SubscriptionUsageRecognizedMaskTest.kt"
+    },
+    {
+      "class": "io.weave.client.core.diagnostics.PresentationModelsB198Test",
+      "git": "9213550383dfe13f8f75216a1e537a772a5e6470",
+      "methods": [
+        "exactReliabilityOrdersRoundedPercentageTies",
+        "historyRetainPreservesNewestCapAndFirstDuplicate",
+        "latencyStatisticsPreserveNullsExtremesAndFailureGaps",
+        "ruleLabelTruncationKeepsCompleteCodePointAndSeparator"
+      ],
+      "path": "app/src/test/java/io/weave/client/core/diagnostics/PresentationModelsB198Test.kt"
+    },
+    {
+      "class": "io.weave.client.ui.B198PresentationContinuationTest",
+      "git": "40924e74991470fd3478680d39ce12c207247f7d",
+      "methods": [
+        "comparisonResolvesCurrentProviderMetadataAndDropsUnavailableIds",
+        "incompleteCountersHaveNoExactRemainingBalanceOrForecast",
+        "largeRemainingBalanceSortIsStableAndUnknownLast",
+        "metricOrderKeepsStableEqualAndMissingLastAcrossSignedBoundary",
+        "multiplierMatcherPreservesBoundariesAndConflictSemantics",
+        "trafficRankPreservesSaturationAndTies"
+      ],
+      "path": "app/src/test/java/io/weave/client/ui/B198PresentationContinuationTest.kt"
+    },
+    {
+      "class": "io.weave.client.ui.GroupFilterPreviewTest",
+      "git": "b1a7ce1bc0edd44a44e46621a16fd556942c3ada",
+      "methods": [
+        "abandoningAQuietFilterStopsTheScan",
+        "exactLimitIsValidAndOverflowStopsAtFirstExtraMatch",
+        "examplesAndCountsFollowLiteralProviderAndProtocolAsCatalogChanges",
+        "overlongPastesRemainInvalidInsteadOfBecomingShorterLiteralFilters"
+      ],
+      "path": "app/src/test/java/io/weave/client/ui/GroupFilterPreviewTest.kt"
+    },
+    {
+      "class": "io.weave.client.ui.LeadingMetricNumberTest",
+      "git": "12ac7f3e28224b5fa69cf04c6796d86297f074d0",
+      "methods": [
+        "consecutiveValuesParseOnlyOnceAndPlainLayoutsDoNotNeedADirection",
+        "observedNumberKeepsTheOriginalPrefixAndDoubleRounding",
+        "rawMeasurementDirectionSurvivesUnitAndClockRollover"
+      ],
+      "path": "app/src/test/java/io/weave/client/ui/LeadingMetricNumberTest.kt"
+    },
+    {
+      "class": "io.weave.client.ui.RuleSetEditingTest",
+      "git": "4e43e4259c5770df9a2f0a2b89626fce62908a7d",
+      "methods": [
+        "a failed download keeps the editor open and marks the failure",
+        "a late result leaves another or closed editor alone",
+        "a saved set closes its editor, also after an earlier failure",
+        "lateDuplicateDoesNotFinishASecondSubmissionOrReopenedAdd"
+      ],
+      "path": "app/src/test/java/io/weave/client/ui/RuleSetEditingTest.kt"
+    },
+    {
+      "class": "io.weave.client.subscription.ExternalImportParserTest",
+      "git": "862b8fdd64b1269648a91b7a808b2338ef03102c",
+      "methods": [
+        "clash install-config link",
+        "cleartext and unknown schemes are refused",
+        "directHttpsFragmentLabelsDoNotReachTheFetcher",
+        "encodedNestedFragmentIsALabelNotPartOfTheFetchAddress",
+        "hiddify path form",
+        "importActionHostIsCaseInsensitiveAndMatchesAsAWhole",
+        "longSharedSubscriptionNamesKeepValidUnicodeAtTheBoundary",
+        "malformedEarlierLinkLineDoesNotHideAValidSubscription",
+        "names are trimmed and stripped of control characters",
+        "pathWrappedSourceOwnsItsQueryEvenWhenKeysMatchWrapperFields",
+        "queryOnEncodedPathIsWrapperMetadataNotAnAppendedProviderQuery",
+        "rawAndEscapedWrapperPathsPreserveOpaqueSourceBytes",
+        "shareReceiverActionsCannotBeReinterpretedAsSubscriptionLinks",
+        "shared text finds a link line or falls back to inline content",
+        "sharedClashDocumentTakesPrecedenceOverIncidentalUnindentedLink",
+        "sing-box link uses the fragment as name",
+        "suggestedNameKeepsNaturalUnicodeWithoutDirectionalOverrides"
+      ],
+      "path": "app/src/test/java/io/weave/client/subscription/ExternalImportParserTest.kt"
+    },
+    {
+      "class": "io.weave.client.transfer.WebDavSnapshotsTest",
+      "git": "225158bcbef52f79ff00f2e44b1c61efc5e8d0d0",
+      "methods": [
+        "conditionalCreationAndBoundedReadNeverFollowRedirectsOrRetryAConflict",
+        "directoriesWithEncodedNamesStillListTheirVersions",
+        "encodedVersionSegmentIsDecodedOnceAndStillInsideFolder",
+        "versionLinksCannotPointOutsideTheConfiguredDirectory"
+      ],
+      "path": "app/src/test/java/io/weave/client/transfer/WebDavSnapshotsTest.kt"
+    },
+    {
+      "class": "io.weave.client.transfer.BackupFileReaderTest",
+      "git": "26e4be4589bbcfc34e923a87167c9e65f0361e6c",
+      "methods": [
+        "checksCancellationDuringFinalAssembly",
+        "chunkBoundaryFailurePropagatesUnchanged",
+        "chunkBoundaryPreservesLookaheadAndCallerStreamOwnership",
+        "emptyAndExactLimit",
+        "exactChunkChecksEofWithoutAllocatingAnotherBulkBuffer",
+        "midstreamReadFailurePropagatesUnchanged",
+        "oneByteOverLimitStillRejected",
+        "ownedSubscriptionReadClosesOnceAndPreservesActiveIoFailure",
+        "ownedSubscriptionReadStopsCancelledCloseBeforeDecoder",
+        "shortReadsRetainEveryByte",
+        "stopsReadingCancelledOpenBeforeNextBlock",
+        "zeroBulkReadsStillConsumeBytesAndEnforceTheLimit"
+      ],
+      "path": "app/src/test/java/io/weave/client/transfer/BackupFileReaderTest.java"
+    },
+    {
+      "class": "io.weave.client.data.SupportFailureCodesTest",
+      "git": "954225c5ac6d5b139432f471f3b0a9fd78529ccc",
+      "methods": [
+        "distinguishesDisabledSharingReloadWithoutCopyingExceptionText",
+        "distinguishesStaleProfileStopWithoutCopyingUnexpectedDetails",
+        "distinguishesTheTwoFixedRollbackOutcomes",
+        "includesOnlyAnExactKnownValidationCode",
+        "preservesLegacyStartupCodeAndUnknownFallback"
+      ],
+      "path": "app/src/test/java/io/weave/client/data/SupportFailureCodesTest.java"
+    },
+    {
+      "class": "io.weave.client.ui.ConnectionTrafficLabelTest",
+      "git": "d17a4f586f0f4e6c6ed45f6e769e61602d7ff7b4",
+      "methods": [
+        "asymmetricUploadAndDownloadKeepOwnUnitInRtl",
+        "directBufferPreservesAllUtf16UnitsAndOnlyReplacesAsciiSpaces",
+        "englishOrderingAndValuesStayUnchanged",
+        "rtlSummaryKeepsTheFilteredCountAndEachAmountInReadingOrder"
+      ],
+      "path": "app/src/test/java/io/weave/client/ui/ConnectionTrafficLabelTest.java"
+    }
+  ],
+  "parityMethods": 75,
+  "profileSourceGit": "2b6a97a9c36a3d1ac864aa674499849f7024da67",
+  "profileTree": "fab044e6e7d1baf2793128f3c3536275260c417e",
+  "profiles": [
+    {
+      "class": "io.weave.client.benchmark.B198Q001",
+      "delegate": "io.weave.client.ui.B198SmallWorkloadThreeWayBenchmarkTest#freshWorkerSingleExactWorkload",
+      "fork": 1,
+      "kind": "threeway",
+      "labels": null,
+      "materialTargets": null,
+      "method": "runExactProfile",
+      "properties": {
+        "weave.b198.fork": "1",
+        "weave.b198.warmup": "20",
+        "weave.b198.workload": "node-0"
+      },
+      "scope": "node-0",
+      "warmup": 20
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q002",
+      "delegate": "io.weave.client.ui.B198SmallWorkloadThreeWayBenchmarkTest#freshWorkerSingleExactWorkload",
+      "fork": 2,
+      "kind": "threeway",
+      "labels": null,
+      "materialTargets": null,
+      "method": "runExactProfile",
+      "properties": {
+        "weave.b198.fork": "2",
+        "weave.b198.warmup": "20",
+        "weave.b198.workload": "node-0"
+      },
+      "scope": "node-0",
+      "warmup": 20
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q003",
+      "delegate": "io.weave.client.ui.B198SmallWorkloadThreeWayBenchmarkTest#freshWorkerSingleExactWorkload",
+      "fork": 3,
+      "kind": "threeway",
+      "labels": null,
+      "materialTargets": null,
+      "method": "runExactProfile",
+      "properties": {
+        "weave.b198.fork": "3",
+        "weave.b198.warmup": "20",
+        "weave.b198.workload": "node-0"
+      },
+      "scope": "node-0",
+      "warmup": 20
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q004",
+      "delegate": "io.weave.client.ui.B198SmallWorkloadThreeWayBenchmarkTest#freshWorkerSingleExactWorkload",
+      "fork": 1,
+      "kind": "threeway",
+      "labels": null,
+      "materialTargets": null,
+      "method": "runExactProfile",
+      "properties": {
+        "weave.b198.fork": "1",
+        "weave.b198.warmup": "20",
+        "weave.b198.workload": "node-1"
+      },
+      "scope": "node-1",
+      "warmup": 20
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q005",
+      "delegate": "io.weave.client.ui.B198SmallWorkloadThreeWayBenchmarkTest#freshWorkerSingleExactWorkload",
+      "fork": 2,
+      "kind": "threeway",
+      "labels": null,
+      "materialTargets": null,
+      "method": "runExactProfile",
+      "properties": {
+        "weave.b198.fork": "2",
+        "weave.b198.warmup": "20",
+        "weave.b198.workload": "node-1"
+      },
+      "scope": "node-1",
+      "warmup": 20
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q006",
+      "delegate": "io.weave.client.ui.B198SmallWorkloadThreeWayBenchmarkTest#freshWorkerSingleExactWorkload",
+      "fork": 3,
+      "kind": "threeway",
+      "labels": null,
+      "materialTargets": null,
+      "method": "runExactProfile",
+      "properties": {
+        "weave.b198.fork": "3",
+        "weave.b198.warmup": "20",
+        "weave.b198.workload": "node-1"
+      },
+      "scope": "node-1",
+      "warmup": 20
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q007",
+      "delegate": "io.weave.client.ui.B198SmallWorkloadThreeWayBenchmarkTest#freshWorkerSingleExactWorkload",
+      "fork": 1,
+      "kind": "threeway",
+      "labels": null,
+      "materialTargets": null,
+      "method": "runExactProfile",
+      "properties": {
+        "weave.b198.fork": "1",
+        "weave.b198.warmup": "20",
+        "weave.b198.workload": "node-12"
+      },
+      "scope": "node-12",
+      "warmup": 20
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q008",
+      "delegate": "io.weave.client.ui.B198SmallWorkloadThreeWayBenchmarkTest#freshWorkerSingleExactWorkload",
+      "fork": 2,
+      "kind": "threeway",
+      "labels": null,
+      "materialTargets": null,
+      "method": "runExactProfile",
+      "properties": {
+        "weave.b198.fork": "2",
+        "weave.b198.warmup": "20",
+        "weave.b198.workload": "node-12"
+      },
+      "scope": "node-12",
+      "warmup": 20
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q009",
+      "delegate": "io.weave.client.ui.B198SmallWorkloadThreeWayBenchmarkTest#freshWorkerSingleExactWorkload",
+      "fork": 3,
+      "kind": "threeway",
+      "labels": null,
+      "materialTargets": null,
+      "method": "runExactProfile",
+      "properties": {
+        "weave.b198.fork": "3",
+        "weave.b198.warmup": "20",
+        "weave.b198.workload": "node-12"
+      },
+      "scope": "node-12",
+      "warmup": 20
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q010",
+      "delegate": "io.weave.client.ui.B198SmallWorkloadThreeWayBenchmarkTest#freshWorkerSingleExactWorkload",
+      "fork": 1,
+      "kind": "threeway",
+      "labels": null,
+      "materialTargets": null,
+      "method": "runExactProfile",
+      "properties": {
+        "weave.b198.fork": "1",
+        "weave.b198.warmup": "20",
+        "weave.b198.workload": "throughput-48-4-video"
+      },
+      "scope": "throughput-48-4-video",
+      "warmup": 20
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q011",
+      "delegate": "io.weave.client.ui.B198SmallWorkloadThreeWayBenchmarkTest#freshWorkerSingleExactWorkload",
+      "fork": 2,
+      "kind": "threeway",
+      "labels": null,
+      "materialTargets": null,
+      "method": "runExactProfile",
+      "properties": {
+        "weave.b198.fork": "2",
+        "weave.b198.warmup": "20",
+        "weave.b198.workload": "throughput-48-4-video"
+      },
+      "scope": "throughput-48-4-video",
+      "warmup": 20
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q012",
+      "delegate": "io.weave.client.ui.B198SmallWorkloadThreeWayBenchmarkTest#freshWorkerSingleExactWorkload",
+      "fork": 3,
+      "kind": "threeway",
+      "labels": null,
+      "materialTargets": null,
+      "method": "runExactProfile",
+      "properties": {
+        "weave.b198.fork": "3",
+        "weave.b198.warmup": "20",
+        "weave.b198.workload": "throughput-48-4-video"
+      },
+      "scope": "throughput-48-4-video",
+      "warmup": 20
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q013",
+      "delegate": "io.weave.client.ui.B198SmallWorkloadThreeWayBenchmarkTest#freshWorkerSingleExactWorkload",
+      "fork": 1,
+      "kind": "threeway",
+      "labels": null,
+      "materialTargets": null,
+      "method": "runExactProfile",
+      "properties": {
+        "weave.b198.fork": "1",
+        "weave.b198.warmup": "20",
+        "weave.b198.workload": "throughput-48-4-download"
+      },
+      "scope": "throughput-48-4-download",
+      "warmup": 20
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q014",
+      "delegate": "io.weave.client.ui.B198SmallWorkloadThreeWayBenchmarkTest#freshWorkerSingleExactWorkload",
+      "fork": 2,
+      "kind": "threeway",
+      "labels": null,
+      "materialTargets": null,
+      "method": "runExactProfile",
+      "properties": {
+        "weave.b198.fork": "2",
+        "weave.b198.warmup": "20",
+        "weave.b198.workload": "throughput-48-4-download"
+      },
+      "scope": "throughput-48-4-download",
+      "warmup": 20
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q015",
+      "delegate": "io.weave.client.ui.B198SmallWorkloadThreeWayBenchmarkTest#freshWorkerSingleExactWorkload",
+      "fork": 3,
+      "kind": "threeway",
+      "labels": null,
+      "materialTargets": null,
+      "method": "runExactProfile",
+      "properties": {
+        "weave.b198.fork": "3",
+        "weave.b198.warmup": "20",
+        "weave.b198.workload": "throughput-48-4-download"
+      },
+      "scope": "throughput-48-4-download",
+      "warmup": 20
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q016",
+      "delegate": "io.weave.client.ui.B198SmallWorkloadThreeWayBenchmarkTest#freshWorkerSingleExactWorkload",
+      "fork": 1,
+      "kind": "threeway",
+      "labels": null,
+      "materialTargets": null,
+      "method": "runExactProfile",
+      "properties": {
+        "weave.b198.fork": "1",
+        "weave.b198.warmup": "152",
+        "weave.b198.workload": "node-0"
+      },
+      "scope": "node-0",
+      "warmup": 152
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q017",
+      "delegate": "io.weave.client.ui.B198SmallWorkloadThreeWayBenchmarkTest#freshWorkerSingleExactWorkload",
+      "fork": 2,
+      "kind": "threeway",
+      "labels": null,
+      "materialTargets": null,
+      "method": "runExactProfile",
+      "properties": {
+        "weave.b198.fork": "2",
+        "weave.b198.warmup": "152",
+        "weave.b198.workload": "node-0"
+      },
+      "scope": "node-0",
+      "warmup": 152
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q018",
+      "delegate": "io.weave.client.ui.B198SmallWorkloadThreeWayBenchmarkTest#freshWorkerSingleExactWorkload",
+      "fork": 3,
+      "kind": "threeway",
+      "labels": null,
+      "materialTargets": null,
+      "method": "runExactProfile",
+      "properties": {
+        "weave.b198.fork": "3",
+        "weave.b198.warmup": "152",
+        "weave.b198.workload": "node-0"
+      },
+      "scope": "node-0",
+      "warmup": 152
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q019",
+      "delegate": "io.weave.client.ui.B198SmallWorkloadThreeWayBenchmarkTest#freshWorkerSingleExactWorkload",
+      "fork": 1,
+      "kind": "threeway",
+      "labels": null,
+      "materialTargets": null,
+      "method": "runExactProfile",
+      "properties": {
+        "weave.b198.fork": "1",
+        "weave.b198.warmup": "152",
+        "weave.b198.workload": "node-1"
+      },
+      "scope": "node-1",
+      "warmup": 152
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q020",
+      "delegate": "io.weave.client.ui.B198SmallWorkloadThreeWayBenchmarkTest#freshWorkerSingleExactWorkload",
+      "fork": 2,
+      "kind": "threeway",
+      "labels": null,
+      "materialTargets": null,
+      "method": "runExactProfile",
+      "properties": {
+        "weave.b198.fork": "2",
+        "weave.b198.warmup": "152",
+        "weave.b198.workload": "node-1"
+      },
+      "scope": "node-1",
+      "warmup": 152
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q021",
+      "delegate": "io.weave.client.ui.B198SmallWorkloadThreeWayBenchmarkTest#freshWorkerSingleExactWorkload",
+      "fork": 3,
+      "kind": "threeway",
+      "labels": null,
+      "materialTargets": null,
+      "method": "runExactProfile",
+      "properties": {
+        "weave.b198.fork": "3",
+        "weave.b198.warmup": "152",
+        "weave.b198.workload": "node-1"
+      },
+      "scope": "node-1",
+      "warmup": 152
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q022",
+      "delegate": "io.weave.client.ui.B198SmallWorkloadThreeWayBenchmarkTest#freshWorkerSingleExactWorkload",
+      "fork": 1,
+      "kind": "threeway",
+      "labels": null,
+      "materialTargets": null,
+      "method": "runExactProfile",
+      "properties": {
+        "weave.b198.fork": "1",
+        "weave.b198.warmup": "152",
+        "weave.b198.workload": "node-12"
+      },
+      "scope": "node-12",
+      "warmup": 152
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q023",
+      "delegate": "io.weave.client.ui.B198SmallWorkloadThreeWayBenchmarkTest#freshWorkerSingleExactWorkload",
+      "fork": 2,
+      "kind": "threeway",
+      "labels": null,
+      "materialTargets": null,
+      "method": "runExactProfile",
+      "properties": {
+        "weave.b198.fork": "2",
+        "weave.b198.warmup": "152",
+        "weave.b198.workload": "node-12"
+      },
+      "scope": "node-12",
+      "warmup": 152
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q024",
+      "delegate": "io.weave.client.ui.B198SmallWorkloadThreeWayBenchmarkTest#freshWorkerSingleExactWorkload",
+      "fork": 3,
+      "kind": "threeway",
+      "labels": null,
+      "materialTargets": null,
+      "method": "runExactProfile",
+      "properties": {
+        "weave.b198.fork": "3",
+        "weave.b198.warmup": "152",
+        "weave.b198.workload": "node-12"
+      },
+      "scope": "node-12",
+      "warmup": 152
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q025",
+      "delegate": "io.weave.client.ui.B198SmallWorkloadThreeWayBenchmarkTest#freshWorkerSingleExactWorkload",
+      "fork": 1,
+      "kind": "threeway",
+      "labels": null,
+      "materialTargets": null,
+      "method": "runExactProfile",
+      "properties": {
+        "weave.b198.fork": "1",
+        "weave.b198.warmup": "152",
+        "weave.b198.workload": "node-48"
+      },
+      "scope": "node-48",
+      "warmup": 152
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q026",
+      "delegate": "io.weave.client.ui.B198SmallWorkloadThreeWayBenchmarkTest#freshWorkerSingleExactWorkload",
+      "fork": 2,
+      "kind": "threeway",
+      "labels": null,
+      "materialTargets": null,
+      "method": "runExactProfile",
+      "properties": {
+        "weave.b198.fork": "2",
+        "weave.b198.warmup": "152",
+        "weave.b198.workload": "node-48"
+      },
+      "scope": "node-48",
+      "warmup": 152
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q027",
+      "delegate": "io.weave.client.ui.B198SmallWorkloadThreeWayBenchmarkTest#freshWorkerSingleExactWorkload",
+      "fork": 3,
+      "kind": "threeway",
+      "labels": null,
+      "materialTargets": null,
+      "method": "runExactProfile",
+      "properties": {
+        "weave.b198.fork": "3",
+        "weave.b198.warmup": "152",
+        "weave.b198.workload": "node-48"
+      },
+      "scope": "node-48",
+      "warmup": 152
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q028",
+      "delegate": "io.weave.client.ui.B198SmallWorkloadThreeWayBenchmarkTest#freshWorkerSingleExactWorkload",
+      "fork": 1,
+      "kind": "threeway",
+      "labels": null,
+      "materialTargets": null,
+      "method": "runExactProfile",
+      "properties": {
+        "weave.b198.fork": "1",
+        "weave.b198.warmup": "152",
+        "weave.b198.workload": "node-1024"
+      },
+      "scope": "node-1024",
+      "warmup": 152
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q029",
+      "delegate": "io.weave.client.ui.B198SmallWorkloadThreeWayBenchmarkTest#freshWorkerSingleExactWorkload",
+      "fork": 2,
+      "kind": "threeway",
+      "labels": null,
+      "materialTargets": null,
+      "method": "runExactProfile",
+      "properties": {
+        "weave.b198.fork": "2",
+        "weave.b198.warmup": "152",
+        "weave.b198.workload": "node-1024"
+      },
+      "scope": "node-1024",
+      "warmup": 152
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q030",
+      "delegate": "io.weave.client.ui.B198SmallWorkloadThreeWayBenchmarkTest#freshWorkerSingleExactWorkload",
+      "fork": 3,
+      "kind": "threeway",
+      "labels": null,
+      "materialTargets": null,
+      "method": "runExactProfile",
+      "properties": {
+        "weave.b198.fork": "3",
+        "weave.b198.warmup": "152",
+        "weave.b198.workload": "node-1024"
+      },
+      "scope": "node-1024",
+      "warmup": 152
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q031",
+      "delegate": "io.weave.client.ui.B198SmallWorkloadThreeWayBenchmarkTest#freshWorkerSingleExactWorkload",
+      "fork": 1,
+      "kind": "threeway",
+      "labels": null,
+      "materialTargets": null,
+      "method": "runExactProfile",
+      "properties": {
+        "weave.b198.fork": "1",
+        "weave.b198.warmup": "152",
+        "weave.b198.workload": "node-8192"
+      },
+      "scope": "node-8192",
+      "warmup": 152
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q032",
+      "delegate": "io.weave.client.ui.B198SmallWorkloadThreeWayBenchmarkTest#freshWorkerSingleExactWorkload",
+      "fork": 2,
+      "kind": "threeway",
+      "labels": null,
+      "materialTargets": null,
+      "method": "runExactProfile",
+      "properties": {
+        "weave.b198.fork": "2",
+        "weave.b198.warmup": "152",
+        "weave.b198.workload": "node-8192"
+      },
+      "scope": "node-8192",
+      "warmup": 152
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q033",
+      "delegate": "io.weave.client.ui.B198SmallWorkloadThreeWayBenchmarkTest#freshWorkerSingleExactWorkload",
+      "fork": 3,
+      "kind": "threeway",
+      "labels": null,
+      "materialTargets": null,
+      "method": "runExactProfile",
+      "properties": {
+        "weave.b198.fork": "3",
+        "weave.b198.warmup": "152",
+        "weave.b198.workload": "node-8192"
+      },
+      "scope": "node-8192",
+      "warmup": 152
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q034",
+      "delegate": "io.weave.client.ui.B198SmallWorkloadThreeWayBenchmarkTest#freshWorkerSingleExactWorkload",
+      "fork": 1,
+      "kind": "threeway",
+      "labels": null,
+      "materialTargets": null,
+      "method": "runExactProfile",
+      "properties": {
+        "weave.b198.fork": "1",
+        "weave.b198.warmup": "152",
+        "weave.b198.workload": "throughput-48-4-video"
+      },
+      "scope": "throughput-48-4-video",
+      "warmup": 152
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q035",
+      "delegate": "io.weave.client.ui.B198SmallWorkloadThreeWayBenchmarkTest#freshWorkerSingleExactWorkload",
+      "fork": 2,
+      "kind": "threeway",
+      "labels": null,
+      "materialTargets": null,
+      "method": "runExactProfile",
+      "properties": {
+        "weave.b198.fork": "2",
+        "weave.b198.warmup": "152",
+        "weave.b198.workload": "throughput-48-4-video"
+      },
+      "scope": "throughput-48-4-video",
+      "warmup": 152
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q036",
+      "delegate": "io.weave.client.ui.B198SmallWorkloadThreeWayBenchmarkTest#freshWorkerSingleExactWorkload",
+      "fork": 3,
+      "kind": "threeway",
+      "labels": null,
+      "materialTargets": null,
+      "method": "runExactProfile",
+      "properties": {
+        "weave.b198.fork": "3",
+        "weave.b198.warmup": "152",
+        "weave.b198.workload": "throughput-48-4-video"
+      },
+      "scope": "throughput-48-4-video",
+      "warmup": 152
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q037",
+      "delegate": "io.weave.client.ui.B198SmallWorkloadThreeWayBenchmarkTest#freshWorkerSingleExactWorkload",
+      "fork": 1,
+      "kind": "threeway",
+      "labels": null,
+      "materialTargets": null,
+      "method": "runExactProfile",
+      "properties": {
+        "weave.b198.fork": "1",
+        "weave.b198.warmup": "152",
+        "weave.b198.workload": "throughput-48-48-video"
+      },
+      "scope": "throughput-48-48-video",
+      "warmup": 152
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q038",
+      "delegate": "io.weave.client.ui.B198SmallWorkloadThreeWayBenchmarkTest#freshWorkerSingleExactWorkload",
+      "fork": 2,
+      "kind": "threeway",
+      "labels": null,
+      "materialTargets": null,
+      "method": "runExactProfile",
+      "properties": {
+        "weave.b198.fork": "2",
+        "weave.b198.warmup": "152",
+        "weave.b198.workload": "throughput-48-48-video"
+      },
+      "scope": "throughput-48-48-video",
+      "warmup": 152
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q039",
+      "delegate": "io.weave.client.ui.B198SmallWorkloadThreeWayBenchmarkTest#freshWorkerSingleExactWorkload",
+      "fork": 3,
+      "kind": "threeway",
+      "labels": null,
+      "materialTargets": null,
+      "method": "runExactProfile",
+      "properties": {
+        "weave.b198.fork": "3",
+        "weave.b198.warmup": "152",
+        "weave.b198.workload": "throughput-48-48-video"
+      },
+      "scope": "throughput-48-48-video",
+      "warmup": 152
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q040",
+      "delegate": "io.weave.client.ui.B198SmallWorkloadThreeWayBenchmarkTest#freshWorkerSingleExactWorkload",
+      "fork": 1,
+      "kind": "threeway",
+      "labels": null,
+      "materialTargets": null,
+      "method": "runExactProfile",
+      "properties": {
+        "weave.b198.fork": "1",
+        "weave.b198.warmup": "152",
+        "weave.b198.workload": "throughput-1024-12-video"
+      },
+      "scope": "throughput-1024-12-video",
+      "warmup": 152
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q041",
+      "delegate": "io.weave.client.ui.B198SmallWorkloadThreeWayBenchmarkTest#freshWorkerSingleExactWorkload",
+      "fork": 2,
+      "kind": "threeway",
+      "labels": null,
+      "materialTargets": null,
+      "method": "runExactProfile",
+      "properties": {
+        "weave.b198.fork": "2",
+        "weave.b198.warmup": "152",
+        "weave.b198.workload": "throughput-1024-12-video"
+      },
+      "scope": "throughput-1024-12-video",
+      "warmup": 152
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q042",
+      "delegate": "io.weave.client.ui.B198SmallWorkloadThreeWayBenchmarkTest#freshWorkerSingleExactWorkload",
+      "fork": 3,
+      "kind": "threeway",
+      "labels": null,
+      "materialTargets": null,
+      "method": "runExactProfile",
+      "properties": {
+        "weave.b198.fork": "3",
+        "weave.b198.warmup": "152",
+        "weave.b198.workload": "throughput-1024-12-video"
+      },
+      "scope": "throughput-1024-12-video",
+      "warmup": 152
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q043",
+      "delegate": "io.weave.client.ui.B198SmallWorkloadThreeWayBenchmarkTest#freshWorkerSingleExactWorkload",
+      "fork": 1,
+      "kind": "threeway",
+      "labels": null,
+      "materialTargets": null,
+      "method": "runExactProfile",
+      "properties": {
+        "weave.b198.fork": "1",
+        "weave.b198.warmup": "152",
+        "weave.b198.workload": "throughput-8192-16-video"
+      },
+      "scope": "throughput-8192-16-video",
+      "warmup": 152
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q044",
+      "delegate": "io.weave.client.ui.B198SmallWorkloadThreeWayBenchmarkTest#freshWorkerSingleExactWorkload",
+      "fork": 2,
+      "kind": "threeway",
+      "labels": null,
+      "materialTargets": null,
+      "method": "runExactProfile",
+      "properties": {
+        "weave.b198.fork": "2",
+        "weave.b198.warmup": "152",
+        "weave.b198.workload": "throughput-8192-16-video"
+      },
+      "scope": "throughput-8192-16-video",
+      "warmup": 152
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q045",
+      "delegate": "io.weave.client.ui.B198SmallWorkloadThreeWayBenchmarkTest#freshWorkerSingleExactWorkload",
+      "fork": 3,
+      "kind": "threeway",
+      "labels": null,
+      "materialTargets": null,
+      "method": "runExactProfile",
+      "properties": {
+        "weave.b198.fork": "3",
+        "weave.b198.warmup": "152",
+        "weave.b198.workload": "throughput-8192-16-video"
+      },
+      "scope": "throughput-8192-16-video",
+      "warmup": 152
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q046",
+      "delegate": "io.weave.client.ui.B198SmallWorkloadThreeWayBenchmarkTest#freshWorkerSingleExactWorkload",
+      "fork": 1,
+      "kind": "threeway",
+      "labels": null,
+      "materialTargets": null,
+      "method": "runExactProfile",
+      "properties": {
+        "weave.b198.fork": "1",
+        "weave.b198.warmup": "152",
+        "weave.b198.workload": "throughput-48-4-download"
+      },
+      "scope": "throughput-48-4-download",
+      "warmup": 152
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q047",
+      "delegate": "io.weave.client.ui.B198SmallWorkloadThreeWayBenchmarkTest#freshWorkerSingleExactWorkload",
+      "fork": 2,
+      "kind": "threeway",
+      "labels": null,
+      "materialTargets": null,
+      "method": "runExactProfile",
+      "properties": {
+        "weave.b198.fork": "2",
+        "weave.b198.warmup": "152",
+        "weave.b198.workload": "throughput-48-4-download"
+      },
+      "scope": "throughput-48-4-download",
+      "warmup": 152
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q048",
+      "delegate": "io.weave.client.ui.B198SmallWorkloadThreeWayBenchmarkTest#freshWorkerSingleExactWorkload",
+      "fork": 3,
+      "kind": "threeway",
+      "labels": null,
+      "materialTargets": null,
+      "method": "runExactProfile",
+      "properties": {
+        "weave.b198.fork": "3",
+        "weave.b198.warmup": "152",
+        "weave.b198.workload": "throughput-48-4-download"
+      },
+      "scope": "throughput-48-4-download",
+      "warmup": 152
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q049",
+      "delegate": "io.weave.client.core.control.B198IndependentPathHostBenchmarkTest#freshWorkerOneIndependentCandidate",
+      "fork": 1,
+      "kind": "independent",
+      "labels": null,
+      "materialTargets": null,
+      "method": "runExactProfile",
+      "properties": {
+        "weave.b198.fork": "1",
+        "weave.b198.path": "observe",
+        "weave.b198.warmup": "20"
+      },
+      "scope": "observe",
+      "warmup": 20
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q050",
+      "delegate": "io.weave.client.core.control.B198IndependentPathHostBenchmarkTest#freshWorkerOneIndependentCandidate",
+      "fork": 2,
+      "kind": "independent",
+      "labels": null,
+      "materialTargets": null,
+      "method": "runExactProfile",
+      "properties": {
+        "weave.b198.fork": "2",
+        "weave.b198.path": "observe",
+        "weave.b198.warmup": "20"
+      },
+      "scope": "observe",
+      "warmup": 20
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q051",
+      "delegate": "io.weave.client.core.control.B198IndependentPathHostBenchmarkTest#freshWorkerOneIndependentCandidate",
+      "fork": 3,
+      "kind": "independent",
+      "labels": null,
+      "materialTargets": null,
+      "method": "runExactProfile",
+      "properties": {
+        "weave.b198.fork": "3",
+        "weave.b198.path": "observe",
+        "weave.b198.warmup": "20"
+      },
+      "scope": "observe",
+      "warmup": 20
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q052",
+      "delegate": "io.weave.client.core.control.B198IndependentPathHostBenchmarkTest#freshWorkerOneIndependentCandidate",
+      "fork": 1,
+      "kind": "independent",
+      "labels": null,
+      "materialTargets": null,
+      "method": "runExactProfile",
+      "properties": {
+        "weave.b198.fork": "1",
+        "weave.b198.path": "observe",
+        "weave.b198.warmup": "152"
+      },
+      "scope": "observe",
+      "warmup": 152
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q053",
+      "delegate": "io.weave.client.core.control.B198IndependentPathHostBenchmarkTest#freshWorkerOneIndependentCandidate",
+      "fork": 2,
+      "kind": "independent",
+      "labels": null,
+      "materialTargets": null,
+      "method": "runExactProfile",
+      "properties": {
+        "weave.b198.fork": "2",
+        "weave.b198.path": "observe",
+        "weave.b198.warmup": "152"
+      },
+      "scope": "observe",
+      "warmup": 152
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q054",
+      "delegate": "io.weave.client.core.control.B198IndependentPathHostBenchmarkTest#freshWorkerOneIndependentCandidate",
+      "fork": 3,
+      "kind": "independent",
+      "labels": null,
+      "materialTargets": null,
+      "method": "runExactProfile",
+      "properties": {
+        "weave.b198.fork": "3",
+        "weave.b198.path": "observe",
+        "weave.b198.warmup": "152"
+      },
+      "scope": "observe",
+      "warmup": 152
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q055",
+      "delegate": "io.weave.client.core.control.B198IndependentPathHostBenchmarkTest#freshWorkerOneIndependentCandidate",
+      "fork": 1,
+      "kind": "independent",
+      "labels": null,
+      "materialTargets": null,
+      "method": "runExactProfile",
+      "properties": {
+        "weave.b198.fork": "1",
+        "weave.b198.path": "encode",
+        "weave.b198.warmup": "20"
+      },
+      "scope": "encode",
+      "warmup": 20
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q056",
+      "delegate": "io.weave.client.core.control.B198IndependentPathHostBenchmarkTest#freshWorkerOneIndependentCandidate",
+      "fork": 2,
+      "kind": "independent",
+      "labels": null,
+      "materialTargets": null,
+      "method": "runExactProfile",
+      "properties": {
+        "weave.b198.fork": "2",
+        "weave.b198.path": "encode",
+        "weave.b198.warmup": "20"
+      },
+      "scope": "encode",
+      "warmup": 20
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q057",
+      "delegate": "io.weave.client.core.control.B198IndependentPathHostBenchmarkTest#freshWorkerOneIndependentCandidate",
+      "fork": 3,
+      "kind": "independent",
+      "labels": null,
+      "materialTargets": null,
+      "method": "runExactProfile",
+      "properties": {
+        "weave.b198.fork": "3",
+        "weave.b198.path": "encode",
+        "weave.b198.warmup": "20"
+      },
+      "scope": "encode",
+      "warmup": 20
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q058",
+      "delegate": "io.weave.client.core.control.B198IndependentPathHostBenchmarkTest#freshWorkerOneIndependentCandidate",
+      "fork": 1,
+      "kind": "independent",
+      "labels": null,
+      "materialTargets": null,
+      "method": "runExactProfile",
+      "properties": {
+        "weave.b198.fork": "1",
+        "weave.b198.path": "encode",
+        "weave.b198.warmup": "152"
+      },
+      "scope": "encode",
+      "warmup": 152
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q059",
+      "delegate": "io.weave.client.core.control.B198IndependentPathHostBenchmarkTest#freshWorkerOneIndependentCandidate",
+      "fork": 2,
+      "kind": "independent",
+      "labels": null,
+      "materialTargets": null,
+      "method": "runExactProfile",
+      "properties": {
+        "weave.b198.fork": "2",
+        "weave.b198.path": "encode",
+        "weave.b198.warmup": "152"
+      },
+      "scope": "encode",
+      "warmup": 152
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q060",
+      "delegate": "io.weave.client.core.control.B198IndependentPathHostBenchmarkTest#freshWorkerOneIndependentCandidate",
+      "fork": 3,
+      "kind": "independent",
+      "labels": null,
+      "materialTargets": null,
+      "method": "runExactProfile",
+      "properties": {
+        "weave.b198.fork": "3",
+        "weave.b198.path": "encode",
+        "weave.b198.warmup": "152"
+      },
+      "scope": "encode",
+      "warmup": 152
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q061",
+      "delegate": "io.weave.client.core.control.B198IndependentPathHostBenchmarkTest#freshWorkerOneIndependentCandidate",
+      "fork": 1,
+      "kind": "independent",
+      "labels": null,
+      "materialTargets": null,
+      "method": "runExactProfile",
+      "properties": {
+        "weave.b198.fork": "1",
+        "weave.b198.path": "map",
+        "weave.b198.warmup": "20"
+      },
+      "scope": "map",
+      "warmup": 20
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q062",
+      "delegate": "io.weave.client.core.control.B198IndependentPathHostBenchmarkTest#freshWorkerOneIndependentCandidate",
+      "fork": 2,
+      "kind": "independent",
+      "labels": null,
+      "materialTargets": null,
+      "method": "runExactProfile",
+      "properties": {
+        "weave.b198.fork": "2",
+        "weave.b198.path": "map",
+        "weave.b198.warmup": "20"
+      },
+      "scope": "map",
+      "warmup": 20
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q063",
+      "delegate": "io.weave.client.core.control.B198IndependentPathHostBenchmarkTest#freshWorkerOneIndependentCandidate",
+      "fork": 3,
+      "kind": "independent",
+      "labels": null,
+      "materialTargets": null,
+      "method": "runExactProfile",
+      "properties": {
+        "weave.b198.fork": "3",
+        "weave.b198.path": "map",
+        "weave.b198.warmup": "20"
+      },
+      "scope": "map",
+      "warmup": 20
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q064",
+      "delegate": "io.weave.client.core.control.B198IndependentPathHostBenchmarkTest#freshWorkerOneIndependentCandidate",
+      "fork": 1,
+      "kind": "independent",
+      "labels": null,
+      "materialTargets": null,
+      "method": "runExactProfile",
+      "properties": {
+        "weave.b198.fork": "1",
+        "weave.b198.path": "map",
+        "weave.b198.warmup": "152"
+      },
+      "scope": "map",
+      "warmup": 152
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q065",
+      "delegate": "io.weave.client.core.control.B198IndependentPathHostBenchmarkTest#freshWorkerOneIndependentCandidate",
+      "fork": 2,
+      "kind": "independent",
+      "labels": null,
+      "materialTargets": null,
+      "method": "runExactProfile",
+      "properties": {
+        "weave.b198.fork": "2",
+        "weave.b198.path": "map",
+        "weave.b198.warmup": "152"
+      },
+      "scope": "map",
+      "warmup": 152
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q066",
+      "delegate": "io.weave.client.core.control.B198IndependentPathHostBenchmarkTest#freshWorkerOneIndependentCandidate",
+      "fork": 3,
+      "kind": "independent",
+      "labels": null,
+      "materialTargets": null,
+      "method": "runExactProfile",
+      "properties": {
+        "weave.b198.fork": "3",
+        "weave.b198.path": "map",
+        "weave.b198.warmup": "152"
+      },
+      "scope": "map",
+      "warmup": 152
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q067",
+      "delegate": "io.weave.client.subscription.B198AddressQuotaPerfTest#actualAddressPredicateRetainsPolicyAndReducesWork",
+      "fork": 1,
+      "kind": "general",
+      "labels": [
+        "address-1",
+        "address-2",
+        "address-4",
+        "address-32",
+        "address-8200"
+      ],
+      "materialTargets": {
+        "address-8200": [
+          "cpu",
+          "allocatedBytes"
+        ]
+      },
+      "method": "runExactProfile",
+      "properties": {},
+      "scope": "P1-address",
+      "warmup": 100
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q068",
+      "delegate": "io.weave.client.subscription.B198AddressQuotaPerfTest#actualAddressPredicateRetainsPolicyAndReducesWork",
+      "fork": 2,
+      "kind": "general",
+      "labels": [
+        "address-1",
+        "address-2",
+        "address-4",
+        "address-32",
+        "address-8200"
+      ],
+      "materialTargets": {
+        "address-8200": [
+          "cpu",
+          "allocatedBytes"
+        ]
+      },
+      "method": "runExactProfile",
+      "properties": {},
+      "scope": "P1-address",
+      "warmup": 100
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q069",
+      "delegate": "io.weave.client.subscription.B198AddressQuotaPerfTest#actualAddressPredicateRetainsPolicyAndReducesWork",
+      "fork": 3,
+      "kind": "general",
+      "labels": [
+        "address-1",
+        "address-2",
+        "address-4",
+        "address-32",
+        "address-8200"
+      ],
+      "materialTargets": {
+        "address-8200": [
+          "cpu",
+          "allocatedBytes"
+        ]
+      },
+      "method": "runExactProfile",
+      "properties": {},
+      "scope": "P1-address",
+      "warmup": 100
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q070",
+      "delegate": "io.weave.client.subscription.B198AddressQuotaPerfTest#actualQuotaParserPreservesEveryFieldAndUsesFewerSets",
+      "fork": 1,
+      "kind": "general",
+      "labels": [
+        "quota-normal-1",
+        "quota-normal-16",
+        "quota-normal-256",
+        "quota-mixed"
+      ],
+      "materialTargets": {
+        "quota-mixed": [
+          "allocatedBytes"
+        ],
+        "quota-normal-256": [
+          "allocatedBytes"
+        ]
+      },
+      "method": "runExactProfile",
+      "properties": {},
+      "scope": "P3-quota-mask",
+      "warmup": 100
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q071",
+      "delegate": "io.weave.client.subscription.B198AddressQuotaPerfTest#actualQuotaParserPreservesEveryFieldAndUsesFewerSets",
+      "fork": 2,
+      "kind": "general",
+      "labels": [
+        "quota-normal-1",
+        "quota-normal-16",
+        "quota-normal-256",
+        "quota-mixed"
+      ],
+      "materialTargets": {
+        "quota-mixed": [
+          "allocatedBytes"
+        ],
+        "quota-normal-256": [
+          "allocatedBytes"
+        ]
+      },
+      "method": "runExactProfile",
+      "properties": {},
+      "scope": "P3-quota-mask",
+      "warmup": 100
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q072",
+      "delegate": "io.weave.client.subscription.B198AddressQuotaPerfTest#actualQuotaParserPreservesEveryFieldAndUsesFewerSets",
+      "fork": 3,
+      "kind": "general",
+      "labels": [
+        "quota-normal-1",
+        "quota-normal-16",
+        "quota-normal-256",
+        "quota-mixed"
+      ],
+      "materialTargets": {
+        "quota-mixed": [
+          "allocatedBytes"
+        ],
+        "quota-normal-256": [
+          "allocatedBytes"
+        ]
+      },
+      "method": "runExactProfile",
+      "properties": {},
+      "scope": "P3-quota-mask",
+      "warmup": 100
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q073",
+      "delegate": "io.weave.client.core.diagnostics.TrafficHistoryRetainB198PerfTest#actualPriorAndCurrentRetainForEveryConsentAndBoundedHistory",
+      "fork": 1,
+      "kind": "general",
+      "labels": [
+        "history-1-false-false",
+        "history-7-true-true",
+        "history-30-true-true",
+        "history-30-true-false"
+      ],
+      "materialTargets": {
+        "history-30-true-true": [
+          "allocatedBytes"
+        ]
+      },
+      "method": "runExactProfile",
+      "properties": {},
+      "scope": "history",
+      "warmup": 100
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q074",
+      "delegate": "io.weave.client.core.diagnostics.TrafficHistoryRetainB198PerfTest#actualPriorAndCurrentRetainForEveryConsentAndBoundedHistory",
+      "fork": 2,
+      "kind": "general",
+      "labels": [
+        "history-1-false-false",
+        "history-7-true-true",
+        "history-30-true-true",
+        "history-30-true-false"
+      ],
+      "materialTargets": {
+        "history-30-true-true": [
+          "allocatedBytes"
+        ]
+      },
+      "method": "runExactProfile",
+      "properties": {},
+      "scope": "history",
+      "warmup": 100
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q075",
+      "delegate": "io.weave.client.core.diagnostics.TrafficHistoryRetainB198PerfTest#actualPriorAndCurrentRetainForEveryConsentAndBoundedHistory",
+      "fork": 3,
+      "kind": "general",
+      "labels": [
+        "history-1-false-false",
+        "history-7-true-true",
+        "history-30-true-true",
+        "history-30-true-false"
+      ],
+      "materialTargets": {
+        "history-30-true-true": [
+          "allocatedBytes"
+        ]
+      },
+      "method": "runExactProfile",
+      "properties": {},
+      "scope": "history",
+      "warmup": 100
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q076",
+      "delegate": "io.weave.client.ui.RemainingQuotaOrderB198PerfTest#actualRemainingComparatorExactPriorAfterQuotaFix",
+      "fork": 1,
+      "kind": "general",
+      "labels": [
+        "quota-sort-8",
+        "quota-sort-64",
+        "quota-sort-512"
+      ],
+      "materialTargets": {
+        "quota-sort-512": [
+          "allocatedBytes"
+        ]
+      },
+      "method": "runExactProfile",
+      "properties": {},
+      "scope": "quota-sort",
+      "warmup": 100
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q077",
+      "delegate": "io.weave.client.ui.RemainingQuotaOrderB198PerfTest#actualRemainingComparatorExactPriorAfterQuotaFix",
+      "fork": 2,
+      "kind": "general",
+      "labels": [
+        "quota-sort-8",
+        "quota-sort-64",
+        "quota-sort-512"
+      ],
+      "materialTargets": {
+        "quota-sort-512": [
+          "allocatedBytes"
+        ]
+      },
+      "method": "runExactProfile",
+      "properties": {},
+      "scope": "quota-sort",
+      "warmup": 100
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q078",
+      "delegate": "io.weave.client.ui.RemainingQuotaOrderB198PerfTest#actualRemainingComparatorExactPriorAfterQuotaFix",
+      "fork": 3,
+      "kind": "general",
+      "labels": [
+        "quota-sort-8",
+        "quota-sort-64",
+        "quota-sort-512"
+      ],
+      "materialTargets": {
+        "quota-sort-512": [
+          "allocatedBytes"
+        ]
+      },
+      "method": "runExactProfile",
+      "properties": {},
+      "scope": "quota-sort",
+      "warmup": 100
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q079",
+      "delegate": "io.weave.client.subscription.NodeMultiplierB198PerfTest#actualMatcherParityAndHostWork",
+      "fork": 1,
+      "kind": "general",
+      "labels": [
+        "multiplier-plain",
+        "multiplier-mixed",
+        "multiplier-rated"
+      ],
+      "materialTargets": {
+        "multiplier-mixed": [
+          "allocatedBytes"
+        ],
+        "multiplier-rated": [
+          "allocatedBytes"
+        ]
+      },
+      "method": "runExactProfile",
+      "properties": {},
+      "scope": "node-multiplier",
+      "warmup": 100
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q080",
+      "delegate": "io.weave.client.subscription.NodeMultiplierB198PerfTest#actualMatcherParityAndHostWork",
+      "fork": 2,
+      "kind": "general",
+      "labels": [
+        "multiplier-plain",
+        "multiplier-mixed",
+        "multiplier-rated"
+      ],
+      "materialTargets": {
+        "multiplier-mixed": [
+          "allocatedBytes"
+        ],
+        "multiplier-rated": [
+          "allocatedBytes"
+        ]
+      },
+      "method": "runExactProfile",
+      "properties": {},
+      "scope": "node-multiplier",
+      "warmup": 100
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q081",
+      "delegate": "io.weave.client.subscription.NodeMultiplierB198PerfTest#actualMatcherParityAndHostWork",
+      "fork": 3,
+      "kind": "general",
+      "labels": [
+        "multiplier-plain",
+        "multiplier-mixed",
+        "multiplier-rated"
+      ],
+      "materialTargets": {
+        "multiplier-mixed": [
+          "allocatedBytes"
+        ],
+        "multiplier-rated": [
+          "allocatedBytes"
+        ]
+      },
+      "method": "runExactProfile",
+      "properties": {},
+      "scope": "node-multiplier",
+      "warmup": 100
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q082",
+      "delegate": "io.weave.client.ui.ConnectionTrafficLabelB198PerfTest#actualPriorAndCurrentDisplayLabelSameUtf16AndWork",
+      "fork": 1,
+      "kind": "general",
+      "labels": [
+        "rtl-label-typical-single",
+        "rtl-label-typical-48",
+        "rtl-label-typical-256",
+        "rtl-label-unicode-mixed-48"
+      ],
+      "materialTargets": {
+        "rtl-label-typical-48": [
+          "cpu",
+          "allocatedBytes"
+        ],
+        "rtl-label-unicode-mixed-48": [
+          "cpu",
+          "allocatedBytes"
+        ]
+      },
+      "method": "runExactProfile",
+      "properties": {},
+      "scope": "rtl-label",
+      "warmup": 100
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q083",
+      "delegate": "io.weave.client.ui.ConnectionTrafficLabelB198PerfTest#actualPriorAndCurrentDisplayLabelSameUtf16AndWork",
+      "fork": 2,
+      "kind": "general",
+      "labels": [
+        "rtl-label-typical-single",
+        "rtl-label-typical-48",
+        "rtl-label-typical-256",
+        "rtl-label-unicode-mixed-48"
+      ],
+      "materialTargets": {
+        "rtl-label-typical-48": [
+          "cpu",
+          "allocatedBytes"
+        ],
+        "rtl-label-unicode-mixed-48": [
+          "cpu",
+          "allocatedBytes"
+        ]
+      },
+      "method": "runExactProfile",
+      "properties": {},
+      "scope": "rtl-label",
+      "warmup": 100
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q084",
+      "delegate": "io.weave.client.ui.ConnectionTrafficLabelB198PerfTest#actualPriorAndCurrentDisplayLabelSameUtf16AndWork",
+      "fork": 3,
+      "kind": "general",
+      "labels": [
+        "rtl-label-typical-single",
+        "rtl-label-typical-48",
+        "rtl-label-typical-256",
+        "rtl-label-unicode-mixed-48"
+      ],
+      "materialTargets": {
+        "rtl-label-typical-48": [
+          "cpu",
+          "allocatedBytes"
+        ],
+        "rtl-label-unicode-mixed-48": [
+          "cpu",
+          "allocatedBytes"
+        ]
+      },
+      "method": "runExactProfile",
+      "properties": {},
+      "scope": "rtl-label",
+      "warmup": 100
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q085",
+      "delegate": "io.weave.client.core.engine.NodeDuplicatesB198PerfTest#exactPriorAndCurrentDuplicateFinderHostPairs",
+      "fork": 1,
+      "kind": "general",
+      "labels": [
+        "duplicates-1-false",
+        "duplicates-48-false",
+        "duplicates-256-false",
+        "duplicates-8192-false",
+        "duplicates-8192-true"
+      ],
+      "materialTargets": {
+        "duplicates-8192-false": [
+          "allocatedBytes"
+        ],
+        "duplicates-8192-true": [
+          "allocatedBytes"
+        ]
+      },
+      "method": "runExactProfile",
+      "properties": {},
+      "scope": "duplicates",
+      "warmup": 100
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q086",
+      "delegate": "io.weave.client.core.engine.NodeDuplicatesB198PerfTest#exactPriorAndCurrentDuplicateFinderHostPairs",
+      "fork": 2,
+      "kind": "general",
+      "labels": [
+        "duplicates-1-false",
+        "duplicates-48-false",
+        "duplicates-256-false",
+        "duplicates-8192-false",
+        "duplicates-8192-true"
+      ],
+      "materialTargets": {
+        "duplicates-8192-false": [
+          "allocatedBytes"
+        ],
+        "duplicates-8192-true": [
+          "allocatedBytes"
+        ]
+      },
+      "method": "runExactProfile",
+      "properties": {},
+      "scope": "duplicates",
+      "warmup": 100
+    },
+    {
+      "class": "io.weave.client.benchmark.B198Q087",
+      "delegate": "io.weave.client.core.engine.NodeDuplicatesB198PerfTest#exactPriorAndCurrentDuplicateFinderHostPairs",
+      "fork": 3,
+      "kind": "general",
+      "labels": [
+        "duplicates-1-false",
+        "duplicates-48-false",
+        "duplicates-256-false",
+        "duplicates-8192-false",
+        "duplicates-8192-true"
+      ],
+      "materialTargets": {
+        "duplicates-8192-false": [
+          "allocatedBytes"
+        ],
+        "duplicates-8192-true": [
+          "allocatedBytes"
+        ]
+      },
+      "method": "runExactProfile",
+      "properties": {},
+      "scope": "duplicates",
+      "warmup": 100
+    }
+  ],
+  "qualificationWrapperPath": "app/src/test/java/io/weave/client/benchmark/B198QualificationProfiles.kt",
+  "schema": "b198-qualified-profiles-prep-v1",
+  "sourceCommit": "ab6eff148183e7b7ebf1cd0673902ee409b4bb6c",
+  "sourceParentCommit": "859f0b1a3b35e9d16c114c28f4cbcc2b59eb43db",
+  "sourceParentTree": "cfe73027be7f2b176140e11db17e40c83a186ad2",
+  "sourcePayloadManifestSHA256": "62ff01fb9f1312ef96e17d10c711983cb74a6c79d2b789cf2a5652486eee2025",
+  "sourceTree": "2122d3a4783c5750f60ef339558cb51e839db978",
+  "status": "CONDITIONAL PR-HOST ONLY, not final main. Actual host result may only be re-used by independent full-tree equivalence receipt after PR277 merge; no release.",
+  "targetRule": "all listed material target metrics <=0.90 for each target in each all/noGC view; every observed CPU/wall/alloc <=1; no baseline-zero positive allocation"
+}
