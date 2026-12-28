@@ -913,7 +913,7 @@ public sealed partial class MainWindow : Window
         if (DnsPreferenceDraft.CanConnect(DnsSelector.SelectedIndex, CustomDnsBox.Text)) return true;
         if (_hiddenToTray) ShowFromTray();
         NavigateTo("3");
-        MessageText.Text = L.T("自订 DNS 必须是有效的 HTTPS 或 TLS 地址");
+        Toast(L.T("自订 DNS 必须是有效的 HTTPS 或 TLS 地址"));
         // The notice floats over the bottom of ContentScroll. Merely revealing
         // the field at that edge can leave the invalid text behind the notice.
         // Restore the live Settings visit first, then focus and explicitly align
