@@ -116,6 +116,7 @@ public static class NetworkDiagnostics
             var clock = Stopwatch.StartNew();
             try
             {
+                token.ThrowIfCancellationRequested();
                 using var response = await client.GetAsync(target.Url, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
                 var status = (int)response.StatusCode;
                 return new ProbeResult(target.Name, "", clock.ElapsedMilliseconds, status);
@@ -137,6 +138,7 @@ public static class NetworkDiagnostics
             ProbeResult Finish(string value, ProbeFailure? failure = null) => new(name, value, clock.ElapsedMilliseconds, Failure: failure);
             try
             {
+                token.ThrowIfCancellationRequested();
                 using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
                 deadline.CancelAfter(TimeSpan.FromSeconds(8));
                 using var response = await client.GetAsync(ipv6 ? "https://api6.ipify.org?format=json" : "https://api4.ipify.org?format=json",
