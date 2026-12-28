@@ -1,0 +1,207 @@
+name: B196 one-shot exact-tree unsigned custody PREP
+on: create
+permissions:
+  contents: read
+concurrency:
+  group: b196-exact-custody-20261228
+  cancel-in-progress: false
+jobs:
+  custody:
+    if: >-
+      github.repository == 'sundaysebasidian-byte/weave-client' &&
+      github.repository_id == '1335945585' &&
+      github.repository_owner_id == '292981763' &&
+      github.event_name == 'create' &&
+      github.event.ref_type == 'branch' &&
+      github.event.ref == 'qa/b196-release-custody-20261228' &&
+      github.ref == 'refs/heads/qa/b196-release-custody-20261228' &&
+      github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      WEAVE_RELEASE_COMMIT: 5da51605951ec7e2be304e7a760a688bb5fe71ff
+      WEAVE_RELEASE_TREE: 737925a73f6dbf2def5e14f94fd59c6de336952c
+      WEAVE_RELEASE_BRANCH: refs/heads/qa/b196-release-custody-20261228
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          path: control
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 5da51605951ec7e2be304e7a760a688bb5fe71ff
+          path: source
+          persist-credentials: false
+      - id: source_pin
+        name: Pin exact untouched B196 source before tool setup
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = sundaysebasidian-byte/weave-client
+          test "$GITHUB_REF" = "$WEAVE_RELEASE_BRANCH"
+          test "$GITHUB_EVENT_NAME" = create
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(jq -r .ref_type "$GITHUB_EVENT_PATH")" = branch
+          test "$(jq -r .ref "$GITHUB_EVENT_PATH")" = qa/b196-release-custody-20261228
+          test "$(git -C control rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C source rev-parse HEAD)" = "$WEAVE_RELEASE_COMMIT"
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = "$WEAVE_RELEASE_TREE"
+          test -z "$(git -C source status --porcelain)"
+          test ! -e source/app/build
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '17.0.21+2'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: platform-tools
+          cmdline-tools-version: '15859902'
+      - name: Install existing exact toolchain pins
+        run: sdkmanager "build-tools;36.0.0" "platforms;android-37.0" "ndk;29.0.14206865" "cmake;3.31.6"
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a
+        with:
+          cache-read-only: true
+      - id: unit
+        name: Exact-tree unit/lint/debug checks
+        working-directory: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/test-android-core-hashes.py
+          python3 tools/test-android-ready.py
+          python3 tools/test-android-failure.py
+          python3 tools/test-android-test-code.py
+          python3 tools/test-android-storage-roster.py
+          python3 tools/check-android-compose-locales.py --release
+          ./gradlew testDebugUnitTest lintDebug assembleDebug assembleDebugAndroidTest --no-daemon --no-configuration-cache
+          test -z "$(find app/build/outputs/apk/release -type f -name '*.apk' -print 2>/dev/null || true)"
+      - id: compat
+        name: Retain original core parser compatibility gate
+        working-directory: source/tools/core-compat
+        shell: bash
+        run: |
+          set -euo pipefail
+          go build -tags foss,with_gvisor,cmfa,no_easytier,no_zerotier -o "$RUNNER_TEMP/b196-core-compat" .
+          "$RUNNER_TEMP/b196-core-compat" schema | diff ../../app/src/test/resources/core-schema.json -
+          "$RUNNER_TEMP/b196-core-compat" check ../../app/build/core-compat/nodes.yaml
+      - id: debug_fixtures
+        name: Preserve exact ordinary ARM64 debug/test pair before any different variant
+        working-directory: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -m 700 "$RUNNER_TEMP/b196-native-fixtures"
+          test -s app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
+          test -s app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          aapt="$ANDROID_HOME/build-tools/36.0.0/aapt2"
+          test "$("$aapt" dump packagename app/build/outputs/apk/debug/app-arm64-v8a-debug.apk)" = io.weave.client.next
+          test "$("$aapt" dump packagename app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk)" = io.weave.client.next.test
+          cp app/build/outputs/apk/debug/app-arm64-v8a-debug.apk "$RUNNER_TEMP/b196-native-fixtures/ordinary-arm64-debug.apk"
+          cp app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk "$RUNNER_TEMP/b196-native-fixtures/ordinary-android-test.apk"
+      - id: release
+        name: One release invocation; real R8 and exact variant capture
+        working-directory: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test ! -e app/build/outputs/weave-provenance
+          test ! -e app/build/outputs/mapping/release/mapping.txt
+          ./gradlew --no-daemon --no-configuration-cache --no-build-cache \
+            --init-script "$GITHUB_WORKSPACE/control/tools/qa-b196-custody/capture-release-variants.init.gradle" \
+            :app:weaveCaptureReleaseProvenance
+          test -z "$(find app/build/outputs/apk -iname '*universal*.apk' -print -quit)"
+          bash tools/verify-android-core-hashes.sh
+      - id: raw_rescue
+        name: Freeze actual unsigned originals before optional collector/index can fail
+        if: >-
+          always() && steps.source_pin.outcome == 'success' &&
+          steps.unit.outcome == 'success' && steps.compat.outcome == 'success' &&
+          steps.debug_fixtures.outcome == 'success' &&
+          (steps.release.outcome == 'success' || steps.release.outcome == 'failure')
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          apks=(source/app/build/outputs/apk/release/*-arm64-v8a-release-unsigned.apk)
+          test "${#apks[@]}" = 1
+          apk="${apks[0]}"
+          mapping=source/app/build/outputs/mapping/release/mapping.txt
+          test -s "$apk" && test -s "$mapping" && test ! -L "$apk" && test ! -L "$mapping"
+          aapt="$ANDROID_HOME/build-tools/36.0.0/aapt2"
+          test "$("$aapt" dump packagename "$apk")" = io.weave.client.next
+          set +e
+          result="$(java -jar "$ANDROID_HOME/build-tools/36.0.0/lib/apksigner.jar" verify "$apk" 2>&1)"
+          rc=$?
+          set -e
+          test "$rc" = 1
+          grep -Fq 'Missing META-INF/MANIFEST.MF' <<<"$result"
+          mkdir -m 700 "$RUNNER_TEMP/b196-raw-preserve"
+          cp "$apk" "$RUNNER_TEMP/b196-raw-preserve/unsigned-arm64.apk"
+          cp "$mapping" "$RUNNER_TEMP/b196-raw-preserve/mapping.txt"
+          python3 -B control/tools/qa-b196-custody/rescue.py "$RUNNER_TEMP/b196-raw-preserve"
+      - id: collect
+        name: Collect only exact unsigned payload, mapping, public source/notice and evidence
+        if: >-
+          always() && steps.source_pin.outcome == 'success' &&
+          steps.unit.outcome == 'success' && steps.compat.outcome == 'success' &&
+          steps.debug_fixtures.outcome == 'success' &&
+          (steps.release.outcome == 'success' || steps.release.outcome == 'failure') &&
+          steps.raw_rescue.outcome == 'success'
+        shell: bash
+        env:
+          WEAVE_ACTUAL_RELEASE_OUTCOME: ${{ steps.release.outcome }}
+        run: |
+          set -euo pipefail
+          python3 -B control/tools/qa-b196-custody/collect.py source "$RUNNER_TEMP/b196-custody"
+      - id: picker
+        name: Build original separate namespace picker fixture (not release build)
+        if: steps.collect.outcome == 'success' && steps.release.outcome == 'success'
+        working-directory: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew --no-daemon --no-configuration-cache -PweaveDeviceTest=true :app:assembleDebug :app:assembleDebugAndroidTest
+          aapt="$ANDROID_HOME/build-tools/36.0.0/aapt2"
+          debug=app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
+          test=app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          test "$("$aapt" dump packagename "$debug")" = io.weave.client.next.acceptance
+          test "$("$aapt" dump packagename "$test")" = io.weave.client.next.acceptance.test
+          cp "$debug" "$RUNNER_TEMP/b196-native-fixtures/picker-arm64-debug.apk"
+          cp "$test" "$RUNNER_TEMP/b196-native-fixtures/picker-android-test.apk"
+      - id: finalize
+        name: Exact whitelist artifact index and native fixture outcome
+        if: always() && steps.collect.outcome == 'success'
+        env:
+          WEAVE_PICKER_OUTCOME: ${{ steps.picker.outcome }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B control/tools/qa-b196-custody/finalize.py "$RUNNER_TEMP/b196-custody" "$RUNNER_TEMP/b196-native-fixtures"
+      - name: Preserve one immutable artifact from this exact run/attempt
+        if: always() && steps.finalize.outcome == 'success'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Weave-B196-exact-unsigned-custody-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/b196-custody/*
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 1
+          overwrite: false
+      - name: Preserve raw unsafe-to-promote diagnostic originals only when full custody failed
+        if: always() && steps.raw_rescue.outcome == 'success' && steps.finalize.outcome != 'success'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Weave-B196-HOLD-raw-unsigned-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/b196-raw-preserve/*
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 1
+          overwrite: false
+      - name: Preserve HOLD as actual workflow failure
+        if: always() && steps.finalize.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(jq -r .pickerOutcome "$RUNNER_TEMP/b196-custody/artifact-index.json")" = success
+          test "$(jq -r .captureStatus "$RUNNER_TEMP/b196-custody/build-custody.json")" = SINGLE_BUILD_RECEIPT_CAPTURED
