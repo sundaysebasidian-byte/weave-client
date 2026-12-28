@@ -74,6 +74,9 @@ public sealed partial class MainWindow
                 HorizontalContentAlignment = HorizontalAlignment.Stretch, Visibility = Visibility.Collapsed };
             var filter = new TextBox { PlaceholderText = L.T("筛选目标、协议或规则"), MaxLength = 128 };
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(filter, L.T("筛选活动连接"));
+            var filterHelp = L.T("按 Ctrl+F 聚焦筛选框；可按目标、协议或规则筛选。");
+            ToolTipService.SetToolTip(filter, filterHelp);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(filter, filterHelp);
             var sort = new ComboBox
             {
                 ItemsSource = new[] { L.T("排序：默认顺序"), L.T("排序：总字节"), L.T("排序：下载字节"), L.T("排序：上传字节") },
@@ -93,6 +96,9 @@ public sealed partial class MainWindow
             protocolPanel.Children.Add(protocolSelector);
             var appFilter = new TextBox { PlaceholderText = L.T("按应用名称筛选"), MaxLength = 128, Visibility = Visibility.Collapsed };
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(appFilter, appFilter.PlaceholderText);
+            var appFilterHelp = L.T("按 Ctrl+F 聚焦筛选框；可按应用名称筛选。");
+            ToolTipService.SetToolTip(appFilter, appFilterHelp);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(appFilter, appFilterHelp);
             var showApps = false;
             var closeOne = new Button { Content = L.T("结束选中连接"), IsEnabled = false };
             var controls = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
@@ -319,6 +325,9 @@ public sealed partial class MainWindow
                 var target = showApps ? appFilter : filter;
                 target.Focus(FocusState.Keyboard); target.SelectAll(); args.Handled = true;
             };
+            // Keep Ctrl+F dialog-wide, but associate the help with its actual
+            // filter fields rather than a tooltip floating over unrelated content.
+            body.KeyboardAcceleratorPlacementMode = Microsoft.UI.Xaml.Input.KeyboardAcceleratorPlacementMode.Hidden;
             body.KeyboardAccelerators.Add(find);
             void FilterKeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs args)
             {
