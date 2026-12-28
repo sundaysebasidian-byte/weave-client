@@ -1,6 +1,7 @@
 package io.weave.client.core.diagnostics
 
 import java.lang.management.ManagementFactory
+import java.math.BigInteger
 import com.sun.management.ThreadMXBean
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -63,16 +64,38 @@ class LatencyReport197HostWorkloadTest {
             check(shape(a)==shape(b) && b.chain==chain && b.samples==s)
             check(b.copy()==b && b.copy().hashCode()==b.hashCode() && shape(b.copy())==shape(b))
         }
+        // The historical display statistic stays rounded; B198 deliberately ranks the
+        // exact observed failure fraction instead. Keep both independent contracts.
+        fun historicalOrder(a: Prior, b: Prior): Int {
+            compareValues(a.medianMs == null, b.medianMs == null).let { if (it != 0) return it }
+            compareValues(a.failurePercent, b.failurePercent).let { if (it != 0) return it }
+            return compareValues(a.medianMs, b.medianMs)
+        }
+        fun exactOrder(a: Prior, b: Prior): Int {
+            compareValues(a.medianMs == null, b.medianMs == null).let { if (it != 0) return it }
+            val an = BigInteger.valueOf(a.samples.size.coerceAtLeast(1).toLong())
+            val bn = BigInteger.valueOf(b.samples.size.coerceAtLeast(1).toLong())
+            val af = an.subtract(BigInteger.valueOf(a.succeeded.toLong()))
+            val bf = bn.subtract(BigInteger.valueOf(b.succeeded.toLong()))
+            af.multiply(bn).compareTo(bf.multiply(an)).let { if (it != 0) return it }
+            return compareValues(a.medianMs, b.medianMs)
+        }
         repeat(5000) {
             val x=cases[rng.nextInt(cases.size)];val y=cases[rng.nextInt(cases.size)]
-            check(Prior.BEST_FIRST.compare(Prior(emptyList(),x),Prior(emptyList(),y)).compareTo(0)==
-                LatencyReport.BEST_FIRST.compare(LatencyReport(emptyList(),x),LatencyReport(emptyList(),y)).compareTo(0))
+            val a=Prior(emptyList(),x);val b=Prior(emptyList(),y)
+            check(Prior.BEST_FIRST.compare(a,b).compareTo(0)==historicalOrder(a,b).compareTo(0))
+            check(LatencyReport.BEST_FIRST.compare(LatencyReport(emptyList(),x),LatencyReport(emptyList(),y)).compareTo(0)==
+                exactOrder(a,b).compareTo(0))
         }
-        // No semantic comparator change; explicitly retain prior rounded-failure tie behaviour.
+        // 2/7 and 5/17 both display 29%; the lower actual failure rate must win.
         val better=List(7){i->LatencySample(1,100,if(i<2)FailureReason.TIMEOUT else null)}
         val worse=List(17){i->LatencySample(1,1,if(i<5)FailureReason.TIMEOUT else null)}
-        check(LatencyReport.BEST_FIRST.compare(LatencyReport(chain,better),LatencyReport(chain,worse))>0)
-        println("BUILD197-LATENCY-PARITY reports=3005 ordering=5000 roundedComparator=unchanged")
+        val priorBetter=Prior(chain,better);val priorWorse=Prior(chain,worse)
+        check(priorBetter.failurePercent==29 && priorWorse.failurePercent==29)
+        check(Prior.BEST_FIRST.compare(priorBetter,priorWorse)>0)
+        check(exactOrder(priorBetter,priorWorse)<0)
+        check(LatencyReport.BEST_FIRST.compare(LatencyReport(chain,better),LatencyReport(chain,worse))<0)
+        println("BUILD198-LATENCY-PARITY reports=3005 ordering=5000 historicalRoundedOrdering=5000 roundedDisplay=unchanged exactComparator=fractions roundedTieReversed=true")
         check(bean.isThreadAllocatedMemorySupported && bean.isCurrentThreadCpuTimeSupported)
         bean.isThreadAllocatedMemoryEnabled=true;bean.isThreadCpuTimeEnabled=true
         val fork=System.getProperty("weave.qa.fork")
