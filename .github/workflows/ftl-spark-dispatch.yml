@@ -1,4 +1,4 @@
-name: Weave reusable ARM64 exact candidate acceptance
+name: Weave reusable ARM64 OIDC claim-only qualification
 on:
   push:
     branches: [weave-ftl-cloud-qa]
@@ -12,7 +12,7 @@ jobs:
       github.ref == 'refs/heads/weave-ftl-cloud-qa' &&
       github.workflow_ref == 'sundaysebasidian-byte/weave-client/.github/workflows/ftl-spark-dispatch.yml@refs/heads/weave-ftl-cloud-qa' &&
       github.event_name == 'push' &&
-      github.event.before == '7838e528b7c12ae8049654a3d3a5ca2bf99ae840' &&
+      github.event.before == '8c01baaf3e9a6bcecd848cd861d991514c0b447d' &&
       github.event.created == false &&
       github.event.deleted == false &&
       github.event.forced == false &&
@@ -20,9 +20,8 @@ jobs:
     permissions:
       actions: read
       id-token: write
-    uses: sundaysebasidian-byte/weave-client/.github/workflows/ftl-arm64-worker.yml@e640c8395c2c15a5f9d3ba69be32185dab1a7db7
+    uses: sundaysebasidian-byte/weave-client/.github/workflows/ftl-arm64-worker.yml@d4a9d5f7b7b149a9bb95eb1a68a0c909a24376c6
     with:
-      mode: 'benign'
-      manifest: '{"mode":"benign","capability_archive_sha256":"05d6e63cb6a4f39b9bf83a82f4d5d67c18108a4f3f877eb85a02f135a89aae32"}'
-      expected_worker_sha: 'e640c8395c2c15a5f9d3ba69be32185dab1a7db7'
-      claim_only: false
+      manifest: '{}'
+      expected_worker_sha: 'd4a9d5f7b7b149a9bb95eb1a68a0c909a24376c6'
+      claim_only: true
