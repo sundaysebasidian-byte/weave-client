@@ -281,6 +281,7 @@ quality_cases=(
   io.weave.client.ui.update.NextReleaseFeedTest#conflictingSignedLookingAssetsAreNotAnUpdate
   io.weave.client.ui.update.NextUpdateOptOutTest#manualRefreshRetainsOnlyAStillAvailableVerifiedDownload
   io.weave.client.ui.update.NextUpdateOptOutTest#manualRefreshRemovesAnOutdatedAutomaticNotice
+  io.weave.client.ui.update.NextUpdateOptOutTest#installedAbiRejectsForeignFeedAndRestoredReleaseWithoutLosingCurrentSelection
   io.weave.client.ui.update.NextUpdateOptOutTest#evictedUpdateCanBeDownloadedAgainWithoutClosingSettings
   io.weave.client.ui.update.NextUpdateOptOutTest#optingOutCancelsAnActiveCheckAndStillPermitsManualChecks
   io.weave.client.ui.update.NextUpdateOptOutTest#failedExportKeepsVerifiedDownloadAndOnlyMatchingInstallResultUnlocksIt
@@ -423,6 +424,7 @@ quality_cases=(
   io.weave.client.ui.MeasureUiTest#loadingANodeKeepsTheOpenToolAcrossTheReconnect
   io.weave.client.ui.MeasureUiTest#ownSpeedServersReplaceTheDefaultOnes
   io.weave.client.ui.MeasureUiTest#ownStunServerIsTheOnlyOneContacted
+  io.weave.client.ui.MeasureUiTest#onlyAnEmptyTargetTakesTheKeyboardWhenParametersOpen
   io.weave.client.ui.MeasureUiTest#certificateProblemsAreNamed
   io.weave.client.ui.MeasureUiTest#pathCanTargetANodeServer
   io.weave.client.ui.MeasureUiTest#meteredBatchRequiresConsentAndDividesTheLimit

@@ -27,8 +27,11 @@ internal object NextReleaseFeed {
 
     // The generic "latest" excludes prereleases and mixes Android, Windows and desktop.
     suspend fun latest(localVersion: String, localBuild: Int): Pair<Boolean, NextRelease?> =
+        latest(localVersion, localBuild, NextRelease.ARM64)
+
+    suspend fun latest(localVersion: String, localBuild: Int, abi: String): Pair<Boolean, NextRelease?> =
         withTimeoutOrNull(25_000L) {
-            findLatest(localVersion, localBuild) { page ->
+            findLatest(localVersion, localBuild, abi) { page ->
                 JSONArray(get("$api/releases?per_page=$PAGE_SIZE&page=$page"))
             }
         } ?: throw FeedFailure("NETWORK")
@@ -37,7 +40,16 @@ internal object NextReleaseFeed {
         localVersion: String,
         localBuild: Int,
         releasePage: suspend (Int) -> JSONArray,
+    ): Pair<Boolean, NextRelease?> =
+        findLatest(localVersion, localBuild, NextRelease.ARM64, releasePage)
+
+    internal suspend fun findLatest(
+        localVersion: String,
+        localBuild: Int,
+        abi: String,
+        releasePage: suspend (Int) -> JSONArray,
     ): Pair<Boolean, NextRelease?> {
+        if (!NextRelease.supportedAbi(abi)) throw FeedFailure("INVALID_FEED")
         val localTag = NextRelease.PREFIX + localVersion
         val releases = mutableMapOf<String, JSONObject>()
         val fields = arrayOf("tag_name", "draft", "prerelease", "assets")
@@ -61,14 +73,18 @@ internal object NextReleaseFeed {
         var compatible = false
         val tags = releases.keys.sortedWith { a, b -> NextRelease.compareTags(b, a) }
         for (tag in tags) {
-            val candidate = read(releases.getValue(tag), tag, localVersion) ?: continue
+            val candidate = read(releases.getValue(tag), tag, localVersion, abi) ?: continue
             compatible = true
             if (candidate.upgrades(localVersion, localBuild)) return true to candidate
         }
         return compatible to null
     }
 
-    internal fun read(page: JSONObject, tag: String, localVersion: String): NextRelease? {
+    internal fun read(page: JSONObject, tag: String, localVersion: String): NextRelease? =
+        read(page, tag, localVersion, NextRelease.ARM64)
+
+    internal fun read(page: JSONObject, tag: String, localVersion: String, abi: String): NextRelease? {
+        if (!NextRelease.supportedAbi(abi)) throw FeedFailure("INVALID_FEED")
         if (page.getString("tag_name") != tag || page.getBoolean("draft")) return null
         val prerelease = page.getBoolean("prerelease")
         val assets = page.getJSONArray("assets")
@@ -77,7 +93,7 @@ internal object NextReleaseFeed {
             val asset = assets.optJSONObject(i) ?: continue
             if (asset.optString("state") != "uploaded") continue
             val parsed = NextRelease.parse(tag, false, prerelease, localVersion, asset.optString("name"),
-                asset.optString("digest"), asset.optLong("size", -1), asset.optString("browser_download_url")) ?: continue
+                asset.optString("digest"), asset.optLong("size", -1), asset.optString("browser_download_url"), abi) ?: continue
             if (found != null) throw FeedFailure("INVALID_FEED")
             found = parsed
         }

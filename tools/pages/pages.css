@@ -41,6 +41,7 @@
 
 .get-btn{position:relative;overflow:hidden;margin-top:auto;height:48px;border-radius:13px;gap:9px;font-size:15px;letter-spacing:.01em;
   box-shadow:0 1px 0 color-mix(in srgb,#fff 12%,transparent) inset,0 8px 20px -10px color-mix(in srgb,var(--solid) 70%,transparent)}
+.get-btn.secondary-abi{margin-top:8px;height:40px;font-size:13px}
 .get-btn .ic{width:18px;height:18px;transition:transform .35s var(--ease)}
 .get-btn::after{content:"";position:absolute;inset:0;pointer-events:none;transform:translateX(-110%);transition:transform .9s var(--ease);
   background:linear-gradient(105deg,transparent 35%,color-mix(in srgb,var(--on-solid) 16%,transparent) 50%,transparent 65%)}

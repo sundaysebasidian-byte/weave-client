@@ -116,5 +116,117 @@ class ReadinessTests(unittest.TestCase):
             readiness.wait_ready("test-adb", "emulator-5580", 5041, 6)
 
 
+class NeutralSettingsTests(unittest.TestCase):
+    component = "com.android.settings/.homepage.SettingsHomepageActivity"
+    resolved = "priority=1 preferredOrder=0 match=0x108000 specificIndex=-1 isDefault=true\n" + component + "\n"
+    launch = "Starting: Intent { act=android.settings.SETTINGS cmp=" + component + " }\n"
+    # Exact relevant lines from official raw 52498901868/18134504628.
+    launcher = (
+        "  mCurrentFocus=Window{4a35cc0 u0 com.google.android.apps.nexuslauncher/com.google.android.apps.nexuslauncher.NexusLauncherActivity}\n"
+        "  mFocusedApp=ActivityRecord{254232193 u0 com.google.android.apps.nexuslauncher/.NexusLauncherActivity t6}\n")
+    not_drawn_actual = (
+        "  mCurrentFocus=null\n"
+        "  mFocusedApp=ActivityRecord{231115964 u0 com.android.settings/.homepage.SettingsHomepageActivity t7}\n")
+    # Positive draw/resume are deliberately closed synthetic controls, not
+    # claimed device evidence. Reuse exact actual resolved task identity.
+    drawn = not_drawn_actual.replace("mCurrentFocus=null",
+        "mCurrentFocus=Window{6e2a04 u0 com.android.settings/com.android.settings.homepage.SettingsHomepageActivity}")
+    resumed = "topResumedActivity=ActivityRecord{231115964 u0 com.android.settings/.homepage.SettingsHomepageActivity t7}\n"
+
+    def run_ui(self, windows, resumed=None, launch=None, launch_status=0, resolve=None, server_change=False, expect_error=None):
+        import tempfile
+        elapsed=0
+        phase="launcher"
+        calls=[]
+        windows=list(windows)
+        activities=list(resumed if resumed is not None else [self.resumed])
+        def sleep(seconds):
+            nonlocal elapsed
+            elapsed+=seconds
+        def run(args, **kw):
+            nonlocal phase
+            command=tuple(args[6:])
+            calls.append(command)
+            self.assertEqual(args[:6],["test-adb","-P","5041","-s","emulator-5580","shell"])
+            if command in (("svc","power","stayon","true"),("input","keyevent","KEYCODE_WAKEUP"),("wm","dismiss-keyguard")):
+                return subprocess.CompletedProcess(args,0,"","")
+            if command==("pidof","system_server"):
+                value="704" if server_change and phase=="settings" else "703"
+                return subprocess.CompletedProcess(args,0,value,"")
+            if command==("am","get-current-user"):
+                return subprocess.CompletedProcess(args,0,"0","")
+            if command==("dumpsys","window"):
+                value=self.launcher if phase in ("launcher","home") else (windows.pop(0) if len(windows)>1 else windows[0])
+                return subprocess.CompletedProcess(args,0,value,"")
+            if command==("cmd","package","resolve-activity","--brief","-a","android.settings.SETTINGS"):
+                return subprocess.CompletedProcess(args,0,self.resolved if resolve is None else resolve,"")
+            if command[:2]==("am","start"):
+                self.assertEqual(command,("am","start","-a","android.settings.SETTINGS","-n",self.component))
+                phase="settings"
+                return subprocess.CompletedProcess(args,launch_status,self.launch if launch is None else launch,"")
+            if command==("dumpsys","activity","activities"):
+                value=activities.pop(0) if len(activities)>1 else activities[0]
+                return subprocess.CompletedProcess(args,0,value,"")
+            if command==("input","keyevent","KEYCODE_HOME"):
+                phase="home"
+                return subprocess.CompletedProcess(args,0,"","")
+            self.fail(f"unexpected closed command {command}")
+        with tempfile.TemporaryDirectory() as d, \
+                patch.object(readiness.time,"monotonic",side_effect=lambda:elapsed), \
+                patch.object(readiness.time,"sleep",side_effect=sleep), \
+                patch.object(readiness.subprocess,"run",side_effect=run):
+            report=Path(d)/"neutral.txt"
+            if expect_error:
+                with self.assertRaisesRegex(RuntimeError,expect_error):
+                    readiness.check_guest_ui("test-adb","emulator-5580",5041,report,
+                                             "com.google.android.apps.nexuslauncher")
+                self.assertNotIn("NEUTRAL_SETTINGS_ACTUAL_FOCUS_AND_RESUME",report.read_text())
+            else:
+                readiness.check_guest_ui("test-adb","emulator-5580",5041,report,
+                                         "com.google.android.apps.nexuslauncher")
+                self.assertIn("NEUTRAL_SETTINGS_ACTUAL_FOCUS_AND_RESUME",report.read_text())
+                self.assertEqual(calls.count(("input","keyevent","KEYCODE_HOME")),1)
+        self.assertLessEqual(elapsed,90+45+30)
+        self.assertLessEqual(sum(c[:2]==("am","start") for c in calls),1)
+        return calls
+
+    def test_one_dispatch_and_actual_null_to_two_stable_draws(self):
+        calls=self.run_ui([self.not_drawn_actual,self.drawn,self.drawn])
+        self.assertEqual(sum(c==("dumpsys","activity","activities") for c in calls),3)
+
+    def test_actual_null_window_with_focused_activity_never_admitted(self):
+        self.assertIsNone(readiness.settings_drawn_identity(self.not_drawn_actual,self.resumed,self.component,"0"))
+        calls=self.run_ui([self.not_drawn_actual],expect_error="identity not stable")
+        self.assertNotIn(("input","keyevent","KEYCODE_HOME"),calls)
+
+    def test_timed_out_dispatch_never_admitted_even_if_drawn(self):
+        calls=self.run_ui([self.drawn],launch="ADB command timed out",launch_status=124,expect_error="dispatch failed")
+        self.assertNotIn(("dumpsys","activity","activities"),calls)
+
+    def test_bad_resolver_or_dispatch(self):
+        for bad in ("com.example/.Malicious\n", self.resolved+self.component+"\n", "No activity found"):
+            calls=self.run_ui([self.drawn],resolve=bad,expect_error="resolve exact")
+            self.assertFalse(any(c[:2]==("am","start") for c in calls))
+        for bad in ("", "Starting: Intent { act=android.settings.SETTINGS cmp=com.other/.Fake }\n",
+                    self.launch+"Error: Activity not started\n", self.launch+"Warning: Activity not started\n"):
+            self.run_ui([self.drawn],launch=bad,expect_error="dispatch failed")
+
+    def test_wrong_resumed_task_user_or_token_cannot_pass(self):
+        for bad in (self.resumed.replace("t7","t8"), self.resumed.replace("u0","u10"),
+                    self.resumed.replace("231115964","other"), "", self.resumed+self.resumed.replace("t7","t8")):
+            self.run_ui([self.drawn],[bad],expect_error="identity not stable")
+
+    def test_transient_wrong_window_resets_pair(self):
+        bad=self.drawn.replace("mCurrentFocus=Window{6e2a04 u0 com.android.settings/com.android.settings.homepage.SettingsHomepageActivity}",
+                               "mCurrentFocus=null")
+        calls=self.run_ui([self.drawn,bad,self.drawn,self.drawn])
+        self.assertEqual(sum(c==("dumpsys","activity","activities") for c in calls),4)
+
+    def test_real_system_server_change_and_anr_denied(self):
+        self.run_ui([self.drawn],server_change=True,expect_error="system server or current user changed")
+        self.run_ui(["mCurrentFocus=Window{aa u0 Application Not Responding: com.android.systemui}\n"],
+                    expect_error="ANR owns")
+
+
 if __name__ == "__main__":
     unittest.main()

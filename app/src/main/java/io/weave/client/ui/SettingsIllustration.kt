@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.unit.dp
@@ -64,6 +65,7 @@ internal fun ShortcutEngraving(kind: SettingsIllustration, preferences: NetworkP
             center = Offset(size.width * 0.55f, size.height * 0.53f), radius = size.minDimension * 0.49f,
         )
         val radius = size.minDimension * 0.365f
+        val knots = if (kind == SettingsIllustration.MEASURE) speedKnots(1.0, .45).apply { taper(count, 15f, 5f) } else null
         val hairline = Stroke(0.8.dp.toPx(), cap = StrokeCap.Round)
         onDrawBehind {
             drawCircle(glow)
@@ -137,7 +139,10 @@ internal fun ShortcutEngraving(kind: SettingsIllustration, preferences: NetworkP
                         drawCircle(tint, 1.7.dp.toPx(), center + Offset(at, y))
                     }
                 }
-                SettingsIllustration.MEASURE -> measureDial(ink, radius)
+                SettingsIllustration.MEASURE -> {
+                    val side = size.width / 2 - radius * 1.2f
+                    inset(side, size.height / 2 - radius * 0.65f, side, 0f) { knots?.let { inkLine(it, ink) } }
+                }
                 SettingsIllustration.RECORDS -> {
                     // Lines written one under another, the newest still open.
                     for (i in -3..3) {
@@ -187,17 +192,4 @@ private fun DrawScope.strategyPaths(ink: Color, accent: Color, radius: Float, st
             style = Stroke(if (active) 1.55.dp.toPx() else 0.85.dp.toPx(), cap = StrokeCap.Round))
         drawCircle(tint, if (active) 2.2.dp.toPx() else 1.dp.toPx(), center + Offset(radius, -y))
     }
-}
-
-internal fun DrawScope.measureDial(ink: Color, radius: Float) {
-    val pivot = center + Offset(0f, radius * 0.38f)
-    for (i in 0..18) {
-        rotate(-108f + i * 12f, pivot) {
-            val major = i % 6 == 0
-            drawLine(ink.copy(alpha = if (major) 0.95f else 0.5f), pivot - Offset(0f, radius * 1.1f),
-                pivot - Offset(0f, radius * if (major) 0.84f else 0.95f), 1.dp.toPx(), StrokeCap.Round)
-        }
-    }
-    rotate(38f, pivot) { drawLine(ink, pivot, pivot - Offset(0f, radius * 0.74f), 1.4.dp.toPx(), StrokeCap.Round) }
-    drawCircle(ink, 2.2.dp.toPx(), pivot)
 }

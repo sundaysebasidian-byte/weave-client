@@ -39,6 +39,8 @@ jobs:
           python3 tools/test-android-failure.py
           python3 tools/test-android-test-code.py
           python3 tools/test-android-storage-roster.py
+          python3 tools/test-pr292-x86-kvm-single-acl.py
+          python3 tools/test-android-x86-artifacts.py
           python3 tools/check-android-compose-locales.py --release
           if [[ "$GITHUB_EVENT_NAME" == pull_request && "$GITHUB_HEAD_REF" == ux/android-daily-2026-12-27-b197 ]]; then
             python3 tools/b197-standard-host/report.py prepare --root . --out "$RUNNER_TEMP/b197-standard-host"
@@ -199,6 +201,17 @@ jobs:
             app/build/outputs/weave-early-debug-build.txt
           if-no-files-found: error
           retention-days: 1
+      - name: Capture ordinary x86_64 pair before namespace overwrite
+        if: ${{ github.event_name == 'pull_request' && github.repository == 'sundaysebasidian-byte/weave-client' && github.repository_id == '1335945585' && github.repository_owner_id == '292981763' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'ux/android-daily-') }}
+        run: python3 tools/verify-android-x86-artifacts.py capture --phase ordinary --output "$RUNNER_TEMP/weave-x86-early"
+      - name: Preserve early x86_64 ordinary acceptance APKs
+        if: ${{ github.event_name == 'pull_request' && github.repository == 'sundaysebasidian-byte/weave-client' && github.repository_id == '1335945585' && github.repository_owner_id == '292981763' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'ux/android-daily-') }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Weave-Android-X86_64-debug-acceptance
+          path: ${{ runner.temp }}/weave-x86-early/
+          if-no-files-found: error
+          retention-days: 1
       # The picker build reuses the debug output paths. Keep the previously uploaded
       # ordinary pair in a private runner-temp snapshot before building the picker.
       - name: Snapshot exact ordinary ARM64 pair before picker
@@ -242,6 +255,17 @@ jobs:
             app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
           if-no-files-found: error
           retention-days: 1
+      - name: Capture exact namespace-isolated x86_64 picker pair
+        if: ${{ github.event_name == 'pull_request' && github.repository == 'sundaysebasidian-byte/weave-client' && github.repository_id == '1335945585' && github.repository_owner_id == '292981763' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'ux/android-daily-') }}
+        run: python3 tools/verify-android-x86-artifacts.py capture --phase picker --output "$RUNNER_TEMP/weave-x86-picker"
+      - name: Preserve namespace-isolated x86_64 backup picker
+        if: ${{ github.event_name == 'pull_request' && github.repository == 'sundaysebasidian-byte/weave-client' && github.repository_id == '1335945585' && github.repository_owner_id == '292981763' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'ux/android-daily-') }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Weave-Android-X86_64-backup-picker
+          path: ${{ runner.temp }}/weave-x86-picker/
+          if-no-files-found: error
+          retention-days: 1
       - name: Restore and verify exact ordinary ARM64 pair
         if: ${{ github.event_name == 'pull_request' && startsWith(github.head_ref, 'ux/android-daily-') }}
         shell: bash
@@ -260,6 +284,11 @@ jobs:
           aapt="$ANDROID_HOME/build-tools/36.0.0/aapt2"
           [[ $("$aapt" dump packagename app/build/outputs/apk/debug/app-arm64-v8a-debug.apk) == io.weave.client.next ]]
           [[ $("$aapt" dump packagename app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk) == io.weave.client.next.test ]]
+      - name: Restore exact x86_64 ordinary APK from its pre-picker receipt
+        if: ${{ github.event_name == 'pull_request' && github.repository == 'sundaysebasidian-byte/weave-client' && github.repository_id == '1335945585' && github.repository_owner_id == '292981763' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'ux/android-daily-') }}
+        run: |
+          python3 tools/verify-android-x86-artifacts.py restore \
+            --early "$RUNNER_TEMP/weave-x86-early" --picker "$RUNNER_TEMP/weave-x86-picker"
       - name: Release build (ABI splits)
         run: ./gradlew assembleRelease --no-daemon --no-configuration-cache
       - name: Ensure no universal APK is published
@@ -308,6 +337,126 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+
+      - name: Record x86_64 unsigned release and exact early/final equivalence
+        if: ${{ github.event_name == 'pull_request' && github.repository == 'sundaysebasidian-byte/weave-client' && github.repository_id == '1335945585' && github.repository_owner_id == '292981763' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'ux/android-daily-') }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/verify-android-x86-artifacts.py capture --phase release --output "$RUNNER_TEMP/weave-x86-final" --early "$RUNNER_TEMP/weave-x86-early" --picker "$RUNNER_TEMP/weave-x86-picker"
+          python3 tools/verify-android-x86-artifacts.py verify \
+            --early "$RUNNER_TEMP/weave-x86-early" --picker "$RUNNER_TEMP/weave-x86-picker" \
+            --final "$RUNNER_TEMP/weave-x86-final"
+      - name: Preserve exact unsigned x86_64 acceptance APK and same-build material
+        if: ${{ github.event_name == 'pull_request' && github.repository == 'sundaysebasidian-byte/weave-client' && github.repository_id == '1335945585' && github.repository_owner_id == '292981763' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'ux/android-daily-') }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Weave-Android-X86_64-acceptance
+          path: ${{ runner.temp }}/weave-x86-final/
+          if-no-files-found: error
+          retention-days: 1
+
+  native-x86_64-acceptance:
+    # PR292 uses a free GitHub-hosted Intel macOS/HVF guest, without changing any KVM or host permission.
+    # Other owner daily jobs retain the existing nonroot capability-only Linux path. No signing.
+    if: ${{ github.event_name == 'pull_request' && github.repository == 'sundaysebasidian-byte/weave-client' && github.repository_id == '1335945585' && github.repository_owner_id == '292981763' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'ux/android-daily-') }}
+    needs: [linux-verification, linux-build]
+    runs-on: ${{ github.event.pull_request.number == 292 && github.head_ref == 'ux/android-daily-0.8.37-b205-1229' && 'macos-15-intel' || 'ubuntu-24.04' }}
+    permissions:
+      contents: read
+    timeout-minutes: ${{ github.event.pull_request.number == 292 && github.head_ref == 'ux/android-daily-0.8.37-b205-1229' && 100 || 60 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Prepare private x86 diagnostic directory before any SDK setup
+        shell: bash
+        run: |
+          set -euo pipefail
+          test ! -e "$RUNNER_TEMP/weave-x86-results" && test ! -L "$RUNNER_TEMP/weave-x86-results"
+          mkdir -m 700 "$RUNNER_TEMP/weave-x86-results"
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          packages: platform-tools
+          cmdline-tools-version: '15859902'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: Weave-Android-X86_64-debug-acceptance
+          path: ${{ runner.temp }}/weave-x86-early
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: Weave-Android-X86_64-backup-picker
+          path: ${{ runner.temp }}/weave-x86-picker
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: Weave-Android-X86_64-acceptance
+          path: ${{ runner.temp }}/weave-x86-final
+      - name: Test owned hosted Intel HVF lifecycle helpers
+        if: runner.os == 'macOS'
+        run: python3 tools/test-hosted-intel-hvf.py
+      - name: Install official exact Android 17 x86_64 image and SDK tools
+        shell: bash
+        timeout-minutes: 18
+        run: |
+          set -euo pipefail
+          sdkmanager "build-tools;36.0.0" "emulator" "system-images;android-37.0;google_apis;x86_64" \
+            2>&1 | tee "$RUNNER_TEMP/weave-x86-results/sdk-install.txt"
+      - name: Establish fresh nonroot x86 KVM preflight (no permission changes)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -d "$RUNNER_TEMP/weave-x86-results" && test ! -L "$RUNNER_TEMP/weave-x86-results"
+          {
+            uname -m
+            id -u
+            ls -l /dev/kvm
+            [[ "$(uname -m)" == x86_64 && "$(id -u)" -ne 0 && -c /dev/kvm && -r /dev/kvm && -w /dev/kvm ]]
+            python3 - <<'PY_KVM'
+          import os, stat, fcntl
+          path = '/dev/kvm'
+          before = os.lstat(path)
+          if os.getuid() == 0 or not stat.S_ISCHR(before.st_mode) or not os.access(path, os.R_OK | os.W_OK):
+              raise SystemExit('Non-root KVM read/write access required; capability check made no permission change')
+          kvm = os.open(path, os.O_RDWR | os.O_CLOEXEC | os.O_NOFOLLOW)
+          try:
+              after = os.fstat(kvm)
+              if (before.st_dev, before.st_ino, before.st_rdev) != (after.st_dev, after.st_ino, after.st_rdev) or not stat.S_ISCHR(after.st_mode):
+                  raise SystemExit('KVM identity drift')
+              if fcntl.ioctl(kvm, 0xAE00) != 12:
+                  raise SystemExit('KVM API version 12 required')
+              vm = fcntl.ioctl(kvm, 0xAE01, 0)
+              try:
+                  if type(vm) is not int or vm < 0:
+                      raise SystemExit('KVM_CREATE_VM failed')
+                  print('Non-root KVM API12 and disposable VM creation verified; capability check made no access changes')
+              finally:
+                  if type(vm) is int and vm >= 0:
+                      os.close(vm)
+          finally:
+              os.close(kvm)
+          PY_KVM
+          } 2>&1 | tee "$RUNNER_TEMP/weave-x86-results/kvm-preflight.txt"
+      - name: Same-run x86_64 native regression with exact ordinary and picker artifacts (Linux existing capability)
+        if: runner.os == 'Linux'
+        timeout-minutes: 38
+        run: bash tools/run-android-x86-acceptance.sh
+      - name: Same-run x86_64 native regression with exact ordinary and picker artifacts (Intel HVF)
+        if: runner.os == 'macOS'
+        timeout-minutes: 75
+        run: bash tools/run-android-x86-hvf-acceptance.sh
+      - name: Preserve actual x86_64 device and environment evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Weave-Android-X86_64-native-results
+          path: ${{ runner.temp }}/weave-x86-results/
+          if-no-files-found: warn
+          retention-days: 3
 
   storage-on-disposable-emulator:
     # The daily branch uses a fresh Google APIs guest after default API 35 and 36
@@ -726,7 +875,7 @@ jobs:
           fi
           bash tools/test-android-storage.sh emulator-5580
           # Includes saved reload, restore, and focused subscription read regressions.
-          expected_storage_tests=177
+          expected_storage_tests=180
           if ! grep -Fx "OK ($expected_storage_tests tests)" "$WEAVE_TEST_RESULTS/instrumentation.txt"; then
             printf 'Expected %s passing storage tests; instrumentation summary:\n' "$expected_storage_tests" >&2
             grep -E '^OK \(|^Tests run:' "$WEAVE_TEST_RESULTS/instrumentation.txt" >&2 || true
@@ -775,7 +924,7 @@ jobs:
   test-and-build:
     name: test-and-build
     if: always()
-    needs: [linux-verification, linux-build, storage-on-disposable-emulator]
+    needs: [linux-verification, linux-build, storage-on-disposable-emulator, native-x86_64-acceptance]
     runs-on: ubuntu-latest
     permissions: {}
     timeout-minutes: 2
@@ -786,6 +935,14 @@ jobs:
           VERIFY_RESULT: ${{ needs.linux-verification.result }}
           LINUX_RESULT: ${{ needs.linux-build.result }}
           STORAGE_RESULT: ${{ needs.storage-on-disposable-emulator.result }}
+          X86_RESULT: ${{ needs.native-x86_64-acceptance.result }}
+          X86_REQUIRED: ${{ github.event_name == 'pull_request' && github.repository == 'sundaysebasidian-byte/weave-client' && github.repository_id == '1335945585' && github.repository_owner_id == '292981763' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'ux/android-daily-') }}
         run: |
           printf 'Linux verification: %s\nLinux build: %s\nDevice storage: %s\n' "$VERIFY_RESULT" "$LINUX_RESULT" "$STORAGE_RESULT"
           test "$VERIFY_RESULT" = success && test "$LINUX_RESULT" = success && test "$STORAGE_RESULT" = success
+          printf 'Independent x86_64 native gate (required=%s): %s\n' "$X86_REQUIRED" "$X86_RESULT"
+          if [[ "$X86_REQUIRED" == true ]]; then
+            test "$X86_RESULT" = success
+          else
+            test "$X86_REQUIRED" = false && test "$X86_RESULT" = skipped
+          fi

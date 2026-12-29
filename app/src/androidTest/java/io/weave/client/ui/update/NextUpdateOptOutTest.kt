@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.pm.PackageInstaller
 import android.net.Uri
 import androidx.test.platform.app.InstrumentationRegistry
+import io.weave.client.BuildConfig
+import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 import java.util.UUID
@@ -49,7 +51,7 @@ class NextUpdateOptOutTest {
             assertEquals(0L, prefs.getLong("attempt", -1L))
             val started = CompletableDeferred<Unit>()
             val cancelled = CompletableDeferred<Unit>()
-            val first = NextUpdateController(context, scope, { 112 }, preferenceStore = { prefs }) { _, _ ->
+            val first = NextUpdateController(context, scope, { InstalledNextPackage(112, NextRelease.ARM64) }, preferenceStore = { prefs }) { _, _, _ ->
                 started.complete(Unit)
                 try { awaitCancellation() } finally { cancelled.complete(Unit) }
             }
@@ -74,7 +76,7 @@ class NextUpdateOptOutTest {
             // A fresh controller must see the saved opt-out. Remove the cooldown so it cannot mask a bug.
             assertTrue(prefs.edit().remove("attempt").commit())
             val calls = AtomicInteger()
-            val second = NextUpdateController(context, scope, { 112 }, preferenceStore = { prefs }) { _, _ ->
+            val second = NextUpdateController(context, scope, { InstalledNextPackage(112, NextRelease.ARM64) }, preferenceStore = { prefs }) { _, _, _ ->
                 calls.incrementAndGet()
                 true to null
             }
@@ -114,11 +116,11 @@ class NextUpdateOptOutTest {
             "sha256:" + "0".repeat(64), 1L, "https://github.com/${NextRelease.REPO}/releases/download/$tag/$name"))
         var installs = 0
         var saves = 0
-        val controller = NextUpdateController(context, scope, { 113 }, preferenceStore = { prefs },
+        val controller = NextUpdateController(context, scope, { InstalledNextPackage(113, NextRelease.ARM64) }, preferenceStore = { prefs },
             downloadApk = { _, _, _ -> apk },
             installApk = { _, _, _ -> ++installs; 43 },
             saveApk = { _, _, _, _ -> ++saves; throw IOException("fixture write failure") },
-        ) { _, _ -> true to release }
+        ) { _, _, _ -> true to release }
         try {
             phase("fetch and stage fixture") {
                 withContext(Dispatchers.Main) {
@@ -172,14 +174,14 @@ class NextUpdateOptOutTest {
         var downloads = 0
         var installs = 0
         val downloading = CompletableDeferred<Unit>()
-        val controller = NextUpdateController(context, scope, { 122 }, preferenceStore = { prefs },
+        val controller = NextUpdateController(context, scope, { InstalledNextPackage(122, NextRelease.ARM64) }, preferenceStore = { prefs },
             downloadApk = { _, _, _ ->
                 if (++downloads == 1) throw IOException("verification failed")
                 downloading.await()
                 apk
             },
             installApk = { _, _, _ -> 50 + ++installs },
-        ) { _, _ -> true to release }
+        ) { _, _, _ -> true to release }
         try {
             phase("only the explicit verified action reaches the installer") {
                 withContext(Dispatchers.Main) {
@@ -248,11 +250,11 @@ class NextUpdateOptOutTest {
         val releases = List(4) { File.createTempFile("fixture-update-", ".apk", context.cacheDir) }
         val release = fixtureNextRelease()
         var downloads = 0
-        val controller = NextUpdateController(context, scope, { 122 }, preferenceStore = { prefs },
+        val controller = NextUpdateController(context, scope, { InstalledNextPackage(122, NextRelease.ARM64) }, preferenceStore = { prefs },
             downloadApk = { _, _, _ -> releases[downloads++] },
             installApk = { _, _, apk -> if (!apk.isFile) throw IOException("cache eviction") else 77 },
             saveApk = { _, _, apk, _ -> if (!apk.isFile) throw IOException("cache eviction") },
-        ) { _, _ -> true to release }
+        ) { _, _, _ -> true to release }
         try {
             phase("recover from eviction before a repeated tap and during both handoffs") {
                 withContext(Dispatchers.Main) {
@@ -310,9 +312,9 @@ class NextUpdateOptOutTest {
         val replaced = requireNotNull(NextRelease.parse(release.tag, false, false, "0.4.0",
             release.name, "sha256:" + "1".repeat(64), release.size, release.url))
         var checks = 0
-        val controller = NextUpdateController(context, scope, { 122 }, preferenceStore = { prefs },
+        val controller = NextUpdateController(context, scope, { InstalledNextPackage(122, NextRelease.ARM64) }, preferenceStore = { prefs },
             downloadApk = { _, _, _ -> apk },
-        ) { _, _ ->
+        ) { _, _, _ ->
             when (++checks) {
                 1 -> true to release
                 2 -> throw IOException("fixture network outage")
@@ -369,7 +371,7 @@ class NextUpdateOptOutTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         val release = fixtureNextRelease()
         val calls = AtomicInteger()
-        val controller = NextUpdateController(context, scope, { 122 }, preferenceStore = { prefs }) { _, _ ->
+        val controller = NextUpdateController(context, scope, { InstalledNextPackage(122, NextRelease.ARM64) }, preferenceStore = { prefs }) { _, _, _ ->
             true to release.takeIf { calls.incrementAndGet() == 1 }
         }
         try {
@@ -387,6 +389,73 @@ class NextUpdateOptOutTest {
             }
         } finally {
             withContext(Dispatchers.Main) { controller.close() }
+            scope.cancel()
+            context.deleteSharedPreferences(prefsName)
+        }
+    }
+
+    @Test fun installedAbiRejectsForeignFeedAndRestoredReleaseWithoutLosingCurrentSelection() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val prefsName = "next_update_abi_test_" + UUID.randomUUID()
+        val prefs = context.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val version = BuildConfig.VERSION_NAME
+        val build = BuildConfig.VERSION_CODE
+        val tag = "weave-next-v$version"
+        fun release(abi: String): NextRelease {
+            val name = "Weave-Next-$version-build" + (build + 1) + "-$abi.apk"
+            return requireNotNull(NextRelease.parse(tag, false, version.contains("-rc"), version, name,
+                "sha256:" + "a".repeat(64), 1L,
+                "https://github.com/" + NextRelease.REPO + "/releases/download/$tag/$name", abi))
+        }
+        val arm = release(NextRelease.ARM64)
+        val x86 = release(NextRelease.X86_64)
+        val legacyArm = JSONObject().put("tag", arm.tag).put("name", arm.name)
+            .put("digest", "sha256:" + arm.digest).put("size", arm.size).put("url", arm.url)
+        val calls = AtomicInteger()
+        val controllers = mutableListOf<NextUpdateController>()
+        fun controller(abi: String, fetch: suspend (String, Int, String) -> Pair<Boolean, NextRelease?>) =
+            NextUpdateController(context, scope, { InstalledNextPackage(build, abi) },
+                preferenceStore = { prefs }, fetchLatest = fetch).also { controllers.add(it) }
+        suspend fun settle(c: NextUpdateController) {
+            while (c.busy) delay(10)
+        }
+        try {
+            assertTrue(prefs.edit().putBoolean("automatic", false).putString("release", legacyArm.toString()).commit())
+            phase("legacy ARM64 record remains readable only by the same ABI") {
+                withContext(Dispatchers.Main) {
+                    val legacy = controller(NextRelease.ARM64) { _, _, _ -> error("opted out") }
+                    legacy.foreground(); settle(legacy)
+                    assertEquals(arm.name, legacy.release?.name)
+                    legacy.close()
+                    val c = controller(NextRelease.X86_64) { _, localBuild, abi ->
+                        assertEquals(build, localBuild)
+                        assertEquals(NextRelease.X86_64, abi)
+                        true to if (calls.incrementAndGet() == 1) arm else x86
+                    }
+                    c.foreground(); settle(c)
+                    assertTrue(c.eligible)
+                    assertNull(c.release)
+                    c.manual(); settle(c)
+                    assertEquals("INVALID_FEED", c.status)
+                    assertNull(c.release)
+                    assertNull(c.notice)
+                    c.manual(); settle(c)
+                    assertEquals(x86.name, c.release?.name)
+                    assertEquals(NextRelease.X86_64, JSONObject(prefs.getString("release", null)!!).getString("abi"))
+                    c.close()
+                    val reopened = controller(NextRelease.X86_64) { _, _, _ -> error("opted out") }
+                    reopened.foreground(); settle(reopened)
+                    assertEquals(x86.name, reopened.release?.name)
+                    reopened.close()
+                    val wrong = controller(NextRelease.ARM64) { _, _, _ -> error("opted out") }
+                    wrong.foreground(); settle(wrong)
+                    assertNull(wrong.release)
+                    assertEquals(2, calls.get())
+                }
+            }
+        } finally {
+            withContext(Dispatchers.Main) { controllers.forEach(NextUpdateController::close) }
             scope.cancel()
             context.deleteSharedPreferences(prefsName)
         }

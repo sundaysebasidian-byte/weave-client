@@ -100,7 +100,14 @@ def size(b):
 
 
 def installers(r):
-    return [a for a in r['assets'] if a['name'].lower().endswith(('.apk', 'setup.exe'))]
+    assets = [a for a in r['assets'] if a['name'].lower().endswith(('.apk', 'setup.exe'))]
+    if platform_of(r['tag_name']) == 'android':
+        def rank(a):
+            name = a['name'].lower()
+            return (0 if name.endswith('-arm64-v8a.apk') else
+                    1 if name.endswith('-x86_64.apk') else 2, name)
+        return sorted(assets, key=rank)
+    return assets
 
 
 def arch(name):
@@ -213,7 +220,22 @@ def bilingual_body(template):
 
 # ---------- 下载页：每个平台的最新正式版，按钮直接下载 ----------
 def download_card(plat, r, i):
-    a = installers(r)[0]
+    assets = installers(r)
+    secondary = ''
+    if plat == 'android':
+        primary = [a for a in assets if a['name'].lower().endswith('-arm64-v8a.apk')]
+        x86 = [a for a in assets if a['name'].lower().endswith('-x86_64.apk')]
+        if len(primary) != 1 or len(x86) > 1:
+            raise ValueError('Android download must have a unique ARM64 primary and at most one x86_64 APK')
+        a = primary[0]
+        if x86:
+            other = x86[0]
+            secondary = (f'<a class="pill get-btn secondary-abi" href="{esc(other["browser_download_url"])}" download>'
+                         f'{icon("i-dl", "ic ic-dl")}{icon("i-ok", "ic ic-ok")}'
+                         f'<span class="when-idle">x86_64 ({size(other["size"])})</span>'
+                         f'<span class="when-done">{bi("已开始下载", "Download started")}</span></a>')
+    else:
+        a = assets[0]
     specs = ''.join(f'<li>{x}</li>' for x in (arch(a['name']), PLATFORMS[plat]['min_os'], size(a['size'])) if x)
     text = bi('下载安装包', 'Download installer') if a['name'].lower().endswith('.exe') else bi('下载 APK', 'Download APK')
     return (f'<article class="get" id="get-{plat}" style="--i:{i}">'
@@ -222,7 +244,7 @@ def download_card(plat, r, i):
             f'<ul class="specs" role="list">{specs}</ul>'
             f'<a class="pill primary get-btn" href="{esc(a["browser_download_url"])}" download>'
             f'{icon("i-dl", "ic ic-dl")}{icon("i-ok", "ic ic-ok")}'
-            f'<span class="when-idle">{text}</span><span class="when-done">{bi("已开始下载", "Download started")}</span></a></article>')
+            f'<span class="when-idle">{text}</span><span class="when-done">{bi("已开始下载", "Download started")}</span></a>{secondary}</article>')
 
 
 def download_main(latest):

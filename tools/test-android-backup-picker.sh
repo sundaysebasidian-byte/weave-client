@@ -15,10 +15,20 @@ abi=$("${target[@]}" shell getprop ro.product.cpu.abi | tr -d '\r')
 case "$abi" in arm64-v8a|x86_64) ;; *) echo 'Unsupported acceptance emulator ABI' >&2; exit 1 ;; esac
 
 # Same build type, but the acceptance namespace is intentionally different.
-(cd "$root" && ./gradlew --no-daemon --no-configuration-cache -PweaveDeviceTest=true \
-  :app:assembleDebug :app:assembleDebugAndroidTest)
-product_apk="$root/app/build/outputs/apk/debug/app-$abi-debug.apk"
-test_apk="$root/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk"
+if [[ -n ${WEAVE_PREBUILT_X86_PICKER_DIR:-} ]]; then
+  # Only the same-run owner x86 hosted gate may use its separately preserved picker pair.
+  [[ "$abi" == x86_64 && ${GITHUB_ACTIONS:-} == true ]]
+  results=${WEAVE_TEST_RESULTS:?Prebuilt picker requires owned evidence directory}
+  python3 "$root/tools/verify-android-x86-artifacts.py" verify-picker \
+    --picker "$WEAVE_PREBUILT_X86_PICKER_DIR" > "$results/prebuilt-picker-receipt.json"
+  product_apk="$WEAVE_PREBUILT_X86_PICKER_DIR/app-x86_64-debug.apk"
+  test_apk="$WEAVE_PREBUILT_X86_PICKER_DIR/app-debug-androidTest.apk"
+else
+  (cd "$root" && ./gradlew --no-daemon --no-configuration-cache -PweaveDeviceTest=true \
+    :app:assembleDebug :app:assembleDebugAndroidTest)
+  product_apk="$root/app/build/outputs/apk/debug/app-$abi-debug.apk"
+  test_apk="$root/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk"
+fi
 aapt2="$ANDROID_HOME/build-tools/36.0.0/aapt2"
 product_id=io.weave.client.next.acceptance
 test_id="$product_id.test"

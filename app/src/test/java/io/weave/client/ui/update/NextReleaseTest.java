@@ -21,6 +21,21 @@ public class NextReleaseTest {
         assertTrue(r.upgrades(LOCAL,110)); assertFalse(r.upgrades(r.version,111));
         assertFalse(r.upgrades(r.version,112)); assertFalse(r.upgrades("0.4.0-rc6",100));
     }
+    @Test public void onlyExplicitInstalledAbiSelectsItsOwnReleaseAsset() {
+        String x86 = APK.replace("arm64-v8a","x86_64");
+        String x86Url = URL.replace(APK,x86);
+        NextRelease r = NextRelease.parse(TAG, false, true, LOCAL, x86, DIGEST, 20_064_628, x86Url, NextRelease.X86_64);
+        assertNotNull(r);
+        assertEquals(NextRelease.X86_64, r.abi);
+        assertTrue(r.upgrades(LOCAL,110));
+        assertNull(NextRelease.parse(TAG, false, true, LOCAL, x86,DIGEST,20_064_628,x86Url,NextRelease.ARM64));
+        assertNull(NextRelease.parse(TAG, false, true, LOCAL, APK,DIGEST,20_064_628,URL,NextRelease.X86_64));
+        assertNull(NextRelease.parse(TAG, false, true, LOCAL, x86,DIGEST,20_064_628,URL,NextRelease.X86_64));
+        for (String invalid : new String[]{"x86","armeabi-v7a","universal","X86_64","",null})
+            assertNull(NextRelease.parse(TAG, false, true, LOCAL, x86,DIGEST,20_064_628,x86Url,invalid));
+        assertEquals(NextRelease.ARM64,parse(TAG,APK,URL,DIGEST,20_064_628).abi);
+    }
+
     @Test public void publicStableNamingCanUpgradeExistingRc15() {
         String tag = "weave-next-v0.4.0";
         String asset = "Weave-Next-0.4.0-build122-arm64-v8a.apk";

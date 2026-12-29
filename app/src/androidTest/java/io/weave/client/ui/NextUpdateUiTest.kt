@@ -45,6 +45,8 @@ import io.weave.client.BuildConfig
 import io.weave.client.R
 import io.weave.client.domain.WeaveLanguage
 import io.weave.client.ui.theme.WeaveTheme
+import io.weave.client.ui.update.InstalledNextPackage
+import io.weave.client.ui.update.NextRelease
 import io.weave.client.ui.update.NextUpdateController
 import io.weave.client.ui.update.fixtureNextRelease
 import java.io.File
@@ -84,10 +86,10 @@ class NextUpdateUiTest {
             compose.setContent {
                 val scope = rememberCoroutineScope()
                 val controller = remember {
-                    NextUpdateController(context, scope, { 122 }, preferenceStore = { prefs },
+                    NextUpdateController(context, scope, { InstalledNextPackage(122, NextRelease.ARM64) }, preferenceStore = { prefs },
                         downloadApk = { _, _, _ -> downloads.incrementAndGet(); apk },
                         installApk = { _, _, _ -> sessions.incrementAndGet(); 43 },
-                    ) { _, _ -> true to release }
+                    ) { _, _, _ -> true to release }
                 }
                 val snackbar = remember { SnackbarHostState() }
                 androidx.compose.runtime.LaunchedEffect(controller) { controller.foreground() }
@@ -135,10 +137,10 @@ class NextUpdateUiTest {
             compose.setContent {
                 val scope = rememberCoroutineScope()
                 val controller = remember {
-                    NextUpdateController(context, scope, { 122 }, preferenceStore = { prefs },
+                    NextUpdateController(context, scope, { InstalledNextPackage(122, NextRelease.ARM64) }, preferenceStore = { prefs },
                         downloadApk = { _, _, _ -> apk },
                         saveApk = { _, _, _, _ -> error("Cancelled picker must not write an APK") },
-                    ) { _, _ ->
+                    ) { _, _, _ ->
                         when (checks.incrementAndGet()) {
                             1 -> true to release
                             2 -> try {
@@ -206,7 +208,7 @@ class NextUpdateUiTest {
             compose.setContent {
                 val scope = rememberCoroutineScope()
                 val controller = remember {
-                    NextUpdateController(context, scope, { 122 }, preferenceStore = { prefs },
+                    NextUpdateController(context, scope, { InstalledNextPackage(122, NextRelease.ARM64) }, preferenceStore = { prefs },
                         downloadApk = { _, _, reportProgress ->
                             if (downloads.incrementAndGet() == 1) {
                                 reportProgress(40)
@@ -220,7 +222,7 @@ class NextUpdateUiTest {
                         },
                         installApk = { _, _, _ -> error("Cancelled download must not install an APK") },
                         saveApk = { _, _, _, _ -> error("Cancelled picker must not save an APK") },
-                    ) { _, _ -> true to fixtureNextRelease() }
+                    ) { _, _, _ -> true to fixtureNextRelease() }
                 }
                 val snackbar = remember { SnackbarHostState() }
                 androidx.compose.runtime.LaunchedEffect(controller) { controller.foreground() }
@@ -299,10 +301,10 @@ class NextUpdateUiTest {
             compose.setContent {
                 val scope = rememberCoroutineScope()
                 val controller = remember {
-                    NextUpdateController(context, scope, { 122 }, preferenceStore = { prefs },
+                    NextUpdateController(context, scope, { InstalledNextPackage(122, NextRelease.ARM64) }, preferenceStore = { prefs },
                         downloadApk = { _, _, _ -> throw IOException("Invalid fixture") },
                         installApk = { _, _, _ -> error("Unverified package") },
-                    ) { _, _ ->
+                    ) { _, _, _ ->
                         when (checks.incrementAndGet()) {
                             1 -> throw IOException("Offline fixture")
                             2 -> true to release

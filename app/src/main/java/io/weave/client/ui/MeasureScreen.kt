@@ -18,6 +18,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -26,8 +27,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -256,7 +261,19 @@ internal fun MeasureToolScreen(
 @Composable
 internal fun MeasureField(
     value: String, onChange: (String) -> Unit, label: String, valid: Boolean, enabled: Boolean, tag: String, onGo: () -> Unit,
+    /** The only thing left to fill in, so typing can start at once. */
+    focusWhenEmpty: Boolean = false,
 ) {
+    val requester = remember { FocusRequester() }
+    val tv = isTelevision()
+    val window = LocalWindowInfo.current
+    if (focusWhenEmpty) LaunchedEffect(Unit) {
+        if (enabled && !tv && value.isEmpty()) {
+            // The sheet is its own window; the system ignores a keyboard request made before it has focus.
+            snapshotFlow { window.isWindowFocused }.first { it }
+            requester.requestFocus()
+        }
+    }
     PrivateInput {
         OutlinedTextField(
             value = value, onValueChange = { onChange(it.take(1024)) }, label = { Text(label, translate = false) },
@@ -264,7 +281,7 @@ internal fun MeasureField(
             textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
             keyboardActions = KeyboardActions(onGo = { onGo() }),
-            modifier = Modifier.fillMaxWidth().testTag(tag),
+            modifier = Modifier.fillMaxWidth().focusRequester(requester).testTag(tag),
         )
     }
 }

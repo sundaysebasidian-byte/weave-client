@@ -26,6 +26,13 @@ class NextReleaseFeedTest {
     @Test fun matchesOnlyTheUploadedNextArm64Apk() {
         val r = NextReleaseFeed.read(page(asset("other.exe"), asset(state = "new"), asset()), tag, version)
         assertEquals(111,r?.build)
+        val x86 = apk.replace("arm64-v8a", "x86_64")
+        val dual = page(asset(x86), asset())
+        assertEquals(NextRelease.ARM64, NextReleaseFeed.read(dual, tag, version)?.abi)
+        assertEquals(x86, NextReleaseFeed.read(dual, tag, version, NextRelease.X86_64)?.name)
+        assertEquals(NextRelease.X86_64, NextReleaseFeed.read(page(asset(), asset(x86)), tag, version, NextRelease.X86_64)?.abi)
+        assertNull(NextReleaseFeed.read(page(asset()), tag, version, NextRelease.X86_64))
+        assertNull(NextReleaseFeed.read(page(asset(x86)), tag, version, NextRelease.ARM64))
         assertNull(NextReleaseFeed.read(page(asset()),"weave-next-v0.4.0",version))
         assertNull(NextReleaseFeed.read(page(asset()).put("draft",true),tag,version))
         assertNull(NextReleaseFeed.read(page(asset()),tag,"0.4.0"))
@@ -48,6 +55,11 @@ class NextReleaseFeedTest {
         assertEquals(true to null, current)
         val obsolete = NextReleaseFeed.findLatest("0.4.0-rc6", 112) { releases }
         assertEquals(false to null, obsolete)
+
+        val x86 = apk.replace("arm64-v8a", "x86_64")
+        val x86Releases = JSONArray().put(stable("0.5.0", 120)).put(page(asset(x86), asset()))
+        assertEquals(x86, NextReleaseFeed.findLatest("0.4.0-rc5", 110, NextRelease.X86_64) { x86Releases }.second?.name)
+        assertEquals(false to null, NextReleaseFeed.findLatest("0.4.0-rc5", 110, NextRelease.X86_64) { releases })
     }
 
     @Test fun findsHighestSemverAcrossPagesWithIncompleteOrUnrelatedReleases() = runBlocking {
@@ -90,6 +102,10 @@ class NextReleaseFeedTest {
 
     @Test fun conflictingSignedLookingAssetsAreNotAnUpdate() {
         assertThrows(FeedFailure::class.java) { NextReleaseFeed.read(page(asset(),asset()),tag,version) }
+        val x86 = apk.replace("arm64-v8a", "x86_64")
+        assertThrows(FeedFailure::class.java) { NextReleaseFeed.read(page(asset(x86), asset(x86), asset()), tag, version, NextRelease.X86_64) }
+        assertEquals(apk, NextReleaseFeed.read(page(asset(x86), asset(x86), asset()), tag, version, NextRelease.ARM64)?.name)
+        assertEquals(x86, NextReleaseFeed.read(page(asset(), asset(), asset(x86)), tag, version, NextRelease.X86_64)?.name)
     }
 
     private fun stable(version: String, build: Int) = release(version, build, prerelease = false)
