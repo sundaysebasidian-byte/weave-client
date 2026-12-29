@@ -55,22 +55,42 @@ internal sealed class CoreReadinessProbe : IAsyncDisposable
     internal static async Task<bool> IsMixedProxyListeningAsync(int port, CancellationToken token) =>
         await ObserveLocalHandshakeAsync(port, token).ConfigureAwait(false) == LocalProxyHandshake.Answered;
 
+    // Deterministic test clock for the identical bounded anonymous greeting.
+    // The ordinary runtime overload above keeps its real one-second deadline.
+    internal static async Task<bool> IsMixedProxyListeningAsync(int port, CancellationToken token, TimeProvider timeProvider) =>
+        await ObserveLocalHandshakeAsync(port, token, timeProvider).ConfigureAwait(false) == LocalProxyHandshake.Answered;
+
     // Distinguish the observed local phases without guessing which process answered,
     // what happened beyond the listener, or whether either public IP family works.
     internal static async Task<LocalProxyHandshake> ObserveLocalHandshakeAsync(int port, CancellationToken token)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(TimeSpan.FromSeconds(1));
+        return await ObserveLocalHandshakeCoreAsync(port, token, deadline.Token).ConfigureAwait(false);
+    }
+
+    // Test seam only: the timer still has the same one-second budget. Tests
+    // control the clock while exercising the real socket/protocol and caller
+    // cancellation. Do not substitute this overload for the runtime path.
+    internal static async Task<LocalProxyHandshake> ObserveLocalHandshakeAsync(int port, CancellationToken token, TimeProvider timeProvider)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(1), timeProvider);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token, timeout.Token);
+        return await ObserveLocalHandshakeCoreAsync(port, token, deadline.Token).ConfigureAwait(false);
+    }
+
+    private static async Task<LocalProxyHandshake> ObserveLocalHandshakeCoreAsync(int port, CancellationToken token, CancellationToken deadlineToken)
+    {
         using var connection = new TcpClient(AddressFamily.InterNetwork) { NoDelay = true };
         bool connected = false;
         try
         {
-            await connection.ConnectAsync(IPAddress.Loopback, port, deadline.Token).ConfigureAwait(false);
+            await connection.ConnectAsync(IPAddress.Loopback, port, deadlineToken).ConfigureAwait(false);
             connected = true;
             var stream = connection.GetStream();
-            await stream.WriteAsync(new byte[] { 5, 1, 0 }, deadline.Token).ConfigureAwait(false);
+            await stream.WriteAsync(new byte[] { 5, 1, 0 }, deadlineToken).ConfigureAwait(false);
             var response = new byte[2];
-            await stream.ReadExactlyAsync(response, deadline.Token).ConfigureAwait(false);
+            await stream.ReadExactlyAsync(response, deadlineToken).ConfigureAwait(false);
             return response[0] == 5 && response[1] == 0 ? LocalProxyHandshake.Answered : LocalProxyHandshake.UnexpectedResponse;
         }
         catch (Exception ex) when (ex is SocketException or IOException or OperationCanceledException)

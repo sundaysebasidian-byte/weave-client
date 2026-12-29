@@ -15,8 +15,9 @@ public class LocalProxyHandshakeTests
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
         var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        var clock = new ControlledHandshakeClock();
         var result = SystemProxySnapshot.CheckLocalPortAsync(new(port, true, new Dictionary<string,int>()),
-            () => true, CoreReadinessProbe.ObserveLocalHandshakeAsync, timeout.Token);
+            () => true, (p,t) => CoreReadinessProbe.ObserveLocalHandshakeAsync(p,t,clock), timeout.Token);
         using var peer = await listener.AcceptTcpClientAsync(timeout.Token);
         var stream = peer.GetStream();
         var hello = new byte[3];
@@ -24,6 +25,7 @@ public class LocalProxyHandshakeTests
         Assert.Equal(new byte[]{5,1,0}, hello);
         await stream.WriteAsync(new byte[]{version,method}, timeout.Token);
         Assert.Equal(answers ? LocalProxyHandshake.Answered : LocalProxyHandshake.UnexpectedResponse, await result);
+        clock.AssertFinished();
         Assert.Equal(0, await stream.ReadAsync(new byte[1], timeout.Token)); // no destination/address was sent
     }
 
@@ -49,18 +51,27 @@ public class LocalProxyHandshakeTests
         using var guard = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
-        var check = CoreReadinessProbe.ObserveLocalHandshakeAsync(((IPEndPoint)listener.LocalEndpoint).Port, guard.Token);
+        var clock = new ControlledHandshakeClock();
+        var check = CoreReadinessProbe.ObserveLocalHandshakeAsync(((IPEndPoint)listener.LocalEndpoint).Port, guard.Token, clock);
         using var peer = await listener.AcceptTcpClientAsync(guard.Token);
         var stream = peer.GetStream();
         var request = new byte[3];
         await stream.ReadExactlyAsync(request, guard.Token);
         Assert.Equal(new byte[] {5,1,0}, request);
+        Assert.False(check.IsCompleted);
         if (partial)
         {
             await stream.WriteAsync(new byte[] {5}, guard.Token);
             peer.Client.Shutdown(SocketShutdown.Send);
         }
+        else
+        {
+            // Genuine unanswered real socket. Expire the exact one-second
+            // virtual timer only after the real complete greeting is observed.
+            clock.Expire();
+        }
         Assert.Equal(LocalProxyHandshake.HandshakeIncomplete, await check);
+        clock.AssertFinished();
         Assert.Equal(0, await stream.ReadAsync(new byte[1], guard.Token));
     }
 
@@ -83,5 +94,52 @@ public class LocalProxyHandshakeTests
             () => true, (_,_) => gate.Task, cts.Token);
         cts.Cancel(); gate.SetResult(LocalProxyHandshake.Answered);
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => result);
+    }
+}
+
+
+// Test-owned single one-second deadline. A separate real wall-clock guard
+// on every test bounds missing transport, timer or cancellation progress.
+// Never depend on thread-pool scheduling finishing a greeting in wall-clock 1s.
+internal sealed class ControlledHandshakeClock : TimeProvider
+{
+    private HeldTimer? _timer;
+
+    public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+    {
+        Assert.Equal(TimeSpan.FromSeconds(1), dueTime);
+        Assert.Equal(Timeout.InfiniteTimeSpan, period);
+        var timer = new HeldTimer(callback, state);
+        Assert.Null(Interlocked.CompareExchange(ref _timer, timer, null));
+        return timer;
+    }
+
+    internal void Expire() => (_timer ?? throw new InvalidOperationException("No handshake timer was armed.")).Expire();
+
+    internal void AssertFinished()
+    {
+        var timer = _timer ?? throw new InvalidOperationException("No handshake timer was armed.");
+        Assert.True(timer.IsDisposed);
+    }
+
+    private sealed class HeldTimer(TimerCallback callback, object? state) : ITimer
+    {
+        private TimerCallback? _callback = callback;
+        private int _disposed;
+        internal bool IsDisposed => Volatile.Read(ref _disposed) != 0;
+        public bool Change(TimeSpan dueTime, TimeSpan period) =>
+            throw new InvalidOperationException("Unexpected repeated handshake timer admission.");
+        internal void Expire()
+        {
+            var current = Interlocked.Exchange(ref _callback, null) ??
+                throw new InvalidOperationException("Handshake timer already expired or disposed.");
+            current(state);
+        }
+        public void Dispose()
+        {
+            Interlocked.Exchange(ref _disposed, 1);
+            Interlocked.Exchange(ref _callback, null);
+        }
+        public ValueTask DisposeAsync() { Dispose(); return ValueTask.CompletedTask; }
     }
 }
