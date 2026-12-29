@@ -21,24 +21,71 @@ jobs:
         run: |
           set +x
           python3 -I -B - <<'PY_CANARY'
-          import base64,hashlib,io,json,os,re,struct,subprocess,tempfile,urllib.parse,urllib.request,zipfile
+          import base64,hashlib,http.client,io,json,os,re,struct,subprocess,tempfile,urllib.parse,urllib.request,zipfile
           from pathlib import Path
           HOST='https://weave-sign-qa.sebasidian.ccwu.cc/v1/synthetic-admission'
           AUD='weave-dartnode-signing-canary-20261229-v1'
+          MARKER='weave-hosted-synthetic-transport-v3'
+          class RedirectDenied(Exception): pass
           class NoRedirect(urllib.request.HTTPRedirectHandler):
-           def redirect_request(self,*args,**kwargs):raise RuntimeError('unexpected redirect')
+           def redirect_request(self,*args,**kwargs):raise RedirectDenied('unexpected redirect')
           opener=urllib.request.build_opener(NoRedirect)
           def token():
            u=urllib.parse.urlsplit(os.environ['ACTIONS_ID_TOKEN_REQUEST_URL']); assert u.scheme=='https' and u.hostname and u.hostname.endswith('.actions.githubusercontent.com')
            query=urllib.parse.parse_qsl(u.query,keep_blank_values=True);assert not any(k=='audience' for k,v in query)
            url=urllib.parse.urlunsplit(u._replace(query=urllib.parse.urlencode(query+[('audience',AUD)])))
            with opener.open(urllib.request.Request(url,headers={'Authorization':'Bearer '+os.environ['ACTIONS_ID_TOKEN_REQUEST_TOKEN']}),timeout=12) as f:return json.loads(f.read(25000))['value']
-          def send(t,body,v):
+          def strict_object(pairs):
+           out={}
+           for k,v in pairs:
+            if k in out:raise ValueError('duplicate response key')
+            out[k]=v
+           return out
+          def response_receipt(f,status):
+           # Never log arbitrary HTTP text, paths, headers or credential-bearing values.
+           status=status if type(status) is int and 100<=status<=599 else 0
+           marker=f.headers.get_all('X-Weave-Canary',[])==[MARKER]
+           edge=bool(f.headers.get('CF-Ray')) or f.headers.get('Server','').strip().lower()=='cloudflare'
+           typ=f.headers.get('Content-Type','').split(';',1)[0].strip().lower()
+           media=typ if typ in ('application/json','text/html','text/plain') else 'other'
+           info={'status':status,'gateway_marker':marker,'cloudflare_indicated':edge,'media':media,'category':'other_response'}
+           # Only a successful exact marked gateway may return an individual synthetic signed APK.
+           limit=200000 if status==200 and marker else 8192
+           try: raw=f.read(limit+1)
+           except (OSError,TimeoutError,http.client.HTTPException,ValueError):
+            info['category']='response_read_failed';return info,{}
+           if len(raw)>limit:info['category']='response_oversize';return info,{}
+           parsed=None
+           if media=='application/json':
+            try:parsed=json.loads(raw,object_pairs_hook=strict_object)
+            except (ValueError,UnicodeError,RecursionError):pass
+           if marker:
+            if status==401 and parsed=={'status':'HOLD','reason':'identity'}:info['category']='gateway_identity_deny'
+            elif status==400 and parsed=={'status':'HOLD','reason':'admission'}:info['category']='gateway_admission_deny'
+            elif status in (404,405) and parsed=={'status':'HOLD'}:info['category']='gateway_route_deny'
+            elif status==200 and isinstance(parsed,dict) and parsed.get('status')=='SYNTHETIC_ADMISSION_ONLY':info['category']='gateway_synthetic_response';return info,parsed
+            else:info['category']='marked_unexpected_response'
+           elif edge:
+            info['category']='cloudflare_edge_response'
+            # Optional fixed public Cloudflare error-code classes only, no body snippets.
+            if media in ('text/html','text/plain'):
+             known=re.search(rb'(?i)(?:error(?:[ :]|&#8203;|&nbsp;)+|data-error-code=[\"\']?)(1000|1015|1016|1020|1033|1101|1102|520|521|522|523|524|525|526|527)\b',raw)
+             if known:info['category']='cloudflare_public_'+known[1].decode('ascii')
+           elif parsed is not None:info['category']='unmarked_json_response'
+           elif media=='application/json':info['category']='unmarked_invalid_json'
+           return info,{}
+          def send(t,body,v,phase):
+           assert phase in ('anonymous','authenticated','replay') and v in (1,2)
            headers={'Content-Type':'application/vnd.weave.admission+binary','X-Weave-Source-Run':str(v),'X-Weave-Native-Run':str(v+10)}
            if t:headers['Authorization']='Bearer '+t
            try:
-            with opener.open(urllib.request.Request(HOST,data=body,headers=headers),timeout=75) as f:return f.status,json.loads(f.read(200000))
-           except urllib.error.HTTPError as e:return e.code,{}
+            with opener.open(urllib.request.Request(HOST,data=body,headers=headers),timeout=75) as f:info,result=response_receipt(f,f.status)
+           except urllib.error.HTTPError as e:
+            with e:info,result=response_receipt(e,e.code)
+           except RedirectDenied:info,result={'status':0,'gateway_marker':False,'cloudflare_indicated':False,'media':'other','category':'redirect_denied'},{}
+           except (urllib.error.URLError,OSError,TimeoutError,http.client.HTTPException):info,result={'status':0,'gateway_marker':False,'cloudflare_indicated':False,'media':'other','category':'transport_unavailable'},{}
+           print(json.dumps({'phase':phase,'case':v,'transport':info},sort_keys=True),flush=True)
+           return info,result
           def check_claim(t,worker):
            raw=t.split('.')[1];c=json.loads(base64.urlsafe_b64decode(raw+'='*((-len(raw))%4)));assert c['aud']==AUD and c['repository_id']=='1335945585' and c['repository_owner_id']=='292981763' and c['job_workflow_sha']==worker and c['sha']==os.environ['GITHUB_SHA'] and c['workflow_sha']==os.environ['GITHUB_SHA'] and c['job_workflow_ref']=='sundaysebasidian-byte/weave-client/.github/workflows/weave-sign-hosted-worker.yml@'+worker and c['ref']=='refs/heads/weave-signing-endpoint-qa' and c['runner_environment']=='github-hosted' and c['event_name']=='push' and c['run_attempt']=='1'
           worker=os.environ['EXPECTED_WORKER'];assert re.fullmatch('[a-f0-9]{40}',worker)
@@ -55,8 +102,10 @@ jobs:
           with tempfile.TemporaryDirectory(prefix='weave-dummy-signing-') as td:
            for v in (1,2):
             a,b=fixtures[v,'source'],fixtures[v,'native'];body=struct.pack('>QQ',len(a),len(b))+a+b
-            assert send(None,body,v)[0]==401,'anonymous request not refused'
-            t=token();check_claim(t,worker);status,r=send(t,body,v);assert status==200,'authenticated synthetic transport failed'
+            anonymous,_=send(None,body,v,'anonymous')
+            assert anonymous['status']==401 and anonymous['category']=='gateway_identity_deny','anonymous gateway identity denial not proved'
+            t=token();check_claim(t,worker);receipt,r=send(t,body,v,'authenticated')
+            assert receipt['status']==200 and receipt['category']=='gateway_synthetic_response','authenticated synthetic transport failed'
             assert r['status']=='SYNTHETIC_ADMISSION_ONLY';r=r['receipt'];proof=r['signed_receipt'];apk=base64.b64decode(r['signed_apk_b64'],validate=True);assert proof['status']=='SIGNED_SYNTHETIC_ONLY' and proof['version']==v and proof['package']=='io.weave.qa.coverage.fixture' and hashlib.sha256(apk).hexdigest()==proof['signed_sha256']
             with zipfile.ZipFile(io.BytesIO(a)) as src:
              raw=src.read('unsigned.apk');assert hashlib.sha256(raw).hexdigest()==proof['unsigned_sha256']
@@ -71,7 +120,8 @@ jobs:
             match=re.search(r'certificate SHA-256 digest: ([a-f0-9]{64})',out);assert match and match[1]==proof['certificate']
             if cert is None:cert=match[1]
             assert cert==match[1]
-            assert send(t,body,v)[0]==400,'replayed OIDC token not refused'
+            replay,_=send(t,body,v,'replay')
+            assert replay['status']==400 and replay['category']=='gateway_admission_deny','replayed OIDC token not refused by exact gateway'
             verified.append({'version':v,'sha':proof['signed_sha256'],'cert':cert,'signature_v2_v3_verified':True})
           print(json.dumps({'status':'HOSTED_SYNTHETIC_SIGNATURE_TRANSFER_ACTUAL_PASS','verified':verified,'original_key_accessed':False},sort_keys=True))
           PY_CANARY
