@@ -106,8 +106,14 @@ public static class NetworkDiagnostics
         return await RunUsingClientAsync(client, token, progress).ConfigureAwait(false);
     }
 
-    public static async Task<IReadOnlyList<ProbeResult>> RunUsingClientAsync(HttpClient client, CancellationToken token,
-        IProgress<ProbeResult>? progress = null)
+    public static Task<IReadOnlyList<ProbeResult>> RunUsingClientAsync(HttpClient client, CancellationToken token,
+        IProgress<ProbeResult>? progress = null) =>
+        RunUsingClientAsync(client, token, progress, beforeAdmissionCheck: null);
+
+    // Closed diagnostic tests can pause at the actual successful semaphore
+    // admission boundary. The production entry never supplies this observer.
+    internal static async Task<IReadOnlyList<ProbeResult>> RunUsingClientAsync(HttpClient client, CancellationToken token,
+        IProgress<ProbeResult>? progress, Func<string, ValueTask>? beforeAdmissionCheck)
     {
         using var gate = new SemaphoreSlim(3);
         async Task<ProbeResult> WebsiteAsync(DiagnosticTarget target)
@@ -116,6 +122,7 @@ public static class NetworkDiagnostics
             var clock = Stopwatch.StartNew();
             try
             {
+                if (beforeAdmissionCheck is not null) await beforeAdmissionCheck(target.Name).ConfigureAwait(false);
                 token.ThrowIfCancellationRequested();
                 using var response = await client.GetAsync(target.Url, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
                 var status = (int)response.StatusCode;
@@ -138,6 +145,7 @@ public static class NetworkDiagnostics
             ProbeResult Finish(string value, ProbeFailure? failure = null) => new(name, value, clock.ElapsedMilliseconds, Failure: failure);
             try
             {
+                if (beforeAdmissionCheck is not null) await beforeAdmissionCheck(name).ConfigureAwait(false);
                 token.ThrowIfCancellationRequested();
                 using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
                 deadline.CancelAfter(TimeSpan.FromSeconds(8));

@@ -8,30 +8,120 @@ public class DiagnosticAdmissionCancellationTests
     [Fact]
     public async Task CancellingAtSlotReleaseNeverEntersQueuedTransport()
     {
-        using var caller = new CancellationTokenSource();
-        using var handler = new OrderedReleaseHandler(caller.Token);
-        using var client = new HttpClient(handler, disposeHandler: false) { Timeout = Timeout.InfiniteTimeSpan };
-        var progress = new Capture();
-        var run = NetworkDiagnostics.RunUsingClientAsync(client, caller.Token, progress);
-        // Both IP probes and the first website synchronously own all three
-        // permits; the remaining eight jobs are already waiting on the gate.
+        // Keep the original guarantee for cancellation before response release:
+        // all three permits were occupied; queued work must never enter HTTP
+        // or publish results. Do not spin inside a cancellation registration.
+        using (var caller = new CancellationTokenSource())
+        using (var handler = new OrderedReleaseHandler(caller.Token))
+        using (var client = new HttpClient(handler, disposeHandler: false) { Timeout = Timeout.InfiniteTimeSpan })
+        {
+            var progress = new Capture();
+            var run = NetworkDiagnostics.RunUsingClientAsync(client, caller.Token, progress);
+            AssertInitial(handler, run);
+            caller.Cancel();
+            handler.ReleaseAll();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.True(handler.LateEntries == 0,
+                $"Canceled queued request entered closed HTTP handler: {handler.LateEntries} late, {handler.Entries} total.");
+            Assert.Equal(3, handler.Entries);
+            Assert.Empty(progress.Results);
+        }
+
+        // Independently establish the actual race, not a probabilistic whole
+        // run completion inside a blocked LIFO cancellation callback. Release
+        // exactly one real held response, observe the fourth successful wait,
+        // then cancel that owner before its transport guard. The first Google
+        // result is deliberately allowed to publish *before* cancellation,
+        // while the fourth acquired slot awaits that exact causal signal.
+        using (var caller = new CancellationTokenSource())
+        using (var handler = new OrderedReleaseHandler(caller.Token))
+        using (var client = new HttpClient(handler, disposeHandler: false) { Timeout = Timeout.InfiniteTimeSpan })
+        {
+            var progress = new Capture();
+            var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            int acquired = 0;
+            int unexpectedLaterAcquisition = 0;
+            bool cancelledAtBoundary = false;
+            string? actualQueuedTarget = null;
+            async ValueTask BeforeCheck(string name)
+            {
+                var ordinal = Interlocked.Increment(ref acquired);
+                if (ordinal != 4)
+                {
+                    // The other occupied slots can drain during Cancel while
+                    // queued wait callbacks race; every later acquisition
+                    // must already see cancellation, but may legitimately
+                    // acquire/release the semaphore without entering HTTP.
+                    if (ordinal > 4 && !caller.IsCancellationRequested)
+                        Interlocked.Increment(ref unexpectedLaterAcquisition);
+                    return;
+                }
+                actualQueuedTarget = name;
+                await progress.First.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+                caller.Cancel();
+                cancelledAtBoundary = caller.IsCancellationRequested;
+                reached.TrySetResult();
+            }
+            var run = NetworkDiagnostics.RunUsingClientAsync(client, caller.Token, progress, BeforeCheck);
+            AssertInitial(handler, run);
+            Assert.Equal(3, Volatile.Read(ref acquired));
+            try
+            {
+                handler.Release(2);
+                await reached.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            }
+            finally { handler.ReleaseAll(); }
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.True(cancelledAtBoundary, "Actual acquired queued owner did not observe cancellation before transport.");
+            Assert.True(NetworkDiagnostics.Targets.Skip(1).Any(target => target.Name == actualQueuedTarget), "Actual acquired owner must be one of the eight queued websites.");
+            Assert.True(handler.LateEntries == 0,
+                $"Canceled queued request entered closed HTTP handler: {handler.LateEntries} late, {handler.Entries} total.");
+            Assert.Equal(3, handler.Entries);
+            Assert.True(Volatile.Read(ref acquired) is >= 4 and <= 11);
+            Assert.Equal(0, Volatile.Read(ref unexpectedLaterAcquisition));
+            var completedBeforeCancel = Assert.Single(progress.Results);
+            Assert.Equal("Google", completedBeforeCancel.Name);
+            Assert.Equal(204, completedBeforeCancel.HttpStatus);
+            Assert.True(completedBeforeCancel.EndpointVerified);
+        }
+
+        // Exercise the same guard directly for each initial IP/website
+        // acquisition, without depending on queued cancellation scheduling.
+        foreach (var ordinal in new[] { 1, 2, 3 })
+        {
+            using var caller = new CancellationTokenSource();
+            using var handler = new OrderedReleaseHandler(caller.Token);
+            using var client = new HttpClient(handler, disposeHandler: false) { Timeout = Timeout.InfiniteTimeSpan };
+            var progress = new Capture();
+            int acquired = 0;
+            string? cancelled = null;
+            ValueTask BeforeCheck(string name)
+            {
+                if (Interlocked.Increment(ref acquired) == ordinal)
+                {
+                    cancelled = name;
+                    caller.Cancel();
+                }
+                return ValueTask.CompletedTask;
+            }
+            var run = NetworkDiagnostics.RunUsingClientAsync(client, caller.Token, progress, BeforeCheck);
+            handler.ReleaseAll();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.True(caller.IsCancellationRequested);
+            Assert.Equal(new[] { "代理出口 IPv4", "代理出口 IPv6", "Google" }[ordinal - 1], cancelled);
+            Assert.Equal(ordinal, Volatile.Read(ref acquired));
+            Assert.True(handler.LateEntries == 0,
+                $"Canceled initial request entered closed HTTP handler: {handler.LateEntries} late.");
+            Assert.Equal(ordinal - 1, handler.Entries);
+            Assert.Empty(progress.Results);
+        }
+    }
+
+    private static void AssertInitial(OrderedReleaseHandler handler, Task run)
+    {
         Assert.Equal(3, handler.Entries);
         Assert.Equal(new[] { "api4.ipify.org", "api6.ipify.org", "www.google.com" }, handler.InitialHosts);
         Assert.False(run.IsCompleted);
-
-        // Registered after all waits: Cancel invokes this callback first
-        // (LIFO). Caller is already canceled, but queued wait cancellation
-        // callbacks cannot yet execute. Completing the owned responses frees
-        // gate slots in that exact window, reproducing the hosted admission race.
-        using var registration = caller.Token.Register(() => handler.ReleaseDuringCancellation(run));
-        await Task.Run(caller.Cancel).WaitAsync(TimeSpan.FromSeconds(5));
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run);
-        Assert.True(handler.CallbackSawCancelled);
-        Assert.True(handler.InterleavingReached, "Gate release/cancel interleaving did not settle before queued cancellation callbacks.");
-        Assert.True(handler.LateEntries == 0,
-            $"Canceled queued request entered closed HTTP handler: {handler.LateEntries} late, {handler.Entries} total.");
-        Assert.Equal(3, handler.Entries);
-        Assert.Empty(progress.Results);
     }
 
     [Fact]
@@ -51,20 +141,23 @@ public class DiagnosticAdmissionCancellationTests
     private sealed class Capture : IProgress<ProbeResult>
     {
         public ConcurrentBag<ProbeResult> Results { get; } = new();
-        public void Report(ProbeResult result) => Results.Add(result);
+        public TaskCompletionSource First { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public void Report(ProbeResult result)
+        {
+            Results.Add(result);
+            First.TrySetResult();
+        }
     }
 
     private sealed class OrderedReleaseHandler(CancellationToken caller) : HttpMessageHandler
     {
         private readonly TaskCompletionSource<HttpResponseMessage>[] _responses =
-            Enumerable.Range(0, 3).Select(_ => new TaskCompletionSource<HttpResponseMessage>()).ToArray();
+            Enumerable.Range(0, 3).Select(_ => new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously)).ToArray();
         private readonly string[] _initialHosts = new string[3];
         private int _entries, _late;
         public int Entries => Volatile.Read(ref _entries);
         public int LateEntries => Volatile.Read(ref _late);
         public string[] InitialHosts => _initialHosts;
-        public bool CallbackSawCancelled { get; private set; }
-        public bool InterleavingReached { get; private set; }
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
@@ -72,8 +165,8 @@ public class DiagnosticAdmissionCancellationTests
             if (caller.IsCancellationRequested)
             {
                 Interlocked.Increment(ref _late);
-                // Counting at the actual transport seam is intentional, even
-                // if HttpClient presents a token that is already canceled.
+                // Count the real closed HTTP transport seam, even if
+                // HttpClient presents a token already marked canceled.
                 return Task.FromCanceled<HttpResponseMessage>(caller);
             }
             if (ordinal > 3) throw new InvalidOperationException("Unexpected uncancelled fourth admission.");
@@ -81,18 +174,22 @@ public class DiagnosticAdmissionCancellationTests
             return _responses[ordinal - 1].Task;
         }
 
-        public void ReleaseDuringCancellation(Task run)
+        public void Release(int index)
         {
-            CallbackSawCancelled = caller.IsCancellationRequested;
-            _responses[0].TrySetResult(new(HttpStatusCode.OK) { Content = new StringContent("{\"ip\":\"8.8.8.8\"}") });
-            _responses[1].TrySetResult(new(HttpStatusCode.OK) { Content = new StringContent("{\"ip\":\"2606:4700:4700::1111\"}") });
-            _responses[2].TrySetResult(new(HttpStatusCode.NoContent));
-            // Do not return (and allow cancellation registrations on queued
-            // waits) until either the old bad seam is observed or the new run
-            // has settled through the released slots. A bounded inability to
-            // establish the interleaving is a failing test, not a pass.
-            InterleavingReached = SpinWait.SpinUntil(
-                () => LateEntries != 0 || run.IsCompleted, TimeSpan.FromSeconds(2));
+            if (_initialHosts[index] is null) return;
+            var response = index switch
+            {
+                0 => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"ip\":\"8.8.8.8\"}") },
+                1 => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"ip\":\"2606:4700:4700::1111\"}") },
+                2 => new HttpResponseMessage(HttpStatusCode.NoContent),
+                _ => throw new ArgumentOutOfRangeException(nameof(index)),
+            };
+            if (!_responses[index].TrySetResult(response)) response.Dispose();
+        }
+
+        public void ReleaseAll()
+        {
+            for (var i = 0; i < _responses.Length; i++) Release(i);
         }
     }
 }
