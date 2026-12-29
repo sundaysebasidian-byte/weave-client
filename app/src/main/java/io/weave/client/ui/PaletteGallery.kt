@@ -57,9 +57,10 @@ internal fun PaletteGallery(selected: WeavePalette, onSelect: (WeavePalette) -> 
         }
         // Keep each picture stationary when a theme changes the number of controls beneath it.
         val gap = if (availableHeight < 360.dp) 6.dp else 10.dp
-        // Every theme gets the same square; a single wide column would make it fill the screen.
+        // Every theme gets the same size, short enough for all eight to share one screen.
+        val rows = (gallery.size + columns - 1) / columns
+        val artwork = ((availableHeight - gap * (rows - 1)) / rows - 30.dp).coerceIn(56.dp, 104.dp)
         val width = (maxWidth - 10.dp * (columns - 1)) / columns
-        val artwork = if (columns == 1) minOf(width, 170.dp) else width
         val previewSize = with(LocalDensity.current) { IntSize(width.roundToPx(), artwork.roundToPx()) }
         Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(gap)) {
             gallery.chunked(columns).forEach { options ->

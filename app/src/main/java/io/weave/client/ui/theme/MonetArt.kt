@@ -12,9 +12,9 @@ internal enum class MonetArt(
     private val daylight: Color,
     val previewPosition: Float,
 ) {
-    SUNRISE(R.drawable.monet_sunrise, Color(0xFFFFF8EC), Color(0xFF172C45), 0.40f),
+    SUNRISE(R.drawable.monet_sunrise, Color(0xFFFFF8EC), Color(0xFF172C45), 0.35f),
     LILIES(R.drawable.monet_lilies, Color(0xFFFFFDF6), Color(0xFF143A40), 0.62f),
-    POPPY(R.drawable.monet_poppy, Color(0xFF4A4256), Color(0xFFFFF9F0), 0.78f),
+    POPPY(R.drawable.monet_poppy, Color(0xFF4A4256), Color(0xFFFFF9F0), 0.635f),
     TWILIGHT(R.drawable.monet_twilight, Color(0xFFFFF6E4), Color(0xFF22264E), 0.38f);
 
     // The pale sky needs a violet shade at night even after the painting is dimmed.
