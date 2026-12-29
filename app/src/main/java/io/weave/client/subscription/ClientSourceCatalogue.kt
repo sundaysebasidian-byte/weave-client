@@ -7,7 +7,15 @@ data class ClientSourceEntry(val id: String, val name: String, val available: Bo
 data class ClientSourceCatalogue(val token: String, val sourceName: String, val entries: List<ClientSourceEntry>)
 data class MigrationBatchPreview(val token: String, val entries: List<MigrationPreview>)
 
-internal data class ClientSourceRecord(val entry: ClientSourceEntry, val source: String, val expectedNodes: Int? = null, val read: () -> String) {
+internal data class ClientSourceRecord(val entry: ClientSourceEntry, val source: String, val expectedNodes: Int? = null,
+    private val readChecked: ((() -> Unit) -> String)? = null, val read: () -> String,
+) {
+    fun readOwned(checkActive: () -> Unit): String {
+        checkActive()
+        val value = if (readChecked != null) readChecked.invoke(checkActive) else read()
+        checkActive()
+        return value
+    }
     override fun toString() = "ClientSourceRecord"
 }
 internal data class PreparedSourceMigration(val name: String, val source: String, val prepared: PreparedSubscription) {

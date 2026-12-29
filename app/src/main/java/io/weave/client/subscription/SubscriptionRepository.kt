@@ -60,8 +60,9 @@ class SubscriptionRepository(
     suspend fun listCmfaSubscriptions(tree: Uri): ClientSourceCatalogue = withContext(Dispatchers.IO) {
         val ticket = beginMigration()
         try {
-            val records = cmfaSource.catalogue(tree)
-            migrationGate.publish(ticket) { clientSources.prepare("CMFA", records) }
+            val owner = currentCoroutineContext()
+            val records = cmfaSource.catalogue(tree) { owner.ensureActive() }
+            migrationGate.publish(ticket) { owner.ensureActive(); clientSources.prepare("CMFA", records) }
         }
         catch (error: SecurityException) { throw SubscriptionImportException("无法读取所选订阅文件") }
     }
@@ -82,16 +83,17 @@ class SubscriptionRepository(
             migrationBatch.clear()
             records
         }
+        val owner = currentCoroutineContext()
         var remaining = 20 * 1024 * 1024
         val prepared = records.map { record ->
-            val payload = record.read()
+            val payload = record.readOwned { owner.ensureActive() }
             remaining -= utf8SizeUpTo(payload, remaining)
                 ?: throw SubscriptionImportException("订阅内容超过大小限制")
             val normalized = prepareRuntimePayload(payload, record.source)
             require(record.expectedNodes == null || record.expectedNodes == normalized.counts.imported) { "订阅规范化前后节点不一致，已停止保存" }
             PreparedSourceMigration(record.entry.name, record.source, normalized)
         }
-        migrationGate.publish(ticket) { migrationBatch.prepare(prepared) }
+        migrationGate.publish(ticket) { owner.ensureActive(); migrationBatch.prepare(prepared) }
     }
 
     suspend fun applyClientSourceSelection(

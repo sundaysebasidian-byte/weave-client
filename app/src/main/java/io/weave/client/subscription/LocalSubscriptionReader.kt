@@ -18,7 +18,7 @@ class LocalSubscriptionReader(
         return read(input) { owner.ensureActive() }
     }
 
-    private fun read(input: InputStream, checkActive: () -> Unit): String {
+    internal fun read(input: InputStream, checkActive: () -> Unit): String {
         val output = LocalSubscriptionBuffer(minOf(maxBytes, 32 * 1024))
         val buffer = ByteArray(8 * 1024)
         var total = 0

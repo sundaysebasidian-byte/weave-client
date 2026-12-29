@@ -4,11 +4,13 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Supplier;
 
 /** Loads an encrypted backup without a geometrically growing contiguous buffer. */
 public final class BackupFileReader {
     private static final int FIRST_CHUNK_SIZE = 4 * 1024;
     private static final int CHUNK_SIZE = 64 * 1024;
+    private static final Supplier<RuntimeException> BACKUP_LIMIT_ERROR = () -> new IllegalStateException("备份文件过大");
 
     private BackupFileReader() {}
 
@@ -22,10 +24,16 @@ public final class BackupFileReader {
      * their original identity; the owner's own cancellation still takes precedence.
      */
     public static byte[] readOwned(InputStream input, int limit, Runnable checkActive) throws IOException {
+        return readOwned(input, limit, checkActive, BACKUP_LIMIT_ERROR);
+    }
+
+    /** The same bounded owned read for a caller which supplies its own size-limit diagnostic. */
+    public static byte[] readOwned(InputStream input, int limit, Runnable checkActive,
+            Supplier<? extends RuntimeException> limitError) throws IOException {
         byte[] result;
         try (InputStream owned = input) {
             checkActive.run();
-            result = read(owned, limit, checkActive);
+            result = read(owned, limit, checkActive, limitError);
         } catch (IOException unavailable) {
             checkActive.run();
             throw unavailable;
@@ -35,6 +43,11 @@ public final class BackupFileReader {
     }
 
     public static byte[] read(InputStream input, int limit, Runnable checkActive) throws IOException {
+        return read(input, limit, checkActive, BACKUP_LIMIT_ERROR);
+    }
+
+    private static byte[] read(InputStream input, int limit, Runnable checkActive,
+            Supplier<? extends RuntimeException> limitError) throws IOException {
         List<byte[]> chunks = new ArrayList<>();
         int size = 0;
         int first = -1;
@@ -72,7 +85,7 @@ public final class BackupFileReader {
         if (size == limit) {
             int extra = input.read();
             checkActive.run(); // The final provider read can block until after cancellation.
-            if (extra != -1) throw new IllegalStateException("备份文件过大");
+            if (extra != -1) throw limitError.get();
         }
         if (chunks.size() == 1 && chunks.get(0).length == size) return chunks.get(0);
         byte[] result = new byte[size];

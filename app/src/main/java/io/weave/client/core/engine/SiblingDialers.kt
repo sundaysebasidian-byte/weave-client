@@ -17,16 +17,36 @@ internal class SiblingDialers(private val prefix: String, private val nodes: Lis
     val outbounds: List<Map<String, Any?>> get() = aliases.values.toList()
 
     fun resolve(): List<Map<String, Any?>> =
-        if (nodes.none { KEY in it }) nodes else nodes.map { node -> resolve(node, setOf(node["name"].toString())) }
+        if (nodes.none { KEY in it }) nodes else nodes.map(::resolve)
 
-    private fun resolve(node: Map<String, Any?>, visited: Set<String>): Map<String, Any?> {
-        val target = node[KEY]?.toString() ?: return node
-        val sibling = byName[target] ?: return node
-        // Nodes that dial through each other can never connect; do not copy them forever.
-        if (target in visited) return node
-        val alias = "dialer:$prefix$target"
-        if (alias !in aliases) aliases[alias] = resolve(sibling, visited + target) + ("name" to alias)
-        return node + (KEY to alias)
+    private class Pending(val node: Map<String, Any?>, val alias: String)
+
+    private fun resolve(node: Map<String, Any?>): Map<String, Any?> {
+        // A subscription may contain thousands of sibling dialers. Use an operation-local
+        // explicit path instead of one JVM call frame and copied visited set for each hop.
+        val visited = hashSetOf(node["name"].toString())
+        val pending = ArrayDeque<Pending>()
+        var current = node
+        while (true) {
+            val target = current[KEY]?.toString() ?: break
+            val sibling = byName[target] ?: break
+            // Preserve the old unresolved reference at the exact cycle boundary.
+            if (!visited.add(target)) break
+            val alias = "dialer:$prefix$target"
+            if (alias in aliases) {
+                current = current + (KEY to alias)
+                break
+            }
+            pending.addLast(Pending(current, alias))
+            current = sibling
+        }
+        // The former recursive function published aliases on return, deepest first.
+        while (pending.isNotEmpty()) {
+            val frame = pending.removeLast()
+            aliases[frame.alias] = current + ("name" to frame.alias)
+            current = frame.node + (KEY to frame.alias)
+        }
+        return current
     }
 
     private companion object { const val KEY = "dialer-proxy" }

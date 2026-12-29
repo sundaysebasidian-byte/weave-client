@@ -202,7 +202,7 @@ internal fun NetworkProfilesEditor(
         HorizontalPager(pager, Modifier.weight(1f).testTag("network-pages"), verticalAlignment = Alignment.Top, beyondViewportPageCount = 1) { index ->
             val change: (NetworkProfiles) -> Unit = { draft = it; failure = 0 }
             if (index == 1) {
-                AppExceptions(options, draft, change)
+                AppExceptions(options, draft, update = change)
                 return@HorizontalPager
             }
             Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(18.dp),
@@ -394,7 +394,12 @@ private fun RuleButton(
 }
 
 @Composable
-internal fun AppExceptions(options: NetworkChoices, profiles: NetworkProfiles, update: (NetworkProfiles) -> Unit) {
+internal fun AppExceptions(
+    options: NetworkChoices,
+    profiles: NetworkProfiles,
+    clockRead: (android.content.Context) -> RuleClock = { RuleClock.now(it) },
+    update: (NetworkProfiles) -> Unit,
+) {
     val context = LocalContext.current
     var query by rememberToolDraft { mutableStateOf("") }
     var anyApp by rememberSaveable { mutableStateOf(false) }
@@ -405,6 +410,7 @@ internal fun AppExceptions(options: NetworkChoices, profiles: NetworkProfiles, u
     var target by rememberSaveable { mutableStateOf(DestinationAction.DEFAULT) }
     var group by rememberSaveable { mutableStateOf(options.groups.firstOrNull()?.id) }
     var mins by rememberSaveable { mutableIntStateOf(0) }
+    var clockUnavailable by rememberSaveable { mutableStateOf(false) }
     val names = remember(options) { options.apps.associate { it.packageName to it.label } }
     val actions = mapOf(
         DestinationAction.DEFAULT to stringResource(R.string.net_auto),
@@ -417,7 +423,7 @@ internal fun AppExceptions(options: NetworkChoices, profiles: NetworkProfiles, u
     val timed = profiles.appRules.any { it.until > 0 }
     val now by produceState<RuleClock?>(null, profiles.appRules) {
         while (timed) {
-            val clock = withContext(Dispatchers.IO) { RuleClock.now(context) }
+            val clock = withContext(Dispatchers.IO) { clockRead(context) }
             value = clock
             val next = profiles.appRules.map { it.remaining(clock) }.filter { it in 1 until Long.MAX_VALUE }.minOrNull() ?: break
             kotlinx.coroutines.delay(minOf(next, 15_000))
@@ -469,8 +475,17 @@ internal fun AppExceptions(options: NetworkChoices, profiles: NetworkProfiles, u
                     it.app == owner && it.domain == host && it.link == link &&
                         it.type == LocalRuleType.DOMAIN_SUFFIX && (it.until > 0) == (mins != 0)
                 }
+                if (clockUnavailable && mins != 0) {
+                    Text(stringResource(R.string.power_failed), modifier = Modifier.testTag("rule-clock-unavailable"),
+                        color = MaterialTheme.colorScheme.error, translate = false)
+                }
                 RuleButton("app-rule-apply", host != null, existing >= 0, profiles.appRules.size, NetworkProfiles.MAX_APP_RULES) {
-                    val clock = RuleClock.now(context)
+                    val clock = clockRead(context)
+                    if (!clock.canCreateDeadline(mins)) {
+                        clockUnavailable = true
+                        return@RuleButton
+                    }
+                    clockUnavailable = false
                     val rule = AppDomainRule(owner, requireNotNull(host), target, link,
                         group.takeIf { target == DestinationAction.GROUP }, clock.deadline(mins), clock.takeIf { mins != 0 })
                     update(profiles.copy(appRules = profiles.appRules.withRule(existing, rule)))

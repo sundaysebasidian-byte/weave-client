@@ -1890,7 +1890,7 @@ class WeaveVpnService : VpnService() {
                     val (upload, download) = policy.formatRates(runtime.uploadBytesPerSecond, runtime.downloadBytesPerSecond)
                     val detail = getString(R.string.notification_speed, upload, download)
                     val exitKey = node?.let { "${it.length}:$it" } ?: "-"
-                    if (policy.shouldPublish("${connectedStatus.length}:$connectedStatus$exitKey$detail")) {
+                    policy.publishIfChanged("${connectedStatus.length}:$connectedStatus$exitKey$detail") {
                         getSystemService(NotificationManager::class.java).notify(
                             NOTIFICATION_ID, buildNotification(connectedStatus, detail, exit = node),
                         )
@@ -1911,8 +1911,11 @@ class WeaveVpnService : VpnService() {
         return TrafficNotificationPolicy.surface(
             connected = !shutdownRequested && VpnRuntimeState.snapshot.value.let { it.isCurrentTun(it.revision) },
             interactive = getSystemService(PowerManager::class.java)?.isInteractive == true,
-            notificationVisible = manager.areNotificationsEnabled() &&
-                manager.getNotificationChannel(CONNECTION_NOTIFICATION_CHANNEL_ID)?.importance != NotificationManager.IMPORTANCE_NONE,
+            notificationVisible = TrafficNotificationPolicy.notificationVisible(
+                enabled = { manager?.areNotificationsEnabled() == true },
+                importance = { manager?.getNotificationChannel(CONNECTION_NOTIFICATION_CHANNEL_ID)?.importance },
+                blocked = NotificationManager.IMPORTANCE_NONE,
+            ),
             hasWidget = { WeaveStatusWidget.hasInstances(this) },
         )
     }

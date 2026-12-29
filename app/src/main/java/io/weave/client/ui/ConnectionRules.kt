@@ -96,8 +96,8 @@ internal fun ConnectionRuleHost(
             val sources by viewModel.subscriptions.collectAsStateWithLifecycle()
             val exit = remember(row, nodes, sources, groups) {
                 val last = row.chain.lastOrNull()
-                val node = nodes.firstOrNull { last == "node.${it.subscriptionId}.${it.id}" }
-                val source = sources.firstOrNull { last == "sub.${it.id}.auto" }
+                val node = connectionRuleObservedNode(last, nodes)
+                val source = connectionRuleObservedSubscription(last, sources)
                 observedExit(row.chain, groups, listOfNotNull(
                     node?.let { RouteTarget(RouteKind.FIXED, it.name, it.subscriptionId, it.id) },
                     source?.let { RouteTarget(RouteKind.AUTO, it.name, it.id) },

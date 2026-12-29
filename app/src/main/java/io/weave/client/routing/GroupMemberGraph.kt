@@ -78,12 +78,25 @@ internal fun groupGraph(groups: List<CustomProxyGroup>, nodes: List<io.weave.cli
     if (required.isEmpty()) return GroupMemberGraph(groups) { emptyMap() }
     val table = HashMap<String, MutableMap<String, GroupNode>>(required.size)
     if (groups.any { it.memberFilter?.subscriptionId in required }) {
-        // Dynamic filters require final metadata for all rows from a provider. Keep the
-        // full index here, including first insertion order and last value for duplicate IDs.
+        // Dynamic filters need final metadata for their own providers only. Fixed-only
+        // providers are queried for existence, including when a different provider is dynamic.
+        val dynamic = groups.mapNotNullTo(HashSet()) { group ->
+            group.memberFilter?.subscriptionId?.takeIf { it in required }
+        }
+        val fixed = if (dynamic.size == required.size) null else HashMap<String, MutableSet<String>>().apply {
+            for (group in groups) for ((provider, id) in group.nodeRefs) {
+                if (provider in required && provider !in dynamic) getOrPut(provider) { HashSet() }.add(id)
+            }
+        }
         for ((index, node) in nodes.withIndex()) {
             if (index % 128 == 0) checkActive()
-            if (node.subscriptionId !in required) continue
-            table.getOrPut(node.subscriptionId) { LinkedHashMap() }[node.id] =
+            val provider = node.subscriptionId
+            if (fixed != null && provider !in dynamic) {
+                val pending = fixed[provider] ?: continue
+                if (!pending.remove(node.id)) continue
+            } else if (provider !in required) continue
+            // Preserve insertion order and last duplicate value for all dynamically filtered providers.
+            table.getOrPut(provider) { LinkedHashMap() }[node.id] =
                 GroupNode(node.id, node.name, node.protocol, node.hidden || node.aboveMultiplierLimit)
         }
     } else {

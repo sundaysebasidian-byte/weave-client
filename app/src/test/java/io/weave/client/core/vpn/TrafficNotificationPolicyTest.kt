@@ -83,19 +83,19 @@ class TrafficNotificationPolicyTest {
 
     @Test fun `unchanged rendered content is not reposted but changes remain visible`() {
         val policy = TrafficNotificationPolicy()
-        assertTrue(policy.shouldPublish("connected|0 B|node-a"))
-        repeat(100) { assertFalse(policy.shouldPublish("connected|0 B|node-a")) }
-        assertTrue(policy.shouldPublish("connected|1 KB|node-a"))
-        assertTrue(policy.shouldPublish("connected|1 KB|node-b"))
-        assertTrue(policy.shouldPublish("connected|0 B|node-a"))
+        assertTrue(policy.publishIfChanged("connected|0 B|node-a") {})
+        repeat(100) { assertFalse(policy.publishIfChanged("connected|0 B|node-a") {}) }
+        assertTrue(policy.publishIfChanged("connected|1 KB|node-a") {})
+        assertTrue(policy.publishIfChanged("connected|1 KB|node-b") {})
+        assertTrue(policy.publishIfChanged("connected|0 B|node-a") {})
     }
 
     @Test fun `a new visible session refreshes immediately`() {
         val previous = TrafficNotificationPolicy()
-        previous.shouldPublish("same")
+        previous.publishIfChanged("same") {}
         repeat(5) { previous.nextDelayMillis(false) }
         val resumed = TrafficNotificationPolicy()
-        assertTrue(resumed.shouldPublish("same"))
+        assertTrue(resumed.publishIfChanged("same") {})
         assertEquals(3_000L, resumed.nextDelayMillis(false))
     }
 
@@ -128,10 +128,10 @@ class TrafficNotificationPolicyTest {
     @Test fun `equal rounded labels still suppress repost even if raw rates change`() {
         val policy = TrafficNotificationPolicy()
         val first = policy.formatRates(1024, 0)
-        assertTrue(policy.shouldPublish("connected|${first.first}|${first.second}"))
+        assertTrue(policy.publishIfChanged("connected|${first.first}|${first.second}") {})
         val next = policy.formatRates(1025, 0)
         assertEquals(first, next)
-        assertFalse(policy.shouldPublish("connected|${next.first}|${next.second}"))
-        assertTrue(policy.shouldPublish("localized connected|${next.first}|${next.second}"))
+        assertFalse(policy.publishIfChanged("connected|${next.first}|${next.second}") {})
+        assertTrue(policy.publishIfChanged("localized connected|${next.first}|${next.second}") {})
     }
 }

@@ -1408,12 +1408,28 @@ class SubscriptionSecretStore(
 }
 
 /**
- * Identifies one authenticated envelope without keeping it: the head holds its random nonce and the
- * tail its authentication tag.
+ * Identifies the entire observed encrypted index without keeping ciphertext in the cache.
+ * A same-length middle-byte corruption must not reuse a prior successful authentication.
  */
-internal data class IndexReceipt(val length: Int, val head: String, val tail: String, val nodes: Int) {
+internal data class IndexReceipt(val length: Int, val digest: String, val nodes: Int) {
     companion object {
-        fun of(envelope: String, nodes: Int) = IndexReceipt(envelope.length, envelope.take(64), envelope.takeLast(64), nodes)
+        fun of(envelope: String, nodes: Int): IndexReceipt {
+            val hash = MessageDigest.getInstance("SHA-256")
+            // Include even malformed UTF-16 code units exactly, without a full envelope copy.
+            val bytes = ByteArray(minOf(envelope.length, 2048) * 2)
+            var offset = 0
+            while (offset < envelope.length) {
+                val count = minOf(bytes.size / 2, envelope.length - offset)
+                for (index in 0 until count) {
+                    val code = envelope[offset + index].code
+                    bytes[index * 2] = (code ushr 8).toByte()
+                    bytes[index * 2 + 1] = code.toByte()
+                }
+                hash.update(bytes, 0, count * 2)
+                offset += count
+            }
+            return IndexReceipt(envelope.length, hash.digest().toHexString(), nodes)
+        }
     }
 }
 

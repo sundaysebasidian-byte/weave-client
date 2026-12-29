@@ -17,6 +17,8 @@ import io.weave.client.subscription.StoredNode
 import io.weave.client.subscription.SubscriptionPayloadParser
 import io.weave.client.subscription.SubscriptionSecretStore
 import io.weave.client.subscription.ClashYamlCodec
+import io.weave.client.subscription.excludesAutomatic
+import io.weave.client.subscription.automaticExcludedNames
 import io.weave.client.policy.PolicyPackCompiler
 import io.weave.client.policy.PolicyPackStore
 import io.weave.client.routing.CustomGroupStrategy
@@ -183,7 +185,7 @@ class MihomoConfigAssembler(
         val expanded = if (savedGroups.none(CustomProxyGroup::advanced)) null else {
             val indexed = mutableMapOf<String, Map<String, io.weave.client.routing.GroupNode>>()
             val graph = io.weave.client.routing.GroupMemberGraph(savedGroups) { id -> indexed.getOrPut(id) {
-                byId[id]?.let { sub -> nodesOf(sub).mapValues { (_, n) -> io.weave.client.routing.GroupNode(n.id, n.name, n.protocol, sub.options.hides(n) || sub.options.exceedsLimit(n.name)) } }.orEmpty()
+                byId[id]?.let { sub -> nodesOf(sub).mapValues { (_, n) -> io.weave.client.routing.GroupNode(n.id, n.name, n.protocol, sub.excludesAutomatic(n)) } }.orEmpty()
             } }
             savedGroups.mapNotNull { g -> graph.resolve(g.id)?.let { g.id to it } }.toMap()
         }
@@ -256,7 +258,7 @@ class MihomoConfigAssembler(
             group.eligibleForAutomaticUse { ref ->
                 val source = byId[ref.subscriptionId] ?: fail(RuntimeFailure.NODES_NOT_LOADED)
                 val node = nodesOf(source)[ref.nodeId] ?: fail(RuntimeFailure.NODES_NOT_LOADED)
-                source.options.hides(node) || source.options.exceedsLimit(node.name)
+                source.excludesAutomatic(node)
             }
         }
         val effectiveDefaultTarget = plan.effectiveDefaultTarget
@@ -298,15 +300,7 @@ class MihomoConfigAssembler(
         // Only automatic groups use the exclusion list, with the same literal match as the UI.
         val automaticSources = activeSubscriptions.filterNot(StoredSubscription::manualNode)
         val excluded = automaticSources.associate { source ->
-            val options = source.options
-            val individual = if (options.hiddenIds.isEmpty()) emptySet() else
-                options.hiddenIds.mapNotNullTo(hashSetOf()) { nodesOf(source)[it]?.name }
-            val names = if (individual.isEmpty() && options.hiddenWords.isEmpty() && options.maxMultiplier == null) {
-                emptyList()
-            } else nodesBySubscription.getValue(source.id).mapNotNull { row ->
-                row["name"]?.toString()?.takeIf { it in individual || options.hides(it) || options.exceedsLimit(it) }
-            }
-            source.id to names
+            source.id to source.automaticExcludedNames(nodesBySubscription.getValue(source.id)) { nodesOf(source) }
         }
         fun StringBuilder.excludeNames(names: Map<String, List<String>>) {
             val expression = providerExclusionRegex(names)

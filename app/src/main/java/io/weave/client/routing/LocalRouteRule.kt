@@ -136,7 +136,7 @@ object LocalRouteRuleValidator {
         val slash = value.indexOf('/')
         if (slash <= 0 || slash == value.lastIndex || value.indexOf('/', slash + 1) >= 0) return null
         val prefix = decimal(value, slash + 1, value.length, 128) ?: return null
-        val bytes = parseIpv6Address(value.substring(0, slash)) ?: return null
+        val bytes = parseIpv6AddressRange(value, slash) ?: return null
         val mask = ByteArray(16) { index ->
             val remaining = prefix - index * 8
             when {
@@ -153,30 +153,36 @@ object LocalRouteRuleValidator {
     internal fun parseIpv6Address(
         literal: String,
         @Suppress("UNUSED_PARAMETER") lookup: (String) -> InetAddress = InetAddress::getByName,
-    ): ByteArray? {
-        if (literal.length < 2 || literal.length > 45 || ':' !in literal) return null
-        val doubleColon = literal.indexOf("::")
-        if (doubleColon >= 0 && literal.indexOf("::", doubleColon + 2) >= 0) return null
+    ): ByteArray? = parseIpv6AddressRange(literal, literal.length)
+
+    private fun parseIpv6AddressRange(literal: String, end: Int): ByteArray? {
+        if (end < 2 || end > 45 || literal.indexOf(':') !in 0 until end) return null
+        val compression = literal.indexOf("::")
+        val doubleColon = if (compression >= 0 && compression + 1 < end) compression else -1
+        if (doubleColon >= 0) {
+            val other = literal.indexOf("::", doubleColon + 2)
+            if (other >= 0 && other + 1 < end) return null
+        }
         val bytes = ByteArray(16)
         if (doubleColon < 0) {
-            val count = parseIpv6Groups(literal, 0, literal.length, bytes, allowIpv4Tail = true)
+            val count = parseIpv6Groups(literal, 0, end, bytes, allowIpv4Tail = true)
             return if (count == 8) bytes else null
         }
-        val leftCount = if (doubleColon == 0) {
-            0
-        } else {
+        val leftCount = if (doubleColon == 0) 0 else
             parseIpv6Groups(literal, 0, doubleColon, bytes, allowIpv4Tail = false)
-        }
-        if (leftCount < 0) return null
+        if (leftCount < 0 || leftCount >= 8) return null
         val rightStart = doubleColon + 2
-        val rightBytes = ByteArray(16)
-        val rightCount = if (rightStart == literal.length) {
-            0
-        } else {
-            parseIpv6Groups(literal, rightStart, literal.length, rightBytes, allowIpv4Tail = true)
-        }
+        // Store the right groups after the left groups in the same output. Move only
+        // the validated suffix to its final position, then zero the compression gap.
+        val rightCount = if (rightStart == end) 0 else
+            parseIpv6Groups(literal, rightStart, end, bytes, allowIpv4Tail = true, outputGroup = leftCount)
         if (rightCount < 0 || leftCount + rightCount >= 8) return null
-        System.arraycopy(rightBytes, 0, bytes, (8 - rightCount) * 2, rightCount * 2)
+        if (rightCount > 0) {
+            val from = leftCount * 2
+            val to = (8 - rightCount) * 2
+            System.arraycopy(bytes, from, bytes, to, rightCount * 2)
+            java.util.Arrays.fill(bytes, from, to, 0.toByte())
+        }
         return bytes
     }
 
@@ -186,6 +192,7 @@ object LocalRouteRuleValidator {
         end: Int,
         out: ByteArray,
         allowIpv4Tail: Boolean,
+        outputGroup: Int = 0,
     ): Int {
         if (start >= end || text[start] == ':' || text[end - 1] == ':') return -1
         var groups = 0
@@ -199,9 +206,9 @@ object LocalRouteRuleValidator {
             }
             if (tokenEnd == tokenStart) return -1
             if (hasDot) {
-                if (!allowIpv4Tail || tokenEnd != end || groups > 6) return -1
+                if (!allowIpv4Tail || tokenEnd != end || outputGroup + groups > 6) return -1
                 val ipv4 = parseIpv4Address(text, tokenStart, tokenEnd) ?: return -1
-                val byteIndex = groups * 2
+                val byteIndex = (outputGroup + groups) * 2
                 out[byteIndex] = (ipv4 ushr 24).toByte()
                 out[byteIndex + 1] = (ipv4 ushr 16).toByte()
                 out[byteIndex + 2] = (ipv4 ushr 8).toByte()
@@ -209,14 +216,14 @@ object LocalRouteRuleValidator {
                 groups += 2
                 return groups
             }
-            if (groups >= 8 || tokenEnd - tokenStart > 4) return -1
+            if (outputGroup + groups >= 8 || tokenEnd - tokenStart > 4) return -1
             var value = 0
             for (index in tokenStart until tokenEnd) {
                 val digit = hexDigit(text[index])
                 if (digit < 0) return -1
                 value = (value shl 4) or digit
             }
-            val byteIndex = groups * 2
+            val byteIndex = (outputGroup + groups) * 2
             out[byteIndex] = (value ushr 8).toByte()
             out[byteIndex + 1] = (value and 0xff).toByte()
             groups++

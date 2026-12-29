@@ -31,12 +31,39 @@ internal fun Fields.objects(key: String): List<Fields> =
     (this[key] as? List<*>).orEmpty().filterIsInstance<Map<*, *>>() as List<Fields>
 
 /** A list, or one string that separates its members with commas. */
-internal fun Fields.strings(vararg keys: String): List<String> = keys.firstNotNullOfOrNull { key ->
-    when (val value = this[key]) {
-        is List<*> -> value.filter { it is String || it is Number }.map { it.toString().trim() }
-        else -> text(key)?.split(',')?.map(String::trim)
-    }?.filter(String::isNotEmpty)?.takeIf(List<String>::isNotEmpty)
-}.orEmpty()
+internal fun Fields.strings(vararg keys: String): List<String> {
+    for (key in keys) {
+        var result: ArrayList<String>? = null
+        when (val value = this[key]) {
+            is List<*> -> for (item in value) {
+                if (item !is String && item !is Number) continue
+                val text = item.toString().trim()
+                if (text.isEmpty()) continue
+                if (result == null) result = ArrayList(minOf(value.size, 8))
+                result.add(text)
+            }
+            else -> {
+                val valueText = text(key) ?: continue
+                var start = 0
+                while (true) {
+                    val separator = valueText.indexOf(',', start)
+                    var left = start
+                    var right = if (separator < 0) valueText.length else separator
+                    while (left < right && valueText[left].isWhitespace()) left++
+                    while (right > left && valueText[right - 1].isWhitespace()) right--
+                    if (left < right) {
+                        if (result == null) result = ArrayList(2)
+                        result.add(valueText.substring(left, right))
+                    }
+                    if (separator < 0) break
+                    start = separator + 1
+                }
+            }
+        }
+        if (result != null) return result
+    }
+    return emptyList()
+}
 
 /** HTTP header names have no fixed spelling in configuration files. */
 internal fun Fields.headers(): Map<String, String> = buildMap {

@@ -94,6 +94,7 @@ python3 "$root/tools/verify-android-test-code.py" "$adb" "$port" "$serial" "$res
 classes=io.weave.client.ui.SavedReloadIntegrationTest,io.weave.client.subscription.SubscriptionRefreshReviewIntegrationTest,io.weave.client.subscription.SubscriptionStoreIntegrationTest,io.weave.client.data.CrossProcessSettingsIntegrationTest,io.weave.client.routing.RemoteRuleSetStoreIntegrationTest,io.weave.client.subscription.SubscriptionTransferIntegrationTest,io.weave.client.transfer.BackupRestoreIntegrationTest,io.weave.client.data.ProfileRecoveryIntegrationTest,io.weave.client.ui.StartupRecoveryIntegrationTest
 classes+=,io.weave.client.subscription.SubscriptionFocusedReadIntegrationTest
 classes+=,io.weave.client.subscription.QrImageReaderIntegrationTest#largePhotoAndOwnedBitmapDecodeTheSameUnicodePayload
+classes+=,io.weave.client.subscription.QrImageReaderIntegrationTest#capturedProviderImageIsOpenedOnceAndUnknownOversizeIsRejected
 classes+=,io.weave.client.subscription.QrLumaIntegrationTest#imageStripsMatchKotlinAndRespectOutputBoundaries
 classes+=,io.weave.client.subscription.QrLumaIntegrationTest#importsLargePngAndComparesLuminancePathsOnArt
 classes+=,io.weave.client.transfer.DavIncomingStageAndroidTest#realAtomicFilesKeepOldAndNewVersionsAcrossFailedAndConfirmedPublication
@@ -394,6 +395,7 @@ quality_cases=(
   io.weave.client.ui.SubscriptionLibraryUiTest#cachedCalendarDateFollowsLocaleAndSurvivesAnExpiryStateChange
   io.weave.client.data.LocalNetworkEvidenceStoreTest#renamingDoesNotChangeAuthorityOrReviveExpiredOrRevokedGrants
   io.weave.client.data.LocalNetworkEvidenceStoreTest#malformedIpModeRecoversWithoutTurningOnAppBypass
+  io.weave.client.data.LocalNetworkEvidenceStoreTest#malformedStoredGrantRestrictionsCannotBecomeAutomatic
   io.weave.client.ui.LocalNetworkEvidenceUiTest#showsSavedModeApartFromInstalledAndDropsMissingIpcEvidence
   io.weave.client.ui.LocalNetworkEvidenceUiTest#coreVersionIsExplicitAndRetiredOperationsDoNotPublish
   io.weave.client.ui.NetworkRecordsUiTest#histogramScrollsToTheMinuteOfTheSelectedBin

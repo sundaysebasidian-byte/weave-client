@@ -210,10 +210,11 @@ class RoutingRulesViewModel(application: Application) : AndroidViewModel(applica
                         it.packageName == owner && it.target.kind == io.weave.client.domain.RouteKind.BLOCK
                     })
                     val clock = io.weave.client.routing.RuleClock.now(context)
+                    val until = clock.deadline(minutes)
                     val action = if (exit.group != null) io.weave.client.routing.DestinationAction.GROUP
                         else io.weave.client.routing.DestinationAction.valueOf(exit.action.name)
                     val row = io.weave.client.routing.AppDomainRule(owner.orEmpty(), rule.value, action, group = exit.group,
-                        until = clock.deadline(minutes), created = clock.takeIf { minutes != 0 }, type = rule.type, pinned = exit.pinned)
+                        until = until, created = clock.takeIf { minutes != 0 }, type = rule.type, pinned = exit.pinned)
                     val rows = current.profiles.appRules
                     require(rows.none { it.selector == row.selector })
                     store.save(current, current.profiles.copy(appRules = rows + row))

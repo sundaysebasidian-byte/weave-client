@@ -287,7 +287,7 @@ private fun RecordsContent(
                     val rows = current.requests.filter { row ->
                         (!failuresOnly || row.failed) && matches(term, row.destination, row.rule, requestApp(row, labels), row.process)
                     }
-                    recordPlot(rows, columns, rtl, { it.at }, { it.failed })
+                    recordRequestPlot(rows, columns, rtl)
                 } else null
             }
             val queries = remember(current, tab, failuresOnly, term, labels, columns, rtl) {
@@ -295,7 +295,7 @@ private fun RecordsContent(
                     val rows = current.queries.filter { row ->
                         (!failuresOnly || row.inFailureFilter) && matches(term, row.name, row.server, queryApps(row, current, labels))
                     }
-                    recordPlot(rows, columns, rtl, { it.at }, { it.failed })
+                    recordQueryPlot(rows, columns, rtl)
                 } else null
             }
             val dnsScale = remember(queries) {

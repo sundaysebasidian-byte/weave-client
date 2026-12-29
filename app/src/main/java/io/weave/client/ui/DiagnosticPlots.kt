@@ -61,7 +61,24 @@ internal fun nearestRecordBin(bins: List<TimeBin?>, fraction: Float): TimeBin? {
 /** The list is newest first. Each bin points to its newest matching row, including preceding headers. */
 internal fun <T> recordPlot(rows: List<T>, columns: Int, rtl: Boolean, time: (T) -> Long, failed: (T) -> Boolean): RecordPlot<T> {
     if (rows.isEmpty()) return RecordPlot(emptyList(), emptyList())
-    val sorted = rows.sortedByDescending(time)
+    return plotSortedRecords(rows.sortedByDescending(time), columns, rtl, time, failed)
+}
+
+// Actual recording screens have immutable primitive timestamps. The typed comparator avoids
+// repeatedly boxing those Long keys, and the stable sort keeps equal-time arrival order.
+internal fun recordRequestPlot(rows: List<RecordedRequest>, columns: Int, rtl: Boolean): RecordPlot<RecordedRequest> {
+    if (rows.isEmpty()) return RecordPlot(emptyList(), emptyList())
+    return plotSortedRecords(rows.sortedWith { a, b -> b.at.compareTo(a.at) }, columns, rtl, { it.at }, { it.failed })
+}
+
+internal fun recordQueryPlot(rows: List<RecordedQuery>, columns: Int, rtl: Boolean): RecordPlot<RecordedQuery> {
+    if (rows.isEmpty()) return RecordPlot(emptyList(), emptyList())
+    return plotSortedRecords(rows.sortedWith { a, b -> b.at.compareTo(a.at) }, columns, rtl, { it.at }, { it.failed })
+}
+
+private fun <T> plotSortedRecords(
+    sorted: List<T>, columns: Int, rtl: Boolean, time: (T) -> Long, failed: (T) -> Boolean,
+): RecordPlot<T> {
     val first = time(sorted.last())
     val last = time(sorted.first())
     val size = if (first == last) 1 else columns.coerceIn(1, 64)

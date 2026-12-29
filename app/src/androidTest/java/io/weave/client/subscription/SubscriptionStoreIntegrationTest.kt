@@ -51,6 +51,86 @@ class SubscriptionStoreIntegrationTest {
         assertEquals(fields, parser.runtimeNodes(decoded.payload).single())
     }
 
+    @Test fun malformedNodeOptionsBlockAutomaticCandidatesButNotExplicitFixedRoutes() = isolated { context ->
+        val box = AndroidKeystoreSecretBox()
+        val store = SubscriptionSecretStore(context, box)
+        val body = "proxies: [{name: Main, type: socks5, server: 192.0.2.10, port: 1080}," +
+            "{name: Spare, type: socks5, server: 192.0.2.11, port: 1080}]"
+        val parsed = SubscriptionPayloadParser().parse(body)
+        val saved = store.save("Malformed options", "inline://fixture", body, parsed,
+            id = "11111111-1111-1111-1111-111111111111")
+        val main = saved.nodes.first()
+        val prefs = context.crossProcessPreferences("encrypted_subscriptions_v1")
+        val key = "subscription." + saved.id + ".node_options"
+        fun inject(text: String): String {
+            val ciphertext = box.encrypt(text.encodeToByteArray(), (saved.id + ":node-options:v1").encodeToByteArray())
+            assertTrue(prefs.edit().putString(key, ciphertext).commit())
+            return ciphertext
+        }
+        val good = SubscriptionOptions.DEFAULT.copy(aliases = mapOf(main.id to "My exit"),
+            hiddenIds = setOf(main.id), maxMultiplier = 2.0)
+        inject(requireNotNull(good.encodeNodeOptions()))
+        assertEquals(good, SubscriptionSecretStore(context, box).get(saved.id)!!.options)
+        inject("{}")
+        assertFalse(SubscriptionSecretStore(context, box).get(saved.id)!!.optionsUnreadable)
+        for (bad in listOf("""{"aliases":[] }""", """{"aliases":{"a":42}}""", """{"hidden":{}}""",
+            """{"hidden":[42]}""", """{"hidden":null}""", """{"limit":"2"}""", """{"limit":null}""")) {
+            val ciphertext = inject(bad)
+            val unreadable = SubscriptionSecretStore(context, box)
+            assertTrue("Declared malformed node option must be unreadable", unreadable.get(saved.id)!!.optionsUnreadable)
+            assertThrows(IllegalStateException::class.java) { unreadable.backupRows() }
+            assertEquals(ciphertext, context.crossProcessPreferences("encrypted_subscriptions_v1").getString(key, null))
+        }
+        val reopened = SubscriptionSecretStore(context, box)
+        val assembler = io.weave.client.core.engine.MihomoConfigAssembler(context, reopened)
+        val auto = io.weave.client.domain.RouteTarget(io.weave.client.domain.RouteKind.AUTO, "", saved.id)
+        val fixed = io.weave.client.domain.RouteTarget(io.weave.client.domain.RouteKind.FIXED, "", saved.id, main.id)
+        val mode = io.weave.client.domain.RoutingMode.RULE
+        fun groups(yaml: String): Map<String, Map<*, *>> =
+            (ClashYamlCodec.read(yaml)["proxy-groups"] as List<*>).map { it as Map<*, *> }
+                .associateBy { it["name"] as String }
+        val autoGroup = "sub." + saved.id + ".auto"
+        val rejected = groups(assembler.assemble(emptyList(), mode, auto).yaml)
+        assertEquals(listOf("REJECT"), rejected.getValue(autoGroup)["proxies"])
+        val fixedResult = groups(assembler.assemble(emptyList(), mode, fixed).yaml)
+        val fixedGroup = fixedResult.getValue("node." + saved.id + "." + main.id)
+        assertEquals("select", fixedGroup["type"])
+        assertEquals(listOf("provider_" + saved.id.filter(Char::isLetterOrDigit)), fixedGroup["use"])
+        val fixedFilter = Regex(fixedGroup["filter"] as String)
+        assertTrue(fixedFilter.matches("weave:" + saved.id.take(8) + ":" + main.name))
+        assertFalse(fixedFilter.matches("weave:" + saved.id.take(8) + ":" + saved.nodes[1].name))
+        val cross = io.weave.client.domain.NetworkPreferences(strategyScope = io.weave.client.domain.StrategyScope.CROSS_SUBSCRIPTION)
+        assertEquals(listOf("REJECT"), groups(assembler.assemble(emptyList(), mode, auto,
+            networkPreferences = cross).yaml).getValue("WEAVE-CROSS-AUTO")["proxies"])
+
+        val refs = saved.nodes.map { io.weave.client.routing.NodeRef(saved.id, it.id) }
+        val automatic = io.weave.client.routing.CustomProxyGroup(name = "automatic fixture", members = refs)
+        val selected = io.weave.client.routing.CustomProxyGroup(name = "selected fixture",
+            strategy = io.weave.client.routing.CustomGroupStrategy.SELECT, members = refs)
+        val dynamic = io.weave.client.routing.CustomProxyGroup(name = "dynamic fixture", members = emptyList(),
+            memberFilter = io.weave.client.routing.MemberFilter(saved.id))
+        io.weave.client.routing.CustomProxyGroupStore(context, box).save(listOf(automatic, selected, dynamic))
+        fun route(pkg: String, group: io.weave.client.routing.CustomProxyGroup) =
+            io.weave.client.domain.AppRoute(pkg, pkg, "", io.weave.client.domain.RouteTarget(
+                io.weave.client.domain.RouteKind.GROUP, "", groupId = group.id), 0L)
+        val routed = assembler.assemble(listOf(route("fixture.auto", automatic), route("fixture.select", selected),
+            route("fixture.dynamic", dynamic)), mode, fixed)
+        val routedGroups = groups(routed.yaml)
+        assertEquals(listOf("REJECT"), routedGroups.getValue("group." + automatic.id)["proxies"])
+        assertEquals(refs.map { "node." + it.subscriptionId + "." + it.nodeId },
+            routedGroups.getValue("group." + selected.id)["proxies"])
+        assertFalse("group." + dynamic.id in routedGroups)
+        assertTrue((ClashYamlCodec.read(routed.yaml)["rules"] as List<*>).contains("PROCESS-NAME,fixture.dynamic,REJECT"))
+
+        val healthy = store.save("Healthy", "inline://fixture", body, parsed,
+            id = "22222222-2222-2222-2222-222222222222")
+        val mixed = groups(assembler.assemble(emptyList(), mode, auto, networkPreferences = cross).yaml)
+            .getValue("WEAVE-CROSS-AUTO")
+        val exclude = Regex(mixed["exclude-filter"] as String)
+        assertTrue(exclude.matches("weave:" + saved.id.take(8) + ":" + main.name))
+        assertFalse(exclude.matches("weave:" + healthy.id.take(8) + ":" + main.name))
+    }
+
     @Test fun nodeEditsSurviveRefreshAndFallbackIsOneWay() = isolated { context ->
         val store = SubscriptionSecretStore(context)
         val body = "proxies: [{name: Main, type: socks5, server: 192.0.2.10, port: 1080}," +
@@ -956,6 +1036,40 @@ class SubscriptionStoreIntegrationTest {
     }
 
     private fun countingStartupIndexBox() = StartupIndexCountingBox(AndroidKeystoreSecretBox())
+
+    @Test fun sameLengthMiddleIndexCorruptionCannotReuseAuthenticationMemo() = isolated { context ->
+        val box = countingStartupIndexBox()
+        val payload = buildString {
+            appendLine("proxies:")
+            repeat(8) { index ->
+                appendLine("- name: Fixture-$index")
+                appendLine("  type: socks5")
+                appendLine("  server: 127.0.0.1")
+                appendLine("  port: 1080")
+            }
+        }
+        val saved = SubscriptionSecretStore(context, box).save("Synthetic", "inline://fixture", payload,
+            SubscriptionPayloadParser().parse(payload))
+        // A normal construction (not the startup scope) remembers the verified index.
+        val cached = SubscriptionSecretStore(context, box)
+        assertEquals(saved.nodes, cached.get(saved.id)?.nodes)
+        val field = "subscription.${saved.id}.node_metadata_encrypted"
+        val prefs = context.crossProcessPreferences("encrypted_subscriptions_v1")
+        val valid = requireNotNull(prefs.getString(field, null))
+        assertTrue(valid.length > 128)
+        val at = valid.length / 2
+        val replacement = if (valid[at] == 'A') 'B' else 'A'
+        val damaged = valid.substring(0, at) + replacement + valid.substring(at + 1)
+        assertEquals(valid.length, damaged.length)
+        assertEquals(valid.take(64), damaged.take(64))
+        assertEquals(valid.takeLast(64), damaged.takeLast(64))
+        assertNotEquals(valid, damaged)
+        assertTrue(prefs.edit().putString(field, damaged).commit())
+        val reopened = SubscriptionSecretStore(context, box)
+        assertEquals(saved.nodes, reopened.get(saved.id)?.nodes)
+        assertEquals(payload, reopened.readPayload(saved.id))
+        assertNotEquals(damaged, context.crossProcessPreferences("encrypted_subscriptions_v1").getString(field, null))
+    }
 
     @Test fun brokenNodeIndexIsRebuiltFromRetainedEncryptedPayload() = isolated { context ->
         val store = SubscriptionSecretStore(context)

@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import java.io.InputStream
 import com.google.zxing.NotFoundException
 import com.google.zxing.PlanarYUVLuminanceSource
 import kotlinx.coroutines.CancellationException
@@ -37,10 +38,21 @@ class QrCodeImageReader(context: Context) {
             throw SubscriptionImportException("二维码图片不能超过 20 MiB")
         }
 
-        val resolver = appContext.contentResolver
+        readCaptured { appContext.contentResolver.openInputStream(uri) }
+    }
+
+    /** Bounds and pixels must come from the same bounded provider snapshot. */
+    internal suspend fun readCaptured(open: () -> InputStream?): String = withContext(Dispatchers.IO) {
+        val owner = currentCoroutineContext()
+        val encoded = qrImageReadStage {
+            readQrImageEnvelope(open) { owner.ensureActive() }
+        }.getOrElse { error ->
+            if (error is QrImageTooLarge) throw error
+            throw SubscriptionImportException("无法读取所选二维码图片")
+        }
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         qrImageReadStage {
-            resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+            BitmapFactory.decodeByteArray(encoded, 0, encoded.size, bounds)
         }.getOrElse {
             throw SubscriptionImportException("无法读取所选二维码图片")
         }
@@ -56,9 +68,15 @@ class QrCodeImageReader(context: Context) {
         val bitmap = qrImageReadStage(disposeOnCancellation = { decoded: Bitmap? ->
             if (decoded != null && !decoded.isRecycled) decoded.recycle()
         }) {
-            resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+            BitmapFactory.decodeByteArray(encoded, 0, encoded.size, options)
         }.getOrNull() ?: throw SubscriptionImportException("无法读取所选二维码图片")
 
+        // A decoder may round up the last sampled pixel. Reject larger unexpected output
+        // before allocating the luminance plane, without changing the existing sample size.
+        if (bitmap.width > MAX_DECODE_DIMENSION + 1 || bitmap.height > MAX_DECODE_DIMENSION + 1) {
+            bitmap.recycle()
+            throw SubscriptionImportException("无法读取所选二维码图片")
+        }
         readBitmap(bitmap, allowNative = true)
     }
 
@@ -105,7 +123,6 @@ class QrCodeImageReader(context: Context) {
     }
 
     private companion object {
-        const val MAX_QR_IMAGE_BYTES = 20L * 1024L * 1024L
         // A 1536px edge is ample for phone screenshots and keeps ZXing's temporary pixel array
         // bounded when a user selects a very large camera image.
         const val MAX_DECODE_DIMENSION = 1536
