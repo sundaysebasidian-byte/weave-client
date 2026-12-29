@@ -119,7 +119,13 @@ internal fun hopMarks(delays: List<Double?>, canvasWidth: Float, targetWidth: Fl
 }
 
 internal fun hopStrand(marks: List<HopMark>): OneStroke? {
-    if (marks.size < 2) return null
+    val only = marks.singleOrNull()
+    // One hop still has a beginning: the device itself.
+    if (only != null) return toolLine(48, 5f) { i, u ->
+        x[i] = 8f + (only.x - 8f) * u
+        y[i] = flowHeight(only.y + 42f, only.y, u)
+    }
+    if (marks.isEmpty()) return null
     return toolLine(1 + 16 * marks.lastIndex, 5f) { i, u ->
         val p = u * marks.lastIndex
         val k = p.toInt().coerceAtMost(marks.lastIndex - 1)

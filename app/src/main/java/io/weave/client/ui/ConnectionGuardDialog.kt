@@ -107,7 +107,7 @@ internal fun ConnectionGuardDialog(
         ToolMotifPicture(ToolMotif.GUARD,
             stringResource(R.string.tool_summary, stringResource(R.string.guard_always), stringResource(protection)),
             active = always == true, ink = ink)
-        WeaveToolSection(contentPadding = PaddingValues(6.dp)) {
+        WeaveToolSection(contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)) {
             GuardRow(R.string.guard_always, protection, onClick = onVpn)
             GuardRow(R.string.guard_bg, when (device.restricted) {
                 true -> R.string.guard_limited

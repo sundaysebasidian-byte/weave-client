@@ -15,6 +15,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.runtime.remember
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.sp
@@ -28,6 +29,9 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import io.weave.client.R
 import io.weave.client.domain.TrafficFormat
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.sin
 
 @Composable
 internal fun TrafficFlowChart(
@@ -83,16 +87,19 @@ internal fun TrafficFlowChart(
                 val end = animateFloatAsState(to, WeaveMotion.standard(), label = "exit")
                 val opacity = animateFloatAsState(alpha, WeaveMotion.quick(), label = "selection")
                 val line = remember(band.width) {
-                    toolLine(60, (band.width * .8f).coerceIn(2f, 14f)) { i, u -> x[i] = u }
+                    toolLine(60, (band.width * .6f).coerceIn(2f, 9f)) { i, u -> x[i] = u }
                 }
                 Canvas(Modifier.matchParentSize()) {
                     val a = (if (motion) start.value else from) * size.height
                     val b = (if (motion) end.value else to) * size.height
-                    val color = ink.copy(alpha = if (motion) opacity.value else alpha)
+                    // Opaque: the segments overlap, so a translucent ink would show stripes.
+                    val color = ink.copy(alpha = if (motion) opacity.value else alpha).compositeOver(scheme.background)
+                    // A level band still reads as a thread, not as a bar.
+                    val wave = (1 - abs(a - b) / 24.dp.toPx()).coerceIn(0f, 1f) * 7.dp.toPx()
                     var last = Offset(visualX(0f, rtl) * size.width, a)
                     for (i in 1 until line.count) {
                         val u = line.x[i]
-                        val next = Offset(visualX(u, rtl) * size.width, flowHeight(a, b, u))
+                        val next = Offset(visualX(u, rtl) * size.width, flowHeight(a, b, u) + wave * sin(2 * PI * u).toFloat())
                         drawLine(color, last, next, line.width[i].dp.toPx(), StrokeCap.Round)
                         last = next
                     }

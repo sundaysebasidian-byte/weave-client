@@ -152,7 +152,7 @@ internal fun ToolNumber(value: String, modifier: Modifier = Modifier, size: Int 
             .copy(textDirection = if (numeric) TextDirection.Ltr else TextDirection.Content),
         fontFamily = FontFamily.Serif, fontWeight = FontWeight.Medium, letterSpacing = (-0.8).sp,
         textAlign = TextAlign.Center, lineHeight = (size + 6).sp,
-        maxLines = 1, autoSize = TextAutoSize.StepBased(12.sp, size.sp, 1.sp),
+        maxLines = if (numeric) 1 else 2, autoSize = TextAutoSize.StepBased(12.sp, size.sp, 1.sp),
     )
 }
 

@@ -244,9 +244,11 @@ internal fun MeasureToolScreen(
             localizedContentDescription("取消"), { if (!run.running) onStart() }, run::cancel, inputs) {
             val failure = run.failure?.let { reasonText(it) }
             val cancelled = if (run.cancelled) stringResource(R.string.tool_cancelled) else null
-            if (!hasResult || failure != null) ToolActivity(heading, run.running, failure, cancelled)
+            if (!hasResult) ToolActivity(heading, run.running, failure, cancelled)
             if (cancelled != null) ToolCaption(cancelled, Modifier.testTag("measure-cancelled"))
             results()
+            // A later step can fail after an earlier one answered: keep the figure, explain below it.
+            if (hasResult && failure != null) ToolCaption(failure, Modifier.testTag("measure-failure"))
         }
     }
 }

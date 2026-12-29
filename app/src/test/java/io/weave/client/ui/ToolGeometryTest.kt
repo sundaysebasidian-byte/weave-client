@@ -40,7 +40,11 @@ class ToolGeometryTest {
         assertNull(hopStrand(emptyList()))
         val one = hopMarks(listOf(Double.MAX_VALUE), 360f, 48f)
         assertEquals(HopMark(0, 180f, 126f, Double.MAX_VALUE), one.single())
-        assertNull(hopStrand(one))
+        // A single hop is reached from the device: the thread ends exactly on its mark.
+        val single = checkNotNull(hopStrand(one))
+        bounded(single, 272f, 5f)
+        assertEquals(one[0].x, single.x.last(), .01f)
+        assertEquals(one[0].y, single.y.last(), .01f)
         val silent = hopMarks(List(30) { if (it % 2 == 0) null else Double.NaN }, 320f, 48f)
         assertTrue(silent.all { it.delay == null })
         assertEquals(listOf(0, 6, 12, 17, 23, 29), silent.map { it.index })

@@ -293,7 +293,7 @@ private fun SpeedResult(download: SpeedOutcome?, upload: SpeedOutcome?, transfer
             download?.failure?.let { "$downLabel · " + reasonText(it) },
             upload?.failure?.let { "$upLabel · " + reasonText(it) },
         )
-        if (!running && failures.isNotEmpty()) {
+        if (!running && reports.isEmpty() && failures.isNotEmpty()) {
             ToolActivity(stringResource(R.string.plot_speed), false, failures.joinToString(" · "))
         } else if (!running && reports.isNotEmpty()) {
             val values = listOfNotNull(down?.let { "$downLabel ${reading(it)} Mbps" }, up?.let { "$upLabel ${reading(it)} Mbps" })
@@ -314,6 +314,7 @@ private fun SpeedResult(download: SpeedOutcome?, upload: SpeedOutcome?, transfer
                     }
                 }
             }
+            if (!running && failures.isNotEmpty()) ToolCaption(failures.joinToString(" · "), Modifier.testTag("measure-failure"))
             val used = reports.fold(0L) { sum, report -> saturatedSum(sum, report.bytes.coerceAtLeast(0)) }
             WeaveToolSection(Modifier.padding(horizontal = WeaveUiTokens.screenHorizontal)) {
                 StepRow(stringResource(R.string.mt_line), reports.map { exitPath("", it.chain) }.distinct().joinToString(" · "),
@@ -514,8 +515,7 @@ internal fun PathScreen(source: MeasureSource, nodes: List<ProxyNode>, onDismiss
         target = node?.label() ?: target.displayTarget(),
         parameter = when {
             node != null -> stringResource(R.string.mt_node_server)
-            target == null -> stringResource(R.string.diag_input)
-            ':' in target.host || LocalRouteRuleValidator.parseIpv4Address(target.host, target.host.length) != null -> "IP"
+            target != null && (':' in target.host || LocalRouteRuleValidator.parseIpv4Address(target.host, target.host.length) != null) -> "IP"
             else -> localizedContentDescription("域名")
         },
         hasResult = trace != null,

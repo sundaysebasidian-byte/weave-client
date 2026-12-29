@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -95,8 +96,10 @@ internal fun ToolActivity(title: String, running: Boolean, failure: String? = nu
         } else {
             line.shape(8f, 352f, 90f, 0f, .5f, if (running) 17f else 9f, phase?.value ?: 0f)
             line.taper(line.count, 5f, 1.2f)
-            inkLine(line, if (running) scheme.onSurface else scheme.onSurfaceVariant.copy(alpha = .46f))
+            inkLine(line, if (running) scheme.onSurface else
+                // Opaque: the segments overlap, so a translucent ink would show stripes.
+                scheme.onSurfaceVariant.copy(alpha = .46f).compositeOver(scheme.background))
         }
     }
-    if (failure != null) ToolCaption(failure, Modifier.testTag("measure-failure"))
+    if (failure != null) ToolNumber(failure, Modifier.padding(horizontal = 20.dp).testTag("measure-failure"), 34, numeric = false)
 }
