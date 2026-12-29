@@ -1,4 +1,4 @@
-name: Weave reusable ARM64 exact candidate acceptance
+name: Weave reusable ARM64 V3 OIDC claim-only qualification
 on:
   push:
     branches: [weave-ftl-cloud-qa]
@@ -12,7 +12,7 @@ jobs:
       github.ref == 'refs/heads/weave-ftl-cloud-qa' &&
       github.workflow_ref == 'sundaysebasidian-byte/weave-client/.github/workflows/ftl-spark-dispatch.yml@refs/heads/weave-ftl-cloud-qa' &&
       github.event_name == 'push' &&
-      github.event.before == 'a94234a3e0a3f37dcaf6211a44d83225415f3540' &&
+      github.event.before == 'b00f4799e3a8434c8957b1e5c566a38c3e5c7b36' &&
       github.event.created == false &&
       github.event.deleted == false &&
       github.event.forced == false &&
@@ -20,8 +20,8 @@ jobs:
     permissions:
       actions: read
       id-token: write
-    uses: sundaysebasidian-byte/weave-client/.github/workflows/ftl-arm64-worker.yml@94cc36279e86bd85bc21d4f7d115a7db15b81a1b
+    uses: sundaysebasidian-byte/weave-client/.github/workflows/ftl-arm64-worker.yml@f6faea2de701f811575b8c48b9c39cdd6a439789
     with:
-      manifest: '{"app_bytes":114449452,"app_sha":"cef18587455fac84c256faa5a6d402f07ca5d4fdadf3805ca2657528147b25f5","archive_bytes":52990661,"archive_sha":"18a86bf701120f1c5492595692cd4590550931e79702d33fb44a5749aa863676","artifact":18142683017,"base":"e8140fd5e4285b15191a8ca4e6da7b4b917c0a4b","branch":"ux/android-daily-0.8.37-b205-1229","checkout":"cbab3f5493009e6c1bd93789b409c0f696dfb5e1","core_sha":"65a02aab445b9356ba59d5d9e7526dc283744c25e28e00659629d822444842aa","head":"091f0bbb5915e6e5891c94d0d0ccb6b3f5552906","job":162477257367,"pr":292,"receipt_bytes":383,"receipt_sha":"edeebc5fa004dd6a04f8d4e3cd573166b3ec6b65cb6e7f5f181a35aaa368a7f5","run":52517195203,"test_bytes":3385639,"test_sha":"7ca1ef2c611c3718cd5d67ab81ff023b1964036f23211c5cbd83e8f29ed12752","tree":"5bae45ed488c4e2552aea476ff0f26f7da9e1964"}'
-      expected_worker_sha: '94cc36279e86bd85bc21d4f7d115a7db15b81a1b'
-      claim_only: false
+      manifest: '{}'
+      expected_worker_sha: 'f6faea2de701f811575b8c48b9c39cdd6a439789'
+      claim_only: true
