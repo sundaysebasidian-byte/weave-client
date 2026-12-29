@@ -424,6 +424,7 @@ quality_cases=(
   io.weave.client.ui.MeasureUiTest#loadingANodeKeepsTheOpenToolAcrossTheReconnect
   io.weave.client.ui.MeasureUiTest#ownSpeedServersReplaceTheDefaultOnes
   io.weave.client.ui.MeasureUiTest#ownStunServerIsTheOnlyOneContacted
+  io.weave.client.ui.MeasureUiTest#onlyAnEmptyTargetTakesTheKeyboardWhenParametersOpen
   io.weave.client.ui.MeasureUiTest#certificateProblemsAreNamed
   io.weave.client.ui.MeasureUiTest#pathCanTargetANodeServer
   io.weave.client.ui.MeasureUiTest#meteredBatchRequiresConsentAndDividesTheLimit

@@ -111,7 +111,7 @@ internal fun CompareScreen(source: MeasureSource, nodes: List<ProxyNode>, onDism
         inputs = { go ->
             CompareChips(lines, { lines = it; rows = emptyList(); run.clear() }, nodes, !run.running, labels = names)
             MeasureField(address, { address = it; rows = emptyList(); run.clear() }, stringResource(R.string.diag_input),
-                target != null, !run.running, "measure-target", go)
+                target != null, !run.running, "measure-target", go, focusWhenEmpty = true)
         },
     ) {
         val ordered = remember(rows, run.running) {
@@ -423,7 +423,7 @@ internal fun TlsScreen(source: MeasureSource, nodes: List<ProxyNode>, onDismiss:
         },
         inputs = { go ->
             MeasureField(address, { address = it; reset() }, stringResource(R.string.diag_input), target != null, !run.running,
-                "measure-target", go)
+                "measure-target", go, focusWhenEmpty = true)
             LineChips(line, { line = it; reset() }, nodes, !run.running)
         },
     ) {
@@ -540,7 +540,7 @@ internal fun PathScreen(source: MeasureSource, nodes: List<ProxyNode>, onDismiss
                     })
             }
             if (node == null) MeasureField(address, { address = it; reset() }, stringResource(R.string.diag_input), target != null, !run.running,
-                "measure-target", go)
+                "measure-target", go, focusWhenEmpty = true)
             if (picking) NodePickerDialog(nodes, setOfNotNull(node), 1, onDismiss = { picking = false }) { picked ->
                 picking = false
                 node = picked.first()
