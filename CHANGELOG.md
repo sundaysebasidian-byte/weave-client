@@ -13,7 +13,8 @@ ARM64，Android 8.0+。v0.4.0-rc5 起改用新包名 Weave Next，可与旧版�
 
 | 版本 | 日期 | 主要变化 |
 |---|---|---|
-| [v0.8.31](docs/releases/weave-next-v0.8.31.md) | 待发布 | 改善订阅、导入、备份和共享连接的可靠性，减少大型节点目录、策略审查、网络诊断及配置生成的重复处理 |
+| [v0.8.32](docs/releases/weave-next-v0.8.32.md) | 待发布 | 改善二维码、证书认证、规则刷新和备份、LAN 导入的边界处理；减少诊断及列表处理的重复分配 |
+| [v0.8.31](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.8.31) | 2026-12-29 | 改善订阅、导入、备份和共享连接的可靠性，减少大型节点目录、策略审查、网络诊断及配置生成的重复处理 |
 | [v0.8.30](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.8.30) | 2026-12-29 | 订阅与备份可靠性、连接和列表展示修正，减少节点校验、匹配、连接历史解码和版本排序的重复工作 |
 | [v0.8.29](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.8.29) | 2026-12-29 | 应用限额与流量计数、连接归属及关闭安全、自动连接和线路测速；减少诊断与网络状态的重复处理 |
 | [v0.8.28](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.8.28) | 2026-12-28 | 诊断与连接证据校验、节点通知和自动恢复、流量记录授权切换；优化常用列表与本地记录处理 |

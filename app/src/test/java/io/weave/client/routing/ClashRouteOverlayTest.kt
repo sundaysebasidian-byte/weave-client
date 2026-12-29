@@ -60,4 +60,16 @@ class ClashRouteOverlayTest {
         assertEquals(listOf("udp", "port:443-444", "192.0.2.0/24"), plan.rules.map { it.value })
         assertEquals(5, plan.omitted)
     }
+
+    @Test fun catalogueRetainsAmbiguousNamesAcrossThirdAndLaterOccurrences() {
+        val same = List(4) { node.copy(id = "duplicate-$it") }
+        val unique = node.copy(id = "distinct", name = "other")
+        val caseVariant = node.copy(id = "case", name = "Primary")
+        val result = indexClashOverlayNodes(same + unique + caseVariant)
+        assertTrue(result.containsKey("primary"))
+        assertNull(result["primary"])
+        assertSame(unique, result["other"])
+        assertSame(caseVariant, result["Primary"])
+        assertFalse(result.containsKey("missing"))
+    }
 }

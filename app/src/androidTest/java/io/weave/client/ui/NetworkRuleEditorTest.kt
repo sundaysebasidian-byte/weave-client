@@ -3,8 +3,10 @@ package io.weave.client.ui
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
@@ -16,6 +18,8 @@ import io.weave.client.routing.AppDomainRule
 import io.weave.client.routing.DestinationAction
 import io.weave.client.routing.DnsOverride
 import io.weave.client.routing.NetworkProfiles
+import io.weave.client.routing.RuleClock
+import io.weave.client.routing.remaining
 import io.weave.client.ui.theme.WeaveTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -32,22 +36,62 @@ class NetworkRuleEditorTest {
 
     @Test fun temporaryDomainUsesSelectedExpiryAndShowsRemainingTime() {
         val draft = mutableStateOf(NetworkProfiles())
+        val viewGeneration = mutableStateOf(0)
         compose.setContent {
-            WeaveTheme { AppExceptions(choices, draft.value) { draft.value = it } }
+            WeaveTheme {
+                key(viewGeneration.value) { AppExceptions(choices, draft.value) { draft.value = it } }
+            }
         }
         text(R.string.rule_any_app).performScrollTo().performClick()
         editor.performTextInput("api.example.org")
         text(R.string.rule_hour).performScrollTo().performClick()
         compose.onNodeWithTag("app-rule-apply").performScrollTo().performClick()
-        compose.runOnIdle {
+        val saved = compose.runOnIdle {
             val rule = draft.value.appRules.single()
             assertEquals("", rule.app)
             assertEquals("api.example.org", rule.domain)
             assertEquals(3_600_000L, rule.until - requireNotNull(rule.created).wall)
+            rule
         }
-        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("api.example.org", substring = true))
-        compose.waitUntil(5_000) { compose.onAllNodesWithTag("rule-remaining").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithTag("rule-remaining").performScrollTo().assertIsDisplayed()
+        val rowText = hasText("api.example.org", substring = true)
+        val remaining = hasTestTag("rule-remaining") and
+            hasAnySibling(rowText or hasAnyDescendant(rowText))
+        val rowKey = "${saved.app}/${saved.type}/${saved.domain}/${saved.link}/${saved.until > 0}"
+
+        fun assertDisplayedRemaining(before: RuleClock) {
+            val list = compose.onNode(hasScrollToKeyAction())
+            list.performScrollToKey(rowKey)
+            compose.waitUntil(5_000) { compose.onAllNodes(remaining).fetchSemanticsNodes().size == 1 }
+            // The keyed list can find a fresh descendant even when the prior lazy item was disposed.
+            list.performScrollToNode(remaining)
+            val progress = compose.onNode(remaining).assertIsDisplayed()
+                .fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo]
+            val after = RuleClock.now(context)
+            assertEquals(0f..1f, progress.range)
+            assertEquals(0, progress.steps)
+            assertTrue("Displayed countdown must agree with the saved rule and current clock",
+                countdownMatchesClock(saved, before, after, progress.current))
+            compose.runOnIdle { assertEquals(saved, draft.value.appRules.single()) }
+        }
+
+        // First verify the immediate save journey, before forcing any composition recreation.
+        assertDisplayedRemaining(requireNotNull(saved.created))
+        val beforeRecreation = RuleClock.now(context)
+        compose.runOnIdle { viewGeneration.value += 1 }
+        // Recreate the list and its asynchronous clock from the SAME saved rule.
+        assertDisplayedRemaining(beforeRecreation)
+    }
+
+    private fun countdownMatchesClock(rule: AppDomainRule, before: RuleClock, after: RuleClock, current: Float): Boolean {
+        val duration = rule.until - requireNotNull(rule.created).wall
+        val earliest = rule.remaining(before)
+        val latest = rule.remaining(after)
+        // Clock read and semantics observation bracket the actual sampled fraction; 1e-6 only
+        // covers Float rounding, not stale progress or an expired/missing rule.
+        return duration > 0 && latest in 1..earliest && earliest <= duration &&
+            current > 0f && current <= 1f &&
+            current >= latest.toFloat() / duration - 0.000001f &&
+            current <= earliest.toFloat() / duration + 0.000001f
     }
 
     @Test fun fullAppListCanReplaceTheExactKeyButCannotAppend() {

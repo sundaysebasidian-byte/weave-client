@@ -14,7 +14,8 @@ internal class LanImportDraft(
     }
 
     fun editCode(value: String): LanImportDraft {
-        val next = value.filter(Char::isDigit).take(6)
+        // Keep one overflow digit so a pasted longer proof cannot silently authorize its prefix.
+        val next = value.filter(Char::isDigit).take(7)
         return if (next == confirmationCode) this else LanImportDraft(link, next, lastScanRevision)
     }
 

@@ -22,4 +22,14 @@ class RouteTargetAvailabilityTest {
         assertFalse(RouteTarget(RouteKind.AUTO, "", "removed").hasLiveSubscriptionExit(subscriptions, listOf(node)))
         assertTrue(RouteTarget(RouteKind.DIRECT, "").hasLiveSubscriptionExit(emptyList(), emptyList()))
     }
+    @Test fun manualProviderIsAvailableOnlyForItsExplicitNode() {
+        val manual = usable.copy(id = "manual", manualNode = true)
+        val fixed = RouteTarget(RouteKind.FIXED, "", manual.id, node.id)
+        val auto = RouteTarget(RouteKind.AUTO, "", manual.id)
+        val nodes = listOf(node.copy(subscriptionId = manual.id), node)
+        assertFalse(auto.hasLiveSubscriptionExit(listOf(manual, usable), nodes))
+        assertTrue(fixed.hasLiveSubscriptionExit(listOf(manual, usable), nodes))
+        assertTrue(RouteTarget(RouteKind.AUTO, "", usable.id).hasLiveSubscriptionExit(listOf(manual, usable), nodes))
+        assertFalse(fixed.hasLiveSubscriptionExit(listOf(manual.copy(hasRuntimePayload = false)), nodes))
+    }
 }

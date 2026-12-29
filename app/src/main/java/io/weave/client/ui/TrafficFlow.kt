@@ -121,11 +121,16 @@ internal fun trafficFlow(rows: List<CoreConnection>): TrafficFlow {
         (2f + (28 * (bytes / total)).toFloat()).coerceAtMost(maxWidth)
     }
     val height = maxOf(apps.size, exits.size) * 52
+    // Sum in the original width-map insertion order without materializing a map per axis owner.
     val left = apps.mapIndexed { i, app ->
-        app to ((i + 0.5f) * height / apps.size - widths.filterKeys { it.first == app }.values.sum() / 2)
+        var sum = 0f
+        for ((key, width) in widths) if (key.first == app) sum += width
+        app to ((i + 0.5f) * height / apps.size - sum / 2)
     }.toMap(mutableMapOf())
     val right = exits.mapIndexed { i, exit ->
-        exit to ((i + 0.5f) * height / exits.size - widths.filterKeys { it.second == exit }.values.sum() / 2)
+        var sum = 0f
+        for ((key, width) in widths) if (key.second == exit) sum += width
+        exit to ((i + 0.5f) * height / exits.size - sum / 2)
     }.toMap(mutableMapOf())
     val bands = buildList {
         for (app in apps) for (exit in exits) {

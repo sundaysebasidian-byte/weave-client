@@ -21,12 +21,14 @@ import java.util.UUID
 
 internal data class LauncherEntry(val id: String, val node: ProxyNode?)
 
-internal fun launcherFavorites(nodes: List<ProxyNode>, favorites: Set<String>, sources: Set<String>): List<LauncherEntry> =
-    nodes.asSequence().filter {
+internal fun launcherFavorites(nodes: List<ProxyNode>, favorites: Set<String>, sources: Set<String>): List<LauncherEntry> {
+    if (favorites.isEmpty() || sources.isEmpty() || nodes.isEmpty()) return emptyList()
+    return nodes.asSequence().filter {
         it.subscriptionId in sources && "${it.subscriptionId}/${it.id}" in favorites && !it.hidden
     }.map { node ->
         LauncherEntry("wv-" + UUID.nameUUIDFromBytes(node.controlId().encodeToByteArray()), node)
     }.distinctBy { it.id }.toList()
+}
 
 internal fun launcherEntries(mode: String, available: List<LauncherEntry>, slots: Int): List<LauncherEntry> {
     if (slots <= 0 || mode == "off") return emptyList()

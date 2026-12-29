@@ -49,7 +49,9 @@ internal object MeasureEndpoints {
 
     fun stunServer(input: String): String? {
         val text = input.trim().removePrefix("stun:")
-        if ("://" in text || '/' in text) return null
+        // This control accepts a host and optional port, not a pasted web URL.
+        // DiagnosisTarget strips URL decorations; do not let them change the chosen STUN endpoint.
+        if (text.any { it == '/' || it == '@' || it == '?' || it == '#' }) return null
         val target = DiagnosisTarget.parse(text) ?: return null
         val explicit = if (text.startsWith('[')) text.substringAfter(']').startsWith(':') else text.count { it == ':' } == 1
         return ConnectionEndpoint.withPort(target.host, (if (explicit) target.port else 3478).toString())

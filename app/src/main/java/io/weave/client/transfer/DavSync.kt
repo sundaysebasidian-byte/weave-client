@@ -22,7 +22,7 @@ internal class DavSync(context: Context) {
     private val app = context.applicationContext
     private val prefs = app.getSharedPreferences("dav-schedule-v1", Context.MODE_PRIVATE)
     private val scheduler = app.getSystemService(JobScheduler::class.java)
-    private val staged = AtomicFile(File(app.noBackupFilesDir, "dav-incoming-v1"))
+    private val staged = DavIncomingStage(app.noBackupFilesDir, ::AtomicDavIncomingBlob)
     private val box = AndroidKeystoreSecretBox()
 
     data class Status(val enabled: Boolean, val lastRun: Long, val failed: Boolean, val pending: String?)
@@ -52,6 +52,9 @@ internal class DavSync(context: Context) {
             check(!prefs.contains("id"))
             save { clear().putString("id", id).putString("config", record) }
             try {
+                // A prior failed disable may have cleared in-memory preferences only. Retire
+                // incoming files strictly after this replacement configuration is confirmed.
+                staged.clear()
                 check(requireNotNull(scheduler).schedule(job) == JobScheduler.RESULT_SUCCESS)
             } catch (error: Exception) {
                 save { clear() }
@@ -63,12 +66,14 @@ internal class DavSync(context: Context) {
     fun disable() = synchronized(lock) {
         save { clear() }
         scheduler?.cancel(ID)
-        staged.delete()
+        staged.clear()
     }
 
     fun incoming(expected: String): ByteArray = synchronized(lock) {
         check(prefs.getString("incoming", null) == expected)
-        staged.openRead().use { BackupFileReader.read(it, BackupCodec.MAX_BACKUP_BYTES) {} }
+        staged.open(expected, prefs.getBoolean("incomingVersioned", false)).use {
+            BackupFileReader.read(it, BackupCodec.MAX_BACKUP_BYTES) {}
+        }
     }
 
     suspend fun run(remote: WebDavSnapshots, backup: WeaveBackup) {
@@ -106,15 +111,10 @@ internal class DavSync(context: Context) {
                     if (!opened) unreadable = latest
                     if (opened) synchronized(lock) {
                         current()
-                        val output = staged.startWrite()
-                        try {
-                            output.write(data)
-                            staged.finishWrite(output)
-                        } catch (error: Exception) {
-                            staged.failWrite(output)
-                            throw error
+                        staged.publish(latest, data) {
+                            current()
+                            save { putString("incoming", latest).putBoolean("incomingVersioned", true) }
                         }
-                        save { putString("incoming", latest) }
                     }
                 }
                 current()
@@ -135,6 +135,9 @@ internal class DavSync(context: Context) {
                             putStringSet("own", uploaded)
                         }
                     }
+                    // This commit also confirms the current incoming pointer after a prior failed
+                    // commit. Only now may obsolete staging files be retired.
+                    staged.prune(prefs.getString("incoming", null), prefs.getBoolean("incomingVersioned", false))
                 }
             } finally { password.fill('\u0000') }
         } catch (cancelled: CancellationException) {
@@ -154,6 +157,30 @@ internal class DavSync(context: Context) {
         const val ID = 4110
         val lock = Any()
     }
+}
+
+internal class AtomicDavIncomingBlob(file: File) : DavIncomingStage.Blob {
+    private val stored = AtomicFile(file)
+
+    override fun openRead(): java.io.InputStream? = try {
+        stored.openRead()
+    } catch (missing: java.io.FileNotFoundException) {
+        if (stored.baseFile.exists()) throw missing
+        null
+    }
+
+    override fun write(data: ByteArray) {
+        val output = stored.startWrite()
+        try {
+            output.write(data)
+            stored.finishWrite(output)
+        } catch (error: Exception) {
+            stored.failWrite(output)
+            throw error
+        }
+    }
+
+    override fun delete() = stored.delete()
 }
 
 class DavSyncJob : JobService() {

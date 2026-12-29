@@ -30,7 +30,7 @@ internal data class ClashRouteOverlay(
         fun parse(text: String, nodes: List<ProxyNode>, preferences: NetworkPreferences): ClashRouteOverlay {
             require(text.length in 1..LIMIT)
             val root = ClashYamlCodec.read(text)
-            val catalogue = nodes.groupBy { it.name }
+            val catalogue = indexClashOverlayNodes(nodes)
             val rawGroups = root["proxy-groups"] as? List<*> ?: emptyList<Any>()
             val rawRules = root["rules"] as? List<*> ?: emptyList<Any>()
             val rawDns = root["dns"] as? Map<*, *> ?: emptyMap<Any, Any>()
@@ -50,7 +50,7 @@ internal data class ClashRouteOverlay(
                 val nested = members.all { it is String && it in ids }
                 val children = if (nested) members.map { ids.getValue(it as String) } else emptyList()
                 val refs = if (nested) emptyList() else members.map { key ->
-                    val node = catalogue[key]?.singleOrNull() ?: return@mapNotNull null
+                    val node = catalogue[key] ?: return@mapNotNull null
                     NodeRef(node.subscriptionId, node.id)
                 }
                 val group = CustomProxyGroup(id, name, strategy, refs, childGroups = children)
@@ -112,4 +112,14 @@ internal data class ClashRouteOverlay(
             return ClashRouteOverlay(groups, rules, overrides.values.toList(), omitted)
         }
     }
+}
+
+/** Retain only the unique node per exact name; null records an ambiguous name. */
+internal fun indexClashOverlayNodes(nodes: List<ProxyNode>): Map<String, ProxyNode?> {
+    val byName = HashMap<String, ProxyNode?>()
+    for (node in nodes) {
+        val name = node.name
+        byName[name] = if (byName.containsKey(name)) null else node
+    }
+    return byName
 }

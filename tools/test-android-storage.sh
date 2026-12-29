@@ -93,6 +93,10 @@ fi
 python3 "$root/tools/verify-android-test-code.py" "$adb" "$port" "$serial" "$results" "$product_id" "$test_id"
 classes=io.weave.client.ui.SavedReloadIntegrationTest,io.weave.client.subscription.SubscriptionRefreshReviewIntegrationTest,io.weave.client.subscription.SubscriptionStoreIntegrationTest,io.weave.client.data.CrossProcessSettingsIntegrationTest,io.weave.client.routing.RemoteRuleSetStoreIntegrationTest,io.weave.client.subscription.SubscriptionTransferIntegrationTest,io.weave.client.transfer.BackupRestoreIntegrationTest,io.weave.client.data.ProfileRecoveryIntegrationTest,io.weave.client.ui.StartupRecoveryIntegrationTest
 classes+=,io.weave.client.subscription.SubscriptionFocusedReadIntegrationTest
+classes+=,io.weave.client.subscription.QrImageReaderIntegrationTest#largePhotoAndOwnedBitmapDecodeTheSameUnicodePayload
+classes+=,io.weave.client.subscription.QrLumaIntegrationTest#imageStripsMatchKotlinAndRespectOutputBoundaries
+classes+=,io.weave.client.subscription.QrLumaIntegrationTest#importsLargePngAndComparesLuminancePathsOnArt
+classes+=,io.weave.client.transfer.DavIncomingStageAndroidTest#realAtomicFilesKeepOldAndNewVersionsAcrossFailedAndConfirmedPublication
 instrument_args=(-e weaveIsolatedEmulator 1 -e class "$classes")
 slow_timing=()
 if [[ ${WEAVE_HOSTED_SLOW_TIMING:-} == 1 ]]; then
@@ -193,6 +197,7 @@ awk '
 
 # Extra isolated interaction cases; keep the existing storage, routing and manifest receipts unchanged.
 quality_cases=(
+  io.weave.client.ui.LanConfirmationOverflowUiTest#overlongConfirmationDisablesImportAndCorrectionSubmitsExactlySixDigits
   io.weave.client.ui.DiagnosticsHomeUiTest#stretchesStayOnTheCircleCentersWhenLabelsWrap
   io.weave.client.ui.LiveConnectionUiTest#summaryNeverLeavesTheCountOnItsOwnAtLargeFont
   io.weave.client.ui.LiveConnectionUiTest#latencyAndTrafficStayLeftToRightInNarrowRtlRows

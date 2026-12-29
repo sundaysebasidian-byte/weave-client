@@ -118,8 +118,7 @@ internal class LeakProbe(private val context: Context, private val tunnel: Diagn
             plain.connect(InetSocketAddress(InetAddress.getByName(target), 853), TIMEOUT_MS)
             plain.soTimeout = TIMEOUT_MS
             (SSLSocketFactory.getDefault() as SSLSocketFactory).createSocket(plain, "one.one.one.one", 853, true).use {
-                (it as javax.net.ssl.SSLSocket).startHandshake()
-                true
+                authenticateDnsOverTlsPeer(it as javax.net.ssl.SSLSocket)
             }
         }
     } catch (_: javax.net.ssl.SSLPeerUnverifiedException) {

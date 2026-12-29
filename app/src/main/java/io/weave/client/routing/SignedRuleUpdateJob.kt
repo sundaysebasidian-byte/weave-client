@@ -12,7 +12,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
@@ -88,28 +87,26 @@ class SignedRuleUpdateJob : JobService() {
         val now = System.currentTimeMillis()
         val due = store.scheduledSets(now)
         if (due.isEmpty()) return
-        withContext(NonCancellable + Dispatchers.Main.immediate) { CoreClient.attach(context) }
-        var changed = false
-        try {
-            if (!CoreClient.awaitConnected()) return
+        withSignedRuleRefreshBinding(
+            Dispatchers.Main.immediate, Dispatchers.IO,
+            attach = { CoreClient.attach(context) },
+            detach = CoreClient::detach,
+            publish = {
+                SignedRuleUpdateScheduler.published()
+                WeaveVpnService.reloadIfRunning(context)
+            },
+        ) { committed ->
+            if (!CoreClient.awaitConnected()) return@withSignedRuleRefreshBinding
             for (candidate in due) {
                 currentCoroutineContext().ensureActive()
                 try {
                     store.refreshScheduled(candidate, now)
-                    changed = true
+                    committed()
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
                     // Continue independently: one stale or invalid source does not block others.
                 }
-            }
-        } finally {
-            withContext(NonCancellable + Dispatchers.Main.immediate) {
-                if (changed) {
-                    SignedRuleUpdateScheduler.published()
-                    WeaveVpnService.reloadIfRunning(context)
-                }
-                CoreClient.detach()
             }
         }
     }
