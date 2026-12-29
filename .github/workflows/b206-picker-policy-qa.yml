@@ -1,0 +1,124 @@
+name: B206 exact picker-policy-only QA build
+on:
+  push:
+    branches: [qa/weave-b206-picker-policy-routing-1229]
+permissions:
+  contents: read
+concurrency:
+  group: weave-b206-picker-policy-qa
+  cancel-in-progress: false
+jobs:
+  picker-build:
+    if: >-
+      github.repository == 'sundaysebasidian-byte/weave-client' &&
+      github.repository_id == '1335945585' &&
+      github.repository_owner_id == '292981763' &&
+      github.ref == 'refs/heads/qa/weave-b206-picker-policy-routing-1229' &&
+      github.event_name == 'push' &&
+      github.event.created == true &&
+      github.event.deleted == false &&
+      github.event.forced == false &&
+      github.run_attempt == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify sole exact reviewed source parent and QA-only delta
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-list --parents -n1 HEAD)" = "$GITHUB_SHA d09c2ccf1dab7526e16ed49f903fe6a79fe5ed68"
+          test "$(git rev-parse 'HEAD^1^{tree}')" = d1b85c4275e74a11f7c783cc4834a37b3ee0ef50
+          python3 -I -B - <<'PY'
+          import subprocess
+          diff=subprocess.check_output(['git','diff','--name-status','HEAD^1','HEAD'],text=True).splitlines()
+          expected={'A\t.github/workflows/b206-picker-policy-qa.yml','M\tapp/src/androidTest/java/io/weave/client/qa/ManagedArmDirectGateTest.java','A\tapp/src/androidTest/java/io/weave/client/qa/ManagedPickerNetworkGate.java'}
+          assert len(diff)==len(expected) and set(diff)==expected
+          assert not subprocess.check_output(['git','status','--porcelain'],text=True).strip()
+          PY
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: platform-tools
+          cmdline-tools-version: '15859902'
+      - name: Install exact existing Android toolchain
+        run: sdkmanager "build-tools;36.0.0" "platforms;android-37.0" "ndk;29.0.14206865" "cmake;3.31.6"
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a
+      - name: Build only namespace-isolated ARM64 picker pair
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew --no-daemon --no-configuration-cache -PweaveDeviceTest=true :app:assembleDebug :app:assembleDebugAndroidTest
+          aapt="$ANDROID_HOME/build-tools/36.0.0/aapt2"
+          debug=app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
+          test=app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          [[ $("$aapt" dump packagename "$debug") == io.weave.client.next.acceptance ]]
+          [[ $("$aapt" dump packagename "$test") == io.weave.client.next.acceptance.test ]]
+      - name: Record exact QA picker source and compiled APK custody
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -I -B - <<'PY'
+          import hashlib,json,os,re,stat,subprocess,zipfile
+          from pathlib import Path
+          root=Path.cwd();bt=Path(os.environ['ANDROID_HOME'])/'build-tools/36.0.0'
+          def cmd(*args):return subprocess.check_output(args,text=True).strip()
+          def sha(p):
+              with p.open('rb') as f:return hashlib.file_digest(f,'sha256').hexdigest()
+          paths=[root/'app/build/outputs/apk/debug/app-arm64-v8a-debug.apk',root/'app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk']
+          rows=[]
+          for path,pkg,version in zip(paths,['io.weave.client.next.acceptance','io.weave.client.next.acceptance.test'],[206,0]):
+              assert path.is_file() and not path.is_symlink() and 0<path.stat().st_size<134217728
+              assert cmd(str(bt/'aapt2'),'dump','packagename',str(path))==pkg
+              badging=cmd(str(bt/'aapt2'),'dump','badging',str(path))
+              m=re.search(r"(?m)^package: name='([^']+)' versionCode='([^']*)' versionName='([^']*)'",badging)
+              # Android instrumentation APK has no versionCode/name in the
+              # actual official badging output; producer normalizes empty to 0.
+              assert m and m[1]==pkg and ((version==206 and m[2]=='206' and m[3] in ('0.8.38','0.8.38-device-test')) or (version==0 and m[2]==m[3]=='' and pkg.endswith('.test')))
+              subprocess.check_call([str(bt/'zipalign'),'-c','-P','16','4',str(path)],stdout=subprocess.DEVNULL)
+              sig=cmd(str(bt/'apksigner'),'verify','--verbose','--print-certs',str(path))
+              # Actual original debug/app and debug/test both v2 true,
+              # v1/v3 false. Production signed release v2/v3 remains separate.
+              assert sig.startswith('Verifies\n') and 'Verified using v1 scheme (JAR signing): false' in sig and 'Verified using v2 scheme (APK Signature Scheme v2): true' in sig and 'Verified using v3 scheme (APK Signature Scheme v3): false' in sig
+              certs=re.findall(r'(?m)^Signer #\d+ certificate SHA-256 digest: ([a-fA-F0-9]{64})\s*$',sig)
+              assert len(certs)==1 and certs[0].lower()!='db8942893e99bc290f7853685542876b62b0d8aca967db6aa1c40071d283320e'
+              with zipfile.ZipFile(path) as z:
+                  names=z.namelist();assert len(names)==len(set(names)) and len(names)<15000 and sum(x.file_size for x in z.infolist())<768*1024**2 and z.testzip() is None
+                  entries={}
+                  for x in z.infolist():
+                      assert not x.filename.startswith('/') and all(c not in ('','.','..') for c in x.filename.rstrip('/').split('/')) and not stat.S_ISLNK((x.external_attr>>16)&0xffff)
+                      with z.open(x) as f:h=hashlib.file_digest(f,'sha256').hexdigest()
+                      entries[x.filename]={'bytes':x.file_size,'sha256':h}
+                  libs=[n for n in names if n.startswith('lib/') and n.endswith('.so')]
+                  if version==206:
+                      assert len(libs)==5 and all(re.fullmatch(r'lib/arm64-v8a/[^/]+\.so',n) for n in libs)
+                      for n in libs:
+                          with z.open(n) as f:h=f.read(20)
+                          assert h[:6]==b'\x7fELF\x02\x01' and int.from_bytes(h[18:20],'little')==183
+                  else:
+                      assert not libs
+              rows.append({'package':pkg,'version':version,'bytes':path.stat().st_size,'sha256':sha(path),'certificate':certs[0].lower(),'entries':entries})
+          assert rows[0]['certificate']==rows[1]['certificate'] and rows[0]['sha256']!=rows[1]['sha256']
+          actual_head=cmd('git','rev-parse','HEAD');actual_tree=cmd('git','rev-parse','HEAD^{tree}')
+          assert actual_head==os.environ['GITHUB_SHA'] and not cmd('git','status','--porcelain','--untracked-files=no')
+          manifest={'schema':'weave-B206-picker-policy-qa-producer-v1','head':actual_head,'tree':actual_tree,'parent':'d09c2ccf1dab7526e16ed49f903fe6a79fe5ed68','parent_tree':'d1b85c4275e74a11f7c783cc4834a37b3ee0ef50','source_run':int(os.environ['GITHUB_RUN_ID']),'attempt':1,'abi':'arm64-v8a','original_product_version':206,'original_test_methods_unchanged':True,'test_only':True,'production_key_accessed':False,'actual_native':False,'apks':rows}
+          (root/'app/build/outputs/picker-policy-qa-intake.json').write_text(json.dumps(manifest,sort_keys=True)+'\n')
+          print('EXACT_PICKER_POLICY_QA_BUILD_ONLY_PASS',actual_head,actual_tree)
+          PY
+      - name: Preserve exact QA picker-only APK pair and source receipt
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Weave-Android-B206-picker-policy-QA
+          path: |
+            app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
+            app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+            app/build/outputs/picker-policy-qa-intake.json
+          if-no-files-found: error
+          retention-days: 2

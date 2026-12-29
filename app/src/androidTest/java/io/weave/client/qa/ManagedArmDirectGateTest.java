@@ -7,6 +7,14 @@ import android.content.Context;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
+import android.net.ConnectivityManager;
+import android.net.LinkProperties;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.RouteInfo;
+import java.net.Inet4Address;
+import java.net.Inet6Address;
+import org.json.JSONArray;
 import android.os.Bundle;
 import android.os.Build;
 import android.os.Handler;
@@ -158,8 +166,63 @@ public final class ManagedArmDirectGateTest {
     private static boolean restoredAppOp(String s){return defaultAppOp(s)||s.matches("ACTIVATE_VPN: ignore(?:;[^\\r\\n]*)?");}
     private void allowVpn()throws Exception{need(defaultAppOp(shell("vpn-appop-original","cmd appops get "+pkg+" ACTIVATE_VPN",20)),"VPN app-op originally default");vpnOwned=true;shell("vpn-appop-allow","cmd appops set "+pkg+" ACTIVATE_VPN allow",20);need(shell("vpn-appop-state","cmd appops get "+pkg+" ACTIVATE_VPN",20).matches("ACTIVATE_VPN: allow(?:;[^\\r\\n]*)?"),"actual VPN app-op allow");}
     private void restoreVpn()throws Exception{shell("vpn-appop-restore","cmd appops set "+pkg+" ACTIVATE_VPN ignore",20);need(restoredAppOp(shell("vpn-appop-restored","cmd appops get "+pkg+" ACTIVATE_VPN",20)),"actual VPN app-op restored");vpnOwned=false;shell("vpn-connectivity-after","dumpsys connectivity",30);shell("vpn-interfaces-after","ip -o link show",20);shell("vpn-service-after","dumpsys activity services "+pkg,30);}
-    private void disconnect()throws Exception{String before4=shell("picker-original-ip4","ip -4 route show default",20),before6=shell("picker-original-ip6","ip -6 route show default",20);need(!before4.isEmpty()||!before6.isEmpty(),"picker original actual default route");radioOwned=true;shell("picker-airplane-enable","cmd connectivity airplane-mode enable",20);need(shell("picker-radio-state","settings get global airplane_mode_on",20).equals("1")&&shell("picker-ip4","ip -4 route show default",20).isEmpty()&&shell("picker-ip6","ip -6 route show default",20).isEmpty(),"actual picker no IPv4/IPv6 default route");}
-    private void reconnect()throws Exception{shell("picker-airplane-restore","cmd connectivity airplane-mode disable",20);need(shell("picker-radio-restored","settings get global airplane_mode_on",20).equals("0"),"actual picker radio restored");long end=SystemClock.elapsedRealtime()+60000;int tick=0;while(SystemClock.elapsedRealtime()<end){String a=shell("picker-restored-ip4-"+tick,"ip -4 route show default",20),b=shell("picker-restored-ip6-"+tick,"ip -6 route show default",20);if(!a.isEmpty()||!b.isEmpty()){radioOwned=false;return;}tick++;SystemClock.sleep(1000);}throw new IllegalStateException("actual picker default route not restored");}
+    private static String networkId(Network network){return network==null?"":network.toString();}
+    private boolean pickerNetwork(String label,boolean online)throws Exception{
+        ConnectivityManager cm=context.getSystemService(ConnectivityManager.class);need(cm!=null,"actual app network service");
+        Network before=cm.getActiveNetwork();
+        String ipv4=shell(label+"-ip4-all","ip -4 route show table all",20),ipv6=shell(label+"-ip6-all","ip -6 route show table all",20);
+        String conn=shell(label+"-connectivity","dumpsys connectivity",30);
+        String rules4=shell(label+"-rules4","ip -4 rule show",20),rules6=shell(label+"-rules6","ip -6 rule show",20);
+        need(Pattern.compile("(?m)^\\s*[0-9]+:").matcher(rules4).find()&&Pattern.compile("(?m)^\\s*[0-9]+:").matcher(rules6).find(),"actual both policy rule tables");
+        String radio=shell(label+"-radio","settings get global airplane_mode_on",20);
+        // Independently retain actual framework route/capability observations made
+        // with the target app UID. Never issue a socket, DNS or Internet probe.
+        List<ManagedPickerNetworkGate.Row> rows=new ArrayList<>();JSONArray evidence=new JSONArray();boolean complete=true;
+        Network[] all=cm.getAllNetworks();Arrays.sort(all,new Comparator<Network>(){public int compare(Network a,Network b){return networkId(a).compareTo(networkId(b));}});
+        for(Network n:all){
+            NetworkCapabilities caps=cm.getNetworkCapabilities(n);LinkProperties links=cm.getLinkProperties(n);
+            if(caps==null||links==null){complete=false;continue;}
+            boolean v4=false,v6=false;
+            for(RouteInfo route:links.getRoutes())if(route.isDefaultRoute()&&route.getType()==RouteInfo.RTN_UNICAST){
+                v4|=route.getDestination().getAddress() instanceof Inet4Address;
+                v6|=route.getDestination().getAddress() instanceof Inet6Address;
+            }
+            String id=networkId(n),iface=links.getInterfaceName()==null?"":links.getInterfaceName();
+            boolean internet=caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET),notVpn=caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN),vpn=caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN);
+            ManagedPickerNetworkGate.Row row=new ManagedPickerNetworkGate.Row(id,iface,internet,notVpn,vpn,v4,v6);rows.add(row);
+            evidence.put(new JSONObject().put("id",id).put("iface",iface).put("internet",internet).put("notVpn",notVpn).put("vpn",vpn).put("ipv4",v4).put("ipv6",v6));
+        }
+        Network after=cm.getActiveNetwork();
+        write(label+"-framework.json",new JSONObject().put("scope","picker-policy-routing-v1").put("complete",complete).put("activeBefore",networkId(before)).put("activeAfter",networkId(after)).put("networks",evidence));
+        return radio.equals(online?"0":"1")&&ManagedPickerNetworkGate.qualifies(online,complete,networkId(before),networkId(after),rows,new ManagedPickerNetworkGate.RouteTables(ipv4,ipv6),ManagedPickerNetworkGate.defaultNetwork(conn));
+    }
+    private void waitPickerNetwork(String label,boolean online,int seconds)throws Exception{
+        long end=SystemClock.elapsedRealtime()+seconds*1000L;int stable=0,tick=0;
+        while(SystemClock.elapsedRealtime()<end&&tick<16){
+            boolean sample=pickerNetwork(label+"-"+tick++,online);
+            if(SystemClock.elapsedRealtime()>=end)break;
+            if(sample){if(++stable==2)return;}else stable=0;
+            SystemClock.sleep(1000);
+        }
+        throw new IllegalStateException("actual target app/Android policy route not stable "+label);
+    }
+    private String pickerCaseLabel(String method,String edge){
+        String[] exact=ManagedArmDirectRoster.METHODS[7];
+        need(exact.length==2&&(edge.equals("before")||edge.equals("after")),"actual exact picker roster boundary");
+        for(int i=0;i<exact.length;i++)if(exact[i].equals(method))return "picker-case-"+i+"-"+edge;
+        throw new IllegalStateException("foreign picker method");
+    }
+    private void disconnect()throws Exception{
+        waitPickerNetwork("picker-original",true,45);
+        radioOwned=true;shell("picker-airplane-enable","cmd connectivity airplane-mode enable",20);
+        need(shell("picker-radio-state","settings get global airplane_mode_on",20).equals("1"),"actual picker airplane");
+        waitPickerNetwork("picker-offline",false,45);
+    }
+    private void reconnect()throws Exception{
+        shell("picker-airplane-restore","cmd connectivity airplane-mode disable",20);
+        need(shell("picker-radio-restored","settings get global airplane_mode_on",20).equals("0"),"actual picker radio restored");
+        waitPickerNetwork("picker-restored",true,60);radioOwned=false;
+    }
     private void copy(File source,String name)throws Exception{
         need(source.isFile()&&source.length()>0&&source.length()<16*1024*1024,"actual original product raw missing "+name);String before=sha(source);long bytes=source.length();File dst=fresh(name);
         try(InputStream in=new FileInputStream(source);OutputStream o=new FileOutputStream(dst)){byte[] b=new byte[8192];int n;while((n=in.read(b))!=-1)o.write(b,0,n);}
@@ -222,7 +285,7 @@ public final class ManagedArmDirectGateTest {
             Bundle actual=new Bundle();for(String row:ManagedArmDirectRoster.ARGS[n]){String[] kv=row.split("=",2);actual.putString(kv[0],"ACTUAL_GUEST_SERIAL".equals(kv[1])?serial:kv[1]);}
             JSONObject argsReceipt=new JSONObject();for(String k:actual.keySet())argsReceipt.put(k,actual.getString(k));write("phase-arguments.json",argsReceipt);
             InstrumentationRegistry.registerInstance(instrumentation,actual);
-            try(OutputStream raw=new FileOutputStream(fresh(ManagedArmDirectRoster.RAW[n]));PrintWriter life=new PrintWriter(new OutputStreamWriter(new FileOutputStream(fresh("phase-lifecycle.txt")),StandardCharsets.UTF_8),true)){count=ExactPhaseJUnit.run(ManagedArmDirectRoster.METHODS[n],raw,new ExactPhaseJUnit.Hooks(){public void before(String id)throws Exception{settleActivities(id,"before",life);}public void after(String id)throws Exception{settleActivities(id,"after",life);}}).getRunCount();}
+            try(OutputStream raw=new FileOutputStream(fresh(ManagedArmDirectRoster.RAW[n]));PrintWriter life=new PrintWriter(new OutputStreamWriter(new FileOutputStream(fresh("phase-lifecycle.txt")),StandardCharsets.UTF_8),true)){count=ExactPhaseJUnit.run(ManagedArmDirectRoster.METHODS[n],raw,new ExactPhaseJUnit.Hooks(){public void before(String id)throws Exception{settleActivities(id,"before",life);if(n==7)need(pickerNetwork(pickerCaseLabel(id,"before"),false),"actual offline original picker case before");}public void after(String id)throws Exception{settleActivities(id,"after",life);if(n==7)need(pickerNetwork(pickerCaseLabel(id,"after"),false),"actual offline original picker case after");}}).getRunCount();}
             finally{InstrumentationRegistry.registerInstance(instrumentation,original);}
             need(count==ManagedArmDirectRoster.METHODS[n].length,"actual exact phase count");
             if(n==3)collectQuality();
