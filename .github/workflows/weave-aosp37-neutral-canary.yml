@@ -1,0 +1,60 @@
+name: Weave AOSP37 neutral canary
+on:
+  push:
+    branches: [qa/weave-x86-aosp37-neutral-20261229]
+permissions:
+  contents: read
+concurrency:
+  group: weave-aosp37-neutral-20261229
+  cancel-in-progress: false
+jobs:
+  neutral:
+    if: ${{ github.repository == 'sundaysebasidian-byte/weave-client' && github.repository_id == '1335945585' && github.repository_owner_id == '292981763' && github.event.created == true && github.event.deleted == false && github.run_attempt == 1 }}
+    runs-on: macos-15-intel
+    timeout-minutes: 43
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Verify exact one-shot dedicated source and closed controls
+        shell: bash
+        timeout-minutes: 4
+        run: |
+          set -euo pipefail
+          mkdir -m 700 "$RUNNER_TEMP/weave-aosp37-neutral-results"
+          python3 tools/qa-aosp37-neutral/owner.py source | tee "$RUNNER_TEMP/weave-aosp37-neutral-results/official-source.json"
+          python3 tools/qa-aosp37-neutral/test-owner.py
+          python3 tools/qa-aosp37-neutral/test-readiness-source.py
+          python3 tools/qa-aosp37-neutral/test-readiness-historical.py
+          python3 tools/qa-aosp37-neutral/test-canary.py
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: platform-tools
+          cmdline-tools-version: '15859902'
+      - name: Fresh official stable AOSP37 alternate image only
+        shell: bash
+        timeout-minutes: 18
+        run: |
+          set -euo pipefail
+          p="$RUNNER_TEMP/weave-aosp37-neutral-results"
+          test ! -e "$ANDROID_HOME/system-images/android-37.0/default/x86_64"
+          python3 tools/qa-aosp37-neutral/image.py fetch "$p"
+          sdkmanager 'emulator' 'system-images;android-37.0;default;x86_64' 2>&1 | tee "$p/sdk-install.txt"
+          python3 tools/qa-aosp37-neutral/image.py installed "$p" "$ANDROID_HOME"
+      - name: One strict stock Settings and launcher diagnostic, no product APK
+        timeout-minutes: 21
+        shell: bash
+        run: bash tools/qa-aosp37-neutral/run.sh
+      - name: Preserve neutral terminal and owned cleanup evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Weave-AOSP37-neutral-only-evidence
+          path: ${{ runner.temp }}/weave-aosp37-neutral-results/
+          if-no-files-found: error
+          retention-days: 3
