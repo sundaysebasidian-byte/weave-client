@@ -15,7 +15,7 @@ jobs:
       github.ref == 'refs/heads/weave-ftl-spark-qa-20261229' &&
       github.workflow_ref == 'sundaysebasidian-byte/weave-client/.github/workflows/ftl-spark-pilot-20261229.yml@refs/heads/weave-ftl-spark-qa-20261229' &&
       github.event_name == 'push' &&
-      github.event.before == 'c7bc242c238c35b21b4ce4bd748ed8477c23bdec' &&
+      github.event.before == '168e208ada77e4d92286bdbee5b7ae9eaf1ec324' &&
       github.event.created == false &&
       github.event.deleted == false &&
       github.event.forced == false &&
@@ -56,7 +56,7 @@ jobs:
            RECEIPT:(383,"1ea83b20841f5d963e604286cdc59aad46ef35abe2270e07fca0d44dd619c848"),
           }
           CORE="65a02aab445b9356ba59d5d9e7526dc283744c25e28e00659629d822444842aa"
-          QA_BEFORE="c7bc242c238c35b21b4ce4bd748ed8477c23bdec"
+          QA_BEFORE="168e208ada77e4d92286bdbee5b7ae9eaf1ec324"
           REF="refs/heads/weave-ftl-spark-qa-20261229"
           WORKFLOW=REPO+"/.github/workflows/ftl-spark-pilot-20261229.yml@"+REF
           AUTH_CUTOFF="1798541917"  # deliberately INERT until root review & separate authorization
@@ -303,4 +303,4 @@ jobs:
           [[ "$cutoff" =~ ^[0-9]{10}$ ]]
           test "$((cutoff-$(date +%s)))" -gt 90
           echo "One fixed ARM64 virtual API36 instrumentation matrix submission; no retry"
-          timeout 90s gcloud --access-token-file="$tokenfile" firebase test android run --project=weave-arm-qa --type=instrumentation --app="$qa/app.apk" --test="$qa/test.apk" --device=model=MediumPhone.arm,version=36,locale=en,orientation=portrait --test-targets='class io.weave.client.core.engine.MihomoStartupConfigurationTest#nodesTheCoreRefusesDoNotPreventTheConnection,class io.weave.client.ui.SettingsScreenUiTest#searchNarrowsEveryGroupAndSwatchesApplyAPalette' --environment-variables=weaveIsolatedEmulator=1,weaveHostedSlowTiming=1,weaveQaRun=b205-arm-ftl-52498901868 --directories-to-pull=/sdcard/Android/data/io.weave.client.next/files/qa/settings/b205-arm-ftl-52498901868 --timeout=8m --no-auto-google-login --no-resign --num-flaky-test-attempts=0 --no-use-orchestrator --async --quiet
+          timeout 90s gcloud --access-token-file="$tokenfile" firebase test android run --project=weave-arm-qa --type=instrumentation --app="$qa/app.apk" --test="$qa/test.apk" --device=model=MediumPhone.arm,version=36,locale=en,orientation=portrait --test-targets='class io.weave.client.core.engine.MihomoStartupConfigurationTest#nodesTheCoreRefusesDoNotPreventTheConnection,class io.weave.client.ui.SettingsScreenUiTest#searchNarrowsEveryGroupAndSwatchesApplyAPalette' --environment-variables=weaveIsolatedEmulator=1,weaveHostedSlowTiming=1,weaveQaRun=b205-arm-ftl-52498901868 --directories-to-pull=/sdcard/Android/data/io.weave.client.next/files/qa/settings/b205-arm-ftl-52498901868 --timeout=8m --no-auto-google-login --num-flaky-test-attempts=0 --no-use-orchestrator --async --quiet
