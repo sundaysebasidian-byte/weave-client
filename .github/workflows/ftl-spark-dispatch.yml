@@ -1,4 +1,4 @@
-name: Weave reusable ARM64 OIDC claim-only qualification
+name: Weave reusable ARM64 OIDC isolated ARM64 qualified test
 on:
   push:
     branches: [weave-ftl-cloud-qa]
@@ -12,7 +12,7 @@ jobs:
       github.ref == 'refs/heads/weave-ftl-cloud-qa' &&
       github.workflow_ref == 'sundaysebasidian-byte/weave-client/.github/workflows/ftl-spark-dispatch.yml@refs/heads/weave-ftl-cloud-qa' &&
       github.event_name == 'push' &&
-      github.event.before == '8c01baaf3e9a6bcecd848cd861d991514c0b447d' &&
+      github.event.before == 'ff1e7566bc0fd86909c3ab77c72ab552cbc0b021' &&
       github.event.created == false &&
       github.event.deleted == false &&
       github.event.forced == false &&
@@ -22,6 +22,6 @@ jobs:
       id-token: write
     uses: sundaysebasidian-byte/weave-client/.github/workflows/ftl-arm64-worker.yml@d4a9d5f7b7b149a9bb95eb1a68a0c909a24376c6
     with:
-      manifest: '{}'
+      manifest: '{"mode":"benign","capability_archive_sha256":"209c84ea844462512e4d45001d120bd1d5f5d504bd00856394cbc545182d58ca"}'
       expected_worker_sha: 'd4a9d5f7b7b149a9bb95eb1a68a0c909a24376c6'
-      claim_only: true
+      claim_only: false
