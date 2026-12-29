@@ -21,7 +21,7 @@ jobs:
         run: |
           set +x
           python3 -I -B - <<'PY_CANARY'
-          import base64,hashlib,json,os,re,struct,subprocess,tempfile,urllib.parse,urllib.request
+          import base64,hashlib,io,json,os,re,struct,subprocess,tempfile,urllib.parse,urllib.request,zipfile
           from pathlib import Path
           HOST='https://weave-sign-qa.sebasidian.ccwu.cc/v1/synthetic-admission'
           AUD='weave-dartnode-signing-canary-20261229-v1'
@@ -58,8 +58,14 @@ jobs:
             assert send(None,body,v)[0]==401,'anonymous request not refused'
             t=token();check_claim(t,worker);status,r=send(t,body,v);assert status==200,'authenticated synthetic transport failed'
             assert r['status']=='SYNTHETIC_ADMISSION_ONLY';r=r['receipt'];proof=r['signed_receipt'];apk=base64.b64decode(r['signed_apk_b64'],validate=True);assert proof['status']=='SIGNED_SYNTHETIC_ONLY' and proof['version']==v and proof['package']=='io.weave.qa.coverage.fixture' and hashlib.sha256(apk).hexdigest()==proof['signed_sha256']
+            with zipfile.ZipFile(io.BytesIO(a)) as src:
+             raw=src.read('unsigned.apk');assert hashlib.sha256(raw).hexdigest()==proof['unsigned_sha256']
+            with zipfile.ZipFile(io.BytesIO(raw)) as old,zipfile.ZipFile(io.BytesIO(apk)) as new:
+             assert old.testzip() is None and new.testzip() is None and len(old.namelist())==len(set(old.namelist())) and len(new.namelist())==len(set(new.namelist())) and set(old.namelist())==set(new.namelist())
+             assert all(hashlib.sha256(old.read(n)).digest()==hashlib.sha256(new.read(n)).digest() and old.getinfo(n).file_size==new.getinfo(n).file_size for n in old.namelist())
             path=Path(td)/f'dummy{v}.apk';path.write_bytes(apk)
             sdk=Path(os.environ['ANDROID_HOME']);aapt=sorted(sdk.glob('build-tools/*/apksigner'));assert aapt
+            badging=subprocess.check_output([str(aapt[-1].parent/'aapt2'),'dump','badging',str(path)],text=True,timeout=15);assert re.search(r"^package: name='io\.weave\.qa\.coverage\.fixture' versionCode='"+str(v)+r"'",badging,re.M)
             out=subprocess.check_output([str(aapt[-1]),'verify','--min-sdk-version','26','--verbose','--print-certs',str(path)],text=True,stderr=subprocess.STDOUT,timeout=20)
             assert 'Verified using v2 scheme (APK Signature Scheme v2): true' in out and 'Verified using v3 scheme (APK Signature Scheme v3): true' in out
             match=re.search(r'certificate SHA-256 digest: ([a-f0-9]{64})',out);assert match and match[1]==proof['certificate']
