@@ -82,12 +82,16 @@ internal data class SocketOptions(
             SocketOrder.DEFAULT -> Unit
             SocketOrder.SPEED -> result.sortByDescending { it.bytesPerSecond }
             SocketOrder.APP -> {
-                val keyed = result.mapIndexed { index, row ->
+                val keyed = result.mapIndexedTo(ArrayList(result.size)) { index, row ->
                     if (index % 128 == 0) check()
                     row to (labels[row.uid]?.takeIf { it.appliesTo(row) }?.text ?: "\uffff")
-                }.sortedWith(compareBy<Pair<CoreConnection, String>> { it.second }.thenBy { it.first.uid })
+                }
+                keyed.sortWith(compareBy<Pair<CoreConnection, String>> { it.second }.thenBy { it.first.uid })
                 check()
-                return keyed.map { it.first }
+                // result is our own mutable projection. Retain the stable precomputed keys
+                // without another sorted copy and result list on every connection refresh.
+                for (index in keyed.indices) result[index] = keyed[index].first
+                return result
             }
             SocketOrder.OLDEST -> result.sortWith(compareBy(nullsLast<java.time.Instant>()) { it.startedAtInstant })
             SocketOrder.NEWEST -> result.sortByDescending { it.startedAtInstant }

@@ -322,9 +322,8 @@ internal class AppControlRuntime(
             report(status != null && !unreadable, apps.isNotEmpty() || unreadable)
             due.forEach(alerts::limit)
             if (status != null) {
-                val decision = NODE_ALERTS.decide(if (current.nodeAlerts) status.nodes else emptyList(), System.currentTimeMillis())
-                decision.recovered.forEach(alerts::nodeRecovered)
-                decision.alert?.let(alerts::node)
+                NODE_ALERTS.decide(if (current.nodeAlerts) status.nodes else emptyList(), System.currentTimeMillis(),
+                    recover = { names -> names.forEach(alerts::nodeRecovered) }, deliver = alerts::node)
             }
             save(force = due.isNotEmpty())
             status

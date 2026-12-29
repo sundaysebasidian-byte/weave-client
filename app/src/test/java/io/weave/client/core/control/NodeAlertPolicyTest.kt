@@ -4,6 +4,8 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class NodeAlertPolicyTest {
+    // Historical policy tests explicitly simulate acknowledged delivery.
+    private fun NodeAlertPolicy.decide(rows: List<NodeFailure>, now: Long) = decide(rows, now, {}, { true })
     private val now = 1_800_000_000_000L
     private fun failing(name: String, at: Long = now, failed: Long = 5, hosts: Int = 3, span: Long = 60_000) =
         NodeFailure(name, failed, hosts, at - span, at, 0)

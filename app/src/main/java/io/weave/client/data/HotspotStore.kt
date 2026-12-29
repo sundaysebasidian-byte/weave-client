@@ -49,20 +49,20 @@ internal class HotspotStore(context: Context) {
      */
     fun rememberOn(on: Boolean, closing: Boolean = false) {
         val edit = app.crossProcessPreferences(PREFERENCES).edit()
-        if (on) edit.putString(SESSION, "${bootCount()}:${if (closing) System.currentTimeMillis() else 0}") else edit.remove(SESSION)
+        val session = HotspotSessionPolicy.remember(on, closing, ::bootCount, System::currentTimeMillis)
+        if (session != null) edit.putString(SESSION, session) else edit.remove(SESSION)
         edit.commit()
     }
 
     fun shouldReturn(now: Long = System.currentTimeMillis()): Boolean = runCatching {
-        val (boot, closedAt) = checkNotNull(app.crossProcessPreferences(PREFERENCES).getString(SESSION, null)).split(':')
-        boot.toInt() == bootCount() && (closedAt == "0" || now - closedAt.toLong() in 0..RETURN_WINDOW_MS)
+        val saved = app.crossProcessPreferences(PREFERENCES).getString(SESSION, null)
+        HotspotSessionPolicy.canReturn(saved, now, ::bootCount)
     }.getOrDefault(false)
 
     private fun bootCount() = Settings.Global.getInt(app.contentResolver, Settings.Global.BOOT_COUNT, -1)
 
     companion object {
         private const val SESSION = "session"
-        private const val RETURN_WINDOW_MS = 10 * 60_000L
         const val PREFERENCES = "hotspot_v1"
         const val MIN_LIMIT = 16L * 1024
         const val MAX_LIMIT = 1024L * 1024 * 1024
@@ -72,4 +72,24 @@ internal class HotspotStore(context: Context) {
         private const val GROUP = "group"
         private const val LIMIT = "limit"
     }
+}
+
+
+/** Return only when we can prove the saved session belongs to the current boot. */
+internal object HotspotSessionPolicy {
+    private const val RETURN_WINDOW_MS = 10 * 60_000L
+
+    fun remember(on: Boolean, closing: Boolean, boot: () -> Int, now: () -> Long): String? {
+        if (!on) return null
+        val bootId = runCatching(boot).getOrDefault(-1)
+        if (bootId < 0) return null
+        return "$bootId:${if (closing) now() else 0}"
+    }
+
+    fun canReturn(saved: String?, now: Long, boot: () -> Int): Boolean = runCatching {
+        val (savedBoot, closedAt) = checkNotNull(saved).split(':')
+        val bootId = boot()
+        bootId >= 0 && savedBoot.toInt() == bootId &&
+            (closedAt == "0" || now - closedAt.toLong() in 0..RETURN_WINDOW_MS)
+    }.getOrDefault(false)
 }

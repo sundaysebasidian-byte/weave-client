@@ -50,12 +50,15 @@ object SubscriptionUpdateScheduler {
         val (hours, unmeteredOnly) = RuntimeSettingsStore(context).subscriptionAutoUpdateSchedule()
         val scheduler = context.getSystemService(JobScheduler::class.java) ?: return hours <= 0
         val pending = scheduler.getPendingJob(JOB_ID)
+        val retry = scheduler.getPendingJob(RETRY_JOB_ID)
         @Suppress("DEPRECATION")
         return synchronizeSubscriptionSchedule(
             hours = if (hours <= 0) 0 else SubscriptionSecretStore(context).schedulerHours(hours),
             unmeteredOnly = unmeteredOnly,
             pendingIntervalMillis = pending?.intervalMillis,
             pendingNetworkType = pending?.networkType,
+            pendingRetryNetworkType = retry?.networkType,
+            cancelRetry = { scheduler.cancel(RETRY_JOB_ID) },
             cancel = {
                 scheduler.cancel(JOB_ID)
                 scheduler.cancel(RETRY_JOB_ID)
@@ -76,7 +79,7 @@ object SubscriptionUpdateScheduler {
         if (params.jobId == RETRY_JOB_ID) params.extras.getInt(ATTEMPT).coerceAtLeast(1) else 0
 
     /** [attempt] counts the retries already made. False means that this was the last one. */
-    internal fun retryLater(context: Context, attempt: Int): Boolean {
+    @Synchronized internal fun retryLater(context: Context, attempt: Int): Boolean {
         val (hours, unmeteredOnly) = RuntimeSettingsStore(context).subscriptionAutoUpdateSchedule()
         if (hours <= 0) return false
         val delay = SubscriptionRetryPolicy.delayMillis(attempt, SubscriptionSecretStore(context).schedulerHours(hours)) ?: return false
@@ -206,58 +209,47 @@ internal class SubscriptionAutoUpdater(private val context: Context) {
     }
 
     private suspend fun refreshDue(due: List<io.weave.client.domain.Subscription>, attempt: Int) {
-
         val unnamed = context.getString(R.string.unnamed_subscription)
-        var failed = 0
-        var applied = false
-        try {
-            due.forEach { subscription ->
-                currentCoroutineContext().ensureActive()
-                val outcome = try {
-                    repository.refreshIfStillScheduled(subscription.id, ::hoursAllowedNow) { pinnedNodeIds()[subscription.id].orEmpty() }
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    failed++
-                    null
-                }
-                when (outcome) {
-                    is AutoRefreshOutcome.Updated -> {
-                        if (outcome.runtimeChanged) applied = true
-                        if (outcome.diff.added > 0 || outcome.diff.removed > 0) {
-                            notify(
-                                subscription.id.hashCode(),
-                                context.getString(R.string.update_applied_title, outcome.name.subscriptionNameOr(unnamed)),
-                                context.getString(
-                                    R.string.update_applied_body,
-                                    outcome.diff.added,
-                                    outcome.diff.removed,
-                                    outcome.diff.unchanged,
-                                ),
-                            )
-                        }
-                    }
-                    is AutoRefreshOutcome.NeedsReview -> notify(
+        runScheduledRefreshPass(
+            sources = due,
+            refresh = { subscription ->
+                repository.refreshIfStillScheduled(subscription.id, ::hoursAllowedNow) { pinnedNodeIds()[subscription.id].orEmpty() }
+            },
+            updated = { subscription, outcome ->
+                if (outcome.diff.added > 0 || outcome.diff.removed > 0) {
+                    notify(
                         subscription.id.hashCode(),
-                        context.getString(R.string.update_review_title, outcome.name.subscriptionNameOr(unnamed)),
-                        context.getString(R.string.update_review_body),
+                        context.getString(R.string.update_applied_title, outcome.name.subscriptionNameOr(unnamed)),
+                        context.getString(
+                            R.string.update_applied_body,
+                            outcome.diff.added,
+                            outcome.diff.removed,
+                            outcome.diff.unchanged,
+                        ),
                     )
-                    null -> Unit
                 }
-            }
-            if (failed == 0) {
-                // A retry job may not cancel itself: that would stop the run which is about to finish.
-                if (attempt == 0) SubscriptionUpdateScheduler.cancelRetry(context)
-            } else if (!SubscriptionUpdateScheduler.retryLater(context, attempt)) {
+            },
+            needsReview = { subscription, outcome ->
                 notify(
-                    FAILURE_NOTIFICATION_ID,
-                    context.getString(R.string.update_failed_title),
-                    context.resources.getQuantityString(R.plurals.update_failed_body, failed, failed),
+                    subscription.id.hashCode(),
+                    context.getString(R.string.update_review_title, outcome.name.subscriptionNameOr(unnamed)),
+                    context.getString(R.string.update_review_body),
                 )
-            }
-        } finally {
-            if (applied) WeaveVpnService.reloadIfRunning(context)
-        }
+            },
+            conclude = { failed ->
+                if (failed == 0) {
+                    // A retry job may not cancel itself: that would stop the run which is about to finish.
+                    if (attempt == 0) SubscriptionUpdateScheduler.cancelRetry(context)
+                } else if (!SubscriptionUpdateScheduler.retryLater(context, attempt)) {
+                    notify(
+                        FAILURE_NOTIFICATION_ID,
+                        context.getString(R.string.update_failed_title),
+                        context.resources.getQuantityString(R.plurals.update_failed_body, failed, failed),
+                    )
+                }
+            },
+            reload = { WeaveVpnService.reloadIfRunning(context) },
+        )
     }
 
     suspend fun runAuthorized(authorized: () -> Boolean): String {

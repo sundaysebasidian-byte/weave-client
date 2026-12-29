@@ -19,7 +19,9 @@ class Android196AlertBenchmarkTest {
                         assertEquals(null, result.alert)
                         assertEquals(emptySet<String>(), result.recovered)
                     } else {
-                        val result = current.decide(healthy, now)
+                        val result = current.decide(healthy, now,
+                            recover = { check(it.isEmpty()) },
+                            deliver = { error("idle alert unexpectedly offered") })
                         assertEquals(null, result.alert)
                         assertEquals(emptySet<String>(), result.recovered)
                     }

@@ -66,7 +66,7 @@ internal class ServiceCatalogStore(
     private val app = context.applicationContext
     private val directory = File(app.noBackupFilesDir, "services")
     private val current = File(directory, "current.txt")
-    private val previous = File(directory, "previous.txt")
+    private val publication = ServiceCatalogPublication(directory)
 
     class Snapshot(val catalog: ServiceCatalog, val downloaded: Boolean)
 
@@ -90,17 +90,13 @@ internal class ServiceCatalogStore(
             val networks = ServiceCategory.entries.filter { it.addresses.isNotEmpty() }.map { async { it to fetchAll("geoip", it.addresses) } }
             ServiceCatalog.of(LocalDate.now(ZoneOffset.UTC).toString(), domains.awaitAll().toMap(), networks.awaitAll().toMap(), read().catalog)
         }
-        check(directory.isDirectory || directory.mkdirs())
-        val draft = File(directory, "draft.txt")
-        draft.writeText(next.write())
-        if (current.exists()) check(current.renameTo(previous)) else previous.delete()
-        check(draft.renameTo(current))
+        publication.publish(next.write())
         Snapshot(next, true)
     }
 
     /** Back to the version before the last update, and from there to the bundled one. */
     fun rollBack(): Snapshot {
-        if (previous.exists()) check(previous.renameTo(current)) else current.delete()
+        publication.rollBack()
         return read()
     }
 

@@ -2,6 +2,7 @@ package io.weave.client.routing
 
 import android.content.Context
 import androidx.compose.runtime.Immutable
+import io.weave.client.lowerHex
 import io.weave.client.security.AndroidKeystoreSecretBox
 import io.weave.client.security.SecretBox
 import java.io.File
@@ -9,6 +10,7 @@ import java.net.InetAddress
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.util.UUID
+import java.security.MessageDigest
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -295,9 +297,22 @@ object LocalRuleMatcher {
 
 object LocalRuleCompiler {
     // A rule keeps its id through edits. Counters belong to the exact installed order and contents.
-    internal fun revision(rules: List<LocalRouteRule>) = RuleSetParser.sha256(rules.filter { it.enabled }.map {
-        listOf(it.id, it.type.name, it.value, it.action.name, it.groupId.orEmpty()).joinToString("\u0000")
-    })
+    internal fun revision(rules: List<LocalRouteRule>): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val line = StringBuilder()
+        var wrote = false
+        for (rule in rules) {
+            if (!rule.enabled) continue
+            if (wrote) digest.update('\n'.code.toByte())
+            line.setLength(0)
+            line.append(rule.id).append('\u0000').append(rule.type.name).append('\u0000')
+                .append(rule.value).append('\u0000').append(rule.action.name).append('\u0000')
+                .append(rule.groupId.orEmpty())
+            digest.update(line.toString().toByteArray(Charsets.UTF_8))
+            wrote = true
+        }
+        return digest.digest().lowerHex()
+    }
 
     fun compile(rules: List<LocalRouteRule>, usableGroupIds: Set<String> = emptySet()): List<String> = buildList {
         val seen = HashSet<String>()

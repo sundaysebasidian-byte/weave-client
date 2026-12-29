@@ -21,12 +21,13 @@ internal object LocalRuleOrder {
                 return@buildMap
             }
         }
-        val earlier = mutableListOf<Pair<Int, Predicate>>()
+        val earlier = mutableListOf<Predicate>()
         rules.forEachIndexed { index, rule ->
             if (!rule.enabled) return@forEachIndexed
-            val current = Predicate(rule)
+            val current = Predicate(index, rule)
             var hint: LocalRulePrecedence? = null
-            for ((i, previous) in earlier) {
+            for (previous in earlier) {
+                val i = previous.index
                 if (previous.covers(current)) {
                     hint = LocalRulePrecedence(i, true)
                     break
@@ -35,17 +36,17 @@ internal object LocalRuleOrder {
                     (current.covers(previous) || previous.intersectsService(current))) hint = LocalRulePrecedence(i, false)
             }
             if (hint != null) put(rule.id, hint)
-            if (hint?.fullyCovered != true) earlier.add(index to current)
+            if (hint?.fullyCovered != true) earlier.add(current)
         }
     }
 
-    private class Predicate(val rule: LocalRouteRule) {
+    private class Predicate(val index: Int, val rule: LocalRouteRule) {
         private val service = rule.value.takeIf { rule.type == LocalRuleType.DOMAIN_SERVICE }?.let(DomainService::parse)
         private val v4 = rule.value.takeIf { rule.type == LocalRuleType.IP_CIDR }?.let(LocalRouteRuleValidator::parseIpv4Cidr)
         private val v6 = rule.value.takeIf { rule.type == LocalRuleType.IP_CIDR6 }?.let(LocalRouteRuleValidator::parseIpv6Cidr)
         private val host = service?.host ?: rule.value
         private val subtree = service?.subtree == true || rule.type == LocalRuleType.DOMAIN_SUFFIX
-        private val domain = service != null || rule.type in setOf(LocalRuleType.DOMAIN, LocalRuleType.DOMAIN_SUFFIX)
+        private val domain = service != null || rule.type == LocalRuleType.DOMAIN || rule.type == LocalRuleType.DOMAIN_SUFFIX
 
         private fun coversHost(other: Predicate) = domain && other.domain &&
             (if (subtree) domainSuffixMatches(other.host, host) else !other.subtree && host == other.host)

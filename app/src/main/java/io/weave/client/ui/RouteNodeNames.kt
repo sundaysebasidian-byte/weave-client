@@ -10,8 +10,24 @@ internal fun routeNodeNames(
 ): Map<NodeRef, String> {
     if (selection == null) return nodes.associate { NodeRef(it.subscriptionId, it.id) to (it.alias ?: it.name) }
     if (selection.isEmpty()) return emptyMap()
-    val bySubscription = selection.groupBy { it.subscriptionId }
-        .mapValues { (_, refs) -> refs.associateBy(NodeRef::nodeId) }
+    // Share grants and single-hop labels need no intermediate provider index.
+    if (selection.size == 1) {
+        val target = selection[0]
+        return buildMap {
+            var index = 0
+            for (node in nodes) {
+                if (checkActive != null && index++ % 128 == 0) checkActive()
+                if (node.subscriptionId == target.subscriptionId && node.id == target.nodeId) {
+                    put(target, node.alias ?: node.name)
+                }
+            }
+        }
+    }
+    // Only lookup uses this index. Keep the last selected ref without intermediate group lists.
+    val bySubscription = HashMap<String, MutableMap<String, NodeRef>>()
+    for (ref in selection) {
+        bySubscription.getOrPut(ref.subscriptionId) { HashMap() }[ref.nodeId] = ref
+    }
     return buildMap {
         var index = 0
         for (node in nodes) {

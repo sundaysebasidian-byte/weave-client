@@ -14,6 +14,11 @@ class AppRouteStore(context: Context) {
         readAll({ preferences })
     }
 
+    /** Runtime must not let a malformed declared override silently use the default exit. */
+    internal fun loadForRouting(): List<AppRoute> = ProfileStorage.access(appContext) {
+        readForRouting { preferences }
+    }
+
     internal fun snapshot(): List<AppRoute> = ProfileStorage.access(appContext) {
         readAll({ preferences }, strict = true)
     }
@@ -23,14 +28,32 @@ class AppRouteStore(context: Context) {
     }
 
     internal companion object {
-        internal fun readAll(acquire: () -> SharedPreferences, strict: Boolean = false): List<AppRoute> {
+        internal fun readAll(acquire: () -> SharedPreferences, strict: Boolean = false): List<AppRoute> =
+            readRows(acquire, strict, protectMalformed = false)
+
+        internal fun readForRouting(acquire: () -> SharedPreferences): List<AppRoute> =
+            readRows(acquire, strict = false, protectMalformed = true)
+
+        private fun readRows(acquire: () -> SharedPreferences, strict: Boolean, protectMalformed: Boolean): List<AppRoute> {
             val preferences = acquire()
             val packages = preferences.getStringSet(KEY_PACKAGES, emptySet()).orEmpty()
             val ranked = ArrayList<NamedRoute>(packages.size)
             for (packageName in packages) {
-                val route = read(preferences, packageName)
+                // Without a valid declared identity there is no safe package to block.
+                if (protectMalformed) check(PACKAGE_NAME.matches(packageName)) { "INVALID_APP_ROUTE_PACKAGE" }
+                val route = try {
+                    read(preferences, packageName)
+                } catch (error: ClassCastException) {
+                    if (!protectMalformed) throw error
+                    null
+                }
                 if (route == null) {
                     check(!strict) { "应用分流无法完整读取，已停止备份" }
+                    if (protectMalformed) {
+                        val blocked = AppRoute(packageName, packageName, "?",
+                            RouteTarget(RouteKind.BLOCK, "阻止联网"), 0xFFE3F0FF)
+                        ranked.add(NamedRoute(blocked.appName.lowercase(), blocked))
+                    }
                     continue
                 }
                 ranked.add(NamedRoute(route.appName.lowercase(), route))

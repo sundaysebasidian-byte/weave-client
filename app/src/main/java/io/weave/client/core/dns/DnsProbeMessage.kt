@@ -64,39 +64,106 @@ internal class DnsProbeMessage(ipv6: Boolean, transaction: Int = Random.nextInt(
             if (normalized != bytes.u8(index)) return false
         }
 
+        // Only an address for the question or its CNAME chain proves resolution.
+        // A syntactically valid but unrelated answer is not evidence for this query.
+        val names = AnswerNames(reply)
+        val question = names.read(HEADER_BYTES, bytes.size - 4) ?: return false
+        if (question.next != bytes.size - 4) return false
+        val aliases = HashMap<String, String>()
+        val addresses = HashSet<String>()
+        val addressOwners = HashSet<String>()
         var offset = bytes.size
-        var hasAddress = false
         val addressSize = if (type == 28) 16 else 4
         repeat(reply.u16(6)) {
-            offset = endOfName(reply, size, offset) ?: return false
+            val owner = names.read(offset, size) ?: return false
+            offset = owner.next
             if (offset + RECORD_HEADER_BYTES > size) return false
             val answerType = reply.u16(offset)
             val recordClass = reply.u16(offset + 2)
             val length = reply.u16(offset + 8)
             offset += RECORD_HEADER_BYTES
             if (offset + length > size) return false
-            if (!hasAddress && answerType == type && recordClass == 1 && length == addressSize) {
-                hasAddress = (offset until offset + length).any { reply[it] != 0.toByte() }
+            if (answerType == CNAME) {
+                val target = names.read(offset, offset + length) ?: return false
+                if (target.next != offset + length) return false
+                if (recordClass == 1) {
+                    val prior = aliases.put(owner.value, target.value)
+                    if (prior != null && prior != target.value) return false
+                }
+            } else if (recordClass == 1) {
+                if ((answerType == 1 && length == 4) || (answerType == 28 && length == 16)) {
+                    addressOwners.add(owner.value)
+                }
+                if (answerType == type && length == addressSize &&
+                    (offset until offset + length).any { reply[it] != 0.toByte() }
+                ) addresses.add(owner.value)
             }
             offset += length
         }
-        return hasAddress
+        var name = question.value
+        val seen = HashSet<String>()
+        while (seen.add(name)) {
+            val alias = aliases[name] ?: return name in addresses
+            if (name in addressOwners) return false // an alias cannot also supply its own address
+            name = alias
+        }
+        return false
     }
 
-    private fun endOfName(reply: ByteArray, size: Int, start: Int): Int? {
-        var offset = start
-        while (offset < size && offset - start <= 254) {
-            val label = reply.u8(offset++)
-            if (label == 0) return offset
-            if (label >= 0xc0) {
-                return (offset + 1).takeIf {
-                    offset < size && (((label and 0x3f) shl 8) or reply.u8(offset)) in HEADER_BYTES until start
+    /**
+     * Length-prefixed canonical labels, not dotted text: embedded dots and arbitrary label
+     * octets stay distinct. A pointer may reuse only a previously parsed label boundary.
+     * Unrecognized RDATA cannot establish a name; ambiguous packets do not prove resolution.
+     */
+    private class AnswerNames(private val reply: ByteArray) {
+        data class Name(val value: String, val next: Int)
+        private val suffixes = HashMap<Int, String>()
+
+        fun read(start: Int, limit: Int): Name? {
+            var offset = start
+            val canonical = StringBuilder()
+            val boundaries = ArrayList<Pair<Int, Int>>()
+            var terminated = false
+            while (offset < limit) {
+                val boundary = offset
+                val label = reply.u8(offset++)
+                boundaries.add(boundary to canonical.length)
+                when {
+                    label == 0 -> {
+                        canonical.append(0.toChar())
+                        terminated = true
+                        break
+                    }
+                    label >= 0xc0 -> {
+                        if (offset >= limit) return null
+                        val target = ((label and 0x3f) shl 8) or reply.u8(offset++)
+                        if (target >= boundary) return null
+                        canonical.append(suffixes[target] ?: return null)
+                        terminated = true
+                        break
+                    }
+                    label > 63 || offset + label > limit -> return null
+                    else -> {
+                        canonical.append(label.toChar())
+                        repeat(label) {
+                            val value = reply.u8(offset++)
+                            canonical.append((if (value in 65..90) value + 32 else value).toChar())
+                        }
+                        // Include at least the final root octet in the expanded name limit.
+                        if (canonical.length >= 255) return null
+                        continue
+                    }
                 }
             }
-            if (label > 63 || offset + label > size) return null
-            offset += label
+            if (!terminated || canonical.length > 255
+            ) return null
+            // Commit only the validated label positions, including compressed suffix starts.
+            val value = canonical.toString()
+            for ((wire, position) in boundaries) suffixes[wire] = value.substring(position)
+            return Name(value, offset)
         }
-        return null
+
+        private fun ByteArray.u8(offset: Int) = this[offset].toInt() and 0xff
     }
 
     private fun ByteArray.u8(offset: Int): Int = this[offset].toInt() and 0xff
@@ -105,6 +172,7 @@ internal class DnsProbeMessage(ipv6: Boolean, transaction: Int = Random.nextInt(
     private companion object {
         const val HEADER_BYTES = 12
         const val RECORD_HEADER_BYTES = 10
+        const val CNAME = 5
         const val MAX_REPLY_BYTES = 4096
         val QUESTION_NAME = byteArrayOf(7) + "example".encodeToByteArray() +
             byteArrayOf(3) + "com".encodeToByteArray() + byteArrayOf(0)

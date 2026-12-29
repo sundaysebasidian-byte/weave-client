@@ -11,14 +11,19 @@ internal fun synchronizeSubscriptionSchedule(
     pendingIntervalMillis: Long?,
     pendingNetworkType: Int?,
     cancel: () -> Unit,
+    pendingRetryNetworkType: Int? = null,
+    cancelRetry: () -> Unit = {},
     schedule: (intervalMillis: Long, networkType: Int) -> Int,
 ): Boolean {
     if (hours <= 0) {
-        if (pendingIntervalMillis != null) cancel()
+        if (pendingIntervalMillis != null || pendingRetryNetworkType != null) cancel()
         return true
     }
     val interval = TimeUnit.HOURS.toMillis(hours.toLong())
     val network = if (unmeteredOnly) JobInfo.NETWORK_TYPE_UNMETERED else JobInfo.NETWORK_TYPE_ANY
+    // A retry that was scheduled with ANY must not wake the app on a now-disallowed link.
+    // Keep compatible (including already stricter) pending retries and the regular job.
+    if (unmeteredOnly && pendingRetryNetworkType != null && pendingRetryNetworkType != network) cancelRetry()
     // Replacing the same job would restart its period.
     if (pendingIntervalMillis == interval && pendingNetworkType == network) return true
     return schedule(interval, network) == JobScheduler.RESULT_SUCCESS

@@ -3,19 +3,23 @@ package io.weave.client.core.diagnostics
 import java.time.Clock
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
-import java.time.format.DateTimeParseException
 import java.time.format.ResolverStyle
 import java.util.Locale
 
 private val clockFormat = DateTimeFormatter.ofPattern("HH:mm:ss", Locale.ROOT).withResolverStyle(ResolverStyle.STRICT)
 
 internal fun coreLogTime(text: String): LocalTime? {
-    if (text.length != 8) return null
-    return try {
-        LocalTime.parse(text, clockFormat)
-    } catch (_: DateTimeParseException) {
-        null
+    if (text.length != 8 || text[2] != ':' || text[5] != ':') return null
+    fun pair(index: Int): Int {
+        val a = text[index]
+        val b = text[index + 1]
+        if (a !in '0'..'9' || b !in '0'..'9') return -1
+        return (a - '0') * 10 + (b - '0')
     }
+    val hour = pair(0)
+    val minute = pair(3)
+    val second = pair(6)
+    return if (hour in 0..23 && minute in 0..59 && second in 0..59) LocalTime.of(hour, minute, second) else null
 }
 
 // The core sends a time of day without a date or offset. Stamp the live row before buffering it.
