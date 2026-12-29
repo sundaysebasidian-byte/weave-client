@@ -242,7 +242,7 @@ jobs:
             app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
           if-no-files-found: error
           retention-days: 1
-      - name: Build exact source-bound managed ARM controller
+      - name: Produce exact direct managed ARM source roster
         if: ${{ github.event_name == 'pull_request' && github.repository_id == '1335945585' && github.repository_owner_id == '292981763' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-0.8.38-b206-1229' }}
         shell: bash
         env:
@@ -251,17 +251,13 @@ jobs:
           set -euo pipefail
           pair_dir=${WEAVE_ORDINARY_PAIR_DIR:?missing ordinary snapshot}
           case "$pair_dir" in "$RUNNER_TEMP"/weave-ordinary-pair.*) ;; *) exit 2;; esac
-          root="$RUNNER_TEMP/weave-arm-full-controller"
-          mkdir -m700 "$root"
-          python3 -I -B tools/arm-managed-controller/fetch-controller-tools.py "$root/tools"
-          # Full exact source-derived Build206 roster; no count-only acceptance.
-          python3 -I -B tools/arm-managed-controller/build-full-harness.py --source "$GITHUB_WORKSPACE" --head "$EXACT_PR_HEAD" --run "$GITHUB_RUN_ID" --counts '{"storage":180,"routing":66,"import":3,"quality":275,"vpn":4,"h1":1,"h4":1,"picker":2}' --apk "$pair_dir/ordinary-debug.apk" --apk "$pair_dir/ordinary-test.apk" --apk app/build/outputs/apk/debug/app-arm64-v8a-debug.apk --apk app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk --tools "$root/tools" --work "$root/work" --out "$root/out"
-      - name: Preserve exact managed ARM controller source receipt
+          python3 -I -B tools/make-managed-direct-roster.py --source "$GITHUB_WORKSPACE" --head "$EXACT_PR_HEAD" --apk "$pair_dir/ordinary-debug.apk" --apk "$pair_dir/ordinary-test.apk" --apk app/build/outputs/apk/debug/app-arm64-v8a-debug.apk --apk app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk --out "$RUNNER_TEMP/weave-arm-direct-source"
+      - name: Preserve exact direct managed ARM source roster
         if: ${{ github.event_name == 'pull_request' && github.repository_id == '1335945585' && github.repository_owner_id == '292981763' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-0.8.38-b206-1229' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: Weave-Android-ARM64-full-managed-controller
-          path: ${{ runner.temp }}/weave-arm-full-controller/out/*
+          name: Weave-Android-ARM64-direct-source-roster
+          path: ${{ runner.temp }}/weave-arm-direct-source/*
           if-no-files-found: error
           retention-days: 1
       - name: Restore and verify exact ordinary ARM64 pair
@@ -831,7 +827,7 @@ jobs:
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          python3 -I -B tools/verify-managed-pr-gate.py --head "$PR_HEAD" --tree "$(git rev-parse 'HEAD^{tree}')" --checkout "$(git rev-parse HEAD)" --worker-sha 'd4a9d5f7b7b149a9bb95eb1a68a0c909a24376c6' --roster tools/android-arm-full-phase-roster.txt --out "$RUNNER_TEMP/actual-arm-storage-gate.json"
+          python3 -I -B tools/verify-managed-pr-gate.py --head "$PR_HEAD" --tree "$(git rev-parse 'HEAD^{tree}')" --checkout "$(git rev-parse HEAD)" --worker-sha '8109ed4e01af4e08a535cb98d3a0b6b3cd0a0656' --roster tools/android-arm-full-phase-roster.txt --out "$RUNNER_TEMP/actual-arm-storage-gate.json"
       - name: Preserve exact ARM managed gate result
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
