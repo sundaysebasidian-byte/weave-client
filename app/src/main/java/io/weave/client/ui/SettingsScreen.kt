@@ -18,6 +18,7 @@ import io.weave.client.R
 
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.ime
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
@@ -566,14 +567,22 @@ internal fun SettingsScreen(
     val scope = rememberCoroutineScope()
     val navigation = remember { TabNavigationJob() }
     val motion = remember { TabJumpMotion() }
+    val pageScrollReset = remember(pager) { SettingsPageScrollResetPolicy() }
     val clearSearchFocus = remember(focusManager) { { focusManager.clearFocus() } }
     fun selectCategory(index: Int, animate: Boolean = true) {
         focusManager.clearFocus()
         query = ""
+        val owner = pageScrollReset.requested(index, pager.settledPage == index && !pager.isScrollInProgress)
         mainListState.requestScrollToItem(0)
         navigation.cancel()
         if (animate && !searching) {
-            navigation.replace(scope.launch { pager.navigateToPage(index, motion) })
+            navigation.replace(scope.launch {
+                try {
+                    pager.navigateToPage(index, motion)
+                } finally {
+                    pageScrollReset.finished(owner, pager.settledPage)
+                }
+            })
         } else {
             // Search temporarily takes the pager out of the layout.
             pager.requestScrollToPage(index)
@@ -606,10 +615,18 @@ internal fun SettingsScreen(
             selectCategory(0, animate = false)
         }
     }
-    LaunchedEffect(pager) {
+    LaunchedEffect(pager, pageScrollReset) {
+        // A real drag owns any subsequent settlement (as distinct from an explicit tab jump).
+        pager.interactionSource.interactions.collect {
+            if (it is DragInteraction.Start) pageScrollReset.userNavigationStarted()
+        }
+    }
+    LaunchedEffect(pager, pageScrollReset) {
         // The initial emission describes the page we just restored, not a new selection.
-        snapshotFlow { pager.settledPage }.drop(1).collect {
-            if (mainListState.firstVisibleItemIndex != 0 || mainListState.firstVisibleItemScrollOffset != 0) {
+        snapshotFlow { pager.settledPage }.drop(1).collect { page ->
+            if (pageScrollReset.shouldResetOnSettled(page, pager.settledPage) &&
+                (mainListState.firstVisibleItemIndex != 0 || mainListState.firstVisibleItemScrollOffset != 0)
+            ) {
                 mainListState.requestScrollToItem(0)
             }
         }
@@ -689,6 +706,7 @@ internal fun SettingsScreen(
                     SettingsCategoryStrip(
                         categories, pager, motion, pinned,
                         onScrubStart = {
+                            pageScrollReset.userNavigationStarted()
                             navigation.cancel()
                             scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { pager.stopScroll() }
                         },
