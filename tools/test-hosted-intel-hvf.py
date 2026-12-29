@@ -8,6 +8,9 @@ import subprocess
 import sys
 import unittest
 import signal
+import shutil
+import tempfile
+from unittest.mock import patch
 
 p=Path(__file__).with_name("run-hosted-intel-hvf-guest.py")
 spec=importlib.util.spec_from_file_location("m",p)
@@ -27,10 +30,36 @@ class HostedLifecycle(unittest.TestCase):
         for x in ("", "51 50 51 x Tue Dec 29 11:16:37 2026",f"51 50 51 501 {born}\n51 50 51 501 {born}","51 50 51 501 bad"):
             with self.assertRaises(RuntimeError):m.parse_ps(x)
     def test_lsof_exact(self):
-        self.assertEqual(m.parse_lsof(0,"p51\np51\n",""),[51])
+        self.assertEqual(m.parse_lsof(0,"p51\nf3\nf4\np52\nf3\n",""),[51,52])
         self.assertEqual(m.parse_lsof(1,"",""),[])
-        for v in [(2,"",""),(1,"p51",""),(0,"x51",""),(0,"p51","error"),(0,"","")]:
-            with self.assertRaises(RuntimeError):m.parse_lsof(*v)
+        for v in [(2,"",""),(1,"p51",""),(0,"x51",""),(0,"p51\nf3\n","error"),(0,"",""),
+                  (0,"f3\np51\n",""),(0,"p51\n",""),(0,"p51\nf3\np52\n",""),
+                  (0,"p51\nf3\np51\nf4\n",""),(0,"p51\nf3\nf3\n",""),
+                  (0,"p51\nf3u\n",""),(0,"p51\nf3",""),(0,"p51\nf3\nx5\n",""),
+                  (0,"p0\nf3\n",""),(0,"p51\nf23\n\n",""),(0,"p51\nf3\n","warning")]:
+            with self.subTest(v=v),self.assertRaises(RuntimeError):m.parse_lsof(*v)
+    def test_real_owned_loopback_listener_fields(self):
+        # On hosted Darwin exercises the exact /usr/sbin/lsof already used by controller.
+        binary=m.LSOF if sys.platform=="darwin" else shutil.which("lsof")
+        self.assertTrue(binary,"actual local lsof unavailable")
+        with tempfile.TemporaryDirectory() as d,patch.object(m,"LSOF",binary):
+            folder=Path(d);m.probe_listener_contract(folder)
+            data=m.json.loads((folder/"listener-probe.json").read_text())
+            self.assertEqual(data["pid"],os.getpid())
+            self.assertEqual(m.parse_lsof(**{"exit_code":data["raw"]["exit"],"raw":data["raw"]["stdout"],"stderr":data["raw"]["stderr"]}),[os.getpid()])
+            # After the context manager closes, no listener remains on that port.
+            raw=m.listener_query(data["port"])
+            self.assertEqual(m.parse_lsof(raw.returncode,raw.stdout,raw.stderr),[])
+    def test_first_malformed_listener_evidence(self):
+        with tempfile.TemporaryDirectory() as d:
+            folder=Path(d)
+            with patch.object(m,"listener_query",return_value=subprocess.CompletedProcess([],0,"p51\nf3\nx5\n","")):
+                with self.assertRaises(RuntimeError):m.listeners(folder)
+            p=folder/"listener-census-first-RED.json";old=p.read_bytes()
+            self.assertEqual(m.json.loads(old)["port"],5041)
+            with patch.object(m,"listener_query",return_value=subprocess.CompletedProcess([],0,"p52\nf6\nx8\n","")):
+                with self.assertRaises(RuntimeError):m.listeners(folder)
+            self.assertEqual(old,p.read_bytes())
     def test_owners(self):
         c=rows()
         self.assertEqual(m.owned_leader(c,51,501,50),c[51])

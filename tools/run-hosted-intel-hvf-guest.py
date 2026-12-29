@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import time
@@ -84,17 +85,59 @@ def parse_lsof(exit_code, raw, stderr):
     if exit_code == 1 and not raw.strip() and not stderr.strip():
         return []
     need(exit_code == 0 and not stderr.strip(), "unreadable listener census")
-    rows = raw.splitlines()
-    need(rows and all(re.fullmatch(r"p[1-9][0-9]*", r) for r in rows), "unexpected lsof listener identity")
-    return sorted({int(r[1:]) for r in rows})
+    # Explicit -Fpf gives the same process/file grammar on Darwin lsof 4.91
+    # (which emits an f field even for -Fp) and newer lsof releases.
+    need(raw.endswith("\n") and len(raw) <= 65536, "invalid listener field framing")
+    groups={}; pid=None
+    for row in raw[:-1].split("\n"):
+        if re.fullmatch(r"p[1-9][0-9]*",row):
+            need(pid is None or groups[pid],"listener process without descriptor")
+            pid=int(row[1:])
+            need(pid not in groups,"repeated listener process identity")
+            groups[pid]=set()
+        elif re.fullmatch(r"f(?:0|[1-9][0-9]*)",row):
+            need(pid is not None,"listener descriptor without process")
+            fd=int(row[1:])
+            need(fd not in groups[pid],"repeated listener descriptor")
+            groups[pid].add(fd)
+        else:raise RuntimeError("unexpected lsof listener identity")
+    need(groups and pid is not None and groups[pid],"listener process without descriptor")
+    return sorted(groups)
 
 
-def listeners():
+def listener_query(port):
+    need(type(port) is int and 1 <= port <= 65535,"invalid listener port")
+    return command([LSOF, "-nP", "-a", f"-iTCP:{port}", "-sTCP:LISTEN", "-Fpf"])
+
+
+def listeners(result):
     records = {}
     for port in PORTS:
-        r = command([LSOF, "-nP", "-a", f"-iTCP:{port}", "-sTCP:LISTEN", "-Fp"])
-        records[str(port)] = parse_lsof(r.returncode, r.stdout, r.stderr)
+        r = listener_query(port)
+        try:records[str(port)] = parse_lsof(r.returncode, r.stdout, r.stderr)
+        except RuntimeError:
+            # Only filtered fixed-port field output, not foreign command lines.
+            # Keep first failure in bounded evidence; never silently skip fields.
+            failure=result/"listener-census-first-RED.json"
+            if not failure.exists():
+                raw=result_text(r)
+                save(failure,{"port":port,"exit":raw["exit"],
+                    "stdout":raw["stdout"][:65536],"stderr":raw["stderr"][:65536],
+                    "stdout_bytes":len(raw["stdout"].encode()),"stderr_bytes":len(raw["stderr"].encode())})
+            raise
     return records
+
+
+def probe_listener_contract(result):
+    """Exercise actual host tool against our own ephemeral loopback socket."""
+    with socket.socket(socket.AF_INET,socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1",0));sock.listen(1)
+        port=sock.getsockname()[1]
+        raw=result_text(listener_query(port))
+        save(result/"listener-probe.json",{"port":port,"pid":os.getpid(),"uid":os.getuid(),
+             "query":"-nP -a -iTCP:<port> -sTCP:LISTEN -Fpf","raw":raw})
+        need(parse_lsof(raw["exit"],raw["stdout"],raw["stderr"])==[os.getpid()],
+             "host lsof does not identify exact owned loopback listener")
 
 
 def check_empty(ports):
@@ -175,8 +218,9 @@ def preflight(emulator, result):
     h=json.loads((result/"hvf-preflight.json").read_bytes())
     need(h["host_memory_bytes"]>=12*GIB and h["runner_free_bytes"]>=5*GIB,
          "host memory/free workspace insufficient for API37 guest")
-    check_empty(listeners())
+    check_empty(listeners(result))
     need(not process_marker_census(), "preexisting ADB/emulator/crash handler; no interaction")
+    probe_listener_contract(result)
     print("HOSTED_INTEL_HVF_PREFLIGHT_PASS; no permission mutation",flush=True)
 
 
@@ -189,11 +233,11 @@ def child_owned(proc, uid, parent, timeout=5):
     raise RuntimeError("owned child identity not captured")
 
 
-def wait_ports(proc, owner, other=None, timeout=45):
+def wait_ports(proc, owner, result, other=None, timeout=45):
     end=time.monotonic()+timeout
     while time.monotonic()<end:
         need(proc.poll() is None,"owned launch exited before ready listener")
-        rows=census();p=listeners()
+        rows=census();p=listeners(result)
         same_leader(rows, owner)
         if other is None:
             if p["5041"]:
@@ -250,11 +294,11 @@ def run(adb, emulator, result, script):
          ("ANDROID_USER_HOME",str(runner/"weave-x86-android-user")),("ANDROID_EMULATOR_HOME",str(runner/"weave-x86-android-emulator")),
          ("ANDROID_AVD_HOME",str(runner/"weave-x86-avds")),("ADB_MDNS_AUTO_CONNECT",""),("WEAVE_TEST_RESULTS",str(result))):
         need(os.environ.get(name)==path,"unexpected owned environment "+name)
-    check_empty(listeners());need(not process_marker_census(),"foreign ADB/emulator marker")
+    check_empty(listeners(result));need(not process_marker_census(),"foreign ADB/emulator marker")
     raw=result_text(command([emulator,"-accel-check"],timeout=30))
     save(result/"hvf-immediately-before-launch.json",raw);check_accel(raw)
     parent=os.getpid();uid=os.getuid()
-    before=listeners()
+    before=listeners(result)
     adb_proc=emu_proc=suite=None
     adb_owner=emu_owner=suite_owner=None
     original_exit=1;cleanup_exit=1;failures=[]
@@ -265,7 +309,7 @@ def run(adb, emulator, result, script):
             adb_proc=subprocess.Popen([str(adb),"-P","5041","--one-device","weave-isolated-no-usb","server","nodaemon"],
                                 stdout=f,stderr=subprocess.STDOUT,stdin=subprocess.DEVNULL,start_new_session=True,env=sdk_env)
         adb_owner=child_owned(adb_proc,uid,parent)
-        wait_ports(adb_proc,adb_owner,timeout=20)
+        wait_ports(adb_proc,adb_owner,result,timeout=20)
         avd_env=sdk_env.copy()
         with (result/"emulator.log").open("xb") as f:
             emu_proc=subprocess.Popen([str(emulator),"@"+NAME,"-port","5580","-accel","on","-no-window","-no-audio",
@@ -273,8 +317,8 @@ def run(adb, emulator, result, script):
                  "-show-kernel","-camera-back","none","-camera-front","none"],stdout=f,stderr=subprocess.STDOUT,
                  stdin=subprocess.DEVNULL,start_new_session=True,env=avd_env)
         emu_owner=child_owned(emu_proc,uid,parent)
-        wait_ports(emu_proc,emu_owner,adb_owner)
-        rows=census();ports=listeners();bind_listeners(ports,rows,adb_owner,emu_owner)
+        wait_ports(emu_proc,emu_owner,result,adb_owner)
+        rows=census();ports=listeners(result);bind_listeners(ports,rows,adb_owner,emu_owner)
         save(result/"owned-host-start.json",{"schema":"hosted-intel-hvf-v1","parent":parent,"uid":uid,
             "before":before,"adb":adb_owner,"emulator":emu_owner,"listeners":ports,"adb_token":token(adb_owner),
             "emulator_token":token(emu_owner),"guest_memory_mib":4096,"permission_mutation":False})
@@ -287,7 +331,7 @@ def run(adb, emulator, result, script):
         last=None
         with (result/"owned-host-observations.jsonl").open("xb") as obs:
             while True:
-                rows=census();ports=listeners();bind_listeners(ports,rows,adb_owner,emu_owner)
+                rows=census();ports=listeners(result);bind_listeners(ports,rows,adb_owner,emu_owner)
                 # The suite may have just terminated, but the device/ADB must still be same-owned.
                 rc=suite.poll()
                 if rc is None:same_leader(rows,suite_owner)
@@ -313,7 +357,7 @@ def run(adb, emulator, result, script):
         end=time.monotonic()+12
         while time.monotonic()<end:
             try:
-                rows=census();after=listeners();markers=process_marker_census()
+                rows=census();after=listeners(result);markers=process_marker_census()
                 remaining=[p["pid"] for p in rows.values() if p["pgid"] in launched]
                 stop_proof(after,rows,(adb_owner,emu_owner,suite_owner),markers,launched)
                 stopped=True;break
