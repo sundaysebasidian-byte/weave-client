@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tool_parameters">Параметры</string>
+    <string name="tool_summary">%1$s показывает %2$s.</string>
+    <string name="tool_cancelled">Отменено</string>
+    <string name="tool_hops">Переходов · %1$s</string>
+    <string name="tool_hop">Переход %1$s, %2$s. Потеряно пакетов %3$s из %4$s.</string>
+    <string name="tool_site">Сайт</string>
+    <string name="tool_middle">Промежуточный</string>
+    <string name="tool_root">Корень</string>
+    <string name="tool_days">%1$s дн.</string>
+    <string name="tool_limit">Лимит %1$s</string>
+    <string name="tool_route">Для %1$s сработало правило %2$s, выход через %3$s.</string>
+</resources>

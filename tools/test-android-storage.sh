@@ -200,6 +200,7 @@ awk '
 quality_cases=(
   io.weave.client.ui.LanConfirmationOverflowUiTest#overlongConfirmationDisablesImportAndCorrectionSubmitsExactlySixDigits
   io.weave.client.ui.DiagnosticsHomeUiTest#stretchesStayOnTheCircleCentersWhenLabelsWrap
+  io.weave.client.ui.DiagnosticsHomeUiTest#toolsThatNeedAConnectionOfferIt
   io.weave.client.ui.LiveConnectionUiTest#summaryNeverLeavesTheCountOnItsOwnAtLargeFont
   io.weave.client.ui.LiveConnectionUiTest#latencyAndTrafficStayLeftToRightInNarrowRtlRows
   io.weave.client.ui.AutomationDiagnosticsIntegrationTest#structuredLogTimeAndLegacyPayloadShareTheSameExportFilter
@@ -413,6 +414,7 @@ quality_cases=(
   io.weave.client.ui.NetworkRecordsUiTest#invalidAddressCannotBeChecked
   io.weave.client.ui.NetworkRecordsUiTest#reportPreviewHasNoHostNames
   io.weave.client.ui.NetworkRecordsUiTest#disconnectingRemovesEveryRow
+  io.weave.client.ui.MeasureUiTest#everyToolStopsThenCompletesWithTheChosenParameters
   io.weave.client.ui.MeasureUiTest#nothingIsAvailableWithoutAConnection
   io.weave.client.ui.MeasureUiTest#allSevenCardsOpenTheMatchingToolWithoutStartingAProbeAtLargeFontInRtl
   io.weave.client.ui.MeasureUiTest#uploadInProgressKeepsTheActualDownloadAndStopsOnTheFinalValue

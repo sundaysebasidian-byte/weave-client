@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tool_parameters">參數</string>
+    <string name="tool_summary">%1$s，%2$s。</string>
+    <string name="tool_cancelled">已取消</string>
+    <string name="tool_hops">%1$s 跳</string>
+    <string name="tool_hop">第 %1$s 跳，%2$s，送出 %4$s 個封包，遺失 %3$s 個。</string>
+    <string name="tool_site">網站</string>
+    <string name="tool_middle">中繼</string>
+    <string name="tool_root">根</string>
+    <string name="tool_days">%1$s 天</string>
+    <string name="tool_limit">共 %1$s</string>
+    <string name="tool_route">%1$s 符合%2$s，出口為%3$s。</string>
+</resources>

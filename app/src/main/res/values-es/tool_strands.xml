@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tool_parameters">Parámetros</string>
+    <string name="tool_summary">%1$s muestra %2$s.</string>
+    <string name="tool_cancelled">Cancelado</string>
+    <string name="tool_hops">Saltos · %1$s</string>
+    <string name="tool_hop">Salto %1$s, %2$s. Se perdieron %3$s de %4$s paquetes.</string>
+    <string name="tool_site">Sitio</string>
+    <string name="tool_middle">Intermedio</string>
+    <string name="tool_root">Raíz</string>
+    <string name="tool_days">%1$s d</string>
+    <string name="tool_limit">Límite de %1$s</string>
+    <string name="tool_route">%1$s coincide con %2$s y sale por %3$s.</string>
+</resources>

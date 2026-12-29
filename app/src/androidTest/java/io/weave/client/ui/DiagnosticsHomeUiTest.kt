@@ -12,6 +12,7 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -126,11 +127,16 @@ class DiagnosticsHomeUiTest {
         compose.setContent {
             CompositionLocalProvider(LocalWeaveLanguage provides WeaveLanguage.SIMPLIFIED_CHINESE, LocalResources provides zh,
                 LocalConnectAction provides if (offered.value) ({ connects++; Unit }) else null) {
-                WeaveTheme { NeedsConnection() }
+                WeaveTheme {
+                    CompositionLocalProvider(LocalOfflineBar provides { connect ->
+                        OfflineBar(io.weave.client.domain.DashboardState(), connect, {}, {})
+                    }) { NeedsConnection() }
+                }
             }
         }
-        compose.onNodeWithText("连接").performClick()
+        compose.onNodeWithText("未连接").assertIsDisplayed()
+        compose.onNodeWithContentDescription("连接").performClick()
         compose.runOnIdle { assertEquals(1, connects); offered.value = false }
-        compose.onNodeWithText("连接").assertDoesNotExist()
+        compose.onNodeWithContentDescription("连接").assertDoesNotExist()
     }
 }

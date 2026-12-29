@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.isDisplayed
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
@@ -316,14 +317,20 @@ class ControlToolsUiTest {
         val source = Captures()
         show { CaptureScreen(source, apps, InstalledAppsStatus.READY, connected = true) {} }
         waitForTag("capture-run")
-        compose.onNodeWithTag("capture-run").assertIsNotEnabled()
+        compose.onNodeWithTag("capture-run").assertIsEnabled().performClick()
+        waitForTag("capture-note")
+        compose.onNodeWithTag("capture-note").assert(hasText(text(R.string.cap_note))).assertIsDisplayed()
+        compose.onNodeWithTag("capture-confirm").assertIsNotEnabled()
+        assertTrue(source.calls.isEmpty())
         compose.onNodeWithTag("capture-app").performClick()
         compose.onNodeWithText("Fixture One").performClick()
         compose.onNodeWithText("1 min").performScrollTo().performClick()
-        compose.onNodeWithTag("capture-run").performScrollTo().performClick()
+        compose.onNodeWithTag("capture-confirm").performClick()
         waitForText(text(R.string.cap_running))
         assertTrue(compose.onAllNodesWithTag("capture-export").fetchSemanticsNodes().isEmpty())
-        compose.onNodeWithTag("capture-run").performScrollTo().performClick()
+        compose.onNodeWithTag("capture-plot").assertExists()
+        waitForText("900 B")
+        compose.onNodeWithTag("capture-run").performClick()
         waitForTag("capture-export")
         waitForText(text(R.string.cap_unknown, "2"))
         compose.onNodeWithTag("capture-delete").performScrollTo().performClick()

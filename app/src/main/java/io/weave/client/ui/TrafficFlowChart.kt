@@ -12,8 +12,14 @@ import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.runtime.remember
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.unit.sp
+import io.weave.client.domain.ExitMonogram
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -23,6 +29,9 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import io.weave.client.R
 import io.weave.client.domain.TrafficFormat
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.sin
 
 @Composable
 internal fun TrafficFlowChart(
@@ -32,7 +41,7 @@ internal fun TrafficFlowChart(
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val motion = homeMotionAllowed()
     val scheme = MaterialTheme.colorScheme
-    val height = flow.height.dp
+    val height = maxOf(flow.height.dp, 84.dp * minOf(flow.apps.size, 3))
     val appNames = flow.apps.associateWith { uid ->
         val first = flow.owners[uid]
         if (first == null) stringResource(R.string.library_other)
@@ -71,41 +80,52 @@ internal fun TrafficFlowChart(
             for (band in flow.bands) key(band.app, band.exit) {
                 val active = selection == null || selection.app == band.app || selection.exit == band.exit
                 val ink = band.exit.ink(exitColors)
-                val alpha = if (active) 0.88f else 0.10f
-                val from = band.appY
-                val to = band.exitY
+                val alpha = if (active) 1f else .18f
+                val from = (flow.apps.indexOf(band.app) + .5f) / flow.apps.size
+                val to = (flow.exits.indexOf(band.exit) + .5f) / flow.exits.size
                 val start = animateFloatAsState(from, WeaveMotion.standard(), label = "owner")
                 val end = animateFloatAsState(to, WeaveMotion.standard(), label = "exit")
-                val width = animateFloatAsState(band.width, WeaveMotion.standard(), label = "traffic")
                 val opacity = animateFloatAsState(alpha, WeaveMotion.quick(), label = "selection")
+                val line = remember(band.width) {
+                    toolLine(60, (band.width * .6f).coerceIn(2f, 9f)) { i, u -> x[i] = u }
+                }
                 Canvas(Modifier.matchParentSize()) {
-                    val x = size.width * visualX(0f, rtl)
-                    val y = (if (motion) start.value else from).dp.toPx()
-                    val dest = (if (motion) end.value else to).dp.toPx()
-                    val path = Path().apply {
-                        moveTo(x, y)
-                        cubicTo(center.x, y, center.x, dest, size.width - x, dest)
+                    val a = (if (motion) start.value else from) * size.height
+                    val b = (if (motion) end.value else to) * size.height
+                    // Opaque: the segments overlap, so a translucent ink would show stripes.
+                    val color = ink.copy(alpha = if (motion) opacity.value else alpha).compositeOver(scheme.background)
+                    // A level band still reads as a thread, not as a bar.
+                    val wave = (1 - abs(a - b) / 24.dp.toPx()).coerceIn(0f, 1f) * 7.dp.toPx()
+                    var last = Offset(visualX(0f, rtl) * size.width, a)
+                    for (i in 1 until line.count) {
+                        val u = line.x[i]
+                        val next = Offset(visualX(u, rtl) * size.width, flowHeight(a, b, u) + wave * sin(2 * PI * u).toFloat())
+                        drawLine(color, last, next, line.width[i].dp.toPx(), StrokeCap.Round)
+                        last = next
                     }
-                    drawPath(path, ink, alpha = if (motion) opacity.value else alpha,
-                        style = Stroke(width = (if (motion) width.value else band.width).dp.toPx()))
                 }
             }
         }
-        Column(Modifier.fillMaxWidth(0.32f).fillMaxHeight()) {
+        Column(Modifier.width(48.dp).fillMaxHeight()) {
             flow.exits.forEachIndexed { index, exit ->
                 val name = exitNames.getValue(exit)
                 val routes = flow.bands.filter { it.exit == exit }
-                val weight = routes.sumOf { it.width.toDouble() }.toFloat()
-                val markerHeight = key(exit) {
-                    animateFloatAsState(weight, WeaveMotion.standard(), label = "exit-height")
+                val ink = exit.ink(exitColors)
+                val text = when (exit.kind) {
+                    ConnectionRouteKind.DIRECT -> if (rtl) "←" else "→"
+                    ConnectionRouteKind.REJECT -> "×"
+                    ConnectionRouteKind.UNKNOWN -> if (exit == FlowExit.Other) "…" else "?"
+                    ConnectionRouteKind.PROXY -> ExitMonogram.of(name) ?: name.take(2)
                 }
                 val paths = routes.joinToString(", ") { "${appNames.getValue(it.app)} ${TrafficFormat.bytes(it.bytes)}" }
-                Row(Modifier.weight(1f).fillMaxWidth().testTag("flow-exit-$index")
-                    .filterButton(FlowSelection(exit = exit), "$name, $paths"),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Box(Modifier.width(6.dp).height((if (motion) markerHeight.value else weight).dp)
-                        .background(exit.ink(exitColors), RoundedCornerShape(3.dp)))
-                    Text(name, style = MaterialTheme.typography.labelLarge, translate = false, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Box(Modifier.weight(1f).fillMaxWidth().testTag("flow-exit-$index")
+                    .filterButton(FlowSelection(exit = exit), "$name, $paths"), Alignment.Center) {
+                    Box(Modifier.size(36.dp).background(ink, CircleShape), Alignment.Center) {
+                        Text(text, translate = false, fontSize = if (text.length == 1) 16.sp else 11.sp, maxLines = 1,
+                            color = if (ink.luminance() > .35f) {
+                                if (scheme.surface.luminance() < .35f) scheme.surface else scheme.onSurface
+                            } else if (scheme.surface.luminance() < .35f) scheme.onSurface else scheme.surface)
+                    }
                 }
             }
         }

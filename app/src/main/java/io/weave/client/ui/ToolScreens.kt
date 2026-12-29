@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -41,9 +42,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.ui.draw.scale
-import androidx.compose.material.icons.rounded.FilterList
-import androidx.compose.material.icons.rounded.SyncAlt
+import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -362,9 +361,9 @@ private fun ConnectedSessionScreen(
     val apps = remember(context) { InstalledAppRepository(context) }
     val scope = rememberCoroutineScope()
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
-    var connections by remember { mutableStateOf<List<CoreConnection>>(emptyList()) }
-    var totals by remember { mutableStateOf<Pair<Long, Long>?>(null) }
-    var error by remember { mutableStateOf(false) }
+    var connections by rememberToolDraft(revision) { mutableStateOf<List<CoreConnection>>(emptyList()) }
+    var totals by rememberToolDraft(revision) { mutableStateOf<Pair<Long, Long>?>(null) }
+    var error by rememberToolDraft(revision) { mutableStateOf(false) }
     // A live filter can contain private hostnames. Keep it in memory with the session.
     var paused by rememberSaveable { mutableStateOf(false) }
     var query by rememberToolDraft { mutableStateOf("") }
@@ -375,7 +374,7 @@ private fun ConnectedSessionScreen(
     )) { mutableStateOf(SocketOptions()) }
     var selectedUid by rememberSaveable { mutableStateOf<Int?>(null) }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
-    var flow by remember { mutableStateOf(trafficFlow(emptyList())) }
+    var flow by rememberToolDraft(revision) { mutableStateOf(trafficFlow(emptyList())) }
     val exitColors = rememberExitColors()
     var selectedFlow by rememberToolDraft(revision) { mutableStateOf<FlowSelection?>(null) }
     var detail by rememberToolDraft(revision) { mutableStateOf<CoreConnection?>(null) }
@@ -387,16 +386,16 @@ private fun ConnectedSessionScreen(
         flow = flow.filter(selectedFlow), uid = selectedUid,
         matchUnknown = query.isNotBlank() && unknownApp.contains(query.trim(), ignoreCase = true),
     ))
-    var confirmCloseAll by remember { mutableStateOf(false) }
+    var confirmCloseAll by rememberSaveable { mutableStateOf(false) }
     var closing by remember { mutableStateOf(false) }
     var closeFailed by remember { mutableStateOf(false) }
     var readRevision by remember { mutableLongStateOf(0L) }
     val keyboard = LocalSoftwareKeyboardController.current
     // Until the first core answer arrives the list is unknown, not empty.
-    var loaded by remember { mutableStateOf(false) }
-    var labels by remember { mutableStateOf<Map<Int, ConnectionLabel>>(emptyMap()) }
+    var loaded by rememberToolDraft(revision) { mutableStateOf(false) }
+    var labels by rememberToolDraft(revision) { mutableStateOf<Map<Int, ConnectionLabel>>(emptyMap()) }
     var prepared by remember { mutableStateOf<ConnectionMatches?>(null) }
-    var uninspected by remember { mutableIntStateOf(0) }
+    var uninspected by rememberToolDraft(revision) { mutableIntStateOf(0) }
     val displayReads = remember { ConnectionDisplayReads() }
     DisposableEffect(context) {
         val filter = IntentFilter().apply {
@@ -695,7 +694,7 @@ private fun ConnectedSessionScreen(
             state = listState,
             modifier = Modifier.fillMaxSize().weaveScrollRefreshRate(listState),
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(if (grouped) 8.dp else 0.dp),
         ) {
             if (overview) {
                 item(key = ConnectionListSlot.OVERVIEW, contentType = "overview") {
@@ -722,12 +721,11 @@ private fun ConnectedSessionScreen(
                         )
                         filtered == null -> WeaveStateBlock(title = "正在读取内核连接…", loading = true)
                         connections.isNotEmpty() -> WeaveStateBlock(
-                            title = "没有匹配的连接",
-                            icon = Icons.Rounded.FilterList,
+                            title = "没有匹配的连接", singleStroke = true,
                             actionLabel = "清除",
                             onAction = { query = ""; criteria = SocketOptions(); selectedUid = null; selectedFlow = null },
                         )
-                        else -> WeaveStateBlock(title = "当前没有活动连接", icon = Icons.Rounded.SyncAlt)
+                        else -> WeaveStateBlock(title = "当前没有活动连接", singleStroke = true)
                     }
                 }
             }
@@ -741,22 +739,25 @@ private fun ConnectedSessionScreen(
                     } else null
                     SocketGroupRow(group, allBytes, closeGroup) { selectedUid = it }
                 }
-            } else items(visible, key = { it.id }, contentType = { "connection" }) { connection ->
+            } else itemsIndexed(visible, key = { _, connection -> connection.id }, contentType = { _, _ -> "connection" }) { index, connection ->
                 val exit = connection.flowExit
                 val bytes = connection.trafficBytes
-                val value = if (connection.hasMeasuredCounters) TrafficFormat.bytes(bytes).replace(".0 ", " ") else "—"
+                val value = when {
+                    !connection.hasMeasuredCounters -> "—"
+                    connection.bytesPerSecond != null && reading -> TrafficFormat.rate(connection.bytesPerSecond).replace(".0 ", " ")
+                    else -> TrafficFormat.bytes(bytes).replace(".0 ", " ")
+                }
                 val label = labels[connection.uid]
                 val app = connectionAppLabel(connection, label, unknownApp)
-                val ink = flow.displayedExit(exit).ink(exitColors)
                 DiagnosticRow(
                     connectionHost(connection.destination).ifBlank { unknownApp }, value,
-                    stringResource(R.string.plot_connection, app, connection.destination, exit.label(), value),
+                    stringResource(R.string.plot_connection, app, connection.destination, exit.label(),
+                        if (connection.hasMeasuredCounters) TrafficFormat.bytes(bytes).replace(".0 ", " ") else "—") +
+                        if (connection.bytesPerSecond != null && reading && connection.hasMeasuredCounters) " $value" else "",
                     { detail = connection }, packageName = label?.takeIf { it.appliesTo(connection) }?.packageName,
                     unknown = connection.uid <= 0, blocked = exit.kind == ConnectionRouteKind.REJECT, live = true,
-                ) {
-                    if (bytes > 0) WeaveMeterBar(bytes.toFloat() / flow.peak.coerceAtLeast(1),
-                        Modifier.fillMaxWidth().scale(if (rtl) -1f else 1f, 1f), color = ink)
-                }
+                    first = index == 0, last = index == visible.lastIndex,
+                )
             }
         }
         detail?.let { original ->
@@ -821,9 +822,17 @@ private fun ConnectionsOverview(
     flow: TrafficFlow, labels: Map<Int, ConnectionLabel>, selection: FlowSelection?,
     rate: ConnectionRateDisplay?, memoryBytes: Long?, exitColors: ExitColors, select: (FlowSelection?) -> Unit,
 ) {
-    WeaveToolSection(modifier = Modifier.testTag("connections-overview"), contentPadding = PaddingValues(10.dp)) {
-        if (flow.bands.isNotEmpty()) TrafficFlowChart(flow, labels, selection, exitColors, select)
+    var details by rememberSaveable { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().padding(bottom = 12.dp).testTag("connections-overview"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         rate?.current?.let { current ->
+            val total = saturatedSum(current.first, current.second)
+            ToolNumber(TrafficFormat.rate(total).replace(".0 ", " "),
+                Modifier.testTag("total-rate").clickable(role = Role.Button,
+                    onClickLabel = stringResource(R.string.more_actions)) { details = !details })
+        }
+        if (flow.bands.isNotEmpty()) TrafficFlowChart(flow, labels, selection, exitColors, select)
+        selection?.exit?.let { exit -> ToolCaption(exit.label()) }
+        if (details) rate?.current?.let { current ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(ConnectionTrafficLabel.format(TrafficFormat.rate(current.first), TrafficFormat.rate(current.second)),
                     Modifier.weight(3f), translate = false, style = MaterialTheme.typography.labelSmall.merge(TabularNumbers))

@@ -32,7 +32,6 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material.icons.rounded.SyncAlt
 import androidx.compose.material.icons.rounded.TravelExplore
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.MaterialTheme
@@ -163,7 +162,7 @@ private fun RecordsContent(
     var diagnosing by rememberToolDraft { mutableStateOf<DiagnosisRequest?>(null) }
     var showDiagnosis by rememberSaveable { mutableStateOf(startWithDiagnosis) }
     var diagnosis by remember { mutableStateOf<ConnectionDiagnosis?>(null) }
-    var report by remember { mutableStateOf<String?>(null) }
+    var report by rememberToolDraft { mutableStateOf<String?>(null) }
     val listState = key(tab) { rememberLazyListState() }
     val visible = lifecycle.isAtLeast(Lifecycle.State.RESUMED)
 
@@ -250,6 +249,7 @@ private fun RecordsContent(
             }, modifier = Modifier.testTag("record-report"))
         },
     ) {
+        report?.let { text -> ReportDialog(text) { report = null } }
         if (!connected) {
             NeedsConnection()
             return@WeaveToolScreen
@@ -391,7 +391,6 @@ private fun RecordsContent(
                 diagnosing = null
             }
         }
-        report?.let { text -> ReportDialog(text) { report = null } }
     }
 }
 
@@ -419,8 +418,8 @@ private fun queryApps(row: RecordedQuery, record: NetworkRecord, labels: Map<Int
 
 @Composable
 private fun EmptyRecords(filtered: Boolean) {
-    if (filtered) WeaveStateBlock(title = "没有匹配的连接", icon = Icons.Rounded.SyncAlt)
-    else WeaveStateBlock(title = stringResource(R.string.rec_empty), icon = Icons.Rounded.SyncAlt, translate = false)
+    if (filtered) WeaveStateBlock(title = "没有匹配的连接", singleStroke = true)
+    else WeaveStateBlock(title = stringResource(R.string.rec_empty), translate = false, singleStroke = true)
 }
 
 @Composable

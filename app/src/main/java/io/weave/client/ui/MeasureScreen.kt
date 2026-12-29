@@ -5,17 +5,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
@@ -33,7 +28,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -188,27 +182,34 @@ internal fun MeasureScreen(source: MeasureSource, nodes: List<ProxyNode>, connec
     }
 }
 
+/** Only final display state survives a configuration change, never a scope or a running job. */
+internal class MeasureStatus {
+    var failure by mutableStateOf<FailureReason?>(null)
+    var cancelled by mutableStateOf(false)
+}
+
 /** One measurement at a time. Closing the screen cancels it, which also stops the core. */
 @Stable
-internal class MeasureRun(private val scope: CoroutineScope) {
+internal class MeasureRun(private val scope: CoroutineScope, private val status: MeasureStatus) {
     var running by mutableStateOf(false)
         private set
-    var failure by mutableStateOf<FailureReason?>(null)
-        private set
+    val failure get() = status.failure
+    val cancelled get() = status.cancelled
     private var job: Job? = null
 
     fun start(block: suspend CoroutineScope.() -> Unit) {
         if (running) return
         running = true
-        failure = null
+        clear()
         job = scope.launch {
             try {
                 // Lines measured side by side are part of the run; it ends with the last one.
                 coroutineScope { block() }
             } catch (cancelled: CancellationException) {
+                status.cancelled = true
                 throw cancelled
             } catch (error: Exception) {
-                failure = error.measureReason()
+                status.failure = error.measureReason()
             } finally {
                 running = false
             }
@@ -216,7 +217,10 @@ internal class MeasureRun(private val scope: CoroutineScope) {
     }
 
     fun cancel() { job?.cancel() }
-    fun clear() { failure = null }
+    fun clear() {
+        status.failure = null
+        status.cancelled = false
+    }
 }
 
 internal fun Exception.measureReason(): FailureReason = (this as? MeasureFailure)?.reason ?: FailureReason.OTHER
@@ -224,43 +228,27 @@ internal fun Exception.measureReason(): FailureReason = (this as? MeasureFailure
 @Composable
 internal fun rememberMeasureRun(): MeasureRun {
     val scope = rememberCoroutineScope()
-    return remember(scope) { MeasureRun(scope) }
+    val status = rememberToolDraft { MeasureStatus() }
+    return remember(scope, status) { MeasureRun(scope, status) }
 }
 
-/** The shared frame: inputs, one button, who is contacted, then results. */
 @Composable
 internal fun MeasureToolScreen(
-    title: Int, run: MeasureRun, ready: Boolean, note: String = "", onStart: () -> Unit, onDismiss: () -> Unit,
-    inlineAction: Boolean = false,
-    showProgress: Boolean = true,
+    title: Int, run: MeasureRun, ready: Boolean, target: String, parameter: String, hasResult: Boolean,
+    note: String = "", onStart: () -> Unit, onDismiss: () -> Unit,
     inputs: @Composable ColumnScope.(go: () -> Unit) -> Unit, results: @Composable ColumnScope.() -> Unit,
 ) {
-    WeaveToolScreen(title = stringResource(title), onDismiss = onDismiss, secure = true) {
-        // Read inside the dialog: the page underneath has its own focus and keyboard.
-        val focus = LocalFocusManager.current
-        val go = {
-            if (ready && !run.running) {
-                focus.clearFocus()
-                onStart()
-            }
-        }
-        Column(
-            Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            inputs(go)
-            if (!inlineAction) {
-                val button = Modifier.fillMaxWidth().heightIn(min = WeaveUiTokens.minTouchTarget).testTag("measure-run")
-                if (run.running) OutlinedButton(onClick = run::cancel, modifier = button) { Text("取消") }
-                else Button(onClick = go, enabled = ready, modifier = button) { Text(stringResource(R.string.mt_start), translate = false) }
-            }
-            if (note.isNotEmpty()) Text(note, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, translate = false)
-            if (run.running && showProgress) LinearProgressIndicator(Modifier.fillMaxWidth())
-            run.failure?.let {
-                WeaveNotice(WeaveIcons.Info, reasonText(it), measureFailureTone(it), translateMessage = false,
-                    modifier = Modifier.testTag("measure-failure"))
-            }
+    val heading = stringResource(title)
+    WeaveToolScreen(title = heading, translateTitle = false, onDismiss = onDismiss, secure = true) {
+        ToolControls(target, parameter, run.running, ready, note, stringResource(R.string.mt_start),
+            localizedContentDescription("取消"), { if (!run.running) onStart() }, run::cancel, inputs) {
+            val failure = run.failure?.let { reasonText(it) }
+            val cancelled = if (run.cancelled) stringResource(R.string.tool_cancelled) else null
+            if (!hasResult) ToolActivity(heading, run.running, failure, cancelled)
+            if (cancelled != null) ToolCaption(cancelled, Modifier.testTag("measure-cancelled"))
             results()
+            // A later step can fail after an earlier one answered: keep the figure, explain below it.
+            if (hasResult && failure != null) ToolCaption(failure, Modifier.testTag("measure-failure"))
         }
     }
 }
@@ -316,7 +304,7 @@ internal fun ProxyNode.measureLine() = MeasureLine(MeasureLine.Kind.NODE, subscr
 internal fun NodePickerDialog(
     nodes: List<ProxyNode>, selected: Set<MeasureLine>, limit: Int, onDismiss: () -> Unit, onDone: (Set<MeasureLine>) -> Unit,
 ) {
-    var query by rememberSaveable { mutableStateOf("") }
+    var query by rememberToolDraft { mutableStateOf("") }
     var picks by rememberToolDraft { mutableStateOf(selected) }
     val term = query.trim()
     val scope = remember(nodes, term) { Any() }
@@ -324,12 +312,15 @@ internal fun NodePickerDialog(
     val rows = rememberNodeProjection(nodes.size, scope, filter, debounceMillis = if (term.isEmpty()) 0 else 90)
     WeaveFormSheet(
         onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(securePolicy = androidx.compose.ui.window.SecureFlagPolicy.SecureOn),
         title = { Text(stringResource(R.string.mt_pick_node), translate = false) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                LibrarySearchField(
-                    "搜索节点", "measure-node-search", query, { query = boundedSearchInput(it, 100) }, onSearch = {}, horizontalPadding = 0.dp,
-                )
+                PrivateInput {
+                    LibrarySearchField(
+                        "搜索节点", "measure-node-search", query, { query = boundedSearchInput(it, 100) }, onSearch = {}, horizontalPadding = 0.dp,
+                    )
+                }
                 if (rows == null) LinearProgressIndicator(Modifier.fillMaxWidth())
                 else LazyColumn(Modifier.heightIn(max = 380.dp).testTag("measure-nodes")) {
                     items(rows, key = { "${it.subscriptionId}/${it.id}" }) { node ->

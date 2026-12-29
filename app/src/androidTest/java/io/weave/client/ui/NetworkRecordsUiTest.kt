@@ -266,7 +266,10 @@ class NetworkRecordsUiTest {
         show(Fixture().apply { recording = true }) { connected.value }
         waitFor("slow.fixture")
         connected.value = false
-        waitFor(context.getString(R.string.rec_need_vpn))
+        waitFor(context.getString(R.string.sp_offline))
         compose.onNodeWithText("slow.fixture", substring = true).assertDoesNotExist()
+        compose.onNodeWithTag("record-report").performClick()
+        waitFor("network report v1")
+        compose.onNodeWithTag("report-text").assertExists()
     }
 }

@@ -365,9 +365,6 @@ internal fun WeaveToolScreen(
                             }
                             fullWidthSubtitle?.invoke()
                         }
-                        if (painting == null) {
-                            WeaveInsetDivider(modifier = Modifier.padding(horizontal = WeaveUiTokens.screenHorizontal))
-                        }
                         Spacer(Modifier.height(gap))
                         content()
                     }

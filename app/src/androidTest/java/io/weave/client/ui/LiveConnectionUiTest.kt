@@ -187,7 +187,7 @@ class LiveConnectionUiTest {
         compose.onNodeWithText("old.fixture").assertIsDisplayed()
         compose.runOnIdle { revision.value = null }
         val needsConnection = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
-            .getString(io.weave.client.R.string.rec_need_vpn)
+            .getString(io.weave.client.R.string.sp_offline)
         compose.onNodeWithText(needsConnection).assertIsDisplayed()
         compose.onNodeWithText("old.fixture").assertDoesNotExist()
         val stopped = reads.get()

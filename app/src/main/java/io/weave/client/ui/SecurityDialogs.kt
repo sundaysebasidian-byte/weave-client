@@ -56,6 +56,16 @@ internal fun RecoveryCenterDialog(
     val reading = recovery == RecoveryCenterState.Loading
     var copyStatus by remember(state) { mutableStateOf<String?>(null) }
     WeavePage(title = "恢复中心", onDismiss = onDismiss) {
+        val copy = rememberAppOwnedCopy()
+        val status = when {
+            reading -> copy("正在刷新")
+            state == null -> copy("请求失败")
+            state.safeMode || state.failureCount > 0 -> copy("注意")
+            state.localEvidence() == RecoveryEvidence.EMPTY -> stringResource(R.string.local_recovery_empty)
+            else -> stringResource(R.string.local_recovery_past)
+        }
+        ToolMotifPicture(ToolMotif.RETURN, stringResource(R.string.tool_summary, copy("恢复中心"), status),
+            active = state != null && !state.safeMode && state.failureCount == 0 && state.lastHealthyAtMillis != null)
         if (state == null) {
             if (reading) {
                 WeaveBusy(Modifier.size(22.dp))
@@ -76,9 +86,8 @@ internal fun RecoveryCenterDialog(
             }
             val healthy = state.lastHealthyAtMillis
             val failures = state.failureCount.coerceIn(0, 6)
-            if (evidence == RecoveryEvidence.EMPTY) WeaveStateBlock(
-                title = stringResource(R.string.local_recovery_empty), icon = WeaveIcons.Buoy, translate = false,
-            ) else WeaveToolSection(Modifier.testTag("recovery-timeline")) {
+            if (evidence == RecoveryEvidence.EMPTY) ToolCaption(status)
+            else WeaveToolSection(Modifier.testTag("recovery-timeline")) {
                 val locale = androidx.compose.ui.platform.LocalResources.current.configuration.locales[0]
                 val alone = failures == 0 && !state.safeMode
                 Column {
@@ -158,6 +167,15 @@ internal fun PolicyPackDialog(
             contentPadding = WeavePagePadding,
             verticalArrangement = Arrangement.spacedBy(WeaveUiTokens.listGap),
         ) {
+            item(key = "packs", contentType = "policy-overview") {
+                val active = state.packs.any { it.active }
+                val status = when {
+                    state.packs.isEmpty() -> copy("还没有策略包")
+                    active -> stringResource(R.string.guard_enabled)
+                    else -> stringResource(R.string.guard_off)
+                }
+                ToolMotifPicture(ToolMotif.PACK, stringResource(R.string.tool_summary, copy("离线策略包"), status), active)
+            }
             item(key = "import", contentType = "policy-import") {
                 Button(
                     onClick = {
@@ -192,10 +210,7 @@ internal fun PolicyPackDialog(
             }
             if (state.packs.isEmpty()) {
                 item(key = "empty", contentType = "policy-empty") {
-                    WeaveStateBlock(
-                        title = "还没有策略包",
-                        icon = WeaveIcons.Policy,
-                    )
+                    ToolCaption(copy("还没有策略包"))
                 }
             }
             items(
@@ -265,7 +280,7 @@ private fun PolicyPackRow(
                     modifier = Modifier.weight(1f),
                     translate = false,
                 )
-                var confirmDelete by remember(pack.id) { mutableStateOf(false) }
+                var confirmDelete by androidx.compose.runtime.saveable.rememberSaveable(pack.id) { mutableStateOf(false) }
                 if (confirmDelete) {
                     WeaveDialog(
                         onDismissRequest = { confirmDelete = false },

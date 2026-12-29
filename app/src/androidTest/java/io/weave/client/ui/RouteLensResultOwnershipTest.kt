@@ -50,13 +50,9 @@ import org.junit.Test
 class RouteLensResultOwnershipTest {
     @get:Rule val compose = createComposeRule()
 
-    private fun run(list: SemanticsNodeInteraction) {
-        // A keyboard still opening for another field pulls that field back into view.
-        compose.waitUntil(5_000) {
-            list.performScrollToKey("lens-domain")
-            // It can also take the button away between finding it and touching it.
-            runCatching { compose.onNodeWithTag("route-lens-run").performClick() }.isSuccess
-        }
+    private fun confirm() {
+        compose.onNodeWithTag("route-lens-confirm").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("route-lens-content").assertDoesNotExist()
     }
 
     @Test fun changingIpInvalidatesThePreviousExplanationUntilTheNextExplicitRun() {
@@ -71,16 +67,16 @@ class RouteLensResultOwnershipTest {
         compose.onNodeWithTag("route-lens-more").performClick()
         list.performScrollToKey("lens-transport")
         compose.onNodeWithText("UDP").performClick()
-        run(list)
+        confirm()
         explanation.assertIsDisplayed()
         explanation.assertTextEquals("example.com:443 · UDP")
 
+        compose.onNodeWithTag("route-lens-parameter").performClick()
         list.performScrollToNode(hasTestTag("route-lens-ip"))
         compose.onNodeWithTag("route-lens-ip", useUnmergedTree = true).performTextReplacement("192.0.2.1")
-        // Return to the result viewport so an old, merely off-screen card would fail this check.
-        list.performScrollToKey("lens-feedback")
+        // The answer is removed as soon as the draft changes, before confirmation.
         explanation.assertDoesNotExist()
-        run(list)
+        confirm()
         // The keyboard opened by the edit above may still be on its way.
         compose.waitUntil(5_000) { runCatching { explanation.assertIsDisplayed() }.isSuccess }
     }
@@ -101,17 +97,18 @@ class RouteLensResultOwnershipTest {
         compose.onNodeWithTag("route-lens-more").performClick()
         list.performScrollToKey("lens-transport")
         compose.onNodeWithTag("route-lens-port").performTextReplacement("65536")
-        repeat(2) {
-            run(list)
-            compose.onNodeWithTag("route-lens-error").assertIsDisplayed()
-        }
+        confirm()
+        compose.onNodeWithTag("route-lens-error").assertIsDisplayed()
+        compose.onNodeWithTag("route-lens-run").performClick()
+        compose.onNodeWithTag("route-lens-error").assertIsDisplayed()
         compose.onNodeWithTag("route-lens-open-live").performClick()
         compose.onNodeWithTag("route-lens-live").assertIsDisplayed()
         list.assertDoesNotExist()
         compose.onNodeWithTag("route-lens-back").performClick()
+        compose.onNodeWithTag("route-lens-options").performClick()
         list.performScrollToKey("lens-transport")
         compose.onNodeWithTag("route-lens-port").assertTextContains("65536").performTextReplacement("443")
-        run(list)
+        confirm()
         compose.onNodeWithTag("route-lens-error").assertDoesNotExist()
         compose.onNodeWithTag("route-lens-result", useUnmergedTree = true).assertIsDisplayed()
     }
@@ -209,7 +206,7 @@ class RouteLensResultOwnershipTest {
                 }
             }
         }
-        run(compose.onNodeWithTag("route-lens-content"))
+        compose.onNodeWithTag("route-lens-run").performClick()
         compose.onNodeWithTag("route-lens-rule", useUnmergedTree = true).assertTextEquals("Default exit")
         compose.onNodeWithTag("route-lens-exit", useUnmergedTree = true).assertTextEquals(userLabel)
     }

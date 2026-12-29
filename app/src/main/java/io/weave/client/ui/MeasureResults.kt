@@ -1,6 +1,7 @@
 package io.weave.client.ui
 
 import android.os.SystemClock
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -59,8 +60,8 @@ internal fun TransferTimer(label: String, started: Long) {
         }
     }
     Column(Modifier.fillMaxWidth().testTag("speed-active"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        ReadingBar(label, recordDuration(elapsed), null)
-        LinearProgressIndicator(Modifier.fillMaxWidth())
+        ToolNumber(compactReading(elapsed / 1000.0, 1) + " s")
+        ToolCaption(label)
     }
 }
 
@@ -115,7 +116,7 @@ internal fun Modifier.pathPoint(first: Boolean, last: Boolean, hollow: Boolean, 
 }
 
 @Composable
-internal fun TraceResult(result: TraceReport) {
+internal fun TraceResult(result: TraceReport, open: (Int) -> Unit) {
     val peak = result.hops.mapNotNull { it.bestMs }.filter { it.isFinite() }.maxOrNull() ?: 0.0
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     WeaveToolSection(title = result.address, translateTitle = false, modifier = Modifier.testTag("trace-result")) {
@@ -123,7 +124,7 @@ internal fun TraceResult(result: TraceReport) {
             result.hops.forEachIndexed { index, hop ->
                 val delay = hop.bestMs?.takeIf { it.isFinite() && it >= 0 }
                 val ink = delay?.let { weaveToneColor(latencyTone(it.toLong())) } ?: muted
-                Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}
+                Row(Modifier.fillMaxWidth().testTag("trace-hop-${hop.ttl}").clickable { open(index) }
                     .pathPoint(index == 0, index == result.hops.lastIndex, delay == null, ink)
                     .heightIn(min = 48.dp).padding(vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
