@@ -1,6 +1,5 @@
 package io.weave.client.ui
 
-import androidx.compose.foundation.layout.Box
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
@@ -22,9 +21,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -103,30 +99,33 @@ internal fun ConnectionGuardDialog(
         subtitle = "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} · Android ${Build.VERSION.RELEASE}",
         modifier = Modifier.testTag("guard-dialog"), secure = true,
     ) {
-        Box(Modifier.fillMaxWidth().padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
-            GuardShield(ink, live && !reducedMotion && homeMotionAllowed(), always == true && lockdown == true)
-        }
-        GuardRow(R.string.guard_always, when (always) {
+        val protection = when (always) {
             true -> if (lockdown == true) R.string.guard_block else R.string.guard_enabled
             false -> R.string.guard_off
             null -> R.string.guard_check
-        }, onClick = onVpn)
-        GuardRow(R.string.guard_bg, when (device.restricted) {
-            true -> R.string.guard_limited
-            false -> R.string.guard_clear
-            null -> R.string.guard_check
-        }, alert = restricted) { settings(false) }
-        GuardRow(R.string.guard_battery, when (device.idleExempt) {
-            true -> R.string.guard_exempt
-            false -> R.string.guard_managed
-            null -> R.string.guard_check
-        }, modifier = Modifier.testTag("guard-battery")) { settings(true) }
-        GuardSwitchRow(
-            localizedContentDescription("重启解锁后尝试重连"), boot, onBoot,
-            modifier = Modifier.testTag("guard-boot"),
-        )
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) TrustedPauseSetting(always == true || runtime.systemManagedSession)
-        if (requestNotifications != null) NewAppReminderSwitch(requestNotifications)
+        }
+        ToolMotifPicture(ToolMotif.GUARD,
+            stringResource(R.string.tool_summary, stringResource(R.string.guard_always), stringResource(protection)),
+            active = always == true, ink = ink)
+        WeaveToolSection(contentPadding = PaddingValues(6.dp)) {
+            GuardRow(R.string.guard_always, protection, onClick = onVpn)
+            GuardRow(R.string.guard_bg, when (device.restricted) {
+                true -> R.string.guard_limited
+                false -> R.string.guard_clear
+                null -> R.string.guard_check
+            }, alert = restricted) { settings(false) }
+            GuardRow(R.string.guard_battery, when (device.idleExempt) {
+                true -> R.string.guard_exempt
+                false -> R.string.guard_managed
+                null -> R.string.guard_check
+            }, modifier = Modifier.testTag("guard-battery")) { settings(true) }
+            GuardSwitchRow(
+                localizedContentDescription("重启解锁后尝试重连"), boot, onBoot,
+                modifier = Modifier.testTag("guard-boot"),
+            )
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) TrustedPauseSetting(always == true || runtime.systemManagedSession)
+            if (requestNotifications != null) NewAppReminderSwitch(requestNotifications)
+        }
         if (device.interruptions.isNotEmpty()) {
             HorizontalDivider(color = colors.outlineVariant.copy(alpha = .45f))
             Spacer(Modifier.height(12.dp))
@@ -238,52 +237,6 @@ private fun GuardRow(
         Text(stringResource(value), Modifier.widthIn(max = 128.dp), style = MaterialTheme.typography.labelMedium,
             color = if (alert) colors.error else colors.onSurfaceVariant)
         Icon(Icons.Rounded.ChevronRight, null, Modifier.size(18.dp))
-    }
-}
-
-@Composable
-private fun GuardShield(ink: Color, animated: Boolean, closed: Boolean) {
-    val phase = if (animated) rememberInfiniteTransition(label = "silk").animateFloat(
-        0f, 1f, infiniteRepeatable(tween(3400, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "breath",
-    ) else null
-    val secondary = MaterialTheme.colorScheme.tertiary
-    val path = remember { Path() }
-    Canvas(Modifier.size(112.dp)) {
-        val t = phase?.value ?: .48f
-        val w = size.minDimension
-        repeat(9) { i ->
-            val p = i / 8f
-            val x = (.405f - p * .14f) * w
-            val y = (.22f + p * .11f) * w
-            val bottom = (.93f - p * .17f) * w
-            val bend = (.32f + p * .09f + .022f * t) * w
-            path.reset()
-            for (side in 0..1) {
-                val sign = if (side == 0) -1f else 1f
-                val edge = w / 2 + sign * x
-                val control = w / 2 + sign * bend
-                path.moveTo(w / 2, bottom)
-                path.cubicTo(control, .79f * w, edge, .51f * w, edge, y)
-                path.quadraticTo(w / 2 + sign * .17f * w, (.19f + .13f * p) * w,
-                    w / 2 + (if (closed) 0f else .022f * w * sign), (.05f + .18f * p) * w)
-            }
-            drawPath(path, androidx.compose.ui.graphics.lerp(ink, secondary, p),
-                alpha = .52f + .35f * t, style = Stroke(.68.dp.toPx()))
-        }
-        // A continuous figure eight, with the same crossover as the connection page.
-        for (side in 0..1) {
-            val sign = if (side == 0) -1f else 1f
-            val mid = .485f * w
-            val edge = (.5f + sign * .227f) * w
-            val control = (.5f + sign * .11f) * w
-            val rise = (.133f + t * .024f) * w
-            path.reset()
-            path.moveTo(w / 2, mid)
-            path.cubicTo(control, mid - rise, edge, mid - rise, edge, mid)
-            path.cubicTo(edge, mid + rise, control, mid + rise, w / 2, mid)
-            drawPath(path, if (side == 0) ink else secondary, style = Stroke(1.6.dp.toPx()))
-        }
     }
 }
 

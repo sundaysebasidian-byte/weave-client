@@ -2,9 +2,10 @@ package io.weave.client.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -15,7 +16,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Public
-import androidx.compose.material.icons.rounded.SyncAlt
+import androidx.compose.material.icons.rounded.PowerSettingsNew
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import io.weave.client.domain.DashboardState
+import io.weave.client.domain.RoutingMode
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -50,14 +55,50 @@ import kotlinx.coroutines.launch
 /** Starts the connection from a tool that needs it. Null where there is nothing to start. */
 internal val LocalConnectAction = staticCompositionLocalOf<(() -> Unit)?> { null }
 
-/** What a tool shows while Weave is not connected: the way to get it working. */
+internal val LocalOfflineBar = staticCompositionLocalOf<(@Composable (() -> Unit) -> Unit)?> { null }
+
 @Composable
-internal fun NeedsConnection(modifier: Modifier = Modifier) {
-    val connect = LocalConnectAction.current
-    WeaveStateBlock(
-        title = stringResource(R.string.rec_need_vpn), icon = Icons.Rounded.SyncAlt, translate = false, modifier = modifier,
-        actionLabel = if (connect == null) null else rememberAppOwnedCopy()("连接"), onAction = connect,
+internal fun OfflineBar(state: DashboardState, connect: () -> Unit, chooseExit: () -> Unit, mode: (RoutingMode) -> Unit) {
+    val copy = rememberAppOwnedCopy()
+    var editing by rememberSaveable { mutableStateOf(false) }
+    val target = when {
+        state.routingMode == RoutingMode.DIRECT -> copy("直连")
+        state.hasUsableSubscription == false -> copy("选择出口")
+        else -> state.defaultRouteTarget?.exitLabel(copy) ?: copy("自动选择")
+    }
+    ToolCapsule(target, copy(state.routingMode.label), copy("连接"), Icons.Rounded.PowerSettingsNew,
+        "connect", { editing = true }, run = connect)
+    if (editing) WeaveFormSheet(
+        onDismissRequest = { editing = false },
+        properties = androidx.compose.ui.window.DialogProperties(securePolicy = androidx.compose.ui.window.SecureFlagPolicy.SecureOn),
+        text = {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                ChoiceChips(RoutingMode.entries, state.routingMode, { copy(it.label) }, select = mode)
+                if (state.routingMode != RoutingMode.DIRECT) {
+                    WeaveActionRow(WeaveIcons.Servers, target, { editing = false; chooseExit() }, translateTitle = false)
+                }
+            }
+        },
     )
+}
+
+@Composable
+internal fun NeedsConnection(content: @Composable ColumnScope.() -> Unit = {}) {
+    val connect = LocalConnectAction.current
+    val bar = LocalOfflineBar.current
+    val title = stringResource(R.string.sp_offline)
+    Column(Modifier.fillMaxWidth()) {
+        ToolStage(bar = {
+            if (connect != null) {
+                if (bar != null) bar(connect)
+                else Button(connect, Modifier.testTag("connect-run")) { Text("连接") }
+            }
+        }) {
+            LooseStrands(stringResource(R.string.tool_summary, title, stringResource(R.string.rec_need_vpn)))
+            ToolNumber(title, size = 34, numeric = false)
+            content()
+        }
+    }
 }
 
 /** The current values behind the diagnostics tiles. Null means there is no reading. */

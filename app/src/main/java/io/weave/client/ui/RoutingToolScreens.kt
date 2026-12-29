@@ -1095,6 +1095,10 @@ internal fun BackupScreen(
                 .padding(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            val copy = rememberAppOwnedCopy()
+            val status = if (state.error != null) copy("请求失败") else copy(way.label)
+            ToolMotifPicture(if (way == BackupWay.RESTORE) ToolMotif.RETURN else ToolMotif.LOOP,
+                stringResource(R.string.tool_summary, copy("备份与恢复"), status), state.error == null)
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 BackupWay.entries.forEach { option ->
                     if (option != BackupWay.WEBDAV || onWebDav != null) WeaveTile(
@@ -1270,5 +1274,5 @@ internal fun EmptyState(
     body: String?,
     icon: androidx.compose.ui.graphics.vector.ImageVector = Icons.Rounded.Add,
 ) {
-    WeaveStateBlock(title = title, message = body, icon = icon)
+    WeaveStateBlock(title = title, message = body, icon = icon, singleStroke = true)
 }

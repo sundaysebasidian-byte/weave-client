@@ -23,6 +23,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
 import io.weave.client.R
@@ -53,31 +54,37 @@ internal fun DiagnosticRow(
     host: String, value: String, description: String, onClick: () -> Unit,
     packageName: String? = null, unknown: Boolean = false, dns: Boolean = false,
     failed: Boolean = false, blocked: Boolean = false, live: Boolean = false, inlineDot: Boolean = false,
-    graph: @Composable () -> Unit,
+    first: Boolean = true, last: Boolean = true,
+    graph: @Composable () -> Unit = {},
 ) {
+    val top = if (first) WeaveUiTokens.radiusLarge else 0.dp
+    val bottom = if (last) WeaveUiTokens.radiusLarge else 0.dp
     LiquidGlassPanel(
-        shape = RoundedCornerShape(WeaveUiTokens.radiusLarge),
+        shape = RoundedCornerShape(top, top, bottom, bottom),
+        showEdge = !live,
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)
             .semantics(mergeDescendants = true) { contentDescription = description },
     ) {
         val valueColor = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
-        val minHeight = if (inlineDot) WeaveUiTokens.minTouchTarget else WeaveUiTokens.rowMinHeight
-        Row(Modifier.fillMaxWidth().heightIn(min = minHeight).padding(start = 12.dp, end = 16.dp, top = if (inlineDot) 6.dp else 8.dp, bottom = if (inlineDot) 6.dp else 8.dp),
+        val minHeight = if (live || inlineDot) WeaveUiTokens.minTouchTarget else WeaveUiTokens.rowMinHeight
+        val inset = if (inlineDot || live) 6.dp else 8.dp
+        if (!first) WeaveInsetDivider(Modifier.padding(start = 12.dp))
+        Row(Modifier.fillMaxWidth().heightIn(min = minHeight).padding(start = 12.dp, end = 16.dp, top = inset, bottom = inset),
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             OwnerIcon(packageName, unknown, dns)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Text(host, fontWeight = FontWeight.Medium, translate = false,
-                            style = MaterialTheme.typography.titleSmall.copy(textDirection = TextDirection.Ltr),
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (live) graph()
-                    }
+                    Text(host, Modifier.weight(1f), fontWeight = FontWeight.Medium, translate = false,
+                        style = MaterialTheme.typography.titleSmall.copy(textDirection = TextDirection.Ltr),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (blocked) Icon(Icons.Rounded.Block, null, Modifier.size(16.dp), tint = valueColor)
                     if (inlineDot) Box(Modifier.size(8.dp)) { graph() }
-                    Text(value, Modifier.widthIn(max = 108.dp), translate = false, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.bodySmall.merge(TabularNumbers).copy(textDirection = readingDirection(value)),
-                        color = valueColor)
+                    androidx.compose.material3.Text(value, Modifier.widthIn(max = if (live) 132.dp else 108.dp),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, color = valueColor,
+                        autoSize = if (live) androidx.compose.foundation.text.TextAutoSize.StepBased(
+                            9.sp,
+                            MaterialTheme.typography.bodySmall.fontSize) else null,
+                        style = MaterialTheme.typography.bodySmall.merge(TabularNumbers).copy(textDirection = readingDirection(value)))
                 }
                 if (!live && !inlineDot) graph()
             }

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tool_parameters">パラメータ</string>
+    <string name="tool_summary">%1$s、%2$s。</string>
+    <string name="tool_cancelled">キャンセル済み</string>
+    <string name="tool_hops">%1$s ホップ</string>
+    <string name="tool_hop">ホップ %1$s、%2$s。%4$s 個中 %3$s 個のパケットを損失。</string>
+    <string name="tool_site">サイト</string>
+    <string name="tool_middle">中間</string>
+    <string name="tool_root">ルート</string>
+    <string name="tool_days">%1$s 日</string>
+    <string name="tool_limit">上限 %1$s</string>
+    <string name="tool_route">%1$s は %2$s に一致し、%3$s を経由します。</string>
+</resources>

@@ -23,6 +23,10 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -119,13 +123,18 @@ class MeasureUiTest {
 
     private fun tap(tag: String) {
         waitForTag(tag)
-        val target = compose.onNodeWithTag(tag).performScrollTo()
+        val target = compose.onNodeWithTag(tag)
+        if (tag !in setOf("measure-run", "measure-options", "measure-parameter", "measure-confirm", "node-metered-confirm")) {
+            target.performScrollTo()
+        }
         compose.waitUntil(5_000) { target.isDisplayed() }
         target.assertIsEnabled().performClick()
     }
 
     private fun open(tool: String) = tap("measure-$tool")
     private fun run() = tap("measure-run")
+    private fun parameters() = tap("measure-options")
+    private fun confirm() = tap("measure-confirm")
     private fun waitForTag(tag: String) = compose.waitUntil(5_000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
     private fun waitFor(text: String) = compose.waitUntil(5_000) {
         compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
@@ -157,7 +166,20 @@ class MeasureUiTest {
             open(tool.name.lowercase())
             waitForTag("measure-run")
             val heading = androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.Heading)
-            compose.onNode(hasText(context.getString(tool.title)) and heading).assertIsDisplayed()
+            val title = when (tool) {
+                MeasureTool.SPEED -> R.string.plot_speed
+                MeasureTool.PATH -> R.string.plot_trace
+                MeasureTool.TLS -> R.string.plot_tls
+                MeasureTool.BATCH -> R.string.plot_batch
+                MeasureTool.ENTRIES -> R.string.plot_entries
+                else -> tool.title
+            }
+            compose.onNode(hasText(context.getString(title)) and heading).assertIsDisplayed()
+            for (id in listOf("measure-options", "measure-parameter", "measure-run")) {
+                compose.onNodeWithTag(id).assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+            }
+            tap("measure-parameter")
+            waitForTag("measure-inputs")
             assertTrue(source.calls.isEmpty() && source.loads.isEmpty())
         }
     }
@@ -169,20 +191,23 @@ class MeasureUiTest {
         open("speed")
         run()
         waitForTag("speed-active")
-        waitFor("88.4 Mbps")
+        waitFor("88.4")
+        waitFor(context.getString(R.string.mt_down) + " Mbps")
         gate.complete(Unit)
-        waitFor("12 Mbps")
+        waitFor("12")
+        waitFor(context.getString(R.string.mt_up) + " Mbps")
         compose.onNodeWithTag("speed-active").assertDoesNotExist()
-        compose.onNodeWithText("88.4 Mbps").assertExists()
+        compose.onNodeWithText("88.4").assertExists()
         assertEquals(2, source.calls.size)
     }
 
     @Test fun meteredBatchRequiresConsentAndDividesTheLimit() {
         val source = Fixture()
         compose.setContent { WeaveTheme { NodeBatchScreen(source, nodes, true, {}, metered = { true }) } }
-        compose.onNodeWithTag("measure-run").assertIsNotEnabled()
-        selectTwo()
         run()
+        compose.onNodeWithTag("measure-confirm").assertIsNotEnabled()
+        selectTwo()
+        confirm()
         waitForTag("node-metered-confirm")
         assertTrue(source.calls.isEmpty() && source.loads.isEmpty())
         compose.onNodeWithTag("node-metered-confirm").performClick()
@@ -194,9 +219,10 @@ class MeasureUiTest {
         val source = Fixture()
         show(source)
         open("entries")
+        parameters()
         selectTwo()
         assertTrue(source.calls.isEmpty())
-        run()
+        confirm()
         waitForTag("node-matrix")
         compose.waitUntil(5_000) { source.calls.size == 6 }
         compose.waitForIdle()
@@ -228,7 +254,7 @@ class MeasureUiTest {
 
     @Test fun nothingIsAvailableWithoutAConnection() {
         show(Fixture(), connected = false)
-        waitFor(context.getString(R.string.rec_need_vpn))
+        waitFor(context.getString(R.string.sp_offline))
         compose.onNodeWithTag("measure-compare").assertDoesNotExist()
     }
 
@@ -236,14 +262,15 @@ class MeasureUiTest {
         val source = Fixture()
         show(source)
         open("compare")
-        compose.onNodeWithTag("line-add").performClick()
+        parameters()
+        compose.onNodeWithTag("line-add").performScrollTo().performClick()
         waitFor("Fixture B")
         compose.onNodeWithText("Fixture A").performClick()
         compose.onNodeWithText("Fixture B").performClick()
         compose.onNodeWithTag("measure-nodes-done").performClick()
         compose.waitForIdle()
         assertTrue(source.calls.isEmpty())
-        run()
+        confirm()
         waitFor(context.getString(R.string.mt_line_missing))
         val rows = compose.onAllNodesWithTag("compare-row")
         assertEquals(3, rows.fetchSemanticsNodes().size)
@@ -286,10 +313,11 @@ class MeasureUiTest {
             }
         }
         open("udp")
-        compose.onNodeWithTag("line-node").performClick()
+        parameters()
+        compose.onNodeWithTag("line-node").performScrollTo().performClick()
         waitFor("Fixture A")
         compose.onNodeWithText("Fixture A").performClick()
-        run()
+        confirm()
         waitForTag("udp-result")
         compose.onNodeWithText("Fixture A").assertExists()
         assertEquals(listOf("Fixture A"), source.loads.toList())
@@ -302,19 +330,21 @@ class MeasureUiTest {
         val source = Fixture()
         show(source)
         open("speed")
-        compose.onNodeWithTag("speed-custom").performClick()
-        compose.onNodeWithTag("measure-run").assertIsNotEnabled()
+        parameters()
+        compose.onNodeWithTag("speed-custom").performScrollTo().performClick()
+        compose.onNodeWithTag("measure-confirm").assertIsNotEnabled()
         compose.onNodeWithTag("speed-upload-url").performTextReplacement("not an address")
-        compose.onNodeWithTag("measure-run").assertIsNotEnabled()
+        compose.onNodeWithTag("measure-confirm").assertIsNotEnabled()
         for (url in listOf("https://up.fixture:0/", "https://up.fixture:65536/", "https://up.fixture:/")) {
             compose.onNodeWithTag("speed-upload-url").performTextReplacement(url)
-            compose.onNodeWithTag("measure-run").assertIsNotEnabled()
+            compose.onNodeWithTag("measure-confirm").assertIsNotEnabled()
         }
         compose.onNodeWithTag("speed-upload-url").performTextReplacement("https://up.fixture/")
         compose.onNodeWithTag("speed-download-url").performTextReplacement("https://down.fixture/file")
-        compose.onNodeWithTag("measure-run").assertIsEnabled()
-        run()
-        waitFor("88.4 Mbps")
+        compose.onNodeWithTag("measure-confirm").assertIsEnabled()
+        confirm()
+        waitFor("88.4")
+        waitFor(context.getString(R.string.mt_down) + " Mbps")
         waitFor(context.getString(R.string.mt_status))
         assertEquals(listOf("speed false 10000000 https://down.fixture/file", "speed true 10000000 https://up.fixture/"), source.calls.toList())
         // The core's private node prefix never reaches the screen.
@@ -325,9 +355,10 @@ class MeasureUiTest {
         val source = Fixture()
         show(source)
         open("udp")
-        compose.onNodeWithTag("stun-custom").performClick()
+        parameters()
+        compose.onNodeWithTag("stun-custom").performScrollTo().performClick()
         compose.onNodeWithTag("stun-address").performTextReplacement("stun.fixture")
-        run()
+        confirm()
         waitForTag("udp-result")
         compose.onNodeWithText("192.0.2.77:40000").performScrollTo()
         compose.onNodeWithText(context.getString(R.string.mt_nat_symmetric)).performScrollTo()
@@ -338,13 +369,17 @@ class MeasureUiTest {
         val source = Fixture().apply { problems = listOf(TlsReport.Problem.EXPIRED, TlsReport.Problem.NAME) }
         show(source)
         open("tls")
-        compose.onNodeWithTag("measure-run").assertIsNotEnabled()
-        compose.onNodeWithTag("measure-target").performTextReplacement("site.fixture:8443")
         run()
+        compose.onNodeWithTag("measure-confirm").assertIsNotEnabled()
+        compose.onNodeWithTag("measure-target").performTextReplacement("site.fixture:8443")
+        confirm()
         waitForTag("tls-verdict")
         waitFor(context.getString(R.string.mt_tls_expired))
         waitFor(context.getString(R.string.mt_tls_name))
         compose.onNodeWithTag("certificate").assertDoesNotExist()
+        tap("tls-ring-0")
+        waitForTag("certificate")
+        compose.onNodeWithTag("diagnostic-dismiss").performClick()
         tap("tls-chain")
         waitForTag("certificate")
         compose.onNodeWithTag("certificate").performScrollTo().assertIsDisplayed()
@@ -356,15 +391,83 @@ class MeasureUiTest {
         val source = Fixture()
         show(source)
         open("path")
-        compose.onNodeWithTag("line-node").performClick()
+        parameters()
+        compose.onNodeWithTag("line-node").performScrollTo().performClick()
         waitFor("Fixture A")
         compose.onNodeWithText("Fixture A").performClick()
-        run()
+        confirm()
         waitForTag("trace-result")
         waitFor("1.2 ms · 2/3")
         waitFor(context.getString(R.string.mt_unreached))
         compose.onNode(hasTestTag("mtu-result")).performScrollTo()
         waitFor("1400")
+        tap("hop-1")
+        waitForTag("hop-details")
+        waitFor("192.0.2.1")
+        waitFor("1.4 ms")
+        compose.onNodeWithTag("diagnostic-dismiss").performClick()
+        tap("trace-hop-1")
+        waitForTag("hop-details")
+        waitFor("1.4 ms")
         assertEquals(listOf("trace Fixture A ", "mtu Fixture A "), source.calls.toList())
+    }
+
+    @Test fun everyToolStopsThenCompletesWithTheChosenParameters() {
+        var selected by mutableStateOf(MeasureTool.COMPARE)
+        val source = Fixture().apply { waitForUpload = CompletableDeferred(Unit) }
+        compose.setContent {
+            CompositionLocalProvider(LocalWeaveLanguage provides WeaveLanguage.SIMPLIFIED_CHINESE) {
+                WeaveTheme {
+                    StillKeyboard {
+                        androidx.compose.runtime.key(selected) {
+                            when (selected) {
+                                MeasureTool.COMPARE -> CompareScreen(source, nodes) {}
+                                MeasureTool.SPEED -> SpeedScreen(source, nodes) {}
+                                MeasureTool.TLS -> TlsScreen(source, nodes) {}
+                                MeasureTool.UDP -> UdpScreen(source, nodes) {}
+                                MeasureTool.PATH -> PathScreen(source, nodes) {}
+                                MeasureTool.BATCH, MeasureTool.ENTRIES ->
+                                    NodeBatchScreen(source, nodes, selected == MeasureTool.BATCH, {}, metered = { false })
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        for ((tool, tag) in listOf(
+            MeasureTool.COMPARE to "compare-row", MeasureTool.SPEED to "speed-result",
+            MeasureTool.UDP to "udp-result", MeasureTool.TLS to "tls-verdict", MeasureTool.PATH to "mtu-result",
+            MeasureTool.BATCH to "batch-result", MeasureTool.ENTRIES to "node-matrix",
+        )) {
+            val started = CompletableDeferred<Unit>()
+            val stopped = CompletableDeferred<Unit>()
+            compose.runOnIdle {
+                selected = tool
+                source.calls.clear()
+                source.onLoad = {
+                    started.complete(Unit)
+                    try { awaitCancellation() } finally { stopped.complete(Unit) }
+                }
+            }
+            parameters()
+            when (tool) {
+                MeasureTool.BATCH, MeasureTool.ENTRIES -> selectTwo()
+                MeasureTool.TLS, MeasureTool.PATH, MeasureTool.COMPARE ->
+                    compose.onNodeWithTag("measure-target").performScrollTo().performTextReplacement("example.com")
+                else -> Unit
+            }
+            assertTrue(source.calls.isEmpty())
+            if (tool == MeasureTool.TLS) compose.onNodeWithTag("measure-target").performImeAction() else confirm()
+            compose.waitUntil(5_000) { started.isCompleted }
+            compose.onNodeWithTag("measure-run").assert(hasContentDescription("取消"))
+            run()
+            compose.waitUntil(5_000) { stopped.isCompleted }
+            waitForTag("measure-cancelled")
+            compose.runOnIdle { source.onLoad = {} }
+            run()
+            waitForTag(tag)
+            compose.onNodeWithTag("measure-cancelled").assertDoesNotExist()
+            assertTrue(source.calls.isNotEmpty())
+        }
     }
 }

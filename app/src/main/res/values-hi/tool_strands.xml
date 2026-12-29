@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tool_parameters">पैरामीटर</string>
+    <string name="tool_summary">%1$s में %2$s दिख रहा है।</string>
+    <string name="tool_cancelled">रद्द किया गया</string>
+    <string name="tool_hops">%1$s हॉप</string>
+    <string name="tool_hop">हॉप %1$s, %2$s। %4$s में से %3$s पैकेट खो गए।</string>
+    <string name="tool_site">साइट</string>
+    <string name="tool_middle">मध्यवर्ती</string>
+    <string name="tool_root">रूट</string>
+    <string name="tool_days">%1$s दिन</string>
+    <string name="tool_limit">सीमा %1$s</string>
+    <string name="tool_route">%1$s का मिलान %2$s से हुआ और निकास %3$s है।</string>
+</resources>

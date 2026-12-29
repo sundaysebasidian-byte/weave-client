@@ -100,7 +100,10 @@ internal fun NodeBatchScreen(
         }
     }
     MeasureToolScreen(
-        if (download) R.string.node_batch else R.string.node_entries, run, ready,
+        if (download) R.string.plot_batch else R.string.plot_entries, run, ready,
+        target = lines.firstOrNull()?.let { labels[it] ?: it.label() } ?: stringResource(R.string.mt_pick_node),
+        parameter = if (download) "$limit MB" else if (lines.isEmpty()) stringResource(R.string.mt_line) else lines.size.toString(),
+        hasResult = speeds.isNotEmpty() || entries.isNotEmpty(),
         note = if (download) stringResource(R.string.mt_contacts, MeasureEndpoints.SPEED_HOST)
             else stringResource(R.string.node_evidence),
         onStart = { start(false) }, onDismiss = close,
@@ -115,7 +118,15 @@ internal fun NodeBatchScreen(
             }
         },
     ) {
-        if (download && speeds.isNotEmpty()) WeaveToolSection {
+        val noAnswers = if (download) speeds.isNotEmpty() && speeds.values.all { it == null }
+            else entries.isNotEmpty() && entries.values.all { it == null }
+        if (!run.running && !run.cancelled && run.failure == null && noAnswers) {
+            ToolActivity(stringResource(if (download) R.string.plot_batch else R.string.plot_entries),
+                running = false, failure = stringResource(R.string.mt_silent))
+        }
+        if (download && speeds.isNotEmpty()) WeaveToolSection(
+            Modifier.padding(horizontal = WeaveUiTokens.screenHorizontal).testTag("batch-result"),
+        ) {
             val fastest = speeds.values.maxOfOrNull { it?.mbps ?: 0.0 } ?: 0.0
             for (line in lines) {
                 if (line !in speeds) continue
@@ -159,7 +170,7 @@ private fun EntryMatrix(
 ) {
     var choice by rememberSaveable { mutableIntStateOf(-1) }
     val services = entrySites.size
-    WeaveToolSection(Modifier.testTag("node-matrix")) {
+    WeaveToolSection(Modifier.padding(horizontal = WeaveUiTokens.screenHorizontal).testTag("node-matrix")) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val stacked = maxWidth < 320.dp || LocalDensity.current.fontScale >= 1.3f
             val nameWidth = if (stacked) 0.dp else maxWidth * 0.28f

@@ -13,6 +13,7 @@ ARM64，Android 8.0+。v0.4.0-rc5 起改用新包名 Weave Next，可与旧版�
 
 | 版本 | 日期 | 主要变化 |
 |---|---|---|
+| [v0.8.36](docs/releases/weave-next-v0.8.36.md) | 待发布 | 网络测量和抓包改用一笔图形与底部操作条，实时连接、路由解释和设置页更新状态图形 |
 | [v0.8.35](docs/releases/weave-next-v0.8.35.md) | 待发布 | 应用更新用一笔画显示进度，莫奈四主题加入整幅首页画作、页头和外观预览 |
 | [v0.8.34](docs/releases/weave-next-v0.8.34.md) | 待发布 | 改善授权、订阅节点、通知及临时规则的边界处理；减少诊断导出、连接规则、节点索引及网络测量的重复处理 |
 | [v0.8.33](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.8.33) | 2026-12-29 | 改善 DNS 证据、热点与订阅更新、可信网络及通知的边界处理；减少历史流量、规则、连接、订阅解析与地区列表的临时分配 |

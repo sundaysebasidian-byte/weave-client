@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tool_parameters">المعلمات</string>
+    <string name="tool_summary">يعرض %1$s النتيجة %2$s.</string>
+    <string name="tool_cancelled">تم الإلغاء</string>
+    <string name="tool_hops">عدد القفزات %1$s</string>
+    <string name="tool_hop">القفزة %1$s، %2$s. فُقدت %3$s من أصل %4$s حزمة.</string>
+    <string name="tool_site">الموقع</string>
+    <string name="tool_middle">وسيط</string>
+    <string name="tool_root">الجذر</string>
+    <string name="tool_days">%1$s يوم</string>
+    <string name="tool_limit">الحد %1$s</string>
+    <string name="tool_route">يطابق %1$s القاعدة %2$s ويستخدم المخرج %3$s.</string>
+</resources>

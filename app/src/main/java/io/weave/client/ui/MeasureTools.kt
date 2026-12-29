@@ -4,8 +4,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 
 import android.text.format.DateFormat
 import android.os.SystemClock
-import androidx.compose.material3.Icon
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -19,10 +18,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.runtime.key
@@ -38,12 +33,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.Canvas
 import io.weave.client.R
 import io.weave.client.core.diagnostics.CertificateInfo
 import io.weave.client.core.diagnostics.DiagnosisStep
@@ -60,11 +53,21 @@ import io.weave.client.core.diagnostics.UdpReport
 import io.weave.client.data.MeasureServerStore
 import io.weave.client.domain.ProxyNode
 import io.weave.client.domain.TrafficFormat
+import io.weave.client.routing.LocalRouteRuleValidator
 import java.util.Date
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 private const val COMPARE_SAMPLES = 10
+
+// A pasted URL can contain a user name or query that the measurement itself never uses.
+@Composable
+private fun DiagnosisTarget?.displayTarget(): String = when {
+    this == null -> stringResource(R.string.diag_input)
+    port == 443 -> host
+    ':' in host -> "[$host]:$port"
+    else -> "$host:$port"
+}
 
 /** Null while the line is still being measured. */
 private class Compared(val line: MeasureLine, val report: LatencyReport? = null, val failure: FailureReason? = null)
@@ -81,6 +84,10 @@ internal fun CompareScreen(source: MeasureSource, nodes: List<ProxyNode>, onDism
     val target = remember(address) { DiagnosisTarget.parse(address)?.takeIf { it.port != 80 } }
     MeasureToolScreen(
         R.string.mt_compare, run, ready = target != null && lines.isNotEmpty(), onDismiss = onDismiss,
+        target = target.displayTarget(),
+        parameter = lines.firstOrNull()?.let { names[it] ?: it.label() }?.let { if (lines.size > 1) "$it +${lines.size - 1}" else it }
+            ?: stringResource(R.string.mt_pick_node),
+        hasResult = rows.any { it.report != null || it.failure != null },
         onStart = {
             val chosen = lines
             val site = checkNotNull(target)
@@ -101,35 +108,25 @@ internal fun CompareScreen(source: MeasureSource, nodes: List<ProxyNode>, onDism
                 }
             }
         },
-        inlineAction = true,
         inputs = { go ->
-            CompareChips(lines, { lines = it; rows = emptyList() }, nodes, !run.running, labels = names)
-            PrivateInput {
-                OutlinedTextField(
-                    address, { address = it.take(1024); rows = emptyList() },
-                    modifier = Modifier.fillMaxWidth().testTag("measure-target"),
-                    label = { Text(stringResource(R.string.diag_input), translate = false, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    singleLine = true, readOnly = run.running, isError = address.isNotBlank() && target == null,
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
-                    keyboardActions = KeyboardActions(onGo = { go() }),
-                    trailingIcon = {
-                        HeaderActionButton(
-                            if (run.running) WeaveIcons.Stop else WeaveIcons.Start,
-                            if (run.running) localizedContentDescription("取消") else stringResource(R.string.mt_start),
-                            if (run.running) run::cancel else go, Modifier.testTag("measure-run"),
-                            enabled = run.running || target != null && lines.isNotEmpty(), emphasized = true,
-                        )
-                    },
-                )
-            }
+            CompareChips(lines, { lines = it; rows = emptyList(); run.clear() }, nodes, !run.running, labels = names)
+            MeasureField(address, { address = it; rows = emptyList(); run.clear() }, stringResource(R.string.diag_input),
+                target != null, !run.running, "measure-target", go)
         },
     ) {
         val ordered = remember(rows, run.running) {
             rows.filter { run.running || it.report != null || it.failure != null }
                 .sortedWith(compareBy(nullsLast(LatencyReport.BEST_FIRST)) { it.report })
         }
-        if (ordered.isNotEmpty()) CompareChart(ordered, names) { detail = it }
+        if (ordered.isNotEmpty()) {
+            if (!run.running && !run.cancelled && ordered.none { it.report?.medianMs != null }) {
+                val why = ordered.first().let { it.failure ?: it.report?.reason ?: FailureReason.OTHER }
+                ToolActivity(stringResource(R.string.mt_compare), false, reasonText(why))
+            }
+            Column(Modifier.padding(horizontal = WeaveUiTokens.screenHorizontal)) {
+                CompareChart(ordered, names) { detail = it }
+            }
+        }
         detail?.let { row -> CompareDetails(row, names[row.line] ?: row.line.label()) { detail = null } }
     }
 }
@@ -222,7 +219,8 @@ internal fun SpeedScreen(source: MeasureSource, nodes: List<ProxyNode>, onDismis
     val valid = (from != null || downloadUrl.isBlank()) && (to != null || uploadUrl.isBlank()) && (from != null || to != null)
     val hosts = listOfNotNull(from, to).mapNotNull { runCatching { java.net.URI(it).host }.getOrNull() }.distinct()
     MeasureToolScreen(
-        R.string.mt_speed, run, ready = valid || !custom, onDismiss = onDismiss, showProgress = transfer == null,
+        R.string.plot_speed, run, ready = valid || !custom, onDismiss = onDismiss,
+        target = line.label(), parameter = "$megabytes MB", hasResult = !run.running && (download != null || upload != null),
         note = if (hosts.isEmpty()) "" else stringResource(R.string.mt_contacts, hosts.joinToString()),
         onStart = {
             reset()
@@ -275,24 +273,52 @@ internal fun SpeedScreen(source: MeasureSource, nodes: List<ProxyNode>, onDismis
             }
         },
     ) {
-        if (download != null || upload != null || transfer != null) WeaveToolSection(modifier = Modifier.testTag("speed-result")) {
-            val reports = listOfNotNull(download?.report, upload?.report)
-            val peak = reports.maxOfOrNull { it.mbps } ?: 0.0
-            for ((up, outcome) in listOf(false to download, true to upload)) {
-                val label = stringResource(if (up) R.string.mt_up else R.string.mt_down)
-                val active = transfer
-                val speed = outcome?.report?.mbps
-                when {
-                    active?.first == up -> TransferTimer(label, active.second)
-                    speed != null -> ReadingBar(label, compactReading(speed, if (speed < 10) 2 else 1) + " Mbps",
-                        meterFraction(speed, peak), if (up) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary)
-                    outcome?.failure != null -> StepRow(label, reasonText(outcome.failure), measureFailureTone(outcome.failure))
+        if (download != null || upload != null || transfer != null) {
+            SpeedResult(download, upload, transfer, run.running)
+        }
+    }
+}
+
+@Composable
+private fun SpeedResult(download: SpeedOutcome?, upload: SpeedOutcome?, transfer: Pair<Boolean, Long>?, running: Boolean) {
+    val down = download?.report?.mbps
+    val up = upload?.report?.mbps
+    val downLabel = stringResource(R.string.mt_down)
+    val upLabel = stringResource(R.string.mt_up)
+    fun reading(speed: Double) = compactReading(speed, if (speed < 10) 2 else 1)
+    val reports = listOfNotNull(download?.report, upload?.report)
+    Column(Modifier.fillMaxWidth().testTag("speed-result"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        transfer?.let { TransferTimer(if (it.first) upLabel else downLabel, it.second) }
+        val failures = listOfNotNull(
+            download?.failure?.let { "$downLabel · " + reasonText(it) },
+            upload?.failure?.let { "$upLabel · " + reasonText(it) },
+        )
+        if (!running && failures.isNotEmpty()) {
+            ToolActivity(stringResource(R.string.plot_speed), false, failures.joinToString(" · "))
+        } else if (!running && reports.isNotEmpty()) {
+            val values = listOfNotNull(down?.let { "$downLabel ${reading(it)} Mbps" }, up?.let { "$upLabel ${reading(it)} Mbps" })
+            val description = stringResource(R.string.tool_summary, stringResource(R.string.plot_speed), values.joinToString(", "))
+            val line = remember(down, up) { speedKnots(down, up) }
+            val ink = MaterialTheme.colorScheme.onSurface
+            Canvas(Modifier.fillMaxWidth().aspectRatio(2f).semantics { contentDescription = description }) {
+                inkLine(line, ink)
+            }
+        }
+        if (reports.isNotEmpty()) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.Bottom) {
+                for ((label, speed) in listOf(downLabel to down, upLabel to up)) {
+                    if (speed == null) continue
+                    Column(Modifier.weight(if (label == downLabel) 1.2f else 1f)) {
+                        ToolNumber(reading(speed), size = if (speed == reports.maxOf { it.mbps }) 46 else 34)
+                        ToolCaption("$label Mbps")
+                    }
                 }
             }
-            if (reports.isNotEmpty()) {
-                StepRow(stringResource(R.string.mt_line), exitPath("", reports.first().chain), WeaveStatusTone.NEUTRAL)
+            val used = reports.fold(0L) { sum, report -> saturatedSum(sum, report.bytes.coerceAtLeast(0)) }
+            WeaveToolSection(Modifier.padding(horizontal = WeaveUiTokens.screenHorizontal)) {
+                StepRow(stringResource(R.string.mt_line), reports.map { exitPath("", it.chain) }.distinct().joinToString(" · "),
+                    WeaveStatusTone.NEUTRAL)
                 WeaveInsetDivider()
-                val used = reports.fold(0L) { sum, report -> saturatedSum(sum, report.bytes.coerceAtLeast(0)) }
                 StepRow(stringResource(R.string.mt_used), leftToRight(TrafficFormat.bytes(used).replace(".0 ", " ")), WeaveStatusTone.NEUTRAL)
             }
         }
@@ -314,6 +340,8 @@ internal fun UdpScreen(source: MeasureSource, nodes: List<ProxyNode>, onDismiss:
     val hosts = (stun + MeasureEndpoints.QUIC).map { it.substringBeforeLast(':') }
     MeasureToolScreen(
         R.string.mt_udp, run, ready = stun.isNotEmpty(), onDismiss = onDismiss,
+        target = line.label(), parameter = if (custom) stringResource(R.string.mt_own_server) else "STUN",
+        hasResult = result != null,
         note = stringResource(R.string.mt_contacts, hosts.joinToString()),
         onStart = {
             reset()
@@ -343,7 +371,10 @@ internal fun UdpScreen(source: MeasureSource, nodes: List<ProxyNode>, onDismiss:
 
 @Composable
 private fun UdpResult(result: UdpReport) {
-    WeaveToolSection(modifier = Modifier.testTag("udp-result")) {
+    val pass = result.supported && result.udp.state == DiagnosisStep.State.OK
+    val verdict = if (result.supported) stepText(result.udp) else stringResource(R.string.mt_udp_off)
+    ToolMotifPicture(ToolMotif.PASS, stringResource(R.string.tool_summary, "UDP", verdict), pass)
+    WeaveToolSection(modifier = Modifier.padding(horizontal = WeaveUiTokens.screenHorizontal).testTag("udp-result")) {
         StepRow(stringResource(R.string.mt_line), exitPath("", result.chain), WeaveStatusTone.NEUTRAL)
         WeaveInsetDivider()
         if (!result.supported) {
@@ -378,7 +409,8 @@ internal fun TlsScreen(source: MeasureSource, nodes: List<ProxyNode>, onDismiss:
     val target = remember(address) { DiagnosisTarget.parse(address) }
     fun reset() { result = null; run.clear() }
     MeasureToolScreen(
-        R.string.mt_tls, run, ready = target != null, onDismiss = onDismiss, note = stringResource(R.string.mt_tls_note),
+        R.string.plot_tls, run, ready = target != null, onDismiss = onDismiss, note = stringResource(R.string.mt_tls_note),
+        target = target.displayTarget(), parameter = line.label(), hasResult = result != null,
         onStart = {
             reset()
             val exit = line
@@ -410,44 +442,14 @@ private fun TlsResult(result: TlsReport) {
             TlsReport.Problem.OTHER -> R.string.rec_certificate
         })
     }
-    WeaveNotice(
-        icon = if (fine) WeaveIcons.Shield else WeaveIcons.Info,
-        message = if (fine) stringResource(R.string.mt_tls_ok) else messages.joinToString("\n"),
-        tone = if (fine) WeaveStatusTone.POSITIVE else WeaveStatusTone.CRITICAL, translateMessage = false,
-        modifier = Modifier.testTag("tls-verdict").semantics { liveRegion = LiveRegionMode.Polite },
-    )
-    var details by rememberSaveable(result) { mutableStateOf(false) }
-    val now = remember(result) { System.currentTimeMillis() }
+    val verdict = if (fine) stringResource(R.string.mt_tls_ok) else messages.joinToString(" · ")
+    var details by rememberSaveable(result) { mutableStateOf<Int?>(null) }
+    val now = rememberSaveable(result) { System.currentTimeMillis() }
     val chain = stringResource(R.string.plot_chain)
-    WeaveToolSection(Modifier.testTag("tls-chain").clickable(role = androidx.compose.ui.semantics.Role.Button) { details = true }) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(chain, Modifier.weight(1f), translate = false, fontWeight = FontWeight.SemiBold)
-            Icon(WeaveIcons.Next, null, Modifier.size(18.dp).mirrorInRtl())
-        }
-        Column {
-            result.certificates.forEachIndexed { index, cert ->
-                val window = validity(cert.notBefore, cert.notAfter, now)
-                val color = weaveToneColor(window?.tone ?: WeaveStatusTone.NEUTRAL)
-                Column(Modifier.fillMaxWidth().pathPoint(index == 0, index == result.certificates.lastIndex,
-                    window == null || window.tone == WeaveStatusTone.CRITICAL, color).padding(vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(cert.subject, translate = false, style = MaterialTheme.typography.titleSmall, maxLines = 1,
-                        overflow = TextOverflow.Ellipsis)
-                    val time = when {
-                        window == null -> stringResource(R.string.plot_gap)
-                        now < cert.notBefore -> stringResource(R.string.mt_tls_early)
-                        now > cert.notAfter -> stringResource(R.string.mt_tls_expired)
-                        else -> stringResource(R.string.mt_days, window.days.toString())
-                    }
-                    Text(time, translate = false, style = MaterialTheme.typography.labelMedium, color = color)
-                    if (window != null && now >= cert.notBefore) {
-                        WeaveMeterBar(window.fraction, Modifier.fillMaxWidth().mirrorInRtl(), color)
-                    }
-                }
-            }
-        }
-    }
-    if (details) DiagnosticSheet(chain, { details = false }) {
+    CertificatePlot(result, now, verdict) { details = it }
+    if (details != null) DiagnosticSheet(chain, { details = null }) {
+        val selected = certificateGroups(result.certificates.size).getOrNull(details ?: -1)
+        if (selected != null) selected.forEach { CertificateSection(result.certificates[it], now) }
         StepRow(stringResource(R.string.mt_line), exitPath("", result.chain), WeaveStatusTone.NEUTRAL)
         WeaveInsetDivider()
         StepRow(stringResource(R.string.mt_protocol), listOf(result.version, result.alpn).filter { it.isNotEmpty() }.joinToString(" · "),
@@ -458,7 +460,7 @@ private fun TlsResult(result: TlsReport) {
             WeaveInsetDivider()
             StepRow(stringResource(R.string.mt_root), result.root, WeaveStatusTone.NEUTRAL)
         }
-        result.certificates.forEach { CertificateSection(it, now) }
+        if (selected == null) result.certificates.forEach { CertificateSection(it, now) }
     }
 }
 
@@ -508,7 +510,15 @@ internal fun PathScreen(source: MeasureSource, nodes: List<ProxyNode>, onDismiss
     val target = remember(address) { DiagnosisTarget.parse(address) }
     fun reset() { trace = null; mtu = null; run.clear() }
     MeasureToolScreen(
-        R.string.mt_path, run, ready = node != null || target != null, onDismiss = onDismiss,
+        R.string.plot_trace, run, ready = node != null || target != null, onDismiss = onDismiss,
+        target = node?.label() ?: target.displayTarget(),
+        parameter = when {
+            node != null -> stringResource(R.string.mt_node_server)
+            target == null -> stringResource(R.string.diag_input)
+            ':' in target.host || LocalRouteRuleValidator.parseIpv4Address(target.host, target.host.length) != null -> "IP"
+            else -> localizedContentDescription("域名")
+        },
+        hasResult = trace != null,
         onStart = {
             reset()
             val server = node
@@ -531,14 +541,21 @@ internal fun PathScreen(source: MeasureSource, nodes: List<ProxyNode>, onDismiss
             }
             if (node == null) MeasureField(address, { address = it; reset() }, stringResource(R.string.diag_input), target != null, !run.running,
                 "measure-target", go)
+            if (picking) NodePickerDialog(nodes, setOfNotNull(node), 1, onDismiss = { picking = false }) { picked ->
+                picking = false
+                node = picked.first()
+                reset()
+            }
         },
     ) {
-        mtu?.let { MtuResult(it) }
-        trace?.let { TraceResult(it) }
-        if (picking) NodePickerDialog(nodes, setOfNotNull(node), 1, onDismiss = { picking = false }) { picked ->
-            picking = false
-            node = picked.first()
-            reset()
+        var detail by rememberSaveable(trace) { mutableStateOf<Int?>(null) }
+        trace?.let { report -> TracePlot(report, mtu) { detail = it } }
+        if (mtu != null || trace != null) {
+            Column(Modifier.padding(horizontal = WeaveUiTokens.screenHorizontal), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                mtu?.let { MtuResult(it) }
+                trace?.let { report -> TraceResult(report) { detail = it } }
+                detail?.let { trace?.hops?.getOrNull(it) }?.let { hop -> HopDetails(hop) { detail = null } }
+            }
         }
     }
 }

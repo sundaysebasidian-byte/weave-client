@@ -211,6 +211,7 @@ class ToolRestorationTest {
                 RouteLensDialog(emptyList(), RoutingMode.RULE, null, NetworkPreferences(), emptyList(), {})
             }
         }
+        compose.onNodeWithTag("route-lens-options").performClick()
         val domain = compose.onNodeWithTag("route-lens-domain")
         domain.performTextReplacement("route.example.com")
         restore.emulateSavedInstanceStateRestore()

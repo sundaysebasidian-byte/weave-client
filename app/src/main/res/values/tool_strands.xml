@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tool_parameters">Parameters</string>
+    <string name="tool_summary">%1$s shows %2$s.</string>
+    <string name="tool_cancelled">Cancelled</string>
+    <string name="tool_hops">Hops · %1$s</string>
+    <string name="tool_hop">Hop %1$s, %2$s. Lost %3$s of %4$s packets.</string>
+    <string name="tool_site">Site</string>
+    <string name="tool_middle">Intermediate</string>
+    <string name="tool_root">Root</string>
+    <string name="tool_days">%1$s d</string>
+    <string name="tool_limit">Limit %1$s</string>
+    <string name="tool_route">%1$s matches %2$s and uses %3$s.</string>
+</resources>

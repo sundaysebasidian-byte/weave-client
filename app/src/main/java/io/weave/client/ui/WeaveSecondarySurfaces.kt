@@ -441,6 +441,7 @@ internal fun WeaveStateBlock(
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
     translate: Boolean = true,
+    singleStroke: Boolean = false,
 ) {
     val announce = loading || tone == WeaveStatusTone.CRITICAL || tone == WeaveStatusTone.CAUTION
     Column(
@@ -456,6 +457,8 @@ internal fun WeaveStateBlock(
                 modifier = Modifier.size(24.dp),
                 color = weaveToneColor(WeaveStatusTone.PROGRESS),
             )
+        } else if (singleStroke) {
+            ToolMotifPicture(ToolMotif.LOOP, if (translate) rememberAppOwnedCopy()(title) else title)
         } else {
             StrandPicture(icon, if (tone == WeaveStatusTone.NEUTRAL) MaterialTheme.colorScheme.primary else weaveToneColor(tone))
         }

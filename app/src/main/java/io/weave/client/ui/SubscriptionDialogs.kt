@@ -410,6 +410,16 @@ internal fun LanTransferDialog(
                     contentPadding = WeavePagePadding,
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
+                    item(key = "link", contentType = "lan-transfer-link") {
+                        val copy = rememberAppOwnedCopy()
+                        val status = when {
+                            statusIsError -> copy("请求失败")
+                            mode == LanTransferMode.EXPORT -> copy("导出")
+                            else -> copy("导入")
+                        }
+                        ToolMotifPicture(ToolMotif.LINK, stringResource(R.string.tool_summary, copy("订阅互传"), status),
+                            active = !statusIsError && (exporting || state.imported || state.running))
+                    }
                     item(key = "mode", contentType = "lan-transfer-mode") {
                         WeaveSegmentedTabs(
                             options = listOf("导出", "导入"),

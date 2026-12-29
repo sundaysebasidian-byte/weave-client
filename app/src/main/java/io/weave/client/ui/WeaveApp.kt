@@ -1808,66 +1808,74 @@ fun WeaveApp(
         )
     }
 
-    defaultRoutePickerEpoch?.let { epoch ->
-        val healthOwner = remember { Any() }
-        val favorites by viewModel.favoriteNodes.collectAsStateWithLifecycle()
-        val pickerStatus = viewModel.exitPickerStatus()
-        val subscriptions = viewModel.displaySubscriptions()
-        val nodes by viewModel.nodes.collectAsStateWithLifecycle()
-        val subscriptionHealth by viewModel.subscriptionHealth.collectAsStateWithLifecycle()
-        val customGroups by viewModel.customGroups.collectAsStateWithLifecycle()
-        DefaultRouteTargetDialog(
-            favorites = favorites,
-            onFavorite = viewModel::toggleFavoriteNode,
-            onSubscriptionSelected = { viewModel.selectRouteHealthSubscription(healthOwner, it) },
-            selectedTarget = pickerStatus.defaultTarget,
-            subscriptions = subscriptions,
-            nodes = nodes,
-            health = subscriptionHealth,
-            vpnConnected = pickerStatus.vpnConnected,
-            onCheckHealth = { viewModel.checkRouteSubscriptionHealth(healthOwner, it) },
-            onDismiss = {
-                if (!routePickerSaving) {
-                    defaultRoutePickerEpoch = null
-                    quickStart = quickStart.cancelAction()
-                }
-            },
-            onSelect = { target ->
-                if (!routePickerSaving) {
-                    routePickerSaving = true
-                    viewModel.setDefaultRouteTarget(epoch, target) { result ->
-                        finishRouteChoice(result) {
-                            defaultRoutePickerEpoch = null
-                            quickStart = quickStart.selected {
-                                QuickStartPolicy.hasProxyTarget(target, usableGuideNodes(), viewModel.customGroups.value)
+    // Nest a picker requested by a disconnected tool in that window, including after recreation.
+    var toolPicker by rememberSaveable { mutableStateOf(false) }
+    val routePicker: @Composable () -> Unit = {
+        defaultRoutePickerEpoch?.let { epoch ->
+            val healthOwner = remember { Any() }
+            val favorites by viewModel.favoriteNodes.collectAsStateWithLifecycle()
+            val pickerStatus = viewModel.exitPickerStatus()
+            val subscriptions = viewModel.displaySubscriptions()
+            val nodes by viewModel.nodes.collectAsStateWithLifecycle()
+            val subscriptionHealth by viewModel.subscriptionHealth.collectAsStateWithLifecycle()
+            val customGroups by viewModel.customGroups.collectAsStateWithLifecycle()
+            DefaultRouteTargetDialog(
+                favorites = favorites,
+                onFavorite = viewModel::toggleFavoriteNode,
+                onSubscriptionSelected = { viewModel.selectRouteHealthSubscription(healthOwner, it) },
+                selectedTarget = pickerStatus.defaultTarget,
+                subscriptions = subscriptions,
+                nodes = nodes,
+                health = subscriptionHealth,
+                vpnConnected = pickerStatus.vpnConnected,
+                onCheckHealth = { viewModel.checkRouteSubscriptionHealth(healthOwner, it) },
+                onDismiss = {
+                    if (!routePickerSaving) {
+                        defaultRoutePickerEpoch = null
+                        quickStart = quickStart.cancelAction()
+                    }
+                },
+                onSelect = { target ->
+                    if (!routePickerSaving) {
+                        routePickerSaving = true
+                        viewModel.setDefaultRouteTarget(epoch, target) { result ->
+                            finishRouteChoice(result) {
+                                defaultRoutePickerEpoch = null
+                                quickStart = quickStart.selected {
+                                    QuickStartPolicy.hasProxyTarget(target, usableGuideNodes(), viewModel.customGroups.value)
+                                }
                             }
                         }
                     }
-                }
-            },
-            customGroups = customGroups,
-        )
-    }
+                },
+                customGroups = customGroups,
+            )
+        }
 
-    if (routePickerSaving) {
-        WeaveDialog(
-            onDismissRequest = {},
-            text = {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    WeaveBusy(Modifier.size(20.dp))
-                    Text("正在保存")
-                }
-            },
-            confirmButton = {},
-        )
+        if (routePickerSaving) {
+            WeaveDialog(
+                onDismissRequest = {},
+                text = {
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        WeaveBusy(Modifier.size(20.dp))
+                        Text("正在保存")
+                    }
+                },
+                confirmButton = {},
+            )
+        }
+        routePickerError?.let { error ->
+            WeaveDialog(
+                onDismissRequest = { routePickerError = null },
+                title = { Text("未保存所选出口") },
+                text = { Text(error) },
+                confirmButton = { TextButton(onClick = { routePickerError = null }) { Text("返回") } },
+            )
+        }
     }
-    routePickerError?.let { error ->
-        WeaveDialog(
-            onDismissRequest = { routePickerError = null },
-            title = { Text("未保存所选出口") },
-            text = { Text(error) },
-            confirmButton = { TextButton(onClick = { routePickerError = null }) { Text("返回") } },
-        )
+    if (!toolPicker) routePicker()
+    LaunchedEffect(toolPicker, showDefaultRoutePicker, routePickerSaving) {
+        if (toolPicker && !showDefaultRoutePicker && !routePickerSaving) toolPicker = false
     }
 
     externalImport?.let { preview ->
@@ -1897,7 +1905,28 @@ fun WeaveApp(
         }
     }
 
-    androidx.compose.runtime.CompositionLocalProvider(LocalConnectAction provides { requestConnect(allowDisconnect = false) }) {
+    androidx.compose.runtime.CompositionLocalProvider(
+        LocalConnectAction provides { requestConnect(allowDisconnect = false) },
+        LocalOfflineBar provides { connect ->
+            val dashboard by viewModel.dashboard.collectAsStateWithLifecycle()
+            OfflineBar(dashboard, connect, {
+                openDefaultRoutePicker()
+                toolPicker = defaultRoutePickerEpoch != null
+            }, viewModel::selectMode)
+            if (toolPicker) {
+                val activity = androidx.activity.compose.LocalActivity.current
+                DisposableEffect(activity) {
+                    onDispose {
+                        if (activity?.isChangingConfigurations != true && toolPicker) {
+                            defaultRoutePickerEpoch = null
+                            toolPicker = false
+                        }
+                    }
+                }
+                routePicker()
+            }
+        },
+    ) {
         if (showConnections) {
             ConnectionRuleHost(viewModel, rulesViewModel, localGroupNames) {
                 val catalog by viewModel.nodes.collectAsStateWithLifecycle()
