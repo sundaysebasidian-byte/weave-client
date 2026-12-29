@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_update_checking">جارٍ البحث</string>
+    <string name="app_update_current">أحدث إصدار</string>
+    <string name="app_update_verified">تم التحقق من الحزمة</string>
+    <string name="app_update_permission">اسمح بتثبيت التطبيقات</string>
+    <string name="app_update_installing">بانتظار تثبيت Android</string>
+    <string name="app_update_install_failed">لم يكتمل التثبيت</string>
+    <string name="app_update_verify_failed">تعذّر التحقق من الحزمة</string>
+    <string name="app_update_saving">جارٍ الحفظ والتحقق</string>
+    <string name="app_update_saved">تم الحفظ والتحقق</string>
+    <string name="app_update_save_failed">تعذّر حفظ الحزمة</string>
+    <string name="app_update_picker_failed">منتقي الملفات غير متاح</string>
+    <string name="app_update_expired">حُذفت الحزمة المؤقتة</string>
+    <string name="app_update_network">تعذّر الاتصال بـ GitHub</string>
+    <string name="app_update_limited">بلغت حد طلبات GitHub</string>
+    <string name="app_update_invalid">تعذّرت قراءة بيانات الإصدار</string>
+    <string name="app_update_storage">تعذّر حفظ وقت البحث</string>
+    <string name="app_update_incompatible">لا توجد حزمة متوافقة</string>
+    <string name="app_update_build">⁦%1$s (%2$s)⁩</string>
+    <string name="app_update_local">الحالي ⁦%1$s⁩</string>
+    <string name="app_update_size">الحالي ⁦%1$s⁩ · التنزيل ⁦%2$s⁩</string>
+</resources>

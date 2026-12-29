@@ -728,7 +728,7 @@ private fun CustomGroupEditor(
             TextButton(
                 enabled = !saving && (strategy != CustomGroupStrategy.SELECT || mode == GroupMode.NESTED || mode == GroupMode.FIXED && !chained) &&
                     name.isNotBlank() && currentCount in 1..CustomProxyGroupValidator.MAX_MEMBERS && (mode != GroupMode.FIXED || !chained || entry != null),
-                modifier = Modifier.testTag("save-custom-group"),
+                modifier = Modifier.monetActionPaper().testTag("save-custom-group"),
                 onClick = {
                     val draft = (initial ?: CustomProxyGroup(name = name, members = members.toList()))
                         .copy(name = name, strategy = strategy, members = if (mode == GroupMode.FIXED) members.toList() else emptyList(),

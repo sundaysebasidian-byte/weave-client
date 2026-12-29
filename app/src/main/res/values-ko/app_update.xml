@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_update_checking">확인 중</string>
+    <string name="app_update_current">최신 버전입니다</string>
+    <string name="app_update_verified">설치 파일 확인 완료</string>
+    <string name="app_update_permission">앱 설치를 허용하세요</string>
+    <string name="app_update_installing">설치 대기 중</string>
+    <string name="app_update_install_failed">설치 미완료</string>
+    <string name="app_update_verify_failed">설치 파일 검증 실패</string>
+    <string name="app_update_saving">저장 및 확인 중</string>
+    <string name="app_update_saved">저장 및 확인 완료</string>
+    <string name="app_update_save_failed">설치 파일 저장 실패</string>
+    <string name="app_update_picker_failed">파일 선택기 사용 불가</string>
+    <string name="app_update_expired">임시 설치 파일 삭제됨</string>
+    <string name="app_update_network">GitHub 연결 실패</string>
+    <string name="app_update_limited">GitHub 요청 한도 초과</string>
+    <string name="app_update_invalid">버전 정보 읽기 실패</string>
+    <string name="app_update_storage">확인 시간 저장 실패</string>
+    <string name="app_update_incompatible">호환되는 설치 파일 없음</string>
+    <string name="app_update_build">%1$s (%2$s)</string>
+    <string name="app_update_local">현재 %1$s</string>
+    <string name="app_update_size">현재 %1$s · 다운로드 %2$s</string>
+</resources>

@@ -1,5 +1,6 @@
 package io.weave.client.ui
 
+import androidx.compose.foundation.background
 import android.content.Intent
 import android.net.ConnectivityManager
 import android.provider.Settings
@@ -37,7 +38,10 @@ internal fun PortalSignIn() {
             if (pause) WeaveVpnService.pauseForPortal(context, wifi)
         }.isFailure
     }
-    Column(Modifier.padding(horizontal = WeaveUiTokens.screenHorizontal)) {
+    val paper = if (LocalMonetPainting.current == null) Modifier else Modifier.background(
+        MaterialTheme.colorScheme.surface, androidx.compose.foundation.shape.RoundedCornerShape(WeaveUiTokens.panelRadius),
+    )
+    Column(Modifier.padding(horizontal = WeaveUiTokens.screenHorizontal).then(paper)) {
         WeaveActionRow(WeaveIcons.Plug, stringResource(R.string.portal_open), { open(false) },
             Modifier.testTag("portal-login"), translateTitle = false)
         if (canPause) TextButton({ confirm = true }, Modifier.heightIn(min = 48.dp)) {

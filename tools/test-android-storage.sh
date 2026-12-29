@@ -287,6 +287,9 @@ quality_cases=(
   io.weave.client.ui.update.NextUpdateOptOutTest#onlyVerifiedExplicitChoiceIsHandedOffOnceAndCancelledInstallReusesDownload
   io.weave.client.ui.ProductExperienceUiTest#settingsRestoresCategoryAndSearchScrollWithoutTreatingRestoreAsNavigation
   io.weave.client.ui.ProductExperienceUiTest#configurationOverrideAndDuplicatesOpenFromTheSettingsTheyBelongTo
+  io.weave.client.ui.MonetThemeUiTest#paintingIsSharedAcrossPagesAndLeavingRestoresStatusIcons
+  io.weave.client.ui.MonetThemeUiTest#packagedPaintingsKeepTheirGlazeWithinSixtyPercent
+  io.weave.client.ui.NextUpdateUiTest#feedAndVerificationFailuresHaveDistinctRecoveryAndNoUnsafeInstall
   io.weave.client.ui.NextUpdateUiTest#debugBuildShowsLocalizedExplanationAndNoDownloadAction
   io.weave.client.ui.NextUpdateUiTest#cancellingTheSavePickerStillAllowsCheckingForUpdates
   io.weave.client.ui.NextUpdateUiTest#cancellingDownloadPreventsHandoffAndAllowsRetry

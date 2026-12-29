@@ -53,6 +53,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
@@ -70,6 +71,8 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -152,9 +155,11 @@ internal fun QuickStartDialog(
         val safeInsets = WindowInsets.safeDrawing.asPaddingValues()
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val wide = maxWidth >= WideMinWidth && maxHeight >= WideMinHeight
+            val fade = if (maxHeight < 460.dp) 12.dp else 40.dp
             val view = LocalView.current
             // Its own window: full screen, the clock sits on the canvas; as a card, on the scrim.
-            val darkIcons = !wide && colors.background.luminance() > 0.5f
+            val painting = LocalMonetPainting.current
+            val darkIcons = !wide && (painting?.darkIcons ?: (colors.background.luminance() > 0.5f))
             SideEffect {
                 (view.parent as? DialogWindowProvider)?.window?.let { WindowCompat.getInsetsController(it, view).isAppearanceLightStatusBars = darkIcons }
             }
@@ -184,7 +189,12 @@ internal fun QuickStartDialog(
                     // Swallow taps on the card so only the scrim dismisses.
                     .pointerInput(Unit) { detectTapGestures { } },
             ) {
-                MonetAtmosphere(modifier = Modifier.fillMaxSize())
+                val height = remember { mutableIntStateOf(0) }
+                MonetAtmosphere(
+                    modifier = Modifier.fillMaxSize(),
+                    headerHeight = with(LocalDensity.current) { height.intValue.toDp() }, smallText = true,
+                    fadeHeight = fade, behindStatusBar = !wide,
+                )
                 Column(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
@@ -192,7 +202,11 @@ internal fun QuickStartDialog(
                         .widthIn(max = ContentMaxWidth)
                         .fillMaxSize(),
                 ) {
-                    GuideTopBar(step = step, onBack = onBack, onSkip = onDismiss)
+                    GuideTopBar(
+                        step = step, onBack = onBack, onSkip = onDismiss,
+                        modifier = if (painting == null) Modifier else Modifier.onSizeChanged { height.intValue = it.height },
+                    )
+                    if (painting != null) Spacer(Modifier.height(fade))
                     AnimatedContent(
                         targetState = step,
                         modifier = Modifier
@@ -235,9 +249,9 @@ internal fun QuickStartDialog(
 }
 
 @Composable
-private fun GuideTopBar(step: QuickStartStep, onBack: () -> Unit, onSkip: () -> Unit) {
+private fun GuideTopBar(step: QuickStartStep, onBack: () -> Unit, onSkip: () -> Unit, modifier: Modifier) {
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .heightIn(min = WeaveUiTokens.minTouchTarget)
             .padding(horizontal = 8.dp, vertical = 4.dp),
@@ -248,7 +262,7 @@ private fun GuideTopBar(step: QuickStartStep, onBack: () -> Unit, onSkip: () -> 
                 onClick = onBack,
                 modifier = Modifier
                     .size(WeaveUiTokens.headerActionSize)
-                    .testTag("quick-start-back"),
+                    .monetActionPaper().testTag("quick-start-back"),
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
@@ -265,7 +279,7 @@ private fun GuideTopBar(step: QuickStartStep, onBack: () -> Unit, onSkip: () -> 
         ) {
             Text(
                 "跳过",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = LocalMonetPainting.current?.ink ?: MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.titleMedium,
             )
         }

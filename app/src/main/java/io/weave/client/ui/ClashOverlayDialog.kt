@@ -52,14 +52,14 @@ internal fun ClashOverlayDialog(owner: AppViewModel, close: () -> Unit) {
     val changed = delta != null && (delta.groups.isNotEmpty() || delta.rules.isNotEmpty() || delta.dns.isNotEmpty())
     WeaveToolScreen(stringResource(R.string.overlay_title), onDismiss = { if (!busy) close() }, secure = true, actions = {
         when {
-            receipt != null -> TextButton(enabled = !busy, onClick = {
+            receipt != null -> TextButton(modifier = Modifier.monetActionPaper(), enabled = !busy, onClick = {
                 launch { owner.undoOverlay(receipt); reverted = true; undo = null }
             }) { Text(stringResource(R.string.overlay_undo), translate = false) }
-            reverted -> TextButton(onClick = close) { Text(stringResource(R.string.overlay_close), translate = false) }
-            plan == null -> TextButton(enabled = !busy && text.isNotBlank(), onClick = {
+            reverted -> TextButton(modifier = Modifier.monetActionPaper(), onClick = close) { Text(stringResource(R.string.overlay_close), translate = false) }
+            plan == null -> TextButton(modifier = Modifier.monetActionPaper(), enabled = !busy && text.isNotBlank(), onClick = {
                 launch { reviewed = owner.reviewOverlay(text) }
             }) { Text(stringResource(R.string.overlay_preview), translate = false) }
-            else -> TextButton(enabled = !busy && changed, onClick = {
+            else -> TextButton(modifier = Modifier.monetActionPaper(), enabled = !busy && changed, onClick = {
                 launch { undo = owner.applyOverlay(plan, selected); reviewed = null; text = "" }
             }) { Text(stringResource(R.string.overlay_apply), translate = false) }
         }

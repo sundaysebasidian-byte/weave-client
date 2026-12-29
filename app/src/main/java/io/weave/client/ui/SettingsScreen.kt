@@ -125,6 +125,7 @@ import io.weave.client.domain.WeavePalette
 import io.weave.client.domain.WeaveLanguage
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.heading
@@ -622,6 +623,7 @@ internal fun SettingsScreen(
     val statusInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val imeInset = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
     val compactSearch = searching || imeInset > 0.dp
+    BindMonetHeader(if (compactSearch) null else hubListState)
     val configuration = LocalConfiguration.current
     val shortLandscape = configuration.screenHeightDp < 460 &&
         configuration.screenWidthDp > configuration.screenHeightDp
@@ -1223,10 +1225,11 @@ internal fun SettingsSearchRow(
                 else Modifier.height(WeaveUiTokens.minTouchTarget).wrapContentHeight(unbounded = true)
             Column(fixed.padding(start = 24.dp).widthIn(max = 150.dp)) {
                 val style = MaterialTheme.typography.displaySmall
+                val ink = LocalMonetPainting.current?.ink ?: Color.Unspecified
                 if (title.length > 8) Text(
-                    title, translate = false, style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() },
+                    title, color = ink, translate = false, style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() },
                 ) else androidx.compose.material3.Text(
-                    title, style = style.copy(fontWeight = FontWeight.Medium), maxLines = 1,
+                    title, color = ink, style = style.copy(fontWeight = FontWeight.Medium), maxLines = 1,
                     autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(20.sp, style.fontSize, 1.sp),
                     modifier = Modifier.semantics { heading() },
                 )

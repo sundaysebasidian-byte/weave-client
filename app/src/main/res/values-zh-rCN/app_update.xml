@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_update_checking">检查中</string>
+    <string name="app_update_current">已是最新</string>
+    <string name="app_update_verified">安装包已验证</string>
+    <string name="app_update_permission">请允许安装应用</string>
+    <string name="app_update_installing">等待系统安装</string>
+    <string name="app_update_install_failed">安装未完成</string>
+    <string name="app_update_verify_failed">安装包未通过校验</string>
+    <string name="app_update_saving">正在保存并核对</string>
+    <string name="app_update_saved">已保存并核对</string>
+    <string name="app_update_save_failed">安装包未能保存</string>
+    <string name="app_update_picker_failed">无法打开文件选择器</string>
+    <string name="app_update_expired">临时安装包已清除</string>
+    <string name="app_update_network">连不上 GitHub</string>
+    <string name="app_update_limited">GitHub 暂时限流</string>
+    <string name="app_update_invalid">无法读取版本信息</string>
+    <string name="app_update_storage">无法保存检查时间</string>
+    <string name="app_update_incompatible">暂无适用的安装包</string>
+    <string name="app_update_build">%1$s（%2$s）</string>
+    <string name="app_update_local">现在 %1$s</string>
+    <string name="app_update_size">现在 %1$s，下载 %2$s</string>
+</resources>

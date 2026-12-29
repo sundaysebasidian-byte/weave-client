@@ -82,6 +82,7 @@ internal fun LibrarySearchField(
     val requester = remember { androidx.compose.ui.focus.FocusRequester() }
     if (autoFocus && !tv) androidx.compose.runtime.LaunchedEffect(Unit) { requester.requestFocus() }
     val graphite = isGraphite()
+    val placeholderInk = if (LocalMonetPainting.current != null) scheme.onSurface else scheme.onSurfaceVariant
     val container by androidx.compose.animation.animateColorAsState(
         if (focused) scheme.surface else if (graphite) Graphite.raised else scheme.surfaceVariant,
         WeaveMotion.quick(),
@@ -150,7 +151,7 @@ internal fun LibrarySearchField(
                 Spacer(Modifier.width(10.dp))
                 Box(Modifier.weight(1f)) {
                     if (query.isEmpty()) {
-                        Text(placeholder, color = scheme.onSurfaceVariant, fontSize = 15.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, translate = false)
+                        Text(placeholder, color = placeholderInk, fontSize = 15.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, translate = false)
                     }
                     inner()
                 }
@@ -184,6 +185,7 @@ internal fun LibraryHeader(
             val large = LocalDensity.current.fontScale >= 1.5f
             androidx.compose.material3.Text(
                 rememberAppOwnedCopy()(title),
+                color = LocalMonetPainting.current?.ink ?: Color.Unspecified,
                 style = if (large) MaterialTheme.typography.titleLarge
                     else MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Medium),
                 maxLines = if (large) Int.MAX_VALUE else 1,

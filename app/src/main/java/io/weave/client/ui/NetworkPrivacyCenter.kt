@@ -195,7 +195,7 @@ internal fun NetworkPrivacyCenterDialog(
         onDismiss = onDismiss,
         actions = {
             // Stops the run but keeps the page and earlier results open.
-            if (running && section != DiagnosticSection.OVERVIEW) TextButton(onClick = onCancel, modifier = Modifier.testTag("diagnostic-dismiss-or-cancel")) { Text(l("取消检测")) }
+            if (running && section != DiagnosticSection.OVERVIEW) TextButton(onClick = onCancel, modifier = Modifier.monetActionPaper().testTag("diagnostic-dismiss-or-cancel")) { Text(l("取消检测")) }
         },
     ) {
         summaryPreview?.let { snapshot ->

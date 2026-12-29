@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_update_checking">Buscando</string>
+    <string name="app_update_current">Al día</string>
+    <string name="app_update_verified">Paquete verificado</string>
+    <string name="app_update_permission">Permite instalar apps</string>
+    <string name="app_update_installing">Esperando a Android</string>
+    <string name="app_update_install_failed">Instalación incompleta</string>
+    <string name="app_update_verify_failed">Paquete sin verificar</string>
+    <string name="app_update_saving">Guardando y verificando</string>
+    <string name="app_update_saved">Guardado y verificado</string>
+    <string name="app_update_save_failed">No se pudo guardar</string>
+    <string name="app_update_picker_failed">Selector no disponible</string>
+    <string name="app_update_expired">Paquete temporal eliminado</string>
+    <string name="app_update_network">Sin conexión a GitHub</string>
+    <string name="app_update_limited">Límite de GitHub alcanzado</string>
+    <string name="app_update_invalid">Datos de versión ilegibles</string>
+    <string name="app_update_storage">No se guardó la hora de consulta</string>
+    <string name="app_update_incompatible">Sin paquete compatible</string>
+    <string name="app_update_build">%1$s (%2$s)</string>
+    <string name="app_update_local">Actual %1$s</string>
+    <string name="app_update_size">Actual %1$s · Descarga %2$s</string>
+</resources>

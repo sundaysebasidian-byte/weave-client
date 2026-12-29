@@ -13,7 +13,6 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.withTransform
-import androidx.compose.ui.graphics.lerp
 import io.weave.client.domain.WeavePalette
 import io.weave.client.ui.theme.PaletteTokens
 import kotlin.math.sin
@@ -32,10 +31,7 @@ internal fun PaletteArtwork(palette: WeavePalette, tones: PaletteTokens, modifie
                 WeavePalette.MINIMAL_WHITE_GREEN -> fan()
                 WeavePalette.MINIMAL_DARK -> eclipse()
                 WeavePalette.MINIMAL_PAPER -> ink()
-                WeavePalette.IMPRESSION_SUNRISE -> sunrise(tones)
-                WeavePalette.WATER_LILIES -> lily(tones)
-                WeavePalette.POPPY_FIELD -> poppy(tones)
-                WeavePalette.TWILIGHT_GARDEN -> dusk(tones)
+                else -> Unit // Art palettes are rendered by MonetPreview.
             }
         }
         val clear = tones.paper.copy(alpha = 0f)
@@ -135,106 +131,5 @@ private fun DrawScope.ink() {
             drawOval(ink, center - Offset(x, y), Size(x * 2f, y * 2f), style = Stroke(0.7f))
         }
         drawCircle(stone, 6.8f, Offset(126f, 37f))
-    }
-}
-
-
-private fun DrawScope.sunrise(tones: PaletteTokens) {
-    val sun = Offset(115f, 30f)
-    val apricot = Color(0xFFFA8455)
-    wash(tones.coral.copy(alpha = 0.45f), sun, 90f)
-    for (i in 1..7) {
-        drawArc(apricot, 172f, 196f, false,
-            sun - Offset(16f + 4 * i, 16f + 4 * i), Size(32f + 8 * i, 32f + 8 * i),
-            alpha = 0.64f - i * 0.075f, style = Stroke(0.8f))
-    }
-    val glow = Brush.verticalGradient(listOf(Color(0xFFFFB267), Color(0xFFF15B42)), 13f, 43f)
-    drawCircle(glow, 13f, sun)
-    val water = Brush.horizontalGradient(
-        0f to tones.lavender, 0.42f to tones.ink, 0.55f to apricot, 0.62f to apricot, 0.73f to tones.good, 1f to tones.accent,
-        startX = 0f, endX = 200f,
-    )
-    threads(16, water, 0.9f) { t ->
-        moveTo(-40f, 10f + t * 85f)
-        cubicTo(36f, 69f - t * 61f, 62f, 35f + t * 39f, 115f, 42f + t * 28f)
-        cubicTo(170f, 47f + t * 14f, 164f, 15f + t * 39f, 240f, 16f + t * 72f)
-    }
-}
-
-private fun DrawScope.lily(tones: PaletteTokens) {
-    val base = Offset(112f, 57f)
-    val jade = lerp(tones.good, Color(0xFF157B79), 0.35f)
-    wash(tones.accent.copy(alpha = 0.44f), base, 103f)
-    val ripple = Brush.horizontalGradient(listOf(tones.accent, jade, tones.accent), 15f, 217f)
-    for (i in 1..5) {
-        val x = 19f + 17f * i
-        val y = 2.8f * i
-        drawOval(ripple, base - Offset(x, y), Size(x * 2, y * 2), style = Stroke(0.65f))
-    }
-    val violet = lerp(tones.lavender, Color(0xFF79558E), 0.46f)
-    val petals = Brush.verticalGradient(listOf(violet, tones.coral, jade), 5f, 58f)
-    for (i in -2..2) {
-        rotate(i * 33f, base) {
-            threads(9, petals, 0.78f) { t ->
-                val bend = (t - 0.5f) * (35f - i * i * 2f)
-                moveTo(base.x, base.y)
-                cubicTo(base.x + bend, 43f, base.x + bend, 23f, base.x, 7f + i * i * 2f)
-            }
-        }
-    }
-}
-
-private fun DrawScope.poppy(tones: PaletteTokens) {
-    val heart = Offset(122f, 36f)
-    val bloom = Color(0xFFE55341)
-    val stems = Brush.horizontalGradient(listOf(tones.accent, tones.good, tones.accent), 24f, 198f)
-    wash(tones.coral.copy(alpha = 0.37f), heart, 74f)
-    threads(12, stems) { t ->
-        moveTo(-30f, 37f + 46f * t)
-        cubicTo(24f + t * 25f, 19f - 19f * t, 69f + t * 12f, 39f + 40f * t, 88f + 42f * t, 85f)
-    }
-    threads(6, stems) { t ->
-        moveTo(heart.x, heart.y)
-        cubicTo(122f, 69f, 165f, 71f - 16f * t, 227f, 11f + t * 45f)
-    }
-    val vermilion = Brush.radialGradient(listOf(Color(0xFF993745), bloom, Color(0xFFF49A73)), heart, 40f)
-    for (petal in 0..4) {
-        rotate(petal * 72f - 13f, heart) {
-            threads(9, vermilion, 0.85f) { t ->
-                val reach = 16f + 18f * t + 3f * sin(petal.toFloat())
-                val span = 16f + 24f * t
-                moveTo(122f, 34f)
-                cubicTo(108f, 28f, 122f - span, 37f - reach, 116f, 38f - reach)
-                cubicTo(126f, 41f - reach, 122f + span, 26f - reach, 122f, 34f)
-            }
-        }
-    }
-    drawCircle(tones.paper, 5.7f, heart)
-    drawCircle(tones.ink, 4.2f, heart)
-}
-
-private fun DrawScope.dusk(tones: PaletteTokens) {
-    val moon = Offset(89f, 25f)
-    val dusk = lerp(tones.lavender, Color(0xFF524778), 0.52f)
-    val pearl = Color(0xFFFFF6DC)
-    wash(dusk, moon, 129f)
-    wash(tones.coral.copy(alpha = 0.38f), Offset(144f, 36f), 65f)
-    val crescent = Path().apply {
-        moveTo(94f, 12f)
-        cubicTo(73f, 6f, 66f, 41f, 95f, 38f)
-        cubicTo(79f, 33f, 81f, 16f, 94f, 12f)
-    }
-    drawPath(crescent, pearl)
-    drawCircle(pearl, 1.6f, Offset(106f, 18f))
-    drawCircle(pearl, 0.9f, Offset(115f, 27f))
-    val valley = Brush.horizontalGradient(listOf(tones.ink, pearl, dusk, tones.ink), 7f, 194f)
-    threads(18, valley, 0.87f) { t ->
-        moveTo(-45f, 3f + 56f * t)
-        cubicTo(58f, 1f + 23f * t, 72f, 114f - 81f * t, 217f, 34f + 15f * t)
-    }
-    val hill = Brush.horizontalGradient(listOf(tones.accent, tones.ink, pearl), 42f, 183f)
-    threads(13, hill) { t ->
-        moveTo(20f, 85f)
-        cubicTo(107f, 19f + 67f * t, 120f, 58f - 55f * t, 245f, -19f + 52f * t)
     }
 }

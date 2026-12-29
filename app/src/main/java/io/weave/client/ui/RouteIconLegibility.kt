@@ -67,10 +67,10 @@ internal object RouteIconLegibility {
 
     fun contrast(a: Double, b: Double) = (max(a, b) + 0.05) / (min(a, b) + 0.05)
 
-    private fun luminance(rgb: Int): Double =
+    fun luminance(rgb: Int): Double =
         0.2126 * linear[(rgb ushr 16) and 255] + 0.7152 * linear[(rgb ushr 8) and 255] + 0.0722 * linear[rgb and 255]
 
-    private fun blend(pixel: Int, matte: Int, alpha: Int): Int {
+    fun blend(pixel: Int, matte: Int, alpha: Int): Int {
         fun channel(shift: Int): Int {
             val foreground = (pixel ushr shift) and 255
             val background = (matte ushr shift) and 255

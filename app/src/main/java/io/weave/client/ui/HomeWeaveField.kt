@@ -200,7 +200,8 @@ internal fun WeaveStrands(
         }
     }
 
-    val ink = animateColorAsState(
+    val artInk = LocalMonetPainting.current?.ink
+    val ink = artInk ?: animateColorAsState(
         if (frayed) scheme.onSurfaceVariant.copy(alpha = 0.5f) else scheme.primary,
         WeaveMotion.standard(), label = "weave-ink",
     ).value
@@ -242,8 +243,9 @@ internal fun WeaveStrands(
                         startX = x0, endX = x1,
                     )
                 }
-                val maxWidth = 2.3.dp.toPx()
-                val minWidth = 0.25.dp.toPx()
+                val weight = if (artInk == null) 1f else 1.4f
+                val maxWidth = 2.3.dp.toPx() * weight
+                val minWidth = 0.25.dp.toPx() * weight
                 val maxRadius = min(h * 0.24f, 54.dp.toPx())
                 // The loop spans about two radii of the line on any width, so it keeps its shape.
                 val window = min(LOOP_WINDOW, 2f * maxRadius / (x1 - x0).coerceAtLeast(1f))
@@ -343,13 +345,13 @@ internal fun WeaveStrands(
                         drift = driftHeight * (1f - 0.8f * ten), driftPhase = -TAU * 0.06f * t,
                         sag = fr * h * 0.22f, sagSpan = 0.16f, drawn = drawn,
                     )
-                    drawPoints(warpEnds, PointMode.Lines, warpBrush, strokeWidth = 1f)
+                    if (artInk == null) drawPoints(warpEnds, PointMode.Lines, warpBrush, strokeWidth = 1f)
 
                     stroke.taper(drawn, maxWidth, minWidth)
 
                     // Hairlines beside the stroke gather into it before the loop.
                     val amount = if (writing) reveal else 1f
-                    if (!offline) Companions.forEachIndexed { index, c ->
+                    if (!offline && artInk == null) Companions.forEachIndexed { index, c ->
                         sway.shift(TAU * 0.07f * t + c.phase)
                         companionPath.rewind()
                         var open = false
@@ -371,7 +373,7 @@ internal fun WeaveStrands(
                         // The entire path is down. Keep the loop geometry, with no solid local half.
                         var start = 0
                         while (start < drawn - 1) {
-                            drawPath(outline(start, min(start + PART_DASH, drawn - 1), 0f, drawn), scheme.onSurfaceVariant)
+                            drawPath(outline(start, min(start + PART_DASH, drawn - 1), 0f, drawn), artInk ?: scheme.onSurfaceVariant)
                             start += PART_DASH * 2 + 1
                         }
                     } else if (cut == 0f || drawn < POINTS) drawPath(outline(0, drawn - 1, 0f, drawn), ink) else {
@@ -386,7 +388,7 @@ internal fun WeaveStrands(
                         }
                     }
 
-                    val g = if (offline) 0f else glow.value
+                    val g = if (offline || artInk != null) 0f else glow.value
                     val position = (t * 0.12f) % 1.5f - 0.25f
                     val total = if (g > 0.01f && !writing && position in -0.09f..1.09f) stroke.measure(drawn) else 0f
                     val centre = position * total

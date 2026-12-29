@@ -34,6 +34,9 @@ import androidx.compose.ui.unit.dp
 @Composable
 internal fun Modifier.primaryActionLight(connecting: Boolean, connected: Boolean): Modifier {
     val scheme = MaterialTheme.colorScheme
+    if (LocalMonetPainting.current != null) {
+        return if (connecting) connectingActionOrbit(scheme.onSurface, connectingOrbit()) else this
+    }
     // A disconnect can cancel the breath at any fraction. Never draw that stale frame at rest.
     val halo = remember(connected) { Animatable(0f) }
     val wasConnected = remember { booleanArrayOf(connected) }

@@ -108,5 +108,33 @@
     "real_phone_used": false,
     "vpn_permission_requested": false,
     "user_subscription_imported": false
+  },
+  "android_theme_artwork": {
+    "introduced_in": "Weave Android 0.8.35",
+    "source": "Original illustrations drawn programmatically by the Weave project",
+    "width": 900,
+    "height": 1950,
+    "files": [
+      {
+        "file": "app/src/main/res/drawable-nodpi/monet_sunrise.webp",
+        "sha256": "5d6a3a920f9884b1c85d446fa9f1af47f76ea004124e92310446220eb1e1577f",
+        "bytes": 215498
+      },
+      {
+        "file": "app/src/main/res/drawable-nodpi/monet_lilies.webp",
+        "sha256": "a7dec72f7966dad300dd532a3561f40b79a1c52ad74d3ca00a7b6f1cadb95305",
+        "bytes": 204670
+      },
+      {
+        "file": "app/src/main/res/drawable-nodpi/monet_poppy.webp",
+        "sha256": "8a30857be6f2e02852cde3dc2436a259e54c391002a8f5511c63d9e5ea11837d",
+        "bytes": 249984
+      },
+      {
+        "file": "app/src/main/res/drawable-nodpi/monet_twilight.webp",
+        "sha256": "4e632207aad43042cea6ca218471d64f52eb24898654f733db3364250288a61a",
+        "bytes": 268254
+      }
+    ]
   }
 }

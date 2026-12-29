@@ -125,8 +125,11 @@ internal fun HomeScreen(
     linkCheck: LinkCheck? = null,
     onCheckLink: () -> Unit = {},
     onNetworkSettings: (() -> Unit)? = null,
+    onTitleHeight: (Int) -> Unit = {},
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val painted = LocalMonetPainting.current != null
+    val titleSize = if (painted) Modifier.onSizeChanged { onTitleHeight(it.height) } else Modifier
     val scrollState = rememberScrollState()
     val fixedName = rememberFixedExitDisplayName(
         state.defaultRouteTarget, nodes,
@@ -279,7 +282,7 @@ internal fun HomeScreen(
             // A phone on its side: the state and its controls on one side, the line on the other.
             Row(Modifier.fillMaxSize().padding(top = statusHeight + 8.dp)) {
                 Column(Modifier.weight(1f).fillMaxHeight()) {
-                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).then(titleSize)) {
                         header()
                         status()
                     }
@@ -299,11 +302,12 @@ internal fun HomeScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(top = statusHeight)
+                .padding(top = statusHeight, bottom = if (painted) capsuleSpace else 0.dp)
+                .then(if (painted && scrollState.canScrollForward) Modifier.fadeBelow { true } else Modifier)
                 .clipToBounds()
                 .weaveScrollRefreshRate(scrollState)
                 .verticalScroll(scrollState)
-                .padding(top = WeaveUiTokens.screenTop, bottom = capsuleSpace),
+                .padding(top = WeaveUiTokens.screenTop, bottom = if (painted) 0.dp else capsuleSpace),
         ) {
             // The weave takes whatever height the page has left, so the screen never ends in a gap.
             HomeStage(
@@ -311,7 +315,7 @@ internal fun HomeScreen(
                 // Larger text needs the height more than the line does.
                 minimum = if (fontScale > 1.3f) 84.dp else WeaveUiTokens.weaveMinHeight,
                 top = {
-                    Column {
+                    Column(titleSize) {
                         header()
                         Spacer(Modifier.height(12.dp))
                         status()
@@ -323,17 +327,19 @@ internal fun HomeScreen(
         }
         // Content scrolls under a short fade so the capsule never sits on a hard edge. It ends where
         // the page's last row rests, so that row is never dimmed.
-        val fadeGround = MaterialTheme.colorScheme.background
-        val capsuleFade = remember(fadeGround) {
-            Brush.verticalGradient(0f to fadeGround.copy(alpha = 0f), 0.2f to fadeGround)
+        if (!painted) {
+            val fadeGround = MaterialTheme.colorScheme.background
+            val capsuleFade = remember(fadeGround) {
+                Brush.verticalGradient(0f to fadeGround.copy(alpha = 0f), 0.2f to fadeGround)
+            }
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(capsuleSpace)
+                    .background(capsuleFade),
+            )
         }
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .height(capsuleSpace)
-                .background(capsuleFade),
-        )
         Column(Modifier.align(Alignment.BottomCenter)) {
             // Give feedback only the space above the actual capsule, including at large font sizes.
             if (snackbar != null) Box(Modifier.weight(1f, fill = false)) { WeaveSnackbarHost(snackbar) }
@@ -437,8 +443,16 @@ private fun LinkLine(
     Box(modifier.testTag("home-link").then(interactive)) {
         WeaveStrands(stage, Modifier.fillMaxSize(), traffic = traffic, severed = unreachable, offline = offline)
         if (repair) {
-            Text(action, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp).clearAndSetSemantics {},
-                color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge, translate = false)
+            val scheme = MaterialTheme.colorScheme
+            val painted = LocalMonetPainting.current != null
+            val backing = if (painted) Modifier.background(scheme.surface, RoundedCornerShape(50))
+                .padding(horizontal = 12.dp, vertical = 4.dp) else Modifier
+            Text(
+                action, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp)
+                    .then(backing).clearAndSetSemantics {},
+                color = if (painted) scheme.onSurface else scheme.primary,
+                style = MaterialTheme.typography.labelLarge, translate = false,
+            )
         }
     }
 }
@@ -503,11 +517,13 @@ private fun HomeHeader(onMoreClick: () -> Unit, compactTraffic: SessionTraffic?)
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (LocalDensity.current.fontScale <= 1.5f) {
-            Icon(painterResource(R.drawable.ic_weave_mark), contentDescription = null)
+            Icon(painterResource(R.drawable.ic_weave_mark), contentDescription = null,
+                tint = LocalMonetPainting.current?.ink ?: androidx.compose.material3.LocalContentColor.current)
             Spacer(Modifier.width(7.dp))
         }
         Text(
             "Weave",
+            color = LocalMonetPainting.current?.ink ?: Color.Unspecified,
             fontSize = 21.sp,
             fontWeight = FontWeight.SemiBold,
             letterSpacing = (-0.6).sp,
@@ -556,7 +572,7 @@ internal fun StatusBlock(
             Column(Modifier.padding(horizontal = 24.dp).fillMaxWidth().testTag("home-hero")
                 .semantics { liveRegion = LiveRegionMode.Polite }) {
                 MaterialText(androidx.compose.ui.res.stringResource(io.weave.client.R.string.auto_paused),
-                    style = MaterialTheme.typography.headlineMedium)
+                    color = LocalMonetPainting.current?.ink ?: Color.Unspecified, style = MaterialTheme.typography.headlineMedium)
             }
             return
         }
@@ -572,9 +588,10 @@ internal fun StatusBlock(
     // The headline and the line below already say these; the eyebrow speaks up only for the rest.
     val quiet = offline || hero.detail in QuietDetails
     val eyebrow by animateFloatAsState(if (quiet) 0f else 1f, tween(300), label = "eyebrow")
-    val onSurface = MaterialTheme.colorScheme.onSurface
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    val critical = MaterialTheme.colorScheme.error
+    val artInk = LocalMonetPainting.current?.ink
+    val onSurface = artInk ?: MaterialTheme.colorScheme.onSurface
+    val muted = artInk ?: MaterialTheme.colorScheme.onSurfaceVariant
+    val critical = artInk ?: MaterialTheme.colorScheme.error
     val detailVariants = remember(critical, muted) {
         HeroDetail.entries.map { Triple(it, if (it in QuietDetails) "" else it.source, if (it.tone == WeaveStatusTone.CRITICAL) critical else muted) }
     }
@@ -695,7 +712,9 @@ internal fun exitSummary(state: DashboardState, fixedName: String?, copy: (Strin
  */
 @Composable
 private fun StatusMark(glyph: HeroGlyph, tone: WeaveStatusTone) {
-    val color by animateColorAsState(weaveToneColor(tone), WeaveMotion.standard(), label = "status-mark")
+    val painting = LocalMonetPainting.current
+    val artInk = painting?.ink
+    val color by animateColorAsState(artInk ?: weaveToneColor(tone), WeaveMotion.standard(), label = "status-mark")
     Box(modifier = Modifier.size(14.dp), contentAlignment = Alignment.Center) {
         AnimatedContent(
             targetState = glyph,
@@ -713,7 +732,12 @@ private fun StatusMark(glyph: HeroGlyph, tone: WeaveStatusTone) {
                         modifier = Modifier.size(14.dp).clip(CircleShape).background(color),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(Icons.Rounded.Check, null, tint = MaterialTheme.colorScheme.onSecondary, modifier = Modifier.size(10.dp))
+                        val tick = when {
+                            painting == null -> MaterialTheme.colorScheme.onSecondary
+                            painting.dark || painting.darkIcons -> MaterialTheme.colorScheme.surface
+                            else -> painting.art.accentInk
+                        }
+                        Icon(Icons.Rounded.Check, null, tint = tick, modifier = Modifier.size(10.dp))
                     }
                     HeroGlyph.WARNING -> Icon(Icons.Rounded.Warning, null, tint = color, modifier = Modifier.size(14.dp))
                     else -> Box(
@@ -790,7 +814,16 @@ internal fun LiveMetrics(
     val narrowWidth = remember(measurer, narrow, samples, density) {
         lazy(LazyThreadSafetyMode.NONE) { widest(samples, narrow) }
     }
-    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = WeaveUiTokens.sectionLabelHorizontal)) {
+    val painted = LocalMonetPainting.current != null
+    val labelColor = if (painted) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+    val metrics = if (!painted) {
+        Modifier.padding(horizontal = WeaveUiTokens.sectionLabelHorizontal)
+    } else {
+        Modifier.padding(horizontal = WeaveUiTokens.screenHorizontal)
+            .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(WeaveUiTokens.panelRadius))
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+    }
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().then(metrics)) {
         val gap = 8.dp
         val dividerWidth = 0.5.dp
         // The delay is known only after a tap on the line; until then the two rates share the row.
@@ -813,7 +846,7 @@ internal fun LiveMetrics(
                 labels.take(cells).forEachIndexed { index, label ->
                     if (index > 0) Box(Modifier.padding(horizontal = gap).width(dividerWidth).fillMaxHeight().padding(vertical = 6.dp).background(divider))
                     Column(Modifier.weight(1f).metricPresence(values[index]).semantics(mergeDescendants = true) {}) {
-                        Text(label, style = labelStyle, color = MaterialTheme.colorScheme.onSurfaceVariant, translate = false)
+                        Text(label, style = labelStyle, color = labelColor, translate = false)
                         Spacer(Modifier.height(6.dp))
                         // The entire reading fits this cell. Otherwise all metrics use the
                         // full-width stack, without a live wrap changing the dock geometry.
@@ -829,7 +862,7 @@ internal fun LiveMetrics(
                 labels.forEachIndexed { index, label ->
                     if (index > 0) Box(Modifier.fillMaxWidth().height(dividerWidth).background(divider))
                     Column(Modifier.fillMaxWidth().metricPresence(values[index]).semantics(mergeDescendants = true) {}) {
-                        Text(label, style = labelStyle, color = MaterialTheme.colorScheme.onSurfaceVariant, translate = false)
+                        Text(label, style = labelStyle, color = labelColor, translate = false)
                         Box(Modifier.fillMaxWidth()) { RollingText(values[index], style = valueStyle, softWrap = true, measuredValue = measured(index)) }
                         if (index == 0) Box(Modifier.fillMaxWidth().height(14.dp)) {
                             if (history.size >= 2) Sparkline(history, Modifier.fillMaxSize(), MaterialTheme.colorScheme.secondary)
@@ -875,19 +908,22 @@ internal fun ConnectionCapsule(
         // Reserve the two discs, mode icon and padding; scale only the text budget.
         val stacked = maxWidth < 184.dp + 134.dp * fontScale
         val shape = if (stacked) RoundedCornerShape(WeaveUiTokens.panelRadius) else RoundedCornerShape(50)
+        val painted = LocalMonetPainting.current != null
         val shadow = if (scheme.background.luminance() < 0.35f) Color.Black else scheme.primary
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
                 .shadow(
-                    5.dp, shape, clip = false,
+                    if (painted) 0.dp else 5.dp, shape, clip = false,
                     ambientColor = shadow.copy(alpha = 0.22f), spotColor = shadow.copy(alpha = 0.36f),
                 )
                 .heightIn(min = WeaveUiTokens.capsuleHeight)
                 .testTag("home-capsule"),
             shape = shape,
             color = scheme.surface,
-            border = androidx.compose.foundation.BorderStroke(WeaveUiTokens.panelBorderWidth, weaveRimBrush()),
+            border = if (painted) null else androidx.compose.foundation.BorderStroke(
+                WeaveUiTokens.panelBorderWidth, weaveRimBrush(),
+            ),
         ) {
             val padding = Modifier.padding(8.dp)
             if (stacked) {
@@ -945,6 +981,12 @@ private fun ExitSummary(state: DashboardState, fixedName: String?, onClick: () -
             node?.protocol?.takeIf { it.isNotBlank() },
         ).joinToString(" · ")
     }
+    val painting = LocalMonetPainting.current
+    val disc = when {
+        needsChoice -> weaveToneContainer(WeaveStatusTone.CAUTION)
+        painting?.dark == true -> Graphite.raised
+        else -> scheme.primaryContainer
+    }
     val monogram = remember(title) { io.weave.client.domain.ExitMonogram.of(title) }
     val chooseLabel = localizedContentDescription("选择节点")
     Row(
@@ -959,7 +1001,7 @@ private fun ExitSummary(state: DashboardState, fixedName: String?, onClick: () -
             modifier = Modifier
                 .size(WeaveUiTokens.capsuleButton)
                 .clip(CircleShape)
-                .background(if (needsChoice) weaveToneContainer(WeaveStatusTone.CAUTION) else scheme.primaryContainer),
+                .background(disc),
             contentAlignment = Alignment.Center,
         ) {
             when {
@@ -969,7 +1011,7 @@ private fun ExitSummary(state: DashboardState, fixedName: String?, onClick: () -
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
                     letterSpacing = 0.6.sp,
-                    color = scheme.onPrimaryContainer,
+                    color = if (painting != null && !painting.dark) painting.art.accentInk else scheme.onPrimaryContainer,
                     translate = false,
                     modifier = Modifier.clearAndSetSemantics {},
                 )
@@ -1000,7 +1042,7 @@ private fun ExitSummary(state: DashboardState, fixedName: String?, onClick: () -
                     meta,
                     fontSize = 12.sp,
                     lineHeight = 16.sp,
-                    color = scheme.onSurfaceVariant,
+                    color = if (painting != null) scheme.onSurface else scheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodySmall.merge(TabularNumbers),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -1024,6 +1066,7 @@ private fun PrimaryAction(
     val scheme = MaterialTheme.colorScheme
     val haptics = LocalHapticFeedback.current
     val actionDescription = localizedContentDescription(hero.actionLabel)
+    val painted = LocalMonetPainting.current != null
     val interaction = remember { MutableInteractionSource() }
     // A quick double tap must not connect and immediately disconnect again.
     // The lock runs on the composition's clock, so it is also deterministic under test clocks.
@@ -1033,6 +1076,7 @@ private fun PrimaryAction(
     // reserved for the glint and the status dot.
     val container by animateColorAsState(
         when {
+            painted && (connected || hero.actionEmphasized) -> scheme.onSurface
             connected -> scheme.primary
             hero.actionEmphasized -> scheme.primary
             else -> scheme.primaryContainer
@@ -1041,6 +1085,7 @@ private fun PrimaryAction(
     )
     val content by animateColorAsState(
         when {
+            painted && (connected || hero.actionEmphasized) -> scheme.surface
             connected -> scheme.onPrimary
             hero.actionEmphasized -> scheme.onPrimary
             else -> scheme.onPrimaryContainer
@@ -1057,6 +1102,7 @@ private fun PrimaryAction(
             .background(if (hero.actionEnabled) container else container.copy(alpha = 0.55f))
             // A cached top highlight makes the button read as a lit, tactile disc.
             .drawWithCache {
+                if (painted) return@drawWithCache onDrawBehind {}
                 val sheen = Brush.verticalGradient(
                     0f to Color.White.copy(alpha = 0.18f),
                     0.55f to Color.White.copy(alpha = 0f),
