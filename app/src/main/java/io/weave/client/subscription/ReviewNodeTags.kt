@@ -3,7 +3,8 @@ package io.weave.client.subscription
 internal object ReviewNodeTags {
     const val MAX_PER_SOURCE = 512
     private val separators = setOf(' '.code, '-'.code, '.'.code, '_'.code, '·'.code)
-    private val idPattern = Regex("[A-Za-z0-9_-]{1,96}")
+    private fun validId(id: String): Boolean =
+        id.length in 1..96 && id.all { it in 'A'..'Z' || it in 'a'..'z' || it in '0'..'9' || it == '_' || it == '-' }
 
     /** A label only. No whitespace separators, directions, terminal controls, or markup syntax. */
     fun normalize(raw: String): String? {
@@ -36,7 +37,7 @@ internal object ReviewNodeTags {
     fun encode(tags: Map<String, String>): String {
         require(tags.size <= MAX_PER_SOURCE)
         return tags.toSortedMap().entries.joinToString("\n") { (id, label) ->
-            require(idPattern.matches(id) && normalize(label) == label)
+            require(validId(id) && normalize(label) == label)
             "$id\t$label"
         }
     }
@@ -46,9 +47,12 @@ internal object ReviewNodeTags {
         require(encoded.length <= MAX_PER_SOURCE * 163)
         val result = LinkedHashMap<String, String>()
         encoded.lineSequence().forEach { row ->
-            val parts = row.split('\t', limit = 2)
-            require(parts.size == 2 && idPattern.matches(parts[0]) && normalize(parts[1]) == parts[1] &&
-                result.size < MAX_PER_SOURCE && result.put(parts[0], parts[1]) == null)
+            val separator = row.indexOf('\t')
+            require(separator >= 0)
+            val id = row.substring(0, separator)
+            val label = row.substring(separator + 1)
+            require(validId(id) && normalize(label) == label &&
+                result.size < MAX_PER_SOURCE && result.put(id, label) == null)
         }
         return result
     }
@@ -59,7 +63,7 @@ internal object ReviewNodeTags {
         val seenIds = HashSet<String>()
         for ((index, item) in body.withIndex()) {
             if (item !is Map<*, *> || nodes[index].name != item["name"] ||
-                !idPattern.matches(nodes[index].id) || !seenIds.add(nodes[index].id) ||
+                !validId(nodes[index].id) || !seenIds.add(nodes[index].id) ||
                 !nodes[index].protocol.equals(item["type"] as? String, ignoreCase = true)
             ) return null
         }

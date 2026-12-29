@@ -1,0 +1,2299 @@
+{
+  "schema": "weave-arm-managed-full-source-roster-v1",
+  "source_head": "a63cab553e3b3cc2f05707ff91120f0a40749007",
+  "source_tree": "8c175644de887267742ac1487a48099342747f18",
+  "leaf_count": 2296,
+  "phases": {
+    "storage": {
+      "selector": [
+        "io.weave.client.ui.SavedReloadIntegrationTest",
+        "io.weave.client.subscription.SubscriptionRefreshReviewIntegrationTest",
+        "io.weave.client.subscription.SubscriptionStoreIntegrationTest",
+        "io.weave.client.data.CrossProcessSettingsIntegrationTest",
+        "io.weave.client.routing.RemoteRuleSetStoreIntegrationTest",
+        "io.weave.client.subscription.SubscriptionTransferIntegrationTest",
+        "io.weave.client.transfer.BackupRestoreIntegrationTest",
+        "io.weave.client.data.ProfileRecoveryIntegrationTest",
+        "io.weave.client.ui.StartupRecoveryIntegrationTest",
+        "io.weave.client.subscription.SubscriptionFocusedReadIntegrationTest",
+        "io.weave.client.subscription.QrImageReaderIntegrationTest#largePhotoAndOwnedBitmapDecodeTheSameUnicodePayload",
+        "io.weave.client.subscription.QrImageReaderIntegrationTest#capturedProviderImageIsOpenedOnceAndUnknownOversizeIsRejected",
+        "io.weave.client.subscription.QrLumaIntegrationTest#imageStripsMatchKotlinAndRespectOutputBoundaries",
+        "io.weave.client.subscription.QrLumaIntegrationTest#importsLargePngAndComparesLuminancePathsOnArt",
+        "io.weave.client.transfer.DavIncomingStageAndroidTest#realAtomicFilesKeepOldAndNewVersionsAcrossFailedAndConfirmedPublication"
+      ],
+      "explicit_methods": [
+        "io.weave.client.ui.SavedReloadIntegrationTest#deniedServiceKeepsSavedEditorAndShowsReconnectWarning",
+        "io.weave.client.ui.SavedReloadIntegrationTest#unresolvedServiceDoesNotTurnACommittedImportIntoAnApplySuccess",
+        "io.weave.client.ui.SavedReloadIntegrationTest#batchKeepsCommitWithoutOfferingAnotherDownloadWhenReloadFails",
+        "io.weave.client.ui.SavedReloadIntegrationTest#confirmedReviewKeepsSuccessReceiptAndDoesNotRetainAnObsoleteWarning",
+        "io.weave.client.ui.SavedReloadIntegrationTest#routeCommitSurvivesRejectedDispatchWithoutRepeatingTheWrite",
+        "io.weave.client.ui.SavedReloadIntegrationTest#routeCommittedDuringStartupRequestsTheLatestConfiguration",
+        "io.weave.client.ui.SavedReloadIntegrationTest#localRuleCommittedDuringReloadQueuesAnotherPass",
+        "io.weave.client.ui.SavedReloadIntegrationTest#rejectedReviewedImportReloadKeepsItsReceiptDuringStartup",
+        "io.weave.client.ui.SavedReloadIntegrationTest#queuedImportUsesTheSessionAtCommitAndDoesNotWakeAnIdleService",
+        "io.weave.client.ui.SavedReloadIntegrationTest#deletingLastProxyWaitsForTheRuntimeBeforeAnnouncingDisconnect",
+        "io.weave.client.ui.SavedReloadIntegrationTest#managedDeletionRevalidatesTheRuntimeWithoutAskingAndroidToDisconnect",
+        "io.weave.client.ui.SavedReloadIntegrationTest#deletingDuringStartupRetiresThePendingProxy",
+        "io.weave.client.ui.SavedReloadIntegrationTest#unresolvedStopLeavesTheCommittedDeletionAndReportsUnknownVpnState",
+        "io.weave.client.ui.SavedReloadIntegrationTest#rejectedStopDoesNotReportAReloadFailure",
+        "io.weave.client.ui.SavedReloadIntegrationTest#offlineUndoIsSingleUseAndNeverStartsTheVpn",
+        "io.weave.client.ui.SavedReloadIntegrationTest#offlineDeletionDoesNotStartTheService",
+        "io.weave.client.ui.SavedReloadIntegrationTest#aNewSystemOwnerRevalidatesDeletionButIgnoresManualStop",
+        "io.weave.client.ui.SavedReloadIntegrationTest#removingAnActiveSourceInvalidatesCachedRuntimeButRemovingAnUnusedOneDoesNot",
+        "io.weave.client.ui.SavedReloadIntegrationTest#removingAProxyPreservesAnExplicitDirectRoute",
+        "io.weave.client.ui.SavedReloadIntegrationTest#restoreRetiresEditorEvenWhenSubscriptionIdentitySurvives",
+        "io.weave.client.ui.SavedReloadIntegrationTest#restoringOnlyRoutesRetiresAPreviewAndItsReceipt",
+        "io.weave.client.ui.SavedReloadIntegrationTest#rejectedRestoreKeepsTheExistingReviewUsable",
+        "io.weave.client.ui.SavedReloadIntegrationTest#restoreDoesNotWaitForPendingSubscriptionDownload",
+        "io.weave.client.subscription.SubscriptionRefreshReviewIntegrationTest#restoreInvalidatesReviewedCandidateEvenWhenSourceBytesMatch",
+        "io.weave.client.subscription.SubscriptionRefreshReviewIntegrationTest#automaticRefreshAndQuotaCannotUpdateARestoredProfile",
+        "io.weave.client.subscription.SubscriptionRefreshReviewIntegrationTest#lateManualResponseCannotOverwriteARestoreWithTheSameSource",
+        "io.weave.client.subscription.SubscriptionRefreshReviewIntegrationTest#equalCountRenameRequiresReviewAndPreservesAllOldNodes",
+        "io.weave.client.subscription.SubscriptionRefreshReviewIntegrationTest#confirmationUsesExactlyTheReviewedCandidateWithNoSecondRequest",
+        "io.weave.client.subscription.SubscriptionRefreshReviewIntegrationTest#cancelHttpFailureAndInvalidResponseNeverReplaceTheOldPayload",
+        "io.weave.client.subscription.SubscriptionRefreshReviewIntegrationTest#staleReviewCannotOverwriteANewerEncryptedSubscription",
+        "io.weave.client.subscription.SubscriptionRefreshReviewIntegrationTest#catastrophicCountChangeStillRequiresExplicitAuditAcceptance",
+        "io.weave.client.subscription.SubscriptionRefreshReviewIntegrationTest#cancelledBackgroundDownloadCannotPersistItsResult",
+        "io.weave.client.subscription.SubscriptionRefreshReviewIntegrationTest#staleAutomaticRefreshCannotOverwriteAnEdit",
+        "io.weave.client.subscription.SubscriptionRefreshReviewIntegrationTest#staleAutomaticRefreshCannotRecreateDeletedSubscription",
+        "io.weave.client.subscription.SubscriptionRefreshReviewIntegrationTest#staleReviewOnlyRefreshCannotReplaceNewerMetadata",
+        "io.weave.client.subscription.SubscriptionRefreshReviewIntegrationTest#delayedManualRefreshCannotOverwriteAnEdit",
+        "io.weave.client.subscription.SubscriptionRefreshReviewIntegrationTest#delayedPreviewKeepsTheRevisionFromBeforeTheDownload",
+        "io.weave.client.subscription.SubscriptionRefreshReviewIntegrationTest#discardedDownloadCannotPublishAnotherPreview",
+        "io.weave.client.subscription.SubscriptionRefreshReviewIntegrationTest#oldDownloadCannotReplaceTheNewerReviewToken",
+        "io.weave.client.subscription.SubscriptionRefreshReviewIntegrationTest#refreshWithoutAnyRemovedIdentityNeverLoadsPinStores",
+        "io.weave.client.subscription.SubscriptionRefreshReviewIntegrationTest#successfulRefreshPublishesPayloadAndProviderMetadataTogether",
+        "io.weave.client.subscription.SubscriptionRefreshReviewIntegrationTest#staleQueueSkipsDeletedAndManuallyRefreshedSourcesWithoutHttp",
+        "io.weave.client.subscription.SubscriptionRefreshReviewIntegrationTest#disabledOrMeteredDuringRefreshNeverAppliesPendingData",
+        "io.weave.client.subscription.SubscriptionRefreshReviewIntegrationTest#unchangedProviderResponseUpdatesQuotaWithoutRestartingTheTunnelOrInvalidatingPins",
+        "io.weave.client.subscription.SubscriptionRefreshReviewIntegrationTest#grantCreatedDuringDownloadKeepsItsExitUntilReview",
+        "io.weave.client.subscription.SubscriptionStoreIntegrationTest#exportedNodeQrReadsBackWithTheSameCredentialsAndName",
+        "io.weave.client.subscription.SubscriptionStoreIntegrationTest#malformedNodeOptionsBlockAutomaticCandidatesButNotExplicitFixedRoutes",
+        "io.weave.client.subscription.SubscriptionStoreIntegrationTest#nodeEditsSurviveRefreshAndFallbackIsOneWay",
+        "io.weave.client.subscription.SubscriptionStoreIntegrationTest#brokenOptionsAreIsolatedUntilExplicitRepair",
+        "io.weave.client.subscription.SubscriptionStoreIntegrationTest#incompleteProviderCountersStayUnknownAfterReopening",
+        "io.weave.client.subscription.SubscriptionStoreIntegrationTest#proxyRetryRequiresOneMatchingTunnelExit",
+        "io.weave.client.subscription.SubscriptionStoreIntegrationTest#changingAnAddressAuditsBeforeWritingAndNeverForwardsThePrivateHeader",
+        "io.weave.client.subscription.SubscriptionStoreIntegrationTest#reviewedAddressChangeRetainsIdentityAndEncryptedPreviousVersion",
+        "io.weave.client.subscription.SubscriptionStoreIntegrationTest#automaticGroupExcludesHiddenNodesButFixedReferencesSurvive",
+        "io.weave.client.subscription.SubscriptionStoreIntegrationTest#repositoryImportsTextAndRestoresNodesAfterRecreation",
+        "io.weave.client.subscription.SubscriptionStoreIntegrationTest#postCommitReadFailuresAllowReadOnlyRecoveryOfImportAndRename",
+        "io.weave.client.subscription.SubscriptionStoreIntegrationTest#checkpointIsOptInBoundedOfflineAndNeverFollowsDifferentSource",
+        "io.weave.client.subscription.SubscriptionStoreIntegrationTest#checkpointCaptionIsBoundToThePinAndOptionalForOlderVersions",
+        "io.weave.client.subscription.SubscriptionStoreIntegrationTest#unreadableLegacyPinCannotBeSilentlyEvictedDuringPromotion",
+        "io.weave.client.subscription.SubscriptionStoreIntegrationTest#twoPinnedGenerationsRestoreIndependentlyAndEvictionInvalidatesOnlyTheSelectedPin",
+        "io.weave.client.subscription.SubscriptionStoreIntegrationTest#differentHistoricalCiphertextCannotReplaceTheVersionBeingReviewed",
+        "io.weave.client.subscription.SubscriptionStoreIntegrationTest#ambiguousCheckpointCannotRetargetReferencesOrRevealProviderData",
+        "io.weave.client.subscription.SubscriptionStoreIntegrationTest#aUniqueHistoricalReferenceReturnsToItsSavedEndpointAndReportsRemovedLiveId",
+        "io.weave.client.subscription.SubscriptionStoreIntegrationTest#corruptOptionalCheckpointCannotBreakReopenOrOverwriteLiveContent",
+        "io.weave.client.subscription.SubscriptionStoreIntegrationTest#alertsAreOptInDeduplicatedAndRetryWhenPostingIsUnavailable",
+        "io.weave.client.subscription.SubscriptionStoreIntegrationTest#incompleteCounterReceiptKeepsQuotaAlertWhileExpiryAdvances",
+        "io.weave.client.subscription.SubscriptionStoreIntegrationTest#twoSourcesKeepSeparateThresholdsAcrossReopenAndProviderHeaderGaps",
+        "io.weave.client.subscription.SubscriptionStoreIntegrationTest#unnamedSourcesKeepIdentityAndUseTheProviderWindowAtBothChecks",
+        "io.weave.client.subscription.SubscriptionStoreIntegrationTest#localCadenceDoesNotOverrideGlobalDisableOrSurviveDeletion",
+        "io.weave.client.subscription.SubscriptionStoreIntegrationTest#crossSourceTagsAreEncryptedAtomicAndStableAcrossSameSourceRefresh",
+        "io.weave.client.subscription.SubscriptionStoreIntegrationTest#staleBatchTagUndoCannotOverwriteALaterIdenticalLabel",
+        "io.weave.client.subscription.SubscriptionStoreIntegrationTest#batchManualRenamePreservesIdsSecretsAndRejectsStaleRowsAtomically",
+        "io.weave.client.subscription.SubscriptionStoreIntegrationTest#cancellationBeforeStoreCommitLeavesImportAndRenameUnchanged",
+        "io.weave.client.subscription.SubscriptionStoreIntegrationTest#reviewedUpdateCannotOverwriteANewerSavedPayload",
+        "io.weave.client.subscription.SubscriptionStoreIntegrationTest#constructingASecondStoreCannotDeleteAnUncommittedPayload",
+        "io.weave.client.subscription.SubscriptionStoreIntegrationTest#startupReusesOneAuthenticatedIndexButLaterReadsStillAuthenticate",
+        "io.weave.client.subscription.SubscriptionStoreIntegrationTest#startupCatalogRejectsAReplacedEncryptedIndexInTheSameScope",
+        "io.weave.client.subscription.SubscriptionStoreIntegrationTest#startupCatalogStillRepairsCorruptCurrentIndexAndRetainsPayload",
+        "io.weave.client.subscription.SubscriptionStoreIntegrationTest#sameLengthMiddleIndexCorruptionCannotReuseAuthenticationMemo",
+        "io.weave.client.subscription.SubscriptionStoreIntegrationTest#brokenNodeIndexIsRebuiltFromRetainedEncryptedPayload",
+        "io.weave.client.subscription.SubscriptionStoreIntegrationTest#multiSubscriptionBatchPublishesAllEncryptedRecordsTogether",
+        "io.weave.client.subscription.SubscriptionStoreIntegrationTest#failedSecondBatchEntryRemovesStagedFilesAndPreservesExistingRecord",
+        "io.weave.client.subscription.SubscriptionStoreIntegrationTest#failedAtomicIndexWritePublishesNoPartialBatchAndPreservesOldDiskRecord",
+        "io.weave.client.subscription.SubscriptionStoreIntegrationTest#reviewedPayloadAndQuotaStayAtTheOldRevisionWhenIndexCommitFails",
+        "io.weave.client.subscription.SubscriptionStoreIntegrationTest#failedDeleteKeepsTheOldPayloadReadable",
+        "io.weave.client.subscription.SubscriptionStoreIntegrationTest#constructorRecoversALegacyDeleteInterruptedBeforeIndexCommit",
+        "io.weave.client.subscription.SubscriptionStoreIntegrationTest#missingIndexCannotDiscardALegacyDeleteTombstone",
+        "io.weave.client.subscription.SubscriptionStoreIntegrationTest#committedLegacyDeletionDoesNotReappearDuringRecovery",
+        "io.weave.client.data.CrossProcessSettingsIntegrationTest#staleEditorsMergeAcrossRealProcessesAndReadsUseFreshSnapshots",
+        "io.weave.client.data.CrossProcessSettingsIntegrationTest#concurrentFirstReadCannotReplaceAPublishedCommit",
+        "io.weave.client.data.CrossProcessSettingsIntegrationTest#reusedEditorDoesNotReplayAlreadyCommittedChanges",
+        "io.weave.client.data.CrossProcessSettingsIntegrationTest#concurrentProcessEditsDoNotLoseUnrelatedKeys",
+        "io.weave.client.data.CrossProcessSettingsIntegrationTest#legacyAndroidPreferenceFilesAreReadableWithoutMigration",
+        "io.weave.client.data.CrossProcessSettingsIntegrationTest#existingXmlTypesBackupRecoveryAndLargeCiphertextStayCompatible",
+        "io.weave.client.routing.RemoteRuleSetStoreIntegrationTest#ruleSetNameAtSupplementaryBoundarySurvivesEncryptedIndexRoundTrip",
+        "io.weave.client.routing.RemoteRuleSetStoreIntegrationTest#corruptIndexFailsReadsAndCannotBeReplacedByAnEmptyStore",
+        "io.weave.client.routing.RemoteRuleSetStoreIntegrationTest#enabledPayloadDamageMustFailConfigurationInsteadOfDroppingRules",
+        "io.weave.client.routing.RemoteRuleSetStoreIntegrationTest#missingIndexBesideExistingPayloadsIsNotAnEmptyStore",
+        "io.weave.client.routing.RemoteRuleSetStoreIntegrationTest#indexCommitFailureKeepsThePreviousPayloadAndHashCoherent",
+        "io.weave.client.routing.RemoteRuleSetStoreIntegrationTest#refreshCannotRecreateASetDeletedDuringDownload",
+        "io.weave.client.routing.RemoteRuleSetStoreIntegrationTest#refreshCannotUndoAnEnableToggleDuringDownload",
+        "io.weave.client.routing.RemoteRuleSetStoreIntegrationTest#restoringTooManySetsCannotBypassTheInteractiveLimit",
+        "io.weave.client.routing.RemoteRuleSetStoreIntegrationTest#filesystemIndexFailureKeepsOldPayloadReadableAfterReopening",
+        "io.weave.client.routing.RemoteRuleSetStoreIntegrationTest#refreshPreservesFirstMatchPrecedence",
+        "io.weave.client.routing.RemoteRuleSetStoreIntegrationTest#downloadRechecksLimitsAgainstConcurrentInsertions",
+        "io.weave.client.routing.RemoteRuleSetStoreIntegrationTest#toggleBackStillInvalidatesAnOlderRefresh",
+        "io.weave.client.routing.RemoteRuleSetStoreIntegrationTest#concurrentStoreInstancesPreserveEveryInsertion",
+        "io.weave.client.routing.RemoteRuleSetStoreIntegrationTest#concurrentProcessesPreserveEveryInsertionAndPayload",
+        "io.weave.client.routing.RemoteRuleSetStoreIntegrationTest#disabledDamagedSetCanBeDeletedButCannotBeReenabled",
+        "io.weave.client.routing.RemoteRuleSetStoreIntegrationTest#authenticatedButIncorrectHashesAndCountsFailPayloadValidation",
+        "io.weave.client.routing.RemoteRuleSetStoreIntegrationTest#legacyPayloadMigratesOnlyAfterASuccessfulUpdate",
+        "io.weave.client.routing.RemoteRuleSetStoreIntegrationTest#signedUpdateChecksRealEncryptedStorePrecedenceWatermarkAndRollback",
+        "io.weave.client.subscription.SubscriptionTransferIntegrationTest#persistentEncryptionFailureCannotLeaveAnUpdatedFirstItem",
+        "io.weave.client.subscription.SubscriptionTransferIntegrationTest#failedBatchDoesNotRewriteOldMetadataOrImportCountsDuringRollback",
+        "io.weave.client.subscription.SubscriptionTransferIntegrationTest#batchCannotOverwriteAnEditMadeWhileResolvingAProvider",
+        "io.weave.client.subscription.SubscriptionTransferIntegrationTest#batchCannotRecreateAnItemDeletedWhileResolvingAProvider",
+        "io.weave.client.subscription.SubscriptionTransferIntegrationTest#successfulMixedBatchPreservesIdentityNodesAndSameSourceQuota",
+        "io.weave.client.subscription.SubscriptionTransferIntegrationTest#changedSourceClearsQuotaBelongingToThePreviousProvider",
+        "io.weave.client.subscription.SubscriptionTransferIntegrationTest#legacyPacketWithoutIdsMatchesAnUnambiguousNameAndSource",
+        "io.weave.client.subscription.SubscriptionTransferIntegrationTest#malformedAndCaseVariantDuplicateIdsAreRejectedWithoutWrites",
+        "io.weave.client.subscription.SubscriptionTransferIntegrationTest#ambiguousNameMatchingAndDuplicateResolvedTargetsFailBeforeSaving",
+        "io.weave.client.subscription.SubscriptionTransferIntegrationTest#indexWriteFailurePublishesNoUpdatesAndLeavesNoStagedPayloads",
+        "io.weave.client.subscription.SubscriptionTransferIntegrationTest#cancellationDuringStagingPublishesNothingAndRemovesCandidates",
+        "io.weave.client.subscription.SubscriptionTransferIntegrationTest#unreadableExistingSourceCannotBeTreatedAsANewSubscription",
+        "io.weave.client.subscription.SubscriptionTransferIntegrationTest#aMissingIndexCannotTriggerConstructorCleanupOfExistingPayloads",
+        "io.weave.client.subscription.SubscriptionTransferIntegrationTest#atomicFileRenameFailureIsReportedInsteadOfPublishingSuccess",
+        "io.weave.client.subscription.SubscriptionTransferIntegrationTest#selectedFilePreviewCanBeDiscardedAndConfirmedImportAddsOnlyNewNodes",
+        "io.weave.client.subscription.SubscriptionTransferIntegrationTest#selectedFileOpenedBeforeRestoreCannotPublishIntoRestoredProfile",
+        "io.weave.client.subscription.SubscriptionTransferIntegrationTest#selectedFileCannotFetchProvidersDuringPreviewOrOverwriteConcurrentAdds",
+        "io.weave.client.transfer.BackupRestoreIntegrationTest#subscriptionSettingsRoundTripWithoutRetryConsentOrExtraDefaultFields",
+        "io.weave.client.transfer.BackupRestoreIntegrationTest#invalidSubscriptionSettingsNeverReachTheRestoreTransaction",
+        "io.weave.client.transfer.BackupRestoreIntegrationTest#manualOrderSurvivesBackupWithoutChangingVersionOrLegacyFields",
+        "io.weave.client.transfer.BackupRestoreIntegrationTest#undoRestoresRoutesGroupsFavoritesAndRefusesStaleProfile",
+        "io.weave.client.transfer.BackupRestoreIntegrationTest#unnamedSourcesKeepTheirIdentityAndWebDavDigestAcrossRestore",
+        "io.weave.client.transfer.BackupRestoreIntegrationTest#laterRuleSetFailurePreservesEveryOriginalByte",
+        "io.weave.client.transfer.BackupRestoreIntegrationTest#malformedRouteFailsWithoutApplyingEarlierCategories",
+        "io.weave.client.transfer.BackupRestoreIntegrationTest#unsupportedVersionDoesNotChangeExistingData",
+        "io.weave.client.transfer.BackupRestoreIntegrationTest#invalidSettingsDoNotSilentlyBecomeDefaults",
+        "io.weave.client.transfer.BackupRestoreIntegrationTest#missingCategoryDoesNotCreateAnApparentlyCompleteRestore",
+        "io.weave.client.transfer.BackupRestoreIntegrationTest#absentReferencedNodeRollsBackAllData",
+        "io.weave.client.transfer.BackupRestoreIntegrationTest#successfulRestorePublishesAllCategoriesAndClearsExplicitEmptySettings",
+        "io.weave.client.transfer.BackupRestoreIntegrationTest#customServicesAndScopedHostsTravelWithoutWideningOldRules",
+        "io.weave.client.transfer.BackupRestoreIntegrationTest#serviceExitsAndOverrideTravelWithABackupAndAreReplacedByIt",
+        "io.weave.client.transfer.BackupRestoreIntegrationTest#matchingNameAndSourceCannotRemapBackupSubscriptionIdentity",
+        "io.weave.client.transfer.BackupRestoreIntegrationTest#changesAfterPreviewInvalidateEntireRestore",
+        "io.weave.client.transfer.BackupRestoreIntegrationTest#versionTwoEncryptedRoundTripIncludesOfflinePolicyPacks",
+        "io.weave.client.transfer.BackupRestoreIntegrationTest#corruptGroupCannotBeExportedAsAnEmptySuccessfulBackup",
+        "io.weave.client.transfer.BackupRestoreIntegrationTest#malformedJsonErrorDoesNotExposePrivateSubscriptionText",
+        "io.weave.client.transfer.BackupRestoreIntegrationTest#rulesOnlyProfileCanBeBackedUpWithoutSelectingASubscription",
+        "io.weave.client.transfer.BackupRestoreIntegrationTest#incompleteSubscriptionIndexCannotBeExportedAsACompleteBackup",
+        "io.weave.client.transfer.BackupRestoreIntegrationTest#damagedPrivateDnsSettingCannotBecomeAnEmptySuccessfulExport",
+        "io.weave.client.transfer.BackupRestoreIntegrationTest#malformedSavedRouteCannotDisappearFromSuccessfulExport",
+        "io.weave.client.transfer.BackupRestoreIntegrationTest#deferredEditCannotOverwriteRestoreAndNextEditReachesRuntime",
+        "io.weave.client.transfer.BackupRestoreIntegrationTest#committedGroupEditInvalidatesOlderRestorePreviewAndAnotherDraftOfSameGroup",
+        "io.weave.client.transfer.BackupRestoreIntegrationTest#preRestoreSubscriptionPruneCannotDeleteRestoredDataButNewPruneCan",
+        "io.weave.client.transfer.BackupRestoreIntegrationTest#anUnchangedGroupAndMissingNewIdDoNotReauthorizeAnOldDraftOrRouteWrite",
+        "io.weave.client.transfer.BackupRestoreIntegrationTest#confirmedDefaultChoiceReturnsTheStoredTargetWithItsCurrentGroupLabel",
+        "io.weave.client.data.ProfileRecoveryIntegrationTest#realProcessDeathRestoresOriginalBeforeAnyStoreCanRead",
+        "io.weave.client.data.ProfileRecoveryIntegrationTest#readersInAnotherProcessCannotSeePartiallyAppliedProfile",
+        "io.weave.client.data.ProfileRecoveryIntegrationTest#damagedRecoveryCopyBlocksReadsAndPreservesEvidenceUntilRepaired",
+        "io.weave.client.data.ProfileRecoveryIntegrationTest#failedRecoveryCanBeRetriedWithoutLosingOriginalFiles",
+        "io.weave.client.data.ProfileRecoveryIntegrationTest#reentrantAccessAndFailedTransactionDoNotDeadlockOrPublish",
+        "io.weave.client.data.ProfileRecoveryIntegrationTest#changedProfileRejectsPreparedRestoreBeforeWritingAnything",
+        "io.weave.client.data.ProfileRecoveryIntegrationTest#cancellationDuringPublicationRollsBackBeforeUnlocking",
+        "io.weave.client.data.ProfileRecoveryIntegrationTest#groupJournalCopiesOnlyGroupsAndRoutesAndRollsBothBack",
+        "io.weave.client.data.ProfileRecoveryIntegrationTest#processDeathInScopedGroupWriteDoesNotTouchOtherProfileCategories",
+        "io.weave.client.ui.StartupRecoveryIntegrationTest#failedRecoverySurvivesRecreationAndNeverStartsConnection",
+        "io.weave.client.ui.StartupRecoveryIntegrationTest#retryOpensTheRetainedProfileAfterStorageIsRepaired",
+        "io.weave.client.ui.StartupRecoveryIntegrationTest#queuedImportSurvivesRecreationUntilRecoverySucceeds",
+        "io.weave.client.subscription.SubscriptionFocusedReadIntegrationTest#sortedListUsesConstantIndexAcquisitionsAndSeesAnotherWritersCommit",
+        "io.weave.client.subscription.SubscriptionFocusedReadIntegrationTest#scheduledScanDecryptsOnlyDueSourcesWithoutReadingAnyNodeIndexes",
+        "io.weave.client.subscription.SubscriptionFocusedReadIntegrationTest#focusedReadDoesNotDecryptUnrelatedCorruptNodeEnvelope",
+        "io.weave.client.subscription.SubscriptionFocusedReadIntegrationTest#metadataAndExportSkipNodeDecryptionAndSnapshotIndexLookupsStayConstant",
+        "io.weave.client.subscription.SubscriptionFocusedReadIntegrationTest#focusedReadSkipsMalformedUnrelatedTypeButNotCorruptionOnSelectedRow",
+        "io.weave.client.subscription.SubscriptionFocusedReadIntegrationTest#targetedReadHonorsBothIdMembershipAndRequiredMetadata",
+        "io.weave.client.subscription.QrImageReaderIntegrationTest#largePhotoAndOwnedBitmapDecodeTheSameUnicodePayload",
+        "io.weave.client.subscription.QrImageReaderIntegrationTest#capturedProviderImageIsOpenedOnceAndUnknownOversizeIsRejected",
+        "io.weave.client.subscription.QrLumaIntegrationTest#imageStripsMatchKotlinAndRespectOutputBoundaries",
+        "io.weave.client.subscription.QrLumaIntegrationTest#importsLargePngAndComparesLuminancePathsOnArt",
+        "io.weave.client.transfer.DavIncomingStageAndroidTest#realAtomicFilesKeepOldAndNewVersionsAcrossFailedAndConfirmedPublication"
+      ],
+      "count": 180,
+      "args": {
+        "weaveIsolatedEmulator": "1",
+        "weaveHostedSlowTiming": "1"
+      },
+      "component": "io.weave.client.next.test/androidx.test.runner.AndroidJUnitRunner",
+      "raw": "instrumentation.txt"
+    },
+    "routing": {
+      "selector": [
+        "io.weave.client.ui.PrimaryFlowRegressionTest",
+        "io.weave.client.ui.MainActivityRoutingJourneyTest#addingAnApplicationWaitsForAnExplicitRoutingPolicy",
+        "io.weave.client.ui.MainActivityRoutingJourneyTest#notificationEntryAndDialPersistTheUserChoicesAcrossActivityRecreation",
+        "io.weave.client.ui.WeaveAdaptiveControlsTest",
+        "io.weave.client.ui.HomeHeroGeometryTest#heroActionsKeepTheirCallbacksAndEnabledState",
+        "io.weave.client.ui.HomeHeroGeometryTest#brokenAndOfflineLinesOfferDifferentActionsAndRecover",
+        "io.weave.client.ui.ToolRestorationTest",
+        "io.weave.client.ui.HomeHeroGeometryTest#narrowHomeFeedbackLeavesBothControlsTouchableAtLargeFont",
+        "io.weave.client.ui.ProductFlowVisualTest#bodySwipeStepsAndDockFollowsTheFingerWithoutCommittingCancelledDrags",
+        "io.weave.client.ui.ProductFlowVisualTest#reversingFastVerticalFlingsDoesNotNavigateOrLoseTheHomeActions",
+        "io.weave.client.ui.ProductExperienceUiTest#compactSettingsFitAndTabDragsCanBeCancelled",
+        "io.weave.client.ui.SessionTrafficRingTest#totalFollowsTheTunnelAndTheBreakdownTracksBothDirections",
+        "io.weave.client.ui.ExternalImportOwnershipUiTest#pastedSubscriptionNameNeverCommitsHalfAnEmoji",
+        "io.weave.client.ui.WeaveEntranceDeviceTest",
+        "io.weave.client.ui.NetworkSettingsSaveIntegrationTest",
+        "io.weave.client.ui.FirstImportIntegrationTest",
+        "io.weave.client.ui.SubscriptionPickerUnavailableTest",
+        "io.weave.client.ui.StyledShareIntegrationTest",
+        "io.weave.client.ui.LargeNodePickerIntegrationTest",
+        "io.weave.client.ui.PackagedAppLocaleIntegrationTest",
+        "io.weave.client.ui.QuickMigrationIntegrationTest",
+        "io.weave.client.ui.SubscriptionAutoUpdateLayoutTest",
+        "io.weave.client.ui.LocalizedSettingsLayoutTest",
+        "io.weave.client.ui.VpnShortcutConfirmationIntegrationTest",
+        "io.weave.client.core.engine.MihomoProviderIntegrationTest#chainedProfileTransfersBytesThroughThreeIndependentRelays",
+        "io.weave.client.core.engine.WeaveNetworkingIntegrationTest",
+        "io.weave.client.core.engine.RoutingExtrasConfigTest",
+        "io.weave.client.core.engine.ShareGrantNativeIntegrationTest",
+        "io.weave.client.core.engine.DnsPathNativeIntegrationTest",
+        "io.weave.client.core.engine.MihomoStartupConfigurationTest",
+        "io.weave.client.core.vpn.TrustedLanIntegrationTest#trustedConfigBindsOnlySelectedAddressesAndKeepsSystemHttpOnLoopback",
+        "io.weave.client.core.vpn.HotspotScopedGrantsTest#onlyEndpointSpecificGuestsMayUseThePersonalHotspot",
+        "io.weave.client.ui.HotspotDeviceManagementUiTest#offlineDevicePageCanRevokeAnEarlierGatewayWithoutExposingCredentials",
+        "io.weave.client.core.share.ShareGuideServerTest#thePageFollowsItsAccountAndTheReceiversLanguage",
+        "io.weave.client.core.share.ShareGuideServerTest#aHotspotShareServesOnlyItsOwnGrantsAndStopsWithSharing",
+        "io.weave.client.core.share.ShareGuideServerTest#acceptedPartialRequestsAreRetiredWhenSharingChangesOrStops",
+        "io.weave.client.core.share.ShareGuideServerTest#silentClientsCannotBlockThePageForLong"
+      ],
+      "explicit_methods": [
+        "io.weave.client.ui.PrimaryFlowRegressionTest#movingTheOpenDialCommitsTheReleasePosition",
+        "io.weave.client.ui.PrimaryFlowRegressionTest#choosingAModeReleasesThePopupImmediatelyForTheNextTap",
+        "io.weave.client.ui.PrimaryFlowRegressionTest#aCancelledSwipeDoesNotChangeTheModeOrDismissTheDial",
+        "io.weave.client.ui.PrimaryFlowRegressionTest#swipingTheModeChipWinsOverTheContainingPageGesture",
+        "io.weave.client.ui.PrimaryFlowRegressionTest#editingAFixedExitStartsAtItsSubscriptionAndSwitchesInPlace",
+        "io.weave.client.ui.MainActivityRoutingJourneyTest#addingAnApplicationWaitsForAnExplicitRoutingPolicy",
+        "io.weave.client.ui.MainActivityRoutingJourneyTest#notificationEntryAndDialPersistTheUserChoicesAcrossActivityRecreation",
+        "io.weave.client.ui.WeaveAdaptiveControlsTest#readingsNeverEllipsizeTheirDigitsOrUnits",
+        "io.weave.client.ui.WeaveAdaptiveControlsTest#wheelHasTapEquivalentAndMirrorsSwipesInRtl",
+        "io.weave.client.ui.HomeHeroGeometryTest#heroActionsKeepTheirCallbacksAndEnabledState",
+        "io.weave.client.ui.HomeHeroGeometryTest#brokenAndOfflineLinesOfferDifferentActionsAndRecover",
+        "io.weave.client.ui.ToolRestorationTest#lockDisposesThePageButRestoresSaveableStateOnlyAfterAuthentication",
+        "io.weave.client.ui.ToolRestorationTest#activityRecreationRetainsAnOpenToolAndItsPrivateDraftUntilDismissal",
+        "io.weave.client.ui.ToolRestorationTest#resolverDomainDoesNotEnterSavedStateThroughTheTextField",
+        "io.weave.client.ui.ToolRestorationTest#diagnosticsRetainOnlyTheCurrentConnectionResultWithoutRepeatingChecks",
+        "io.weave.client.ui.ToolRestorationTest#changingTunnelsCancelsTheCheckAndSavedStateCannotRestoreItsReplacement",
+        "io.weave.client.ui.ToolRestorationTest#routeLensRetainsTheQueryAcrossSavedStateRecreation",
+        "io.weave.client.ui.ToolRestorationTest#savedInstanceStateAloneCannotRecoverPasswordsOrLaunchRequests",
+        "io.weave.client.ui.HomeHeroGeometryTest#narrowHomeFeedbackLeavesBothControlsTouchableAtLargeFont",
+        "io.weave.client.ui.ProductFlowVisualTest#bodySwipeStepsAndDockFollowsTheFingerWithoutCommittingCancelledDrags",
+        "io.weave.client.ui.ProductFlowVisualTest#reversingFastVerticalFlingsDoesNotNavigateOrLoseTheHomeActions",
+        "io.weave.client.ui.ProductExperienceUiTest#compactSettingsFitAndTabDragsCanBeCancelled",
+        "io.weave.client.ui.SessionTrafficRingTest#totalFollowsTheTunnelAndTheBreakdownTracksBothDirections",
+        "io.weave.client.ui.ExternalImportOwnershipUiTest#pastedSubscriptionNameNeverCommitsHalfAnEmoji",
+        "io.weave.client.ui.WeaveEntranceDeviceTest#precomposedNeighborAnimatesOnlyOnFirstSelectionAndKeepsMovingWhenDeselected",
+        "io.weave.client.ui.NetworkSettingsSaveIntegrationTest#settingsStayResponsiveDuringDiskContentionAndSaveInTapOrder",
+        "io.weave.client.ui.FirstImportIntegrationTest#firstImportUpdatesTheDashboardWithoutRelaunching",
+        "io.weave.client.ui.SubscriptionPickerUnavailableTest#mountedDraftPreservesMultilineInputButNeverReplaysErrorAfterEdit",
+        "io.weave.client.ui.SubscriptionPickerUnavailableTest#qrImagesUseTheImageOnlySystemPicker",
+        "io.weave.client.ui.SubscriptionPickerUnavailableTest#unavailableDocumentProviderShowsMessageAndAllowsACanceledRetry",
+        "io.weave.client.ui.StyledShareIntegrationTest#styledTextSharedFromAnotherAppOpensTheSourceConfirmation",
+        "io.weave.client.ui.LargeNodePickerIntegrationTest#narrowPrefixSurvivesAHealthReorderWithoutFlashingAnEmptyList",
+        "io.weave.client.ui.LargeNodePickerIntegrationTest#reRankingKeepsRowsVisibleAndSwitchingProvidersInvalidatesThem",
+        "io.weave.client.ui.PackagedAppLocaleIntegrationTest#apkCatalogsPassAdmissionAndRenderRegionalCopy",
+        "io.weave.client.ui.QuickMigrationIntegrationTest#explicitPasteSavesValidatedNodesAndKeepsTheLibraryOnInvalidInput",
+        "io.weave.client.ui.SubscriptionAutoUpdateLayoutTest#longestIntervalFitsAndCanBeSavedAtLargeText",
+        "io.weave.client.ui.LocalizedSettingsLayoutTest#longTranslatedValuesWrapBelowTheLabelWithoutEllipsis",
+        "io.weave.client.ui.LocalizedSettingsLayoutTest#narrowDockAvoidsBrokenWordsAndKeepsLocalizedNavigationActions",
+        "io.weave.client.ui.VpnShortcutConfirmationIntegrationTest#exportedShortcutsAskBeforeChangingTheVpn",
+        "io.weave.client.core.engine.MihomoProviderIntegrationTest#chainedProfileTransfersBytesThroughThreeIndependentRelays",
+        "io.weave.client.core.engine.WeaveNetworkingIntegrationTest#nativeValidationAcceptsMixedEncryptedResolversAndRealIpMode",
+        "io.weave.client.core.engine.WeaveNetworkingIntegrationTest#shareQrArtworkDecodesAtDefaultAndSmallRequestedSizes",
+        "io.weave.client.core.engine.WeaveNetworkingIntegrationTest#chainSerializationKeepsBackwardCompatibilityAndOrderedHops",
+        "io.weave.client.core.engine.WeaveNetworkingIntegrationTest#shareTopologyCountsOnlyUniqueAuthenticatedPrivateSessionsOnSharePort",
+        "io.weave.client.core.engine.WeaveNetworkingIntegrationTest#truncatedShareSnapshotCannotClaimCompleteCounters",
+        "io.weave.client.core.engine.WeaveNetworkingIntegrationTest#shareDisconnectRequiresUnambiguousInventory",
+        "io.weave.client.core.engine.WeaveNetworkingIntegrationTest#missingShareInventoryIsNotAnEmptyInventory",
+        "io.weave.client.core.engine.WeaveNetworkingIntegrationTest#shareTopologySeparatesConcurrentGrantsFromOneAddress",
+        "io.weave.client.core.engine.RoutingExtrasConfigTest#serviceExitsFollowLocalRulesAndAMissingExitBlocks",
+        "io.weave.client.core.engine.RoutingExtrasConfigTest#customServiceAndScopedHostUseValidatedExits",
+        "io.weave.client.core.engine.RoutingExtrasConfigTest#theHotspotUsesItsOwnExitAndAMissingOneBlocks",
+        "io.weave.client.core.engine.RoutingExtrasConfigTest#anOverrideSurvivesASubscriptionUpdateAndAnswersBeforeOtherRules",
+        "io.weave.client.core.engine.RoutingExtrasConfigTest#anOverrideThatNoLongerFitsStopsInsteadOfBeingDropped",
+        "io.weave.client.core.engine.RoutingExtrasConfigTest#duplicatesLeaveOnlyTheSharedSelection",
+        "io.weave.client.core.engine.ShareGrantNativeIntegrationTest#nativeAccountsEnforceDifferentExitsLimitsExpiryAndRevocation",
+        "io.weave.client.core.engine.DnsPathNativeIntegrationTest#traceIdentifiesTheActualUpstreamAndQueryType",
+        "io.weave.client.core.engine.MihomoStartupConfigurationTest#hysteria2AndSavedSettingsProduceValidNativeProfiles",
+        "io.weave.client.core.engine.MihomoStartupConfigurationTest#nodesTheCoreRefusesDoNotPreventTheConnection",
+        "io.weave.client.core.vpn.TrustedLanIntegrationTest#trustedConfigBindsOnlySelectedAddressesAndKeepsSystemHttpOnLoopback",
+        "io.weave.client.core.vpn.HotspotScopedGrantsTest#onlyEndpointSpecificGuestsMayUseThePersonalHotspot",
+        "io.weave.client.ui.HotspotDeviceManagementUiTest#offlineDevicePageCanRevokeAnEarlierGatewayWithoutExposingCredentials",
+        "io.weave.client.core.share.ShareGuideServerTest#thePageFollowsItsAccountAndTheReceiversLanguage",
+        "io.weave.client.core.share.ShareGuideServerTest#aHotspotShareServesOnlyItsOwnGrantsAndStopsWithSharing",
+        "io.weave.client.core.share.ShareGuideServerTest#acceptedPartialRequestsAreRetiredWhenSharingChangesOrStops",
+        "io.weave.client.core.share.ShareGuideServerTest#silentClientsCannotBlockThePageForLong"
+      ],
+      "count": 65,
+      "args": {
+        "isolatedRoutingTest": "true",
+        "weaveHostedSlowTiming": "1"
+      },
+      "component": "io.weave.client.next.test/androidx.test.runner.AndroidJUnitRunner",
+      "raw": "routing-instrumentation.txt"
+    },
+    "import": {
+      "selector": [
+        "io.weave.client.subscription.ExternalImportDispatchTest"
+      ],
+      "explicit_methods": [
+        "io.weave.client.subscription.ExternalImportDispatchTest#supportedWrapperSchemesReachTheImportActivity",
+        "io.weave.client.subscription.ExternalImportDispatchTest#processTextAcceptsOnlyPlainSelections",
+        "io.weave.client.subscription.ExternalImportDispatchTest#yamlAttachmentAliasesReachTheShareReceiver"
+      ],
+      "count": 3,
+      "args": {},
+      "component": "io.weave.client.next.test/androidx.test.runner.AndroidJUnitRunner",
+      "raw": "import-dispatch-instrumentation.txt"
+    },
+    "quality": {
+      "selector": [
+        "io.weave.client.ui.LanConfirmationOverflowUiTest#overlongConfirmationDisablesImportAndCorrectionSubmitsExactlySixDigits",
+        "io.weave.client.ui.DiagnosticsHomeUiTest#stretchesStayOnTheCircleCentersWhenLabelsWrap",
+        "io.weave.client.ui.DiagnosticsHomeUiTest#toolsThatNeedAConnectionOfferIt",
+        "io.weave.client.ui.LiveConnectionUiTest#summaryNeverLeavesTheCountOnItsOwnAtLargeFont",
+        "io.weave.client.ui.LiveConnectionUiTest#latencyAndTrafficStayLeftToRightInNarrowRtlRows",
+        "io.weave.client.ui.AutomationDiagnosticsIntegrationTest#structuredLogTimeAndLegacyPayloadShareTheSameExportFilter",
+        "io.weave.client.ui.AutomationDiagnosticsIntegrationTest#trustedSwitchShowsTheSelectedAccessPointOnlyWhenEnabled",
+        "io.weave.client.ui.AutomationDiagnosticsIntegrationTest#wifiNotificationOffersConnectOnlyForAppOwnedPauses",
+        "io.weave.client.ui.AutomationDiagnosticsIntegrationTest#trafficFiltersKeepTheNodeAxisLast",
+        "io.weave.client.ui.AutomationDiagnosticsIntegrationTest#widgetFitsAtLargeFontInAllLanguages",
+        "io.weave.client.ui.AutomationDiagnosticsIntegrationTest#countdownKeepsCancelAndDisconnectWhileRespectingSystemOwnership",
+        "io.weave.client.ui.AutomationDiagnosticsIntegrationTest#wifiPauseHasIndependentEncryptedCrossProcessStorage",
+        "io.weave.client.ui.AutomationDiagnosticsIntegrationTest#controlHasSeparateExactGrantAndRejectsUnpairedCalls",
+        "io.weave.client.ui.AutomationDiagnosticsIntegrationTest#enablingAndRemovingNodeHistoryPreservesLegacyRouteTotals",
+        "io.weave.client.ui.AutomationDiagnosticsIntegrationTest#liveTableUsesLargerBoundWithExplicitOverflow",
+        "io.weave.client.ui.AutomationDiagnosticsIntegrationTest#defaultLiveAndAppReadsShareOnlyExactSocketOwners",
+        "io.weave.client.ui.AutomationDiagnosticsIntegrationTest#existingFakeSocketsRequireVpnAndExactEndpointsOnBothReads",
+        "io.weave.client.ui.AutomationDiagnosticsIntegrationTest#groupReadsCountAndShareAndOnlyShowsMissingCoverage",
+        "io.weave.client.ui.AutomationDiagnosticsIntegrationTest#applyingTimerReturnsToHomeOnlyAfterSuccess",
+        "io.weave.client.ui.AutomationDiagnosticsIntegrationTest#timerAndPauseCrossIpcWithoutNetworkIdentifiers",
+        "io.weave.client.ui.AutomationDiagnosticsIntegrationTest#widgetShowsSpeedAndExitForBothWidths",
+        "io.weave.client.ui.AutomationDiagnosticsIntegrationTest#logPreviewNeverIncludesRawContent",
+        "io.weave.client.ui.GuardResumeStatusUiTest#timelineShowsRecoveryAndKeepsUnknownLegacyDuration",
+        "io.weave.client.ui.NetworkRuleEditorTest#temporaryDomainUsesSelectedExpiryAndShowsRemainingTime",
+        "io.weave.client.ui.RoutingExtrasUiTest#customServiceCanBeAddedAndFoundWithoutDownloading",
+        "io.weave.client.ui.PowerToolsUiTest#connectionUsesAndroidPublicSuffixList",
+        "io.weave.client.ui.PowerToolsUiTest#ruleExchangeWaitsForExitAndShowsConflicts",
+        "io.weave.client.ui.RoutingExtrasUiTest#aServiceGetsItsExitAndShowsWhatOverridesIt",
+        "io.weave.client.ui.RoutingExtrasUiTest#aDomainIsLookedUpAndListsAreUpdatedAndRolledBack",
+        "io.weave.client.ui.RoutingExtrasUiTest#duplicatesAreListedBeforeTheyAreMerged",
+        "io.weave.client.ui.RoutingExtrasUiTest#anOverrideIsCheckedBeforeItCanBeSaved",
+        "io.weave.client.ui.RoutingExtrasUiTest#aBrokenOverrideCanStillBeTurnedOffOrRemoved",
+        "io.weave.client.ui.RoutingExtrasUiTest#anOpenVpnFileAsksForItsAccount",
+        "io.weave.client.ui.PowerToolsUiTest#packagePlanRequiresExplicitDestinationAndExcludesUnknownApps",
+        "io.weave.client.ui.PowerToolsUiTest#groupSpansSubscriptionsOnlyAfterReview",
+        "io.weave.client.ui.PowerToolsUiTest#failedSubscriptionRetriesWithoutReplayingSuccess",
+        "io.weave.client.ui.PowerToolsUiTest#invalidBatchCannotCommitAndValidRulesRequireApply",
+        "io.weave.client.ui.PowerToolsUiTest#ruleWorkshopPreservesIndependentDraftsAcrossTabs",
+        "io.weave.client.ui.LibraryToolsUiTest#confirmMatchingOnly",
+        "io.weave.client.ui.LibraryToolsUiTest#compareCapsSelectionAndAllowsReplacement",
+        "io.weave.client.ui.LibraryToolsUiTest#groupDrillDownAndReturn",
+        "io.weave.client.ui.LibraryToolsUiTest#filterAndFoldLogWithoutRestarting",
+        "io.weave.client.ui.LibraryToolsUiTest#peakDayCrossesMonthAndKeepsPinnedDate",
+        "io.weave.client.ui.LibraryToolsUiTest#trafficCalendarShowsAllMeasuredRoutesForSelectedDay",
+        "io.weave.client.ui.TrafficCalendarLocaleUiTest#trafficWeekLayoutFollowsAppResourcesNotSystemLanguage",
+        "io.weave.client.ui.ManualNodeSaveUiTest#pendingSaveDisablesManualOptionsAndFailureRestoresThem",
+        "io.weave.client.ui.ManualNodeSaveUiTest#pendingShadowsocksSaveDisablesCipherAndFailureRestoresIt",
+        "io.weave.client.core.vpn.AlwaysOnPolicyDeviceTest#quickSettingsAndWidgetChooseSettingsForASystemManagedSession",
+        "io.weave.client.ui.DiagnosticSummaryUiTest#browserProbeWithNoCandidatesDisplaysUnknownAndRetainsScope",
+        "io.weave.client.ui.DiagnosticSummaryUiTest#browserCheckIsDisabledWithoutAnEligibleTunnel",
+        "io.weave.client.ui.DiagnosticSummaryUiTest#browserProbeRetiresCanceledCallbacksAndAllowsRetryAfterSameRevisionPathLoss",
+        "io.weave.client.ui.DiagnosticSummaryUiTest#deniedClipboardLeavesDiagnosticPreviewOpenForRetry",
+        "io.weave.client.core.vpn.AlwaysOnPolicyDeviceTest#stateDistinguishesAlwaysOnFromLockdownAndUnknown",
+        "io.weave.client.core.vpn.AlwaysOnPolicyDeviceTest#notificationOnlyOffersDisconnectForUserControlledConnections",
+        "io.weave.client.ui.LocalEvidenceJourneyTest#androidLinkMarksObservedPortalAndKeepsUnavailablePrivateDnsUnknown",
+        "io.weave.client.core.diagnostics.AndroidLinkObservationTest#portalObservationAndMissingPropertiesAreKeptSeparate",
+        "io.weave.client.core.diagnostics.AndroidLinkObservationTest#missingAndUnsupportedPrivateDnsAreNotReportedAsOff",
+        "io.weave.client.ui.SettingsScreenUiTest#searchNarrowsEveryGroupAndSwatchesApplyAPalette",
+        "io.weave.client.ui.RoutesScreenUiTest#insertionAndReorderKeepTheScrollPositionAndOpenTheRightApp",
+        "io.weave.client.ui.RoutesScreenUiTest#supersededLargeRouteSearchDropsOldLazyKeysAndKeepsTheSearchFieldUsable",
+        "io.weave.client.ui.SubscriptionsScreenUiTest#largeLibraryRetainsItsUnfilteredAnchorAndRemovesSupersededChoices",
+        "io.weave.client.ui.DeviceFeedbackUiTest#connectionActionsAreContextualAndNotSettingsNavigation",
+        "io.weave.client.ui.LinkHistoryUiTest#disabledToPopulatedToClearedToDisabledViaRealControls",
+        "io.weave.client.ui.LinkHistoryUiTest#prunedPageDoesNotReturnWhenHistoryGrowsAgain",
+        "io.weave.client.core.diagnostics.LinkHistoryStorageTest#corruptHistoryIsNotConsentAndCanBeErasedBeforeRestart",
+        "io.weave.client.ui.ProductGuideUiTest#guestPairingOpensTheLimitedGrantDraftBeforeCreatingCredentials",
+        "io.weave.client.ui.DiagnosticSummaryUiTest#failedResolverQueryDoesNotMisreportTheTunnelAsDisconnected",
+        "io.weave.client.ui.DiagnosticSummaryUiTest#unavailableDnsDoesNotShowAnAnswerFromAnEarlierRun",
+        "io.weave.client.ui.ProductGuideUiTest#guideOpensTheSelectedTask",
+        "io.weave.client.ui.ProductGuideUiTest#disabledShareStatesItAndShowsNoPairingSecrets",
+        "io.weave.client.ui.DiagnosticSummaryUiTest#nativeDnsPageShowsObservedAnswerAndKeepsResolverAddressPrivate",
+        "io.weave.client.ui.DiagnosticSummaryUiTest#overviewArcAndLabelSelectOneCardAndOpenTheOriginalDetail",
+        "io.weave.client.ui.DiagnosticSummaryUiTest#firstDnsCheckLabelsAndRunsOnlyThatSection",
+        "io.weave.client.ui.MainActivityRoutingJourneyTest#addingFromEmptyBlockCategoryWritesTheChosenAppWithoutAnExitPicker",
+        "io.weave.client.ui.ShareGrantPickerUiTest#onlyTheLatestLargeShareGrantQueryHasSelectableNodes",
+        "io.weave.client.ui.update.NextReleaseFeedTest#matchesOnlyTheUploadedNextArm64Apk",
+        "io.weave.client.ui.update.NextReleaseFeedTest#skipsIncompleteUnrelatedAssets",
+        "io.weave.client.ui.update.NextReleaseFeedTest#ignoresObsoleteReleasesAndKeepsSameVersionBuilds",
+        "io.weave.client.ui.update.NextReleaseFeedTest#findsHighestSemverAcrossPagesWithIncompleteOrUnrelatedReleases",
+        "io.weave.client.ui.update.NextReleaseFeedTest#refusesToReportCurrentOrOfferAnUpdateFromATruncatedFeed",
+        "io.weave.client.ui.update.NextReleaseFeedTest#conflictingSignedLookingAssetsAreNotAnUpdate",
+        "io.weave.client.ui.update.NextUpdateOptOutTest#manualRefreshRetainsOnlyAStillAvailableVerifiedDownload",
+        "io.weave.client.ui.update.NextUpdateOptOutTest#manualRefreshRemovesAnOutdatedAutomaticNotice",
+        "io.weave.client.ui.update.NextUpdateOptOutTest#evictedUpdateCanBeDownloadedAgainWithoutClosingSettings",
+        "io.weave.client.ui.update.NextUpdateOptOutTest#optingOutCancelsAnActiveCheckAndStillPermitsManualChecks",
+        "io.weave.client.ui.update.NextUpdateOptOutTest#failedExportKeepsVerifiedDownloadAndOnlyMatchingInstallResultUnlocksIt",
+        "io.weave.client.ui.update.NextUpdateOptOutTest#stalePickerResultDoesNotTouchDocumentProvider",
+        "io.weave.client.ui.update.NextUpdateOptOutTest#onlyVerifiedExplicitChoiceIsHandedOffOnceAndCancelledInstallReusesDownload",
+        "io.weave.client.ui.ProductExperienceUiTest#settingsRestoresCategoryAndSearchScrollWithoutTreatingRestoreAsNavigation",
+        "io.weave.client.ui.ProductExperienceUiTest#configurationOverrideAndDuplicatesOpenFromTheSettingsTheyBelongTo",
+        "io.weave.client.ui.MonetThemeUiTest#paintingIsSharedAcrossPagesAndLeavingRestoresStatusIcons",
+        "io.weave.client.ui.MonetThemeUiTest#packagedPaintingsKeepTheirGlazeWithinSixtyPercent",
+        "io.weave.client.ui.NextUpdateUiTest#feedAndVerificationFailuresHaveDistinctRecoveryAndNoUnsafeInstall",
+        "io.weave.client.ui.NextUpdateUiTest#debugBuildShowsLocalizedExplanationAndNoDownloadAction",
+        "io.weave.client.ui.NextUpdateUiTest#cancellingTheSavePickerStillAllowsCheckingForUpdates",
+        "io.weave.client.ui.NextUpdateUiTest#cancellingDownloadPreventsHandoffAndAllowsRetry",
+        "io.weave.client.ui.NextUpdateUiTest#oneTapDownloadsAndHandsOffWithoutASecondInstallTap",
+        "io.weave.client.ui.RoutesScreenUiTest#routeSearchKeyboardCanCloseWithoutChangingTheResult",
+        "io.weave.client.ui.SubscriptionLibraryUiTest#finishingSubscriptionSearchHidesKeyboardButKeepsTheResult",
+        "io.weave.client.ui.SubscriptionLibraryUiTest#newerReviewOrSuccessRetiresTheOldFailedOnlyAction",
+        "io.weave.client.ui.SubscriptionLibraryUiTest#retryNoticeTracksRenamesDeletionsAndLocalReplacementsAcrossSearch",
+        "io.weave.client.ui.SubscriptionDetailScrollTest#cancellingDeleteReturnsToTheSameNodeInTheDetailList",
+        "io.weave.client.ui.SubscriptionDetailScrollTest#newDetailsRevisionKeepsRenameDraftAndRejectsBlankNames",
+        "io.weave.client.ui.SubscriptionDetailScrollTest#savingNameKeepsUnsubmittedSourceUrlUntilSourceOrProviderChanges",
+        "io.weave.client.ui.SubscriptionDetailScrollTest#pendingCatalogKeepsRenameDraftWithoutReportingEmptySearchResults",
+        "io.weave.client.ui.ConnectionAuditUiTest#visibleExitLabelSearchSelectsTheRightProviderNode",
+        "io.weave.client.ui.ConnectionAuditUiTest#deepExitListKeepsTheSearchInReachAndOpensAtTheChosenNode",
+        "io.weave.client.ui.SubscriptionDetailScrollTest#subscriptionSearchFindsDisplayedOrdinalAndRawProtocol",
+        "io.weave.client.ui.SubscriptionDetailScrollTest#hiddenRowsRemainReachableAndAliasesMatchOriginalNames",
+        "io.weave.client.ui.SubscriptionDetailScrollTest#compactNodeActionsPreserveAllCallbacksAndDisabledUdpAtLargeFont",
+        "io.weave.client.ui.LargeNodePickerIntegrationTest#narrowPrefixSurvivesAHealthReorderWithoutFlashingAnEmptyList",
+        "io.weave.client.ui.NetworkRuleEditorTest#fullAppListCanReplaceTheExactKeyButCannotAppend",
+        "io.weave.client.ui.NetworkRuleEditorTest#fullDnsListCanReplaceOnlyAnExistingDomain",
+        "io.weave.client.ui.NetworkRuleEditorTest#longPasteCannotCreateARuleForADifferentDomain",
+        "io.weave.client.ui.NetworkRuleEditorTest#longProbeUrlCannotSaveItsValidPrefix",
+        "io.weave.client.ui.NetworkProfilesUiTest#appCategoryAndQueryChooseOnlyVisibleRows",
+        "io.weave.client.ui.NetworkProfilesUiTest#appPickerRefreshDoesNotExpandBatchScopeWhenCategoryDisappears",
+        "io.weave.client.ui.NetworkProfilesUiTest#appPickerBackspaceUsesCurrentCatalogForBatch",
+        "io.weave.client.ui.NetworkProfilesUiTest#appPickerShowsLimitAndNeverSilentlyTruncatesMatches",
+        "io.weave.client.ui.NetworkProfilesUiTest#appPickerReviewsExplicitChoicesAcrossFiltersAndDropsRemovedApps",
+        "io.weave.client.ui.NetworkProfilesUiTest#appPickerResetsToFirstResultWhenQueryOrCategoryChanges",
+        "io.weave.client.ui.NetworkProfilesUiTest#savingEarlierSettingsKeepsNewerDraftAndRequiresAnotherTap",
+        "io.weave.client.ui.NetworkProfilesUiTest#failedOrRetiredProfileSaveCannotCloseNewEditor",
+        "io.weave.client.ui.NetworkProfilesUiTest#reloadFailureKeepsLaterEditsSaveableAgainstPersistedRevision",
+        "io.weave.client.ui.RouteIconLegibilityDeviceTest#transparentBrandPixelsKeepTheirInkAndTheirMatteAcrossThemes",
+        "io.weave.client.ui.RouteIconLegibilityDeviceTest#offGridThinStrokesStillInfluenceTheMatteWhenOneGridPixelIsVisible",
+        "io.weave.client.ui.HomeMotionScaleTest#followsReducedMotionWithoutRecreatingThePage",
+        "io.weave.client.ui.HomeMotionScaleTest#reducedMotionKeepsTheFailedTipVisibleOnColdOpenAndRetry",
+        "io.weave.client.ui.LogTailScrollTest#clearingLiveLogsDetachesTheOldProducerAndShowsOnlyNewRows",
+        "io.weave.client.ui.ObservationUiRegressionTest#flowFiltersToggleAndCloseOnlyTheChosenSocketFromItsSheet",
+        "io.weave.client.ui.ObservationUiRegressionTest#compactControlsLeaveAListViewportAndTheirFinalActionReachable",
+        "io.weave.client.ui.ObservationUiRegressionTest#overviewAndStateAreValidRowIdsAndFilterKeepsTheCorrectRowAction",
+        "io.weave.client.ui.ObservationUiRegressionTest#aFailedRefreshDisablesActionsOnTheLastDisplayedSnapshot",
+        "io.weave.client.ui.ObservationUiRegressionTest#pendingTotalsAreAbsentAndPausingSurvivesRecreation",
+        "io.weave.client.ui.ObservationUiRegressionTest#logFailureIsNotRestoredAsAUserPause",
+        "io.weave.client.ui.ObservationUiRegressionTest#pausedLogViewerStaysPausedAcrossLevelChangesAndRecreation",
+        "io.weave.client.ui.ObservationUiRegressionTest#appPickerPasteDoesNotSplitSupplementaryCharacters",
+        "io.weave.client.ui.ObservationUiRegressionTest#historyLoadingDoesNotClaimOffAndRotationKeepsBothFilters",
+        "io.weave.client.ui.LogTailScrollTest#draggingRetainsTheViewportAndJumpResumesTailFollowing",
+        "io.weave.client.ui.LogTailScrollTest#changingLevelRetiresOldRowsAndLegendBeforeTheNewStreamPublishes",
+        "io.weave.client.ui.LogTailScrollTest#repeatedTailAtCapacityFollowsAgainAndClearedPausedRowsStayGone",
+        "io.weave.client.ui.SensitiveClipboardAccessTest#unavailableClipboardDoesNotCrashOrReportSuccess",
+        "io.weave.client.ui.SensitiveClipboardAccessTest#policyDeniedClipboardDoesNotCrashOrReportSuccess",
+        "io.weave.client.ui.LocalEvidenceJourneyTest#hostsPreviewIsDiscardedOnEditAndDismissal",
+        "io.weave.client.ui.LocalEvidenceJourneyTest#resolverHistorySavesOnlyAfterAnExplicitClickAndClears",
+        "io.weave.client.ui.LocalEvidenceJourneyTest#linkRefreshChangesOnlyLocalEvidence",
+        "io.weave.client.ui.LocalEvidenceJourneyTest#trafficConsentWideningAndReenableCannotRestoreOldRows",
+        "io.weave.client.ui.AppearanceExchangeUiTest#receiverMustCompareFingerprintBeforeApplyingAndCanUndoAndForget",
+        "io.weave.client.ui.AppearanceExchangeUiTest#platformSignerSurvivesReloadWithoutExportingPrivateBytes",
+        "io.weave.client.core.ipc.TaskerStatusProviderIntegrationTest#onlyTheExactStatusPathCanBeGrantedAndUnpairedQueryIsDenied",
+        "io.weave.client.ui.CustomGroupRestoreOwnershipUiTest#editorSendsOpeningEpochAndKeepsDraftUntilDurableSuccess",
+        "io.weave.client.ui.CustomGroupRestoreOwnershipUiTest#explicitlyRemoveAnUnlistedMemberWithoutRebuildingTheGroup",
+        "io.weave.client.ui.CustomGroupRestoreOwnershipUiTest#fullDraftRemainsSaveableAndAllowsAnAccessibleOneForOneReplacement",
+        "io.weave.client.ui.AppIconCacheDeviceTest#fullSizeAndMissingRouteBadgesCannotAccumulateUnboundedPixelsOrKeys",
+        "io.weave.client.ui.ExactBindingPreviewUiTest#ninthSourceShowsItsOwnBindingsWithoutEditing",
+        "io.weave.client.ui.ManualBatchDialogTest#selectedRowsAndOnlyExplicitTagChangesReachSave",
+        "io.weave.client.core.engine.ManualSocksNodeIntegrationTest#encryptedCreateAndEditRouteTheSameStableNodeToTwoLocalTcpRelays",
+        "io.weave.client.ui.QuickStartUiTest#directModeDoesNotOfferOrCelebrateAProxyConnection",
+        "io.weave.client.ui.LiveConnectionUiTest#appInstalledAfterTheConnectionIsNotItsOwnerOrASearchMatch",
+        "io.weave.client.ui.LiveConnectionUiTest#largeLiveSearchDoesNotFlashLoadingWhenOnlyCountersChange",
+        "io.weave.client.ui.LiveConnectionUiTest#disconnectedSessionDiscardsRowsAndDoesNotPollAnIdleCore",
+        "io.weave.client.ui.LiveConnectionUiTest#pauseRetainsRowsAndBulkCloseRequiresConfirmation",
+        "io.weave.client.core.diagnostics.TraceTransportTest#emptyPartialAndFullPagesKeepTheirOrderAndFieldsAcrossParcel",
+        "io.weave.client.core.diagnostics.TraceTransportTest#malformedColumnsNeverJoinUnrelatedPortsAndApps",
+        "io.weave.client.core.diagnostics.TraceTransportTest#currentOwnerRequiresUniqueVisiblePackageAndCompatibleInstallationTime",
+        "io.weave.client.ui.RouteLensResultOwnershipTest#errorsAndRepeatedSubmissionsAreBroughtIntoViewAndLiveDataIsSeparate",
+        "io.weave.client.ui.RouteLensResultOwnershipTest#evenTheLastLiveActionFitsANarrowEnglishDialogWithLargeText",
+        "io.weave.client.ui.RouteLensResultOwnershipTest#liveObservationsNeverFlashTheDefaultOrARejectedSavedExit",
+        "io.weave.client.ui.RouteLensResultOwnershipTest#unconfiguredOwnerOpensSimulationButSharedOrReassignedIdsStayReadOnly",
+        "io.weave.client.ui.RouteLensResultOwnershipTest#englishExplanationTranslatesRuleAndPreservesCustomExitName",
+        "io.weave.client.ui.RouteLensResultOwnershipTest#changingIpInvalidatesThePreviousExplanationUntilTheNextExplicitRun",
+        "io.weave.client.ui.AppIconCacheDeviceTest#warmReentryAndSizeChangeNeverReuseAnotherKeysBitmap",
+        "io.weave.client.ui.CustomGroupLargeSearchUiTest#onlyLatestLargeCatalogQueryOwnsSelectableRows",
+        "io.weave.client.ui.CustomGroupLargeSearchUiTest#liveFilterPreviewsOnlyCurrentMatchesBeforeAllowingSave",
+        "io.weave.client.core.engine.DynamicGroupConfigTest#savedNestedGroupFollowsProviderRefreshAndFailsClosedWhenLastMatchDisappears",
+        "io.weave.client.ui.ProbeHistoryJourneyTest#manualHistoryStartsOffAndClearsWithoutAcceptingLateWrites",
+        "io.weave.client.ui.ProbeHistoryFilterUiTest#pendingTransportReadDoesNotShowRowsFromPreviousFilter",
+        "io.weave.client.ui.ProbeHistoryFilterUiTest#returningToOriginalTransportWaitsForNewReceipt",
+        "io.weave.client.ui.QuotaCycleDraftUiTest#cycleDayDraftSurvivesRecreationWithoutChangingSavedDay",
+        "io.weave.client.ui.QuotaCycleDraftUiTest#pendingCycleSaveStaysOwnedAfterRowLeavesAndReenters",
+        "io.weave.client.ui.GuardResumeStatusUiTest#resumingShowsCheckingRatherThanStaleBatteryExemption",
+        "io.weave.client.data.RoutingPresetsStoreIntegrationTest#twoLocalSlotsPersistAndPriorPresetCanRestoreTheFourActiveFields",
+        "io.weave.client.data.RoutingPresetsStoreIntegrationTest#manualSettingsChangeCannotBeReplacedByAnOlderReview",
+        "io.weave.client.policy.PolicyModuleImportIntegrationTest#onlyStrictTypedDeclarativeDataPasses",
+        "io.weave.client.policy.PolicyModuleImportIntegrationTest#previewCannotWriteOrReplaceANewerInstalledModule",
+        "io.weave.client.policy.PolicyModuleImportIntegrationTest#higherVersionNeedsSameSigningKeyAndSignedRestoreCannotRollBack",
+        "io.weave.client.ui.PrimaryActionLightDeviceTest#onlyTheConnectingStateMovesTheArcAndGeometryFollowsSizeChanges",
+        "io.weave.client.ui.SparklineCacheTest#replacingTrafficSamplesInvalidatesTheCachedArea",
+        "io.weave.client.ui.TrafficHistoryRecoveryTest#temporaryReadFailureCanRetryWithoutRotatingConsentOrLosingOlderRows",
+        "io.weave.client.ui.TrafficHistoryRecoveryTest#sameDayConsentChangeResetsLiveSamplingAndEnablesWithoutReopeningScreen",
+        "io.weave.client.ui.SubscriptionLibraryUiTest#subscriptionOptionsValidatePrivateFieldsAndRequireConnectionForRetry",
+        "io.weave.client.ui.SubscriptionLibraryUiTest#literalSuggestionsAndHiddenCountFollowThisSubscription",
+        "io.weave.client.ui.SubscriptionLibraryUiTest#unreadableOptionsOfferResetWithoutInventingSuggestions",
+        "io.weave.client.ui.SubscriptionLibraryUiTest#holdingTheDragAtTheEdgeMovesBeyondTheInitialViewport",
+        "io.weave.client.ui.SubscriptionLibraryUiTest#reorderWithAccessibleButtonsAndRestoreDraft",
+        "io.weave.client.ui.SubscriptionLibraryUiTest#dragHandleMovesTheSelectedSubscription",
+        "io.weave.client.ui.SubscriptionLibraryUiTest#totalsRequireTwoSourcesAndProxyRetryIsSeparate",
+        "io.weave.client.ui.SubscriptionLibraryUiTest#quotaTextAndAccessibilityFollowChangedBytes",
+        "io.weave.client.ui.SubscriptionLibraryUiTest#cachedCalendarDateFollowsLocaleAndSurvivesAnExpiryStateChange",
+        "io.weave.client.data.LocalNetworkEvidenceStoreTest#renamingDoesNotChangeAuthorityOrReviveExpiredOrRevokedGrants",
+        "io.weave.client.data.LocalNetworkEvidenceStoreTest#malformedIpModeRecoversWithoutTurningOnAppBypass",
+        "io.weave.client.data.LocalNetworkEvidenceStoreTest#malformedStoredGrantRestrictionsCannotBecomeAutomatic",
+        "io.weave.client.ui.LocalNetworkEvidenceUiTest#showsSavedModeApartFromInstalledAndDropsMissingIpcEvidence",
+        "io.weave.client.ui.LocalNetworkEvidenceUiTest#coreVersionIsExplicitAndRetiredOperationsDoNotPublish",
+        "io.weave.client.ui.NetworkRecordsUiTest#histogramScrollsToTheMinuteOfTheSelectedBin",
+        "io.weave.client.ui.NetworkRecordsUiTest#histogramOffersTimeJumpsOnOneAccessibleNode",
+        "io.weave.client.ui.NetworkRecordsUiTest#neutralRecordsKeepTheOriginalFailureFiltersAndAccessibleCounts",
+        "io.weave.client.ui.NetworkRecordsUiTest#recordingIsOffUntilStartedAndStopForgetsRows",
+        "io.weave.client.ui.NetworkRecordsUiTest#rtlHistogramHasOldestIntervalOnRight",
+        "io.weave.client.ui.NetworkRecordsUiTest#dnsAndRuleTabsShowTheirRows",
+        "io.weave.client.ui.NetworkRecordsUiTest#closedRequestShowsMeasuredBytesDurationAndSetupTime",
+        "io.weave.client.ui.NetworkRecordsUiTest#requestAndDnsSheetsKeepRuleSeedsAndNeverRunACheckOnOpen",
+        "io.weave.client.ui.NetworkRecordsUiTest#aFailedRequestOpensTheCheckWithItsAddress",
+        "io.weave.client.ui.NetworkRecordsUiTest#invalidAddressCannotBeChecked",
+        "io.weave.client.ui.NetworkRecordsUiTest#reportPreviewHasNoHostNames",
+        "io.weave.client.ui.NetworkRecordsUiTest#disconnectingRemovesEveryRow",
+        "io.weave.client.ui.MeasureUiTest#everyToolStopsThenCompletesWithTheChosenParameters",
+        "io.weave.client.ui.MeasureUiTest#nothingIsAvailableWithoutAConnection",
+        "io.weave.client.ui.MeasureUiTest#allSevenCardsOpenTheMatchingToolWithoutStartingAProbeAtLargeFontInRtl",
+        "io.weave.client.ui.MeasureUiTest#uploadInProgressKeepsTheActualDownloadAndStopsOnTheFinalValue",
+        "io.weave.client.ui.MeasureUiTest#comparisonRunsOnlyAfterATapAndRanksLines",
+        "io.weave.client.ui.MeasureUiTest#leavingARunningMeasurementCancelsIt",
+        "io.weave.client.ui.MeasureUiTest#loadingANodeKeepsTheOpenToolAcrossTheReconnect",
+        "io.weave.client.ui.MeasureUiTest#ownSpeedServersReplaceTheDefaultOnes",
+        "io.weave.client.ui.MeasureUiTest#ownStunServerIsTheOnlyOneContacted",
+        "io.weave.client.ui.MeasureUiTest#certificateProblemsAreNamed",
+        "io.weave.client.ui.MeasureUiTest#onlyAnEmptyTargetTakesTheKeyboardWhenParametersOpen",
+        "io.weave.client.ui.MeasureUiTest#pathCanTargetANodeServer",
+        "io.weave.client.ui.MeasureUiTest#meteredBatchRequiresConsentAndDividesTheLimit",
+        "io.weave.client.ui.MeasureUiTest#entryMatrixContainsOnlyMeasuredTimesAndGaps",
+        "io.weave.client.ui.MeasureUiTest#shareWaitsForConsentAndExplainsLossyExports",
+        "io.weave.client.core.diagnostics.NetworkRecordsParsingTest#parsesRowsAndKeepsUnknownReasonsVisible",
+        "io.weave.client.core.diagnostics.NetworkRecordsParsingTest#ruleUsageParses",
+        "io.weave.client.core.diagnostics.NetworkRecordsParsingTest#diagnosisParses",
+        "io.weave.client.core.diagnostics.NetworkRecordsParsingTest#malformedMatchingFlowCannotProveProxy",
+        "io.weave.client.core.diagnostics.LineMeasurementParsingTest#latencyAndSpeedParse",
+        "io.weave.client.core.diagnostics.LineMeasurementParsingTest#udpParses",
+        "io.weave.client.core.diagnostics.LineMeasurementParsingTest#tlsParsesAndKeepsUnknownProblems",
+        "io.weave.client.core.diagnostics.LineMeasurementParsingTest#pathParses",
+        "io.weave.client.ui.ControlToolsUiTest#dailySuccessRatesAreReadInOrderWithGaps",
+        "io.weave.client.ui.ControlToolsUiTest#dailyCellsAlignForWholeFractionalAndSparseRatesAtLargeFont",
+        "io.weave.client.ui.ControlToolsUiTest#aLimitIsChosenSavedAppliedAndRemoved",
+        "io.weave.client.ui.ControlToolsUiTest#systemAppsAreRefusedAndLimitsThatDoNotApplyAreCalledOut",
+        "io.weave.client.ui.ControlToolsUiTest#backgroundBlockingNeedsUsageAccessAndTurnsOnOnceItIsGranted",
+        "io.weave.client.ui.ControlToolsUiTest#withdrawnUsageAccessIsShownUntilItIsBack",
+        "io.weave.client.ui.ControlToolsUiTest#usageIsShownAndAnUnreadableFileCanBeCleared",
+        "io.weave.client.ui.ControlToolsUiTest#applicationRowReadsEveryEnabledRestrictionAndOpensTheEditor",
+        "io.weave.client.ui.ControlToolsUiTest#anUnreadableFileIsNotShownAsNoLimits",
+        "io.weave.client.ui.ControlToolsUiTest#theReportAsksForHistoryThenComparesNodes",
+        "io.weave.client.ui.ControlToolsUiTest#captureNeedsAnAppAndItsFileCanBeDeleted",
+        "io.weave.client.ui.ControlToolsUiTest#aFinishedFileStaysReachableWithoutAConnection",
+        "io.weave.client.core.control.AppControlStoreTest#limitsAlertsAndUsageAreStoredApart",
+        "io.weave.client.core.control.AppControlStoreTest#creatingTheLimitsNeverWaitsForTheProfileLock",
+        "io.weave.client.core.control.AppControlStoreTest#oneDamagedRowKeepsTheOthersAndBlocksItsApp",
+        "io.weave.client.core.control.AppControlStoreTest#coreStatusIsParsedAndCrossesProcesses",
+        "io.weave.client.core.control.AppControlStoreTest#captureStatusNamesWhyItEnded",
+        "io.weave.client.core.control.AppControlStoreTest#remindersUseTheirOwnChannelAndARecoveredNodeIsWithdrawn",
+        "io.weave.client.core.diagnostics.CoreApiParseTest#leavesDestinationEmptyWhenOnlyThePortIsKnown",
+        "io.weave.client.core.diagnostics.CoreApiParseTest#ignoresDuplicateIdsAndNullFieldsWithoutLosingValidNumericPort",
+        "io.weave.client.core.diagnostics.CoreApiParseTest#parsesTheControllerConnectionTable",
+        "io.weave.client.core.diagnostics.CoreApiParseTest#reportsTruncationWithoutParsingPastTheDisplayedLimit",
+        "io.weave.client.core.diagnostics.CoreApiParseTest#controllerInvalidCounterIsMissingNotANewBaseline",
+        "io.weave.client.core.diagnostics.CoreApiParseTest#appCloseSnapshotRejectsConflictingDuplicateIdsButKeepsExactPositiveDuplicates",
+        "io.weave.client.core.diagnostics.CoreApiParseTest#destructiveOwnerUidNeverCoercesTextFractionOrOutOfRangeNumber",
+        "io.weave.client.core.diagnostics.CoreApiParseTest#fakeOwnerCacheCannotBypassCurrentFrameEligibility",
+        "io.weave.client.core.vpn.Android197NativeBenchmarkTest#frameworkSnapshotsAndActualPackageResolution",
+        "io.weave.client.ui.CustomGroupLargeSearchUiTest#overlongFilterPasteCannotEnableSavingTheTruncatedPrefix",
+        "io.weave.client.ui.LibraryToolsUiTest#refreshedCatalogKeepsCurrentComparisonSelection",
+        "io.weave.client.ui.LibraryToolsUiTest#pendingCatalogRetainsComparisonIntentWithoutResurrectingCancelledSelection",
+        "io.weave.client.ui.RuleSetSaveFailureTest#oldSaveCannotCloseReopenedEditorForTheSameSet"
+      ],
+      "explicit_methods": [
+        "io.weave.client.ui.LanConfirmationOverflowUiTest#overlongConfirmationDisablesImportAndCorrectionSubmitsExactlySixDigits",
+        "io.weave.client.ui.DiagnosticsHomeUiTest#stretchesStayOnTheCircleCentersWhenLabelsWrap",
+        "io.weave.client.ui.DiagnosticsHomeUiTest#toolsThatNeedAConnectionOfferIt",
+        "io.weave.client.ui.LiveConnectionUiTest#summaryNeverLeavesTheCountOnItsOwnAtLargeFont",
+        "io.weave.client.ui.LiveConnectionUiTest#latencyAndTrafficStayLeftToRightInNarrowRtlRows",
+        "io.weave.client.ui.AutomationDiagnosticsIntegrationTest#structuredLogTimeAndLegacyPayloadShareTheSameExportFilter",
+        "io.weave.client.ui.AutomationDiagnosticsIntegrationTest#trustedSwitchShowsTheSelectedAccessPointOnlyWhenEnabled",
+        "io.weave.client.ui.AutomationDiagnosticsIntegrationTest#wifiNotificationOffersConnectOnlyForAppOwnedPauses",
+        "io.weave.client.ui.AutomationDiagnosticsIntegrationTest#trafficFiltersKeepTheNodeAxisLast",
+        "io.weave.client.ui.AutomationDiagnosticsIntegrationTest#widgetFitsAtLargeFontInAllLanguages",
+        "io.weave.client.ui.AutomationDiagnosticsIntegrationTest#countdownKeepsCancelAndDisconnectWhileRespectingSystemOwnership",
+        "io.weave.client.ui.AutomationDiagnosticsIntegrationTest#wifiPauseHasIndependentEncryptedCrossProcessStorage",
+        "io.weave.client.ui.AutomationDiagnosticsIntegrationTest#controlHasSeparateExactGrantAndRejectsUnpairedCalls",
+        "io.weave.client.ui.AutomationDiagnosticsIntegrationTest#enablingAndRemovingNodeHistoryPreservesLegacyRouteTotals",
+        "io.weave.client.ui.AutomationDiagnosticsIntegrationTest#liveTableUsesLargerBoundWithExplicitOverflow",
+        "io.weave.client.ui.AutomationDiagnosticsIntegrationTest#defaultLiveAndAppReadsShareOnlyExactSocketOwners",
+        "io.weave.client.ui.AutomationDiagnosticsIntegrationTest#existingFakeSocketsRequireVpnAndExactEndpointsOnBothReads",
+        "io.weave.client.ui.AutomationDiagnosticsIntegrationTest#groupReadsCountAndShareAndOnlyShowsMissingCoverage",
+        "io.weave.client.ui.AutomationDiagnosticsIntegrationTest#applyingTimerReturnsToHomeOnlyAfterSuccess",
+        "io.weave.client.ui.AutomationDiagnosticsIntegrationTest#timerAndPauseCrossIpcWithoutNetworkIdentifiers",
+        "io.weave.client.ui.AutomationDiagnosticsIntegrationTest#widgetShowsSpeedAndExitForBothWidths",
+        "io.weave.client.ui.AutomationDiagnosticsIntegrationTest#logPreviewNeverIncludesRawContent",
+        "io.weave.client.ui.GuardResumeStatusUiTest#timelineShowsRecoveryAndKeepsUnknownLegacyDuration",
+        "io.weave.client.ui.NetworkRuleEditorTest#temporaryDomainUsesSelectedExpiryAndShowsRemainingTime",
+        "io.weave.client.ui.RoutingExtrasUiTest#customServiceCanBeAddedAndFoundWithoutDownloading",
+        "io.weave.client.ui.PowerToolsUiTest#connectionUsesAndroidPublicSuffixList",
+        "io.weave.client.ui.PowerToolsUiTest#ruleExchangeWaitsForExitAndShowsConflicts",
+        "io.weave.client.ui.RoutingExtrasUiTest#aServiceGetsItsExitAndShowsWhatOverridesIt",
+        "io.weave.client.ui.RoutingExtrasUiTest#aDomainIsLookedUpAndListsAreUpdatedAndRolledBack",
+        "io.weave.client.ui.RoutingExtrasUiTest#duplicatesAreListedBeforeTheyAreMerged",
+        "io.weave.client.ui.RoutingExtrasUiTest#anOverrideIsCheckedBeforeItCanBeSaved",
+        "io.weave.client.ui.RoutingExtrasUiTest#aBrokenOverrideCanStillBeTurnedOffOrRemoved",
+        "io.weave.client.ui.RoutingExtrasUiTest#anOpenVpnFileAsksForItsAccount",
+        "io.weave.client.ui.PowerToolsUiTest#packagePlanRequiresExplicitDestinationAndExcludesUnknownApps",
+        "io.weave.client.ui.PowerToolsUiTest#groupSpansSubscriptionsOnlyAfterReview",
+        "io.weave.client.ui.PowerToolsUiTest#failedSubscriptionRetriesWithoutReplayingSuccess",
+        "io.weave.client.ui.PowerToolsUiTest#invalidBatchCannotCommitAndValidRulesRequireApply",
+        "io.weave.client.ui.PowerToolsUiTest#ruleWorkshopPreservesIndependentDraftsAcrossTabs",
+        "io.weave.client.ui.LibraryToolsUiTest#confirmMatchingOnly",
+        "io.weave.client.ui.LibraryToolsUiTest#compareCapsSelectionAndAllowsReplacement",
+        "io.weave.client.ui.LibraryToolsUiTest#groupDrillDownAndReturn",
+        "io.weave.client.ui.LibraryToolsUiTest#filterAndFoldLogWithoutRestarting",
+        "io.weave.client.ui.LibraryToolsUiTest#peakDayCrossesMonthAndKeepsPinnedDate",
+        "io.weave.client.ui.LibraryToolsUiTest#trafficCalendarShowsAllMeasuredRoutesForSelectedDay",
+        "io.weave.client.ui.TrafficCalendarLocaleUiTest#trafficWeekLayoutFollowsAppResourcesNotSystemLanguage",
+        "io.weave.client.ui.ManualNodeSaveUiTest#pendingSaveDisablesManualOptionsAndFailureRestoresThem",
+        "io.weave.client.ui.ManualNodeSaveUiTest#pendingShadowsocksSaveDisablesCipherAndFailureRestoresIt",
+        "io.weave.client.core.vpn.AlwaysOnPolicyDeviceTest#quickSettingsAndWidgetChooseSettingsForASystemManagedSession",
+        "io.weave.client.ui.DiagnosticSummaryUiTest#browserProbeWithNoCandidatesDisplaysUnknownAndRetainsScope",
+        "io.weave.client.ui.DiagnosticSummaryUiTest#browserCheckIsDisabledWithoutAnEligibleTunnel",
+        "io.weave.client.ui.DiagnosticSummaryUiTest#browserProbeRetiresCanceledCallbacksAndAllowsRetryAfterSameRevisionPathLoss",
+        "io.weave.client.ui.DiagnosticSummaryUiTest#deniedClipboardLeavesDiagnosticPreviewOpenForRetry",
+        "io.weave.client.core.vpn.AlwaysOnPolicyDeviceTest#stateDistinguishesAlwaysOnFromLockdownAndUnknown",
+        "io.weave.client.core.vpn.AlwaysOnPolicyDeviceTest#notificationOnlyOffersDisconnectForUserControlledConnections",
+        "io.weave.client.ui.LocalEvidenceJourneyTest#androidLinkMarksObservedPortalAndKeepsUnavailablePrivateDnsUnknown",
+        "io.weave.client.core.diagnostics.AndroidLinkObservationTest#portalObservationAndMissingPropertiesAreKeptSeparate",
+        "io.weave.client.core.diagnostics.AndroidLinkObservationTest#missingAndUnsupportedPrivateDnsAreNotReportedAsOff",
+        "io.weave.client.ui.SettingsScreenUiTest#searchNarrowsEveryGroupAndSwatchesApplyAPalette",
+        "io.weave.client.ui.RoutesScreenUiTest#insertionAndReorderKeepTheScrollPositionAndOpenTheRightApp",
+        "io.weave.client.ui.RoutesScreenUiTest#supersededLargeRouteSearchDropsOldLazyKeysAndKeepsTheSearchFieldUsable",
+        "io.weave.client.ui.SubscriptionsScreenUiTest#largeLibraryRetainsItsUnfilteredAnchorAndRemovesSupersededChoices",
+        "io.weave.client.ui.DeviceFeedbackUiTest#connectionActionsAreContextualAndNotSettingsNavigation",
+        "io.weave.client.ui.LinkHistoryUiTest#disabledToPopulatedToClearedToDisabledViaRealControls",
+        "io.weave.client.ui.LinkHistoryUiTest#prunedPageDoesNotReturnWhenHistoryGrowsAgain",
+        "io.weave.client.core.diagnostics.LinkHistoryStorageTest#corruptHistoryIsNotConsentAndCanBeErasedBeforeRestart",
+        "io.weave.client.ui.ProductGuideUiTest#guestPairingOpensTheLimitedGrantDraftBeforeCreatingCredentials",
+        "io.weave.client.ui.DiagnosticSummaryUiTest#failedResolverQueryDoesNotMisreportTheTunnelAsDisconnected",
+        "io.weave.client.ui.DiagnosticSummaryUiTest#unavailableDnsDoesNotShowAnAnswerFromAnEarlierRun",
+        "io.weave.client.ui.ProductGuideUiTest#guideOpensTheSelectedTask",
+        "io.weave.client.ui.ProductGuideUiTest#disabledShareStatesItAndShowsNoPairingSecrets",
+        "io.weave.client.ui.DiagnosticSummaryUiTest#nativeDnsPageShowsObservedAnswerAndKeepsResolverAddressPrivate",
+        "io.weave.client.ui.DiagnosticSummaryUiTest#overviewArcAndLabelSelectOneCardAndOpenTheOriginalDetail",
+        "io.weave.client.ui.DiagnosticSummaryUiTest#firstDnsCheckLabelsAndRunsOnlyThatSection",
+        "io.weave.client.ui.MainActivityRoutingJourneyTest#addingFromEmptyBlockCategoryWritesTheChosenAppWithoutAnExitPicker",
+        "io.weave.client.ui.ShareGrantPickerUiTest#onlyTheLatestLargeShareGrantQueryHasSelectableNodes",
+        "io.weave.client.ui.update.NextReleaseFeedTest#matchesOnlyTheUploadedNextArm64Apk",
+        "io.weave.client.ui.update.NextReleaseFeedTest#skipsIncompleteUnrelatedAssets",
+        "io.weave.client.ui.update.NextReleaseFeedTest#ignoresObsoleteReleasesAndKeepsSameVersionBuilds",
+        "io.weave.client.ui.update.NextReleaseFeedTest#findsHighestSemverAcrossPagesWithIncompleteOrUnrelatedReleases",
+        "io.weave.client.ui.update.NextReleaseFeedTest#refusesToReportCurrentOrOfferAnUpdateFromATruncatedFeed",
+        "io.weave.client.ui.update.NextReleaseFeedTest#conflictingSignedLookingAssetsAreNotAnUpdate",
+        "io.weave.client.ui.update.NextUpdateOptOutTest#manualRefreshRetainsOnlyAStillAvailableVerifiedDownload",
+        "io.weave.client.ui.update.NextUpdateOptOutTest#manualRefreshRemovesAnOutdatedAutomaticNotice",
+        "io.weave.client.ui.update.NextUpdateOptOutTest#evictedUpdateCanBeDownloadedAgainWithoutClosingSettings",
+        "io.weave.client.ui.update.NextUpdateOptOutTest#optingOutCancelsAnActiveCheckAndStillPermitsManualChecks",
+        "io.weave.client.ui.update.NextUpdateOptOutTest#failedExportKeepsVerifiedDownloadAndOnlyMatchingInstallResultUnlocksIt",
+        "io.weave.client.ui.update.NextUpdateOptOutTest#stalePickerResultDoesNotTouchDocumentProvider",
+        "io.weave.client.ui.update.NextUpdateOptOutTest#onlyVerifiedExplicitChoiceIsHandedOffOnceAndCancelledInstallReusesDownload",
+        "io.weave.client.ui.ProductExperienceUiTest#settingsRestoresCategoryAndSearchScrollWithoutTreatingRestoreAsNavigation",
+        "io.weave.client.ui.ProductExperienceUiTest#configurationOverrideAndDuplicatesOpenFromTheSettingsTheyBelongTo",
+        "io.weave.client.ui.MonetThemeUiTest#paintingIsSharedAcrossPagesAndLeavingRestoresStatusIcons",
+        "io.weave.client.ui.MonetThemeUiTest#packagedPaintingsKeepTheirGlazeWithinSixtyPercent",
+        "io.weave.client.ui.NextUpdateUiTest#feedAndVerificationFailuresHaveDistinctRecoveryAndNoUnsafeInstall",
+        "io.weave.client.ui.NextUpdateUiTest#debugBuildShowsLocalizedExplanationAndNoDownloadAction",
+        "io.weave.client.ui.NextUpdateUiTest#cancellingTheSavePickerStillAllowsCheckingForUpdates",
+        "io.weave.client.ui.NextUpdateUiTest#cancellingDownloadPreventsHandoffAndAllowsRetry",
+        "io.weave.client.ui.NextUpdateUiTest#oneTapDownloadsAndHandsOffWithoutASecondInstallTap",
+        "io.weave.client.ui.RoutesScreenUiTest#routeSearchKeyboardCanCloseWithoutChangingTheResult",
+        "io.weave.client.ui.SubscriptionLibraryUiTest#finishingSubscriptionSearchHidesKeyboardButKeepsTheResult",
+        "io.weave.client.ui.SubscriptionLibraryUiTest#newerReviewOrSuccessRetiresTheOldFailedOnlyAction",
+        "io.weave.client.ui.SubscriptionLibraryUiTest#retryNoticeTracksRenamesDeletionsAndLocalReplacementsAcrossSearch",
+        "io.weave.client.ui.SubscriptionDetailScrollTest#cancellingDeleteReturnsToTheSameNodeInTheDetailList",
+        "io.weave.client.ui.SubscriptionDetailScrollTest#newDetailsRevisionKeepsRenameDraftAndRejectsBlankNames",
+        "io.weave.client.ui.SubscriptionDetailScrollTest#savingNameKeepsUnsubmittedSourceUrlUntilSourceOrProviderChanges",
+        "io.weave.client.ui.SubscriptionDetailScrollTest#pendingCatalogKeepsRenameDraftWithoutReportingEmptySearchResults",
+        "io.weave.client.ui.ConnectionAuditUiTest#visibleExitLabelSearchSelectsTheRightProviderNode",
+        "io.weave.client.ui.ConnectionAuditUiTest#deepExitListKeepsTheSearchInReachAndOpensAtTheChosenNode",
+        "io.weave.client.ui.SubscriptionDetailScrollTest#subscriptionSearchFindsDisplayedOrdinalAndRawProtocol",
+        "io.weave.client.ui.SubscriptionDetailScrollTest#hiddenRowsRemainReachableAndAliasesMatchOriginalNames",
+        "io.weave.client.ui.SubscriptionDetailScrollTest#compactNodeActionsPreserveAllCallbacksAndDisabledUdpAtLargeFont",
+        "io.weave.client.ui.LargeNodePickerIntegrationTest#narrowPrefixSurvivesAHealthReorderWithoutFlashingAnEmptyList",
+        "io.weave.client.ui.NetworkRuleEditorTest#fullAppListCanReplaceTheExactKeyButCannotAppend",
+        "io.weave.client.ui.NetworkRuleEditorTest#fullDnsListCanReplaceOnlyAnExistingDomain",
+        "io.weave.client.ui.NetworkRuleEditorTest#longPasteCannotCreateARuleForADifferentDomain",
+        "io.weave.client.ui.NetworkRuleEditorTest#longProbeUrlCannotSaveItsValidPrefix",
+        "io.weave.client.ui.NetworkProfilesUiTest#appCategoryAndQueryChooseOnlyVisibleRows",
+        "io.weave.client.ui.NetworkProfilesUiTest#appPickerRefreshDoesNotExpandBatchScopeWhenCategoryDisappears",
+        "io.weave.client.ui.NetworkProfilesUiTest#appPickerBackspaceUsesCurrentCatalogForBatch",
+        "io.weave.client.ui.NetworkProfilesUiTest#appPickerShowsLimitAndNeverSilentlyTruncatesMatches",
+        "io.weave.client.ui.NetworkProfilesUiTest#appPickerReviewsExplicitChoicesAcrossFiltersAndDropsRemovedApps",
+        "io.weave.client.ui.NetworkProfilesUiTest#appPickerResetsToFirstResultWhenQueryOrCategoryChanges",
+        "io.weave.client.ui.NetworkProfilesUiTest#savingEarlierSettingsKeepsNewerDraftAndRequiresAnotherTap",
+        "io.weave.client.ui.NetworkProfilesUiTest#failedOrRetiredProfileSaveCannotCloseNewEditor",
+        "io.weave.client.ui.NetworkProfilesUiTest#reloadFailureKeepsLaterEditsSaveableAgainstPersistedRevision",
+        "io.weave.client.ui.RouteIconLegibilityDeviceTest#transparentBrandPixelsKeepTheirInkAndTheirMatteAcrossThemes",
+        "io.weave.client.ui.RouteIconLegibilityDeviceTest#offGridThinStrokesStillInfluenceTheMatteWhenOneGridPixelIsVisible",
+        "io.weave.client.ui.HomeMotionScaleTest#followsReducedMotionWithoutRecreatingThePage",
+        "io.weave.client.ui.HomeMotionScaleTest#reducedMotionKeepsTheFailedTipVisibleOnColdOpenAndRetry",
+        "io.weave.client.ui.LogTailScrollTest#clearingLiveLogsDetachesTheOldProducerAndShowsOnlyNewRows",
+        "io.weave.client.ui.ObservationUiRegressionTest#flowFiltersToggleAndCloseOnlyTheChosenSocketFromItsSheet",
+        "io.weave.client.ui.ObservationUiRegressionTest#compactControlsLeaveAListViewportAndTheirFinalActionReachable",
+        "io.weave.client.ui.ObservationUiRegressionTest#overviewAndStateAreValidRowIdsAndFilterKeepsTheCorrectRowAction",
+        "io.weave.client.ui.ObservationUiRegressionTest#aFailedRefreshDisablesActionsOnTheLastDisplayedSnapshot",
+        "io.weave.client.ui.ObservationUiRegressionTest#pendingTotalsAreAbsentAndPausingSurvivesRecreation",
+        "io.weave.client.ui.ObservationUiRegressionTest#logFailureIsNotRestoredAsAUserPause",
+        "io.weave.client.ui.ObservationUiRegressionTest#pausedLogViewerStaysPausedAcrossLevelChangesAndRecreation",
+        "io.weave.client.ui.ObservationUiRegressionTest#appPickerPasteDoesNotSplitSupplementaryCharacters",
+        "io.weave.client.ui.ObservationUiRegressionTest#historyLoadingDoesNotClaimOffAndRotationKeepsBothFilters",
+        "io.weave.client.ui.LogTailScrollTest#draggingRetainsTheViewportAndJumpResumesTailFollowing",
+        "io.weave.client.ui.LogTailScrollTest#changingLevelRetiresOldRowsAndLegendBeforeTheNewStreamPublishes",
+        "io.weave.client.ui.LogTailScrollTest#repeatedTailAtCapacityFollowsAgainAndClearedPausedRowsStayGone",
+        "io.weave.client.ui.SensitiveClipboardAccessTest#unavailableClipboardDoesNotCrashOrReportSuccess",
+        "io.weave.client.ui.SensitiveClipboardAccessTest#policyDeniedClipboardDoesNotCrashOrReportSuccess",
+        "io.weave.client.ui.LocalEvidenceJourneyTest#hostsPreviewIsDiscardedOnEditAndDismissal",
+        "io.weave.client.ui.LocalEvidenceJourneyTest#resolverHistorySavesOnlyAfterAnExplicitClickAndClears",
+        "io.weave.client.ui.LocalEvidenceJourneyTest#linkRefreshChangesOnlyLocalEvidence",
+        "io.weave.client.ui.LocalEvidenceJourneyTest#trafficConsentWideningAndReenableCannotRestoreOldRows",
+        "io.weave.client.ui.AppearanceExchangeUiTest#receiverMustCompareFingerprintBeforeApplyingAndCanUndoAndForget",
+        "io.weave.client.ui.AppearanceExchangeUiTest#platformSignerSurvivesReloadWithoutExportingPrivateBytes",
+        "io.weave.client.core.ipc.TaskerStatusProviderIntegrationTest#onlyTheExactStatusPathCanBeGrantedAndUnpairedQueryIsDenied",
+        "io.weave.client.ui.CustomGroupRestoreOwnershipUiTest#editorSendsOpeningEpochAndKeepsDraftUntilDurableSuccess",
+        "io.weave.client.ui.CustomGroupRestoreOwnershipUiTest#explicitlyRemoveAnUnlistedMemberWithoutRebuildingTheGroup",
+        "io.weave.client.ui.CustomGroupRestoreOwnershipUiTest#fullDraftRemainsSaveableAndAllowsAnAccessibleOneForOneReplacement",
+        "io.weave.client.ui.AppIconCacheDeviceTest#fullSizeAndMissingRouteBadgesCannotAccumulateUnboundedPixelsOrKeys",
+        "io.weave.client.ui.ExactBindingPreviewUiTest#ninthSourceShowsItsOwnBindingsWithoutEditing",
+        "io.weave.client.ui.ManualBatchDialogTest#selectedRowsAndOnlyExplicitTagChangesReachSave",
+        "io.weave.client.core.engine.ManualSocksNodeIntegrationTest#encryptedCreateAndEditRouteTheSameStableNodeToTwoLocalTcpRelays",
+        "io.weave.client.ui.QuickStartUiTest#directModeDoesNotOfferOrCelebrateAProxyConnection",
+        "io.weave.client.ui.LiveConnectionUiTest#appInstalledAfterTheConnectionIsNotItsOwnerOrASearchMatch",
+        "io.weave.client.ui.LiveConnectionUiTest#largeLiveSearchDoesNotFlashLoadingWhenOnlyCountersChange",
+        "io.weave.client.ui.LiveConnectionUiTest#disconnectedSessionDiscardsRowsAndDoesNotPollAnIdleCore",
+        "io.weave.client.ui.LiveConnectionUiTest#pauseRetainsRowsAndBulkCloseRequiresConfirmation",
+        "io.weave.client.core.diagnostics.TraceTransportTest#emptyPartialAndFullPagesKeepTheirOrderAndFieldsAcrossParcel",
+        "io.weave.client.core.diagnostics.TraceTransportTest#malformedColumnsNeverJoinUnrelatedPortsAndApps",
+        "io.weave.client.core.diagnostics.TraceTransportTest#currentOwnerRequiresUniqueVisiblePackageAndCompatibleInstallationTime",
+        "io.weave.client.ui.RouteLensResultOwnershipTest#errorsAndRepeatedSubmissionsAreBroughtIntoViewAndLiveDataIsSeparate",
+        "io.weave.client.ui.RouteLensResultOwnershipTest#evenTheLastLiveActionFitsANarrowEnglishDialogWithLargeText",
+        "io.weave.client.ui.RouteLensResultOwnershipTest#liveObservationsNeverFlashTheDefaultOrARejectedSavedExit",
+        "io.weave.client.ui.RouteLensResultOwnershipTest#unconfiguredOwnerOpensSimulationButSharedOrReassignedIdsStayReadOnly",
+        "io.weave.client.ui.RouteLensResultOwnershipTest#englishExplanationTranslatesRuleAndPreservesCustomExitName",
+        "io.weave.client.ui.RouteLensResultOwnershipTest#changingIpInvalidatesThePreviousExplanationUntilTheNextExplicitRun",
+        "io.weave.client.ui.AppIconCacheDeviceTest#warmReentryAndSizeChangeNeverReuseAnotherKeysBitmap",
+        "io.weave.client.ui.CustomGroupLargeSearchUiTest#onlyLatestLargeCatalogQueryOwnsSelectableRows",
+        "io.weave.client.ui.CustomGroupLargeSearchUiTest#liveFilterPreviewsOnlyCurrentMatchesBeforeAllowingSave",
+        "io.weave.client.core.engine.DynamicGroupConfigTest#savedNestedGroupFollowsProviderRefreshAndFailsClosedWhenLastMatchDisappears",
+        "io.weave.client.ui.ProbeHistoryJourneyTest#manualHistoryStartsOffAndClearsWithoutAcceptingLateWrites",
+        "io.weave.client.ui.ProbeHistoryFilterUiTest#pendingTransportReadDoesNotShowRowsFromPreviousFilter",
+        "io.weave.client.ui.ProbeHistoryFilterUiTest#returningToOriginalTransportWaitsForNewReceipt",
+        "io.weave.client.ui.QuotaCycleDraftUiTest#cycleDayDraftSurvivesRecreationWithoutChangingSavedDay",
+        "io.weave.client.ui.QuotaCycleDraftUiTest#pendingCycleSaveStaysOwnedAfterRowLeavesAndReenters",
+        "io.weave.client.ui.GuardResumeStatusUiTest#resumingShowsCheckingRatherThanStaleBatteryExemption",
+        "io.weave.client.data.RoutingPresetsStoreIntegrationTest#twoLocalSlotsPersistAndPriorPresetCanRestoreTheFourActiveFields",
+        "io.weave.client.data.RoutingPresetsStoreIntegrationTest#manualSettingsChangeCannotBeReplacedByAnOlderReview",
+        "io.weave.client.policy.PolicyModuleImportIntegrationTest#onlyStrictTypedDeclarativeDataPasses",
+        "io.weave.client.policy.PolicyModuleImportIntegrationTest#previewCannotWriteOrReplaceANewerInstalledModule",
+        "io.weave.client.policy.PolicyModuleImportIntegrationTest#higherVersionNeedsSameSigningKeyAndSignedRestoreCannotRollBack",
+        "io.weave.client.ui.PrimaryActionLightDeviceTest#onlyTheConnectingStateMovesTheArcAndGeometryFollowsSizeChanges",
+        "io.weave.client.ui.SparklineCacheTest#replacingTrafficSamplesInvalidatesTheCachedArea",
+        "io.weave.client.ui.TrafficHistoryRecoveryTest#temporaryReadFailureCanRetryWithoutRotatingConsentOrLosingOlderRows",
+        "io.weave.client.ui.TrafficHistoryRecoveryTest#sameDayConsentChangeResetsLiveSamplingAndEnablesWithoutReopeningScreen",
+        "io.weave.client.ui.SubscriptionLibraryUiTest#subscriptionOptionsValidatePrivateFieldsAndRequireConnectionForRetry",
+        "io.weave.client.ui.SubscriptionLibraryUiTest#literalSuggestionsAndHiddenCountFollowThisSubscription",
+        "io.weave.client.ui.SubscriptionLibraryUiTest#unreadableOptionsOfferResetWithoutInventingSuggestions",
+        "io.weave.client.ui.SubscriptionLibraryUiTest#holdingTheDragAtTheEdgeMovesBeyondTheInitialViewport",
+        "io.weave.client.ui.SubscriptionLibraryUiTest#reorderWithAccessibleButtonsAndRestoreDraft",
+        "io.weave.client.ui.SubscriptionLibraryUiTest#dragHandleMovesTheSelectedSubscription",
+        "io.weave.client.ui.SubscriptionLibraryUiTest#totalsRequireTwoSourcesAndProxyRetryIsSeparate",
+        "io.weave.client.ui.SubscriptionLibraryUiTest#quotaTextAndAccessibilityFollowChangedBytes",
+        "io.weave.client.ui.SubscriptionLibraryUiTest#cachedCalendarDateFollowsLocaleAndSurvivesAnExpiryStateChange",
+        "io.weave.client.data.LocalNetworkEvidenceStoreTest#renamingDoesNotChangeAuthorityOrReviveExpiredOrRevokedGrants",
+        "io.weave.client.data.LocalNetworkEvidenceStoreTest#malformedIpModeRecoversWithoutTurningOnAppBypass",
+        "io.weave.client.data.LocalNetworkEvidenceStoreTest#malformedStoredGrantRestrictionsCannotBecomeAutomatic",
+        "io.weave.client.ui.LocalNetworkEvidenceUiTest#showsSavedModeApartFromInstalledAndDropsMissingIpcEvidence",
+        "io.weave.client.ui.LocalNetworkEvidenceUiTest#coreVersionIsExplicitAndRetiredOperationsDoNotPublish",
+        "io.weave.client.ui.NetworkRecordsUiTest#histogramScrollsToTheMinuteOfTheSelectedBin",
+        "io.weave.client.ui.NetworkRecordsUiTest#histogramOffersTimeJumpsOnOneAccessibleNode",
+        "io.weave.client.ui.NetworkRecordsUiTest#neutralRecordsKeepTheOriginalFailureFiltersAndAccessibleCounts",
+        "io.weave.client.ui.NetworkRecordsUiTest#recordingIsOffUntilStartedAndStopForgetsRows",
+        "io.weave.client.ui.NetworkRecordsUiTest#rtlHistogramHasOldestIntervalOnRight",
+        "io.weave.client.ui.NetworkRecordsUiTest#dnsAndRuleTabsShowTheirRows",
+        "io.weave.client.ui.NetworkRecordsUiTest#closedRequestShowsMeasuredBytesDurationAndSetupTime",
+        "io.weave.client.ui.NetworkRecordsUiTest#requestAndDnsSheetsKeepRuleSeedsAndNeverRunACheckOnOpen",
+        "io.weave.client.ui.NetworkRecordsUiTest#aFailedRequestOpensTheCheckWithItsAddress",
+        "io.weave.client.ui.NetworkRecordsUiTest#invalidAddressCannotBeChecked",
+        "io.weave.client.ui.NetworkRecordsUiTest#reportPreviewHasNoHostNames",
+        "io.weave.client.ui.NetworkRecordsUiTest#disconnectingRemovesEveryRow",
+        "io.weave.client.ui.MeasureUiTest#everyToolStopsThenCompletesWithTheChosenParameters",
+        "io.weave.client.ui.MeasureUiTest#nothingIsAvailableWithoutAConnection",
+        "io.weave.client.ui.MeasureUiTest#allSevenCardsOpenTheMatchingToolWithoutStartingAProbeAtLargeFontInRtl",
+        "io.weave.client.ui.MeasureUiTest#uploadInProgressKeepsTheActualDownloadAndStopsOnTheFinalValue",
+        "io.weave.client.ui.MeasureUiTest#comparisonRunsOnlyAfterATapAndRanksLines",
+        "io.weave.client.ui.MeasureUiTest#leavingARunningMeasurementCancelsIt",
+        "io.weave.client.ui.MeasureUiTest#loadingANodeKeepsTheOpenToolAcrossTheReconnect",
+        "io.weave.client.ui.MeasureUiTest#ownSpeedServersReplaceTheDefaultOnes",
+        "io.weave.client.ui.MeasureUiTest#ownStunServerIsTheOnlyOneContacted",
+        "io.weave.client.ui.MeasureUiTest#certificateProblemsAreNamed",
+        "io.weave.client.ui.MeasureUiTest#onlyAnEmptyTargetTakesTheKeyboardWhenParametersOpen",
+        "io.weave.client.ui.MeasureUiTest#pathCanTargetANodeServer",
+        "io.weave.client.ui.MeasureUiTest#meteredBatchRequiresConsentAndDividesTheLimit",
+        "io.weave.client.ui.MeasureUiTest#entryMatrixContainsOnlyMeasuredTimesAndGaps",
+        "io.weave.client.ui.MeasureUiTest#shareWaitsForConsentAndExplainsLossyExports",
+        "io.weave.client.core.diagnostics.NetworkRecordsParsingTest#parsesRowsAndKeepsUnknownReasonsVisible",
+        "io.weave.client.core.diagnostics.NetworkRecordsParsingTest#ruleUsageParses",
+        "io.weave.client.core.diagnostics.NetworkRecordsParsingTest#diagnosisParses",
+        "io.weave.client.core.diagnostics.NetworkRecordsParsingTest#malformedMatchingFlowCannotProveProxy",
+        "io.weave.client.core.diagnostics.LineMeasurementParsingTest#latencyAndSpeedParse",
+        "io.weave.client.core.diagnostics.LineMeasurementParsingTest#udpParses",
+        "io.weave.client.core.diagnostics.LineMeasurementParsingTest#tlsParsesAndKeepsUnknownProblems",
+        "io.weave.client.core.diagnostics.LineMeasurementParsingTest#pathParses",
+        "io.weave.client.ui.ControlToolsUiTest#dailySuccessRatesAreReadInOrderWithGaps",
+        "io.weave.client.ui.ControlToolsUiTest#dailyCellsAlignForWholeFractionalAndSparseRatesAtLargeFont",
+        "io.weave.client.ui.ControlToolsUiTest#aLimitIsChosenSavedAppliedAndRemoved",
+        "io.weave.client.ui.ControlToolsUiTest#systemAppsAreRefusedAndLimitsThatDoNotApplyAreCalledOut",
+        "io.weave.client.ui.ControlToolsUiTest#backgroundBlockingNeedsUsageAccessAndTurnsOnOnceItIsGranted",
+        "io.weave.client.ui.ControlToolsUiTest#withdrawnUsageAccessIsShownUntilItIsBack",
+        "io.weave.client.ui.ControlToolsUiTest#usageIsShownAndAnUnreadableFileCanBeCleared",
+        "io.weave.client.ui.ControlToolsUiTest#applicationRowReadsEveryEnabledRestrictionAndOpensTheEditor",
+        "io.weave.client.ui.ControlToolsUiTest#anUnreadableFileIsNotShownAsNoLimits",
+        "io.weave.client.ui.ControlToolsUiTest#theReportAsksForHistoryThenComparesNodes",
+        "io.weave.client.ui.ControlToolsUiTest#captureNeedsAnAppAndItsFileCanBeDeleted",
+        "io.weave.client.ui.ControlToolsUiTest#aFinishedFileStaysReachableWithoutAConnection",
+        "io.weave.client.core.control.AppControlStoreTest#limitsAlertsAndUsageAreStoredApart",
+        "io.weave.client.core.control.AppControlStoreTest#creatingTheLimitsNeverWaitsForTheProfileLock",
+        "io.weave.client.core.control.AppControlStoreTest#oneDamagedRowKeepsTheOthersAndBlocksItsApp",
+        "io.weave.client.core.control.AppControlStoreTest#coreStatusIsParsedAndCrossesProcesses",
+        "io.weave.client.core.control.AppControlStoreTest#captureStatusNamesWhyItEnded",
+        "io.weave.client.core.control.AppControlStoreTest#remindersUseTheirOwnChannelAndARecoveredNodeIsWithdrawn",
+        "io.weave.client.core.diagnostics.CoreApiParseTest#leavesDestinationEmptyWhenOnlyThePortIsKnown",
+        "io.weave.client.core.diagnostics.CoreApiParseTest#ignoresDuplicateIdsAndNullFieldsWithoutLosingValidNumericPort",
+        "io.weave.client.core.diagnostics.CoreApiParseTest#parsesTheControllerConnectionTable",
+        "io.weave.client.core.diagnostics.CoreApiParseTest#reportsTruncationWithoutParsingPastTheDisplayedLimit",
+        "io.weave.client.core.diagnostics.CoreApiParseTest#controllerInvalidCounterIsMissingNotANewBaseline",
+        "io.weave.client.core.diagnostics.CoreApiParseTest#appCloseSnapshotRejectsConflictingDuplicateIdsButKeepsExactPositiveDuplicates",
+        "io.weave.client.core.diagnostics.CoreApiParseTest#destructiveOwnerUidNeverCoercesTextFractionOrOutOfRangeNumber",
+        "io.weave.client.core.diagnostics.CoreApiParseTest#fakeOwnerCacheCannotBypassCurrentFrameEligibility",
+        "io.weave.client.core.vpn.Android197NativeBenchmarkTest#frameworkSnapshotsAndActualPackageResolution",
+        "io.weave.client.ui.CustomGroupLargeSearchUiTest#overlongFilterPasteCannotEnableSavingTheTruncatedPrefix",
+        "io.weave.client.ui.LibraryToolsUiTest#refreshedCatalogKeepsCurrentComparisonSelection",
+        "io.weave.client.ui.LibraryToolsUiTest#pendingCatalogRetainsComparisonIntentWithoutResurrectingCancelledSelection",
+        "io.weave.client.ui.RuleSetSaveFailureTest#oldSaveCannotCloseReopenedEditorForTheSameSet"
+      ],
+      "count": 270,
+      "args": {
+        "isolatedLocalHistoryTest": "true",
+        "captureUi": "true",
+        "weaveQaRun": "managedarmfull",
+        "weaveHostedSlowTiming": "1"
+      },
+      "component": "io.weave.client.next.test/androidx.test.runner.AndroidJUnitRunner",
+      "raw": "quality-regressions.txt"
+    },
+    "vpn": {
+      "selector": [
+        "io.weave.client.core.engine.NetworkRecordsVpnTest",
+        "io.weave.client.core.engine.MeasureVpnTest",
+        "io.weave.client.core.engine.AppControlVpnTest",
+        "io.weave.client.core.hotspot.HotspotShareDeviceTest"
+      ],
+      "explicit_methods": [
+        "io.weave.client.core.engine.NetworkRecordsVpnTest#realTunTrafficIsRecordedDiagnosedAndForgotten",
+        "io.weave.client.core.engine.MeasureVpnTest#everyMeasurementRunsThroughTheRealCore",
+        "io.weave.client.core.engine.AppControlVpnTest#limitsFollowTheScreenAndTheCounterWithoutAReconnectAndCaptureHoldsOneApp",
+        "io.weave.client.core.hotspot.HotspotShareDeviceTest#hotspotRunsBehindTheCoreAndSurvivesItsHelper"
+      ],
+      "count": 4,
+      "args": {
+        "isolatedVpnTest": "true",
+        "weaveHostedSlowTiming": "1"
+      },
+      "component": "io.weave.client.next.test/androidx.test.runner.AndroidJUnitRunner",
+      "raw": "vpn-instrumentation.txt"
+    },
+    "h1": {
+      "selector": [
+        "io.weave.client.core.vpn.Android197NativeBenchmarkTest#isolatedRankingOneFreshProcess"
+      ],
+      "explicit_methods": [
+        "io.weave.client.core.vpn.Android197NativeBenchmarkTest#isolatedRankingOneFreshProcess"
+      ],
+      "count": 1,
+      "args": {},
+      "component": "io.weave.client.next.test/androidx.test.runner.AndroidJUnitRunner",
+      "raw": "isolated-rank-H-1-instrumentation.txt"
+    },
+    "h4": {
+      "selector": [
+        "io.weave.client.core.vpn.Android197NativeBenchmarkTest#isolatedRankingFourFreshProcess"
+      ],
+      "explicit_methods": [
+        "io.weave.client.core.vpn.Android197NativeBenchmarkTest#isolatedRankingFourFreshProcess"
+      ],
+      "count": 1,
+      "args": {},
+      "component": "io.weave.client.next.test/androidx.test.runner.AndroidJUnitRunner",
+      "raw": "isolated-rank-H-4-instrumentation.txt"
+    },
+    "picker": {
+      "selector": [
+        "io.weave.client.ui.BackupDocumentPickerIntegrationTest#retiringTheOwnerDuringRealProviderOpenDoesNotReadOrPublish",
+        "io.weave.client.ui.BackupDocumentPickerIntegrationTest#truncatedResultLeavesRecordsUntouchedAndASecondPickerSelectionPreviews"
+      ],
+      "explicit_methods": [
+        "io.weave.client.ui.BackupDocumentPickerIntegrationTest#retiringTheOwnerDuringRealProviderOpenDoesNotReadOrPublish",
+        "io.weave.client.ui.BackupDocumentPickerIntegrationTest#truncatedResultLeavesRecordsUntouchedAndASecondPickerSelectionPreviews"
+      ],
+      "count": 2,
+      "args": {
+        "weaveDedicatedBackupSerial": "ACTUAL_GUEST_SERIAL"
+      },
+      "component": "io.weave.client.next.acceptance.test/androidx.test.runner.AndroidJUnitRunner",
+      "raw": "backup-picker.txt"
+    }
+  },
+  "order": [
+    "storage",
+    "routing",
+    "import",
+    "quality",
+    "vpn",
+    "h1",
+    "h4",
+    "picker"
+  ],
+  "all_exec_count": 526,
+  "distinct_count": 525,
+  "cross_phase_duplicates": {
+    "io.weave.client.ui.LargeNodePickerIntegrationTest#narrowPrefixSurvivesAHealthReorderWithoutFlashingAnEmptyList": 2
+  },
+  "source_selected_classes": 116,
+  "class_pins": {
+    "io.weave.client.ui.SavedReloadIntegrationTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/SavedReloadIntegrationTest.kt",
+      "git": "62ecee8c23e89b05e7537c33d2eefd0d7c88dfe8",
+      "bytes": 25547,
+      "sha256": "735f4c9b632a09509021f274f20ac3f92a2ff01b58f220df537e24fab71bc615"
+    },
+    "io.weave.client.subscription.SubscriptionRefreshReviewIntegrationTest": {
+      "path": "app/src/androidTest/java/io/weave/client/subscription/SubscriptionRefreshReviewIntegrationTest.kt",
+      "git": "e4d2e345ba852e5ffcc01c8476caff1eb965ca05",
+      "bytes": 19891,
+      "sha256": "d1967b18d31ec3c67a81aa067d373bc609f4057d4c94948c120026b57e345a80"
+    },
+    "io.weave.client.subscription.SubscriptionStoreIntegrationTest": {
+      "path": "app/src/androidTest/java/io/weave/client/subscription/SubscriptionStoreIntegrationTest.kt",
+      "git": "d11c17179ad23b81bc3c6ab150a6dd4589dcc547",
+      "bytes": 79649,
+      "sha256": "1410d2195015e08d122b5ec9dee5d5e2dafb80bb8b3e59bfe7201bf97f1d0980"
+    },
+    "io.weave.client.data.CrossProcessSettingsIntegrationTest": {
+      "path": "app/src/androidTest/java/io/weave/client/data/CrossProcessSettingsIntegrationTest.kt",
+      "git": "e971f046bf1f7e6763816aec4e06cb395a46a437",
+      "bytes": 8242,
+      "sha256": "cb56b46b367ee4a258f477d290db14c9442d62e11a27bf4e3b727717a2005e0a"
+    },
+    "io.weave.client.routing.RemoteRuleSetStoreIntegrationTest": {
+      "path": "app/src/androidTest/java/io/weave/client/routing/RemoteRuleSetStoreIntegrationTest.kt",
+      "git": "8358d6a1093c0972813aa0d8dd8d7e51cfa10613",
+      "bytes": 20254,
+      "sha256": "6bcf6166bc48d1fbdf08d946243bddf30d23f62a3b210cbedba89a7094d6a9f6"
+    },
+    "io.weave.client.subscription.SubscriptionTransferIntegrationTest": {
+      "path": "app/src/androidTest/java/io/weave/client/subscription/SubscriptionTransferIntegrationTest.kt",
+      "git": "4bf09145f6511eedc9fc54ffd9011292a7327603",
+      "bytes": 17003,
+      "sha256": "ec69852bc29a1ffd451c0885fe4b0fa3cb601c0ea6a272a9140c8e5e4bfcd6eb"
+    },
+    "io.weave.client.transfer.BackupRestoreIntegrationTest": {
+      "path": "app/src/androidTest/java/io/weave/client/transfer/BackupRestoreIntegrationTest.kt",
+      "git": "286eb0e04ee4fe0c1fa8d8fe40a6f3610b01c987",
+      "bytes": 36152,
+      "sha256": "7e26c95de6ff7a542e0f2ffcd590b68ab73792973ba7a8a78d443b83ca361e25"
+    },
+    "io.weave.client.data.ProfileRecoveryIntegrationTest": {
+      "path": "app/src/androidTest/java/io/weave/client/data/ProfileRecoveryIntegrationTest.kt",
+      "git": "f5b1824a08a51d03bf1f3e1714cf351504130f87",
+      "bytes": 10720,
+      "sha256": "303de77e1c46f4da34a2f8402806e5538825e769bd715a6e555186c4a05d5d2f"
+    },
+    "io.weave.client.ui.StartupRecoveryIntegrationTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/StartupRecoveryIntegrationTest.kt",
+      "git": "6c8a48327d3af375912e1f41b32ae8bb505453b1",
+      "bytes": 7135,
+      "sha256": "9d581d24869f5eb04012401bd0b4fdc74bec6c82f4fc0d3314680a3143e3f4f1"
+    },
+    "io.weave.client.subscription.SubscriptionFocusedReadIntegrationTest": {
+      "path": "app/src/androidTest/java/io/weave/client/subscription/SubscriptionFocusedReadIntegrationTest.kt",
+      "git": "b9553e9f7f3faa1a2918223435015d4b98579cbf",
+      "bytes": 9854,
+      "sha256": "85a6776b1d640dca4fe419fe022973f60267ebdbd800cf4bff9ce1ee48cc4d3b"
+    },
+    "io.weave.client.subscription.QrImageReaderIntegrationTest": {
+      "path": "app/src/androidTest/java/io/weave/client/subscription/QrImageReaderIntegrationTest.kt",
+      "git": "f8571622ce7a6bfd062a86b0217df9b5ef76cfe3",
+      "bytes": 3152,
+      "sha256": "550b5ca4a715786111dc229d46c3784b24c02619092194255bb73d06b4cd18f1"
+    },
+    "io.weave.client.subscription.QrLumaIntegrationTest": {
+      "path": "app/src/androidTest/java/io/weave/client/subscription/QrLumaIntegrationTest.kt",
+      "git": "13f81abb2248b40e05b139030eba100681fb72e4",
+      "bytes": 4451,
+      "sha256": "bdfaf11ab3bd0cba9c5e2ad71c0cc9393f093cb0bd752d871f195e4c135d3c0a"
+    },
+    "io.weave.client.transfer.DavIncomingStageAndroidTest": {
+      "path": "app/src/androidTest/java/io/weave/client/transfer/DavIncomingStageAndroidTest.kt",
+      "git": "7bd3d40e37b5af2f6ddbecab0b21600948b871e1",
+      "bytes": 1625,
+      "sha256": "249000e8369c7ffd0694f15a201896c2d15c6827cfbd5ba68554e8e80777dd68"
+    },
+    "io.weave.client.ui.PrimaryFlowRegressionTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/PrimaryFlowRegressionTest.kt",
+      "git": "751b0a78897ae321d1fa23bd3a9315ccc4524097",
+      "bytes": 7167,
+      "sha256": "9d63b1b9ad6d4c1f5a69fcfea9e1d8cc5f6cd2f1dd02047244c0da8e551ba2ca"
+    },
+    "io.weave.client.ui.MainActivityRoutingJourneyTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/MainActivityRoutingJourneyTest.kt",
+      "git": "b6a2412f6dea3dc3d6675235fe69f193e7231ce4",
+      "bytes": 12172,
+      "sha256": "81ba4b94e6bafea1d15fcc87ed1b1d7ad60e9fc98b56e60be8f4bca56e020429"
+    },
+    "io.weave.client.ui.WeaveAdaptiveControlsTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/WeaveAdaptiveControlsTest.kt",
+      "git": "4f3f531d14a50485f11ec27f27d81c057de317c8",
+      "bytes": 3407,
+      "sha256": "555b3c74fbf67c5847034fdfef6c04ac725dcde3257254c3a71cf7d4eb90c799"
+    },
+    "io.weave.client.ui.HomeHeroGeometryTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/HomeHeroGeometryTest.kt",
+      "git": "dfcadb4a48d3d4ac484caf1afba16f6ccb2476a2",
+      "bytes": 19024,
+      "sha256": "0cadb85dc9c4de9d468a0da6b599e22a0e1a40b90413221a6ff6671d985ba97d"
+    },
+    "io.weave.client.ui.ToolRestorationTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/ToolRestorationTest.kt",
+      "git": "fb204c3bba9264ce78e4e3670ce3856f8b906935",
+      "bytes": 10507,
+      "sha256": "ade4cff650058fd301ded1477b2d66204e3c46453b124dfccd5c7f03a55d08f8"
+    },
+    "io.weave.client.ui.ProductFlowVisualTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/ProductFlowVisualTest.kt",
+      "git": "c53cf28a257aaf56e59a21c2333325e4c04ae93e",
+      "bytes": 4908,
+      "sha256": "b208156bf6eedf9e795f08abdf263566989e6b2c333b52e89c3944dc844050f7"
+    },
+    "io.weave.client.ui.ProductExperienceUiTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/ProductExperienceUiTest.kt",
+      "git": "192f0a482d44cabaa2e67e2d8d775726e488f3b4",
+      "bytes": 20370,
+      "sha256": "59cbb25fe2d2eeef96cbd217f677b4bb58850cbfd723c32c2e2ea31de714022a"
+    },
+    "io.weave.client.ui.SessionTrafficRingTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/SessionTrafficRingTest.kt",
+      "git": "30dbaeed4e305981a75c3bd87b5bddd5b56b34b1",
+      "bytes": 5150,
+      "sha256": "7437afd9bba74095b2e9e7679d19c33142b2e056b63e18b8e6046bec1c8c145e"
+    },
+    "io.weave.client.ui.ExternalImportOwnershipUiTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/ExternalImportOwnershipUiTest.kt",
+      "git": "75535cf78f73f6758d1a6a63c64493031ba759c0",
+      "bytes": 2580,
+      "sha256": "f4f062aec225d7455b8c397d936683188eb949f88f647f4f1a623d9070220b24"
+    },
+    "io.weave.client.ui.WeaveEntranceDeviceTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/WeaveEntranceDeviceTest.kt",
+      "git": "c8c20096d4434e561430c6f36a674b6cad726fd5",
+      "bytes": 2980,
+      "sha256": "c174d1250761d33bc343a26ce321f4d99fde36804edb6e509516d7e0f7bcf307"
+    },
+    "io.weave.client.ui.NetworkSettingsSaveIntegrationTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/NetworkSettingsSaveIntegrationTest.kt",
+      "git": "976da605f1adf433e30737d455508fc27b688d91",
+      "bytes": 3458,
+      "sha256": "d04b7ac538ed529d4ff57da02cd56c180b79e4197731d14c950e6856861ec74f"
+    },
+    "io.weave.client.ui.FirstImportIntegrationTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/FirstImportIntegrationTest.kt",
+      "git": "a3f687f15f7e2961821596ed57c2ff7ab85a004e",
+      "bytes": 2845,
+      "sha256": "5d726ade804eba967d7ae0fd7e282b11432e0e805d3161bd3e32abf4e9066186"
+    },
+    "io.weave.client.ui.SubscriptionPickerUnavailableTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/SubscriptionPickerUnavailableTest.kt",
+      "git": "3359169223f411b34ba6ce873e0e7a13bc15914b",
+      "bytes": 6136,
+      "sha256": "caaa70c2e7d26f01de7f0471e3ef9be38ae7d951a7c2f2c02ca74ed1f45a746f"
+    },
+    "io.weave.client.ui.StyledShareIntegrationTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/StyledShareIntegrationTest.kt",
+      "git": "f9e1b4d9a95602534a8ef65c59921f2ce4c6cf9a",
+      "bytes": 2190,
+      "sha256": "dd23b525f9b98779be6c7b335d34ecb40cf681dd400e2650aa41657c3a52242a"
+    },
+    "io.weave.client.ui.LargeNodePickerIntegrationTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/LargeNodePickerIntegrationTest.kt",
+      "git": "a3de5c5228a9eb99f9b741ec71ea27468cb7c3e3",
+      "bytes": 3241,
+      "sha256": "d5c8a078144a2530bd59aece5576e2df3c701a659bf0cdbeeea13f2da8b36b81"
+    },
+    "io.weave.client.ui.PackagedAppLocaleIntegrationTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/PackagedAppLocaleIntegrationTest.kt",
+      "git": "d662beb4e5ec74ed1cf24cedc71221c0f69ef663",
+      "bytes": 2006,
+      "sha256": "840e1aff0319ec6338cfaf505981125b357aeb88a2f0a7b86b69c390b2341d9b"
+    },
+    "io.weave.client.ui.QuickMigrationIntegrationTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/QuickMigrationIntegrationTest.kt",
+      "git": "41369757893e1c3a37026345a2ac7a6ceb6201b0",
+      "bytes": 2850,
+      "sha256": "cf85daa1cdd49ad169210f18fb78be85b3590cd9c9ae2bad46082474882c6590"
+    },
+    "io.weave.client.ui.SubscriptionAutoUpdateLayoutTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/SubscriptionAutoUpdateLayoutTest.kt",
+      "git": "81400cede926381b51a97f2c9a2c9254435512c8",
+      "bytes": 2037,
+      "sha256": "c79d9175358857cc66f89aba4c21ef4e7ac2c91f72c2dcbbc3f87f8a24f15665"
+    },
+    "io.weave.client.ui.LocalizedSettingsLayoutTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/LocalizedSettingsLayoutTest.kt",
+      "git": "85ffc96fd413c1081f76c3baf5b77a9e2abbe859",
+      "bytes": 6221,
+      "sha256": "782aa5cc95de49f898ca7e9bcb45776bdd2b5c8265fde45dbb9a91e844fa7182"
+    },
+    "io.weave.client.ui.VpnShortcutConfirmationIntegrationTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/VpnShortcutConfirmationIntegrationTest.kt",
+      "git": "addafec55f751419660ebb08d3dbb2f974a40cd4",
+      "bytes": 1385,
+      "sha256": "d5a63d7fa3e98ef09c8f1c6c229995ba1806539e58be55c96ef935e8d83367ac"
+    },
+    "io.weave.client.core.engine.MihomoProviderIntegrationTest": {
+      "path": "app/src/androidTest/java/io/weave/client/core/engine/MihomoProviderIntegrationTest.kt",
+      "git": "f184afe454befc97f2ff81838505a9ef358340f6",
+      "bytes": 28376,
+      "sha256": "0375fae1206d84ea42f37d17cfad5d3b7efbe09d522b3f2f8368d12b7cb6ae77"
+    },
+    "io.weave.client.core.engine.WeaveNetworkingIntegrationTest": {
+      "path": "app/src/androidTest/java/io/weave/client/core/engine/WeaveNetworkingIntegrationTest.kt",
+      "git": "78e37b34db2dba8d8dafc07ecdaf426a465f05f9",
+      "bytes": 9803,
+      "sha256": "51ee7f17e84febaf72d7fcd2b7b7058b955475300e6d2de64b3925aae92e87f1"
+    },
+    "io.weave.client.core.engine.RoutingExtrasConfigTest": {
+      "path": "app/src/androidTest/java/io/weave/client/core/engine/RoutingExtrasConfigTest.kt",
+      "git": "f605d8b8ada75e4647a20db79db83dfb83046ccf",
+      "bytes": 12067,
+      "sha256": "d7cc29dddf9d889a4d2261dbbe7f48fffbe6e084d36ddbfd5dc51b7e9de4028f"
+    },
+    "io.weave.client.core.engine.ShareGrantNativeIntegrationTest": {
+      "path": "app/src/androidTest/java/io/weave/client/core/engine/ShareGrantNativeIntegrationTest.kt",
+      "git": "12811f9740ffee47f0d7a8f35fb468fb24a5351b",
+      "bytes": 8638,
+      "sha256": "7b009647150b639eeea8160202c1ff69eebae33695a03745909fe9a0f51de511"
+    },
+    "io.weave.client.core.engine.DnsPathNativeIntegrationTest": {
+      "path": "app/src/androidTest/java/io/weave/client/core/engine/DnsPathNativeIntegrationTest.kt",
+      "git": "0bbed807db2d55e5af223629e952a131ed512d0e",
+      "bytes": 3917,
+      "sha256": "855871a9b13b7b5a93c7a2091dd65f123e2b128917047d9347721e68746bc83d"
+    },
+    "io.weave.client.core.engine.MihomoStartupConfigurationTest": {
+      "path": "app/src/androidTest/java/io/weave/client/core/engine/MihomoStartupConfigurationTest.kt",
+      "git": "9a7da4a7e2db097576c66eb7e39c39b26f9c7e88",
+      "bytes": 11860,
+      "sha256": "3544a4697b36165ab10f817af0b69f61afbccf2dab8b2041b7aafc4f6685a6a1"
+    },
+    "io.weave.client.core.vpn.TrustedLanIntegrationTest": {
+      "path": "app/src/androidTest/java/io/weave/client/core/vpn/TrustedLanIntegrationTest.kt",
+      "git": "ce671be8992fed4ac750dcd08d1d7705fde5a55f",
+      "bytes": 7878,
+      "sha256": "de21c1d49b588db69e1a7b5e404e084f6fb889c7a2f687847d8149805a9d2458"
+    },
+    "io.weave.client.core.vpn.HotspotScopedGrantsTest": {
+      "path": "app/src/androidTest/java/io/weave/client/core/vpn/HotspotScopedGrantsTest.kt",
+      "git": "f1a80c0695e84f84113f144890e2574019368d48",
+      "bytes": 3897,
+      "sha256": "23b9e8f168b2f169b328c9092530cc902eaa3b32dc8a4b70abe960aef27927d0"
+    },
+    "io.weave.client.ui.HotspotDeviceManagementUiTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/HotspotDeviceManagementUiTest.kt",
+      "git": "60ab5f8f75b4ec589106c1ddbb1610a1e29529c2",
+      "bytes": 2129,
+      "sha256": "f05d661f9ccca89b19562896c3237a06d2ac9ee94abb4ee8f98c147a919c8ab2"
+    },
+    "io.weave.client.core.share.ShareGuideServerTest": {
+      "path": "app/src/androidTest/java/io/weave/client/core/share/ShareGuideServerTest.kt",
+      "git": "4a2c1dadd631fb184d0c4f6bd67942ce877f6610",
+      "bytes": 8906,
+      "sha256": "0ff3f1125f355c4d6641a8bfdecaab75f7a398d8e0df2285398c083c68d0e1ad"
+    },
+    "io.weave.client.subscription.ExternalImportDispatchTest": {
+      "path": "app/src/androidTest/java/io/weave/client/subscription/ExternalImportDispatchTest.kt",
+      "git": "aa2fa38502df3fbbe33faac9a01cc82898b7b669",
+      "bytes": 1846,
+      "sha256": "4869bbbdb794f899f428401902a99ccb85a9e7ce27402666d783083f9a288029"
+    },
+    "io.weave.client.ui.LanConfirmationOverflowUiTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/LanConfirmationOverflowUiTest.kt",
+      "git": "38f07b3d045a338a371d56e87f08e76571d81c45",
+      "bytes": 2051,
+      "sha256": "7bfd842e1cb43b8aa1b6bfde80116d9e5d5110b12360efc074b8f69e0ec83907"
+    },
+    "io.weave.client.ui.DiagnosticsHomeUiTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/DiagnosticsHomeUiTest.kt",
+      "git": "66a1440797b87d233dc867b336cc00eb4a87c31c",
+      "bytes": 7671,
+      "sha256": "f254eaedb8179a3028c34e98de92474e3a6ca51c795acc042c3c4da4be9e0384"
+    },
+    "io.weave.client.ui.LiveConnectionUiTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/LiveConnectionUiTest.kt",
+      "git": "2154292adcfef72f4fde43e0ab8720b80f97c173",
+      "bytes": 12315,
+      "sha256": "2fa93806326905f44581a5b1f60c1ead433b4e03e987f95c016c2eb1d8fbba42"
+    },
+    "io.weave.client.ui.AutomationDiagnosticsIntegrationTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/AutomationDiagnosticsIntegrationTest.kt",
+      "git": "2598b657ebfeb91e2933e64eb60ed93a8d4efd90",
+      "bytes": 25332,
+      "sha256": "c3b96f08b5d00957688f795ffda76bf41f2a376d245a9e3cff045ce8498096c9"
+    },
+    "io.weave.client.ui.GuardResumeStatusUiTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/GuardResumeStatusUiTest.kt",
+      "git": "903db5ea5c8beddaf23e3ab1b72fd5d3ae883e7f",
+      "bytes": 5195,
+      "sha256": "3d05678f19845991b675458c7241cdac9c869c0d8f7e1c4203f219ff936246c3"
+    },
+    "io.weave.client.ui.NetworkRuleEditorTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/NetworkRuleEditorTest.kt",
+      "git": "fd6523b7126057a7016d0123452c3c6fef972fc2",
+      "bytes": 10533,
+      "sha256": "dc2aaaef08f799c18fcccea2574f9d7440c30ddd9ac56450f993cd14f6799f49"
+    },
+    "io.weave.client.ui.RoutingExtrasUiTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/RoutingExtrasUiTest.kt",
+      "git": "1d9baee11af909b1365611ce7f85c50aa9b1de84",
+      "bytes": 10741,
+      "sha256": "90f26c9c487f0a908520d55c76fd5b53b06f500d5830ba42df897a141c0a367b"
+    },
+    "io.weave.client.ui.PowerToolsUiTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/PowerToolsUiTest.kt",
+      "git": "20cde259425bd08715916f06ef89153e70312f88",
+      "bytes": 8916,
+      "sha256": "79c35b4754407f32ab64de2d507000c6dbe70ead7e0a52757a6c57fccd7ede0f"
+    },
+    "io.weave.client.ui.LibraryToolsUiTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/LibraryToolsUiTest.kt",
+      "git": "76667e2f7b1addc172f9748eb2f8d35091f89d6b",
+      "bytes": 13655,
+      "sha256": "f29b20d977fed055d58f93f2ccb40cb5918853d70693537787231645a456afc9"
+    },
+    "io.weave.client.ui.TrafficCalendarLocaleUiTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/TrafficCalendarLocaleUiTest.kt",
+      "git": "942d91cec44e69ea332ba724d35a7e9a16574dcc",
+      "bytes": 2101,
+      "sha256": "9419f08d1ef28a10e76e333792103f875fa7730bd6d83216bb95249db4cea3a4"
+    },
+    "io.weave.client.ui.ManualNodeSaveUiTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/ManualNodeSaveUiTest.kt",
+      "git": "c13f7cf582bef96ae7587871df7287a14bcee741",
+      "bytes": 2928,
+      "sha256": "013cb6f32f3a77877393b057f98d77ae308dc346c4403bbce2beea1b4ddfad2f"
+    },
+    "io.weave.client.core.vpn.AlwaysOnPolicyDeviceTest": {
+      "path": "app/src/androidTest/java/io/weave/client/core/vpn/AlwaysOnPolicyDeviceTest.kt",
+      "git": "506f460dad993d113c764b4347b9ea9745119c64",
+      "bytes": 3160,
+      "sha256": "9cfd9a6cceadbe5e2cb4d3b1afd280118f7a4d723b2314a107c36fb9c4b69a2b"
+    },
+    "io.weave.client.ui.DiagnosticSummaryUiTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/DiagnosticSummaryUiTest.kt",
+      "git": "2ad514f3053891be973cf5a3157f3d36f6de5203",
+      "bytes": 19577,
+      "sha256": "6bda26e748ed1e549c6562d14579411cb451f8b2fef4a27701afc6f48c630b8b"
+    },
+    "io.weave.client.ui.LocalEvidenceJourneyTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/LocalEvidenceJourneyTest.kt",
+      "git": "607c97f39aeb1ecaf7771957be9527b1a17a2a18",
+      "bytes": 8174,
+      "sha256": "8546e2714dd6f3e75a73623315993ecf6fbe0ee62d86b74e1ec60d7bd75bcc0b"
+    },
+    "io.weave.client.core.diagnostics.AndroidLinkObservationTest": {
+      "path": "app/src/androidTest/java/io/weave/client/core/diagnostics/AndroidLinkObservationTest.kt",
+      "git": "b34a5c7fd7ffca850604fda81913e772d16d4bb5",
+      "bytes": 1583,
+      "sha256": "8b1df96cf75c66d7c782b474b0efa84bb9f1edc451b9670a7a5f25acd2ef9b34"
+    },
+    "io.weave.client.ui.SettingsScreenUiTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/SettingsScreenUiTest.kt",
+      "git": "1fc04e292576c3206ea7d4382f62cba7a16f5070",
+      "bytes": 18388,
+      "sha256": "2b85ff861bd4761304ddf6b4a2650da562fee89c98b2b70e054ad4180898df45"
+    },
+    "io.weave.client.ui.RoutesScreenUiTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/RoutesScreenUiTest.kt",
+      "git": "6d3fb7d07577334da1836c966b30daaa0d793147",
+      "bytes": 19090,
+      "sha256": "08113713861f04b20b510f95028acf22f37e049aa4a1b6be29e0ead41f6e31aa"
+    },
+    "io.weave.client.ui.SubscriptionsScreenUiTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/SubscriptionsScreenUiTest.kt",
+      "git": "c03027d3d72e874533a60693c9de9143b95bff82",
+      "bytes": 10751,
+      "sha256": "54db3406057edf940d2fc1841b6a619e5623f8f84636a38c6712d553d41f7e97"
+    },
+    "io.weave.client.ui.DeviceFeedbackUiTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/DeviceFeedbackUiTest.kt",
+      "git": "d8fde3fd245c6f1ae0d09cb543e793e61c51de37",
+      "bytes": 8412,
+      "sha256": "eeb562ff0fa5624d4d6f62d145701987f30a18538b39f697078ee1343e8e29c5"
+    },
+    "io.weave.client.ui.LinkHistoryUiTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/LinkHistoryUiTest.kt",
+      "git": "b0aff491d15026a49e7aa28c43ed4e740c1a1f31",
+      "bytes": 4025,
+      "sha256": "4098d06c986f16dba8ac54c25ee54f8b26fea24f7589ea6cd21fa315385c433c"
+    },
+    "io.weave.client.core.diagnostics.LinkHistoryStorageTest": {
+      "path": "app/src/androidTest/java/io/weave/client/core/diagnostics/LinkHistoryStorageTest.kt",
+      "git": "babd13845eee788256b64b275ef6813794f66ed8",
+      "bytes": 2917,
+      "sha256": "39c893ef3a8c900920b74414acfd960a68535e8952dde6ef9194736cc82540f1"
+    },
+    "io.weave.client.ui.ProductGuideUiTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/ProductGuideUiTest.kt",
+      "git": "b8d67380048e6f36dc9f69fd11b211e12fdd2ede",
+      "bytes": 2219,
+      "sha256": "ac5cf2255ec62d5426e70f474c37d5b0211a10a98d3fb4306102ba60dca2ff39"
+    },
+    "io.weave.client.ui.ShareGrantPickerUiTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/ShareGrantPickerUiTest.kt",
+      "git": "e7f6e04940ab84202b54c586f8cb8c424ac68a32",
+      "bytes": 2760,
+      "sha256": "2ae0b20da1ab6f48043c896b4752908c8be5286914784a4426cd137ae3f32b51"
+    },
+    "io.weave.client.ui.update.NextReleaseFeedTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/update/NextReleaseFeedTest.kt",
+      "git": "8b718864e86cbfe00a30e08552011f29e8ce7adc",
+      "bytes": 5020,
+      "sha256": "4fcdd2d941508c5dd615abe9849f89a503bab979c045251d2226d567c15f1cb4"
+    },
+    "io.weave.client.ui.update.NextUpdateOptOutTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/update/NextUpdateOptOutTest.kt",
+      "git": "3be9f97a627072d0c6059287cc3dcb90858c3f5b",
+      "bytes": 20395,
+      "sha256": "f3450b5cf7854060a891a95d72d5e668685f4d0fa4fd6ffcd66f0254f6235cab"
+    },
+    "io.weave.client.ui.MonetThemeUiTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/MonetThemeUiTest.kt",
+      "git": "8994c800b75740fbfd20b1262445f58024a95c98",
+      "bytes": 7635,
+      "sha256": "57467241da18f59004971938ba4ce7b1a978d0b4e66ed23c58ddf820bf726230"
+    },
+    "io.weave.client.ui.NextUpdateUiTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/NextUpdateUiTest.kt",
+      "git": "2c7ea41d3e8cb24e9c0a07df40b1b265a237e0d2",
+      "bytes": 19086,
+      "sha256": "ffe7e72078878684d8e5d58b65ff10c20db3fb6d39ad8d65e1286490f5e9770f"
+    },
+    "io.weave.client.ui.SubscriptionLibraryUiTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/SubscriptionLibraryUiTest.kt",
+      "git": "fead6357e4bc57cd50d75ba235d8ca5102c52b79",
+      "bytes": 28333,
+      "sha256": "707e50bf42091f7535797fea3f0071e3dc5aa27658a1c232582530dbb3138153"
+    },
+    "io.weave.client.ui.SubscriptionDetailScrollTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/SubscriptionDetailScrollTest.kt",
+      "git": "f64b8e859e556d09fcafa64dfb3dbf14dfb25c8a",
+      "bytes": 16121,
+      "sha256": "6de7ff8f2d408fa636a4266944b9fdfd88c64717d670ba2245f7f4287d893492"
+    },
+    "io.weave.client.ui.ConnectionAuditUiTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/ConnectionAuditUiTest.kt",
+      "git": "32fdc78006d7f79d74134f82260c1d20739f36ad",
+      "bytes": 16185,
+      "sha256": "bc8ae3a0252256bfc006627b785464a718cfe68321404a79bd62a3bca7a98738"
+    },
+    "io.weave.client.ui.NetworkProfilesUiTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/NetworkProfilesUiTest.kt",
+      "git": "0c074c491cb3eb62c8aa27f2e04a33d90034002a",
+      "bytes": 24906,
+      "sha256": "3ea9f4d27ec6c1bedd329430834c51a163925f10db49e0bbdebdf255f93deb72"
+    },
+    "io.weave.client.ui.RouteIconLegibilityDeviceTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/RouteIconLegibilityDeviceTest.kt",
+      "git": "f39e7511c16d369a8128963bf53425a2d8e735f5",
+      "bytes": 4828,
+      "sha256": "e8f28776289a2d0ba7f56d28baff3eaef044201640a4d660dc9886dc349240aa"
+    },
+    "io.weave.client.ui.HomeMotionScaleTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/HomeMotionScaleTest.kt",
+      "git": "aa4e0a7ccc6ef33c1a87f8e97e62697897bcf838",
+      "bytes": 3486,
+      "sha256": "48dbbadc2ece42e87c17408f9471162bb2f967ac2ef8e20e96642201fa059678"
+    },
+    "io.weave.client.ui.LogTailScrollTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/LogTailScrollTest.kt",
+      "git": "637065104feca9474904f1b8c49a57687b931bb9",
+      "bytes": 10163,
+      "sha256": "b91e492e4c6e1518dad71e8a8b5b99e5d05e00e993bd7dc574ed2fb7ba0cfddf"
+    },
+    "io.weave.client.ui.ObservationUiRegressionTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/ObservationUiRegressionTest.kt",
+      "git": "fd2932a814776da77246cc7c727b1405f72d7a72",
+      "bytes": 12662,
+      "sha256": "72c613948c5f5466d58693a2a4da393fbb04e6c77eb51fd117ac82073d8a4d50"
+    },
+    "io.weave.client.ui.SensitiveClipboardAccessTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/SensitiveClipboardAccessTest.kt",
+      "git": "e543532db0a52f59f3f2bef2c0f15b13e7f10411",
+      "bytes": 1057,
+      "sha256": "87dca9510922a917fbaff80605a5ee78651f786c081fbaec11222c01b20b64aa"
+    },
+    "io.weave.client.ui.AppearanceExchangeUiTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/AppearanceExchangeUiTest.kt",
+      "git": "251d0621ff07828a072f0760e20ae988cbbc550b",
+      "bytes": 5168,
+      "sha256": "2305fc64627f7355ed1eff91f33ec8c9c1065b7f9976fd88adc579f8cc7d1486"
+    },
+    "io.weave.client.core.ipc.TaskerStatusProviderIntegrationTest": {
+      "path": "app/src/androidTest/java/io/weave/client/core/ipc/TaskerStatusProviderIntegrationTest.kt",
+      "git": "dafef9b824a8c3aac0778066f55043aced998b0b",
+      "bytes": 1048,
+      "sha256": "245e33a096143641c114428d27f2736d606dde10e54fed179783da237b525670"
+    },
+    "io.weave.client.ui.CustomGroupRestoreOwnershipUiTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/CustomGroupRestoreOwnershipUiTest.kt",
+      "git": "948b25d7177b520ddf02c2c17cae5564aacfc816",
+      "bytes": 6206,
+      "sha256": "2c181e063cec1dbb6c5e126f79eb0315f90def7e60c2ccf2d64251805980d03b"
+    },
+    "io.weave.client.ui.AppIconCacheDeviceTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/AppIconCacheDeviceTest.kt",
+      "git": "acf056184871183146fb822ecba8f82355a6c704",
+      "bytes": 2452,
+      "sha256": "711da53b58870cf3d9ac60e328fddf08e90d9e2b6a78e6c728158a2a37141fd9"
+    },
+    "io.weave.client.ui.ExactBindingPreviewUiTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/ExactBindingPreviewUiTest.kt",
+      "git": "fe2802afedb3c732fcc72738b6f9ec4ac39912e8",
+      "bytes": 1714,
+      "sha256": "b0345fa995272a23d9ef4454ad91508a4f7505de55916734d004d42d95a42289"
+    },
+    "io.weave.client.ui.ManualBatchDialogTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/ManualBatchDialogTest.kt",
+      "git": "9328e98864d99a03cf921bd2a387580be6d7c02e",
+      "bytes": 1445,
+      "sha256": "6418507cbe4ae0fa8dd66f2ae15a4c56eae18f6adc076ec698c104a43b43d9ee"
+    },
+    "io.weave.client.core.engine.ManualSocksNodeIntegrationTest": {
+      "path": "app/src/androidTest/java/io/weave/client/core/engine/ManualSocksNodeIntegrationTest.kt",
+      "git": "4e32a58cded4ac2ad05860d1781971d6250922ff",
+      "bytes": 6070,
+      "sha256": "d1c4fde627b89b0a892456de3f51d653949ca1a2fa8ce44d273085f7fa2ebeb1"
+    },
+    "io.weave.client.ui.QuickStartUiTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/QuickStartUiTest.kt",
+      "git": "64f2b5731b3d9baa0b5e02c764ed053e7569f659",
+      "bytes": 6502,
+      "sha256": "b44b3fc6698595628c7e66ee483feea6c54a9d57fa7cee99a6d392a85258e3ba"
+    },
+    "io.weave.client.core.diagnostics.TraceTransportTest": {
+      "path": "app/src/androidTest/java/io/weave/client/core/diagnostics/TraceTransportTest.kt",
+      "git": "534b9315129085bab8c3840d3ad96b086572af82",
+      "bytes": 2448,
+      "sha256": "688543f2a5f2dc5b8ea9cb72785eef98225131bb60a81639c20efae04a6121cf"
+    },
+    "io.weave.client.ui.RouteLensResultOwnershipTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/RouteLensResultOwnershipTest.kt",
+      "git": "9b989f4f7c20da5842384d86084b3f6e30f14e89",
+      "bytes": 10659,
+      "sha256": "bb22f9e292365d3143aa2334fade3676c00151738a4faef26f48fee730a14e47"
+    },
+    "io.weave.client.ui.CustomGroupLargeSearchUiTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/CustomGroupLargeSearchUiTest.kt",
+      "git": "06f88e741cc45f1da5a58b176289715fc0276ba0",
+      "bytes": 5144,
+      "sha256": "88f3f9b280b618be0a68fe380e02680f51a4217ee8a9e9d8e342dda11abfca00"
+    },
+    "io.weave.client.core.engine.DynamicGroupConfigTest": {
+      "path": "app/src/androidTest/java/io/weave/client/core/engine/DynamicGroupConfigTest.kt",
+      "git": "67af8f564c19a1603145053d554c2441ac1bb6ee",
+      "bytes": 5674,
+      "sha256": "7ddda54f59c59612c7ad23f508e3c2b60e707cc78bbd334142b675725e7b0756"
+    },
+    "io.weave.client.ui.ProbeHistoryJourneyTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/ProbeHistoryJourneyTest.kt",
+      "git": "05689b4783798d0aea1f83330e5468963dbef335",
+      "bytes": 3867,
+      "sha256": "7c8adac0a085cb712887ce429d6eabfa49df778a757968fda4593138986f5faa"
+    },
+    "io.weave.client.ui.ProbeHistoryFilterUiTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/ProbeHistoryFilterUiTest.kt",
+      "git": "26750f69151a595b2396760ce69f511e56ffc60c",
+      "bytes": 5216,
+      "sha256": "70022b80c2f7bd9665472da236db9fa3d937a9e487c8038bb5a4294c1125c55d"
+    },
+    "io.weave.client.ui.QuotaCycleDraftUiTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/QuotaCycleDraftUiTest.kt",
+      "git": "348f3617c202805c0e8a423999f8c7f49d1ab902",
+      "bytes": 3870,
+      "sha256": "03d142670eec91fb7368dd821467631160a28163787a0e48934875f50ae2506b"
+    },
+    "io.weave.client.data.RoutingPresetsStoreIntegrationTest": {
+      "path": "app/src/androidTest/java/io/weave/client/data/RoutingPresetsStoreIntegrationTest.kt",
+      "git": "4d1eff3027f5b93f00be8f081289ce92d8585367",
+      "bytes": 3765,
+      "sha256": "86e468e8e0695a7fb519fdca70514ee9624c166ea157cbfd050116b458d23a83"
+    },
+    "io.weave.client.policy.PolicyModuleImportIntegrationTest": {
+      "path": "app/src/androidTest/java/io/weave/client/policy/PolicyModuleImportIntegrationTest.kt",
+      "git": "08e1aec8bdbe6181242b563ddfe69adbeb34bc52",
+      "bytes": 5920,
+      "sha256": "6b5f85ba4d6fc0015131e1ca31975b8b7390910cc969ce2cafef9e1043c4e048"
+    },
+    "io.weave.client.ui.PrimaryActionLightDeviceTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/PrimaryActionLightDeviceTest.kt",
+      "git": "08041629c94b0074bb24a64ca07f7cb6773ad4ee",
+      "bytes": 3036,
+      "sha256": "94e1acd54f4f78b90cf4c76abdb72053139eade0251177e83ddd97ce593a9f29"
+    },
+    "io.weave.client.ui.SparklineCacheTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/SparklineCacheTest.kt",
+      "git": "fed6358bd73c467dda5d7c7e47abad73c6bc41a2",
+      "bytes": 1373,
+      "sha256": "c6171649f7f949a32c51994fe47b5a83d42995066da982ab61cc28af4a809da0"
+    },
+    "io.weave.client.ui.TrafficHistoryRecoveryTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/TrafficHistoryRecoveryTest.kt",
+      "git": "674bfa4e158c96dd033eca97fed117d2cb82f524",
+      "bytes": 4010,
+      "sha256": "fe8f6dd208bb2f9c5e68b350e753a04a92932572ebb766ba00af3f40e74985e0"
+    },
+    "io.weave.client.data.LocalNetworkEvidenceStoreTest": {
+      "path": "app/src/androidTest/java/io/weave/client/data/LocalNetworkEvidenceStoreTest.kt",
+      "git": "aa8d74692ea43df5ce8bb4dfb342dbf64474ddcd",
+      "bytes": 6206,
+      "sha256": "a98ed3039cb0de79e143c2f4b262087bbac52484342eb8eda1496b0204e24fd8"
+    },
+    "io.weave.client.ui.LocalNetworkEvidenceUiTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/LocalNetworkEvidenceUiTest.kt",
+      "git": "525378ee3d6bc75e45474b6c0e2358a4e7cc6e8e",
+      "bytes": 6417,
+      "sha256": "d6725ba73f38f2e99b1f3cedd2ffbed9411f0906d556851b6a7402f69b638e8f"
+    },
+    "io.weave.client.ui.NetworkRecordsUiTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/NetworkRecordsUiTest.kt",
+      "git": "9a48f5c9ea95f5930bb105c2b4ca86ec9cd61da7",
+      "bytes": 14907,
+      "sha256": "94ac50ab043bb9feef5168b85150393f240d3bdf9e3fbe01021f7d4915823821"
+    },
+    "io.weave.client.ui.MeasureUiTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/MeasureUiTest.kt",
+      "git": "67bba96510c3fee3c379823bde689cc5be508392",
+      "bytes": 23334,
+      "sha256": "850c7461cffdaa3bd890541fb90d063a7732927e23d40e38067a821fa66006e4"
+    },
+    "io.weave.client.core.diagnostics.NetworkRecordsParsingTest": {
+      "path": "app/src/androidTest/java/io/weave/client/core/diagnostics/NetworkRecordsParsingTest.kt",
+      "git": "03aa176643d89a57695f9d43cbcf69c4f5c61d4a",
+      "bytes": 3934,
+      "sha256": "bb5f5a59e29d970e372ce466f7ca062fba28ad3ab46cb47f2118e20787d5f6db"
+    },
+    "io.weave.client.core.diagnostics.LineMeasurementParsingTest": {
+      "path": "app/src/androidTest/java/io/weave/client/core/diagnostics/LineMeasurementParsingTest.kt",
+      "git": "990572888310a25a4bf615eeca477d613c3294a5",
+      "bytes": 2511,
+      "sha256": "e4c0efcf1d7c93ecc1147c02ccfa53e6aa6668dd2ce402675314f96ff1a1ebcf"
+    },
+    "io.weave.client.ui.ControlToolsUiTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/ControlToolsUiTest.kt",
+      "git": "066d3abe45d6fbcf4f65a40ffc6bb877e3b3ce40",
+      "bytes": 19695,
+      "sha256": "f42399a0a2d54a7bc8e3b1fa8a4dc375b564f0b9c5aa399195e3eb95cf59569a"
+    },
+    "io.weave.client.core.control.AppControlStoreTest": {
+      "path": "app/src/androidTest/java/io/weave/client/core/control/AppControlStoreTest.kt",
+      "git": "34e97bf6b28e3d55ed5788f6e27cd9265feffdf4",
+      "bytes": 6522,
+      "sha256": "f65bc6ef6db3f4884e44e2206dfdedfda80e40f200b722e160f74cc2d17fdc72"
+    },
+    "io.weave.client.core.diagnostics.CoreApiParseTest": {
+      "path": "app/src/androidTest/java/io/weave/client/core/diagnostics/CoreApiParseTest.kt",
+      "git": "3deb7e9bd0776a244025b7aad14864986c37e9d7",
+      "bytes": 7840,
+      "sha256": "a653ccfbc7b9f65fc22d3c9880d21479aea7717f9eda31c094641e5053f12a81"
+    },
+    "io.weave.client.core.vpn.Android197NativeBenchmarkTest": {
+      "path": "app/src/androidTest/java/io/weave/client/core/vpn/Android197NativeBenchmarkTest.kt",
+      "git": "d5337a42e3863abc87b1b3e652243eca5c00985c",
+      "bytes": 13583,
+      "sha256": "556475b96789ddac3025bb4a6e45475405281ac793c83ba5ae60cfed946e29fa"
+    },
+    "io.weave.client.ui.RuleSetSaveFailureTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/RuleSetSaveFailureTest.kt",
+      "git": "73efedcd3310386a242c953ab6c49727bcaeba24",
+      "bytes": 3227,
+      "sha256": "348d10508ecf6919fc00cd02a529f6e82f444472debb84533ba1b705b0c35375"
+    },
+    "io.weave.client.core.engine.NetworkRecordsVpnTest": {
+      "path": "app/src/androidTest/java/io/weave/client/core/engine/NetworkRecordsVpnTest.kt",
+      "git": "bdb77836c4d9d1efbf6209a0119c1e73f0250879",
+      "bytes": 9059,
+      "sha256": "471559349608b2a17b6f3423d199cdd577cad5fb151691e207a9e4189ac4bb0e"
+    },
+    "io.weave.client.core.engine.MeasureVpnTest": {
+      "path": "app/src/androidTest/java/io/weave/client/core/engine/MeasureVpnTest.kt",
+      "git": "ee1a02c7b76426789f72c62fbcbd88315d8e9ff9",
+      "bytes": 11467,
+      "sha256": "ee16827187798599b0be4c6f77515f4e38b2d2e176c219ff3d3c1e9e9072ded0"
+    },
+    "io.weave.client.core.engine.AppControlVpnTest": {
+      "path": "app/src/androidTest/java/io/weave/client/core/engine/AppControlVpnTest.kt",
+      "git": "ba5a4d395d8b74050e45743df6f9c3f79197d994",
+      "bytes": 15502,
+      "sha256": "1d4a2bb55322b2e742577bbde0f8e871999dc35e336ef09040796201e6070d06"
+    },
+    "io.weave.client.core.hotspot.HotspotShareDeviceTest": {
+      "path": "app/src/androidTest/java/io/weave/client/core/hotspot/HotspotShareDeviceTest.kt",
+      "git": "b430d9510e428b7e9f681f9917fe9bbef3486bec",
+      "bytes": 6738,
+      "sha256": "39337cc2d2a301bc5774f052ddf36a6f0aa3d671801d4e36782ee334d4f7a95f"
+    },
+    "io.weave.client.ui.BackupDocumentPickerIntegrationTest": {
+      "path": "app/src/androidTest/java/io/weave/client/ui/BackupDocumentPickerIntegrationTest.kt",
+      "git": "462347d70b8f3a32dd97038151126d301335cb4e",
+      "bytes": 11653,
+      "sha256": "2327e81c0e08ad744cb3dd76f4072c605d6f55fd0b1cb0494306c3bead306df9"
+    }
+  },
+  "all_source_pins": {
+    "tools/test-android-storage.sh": {
+      "git": "4b2bbb48dcdf33ed805f1fe27ea33608448dcf25",
+      "bytes": 43797,
+      "sha256": "734bacac9487919a325f7316a9761ee3bb7c754d053fd706f66e143d176c96f7"
+    },
+    "tools/test-android-backup-picker.sh": {
+      "git": "9d406c0c3d22d89b36dcc9d331aa6cb63a96a09d",
+      "bytes": 4001,
+      "sha256": "cedab90d6a6ca50c3e4a6becf7b1898b1f2cb081cf6256f63fa67fa50f2fce9e"
+    },
+    "tools/read-android-b197-benchmarks.py": {
+      "git": "99a4b621594a2b2e7952d3e3b80e991feddd28a5",
+      "bytes": 5287,
+      "sha256": "43a09a4f059cc14b26edb66fb5f6113cc8a4f639ad9b4d4115953d93d9c2eeea"
+    },
+    "tools/wait-android-ready.py": {
+      "git": "1bec2440bc3954e0e55654fdd8be6bdff9f01bf3",
+      "bytes": 6890,
+      "sha256": "16577b11097dc764556d021a51d78feff48af749bd6641c0274f5670520d2bbc"
+    },
+    "tools/verify-android-test-code.py": {
+      "git": "cd08c4122c48797f92e5c49265cd53e68bfa969c",
+      "bytes": 2201,
+      "sha256": "d3fd5f5d3f5d6e174d8d193d710f44b91bd77034c39bb69909f33818509550eb"
+    },
+    "tools/verify-android-storage-roster.py": {
+      "git": "2c114990972a2ed95543def94c5a183853e2cdde",
+      "bytes": 3079,
+      "sha256": "193d5069736a4591949fcf7136ab92c18989cc747ef65361d588afacd6f4f763"
+    },
+    "tools/android-storage-test-roster.txt": {
+      "git": "ea54a57e70baa99d22e5866908d4fa00bf57fb85",
+      "bytes": 20479,
+      "sha256": "a2230cbc0d5153d1c78c23786bc71d29eaadea0f44df4c62c3058323cf9032e7"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/SavedReloadIntegrationTest.kt": {
+      "git": "62ecee8c23e89b05e7537c33d2eefd0d7c88dfe8",
+      "bytes": 25547,
+      "sha256": "735f4c9b632a09509021f274f20ac3f92a2ff01b58f220df537e24fab71bc615"
+    },
+    "app/src/androidTest/java/io/weave/client/subscription/SubscriptionRefreshReviewIntegrationTest.kt": {
+      "git": "e4d2e345ba852e5ffcc01c8476caff1eb965ca05",
+      "bytes": 19891,
+      "sha256": "d1967b18d31ec3c67a81aa067d373bc609f4057d4c94948c120026b57e345a80"
+    },
+    "app/src/androidTest/java/io/weave/client/subscription/SubscriptionStoreIntegrationTest.kt": {
+      "git": "d11c17179ad23b81bc3c6ab150a6dd4589dcc547",
+      "bytes": 79649,
+      "sha256": "1410d2195015e08d122b5ec9dee5d5e2dafb80bb8b3e59bfe7201bf97f1d0980"
+    },
+    "app/src/androidTest/java/io/weave/client/data/CrossProcessSettingsIntegrationTest.kt": {
+      "git": "e971f046bf1f7e6763816aec4e06cb395a46a437",
+      "bytes": 8242,
+      "sha256": "cb56b46b367ee4a258f477d290db14c9442d62e11a27bf4e3b727717a2005e0a"
+    },
+    "app/src/androidTest/java/io/weave/client/routing/RemoteRuleSetStoreIntegrationTest.kt": {
+      "git": "8358d6a1093c0972813aa0d8dd8d7e51cfa10613",
+      "bytes": 20254,
+      "sha256": "6bcf6166bc48d1fbdf08d946243bddf30d23f62a3b210cbedba89a7094d6a9f6"
+    },
+    "app/src/androidTest/java/io/weave/client/subscription/SubscriptionTransferIntegrationTest.kt": {
+      "git": "4bf09145f6511eedc9fc54ffd9011292a7327603",
+      "bytes": 17003,
+      "sha256": "ec69852bc29a1ffd451c0885fe4b0fa3cb601c0ea6a272a9140c8e5e4bfcd6eb"
+    },
+    "app/src/androidTest/java/io/weave/client/transfer/BackupRestoreIntegrationTest.kt": {
+      "git": "286eb0e04ee4fe0c1fa8d8fe40a6f3610b01c987",
+      "bytes": 36152,
+      "sha256": "7e26c95de6ff7a542e0f2ffcd590b68ab73792973ba7a8a78d443b83ca361e25"
+    },
+    "app/src/androidTest/java/io/weave/client/data/ProfileRecoveryIntegrationTest.kt": {
+      "git": "f5b1824a08a51d03bf1f3e1714cf351504130f87",
+      "bytes": 10720,
+      "sha256": "303de77e1c46f4da34a2f8402806e5538825e769bd715a6e555186c4a05d5d2f"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/StartupRecoveryIntegrationTest.kt": {
+      "git": "6c8a48327d3af375912e1f41b32ae8bb505453b1",
+      "bytes": 7135,
+      "sha256": "9d581d24869f5eb04012401bd0b4fdc74bec6c82f4fc0d3314680a3143e3f4f1"
+    },
+    "app/src/androidTest/java/io/weave/client/subscription/SubscriptionFocusedReadIntegrationTest.kt": {
+      "git": "b9553e9f7f3faa1a2918223435015d4b98579cbf",
+      "bytes": 9854,
+      "sha256": "85a6776b1d640dca4fe419fe022973f60267ebdbd800cf4bff9ce1ee48cc4d3b"
+    },
+    "app/src/androidTest/java/io/weave/client/subscription/QrImageReaderIntegrationTest.kt": {
+      "git": "f8571622ce7a6bfd062a86b0217df9b5ef76cfe3",
+      "bytes": 3152,
+      "sha256": "550b5ca4a715786111dc229d46c3784b24c02619092194255bb73d06b4cd18f1"
+    },
+    "app/src/androidTest/java/io/weave/client/subscription/QrLumaIntegrationTest.kt": {
+      "git": "13f81abb2248b40e05b139030eba100681fb72e4",
+      "bytes": 4451,
+      "sha256": "bdfaf11ab3bd0cba9c5e2ad71c0cc9393f093cb0bd752d871f195e4c135d3c0a"
+    },
+    "app/src/androidTest/java/io/weave/client/transfer/DavIncomingStageAndroidTest.kt": {
+      "git": "7bd3d40e37b5af2f6ddbecab0b21600948b871e1",
+      "bytes": 1625,
+      "sha256": "249000e8369c7ffd0694f15a201896c2d15c6827cfbd5ba68554e8e80777dd68"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/PrimaryFlowRegressionTest.kt": {
+      "git": "751b0a78897ae321d1fa23bd3a9315ccc4524097",
+      "bytes": 7167,
+      "sha256": "9d63b1b9ad6d4c1f5a69fcfea9e1d8cc5f6cd2f1dd02047244c0da8e551ba2ca"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/MainActivityRoutingJourneyTest.kt": {
+      "git": "b6a2412f6dea3dc3d6675235fe69f193e7231ce4",
+      "bytes": 12172,
+      "sha256": "81ba4b94e6bafea1d15fcc87ed1b1d7ad60e9fc98b56e60be8f4bca56e020429"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/WeaveAdaptiveControlsTest.kt": {
+      "git": "4f3f531d14a50485f11ec27f27d81c057de317c8",
+      "bytes": 3407,
+      "sha256": "555b3c74fbf67c5847034fdfef6c04ac725dcde3257254c3a71cf7d4eb90c799"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/HomeHeroGeometryTest.kt": {
+      "git": "dfcadb4a48d3d4ac484caf1afba16f6ccb2476a2",
+      "bytes": 19024,
+      "sha256": "0cadb85dc9c4de9d468a0da6b599e22a0e1a40b90413221a6ff6671d985ba97d"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/ToolRestorationTest.kt": {
+      "git": "fb204c3bba9264ce78e4e3670ce3856f8b906935",
+      "bytes": 10507,
+      "sha256": "ade4cff650058fd301ded1477b2d66204e3c46453b124dfccd5c7f03a55d08f8"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/ProductFlowVisualTest.kt": {
+      "git": "c53cf28a257aaf56e59a21c2333325e4c04ae93e",
+      "bytes": 4908,
+      "sha256": "b208156bf6eedf9e795f08abdf263566989e6b2c333b52e89c3944dc844050f7"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/ProductExperienceUiTest.kt": {
+      "git": "192f0a482d44cabaa2e67e2d8d775726e488f3b4",
+      "bytes": 20370,
+      "sha256": "59cbb25fe2d2eeef96cbd217f677b4bb58850cbfd723c32c2e2ea31de714022a"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/SessionTrafficRingTest.kt": {
+      "git": "30dbaeed4e305981a75c3bd87b5bddd5b56b34b1",
+      "bytes": 5150,
+      "sha256": "7437afd9bba74095b2e9e7679d19c33142b2e056b63e18b8e6046bec1c8c145e"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/ExternalImportOwnershipUiTest.kt": {
+      "git": "75535cf78f73f6758d1a6a63c64493031ba759c0",
+      "bytes": 2580,
+      "sha256": "f4f062aec225d7455b8c397d936683188eb949f88f647f4f1a623d9070220b24"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/WeaveEntranceDeviceTest.kt": {
+      "git": "c8c20096d4434e561430c6f36a674b6cad726fd5",
+      "bytes": 2980,
+      "sha256": "c174d1250761d33bc343a26ce321f4d99fde36804edb6e509516d7e0f7bcf307"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/NetworkSettingsSaveIntegrationTest.kt": {
+      "git": "976da605f1adf433e30737d455508fc27b688d91",
+      "bytes": 3458,
+      "sha256": "d04b7ac538ed529d4ff57da02cd56c180b79e4197731d14c950e6856861ec74f"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/FirstImportIntegrationTest.kt": {
+      "git": "a3f687f15f7e2961821596ed57c2ff7ab85a004e",
+      "bytes": 2845,
+      "sha256": "5d726ade804eba967d7ae0fd7e282b11432e0e805d3161bd3e32abf4e9066186"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/SubscriptionPickerUnavailableTest.kt": {
+      "git": "3359169223f411b34ba6ce873e0e7a13bc15914b",
+      "bytes": 6136,
+      "sha256": "caaa70c2e7d26f01de7f0471e3ef9be38ae7d951a7c2f2c02ca74ed1f45a746f"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/StyledShareIntegrationTest.kt": {
+      "git": "f9e1b4d9a95602534a8ef65c59921f2ce4c6cf9a",
+      "bytes": 2190,
+      "sha256": "dd23b525f9b98779be6c7b335d34ecb40cf681dd400e2650aa41657c3a52242a"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/LargeNodePickerIntegrationTest.kt": {
+      "git": "a3de5c5228a9eb99f9b741ec71ea27468cb7c3e3",
+      "bytes": 3241,
+      "sha256": "d5c8a078144a2530bd59aece5576e2df3c701a659bf0cdbeeea13f2da8b36b81"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/PackagedAppLocaleIntegrationTest.kt": {
+      "git": "d662beb4e5ec74ed1cf24cedc71221c0f69ef663",
+      "bytes": 2006,
+      "sha256": "840e1aff0319ec6338cfaf505981125b357aeb88a2f0a7b86b69c390b2341d9b"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/QuickMigrationIntegrationTest.kt": {
+      "git": "41369757893e1c3a37026345a2ac7a6ceb6201b0",
+      "bytes": 2850,
+      "sha256": "cf85daa1cdd49ad169210f18fb78be85b3590cd9c9ae2bad46082474882c6590"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/SubscriptionAutoUpdateLayoutTest.kt": {
+      "git": "81400cede926381b51a97f2c9a2c9254435512c8",
+      "bytes": 2037,
+      "sha256": "c79d9175358857cc66f89aba4c21ef4e7ac2c91f72c2dcbbc3f87f8a24f15665"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/LocalizedSettingsLayoutTest.kt": {
+      "git": "85ffc96fd413c1081f76c3baf5b77a9e2abbe859",
+      "bytes": 6221,
+      "sha256": "782aa5cc95de49f898ca7e9bcb45776bdd2b5c8265fde45dbb9a91e844fa7182"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/VpnShortcutConfirmationIntegrationTest.kt": {
+      "git": "addafec55f751419660ebb08d3dbb2f974a40cd4",
+      "bytes": 1385,
+      "sha256": "d5a63d7fa3e98ef09c8f1c6c229995ba1806539e58be55c96ef935e8d83367ac"
+    },
+    "app/src/androidTest/java/io/weave/client/core/engine/MihomoProviderIntegrationTest.kt": {
+      "git": "f184afe454befc97f2ff81838505a9ef358340f6",
+      "bytes": 28376,
+      "sha256": "0375fae1206d84ea42f37d17cfad5d3b7efbe09d522b3f2f8368d12b7cb6ae77"
+    },
+    "app/src/androidTest/java/io/weave/client/core/engine/WeaveNetworkingIntegrationTest.kt": {
+      "git": "78e37b34db2dba8d8dafc07ecdaf426a465f05f9",
+      "bytes": 9803,
+      "sha256": "51ee7f17e84febaf72d7fcd2b7b7058b955475300e6d2de64b3925aae92e87f1"
+    },
+    "app/src/androidTest/java/io/weave/client/core/engine/RoutingExtrasConfigTest.kt": {
+      "git": "f605d8b8ada75e4647a20db79db83dfb83046ccf",
+      "bytes": 12067,
+      "sha256": "d7cc29dddf9d889a4d2261dbbe7f48fffbe6e084d36ddbfd5dc51b7e9de4028f"
+    },
+    "app/src/androidTest/java/io/weave/client/core/engine/ShareGrantNativeIntegrationTest.kt": {
+      "git": "12811f9740ffee47f0d7a8f35fb468fb24a5351b",
+      "bytes": 8638,
+      "sha256": "7b009647150b639eeea8160202c1ff69eebae33695a03745909fe9a0f51de511"
+    },
+    "app/src/androidTest/java/io/weave/client/core/engine/DnsPathNativeIntegrationTest.kt": {
+      "git": "0bbed807db2d55e5af223629e952a131ed512d0e",
+      "bytes": 3917,
+      "sha256": "855871a9b13b7b5a93c7a2091dd65f123e2b128917047d9347721e68746bc83d"
+    },
+    "app/src/androidTest/java/io/weave/client/core/engine/MihomoStartupConfigurationTest.kt": {
+      "git": "9a7da4a7e2db097576c66eb7e39c39b26f9c7e88",
+      "bytes": 11860,
+      "sha256": "3544a4697b36165ab10f817af0b69f61afbccf2dab8b2041b7aafc4f6685a6a1"
+    },
+    "app/src/androidTest/java/io/weave/client/core/vpn/TrustedLanIntegrationTest.kt": {
+      "git": "ce671be8992fed4ac750dcd08d1d7705fde5a55f",
+      "bytes": 7878,
+      "sha256": "de21c1d49b588db69e1a7b5e404e084f6fb889c7a2f687847d8149805a9d2458"
+    },
+    "app/src/androidTest/java/io/weave/client/core/vpn/HotspotScopedGrantsTest.kt": {
+      "git": "f1a80c0695e84f84113f144890e2574019368d48",
+      "bytes": 3897,
+      "sha256": "23b9e8f168b2f169b328c9092530cc902eaa3b32dc8a4b70abe960aef27927d0"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/HotspotDeviceManagementUiTest.kt": {
+      "git": "60ab5f8f75b4ec589106c1ddbb1610a1e29529c2",
+      "bytes": 2129,
+      "sha256": "f05d661f9ccca89b19562896c3237a06d2ac9ee94abb4ee8f98c147a919c8ab2"
+    },
+    "app/src/androidTest/java/io/weave/client/core/share/ShareGuideServerTest.kt": {
+      "git": "4a2c1dadd631fb184d0c4f6bd67942ce877f6610",
+      "bytes": 8906,
+      "sha256": "0ff3f1125f355c4d6641a8bfdecaab75f7a398d8e0df2285398c083c68d0e1ad"
+    },
+    "app/src/androidTest/java/io/weave/client/subscription/ExternalImportDispatchTest.kt": {
+      "git": "aa2fa38502df3fbbe33faac9a01cc82898b7b669",
+      "bytes": 1846,
+      "sha256": "4869bbbdb794f899f428401902a99ccb85a9e7ce27402666d783083f9a288029"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/LanConfirmationOverflowUiTest.kt": {
+      "git": "38f07b3d045a338a371d56e87f08e76571d81c45",
+      "bytes": 2051,
+      "sha256": "7bfd842e1cb43b8aa1b6bfde80116d9e5d5110b12360efc074b8f69e0ec83907"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/DiagnosticsHomeUiTest.kt": {
+      "git": "66a1440797b87d233dc867b336cc00eb4a87c31c",
+      "bytes": 7671,
+      "sha256": "f254eaedb8179a3028c34e98de92474e3a6ca51c795acc042c3c4da4be9e0384"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/LiveConnectionUiTest.kt": {
+      "git": "2154292adcfef72f4fde43e0ab8720b80f97c173",
+      "bytes": 12315,
+      "sha256": "2fa93806326905f44581a5b1f60c1ead433b4e03e987f95c016c2eb1d8fbba42"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/AutomationDiagnosticsIntegrationTest.kt": {
+      "git": "2598b657ebfeb91e2933e64eb60ed93a8d4efd90",
+      "bytes": 25332,
+      "sha256": "c3b96f08b5d00957688f795ffda76bf41f2a376d245a9e3cff045ce8498096c9"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/GuardResumeStatusUiTest.kt": {
+      "git": "903db5ea5c8beddaf23e3ab1b72fd5d3ae883e7f",
+      "bytes": 5195,
+      "sha256": "3d05678f19845991b675458c7241cdac9c869c0d8f7e1c4203f219ff936246c3"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/NetworkRuleEditorTest.kt": {
+      "git": "fd6523b7126057a7016d0123452c3c6fef972fc2",
+      "bytes": 10533,
+      "sha256": "dc2aaaef08f799c18fcccea2574f9d7440c30ddd9ac56450f993cd14f6799f49"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/RoutingExtrasUiTest.kt": {
+      "git": "1d9baee11af909b1365611ce7f85c50aa9b1de84",
+      "bytes": 10741,
+      "sha256": "90f26c9c487f0a908520d55c76fd5b53b06f500d5830ba42df897a141c0a367b"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/PowerToolsUiTest.kt": {
+      "git": "20cde259425bd08715916f06ef89153e70312f88",
+      "bytes": 8916,
+      "sha256": "79c35b4754407f32ab64de2d507000c6dbe70ead7e0a52757a6c57fccd7ede0f"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/LibraryToolsUiTest.kt": {
+      "git": "76667e2f7b1addc172f9748eb2f8d35091f89d6b",
+      "bytes": 13655,
+      "sha256": "f29b20d977fed055d58f93f2ccb40cb5918853d70693537787231645a456afc9"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/TrafficCalendarLocaleUiTest.kt": {
+      "git": "942d91cec44e69ea332ba724d35a7e9a16574dcc",
+      "bytes": 2101,
+      "sha256": "9419f08d1ef28a10e76e333792103f875fa7730bd6d83216bb95249db4cea3a4"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/ManualNodeSaveUiTest.kt": {
+      "git": "c13f7cf582bef96ae7587871df7287a14bcee741",
+      "bytes": 2928,
+      "sha256": "013cb6f32f3a77877393b057f98d77ae308dc346c4403bbce2beea1b4ddfad2f"
+    },
+    "app/src/androidTest/java/io/weave/client/core/vpn/AlwaysOnPolicyDeviceTest.kt": {
+      "git": "506f460dad993d113c764b4347b9ea9745119c64",
+      "bytes": 3160,
+      "sha256": "9cfd9a6cceadbe5e2cb4d3b1afd280118f7a4d723b2314a107c36fb9c4b69a2b"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/DiagnosticSummaryUiTest.kt": {
+      "git": "2ad514f3053891be973cf5a3157f3d36f6de5203",
+      "bytes": 19577,
+      "sha256": "6bda26e748ed1e549c6562d14579411cb451f8b2fef4a27701afc6f48c630b8b"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/LocalEvidenceJourneyTest.kt": {
+      "git": "607c97f39aeb1ecaf7771957be9527b1a17a2a18",
+      "bytes": 8174,
+      "sha256": "8546e2714dd6f3e75a73623315993ecf6fbe0ee62d86b74e1ec60d7bd75bcc0b"
+    },
+    "app/src/androidTest/java/io/weave/client/core/diagnostics/AndroidLinkObservationTest.kt": {
+      "git": "b34a5c7fd7ffca850604fda81913e772d16d4bb5",
+      "bytes": 1583,
+      "sha256": "8b1df96cf75c66d7c782b474b0efa84bb9f1edc451b9670a7a5f25acd2ef9b34"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/SettingsScreenUiTest.kt": {
+      "git": "1fc04e292576c3206ea7d4382f62cba7a16f5070",
+      "bytes": 18388,
+      "sha256": "2b85ff861bd4761304ddf6b4a2650da562fee89c98b2b70e054ad4180898df45"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/RoutesScreenUiTest.kt": {
+      "git": "6d3fb7d07577334da1836c966b30daaa0d793147",
+      "bytes": 19090,
+      "sha256": "08113713861f04b20b510f95028acf22f37e049aa4a1b6be29e0ead41f6e31aa"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/SubscriptionsScreenUiTest.kt": {
+      "git": "c03027d3d72e874533a60693c9de9143b95bff82",
+      "bytes": 10751,
+      "sha256": "54db3406057edf940d2fc1841b6a619e5623f8f84636a38c6712d553d41f7e97"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/DeviceFeedbackUiTest.kt": {
+      "git": "d8fde3fd245c6f1ae0d09cb543e793e61c51de37",
+      "bytes": 8412,
+      "sha256": "eeb562ff0fa5624d4d6f62d145701987f30a18538b39f697078ee1343e8e29c5"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/LinkHistoryUiTest.kt": {
+      "git": "b0aff491d15026a49e7aa28c43ed4e740c1a1f31",
+      "bytes": 4025,
+      "sha256": "4098d06c986f16dba8ac54c25ee54f8b26fea24f7589ea6cd21fa315385c433c"
+    },
+    "app/src/androidTest/java/io/weave/client/core/diagnostics/LinkHistoryStorageTest.kt": {
+      "git": "babd13845eee788256b64b275ef6813794f66ed8",
+      "bytes": 2917,
+      "sha256": "39c893ef3a8c900920b74414acfd960a68535e8952dde6ef9194736cc82540f1"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/ProductGuideUiTest.kt": {
+      "git": "b8d67380048e6f36dc9f69fd11b211e12fdd2ede",
+      "bytes": 2219,
+      "sha256": "ac5cf2255ec62d5426e70f474c37d5b0211a10a98d3fb4306102ba60dca2ff39"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/ShareGrantPickerUiTest.kt": {
+      "git": "e7f6e04940ab84202b54c586f8cb8c424ac68a32",
+      "bytes": 2760,
+      "sha256": "2ae0b20da1ab6f48043c896b4752908c8be5286914784a4426cd137ae3f32b51"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/update/NextReleaseFeedTest.kt": {
+      "git": "8b718864e86cbfe00a30e08552011f29e8ce7adc",
+      "bytes": 5020,
+      "sha256": "4fcdd2d941508c5dd615abe9849f89a503bab979c045251d2226d567c15f1cb4"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/update/NextUpdateOptOutTest.kt": {
+      "git": "3be9f97a627072d0c6059287cc3dcb90858c3f5b",
+      "bytes": 20395,
+      "sha256": "f3450b5cf7854060a891a95d72d5e668685f4d0fa4fd6ffcd66f0254f6235cab"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/MonetThemeUiTest.kt": {
+      "git": "8994c800b75740fbfd20b1262445f58024a95c98",
+      "bytes": 7635,
+      "sha256": "57467241da18f59004971938ba4ce7b1a978d0b4e66ed23c58ddf820bf726230"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/NextUpdateUiTest.kt": {
+      "git": "2c7ea41d3e8cb24e9c0a07df40b1b265a237e0d2",
+      "bytes": 19086,
+      "sha256": "ffe7e72078878684d8e5d58b65ff10c20db3fb6d39ad8d65e1286490f5e9770f"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/SubscriptionLibraryUiTest.kt": {
+      "git": "fead6357e4bc57cd50d75ba235d8ca5102c52b79",
+      "bytes": 28333,
+      "sha256": "707e50bf42091f7535797fea3f0071e3dc5aa27658a1c232582530dbb3138153"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/SubscriptionDetailScrollTest.kt": {
+      "git": "f64b8e859e556d09fcafa64dfb3dbf14dfb25c8a",
+      "bytes": 16121,
+      "sha256": "6de7ff8f2d408fa636a4266944b9fdfd88c64717d670ba2245f7f4287d893492"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/ConnectionAuditUiTest.kt": {
+      "git": "32fdc78006d7f79d74134f82260c1d20739f36ad",
+      "bytes": 16185,
+      "sha256": "bc8ae3a0252256bfc006627b785464a718cfe68321404a79bd62a3bca7a98738"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/NetworkProfilesUiTest.kt": {
+      "git": "0c074c491cb3eb62c8aa27f2e04a33d90034002a",
+      "bytes": 24906,
+      "sha256": "3ea9f4d27ec6c1bedd329430834c51a163925f10db49e0bbdebdf255f93deb72"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/RouteIconLegibilityDeviceTest.kt": {
+      "git": "f39e7511c16d369a8128963bf53425a2d8e735f5",
+      "bytes": 4828,
+      "sha256": "e8f28776289a2d0ba7f56d28baff3eaef044201640a4d660dc9886dc349240aa"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/HomeMotionScaleTest.kt": {
+      "git": "aa4e0a7ccc6ef33c1a87f8e97e62697897bcf838",
+      "bytes": 3486,
+      "sha256": "48dbbadc2ece42e87c17408f9471162bb2f967ac2ef8e20e96642201fa059678"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/LogTailScrollTest.kt": {
+      "git": "637065104feca9474904f1b8c49a57687b931bb9",
+      "bytes": 10163,
+      "sha256": "b91e492e4c6e1518dad71e8a8b5b99e5d05e00e993bd7dc574ed2fb7ba0cfddf"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/ObservationUiRegressionTest.kt": {
+      "git": "fd2932a814776da77246cc7c727b1405f72d7a72",
+      "bytes": 12662,
+      "sha256": "72c613948c5f5466d58693a2a4da393fbb04e6c77eb51fd117ac82073d8a4d50"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/SensitiveClipboardAccessTest.kt": {
+      "git": "e543532db0a52f59f3f2bef2c0f15b13e7f10411",
+      "bytes": 1057,
+      "sha256": "87dca9510922a917fbaff80605a5ee78651f786c081fbaec11222c01b20b64aa"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/AppearanceExchangeUiTest.kt": {
+      "git": "251d0621ff07828a072f0760e20ae988cbbc550b",
+      "bytes": 5168,
+      "sha256": "2305fc64627f7355ed1eff91f33ec8c9c1065b7f9976fd88adc579f8cc7d1486"
+    },
+    "app/src/androidTest/java/io/weave/client/core/ipc/TaskerStatusProviderIntegrationTest.kt": {
+      "git": "dafef9b824a8c3aac0778066f55043aced998b0b",
+      "bytes": 1048,
+      "sha256": "245e33a096143641c114428d27f2736d606dde10e54fed179783da237b525670"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/CustomGroupRestoreOwnershipUiTest.kt": {
+      "git": "948b25d7177b520ddf02c2c17cae5564aacfc816",
+      "bytes": 6206,
+      "sha256": "2c181e063cec1dbb6c5e126f79eb0315f90def7e60c2ccf2d64251805980d03b"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/AppIconCacheDeviceTest.kt": {
+      "git": "acf056184871183146fb822ecba8f82355a6c704",
+      "bytes": 2452,
+      "sha256": "711da53b58870cf3d9ac60e328fddf08e90d9e2b6a78e6c728158a2a37141fd9"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/ExactBindingPreviewUiTest.kt": {
+      "git": "fe2802afedb3c732fcc72738b6f9ec4ac39912e8",
+      "bytes": 1714,
+      "sha256": "b0345fa995272a23d9ef4454ad91508a4f7505de55916734d004d42d95a42289"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/ManualBatchDialogTest.kt": {
+      "git": "9328e98864d99a03cf921bd2a387580be6d7c02e",
+      "bytes": 1445,
+      "sha256": "6418507cbe4ae0fa8dd66f2ae15a4c56eae18f6adc076ec698c104a43b43d9ee"
+    },
+    "app/src/androidTest/java/io/weave/client/core/engine/ManualSocksNodeIntegrationTest.kt": {
+      "git": "4e32a58cded4ac2ad05860d1781971d6250922ff",
+      "bytes": 6070,
+      "sha256": "d1c4fde627b89b0a892456de3f51d653949ca1a2fa8ce44d273085f7fa2ebeb1"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/QuickStartUiTest.kt": {
+      "git": "64f2b5731b3d9baa0b5e02c764ed053e7569f659",
+      "bytes": 6502,
+      "sha256": "b44b3fc6698595628c7e66ee483feea6c54a9d57fa7cee99a6d392a85258e3ba"
+    },
+    "app/src/androidTest/java/io/weave/client/core/diagnostics/TraceTransportTest.kt": {
+      "git": "534b9315129085bab8c3840d3ad96b086572af82",
+      "bytes": 2448,
+      "sha256": "688543f2a5f2dc5b8ea9cb72785eef98225131bb60a81639c20efae04a6121cf"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/RouteLensResultOwnershipTest.kt": {
+      "git": "9b989f4f7c20da5842384d86084b3f6e30f14e89",
+      "bytes": 10659,
+      "sha256": "bb22f9e292365d3143aa2334fade3676c00151738a4faef26f48fee730a14e47"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/CustomGroupLargeSearchUiTest.kt": {
+      "git": "06f88e741cc45f1da5a58b176289715fc0276ba0",
+      "bytes": 5144,
+      "sha256": "88f3f9b280b618be0a68fe380e02680f51a4217ee8a9e9d8e342dda11abfca00"
+    },
+    "app/src/androidTest/java/io/weave/client/core/engine/DynamicGroupConfigTest.kt": {
+      "git": "67af8f564c19a1603145053d554c2441ac1bb6ee",
+      "bytes": 5674,
+      "sha256": "7ddda54f59c59612c7ad23f508e3c2b60e707cc78bbd334142b675725e7b0756"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/ProbeHistoryJourneyTest.kt": {
+      "git": "05689b4783798d0aea1f83330e5468963dbef335",
+      "bytes": 3867,
+      "sha256": "7c8adac0a085cb712887ce429d6eabfa49df778a757968fda4593138986f5faa"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/ProbeHistoryFilterUiTest.kt": {
+      "git": "26750f69151a595b2396760ce69f511e56ffc60c",
+      "bytes": 5216,
+      "sha256": "70022b80c2f7bd9665472da236db9fa3d937a9e487c8038bb5a4294c1125c55d"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/QuotaCycleDraftUiTest.kt": {
+      "git": "348f3617c202805c0e8a423999f8c7f49d1ab902",
+      "bytes": 3870,
+      "sha256": "03d142670eec91fb7368dd821467631160a28163787a0e48934875f50ae2506b"
+    },
+    "app/src/androidTest/java/io/weave/client/data/RoutingPresetsStoreIntegrationTest.kt": {
+      "git": "4d1eff3027f5b93f00be8f081289ce92d8585367",
+      "bytes": 3765,
+      "sha256": "86e468e8e0695a7fb519fdca70514ee9624c166ea157cbfd050116b458d23a83"
+    },
+    "app/src/androidTest/java/io/weave/client/policy/PolicyModuleImportIntegrationTest.kt": {
+      "git": "08e1aec8bdbe6181242b563ddfe69adbeb34bc52",
+      "bytes": 5920,
+      "sha256": "6b5f85ba4d6fc0015131e1ca31975b8b7390910cc969ce2cafef9e1043c4e048"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/PrimaryActionLightDeviceTest.kt": {
+      "git": "08041629c94b0074bb24a64ca07f7cb6773ad4ee",
+      "bytes": 3036,
+      "sha256": "94e1acd54f4f78b90cf4c76abdb72053139eade0251177e83ddd97ce593a9f29"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/SparklineCacheTest.kt": {
+      "git": "fed6358bd73c467dda5d7c7e47abad73c6bc41a2",
+      "bytes": 1373,
+      "sha256": "c6171649f7f949a32c51994fe47b5a83d42995066da982ab61cc28af4a809da0"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/TrafficHistoryRecoveryTest.kt": {
+      "git": "674bfa4e158c96dd033eca97fed117d2cb82f524",
+      "bytes": 4010,
+      "sha256": "fe8f6dd208bb2f9c5e68b350e753a04a92932572ebb766ba00af3f40e74985e0"
+    },
+    "app/src/androidTest/java/io/weave/client/data/LocalNetworkEvidenceStoreTest.kt": {
+      "git": "aa8d74692ea43df5ce8bb4dfb342dbf64474ddcd",
+      "bytes": 6206,
+      "sha256": "a98ed3039cb0de79e143c2f4b262087bbac52484342eb8eda1496b0204e24fd8"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/LocalNetworkEvidenceUiTest.kt": {
+      "git": "525378ee3d6bc75e45474b6c0e2358a4e7cc6e8e",
+      "bytes": 6417,
+      "sha256": "d6725ba73f38f2e99b1f3cedd2ffbed9411f0906d556851b6a7402f69b638e8f"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/NetworkRecordsUiTest.kt": {
+      "git": "9a48f5c9ea95f5930bb105c2b4ca86ec9cd61da7",
+      "bytes": 14907,
+      "sha256": "94ac50ab043bb9feef5168b85150393f240d3bdf9e3fbe01021f7d4915823821"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/MeasureUiTest.kt": {
+      "git": "67bba96510c3fee3c379823bde689cc5be508392",
+      "bytes": 23334,
+      "sha256": "850c7461cffdaa3bd890541fb90d063a7732927e23d40e38067a821fa66006e4"
+    },
+    "app/src/androidTest/java/io/weave/client/core/diagnostics/NetworkRecordsParsingTest.kt": {
+      "git": "03aa176643d89a57695f9d43cbcf69c4f5c61d4a",
+      "bytes": 3934,
+      "sha256": "bb5f5a59e29d970e372ce466f7ca062fba28ad3ab46cb47f2118e20787d5f6db"
+    },
+    "app/src/androidTest/java/io/weave/client/core/diagnostics/LineMeasurementParsingTest.kt": {
+      "git": "990572888310a25a4bf615eeca477d613c3294a5",
+      "bytes": 2511,
+      "sha256": "e4c0efcf1d7c93ecc1147c02ccfa53e6aa6668dd2ce402675314f96ff1a1ebcf"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/ControlToolsUiTest.kt": {
+      "git": "066d3abe45d6fbcf4f65a40ffc6bb877e3b3ce40",
+      "bytes": 19695,
+      "sha256": "f42399a0a2d54a7bc8e3b1fa8a4dc375b564f0b9c5aa399195e3eb95cf59569a"
+    },
+    "app/src/androidTest/java/io/weave/client/core/control/AppControlStoreTest.kt": {
+      "git": "34e97bf6b28e3d55ed5788f6e27cd9265feffdf4",
+      "bytes": 6522,
+      "sha256": "f65bc6ef6db3f4884e44e2206dfdedfda80e40f200b722e160f74cc2d17fdc72"
+    },
+    "app/src/androidTest/java/io/weave/client/core/diagnostics/CoreApiParseTest.kt": {
+      "git": "3deb7e9bd0776a244025b7aad14864986c37e9d7",
+      "bytes": 7840,
+      "sha256": "a653ccfbc7b9f65fc22d3c9880d21479aea7717f9eda31c094641e5053f12a81"
+    },
+    "app/src/androidTest/java/io/weave/client/core/vpn/Android197NativeBenchmarkTest.kt": {
+      "git": "d5337a42e3863abc87b1b3e652243eca5c00985c",
+      "bytes": 13583,
+      "sha256": "556475b96789ddac3025bb4a6e45475405281ac793c83ba5ae60cfed946e29fa"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/RuleSetSaveFailureTest.kt": {
+      "git": "73efedcd3310386a242c953ab6c49727bcaeba24",
+      "bytes": 3227,
+      "sha256": "348d10508ecf6919fc00cd02a529f6e82f444472debb84533ba1b705b0c35375"
+    },
+    "app/src/androidTest/java/io/weave/client/core/engine/NetworkRecordsVpnTest.kt": {
+      "git": "bdb77836c4d9d1efbf6209a0119c1e73f0250879",
+      "bytes": 9059,
+      "sha256": "471559349608b2a17b6f3423d199cdd577cad5fb151691e207a9e4189ac4bb0e"
+    },
+    "app/src/androidTest/java/io/weave/client/core/engine/MeasureVpnTest.kt": {
+      "git": "ee1a02c7b76426789f72c62fbcbd88315d8e9ff9",
+      "bytes": 11467,
+      "sha256": "ee16827187798599b0be4c6f77515f4e38b2d2e176c219ff3d3c1e9e9072ded0"
+    },
+    "app/src/androidTest/java/io/weave/client/core/engine/AppControlVpnTest.kt": {
+      "git": "ba5a4d395d8b74050e45743df6f9c3f79197d994",
+      "bytes": 15502,
+      "sha256": "1d4a2bb55322b2e742577bbde0f8e871999dc35e336ef09040796201e6070d06"
+    },
+    "app/src/androidTest/java/io/weave/client/core/hotspot/HotspotShareDeviceTest.kt": {
+      "git": "b430d9510e428b7e9f681f9917fe9bbef3486bec",
+      "bytes": 6738,
+      "sha256": "39337cc2d2a301bc5774f052ddf36a6f0aa3d671801d4e36782ee334d4f7a95f"
+    },
+    "app/src/androidTest/java/io/weave/client/ui/BackupDocumentPickerIntegrationTest.kt": {
+      "git": "462347d70b8f3a32dd97038151126d301335cb4e",
+      "bytes": 11653,
+      "sha256": "2327e81c0e08ad744cb3dd76f4072c605d6f55fd0b1cb0494306c3bead306df9"
+    }
+  },
+  "storage_prior_missing_exact": [
+    "io.weave.client.subscription.QrImageReaderIntegrationTest#capturedProviderImageIsOpenedOnceAndUnknownOversizeIsRejected",
+    "io.weave.client.subscription.SubscriptionStoreIntegrationTest#malformedNodeOptionsBlockAutomaticCandidatesButNotExplicitFixedRoutes",
+    "io.weave.client.subscription.SubscriptionStoreIntegrationTest#sameLengthMiddleIndexCorruptionCannotReuseAuthenticationMemo"
+  ],
+  "prior_owner_keyboard_order_preserved": true,
+  "actual_native": false
+}

@@ -37,19 +37,21 @@ data class SubscriptionUsage @JvmOverloads constructor(
             // Quota-only HEAD responses can omit expiry. An explicit zero still removes it.
             var expire: Long? = previousExpiry.takeIf { requireCounters }
             var fields = 0
-            for (field in header.split(';', ',')) {
-                val separator = field.indexOf('=')
-                if (separator <= 0) continue
-                val key = field.substring(0, separator).trim().lowercase()
-                val flag = when (key) {
-                    "upload" -> 1
-                    "download" -> 2
-                    "total" -> 4
-                    "expire" -> 8
-                    else -> continue
+            var start = 0
+            while (start < header.length) {
+                val fieldStart = start
+                var separator = -1
+                while (start < header.length && header[start] != ';' && header[start] != ',') {
+                    if (separator < 0 && header[start] == '=') separator = start
+                    start++
                 }
+                val end = start
+                start++ // The delimiter, if any; empty fields remain ignored.
+                if (separator <= fieldStart) continue
+                val flag = headerField(header, fieldStart, separator)
+                if (flag == 0) continue
                 if (requireCounters && (fields and flag) != 0) return null
-                val amount = parseAmount(field.substring(separator + 1))
+                val amount = parseAmount(header.substring(separator + 1, end))
                 if (amount == null) {
                     if (requireCounters) return null
                     continue
@@ -66,6 +68,32 @@ data class SubscriptionUsage @JvmOverloads constructor(
             if (requireCounters && !complete) return null
             return if (fields != 0) SubscriptionUsage(upload, download, total, expire?.takeIf { it > 0 },
                 incompleteCounters = total > 0 && !complete) else null
+        }
+
+        // Provider headers usually have ASCII keys. Trim the same Unicode whitespace
+        // as before; unusual Unicode case mappings still use the exact lowercase path.
+        private fun headerField(header: String, start: Int, end: Int): Int {
+            var first = start
+            var last = end
+            while (first < last && header[first].isWhitespace()) first++
+            while (last > first && header[last - 1].isWhitespace()) last--
+            for (index in first until last) if (header[index].code >= 128) {
+                return when (header.substring(first, last).lowercase()) {
+                    "upload" -> 1
+                    "download" -> 2
+                    "total" -> 4
+                    "expire" -> 8
+                    else -> 0
+                }
+            }
+            val size = last - first
+            return when {
+                size == 6 && header.regionMatches(first, "upload", 0, size, ignoreCase = true) -> 1
+                size == 8 && header.regionMatches(first, "download", 0, size, ignoreCase = true) -> 2
+                size == 5 && header.regionMatches(first, "total", 0, size, ignoreCase = true) -> 4
+                size == 6 && header.regionMatches(first, "expire", 0, size, ignoreCase = true) -> 8
+                else -> 0
+            }
         }
 
         fun decode(value: String?): SubscriptionUsage? {

@@ -1,0 +1,30 @@
+{
+  "aapt2": {
+    "bytes": 5735384,
+    "sha256": "1a6a396b9cd071f7040071fdd108718cb98c3c9f4960044f373b288993d19eb7"
+  },
+  "zipalign": {
+    "bytes": 227696,
+    "sha256": "c5f559e946de5a9e7d58792181db20383b228877812136bc469d97ae00a43b0a"
+  },
+  "apksigner.jar": {
+    "bytes": 1100545,
+    "sha256": "3716d9311e55d2b0918a2fd9d54ba9e406c5f6abeea700b287f11259bc163dec"
+  },
+  "android.jar": {
+    "bytes": 43044472,
+    "sha256": "bf1b4387cc7ca94fc6ef684f040d9d16fbf16248e181819f020736ea2053f177"
+  },
+  "d8.jar": {
+    "bytes": 17998582,
+    "sha256": "4097ff9c46c185c6e7214da7fe9b1befb5adeea5cc9ca349270e0249904f9240"
+  },
+  "ecj-3.42.0.jar": {
+    "bytes": 3327035,
+    "sha256": "29f6d3918ee02db4400c103bc25dd90a22491c3a395867d9393070cb96a7dd29"
+  },
+  "lib64/libc++.so": {
+    "bytes": 1306312,
+    "sha256": "96a19cd2154a4423a61f8444e5d3148a608fa3033bc1a22285d19855a950d05a"
+  }
+}

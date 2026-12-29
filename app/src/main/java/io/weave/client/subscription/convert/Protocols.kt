@@ -151,11 +151,12 @@ internal object WireGuard {
     }
 
     private fun ProxyNode.peer(peer: Peer): Map<String, Any?> {
-        if (peer.server.isNullOrBlank() || peer.port == null || peer.publicKey.isNullOrBlank()) {
+        val host = peer.server?.trim()?.removeSurrounding("[", "]")?.trim()
+        if (host.isNullOrBlank() || peer.port == null || peer.port !in 1..65535 || peer.publicKey.isNullOrBlank()) {
             reject(SkipReason.INCOMPLETE, "WireGuard URI 需要私钥与地址字段，当前请导入 Clash YAML")
         }
         return mapOf(
-            "server" to peer.server.removeSurrounding("[", "]"), "port" to peer.port,
+            "server" to host, "port" to peer.port,
             "public-key" to peer.publicKey, "pre-shared-key" to peer.presharedKey,
             "reserved" to peer.reserved, "allowed-ips" to peer.allowed,
         )
@@ -164,7 +165,14 @@ internal object WireGuard {
     /** Cloudflare WARP's client id: `1,2,3`, `[1,2,3]` or Base64 of the three bytes. */
     fun reserved(value: Any?): List<Int> {
         val numbers = when (value) {
-            is List<*> -> value.map { (it as? Number)?.toInt() ?: it?.toString()?.trim()?.toIntOrNull() }
+            is List<*> -> value.map { item ->
+                // Reject fractional, nonfinite and overflowing values before byte validation.
+                // Numeric YAML/JSON scalars such as 1.0 still denote the exact integer 1.
+                when (item) {
+                    is Number -> runCatching { item.toString().toBigDecimal().intValueExact() }.getOrNull()
+                    else -> item?.toString()?.trim()?.toIntOrNull()
+                }
+            }
             is String -> value.trim().removeSurrounding("[", "]").let { text ->
                 if (',' in text) text.split(',').map { it.trim().toIntOrNull() }
                 else runCatching { Base64.getDecoder().decode(text).map { it.toInt() and 0xff } }.getOrDefault(emptyList())

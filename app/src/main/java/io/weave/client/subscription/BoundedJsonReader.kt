@@ -212,9 +212,26 @@ internal class BoundedJsonReader private constructor(private val input: String, 
             if (index >= input.length || input[index] !in '0'..'9') fail()
             while (index < input.length && input[index] in '0'..'9') index++
         }
-        val slice = input.substring(start, index)
-        if (!floating) slice.toLongOrNull()?.let { return it }
-        return slice.toDoubleOrNull()?.takeIf(Double::isFinite) ?: fail()
+        if (!floating) {
+            // The grammar has already admitted only ASCII integer digits. Accumulate
+            // in the negative range to preserve Long.MIN_VALUE without a token String.
+            val negative = input[start] == '-'
+            val limit = if (negative) Long.MIN_VALUE else -Long.MAX_VALUE
+            val multMin = limit / 10
+            var result = 0L
+            var pos = if (negative) start + 1 else start
+            while (pos < index) {
+                val digit = input[pos] - '0'
+                if (result < multMin) break
+                val multiplied = result * 10
+                if (multiplied < limit + digit) break
+                result = multiplied - digit
+                pos++
+            }
+            if (pos == index) return if (negative) result else -result
+        }
+        // Overflow and floating tokens retain exactly the JVM's original conversion.
+        return input.substring(start, index).toDoubleOrNull()?.takeIf(Double::isFinite) ?: fail()
     }
 
     private fun hexValue(ch: Char): Int = when (ch) {

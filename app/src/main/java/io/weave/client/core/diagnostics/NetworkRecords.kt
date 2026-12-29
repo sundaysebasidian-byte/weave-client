@@ -72,13 +72,26 @@ internal data class NetworkRecord(
      * The apps that later connected to the same name are the closest thing that can be observed.
      */
     val uidsByHost: Map<String, List<Int>> by lazy(LazyThreadSafetyMode.PUBLICATION) {
-        val byHost = LinkedHashMap<String, LinkedHashSet<Int>>()
+        // Most host names have one observed app. Only promote to a set when a
+        // second distinct owner is actually seen; preserve host and UID insertion order.
+        val byHost = LinkedHashMap<String, Any>()
         for (row in requests) {
             if (row.uid > 0 && row.host.isNotBlank()) {
-                byHost.getOrPut(row.host.lowercase()) { LinkedHashSet() }.add(row.uid)
+                val host = row.host.lowercase()
+                @Suppress("UNCHECKED_CAST")
+                when (val owners = byHost[host]) {
+                    null -> byHost[host] = row.uid
+                    is Int -> if (owners != row.uid) {
+                        byHost[host] = LinkedHashSet<Int>().apply { add(owners); add(row.uid) }
+                    }
+                    else -> (owners as LinkedHashSet<Int>).add(row.uid)
+                }
             }
         }
-        byHost.mapValues { it.value.toList() }
+        byHost.mapValues { (_, owners) ->
+            @Suppress("UNCHECKED_CAST")
+            if (owners is Int) listOf(owners) else (owners as LinkedHashSet<Int>).toList()
+        }
     }
 
     companion object {

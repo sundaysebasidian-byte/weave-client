@@ -3,7 +3,6 @@ package io.weave.client.core.diagnostics
 import io.weave.client.core.engine.MihomoConfigAssembler
 import io.weave.client.core.vpn.LanProxyAddresses
 import io.weave.client.data.LanShareGrantStore
-import java.net.InetAddress
 import org.json.JSONObject
 
 internal data class SharedDeviceKey(val address: String, val grantUser: String?) {
@@ -64,7 +63,7 @@ internal object LanShareTopology {
             ) return@repeat
             val source = metadata.optString("sourceIP")
             val address = addresses.getOrPut(source) {
-                privateLiteral(source).orEmpty()
+                sharedPrivateControllerLiteral(source).orEmpty()
             }.takeIf(String::isNotEmpty) ?: return@repeat
             val id = row.optString("id")
             if (!CoreApi.isConnectionId(id)) return@repeat
@@ -88,13 +87,6 @@ internal object LanShareTopology {
         return SharedDeviceSnapshot(observed, complete)
     }
 
-    private fun privateLiteral(value: String): String? {
-        if (value.length !in 3..45 || !value.all { it in "0123456789abcdefABCDEF:." } ||
-            (':' !in value && value.count { it == '.' } != 3)
-        ) return null
-        val address = runCatching { InetAddress.getByName(value) }.getOrNull() ?: return null
-        return address.hostAddress?.takeIf { LanProxyAddresses.displayable(address) }
-    }
 
     private class Device {
         val ids = mutableListOf<String>()
@@ -102,4 +94,10 @@ internal object LanShareTopology {
         val upload = ActiveShareByteCounter()
         val download = ActiveShareByteCounter()
     }
+}
+
+/** The private controller's sourceIP is numeric. Never resolve a malformed hostname for display. */
+internal fun sharedPrivateControllerLiteral(value: String): String? {
+    val address = numericControllerAddress(value) ?: return null
+    return address.hostAddress?.takeIf { LanProxyAddresses.displayable(address) }
 }

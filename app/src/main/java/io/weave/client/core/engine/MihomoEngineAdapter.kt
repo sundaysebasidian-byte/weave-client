@@ -375,7 +375,7 @@ class MihomoEngineAdapter(context: Context) : EngineAdapter {
         val selected = group.optString("now").trim()
         val selectedKind = when {
             selected.isEmpty() -> "blank"
-            selected.uppercase() in setOf("COMPATIBLE", "DIRECT", "GLOBAL", "PASS", "REJECT") -> "synthetic"
+            RuntimeProxyGroupReadiness.isSynthetic(selected) -> "synthetic"
             else -> "real"
         }
         val type = group.optString("type").ifBlank { "unknown" }

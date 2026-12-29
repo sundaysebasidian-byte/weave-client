@@ -34,7 +34,14 @@ class PolicyPackCompilerOrderTest {
     fun `typed deduplication agrees with the old formatted deduplication`() {
         val values = listOf("", "A", "a", " a ", "汉字", "a,b", "a\\b", "a\\,b", "a,\\b", "a\\\\b")
         val rules = PolicyRuleType.entries.flatMap { type ->
-            PolicyRuleAction.entries.flatMap { action -> values.map { PolicyRule(type, it, action) } }
+            // The numeric CIDR boundary now rejects malformed direct constructions.
+            // Keep the same 10 distinct values for every type and 180 typed combinations;
+            // preserve all original escaping adversaries for non-CIDR types.
+            val typedValues = if (type == PolicyRuleType.IP_CIDR || type == PolicyRuleType.IP_CIDR6)
+                listOf("192.0.2.0/24", "192.0.2.7/24", "0.0.0.0/0", "192.0.2.7/32", "255.255.255.255/32",
+                    "2001:DB8::1/64", "2001:db8::1/64", "::/0", "::1/128", "::ffff:192.0.2.128/128")
+            else values
+            PolicyRuleAction.entries.flatMap { action -> typedValues.map { PolicyRule(type, it, action) } }
         }
         val packs = listOf(
             pack("c", rules.reversed()),

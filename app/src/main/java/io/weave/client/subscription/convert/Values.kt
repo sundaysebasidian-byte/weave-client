@@ -10,13 +10,13 @@ import org.yaml.snakeyaml.reader.StreamReader
 
 internal typealias Fields = Map<String, Any?>
 
-internal fun Fields.text(vararg keys: String): String? = keys.firstNotNullOfOrNull { key ->
-    when (val value = this[key]) {
-        is String -> value.takeIf(String::isNotBlank)
-        is Int, is Long, is Boolean -> value.toString()
-        is Double -> if (value == Math.rint(value) && Math.abs(value) < 1e15) value.toLong().toString() else value.toString()
-        else -> null
-    }
+internal fun Fields.text(vararg keys: String): String? = keys.firstNotNullOfOrNull { fieldText(this[it]) }
+
+internal fun fieldText(value: Any?): String? = when (value) {
+    is String -> value.takeIf(String::isNotBlank)
+    is Int, is Long, is Boolean -> value.toString()
+    is Double -> if (value == Math.rint(value) && Math.abs(value) < 1e15) value.toLong().toString() else value.toString()
+    else -> null
 }
 
 internal fun Fields.int(vararg keys: String): Int? = text(*keys)?.trim()?.toIntOrNull()

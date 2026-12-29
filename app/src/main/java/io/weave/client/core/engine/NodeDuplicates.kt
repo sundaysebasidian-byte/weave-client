@@ -31,11 +31,17 @@ internal object NodeDuplicates {
         fields.sortBy { it.key }
         append('{')
         for ((key, child) in fields) {
-            append(key).append('=')
+            writeKey(key)
             write(child)
             append(',')
         }
         append('}')
+    }
+
+    // Keys can come from arbitrary nested provider option maps. Frame them just as
+    // scalar values are framed, and distinguish a missing value from literal "null".
+    private fun StringBuilder.writeKey(key: String) {
+        append(key.length).append(':').append(key).append('=')
     }
 
     /** Independent of key order and of whether a number was written with quotes. */
@@ -44,13 +50,14 @@ internal object NodeDuplicates {
             is Map<*, *> -> {
                 append('{')
                 value.entries.sortedBy { it.key.toString() }.forEach { (key, child) ->
-                    append(key.toString()).append('=')
+                    writeKey(key.toString())
                     write(child)
                     append(',')
                 }
                 append('}')
             }
             is List<*> -> { append('['); value.forEach { write(it); append(',') }; append(']') }
+            null -> append('n')
             // The length keeps text that contains these separators apart from structure.
             else -> value.toString().let { append(it.length).append(':').append(it) }
         }

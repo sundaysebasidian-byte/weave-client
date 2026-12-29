@@ -33,7 +33,9 @@ internal object OpenVpnReader {
     /** Followed by the option as the profile spells it. */
     const val UNSUPPORTED_OPTION = "随包内核不支持这份 OpenVPN 配置里的选项"
 
-    private class Remote(val host: String, val port: Int?, val proto: String?)
+    private class Remote(val host: String, val portText: String?, val proto: String?) {
+        val portIdentity: Any? get() = portText?.toIntOrNull() ?: portText
+    }
 
     fun matches(text: String): Boolean = REMOTE.containsMatchIn(text) && MARKER.containsMatchIn(text)
 
@@ -49,6 +51,7 @@ internal object OpenVpnReader {
         val blocks = HashMap<String, String>()
         val remotes = ArrayList<Remote>()
         var label: String? = null
+        var defaultRemotePort: String? = null
         val lines = text.lineSequence().iterator()
         while (lines.hasNext()) {
             val line = lines.next().trim()
@@ -77,21 +80,26 @@ internal object OpenVpnReader {
             val key = words.firstOrNull()?.removePrefix("--")?.lowercase() ?: continue
             val values = words.drop(1)
             if (key == "remote") {
-                values.firstOrNull()?.let { remotes += Remote(it, values.getOrNull(1)?.toIntOrNull(), values.getOrNull(2)) }
-            } else options[key] = values
+                values.firstOrNull()?.let { remotes += Remote(it, values.getOrNull(1), values.getOrNull(2)) }
+            } else {
+                options[key] = values
+                // Both directives update the default remote port. Keep the last spelling
+                // and distinguish invalid explicit values from an omitted port.
+                if (key == "port" || key == "rport") defaultRemotePort = values.firstOrNull().orEmpty()
+            }
         }
 
         val collector = NodeCollector()
         val name = label?.takeIf { it.length <= 60 } ?: "OpenVPN"
-        val distinct = remotes.distinctBy { Triple(it.host, it.port, it.proto) }
+        val distinct = remotes.distinctBy { Triple(it.host, it.portIdentity, it.proto) }
         distinct.forEachIndexed { index, remote ->
             val title = if (distinct.size == 1) name else "$name ${index + 1}"
-            collector.collect(title) { listOf(node(title, remote, options, blocks)) }
+            collector.collect(title) { listOf(node(title, remote, defaultRemotePort, options, blocks)) }
         }
         return collector.finish("未识别到受支持的节点或配置")
     }
 
-    private fun node(name: String, remote: Remote, options: Map<String, List<String>>, blocks: Map<String, String>) =
+    private fun node(name: String, remote: Remote, defaultRemotePort: String?, options: Map<String, List<String>>, blocks: Map<String, String>) =
         ProxyNode(name, CoreProtocol.OPENVPN).apply {
             fun first(key: String) = options[key]?.firstOrNull()
             fun unsupported(what: String): Nothing = reject(SkipReason.OPTION, "$UNSUPPORTED_OPTION · $what")
@@ -99,7 +107,8 @@ internal object OpenVpnReader {
             UNSUPPORTED.firstOrNull { it in options || it in blocks }?.let(::unsupported)
             val device = first("dev-type") ?: first("dev")
             if (device?.startsWith("tap") == true) unsupported("dev tap")
-            endpoint(remote.host, remote.port ?: first("port")?.toIntOrNull() ?: first("rport")?.toIntOrNull() ?: 1194)
+            val selectedPort = remote.portText ?: defaultRemotePort
+            endpoint(remote.host, if (selectedPort == null) 1194 else selectedPort.toIntOrNull())
             val proto = (remote.proto ?: first("proto") ?: "udp").lowercase()
             this["proto"] = when {
                 proto.startsWith("udp") -> "udp"

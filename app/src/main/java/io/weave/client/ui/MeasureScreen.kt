@@ -62,6 +62,7 @@ import io.weave.client.domain.ProxyNode
 import io.weave.client.domain.Subscription
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
@@ -190,7 +191,31 @@ internal fun MeasureScreen(source: MeasureSource, nodes: List<ProxyNode>, connec
 /** Only final display state survives a configuration change, never a scope or a running job. */
 internal class MeasureStatus {
     var failure by mutableStateOf<FailureReason?>(null)
+        private set
     var cancelled by mutableStateOf(false)
+        private set
+    private var owner: Any? = null
+
+    fun begin(next: Any) = synchronized(this) {
+        owner = next
+        failure = null
+        cancelled = false
+    }
+
+    fun fail(expected: Any, error: Exception) = synchronized(this) {
+        if (owner === expected) failure = error.measureReason()
+    }
+
+    fun finish(expected: Any, cause: Throwable?) = synchronized(this) {
+        if (owner !== expected) return@synchronized
+        if (cause is CancellationException) cancelled = true
+        owner = null
+    }
+
+    fun clear() = synchronized(this) {
+        failure = null
+        cancelled = false
+    }
 }
 
 /** One measurement at a time. Closing the screen cancels it, which also stops the core. */
@@ -202,30 +227,40 @@ internal class MeasureRun(private val scope: CoroutineScope, private val status:
     val cancelled get() = status.cancelled
     private var job: Job? = null
 
-    fun start(block: suspend CoroutineScope.() -> Unit) {
-        if (running) return
+    fun start(block: suspend CoroutineScope.() -> Unit) = synchronized(this) {
+        if (running) return@synchronized
         running = true
-        clear()
-        job = scope.launch {
+        val owner = Any()
+        status.begin(owner)
+        // Install the job and completion handler before dispatch. A cancelled scope or
+        // cancellation before first dispatch may never enter the coroutine body at all.
+        val launched = scope.launch(start = CoroutineStart.LAZY) {
             try {
                 // Lines measured side by side are part of the run; it ends with the last one.
                 coroutineScope { block() }
             } catch (cancelled: CancellationException) {
-                status.cancelled = true
                 throw cancelled
             } catch (error: Exception) {
-                status.failure = error.measureReason()
-            } finally {
-                running = false
+                status.fail(owner, error)
             }
         }
+        job = launched
+        launched.invokeOnCompletion { cause ->
+            // The retained draft may already belong to a new composition/run.
+            status.finish(owner, cause)
+            synchronized(this) {
+                if (job === launched) {
+                    job = null
+                    running = false
+                }
+            }
+        }
+        launched.start()
+        Unit
     }
 
-    fun cancel() { job?.cancel() }
-    fun clear() {
-        status.failure = null
-        status.cancelled = false
-    }
+    fun cancel() { synchronized(this) { job }?.cancel() }
+    fun clear() = status.clear()
 }
 
 internal fun Exception.measureReason(): FailureReason = (this as? MeasureFailure)?.reason ?: FailureReason.OTHER
