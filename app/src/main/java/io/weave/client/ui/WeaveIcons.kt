@@ -43,6 +43,10 @@ internal object WeaveIcons {
     val Gamepad by lazy { strokeIcon("gamepad", "M8 7h8a5 5 0 0 1 4.800 6.300l-.700 2.600a2.200 2.200 0 0 1-3.700 1l-1.900-1.900h-5l-1.900 1.900a2.200 2.200 0 0 1-3.700-1l-.700-2.600a5 5 0 0 1 4.800-6.300z", "M8.500 9.700v3M7 11.200h3M15 10.200v.010M16.800 12v.010") }
     val Code by lazy { strokeIcon("code", "M8.500 7.500L4 12l4.500 4.500M15.500 7.500L20 12l-4.500 4.500M13.300 5.500l-2.600 13") }
     val Pulse by lazy { strokeIcon("pulse", "M3 12h4l2.6-6.5l4.8 13L17 12h4") }
+    val Install by lazy {
+        strokeIcon("install", "M8 3h8a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z",
+            "M12 7v7M9 11l3 3 3-3M11 18h2")
+    }
     val Update by lazy { strokeIcon("update", "M12 4v11M7.5 10.7L12 15.2l4.5-4.5", "M5 19.8h14") }
     val Book by lazy { strokeIcon("book", "M12 6.8c-2-1.6-4.6-2-7.8-1.2v12.6c3.2-.8 5.800-.4 7.800 1.200c2-1.600 4.600-2 7.800-1.200V5.600c-3.200-.8-5.800-.4-7.800 1.200z", "M12 6.800v12.600") }
     val Swatches by lazy { strokeIcon("swatches", "M9.200 5.200a5.400 5.400 0 1 0 0 10.800a5.400 5.400 0 1 0 0-10.800z", "M14.800 8a5.400 5.400 0 1 0 0 10.800a5.400 5.400 0 1 0 0-10.800z") }

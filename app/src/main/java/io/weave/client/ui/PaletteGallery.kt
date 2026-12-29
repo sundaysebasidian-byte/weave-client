@@ -35,9 +35,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.weave.client.domain.WeavePalette
+import io.weave.client.ui.theme.MonetArt
 import io.weave.client.ui.theme.paletteTokens
 
 internal val neutralPalettes = setOf(WeavePalette.MINIMAL_LIGHT, WeavePalette.MINIMAL_DARK)
@@ -55,13 +57,16 @@ internal fun PaletteGallery(selected: WeavePalette, onSelect: (WeavePalette) -> 
         }
         // Keep each picture stationary when a theme changes the number of controls beneath it.
         val gap = if (availableHeight < 360.dp) 6.dp else 10.dp
+        // Every theme gets the same size, short enough for all eight to share one screen.
         val rows = (gallery.size + columns - 1) / columns
-        val artwork = ((availableHeight - gap * (rows - 1)) / rows - 30.dp).coerceIn(36.dp, 70.dp)
+        val artwork = ((availableHeight - gap * (rows - 1)) / rows - 30.dp).coerceIn(56.dp, 104.dp)
+        val width = (maxWidth - 10.dp * (columns - 1)) / columns
+        val previewSize = with(LocalDensity.current) { IntSize(width.roundToPx(), artwork.roundToPx()) }
         Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(gap)) {
             gallery.chunked(columns).forEach { options ->
                 Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     options.forEach { option ->
-                        PaletteCard(option, current == option, dark, artwork, { onSelect(option) }, Modifier.weight(1f))
+                        PaletteCard(option, current == option, dark, artwork, previewSize, { onSelect(option) }, Modifier.weight(1f))
                     }
                 }
             }
@@ -75,11 +80,13 @@ private fun PaletteCard(
     selected: Boolean,
     dark: Boolean,
     artwork: Dp,
+    previewSize: IntSize,
     onClick: () -> Unit,
     modifier: Modifier,
 ) {
     val tokens = remember(option, dark) { paletteTokens(option, dark) }
-    val artworkShape = RoundedCornerShape(WeaveUiTokens.radiusSmall)
+    val art = MonetArt.forPalette(option)
+    val artworkShape = RoundedCornerShape(WeaveUiTokens.radiusMedium)
     val interaction = remember { MutableInteractionSource() }
     val description = rememberAppOwnedCopy()(option.description)
     val scheme = MaterialTheme.colorScheme
@@ -95,20 +102,15 @@ private fun PaletteCard(
                 .clip(artworkShape)
                 .background(tokens.paper)
                 .border(
-                    if (selected) 1.2.dp else 0.55.dp,
+                    if (selected) 2.dp else 0.55.dp,
                     if (selected) scheme.primary else scheme.outlineVariant.copy(alpha = 0.5f),
                     artworkShape,
                 ),
         ) {
-            PaletteArtwork(option, tokens, Modifier.fillMaxSize())
-            if (selected) {
-                Box(
-                    Modifier.align(Alignment.BottomCenter)
-                        .padding(horizontal = 18.dp)
-                        .fillMaxWidth()
-                        .height(2.dp)
-                        .background(scheme.primary),
-                )
+            if (art != null) {
+                MonetPreview(art, dark, previewSize, Modifier.fillMaxSize())
+            } else {
+                PaletteArtwork(option, tokens, Modifier.fillMaxSize())
             }
         }
         Row(

@@ -392,6 +392,7 @@ internal fun Modifier.weaveCompactTitle(title: String, state: androidx.compose.f
     // Flat palettes continue the page itself: in the card tone the band would read as one more card.
     val flat = io.weave.client.ui.theme.LocalWeavePalette.current.group == io.weave.client.domain.WeaveAppearanceGroup.MINIMAL
     val surface = if (flat) scheme.background else scheme.surface
+    val painted = LocalMonetPainting.current != null
     val hairline = scheme.outlineVariant
     val bandHeight = WeaveUiTokens.compactTitleHeight
     return pointerInput(topInset, progress) {
@@ -421,7 +422,11 @@ internal fun Modifier.weaveCompactTitle(title: String, state: androidx.compose.f
             clipRect(top = topInset.toPx()) { this@onDrawWithContent.drawContent() }
             val p = progress.value
             if (p <= 0f) return@onDrawWithContent
-            drawRect(glass, size = androidx.compose.ui.geometry.Size(size.width, barHeight), alpha = p)
+            if (painted) {
+                drawRect(surface, Offset(0f, topInset.toPx()), androidx.compose.ui.geometry.Size(size.width, band), alpha = p)
+            } else {
+                drawRect(glass, size = androidx.compose.ui.geometry.Size(size.width, barHeight), alpha = p)
+            }
             drawLine(hairline.copy(alpha = 0.7f * p), Offset(0f, barHeight), Offset(size.width, barHeight), 1f)
             translate(
                 left = (size.width - layout.size.width) / 2f,

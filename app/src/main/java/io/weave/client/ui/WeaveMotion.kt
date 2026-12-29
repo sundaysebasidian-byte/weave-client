@@ -17,6 +17,9 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.foundation.background
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.layout.positionOnScreen
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.interaction.InteractionSource
@@ -44,6 +47,8 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,9 +71,8 @@ import androidx.compose.ui.window.SecureFlagPolicy
 
 /**
  * The app's motion vocabulary. Motion is reserved for feedback: a state changed, a choice was
- * made, a group opened or a screen moved. Every spec here is finite. The one exception is the
- * home weave, whose threads drift and carry traffic while the home page is on screen; it runs on
- * infinite-animation frames, stops with the page and stays still when system animations are off.
+ * made, a group opened or a screen moved. The home and update strokes manage their own
+ * continuous motion while visible and stay still when system animations are off.
  */
 internal object WeaveMotion {
     /** Press, toggle and selection feedback. */
@@ -225,13 +229,14 @@ internal fun WeaveToolScreen(
         ),
     ) {
         val view = androidx.compose.ui.platform.LocalView.current
+        val painting = LocalMonetPainting.current
         val lightCanvas = MaterialTheme.colorScheme.background.luminance() > 0.5f
         androidx.compose.runtime.SideEffect {
             (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.let { window ->
                 window.setWindowAnimations(0)
                 // Its own window, so the clock and battery need the palette's contrast here too.
                 androidx.core.view.WindowCompat.getInsetsController(window, view).apply {
-                    isAppearanceLightStatusBars = lightCanvas
+                    isAppearanceLightStatusBars = painting?.darkIcons ?: lightCanvas
                     isAppearanceLightNavigationBars = lightCanvas
                 }
                 window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
@@ -290,7 +295,23 @@ internal fun WeaveToolScreen(
                     }
                     .recordWeaveTouches(),
             ) {
-                MonetAtmosphere(modifier = Modifier.fillMaxSize())
+                var titleHeight by remember { mutableIntStateOf(0) }
+                val density = LocalDensity.current
+                val compact = painting != null && with(density) {
+                    LocalWindowInfo.current.containerSize.height - WindowInsets.ime.getBottom(this) < 460.dp.roundToPx()
+                }
+                // Body content may start with an unboxed label. Finish the fade before its viewport.
+                val gap = when {
+                    painting == null -> 8.dp
+                    compact -> 12.dp
+                    else -> 40.dp
+                }
+                MonetAtmosphere(
+                    modifier = Modifier.fillMaxSize(),
+                    headerHeight = with(density) { titleHeight.toDp() },
+                    smallText = subtitle != null || fullWidthSubtitle != null,
+                    fadeHeight = gap,
+                )
                 if (pane != null) Box(Modifier.width(0.5.dp).fillMaxHeight().background(MaterialTheme.colorScheme.outlineVariant))
                 // The screen is its own window, so it hosts its own notices above the content.
                 DialogNoticeHost(
@@ -300,48 +321,54 @@ internal fun WeaveToolScreen(
                         .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)),
                 ) {
                     Column(modifier = Modifier.fillMaxSize()) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = WeaveUiTokens.screenHorizontal - WeaveUiTokens.headerActionSlack)
-                                .padding(top = 10.dp, bottom = if (fullWidthSubtitle == null) 10.dp else 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            HeaderActionButton(
-                                icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = localizedContentDescription("返回"),
-                                onClick = close,
-                            )
-                            Spacer(Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                // Actions sit beside the title, so cap it at two lines rather than letting a
-                                // long translation push the content down at large font scales.
-                                Text(
-                                    title,
-                                    style = MaterialTheme.typography.titleLarge,
-                                    translate = translateTitle,
-                                    maxLines = 2,
-                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                    modifier = Modifier.semantics { heading() },
+                        val measure = if (painting == null) Modifier else Modifier.onSizeChanged { titleHeight = it.height }
+                        Column(measure) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = WeaveUiTokens.screenHorizontal - WeaveUiTokens.headerActionSlack)
+                                    .padding(top = 10.dp, bottom = if (fullWidthSubtitle == null) 10.dp else 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                HeaderActionButton(
+                                    icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                                    contentDescription = localizedContentDescription("返回"),
+                                    onClick = close,
                                 )
-                                if (subtitle != null) {
+                                Spacer(Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    // Actions sit beside the title, so cap it at two lines rather than letting a
+                                    // long translation push the content down at large font scales.
                                     Text(
-                                        subtitle,
-                                        translate = translateSubtitle,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        fontSize = 12.sp,
-                                        lineHeight = 16.sp,
+                                        title,
+                                        color = painting?.ink ?: Color.Unspecified,
+                                        style = MaterialTheme.typography.titleLarge,
+                                        translate = translateTitle,
                                         maxLines = 2,
                                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                        style = MaterialTheme.typography.bodySmall.merge(TabularNumbers),
+                                        modifier = Modifier.semantics { heading() },
                                     )
+                                    if (subtitle != null) {
+                                        Text(
+                                            subtitle,
+                                            translate = translateSubtitle,
+                                            color = painting?.ink ?: MaterialTheme.colorScheme.onSurfaceVariant,
+                                            fontSize = 12.sp,
+                                            lineHeight = 16.sp,
+                                            maxLines = 2,
+                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                            style = MaterialTheme.typography.bodySmall.merge(TabularNumbers),
+                                        )
+                                    }
                                 }
+                                actions()
                             }
-                            actions()
+                            fullWidthSubtitle?.invoke()
                         }
-                        fullWidthSubtitle?.invoke()
-                        WeaveInsetDivider(modifier = Modifier.padding(horizontal = WeaveUiTokens.screenHorizontal))
-                        Spacer(Modifier.height(8.dp))
+                        if (painting == null) {
+                            WeaveInsetDivider(modifier = Modifier.padding(horizontal = WeaveUiTokens.screenHorizontal))
+                        }
+                        Spacer(Modifier.height(gap))
                         content()
                     }
                 }

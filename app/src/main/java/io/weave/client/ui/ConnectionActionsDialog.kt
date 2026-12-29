@@ -1,5 +1,6 @@
 package io.weave.client.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.unit.dp
@@ -136,7 +137,10 @@ internal fun SessionAutomationStatus() {
             val timer = CoreClient.timer()
             if (timer?.second != at || CoreClient.timer(timer.first, 0) == null) notice.show(error)
         }
-    }, modifier = Modifier.padding(horizontal = 16.dp).heightIn(min = 48.dp).testTag("timer-cancel")) {
+    }, modifier = Modifier.padding(horizontal = 16.dp).heightIn(min = 48.dp).testTag("timer-cancel")
+        .then(if (LocalMonetPainting.current == null) Modifier else Modifier.background(
+            MaterialTheme.colorScheme.surface, androidx.compose.foundation.shape.CircleShape,
+        ))) {
         Icon(WeaveIcons.Timer, null)
         Text(" $clock · ${stringResource(R.string.power_unschedule)}", translate = false)
     }

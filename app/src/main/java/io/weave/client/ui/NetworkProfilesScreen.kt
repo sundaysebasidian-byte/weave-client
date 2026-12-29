@@ -172,7 +172,7 @@ internal fun NetworkProfilesEditor(
     WeaveToolScreen(stringResource(R.string.network_profiles), onDismiss = { if (!saving) close() }, secure = true,
         actions = {
             TextButton(onClick = ::save, enabled = !saving && validUrl && changed,
-                modifier = Modifier.testTag("profile-save")) {
+                modifier = Modifier.monetActionPaper().testTag("profile-save")) {
                 Text(stringResource(R.string.net_save), translate = false)
             }
         },

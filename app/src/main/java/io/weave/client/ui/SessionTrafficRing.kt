@@ -170,6 +170,7 @@ internal fun TrafficButton(traffic: SessionTraffic, diameter: Dp, modifier: Modi
         modifier.size(diameter).testTag("home-session-total")
             .pressScale(interaction, 0.94f)
             .clip(CircleShape)
+            .then(if (LocalMonetPainting.current != null) Modifier.background(MaterialTheme.colorScheme.surface) else Modifier)
             .semantics { contentDescription = "$label $total" }
             .clickable(interaction, WeaveIndication, role = Role.Button) { expanded = true },
     ) {

@@ -131,12 +131,13 @@ private fun SheetActions(modifier: Modifier, dismiss: @Composable () -> Unit, co
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SheetFrame(
+internal fun SheetFrame(
     onDismissRequest: () -> Unit,
     modifier: Modifier,
     securePolicy: SecureFlagPolicy,
     locked: Boolean,
     dismissOnBackPress: Boolean = true,
+    showGrip: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -155,11 +156,14 @@ private fun SheetFrame(
         contentColor = scheme.onSurface,
         tonalElevation = 0.dp,
         scrimColor = Color.Black.copy(alpha = 0.38f),
-        dragHandle = {
-            Box(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 10.dp), contentAlignment = Alignment.Center) {
-                Box(Modifier.size(width = 36.dp, height = 4.dp).background(scheme.outline.copy(alpha = 0.35f), CircleShape))
-            }
-        },
+        dragHandle = if (showGrip) ({ SheetGrip(scheme.outline) }) else null,
         content = content,
     )
+}
+
+@Composable
+internal fun SheetGrip(color: Color) {
+    Box(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 10.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(width = 36.dp, height = 4.dp).background(color.copy(alpha = 0.35f), CircleShape))
+    }
 }

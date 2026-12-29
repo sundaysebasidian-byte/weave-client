@@ -236,7 +236,7 @@ internal fun WeaveNavigationDock(
 ) = Box(
     Modifier
         .fillMaxWidth()
-        .dockFade(MaterialTheme.colorScheme.background)
+        .then(if (LocalMonetPainting.current == null) Modifier.dockFade(MaterialTheme.colorScheme.background) else Modifier)
         .wrapContentWidth(Alignment.CenterHorizontally)
         .widthIn(max = WeaveUiTokens.dockMaxWidth)
         .fillMaxWidth(),
@@ -250,15 +250,21 @@ internal fun WeaveNavigationDock(
     val dark = scheme.background.luminance() < 0.35f
     // Dark: the pill is one flat tone, like the cards.
     val graphite = isGraphite()
-    val indicatorFill = if (graphite) Graphite.raised else scheme.primaryContainer.copy(alpha = 0.92f)
-    val indicatorTop = if (graphite) {
+    val artwork = LocalMonetPainting.current
+    val painting = artwork != null
+    val indicatorFill = when {
+        graphite -> Graphite.raised
+        painting -> scheme.primaryContainer
+        else -> scheme.primaryContainer.copy(alpha = 0.92f)
+    }
+    val indicatorTop = if (graphite || painting) {
         indicatorFill
     } else {
         androidx.compose.ui.graphics.lerp(scheme.primaryContainer, if (dark) scheme.primary else scheme.surface, if (dark) 0.14f else 0.5f)
     }
-    val indicatorRimTop = if (graphite) Color.Transparent else Color.White.copy(alpha = if (dark) 0.12f else 0.8f)
-    val indicatorRimBottom = if (graphite) Color.Transparent else scheme.primary.copy(alpha = if (dark) 0.2f else 0.14f)
-    val indicatorShadow = if (graphite) Color.Transparent else scheme.primary.copy(alpha = 0.08f)
+    val indicatorRimTop = if (graphite || painting) Color.Transparent else Color.White.copy(alpha = if (dark) 0.12f else 0.8f)
+    val indicatorRimBottom = if (graphite || painting) Color.Transparent else scheme.primary.copy(alpha = if (dark) 0.2f else 0.14f)
+    val indicatorShadow = if (graphite || painting) Color.Transparent else scheme.primary.copy(alpha = 0.08f)
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     var scrub by remember { mutableStateOf<Float?>(null) }
     LiquidGlassPanel(
@@ -323,7 +329,12 @@ internal fun WeaveNavigationDock(
                 val lit = highlighted == index
                 val interactionSource = remember(item) { MutableInteractionSource() }
                 val content by androidx.compose.animation.animateColorAsState(
-                    if (lit) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                    when {
+                        painting && !lit -> scheme.onSurface
+                        artwork != null && !artwork.dark -> artwork.art.accentInk
+                        lit -> scheme.onPrimaryContainer
+                        else -> scheme.onSurfaceVariant
+                    },
                     animationSpec = androidx.compose.animation.core.tween(WeaveMotion.STANDARD_MS),
                     label = "dock-content",
                 )
@@ -907,7 +918,16 @@ fun WeaveApp(
             .background(background)
             .recordWeaveTouches(),
     ) {
-        MonetAtmosphere(modifier = Modifier.fillMaxSize())
+        val homeTitleHeight = remember { mutableIntStateOf(0) }
+        val active = if (LocalMonetPainting.current == null) null else visibleDestinations[pagerState.currentPage]
+        val header = remember(active) {
+            if (active == null || active == Destination.HOME) null
+            else MonetListHeader(includesStatusBar = active != Destination.SETTINGS)
+        }
+        MonetAtmosphere(
+            Modifier.fillMaxSize(), home = active == Destination.HOME,
+            homeTitleHeight = { homeTitleHeight.intValue }, listHeader = header,
+        )
         var routesReselectRevision by remember { mutableIntStateOf(0) }
         var subscriptionsReselectRevision by remember { mutableIntStateOf(0) }
         var settingsReselectRevision by remember { mutableIntStateOf(0) }
@@ -1028,7 +1048,10 @@ fun WeaveApp(
             ) {
             // Phone Home enters as one surface, never as a second sequence of five staggered cards.
             val cascade = entranceEnabled && (shown != Destination.HOME || televisionContent != null)
-            androidx.compose.runtime.CompositionLocalProvider(LocalWeaveEntranceEnabled provides cascade) {
+            androidx.compose.runtime.CompositionLocalProvider(
+                LocalWeaveEntranceEnabled provides cascade,
+                LocalMonetListHeader provides header.takeIf { shown == active },
+            ) {
             destinationState.SaveableStateProvider(shown.name) {
             when (shown) {
             Destination.HOME -> {
@@ -1036,6 +1059,7 @@ fun WeaveApp(
                 val trafficHistory by viewModel.trafficHistory.collectAsStateWithLifecycle()
                 HomeScreen(
                     onScrolling = { scrolling -> dashboardScroll.set(DashboardMotion.HOME_LIST, scrolling) },
+                    onTitleHeight = { homeTitleHeight.intValue = it },
                     state = dashboard,
                     nodes = if (dashboard.defaultRouteTarget?.kind == RouteKind.FIXED) {
                         viewModel.nodes.collectAsStateWithLifecycle().value

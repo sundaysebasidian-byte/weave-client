@@ -151,6 +151,7 @@ internal fun RoutesScreen(
         rememberNodeProjection(routes.size, scope, project, debounceMillis = 90)
     } else remember(project) { project {} }
     val listState = rememberSmoothLazyListState()
+    BindMonetHeader(listState)
     var handledReselect by remember { mutableIntStateOf(reselectRevision) }
     BackHandler(enabled = searchOpen) { closeSearch() }
     LaunchedEffect(reselectRevision) {
@@ -637,6 +638,8 @@ private fun RoutesHeader(
 private fun PresetPill(routingMode: RoutingMode, domesticDirect: Boolean, onPreset: (Boolean) -> Unit) {
     val scheme = MaterialTheme.colorScheme
     var open by remember { mutableStateOf(false) }
+    val painting = LocalMonetPainting.current
+    val pillInk = if (painting != null && !painting.dark) painting.art.accentInk else scheme.onPrimaryContainer
     val mainland = routingMode == RoutingMode.RULE && domesticDirect
     val label = when {
         mainland -> "大陆直连 · 海外代理"
@@ -657,7 +660,7 @@ private fun PresetPill(routingMode: RoutingMode, domesticDirect: Boolean, onPres
                 modifier = Modifier
                     .heightIn(min = 34.dp)
                     .clip(CircleShape)
-                    .background(scheme.primaryContainer)
+                    .background(if (painting?.dark == true) Graphite.raised else scheme.primaryContainer)
                     .padding(start = 14.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -668,10 +671,10 @@ private fun PresetPill(routingMode: RoutingMode, domesticDirect: Boolean, onPres
                     label = "routes-preset-label",
                 ) { shown ->
                     Text(shown, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium,
-                        color = scheme.onPrimaryContainer, modifier = Modifier.testTag("routes-preset-label"))
+                        color = pillInk, modifier = Modifier.testTag("routes-preset-label"))
                 }
                 Spacer(Modifier.width(4.dp))
-                Icon(Icons.Rounded.KeyboardArrowDown, null, tint = scheme.onPrimaryContainer,
+                Icon(Icons.Rounded.KeyboardArrowDown, null, tint = pillInk,
                     modifier = Modifier.size(16.dp).testTag("routes-preset-indicator"))
             }
         }

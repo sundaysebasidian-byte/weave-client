@@ -383,7 +383,7 @@ internal fun ConfigOverrideScreen(source: OverrideSource, onDismiss: () -> Unit)
         val plan = reviewed
         when {
             // Nothing to check in a removed or disabled override.
-            text.isBlank() || !enabled -> TextButton(::store, Modifier.testTag("override-save"), enabled = !operation.busy && saved != null && draft != saved) {
+            text.isBlank() || !enabled -> TextButton(::store, Modifier.monetActionPaper().testTag("override-save"), enabled = !operation.busy && saved != null && draft != saved) {
                 Text(stringResource(R.string.net_save), translate = false)
             }
             plan == null -> TextButton({
@@ -392,10 +392,10 @@ internal fun ConfigOverrideScreen(source: OverrideSource, onDismiss: () -> Unit)
                     try { reviewed = withContext(Dispatchers.Default) { ConfigOverride.parse(text) } }
                     catch (error: OverrideProblem) { problem = error.path }
                 }
-            }, Modifier.testTag("override-preview"), enabled = !operation.busy && draft != saved) {
+            }, Modifier.monetActionPaper().testTag("override-preview"), enabled = !operation.busy && draft != saved) {
                 Text(stringResource(R.string.overlay_preview), translate = false)
             }
-            else -> TextButton(::store, Modifier.testTag("override-save"), enabled = !operation.busy) {
+            else -> TextButton(::store, Modifier.monetActionPaper().testTag("override-save"), enabled = !operation.busy) {
                 Text(stringResource(R.string.net_save), translate = false)
             }
         }

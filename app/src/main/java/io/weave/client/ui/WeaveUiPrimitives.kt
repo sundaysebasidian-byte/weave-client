@@ -6,13 +6,11 @@ import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -20,12 +18,9 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.drawOutline
-import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -33,38 +28,6 @@ import androidx.compose.ui.unit.dp
 import io.weave.client.domain.WeaveAppearanceGroup
 import io.weave.client.domain.WeavePalette
 import io.weave.client.ui.theme.LocalWeavePalette
-
-/**
- * The page behind every screen. Neutral palettes are one flat tone, so white cards stand on it
- * evenly and no gradient bands show; art palettes keep a soft fall of their paper tone.
- */
-@Composable
-internal fun MonetAtmosphere(modifier: Modifier = Modifier) {
-    val background = MaterialTheme.colorScheme.background
-    if (LocalWeavePalette.current.group == WeaveAppearanceGroup.MINIMAL) {
-        Spacer(modifier.background(background))
-        return
-    }
-    val paper = MaterialTheme.colorScheme.surface
-    val strength = if (background.luminance() < 0.35f) 0.55f else 0.7f
-    Spacer(
-        modifier = modifier
-            .background(background)
-            .drawWithCache {
-                val center = Offset(size.width * 0.5f, size.height * 0.34f)
-                val rx = size.width * 1.2f
-                val ry = size.height * 0.7f
-                val glow = Brush.radialGradient(
-                    0f to paper.copy(alpha = strength), 0.7f to paper.copy(alpha = 0f),
-                    center = center, radius = rx,
-                )
-                onDrawBehind {
-                    // An ellipse: a circular gradient squeezed to the page's proportions.
-                    scale(1f, ry / rx, pivot = center) { drawCircle(glow, rx, center) }
-                }
-            },
-    )
-}
 
 @Composable
 internal fun liquidGlassEdge(): Color =
@@ -119,10 +82,10 @@ internal fun LiquidGlassPanel(
     } else {
         Modifier
     }
-    if (palette == WeavePalette.MINIMAL_PAPER) {
+    if (palette == WeavePalette.MINIMAL_PAPER || palette.group == WeaveAppearanceGroup.ART) {
         Box(modifier = modifier.then(pressModifier).clip(shape)
             .background(MaterialTheme.colorScheme.surface)
-            .then(if (showEdge) Modifier.border(0.5.dp, MaterialTheme.colorScheme.outlineVariant, shape) else Modifier)
+            .then(if (showEdge && !isGraphite()) Modifier.border(0.5.dp, MaterialTheme.colorScheme.outlineVariant, shape) else Modifier)
             .then(clickModifier)) {
             content()
         }
@@ -152,75 +115,14 @@ internal fun LiquidGlassPanel(
         }
         return
     }
-    val minimal = palette.group == WeaveAppearanceGroup.MINIMAL
-    val minimalWhiteGreen = palette == WeavePalette.MINIMAL_WHITE_GREEN
-    val dark = MaterialTheme.colorScheme.background.luminance() < 0.35f
+    // White-green keeps its original glass finish.
     val surface = MaterialTheme.colorScheme.surface
-    val primaryContainer = MaterialTheme.colorScheme.primaryContainer
-    val background = MaterialTheme.colorScheme.background
-    // Brushes are immutable for a palette. Cache the shader description instead of rebuilding
-    // its colors and list whenever a LazyColumn composes or reuses a card.
-    val glassBrush = remember(
-        palette,
-        dark,
-        minimalWhiteGreen,
-        surface,
-        primaryContainer,
-        background,
-    ) {
-        if (minimal) {
-            Brush.linearGradient(
-                colors = if (minimalWhiteGreen) {
-                    listOf(
-                        Color.White,
-                        surface,
-                        androidx.compose.ui.graphics.lerp(surface, Color.White, 0.15f),
-                    )
-                } else {
-                    listOf(
-                        // A quiet neutral highlight reads as glass on a light canvas without
-                        // turning every card into a high-contrast white rectangle.
-                        androidx.compose.ui.graphics.lerp(surface, Color.White, 0.18f),
-                        surface,
-                        androidx.compose.ui.graphics.lerp(surface, primaryContainer, 0.07f),
-                    )
-                },
-            )
-        } else {
-            Brush.linearGradient(
-                // One light across one sheet of glass: brighter where it enters at the top left,
-                // settling into the canvas at the far corner. Two hues meeting mid-card left a seam.
-                colors = if (dark) {
-                    listOf(
-                        androidx.compose.ui.graphics.lerp(androidx.compose.ui.graphics.lerp(surface, primaryContainer, 0.09f), Color.White, 0.035f),
-                        androidx.compose.ui.graphics.lerp(surface, primaryContainer, 0.03f),
-                        androidx.compose.ui.graphics.lerp(surface, background, 0.24f),
-                    )
-                } else {
-                    listOf(
-                        androidx.compose.ui.graphics.lerp(surface, Color.White, 0.45f),
-                        surface,
-                        androidx.compose.ui.graphics.lerp(surface, primaryContainer, 0.065f),
-                    )
-                },
-            )
-        }
+    val glassBrush = remember(surface) {
+        Brush.linearGradient(listOf(Color.White, surface, androidx.compose.ui.graphics.lerp(surface, Color.White, 0.15f)))
     }
-    val edge = if (minimal) {
-        // Use the theme's neutral outline instead of a bright white stroke. It is more legible
-        // on the white/green canvas and avoids the "dirty white + grey" look on adjacent cards.
-        MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (dark) 0.58f else 0.42f)
-    } else {
-        liquidGlassEdge()
-    }
+    val edge = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.42f)
     val ink = MaterialTheme.colorScheme.primary
-    val panelElevation = elevation ?: if (minimal) {
-        WeaveUiTokens.panelElevation
-    } else {
-        // The inner rim below carries most of the depth cue; keep the shadow shallow so dense
-        // lists do not allocate several large blurred layers while scrolling.
-        3.dp
-    }
+    val panelElevation = elevation ?: WeaveUiTokens.panelElevation
     val shadowModifier = if (panelElevation > 0.dp) {
         Modifier.shadow(
             panelElevation,
@@ -263,15 +165,15 @@ internal fun LiquidGlassPanel(
                 val stroke = androidx.compose.ui.graphics.drawscope.Stroke(0.75.dp.toPx())
                 val rim = Brush.linearGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = if (dark) 0.20f else 0.78f),
+                        Color.White.copy(alpha = 0.78f),
                         Color.White.copy(alpha = 0.025f),
-                        edge.copy(alpha = if (dark) 0.15f else 0.30f),
+                        edge.copy(alpha = 0.30f),
                     ),
                     start = Offset.Zero,
                     end = Offset(size.width, size.height),
                 )
                 val topLight = Brush.verticalGradient(
-                    colors = listOf(Color.White.copy(alpha = if (dark) 0.035f else if (minimal) 0.05f else 0.10f), Color.Transparent),
+                    colors = listOf(Color.White.copy(alpha = 0.05f), Color.Transparent),
                     endY = minOf(size.height, 104.dp.toPx()).coerceAtLeast(1f),
                 )
                 onDrawBehind {

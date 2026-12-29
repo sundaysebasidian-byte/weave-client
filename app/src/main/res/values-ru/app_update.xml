@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_update_checking">Поиск обновлений</string>
+    <string name="app_update_current">Версия актуальна</string>
+    <string name="app_update_verified">Пакет проверен</string>
+    <string name="app_update_permission">Разрешите установку</string>
+    <string name="app_update_installing">Ожидание установки</string>
+    <string name="app_update_install_failed">Установка прервана</string>
+    <string name="app_update_verify_failed">Пакет не прошёл проверку</string>
+    <string name="app_update_saving">Сохранение и проверка</string>
+    <string name="app_update_saved">Сохранено и проверено</string>
+    <string name="app_update_save_failed">Не удалось сохранить</string>
+    <string name="app_update_picker_failed">Выбор файла недоступен</string>
+    <string name="app_update_expired">Временный файл удалён</string>
+    <string name="app_update_network">GitHub недоступен</string>
+    <string name="app_update_limited">Лимит запросов GitHub</string>
+    <string name="app_update_invalid">Не удалось прочитать данные версии</string>
+    <string name="app_update_storage">Не удалось сохранить время проверки</string>
+    <string name="app_update_incompatible">Нет совместимого пакета</string>
+    <string name="app_update_build">%1$s (%2$s)</string>
+    <string name="app_update_local">Сейчас %1$s</string>
+    <string name="app_update_size">Сейчас %1$s · Загрузка %2$s</string>
+</resources>

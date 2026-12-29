@@ -151,6 +151,7 @@ internal fun SubscriptionsScreen(
     }
     val totals = remember(subscriptions, now.longValue) { subscriptionTotals(subscriptions, now.longValue) }
     val listState = rememberSmoothLazyListState()
+    BindMonetHeader(listState)
     var adding by rememberSaveable { mutableStateOf(false) }
     if (adding) AddSheet(migrationSubtitle, { adding = false }, onAddFrom, onCreateManual, onMigrate, onTransfer)
     fun resetFilters() {

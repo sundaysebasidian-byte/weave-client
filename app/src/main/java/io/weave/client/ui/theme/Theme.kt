@@ -19,6 +19,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.shape.RoundedCornerShape
 import io.weave.client.domain.WeavePalette
+import io.weave.client.ui.LocalMonetPainting
+import io.weave.client.ui.rememberMonetPainting
 
 internal data class PaletteTokens(
     val ink: Color,
@@ -521,7 +523,11 @@ private fun WeaveResolvedTheme(
     val graphite = androidx.compose.runtime.remember(palette, resolvedDarkTheme, colorScheme) {
         graphiteTones(palette, resolvedDarkTheme, colorScheme)
     }
-    CompositionLocalProvider(LocalWeavePalette provides palette, LocalGraphiteTones provides graphite) {
+    val painting = rememberMonetPainting(palette, resolvedDarkTheme)
+    CompositionLocalProvider(
+        LocalWeavePalette provides palette, LocalGraphiteTones provides graphite,
+        LocalMonetPainting provides painting,
+    ) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = if (androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl) UntrackedTypography else WeaveTypography,
