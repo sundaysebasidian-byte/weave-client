@@ -76,7 +76,9 @@ class ServiceCatalog private constructor(
                     .associateWith { RuleSetParser.parse(networks.getValue(it).joinToString("\n"), RuleSetBehavior.IPCIDR) },
             )
             if (previous != null) for (category in ServiceCategory.entries) {
-                if (next.domains(category).size * 2 < previous.domains(category).size) throw RuleSetException("服务分类数据不完整")
+                if (next.domains(category).size * 2 < previous.domains(category).size ||
+                    next.networks(category).size * 2 < previous.networks(category).size
+                ) throw RuleSetException("服务分类数据不完整")
             }
             return next
         }

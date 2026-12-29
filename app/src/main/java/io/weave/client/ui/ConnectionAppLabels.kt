@@ -58,18 +58,45 @@ internal fun filterConnectionRows(
             c.equals('U', ignoreCase = true) || c.equals('I', ignoreCase = true) || c.equals('D', ignoreCase = true)
     }
     val folded = CaseFoldNeedle(needle)
+    var uidCache: UidSearchMatches? = null
+    fun matchesUid(uid: Int): Boolean {
+        if (!canMatchUid) return false
+        if (connections.size <= LIVE_SEARCH_ASYNC_THRESHOLD) return folded.foundIn(uidLabel(uid))
+        val cache = uidCache ?: UidSearchMatches(folded).also { uidCache = it }
+        return cache.matches(uid)
+    }
     return connections.filterIndexed { index, connection ->
         if (index % 128 == 0) checkActive()
         if (folded.foundIn(connection.destination) || folded.foundIn(connection.rule)) return@filterIndexed true
         if (connection.uid <= 0 && matchUnknown) return@filterIndexed true
-        val resolvedLabel = labels[connection.uid]?.forRow(connection)
+        val resolvedLabel = labels[connection.uid]
         if (resolvedLabel != null) {
-            folded.foundIn(resolvedLabel) || folded.foundIn(connection.process)
+            (if (resolvedLabel.appliesTo(connection)) folded.foundIn(resolvedLabel.text)
+            else matchesUid(connection.uid)) || folded.foundIn(connection.process)
         } else if (connection.process.isNotBlank()) {
             folded.foundIn(connection.process)
         } else {
-            canMatchUid && folded.foundIn(uidLabel(connection.uid))
+            matchesUid(connection.uid)
         }
+    }
+}
+
+// Direct-mapped, query-local cache. Verify the complete signed UID on every slot hit;
+// collisions replace a result, never create a match. Fixed memory even for all-unique UIDs.
+private class UidSearchMatches(private val needle: CaseFoldNeedle) {
+    private val keys = IntArray(64)
+    private var seen = 0L
+    private var matched = 0L
+
+    fun matches(uid: Int): Boolean {
+        val slot = uid and 63
+        val bit = 1L shl slot
+        if (seen and bit != 0L && keys[slot] == uid) return matched and bit != 0L
+        val found = needle.foundIn(uidLabel(uid))
+        keys[slot] = uid
+        seen = seen or bit
+        matched = if (found) matched or bit else matched and bit.inv()
+        return found
     }
 }
 

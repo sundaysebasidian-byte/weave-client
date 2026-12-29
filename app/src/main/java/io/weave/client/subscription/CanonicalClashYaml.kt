@@ -1,6 +1,7 @@
 package io.weave.client.subscription
 
 import java.util.IdentityHashMap
+import java.util.regex.Matcher
 import org.yaml.snakeyaml.resolver.Resolver
 
 /**
@@ -45,8 +46,24 @@ internal object CanonicalClashYaml {
         else -> false
     }
 
-    private fun numeric(value: String): Boolean =
-        Resolver.INT.matcher(value).find() || Resolver.FLOAT.matcher(value).find()
+    // Each reader or writer owns its matchers, and only allocates those actually used.
+    // reset(value) restores the full input region just like a fresh matcher.
+    private class NumericPatterns {
+        private val integer = Resolver.INT.matcher("")
+        private var floating: Matcher? = null
+        private var typed: Matcher? = null
+
+        fun numeric(value: String): Boolean {
+            if (integer.reset(value).find()) return true
+            val matcher = floating ?: Resolver.FLOAT.matcher("").also { floating = it }
+            return matcher.reset(value).find()
+        }
+
+        fun typed(value: String): Boolean {
+            val matcher = typed ?: ClashYamlCodec.TYPED_IN_CORE.matcher("").also { typed = it }
+            return matcher.reset(value).matches()
+        }
+    }
 
     fun write(value: Map<String, Any?>): String? = try {
         StringBuilder(4096).also { Writer(it).map(value, 0, inline = false, depth = 0) }.toString()
@@ -67,6 +84,10 @@ internal object CanonicalClashYaml {
         // A collection that appears twice needs an anchor.
         private val seen = IdentityHashMap<Any, Any>()
         private var lineStart = 0
+        private var numericPatterns: NumericPatterns? = null
+
+        private fun numbers(): NumericPatterns =
+            numericPatterns ?: NumericPatterns().also { numericPatterns = it }
 
         private fun enter(value: Any, depth: Int) {
             if (depth > MAX_DEPTH || seen.put(value, value) != null) throw Unsupported
@@ -175,7 +196,8 @@ internal object CanonicalClashYaml {
             if (first == '0' && value.length > 1 && value.all { it in '0'..'9' || it == '_' }) throw Unsupported
             if (!quote) {
                 quote = if (first in '0'..'9' || first == '+') {
-                    numeric(value) || ClashYamlCodec.TYPED_IN_CORE.matcher(value).matches()
+                    val patterns = numbers()
+                    patterns.numeric(value) || patterns.typed(value)
                 } else resolvesToConstant(value)
             }
             if (!quote) {
@@ -202,6 +224,10 @@ internal object CanonicalClashYaml {
         private var end = 0
         private var indent = 0
         private var remaining = MAX_VALUES
+        private var numericPatterns: NumericPatterns? = null
+
+        private fun numbers(): NumericPatterns =
+            numericPatterns ?: NumericPatterns().also { numericPatterns = it }
 
         private fun enterLine() {
             if (position >= text.length) {
@@ -305,7 +331,7 @@ internal object CanonicalClashYaml {
                     if (first == '0' && value.length > 1) throw Unsupported
                     return value.toInt()
                 }
-                if (numeric(value)) throw Unsupported
+                if (numbers().numeric(value)) throw Unsupported
                 return value
             }
             if (!reserved(value, 0, value.length)) return value

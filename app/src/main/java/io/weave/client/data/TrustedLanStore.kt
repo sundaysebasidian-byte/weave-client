@@ -4,6 +4,7 @@ import android.content.Context
 import io.weave.client.core.vpn.TrustedWifiId
 import io.weave.client.security.AndroidKeystoreSecretBox
 import org.json.JSONObject
+import java.util.concurrent.CancellationException
 
 internal data class TrustedLanPolicy(val restricted: Boolean, val wifi: TrustedWifiId? = null, val hotspotOnly: Boolean = false)
 
@@ -14,14 +15,14 @@ internal class TrustedLanStore(context: Context, forPause: Boolean = false) {
     private val secrets = AndroidKeystoreSecretBox()
 
     fun policy(): TrustedLanPolicy = ProfileStorage.access(app) {
-        val cipher = app.crossProcessPreferences(preferences).getString(PIN, null)
-            ?: return@access TrustedLanPolicy(false)
-        return@access runCatching {
+        resolveTrustedLanPolicy({ app.crossProcessPreferences(preferences).getString(PIN, null) }) { cipher ->
             val payload = JSONObject(secrets.decrypt(cipher, aad).toString(Charsets.UTF_8))
-            if (payload.getString("epoch") != ProfileStorage.restoreEpoch(app)) return@runCatching TrustedLanPolicy(true)
-            if (payload.optString("scope") == "hotspot") return@runCatching TrustedLanPolicy(true, hotspotOnly = true)
-            TrustedLanPolicy(true, TrustedWifiId.from(payload.getString("ssid"), payload.getString("bssid"), payload.getInt("security")))
-        }.getOrDefault(TrustedLanPolicy(true))
+            when {
+                payload.getString("epoch") != ProfileStorage.restoreEpoch(app) -> TrustedLanPolicy(true)
+                payload.optString("scope") == "hotspot" -> TrustedLanPolicy(true, hotspotOnly = true)
+                else -> TrustedLanPolicy(true, TrustedWifiId.from(payload.getString("ssid"), payload.getString("bssid"), payload.getInt("security")))
+            }
+        }
     }
 
     fun pin(id: TrustedWifiId) = ProfileStorage.access(app) {
@@ -50,4 +51,19 @@ internal class TrustedLanStore(context: Context, forPause: Boolean = false) {
         private const val PIN = "trusted_wifi"
         private val AAD = "weave.trusted-wifi.v1".encodeToByteArray()
     }
+}
+
+/** A truly absent pin is unrestricted; failure to read its record is not proof of absence. */
+internal fun resolveTrustedLanPolicy(
+    readCipher: () -> String?,
+    decode: (String) -> TrustedLanPolicy,
+): TrustedLanPolicy {
+    val cipher = try {
+        readCipher()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        return TrustedLanPolicy(true)
+    } ?: return TrustedLanPolicy(false)
+    return runCatching { decode(cipher) }.getOrDefault(TrustedLanPolicy(true))
 }

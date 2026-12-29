@@ -83,8 +83,7 @@ internal fun GroupBuilder(
     }
     val regions by produceState<Map<String, List<NodeRef>>?>(null, mode) {
         if (mode == GroupSource.REGIONS) value = withContext(Dispatchers.Default) {
-            nodes.filterNot { it.hidden }.mapNotNull { node -> ExitMonogram.of(node.name)?.let { it to node.groupRef() } }
-                .groupBy({ it.first }, { it.second }).toSortedMap()
+            groupRegionBuckets(nodes)
         }
     }
     val pickedFavorites = remember(nodes, favorites) {

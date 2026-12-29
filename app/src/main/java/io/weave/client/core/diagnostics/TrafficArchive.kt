@@ -35,7 +35,7 @@ internal class TrafficArchive(file: File) {
             val valid = TrafficHistoryCodec.retain(current, today)
             val consent = valid.consent
             if (consent == null || consent.token != token || day !in (today - consent.keepDays + 1)..today) valid else {
-                TrafficHistoryCodec.retain(valid.copy(days = mergeTrafficDays(valid.days, day, counts)), today)
+                TrafficHistoryCodec.retain(valid.copy(days = mergeTrafficDays(valid.days, day, counts, retainedUnique = true)), today)
             }
         }
     }
@@ -123,7 +123,27 @@ internal class ForegroundTraffic(
 }
 
 /** Merge only accepted counts in one map, retaining its original insertion order. */
-internal fun mergeTrafficDays(days: List<TrafficDay>, day: Long, counts: Map<TrafficKey, TrafficCount>): List<TrafficDay> {
+internal fun mergeTrafficDays(
+    days: List<TrafficDay>, day: Long, counts: Map<TrafficKey, TrafficCount>,
+    retainedUnique: Boolean = false,
+): List<TrafficDay> {
+    if (retainedUnique) {
+        // The archive caller has already retained distinct (day,key) rows. Index
+        // only incoming counters; old history needs neither a Pair nor a map entry.
+        val incoming = LinkedHashMap<TrafficKey, TrafficCount>()
+        for ((key, count) in counts) {
+            if (key.valid() && count.up >= 0 && count.down >= 0 && count.appearances >= 0) incoming[key] = count
+        }
+        val merged = ArrayList<TrafficDay>(days.size + incoming.size)
+        for (row in days) {
+            val added = if (row.epochDay == day) incoming.remove(row.key) else null
+            // Keep the previous fresh result-row identity and original key/count
+            // references even for untouched history.
+            merged.add(if (added == null) row.copy() else row.copy(count = row.count + added))
+        }
+        for ((key, count) in incoming) merged.add(TrafficDay(day, key, TrafficCount() + count))
+        return merged
+    }
     val merged = days.associateTo(linkedMapOf()) { (epoch, key, bytes) -> (epoch to key) to bytes }
     for ((key, count) in counts) {
         if (!key.valid() || count.up < 0 || count.down < 0 || count.appearances < 0) continue

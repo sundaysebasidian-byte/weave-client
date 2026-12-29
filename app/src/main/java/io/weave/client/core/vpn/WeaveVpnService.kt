@@ -947,17 +947,22 @@ class WeaveVpnService : VpnService() {
     @Synchronized private fun startTunnelWatchdog() {
         watchdogJob?.cancel()
         if (shutdownRequested || getSystemService(PowerManager::class.java)?.isInteractive == false) return
+        val owner = watchdog.currentOwner()
         watchdogJob = serviceScope.launch {
             delay(TunnelWatchdog.FIRST_MS)
             while (isActive && !shutdownRequested) {
-                if (tunnelHealthy()) when (watchdog.check()) {
-                    TunnelWatchdog.Verdict.FINE -> Unit
-                    TunnelWatchdog.Verdict.STALLED -> {
-                        Log.w(LOG_TAG, "The tunnel stopped answering; replacing it")
-                        scheduleOutboundRecovery(stalled = true)
-                        leaveIfStuck()
+                if (tunnelHealthy()) {
+                    val verdict = watchdog.check(owner)
+                    if (!isActive || !watchdog.isCurrentOwner(owner)) return@launch
+                    when (verdict) {
+                        TunnelWatchdog.Verdict.FINE -> Unit
+                        TunnelWatchdog.Verdict.STALLED -> {
+                            Log.w(LOG_TAG, "The tunnel stopped answering; replacing it")
+                            scheduleOutboundRecovery(stalled = true)
+                            leaveIfStuck()
+                        }
+                        TunnelWatchdog.Verdict.BLOCKED -> return@launch endBlockedSession()
                     }
-                    TunnelWatchdog.Verdict.BLOCKED -> return@launch endBlockedSession()
                 }
                 delay(TunnelWatchdog.INTERVAL_MS)
             }
@@ -1626,7 +1631,7 @@ class WeaveVpnService : VpnService() {
         }
         val trustedLink = currentShareLink()
         val sharing = networkPreferences.lanSharing && (!trust.restricted || trustedLink != null)
-        val routes = if (mode == RoutingMode.RULE) routeStore.load() else emptyList()
+        val routes = if (mode == RoutingMode.RULE) routeStore.loadForRouting() else emptyList()
         val exceptions = if (mode == RoutingMode.RULE) active.rules.map { it.app }.filter(String::isNotEmpty).toSet() else emptySet()
         val installedApps = installedAppMappings((routes.map { it.packageName } + exceptions).distinct())
         // A UID shared by multiple packages cannot identify an individual application.

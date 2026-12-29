@@ -52,10 +52,12 @@ internal class NodeAlertPolicy {
     private val shown = HashSet<String>()
     private var lastSent = 0L
 
-    fun decide(rows: List<NodeFailure>, now: Long): Decision {
+    fun decide(rows: List<NodeFailure>, now: Long, recover: (Set<String>) -> Unit,
+               deliver: (NodeFailure) -> Boolean): Decision {
         val recovered = if (shown.isEmpty()) emptySet() else shown - rows.asSequence()
             .filter { it.name in shown && it.unanswered() }.map { it.name }.toSet()
         shown -= recovered
+        recover(recovered)
         sentAt.values.removeAll { now - it >= PER_NODE_MS || it > now }
         if (lastSent > now) lastSent = 0
         val networkDown = rows.directUnavailable(now)
@@ -63,11 +65,11 @@ internal class NodeAlertPolicy {
         val alert = rows.firstOrNull {
             it.name !in BUILT_IN && it.name !in sentAt && it.sustained(now)
         }
-        if (alert != null) {
-            sentAt[alert.name] = now
-            shown += alert.name
-            lastSent = now
-        }
+        // A blocked/failed notification is not delivery and consumes neither cooldown nor shown state.
+        if (alert == null || !deliver(alert)) return Decision(null, recovered)
+        sentAt[alert.name] = now
+        shown += alert.name
+        lastSent = now
         return Decision(alert, recovered)
     }
 

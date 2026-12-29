@@ -51,7 +51,21 @@ internal fun removedByRefresh(before: List<StoredNode>, after: List<ParsedNode>)
                 return emptyList()
         }
     }
-    return unmatchedOccurrences(before.numberedAs(after), after, { it.name to it.protocol }, { it.name to it.protocol })
+    val numbered = before.numberedAs(after)
+    if (numbered.isEmpty()) return emptyList()
+    if (after.isEmpty()) return numbered.toList()
+    // Only this concrete fallback uses two exact string keys; the generic occurrence matcher
+    // remains unchanged for callers with different key types.
+    val remaining = HashMap<String, MutableMap<String, Int>>()
+    for (node in after) {
+        val names = remaining.getOrPut(node.protocol) { HashMap() }
+        names[node.name] = (names[node.name] ?: 0) + 1
+    }
+    return numbered.filter { node ->
+        val names = remaining[node.protocol] ?: return@filter true
+        val count = names[node.name] ?: 0
+        if (count == 0) true else { names[node.name] = count - 1; false }
+    }
 }
 
 internal fun subscriptionRevision(record: StoredSubscription, payload: String, source: String): String {
