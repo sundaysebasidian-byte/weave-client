@@ -1,0 +1,70 @@
+name: Single Spark ARM64 cloud-only pilot
+on:
+  push:
+    branches: [weave-ftl-spark-qa-20261229]
+permissions: {}
+concurrency:
+  group: weave-ftl-spark-qa-20261229
+  cancel-in-progress: false
+jobs:
+  pilot:
+    if: >-
+      github.repository == 'sundaysebasidian-byte/weave-client' &&
+      github.repository_id == '1335945585' &&
+      github.repository_owner_id == '292981763' &&
+      github.ref == 'refs/heads/weave-ftl-spark-qa-20261229' &&
+      github.workflow_ref == 'sundaysebasidian-byte/weave-client/.github/workflows/ftl-spark-pilot-20261229.yml@refs/heads/weave-ftl-spark-qa-20261229' &&
+      github.event_name == 'push' &&
+      github.event.before == '5c5aa7d6568f9e930c4a0e15b28cc0164f9e696f' &&
+      github.event.created == false &&
+      github.event.deleted == false &&
+      github.event.forced == false &&
+      github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 17
+    permissions:
+      id-token: write
+    steps:
+      - name: Prestage immutable public release only
+        shell: bash
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          command -v gcloud
+          gcloud --version
+          curl --fail --silent --show-error --location --max-time 90 \
+            'https://github.com/sundaysebasidian-byte/weave-client/releases/download/weave-next-v0.8.35/Weave-Next-0.8.35-build203-arm64-v8a.apk' \
+            -o "$RUNNER_TEMP/weave-spark-pilot.apk"
+          echo "bae209518c884f2ba9b77755adc208d00b290f8dbd63a746024b1c93f30e6749  $RUNNER_TEMP/weave-spark-pilot.apk" | sha256sum -c
+      - name: Short-lived exact federated identity
+        id: auth
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093
+        with:
+          workload_identity_provider: projects/796863346067/locations/global/workloadIdentityPools/weave-ftl-qa/providers/github-weave-qa
+          service_account: weave-ftl-runner@weave-arm-qa.iam.gserviceaccount.com
+          project_id: weave-arm-qa
+          token_format: access_token
+          access_token_lifetime: 1200s
+          access_token_scopes: https://www.googleapis.com/auth/cloud-platform
+          create_credentials_file: false
+          export_environment_variables: false
+          cleanup_credentials: true
+      - name: Billing guard and one physical device test
+        shell: bash
+        timeout-minutes: 13
+        env:
+          QA_TOKEN: ${{ steps.auth.outputs.access_token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          tokenfile=$(mktemp "$RUNNER_TEMP/weave-qa-token.XXXXXX")
+          trap 'rm -f -- "$tokenfile" "$RUNNER_TEMP/weave-spark-pilot.apk"' EXIT
+          test -n "$QA_TOKEN"
+          printf '%s' "$QA_TOKEN" > "$tokenfile"
+          unset QA_TOKEN
+          test "$(gcloud --access-token-file="$tokenfile" billing projects describe weave-arm-qa --format='value(billingEnabled)' --quiet)" = False
+          echo "Dedicated Spark project billing disabled"
+          gcloud --access-token-file="$tokenfile" firebase test android run \
+            --project=weave-arm-qa --type=robo --app="$RUNNER_TEMP/weave-spark-pilot.apk" \
+            --device=model=blazer,version=36,locale=en,orientation=portrait \
+            --timeout=3m --no-auto-google-login --num-flaky-test-attempts=0 --quiet
