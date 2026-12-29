@@ -342,7 +342,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 tools/verify-android-x86-artifacts.py capture --phase release --output "$RUNNER_TEMP/weave-x86-final"
+          python3 tools/verify-android-x86-artifacts.py capture --phase release --output "$RUNNER_TEMP/weave-x86-final" --early "$RUNNER_TEMP/weave-x86-early" --picker "$RUNNER_TEMP/weave-x86-picker"
           python3 tools/verify-android-x86-artifacts.py verify \
             --early "$RUNNER_TEMP/weave-x86-early" --picker "$RUNNER_TEMP/weave-x86-picker" \
             --final "$RUNNER_TEMP/weave-x86-final"

@@ -1,4 +1,6 @@
 import copy
+import base64
+import hashlib
 import importlib.util
 import json
 import os
@@ -19,6 +21,21 @@ PICKER=dict(PAIR,app_id="io.weave.client.next.acceptance",test_id="io.weave.clie
             version="0.8.37-device-test")
 RELEASE={"application_id":"io.weave.client.next","code":205,"version":"0.8.37","abi":m.ABI,
          "packaged_core_sha256":"b"*64,"expected_core_sha256":"b"*64,"unsigned":True}
+
+
+def fixture_metadata(variant, pair, name=None):
+    return {"version":3,"artifactType":{"type":"APK","kind":"Directory"},"variantName":variant,
+            "applicationId":pair["app_id"],"elements":[
+              {"type":"ONE_OF_MANY","filters":[{"filterType":"ABI","value":abi}],"attributes":[],
+               "versionCode":pair["code"],"versionName":pair["version"],
+               "outputFile":name if abi==m.ABI and name is not None else ("app-"+abi+"-"+variant+("-unsigned" if variant=="release" else "")+".apk")}
+              for abi in sorted(m.ABI_FILTERS)],"elementType":"File"}
+
+
+def fixture_output(variant,pair,size,name=None):
+    raw=(json.dumps(fixture_metadata(variant,pair,name),sort_keys=True)+"\n").encode()
+    n=m.agp_output_selection(raw,variant,pair["code"],pair["version"],pair["app_id"])
+    return {"filename":n,"metadata_b64":base64.b64encode(raw).decode(),"metadata_sha256":hashlib.sha256(raw).hexdigest(),"metadata_bytes":len(raw),"artifact_bytes":size}
 
 
 class CustodyTest(unittest.TestCase):
@@ -47,7 +64,9 @@ class CustodyTest(unittest.TestCase):
             (folder/name).write_bytes(data)
             rows[name]=m.pin(folder/name)
         value={"phase":phase,"identity":IDENTITY,"files":rows,"debug_pair":pair,
-               "release":RELEASE if phase=="release" else None}
+               "release":RELEASE if phase=="release" else None,
+               "outputs":{"debug":fixture_output("debug",pair,rows[m.APP]["bytes"]),
+                          "release":fixture_output("release",PAIR,rows[m.UNSIGNED]["bytes"]) if phase=="release" else None}}
         self.write(folder,value)
 
     def data(self,folder):
@@ -70,7 +89,7 @@ class CustodyTest(unittest.TestCase):
 
     def test_correlated_final_byte_and_manifest_tamper(self):
         (self.final/m.APP).write_bytes(b"correlated")
-        d=self.data(self.final);d["files"][m.APP]=m.pin(self.final/m.APP);self.write(self.final,d)
+        d=self.data(self.final);d["files"][m.APP]=m.pin(self.final/m.APP);d["outputs"]["debug"]["artifact_bytes"]=d["files"][m.APP]["bytes"];self.write(self.final,d)
         with self.assertRaisesRegex(ValueError,"not final-equivalent"):self.admit()
 
     def test_correlated_final_test_tamper(self):
@@ -87,7 +106,7 @@ class CustodyTest(unittest.TestCase):
 
     def test_same_ordinary_as_picker_rejected_even_with_own_pins(self):
         (self.picker/m.APP).write_bytes((self.early/m.APP).read_bytes())
-        d=self.data(self.picker);d["files"][m.APP]=m.pin(self.picker/m.APP);self.write(self.picker,d)
+        d=self.data(self.picker);d["files"][m.APP]=m.pin(self.picker/m.APP);d["outputs"]["debug"]["artifact_bytes"]=d["files"][m.APP]["bytes"];self.write(self.picker,d)
         with self.assertRaisesRegex(ValueError,"not isolated"):self.admit()
 
     def test_wrong_picker_namespace_cert_and_version(self):
@@ -159,10 +178,89 @@ class CustodyTest(unittest.TestCase):
         folder=self.runner/"capture"
         for n,relative in m.INPUTS["ordinary"].items():
             p=self.root/relative;p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes((n+"-ordinary").encode())
+        (self.root/"app/build/outputs/apk/debug/output-metadata.json").write_text(json.dumps(fixture_metadata("debug",PAIR)))
         with patch.object(m,"debug_pair_metadata",lambda *args: PAIR):
             m.capture(self.root,self.runner,folder,"ordinary",IDENTITY,self.root)
         self.assertEqual(self.data(folder)["files"],self.data(self.early)["files"])
         with self.assertRaises(ValueError):m.capture(self.root,self.runner,folder,"ordinary",IDENTITY,self.root)
+
+
+class AgpOutputAndDebugSizeTest(unittest.TestCase):
+    setUp=CustodyTest.setUp
+    phase=CustodyTest.phase
+    data=CustodyTest.data
+    write=CustodyTest.write
+    admit=CustodyTest.admit
+    def test_actual_measured_debug_size_old_red_new_cap_and_release_bound(self):
+        p=self.root/"observed-debug.apk"
+        with p.open("xb") as f:f.truncate(114444208)
+        with self.assertRaisesRegex(ValueError,"actual_bytes=114444208 limit_bytes=100663296"):
+            m.regular_under(self.root,Path(p.name))
+        self.assertEqual(m.regular_under(self.root,Path(p.name),debug_app=True),p)
+        with p.open("r+b") as f:f.truncate(m.DEBUG_APP_LIMIT)
+        self.assertEqual(m.regular_under(self.root,Path(p.name),debug_app=True),p)
+        with p.open("r+b") as f:f.truncate(m.DEBUG_APP_LIMIT+1)
+        with self.assertRaisesRegex(ValueError,"limit_bytes=134217728"):m.regular_under(self.root,Path(p.name),debug_app=True)
+
+    def test_agp_resolution_metadata_not_filename_guess(self):
+        d=self.root/"app/build/outputs/apk/debug";d.mkdir(parents=True)
+        (d/"x86-64-generated-output.apk").write_bytes(b"actual closed fixture")
+        (d/"output-metadata.json").write_text(json.dumps(fixture_metadata("debug",PAIR,"x86-64-generated-output.apk")))
+        (d/m.APP).write_bytes(b"wrong unreferenced conventional name")
+        r=m.output_record(self.root,"debug",205,"0.8.37",PAIR["app_id"])
+        self.assertEqual(r["filename"],"x86-64-generated-output.apk")
+        self.assertEqual(r["artifact_bytes"],len(b"actual closed fixture"))
+
+    def test_agp_reject_bad_filter_namespace_variant_and_filename(self):
+        old=fixture_metadata("debug",PAIR)
+        def check(x):
+            with self.assertRaises(ValueError):m.agp_output_selection(json.dumps(x).encode(),"debug",205,"0.8.37",PAIR["app_id"])
+        for key,value in (("version",4),("variantName","release"),("applicationId","io.weave.client.next.acceptance"),
+                          ("artifactType",{"type":"AAB","kind":"File"})):
+            d=copy.deepcopy(old);d[key]=value;check(d)
+        for key,value in (("type","UNIVERSAL"),("versionCode",204),("versionName","0.8.36"),
+                          ("outputFile","../foreign.apk"),("outputFile","/tmp/foreign.apk"),
+                          ("filters",[]),("filters",[{"filterType":"DENSITY","value":"x86_64"}]),
+                          ("filters",[{"filterType":"ABI","value":"arm64-v8a"}])):
+            d=copy.deepcopy(old);d["elements"][-1][key]=value;check(d)
+        d=copy.deepcopy(old);d["elements"].pop();check(d)
+        d=copy.deepcopy(old);d["elements"][-1]["outputFile"]=d["elements"][0]["outputFile"].upper();check(d)
+
+    def test_agp_receipt_raw_hash_and_correlated_wrong_filename(self):
+        data=self.data(self.early)
+        for k,v in (("metadata_sha256","0"*64),("filename","other.apk"),("metadata_bytes",True),("artifact_bytes",True)):
+            d=copy.deepcopy(data);d["outputs"]["debug"][k]=v;self.write(self.early,d)
+            with self.subTest(key=k),self.assertRaises(ValueError):self.admit()
+            self.write(self.early,data)
+
+    def test_final_capture_exact_same_producer_metadata_without_relabeling_other_abis(self):
+        d=self.root/"app/build/outputs/apk/debug";d.mkdir(parents=True)
+        t=self.root/m.INPUTS["ordinary"][m.TEST];t.parent.mkdir(parents=True)
+        rel=self.root/"app/build/outputs/apk/release";rel.mkdir(parents=True)
+        mapping=self.root/m.INPUTS["release"]["mapping.txt"];mapping.parent.mkdir(parents=True);mapping.write_bytes(b"mapping")
+        name="producer-x86-debug.apk"; rname="producer-x86-release.apk"
+        def phase(pair,data,test):
+            p=d/name;p.write_bytes(data);t.write_bytes(test)
+            (d/"output-metadata.json").write_text(json.dumps(fixture_metadata("debug",pair,name)))
+        eo=self.runner/"real-copy-ordinary";ep=self.runner/"real-copy-picker";ef=self.runner/"real-copy-release"
+        phase(PAIR,b"synthetic ordinary apk",b"synthetic ordinary test")
+        with patch.object(m,"debug_pair_metadata",return_value=PAIR):m.capture(self.root,self.runner,eo,"ordinary",IDENTITY,self.root)
+        phase(PICKER,b"synthetic picker apk",b"synthetic picker test")
+        with patch.object(m,"debug_pair_metadata",return_value=PICKER):m.capture(self.root,self.runner,ep,"picker",IDENTITY,self.root)
+        picker_bytes=(d/"output-metadata.json").read_bytes()
+        t.write_bytes(b"synthetic ordinary test")
+        self.assertEqual(m.restore_ordinary(self.root,self.runner,eo,ep,IDENTITY)["outputs"]["debug"]["filename"],name)
+        self.assertEqual((d/name).read_bytes(),b"synthetic ordinary apk")
+        self.assertEqual((d/"output-metadata.json").read_bytes(),picker_bytes)
+        (rel/rname).write_bytes(b"synthetic unsigned release")
+        (rel/"output-metadata.json").write_text(json.dumps(fixture_metadata("release",PAIR,rname)))
+        with patch.object(m,"debug_pair_metadata",return_value=PAIR),patch.object(m,"release_metadata",return_value=RELEASE):
+            with self.assertRaises(ValueError):m.capture(self.root,self.runner,ef,"release",IDENTITY,self.root)
+            m.capture(self.root,self.runner,ef,"release",IDENTITY,self.root,eo,ep)
+        end=m.admit(self.root,self.runner,eo,ep,ef,IDENTITY)
+        self.assertTrue(end["early_final_equal"])
+        self.assertEqual(end["final"]["outputs"]["release"]["filename"],rname)
+        self.assertEqual((d/"output-metadata.json").read_bytes(),picker_bytes)
 
 
 class ExactLocalGitContextTest(unittest.TestCase):
