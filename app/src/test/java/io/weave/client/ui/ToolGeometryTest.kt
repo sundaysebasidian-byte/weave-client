@@ -6,15 +6,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ToolGeometryTest {
-    private fun bounded(line: OneStroke, height: Float, maxWidth: Float) {
+    private fun bounded(line: OneStroke, height: Float, maxWidth: Float, tip: Float = 1.2f) {
         for (i in line.x.indices) {
             assertTrue("x[$i]", line.x[i] in 0f..360f)
             assertTrue("y[$i]", line.y[i] in 0f..height)
             assertEquals(line.x[i], toolX(toolX(line.x[i], true), true), .0001f)
             assertEquals(line.x[i], toolX(line.x[i], false), 0f)
         }
-        assertEquals(1.2f, line.width.first(), .01f)
-        assertEquals(1.2f, line.width.last(), .01f)
+        assertEquals(tip, line.width.first(), .01f)
+        assertEquals(tip, line.width.last(), .01f)
         assertEquals(maxWidth, line.width.max(), .01f)
     }
 
@@ -112,5 +112,35 @@ class ToolGeometryTest {
         assertEquals(20f, flowHeight(20f, 100f, 0f), 0f)
         assertEquals(60f, flowHeight(20f, 100f, .5f), 0f)
         assertEquals(100f, flowHeight(20f, 100f, 1f), 0f)
+    }
+
+    @Test fun everyMeasurementFigureFitsItsCard() {
+        for (tool in MeasureTool.entries) {
+            val figure = measureFigure(tool)
+            assertTrue(tool.name, figure.lines.isNotEmpty())
+            // Half the widest stroke must stay inside as well.
+            for (line in figure.lines) for (i in line.x.indices) {
+                assertTrue("$tool x[$i]=${line.x[i]}", line.x[i] in 3f..357f)
+                assertTrue("$tool y[$i]=${line.y[i]}", line.y[i] in 3f..MEASURE_FIGURE_HEIGHT - 3)
+            }
+            for (dot in figure.dots) assertTrue("$tool $dot", dot.x in 9f..351f && dot.y in 9f..MEASURE_FIGURE_HEIGHT - 9)
+        }
+    }
+
+    @Test fun padlockIsOneUnbrokenLineAndOnlyAClosedOneMeetsTheBody() {
+        val line = OneStroke(260)
+        for (open in listOf(0f, .5f, 1f)) {
+            line.padlock(open)
+            bounded(line, 180f, 6f, 1.6f)
+            // The straight sides are the longest steps; nothing jumps across the picture.
+            for (i in 1 until line.count) assertTrue("$open step $i",
+                kotlin.math.hypot(line.x[i] - line.x[i - 1], line.y[i] - line.y[i - 1]) < 20f)
+        }
+        line.padlock(0f)
+        val foot = line.y[0]
+        assertEquals(foot, line.y.last(), .5f)
+        assertEquals(360f, line.x[0] + line.x.last(), .5f)
+        line.padlock(1f)
+        assertTrue(line.y.last() < foot - 30f)
     }
 }

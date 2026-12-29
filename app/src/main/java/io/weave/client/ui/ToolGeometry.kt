@@ -1,6 +1,8 @@
 package io.weave.client.ui
 
 import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.acos
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -173,3 +175,89 @@ internal fun toolMotif(kind: ToolMotif, active: Boolean): OneStroke = toolLine(2
         }
     }
 }
+
+/** A mark on a figure. A hollow one stands for a missing reply. */
+internal data class FigureDot(val x: Float, val y: Float, val hollow: Boolean = false)
+
+internal class MeasureFigure(val lines: List<OneStroke>, val dots: List<FigureDot> = emptyList())
+
+internal const val MEASURE_FIGURE_HEIGHT = 150f
+
+/** The directory shows each tool as a small copy of the figure its result is drawn with. */
+internal fun measureFigure(tool: MeasureTool): MeasureFigure = when (tool) {
+    MeasureTool.SPEED -> MeasureFigure(listOf(speedKnots(1.0, .45).apply { for (i in y.indices) y[i] = (y[i] - 94) * .92f + 75 }))
+    MeasureTool.TLS -> MeasureFigure(List(3) { certificateRing(108f + 72 * it, 48f, false).moveY(-15f) })
+    MeasureTool.PATH -> {
+        val marks = hopMarks(listOf(4.0, 8.0, 28.0, null, 36.0), 360f, 60f).map { it.copy(y = (it.y - 126) * .72f + 75) }
+        MeasureFigure(listOfNotNull(hopStrand(marks)), marks.map { FigureDot(it.x, it.y, it.delay == null) })
+    }
+    MeasureTool.COMPARE -> {
+        val lines = List(3) { row ->
+            toolLine(120, 6f) { i, u ->
+                x[i] = 14 + (332 - 62 * row) * u
+                y[i] = flowHeight(75f, 23f + 52 * row, u) + 5 * row * sin(4 * PI * u).toFloat()
+            }
+        }
+        MeasureFigure(lines, listOf(FigureDot(14f, 75f)) + lines.map { FigureDot(it.x.last(), it.y.last()) })
+    }
+    MeasureTool.UDP -> MeasureFigure(
+        listOf(certificateRing(180f, 56f, false).moveY(-15f)),
+        // Separate packets passing through; none sits on the ring itself.
+        List(9) { 20f + 40 * it }.map { FigureDot(it, 75 + 9 * sin(4 * PI * it / 360).toFloat()) },
+    )
+    MeasureTool.BATCH -> MeasureFigure(listOf(toolLine(480, 6f) { i, u ->
+        val q = u * BATCH_LOOPS.size
+        val loop = q.toInt().coerceAtMost(BATCH_LOOPS.lastIndex)
+        val angle = 2 * PI * (q - loop)
+        x[i] = 8 + 344 * u + BATCH_LOOPS[loop] * .8f * sin(angle).toFloat()
+        y[i] = 138 - BATCH_LOOPS[loop] * (1 - cos(angle)).toFloat()
+    }))
+    MeasureTool.ENTRIES -> {
+        val lines = List(3) { row ->
+            toolLine(120, 4f) { i, u ->
+                x[i] = 14 + 332 * u
+                y[i] = 23 + 52f * row + 6 * sin(4 * PI * u + row).toFloat()
+            }
+        }
+        MeasureFigure(lines, lines.flatMapIndexed { row, line ->
+            List(4) { column ->
+                val i = (column + 1) * line.count / 5
+                FigureDot(line.x[i], line.y[i], hollow = row + column == 3)
+            }
+        })
+    }
+}
+
+private val BATCH_LOOPS = floatArrayOf(38f, 60f, 30f, 48f)
+
+private fun OneStroke.moveY(by: Float) = apply { for (i in y.indices) y[i] += by }
+
+/** One line draws the body, then the shackle. [open] swings the shackle's free end up from the body. */
+internal fun OneStroke.padlock(open: Float) {
+    val foot = 38f
+    val top = 122 - 46 * sqrt(sqrt(1 - (foot / 62) * (foot / 62) * (foot / 62) * (foot / 62)))
+    val start = PI + acos((foot / 62).toDouble() * (foot / 62))
+    val turn = -.5 * open.coerceIn(0f, 1f)
+    fun rounded(v: Double) = (if (v < 0) -1 else 1) * sqrt(abs(v)).toFloat()
+    val body = count * 3 / 5
+    for (i in 0 until count) {
+        if (i < body) {
+            val angle = start + 2 * PI * i / (body - 1)
+            x[i] = 180 + 62 * rounded(cos(angle))
+            y[i] = 122 + 46 * rounded(sin(angle))
+        } else {
+            // Straight leg, half circle, straight leg, measured from the fixed foot.
+            val arc = PI * foot
+            val along = (i - body + 1f) / (count - body) * (2 * SHACKLE_LEG + arc)
+            val angle = ((along - SHACKLE_LEG) / foot).coerceIn(0.0, PI)
+            val dx = foot * (1 - cos(angle))
+            val dy = -foot * sin(angle) - if (along < SHACKLE_LEG) along else
+                minOf(SHACKLE_LEG, 2 * SHACKLE_LEG + arc - along)
+            x[i] = (180 - foot + dx * cos(turn) - dy * sin(turn)).toFloat()
+            y[i] = (top + dx * sin(turn) + dy * cos(turn)).toFloat()
+        }
+    }
+    taper(count, 6f, 1.6f)
+}
+
+private const val SHACKLE_LEG = 20.0
