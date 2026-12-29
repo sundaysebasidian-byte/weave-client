@@ -7,6 +7,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.isDisplayed
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -363,6 +365,19 @@ class MeasureUiTest {
         compose.onNodeWithText("192.0.2.77:40000").performScrollTo()
         compose.onNodeWithText(context.getString(R.string.mt_nat_symmetric)).performScrollTo()
         assertEquals(listOf("udp stun.fixture:3478"), source.calls.toList())
+    }
+
+    @Test fun onlyAnEmptyTargetTakesTheKeyboardWhenParametersOpen() {
+        show(Fixture())
+        open("tls")
+        parameters()
+        waitForTag("measure-target")
+        compose.onNodeWithTag("measure-target").assertIsFocused().performTextReplacement("site.fixture")
+        confirm()
+        compose.waitForIdle()
+        parameters()
+        waitForTag("measure-target")
+        compose.onNodeWithTag("measure-target").assertIsNotFocused()
     }
 
     @Test fun certificateProblemsAreNamed() {

@@ -3,6 +3,8 @@ package io.weave.client.ui
 import android.content.Intent
 import android.provider.Settings
 import androidx.activity.compose.LocalActivity
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -12,6 +14,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -26,7 +30,9 @@ private fun SecureDeviceAction() {
     var failed by remember { mutableStateOf(false) }
     Button(onClick = {
         failed = runCatching { context.startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS)) }.isFailure
-    }) { Text(stringResource(R.string.auto_secure), translate = false) }
+    }, modifier = Modifier.fillMaxWidth().heightIn(min = WeaveUiTokens.capsuleButton)) {
+        Text(stringResource(R.string.auto_secure), translate = false)
+    }
     if (failed) Text(stringResource(R.string.network_settings_unavailable), translate = false)
 }
 
@@ -51,15 +57,27 @@ internal fun UnlockScreen(lock: DeviceLock) {
         }
     }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-        Column(Modifier.fillMaxSize().safeDrawingPadding().padding(20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            Icon(WeaveIcons.Lock, null, Modifier.size(48.dp), tint = MaterialTheme.colorScheme.primary)
-            Spacer(Modifier.height(16.dp))
-            if (secure) Button(onClick = { lock.authenticate(title, password) }, enabled = !lock.prompting,
-                modifier = Modifier.heightIn(min = 48.dp).testTag("unlock-weave")) {
-                Text(title, translate = false)
-            } else SecureDeviceAction()
+        Column(Modifier.fillMaxSize().safeDrawingPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
+            ToolStage(bar = {
+                if (secure) Button(onClick = { lock.authenticate(title, password) }, enabled = !lock.prompting,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = WeaveUiTokens.capsuleButton).testTag("unlock-weave")) {
+                    Text(title, translate = false)
+                } else Column { SecureDeviceAction() }
+            }) { LockPicture(true, null) }
         }
+    }
+}
+
+/** The shackle closes when the lock is on. */
+@Composable
+private fun LockPicture(closed: Boolean, description: String?) {
+    val open by animateFloatAsState(if (closed) 0f else 1f, WeaveMotion.settle(), label = "shackle")
+    val line = remember { OneStroke(260) }
+    val ink = MaterialTheme.colorScheme.onSurface
+    Canvas(Modifier.widthIn(max = 420.dp).fillMaxWidth().aspectRatio(2f)
+        .then(if (description == null) Modifier else Modifier.semantics { contentDescription = description })) {
+        line.padlock(open)
+        inkLine(line, ink)
     }
 }
 
@@ -72,23 +90,32 @@ internal fun DeviceLockSettings(close: () -> Unit) {
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
-    WeavePage(stringResource(R.string.auto_lock), close, secure = true, translateTitle = false) {
-        WeaveToolSection {
-            if (!secure) SecureDeviceAction()
-            else ChoiceChips(listOf(-1, 0, 1, 5, 15), lock.minutes, { value ->
-                when (value) {
-                    -1 -> stringResource(R.string.net_off)
-                    0 -> stringResource(R.string.auto_now)
-                    else -> stringResource(R.string.auto_minutes, value)
-                }
-            }, enabled = !busy) { value ->
-                busy = true
-                scope.launch {
-                    failed = !lock.configure(value)
-                    busy = false
+    val label: @Composable (Int) -> String = { value ->
+        when (value) {
+            -1 -> stringResource(R.string.net_off)
+            0 -> stringResource(R.string.auto_now)
+            else -> stringResource(R.string.auto_minutes, value)
+        }
+    }
+    val title = stringResource(R.string.auto_lock)
+    // A saved timeout cannot protect anything once the system screen lock is gone.
+    val minutes = if (secure) lock.minutes else -1
+    WeaveToolScreen(title = title, translateTitle = false, onDismiss = close, secure = true) {
+        ToolStage(bar = {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                if (failed) ToolCaption(stringResource(R.string.power_failed))
+                if (!secure) SecureDeviceAction()
+                else ChoiceChips(listOf(-1, 0, 1, 5, 15), lock.minutes, label, enabled = !busy) { value ->
+                    busy = true
+                    scope.launch {
+                        failed = !lock.configure(value)
+                        busy = false
+                    }
                 }
             }
-            if (failed) Text(stringResource(R.string.power_failed), translate = false)
+        }) {
+            LockPicture(minutes >= 0, stringResource(R.string.tool_summary, title, label(minutes)))
+            ToolNumber(label(minutes), Modifier.padding(horizontal = 20.dp), numeric = false)
         }
     }
 }
