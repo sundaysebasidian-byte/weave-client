@@ -357,30 +357,60 @@ jobs:
           retention-days: 1
 
   native-x86_64-acceptance:
-    # A separately owned, standard free Linux runner. No personal computer or signing.
-    # Only the exact PR292 synchronize successor may temporarily grant its own runner UID KVM access.
+    # PR292 uses a free GitHub-hosted Intel macOS/HVF guest, without changing any KVM or host permission.
+    # Other owner daily jobs retain the existing nonroot capability-only Linux path. No signing.
     if: ${{ github.event_name == 'pull_request' && github.repository == 'sundaysebasidian-byte/weave-client' && github.repository_id == '1335945585' && github.repository_owner_id == '292981763' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'ux/android-daily-') }}
     needs: [linux-verification, linux-build]
-    runs-on: ubuntu-24.04
+    runs-on: ${{ github.event.pull_request.number == 292 && github.head_ref == 'ux/android-daily-0.8.37-b205-1229' && 'macos-15-intel' || 'ubuntu-24.04' }}
     permissions:
       contents: read
-    timeout-minutes: 60
+    timeout-minutes: ${{ github.event.pull_request.number == 292 && github.head_ref == 'ux/android-daily-0.8.37-b205-1229' && 100 || 60 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Establish fresh nonroot x86 KVM preflight
+      - name: Prepare private x86 diagnostic directory before any SDK setup
         shell: bash
-        env:
-          WEAVE_PR292_SINGLE_KVM_ACL: ${{ github.event_name == 'pull_request' && github.repository == 'sundaysebasidian-byte/weave-client' && github.repository_id == '1335945585' && github.repository_owner_id == '292981763' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.number == 292 && github.head_ref == 'ux/android-daily-0.8.37-b205-1229' && github.event.action == 'synchronize' && github.event.before == '4b5c6bbccd0cbf3ef17eee5f58e9957fdc0008bb' && github.event.after == github.event.pull_request.head.sha && github.event.pull_request.base.sha == 'e8140fd5e4285b15191a8ca4e6da7b4b917c0a4b' && github.run_attempt == 1 }}
         run: |
           set -euo pipefail
+          test ! -e "$RUNNER_TEMP/weave-x86-results" && test ! -L "$RUNNER_TEMP/weave-x86-results"
           mkdir -m 700 "$RUNNER_TEMP/weave-x86-results"
-          if [[ "$WEAVE_PR292_SINGLE_KVM_ACL" == true ]]; then
-            python3 tools/qualify-pr292-x86-kvm-single-acl.py grant 2>&1 | tee "$RUNNER_TEMP/weave-x86-results/pr292-single-kvm-acl-grant.txt"
-          else
-            [[ "$WEAVE_PR292_SINGLE_KVM_ACL" == false ]]
-          fi
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          packages: platform-tools
+          cmdline-tools-version: '15859902'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: Weave-Android-X86_64-debug-acceptance
+          path: ${{ runner.temp }}/weave-x86-early
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: Weave-Android-X86_64-backup-picker
+          path: ${{ runner.temp }}/weave-x86-picker
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: Weave-Android-X86_64-acceptance
+          path: ${{ runner.temp }}/weave-x86-final
+      - name: Test owned hosted Intel HVF lifecycle helpers
+        if: runner.os == 'macOS'
+        run: python3 tools/test-hosted-intel-hvf.py
+      - name: Install official exact Android 17 x86_64 image and SDK tools
+        shell: bash
+        timeout-minutes: 18
+        run: |
+          set -euo pipefail
+          sdkmanager "build-tools;36.0.0" "emulator" "system-images;android-37.0;google_apis;x86_64" \
+            2>&1 | tee "$RUNNER_TEMP/weave-x86-results/sdk-install.txt"
+      - name: Establish fresh nonroot x86 KVM preflight (no permission changes)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -d "$RUNNER_TEMP/weave-x86-results" && test ! -L "$RUNNER_TEMP/weave-x86-results"
           {
             uname -m
             id -u
@@ -411,51 +441,14 @@ jobs:
               os.close(kvm)
           PY_KVM
           } 2>&1 | tee "$RUNNER_TEMP/weave-x86-results/kvm-preflight.txt"
-      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
-        with:
-          distribution: temurin
-          java-version: '17'
-      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
-        with:
-          packages: platform-tools
-          cmdline-tools-version: '15859902'
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          name: Weave-Android-X86_64-debug-acceptance
-          path: ${{ runner.temp }}/weave-x86-early
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          name: Weave-Android-X86_64-backup-picker
-          path: ${{ runner.temp }}/weave-x86-picker
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          name: Weave-Android-X86_64-acceptance
-          path: ${{ runner.temp }}/weave-x86-final
-      - name: Install official exact Android 17 x86_64 image and SDK tools
-        shell: bash
-        timeout-minutes: 18
-        run: |
-          set -euo pipefail
-          sdkmanager "build-tools;36.0.0" "emulator" "system-images;android-37.0;google_apis;x86_64" \
-            2>&1 | tee "$RUNNER_TEMP/weave-x86-results/sdk-install.txt"
-      - name: Same-run x86_64 native regression with exact ordinary and picker artifacts
+      - name: Same-run x86_64 native regression with exact ordinary and picker artifacts (Linux existing capability)
+        if: runner.os == 'Linux'
         timeout-minutes: 38
         run: bash tools/run-android-x86-acceptance.sh
-      - name: Revoke and verify exact PR292 x86 runner UID KVM ACL restoration
-        if: ${{ always() && (github.event_name == 'pull_request' && github.repository == 'sundaysebasidian-byte/weave-client' && github.repository_id == '1335945585' && github.repository_owner_id == '292981763' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.number == 292 && github.head_ref == 'ux/android-daily-0.8.37-b205-1229' && github.event.action == 'synchronize' && github.event.before == '4b5c6bbccd0cbf3ef17eee5f58e9957fdc0008bb' && github.event.after == github.event.pull_request.head.sha && github.event.pull_request.base.sha == 'e8140fd5e4285b15191a8ca4e6da7b4b917c0a4b' && github.run_attempt == 1) }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/weave-x86-results"
-          receipt="$RUNNER_TEMP/weave-pr292-x86-single-kvm-acl-v1/before.json"
-          result=0
-          python3 tools/qualify-pr292-x86-kvm-single-acl.py revoke 2>&1 | tee "$RUNNER_TEMP/weave-x86-results/pr292-single-kvm-acl-revoke.txt" || result=$?
-          if [[ -f "$receipt" && ! -L "$receipt" ]]; then
-            cp -- "$receipt" "$RUNNER_TEMP/weave-x86-results/pr292-pregrant-receipt.json" || { [[ "$result" != 0 ]] || result=1; }
-          else
-            [[ "$result" != 0 ]] || result=1
-          fi
-          exit "$result"
+      - name: Same-run x86_64 native regression with exact ordinary and picker artifacts (Intel HVF)
+        if: runner.os == 'macOS'
+        timeout-minutes: 75
+        run: bash tools/run-android-x86-hvf-acceptance.sh
       - name: Preserve actual x86_64 device and environment evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

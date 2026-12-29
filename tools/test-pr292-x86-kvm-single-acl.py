@@ -13,6 +13,7 @@ BEFORE = "user::rw-\ngroup::rw-\nother::---\n"
 GRANTED = "user::rw-\nuser:1001:rw-\ngroup::rw-\nmask::rw-\nother::---\n"
 FOREIGN = "user::rw-\nuser:1001:rw-\nuser:1002:r--\ngroup::rw-\nmask::rw-\nother::---\n"
 FOREIGN_WITHOUT_OWN = "user::rw-\nuser:1002:r--\ngroup::rw-\nmask::rw-\nother::---\n"
+RESIDUAL_MASK = "user::rw-\ngroup::rw-\nmask::rw-\nother::---\n"
 
 def context():
     after, merge = "a"*40, "b"*40
@@ -55,6 +56,11 @@ class Device:
             raise AssertionError("grant before exact durable receipt")
         self.events.append(("grant", uid))
         self.text = GRANTED
+    def revoke_owned_mask_only(self):
+        self.events.append(("revoke-owned-mask-only",))
+        if self.text != RESIDUAL_MASK:
+            raise AssertionError("not the sole task mask")
+        self.text = BEFORE
     def revoke(self, uid, owned_mask):
         self.events.append(("revoke", uid, owned_mask))
         if self.text == GRANTED and owned_mask:
@@ -128,6 +134,49 @@ class ScopeAndAclTests(unittest.TestCase):
         self.assertEqual(dev.text,FOREIGN_WITHOUT_OWN)
         self.assertEqual(dev.events[-1],("revoke",1001,False))
 
+    def test_actual_residual_only_task_mask_is_restored(self):
+        sc=acl.scope(*context()); c=Custody(); dev=Device(c)
+        acl.grant(dev,c,sc)
+        # Actual raw prior run 52498901868: own UID already absent,
+        # only task-introduced mask remains, all original entries exact.
+        dev.text=RESIDUAL_MASK
+        self.assertTrue(acl.revoke(dev,c,sc)["restored"])
+        self.assertEqual(dev.text,BEFORE)
+        self.assertEqual(dev.events,[("grant",1001),("revoke-owned-mask-only",)])
+
+    def test_foreign_entry_with_owned_uid_already_absent_never_removes_mask(self):
+        sc=acl.scope(*context()); c=Custody(); dev=Device(c)
+        acl.grant(dev,c,sc); dev.text=FOREIGN_WITHOUT_OWN
+        with self.assertRaisesRegex(ValueError,"ACL_RESTORE_DRIFT_HOLD"):
+            acl.revoke(dev,c,sc)
+        self.assertEqual(dev.events,[("grant",1001)])
+        self.assertEqual(dev.text,FOREIGN_WITHOUT_OWN)
+
+    def test_changed_original_group_with_mask_never_removed(self):
+        sc=acl.scope(*context()); c=Custody(); dev=Device(c)
+        acl.grant(dev,c,sc); dev.text=RESIDUAL_MASK.replace("group::rw-","group::r--")
+        with self.assertRaisesRegex(ValueError,"ACL_RESTORE_DRIFT_HOLD"):
+            acl.revoke(dev,c,sc)
+        self.assertEqual(dev.events,[("grant",1001)])
+
+    def test_existing_mask_is_never_treated_as_owned(self):
+        sc=acl.scope(*context()); c=Custody(); dev=Device(c)
+        dev.text=RESIDUAL_MASK
+        acl.grant(dev,c,sc);dev.text=RESIDUAL_MASK
+        self.assertTrue(acl.revoke(dev,c,sc)["restored"])
+        self.assertEqual(dev.events,[("grant",1001)])
+
+    def test_exact_uid_removal_residual_only_mask_can_finish(self):
+        sc=acl.scope(*context()); c=Custody(); dev=Device(c)
+        acl.grant(dev,c,sc)
+        def remove_uid_only(uid, own_mask):
+            self.assertTrue(own_mask)
+            dev.events.append(("revoke",uid,own_mask))
+            dev.text=RESIDUAL_MASK
+        dev.revoke=remove_uid_only
+        self.assertTrue(acl.revoke(dev,c,sc)["restored"])
+        self.assertEqual(dev.events,[("grant",1001),("revoke",1001,True),("revoke-owned-mask-only",)])
+
     def test_missing_or_tampered_receipt_cannot_revoke(self):
         sc=acl.scope(*context()); c=Custody(); dev=Device(c)
         with self.assertRaises(ValueError): acl.revoke(dev,c,sc)
@@ -149,10 +198,12 @@ class ScopeAndAclTests(unittest.TestCase):
             dev.grant(1001)
             dev.revoke(1001,True)
             dev.revoke(1001,False)
+            dev.revoke_owned_mask_only()
         self.assertEqual([call.args[0] for call in execute.call_args_list], [
             ["sudo","-n","setfacl","-P","-n","-m","u:1001:rw","--","/dev/kvm"],
             ["sudo","-n","setfacl","-P","-n","-x","u:1001,m:","--","/dev/kvm"],
             ["sudo","-n","setfacl","-P","-n","-x","u:1001","--","/dev/kvm"],
+            ["sudo","-n","setfacl","-P","-n","-x","m:","--","/dev/kvm"],
         ])
 
 if __name__=="__main__":

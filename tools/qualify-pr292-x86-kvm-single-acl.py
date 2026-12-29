@@ -2,7 +2,7 @@
 """One exact PR292 x86 synchronize successor. Hosted runner only; never reusable permission."""
 import argparse, fcntl, grp, hashlib, json, os, pathlib, platform, re, stat, subprocess, sys
 REPO='sundaysebasidian-byte/weave-client'; REPO_ID='1335945585'; OWNER_ID='292981763'
-PREVIOUS='4b5c6bbccd0cbf3ef17eee5f58e9957fdc0008bb'; BASE='e8140fd5e4285b15191a8ca4e6da7b4b917c0a4b'
+PREVIOUS='516b8af4f61ffceef98e1644a2558bd3f0215b90'; BASE='e8140fd5e4285b15191a8ca4e6da7b4b917c0a4b'
 BRANCH='ux/android-daily-0.8.37-b205-1229'; REF='refs/pull/292/merge'; NODE='/dev/kvm'
 HEX=re.compile(r'[0-9a-f]{40}'); ACL_LINE=re.compile(r'(user|group|mask|other):([0-9]*):([r-][w-][x-])')
 def need(ok,why):
@@ -71,6 +71,7 @@ class Device:
     def accessible(self): return os.access(NODE,os.R_OK|os.W_OK)
     def grant(self,uid): command(['sudo','-n','setfacl','-P','-n','-m',f'u:{uid}:rw','--',NODE])
     def revoke(self,uid,own_mask): command(['sudo','-n','setfacl','-P','-n','-x',f'u:{uid}'+(',m:' if own_mask else ''),'--',NODE])
+    def revoke_owned_mask_only(self): command(['sudo','-n','setfacl','-P','-n','-x','m:','--',NODE])
 
 class Custody:
     def __init__(self,root):self.root=pathlib.Path(root);self.path=self.root/'before.json'
@@ -107,16 +108,32 @@ def revoke(dev,custody,sc):
         need(current==acl,'UNREQUESTED_ACL_DRIFT_HOLD');return {'result':'NO_GRANT_ORIGINAL_ACL_UNCHANGED','uid':uid,'run':sc['run'],'attempt':1,'beforeSHA':sha(acl),'afterSHA':sha(current),'afterAcl':current,'device':now,'restored':True}
     if current==acl:return {'result':'ORIGINAL_ACL_ALREADY_PRESENT','uid':uid,'run':sc['run'],'attempt':1,'beforeSHA':sha(acl),'afterSHA':sha(current),'afterAcl':current,'device':now,'restored':True}
     need(own not in orig,'PREVIOUS_UID_MUST_BE_ABSENT')
-    exact=cur==r['expected']
+    # A task-created rw mask can remain after the exact granted UID vanishes.
+    # Remove this mask only when every original entry is unchanged, no named
+    # entries remain, original had no mask, and this exact grant introduced it.
+    introduced_mask = 'mask:' not in orig and r['expected']==dict(orig, **{own:'rw-', 'mask:':orig['group:']})
+    residual = dict(orig, **{'mask:':orig['group:']}) if introduced_mask else None
+    exact = cur == r['expected']
+    only_owned_mask = introduced_mask and cur == residual
+    print(json.dumps({'phase':'PRE_REVOKE_READBACK','scope':sc,'device':now,'currentAcl':current,
+                    'currentSHA':sha(current),'exactGrantAcl':exact,'onlyOwnedMask':only_owned_mask},sort_keys=True),flush=True)
+    need(dev.snapshot()==(now,current),'KVM_OR_ACL_DRIFT_BEFORE_REVOKE')
     if own in cur:
         # On foreign drift revoke this newly introduced UID only; never modify foreign entries or mask.
-        remove_mask=exact and 'mask:' not in orig
-        dev.revoke(uid,remove_mask)
+        dev.revoke(uid, exact and introduced_mask)
         now,after=dev.snapshot();need(now==before and own not in parse_acl(after),'UID_REVOKE_NOT_VERIFIED')
-    else:after=current
-    print(json.dumps({'phase':'REVOKE_READBACK','scope':sc,'device':now,'beforeSHA':sha(acl),'afterSHA':sha(after),'afterAcl':after,'ownedUidAbsent':own not in parse_acl(after),'exactOriginalACL':after==acl,'foreignDrift':not exact},sort_keys=True),flush=True)
-    need(exact and after==acl,'ACL_RESTORE_DRIFT_HOLD')
+    else:
+        after=current
+    # Handles the observed exact residual mask after owned UID disappeared,
+    # and a residual mask from an otherwise exact removal; no foreign edit.
+    if (exact or only_owned_mask) and introduced_mask and parse_acl(after)==residual:
+        need(dev.snapshot()==(before,after),'KVM_OR_ACL_DRIFT_BEFORE_MASK_REVOKE')
+        dev.revoke_owned_mask_only()
+        now,after=dev.snapshot();need(now==before,'KVM_IDENTITY_DRIFT_AFTER_MASK_REVOKE')
+    print(json.dumps({'phase':'REVOKE_READBACK','scope':sc,'device':now,'beforeSHA':sha(acl),'afterSHA':sha(after),'afterAcl':after,'ownedUidAbsent':own not in parse_acl(after),'exactOriginalACL':after==acl,'foreignDrift':not (exact or only_owned_mask)},sort_keys=True),flush=True)
+    need((exact or only_owned_mask) and after==acl,'ACL_RESTORE_DRIFT_HOLD')
     return {'result':'ONE_UID_REVOKED_ORIGINAL_ACL_RESTORED','uid':uid,'run':sc['run'],'attempt':1,'beforeSHA':sha(acl),'afterSHA':sha(after),'afterAcl':after,'device':now,'restored':True}
+
 
 def main():
     p=argparse.ArgumentParser();p.add_argument('mode',choices=['grant','revoke']);a=p.parse_args();sc=actual_scope();root=pathlib.Path(os.environ['RUNNER_TEMP']);need(root.is_dir() and not root.is_symlink(),'RUNNER_TEMP_SCOPE');custody=Custody(root/'weave-pr292-x86-single-kvm-acl-v1');dev=Device()

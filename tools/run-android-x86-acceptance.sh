@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
 # Only an exact owner GitHub hosted x86_64 acceptance job, never a personal device.
 set -euo pipefail
-[[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_OS:-} == Linux && $(uname -m) == x86_64 && $(id -u) -ne 0 ]]
+phase=host-scope
+hold() { printf 'X86_NATIVE_PREFLIGHT_HOLD phase=%s reason=%s\n' "$phase" "$1" >&2; if [[ ${preflight_log_open:-0} == 1 ]]; then printf 'X86_NATIVE_PREFLIGHT_HOLD phase=%s reason=%s\n' "$phase" "$1" >&3; fi; exit 1; }
+[[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_OS:-} == Linux && $(uname -m) == x86_64 && $(id -u) -ne 0 ]] || hold "host runtime or UID"
 [[ ${GITHUB_REPOSITORY:-} == sundaysebasidian-byte/weave-client &&
    ${GITHUB_REPOSITORY_ID:-} == 1335945585 && ${GITHUB_REPOSITORY_OWNER_ID:-} == 292981763 &&
-   ${GITHUB_EVENT_NAME:-} == pull_request && ${GITHUB_HEAD_REF:-} == ux/android-daily-* ]]
+   ${GITHUB_EVENT_NAME:-} == pull_request && ${GITHUB_HEAD_REF:-} == ux/android-daily-* ]] || hold "repository/event scope"
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
+phase=runner-temp
 runner=$RUNNER_TEMP
-[[ "$runner" == /* && -d "$runner" && ! -L "$runner" ]]
+[[ "$runner" == /* && -d "$runner" && ! -L "$runner" ]] || hold "private runner root"
 export ANDROID_USER_HOME="$runner/weave-x86-android-user"
 export ANDROID_EMULATOR_HOME="$runner/weave-x86-android-emulator"
 export ANDROID_AVD_HOME="$runner/weave-x86-avds"
@@ -18,18 +21,52 @@ export WEAVE_TEST_BOOT_TIMEOUT=840 WEAVE_TEST_STOCK_LAUNCHER=com.google.android.
 export WEAVE_TEST_RESULTS="$runner/weave-x86-results"
 export WEAVE_PREBUILT_X86_PICKER_DIR="$runner/weave-x86-picker"
 results=$WEAVE_TEST_RESULTS
-[[ -d "$results" && ! -L "$results" && ! -e "$results/stage.json" ]]
+phase=results
+[[ -d "$results" && ! -L "$results" && ! -e "$results/stage.json" ]] || hold "fresh result root"
+test ! -e "$results/native-preflight.txt" && test ! -L "$results/native-preflight.txt" || hold "fresh preflight report"
+umask 077
+exec 3>> "$results/native-preflight.txt"
+preflight_log_open=1
+trap 'rc=$?; printf "X86_NATIVE_PREFLIGHT_EXIT phase=%s exit=%s\n" "$phase" "$rc" >&3; exit "$rc"' ERR
+printf "phase=%s\n" "$phase" >&3
+phase=private-roots
+printf "phase=%s\n" "$phase" >&3
 for dir in "$ANDROID_USER_HOME" "$ANDROID_EMULATOR_HOME" "$ANDROID_AVD_HOME"; do
-  [[ ! -e "$dir" && ! -L "$dir" ]]; mkdir -m 700 "$dir"
+  [[ ! -e "$dir" && ! -L "$dir" ]] || hold "owned directory already exists"; mkdir -m 700 "$dir"
 done
+phase=sdk-tools
+printf "phase=%s\n" "$phase" >&3
 adb="$ANDROID_HOME/platform-tools/adb"
 emulator="$ANDROID_HOME/emulator/emulator"
-avdmanager=$(command -v avdmanager)
-[[ -x "$adb" && -x "$emulator" && -x "$avdmanager" ]]
+avdmanager=$(command -v avdmanager) || hold "avdmanager unavailable"
+[[ -x "$adb" && -x "$emulator" && -x "$avdmanager" ]] || hold "SDK executable missing"
 # This gate never modifies runner KVM ACLs or permissions.
-[[ -c /dev/kvm && -r /dev/kvm && -w /dev/kvm ]]
+phase=kvm-immediately-before-native
+printf "phase=%s\n" "$phase" >&3
+[[ -c /dev/kvm && -r /dev/kvm && -w /dev/kvm ]] || hold "effective nonroot KVM access lost"
+python3 - <<'PY_KVM_NOW' 2>&1 | tee -a "$results/native-preflight.txt"
+import fcntl, os, stat
+p='/dev/kvm'; before=os.lstat(p)
+if os.getuid()==0 or not stat.S_ISCHR(before.st_mode) or not os.access(p,os.R_OK|os.W_OK):
+    raise SystemExit("fresh nonroot KVM capability gate denied")
+fd=os.open(p,os.O_RDWR|os.O_CLOEXEC|os.O_NOFOLLOW)
+try:
+    after=os.fstat(fd)
+    if (before.st_dev,before.st_ino,before.st_rdev)!=(after.st_dev,after.st_ino,after.st_rdev) or not stat.S_ISCHR(after.st_mode):
+        raise SystemExit("KVM identity drift")
+    if fcntl.ioctl(fd,0xAE00)!=12:raise SystemExit("KVM API12 missing")
+    vm=fcntl.ioctl(fd,0xAE01,0)
+    if type(vm) is not int or vm<0:raise SystemExit("KVM VM creation failed")
+    os.close(vm)
+    print("fresh same-device nonroot KVM API12/createVM PASS; no permission mutation")
+finally:os.close(fd)
+PY_KVM_NOW
+phase=acceleration
+printf "phase=%s\n" "$phase" >&3
 "$emulator" -accel-check 2>&1 | tee "$results/acceleration.txt"
 grep -Eqi 'KVM.*(is installed and usable|is usable)' "$results/acceleration.txt"
+phase=image
+printf "phase=%s\n" "$phase" >&3
 image='system-images;android-37.0;google_apis;x86_64'
 python3 - "$ANDROID_HOME" "$results/image-receipt.json" "$image" <<'PY'
 import json,pathlib,re,sys,xml.etree.ElementTree as E
@@ -46,9 +83,15 @@ m=re.search(r'^Pkg\.Revision\s*=\s*(\d+)\.(\d+)\.(\d+)(?:\.\d+)?\s*$',props,re.M
 if not m or tuple(map(int,m.groups()))<(37,2,11):raise SystemExit('emulator below image minimum')
 with out.open('x') as f:json.dump({'package':expected,'revision':8,'emulator':m.group(0)},f)
 PY
+phase=artifact-stage
+printf "phase=%s\n" "$phase" >&3
 python3 tools/verify-android-x86-artifacts.py stage --early "$runner/weave-x86-early" --picker "$WEAVE_PREBUILT_X86_PICKER_DIR" \
   --final "$runner/weave-x86-final" > "$results/stage.json"
 # The same-run artifact stage has copied the ordinary pair. No Gradle build in this job.
+printf "X86_NATIVE_PREFLIGHT_PASS\n" >&3
+trap - ERR
+exec 3>&-
+preflight_log_open=0
 helper=tools/cleanup-android-hosted-runner.py
 ready="$results/emulator-supervisor-ready.json"; done="$results/emulator-supervisor-done.json"
 adb_owner=''; emulator_owner=''; supervisor_pid=''
