@@ -1,6 +1,0 @@
-<resources>
-    <string name="subscription_checkpoint_details">Gespeichert: %1$s · Knoten: %2$d</string>
-    <string name="subscription_checkpoint_latest">Zuletzt gespeicherte Version</string>
-    <string name="subscription_checkpoint_earlier">Früher gespeicherte Version</string>
-    <string name="subscription_checkpoint_replaces_oldest">Beim Speichern wird die älteste gespeicherte Version ersetzt.</string>
-</resources>

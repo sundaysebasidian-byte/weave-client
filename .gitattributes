@@ -1,6 +1,0 @@
-* text=auto eol=lf
-*.bat text eol=crlf
-*.png binary
-*.icns binary
-*.so binary
-macos/Resources/mihomo binary

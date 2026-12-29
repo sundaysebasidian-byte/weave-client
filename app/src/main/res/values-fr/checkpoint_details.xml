@@ -1,6 +1,0 @@
-<resources>
-    <string name="subscription_checkpoint_details">Enregistré le %1$s · Nœuds : %2$d</string>
-    <string name="subscription_checkpoint_latest">Dernière version enregistrée</string>
-    <string name="subscription_checkpoint_earlier">Version enregistrée précédente</string>
-    <string name="subscription_checkpoint_replaces_oldest">Enregistrer cette version remplacera la plus ancienne.</string>
-</resources>

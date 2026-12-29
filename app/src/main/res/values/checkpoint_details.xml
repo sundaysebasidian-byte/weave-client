@@ -1,6 +1,0 @@
-<resources>
-    <string name="subscription_checkpoint_details">Saved: %1$s · Nodes: %2$d</string>
-    <string name="subscription_checkpoint_latest">Latest saved version</string>
-    <string name="subscription_checkpoint_earlier">Earlier saved version</string>
-    <string name="subscription_checkpoint_replaces_oldest">Saving this version will replace the oldest saved version.</string>
-</resources>

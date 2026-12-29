@@ -1,0 +1,566 @@
+name: Weave fixed ARM64 cloud acceptance worker
+on:
+  workflow_call:
+    inputs:
+      manifest:
+        required: true
+        type: string
+      expected_worker_sha:
+        required: true
+        type: string
+      claim_only:
+        required: false
+        type: boolean
+        default: false
+permissions: {}
+concurrency:
+  group: weave-ftl-cloud-qa
+  cancel-in-progress: false
+jobs:
+  pilot:
+    if: >-
+      github.repository == 'sundaysebasidian-byte/weave-client' &&
+      github.repository_id == '1335945585' &&
+      github.repository_owner_id == '292981763' &&
+      github.ref == 'refs/heads/weave-ftl-cloud-qa' &&
+      github.workflow_ref == 'sundaysebasidian-byte/weave-client/.github/workflows/ftl-spark-dispatch.yml@refs/heads/weave-ftl-cloud-qa' &&
+      github.event_name == 'push' &&
+      github.event.before != github.sha &&
+      github.event.created == false &&
+      github.event.deleted == false &&
+      github.event.forced == false &&
+      github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    permissions:
+      actions: read
+      id-token: write
+    steps:
+      - name: Compare exact reusable caller and pinned worker OIDC claims (inert audience only)
+        shell: bash
+        timeout-minutes: 1
+        env:
+          EXPECTED_WORKER_SHA: ${{ inputs.expected_worker_sha }}
+        run: |
+          set +x
+          set -euo pipefail
+          python3 -I -B - <<'PY_CLAIM'
+          """Fixed GitHub OIDC-only claim comparator. Never exchanges with Google or prints token."""
+          import base64,json,os,re,sys,urllib.parse,urllib.request
+          REPO="sundaysebasidian-byte/weave-client"
+          REF="refs/heads/weave-ftl-cloud-qa"
+          CALLER=REPO+"/.github/workflows/ftl-spark-dispatch.yml@"+REF
+          WORKER=REPO+"/.github/workflows/ftl-arm64-worker.yml@"
+          AUD="weave-ftl-reusable-claim-probe-inert-v1"
+          SUB="repo:sundaysebasidian-byte@292981763/weave-client@1335945585:ref:"+REF
+          GIT=re.compile(r"[0-9a-f]{40}")
+          def need(ok):
+              if not ok:raise ValueError("exact reusable OIDC context denied")
+          def unique(items):
+              d={}
+              for k,v in items:need(k not in d);d[k]=v
+              return d
+          def expected_claims(worker,env):
+              need(type(worker) is str and GIT.fullmatch(worker))
+              sha=env.get("GITHUB_SHA","");run=env.get("GITHUB_RUN_ID","")
+              need(GIT.fullmatch(sha) and re.fullmatch(r"[1-9][0-9]{0,19}",run))
+              return {"iss":"https://token.actions.githubusercontent.com","aud":AUD,"sub":SUB,"repository_owner_id":"292981763",
+                      "repository_id":"1335945585","repository":REPO,"ref":REF,"ref_type":"branch","event_name":"push",
+                      "sha":sha,"workflow_sha":sha,"workflow_ref":CALLER,"run_id":run,"run_attempt":"1",
+                      "runner_environment":"github-hosted","job_workflow_ref":WORKER+worker,"job_workflow_sha":worker}
+          def compare(payload,worker,env):
+              expected=expected_claims(worker,env)
+              result={key+"_exact":type(payload.get(key)) is str and payload.get(key)==value for key,value in expected.items()}
+              result.update({"github_job_pilot":env.get("GITHUB_JOB")=="pilot","github_workflow_ref_caller":env.get("GITHUB_WORKFLOW_REF")==CALLER,
+                             "github_workflow_sha_caller":env.get("GITHUB_WORKFLOW_SHA")==env.get("GITHUB_SHA"),
+                             "legacy_subject_absent":payload.get("sub")!="repo:"+REPO+":ref:"+REF,
+                             "debug_off":not any(env.get(k,"").lower() in ("true","1") for k in ("RUNNER_DEBUG","ACTIONS_RUNNER_DEBUG","ACTIONS_STEP_DEBUG"))})
+              return result
+          def decode_token(raw):
+              need(type(raw) is str and 0<len(raw)<32768)
+              parts=raw.split(".");need(len(parts)==3 and all(re.fullmatch(r"[A-Za-z0-9_-]+",x) for x in parts))
+              payload=base64.urlsafe_b64decode(parts[1]+"="*((-len(parts[1]))%4));need(len(payload)<24576)
+              o=json.loads(payload,object_pairs_hook=unique);need(type(o) is dict);return o
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*a,**k):return None
+          def direct_claim_request():
+              uri=os.environ.pop("ACTIONS_ID_TOKEN_REQUEST_URL")
+              request_token=os.environ.pop("ACTIONS_ID_TOKEN_REQUEST_TOKEN")
+              p=urllib.parse.urlsplit(uri)
+              need(p.scheme=="https" and p.hostname and p.hostname.endswith(".actions.githubusercontent.com") and p.port in (None,443)
+                   and p.username is None and p.password is None and not p.fragment)
+              query=urllib.parse.parse_qsl(p.query,keep_blank_values=True);need(not any(k=="audience" for k,v in query))
+              url=urllib.parse.urlunsplit((p.scheme,p.netloc,p.path,urllib.parse.urlencode(query+[("audience",AUD)]),""))
+              req=urllib.request.Request(url,headers={"Authorization":"Bearer "+request_token,"Accept":"application/json"})
+              with urllib.request.build_opener(NoRedirect).open(req,timeout=15) as result:
+                  need(result.status==200);data=result.read(65537);need(0<len(data)<=65536)
+              payload=json.loads(data,object_pairs_hook=unique);need(type(payload) is dict and "value" in payload)
+              return decode_token(payload["value"])
+          def main():
+              try:
+                  worker=os.environ.pop("EXPECTED_WORKER_SHA")
+                  expected_claims(worker,os.environ)
+                  result=compare(direct_claim_request(),worker,os.environ)
+                  print(json.dumps({"claim_booleans":result,"google_exchange":False,"token_printed":False},sort_keys=True),flush=True)
+                  need(all(result.values()))
+              except Exception:
+                  print("REUSABLE_PINNED_CLAIMS_HOLD",file=sys.stderr);return 1
+              return 0
+          if __name__=="__main__":sys.exit(main())
+          PY_CLAIM
+      - name: Exact current verified PR artifact intake (must precede Google auth)
+        if: ${{ !inputs.claim_only }}
+        shell: bash
+        timeout-minutes: 4
+        env:
+          GH_ARTIFACT_TOKEN: ${{ github.token }}
+          WEAVE_MANIFEST: ${{ inputs.manifest }}
+        run: |
+          set +x
+          set -euo pipefail
+          umask 077
+          python3 -I -B - <<'PY_INTAKE'
+          """Read-only GitHub exact linked candidate artifact intake; no Google or production signing."""
+          import base64, hashlib, io, json, os, pathlib, re, stat, sys, time, urllib.error, urllib.parse, urllib.request, zipfile
+          REPO="sundaysebasidian-byte/weave-client"
+          REF="refs/heads/weave-ftl-cloud-qa"
+          WORKFLOW=REPO+"/.github/workflows/ftl-spark-dispatch.yml@"+REF
+          APP="apk/debug/app-arm64-v8a-debug.apk"
+          TEST="apk/androidTest/debug/app-debug-androidTest.apk"
+          RECEIPT="weave-early-debug-build.txt"
+          HEX=re.compile(r"[0-9a-f]{64}")
+          GIT=re.compile(r"[0-9a-f]{40}")
+          EXPECTED_FIELDS={"run","job","artifact","pr","head","base","checkout","tree","branch","archive_bytes","archive_sha","app_bytes","app_sha","test_bytes","test_sha","receipt_bytes","receipt_sha","core_sha"}
+          def parse_manifest(raw):
+              need(type(raw) is str and 0<len(raw)<4096)
+              x=json.loads(raw,object_pairs_hook=unique)
+              need(type(x) is dict and set(x)==EXPECTED_FIELDS)
+              for k in ("run","job","artifact","pr"):
+                  need(type(x[k]) is int and 0<x[k]<2**53)
+              for k in ("head","base","checkout","tree"):need(type(x[k]) is str and GIT.fullmatch(x[k]))
+              for k in ("archive_sha","app_sha","test_sha","receipt_sha","core_sha"):need(type(x[k]) is str and HEX.fullmatch(x[k]))
+              for k,bound in (("archive_bytes",200_000_000),("app_bytes",350_000_000),("test_bytes",50_000_000),("receipt_bytes",4096)):
+                  need(type(x[k]) is int and 0<x[k]<=bound)
+              need(type(x["branch"]) is str and re.fullmatch(r"ux/android-daily-[A-Za-z0-9._-]{1,100}",x["branch"]))
+              return x
+          def bind(x):
+              global RUN,JOB,ARTIFACT,PR,HEAD,BASE,CHECKOUT,TREE,BRANCH,ARCHIVE_BYTES,ARCHIVE_SHA,MEMBERS,CORE
+              RUN,JOB,ARTIFACT,PR,HEAD,BASE,CHECKOUT,TREE,BRANCH,ARCHIVE_BYTES,ARCHIVE_SHA,CORE=(x[k] for k in ("run","job","artifact","pr","head","base","checkout","tree","branch","archive_bytes","archive_sha","core_sha"))
+              MEMBERS={APP:(x["app_bytes"],x["app_sha"]),TEST:(x["test_bytes"],x["test_sha"]),RECEIPT:(x["receipt_bytes"],x["receipt_sha"])}
+          
+          def need(ok): 
+              if not ok: raise ValueError("exact candidate intake denied")
+          def unique(items):
+              out={}
+              for k,v in items: need(k not in out);out[k]=v
+              return out
+          def sha(b):return hashlib.sha256(b).hexdigest()
+          def check_context(env,event,now):
+              exact={"GITHUB_ACTIONS":"true","GITHUB_REPOSITORY":REPO,"GITHUB_REPOSITORY_ID":"1335945585",
+                     "GITHUB_REPOSITORY_OWNER_ID":"292981763","GITHUB_REF":REF,"GITHUB_REF_TYPE":"branch",
+                     "GITHUB_WORKFLOW_REF":WORKFLOW,"GITHUB_EVENT_NAME":"push","GITHUB_RUN_ATTEMPT":"1",
+                     "GITHUB_JOB":"pilot","RUNNER_ENVIRONMENT":"github-hosted","RUNNER_OS":"Linux","RUNNER_ARCH":"X64"}
+              need(all(env.get(k)==v for k,v in exact.items()))
+              need(not any(env.get(k,"").lower() in ("true","1") for k in ("RUNNER_DEBUG","ACTIONS_RUNNER_DEBUG","ACTIONS_STEP_DEBUG")))
+              commit=env.get("GITHUB_SHA","");need(GIT.fullmatch(commit) and env.get("GITHUB_WORKFLOW_SHA")==commit)
+              need(type(event) is dict and GIT.fullmatch(event.get("before","")) and event.get("before")!=commit and event.get("after")==commit and event.get("ref")==REF and
+                 all(event.get(k) is False for k in ("created","deleted","forced")))
+          
+          def known_old_pair():
+              return (ARTIFACT==18135601377 or
+                      (MEMBERS[APP][1],MEMBERS[TEST][1])==("7600717d9ae45155f8bbd273a46e52d384846e7ad2203cd601c62d25cbddfb79",
+                       "a58b0fcbbc5f53ab74b33363b3c61c52fa741063e647fa89d33cce70a2269b23"))
+          
+          def validate_remote(run,job,a,checkout):
+              need(run["id"]==RUN and run["head_sha"]==HEAD and run["run_attempt"]==1 and run["event"]=="pull_request"
+                   and run["workflow_id"]==335580837 and run["head_branch"]==BRANCH and
+                   run["repository"]["id"]==run["head_repository"]["id"]==1335945585)
+              prs=run["pull_requests"];need(type(prs) is list and len(prs)==1)
+              p=prs[0];need(p["number"]==PR and p["head"]["sha"]==HEAD and p["head"]["ref"]==BRANCH and
+                            p["base"]["sha"]==BASE and p["base"]["ref"]=="main" and
+                            p["head"]["repo"]["id"]==p["base"]["repo"]["id"]==1335945585)
+              need(checkout["sha"]==CHECKOUT and checkout["tree"]["sha"]==TREE and
+                   [x["sha"] for x in checkout["parents"]]==[BASE,HEAD])
+              need(job["id"]==JOB and job["run_id"]==RUN and job["status"]=="completed" and job["conclusion"]=="success" and job["name"]=="linux-verification")
+              need(a["id"]==ARTIFACT and a["name"]=="Weave-Android-ARM64-debug-acceptance" and a["size_in_bytes"]==ARCHIVE_BYTES and a["digest"]=="sha256:"+ARCHIVE_SHA and a["expired"] is False)
+              w=a["workflow_run"]
+              need(w["id"]==RUN and w["repository_id"]==1335945585 and w["head_repository_id"]==1335945585 and w["head_sha"]==HEAD and w["head_branch"]==BRANCH)
+          
+          def check_apk_structure(a):
+              rows=a.infolist();need(len(rows)==len({m.filename for m in rows}) and len(rows)<15000)
+              need(sum(m.file_size for m in rows)<=768*1024*1024)
+              for m in rows:
+                  p=pathlib.PurePosixPath(m.filename)
+                  need(not p.is_absolute() and ".." not in p.parts and chr(92) not in m.filename and chr(0) not in m.filename and not stat.S_ISLNK((m.external_attr>>16)&0xffff))
+              need(a.testzip() is None)
+          
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*a,**k):return None
+          def opener():return urllib.request.build_opener(NoRedirect)
+          def json_read(client,path,token):
+              url="https://api.github.com/repos/"+REPO+path
+              req=urllib.request.Request(url,headers={"Authorization":"Bearer "+token,"Accept":"application/vnd.github+json","User-Agent":"Weave-private-QA"})
+              with client.open(req,timeout=15) as r:
+                  need(r.status==200);b=r.read(262145);need(len(b)<=262144)
+              return json.loads(b,object_pairs_hook=unique)
+          def allowed_download_uri(uri):
+              p=urllib.parse.urlsplit(uri)
+              return (p.scheme=="https" and p.hostname is not None and p.port in (None,443) and p.username is None and p.password is None and not p.fragment
+                  and (p.hostname.endswith(".blob.core.windows.net") or p.hostname.endswith(".actions.githubusercontent.com") or p.hostname in ("objects.githubusercontent.com","release-assets.githubusercontent.com")))
+          def download_archive(client,token,path):
+              url="https://api.github.com/repos/"+REPO+"/actions/artifacts/"+str(ARTIFACT)+"/zip"
+              req=urllib.request.Request(url,headers={"Authorization":"Bearer "+token,"Accept":"application/vnd.github+json","User-Agent":"Weave-private-QA"})
+              try:
+                  with client.open(req,timeout=20):raise ValueError("expected GitHub archive redirect")
+              except urllib.error.HTTPError as got:
+                  need(got.code==302);uri=got.headers.get("Location","")
+              need(allowed_download_uri(uri))
+              # The separate request carries no GitHub authorization; never print signed Location.
+              req=urllib.request.Request(uri,headers={"User-Agent":"Weave-private-QA"})
+              digest=hashlib.sha256();n=0
+              with client.open(req,timeout=75) as rsp,path.open("xb") as out:
+                  need(rsp.status==200)
+                  while block:=rsp.read(1024*1024):
+                      n+=len(block);need(n<=ARCHIVE_BYTES);digest.update(block);out.write(block)
+              need(n==ARCHIVE_BYTES and digest.hexdigest()==ARCHIVE_SHA)
+          
+          def validate_archive(path,root):
+              need(path.is_file() and not path.is_symlink() and path.stat().st_size==ARCHIVE_BYTES)
+              with path.open("rb") as f:need(hashlib.file_digest(f,"sha256").hexdigest()==ARCHIVE_SHA)
+              with zipfile.ZipFile(path) as z:
+                  need(len(z.infolist())==len(MEMBERS) and set(z.namelist())==set(MEMBERS))
+                  for n,(size,expected) in MEMBERS.items():
+                      m=z.getinfo(n);need(not m.is_dir() and not stat.S_ISLNK((m.external_attr>>16)&0xffff) and m.file_size==size)
+                      with z.open(n) as f:need(hashlib.file_digest(f,"sha256").hexdigest()==expected)
+                  need(z.testzip() is None)
+                  lines=z.read(RECEIPT).decode("utf-8").splitlines();need(len(lines)==6 and dict(x.split("=",1) for x in lines[:4])==
+                    {"commit":CHECKOUT,"tree":TREE,"workflow_run":str(RUN),"run_attempt":"1"})
+                  seen=set()
+                  for ln in lines[4:]:
+                      h,n=ln.split();need(n.startswith("app/build/outputs/") and n.removeprefix("app/build/outputs/") in (APP,TEST))
+                      target=n.removeprefix("app/build/outputs/");need(target not in seen);seen.add(target)
+                      need(MEMBERS[target][1]==h)
+                  need(seen=={APP,TEST})
+                  for n,outname in ((APP,"app.apk"),(TEST,"test.apk")):
+                      out=root/outname
+                      with z.open(n) as src,out.open("xb") as sink:
+                          while b:=src.read(1024*1024):sink.write(b)
+                      with out.open("rb") as f:need(hashlib.file_digest(f,"sha256").hexdigest()==MEMBERS[n][1])
+              with zipfile.ZipFile(root/"test.apk") as t:check_apk_structure(t)
+              with zipfile.ZipFile(root/"app.apk") as a:
+                  check_apk_structure(a)
+                  libs=[n for n in a.namelist() if n.startswith("lib/") and n.endswith(".so")]
+                  need(len(libs)==5 and {x.split("/")[1] for x in libs}=={"arm64-v8a"})
+                  for n in libs:
+                      m=a.getinfo(n);need(not m.is_dir() and not stat.S_ISLNK((m.external_attr>>16)&0xffff) and 0<m.file_size<=150_000_000)
+                      with a.open(n) as f:
+                          hdr=f.read(20);need(hdr[:4]==b"\x7fELF" and hdr[4:6]==b"\x02\x01" and int.from_bytes(hdr[18:20],"little")==183)
+                  with a.open("lib/arm64-v8a/libclash.so") as f:need(hashlib.file_digest(f,"sha256").hexdigest()==CORE)
+              return {"source_run":RUN,"attempt":1,"checkout":CHECKOUT,"tree":TREE,"head":HEAD,
+                      "artifact_id":ARTIFACT,"base":BASE,"pr":PR,"archive_sha":ARCHIVE_SHA,"abi":"arm64-v8a","core_sha":CORE,
+                      "app_sha":MEMBERS[APP][1],"test_sha":MEMBERS[TEST][1],"native_not_yet_run":True}
+          def main():
+              try:
+                  p=pathlib.Path(os.environ["GITHUB_EVENT_PATH"]);need(p.is_file() and not p.is_symlink() and 0<p.stat().st_size<=2*1024*1024)
+                  check_context(os.environ,json.loads(p.read_bytes(),object_pairs_hook=unique),int(time.time()))
+                  bind(parse_manifest(os.environ.pop("WEAVE_MANIFEST")))
+                  need(not known_old_pair())
+                  root=pathlib.Path(os.environ["RUNNER_TEMP"])/"weave-ftl-exact-arm36";need(root.parent.is_dir() and not root.parent.is_symlink())
+                  root.mkdir(mode=0o700)
+                  token=os.environ.pop("GH_ARTIFACT_TOKEN");need(bool(token))
+                  client=opener()
+                  validate_remote(json_read(client,"/actions/runs/"+str(RUN),token),json_read(client,"/actions/jobs/"+str(JOB),token),
+                                  json_read(client,"/actions/artifacts/"+str(ARTIFACT),token),json_read(client,"/git/commits/"+CHECKOUT,token))
+                  download_archive(client,token,root/"arm-early.zip")
+                  receipt=validate_archive(root/"arm-early.zip",root)
+                  (root/"intake.json").write_text(json.dumps(receipt,sort_keys=True))
+                  print(json.dumps(receipt,sort_keys=True))
+              except Exception:
+                  # Exceptions from HTTP may embed signed URL/credentials: never serialize them.
+                  print("ARM_ARTIFACT_INTAKE_HOLD",file=sys.stderr);return 1
+              return 0
+          if __name__=="__main__":sys.exit(main())
+          PY_INTAKE
+          command -v gcloud
+      - name: Short-lived exact federated identity
+        if: ${{ !inputs.claim_only }}
+        id: auth
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093
+        with:
+          workload_identity_provider: projects/796863346067/locations/global/workloadIdentityPools/weave-ftl-qa/providers/github-weave-qa
+          service_account: weave-ftl-runner@weave-arm-qa.iam.gserviceaccount.com
+          project_id: weave-arm-qa
+          token_format: access_token
+          access_token_lifetime: 1200s
+          access_token_scopes: https://www.googleapis.com/auth/cloud-platform
+          create_credentials_file: false
+          export_environment_variables: false
+          cleanup_credentials: true
+      - name: Effective managed-bucket permission and one stable ARM36 target
+        if: ${{ !inputs.claim_only }}
+        shell: bash
+        timeout-minutes: 12
+        env:
+          QA_TOKEN: ${{ steps.auth.outputs.access_token }}
+        run: |
+          set +x
+          set -euo pipefail
+          umask 077
+          qa="$RUNNER_TEMP/weave-ftl-exact-arm36"
+          test -d "$qa" && test ! -L "$qa"
+          test -f "$qa/app.apk" && test ! -L "$qa/app.apk"
+          test -f "$qa/test.apk" && test ! -L "$qa/test.apk"
+          trap 'rm -rf -- "$qa"' EXIT
+          tokenfile="$qa/token"
+          test ! -e "$tokenfile" && test ! -L "$tokenfile"
+          test -n "$QA_TOKEN"
+          printf '%s' "$QA_TOKEN" > "$tokenfile"
+          unset QA_TOKEN
+          export CLOUDSDK_CONFIG="$qa/gcloud-config"
+          export CLOUDSDK_CORE_DISABLE_PROMPTS=1
+          export CLOUDSDK_CORE_LOG_HTTP=false
+          mkdir -m 700 "$CLOUDSDK_CONFIG"
+          billing_disabled() {
+            test "$(timeout 30s gcloud --access-token-file="$tokenfile" billing projects describe weave-arm-qa --format='value(billingEnabled)' --quiet)" = False
+          }
+          billing_disabled
+          timeout 30s gcloud --access-token-file="$tokenfile" firebase test android models describe MediumPhone.arm --project=weave-arm-qa --format=json --quiet > "$qa/model.json"
+          timeout 30s gcloud --access-token-file="$tokenfile" firebase test android versions describe 36 --project=weave-arm-qa --format=json --quiet > "$qa/version.json"
+          python3 -I -B - "$qa/model.json" "$qa/version.json" <<'PY_CATALOG'
+          """Fixed stable ARM64 Android 16 virtual phone. No dynamic model or preview fallback."""
+          import json, pathlib, sys
+          def need(x):
+              if not x:raise ValueError("fixed ARM64 virtual catalog denied")
+          def unique(items):
+              d={}
+              for k,v in items:need(k not in d);d[k]=v
+              return d
+          def tags(xs):
+              need(xs is None or type(xs) is list)
+              for tag in (xs or []):
+                  need(type(tag) is str)
+                  norm=tag.lower().replace("_","-").replace(" ","-")
+                  need(not any(norm.startswith(x) for x in ("preview","deprecated","reduced-stability","unavailable")))
+          def validate(m,v):
+              need(m["id"]=="MediumPhone.arm" and m["form"]=="VIRTUAL" and m["formFactor"]=="PHONE")
+              need(type(m["supportedAbis"]) is list and m["supportedAbis"]==["arm64-v8a"])
+              need(type(m["supportedVersionIds"]) is list and "36" in m["supportedVersionIds"])
+              need(v["id"]=="36" and type(v["apiLevel"]) is int and v["apiLevel"]==36)
+              tags(m.get("tags"));tags(v.get("tags"))
+              if m.get("perVersionInfo") is not None:
+                  rows=m["perVersionInfo"];need(type(rows) is list)
+                  selected=[r for r in rows if r.get("versionId")=="36"];need(len(selected)<=1)
+                  if selected:
+                      tags(selected[0].get("tags"));need(selected[0].get("deviceCapacity")!="DEVICE_CAPACITY_NONE")
+              return {"model":"MediumPhone.arm","version":"36","form":"VIRTUAL","formFactor":"PHONE","abi":"arm64-v8a","stable":True}
+          def read(p):
+              p=pathlib.Path(p);need(p.is_file() and not p.is_symlink() and 0<p.stat().st_size<=131072)
+              return json.loads(p.read_bytes(),object_pairs_hook=unique)
+          if __name__=="__main__":
+              try:print(json.dumps(validate(read(sys.argv[1]),read(sys.argv[2])),sort_keys=True))
+              except Exception:print("ARM_CATALOG_HOLD",file=sys.stderr);sys.exit(1)
+          PY_CATALOG
+          python3 -I -B - "$tokenfile" <<'PY_PERMISSION'
+          """Read-only actual effective permission gate for the exact known Firebase-managed bucket."""
+          import json, pathlib, re, sys, time, urllib.request, urllib.error, urllib.parse
+          BUCKET="test-lab-x72xsmdvm16wz-mpy13r6d0yi8w"
+          PERMS=frozenset(("storage.objects.create","storage.objects.get","storage.objects.list"))
+          def need(ok):
+              if not ok:raise ValueError("effective permission HOLD")
+          def unique(items):
+              d={}
+              for k,v in items:need(k not in d);d[k]=v
+              return d
+          def classify(status,raw):
+              result={"http":status,"create":False,"get":False,"list":False,"valid":False}
+              if status!=200 or not 2<=len(raw)<=8192:return result
+              try:
+                  o=json.loads(raw,object_pairs_hook=unique);need(type(o) is dict and not set(o)-{"kind","permissions"})
+                  need("kind" not in o or o["kind"]=="storage#testIamPermissionsResponse")
+                  perms=o.get("permissions",[]);need(type(perms) is list and len(perms)==len(set(perms)) and all(p in PERMS for p in perms))
+                  result.update(valid=True,**{p:"storage.objects."+p in perms for p in ("create","get","list")})
+              except (ValueError,TypeError,UnicodeError):pass
+              return result
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*a,**k):return None
+          def read_effective(token):
+              url="https://storage.googleapis.com/storage/v1/b/"+BUCKET+"/iam/testPermissions?"+urllib.parse.urlencode([("permissions",p) for p in sorted(PERMS)])
+              req=urllib.request.Request(url,headers={"Authorization":"Bearer "+token,"Accept":"application/json"})
+              try:
+                  with urllib.request.build_opener(NoRedirect).open(req,timeout=12) as r:return classify(r.status,r.read(8193))
+              except urllib.error.HTTPError as e:return classify(e.code,b"")
+              except (OSError,TimeoutError):return classify(0,b"")
+          def main():
+              try:
+                  f=pathlib.Path(sys.argv[1]);need(f.is_file() and not f.is_symlink() and 0<f.stat().st_size<8192)
+                  token=f.read_text().strip();need(bool(token));start=time.monotonic();count=0
+                  while count<2:
+                      r=read_effective(token);count+=1
+                      print(json.dumps({"attempt":count,"elapsed_ms":round((time.monotonic()-start)*1000),"utc_epoch":int(time.time()),**r},sort_keys=True),flush=True)
+                      if r["valid"] and r["create"]:
+                          print("EFFECTIVE_STORAGE_CREATE_HINT_PASS; separate exact test authority still required")
+                          return 0
+                      if r["http"] not in (200,403,429,500,502,503,504,0):break
+                      if r["http"]==200 and not r["valid"]:break
+                      if count>=2:break
+                      time.sleep(10)
+              except Exception:
+                  pass
+              print("EFFECTIVE_STORAGE_CREATE_HOLD: no upload or test",file=sys.stderr);return 1
+          if __name__=="__main__":sys.exit(main())
+          PY_PERMISSION
+          billing_disabled
+          python3 -I -B - "$qa" <<'PY_HASH'
+          import hashlib,json,pathlib,sys
+          p=pathlib.Path(sys.argv[1]); r=json.loads((p/"intake.json").read_text())
+          for f,k in (("app.apk","app_sha"),("test.apk","test_sha")):
+              with (p/f).open("rb") as src:
+                  if hashlib.file_digest(src,"sha256").hexdigest()!=r[k]:raise SystemExit("artifact drift")
+          PY_HASH
+          python3 -I -B - "$qa" "$tokenfile" <<'PY_RESERVE'
+          """One deterministic ToolResults history reservation; no test API or retry."""
+          import hashlib,json,pathlib,re,sys,urllib.parse,urllib.request,uuid
+          PROJECT="weave-arm-qa"
+          HIST="https://toolresults.googleapis.com/toolresults/v1beta3/projects/"+PROJECT+"/histories"
+          def need(ok):
+              if not ok:raise ValueError("exact one-shot artifact reservation HOLD")
+          def unique(items):
+              d={}
+              for k,v in items:need(k not in d);d[k]=v
+              return d
+          def key(intake):
+              vals=[intake[k] for k in ("app_sha","test_sha")];need(all(type(x) is str and re.fullmatch("[0-9a-f]{64}",x) for x in vals))
+              # Content-based across equivalent artifact IDs: one exact APK pair and fixed target/selector profile.
+              return hashlib.sha256(("weave-arm36-fixed-targets-v1\n"+vals[0]+"\n"+vals[1]+"\n").encode()).hexdigest()
+          def names(intake):
+              k=key(intake)
+              return "weave-arm36-"+k,"weave-arm36/"+k,str(uuid.uuid5(uuid.NAMESPACE_URL,"weave-arm-qa/arm36/"+k))
+          def assert_empty(data):
+              need(type(data) is dict and not set(data)-{"histories","nextPageToken"} and data.get("histories",[])==[] and not data.get("nextPageToken"))
+          def assert_history(data,name):
+              need(type(data) is dict and data.get("name")==name and data.get("testPlatform") in ("android","unknownPlatform"))
+              h=data.get("historyId","");need(type(h) is str and re.fullmatch(r"[A-Za-z0-9.]{1,128}",h));return h
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*a,**k):return None
+          def api(token,url,body=None):
+              req=urllib.request.Request(url,data=None if body is None else json.dumps(body,separators=(",",":")).encode(),
+               headers={"Authorization":"Bearer "+token,"Accept":"application/json","Content-Type":"application/json"})
+              with urllib.request.build_opener(NoRedirect).open(req,timeout=15) as r:
+                  need(r.status in (200,201));b=r.read(262145);need(len(b)<=262144)
+              return json.loads(b,object_pairs_hook=unique)
+          def reserve(intake,request):
+              name,results,requestid=names(intake)
+              query=HIST+"?"+urllib.parse.urlencode({"filterByName":name,"pageSize":2})
+              assert_empty(request(query))
+              # The exact dedicated history is reserved before uploading any APK.
+              # No retry, even ambiguous creation. Future duplicate history is a HOLD.
+              created=request(HIST+"?"+urllib.parse.urlencode({"requestId":requestid}),
+                              {"name":name,"displayName":name,"testPlatform":"android"})
+              h=assert_history(created,name)
+              found=request(query);need(type(found) is dict and not found.get("nextPageToken") and type(found.get("histories")) is list and len(found["histories"])==1)
+              need(assert_history(found["histories"][0],name)==h)
+              return {"name":name,"history_id":h,"results_dir":results,"dedup_key":key(intake)}
+          def main():
+              try:
+                  d=pathlib.Path(sys.argv[1]);tf=pathlib.Path(sys.argv[2]);need(d.is_dir() and not d.is_symlink() and tf.is_file() and not tf.is_symlink() and 0<tf.stat().st_size<8192)
+                  token=tf.read_text().strip();need(bool(token));i=json.loads((d/"intake.json").read_text(),object_pairs_hook=unique)
+                  receipt=reserve(i,lambda url,body=None:api(token,url,body))
+                  with (d/"reservation.json").open("x") as f:json.dump(receipt,f,sort_keys=True)
+                  print(json.dumps({"reserved_one_exact_artifact":True,"history_id":receipt["history_id"],"dedup_key":receipt["dedup_key"]},sort_keys=True))
+              except Exception:
+                  print("ARTIFACT_HISTORY_HOLD; never repeat ambiguous or already reserved submission",file=sys.stderr);return 1
+              return 0
+          if __name__=="__main__":sys.exit(main())
+          PY_RESERVE
+          history_name="$(python3 -I -B -c 'import json,sys; print(json.load(open(sys.argv[1]))["name"])' "$qa/reservation.json")"
+          results_dir="$(python3 -I -B -c 'import json,sys; print(json.load(open(sys.argv[1]))["results_dir"])' "$qa/reservation.json")"
+          [[ "$history_name" =~ ^weave-arm36-[0-9a-f]{64}$ && "$results_dir" =~ ^weave-arm36/[0-9a-f]{64}$ ]]
+          billing_disabled
+          echo "One fixed ARM64 virtual API36 instrumentation matrix submission; no retry"
+          qa_run="cloud-arm36-${GITHUB_RUN_ID}"
+          # Intake receipt was already emitted before credentials; never expose environment or token.
+          timeout 90s gcloud --access-token-file="$tokenfile" firebase test android run --project=weave-arm-qa --type=instrumentation --app="$qa/app.apk" --test="$qa/test.apk" --device=model=MediumPhone.arm,version=36,locale=en,orientation=portrait --test-targets='class io.weave.client.core.engine.MihomoStartupConfigurationTest#nodesTheCoreRefusesDoNotPreventTheConnection,class io.weave.client.ui.SettingsScreenUiTest#searchNarrowsEveryGroupAndSwatchesApplyAPalette' --environment-variables="weaveIsolatedEmulator=1,weaveHostedSlowTiming=1,weaveQaRun=$qa_run" --directories-to-pull="/sdcard/Android/data/io.weave.client.next/files/qa/settings/$qa_run" --results-history-name="$history_name" --results-dir="$results_dir" --timeout=8m --no-auto-google-login --num-flaky-test-attempts=0 --no-use-orchestrator --async --quiet 2>&1 | tee "$qa/submission.log"
+          python3 -I -B - "$qa" "$tokenfile" <<'PY_RESULT'
+          """Exact reserved matrix, stable ARM device, raw two-case XML and result path bind."""
+          import hashlib,json,pathlib,re,sys,time,urllib.request,urllib.parse,xml.etree.ElementTree as ET,subprocess
+          BUCKET="test-lab-x72xsmdvm16wz-mpy13r6d0yi8w"
+          PROJECT="weave-arm-qa"
+          EXPECTED={("io.weave.client.core.engine.MihomoStartupConfigurationTest","nodesTheCoreRefusesDoNotPreventTheConnection"),
+                    ("io.weave.client.ui.SettingsScreenUiTest","searchNarrowsEveryGroupAndSwatchesApplyAPalette")}
+          def need(ok):
+              if not ok:raise ValueError("cloud result HOLD")
+          def unique(items):
+              out={}
+              for k,v in items:need(k not in out);out[k]=v
+              return out
+          def exact_matrix(r,mid,reservation):
+              need(r.get("testMatrixId")==mid and r.get("projectId")==PROJECT and r.get("state")=="FINISHED" and r.get("outcomeSummary")=="SUCCESS")
+              executions=r["testExecutions"];need(type(executions) is list and len(executions)==1);e=executions[0]
+              need(e["state"]=="FINISHED" and e["environment"]["androidDevice"]=={"androidModelId":"MediumPhone.arm","androidVersionId":"36","locale":"en","orientation":"portrait"})
+              t=e["toolResultsStep"]
+              need(t["projectId"]==PROJECT and t["historyId"]==reservation["history_id"] and all(type(t[k]) is str and re.fullmatch(r"[A-Za-z0-9.]{1,128}",t[k]) for k in ("historyId","executionId","stepId")))
+              storage=r["resultStorage"]
+              prefix="gs://"+BUCKET+"/"+reservation["results_dir"]
+              need(storage["googleCloudStorage"]["gcsPath"].rstrip("/")==prefix)
+              spec=r["testSpecification"]["androidInstrumentationTest"]
+              for key,filename in (("appApk","app.apk"),("testApk","test.apk")):
+                  need(spec[key]["gcsPath"]==prefix+"/"+filename)
+              execution=storage["toolResultsExecution"]
+              need(execution["projectId"]==PROJECT and execution["historyId"]==t["historyId"] and execution["executionId"]==t["executionId"])
+              return t,prefix
+          def get_xml_uri(summary,prefix):
+              need(summary["outcome"]["summary"]=="success" and summary["state"]=="complete")
+              suites=summary["testExecutionStep"]["testSuiteOverviews"];need(type(suites) is list and len(suites)==1);s=suites[0]
+              need(type(s["totalCount"]) is int and s["totalCount"]==2)
+              need(all(type(s.get(k,0)) is int and s.get(k,0)==0 for k in ("failureCount","errorCount","skippedCount")))
+              uri=s["xmlSource"]["fileUri"];need(type(uri) is str and uri.startswith(prefix+"/") and len(uri)<=1024)
+              tail=uri[len(prefix)+1:];parts=tail.split("/")
+              need(len(parts)==2 and parts[0]=="MediumPhone.arm-36-en-portrait" and all(x not in ("",".","..") and re.fullmatch(r"[A-Za-z0-9_.:-]{1,256}",x) for x in parts)
+                   and re.fullmatch(r"test_result_[0-9]+\.xml",parts[-1]))
+              return uri
+          def validate_xml(raw):
+              need(0<len(raw)<4_000_000 and b"<!DOCTYPE" not in raw.upper() and b"<!ENTITY" not in raw.upper())
+              root=ET.fromstring(raw);need(root.tag in ("testsuite","testsuites"))
+              suites=[root] if root.tag=="testsuite" else list(root.findall("testsuite"))
+              need(len(suites)==1 and len(list(root.iter("testsuite")))==1)
+              # Actual observed wrapper may have zero aggregate attributes. Exact suite
+              # counts come independently from ToolResults totalCount and two testcase
+              # rows; any present contradictory XML counters deny, absence is not zero proof.
+              for node in {root,suites[0]}:
+                  for name,value in (("tests","2"),("failures","0"),("errors","0"),("skipped","0")):
+                      need(node.get(name) is None or node.get(name)==value)
+              cases=list(root.iter("testcase"));need(cases==list(suites[0].iter("testcase")))
+              need(len(cases)==2 and {(x.get("classname"),x.get("name")) for x in cases}==EXPECTED and all(not any(y.tag in ("failure","error","skipped") for y in x.iter()) for x in cases))
+              return hashlib.sha256(raw).hexdigest()
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*a,**k):return None
+          def main():
+              try:
+                  d=pathlib.Path(sys.argv[1]);tf=pathlib.Path(sys.argv[2]);token=tf.read_text().strip();need(bool(token))
+                  def get(url):
+                      req=urllib.request.Request(url,headers={"Authorization":"Bearer "+token,"Accept":"application/json"})
+                      with urllib.request.build_opener(NoRedirect).open(req,timeout=15) as res:
+                          need(res.status==200);data=res.read(1048577);need(len(data)<=1048576);return json.loads(data,object_pairs_hook=unique)
+                  receipt=json.loads((d/"reservation.json").read_text(),object_pairs_hook=unique)
+                  matches=re.findall(r"Test \[(matrix-[a-z0-9]+)\] has been created",(d/"submission.log").read_text())
+                  need(len(matches)==1);mid=matches[0];print("MATRIX_CREATED "+mid,flush=True)
+                  endpoint="https://testing.googleapis.com/v1/projects/"+PROJECT+"/testMatrices/"+mid
+                  deadline=time.monotonic()+540
+                  while time.monotonic()<deadline:
+                      r=get(endpoint);need(r["testMatrixId"]==mid);state=r["state"];print("Matrix "+mid+" "+state,flush=True)
+                      if state=="FINISHED":break
+                      need(state in ("PENDING","VALIDATING","RUNNING"));time.sleep(15)
+                  else:raise ValueError("matrix wait limit, no duplicate submission")
+                  t,prefix=exact_matrix(r,mid,receipt)
+                  u="https://toolresults.googleapis.com/toolresults/v1beta3/projects/"+PROJECT+"/histories/"+t["historyId"]+"/executions/"+t["executionId"]+"/steps/"+t["stepId"]
+                  summary=get(u);uri=get_xml_uri(summary,prefix)
+                  raw=subprocess.run(["gcloud","--access-token-file="+str(tf),"storage","cat",uri],capture_output=True,check=True,timeout=30).stdout
+                  xml_sha=validate_xml(raw)
+                  intake=json.loads((d/"intake.json").read_text(),object_pairs_hook=unique)
+                  print(json.dumps({"matrix":mid,"history_id":receipt["history_id"],"outcome":"SUCCESS","cases":2,"failures":0,"errors":0,"skips":0,"device":"MediumPhone.arm:36","artifact":intake["artifact_id"],"sha256":intake["app_sha"],"test_sha256":intake["test_sha"],"xml_sha256":xml_sha},sort_keys=True))
+              except Exception:
+                  print("CLOUD_RESULT_HOLD; do not re-submit an existing matrix",file=sys.stderr);return 1
+              return 0
+          if __name__=="__main__":sys.exit(main())
+          PY_RESULT
+          billing_disabled

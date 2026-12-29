@@ -1,6 +1,0 @@
-<resources>
-    <string name="subscription_checkpoint_details">सहेजने का समय: %1$s · नोड: %2$d</string>
-    <string name="subscription_checkpoint_latest">सबसे नया सहेजा गया संस्करण</string>
-    <string name="subscription_checkpoint_earlier">पहले सहेजा गया संस्करण</string>
-    <string name="subscription_checkpoint_replaces_oldest">इसे सहेजने पर सबसे पुराना सहेजा गया संस्करण हट जाएगा।</string>
-</resources>
