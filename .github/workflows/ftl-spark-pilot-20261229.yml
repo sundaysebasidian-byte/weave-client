@@ -1,4 +1,4 @@
-name: Single Spark ARM64 cloud-only pilot
+name: Weave GitHub OIDC claim-only diagnostic
 on:
   push:
     branches: [weave-ftl-spark-qa-20261229]
@@ -7,7 +7,7 @@ concurrency:
   group: weave-ftl-spark-qa-20261229
   cancel-in-progress: false
 jobs:
-  pilot:
+  claim_only:
     if: >-
       github.repository == 'sundaysebasidian-byte/weave-client' &&
       github.repository_id == '1335945585' &&
@@ -15,56 +15,237 @@ jobs:
       github.ref == 'refs/heads/weave-ftl-spark-qa-20261229' &&
       github.workflow_ref == 'sundaysebasidian-byte/weave-client/.github/workflows/ftl-spark-pilot-20261229.yml@refs/heads/weave-ftl-spark-qa-20261229' &&
       github.event_name == 'push' &&
-      github.event.before == '5c5aa7d6568f9e930c4a0e15b28cc0164f9e696f' &&
+      github.event.before == '0765734f8c86f961ad1baa2eb1d8a6fe7dffe35b' &&
       github.event.created == false &&
       github.event.deleted == false &&
       github.event.forced == false &&
       github.run_attempt == '1'
     runs-on: ubuntu-24.04
-    timeout-minutes: 17
+    timeout-minutes: 3
     permissions:
       id-token: write
     steps:
-      - name: Prestage immutable public release only
+      - name: One isolated GitHub claim comparison, no cloud exchange
         shell: bash
-        timeout-minutes: 3
+        timeout-minutes: 2
         run: |
+          set +x
           set -euo pipefail
-          command -v gcloud
-          gcloud --version
-          curl --fail --silent --show-error --location --max-time 90 \
-            'https://github.com/sundaysebasidian-byte/weave-client/releases/download/weave-next-v0.8.35/Weave-Next-0.8.35-build203-arm64-v8a.apk' \
-            -o "$RUNNER_TEMP/weave-spark-pilot.apk"
-          echo "bae209518c884f2ba9b77755adc208d00b290f8dbd63a746024b1c93f30e6749  $RUNNER_TEMP/weave-spark-pilot.apk" | sha256sum -c
-      - name: Short-lived exact federated identity
-        id: auth
-        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093
-        with:
-          workload_identity_provider: projects/796863346067/locations/global/workloadIdentityPools/weave-ftl-qa/providers/github-weave-qa
-          service_account: weave-ftl-runner@weave-arm-qa.iam.gserviceaccount.com
-          project_id: weave-arm-qa
-          token_format: access_token
-          access_token_lifetime: 1200s
-          access_token_scopes: https://www.googleapis.com/auth/cloud-platform
-          create_credentials_file: false
-          export_environment_variables: false
-          cleanup_credentials: true
-      - name: Billing guard and one physical device test
-        shell: bash
-        timeout-minutes: 13
-        env:
-          QA_TOKEN: ${{ steps.auth.outputs.access_token }}
-        run: |
-          set -euo pipefail
-          umask 077
-          tokenfile=$(mktemp "$RUNNER_TEMP/weave-qa-token.XXXXXX")
-          trap 'rm -f -- "$tokenfile" "$RUNNER_TEMP/weave-spark-pilot.apk"' EXIT
-          test -n "$QA_TOKEN"
-          printf '%s' "$QA_TOKEN" > "$tokenfile"
-          unset QA_TOKEN
-          test "$(gcloud --access-token-file="$tokenfile" billing projects describe weave-arm-qa --format='value(billingEnabled)' --quiet)" = False
-          echo "Dedicated Spark project billing disabled"
-          gcloud --access-token-file="$tokenfile" firebase test android run \
-            --project=weave-arm-qa --type=robo --app="$RUNNER_TEMP/weave-spark-pilot.apk" \
-            --device=model=blazer,version=36,locale=en,orientation=portrait \
-            --timeout=3m --no-auto-google-login --num-flaky-test-attempts=0 --quiet
+          python3 -I -B - <<'PY_CLAIM_ONLY'
+          """One GitHub claim-only observation; never performs cloud token exchange."""
+          import base64
+          import json
+          import os
+          import pathlib
+          import re
+          import ssl
+          import sys
+          import time
+          import urllib.parse
+          import urllib.request
+          
+          REPO = "sundaysebasidian-byte/weave-client"
+          OWNER_ID = "292981763"
+          REPO_ID = "1335945585"
+          REF = "refs/heads/weave-ftl-spark-qa-20261229"
+          WORKFLOW_REF = REPO + "/.github/workflows/ftl-spark-pilot-20261229.yml@" + REF
+          OLD_SHA = "0765734f8c86f961ad1baa2eb1d8a6fe7dffe35b"
+          OLD_CUTOFF = 1798531482  # 2026-12-29T08:04:42Z; prior receipt only
+          LEGACY_SUB = "repo:" + REPO + ":ref:" + REF
+          IMMUTABLE_SUB = ("repo:sundaysebasidian-byte@" + OWNER_ID + "/weave-client@" +
+                           REPO_ID + ":ref:" + REF)
+          INERT_AUD = "urn:weave:oidc-claim-only:20261229"
+          OLD_AUD = ("https://iam.googleapis.com/projects/796863346067/locations/global/"
+                     "workloadIdentityPools/weave-ftl-qa/providers/github-weave-qa")
+          ISS = "https://token.actions.githubusercontent.com"
+          MAX_REPLY = 65536
+          
+          class Closed(ValueError):
+              """No raw claim, token, URL or exception message is ever printed."""
+          
+          def need(condition):
+              if not condition:
+                  raise Closed("closed")
+          
+          def no_dupes(pairs):
+              obj = {}
+              for key, value in pairs:
+                  need(key not in obj)
+                  obj[key] = value
+              return obj
+          
+          def no_constants(_):
+              raise Closed("closed")
+          
+          def strict_json(raw):
+              return json.loads(raw.decode("utf-8", errors="strict"),
+                                object_pairs_hook=no_dupes, parse_constant=no_constants)
+          
+          def exact_context(env, event):
+              expected = {
+                  "GITHUB_ACTIONS": "true", "GITHUB_REPOSITORY": REPO,
+                  "GITHUB_REPOSITORY_ID": REPO_ID, "GITHUB_REPOSITORY_OWNER_ID": OWNER_ID,
+                  "GITHUB_REF": REF, "GITHUB_REF_TYPE": "branch",
+                  "GITHUB_WORKFLOW_REF": WORKFLOW_REF, "GITHUB_EVENT_NAME": "push",
+                  "GITHUB_RUN_ATTEMPT": "1", "GITHUB_JOB": "claim_only",
+                  "RUNNER_ENVIRONMENT": "github-hosted", "RUNNER_OS": "Linux",
+                  "RUNNER_ARCH": "X64",
+              }
+              need(all(env.get(k) == v for k, v in expected.items()))
+              # Never request an OIDC credential under a debug-logging runner.
+              need(not any(env.get(k, "").lower() in ("1", "true") for k in
+                           ("RUNNER_DEBUG", "ACTIONS_STEP_DEBUG", "ACTIONS_RUNNER_DEBUG")))
+              sha = env.get("GITHUB_SHA", "")
+              workflow_sha = env.get("GITHUB_WORKFLOW_SHA", "")
+              need(bool(re.fullmatch(r"[0-9a-f]{40}", sha)) and
+                   sha != OLD_SHA and sha == workflow_sha)
+              need(type(event) is dict and event.get("ref") == REF and
+                   event.get("before") == OLD_SHA and event.get("after") == sha and
+                   event.get("created") is False and event.get("deleted") is False and
+                   event.get("forced") is False)
+              return {"sha": sha, "workflow_sha": workflow_sha}
+          
+          def read_event(env):
+              file = pathlib.Path(env["GITHUB_EVENT_PATH"])
+              need(file.is_file() and not file.is_symlink() and 0 < file.stat().st_size <= 2*1024*1024)
+              return strict_json(file.read_bytes())
+          
+          def endpoint(original):
+              need(type(original) is str and 0 < len(original) <= 8192 and
+                   all(32 < ord(c) < 127 for c in original))
+              u = urllib.parse.urlsplit(original)
+              host = u.hostname
+              need(u.scheme == "https" and host is not None and
+                   bool(re.fullmatch(r"[a-z0-9.-]+", host)) and
+                   host.endswith(".actions.githubusercontent.com") and
+                   all(part and not part.startswith("-") and not part.endswith("-") for part in host.split(".")) and
+                   u.username is None and u.password is None and
+                   u.port in (None, 443) and not u.fragment and
+                   u.path.startswith("/") and not u.path.startswith("//") and not original.endswith("?") and not original.endswith("&"))
+              # The original provider endpoint is supplied by GitHub. Do not override an
+              # existing audience, follow redirects or send this request to any other host.
+              entries = urllib.parse.parse_qsl(u.query, keep_blank_values=True, max_num_fields=64)
+              need(not any(k.lower() == "audience" for k, _ in entries))
+              return original + ("&" if u.query else "?") + "audience=" + urllib.parse.quote(INERT_AUD, safe="")
+          
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, req, fp, code, msg, headers, newurl):
+                  return None
+          
+          def official_opener():
+              # Exact GitHub TLS endpoint, no HTTP proxy or redirects; no GCP client.
+              return urllib.request.build_opener(
+                  urllib.request.ProxyHandler({}),
+                  urllib.request.HTTPSHandler(context=ssl.create_default_context()),
+                  NoRedirect())
+          
+          def decode_segment(segment):
+              need(bool(re.fullmatch(r"[A-Za-z0-9_-]+", segment)) and len(segment) % 4 != 1)
+              b = base64.b64decode(segment + "=" * (-len(segment) % 4), altchars=b"-_", validate=True)
+              need(base64.urlsafe_b64encode(b).decode("ascii").rstrip("=") == segment)
+              return b
+          
+          def parse_response(raw):
+              need(type(raw) is bytes and 0 < len(raw) <= MAX_REPLY)
+              reply = strict_json(raw)
+              need(type(reply) is dict and type(reply.get("value")) is str)
+              compact = reply["value"]
+              need(0 < len(compact) <= 32768)
+              parts = compact.split(".")
+              need(len(parts) == 3 and all(bool(re.fullmatch(r"[A-Za-z0-9_-]+", p)) for p in parts))
+              # Parse payload only, not a signature or authentication verdict. No raw JWT
+              # escapes local memory. The HTTPS response is the GitHub issuer's observation.
+              claims = strict_json(decode_segment(parts[1]))
+              need(type(claims) is dict)
+              return claims
+          
+          def request_claims(original, request_token, opener):
+              url = endpoint(original)
+              need(type(request_token) is str and 0 < len(request_token) <= 32768 and
+                   all(32 < ord(c) < 127 for c in request_token))
+              req = urllib.request.Request(url, headers={
+                  "Authorization": "Bearer " + request_token,
+                  "Accept": "application/json",
+              }, method="GET")
+              with opener.open(req, timeout=20) as response:
+                  need(response.status == 200)
+                  c = response.headers.get("Content-Type", "")
+                  need(c.split(";", 1)[0].strip().lower() == "application/json")
+                  return parse_response(response.read(MAX_REPLY + 1))
+          
+          def kind(claims, key):
+              if key not in claims:
+                  return {"present": False, "type": "missing"}
+              name = {str:"string", int:"integer", bool:"boolean", float:"number",
+                      list:"array", dict:"object", type(None):"null"}.get(type(claims[key]), "other")
+              return {"present": True, "type": name}
+          
+          def eq_string(claims, key, value):
+              return type(claims.get(key)) is str and claims[key] == value
+          
+          def eq_int(claims, key, value):
+              return type(claims.get(key)) is int and claims[key] == value
+          
+          def project(claims, context, now):
+              strings = {
+                  "repository_owner_id": OWNER_ID, "repository_id": REPO_ID,
+                  "ref": REF, "workflow_ref": WORKFLOW_REF, "event_name": "push",
+                  "run_attempt": "1", "runner_environment": "github-hosted", "ref_type": "branch",
+                  "repository": REPO, "repository_owner": "sundaysebasidian-byte",
+                  "repository_visibility": "public", "iss": ISS, "aud": INERT_AUD,
+              }
+              result = {}
+              for key, expected in strings.items():
+                  result[key] = {**kind(claims, key), "equals_expected_string": eq_string(claims, key, expected)}
+              for key, number in (("repository_owner_id", int(OWNER_ID)), ("repository_id", int(REPO_ID)), ("run_attempt", 1)):
+                  result[key]["equals_expected_integer"] = eq_int(claims, key, number)
+              aud = claims.get("aud")
+              result["aud"]["equals_expected_singleton_array"] = type(aud) is list and len(aud) == 1 and type(aud[0]) is str and aud[0] == INERT_AUD
+              result["aud"]["equals_original_google_audience"] = eq_string(claims, "aud", OLD_AUD)
+              for key in ("sha", "workflow_sha"):
+                  result[key] = {**kind(claims, key), "equals_current_runner_sha": eq_string(claims, key, context[key]),
+                                 "equals_old_failed_pilot_sha": eq_string(claims, key, OLD_SHA)}
+              result["sub"] = {**kind(claims, "sub"), "equals_legacy_exact_branch": eq_string(claims, "sub", LEGACY_SUB),
+                               "equals_immutable_exact_branch": eq_string(claims, "sub", IMMUTABLE_SUB)}
+              iat = claims.get("iat")
+              result["iat"] = {**kind(claims, "iat"),
+                               "integer_before_old_cutoff": type(iat) is int and iat < OLD_CUTOFF,
+                               "integer_recent_to_current_runner": type(iat) is int and now-300 <= iat <= now+60}
+              # This conjunction intentionally excludes changed hash/time and the inert
+              # audience. It is not an IAM check, and never authorizes any cloud call.
+              keys = ("repository_owner_id", "repository_id", "ref", "workflow_ref",
+                      "event_name", "run_attempt", "runner_environment", "ref_type")
+              common = all(result[k]["equals_expected_string"] for k in keys)
+              return {"claims": result,
+                      "old_non_temporal_conjuncts_except_subject_and_hashes_exact": common,
+                      "legacy_non_temporal_conjuncts_except_hashes_exact": common and result["sub"]["equals_legacy_exact_branch"],
+                      "immutable_non_temporal_conjuncts_except_hashes_exact": common and result["sub"]["equals_immutable_exact_branch"],
+                      "current_hashes_exact": all(result[k]["equals_current_runner_sha"] for k in ("sha", "workflow_sha")),
+                      "inert_audience_exact": result["aud"]["equals_expected_string"],
+                      "github_issuer_exact": result["iss"]["equals_expected_string"]}
+          
+          def run(env, reader=read_event, factory=official_opener, clock=time.time):
+              stage = "context"
+              try:
+                  context = exact_context(env, reader(env))
+                  stage = "request"
+                  # One read of the GitHub-supplied request credential, never in shell
+                  # arguments, step outputs, files or exception messages.
+                  request_token = env.pop("ACTIONS_ID_TOKEN_REQUEST_TOKEN", None)
+                  original = env.pop("ACTIONS_ID_TOKEN_REQUEST_URL", None)
+                  claims = request_claims(original, request_token, factory())
+                  stage = "projection"
+                  p = project(claims, context, int(clock()))
+                  complete = p["github_issuer_exact"] and p["inert_audience_exact"] and p["current_hashes_exact"]
+                  # This is the *only* successful output. Values are fixed type labels and
+                  # booleans, never actual claim values or potentially sensitive identifiers.
+                  print(json.dumps({"claim_only_completed": complete,"cloud_exchange_attempted":False,**p},sort_keys=True,separators=(",",":")))
+                  return 0 if complete else 1
+              except BaseException:
+                  # No exception details, URLs, JWT, request credential or raw response.
+                  print(json.dumps({"claim_only_completed":False,"cloud_exchange_attempted":False,"failed_stage":stage},sort_keys=True,separators=(",",":")))
+                  return 1
+          
+          if __name__ == "__main__":
+              sys.exit(run(os.environ))
+          PY_CLAIM_ONLY
