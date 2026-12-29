@@ -9,29 +9,56 @@ import java.util.UUID
 
 /** The only access is through CMFA's public DocumentsProvider and the user's SAF URI grant. */
 internal class CmfaDocumentsSource(private val resolver: ContentResolver, private val reader: LocalSubscriptionReader = LocalSubscriptionReader()) {
-    fun catalogue(tree: Uri): List<ClientSourceRecord> {
+    fun catalogue(tree: Uri, checkActive: () -> Unit = {}): List<ClientSourceRecord> {
+        checkActive()
         require(tree.scheme == "content" && DocumentsContract.isTreeUri(tree) && ClientSourceCapabilities.isCmfaAuthority(tree.authority)) {
             "请选择 CMFA 的配置目录"
         }
         val rootId = DocumentsContract.getTreeDocumentId(tree)
-        val root = document(tree, rootId)
+        val root = document(tree, rootId, checkActive)
         require(root.mime == DocumentsContract.Document.MIME_TYPE_DIR) { "请选择 CMFA 的配置目录" }
-        return CmfaProfileCatalogue.records(rootId, root, { children(tree, it) }, { read(tree, it) })
+        return CmfaProfileCatalogue.recordsOwned(rootId, root, { children(tree, it, checkActive) }, checkActive,
+            { id, checkReadActive -> read(tree, id, checkReadActive) })
     }
-    private fun read(tree: Uri, id: String): String = resolver.openInputStream(DocumentsContract.buildDocumentUriUsingTree(tree, id))
-        ?.use(reader::read) ?: throw SubscriptionImportException("无法读取所选订阅文件")
-    private fun document(tree: Uri, id: String): CmfaDocument = query(DocumentsContract.buildDocumentUriUsingTree(tree, id)).single()
-    private fun children(tree: Uri, id: String): List<CmfaDocument> = query(DocumentsContract.buildChildDocumentsUriUsingTree(tree, id))
-    private fun query(uri: Uri): List<CmfaDocument> {
-        return resolver.query(uri, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID,
-            DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_MIME_TYPE), null, null, null)?.use { cursor ->
-            val result = mutableListOf<CmfaDocument>()
-            while (cursor.moveToNext()) {
-                require(result.size < 256) { "订阅文件格式无效" }
-                result += CmfaDocument(cursor.getString(0), cursor.getString(1), cursor.getString(2))
-            }
-            result
-        } ?: throw SubscriptionImportException("无法读取所选订阅文件")
+    private fun read(tree: Uri, id: String, checkActive: () -> Unit): String {
+        checkActive()
+        return try {
+            val value = resolver.openInputStream(DocumentsContract.buildDocumentUriUsingTree(tree, id))
+                ?.use { checkActive(); reader.read(it, checkActive) }
+                ?: throw SubscriptionImportException("无法读取所选订阅文件")
+            checkActive()
+            value
+        } catch (error: Exception) {
+            checkActive()
+            throw error
+        }
+    }
+    private fun document(tree: Uri, id: String, checkActive: () -> Unit): CmfaDocument =
+        query(DocumentsContract.buildDocumentUriUsingTree(tree, id), checkActive).single()
+    private fun children(tree: Uri, id: String, checkActive: () -> Unit): List<CmfaDocument> =
+        query(DocumentsContract.buildChildDocumentsUriUsingTree(tree, id), checkActive)
+    private fun query(uri: Uri, checkActive: () -> Unit): List<CmfaDocument> {
+        checkActive()
+        return try {
+            val rows = resolver.query(uri, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_MIME_TYPE), null, null, null)?.use { cursor ->
+                val result = mutableListOf<CmfaDocument>()
+                while (true) {
+                    checkActive()
+                    val next = cursor.moveToNext()
+                    checkActive()
+                    if (!next) break
+                    require(result.size < 256) { "订阅文件格式无效" }
+                    result += CmfaDocument(cursor.getString(0), cursor.getString(1), cursor.getString(2))
+                }
+                result
+            } ?: throw SubscriptionImportException("无法读取所选订阅文件")
+            checkActive()
+            rows
+        } catch (error: Exception) {
+            checkActive()
+            throw error
+        }
     }
 }
 

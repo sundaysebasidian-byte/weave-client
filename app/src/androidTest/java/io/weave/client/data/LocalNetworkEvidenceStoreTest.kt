@@ -5,6 +5,10 @@ import android.content.ContextWrapper
 import android.content.pm.ApplicationInfo
 import androidx.test.platform.app.InstrumentationRegistry
 import io.weave.client.domain.Ipv6Mode
+import io.weave.client.routing.NodeRef
+import io.weave.client.security.SecretBox
+import org.json.JSONArray
+import org.json.JSONObject
 import java.nio.file.Files
 import org.junit.Assert.*
 import org.junit.Test
@@ -42,6 +46,44 @@ class LocalNetworkEvidenceStoreTest {
         store.create(null, 60_000, 2048, label = "Previous boot")
         bootId++
         assertTrue(open().activeLabels().isEmpty())
+    }
+
+    @Test fun malformedStoredGrantRestrictionsCannotBecomeAutomatic() = withLocalSettings { context ->
+        // Test-only plaintext box, isolated cache and preferences. No real grant or network.
+        val box = object : SecretBox {
+            override fun encrypt(plaintext: ByteArray, associatedData: ByteArray) = plaintext.decodeToString()
+            override fun decrypt(envelope: String, associatedData: ByteArray) = envelope.encodeToByteArray()
+        }
+        val store = LanShareGrantStore(context, secrets = box, now = { 1_000 }, boot = { 7 })
+        val prefs = context.crossProcessPreferences(LanShareGrantStore.PREFERENCES)
+        val epoch = ProfileStorage.restoreEpoch(context)
+        fun row() = JSONObject().put("u", "weavepeer-" + "a".repeat(32) + "-61000-1024").put("p", "A".repeat(24))
+        fun load(value: JSONObject): LanShareGrant {
+            assertTrue(prefs.edit().putInt("boot", 7).putString("profile", epoch)
+                .putString("active", JSONArray().put(value).toString()).commit())
+            return store.active().single()
+        }
+        val group = "a23d5214-1324-4ddc-ab12-171da23567f1"
+        for (bad in listOf(17, true, "fixed", JSONArray().put("node"))) {
+            assertThrows(IllegalArgumentException::class.java) { load(row().put("n", bad)) }
+        }
+        for (bad in listOf(17, true, JSONObject().put("id", group), JSONArray().put(group))) {
+            assertThrows(IllegalArgumentException::class.java) { load(row().put("g", bad)) }
+        }
+        for (bad in listOf(JSONObject().put("s", 17).put("i", "node"), JSONObject().put("s", "provider"))) {
+            assertThrows(IllegalArgumentException::class.java) { load(row().put("n", bad)) }
+        }
+        for (bad in listOf(17, true, JSONObject.NULL, JSONArray().put("192.0.2.1"))) {
+            assertThrows(IllegalArgumentException::class.java) { load(row().put("hotspot", bad)) }
+        }
+        val implicit = load(row())
+        val explicit = load(row().put("n", JSONObject.NULL).put("g", JSONObject.NULL))
+        assertEquals(implicit, explicit)
+        assertNull(implicit.node); assertNull(implicit.groupId); assertNull(implicit.hotspotAddress)
+        val fixed = load(row().put("n", JSONObject().put("s", "provider").put("i", "node")))
+        assertEquals(NodeRef("provider", "node"), fixed.node)
+        assertEquals(group, load(row().put("g", group)).groupId)
+        assertEquals("192.0.2.1", load(row().put("hotspot", "192.0.2.1")).hotspotAddress)
     }
 
     @Test fun malformedIpModeRecoversWithoutTurningOnAppBypass() = withLocalSettings { context ->

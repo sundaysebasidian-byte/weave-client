@@ -9,11 +9,18 @@ import java.time.ZoneId
 data class RuleClock(val wall: Long, val elapsed: Long, val boot: Int) {
     init { require(wall > 0 && elapsed >= 0 && boot >= -1) }
 
-    fun deadline(minutes: Int, zone: ZoneId = ZoneId.systemDefault()): Long = when (minutes) {
-        0 -> 0
-        15, 60 -> wall + minutes * 60_000L
-        END_OF_DAY -> Instant.ofEpochMilli(wall).atZone(zone).toLocalDate().plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
-        else -> throw IllegalArgumentException()
+    /** A timed rule must have an actual boot identity, not two equal unknown sentinels. */
+    fun canCreateDeadline(minutes: Int): Boolean =
+        minutes == 0 || boot >= 0 && (minutes == 15 || minutes == 60 || minutes == END_OF_DAY)
+
+    fun deadline(minutes: Int, zone: ZoneId = ZoneId.systemDefault()): Long {
+        require(canCreateDeadline(minutes))
+        return when (minutes) {
+            0 -> 0
+            15, 60 -> wall + minutes * 60_000L
+            END_OF_DAY -> Instant.ofEpochMilli(wall).atZone(zone).toLocalDate().plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+            else -> throw IllegalArgumentException()
+        }
     }
 
     companion object {
@@ -31,7 +38,7 @@ data class RuleClock(val wall: Long, val elapsed: Long, val boot: Int) {
 fun AppDomainRule.remaining(now: RuleClock): Long {
     if (until == 0L) return Long.MAX_VALUE
     val start = created ?: return (until - now.wall).coerceIn(0, MAX_RULE_DURATION)
-    if (now.boot != start.boot || now.elapsed < start.elapsed || now.wall < start.wall) return 0
+    if (start.boot < 0 || now.boot < 0 || now.boot != start.boot || now.elapsed < start.elapsed || now.wall < start.wall) return 0
     return minOf(until - now.wall, until - start.wall - (now.elapsed - start.elapsed)).coerceAtLeast(0)
 }
 

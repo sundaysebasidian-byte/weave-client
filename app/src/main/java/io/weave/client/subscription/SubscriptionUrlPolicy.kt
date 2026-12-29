@@ -20,10 +20,12 @@ internal fun URI.resolveSubscriptionReference(reference: String): URI = when {
 internal fun escapedSubscriptionUrl(raw: String): String {
     val value = raw.trim()
     if (value.none { it in UNESCAPED }) return value
-    return buildString { value.forEach { if (it in UNESCAPED) append('%').append("%02X".format(it.code)) else append(it) } }
+    return buildString { value.forEach { if (it in UNESCAPED) append('%').append(URL_ESCAPE_HEX[it.code ushr 4]).append(URL_ESCAPE_HEX[it.code and 15]) else append(it) } }
 }
 
 private const val UNESCAPED = " \"<>\\^`{|}"
+
+private const val URL_ESCAPE_HEX = "0123456789ABCDEF"
 
 private val NUMERIC_COMPONENT = Regex("(?:[0-9]+|0x[0-9a-f]+)")
 

@@ -9,6 +9,9 @@ import java.util.Locale
 internal object NetworkReport {
     private val SAFE = Regex("[A-Za-z0-9.+-]{1,48}")
     private val TRANSPORTS = setOf("udp", "tcp", "dot", "doh", "doh3", "doq", "system", "dhcp", "rcode")
+    private val transportOrder = (TRANSPORTS + "other").sorted()
+    private val transportIndex = transportOrder.withIndex().associate { it.value to it.index }
+    private val otherTransport = transportIndex.getValue("other")
 
     fun build(
         version: String, coreCommit: String, api: Int, connected: Boolean,
@@ -21,16 +24,26 @@ internal object NetworkReport {
         appendLine("requests=${requests.size}; " + countsBy(requests, requestCodes) { it.outcome.ordinal } +
             "; unanswered=${requests.count { it.unanswered }}")
         reasons("request_failures", requests) { it.reason }
-        appendLine("connect_ms " + spread(requests.filter { it.outcome == RecordedRequest.Outcome.CLOSED && it.dialMs > 0 }.map { it.dialMs }))
+        val connectTimes = LongSamples()
+        for (row in requests) {
+            if (row.outcome == RecordedRequest.Outcome.CLOSED && row.dialMs > 0) connectTimes.add(row.dialMs)
+        }
+        appendLine("connect_ms " + connectTimes.spread())
         val queries = record.queries
         appendLine("dns=${queries.size}; " + countsBy(queries, sourceCodes) { it.source.ordinal } + "; " + countsBy(queries, queryCodes) { it.outcome.ordinal })
         reasons("dns_failures", queries) { it.reason }
-        queries.filter { it.source == RecordedQuery.Source.UPSTREAM }
-            .groupBy { row -> row.transport.lowercase(Locale.ROOT).takeIf { it in TRANSPORTS } ?: "other" }
-            .toSortedMap().forEach { (transport, rows) ->
-                appendLine("dns_$transport count=${rows.size} " +
-                    spread(rows.filter { it.outcome != RecordedQuery.Outcome.FAILED }.map { it.elapsedMs }))
-            }
+        val upstream = arrayOfNulls<TransportSamples>(transportOrder.size)
+        for (row in queries) {
+            if (row.source != RecordedQuery.Source.UPSTREAM) continue
+            val transport = transportIndex[row.transport.lowercase(Locale.ROOT)] ?: otherTransport
+            val samples = upstream[transport] ?: TransportSamples().also { upstream[transport] = it }
+            samples.count++
+            if (row.outcome != RecordedQuery.Outcome.FAILED) samples.times.add(row.elapsedMs)
+        }
+        for (index in transportOrder.indices) {
+            val samples = upstream[index] ?: continue
+            appendLine("dns_${transportOrder[index]} count=${samples.count} " + samples.times.spread())
+        }
         if (usage != null) appendLine("rules=${usage.total}; used=${usage.usedTotal}; never_used=${(usage.total - usage.usedTotal).coerceAtLeast(0)}")
         if (diagnosis != null) {
             appendLine("diagnosis=${code(diagnosis.verdict)}; exit=${code(diagnosis.exit)}; local=${diagnosis.localValidated}; verified=${diagnosis.verified}")
@@ -74,11 +87,39 @@ internal object NetworkReport {
         counts?.let { appendLine("$label " + appendCounts(reasonCodes, it)) }
     }
 
-    private fun spread(values: List<Long>): String {
-        if (values.isEmpty()) return "p50=unknown p95=unknown"
-        val sorted = values.sorted()
-        fun at(percent: Int) = sorted[((sorted.size * percent + 99) / 100 - 1).coerceIn(0, sorted.lastIndex)]
-        return "p50=${at(50)} p95=${at(95)}"
+    private class TransportSamples {
+        var count = 0
+        val times = LongSamples()
+    }
+
+    /** All rows are bounded by the existing 500-record parser cap; no boxed time lists. */
+    private class LongSamples {
+        private var size = 0
+        private var first = 0L
+        private var values: LongArray? = null
+
+        fun add(value: Long) {
+            if (size == 0) {
+                first = value
+                size = 1
+                return
+            }
+            var array = values ?: LongArray(8).also { it[0] = first; values = it }
+            if (size == array.size) {
+                array = array.copyOf(array.size * 2)
+                values = array
+            }
+            array[size++] = value
+        }
+
+        fun spread(): String {
+            if (size == 0) return "p50=unknown p95=unknown"
+            if (size == 1) return "p50=$first p95=$first"
+            val array = checkNotNull(values)
+            java.util.Arrays.sort(array, 0, size)
+            fun at(percent: Int) = array[((size * percent + 99) / 100 - 1).coerceIn(0, size - 1)]
+            return "p50=${at(50)} p95=${at(95)}"
+        }
     }
 
     private fun step(step: DiagnosisStep) = when (step.state) {

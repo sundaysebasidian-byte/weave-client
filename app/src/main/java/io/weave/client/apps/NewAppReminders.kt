@@ -21,6 +21,26 @@ internal fun newInstalls(rows: List<AppInstall>, since: Long, now: Long, routed:
     rows.filter { it.currentUser && !it.system && it.installed > since && it.installed <= now && it.name !in routed }
         .distinctBy { it.name }
 
+/** A blocked or not-yet-known channel cannot consume the reminder's time window. */
+internal fun newAppReminderCanPost(notificationsEnabled: () -> Boolean, channelImportance: () -> Int?): Boolean =
+    try {
+        notificationsEnabled() && (channelImportance() ?: NotificationManager.IMPORTANCE_NONE) > NotificationManager.IMPORTANCE_NONE
+    } catch (_: SecurityException) {
+        false
+    }
+
+/** Manager acceptance is not a delivery receipt. Keep the prior watermark if posting became unavailable. */
+internal fun completeNewAppReminderScan(
+    eligible: List<AppInstall>, ready: () -> Boolean, post: (AppInstall) -> Unit, advance: () -> Unit,
+) {
+    if (!ready()) return
+    for (row in eligible) {
+        if (!ready()) return
+        try { post(row) } catch (_: SecurityException) { return }
+    }
+    if (ready()) advance()
+}
+
 /** No manifest receiver or package inventory. A successful foreground scan advances the watermark. */
 internal object NewAppReminders {
     const val ACTION = "io.weave.client.NEW_APP_EXIT"
@@ -51,11 +71,14 @@ internal object NewAppReminders {
     @Synchronized fun checkOnOpen(context: Context) {
         val state = prefs(context)
         val token = state.getString("token", null) ?: return
-        val manager = context.getSystemService(NotificationManager::class.java)
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
         if (!manager.areNotificationsEnabled()) return
         val title = context.getString(R.string.rule_new_apps)
         manager.createNotificationChannel(NotificationChannel(CHANNEL, title, NotificationManager.IMPORTANCE_DEFAULT))
-        if (manager.getNotificationChannel(CHANNEL)?.importance == NotificationManager.IMPORTANCE_NONE) return
+        fun ready() = newAppReminderCanPost(manager::areNotificationsEnabled) {
+            manager.getNotificationChannel(CHANNEL)?.importance
+        }
+        if (!ready()) return
         val since = state.getLong("since", 0)
         val now = System.currentTimeMillis()
         if (since <= 0 || now <= since) return
@@ -71,7 +94,7 @@ internal object NewAppReminders {
             AppRouteStore(context).snapshot().mapTo(hashSetOf()) { it.packageName }
         } else emptySet()
         val eligible = newInstalls(rows, since, now, existing)
-        for (row in eligible) {
+        completeNewAppReminderScan(eligible, ::ready, post = { row ->
             val intent = Intent(context, MainActivity::class.java).setAction(ACTION)
                 .putExtra("token", token).putExtra("app", row.name).putExtra("installed", row.installed)
                 .setData(android.net.Uri.fromParts("package", row.name, null))
@@ -82,8 +105,7 @@ internal object NewAppReminders {
                 .setVisibility(NotificationCompat.VISIBILITY_SECRET).setAutoCancel(true).setOnlyAlertOnce(true)
                 .setContentIntent(pending).build()
             manager.notify(row.name, 2301, notification)
-        }
-        check(state.edit().putLong("since", now).commit())
+        }, advance = { check(state.edit().putLong("since", now).commit()) })
     }
 
     fun resolve(context: Context, intent: Intent): InstalledApp? {

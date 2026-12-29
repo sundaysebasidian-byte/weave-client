@@ -36,8 +36,15 @@ internal class TrafficNotificationPolicy(
         return if (idleSamples >= 3) IDLE_INTERVAL_MS else ACTIVE_INTERVAL_MS
     }
 
-    fun shouldPublish(content: String): Boolean {
+    /** Remember a notification only after the platform accepts the post attempt. */
+    fun publishIfChanged(content: String, post: () -> Unit): Boolean {
         if (content == lastContent) return false
+        try {
+            post()
+        } catch (_: SecurityException) {
+            // Permission can be withdrawn between the visibility sample and notify.
+            return false
+        }
         lastContent = content
         return true
     }
@@ -49,10 +56,15 @@ internal class TrafficNotificationPolicy(
         publishNotification: (EngineRuntimeSnapshot, String?) -> Unit,
     ): Long? {
         val owner = VpnRuntimeState.snapshot.value
-        if (owner.state != ConnectionState.CONNECTED || surface() == TrafficSurface.NONE) return null
-        val runtime = query() ?: return IDLE_INTERVAL_MS
+        if (owner.state != ConnectionState.CONNECTED) return null
+        val initialSurface = surface()
+        if (initialSurface != TrafficSurface.NOTIFICATION) lastContent = null
+        if (initialSurface == TrafficSurface.NONE) return null
+        val runtime = query()
         val currentSurface = surface()
+        if (currentSurface != TrafficSurface.NOTIFICATION) lastContent = null
         if (currentSurface == TrafficSurface.NONE) return null
+        if (runtime == null) return IDLE_INTERVAL_MS
         val node = runtime.nodeName.takeIf(String::isNotBlank)
         if (!VpnRuntimeState.exitChanged(owner.revision, node, runtime.uploadBytesPerSecond to runtime.downloadBytesPerSecond)) return ACTIVE_INTERVAL_MS
         if (currentSurface == TrafficSurface.NOTIFICATION) publishNotification(runtime, node)
@@ -65,6 +77,13 @@ internal class TrafficNotificationPolicy(
 
         const val ACTIVE_INTERVAL_MS = 3_000L
         const val IDLE_INTERVAL_MS = 15_000L
+
+        /** Missing or no-longer-authorized channels cannot drive notification-only sampling. */
+        fun notificationVisible(enabled: () -> Boolean, importance: () -> Int?, blocked: Int): Boolean = try {
+            enabled() && importance()?.let { it != blocked } == true
+        } catch (_: SecurityException) {
+            false
+        }
 
         fun surface(connected: Boolean, interactive: Boolean, notificationVisible: Boolean, hasWidget: () -> Boolean) =
             when {

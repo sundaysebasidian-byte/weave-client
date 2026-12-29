@@ -56,8 +56,29 @@ internal fun List<StoredNode>.numberedAs(update: List<ParsedNode>): List<StoredN
     }
 }
 
-internal fun subscriptionNodeId(digest: MessageDigest, fingerprint: String, occurrence: Int): String =
-    digest.digest("$fingerprint\u0000$occurrence".toByteArray(Charsets.UTF_8)).lowerHex(8)
+internal fun subscriptionNodeId(digest: MessageDigest, fingerprint: String, occurrence: Int): String {
+    // The fingerprint's UTF-8 bytes end before an ASCII NUL, so this split preserves
+    // the previous exact encoding, including the replacement for an unpaired surrogate.
+    digest.update(fingerprint.toByteArray(Charsets.UTF_8))
+    digest.update(0.toByte())
+    if (occurrence in 0..9) {
+        digest.update(('0'.code + occurrence).toByte())
+    } else {
+        var number = occurrence.toLong()
+        if (number < 0) {
+            digest.update('-'.code.toByte())
+            number = -number
+        }
+        var place = 1L
+        while (place <= number / 10) place *= 10
+        while (place > 0) {
+            digest.update(('0'.code + (number / place).toInt()).toByte())
+            number %= place
+            place /= 10
+        }
+    }
+    return digest.digest().lowerHex(8)
+}
 
 internal fun indexRuntimeSubscriptionNodes(nodes: List<StoredNode>): Map<String, StoredNode> =
     buildMap(nodes.size) {

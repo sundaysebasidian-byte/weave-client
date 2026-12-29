@@ -19,7 +19,11 @@ internal class BoundedJsonReader private constructor(private val input: String, 
 
     private fun skipComment(): Boolean {
         val end = when (input.getOrNull(index + 1)) {
-            '/' -> input.indexOf('\n', index)
+            '/' -> {
+                var cursor = index + 2
+                while (cursor < input.length && input[cursor] != '\r' && input[cursor] != '\n') cursor++
+                cursor
+            }
             '*' -> input.indexOf("*/", index + 2).let { if (it < 0) fail() else it + 2 }
             else -> return false
         }
@@ -56,6 +60,7 @@ internal class BoundedJsonReader private constructor(private val input: String, 
     }
 
     private fun readObject(depth: Int): Map<String, Any?> {
+        if (depth > MAX_DEPTH) fail()
         index++ // '{'
         val result = LinkedHashMap<String, Any?>()
         skipWhitespace()
@@ -90,6 +95,7 @@ internal class BoundedJsonReader private constructor(private val input: String, 
     }
 
     private fun readArray(depth: Int): List<Any?> {
+        if (depth > MAX_DEPTH) fail()
         index++ // '['
         val result = ArrayList<Any?>()
         skipWhitespace()

@@ -90,12 +90,15 @@ internal class LanShareGrantStore(
             if (expiry <= elapsed || expiry - elapsed > MAX_DURATION_MS || rate !in 1024..20 * 1024 * 1024) return@mapNotNull null
             val password = item.getString("p")
             require(password.length == 24 && password.all { it in ALPHABET })
-            val node = item.optJSONObject("n")?.let { NodeRef(it.getString("s"), it.getString("i")) }
-            val group = item.opt("g") as? String
-            require(group == null || node == null && UUID.fromString(group).toString() == group)
-            LanShareGrant(user, password, node, expiry, rate, group,
-                (item.opt("label") as? String)?.let(GrantDisplayName::normalize).orEmpty(),
-                if (item.has("hotspot")) item.getString("hotspot") else null)
+            val scope = decodeGrantScope(item.opt("n"), item.opt("g"), item.opt("hotspot"), JSONObject.NULL) { raw ->
+                (raw as? JSONObject)?.let { target ->
+                    val provider = target.opt("s") as? String
+                    val id = target.opt("i") as? String
+                    if (provider != null && id != null) NodeRef(provider, id) else null
+                }
+            }
+            LanShareGrant(user, password, scope.node, expiry, rate, scope.groupId,
+                (item.opt("label") as? String)?.let(GrantDisplayName::normalize).orEmpty(), scope.hotspotAddress)
         }
     }
 

@@ -37,15 +37,32 @@ class NetworkRuleEditorTest {
     @Test fun temporaryDomainUsesSelectedExpiryAndShowsRemainingTime() {
         val draft = mutableStateOf(NetworkProfiles())
         val viewGeneration = mutableStateOf(0)
+        val forceUnknownBoot = mutableStateOf(true)
         compose.setContent {
             WeaveTheme {
-                key(viewGeneration.value) { AppExceptions(choices, draft.value) { draft.value = it } }
+                key(viewGeneration.value) {
+                    AppExceptions(choices, draft.value, clockRead = { context ->
+                        RuleClock.now(context).let { if (forceUnknownBoot.value) it.copy(boot = -1) else it }
+                    }) { draft.value = it }
+                }
             }
         }
         text(R.string.rule_any_app).performScrollTo().performClick()
         editor.performTextInput("api.example.org")
         text(R.string.rule_hour).performScrollTo().performClick()
-        compose.onNodeWithTag("app-rule-apply").performScrollTo().performClick()
+        // Only the injected read result is unknown. Do not modify the actual Android clock.
+        val save = compose.onNodeWithTag("app-rule-apply")
+        save.performScrollTo().performClick()
+        compose.runOnIdle { assertTrue(draft.value.appRules.isEmpty()) }
+        val list = compose.onNode(hasScrollToKeyAction())
+        list.performScrollToNode(hasTestTag("rule-clock-unavailable"))
+        compose.onNodeWithTag("rule-clock-unavailable").assertIsDisplayed()
+        list.performScrollToNode(hasSetTextAction())
+        assertEquals("api.example.org", editor.fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
+        compose.runOnIdle { forceUnknownBoot.value = false }
+        // The exact same editor draft and selected hour can now be committed against the real clock.
+        list.performScrollToNode(hasTestTag("app-rule-apply"))
+        compose.onNodeWithTag("app-rule-apply").performClick()
         val saved = compose.runOnIdle {
             val rule = draft.value.appRules.single()
             assertEquals("", rule.app)
