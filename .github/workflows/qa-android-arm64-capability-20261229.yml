@@ -1,0 +1,47 @@
+name: Isolated Android ARM64 capability probe
+on:
+  push:
+    branches:
+      - qa/android-arm64-kvm-capability-20261229
+permissions:
+  contents: read
+jobs:
+  capability:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 4
+    steps:
+      - name: Read CPU, actual KVM API and SDK capabilities
+        shell: bash
+        run: |
+          set -eu
+          uname -m
+          free -m
+          df -h /
+          python3 - <<'PY'
+          import os, fcntl, platform, json, shutil, stat
+          result = {"architecture": platform.machine(), "kvm_exists": os.path.exists("/dev/kvm"), "kvm_open": False, "kvm_api": None, "vm_create": False, "emulator": shutil.which("emulator")}
+          if result["kvm_exists"]:
+              try:
+                  fd=os.open("/dev/kvm",os.O_RDWR|os.O_CLOEXEC)
+                  result["kvm_open"]=True
+                  try:
+                      result["kvm_api"]=fcntl.ioctl(fd,0xAE00,0)
+                      if result["kvm_api"]==12:
+                          vm=fcntl.ioctl(fd,0xAE01,0)
+                          os.close(vm)
+                          result["vm_create"]=True
+                  finally: os.close(fd)
+              except OSError as e: result["kvm_errno"]=e.errno
+          print("ARM_CAPABILITY_JSON="+json.dumps(result,sort_keys=True))
+          PY
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [ -n "$sdk" ] && [ -x "$sdk/emulator/emulator" ]; then
+            file "$sdk/emulator/emulator"
+            timeout 20s "$sdk/emulator/emulator" -accel-check || echo "EMULATOR_ACCEL_CHECK_NOT_PASS"
+          elif command -v emulator >/dev/null 2>&1; then
+            file "$(command -v emulator)"
+            timeout 20s emulator -accel-check || echo "EMULATOR_ACCEL_CHECK_NOT_PASS"
+          else
+            echo "EMULATOR_PREINSTALLED=false"
+          fi
+          echo "SCOPE=capability-only; no app checkout, install, signed artifacts, secrets, or product changes"
