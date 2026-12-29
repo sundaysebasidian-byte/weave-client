@@ -6,7 +6,7 @@
     Title="Weave">
 <!-- Adaptive state triggers require a Control host; Window is not a Control. -->
 <UserControl>
-<Grid x:Name="RootGrid" RequestedTheme="Light" UseLayoutRounding="True" AllowDrop="True" DragOver="Root_DragOver" DragLeave="Root_DragLeave" Drop="Root_Drop">
+<Grid x:Name="RootGrid" KeyboardAcceleratorPlacementMode="Hidden" RequestedTheme="Light" UseLayoutRounding="True" AllowDrop="True" DragOver="Root_DragOver" DragLeave="Root_DragLeave" Drop="Root_Drop">
     <Grid.RowDefinitions><RowDefinition Height="48"/><RowDefinition Height="*"/></Grid.RowDefinitions>
     <Grid.KeyboardAccelerators>
         <KeyboardAccelerator Key="Number1" Modifiers="Control" Invoked="NavAccelerator_Invoked"/>
@@ -71,23 +71,23 @@
             <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
             <ScrollViewer x:Name="SidebarNavigationScroll" VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled" IsTabStop="False">
                 <StackPanel x:Name="NavigationItems" Spacing="6" HorizontalAlignment="Center">
-                    <RadioButton x:Name="Nav0" GroupName="Navigation" Tag="0" Style="{StaticResource WeaveNavItem}" IsChecked="True" Checked="Navigate_Checked" AccessKey="1" ToolTipService.ToolTip="{Binding NavOverview, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding NavOverview, Source={StaticResource UiText}}">
+                    <RadioButton x:Name="Nav0" GroupName="Navigation" Tag="0" Style="{StaticResource WeaveNavItem}" IsChecked="True" Checked="Navigate_Checked" AccessKey="1" ToolTipService.ToolTip="{Binding NavOverviewShortcut, Source={StaticResource UiText}}" AutomationProperties.AcceleratorKey="Ctrl+1" AutomationProperties.Name="{Binding NavOverview, Source={StaticResource UiText}}">
                         <StackPanel Spacing="5" HorizontalAlignment="Center"><FontIcon Glyph="&#xE80F;" FontSize="19"/><TextBlock x:Name="NavLabel0" Style="{StaticResource NavLabel}" Text="{Binding NavOverview, Source={StaticResource UiText}}"/></StackPanel>
                     </RadioButton>
-                    <RadioButton x:Name="Nav2" GroupName="Navigation" Tag="2" Style="{StaticResource WeaveNavItem}" Checked="Navigate_Checked" AccessKey="2" ToolTipService.ToolTip="{Binding Routing, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding Routing, Source={StaticResource UiText}}">
+                    <RadioButton x:Name="Nav2" GroupName="Navigation" Tag="2" Style="{StaticResource WeaveNavItem}" Checked="Navigate_Checked" AccessKey="2" ToolTipService.ToolTip="{Binding RoutingShortcut, Source={StaticResource UiText}}" AutomationProperties.AcceleratorKey="Ctrl+2" AutomationProperties.Name="{Binding Routing, Source={StaticResource UiText}}">
                         <StackPanel Spacing="5" HorizontalAlignment="Center"><FontIcon Glyph="&#xE8AB;" FontSize="19"/><TextBlock x:Name="NavLabel2" Style="{StaticResource NavLabel}" Text="{Binding NavRoutes, Source={StaticResource UiText}}"/></StackPanel>
                     </RadioButton>
-                    <RadioButton x:Name="Nav1" GroupName="Navigation" Tag="1" Style="{StaticResource WeaveNavItem}" Checked="Navigate_Checked" AccessKey="3" ToolTipService.ToolTip="{Binding Subscriptions, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding Subscriptions, Source={StaticResource UiText}}">
+                    <RadioButton x:Name="Nav1" GroupName="Navigation" Tag="1" Style="{StaticResource WeaveNavItem}" Checked="Navigate_Checked" AccessKey="3" ToolTipService.ToolTip="{Binding SubscriptionsShortcut, Source={StaticResource UiText}}" AutomationProperties.AcceleratorKey="Ctrl+3" AutomationProperties.Name="{Binding Subscriptions, Source={StaticResource UiText}}">
                         <StackPanel Spacing="5" HorizontalAlignment="Center"><FontIcon Glyph="&#xE8F1;" FontSize="19"/><TextBlock x:Name="NavLabel1" Style="{StaticResource NavLabel}" Text="{Binding NavSubscriptionShort, Source={StaticResource UiText}}"/></StackPanel>
                     </RadioButton>
-                    <RadioButton x:Name="Nav3" GroupName="Navigation" Tag="3" Style="{StaticResource WeaveNavItem}" Checked="Navigate_Checked" AccessKey="4" ToolTipService.ToolTip="{Binding Settings, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding Settings, Source={StaticResource UiText}}">
+                    <RadioButton x:Name="Nav3" GroupName="Navigation" Tag="3" Style="{StaticResource WeaveNavItem}" Checked="Navigate_Checked" AccessKey="4" ToolTipService.ToolTip="{Binding SettingsShortcut, Source={StaticResource UiText}}" AutomationProperties.AcceleratorKey="Ctrl+4" AutomationProperties.Name="{Binding Settings, Source={StaticResource UiText}}">
                     <StackPanel Spacing="5" HorizontalAlignment="Center"><FontIcon Glyph="&#xE713;" FontSize="19"/><TextBlock x:Name="NavLabel3" Style="{StaticResource NavLabel}" Text="{Binding Settings, Source={StaticResource UiText}}"/></StackPanel>
                 </RadioButton>
                     <Border Height="1" Margin="8,3" Background="{ThemeResource DividerStrokeColorDefaultBrush}" Opacity="0.65" IsHitTestVisible="False"/>
-                    <RadioButton x:Name="Nav4" GroupName="Navigation" Tag="4" Style="{StaticResource WeaveNavItem}" Checked="Navigate_Checked" AccessKey="5" ToolTipService.ToolTip="{Binding NetworkPrivacy, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding NetworkPrivacy, Source={StaticResource UiText}}">
+                    <RadioButton x:Name="Nav4" GroupName="Navigation" Tag="4" Style="{StaticResource WeaveNavItem}" Checked="Navigate_Checked" AccessKey="5" ToolTipService.ToolTip="{Binding NetworkPrivacyShortcut, Source={StaticResource UiText}}" AutomationProperties.AcceleratorKey="Ctrl+5" AutomationProperties.Name="{Binding NetworkPrivacy, Source={StaticResource UiText}}">
                         <StackPanel Spacing="5" HorizontalAlignment="Center"><FontIcon Glyph="&#xEA18;" FontSize="19"/><TextBlock x:Name="NavLabel4" Style="{StaticResource NavLabel}" Text="{Binding NavPrivacy, Source={StaticResource UiText}}"/></StackPanel>
                     </RadioButton>
-                    <RadioButton x:Name="Nav5" GroupName="Navigation" Tag="5" Style="{StaticResource WeaveNavItem}" Checked="Navigate_Checked" AccessKey="6" ToolTipService.ToolTip="{Binding DeviceSync, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding DeviceSync, Source={StaticResource UiText}}">
+                    <RadioButton x:Name="Nav5" GroupName="Navigation" Tag="5" Style="{StaticResource WeaveNavItem}" Checked="Navigate_Checked" AccessKey="6" ToolTipService.ToolTip="{Binding DeviceSyncShortcut, Source={StaticResource UiText}}" AutomationProperties.AcceleratorKey="Ctrl+6" AutomationProperties.Name="{Binding DeviceSync, Source={StaticResource UiText}}">
                         <StackPanel Spacing="5" HorizontalAlignment="Center"><FontIcon Glyph="&#xE895;" FontSize="19"/><TextBlock x:Name="NavLabel5" Style="{StaticResource NavLabel}" Text="{Binding NavSync, Source={StaticResource UiText}}"/></StackPanel>
                     </RadioButton>
                 </StackPanel>
