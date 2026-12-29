@@ -9,9 +9,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -33,9 +36,19 @@ internal fun DrawScope.inkLine(
     val scale = size.width / 360f
     val last = ((line.count - 1) * fraction.coerceIn(0f, 1f)).roundToInt()
     if (last == 0) return
+    if (track) {
+        // One path: some themes use a translucent track, and separate segments would show their joints.
+        val path = Path()
+        for (i in 0..last) {
+            val point = toolPoint(line.x[i], line.y[i])
+            if (i == 0 || i in gap) path.moveTo(point.x, point.y) else path.lineTo(point.x, point.y)
+        }
+        drawPath(path, color, style = Stroke(2f * scale, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        return
+    }
     for (i in 1..last) {
         if (i in gap) continue
-        val width = if (track) 2f else line.width[(i - 1) * (line.count - 1) / last]
+        val width = line.width[(i - 1) * (line.count - 1) / last]
         drawLine(color, toolPoint(line.x[i - 1], line.y[i - 1]), toolPoint(line.x[i], line.y[i]),
             width * scale, StrokeCap.Round)
     }
