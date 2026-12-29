@@ -65,6 +65,6 @@ internal object XhttpOptions {
     /** Xray writes numbers, "1-10" and {"from":1,"to":10} interchangeably. */
     private fun range(value: Any?): String? = when (value) {
         is Map<*, *> -> "${value["from"] ?: return null}-${value["to"] ?: return null}"
-        else -> mapOf("value" to value).text("value")
+        else -> fieldText(value)
     }
 }

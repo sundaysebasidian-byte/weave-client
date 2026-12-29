@@ -168,7 +168,7 @@ routing_classes+=,io.weave.client.core.share.ShareGuideServerTest#silentClientsC
 "${target[@]}" shell am instrument -w -r ${slow_timing[@]+"${slow_timing[@]}"} -e isolatedRoutingTest true -e class "$routing_classes" \
   "$component" > "$results/routing-instrumentation.txt" 2>&1
 # Includes the native startup matrix and the cancellable recovery control.
-expected_routing_tests=65
+expected_routing_tests=66
 grep -Fx "OK ($expected_routing_tests tests)" "$results/routing-instrumentation.txt" || {
   printf 'Expected %s passing routing tests; instrumentation summary:\n' "$expected_routing_tests" >&2
   grep -E '^OK \(|^Tests run:' "$results/routing-instrumentation.txt" >&2 || true
@@ -384,6 +384,7 @@ quality_cases=(
   io.weave.client.policy.PolicyModuleImportIntegrationTest#onlyStrictTypedDeclarativeDataPasses
   io.weave.client.policy.PolicyModuleImportIntegrationTest#previewCannotWriteOrReplaceANewerInstalledModule
   io.weave.client.policy.PolicyModuleImportIntegrationTest#higherVersionNeedsSameSigningKeyAndSignedRestoreCannotRollBack
+  io.weave.client.policy.PolicyModuleImportIntegrationTest#malformedCidrCannotBeImportedAndLegacyModulesRemainRecoverable
   io.weave.client.ui.PrimaryActionLightDeviceTest#onlyTheConnectingStateMovesTheArcAndGeometryFollowsSizeChanges
   io.weave.client.ui.SparklineCacheTest#replacingTrafficSamplesInvalidatesTheCachedArea
   io.weave.client.ui.TrafficHistoryRecoveryTest#temporaryReadFailureCanRetryWithoutRotatingConsentOrLosingOlderRows
@@ -429,6 +430,10 @@ quality_cases=(
   io.weave.client.ui.MeasureUiTest#meteredBatchRequiresConsentAndDividesTheLimit
   io.weave.client.ui.MeasureUiTest#entryMatrixContainsOnlyMeasuredTimesAndGaps
   io.weave.client.ui.MeasureUiTest#shareWaitsForConsentAndExplainsLossyExports
+  io.weave.client.ui.MeasureRunLifecycleAndroidTest#cancelledScopeCannotLeaveTheRunForeverBusy
+  io.weave.client.ui.MeasureRunLifecycleAndroidTest#cancelBeforeFirstDispatchClearsRunningWithoutExecutingTheProbe
+  io.weave.client.ui.MeasureRunLifecycleAndroidTest#retiredRunCannotOverwriteTheNewerRetainedDraft
+  io.weave.client.ui.MeasureRunLifecycleAndroidTest#ordinarySuccessFailureAndSecondStartRetainTheirContracts
   io.weave.client.core.diagnostics.NetworkRecordsParsingTest#parsesRowsAndKeepsUnknownReasonsVisible
   io.weave.client.core.diagnostics.NetworkRecordsParsingTest#ruleUsageParses
   io.weave.client.core.diagnostics.NetworkRecordsParsingTest#diagnosisParses

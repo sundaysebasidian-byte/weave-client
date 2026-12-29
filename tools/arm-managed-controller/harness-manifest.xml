@@ -1,0 +1,5 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="io.weave.qa.coverage.harness" android:versionCode="1" android:versionName="1.0">
+  <uses-sdk android:minSdkVersion="36" android:targetSdkVersion="36"/>
+  <queries><package android:name="io.weave.client.next"/><package android:name="io.weave.client.next.test"/><package android:name="io.weave.client.next.acceptance"/><package android:name="io.weave.client.next.acceptance.test"/></queries>
+  <application android:label="Weave Managed ARM Acceptance Harness" android:debuggable="true"><activity android:name=".MainActivity" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity></application>
+</manifest>

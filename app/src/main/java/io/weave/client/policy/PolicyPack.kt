@@ -2,6 +2,7 @@ package io.weave.client.policy
 
 import android.content.Context
 import io.weave.client.data.crossProcessPreferences
+import io.weave.client.routing.LocalRouteRuleValidator
 import androidx.compose.runtime.Immutable
 import io.weave.client.security.AndroidKeystoreSecretBox
 import io.weave.client.security.SecretBox
@@ -71,7 +72,14 @@ object PolicyPackCodec {
     private const val MAX_NAME = 120
     private const val MAX_DESCRIPTION = 1_024
 
-    fun decode(raw: String, source: String = "local://policy-file"): PolicyPack {
+    fun decode(raw: String, source: String = "local://policy-file"): PolicyPack =
+        decode(raw, source, allowLegacyInvalidCidr = false)
+
+    /** A previously installed malformed module remains visible and removable; never re-admit it. */
+    internal fun decodeStored(raw: String): PolicyPack =
+        decode(raw, "local://stored-policy", allowLegacyInvalidCidr = true)
+
+    private fun decode(raw: String, source: String, allowLegacyInvalidCidr: Boolean): PolicyPack {
         val bytes = raw.toByteArray(Charsets.UTF_8)
         require(bytes.size in 1..MAX_BYTES) { "策略包必须为 1–512 KiB" }
         val json = runCatching { strictPolicyObject(raw) }
@@ -108,7 +116,7 @@ object PolicyPackCodec {
                 PolicyRuleAction.valueOf(rule.optString("action").trim().uppercase())
             }.getOrElse { throw PolicyPackException("第 ${index + 1} 条规则动作不支持") }
             val value = rule.optString("value").trim()
-            validateValue(type, value, index)
+            validateValue(type, value, index, allowLegacyInvalidCidr)
             PolicyRule(type, value, action)
         }
         val canonical = canonicalPayload(id, name, version, description, rules)
@@ -234,7 +242,7 @@ object PolicyPackCodec {
         signature.optString("algorithm") == "Ed25519" &&
             PolicyEd25519.verify(signature.optString("publicKey"), signature.optString("value"), payload)
 
-    private fun validateValue(type: PolicyRuleType, value: String, index: Int) {
+    private fun validateValue(type: PolicyRuleType, value: String, index: Int, allowLegacyInvalidCidr: Boolean) {
         require(value.isNotBlank() && value.length <= 253) { "第 ${index + 1} 条规则值无效" }
         require(!value.contains('\n') && !value.contains('\r') && !value.contains(',')) {
             "第 ${index + 1} 条规则值包含非法分隔符"
@@ -246,7 +254,9 @@ object PolicyPackCodec {
             -> require(DOMAIN.matches(value.removePrefix("."))) { "第 ${index + 1} 条域名无效" }
             PolicyRuleType.IP_CIDR,
             PolicyRuleType.IP_CIDR6,
-            -> require(CIDR.matches(value)) { "第 ${index + 1} 条 CIDR 无效" }
+            -> require(CIDR.matches(value) && (allowLegacyInvalidCidr || validPolicyCidr(value))) {
+                "第 ${index + 1} 条 CIDR 无效"
+            }
             PolicyRuleType.PROCESS_NAME -> require(PROCESS.matches(value)) { "第 ${index + 1} 条进程名无效" }
         }
     }
@@ -281,6 +291,7 @@ class PolicyPackStore(
         .sortedWith(compareBy<PolicyPack> { !it.active }.thenBy { it.name.lowercase() }) }
 
     internal fun previewImport(candidate: PolicyPack): PolicyModuleReview = io.weave.client.data.ProfileStorage.access(appContext) {
+        requireValidPolicyCidrs(candidate)
         PolicyModuleReview(indexed(candidate.id), candidate, io.weave.client.data.ProfileStorage.restoreEpoch(appContext))
     }
 
@@ -296,6 +307,7 @@ class PolicyPackStore(
     // Backups may recover activation state or install new modules, but cannot replace
     // a device's already pinned publisher or move its version watermark backwards.
     internal fun restore(pack: PolicyPack): PolicyPack = io.weave.client.data.ProfileStorage.access(appContext) {
+        requireValidPolicyCidrs(pack)
         val previous = indexed(pack.id)
         if (previous?.integrity == PolicyPackIntegrity.VERIFIED_SIGNATURE) {
             require(pack.integrity == PolicyPackIntegrity.VERIFIED_SIGNATURE &&
@@ -356,13 +368,14 @@ class PolicyPackStore(
             encrypted.readText(Charsets.UTF_8),
             id.toByteArray(Charsets.UTF_8),
         ).toString(Charsets.UTF_8)
-        return@access PolicyPackCodec.decode(raw, "local://stored-policy").copy(
+        return@access PolicyPackCodec.decodeStored(raw).copy(
             active = preferences.getBoolean(key(id, ACTIVE), false),
         )
     }
 
     fun setActive(id: String, active: Boolean): PolicyPack = io.weave.client.data.ProfileStorage.access(appContext) {
         val pack = read(id)
+        if (active) requireValidPolicyCidrs(pack)
         check(preferences.edit().putBoolean(key(id, ACTIVE), active).commit())
         return@access pack.copy(active = active)
     }
@@ -391,9 +404,23 @@ class PolicyPackStore(
     }
 }
 
+/** Mihomo accepts both spellings as aliases; validate the numeric address and prefix without DNS.
+ * Do not normalize text: that would change the canonical signed payload. */
+private fun validPolicyCidr(value: String): Boolean =
+    LocalRouteRuleValidator.parseIpv4Cidr(value) != null || LocalRouteRuleValidator.parseIpv6Cidr(value) != null
+
+internal fun requireValidPolicyCidrs(pack: PolicyPack) {
+    for ((index, rule) in pack.rules.withIndex()) {
+        if (rule.type == PolicyRuleType.IP_CIDR || rule.type == PolicyRuleType.IP_CIDR6) {
+            require(validPolicyCidr(rule.value)) { "第 ${index + 1} 条 CIDR 无效" }
+        }
+    }
+}
+
 object PolicyPackCompiler {
     fun compile(packs: List<PolicyPack>): List<String> = packs.asSequence()
         .filter { it.active }
+        .onEach(::requireValidPolicyCidrs)
         .sortedBy { it.id }
         .flatMap { it.rules.asSequence() }
         // Type and action tokens are unique; escaping commas and backslashes is reversible.

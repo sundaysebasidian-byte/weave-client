@@ -259,14 +259,45 @@ internal object ShareLinkReader {
     private fun ProxyNode.ports(link: ShareLink, separate: String?) {
         val written = link.portText
         val range = written?.takeIf { ',' in it || '-' in it }
+        val hopping = range ?: separate
+        val firstHop = hopping?.let {
+            firstHoppingPort(it) ?: reject(SkipReason.INCOMPLETE, "$name 缺少端口")
+        }
         val port = when {
             written == null -> 443
-            range != null -> range.takeWhile(Char::isDigit).toIntOrNull()
+            range != null -> firstHop
             else -> link.port
         }
         endpoint(link.host, port)
-        val hopping = range ?: separate
-        if (hopping != null && PORT_RANGES.matches(hopping)) this["ports"] = hopping
+        if (hopping != null) this["ports"] = hopping
+    }
+
+    // The core ignores the base port when hopping is configured. An unreadable
+    // suffix must not silently turn a hopping node into an ordinary endpoint.
+    private fun firstHoppingPort(text: String): Int? {
+        var offset = 0
+        fun readPort(): Int? {
+            val start = offset
+            var value = 0
+            while (offset < text.length && text[offset] in '0'..'9') {
+                if (offset - start == 5) return null
+                value = value * 10 + (text[offset++] - '0')
+            }
+            return value.takeIf { offset > start && it in 1..65535 }
+        }
+        var first: Int? = null
+        while (offset < text.length) {
+            val start = readPort() ?: return null
+            if (first == null) first = start
+            if (offset < text.length && text[offset] == '-') {
+                offset++
+                val end = readPort() ?: return null
+                if (end < start) return null
+            }
+            if (offset == text.length) return first
+            if (text[offset++] != ',' || offset == text.length) return null
+        }
+        return null
     }
 
     private fun tuic(link: ShareLink) = node(link, CoreProtocol.TUIC).apply {
@@ -397,7 +428,6 @@ internal object ShareLinkReader {
     }
 
     private val UUID_AND_ALTER_ID = Regex("([0-9a-fA-F-]{36})-(\\d+)")
-    private val PORT_RANGES = Regex("\\d{1,5}(?:-\\d{1,5})?(?:,\\d{1,5}(?:-\\d{1,5})?)*")
 }
 
 internal fun jsonOrNull(text: String): Fields? = try {

@@ -100,6 +100,20 @@ internal class DnsProbeMessage(ipv6: Boolean, transaction: Int = Random.nextInt(
             }
             offset += length
         }
+        // A positive answer does not make a truncated authority/additional section
+        // a complete DNS reply. These unrelated RDATA fields are opaque, but their
+        // wire owner, fixed header and declared length must all fit this one message.
+        val remainingRecords = reply.u16(8) + reply.u16(10)
+        repeat(remainingRecords) {
+            offset = reply.skipUnrelatedOwner(offset, size) ?: return false
+            if (offset + RECORD_HEADER_BYTES > size) return false
+            val length = reply.u16(offset + 8)
+            offset += RECORD_HEADER_BYTES
+            if (offset + length > size) return false
+            offset += length
+        }
+        if (offset != size) return false
+
         var name = question.value
         val seen = HashSet<String>()
         while (seen.add(name)) {
@@ -164,6 +178,28 @@ internal class DnsProbeMessage(ipv6: Boolean, transaction: Int = Random.nextInt(
         }
 
         private fun ByteArray.u8(offset: Int) = this[offset].toInt() and 0xff
+    }
+
+    // Only frame the owner of an unrelated record. A legal pointer can refer to
+    // preceding NS/MX/SOA RDATA that we deliberately do not interpret as answer evidence.
+    // The wire pointer must still be complete and backward into the DNS payload.
+    private fun ByteArray.skipUnrelatedOwner(start: Int, size: Int): Int? {
+        var offset = start
+        while (offset < size && offset - start < 255) {
+            val boundary = offset
+            val label = u8(offset++)
+            when {
+                label == 0 -> return offset
+                label >= 0xc0 -> {
+                    if (offset >= size || offset - start >= 255) return null
+                    val target = ((label and 0x3f) shl 8) or u8(offset++)
+                    return offset.takeIf { target in HEADER_BYTES until boundary }
+                }
+                label > 63 || offset + label > size || offset + label - start >= 255 -> return null
+                else -> offset += label
+            }
+        }
+        return null
     }
 
     private fun ByteArray.u8(offset: Int): Int = this[offset].toInt() and 0xff

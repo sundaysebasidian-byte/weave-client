@@ -37,8 +37,7 @@ object MihomoRuntimePlanner {
     ): MihomoRuntimePlan {
         val effectiveRoutes = routes.takeIf { mode == RoutingMode.RULE }.orEmpty()
         val effectiveDefaultTarget = defaultTarget.takeUnless { mode == RoutingMode.DIRECT }
-        val usableIds = usableSubscriptionIds.toSet()
-        val automaticCandidates = usableSubscriptionIds.filterNot(explicitOnlySubscriptionIds::contains)
+        val firstAutomatic = usableSubscriptionIds.firstOrNull { it !in explicitOnlySubscriptionIds }
         val fallsBackToAutomatic = mode != RoutingMode.DIRECT &&
             (effectiveDefaultTarget == null || effectiveDefaultTarget.kind == RouteKind.BLOCK)
         val groupIds = linkedSetOf<String>()
@@ -62,16 +61,21 @@ object MihomoRuntimePlanner {
         effectiveRoutes.forEach { visit(it.target) }
         effectiveDefaultTarget?.let(::visit)
         sharedTargets.forEach(::visit)
-        val usesCrossSubscriptionGroup = automaticCandidates.isNotEmpty() && strategyScope == StrategyScope.CROSS_SUBSCRIPTION &&
+        val usesCrossSubscriptionGroup = firstAutomatic != null && strategyScope == StrategyScope.CROSS_SUBSCRIPTION &&
             (fallsBackToAutomatic || automaticTarget)
         val activeIds = buildSet {
             groupIds.forEach { addAll(groupSubscriptions.getValue(it)) }
             addAll(subscriptionIds)
-            if (usesCrossSubscriptionGroup) addAll(automaticCandidates)
+            if (usesCrossSubscriptionGroup) {
+                for (id in usableSubscriptionIds) if (id !in explicitOnlySubscriptionIds) add(id)
+            }
             addAll(additionalSubscriptionIds)
-            retainAll(usableIds)
+            // A small set of actual exits does not need an index of every saved source.
+            // Larger/cross-provider sets retain the O(n+m) indexed membership path.
+            if (size <= 4) removeAll { it !in usableSubscriptionIds }
+            else retainAll(usableSubscriptionIds.toHashSet())
             if (none { it !in explicitOnlySubscriptionIds } && fallsBackToAutomatic) {
-                automaticCandidates.firstOrNull()?.let(::add)
+                firstAutomatic?.let(::add)
             }
         }
         if (usesCrossSubscriptionGroup) {
@@ -79,7 +83,7 @@ object MihomoRuntimePlanner {
         } else {
             automaticIds.retainAll(activeIds)
             if (automaticIds.isEmpty() && fallsBackToAutomatic) {
-                automaticCandidates.firstOrNull { it in activeIds }?.let(automaticIds::add)
+                usableSubscriptionIds.firstOrNull { it !in explicitOnlySubscriptionIds && it in activeIds }?.let(automaticIds::add)
             }
         }
         return MihomoRuntimePlan(

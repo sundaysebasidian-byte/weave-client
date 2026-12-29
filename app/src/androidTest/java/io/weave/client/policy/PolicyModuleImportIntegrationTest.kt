@@ -28,6 +28,35 @@ class PolicyModuleImportIntegrationTest {
             assertThrows(IllegalArgumentException::class.java) { PolicyPackCodec.decode(bad) }
         }
     }
+    @Test fun malformedCidrCannotBeImportedAndLegacyModulesRemainRecoverable() {
+        for (type in listOf(PolicyRuleType.IP_CIDR, PolicyRuleType.IP_CIDR6)) {
+            for (bad in listOf("999.0.0.1/24", "192.0.2.1/33", "192.0.02.1/24",
+                "2001:db8::/129", "2001:::1/64", "deadbeef/24", "192.0.2.1/024")) {
+                val pack = module(1).copy(rules = listOf(PolicyRule(type, bad, PolicyRuleAction.REJECT)))
+                val raw = PolicyPackCodec.encode(pack)
+                assertThrows(IllegalArgumentException::class.java) { PolicyPackCodec.decode(raw) }
+                val legacy = PolicyPackCodec.decodeStored(raw)
+                assertEquals(pack.rules, legacy.rules)
+                assertEquals(emptyList<String>(), PolicyPackCompiler.compile(listOf(legacy)))
+                assertThrows(IllegalArgumentException::class.java) {
+                    PolicyPackCompiler.compile(listOf(legacy.copy(active = true)))
+                }
+                withStore { store ->
+                    assertThrows(IllegalArgumentException::class.java) { store.previewImport(legacy) }
+                    assertThrows(IllegalArgumentException::class.java) { store.restore(legacy) }
+                    assertTrue(store.list().isEmpty())
+                }
+            }
+            for (good in listOf("192.0.2.7/24", "0.0.0.0/0", "2001:DB8::1/64",
+                "::/0", "::ffff:192.0.2.128/128")) {
+                val pack = module(1).copy(rules = listOf(PolicyRule(type, good, PolicyRuleAction.REJECT)))
+                val raw = PolicyPackCodec.encode(pack)
+                assertEquals(raw, PolicyPackCodec.encode(PolicyPackCodec.decode(raw)))
+                assertEquals(pack.rules, PolicyPackCodec.decode(raw).rules)
+            }
+        }
+    }
+
     @Test fun previewCannotWriteOrReplaceANewerInstalledModule() {
         withStore { store ->
             val initial = store.previewImport(decodedUnsigned(1))

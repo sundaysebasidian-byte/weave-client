@@ -105,6 +105,21 @@ class WeaveNetworkingIntegrationTest {
         assertTrue(devices.last().downloadComplete)
     }
 
+    @Test fun shareTopologyAcceptsOnlyNumericCanonicalPrivateAddresses() {
+        fun row(id: String, source: String) = JSONObject().put("id", id).put("upload", 17).put("download", 34)
+            .put("metadata", JSONObject().put("sourceIP", source).put("inboundUser", "allowed").put("inboundPort", 7890))
+        val rows = JSONArray(listOf(
+            row("ipv4", "192.168.1.2"), row("link", "169.254.2.3"), row("ipv6", "fd12::3"),
+            row("lookup", "a.b.c.d"), row("octal", "192.168.001.2"), row("invalid", "fd12:::3"),
+            row("public", "8.8.8.8"), row("loopback", "::1"), row("scope", "fe80::1%2")
+        ))
+        val byId = LanShareTopology.read(JSONObject().put("connections", rows)).associateBy { it.connectionIds.single() }
+        assertEquals(setOf("ipv4", "link", "ipv6"), byId.keys)
+        assertEquals("192.168.1.2", byId.getValue("ipv4").address)
+        assertEquals("169.254.2.3", byId.getValue("link").address)
+        assertEquals(17L, byId.getValue("ipv6").uploaded)
+    }
+
     @Test fun truncatedShareSnapshotCannotClaimCompleteCounters() {
         val rows = JSONArray()
         fun row(id: String) = JSONObject().put("id", id).put("upload", 0).put("download", 9)

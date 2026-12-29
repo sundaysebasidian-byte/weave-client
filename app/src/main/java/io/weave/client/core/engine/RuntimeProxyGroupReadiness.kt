@@ -9,6 +9,9 @@ internal object RuntimeProxyGroupReadiness {
         "GLOBAL",
         "PASS",
         "REJECT",
+        "REJECT-DROP",
+        // The app's explicit direct proxy is not a provider node.
+        "WEAVE-DIRECT",
     )
 
     fun isReady(
@@ -33,5 +36,5 @@ internal object RuntimeProxyGroupReadiness {
             !isSynthetic(selectedName) && selectedName in memberNames
     }
 
-    private fun isSynthetic(name: String): Boolean = name.trim().uppercase() in syntheticMembers
+    fun isSynthetic(name: String): Boolean = name.trim().uppercase() in syntheticMembers
 }

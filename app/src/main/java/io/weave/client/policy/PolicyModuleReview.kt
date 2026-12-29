@@ -45,12 +45,29 @@ internal class PolicyModuleReview(val previous: PolicyPack?, val next: PolicyPac
 
     private fun capabilities(before: List<PolicyRule>, after: List<PolicyRule>): List<Capability> {
         // The compiler collapses identical declarations; don't overstate this module's scope.
-        fun counts(rules: List<PolicyRule>) = rules.toSet().groupingBy { it.type to it.action }.eachCount()
+        val types = PolicyRuleType.entries
+        val actions = PolicyRuleAction.entries
+        val stride = actions.size
+        fun counts(rules: List<PolicyRule>): IntArray {
+            val result = IntArray(types.size * stride)
+            if (rules.isNotEmpty()) {
+                // The set is used only to recognize exact duplicate declarations; no order escapes.
+                val seen = HashSet<PolicyRule>()
+                for (rule in rules) if (seen.add(rule)) result[rule.type.ordinal * stride + rule.action.ordinal]++
+            }
+            return result
+        }
         val previousCounts = counts(before)
         val candidateCounts = counts(after)
-        return (previousCounts.keys + candidateCounts.keys)
-            .sortedWith(compareBy({ it.first }, { it.second }))
-            .map { key -> Capability(key.first, key.second, previousCounts[key] ?: 0, candidateCounts[key] ?: 0) }
+        return ArrayList<Capability>().apply {
+            // Enum order is exactly the former type/action comparator order.
+            for (type in types) for (action in actions) {
+                val index = type.ordinal * stride + action.ordinal
+                val oldCount = previousCounts[index]
+                val newCount = candidateCounts[index]
+                if (oldCount != 0 || newCount != 0) add(Capability(type, action, oldCount, newCount))
+            }
+        }
     }
 
     private data class OccurrencePartition(val common: List<PolicyRule>, val unmatched: List<PolicyRule>)
