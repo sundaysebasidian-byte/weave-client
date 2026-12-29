@@ -31,17 +31,17 @@ internal enum class NextApkAction { INSTALL, SAVE }
 internal class NextUpdateController(
     private val context: Context,
     private val scope: CoroutineScope,
-    private val readInstalledBuild: (Context) -> Int? = NextApkTransfer::installedOfficialBuild,
+    private val readInstalled: (Context) -> InstalledNextPackage? = NextApkTransfer::installedOfficial,
     private val preferenceStore: () -> SharedPreferences = {
         context.getSharedPreferences("next_release_check", Context.MODE_PRIVATE)
     },
     private val downloadApk: suspend (Context, NextRelease, (Int) -> Unit) -> File = NextApkTransfer::download,
     private val installApk: suspend (Context, NextRelease, File) -> Int = NextApkTransfer::install,
     private val saveApk: suspend (Context, NextRelease, File, Uri) -> Unit = NextApkTransfer::save,
-    private val fetchLatest: suspend (String, Int) -> Pair<Boolean, NextRelease?> = NextReleaseFeed::latest,
+    private val fetchLatest: suspend (String, Int, String) -> Pair<Boolean, NextRelease?> = NextReleaseFeed::latest,
 ) {
     private val prefs by lazy(preferenceStore)
-    private var installedBuild = 0
+    private var installed: InstalledNextPackage? = null
     private var operation: Job? = null
     private var automaticInFlight = false
     private var cancelRequested by mutableStateOf(false)
@@ -74,16 +74,16 @@ internal class NextUpdateController(
         runOperation {
             if (!ready) {
                 val snapshot = withContext(Dispatchers.IO) {
-                    val build = readInstalledBuild(context)
+                    val current = readInstalled(context)?.takeIf { it.build > 0 && NextRelease.supportedAbi(it.abi) }
                     val cutoff = System.currentTimeMillis() - NextRelease.INTERVAL
                     context.cacheDir.listFiles { f ->
                         f.name.startsWith("next-update-") && f.name.endsWith(".apk") && f.lastModified() < cutoff
                     }?.forEach { it.delete() }
-                    Triple(build, prefs.getBoolean("automatic", true),
-                        build?.let { restore(prefs.getString("release", null), it) })
+                    Triple(current, prefs.getBoolean("automatic", true),
+                        current?.let { restore(prefs.getString("release", null), it) })
                 }
                 eligible = snapshot.first != null
-                installedBuild = snapshot.first ?: 0
+                installed = snapshot.first
                 enabled = snapshot.second
                 release = snapshot.third
                 ready = true
@@ -119,6 +119,7 @@ internal class NextUpdateController(
     }
 
     private suspend fun check(manual: Boolean) {
+        val current = installed ?: return
         automaticInFlight = !manual
         val reserved = withContext(Dispatchers.IO) {
             NextRelease.reserve(manual, System.currentTimeMillis(), { prefs.getBoolean("automatic", true) },
@@ -130,7 +131,7 @@ internal class NextUpdateController(
         }
         status = "CHECKING"
         val (compatible, candidate) = try {
-            withContext(Dispatchers.IO) { fetchLatest(BuildConfig.VERSION_NAME, installedBuild) }
+            withContext(Dispatchers.IO) { fetchLatest(BuildConfig.VERSION_NAME, current.build, current.abi) }
         } catch (e: FeedFailure) {
             currentCoroutineContext().ensureActive()
             status = e.status; return
@@ -142,6 +143,10 @@ internal class NextUpdateController(
             status = "NETWORK"; return
         }
         if (!manual && !enabled) return
+        if (candidate != null && candidate.abi != current.abi) {
+            status = "INVALID_FEED"
+            return
+        }
         val previous = release
         if (staged && (candidate == null || previous == null || candidate.url != previous.url ||
                 candidate.digest != previous.digest || candidate.size != previous.size || temp?.isFile != true)) {
@@ -331,16 +336,20 @@ internal class NextUpdateController(
     }
 
     private fun serialize(r: NextRelease): String = JSONObject().put("tag", r.tag).put("name", r.name)
-        .put("digest", "sha256:" + r.digest).put("size", r.size).put("url", r.url).toString()
+        .put("abi", r.abi).put("digest", "sha256:" + r.digest).put("size", r.size).put("url", r.url).toString()
 
-    private fun restore(raw: String?, build: Int): NextRelease? {
+    private fun restore(raw: String?, current: InstalledNextPackage): NextRelease? {
         if (raw == null) return null
         return try {
             val obj = JSONObject(raw)
             val tag = obj.getString("tag")
+            // Historical records had no ABI field and could only have been ARM64.
+            if (obj.has("abi")) {
+                if (obj.optString("abi") != current.abi) return null
+            } else if (current.abi != NextRelease.ARM64) return null
             NextRelease.parse(tag, false, tag.contains("-rc"), BuildConfig.VERSION_NAME,
-                obj.getString("name"), obj.getString("digest"), obj.getLong("size"), obj.getString("url"))
-                ?.takeIf { it.upgrades(BuildConfig.VERSION_NAME, build) }
+                obj.getString("name"), obj.getString("digest"), obj.getLong("size"), obj.getString("url"),
+                current.abi)?.takeIf { it.upgrades(BuildConfig.VERSION_NAME, current.build) }
         } catch (_: JSONException) { null }
     }
 }

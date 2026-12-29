@@ -20,7 +20,6 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
-import java.util.zip.ZipFile
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -36,6 +35,8 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 
 internal class NextApkFailure : IOException("The Weave Next APK could not be verified.")
+
+internal data class InstalledNextPackage(val build: Int, val abi: String)
 
 internal object NextApkTransfer {
     private const val applicationId = "io.weave.client.next"
@@ -58,8 +59,11 @@ internal object NextApkTransfer {
             .connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
     }
 
-    fun installedOfficialBuild(context: Context): Int? {
-        if (!NextRelease.eligible(BuildConfig.BUILD_TYPE, context.packageName, "arm64-v8a" in Build.SUPPORTED_ABIS)) {
+    fun installedOfficialBuild(context: Context): Int? = installedOfficial(context)?.build
+
+    fun installedOfficial(context: Context): InstalledNextPackage? {
+        if (!NextRelease.eligible(BuildConfig.BUILD_TYPE, context.packageName,
+                Build.SUPPORTED_ABIS.any(NextRelease::supportedAbi))) {
             return null
         }
         val info = try {
@@ -72,11 +76,18 @@ internal object NextApkTransfer {
         }
         val app = info.applicationInfo ?: return null
         if (app.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0 || installedSigner(info) != releaseSigner ||
-            !runCatching { isArm64Archive(File(app.sourceDir)) }.getOrDefault(false)
+            !app.splitSourceDirs.isNullOrEmpty()
         ) return null
+        val abi = runCatching { NextApkAbi.installedAbi(File(app.sourceDir), Build.SUPPORTED_ABIS) }
+            .getOrNull() ?: return null
         val build = PackageInfoCompat.getLongVersionCode(info)
-        return build.takeIf { it in 1..Int.MAX_VALUE.toLong() }?.toInt()
+        return build.takeIf { it in 1..Int.MAX_VALUE.toLong() }?.let { InstalledNextPackage(it.toInt(), abi) }
     }
+
+    private fun isUpdateForInstalled(context: Context, release: NextRelease): Boolean =
+        installedOfficial(context)?.let {
+            it.abi == release.abi && release.upgrades(BuildConfig.VERSION_NAME, it.build)
+        } == true
 
     @Suppress("DEPRECATION")
     private fun installedSigner(info: PackageInfo): String? {
@@ -101,7 +112,7 @@ internal object NextApkTransfer {
         allocate: (File) -> Unit,
     ): File =
         coroutineScope {
-            if (installedOfficialBuild(context)?.let { release.upgrades(BuildConfig.VERSION_NAME, it) } != true) {
+            if (!isUpdateForInstalled(context, release)) {
                 throw NextApkFailure()
             }
 
@@ -136,7 +147,7 @@ internal object NextApkTransfer {
         withContext(Dispatchers.IO) {
             if (!DocumentsContract.isDocumentUri(context, destination)) throw NextApkFailure()
             val resolver = context.contentResolver
-            if (installedOfficialBuild(context)?.let { release.upgrades(BuildConfig.VERSION_NAME, it) } != true) {
+            if (!isUpdateForInstalled(context, release)) {
                 throw NextApkFailure()
             }
             verifyArchive(context, release, apk)
@@ -158,7 +169,7 @@ internal object NextApkTransfer {
      * right before its bytes enter the session.
      */
     suspend fun install(context: Context, release: NextRelease, apk: File) = withContext(Dispatchers.IO) {
-        if (installedOfficialBuild(context)?.let { release.upgrades(BuildConfig.VERSION_NAME, it) } != true) {
+        if (!isUpdateForInstalled(context, release)) {
             throw NextApkFailure()
         }
         verifyArchive(context, release, apk)
@@ -179,6 +190,7 @@ internal object NextApkTransfer {
                     }
                 }
                 currentCoroutineContext().ensureActive()
+                if (!isUpdateForInstalled(context, release)) throw NextApkFailure()
                 val result = Intent(context, NextInstallReceiver::class.java).setPackage(context.packageName)
                 // The installer fills in the status extras, so the intent must stay mutable; it is
                 // explicit and the receiver is not exported.
@@ -270,22 +282,7 @@ internal object NextApkTransfer {
             packageInfo.applicationInfo?.let { it.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0 } != true
         ) throw NextApkFailure()
 
-        if (!isArm64Archive(apk)) throw NextApkFailure()
-    }
-
-    private fun isArm64Archive(apk: File): Boolean = ZipFile(apk).use { zip ->
-        val entries = zip.entries()
-        var bridge = false
-        var core = false
-        while (entries.hasMoreElements()) {
-            val entry = entries.nextElement()
-            val name = entry.name
-            if (entry.isDirectory || !name.startsWith("lib/")) continue
-            if (!name.startsWith("lib/arm64-v8a/")) return@use false
-            if (name == "lib/arm64-v8a/libbridge.so") bridge = true
-            if (name == "lib/arm64-v8a/libclash.so") core = true
-        }
-        bridge && core
+        if (NextApkAbi.archiveAbi(apk) != release.abi) throw NextApkFailure()
     }
 
     private fun sha256() = MessageDigest.getInstance("SHA-256")

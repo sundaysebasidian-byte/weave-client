@@ -19,7 +19,7 @@
 
 | 平台 | 系统要求 | 安装包 |
 |---|---|---|
-| [Android 正式版](https://sundaysebasidian-byte.github.io/weave-client/#get-android) | Android 8.0 及以上，ARM64 | 以 `arm64-v8a.apk` 结尾，安装后显示为 **Weave Next** |
+| [Android 正式版](https://sundaysebasidian-byte.github.io/weave-client/#get-android) | Android 8.0 及以上 | 普通 ARM64 手机选择 `arm64-v8a.apk`；发版页提供时，x86_64 设备或模拟器选择 `x86_64.apk`。安装后均显示为 **Weave Next** |
 | [Windows 正式版](https://sundaysebasidian-byte.github.io/weave-client/#get-windows) | Windows 10 22H2 或 Windows 11，x64 | 以 `x64-Setup.exe` 结尾 |
 
 [官网下载页](https://sundaysebasidian-byte.github.io/weave-client/)给出每个平台的最新正式版，点按钮直接下载；历史版本见[所有版本](https://sundaysebasidian-byte.github.io/weave-client/releases.html)。两个平台独立发版，版本号不必相同。安装前请对照 [GitHub 发布页](https://github.com/sundaysebasidian-byte/weave-client/releases)上的 SHA-256 核对安装包。
@@ -36,7 +36,7 @@ Weave 不提供节点或订阅。你可以先用[在线演示](https://sundayseb
 
 ### 更新与迁移
 
-- **Android**：在「设置 → 关于 → 应用更新」检查新版。若手机上装的是旧包名的 Weave，安装 Weave Next 不会覆盖它。先从旧应用导出加密备份，再到新应用恢复并核对，确认无误后再移除旧版。[迁移步骤](docs/ANDROID_PACKAGE_MIGRATION.md)
+- **Android**：在「设置 → 关于 → 应用更新」检查新版，更新包必须与当前正式安装包的原生架构一致。也可从发行页手动下载同架构 APK。若手机上装的是旧包名的 Weave，安装 Weave Next 不会覆盖它。先从旧应用导出加密备份，再到新应用恢复并核对，确认无误后再移除旧版。[迁移步骤](docs/ANDROID_PACKAGE_MIGRATION.md)
 - **Windows**：在「设置」中检查更新。旧预览版没有正式版更新密钥，首次升级请手动下载并运行安装包。[安装与升级](windows/README.md)
 - 两端都可以关闭自动检查，安装更新前需要你确认。
 

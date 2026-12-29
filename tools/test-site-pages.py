@@ -65,6 +65,27 @@ class SitePagesTest(unittest.TestCase):
         self.assertNotIn('1.1.0-build9', index)             # 草稿不公开
         self.assertIn('2026-12-11', index)                  # 日期按北京时间
 
+    def test_dual_android_download_keeps_arm64_primary_and_explicit_x86_secondary(self):
+        arm='Weave-Next-1.0.0-build7-arm64-v8a.apk'
+        x86='Weave-Next-1.0.0-build7-x86_64.apk'
+        both=release('weave-next-v1.0.0','2026-12-10T16:30:00Z',[x86,arm])
+        data=[r if r['tag_name']!=both['tag_name'] else both for r in RELEASES]
+        _,_,read=self.build(json.dumps(data))
+        download=read('index.html')
+        self.assertLess(download.index(arm),download.index(x86))
+        self.assertIn('class="pill primary get-btn" href="'+both['assets'][1]['browser_download_url'],download)
+        self.assertIn('class="pill get-btn secondary-abi" href="'+both['assets'][0]['browser_download_url'],download)
+        self.assertIn('x86_64 (21.9 MB)',download)
+        self.assertIn('Android x86_64 (.apk)',read('releases.html'))
+        self.assertIn('Android ARM64 (.apk)',read('releases.html'))
+        # Reorder API assets; the output still explicitly selects the same architecture.
+        both['assets'].reverse()
+        _,_,other=self.build(json.dumps(data))
+        self.assertEqual(download,other('index.html'))
+        for bad in ([x86],[arm,arm],[arm,x86,x86]):
+            bad_release=release('weave-next-v1.0.0','2026-12-10T16:30:00Z',bad)
+            with self.assertRaises(ValueError):pages.download_card('android',bad_release,0)
+
     def test_releases_page_links_versions_to_changelog(self):
         _, missing, read = self.build()
         rel = read('releases.html')

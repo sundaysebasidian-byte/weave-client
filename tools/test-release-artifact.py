@@ -1,4 +1,4 @@
-import importlib.util,re,unittest
+import hashlib, importlib.util, io, re, struct, tempfile, unittest, zipfile
 from pathlib import Path
 spec=importlib.util.spec_from_file_location('releasecheck',Path(__file__).with_name('verify-android-artifact.py'));check=importlib.util.module_from_spec(spec);spec.loader.exec_module(check)
 class ReleaseArtifactPolicyTest(unittest.TestCase):
@@ -85,4 +85,60 @@ class ReleaseArtifactPolicyTest(unittest.TestCase):
         release['assets'].append(self.release(build=144)['assets'][0])
         errors = check.published_release_violations(release, 'stable', '0.4.21', 143, 1337, 'a' * 64)
         self.assertEqual(['GitHub release has more than one matching Weave Next ARM64 APK'], errors)
+    def test_explicit_x86_policy_keeps_default_arm_guard(self):
+        meta=self.metadata(abis=['x86_64'])
+        self.assertIn('Expected exactly one ARM64 ABI', check.violations(meta,'candidate','0.4.0-rc1',107))
+        self.assertEqual([],check.violations(meta,'candidate','0.4.0-rc1',107,expected_abi='x86_64'))
+        self.assertIn('Expected exactly one X86_64 ABI',check.violations(self.metadata(),'candidate','0.4.0-rc1',107,expected_abi='x86_64'))
+        self.assertIn('Expected exactly one X86_64 ABI',check.violations(self.metadata(abis=['arm64-v8a','x86_64']),'candidate','0.4.0-rc1',107,expected_abi='x86_64'))
+
+    def test_x86_public_asset_and_arm_stay_separate(self):
+        r=self.release()
+        r['assets'] += [dict(a, name=a['name'].replace('arm64-v8a','x86_64').replace('ARM64','X86_64'))
+                        for a in r['assets']]
+        self.assertEqual([], check.published_release_violations(r,'stable','0.4.21',143,1337,'a'*64))
+        self.assertEqual([], check.published_release_violations(r,'stable','0.4.21',143,1337,'a'*64,'x86_64'))
+        r['assets'].append(dict(r['assets'][3]))
+        self.assertEqual([],check.published_release_violations(r,'stable','0.4.21',143,1337,'a'*64))
+        self.assertIn('GitHub release has more than one matching Weave Next X86_64 APK',check.published_release_violations(r,'stable','0.4.21',143,1337,'a'*64,'x86_64'))
+
+    def test_native_archive_path_and_elf_machine(self):
+        def header(machine):
+            b=bytearray(64); b[:7]=bytes((127,69,76,70,2,1,1))
+            struct.pack_into('<HHI',b,16,3,machine,1);struct.pack_into('<H',b,52,64)
+            return bytes(b)
+        def audit(abi, rows):
+            data=io.BytesIO()
+            with zipfile.ZipFile(data,'w') as z:
+                for name, value in rows:z.writestr(name,value)
+            data.seek(0)
+            with zipfile.ZipFile(data) as z:return check.native_archive_violations(z,abi)
+        for abi,machine in check.ABI_MACHINE.items():
+            rows=[(f'lib/{abi}/libbridge.so',header(machine)),(f'lib/{abi}/libclash.so',header(machine))]
+            self.assertEqual([],audit(abi,rows))
+            self.assertTrue(audit(abi,rows[:1]))
+            self.assertTrue(audit(abi,[(rows[0][0],header(62 if machine==183 else 183)),rows[1]]))
+            self.assertTrue(audit(abi,rows+[('lib/x86/libother.so',header(machine))]))
+            self.assertTrue(audit(abi,rows+[('lib/'+abi+'/../libother.so',header(machine))]))
+            self.assertTrue(audit(abi,[(rows[0][0],b'short'),rows[1]]))
+
+    def test_dual_material_uses_all_actual_bytes_and_canonical_urls(self):
+        version='0.8.37'; code=205;tag='weave-next-v'+version
+        names=check.expected_dual_names(version,code)
+        with tempfile.TemporaryDirectory() as tmp:
+            directory=Path(tmp);assets=[]
+            for n in names:
+                b=n.encode();(directory/n).write_bytes(b)
+                assets.append({'name':n,'size':len(b),'digest':'sha256:'+hashlib.sha256(b).hexdigest(),
+                    'state':'uploaded','browser_download_url':f'https://github.com/sundaysebasidian-byte/weave-client/releases/download/{tag}/{n}'})
+            release={'tag_name':tag,'draft':False,'prerelease':False,'assets':list(reversed(assets))}
+            self.assertEqual([],check.dual_material_violations(release,'stable',version,code,directory))
+            for change in ({'digest':'sha256:'+'a'*64},{'size':True},{'browser_download_url':'https://example.invalid/app.apk'},{'state':'new'}):
+                wrong=dict(release,assets=[dict(release['assets'][0],**change)]+release['assets'][1:])
+                self.assertTrue(check.dual_material_violations(wrong,'stable',version,code,directory))
+            self.assertTrue(check.dual_material_violations(dict(release,assets=release['assets'][:5]),'stable',version,code,directory))
+            self.assertTrue(check.dual_material_violations(dict(release,assets=[assets[1]]+assets[1:]),'stable',version,code,directory))
+            (directory/names[-1]).write_bytes(b'different')
+            self.assertTrue(check.dual_material_violations(release,'stable',version,code,directory))
+
 if __name__=='__main__':unittest.main()

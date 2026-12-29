@@ -281,6 +281,7 @@ quality_cases=(
   io.weave.client.ui.update.NextReleaseFeedTest#conflictingSignedLookingAssetsAreNotAnUpdate
   io.weave.client.ui.update.NextUpdateOptOutTest#manualRefreshRetainsOnlyAStillAvailableVerifiedDownload
   io.weave.client.ui.update.NextUpdateOptOutTest#manualRefreshRemovesAnOutdatedAutomaticNotice
+  io.weave.client.ui.update.NextUpdateOptOutTest#installedAbiRejectsForeignFeedAndRestoredReleaseWithoutLosingCurrentSelection
   io.weave.client.ui.update.NextUpdateOptOutTest#evictedUpdateCanBeDownloadedAgainWithoutClosingSettings
   io.weave.client.ui.update.NextUpdateOptOutTest#optingOutCancelsAnActiveCheckAndStillPermitsManualChecks
   io.weave.client.ui.update.NextUpdateOptOutTest#failedExportKeepsVerifiedDownloadAndOnlyMatchingInstallResultUnlocksIt

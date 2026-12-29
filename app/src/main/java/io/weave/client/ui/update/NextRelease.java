@@ -9,21 +9,26 @@ import java.util.function.LongSupplier;
 /** Normalized metadata, never an installer authorization. Adapted from R009's AndroidReleasePolicy. */
 public final class NextRelease {
     public static final String REPO = "sundaysebasidian-byte/weave-client", PREFIX = "weave-next-v";
+    public static final String ARM64 = "arm64-v8a", X86_64 = "x86_64";
     public static final long MAX_BYTES = 96L * 1024 * 1024, INTERVAL = 86_400_000L;
     private static final Pattern VERSION = Pattern.compile("(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})(?:-rc([1-9][0-9]{0,5}))?");
     private static final Pattern SHA = Pattern.compile("sha256:[0-9a-f]{64}");
-    public final String tag, version, name, digest, url;
+    public final String tag, version, name, digest, url, abi;
     public final int build;
     public final long size;
 
-    private NextRelease(String tag, String version, int build, String name, String digest, long size) {
+    private NextRelease(String tag, String version, int build, String name, String digest, long size, String abi) {
         this.tag = tag; this.version = version; this.build = build; this.name = name;
-        this.digest = digest; this.size = size;
+        this.digest = digest; this.size = size; this.abi = abi;
         this.url = "https://github.com/" + REPO + "/releases/download/" + tag + "/" + name;
     }
 
-    static boolean eligible(String type, String id, boolean arm64) {
-        return "release".equals(type) && "io.weave.client.next".equals(id) && arm64;
+    static boolean eligible(String type, String id, boolean nativeAbi) {
+        return "release".equals(type) && "io.weave.client.next".equals(id) && nativeAbi;
+    }
+
+    static boolean supportedAbi(String abi) {
+        return ARM64.equals(abi) || X86_64.equals(abi);
     }
 
     static boolean due(long now, long last) {
@@ -50,17 +55,22 @@ public final class NextRelease {
 
     static NextRelease parse(String tag, boolean draft, boolean prerelease, String localVersion,
                              String name, String githubDigest, long size, String browserUrl) {
-        if (draft || !tag.startsWith(PREFIX)) return null;
+        return parse(tag, draft, prerelease, localVersion, name, githubDigest, size, browserUrl, ARM64);
+    }
+
+    static NextRelease parse(String tag, boolean draft, boolean prerelease, String localVersion,
+                             String name, String githubDigest, long size, String browserUrl, String abi) {
+        if (!supportedAbi(abi) || draft || !tag.startsWith(PREFIX)) return null;
         String version = tag.substring(PREFIX.length());
         Matcher target = VERSION.matcher(version), local = VERSION.matcher(localVersion);
         if (!target.matches() || !local.matches() || (target.group(4) != null) != prerelease ||
                 (prerelease && local.group(4) == null)) return null;
-        String prefix = "Weave-Next-" + version + "-build", suffix = "-arm64-v8a.apk";
+        String prefix = "Weave-Next-" + version + "-build", suffix = "-" + abi + ".apk";
         if (!name.startsWith(prefix) || !name.endsWith(suffix)) return null;
         String code = name.substring(prefix.length(), name.length() - suffix.length());
         if (!code.matches("[1-9][0-9]{0,9}") || Long.parseLong(code) > Integer.MAX_VALUE ||
                 size <= 0 || size > MAX_BYTES || !SHA.matcher(githubDigest).matches()) return null;
-        NextRelease r = new NextRelease(tag, version, Integer.parseInt(code), name, githubDigest.substring(7), size);
+        NextRelease r = new NextRelease(tag, version, Integer.parseInt(code), name, githubDigest.substring(7), size, abi);
         return r.url.equals(browserUrl) ? r : null;
     }
 

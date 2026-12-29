@@ -28,11 +28,11 @@ bash tools/audit-local-release.sh
 
 默认分别构建 ARM64、ARM32、x86、x86_64；不会生成包含四套内核的 universal APK。
 只构建现代 ARM64 手机可增加 `-PweaveArm64Only=true`。
-无发行签名配置时，`assembleRelease` 输出未签名 APK，不能直接安装。
+无发行签名配置时，`assembleRelease` 输出未签名 APK，不能直接安装。正式发布以 ARM64 为默认；x86_64 独立包仅在对应架构的原生测试、原生产签名及对应源码/许可证检查通过后发布，不能用另一个架构的验收替代。两者同一包名、版本号、构建号，架构不同的 APK 不应互相覆盖。
 
 ## 在隔离模拟器上验证
 
-[Android CI](../.github/workflows/android.yml) 使用 Intel Mac 上的独立 x86_64 模拟器，检查加密存储、订阅更新、跨进程读写和启动恢复等场景。系统镜像由工作流按分支选择。这些测试不代表签名 ARM64 安装包已通过真机验收。
+[Android CI](../.github/workflows/android.yml) 使用 Intel Mac 上的独立 x86_64 模拟器，检查加密存储、订阅更新、跨进程读写和启动恢复等场景。系统镜像由工作流按分支选择。Android daily 发版 PR 额外使用 Linux 独立 x86_64 API 37 模拟器，复用同一次 CI 构建保全的普通 APK/测试包与独立 picker 包，不重复 Gradle 构建；任何环境未通过预检均保留失败记录。这些测试不是签名安装包覆盖升级或真实物理设备的验收。
 
 本地复现时，先设置 `ANDROID_HOME`，创建空白、可丢弃的测试模拟器，再构建 `:app:assembleDebug` 和 `:app:assembleDebugAndroidTest`。下面的 `emulator-5580` 只是示例，请换成该模拟器的实际序列号：
 
