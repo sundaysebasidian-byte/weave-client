@@ -12,7 +12,7 @@ jobs:
       github.ref == 'refs/heads/weave-ftl-cloud-qa' &&
       github.workflow_ref == 'sundaysebasidian-byte/weave-client/.github/workflows/ftl-spark-dispatch.yml@refs/heads/weave-ftl-cloud-qa' &&
       github.event_name == 'push' &&
-      github.event.before == 'b00f4799e3a8434c8957b1e5c566a38c3e5c7b36' &&
+      github.event.before == 'db1292b8d77a084fa3d8091d1eeabfe0260f9407' &&
       github.event.created == false &&
       github.event.deleted == false &&
       github.event.forced == false &&
