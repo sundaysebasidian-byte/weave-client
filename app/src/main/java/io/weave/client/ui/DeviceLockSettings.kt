@@ -12,6 +12,8 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -74,7 +76,9 @@ private fun LockPicture(closed: Boolean, description: String?) {
     val open by animateFloatAsState(if (closed) 0f else 1f, WeaveMotion.settle(), label = "shackle")
     val line = remember { OneStroke(260) }
     val ink = MaterialTheme.colorScheme.onSurface
-    Canvas(Modifier.widthIn(max = 420.dp).fillMaxWidth().aspectRatio(2f)
+    // Landscape phones: leave room for the status below the picture.
+    val short = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() } < 480.dp
+    Canvas(Modifier.widthIn(max = if (short) 260.dp else 420.dp).fillMaxWidth().aspectRatio(2f)
         .then(if (description == null) Modifier else Modifier.semantics { contentDescription = description })) {
         line.padlock(open)
         inkLine(line, ink)
