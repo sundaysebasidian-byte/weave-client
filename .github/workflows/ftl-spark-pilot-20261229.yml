@@ -1,4 +1,4 @@
-name: Single Spark Android17 physical ARM64 pilot B204
+name: Single Spark Android16 ARM64 targeted B205 acceptance candidate
 on:
   push:
     branches: [weave-ftl-spark-qa-20261229]
@@ -15,64 +15,158 @@ jobs:
       github.ref == 'refs/heads/weave-ftl-spark-qa-20261229' &&
       github.workflow_ref == 'sundaysebasidian-byte/weave-client/.github/workflows/ftl-spark-pilot-20261229.yml@refs/heads/weave-ftl-spark-qa-20261229' &&
       github.event_name == 'push' &&
-      github.event.before == 'e45d54902d1685f7b270997638b1a8ea8925c6d9' &&
+      github.event.before == 'c7bc242c238c35b21b4ce4bd748ed8477c23bdec' &&
       github.event.created == false &&
       github.event.deleted == false &&
       github.event.forced == false &&
       github.run_attempt == '1'
     runs-on: ubuntu-24.04
-    timeout-minutes: 17
+    timeout-minutes: 18
     permissions:
+      actions: read
       id-token: write
     steps:
-      - name: Prestage immutable signed public B204 only
+      - name: Exact current verified PR artifact intake (must precede Google auth)
         shell: bash
-        timeout-minutes: 3
+        timeout-minutes: 4
+        env:
+          GH_ARTIFACT_TOKEN: ${{ github.token }}
         run: |
           set +x
           set -euo pipefail
-          python3 -I -B -  <<'PY_PREFLIGHT'
-          """Exact original branch context; no cloud call."""
-          import json,os,pathlib,re,sys
+          umask 077
+          python3 -I -B - <<'PY_INTAKE'
+          """Read-only GitHub exact linked candidate artifact intake; no Google or production signing."""
+          import base64, hashlib, io, json, os, pathlib, re, stat, sys, time, urllib.error, urllib.parse, urllib.request, zipfile
           REPO="sundaysebasidian-byte/weave-client"
+          RUN=52498901868
+          JOB=162415471809
+          ARTIFACT=18135601377
+          HEAD="516b8af4f61ffceef98e1644a2558bd3f0215b90"
+          CHECKOUT="530e22d1e51a2e9f4e1599d3b1e402129af4bc76"
+          TREE="bea3a2e3f4d9a89e8f2dc42b6456a835dcbd8eca"
+          ARCHIVE_BYTES=52990675
+          ARCHIVE_SHA="434914ee44def95e2b15ddccf2c8ff0d6df9e92989203710c886c2c349b2b4c2"
+          APP="apk/debug/app-arm64-v8a-debug.apk"
+          TEST="apk/androidTest/debug/app-debug-androidTest.apk"
+          RECEIPT="weave-early-debug-build.txt"
+          MEMBERS={
+           APP:(114449452,"7600717d9ae45155f8bbd273a46e52d384846e7ad2203cd601c62d25cbddfb79"),
+           TEST:(3385639,"a58b0fcbbc5f53ab74b33363b3c61c52fa741063e647fa89d33cce70a2269b23"),
+           RECEIPT:(383,"1ea83b20841f5d963e604286cdc59aad46ef35abe2270e07fca0d44dd619c848"),
+          }
+          CORE="65a02aab445b9356ba59d5d9e7526dc283744c25e28e00659629d822444842aa"
+          QA_BEFORE="c7bc242c238c35b21b4ce4bd748ed8477c23bdec"
           REF="refs/heads/weave-ftl-spark-qa-20261229"
-          OLD="e45d54902d1685f7b270997638b1a8ea8925c6d9"
           WORKFLOW=REPO+"/.github/workflows/ftl-spark-pilot-20261229.yml@"+REF
-          def require(condition):
-              if not condition:raise ValueError("exact new one-shot FTL context required")
-          def unique(pairs):
-              obj={}
-              for key,value in pairs:
-                  require(key not in obj);obj[key]=value
-              return obj
-          def check(env,event):
-              expected={"GITHUB_ACTIONS":"true","GITHUB_REPOSITORY":REPO,"GITHUB_REPOSITORY_ID":"1335945585",
-                        "GITHUB_REPOSITORY_OWNER_ID":"292981763","GITHUB_REF":REF,"GITHUB_REF_TYPE":"branch",
-                        "GITHUB_WORKFLOW_REF":WORKFLOW,"GITHUB_EVENT_NAME":"push","GITHUB_RUN_ATTEMPT":"1",
-                        "GITHUB_JOB":"pilot","RUNNER_ENVIRONMENT":"github-hosted","RUNNER_OS":"Linux","RUNNER_ARCH":"X64"}
-              require(all(env.get(k)==v for k,v in expected.items()))
-              require(not any(env.get(k,"").lower() in ("true","1") for k in ("RUNNER_DEBUG","ACTIONS_RUNNER_DEBUG","ACTIONS_STEP_DEBUG")))
-              sha=env.get("GITHUB_SHA","")
-              require(bool(re.fullmatch("[0-9a-f]{40}",sha)) and sha!=OLD and env.get("GITHUB_WORKFLOW_SHA")==sha)
-              require(type(event) is dict and event.get("before")==OLD and event.get("after")==sha and event.get("ref")==REF and
-                      event.get("created") is False and event.get("deleted") is False and event.get("forced") is False)
+          AUTH_CUTOFF="1798541917"  # deliberately INERT until root review & separate authorization
+          
+          def need(ok): 
+              if not ok: raise ValueError("exact candidate intake denied")
+          def unique(items):
+              out={}
+              for k,v in items: need(k not in out);out[k]=v
+              return out
+          def sha(b):return hashlib.sha256(b).hexdigest()
+          def check_context(env,event,now):
+              exact={"GITHUB_ACTIONS":"true","GITHUB_REPOSITORY":REPO,"GITHUB_REPOSITORY_ID":"1335945585",
+                     "GITHUB_REPOSITORY_OWNER_ID":"292981763","GITHUB_REF":REF,"GITHUB_REF_TYPE":"branch",
+                     "GITHUB_WORKFLOW_REF":WORKFLOW,"GITHUB_EVENT_NAME":"push","GITHUB_RUN_ATTEMPT":"1",
+                     "GITHUB_JOB":"pilot","RUNNER_ENVIRONMENT":"github-hosted","RUNNER_OS":"Linux","RUNNER_ARCH":"X64"}
+              need(all(env.get(k)==v for k,v in exact.items()))
+              need(not any(env.get(k,"").lower() in ("true","1") for k in ("RUNNER_DEBUG","ACTIONS_RUNNER_DEBUG","ACTIONS_STEP_DEBUG")))
+              commit=env.get("GITHUB_SHA","");need(re.fullmatch("[0-9a-f]{40}",commit) and commit!=QA_BEFORE and env.get("GITHUB_WORKFLOW_SHA")==commit)
+              need(type(event) is dict and event.get("before")==QA_BEFORE and event.get("after")==commit and event.get("ref")==REF and
+                 all(event.get(k) is False for k in ("created","deleted","forced")))
+              need(re.fullmatch("[0-9]{10}",AUTH_CUTOFF) and type(now) is int and now+90<int(AUTH_CUTOFF)<=now+1800)
+          
+          def validate_remote(run,job,a):
+              need(run["id"]==RUN and run["head_sha"]==HEAD and run["run_attempt"]==1 and run["event"]=="pull_request")
+              need(job["id"]==JOB and job["run_id"]==RUN and job["status"]=="completed" and job["conclusion"]=="success" and job["name"]=="linux-verification")
+              need(a["id"]==ARTIFACT and a["name"]=="Weave-Android-ARM64-debug-acceptance" and a["size_in_bytes"]==ARCHIVE_BYTES and a["digest"]=="sha256:"+ARCHIVE_SHA and a["expired"] is False)
+              w=a["workflow_run"]
+              need(w["id"]==RUN and w["repository_id"]==1335945585 and w["head_repository_id"]==1335945585 and w["head_sha"]==HEAD and w["head_branch"]=="ux/android-daily-0.8.37-b205-1229")
+          
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*a,**k):return None
+          def opener():return urllib.request.build_opener(NoRedirect)
+          def json_read(client,path,token):
+              url="https://api.github.com/repos/"+REPO+path
+              req=urllib.request.Request(url,headers={"Authorization":"Bearer "+token,"Accept":"application/vnd.github+json","User-Agent":"Weave-private-QA"})
+              with client.open(req,timeout=15) as r:
+                  need(r.status==200);b=r.read(262145);need(len(b)<=262144)
+              return json.loads(b,object_pairs_hook=unique)
+          def allowed_download_uri(uri):
+              p=urllib.parse.urlsplit(uri)
+              return (p.scheme=="https" and p.hostname is not None and p.port in (None,443) and p.username is None and p.password is None and not p.fragment
+                  and (p.hostname.endswith(".blob.core.windows.net") or p.hostname.endswith(".actions.githubusercontent.com") or p.hostname in ("objects.githubusercontent.com","release-assets.githubusercontent.com")))
+          def download_archive(client,token,path):
+              url="https://api.github.com/repos/"+REPO+"/actions/artifacts/"+str(ARTIFACT)+"/zip"
+              req=urllib.request.Request(url,headers={"Authorization":"Bearer "+token,"Accept":"application/vnd.github+json","User-Agent":"Weave-private-QA"})
+              try:
+                  with client.open(req,timeout=20):raise ValueError("expected GitHub archive redirect")
+              except urllib.error.HTTPError as got:
+                  need(got.code==302);uri=got.headers.get("Location","")
+              need(allowed_download_uri(uri))
+              # The separate request carries no GitHub authorization; never print signed Location.
+              req=urllib.request.Request(uri,headers={"User-Agent":"Weave-private-QA"})
+              digest=hashlib.sha256();n=0
+              with client.open(req,timeout=75) as rsp,path.open("xb") as out:
+                  need(rsp.status==200)
+                  while block:=rsp.read(1024*1024):
+                      n+=len(block);need(n<=ARCHIVE_BYTES);digest.update(block);out.write(block)
+              need(n==ARCHIVE_BYTES and digest.hexdigest()==ARCHIVE_SHA)
+          
+          def validate_archive(path,root):
+              need(path.is_file() and not path.is_symlink() and path.stat().st_size==ARCHIVE_BYTES)
+              with path.open("rb") as f:need(hashlib.file_digest(f,"sha256").hexdigest()==ARCHIVE_SHA)
+              with zipfile.ZipFile(path) as z:
+                  need(len(z.infolist())==len(MEMBERS) and set(z.namelist())==set(MEMBERS) and z.testzip() is None)
+                  for n,(size,expected) in MEMBERS.items():
+                      m=z.getinfo(n);need(not m.is_dir() and not stat.S_ISLNK((m.external_attr>>16)&0xffff) and m.file_size==size)
+                      with z.open(n) as f:need(hashlib.file_digest(f,"sha256").hexdigest()==expected)
+                  lines=z.read(RECEIPT).decode("utf-8").splitlines();need(len(lines)==6 and dict(x.split("=",1) for x in lines[:4])==
+                    {"commit":CHECKOUT,"tree":TREE,"workflow_run":str(RUN),"run_attempt":"1"})
+                  seen=set()
+                  for ln in lines[4:]:
+                      h,n=ln.split();need(n.startswith("app/build/outputs/") and n.removeprefix("app/build/outputs/") in (APP,TEST))
+                      target=n.removeprefix("app/build/outputs/");need(target not in seen);seen.add(target)
+                      need(MEMBERS[target][1]==h)
+                  need(seen=={APP,TEST})
+                  for n,outname in ((APP,"app.apk"),(TEST,"test.apk")):
+                      out=root/outname
+                      with z.open(n) as src,out.open("xb") as sink:
+                          while b:=src.read(1024*1024):sink.write(b)
+                      with out.open("rb") as f:need(hashlib.file_digest(f,"sha256").hexdigest()==MEMBERS[n][1])
+              with zipfile.ZipFile(root/"app.apk") as a:
+                  libs=[n for n in a.namelist() if n.startswith("lib/") and n.endswith(".so")]
+                  need(len(libs)==5 and {x.split("/")[1] for x in libs}=={"arm64-v8a"})
+                  for n in libs:
+                      with a.open(n) as f:
+                          hdr=f.read(20);need(hdr[:4]==b"\x7fELF" and hdr[4:6]==b"\x02\x01" and int.from_bytes(hdr[18:20],"little")==183)
+                  with a.open("lib/arm64-v8a/libclash.so") as f:need(hashlib.file_digest(f,"sha256").hexdigest()==CORE)
+              return {"source_run":RUN,"attempt":1,"checkout":CHECKOUT,"tree":TREE,"head":HEAD,
+                      "artifact_id":ARTIFACT,"archive_sha":ARCHIVE_SHA,"abi":"arm64-v8a","core_sha":CORE,
+                      "app_sha":MEMBERS[APP][1],"test_sha":MEMBERS[TEST][1],"native_not_yet_run":True}
           def main():
               try:
-                  p=pathlib.Path(os.environ["GITHUB_EVENT_PATH"])
-                  require(p.is_file() and not p.is_symlink() and 0<p.stat().st_size<=2*1024*1024)
-                  check(os.environ,json.loads(p.read_bytes().decode("utf-8",errors="strict"),object_pairs_hook=unique))
-                  print("Exact one-shot hosted context verified; no cloud use yet")
-              except (ValueError,KeyError,OSError,UnicodeDecodeError):
-                  print("PRESTAGE_HOLD: invalid exact hosted context",file=sys.stderr);return 1
+                  p=pathlib.Path(os.environ["GITHUB_EVENT_PATH"]);need(p.is_file() and not p.is_symlink() and 0<p.stat().st_size<=2*1024*1024)
+                  check_context(os.environ,json.loads(p.read_bytes(),object_pairs_hook=unique),int(time.time()))
+                  root=pathlib.Path(os.environ["RUNNER_TEMP"])/"weave-ftl-b205-arm36";need(root.parent.is_dir() and not root.parent.is_symlink())
+                  root.mkdir(mode=0o700)
+                  token=os.environ.pop("GH_ARTIFACT_TOKEN");need(bool(token))
+                  client=opener()
+                  validate_remote(json_read(client,"/actions/runs/"+str(RUN),token),json_read(client,"/actions/jobs/"+str(JOB),token),
+                                  json_read(client,"/actions/artifacts/"+str(ARTIFACT),token))
+                  download_archive(client,token,root/"arm-early.zip")
+                  print(json.dumps(validate_archive(root/"arm-early.zip",root),sort_keys=True))
+              except Exception:
+                  # Exceptions from HTTP may embed signed URL/credentials: never serialize them.
+                  print("ARM_ARTIFACT_INTAKE_HOLD",file=sys.stderr);return 1
               return 0
           if __name__=="__main__":sys.exit(main())
-          PY_PREFLIGHT
+          PY_INTAKE
           command -v gcloud
-          gcloud --version
-          apk="$RUNNER_TEMP/weave-spark-pilot-b204.apk"
-          test ! -e "$apk" && test ! -L "$apk"
-          curl --fail --silent --show-error --location --max-time 90 --max-redirs 4 --proto '=https' --proto-redir '=https' 'https://github.com/sundaysebasidian-byte/weave-client/releases/download/weave-next-v0.8.36/Weave-Next-0.8.36-build204-arm64-v8a.apk' -o "$apk"
-          echo "c7a3293b0a0b62cbf1836edf1967cc61159b6c5da855a3296e70ebcee982ec8a  $apk" | sha256sum -c
       - name: Short-lived exact federated identity
         id: auth
         uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093
@@ -86,23 +180,23 @@ jobs:
           create_credentials_file: false
           export_environment_variables: false
           cleanup_credentials: true
-      - name: Exact Spark billing/catalog guard and one unre-signed Android17 physical Robo test
+      - name: Effective managed-bucket permission and one stable ARM36 target
         shell: bash
-        timeout-minutes: 13
+        timeout-minutes: 12
         env:
           QA_TOKEN: ${{ steps.auth.outputs.access_token }}
         run: |
           set +x
           set -euo pipefail
           umask 077
-          apk="$RUNNER_TEMP/weave-spark-pilot-b204.apk"
-          test -f "$apk" && test ! -L "$apk"
-          echo "c7a3293b0a0b62cbf1836edf1967cc61159b6c5da855a3296e70ebcee982ec8a  $apk" | sha256sum -c
-          qa=$(mktemp -d "$RUNNER_TEMP/weave-ftl-b204.XXXXXX")
-          case "$qa" in "$RUNNER_TEMP"/weave-ftl-b204.*) ;; *) exit 2 ;; esac
-          trap 'rm -rf -- "$qa"; rm -f -- "$apk"' EXIT
+          qa="$RUNNER_TEMP/weave-ftl-b205-arm36"
+          test -d "$qa" && test ! -L "$qa"
+          test -f "$qa/app.apk" && test ! -L "$qa/app.apk"
+          test -f "$qa/test.apk" && test ! -L "$qa/test.apk"
+          trap 'rm -rf -- "$qa"' EXIT
           tokenfile="$qa/token"
-          test -n "${QA_TOKEN:-}"
+          test ! -e "$tokenfile" && test ! -L "$tokenfile"
+          test -n "$QA_TOKEN"
           printf '%s' "$QA_TOKEN" > "$tokenfile"
           unset QA_TOKEN
           export CLOUDSDK_CONFIG="$qa/gcloud-config"
@@ -110,69 +204,103 @@ jobs:
           export CLOUDSDK_CORE_LOG_HTTP=false
           mkdir -m 700 "$CLOUDSDK_CONFIG"
           billing_disabled() {
-            test "$(gcloud --access-token-file="$tokenfile" billing projects describe weave-arm-qa --format='value(billingEnabled)' --quiet)" = False
+            test "$(timeout 30s gcloud --access-token-file="$tokenfile" billing projects describe weave-arm-qa --format='value(billingEnabled)' --quiet)" = False
           }
           billing_disabled
-          gcloud --access-token-file="$tokenfile" firebase test android models describe b8q --project=weave-arm-qa --format=json --quiet > "$qa/model.json"
-          gcloud --access-token-file="$tokenfile" firebase test android versions describe 37 --project=weave-arm-qa --format=json --quiet > "$qa/version.json"
+          timeout 30s gcloud --access-token-file="$tokenfile" firebase test android models describe MediumPhone.arm --project=weave-arm-qa --format=json --quiet > "$qa/model.json"
+          timeout 30s gcloud --access-token-file="$tokenfile" firebase test android versions describe 36 --project=weave-arm-qa --format=json --quiet > "$qa/version.json"
           python3 -I -B - "$qa/model.json" "$qa/version.json" <<'PY_CATALOG'
-          """Exact API37 physical target; no dynamic model selection."""
-          import json
-          import pathlib
-          import sys
-          MAX_JSON = 131072
-          
-          def need(ok):
-              if not ok: raise ValueError("unsupported exact selected physical Android17 target")
-          def unique(pairs):
+          """Fixed stable ARM64 Android 16 virtual phone. No dynamic model or preview fallback."""
+          import json, pathlib, sys
+          def need(x):
+              if not x:raise ValueError("fixed ARM64 virtual catalog denied")
+          def unique(items):
               d={}
-              for k,v in pairs:
-                  need(k not in d);d[k]=v
+              for k,v in items:need(k not in d);d[k]=v
               return d
-          def no_constants(_): raise ValueError("invalid catalog")
-          def read_file(p):
-              f=pathlib.Path(p);need(f.is_file() and not f.is_symlink() and 0 < f.stat().st_size <= MAX_JSON)
-              return json.loads(f.read_bytes().decode("utf-8", errors="strict"),object_pairs_hook=unique,parse_constant=no_constants)
-          def strings(x):
-              need(type(x) is list and all(type(v) is str and bool(v) for v in x))
-              return x
-          def safe_tags(v):
-              for tag in strings(v):
-                  normal=tag.lower().replace("_","-").replace(" ","-")
-                  need(normal not in ("deprecated","reduced-stability","unavailable"))
-          def validate(model,version):
-              need(type(model) is dict and type(version) is dict)
-              need(model.get("id") == "b8q" and model.get("form") == "PHYSICAL")
-              # b8q is the already verified Galaxy Z Flip8 model; ID is authoritative.
-              # Model display name is checked as nonempty metadata, not a selector.
-              need(type(model.get("name")) is str and bool(model["name"].strip()))
-              need("37" in strings(model.get("supportedVersionIds")))
-              abis=strings(model.get("supportedAbis"))
-              need("arm64-v8a" in abis or "37:arm64-v8a" in abis)
-              need(version.get("id")=="37" and type(version.get("apiLevel")) is int and version["apiLevel"]==37)
-              safe_tags(model.get("tags",[]));safe_tags(version.get("tags",[]))
-              if "perVersionInfo" in model:
-                  rows=model["perVersionInfo"];need(type(rows) is list)
-                  matches=[]
-                  for row in rows:
-                      need(type(row) is dict)
-                      if row.get("versionId")=="37":matches.append(row)
-                  need(len(matches)<=1)
-                  if matches:
-                      safe_tags(matches[0].get("tags",[]))
-                      need(matches[0].get("deviceCapacity")!="DEVICE_CAPACITY_NONE")
-              return {"exact_model_b8q":True,"physical":True,"version_id_37":True,"api_level_37":True,"supports_arm64_v8a":True}
+          def tags(xs):
+              need(xs is None or type(xs) is list)
+              for tag in (xs or []):
+                  need(type(tag) is str)
+                  norm=tag.lower().replace("_","-").replace(" ","-")
+                  need(not any(norm.startswith(x) for x in ("preview","deprecated","reduced-stability","unavailable")))
+          def validate(m,v):
+              need(m["id"]=="MediumPhone.arm" and m["form"]=="VIRTUAL" and m["formFactor"]=="PHONE")
+              need(type(m["supportedAbis"]) is list and m["supportedAbis"]==["arm64-v8a"])
+              need(type(m["supportedVersionIds"]) is list and "36" in m["supportedVersionIds"])
+              need(v["id"]=="36" and type(v["apiLevel"]) is int and v["apiLevel"]==36)
+              tags(m.get("tags"));tags(v.get("tags"))
+              if m.get("perVersionInfo") is not None:
+                  rows=m["perVersionInfo"];need(type(rows) is list)
+                  selected=[r for r in rows if r.get("versionId")=="36"];need(len(selected)<=1)
+                  if selected:
+                      tags(selected[0].get("tags"));need(selected[0].get("deviceCapacity")!="DEVICE_CAPACITY_NONE")
+              return {"model":"MediumPhone.arm","version":"36","form":"VIRTUAL","formFactor":"PHONE","abi":"arm64-v8a","stable":True}
+          def read(p):
+              p=pathlib.Path(p);need(p.is_file() and not p.is_symlink() and 0<p.stat().st_size<=131072)
+              return json.loads(p.read_bytes(),object_pairs_hook=unique)
+          if __name__=="__main__":
+              try:print(json.dumps(validate(read(sys.argv[1]),read(sys.argv[2])),sort_keys=True))
+              except Exception:print("ARM_CATALOG_HOLD",file=sys.stderr);sys.exit(1)
+          PY_CATALOG
+          python3 -I -B - "$tokenfile" <<'PY_PERMISSION'
+          """Read-only actual effective permission gate for the exact known Firebase-managed bucket."""
+          import json, pathlib, re, sys, time, urllib.request, urllib.error, urllib.parse
+          BUCKET="test-lab-x72xsmdvm16wz-mpy13r6d0yi8w"
+          PERMS=frozenset(("storage.objects.create","storage.objects.get","storage.objects.list"))
+          CUTOFF="1798541917"
+          def need(ok):
+              if not ok:raise ValueError("effective permission HOLD")
+          def unique(items):
+              d={}
+              for k,v in items:need(k not in d);d[k]=v
+              return d
+          def classify(status,raw):
+              result={"http":status,"create":False,"get":False,"list":False,"valid":False}
+              if status!=200 or not 2<=len(raw)<=8192:return result
+              try:
+                  o=json.loads(raw,object_pairs_hook=unique);need(type(o) is dict and not set(o)-{"kind","permissions"})
+                  need("kind" not in o or o["kind"]=="storage#testIamPermissionsResponse")
+                  perms=o.get("permissions",[]);need(type(perms) is list and len(perms)==len(set(perms)) and all(p in PERMS for p in perms))
+                  result.update(valid=True,**{p:"storage.objects."+p in perms for p in ("create","get","list")})
+              except (ValueError,TypeError,UnicodeError):pass
+              return result
+          def eligible(start,now,deadline,count):
+              return type(count) is int and 0<=count<15 and 0<=now-start<=420 and deadline-now>90
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*a,**k):return None
+          def read_effective(token):
+              url="https://storage.googleapis.com/storage/v1/b/"+BUCKET+"/iam/testPermissions?"+urllib.parse.urlencode([("permissions",p) for p in sorted(PERMS)])
+              req=urllib.request.Request(url,headers={"Authorization":"Bearer "+token,"Accept":"application/json"})
+              try:
+                  with urllib.request.build_opener(NoRedirect).open(req,timeout=12) as r:return classify(r.status,r.read(8193))
+              except urllib.error.HTTPError as e:return classify(e.code,b"")
+              except (OSError,TimeoutError):return classify(0,b"")
           def main():
               try:
-                  need(len(sys.argv)==3)
-                  result=validate(read_file(sys.argv[1]),read_file(sys.argv[2]))
-                  print(json.dumps(result,sort_keys=True,separators=(",",":")))
-              except (OSError,ValueError,TypeError,UnicodeDecodeError):
-                  print("CATALOG_HOLD: exact physical Android17 target unavailable or catalog malformed",file=sys.stderr)
-                  return 1
-              return 0
+                  need(re.fullmatch("[0-9]{10}",CUTOFF));deadline=int(CUTOFF)
+                  f=pathlib.Path(sys.argv[1]);need(f.is_file() and not f.is_symlink() and 0<f.stat().st_size<8192)
+                  token=f.read_text().strip();need(bool(token));start=time.monotonic();clock=int(time.time());count=0
+                  while eligible(start,time.monotonic(),start+deadline-clock,count) and int(time.time())+90<deadline:
+                      r=read_effective(token);count+=1
+                      print(json.dumps({"attempt":count,"elapsed_ms":round((time.monotonic()-start)*1000),"utc_epoch":int(time.time()),**r},sort_keys=True),flush=True)
+                      if r["valid"] and r["create"]:
+                          print("EFFECTIVE_STORAGE_CREATE_HINT_PASS; separate exact test authority still required")
+                          return 0
+                      if r["http"] not in (200,403,429,500,502,503,504,0):break
+                      if r["http"]==200 and not r["valid"]:break
+                      if count>=15 or time.monotonic()-start+30>420 or int(time.time())+120>=deadline:break
+                      time.sleep(30)
+              except Exception:
+                  pass
+              print("EFFECTIVE_STORAGE_CREATE_HOLD: no upload or test",file=sys.stderr);return 1
           if __name__=="__main__":sys.exit(main())
-          PY_CATALOG
+          PY_PERMISSION
           billing_disabled
-          echo "Dedicated Spark billing disabled and exact b8q Android17 physical ARM64 target verified"
-          gcloud --access-token-file="$tokenfile" firebase test android run --project=weave-arm-qa --type=robo --app="$apk" --device=model=b8q,version=37,locale=en,orientation=portrait --timeout=3m --no-auto-google-login --no-resign --num-flaky-test-attempts=0 --quiet
+          echo "7600717d9ae45155f8bbd273a46e52d384846e7ad2203cd601c62d25cbddfb79  $qa/app.apk" | sha256sum -c
+          echo "a58b0fcbbc5f53ab74b33363b3c61c52fa741063e647fa89d33cce70a2269b23  $qa/test.apk" | sha256sum -c
+          cutoff='1798541917'
+          [[ "$cutoff" =~ ^[0-9]{10}$ ]]
+          test "$((cutoff-$(date +%s)))" -gt 90
+          echo "One fixed ARM64 virtual API36 instrumentation matrix submission; no retry"
+          timeout 90s gcloud --access-token-file="$tokenfile" firebase test android run --project=weave-arm-qa --type=instrumentation --app="$qa/app.apk" --test="$qa/test.apk" --device=model=MediumPhone.arm,version=36,locale=en,orientation=portrait --test-targets='class io.weave.client.core.engine.MihomoStartupConfigurationTest#nodesTheCoreRefusesDoNotPreventTheConnection,class io.weave.client.ui.SettingsScreenUiTest#searchNarrowsEveryGroupAndSwatchesApplyAPalette' --environment-variables=weaveIsolatedEmulator=1,weaveHostedSlowTiming=1,weaveQaRun=b205-arm-ftl-52498901868 --directories-to-pull=/sdcard/Android/data/io.weave.client.next/files/qa/settings/b205-arm-ftl-52498901868 --timeout=8m --no-auto-google-login --no-resign --num-flaky-test-attempts=0 --no-use-orchestrator --async --quiet
