@@ -1,0 +1,445 @@
+# Only owned isolated hosted UIA/physical input. No product/system/network
+# commands, real clipboard or actual core; never directly invoke an app handler.
+function NodeQa-Visible([string]$Id,[string]$Page='Nav1'){
+ $e=Find-OwnedUniqueId $Id;$e=Ensure-HeldVisible $e $Id $true
+ return [ordered]@{element=$e;peer=(Visible-PeerAtProbe $e $Page $false)}
+}
+function NodeQa-Button([string]$Id,[string]$Name){
+ $r=NodeQa-Visible $Id;Assert-QA ($r.peer.name -ceq $Name -and $r.peer.enabled -and $r.peer.type -ceq 'ControlType.Button') 'actual exact owned node button'
+ Invoke-Owned $r.element $Name ([System.Windows.Automation.ControlType]::Button)
+ return $r.peer
+}
+function NodeQa-Physical([string]$Id,[string]$Kind='Left',[string]$Modifier='None'){
+ if($Kind -cnotin @('Left','Right') -or $Modifier -cnotin @('None','Ctrl','Shift')){throw 'closed physical input scope'}
+ if(-not('NodeQaPointer' -as [type])){
+ Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class NodeQaPointer {
+ [StructLayout(LayoutKind.Sequential)] public struct POINT {public int X,Y;}
+ [DllImport("user32.dll",SetLastError=true)]public static extern bool SetCursorPos(int x,int y);
+ [DllImport("user32.dll",SetLastError=true)]public static extern bool GetCursorPos(out POINT p);
+ [DllImport("user32.dll")]private static extern IntPtr WindowFromPoint(POINT p);
+ [DllImport("user32.dll")]private static extern uint GetWindowThreadProcessId(IntPtr h,out uint pid);
+ [DllImport("user32.dll")]public static extern void mouse_event(uint flags,uint dx,uint dy,uint data,UIntPtr extra);
+ [DllImport("user32.dll")]public static extern void keybd_event(byte vk,byte scan,uint flags,UIntPtr extra);
+ public static uint Owner(int x,int y){uint pid;GetWindowThreadProcessId(WindowFromPoint(new POINT{X=x,Y=y}),out pid);return pid;}
+}
+'@
+ }
+ $r=NodeQa-Visible $Id;$row=$r.peer
+ Assert-QA ($row.enabled -and $row.type -ceq 'ControlType.ListItem') 'actual owned clickable row'
+ $x=[int]($row.left+$row.width/2);$y=[int]($row.top+$row.height/2)
+ $h=Own-Window;[BatchAWindowCapture]::SetForegroundWindow($h)|Out-Null
+ $vk=if($Modifier -ceq 'Ctrl'){17}elseif($Modifier -ceq 'Shift'){16}else{0}
+ $down=if($Kind -ceq 'Right'){8}else{2};$up=if($Kind -ceq 'Right'){16}else{4}
+ $pressed=$false;$key=$false;$dpi=[BatchAWindowCapture]::EnterPhysicalPixels()
+ try{
+  Assert-OwnedSafety ([BatchAWindowCapture]::GetForegroundWindow() -eq $h -and [NodeQaPointer]::Owner($x,$y) -eq $script:p.Id -and [NodeQaPointer]::SetCursorPos($x,$y)) 'actual exact foreground owned input target'
+  $actual=[NodeQaPointer+POINT]::new();Assert-OwnedSafety ([NodeQaPointer]::GetCursorPos([ref]$actual) -and $actual.X -eq $x -and $actual.Y -eq $y) 'actual exact pointer placement'
+  $start=[Diagnostics.Stopwatch]::GetTimestamp()
+  if($vk){[NodeQaPointer]::keybd_event([byte]$vk,0,0,[UIntPtr]::Zero);$key=$true}
+  Assert-OwnedSafety ([BatchAWindowCapture]::GetForegroundWindow() -eq $h -and [NodeQaPointer]::Owner($x,$y) -eq $script:p.Id) 'actual owned input before mouse down'
+  [NodeQaPointer]::mouse_event([uint32]$down,0,0,0,[UIntPtr]::Zero);$pressed=$true;Start-Sleep -Milliseconds 50
+  Assert-OwnedSafety ([BatchAWindowCapture]::GetForegroundWindow() -eq $h -and [NodeQaPointer]::Owner($x,$y) -eq $script:p.Id) 'actual owned input before mouse up'
+  [NodeQaPointer]::mouse_event([uint32]$up,0,0,0,[UIntPtr]::Zero);$pressed=$false
+  $end=[Diagnostics.Stopwatch]::GetTimestamp()
+ }finally{try{if($pressed){[NodeQaPointer]::mouse_event([uint32]$up,0,0,0,[UIntPtr]::Zero)};if($key){[NodeQaPointer]::keybd_event([byte]$vk,0,2,[UIntPtr]::Zero)}}finally{[BatchAWindowCapture]::LeavePhysicalPixels($dpi)}}
+ return [ordered]@{row=$row;kind=$Kind;modifier=$Modifier;ownedHwnd=[long]$h;ownedPid=$script:p.Id;x=$x;y=$y;start=$start;end=$end}
+}
+function NodeQa-Passive([string]$Id,[bool]$Enter=$false){
+ $r=NodeQa-Visible $Id;$e=$r.element;$sel=$null;Require-Owned $e
+ Assert-QA ($e.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern,[ref]$sel)) 'actual passive selection item'
+ $p=[System.Windows.Automation.SelectionItemPattern]$sel
+ $owner=$p.Current.SelectionContainer;Require-Owned $owner
+ $list=Find-OwnedUniqueId TypedQaNodes;Require-Owned $list
+ Assert-QA (($owner.GetRuntimeId() -join ':') -ceq ($list.GetRuntimeId() -join ':')) 'actual owned node selection container'
+ $p.Select();Assert-QA $p.Current.IsSelected 'actual passive native node selected'
+ $key=$null
+ if($Enter){
+  $e.SetFocus();$focus=[System.Windows.Automation.AutomationElement]::FocusedElement;Require-Owned $focus
+  Assert-QA (($focus.GetRuntimeId()-join ':') -ceq ($e.GetRuntimeId()-join ':')) 'actual exact selected row focused for Enter'
+  $h=Own-Window;[BatchAWindowCapture]::SetForegroundWindow($h)|Out-Null
+  Assert-OwnedSafety ([BatchAWindowCapture]::GetForegroundWindow() -eq $h) 'own foreground Enter'
+  $tick=[Diagnostics.Stopwatch]::GetTimestamp();[Windows.Forms.SendKeys]::SendWait('{ENTER}')
+  $key=[ordered]@{focus=(Owned-HeldPeerProof $focus);hwnd=[long]$h;pid=$script:p.Id;tick=$tick}
+ }
+ return [ordered]@{row=$r.peer;owner=(Owned-HeldPeerProof $owner);selected=$true;key=$key}
+}
+function NodeQa-Progress([string]$Label,[string]$Expected){
+ $clock=[Diagnostics.Stopwatch]::StartNew();$p=$null
+ do{
+  $e=Find-Id NodeQaProgress $script:w 1
+  if((Canonical-ReviewText $e.Current.Name) -ceq (Canonical-ReviewText $Expected) -and -not $e.Current.IsOffscreen){break}
+  Start-Sleep -Milliseconds 65
+ }while($clock.ElapsedMilliseconds -lt 2500)
+ $r=NodeQa-Visible NodeQaProgress
+ Assert-QA ((Canonical-ReviewText $r.peer.name) -ceq (Canonical-ReviewText $Expected) -and $r.peer.type -ceq 'ControlType.Text') 'actual exact visible progress/result'
+ Save-Shot $Label @($r.peer)
+ return [ordered]@{label=$Label;peer=$r.peer}
+}
+function NodeQa-Configured([string]$Label,[string]$Expected){
+ $r=NodeQa-Visible NodeQaConfigured
+ Assert-QA ($r.peer.name -ceq $Expected -and $r.peer.type -ceq 'ControlType.Text') 'actual visible configured exit'
+ Save-Shot $Label @($r.peer);return [ordered]@{label=$Label;peer=$r.peer}
+}
+function NodeQa-ReportView($Receipt,[bool]$Retired){
+ $dlg=CameraQa-Modal NodeQaReportDialog '节点质量排行'
+ $context=Find-Id NodeQaReportContext $dlg;Require-Owned $context
+ $ctx=Owned-HeldPeerProof $context
+ $want=if($Retired){'排行所属的网络、连接或订阅已变化。旧结果已清除；关闭后重新测速。'}else{$Receipt.context}
+ Assert-QA ((Canonical-ReviewText $ctx.name) -ceq (Canonical-ReviewText $want) -and $ctx.type -ceq 'ControlType.Text') 'actual exact report context'
+ $list=Find-Id NodeQaReportRows $dlg;Require-Owned $list;$items=@()
+ foreach($e in $list.FindAll($Depth,$allCondition)){
+  Require-Owned $e
+  if($e.Current.ControlType -ne [System.Windows.Automation.ControlType]::ListItem){continue}
+  $names=@(foreach($n in $e.FindAll($Depth,$allCondition)){Require-Owned $n;if($n.Current.ControlType -eq [System.Windows.Automation.ControlType]::Text -and -not $n.Current.IsOffscreen){Owned-HeldPeerProof $n}})
+  Assert-QA ($names.Count -eq 1 -and -not $e.Current.IsOffscreen) 'actual entire visible ranking row'
+  $items+=@([ordered]@{row=(Owned-HeldPeerProof $e);text=$names[0]})
+ }
+ if($Retired){Assert-QA ($items.Count -eq 0) 'actual retired ranking contains no stale row'}
+ else{
+  Assert-QA ($items.Count -eq @($Receipt.rows).Count) 'actual exact ranking row roster'
+  for($i=0;$i -lt $items.Count;$i++){Assert-QA ((Canonical-ReviewText $items[$i].text.name) -ceq (Canonical-ReviewText $Receipt.rows[$i])) 'actual ranking order/content'}
+ }
+ $close=Inspector-Button $dlg '关闭' $true;$peers=@((Owned-HeldPeerProof $dlg),$ctx,(Owned-HeldPeerProof $close))
+ foreach($item in $items){$peers+=@($item.row,$item.text)}
+ CameraQa-InModal $dlg $peers
+ return [ordered]@{peers=$peers;context=$ctx;items=$items;close=$close;list=(Owned-HeldPeerProof $list)}
+}
+function NodeQa-BlockedReport {
+ $cond=[System.Windows.Automation.PropertyCondition]::new($AE::AutomationIdProperty,'NodeQaReport')
+ $all=@($script:w.FindAll($Depth,$cond));Assert-QA ($all.Count -le 1) 'actual exact underlying report control'
+ if($all.Count -eq 0){return [ordered]@{kind='UnexposedByActualModal';peer=$null}}
+ $e=$all[0];Require-Owned $e;$peer=Owned-HeldPeerProof $e
+ Assert-QA (-not $peer.enabled -and $peer.type -ceq 'ControlType.Button') 'actual report button disabled during modal lease'
+ $inv=$null;$kind='DisabledNoInvoke'
+ if($e.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern,[ref]$inv)){
+  try{([System.Windows.Automation.InvokePattern]$inv).Invoke();$kind='DisabledInvokeReturned'}
+  catch [System.Windows.Automation.ElementNotEnabledException]{$kind='DisabledInvokeRejected'}
+ }
+ return [ordered]@{kind=$kind;peer=$peer}
+}
+function NodeQa-HeldControls {
+ $p=@(foreach($id in @('NodeQaTestAll','NodeQaTestFiltered','NodeQaStop')){
+  $e=Find-OwnedUniqueId $id;Owned-HeldPeerProof $e
+ })
+ Assert-QA ($p.Count -eq 3 -and -not $p[0].enabled -and -not $p[1].enabled -and $p[2].enabled) 'actual probe controls own busy/stop'
+ return $p
+}
+function NodeQa-ReportShot([string]$Label,$Receipt,[bool]$Retired){
+ $a=NodeQa-ReportView $Receipt $Retired;Save-Shot $Label $a.peers;$b=NodeQa-ReportView $Receipt $Retired
+ $before=[ordered]@{peers=$a.peers;context=$a.context;items=$a.items;list=$a.list};$after=[ordered]@{peers=$b.peers;context=$b.context;items=$b.items;list=$b.list}
+ Assert-QA (($before|ConvertTo-Json -Depth 12 -Compress) -ceq ($after|ConvertTo-Json -Depth 12 -Compress)) 'actual stable complete ranking modal'
+ return [ordered]@{label=$Label;before=$before;after=$after;retired=$Retired}
+}
+function NodeQa-Coverage([string]$Label,$State){
+ $r=NodeQa-Visible TypedQa-good;$row=$r.peer;$record=@($State.history|Where-Object {$_.Name -ceq 'QA Good'})
+ Assert-QA ($record.Count -eq 1) 'actual exact profile coverage subject'
+ $matches=@(foreach($e in $r.element.FindAll($Depth,$allCondition)){Require-Owned $e;if($e.Current.HelpText -ceq $record[0].help -and -not $e.Current.IsOffscreen){[ordered]@{peer=(Owned-HeldPeerProof $e);help=$e.Current.HelpText}}})
+ Assert-QA ($matches.Count -eq 1) 'actual exact visible coverage help peer'
+ Require-VisibleShotPeer $matches[0].peer $script:heldInitialViewport.frame
+ Save-Shot $Label @($row);return [ordered]@{label=$Label;row=$row;help=$matches[0]}
+}
+function NodeQa-Menu([string]$Id,[string]$Label){
+ $click=NodeQa-Physical $Id 'Right' 'None'
+ $set=Find-OwnedUniqueId NodeQaMenuSet;$copy=Find-OwnedUniqueId NodeQaMenuCopy
+ $p=Owned-HeldPeerProof $set;$q=Owned-HeldPeerProof $copy
+ Assert-QA ($p.name -ceq '设为出口' -and $q.name -ceq '复制名称' -and $p.type -ceq 'ControlType.MenuItem' -and $q.type -ceq 'ControlType.MenuItem' -and $p.runtimeId -cne $q.runtimeId -and $p.enabled -and $q.enabled) 'actual uniquely owned right-click menu'
+ Save-Shot $Label @($p,$q)
+ return [ordered]@{label=$Label;click=$click;set=$p;copy=$q}
+}
+function NodeQa-ManagementSelection {
+ $e=Find-OwnedUniqueId TypedQaList;Require-Owned $e;$s=$null
+ Assert-QA ($e.TryGetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern,[ref]$s)) 'actual native management selection'
+ return @(foreach($p in ([System.Windows.Automation.SelectionPattern]$s).Current.GetSelection()){Require-Owned $p;Owned-HeldPeerProof $p})
+}
+function NodeQa-Case {
+ $probe=$Mode -ceq 'node-quality-selection'
+ $armed=Read-CaseJson 'node-quality-armed' 10
+ $stages=if($probe){@('filtered','filtered-report','cancel','stale-worker','full','full-report-retire','invalid')}else{@('passive','right-copy','range','click','enter','menu-aba')}
+ Assert-QA (($armed.stages -join '|') -ceq ($stages -join '|')) 'actual exact node quality roster'
+ $rows=@();$i=0
+ foreach($stage in $stages){
+  $sig='node-quality-'+(++$i)+'-'+$stage;Navigate-Owned Nav1
+  $setup=$null
+  if($probe){
+   if($stage -ceq 'invalid'){$setup=NodeQa-Physical TypedQa-bad 'Left'}
+   $query=switch -CaseSensitive($stage){'filtered'{'fixed-'}'filtered-report'{'other'}'cancel'{'fixed-main'}'stale-worker'{'fixed-'}'invalid'{'bad-base'}default{''}}
+   if($stage -cnotin @('filtered-report','full-report-retire')){$filter=Network-SetInput NodeQaSearch $query}else{$filter=$null}
+  }else{$filter=$null}
+  Write-NewUtf8 (Join-Path $CaseRoot ($sig+'.request')) $sig
+  $a=Read-CaseJson ($sig+'-armed') 10
+  $action=$null;$held=$null;$progress=$null;$second=$null;$modal=$null;$retired=$null;$modalDecision=$null;$blockedReport=$null;$heldControls=$null;$clear=$null;$toast=$null;$menu=$null;$replacement=$null;$selection=$null;$key=$null;$coverage=$null
+  if($probe){
+   if($stage -cin @('filtered','cancel','stale-worker','full','invalid')){
+    $which=if($stage -ceq 'full'){'NodeQaTestAll'}else{'NodeQaTestFiltered'}
+    $name=if($stage -ceq 'full'){'测试当前订阅节点'}elseif($stage -cin @('cancel','invalid')){'测试筛选节点（1）'}else{'测试筛选节点（2）'}
+    $action=NodeQa-Button $which $name
+    if($stage -cin @('filtered','cancel','stale-worker')){
+     $held=Read-CaseJson ('node-quality-held-'+$stage) 8;$heldControls=@(NodeQa-HeldControls)
+     if($stage -ceq 'filtered'){
+      $progress=NodeQa-Progress ($sig+'-held') "筛选时的 2 / 3 个节点（范围已锁定）`n测速进度 1 / 6 次尝试"
+      $second=Network-SetInput NodeQaSearch 'other'
+      Write-NewUtf8 (Join-Path $CaseRoot ($sig+'.inject')) ($sig+'-inject');$null=Read-CaseJson ($sig+'-injected') 8
+     }elseif($stage -ceq 'cancel'){
+      $progress=NodeQa-Progress ($sig+'-held') "筛选时的 1 / 3 个节点（范围已锁定）`n测速进度 0 / 3 次尝试"
+      $second=NodeQa-Button NodeQaStop '停止'
+     }else{
+      $queued=Read-CaseJson 'node-quality-progress-held' 8
+      $progress=NodeQa-Progress ($sig+'-held') "筛选时的 2 / 3 个节点（范围已锁定）`n测速进度 0 / 6 次尝试"
+      Write-NewUtf8 (Join-Path $CaseRoot ($sig+'.inject')) ($sig+'-inject');$null=Read-CaseJson ($sig+'-injected') 8
+     }
+    }
+   }else{
+    $action=NodeQa-Button NodeQaReport '节点质量 / Node quality'
+    $m=Read-CaseJson ('node-quality-modal-'+$stage) 8
+    Assert-QA ($m.opened -eq $true -and $m.buttonEnabled -eq $false) 'actual single-open quality modal lease'
+    $modal=NodeQa-ReportShot ($sig+'-modal') $m $false
+    $blockedReport=NodeQa-BlockedReport;$null=NodeQa-ReportView $m $false
+    if($stage -ceq 'full-report-retire'){
+     Write-NewUtf8 (Join-Path $CaseRoot ($sig+'.inject')) ($sig+'-inject');$null=Read-CaseJson ($sig+'-injected') 8;$null=Read-CaseJson 'node-quality-retired' 8
+     $retired=NodeQa-ReportShot ($sig+'-retired') $m $true
+    }
+    $v=NodeQa-ReportView $m ($stage -ceq 'full-report-retire');$modalDecision=Owned-HeldPeerProof $v.close
+    $closing=if($retired){$retired}else{$modal};Assert-QA ($modalDecision.runtimeId -ceq $closing.after.peers[2].runtimeId) 'actual same rank dialog close decision'
+    Invoke-Owned $v.close '关闭' ([System.Windows.Automation.ControlType]::Button)
+   }
+  }else{
+   switch -CaseSensitive($stage){
+    'passive' {$action=NodeQa-Passive NodeQaRow-fixed-chain}
+    'right-copy' {
+     $menu=NodeQa-Menu NodeQaRow-fixed-chain ($sig+'-menu')
+     $e=Find-OwnedUniqueId NodeQaMenuCopy;Assert-QA (($e.GetRuntimeId()-join ':') -ceq $menu.copy.runtimeId) 'actual same copied menu owner'
+     Invoke-Owned $e '复制名称' ([System.Windows.Automation.ControlType]::MenuItem)
+     $toast=UpdateQa-Toast ($sig+'-copied') '已复制';$clear=UpdateQa-Clear '已复制';$action=@{copied=$true}
+    }
+    'range' {
+     $action=@(NodeQa-Physical TypedQa-bad 'Left' 'Ctrl';NodeQa-Physical TypedQa-local 'Left' 'Shift')
+     $selection=@(NodeQa-ManagementSelection)
+    }
+    'click' {$action=NodeQa-Physical NodeQaRow-fixed-chain 'Left'}
+    'enter' {$action=NodeQa-Passive NodeQaRow-other-node $true}
+    'menu-aba' {
+     $menu=NodeQa-Menu NodeQaRow-fixed-main ($sig+'-old-menu')
+     $key=ReviewQa-OwnedEscape;$old=Read-CaseJson 'node-menu-closed-held' 8
+     $replacement=NodeQa-Menu NodeQaRow-fixed-chain ($sig+'-new-menu')
+     Write-NewUtf8 (Join-Path $CaseRoot ($sig+'.inject')) ($sig+'-inject');$null=Read-CaseJson ($sig+'-injected') 8
+     $e=Find-OwnedUniqueId NodeQaMenuSet;Assert-QA (($e.GetRuntimeId()-join ':') -ceq $replacement.set.runtimeId) 'actual exact new menu still available after old native close callback'
+     Invoke-Owned $e '设为出口' ([System.Windows.Automation.ControlType]::MenuItem);$action=@{set=$true}
+    }
+    default{throw 'unexpected exact selection stage'}
+   }
+  }
+  Write-NewUtf8 (Join-Path $CaseRoot ($sig+'.done')) ($sig+'-done')
+  $state=Read-CaseJson $sig 18
+  Assert-QA ($state.stage -ceq $stage -and $state.ordinal -eq $i -and -not $state.busy -and -not $state.reportOpen -and $state.view.forbidden -eq 0 -and $state.view.traceFailures -eq 0) 'actual settled node quality/selection owner'
+  if($probe){
+   if($state.progress){$result=NodeQa-Progress ($sig+'-result') $state.progress}else{$result=NodeQa-Configured ($sig+'-result') $state.configured}
+   if($stage -cin @('filtered','full')){$coverage=NodeQa-Coverage ($sig+'-coverage') $state}
+  }else{$result=NodeQa-Configured ($sig+'-result') $state.configured}
+  $rows+=@([ordered]@{stage=$stage;sig=$sig;ordinal=$i;setup=$setup;filter=$filter;action=$action;held=$held;heldControls=$heldControls;progress=$progress;second=$second;modal=$modal;blockedReport=$blockedReport;retired=$retired;modalDecision=$modalDecision;clear=$clear;toast=$toast;menu=$menu;replacement=$replacement;selection=$selection;key=$key;coverage=$coverage;result=$result})
+  Write-NewUtf8 (Join-Path $CaseRoot ($sig+'.ack')) ($sig+'-captured')
+ }
+ $complete=Read-CaseJson 'node-quality-complete' 10
+ Assert-QA ($complete.mode -ceq $Mode -and $complete.stages -eq $stages.Count -and $complete.requests -eq 0 -and $complete.forbidden -eq 0 -and $complete.traceFailures -eq 0) 'actual closed node scope finished'
+ Write-NewUtf8 (Join-Path $EvidenceRoot 'node-quality-checks.json') ([ordered]@{mode=$Mode;rows=$rows;complete=$complete}|ConvertTo-Json -Depth 24)
+}
+
+# Disabled local source draft; only after the six unmanipulated original
+# Inspector-Shot receipts. Never move the cursor during an original shot.
+# Static, synthetic fixture help only; no arbitrary tooltip text is retained.
+function InspectorHelp-InitializePointer {
+ if(-not('InspectorHelpPointer' -as [type])){
+ Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class InspectorHelpPointer {
+ [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X,Y; }
+ public sealed class Probe { public int X,Y; public long Hit,Root,Foreground; public uint Pid; }
+ [DllImport("user32.dll",SetLastError=true)] private static extern bool SetCursorPos(int x,int y);
+ [DllImport("user32.dll",SetLastError=true)] private static extern bool GetCursorPos(out POINT p);
+ [DllImport("user32.dll")] private static extern IntPtr WindowFromPoint(POINT p);
+ [DllImport("user32.dll")] private static extern IntPtr GetAncestor(IntPtr h,uint flags);
+ [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+ [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr h,out uint pid);
+ public static Probe At(IntPtr hwnd,uint pid,int x,int y) {
+  var hit=WindowFromPoint(new POINT{X=x,Y=y}); var root=GetAncestor(hit,2); var fg=GetForegroundWindow();
+  if(hwnd==IntPtr.Zero||hit==IntPtr.Zero||root!=hwnd||fg!=hwnd||GetWindowThreadProcessId(hit,out var owner)==0||owner!=pid)
+   throw new InvalidOperationException("Inspector local help point not exact owned foreground root/PID");
+  return new Probe{X=x,Y=y,Hit=hit.ToInt64(),Root=root.ToInt64(),Foreground=fg.ToInt64(),Pid=owner};
+ }
+ public static Probe Move(IntPtr hwnd,uint pid,int x,int y) {
+  var target=At(hwnd,pid,x,y);
+  if(!SetCursorPos(x,y)||!GetCursorPos(out var p)||p.X!=x||p.Y!=y)throw new InvalidOperationException("Inspector intentional hover could not be placed");
+  var actual=At(hwnd,pid,p.X,p.Y);
+  if(actual.Hit!=target.Hit)throw new InvalidOperationException("Inspector local help target changed");
+  return actual;
+ }
+ public static Probe Read(IntPtr hwnd,uint pid,int x,int y) {
+  if(!GetCursorPos(out var p)||p.X!=x||p.Y!=y)throw new InvalidOperationException("Inspector local-help pointer moved");
+  return At(hwnd,pid,p.X,p.Y);
+ }
+}
+'@
+ }
+}
+function InspectorHelp-Same($A,$B){return (($A|ConvertTo-Json -Depth 20 -Compress) -ceq ($B|ConvertTo-Json -Depth 20 -Compress))}
+function InspectorHelp-ExactPeer($Dlg,[string]$Id,$Expected){
+ $cond=[System.Windows.Automation.PropertyCondition]::new($AE::AutomationIdProperty,$Id)
+ $peers=@(foreach($e in $Dlg.FindAll($Depth,$cond)){Require-Owned $e;if(-not $e.Current.IsOffscreen){$e}})
+ Assert-QA ($peers.Count -eq 1 -and (InspectorHelp-Same (Owned-HeldPeerProof $peers[0]) $Expected)) 'Actual unique visible exact current Inspector help target'
+ return $peers[0]
+}
+function InspectorHelp-AccessibleFilter($Dlg,$Expected,[string]$Help){
+ $f=InspectorHelp-ExactPeer $Dlg 'InspectorQaFilter' $Expected
+ $vp=$null
+ Assert-QA ($f.Current.HelpText -ceq $Help -and $f.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern,[ref]$vp)) 'Actual exact localized filter accessible HelpText and value provider'
+ Assert-QA (([System.Windows.Automation.ValuePattern]$vp).Current.Value -ceq '' -and -not ([System.Windows.Automation.ValuePattern]$vp).Current.IsReadOnly) 'Actual live Inspector filter draft remains empty and editable'
+ return $f
+}
+function InspectorHelp-CurrentPointer($Move){
+ $dpi=[BatchAWindowCapture]::EnterPhysicalPixels()
+ try{try{$p=[InspectorHelpPointer]::Read([IntPtr]$Move.ownedHwnd,[uint32]$script:p.Id,$Move.x,$Move.y)}catch{Assert-OwnedSafety $false 'Actual same owned foreground pointer not present'}}finally{[BatchAWindowCapture]::LeavePhysicalPixels($dpi)}
+ Assert-OwnedSafety ($p.Hit -eq $Move.hit -and $p.Root -eq $Move.root -and $p.Foreground -eq $Move.foreground -and $p.Pid -eq $Move.pid) 'Actual same intentional pointer hit owner'
+ return [ordered]@{x=$p.X;y=$p.Y;hit=$p.Hit;root=$p.Root;foreground=$p.Foreground;pid=$p.Pid}
+}
+function InspectorHelp-FocusProof($Expected,$Frame){
+ $focus=[System.Windows.Automation.AutomationElement]::FocusedElement;Require-Owned $focus
+ Assert-QA ($focus.Current.HasKeyboardFocus -and $focus.Current.IsKeyboardFocusable -and (InspectorHelp-Same (Owned-HeldPeerProof $focus) $Expected)) 'Actual exact owned keyboard focus for Inspector local help'
+ Assert-OwnedSafety ([BatchAWindowCapture]::GetForegroundWindow() -eq [IntPtr]$Frame.ownedHwnd) 'Actual Inspector focus foreground owner'
+ return [ordered]@{peer=$Expected;keyboardFocus=$true;focusable=$true;ownedHwnd=$Frame.ownedHwnd;tick=[Diagnostics.Stopwatch]::GetTimestamp()}
+}
+function InspectorHelp-WaitShortcut($Expected,$Before,$Frame,$Clock){
+ # Real shortcut once. Allow asynchronous focus dispatch only while exact
+ # previous Close peer is still focused; never focus the filter ourselves.
+ $rows=[Collections.Generic.List[object]]::new()
+ do{
+  $focus=[System.Windows.Automation.AutomationElement]::FocusedElement;Require-Owned $focus
+  $p=Owned-HeldPeerProof $focus
+  Assert-OwnedSafety ([BatchAWindowCapture]::GetForegroundWindow() -eq [IntPtr]$Frame.ownedHwnd) 'Actual same foreground waiting shortcut focus'
+  Assert-QA ($focus.Current.HasKeyboardFocus -and $focus.Current.IsKeyboardFocusable -and ((InspectorHelp-Same $p $Expected) -or (InspectorHelp-Same $p $Before))) 'Actual shortcut focus cannot move to unrelated or stale peer'
+  $row=[ordered]@{peer=$p;keyboardFocus=$true;focusable=$true;ownedHwnd=$Frame.ownedHwnd;tick=[Diagnostics.Stopwatch]::GetTimestamp();elapsedMilliseconds=$Clock.Elapsed.TotalMilliseconds}
+  $rows.Add($row)
+  if(InspectorHelp-Same $p $Expected){break}
+  Start-Sleep -Milliseconds 50
+ }while($rows.Count -lt 32 -and $Clock.Elapsed.TotalMilliseconds -lt 1500)
+ Assert-QA ((InspectorHelp-Same $row.peer $Expected) -and $Clock.Elapsed.TotalMilliseconds -le 1500) 'Actual Ctrl+F did not focus live filter'
+ return ,$rows.ToArray()
+}
+function InspectorHelp-Move($Expected,$Frame){
+ # Hover is a deliberate additional user action, never a clean-image aid.
+ $actualFrame=Inspector-ReadShotFrame
+ Assert-OwnedSafety (InspectorHelp-Same $actualFrame $Frame) 'Actual current same Inspector physical frame before intentional hover'
+ $dlg=Inspector-Modal 0
+ Assert-QA ($Expected.id -cin @('InspectorQaStatus','InspectorQaFilter')) 'Only actual current local filter or status hover target'
+ $actualPeer=InspectorHelp-ExactPeer $dlg $Expected.id $Expected
+ Require-VisibleShotPeer (Owned-HeldPeerProof $actualPeer) $Frame.frame
+ $x=[int][Math]::Floor($Expected.left+$Expected.width/2);$y=[int][Math]::Floor($Expected.top+$Expected.height/2)
+ Assert-OwnedSafety ($x -gt $Expected.left -and $x -lt $Expected.left+$Expected.width -and $y -gt $Expected.top -and $y -lt $Expected.top+$Expected.height) 'Actual strict local help point interior'
+ $begin=[Diagnostics.Stopwatch]::GetTimestamp();$dpi=[BatchAWindowCapture]::EnterPhysicalPixels()
+ try{
+  try{
+   $target=[InspectorHelpPointer]::At([IntPtr]$Frame.ownedHwnd,[uint32]$script:p.Id,$x,$y)
+   $actual=[InspectorHelpPointer]::Move([IntPtr]$Frame.ownedHwnd,[uint32]$script:p.Id,$x,$y)
+  }catch{Assert-OwnedSafety $false 'Actual exact intentional owned hover denied'}
+  Assert-OwnedSafety ($target.Hit -eq $actual.Hit) 'Actual intentional help target HWND changed'
+ }finally{[BatchAWindowCapture]::LeavePhysicalPixels($dpi)}
+ return [ordered]@{peer=$Expected;ownedHwnd=$Frame.ownedHwnd;begin=$begin;end=[Diagnostics.Stopwatch]::GetTimestamp();x=$x;y=$y;hit=$actual.Hit;root=$actual.Root;foreground=$actual.Foreground;pid=$actual.Pid}
+}
+function InspectorHelp-ReadExactTip($Tips,[string]$Expected,$Frame){
+ if($Tips.Count -eq 0){return $null}
+ Assert-QA ($Tips.Count -eq 1 -and $Tips[0].enabled -eq $true) 'Actual only one enabled intentional Inspector local tooltip'
+ $rid=$Tips[0].runtimeId;$root=$AE::RootElement;$owner=[System.Windows.Automation.PropertyCondition]::new($AE::ProcessIdProperty,$script:p.Id)
+ $cond=[System.Windows.Automation.AndCondition]::new($owner,[System.Windows.Automation.PropertyCondition]::new($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::ToolTip))
+ $found=@{};$scopes=@($script:w)+@($root.FindAll([System.Windows.Automation.TreeScope]::Children,$owner))
+ foreach($scope in $scopes){
+  Require-Owned $scope;$peers=@($scope.FindAll($Depth,$cond));if($scope.Current.ControlType -eq [System.Windows.Automation.ControlType]::ToolTip){$peers+=@($scope)}
+  foreach($e in $peers){Require-Owned $e;if(-not $e.Current.IsOffscreen){$k=($e.GetRuntimeId()-join ':');$found[$k]=$e}}
+ }
+ if($found.Count -ne 1 -or -not $found.ContainsKey($rid)){return $null} # transition, never a completed proof
+ $tip=$found[$rid];$name=$tip.Current.Name
+ $texts=@(foreach($e in $tip.FindAll($Depth,$allCondition)){Require-Owned $e;if($e.Current.ControlType -eq [System.Windows.Automation.ControlType]::Text -and -not $e.Current.IsOffscreen){$e.Current.Name}})
+ # Exact underlying static message. A name-only or one exact Text child
+ # is valid UIA exposure; duplicates of the same raw name + Text are not
+ # a second tooltip. Never save unexpected names or any unrelated text.
+ Assert-QA (($name -ceq $Expected -or ($name -ceq '' -and $texts.Count -eq 1 -and $texts[0] -ceq $Expected)) -and ($texts.Count -eq 0 -or ($texts.Count -eq 1 -and $texts[0] -ceq $Expected))) 'Actual exact intentional static local tooltip text'
+ $peer=Owned-HeldPeerProof $tip;Require-VisibleShotPeer $peer $Frame
+ $geometry=[ordered]@{left=$peer.left;top=$peer.top;width=$peer.width;height=$peer.height}
+ Assert-QA ((InspectorHelp-Same $geometry $Tips[0].geometry) -and $peer.runtimeId -ceq $rid) 'Actual same intentional tooltip peer geometry'
+ return [ordered]@{runtimeId=$rid;pid=$peer.pid;type=$peer.type;offscreen=$peer.offscreen;geometry=$geometry;nameMatches=($name -ceq $Expected);textMatches=($texts.Count -eq 1);text=$Expected}
+}
+function InspectorHelp-State($Expected,$Focus,$Move,$Clock,[string]$Help,$Realized){
+ $sample=Inspector-ReadSample 'closed-fresh-row' '' '' $Clock
+ Assert-QA ((Inspector-ControlsCoherent $sample $Realized) -and (InspectorHelp-Same $sample.snapshot $Expected)) 'Actual original final Inspector snapshot unchanged during local help'
+ $pointerBefore=InspectorHelp-CurrentPointer $Move
+ $dlg=Inspector-Modal 0;$null=InspectorHelp-AccessibleFilter $dlg $Expected.controls[3] $Help
+ $focusProof=InspectorHelp-FocusProof $Focus $sample
+ $tip=InspectorHelp-ReadExactTip $sample.tooltips $Help $sample.frame
+ $current=Inspector-ReadShotFrame
+ Assert-OwnedSafety ($current.ownedHwnd -eq $sample.ownedHwnd -and (InspectorHelp-Same $current.frame $sample.frame)) 'Actual same physical frame/foreground/pointer after intentional help sample'
+ $pointerAfter=InspectorHelp-CurrentPointer $Move
+ return [ordered]@{sample=$sample;focus=$focusProof;helpText=$Help;filterValueEmpty=$true;pointerCurrent=$true;pointerBefore=$pointerBefore;pointerAfter=$pointerAfter;tip=$tip;endTick=[Diagnostics.Stopwatch]::GetTimestamp()}
+
+}
+function InspectorHelp-Case($Original){
+ # This original case is English wide, and deliberately tests live
+ # connections filter. App tab/localization closed-source tests are separate.
+ Assert-QA ($Mode -ceq 'inspector-session-lease' -and $Locale -ceq 'en' -and $Layout -ceq 'wide') 'Exact intentional local help test case'
+ $help='Press Ctrl+F to focus search. Filter by destination, protocol or rule.'
+ $expected=$Original.after;$frame=Inspector-ReadShotFrame
+ $proof=[ordered]@{schema='inspector-local-help-v25';frequency=[Diagnostics.Stopwatch]::Frequency;originalShot='inspector-closed-fresh-row';ownedHwnd=$frame.ownedHwnd;frame=$frame.frame;initialCloseFocus=$null;beforeFocus=$null;away=$null;key=$null;shortcutSamples=$null;afterFocus=$null;hover=$null;showSamples=$null;before=$null;after=$null;closeFocus=$null;clearMove=$null;clearSamples=$null;clearBefore=$null;clearAfter=$null;complete=$false}
+ $shown=[Collections.Generic.List[object]]::new();$cleared=[Collections.Generic.List[object]]::new();$failed=$null
+ $reals=@{'ConnectionInspectorViews'=$true;'ConnectionInspectorProtocol'=$true}
+ try{
+  $dlg=Inspector-Modal 0
+  $filter=InspectorHelp-AccessibleFilter $dlg $expected.controls[3] $help
+  $button=Inspector-Button $dlg 'Close' $true
+  Assert-QA ((InspectorHelp-Same (Owned-HeldPeerProof $button) $expected.peers[4]) -and $filter.Current.HelpText -ceq $help -and $button.Current.IsKeyboardFocusable) 'Actual current owned help and Close controls'
+  InspectorHelp-InitializePointer
+  Assert-OwnedSafety ([BatchAWindowCapture]::GetForegroundWindow() -eq [IntPtr]$frame.ownedHwnd) 'Actual own foreground before initial deliberate Close focus'
+  $button.SetFocus();$proof.initialCloseFocus=InspectorHelp-FocusProof $expected.peers[4] $frame
+  $proof.away=InspectorHelp-Move $expected.peers[1] $frame
+  Assert-QA (@(Inspector-ReadTooltips).Count -eq 0) 'Actual no extra tooltip before real shortcut'
+  $null=InspectorHelp-CurrentPointer $proof.away
+  $proof.beforeFocus=InspectorHelp-FocusProof $expected.peers[4] $frame
+  $proof.key=[ordered]@{key='Ctrl+F';begin=[Diagnostics.Stopwatch]::GetTimestamp();end=$null}
+  [System.Windows.Forms.SendKeys]::SendWait('^f');$proof.key.end=[Diagnostics.Stopwatch]::GetTimestamp()
+  $keyClock=[Diagnostics.Stopwatch]::StartNew()
+  $proof.shortcutSamples=InspectorHelp-WaitShortcut $expected.controls[3] $expected.peers[4] $frame $keyClock
+  $proof.afterFocus=InspectorHelp-FocusProof $expected.controls[3] $frame
+  $null=InspectorHelp-AccessibleFilter (Inspector-Modal 0) $expected.controls[3] $help
+  $proof.hover=InspectorHelp-Move $expected.controls[3] $frame
+  Assert-QA ($proof.hover.x -ne $proof.away.x -or $proof.hover.y -ne $proof.away.y) 'Actual intentional local hover moves from distinct status point'
+  $clock=[Diagnostics.Stopwatch]::StartNew()
+  do{$s=InspectorHelp-State $expected $expected.controls[3] $proof.hover $clock $help $reals;$shown.Add($s);if($null -ne $s.tip){break};Start-Sleep -Milliseconds 75}while($shown.Count -lt 32 -and $clock.Elapsed.TotalMilliseconds -lt 2500)
+  Assert-QA ($null -ne $s.tip -and $clock.Elapsed.TotalMilliseconds -le 2500) 'Actual intentional localized tooltip visible within original optical bound'
+  $proof.before=InspectorHelp-State $expected $expected.controls[3] $proof.hover $clock $help $reals
+  Assert-QA ($clock.Elapsed.TotalMilliseconds -le 2500 -and $null -ne $proof.before.tip -and (InspectorHelp-Same $s.tip $proof.before.tip)) 'Actual intentional tooltip unchanged before screenshot'
+  Save-Shot 'inspector-intentional-filter-help' @($expected.peers+@($expected.controls[3]))
+  $proof.after=InspectorHelp-State $expected $expected.controls[3] $proof.hover $clock $help $reals
+  Assert-QA ((InspectorHelp-Same $proof.before.tip $proof.after.tip) -and (InspectorHelp-Same $proof.before.sample.snapshot $proof.after.sample.snapshot)) 'Actual same visible intentional tooltip across screenshot, no recapture'
+  $dlg=Inspector-Modal 0;$button=Inspector-Button $dlg 'Close' $true
+  Assert-QA (InspectorHelp-Same (Owned-HeldPeerProof $button) $expected.peers[4]) 'Actual same Close peer before intentional leave'
+  Assert-OwnedSafety ([BatchAWindowCapture]::GetForegroundWindow() -eq [IntPtr]$frame.ownedHwnd) 'Actual own foreground before final deliberate Close focus'
+  $button.SetFocus();$proof.closeFocus=InspectorHelp-FocusProof $expected.peers[4] $frame
+  $proof.clearMove=InspectorHelp-Move $expected.peers[1] $frame
+  $clock=[Diagnostics.Stopwatch]::StartNew();$stable=0;$since=0
+  do{
+   $s=InspectorHelp-State $expected $expected.peers[4] $proof.clearMove $clock $help $reals;$cleared.Add($s)
+   if($s.sample.tooltips.Count -eq 0 -and $null -eq $s.tip){if($stable -eq 0){$since=$s.sample.tick};$stable++}else{$stable=0;$since=0}
+   if($stable -ge 3 -and ($s.sample.tick-$since)*1000.0/[Diagnostics.Stopwatch]::Frequency -ge 150){break}
+   Start-Sleep -Milliseconds 75
+  }while($cleared.Count -lt 32 -and $clock.Elapsed.TotalMilliseconds -lt 2500)
+  Assert-QA ($stable -ge 3 -and ($s.sample.tick-$since)*1000.0/[Diagnostics.Stopwatch]::Frequency -ge 150 -and $clock.Elapsed.TotalMilliseconds -le 2500) 'Actual intentional tooltip cleared leaving filter; persistent tooltip remains RED'
+  $proof.clearBefore=InspectorHelp-State $expected $expected.peers[4] $proof.clearMove $clock $help $reals
+  Assert-QA ($clock.Elapsed.TotalMilliseconds -le 2500 -and $proof.clearBefore.sample.tooltips.Count -eq 0 -and $null -eq $proof.clearBefore.tip) 'Actual cleared tooltip absent before clean extra screenshot'
+  Save-Shot 'inspector-intentional-filter-help-cleared' @($expected.peers+@($expected.controls[3]))
+  $proof.clearAfter=InspectorHelp-State $expected $expected.peers[4] $proof.clearMove $clock $help $reals
+  Assert-QA ($proof.clearAfter.sample.tooltips.Count -eq 0 -and $null -eq $proof.clearAfter.tip -and (InspectorHelp-Same $proof.clearBefore.sample.snapshot $proof.clearAfter.sample.snapshot)) 'Actual same clean modal and tooltip absent across extra capture, no recapture'
+  $proof.complete=$true
+ }catch{$failed=$_;throw}finally{
+  $proof.showSamples=@($shown.ToArray());$proof.clearSamples=@($cleared.ToArray())
+  try{Write-NewUtf8 (Join-Path $EvidenceRoot 'inspector-intentional-filter-help.json') ($proof|ConvertTo-Json -Depth 24)}catch{if($null -eq $failed){throw};Write-Warning 'Actual Inspector intentional-help diagnostic unavailable; original red preserved'}
+ }
+}
