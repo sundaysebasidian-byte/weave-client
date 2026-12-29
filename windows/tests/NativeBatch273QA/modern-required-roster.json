@@ -1,0 +1,230 @@
+{
+  "schema": "weave-1614-modern-acceptance-required-v1",
+  "productTree": "aa8cd4acdf3d1e9ddf7697451f2051aac30eb96a",
+  "productConditionalCoreCount": 1614,
+  "legacy45ExactCaseNames": [
+    "traffic-saturation-zh-compact",
+    "traffic-full-en-wide",
+    "traffic-full-zh-compact",
+    "traffic-localization-en-compact",
+    "traffic-localization-zh-wide",
+    "traffic-rate-freshness-en-wide",
+    "traffic-rate-freshness-zh-compact",
+    "traffic-rate-freshness-en-compact",
+    "traffic-rate-freshness-zh-wide",
+    "typed-selected-all",
+    "typed-review-persistence",
+    "typed-stale",
+    "typed-cancel",
+    "typed-observer",
+    "typed-reopen-selected-all",
+    "typed-reopen-cancel",
+    "typed-reopen-observer",
+    "typed-share-lifecycle-en-wide",
+    "typed-share-lifecycle-zh-compact",
+    "typed-status-layout-en-wide",
+    "typed-status-layout-en-compact",
+    "typed-status-layout-zh-wide",
+    "typed-status-layout-zh-compact",
+    "typed-network-settings-en-wide",
+    "typed-network-reopen-en-wide",
+    "typed-network-settings-zh-compact",
+    "typed-network-reopen-zh-compact",
+    "typed-knot-lifecycle-en-wide",
+    "typed-knot-lifecycle-zh-wide",
+    "typed-recheck-lifecycle-en-wide",
+    "typed-recheck-lifecycle-zh-compact",
+    "typed-diagnostics-lifecycle-en-wide",
+    "typed-diagnostics-lifecycle-zh-compact",
+    "typed-route-editor-en-wide",
+    "typed-route-editor-reopen-zh-compact",
+    "typed-failed-retry-en-wide",
+    "typed-history-owner-zh-compact",
+    "typed-connection-draft-en-wide",
+    "typed-batch-delete-en-wide",
+    "typed-batch-delete-reopen-zh-compact",
+    "typed-receive-owner-en-wide",
+    "typed-receive-owner-reopen-zh-compact",
+    "typed-import-ingress-en-wide",
+    "typed-import-ingress-reopen-zh-compact",
+    "typed-navigation-visits-zh-compact"
+  ],
+  "modernCandidateCount": 21,
+  "modernRequiredGroups": [
+    {
+      "id": "typed-inspector-session-lease-en-wide",
+      "candidates": [
+        "inspector-session-lease-1144"
+      ],
+      "legacyReuse": [],
+      "requiredActual": "actual Connections dialog: same port new endpoint/ref, newer same-endpoint revision, held read then retire, stale row/action disabled, fresh owned row and actual current GUID close; screenshot and exact owner/read/cancel/drain ledger, no actual transport",
+      "status": "IMPLEMENTED-SOURCE-PREP-HOSTED-WINUI-UIA-AND-INDEPENDENT-REVIEW-PENDING",
+      "actualNativePass": false,
+      "predecessor": null
+    },
+    {
+      "id": "typed-camera-clipboard-privacy-en-compact",
+      "candidates": [
+        "camera-modal-ownership-1163",
+        "private-clipboard-ack-1213",
+        "privacy-consent-navigation-1246"
+      ],
+      "legacyReuse": [
+        "typed-import-ingress-en-wide",
+        "typed-diagnostics-lifecycle-zh-compact"
+      ],
+      "requiredActual": "owned synthetic camera first-frame/open/dismiss queued result then reopen after disposal; actual ACK clipboard true/false and stale modal; actual privacy consent cancel and stale lease during simulated browser creation, never external site or device camera/clipboard; actual UIA/action and owned cleanup",
+      "status": "IMPLEMENTED-SOURCE-PREP-HOSTED-WINUI-UIA-AND-INDEPENDENT-REVIEW-PENDING",
+      "actualNativePass": false,
+      "predecessor": null
+    },
+    {
+      "id": "typed-home-applied-exit-member-en-wide",
+      "candidates": [
+        "dashboard-applied-exit-1183",
+        "default-auto-member-1294"
+      ],
+      "legacyReuse": [
+        "typed-status-layout-en-wide",
+        "typed-connection-draft-en-wide"
+      ],
+      "requiredActual": "actual Home applied exit/latency vs different draft, closed exact automatic now/all controller fixture; manual member request exactly once, stale endpoint/revision/failure unknown, no polling/transport; full UI screenshot and actual IDs",
+      "status": "IMPLEMENTED-SOURCE-PREP-HOSTED-WINUI-UIA-AND-INDEPENDENT-REVIEW-PENDING",
+      "actualNativePass": false,
+      "predecessor": null
+    },
+    {
+      "id": "typed-update-installer-lease-zh-compact",
+      "candidates": [
+        "update-installer-observation-1226"
+      ],
+      "legacyReuse": [],
+      "requiredActual": "actual update UI status on closed owned process launch, exit and cancel/close; no real launch/install/network or keys, launch ACK not installed, preserve exact synthetic artifact owner and evidence",
+      "status": "IMPLEMENTED-SOURCE-PREP-HOSTED-WINUI-UIA-AND-INDEPENDENT-REVIEW-PENDING",
+      "actualNativePass": false,
+      "predecessor": null
+    },
+    {
+      "id": "typed-reviewed-profile-import-undo-en-wide",
+      "candidates": [
+        "profile-review-configdiff-1279",
+        "subscription-http-evidence-1344",
+        "undo-subscription-publication-1559",
+        "direct-import-reviewed-1564"
+      ],
+      "legacyReuse": [
+        "typed-selected-all",
+        "typed-review-persistence",
+        "typed-stale",
+        "typed-cancel",
+        "typed-observer",
+        "typed-failed-retry-en-wide",
+        "typed-import-ingress-en-wide"
+      ],
+      "requiredActual": "closed actual HTTP 206/type/length/deadline and correct card result; actual full review same-ID config/route/chain impact and redacted values; decline/cancel/no write then confirm ACK once; URL/file/named/paste/drop same-source review and collision rejection, undo protected selections/hold/stale generation, actual current row/controls and strictly scoped DPAPI synthetic bytes",
+      "status": "IMPLEMENTED-SOURCE-PREP-HOSTED-WINUI-UIA-AND-INDEPENDENT-REVIEW-PENDING",
+      "actualNativePass": false,
+      "predecessor": null,
+      "companionCase": "typed-reviewed-direct-ingress-en-wide"
+    },
+    {
+      "id": "typed-reviewed-profile-reopen-zh-compact",
+      "candidates": [
+        "profile-review-configdiff-1279",
+        "subscription-http-evidence-1344",
+        "undo-subscription-publication-1559",
+        "direct-import-reviewed-1564"
+      ],
+      "legacyReuse": [
+        "typed-reopen-selected-all",
+        "typed-reopen-observer",
+        "typed-import-ingress-reopen-zh-compact"
+      ],
+      "requiredActual": "fresh process after exact predecessor Job/tree drain and three bounded predecessor ciphertext hashes, before any decrypt; actual reviewed/undone synthetic records fixed/chain/route semantics; no raw profile/ciphertext upload",
+      "status": "IMPLEMENTED-SOURCE-PREP-HOSTED-WINUI-UIA-AND-INDEPENDENT-REVIEW-PENDING",
+      "actualNativePass": false,
+      "predecessor": "typed-reviewed-profile-import-undo-en-wide"
+    },
+    {
+      "id": "typed-node-quality-selection-zh-compact",
+      "candidates": [
+        "node-probe-run-progress-1458",
+        "node-quality-report-1467",
+        "filtered-node-probe-1488",
+        "exit-selection-intent-1544"
+      ],
+      "legacyReuse": [
+        "typed-history-owner-zh-compact"
+      ],
+      "requiredActual": "real filtered action with duplicate stable IDs, per-attempt held worker/cancel/stale progress, full vs filter denominator and all-failed Loss; actual ranking single-open and stale owner retirement; right click/copy/range selection no default change, explicit click/Enter and ABA menu owner; exact attempt/request/identity ledger and actual UIA/screenshots",
+      "status": "IMPLEMENTED-SOURCE-PREP-HOSTED-WINUI-UIA-AND-INDEPENDENT-REVIEW-PENDING",
+      "actualNativePass": false,
+      "predecessor": null,
+      "companionCase": "typed-node-selection-intent-zh-compact"
+    },
+    {
+      "id": "typed-proxy-recovery-snapshot-en-wide",
+      "candidates": [
+        "proxy-registry-ownership-1398",
+        "proxy-snapshot-panel-1513",
+        "explicit-proxy-recovery-1586"
+      ],
+      "legacyReuse": [
+        "typed-diagnostics-lifecycle-en-wide"
+      ],
+      "requiredActual": "actual snapshot modal closed adapter/local handshake, same endpoint revision/new reference retirement and real task drain; actual deliberate local/broker stop synthetic first notify fail then success/both fail backup truth, foreign owner preserve, unconfirmed stop no retry, true unexpected exit; no real registry/system/transport; actual status/journal/fields and owned modal proof",
+      "status": "IMPLEMENTED-SOURCE-PREP-HOSTED-WINUI-UIA-AND-INDEPENDENT-REVIEW-PENDING",
+      "actualNativePass": false,
+      "predecessor": null,
+      "sourceCases": [
+        "typed-proxy-snapshot-en-wide",
+        "typed-proxy-recovery-en-wide"
+      ]
+    },
+    {
+      "id": "typed-domain-rule-recovery-zh-compact",
+      "candidates": [
+        "domain-rule-recovery-1527"
+      ],
+      "legacyReuse": [
+        "typed-network-settings-zh-compact",
+        "typed-route-editor-en-wide"
+      ],
+      "requiredActual": "actual invalid draft validate/focus preserves last committed; restore decline/accept draft-only; unchanged explicit Save actual durable write, active/inactive dirty/reconnect semantics; real owned UIA and synthetic prefs hashes no core/network",
+      "status": "IMPLEMENTED-SOURCE-PREP-HOSTED-WINUI-UIA-AND-INDEPENDENT-REVIEW-PENDING",
+      "actualNativePass": false,
+      "predecessor": null,
+      "sourceCases": [
+        "typed-domain-rule-recovery-zh-compact"
+      ]
+    },
+    {
+      "id": "typed-reconnect-startup-network-revision-en-wide",
+      "candidates": [
+        "reconnect-stop-cancel-1559",
+        "startup-network-check-1577"
+      ],
+      "legacyReuse": [
+        "typed-connection-draft-en-wide",
+        "typed-recheck-lifecycle-en-wide",
+        "typed-network-settings-en-wide"
+      ],
+      "requiredActual": "held prior core stopping explicit Connect/Apply/Escape/tray cancel no next core; fresh reconnect; startup status before held ready and exact endpoint/revision; actual queued raw network/resume callback before reconnect/delay/busy/gate cannot retarget; current/stale fault/manual result; preview no checker; actual controlled no-transport request and stop/start ledger; real UIA and tray popup",
+      "status": "IMPLEMENTED-SOURCE-ONLY-HOLD-HOSTED-NATIVE-OPTICAL",
+      "actualNativePass": false,
+      "predecessor": null,
+      "sourceCases": [
+        "typed-reconnect-stop-lease-en-wide",
+        "typed-startup-health-lease-en-wide",
+        "typed-network-event-lease-en-wide"
+      ]
+    }
+  ],
+  "modernReady": true,
+  "requiresRealNewDriverAppHooksVerifierAndIndependentSourceReview": true,
+  "sameOneHostedWorkflowPolicy": "Preserve legacy45, extend grouped actual cases within same two isolated QA app publishers and one hosted workflow. Prefer extending compatible case; fresh independent state/DPAPI predecessor when necessary. Do not estimate actual duration; bound per-case and total before activation, never skip unimplemented group. Legacy45 does not cover 21 newer native behaviors.",
+  "realDataPathAndInstallGates": [
+    "Exact hosted ordinary all1614, existing service/TUN/installer and affected native Core; isolated named core DNS→HTTPS v4/v6 loopback and effective family proof; if real environment lacks v6 baseline mark not verified, never false dualstack green.",
+    "No actual user-device/network/real external browsing or key export now. Final same signed candidate once actual user browser pre/connect/after and install/upgrade/reopen/rollback on user device, require v6 only if baseline supports it; separate from synthetic."
+  ]
+}

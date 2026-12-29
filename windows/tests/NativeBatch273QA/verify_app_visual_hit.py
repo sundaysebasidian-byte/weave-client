@@ -1,0 +1,73 @@
+"""Strict actual V38 seven-gesture receipt join; no semantic/UIA proxy fallback."""
+import math,re
+GESTURES={
+ "typed-node-quality-selection-zh-compact":((7,"TypedQa-bad","Left","None"),),
+ "typed-node-selection-intent-zh-compact":((2,"NodeQaRow-fixed-chain","Right","None"),(3,"TypedQa-bad","Left","Ctrl"),(3,"TypedQa-local","Left","Shift"),(4,"NodeQaRow-fixed-chain","Left","None"),(6,"NodeQaRow-fixed-main","Right","None"),(6,"NodeQaRow-fixed-chain","Right","None"))
+}
+def integer(v,a=-(2**31),b=2**63-1):return type(v)is int and a<=v<=b
+def number(v):return type(v)in(int,float)and math.isfinite(v)and abs(v)<=10000000
+def exact(q,keys,agg,msg):agg.must(type(q)is dict and set(q)==set(keys),msg)
+def gesture(case,ordinal,agg):
+ agg.must(case in GESTURES and integer(ordinal,1,len(GESTURES.get(case,()))),"exact original physical case/ordinal only")
+ return GESTURES[case][ordinal-1]
+def proof(p,row,pid,hwnd,x,y,case,ordinal,ready,agg):
+ stage,tag,kind,modifier=gesture(case,ordinal,agg)
+ exact(p,'schema caseId stage ordinal tag kind modifier ownerToken phase errorHResult proved sameCurrentReference evidence'.split(),agg,'exact app visual proof schema')
+ agg.must(p['schema']=='qa-owned-app-visual-hit-v38'and p['caseId']==case and integer(p['stage'],stage,stage)and integer(p['ordinal'],ordinal,ordinal)and(p['tag'],p['kind'],p['modifier'])==(tag,kind,modifier)and type(p['ownerToken'])is str and re.fullmatch('[0-9a-f]{32}',p['ownerToken'])and p['phase']=='matched'and p['errorHResult']is None and p['proved']is True and p['sameCurrentReference']is True,'actual preceding exact current app topmost reference proof')
+ q=p['evidence'];exact(q,'recordId nodeId pid hwnd scale left top right bottom x y localX localY rowX rowY rowWidth rowHeight visualDepth tick frequency'.split(),agg,'actual visual evidence schema')
+ recordname={'TypedQa-bad':'QA Bad','TypedQa-local':'QA Local'}.get(tag,'QA Good')
+ records=[r for r in ready['durable']['records'] if r['Name']==recordname]
+ agg.must(len(records)==1 and type(q['recordId'])is str and 1<=len(q['recordId'])<=128 and q['recordId']==records[0]['Id'],'actual exact original durable fixture record ID')
+ if tag.startswith('NodeQaRow-'):
+  nodes=[r for r in records[0]['nodes'] if r['Name']==tag[len('NodeQaRow-'):]]
+  agg.must(len(nodes)==1 and type(q['nodeId'])is str and 1<=len(q['nodeId'])<=128 and q['nodeId']==nodes[0]['Id'],'actual exact original durable fixture node ID')
+ else:agg.must(q['nodeId']is None,'management record without invented node action')
+ agg.must(integer(q['pid'],1,2**31-1)and q['pid']==pid and integer(q['hwnd'],1)and q['hwnd']==hwnd and all(integer(q[k],-2**31,2**31-1)for k in ('left','top','right','bottom','x','y'))and all(number(q[k])for k in ('scale','localX','localY','rowX','rowY','rowWidth','rowHeight'))and q['scale']>0 and q['rowWidth']>0 and q['rowHeight']>0 and integer(q['visualDepth'],0,15)and integer(q['tick'],1)and integer(q['frequency'],1),'actual owned visual numeric evidence')
+ agg.must((q['left'],q['top'],q['right'],q['bottom'])==(round(row['left']),round(row['top']),round(row['left']+row['width']),round(row['top']+row['height']))and (q['x'],q['y'])==(x,y)and q['left']<x<q['right']and q['top']<y<q['bottom']and q['rowX']<q['localX']<q['rowX']+q['rowWidth']and q['rowY']<q['localY']<q['rowY']+q['rowHeight'],'actual same app/external rectangle and exact physical midpoint')
+ return q
+def single(event,q,kind,modifier,which,agg):
+ e=event;exact(e,'Kind PointerId Mouse Left Right Ctrl Shift Alt X Y Tick SourceDepth SameCurrentRow Valid'.split(),agg,'actual event receipt strict schema')
+ agg.must(e['Kind']==which and integer(e['PointerId'],1,2**32-1)and integer(e['X'],-2**31,2**31-1)and integer(e['Y'],-2**31,2**31-1)and(e['X'],e['Y'])==(q['x'],q['y'])and integer(e['Tick'],1)and integer(e['SourceDepth'],0,15)and e['Mouse']is True and e['Left']is (which=='pressed'and kind=='Left') and e['Right']is(which=='pressed'and kind=='Right')and e['Ctrl']is(modifier=='Ctrl')and e['Shift']is(modifier=='Shift')and e['Alt']is False and e['SameCurrentRow']is True and e['Valid']is True,'actual route event exact same row/button/modifier/device/physical coordinate')
+def verify(root,physical,ordinal,agg):
+ case=root.name;stage,tag,kind,modifier=gesture(case,ordinal,agg)
+ ready=agg.read(root,'app-ready.json');agg.must(ready['mode']==case[len('typed-'):-len('-zh-compact')]and ready['view']['locale']=='zh'and ready['view']['layout']=='compact'and ready['view']['theme']=='Dark','exact native node case')
+ row=physical['row'];pid=physical['ownedPid'];hwnd=physical['ownedHwnd'];x=round(row['left']+row['width']/2);y=round(row['top']+row['height']/2)
+ agg.must(physical['kind']==kind and physical['modifier']==modifier and integer(physical['ordinal'],ordinal,ordinal)and integer(pid,1,2**31-1)and integer(hwnd,1)and row['pid']==pid and row['id']==tag and row['type']=='ControlType.ListItem'and row['enabled']is True and row['offscreen']is False and type(row['runtimeId'])is str and re.fullmatch(r'-?[0-9]+(?::-?[0-9]+){0,31}',row['runtimeId']),'actual exact current owned external row')
+ j=agg.read(root,f'node-app-visual-hit-driver-{ordinal}.json',16384)
+ exact(j,'schema caseId stage ordinal driverFrequency ownedPid ownedHwnd x y nativeBefore managedBefore beforeRequestTick beforeSHA256 beforeReadTick nativeAfterPark managedAfterPark afterParkRequestTick afterParkSHA256 afterParkReadTick pressedSHA256 pressedReadTick releasedSHA256 releasedReadTick finishRequestTick eventsSHA256 finishReadTick phase beforeInputProved completed'.split(),agg,'exact driver app visual journal')
+ agg.must(j['schema']=='node-app-visual-hit-driver-v38'and j['caseId']==case and integer(j['stage'],stage,stage)and integer(j['ordinal'],ordinal,ordinal)and integer(j['ownedPid'],pid,pid)and integer(j['ownedHwnd'],hwnd,hwnd)and integer(j['x'],x,x)and integer(j['y'],y,y)and j['phase']=='matched'and j['beforeInputProved']is True and j['completed']is True,'actual scoped driver visual proof matched')
+ agg.must(integer(ready.get('frequency'),1) and integer(j['driverFrequency'],ready['frequency'],ready['frequency']),'actual ready/driver exact QPC frequency')
+ native=physical['nativeHit'];exact(native,'x y hit root foreground pid'.split(),agg,'actual original native coordinate')
+ agg.must((native['x'],native['y'])==(x,y)and integer(native['hit'],1)and native['root']==native['foreground']==hwnd and native['pid']==pid and agg.held_json_equal(j['nativeBefore'],native),'actual original same native root/foreground and owned external hit')
+ keys='id name pid type enabled offscreen runtimeId left top width height'.split();expected={k:row[k]for k in keys}
+ agg.must(agg.held_json_equal(j['managedBefore'],expected)and agg.held_json_equal(j['managedAfterPark'],expected)and agg.held_json_equal(j['nativeAfterPark'],native),'actual same external managed/native anchors pre/post park')
+ def read(suffix,h):
+  n=f'app-node-hit-{ordinal}-{suffix}.json';raw=agg.safe_file(root,n,65536);agg.must(type(h)is str and re.fullmatch('[0-9a-f]{64}',h)and agg.digest(raw)==h,'actual immutable app '+suffix+' bytes joined driver');return agg.read(root,n,65536)
+ a=read('before',j['beforeSHA256']);b=read('after-park',j['afterParkSHA256']);aa=proof(a,row,pid,hwnd,x,y,case,ordinal,ready,agg);bb=proof(b,row,pid,hwnd,x,y,case,ordinal,ready,agg)
+ f=j['driverFrequency'];agg.must(aa['frequency']==bb['frequency']==f and a['ownerToken']==b['ownerToken']and {k:v for k,v in aa.items()if k not in ('tick','visualDepth')}=={k:v for k,v in bb.items()if k not in ('tick','visualDepth')}and aa['tick']<=bb['tick']and(bb['tick']-aa['tick'])*1000<=500*f,'actual same fresh original app subject/geometry/frequency')
+ agg.must(all(integer(j[k],1)for k in ('beforeRequestTick','beforeReadTick','afterParkRequestTick','afterParkReadTick','pressedReadTick','releasedReadTick','finishRequestTick','finishReadTick')) and j['beforeRequestTick']<=aa['tick']<=j['beforeReadTick']<=j['afterParkRequestTick']<=bb['tick']<=j['afterParkReadTick']<=physical['down']['tick'],'actual exact requests/read receipts before physical down')
+ peer=physical['peerHit'];exact(peer,'proofKind id runtimeId pid hwnd x y visualDepth ownerToken'.split(),agg,'actual exact explicit app visual not UIA ancestry')
+ agg.must(peer['proofKind']=='app-visual-v38'and peer['id']==row['id']and peer['runtimeId']==row['runtimeId']and peer['ownerToken']==b['ownerToken']and integer(peer['visualDepth'],0,15)and peer['visualDepth']==bb['visualDepth']and peer['pid']==pid and peer['hwnd']==hwnd and(peer['x'],peer['y'])==(x,y),'actual current exact external row with positive app root proof')
+ checkpoints=[]
+ for which in ('pressed','released'):
+  c=read(which,j[which+'SHA256']);exact(c,'schema caseId stage ordinal ownerToken frequency eventRow'.split(),agg,'actual routed checkpoint schema')
+  agg.must(c['schema']=='qa-owned-app-visual-checkpoint-v38'and c['caseId']==case and integer(c['stage'],stage,stage)and integer(c['ordinal'],ordinal,ordinal)and c['ownerToken']==b['ownerToken']and integer(c['frequency'],f,f),'actual same app owner checkpoint')
+  single(c['eventRow'],bb,kind,modifier,which,agg);checkpoints.append(c['eventRow'])
+ e=read('events',j['eventsSHA256']);exact(e,'schema caseId ordinal ownerToken pid hwnd stage detached detachConfirmed complete unsafeObserved firstFailure failureHResult postReleaseTerminalEvents frequency endTick events'.split(),agg,'actual final passive events schema')
+ agg.must(e['schema']=='qa-owned-app-visual-events-v38'and e['caseId']==case and integer(e['ordinal'],ordinal,ordinal)and e['ownerToken']==b['ownerToken']and integer(e['pid'],pid,pid)and integer(e['hwnd'],hwnd,hwnd)and integer(e['stage'],stage,stage)and e['detached']is True and e['detachConfirmed']is True and e['complete']is True and e['unsafeObserved']is False and e['firstFailure']is None and e['failureHResult']is None and integer(e['postReleaseTerminalEvents'],0,4)and integer(e['frequency'],f,f)and integer(e['endTick'],1)and agg.held_json_equal(e['events'],checkpoints),'actual detached final same immutable routed events')
+ p,u=checkpoints;d,z=physical['down'],physical['up']
+ agg.must(p['PointerId']==u['PointerId']and bb['tick']<=d['tick']<=p['Tick']<=j['pressedReadTick']<=z['tick']<=u['Tick']<=j['releasedReadTick']<=j['finishRequestTick']<=e['endTick']<=j['finishReadTick']and p['Tick']<u['Tick']and(d['tick']-bb['tick'])*1000<=500*f and(e['endTick']-bb['tick'])*1000<=1000*f,'actual physical down/up and routed events checkpoint chronology')
+ if modifier!='None':agg.must(j['releasedReadTick']<=physical['modifierUp']['tick'],'actual physical modifier held through routed release')
+ return True
+
+def verify_case_ownership(root,case,agg):
+ # Each original physical gesture owns a fresh app lease and completes
+ # before the next exact gesture request in the same isolated case.
+ tokens=set();previous=0
+ for ordinal,_ in enumerate(GESTURES[case],1):
+  j=agg.read(root,f'node-app-visual-hit-driver-{ordinal}.json',16384)
+  b=agg.read(root,f'app-node-hit-{ordinal}-before.json',65536)
+  tok=b['ownerToken']
+  agg.must(type(tok)is str and re.fullmatch('[0-9a-f]{32}',tok)and tok not in tokens and integer(j['beforeRequestTick'],1)and integer(j['finishReadTick'],1)and previous<j['beforeRequestTick']<=j['finishReadTick'],'actual fresh distinct sequential original gesture owner')
+  tokens.add(tok);previous=j['finishReadTick']
+ return True
