@@ -11,6 +11,15 @@ public sealed partial class UiText
     public string AutomaticWindowsUpdates => L.T("自动检查更新");
     public string CheckWindowsUpdates => L.T("检查更新");
     public string NavOverview => L.T("首页");
+    // Explicit live XAML labels use the established catalog keys. Placement
+    // stays local to the six navigation controls, while actual root keyboard
+    // accelerator execution remains unchanged.
+    public string NavOverviewShortcut => L.T("首页") + " (Ctrl+1)";
+    public string RoutingShortcut => L.T("分流规则") + " (Ctrl+2)";
+    public string SubscriptionsShortcut => L.T("订阅") + " (Ctrl+3)";
+    public string SettingsShortcut => L.T("设置") + " (Ctrl+4)";
+    public string NetworkPrivacyShortcut => L.T("网络与隐私") + " (Ctrl+5)";
+    public string DeviceSyncShortcut => L.T("设备同步") + " (Ctrl+6)";
     public string NavSubscriptionShort => L.T("订阅概览");
     public string NavRoutes => L.T("分流");
     public string SessionEventsLabel => L.T("会话事件");
