@@ -5,10 +5,12 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTextReplacement
+import androidx.test.platform.app.InstrumentationRegistry
 import io.weave.client.domain.Subscription
 import io.weave.client.ui.theme.WeaveTheme
 import kotlinx.coroutines.CompletableDeferred
@@ -35,6 +37,7 @@ class QuotaCycleDraftUiTest {
         val day = compose.onNodeWithTag("quota-cycle-day-fixture")
         fun value() = day.fetchSemanticsNode().config[SemanticsProperties.EditableText].text
         compose.waitUntil(5_000) { reads.get() == 1 }
+        compose.onNodeWithTag("quota-cycle-open-fixture").performClick()
         day.assertIsEnabled()
         assertEquals("12", value())
         day.performTextReplacement("23")
@@ -52,7 +55,8 @@ class QuotaCycleDraftUiTest {
         val stored = AtomicInteger(12)
         val entered = CompletableDeferred<Unit>()
         val finish = CompletableDeferred<Unit>()
-        compose.setContent {
+        // Back closes the sheet; with a keyboard up it would only put the keyboard away.
+        compose.setContent { StillKeyboard {
             WeaveTheme {
                 QuotaBoard(providers, refresh = { error("Unexpected refresh") },
                     readCycleDay = { if (it == "fixture-0") stored.get() else 8 },
@@ -64,19 +68,27 @@ class QuotaCycleDraftUiTest {
                         stored.set(value)
                     }) {}
             }
-        }
+        } }
         val list = compose.onNodeWithTag("quota-board-list")
         val day = compose.onNodeWithTag("quota-cycle-day-fixture-0")
         val save = compose.onNodeWithTag("quota-cycle-save-fixture-0")
         fun value() = day.fetchSemanticsNode().config[SemanticsProperties.EditableText].text
+        val open = compose.onNodeWithTag("quota-cycle-open-fixture-0")
+        fun dismiss() {
+            InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+            compose.waitUntil(5_000) { compose.onAllNodesWithTag("quota-cycle-day-fixture-0").fetchSemanticsNodes().isEmpty() }
+        }
+        open.performClick()
         day.assertIsEnabled()
         day.performTextReplacement("23")
         try {
             save.performClick()
             compose.waitUntil(5_000) { entered.isCompleted }
-            list.performScrollToIndex(24)
-            day.assertDoesNotExist()
-            list.performScrollToIndex(2)
+            dismiss()
+            list.performScrollToIndex(23)
+            open.assertDoesNotExist()
+            list.performScrollToIndex(0)
+            open.performClick()
             day.assertIsNotEnabled()
             assertEquals("23", value())
             assertEquals(12, stored.get())

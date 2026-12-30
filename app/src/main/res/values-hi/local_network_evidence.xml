@@ -3,9 +3,7 @@
     <string name="share_grant_rename">नाम बदलें</string>
     <string name="share_active_bytes">सक्रिय कनेक्शन: %1$d · ↑ %2$s · ↓ %3$s</string>
     <string name="share_observation_incomplete">कनेक्शन की सूची अधूरी है। सभी शेयरिंग रोकने के लिए Weave Share बंद करें।</string>
-    <string name="tun_ip_saved">सहेजी गई सेटिंग: %1$s</string>
     <string name="tun_ip_installed">Android VPN में लागू: %1$s</string>
-    <string name="tun_ip_unavailable">Android VPN में लागू: उपलब्ध नहीं</string>
     <string name="tun_ip_differs">सहेजी गई सेटिंग इस कनेक्शन पर लागू नहीं है।</string>
     <string name="core_version_title">कोर का संस्करण</string>
     <string name="core_version_pin">शामिल स्रोत का संशोधन: Mihomo</string>

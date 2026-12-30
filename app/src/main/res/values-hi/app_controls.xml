@@ -2,6 +2,7 @@
 <resources>
     <string name="ctl_title">ऐप ऐक्सेस और सीमाएँ</string>
     <string name="ctl_add">ऐप जोड़ें</string>
+    <string name="ctl_all_online">सब ऑनलाइन हैं</string>
     <string name="ctl_empty">किसी ऐप पर सीमा नहीं है</string>
     <string name="ctl_offscreen">स्क्रीन बंद या लॉक होने पर रोकें</string>
     <string name="ctl_metered">मीटर वाले नेटवर्क पर रोकें</string>

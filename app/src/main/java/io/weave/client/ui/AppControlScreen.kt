@@ -188,7 +188,17 @@ internal fun AppControlScreen(
     WeaveToolScreen(title = stringResource(R.string.ctl_title), onDismiss = onDismiss, secure = true) {
         val current = book
         val active = live?.takeIf { connected && it.enforced }?.apps
-        Column(
+        if (!unreadable && current != null && current.apps.isEmpty()) {
+            Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 8.dp)) {
+                if (failed) WeaveNotice(WeaveIcons.Alert, stringResource(R.string.ctl_save_failed), WeaveStatusTone.CRITICAL,
+                    translateMessage = false)
+                WeaveEmptyPage(
+                    stringResource(R.string.ctl_all_online), Modifier.weight(1f), detail = stringResource(R.string.ctl_empty),
+                    actionLabel = stringResource(R.string.ctl_add), onAction = { picking = true },
+                    actionModifier = Modifier.testTag("control-add"),
+                )
+            }
+        } else Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -212,7 +222,6 @@ internal fun AppControlScreen(
                         translateMessage = false, actionLabel = stringResource(R.string.ctl_access_open),
                         onAction = { openUsageAccess(context) }, modifier = Modifier.testTag("control-access-lost"))
                     if (limited.any { it.limitBytes > 0 }) AlertsOffNotice(visible)
-                    if (limited.isEmpty()) WeaveStateBlock(title = stringResource(R.string.ctl_empty), translate = false)
                     for (control in limited) ControlRow(label(control.packageName), control, active?.get(control.packageName)) {
                         edit(control.packageName)
                     }

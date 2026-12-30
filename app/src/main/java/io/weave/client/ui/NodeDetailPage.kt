@@ -1,6 +1,7 @@
 package io.weave.client.ui
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -107,68 +108,88 @@ internal fun NodeDetailPage(
             }
         }
     }
-    WeavePage(title, { if (!busy) close() }, secure = true, translateTitle = false,
-        modifier = Modifier.testTag("node-detail")) {
-        NodeLatencyCard(node, health, checks, history, canProbe, onProbe, onHistory)
-        NodeAttributes(node, details)
-        if (historyFailed) Text(stringResource(R.string.probe_history_error), translate = false, color = MaterialTheme.colorScheme.error)
-        if (loadFailed) Text("无法读取此订阅设置", color = MaterialTheme.colorScheme.error)
-        if (failed) Text("保存失败，请重新打开", color = MaterialTheme.colorScheme.error)
-        val initial = editor
-        if (owner != null && initial != null) {
-            val options = initial.options
-            val dashboard = owner.dashboard.collectAsStateWithLifecycle()
-            val routes by owner.routes.collectAsStateWithLifecycle()
-            val groups by owner.customGroups.collectAsStateWithLifecycle()
-            val ref = node.groupRef()
-            val primary by remember(dashboard, ref) { derivedStateOf { dashboard.value.defaultRouteTarget.fixedRef() == ref } }
-            val fixed = primary || otherFixedExit || routes.any { it.target.fixedRef() == ref } || groups.any {
-                ref in it.via || (it.entryFallbacks.isEmpty() && ref == it.entry) ||
-                    (it.strategy == CustomGroupStrategy.SELECT && ref in it.members)
+    val days = rememberNodeDays(history)
+    val reading = nodeReading(health, checks, days)
+    val historyLabel = stringResource(R.string.node_history)
+    val strokeHeight = pageStrokeHeight()
+    val artInk = LocalMonetPainting.current?.ink
+    WeaveToolScreen(title, onDismiss = { if (!busy) close() }, secure = true, translateTitle = false,
+        // Part of the header, so an art theme's painting reaches down behind the stroke.
+        fullWidthSubtitle = {
+            UpdateStrand(nodeStroke(reading, health, checks.running), 0, false, artInk,
+                Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp).height(strokeHeight))
+        }) {
+        SpreadColumn(Modifier.weight(1f).testTag("node-detail"), top = {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column { NodeHeadline(node, details, health, reading, checks.checkedAtMillis) }
+                Spacer(Modifier.height(6.dp))
+                NodeProbeButtons(node, checks.running, canProbe, onProbe, onHistory)
+                checks.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                if (historyFailed) Text(stringResource(R.string.probe_history_error), translate = false, color = MaterialTheme.colorScheme.error)
+                if (loadFailed || editor?.unreadable == true) Text("无法读取此订阅设置", color = MaterialTheme.colorScheme.error)
+                if (failed) Text("保存失败，请重新打开", color = MaterialTheme.colorScheme.error)
+                if (days.isNotEmpty()) NodeTrend(days, Modifier.padding(top = 8.dp)
+                    .clickable(role = Role.Button, onClickLabel = historyLabel, onClick = onHistory))
             }
-            val editable = !initial.unreadable && !busy
-            if (initial.unreadable) Text("无法读取此订阅设置", color = MaterialTheme.colorScheme.error)
-            val hidden = node.individuallyHidden
-            val keyword = options.hides(node.name)
-            WeaveToolSection(contentPadding = PaddingValues(6.dp)) {
-                NodeActions(node.id, hidden, editable, hidden || !keyword,
-                    onRename = { rename = true },
-                    onHide = {
-                        save(options.copy(hiddenIds = if (hidden) options.hiddenIds - node.id else options.hiddenIds + node.id))
-                    },
-                    onShare = { sharing = true }, onCopy = onCopy)
-                if (fixed || keyword) Text(stringResource(if (fixed) R.string.node_fixed else R.string.node_keyword),
-                    Modifier.padding(horizontal = 10.dp), translate = false, style = MaterialTheme.typography.bodySmall)
-                if (onEdit != null) WeaveActionRow(SettingsCategoryIcons.connection, "编辑连接参数", onEdit)
-            }
-            if (primary) BackupNodePicker(owner, ref)
-            if (sharing) NodeShareSheet({ owner.nodeLink(node, initial) }) { sharing = false }
-            if (rename) WeaveFormSheet(
-                onDismissRequest = { rename = false }, locked = busy,
-                properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
-                title = { Text(stringResource(R.string.node_alias), translate = false) },
-                text = {
-                    PrivateInput {
-                        OutlinedTextField(alias, { if (it.length <= 80 && it.none(Char::isISOControl)) alias = it },
-                            singleLine = true, modifier = Modifier.fillMaxWidth().testTag("node-alias"),
-                            placeholder = { Text(node.name, translate = false) })
+        }, bottom = {
+            val initial = editor
+            if (owner != null && initial != null) {
+                val options = initial.options
+                val dashboard = owner.dashboard.collectAsStateWithLifecycle()
+                val routes by owner.routes.collectAsStateWithLifecycle()
+                val groups by owner.customGroups.collectAsStateWithLifecycle()
+                val ref = node.groupRef()
+                val primary by remember(dashboard, ref) { derivedStateOf { dashboard.value.defaultRouteTarget.fixedRef() == ref } }
+                val fixed = primary || otherFixedExit || routes.any { it.target.fixedRef() == ref } || groups.any {
+                    ref in it.via || (it.entryFallbacks.isEmpty() && ref == it.entry) ||
+                        (it.strategy == CustomGroupStrategy.SELECT && ref in it.members)
+                }
+                val editable = !initial.unreadable && !busy
+                val hidden = node.individuallyHidden
+                val keyword = options.hides(node.name)
+                Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (primary) BackupNodePicker(owner, ref)
+                    WeaveToolSection(contentPadding = PaddingValues(horizontal = 6.dp, vertical = 12.dp)) {
+                        NodeActions(node.id, hidden, editable, hidden || !keyword,
+                            onRename = { rename = true },
+                            onHide = {
+                                save(options.copy(hiddenIds = if (hidden) options.hiddenIds - node.id else options.hiddenIds + node.id))
+                            },
+                            onShare = { sharing = true }, onCopy = onCopy)
+                        if (fixed || keyword) Text(stringResource(if (fixed) R.string.node_fixed else R.string.node_keyword),
+                            Modifier.padding(horizontal = 10.dp), translate = false, style = MaterialTheme.typography.bodySmall)
+                        if (onEdit != null) WeaveActionRow(SettingsCategoryIcons.connection, "编辑连接参数", onEdit)
                     }
-                },
-                confirmButton = {
-                    Button(onClick = {
-                        rename = false
-                        save(options.copy(aliases = options.aliases + (node.id to alias.trim())))
-                    }, enabled = alias.isNotBlank() && alias.trim() != node.alias && editable) { Text("保存") }
-                },
-                dismissButton = {
-                    if (node.alias != null) TextButton(onClick = {
-                        rename = false
-                        save(options.copy(aliases = options.aliases - node.id))
-                    }) { Text(stringResource(R.string.node_original), translate = false) }
-                    else TextButton(onClick = { rename = false }) { Text("取消") }
-                },
-            )
-        }
+                }
+                if (sharing) NodeShareSheet({ owner.nodeLink(node, initial) }) { sharing = false }
+                if (rename) WeaveFormSheet(
+                    onDismissRequest = { rename = false }, locked = busy,
+                    properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
+                    title = { Text(stringResource(R.string.node_alias), translate = false) },
+                    text = {
+                        PrivateInput {
+                            OutlinedTextField(alias, { if (it.length <= 80 && it.none(Char::isISOControl)) alias = it },
+                                singleLine = true, modifier = Modifier.fillMaxWidth().testTag("node-alias"),
+                                placeholder = { Text(node.name, translate = false) })
+                        }
+                    },
+                    confirmButton = {
+                        Button(onClick = {
+                            rename = false
+                            save(options.copy(aliases = options.aliases + (node.id to alias.trim())))
+                        }, enabled = alias.isNotBlank() && alias.trim() != node.alias && editable) { Text("保存") }
+                    },
+                    dismissButton = {
+                        if (node.alias != null) TextButton(onClick = {
+                            rename = false
+                            save(options.copy(aliases = options.aliases - node.id))
+                        }) { Text(stringResource(R.string.node_original), translate = false) }
+                        else TextButton(onClick = { rename = false }) { Text("取消") }
+                    },
+                )
+            }
+        })
     }
 }
 

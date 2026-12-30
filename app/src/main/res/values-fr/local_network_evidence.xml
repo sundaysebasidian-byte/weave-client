@@ -3,9 +3,7 @@
     <string name="share_grant_rename">Renommer</string>
     <string name="share_active_bytes">Connexions actives : %1$d · ↑ %2$s · ↓ %3$s</string>
     <string name="share_observation_incomplete">La liste des connexions est incomplète. Désactivez Weave Share pour arrêter tout partage.</string>
-    <string name="tun_ip_saved">Préférence enregistrée : %1$s</string>
     <string name="tun_ip_installed">Appliquée dans Android VPN : %1$s</string>
-    <string name="tun_ip_unavailable">Appliquée dans Android VPN : indisponible</string>
     <string name="tun_ip_differs">La préférence enregistrée ne s’applique pas à cette connexion.</string>
     <string name="core_version_title">Version du moteur</string>
     <string name="core_version_pin">Révision source intégrée : Mihomo</string>

@@ -452,7 +452,7 @@ internal fun LanTransferDialog(
                         }
                         if (subscriptions.isEmpty()) {
                             item(key = "export-empty", contentType = "lan-transfer-empty") {
-                                WeaveStateBlock(title = "还没有订阅", icon = WeaveIcons.Servers)
+                                WeaveStateBlock(title = "还没有订阅", singleStroke = true)
                             }
                         }
                         items(

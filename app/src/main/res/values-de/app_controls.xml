@@ -2,6 +2,7 @@
 <resources>
     <string name="ctl_title">App-Zugriff und Limits</string>
     <string name="ctl_add">App hinzufügen</string>
+    <string name="ctl_all_online">Alle sind online</string>
     <string name="ctl_empty">Keine App ist eingeschränkt</string>
     <string name="ctl_offscreen">Bei ausgeschaltetem oder gesperrtem Bildschirm blockieren</string>
     <string name="ctl_metered">In getakteten Netzwerken blockieren</string>

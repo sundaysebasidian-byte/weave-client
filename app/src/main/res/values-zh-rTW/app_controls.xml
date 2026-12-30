@@ -2,6 +2,7 @@
 <resources>
     <string name="ctl_title">應用程式連線與限額</string>
     <string name="ctl_add">新增應用程式</string>
+    <string name="ctl_all_online">都能連網</string>
     <string name="ctl_empty">沒有受限的應用程式</string>
     <string name="ctl_offscreen">螢幕關閉或鎖定時禁止連線</string>
     <string name="ctl_metered">使用計量付費網路時禁止連線</string>
