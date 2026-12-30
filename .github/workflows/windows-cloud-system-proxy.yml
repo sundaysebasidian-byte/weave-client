@@ -1,0 +1,85 @@
+name: Windows scoped system proxy identity
+on:
+  push:
+    branches: ['windows/qa-279-cloud-systemproxy-1230-6623131-v7-root-cleanup']
+permissions:
+  contents: read
+jobs:
+  isolated-wininet:
+    if: ${{ github.repository == 'sundaysebasidian-byte/weave-client' && github.event_name == 'push' && github.ref == 'refs/heads/windows/qa-279-cloud-systemproxy-1230-6623131-v7-root-cleanup' && github.event.before == '6623131d779cbb663ff21cc5066606c47d0126f9' && github.event.after == github.sha && github.run_attempt == 1 && toJSON(github.event.created) == 'false' && toJSON(github.event.deleted) == 'false' && toJSON(github.event.forced) == 'false' }}
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.405'
+      - name: Bind exact disposable QA source and official core
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $head = git rev-parse HEAD
+          $parents = (git rev-list --parents -n 1 HEAD).Split(' ')
+          if ($head -cne $env:GITHUB_SHA -or $parents.Count -ne 2 -or $parents[1] -cne '6623131d779cbb663ff21cc5066606c47d0126f9' -or (git rev-parse HEAD:windows/src) -cne '9f8eee82c86247deaa55b951652c99d30bf6f0f2') { throw 'Unexpected exact product parent/source' }
+          $expected = @(
+            '.github/workflows/windows-cloud-system-proxy.yml',
+            'windows/tests/CloudSystemProxyQA/ExactPriorDnsParser.cs',
+            'windows/tests/CloudSystemProxyQA/IdentityWorker.cs',
+            'windows/tests/CloudSystemProxyQA/Invoke-OwnedSystemProxyCanary.ps1',
+            'windows/tests/CloudSystemProxyQA/LeaseContract.cs',
+            'windows/tests/CloudSystemProxyQA/ManualProxyDesktopProbe.cs',
+            'windows/tests/CloudSystemProxyQA/MixedProxyManager.cs',
+            'windows/tests/CloudSystemProxyQA/PinnedChild.cs',
+            'windows/tests/CloudSystemProxyQA/Program.cs',
+            'windows/tests/CloudSystemProxyQA/ReceiptDirectory.cs',
+            'windows/tests/CloudSystemProxyQA/Weave.ProxyIdentity.Qa.csproj'
+          )
+          $paths = @(git diff-tree --no-commit-id --name-only -r HEAD)
+          if ($paths.Count -ne $expected.Count -or @(Compare-Object $expected $paths -CaseSensitive).Count -ne 0) { throw 'Unexpected isolated QA paths' }
+          git diff --quiet HEAD --
+          if ($LASTEXITCODE -ne 0) { throw 'Unexpected tracked source changes' }
+          $url = 'https://github.com/MetaCubeX/mihomo/releases/download/v1.19.30/mihomo-windows-amd64-v1-v1.19.30.zip'
+          $download = Join-Path $env:RUNNER_TEMP 'weave-system-proxy-core.zip'
+          $expanded = Join-Path $env:RUNNER_TEMP 'weave-system-proxy-core'
+          if ((Test-Path $download) -or (Test-Path $expanded)) { throw 'Preexisting fixture' }
+          Invoke-WebRequest $url -OutFile $download
+          if ((Get-FileHash $download -Algorithm SHA256).Hash.ToLowerInvariant() -cne '8b81fe2c5cd04ca6deb61eec6075150b44cc5ad13ab867750642e2422f7c1278') { throw 'Core archive digest mismatch' }
+          Expand-Archive $download $expanded
+          $exe = @(Get-ChildItem $expanded -Recurse -Filter '*.exe')
+          if ($exe.Count -ne 1 -or $exe[0].Length -ne 50132992 -or (Get-FileHash $exe[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant() -cne 'cf894375dbc00ab6708c1314ac35bbd29059f4c37f315353aaca7f1a9c566de6') { throw 'Core executable digest mismatch' }
+          $runtime = Join-Path $env:GITHUB_WORKSPACE 'windows/src/Weave.Windows/runtime'
+          New-Item -ItemType Directory -Force $runtime | Out-Null
+          $core = Join-Path $runtime 'mihomo.exe'
+          if (Test-Path $core) { throw 'Preexisting core fixture' }
+          Copy-Item $exe[0].FullName $core
+      - name: Build exact shipping proxy and DPAPI code into self-contained QA executable
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $out = Join-Path $env:RUNNER_TEMP 'weave-system-proxy-publish'
+          if (Test-Path $out) { throw 'Preexisting isolated publish folder' }
+          dotnet publish windows/tests/CloudSystemProxyQA/Weave.ProxyIdentity.Qa.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -o $out
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git diff --quiet HEAD --
+          if ($LASTEXITCODE -ne 0) { throw 'Tracked source drift' }
+      - name: Actual isolated WinINet and same-user recovery guardian
+        shell: pwsh
+        env:
+          WEAVE_CLOUD_SYSTEM_PROXY: '1'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          try {
+            $out = Join-Path $env:RUNNER_TEMP 'weave-system-proxy-publish'
+            $core = Join-Path $env:GITHUB_WORKSPACE 'windows/src/Weave.Windows/runtime/mihomo.exe'
+            & ./windows/tests/CloudSystemProxyQA/Invoke-OwnedSystemProxyCanary.ps1 -PublishDirectory $out -CorePath $core
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } catch {
+            Write-Output ('SYSTEM_PROXY_PREARM_RED ' + $_.Exception.GetType().Name)
+            exit 33
+          }
+          # Only sanitized typed summary/phase information is returned in the
+          # official job log. No credentials, raw registry contents, task user
+          # identity, DPAPI bytes, core configuration, or profile are uploaded.
