@@ -2,7 +2,7 @@ import Darwin
 import Foundation
 import Yams
 
-/// Closed capabilities for Mihomo e26714a. The caller must check the resulting inline
+/// Closed capabilities for the locked Mihomo core. The caller must check the resulting inline
 /// configuration with the actual core before starting TUN or listeners.
 enum ProviderSecurity {
     static func prepare(_ payload: String) throws -> PreparedProvider {

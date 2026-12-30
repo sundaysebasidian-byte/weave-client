@@ -62,7 +62,8 @@ struct CoreProcessTests {
             #expect(values["PATH"] == "/usr/bin:/bin:/usr/sbin:/sbin")
             // A shell adds its own bookkeeping; caller secrets, proxy settings and core
             // path overrides must never survive the process environment replacement.
-            #expect(Set(values.keys).isSubset(of: ["HOME", "TMPDIR", "PATH", "PWD", "SHLVL", "_"]))
+            #expect(values["SKIP_SYSTEM_IPV6_CHECK"] == "1")
+            #expect(Set(values.keys).isSubset(of: ["HOME", "TMPDIR", "PATH", "SKIP_SYSTEM_IPV6_CHECK", "PWD", "SHLVL", "_"]))
             try FileManager.default.removeItem(at: output)
             #expect(try runtime.directory.removeAfterCoreExit())
         } catch {

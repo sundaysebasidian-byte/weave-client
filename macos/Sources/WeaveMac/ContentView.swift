@@ -1442,17 +1442,17 @@ private struct CoreServiceSettingsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(manager.message).font(.caption).foregroundStyle(Color.weaveMuted)
-            if manager.status == .enabled {
-                Text("停用服务会影响本机所有已登录用户的 TUN 连接。")
+            if manager.status != .notInstalled {
+                Text("卸载服务会影响本机所有已登录用户的 TUN 连接。")
                     .font(.caption2).foregroundStyle(Color.weaveMuted)
             }
             HStack {
-                if manager.status == .notRegistered {
-                    Button("启用 TUN 服务") { manager.enable() }
+                if manager.status != .enabled {
+                    Button(manager.status == .outdated ? "更新 TUN 服务" : "安装 TUN 服务") { Task { await manager.enable() } }
                         .disabled(!manager.identityValid || manager.busy || core.state.isActive)
-                } else {
-                    Button("系统授权设置") { manager.openSettings() }
-                    Button("停用 TUN 服务") { Task { await core.disableService() } }
+                }
+                if manager.status != .notInstalled {
+                    Button("卸载 TUN 服务") { Task { await core.disableService() } }
                         .disabled(manager.busy || core.state == .starting || core.state == .stopping)
                 }
                 Button("刷新状态") { manager.refresh() }.disabled(manager.busy)

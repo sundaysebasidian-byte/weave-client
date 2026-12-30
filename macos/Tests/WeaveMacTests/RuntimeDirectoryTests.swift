@@ -125,7 +125,7 @@ struct RuntimeDirectoryTests {
         #expect(failed == .failed)
         #expect(failure.contains("核心意外退出"))
         #expect(reconnected == .localProxy)
-        #expect(core.state == .stopped)
+        #expect(core.state == .stopped, Comment(rawValue: core.message))
     }
 
     @MainActor private func controller(root: URL) throws -> MihomoController {

@@ -20,8 +20,11 @@ package final class CoreProcess: @unchecked Sendable {
                  environment: Environment = .inherited, onExit: @escaping @Sendable () -> Void) throws {
         let arguments = [executable.path] + (mode == .checkConfiguration ? ["-t"] : []) +
             ["-d", runtime.directory.url.path, "-f", runtime.directory.url.appendingPathComponent("config.yaml").path]
+        // Without the last one the core leaves IPv6 out of TUN on a Mac that has no public IPv6
+        // address yet, and traffic would bypass it as soon as a network provides one.
         let values = environment == .isolated
-            ? ["PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "HOME": runtime.directory.url.path, "TMPDIR": runtime.directory.url.path + "/"]
+            ? ["PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "HOME": runtime.directory.url.path, "TMPDIR": runtime.directory.url.path + "/",
+               "SKIP_SYSTEM_IPV6_CHECK": "1"]
             : ProcessInfo.processInfo.environment
         processIdentifier = try Self.spawn(arguments: arguments, environment: values, runtime: runtime)
         exitSource = DispatchSource.makeProcessSource(identifier: processIdentifier, eventMask: .exit, queue: .global(qos: .utility))

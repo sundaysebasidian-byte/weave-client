@@ -19,6 +19,8 @@ let package = Package(
         .executableTarget(name: "WeaveCoreServiceHost", dependencies: ["WeaveCoreService"]),
         .testTarget(name: "WeaveCoreServiceTests", dependencies: ["WeaveCoreService", "WeaveCoreBroker", "WeaveCoreRuntime"]),
         .executableTarget(name: "WeaveCoreLifecycleProbe", dependencies: ["WeaveCoreService", "WeaveCoreBroker"], path: "Tests/Fixtures/CoreLifecycleProbe"),
+        // Stands in for the app in test-tun-acceptance.sh; never packaged.
+        .executableTarget(name: "WeaveServiceProbe", dependencies: ["WeaveCoreBroker"], path: "Tests/Fixtures/ServiceProbe"),
         .target(name: "CWeaveHTTP", linkerSettings: [.linkedLibrary("curl")]),
         .executableTarget(
             name: "WeaveMac",
@@ -33,7 +35,6 @@ let package = Package(
                 .linkedFramework("CryptoKit"),
                 .linkedFramework("Network"),
                 .linkedFramework("Security"),
-                .linkedFramework("ServiceManagement"),
                 .linkedFramework("CoreImage"),
                 .linkedFramework("Vision"),
             ],

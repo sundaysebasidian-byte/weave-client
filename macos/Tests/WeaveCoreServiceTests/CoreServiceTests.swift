@@ -189,6 +189,27 @@ struct CoreServiceTests {
         }
     }
 
+    @Test func systemDnsFollowsTheRunningCore() async throws {
+        let dns = RecordingDNS()
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("WeaveService-\(UUID())")
+        let executable = coreURL
+        let service = try CoreService(runtimeRoot: root, enableTun: false, dns: dns) { runtime, mode, onExit in
+            try CoreProcess(executable: executable, runtime: runtime, mode: mode, environment: .isolated, onExit: onExit)
+        }
+        defer { try? FileManager.default.removeItem(at: root) }
+        let session = service.makeSession(for: peer)
+        guard case .state(.running, _) = await session.handle(.start(provider: provider, node: "fixture")) else { Issue.record("Core did not start"); return }
+        #expect(dns.events == ["take"])
+        #expect(await session.handle(.stop) == .state(.stopped, mixedPort: nil))
+        #expect(dns.events == ["take", "restore"])
+        _ = await session.handle(.start(provider: provider, node: "fixture"))
+        let child = try #require(await session.child)
+        #expect(kill(child.processIdentifier, SIGKILL) == 0)
+        try await waitUntil { await session.runtime == nil }
+        #expect(dns.events == ["take", "restore", "take", "restore"])
+        #expect(await service.shutdown())
+    }
+
     @Test func serviceShutdownClosesIdleAndFutureStarts() async throws {
         try await withService { service, _ in
             let session = service.makeSession(for: peer)
@@ -296,6 +317,14 @@ private final class SessionBox: @unchecked Sendable {
     private var session: CoreServiceSession?
     var value: CoreServiceSession? { lock.withLock { session } }
     func set(_ value: CoreServiceSession) { lock.withLock { session = value } }
+}
+
+private final class RecordingDNS: SystemDNSControlling, @unchecked Sendable {
+    private let lock = NSLock()
+    private var recorded: [String] = []
+    var events: [String] { lock.withLock { recorded } }
+    func takeOver() throws { lock.withLock { recorded.append("take") } }
+    func restore() throws { lock.withLock { recorded.append("restore") } }
 }
 
 private final class StopGate: @unchecked Sendable {

@@ -27,7 +27,8 @@ package enum CoreRuntime {
         while [mixedPort, controllerPort, readinessListenPort].contains(readinessTargetPort) { readinessTargetPort = try unusedPort() }
         let runtime = MacRuntime(directory: directory, mixedPort: mixedPort, controllerPort: controllerPort,
                                  secret: UUID().uuidString + UUID().uuidString,
-                                 tunDevice: "utun\(Int.random(in: 1_000...60_000))",
+                                 // The core replaces names above Int16.max with one of its own.
+                                 tunDevice: "utun\(Int16.random(in: 1_000...Int16.max))",
                                  readinessListenPort: readinessListenPort, readinessTargetPort: readinessTargetPort)
         try document.writeMaterials(to: directory)
         let groupNames = selectedNodeName.map { [$0] } ?? document.names
@@ -56,29 +57,13 @@ package enum CoreRuntime {
               enable: true
               stack: mixed
               device: \(runtime.tunDevice)
+              inet6-address: ['fdfe:dcba:9876::1/126']
               dns-hijack:
                 - 'any:53'
               auto-route: true
               auto-detect-interface: true
               strict-route: true
               mtu: 1500
-              route-address:
-                - 0.0.0.0/1
-                - 128.0.0.0/1
-                - ::/1
-                - 8000::/1
-              route-exclude-address:
-                - 10.0.0.0/8
-                - 100.64.0.0/10
-                - 127.0.0.0/8
-                - 169.254.0.0/16
-                - 172.16.0.0/12
-                - 192.168.0.0/16
-                - 224.0.0.0/4
-                - ::1/128
-                - fe80::/10
-                - fc00::/7
-                - ff00::/8
 
             """
         }
