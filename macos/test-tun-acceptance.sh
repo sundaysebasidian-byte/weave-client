@@ -30,6 +30,8 @@ diagnose() {
   sudo ls -lR "$store" 2>&1 | head -40
   networksetup -listallnetworkservices
   netstat -rn | head -60
+  echo '--- last routes and interfaces seen while the core was starting'
+  cat "$w/starting.txt" 2>/dev/null
   sudo log show --last 5m --style compact --predicate 'process == "WeaveCoreServiceHost" OR eventMessage CONTAINS "io.weave.client"' 2>/dev/null | tail -40
   cat "$w"/hold*.log
   tail -30 "$w/upstream.log"
@@ -176,7 +178,15 @@ connect_tun() {
   log="$w/hold$rounds.log"
   "$probe" hold "$w/provider.yaml" acceptance "$control" > "$log" 2>&1 &
   holder=$!
-  until_true grep -q '^start ' "$log" || fail 'no reply to start'
+  for _ in $(seq 100); do
+    grep -q '^start ' "$log" && break
+    tables="$(netstat -rn -f inet; netstat -rn -f inet6)"
+    if grep -q utun <<<"$tables"; then
+      { echo "$tables"; ifconfig | grep -A6 '^utun'; sudo cat "$store"/runtime/*/config.yaml 2>/dev/null | sed -n '/^tun:/,/^dns:/p'; } > "$w/starting.txt" || true
+    fi
+    sleep 0.3
+  done
+  grep -q '^start ' "$log" || fail 'no reply to start'
   cat "$log"
   check "round $rounds: core reports running" grep -q '^start state(.*running' "$log"
 }

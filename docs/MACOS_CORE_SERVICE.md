@@ -1,6 +1,14 @@
 # macOS 核心服务接入
 
-当前已有共享通信模块 `WeaveCoreBroker`、GUI 复用的 `WeaveCoreRuntime`，以及实现实际核心生命周期的 `WeaveCoreService` 会话后端。后端已通过普通用户、回环环境的原生 XPC 集成验证；任意路径或注入工厂的 root 构造仍拒绝，新增宿主只接受生产安装能力对象。实际 Developer ID/root 环境尚未验收。GUI 的 TUN 路径现通过 Broker 使用该服务，本地系统代理模式继续使用普通用户核心。SMAppService 注册/撤销和授权状态界面已接入；未在本机注册服务或启动 TUN。
+## 当前设计（2026-12）
+
+项目没有 Apple 开发者账号，安装和身份校验按下面这样做；本文后面各节记录分阶段实现的过程，其中 SMAppService、Developer ID 和“尚未在 root 环境验收”的说法以本节为准。
+
+- **安装**：`CoreServiceInstallation` 生成脚本，经 `osascript … with administrator privileges` 执行。整个应用复制到 root 所有的 `/Library/PrivilegedHelperTools/io.weave.client.macos.host/`，在这份副本上验签（源目录随后被改也不影响），再写 `/Library/LaunchDaemons/io.weave.client.macos.core-service.plist` 并 bootstrap。卸载脚本停止服务、按记录还原 DNS、删除两个目录。
+- **身份**：有 Team ID 时仍要求 Developer ID；否则要求与自身完全相同的叶子证书、精确的签名 identifier、没有 `get-task-allow`。ad-hoc 一律拒绝。应用和服务都启用 hardened runtime，阻止往受信任进程里注入库（依赖 SIP 开启）。
+- **DNS**：核心只能拦截经过隧道的查询，服务在转发就绪后把各网络服务的 DNS 改为 223.5.5.5，原值记在 root 目录的 `dns-before`；停止时只还原仍是该值的项，宿主启动时处理上次遗留的记录。
+- **路由**：使用核心默认的 auto-route，并设置 `inet6-address` 让 IPv6 进入隧道。手写的 `route-address` / `route-exclude-address` 列表会让所有出站报 `network is unreachable`，已删除。
+- **验收**：`macos/test-tun-acceptance.sh`（CI 任务 `tun-acceptance`）在 GitHub macOS 运行器上实际安装、认证、跑 TUN、杀掉应用/核心/服务、重装、卸载。
 
 ## 已实现
 

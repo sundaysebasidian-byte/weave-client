@@ -23,15 +23,19 @@ bash macos/build-app.sh
 
 打包脚本核对 `core-lock.properties` 的内核 SHA-256，缺失或不匹配即失败。输出位于新的 `macos/build/package.XXXXXX/` 目录，包含 `Weave.app`、ZIP、ZIP SHA-256 和 `manifest.json`。不会覆盖已有包。App 内含源码 commit、dirty 标记及第三方许可证。
 
-默认使用 ad-hoc 签名，只是本地测试预览，尚未经过 Developer ID 签名及 Apple 公证。正式发行模式须从干净提交构建，显式设置 `WEAVE_MAC_RELEASE=1`、`WEAVE_MAC_SIGN_IDENTITY` 和已有 Keychain 公证配置 `WEAVE_MAC_NOTARY_PROFILE`；公证成功并装订票据后才生成最终 ZIP。脚本不会创建证书、账号或公证凭据。
+默认使用 ad-hoc 签名，只是本地测试预览（不能用 TUN），尚未经过 Developer ID 签名及 Apple 公证。Apple 公证发行模式须从干净提交构建，显式设置 `WEAVE_MAC_RELEASE=1`、`WEAVE_MAC_SIGN_IDENTITY` 和已有 Keychain 公证配置 `WEAVE_MAC_NOTARY_PROFILE`；公证成功并装订票据后才生成最终 ZIP。脚本不会创建证书、账号或公证凭据。
 
 ## TUN 与连接状态的范围
 
-TUN 由内置 Mihomo 创建随机 `utun` 设备，需要系统权限；普通 GUI 当前尚无经过验收的提权辅助服务。默认请求 TUN，启动失败时不会自动降级。本地代理模式由用户关闭 TUN 开关后使用，仅覆盖遵循系统代理的应用。
+TUN 由 root 核心服务运行内置 Mihomo。没有 Apple 开发者账号，所以不用 SMAppService：应用在设置页用管理员密码把自己复制到 `/Library/PrivilegedHelperTools/io.weave.client.macos.host/` 并写入一个 LaunchDaemon，之后连接不再要密码。服务只接受与自己用同一证书签名的应用；ad-hoc 构建不能用 TUN。应用更新后需要在设置页点一次“更新 TUN 服务”。卸载按钮会删除服务和它的全部文件。
+
+TUN 开启时，各网络服务的系统 DNS 临时改为 223.5.5.5（局域网 DNS 的查询不经过隧道，核心拦不到），停止、应用退出或核心崩溃时改回原值；期间被你改过的项保持你的值。服务进程本身被强制杀掉时，DNS 停在 223.5.5.5（仍可解析），下次连接或重启时还原。默认请求 TUN，启动失败时不会自动降级。本地代理模式由用户关闭 TUN 开关后使用，仅覆盖遵循系统代理的应用。
+
+带 TUN 的构建需要一张代码签名证书（可以是自己生成的）：`WEAVE_MAC_SIGN_IDENTITY=<证书 SHA-1> bash macos/build-app.sh`。`test-tun-acceptance.sh` 在一次性 GitHub macOS 运行器上用临时证书实际安装服务、跑 TUN、杀进程、卸载。
 
 连接检查确认属于本会话的核心进程、认证控制 API、监听端口；TUN 模式还核对 IPv4/IPv6 路由。它们不等同于外网节点可达、DNS 无泄漏或断线锁网。未连接或核心退出时，其他应用仍可能使用原网络。真实 DNS/出口探测、权限辅助服务、休眠与网络切换验收仍在开发中。
 
-HTTPS 导入使用系统 libcurl，在创建 socket 前校验随后实际连接的地址；拒绝本机、内网和保留地址，每次重定向均重新校验。证书与主机名校验保持开启，响应解压后限 5 MiB，响应头限 64 KiB。已连接时，通过本会话核心的认证 DNS API 获取真实公网地址并固定到该次 HTTPS 请求，避免把 TUN 的 fake-IP 当作公网目的地。隔离的真实 TLS/DNS 测试覆盖这些边界；它们不替代真实 TUN 和外网防泄漏验收。
+HTTPS 导入使用系统 libcurl，在创建 socket 前校验随后实际连接的地址；拒绝本机、内网和保留地址，每次重定向均重新校验。证书与主机名校验保持开启，响应解压后限 5 MiB，响应头限 64 KiB。已连接时，通过本会话核心的认证 DNS API 获取真实公网地址并固定到该次 HTTPS 请求，避免把 TUN 的 fake-IP 当作公网目的地。隔离的真实 TLS/DNS 测试覆盖这些边界；它们不替代外网防泄漏验收。休眠、切换 Wi-Fi、IPv6 上游和实体 Mac 上的首次打开流程尚未验收。
 
 ## 内核与供应链
 
