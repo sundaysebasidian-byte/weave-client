@@ -20,6 +20,7 @@ public sealed partial class MainWindow
             ShareStatus.Text = L.F($"正在分享 {_shareCount} 份订阅 · 5 分钟有效 · 接收一次即关闭");
         }
         else ShareStatus.Text = L.T("尚未开始分享");
+        RefreshReceivePreviewOrigin();
     }
 
     private async void ShareLan_Click(object sender, RoutedEventArgs e)
@@ -74,23 +75,98 @@ public sealed partial class MainWindow
         if (ShareLink.Text.Length == 0) { Toast(L.T("请先开始分享，再复制一次性链接。"), MessageKind.Warning); return; }
         CopyText(ShareLink.Text, L.T("已复制一次性链接，已请求禁用剪贴板历史和跨设备漫游；不要发到公开群聊"));
     }
+    private long _receiveLinkRevision;
+    private long _receiveCodeLinkRevision;
+    private long _receiveDraftRevision;
+    private bool _receivePreviewFromEarlierDraft;
+    private bool _applyingReceivedSubscriptions;
+    private readonly HashSet<SubscriptionRecord> _reflectedLibrarySelection = new(ReferenceEqualityComparer.Instance);
+
+    private void ReceivePreview_SelectionChanged(object sender, SelectionChangedEventArgs e) => UpdateReceiveConfirmButton();
+
+    private void UpdateReceiveConfirmButton()
+    {
+        if (ConfirmTransferButton is { } button)
+            button.IsEnabled = !_applyingReceivedSubscriptions && ReceivePreview is { SelectedItems.Count: > 0 };
+    }
+
+    private void RefreshReceivePreviewOrigin()
+    {
+        ReceivePreviewOrigin.Text = _pendingTransfer.Count == 0 ? "" : _receivePreviewFromEarlierDraft
+            ? L.T("这是较早一次接收请求的结果。请勾选要导入的订阅。")
+            : L.T("这里显示的是刚收到的订阅。编辑上方信息不会改变这份预览。");
+    }
+
+    private void ClearReceivePreview()
+    {
+        _pendingTransfer = Array.Empty<TransferSubscription>(); ReceivePreview.ItemsSource = null;
+        _receivePreviewFromEarlierDraft = false;
+        UpdateReceiveConfirmButton();
+        RefreshReceivePreviewOrigin();
+        ReceiveConfirmArea.Visibility = Visibility.Collapsed;
+    }
+
+    // Observe edits synchronously without mutating controls in TextChanging.
+    private void ReceiveLink_Changing(TextBox sender, TextBoxTextChangingEventArgs e)
+    {
+        _receiveLinkRevision++;
+        _receiveDraftRevision++;
+    }
+
+    private void ReceiveCode_Changing(TextBox sender, TextBoxTextChangingEventArgs e)
+    {
+        _receiveCodeLinkRevision = _receiveLinkRevision;
+        _receiveDraftRevision++;
+    }
+
+    private void ClearStaleReceiveCode()
+    {
+        if (_receiveCodeLinkRevision != _receiveLinkRevision && ReceiveCode is { Text.Length: > 0 } field)
+            field.Text = "";
+    }
+
+    private void ReceiveLink_Changed(object sender, TextChangedEventArgs e) => ClearStaleReceiveCode();
+
     private async void ReceiveLan_Click(object sender, RoutedEventArgs e)
     {
         await RunCancellableAsync(async token =>
         {
-            _pendingTransfer = Array.Empty<TransferSubscription>(); ReceivePreview.ItemsSource = null;
-            ReceiveConfirmArea.Visibility = Visibility.Collapsed;
+            // Click and Enter can submit before the deferred TextChanged event.
+            ClearStaleReceiveCode();
+            var code = _receiveCodeLinkRevision == _receiveLinkRevision ? ReceiveCode.Text : "";
+            var draft = _receiveDraftRevision;
             var link = LanTransferLink.Parse(ReceiveLink.Text);
+            var began = false;
             try
             {
-                if (ReceiveCode.Text.Trim() != link.ConfirmationCode()) throw new InvalidDataException(L.T("请填写发送设备显示的六位核对码"));
-                _pendingTransfer = await LanTransferClient.FetchAsync(link, token);
+                if (code.Trim() != link.ConfirmationCode()) throw new InvalidDataException(L.T("请填写发送设备显示的六位核对码"));
+                token.ThrowIfCancellationRequested();
+                ClearReceivePreview();
+                began = true;
+                var received = await LanTransferClient.FetchAsync(link, token);
+                // Gate the presentation on this continuation, even if the transport already returned success.
+                token.ThrowIfCancellationRequested();
+                _receivePreviewFromEarlierDraft = _receiveDraftRevision != draft;
+                _pendingTransfer = received;
                 ReceivePreview.ItemsSource = _pendingTransfer;
-                ReceivePreview.SelectAll();
+                if (_receivePreviewFromEarlierDraft) ReceivePreview.SelectedItems.Clear();
+                else ReceivePreview.SelectAll();
+                UpdateReceiveConfirmButton();
+                RefreshReceivePreviewOrigin();
                 ReceiveConfirmArea.Visibility = Visibility.Visible;
-                MessageText.Text = L.T("已解密，尚未写入。请确认勾选要导入的订阅；同源订阅会更新，不删除其他订阅。");
+                MessageText.Text = _receivePreviewFromEarlierDraft ? ReceivePreviewOrigin.Text
+                    : L.T("已解密，尚未写入。请确认勾选要导入的订阅；同源订阅会更新，不删除其他订阅。");
             }
-            finally { System.Security.Cryptography.CryptographicOperations.ZeroMemory(link.Key); ReceiveLink.Text = ""; ReceiveCode.Text = ""; }
+            finally
+            {
+                System.Security.Cryptography.CryptographicOperations.ZeroMemory(link.Key);
+                // An old transfer cannot clear a newer draft, including a re-scan of the same link.
+                if (_receiveDraftRevision == draft)
+                {
+                    if (began) ReceiveLink.Text = "";
+                    ReceiveCode.Text = "";
+                }
+            }
         });
     }
     private async void ConfirmTransfer_Click(object sender, RoutedEventArgs e)
@@ -99,12 +175,73 @@ public sealed partial class MainWindow
         if (selected.Length == 0) { MessageText.Text = L.T("请先接收并选择订阅"); return; }
         await RunCancellableAsync(async token =>
         {
-            await _model.ImportTransferAsync(selected, token);
-            _pendingTransfer = Array.Empty<TransferSubscription>(); ReceivePreview.ItemsSource = null;
-            ReceiveConfirmArea.Visibility = Visibility.Collapsed;
-            MessageText.Text = L.F($"已安全同步 {selected.Length} 份订阅；未选中的内容未导入。重新连接后应用新配置。");
+            _applyingReceivedSubscriptions = true;
+            UpdateReceiveConfirmButton();
+            try
+            {
+                var stored = await _model.StoreReceivedSubscriptionsAsync(selected, token);
+                if (_closed) return; // The committed vault is authoritative on next launch.
+                PublishReceivedRowsPreservingExit(stored);
+                ClearReceivePreview();
+                Toast(L.F($"已安全同步 {selected.Length} 份订阅；未选中的内容未导入。重新连接后应用新配置。"), MessageKind.Success);
+            }
+            finally
+            {
+                _applyingReceivedSubscriptions = false;
+                UpdateReceiveConfirmButton();
+            }
         });
     }
+    private void PublishReceivedRowsPreservingExit(IReadOnlyList<SubscriptionRecord> stored)
+    {
+        if (stored.Count == 0) return;
+        // Capture now, not before parsing/saving: the user could have picked another
+        // exit (or Auto) from the connection page while storage was in progress.
+        var current = SubscriptionComboBox.SelectedItem as SubscriptionRecord;
+        var requestedPin = (NodeComboBox.SelectedItem as ProxyNode)?.Id ?? _missingFixedNodeId;
+        var replacement = current is null ? null : stored.FirstOrDefault(row =>
+            string.Equals(row.Id, current.Id, StringComparison.Ordinal));
+        var selectedIds = SubscriptionListView.SelectedItems.OfType<SubscriptionRecord>()
+            .Select(row => row.Id).ToHashSet(StringComparer.Ordinal);
+        var rebound = false;
+        _publishingStoredTransfer = true;
+        try
+        {
+            _model.PublishStoredTransfer(stored);
+            // ObservableCollection replacement can transiently clear selected objects.
+            // Reattach only the latest intent, never the first incoming subscription.
+            if (replacement is not null || !ReferenceEquals(SubscriptionComboBox.SelectedItem, current))
+            {
+                if ((replacement ?? current) is { } target) RestorePrimaryExitAfterReplacement(target, requestedPin);
+                else
+                {
+                    SubscriptionComboBox.SelectedItem = null;
+                    BindPrimaryExitCatalog(null);
+                    NodeComboBox.SelectedItem = null;
+                    ShowNodes(null);
+                    RefreshQuickNodes();
+                }
+                rebound = true;
+            }
+
+            // Keep the Library's pre-publication selection and replace selected old
+            // objects by ID only within the ListView's visible items.
+            var visibleSelected = SubscriptionListView.Items.OfType<SubscriptionRecord>()
+                .Where(row => selectedIds.Contains(row.Id)).ToHashSet();
+            foreach (var row in SubscriptionListView.SelectedItems.OfType<SubscriptionRecord>().ToArray())
+                if (!visibleSelected.Contains(row)) SubscriptionListView.SelectedItems.Remove(row);
+            foreach (var row in visibleSelected)
+                if (!SubscriptionListView.SelectedItems.Contains(row)) SubscriptionListView.SelectedItems.Add(row);
+            // Snapshot this exact generation's restored object identities. A
+            // delayed Add for a different selection is never treated as input.
+            _reflectedLibrarySelection.Clear();
+            foreach (var row in SubscriptionListView.SelectedItems.OfType<SubscriptionRecord>())
+                _reflectedLibrarySelection.Add(row);
+        }
+        finally { _publishingStoredTransfer = false; }
+        if (rebound) { UpdateDashboard(); MarkSettingsDirty(); }
+    }
+
     private async void QrFile_Click(object sender, RoutedEventArgs e)
     {
         await RunActionAsync(async () =>
@@ -121,7 +258,10 @@ public sealed partial class MainWindow
         {
             var link = LanTransferLink.Parse(value);
             System.Security.Cryptography.CryptographicOperations.ZeroMemory(link.Key);
-            ReceiveLink.Text = value; NavigateTo("5");
+            _receiveDraftRevision++; // A validated scan is a new draft even if its link has not changed.
+            ReceiveLink.Text = value;
+            ReceiveCode.Text = "";
+            NavigateTo("5");
             ReceiveSection.IsExpanded = true; SendSection.IsExpanded = false;
             MessageText.Text = L.T("已识别手机互传二维码，请核对发送端六位码再接收");
         }

@@ -21,6 +21,17 @@ public sealed partial class MainWindow
     private KnotPalette _knotPalette = new("2B3866", "7BA3A3", "A599C2", "27324F", "CF6A50", "5E657F", false);
     private ProxyNode[] _shownNodes = Array.Empty<ProxyNode>();
     private NodeRow[] _allNodeRows = Array.Empty<NodeRow>();
+    private IReadOnlyDictionary<ProxyNode, string> _shownNodeLabels = NodePickerLabels.Empty;
+    // Current providers replace their node list wholesale on refresh. A weak catalog key avoids
+    // either recalculating labels on each health update or retaining old subscriptions.
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<IReadOnlyList<ProxyNode>, IReadOnlyDictionary<ProxyNode, string>>
+        _nodePickerLabelCache = new();
+
+    private IReadOnlyDictionary<ProxyNode, string> PickerLabelsFor(IReadOnlyList<ProxyNode> catalog) =>
+        _nodePickerLabelCache.GetValue(catalog, NodePickerLabels.Build);
+    private NodeRow[]? _rankedNodeCatalog, _lastMatchedNodeRows;
+    private string _lastMatchedRegion = "*", _lastMatchedQuery = "";
+    private bool _nodeCatalogTested;
     private readonly List<string> _regionCodes = new() { "*" };
     private string _regionFilter = "*";
     private string _nodeQuery = "";
@@ -71,6 +82,8 @@ public sealed partial class MainWindow
     {
         var english = L.Language == "en";
         if (direct) return new(L.T("直连"), "DIRECT", "", null);
+        if (_missingFixedNodeId is not null)
+            return new(L.T("固定节点"), L.T("所选节点已不存在，请重新选择"), "", null);
         if (empty) return new(L.T("尚未连接"), L.T("请先导入订阅"), "", null);
         if (node is not null)
         {
@@ -196,6 +209,9 @@ public sealed partial class MainWindow
         var direct = RoutingSelector.SelectedIndex == 2;
         var empty = _dataLoaded && _model.Subscriptions.Count == 0 && !direct;
         var exit = DescribeExit(direct, empty, SubscriptionComboBox.SelectedItem as SubscriptionRecord, NodeComboBox.SelectedItem as ProxyNode);
+        var needsAnotherExit = !direct && _missingFixedNodeId is not null;
+        MissingFixedExitText.Text = needsAnotherExit ? L.T("原固定节点已移除，请重新选择；不会自动切换出口") : "";
+        MissingFixedExitText.Visibility = needsAnotherExit ? Visibility.Visible : Visibility.Collapsed;
 
         HeroCity.Text = exit.Title;
         FitHeroTitle();
@@ -214,6 +230,7 @@ public sealed partial class MainWindow
         // The pill is a polite live region, so it names the state only; live numbers stay out of it.
         StatusText.Text = state switch
         {
+            2 when needsAnotherExit => L.T("已连接"), // Existing session, not the unusable next selection.
             2 => exit.Title + (exit.Latency is { } latency ? $" · {latency} ms" : ""),
             3 => L.T("网络待确认"),
             1 => _model.Status,
@@ -336,6 +353,7 @@ public sealed partial class MainWindow
     private void NavigateTo(string page)
     {
         if (_page == page) return;
+        if (_page == "3" && ScenePreviewPanel.Visibility == Visibility.Visible) CloseScenePreview();
         _scrollOffsets[_page] = ContentScroll.VerticalOffset;
         foreach (var element in _pageElements[int.Parse(_page)]) element.Visibility = Visibility.Collapsed;
         _page = page;
@@ -371,7 +389,7 @@ public sealed partial class MainWindow
         // With a library the import form folds away behind the + button; with none it is the whole point of the page.
         ImportPanel.Visibility = !any || _importOpen ? Visibility.Visible : Visibility.Collapsed;
         UpdateListHeights();
-        if (!any) { _shownNodes = Array.Empty<ProxyNode>(); RebuildRows(); }
+        if (!any) ShowNodes(null);
         UpdateDashboard();
     }
 
@@ -401,10 +419,10 @@ public sealed partial class MainWindow
 
     // ---------------------------------------------------------------- quick exit grid
 
-    private NodeRow RowFor(ProxyNode node)
+    private NodeRow RowFor(ProxyNode node, IReadOnlyDictionary<ProxyNode, string> pickerLabels)
     {
         var (tested, last) = _history.Latest(node.Id);
-        return new NodeRow(node, tested, last, _history.Samples(node.Id));
+        return new NodeRow(node, tested, last, _history.Samples(node.Id), pickerLabel: pickerLabels.GetValueOrDefault(node));
     }
 
     private void RefreshHealthRings()
@@ -430,7 +448,8 @@ public sealed partial class MainWindow
                 .Select(item => item.Node).Take(5).ToList();
             if (current is not null && ranked.Count > 0 && !ranked.Contains(current)) ranked[^1] = current;
             var rows = new List<NodeRow> { new(null, isAuto: true) };
-            rows.AddRange(ranked.Select(RowFor));
+            var pickerLabels = PickerLabelsFor(record.Nodes);
+            rows.AddRange(ranked.Select(node => RowFor(node, pickerLabels)));
             QuickNodes.ItemsSource = rows;
         }
         finally { _syncingQuick = previous; }
@@ -446,14 +465,20 @@ public sealed partial class MainWindow
         try
         {
             var current = NodeComboBox.SelectedItem as ProxyNode;
-            QuickNodes.SelectedItem = rows.FirstOrDefault(row => current is null ? row.IsAuto : ReferenceEquals(row.Node, current));
+            QuickNodes.SelectedItem = _missingFixedNodeId is not null ? null
+                : rows.FirstOrDefault(row => current is null ? row.IsAuto : ReferenceEquals(row.Node, current));
         }
         finally { _syncingQuick = previous; }
     }
 
+    private bool OwnsCurrentExitNode(ProxyNode node) =>
+        SubscriptionComboBox.SelectedItem is SubscriptionRecord current && current.Nodes.Contains(node);
+
     private void QuickNodes_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (_syncingQuick || QuickNodes.SelectedItem is not NodeRow row) return;
+        if (_publishingStoredTransfer || _syncingQuick || QuickNodes.SelectedItem is not NodeRow row ||
+            !SelectionReportsCurrent(e, row) || !QuickNodes.Items.Contains(row) ||
+            (!row.IsAuto && (row.Node is not { } node || !OwnsCurrentExitNode(node)))) return;
         _missingFixedNodeId = null;
         NodeComboBox.PlaceholderText = L.T("自动选择 · 最低延迟");
         var target = row.IsAuto ? null : row.Node;
@@ -466,13 +491,17 @@ public sealed partial class MainWindow
 
     private void ShowNodes(IEnumerable<ProxyNode>? nodes)
     {
-        _shownNodes = nodes?.ToArray() ?? Array.Empty<ProxyNode>();
+        var catalog = nodes as IReadOnlyList<ProxyNode> ?? nodes?.ToArray() ?? Array.Empty<ProxyNode>();
+        _shownNodes = catalog.ToArray();
+        _shownNodeLabels = PickerLabelsFor(catalog);
         RebuildRows();
     }
 
     private void RebuildRows()
     {
-        _allNodeRows = _shownNodes.Select(RowFor).ToArray();
+        _allNodeRows = _shownNodes.Select(node => RowFor(node, _shownNodeLabels)).ToArray();
+        _rankedNodeCatalog = _lastMatchedNodeRows = null;
+        _nodeCatalogTested = _allNodeRows.Any(row => row.Tested);
         RebuildRegionChips();
         ApplyNodeFilter();
     }
@@ -503,14 +532,27 @@ public sealed partial class MainWindow
 
     private void ApplyNodeFilter()
     {
-        IEnumerable<NodeRow> rows = _allNodeRows;
+        // Reuse this catalog's ordered matches only when the new query cannot widen them.
+        // Otherwise prefer a complete order only if the unfiltered view already built one.
+        // In a narrowed view, a health refresh must not force a full-catalog sort.
+        var narrowsPrevious = _lastMatchedNodeRows is not null
+            && (_lastMatchedRegion == "*" || _lastMatchedRegion == _regionFilter)
+            && (_lastMatchedQuery.Length == 0 || !char.IsHighSurrogate(_lastMatchedQuery[^1]))
+            && _nodeQuery.StartsWith(_lastMatchedQuery, StringComparison.Ordinal);
+        var ordered = narrowsPrevious ? _lastMatchedNodeRows : _rankedNodeCatalog;
+        IEnumerable<NodeRow> rows = ordered ?? _allNodeRows;
         if (_regionFilter != "*") rows = rows.Where(row => row.Region == _regionFilter);
         if (_nodeQuery.Length > 0)
             rows = rows.Where(row => row.Name.Contains(_nodeQuery, StringComparison.OrdinalIgnoreCase) ||
                 row.Protocol.Contains(_nodeQuery, StringComparison.OrdinalIgnoreCase) || row.Region.Contains(_nodeQuery, StringComparison.OrdinalIgnoreCase));
         // Once something has been measured the fastest lead; until then the subscription's own order.
-        rows = _allNodeRows.Any(row => row.Tested) ? rows.OrderBy(row => row.Delay ?? int.MaxValue).ThenBy(row => row.Node!.Index) : rows.OrderBy(row => row.Node!.Index);
+        if (ordered is null)
+            rows = _nodeCatalogTested ? rows.OrderBy(row => row.Delay ?? int.MaxValue).ThenBy(row => row.Node!.Index) : rows.OrderBy(row => row.Node!.Index);
         var list = rows.ToArray();
+        if (_regionFilter == "*" && _nodeQuery.Length == 0) _rankedNodeCatalog = list;
+        _lastMatchedNodeRows = list;
+        _lastMatchedRegion = _regionFilter;
+        _lastMatchedQuery = _nodeQuery;
         SubscriptionNodesList.ItemsSource = list;
         if (NodeComboBox.SelectedItem is ProxyNode current) SubscriptionNodesList.SelectedItem = list.FirstOrDefault(row => ReferenceEquals(row.Node, current));
         if (list.Length == 0 && _nodeQuery.Length == 0 && _regionFilter == "*" && string.IsNullOrEmpty(NodeTestText.Text))

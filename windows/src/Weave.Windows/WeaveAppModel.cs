@@ -3,18 +3,27 @@ using Weave.Windows.Core;
 
 namespace Weave.Windows;
 
-internal sealed class WeaveAppModel : IAsyncDisposable
+internal sealed partial class WeaveAppModel : IAsyncDisposable
 {
+#if WEAVE_SCENE_OWNER_PROBE
+#else
     private readonly string _dataDirectory = AppPaths.DataRoot;
+#endif
     private volatile bool _previewConnected;
     private readonly SubscriptionVault _vault;
     private readonly AppRouteStore _routeStore;
     private readonly SubscriptionImporter _importer;
+#if WEAVE_SCENE_OWNER_PROBE
+#else
     private readonly MihomoConfigBuilder _configBuilder = new();
     private readonly WindowsSystemProxy _systemProxy;
+#endif
     private MihomoProcess? _process;
     private BrokerClient? _broker;
+#if WEAVE_SCENE_OWNER_PROBE
+#else
     private RuntimeSession? _runtimeSession;
+#endif
     private volatile bool _runtimeCleanupPending;
     public ConnectionEndpoint? ActiveConnection { get; private set; }
     private volatile ConnectionHealthState _health;
@@ -28,6 +37,22 @@ internal sealed class WeaveAppModel : IAsyncDisposable
     public event EventHandler? StatusChanged;
     public WindowsNetworkOptions NetworkOptions { get; set; } = new();
 
+#if WEAVE_SCENE_OWNER_PROBE
+    // Probe build only. It cannot initialize real data, registry/DPAPI, or an
+    // HTTP client. Null is rejected before assigning any collaborator.
+    private WeaveAppModel(SceneFixtureEffects effects)
+    {
+        ArgumentNullException.ThrowIfNull(effects);
+        _sceneFixtureEffects = effects;
+        _broker = null;
+        _process = null;
+        _runtimeCleanupPending = false;
+        _importer = null!;
+        _vault = null!;
+        _routeStore = null!;
+    }
+
+#else
     public WeaveAppModel()
     {
         _importer = new SubscriptionImporter(resolveHost: (host, token) =>
@@ -48,11 +73,16 @@ internal sealed class WeaveAppModel : IAsyncDisposable
             new WindowsDpapiProtector());
     }
 
+#endif
     public ObservableCollection<SubscriptionRecord> Subscriptions { get; } = new();
 
     public ObservableCollection<WindowsAppRoute> AppRoutes { get; } = new();
 
+#if WEAVE_SCENE_OWNER_PROBE
+    public bool IsConnected => Volatile.Read(ref _sceneFixtureConnected);
+#else
     public bool IsConnected => _previewConnected || _broker?.IsReady == true || _process?.IsReady == true;
+#endif
 
     /// <summary>Preview only (WEAVE_PREVIEW_STATE=connected): shows the connected UI without a core. Cleared by disconnecting.</summary>
     public bool IsPreviewSession => _previewConnected;
@@ -77,6 +107,10 @@ internal sealed class WeaveAppModel : IAsyncDisposable
     public string Status { get => L.T(_status) + (_runtimeCleanupPending ? " · " + L.T("会话配置尚未清理") : ""); private set { _status = value; if (!_previewConnected) SessionEvents.Record(value); } }
 
     /// <summary>Registry recovery, DPAPI and vault reads run on a worker; only the collections are filled on the caller's (UI) thread.</summary>
+#if WEAVE_SCENE_OWNER_PROBE
+    public Task LoadAsync(CancellationToken token = default) => Task.FromException(new NotSupportedException());
+
+#else
     public async Task LoadAsync(CancellationToken token = default)
     {
         var loaded = await Task.Run(() =>
@@ -101,6 +135,7 @@ internal sealed class WeaveAppModel : IAsyncDisposable
         Status = Subscriptions.Count == 0 ? "请先导入订阅" : "未连接";
     }
 
+#endif
     public async Task<SubscriptionRecord> ImportTextAsync(string name, string source, string payload, CancellationToken cancellationToken = default)
     {
         var record = await _importer.ImportTextAsync(name, source, payload, cancellationToken);
@@ -130,7 +165,8 @@ internal sealed class WeaveAppModel : IAsyncDisposable
         return record;
     }
 
-    public async Task ImportTransferAsync(IReadOnlyList<TransferSubscription> items, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<SubscriptionRecord>> StoreReceivedSubscriptionsAsync(
+        IReadOnlyList<TransferSubscription> items, CancellationToken cancellationToken = default)
     {
         // Parse every selected subscription before the single atomic vault write.
         var parsed = new List<SubscriptionRecord>(items.Count);
@@ -140,8 +176,15 @@ internal sealed class WeaveAppModel : IAsyncDisposable
         if (merged.Select(item => item.Id).Distinct().Count() != merged.Length)
             throw new InvalidDataException(L.T("传输包包含重复订阅，请在发送端分别选择"));
         cancellationToken.ThrowIfCancellationRequested();
-        await Task.Run(() => _vault.Merge(merged));
-        foreach (var record in merged) ReplaceInCollection(record);
+        await Task.Run(() => _vault.Merge(merged, cancellationToken), cancellationToken);
+        return merged;
+    }
+
+    // Only after StoreReceivedSubscriptionsAsync returns a durable batch; caller owns
+    // the UI thread and can snapshot its latest selections immediately before publication.
+    public void PublishStoredTransfer(IReadOnlyList<SubscriptionRecord> stored)
+    {
+        foreach (var record in stored) ReplaceInCollection(record);
     }
 
     public bool Remove(string id)
@@ -171,6 +214,19 @@ internal sealed class WeaveAppModel : IAsyncDisposable
     {
         var item = Subscriptions.FirstOrDefault(subscription => subscription.Id == id);
         if (item is not null) Subscriptions.Remove(item);
+    }
+
+    // Called on the UI thread: persist first, then notify on the existing object to
+    // avoid resetting the selected subscription, fixed exit, or measured node rows.
+    public async Task<bool> RenameSubscriptionAsync(SubscriptionRecord existing, string name, CancellationToken token)
+    {
+        var current = Subscriptions.FirstOrDefault(item => item.Id == existing.Id);
+        if (!ReferenceEquals(current, existing))
+            throw new InvalidOperationException(L.T("订阅在预览期间已变化，请重新读取"));
+        var persistedName = await _vault.RenameAsync(existing, name, token);
+        if (persistedName is null) return false;
+        existing.Name = persistedName;
+        return true;
     }
 
     public async Task<ProfileRefreshResult> EditAsync(SubscriptionRecord existing, string name, string source, CancellationToken token,
@@ -261,9 +317,15 @@ internal sealed class WeaveAppModel : IAsyncDisposable
 
     public async Task ConnectAsync(string subscriptionId, string? nodeId, CancellationToken cancellationToken)
     {
+#if WEAVE_SCENE_OWNER_PROBE
+        long sceneAdmission = CaptureSceneFixtureAdmission();
+#endif
         await _connectionGate.WaitAsync(cancellationToken);
         try
         {
+#if WEAVE_SCENE_OWNER_PROBE
+            await ConnectSceneFixtureUnderGateAsync(sceneAdmission, cancellationToken);
+#else
             // The collections belong to the UI thread, which is where the gate wait resumed. Take immutable
             // snapshots now: every continuation after the first ConfigureAwait(false) runs on a worker.
             var subscriptions = Subscriptions.ToArray();
@@ -289,7 +351,11 @@ internal sealed class WeaveAppModel : IAsyncDisposable
                         throw new IOException(L.T("W-S01：无法连接受保护的核心服务。请重新运行 Weave 安装程序，完成服务安装后重试。"), error);
                     }
                     _broker = broker;
-                    broker.Exited += (_, _) => { if (ReferenceEquals(_broker, broker)) CoreExited(); };
+                    broker.Exited += (_, _) =>
+                    {
+                        _networkScenePreview.Retire(broker);
+                        if (ReferenceEquals(_broker, broker)) CoreExited();
+                    };
                     var profile = BrokerProfile.FromLocal(subscriptions, routes, subscriptionId, nodeId, options);
                     BrokerRuntimeInfo runtime;
                     try { runtime = await broker.StartAsync(profile, cancellationToken).ConfigureAwait(false); }
@@ -310,7 +376,11 @@ internal sealed class WeaveAppModel : IAsyncDisposable
                         options, _runtimeSession.DirectoryPath), cancellationToken);
                     var process = new MihomoProcess(executable);
                     _process = process;
-                    process.Exited += (_, _) => { if (ReferenceEquals(_process, process)) CoreExited(); };
+                    process.Exited += (_, _) =>
+                    {
+                        _networkScenePreview.Retire(process);
+                        if (ReferenceEquals(_process, process)) CoreExited();
+                    };
                     var validation = await process.ValidateConfigAsync(bundle, cancellationToken).ConfigureAwait(false);
                     if (!validation.IsValid) throw new InvalidDataException(L.F($"Mihomo 配置校验失败：{validation.Diagnostics}"));
                     await process.StartAsync(bundle, cancellationToken).ConfigureAwait(false);
@@ -330,6 +400,8 @@ internal sealed class WeaveAppModel : IAsyncDisposable
                 if (!IsConnected) throw new IOException(L.T("核心在启动时退出，请检查权限及配置。"));
                 Status = Health != ConnectionHealthState.Reachable ? "内核运行中 · 网络待确认" :
                     options.RoutingMode == RoutingMode.Direct ? "直连 · 不经过代理节点" : options.EnableTun ? "已连接 · TUN + 系统代理" : "已连接 · 系统代理";
+                if (ScenePreviewBackend is { } sceneBackend)
+                    _networkScenePreview.Commit(endpoint, sceneBackend, options);
                 StatusChanged?.Invoke(this, EventArgs.Empty);
             }
             catch
@@ -343,10 +415,13 @@ internal sealed class WeaveAppModel : IAsyncDisposable
                 finally { StatusChanged?.Invoke(this, EventArgs.Empty); }
                 throw;
             }
+#endif
         }
         finally { _connectionGate.Release(); }
     }
 
+#if WEAVE_SCENE_OWNER_PROBE
+#else
     private void CoreExited()
     {
         Interlocked.Increment(ref _networkRevision);
@@ -359,6 +434,7 @@ internal sealed class WeaveAppModel : IAsyncDisposable
 
     private async Task StopCoreAsync()
     {
+        _networkScenePreview.Retire();
         ActiveConnection = null;
         var broker = _broker;
         if (broker is not null)
@@ -380,12 +456,18 @@ internal sealed class WeaveAppModel : IAsyncDisposable
         await CleanupRuntimeAsync().ConfigureAwait(false);
     }
 
+#endif
+#if WEAVE_SCENE_OWNER_PROBE
+    public Task DisconnectAsync() => DisconnectSceneFixtureAsync();
+
+#else
     public async Task DisconnectAsync()
     {
         await _connectionGate.WaitAsync();
         try
         {
             _previewConnected = false;
+            _networkScenePreview.Retire();
             Interlocked.Increment(ref _networkRevision);
             Exception? recoveryError = null;
             try { _systemProxy.Recover(); } catch (Exception error) { recoveryError = error; }
@@ -402,6 +484,7 @@ internal sealed class WeaveAppModel : IAsyncDisposable
         finally { _connectionGate.Release(); }
     }
 
+#endif
     public async Task<int?> ProbeNodeAsync(ConnectionEndpoint expected, string nodeName, CancellationToken token)
     {
         var broker = _broker;
@@ -451,13 +534,21 @@ internal sealed class WeaveAppModel : IAsyncDisposable
 
     public void InvalidateNetworkEvidence()
     {
+#if WEAVE_SCENE_OWNER_PROBE
         Interlocked.Increment(ref _networkRevision);
+#else
+        _networkScenePreview.InvalidateOlderThan(Interlocked.Increment(ref _networkRevision));
+#endif
         if (!IsConnected) return;
         Health = ConnectionHealthState.Unchecked;
         Status = "网络已变化，等待重新确认";
         StatusChanged?.Invoke(this, EventArgs.Empty);
     }
 
+#if WEAVE_SCENE_OWNER_PROBE
+    public Task RecheckAsync(CancellationToken token) => Task.FromException(new NotSupportedException());
+
+#else
     public async Task RecheckAsync(CancellationToken token)
     {
         await _connectionGate.WaitAsync(token);
@@ -478,6 +569,15 @@ internal sealed class WeaveAppModel : IAsyncDisposable
         finally { _connectionGate.Release(); }
     }
 
+#endif
+#if WEAVE_SCENE_OWNER_PROBE
+    public async ValueTask DisposeAsync()
+    {
+        try { await DisconnectAsync().ConfigureAwait(false); }
+        finally { DisposeSceneFixture(); }
+    }
+
+#else
     public async ValueTask DisposeAsync()
     {
         await DisconnectAsync().ConfigureAwait(false);
@@ -499,6 +599,7 @@ internal sealed class WeaveAppModel : IAsyncDisposable
         });
     }
 
+#endif
     private SubscriptionRecord PreserveIdentity(SubscriptionRecord record)
     {
         var old = Subscriptions.FirstOrDefault(item => item.Id == record.Id || (item.Source == record.Source &&
@@ -507,6 +608,8 @@ internal sealed class WeaveAppModel : IAsyncDisposable
         return SubscriptionReconciliation.PreserveNodeIds(old, record);
     }
 
+#if WEAVE_SCENE_OWNER_PROBE
+#else
     private static string? FindMihomo()
     {
         var candidates = new[]
@@ -518,6 +621,7 @@ internal sealed class WeaveAppModel : IAsyncDisposable
         return candidates.FirstOrDefault(path => !string.IsNullOrWhiteSpace(path) && File.Exists(path));
     }
 
+#endif
     private void ReplaceInCollection(SubscriptionRecord record)
     {
         var old = Subscriptions.FirstOrDefault(item => item.Id == record.Id);

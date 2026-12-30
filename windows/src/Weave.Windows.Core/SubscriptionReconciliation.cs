@@ -2,6 +2,13 @@ namespace Weave.Windows.Core;
 
 public static class SubscriptionReconciliation
 {
+    internal static (ProxyNode? Node, string? MissingId) RebindFixedExit(SubscriptionRecord updated, string? pinnedId)
+    {
+        if (pinnedId is null) return (null, null); // Explicit automatic.
+        var node = updated.Nodes.FirstOrDefault(row => string.Equals(row.Id, pinnedId, StringComparison.Ordinal));
+        return (node, node is null ? pinnedId : null);
+    }
+
     // Persisted route targets point to these IDs, not to the current row index.
     public static SubscriptionRecord PreserveNodeIds(SubscriptionRecord previous, SubscriptionRecord incoming)
     {

@@ -43,7 +43,18 @@ public sealed class SubscriptionRecord : System.ComponentModel.INotifyPropertyCh
         PropertyChanged?.Invoke(this, new(nameof(Meta)));
     }
     public required string Id { get; init; }
-    public required string Name { get; set; }
+    private string _name = "";
+    public required string Name
+    {
+        get => _name;
+        set
+        {
+            if (string.Equals(_name, value, StringComparison.Ordinal)) return;
+            _name = value;
+            PropertyChanged?.Invoke(this, new(nameof(Name)));
+            PropertyChanged?.Invoke(this, new(nameof(Monogram)));
+        }
+    }
     public required string Source { get; init; }
     public required string Payload { get; init; }
     public required string ProviderYaml { get; init; }

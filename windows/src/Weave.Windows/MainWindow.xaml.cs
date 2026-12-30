@@ -161,11 +161,19 @@ public sealed partial class MainWindow : Window
             }
             if (_model.Subscriptions.Count > 0)
             {
+                _reflectedLibrarySelection.Add(_model.Subscriptions[0]);
                 SubscriptionComboBox.SelectedIndex = 0;
                 RouteSubscriptionComboBox.SelectedIndex = 0;
-                SubscriptionListView.SelectedItem = _model.Subscriptions[0]; // also fills the node table
             }
             LoadPreferences();
+            // Reconcile the visible selectors after the final owner/pin is
+            // loaded, even when the hidden Node selector was already null.
+            var restoredExit = SubscriptionComboBox.SelectedItem as SubscriptionRecord;
+            if (restoredExit is not null) _reflectedLibrarySelection.Add(restoredExit);
+            SubscriptionListView.SelectedItem = restoredExit;
+            _reflectedLibrarySelection.RemoveWhere(row => !SubscriptionListView.SelectedItems.Contains(row));
+            ShowNodes(restoredExit?.Nodes);
+            RefreshQuickNodes();
             _dataLoaded = true;
             ConnectButton.IsEnabled = !_busy;
             RefreshHealthRings();
@@ -178,8 +186,11 @@ public sealed partial class MainWindow : Window
 
     private void SubscriptionComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (!_initialized) return;
-        NodeComboBox.ItemsSource = (SubscriptionComboBox.SelectedItem as SubscriptionRecord)?.Nodes;
+        if (!_initialized || _publishingStoredTransfer) return;
+        var current = SubscriptionComboBox.SelectedItem as SubscriptionRecord;
+        if (!SelectionReportsCurrent(e, current) ||
+            (ReferenceEquals(_boundPrimaryExit, current) && ReferenceEquals(NodeComboBox.ItemsSource, current?.Nodes))) return;
+        BindPrimaryExitCatalog(current);
         NodeComboBox.SelectedItem = null;
         _missingFixedNodeId = null;
         if (SubscriptionComboBox.SelectedItem is not null) _missingSubscriptionId = null;
@@ -195,10 +206,27 @@ public sealed partial class MainWindow : Window
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern uint GetDpiForWindow(IntPtr hwnd);
 
+    private SubscriptionRecord? _boundPrimaryExit;
+
+    private void BindPrimaryExitCatalog(SubscriptionRecord? current)
+    {
+        _boundPrimaryExit = current;
+        NodeComboBox.ItemsSource = current?.Nodes;
+    }
+
+    private static bool SelectionReportsCurrent(SelectionChangedEventArgs e, object? current) =>
+        current is null ? e.AddedItems.Count == 0 : e.AddedItems.Any(item => ReferenceEquals(item, current));
+
     private void SubscriptionListView_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (!_initialized) return;
-        if (e.AddedItems.FirstOrDefault() is SubscriptionRecord selected)
+        if (!_initialized || _publishingStoredTransfer) return;
+        // A batch restores multiple selections for Library actions, not to pick
+        // an exit. Ignore that reflected membership until physically deselected.
+        _reflectedLibrarySelection.RemoveWhere(row => !SubscriptionListView.SelectedItems.Contains(row));
+        var selected = e.AddedItems.OfType<SubscriptionRecord>().FirstOrDefault(row =>
+            !_reflectedLibrarySelection.Contains(row) && SubscriptionListView.SelectedItems.Contains(row) &&
+            SubscriptionListView.Items.Contains(row) && _model.Subscriptions.Contains(row));
+        if (selected is not null)
         {
             SubscriptionComboBox.SelectedItem = selected;
             ShowNodes(selected.Nodes);
@@ -314,6 +342,20 @@ public sealed partial class MainWindow : Window
         });
     }
 
+    private bool CanStartConnection(SubscriptionRecord? subscription)
+    {
+        if (RoutingSelector.SelectedIndex == 2) return true;
+        if (_missingFixedNodeId is not null)
+        {
+            Toast(L.T("原固定节点已移除，请重新选择；不会自动切换出口"), MessageKind.Warning);
+            return false;
+        }
+        if (subscription is not null) return true;
+        NavigateTo("1");
+        Toast(L.T("请先导入并选择订阅"), MessageKind.Warning);
+        return false;
+    }
+
     private async void ConnectButton_Click(object sender, RoutedEventArgs e)
     {
         if (_connectCancellation is not null) { _connectCancellation.Cancel(); return; }
@@ -331,18 +373,7 @@ public sealed partial class MainWindow : Window
         }
 
         var subscription = SubscriptionComboBox.SelectedItem as SubscriptionRecord;
-        if (RoutingSelector.SelectedIndex != 2 && _missingFixedNodeId is not null)
-        {
-            MessageText.Text = L.T("原固定节点已移除，请重新选择；不会自动切换出口");
-            return;
-        }
-        if (RoutingSelector.SelectedIndex != 2 && subscription is null)
-        {
-            // Nothing to connect to yet: take the user to where a subscription is added instead of just saying so.
-            NavigateTo("1");
-            MessageText.Text = L.T("请先导入并选择订阅");
-            return;
-        }
+        if (!CanStartConnection(subscription)) return;
 
         SavePreferences();
         await RunActionAsync(async () =>
@@ -495,6 +526,7 @@ public sealed partial class MainWindow : Window
         if (_connectCancellation is { } connection) connection.Cancel();
         else if (_operationCancellation is { } operation) operation.Cancel();
         else if (_probeCancellation is { } probe) probe.Cancel();
+        else if (ScenePreviewPanel.Visibility == Visibility.Visible) CloseScenePreview();
         else if (!string.IsNullOrEmpty(MessageText.Text)) MessageText.Text = "";
         else return;
         args.Handled = true;
@@ -618,7 +650,7 @@ public sealed partial class MainWindow : Window
         if (SubscriptionListView.SelectedItems.Count != 1) { MessageText.Text = L.T("编辑时请只选择一份订阅"); return; }
         var record = (SubscriptionRecord)SubscriptionListView.SelectedItems[0];
         var name = new TextBox { Header = L.T("名称"), Text = record.Name };
-        var url = new TextBox { Header = L.T("订阅链接（保存后重新获取）"), Text = record.Source,
+        var url = new TextBox { Header = L.T("HTTPS 链接"), Text = record.Source,
             IsEnabled = record.Source.StartsWith("https://", StringComparison.OrdinalIgnoreCase) };
         var panel = new StackPanel { Spacing = 16 };
         panel.Children.Add(name); panel.Children.Add(url);
@@ -627,6 +659,16 @@ public sealed partial class MainWindow : Window
             DefaultButton = ContentDialogButton.Primary };
         if (await dialog.ShowAsync() == ContentDialogResult.Primary)
             await RunCancellableAsync(async token => {
+                // Do not normalize or parse the source for this decision. A changed
+                // URL must take the existing fetch + review path, even if it canonicalizes identically.
+                if (string.Equals(url.Text, record.Source, StringComparison.Ordinal))
+                {
+                    if (await _model.RenameSubscriptionAsync(record, name.Text, token))
+                        Toast(L.T("订阅已保存"), MessageKind.Success);
+                    return;
+                }
+                if (!url.Text.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException(L.T("远程订阅只接受无用户信息的 HTTPS 地址"));
                 var result = await UpdateSubscriptionWithReviewAsync(record, name.Text, url.Text, token);
                 (_model.Subscriptions.FirstOrDefault(current => current.Id == record.Id) ?? record).ReportRefresh(result);
                 if (result != ProfileRefreshResult.Declined) MessageText.Text = L.T(result == ProfileRefreshResult.Updated ? "订阅已保存" : "已是最新");
@@ -663,7 +705,9 @@ public sealed partial class MainWindow : Window
 
     private void NodeList_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (SubscriptionNodesList.SelectedItem is NodeRow row) NodeComboBox.SelectedItem = row.Node;
+        if (_publishingStoredTransfer || SubscriptionNodesList.SelectedItem is not NodeRow { Node: { } node } row ||
+            !SelectionReportsCurrent(e, row) || !OwnsCurrentExitNode(node)) return;
+        NodeComboBox.SelectedItem = node;
     }
 
     private async void RunDiagnostics_Click(object sender, RoutedEventArgs e)
@@ -743,8 +787,19 @@ public sealed partial class MainWindow : Window
             finally { System.Security.Cryptography.CryptographicOperations.ZeroMemory(data); }
             if (value is null) return;
             var record = _model.Subscriptions.FirstOrDefault(item => item.Id == value.SubscriptionId);
-            if (record is not null) { SubscriptionComboBox.SelectedItem = record; NodeComboBox.SelectedItem = record.Nodes.FirstOrDefault(node => node.Id == value.NodeId); }
-            else if (value.SubscriptionId is not null) { SubscriptionComboBox.SelectedIndex = -1; _missingSubscriptionId = value.SubscriptionId; }
+            if (record is not null)
+            {
+                SubscriptionComboBox.SelectedItem = record;
+                BindPrimaryExitCatalog(record);
+                NodeComboBox.SelectedItem = record.Nodes.FirstOrDefault(node => node.Id == value.NodeId);
+            }
+            else if (value.SubscriptionId is not null)
+            {
+                SubscriptionComboBox.SelectedIndex = -1;
+                BindPrimaryExitCatalog(null);
+                NodeComboBox.SelectedItem = null;
+                _missingSubscriptionId = value.SubscriptionId;
+            }
             _missingFixedNodeId = value.NodeId is not null && NodeComboBox.SelectedItem is null ? value.NodeId : null;
             NodeComboBox.PlaceholderText = L.T(_missingFixedNodeId is null ? "自动选择 · 最低延迟" : "原固定节点已移除，请重新选择；不会自动切换出口");
             RoutingSelector.SelectedIndex = Math.Clamp(value.Mode, 0, 2);
@@ -767,6 +822,7 @@ public sealed partial class MainWindow : Window
         _shuttingDown = true;
         SavePreferences();
         _closed = true;
+        if (ScenePreviewPanel.Visibility == Visibility.Visible) CloseScenePreview();
         System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged -= NetworkAddressChanged;
         _networkCancellation?.Cancel();
         _tray?.Dispose();
@@ -836,7 +892,14 @@ public sealed partial class MainWindow : Window
     {
         if (_busy) return;
         var stopped = false;
-        await RunActionAsync(async () => { await _model.DisconnectAsync(); stopped = true; });
+        await RunActionAsync(async () =>
+        {
+            // Check the next exit before stopping a working connection. The
+            // ordinary Connect button's manual Disconnect remains unrestricted.
+            if (!CanStartConnection(SubscriptionComboBox.SelectedItem as SubscriptionRecord)) return;
+            await _model.DisconnectAsync();
+            stopped = true;
+        });
         if (stopped && !_closed) ConnectButton_Click(sender, e);
     }
 }

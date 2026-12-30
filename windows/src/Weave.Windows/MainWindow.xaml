@@ -187,7 +187,7 @@
                             <!-- Quick exit: pick the node without leaving this page. -->
                             <ContentControl x:Name="ExitCard" local:ResponsiveGrid.Weight="1.4" Style="{StaticResource Tile}">
                                 <Grid Padding="22,16,14,8" RowSpacing="8">
-                                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                                     <Grid ColumnSpacing="6" Margin="0,0,8,0">
                                         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                         <TextBlock Style="{StaticResource SectionTitle}" VerticalAlignment="Center" Text="{Binding ExitLabel, Source={StaticResource UiText}}"/>
@@ -208,7 +208,7 @@
                                                         </Grid>
                                                     </Border>
                                                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
-                                                        <TextBlock Text="{x:Bind Name}" FontSize="14" TextTrimming="CharacterEllipsis" MaxLines="1"/>
+                                                        <TextBlock Text="{x:Bind PickerLabel}" FontSize="14" TextTrimming="CharacterEllipsis" MaxLines="1"/>
                                                         <TextBlock Text="{x:Bind Protocol}" Style="{StaticResource MicroText}" CharacterSpacing="40" TextTrimming="CharacterEllipsis" MaxLines="1"/>
                                                     </StackPanel>
                                                     <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="9" VerticalAlignment="Center">
@@ -224,6 +224,9 @@
                                         <TextBlock Text="{Binding ImportASubscriptionFirst, Source={StaticResource UiText}}" Style="{StaticResource SecondaryText}" VerticalAlignment="Center"/>
                                         <Button Grid.Column="1" Style="{StaticResource SmallPillButton}" Tag="1" Click="Navigate_Click"><StackPanel Orientation="Horizontal" Spacing="8"><FontIcon Glyph="&#xE710;" FontSize="13"/><TextBlock Style="{StaticResource ButtonLabel}" Text="{Binding ImportSubscription, Source={StaticResource UiText}}"/></StackPanel></Button>
                                     </Grid>
+                                    <TextBlock x:Name="MissingFixedExitText" Grid.Row="3" Margin="0,0,8,4" Visibility="Collapsed"
+                                               Style="{StaticResource CaptionText}" TextWrapping="Wrap" Foreground="{ThemeResource WeaveCautionBrush}"
+                                               AutomationProperties.LiveSetting="Polite"/>
                                     <!-- State holders: the quick grid above drives them, saved preferences and Connect read them. -->
                                     <ComboBox x:Name="NodeComboBox" Grid.Row="2" Visibility="Collapsed" DisplayMemberPath="DisplayName" PlaceholderText="{Binding AutomaticLowestLatency, Source={StaticResource UiText}}" SelectionChanged="DefaultNode_Changed"/>
                                     <Button x:Name="AutomaticNodeButton" Grid.Row="2" Visibility="Collapsed" Click="AutomaticNode_Click"/>
@@ -325,9 +328,9 @@
                                         <DataTemplate x:DataType="core:SubscriptionRecord">
                                             <Grid Height="60" Padding="12,0,10,0" ColumnSpacing="12">
                                                 <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                                                <local:HealthRing Fraction="{x:Bind Health, Mode=OneWay}" Monogram="{x:Bind Monogram}"/>
+                                                <local:HealthRing Fraction="{x:Bind Health, Mode=OneWay}" Monogram="{x:Bind Monogram, Mode=OneWay}"/>
                                                 <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
-                                                    <TextBlock Text="{x:Bind Name}" FontSize="14" TextTrimming="CharacterEllipsis" MaxLines="1"/>
+                                                    <TextBlock Text="{x:Bind Name, Mode=OneWay}" FontSize="14" TextTrimming="CharacterEllipsis" MaxLines="1"/>
                                                     <TextBlock Text="{x:Bind Meta, Mode=OneWay}" Style="{StaticResource MicroText}" CharacterSpacing="40" TextWrapping="NoWrap"/>
                                                 </StackPanel>
                                             </Grid>
@@ -398,7 +401,7 @@
                                             <Grid Height="44" Padding="14,0" ColumnSpacing="12">
                                                 <Grid.ColumnDefinitions><ColumnDefinition Width="36"/><ColumnDefinition Width="*"/><ColumnDefinition Width="96"/><ColumnDefinition Width="84"/><ColumnDefinition Width="104"/></Grid.ColumnDefinitions>
                                                 <Border Width="36" Height="22" CornerRadius="8" Background="{ThemeResource WeaveHairBrush}" VerticalAlignment="Center"><TextBlock Text="{x:Bind RegionChip}" HorizontalAlignment="Center" VerticalAlignment="Center" FontFamily="{StaticResource WeaveMicroFont}" FontSize="12" CharacterSpacing="40" Foreground="{ThemeResource WeaveMutedBrush}"/></Border>
-                                                <TextBlock Grid.Column="1" Text="{x:Bind Name}" FontSize="13" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" MaxLines="1"/>
+                                                <TextBlock Grid.Column="1" Text="{x:Bind PickerLabel}" FontSize="13" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" MaxLines="1"/>
                                                 <TextBlock Grid.Column="2" x:Phase="1" Text="{x:Bind Protocol}" Style="{StaticResource MicroText}" CharacterSpacing="40" TextWrapping="NoWrap" VerticalAlignment="Center"/>
                                                 <local:Sparkline Grid.Column="3" x:Phase="1" Samples="{x:Bind Trend}" VerticalAlignment="Center"/>
                                                 <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="9" HorizontalAlignment="Right" VerticalAlignment="Center">
@@ -536,6 +539,17 @@
                                         <TextBlock Grid.Column="1" VerticalAlignment="Center" FontSize="13" Text="{Binding BlockCommonSTUNPorts, Source={StaticResource UiText}}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{Binding OnMayAffectCalls, Source={StaticResource UiText}}"/>
                                         <ToggleSwitch x:Name="StunToggle" Grid.Column="2" VerticalAlignment="Center" Toggled="Setting_Changed" AutomationProperties.Name="{Binding BlockCommonSTUNPorts, Source={StaticResource UiText}}"/>
                                     </Grid>
+                                    <Button Margin="0,4,0,4" AutomationProperties.AutomationId="NetworkScenePreview" Content="{Binding NetworkScenePreviewLabel, Source={StaticResource UiText}}" Click="NetworkScenePreview_Click"/>
+                                    <StackPanel x:Name="ScenePreviewPanel" Visibility="Collapsed" Spacing="8">
+                                        <TextBlock x:Name="ScenePreviewIntro" TextWrapping="Wrap"/>
+                                        <RadioButtons x:Name="ScenePreviewDns" Header="DNS" SelectionChanged="ScenePreviewChoice_Changed"/>
+                                        <RadioButtons x:Name="ScenePreviewDirect" SelectionChanged="ScenePreviewChoice_Changed"/>
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <Button x:Name="ScenePreviewRun" Click="ScenePreviewRun_Click"/>
+                                            <Button x:Name="ScenePreviewClose" Click="ScenePreviewClose_Click"/>
+                                        </StackPanel>
+                                        <TextBlock x:Name="ScenePreviewStatus" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                                    </StackPanel>
                                 </StackPanel>
                             </ContentControl>
 
@@ -592,16 +606,17 @@
                         <StackPanel Spacing="16">
                             <TextBlock Text="{Binding ConnectYourPhoneAndPCToThe, Source={StaticResource UiText}}" Style="{StaticResource CaptionText}"/>
                             <Expander x:Name="ReceiveSection" Header="{Binding ReceiveFromPhone, Source={StaticResource UiText}}" IsExpanded="True" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"><StackPanel Spacing="16">
-                                <TextBox x:Name="ReceiveLink" Header="{Binding PasteTheWeaveLinkFromYourPhone, Source={StaticResource UiText}}" TextWrapping="Wrap"/>
-                                <TextBox x:Name="ReceiveCode" Header="{Binding SenderSSixDigitCode, Source={StaticResource UiText}}" MaxLength="6" KeyDown="ReceiveCode_KeyDown"/>
+                                <TextBox x:Name="ReceiveLink" Header="{Binding PasteTheWeaveLinkFromYourPhone, Source={StaticResource UiText}}" TextWrapping="Wrap" TextChanging="ReceiveLink_Changing" TextChanged="ReceiveLink_Changed"/>
+                                <TextBox x:Name="ReceiveCode" Header="{Binding SenderSSixDigitCode, Source={StaticResource UiText}}" MaxLength="6" KeyDown="ReceiveCode_KeyDown" TextChanging="ReceiveCode_Changing"/>
                                 <local:FlowPanel>
                                     <Button x:Name="ReceiveButton" Style="{StaticResource SmallPillButton}" Click="ReceiveLan_Click"><TextBlock Style="{StaticResource ButtonLabel}" Text="{Binding ReceiveAndPreview, Source={StaticResource UiText}}"/></Button>
                                     <Button Content="{Binding ReadQRImage, Source={StaticResource UiText}}" Click="QrFile_Click"/>
                                     <Button Content="{Binding CameraScan, Source={StaticResource UiText}}" Click="CameraQr_Click"/>
                                 </local:FlowPanel>
                                 <StackPanel x:Name="ReceiveConfirmArea" Visibility="Collapsed" Spacing="16">
-                                    <ListView x:Name="ReceivePreview" MaxHeight="200" SelectionMode="Multiple" DisplayMemberPath="Name"/>
-                                    <Button Style="{StaticResource SmallPillButton}" Click="ConfirmTransfer_Click" HorizontalAlignment="Left"><TextBlock Style="{StaticResource ButtonLabel}" Text="{Binding ImportSelectedSubscriptions, Source={StaticResource UiText}}"/></Button>
+                                    <TextBlock x:Name="ReceivePreviewOrigin" Style="{StaticResource CaptionText}" TextWrapping="Wrap"/>
+                                    <ListView x:Name="ReceivePreview" MaxHeight="200" SelectionMode="Multiple" DisplayMemberPath="Name" SelectionChanged="ReceivePreview_SelectionChanged"/>
+                                    <Button x:Name="ConfirmTransferButton" Style="{StaticResource SmallPillButton}" Click="ConfirmTransfer_Click" HorizontalAlignment="Left" IsEnabled="False"><TextBlock Style="{StaticResource ButtonLabel}" Text="{Binding ImportSelectedSubscriptions, Source={StaticResource UiText}}"/></Button>
                                 </StackPanel>
                             </StackPanel></Expander>
                             <Expander x:Name="SendSection" Header="{Binding SendToPhoneLabel, Source={StaticResource UiText}}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"><StackPanel Spacing="16">

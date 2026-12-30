@@ -7,6 +7,7 @@ public sealed partial class UiText
 {
     public string AutomaticWindowsUpdates => L.T("自动检查更新");
     public string CheckWindowsUpdates => L.T("检查更新");
+    public string NetworkScenePreviewLabel => L.T("网络场景预览");
     public string NavOverview => L.T("首页");
     public string NavSubscriptionShort => L.T("订阅概览");
     public string NavRoutes => L.T("分流");
