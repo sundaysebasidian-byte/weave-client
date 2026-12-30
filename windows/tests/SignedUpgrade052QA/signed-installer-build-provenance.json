@@ -1,0 +1,17 @@
+{
+  "officialOrdinaryRun": 52788157054,
+  "officialJob": 163394150748,
+  "shipping": "c66119674a05027ca93d8a3aaf1a6ad178fb78d3",
+  "event": "workflow_dispatch",
+  "officialCheckoutSHA": "c66119674a05027ca93d8a3aaf1a6ad178fb78d3",
+  "exactTree": "45732bd998a8a268123e9420f65116e9046c5569",
+  "checkoutTree": "45732bd998a8a268123e9420f65116e9046c5569",
+  "ordinaryTreeExact": true,
+  "actualOrdinaryAllStepsSuccessful": true,
+  "installerArtifactId": 18256413790,
+  "installerUnsignedSHA256": "d216cd87569437257496d74d9cc0eac69c79c52fa67c8d75ffb27a00be159bdc",
+  "checkoutLines": [
+    "2026-12-30T16:08:42.0605982Z [command]\"C:\\Program Files\\Git\\bin\\git.exe\" -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +c66119674a05027ca93d8a3aaf1a6ad178fb78d3:refs/remotes/origin/windows/release-055-1230-native-product-repair",
+    "2026-12-30T16:15:29.9607383Z \u001b[36;1m& $compiler \"/DBuildId=$env:GITHUB_SHA\" windows/installer.iss\u001b[0m"
+  ]
+}
