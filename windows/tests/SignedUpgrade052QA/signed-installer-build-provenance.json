@@ -1,0 +1,17 @@
+{
+  "officialOrdinaryRun": 52858755375,
+  "officialJob": 163634609748,
+  "shipping": "81e8d434278b960d7fe6e63e7125dec0b7148444",
+  "event": "workflow_dispatch",
+  "officialCheckoutSHA": "81e8d434278b960d7fe6e63e7125dec0b7148444",
+  "exactTree": "55110db98d68fde705919bce7d228f7017d5bb07",
+  "checkoutTree": "55110db98d68fde705919bce7d228f7017d5bb07",
+  "ordinaryTreeExact": true,
+  "actualOrdinaryAllStepsSuccessful": true,
+  "installerArtifactId": 18286126386,
+  "installerUnsignedSHA256": "cf110f5b378a2d317500c05da878220022028867e438905275986df0d6798eee",
+  "checkoutLines": [
+    "2026-12-30T23:05:52.6828935Z [command]\"C:\\Program Files\\Git\\bin\\git.exe\" -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +81e8d434278b960d7fe6e63e7125dec0b7148444:refs/remotes/origin/fix/windows-056-theme-update-1231",
+    "2026-12-30T23:11:46.0213836Z \u001b[36;1m& $compiler \"/DBuildId=$env:GITHUB_SHA\" windows/installer.iss\u001b[0m"
+  ]
+}
