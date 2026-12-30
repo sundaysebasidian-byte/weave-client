@@ -1,55 +1,26 @@
 import AppKit
 import SwiftUI
 
-private enum MacDestination: String, CaseIterable, Identifiable {
-    case connection = "连接"
-    case subscriptions = "订阅"
-    case transfer = "互传"
-    case settings = "设置"
-
-    var id: String { rawValue }
-    var glyph: WeaveGlyphKind {
-        switch self {
-        case .connection: .connection
-        case .subscriptions: .subscriptions
-        case .transfer: .transfer
-        case .settings: .settings
-        }
-    }
-}
-
-private enum WeaveGlyphKind: Equatable {
-    case connection
-    case subscriptions
-    case transfer
-    case settings
-}
-
 struct ContentView: View {
     @EnvironmentObject private var vault: SubscriptionVault
     @EnvironmentObject private var model: AppModel
     @State private var destination: MacDestination = .connection
+    @State private var showImporter = false
 
     var body: some View {
-        ZStack {
-            WeaveImpressionBackdrop()
-            HStack(spacing: 0) {
-                WeaveSidebar(destination: $destination)
-                    .frame(width: 184)
-                Rectangle()
-                    .fill(Color.weaveStroke)
-                    .frame(width: 1)
-                ZStack {
-                    retainedPage(ConnectionView(), for: .connection)
-                    retainedPage(SubscriptionListView(), for: .subscriptions)
-                    retainedPage(TransferView(), for: .transfer)
-                    retainedPage(SettingsView(), for: .settings)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color.weaveCanvas)
+        WeaveShell(destination: $destination) {
+            ZStack {
+                retainedPage(ConnectionView(active: destination == .connection, addSubscription: {
+                    model.resetDirectImportMessage()
+                    showImporter = true
+                }, open: { destination = $0 }), for: .connection)
+                retainedPage(SubscriptionListView(), for: .subscriptions)
+                retainedPage(TransferView(), for: .transfer)
+                retainedPage(SettingsView(), for: .settings)
             }
         }
-        .tint(.weaveAcid)
+        .background(WeaveWindowChrome())
+        .tint(.weaveTeal)
         .safeAreaInset(edge: .top, spacing: 0) {
             if let error = vault.lastError {
                 Label(error, systemImage: "exclamationmark.lock.fill")
@@ -70,6 +41,9 @@ struct ContentView: View {
         }
         .sheet(item: $model.pendingSubscriptionUpdate) { pending in
             SubscriptionUpdatePreview(pending: pending).environmentObject(model)
+        }
+        .sheet(isPresented: $showImporter) {
+            DirectSubscriptionImportSheet().environmentObject(model)
         }
         .transaction { transaction in
             transaction.animation = nil
@@ -93,549 +67,29 @@ struct ContentView: View {
     }
 }
 
-private struct WeaveImpressionBackdrop: View {
-    var body: some View {
-        Color.weaveCanvas
-        .ignoresSafeArea()
-    }
-}
-
-private struct WeaveSidebar: View {
-    @Binding var destination: MacDestination
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 10) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 11)
-                        .fill(Color.weaveInk)
-                    WeaveMark()
-                        .stroke(
-                            Color.weaveTeal,
-                            style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round),
-                        )
-                        .padding(9)
-                }
-                .frame(width: 38, height: 38)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("WEAVE")
-                        .font(.system(size: 17, weight: .black, design: .rounded))
-                        .foregroundStyle(Color.weaveInk)
-                    Text("PRIVATE NETWORK")
-                        .font(.system(size: 8, weight: .bold))
-                        .tracking(1.1)
-                        .foregroundStyle(Color.weaveMuted)
-                }
-            }
-            .padding(.horizontal, 20)
-            .padding(.top, 20)
-            .padding(.bottom, 24)
-
-            VStack(spacing: 6) {
-                ForEach(MacDestination.allCases) { item in
-                    Button {
-                        var transaction = Transaction(animation: nil)
-                        transaction.disablesAnimations = true
-                        withTransaction(transaction) {
-                            destination = item
-                        }
-                    } label: {
-                        HStack(spacing: 12) {
-                            WeaveGlyph(kind: item.glyph)
-                                .frame(width: 22)
-                            Text(item.rawValue)
-                                .font(.system(size: 14, weight: .semibold))
-                            Spacer()
-                        }
-                        .foregroundStyle(destination == item ? Color.weaveInk : Color.weaveMuted)
-                        .padding(.horizontal, 14)
-                        .frame(height: 46)
-                        .background(
-                            RoundedRectangle(cornerRadius: 14)
-                                .fill(destination == item ? Color.weavePrimaryContainer : .clear)
-                        )
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(.horizontal, 12)
-
-            Spacer()
-
-            HStack(spacing: 9) {
-                Circle()
-                    .fill(Color.weaveGood)
-                    .frame(width: 8, height: 8)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("本地优先")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(Color.weaveInk)
-                    Text("订阅与配置仅保存在本机")
-                        .font(.caption2)
-                        .foregroundStyle(Color.weaveMuted)
-                }
-            }
-            .padding(20)
-        }
-        .background(Color.weavePaper)
-    }
-}
-
-private struct WeaveMark: Shape {
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        let p = { (x: CGFloat, y: CGFloat) in
-            CGPoint(x: rect.minX + x * rect.width, y: rect.minY + y * rect.height)
-        }
-        path.move(to: p(0.52, 0.52))
-        path.addCurve(to: p(0.39, 0.18), control1: p(0.42, 0.43), control2: p(0.33, 0.28))
-        path.addCurve(to: p(0.68, 0.23), control1: p(0.49, 0.09), control2: p(0.62, 0.13))
-        path.addCurve(to: p(0.61, 0.51), control1: p(0.76, 0.32), control2: p(0.70, 0.42))
-        path.move(to: p(0.48, 0.46))
-        path.addCurve(to: p(0.12, 0.43), control1: p(0.39, 0.37), control2: p(0.22, 0.36))
-        path.addCurve(to: p(0.35, 0.76), control1: p(0.05, 0.65), control2: p(0.20, 0.82))
-        path.addCurve(to: p(0.52, 0.51), control1: p(0.45, 0.72), control2: p(0.52, 0.59))
-        path.move(to: p(0.56, 0.48))
-        path.addCurve(to: p(0.88, 0.60), control1: p(0.70, 0.42), control2: p(0.86, 0.48))
-        path.addCurve(to: p(0.59, 0.80), control1: p(0.93, 0.78), control2: p(0.72, 0.88))
-        path.addCurve(to: p(0.50, 0.53), control1: p(0.50, 0.77), control2: p(0.47, 0.63))
-        return path
-    }
-}
-
-private struct WeaveGlyph: View {
-    let kind: WeaveGlyphKind
-
-    var body: some View {
-        Canvas { context, size in
-            let width = min(size.width, size.height)
-            let inset = width * 0.15
-            let rect = CGRect(
-                x: (size.width - width) / 2 + inset,
-                y: (size.height - width) / 2 + inset,
-                width: width - inset * 2,
-                height: width - inset * 2
-            )
-            var path = Path()
-            switch kind {
-            case .connection:
-                path.addArc(
-                    center: CGPoint(x: rect.midX, y: rect.midY + rect.height * 0.08),
-                    radius: rect.width * 0.40,
-                    startAngle: .degrees(-52),
-                    endAngle: .degrees(232),
-                    clockwise: false
-                )
-                path.move(to: CGPoint(x: rect.midX, y: rect.minY))
-                path.addLine(to: CGPoint(x: rect.midX, y: rect.midY))
-            case .subscriptions:
-                for row in 0..<3 {
-                    let y = rect.minY + CGFloat(row) * rect.height * 0.38
-                    path.addRoundedRect(
-                        in: CGRect(x: rect.minX, y: y, width: rect.width, height: rect.height * 0.22),
-                        cornerSize: CGSize(width: 3, height: 3)
-                    )
-                }
-            case .transfer:
-                path.move(to: CGPoint(x: rect.minX, y: rect.minY + rect.height * 0.32))
-                path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY + rect.height * 0.32))
-                path.move(to: CGPoint(x: rect.maxX, y: rect.minY + rect.height * 0.32))
-                path.addLine(to: CGPoint(x: rect.maxX - rect.width * 0.24, y: rect.minY))
-                path.move(to: CGPoint(x: rect.maxX, y: rect.minY + rect.height * 0.32))
-                path.addLine(to: CGPoint(x: rect.maxX - rect.width * 0.24, y: rect.midY))
-                path.move(to: CGPoint(x: rect.maxX, y: rect.maxY - rect.height * 0.18))
-                path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY - rect.height * 0.18))
-                path.move(to: CGPoint(x: rect.minX, y: rect.maxY - rect.height * 0.18))
-                path.addLine(to: CGPoint(x: rect.minX + rect.width * 0.24, y: rect.maxY))
-                path.move(to: CGPoint(x: rect.minX, y: rect.maxY - rect.height * 0.18))
-                path.addLine(to: CGPoint(x: rect.minX + rect.width * 0.24, y: rect.midY))
-            case .settings:
-                for row in 0..<3 {
-                    let y = rect.minY + CGFloat(row) * rect.height * 0.5
-                    path.move(to: CGPoint(x: rect.minX, y: y))
-                    path.addLine(to: CGPoint(x: rect.maxX, y: y))
-                }
-            }
-            context.stroke(
-                path,
-                with: .color(Color.weaveInk),
-                style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round)
-            )
-            if kind == .settings {
-                let knobs = [0.28, 0.68, 0.42]
-                for (index, position) in knobs.enumerated() {
-                    let y = rect.minY + CGFloat(index) * rect.height * 0.5
-                    context.fill(
-                        Path(
-                            ellipseIn: CGRect(
-                                x: rect.minX + rect.width * position - 2.6,
-                                y: y - 2.6,
-                                width: 5.2,
-                                height: 5.2
-                            )
-                        ),
-                        with: .color(Color.weaveInk)
-                    )
-                }
-            }
-        }
-    }
-}
-
 private struct ConnectionView: View {
     @EnvironmentObject private var model: AppModel
-    @State private var showSubscriptionSelector = false
-    @State private var showNodeSelector = false
-
-    private var isRunning: Bool { model.core.state.isConnected }
-    private var canStop: Bool { model.core.hasOwnedSession || model.core.state == .starting }
-    private var statusColor: Color {
-        switch model.core.state {
-        case .tun, .localProxy: return .weaveGood
-        case .failed: return .weaveError
-        default: return .weaveMuted
-        }
-    }
+    let active: Bool
+    let addSubscription: @MainActor () -> Void
+    let open: @MainActor (MacDestination) -> Void
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                HStack(alignment: .bottom, spacing: 16) {
-                    WeavePageHeader(eyebrow: "私密网络", title: "Weave")
-                    Spacer()
-                    Button {
-                        // Kept intentionally quiet on macOS; the Android layout uses this
-                        // affordance for secondary diagnostics and settings.
-                    } label: {
-                        Image(systemName: "ellipsis")
-                            .font(.system(size: 15, weight: .bold))
-                            .foregroundStyle(Color.weaveInk)
-                            .frame(width: 36, height: 36)
-                            .background(Color.weaveSurfaceVariant, in: Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .help("更多")
-                }
-
-                VStack(alignment: .leading, spacing: 0) {
-                    HStack(alignment: .center) {
-                        HStack(spacing: 8) {
-                            Circle()
-                                .fill(statusColor)
-                                .frame(width: 8, height: 8)
-                            Text(statusLabel)
-                                .font(.system(size: 12, weight: .semibold))
-                        }
-                        .foregroundStyle(Color.weaveInk)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
-                        .background(Color.weaveSurfaceVariant, in: Capsule())
-                        Spacer()
-                        Text(model.core.coreAvailable ? "内核已安装" : "内核不可用")
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(Color.weaveMuted)
-                    }
-
-                    Text(isRunning ? "连接安全" : "保持私密")
-                        .font(.system(size: 30, weight: .semibold, design: .rounded))
-                        .foregroundStyle(Color.weaveInk)
-                        .padding(.top, 28)
-                    Text(model.core.message)
-                        .font(.system(size: 13))
-                        .foregroundStyle(Color.weaveMuted)
-                        .lineLimit(2)
-                        .padding(.top, 6)
-
-                    Button {
-                        model.toggleConnection()
-                    } label: {
-                        HStack(spacing: 9) {
-                            Image(systemName: canStop ? "stop.fill" : "power")
-                            Text(model.core.state == .starting ? "取消连接" : canStop ? "停止连接" : "连接")
-                            Spacer()
-                            Image(systemName: "arrow.right")
-                        }
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(isRunning ? Color.weaveInk : Color.white)
-                        .padding(.horizontal, 18)
-                        .frame(height: 56)
-                        .background(
-                            isRunning ? Color.weavePrimaryContainer : Color.weavePrimary,
-                            in: RoundedRectangle(cornerRadius: 20)
-                        )
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(connectDisabled)
-                    .opacity(connectDisabled ? 0.45 : 1)
-                    .padding(.top, 24)
-                }
-                .padding(22)
-                .weaveCard(radius: 28)
-
-                WeaveSectionLabel("出口")
-                    .padding(.horizontal, 2)
-                VStack(spacing: 10) {
-                    WeavePickerRow(title: "订阅", icon: "square.stack.3d.up.fill") {
-                        Button {
-                            showSubscriptionSelector = true
-                        } label: {
-                            pickerValue(model.selectedSubscription?.name ?? "请选择")
-                        }
-                        .buttonStyle(.plain)
-                        .frame(maxWidth: .infinity)
-                        .popover(isPresented: $showSubscriptionSelector, arrowEdge: .bottom) {
-                            SubscriptionSelectorPopover(
-                                subscriptions: model.subscriptions,
-                                selectedID: model.selectedSubscriptionID,
-                                onSelect: model.selectSubscription
-                            )
-                        }
-                    }
-                    WeavePickerRow(title: "节点", icon: "point.3.connected.trianglepath.dotted") {
-                        Button {
-                            showNodeSelector = true
-                        } label: {
-                            pickerValue(
-                                model.selectedNodeName.map(ClashNodeNames.display) ?? "自动选择"
-                            )
-                        }
-                        .buttonStyle(.plain)
-                        .frame(maxWidth: .infinity)
-                        .disabled(model.selectedSubscription == nil)
-                        .popover(isPresented: $showNodeSelector, arrowEdge: .bottom) {
-                            NodeSelectorPopover(
-                                nodes: model.selectedNodes,
-                                selectedNode: model.selectedNodeName,
-                                onSelect: model.selectNode
-                            )
-                        }
-                    }
-                }
-                .padding(14)
-                .weaveCard(radius: 24)
-
-                HStack(spacing: 11) {
-                    Image(systemName: "bolt.fill")
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundStyle(Color.weavePrimary)
-                        .frame(width: 36, height: 36)
-                        .background(Color.weavePrimaryContainer, in: RoundedRectangle(cornerRadius: 12))
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("当前出口")
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(Color.weaveMuted)
-                        Text(model.selectedNodeName.map(ClashNodeNames.display) ?? "自动选择")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(Color.weaveInk)
-                            .lineLimit(1)
-                    }
-                    Spacer()
-                    Text(model.core.state == .tun ? "双栈 TUN" : model.core.state == .localProxy ? "系统代理" : "等待连接")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Color.weaveMuted)
-                }
-                .padding(16)
-                .weaveCard(radius: 22)
-
-                HStack(alignment: .top, spacing: 11) {
-                    Image(systemName: "info.circle.fill")
-                        .foregroundStyle(Color.weaveGood)
-                        .padding(.top, 1)
-                    Text(model.core.message)
-                        .font(.system(size: 12))
-                        .foregroundStyle(Color.weaveMuted)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 0)
-                }
-                .padding(15)
-                .background(Color.weaveSecondaryContainer, in: RoundedRectangle(cornerRadius: 18))
-            }
-            .frame(maxWidth: 920, alignment: .leading)
-            .padding(.horizontal, 32)
-            .padding(.vertical, 28)
-        }
-    }
-
-    private var connectDisabled: Bool {
-        model.core.state == .stopping ||
-            ((!model.core.coreAvailable || model.selectedSubscription == nil || model.nodeCacheLoading || model.selectionIssue != nil) && !model.core.state.isActive && !model.core.hasOwnedSession)
-    }
-
-    private var statusLabel: String {
-        switch model.core.state {
-        case .tun, .localProxy: return "已连接"
-        case .starting: return "正在连接"
-        case .stopping: return "正在恢复网络"
-        case .failed: return "需要处理"
-        case .stopped: return "未连接"
-        }
-    }
-
-    private func pickerValue(_ value: String) -> some View {
-        HStack(spacing: 8) {
-            Text(value)
-                .foregroundStyle(Color.weaveInk)
-                .lineLimit(1)
-            Spacer(minLength: 8)
-            Image(systemName: "chevron.up.chevron.down")
-                .font(.system(size: 9, weight: .bold))
-                .foregroundStyle(Color.weaveMuted)
-        }
-    }
-}
-
-private struct SubscriptionSelectorPopover: View {
-    @Environment(\.dismiss) private var dismiss
-    let subscriptions: [MacSubscription]
-    let selectedID: UUID?
-    let onSelect: (UUID?) -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("选择订阅")
-                .font(.system(size: 14, weight: .bold))
-                .padding(.horizontal, 4)
-            if subscriptions.isEmpty {
-                Text("还没有订阅")
-                    .font(.caption)
-                    .foregroundStyle(Color.weaveMuted)
-                    .frame(maxWidth: .infinity, minHeight: 72)
-            } else {
-                ScrollView {
-                    LazyVStack(spacing: 5) {
-                        ForEach(subscriptions) { subscription in
-                            SelectorOption(
-                                title: subscription.name,
-                                subtitle: "\(subscription.nodeCount) 个节点",
-                                selected: subscription.id == selectedID
-                            ) {
-                                onSelect(subscription.id)
-                                dismiss()
-                            }
-                        }
-                    }
-                }
-                .frame(maxHeight: 280)
-            }
-        }
-        .padding(12)
-        .frame(width: 310)
-        .background(Color.weavePaper)
-    }
-}
-
-private struct NodeSelectorPopover: View {
-    @Environment(\.dismiss) private var dismiss
-    let nodes: [String]
-    let selectedNode: String?
-    let onSelect: (String?) -> Void
-    @State private var query = ""
-
-    private var filteredNodes: [String] {
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nodes }
-        return nodes.filter {
-            ClashNodeNames.display($0).localizedCaseInsensitiveContains(trimmed)
-        }
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("选择节点")
-                .font(.system(size: 14, weight: .bold))
-                .padding(.horizontal, 4)
-            TextField("搜索节点", text: $query)
-                .textFieldStyle(.plain)
-                .padding(.horizontal, 11)
-                .frame(height: 34)
-                .background(Color.weaveCanvas, in: RoundedRectangle(cornerRadius: 10))
-            ScrollView {
-                LazyVStack(spacing: 5) {
-                    SelectorOption(
-                        title: "自动选择",
-                        subtitle: "按延迟自动测试",
-                        selected: selectedNode == nil
-                    ) {
-                        onSelect(nil)
-                        dismiss()
-                    }
-                    ForEach(filteredNodes, id: \.self) { node in
-                        SelectorOption(
-                            title: ClashNodeNames.display(node),
-                            subtitle: nil,
-                            selected: node == selectedNode
-                        ) {
-                            onSelect(node)
-                            dismiss()
-                        }
-                    }
-                }
-            }
-            .frame(height: 300)
-        }
-        .padding(12)
-        .frame(width: 340)
-        .background(Color.weavePaper)
-    }
-}
-
-private struct SelectorOption: View {
-    let title: String
-    let subtitle: String?
-    let selected: Bool
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 10) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                        .font(.system(size: 13, weight: .semibold))
-                        .lineLimit(1)
-                    if let subtitle {
-                        Text(subtitle)
-                            .font(.caption2)
-                            .foregroundStyle(Color.weaveMuted)
-                    }
-                }
-                Spacer()
-                if selected {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 11, weight: .black))
-                }
-            }
-            .foregroundStyle(Color.weaveInk)
-            .padding(.horizontal, 11)
-            .frame(minHeight: 38)
-            .background(
-                selected ? Color.weaveAcid : Color.clear,
-                in: RoundedRectangle(cornerRadius: 10)
-            )
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
-}
-
-private struct WeavePickerRow<Content: View>: View {
-    let title: String
-    let icon: String
-    @ViewBuilder let content: () -> Content
-
-    var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: icon)
-                .foregroundStyle(Color.weaveMuted)
-                .frame(width: 20)
-            Text(title)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Color.weaveMuted)
-                .frame(width: 34, alignment: .leading)
-            content()
-        }
-        .padding(.horizontal, 14)
-        .frame(height: 44)
-        .background(Color.weaveCanvas, in: RoundedRectangle(cornerRadius: 14))
+        let core = model.core
+        let canStop = core.hasOwnedSession || core.state == .starting
+        let blocked = core.state == .stopping ||
+            ((!core.coreAvailable || model.selectedSubscription == nil || model.nodeCacheLoading || model.selectionIssue != nil)
+             && !core.state.isActive && !core.hasOwnedSession)
+        HomeScreen(display: HomeDisplay(
+            state: core.state, message: core.message, since: core.connectedSince, reading: core.reading,
+            subscriptions: model.subscriptions, selectedSubscriptionID: model.selectedSubscriptionID,
+            nodes: model.selectedNodes, selectedNode: model.selectedNodeName, useTun: model.tunEnabled,
+            canStop: canStop, canToggle: !blocked, coreAvailable: core.coreAvailable,
+            needsService: model.tunEnabled && core.serviceManager.status != .enabled
+        ), actions: HomeActions(
+            toggle: model.toggleConnection, selectSubscription: model.selectSubscription,
+            selectNode: model.selectNode, setTun: model.setTunEnabled, measure: core.measureLatency,
+            addSubscription: addSubscription, open: open
+        ), active: active)
     }
 }
 
@@ -1371,68 +825,12 @@ private extension View {
 
     func weavePrimaryButton() -> some View {
         font(.system(size: 14, weight: .bold))
-            .foregroundStyle(Color.white)
+            .foregroundStyle(Color.weaveOnPrimary)
             .padding(.horizontal, 17)
             .frame(maxWidth: .infinity)
             .frame(height: 46)
             .background(Color.weavePrimary, in: RoundedRectangle(cornerRadius: 14))
     }
-}
-
-private extension NSColor {
-    static func weaveDynamic(
-        name: String,
-        light: (CGFloat, CGFloat, CGFloat),
-        dark: (CGFloat, CGFloat, CGFloat)
-    ) -> NSColor {
-        NSColor(name: name) { appearance in
-            let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            let color = isDark ? dark : light
-            return NSColor(
-                srgbRed: color.0 / 255,
-                green: color.1 / 255,
-                blue: color.2 / 255,
-                alpha: 1
-            )
-        }
-    }
-}
-
-private extension Color {
-    static let weaveInk = Color(nsColor: .weaveDynamic(
-        name: "WeaveInk",
-        light: (29, 37, 45),
-        dark: (233, 238, 242)
-    ))
-    // Android's minimal-light tokens: a cool slate action color and quiet sea-glass secondary.
-    static let weavePrimary = Color(red: 47 / 255, green: 72 / 255, blue: 88 / 255)
-    static let weavePrimaryContainer = Color(red: 220 / 255, green: 231 / 255, blue: 238 / 255)
-    static let weaveSecondaryContainer = Color(red: 220 / 255, green: 234 / 255, blue: 228 / 255)
-    static let weaveSurfaceVariant = Color(red: 233 / 255, green: 237 / 255, blue: 241 / 255)
-    static let weaveAcid = Color(red: 220 / 255, green: 231 / 255, blue: 238 / 255)
-    static let weaveTeal = Color(red: 76 / 255, green: 106 / 255, blue: 97 / 255)
-    static let weaveCanvas = Color(nsColor: .weaveDynamic(
-        name: "WeaveCanvas",
-        light: (244, 246, 248),
-        dark: (14, 19, 24)
-    ))
-    static let weavePaper = Color(nsColor: .weaveDynamic(
-        name: "WeavePaper",
-        light: (251, 252, 253),
-        dark: (23, 30, 37)
-    ))
-    static let weaveMuted = Color(nsColor: .weaveDynamic(
-        name: "WeaveMuted",
-        light: (93, 104, 115),
-        dark: (166, 177, 187)
-    ))
-    static let weaveStroke = Color(nsColor: .weaveDynamic(
-        name: "WeaveStroke",
-        light: (209, 216, 222),
-        dark: (58, 67, 75)
-    ))
-    static let weaveGood = Color(red: 61 / 255, green: 111 / 255, blue: 99 / 255)
-    static let weaveError = Color(red: 186 / 255, green: 26 / 255, blue: 26 / 255)
 }
 
 private struct CoreServiceSettingsView: View {

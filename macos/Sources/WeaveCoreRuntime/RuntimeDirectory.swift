@@ -91,5 +91,7 @@ package struct MacRuntime: Sendable {
     package let tunDevice: String
     package let readinessListenPort: UInt16
     package let readinessTargetPort: UInt16
+    /// The proxy group all traffic is routed to.
+    package var target = ""
     package var additionalInheritedLeases: [FileHandle] = []
 }

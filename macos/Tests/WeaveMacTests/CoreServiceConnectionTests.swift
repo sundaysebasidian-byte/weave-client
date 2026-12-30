@@ -53,6 +53,17 @@ struct CoreServiceConnectionTests {
         #expect(!FileManager.default.fileExists(atPath: fixture.root.path))
     }
 
+    @Test func liveReadingsFollowTheConnection() async throws {
+        let fixture = Fixture()
+        fixture.start()
+        try await wait { fixture.controller.reading.latency == .milliseconds(46) && !fixture.controller.reading.history.isEmpty }
+        #expect(fixture.controller.reading.download == 2_000)
+        #expect(fixture.controller.connectedSince != nil)
+        await fixture.controller.stop()
+        #expect(fixture.controller.reading == LiveReading())
+        #expect(fixture.controller.connectedSince == nil)
+    }
+
     @Test func stopFailureRetainsTheSessionForRetryAndPreventsUnregistration() async throws {
         let fixture = Fixture(stopReplies: [.failure(.stopFailed), .state(.stopped, mixedPort: nil)])
         fixture.start()
@@ -207,6 +218,8 @@ struct CoreServiceConnectionTests {
                 }
                 return statusReply
             case .resolve: return .addresses(["203.0.113.7"])
+            case .traffic: return .traffic(upload: 1_000, download: 2_000)
+            case .latency: return .latency(milliseconds: 46)
             }
         }
         func finishStart() {

@@ -14,6 +14,7 @@ struct WeaveMacApp: App {
                 .onAppear { appDelegate.model = model }
         }
         .windowStyle(.titleBar)
+        .defaultSize(width: 1080, height: 720)
         .commands {
             CommandGroup(replacing: .newItem) {}
         }

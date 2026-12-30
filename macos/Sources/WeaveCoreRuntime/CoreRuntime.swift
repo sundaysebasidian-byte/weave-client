@@ -25,7 +25,7 @@ package enum CoreRuntime {
         while [mixedPort, controllerPort].contains(readinessListenPort) { readinessListenPort = try unusedPort() }
         var readinessTargetPort = try unusedPort()
         while [mixedPort, controllerPort, readinessListenPort].contains(readinessTargetPort) { readinessTargetPort = try unusedPort() }
-        let runtime = MacRuntime(directory: directory, mixedPort: mixedPort, controllerPort: controllerPort,
+        var runtime = MacRuntime(directory: directory, mixedPort: mixedPort, controllerPort: controllerPort,
                                  secret: UUID().uuidString + UUID().uuidString,
                                  // The core replaces names above Int16.max with one of its own.
                                  tunDevice: "utun\(Int16.random(in: 1_000...Int16.max))",
@@ -126,6 +126,7 @@ package enum CoreRuntime {
         } else {
             selectedTarget = "\(providerID).auto"
         }
+        runtime.target = selectedTarget
         yaml += """
         rules:
           # Block standard STUN ports in strict privacy mode. Chrome can fall back to TCP

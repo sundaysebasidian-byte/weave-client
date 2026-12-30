@@ -6,6 +6,8 @@ public enum BrokerRequest: Equatable, Sendable {
     case stop
     case status
     case resolve(host: String)
+    case traffic
+    case latency
 
     var startsCore: Bool { if case .start = self { true } else { false } }
     var stopsCore: Bool { self == .stop }
@@ -23,6 +25,10 @@ public enum BrokerReply: Equatable, Sendable {
     case state(BrokerState, mixedPort: UInt16?)
     case addresses([String])
     case failure(BrokerFailure)
+    /// Bytes during the last second.
+    case traffic(upload: UInt32, download: UInt32)
+    /// Zero when the exit did not answer.
+    case latency(milliseconds: UInt32)
 }
 
 /// Explicit bounded fields avoid polymorphic object decoding and ignored/duplicate JSON keys.
@@ -45,6 +51,8 @@ public enum BrokerMessage {
             guard validHost(host) else { throw BrokerFailure.invalidRequest }
             writer.byte(4)
             try writer.string(host, limit: 253, plain: true)
+        case .traffic: writer.byte(5)
+        case .latency: writer.byte(6)
         }
         return writer.data
     }
@@ -64,6 +72,8 @@ public enum BrokerMessage {
             let host = try reader.string(limit: 253, plain: true)
             guard validHost(host) else { throw BrokerFailure.invalidRequest }
             result = .resolve(host: host)
+        case 5: result = .traffic
+        case 6: result = .latency
         default: throw BrokerFailure.invalidRequest
         }
         try reader.finish()
@@ -89,6 +99,13 @@ public enum BrokerMessage {
         case let .failure(error):
             writer.byte(0x83)
             writer.byte(error.rawValue)
+        case let .traffic(upload, download):
+            writer.byte(0x84)
+            writer.uint32(upload)
+            writer.uint32(download)
+        case let .latency(milliseconds):
+            writer.byte(0x85)
+            writer.uint32(milliseconds)
         }
         return writer.data
     }
@@ -116,6 +133,10 @@ public enum BrokerMessage {
         case 0x83:
             guard let failure = BrokerFailure(rawValue: try reader.byte()) else { throw BrokerFailure.invalidRequest }
             result = .failure(failure)
+        case 0x84:
+            let upload = try reader.uint32()
+            result = .traffic(upload: upload, download: try reader.uint32())
+        case 0x85: result = .latency(milliseconds: try reader.uint32())
         default: throw BrokerFailure.invalidRequest
         }
         try reader.finish()

@@ -5,7 +5,13 @@ import Foundation
 
 @MainActor
 final class MihomoController: ObservableObject {
-    @Published private(set) var state: MacConnectionState = .stopped
+    @Published private(set) var state: MacConnectionState = .stopped {
+        didSet { if oldValue.isConnected != state.isConnected { connectionChanged() } }
+    }
+    @Published private(set) var reading = LiveReading()
+    @Published private(set) var connectedSince: Date?
+    private var telemetry: Task<Void, Never>?
+    private var latencyRequested = false
     @Published private(set) var message = "尚未连接"
 
     private var process: CoreProcess?
@@ -336,6 +342,57 @@ final class MihomoController: ObservableObject {
             return
         }
         await serviceManager.disable()
+    }
+
+    /// Measures the exit again on the next telemetry turn.
+    func measureLatency() {
+        guard state.isConnected else { return }
+        reading.latency = .measuring
+        latencyRequested = true
+    }
+
+    private func connectionChanged() {
+        telemetry?.cancel()
+        telemetry = nil
+        reading = LiveReading()
+        connectedSince = state.isConnected ? Date() : nil
+        guard state.isConnected else { return }
+        latencyRequested = true
+        reading.latency = .measuring
+        // One request at a time, so readings never crowd out the service's other calls.
+        telemetry = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self else { return }
+                if self.latencyRequested {
+                    self.latencyRequested = false
+                    let value = await self.sampleLatency()
+                    guard !Task.isCancelled else { return }
+                    self.reading.latency = value.map { $0 == 0 ? .failed : .milliseconds(Int($0)) } ?? .unknown
+                }
+                if let sample = await self.sampleTraffic(), !Task.isCancelled {
+                    self.reading.record(upload: Int(sample.upload), download: Int(sample.download))
+                }
+                do { try await Task.sleep(for: .seconds(1)) } catch { return }
+            }
+        }
+    }
+
+    private func sampleTraffic() async -> (upload: UInt32, download: UInt32)? {
+        if state == .tun, let broker {
+            guard case let .traffic(upload, download)? = try? await broker.send(.traffic) else { return nil }
+            return (upload, download)
+        }
+        guard state == .localProxy, let runtime, process?.isRunning == true else { return nil }
+        return try? await CoreTelemetry(runtime: runtime).traffic()
+    }
+
+    private func sampleLatency() async -> UInt32? {
+        if state == .tun, let broker {
+            guard case let .latency(milliseconds)? = try? await broker.send(.latency) else { return nil }
+            return milliseconds
+        }
+        guard state == .localProxy, let runtime, process?.isRunning == true else { return nil }
+        return await CoreTelemetry(runtime: runtime).latency()
     }
 
     private func restorationMessage(_ result: SystemProxyManager.RestoreResult) async -> String {

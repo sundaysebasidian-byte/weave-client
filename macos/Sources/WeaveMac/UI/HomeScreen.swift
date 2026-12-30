@@ -1,0 +1,337 @@
+import SwiftUI
+
+/// Everything the home screen shows, so it can be drawn for any state.
+struct HomeDisplay: Equatable {
+    var state = MacConnectionState.stopped
+    var message = ""
+    var since: Date?
+    var reading = LiveReading()
+    var subscriptions: [MacSubscription] = []
+    var selectedSubscriptionID: UUID?
+    var nodes: [String] = []
+    var selectedNode: String?
+    var useTun = true
+    var canStop = false
+    var canToggle = false
+    var coreAvailable = true
+    var needsService = false
+
+    var subscription: MacSubscription? { subscriptions.first { $0.id == selectedSubscriptionID } }
+    var unreachable: Bool { state.isConnected && reading.latency == .failed }
+
+    var headline: String {
+        switch state {
+        case .tun, .localProxy: unreachable ? "节点不通" : "已连接"
+        case .starting: "正在连接"
+        case .stopping: "正在断开"
+        case .failed: "连接未建立"
+        case .stopped: "未连接"
+        }
+    }
+
+    var stage: WeaveStage {
+        switch state {
+        case .stopped, .stopping: .idle
+        case .starting: .weaving
+        case .tun, .localProxy: .woven
+        case .failed: .frayed
+        }
+    }
+
+    static func rate(_ bytes: Int) -> String {
+        switch bytes {
+        case ..<1024: "\(bytes) B/s"
+        case ..<1_048_576: "\(bytes / 1024) KB/s"
+        default: String(format: "%.1f MB/s", Double(bytes) / 1_048_576)
+        }
+    }
+
+    static func duration(_ seconds: TimeInterval) -> String {
+        let total = max(0, Int(seconds))
+        return String(format: "%02d:%02d:%02d", total / 3600, total / 60 % 60, total % 60)
+    }
+}
+
+struct HomeActions {
+    var toggle: @MainActor () -> Void = {}
+    var selectSubscription: @MainActor (UUID?) -> Void = { _ in }
+    var selectNode: @MainActor (String?) -> Void = { _ in }
+    var setTun: @MainActor (Bool) -> Void = { _ in }
+    var measure: @MainActor () -> Void = {}
+    var addSubscription: @MainActor () -> Void = {}
+    var open: @MainActor (MacDestination) -> Void = { _ in }
+}
+
+struct HomeScreen: View {
+    let display: HomeDisplay
+    var actions = HomeActions()
+    var active = true
+    @State private var choosingExit = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(alignment: .top) {
+                status
+                Spacer(minLength: 16)
+                more
+            }
+            .padding(.leading, 36)
+            .padding(.trailing, 20)
+
+            WeaveStrands(stage: display.stage, parted: display.unreachable, active: active)
+                .frame(maxWidth: .infinity, minHeight: 150, maxHeight: 300)
+                .contentShape(Rectangle())
+                .onTapGesture { if display.state.isConnected { actions.measure() } }
+                .padding(.vertical, 8)
+
+            if display.state.isConnected { metrics.padding(.horizontal, 36) }
+
+            Spacer(minLength: 12)
+            capsule.frame(maxWidth: 560).padding(.horizontal, 28)
+        }
+        .padding(.top, 4)
+        .padding(.bottom, 20)
+    }
+
+    private var status: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(display.headline)
+                .font(.custom("Songti SC", size: 50).weight(.bold))
+                .foregroundStyle(display.unreachable ? Color.weaveError : Color.weaveInk)
+                .accessibilityAddTraits(.isHeader)
+            detail
+                .font(.system(size: 15))
+                .foregroundStyle(display.state == .failed ? Color.weaveError : Color.weaveMuted)
+                .lineLimit(3)
+                .frame(maxWidth: 520, alignment: .leading)
+            if display.needsService, display.state == .failed {
+                Button("去设置安装 TUN 服务") { actions.open(.settings) }
+            }
+        }
+    }
+
+    @ViewBuilder private var detail: some View {
+        if display.state.isConnected, let since = display.since {
+            if display.unreachable {
+                Text("换一个节点，或点曲线重新检测")
+            } else {
+                TimelineView(.periodic(from: since, by: 1)) { timeline in
+                    Text(HomeDisplay.duration(timeline.date.timeIntervalSince(since))).monospacedDigit()
+                }
+            }
+        } else if display.state == .stopped, display.message == "尚未连接" {
+            Text(!display.coreAvailable ? "内核不可用" : display.subscriptions.isEmpty ? "还没有订阅" : "准备就绪")
+        } else {
+            Text(display.message)
+        }
+    }
+
+    private var more: some View {
+        Menu {
+            Button("重新检测延迟", action: actions.measure).disabled(!display.state.isConnected)
+            Button("添加订阅", action: actions.addSubscription)
+            Divider()
+            Button("设置") { actions.open(.settings) }
+        } label: {
+            Image(systemName: "ellipsis").font(.system(size: 16, weight: .bold))
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .foregroundStyle(Color.weaveInk)
+        .frame(width: 42, height: 42)
+        .weaveRaised(radius: 21)
+        .accessibilityLabel("连接操作")
+    }
+
+    private var metrics: some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 0) {
+                metric("下载", HomeDisplay.rate(display.reading.download))
+                Divider().frame(height: 44).padding(.trailing, 16)
+                metric("上传", HomeDisplay.rate(display.reading.upload))
+                Divider().frame(height: 44).padding(.trailing, 16)
+                Button(action: actions.measure) { metric("延迟", latency) }
+                    .buttonStyle(.plain)
+                    .help("重新检测延迟")
+            }
+            Sparkline(values: display.reading.history)
+                .stroke(Color.weaveGood, style: StrokeStyle(lineWidth: 1.2, lineCap: .round, lineJoin: .round))
+                .frame(height: 14)
+                .accessibilityHidden(true)
+        }
+    }
+
+    private var latency: String {
+        switch display.reading.latency {
+        case .unknown: "—"
+        case .measuring: "检测中"
+        case .failed: "超时"
+        case let .milliseconds(value): "\(value) ms"
+        }
+    }
+
+    private func metric(_ title: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title).font(.system(size: 14)).foregroundStyle(Color.weaveMuted)
+            Text(value).font(.system(size: 24)).monospacedDigit().lineLimit(1).foregroundStyle(Color.weaveInk)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+
+    private var capsule: some View {
+        HStack(spacing: 8) {
+            Button {
+                if display.subscriptions.isEmpty { actions.addSubscription() } else { choosingExit = true }
+            } label: { exit }
+            .buttonStyle(.plain)
+            .popover(isPresented: $choosingExit, arrowEdge: .top) {
+                ExitPopover(display: display, actions: actions)
+            }
+            mode
+            power
+        }
+        .padding(8)
+        .weaveRaised(radius: 32)
+    }
+
+    private var exit: some View {
+        let name = display.selectedNode.map(ClashNodeNames.display)
+        let monogram = name.flatMap(ExitMonogram.of)
+        return HStack(spacing: 8) {
+            ZStack {
+                Circle().fill(Color.weavePrimaryContainer)
+                if display.subscriptions.isEmpty {
+                    Image(systemName: "plus").font(.system(size: 17, weight: .semibold))
+                } else if let monogram {
+                    Text(monogram).font(.system(size: 15, weight: .semibold)).tracking(0.6)
+                } else {
+                    Image(systemName: "point.topleft.down.to.point.bottomright.curvepath").font(.system(size: 17))
+                }
+            }
+            .foregroundStyle(Color.weaveInk)
+            .frame(width: 48, height: 48)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(display.subscriptions.isEmpty ? "添加订阅" : name ?? "自动选择")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(Color.weaveInk)
+                Text(display.subscriptions.isEmpty ? "链接、二维码或配置文件"
+                     : display.subscription.map { "\($0.name) · \($0.nodeCount) 个节点" } ?? "请选择订阅")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Color.weaveMuted)
+            }
+            .lineLimit(1)
+            Spacer(minLength: 0)
+        }
+        .contentShape(Rectangle())
+        .accessibilityLabel("选择节点")
+    }
+
+    private var mode: some View {
+        Menu {
+            Toggle("全设备 TUN", isOn: Binding(get: { display.useTun }, set: { _ in actions.setTun(true) }))
+            Toggle("系统代理", isOn: Binding(get: { !display.useTun }, set: { _ in actions.setTun(false) }))
+        } label: {
+            Text(display.useTun ? "TUN" : "系统代理").font(.system(size: 13, weight: .medium))
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .foregroundStyle(Color.weaveInk)
+        .fixedSize()
+        .padding(.horizontal, 12)
+        .frame(height: 36)
+        .background(Color.weaveSurfaceVariant, in: Capsule())
+        .disabled(display.state.isActive)
+        .help(display.state.isActive ? "断开后可切换" : "接管方式")
+    }
+
+    private var power: some View {
+        Button(action: actions.toggle) {
+            Image(systemName: display.state == .starting ? "xmark" : display.canStop ? "stop.fill" : "power")
+                .font(.system(size: 19, weight: .semibold))
+                .foregroundStyle(Color.weaveOnPrimary)
+                .frame(width: 48, height: 48)
+                .background(Color.weavePrimary, in: Circle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!display.canToggle)
+        .opacity(display.canToggle ? 1 : 0.4)
+        .accessibilityLabel(display.state == .starting ? "取消连接" : display.canStop ? "断开" : "连接")
+    }
+}
+
+private struct Sparkline: Shape {
+    let values: [Int]
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        guard values.count > 1, let peak = values.max() else { return path }
+        for (index, value) in values.enumerated() {
+            let point = CGPoint(x: rect.minX + rect.width * CGFloat(index) / CGFloat(values.count - 1),
+                                y: rect.maxY - 1 - (rect.height - 2) * CGFloat(value) / CGFloat(max(1, peak)))
+            if index == 0 { path.move(to: point) } else { path.addLine(to: point) }
+        }
+        return path
+    }
+}
+
+/// Where Android opens its exit chooser: the subscription, then its nodes.
+private struct ExitPopover: View {
+    @Environment(\.dismiss) private var dismiss
+    let display: HomeDisplay
+    let actions: HomeActions
+    @State private var query = ""
+
+    private var nodes: [String] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return display.nodes }
+        return display.nodes.filter { ClashNodeNames.display($0).localizedCaseInsensitiveContains(trimmed) }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Picker("订阅", selection: Binding(get: { display.selectedSubscriptionID }, set: actions.selectSubscription)) {
+                if display.subscription == nil { Text("请选择").tag(display.selectedSubscriptionID) }
+                ForEach(display.subscriptions) { Text($0.name).tag(Optional($0.id)) }
+            }
+            TextField("搜索节点", text: $query)
+                .textFieldStyle(.plain)
+                .padding(.horizontal, 11)
+                .frame(height: 34)
+                .background(Color.weaveCanvas, in: RoundedRectangle(cornerRadius: 10))
+            ScrollView {
+                LazyVStack(spacing: 5) {
+                    option("自动选择", "按延迟自动测试", node: nil)
+                    ForEach(nodes, id: \.self) { option(ClashNodeNames.display($0), nil, node: $0) }
+                }
+            }
+            .frame(height: 300)
+        }
+        .padding(12)
+        .frame(width: 340)
+    }
+
+    private func option(_ title: String, _ subtitle: String?, node: String?) -> some View {
+        let selected = display.selectedNode == node
+        return Button {
+            actions.selectNode(node)
+            dismiss()
+        } label: {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                    if let subtitle { Text(subtitle).font(.caption2).foregroundStyle(Color.weaveMuted) }
+                }
+                Spacer()
+                if selected { Image(systemName: "checkmark").font(.system(size: 11, weight: .black)) }
+            }
+            .foregroundStyle(Color.weaveInk)
+            .padding(.horizontal, 11)
+            .frame(minHeight: 38)
+            .background(selected ? Color.weavePrimaryContainer : .clear, in: RoundedRectangle(cornerRadius: 10))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
