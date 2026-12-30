@@ -1,5 +1,6 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media;
 using Weave.Windows.Core;
 using WinColor = global::Windows.UI.Color;
@@ -133,6 +134,7 @@ public sealed partial class MainWindow
             foreach (var choice in _themeChoices) choice.SetDark(_appearanceDark);
             ThemeGallery.SelectedIndex = _appearance.Theme;
             ModeSelector.SelectedIndex = (int)_appearance.Mode;
+            ThemeToggleButton.IsChecked = _appearanceDark;
             ThemeToggleGlyph.Glyph = _appearanceDark ? "" : ""; // sun: go light / moon: go dark
             UpdateKnotPalette();
             UpdateNavigation();
@@ -279,10 +281,15 @@ public sealed partial class MainWindow
         ApplyAppearance(true);
     }
 
-    private void ThemeToggle_Click(object sender, RoutedEventArgs e)
+    private void ThemeToggle_StateChanged(object sender, RoutedEventArgs e)
     {
-        if (!_initialized || _closed || _shuttingDown || _applyingAppearance) return;
-        _appearance = _appearance with { Mode = _appearanceDark ? AppearanceMode.Light : AppearanceMode.Dark };
+        if (!_initialized || _closed || _shuttingDown || _applyingAppearance ||
+            sender is not ToggleButton { IsChecked: bool dark }) return;
+        // Native toggle input carries the requested state (mouse, keyboard
+        // and accessibility Toggle). Do not invert a stale painted value.
+        var mode = dark ? AppearanceMode.Dark : AppearanceMode.Light;
+        if (_appearance.Mode == mode && _appearanceDark == dark) return;
+        _appearance = _appearance with { Mode = mode };
         ApplyAppearance(true);
     }
 

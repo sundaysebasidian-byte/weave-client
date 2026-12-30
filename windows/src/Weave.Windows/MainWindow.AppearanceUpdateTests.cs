@@ -54,6 +54,7 @@ public sealed partial class MainWindow
                 RootGrid.RequestedTheme == (dark ? ElementTheme.Dark : ElementTheme.Light) &&
                 RootGrid.ActualTheme == (dark ? ElementTheme.Dark : ElementTheme.Light) &&
                 ModeSelector.SelectedIndex == (int)_appearance.Mode &&
+                ThemeToggleButton.IsChecked == dark &&
                 ((SolidColorBrush)ThemeBrush("WeaveCanvasBrush")).Color.Equals(Rgb(CurrentColors.Base)),
                 "Actual theme, glyph-independent palette and mode must follow the last accepted interaction.");
             themeSteps.Add(new { label, dark, elapsedMs, mode = _appearance.Mode.ToString(), phase = RootGrid.ActualTheme.ToString() });
@@ -63,14 +64,14 @@ public sealed partial class MainWindow
         {
             await CaptureAppearanceFrameAsync(capture + ".theme-before.png");
             var clock = Stopwatch.StartNew();
-            ThemeToggle_Click(ThemeToggleButton, new RoutedEventArgs());
+            ThemeToggleButton.IsChecked = !(_appearanceDark);
             var firstMs = clock.Elapsed.TotalMilliseconds;
             var writerThread = await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
             Require(writerThread != uiThread && !release.IsSet, "Durable write truly blocked off the UI thread.");
             await AssertTheme(true, "first-dark", firstMs);
             await CaptureAppearanceFrameAsync(capture + ".theme-dark.png");
             clock.Restart();
-            ThemeToggle_Click(ThemeToggleButton, new RoutedEventArgs());
+            ThemeToggleButton.IsChecked = !(_appearanceDark);
             await AssertTheme(false, "second-light", clock.Elapsed.TotalMilliseconds);
             await CaptureAppearanceFrameAsync(capture + ".theme-light.png");
             // Latest final choice is light and must be saved, even though the

@@ -17,7 +17,11 @@ try {
     $env:WEAVE_STARTUP_DIAGNOSTIC = Join-Path $data 'startup.txt'
     $env:WEAVE_UI_SELF_TEST = '1'
     if ($env:GITHUB_ACTIONS -eq 'true') { $env:WEAVE_APPEARANCE_UPDATE_SELF_TEST = '1' }
-    $process = Start-Process -FilePath $AppPath -WorkingDirectory (Split-Path $AppPath -Parent) -WindowStyle Hidden -PassThru
+    $process = if ($env:GITHUB_ACTIONS -eq 'true') {
+        Start-Process -FilePath $AppPath -WorkingDirectory (Split-Path $AppPath -Parent) -PassThru
+    } else {
+        Start-Process -FilePath $AppPath -WorkingDirectory (Split-Path $AppPath -Parent) -WindowStyle Hidden -PassThru
+    }
     $deadline = [DateTime]::UtcNow.AddSeconds(30)
     while (-not (Test-Path ($env:WEAVE_UI_CAPTURE + '.ready')) -and -not $process.HasExited -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 100 }
     if ($process.HasExited -or -not (Test-Path ($env:WEAVE_UI_CAPTURE + '.ready'))) { throw 'Interaction startup did not complete' }
@@ -42,31 +46,94 @@ try {
             -not $update.blockedLive -or -not $update.processExited -or -not $update.blockedMachine -or -not $update.cleared -or
             -not $update.released -or -not $update.stageRemoved -or $update.installerRequiresExitAfter) { throw 'Native recovery proof HOLD' }
     }
-    # Actual WinUI automation peer invocation, not direct private handler calls.
+    # The user's binary switch now has a native Toggle peer, not a stateless
+    # Invoke. Record every actual transition even if the following one fails.
     $condition = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'ThemeToggleButton')
-    $rows = @()
-    for ($i=0; $i -lt 12; $i++) {
+    function Read-ThemePeer {
         $element = $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
-        if (-not $element -or -not $element.Current.IsEnabled -or $element.Current.IsOffscreen -or
-            $element.Current.ProcessId -ne $process.Id) { throw 'Exact native theme button unavailable' }
-        $expected = if ($i % 2 -eq 0) { 'v3:0:dark' } else { 'v3:0:light' }
-        $watch = [Diagnostics.Stopwatch]::StartNew()
-        $element.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-        $invokeMs = $watch.Elapsed.TotalMilliseconds
-        do {
-            if ($process.HasExited) { throw 'Theme action exited the app' }
-            $actual = ''
-            try {
-                $fs = [IO.File]::Open((Join-Path $data 'appearance.txt'), 'Open', 'Read', ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
-                try { $reader = [IO.StreamReader]::new($fs); try { $actual = $reader.ReadToEnd() } finally { $reader.Dispose() } } finally { $fs.Dispose() }
-            } catch [IO.IOException] { }
-            if ($actual -ceq $expected) { break }
-            Start-Sleep -Milliseconds 20
-        } while ($watch.ElapsedMilliseconds -lt 6000)
-        if ($actual -cne $expected) { throw "Native theme action $i did not persist $expected" }
-        $rows += @{ index=$i; owner=$process.Id; expected=$expected; actual=$actual; invokeMs=$invokeMs; persistedMs=$watch.Elapsed.TotalMilliseconds }
+        if (-not $element -or -not $element.Current.IsEnabled -or $element.Current.IsOffscreen -or $element.Current.ProcessId -ne $process.Id) {
+            throw 'Exact native theme button unavailable'
+        }
+        $pattern = [System.Windows.Automation.TogglePattern]$element.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
+        return @{ element=$element; pattern=$pattern; state=$pattern.Current.ToggleState.ToString() }
     }
-    $rows | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $OutputDirectory 'actual-theme-toggle-input.json') -Encoding utf8
+    function Read-Appearance {
+        try {
+            $fs = [IO.File]::Open((Join-Path $data 'appearance.txt'), 'Open', 'Read', ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
+            try { $reader = [IO.StreamReader]::new($fs); try { return $reader.ReadToEnd() } finally { $reader.Dispose() } } finally { $fs.Dispose() }
+        } catch [IO.IOException] { return '' }
+    }
+    $physical = $env:GITHUB_ACTIONS -eq 'true'
+    if ($physical) {
+        Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+using System.Threading;
+public static class WeaveThemeOwnedInput {
+    [StructLayout(LayoutKind.Sequential)] public struct Point { public int X, Y; }
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point pt);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    [DllImport("user32.dll")] public static extern bool GetCursorPos(out Point p);
+    [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr extra);
+    public static void Click(IntPtr owner, uint pid, Point point) {
+        if (GetWindowThreadProcessId(owner, out uint ownerPid)==0 || ownerPid!=pid)
+            throw new InvalidOperationException("Physical test window owner mismatch.");
+        if (GetForegroundWindow()!=owner) SetForegroundWindow(owner);
+        if (GetForegroundWindow()!=owner || GetWindowThreadProcessId(WindowFromPoint(point), out uint hitPid)==0 || hitPid!=pid)
+            throw new InvalidOperationException("Physical test foreground/hit is not the exact owned process.");
+        if (!SetCursorPos(point.X,point.Y) || GetForegroundWindow()!=owner) throw new InvalidOperationException("Physical test pointer placement failed.");
+        mouse_event(2,0,0,0,UIntPtr.Zero);
+        Thread.Sleep(35);
+        mouse_event(4,0,0,0,UIntPtr.Zero);
+    }
+}
+'@
+    }
+    $rows = [Collections.Generic.List[object]]::new()
+    $count = if ($physical) { 16 } else { 12 }
+    $rowsPath=Join-Path $OutputDirectory 'actual-theme-toggle-input.json'
+    try {
+        for ($i=0; $i -lt $count; $i++) {
+            $peer = Read-ThemePeer
+            $pre = if ($i % 2 -eq 0) { 'Off' } else { 'On' }
+            $want = if ($pre -ceq 'Off') { 'On' } else { 'Off' }
+            $expected = if ($want -ceq 'On') { 'v3:0:dark' } else { 'v3:0:light' }
+            $inputKind = if ($i -lt 12) { 'UIA.Toggle' } else { 'physical-owned-click' }
+            $row = [ordered]@{ index=$i; owner=$process.Id; input=$inputKind; pre=$peer.state; expectedState=$want; expected=$expected; observedState=$peer.state; actual=(Read-Appearance); dispatchMs=$null; observedMs=$null; persistedMs=$null; peerProbeErrors=0; passed=$false }
+            $rows.Add($row)
+            if ($peer.state -cne $pre) { throw "Native theme action $i incorrect starting state" }
+            $watch = [Diagnostics.Stopwatch]::StartNew()
+            $point=$null
+            $moved=$false
+            try {
+                if ($i -lt 12) { $peer.pattern.Toggle() }
+                else {
+                    $point=[WeaveThemeOwnedInput+Point]::new()
+                    if (-not [WeaveThemeOwnedInput]::GetCursorPos([ref]$point)) { throw 'Physical cursor read failed' }
+                    $rect=$peer.element.Current.BoundingRectangle
+                    if ($rect.IsEmpty -or $rect.Width -le 0 -or $rect.Height -le 0) { throw 'Physical theme button bounds invalid' }
+                    $target=[WeaveThemeOwnedInput+Point]::new();$target.X=[int][Math]::Round($rect.X+$rect.Width/2);$target.Y=[int][Math]::Round($rect.Y+$rect.Height/2)
+                    $moved=$true
+                    [WeaveThemeOwnedInput]::Click($process.MainWindowHandle,[uint32]$process.Id,$target)
+                }
+                $row.dispatchMs=$watch.Elapsed.TotalMilliseconds
+                do {
+                    if ($process.HasExited) { throw 'Theme action exited the app' }
+                    try { $row.observedState=(Read-ThemePeer).state } catch { $row.peerProbeErrors++ }
+                    $row.actual=Read-Appearance
+                    if ($null -eq $row.observedMs -and $row.observedState -ceq $want) { $row.observedMs=$watch.Elapsed.TotalMilliseconds }
+                    if ($null -eq $row.persistedMs -and $row.actual -ceq $expected) { $row.persistedMs=$watch.Elapsed.TotalMilliseconds }
+                    if ($row.actual -ceq $expected -and $row.observedState -ceq $want) { break }
+                    Start-Sleep -Milliseconds 20
+                } while ($watch.ElapsedMilliseconds -lt 6000)
+                $row.passed=$row.actual -ceq $expected -and $row.observedState -ceq $want
+            } finally { if ($moved) { [WeaveThemeOwnedInput]::SetCursorPos($point.X,$point.Y)|Out-Null } }
+            if (-not $row.passed) { throw "Native theme action $i ($inputKind) did not reach $want / $expected; observed $($row.observedState) / $($row.actual)" }
+        }
+    } finally { $rows.ToArray() | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $rowsPath -Encoding utf8 }
     if (-not $process.CloseMainWindow()) { throw 'Window rejected WM_CLOSE' }
     if (-not $process.WaitForExit(10000)) { throw 'Exit preference was ignored; the app remained in the tray' }
     if ($process.ExitCode -ne 0) { throw "Desktop exit failed: $($process.ExitCode)" }
