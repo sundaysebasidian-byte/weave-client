@@ -1,0 +1,57 @@
+name: Windows synthetic PE signing pilot
+on:
+  push:
+    branches: ['windows/qa-053-synthetic-pe-1230-ossl216']
+permissions:
+  contents: read
+jobs:
+  synthetic_sign:
+    if: ${{ github.repository == 'sundaysebasidian-byte/weave-client' && github.event_name == 'push' && github.ref == 'refs/heads/windows/qa-053-synthetic-pe-1230-ossl216' && github.event.before == '99214d6860c18e53525acc8e801bd50cf4ed0320' && github.event.after == github.sha && github.run_attempt == 1 && toJSON(github.event.created) == 'false' && toJSON(github.event.deleted) == 'false' && toJSON(github.event.forced) == 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    outputs:
+      artifact-id: ${{ steps.fixtures.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.405'
+      - name: Authenticate upstream signer and sign two disposable fixture PEs only
+        shell: bash
+        run: bash windows/tests/CloudSigningPilot/sign-pilot.sh
+      - name: Preserve only public synthetic fixtures and receipts
+        id: fixtures
+        uses: actions/upload-artifact@v4
+        with:
+          name: Weave-Windows-synthetic-public-PE
+          path: ${{ runner.temp }}/weave-synthetic-pe-public/
+          if-no-files-found: error
+          retention-days: 1
+  native_verify:
+    needs: synthetic_sign
+    if: ${{ github.repository == 'sundaysebasidian-byte/weave-client' && github.event_name == 'push' && github.ref == 'refs/heads/windows/qa-053-synthetic-pe-1230-ossl216' && github.event.before == '99214d6860c18e53525acc8e801bd50cf4ed0320' && github.event.after == github.sha && github.run_attempt == 1 && toJSON(github.event.created) == 'false' && toJSON(github.event.deleted) == 'false' && toJSON(github.event.forced) == 'false' }}
+    runs-on: windows-2022
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ needs.synthetic_sign.outputs.artifact-id }}
+          path: ${{ runner.temp }}/weave-synthetic-pe-received
+          merge-multiple: true
+      - name: Real Windows WinVerifyTrust, exact synthetic cert, feed, and tamper negatives
+        shell: pwsh
+        run: ./windows/tests/CloudSigningPilot/verify-native.ps1
+      - name: Preserve typed native synthetic receipt only
+        uses: actions/upload-artifact@v4
+        with:
+          name: Weave-Windows-synthetic-native-trust-receipt
+          path: ${{ runner.temp }}/weave-synthetic-pe-native-result/
+          if-no-files-found: error
+          retention-days: 1
