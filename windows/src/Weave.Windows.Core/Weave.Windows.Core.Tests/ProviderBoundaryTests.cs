@@ -195,5 +195,17 @@ public sealed class ProviderBoundaryTests : IDisposable
         Assert.Throws<InvalidDataException>(() => importer.ImportText("fixture", "inline://bounded-expansion", yaml.ToString()));
     }
 
+    // Hashing these keys overflowed the stack in YamlDotNet before 18.1.2 (GHSA-r5w3-c3gf-w53h), killing the process.
+    [Theory]
+    [InlineData("&loop [*loop]")]
+    [InlineData("&loop {self: *loop}")]
+    [InlineData("&loop {*loop : self}")]
+    public void SelfReferencingMappingKeysAreRejectedWithoutCrashing(string key)
+    {
+        using var importer = new SubscriptionImporter();
+        Assert.Throws<InvalidDataException>(() => importer.ImportText("fixture", "inline://self-reference",
+            $"? {key}\n: value\nproxies: [{{name: fixture, type: http, server: example.com, port: 443}}]"));
+    }
+
     public void Dispose() { if (Directory.Exists(_root)) Directory.Delete(_root, true); }
 }
