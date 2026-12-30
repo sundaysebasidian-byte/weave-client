@@ -1,0 +1,61 @@
+name: Weave exact ARM64 corresponding-source material (no release)
+on:
+  push:
+    branches: [weave-legal-material]
+permissions:
+  contents: read
+concurrency:
+  group: weave-public-legal-material
+  cancel-in-progress: false
+jobs:
+  legal-material:
+    if: >-
+      github.repository == 'sundaysebasidian-byte/weave-client' &&
+      github.repository_id == '1335945585' &&
+      github.repository_owner_id == '292981763' &&
+      github.ref == 'refs/heads/weave-legal-material' &&
+      github.event_name == 'push' &&
+      github.event.before == 'bb8c5aef704f7961ff3270d03da8bec74965a55e' &&
+      github.event.created == false && github.event.deleted == false && github.event.forced == false &&
+      github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      SOURCE_MERGE: bb8c5aef704f7961ff3270d03da8bec74965a55e
+      EXPECTED_WORKER_SHA: 334eb3407f35438d0c3881b023061e8585a810f7
+      EXPECTED_LEGAL_PLAN_SHA256: abb6c5d0e0a6f749e9a211213cab9a915c64827793e4a4955762d68562d12404
+      VERSION_CODE: '206'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.EXPECTED_WORKER_SHA }}
+          path: exact-release-worker
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.SOURCE_MERGE }}
+          path: exact-merged-source
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          path: exact-legal-caller
+          persist-credentials: false
+      - name: Exact immutable executable source and data-only legal plan
+        run: |
+          set -euo pipefail
+          test "$(git -C exact-release-worker rev-parse HEAD)" = "$EXPECTED_WORKER_SHA"
+          test "$(git -C exact-merged-source rev-parse HEAD)" = "$SOURCE_MERGE"
+          test "$(git -C exact-legal-caller rev-parse HEAD)" = "$GITHUB_SHA"
+          umask 077
+          export WEAVE_LEGAL_PLAN="$GITHUB_WORKSPACE/exact-legal-caller/admission/approved-legal-material.json"
+          export WEAVE_SOURCE_CHECKOUT="$GITHUB_WORKSPACE/exact-merged-source"
+          python3.12 -I -B exact-release-worker/tools/cloud-release/legal-material.py
+      - name: Preserve exact legal material only (public source/notices, no APK)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Weave-ARM64-legal-material-${{ env.VERSION_CODE }}
+          path: ${{ runner.temp }}/weave-legal-material/output/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 2
