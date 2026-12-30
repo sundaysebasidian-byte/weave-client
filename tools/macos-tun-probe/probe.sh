@@ -91,19 +91,28 @@ echo -n 'impostor app:  '; ./impostor xpc "$(req io.weave.probe.service)"
 say "network before TUN"
 route -n get 1.1.1.1 | grep interface; echo "example.com $(code https://example.com) example.org $(code https://example.org)"
 
-say "diagnose forwarding"
-"$dst/mihomo" -v | head -3
-for stack in mixed gvisor system; do
-  sed "s/stack: .*/stack: $stack/; s/log-level: .*/log-level: debug/" "$w/config.yaml" > "$w/diag.yaml"
+say "diagnose forwarding: one change at a time"
+gw="$(route -n get default | awk '/gateway/{print $2}')"; nic="$(route -n get default | awk '/interface/{print $2}')"
+echo "uplink $nic gateway $gw"; netstat -rnf inet | grep '^default'
+variant() {
+  local name="$1" edit="$2" hook="${3:-true}"
+  sed -E "$edit" "$w/config.yaml" > "$w/diag.yaml"
   sudo install -o root -g wheel -m 600 "$w/diag.yaml" "$dst/config.yaml"; sudo rm -f /var/log/weave-probe.log
-  sudo launchctl kickstart system/io.weave.probe.core; sleep 4
-  echo "[$stack] https-by-ip $(curl -sS -o /dev/null -m 8 -w '%{http_code} %{remote_ip}' https://1.1.1.1/cdn-cgi/trace 2>&1 | tr '\n' ' ')"
-  echo "[$stack] https-by-name $(curl -sS -o /dev/null -m 8 -w '%{http_code} %{remote_ip}' https://example.com 2>&1 | tr '\n' ' ')"
-  echo "[$stack] dns via public server: $(dig +short +time=3 +tries=1 @9.9.9.9 example.com | head -1)"
-  netstat -rnf inet | grep -E 'utun|^default|^(1|128)' | head -8; netstat -rnf inet6 | grep utun | head -4
+  sudo launchctl kickstart system/io.weave.probe.core; sleep 3; eval "$hook"
+  echo "[$name] by-ip $(code https://1.1.1.1/cdn-cgi/trace 8) by-name $(code https://example.com 8) rejected-rule $(code https://example.org 5) unreachable-lines $(grep -c 'network is unreachable' /var/log/weave-probe.log)"
+  echo "[$name] scoped lookup on $nic: $(route -n get -ifscope "$nic" 1.1.1.1 2>&1 | awk '/interface|gateway/{printf "%s %s; ",$1,$2}')"
+  grep -E 'level=(warning|error)' /var/log/weave-probe.log | sed -E 's/^time="[^"]*" //' | cut -c1-160 | sort | uniq -c | sort -rn | head -3
   sudo launchctl kill TERM system/io.weave.probe.core; sleep 2
-  grep -vE 'level=info msg="\[(Sniffer|DNS)\]' /var/log/weave-probe.log | cut -c1-220 | head -40
-done
+}
+variant baseline 's/^x$//'
+netstat -rnf inet | grep '^default'
+variant no-strict-route 's/strict-route: true/strict-route: false/'
+variant default-routes '/route-(exclude-)?address:/d'
+variant fixed-interface "s/auto-detect-interface: true/auto-detect-interface: false/; s/^mode: rule/mode: rule\\
+interface-name: $nic/"
+variant scoped-default 's/^x$//' "sudo route -n add -ifscope $nic default $gw"
+sudo route -n delete -ifscope "$nic" default >/dev/null 2>&1
+variant defaults-only '/route-(exclude-)?address:/d; s/strict-route: true/strict-route: false/; /mtu:/d; s/stack: mixed/stack: gvisor/'
 sudo install -o root -g wheel -m 600 "$w/config.yaml" "$dst/config.yaml"
 
 for round in 1 2 3; do
