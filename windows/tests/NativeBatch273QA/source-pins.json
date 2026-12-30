@@ -1,0 +1,63 @@
+{
+  "schema": "weave-affected9-current-053-warm-cache-v1",
+  "parent": "99214d6860c18e53525acc8e801bd50cf4ed0320",
+  "productTree": "d177397b3ede0c84ba91ac15d25cd6fe09a54af4",
+  "windowsTree": "daa0f8efb2959719b9043e975f76f3c16e07526b",
+  "pushRef": "refs/heads/windows/qa-053-affected9-1230-99214d6-warm-cache",
+  "priorHead": "99214d6860c18e53525acc8e801bd50cf4ed0320",
+  "priorRun": 52750113272,
+  "ordinaryArtifactId": 18241780569,
+  "ordinaryArtifactSHA256": "51c4319335d59b3f7ad8911211f0754ab4a4cb8b942299e2adb9f330342cb52e",
+  "ordinaryManifestSHA256": "a9e55597e178159018c053dba8ad360ced6f98a15fe1c647a1f0a60dd20aacd8",
+  "sdk": "11.0.101",
+  "files": {
+    ".github/workflows/windows-preview.yml": {
+      "bytes": 2762,
+      "sha256": "60a26a8d71856e92a635be8b49c72f263bd2654eadfdfd06209fb55871b04943"
+    },
+    "windows/tests/NativeBatch273QA/DualStackTunLocalRouteTests.cs": {
+      "bytes": 37796,
+      "sha256": "b21dbad5efd7a0af241d1a9b6f2d53cde918d50b6e0a31b7b76a15e472d1cdcc"
+    },
+    "windows/tests/NativeBatch273QA/Invoke-NativeBatch278Core.ps1": {
+      "bytes": 17595,
+      "sha256": "2cbab807c01e88f1a65c4665d1075c5d7be34e9e620454fbe0be0e22c3771c76"
+    },
+    "windows/tests/NativeBatch273QA/Invoke-NativeBatch278WithIpv6Seed.ps1": {
+      "bytes": 41455,
+      "sha256": "c53f147b4e33ef83114ba74d689d21f6e5e35aaaf13ea6ded6d48582ba64a037"
+    },
+    "windows/tests/NativeBatch273QA/NativeAutoHealthQaTests.cs": {
+      "bytes": 28227,
+      "sha256": "b5e34fcafdb12a61dc2724593cbac7888df33262cdc35fc8c2a0f3b87c660ed5"
+    },
+    "windows/tests/NativeBatch273QA/Prepare-ReusedOrdinaryForAffected.ps1": {
+      "bytes": 15682,
+      "sha256": "b641731db3a5862e30d91068d74667d6a7b88cea3a7e0fcadd3d171826c41f8e"
+    },
+    "windows/tests/NativeBatch273QA/current-053-ordinary-before.json": {
+      "bytes": 117307,
+      "sha256": "a9e55597e178159018c053dba8ad360ced6f98a15fe1c647a1f0a60dd20aacd8"
+    },
+    "windows/tests/NativeBatch273QA/official-ordinary-seal.json": {
+      "bytes": 2513,
+      "sha256": "3993241d515adc6a34eff41e29d774dbf496d428e519d107ccd365bcfa5bc1c9"
+    },
+    "windows/tests/NativeBatch273QA/verify-affected-native-core.py": {
+      "bytes": 11018,
+      "sha256": "629022eab99acfedf451f5991cd340d1021c761a6abb57f670242bc73b5fc302"
+    },
+    "windows/tests/NativeBatch273QA/verify_ipv6_seed.py": {
+      "bytes": 8109,
+      "sha256": "5d51a201c00f88488b52fba8a84b106a6fd5bcb8a966d1332928c66618d649ae"
+    },
+    "windows/tests/NativeBatch273QA/verify_reused_affected.py": {
+      "bytes": 4812,
+      "sha256": "66e9eba826ef568160ca52a888bba003dc72dd277070c512f5bceaa99a2b5bde"
+    },
+    "windows/tests/NativeBatch273QA/verify_tun_route_proof.py": {
+      "bytes": 5815,
+      "sha256": "86b39b51e357ecd1daaddbf55ffbac62576452bea316901cdde4daf44ce1e068"
+    }
+  }
+}
