@@ -27,7 +27,8 @@ package enum CoreRuntime {
         while [mixedPort, controllerPort, readinessListenPort].contains(readinessTargetPort) { readinessTargetPort = try unusedPort() }
         let runtime = MacRuntime(directory: directory, mixedPort: mixedPort, controllerPort: controllerPort,
                                  secret: UUID().uuidString + UUID().uuidString,
-                                 tunDevice: "utun\(Int.random(in: 1_000...60_000))",
+                                 // The core replaces names above Int16.max with one of its own.
+                                 tunDevice: "utun\(Int16.random(in: 1_000...Int16.max))",
                                  readinessListenPort: readinessListenPort, readinessTargetPort: readinessTargetPort)
         try document.writeMaterials(to: directory)
         let groupNames = selectedNodeName.map { [$0] } ?? document.names
