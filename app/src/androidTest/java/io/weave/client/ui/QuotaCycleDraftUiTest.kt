@@ -1,16 +1,18 @@
 package io.weave.client.ui
 
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTextReplacement
-import androidx.test.platform.app.InstrumentationRegistry
 import io.weave.client.domain.Subscription
 import io.weave.client.ui.theme.WeaveTheme
 import kotlinx.coroutines.CompletableDeferred
@@ -55,7 +57,7 @@ class QuotaCycleDraftUiTest {
         val stored = AtomicInteger(12)
         val entered = CompletableDeferred<Unit>()
         val finish = CompletableDeferred<Unit>()
-        // Back closes the sheet; with a keyboard up it would only put the keyboard away.
+        // No keyboard: on a small screen it would cover the save button.
         compose.setContent { StillKeyboard {
             WeaveTheme {
                 QuotaBoard(providers, refresh = { error("Unexpected refresh") },
@@ -75,7 +77,9 @@ class QuotaCycleDraftUiTest {
         fun value() = day.fetchSemanticsNode().config[SemanticsProperties.EditableText].text
         val open = compose.onNodeWithTag("quota-cycle-open-fixture-0")
         fun dismiss() {
-            InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+            // The sheet's own action: a Back key depends on which window has focus.
+            compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss))
+                .performSemanticsAction(SemanticsActions.Dismiss)
             compose.waitUntil(5_000) { compose.onAllNodesWithTag("quota-cycle-day-fixture-0").fetchSemanticsNodes().isEmpty() }
         }
         open.performClick()
