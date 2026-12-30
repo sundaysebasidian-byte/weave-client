@@ -291,7 +291,7 @@ private struct ExitPopover: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Picker("订阅", selection: Binding(get: { display.selectedSubscriptionID }, set: actions.selectSubscription)) {
+            Picker("订阅", selection: Binding(get: { display.selectedSubscriptionID }, set: { actions.selectSubscription($0) })) {
                 if display.subscription == nil { Text("请选择").tag(display.selectedSubscriptionID) }
                 ForEach(display.subscriptions) { Text($0.name).tag(Optional($0.id)) }
             }
