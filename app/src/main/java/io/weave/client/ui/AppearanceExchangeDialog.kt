@@ -7,6 +7,7 @@ import android.os.PersistableBundle
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -95,13 +96,15 @@ internal fun AppearanceExchangeDialog(
                 when (step) {
                     LookStep.HOME -> {
                         Text(stringResource(R.string.look_scope), translate = false)
-                        Button(onClick = {
+                        WeavePrimaryAction(onClick = {
                             trusted = prefs.getString(PIN, null)
                             generation = prefs.getLong(GENERATION, 0)
                             outgoing = inbox.begin()
                             step = LookStep.RECEIVE
-                        }) { Text(stringResource(R.string.look_receive), translate = false) }
-                        OutlinedButton(onClick = { step = LookStep.SEND }) {
+                        }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.look_receive), translate = false) }
+                        OutlinedButton(onClick = { step = LookStep.SEND },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = WeaveUiTokens.actionHeight),
+                            shape = RoundedCornerShape(WeaveUiTokens.actionRadius)) {
                             Text(stringResource(R.string.look_send), translate = false)
                         }
                         trusted?.let { pin ->
@@ -191,9 +194,9 @@ internal fun AppearanceExchangeDialog(
             }
         },
         confirmButton = {
-            Button(onClick = dismiss, enabled = !busy) {
-                Text(if (step == LookStep.DONE) "完成" else "取消")
-            }
+            // Leaving is the quiet choice; only a finished exchange makes it the thing to press.
+            if (step == LookStep.DONE) Button(onClick = dismiss, enabled = !busy) { Text("完成") }
+            else TextButton(onClick = dismiss, enabled = !busy) { Text("取消") }
         },
         dismissButton = if (canGoBack) {
             {

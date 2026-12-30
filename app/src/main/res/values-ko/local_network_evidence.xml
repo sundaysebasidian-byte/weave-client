@@ -3,9 +3,7 @@
     <string name="share_grant_rename">이름 바꾸기</string>
     <string name="share_active_bytes">활성 연결: %1$d · ↑ %2$s · ↓ %3$s</string>
     <string name="share_observation_incomplete">연결 목록이 불완전합니다. 모든 공유를 중단하려면 Weave Share를 끄세요.</string>
-    <string name="tun_ip_saved">저장된 설정: %1$s</string>
     <string name="tun_ip_installed">Android VPN에 적용됨: %1$s</string>
-    <string name="tun_ip_unavailable">Android VPN에 적용됨: 확인 불가</string>
     <string name="tun_ip_differs">저장된 설정은 현재 연결에 적용되지 않았습니다.</string>
     <string name="core_version_title">코어 버전</string>
     <string name="core_version_pin">내장 소스 리비전: Mihomo</string>

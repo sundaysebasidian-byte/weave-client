@@ -2,6 +2,7 @@
 <resources>
     <string name="ctl_title">Доступ и лимиты приложений</string>
     <string name="ctl_add">Добавить приложение</string>
+    <string name="ctl_all_online">Все в сети</string>
     <string name="ctl_empty">Нет приложений с ограничениями</string>
     <string name="ctl_offscreen">Блокировать при выключенном или заблокированном экране</string>
     <string name="ctl_metered">Блокировать в сетях с тарификацией трафика</string>

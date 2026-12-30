@@ -2,6 +2,7 @@
 <resources>
     <string name="ctl_title">应用联网与限额</string>
     <string name="ctl_add">添加应用</string>
+    <string name="ctl_all_online">都能联网</string>
     <string name="ctl_empty">没有受限的应用</string>
     <string name="ctl_offscreen">熄屏或锁屏时禁止联网</string>
     <string name="ctl_metered">使用计费网络时禁止联网</string>

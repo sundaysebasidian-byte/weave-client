@@ -2,6 +2,7 @@
 <resources>
     <string name="ctl_title">Accès et limites des applis</string>
     <string name="ctl_add">Ajouter une appli</string>
+    <string name="ctl_all_online">Tout est connecté</string>
     <string name="ctl_empty">Aucune appli limitée</string>
     <string name="ctl_offscreen">Bloquer quand l’écran est éteint ou verrouillé</string>
     <string name="ctl_metered">Bloquer sur les réseaux facturés à l’usage</string>

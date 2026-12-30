@@ -2,6 +2,7 @@
 <resources>
     <string name="ctl_title">앱 연결 및 한도</string>
     <string name="ctl_add">앱 추가</string>
+    <string name="ctl_all_online">모두 연결 가능</string>
     <string name="ctl_empty">제한된 앱이 없습니다</string>
     <string name="ctl_offscreen">화면이 꺼지거나 잠기면 차단</string>
     <string name="ctl_metered">데이터 요금제 네트워크에서 차단</string>

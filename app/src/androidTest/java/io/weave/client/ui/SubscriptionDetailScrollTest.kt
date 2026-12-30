@@ -89,14 +89,15 @@ class SubscriptionDetailScrollTest {
                 CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.5f),
                     LocalLayoutDirection provides LayoutDirection.Rtl) {
                     Column(Modifier.width(280.dp).verticalScroll(rememberScrollState())) {
-                        NodeAttributes(node, NodeDetails("TCP", null, false))
+                        NodeFacts(node, NodeDetails("TCP", null, false), null)
                         NodeActions(node.id, false, true, true, { taps += "rename" }, { taps += "hide" },
                             { taps += "share" }, { taps += "copy" })
                     }
                 }
             }
         }
-        compose.onNodeWithContentDescription("UDP " + context.getString(R.string.library_disabled)).assertExists()
+        compose.onNodeWithContentDescription("UDP " + context.getString(R.string.library_disabled), substring = true)
+            .assertExists()
         for (tag in listOf("node-rename", "node-hide", "node-share", "copy-node-a")) {
             val button = compose.onNodeWithTag(tag).performScrollTo()
             compose.waitUntil(5_000) { button.isDisplayed() }

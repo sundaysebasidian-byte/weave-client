@@ -3,9 +3,7 @@
     <string name="share_grant_rename">改名</string>
     <string name="share_active_bytes">活跃连接：%1$d · ↑ %2$s · ↓ %3$s</string>
     <string name="share_observation_incomplete">连接列表不完整。若要停止所有共享，请关闭 Weave Share。</string>
-    <string name="tun_ip_saved">已保存的设置：%1$s</string>
     <string name="tun_ip_installed">Android VPN 已应用：%1$s</string>
-    <string name="tun_ip_unavailable">Android VPN 已应用：暂不可查</string>
     <string name="tun_ip_differs">当前连接未应用保存的设置。</string>
     <string name="core_version_title">内核版本</string>
     <string name="core_version_pin">内置 Mihomo 源码版本</string>

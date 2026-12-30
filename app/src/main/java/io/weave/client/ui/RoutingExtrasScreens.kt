@@ -348,7 +348,7 @@ internal fun DuplicateNodesScreen(
                 if (scope != StrategyScope.CROSS_SUBSCRIPTION) Text(stringResource(R.string.dup_scope), translate = false,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             }
-            if (found.isEmpty()) item { WeaveStateBlock(title = stringResource(R.string.dup_none), translate = false) }
+            if (found.isEmpty()) item { WeaveEmptyPage(stringResource(R.string.dup_none)) }
             items(found) { row -> NetworkRow("${row.name} · ${subscriptionDisplayName(row.source)}", "= ${row.keptName} · ${subscriptionDisplayName(row.keptSource)}") }
         }
     }

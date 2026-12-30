@@ -80,9 +80,9 @@ internal fun LocalRouteRulesDialog(
                 WeaveNotice(icon = Icons.Rounded.Warning, message = state.error, tone = WeaveStatusTone.CRITICAL)
             }
             if (state.rules.isEmpty()) item(key = "empty") {
-                WeaveStateBlock(
-                    title = stringResource(R.string.rules_empty_help), icon = WeaveIcons.Policy, translate = false,
-                    actionLabel = "添加规则", onAction = { adding = true },
+                WeaveEmptyPage(
+                    stringResource(R.string.rules_empty_help), Modifier.fillParentMaxSize(),
+                    actionLabel = localizedContentDescription("添加规则"), onAction = { adding = true },
                 )
             }
             itemsIndexed(state.rules, key = { _, rule -> rule.id }, contentType = { _, _ -> "local-route-rule" }) { position, rule ->

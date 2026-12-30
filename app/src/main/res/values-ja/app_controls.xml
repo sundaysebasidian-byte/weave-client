@@ -2,6 +2,7 @@
 <resources>
     <string name="ctl_title">アプリの通信制限</string>
     <string name="ctl_add">アプリを追加</string>
+    <string name="ctl_all_online">すべて接続できます</string>
     <string name="ctl_empty">制限中のアプリはありません</string>
     <string name="ctl_offscreen">画面オフ中とロック中は通信を止める</string>
     <string name="ctl_metered">従量制ネットワークでは通信を止める</string>

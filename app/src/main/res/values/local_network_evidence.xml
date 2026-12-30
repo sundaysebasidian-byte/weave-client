@@ -3,9 +3,7 @@
     <string name="share_grant_rename">Rename</string>
     <string name="share_active_bytes">Active connections: %1$d · ↑ %2$s · ↓ %3$s</string>
     <string name="share_observation_incomplete">The connection list is incomplete. To stop all sharing, turn off Weave Share.</string>
-    <string name="tun_ip_saved">Saved preference: %1$s</string>
     <string name="tun_ip_installed">Installed in Android VPN: %1$s</string>
-    <string name="tun_ip_unavailable">Installed in Android VPN: unavailable</string>
     <string name="tun_ip_differs">The saved preference is not active on this connection.</string>
     <string name="core_version_title">Core version</string>
     <string name="core_version_pin">Bundled source pin: Mihomo</string>

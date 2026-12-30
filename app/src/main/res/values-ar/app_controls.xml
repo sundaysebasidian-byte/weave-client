@@ -2,6 +2,7 @@
 <resources>
     <string name="ctl_title">وصول التطبيقات وحدودها</string>
     <string name="ctl_add">إضافة تطبيق</string>
+    <string name="ctl_all_online">الكل متصل</string>
     <string name="ctl_empty">لا يوجد تطبيق مقيّد</string>
     <string name="ctl_offscreen">الحظر عند إطفاء الشاشة أو قفلها</string>
     <string name="ctl_metered">الحظر على الشبكات المحدودة الاستخدام</string>

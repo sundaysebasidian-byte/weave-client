@@ -143,14 +143,14 @@ internal fun NodeReportScreen(source: NodeReportSource, nodes: List<ProxyNode>, 
                         failed -> WeaveNotice(Icons.Rounded.Warning, stringResource(R.string.probe_history_error), WeaveStatusTone.CRITICAL,
                             translateMessage = false)
                         loading -> LinearProgressIndicator(Modifier.fillMaxWidth())
-                        current == null -> WeaveStateBlock(title = stringResource(R.string.rpt_off), translate = false,
+                        current == null -> WeaveEmptyPage(stringResource(R.string.rpt_off),
                             actionLabel = stringResource(R.string.rpt_keep), onAction = { change(source::keepMonth) })
                         else -> {
                             if (current.keptDays < current.days) WeaveNotice(WeaveIcons.Info,
                                 stringResource(R.string.rpt_short, current.keptDays.toString()), WeaveStatusTone.NEUTRAL,
                                 translateMessage = false, actionLabel = stringResource(R.string.rpt_keep),
                                 onAction = { change(source::keepMonth) }, modifier = Modifier.testTag("report-short"))
-                            if (current.rows.isEmpty()) WeaveStateBlock(title = stringResource(R.string.rpt_empty), translate = false)
+                            if (current.rows.isEmpty()) WeaveEmptyPage(stringResource(R.string.rpt_empty))
                         }
                     }
                 }

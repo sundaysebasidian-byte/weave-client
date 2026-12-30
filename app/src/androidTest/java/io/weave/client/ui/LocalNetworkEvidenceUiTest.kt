@@ -78,7 +78,6 @@ class LocalNetworkEvidenceUiTest {
         val decoded = CoreIpc.decodeState(CoreIpc.encodeState(live, null))
         val status = mutableStateOf(decoded)
         compose.setContent { TunIpModeEvidence(Ipv6Mode.IPV6_ONLY, status.value) }
-        compose.onNodeWithText(context.getString(R.string.tun_ip_saved, "IPv6")).assertIsDisplayed()
         compose.onNodeWithText(context.getString(R.string.tun_ip_installed, "IPv4")).assertIsDisplayed()
         compose.onNodeWithText(context.getString(R.string.tun_ip_differs)).assertIsDisplayed()
         compose.runOnIdle {
@@ -87,8 +86,8 @@ class LocalNetworkEvidenceUiTest {
             assertNull(CoreIpc.decodeState(future).installedTunIpMode)
             status.value = CoreIpc.decodeState(absent)
         }
-        compose.onNodeWithText(context.getString(R.string.tun_ip_unavailable)).assertIsDisplayed()
         compose.onNodeWithText(context.getString(R.string.tun_ip_installed, "IPv4")).assertDoesNotExist()
+        compose.onNodeWithText(context.getString(R.string.tun_ip_differs)).assertDoesNotExist()
     }
 
     @Test fun coreVersionIsExplicitAndRetiredOperationsDoNotPublish() {

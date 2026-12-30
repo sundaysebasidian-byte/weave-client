@@ -2,6 +2,7 @@
 <resources>
     <string name="ctl_title">App access and limits</string>
     <string name="ctl_add">Add app</string>
+    <string name="ctl_all_online">Everything is online</string>
     <string name="ctl_empty">No app is limited</string>
     <string name="ctl_offscreen">Block while the screen is off or locked</string>
     <string name="ctl_metered">Block on metered networks</string>

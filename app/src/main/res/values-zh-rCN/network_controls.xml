@@ -119,7 +119,6 @@
     <string name="dns_changes">解析结果变化 · %1$d 次</string>
     <string name="dn_stop">停止</string>
     <string name="quota_every">刷新已启用订阅 · %1$d</string>
-    <string name="quota_left">剩余 · %1$s</string>
     <string name="compare_ai">对比 %1$s · %2$d 个节点</string>
     <string name="udp_observed">当前双向 UDP 连接 · %1$d 条</string>
     <string name="net_select_info">点选下次连接的首选出口。</string>
