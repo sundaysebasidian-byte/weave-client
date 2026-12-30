@@ -33,7 +33,490 @@ jobs:
       group: weave-owner-detached-commit-control
       cancel-in-progress: false
     steps:
-      - name: Independently verify exact owner-approved metadata and mint detached commit only
+      - name: Stage fixed immutable controller payload part 1
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          root="$RUNNER_TEMP/weave-owner-detached"
+          test ! -e "$root" && test ! -L "$root"
+          mkdir -- "$root"
+          (set -o noclobber; cat > "$root/part1.b64" <<'WEAVE_FIXED_PART_1'
+          IyEvdXNyL2Jpbi9lbnYgcHl0aG9uMwojIEltbXV0YWJsZSBvd25lci1vbmx5IGRldGFjaGVkIEdp
+          dCBtZXRhZGF0YSwgbmV2ZXIgcmVmIG11dGF0aW9uIG9yIGNvZGUgY2hlY2tvdXQuCmltcG9ydCBk
+          YXRldGltZSBhcyBkdCxoYXNobGliLGpzb24sb3MscmUsc3NsLHVybGxpYi5yZXF1ZXN0LHVybGxp
+          Yi5lcnJvcixzeXMsYmFzZTY0LGNvcHkKZnJvbSBwYXRobGliIGltcG9ydCBQYXRoClJFUE89J3N1
+          bmRheXNlYmFzaWRpYW4tYnl0ZS93ZWF2ZS1jbGllbnQnO1JJRD0xMzM1OTQ1NTg1O09XTkVSPTI5
+          Mjk4MTc2MwpDT05UUk9MPSdxYS93ZWF2ZS1vd25lci1jbG91ZC1jb250cm9sJztDT05UUk9MX0JB
+          U0U9J3FhL3dlYXZlLW93bmVyLWNsb3VkLWJhc2UnO0xBQkVMPSdnaXRodWJfYWN0aW9ucyc7TEFC
+          RUxfSUQ9MTE4NTA2MTcxMjIKQ19QQVRIPScuZ2l0aHViL3dvcmtmbG93cy9jbG91ZC1jb250cm9s
+          LWNhbGxlci55bWwnO0NfQkFTRT0nMTk2YmJiMjZlNDkxY2Y2OGE4Mjg2ZTQ4NmNmOWU3ZTg3ZTQx
+          Mzk0Yyc7Q19UUkVFPScxYWEzMDFlZDY3M2VkNTA4Mzc1NDAyZGIwOWQxOWUxZjFjZGEwZmNhJwpD
+          X0JPT1Q9JzQyZDU4ODZiMzVmMzA4MzFjMDg4ZTJiZWNkZjdkNmJlMjkxZWQyOGQnO0NfQk9PVF9U
+          UkVFPScyZTViYTBmYTlhNjFkMWE2YTVhOWY4ZmJiMTMyZmUyZjI5OGQ5NjJhJztDX0JPT1RfQkxP
+          Qj0oJzEwMDY0NCcsJ2JlNWM2NzE4ZGE1ZWUwMmQyOGM4MzAyYWZlOWMxZGJmNWQ0NTdlNzYnLDEw
+          NzIpCldITz17J25hbWUnOidzdW5kYXlzZWJhc2lkaWFuLWJ5dGUnLCdlbWFpbCc6JzI5Mjk4MTc2
+          MytzdW5kYXlzZWJhc2lkaWFuLWJ5dGVAdXNlcnMubm9yZXBseS5naXRodWIuY29tJ30KQVBJPSdo
+          dHRwczovL2FwaS5naXRodWIuY29tL3JlcG9zLycrUkVQTwpXT1JLRVI9JzZmYjE0N2Y2ZTdjOWUw
+          MzcxMDVhZmJkMmM0YTY4ZjVmOTkxNGNkYmQnO0xFR0FMPSczMzRlYjM0MDdmMzU0MzhkMGMzODgx
+          YjAyMzA2MWU4NTg1YTgxMGY3JwpjbGFzcyBIb2xkKFZhbHVlRXJyb3IpOnBhc3MKZGVmIG5lZWQo
+          eCxtPSdvd25lciBjb250cm9sIEhPTEQnKToKIGlmIG5vdCB4OnJhaXNlIEhvbGQobSkKZGVmIGoo
+          cmF3KToKIGRlZiB1bmlxKHYpOgogIGQ9e30KICBmb3Igayx4IGluIHY6bmVlZChrIG5vdCBpbiBk
+          LCdkdXBsaWNhdGUgSlNPTiBmaWVsZCcpO2Rba109eAogIHJldHVybiBkCiByZXR1cm4ganNvbi5s
+          b2FkcyhyYXcsb2JqZWN0X3BhaXJzX2hvb2s9dW5pcSkKZGVmIGgoeCk6cmV0dXJuIHR5cGUoeCkg
+          aXMgc3RyIGFuZCByZS5mdWxsbWF0Y2goJ1thLWYwLTldezQwfScseCkgaXMgbm90IE5vbmUKZGVm
+          IHN0YW1wKHgpOgogbmVlZCh0eXBlKHgpIGlzIHN0ciBhbmQgcmUuZnVsbG1hdGNoKHInMjBbMC05
+          XXsyfS1bMC05XXsyfS1bMC05XXsyfVRbMC05XXsyfTpbMC05XXsyfTpbMC05XXsyfVonLHgpLCdV
+          VEMgdGltZXN0YW1wJykKIHJldHVybiBkdC5kYXRldGltZS5mcm9taXNvZm9ybWF0KHgucmVwbGFj
+          ZSgnWicsJyswMDowMCcpKQpURU1QTEFURVM9eydjYWxsZXInOiAibmFtZTogV2VhdmUgb3duZXIg
+          ZGV0YWNoZWQgR2l0IG1ldGFkYXRhIGNvbnRyb2xcbm9uOlxuICBwdWxsX3JlcXVlc3Q6XG4gICAg
+          dHlwZXM6IFtsYWJlbGVkXVxuICAgIGJyYW5jaGVzOiBbcWEvd2VhdmUtb3duZXItY2xvdWQtYmFz
+          ZV1cbnBlcm1pc3Npb25zOiB7fVxuam9iczpcbiAgbWludDpcbiAgICBpZjogPi1cbiAgICAgIGdp
+          dGh1Yi5yZXBvc2l0b3J5ID09ICdzdW5kYXlzZWJhc2lkaWFuLWJ5dGUvd2VhdmUtY2xpZW50JyAm
+          JlxuICAgICAgZ2l0aHViLnJlcG9zaXRvcnlfaWQgPT0gJzEzMzU5NDU1ODUnICYmXG4gICAgICBn
+          aXRodWIucmVwb3NpdG9yeV9vd25lcl9pZCA9PSAnMjkyOTgxNzYzJyAmJlxuICAgICAgZ2l0aHVi
+          LmV2ZW50LnNlbmRlci5pZCA9PSAyOTI5ODE3NjMgJiZcbiAgICAgIGdpdGh1Yi5ldmVudC5sYWJl
+          bC5pZCA9PSAxMTg1MDYxNzEyMiAmJlxuICAgICAgZ2l0aHViLmV2ZW50LnB1bGxfcmVxdWVzdC5o
+          ZWFkLnJlZiA9PSAncWEvd2VhdmUtb3duZXItY2xvdWQtY29udHJvbCcgJiZcbiAgICAgIGdpdGh1
+          Yi5ldmVudC5wdWxsX3JlcXVlc3QuaGVhZC5yZXBvLmlkID09IDEzMzU5NDU1ODUgJiZcbiAgICAg
+          IGdpdGh1Yi5ldmVudC5wdWxsX3JlcXVlc3QuYmFzZS5yZWYgPT0gJ3FhL3dlYXZlLW93bmVyLWNs
+          b3VkLWJhc2UnICYmXG4gICAgICBnaXRodWIuZXZlbnQucHVsbF9yZXF1ZXN0LmJhc2UucmVwby5p
+          ZCA9PSAxMzM1OTQ1NTg1ICYmXG4gICAgICBnaXRodWIuZXZlbnQucHVsbF9yZXF1ZXN0LmRyYWZ0
+          ID09IHRydWUgJiZcbiAgICAgIGdpdGh1Yi5ydW5fYXR0ZW1wdCA9PSAnMSdcbiAgICBwZXJtaXNz
+          aW9uczpcbiAgICAgIGNvbnRlbnRzOiB3cml0ZVxuICAgICAgcHVsbC1yZXF1ZXN0czogcmVhZFxu
+          ICAgICAgaXNzdWVzOiByZWFkXG4gICAgdXNlczogc3VuZGF5c2ViYXNpZGlhbi1ieXRlL3dlYXZl
+          LWNsaWVudC8uZ2l0aHViL3dvcmtmbG93cy9jbG91ZC1jb250cm9sLXdvcmtlci55bWxAVU5CT1VO
+          RF9FWEFDVF9XT1JLRVJfU0hBXG4gICAgd2l0aDpcbiAgICAgIGV4cGVjdGVkX3dvcmtlcjogVU5C
+          T1VORF9FWEFDVF9XT1JLRVJfU0hBXG4iLCAnbmF0aXZlJzogIm5hbWU6IFdlYXZlIHJldXNhYmxl
+          IEFSTTY0IE9JREMgY2xhaW0tb25seSBxdWFsaWZpY2F0aW9uXG5vbjpcbiAgcHVzaDpcbiAgICBi
+          cmFuY2hlczogW3dlYXZlLWZ0bC1jbG91ZC1xYV1cbnBlcm1pc3Npb25zOiB7fVxuam9iczpcbiAg
+          cHJvYmU6XG4gICAgaWY6ID4tXG4gICAgICBnaXRodWIucmVwb3NpdG9yeSA9PSAnc3VuZGF5c2Vi
+          YXNpZGlhbi1ieXRlL3dlYXZlLWNsaWVudCcgJiZcbiAgICAgIGdpdGh1Yi5yZXBvc2l0b3J5X2lk
+          ID09ICcxMzM1OTQ1NTg1JyAmJlxuICAgICAgZ2l0aHViLnJlcG9zaXRvcnlfb3duZXJfaWQgPT0g
+          JzI5Mjk4MTc2MycgJiZcbiAgICAgIGdpdGh1Yi5yZWYgPT0gJ3JlZnMvaGVhZHMvd2VhdmUtZnRs
+          LWNsb3VkLXFhJyAmJlxuICAgICAgZ2l0aHViLndvcmtmbG93X3JlZiA9PSAnc3VuZGF5c2ViYXNp
+          ZGlhbi1ieXRlL3dlYXZlLWNsaWVudC8uZ2l0aHViL3dvcmtmbG93cy9mdGwtc3BhcmstZGlzcGF0
+          Y2gueW1sQHJlZnMvaGVhZHMvd2VhdmUtZnRsLWNsb3VkLXFhJyAmJlxuICAgICAgZ2l0aHViLmV2
+          ZW50X25hbWUgPT0gJ3B1c2gnICYmXG4gICAgICBnaXRodWIuZXZlbnQuYmVmb3JlID09ICdhOGFk
+          YzIzZDJkYTgwOTE2NzUyMDIzYzk4NTVjMjVlZDZkMzQ5ZDAzJyAmJlxuICAgICAgZ2l0aHViLmV2
+          ZW50LmNyZWF0ZWQgPT0gZmFsc2UgJiZcbiAgICAgIGdpdGh1Yi5ldmVudC5kZWxldGVkID09IGZh
+          bHNlICYmXG4gICAgICBnaXRodWIuZXZlbnQuZm9yY2VkID09IGZhbHNlICYmXG4gICAgICBnaXRo
+          dWIucnVuX2F0dGVtcHQgPT0gJzEnXG4gICAgcGVybWlzc2lvbnM6XG4gICAgICBhY3Rpb25zOiBy
+          ZWFkXG4gICAgICBpZC10b2tlbjogd3JpdGVcbiAgICB1c2VzOiBzdW5kYXlzZWJhc2lkaWFuLWJ5
+          dGUvd2VhdmUtY2xpZW50Ly5naXRodWIvd29ya2Zsb3dzL2Z0bC1hcm02NC13b3JrZXIueW1sQDZm
+          YjE0N2Y2ZTdjOWUwMzcxMDVhZmJkMmM0YTY4ZjVmOTkxNGNkYmRcbiAgICB3aXRoOlxuICAgICAg
+          bW9kZTogJ2Zhc3QnXG4gICAgICBtYW5pZmVzdDogJ3t9J1xuICAgICAgZXhwZWN0ZWRfd29ya2Vy
+          X3NoYTogJzZmYjE0N2Y2ZTdjOWUwMzcxMDVhZmJkMmM0YTY4ZjVmOTkxNGNkYmQnXG4gICAgICBj
+          bGFpbV9vbmx5OiB0cnVlXG4iLCAnbGVnYWwnOiAnbmFtZTogV2VhdmUgZXhhY3QgQVJNNjQgY29y
+          cmVzcG9uZGluZy1zb3VyY2UgbWF0ZXJpYWwgKG5vIHJlbGVhc2UpXG5vbjpcbiAgcHVzaDpcbiAg
+          ICBicmFuY2hlczogW3dlYXZlLWxlZ2FsLW1hdGVyaWFsXVxucGVybWlzc2lvbnM6XG4gIGNvbnRl
+          bnRzOiByZWFkXG5jb25jdXJyZW5jeTpcbiAgZ3JvdXA6IHdlYXZlLXB1YmxpYy1sZWdhbC1tYXRl
+          cmlhbFxuICBjYW5jZWwtaW4tcHJvZ3Jlc3M6IGZhbHNlXG5qb2JzOlxuICBsZWdhbC1tYXRlcmlh
+          bDpcbiAgICBpZjogPi1cbiAgICAgIGdpdGh1Yi5yZXBvc2l0b3J5ID09IFwnc3VuZGF5c2ViYXNp
+          ZGlhbi1ieXRlL3dlYXZlLWNsaWVudFwnICYmXG4gICAgICBnaXRodWIucmVwb3NpdG9yeV9pZCA9
+          PSBcJzEzMzU5NDU1ODVcJyAmJlxuICAgICAgZ2l0aHViLnJlcG9zaXRvcnlfb3duZXJfaWQgPT0g
+          XCcyOTI5ODE3NjNcJyAmJlxuICAgICAgZ2l0aHViLnJlZiA9PSBcJ3JlZnMvaGVhZHMvd2VhdmUt
+          bGVnYWwtbWF0ZXJpYWxcJyAmJlxuICAgICAgZ2l0aHViLmV2ZW50X25hbWUgPT0gXCdwdXNoXCcg
+          JiZcbiAgICAgIGdpdGh1Yi5ldmVudC5iZWZvcmUgPT0gXCdVTkJPVU5EX0VYUEVDVEVEX1BSSU9S
+          X0xFR0FMX0NBTExFUlwnICYmXG4gICAgICBnaXRodWIuZXZlbnQuY3JlYXRlZCA9PSBmYWxzZSAm
+          JiBnaXRodWIuZXZlbnQuZGVsZXRlZCA9PSBmYWxzZSAmJiBnaXRodWIuZXZlbnQuZm9yY2VkID09
+          IGZhbHNlICYmXG4gICAgICBnaXRodWIucnVuX2F0dGVtcHQgPT0gXCcxXCdcbiAgICBydW5zLW9u
+          OiB1YnVudHUtMjQuMDRcbiAgICB0aW1lb3V0LW1pbnV0ZXM6IDE1XG4gICAgZW52OlxuICAgICAg
+          U09VUkNFX01FUkdFOiBVTkJPVU5EX0VYQUNUX01FUkdFRF9DT01NSVRcbiAgICAgIEVYUEVDVEVE
+          X1dPUktFUl9TSEE6IFVOQk9VTkRfSU1NVVRBQkxFX1dPUktFUlxuICAgICAgRVhQRUNURURfTEVH
+          QUxfUExBTl9TSEEyNTY6IFVOQk9VTkRfRVhBQ1RfTEVHQUxfUExBTlxuICAgICAgVkVSU0lPTl9D
+          T0RFOiBcJ1VOQk9VTkRfVkVSU0lPTl9DT0RFXCdcbiAgICBzdGVwczpcbiAgICAgIC0gdXNlczog
+          YWN0aW9ucy9jaGVja291dEAzZDNjNDJlNWFhYzViYTgwNTgyNWRhNzY0MTBjMTgxMjczYmE5MGIx
+          XG4gICAgICAgIHdpdGg6XG4gICAgICAgICAgcmVmOiAke3sgZW52LkVYUEVDVEVEX1dPUktFUl9T
+          SEEgfX1cbiAgICAgICAgICBwYXRoOiBleGFjdC1yZWxlYXNlLXdvcmtlclxuICAgICAgICAgIHBl
+          cnNpc3QtY3JlZGVudGlhbHM6IGZhbHNlXG4gICAgICAtIHVzZXM6IGFjdGlvbnMvY2hlY2tvdXRA
+          M2QzYzQyZTVhYWM1YmE4MDU4MjVkYTc2NDEwYzE4MTI3M2JhOTBiMVxuICAgICAgICB3aXRoOlxu
+          ICAgICAgICAgIHJlZjogJHt7IGVudi5TT1VSQ0VfTUVSR0UgfX1cbiAgICAgICAgICBwYXRoOiBl
+          eGFjdC1tZXJnZWQtc291cmNlXG4gICAgICAgICAgcGVyc2lzdC1jcmVkZW50aWFsczogZmFsc2Vc
+          biAgICAgIC0gdXNlczogYWN0aW9ucy9jaGVja291dEAzZDNjNDJlNWFhYzViYTgwNTgyNWRhNzY0
+          MTBjMTgxMjczYmE5MGIxXG4gICAgICAgIHdpdGg6XG4gICAgICAgICAgcmVmOiAke3sgZ2l0aHVi
+          LnNoYSB9fVxuICAgICAgICAgIHBhdGg6IGV4YWN0LWxlZ2FsLWNhbGxlclxuICAgICAgICAgIHBl
+          cnNpc3QtY3JlZGVudGlhbHM6IGZhbHNlXG4gICAgICAtIG5hbWU6IEV4YWN0IGltbXV0YWJsZSBl
+          eGVjdXRhYmxlIHNvdXJjZSBhbmQgZGF0YS1vbmx5IGxlZ2FsIHBsYW5cbiAgICAgICAgcnVuOiB8
+          XG4gICAgICAgICAgc2V0IC1ldW8gcGlwZWZhaWxcbiAgICAgICAgICB0ZXN0ICIkKGdpdCAtQyBl
+          eGFjdC1yZWxlYXNlLXdvcmtlciByZXYtcGFyc2UgSEVBRCkiID0gIiRFWFBFQ1RFRF9XT1JLRVJf
+          U0hBIlxuICAgICAgICAgIHRlc3QgIiQoZ2l0IC1DIGV4YWN0LW1lcmdlZC1zb3VyY2UgcmV2LXBh
+          cnNlIEhFQUQpIiA9ICIkU09VUkNFX01FUkdFIlxuICAgICAgICAgIHRlc3QgIiQoZ2l0IC1DIGV4
+          YWN0LWxlZ2FsLWNhbGxlciByZXYtcGFyc2UgSEVBRCkiID0gIiRHSVRIVUJfU0hBIlxuICAgICAg
+          ICAgIHVtYXNrIDA3N1xuICAgICAgICAgIGV4cG9ydCBXRUFWRV9MRUdBTF9QTEFOPSIkR0lUSFVC
+          X1dPUktTUEFDRS9leGFjdC1sZWdhbC1jYWxsZXIvYWRtaXNzaW9uL2FwcHJvdmVkLWxlZ2FsLW1h
+          dGVyaWFsLmpzb24iXG4gICAgICAgICAgZXhwb3J0IFdFQVZFX1NPVVJDRV9DSEVDS09VVD0iJEdJ
+          VEhVQl9XT1JLU1BBQ0UvZXhhY3QtbWVyZ2VkLXNvdXJjZSJcbiAgICAgICAgICBweXRob24zLjEy
+          IC1JIC1CIGV4YWN0LXJlbGVhc2Utd29ya2VyL3Rvb2xzL2Nsb3VkLXJlbGVhc2UvbGVnYWwtbWF0
+          ZXJpYWwucHlcbiAgICAgIC0gbmFtZTogUHJlc2VydmUgZXhhY3QgbGVnYWwgbWF0ZXJpYWwgb25s
+          eSAocHVibGljIHNvdXJjZS9ub3RpY2VzLCBubyBBUEspXG4gICAgICAgIHVzZXM6IGFjdGlvbnMv
+          dXBsb2FkLWFydGlmYWN0QGVhMTY1ZjhkNjViNmU3NWI1NDA0NDllOTJiNDg4NmY0MzYwN2ZhMDJc
+          biAgICAgICAgd2l0aDpcbiAgICAgICAgICBuYW1lOiBXZWF2ZS1BUk02NC1sZWdhbC1tYXRlcmlh
+          bC0ke3sgZW52LlZFUlNJT05fQ09ERSB9fVxuICAgICAgICAgIHBhdGg6ICR7eyBydW5uZXIudGVt
+          cCB9fS93ZWF2ZS1sZWdhbC1tYXRlcmlhbC9vdXRwdXQvKlxuICAgICAgICAgIGlmLW5vLWZpbGVz
+          LWZvdW5kOiBlcnJvclxuICAgICAgICAgIGNvbXByZXNzaW9uLWxldmVsOiAwXG4gICAgICAgICAg
+          cmV0ZW50aW9uLWRheXM6IDJcbid9CmRlZiBqYih4KTpyZXR1cm4gKGpzb24uZHVtcHMoeCxzb3J0
+          X2tleXM9VHJ1ZSxzZXBhcmF0b3JzPSgnLCcsJzonKSxlbnN1cmVfYXNjaWk9RmFsc2UpKydcbicp
+          LmVuY29kZSgpCmRlZiBzaGEoeCk6cmV0dXJuIGhhc2hsaWIuc2hhMjU2KHgpLmhleGRpZ2VzdCgp
+          CmRlZiBnaXQoa2luZCxiKTpyZXR1cm4gaGFzaGxpYi5zaGExKGtpbmQuZW5jb2RlKCkrYicgJytz
+          dHIobGVuKGIpKS5lbmNvZGUoKStiJ1wwJytiKS5oZXhkaWdlc3QoKQpkZWYgcm93KGIpOnJldHVy
+          biAoJzEwMDY0NCcsZ2l0KCdibG9iJyxiKSxsZW4oYikpCmRlZiBwYXRoc2FmZShuKTpyZXR1cm4g
+          dHlwZShuKSBpcyBzdHIgYW5kIDA8bGVuKG4pPD0zMDAgYW5kIG5vdCBuLnN0YXJ0c3dpdGgoJy8n
+          KSBhbmQgYWxsKHggbm90IGluICgnJywnLicsJy4uJykgZm9yIHggaW4gbi5zcGxpdCgnLycpKSBh
+          bmQgJ1wwJyBub3QgaW4gbiBhbmQgJ1xcJyBub3QgaW4gbgpkZWYgcm93cyh4LGV4cGVjdCk6CiBu
+          ZWVkKHhbJ3NoYSddPT1leHBlY3QgYW5kIHhbJ3RydW5jYXRlZCddIGlzIEZhbHNlIGFuZCBsZW4o
+          eFsndHJlZSddKTw9NTAwMCwnd2hvbGUgYWN0dWFsIHRyZWUgbm90IHRydW5jYXRlZCcpCiBvdXQ9
+          e307cm9vdD17fQogZm9yIHogaW4geFsndHJlZSddOgogIGlmIHpbJ3R5cGUnXT09J3RyZWUnOmNv
+          bnRpbnVlCiAgcD16WydwYXRoJ107bmVlZCh6Wyd0eXBlJ109PSdibG9iJyBhbmQgcGF0aHNhZmUo
+          cCkgYW5kIHAgbm90IGluIG91dCBhbmQgelsnbW9kZSddIGluICgnMTAwNjQ0JywnMTAwNzU1Jywn
+          MTIwMDAwJykgYW5kIGgoelsnc2hhJ10pIGFuZCB0eXBlKHpbJ3NpemUnXSkgaXMgaW50IGFuZCAw
+          PD16WydzaXplJ108PTQ1MDAwMDAwMCwnZXhhY3QgcmVndWxhciBHaXQgbGVhZiByb3N0ZXInKTtv
+          dXRbcF09KHpbJ21vZGUnXSx6WydzaGEnXSx6WydzaXplJ10pCiAgZD1yb290CiAgZm9yIHEgaW4g
+          cC5zcGxpdCgnLycpWzotMV06ZD1kLnNldGRlZmF1bHQocSx7fSk7bmVlZCh0eXBlKGQpIGlzIGRp
+          Y3QsJ25vIGxlYWYvdHJlZSBjb2xsaXNpb24nKQogIG5lZWQocC5zcGxpdCgnLycpWy0xXSBub3Qg
+          aW4gZCwndW5pcXVlIGxlYWYgdHJlZScpO2RbcC5zcGxpdCgnLycpWy0xXV09KHpbJ21vZGUnXSx6
+          WydzaGEnXSkKIGRlZiBlbmMoZCk6CiAgej1iJycKICBmb3Igbix2IGluIHNvcnRlZChkLml0ZW1z
+          KCksa2V5PWxhbWJkYSBrOihrWzBdKygnLycgaWYgdHlwZShrWzFdKSBpcyBkaWN0IGVsc2UgJycp
+          KS5lbmNvZGUoKSk6CiAgIG1vZGUsb2lkPSgnNDAwMDAnLGVuYyh2KSlpZiB0eXBlKHYpaXMgZGlj
+          dCBlbHNlIHY7eis9bW9kZS5lbmNvZGUoKStiJyAnK24uZW5jb2RlKCkrYidcMCcrYnl0ZXMuZnJv
+          bWhleChvaWQpCiAgcmV0dXJuIGdpdCgndHJlZScseikKIG5lZWQoZW5jKHJvb3QpPT1leHBlY3Qs
+          J2FjdHVhbCByZWN1cnNpdmVseSBoYXNoZWQgR2l0IHJvb3QnKQogcmV0dXJuIG91dApkZWYgZGVs
+          dGEoYSxiKTpyZXR1cm4gW1tuLGEuZ2V0KG4pLGIuZ2V0KG4pXSBmb3IgbiBpbiBzb3J0ZWQoc2V0
+          KGEpfHNldChiKSkgaWYgYS5nZXQobikhPWIuZ2V0KG4pXQpkZWYgZXhhY3RfYmxvYihhcGkscixj
+          YXA9MzAwMDAwKToKIG5lZWQoclswXT09JzEwMDY0NCcgYW5kIDA8clsyXTw9Y2FwLCdib3VuZGVk
+          IGV4YWN0IHJlZ3VsYXIgdGV4dCBibG9iJyk7ej1hcGkoJy9naXQvYmxvYnMvJytyWzFdKTtuZWVk
+          KHpbJ3NoYSddPT1yWzFdIGFuZCB6WydlbmNvZGluZyddPT0nYmFzZTY0JyBhbmQgelsnc2l6ZSdd
+          PT1yWzJdLCdvZmZpY2lhbCBleGFjdCByYXcgYmxvYiBtZXRhZGF0YScpCiBzPWJhc2U2NC5iNjRk
+          ZWNvZGUoJycuam9pbih6Wydjb250ZW50J10uc3BsaXQoKSksdmFsaWRhdGU9VHJ1ZSk7bmVlZChy
+          b3cocyk9PXIsJ2FjdHVhbCBleGFjdCByYXcgR2l0IGJsb2IgYnl0ZXMnKTtyZXR1cm4gcwpkZWYg
+          Y29udHJvbChldmVudCxlbnYsd29ya2VyLGFwaSk6CiBuZWVkKGgod29ya2VyKSBhbmQgZW52Lmdl
+          dCgnR0lUSFVCX1JFUE9TSVRPUlknKT09UkVQTyBhbmQgZW52LmdldCgnR0lUSFVCX1JFUE9TSVRP
+          UllfSUQnKT09c3RyKFJJRCkgYW5kIGVudi5nZXQoJ0dJVEhVQl9FVkVOVF9OQU1FJyk9PSdwdWxs
+          X3JlcXVlc3QnIGFuZCBlbnYuZ2V0KCdHSVRIVUJfUlVOX0FUVEVNUFQnKT09JzEnIGFuZCBlbnYu
+          Z2V0KCdHSVRIVUJfQUNUT1JfSUQnKT09c3RyKE9XTkVSKSBhbmQgZW52LmdldCgnR0lUSFVCX0FD
+          VE9SJyk9PVdIT1snbmFtZSddIGFuZCByZS5mdWxsbWF0Y2goJ1sxLTldWzAtOV17NSx9JyxlbnYu
+          Z2V0KCdHSVRIVUJfUlVOX0lEJywnJykpLCdleGFjdCBvZmZpY2lhbCBzYW1lLXJlcG8gbGFiZWwg
+          ZXZlbnQnKQogcD1ldmVudFsncHVsbF9yZXF1ZXN0J107aT1wWydudW1iZXInXTtuZWVkKHR5cGUo
+          aSlpcyBpbnQgYW5kIGk+MCBhbmQgZW52LmdldCgnR0lUSFVCX1JFRicpPT1mJ3JlZnMvcHVsbC97
+          aX0vbWVyZ2UnLCdleGFjdCBQUiByZWYnKQogbmVlZChldmVudFsnYWN0aW9uJ109PSdsYWJlbGVk
+          JyBhbmQgZXZlbnRbJ2xhYmVsJ11bJ25hbWUnXT09TEFCRUwgYW5kIGV2ZW50WydsYWJlbCddWydp
+          ZCddPT1MQUJFTF9JRCBhbmQgZXZlbnRbJ3NlbmRlciddWydpZCddPT1PV05FUiBhbmQgZXZlbnRb
+          J3NlbmRlciddWydsb2dpbiddPT1XSE9bJ25hbWUnXSBhbmQgZXZlbnRbJ3JlcG9zaXRvcnknXVsn
+          aWQnXT09UklEIGFuZCBldmVudFsncmVwb3NpdG9yeSddWydvd25lciddWydpZCddPT1PV05FUiBh
+          bmQgZXZlbnRbJ3JlcG9zaXRvcnknXVsnZnVsbF9uYW1lJ109PVJFUE8sJ2V4YWN0IG93bmVyIGFj
+          dGlvbiBvbmx5JykKIGRlZiBtYXRjaChwKToKICBuZWVkKHBbJ251bWJlciddPT1pIGFuZCBwWydz
+          dGF0ZSddPT0nb3BlbicgYW5kIHBbJ2RyYWZ0J10gaXMgVHJ1ZSBhbmQgcFsnaGVhZCddWydyZWYn
+          XT09Q09OVFJPTCBhbmQgaChwWydoZWFkJ11bJ3NoYSddKSBhbmQgcFsnaGVhZCddWydyZXBvJ11b
+          J2lkJ109PVJJRCBhbmQgcFsnYmFzZSddWydyZWYnXT09Q09OVFJPTF9CQVNFIGFuZCBwWydiYXNl
+          J11bJ3JlcG8nXVsnaWQnXT09UklEIGFuZCBwWydiYXNlJ11bJ3NoYSddPT1DX0JBU0UsJ293bmVy
+          IHNhbWUtcmVwbyBkZWRpY2F0ZWQgZHJhZnQgb25seScpCiBtYXRjaChwKTtsaXZlPWFwaSgnL3B1
+          bGxzLycrc3RyKGkpKTttYXRjaChsaXZlKTtuZWVkKGxpdmVbJ2hlYWQnXVsnc2hhJ109PXBbJ2hl
+          YWQnXVsnc2hhJ10gYW5kIGFueSh2WyduYW1lJ109PUxBQkVMIGFuZCB2WydpZCddPT1MQUJFTF9J
+          RCBmb3IgdiBpbiBsaXZlWydsYWJlbHMnXSksJ2FjdHVhbCBjdXJyZW50IGV4YWN0IGxhYmVsZWQg
+          Y29udHJvbCBQUicpCiBoMD1wWydoZWFkJ11bJ3NoYSddO3JyPWFwaSgnL2dpdC9yZWYvaGVhZHMv
+          JytDT05UUk9MKTtuZWVkKHJyWydyZWYnXT09J3JlZnMvaGVhZHMvJytDT05UUk9MIGFuZCByclsn
+          b2JqZWN0J11bJ3R5cGUnXT09J2NvbW1pdCcgYW5kIHJyWydvYmplY3QnXVsnc2hhJ109PWgwLCdh
+          Y3R1YWwgZXhhY3QgY29udHJvbCBicmFuY2ggbGVhc2UnKQogYnI9YXBpKCcvZ2l0L3JlZi9oZWFk
+          cy8nK0NPTlRST0xfQkFTRSk7bmVlZChiclsncmVmJ109PSdyZWZzL2hlYWRzLycrQ09OVFJPTF9C
+          QVNFIGFuZCBiclsnb2JqZWN0J11bJ3R5cGUnXT09J2NvbW1pdCcgYW5kIGJyWydvYmplY3QnXVsn
+          c2hhJ109PUNfQkFTRSBhbmQgcFsnYmFzZSddWydzaGEnXT09bGl2ZVsnYmFzZSddWydzaGEnXT09
+          Q19CQVNFIGFuZCBoKGVudi5nZXQoJ0dJVEhVQl9TSEEnKSksJ2V4YWN0IGltbXV0YWJsZSBsaWdo
+          dHdlaWdodCBkZWRpY2F0ZWQgYmFzZSBhbmQgbWVyZ2UgY2hlY2tvdXQnKQogbWVyZ2U9YXBpKCcv
+          Z2l0L2NvbW1pdHMvJytlbnZbJ0dJVEhVQl9TSEEnXSk7bmVlZChtZXJnZVsnc2hhJ109PWVudlsn
+          R0lUSFVCX1NIQSddIGFuZCBbcVsnc2hhJ10gZm9yIHEgaW4gbWVyZ2VbJ3BhcmVudHMnXV09PVtw
+          WydiYXNlJ11bJ3NoYSddLGgwXSwnYWN0dWFsIG9yZGVyZWQgbGFiZWxlZCBtZXJnZSBjaGVja291
+          dCcpCiBjPWFwaSgnL2dpdC9jb21taXRzLycraDApO25lZWQoY1snc2hhJ109PWgwIGFuZCBoMCE9
+          Q19CT09UIGFuZCBbcVsnc2hhJ10gZm9yIHEgaW4gY1sncGFyZW50cyddXT09W0NfQk9PVF0sJ3Np
+          bmdsZSByZXZpZXdlZCBub25mb3JjZSBjb3JyZWN0aW9uIHRvIG9yaWdpbmFsIGRlZGljYXRlZCBj
+          YWxsZXIgb25seScpCiBwcmlvcj1hcGkoJy9naXQvY29tbWl0cy8nK0NfQk9PVCk7bmVlZChwcmlv
+          clsnc2hhJ109PUNfQk9PVCBhbmQgcHJpb3JbJ3RyZWUnXVsnc2hhJ109PUNfQk9PVF9UUkVFIGFu
+          ZCBbcVsnc2hhJ10gZm9yIHEgaW4gcHJpb3JbJ3BhcmVudHMnXV09PVtDX0JBU0VdLCdleGFjdCBv
+          cmlnaW5hbCBib290c3RyYXAgY2FsbGVyIGFuY2VzdHJ5JykKIGE9cm93cyhhcGkoJy9naXQvdHJl
+          ZXMvJytDX1RSRUUrJz9yZWN1cnNpdmU9MScpLENfVFJFRSk7Yj1yb3dzKGFwaSgnL2dpdC90cmVl
+          cy8nK2NbJ3RyZWUnXVsnc2hhJ10rJz9yZWN1cnNpdmU9MScpLGNbJ3RyZWUnXVsnc2hhJ10pO3dh
+          bnQ9VEVNUExBVEVTWydjYWxsZXInXS5yZXBsYWNlKCdVTkJPVU5EX0VYQUNUX1dPUktFUl9TSEEn
+          LHdvcmtlcikuZW5jb2RlKCkKIG9iPXJvd3MoYXBpKCcvZ2l0L3RyZWVzLycrQ19CT09UX1RSRUUr
+          Jz9yZWN1cnNpdmU9MScpLENfQk9PVF9UUkVFKTtuZWVkKGRlbHRhKGEsb2IpPT1bW0NfUEFUSCxO
+          b25lLENfQk9PVF9CTE9CXV0gYW5kIGxlbihvYik9PTMgYW5kIG9iW0NfUEFUSF09PUNfQk9PVF9C
+          TE9CLCdleGFjdCBvcmlnaW5hbCB0aHJlZS1sZWFmIGJvb3RzdHJhcCBjYWxsZXIsIG5vIHVucmVs
+          YXRlZCBjaGFuZ2VzJykKIG5lZWQobGVuKGEpPT0yIGFuZCBzZXQoYSk9PXsnLmdpdGh1Yi93b3Jr
+          Zmxvd3MvZnRsLXNwYXJrLWRpc3BhdGNoLnltbCcsJy5naXRodWIvd29ya2Zsb3dzL2Z0bC1hcm02
+          NC13b3JrZXIueW1sJ30gYW5kIGxlbihiKT09MyBhbmQgQ19QQVRIIG5vdCBpbiBhIGFuZCBiLmdl
+          dChDX1BBVEgpPT1yb3cod2FudCkgYW5kIGV4YWN0X2Jsb2IoYXBpLGJbQ19QQVRIXSk9PXdhbnQg
+          YW5kIGRlbHRhKGEsYik9PVtbQ19QQVRILE5vbmUscm93KHdhbnQpXV0sJ3NhbWUgaW1tdXRhYmxl
+          IGNhbGxlciBvbmx5LCBubyBhcmJpdHJhcnkgUFIgc291cmNlJykKIG1iPXJvd3MoYXBpKCcvZ2l0
+          L3RyZWVzLycrbWVyZ2VbJ3RyZWUnXVsnc2hhJ10rJz9yZWN1cnNpdmU9MScpLG1lcmdlWyd0cmVl
+          J11bJ3NoYSddKTtuZWVkKG1iPT1iLCdleGFjdCB0aHJlZS1sZWFmIGltbXV0YWJsZSBjYWxsZXIg
+          Y2hlY2tvdXQsIG5vIG90aGVyIFBSIHdvcmtmbG93cycpCiByZXR1cm4gaQpkZWYgcGFyc2VfY29t
+          bWVudChyb3dzLG5vdyxwcik6CiBlbGlnaWJsZT1bXQogZm9yIGMgaW4gcm93czoKICBpZiBjLmdl
+          dCgndXNlcicse30pLmdldCgnaWQnKSE9T1dORVIgb3IgYy5nZXQoJ3VzZXInLHt9KS5nZXQoJ2xv
+          Z2luJykhPVdIT1snbmFtZSddIG9yIGMuZ2V0KCdhdXRob3JfYXNzb2NpYXRpb24nKSE9J09XTkVS
+          Jzpjb250aW51ZQogIGlmIHR5cGUoYy5nZXQoJ2JvZHknKSkgaXMgc3RyIGFuZCBjWydib2R5J10u
+          c3RhcnRzd2l0aCgnV0VBVkUtQ0xPVUQtQ09NTUlULVYyXG4nKTplbGlnaWJsZS5hcHBlbmQoYykK
+          IG5lZWQoZWxpZ2libGUsJ25vIG93bmVyIGFwcHJvdmFsIGNvbW1lbnQnKTtjPW1heChlbGlnaWJs
+          ZSxrZXk9bGFtYmRhIHg6eFsnaWQnXSkKIG5lZWQodHlwZShjWydpZCddKWlzIGludCBhbmQgY1sn
+          aWQnXT4wIGFuZCBjWydjcmVhdGVkX2F0J109PWNbJ3VwZGF0ZWRfYXQnXSBhbmQgY1snaXNzdWVf
+          dXJsJ109PUFQSSsnL2lzc3Vlcy8nK3N0cihwciksJ293bmVyIGV4YWN0IHVuY2hhbmdlZCBmcmVz
+          aCBwbGFuJykKIGFnZT0obm93LXN0YW1wKGNbJ2NyZWF0ZWRfYXQnXSkpLnRvdGFsX3NlY29uZHMo
+          KTtuZWVkKDA8PWFnZTw9NjAwLCdvd25lciBwbGFuIGV4cGlyZXMgdGVuIG1pbnV0ZXMnKQogYm9k
+          eT1jWydib2R5J10ucmVtb3ZlcHJlZml4KCdXRUFWRS1DTE9VRC1DT01NSVQtVjJcbicpO25lZWQo
+          MDxsZW4oYm9keS5lbmNvZGUoKSk8NDA5NiwnYm91bmRlZCB0eXBlZCBkYXRhIG9ubHknKTtwPWoo
+          Ym9keSkKIG5lZWQodHlwZShwKWlzIGRpY3QgYW5kIHNldChwKT09c2V0KCdzY2hlbWEgcmVxdWVz
+          dF9pZCByZXBvX2lkIHRhcmdldF9icmFuY2ggcGFyZW50IHRyZWUgZXhwZWN0ZWRfdGFyZ2V0IG1h
+          aW4gdmVyc2lvbiBwdXJwb3NlIG1lc3NhZ2UgZGVsdGFfc2hhMjU2Jy5zcGxpdCgpKSBhbmQgcFsn
+          c2NoZW1hJ109PSd3ZWF2ZS1vd25lci1kZXRhY2hlZC1jb21taXQtdjInIGFuZCBwWydyZXBvX2lk
+          J109PVJJRCBhbmQgYWxsKGgocFtrXSkgZm9yIGsgaW4gKCdwYXJlbnQnLCd0cmVlJywnbWFpbicp
+          KSBhbmQgcFsnZXhwZWN0ZWRfdGFyZ2V0J10gaW4gKE5vbmUscFsncGFyZW50J10pIGFuZCByZS5m
+          dWxsbWF0Y2goJ1thLWYwLTldezY0fScscFsnZGVsdGFfc2hhMjU2J10pLCdzdHJpY3QgZXhhY3Qg
+          b3duZXItYXBwcm92ZWQgdHJlZSBkZWx0YScpCiBuZWVkKHR5cGUocFsncmVxdWVzdF9pZCddKWlz
+          IHN0ciBhbmQgcmUuZnVsbG1hdGNoKCdbYS1mMC05XXszMn0nLHBbJ3JlcXVlc3RfaWQnXSkgYW5k
+          IHR5cGUocFsndmVyc2lvbiddKWlzIGludCBhbmQgMjA3PD1wWyd2ZXJzaW9uJ108PTk5OSBhbmQg
+          dHlwZShwWydtZXNzYWdlJ10paXMgc3RyIGFuZCByZS5mdWxsbWF0Y2gocidbQS1aYS16MC05IC4s
+          OigpL18tXXsxLDE2MH0nLHBbJ21lc3NhZ2UnXSksJ2V4YWN0IHR5
+          WEAVE_FIXED_PART_1
+          )
+      - name: Stage fixed immutable controller payload part 2
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          root="$RUNNER_TEMP/weave-owner-detached"
+          test -d "$root" && test ! -L "$root"
+          (set -o noclobber; cat > "$root/part2.b64" <<'WEAVE_FIXED_PART_2'
+          cGVkIHZlcnNpb24sIHJlcXVlc3QgYW5kIHNhZmUgc3ViamVjdCcpCiBicmFuY2g9cFsndGFyZ2V0
+          X2JyYW5jaCddO3B1cnBvc2U9cFsncHVycG9zZSddO25lZWQodHlwZShicmFuY2gpaXMgc3RyLCdm
+          aXhlZCB0YXJnZXQgYnJhbmNoJykKIGlmIHB1cnBvc2U9PSdhbmRyb2lkLXNvdXJjZSc6CiAgbmVl
+          ZChwWydleHBlY3RlZF90YXJnZXQnXSBpcyBOb25lIGFuZCBwWydwYXJlbnQnXT09cFsnbWFpbidd
+          IGFuZCByZS5mdWxsbWF0Y2gocid1eC9hbmRyb2lkLWRhaWx5LTBcLjhcLicrc3RyKHBbJ3ZlcnNp
+          b24nXS0xNjgpK3InLWInK3N0cihwWyd2ZXJzaW9uJ10pK3InLVswLTldezR9JyxicmFuY2gpLCdu
+          ZXcgdmVyc2lvbiBzb3VyY2UgYnJhbmNoIG9ubHknKQogZWxzZToKICBuZWVkKHsnbWFuYWdlZC1j
+          YWxsZXInOid3ZWF2ZS1mdGwtY2xvdWQtcWEnLCdwdWJsaXNoZXItY2FsbGVyJzond2VhdmUtZnRs
+          LWNsb3VkLXFhJywnbGVnYWwtY2FsbGVyJzond2VhdmUtbGVnYWwtbWF0ZXJpYWwnLCd3ZWJzaXRl
+          JzonZ2gtcGFnZXMnfS5nZXQocHVycG9zZSk9PWJyYW5jaCBhbmQgcFsnZXhwZWN0ZWRfdGFyZ2V0
+          J109PXBbJ3BhcmVudCddLCdvbmx5IGZpeGVkIGV4aXN0aW5nIGNhbGxlci9zaXRlIGJyYW5jaGVz
+          JykKIHJldHVybiBjLHAKZGVmIHJlcGxhY2Vfb25jZShzLG9sZCxuZXcpOgogbmVlZChzLmNvdW50
+          KG9sZCk9PTEsJ29uZSBleGFjdCB0eXBlZCBjYWxsZXIgc2xvdCcpO3JldHVybiBzLnJlcGxhY2Uo
+          b2xkLG5ldykKZGVmIG5hdGl2ZV9jYWxsZXIocmF3LHApOgogYj1yYXcuZGVjb2RlKCd1dGYtOCcp
+          O209cmUuZmluZGFsbChyIig/bSleICAgICAgbWFuaWZlc3Q6ICcoW14nXG5dKyknJCIsYik7bmVl
+          ZChsZW4obSk9PTEsJ3NpbmdsZSBjYW5vbmljYWwgdHlwZWQgbmF0aXZlIG1hbmlmZXN0JykKIHE9
+          aihtWzBdKTtuZWVkKHR5cGUocSlpcyBkaWN0IGFuZCBqc29uLmR1bXBzKHEsc29ydF9rZXlzPVRy
+          dWUsc2VwYXJhdG9ycz0oJywnLCc6JyksZW5zdXJlX2FzY2lpPUZhbHNlKT09bVswXSBhbmQgcVsn
+          bW9kZSddPT0nZnVsbCcgYW5kIHFbJ3ZlcnNpb24nXT09eydjb2RlJzpwWyd2ZXJzaW9uJ10sJ25h
+          bWUnOmYiMC44LntwWyd2ZXJzaW9uJ10tMTY4fSJ9IGFuZCBxWydkZXZpY2VfbW9kZWwnXT09J01l
+          ZGl1bVBob25lLmFybScgYW5kIHFbJ2RldmljZV9mb3JtJ109PSdWSVJUVUFMJywnZXhhY3QgZnVs
+          bCBhZGphY2VudCBBUk02NCB2aXJ0dWFsIGlucHV0JykKIHM9VEVNUExBVEVTWyduYXRpdmUnXQog
+          Zm9yIGEsdiBpbiBbKCdhOGFkYzIzZDJkYTgwOTE2NzUyMDIzYzk4NTVjMjVlZDZkMzQ5ZDAzJyxw
+          WydwYXJlbnQnXSksKCJtb2RlOiAnZmFzdCciLCJtb2RlOiAnZnVsbCciKSwoIm1hbmlmZXN0OiAn
+          e30nIiwibWFuaWZlc3Q6ICciK21bMF0rIiciKSwoJ2NsYWltX29ubHk6IHRydWUnLCdjbGFpbV9v
+          bmx5OiBmYWxzZScpXTpzPXJlcGxhY2Vfb25jZShzLGEsdikKIG5lZWQocy5lbmNvZGUoKT09cmF3
+          LCdubyBhbHRlcm5hdGUgd29ya2Zsb3cgY29kZSBvciBleGVjdXRvcicpCmRlZiBwdWJsaXNoZXJf
+          Y2FsbGVyKHJhdyxwKToKIHM9cmF3LmRlY29kZSgpO209cmUuZmluZGFsbChyJyg/bSleICAgICAg
+          bWFuaWZlc3Q6ICgiLisiKSQnLHMpO25lZWQobGVuKG0pPT0xLCdzaW5nbGUgdHlwZWQgc3RhYmxl
+          IHB1YmxpY2F0aW9uIHBheWxvYWQnKTt2PWooaihtWzBdKSk7bmVlZCh0eXBlKHYpaXMgZGljdCBh
+          bmQgc2V0KHYpPT17J3NjaGVtYScsJ21hbmlmZXN0X3RleHQnLCdtYW5pZmVzdF9zaGEyNTYnLCdv
+          YmplY3RfZ2VuZXJhdGlvbid9IGFuZCB2WydzY2hlbWEnXT09J3dlYXZlLWdjcy1maW5hbC1yZWxl
+          YXNlLXBvbGljeS12MScgYW5kIHNoYSh2WydtYW5pZmVzdF90ZXh0J10uZW5jb2RlKCkpPT12Wydt
+          YW5pZmVzdF9zaGEyNTYnXSBhbmQgdHlwZSh2WydvYmplY3RfZ2VuZXJhdGlvbiddKSBpcyBzdHIg
+          YW5kIHJlLmZ1bGxtYXRjaCgnWzEtOV1bMC05XXs4LDI0fScsdlsnb2JqZWN0X2dlbmVyYXRpb24n
+          XSksJ2V4YWN0IGZpeGVkIHNpZ25lZC1vYmplY3QgZ2VuZXJhdGlvbiBhbmQgYXBwcm92ZWQgcm9v
+          dCBtYW5pZmVzdCcpCiBxPWoodlsnbWFuaWZlc3RfdGV4dCddKTtuZWVkKHFbJ3NjaGVtYSddPT0n
+          d2VhdmUtcm9vdC1jbG91ZC1wdWJsaXNoLWFkbWlzc2lvbi12MScgYW5kIHFbJ3N0YXR1cyddPT0n
+          Uk9PVF9JTkRFUEVOREVOVF9BTExfUkVRVUlSRURfUkVMRUFTRV9HQVRFU19QQVNTJyBhbmQgcVsn
+          dmVyc2lvbl9jb2RlJ109PXBbJ3ZlcnNpb24nXSBhbmQgcVsncmVwb3NpdG9yeV9pZCddPT1SSUQg
+          YW5kIHFbJ2FiaSddPT0nYXJtNjQtdjhhJyBhbmQgcVsncGFja2FnZV9uYW1lJ109PSdpby53ZWF2
+          ZS5jbGllbnQubmV4dCcgYW5kIHFbJ21lcmdlZF9jb21taXQnXT09cFsnbWFpbiddIGFuZCBxWyd0
+          YWcnXT09J3dlYXZlLW5leHQtdjAuOC4nK3N0cihwWyd2ZXJzaW9uJ10tMTY4KSBhbmQgcVsnc2ln
+          bmVyX2NlcnRfc2hhMjU2J109PSdkYjg5NDI4OTNlOTliYzI5MGY3ODUzNjg1NTQyODc2YjYyYjBk
+          OGFjYTk2N2RiNmFhMWM0MDA3MWQyODMzMjBlJyBhbmQgcVsncHVibGlzaGVkX2JlZm9yZSddIGlz
+          IEZhbHNlIGFuZCBqYihxKT09dlsnbWFuaWZlc3RfdGV4dCddLmVuY29kZSgpLCdvbmx5IGFwcHJv
+          dmVkIGFkamFjZW50IGNhbm9uaWNhbCBhY3R1YWwgcm9vdCBwb2xpY3knKQogbGluZXM9WyduYW1l
+          OiBXZWF2ZSBleGFjdCBjbG91ZCBwdWJsaWNhdGlvbiBvbmNlJywnb246JywnICBwdXNoOicsJyAg
+          ICBicmFuY2hlczogW3dlYXZlLWZ0bC1jbG91ZC1xYV0nLCdwZXJtaXNzaW9uczoge30nLCdqb2Jz
+          OicsJyAgcmVsZWFzZTonLCcgICAgaWY6ID4tJywKICIgICAgICBnaXRodWIucmVwb3NpdG9yeSA9
+          PSAnc3VuZGF5c2ViYXNpZGlhbi1ieXRlL3dlYXZlLWNsaWVudCcgJiYiLCIgICAgICBnaXRodWIu
+          cmVwb3NpdG9yeV9pZCA9PSAnMTMzNTk0NTU4NScgJiYiLCIgICAgICBnaXRodWIucmVwb3NpdG9y
+          eV9vd25lcl9pZCA9PSAnMjkyOTgxNzYzJyAmJiIsIiAgICAgIGdpdGh1Yi5hY3Rvcl9pZCA9PSAn
+          MjkyOTgxNzYzJyAmJiIsIiAgICAgIGdpdGh1Yi5yZWYgPT0gJ3JlZnMvaGVhZHMvd2VhdmUtZnRs
+          LWNsb3VkLXFhJyAmJiIsIiAgICAgIGdpdGh1Yi53b3JrZmxvd19yZWYgPT0gJ3N1bmRheXNlYmFz
+          aWRpYW4tYnl0ZS93ZWF2ZS1jbGllbnQvLmdpdGh1Yi93b3JrZmxvd3MvZnRsLXNwYXJrLWRpc3Bh
+          dGNoLnltbEByZWZzL2hlYWRzL3dlYXZlLWZ0bC1jbG91ZC1xYScgJiYiLCIgICAgICBnaXRodWIu
+          ZXZlbnRfbmFtZSA9PSAncHVzaCcgJiYiLGYiICAgICAgZ2l0aHViLmV2ZW50LmJlZm9yZSA9PSAn
+          e3BbJ3BhcmVudCddfScgJiYiLCIgICAgICBnaXRodWIuZXZlbnQuY3JlYXRlZCA9PSBmYWxzZSAm
+          JiBnaXRodWIuZXZlbnQuZGVsZXRlZCA9PSBmYWxzZSAmJiBnaXRodWIuZXZlbnQuZm9yY2VkID09
+          IGZhbHNlICYmIiwiICAgICAgZ2l0aHViLnJ1bl9hdHRlbXB0ID09ICcxJyIsJyAgICBwZXJtaXNz
+          aW9uczonLCcgICAgICBjb250ZW50czogd3JpdGUnLCcgICAgICBhY3Rpb25zOiByZWFkJywnICAg
+          ICAgaWQtdG9rZW46IHdyaXRlJyxmJyAgICB1c2VzOiB7UkVQT30vLmdpdGh1Yi93b3JrZmxvd3Mv
+          ZnRsLWFybTY0LXJlbGVhc2Utd29ya2VyLnltbEB7V09SS0VSfScsJyAgICB3aXRoOicsIiAgICAg
+          IG1vZGU6ICdwdWJsaXNoJyIsIiAgICAgIG1hbmlmZXN0OiAiK21bMF0sZiIgICAgICBleHBlY3Rl
+          ZF93b3JrZXJfc2hhOiAne1dPUktFUn0nIiwiICAgICAgY2xhaW1fb25seTogZmFsc2UiXQogbmVl
+          ZChyYXc9PSgnXG4nLmpvaW4obGluZXMpKydcbicpLmVuY29kZSgpLCdvbmx5IGV4aXN0aW5nIGlt
+          bXV0YWJsZSBzdGFibGUgcHVibGlzaGVyIGNhbGxlcicpCmRlZiBsZWdhbF9jYWxsZXIoYSxiLHAs
+          YXBpKToKIHBsPWV4YWN0X2Jsb2IoYXBpLGJbJ2FkbWlzc2lvbi9hcHByb3ZlZC1sZWdhbC1tYXRl
+          cmlhbC5qc29uJ10sMTUwMDApO3E9aihwbCk7bmVlZChzZXQocSk9PXsnc2NoZW1hJywndmVyc2lv
+          bl9jb2RlJywnY2FuZGlkYXRlX2hlYWQnLCdtZXJnZWRfY29tbWl0JywnY2FuZGlkYXRlX3RyZWUn
+          LCdsZWFmX2NvdW50JywnZGVwZW5kZW5jeV9pbnZlbnRvcnlfYmFzZWxpbmVfc2hhMjU2J30gYW5k
+          IHFbJ3NjaGVtYSddPT0nd2VhdmUtcHVibGljLWxlZ2FsLW1hdGVyaWFsLXBsYW4tdjEnIGFuZCBx
+          Wyd2ZXJzaW9uX2NvZGUnXT09cFsndmVyc2lvbiddIGFuZCBhbGwoaChxW2tdKSBmb3IgayBpbiAo
+          J2NhbmRpZGF0ZV9oZWFkJywnbWVyZ2VkX2NvbW1pdCcsJ2NhbmRpZGF0ZV90cmVlJykpIGFuZCBx
+          WydtZXJnZWRfY29tbWl0J109PXBbJ21haW4nXSBhbmQgcVsnZGVwZW5kZW5jeV9pbnZlbnRvcnlf
+          YmFzZWxpbmVfc2hhMjU2J109PSczZGM5ZWExZjg1NTc4ZmJhMzMyODIxODE1ZTRjOWM0MWUyNTZh
+          YmZjYjhlMmQzN2Y5NGI4ZTU3YTkzMWUyYTVhJywnZXhhY3QgZXhpc3RpbmcgbGVnYWwgc291cmNl
+          LW9ubHkgcGxhbicpCiBzPVRFTVBMQVRFU1snbGVnYWwnXQogZm9yIHgseSBpbiBbKCdVTkJPVU5E
+          X0VYUEVDVEVEX1BSSU9SX0xFR0FMX0NBTExFUicscFsncGFyZW50J10pLCgnVU5CT1VORF9FWEFD
+          VF9NRVJHRURfQ09NTUlUJyxxWydtZXJnZWRfY29tbWl0J10pLCgnVU5CT1VORF9JTU1VVEFCTEVf
+          V09SS0VSJyxMRUdBTCksKCdVTkJPVU5EX0VYQUNUX0xFR0FMX1BMQU4nLHNoYShwbCkpLCgnVU5C
+          T1VORF9WRVJTSU9OX0NPREUnLHN0cihwWyd2ZXJzaW9uJ10pKV06cz1yZXBsYWNlX29uY2Uocyx4
+          LHkpCiBuZWVkKGV4YWN0X2Jsb2IoYXBpLGJbJy5naXRodWIvd29ya2Zsb3dzL3dlYXZlLWxlZ2Fs
+          LW1hdGVyaWFsLnltbCddKT09cy5lbmNvZGUoKSwnZXhhY3QgZXhpc3RpbmcgaW1tdXRhYmxlIGxl
+          Z2FsLW9ubHkgY2FsbGVyJykKZGVmIHB1Ymxpc2hlZF9hbmRyb2lkKGFwaSxjb2RlKToKIG5lZWQo
+          dHlwZShjb2RlKWlzIGludCBhbmQgMjA2PD1jb2RlPD05OTksJ2V4YWN0IHByaW9yIG9yIGN1cnJl
+          bnQgQW5kcm9pZCB2ZXJzaW9uJykKIHZlcj0nMC44Licrc3RyKGNvZGUtMTY4KTt0YWc9J3dlYXZl
+          LW5leHQtdicrdmVyO3E9YXBpKCcvcmVsZWFzZXMvdGFncy8nK3RhZyk7cj1hcGkoJy9naXQvcmVm
+          L3RhZ3MvJyt0YWcpCiBuZWVkKHR5cGUocVsnaWQnXSlpcyBpbnQgYW5kIHFbJ2lkJ10+MCBhbmQg
+          cVsndGFnX25hbWUnXT09dGFnIGFuZCBxWydkcmFmdCddIGlzIHFbJ3ByZXJlbGVhc2UnXSBpcyBG
+          YWxzZSBhbmQgc3RhbXAocVsncHVibGlzaGVkX2F0J10pIGFuZCBoKHFbJ3RhcmdldF9jb21taXRp
+          c2gnXSkgYW5kIHJbJ3JlZiddPT0ncmVmcy90YWdzLycrdGFnIGFuZCByWydvYmplY3QnXVsndHlw
+          ZSddPT0nY29tbWl0JyBhbmQgclsnb2JqZWN0J11bJ3NoYSddPT1xWyd0YXJnZXRfY29tbWl0aXNo
+          J10sJ2FjdHVhbCBleGFjdCBpbW11dGFibGUgc3RhYmxlIEFuZHJvaWQgcmVsZWFzZS90YWcsIG5l
+          dmVyIGdsb2JhbCBsYXRlc3QnKQogcHJlZml4PSdXZWF2ZS1OZXh0LScrdmVyKyctYnVpbGQnK3N0
+          cihjb2RlKTt3YW50PXtwcmVmaXgrJy1hcm02NC12OGEuYXBrJyxwcmVmaXgrJy1BUk02NC1Db3Jy
+          ZXNwb25kaW5nLVNvdXJjZS56aXAnLHByZWZpeCsnLUFSTTY0LU5vdGljZXMuemlwJ307YXNzZXRz
+          PXFbJ2Fzc2V0cyddCiBuZWVkKHR5cGUoYXNzZXRzKWlzIGxpc3QgYW5kIGxlbihhc3NldHMpPT0z
+          IGFuZCB7dlsnbmFtZSddZm9yIHYgaW4gYXNzZXRzfT09d2FudCBhbmQgYWxsKHZbJ3N0YXRlJ109
+          PSd1cGxvYWRlZCcgYW5kIHR5cGUodlsnaWQnXSlpcyBpbnQgYW5kIHZbJ2lkJ10+MCBhbmQgdHlw
+          ZSh2WydzaXplJ10paXMgaW50IGFuZCAwPHZbJ3NpemUnXTw9NDAwMDAwMDAwIGFuZCB0eXBlKHZb
+          J2RpZ2VzdCddKWlzIHN0ciBhbmQgcmUuZnVsbG1hdGNoKCdzaGEyNTY6W2EtZjAtOV17NjR9Jyx2
+          WydkaWdlc3QnXSkgZm9yIHYgaW4gYXNzZXRzKSwnZXhhY3QgcHVibGlzaGVkIEFuZHJvaWQgQUJJ
+          IGFzc2V0cywgbm8gV2luZG93cyBvciBzdGFsZSBwbGF0Zm9ybSBhc3N1bXB0aW9uJykKIHJldHVy
+          biBxCgpkZWYgbWFpbl92ZXJzaW9uKGFwaSxoZWFkLGNvZGUsa25vd25fcm93cz1Ob25lKToKIHI9
+          a25vd25fcm93cwogaWYgciBpcyBOb25lOgogIGM9YXBpKCcvZ2l0L2NvbW1pdHMvJytoZWFkKTtu
+          ZWVkKGNbJ3NoYSddPT1oZWFkLCdhY3R1YWwgY3VycmVudCBtYWluIGNvbW1pdCcpO3I9cm93cyhh
+          cGkoJy9naXQvdHJlZXMvJytjWyd0cmVlJ11bJ3NoYSddKyc/cmVjdXJzaXZlPTEnKSxjWyd0cmVl
+          J11bJ3NoYSddKQogcmF3PWV4YWN0X2Jsb2IoYXBpLHJbJ2FwcC9idWlsZC5ncmFkbGUua3RzJ10p
+          LmRlY29kZSgpO3Zlcj1zdHIoY29kZS0xNjgpCiBuZWVkKHJlLnNlYXJjaChyJyg/bSleXHMqdmVy
+          c2lvbkNvZGVccyo9XHMqJytzdHIoY29kZSkrcidccyokJyxyYXcpIGFuZCByZS5zZWFyY2gocico
+          P20pXlxzKnZlcnNpb25OYW1lXHMqPVxzKiIwXC44XC4nK3ZlcityJyJccyokJyxyYXcpLCdleGFj
+          dCBjdXJyZW50IG1haW4gQW5kcm9pZCBjb2RlL25hbWU7IG5vIHN0YWxlIG9sZGVyIEFuZHJvaWQg
+          Y29udHJvbCcpCiByZXR1cm4gVHJ1ZQoKZGVmIHNhbWVfcGxhbihwLGFwaSk6CiByPWFwaSgnJyk7
+          bmVlZChyWydpZCddPT1SSUQgYW5kIHJbJ293bmVyJ11bJ2lkJ109PU9XTkVSIGFuZCByWydwcml2
+          YXRlJ10gaXMgRmFsc2UsJ3NhbWUgcHVibGljIHJlcG9zaXRvcnknKQogbWFpbj1hcGkoJy9naXQv
+          cmVmL2hlYWRzL21haW4nKTtuZWVkKG1haW5bJ29iamVjdCddWydzaGEnXT09cFsnbWFpbiddLCdm
+          cmVzaCBtYWluIGxlYXNlJykKIGN1cnJlbnQ9YXBpKCcvZ2l0L3JlZi9oZWFkcy8nK3BbJ3Rhcmdl
+          dF9icmFuY2gnXSxtaXNzaW5nPVRydWUpO25lZWQoKHBbJ2V4cGVjdGVkX3RhcmdldCddIGlzIE5v
+          bmUgYW5kIGN1cnJlbnQgaXMgTm9uZSkgb3IgKGN1cnJlbnQgYW5kIGN1cnJlbnRbJ29iamVjdCdd
+          WydzaGEnXT09cFsnZXhwZWN0ZWRfdGFyZ2V0J10pLCdmcmVzaCBleHBlY3RlZCBicmFuY2ggbGVh
+          c2UnKQogYz1hcGkoJy9naXQvY29tbWl0cy8nK3BbJ3BhcmVudCddKTtuZWVkKGNbJ3NoYSddPT1w
+          WydwYXJlbnQnXSBhbmQgY1sndHJlZSddWydzaGEnXSE9cFsndHJlZSddLCdkaXN0aW5jdCBhY3R1
+          YWwgcGFyZW50IHRyZWUnKQogYT1yb3dzKGFwaSgnL2dpdC90cmVlcy8nK2NbJ3RyZWUnXVsnc2hh
+          J10rJz9yZWN1cnNpdmU9MScpLGNbJ3RyZWUnXVsnc2hhJ10pO2I9cm93cyhhcGkoJy9naXQvdHJl
+          ZXMvJytwWyd0cmVlJ10rJz9yZWN1cnNpdmU9MScpLHBbJ3RyZWUnXSk7ZHM9ZGVsdGEoYSxiKQog
+          bmVlZCgwPGxlbihkcyk8PTUwMCBhbmQgc2hhKGpiKGRzKSk9PXBbJ2RlbHRhX3NoYTI1NiddLCdp
+          bmRlcGVuZGVudGx5IHJldmlld2VkIGV4YWN0IG9yZGVyZWQgYWxsLWxlYWYgZGVsdGEnKQogZGlm
+          Zj17eFswXSBmb3IgeCBpbiBkc307bmVlZChhbGwobiBpbiBiIGFuZCBiW25dWzBdIGluICgnMTAw
+          NjQ0JywnMTAwNzU1JykgZm9yIG4gaW4gZGlmZiksJ25vIGRlbGV0aW9uLCBzdWJtb2R1bGUgb3Ig
+          c3ltbGluayBtdXRhdGlvbicpCiB2PXBbJ3B1cnBvc2UnXQogaWYgdj09J3dlYnNpdGUnOgogIG5l
+          ZWQoc2V0KGEpPT1zZXQoYikgYW5kIGRpZmY9PXsnaW5kZXguaHRtbCcsJ3F1YWxpdHktbG9nLmh0
+          bWwnLCdyZWxlYXNlcy5odG1sJ30sJ29ubHkgdGhyZWUgZXhpc3RpbmcgcHVibGljIHNpdGUgcGFn
+          ZXMnKQogIHB1Ymxpc2hlZF9hbmRyb2lkKGFwaSxwWyd2ZXJzaW9uJ10pO21haW5fdmVyc2lvbihh
+          cGkscFsnbWFpbiddLHBbJ3ZlcnNpb24nXSkKIGVsaWYgdiBpbiAoJ21hbmFnZWQtY2FsbGVyJywn
+          cHVibGlzaGVyLWNhbGxlcicpOgogIG5lZWQoc2V0KGEpPT1zZXQoYikgYW5kIGRpZmY9PXsnLmdp
+          dGh1Yi93b3JrZmxvd3MvZnRsLXNwYXJrLWRpc3BhdGNoLnltbCd9LCdvbmx5IGVzdGFibGlzaGVk
+          IGNhbGxlciBsZWFmJykKICByYXc9ZXhhY3RfYmxvYihhcGksYlsnLmdpdGh1Yi93b3JrZmxvd3Mv
+          ZnRsLXNwYXJrLWRpc3BhdGNoLnltbCddKQogIChuYXRpdmVfY2FsbGVyIGlmIHY9PSdtYW5hZ2Vk
+          LWNhbGxlcicgZWxzZSBwdWJsaXNoZXJfY2FsbGVyKShyYXcscCkKIGVsaWYgdj09J2xlZ2FsLWNh
+          bGxlcic6CiAgbmVlZChzZXQoYSk9PXNldChiKSBhbmQgZGlmZj09eycuZ2l0aHViL3dvcmtmbG93
+          cy93ZWF2ZS1sZWdhbC1tYXRlcmlhbC55bWwnLCdhZG1pc3Npb24vYXBwcm92ZWQtbGVnYWwtbWF0
+          ZXJpYWwuanNvbid9LCdleGFjdCB0d28gZXhpc3RpbmcgbGVnYWwtb25seSBsZWF2ZXMnKQogIGxl
+          Z2FsX2NhbGxlcihhLGIscCxhcGkpCiBlbHNlOgogIG5lZWQodj09J2FuZHJvaWQtc291cmNlJyBh
+          bmQgc2V0KGEpPD1zZXQoYikgYW5kICdhcHAvYnVpbGQuZ3JhZGxlLmt0cycgaW4gZGlmZiwnb25s
+          eSBhY3R1YWwgbmV3IGFkamFjZW50IEFuZHJvaWQgc291cmNlJykKICB2ZXI9c3RyKHBbJ3ZlcnNp
+          b24nXS0xNjgpO2FsbG93PWxhbWJkYSB4Onguc3RhcnRzd2l0aCgnYXBwLycpIG9yIHguc3RhcnRz
+          d2l0aCgndG9vbHMvYXJtLW1hbmFnZWQtY29udHJvbGxlci8nKSBvciByZS5mdWxsbWF0Y2gocid0
+          b29scy9bYS16MC05Ll8tXSooPzphbmRyb2lkfGFybXxsb2NhbGV8cm9zdGVyKVthLXowLTkuXy1d
+          KicseCkgaXMgbm90IE5vbmUgb3IgeCBpbiAoJ0NIQU5HRUxPRy5tZCcsJy5naXRodWIvd29ya2Zs
+          b3dzL2FuZHJvaWQueW1sJywnZG9jcy9yZWxlYXNlcy93ZWF2ZS1uZXh0LXYwLjguJyt2ZXIrJy5t
+          ZCcpCiAgbmVlZChhbGwoYWxsb3cobikgZm9yIG4gaW4gZGlmZiksJ29ubHkgYm91bmRlZCBBbmRy
+          b2lkIHNvdXJjZSBwYXRoczsgbm8gaGlkZGVuIGNvbmZpZy9pZGVudGl0eSBjaGFuZ2VzJykKICBy
+          YXc9ZXhhY3RfYmxvYihhcGksYlsnYXBwL2J1aWxkLmdyYWRsZS5rdHMnXSkuZGVjb2RlKCk7bmVl
+          ZChyZS5zZWFyY2gocicoP20pXlxzKnZlcnNpb25Db2RlXHMqPVxzKicrc3RyKHBbJ3ZlcnNpb24n
+          XSkrcidccyokJyxyYXcpIGFuZCByZS5zZWFyY2gocicoP20pXlxzKnZlcnNpb25OYW1lXHMqPVxz
+          KiIwXC44XC4nK3ZlcityJyJccyokJyxyYXcpLCdhY3R1YWwgZXhhY3QgYWRqYWNlbnQgYnVpbGQv
+          dmVyc2lvbicpCiAgcHVibGlzaGVkX2FuZHJvaWQoYXBpLHBbJ3ZlcnNpb24nXS0xKTttYWluX3Zl
+          cnNpb24oYXBpLHBbJ21haW4nXSxwWyd2ZXJzaW9uJ10tMSxhKQogcmV0dXJuIFRydWUKZGVmIGNv
+          bW1pdF9vYmplY3QocCxhcHByb3ZlZF9hdCk6CiBkYXRlPXN0YW1wKGFwcHJvdmVkX2F0KTt3aG89
+          V0hPfHsnZGF0ZSc6YXBwcm92ZWRfYXR9O21lc3NhZ2U9cFsnbWVzc2FnZSddKycgW3JlcXVlc3Qg
+          JytwWydyZXF1ZXN0X2lkJ10rJ10nCiBpZGVudD1mIntXSE9bJ25hbWUnXX0gPHtXSE9bJ2VtYWls
+          J119PiB7aW50KGRhdGUudGltZXN0YW1wKCkpfSArMDAwMCI7cmF3PShmInRyZWUge3BbJ3RyZWUn
+          XX1cbnBhcmVudCB7cFsncGFyZW50J119XG5hdXRob3Ige2lkZW50fVxuY29tbWl0dGVyIHtpZGVu
+          dH1cblxue21lc3NhZ2V9IikuZW5jb2RlKCkKIHJldHVybiBnaXQoJ2NvbW1pdCcscmF3KSx7J21l
+          c3NhZ2UnOm1lc3NhZ2UsJ3RyZWUnOnBbJ3RyZWUnXSwncGFyZW50cyc6W3BbJ3BhcmVudCddXSwn
+          YXV0aG9yJzp3aG8sJ2NvbW1pdHRlcic6d2hvfQpkZWYgbWludChwLGFwaSxhcHByb3ZlZF9hdCk6
+          CiBzYW1lX3BsYW4ocCxhcGkpO2V4cGVjdGVkLGJvZHk9Y29tbWl0X29iamVjdChwLGFwcHJvdmVk
+          X2F0KTtuZWVkKGFwaSgnL2dpdC9jb21taXRzLycrZXhwZWN0ZWQsbWlzc2luZz1UcnVlKSBpcyBO
+          b25lLCdyZXF1ZXN0IGFscmVhZHkgbWludGVkOyBubyByZXBlYXQnKQogeD1hcGkoJy9naXQvY29t
+          bWl0cycsYm9keSk7bmVlZCh4WydzaGEnXT09ZXhwZWN0ZWQsJ2V4YWN0IGRldGVybWluaXN0aWMg
+          R2l0IG9iamVjdCBleHBlY3RlZCcpO2M9YXBpKCcvZ2l0L2NvbW1pdHMvJyt4WydzaGEnXSk7bmVl
+          ZChjWydzaGEnXT09ZXhwZWN0ZWQgYW5kIGNbJ3RyZWUnXVsnc2hhJ109PXBbJ3RyZWUnXSBhbmQg
+          W3ZbJ3NoYSddIGZvciB2IGluIGNbJ3BhcmVudHMnXV09PVtwWydwYXJlbnQnXV0gYW5kIGNbJ21l
+          c3NhZ2UnXT09Ym9keVsnbWVzc2FnZSddIGFuZCBhbGwoY1trXVsnbmFtZSddPT1XSE9bJ25hbWUn
+          XSBhbmQgY1trXVsnZW1haWwnXT09V0hPWydlbWFpbCddIGFuZCBjW2tdWydkYXRlJ109PWFwcHJv
+          dmVkX2F0IGZvciBrIGluICgnYXV0aG9yJywnY29tbWl0dGVyJykpLCdhY3R1YWwgcmF3IG5vcmVw
+          bHkgZGV0YWNoZWQgY29tbWl0LCBubyByZWYgd3JpdGUnKQogcmV0dXJuIHsnc3RhdHVzJzonREVU
+          QUNIRURfQ09NTUlUX0NSRUFURURfTk9fUkVGX1dSSVRFJywnY29tbWl0JzpleHBlY3RlZCwndHJl
+          ZSc6cFsndHJlZSddLCdwYXJlbnQnOnBbJ3BhcmVudCddLCd0YXJnZXRfYnJhbmNoJzpwWyd0YXJn
+          ZXRfYnJhbmNoJ10sJ3JlcXVlc3RfaWQnOnBbJ3JlcXVlc3RfaWQnXSwnZGVsdGFfc2hhMjU2Jzpw
+          WydkZWx0YV9zaGEyNTYnXX0KY2xhc3MgTm9SZWRpcmVjdCh1cmxsaWIucmVxdWVzdC5IVFRQUmVk
+          aXJlY3RIYW5kbGVyKToKIGRlZiByZWRpcmVjdF9yZXF1ZXN0KHNlbGYsKmFyZ3MsKiprd2FyZ3Mp
+          OnJhaXNlIEhvbGQoJ25vIHJlZGlyZWN0IG9yIGNyb3NzLW9yaWdpbiBhdXRoJykKY2xhc3MgQ2xp
+          ZW50OgogZGVmIF9faW5pdF9fKHNlbGYsdG9rZW4pOgogIG5lZWQodHlwZSh0b2tlbilpcyBzdHIg
+          YW5kIDIwPGxlbih0b2tlbik8MTAyNCwnYWN0dWFsIHNjb3BlZCBHaXRIdWIgdG9rZW4nKTtzZWxm
+          LnRva2VuPXRva2VuO3NlbGYub3BlbmVyPXVybGxpYi5yZXF1ZXN0LmJ1aWxkX29wZW5lcihOb1Jl
+          ZGlyZWN0KCksdXJsbGliLnJlcXVlc3QuSFRUUFNIYW5kbGVyKGNvbnRleHQ9c3NsLmNyZWF0ZV9k
+          ZWZhdWx0X2NvbnRleHQoKSkpCiBkZWYgX19jYWxsX18oc2VsZixwYXRoLGJvZHk9Tm9uZSxtaXNz
+          aW5nPUZhbHNlKToKICBhbGxvd2VkPShyJy9naXQvKD86Y29tbWl0c3x0cmVlc3xibG9icykvW2Et
+          ZjAtOV17NDB9KD86XD9yZWN1cnNpdmU9MSk/JyxyJy9naXQvcmVmL2hlYWRzLyg/Om1haW58d2Vh
+          dmUtZnRsLWNsb3VkLXFhfHdlYXZlLWxlZ2FsLW1hdGVyaWFsfGdoLXBhZ2VzfHFhL3dlYXZlLW93
+          bmVyLWNsb3VkLWNvbnRyb2x8cWEvd2VhdmUtb3duZXItY2xvdWQtYmFzZXx1eC9hbmRyb2lkLWRh
+          aWx5LTBcLjhcLlswLTldKy1iWzAtOV0rLVswLTldezR9KScscicvcHVsbHMvWzEtOV1bMC05XSon
+          LHInL2lzc3Vlcy9bMS05XVswLTldKi9jb21tZW50c1w/cGVyX3BhZ2U9MTAwJnBhZ2U9WzEtNV0m
+          c2luY2U9MjBbMC05XXsyfS1bMC05XXsyfS1bMC05XXsyfVRbMC05XXsyfTpbMC05XXsyfTpbMC05
+          XXsyfVonLHInL2lzc3Vlcy9jb21tZW50cy9bMS05XVswLTldKicscicvcmVsZWFzZXMvdGFncy93
+          ZWF2ZS1uZXh0LXYwXC44XC5bMC05XSsnLHInL2dpdC9yZWYvdGFncy93ZWF2ZS1uZXh0LXYwXC44
+          XC5bMC05XSsnKQogIG5lZWQoKGJvZHkgaXMgTm9uZSBhbmQgKHBhdGg9PScnIG9yIGFueShyZS5m
+          dWxsbWF0Y2goZyxwYXRoKSBmb3IgZyBpbiBhbGxvd2VkKSkpIG9yIChib2R5IGlzIG5vdCBOb25l
+          IGFuZCBwYXRoPT0nL2dpdC9jb21taXRzJyksJ2V4YWN0IGJvdW5kZWQgR2l0SHViIEFQSSB3aGl0
+          ZWxpc3Q7IG9ubHkgb25lIGRldGFjaGVkIFBPU1QnKQogIHJlcT11cmxsaWIucmVxdWVzdC5SZXF1
+          ZXN0KEFQSStwYXRoLGhlYWRlcnM9eydBdXRob3JpemF0aW9uJzonQmVhcmVyICcrc2VsZi50b2tl
+          biwnQWNjZXB0JzonYXBwbGljYXRpb24vdm5kLmdpdGh1Yitqc29uJywnQ29udGVudC1UeXBlJzon
+          YXBwbGljYXRpb24vanNvbicsJ1VzZXItQWdlbnQnOidXZWF2ZS1Pd25lci1DbG91ZC1Db250cm9s
+          J30sZGF0YT1Ob25lIGlmIGJvZHkgaXMgTm9uZSBlbHNlIGpiKGJvZHkpLG1ldGhvZD0nR0VUJyBp
+          ZiBib2R5IGlzIE5vbmUgZWxzZSAnUE9TVCcpCiAgdHJ5OgogICB3aXRoIHNlbGYub3BlbmVyLm9w
+          ZW4ocmVxLHRpbWVvdXQ9MzApYXMgcjpuZWVkKHIuc3RhdHVzPT0oMjAxIGlmIGJvZHkgaXMgbm90
+          IE5vbmUgZWxzZSAyMDApLCdvZmZpY2lhbCBleGFjdCBIVFRQJyk7Yj1yLnJlYWQoNF8wMDBfMDAx
+          KTtuZWVkKGxlbihiKTw9NF8wMDBfMDAwLCdib3VuZGVkIHJlc3BvbnNlJyk7cmV0dXJuIGooYikK
+          ICBleGNlcHQgdXJsbGliLmVycm9yLkhUVFBFcnJvciBhcyBlOgogICBpZiBtaXNzaW5nIGFuZCBl
+          LmNvZGU9PTQwNDpyZXR1cm4gTm9uZQogICByYWlzZQpkZWYgbWFpbigpOgogZW52PW9zLmVudmly
+          b247ZXZlbnQ9aihQYXRoKGVudlsnR0lUSFVCX0VWRU5UX1BBVEgnXSkucmVhZF9ieXRlcygpKTt3
+          b3JrZXI9ZW52WydFWFBFQ1RFRF9XT1JLRVInXTthcGk9Q2xpZW50KGVudi5wb3AoJ0dIX0NPTlRS
+          T0xfVE9LRU4nKSk7cHI9Y29udHJvbChldmVudCxlbnYsd29ya2VyLGFwaSkKIGNvbW1lbnRzPVtd
+          O3NpbmNlPShkdC5kYXRldGltZS5ub3coZHQudGltZXpvbmUudXRjKS1kdC50aW1lZGVsdGEobWlu
+          dXRlcz0xMCkpLnN0cmZ0aW1lKCclWS0lbS0lZFQlSDolTTolU1onKQogZm9yIHBhZ2UgaW4gcmFu
+          Z2UoMSw2KToKICB2PWFwaSgnL2lzc3Vlcy8nK3N0cihwcikrJy9jb21tZW50cz9wZXJfcGFnZT0x
+          MDAmcGFnZT0nK3N0cihwYWdlKSsnJnNpbmNlPScrc2luY2UpO25lZWQodHlwZSh2KWlzIGxpc3Qs
+          J2JvdW5kZWQgY3VycmVudCBjb21tZW50cycpO2NvbW1lbnRzKz12CiAgaWYgbGVuKHYpPDEwMDpi
+          cmVhawogZWxzZTpyYWlzZSBIb2xkKCdjb21tZW50IHJvc3RlciBjYXAnKQogbm93PWR0LmRhdGV0
+          aW1lLm5vdyhkdC50aW1lem9uZS51dGMpO2MscD1wYXJzZV9jb21tZW50KGNvbW1lbnRzLG5vdyxw
+          cik7bGl2ZT1hcGkoJy9pc3N1ZXMvY29tbWVudHMvJytzdHIoY1snaWQnXSkpO25lZWQobGl2ZT09
+          YywnZXhhY3Qgc2FtZSB1bmVkaXRlZCBvd25lciBjb21tZW50IGJlZm9yZSBtaW50JykKIHJlc3Vs
+          dD1taW50KHAsYXBpLGNbJ2NyZWF0ZWRfYXQnXSk7cmVzdWx0LnVwZGF0ZShjb250cm9sX3J1bj1p
+          bnQoZW52WydHSVRIVUJfUlVOX0lEJ10pLGNvbnRyb2xfd29ya2VyPXdvcmtlcixjb250cm9sX3By
+          PXByLGFwcHJvdmVkX2NvbW1lbnQ9Y1snaWQnXSk7cHJpbnQoanNvbi5kdW1wcyhyZXN1bHQsc29y
+          dF9rZXlzPVRydWUpLGZsdXNoPVRydWUpCmlmIF9fbmFtZV9fPT0nX19tYWluX18nOgogdHJ5Om1h
+          aW4oKQogZXhjZXB0IEV4Y2VwdGlvbiBhcyBlOnByaW50KCdPV05FUl9DT05UUk9MX0hPTEQnLHR5
+          cGUoZSkuX19uYW1lX18sZmx1c2g9VHJ1ZSk7c3lzLmV4aXQoMSkK
+          WEAVE_FIXED_PART_2
+          )
+      - name: Verify exact controller bytes before executing one detached request
         env:
           EXPECTED_WORKER: ${{ inputs.expected_worker }}
           GH_CONTROL_TOKEN: ${{ github.token }}
@@ -41,181 +524,12 @@ jobs:
         run: |
           set -euo pipefail
           set +x
-          python3.12 -I -B - <<'WEAVE_FIXED_DETACHED_CODE'
-          #!/usr/bin/env python3
-          # Immutable owner-only detached Git metadata, never ref mutation or code checkout.
-          import datetime as dt,hashlib,json,os,re,ssl,urllib.request,urllib.error,sys,base64,copy
-          from pathlib import Path
-          REPO='sundaysebasidian-byte/weave-client';RID=1335945585;OWNER=292981763
-          CONTROL='qa/weave-owner-cloud-control';CONTROL_BASE='qa/weave-owner-cloud-base';LABEL='github_actions';LABEL_ID=11850617122
-          C_PATH='.github/workflows/cloud-control-caller.yml';C_BASE='196bbb26e491cf68a8286e486cf9e7e87e41394c';C_TREE='1aa301ed673ed508375402db09d19e1f1cda0fca'
-          WHO={'name':'sundaysebasidian-byte','email':'292981763+sundaysebasidian-byte@users.noreply.github.com'}
-          API='https://api.github.com/repos/'+REPO
-          WORKER='6fb147f6e7c9e037105afbd2c4a68f5f9914cdbd';LEGAL='334eb3407f35438d0c3881b023061e8585a810f7'
-          class Hold(ValueError):pass
-          def need(x,m='owner control HOLD'):
-           if not x:raise Hold(m)
-          def j(raw):
-           def uniq(v):
-            d={}
-            for k,x in v:need(k not in d,'duplicate JSON field');d[k]=x
-            return d
-           return json.loads(raw,object_pairs_hook=uniq)
-          def h(x):return type(x) is str and re.fullmatch('[a-f0-9]{40}',x) is not None
-          def stamp(x):
-           need(type(x) is str and re.fullmatch(r'20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z',x),'UTC timestamp')
-           return dt.datetime.fromisoformat(x.replace('Z','+00:00'))
-          TEMPLATES={'caller': "name: Weave owner detached Git metadata control\non:\n  pull_request:\n    types: [labeled]\n    branches: [qa/weave-owner-cloud-base]\npermissions: {}\njobs:\n  mint:\n    if: >-\n      github.repository == 'sundaysebasidian-byte/weave-client' &&\n      github.repository_id == '1335945585' &&\n      github.repository_owner_id == '292981763' &&\n      github.event.sender.id == 292981763 &&\n      github.event.label.id == 11850617122 &&\n      github.event.pull_request.head.ref == 'qa/weave-owner-cloud-control' &&\n      github.event.pull_request.head.repo.id == 1335945585 &&\n      github.event.pull_request.base.ref == 'qa/weave-owner-cloud-base' &&\n      github.event.pull_request.base.repo.id == 1335945585 &&\n      github.event.pull_request.draft == true &&\n      github.run_attempt == '1'\n    permissions:\n      contents: write\n      pull-requests: read\n      issues: read\n    uses: sundaysebasidian-byte/weave-client/.github/workflows/cloud-control-worker.yml@UNBOUND_EXACT_WORKER_SHA\n    with:\n      expected_worker: UNBOUND_EXACT_WORKER_SHA\n", 'native': "name: Weave reusable ARM64 OIDC claim-only qualification\non:\n  push:\n    branches: [weave-ftl-cloud-qa]\npermissions: {}\njobs:\n  probe:\n    if: >-\n      github.repository == 'sundaysebasidian-byte/weave-client' &&\n      github.repository_id == '1335945585' &&\n      github.repository_owner_id == '292981763' &&\n      github.ref == 'refs/heads/weave-ftl-cloud-qa' &&\n      github.workflow_ref == 'sundaysebasidian-byte/weave-client/.github/workflows/ftl-spark-dispatch.yml@refs/heads/weave-ftl-cloud-qa' &&\n      github.event_name == 'push' &&\n      github.event.before == 'a8adc23d2da80916752023c9855c25ed6d349d03' &&\n      github.event.created == false &&\n      github.event.deleted == false &&\n      github.event.forced == false &&\n      github.run_attempt == '1'\n    permissions:\n      actions: read\n      id-token: write\n    uses: sundaysebasidian-byte/weave-client/.github/workflows/ftl-arm64-worker.yml@6fb147f6e7c9e037105afbd2c4a68f5f9914cdbd\n    with:\n      mode: 'fast'\n      manifest: '{}'\n      expected_worker_sha: '6fb147f6e7c9e037105afbd2c4a68f5f9914cdbd'\n      claim_only: true\n", 'legal': 'name: Weave exact ARM64 corresponding-source material (no release)\non:\n  push:\n    branches: [weave-legal-material]\npermissions:\n  contents: read\nconcurrency:\n  group: weave-public-legal-material\n  cancel-in-progress: false\njobs:\n  legal-material:\n    if: >-\n      github.repository == \'sundaysebasidian-byte/weave-client\' &&\n      github.repository_id == \'1335945585\' &&\n      github.repository_owner_id == \'292981763\' &&\n      github.ref == \'refs/heads/weave-legal-material\' &&\n      github.event_name == \'push\' &&\n      github.event.before == \'UNBOUND_EXPECTED_PRIOR_LEGAL_CALLER\' &&\n      github.event.created == false && github.event.deleted == false && github.event.forced == false &&\n      github.run_attempt == \'1\'\n    runs-on: ubuntu-24.04\n    timeout-minutes: 15\n    env:\n      SOURCE_MERGE: UNBOUND_EXACT_MERGED_COMMIT\n      EXPECTED_WORKER_SHA: UNBOUND_IMMUTABLE_WORKER\n      EXPECTED_LEGAL_PLAN_SHA256: UNBOUND_EXACT_LEGAL_PLAN\n      VERSION_CODE: \'UNBOUND_VERSION_CODE\'\n    steps:\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1\n        with:\n          ref: ${{ env.EXPECTED_WORKER_SHA }}\n          path: exact-release-worker\n          persist-credentials: false\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1\n        with:\n          ref: ${{ env.SOURCE_MERGE }}\n          path: exact-merged-source\n          persist-credentials: false\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1\n        with:\n          ref: ${{ github.sha }}\n          path: exact-legal-caller\n          persist-credentials: false\n      - name: Exact immutable executable source and data-only legal plan\n        run: |\n          set -euo pipefail\n          test "$(git -C exact-release-worker rev-parse HEAD)" = "$EXPECTED_WORKER_SHA"\n          test "$(git -C exact-merged-source rev-parse HEAD)" = "$SOURCE_MERGE"\n          test "$(git -C exact-legal-caller rev-parse HEAD)" = "$GITHUB_SHA"\n          umask 077\n          export WEAVE_LEGAL_PLAN="$GITHUB_WORKSPACE/exact-legal-caller/admission/approved-legal-material.json"\n          export WEAVE_SOURCE_CHECKOUT="$GITHUB_WORKSPACE/exact-merged-source"\n          python3.12 -I -B exact-release-worker/tools/cloud-release/legal-material.py\n      - name: Preserve exact legal material only (public source/notices, no APK)\n        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02\n        with:\n          name: Weave-ARM64-legal-material-${{ env.VERSION_CODE }}\n          path: ${{ runner.temp }}/weave-legal-material/output/*\n          if-no-files-found: error\n          compression-level: 0\n          retention-days: 2\n'}
-          def jb(x):return (json.dumps(x,sort_keys=True,separators=(',',':'),ensure_ascii=False)+'\n').encode()
-          def sha(x):return hashlib.sha256(x).hexdigest()
-          def git(kind,b):return hashlib.sha1(kind.encode()+b' '+str(len(b)).encode()+b'\0'+b).hexdigest()
-          def row(b):return ('100644',git('blob',b),len(b))
-          def pathsafe(n):return type(n) is str and 0<len(n)<=300 and not n.startswith('/') and all(x not in ('','.','..') for x in n.split('/')) and '\0' not in n and '\\' not in n
-          def rows(x,expect):
-           need(x['sha']==expect and x['truncated'] is False and len(x['tree'])<=5000,'whole actual tree not truncated')
-           out={};root={}
-           for z in x['tree']:
-            if z['type']=='tree':continue
-            p=z['path'];need(z['type']=='blob' and pathsafe(p) and p not in out and z['mode'] in ('100644','100755','120000') and h(z['sha']) and type(z['size']) is int and 0<=z['size']<=450000000,'exact regular Git leaf roster');out[p]=(z['mode'],z['sha'],z['size'])
-            d=root
-            for q in p.split('/')[:-1]:d=d.setdefault(q,{});need(type(d) is dict,'no leaf/tree collision')
-            need(p.split('/')[-1] not in d,'unique leaf tree');d[p.split('/')[-1]]=(z['mode'],z['sha'])
-           def enc(d):
-            z=b''
-            for n,v in sorted(d.items(),key=lambda k:(k[0]+('/' if type(k[1]) is dict else '')).encode()):
-             mode,oid=('40000',enc(v))if type(v)is dict else v;z+=mode.encode()+b' '+n.encode()+b'\0'+bytes.fromhex(oid)
-            return git('tree',z)
-           need(enc(root)==expect,'actual recursively hashed Git root')
-           return out
-          def delta(a,b):return [[n,a.get(n),b.get(n)] for n in sorted(set(a)|set(b)) if a.get(n)!=b.get(n)]
-          def exact_blob(api,r,cap=300000):
-           need(r[0]=='100644' and 0<r[2]<=cap,'bounded exact regular text blob');z=api('/git/blobs/'+r[1]);need(z['sha']==r[1] and z['encoding']=='base64' and z['size']==r[2],'official exact raw blob metadata')
-           s=base64.b64decode(''.join(z['content'].split()),validate=True);need(row(s)==r,'actual exact raw Git blob bytes');return s
-          def control(event,env,worker,api):
-           need(h(worker) and env.get('GITHUB_REPOSITORY')==REPO and env.get('GITHUB_REPOSITORY_ID')==str(RID) and env.get('GITHUB_EVENT_NAME')=='pull_request' and env.get('GITHUB_RUN_ATTEMPT')=='1' and env.get('GITHUB_ACTOR_ID')==str(OWNER) and env.get('GITHUB_ACTOR')==WHO['name'] and re.fullmatch('[1-9][0-9]{5,}',env.get('GITHUB_RUN_ID','')),'exact official same-repo label event')
-           p=event['pull_request'];i=p['number'];need(type(i)is int and i>0 and env.get('GITHUB_REF')==f'refs/pull/{i}/merge','exact PR ref')
-           need(event['action']=='labeled' and event['label']['name']==LABEL and event['label']['id']==LABEL_ID and event['sender']['id']==OWNER and event['sender']['login']==WHO['name'] and event['repository']['id']==RID and event['repository']['owner']['id']==OWNER and event['repository']['full_name']==REPO,'exact owner action only')
-           def match(p):
-            need(p['number']==i and p['state']=='open' and p['draft'] is True and p['head']['ref']==CONTROL and h(p['head']['sha']) and p['head']['repo']['id']==RID and p['base']['ref']==CONTROL_BASE and p['base']['repo']['id']==RID and p['base']['sha']==C_BASE,'owner same-repo dedicated draft only')
-           match(p);live=api('/pulls/'+str(i));match(live);need(live['head']['sha']==p['head']['sha'] and any(v['name']==LABEL and v['id']==LABEL_ID for v in live['labels']),'actual current exact labeled control PR')
-           h0=p['head']['sha'];rr=api('/git/ref/heads/'+CONTROL);need(rr['ref']=='refs/heads/'+CONTROL and rr['object']['type']=='commit' and rr['object']['sha']==h0,'actual exact control branch lease')
-           br=api('/git/ref/heads/'+CONTROL_BASE);need(br['ref']=='refs/heads/'+CONTROL_BASE and br['object']['type']=='commit' and br['object']['sha']==C_BASE and p['base']['sha']==live['base']['sha']==C_BASE and h(env.get('GITHUB_SHA')),'exact immutable lightweight dedicated base and merge checkout')
-           merge=api('/git/commits/'+env['GITHUB_SHA']);need(merge['sha']==env['GITHUB_SHA'] and [q['sha'] for q in merge['parents']]==[p['base']['sha'],h0],'actual ordered labeled merge checkout')
-           c=api('/git/commits/'+h0);need(c['sha']==h0 and [q['sha'] for q in c['parents']]==[C_BASE],'one designated bootstrap control commit, no mutable controller source')
-           a=rows(api('/git/trees/'+C_TREE+'?recursive=1'),C_TREE);b=rows(api('/git/trees/'+c['tree']['sha']+'?recursive=1'),c['tree']['sha']);want=TEMPLATES['caller'].replace('UNBOUND_EXACT_WORKER_SHA',worker).encode()
-           need(len(a)==2 and set(a)=={'.github/workflows/ftl-spark-dispatch.yml','.github/workflows/ftl-arm64-worker.yml'} and len(b)==3 and C_PATH not in a and b.get(C_PATH)==row(want) and exact_blob(api,b[C_PATH])==want and delta(a,b)==[[C_PATH,None,row(want)]],'same immutable caller only, no arbitrary PR source')
-           mb=rows(api('/git/trees/'+merge['tree']['sha']+'?recursive=1'),merge['tree']['sha']);need(mb==b,'exact three-leaf immutable caller checkout, no other PR workflows')
-           return i
-          def parse_comment(rows,now,pr):
-           eligible=[]
-           for c in rows:
-            if c.get('user',{}).get('id')!=OWNER or c.get('user',{}).get('login')!=WHO['name'] or c.get('author_association')!='OWNER':continue
-            if type(c.get('body')) is str and c['body'].startswith('WEAVE-CLOUD-COMMIT-V2\n'):eligible.append(c)
-           need(eligible,'no owner approval comment');c=max(eligible,key=lambda x:x['id'])
-           need(type(c['id'])is int and c['id']>0 and c['created_at']==c['updated_at'] and c['issue_url']==API+'/issues/'+str(pr),'owner exact unchanged fresh plan')
-           age=(now-stamp(c['created_at'])).total_seconds();need(0<=age<=600,'owner plan expires ten minutes')
-           body=c['body'].removeprefix('WEAVE-CLOUD-COMMIT-V2\n');need(0<len(body.encode())<4096,'bounded typed data only');p=j(body)
-           need(type(p)is dict and set(p)==set('schema request_id repo_id target_branch parent tree expected_target main version purpose message delta_sha256'.split()) and p['schema']=='weave-owner-detached-commit-v2' and p['repo_id']==RID and all(h(p[k]) for k in ('parent','tree','main')) and p['expected_target'] in (None,p['parent']) and re.fullmatch('[a-f0-9]{64}',p['delta_sha256']),'strict exact owner-approved tree delta')
-           need(type(p['request_id'])is str and re.fullmatch('[a-f0-9]{32}',p['request_id']) and type(p['version'])is int and 207<=p['version']<=999 and type(p['message'])is str and re.fullmatch(r'[A-Za-z0-9 .,:()/_-]{1,160}',p['message']),'exact typed version, request and safe subject')
-           branch=p['target_branch'];purpose=p['purpose'];need(type(branch)is str,'fixed target branch')
-           if purpose=='android-source':
-            need(p['expected_target'] is None and p['parent']==p['main'] and re.fullmatch(r'ux/android-daily-0\.8\.'+str(p['version']-168)+r'-b'+str(p['version'])+r'-[0-9]{4}',branch),'new version source branch only')
-           else:
-            need({'managed-caller':'weave-ftl-cloud-qa','publisher-caller':'weave-ftl-cloud-qa','legal-caller':'weave-legal-material','website':'gh-pages'}.get(purpose)==branch and p['expected_target']==p['parent'],'only fixed existing caller/site branches')
-           return c,p
-          def replace_once(s,old,new):
-           need(s.count(old)==1,'one exact typed caller slot');return s.replace(old,new)
-          def native_caller(raw,p):
-           b=raw.decode('utf-8');m=re.findall(r"(?m)^      manifest: '([^'\n]+)'$",b);need(len(m)==1,'single canonical typed native manifest')
-           q=j(m[0]);need(type(q)is dict and json.dumps(q,sort_keys=True,separators=(',',':'),ensure_ascii=False)==m[0] and q['mode']=='full' and q['version']=={'code':p['version'],'name':f"0.8.{p['version']-168}"} and q['device_model']=='MediumPhone.arm' and q['device_form']=='VIRTUAL','exact full adjacent ARM64 virtual input')
-           s=TEMPLATES['native']
-           for a,v in [('a8adc23d2da80916752023c9855c25ed6d349d03',p['parent']),("mode: 'fast'","mode: 'full'"),("manifest: '{}'","manifest: '"+m[0]+"'"),('claim_only: true','claim_only: false')]:s=replace_once(s,a,v)
-           need(s.encode()==raw,'no alternate workflow code or executor')
-          def publisher_caller(raw,p):
-           s=raw.decode();m=re.findall(r'(?m)^      manifest: (".+")$',s);need(len(m)==1,'single typed stable publication payload');v=j(j(m[0]));need(type(v)is dict and set(v)=={'schema','manifest_text','manifest_sha256','object_generation'} and v['schema']=='weave-gcs-final-release-policy-v1' and sha(v['manifest_text'].encode())==v['manifest_sha256'] and type(v['object_generation']) is str and re.fullmatch('[1-9][0-9]{8,24}',v['object_generation']),'exact fixed signed-object generation and approved root manifest')
-           q=j(v['manifest_text']);need(q['schema']=='weave-root-cloud-publish-admission-v1' and q['status']=='ROOT_INDEPENDENT_ALL_REQUIRED_RELEASE_GATES_PASS' and q['version_code']==p['version'] and q['repository_id']==RID and q['abi']=='arm64-v8a' and q['package_name']=='io.weave.client.next' and q['merged_commit']==p['main'] and q['tag']=='weave-next-v0.8.'+str(p['version']-168) and q['signer_cert_sha256']=='db8942893e99bc290f7853685542876b62b0d8aca967db6aa1c40071d283320e' and q['published_before'] is False and jb(q)==v['manifest_text'].encode(),'only approved adjacent canonical actual root policy')
-           lines=['name: Weave exact cloud publication once','on:','  push:','    branches: [weave-ftl-cloud-qa]','permissions: {}','jobs:','  release:','    if: >-',
-           "      github.repository == 'sundaysebasidian-byte/weave-client' &&","      github.repository_id == '1335945585' &&","      github.repository_owner_id == '292981763' &&","      github.actor_id == '292981763' &&","      github.ref == 'refs/heads/weave-ftl-cloud-qa' &&","      github.workflow_ref == 'sundaysebasidian-byte/weave-client/.github/workflows/ftl-spark-dispatch.yml@refs/heads/weave-ftl-cloud-qa' &&","      github.event_name == 'push' &&",f"      github.event.before == '{p['parent']}' &&","      github.event.created == false && github.event.deleted == false && github.event.forced == false &&","      github.run_attempt == '1'",'    permissions:','      contents: write','      actions: read','      id-token: write',f'    uses: {REPO}/.github/workflows/ftl-arm64-release-worker.yml@{WORKER}','    with:',"      mode: 'publish'","      manifest: "+m[0],f"      expected_worker_sha: '{WORKER}'","      claim_only: false"]
-           need(raw==('\n'.join(lines)+'\n').encode(),'only existing immutable stable publisher caller')
-          def legal_caller(a,b,p,api):
-           pl=exact_blob(api,b['admission/approved-legal-material.json'],15000);q=j(pl);need(set(q)=={'schema','version_code','candidate_head','merged_commit','candidate_tree','leaf_count','dependency_inventory_baseline_sha256'} and q['schema']=='weave-public-legal-material-plan-v1' and q['version_code']==p['version'] and all(h(q[k]) for k in ('candidate_head','merged_commit','candidate_tree')) and q['merged_commit']==p['main'] and q['dependency_inventory_baseline_sha256']=='3dc9ea1f85578fba332821815e4c9c41e256abfcb8e2d37f94b8e57a931e2a5a','exact existing legal source-only plan')
-           s=TEMPLATES['legal']
-           for x,y in [('UNBOUND_EXPECTED_PRIOR_LEGAL_CALLER',p['parent']),('UNBOUND_EXACT_MERGED_COMMIT',q['merged_commit']),('UNBOUND_IMMUTABLE_WORKER',LEGAL),('UNBOUND_EXACT_LEGAL_PLAN',sha(pl)),('UNBOUND_VERSION_CODE',str(p['version']))]:s=replace_once(s,x,y)
-           need(exact_blob(api,b['.github/workflows/weave-legal-material.yml'])==s.encode(),'exact existing immutable legal-only caller')
-          def published_android(api,code):
-           need(type(code)is int and 206<=code<=999,'exact prior or current Android version')
-           ver='0.8.'+str(code-168);tag='weave-next-v'+ver;q=api('/releases/tags/'+tag);r=api('/git/ref/tags/'+tag)
-           need(type(q['id'])is int and q['id']>0 and q['tag_name']==tag and q['draft'] is q['prerelease'] is False and stamp(q['published_at']) and h(q['target_commitish']) and r['ref']=='refs/tags/'+tag and r['object']['type']=='commit' and r['object']['sha']==q['target_commitish'],'actual exact immutable stable Android release/tag, never global latest')
-           prefix='Weave-Next-'+ver+'-build'+str(code);want={prefix+'-arm64-v8a.apk',prefix+'-ARM64-Corresponding-Source.zip',prefix+'-ARM64-Notices.zip'};assets=q['assets']
-           need(type(assets)is list and len(assets)==3 and {v['name']for v in assets}==want and all(v['state']=='uploaded' and type(v['id'])is int and v['id']>0 and type(v['size'])is int and 0<v['size']<=400000000 and type(v['digest'])is str and re.fullmatch('sha256:[a-f0-9]{64}',v['digest']) for v in assets),'exact published Android ABI assets, no Windows or stale platform assumption')
-           return q
-          
-          def main_version(api,head,code,known_rows=None):
-           r=known_rows
-           if r is None:
-            c=api('/git/commits/'+head);need(c['sha']==head,'actual current main commit');r=rows(api('/git/trees/'+c['tree']['sha']+'?recursive=1'),c['tree']['sha'])
-           raw=exact_blob(api,r['app/build.gradle.kts']).decode();ver=str(code-168)
-           need(re.search(r'(?m)^\s*versionCode\s*=\s*'+str(code)+r'\s*$',raw) and re.search(r'(?m)^\s*versionName\s*=\s*"0\.8\.'+ver+r'"\s*$',raw),'exact current main Android code/name; no stale older Android control')
-           return True
-          
-          def same_plan(p,api):
-           r=api('');need(r['id']==RID and r['owner']['id']==OWNER and r['private'] is False,'same public repository')
-           main=api('/git/ref/heads/main');need(main['object']['sha']==p['main'],'fresh main lease')
-           current=api('/git/ref/heads/'+p['target_branch'],missing=True);need((p['expected_target'] is None and current is None) or (current and current['object']['sha']==p['expected_target']),'fresh expected branch lease')
-           c=api('/git/commits/'+p['parent']);need(c['sha']==p['parent'] and c['tree']['sha']!=p['tree'],'distinct actual parent tree')
-           a=rows(api('/git/trees/'+c['tree']['sha']+'?recursive=1'),c['tree']['sha']);b=rows(api('/git/trees/'+p['tree']+'?recursive=1'),p['tree']);ds=delta(a,b)
-           need(0<len(ds)<=500 and sha(jb(ds))==p['delta_sha256'],'independently reviewed exact ordered all-leaf delta')
-           diff={x[0] for x in ds};need(all(n in b and b[n][0] in ('100644','100755') for n in diff),'no deletion, submodule or symlink mutation')
-           v=p['purpose']
-           if v=='website':
-            need(set(a)==set(b) and diff=={'index.html','quality-log.html','releases.html'},'only three existing public site pages')
-            published_android(api,p['version']);main_version(api,p['main'],p['version'])
-           elif v in ('managed-caller','publisher-caller'):
-            need(set(a)==set(b) and diff=={'.github/workflows/ftl-spark-dispatch.yml'},'only established caller leaf')
-            raw=exact_blob(api,b['.github/workflows/ftl-spark-dispatch.yml'])
-            (native_caller if v=='managed-caller' else publisher_caller)(raw,p)
-           elif v=='legal-caller':
-            need(set(a)==set(b) and diff=={'.github/workflows/weave-legal-material.yml','admission/approved-legal-material.json'},'exact two existing legal-only leaves')
-            legal_caller(a,b,p,api)
-           else:
-            need(v=='android-source' and set(a)<=set(b) and 'app/build.gradle.kts' in diff,'only actual new adjacent Android source')
-            ver=str(p['version']-168);allow=lambda x:x.startswith('app/') or x.startswith('tools/arm-managed-controller/') or re.fullmatch(r'tools/[a-z0-9._-]*(?:android|arm|locale|roster)[a-z0-9._-]*',x) is not None or x in ('CHANGELOG.md','.github/workflows/android.yml','docs/releases/weave-next-v0.8.'+ver+'.md')
-            need(all(allow(n) for n in diff),'only bounded Android source paths; no hidden config/identity changes')
-            raw=exact_blob(api,b['app/build.gradle.kts']).decode();need(re.search(r'(?m)^\s*versionCode\s*=\s*'+str(p['version'])+r'\s*$',raw) and re.search(r'(?m)^\s*versionName\s*=\s*"0\.8\.'+ver+r'"\s*$',raw),'actual exact adjacent build/version')
-            published_android(api,p['version']-1);main_version(api,p['main'],p['version']-1,a)
-           return True
-          def commit_object(p,approved_at):
-           date=stamp(approved_at);who=WHO|{'date':approved_at};message=p['message']+' [request '+p['request_id']+']'
-           ident=f"{WHO['name']} <{WHO['email']}> {int(date.timestamp())} +0000";raw=(f"tree {p['tree']}\nparent {p['parent']}\nauthor {ident}\ncommitter {ident}\n\n{message}").encode()
-           return git('commit',raw),{'message':message,'tree':p['tree'],'parents':[p['parent']],'author':who,'committer':who}
-          def mint(p,api,approved_at):
-           same_plan(p,api);expected,body=commit_object(p,approved_at);need(api('/git/commits/'+expected,missing=True) is None,'request already minted; no repeat')
-           x=api('/git/commits',body);need(x['sha']==expected,'exact deterministic Git object expected');c=api('/git/commits/'+x['sha']);need(c['sha']==expected and c['tree']['sha']==p['tree'] and [v['sha'] for v in c['parents']]==[p['parent']] and c['message']==body['message'] and all(c[k]['name']==WHO['name'] and c[k]['email']==WHO['email'] and c[k]['date']==approved_at for k in ('author','committer')),'actual raw noreply detached commit, no ref write')
-           return {'status':'DETACHED_COMMIT_CREATED_NO_REF_WRITE','commit':expected,'tree':p['tree'],'parent':p['parent'],'target_branch':p['target_branch'],'request_id':p['request_id'],'delta_sha256':p['delta_sha256']}
-          class NoRedirect(urllib.request.HTTPRedirectHandler):
-           def redirect_request(self,*args,**kwargs):raise Hold('no redirect or cross-origin auth')
-          class Client:
-           def __init__(self,token):
-            need(type(token)is str and 20<len(token)<1024,'actual scoped GitHub token');self.token=token;self.opener=urllib.request.build_opener(NoRedirect(),urllib.request.HTTPSHandler(context=ssl.create_default_context()))
-           def __call__(self,path,body=None,missing=False):
-            allowed=(r'/git/(?:commits|trees|blobs)/[a-f0-9]{40}(?:\?recursive=1)?',r'/git/ref/heads/(?:main|weave-ftl-cloud-qa|weave-legal-material|gh-pages|qa/weave-owner-cloud-control|qa/weave-owner-cloud-base|ux/android-daily-0\.8\.[0-9]+-b[0-9]+-[0-9]{4})',r'/pulls/[1-9][0-9]*',r'/issues/[1-9][0-9]*/comments\?per_page=100&page=[1-5]&since=20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z',r'/issues/comments/[1-9][0-9]*',r'/releases/tags/weave-next-v0\.8\.[0-9]+',r'/git/ref/tags/weave-next-v0\.8\.[0-9]+')
-            need((body is None and (path=='' or any(re.fullmatch(g,path) for g in allowed))) or (body is not None and path=='/git/commits'),'exact bounded GitHub API whitelist; only one detached POST')
-            req=urllib.request.Request(API+path,headers={'Authorization':'Bearer '+self.token,'Accept':'application/vnd.github+json','Content-Type':'application/json','User-Agent':'Weave-Owner-Cloud-Control'},data=None if body is None else jb(body),method='GET' if body is None else 'POST')
-            try:
-             with self.opener.open(req,timeout=30)as r:need(r.status==(201 if body is not None else 200),'official exact HTTP');b=r.read(4_000_001);need(len(b)<=4_000_000,'bounded response');return j(b)
-            except urllib.error.HTTPError as e:
-             if missing and e.code==404:return None
-             raise
-          def main():
-           env=os.environ;event=j(Path(env['GITHUB_EVENT_PATH']).read_bytes());worker=env['EXPECTED_WORKER'];api=Client(env.pop('GH_CONTROL_TOKEN'));pr=control(event,env,worker,api)
-           comments=[];since=(dt.datetime.now(dt.timezone.utc)-dt.timedelta(minutes=10)).strftime('%Y-%m-%dT%H:%M:%SZ')
-           for page in range(1,6):
-            v=api('/issues/'+str(pr)+'/comments?per_page=100&page='+str(page)+'&since='+since);need(type(v)is list,'bounded current comments');comments+=v
-            if len(v)<100:break
-           else:raise Hold('comment roster cap')
-           now=dt.datetime.now(dt.timezone.utc);c,p=parse_comment(comments,now,pr);live=api('/issues/comments/'+str(c['id']));need(live==c,'exact same unedited owner comment before mint')
-           result=mint(p,api,c['created_at']);result.update(control_run=int(env['GITHUB_RUN_ID']),control_worker=worker,control_pr=pr,approved_comment=c['id']);print(json.dumps(result,sort_keys=True),flush=True)
-          if __name__=='__main__':
-           try:main()
-           except Exception as e:print('OWNER_CONTROL_HOLD',type(e).__name__,flush=True);sys.exit(1)
-          WEAVE_FIXED_DETACHED_CODE
+          umask 077
+          root="$RUNNER_TEMP/weave-owner-detached"
+          test -d "$root" && test ! -L "$root"
+          test -f "$root/part1.b64" && test ! -L "$root/part1.b64"
+          test -f "$root/part2.b64" && test ! -L "$root/part2.b64"
+          (set -o noclobber; cat "$root/part1.b64" "$root/part2.b64" | base64 --decode > "$root/owner-commit.py")
+          test "$(wc -c < "$root/owner-commit.py")" -eq 26298
+          printf '%s  %s\n' 'b6b46ee48e8af77d2310848e006caed2b7f1020305c46ae44868a0379204e8c2' "$root/owner-commit.py" | sha256sum -c -
+          python3.12 -I -B "$root/owner-commit.py"
