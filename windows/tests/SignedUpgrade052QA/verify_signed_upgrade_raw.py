@@ -1,0 +1,49 @@
+"""Independent actual signed-upgrade receipt gate. No publication or live OTA claim from prepublication native install evidence."""
+from pathlib import Path
+import argparse,hashlib,json,re,struct,sys
+K0='2514ea32cb049f99cfa86c2b2c00e94d36121161f87cd831a517758ab2fa5873';OLD='50cf8a603abd775dbe22ce85639dab98ba34fd919c06f9332d3e8db1e00199d6';OLD_FEED='10084b7438b686efc11684e8719e0f66681ddbef2bf6ac53815b7d577d58114f';PREF='5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9';CLOSE=hashlib.sha256(b'exit').hexdigest()
+def must(x,m):
+ if not x:raise ValueError(m)
+def keys(v,n,m):must(type(v)is dict and set(v)==set(n.split()),m)
+def yes(x,*k):must(all(x[n]is True for n in k),'actual yes '+','.join(k))
+def no(x,*k):must(all(x[n]is False for n in k),'actual no '+','.join(k))
+def integer(v):return type(v)is int
+def hexn(v,n):return type(v)is str and re.fullmatch('[0-9a-f]{'+str(n)+'}',v)is not None
+def h(b):return hashlib.sha256(b).hexdigest()
+def pairs(rows):
+ d={}
+ for k,v in rows:must(k not in d,'duplicate JSON property');d[k]=v
+ return d
+def raw(root,n,limit=8*1024*1024):
+ p=root/n;must(root.is_dir()and not root.is_symlink()and p.is_file()and not p.is_symlink()and p.resolve().parent==root.resolve()and 0<p.stat().st_size<=limit,'bounded regular raw file '+n);b=p.read_bytes();must(len(b)==p.stat().st_size,'stable raw bytes');return b
+def j(root,n):return json.loads(raw(root,n).decode('utf-8-sig'),object_pairs_hook=pairs,parse_constant=lambda _:(_ for _ in ()).throw(ValueError('nonfinite')))
+def tree(d):
+ must(type(d)is dict and 1<=len(d)<=2000 and len({x.lower()for x in d})==len(d),'exact bounded regular payload tree');total=0
+ for name,v in d.items():
+  must(re.fullmatch(r'[a-zA-Z0-9_.-]+(?:/[a-zA-Z0-9_.-]+)*',name)and all(x not in ('.','..')for x in name.split('/')),'actual safe unique payload path');keys(v,'bytes sha256','payload row');must(integer(v['bytes'])and v['bytes']>=0 and hexn(v['sha256'],64),'actual payload member');total+=v['bytes']
+ must(total<=2*1024**3,'bounded payload tree bytes');return d
+
+def png(root,n,expected):
+ b=raw(root,n,16*1024*1024);must(h(b)==expected and b[:8]==b'\x89PNG\r\n\x1a\n'and b[12:16]==b'IHDR'and len(b)>=33,'actual startup PNG bound hash');w,hg=struct.unpack('>II',b[16:24]);must(100<=w<=8192 and 100<=hg<=8192,'actual startup capture dimensions');return [w,hg]
+
+def verify(root,manifest,manifestsha,head,run):
+ rawmanifest=manifest.read_bytes();must(hexn(manifestsha,64)and h(rawmanifest)==manifestsha and hexn(head,40)and type(run)is str and re.fullmatch('[0-9]+',run),'exact immutable root intake and official head/run');i=json.loads(rawmanifest,object_pairs_hook=pairs);must(i['schema']=='weave-signed-upgrade-intake-v1'and i['version']=='0.5.2'and hexn(i['productCommit'],40),'candidate intake identity');c=i['candidate'];f=i['failureFixture'];cert=c['signerCertSha256'];must(hexn(cert,64)and c['signerKeySha256']==K0,'same enrolled signer')
+ a=j(root,'signed-inputs.json');keys(a,'scope head run intakeSHA256 oldSHA256 newSHA256 oldFeedSHA256 newFeedSHA256 oldSigner newSigner oldParserActual newParserActual sourceIdenticalToDeployed probeSHA256 probeSourceExact syntheticFailureSHA256','exact actual input receipt');must(a['head']==head and a['run']==run and a['intakeSHA256']==manifestsha and a['oldSHA256']==OLD and a['newSHA256']==c['sha256']and a['oldFeedSHA256']==OLD_FEED and a['newFeedSHA256']==c['feedSha256']and a['syntheticFailureSHA256']==f['sha256'],'same actual signed byte provenance');must(hexn(a['probeSHA256'],64),'actual source-linked probe binary');yes(a,'oldParserActual','newParserActual','sourceIdenticalToDeployed','probeSourceExact')
+ for s,version in ((a['oldSigner'],'0.5.1'),(a['newSigner'],'0.5.2')):
+  keys(s,'signatureType status keySha256 certSha256 version selfIssued','native signature receipt');must(s['signatureType']=='Authenticode'and s['keySha256']==K0 and s['certSha256']==cert and s['version']==version and type(s['selfIssued'])is bool and integer(s['status'])and (s['status']==0 or s['status']==2148204809 and s['selfIssued']is True),'precise same original K0 native signer status')
+ terminal=j(root,'terminal.json');keys(terminal,'scope head run intakeSHA256 stage allPassed uninstallVerified ownedOrdinaryAccountRetired ownedOrdinaryProfileRetired actualInteractiveRelaunch actualExternalLiveOta errorHResult steps','actual terminal schema');must(terminal['head']==head and terminal['run']==run and terminal['intakeSHA256']==manifestsha and terminal['stage']=='complete'and integer(terminal['errorHResult'])and terminal['errorHResult']==0,'actual terminal same official run');yes(terminal,'allPassed','uninstallVerified','ownedOrdinaryAccountRetired','ownedOrdinaryProfileRetired');no(terminal,'actualInteractiveRelaunch','actualExternalLiveOta')
+ scenarios=[('signed-old-install',True,False,OLD),('synthetic-candidate-activation-failure',False,True,f['sha256']),('signed-candidate-upgrade',True,True,c['sha256']),('uninstall',True,False,None)];must(type(terminal['steps'])is list and len(terminal['steps'])==len(scenarios),'exact actual setup transaction sequence')
+ for step,(name,want,mode,sha)in zip(terminal['steps'],scenarios):
+  keys(step,'name exitCode expectedSuccess updateMode installerSHA256 postInstallerFile elapsedMs logSHA256','actual setup receipt');must(step['name']==name and step['expectedSuccess']is want and step['updateMode']is mode and integer(step['exitCode'])and (step['exitCode']==0)is want and integer(step['elapsedMs'])and 0<=step['elapsedMs']<=250000 and hexn(step['installerSHA256'],64)and (sha is None or step['installerSHA256']==sha)and step['postInstallerFile']in (('same','retired')if name=='uninstall'else('same',))and h(raw(root,name+'.log',16*1024*1024))==step['logSHA256'],'actual sequential exact signed/fault setup receipt')
+ d=j(root,'continuity.json');keys(d,'oldVersion newVersion oldRelease newRelease oldPayloadFiles newPayloadFiles oldRollbackExact oldPayloadPreservedAfterUpgrade oldShortcutsRestored newShortcutsTargetNew oldShortcutHashes rollbackShortcutHashes newShortcutHashes oldData rollbackData newBeforeData newData postUninstallData uninstallServiceAbsent uninstallKnownExecutableAbsent actualInteractiveRelaunch actualExternalLiveOta','actual cross-version continuity schema');must(d['oldVersion']=='0.5.1'and d['newVersion']=='0.5.2'and re.fullmatch('[0-9a-f]{40}-[0-9a-f]{16}',d['oldRelease'])and re.fullmatch(i['productCommit']+'-[0-9a-f]{16}',d['newRelease'])and d['oldRelease']!=d['newRelease'],'exact real versioned service release identity');yes(d,'oldRollbackExact','oldPayloadPreservedAfterUpgrade','oldShortcutsRestored','newShortcutsTargetNew','uninstallServiceAbsent','uninstallKnownExecutableAbsent');no(d,'actualInteractiveRelaunch','actualExternalLiveOta')
+ t=tree(j(root,'old-install-manifest.json'));t2=tree(j(root,'new-install-manifest.json'));must(t==tree(j(root,'rollback-restore-manifest.json'))==tree(j(root,'old-after-upgrade-manifest.json'))and len(t)==d['oldPayloadFiles']and len(t2)==d['newPayloadFiles']and 'Weave.Windows.exe'in t and 'Weave.Windows.exe'in t2 and t['Weave.Windows.exe']['sha256']!=t2['Weave.Windows.exe']['sha256'],'actual exact old payload retained through failed and successful update')
+ for k in ('oldShortcutHashes','rollbackShortcutHashes','newShortcutHashes'):must(type(d[k])is list and len(d[k])==2 and all(hexn(x,64)for x in d[k]),'actual two shortcut digests')
+ must(d['oldShortcutHashes']==d['rollbackShortcutHashes']and d['newShortcutHashes']!=d['oldShortcutHashes'],'actual preceding shortcuts restored and new targets distinct')
+ baseline=d['oldData'];keys(baseline,'sentinelHash preferenceHash closeHash exactProfile','actual original ordinary profile');must(hexn(baseline['sentinelHash'],64)and baseline['preferenceHash']==PREF and baseline['closeHash']==CLOSE and baseline['exactProfile']is True,'actual old ordinary preference write');must(all(d[k]==baseline for k in ('rollbackData','newBeforeData','newData','postUninstallData')),'actual same profile data survives rollback/upgrade/uninstall')
+ optics={};pids=[]
+ for mode,version,start in [('seed-old','0.5.1','On'),('reopened-old','0.5.1','Off'),('opened-new','0.5.2','Off')]:
+  x=j(root,mode+'.json');keys(x,'scope mode version ownedPid ordinarySidMatches ordinaryNonAdmin actualReady normalExit toggleBefore toggleAfter sentinelHash preferenceHash captureSHA256 errorHResult','actual installed ordinary UI state');must(x['mode']==mode and x['version']==version and integer(x['ownedPid'])and x['ownedPid']>0 and x['toggleBefore']==start and x['toggleAfter']=='Off'and x['sentinelHash']==baseline['sentinelHash']and x['preferenceHash']==PREF and integer(x['errorHResult'])and x['errorHResult']==0,'actual installed ordinary user saved setting readback');yes(x,'ordinarySidMatches','ordinaryNonAdmin','actualReady','normalExit');optics[mode]=png(root,mode+'.png',x['captureSHA256']);pids.append(x['ownedPid'])
+ # Optical decode/visual review remains independently required. Header/hash alone is not visual acceptance.
+ return dict(scope='actual signed old install/cross-version rollback/new install/ordinary preference persistence/uninstall ONLY; postpublication live OTA and optical review separate',head=head,run=run,oldSignedInstallerSHA256=OLD,newSignedInstallerSHA256=c['sha256'],oldFiles=len(t),newFiles=len(t2),actualFourTransactions=True,actualThreeOrdinaryGuiReopens=True,actualRollbackPayloadUnchanged=True,actualOrdinaryProfileRetired=True,actualPublicOta=False,opticalHeaderGeometry=optics)
+if __name__=='__main__':
+ p=argparse.ArgumentParser();p.add_argument('--raw',type=Path,required=True);p.add_argument('--intake',type=Path,required=True);p.add_argument('--intake-sha',required=True);p.add_argument('--head',required=True);p.add_argument('--run',required=True);a=p.parse_args();print(json.dumps(verify(a.raw,a.intake,a.intake_sha,a.head,a.run),indent=2))
