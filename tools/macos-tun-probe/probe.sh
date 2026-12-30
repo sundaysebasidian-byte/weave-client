@@ -91,47 +91,31 @@ echo -n 'impostor app:  '; ./impostor xpc "$(req io.weave.probe.service)"
 say "network before TUN"
 route -n get 1.1.1.1 | grep interface; echo "example.com $(code https://example.com) example.org $(code https://example.org)"
 
-say "diagnose forwarding: one change at a time"
-gw="$(route -n get default | awk '/gateway/{print $2}')"; nic="$(route -n get default | awk '/interface/{print $2}')"
-echo "uplink $nic gateway $gw"; netstat -rnf inet | grep '^default'
-variant() {
-  local name="$1" edit="$2" hook="${3:-true}"
-  sed -E "$edit" "$w/config.yaml" > "$w/diag.yaml"
-  sudo install -o root -g wheel -m 600 "$w/diag.yaml" "$dst/config.yaml"; sudo rm -f /var/log/weave-probe.log
-  sudo launchctl kickstart system/io.weave.probe.core; sleep 3; eval "$hook"
-  echo "[$name] by-ip $(code https://1.1.1.1/cdn-cgi/trace 8) by-name $(code https://example.com 8) rejected-rule $(code https://example.org 5) unreachable-lines $(grep -c 'network is unreachable' /var/log/weave-probe.log)"
-  echo "[$name] scoped lookup on $nic: $(route -n get -ifscope "$nic" 1.1.1.1 2>&1 | awk '/interface|gateway/{printf "%s %s; ",$1,$2}')"
-  grep -E 'level=(warning|error)' /var/log/weave-probe.log | sed -E 's/^time="[^"]*" //' | cut -c1-160 | sort | uniq -c | sort -rn | head -3
-  sudo launchctl kill TERM system/io.weave.probe.core; sleep 2
-}
-variant baseline 's/^x$//'
-netstat -rnf inet | grep '^default'
-variant no-strict-route 's/strict-route: true/strict-route: false/'
-variant default-routes '/route-(exclude-)?address:/d'
-variant fixed-interface "s/auto-detect-interface: true/auto-detect-interface: false/; s/^mode: rule/mode: rule\\
-interface-name: $nic/"
-variant scoped-default 's/^x$//' "sudo route -n add -ifscope $nic default $gw"
-sudo route -n delete -ifscope "$nic" default >/dev/null 2>&1
-variant defaults-only '/route-(exclude-)?address:/d; s/strict-route: true/strict-route: false/; /mtu:/d; s/stack: mixed/stack: gvisor/'
-sudo install -o root -g wheel -m 600 "$w/config.yaml" "$dst/config.yaml"
+svc="$(networksetup -listnetworkserviceorder | grep -B1 "Device: $(route -n get default | awk '/interface/{print $2}')" | head -1 | sed 's/^([0-9*]*) //')"
+dns_before="$(networksetup -getdnsservers "$svc")"; echo "network service '$svc', DNS before: $dns_before"
+gw="$(route -n get default | awk '/gateway/{print $2}')"
 
 for round in 1 2 3; do
   say "TUN round $round"
   t0=$(python3 -c 'import time;print(time.time())')
   sudo launchctl kickstart system/io.weave.probe.core
+  sudo networksetup -setdnsservers "$svc" 9.9.9.9
   for _ in $(seq 60); do netstat -rnf inet | grep -q 'utun4242' && break; sleep 0.25; done
   python3 -c "import time;print('utun ready in %.2fs'%(time.time()-$t0))"; sleep 1
   ps -axo user,comm | grep "[i]o.weave.probe/mihomo"
   ifconfig utun4242 | head -4; route -n get 1.1.1.1 | grep interface
   echo "IPv6 halves on utun: $(netstat -rnf inet6 | grep -c utun4242)"
   echo "example.com $(code https://example.com) (expect 200); example.org $(code https://example.org 6) (expect 000, rejected by the rule); direct to IP $(code https://1.1.1.1/cdn-cgi/trace)"
-  dscacheutil -q host -a name example.com | grep ip_address | head -2
+  sudo dscacheutil -flushcache; sudo killall -HUP mDNSResponder; sleep 1
+  echo "system resolver (198.18.x = handled by the core): $(dscacheutil -q host -a name example.com | grep -m1 ip_address)"
+  echo "LAN gateway stays off the tunnel: $(route -n get "$gw" | grep interface)"
   if [[ $round == 3 ]]; then sudo pkill -9 -f io.weave.probe/mihomo; echo 'killed with SIGKILL'; else sudo launchctl kill TERM system/io.weave.probe.core; fi
-  sleep 2; ifconfig utun4242 >/dev/null 2>&1 && echo 'LEFTOVER utun' || echo 'utun gone'
+  sleep 2; if [[ -n "$(echo "$dns_before" | grep "aren't any")" ]]; then sudo networksetup -setdnsservers "$svc" Empty; else sudo networksetup -setdnsservers "$svc" $dns_before; fi
+  ifconfig utun4242 >/dev/null 2>&1 && echo 'LEFTOVER utun' || echo 'utun gone'
   echo "leftover routes: $(netstat -rn | grep -c utun4242)"; sudo dscacheutil -flushcache; sudo killall -HUP mDNSResponder
   route -n get 1.1.1.1 | grep interface; echo "after stop: example.com $(code https://example.com) example.org $(code https://example.org)"
 done
-grep -E 'example\.(com|org)' /var/log/weave-probe.log | cut -c1-230 | head -6; grep -iE 'level=(error|fatal)' /var/log/weave-probe.log | cut -c1-230 | head
+grep -E 'example\.(com|org)' /var/log/weave-probe.log | cut -c1-230 | head -6; echo "unreachable lines: $(grep -c 'network is unreachable' /var/log/weave-probe.log)"; echo "DNS after: $(networksetup -getdnsservers "$svc")"
 
 say uninstall
 for n in service core; do sudo launchctl bootout "system/io.weave.probe.$n"; sudo rm -f "$ld/io.weave.probe.$n.plist"; done
