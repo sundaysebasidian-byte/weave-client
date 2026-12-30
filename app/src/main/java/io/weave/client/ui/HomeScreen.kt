@@ -1117,6 +1117,7 @@ private fun PrimaryAction(
                 interactionSource = interaction,
                 indication = androidx.compose.foundation.LocalIndication.current,
                 enabled = hero.actionEnabled,
+                onClickLabel = actionDescription,
                 role = Role.Button,
                 onClick = {
                     when (hero.action) {
@@ -1139,7 +1140,8 @@ private fun PrimaryAction(
                     }
                 },
             )
-            .semantics { contentDescription = actionDescription },
+            // Keep one accessible action node while the decorative glyph animates.
+            .clearAndSetSemantics { contentDescription = actionDescription },
         contentAlignment = Alignment.Center,
     ) {
         AnimatedContent(

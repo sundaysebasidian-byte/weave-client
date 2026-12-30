@@ -5,6 +5,10 @@ import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.assertIsSelected
 import android.content.res.Configuration
+import android.graphics.Rect
+import android.view.accessibility.AccessibilityNodeInfo
+import androidx.compose.ui.platform.ViewRootForTest
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -28,6 +32,9 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import io.weave.client.WeaveLocales
 import io.weave.client.domain.DashboardState
+import io.weave.client.domain.ConnectionState
+import io.weave.client.domain.NetworkPathStatus
+import io.weave.client.domain.RoutingMode
 import io.weave.client.domain.ProxyNode
 import io.weave.client.domain.RouteKind
 import io.weave.client.domain.RouteTarget
@@ -178,6 +185,83 @@ class ConnectionAuditUiTest {
         compose.waitUntil(5_000) { compose.onAllNodesWithText("Station 120").fetchSemanticsNodes().isEmpty() }
         compose.onNodeWithText("Station 179").assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals("n179", chosen.single().nodeId) }
+    }
+
+
+    @Test fun primaryActionAccessibilityTracksConnectedStateOnOneActionNode() {
+        val state = mutableStateOf(DashboardState(
+            coreAvailable = true, hasUsableSubscription = true, routingMode = RoutingMode.DIRECT,
+        ))
+        var toggles = 0
+        compose.setContent {
+            FixtureShell(WeaveLanguage.ENGLISH) {
+                HomeScreen({}, state.value, onConnect = { toggles++ }, onModeSelected = {},
+                    onDefaultRouteClick = {}, onMoreClick = {}, onIpQuality = {}, contentPadding = PaddingValues(0.dp))
+            }
+        }
+        // Compose semantics tests omit the fake Android accessibility descendants.
+        // Read the real Android accessibility tree, with the previous state queried before each transition.
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val automation = instrumentation.uiAutomation
+        val owner = instrumentation.targetContext.packageName
+        val labels = setOf(en("连接"), en("正在连接"), en("断开"))
+        val click = AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK.id
+
+        fun awaitAction(source: String, enabled: Boolean): AccessibilityNodeInfo {
+            val label = en(source)
+            val semantics = compose.onNodeWithTag("home-primary-action").assertIsDisplayed()
+            val node = semantics.fetchSemanticsNode()
+            val bounds = node.boundsInRoot
+            val view = (node.root as ViewRootForTest).view
+            val center = compose.runOnIdle {
+                val origin = IntArray(2).also(view::getLocationOnScreen)
+                (origin[0] + bounds.center.x.toInt()) to (origin[1] + bounds.center.y.toInt())
+            }
+            var found: AccessibilityNodeInfo? = null
+            compose.waitUntil(10_000) {
+                val root = automation.rootInActiveWindow ?: return@waitUntil false
+                val pending = ArrayDeque<AccessibilityNodeInfo>().apply { add(root) }
+                val actions = mutableListOf<AccessibilityNodeInfo>()
+                var visited = 0
+                while (pending.isNotEmpty() && visited++ < 1000) {
+                    val candidate = pending.removeFirst()
+                    val area = Rect().also(candidate::getBoundsInScreen)
+                    if (candidate.packageName?.toString() == owner && candidate.isVisibleToUser &&
+                        area.contains(center.first, center.second) && candidate.contentDescription?.toString() in labels
+                    ) actions.add(candidate)
+                    for (i in 0 until candidate.childCount) candidate.getChild(i)?.let(pending::addLast)
+                }
+                val action = actions.singleOrNull()
+                val onClick = action?.actionList?.singleOrNull { it.id == click }
+                if (pending.isEmpty() && action != null && action.contentDescription?.toString() == label &&
+                    action.className?.toString() == "android.widget.Button" && action.childCount == 0 &&
+                    action.isEnabled == enabled &&
+                    if (enabled) action.isClickable && onClick?.label?.toString() == label else onClick == null
+                ) {
+                    found = action
+                    true
+                } else false
+            }
+            return checkNotNull(found) { "Expected a single Android action node for $label" }
+        }
+
+        awaitAction("连接", enabled = true)
+        compose.runOnIdle {
+            state.value = state.value.copy(connectionState = ConnectionState.CONNECTING,
+                networkPathStatus = NetworkPathStatus.STARTING)
+        }
+        awaitAction("正在连接", enabled = false)
+        compose.runOnIdle {
+            state.value = state.value.copy(connectionState = ConnectionState.CONNECTED,
+                networkPathStatus = NetworkPathStatus.TUN_READY)
+        }
+        assertTrue(awaitAction("断开", enabled = true).performAction(click))
+        compose.runOnIdle {
+            assertEquals(1, toggles)
+            state.value = state.value.copy(connectionState = ConnectionState.DISCONNECTED,
+                networkPathStatus = NetworkPathStatus.INACTIVE)
+        }
+        awaitAction("连接", enabled = true)
     }
 
     @Test fun holdingANodeStarsItWithoutChoosingIt() {
