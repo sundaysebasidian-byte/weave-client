@@ -15,16 +15,16 @@ jobs:
       github.repository_owner_id == '292981763' &&
       github.ref == 'refs/heads/weave-legal-material' &&
       github.event_name == 'push' &&
-      github.event.before == 'c41414779aa448819ff4d8274ec1c3ec659b3014' &&
+      github.event.before == 'ccdeb678aef51a18dd0e5e7d0484dd5f03b766a2' &&
       github.event.created == false && github.event.deleted == false && github.event.forced == false &&
       github.run_attempt == '1'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
-      SOURCE_MERGE: 168335ed41d4ad89bc3701c7562b6cbe145fce1b
-      EXPECTED_WORKER_SHA: 86c7b5a62250ab17199b63d25db4bf61a0e5ba81
-      EXPECTED_LEGAL_PLAN_SHA256: 509a775167d7cc3dd3d200b371729d76419654e44ede362fe10862209846e5fd
-      VERSION_CODE: '208'
+      SOURCE_MERGE: 7c7ae02e1b91ee452b33c48fffe261bcdbfd811a
+      EXPECTED_WORKER_SHA: ed61d3bc710fe2f1769d6337ea10e9d4f5c19385
+      EXPECTED_LEGAL_PLAN_SHA256: db72dc92d61291e1760548c6e5e3e44d3402265590f76e3e4c8a00ddeab51643
+      VERSION_CODE: '210'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
