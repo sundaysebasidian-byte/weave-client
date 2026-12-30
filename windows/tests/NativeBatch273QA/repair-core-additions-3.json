@@ -1,0 +1,14 @@
+{
+  "Weave.Windows.Core.Tests.ProviderBoundaryTests.RecursiveYamlKeysFailAsBoundedImportErrors(recursiveKey: \"&a {*a: self}\")": [
+    "79037a3e-2bed-d63e-9336-71ded298d9ae",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ProviderBoundaryTests.RecursiveYamlKeysFailAsBoundedImportErrors(recursiveKey: \"&a [*a]\")": [
+    "bfb4a449-301a-e744-f5d0-9e203dbfd3e7",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ProviderBoundaryTests.RecursiveYamlKeysFailAsBoundedImportErrors(recursiveKey: \"&a {self: *a}\")": [
+    "fc9a0beb-231a-a777-399e-a2c03f9d4f6e",
+    "Passed"
+  ]
+}

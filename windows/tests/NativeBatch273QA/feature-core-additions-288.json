@@ -1,0 +1,1154 @@
+{
+  "Weave.Windows.Core.Tests.ManualProxyDraftTests.InvalidAuthOrSniFailsSafely(protocol: \"https\", user: \"\", password: \"\", sni: \"2001:db8::8\", field: 6)": [
+    "75c9bd0e-996d-bf3e-4db0-92cd8cf8bb41",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DomainRulePreviewTests.InvalidInputNeverGuesses(host: \"192.0.2.1\", ip: \"192.0.2.2\", process: null, net: null, source: null, dest: null)": [
+    "43ad3bf6-4ab5-9123-c73d-589e0bc70d10",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DomainRulePreviewTests.InvalidInputNeverGuesses(host: \"127.1\", ip: null, process: null, net: null, source: null, dest: null)": [
+    "a9149c30-d2a6-193b-dfca-142d1b8c2d73",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SubscriptionLibraryProjectionTests.SourceAndNameMatrix(source: 0, query: \" alpha ２\", expected: \"c\")": [
+    "0db5a872-020b-0bc4-75e5-911a563951cd",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ManualProxyDraftTests.InvalidHostFailsBeforeMaterialization(host: \"-a.example\")": [
+    "9b2b271d-7a70-7ac1-2188-8d9cae694b8a",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ManualProxyDraftTests.InvalidHostFailsBeforeMaterialization(host: \"a\\\\b.example\")": [
+    "bbe5d633-a967-90de-6be0-794ba8dd706f",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ManualProxyDraftTests.InvalidPortFailsBeforeMaterialization(port: \"+80\")": [
+    "a81ccdb1-6605-95bf-f875-4627f6adfa45",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ProfileDisplayRenameTests.ExistingUndoWithoutRenameStillRestoresPreviousDisplayName": [
+    "2030519f-3110-9d49-6306-2ce5996125e3",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SessionEventJournalLiveTests.OnlyAdmittedDistinctTransitionsAndNonemptyClearNotify": [
+    "593cb8ee-ed8f-d643-0c87-588b3e8393c5",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ProviderUsageObservationTests.InvalidUtf8AndCanceledReadCannotPublishRecord": [
+    "172de1f0-c358-b750-d685-aec36445c28d",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.NodeTableOrderingTests.ExactPreviousDefaultAndFilteredCacheAcross1200ActualCatalogs": [
+    "3d5b58d6-6633-7c47-10c0-dce6c8b33672",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ManualProxyDraftTests.CredentialYamlInjectionIsDataNotAdditionalFields": [
+    "5ba7963b-0c00-3fcc-6b7e-9875497fee0e",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ProviderUsageObservationTests.InvalidOrPartialCountersAreUnknownNotFabricatedZero(value: \"other=1\")": [
+    "8f734362-98bc-f14a-0f49-17c87b2fbe47",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ProviderUsageObservationTests.OnlyExactRecordSourceCanCopyOrClearACompletedRootObservation": [
+    "7efaec02-f059-8232-8cf3-acdd95250ddf",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DomainRulePreviewTests.EarliestKnownMatchBeatsLaterUnknown": [
+    "29876820-f0dc-316b-971f-6730b798589c",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ManualProxyDraftTests.InvalidAuthOrSniFailsSafely(protocol: \"http\", user: \"\", password: \"\", sni: \"example.com\", field: 6)": [
+    "8c47d31a-9900-0769-7910-2aa38734672e",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SavedRouteSearchTests.PresentationCallbackFailureDoesNotTurnAcknowledgedRouteEditIntoFailure": [
+    "872b7b08-e0d6-1ff4-e02d-539c31aecb78",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ManualProxyDraftTests.InvalidHostFailsBeforeMaterialization(host: \"a.example.\")": [
+    "965fedaf-31ce-8291-e66b-b538d9f73109",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ProfileDisplayRenameTests.ActualLivePublicationRetainsReferenceHealthRefreshQuotaAndOnlyNameNotifications": [
+    "ca28db68-db66-5727-1e48-155e8675f9f0",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DomainRulePreviewTests.ExactNetworkAndKnownPort(draft: \"DST-PORT,1-65535,PROXY\", source: \"1\", dest: \"65535\", network: null, yes: True)": [
+    "c59a8d0d-72ac-730a-fbc9-ce63ab344048",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ManualProxyDraftTests.InvalidPortFailsBeforeMaterialization(port: \"0\")": [
+    "73351af3-dd82-1598-d061-96b919f2b33d",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ManualProxyDraftTests.InvalidHostFailsBeforeMaterialization(host: \"0177.0.0.1\")": [
+    "d9d7314e-afbb-bce8-af94-defcf7607f2f",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DomainRulePreviewTests.ProcessPathPriority_IsActualCompilerOrder": [
+    "50c90627-81a4-7131-73b0-66f192947996",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DomainRulePreviewTests.InvalidInputNeverGuesses(host: null, ip: null, process: null, net: \"icmp\", source: null, dest: null)": [
+    "885626db-facf-e65e-efd0-260f8a7dac1e",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DomainRulePreviewTests.ActualNetIpPrefixSemantics(address: \"::ffff:c000:201\", rule: \"IP-CIDR,192.0.2.0/24,PROXY\", yes: True)": [
+    "4fdea87e-cf9b-045f-8515-55313b014ee2",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SubscriptionLibraryProjectionTests.LocalRowTooltipNeverSuggestsRefreshingForProviderQuota": [
+    "4a7b02a9-1e00-1dd6-c727-903dc377234e",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DomainRulePreviewTests.LiteralIpDoesNotInventSniffedHost": [
+    "83028a4a-a4f3-2ef4-24aa-b4fba907fe5a",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ManualProxyDraftTests.InvalidHostFailsBeforeMaterialization(host: \"example.com:80\")": [
+    "4e9ba994-5e1a-42d1-306a-5bab448d258d",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ManualProxyDraftTests.LegacyUriAndYamlContractsRemainDistinct": [
+    "d793dda4-2f62-24e5-c393-6c8e1bfdd490",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DomainRulePreviewTests.MappedDestinationRepresentationsAgree(host: \"::ffff:192.0.2.1\", explicitIp: \"::ffff:c000:201\")": [
+    "f9245ca7-5ea8-5f2a-ee17-86c26926e41d",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ProviderUsageObservationTests.ExpiryIsIndependentAndBounded": [
+    "58a9f708-d173-4185-cfc0-b0d191a450d2",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SubscriptionLibraryProjectionTests.ExpiryAndRemainingAreIndependentUnknownFacts": [
+    "aa0b6b8c-b9b2-a4e8-2ac9-9379d62d8dda",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SessionEventJournalLiveTests.ObserversReadCurrentSnapshotAndCanReenterWithoutDeadlock": [
+    "b2f7b86f-d1bc-180f-394e-06f9ccd21464",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SavedRouteSearchTests.SearchResolvedLabelsWithoutInspectingProviderSecrets(query: \"private.invalid\", expected: 0)": [
+    "a05512f5-7d7b-5627-a36e-b28145e61c65",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DomainRulePreviewTests.ActualNetIpPrefixSemantics(address: \"192.0.2.127\", rule: \"IP-CIDR,192.0.2.140/25,DIRECT\", yes: False)": [
+    "bbf0f9b8-025d-05a2-9170-f31481a62700",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ManualProxyDraftTests.InvalidHostFailsBeforeMaterialization(host: \"[2001:db8::1]x\")": [
+    "0da6932d-2256-ccc4-37f1-77da3696c50c",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ProfileDisplayRenameTests.InvalidNameRejectedBeforeIo(text: \"name\\n\")": [
+    "a2d22e24-d382-5d9e-8a68-22c0bf5b4809",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ManualProxyDraftTests.InvalidHostFailsBeforeMaterialization(host: \"1.2.3.04\")": [
+    "f1beb6ec-9fdc-dab8-bada-e7a60cbe730e",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ScheduledSubscriptionReviewTests.SettingsMissingIsOffAndFailedWritePreservesExistingBytes": [
+    "6832d878-8cfa-a372-1bc3-351930dd1c3f",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ProviderUsageObservationTests.CompleteNonnegativeCountersNeverOverflowOrInventQuota(value: \"UPLOAD=1e3;Download=2.9;Total=1.2E4\", up: 1000, down: 2, total: 12000, used: 1002, remaining: 10998)": [
+    "af22d955-df77-af0a-a08b-2fa52e39d895",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ScheduledSubscriptionReviewTests.ANewRemoteRecordGetsOwnFullInterval": [
+    "8c689889-654c-94e6-6e6b-46649d722304",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DomainRulePreviewTests.ActualNetIpPrefixSemantics(address: \"192.0.2.129\", rule: \"IP-CIDR,192.0.2.140/25,DIRECT\", yes: True)": [
+    "66c2fba0-d302-fa53-3795-8164fa3e5151",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DomainRulePreviewTests.InvalidInputNeverGuesses(host: \"fe80::1%3\", ip: null, process: null, net: null, source: null, dest: null)": [
+    "e0c18c61-dd1d-bddf-44c6-48d097f8e444",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ManualProxyDraftTests.InvalidHostFailsBeforeMaterialization(host: \"fe80::1%25en0\")": [
+    "62ff6985-c13a-feca-5e22-66ed465302c6",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SystemProxyEvidenceTests.BypassObservationIsLiteralBoundedAndDoesNotResolveActualRoute(bypass: null, expected: \"None\")": [
+    "2848d4fe-5a59-3c71-f728-fbad6b4245f0",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SavedRouteSearchTests.SearchResolvedLabelsWithoutInspectingProviderSecrets(query: \"Tokyo\", expected: 1)": [
+    "781c6a78-9d18-23ca-2cbb-f9cd0c38b186",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SavedRouteSearchTests.ExactDeletionWaitingBehindReplacementCannotDeleteNewSameNameRow": [
+    "9bea8db2-f10a-6c35-a279-cbf23e846223",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ManualProxyDraftTests.InvalidAuthOrSniFailsSafely(protocol: \"socks5\", user: \"\", password: \"\", sni: \"example.com\", field: 6)": [
+    "683f7e40-3b76-76bc-ddfe-e1c738b83570",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ManualProxyDraftTests.InvalidHostFailsBeforeMaterialization(host: \"2130706433\")": [
+    "a3a3bac4-9158-670b-f91c-470221e9d91a",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.NodeTableOrderingTests.SortingNeverExpandsTheExistingExactFilteredProbePlan": [
+    "7915be03-a48a-09d9-d03c-59aecce730ca",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DomainRulePreviewTests.InvalidInputNeverGuesses(host: null, ip: null, process: \"C:\\\\Apps\\\\bad.exe,NETWORK\", net: null, source: null, dest: null)": [
+    "1dcccff5-19d6-1452-6b72-35d5e4eff601",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.FilteredConnectionCloseTests.SequentialActualAcknowledgementsUseFrozenExactOrder": [
+    "333fb76e-106d-95f5-4e38-ca13a3768471",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ProviderUsageObservationTests.CompleteNonnegativeCountersNeverOverflowOrInventQuota(value: \"upload=10;download=11\", up: 10, down: 11, total: null, used: 21, remaining: null)": [
+    "8ad496ad-afee-3f1e-794a-a786d1f853ce",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ProviderUsageObservationTests.RedirectAndNestedProviderHeadersNeverReplaceRootObservation(rootHasHeader: False)": [
+    "c48ede44-0f93-a4da-7546-58b497ce806e",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ProviderUsageObservationTests.InvalidOrPartialCountersAreUnknownNotFabricatedZero(value: \"upload=1e99999;download=0;total=100\")": [
+    "be6b5684-45ec-875f-a4c0-5e83a371f3fd",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ScheduledSubscriptionReviewTests.LocalAndAmbiguousSourcesDoNotArmTimer": [
+    "59486b4a-4a36-9068-a532-c8b7ff5f1673",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ProviderUsageObservationTests.MissingOrMultipleHeadersRemainUnknownOnValidSubscription": [
+    "1463c363-5426-e4e8-c053-535817bdb402",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DomainRulePreviewTests.MissingMetadataIsNotKnownFalse(draft: \"DST-PORT,1,DIRECT\", missing: \"DestinationPort\")": [
+    "4cdf35ea-7bc8-f64d-36ba-8ea1e585fb1c",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SystemProxyEvidenceTests.BypassObservationIsLiteralBoundedAndDoesNotResolveActualRoute(bypass: \"x\\n*\", expected: \"Unknown\")": [
+    "af7c221c-74f7-0076-db35-ed1245960d2c",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ProfileDisplayRenameTests.StrictUnicodeAndLength": [
+    "fb533c1a-3109-8b46-76d9-db309b1a62f6",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DomainRulePreviewTests.InvalidInputNeverGuesses(host: null, ip: null, process: null, net: null, source: null, dest: \"+80\")": [
+    "1386ae43-bffb-8c5f-033d-8e1bdcf412a4",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DomainRulePreviewTests.ActualNetIpPrefixSemantics(address: \"10.0.0.255\", rule: \"IP-CIDR,10.0.0.0/24,DIRECT\", yes: True)": [
+    "45fb02cc-6263-039e-2ca9-ef2b700538cb",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.NodeTableOrderingTests.AllModesRetainExactRowsAndPreserveOriginalDefault": [
+    "b2dfbb82-52a1-fa93-5798-d7a38c5d8270",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DomainRulePreviewTests.NoInput_DoesNotGuess": [
+    "eaf7476c-bdf3-46bc-5ca7-ca13b5d788d7",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SavedRouteSearchTests.SearchMatchesVisibleProcessNotHiddenMetadata(query: \"  Chrome.exe  \", expected: 1)": [
+    "deeae1cd-8dd7-42bb-4c2a-fb3fdf99ed27",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ManualProxyDraftTests.InvalidHostFailsBeforeMaterialization(host: \"example.com/path\")": [
+    "e61e5952-4d93-88a0-7968-8be2224df053",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ManualProxyDraftTests.InvalidHostFailsBeforeMaterialization(host: \"a_b.example\")": [
+    "02fba624-d37a-7592-faf2-6b01689ef5a0",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ScheduledSubscriptionReviewTests.OptOutInvalidatesGenerationAndLeavesNoCachedData": [
+    "5cab751a-97be-a554-7136-a1788eb1ad05",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SessionEventJournalLiveTests.NotificationOccursOutsideJournalLock": [
+    "76f2adbb-f5dd-1317-cf64-56da2d9289db",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DomainRulePreviewTests.ActualNetIpPrefixSemantics(address: \"::1\", rule: \"IP-CIDR6,::/0,PROXY\", yes: True)": [
+    "4ac46f9c-44c9-19c4-131b-82496f3bb263",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ProviderUsageObservationTests.InvalidOrPartialCountersAreUnknownNotFabricatedZero(value: \"upload=1\\n;download=2;total=3\")": [
+    "a6aceecb-875e-ac09-4827-ea89d76a7443",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ProfileDisplayRenameTests.StaleOldNameOrChangedDurablePayloadRefusesRename": [
+    "a5087e0f-5b0f-da63-937f-4bf9f55f850a",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SavedRouteSearchTests.SearchResolvedLabelsWithoutInspectingProviderSecrets(query: \"hidden-provider\", expected: 0)": [
+    "577c10eb-a0fc-09e6-258f-c281b7150440",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ProfileDisplayRenameTests.StaleExternalChangeCannotRebindUnrelatedUndoDigest": [
+    "8e57a476-f9e9-b1d3-f3ce-287ce5297ab5",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SubscriptionLibraryProjectionTests.InvalidViewOptionsCannotSilentlyActAsDefault(source: 99, order: 0)": [
+    "923a98a8-1c74-7957-589b-ed2d89f49528",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SubscriptionLibraryProjectionTests.OriginalEmptyOrWhitespaceQueryPreservesExactLiveCollection": [
+    "ba54d96c-3823-2fa0-603b-ab29f858896a",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SubscriptionLibraryProjectionTests.SourceAndNameMatrix(source: 2, query: \"alpha\", expected: \"b\")": [
+    "ca20ac68-e5f9-d91a-5c12-31dd118193f1",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DomainRulePreviewTests.MappedDestinationRepresentationsAgree(host: \"::ffff:c000:201\", explicitIp: \"::ffff:192.0.2.1\")": [
+    "0395358b-9886-e828-f46e-289076463f31",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ManualProxyDraftTests.InvalidHostFailsBeforeMaterialization(host: \"a‍b.example\")": [
+    "c3033e90-4bab-260b-2052-b8a338c8f382",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SubscriptionLibraryProjectionTests.CurrentQuotaChangesCoalesceWithoutProjectionInsidePublication": [
+    "4e2c9f91-af48-d3b8-ee1f-961070691067",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.FilteredConnectionCloseTests.IncompleteOrExtraOrDuplicateOrUnownedRowsFailClosed": [
+    "f0b2d0ef-bf57-cbfd-fc2d-1619ade4a02c",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ProfileDisplayRenameTests.InvalidNameRejectedBeforeIo(text: null)": [
+    "b29b61a2-d4b7-d58d-2743-51e5565634b1",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DomainRulePreviewTests.DifferentNormalizedDestinationStillRejected(host: \"::192.0.2.1\", explicitIp: \"192.0.2.1\")": [
+    "dd753f00-0754-327d-767d-e6048bfbaeb2",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SystemProxyEvidenceTests.BypassObservationIsLiteralBoundedAndDoesNotResolveActualRoute(bypass: \"   \", expected: \"None\")": [
+    "1ed53129-a95c-5f78-a27c-8df3372467ec",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ManualProxyDraftTests.InvalidPortFailsBeforeMaterialization(port: \"80\\n\")": [
+    "2e6ebad8-fa24-a68f-f9b9-32da09cb3b36",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ProviderUsageObservationTests.HttpFailureCannotPublishUsageOrRecord(status: 403)": [
+    "d0f951c2-9fdb-2bfa-2a32-ae87d4338e8d",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ProviderUsageObservationTests.BilingualCaptionAndTooltipKeepExactProviderScopeAndUnsignedSum": [
+    "bf3c571a-eeda-56cd-894a-85cc178d7a1a",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SubscriptionLibraryProjectionTests.StableOrdersKeepUnknownLastAndSameOriginalReferences(rawOrder: 2, expected: \"c,b,f,a,u,d,z\")": [
+    "ea71b9cc-d9cb-44bb-79a5-3e743db6b543",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SavedRouteSearchTests.SearchMatchesVisibleProcessNotHiddenMetadata(query: \"chrome\", expected: 2)": [
+    "a91f46be-1d5e-9246-b4d7-2582179fc88d",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ProviderUsageObservationTests.CompleteNonnegativeCountersNeverOverflowOrInventQuota(value: \"upload=0;download=0;total=0\", up: 0, down: 0, total: 0, used: 0, remaining: null)": [
+    "efda3a19-fb88-713a-8280-b4b858b518c8",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ManualProxyDraftTests.InvalidPortFailsBeforeMaterialization(port: \"-1\")": [
+    "b837c61a-3bbb-103d-7e42-591d91c774e9",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ProviderUsageObservationTests.ExistingRootGetReportsUsageWithoutAnyNewRequest": [
+    "fbcc5f2e-11e0-4ac9-09a6-2a5772ed1cc4",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ManualProxyDraftTests.InvalidAuthOrSniFailsSafely(protocol: \"socks5\", user: \"private-credential\", password: \"\", sni: \"\", field: 5)": [
+    "7c5a5b1f-ef86-1b97-73ad-3543919bc7e5",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ManualProxyDraftTests.InvalidAuthOrSniFailsSafely(protocol: \"socks5\", user: \"\", password: \"private-credential\", sni: \"\", field: 4)": [
+    "42843f7d-ca76-7e18-7e87-448b5760928f",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ProfileDisplayRenameTests.ActualDeferredRouteLabelsRefreshOnSameProfileRenameWithoutChangingRoutes": [
+    "50e54a58-3fdb-a647-ccd2-1fc92d5ac65a",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SavedRouteSearchTests.SearchMatchesVisibleProcessNotHiddenMetadata(query: \"CHROME\", expected: 2)": [
+    "9d252912-f351-d568-6236-50dc47514b48",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ScheduledSubscriptionReviewTests.RenameOrCandidateMutationInvalidatesExactReview": [
+    "4a0ec77b-ad80-c1b6-ad23-0c9a1b27b1db",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DomainRulePreviewTests.InvalidInputNeverGuesses(host: null, ip: null, process: null, net: null, source: null, dest: \"65536\")": [
+    "0b67e853-7ff4-a64d-263f-a69a7a3f96f3",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DomainRulePreviewTests.DifferentNormalizedDestinationStillRejected(host: \"::ffff:192.0.2.1\", explicitIp: \"192.0.2.2\")": [
+    "6578a0d7-a3c0-d3cb-d1d9-e994019a4b36",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ProfileDisplayRenameTests.RenameOtherProfileDoesNotConsumeOrAlterExistingContentUndo": [
+    "3e84b190-b852-48b8-1813-d76b94aab085",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DomainRulePreviewTests.MissingIpDoesNotResolveOrSkipAnEarlierPossibleRule": [
+    "57e4a6db-29bd-6bae-23e3-c1cf42a7a744",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DomainRulePreviewTests.ActualNetIpPrefixSemantics(address: \"::192.0.2.1\", rule: \"IP-CIDR6,::/0,PROXY\", yes: True)": [
+    "fcfd22d0-e991-4ec2-54ef-f50baf5a9b13",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.FilteredConnectionCloseTests.CancellationDuringAdmissionOrAfterAcknowledgementStops": [
+    "4f261902-c84f-e0b3-8ba2-e4c9747f4a25",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DomainRulePreviewTests.InvalidInputNeverGuesses(host: \"example .com\", ip: null, process: null, net: null, source: null, dest: null)": [
+    "0745215b-48d4-901c-942a-271db8167e6e",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SavedRouteSearchTests.SearchMatchesVisibleProcessNotHiddenMetadata(query: \"hidden-name\", expected: 0)": [
+    "28e3a986-186b-b072-7e3d-7c6c503733e3",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ProfileDisplayRenameTests.ValidDisplayNamesTrimWithoutChangingContent(text: \"Name with spaces\", expected: \"Name with spaces\")": [
+    "497f8a7f-7324-db80-b7e2-976e14c1b948",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ScheduledSubscriptionReviewTests.CanceledOrStaleOutcomeDoesNotFabricateLastCheck": [
+    "20a72cf6-38e4-ec18-65cc-407d38fab9ce",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SubscriptionLibraryProjectionTests.StableOrdersKeepUnknownLastAndSameOriginalReferences(rawOrder: 4, expected: \"c,d,a,b,f,u,z\")": [
+    "f58abc10-00e6-ad21-b345-6caeacf61ec9",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ManualProxyDraftTests.ActualImporterRoundTripUsesOnlyClosedProviderFields(protocol: \"https\", name: \"TLS\", host: \"例子.com\", canonical: \"xn--fsqu00a.com\", port: \"443\", user: \"\", password: \"\", sni: \"EXAMPLE.COM\", tls: True)": [
+    "26bf80e5-8da8-6a4d-19c0-7b253aa16ae8",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SessionEventJournalLiveTests.ConcurrentTransitionsKeepPrivacyAndBoundedSnapshot": [
+    "60c9b254-54fd-7811-25f7-34ed97c9a750",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SavedRouteSearchTests.BlankQueryPreservesOriginalOrderedReferences(query: \"\")": [
+    "cad7d717-29a6-e599-7588-7e3fa8bb6399",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DomainRulePreviewTests.ExactNetworkAndKnownPort(draft: \"DST-PORT,443,PROXY\", source: \"21\", dest: \"443\", network: null, yes: True)": [
+    "4b59961c-7af3-d564-4b25-204585c6dae9",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ScheduledSubscriptionReviewTests.NetworkCostAndIdleAreFailClosed": [
+    "707d51b5-6d12-0568-c963-49bfbecaa4a9",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ManualProxyDraftTests.InvalidAuthOrSniFailsSafely(protocol: \"http\", user: \"private-credential:\", password: \"fixture\", sni: \"\", field: 4)": [
+    "41bbdd7f-13c9-5dd1-abce-b5c7c8d3aa21",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ManualProxyDraftTests.InvalidHostFailsBeforeMaterialization(host: \"a\\tb.example\")": [
+    "5853ac7f-a0c9-0c1f-57d0-7787d84f46f8",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SavedRouteSearchTests.BlankQueryPreservesOriginalOrderedReferences(query: \" \")": [
+    "4a05107d-34c7-d8ca-c1f2-23c9b3ac9cf7",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ManualProxyDraftTests.InvalidHostFailsBeforeMaterialization(host: \"256.0.0.1\")": [
+    "8fe35292-e5ea-2b25-30f8-2691babc00d9",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ProviderUsageObservationTests.InvalidOrPartialCountersAreUnknownNotFabricatedZero(value: \"upload=1e;download=0;total=100\")": [
+    "3059c02f-8255-5ecb-aca1-d392ea368093",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.FilteredConnectionCloseTests.SecondFailureRetainsPreciseAcknowledgedCount": [
+    "87de3495-816f-9bc1-aac1-762649afa8be",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ScheduledSubscriptionReviewTests.SameIdReplacementRetiresInflightAndCachedResponse": [
+    "ebae017b-17e3-07c9-31d6-111f099245eb",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ProfileDisplayRenameTests.ActualVaultRenameOnlyChangesDisplayField(source: \"https://fixture.invalid/sub\")": [
+    "ce31333c-819e-84e5-b24a-8af1a210b337",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ProviderUsageObservationTests.InvalidOrPartialCountersAreUnknownNotFabricatedZero(value: \"upload=9223372036854775808;download=0;total=100\")": [
+    "7a70eff9-6c9e-bc07-68a9-59c1b603bf5c",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SubscriptionLibraryProjectionTests.FailedDispatcherAdmissionCanRecoverAndNeverBreaksQuotaPublication(mode: 2)": [
+    "79d978d0-0bd3-71fe-bffb-ade716dd3284",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SystemProxyEvidenceTests.BypassObservationIsLiteralBoundedAndDoesNotResolveActualRoute(bypass: \"host*;another.invalid\", expected: \"Other\")": [
+    "f5732552-2501-ddfc-3323-164d016d465f",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DomainRulePreviewTests.WholeDraftValidationAndExactLineAreUnchanged": [
+    "cfb62e6f-c5cd-738e-703a-599159f60f79",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DomainRulePreviewTests.ExactLineAfterComments_AndLowerAsciiMetadata": [
+    "a807008f-b6c8-6cae-b3d2-0f7975e35cf1",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ProviderUsageObservationTests.ProviderObservationNeverChangesSerializedProfileOrUndoFingerprint": [
+    "52b15501-6a10-94bc-a119-150cacfb76c6",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SystemProxyEvidenceTests.BypassObservationIsLiteralBoundedAndDoesNotResolveActualRoute(bypass: \"\", expected: \"None\")": [
+    "b17a5cef-e5a0-58dc-5c58-cb26fa1bab96",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ManualProxyDraftTests.InvalidPortFailsBeforeMaterialization(port: \"01\")": [
+    "1ba0d207-1d19-737d-5a9c-6cfaa00732f2",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ProfileDisplayRenameTests.SameNameInvalidNameAndLegacyIdentityNeverWrite": [
+    "acb6f4b0-d7e5-ac51-2381-ceb66414242a",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DomainRulePreviewTests.DomainPredicates(host: \"notexample.com\", rule: \"DOMAIN-SUFFIX,example.com,PROXY\", yes: False)": [
+    "98e80914-ff35-2c1a-0d31-369625b6509e",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DomainRulePreviewTests.MappedDestinationRepresentationsAgree(host: \"192.0.2.1\", explicitIp: \"::ffff:192.0.2.1\")": [
+    "fcffa1c3-1816-8b8b-e10d-4afa6add3291",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SavedRouteSearchTests.ExactDeletionRefusesRepeatedSameObjectWithoutWriting": [
+    "29bc1b47-4f38-7d3c-1086-e194656b6a92",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ManualProxyDraftTests.ActualImporterRoundTripUsesOnlyClosedProviderFields(protocol: \"https\", name: \"  Spaces  \", host: \"  proxy.example.com  \", canonical: \"proxy.example.com\", port: \" 443 \", user: \"\", password: \"\", sni: \"\", tls: True)": [
+    "6add7067-beb5-9d30-ec4a-1e1a3694ce58",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DomainRulePreviewTests.DomainPredicates(host: \"a.example.com\", rule: \"DOMAIN-KEYWORD,AMPLE,PROXY\", yes: True)": [
+    "3f76ae62-06b8-dbc3-c033-5429912fd722",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DomainRulePreviewTests.ExactNetworkAndKnownPort(draft: \"NETWORK,udp,PROXY\", source: null, dest: null, network: \"UDP\", yes: True)": [
+    "f130db54-4784-8af9-77dc-ac789e3538ac",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ProviderUsageObservationTests.InvalidOrPartialCountersAreUnknownNotFabricatedZero(value: \"\")": [
+    "fec88b46-94dd-6ec2-1830-1aacaf74a672",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SessionEventJournalLiveTests.FaultingObserverDoesNotLoseRecordedStateOrFollowingObserver": [
+    "04b5c020-0223-f124-678d-dd1c265d091c",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DomainRulePreviewTests.ActualNetIpPrefixSemantics(address: \"10.0.1.0\", rule: \"IP-CIDR,10.0.0.0/24,DIRECT\", yes: False)": [
+    "fb86e8a6-9266-1e51-8d68-9dd011529f5b",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DomainRulePreviewTests.ActualNetIpPrefixSemantics(address: \"2001:db9::7\", rule: \"IP-CIDR6,2001:db8::/32,PROXY\", yes: False)": [
+    "2ac4ff86-4352-86a2-0aa5-ccc6dcb921cc",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ManualProxyDraftTests.InvalidHostFailsBeforeMaterialization(host: \"http://example.com\")": [
+    "319c6011-9146-f86a-0ae1-055a702748f9",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ProfileDisplayRenameTests.ActualVaultRenameOnlyChangesDisplayField(source: \"clipboard://manual/0000000000000000000000000000000\"···)": [
+    "093de661-cb52-812f-81df-ef45cfe9c10f",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DomainRulePreviewTests.ActualNetIpPrefixSemantics(address: \"192.0.2.1\", rule: \"IP-CIDR6,::/0,PROXY\", yes: False)": [
+    "18eca723-adb3-1a63-0ff3-24676b798e5e",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SavedRouteSearchTests.ReentrantDisposalDuringActualLabelNotificationRetiresNewViewCallback": [
+    "764856e2-fd1a-f2c5-0045-4f4444037a27",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ManualProxyDraftTests.InvalidHostFailsBeforeMaterialization(host: \"user@example.com\")": [
+    "44f6e1ac-8c6f-1a29-4fcc-51b63ff2ed7f",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DomainRulePreviewTests.ExactNetworkAndKnownPort(draft: \"SRC-PORT,21-22,DIRECT\", source: \"23\", dest: \"443\", network: null, yes: False)": [
+    "5fed43a0-912f-1518-6875-02c888beab5b",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ManualProxyDraftTests.InvalidHostFailsBeforeMaterialization(host: \"[192.0.2.1]\")": [
+    "ca1fa1ef-950c-05e3-9ecd-f1869758acda",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DomainRulePreviewTests.ActualNetIpPrefixSemantics(address: \"::1\", rule: \"IP-CIDR6,::1/128,PROXY\", yes: True)": [
+    "03b1628b-825d-8c6a-934a-ab2b8b5cf886",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SystemProxyEvidenceTests.BypassObservationIsLiteralBoundedAndDoesNotResolveActualRoute(bypass: \"<local>;localhost;127.*;10.*;192.168.*\", expected: \"ExactWeave\")": [
+    "bb59ff3b-fe10-7835-3231-9b21092a9634",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SubscriptionLibraryProjectionTests.ReprojectionBindingFailureDoesNotPoisonFutureNotifications": [
+    "c9a1ed47-8572-e561-c415-f0a7fef0b15b",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DomainRulePreviewTests.DomainPredicates(host: \"a.test.example\", rule: \"DOMAIN-KEYWORD,other,PROXY\", yes: False)": [
+    "32a4527d-4c41-6444-f6d1-e78d6afab9c0",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ProviderUsageObservationTests.CompleteNonnegativeCountersNeverOverflowOrInventQuota(value: \"upload=1;download=2;total=3\", up: 1, down: 2, total: 3, used: 3, remaining: 0)": [
+    "0f244354-b24b-fa84-cbb5-b1fb7d82315c",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ProfileDisplayRenameTests.ValidDisplayNamesTrimWithoutChangingContent(text: \"日本 🇯🇵\", expected: \"日本 🇯🇵\")": [
+    "d7eb4c97-0991-326a-d8e6-0e0c2b413721",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ProviderUsageObservationTests.CompleteNonnegativeCountersNeverOverflowOrInventQuota(value: \"upload=9223372036854775807;download=92233720368547\"···, up: 9223372036854775807, down: 9223372036854775807, total: 9223372036854775807, used: 18446744073709551614, remaining: 0)": [
+    "6371712a-410e-c9c9-2fb3-e679380b1100",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ManualProxyDraftTests.ActualImporterRoundTripUsesOnlyClosedProviderFields(protocol: \"http\", name: \"HTTP\", host: \"proxy.example.com\", canonical: \"proxy.example.com\", port: \"8080\", user: \"user\", password: \" :@/?#%|\\\" \", sni: \"\", tls: False)": [
+    "ec9baf50-c8b5-bb48-1225-0b89c8cef67f",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DomainRulePreviewTests.InvalidInputNeverGuesses(host: null, ip: null, process: null, net: null, source: \"0\", dest: null)": [
+    "324353cb-1018-8677-3bb5-4d88040b8315",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ProviderUsageObservationTests.InvalidOrPartialCountersAreUnknownNotFabricatedZero(value: \"upload=1;UPLOAD=2;download=0;total=100\")": [
+    "71abf430-22d3-6f08-3c3f-98406c1929a9",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ManualProxyDraftTests.InvalidHostFailsBeforeMaterialization(host: \"a..example\")": [
+    "fe5af904-ea32-6973-7cb2-6153232818b1",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.FilteredConnectionCloseTests.ExactFilteredShownSubsetAndSnapshotIdentity": [
+    "19f7e41c-f15f-0955-3bb4-9ee32f123741",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SavedRouteSearchTests.SearchResolvedLabelsWithoutInspectingProviderSecrets(query: \"hidden-payload\", expected: 0)": [
+    "4fc308a8-62af-d52e-a413-fbfd0000e4fb",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SystemProxyEvidenceTests.BypassObservationIsLiteralBoundedAndDoesNotResolveActualRoute(bypass: \" <local>;localhost;127.*;10.*;192.168.* \", expected: \"Other\")": [
+    "234d966e-f150-219c-b488-dc119ea90112",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ProviderUsageObservationTests.CompleteNonnegativeCountersNeverOverflowOrInventQuota(value: \"upload=1e-20;download=0;total=100\", up: 0, down: 0, total: 100, used: 0, remaining: 100)": [
+    "bbfa9e2b-4b2b-cbca-544f-46859b35cea6",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DomainRulePreviewTests.DomainPredicates(host: \"example.com.other\", rule: \"DOMAIN-SUFFIX,example.com,PROXY\", yes: False)": [
+    "65c514a8-f535-eb7b-677f-1bbb70429a82",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DomainRulePreviewTests.MissingMetadataIsNotKnownFalse(draft: \"NETWORK,udp,PROXY\", missing: \"Network\")": [
+    "9daf585e-85c5-2f37-4fd5-a2065806b7e0",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DomainRulePreviewTests.InternationalDomain_MetadataIsPunycode_UnicodeRuleIsUnknown": [
+    "312227fd-e84f-9c87-156a-a34e73aec101",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DomainRulePreviewTests.DomainPredicates(host: \"a.example.com\", rule: \"DOMAIN-SUFFIX,example.com,PROXY\", yes: True)": [
+    "7effe438-02f0-2212-42d6-6776ce94a6b3",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ManualProxyDraftTests.ActualImporterRoundTripUsesOnlyClosedProviderFields(protocol: \"socks5\", name: \"测试节点\", host: \"[2001:0db8:0:0::1]\", canonical: \"2001:db8::1\", port: \"65535\", user: \"a:b\", password: \"u:@/?#%123 \", sni: \"\", tls: False)": [
+    "d1701783-a03e-b615-5e21-1fcf4d31660c",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ManualProxyDraftTests.InvalidAuthOrSniFailsSafely(protocol: \"https\", user: \"fixture\", password: \"private-credential\\r\\n\", sni: \"\", field: 5)": [
+    "4ba6ff22-b95a-eeaf-93e8-055e918d3903",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ManualProxyDraftTests.InvalidHostFailsBeforeMaterialization(host: \" \")": [
+    "19e30a47-f1e8-4f36-b122-d643185071dd",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SavedRouteSearchTests.SearchMatchesVisibleProcessNotHiddenMetadata(query: \"unknown\", expected: 0)": [
+    "a46b196d-7132-8438-0125-80b3fb0a012f",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SubscriptionLibraryProjectionTests.StableOrdersKeepUnknownLastAndSameOriginalReferences(rawOrder: 3, expected: \"b,f,a,d,u,c,z\")": [
+    "08b318a9-9da5-bfbc-947b-f2a6396e1bf0",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DomainRulePreviewTests.ActualNetIpPrefixSemantics(address: \"2001:db8::7\", rule: \"IP-CIDR6,2001:db8::/32,PROXY\", yes: True)": [
+    "9cb7ecac-f0dd-db35-021a-8d3c4af2c9e4",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SavedRouteSearchTests.ExactDeletionRecoversSelectedLegacyDuplicateWithoutDeletingFirstNameMatch": [
+    "c2f76271-0188-c6be-0ae8-848f7b502e18",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ManualProxyDraftTests.InvalidPortFailsBeforeMaterialization(port: \"\")": [
+    "12e47224-c82e-948b-7e72-795ad9341992",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ProfileDisplayRenameTests.ActualVaultRenameOnlyChangesDisplayField(source: \"local-fixture.yaml\")": [
+    "4be6b49d-4f9e-189c-28ac-9fd843af8d8e",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DomainRulePreviewTests.ActualNetIpPrefixSemantics(address: \"::ffff:192.0.2.1\", rule: \"IP-CIDR6,::/0,PROXY\", yes: False)": [
+    "8b8baffc-4c79-1f8f-c94b-9c373439cc45",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DomainRulePreviewTests.ExactNetworkAndKnownPort(draft: \"SRC-PORT,21-22,DIRECT\", source: \"21\", dest: \"443\", network: null, yes: True)": [
+    "06cd8546-5399-9632-228f-3ae41f77a525",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ScheduledSubscriptionReviewTests.BoundedQueuePausesAndOversizedCandidateIsNeverRetained": [
+    "a363ff16-7a3f-2600-3163-d25dea237c24",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ManualProxyDraftTests.InvalidAuthOrSniFailsSafely(protocol: \"https\", user: \"\", password: \"\", sni: \"example.com:443\", field: 6)": [
+    "8e60dce2-8f2a-ed55-477b-57a1e392d082",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ProfileDisplayRenameTests.InvalidNameRejectedBeforeIo(text: \"   \")": [
+    "c346a7b2-f3aa-4cd8-8445-b2bce1c05589",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SavedRouteSearchTests.AmbiguousOrRetiredRowsCannotActButInvalidLegacyNameRemainsVisible": [
+    "8d086a17-b45f-9155-a1ad-5b346b9e0956",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SavedRouteSearchTests.FilterPreservesExactIdentityAfterAddReplaceRemoveAndSemanticLabelChanges": [
+    "4fbd6938-6a2a-0fde-e9f2-b83976373304",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DomainRulePreviewTests.DifferentNormalizedDestinationStillRejected(host: \"192.0.2.1\", explicitIp: \"::ffff:c000:202\")": [
+    "204e939b-0ffd-8d62-d5fb-1b1f3174cf5b",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SubscriptionLibraryProjectionTests.SourceAndNameMatrix(source: 1, query: \"\", expected: \"a,c\")": [
+    "3df020d0-cf7c-1c20-b637-cc2f58881511",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ManualProxyDraftTests.UnicodeAndFieldBoundsAreStrict": [
+    "c1221eef-369e-f590-f502-7d6935fd6e0e",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SavedRouteSearchTests.SearchMatchesVisibleProcessNotHiddenMetadata(query: \".exe\", expected: 3)": [
+    "f658b663-9eb7-cfc4-49f6-1065442d162e",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DomainRulePreviewTests.ExactNetworkAndKnownPort(draft: \"SRC-PORT,21-22,DIRECT\", source: \"22\", dest: \"443\", network: null, yes: True)": [
+    "63f4d0ee-0814-e299-1319-c6c57bf511b8",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DomainRulePreviewTests.ExactNetworkAndKnownPort(draft: \"DST-PORT,443,PROXY\", source: \"443\", dest: \"21\", network: null, yes: False)": [
+    "69115ed3-94a4-a052-2fc0-0e203a093d08",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ProviderUsageObservationTests.HttpFailureCannotPublishUsageOrRecord(status: 206)": [
+    "47c55da3-7e29-f4b1-9a90-68c7b8e411ac",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DomainRulePreviewTests.InvalidInputNeverGuesses(host: \"192.168.001.2\", ip: null, process: null, net: null, source: null, dest: null)": [
+    "cd63e7b4-becd-60d2-0a70-08be479e51eb",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DomainRulePreviewTests.DomainPredicates(host: \"example.com\", rule: \"DOMAIN-SUFFIX,example.com,PROXY\", yes: True)": [
+    "c7de20b2-76d4-20b8-f543-51757f12e875",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.FilteredConnectionCloseTests.ExplicitProtocolOnlyAndUnknownAreLegitimateFilters": [
+    "2dd5c1ed-531d-9fbd-62df-be9acabfa87f",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SystemProxyEvidenceTests.BypassObservationIsLiteralBoundedAndDoesNotResolveActualRoute(bypass: \"host.invalid * other.invalid\", expected: \"StandaloneWildcard\")": [
+    "3f3b5e76-7b91-044f-7cd5-72889cb39f22",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SubscriptionLibraryProjectionTests.DisposeRetiresAlreadyQueuedWorkAndUnsubscribes": [
+    "02cd6e87-1e4d-4a93-caa5-b62f4899ddcc",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SubscriptionLibraryProjectionTests.SourceAndNameMatrix(source: 0, query: \"\", expected: \"a,b,c,d\")": [
+    "6a3b41b2-dd65-f0d6-9697-8fe752d38558",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ProfileDisplayRenameTests.FailedRenameKeepsPreviousBytesLiveNameAndUndoDigest": [
+    "e319f824-817e-15c7-f291-d7e47cb77391",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SavedRouteSearchTests.LabelCommitCallbackCoalescesAcrossHundredsOfActualRowsAndNoTrustPolling": [
+    "d2a6d453-05c8-59ef-8ff8-6444ea21aa1e",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DomainRulePreviewTests.ActualNetIpPrefixSemantics(address: \"::2\", rule: \"IP-CIDR6,::1/128,PROXY\", yes: False)": [
+    "e6df1c0d-52d9-0323-df5d-a52479a57ba1",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ProfileDisplayRenameTests.ValidDisplayNamesTrimWithoutChangingContent(text: \"Original\", expected: \"Original\")": [
+    "a1cfffcd-1ea6-cedf-ff1a-893e18634ae7",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DomainRulePreviewTests.InvalidInputNeverGuesses(host: \"https://example.com\", ip: null, process: null, net: null, source: null, dest: null)": [
+    "d88982d9-f8b8-dcfb-c86a-c47cde6a74b8",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ManualProxyDraftTests.ActualImporterRoundTripUsesOnlyClosedProviderFields(protocol: \"socks5\", name: \"IP\", host: \"203.0.113.8\", canonical: \"203.0.113.8\", port: \"1080\", user: \"\", password: \"\", sni: \"\", tls: False)": [
+    "9d9a9326-5739-a89a-e595-993a2a04a4eb",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SubscriptionLibraryProjectionTests.StableOrdersKeepUnknownLastAndSameOriginalReferences(rawOrder: 0, expected: \"u,a,b,f,c,d,z\")": [
+    "0797f669-acf4-dd94-eb8d-6a402bf1e335",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ProviderUsageObservationTests.InvalidOrPartialCountersAreUnknownNotFabricatedZero(value: \"expire=0\")": [
+    "ab79b151-364b-1406-7c3a-eb31fb732179",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SubscriptionLibraryProjectionTests.ExactVisibleOwnerRetiresReplacedHiddenAndInactiveRows": [
+    "2f6a820e-7417-7524-20b2-b44edd620563",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ProfileDisplayRenameTests.InvalidNameRejectedBeforeIo(text: \"name‍\")": [
+    "695d846d-faa1-7d40-075f-8a8d4537a37a",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DomainRulePreviewTests.InvalidInputNeverGuesses(host: \"example.com:443\", ip: null, process: null, net: null, source: null, dest: null)": [
+    "2fc66b70-2519-01c2-cdae-8b01af5c2e62",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ManualProxyDraftTests.InvalidPortFailsBeforeMaterialization(port: \"1.0\")": [
+    "993708f9-acf5-df3b-0efb-8cf3864d4171",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SubscriptionLibraryProjectionTests.FailedDispatcherAdmissionCanRecoverAndNeverBreaksQuotaPublication(mode: 1)": [
+    "51e510b7-5329-8188-3b79-08cf04a54d37",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SubscriptionLibraryProjectionTests.SourceAndNameMatrix(source: 1, query: \"Local only\", expected: \"\")": [
+    "d3f72950-8b35-df70-5e18-c8c90e0d995a",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ProfileDisplayRenameTests.SameProfileContentUndoRestoresOldConfigurationAndLatestDisplayName": [
+    "350a1630-d712-ffdf-501d-e22de9c017eb",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SubscriptionLibraryProjectionTests.NonQuotaPropertyChangesDoNotQueueAndVisibilityReconciliationIsIdempotent": [
+    "6cbc10d9-7abf-6195-bffa-4e3eb32aef40",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.LatencyTrendScaleTests.NullLossDoesNotBecomeAnObservedZero": [
+    "31b0af6e-5073-3b8b-d862-0017b10f2b05",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ScheduledSubscriptionReviewTests.OffAndRestartWaitFullIntervalWithoutSending": [
+    "cba7ba55-1103-4567-4d45-5c6efdd5853e",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SubscriptionLibraryProjectionTests.FailedDispatcherAdmissionCanRecoverAndNeverBreaksQuotaPublication(mode: 0)": [
+    "207d5f0f-f2d6-afdd-5f3a-e8189266f500",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DomainRulePreviewTests.ActualNetIpPrefixSemantics(address: \"::ffff:192.0.2.1\", rule: \"IP-CIDR,192.0.2.0/24,PROXY\", yes: True)": [
+    "0cacdfc8-2c31-e542-1aa6-21f9683c2cb6",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ManualProxyDraftTests.InvalidAuthOrSniFailsSafely(protocol: \"https\", user: \"\", password: \"\", sni: \"[2001:db8::8]\", field: 6)": [
+    "219756a9-f3ed-de50-8c21-d6a02001f52c",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ManualProxyDraftTests.InvalidHostFailsBeforeMaterialization(host: \"\")": [
+    "eca82ac1-d3af-609a-5381-d9ca11017f45",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ManualProxyDraftTests.ActualImporterRoundTripUsesOnlyClosedProviderFields(protocol: \"https\", name: \"IPv6\", host: \"2001:db8::2\", canonical: \"2001:db8::2\", port: \"443\", user: \"用户名\", password: \"密码\", sni: \"\", tls: True)": [
+    "2cff1db5-e305-fecd-b382-ec099385803c",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SubscriptionLibraryProjectionTests.InvalidViewOptionsCannotSilentlyActAsDefault(source: 0, order: 99)": [
+    "4430bb34-0295-8bdb-278a-58d00967b5ea",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DomainRulePreviewTests.EmptyDraftAnd2000RuleLimit": [
+    "3aa96b70-4b01-52c9-0399-158658964258",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SavedRouteSearchTests.SearchMatchesVisibleProcessNotHiddenMetadata(query: \"hidden-target-id\", expected: 0)": [
+    "d16016ad-b7b8-a430-615a-4df66ebc7f09",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DomainRulePreviewTests.InvalidInputNeverGuesses(host: \"example.com\", ip: \"::ffff:192.000.2.1\", process: null, net: null, source: null, dest: null)": [
+    "03a01ab1-602b-49d5-b238-bb51d363bf46",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DomainRulePreviewTests.ActualNetIpPrefixSemantics(address: \"::ffff:c000:201\", rule: \"IP-CIDR6,::ffff:192.0.2.0/120,PROXY\", yes: False)": [
+    "17af58c8-5d69-d8e8-991f-85995b4c61cd",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.LatencyTrendScaleTests.RangeIsStableForEqualAndExtremeActualDelays": [
+    "54d6985f-031b-0d28-7b2f-c6127324548c",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.FilteredConnectionCloseTests.FirstUnacknowledgedStopsWithoutRetry": [
+    "c5883286-2728-d5e5-fcb0-0328cbcee695",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ManualProxyDraftTests.InvalidHostFailsBeforeMaterialization(host: \"2001:db8::1]\")": [
+    "8c3f64be-6fc1-1399-0f95-7b7991bdd72d",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SavedRouteSearchTests.SearchResolvedLabelsWithoutInspectingProviderSecrets(query: \"日本\", expected: 1)": [
+    "f570d32f-460a-029f-1b15-56cdde1052c7",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ManualProxyDraftTests.InvalidAuthOrSniFailsSafely(protocol: \"https\", user: \"\", password: \"\", sni: \"192.0.2.8\", field: 6)": [
+    "4cadaf5b-3fb0-5cc1-b047-d67b28a55f19",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ProviderUsageObservationTests.InvalidOrPartialCountersAreUnknownNotFabricatedZero(value: \"upload=-1;download=0;total=100\")": [
+    "f476f822-ec7c-8939-1dcf-5f6d9050793e",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ManualProxyDraftTests.InvalidHostFailsBeforeMaterialization(host: \"example.com#x\")": [
+    "fb62970c-ede4-6427-7be6-5941943f71e3",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ScheduledSubscriptionReviewTests.OnlyOneFetchOrReviewAndNoSecondFetchForPending": [
+    "fbb84e99-656f-daf5-35c5-9b20834dcabf",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.NodeTableOrderingTests.AllFourLocalizedLabelsAndHelpAreAvailableWithoutChangingGlobalLanguage": [
+    "63bc9be1-b690-35e3-e259-02e4d7cece99",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ManualProxyDraftTests.InvalidHostFailsBeforeMaterialization(host: \"example.com?x\")": [
+    "0df19b99-ea3e-217f-8261-e6b273175370",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ProfileDisplayRenameTests.InvalidNameRejectedBeforeIo(text: \"name\\0\")": [
+    "a74e72ff-5fbb-d9e8-d07b-2b7704a5c72d",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DomainRulePreviewTests.ActualNetIpPrefixSemantics(address: \"10.0.0.1\", rule: \"IP-CIDR,10.0.0.0/24,DIRECT\", yes: True)": [
+    "abc4bf66-9893-61b7-6e26-3e25e0722912",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ProfileDisplayRenameTests.ValidDisplayNamesTrimWithoutChangingContent(text: \"  我的订阅  \", expected: \"我的订阅\")": [
+    "8564feb4-58d4-4373-bee1-aaf8e3feb879",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DomainRulePreviewTests.InvalidInputNeverGuesses(host: null, ip: null, process: \"not-absolute.exe\", net: null, source: null, dest: null)": [
+    "54499325-d932-919c-cfe5-3988e42bfd12",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DomainRulePreviewTests.InvalidInputNeverGuesses(host: \"example.com/a\", ip: null, process: null, net: null, source: null, dest: null)": [
+    "5fafff02-86aa-6c3c-bb10-e419dafc4f8b",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SavedRouteSearchTests.BlankQueryPreservesOriginalOrderedReferences(query: null)": [
+    "aa0c9dc5-9085-c771-81f7-ef538e90856d",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SystemProxyEvidenceTests.BypassObservationIsLiteralBoundedAndDoesNotResolveActualRoute(bypass: \"*\", expected: \"StandaloneWildcard\")": [
+    "025a790d-a0bc-44c2-55df-e9d3d17f12f1",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ScheduledSubscriptionReviewTests.SettingsRejectUnknownDuplicateSchemaIncorrectTypesAndIntervals": [
+    "3767cff5-99ee-d90d-f5db-fff6a7f6ad7b",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SubscriptionLibraryProjectionTests.SourceAndNameMatrix(source: 1, query: \"ALPHA\", expected: \"a,c\")": [
+    "e57b49dd-6d90-a73e-f5d2-29e94328b285",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SavedRouteSearchTests.BlankQueryPreservesOriginalOrderedReferences(query: \"\\t\\n\")": [
+    "efeb3ddc-f22d-3713-8f01-d308012beec3",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SavedRouteSearchTests.SearchResolvedLabelsWithoutInspectingProviderSecrets(query: \"TOKYO\", expected: 1)": [
+    "2edc7112-9f36-4344-a9e1-ad7c4edd6f99",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SystemProxyEvidenceTests.BypassObservationIsLiteralBoundedAndDoesNotResolveActualRoute(bypass: \"\\t*\", expected: \"Unknown\")": [
+    "bb929b7f-06a4-f6db-b3eb-2139719f34c1",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ManualProxyDraftTests.ActualImporterRoundTripUsesOnlyClosedProviderFields(protocol: \"socks5\", name: \"SOCKS5\", host: \"example.COM\", canonical: \"example.com\", port: \"1\", user: \"\", password: \"\", sni: \"\", tls: False)": [
+    "659eba1f-66d5-bb29-0377-1eda09378dff",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.FilteredConnectionCloseTests.CapIsExactAndNoGlobalHiddenRowsRequested": [
+    "cd27c9d7-3a32-dbd1-49cc-e910c2e29c49",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ProviderUsageObservationTests.ExactIncomingUsageFollowsReviewedIdentityOrIndependentIdOnly": [
+    "1b967a87-3a12-e8de-87e5-e37d8a54728e",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SubscriptionLibraryProjectionTests.StableOrdersKeepUnknownLastAndSameOriginalReferences(rawOrder: 1, expected: \"b,f,c,a,u,d,z\")": [
+    "b0c0e5e2-abf9-fd38-5f1d-bfc60ceb6914",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DomainRulePreviewTests.UnicodePath_ExactOrConservativelyUnknown": [
+    "c9ba7b09-80d9-e2e1-6cff-3d171b4810c8",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DomainRulePreviewTests.ActualNetIpPrefixSemantics(address: \"10.0.1.0\", rule: \"IP-CIDR,10.0.1.1/32,DIRECT\", yes: False)": [
+    "0723287e-e545-fb5b-bb92-a27c510ea352",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ProviderUsageObservationTests.InvalidOrPartialCountersAreUnknownNotFabricatedZero(value: \"upload=1;total=100\")": [
+    "e476c4b1-251c-8652-40e7-882b7d36f293",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DomainRulePreviewTests.DomainPredicates(host: \"a.example.com\", rule: \"DOMAIN,example.com,PROXY\", yes: False)": [
+    "e3943db9-1a5b-3ef7-f134-a8ceca467fe2",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SavedRouteSearchTests.SearchResolvedLabelsWithoutInspectingProviderSecrets(query: \"synthetic-secret\", expected: 0)": [
+    "2b0dbaac-955f-e892-f916-b23236d0252d",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.LatestTrafficRateEvidenceTests.SuspensionRetainsCompleteCountersAndResetLatchButRejectsAnotherEndpoint": [
+    "30f999b0-58ab-3a13-5398-cce048b406bd",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ProviderUsageObservationTests.RedirectAndNestedProviderHeadersNeverReplaceRootObservation(rootHasHeader: True)": [
+    "96b61709-8798-b182-a9d6-972531e22093",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DomainRulePreviewTests.ExactNetworkAndKnownPort(draft: \"NETWORK,tcp,REJECT\", source: null, dest: null, network: \"UDP\", yes: False)": [
+    "df0b2f43-b32a-e5d8-0452-3a05ac3e64a6",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ManualProxyDraftTests.InvalidHostFailsBeforeMaterialization(host: \"127.1\")": [
+    "d5705560-2b7c-1a9f-940e-30bd09ebcb3b",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DomainRulePreviewTests.ActualNetIpPrefixSemantics(address: \"::192.0.2.1\", rule: \"IP-CIDR,192.0.2.0/24,PROXY\", yes: False)": [
+    "68d08322-15cb-fe3d-cca9-985f21ea0b9a",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ManualProxyDraftTests.InvalidPortFailsBeforeMaterialization(port: \"65536\")": [
+    "bb742408-6c19-eea7-6f54-192cd7f56ba3",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DomainRulePreviewTests.MissingMetadataIsNotKnownFalse(draft: \"SRC-PORT,1,DIRECT\", missing: \"SourcePort\")": [
+    "efa3641d-21da-1639-2332-c0cd39579aa7",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DomainRulePreviewTests.ActualNetIpPrefixSemantics(address: \"::ffff:192.0.2.1\", rule: \"IP-CIDR6,::ffff:192.0.2.0/120,PROXY\", yes: False)": [
+    "13a88915-6366-ad4c-6f32-4db544ff56c6",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SystemProxyEvidenceTests.BypassObservationIsLiteralBoundedAndDoesNotResolveActualRoute(bypass: \"*.example.invalid\", expected: \"Other\")": [
+    "b5f8102b-d8f3-8fb1-e277-a08851f530f1",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ManualProxyDraftTests.InvalidHostFailsBeforeMaterialization(host: \"fe80::1%3\")": [
+    "49b96616-d5dd-82de-3922-94a687a79e36",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DomainRulePreviewTests.ActualNetIpPrefixSemantics(address: \"10.0.1.1\", rule: \"IP-CIDR,10.0.1.1/32,DIRECT\", yes: True)": [
+    "c6dc2368-3028-bd06-e6a2-06dcc2d1cb13",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ProfileDisplayRenameTests.InvalidNameRejectedBeforeIo(text: \"\")": [
+    "e8c39907-2c4a-01cb-9c1d-1f30387824b6",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SubscriptionLibraryProjectionTests.SourceAndNameMatrix(source: 2, query: \"\", expected: \"b,d\")": [
+    "9a680e1c-25a2-4afd-4816-f76f423e5858",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SubscriptionLibraryProjectionTests.InvalidViewOptionsCannotSilentlyActAsDefault(source: -1, order: 4)": [
+    "04a069fc-1022-07a3-6db2-337826972eb1",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SystemProxyEvidenceTests.BypassObservationIsLiteralBoundedAndDoesNotResolveActualRoute(bypass: \"x\\0*\", expected: \"Unknown\")": [
+    "87cbb9c9-7e04-87f5-28aa-c2806576daef",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SystemProxyEvidenceTests.BypassObservationIsLiteralBoundedAndDoesNotResolveActualRoute(bypass: \"localhost; * ;private.fixture.invalid\", expected: \"StandaloneWildcard\")": [
+    "9f26d3b4-1acd-aa2b-e7c5-cc6ae3ab2591",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SystemProxyEvidenceTests.BypassObservationIsLiteralBoundedAndDoesNotResolveActualRoute(bypass: \"*.*\", expected: \"Other\")": [
+    "17e8527a-b8d2-2710-3d5c-7df889b1b6ff",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SystemProxyEvidenceTests.NewBypassEvidenceFollowsOriginalEndpointRetirementAndNeverEscapesStaleRead": [
+    "a4f27452-a15f-2e22-cd30-d1b03f36f166",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SubscriptionLibraryProjectionTests.SourceAndNameMatrix(source: 0, query: \"fixture.invalid\", expected: \"\")": [
+    "52c49fa5-8083-031c-0349-17a6b2378293",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SavedRouteSearchTests.LocalizedCurrentDisplayedTargetsAndMissingLabelsAreSearchable": [
+    "362b4336-8cc0-097b-b7e0-223be5533df6",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ProfileDisplayRenameTests.CancellationBeforeCommitNoWriteButDuringAtomicSaveAcknowledged": [
+    "ef3460ee-5211-3d03-e948-0c22a26128f7",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.FilteredConnectionCloseTests.RetiredOwnerBeforeOrDuringBatchNeverDispatchesNext": [
+    "74a2848a-eecc-5be5-adec-1b65348b3a4e",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DomainRulePreviewTests.MappedDestinationRepresentationsAgree(host: \"::ffff:192.0.2.1\", explicitIp: \"192.0.2.1\")": [
+    "adb838ec-04ec-c0ba-2a78-fdfddc1d7fb8",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ProviderUsageObservationTests.InvalidOrPartialCountersAreUnknownNotFabricatedZero(value: \"upload=1.2.3;download=0;total=100\")": [
+    "7bc3828e-d089-4629-5e2c-1c4598c78522",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DomainRulePreviewTests.ActualNetIpPrefixSemantics(address: \"10.0.1.0\", rule: \"IP-CIDR,0.0.0.0/0,DIRECT\", yes: True)": [
+    "5bbc0416-2a6d-e24a-257d-b6d9c7beadb6",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SystemProxyEvidenceTests.BypassObservationIsLiteralBoundedAndDoesNotResolveActualRoute(bypass: \"localhost;<local>;127.*;10.*;192.168.*\", expected: \"Other\")": [
+    "7607dd24-19f0-8191-e7ab-015807dcaecc",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ManualProxyDraftTests.InvalidHostFailsBeforeMaterialization(host: \"a-.example\")": [
+    "df7ab773-2f02-a403-d100-0a0c3b57e1b1",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ProfileDisplayRenameTests.InvalidNameRejectedBeforeIo(text: \"name‮\")": [
+    "01d24285-d03b-0b2e-cf39-b09b87b84924",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SavedRouteSearchTests.SearchResolvedLabelsWithoutInspectingProviderSecrets(query: \"Same\", expected: 2)": [
+    "d3714596-32b6-b696-0109-dc1b9b6ef85e",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ManualProxyDraftTests.InvalidAuthOrSniFailsSafely(protocol: \"socks5\", user: \"private-credential‮\", password: \"fixture\", sni: \"\", field: 4)": [
+    "fe1eeef5-08cd-7d91-763e-596b44d2ec48",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ManualProxyDraftTests.InvalidHostFailsBeforeMaterialization(host: \"0x7f000001\")": [
+    "b9f8731a-0c83-c962-d590-f739a05e8062",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ManualProxyDraftTests.InvalidPortFailsBeforeMaterialization(port: \"8a\")": [
+    "4d1ddcde-e70b-e2eb-41b9-d56d80b04487",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ManualProxyDraftTests.InvalidPortFailsBeforeMaterialization(port: \"１２３\")": [
+    "30f4d2eb-47b1-c215-fc32-cecc96cf92c9",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SystemProxyEvidenceTests.BypassCharacterBoundaryAndKnownDefaultAreExact": [
+    "cc32fd9b-b7e2-82b6-b842-34ba1989116f",
+    "Passed"
+  ]
+}
