@@ -558,7 +558,7 @@
                                     <GridView.ItemTemplate>
                                         <DataTemplate x:DataType="local:ThemeChoice">
                                             <StackPanel Spacing="10">
-                                                <local:ThemePreview Colors="{x:Bind Colors, Mode=OneWay}" IsDark="{x:Bind IsDark, Mode=OneWay}" Height="132"/>
+                                                <local:ThemePreview Preview="{x:Bind Preview, Mode=OneWay}" Height="132"/>
                                                 <TextBlock Text="{x:Bind Name, Mode=OneWay}" FontSize="13" HorizontalAlignment="Center"/>
                                             </StackPanel>
                                         </DataTemplate>

@@ -109,6 +109,7 @@ public sealed partial class MainWindow
             throw new InvalidOperationException($"UI dispatcher stalled during animation: {ticks} ticks, {maxGap:F0} ms gap.");
         Knot.Apply(_knotPalette, KnotState.Idle);
         await Knot.WaitForRenderAsync();
+        await CheckAppearanceAndUpdateRecoveryAsync(capture);
         File.WriteAllText(capture + ".interaction.txt", $"Navigation and busy recovery passed. UI heartbeat: {ticks} ticks, maximum gap {maxGap:F1} ms.");
     }
 }

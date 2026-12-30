@@ -16,6 +16,8 @@ public sealed partial class MainWindow
     private AppearanceSetting _appearance = AppearanceSetting.Default;
     private bool _appearanceDark;
     private bool _applyingAppearance;
+    private int _appliedPalette = -1;
+    private AppearancePreferenceWriter? _appearanceWriter;
     private readonly List<ThemeChoice> _themeChoices = new();
     private global::Windows.UI.ViewManagement.UISettings? _uiSettings;
     private Microsoft.UI.Dispatching.DispatcherQueue? _appearanceDispatcher;
@@ -107,32 +109,55 @@ public sealed partial class MainWindow
 
     private void ApplyAppearance(bool save, bool? knownSystemDark = null)
     {
-        var theme = Appearance.Themes[_appearance.Theme];
-        _appearanceDark = _appearance.ResolveDark(knownSystemDark ?? SystemIsDark());
-        SetThemeBrushes(false, theme.Light, theme.ExactGround);
-        SetThemeBrushes(true, theme.Dark, theme.ExactGround);
-        RootGrid.RequestedTheme = _appearanceDark ? ElementTheme.Dark : ElementTheme.Light;
-        var colors = theme.For(_appearanceDark);
-        ApplyCaptionColors(Rgb(colors.Ink), Rgb(colors.Muted));
-        // With Mica the base is translucent so the wallpaper tints the window; captures and non-Mica systems get an opaque base.
-        BackdropFallback.Opacity = _micaActive && !CaptureRequested ? (_appearanceDark ? 0.86 : 0.80) : 1;
-
         _applyingAppearance = true;
         try
         {
+            var theme = Appearance.Themes[_appearance.Theme];
+            _appearanceDark = _appearance.ResolveDark(knownSystemDark ?? SystemIsDark());
+            // Both dictionaries already contain the selected palette. A light/dark
+            // toggle only changes the active dictionary, not every resource brush.
+            if (_appliedPalette != _appearance.Theme)
+            {
+                SetThemeBrushes(false, theme.Light, theme.ExactGround);
+                SetThemeBrushes(true, theme.Dark, theme.ExactGround);
+                _appliedPalette = _appearance.Theme;
+            }
+            // Changing resources/RequestedTheme can synchronously rebuild
+            // selectors. Keep their handlers suppressed for the complete switch.
+            RootGrid.RequestedTheme = _appearanceDark ? ElementTheme.Dark : ElementTheme.Light;
+            var colors = theme.For(_appearanceDark);
+            ApplyCaptionColors(Rgb(colors.Ink), Rgb(colors.Muted));
+            // With Mica the base is translucent so the wallpaper tints the window; captures and non-Mica systems get an opaque base.
+            BackdropFallback.Opacity = _micaActive && !CaptureRequested ? (_appearanceDark ? 0.86 : 0.80) : 1;
+
             foreach (var choice in _themeChoices) choice.SetDark(_appearanceDark);
             ThemeGallery.SelectedIndex = _appearance.Theme;
             ModeSelector.SelectedIndex = (int)_appearance.Mode;
+            ThemeToggleGlyph.Glyph = _appearanceDark ? "" : ""; // sun: go light / moon: go dark
+            UpdateKnotPalette();
+            UpdateNavigation();
+            UpdateDashboard();
         }
         finally { _applyingAppearance = false; }
-        ThemeToggleGlyph.Glyph = _appearanceDark ? "" : ""; // sun: go light / moon: go dark
-        UpdateKnotPalette();
-        UpdateNavigation();
-        UpdateDashboard();
         if (!save) return;
-        try { AtomicFile.WriteAllBytes(_themePath, System.Text.Encoding.UTF8.GetBytes(_appearance.Serialize())); }
-        catch (IOException) { MessageText.Text = L.T("外观已切换，但偏好未能保存。"); }
-        catch (UnauthorizedAccessException) { MessageText.Text = L.T("外观已切换，但偏好未能保存。"); }
+        if (_closed || _shuttingDown) return;
+        var queue = DispatcherQueue;
+        _appearanceWriter ??= new(
+            setting => AtomicFile.WriteAllBytes(_themePath, System.Text.Encoding.UTF8.GetBytes(setting.Serialize())),
+            revision =>
+            {
+                try
+                {
+                    queue.TryEnqueue(() =>
+                    {
+                        if (!_closed && !_shuttingDown && _appearanceWriter?.IsLatest(revision) == true)
+                            Toast(L.T("外观已切换，但偏好未能保存。"), MessageKind.Warning);
+                    });
+                }
+                catch (Exception error) when (error is InvalidOperationException or System.Runtime.InteropServices.COMException)
+                { System.Diagnostics.Debug.WriteLine("Appearance save feedback unavailable: " + error.GetType().Name); }
+            });
+        _appearanceWriter.Request(_appearance);
     }
 
     private static WinColor Rgb(string hex, double opacity = 1)
@@ -242,20 +267,21 @@ public sealed partial class MainWindow
 
     private void ModeSelector_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (!_initialized || _applyingAppearance || ModeSelector.SelectedIndex < 0 || ModeSelector.SelectedIndex == (int)_appearance.Mode) return;
+        if (!_initialized || _closed || _shuttingDown || _applyingAppearance || ModeSelector.SelectedIndex < 0 || ModeSelector.SelectedIndex == (int)_appearance.Mode) return;
         _appearance = _appearance with { Mode = (AppearanceMode)ModeSelector.SelectedIndex };
         ApplyAppearance(true);
     }
 
     private void ThemeGallery_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (!_initialized || _applyingAppearance || ThemeGallery.SelectedIndex < 0 || ThemeGallery.SelectedIndex == _appearance.Theme) return;
+        if (!_initialized || _closed || _shuttingDown || _applyingAppearance || ThemeGallery.SelectedIndex < 0 || ThemeGallery.SelectedIndex == _appearance.Theme) return;
         _appearance = _appearance with { Theme = ThemeGallery.SelectedIndex };
         ApplyAppearance(true);
     }
 
     private void ThemeToggle_Click(object sender, RoutedEventArgs e)
     {
+        if (!_initialized || _closed || _shuttingDown || _applyingAppearance) return;
         _appearance = _appearance with { Mode = _appearanceDark ? AppearanceMode.Light : AppearanceMode.Dark };
         ApplyAppearance(true);
     }

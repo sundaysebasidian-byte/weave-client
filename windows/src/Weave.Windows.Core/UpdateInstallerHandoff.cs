@@ -5,19 +5,23 @@ namespace Weave.Windows.Core;
 internal readonly record struct UpdateInstallerExit(int? ExitCode)
 {
     internal const string UnconfirmedKey = "安装程序可能仍在运行，尚未确认结束。请先处理已打开的安装程序，结束后重新打开 Weave。";
+    internal const string RunningKey = "安装程序仍在运行。请完成或关闭当前安装程序，结束后可以直接重试。";
+    internal const string MaintenanceKey = "另一项 Weave 安装或卸载仍在运行。请完成后重试。";
+    internal const string MaintenanceUnknownKey = "暂时无法确认 Weave 安装锁的状态，请完成正在进行的安装后重试。";
     internal const string ZeroKey = "安装程序已退出。请从开始菜单重新打开 Weave，确认当前版本。";
     internal const string NonzeroKey = "安装未报告成功，可能已取消或失败。请按安装程序提示处理后重试。";
     internal bool IsWarning => ExitCode is not null and not 0;
     internal string? FeedbackKey => ExitCode switch { null => null, 0 => ZeroKey, _ => NonzeroKey };
 }
 
-// One updater-owned process handle. Never stop the installer, poll it,
-// claim descendant drain, or clean its staged file while exit is uncertain.
+// One updater-owned process handle. Never stop the installer, guess a
+// replacement PID, claim descendant drain, or clean its stage while exit is
+// uncertain. A later explicit check may reconcile the exact retained handle.
 // The caller retains the existing verified file/directory leases during Launch.
 internal sealed class UpdateInstallerHandoff<TProcess> where TProcess : class, IDisposable
 {
     private TProcess? _process;
-    private bool _launchAttempted, _acquired, _unidentified, _observing, _exitObserved;
+    private bool _launchAttempted, _acquired, _unidentified, _observationAttempted, _waiting, _exitObserved;
 
     internal bool HasAcquiredProcess => _acquired;
     internal bool ExitObserved => _exitObserved;
@@ -43,17 +47,38 @@ internal sealed class UpdateInstallerHandoff<TProcess> where TProcess : class, I
     internal async Task<UpdateInstallerExit> ObserveExitAsync(Func<TProcess, CancellationToken, Task> wait,
         Func<TProcess, int> readExitCode, CancellationToken token)
     {
-        if (_process is not { } process || _observing) throw new InvalidOperationException("No new installer wait.");
-        _observing = true;
-        token.ThrowIfCancellationRequested();
-        await wait(process, token).ConfigureAwait(false);
-        // A successful exact process wait is independent from reading its
-        // result or cancellation of the observing app after that wait.
-        _exitObserved = true;
-        token.ThrowIfCancellationRequested();
-        int code = readExitCode(process);
-        token.ThrowIfCancellationRequested();
-        return new UpdateInstallerExit(code);
+        if (_process is not { } process || _observationAttempted) throw new InvalidOperationException("No new installer wait.");
+        _observationAttempted = true;
+        _waiting = true;
+        try
+        {
+            token.ThrowIfCancellationRequested();
+            await wait(process, token).ConfigureAwait(false);
+            // A successful exact process wait is independent from reading its
+            // result or cancellation of the observing app after that wait.
+            _exitObserved = true;
+            token.ThrowIfCancellationRequested();
+            int code = readExitCode(process);
+            token.ThrowIfCancellationRequested();
+            return new UpdateInstallerExit(code);
+        }
+        finally { _waiting = false; }
+    }
+
+    // Read-only while an initial asynchronous wait is in progress; the
+    // UI can honor a real installer close request instead of hiding to tray.
+    internal InstallerProcessState InspectProcess(Func<TProcess, InstallerProcessState> probe)
+    {
+        if (_exitObserved) return InstallerProcessState.Exited;
+        return _process is { } process ? probe(process) : InstallerProcessState.Unknown;
+    }
+
+    internal InstallerProcessState RecheckExit(Func<TProcess, InstallerProcessState> probe)
+    {
+        if (_waiting) return InstallerProcessState.Unknown;
+        var state = InspectProcess(probe);
+        if (state == InstallerProcessState.Exited) _exitObserved = true;
+        return state;
     }
 
     internal void ReleaseHandle()
