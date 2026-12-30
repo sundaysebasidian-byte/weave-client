@@ -20,11 +20,12 @@ public partial class App : Application
         {
             var directory = AppPaths.DataRoot;
             Directory.CreateDirectory(directory);
-            try { _instanceLock = new FileStream(Path.Combine(directory, "desktop-instance.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
-            catch (IOException) { /* Activate the existing instance below. */ }
+            var lockPath = Path.Combine(directory, "desktop-instance.lock");
+            _instanceLock = TryAcquireInstanceLock(lockPath);
             if (_instanceLock is null)
             {
-                var current = System.Diagnostics.Process.GetCurrentProcess();
+                using var current = System.Diagnostics.Process.GetCurrentProcess();
+                var delivered = false;
                 foreach (var process in System.Diagnostics.Process.GetProcessesByName(current.ProcessName))
                 {
                     using (process)
@@ -32,14 +33,17 @@ public partial class App : Application
                         try
                         {
                             if (process.Id == current.Id || process.SessionId != current.SessionId) continue;
-                            if (WindowActivation.TryShow(process.Id)) break;
+                            if (WindowActivation.TryShow(process.Id)) { delivered = true; break; }
                         }
                         catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception)
                         { /* Another instance may exit while its window is being found. */ }
                     }
                 }
-                Exit();
-                return;
+                // A previous owner may have exited before its matching window
+                // was found. One new exclusive open can recover that race; no
+                // polling or second window while another owner still holds it.
+                if (!delivered) _instanceLock = TryAcquireInstanceLock(lockPath);
+                if (_instanceLock is null) { Exit(); return; }
             }
             AppDomain.CurrentDomain.ProcessExit += (_, _) => _instanceLock?.Dispose();
             MainWindow = new MainWindow();
@@ -47,6 +51,13 @@ public partial class App : Application
             _ = MainWindow.WatchWindowsUpdatesAsync();
         }
         catch (Exception error) { RecordStartupFailure(error); throw; }
+    }
+
+    private static FileStream? TryAcquireInstanceLock(string path)
+    {
+        try { return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
+        catch (IOException error) when (error.HResult == unchecked((int)0x80070020))
+        { return null; } // Windows ERROR_SHARING_VIOLATION only; disk/access failures are real startup errors.
     }
 
     internal static void RecordStartupFailure(Exception error)

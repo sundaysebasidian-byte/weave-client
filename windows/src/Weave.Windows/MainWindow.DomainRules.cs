@@ -7,9 +7,14 @@ namespace Weave.Windows;
 public sealed partial class MainWindow
 {
     private bool _domainRestoreOpen;
+    private ulong _domainEditorRevision;
     private (string Draft, string Saved, string Language, string Message)? _domainValidation;
 
-    private void DomainRulesBox_TextChanged(object sender, TextChangedEventArgs e) => RefreshDomainDraftSurface();
+    private void DomainRulesBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        _domainEditorRevision = unchecked(_domainEditorRevision + 1);
+        RefreshDomainDraftSurface();
+    }
 
     private void RefreshDomainDraftSurface()
     {
@@ -18,7 +23,8 @@ public sealed partial class MainWindow
         var text = DomainRulesBox.Text;
         var dirty = _domainDraft.Differs(text);
         var rule = RoutingSelector.SelectedIndex == (int)RoutingMode.Rule;
-        DomainRuleRestoreButton.IsEnabled = ready && dirty && !_busy && !_domainRestoreOpen;
+        DomainRuleRestoreButton.IsEnabled = ready && dirty && !_busy && !_domainRestoreOpen && !_domainPreviewOpen;
+        DomainRulePreviewButton.IsEnabled = ready && !_busy && !_domainRestoreOpen && !_domainPreviewOpen;
         var status = ready ? L.T(dirty
             ? rule ? "未保存的修改。使用规则模式连接前，请保存或恢复已保存文本。" : "未保存的修改。所选模式不使用这些规则；草稿未生效。"
             : rule ? "当前文本与已保存文本一致。保存不会直接改变运行中的连接。" : "当前文本与已保存文本一致。所选模式不使用这些规则。") : "";
@@ -173,8 +179,10 @@ public sealed partial class MainWindow
 
     private async void RestoreDomainRules_Click(object sender, RoutedEventArgs e)
     {
-        if (_closed || _shuttingDown || _busy || _domainRestoreOpen || _page != "2" ||
+        if (_closed || _shuttingDown || _busy || _domainRestoreOpen || _domainPreviewOpen || _page != "2" ||
             !_dataLoaded || !_model.LibraryViewUsable || _domainDraft.CaptureRestore(DomainRulesBox.Text) is not { } capture) return;
+        var visit = _pageVisits.Current;
+        var revision = _domainEditorRevision;
         _domainRestoreOpen = true;
         try
         {
@@ -187,8 +195,11 @@ public sealed partial class MainWindow
                 DefaultButton = ContentDialogButton.Close, XamlRoot = RootGrid.XamlRoot, RequestedTheme = RootGrid.ActualTheme,
             };
             if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
-            if (_closed || _shuttingDown || _busy || _page != "2" || !_dataLoaded || !_model.LibraryViewUsable) return;
-            var restored = _domainDraft.ResolveRestore(capture, DomainRulesBox.Text);
+            if (_closed || _shuttingDown || _hiddenToTray || _minimized || _busy || _page != "2" ||
+                !_pageVisits.IsCurrent(visit) || !DomainRulesExpander.IsExpanded || !_dataLoaded || !_model.LibraryViewUsable) return;
+            // The confirmation covers exactly the old editor generation, not
+            // another visit or a changed-then-restored string in the same page.
+            var restored = _domainEditorRevision == revision ? _domainDraft.ResolveRestore(capture, DomainRulesBox.Text) : null;
             if (restored is null)
             {
                 MessageText.Text = L.T("规则草稿或已保存文本已变化，未恢复。");
@@ -214,7 +225,7 @@ public sealed partial class MainWindow
 
     private void ValidateRules_Click(object sender, RoutedEventArgs e)
     {
-        if (_closed || _shuttingDown || _busy || _domainRestoreOpen || RejectUnavailableLibrary()) return;
+        if (_closed || _shuttingDown || _busy || _domainRestoreOpen || _domainPreviewOpen || RejectUnavailableLibrary()) return;
         if (!_dataLoaded)
         {
             MessageText.Text = L.T("本地规则尚未成功读取。请在分流页重试读取后再保存或连接。");

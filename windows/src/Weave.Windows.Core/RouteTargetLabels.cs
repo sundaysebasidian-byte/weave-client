@@ -84,6 +84,7 @@ internal sealed class RouteTargetLabelProjection : IDisposable
     private readonly Func<bool> _isTrusted;
     private readonly Func<Action, bool> _enqueue;
     private readonly Action? _presentationWarning;
+    private readonly Action? _presentationCommitted;
     private readonly HashSet<WindowsAppRoute> _pending = new(ReferenceEqualityComparer.Instance);
     private RouteTargetLabelCatalog? _catalog;
     private bool _catalogDirty = true, _allRows = true, _scheduled, _disposed;
@@ -91,10 +92,11 @@ internal sealed class RouteTargetLabelProjection : IDisposable
 
     internal RouteTargetLabelProjection(ObservableCollection<SubscriptionRecord> profiles,
         ObservableCollection<WindowsAppRoute> routes, Func<bool> isTrusted, Func<Action, bool> enqueue,
-        Action? presentationWarning = null)
+        Action? presentationWarning = null, Action? presentationCommitted = null)
     {
         _profiles = profiles; _routes = routes; _isTrusted = isTrusted; _enqueue = enqueue;
         _presentationWarning = presentationWarning;
+        _presentationCommitted = presentationCommitted;
         _profiles.CollectionChanged += ProfilesChanged;
         _routes.CollectionChanged += RoutesChanged;
         Schedule();
@@ -118,6 +120,13 @@ internal sealed class RouteTargetLabelProjection : IDisposable
             if ((args.Action is NotifyCollectionChangedAction.Add or NotifyCollectionChangedAction.Replace) && args.NewItems is { } rows)
                 foreach (WindowsAppRoute route in rows) _pending.Add(route);
         }
+        Schedule();
+    }
+
+    internal void RefreshProfileLabels()
+    {
+        if (_disposed) return;
+        _catalogDirty = _allRows = true;
         Schedule();
     }
 
@@ -157,6 +166,13 @@ internal sealed class RouteTargetLabelProjection : IDisposable
         foreach (var route in apply)
         {
             try { route.ApplyTargetPresentation(catalog?.Resolve(route.Target) ?? RouteTargetPresentation.Unverified(route.Target)); }
+            catch (Exception error) when (error is InvalidOperationException or COMException) { warning = true; }
+        }
+        // One callback after the entire set of actual row labels is updated.
+        // Search is a view concern and must not expand per-row work.
+        if (!_disposed && apply.Length > 0)
+        {
+            try { _presentationCommitted?.Invoke(); }
             catch (Exception error) when (error is InvalidOperationException or COMException) { warning = true; }
         }
         if (warning)

@@ -47,6 +47,7 @@ public sealed class KnotView : UserControl
     private int _renderGeneration;
     private bool _unloaded = true;
     private bool _sealedForClose;
+    private IDisposable? _motionObservation;
     private XamlRoot? _observedRoot;
     private double _rasterScale;
 
@@ -75,6 +76,9 @@ public sealed class KnotView : UserControl
             // Reconcile the actual element before enabling the loaded path.
             ReconcileElementVisibility();
             _unloaded = false;
+            _motionObservation?.Dispose();
+            _motionObservation = PageMotion.Observe(this, static (owner, _) =>
+                ((KnotView)owner).ReconcileMotionPreference());
             _observedRoot = XamlRoot;
             if (_observedRoot is not null) _observedRoot.Changed += RasterScaleChanged;
             _rasterScale = XamlRoot?.RasterizationScale ?? 1;
@@ -95,6 +99,8 @@ public sealed class KnotView : UserControl
 
     private void SuspendRendering()
     {
+        _motionObservation?.Dispose();
+        _motionObservation = null;
         if (_unloaded) return;
         _unloaded = true;
         ++_renderGeneration;
@@ -118,6 +124,15 @@ public sealed class KnotView : UserControl
     private void ReconcileElementVisibility()
     {
         if (_sealedForClose || !_presentation.SetElementVisible(Visibility == Microsoft.UI.Xaml.Visibility.Visible)) return;
+        ReconcileEffectiveVisibility();
+    }
+
+    private void ReconcileMotionPreference()
+    {
+        if (_unloaded || _sealedForClose) return;
+        // Reuse the existing visibility generation/target settlement; it
+        // fences old raster work, stops ongoing weaving/fades and resumes
+        // only a still-current visible connecting target when motion returns.
         ReconcileEffectiveVisibility();
     }
 
@@ -184,8 +199,16 @@ public sealed class KnotView : UserControl
         _presentation.Request(state);
         _palette = palette;
         if (!CanRender) { SettleTarget(); return; }
-        StopWeaving();
-        _fade?.Stop();
+        if (!PageMotion.AnimationsAllowed)
+        {
+            StopPresentationMotion();
+            ResetCompositing();
+        }
+        else
+        {
+            StopWeaving();
+            _fade?.Stop();
+        }
         _renderGeneration++;
         _state = state; _progress = progress;
         _back.Source = null;
@@ -272,6 +295,7 @@ public sealed class KnotView : UserControl
         var generation = _renderGeneration;
         await WaitForRenderAsync();
         if (!CanRender || generation != _renderGeneration) return;
+        if (!PageMotion.AnimationsAllowed) { ReconcileMotionPreference(); return; }
         CrossFade(duration, scale);
         if (ignite) Ignite();
     }
@@ -290,7 +314,15 @@ public sealed class KnotView : UserControl
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
         var timer = DispatcherQueue.CreateTimer();
         timer.Interval = TimeSpan.FromMilliseconds(33);
-        timer.Tick += (_, _) => { if (ReferenceEquals(_timer, timer) && CanRender && frame(System.Diagnostics.Stopwatch.GetElapsedTime(started))) StopWeaving(); };
+        timer.Tick += (_, _) =>
+        {
+            if (!ReferenceEquals(_timer, timer) || !CanRender) return;
+            // Cached event-driven value, not an OS query per frame. This
+            // prevents another visible motion frame while the event's owner
+            // callback is still queued on the same dispatcher.
+            if (!PageMotion.AnimationsAllowed) { ReconcileMotionPreference(); return; }
+            if (frame(System.Diagnostics.Stopwatch.GetElapsedTime(started))) StopWeaving();
+        };
         _timer = timer;
         timer.Start();
     }

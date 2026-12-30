@@ -84,4 +84,55 @@ public class SystemProxyEvidenceTests
         Assert.Equal(ManualWebProxy.Unknown,SystemProxyEvidence.Inspect(0,"127.0.0.1:0",false).Manual);
         Assert.Equal(ManualWebProxy.Unknown,SystemProxyEvidence.Inspect(1,new string('x',8193),false).Manual);
     }
+    [Theory]
+    [InlineData(null, "None")]
+    [InlineData("", "None")]
+    [InlineData("   ", "None")]
+    [InlineData("<local>;localhost;127.*;10.*;192.168.*", "ExactWeave")]
+    [InlineData("localhost;<local>;127.*;10.*;192.168.*", "Other")]
+    [InlineData(" <local>;localhost;127.*;10.*;192.168.* ", "Other")]
+    [InlineData("*.example.invalid", "Other")]
+    [InlineData("*.*", "Other")]
+    [InlineData("host*;another.invalid", "Other")]
+    [InlineData("*", "StandaloneWildcard")]
+    [InlineData("localhost; * ;private.fixture.invalid", "StandaloneWildcard")]
+    [InlineData("host.invalid * other.invalid", "StandaloneWildcard")]
+    [InlineData("x\n*", "Unknown")]
+    [InlineData("x\u0000*", "Unknown")]
+    [InlineData("\t*", "Unknown")]
+    public void BypassObservationIsLiteralBoundedAndDoesNotResolveActualRoute(string? bypass, string expected)
+    {
+        Assert.Equal(expected, SystemProxyEvidence.InspectBypass(bypass).ToString());
+        Assert.Equal(ManualProxyBypass.Unknown,SystemProxyEvidence.Inspect(49152,"127.0.0.1:49152",false).Bypass);
+        var current = SystemProxyEvidence.Inspect(49152,"127.0.0.1:49152",true)
+            with { Bypass = SystemProxyEvidence.InspectBypass(bypass) };
+        Assert.Equal(ManualWebProxy.Weave,current.Manual);
+        Assert.True(current.Automatic);
+        Assert.DoesNotContain("private.fixture.invalid",current.ToString(),StringComparison.Ordinal);
+        Assert.DoesNotContain("private.fixture.invalid",current.BypassMessage,StringComparison.Ordinal);
+        Assert.DoesNotContain("host.invalid",current.ToString(),StringComparison.Ordinal);
+        Assert.DoesNotContain("host.invalid",current.BypassMessage,StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void BypassCharacterBoundaryAndKnownDefaultAreExact()
+    {
+        Assert.Equal("<local>;localhost;127.*;10.*;192.168.*",SystemProxyEvidence.OwnedBypass);
+        Assert.Equal(ManualProxyBypass.Other,SystemProxyEvidence.InspectBypass(new string('x',8192)));
+        Assert.Equal(ManualProxyBypass.Unknown,SystemProxyEvidence.InspectBypass(new string('x',8193)));
+        Assert.Equal(ManualProxyBypass.Unknown,SystemProxyEvidence.InspectBypass("*;"+new string('x',8191)));
+    }
+
+    [Fact]
+    public async Task NewBypassEvidenceFollowsOriginalEndpointRetirementAndNeverEscapesStaleRead()
+    {
+        var endpoint=new ConnectionEndpoint(49152,true,new Dictionary<string,int>());
+        var evidence=new SystemProxyEvidence(ManualWebProxy.Weave,true,ManualProxyBypass.StandaloneWildcard);
+        bool current=true;int reads=0;
+        var valid=await SystemProxySnapshot.ReadAsync(endpoint,()=>current,_=>{reads++;return Task.FromResult<SystemProxyEvidence?>(evidence);});
+        Assert.Same(evidence,valid.Evidence);Assert.Equal(1,reads);
+        var stale=await SystemProxySnapshot.ReadAsync(endpoint,()=>current,_=>{reads++;current=false;return Task.FromResult<SystemProxyEvidence?>(evidence);});
+        Assert.Equal(2,reads);Assert.Null(stale.Evidence);Assert.False(stale.Current);
+        await SystemProxySnapshot.ReadAsync(endpoint,()=>current,_=>throw new InvalidOperationException("stale snapshot must not read"));
+    }
 }

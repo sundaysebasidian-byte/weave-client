@@ -6,6 +6,7 @@ namespace Weave.Windows.Core;
 // Never retain raw proxy/PAC/bypass strings in this result.
 internal enum LocalProxyHandshake { Stale, ConnectNotEstablished, HandshakeIncomplete, UnexpectedResponse, Answered }
 internal enum ManualWebProxy { Unknown, None, Weave, Other, HttpOnlyWeave, HttpsOnlyWeave }
+internal enum ManualProxyBypass { Unknown, None, ExactWeave, Other, StandaloneWildcard }
 
 // The manual web-proxy setting is installed in both connection modes. Its ownership
 // and the kernel TUN route are separate observations, not substitutes for one another.
@@ -52,8 +53,36 @@ internal sealed class SystemProxyPanelLease(ConnectionEndpoint endpoint, long re
     }
 }
 
-internal sealed record SystemProxyEvidence(ManualWebProxy Manual, bool Automatic)
+internal sealed record SystemProxyEvidence(ManualWebProxy Manual, bool Automatic,
+    ManualProxyBypass Bypass = ManualProxyBypass.Unknown)
 {
+    // Shared with the writer, for a literal comparison only. No bypass policy
+    // is evaluated or modified by the snapshot.
+    internal const string OwnedBypass = "<local>;localhost;127.*;10.*;192.168.*";
+    internal const int BypassCharacterLimit = 8192;
+
+    internal static ManualProxyBypass InspectBypass(string? bypass)
+    {
+        if (bypass is null) return ManualProxyBypass.None;
+        if (bypass.Length > BypassCharacterLimit || bypass.Any(char.IsControl)) return ManualProxyBypass.Unknown;
+        if (string.IsNullOrWhiteSpace(bypass)) return ManualProxyBypass.None;
+        if (string.Equals(bypass, OwnedBypass, StringComparison.Ordinal)) return ManualProxyBypass.ExactWeave;
+        // Only describe a literal standalone wildcard. Neither this nor a
+        // literal default match proves how a browser handles any destination.
+        return bypass.Split([';', ' '], StringSplitOptions.RemoveEmptyEntries).Any(part => part == "*")
+            ? ManualProxyBypass.StandaloneWildcard : ManualProxyBypass.Other;
+    }
+
+    internal string BypassMessage => L.T(Bypass switch
+    {
+        ManualProxyBypass.None => "Windows 未返回手动代理绕过列表；实际浏览器路径仍需核验。",
+        ManualProxyBypass.ExactWeave => "手动代理绕过列表文本与 Weave 默认值完全一致；尚未核验浏览器实际路径。",
+        ManualProxyBypass.StandaloneWildcard => "手动代理绕过列表含单独的 * 通配符，可能导致广泛绕过代理。请检查 Windows 代理例外设置。",
+        ManualProxyBypass.Other => "手动代理绕过列表文本不同于 Weave 默认值；若网页异常，请检查 Windows 代理例外设置。",
+        _ => "无法核对 Windows 手动代理绕过列表；实际浏览器路径未知。",
+    });
+
+
     internal static SystemProxyEvidence Inspect(int expectedPort, string? manualProxy, bool automatic)
     {
         if (expectedPort is < 1 or > 65535) return new(ManualWebProxy.Unknown, automatic);

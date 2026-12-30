@@ -45,14 +45,57 @@ public sealed class SubscriptionRecord : System.ComponentModel.INotifyPropertyCh
         PropertyChanged?.Invoke(this, new(nameof(RefreshAccessibleHelp)));
         PropertyChanged?.Invoke(this, new(nameof(HealthCoverageText)));
         PropertyChanged?.Invoke(this, new(nameof(HealthCoverageHelp)));
+        PropertyChanged?.Invoke(this, new(nameof(ProviderUsageCaption)));
+        PropertyChanged?.Invoke(this, new(nameof(ProviderUsageHelp)));
     }
     public required string Id { get; init; }
     public required string Name { get; set; }
+
+    // UI-owned after an acknowledged name-only vault write. Preserve the
+    // exact live provider record and its volatile probe/quota/refresh state.
+    internal void PublishDisplayName(string name)
+    {
+        if (Name == name) return;
+        Name = name;
+        PropertyChanged?.Invoke(this, new(nameof(Name)));
+        PropertyChanged?.Invoke(this, new(nameof(Monogram)));
+    }
     public required string Source { get; init; }
     public required string Payload { get; init; }
     public required string ProviderYaml { get; init; }
     public List<ProxyNode> Nodes { get; init; } = new();
     public DateTimeOffset UpdatedAt { get; init; } = DateTimeOffset.UtcNow;
+
+    // Session-only, provider-reported evidence. No vault/undo/archive data and
+    // no extra network request. Reopening a saved profile gives unknown.
+    private ProviderUsageRead? _providerUsage;
+    [JsonIgnore]
+    internal ProviderUsageRead? ProviderUsage => _providerUsage;
+    [JsonIgnore]
+    public string ProviderUsageCaption => _providerUsage?.Caption(L.Language == "en") ??
+        (L.Language == "en" ? "No accepted provider quota this run. Refresh to check." : "本次运行尚无已接受的服务商额度报告。可刷新订阅查询。");
+    [JsonIgnore]
+    public string ProviderUsageHelp => !ProfileRefresh.CanRefresh(this)
+        ? L.T("本地来源没有服务商额度。")
+        : _providerUsage?.Description(L.Language == "en") ?? ProviderUsageCaption;
+
+    internal void AcceptProviderUsage(ProviderUsageRead? reading)
+    {
+        if (reading is not null && !ProfileRefresh.CanRefresh(this)) return;
+        if (Equals(_providerUsage, reading)) return;
+        _providerUsage = reading;
+        PropertyChanged?.Invoke(this, new(nameof(ProviderUsageCaption)));
+        PropertyChanged?.Invoke(this, new(nameof(ProviderUsageHelp)));
+    }
+
+    // Only an actual successful root GET yields a non-null reading (which
+    // itself can explicitly lack a usable header). Never infer quota from a
+    // local import or copy a reading across different source identities.
+    internal void AcceptProviderUsageFrom(SubscriptionRecord incoming)
+    {
+        if (incoming.ProviderUsage is { } reading && string.Equals(Source, incoming.Source, StringComparison.Ordinal))
+            AcceptProviderUsage(reading);
+    }
 
     [JsonIgnore]
     public string Summary => L.F($"{Nodes.Count} 个节点 · {UpdatedAt.ToLocalTime():yyyy-MM-dd HH:mm}");
@@ -216,9 +259,16 @@ public sealed class WindowsNetworkOptions
 
 public sealed record DomainRoute(string Kind, string Value, string Target)
 {
-    public static IReadOnlyList<DomainRoute> Parse(string text)
+    public static IReadOnlyList<DomainRoute> Parse(string text) =>
+        ParseCore(text, static (_, rule) => rule);
+
+    internal readonly record struct Located(int Line, DomainRoute Rule);
+    internal static IReadOnlyList<Located> ParseLocated(string text) =>
+        ParseCore(text, static (line, rule) => new Located(line, rule));
+
+    private static IReadOnlyList<T> ParseCore<T>(string text, Func<int, DomainRoute, T> select)
     {
-        var rules = new List<DomainRoute>();
+        var rules = new List<T>();
         var lineNumber = 0;
         using var reader = new StringReader(text);
         while (reader.ReadLine() is { } line)
@@ -226,7 +276,7 @@ public sealed record DomainRoute(string Kind, string Value, string Target)
             lineNumber++;
             var input = line.Trim();
             if (input.Length == 0 || input.StartsWith('#')) continue;
-            try { rules.Add(ParseRule(input)); }
+            try { rules.Add(select(lineNumber, ParseRule(input))); }
             catch (InvalidDataException error)
             { throw new InvalidDataException(L.F($"第 {lineNumber} 行：{error.Message}"), error); }
             if (rules.Count > 2000) throw new InvalidDataException(L.T("规则数量超过 2000 条"));

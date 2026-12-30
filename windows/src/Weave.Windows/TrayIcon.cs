@@ -5,11 +5,20 @@ namespace Weave.Windows;
 
 /// <summary>What the tray menu needs to know about the window right now.</summary>
 internal readonly record struct TrayState(bool Connected, bool Connecting, bool Busy,
-    CancellationTokenSource? ReconnectStopOwner = null, bool ReconnectCancellationRequested = false)
+    CancellationTokenSource? ReconnectStopOwner = null, bool ReconnectCancellationRequested = false,
+    CancellationTokenSource? ConnectOwner = null, ConnectionEndpoint? Endpoint = null, long NetworkRevision = 0)
 {
     internal string ToggleLabel => ReconnectStopOwner is not null
         ? L.T(ReconnectCancellationRequested ? "等待停止完成" : "取消重新连接")
         : L.T(Connecting ? "取消连接" : Connected ? "断开连接" : "连接");
+
+    // Native popup menus can remain open through a different session. An
+    // ordinary action must still refer to the same reference, not a value-equal
+    // replacement endpoint or an idle state after a complete connect cycle.
+    internal bool SameStableAction(TrayState current) => !Busy && !current.Busy &&
+        !Connecting && !current.Connecting && ReconnectStopOwner is null && current.ReconnectStopOwner is null &&
+        ConnectOwner is null && current.ConnectOwner is null && Connected == current.Connected &&
+        NetworkRevision == current.NetworkRevision && ReferenceEquals(Endpoint, current.Endpoint);
 }
 
 /// <summary>Small native tray integration; no timer, web view or background UI rendering.</summary>
@@ -28,6 +37,7 @@ internal sealed class TrayIcon : IDisposable
     private IntPtr _icon;
     private string _tip = "Weave";
     private bool _disposed;
+    private bool _instanceMarkerRegistered;
     public bool Available { get; private set; }
 
     public TrayIcon(IntPtr window, Func<TrayState> state, Action show, Action<TrayState> toggle, Action exit, Action resume, Action<string> feedback)
@@ -37,9 +47,10 @@ internal sealed class TrayIcon : IDisposable
         _feedback = feedback;
         _taskbarCreated = RegisterWindowMessage("TaskbarCreated");
         // Allow only the harmless show-window message across normal/elevated launches.
-        ChangeWindowMessageFilterEx(window, WindowActivation.Message, 1, IntPtr.Zero);
+        if (WindowActivation.Message != 0) ChangeWindowMessageFilterEx(window, WindowActivation.Message, 1, IntPtr.Zero);
         LoadIcon();
         if (!SetWindowSubclass(window, _procedure, new UIntPtr(90), IntPtr.Zero)) return;
+        _instanceMarkerRegistered = WindowActivation.MarkOwnedWindow(window);
         Add();
         try { if (File.Exists(ShortcutChoice) && File.ReadAllText(ShortcutChoice) == "1") SetShowShortcut(true); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
@@ -94,11 +105,12 @@ internal sealed class TrayIcon : IDisposable
     {
         try
         {
+          if (message == 0x0082) RetireInstanceMarker(); // WM_NCDESTROY; remove our own property before destruction.
           if (!_disposed)
           {
             if (message == 0x0312 && wParam.ToInt64() == ShortcutCommand && _shortcutRegistered) { _show(); return IntPtr.Zero; }
-            if (message == WindowActivation.Message) { _show(); return IntPtr.Zero; }
-            if (message == _taskbarCreated) { LoadIcon(); Add(); }
+            if (WindowActivation.IsShowMessage(message)) { _show(); return IntPtr.Zero; }
+            if (_taskbarCreated != 0 && message == _taskbarCreated) { LoadIcon(); Add(); }
             else if (message == 0x02E0 || message == 0x7E) ReloadIcon(); // WM_DPICHANGED, WM_DISPLAYCHANGE
             if (message == 0x218 && (wParam.ToInt64() == 7 || wParam.ToInt64() == 18)) _resume();
             if (message == CallbackMessage)
@@ -172,10 +184,18 @@ internal sealed class TrayIcon : IDisposable
         return true;
     }
 
+    private void RetireInstanceMarker()
+    {
+        if (!_instanceMarkerRegistered) return;
+        _instanceMarkerRegistered = false;
+        WindowActivation.UnmarkOwnedWindow(_window);
+    }
+
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
+        RetireInstanceMarker();
         SetShowShortcut(false);
         var data = Data(); ShellNotifyIcon(2, ref data);
         RemoveWindowSubclass(_window, _procedure, new UIntPtr(90));

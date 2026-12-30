@@ -62,6 +62,13 @@ public sealed partial class MainWindow
     private void Toast(string text, MessageKind kind = MessageKind.Info)
     {
         MessageText.Text = "";
+        // A blank message is a dismissal even if the Text property was
+        // already empty, so no changed callback will consume a pending kind.
+        if (string.IsNullOrEmpty(text))
+        {
+            _messageKind = MessageKind.Info;
+            return;
+        }
         _messageKind = kind;
         MessageText.Text = text;
     }

@@ -14,6 +14,7 @@ public sealed class SessionEventJournal
     private readonly Queue<WindowsSessionEvent> _rows = new(64);
     private readonly object _gate = new();
     private string? _last;
+    public event EventHandler? Changed;
     public void Record(string messageKey)
     {
         if (!Allowed.Contains(messageKey)) return;
@@ -24,10 +25,34 @@ public sealed class SessionEventJournal
             _rows.Enqueue(new(DateTimeOffset.UtcNow, messageKey));
             _last = messageKey;
         }
+        NotifyChanged();
     }
     public IReadOnlyList<WindowsSessionEvent> Latest()
     {
         lock (_gate) return _rows.Reverse().ToArray();
     }
-    public void Clear() { lock (_gate) { _rows.Clear(); _last = null; } }
+    public void Clear()
+    {
+        bool changed;
+        lock (_gate)
+        {
+            changed = _rows.Count != 0;
+            _rows.Clear();
+            _last = null;
+        }
+        if (changed) NotifyChanged();
+    }
+
+    // A view notification never owns or changes the journal. Notify outside
+    // the journal lock, and isolate each observer so it cannot break lifecycle.
+    private void NotifyChanged()
+    {
+        var observers = Changed;
+        if (observers is null) return;
+        foreach (EventHandler observer in observers.GetInvocationList())
+        {
+            try { observer(this, EventArgs.Empty); }
+            catch (Exception error) { System.Diagnostics.Debug.WriteLine("Session event observer failed: " + error.GetType().Name); }
+        }
+    }
 }

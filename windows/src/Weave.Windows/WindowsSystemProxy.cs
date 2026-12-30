@@ -10,7 +10,7 @@ internal sealed class WindowsSystemProxy
     private const string RegistryPath = @"Software\Microsoft\Windows\CurrentVersion\Internet Settings";
     private readonly string _backupPath;
     private readonly object _gate = new();
-    private const string OwnedBypass = "<local>;localhost;127.*;10.*;192.168.*";
+    private const string OwnedBypass = SystemProxyEvidence.OwnedBypass;
     public WindowsSystemProxy(string directory) => _backupPath = Path.Combine(directory, "system-proxy-backup.bin");
     public void Enable(int port)
     {

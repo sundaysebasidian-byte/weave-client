@@ -23,7 +23,7 @@ public sealed class SubscriptionVault
 
     // Only the most recent reviewed replacement can be undone. Never persist a second
     // vault or keep the replaced profile's keys in plaintext between operations.
-    private (string Id, byte[] Previous, byte[] CurrentDigest)? _undo;
+    private (string Id, byte[] Previous, byte[] CurrentDigest, string? RenamedDisplayName)? _undo;
     public string? UndoableId { get { lock (_gate) return _undo?.Id; } }
 
     public SubscriptionVault(string path, ISecretProtector protector)
@@ -241,6 +241,51 @@ public sealed class SubscriptionVault
         }
     }
 
+    internal bool RenameDisplayName(SubscriptionRecord expected, string expectedName, string name, CancellationToken token)
+    {
+        if (!ProfileDisplayRename.CanRename(expected))
+            throw new InvalidOperationException(L.T(ProfileDisplayRename.LegacyIdentity));
+        if (!ProfileDisplayRename.TryNormalize(name, out var normalized))
+            throw new InvalidOperationException(L.T(ProfileDisplayRename.InvalidName));
+        lock (_gate)
+        {
+            token.ThrowIfCancellationRequested();
+            var records = ListUnsafe();
+            token.ThrowIfCancellationRequested();
+            var index = records.FindIndex(row => row.Id == expected.Id);
+            if (expected.Name != expectedName || index < 0 || !SameProfile(records[index], expected))
+                throw new InvalidOperationException(L.T("订阅在预览期间已变化，请重新读取"));
+            var durable = records[index];
+            if (durable.Name == normalized) return false;
+
+            // Only rebind the undo digest for the exact same content operation.
+            // Keep its encrypted previous configuration; the ordinary undo path
+            // remains unchanged for every other profile and before any rename.
+            var undoBefore = _undo;
+            bool rebindUndo = undoBefore is { } slot && slot.Id == expected.Id;
+            if (rebindUndo && undoBefore is { } current &&
+                !CryptographicOperations.FixedTimeEquals(Fingerprint(durable), current.CurrentDigest))
+                throw new InvalidOperationException(L.T("订阅在预览期间已变化，请重新读取"));
+
+            durable.Name = normalized;
+            var renamedDigest = rebindUndo ? Fingerprint(durable) : null;
+            try
+            {
+                token.ThrowIfCancellationRequested();
+                SaveUnsafe(records);
+            }
+            catch
+            {
+                if (renamedDigest is not null) CryptographicOperations.ZeroMemory(renamedDigest);
+                throw;
+            }
+            if (renamedDigest is not null && undoBefore is { } prior)
+                _undo = (prior.Id, prior.Previous, renamedDigest, normalized);
+            // Started atomic save is acknowledged even if the token is now canceled.
+            return true;
+        }
+    }
+
     public void ReplaceReviewed(SubscriptionRecord expected, SubscriptionRecord replacement) =>
         ReplaceReviewedCore(expected, replacement, directImport: false, CancellationToken.None);
 
@@ -275,7 +320,7 @@ public sealed class SubscriptionVault
             }
             catch { CryptographicOperations.ZeroMemory(previous); throw; }
             if (_undo is { } prior) ForgetUndo(prior.Id);
-            _undo = (replacement.Id, previous, digest);
+            _undo = (replacement.Id, previous, digest, null);
         }
     }
 
@@ -302,6 +347,10 @@ public sealed class SubscriptionVault
             try { previous = JsonSerializer.Deserialize<SubscriptionRecord>(plain, JsonOptions)
                       ?? throw new InvalidDataException(L.T("无法恢复订阅")); }
             finally { CryptographicOperations.ZeroMemory(plain); }
+            // A later display-only rename lives independently of the content
+            // update's encrypted snapshot. Undo restores the old configuration,
+            // but preserves the display name explicitly chosen after that update.
+            if (undo.RenamedDisplayName is { } renamed) previous.Name = renamed;
             token.ThrowIfCancellationRequested();
             if (referencedNodeIds is { Count: > 0 })
             {

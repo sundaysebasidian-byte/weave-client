@@ -12,8 +12,9 @@ public sealed partial class MainWindow
     {
         if (_busy || _closed || _shuttingDown || _hiddenToTray || _minimized || !_dataLoaded || _page != "2" || RejectUnavailableLibrary() ||
             sender is not Button { Tag: WindowsAppRoute original } source) return;
-        if (!SavedRouteEditor.IsCurrent(original, _model.AppRoutes))
+        if (!CanActOnSavedRoute(original))
         {
+            ScheduleSavedRouteSearch();
             Toast(L.T("当前规则已变化，未保存。请重新打开编辑。"), MessageKind.Warning);
             return;
         }
@@ -29,7 +30,7 @@ public sealed partial class MainWindow
         await RunActionAsync(async () =>
         {
             if (!OwnsVisit() || RejectUnavailableLibrary() ||
-                !SavedRouteEditor.IsCurrent(original, _model.AppRoutes)) return;
+                !CanActOnSavedRoute(original)) return;
             var snapshot = _model.Subscriptions.ToArray();
             var initial = SavedRouteEditor.Initial(original, snapshot);
 
@@ -154,8 +155,10 @@ public sealed partial class MainWindow
         {
             if (source.IsLoaded && source.IsEnabled && source.Tag is WindowsAppRoute current &&
                 string.Equals(current.ProcessName, original.ProcessName, StringComparison.OrdinalIgnoreCase) &&
-                SavedRouteEditor.IsCurrent(current, _model.AppRoutes))
+                CanActOnSavedRoute(current))
                 source.Focus(FocusState.Programmatic);
+            else if (SavedRouteSearch.Normalize(SavedRouteSearchBox.Text).Length != 0)
+                SavedRouteSearchBox.Focus(FocusState.Programmatic);
             else RouteListView.Focus(FocusState.Programmatic);
         }
     }

@@ -55,15 +55,19 @@ public sealed class SubscriptionImporter : IDisposable
         var uri = ValidateUri(source.Trim());
         var budget = new DownloadBudget();
         var sequence = await ResolveAsync(uri, new HashSet<string>(StringComparer.Ordinal), budget, 0, timeout.Token).ConfigureAwait(false);
-        return MakeRecord(string.IsNullOrWhiteSpace(name) ? uri.Host : name, uri.AbsoluteUri,
+        timeout.Token.ThrowIfCancellationRequested();
+        var record = MakeRecord(string.IsNullOrWhiteSpace(name) ? uri.Host : name, uri.AbsoluteUri,
             new YamlMappingNode(new YamlScalarNode("proxies"), sequence));
+        timeout.Token.ThrowIfCancellationRequested();
+        record.AcceptProviderUsage(budget.RootUsage);
+        return record;
     }
 
     private async Task<YamlSequenceNode> ResolveAsync(Uri uri, HashSet<string> visited, DownloadBudget budget, int depth, CancellationToken token)
     {
         if (depth > 3 || !visited.Add(uri.AbsoluteUri) || visited.Count > 16)
             throw new InvalidDataException(L.T("节点提供器存在循环或超过安全上限"));
-        var text = await DownloadAsync(uri, budget, token).ConfigureAwait(false);
+        var text = await DownloadAsync(uri, budget, depth == 0, token).ConfigureAwait(false);
         var root = ClashPayloadParser.Read(Normalize(text));
         var result = ReadInlineNodes(root);
         foreach (var provider in Providers(root))
@@ -105,7 +109,7 @@ public sealed class SubscriptionImporter : IDisposable
 
     private static readonly string[] ProviderModifiers = ["filter", "exclude-filter", "exclude-type", "override", "header"];
 
-    private async Task<string> DownloadAsync(Uri uri, DownloadBudget budget, CancellationToken token)
+    private async Task<string> DownloadAsync(Uri uri, DownloadBudget budget, bool root, CancellationToken token)
     {
         for (var redirect = 0; redirect <= 5; redirect++)
         {
@@ -136,7 +140,13 @@ public sealed class SubscriptionImporter : IDisposable
                 if (budget.Bytes > MaxBytes) throw new InvalidDataException(L.T("订阅及提供器总内容超过 5 MiB"));
                 memory.Write(buffer, 0, count);
             }
-            try { return new UTF8Encoding(false, true).GetString(memory.GetBuffer(), 0, checked((int)memory.Length)); }
+            try
+            {
+                var text = new UTF8Encoding(false, true).GetString(memory.GetBuffer(), 0, checked((int)memory.Length));
+                token.ThrowIfCancellationRequested();
+                if (root) budget.RootUsage = ProviderUsageRead.Capture(response, DateTimeOffset.UtcNow);
+                return text;
+            }
             catch (DecoderFallbackException)
             {
                 token.ThrowIfCancellationRequested();
@@ -263,7 +273,7 @@ public sealed class SubscriptionImporter : IDisposable
 
     internal static string Hash(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text))).ToLowerInvariant();
     public void Dispose() { if (_ownsClient) _http.Dispose(); }
-    private sealed class DownloadBudget { public int Bytes; public int Requests; }
+    private sealed class DownloadBudget { public int Bytes; public int Requests; public ProviderUsageRead? RootUsage; }
 }
 
 internal sealed record ParsedClashPayload(string ProviderYaml, List<ProxyNode> Nodes);

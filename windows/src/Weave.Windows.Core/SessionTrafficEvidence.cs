@@ -28,6 +28,15 @@ internal sealed class SessionTrafficEvidence
         return true;
     }
 
+    // Suspension is not a failed frame and does not alter cumulative evidence
+    // or reset detection. Only this exact endpoint can retire its latest rate.
+    internal bool SuspendRates(ConnectionEndpoint endpoint)
+    {
+        if (Endpoint is null || !ReferenceEquals(Endpoint, endpoint)) return false;
+        CurrentRates = null;
+        return true;
+    }
+
     internal bool ObserveSample(ConnectionEndpoint endpoint, ConnectionSample sample)
     {
         var validRates = sample.Ready && sample.Down >= 0 && sample.Up >= 0;

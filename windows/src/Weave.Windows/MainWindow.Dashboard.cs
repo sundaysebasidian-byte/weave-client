@@ -17,7 +17,8 @@ public sealed partial class MainWindow
     private readonly SessionTrafficEvidence _sessionTraffic = new();
     private readonly TrafficLabelCache _trafficLabels = new();
     private readonly SubscriptionNodeHistory _history = new();
-    private DateTimeOffset? _connectedAt;
+    private readonly TimeProvider _uptimeClock = TimeProvider.System;
+    private long? _connectedAt; // elapsed timestamp, never wall-clock time
     private int _dashState = -1; // 0 idle, 1 connecting, 2 connected, 3 connected but unconfirmed
     // Replaced as soon as the saved appearance is applied; the default keeps early selection events from drawing with nulls.
     private KnotPalette _knotPalette = new("2B3866", "7BA3A3", "A599C2", "27324F", "CF6A50", "5E657F", false);
@@ -25,6 +26,8 @@ public sealed partial class MainWindow
     private ProxyNode[] _shownNodes = Array.Empty<ProxyNode>();
     private NodeRow[] _allNodeRows = Array.Empty<NodeRow>();
     private NodeRow[]? _rankedNodeRows;
+    private NodeTableOrder _nodeTableOrder = NodeTableOrder.Latency;
+    private MenuFlyout? _nodeOrderMenu;
     private SubscriptionRecord? _nodeRowsProfile, _quickRowsProfile;
     private bool _nodeRowsInitialized;
     private readonly List<string> _regionCodes = new() { "*" };
@@ -202,6 +205,23 @@ public sealed partial class MainWindow
         if (Math.Abs(HeroCity.FontSize - chosen) > 0.1) HeroCity.FontSize = chosen;
     }
 
+    private void UpdateHomeWarningHelp(string? help)
+    {
+        // Both controls are on the normal content surface; the actual text
+        // elements also expose HelpText to UI Automation/screen readers.
+        if (!Equals(ToolTipService.GetToolTip(HeroState), help))
+            ToolTipService.SetToolTip(HeroState, help);
+        if (!Equals(ToolTipService.GetToolTip(HeroModeChip), help))
+            ToolTipService.SetToolTip(HeroModeChip, help);
+        var accessible = help ?? "";
+        if (Microsoft.UI.Xaml.Automation.AutomationProperties.GetHelpText(HeroState) != accessible)
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(HeroState, accessible);
+        if (Microsoft.UI.Xaml.Automation.AutomationProperties.GetHelpText(HeroMode) != accessible)
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(HeroMode, accessible);
+        if (Microsoft.UI.Xaml.Automation.AutomationProperties.GetHelpText(StatusText) != accessible)
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(StatusText, accessible);
+    }
+
     /// <summary>Repaints everything that describes the connection: hero, pill, traffic tile, knot. Safe to call often.</summary>
     private void UpdateDashboard()
     {
@@ -256,6 +276,10 @@ public sealed partial class MainWindow
         var statusHelp = stopping ?? (showFamilyWarning ? status + TunReadiness.StatusSuffix(family) : null);
         if (!Equals(ToolTipService.GetToolTip(StatusText), statusHelp))
             ToolTipService.SetToolTip(StatusText, statusHelp);
+        // The title-bar pill is part of the drag surface, so a bound tooltip
+        // there alone is not a reachable explanation. Expose the same actionable
+        // IPv6 warning on the existing Home status and mode (no extra polling).
+        UpdateHomeWarningHelp(showFamilyWarning && stopping is null ? statusHelp : null);
 
         // Primary (accent) while a connection can be started or a subscription imported; neutral while it can only be cancelled or ended.
         var accent = state == 0 && stopping is null;
@@ -271,7 +295,7 @@ public sealed partial class MainWindow
         if (_sessionTraffic.Activate(endpoint))
         {
             _traffic.Clear();
-            _connectedAt = endpoint is null ? null : DateTimeOffset.UtcNow;
+            _connectedAt = endpoint is null ? null : _uptimeClock.GetTimestamp();
             StopUptimeTimer();
             if (endpoint is not null && _dashboardTelemetryVisible) StartUptimeTimer();
         }
@@ -323,7 +347,7 @@ public sealed partial class MainWindow
         var showLastTest = current && ReferenceEquals(latencyEndpoint, active) && latency.HasValue;
         LatencyValue.Text = showLastTest ? latency!.Value.ToString() : "—";
         LatencyUnit.Text = showLastTest ? "ms" : "";
-        UptimeValue.Text = current && _connectedAt is { } since ? RateFormat.Duration(DateTimeOffset.UtcNow - since) : "—";
+        UptimeValue.Text = current && _connectedAt is { } since ? RateFormat.Duration(_uptimeClock.GetElapsedTime(since)) : "—";
         Chart.SetData(_traffic, Math.Max(1, _samplingSeconds), latest.HasValue);
     }
 
@@ -338,7 +362,7 @@ public sealed partial class MainWindow
         Knot?.SetPresentationVisible(visible);
         if (_dashboardTelemetryVisible == visible) return;
         _dashboardTelemetryVisible = visible;
-        if (!visible) { StopUptimeTimer(); return; }
+        if (!visible) { Chart?.ClearHover(); StopUptimeTimer(); return; }
         if (_connectedAt is not null) StartUptimeTimer();
         PaintTrafficSample();
     }
@@ -353,19 +377,29 @@ public sealed partial class MainWindow
 
     private void StartUptimeTimer()
     {
-        if (_uptimeTimer is not null) return;
+        var endpoint = _sessionTraffic.Endpoint;
+        if (_uptimeTimer is not null || !_dashboardTelemetryVisible || !_model.IsConnected ||
+            endpoint is null || !ReferenceEquals(endpoint, _model.ActiveConnection)) return;
         var timer = DispatcherQueue.CreateTimer();
         timer.Interval = TimeSpan.FromSeconds(1);
         timer.Tick += (_, _) =>
         {
-            if (_closed || _connectedAt is not { } since) return;
-            UptimeValue.Text = RateFormat.Duration(DateTimeOffset.UtcNow - since);
+            // A posted tick from a retired timer is not the next session's tick.
+            if (_closed || _shuttingDown || !_dashboardTelemetryVisible || !ReferenceEquals(_uptimeTimer, timer) ||
+                !_model.IsConnected || !ReferenceEquals(endpoint, _sessionTraffic.Endpoint) ||
+                !ReferenceEquals(endpoint, _model.ActiveConnection) || _connectedAt is not { } since) return;
+            UptimeValue.Text = RateFormat.Duration(_uptimeClock.GetElapsedTime(since));
         };
         _uptimeTimer = timer;
         timer.Start();
     }
 
-    private void StopUptimeTimer() { _uptimeTimer?.Stop(); _uptimeTimer = null; }
+    private void StopUptimeTimer()
+    {
+        var retired = _uptimeTimer;
+        _uptimeTimer = null;
+        retired?.Stop();
+    }
 
     // Traffic is pushed by ConnectionSampling from a worker and marshalled here; each sample feeds the chart and the totals.
     private void ApplySample(ConnectionSample sample, int generation, ConnectionEndpoint endpoint)
@@ -403,7 +437,7 @@ public sealed partial class MainWindow
         _sessionTraffic.Activate(_model.ActiveConnection);
         _traffic.Clear();
         _samplingSeconds = 2;
-        _connectedAt = DateTimeOffset.UtcNow - TimeSpan.FromSeconds(728);
+        _connectedAt = _uptimeClock.GetTimestamp() - checked(728L * _uptimeClock.TimestampFrequency);
         for (var i = 0; i < 60; i++)
         {
             var wave = 0.5 + 0.35 * Math.Sin(i / 7.0) + 0.1 * Math.Sin(i / 2.3);
@@ -437,6 +471,7 @@ public sealed partial class MainWindow
     {
         if (_closed || _page == page) return;
         RetireNodeContextMenu();
+        RetireNodeOrderMenu();
         RetirePageRestore(); // leave an unowned outgoing viewport pending in the memory
         var visit = _pageVisits.Begin(_page, page, ContentScroll.VerticalOffset);
         foreach (var element in _pageElements[int.Parse(_page)]) element.Visibility = Visibility.Collapsed;
@@ -615,7 +650,7 @@ public sealed partial class MainWindow
         SubscriptionComboBox.Visibility = QuickNodes.Visibility = QuickTestButton.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
         ExitEmptyState.Visibility = any ? Visibility.Collapsed : Visibility.Visible;
         ManageSubscriptionsButton.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
-        RouteListView.Visibility = _model.AppRoutes.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        ScheduleSavedRouteSearch();
         RouteCountText.Text = _model.AppRoutes.Count.ToString();
         UpdateImportSurface();
         ApplySubscriptionSearch();
@@ -750,7 +785,10 @@ public sealed partial class MainWindow
 
     private void ShowNodes(SubscriptionRecord? profile)
     {
+        if (!ReferenceEquals(_shownProfile, profile)) RetireNodeOrderMenu();
         _shownProfile = profile;
+        ProviderUsageText.DataContext = profile;
+        ProviderUsageText.Visibility = profile is not null && ProfileRefresh.CanRefresh(profile) ? Visibility.Visible : Visibility.Collapsed;
         _shownNodes = profile?.Nodes.ToArray() ?? Array.Empty<ProxyNode>();
         RebuildRows();
     }
@@ -814,9 +852,8 @@ public sealed partial class MainWindow
     private void ApplyNodeFilter()
     {
         bool Matches(NodeRow row) => NodeProbePlan.MatchesFilter(row.Node!, row.Region, _regionFilter, _nodeQuery);
-        static NodeRow[] Rank(NodeRow[] rows) => rows.Any(row => row.Tested)
-            ? rows.OrderBy(row => row.Delay ?? int.MaxValue).ThenBy(row => row.Node!.Index).ToArray()
-            : rows.OrderBy(row => row.Node!.Index).ToArray();
+        NodeRow[] Rank(NodeRow[] rows) => NodeTableOrdering.Rank(rows, _nodeTableOrder,
+            row => row.Node!, row => row.Tested, row => row.Delay);
 
         // Once requested, the full ranking is valid for every edit on this snapshot. If a
         // measurement refreshed under a narrow filter, sort just those matches, not every node.
@@ -833,6 +870,7 @@ public sealed partial class MainWindow
         if (SubscriptionNodesList.ItemsSource is not NodeRow[] previous || !list.AsSpan().SequenceEqual(previous))
             SubscriptionNodesList.ItemsSource = list;
         RetireNodeContextIfChanged();
+        UpdateNodeOrderControl();
         UpdateFilteredProbeButton();
         NodeFilterEmpty.Visibility = _allNodeRows.Length > 0 && list.Length == 0 &&
             (_nodeQuery.Length > 0 || _regionFilter != "*") ? Visibility.Visible : Visibility.Collapsed;
@@ -840,6 +878,68 @@ public sealed partial class MainWindow
         if (list.Length == 0 && _nodeQuery.Length == 0 && _regionFilter == "*" && string.IsNullOrEmpty(NodeTestText.Text))
             NodeTestText.Text = ((UiText)Application.Current.Resources["UiText"]).SelectASubscriptionToViewItsNodes;
         else if (list.Length > 0 && NodeTestText.Text == ((UiText)Application.Current.Resources["UiText"]).SelectASubscriptionToViewItsNodes) NodeTestText.Text = "";
+    }
+
+    private void UpdateNodeOrderControl()
+    {
+        if (!_initialized) return;
+        var visible = _allNodeRows.Length > 0 && _shownProfile is not null;
+        NodeTableActions.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        NodeOrderButton.IsEnabled = visible && _model.LibraryViewUsable;
+        var label = NodeTableOrdering.Label(_nodeTableOrder, L.Language);
+        NodeOrderButton.Content = L.F($"排序：{label}");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(NodeOrderButton, L.F($"节点排序：{label}"));
+        var help = L.T("待测优先显示上次失败和未测节点；这是历史结果。排序不改变出口，也不会发起测试。");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(NodeOrderButton, help);
+        ToolTipService.SetToolTip(NodeOrderButton, help);
+    }
+
+    private void RetireNodeOrderMenu()
+    {
+        var menu = _nodeOrderMenu;
+        _nodeOrderMenu = null;
+        if (menu is null) return;
+        try { menu.Hide(); }
+        catch (Exception error) when (error is InvalidOperationException or System.Runtime.InteropServices.COMException)
+        { System.Diagnostics.Debug.WriteLine("Node sort menu close unavailable: " + error.GetType().Name); }
+    }
+
+    private void NodeOrderButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (!CanChangeLibraryView() || !_initialized || _hiddenToTray || _minimized ||
+            _shownProfile is not { } owner || !ReferenceEquals(owner, SubscriptionComboBox.SelectedItem) ||
+            _allNodeRows.Length == 0) return;
+        var visit = _pageVisits.Current;
+        RetireNodeOrderMenu();
+        var menu = new MenuFlyout();
+        foreach (var choice in Enum.GetValues<NodeTableOrder>())
+        {
+            var item = new RadioMenuFlyoutItem { Text = NodeTableOrdering.Label(choice, L.Language),
+                GroupName = "NodeTableOrder", IsChecked = choice == _nodeTableOrder };
+            item.Click += (_, _) =>
+            {
+                if (!ReferenceEquals(_nodeOrderMenu, menu) || !CanChangeLibraryView() ||
+                    _hiddenToTray || _minimized || !_pageVisits.IsCurrent(visit) ||
+                    !ReferenceEquals(_shownProfile, owner) || !ReferenceEquals(SubscriptionComboBox.SelectedItem, owner) ||
+                    _allNodeRows.Length == 0) return;
+                _nodeOrderMenu = null; // consume before rebuilding the list
+                if (_nodeTableOrder == choice) return;
+                _nodeTableOrder = choice;
+                _rankedNodeRows = null;
+                ApplyNodeFilter(); // original exact current exit and frozen probe cohort stay owned
+            };
+            menu.Items.Add(item);
+        }
+        menu.Closed += (_, _) => DispatcherQueue.TryEnqueue(() =>
+        {
+            if (ReferenceEquals(_nodeOrderMenu, menu)) _nodeOrderMenu = null;
+        });
+        try { _nodeOrderMenu = menu; menu.ShowAt(NodeOrderButton); }
+        catch (Exception error) when (error is InvalidOperationException or System.Runtime.InteropServices.COMException)
+        {
+            if (ReferenceEquals(_nodeOrderMenu, menu)) _nodeOrderMenu = null;
+            System.Diagnostics.Debug.WriteLine("Node sort menu unavailable: " + error.GetType().Name);
+        }
     }
 
     private bool NodeFilterActive => _regionFilter != "*" || _nodeQuery.Length != 0;
@@ -886,7 +986,9 @@ public sealed partial class MainWindow
     {
         foreach (var row in _allNodeRows) row.RefreshLanguage();
         if (QuickNodes.ItemsSource is IEnumerable<NodeRow> quick) foreach (var row in quick) row.RefreshLanguage();
+        RetireNodeOrderMenu();
         RebuildRegionChips();
+        UpdateNodeOrderControl();
         UpdateFilteredProbeButton();
         UpdateConfiguredNodeHint();
     }

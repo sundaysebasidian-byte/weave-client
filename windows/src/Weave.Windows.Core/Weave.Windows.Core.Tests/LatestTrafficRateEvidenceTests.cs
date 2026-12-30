@@ -24,6 +24,11 @@ public sealed class LatestTrafficRateEvidenceTests
             if (Evidence.Activate(endpoint)) History.Clear();
         }
         internal void NewSamplerGeneration() => Generation++;
+        internal void SuspendSampler()
+        {
+            NewSamplerGeneration();
+            if (Active is { } endpoint) Evidence.SuspendRates(endpoint);
+        }
         internal bool Apply(ConnectionEndpoint endpoint, int generation, ConnectionSample sample)
         {
             if (generation != Generation || !ReferenceEquals(endpoint, Active) || !ReferenceEquals(endpoint, Evidence.Endpoint))
@@ -127,16 +132,47 @@ public sealed class LatestTrafficRateEvidenceTests
     {
         var ep=Endpoint();var f=new Fixture();f.Activate(ep);
         f.Apply(ep,0,new(true,2048,1024,new(10,20)));var prior=f.Paint();
-        // A paused sampler is absence of an observation, not a failed frame.
-        f.Visible=false;f.NewSamplerGeneration();
-        Assert.False(f.Apply(ep,0,new(true,-1,-1)));
+        // Adaptive restart is not suspension; only actual suspension retires
+        // current rates. The cumulative pair and actual history are retained,
+        // rather than manufacturing a failed observation or measured zero.
+        f.NewSamplerGeneration();
         Assert.Equal(prior,f.Paint());
+        f.Visible=false;f.SuspendSampler();
+        Assert.False(f.Apply(ep,1,new(true,-1,-1)));
+        var suspended=new Presentation("—","","—","",false,1,30);
+        Assert.Equal(suspended,f.Paint());
         f.Visible=true;
-        Assert.Equal(prior,f.Paint());
-        f.Apply(ep,1,new(true,-1,-1));
+        Assert.Equal(suspended,f.Paint());
+        f.Apply(ep,2,new(true,-1,-1));
         Assert.Equal(new Presentation("—","","—","",false,1,null),f.Paint());
-        f.Apply(ep,1,new(true,0,0,new(11,21)));
+        f.Apply(ep,2,new(true,0,0,new(11,21)));
         Assert.Equal(new Presentation("0.0","KB/s","0.0","KB/s",true,2,32),f.Paint());
+    }
+
+    [Fact]
+    public void SuspensionRetainsCompleteCountersAndResetLatchButRejectsAnotherEndpoint()
+    {
+        var endpoint=Endpoint();var distinct=endpoint with { };var evidence=new SessionTrafficEvidence();
+        evidence.Activate(endpoint);
+        Assert.True(evidence.ObserveSample(endpoint,new(true,1024,2048,new(19,23))));
+        Assert.False(evidence.SuspendRates(distinct));
+        Assert.Equal((1024L,2048L),evidence.CurrentRates);
+        Assert.True(evidence.SuspendRates(endpoint));
+        Assert.True(evidence.SuspendRates(endpoint));
+        Assert.Null(evidence.CurrentRates);
+        Assert.Equal(new EngineTrafficTotals(19,23),evidence.Current);
+        Assert.True(evidence.ObserveSample(endpoint,new(true,512,0,new(18,24))));
+        Assert.Null(evidence.Current); // a decrease is still a true reset
+        Assert.Equal((512L,0L),evidence.CurrentRates);
+        Assert.True(evidence.SuspendRates(endpoint));
+        Assert.True(evidence.ObserveSample(endpoint,new(true,0,0,new(99,99))));
+        Assert.Null(evidence.Current);
+        Assert.Equal((0L,0L),evidence.CurrentRates);
+        evidence.Activate(distinct);
+        Assert.True(evidence.ObserveSample(distinct,new(true,256,128,new(1,2))));
+        Assert.False(evidence.SuspendRates(endpoint));
+        Assert.Equal((256L,128L),evidence.CurrentRates);
+        Assert.Equal(3L,evidence.Total);
     }
 
     [Fact]

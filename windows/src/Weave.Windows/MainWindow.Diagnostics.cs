@@ -71,6 +71,8 @@ public sealed partial class MainWindow
             TextBlock? time = currentSnapshot ? AddLine(L.F($"读取完成：{observedAt.ToLocalTime():yyyy-MM-dd HH:mm:ss zzz}（仅此时的本地设置）")) : null;
             TextBlock? tun = currentSnapshot && snapshot.UsesTun ? AddLine(L.T("使用 TUN 时，浏览器仍可能采用 Windows 手动代理。这里只比较代理入口，不验证 TUN 路由。")) : null;
             TextBlock? automatic = currentSnapshot && snapshot.Evidence?.Automatic == true ? AddLine(L.T("Windows 启用了自动检测或代理脚本，可能选择不同入口。")) : null;
+            TextBlock? bypass = currentSnapshot && snapshot.Evidence is { } proxyEvidence
+                ? AddLine(proxyEvidence.BypassMessage) : null;
             AddLine(L.T("这只是本地设置快照，没有访问网站。浏览器策略、扩展和绕过规则仍可能改变实际路径。"));
             var dialog = new ContentDialog { Title = L.T("系统代理快照"), XamlRoot = RootGrid.XamlRoot, RequestedTheme = RootGrid.ActualTheme,
                 Content = body, CloseButtonText = L.T("关闭面板"), DefaultButton = ContentDialogButton.Close, IsPrimaryButtonEnabled = currentSnapshot };
@@ -97,6 +99,7 @@ public sealed partial class MainWindow
                     if (time is not null) { time.Text = ""; time.Visibility = Visibility.Collapsed; }
                     if (tun is not null) { tun.Text = ""; tun.Visibility = Visibility.Collapsed; }
                     if (automatic is not null) { automatic.Text = ""; automatic.Visibility = Visibility.Collapsed; }
+                    if (bypass is not null) { bypass.Text = ""; bypass.Visibility = Visibility.Collapsed; }
                     result.Text = ""; result.Visibility = Visibility.Collapsed;
                 }
                 catch (Exception error) when (error is InvalidOperationException or System.Runtime.InteropServices.COMException)

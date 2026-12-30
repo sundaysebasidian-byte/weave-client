@@ -167,6 +167,21 @@ internal sealed class WeaveAppModel : IAsyncDisposable
         var record = await _importer.ImportTextAsync(name, source, payload, token);
         if (!AnonymousClipboardImport.IsIndependent(name, source))
             return await StoreImportedAsync(record, name, token, confirm);
+        return await StoreAnonymousClipboardAsync(record, token);
+    }
+
+    internal async Task<ProfileImportReceipt> ImportManualProxyWithReceiptAsync(ManualProxyMaterial material, CancellationToken token)
+    {
+        RequireLibraryReady();
+        token.ThrowIfCancellationRequested();
+        // The structured name is the display name only. The exact existing
+        // anonymous local add path owns identity and duplicate detection.
+        var record = await _importer.ImportTextAsync(material.Name, AnonymousClipboardImport.ManualSource, material.ProviderYaml, token);
+        return await StoreAnonymousClipboardAsync(record, token);
+    }
+
+    private async Task<ProfileImportReceipt> StoreAnonymousClipboardAsync(SubscriptionRecord record, CancellationToken token)
+    {
         RequireLibraryReady();
         token.ThrowIfCancellationRequested();
         ClipboardAddCommit? committed = null;
@@ -420,10 +435,69 @@ internal sealed class WeaveAppModel : IAsyncDisposable
     // The ordinary refresh action now classifies exceptions only inside the
     // actual remote fetch/parse call. Review, persistence and publication never
     // run inside the old generic batch's remote-error catch.
+    // Scheduled check is a read-only remote fetch. No quota retirement,
+    // durable write, undo mutation, publication, reconnect, or review dialog.
+    internal async Task<(ScheduledCheckOutcome Outcome, SubscriptionRecord? Candidate)> CheckScheduledProfileAsync(
+        ScheduleSubject subject, CancellationToken token)
+    {
+        var record = subject.Record;
+        if (!LibraryViewUsable || !subject.Matches(record) || !IsCurrentProfileReference(record) ||
+            !await VerifyRetryProfileAsync(record, token)) return (ScheduledCheckOutcome.Stale, null);
+        token.ThrowIfCancellationRequested();
+        if (!LibraryViewUsable || !subject.Matches(record) || !IsCurrentProfileReference(record))
+            return (ScheduledCheckOutcome.Stale, null);
+        var fetched = await RemoteProfileFetch.FetchAsync(_importer, record, token);
+        token.ThrowIfCancellationRequested();
+        if (!LibraryViewUsable || !subject.Matches(record) || !IsCurrentProfileReference(record))
+            return (ScheduledCheckOutcome.Stale, null);
+        if (fetched.Candidate is not { } parsed) return (ScheduledCheckOutcome.Failed, null);
+        // Use the immutable captured input on the worker, not a live UI-owned record/list.
+        var captured = new SubscriptionRecord { Id = subject.Id, Name = subject.Name, Source = subject.Source,
+            Payload = subject.Payload, ProviderYaml = subject.ProviderYaml, Nodes = subject.Nodes.ToList() };
+        var unchanged = await Task.Run(() => ProfileRefresh.SameContents(captured,
+            SubscriptionReconciliation.PreserveNodeIds(captured, parsed)), token);
+        token.ThrowIfCancellationRequested();
+        if (!LibraryViewUsable || !subject.Matches(record) || !IsCurrentProfileReference(record))
+            return (ScheduledCheckOutcome.Stale, null);
+        return unchanged
+            ? (ScheduledCheckOutcome.Unchanged, null)
+            : (ScheduledCheckOutcome.ReviewReady, parsed);
+    }
+
+    // An explicit user action reviews the exact fetched response, using the
+    // existing replacement transaction. No second GET and no automatic commit.
+    internal async Task<ProfileRefreshReceipt> ReviewScheduledProfileAsync(PreparedSubscriptionReview prepared,
+        Func<bool> owns, CancellationToken token, Func<SubscriptionRecord, SubscriptionRecord, Task<bool>> confirm)
+    {
+        var before = prepared.Ticket.Subject;
+        var record = before.Record;
+        bool Current() => owns() && LibraryViewUsable && IsCurrentProfileReference(record) &&
+            before.Matches(record) && prepared.Candidate.Matches(prepared.Candidate.Record);
+        if (!Current() || !await VerifyRetryProfileAsync(record, token))
+            throw new InvalidOperationException(L.T("订阅在预览期间已变化，请重新读取"));
+        token.ThrowIfCancellationRequested();
+        if (!Current()) throw new InvalidOperationException(L.T("订阅在预览期间已变化，请重新读取"));
+        async Task<bool> ConfirmCurrent(SubscriptionRecord old, SubscriptionRecord next)
+        {
+            if (!Current()) return false;
+            var approved = await confirm(old, next);
+            token.ThrowIfCancellationRequested();
+            if (approved && !Current()) throw new InvalidOperationException(L.T("订阅在预览期间已变化，请重新读取"));
+            return approved;
+        }
+        return await ReviewAndReplaceAsync(record, prepared.Candidate.Record, token, ConfirmCurrent, requireCurrentReference: true);
+    }
+
     internal async Task<ProfileRefreshReceipt> RefreshWithReportAsync(
         SubscriptionRecord existing, CancellationToken token, Func<SubscriptionRecord, SubscriptionRecord, Task<bool>> confirm)
     {
         RequireLibraryReady();
+        RequireCurrentProfileReference(existing);
+        token.ThrowIfCancellationRequested();
+        // A fresh explicit refresh no longer presents the preceding accepted
+        // report as current. Fail/decline/cancel leaves unknown, unless this
+        // exact current profile receives and accepts a new root response.
+        existing.AcceptProviderUsage(null);
         RequireCurrentProfileReference(existing);
         var fetched = await RemoteProfileFetch.FetchAsync(_importer, existing, token);
         token.ThrowIfCancellationRequested();
@@ -431,6 +505,34 @@ internal sealed class WeaveAppModel : IAsyncDisposable
         RequireCurrentProfileReference(existing);
         if (fetched.OutcomeWithoutReview is { } outcome) return new(outcome, existing, fetched.HttpFailure);
         return await ReviewAndReplaceAsync(existing, fetched.Candidate!, token, confirm, requireCurrentReference: true);
+    }
+
+    internal async Task<ProfileDisplayRenameReceipt> RenameDisplayNameAsync(
+        SubscriptionRecord existing, string expectedName, string name, CancellationToken token)
+    {
+        RequireLibraryReady();
+        RequireCurrentProfileReference(existing);
+        token.ThrowIfCancellationRequested();
+        if (!ProfileDisplayRename.CanRename(existing))
+            throw new InvalidOperationException(L.T(ProfileDisplayRename.LegacyIdentity));
+        if (!ProfileDisplayRename.TryNormalize(name, out var normalized))
+            throw new InvalidOperationException(L.T(ProfileDisplayRename.InvalidName));
+        if (existing.Name != expectedName)
+            throw new InvalidOperationException(L.T("订阅在预览期间已变化，请重新读取"));
+
+        var publication = await ProfileEditPhases.RunAsync(ProfileEditPhase.Persistence,
+            () => _libraryPublication.CommitAndPublishAsync<SubscriptionRecord>(async () =>
+            {
+                var changed = await Task.Run(() => _vault.RenameDisplayName(existing, expectedName, normalized, token), token);
+                return changed ? new[] { existing } : Array.Empty<SubscriptionRecord>();
+            }, current =>
+            {
+                RequireCurrentProfileReference(current);
+                if (current.Name != expectedName)
+                    throw new InvalidOperationException(L.T("订阅在预览期间已变化，请重新读取"));
+                current.PublishDisplayName(normalized);
+            }), token);
+        return new(publication.CommittedAdds == 1, publication.Presentation);
     }
 
     public async Task<ProfileRefreshResult> EditAsync(SubscriptionRecord existing, string name, string source, CancellationToken token,
@@ -482,6 +584,16 @@ internal sealed class WeaveAppModel : IAsyncDisposable
                 token.ThrowIfCancellationRequested();
                 RequireLibraryReady();
                 RequireCurrentProfileReference(existing);
+            }
+            // A same-content response updates only this live exact record's
+            // volatile quota; it must not create a vault write or undo entry.
+            if (noWrite == ProfileRefreshResult.Unchanged && reviewed.Candidate.ProviderUsage is not null)
+            {
+                token.ThrowIfCancellationRequested();
+                RequireLibraryReady();
+                if (requireCurrentReference) RequireCurrentProfileReference(existing);
+                if (IsCurrentProfileReference(existing))
+                    existing.AcceptProviderUsageFrom(reviewed.Candidate);
             }
             return new(noWrite, existing);
         }

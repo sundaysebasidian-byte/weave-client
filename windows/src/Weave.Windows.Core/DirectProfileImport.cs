@@ -35,11 +35,13 @@ internal static class DirectProfileImport
         {
             var id = Guid.NewGuid().ToString("N");
             if (library.Any(row => row.Id == id)) continue;
-            return new SubscriptionRecord
+            var independent = new SubscriptionRecord
             {
                 Id = id, Name = incoming.Name, Source = incoming.Source, Payload = incoming.Payload,
                 ProviderYaml = incoming.ProviderYaml, Nodes = incoming.Nodes.ToList(), UpdatedAt = incoming.UpdatedAt,
             };
+            independent.AcceptProviderUsageFrom(incoming);
+            return independent;
         }
         throw new InvalidOperationException(L.T(ConflictMessage));
     }

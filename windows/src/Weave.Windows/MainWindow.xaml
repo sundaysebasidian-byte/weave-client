@@ -332,8 +332,19 @@
                                     <StackPanel x:Name="LibrarySearchPanel" Visibility="Collapsed" Spacing="6">
 
                                         <TextBox x:Name="SubscriptionSearchBox" MinHeight="32" CornerRadius="16" Padding="14,5" MaxLength="120" PlaceholderText="{Binding SearchSubscriptions, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding SearchSubscriptions, Source={StaticResource UiText}}" TextChanged="SubscriptionSearchBox_TextChanged"/>
+                                        <local:FlowPanel>
+                                            <Button x:Name="LibrarySourceButton" Style="{StaticResource SmallPillButton}" MinWidth="0" Padding="10,0" Click="LibrarySourceButton_Click"/>
+                                            <Button x:Name="LibraryOrderButton" Style="{StaticResource SmallPillButton}" MinWidth="0" Padding="10,0" Click="LibraryOrderButton_Click"/>
+                                        </local:FlowPanel>
                                         <TextBlock x:Name="LibrarySearchSummary" Visibility="Collapsed" Margin="10,0" Style="{StaticResource SecondaryText}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
                                         <TextBlock x:Name="LibrarySearchHiddenExit" Visibility="Collapsed" Margin="10,0" Style="{StaticResource CaptionText}" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                    <StackPanel Margin="10,0" Spacing="4">
+                                        <local:FlowPanel>
+                                            <Button x:Name="SubscriptionCheckSettingsButton" Style="{StaticResource SmallPillButton}" MinWidth="0" Padding="10,0" HorizontalAlignment="Left" Click="SubscriptionCheckSettings_Click"/>
+                                            <Button x:Name="ReviewScheduledSubscriptionButton" Visibility="Collapsed" Style="{StaticResource SmallPillButton}" MinWidth="0" Padding="10,0" HorizontalAlignment="Left" Click="ReviewScheduledSubscription_Click"/>
+                                        </local:FlowPanel>
+                                        <TextBlock x:Name="ScheduledSubscriptionStatus" Style="{StaticResource CaptionText}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" Visibility="Collapsed"/>
                                     </StackPanel>
                                     <StackPanel x:Name="FailedRefreshPanel" Visibility="Collapsed" Margin="10,0" Spacing="6">
                                         <TextBlock x:Name="FailedRefreshSummary" Style="{StaticResource SecondaryText}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
@@ -349,6 +360,7 @@
                                         <MenuFlyout x:Name="LibraryMenu">
                                             <MenuFlyoutItem Text="{Binding Refresh, Source={StaticResource UiText}}" Click="RefreshSubscription_Click"><MenuFlyoutItem.Icon><FontIcon Glyph="&#xE72C;"/></MenuFlyoutItem.Icon></MenuFlyoutItem>
                                             <MenuFlyoutItem Text="{Binding UndoSubscriptionRefresh, Source={StaticResource UiText}}" Click="UndoSubscriptionRefresh_Click"/>
+                                            <MenuFlyoutItem x:Name="RenameSubscriptionMenuItem" Text="{Binding RenameSubscriptionLabel, Source={StaticResource UiText}}" Click="RenameSubscription_Click"/>
                                             <MenuFlyoutItem Text="{Binding Edit, Source={StaticResource UiText}}" Click="EditSubscription_Click"><MenuFlyoutItem.Icon><FontIcon Glyph="&#xE70F;"/></MenuFlyoutItem.Icon></MenuFlyoutItem>
                                             <MenuFlyoutItem Text="{Binding Export, Source={StaticResource UiText}}" Click="ExportSubscriptions_Click"><MenuFlyoutItem.Icon><FontIcon Glyph="&#xE896;"/></MenuFlyoutItem.Icon></MenuFlyoutItem>
                                             <MenuFlyoutItem Text="{Binding SendToPhone, Source={StaticResource UiText}}" Click="ShareLan_Click"><MenuFlyoutItem.Icon><FontIcon Glyph="&#xE724;"/></MenuFlyoutItem.Icon></MenuFlyoutItem>
@@ -360,9 +372,9 @@
                                         <DataTemplate x:DataType="core:SubscriptionRecord">
                                             <Grid Height="60" Padding="12,0,10,0" ColumnSpacing="12">
                                                 <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                                                <local:HealthRing Fraction="{x:Bind Health, Mode=OneWay}" Monogram="{x:Bind Monogram}" ToolTipService.ToolTip="{x:Bind HealthCoverageHelp, Mode=OneWay}" AutomationProperties.HelpText="{x:Bind HealthCoverageHelp, Mode=OneWay}"/>
+                                                <local:HealthRing Fraction="{x:Bind Health, Mode=OneWay}" Monogram="{x:Bind Monogram, Mode=OneWay}" ToolTipService.ToolTip="{x:Bind HealthCoverageHelp, Mode=OneWay}" AutomationProperties.HelpText="{x:Bind HealthCoverageHelp, Mode=OneWay}"/>
                                                 <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
-                                                    <TextBlock Text="{x:Bind Name}" FontSize="14" TextTrimming="CharacterEllipsis" MaxLines="1"/>
+                                                    <TextBlock Text="{x:Bind Name, Mode=OneWay}" FontSize="14" TextTrimming="CharacterEllipsis" MaxLines="1" ToolTipService.ToolTip="{x:Bind ProviderUsageHelp, Mode=OneWay}" AutomationProperties.HelpText="{x:Bind ProviderUsageHelp, Mode=OneWay}"/>
                                                     <TextBlock Text="{x:Bind Meta, Mode=OneWay}" Style="{StaticResource MicroText}" CharacterSpacing="40" TextWrapping="NoWrap"
                                                         TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind RefreshStatusHelp, Mode=OneWay}" AutomationProperties.HelpText="{x:Bind RefreshAccessibleHelp, Mode=OneWay}"/>
                                                     <TextBlock Text="{x:Bind HealthCoverageText, Mode=OneWay}" Style="{StaticResource MicroText}" CharacterSpacing="20" TextTrimming="CharacterEllipsis" MaxLines="1"
@@ -393,6 +405,7 @@
                                                 <Button Grid.Column="2" Style="{StaticResource IconButton}" HorizontalAlignment="Center" Click="CameraQr_Click" ToolTipService.ToolTip="{Binding CameraScan, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding CameraScan, Source={StaticResource UiText}}"><FontIcon Glyph="&#xE722;" FontSize="14"/></Button>
                                             </Grid>
                                         </StackPanel>
+                                        <Button x:Name="AddManualProxyButton" Style="{StaticResource SmallPillButton}" HorizontalAlignment="Stretch" Click="AddManualProxy_Click" Content="{Binding ManualNodeLabel, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding ManualNodeLabel, Source={StaticResource UiText}}"/>
                                         <Expander x:Name="PasteConfigurationExpander" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"><Expander.Header><TextBlock Text="{Binding PasteConfiguration, Source={StaticResource UiText}}" FontSize="13" TextTrimming="CharacterEllipsis"/></Expander.Header><StackPanel Spacing="12">
                                             <TextBox x:Name="SubscriptionTextBox" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="100" PlaceholderText="{Binding ClashMihomoYAMLBase64, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding ClashMihomoYAMLBase64, Source={StaticResource UiText}}"/>
                                             <Button Content="{Binding ImportText, Source={StaticResource UiText}}" Click="ImportTextButton_Click" HorizontalAlignment="Left"/>
@@ -419,7 +432,11 @@
                                 </Grid>
                                 <StackPanel Grid.Row="1" Spacing="6">
                                     <TextBlock x:Name="NodeConfiguredExitText" Visibility="Collapsed" Style="{StaticResource CaptionText}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
-                                    <Button x:Name="TestFilteredNodesButton" Visibility="Collapsed" IsEnabled="False" Style="{StaticResource SmallPillButton}" HorizontalAlignment="Left" Click="TestFilteredNodes_Click"/>
+                                    <TextBlock x:Name="ProviderUsageText" Visibility="Collapsed" Style="{StaticResource CaptionText}" Text="{Binding ProviderUsageCaption, Mode=OneWay}" TextWrapping="Wrap" ToolTipService.ToolTip="{Binding ProviderUsageHelp, Mode=OneWay}" AutomationProperties.HelpText="{Binding ProviderUsageHelp, Mode=OneWay}" AutomationProperties.LiveSetting="Polite"/>
+                                    <local:ResponsiveGrid x:Name="NodeTableActions" Visibility="Collapsed" MinColumnWidth="150" ColumnSpacing="8" RowSpacing="6">
+                                        <Button x:Name="NodeOrderButton" local:ResponsiveGrid.Weight="0" Style="{StaticResource SmallPillButton}" HorizontalAlignment="Left" Click="NodeOrderButton_Click"/>
+                                        <Button x:Name="TestFilteredNodesButton" local:ResponsiveGrid.Weight="0" Visibility="Collapsed" IsEnabled="False" Style="{StaticResource SmallPillButton}" HorizontalAlignment="Left" Click="TestFilteredNodes_Click"/>
+                                    </local:ResponsiveGrid>
                                 </StackPanel>
                                 <Grid Grid.Row="2" Padding="14,0" ColumnSpacing="12" Height="24">
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="36"/><ColumnDefinition Width="*"/><ColumnDefinition Width="96"/><ColumnDefinition Width="84"/><ColumnDefinition Width="104"/></Grid.ColumnDefinitions>
@@ -481,6 +498,15 @@
                                 <ComboBox x:Name="RouteNodeComboBox" Header="{Binding NodeSpecificNodeRoutingOnly, Source={StaticResource UiText}}" DisplayMemberPath="DisplayName"/>
                             </local:ResponsiveGrid>
                             <Button x:Name="RouteSaveButton" IsEnabled="False" Style="{StaticResource SmallPillButton}" Click="AddRouteButton_Click" HorizontalAlignment="Right"><TextBlock Style="{StaticResource ButtonLabel}" Text="{Binding SaveRule, Source={StaticResource UiText}}"/></Button>
+                            <StackPanel x:Name="SavedRouteSearchSurface" Visibility="Collapsed" Spacing="6">
+                                <Grid ColumnSpacing="8">
+                                   <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                   <TextBox x:Name="SavedRouteSearchBox" MaxLength="100" MinHeight="32" CornerRadius="16" Padding="14,5" PlaceholderText="{Binding SearchSavedRoutes, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding SearchSavedRoutes, Source={StaticResource UiText}}" TextChanged="SavedRouteSearch_TextChanged"/>
+                                   <Button x:Name="ClearSavedRouteSearchButton" Grid.Column="1" Visibility="Collapsed" Style="{StaticResource SmallPillButton}" Content="{Binding ClearSavedRouteSearch, Source={StaticResource UiText}}" Click="ClearSavedRouteSearch_Click" AutomationProperties.Name="{Binding ClearSavedRouteSearch, Source={StaticResource UiText}}"/>
+                                </Grid>
+                                <TextBlock x:Name="SavedRouteSearchCount" Visibility="Collapsed" Style="{StaticResource SecondaryText}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                                <TextBlock x:Name="SavedRouteSearchEmpty" Visibility="Collapsed" Style="{StaticResource CaptionText}" Text="{Binding NoMatchingSavedRoutes, Source={StaticResource UiText}}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                            </StackPanel>
                             <ListView x:Name="RouteListView" Visibility="Collapsed" MaxHeight="320" SelectionMode="None" ItemContainerStyle="{StaticResource WeaveListRow}">
                                 <ListView.ItemTemplate>
                                     <DataTemplate x:DataType="core:WindowsAppRoute">
@@ -509,6 +535,7 @@
                                 <local:ResponsiveGrid ColumnSpacing="8" RowSpacing="8" MinColumnWidth="150">
                                     <Button x:Name="DomainRuleSaveButton" IsEnabled="False" Content="{Binding ValidateAndSave, Source={StaticResource UiText}}" Click="ValidateRules_Click" HorizontalAlignment="Left"/>
                                     <Button x:Name="DomainRuleRestoreButton" IsEnabled="False" Content="{Binding RestoreSavedRules, Source={StaticResource UiText}}" Click="RestoreDomainRules_Click" HorizontalAlignment="Left"/>
+                                    <Button x:Name="DomainRulePreviewButton" IsEnabled="False" Content="{Binding PreviewCustomRules, Source={StaticResource UiText}}" Click="PreviewDomainRules_Click" HorizontalAlignment="Left"/>
                                 </local:ResponsiveGrid>
                             </StackPanel></Expander>
                         </StackPanel>
