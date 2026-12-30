@@ -31,6 +31,15 @@ def verify_checkout(source,head,env):
  ep=Path(env['GITHUB_EVENT_PATH']);require(ep.is_file() and ep.stat().st_size<=2_000_000,'bounded official event')
  event=json.loads(ep.read_bytes(),object_pairs_hook=unique);pr=event['pull_request']
  require(type(pr['number']) is int and env.get('GITHUB_REF')=='refs/pull/'+str(pr['number'])+'/merge' and event['number']==pr['number'],'exact official PR merge ref')
- require(event['repository']['id']==1335945585 and event['repository']['owner']['id']==292981763 and pr['head']['repo']['id']==pr['base']['repo']['id']==1335945585 and pr['head']['ref']=='ux/android-daily-0.8.38-b206-1229' and pr['base']['ref']=='main','exact owned daily PR scope')
+ # Bind the reviewed task branch to the exact checked-out source version,
+ # never a hardcoded prior release or an unrestricted branch prefix.
+ gradle=read_git(source,'cat-file','blob',checkout+':app/build.gradle.kts').decode('utf-8')
+ require(len(gradle.encode())<=200_000,'bounded checked-out app gradle source')
+ codes=re.findall(r'(?m)^\s*versionCode = ([0-9]+)\s*$',gradle)
+ names=re.findall(r'(?m)^\s*versionName = "([^"]+)"\s*$',gradle)
+ require(len(codes)==len(names)==1 and str(int(codes[0]))==codes[0] and 206<=int(codes[0])<=999,'exact single version code')
+ code=int(codes[0]);version='0.8.'+str(code-168)
+ require(names[0]==version and type(pr['head']['ref']) is str and re.fullmatch(r'ux/android-daily-'+re.escape(version)+r'-b'+str(code)+r'-[0-9]{4}',pr['head']['ref']),'exact daily PR branch matches checked-out version')
+ require(event['repository']['id']==1335945585 and event['repository']['owner']['id']==292981763 and pr['head']['repo']['id']==pr['base']['repo']['id']==1335945585 and pr['base']['ref']=='main','exact owned daily PR scope')
  require(pr['head']['sha']==head and parents==[pr['base']['sha'],head],'raw merge commit ordered official base and head')
  return checkout,tree,parents

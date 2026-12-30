@@ -1,6 +1,10 @@
 package io.weave.client.subscription
 import org.junit.Assert.*
 import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Test
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -46,20 +50,40 @@ class CompressedSubscriptionValidationTest {
             assertSame(expected,actual)
         }
     }
+    // Real production fetchHop/readHop/retry path, with a closed HTTP interceptor:
+    // no DNS lookup or socket can be reached by this fixture.
+    private fun fixtureFetcher(body: ByteArray? = null, wireError: IOException? = null): SafeSubscriptionFetcher {
+        val client = OkHttpClient.Builder().retryOnConnectionFailure(false).addInterceptor { chain ->
+            wireError?.let { throw it }
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                .code(200).message("closed fixture").header("Content-Encoding", "deflate")
+                .body(requireNotNull(body).toResponseBody()).build()
+        }.build()
+        return SafeSubscriptionFetcher(client = client, resolver = { error("closed fixture attempted DNS") })
+    }
+
     @Test fun actualRetryBoundaryDoesNotSwitchRoutesForMalformedCompression() = runBlocking {
         var proxyCalls=0
         try {
             downloadWithRetry(retry=true, once=false,
-                direct={ actualFetchBoundary { read("corrupt zlib".toByteArray(),"deflate") } },
+                direct={ fixtureFetcher(body = "corrupt zlib".toByteArray()).fetch("https://fixture.invalid/").body },
                 proxy={ proxyCalls++; "proxy value" })
             fail("malformed framing accepted")
         } catch (error: SubscriptionImportException) {
-            assertFalse(error is SubscriptionConnectionFailure)
-            assertTrue(error.cause is ZipException)
+            assertEquals(SubscriptionImportException::class.java, error.javaClass)
+            // kotlinx.coroutines may make one exact same-type copy when Gradle enables
+            // JVM assertions (stack-trace recovery). The original framing error is still
+            // required, never a transport or arbitrary nested error.
+            val recovered = error.cause as? SubscriptionImportException
+            val original = recovered?.also {
+                assertEquals(error.javaClass, it.javaClass)
+                assertEquals(error.message, it.message)
+            } ?: error
+            assertTrue(original.cause is ZipException)
         }
         assertEquals(0,proxyCalls)
         val fallback=downloadWithRetry(retry=true, once=false,
-            direct={actualFetchBoundary { throw IOException("wire disconnect") }},
+            direct={fixtureFetcher(wireError = IOException("wire disconnect")).fetch("https://fixture.invalid/").body},
             proxy={proxyCalls++; "proxy value"})
         assertEquals("proxy value",fallback)
         assertEquals(1,proxyCalls)
