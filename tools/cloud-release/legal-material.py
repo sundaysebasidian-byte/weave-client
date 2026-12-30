@@ -85,6 +85,19 @@ def unchanged(c,old,code):
   if n=='app/build.gradle.kts':
    a=b'        versionCode = 204';v=b'        versionName = "0.8.36"';need(b.count(a)==b.count(v)==1,'exact prior version field')
    b=b.replace(a,f'        versionCode = {code}'.encode()).replace(v,f'        versionName = "{M.version(code)}"'.encode())
+  if n=='core-lock.properties' and code>=209 and c[n]!=b:
+   # Exact independently verified macOS-only metadata update already in the
+   # released B209 tree; Android upstream, patches, native ABI pins unchanged.
+   need(hashlib.sha256(b).hexdigest()=='25cc20edff89ada8d2e34ea8c7f35dd62e812d3ef3d06a3f3662527c256360fb','exact previous Android legal core context')
+   substitutions=(
+    (b'# macOS still ships the core built from this earlier commit.\n',b'# The macOS core is the same unpatched upstream commit, built without the Android share patch.\n'),
+    (b'mihomo.darwin-arm64.commit=e26714a181ac0e2fa803453c0a8e9a9ce94e31cb\n',b'mihomo.darwin-arm64.commit=af0c8cd6fe314e01cad8bb6bfbe3df717262a1a0\n'),
+    (b'mihomo.darwin-arm64.sha256=0cf93bb94fdb322e91120b8c6b67e35997a0962ba7cea7fe1f988a1c7060ee1a\n',b'mihomo.darwin-arm64.sha256=f19ac0b9061159b8101317f3a93ecb0da8326882ad6e97ff6b210d6b4a942e72\n'),
+   )
+   for before,after in substitutions:
+    need(b.count(before)==1 and after not in b,'exact sole macOS metadata line')
+    b=b.replace(before,after)
+   need(hashlib.sha256(b).hexdigest()=='12a9f5230778754e259a5cde4b1f1a9c9c17dccc27692942e89379f617d7a731','exact updated complete core lock; no Android dependency drift')
   if n=='gradlew.bat':need(c[n].replace(b'\r\n',b'\n')==b.replace(b'\r\n',b'\n'),'documented Git CRLF only')
   else:need(c[n]==b,'sole application version fields may differ: '+n)
  return True
