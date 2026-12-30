@@ -13,4 +13,6 @@
     <string name="guide_privacy">कनेक्ट करें, पूरी जाँच चलाएँ और नतीजों की श्रेणी खोलें। नेटवर्क या निकास बदलने पर फिर जाँचें।</string>
     <string name="guide_share">उसी Wi-Fi या इस फ़ोन के हॉटस्पॉट से जुड़ें, यहाँ Weave कनेक्ट करें, फिर “डिवाइस जोड़ें” दबाकर कनेक्ट करने का तरीका चुनें।</string>
     <string name="settings_help_category">सहायता</string>
+    <string name="settings_update_home">अपडेट वेबसाइट</string>
+    <string name="settings_update_home_unavailable">अपडेट वेबसाइट खोलने वाला कोई ऐप नहीं है</string>
 </resources>

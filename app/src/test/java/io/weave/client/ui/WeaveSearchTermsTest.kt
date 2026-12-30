@@ -12,6 +12,14 @@ class WeaveSearchTermsTest {
         assertTrue(WeaveSearchTerms("更新 应用").matchesWords(listOf("应用更新")))
     }
 
+    @Test fun updateHomeAliasesMatchInBothScriptsWithoutSelectingTheInAppUpdater() {
+        val inAppTerms = listOf("应用更新", "應用更新", "App updates", "update", "release", "APK")
+        for (query in listOf("更新主页", "更新主頁", "官网", "官網", "official update website", "homepage")) {
+            assertTrue(query, WeaveSearchTerms(query).matchesWords(updateHomeSearchAliases))
+            assertFalse(query, WeaveSearchTerms(query).matchesWords(inAppTerms))
+        }
+    }
+
     @Test fun wideLettersAndMixedWhitespaceMatchWithoutRemovingTheLiteralForm() {
         val query = WeaveSearchTerms("ＤＮＳ\t　超时")
         assertTrue(query.matchesOne("超时 · DNS"))

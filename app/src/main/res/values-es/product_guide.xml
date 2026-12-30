@@ -13,4 +13,6 @@
     <string name="guide_privacy">Conecta, ejecuta la comprobación completa y abre una categoría. Repite la prueba si cambias de red o salida.</string>
     <string name="guide_share">Únete a la misma Wi-Fi o al punto de acceso de este teléfono, conecta Weave aquí, toca «Añadir dispositivo» y elige cómo se conectará.</string>
     <string name="settings_help_category">Ayuda</string>
+    <string name="settings_update_home">Sitio de actualizaciones</string>
+    <string name="settings_update_home_unavailable">Ninguna aplicación puede abrir el sitio de actualizaciones</string>
 </resources>

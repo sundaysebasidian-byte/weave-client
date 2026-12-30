@@ -256,6 +256,7 @@ quality_cases=(
   io.weave.client.ui.LocalEvidenceJourneyTest#androidLinkMarksObservedPortalAndKeepsUnavailablePrivateDnsUnknown
   io.weave.client.core.diagnostics.AndroidLinkObservationTest#portalObservationAndMissingPropertiesAreKeptSeparate
   io.weave.client.core.diagnostics.AndroidLinkObservationTest#missingAndUnsupportedPrivateDnsAreNotReportedAsOff
+  io.weave.client.ui.SettingsScreenUiTest#updateWebsiteIsReachableInHelpAndRequiresAnExplicitTap
   io.weave.client.ui.SettingsScreenUiTest#searchNarrowsEveryGroupAndSwatchesApplyAPalette
   io.weave.client.ui.RoutesScreenUiTest#insertionAndReorderKeepTheScrollPositionAndOpenTheRightApp
   io.weave.client.ui.RoutesScreenUiTest#supersededLargeRouteSearchDropsOldLazyKeysAndKeepsTheSearchFieldUsable
@@ -289,6 +290,7 @@ quality_cases=(
   io.weave.client.ui.update.NextUpdateOptOutTest#onlyVerifiedExplicitChoiceIsHandedOffOnceAndCancelledInstallReusesDownload
   io.weave.client.ui.ProductExperienceUiTest#settingsRestoresCategoryAndSearchScrollWithoutTreatingRestoreAsNavigation
   io.weave.client.ui.ProductExperienceUiTest#configurationOverrideAndDuplicatesOpenFromTheSettingsTheyBelongTo
+  io.weave.client.ui.ProductExperienceUiTest#androidBackRetiresDnsChildPanelWithoutClosingSettingsOrCancellingProbe
   io.weave.client.ui.MonetThemeUiTest#paintingIsSharedAcrossPagesAndLeavingRestoresStatusIcons
   io.weave.client.ui.MonetThemeUiTest#packagedPaintingsKeepTheirGlazeWithinSixtyPercent
   io.weave.client.ui.NextUpdateUiTest#feedAndVerificationFailuresHaveDistinctRecoveryAndNoUnsafeInstall

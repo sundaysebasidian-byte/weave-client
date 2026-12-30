@@ -9,13 +9,49 @@ on:
 permissions:
   contents: read
 
+env:
+  WEAVE_MANAGED_WORKER_SHA: '6fb147f6e7c9e037105afbd2c4a68f5f9914cdbd'
+
 concurrency:
   group: android-${{ github.ref }}
   # Complete the running device acceptance; newer commits coalesce into the pending run.
   cancel-in-progress: false
 
 jobs:
+  # A normal daily PR already proved the complete exact managed ARM source. After
+  # merge, read back that actual same-tree result instead of running build/device again.
+  main-admission:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository_id == '1335945585' && github.repository_owner_id == '292981763' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    timeout-minutes: 5
+    outputs:
+      mode: ${{ steps.bound.outputs.mode }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Read exact accepted daily PR for this main tree
+        id: bound
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 -I -B tools/verify-android-main-reuse.py --worker-sha "$WEAVE_MANAGED_WORKER_SHA" --roster tools/android-arm-full-phase-roster.txt --receipt "$RUNNER_TEMP/actual-main-admission.json"
+      - name: Preserve exact post-merge admission receipt
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Weave-Android-main-admission
+          path: ${{ runner.temp }}/actual-main-admission.json
+          if-no-files-found: error
+          retention-days: 3
+
   linux-verification:
+    needs: [main-admission]
+    if: ${{ always() && (github.event_name != 'push' || github.repository_id != '1335945585' || github.repository_owner_id != '292981763' || (needs.main-admission.result == 'success' && needs.main-admission.outputs.mode == 'legacy')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -35,6 +71,7 @@ jobs:
       - name: Unit tests
         run: |
           python3 tools/test-android-core-hashes.py
+          python3 -B tools/test-android-main-reuse.py
           python3 tools/test-android-ready.py
           python3 tools/test-android-failure.py
           python3 tools/test-android-test-code.py
@@ -151,6 +188,8 @@ jobs:
         run: ./gradlew lintDebug --no-daemon --no-configuration-cache
 
   linux-build:
+    needs: [main-admission]
+    if: ${{ always() && (github.event_name != 'push' || github.repository_id != '1335945585' || github.repository_owner_id != '292981763' || (needs.main-admission.result == 'success' && needs.main-admission.outputs.mode == 'legacy')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -346,7 +385,8 @@ jobs:
           retention-days: 1
 
   storage-on-disposable-emulator:
-    if: ${{ !(github.event_name == 'pull_request' && github.repository_id == '1335945585' && github.repository_owner_id == '292981763' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'ux/android-daily-')) }}
+    needs: [main-admission]
+    if: ${{ always() && (github.event_name != 'push' || github.repository_id != '1335945585' || github.repository_owner_id != '292981763' || (needs.main-admission.result == 'success' && needs.main-admission.outputs.mode == 'legacy')) && !(github.event_name == 'pull_request' && github.repository_id == '1335945585' && github.repository_owner_id == '292981763' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'ux/android-daily-')) }}
     # The daily branch uses a fresh Google APIs guest after default API 35 and 36
     # guests hit SystemUI ANRs before any APK was installed. Keep the same acceptance gate.
     runs-on: ${{ ((((github.event_name == 'pull_request' && github.event.pull_request.number == 196 && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-18') || (github.event_name == 'pull_request' && github.event.pull_request.number == 276 && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-26-b196')) || (github.event_name == 'pull_request' && github.event.pull_request.number == 277 && github.repository == 'sundaysebasidian-byte/weave-client' && github.repository_id == '1335945585' && github.repository_owner_id == '292981763' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-27-b197'))) && 'ubuntu-24.04' || github.event_name == 'pull_request' && startsWith(github.head_ref, 'ux/') && !startsWith(github.head_ref, 'ux/android-daily-') && 'macos-26-intel' || 'macos-15-intel' }}
@@ -810,7 +850,7 @@ jobs:
           retention-days: 3
 
   storage-on-managed-arm64:
-    if: ${{ github.event_name == 'pull_request' && github.repository_id == '1335945585' && github.repository_owner_id == '292981763' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'ux/android-daily-') }}
+    if: ${{ always() && !cancelled() && needs.linux-verification.result == 'success' && needs.linux-build.result == 'success' && github.event_name == 'pull_request' && github.repository_id == '1335945585' && github.repository_owner_id == '292981763' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'ux/android-daily-') }}
     needs: [linux-verification, linux-build]
     runs-on: ubuntu-24.04
     permissions:
@@ -827,7 +867,7 @@ jobs:
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          python3 -I -B tools/verify-managed-pr-gate.py --head "$PR_HEAD" --tree "$(git rev-parse 'HEAD^{tree}')" --checkout "$(git rev-parse HEAD)" --worker-sha '6fb147f6e7c9e037105afbd2c4a68f5f9914cdbd' --roster tools/android-arm-full-phase-roster.txt --out "$RUNNER_TEMP/actual-arm-storage-gate.json"
+          python3 -I -B tools/verify-managed-pr-gate.py --head "$PR_HEAD" --tree "$(git rev-parse 'HEAD^{tree}')" --checkout "$(git rev-parse HEAD)" --worker-sha "$WEAVE_MANAGED_WORKER_SHA" --roster tools/android-arm-full-phase-roster.txt --out "$RUNNER_TEMP/actual-arm-storage-gate.json"
       - name: Preserve exact ARM managed gate result
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -839,7 +879,7 @@ jobs:
   test-and-build:
     name: test-and-build
     if: always()
-    needs: [linux-verification, linux-build, storage-on-disposable-emulator, storage-on-managed-arm64]
+    needs: [main-admission, linux-verification, linux-build, storage-on-disposable-emulator, storage-on-managed-arm64]
     runs-on: ubuntu-latest
     permissions: {}
     timeout-minutes: 2
@@ -851,10 +891,28 @@ jobs:
           LINUX_RESULT: ${{ needs.linux-build.result }}
           STORAGE_RESULT: ${{ needs.storage-on-disposable-emulator.result }}
           MANAGED_RESULT: ${{ needs.storage-on-managed-arm64.result }}
+          MAIN_ADMISSION_RESULT: ${{ needs.main-admission.result }}
+          MAIN_ADMISSION_MODE: ${{ needs.main-admission.outputs.mode }}
+          MAIN_SCOPE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository_id == '1335945585' && github.repository_owner_id == '292981763' }}
           MANAGED_SCOPE: ${{ github.event_name == 'pull_request' && github.repository_id == '1335945585' && github.repository_owner_id == '292981763' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'ux/android-daily-') }}
         run: |
           printf 'Linux verification: %s\nLinux build: %s\nDevice storage: %s\n' "$VERIFY_RESULT" "$LINUX_RESULT" "$STORAGE_RESULT"
           printf 'Managed ARM device: %s (exact scope: %s)\n' "$MANAGED_RESULT" "$MANAGED_SCOPE"
+          if [[ "$MAIN_SCOPE" == true ]]; then
+            test "$MAIN_ADMISSION_RESULT" = success || exit 1
+            case "$MAIN_ADMISSION_MODE" in
+              reuse)
+                test "$VERIFY_RESULT" = skipped && test "$LINUX_RESULT" = skipped &&
+                  test "$STORAGE_RESULT" = skipped && test "$MANAGED_RESULT" = skipped || exit 1
+                echo 'Exact previously passed managed ARM daily merge; no duplicate native or build.'
+                exit 0
+                ;;
+              legacy) ;; # external/non-daily checks retain the existing semantics below
+              *) exit 1 ;;
+            esac
+          else
+            test "$MAIN_SCOPE" = false && test "$MAIN_ADMISSION_RESULT" = skipped || exit 1
+          fi
           test "$VERIFY_RESULT" = success && test "$LINUX_RESULT" = success || exit 1
           case "$MANAGED_SCOPE" in
             true) test "$STORAGE_RESULT" = skipped && test "$MANAGED_RESULT" = success ;;

@@ -13,4 +13,6 @@
     <string name="guide_privacy">连接后运行完整检测，点开分类查看结果。换网络或节点后请重测。</string>
     <string name="guide_share">两台设备加入同一 Wi-Fi，或让对方连上本机热点。先连接 Weave，再点「添加设备」，按对方的情况选择连接方式。</string>
     <string name="settings_help_category">帮助</string>
+    <string name="settings_update_home">更新主页</string>
+    <string name="settings_update_home_unavailable">没有应用可以打开更新主页</string>
 </resources>

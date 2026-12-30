@@ -244,6 +244,8 @@ internal fun SettingsScreen(
     var showLock by rememberSaveable { mutableStateOf(false) }
     val usageGuideLabel = stringResource(R.string.usage_guide)
     val helpLabel = stringResource(R.string.settings_help_category)
+    val updateHomeLabel = stringResource(R.string.settings_update_home)
+    val cannotOpenUpdateHome = stringResource(R.string.settings_update_home_unavailable)
     val cannotOpenLink = stringResource(R.string.about_github_unavailable)
     val packagedActive = packagedLanguages?.active
     // Each group is remembered on just the values it shows, so flipping one switch rebuilds and
@@ -493,7 +495,10 @@ internal fun SettingsScreen(
             ),
         )
     }
-    val helpSection = remember(quickStartReducedMotion, usageGuideLabel, helpLabel, onOpenQuickStart, onQuickStartMotionChanged) {
+    val helpSection = remember(
+        quickStartReducedMotion, usageGuideLabel, helpLabel, updateHomeLabel, cannotOpenUpdateHome,
+        onOpenQuickStart, onQuickStartMotionChanged, uriHandler, linkNotice,
+    ) {
         SettingsSection(
             key = "help",
             title = helpLabel,
@@ -504,6 +509,17 @@ internal fun SettingsScreen(
                 // Sits beside the guide it changes rather than on the main page.
                 ToggleEntry(WeaveIcons.Motion, "减弱引导动画", null, quickStartReducedMotion, onQuickStartMotionChanged, keywords = listOf("motion", "animation")),
                 LinkEntry(WeaveIcons.Book, usageGuideLabel, null, keywords = listOf("guide", "help")) { showGuide = true },
+                LinkEntry(
+                    Icons.Rounded.Language, updateHomeLabel, null,
+                    keywords = updateHomeSearchAliases,
+                    allowImeOpen = false,
+                ) {
+                    try {
+                        uriHandler.openUri("https://sundaysebasidian-byte.github.io/weave-client/")
+                    } catch (_: IllegalArgumentException) {
+                        linkNotice.show(cannotOpenUpdateHome)
+                    }
+                },
             ),
         )
     }

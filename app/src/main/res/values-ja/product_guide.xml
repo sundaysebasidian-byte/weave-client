@@ -13,4 +13,6 @@
     <string name="guide_privacy">接続後に完全チェックを実行し、分類をタップして結果を確認します。ネットワークや出口を変更したら再実行してください。</string>
     <string name="guide_share">同じ Wi-Fi またはこの端末のテザリングにつなぎ、Weave を接続してから「デバイスを追加」を押し、相手の接続方法を選びます。</string>
     <string name="settings_help_category">ヘルプ</string>
+    <string name="settings_update_home">更新情報サイト</string>
+    <string name="settings_update_home_unavailable">更新情報サイトを開けるアプリがありません</string>
 </resources>
