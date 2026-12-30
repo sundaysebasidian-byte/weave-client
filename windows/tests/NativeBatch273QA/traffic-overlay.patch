@@ -1,0 +1,1063 @@
+diff --git a/windows/src/Weave.Windows/MainWindow.Dashboard.cs b/windows/src/Weave.Windows/MainWindow.Dashboard.cs
+index 46ff474..c088732 100644
+--- a/windows/src/Weave.Windows/MainWindow.Dashboard.cs
++++ b/windows/src/Weave.Windows/MainWindow.Dashboard.cs
+@@ -365,6 +365,7 @@ public sealed partial class MainWindow
+         if (_closed || generation != _samplingGeneration || !_model.IsConnected ||
+             !ReferenceEquals(endpoint, _model.ActiveConnection) || !ReferenceEquals(endpoint, _sessionTraffic.Endpoint)) return;
+         if (!_sessionTraffic.ObserveSample(endpoint, sample)) return;
++        if (TrafficUiQa.Enabled) _trafficQaAccepted++; // exact actual accepted guard; QA only.
+         if (_sessionTraffic.CurrentRates is not { } rates)
+         {
+             // Keep history in the series, but do not paint its previous rate
+diff --git a/windows/src/Weave.Windows/MainWindow.xaml.cs b/windows/src/Weave.Windows/MainWindow.xaml.cs
+index b78c8fd..971f99c 100644
+--- a/windows/src/Weave.Windows/MainWindow.xaml.cs
++++ b/windows/src/Weave.Windows/MainWindow.xaml.cs
+@@ -240,6 +240,7 @@ public sealed partial class MainWindow : Window
+             UpdateEmptyStates();
+             if (PreviewFixtures.Connected) EnterPreviewSession();
+             UpdateStatus();
++            if (TrafficUiQa.Enabled) _ = RunQaTrafficUiAsync(); // QA-only temporary overlay
+         }
+         finally
+         {
+@@ -421,6 +422,7 @@ public sealed partial class MainWindow : Window
+ 
+     private async Task RunActionAsync(Func<Task> action)
+     {
++        if (TrafficUiQa.Enabled) { TrafficUiQa.RejectRealCall("RunActionAsync"); return; }
+         if (_closed) return;
+         if (_busy) { Toast(L.T("操作正在进行，请稍候或按 Esc 取消。"), MessageKind.Warning); return; }
+         _busy = true;
+@@ -626,13 +628,18 @@ public sealed partial class MainWindow : Window
+             _ => Task.FromResult(_model.IsConnected && ReferenceEquals(endpoint, _model.ActiveConnection)),
+             async token =>
+             {
+-                try { return await _model.ReadTrafficFrameAsync(endpoint, token); }
++                try { return TrafficUiQa.Enabled ? await ReadQaTrafficAsync(endpoint,generation,token) : await _model.ReadTrafficFrameAsync(endpoint, token); }
+                 catch (Exception error) when (error is HttpRequestException or System.Text.Json.JsonException or IOException or KeyNotFoundException or FormatException or InvalidOperationException)
+                 { return new(-1L, -1L); }
+                 catch (OperationCanceledException) when (!token.IsCancellationRequested) { return new(-1L, -1L); } // one slow request, not shutdown
+             });
+-        sampling.Updated += (_, sample) => DispatcherQueue.TryEnqueue(() => ApplySample(sample, generation, endpoint));
+-        _ = ObserveSamplingAsync(sampling, cancellation, TimeSpan.FromSeconds(seconds), endpoint);
++        sampling.Updated += (_, sample) =>
++        {
++            var requestId = TrafficUiQa.Enabled ? _trafficQaLastReturned.GetValueOrDefault(generation) : 0;
++            DispatcherQueue.TryEnqueue(() => DispatchQaTrafficSample(sample,generation,endpoint,requestId));
++        };
++        QaSamplerStarted(generation);
++        _ = ObserveSamplingAsync(sampling,cancellation,TimeSpan.FromSeconds(seconds),endpoint,generation);
+     }
+ 
+     private void StopSampling()
+@@ -646,7 +653,7 @@ public sealed partial class MainWindow : Window
+     }
+ 
+     // Awaiting the run task is how a sampling failure reaches the UI; cancellation is the normal way out.
+-    private async Task ObserveSamplingAsync(ConnectionSampling sampling, CancellationTokenSource cancellation, TimeSpan interval, ConnectionEndpoint endpoint)
++    private async Task ObserveSamplingAsync(ConnectionSampling sampling,CancellationTokenSource cancellation,TimeSpan interval,ConnectionEndpoint endpoint,int generation)
+     {
+         try { await sampling.RunAsync(cancellation.Token, interval); }
+         catch (OperationCanceledException) { }
+@@ -670,6 +677,7 @@ public sealed partial class MainWindow : Window
+                 _samplingEndpoint = null;
+             }
+             cancellation.Dispose();
++            QaSamplerEnded(generation);
+         }
+     }
+ 
+@@ -1250,6 +1258,7 @@ public sealed partial class MainWindow : Window
+ 
+     private async void ScheduleNetworkCheck(ConnectionEndpoint expected)
+     {
++        if (TrafficUiQa.Enabled) { TrafficUiQa.Note("ambient-network-check-suppressed"); return; }
+         if (_closed || _shuttingDown || _model.IsPreviewSession ||
+             !ReferenceEquals(expected, _model.ActiveConnection)) return;
+         var previous = _networkCancellation;
+diff --git a/windows/src/Weave.Windows/TrafficChart.RateQa.cs b/windows/src/Weave.Windows/TrafficChart.RateQa.cs
+new file mode 100644
+index 0000000..a64f917
+--- /dev/null
++++ b/windows/src/Weave.Windows/TrafficChart.RateQa.cs
+@@ -0,0 +1,119 @@
++// QA-only read-only observation of actual native chart properties; no fake pointer or direct SetData.
++using System.Diagnostics;
++using Microsoft.UI.Xaml;
++using Weave.Windows.Core;
++
++namespace Weave.Windows;
++
++public sealed partial class TrafficChart
++{
++    internal sealed record RateQaBox(double x,double y,double width,double height);
++    internal sealed record RateQaChart(bool active,bool sameSeries,int count,long revision,bool areaPresent,bool upPresent,
++        double downOpacity,double headOpacity,double cursorOpacity,double tipOpacity,string? visibleTip,RateQaBox? host);
++    internal RateQaChart QaObserveRate(TrafficSeries expected,bool measureVisible)
++    {
++        RateQaBox? box=null;
++        if(measureVisible)
++        {
++            var r=Host.TransformToVisual(null).TransformBounds(new global::Windows.Foundation.Rect(0,0,Host.ActualWidth,Host.ActualHeight));
++            box=new(r.X,r.Y,r.Width,r.Height);
++        }
++        return new(_active,ReferenceEquals(_series,expected),expected.Count,expected.Revision,Area.Data is not null,UpLine.Data is not null,
++            DownLine.Opacity,Head.Opacity,Cursor.Opacity,Tip.Opacity,Tip.Opacity>0?TipText.Text:null,box);
++    }
++    internal sealed record RateQaHoverPoint(int x,int y,double localX,double localY,int visualDepth,int sampleIndex);
++    internal sealed record RateQaHoverEvent(long tick,uint pointerId,bool mouse,bool buttonDown,int x,int y,int? sampleIndex,int? sourceDepth,bool valid);
++    internal sealed class RateQaHoverLease:IDisposable
++    {
++        private readonly TrafficChart _chart;
++        private readonly TrafficSeries _series;
++        private readonly XamlRoot _root;
++        private readonly UIElement _content;
++        private readonly Microsoft.UI.Xaml.Input.PointerEventHandler _observer;
++        internal readonly RateQaHoverPoint Start,Target;
++        internal readonly List<RateQaHoverEvent> Events=new(16);
++        internal readonly long ArmedTick=Stopwatch.GetTimestamp();
++        internal bool Overflow,Detached;
++        internal RateQaHoverLease(TrafficChart chart,TrafficSeries series,XamlRoot root,UIElement content,RateQaHoverPoint start,RateQaHoverPoint target)
++        {
++            _chart=chart;_series=series;_root=root;_content=content;Start=start;Target=target;
++            _observer=Observe;chart.Host.AddHandler(UIElement.PointerMovedEvent,_observer,true);
++        }
++        private int? Depth(UIElement? source)
++        {
++            var seen=new HashSet<DependencyObject>(ReferenceEqualityComparer.Instance);
++            for(int d=0;source is not null&&d<16;d++)
++            {
++                if(!ReferenceEquals(source.XamlRoot,_root)||!seen.Add(source))break;
++                if(ReferenceEquals(source,_chart.Host))return d;
++                if(source is Microsoft.UI.Xaml.Controls.Control)break;
++                source=Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(source) as UIElement;
++            }
++            return null;
++        }
++        private void Observe(object sender,Microsoft.UI.Xaml.Input.PointerRoutedEventArgs args)
++        {
++            if(Events.Count>=16){Overflow=true;return;}
++            long tick=Stopwatch.GetTimestamp();uint id=0;bool mouse=false,buttons=true;int x=0,y=0;int? index=null,depth=null;bool valid=false;
++            try{
++                var point=args.GetCurrentPoint(_chart.Host);id=point.PointerId;mouse=point.PointerDeviceType==Microsoft.UI.Input.PointerDeviceType.Mouse;
++                buttons=point.Properties.IsLeftButtonPressed||point.Properties.IsRightButtonPressed||point.Properties.IsMiddleButtonPressed||
++                    point.Properties.IsXButton1Pressed||point.Properties.IsXButton2Pressed;
++                var local=point.Position;var outer=_chart.Host.TransformToVisual(null).TransformPoint(local);
++                var screen=_root.CoordinateConverter.ConvertLocalToScreen(new[]{outer},Microsoft.UI.Content.ContentCoordinateRoundingMode.Round);
++                if(screen.Length==1){
++                    x=screen[0].X;y=screen[0].Y;depth=Depth(args.OriginalSource as UIElement);
++                    index=(int)Math.Round(local.X/_chart.Host.ActualWidth*(_series.Capacity-1))-(_series.Capacity-_series.Count);
++                    var expected=(x,y)==(Start.x,Start.y)?Start:(x,y)==(Target.x,Target.y)?Target:null;
++                    valid=ReferenceEquals(sender,_chart.Host)&&ReferenceEquals(_chart.Host.XamlRoot,_root)&&ReferenceEquals(_root.Content,_content)&&
++                        ReferenceEquals(_chart._series,_series)&&_chart._active&&mouse&&!buttons&&id>0&&depth is not null&&expected is not null&&
++                        index==expected.sampleIndex;
++                }
++            }catch(Exception){}
++            Events.Add(new(tick,id,mouse,buttons,x,y,index,depth,valid));
++        }
++        public void Dispose(){if(Detached)return;_chart.Host.RemoveHandler(UIElement.PointerMovedEvent,_observer);Detached=true;}
++    }
++    // Exact read-only root-level visual proof for the two original bounded chart
++    // points. The app never moves the pointer, calls the handler, or changes data.
++    internal RateQaHoverLease QaPreparePhysicalHover(TrafficSeries series,int startX,int startY,int targetX,int targetY)
++    {
++        if(!_active||!ReferenceEquals(_series,series)||series.Count<2||series.Capacity<2||!Host.IsLoaded||
++           Host.XamlRoot is not { } root||!root.IsHostVisible||root.Content is not { } content||!ReferenceEquals(content.XamlRoot,root))
++            throw new InvalidOperationException("Actual active rooted chart hover fixture required.");
++        var box=Host.TransformToVisual(null).TransformBounds(new global::Windows.Foundation.Rect(0,0,Host.ActualWidth,Host.ActualHeight));
++        if(!double.IsFinite(box.X)||!double.IsFinite(box.Y)||!double.IsFinite(box.Width)||!double.IsFinite(box.Height)||box.Width<280||box.Height<50||
++           !double.IsFinite(root.RasterizationScale)||root.RasterizationScale<=0)
++            throw new InvalidOperationException("Actual finite visible chart geometry required.");
++        var converter=root.CoordinateConverter;
++        var corners=converter.ConvertLocalToScreen(new[]{new global::Windows.Foundation.Point(box.Left,box.Top),new global::Windows.Foundation.Point(box.Right,box.Bottom)},Microsoft.UI.Content.ContentCoordinateRoundingMode.Round);
++        if(corners.Length!=2||targetX!=corners[1].X-1||targetY!=(int)Math.Round((corners[0].Y+corners[1].Y)/2.0)||
++           startY!=targetY||startX!=targetX-6&&startX!=targetX-8)
++            throw new InvalidOperationException("Actual original exact chart hover point selection.");
++        RateQaHoverPoint Read(int x,int y){
++            var local=converter.ConvertScreenToLocal(new global::Windows.Graphics.PointInt32{X=x,Y=y});
++            var back=converter.ConvertLocalToScreen(new[]{local},Microsoft.UI.Content.ContentCoordinateRoundingMode.Round);
++            if(!double.IsFinite(local.X)||!double.IsFinite(local.Y)||local.X<=box.Left||local.X>=box.Right||local.Y<=box.Top||local.Y>=box.Bottom||
++               back.Length!=1||back[0].X!=x||back[0].Y!=y)throw new InvalidOperationException("Actual chart interior roundtrip proof denied.");
++            var first=Microsoft.UI.Xaml.Media.VisualTreeHelper.FindElementsInHostCoordinates(local,content,false).FirstOrDefault();
++            var seen=new HashSet<DependencyObject>(ReferenceEqualityComparer.Instance);int? depth=null;
++            for(int d=0;first is not null&&d<16;d++){
++                if(!ReferenceEquals(first.XamlRoot,root)||!seen.Add(first))break;
++                if(ReferenceEquals(first,Host)){depth=d;break;}
++                if(first is Microsoft.UI.Xaml.Controls.Control)break;
++                first=Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(first) as UIElement;
++            }
++            if(depth is null)throw new InvalidOperationException("Actual chart is not the first full-root hit.");
++            var chartLocal=content.TransformToVisual(Host).TransformPoint(local);
++            int index=(int)Math.Round(chartLocal.X/Host.ActualWidth*(series.Capacity-1))-(series.Capacity-series.Count);
++            if(index<0||index>=series.Count||!double.IsFinite(chartLocal.X)||!double.IsFinite(chartLocal.Y)||
++               chartLocal.X<=0||chartLocal.X>=Host.ActualWidth||chartLocal.Y<=0||chartLocal.Y>=Host.ActualHeight)
++                throw new InvalidOperationException("Actual chart sample hit required.");
++            return new(x,y,chartLocal.X,chartLocal.Y,depth.Value,index);
++        }
++        var start=Read(startX,startY);var target=Read(targetX,targetY);
++        if(target.sampleIndex!=series.Count-1)throw new InvalidOperationException("Actual exact newest chart sample target required.");
++        return new(this,series,root,content,start,target);
++    }
++
++}
+diff --git a/windows/src/Weave.Windows/TrafficRateUiQa.cs b/windows/src/Weave.Windows/TrafficRateUiQa.cs
+new file mode 100644
+index 0000000..0d88f31
+--- /dev/null
++++ b/windows/src/Weave.Windows/TrafficRateUiQa.cs
+@@ -0,0 +1,192 @@
++// QA-only; extends the previous exact native matrix with distinct rate-freshness cases.
++// Actual production sampling, ApplySample, dashboard/visibility and native chart controls are under test.
++using System.Diagnostics;
++using Microsoft.UI.Windowing;
++using Weave.Windows.Core;
++
++namespace Weave.Windows;
++
++public sealed partial class MainWindow
++{
++    private static bool RateFreshnessMode=>Environment.GetEnvironmentVariable("WEAVE_QA_TRAFFIC_MODE")=="rate-freshness";
++    private sealed record RateQaState(int processId,long hwnd,int generation,int requested,long? lastDispatched,int? endpoint,
++        string page,bool visible,bool minimized,long? down,long? up,long? total,int count,long revision,long[] historyDown,long[] historyUp,
++        string downValue,string downUnit,string upValue,string upUnit,TrafficChart.RateQaChart chart);
++    private RateQaState QaRateState()
++    {
++        var current=_sessionTraffic.CurrentRates;
++        return new(Environment.ProcessId,WinRT.Interop.WindowNative.GetWindowHandle(this).ToInt64(),_samplingGeneration,
++            Volatile.Read(ref _trafficQaRequested),_trafficQaLastDispatched?.RequestId,
++            _sessionTraffic.Endpoint is { } endpoint?TrafficUiQa.EndpointId(endpoint):null,_page,_dashboardTelemetryVisible,IsMinimized(),
++            current?.Down,current?.Up,_sessionTraffic.Total,_traffic.Count,_traffic.Revision,
++            Enumerable.Range(0,_traffic.Count).Select(_traffic.DownAt).ToArray(),Enumerable.Range(0,_traffic.Count).Select(_traffic.UpAt).ToArray(),
++            DownloadValue.Text,DownloadUnit.Text,UploadValue.Text,UploadUnit.Text,Chart.QaObserveRate(_traffic,_dashboardTelemetryVisible&&_page=="0"&&!IsMinimized()));
++    }
++    private static bool SameHistory(RateQaState a,RateQaState b)=>
++        a.count==b.count&&a.revision==b.revision&&a.historyDown.SequenceEqual(b.historyDown)&&a.historyUp.SequenceEqual(b.historyUp);
++    private void QaRequireRates(long? down,long? up,bool painted)
++    {
++        var state=QaRateState();
++        QaRequire(state.down==down&&state.up==up,"actual latest endpoint-bound rate evidence");
++        if(!painted)return;
++        var (dv,du)=down is long d?RateFormat.Parts(d):("—","");
++        var (uv,uu)=up is long u?RateFormat.Parts(u):("—","");
++        QaRequire(state.visible&&state.page=="0"&&!state.minimized&&state.downValue==dv&&state.downUnit==du&&state.upValue==uv&&state.upUnit==uu,
++            "actual native rate controls disagree with observed pair");
++        var chart=state.chart;
++        QaRequire(chart.sameSeries&&chart.active==(down.HasValue&&state.count>0),"actual native chart activity");
++        if(!down.HasValue||state.count<2)
++        {
++            QaRequire(!chart.areaPresent&&!chart.upPresent&&chart.downOpacity==0.3&&chart.headOpacity==0&&chart.cursorOpacity==0&&chart.tipOpacity==0&&chart.visibleTip is null,
++                "actual inactive native chart left current curves, cursor or tooltip");
++        }
++        else QaRequire(chart.active&&chart.areaPresent&&chart.upPresent&&chart.headOpacity==1&&chart.downOpacity==1,
++            "actual active native chart lacks historical curves");
++    }
++    private static (long? Down,long? Up) RateStageExpected(string name)=>name switch
++    {
++        "rate-positive" or "rate-only" or "rate-minimized-resume" => (9*QaMiB,7*QaMiB),
++        "rate-zero" => (0,0),
++        "rate-new-endpoint" => (5*QaMiB,4*QaMiB),
++        "rate-failed" or "rate-hidden-failure" or "rate-stale-endpoint" => (null,null),
++        _=>throw new InvalidOperationException("Unknown rate-freshness stage.")
++    };
++    private void QaWriteRateStage(string file,string stage,string requestToken,int capturedRequested)
++    {
++        if(!RateFreshnessMode)return;
++        var (down,up)=RateStageExpected(stage);QaRequireRates(down,up,painted:true);
++        var state=QaRateState();
++        QaRequire(state.requested>=capturedRequested&&(long)state.requested<=(long)capturedRequested+1,"actual rate state future request bound");
++        QaWrite(file,new{stage,requestToken,capturedRequested,state});
++    }
++    private async Task QaRateHoverAsync(string stage,string requestToken,int capturedRequested,CancellationToken token,int milliseconds)
++    {
++        if(!RateFreshnessMode||stage!="rate-positive")return;
++        var root=TrafficUiQa.Root;var path=Path.Combine(root,"rate-hover-"+stage+".request");
++        var readyPath=Path.Combine(root,"rate-hover-ready-"+stage+".request");
++        var txt="hover:"+requestToken;var prefix="hover-ready:"+requestToken+":";
++        long started=Stopwatch.GetTimestamp();int budget=Math.Min(milliseconds,3000);string phase="ready-request";Exception? primary=null;
++        TrafficChart.RateQaHoverLease? lease=null;bool complete=false;long startReadyTick=0;
++        int Remaining(){
++            int r=budget-(int)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
++            QaRequire(r>0,"actual owned chart hover original deadline");return r;
++        }
++        try{
++            await QaWaitAsync(()=>File.Exists(readyPath),token,Remaining());
++            QaRequire((File.GetAttributes(readyPath)&FileAttributes.ReparsePoint)==0&&new FileInfo(readyPath).Length<=256,"invalid chart ready input boundary");
++            string ready=File.ReadAllText(readyPath,System.Text.Encoding.UTF8);
++            QaRequire(ready.StartsWith(prefix,StringComparison.Ordinal),"actual exact external ready stage token");
++            var points=ready[prefix.Length..].Split(':');var numbers=new int[4];
++            QaRequire(points.Length==4,"exact bounded chart point fields");
++            for(int i=0;i<4;i++)QaRequire(int.TryParse(points[i],System.Globalization.NumberStyles.AllowLeadingSign,System.Globalization.CultureInfo.InvariantCulture,out numbers[i])&&
++                numbers[i].ToString(System.Globalization.CultureInfo.InvariantCulture)==points[i],"exact invariant chart point");
++            phase="root-hit-arm";
++            lease=Chart.QaPreparePhysicalHover(_traffic,numbers[0],numbers[1],numbers[2],numbers[3]);
++            QaRequire(_page=="0"&&_dashboardTelemetryVisible&&!IsMinimized()&&_traffic.Count>=2,"actual same active visible chart before arm");
++            QaWrite("rate-hover-ready-"+stage,new{stage,requestToken,capturedRequested,frequency=Stopwatch.Frequency,armedTick=lease.ArmedTick,
++                capacity=_traffic.Capacity,count=_traffic.Count,revision=_traffic.Revision,lease.Start,lease.Target});
++            phase="start-delivery";
++            await QaWaitAsync(()=>lease.Events.Count>0||lease.Overflow,token,Remaining());
++            var first=lease.Events[0];
++            QaRequire(!lease.Overflow&&first.valid&&first.x==lease.Start.x&&first.y==lease.Start.y&&lease.Events.All(e=>e.valid&&e.x==lease.Start.x&&e.y==lease.Start.y&&e.pointerId==first.pointerId),"actual ordered real preparatory chart PointerMoved");
++            startReadyTick=Stopwatch.GetTimestamp();
++            QaWrite("rate-hover-start-"+stage,new{stage,requestToken,capturedRequested,frequency=Stopwatch.Frequency,startReadyTick,first});
++            phase="final-request";
++            await QaWaitAsync(()=>File.Exists(path),token,Remaining());
++            QaRequire((File.GetAttributes(path)&FileAttributes.ReparsePoint)==0&&new FileInfo(path).Length==System.Text.Encoding.UTF8.GetByteCount(txt)&&
++                File.ReadAllText(path,System.Text.Encoding.UTF8)==txt,"invalid external owned hover token");
++            phase="target-delivery";
++            await QaWaitAsync(()=>lease.Overflow||lease.Events.Any(e=>!e.valid||e.x==lease.Target.x&&e.y==lease.Target.y),token,Remaining());
++            var rows=lease.Events.ToArray();bool target=false;
++            foreach(var e in rows){
++                QaRequire(e.valid&&e.pointerId==first.pointerId&&e.tick>=lease.ArmedTick,"actual ordered valid chart mouse move");
++                if(e.x==lease.Target.x&&e.y==lease.Target.y){QaRequire(e.tick>=startReadyTick,"actual final chart event after start acknowledgement");target=true;}
++                else QaRequire(!target&&e.x==lease.Start.x&&e.y==lease.Start.y,"unexpected real chart move order");
++            }
++            QaRequire(!lease.Overflow&&target&&rows.Length>=2,"actual complete real two-point chart mouse event proof");
++            phase="native-tooltip";var state=QaRateState();var want="now   ↓ 9.0 MB/s   ↑ 7.0 MB/s";
++            QaRequire(state.chart.visibleTip==want&&state.chart.cursorOpacity>0&&state.chart.tipOpacity>0&&state.chart.active&&state.chart.sameSeries&&state.requested>=capturedRequested&&
++                (long)state.requested<=(long)capturedRequested+1,"actual current native hover must identify newest measured sample");
++            lease.Dispose();QaRequire(lease.Detached,"actual chart observer retired");
++            var elapsed=Stopwatch.GetElapsedTime(started).TotalMilliseconds;QaRequire(elapsed<=budget,"actual original hover budget");
++            QaWrite("rate-hover-"+stage,new{stage,requestToken,capturedRequested,state,elapsedMs=elapsed,
++                delivery=new{frequency=Stopwatch.Frequency,armedTick=lease.ArmedTick,startReadyTick,events=rows,detached=lease.Detached,overflow=lease.Overflow}});
++            complete=true;
++        }catch(Exception e){primary=e;throw;}
++        finally{
++            try{lease?.Dispose();if(!complete)QaWrite("rate-hover-diagnostic-"+stage,new{stage,requestToken,capturedRequested,phase,started,
++                elapsedMs=Stopwatch.GetElapsedTime(started).TotalMilliseconds,armedTick=lease?.ArmedTick,startReadyTick,
++                events=lease?.Events.ToArray(),overflow=lease?.Overflow,detached=lease?.Detached,errorHResult=primary?.HResult});}
++            catch when(primary is not null){}
++        }
++    }
++    private async Task<Dictionary<string,object?>> QaRunRateFreshnessAsync(ConnectionEndpoint a,CancellationToken token)
++    {
++        // Two valid samples populate the real series and native chart. No direct chart seeding.
++        await QaDeliverAsync(a,new(7*QaMiB,5*QaMiB,new(QaMiB,QaMiB)),token);
++        await QaDeliverAsync(a,new(9*QaMiB,7*QaMiB,new(2*QaMiB,2*QaMiB)),token);
++        QaRequireRates(9*QaMiB,7*QaMiB,true);
++        await QaCaptureAsync("rate-positive",4*QaMiB,"4.0","MB",token);
++        var before=QaRateState();
++        QaRequire(before.chart.visibleTip=="now   ↓ 9.0 MB/s   ↑ 7.0 MB/s"&&before.chart.cursorOpacity>0&&before.chart.tipOpacity>0,
++            "actual external hover did not create the pre-failure now cursor");
++        await QaDeliverAsync(a,new(-1,-1,new(5*QaMiB,5*QaMiB)),token);
++        QaRequireRates(null,null,true);var failed=QaRateState();
++        QaRequire(SameHistory(before,failed)&&failed.lastDispatched!=before.lastDispatched,"actual failed frame mutated retained history or missed callback");
++        await QaCaptureAsync("rate-failed",null,"—","",token);
++        await QaDeliverAsync(a,new(0,0,new(3*QaMiB,3*QaMiB)),token);
++        QaRequireRates(0,0,true);var zero=QaRateState();
++        QaRequire(zero.count==failed.count+1&&zero.revision==failed.revision+1,"actual measured zero did not append recovery sample");
++        await QaCaptureAsync("rate-zero",6*QaMiB,"6.0","MB",token);
++        await QaDeliverAsync(a,new(9*QaMiB,7*QaMiB),token);
++        QaRequireRates(9*QaMiB,7*QaMiB,true);
++        await QaCaptureAsync("rate-only",null,"—","",token);
++        var beforeHidden=QaRateState();NavigateTo("3");
++        QaRequire(!_dashboardTelemetryVisible&&_page=="3","actual page hidden");
++        await QaDeliverAsync(a,new(-1,0),token);
++        QaRequireRates(null,null,false);var hidden=QaRateState();
++        QaRequire(SameHistory(beforeHidden,hidden)&&hidden.downValue==beforeHidden.downValue&&hidden.upValue==beforeHidden.upValue,
++            "hidden page repainted or lost historical evidence");
++        var pending=await QaNextReadAsync(a,token);
++        var requested=Volatile.Read(ref _trafficQaRequested);var generation=_samplingGeneration;
++        NavigateTo("0");QaRequireRates(null,null,true);var visible=QaRateState();
++        QaRequire(requested==Volatile.Read(ref _trafficQaRequested)&&generation==_samplingGeneration&&SameHistory(hidden,visible),"page resume waited for or invented a read");
++        await QaCaptureAsync("rate-hidden-failure",null,"—","",token);
++        QaRequire(requested==Volatile.Read(ref _trafficQaRequested)&&generation==_samplingGeneration,"page-resume capture created an extra read");
++        await QaDeliverReadAsync(pending,new(9*QaMiB,7*QaMiB,new(4*QaMiB,4*QaMiB)),token);
++        QaRequireRates(9*QaMiB,7*QaMiB,true);var recovered=QaRateState();
++        // Hold a truly produced invalid callback from the old generation, then minimize before its application.
++        await QaDeliverAsync(a,new(-1,-1),token,hold:true);var oldGen=_trafficQaHeld!.Generation;
++        var cancelled=await QaNextReadAsync(a,token);int dispatchBefore=_trafficQaDispatched;var presenter=(OverlappedPresenter)AppWindow.Presenter;
++        presenter.Minimize();await QaWaitAsync(()=>IsMinimized()&&_samplingCancellation is null,token);
++        QaRequireRates(9*QaMiB,7*QaMiB,false);var paused=QaRateState();
++        QaRequire(cancelled.Token.IsCancellationRequested&&SameHistory(recovered,paused),"minimize is a pause, not failed observation");
++        await QaWaitAsync(()=>_trafficQaActiveSamplers.Count==0,token);
++        QaRequire(cancelled.Result.TrySetResult(new(1,1)), "actual pending canceled worker result injection");
++        int readsAtPause=Volatile.Read(ref _trafficQaRequested);await Task.Delay(2500,token);
++        QaRequire(readsAtPause==Volatile.Read(ref _trafficQaRequested)&&dispatchBefore==_trafficQaDispatched,"extra read/updated while minimized");
++        presenter.Restore();Activate();await QaWaitAsync(()=>!IsMinimized()&&_samplingCancellation is not null&&_dashboardTelemetryVisible,token);
++        QaRequire(_samplingGeneration!=oldGen&&ReferenceEquals(a,_model.ActiveConnection),"actual resumed generation");
++        int rejectBefore=_trafficQaRejected;ReleaseQaTrafficCallback();
++        QaRequire(_trafficQaRejected==rejectBefore+1,"obsolete invalid callback was not rejected");
++        QaRequireRates(9*QaMiB,7*QaMiB,true);var resumed=QaRateState();
++        QaRequire(SameHistory(paused,resumed),"same endpoint pause or stale generation changed history");
++        await QaCaptureAsync("rate-minimized-resume",8*QaMiB,"8.0","MB",token);
++        // Hold genuine old endpoint positive callback before an equal-valued replacement.
++        await QaDeliverAsync(a,new(11*QaMiB,13*QaMiB),token,hold:true);var oldEndpointGen=_trafficQaHeld!.Generation;
++        var b=new ConnectionEndpoint(a.MixedPort,a.RequiresTun,new Dictionary<string,int>());
++        _model.SetTrafficQaEndpoint(b);UpdateDashboard();
++        QaRequire(_samplingGeneration==oldEndpointGen&&!ReferenceEquals(a,b),"actual same-generation obsolete endpoint setup");
++        rejectBefore=_trafficQaRejected;ReleaseQaTrafficCallback();
++        QaRequire(_trafficQaRejected==rejectBefore+1&&_traffic.Count==0,"old endpoint callback repopulated cleared history");
++        UpdateStatus();QaRequireRates(null,null,true);var replaced=QaRateState();
++        await QaCaptureAsync("rate-stale-endpoint",null,"—","",token);
++        await QaDeliverAsync(b,new(5*QaMiB,4*QaMiB,new(0,0)),token);
++        QaRequireRates(5*QaMiB,4*QaMiB,true);var newEndpoint=QaRateState();
++        QaRequire(newEndpoint.count==1&&newEndpoint.endpoint==replaced.endpoint&&replaced.endpoint!=resumed.endpoint,"actual new endpoint first fresh sample");
++        await QaCaptureAsync("rate-new-endpoint",0,"0","KB",token);
++        QaWrite("rate-phases",new{before,failed,zero,beforeHidden,hidden,visible,recovered,paused,resumed,replaced,newEndpoint,
++            readsAtPause,cancelledRequest=cancelled.Id,oldGen,oldEndpointGen,staleGenerationRejected=true,staleEndpointRejected=true});
++        return new(){["captures"]=8,["mode"]="rate-freshness",["staleEndpointRejected"]=true,["staleGenerationRejected"]=true};
++    }
++}
+diff --git a/windows/src/Weave.Windows/TrafficUiQa.cs b/windows/src/Weave.Windows/TrafficUiQa.cs
+new file mode 100644
+index 0000000..00e03ef
+--- /dev/null
++++ b/windows/src/Weave.Windows/TrafficUiQa.cs
+@@ -0,0 +1,578 @@
++// Weave traffic QA only. Never include this file in an ordinary publish or installer.
++using System.Diagnostics;
++using System.Text.Json;
++using System.Threading.Channels;
++using Microsoft.UI.Xaml;
++using Microsoft.UI.Xaml.Controls;
++using Microsoft.UI.Windowing;
++using Weave.Windows.Core;
++
++namespace Weave.Windows;
++
++internal static class TrafficUiQa
++{
++    private static readonly object TraceGate = new();
++    private static int _forbiddenCalls, _traceFailures, _nextEndpointId;
++    private static readonly Dictionary<ConnectionEndpoint,int> EndpointIds=new(ReferenceEqualityComparer.Instance);
++    internal static int EndpointId(ConnectionEndpoint endpoint)
++    {
++        lock(TraceGate)
++        {
++            if(!EndpointIds.TryGetValue(endpoint,out var id)) EndpointIds[endpoint]=id=++_nextEndpointId;
++            return id;
++        }
++    }
++    internal static int TraceFailures => Volatile.Read(ref _traceFailures);
++    internal static int ForbiddenCalls => Volatile.Read(ref _forbiddenCalls);
++    internal static bool Enabled => Environment.GetEnvironmentVariable("WEAVE_QA_TRAFFIC_CASE") is "en" or "zh";
++    internal static string Root
++    {
++        get
++        {
++            if (!Enabled) throw new InvalidOperationException("Traffic fixture is not enabled.");
++            var root = Path.GetFullPath(Environment.GetEnvironmentVariable("WEAVE_QA_TRAFFIC_ROOT") ?? throw new InvalidOperationException("Missing case root."));
++            if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true" ||
++                Environment.GetEnvironmentVariable("RUNNER_OS") != "Windows" ||
++                Environment.GetEnvironmentVariable("GITHUB_EVENT_NAME") != "push" ||
++                Environment.GetEnvironmentVariable("GITHUB_REPOSITORY") != "sundaysebasidian-byte/weave-client" ||
++                Environment.GetEnvironmentVariable("GITHUB_REF") != "refs/heads/windows/qa-279-native60-1230-6623131-v52-1-ipv6-seed" ||
++                Environment.GetEnvironmentVariable("GITHUB_WORKFLOW") != "Windows preview")
++                throw new InvalidOperationException("Disposable exact isolated push runner required.");
++            var runnerTemp = Environment.GetEnvironmentVariable("RUNNER_TEMP") ?? throw new InvalidOperationException("Missing runner temp.");
++            var temp = Path.TrimEndingDirectorySeparator(Path.GetFullPath(runnerTemp)) + Path.DirectorySeparatorChar;
++            if (!root.StartsWith(temp, StringComparison.OrdinalIgnoreCase) ||
++                !string.Equals(AppPaths.DataRoot, Path.Combine(root, "data"), StringComparison.OrdinalIgnoreCase) ||
++                !File.Exists(Path.Combine(root, "weave-traffic-qa.marker")))
++                throw new InvalidOperationException("Unrecognized isolated traffic QA root.");
++            for (var d = new DirectoryInfo(AppPaths.DataRoot); d is not null; d = d.Parent)
++                if (d.Exists && (d.Attributes & FileAttributes.ReparsePoint) != 0)
++                    throw new InvalidOperationException("Reparse point in isolated QA root.");
++            var marker = Path.Combine(root,"weave-traffic-qa.marker");
++            if ((File.GetAttributes(marker) & FileAttributes.ReparsePoint) != 0 ||
++                new FileInfo(marker).Length != 22 || File.ReadAllText(marker,System.Text.Encoding.UTF8) != "isolated-traffic-ui-v1")
++                throw new InvalidOperationException("Unexpected fixture marker.");
++            return root;
++        }
++    }
++    internal static void Note(string kind, object? value = null)
++    {
++        if (!Enabled) return;
++        try
++        {
++        lock (TraceGate)
++        {
++            var path=Path.Combine(Root,"traffic-native-trace.jsonl");
++            if(File.Exists(path) && (File.GetAttributes(path)&FileAttributes.ReparsePoint)!=0)
++                throw new InvalidOperationException("Reparse trace destination.");
++            using var stream=new FileStream(path,File.Exists(path)?FileMode.Append:FileMode.CreateNew,FileAccess.Write,FileShare.Read);
++            using var writer=new StreamWriter(stream,new System.Text.UTF8Encoding(false));
++            writer.WriteLine(JsonSerializer.Serialize(new { kind, tick=Stopwatch.GetTimestamp(), value }));
++        }
++        }
++        catch { Interlocked.Increment(ref _traceFailures); throw; }
++    }
++    internal static void RejectRealCall(string name)
++    {
++        Interlocked.Increment(ref _forbiddenCalls);
++        Note("forbidden-real-call",new { name });
++        throw new InvalidOperationException("Real action is forbidden in isolated traffic UI QA.");
++    }
++    internal static void Validate()
++    {
++        if (!Enabled) return;
++        _ = Root;
++        if (Environment.GetEnvironmentVariable("WEAVE_PREVIEW_STATE") == "connected" ||
++            File.Exists(Path.Combine(AppPaths.DataRoot,"system-proxy-backup.bin")))
++            throw new InvalidOperationException("A real or preview-connected session cannot be a traffic fixture.");
++    }
++}
++
++public sealed partial class MainWindow
++{
++    private sealed record TrafficQaRequest(long Id, int Generation, ConnectionEndpoint Endpoint, CancellationToken Token, long Tick,
++        TaskCompletionSource<TrafficRateFrame> Result);
++    private sealed record TrafficQaCallback(ConnectionSample Sample,int Generation,ConnectionEndpoint Endpoint,long RequestId);
++    private readonly System.Collections.Concurrent.ConcurrentDictionary<int,long> _trafficQaLastReturned=new();
++    private readonly HashSet<int> _trafficQaActiveSamplers = new();
++    private readonly Channel<TrafficQaRequest> _trafficQaReads = Channel.CreateUnbounded<TrafficQaRequest>();
++    private TrafficQaCallback? _trafficQaHeld, _trafficQaLastDispatched;
++    private bool _trafficQaHoldNext, _trafficQaStarted;
++    private int _trafficQaDispatched, _trafficQaAccepted, _trafficQaRejected, _trafficQaRequested;
++    private const long QaMiB = 1024L * 1024;
++
++    private async Task<TrafficRateFrame> ReadQaTrafficAsync(ConnectionEndpoint endpoint, int generation, CancellationToken token)
++    {
++        token.ThrowIfCancellationRequested();
++        var id=Interlocked.Increment(ref _trafficQaRequested);
++        var item = new TrafficQaRequest(id,generation,endpoint,token,Stopwatch.GetTimestamp(),new(TaskCreationOptions.RunContinuationsAsynchronously));
++        TrafficUiQa.Note("read-start",new { id,generation,endpoint=TrafficUiQa.EndpointId(endpoint) });
++        if (!_trafficQaReads.Writer.TryWrite(item)) throw new InvalidOperationException("QA read queue closed.");
++        try
++        {
++            var result=await item.Result.Task.WaitAsync(token).ConfigureAwait(false);
++            _trafficQaLastReturned[generation]=id;
++            TrafficUiQa.Note("read-returned",new { id,generation,endpoint=TrafficUiQa.EndpointId(endpoint),result.Down,result.Up,result.Totals });
++            return result;
++        }
++        catch(OperationCanceledException) when(token.IsCancellationRequested)
++        {
++            TrafficUiQa.Note("read-cancelled",new { id,generation,endpoint=TrafficUiQa.EndpointId(endpoint),callerTokenCancelled=true });
++            throw;
++        }
++    }
++
++    private void DispatchQaTrafficSample(ConnectionSample sample,int generation,ConnectionEndpoint endpoint,long requestId)
++    {
++        if (TrafficUiQa.Enabled && _trafficQaHoldNext)
++        {
++            _trafficQaHoldNext = false;
++            _trafficQaHeld = new(sample,generation,endpoint,requestId);
++            TrafficUiQa.Note("updated-held-after-real-event",new { generation,requestId,endpoint=TrafficUiQa.EndpointId(endpoint),sample.Down,sample.Up,sample.Totals,currentGeneration=_samplingGeneration,
++                currentEndpoint=ReferenceEquals(endpoint,_model.ActiveConnection) });
++            return;
++        }
++        var beforeAccepted=_trafficQaAccepted;
++        var preGeneration=_samplingGeneration;
++        var preSessionMatches=ReferenceEquals(endpoint,_sessionTraffic.Endpoint);
++        var preModelMatches=ReferenceEquals(endpoint,_model.ActiveConnection);
++        ApplySample(sample, generation, endpoint);
++        if (TrafficUiQa.Enabled)
++        {
++            _trafficQaLastDispatched = new(sample,generation,endpoint,requestId);
++            _trafficQaDispatched++;
++            var passed=_trafficQaAccepted!=beforeAccepted;
++            if(!passed) _trafficQaRejected++;
++            TrafficUiQa.Note("updated-dispatched",new { generation,requestId,endpoint=TrafficUiQa.EndpointId(endpoint),preGeneration,postGeneration=_samplingGeneration,passed,preSessionMatches,preModelMatches,
++                postSessionMatches=ReferenceEquals(endpoint,_sessionTraffic.Endpoint),postModelMatches=ReferenceEquals(endpoint,_model.ActiveConnection),
++                sample.Down,sample.Up,sample.Totals,shownTotal=_sessionTraffic.Total,seriesCount=_traffic.Count });
++        }
++    }
++
++    private void ReleaseQaTrafficCallback()
++    {
++        var pending = _trafficQaHeld ?? throw new InvalidOperationException("No held actual sampler callback.");
++        _trafficQaHeld = null;
++        DispatchQaTrafficSample(pending.Sample,pending.Generation,pending.Endpoint,pending.RequestId);
++    }
++
++    private void QaSamplerStarted(int generation)
++    {
++        if (!TrafficUiQa.Enabled) return;
++        QaRequire(_trafficQaActiveSamplers.Add(generation),"duplicate sampler generation");
++        TrafficUiQa.Note("sampler-started",new { generation });
++    }
++    private void QaSamplerEnded(int generation)
++    {
++        if (!TrafficUiQa.Enabled) return;
++        QaRequire(_trafficQaActiveSamplers.Remove(generation),"unrecognized sampler generation");
++        TrafficUiQa.Note("sampler-ended",new { generation });
++    }
++
++    private static void QaRequire(bool condition, string label)
++    {
++        if (!condition) throw new InvalidOperationException("Traffic QA: " + label);
++    }
++    private static async Task QaWaitAsync(Func<bool> condition, CancellationToken token, int milliseconds = 8000)
++    {
++        var start = Stopwatch.GetTimestamp();
++        while (!condition())
++        {
++            token.ThrowIfCancellationRequested();
++            if (Stopwatch.GetElapsedTime(start) >= TimeSpan.FromMilliseconds(milliseconds))
++                throw new TimeoutException("Traffic QA condition did not settle.");
++            await Task.Delay(20, token);
++        }
++    }
++    private async Task<TrafficQaRequest> QaNextReadAsync(ConnectionEndpoint expected, CancellationToken token, int milliseconds = 8000)
++    {
++        using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
++        limit.CancelAfter(milliseconds);
++        while (true)
++        {
++            var read = await _trafficQaReads.Reader.ReadAsync(limit.Token);
++            if (read.Token.IsCancellationRequested) continue;
++            QaRequire(ReferenceEquals(read.Endpoint, expected), "unexpected live endpoint read");
++            return read;
++        }
++    }
++
++    private async Task<TrafficQaRequest> QaDeliverAsync(ConnectionEndpoint endpoint, TrafficRateFrame frame, CancellationToken token,
++        bool hold = false, int milliseconds = 8000)
++    {
++        var read = await QaNextReadAsync(endpoint, token, milliseconds);
++        await QaDeliverReadAsync(read,frame,token,hold);
++        return read;
++    }
++
++    private async Task QaDeliverReadAsync(TrafficQaRequest read, TrafficRateFrame frame, CancellationToken token, bool hold = false)
++    {
++        var applied = _trafficQaDispatched;
++        var accepted=_trafficQaAccepted;
++        var generation = _samplingGeneration;
++        QaRequire(_trafficQaHeld is null, "unreleased callback");
++        _trafficQaHoldNext = hold;
++        QaRequire(read.Result.TrySetResult(frame), "duplicate fixture delivery");
++        await QaWaitAsync(() => hold ? _trafficQaHeld is not null : _trafficQaDispatched > applied, token);
++        var observed = (hold ? _trafficQaHeld : _trafficQaLastDispatched) ?? throw new InvalidOperationException("Missing actual sampler callback");
++        QaRequire(ReferenceEquals(observed.Endpoint,read.Endpoint) && observed.Generation==generation && observed.Sample.Ready &&
++            observed.Sample.Down==frame.Down && observed.Sample.Up==frame.Up && Equals(observed.Sample.Totals,frame.Totals) && read.Generation==generation && observed.RequestId==read.Id,"wrong sampler callback identity");
++        QaRequire(hold ? _trafficQaAccepted==accepted : _trafficQaAccepted==accepted+1,"unexpected actual ApplySample guard result");
++    }
++
++    private static void QaWrite(string name, object receipt)
++    {
++        // All data is synthetic and under the validated case root. An atomic rename
++        // is a ready marker: the external driver never sees a partial receipt.
++        var final = Path.Combine(TrafficUiQa.Root, name + ".json");
++        var stage = final + ".pending";
++        using (var stream = new FileStream(stage, FileMode.CreateNew, FileAccess.Write, FileShare.None))
++        using (var writer = new StreamWriter(stream,new System.Text.UTF8Encoding(false)))
++            writer.Write(JsonSerializer.Serialize(receipt));
++        File.Move(stage, final, overwrite: false);
++    }
++
++    // QA-only read-only measurement of the actual ScrollViewer's real visual
++    // content presenter. Never scroll, change product layout, or supply an ACK.
++    private object QaMeasureViewport(string stage,string requestToken,int capturedRequested)
++    {
++        var root=RootGrid.XamlRoot ?? throw new InvalidOperationException("actual XAML root missing");
++        object Box(FrameworkElement e)
++        {
++            var r=e.TransformToVisual(null).TransformBounds(new global::Windows.Foundation.Rect(0,0,e.ActualWidth,e.ActualHeight));
++            return new {x=r.X,y=r.Y,width=r.Width,height=r.Height};
++        }
++        var chain=new List<string>();
++        ScrollContentPresenter? presenter=null;
++        int presenterCount=0;
++        bool reachedScroll=false;
++        for(DependencyObject? p=PageStack;p is not null && chain.Count<24;p=Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(p))
++        {
++            chain.Add(p.GetType().FullName ?? p.GetType().Name);
++            if(ReferenceEquals(p,ContentScroll)){reachedScroll=true;break;}
++            if(p is ScrollContentPresenter candidate){presenterCount++;presenter=candidate;}
++        }
++        // The TextBlock's rendered content and its allocated StackPanel slot
++        // are distinct concepts. Record both from the actual same element,
++        // plus the exact direct parent, rather than expanding a text rectangle.
++        var labelParentVerified=ReferenceEquals(Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(SessionTotalLabel),SessionTotalGroup);
++        var labelFirstChildVerified=SessionTotalGroup.Children.Count>0 && ReferenceEquals(SessionTotalGroup.Children[0],SessionTotalLabel);
++        QaRequire(labelParentVerified && labelFirstChildVerified && SessionTotalLabel.HorizontalAlignment==HorizontalAlignment.Stretch,
++            "actual session label is first stretched child of its named group");
++        var rawLabelSlot=Microsoft.UI.Xaml.Controls.Primitives.LayoutInformation.GetLayoutSlot(SessionTotalLabel);
++        var groupTransform=SessionTotalGroup.TransformToVisual(null);
++        var labelSlot=groupTransform.TransformBounds(rawLabelSlot);
++        var origin=groupTransform.TransformPoint(new global::Windows.Foundation.Point(0,0));
++        var basisX=groupTransform.TransformPoint(new global::Windows.Foundation.Point(1,0));
++        var basisY=groupTransform.TransformPoint(new global::Windows.Foundation.Point(0,1));
++        object Point(global::Windows.Foundation.Point p)=>new {x=p.X,y=p.Y};
++        object LocalBox(FrameworkElement e)
++        {
++            var r=e.TransformToVisual(SessionTotalGroup).TransformBounds(new global::Windows.Foundation.Rect(0,0,e.ActualWidth,e.ActualHeight));
++            return new {x=r.X,y=r.Y,width=r.Width,height=r.Height};
++        }
++        var labelLayout=new {parentVerified=labelParentVerified,firstChildVerified=labelFirstChildVerified,
++            parentType=SessionTotalGroup.GetType().FullName,alignment=SessionTotalLabel.HorizontalAlignment.ToString(),
++            group=Box(SessionTotalGroup),slot=new {x=labelSlot.X,y=labelSlot.Y,width=labelSlot.Width,height=labelSlot.Height},
++            groupActualWidth=SessionTotalGroup.ActualWidth,groupActualHeight=SessionTotalGroup.ActualHeight,
++            basis=new {origin=Point(origin),unitX=Point(basisX),unitY=Point(basisY)},
++            valueLocal=LocalBox(SessionValue),unitLocal=LocalBox(SessionUnit)};
++        var padding=ContentScroll.Padding;
++        var targets=new[] {
++            ("TrafficQaLabel",(FrameworkElement)SessionTotalLabel),
++            ("TrafficQaValue",(FrameworkElement)SessionValue),
++            ("TrafficQaUnit",(FrameworkElement)SessionUnit),
++            ("TrafficQaDownValue",(FrameworkElement)DownloadValue),
++            ("TrafficQaDownUnit",(FrameworkElement)DownloadUnit),
++            ("TrafficQaUpValue",(FrameworkElement)UploadValue),
++            ("TrafficQaUpUnit",(FrameworkElement)UploadUnit)};
++        return new {
++            schema="qa-actual-xaml-viewport-v1",stage,requestToken,processId=Environment.ProcessId,hwnd=WinRT.Interop.WindowNative.GetWindowHandle(this).ToInt64(),
++            generation=_samplingGeneration,requested=capturedRequested,
++            layout=Environment.GetEnvironmentVariable("WEAVE_QA_TRAFFIC_LAYOUT"),theme=RootGrid.ActualTheme.ToString(),
++            xamlWidth=root.Size.Width,xamlHeight=root.Size.Height,scale=root.RasterizationScale,
++            rootRect=Box(RootGrid),scrollRect=Box(ContentScroll),chain,
++            reachedScroll,presenterCount,
++            presenterType=presenter?.GetType().FullName,presenterName=presenter?.Name ?? "",
++            presenterRect=presenter is null?null:Box(presenter),
++            presenterViewportWidth=presenter?.ViewportWidth,presenterViewportHeight=presenter?.ViewportHeight,
++            scrollViewportWidth=ContentScroll.ViewportWidth,scrollViewportHeight=ContentScroll.ViewportHeight,
++            padding=new {left=padding.Left,top=padding.Top,right=padding.Right,bottom=padding.Bottom},
++            zoom=ContentScroll.ZoomFactor,horizontalOffset=ContentScroll.HorizontalOffset,verticalOffset=ContentScroll.VerticalOffset,
++            scrollableHeight=ContentScroll.ScrollableHeight,labelLayout,
++            targets=targets.Select(t=>new {id=t.Item1,rect=Box(t.Item2)}).ToArray()
++        };
++    }
++
++    private async Task QaCaptureAsync(string name, long? total, string value, string unit, CancellationToken token)
++    {
++        QaRequire(_sessionTraffic.Total == total && SessionValue.Text == value && SessionUnit.Text == unit, name + " displayed total");
++        QaRequire(_dashboardTelemetryVisible && _page == "0" && !IsMinimized(), name + " visible dashboard");
++        var titleBlock = SessionTotalLabel;
++        QaRequire(SessionValueFit.Child == SessionValue && SessionTotalGroup.Children.Contains(SessionNumberRow) &&
++            SessionNumberRow.Children.Contains(SessionUnit), "actual named session label and number row");
++        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(titleBlock,"TrafficQaLabel");
++        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(SessionValue,"TrafficQaValue");
++        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(SessionUnit,"TrafficQaUnit");
++        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(ContentScroll,"TrafficQaScroll");
++        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(DownloadValue,"TrafficQaDownValue");
++        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(DownloadUnit,"TrafficQaDownUnit");
++        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(UploadValue,"TrafficQaUpValue");
++        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(UploadUnit,"TrafficQaUpUnit");
++        var layout=Environment.GetEnvironmentVariable("WEAVE_QA_TRAFFIC_LAYOUT");
++        QaRequire(layout is "compact" or "wide","invalid requested layout");
++        var theme=Environment.GetEnvironmentVariable("WEAVE_QA_TRAFFIC_THEME");
++        QaRequire(theme is "Light" or "Dark","invalid requested theme");
++        await QaWaitAsync(() => RootGrid.ActualWidth>0 && (RootGrid.ActualWidth<CompactLayoutThreshold)==(layout=="compact") &&
++            RootGrid.ActualTheme.ToString()==theme,token);
++        if(name is "01b-rate-only-unknown" or "05a-missing-after-known")
++            QaRequire(_traffic.Count>0 && _traffic.LastDown==9*QaMiB && _traffic.LastUp==7*QaMiB &&
++             DownloadValue.Text=="9.0" && DownloadUnit.Text=="MB/s" && UploadValue.Text=="7.0" && UploadUnit.Text=="MB/s",
++             "valid positive rates did not remain visible while cumulative unknown");
++        await QaWaitAsync(() => titleBlock.Text.Length != 0 && ToolTipService.GetToolTip(titleBlock) is string, token);
++        string lang = Environment.GetEnvironmentVariable("WEAVE_QA_TRAFFIC_CASE")!;
++        var wantTitle = lang == "en" ? "Core total" : "内核累计";
++        var wantHelp = lang == "en"
++            ? "Latest cumulative bytes reported by this connection’s core (includes direct traffic). Not whole-PC usage. — means no reliable cumulative total."
++            : "当前连接内核最近报告的累计流量（含直连）；不代表整台电脑用量。无法确认累计数据时显示“—”。";
++        QaRequire(titleBlock.Text == wantTitle && ToolTipService.GetToolTip(titleBlock) is string tip && tip == wantHelp, "actual localized label and tooltip");
++        var pair=_sessionTraffic.Current;
++        string? expectedBytes=pair is { } p ? ((p.Download==long.MaxValue || p.Upload==long.MaxValue)?"≥":"")+
++            ((ulong)p.Download+(ulong)p.Upload).ToString("N0",System.Globalization.CultureInfo.InvariantCulture)+" B" : null;
++        var exactBytes=ToolTipService.GetToolTip(SessionValue) as string;
++        QaRequire(exactBytes==expectedBytes, name+" actual observed sum tooltip");
++        // Observe actual full rooted geometry, not just the local number/unit
++        // layout: after NavigateTo the group can be locally stable while the
++        // entire page is still translated. Keep the actual bounded transcript.
++        global::Windows.Foundation.Rect Bounds(FrameworkElement e) =>
++            e.TransformToVisual(SessionTotalGroup).TransformBounds(new global::Windows.Foundation.Rect(0,0,e.ActualWidth,e.ActualHeight));
++        object Box(global::Windows.Foundation.Rect r)=>new {x=r.X,y=r.Y,width=r.Width,height=r.Height};
++        var ack=Path.Combine(TrafficUiQa.Root,"capture-"+name+".ack");
++        var viewportRequest=Path.Combine(TrafficUiQa.Root,"capture-"+name+".viewport-request");
++        QaRequire(!File.Exists(ack) && !Directory.Exists(ack) && !File.Exists(viewportRequest) && !Directory.Exists(viewportRequest),
++            "preexisting capture acknowledgement or viewport request");
++        if(RateFreshnessMode&&name=="rate-positive")
++        {
++            var hoverRequest=Path.Combine(TrafficUiQa.Root,"rate-hover-"+name+".request");
++            QaRequire(!File.Exists(hoverRequest)&&!Directory.Exists(hoverRequest),"preexisting hover request");
++        }
++        var captureGeneration=_samplingGeneration;var captureRequested=Volatile.Read(ref _trafficQaRequested);
++        var viewportToken=FormattableString.Invariant($"viewport-measure:{name}:{captureGeneration}:{captureRequested}");
++        var geometryStart=Stopwatch.GetTimestamp();
++        var geometryHistory=new List<object>();
++        var stable=0;var stableFrom=0.0;var elapsed=0.0;var previous="";
++        object? viewport=null;
++        global::Windows.Foundation.Rect vb=default,ub=default;
++        // At most 16 measured snapshots, each separated by 80 ms, <=2 s.
++        // Same token labels the same held stage; observedRequested separately
++        // records the live counter (at most the existing next pending read).
++        for(var sample=0;sample<16 && Stopwatch.GetElapsedTime(geometryStart)<TimeSpan.FromSeconds(2);sample++)
++        {
++            token.ThrowIfCancellationRequested();
++            if(sample>0)await Task.Delay(80,token);
++            QaRequire(_samplingGeneration==captureGeneration && _sessionTraffic.Total==total &&
++                SessionValue.Text==value && SessionUnit.Text==unit && _page=="0" && _dashboardTelemetryVisible && !IsMinimized(),
++                "actual same held visible stage throughout rooted geometry settle");
++            viewport=QaMeasureViewport(name,viewportToken,captureRequested);
++            vb=Bounds(SessionValue);ub=Bounds(SessionUnit);
++            var observedRequested=Volatile.Read(ref _trafficQaRequested);
++            QaRequire(observedRequested>=captureRequested && (long)observedRequested<=(long)captureRequested+1,
++                "rooted geometry sampling did not add traffic reads");
++            elapsed=Stopwatch.GetElapsedTime(geometryStart).TotalMilliseconds;
++            // Serialize the entire actual viewport including all seven
++            // transformed targets, real presenter, label slot/basis, offsets,
++            // and exact stage identity. No numeric tolerance is enlarged.
++            var signature=JsonSerializer.Serialize(viewport);
++            if(signature==previous)stable++;
++            else {stable=1;stableFrom=elapsed;}
++            previous=signature;
++            geometryHistory.Add(new {sample,elapsedMilliseconds=elapsed,observedRequested,viewport});
++            if(stable>=4 && elapsed-stableFrom>=150)break;
++        }
++        var geometryStable=viewport is not null && stable>=4 && elapsed-stableFrom>=150 && elapsed<=2000;
++        var captureStart=Stopwatch.GetTimestamp();
++        QaWrite("capture-" + name, new { name, lang,layout,theme=RootGrid.ActualTheme.ToString(),total,value,unit,label=titleBlock.Text,tooltip=wantHelp,
++            exactBytesTooltip=exactBytes,observedDownload=pair?.Download,observedUpload=pair?.Upload,
++            viewport,geometryHistory,geometryStable,groupWidth=SessionTotalGroup.ActualWidth,groupHeight=SessionTotalGroup.ActualHeight,valueRect=Box(vb),unitRect=Box(ub),
++            clientWidthDip=RootGrid.ActualWidth,clientHeightDip=RootGrid.ActualHeight,compactThresholdDip=CompactLayoutThreshold,
++            lastDown=_traffic.LastDown,lastUp=_traffic.LastUp,downloadValue=DownloadValue.Text,downloadUnit=DownloadUnit.Text,
++            uploadValue=UploadValue.Text,uploadUnit=UploadUnit.Text,
++            samplingSeconds=_samplingSeconds, generation=captureGeneration, requested=captureRequested,
++            valueWidth=SessionValue.ActualWidth, valueHeight=SessionValue.ActualHeight });
++        QaRequire(geometryStable,"actual full rooted geometry failed bounded consecutive settle");
++        QaWriteRateStage("rate-state-"+name,name,viewportToken,captureRequested);
++        // External owned HWND/UIA driver must obtain actual visible peers + screenshot
++        // and acknowledge the exact stage. No self-authored ACK.
++        await QaWaitAsync(() => File.Exists(viewportRequest), token, 12000);
++        QaRequire((File.GetAttributes(viewportRequest)&FileAttributes.ReparsePoint)==0 &&
++            new FileInfo(viewportRequest).Length==System.Text.Encoding.UTF8.GetByteCount(viewportToken) && File.ReadAllText(viewportRequest,System.Text.Encoding.UTF8)==viewportToken,
++            "invalid actual final viewport read-only request");
++        // Measure only after the external driver has performed its real UIA
++        // scroll. It still independently owns physical screenshot and ACK.
++        QaRequire(_samplingGeneration==captureGeneration && _sessionTraffic.Total==total && SessionValue.Text==value && SessionUnit.Text==unit,
++            "actual same held stage before final viewport measurement");
++        var finalRequested=Volatile.Read(ref _trafficQaRequested);
++        QaRequire(finalRequested>=captureRequested && (long)finalRequested<=(long)captureRequested+1,
++            "only one next pending sampler request can start during the held capture");
++        QaWrite("viewport-final-"+name,QaMeasureViewport(name,viewportToken,finalRequested));
++        QaWriteRateStage("rate-final-"+name,name,viewportToken,captureRequested);
++        var remaining=12000-(int)Stopwatch.GetElapsedTime(captureStart).TotalMilliseconds;
++        QaRequire(remaining>0,"actual viewport and capture deadline");
++        await QaRateHoverAsync(name,viewportToken,captureRequested,token,remaining);
++        remaining=12000-(int)Stopwatch.GetElapsedTime(captureStart).TotalMilliseconds;
++        QaRequire(remaining>0,"actual viewport, hover and capture deadline");
++        await QaWaitAsync(() => File.Exists(ack),token,remaining);
++        QaRequire((File.GetAttributes(ack)&FileAttributes.ReparsePoint)==0 && new FileInfo(ack).Length==16 &&
++            File.ReadAllText(ack,System.Text.Encoding.UTF8)=="capture-complete","invalid capture ack");
++    }
++
++    private async Task RunQaTrafficUiAsync()
++    {
++        if (!TrafficUiQa.Enabled || _trafficQaStarted) return;
++        _trafficQaStarted = true;
++        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
++        deadline.CancelAfter(TimeSpan.FromSeconds(175));
++        var token = deadline.Token;
++        Exception? failure=null;
++        Dictionary<string,object?>? complete=null;
++        try
++        {
++            QaRequire(_dataLoaded && !_model.IsConnected && _page == "0", "isolated initial state");
++            await QaWaitAsync(() => RootGrid.XamlRoot is not null && RootGrid.ActualWidth>0 && RootGrid.ActualHeight>0, token);
++            var viewportAck=Path.Combine(TrafficUiQa.Root,"viewport-ready.ack");
++            await QaWaitAsync(() => File.Exists(viewportAck),token,20000);
++            QaRequire((File.GetAttributes(viewportAck)&FileAttributes.ReparsePoint)==0 && new FileInfo(viewportAck).Length==14 &&
++                File.ReadAllText(viewportAck,System.Text.Encoding.UTF8)=="viewport-ready","actual external viewport acknowledgement");
++            var a = new ConnectionEndpoint(31777, false, new Dictionary<string, int>());
++            // Data-only endpoint; no listener, DNS, proxy, broker or core is started.
++            _model.SetTrafficQaEndpoint(a);
++            UpdateStatus();
++            if(RateFreshnessMode){complete=await QaRunRateFreshnessAsync(a,token);return;}
++            if(Environment.GetEnvironmentVariable("WEAVE_QA_TRAFFIC_MODE")=="saturation")
++            {
++                await QaDeliverAsync(a,new(1,1,new(long.MaxValue,1)),token);
++                QaRequire(_sessionTraffic.Total==long.MaxValue,"saturating sum");
++                await QaCaptureAsync("08-saturation",long.MaxValue,"8.00","EB",token);
++                complete=new() { ["captures"]=1,["mode"]="saturation" };
++                return;
++            }
++            await QaCaptureAsync("01-unknown", null, "—", "", token);
++            await QaDeliverAsync(a,new(9*QaMiB,7*QaMiB),token);
++            await QaCaptureAsync("01b-rate-only-unknown",null,"—","",token);
++            await QaDeliverAsync(a, new(0,0,new(0,0)),token);
++            await QaCaptureAsync("02-zero", 0, "0","KB",token);
++            if (Environment.GetEnvironmentVariable("WEAVE_QA_TRAFFIC_MODE") == "localization")
++            {
++                await QaDeliverAsync(a,new(1,1,new(QaMiB,2*QaMiB)),token);
++                await QaCaptureAsync("02b-localization-known",3*QaMiB,"3.0","MB",token);
++                complete=new() { ["captures"]=4,["mode"]="localization" };
++                return;
++            }
++            QaRequire(Environment.GetEnvironmentVariable("WEAVE_QA_TRAFFIC_MODE")=="full","unknown fixture mode");
++            await QaDeliverAsync(a,new(0,0,new(0,0)),token);
++            await QaDeliverAsync(a,new(0,0,new(0,0)),token);
++            QaRequire(_samplingSeconds==10,"three idle samples do not back off");
++            var backedOff=await QaDeliverAsync(a,new(0,0,new(0,0)),token);
++            var resumed=await QaDeliverAsync(a,new(1,1,new(QaMiB,2*QaMiB)),token,milliseconds:17000);
++            var idleDelay=Stopwatch.GetElapsedTime(backedOff.Tick,resumed.Tick);
++            QaRequire(idleDelay>=TimeSpan.FromSeconds(9.5) && _samplingSeconds==2,"actual backoff interval and active resume");
++            await QaCaptureAsync("03-measured",3*QaMiB,"3.0","MB",token);
++            NavigateTo("3");
++            QaRequire(!_dashboardTelemetryVisible,"dashboard presentation paused");
++            await QaDeliverAsync(a,new(1,1,new(2*QaMiB,2*QaMiB)),token);
++            QaRequire(_sessionTraffic.Total==4*QaMiB && SessionValue.Text=="3.0","hidden page repainted or lost latest frame");
++            // Hold the real worker in its next pending read. A page switch may not
++            // create another sampler/generation/read, and must paint without waiting.
++            var pending=await QaNextReadAsync(a,token);
++            var readCount=Volatile.Read(ref _trafficQaRequested);
++            var pageGeneration=_samplingGeneration;
++            NavigateTo("0");
++            QaRequire(_samplingGeneration==pageGeneration && Volatile.Read(ref _trafficQaRequested)==readCount && _sessionTraffic.Total==4*QaMiB,"page resume did not retain newest evidence");
++            await QaCaptureAsync("04-visible-resume",4*QaMiB,"4.0","MB",token);
++            QaRequire(_samplingGeneration==pageGeneration && Volatile.Read(ref _trafficQaRequested)==readCount,"page resume created an extra read");
++            await QaDeliverReadAsync(pending,new(9*QaMiB,7*QaMiB),token);
++            await QaCaptureAsync("05a-missing-after-known",null,"—","",token);
++            await QaDeliverAsync(a,new(-1,-1,new(3*QaMiB,3*QaMiB)),token);
++            await QaCaptureAsync("05-invalid-frame",null,"—","",token);
++            await QaDeliverAsync(a,new(1,1,new(3*QaMiB,3*QaMiB)),token);
++            QaRequire(_sessionTraffic.Total==6*QaMiB,"valid same-endpoint recovery");
++            await QaDeliverAsync(a,new(1,1,new(QaMiB,8*QaMiB)),token);
++            await QaCaptureAsync("06a-rising-sum-regression",null,"—","",token);
++            await QaDeliverAsync(a,new(1,1,new(10*QaMiB,10*QaMiB)),token);
++            await QaCaptureAsync("06-regression-latches",null,"—","",token);
++
++            await QaDeliverAsync(a,new(1,1,new(5*QaMiB,5*QaMiB)),token,hold:true);
++            var oldGeneration=_trafficQaHeld!.Generation;
++            var b=new ConnectionEndpoint(a.MixedPort,a.RequiresTun,new Dictionary<string,int>());
++            _model.SetTrafficQaEndpoint(b); // deliberately don't run UpdateSampling yet
++            UpdateDashboard();             // actual endpoint-aware reset
++            QaRequire(_samplingGeneration==oldGeneration && !ReferenceEquals(a,b),"same-generation endpoint race setup");
++            var endpointRejectedBefore=_trafficQaRejected;
++            ReleaseQaTrafficCallback();
++            QaRequire(_trafficQaRejected==endpointRejectedBefore+1 && _sessionTraffic.Total is null && _traffic.Count==0,"stale endpoint callback was applied");
++            UpdateStatus();
++            await QaDeliverAsync(b,new(1,1,new(0,0)),token);
++            QaRequire(_sessionTraffic.Total==0,"equal-valued new endpoint fails to reset");
++            await QaDeliverAsync(b,new(1,1,new(2*QaMiB,2*QaMiB)),token,hold:true);
++            var heldGeneration=_trafficQaHeld!.Generation;
++            var presenter=AppWindow.Presenter as OverlappedPresenter ?? throw new InvalidOperationException("No ordinary presenter.");
++            // Distinguish cancellation of an already pending read from the old
++            // already-produced callback above. A canceled read cannot produce Updated.
++            var canceledRead=await QaNextReadAsync(b,token);
++            var beforeCanceledDispatch=_trafficQaDispatched;
++            presenter.Minimize();
++            await QaWaitAsync(() => IsMinimized() && _samplingCancellation is null,token);
++            QaRequire(canceledRead.Token.IsCancellationRequested,"pending read caller cancellation");
++            await QaWaitAsync(() => _trafficQaActiveSamplers.Count==0,token);
++            QaRequire(canceledRead.Result.TrySetResult(new(1,1,new(6*QaMiB,6*QaMiB))),"pending cancellation delivery");
++            var pausedRequests=Volatile.Read(ref _trafficQaRequested);
++            await Task.Delay(2500,token);
++            QaRequire(Volatile.Read(ref _trafficQaRequested)==pausedRequests && _trafficQaDispatched==beforeCanceledDispatch,"new reads or Updated after worker cancellation while genuinely minimized");
++            presenter.Restore();
++            Activate();
++            await QaWaitAsync(() => !IsMinimized() && _samplingCancellation is not null && _dashboardTelemetryVisible,token);
++            QaRequire(_samplingGeneration!=heldGeneration && ReferenceEquals(b,_model.ActiveConnection),"generation race setup");
++            var generationRejectedBefore=_trafficQaRejected;
++            ReleaseQaTrafficCallback();
++            QaRequire(_trafficQaRejected==generationRejectedBefore+1 && _sessionTraffic.Total==0,"old generation callback was applied after restore");
++            await QaDeliverAsync(b,new(1,1,new(4*QaMiB,5*QaMiB)),token);
++            await QaCaptureAsync("07-generation-resume",9*QaMiB,"9.0","MB",token);
++            // On a new endpoint the saturating sum must remain positive and exact.
++            var c=new ConnectionEndpoint(a.MixedPort,a.RequiresTun,new Dictionary<string,int>());
++            _model.SetTrafficQaEndpoint(c);
++            UpdateStatus();
++            await QaDeliverAsync(c,new(1,1,new(long.MaxValue,1)),token);
++            QaRequire(_sessionTraffic.Total==long.MaxValue,"saturating sum");
++            // Underlying saturated count is unchanged; unit and exact observed
++            // sum tooltip must remain available in the actual visual group.
++            await QaCaptureAsync("08-saturation",long.MaxValue,"8.00","EB",token);
++            complete=new() { ["captures"]=11,["mode"]="full",["intervalMs"]=idleDelay.TotalMilliseconds,["pausedRequests"]=pausedRequests,
++                ["staleEndpointRejected"]=true,["staleGenerationRejected"]=true };
++        }
++        catch(Exception error) { failure=error; }
++        finally
++        {
++            // Cleanup is independent of any app trace or acknowledgement failure.
++            // A positive case receipt is written only after the actual sampler
++            // RunAsync wrappers have ended, not merely when cancellation was requested.
++            try
++            {
++                _model.SetTrafficQaEndpoint(null);
++                UpdateStatus();
++                await QaWaitAsync(() => _trafficQaActiveSamplers.Count==0,CancellationToken.None,5000);
++                QaRequire(_samplingCancellation is null && _sessionTraffic.Total is null && _traffic.Count==0 &&
++                    SessionValue.Text=="—" && TrafficUiQa.ForbiddenCalls==0 && TrafficUiQa.TraceFailures==0,"final sampler drain/disconnect/real-call guard");
++            }
++            catch(Exception cleanupError) { failure ??= cleanupError; }
++            if(failure is not null || complete is null)
++                QaWrite("case-failed",new { result="FAIL",error=failure?.GetType().Name ?? "NoCompletion",message=failure?.Message ?? "Case missing completion" });
++            else
++            {
++                complete["result"]="PASS";complete["synthetic"]=true;complete["disconnectCleared"]=true;
++                complete["samplersDrained"]=true;complete["forbiddenRealCalls"]=TrafficUiQa.ForbiddenCalls;complete["traceFailures"]=TrafficUiQa.TraceFailures;
++                complete["requested"]=Volatile.Read(ref _trafficQaRequested);complete["dispatched"]=_trafficQaDispatched;
++                complete["accepted"]=_trafficQaAccepted;complete["rejected"]=_trafficQaRejected;
++                QaWrite("case-complete",complete);
++            }
++        }
++    }
++}
+diff --git a/windows/src/Weave.Windows/WeaveAppModel.cs b/windows/src/Weave.Windows/WeaveAppModel.cs
+index a8e36af..ed86157 100644
+--- a/windows/src/Weave.Windows/WeaveAppModel.cs
++++ b/windows/src/Weave.Windows/WeaveAppModel.cs
+@@ -40,6 +40,7 @@ internal sealed class WeaveAppModel : IAsyncDisposable
+ 
+     public WeaveAppModel()
+     {
++        TrafficUiQa.Validate(); // fail closed before reading any state in QA mode
+         _importer = new SubscriptionImporter(resolveHost: (host, token) =>
+         {
+             var broker = _broker;
+@@ -86,6 +87,19 @@ internal sealed class WeaveAppModel : IAsyncDisposable
+         Status = "已连接 · 系统代理";
+     }
+ 
++    // QA-only fixture owns an endpoint object, never a transport. No notification
++    // on demand: the native driver intentionally exercises the old callback before
++    // queued status/sampling reconciliation in the same-generation case.
++    internal void SetTrafficQaEndpoint(ConnectionEndpoint? endpoint)
++    {
++        if (!TrafficUiQa.Enabled || _broker is not null || _process is not null || _runtimeSession is not null)
++            throw new InvalidOperationException("Not a transport-free traffic QA case.");
++        _ = TrafficUiQa.Root;
++        _previewConnected = endpoint is not null;
++        ActiveConnection = endpoint;
++        Health = endpoint is null ? ConnectionHealthState.Unchecked : ConnectionHealthState.Reachable;
++    }
++
+     private void PublishActiveConnection(ConnectionEndpoint endpoint, DashboardExitSelection selection)
+     {
+         // Publish the display binding before the endpoint becomes visible.
+@@ -129,7 +143,8 @@ internal sealed class WeaveAppModel : IAsyncDisposable
+     {
+         var loaded = await Task.Run(() =>
+         {
+-            _systemProxy.Recover();
++            if (!TrafficUiQa.Enabled) _systemProxy.Recover();
++            else TrafficUiQa.Note("initial-system-proxy-recover-skipped");
+             var retained = RuntimeSession.Recover(Path.Combine(_dataDirectory, "runtime-sessions")).Retained > 0;
+             return (Retained: retained, Subscriptions: _vault.List(), Routes: _routeStore.Load(), Preferences: ReadPreferences());
+         }, token);
+@@ -549,6 +564,7 @@ internal sealed class WeaveAppModel : IAsyncDisposable
+ 
+     public async Task ConnectAsync(string subscriptionId, string? nodeId, CancellationToken cancellationToken)
+     {
++        if (TrafficUiQa.Enabled) TrafficUiQa.RejectRealCall("ConnectAsync");
+         RequireLibraryReady();
+         await _connectionGate.WaitAsync(cancellationToken);
+         try
+@@ -785,7 +801,9 @@ internal sealed class WeaveAppModel : IAsyncDisposable
+             using var recoveryOwner = _coreExitRecovery.BeginExplicit();
+             _previewConnected = false;
+             Interlocked.Increment(ref _networkRevision);
+-            var recoveryError = TryRecoverProxy();
++            Exception? recoveryError = null;
++            if (TrafficUiQa.Enabled) TrafficUiQa.Note("disconnect-system-proxy-recover-skipped");
++            else recoveryError = TryRecoverProxy();
+             Health = ConnectionHealthState.Unchecked;
+             try
+             {
+@@ -853,6 +871,7 @@ internal sealed class WeaveAppModel : IAsyncDisposable
+ 
+     public async Task<TrafficRateFrame> ReadTrafficFrameAsync(ConnectionEndpoint expected, CancellationToken token)
+     {
++        if (TrafficUiQa.Enabled) TrafficUiQa.RejectRealCall("ReadTrafficFrameAsync real transport");
+         var broker = _broker;
+         var process = _process;
+         if (!ReferenceEquals(expected, ActiveConnection) || !IsConnected || (broker is null && process is null))
+@@ -945,6 +964,7 @@ internal sealed class WeaveAppModel : IAsyncDisposable
+ 
+     internal async Task RecheckAsync(CancellationToken token, DiagnosticEvidenceIdentity? expected)
+     {
++        if (TrafficUiQa.Enabled) TrafficUiQa.RejectRealCall("RecheckAsync");
+         await _connectionGate.WaitAsync(token);
+         try
+         {
