@@ -850,7 +850,7 @@ jobs:
           retention-days: 3
 
   storage-on-managed-arm64:
-    if: ${{ github.event_name == 'pull_request' && github.repository_id == '1335945585' && github.repository_owner_id == '292981763' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'ux/android-daily-') }}
+    if: ${{ always() && !cancelled() && needs.linux-verification.result == 'success' && needs.linux-build.result == 'success' && github.event_name == 'pull_request' && github.repository_id == '1335945585' && github.repository_owner_id == '292981763' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'ux/android-daily-') }}
     needs: [linux-verification, linux-build]
     runs-on: ubuntu-24.04
     permissions:
