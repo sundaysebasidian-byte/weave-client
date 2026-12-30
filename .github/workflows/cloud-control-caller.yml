@@ -1,0 +1,27 @@
+name: Weave owner detached Git metadata control
+on:
+  pull_request:
+    types: [labeled]
+    branches: [qa/weave-owner-cloud-base]
+permissions: {}
+jobs:
+  mint:
+    if: >-
+      github.repository == 'sundaysebasidian-byte/weave-client' &&
+      github.repository_id == '1335945585' &&
+      github.repository_owner_id == '292981763' &&
+      github.event.sender.id == 292981763 &&
+      github.event.label.id == 11850617122 &&
+      github.event.pull_request.head.ref == 'qa/weave-owner-cloud-control' &&
+      github.event.pull_request.head.repo.id == 1335945585 &&
+      github.event.pull_request.base.ref == 'qa/weave-owner-cloud-base' &&
+      github.event.pull_request.base.repo.id == 1335945585 &&
+      github.event.pull_request.draft == true &&
+      github.run_attempt == '1'
+    permissions:
+      contents: write
+      pull-requests: read
+      issues: read
+    uses: sundaysebasidian-byte/weave-client/.github/workflows/cloud-control-worker.yml@f8a27d2a573f91a687cef6413c9d381c217856e2
+    with:
+      expected_worker: f8a27d2a573f91a687cef6413c9d381c217856e2
