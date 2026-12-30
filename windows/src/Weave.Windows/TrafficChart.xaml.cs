@@ -12,6 +12,7 @@ public sealed partial class TrafficChart : UserControl
     private const double Top = 16, Bottom = 12;
     private TrafficSeries? _series;
     private bool _active;
+    private readonly TrafficChartFrame _frame = new();
     private CurveBuffer? _download, _area, _upload;
     private (TrafficSeries? Series, long Revision, double Width, double Height)? _drawn;
 
@@ -46,12 +47,11 @@ public sealed partial class TrafficChart : UserControl
             return;
         }
         DownLine.Opacity = 1;
-        var down = ChartMath.Layout(series.NormalizedDown(), series.Capacity, w, h, Top, Bottom);
-        var up = ChartMath.Layout(series.NormalizedUp(), series.Capacity, w, h, Top, Bottom);
-        var downCurve = ChartMath.Smooth(down);
-        DownLine.Data = Curve(ref _download, down, downCurve, false, h);
-        Area.Data = Curve(ref _area, down, downCurve, true, h);
-        UpLine.Data = Curve(ref _upload, up, ChartMath.Smooth(up), false, h);
+        _frame.Update(series, w, h, Top, Bottom);
+        var down = _frame.Down;
+        DownLine.Data = Curve(ref _download, down, _frame.DownCurves, false, h);
+        Area.Data = Curve(ref _area, down, _frame.DownCurves, true, h);
+        UpLine.Data = Curve(ref _upload, _frame.Up, _frame.UpCurves, false, h);
         Head.Opacity = 1;
         Canvas.SetLeft(Head, down[^1].X - 4.5); Canvas.SetTop(Head, down[^1].Y - 4.5);
     }
@@ -77,7 +77,7 @@ public sealed partial class TrafficChart : UserControl
         private bool _initialized;
         public int Count => _segments.Length;
 
-        public Geometry Write(ChartMath.Pt[] points, ChartMath.Cubic[] cubics, double height)
+        public Geometry Write(ReadOnlySpan<ChartMath.Pt> points, ReadOnlySpan<ChartMath.Cubic> cubics, double height)
         {
             if (!_initialized)
             {
@@ -97,7 +97,7 @@ public sealed partial class TrafficChart : UserControl
         }
     }
 
-    private static Geometry Curve(ref CurveBuffer? buffer, ChartMath.Pt[] points, ChartMath.Cubic[] cubics, bool area, double height)
+    private static Geometry Curve(ref CurveBuffer? buffer, ReadOnlySpan<ChartMath.Pt> points, ReadOnlySpan<ChartMath.Cubic> cubics, bool area, double height)
     {
         if (buffer is null || buffer.Count != cubics.Length) buffer = new(cubics.Length, area);
         return buffer.Write(points, cubics, height);

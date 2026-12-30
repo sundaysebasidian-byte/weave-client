@@ -15,6 +15,7 @@ public sealed partial class MainWindow
 
     private readonly TrafficSeries _traffic = new(60);
     private readonly SessionTrafficEvidence _sessionTraffic = new();
+    private readonly TrafficLabelCache _trafficLabels = new();
     private readonly SubscriptionNodeHistory _history = new();
     private DateTimeOffset? _connectedAt;
     private int _dashState = -1; // 0 idle, 1 connecting, 2 connected, 3 connected but unconfirmed
@@ -24,6 +25,8 @@ public sealed partial class MainWindow
     private ProxyNode[] _shownNodes = Array.Empty<ProxyNode>();
     private NodeRow[] _allNodeRows = Array.Empty<NodeRow>();
     private NodeRow[]? _rankedNodeRows;
+    private SubscriptionRecord? _nodeRowsProfile, _quickRowsProfile;
+    private bool _nodeRowsInitialized;
     private readonly List<string> _regionCodes = new() { "*" };
     private string _regionFilter = "*";
     private string _nodeQuery = "";
@@ -293,6 +296,11 @@ public sealed partial class MainWindow
         }
     }
 
+    private static void SetTrafficText(TextBlock target, string text)
+    {
+        if (!string.Equals(target.Text, text, StringComparison.Ordinal)) target.Text = text;
+    }
+
     private void UpdateTrafficTexts(int? latency = null, ConnectionEndpoint? latencyEndpoint = null)
     {
         var connected = _model.IsConnected;
@@ -300,16 +308,16 @@ public sealed partial class MainWindow
         var current = connected && _sessionTraffic.Endpoint is { } endpoint &&
             ReferenceEquals(endpoint, active);
         var latest = current && _traffic.Count > 0 ? _sessionTraffic.CurrentRates : null;
-        var (dv, du) = latest is { } rates ? RateFormat.Parts(rates.Down) : ("—", "");
-        DownloadValue.Text = dv; DownloadUnit.Text = du;
-        var (uv, uu) = latest is { } upload ? RateFormat.Parts(upload.Up) : ("—", "");
-        UploadValue.Text = uv; UploadUnit.Text = uu;
+        var (dv, du) = _trafficLabels.Down(latest?.Down);
+        SetTrafficText(DownloadValue, dv); SetTrafficText(DownloadUnit, du);
+        var (uv, uu) = _trafficLabels.Up(latest?.Up);
+        SetTrafficText(UploadValue, uv); SetTrafficText(UploadUnit, uu);
         var total = current ? _sessionTraffic.Total : null;
-        var (sv, su) = total is long measured ? RateFormat.Total(measured) : ("—", "");
-        SessionValue.Text = sv; SessionUnit.Text = su;
+        var (sv, su) = _trafficLabels.Total(total);
+        SetTrafficText(SessionValue, sv); SetTrafficText(SessionUnit, su);
         // Preserve the complete available counter without forcing the rounded
         // number to consume the unit's width. The label keeps its existing help.
-        var exactBytes = current ? RateFormat.ExactTotalBytes(_sessionTraffic.Current) : null;
+        var exactBytes = _trafficLabels.Exact(current ? _sessionTraffic.Current : null);
         if (!Equals(ToolTipService.GetToolTip(SessionValue), exactBytes))
             ToolTipService.SetToolTip(SessionValue, exactBytes);
         var showLastTest = current && ReferenceEquals(latencyEndpoint, active) && latency.HasValue;
@@ -665,16 +673,30 @@ public sealed partial class MainWindow
 
     // ---------------------------------------------------------------- quick exit grid
 
-    private static NodeRow RowFor(ProxyNode node, NodeHistory history)
+    private static NodeRow RowFor(ProxyNode node, NodeHistory history, NodeRow? previous = null)
     {
         var (tested, last) = history.Latest(node.Id);
-        return new NodeRow(node, tested, last, history.Samples(node.Id));
+        var samples = history.Samples(node.Id);
+        // NodeHistory owns a mutable list. Never bind that list directly to
+        // an otherwise immutable row; compare its current values to the
+        // previously published snapshot. Exact node references only.
+        if (previous is not null && ReferenceEquals(previous.Node, node) &&
+            previous.Tested == tested && previous.Delay == last && previous.Trend.Count == samples.Count)
+        {
+            var same = true;
+            for (var i = 0; i < samples.Count; i++)
+                if (previous.Trend[i] != samples[i]) { same = false; break; }
+            if (same) return previous;
+        }
+        return new NodeRow(node, tested, last, samples.ToArray());
     }
+
+    private void RefreshHealthRing(SubscriptionRecord record) =>
+        record.SetHealthCoverage(SubscriptionHealth.MeasureCoverage(record.Nodes, _history.For(record)));
 
     private void RefreshHealthRings()
     {
-        foreach (var record in _model.Subscriptions)
-            record.SetHealthCoverage(SubscriptionHealth.MeasureCoverage(record.Nodes, _history.For(record)));
+        foreach (var record in _model.Subscriptions) RefreshHealthRing(record);
     }
 
     private void RefreshQuickNodes()
@@ -684,20 +706,24 @@ public sealed partial class MainWindow
         _syncingQuick = true;
         try
         {
-            if (SubscriptionComboBox.SelectedItem is not SubscriptionRecord record) { QuickNodes.ItemsSource = null; return; }
+            if (SubscriptionComboBox.SelectedItem is not SubscriptionRecord record)
+            {
+                _quickRowsProfile = null;
+                if (QuickNodes.ItemsSource is not null) QuickNodes.ItemsSource = null;
+                return;
+            }
+            var oldRows = ReferenceEquals(_quickRowsProfile, record) ? QuickNodes.ItemsSource as List<NodeRow> : null;
             var current = NodeComboBox.SelectedItem as ProxyNode;
-            if (current is not null && !record.Nodes.Contains(current)) current = null;
             var history = _history.For(record);
-            // Fastest known first; before any test the subscription's own order stands.
-            var ranked = record.Nodes
-                .Select(node => (Node: node, Seen: history.Latest(node.Id)))
-                .OrderBy(item => item.Seen.Tested ? item.Seen.Last ?? int.MaxValue - 1 : int.MaxValue)
-                .ThenBy(item => item.Node.Index)
-                .Select(item => item.Node).Take(5).ToList();
-            if (current is not null && ranked.Count > 0 && !ranked.Contains(current)) ranked[^1] = current;
-            var rows = new List<NodeRow> { new(null, isAuto: true) };
-            rows.AddRange(ranked.Select(node => RowFor(node, history)));
-            QuickNodes.ItemsSource = rows;
+            // Only five cards are rendered; bounded stable selection avoids
+            // materializing and sorting the rest of a large subscription.
+            var ranked = QuickNodeRanking.TopFive(record.Nodes, history, current);
+            var auto = oldRows is { Count: > 0 } && oldRows[0].IsAuto ? oldRows[0] : new NodeRow(null, isAuto: true);
+            var rows = new List<NodeRow> { auto };
+            for (var i = 0; i < ranked.Count; i++)
+                rows.Add(RowFor(ranked[i], history, oldRows is not null && i + 1 < oldRows.Count ? oldRows[i + 1] : null));
+            if (oldRows is null || !rows.SequenceEqual(oldRows)) QuickNodes.ItemsSource = rows;
+            _quickRowsProfile = record;
         }
         finally { _syncingQuick = previous; }
         SyncQuickSelection();
@@ -712,9 +738,10 @@ public sealed partial class MainWindow
         try
         {
             var current = NodeComboBox.SelectedItem as ProxyNode;
-            QuickNodes.SelectedItem = rows.FirstOrDefault(row => current is null
+            var selected = rows.FirstOrDefault(row => current is null
                 ? _missingFixedNodeId is null && row.IsAuto
                 : ReferenceEquals(row.Node, current));
+            if (!ReferenceEquals(QuickNodes.SelectedItem, selected)) QuickNodes.SelectedItem = selected;
         }
         finally { _syncingQuick = previous; }
     }
@@ -730,17 +757,34 @@ public sealed partial class MainWindow
 
     private void RebuildRows()
     {
-        _allNodeRows = _shownProfile is { } profile
-            ? BuildNodeRows(profile) : Array.Empty<NodeRow>();
-        _rankedNodeRows = null; // new history or subscription: never reuse prior row objects
-        RebuildRegionChips();
+        var profile = _shownProfile;
+        var sameOwner = _nodeRowsInitialized && ReferenceEquals(_nodeRowsProfile, profile);
+        var previous = sameOwner ? _allNodeRows : Array.Empty<NodeRow>();
+        var next = profile is not null ? BuildNodeRows(profile, previous) : Array.Empty<NodeRow>();
+        // Catalog ownership and order determine region labels, not latency.
+        // Avoid resetting native filter chips on every completed probe round.
+        var sameCatalog = sameOwner && previous.Length == next.Length;
+        if (sameCatalog)
+            for (var i = 0; i < next.Length; i++)
+                if (!ReferenceEquals(previous[i].Node, next[i].Node)) { sameCatalog = false; break; }
+        if (!sameOwner || !next.AsSpan().SequenceEqual(previous))
+        {
+            _allNodeRows = next;
+            _rankedNodeRows = null; // any changed row or new profile invalidates ranking
+        }
+        _nodeRowsProfile = profile;
+        _nodeRowsInitialized = true;
+        if (!sameCatalog) RebuildRegionChips();
         ApplyNodeFilter();
     }
 
-    private NodeRow[] BuildNodeRows(SubscriptionRecord profile)
+    private NodeRow[] BuildNodeRows(SubscriptionRecord profile, NodeRow[] previous)
     {
         var history = _history.For(profile);
-        return _shownNodes.Select(node => RowFor(node, history)).ToArray();
+        var rows = new NodeRow[_shownNodes.Length];
+        for (var i = 0; i < rows.Length; i++)
+            rows[i] = RowFor(_shownNodes[i], history, i < previous.Length ? previous[i] : null);
+        return rows;
     }
 
     private void RebuildRegionChips()
@@ -847,24 +891,68 @@ public sealed partial class MainWindow
         UpdateConfiguredNodeHint();
     }
 
-    // A test fills rows in as nodes answer; refreshes are coalesced so a long list does not re-sort per node.
-    private void ScheduleProbeRefresh()
+    // Delayed UI work belongs to the exact probe run that requested it.
+    // A dispatched older Tick must not consume/rebind a newer row list.
+    private Func<bool>? _probeRefreshCurrent;
+
+    private void RetireProbeRefresh()
     {
-        if (_probeRefreshTimer is { IsRunning: true }) return;
-        var timer = _probeRefreshTimer ??= DispatcherQueue.CreateTimer();
+        var timer = _probeRefreshTimer;
+        _probeRefreshTimer = null;
+        _probeRefreshCurrent = null;
+        if (timer is null) return;
+        try { timer.Tick -= ProbeRefreshTick; }
+        catch (Exception error) when (error is InvalidOperationException or System.Runtime.InteropServices.COMException)
+        { System.Diagnostics.Debug.WriteLine("Node refresh timer detach unavailable: " + error.GetType().Name); }
+        try { timer.Stop(); }
+        catch (Exception error) when (error is InvalidOperationException or System.Runtime.InteropServices.COMException)
+        { System.Diagnostics.Debug.WriteLine("Node refresh timer stop unavailable: " + error.GetType().Name); }
+    }
+
+    private void ScheduleProbeRefresh(Func<bool> current)
+    {
+        if (_closed || _shuttingDown || !current()) return;
+        // If a tick is already queued, keep coalescing that exact run.
+        if (_probeRefreshTimer is not null && ReferenceEquals(_probeRefreshCurrent, current)) return;
+        RetireProbeRefresh();
+        var timer = DispatcherQueue.CreateTimer();
         timer.IsRepeating = false;
         timer.Interval = TimeSpan.FromMilliseconds(180);
-        timer.Tick -= ProbeRefreshTick;
-        timer.Tick += ProbeRefreshTick;
-        timer.Start();
+        _probeRefreshTimer = timer;
+        _probeRefreshCurrent = current;
+        try
+        {
+            timer.Tick += ProbeRefreshTick;
+            timer.Start();
+        }
+        catch
+        {
+            // This exact timer never became a valid pending owner.
+            // Retire before propagating the original native start failure.
+            try { RetireProbeRefresh(); }
+            catch (Exception cleanup) { System.Diagnostics.Debug.WriteLine("Node refresh timer cleanup unavailable: " + cleanup.GetType().Name); }
+            throw;
+        }
     }
-    private void ProbeRefreshTick(DispatcherQueueTimer sender, object args) => FlushProbeRefresh();
+
+    private void ProbeRefreshTick(DispatcherQueueTimer sender, object args)
+    {
+        if (!ReferenceEquals(_probeRefreshTimer, sender) || _probeRefreshCurrent is not { } owner) return;
+        FlushOwnedProbeRefresh(owner);
+    }
+
+    private void FlushOwnedProbeRefresh(Func<bool> owner)
+    {
+        if (_probeRefreshTimer is null || !ReferenceEquals(owner, _probeRefreshCurrent)) return;
+        RetireProbeRefresh();
+        if (_closed || _shuttingDown || !owner()) return;
+        FlushProbeRefresh();
+    }
 
     private void FlushProbeRefresh()
     {
-        if (_closed) return;
+        if (_closed || _shuttingDown) return;
         RebuildRows();
-        RefreshHealthRings();
         RefreshQuickNodes();
         UpdateDashboard();
     }
@@ -909,7 +997,7 @@ public sealed partial class MainWindow
     {
         ++_qualityEpoch;
         RetireQualityReport();
-        _probeRefreshTimer?.Stop();
+        RetireProbeRefresh();
         NodeTestText.Text = "";
         // Changing the selected catalog retires the existing node operation,
         // not the independent network diagnostics owner. Do not keep probing
@@ -1027,6 +1115,9 @@ public sealed partial class MainWindow
             bool current() => !_shuttingDown && _model.LibraryViewUsable && _qualityEpoch == stamp.RequestGeneration &&
                 ReferenceEquals(record, SubscriptionComboBox.SelectedItem) && _model.IsCurrentProfileReference(record) &&
                 _model.CanProbeSubscription(bundle, record) && EvidenceStillCurrent(bundle, stamp.NetworkRevision);
+            // Stable delegate identity per run; the callback never acquires
+            // a different active profile, endpoint or network revision.
+            Func<bool> refreshCurrent = current;
             NodeProbeProgress? progress = null;
             try
             {
@@ -1081,13 +1172,17 @@ public sealed partial class MainWindow
                     // The node ID is local to this exact published profile, not globally unique.
                     foreach (var entry in results)
                         foreach (var node in byName[entry.Key]) history.Record(node.Id, entry.Value);
-                    ScheduleProbeRefresh();
+                    // Coverage is accepted historical evidence for this exact
+                    // profile, not a delayed projection of the current selection.
+                    // Record and publish it together while this run is current.
+                    // The slower row redraw may then safely retire on navigation.
+                    RefreshHealthRing(record);
+                    ScheduleProbeRefresh(refreshCurrent);
                 }
                 activeProgress.Close(); // queued progress can no longer replace the terminal presentation
                 if (activeProgress.Completed != activeProgress.Total)
                     throw new InvalidOperationException(L.T("测速尝试未完整确认，请重新测试。"));
-                _probeRefreshTimer?.Stop();
-                FlushProbeRefresh();
+                FlushOwnedProbeRefresh(refreshCurrent);
                 var observations = byName.Select(group => new NodeQualityProbe(group.Key,
                     group.First().DisplayName, group.First().Protocol,
                     rounds.Select(round => round[group.Key]).ToArray())).ToArray();

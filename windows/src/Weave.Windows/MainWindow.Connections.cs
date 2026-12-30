@@ -121,7 +121,7 @@ public sealed partial class MainWindow
             LiveConnectionProtocol? lastProtocol = null;
             bool hasUnknownCounters = false;
             var selectionEpoch = new ConnectionSelectionEpoch();
-            var appRows = new List<(ActiveAppBytes Model, ListViewItem View)>();
+            var appRows = new List<(ActiveAppBytes Model, Lazy<ListViewItem> View)>();
             string? lastTerm = null, lastAppTerm = null;
             string sampleVolume = "";
             string? pendingApp = null, confirmedDraft = null, selectedForRoute = null, replacedDraft = null;
@@ -208,7 +208,7 @@ public sealed partial class MainWindow
                 string unknown = L.T("未识别应用");
                 try
                 {
-                    MutateRows(() => OrderedFilter.Apply(appRows, appList.Items, model => model.MatchesInspectorFilter(term, unknown),
+                    MutateRows(() => OrderedFilter.ApplyLazy(appRows, appList.Items, model => model.MatchesInspectorFilter(term, unknown),
                         view => { if (view.IsSelected) view.IsSelected = false; }));
                 }
                 catch (Exception error) when (error is InvalidOperationException or System.Runtime.InteropServices.COMException)
@@ -520,24 +520,30 @@ public sealed partial class MainWindow
 
     }
 
-    private static IEnumerable<(ActiveAppBytes, ListViewItem)> BuildObservedAppRows(ConnectionSnapshot snapshot, decimal total)
+    private static IEnumerable<(ActiveAppBytes, Lazy<ListViewItem>)> BuildObservedAppRows(ConnectionSnapshot snapshot, decimal total)
     {
         if (snapshot.Apps is not { } sample) yield break;
         foreach (var app in sample.ProxyApps)
         {
             var name = app.Name ?? L.T("未识别应用");
             var part = app.ObservedSharePercent(total);
-            var tile = new StackPanel { Spacing = 3 };
-            tile.Children.Add(new TextBlock { Text = name, TextTrimming = TextTrimming.CharacterEllipsis });
-            tile.Children.Add(new TextBlock { Text = L.F($"下载 {FormatCounter(app.Download)}，上传 {FormatCounter(app.Upload)}，{app.Connections} 个连接"),
-                TextWrapping = TextWrapping.Wrap, Opacity = 0.82 });
-            if (part is double percent)
+            // Freeze the same labels and share at snapshot read, but defer native
+            // elements until this exact app group is visible to the current filter.
+            var details = L.F($"下载 {FormatCounter(app.Download)}，上传 {FormatCounter(app.Upload)}，{app.Connections} 个连接");
+            var share = part is double percent ? L.F($"占本次可见代理流量 {Math.Round(percent)}%") : null;
+            yield return (app, new Lazy<ListViewItem>(() =>
             {
-                var bar = new ProgressBar { Minimum = 0, Maximum = 100, Value = percent, Height = 3, Margin = new Thickness(0, 2, 0, 4) };
-                Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(bar, L.F($"占本次可见代理流量 {Math.Round(percent)}%"));
-                tile.Children.Add(bar);
-            }
-            yield return (app, new ListViewItem { Content = tile, Tag = app.Name, HorizontalContentAlignment = HorizontalAlignment.Stretch });
+                var tile = new StackPanel { Spacing = 3 };
+                tile.Children.Add(new TextBlock { Text = name, TextTrimming = TextTrimming.CharacterEllipsis });
+                tile.Children.Add(new TextBlock { Text = details, TextWrapping = TextWrapping.Wrap, Opacity = 0.82 });
+                if (part is double percentValue)
+                {
+                    var bar = new ProgressBar { Minimum = 0, Maximum = 100, Value = percentValue, Height = 3, Margin = new Thickness(0, 2, 0, 4) };
+                    Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(bar, share!);
+                    tile.Children.Add(bar);
+                }
+                return new ListViewItem { Content = tile, Tag = app.Name, HorizontalContentAlignment = HorizontalAlignment.Stretch };
+            }, isThreadSafe: false));
         }
     }
 

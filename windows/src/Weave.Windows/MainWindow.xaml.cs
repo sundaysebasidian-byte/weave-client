@@ -12,6 +12,8 @@ public sealed partial class MainWindow : Window
     private readonly WeaveAppModel _model = new();
     private RouteTargetLabelProjection? _routeLabels;
     private readonly CancellationTokenSource _lifetime = new();
+    private readonly CoalescedUiRefresh _statusRefresh;
+    private readonly CoalescedOwnedDispatch<ConnectionEndpoint> _networkEventDispatch;
     private bool _busy;
     private bool _initialized;
     private string _page = "0";
@@ -127,7 +129,14 @@ public sealed partial class MainWindow : Window
             AppWindow.Resize(new global::Windows.Graphics.SizeInt32((int)(previewWidth * scale), (int)(780 * scale)));
         // Connecting is disabled until the encrypted library has been read (see InitializeDataAsync).
         ConnectButton.IsEnabled = false;
-        _model.StatusChanged += (_, _) => DispatcherQueue.TryEnqueue(() => { if (!_closed) UpdateStatus(); });
+        _statusRefresh = new(work => DispatcherQueue.TryEnqueue(() => work()), () => { if (!_closed) UpdateStatus(); });
+        _model.StatusChanged += ModelStatusChanged;
+        _networkEventDispatch = new(work =>
+        {
+            try { return DispatcherQueue.TryEnqueue(() => work()); }
+            catch (Exception error) when (error is InvalidOperationException or System.Runtime.InteropServices.COMException)
+            { System.Diagnostics.Debug.WriteLine("Network event dispatcher unavailable: " + error.GetType().Name); return false; }
+        }, ScheduleNetworkCheck);
         _model.SubscriptionReplacing += CaptureReplacementChoices;
         _model.SubscriptionReplaced += RestoreReplacementChoices;
         _model.Subscriptions.CollectionChanged += (_, _) => { UpdateEmptyStates(); ScheduleFailedRefreshSurface(); };
@@ -517,6 +526,8 @@ public sealed partial class MainWindow : Window
                 System.Diagnostics.Debug.WriteLine("Generic operation cancellation callback failed.");
         }
     });
+
+    private void ModelStatusChanged(object? sender, EventArgs args) => _statusRefresh.Request();
 
     private void UpdateStatus()
     {
@@ -1238,9 +1249,13 @@ public sealed partial class MainWindow : Window
         Knot.StopRenderingForShutdown();
         TrySavePreferences();
         RetireQualityReport();
+        RetireProbeRefresh();
         RetireNodeContextMenu();
         RetireProxySnapshotForShutdown();
         _closed = true;
+        _model.StatusChanged -= ModelStatusChanged;
+        _statusRefresh.Close();
+        _networkEventDispatch.Close();
         RetirePrivacyForShutdown();
         _routeLabels?.Dispose();
         StopUptimeTimer();
@@ -1284,9 +1299,7 @@ public sealed partial class MainWindow : Window
         // Capture the volatile endpoint at the raw network/resume event. A
         // queued dispatcher callback must not acquire a later session.
         if (_model.ActiveConnection is not { } endpoint) return;
-        try { DispatcherQueue.TryEnqueue(() => ScheduleNetworkCheck(endpoint)); }
-        catch (Exception error) when (error is InvalidOperationException or System.Runtime.InteropServices.COMException)
-        { System.Diagnostics.Debug.WriteLine("Network event dispatcher unavailable: " + error.GetType().Name); }
+        _networkEventDispatch.Request(endpoint);
     }
 
     private async void ScheduleNetworkCheck(ConnectionEndpoint expected)

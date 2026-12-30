@@ -59,7 +59,7 @@ internal static class ObservedRouteDraft
 
 internal sealed class ActiveAppSample(IReadOnlySet<string> sessionProxyLeaves)
 {
-    private readonly Dictionary<string, ActiveAppBytes> _proxy = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, (string? Name, int Connections, long Download, long Upload)> _proxy = new(StringComparer.OrdinalIgnoreCase);
     private int _direct, _unknown;
     private bool _overflow;
     internal void Add(JsonElement row, JsonElement meta, long? down, long? up)
@@ -72,11 +72,27 @@ internal sealed class ActiveAppSample(IReadOnlySet<string> sessionProxyLeaves)
         if (leaf is null || !sessionProxyLeaves.Contains(leaf) || down is null || up is null) { ++_unknown; return; }
         var process = meta.TryGetProperty("process", out var p) && p.ValueKind == JsonValueKind.String ? p.GetString() : null;
         string key = ActiveAppTraffic.IsSafeName(process) ? process! : "";
-        if (!_proxy.TryGetValue(key, out var old)) old = new(key.Length == 0 ? null : key, 0, 0, 0);
+        if (!_proxy.TryGetValue(key, out var old)) old = (key.Length == 0 ? null : key, 0, 0, 0);
         if (old.Download > long.MaxValue - down.Value || old.Upload > long.MaxValue - up.Value) { _overflow = true; return; }
-        _proxy[key] = old with { Connections = old.Connections + 1, Download = old.Download + down.Value, Upload = old.Upload + up.Value };
+        // Retain the first observed safe display casing; allocation of the
+        // public immutable record belongs to the final bounded snapshot.
+        _proxy[key] = (old.Name, old.Connections + 1, old.Download + down.Value, old.Upload + up.Value);
     }
-    internal ActiveAppTraffic? Finish() => _overflow ? null : new(_proxy.Values
-        .OrderByDescending(x => (decimal)x.Download + x.Upload)
-        .ThenBy(x => x.Name, StringComparer.OrdinalIgnoreCase).ToArray(), _direct, _unknown);
+    internal ActiveAppTraffic? Finish()
+    {
+        if (_overflow) return null;
+        var rows = new ActiveAppBytes[_proxy.Count];
+        int i = 0;
+        foreach (var app in _proxy.Values)
+            rows[i++] = new(app.Name, app.Connections, app.Download, app.Upload);
+        // Group keys are unique OrdinalIgnoreCase (one null group at most).
+        // Thus total then name strictly orders distinct groups; no stable
+        // tie rule changes. Sort this one final owned array in place.
+        Array.Sort(rows, static (a, b) =>
+        {
+            int byBytes = ((decimal)b.Download + b.Upload).CompareTo((decimal)a.Download + a.Upload);
+            return byBytes != 0 ? byBytes : StringComparer.OrdinalIgnoreCase.Compare(a.Name, b.Name);
+        });
+        return new(rows, _direct, _unknown);
+    }
 }
