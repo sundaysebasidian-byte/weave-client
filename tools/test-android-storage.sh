@@ -256,6 +256,7 @@ quality_cases=(
   io.weave.client.ui.LocalEvidenceJourneyTest#androidLinkMarksObservedPortalAndKeepsUnavailablePrivateDnsUnknown
   io.weave.client.core.diagnostics.AndroidLinkObservationTest#portalObservationAndMissingPropertiesAreKeptSeparate
   io.weave.client.core.diagnostics.AndroidLinkObservationTest#missingAndUnsupportedPrivateDnsAreNotReportedAsOff
+  io.weave.client.ui.SettingsScreenUiTest#updateWebsiteIsReachableInHelpAndRequiresAnExplicitTap
   io.weave.client.ui.SettingsScreenUiTest#searchNarrowsEveryGroupAndSwatchesApplyAPalette
   io.weave.client.ui.RoutesScreenUiTest#insertionAndReorderKeepTheScrollPositionAndOpenTheRightApp
   io.weave.client.ui.RoutesScreenUiTest#supersededLargeRouteSearchDropsOldLazyKeysAndKeepsTheSearchFieldUsable

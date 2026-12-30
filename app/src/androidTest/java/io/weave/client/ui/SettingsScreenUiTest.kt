@@ -108,6 +108,85 @@ class SettingsScreenUiTest {
         compose.runOnIdle { assertTrue(opened); assertEquals("", query) }
     }
 
+    @Test fun updateWebsiteIsReachableInHelpAndRequiresAnExplicitTap() {
+        val launched = mutableListOf<String>()
+        val attempted = mutableListOf<String>()
+        val notices = mutableListOf<String>()
+        var reject = false
+        var inAppUpdates = 0
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val resources = context.createConfigurationContext(
+            Configuration(context.resources.configuration).apply { setLocale(Locale.SIMPLIFIED_CHINESE) },
+        ).resources
+        val title = resources.getString(io.weave.client.R.string.settings_update_home)
+        val unavailable = resources.getString(io.weave.client.R.string.settings_update_home_unavailable)
+        val destination = "https://sundaysebasidian-byte.github.io/weave-client/"
+        val links = object : UriHandler {
+            override fun openUri(uri: String) {
+                attempted += uri
+                if (reject) throw IllegalArgumentException("No registered URI handler")
+                launched += uri
+            }
+        }
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalWeaveLanguage provides WeaveLanguage.SIMPLIFIED_CHINESE,
+                LocalResources provides resources,
+                LocalUriHandler provides links,
+                LocalDialogNotice provides WeaveNotice { notices += it },
+            ) {
+                WeaveTheme(palette = WeavePalette.MINIMAL_LIGHT) {
+                    Surface(Modifier.fillMaxSize()) {
+                        SettingsScreen(NetworkPreferences(), WeaveLanguage.SIMPLIFIED_CHINESE,
+                            DnsProbeState(), PaddingValues(0.dp), onOpenVpnSettings = {},
+                            onAutomaticStrategySelected = {}, onStrategyScopeSelected = {},
+                            onDnsTransportSelected = {}, onDnsProfileSelected = {},
+                            onDnsRoutingModeSelected = {}, onCustomDnsEndpointSaved = { _, done -> done(null) },
+                            onProbeDnsProviders = {}, onIpv6ModeSelected = {}, onBlockUdpStunChanged = {},
+                            onDomesticDirectChanged = {}, onPaletteSelected = {}, onLanguageSelected = {},
+                            onShowVpnDisclosure = {}, onOpenPrivacyObservatory = {}, onOpenRecoveryCenter = {},
+                            onOpenPolicyPacks = {}, onOpenLocalRouteRules = {},
+                            onOpenAppUpdates = { inAppUpdates++ })
+                    }
+                }
+            }
+        }
+        compose.onNodeWithText(title).assertDoesNotExist()
+        compose.onNodeWithTag("settings-jump-help").performScrollTo().performClick()
+        // A tab may be selected while a neighboring page is still in the viewport.
+        compose.waitUntil(10_000) {
+            val tab = compose.onAllNodes(hasTestTag("settings-jump-help") and isSelected())
+                .fetchSemanticsNodes().singleOrNull()
+            val pager = compose.onAllNodesWithTag("settings-pager").fetchSemanticsNodes().singleOrNull()
+            val row = compose.onAllNodesWithText(title).fetchSemanticsNodes().singleOrNull()
+            tab != null && pager != null && row != null && row.root != null && row.root === pager.root &&
+                row.size.width > 0 && pager.size.width > 0 &&
+                row.positionInRoot.x >= pager.positionInRoot.x - 1f &&
+                row.positionInRoot.x + row.size.width <= pager.positionInRoot.x + pager.size.width + 1f
+        }
+        compose.onNodeWithTag("settings-jump-help").assertIsSelected()
+        val row = compose.onNodeWithText(title)
+        row.performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        compose.runOnIdle { assertEquals(emptyList<String>(), attempted) }
+        row.performClick()
+        compose.runOnIdle { assertEquals(listOf(destination), launched); assertEquals(0, inAppUpdates) }
+
+        val search = compose.onNodeWithTag("settings-search")
+        search.performTextInput("更新主")
+        compose.onNodeWithText(title).assertExists()
+        compose.onNodeWithText("应用更新").assertDoesNotExist()
+        search.performImeAction()
+        // Search/Enter must not send the user to an external website.
+        compose.runOnIdle { assertEquals(listOf(destination), attempted); reject = true }
+        row.performScrollTo().assertIsDisplayed().performClick()
+        compose.runOnIdle {
+            assertEquals(listOf(destination, destination), attempted)
+            assertEquals(listOf(destination), launched)
+            assertEquals(listOf(unavailable), notices)
+            assertEquals(0, inAppUpdates)
+        }
+    }
+
     @Test fun searchNarrowsEveryGroupAndSwatchesApplyAPalette() {
         val palettes = mutableListOf<WeavePalette>()
         val openedAppUpdates = mutableListOf<Int>()

@@ -13,4 +13,6 @@
     <string name="guide_privacy">Verbinden, vollständige Prüfung starten und Ergebnisse nach Kategorie öffnen. Nach Netz- oder Ausgangswechsel erneut prüfen.</string>
     <string name="guide_share">Mit demselben WLAN oder dem Hotspot dieses Telefons verbinden, Weave hier verbinden, dann „Gerät hinzufügen“ antippen und die Verbindungsart wählen.</string>
     <string name="settings_help_category">Hilfe</string>
+    <string name="settings_update_home">Update-Website</string>
+    <string name="settings_update_home_unavailable">Keine App kann die Update-Website öffnen</string>
 </resources>

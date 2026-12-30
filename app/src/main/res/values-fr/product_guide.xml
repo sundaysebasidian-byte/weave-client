@@ -13,4 +13,6 @@
     <string name="guide_privacy">Connectez-vous, lancez le contrôle complet et ouvrez une catégorie. Relancez-le après un changement de réseau ou de sortie.</string>
     <string name="guide_share">Rejoignez le même Wi-Fi ou le point d’accès de ce téléphone, connectez Weave ici, puis touchez « Ajouter un appareil » et choisissez le mode de connexion.</string>
     <string name="settings_help_category">Aide</string>
+    <string name="settings_update_home">Site des mises à jour</string>
+    <string name="settings_update_home_unavailable">Aucune application ne peut ouvrir le site des mises à jour</string>
 </resources>

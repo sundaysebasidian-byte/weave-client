@@ -13,4 +13,6 @@
     <string name="guide_privacy">Подключитесь, запустите полную проверку и откройте категорию результатов. Повторите после смены сети или выхода.</string>
     <string name="guide_share">Подключитесь к той же сети Wi-Fi или к точке доступа этого телефона, подключите Weave, нажмите «Добавить устройство» и выберите способ подключения.</string>
     <string name="settings_help_category">Справка</string>
+    <string name="settings_update_home">Сайт обновлений</string>
+    <string name="settings_update_home_unavailable">Нет приложения для открытия сайта обновлений</string>
 </resources>

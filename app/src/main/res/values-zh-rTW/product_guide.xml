@@ -13,4 +13,6 @@
     <string name="guide_privacy">連線後執行完整檢測，點選分類查看結果。切換網路或出口後請重新檢測。</string>
     <string name="guide_share">兩台裝置加入同一 Wi-Fi，或讓對方連上本機熱點。先連線 Weave，再點「新增裝置」，依對方的情況選擇連線方式。</string>
     <string name="settings_help_category">說明</string>
+    <string name="settings_update_home">更新主頁</string>
+    <string name="settings_update_home_unavailable">沒有應用程式可以開啟更新主頁</string>
 </resources>

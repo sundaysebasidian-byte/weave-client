@@ -13,4 +13,6 @@
     <string name="guide_privacy">연결 후 전체 검사를 실행하고 범주를 눌러 결과를 확인하세요. 네트워크나 출구를 바꾸면 다시 검사하세요.</string>
     <string name="guide_share">같은 Wi-Fi나 이 휴대전화의 핫스팟에 연결하고 Weave를 연결한 뒤 ‘기기 추가’를 눌러 상대 기기의 연결 방법을 고르세요.</string>
     <string name="settings_help_category">도움말</string>
+    <string name="settings_update_home">업데이트 웹사이트</string>
+    <string name="settings_update_home_unavailable">업데이트 웹사이트를 열 수 있는 앱이 없습니다</string>
 </resources>
