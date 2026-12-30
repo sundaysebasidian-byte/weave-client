@@ -306,6 +306,7 @@ quality_cases=(
   io.weave.client.ui.SubscriptionDetailScrollTest#pendingCatalogKeepsRenameDraftWithoutReportingEmptySearchResults
   io.weave.client.ui.ConnectionAuditUiTest#visibleExitLabelSearchSelectsTheRightProviderNode
   io.weave.client.ui.ConnectionAuditUiTest#deepExitListKeepsTheSearchInReachAndOpensAtTheChosenNode
+  io.weave.client.ui.ConnectionAuditUiTest#primaryActionAccessibilityTracksConnectedStateOnOneActionNode
   io.weave.client.ui.SubscriptionDetailScrollTest#subscriptionSearchFindsDisplayedOrdinalAndRawProtocol
   io.weave.client.ui.SubscriptionDetailScrollTest#hiddenRowsRemainReachableAndAliasesMatchOriginalNames
   io.weave.client.ui.SubscriptionDetailScrollTest#compactNodeActionsPreserveAllCallbacksAndDisabledUdpAtLargeFont
