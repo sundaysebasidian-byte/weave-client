@@ -1,28 +1,28 @@
-name: Weave exact cloud publication claim only
+name: Weave reusable ARM64 OIDC claim-only qualification
 on:
   push:
     branches: [weave-ftl-cloud-qa]
 permissions: {}
 jobs:
-  release:
+  probe:
     if: >-
       github.repository == 'sundaysebasidian-byte/weave-client' &&
       github.repository_id == '1335945585' &&
       github.repository_owner_id == '292981763' &&
-      github.actor_id == '292981763' &&
       github.ref == 'refs/heads/weave-ftl-cloud-qa' &&
       github.workflow_ref == 'sundaysebasidian-byte/weave-client/.github/workflows/ftl-spark-dispatch.yml@refs/heads/weave-ftl-cloud-qa' &&
       github.event_name == 'push' &&
-      github.event.before == '65e9b5d38dabd49435e36d11f44fc56ff2472bd9' &&
-      github.event.created == false && github.event.deleted == false && github.event.forced == false &&
+      github.event.before == 'a8adc23d2da80916752023c9855c25ed6d349d03' &&
+      github.event.created == false &&
+      github.event.deleted == false &&
+      github.event.forced == false &&
       github.run_attempt == '1'
     permissions:
-      contents: write
       actions: read
       id-token: write
-    uses: sundaysebasidian-byte/weave-client/.github/workflows/ftl-arm64-release-worker.yml@6fb147f6e7c9e037105afbd2c4a68f5f9914cdbd
+    uses: sundaysebasidian-byte/weave-client/.github/workflows/ftl-arm64-worker.yml@6fb147f6e7c9e037105afbd2c4a68f5f9914cdbd
     with:
-      mode: 'publish'
-      manifest: "{}"
+      mode: 'fast'
+      manifest: '{}'
       expected_worker_sha: '6fb147f6e7c9e037105afbd2c4a68f5f9914cdbd'
       claim_only: true
