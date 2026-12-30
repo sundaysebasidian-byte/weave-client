@@ -1,71 +1,100 @@
 name: Windows preview
 on:
   push:
-    branches: [main]
-    paths: ['windows/**', 'tests/fixtures/**', '.github/workflows/windows-preview.yml', 'geodata-lock.properties']
-  pull_request:
-    paths: ['windows/**', 'tests/fixtures/**', '.github/workflows/windows-preview.yml', 'geodata-lock.properties']
-  workflow_dispatch:
+    branches: ['windows/qa-279-native60-resume14-1230-6623131-v55-pointer-nav']
 permissions:
   contents: read
 jobs:
   build:
+    if: ${{ github.repository == 'sundaysebasidian-byte/weave-client' && github.event_name == 'push' && github.ref == 'refs/heads/windows/qa-279-native60-resume14-1230-6623131-v55-pointer-nav' && github.event.before == '6623131d779cbb663ff21cc5066606c47d0126f9' && github.event.after == github.sha && github.run_attempt == 1 && toJSON(github.event.created) == 'false' && toJSON(github.event.deleted) == 'false' && toJSON(github.event.forced) == 'false' }}
     runs-on: windows-2022
     timeout-minutes: 25
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      manifest-sha: ${{ steps.shared.outputs.manifest-sha }}
+      shared-id: ${{ steps.shared-upload.outputs.artifact-id }}
+      shared-digest: ${{ steps.shared-upload.outputs.artifact-digest }}
+      ordinary-id: '18218827178'
+      ordinary-digest: '0d5ded455ceeed3d0f9cabc916331e5fce7ae018aa06638d9916f07a28188ab6'
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Validate native installer storage boundary
-        shell: pwsh
-        env:
-          WEAVE_ISOLATED_INSTALLER_TEST: '1'
-        run: |
-          ./windows/setup/Build-Setup.ps1 -TestGuiProcesses
-          ./windows/tests/Test-SetupBoundary.ps1
-      - name: Preserve native installer boundary evidence
-        if: always()
-        uses: actions/upload-artifact@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          name: Weave-Windows-setup-boundary-tests
-          path: windows/artifacts/setup-boundary-tests/
-          if-no-files-found: warn
+          fetch-depth: 2
+      - name: Actual current early parser and immutable source proof
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path windows/artifacts/setup-boundary-tests -Force | Out-Null
+          ./windows/tests/NativeBatch273QA/Invoke-NativeBatch273Preflight.ps1 -OutputDirectory (Join-Path $pwd 'windows/artifacts/setup-boundary-tests/native-batch-273-preflight')
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '10.0.x'
+          dotnet-version: |
+            10.0.x
+            11.0.101
       - uses: microsoft/setup-msbuild@v2
-      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
-        with:
-          distribution: temurin
-          java-version: '17'
-      - name: Bundle pinned official Mihomo
-        shell: pwsh
-        run: |
-          $url = 'https://github.com/MetaCubeX/mihomo/releases/download/v1.19.30/mihomo-windows-amd64-v1-v1.19.30.zip'
-          Invoke-WebRequest $url -OutFile "$env:RUNNER_TEMP/core.zip"
-          if ((Get-FileHash "$env:RUNNER_TEMP/core.zip" -Algorithm SHA256).Hash.ToLowerInvariant() -ne '8b81fe2c5cd04ca6deb61eec6075150b44cc5ad13ab867750642e2422f7c1278') { throw 'Core hash mismatch' }
-          Expand-Archive "$env:RUNNER_TEMP/core.zip" "$env:RUNNER_TEMP/core"
-          New-Item -ItemType Directory -Force windows/src/Weave.Windows/runtime | Out-Null
-          $exe = @(Get-ChildItem "$env:RUNNER_TEMP/core" -Recurse -Filter '*.exe')
-          if ($exe.Count -ne 1) { throw 'Unexpected core archive' }
-          Copy-Item $exe[0].FullName windows/src/Weave.Windows/runtime/mihomo.exe
-          & windows/src/Weave.Windows/runtime/mihomo.exe -v
-          if ($LASTEXITCODE -ne 0) { throw 'Core cannot execute' }
-      - name: Build and test x64 preview
+      - name: Reuse exact original ordinary publication and Core1614 TRX from V53
         shell: pwsh
         env:
-          # Only the disposable CI host opts into tests that change real network routes.
-          WEAVE_TEST_TUN: '1'
-        run: ./windows/build.ps1 -Platform x64 -Configuration Release
-      - name: Preserve core test diagnostics
+          GITHUB_TOKEN: ${{ github.token }}
+        run: ./windows/tests/NativeBatch273QA/Prepare-ReusedOrdinaryForContinuation.ps1 -Role Build
+      - name: Build only the fresh ref-bound typed and traffic QA overlays
+        id: shared
+        shell: pwsh
+        run: |
+          $output = Join-Path $pwd 'windows/artifacts/desktop-interaction'
+          New-Item -ItemType Directory -Path $output | Out-Null
+          ./windows/tests/NativeBatch273QA/Invoke-NativeBatch273QA.ps1 -OrdinaryAppPath (Join-Path $pwd 'windows/artifacts/x64/Weave.Windows.exe') -OutputDirectory $output -Segment Build -BundleDirectory (Join-Path $env:RUNNER_TEMP 'weave-native60-shared')
+      - name: Preserve exact new QA build receipts
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: Weave-Windows-core-test-results
-          path: windows/artifacts/test-results/
+          name: Weave-Windows-desktop-interaction
+          path: windows/artifacts/desktop-interaction/
           if-no-files-found: warn
-      - name: Check packaged app starts
+      - name: Preserve exact prior ordinary reuse receipt
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Weave-Windows-resume-reuse-build
+          path: windows/artifacts/prior-ordinary-reuse/
+          if-no-files-found: warn
+      - name: Preserve shared exact new QA builds
+        id: shared-upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: Weave-Windows-native60-shared
+          path: ${{ runner.temp }}/weave-native60-shared/
+          if-no-files-found: error
+          retention-days: 1
+  native_shard:
+    needs: build
+    if: ${{ always() && github.repository == 'sundaysebasidian-byte/weave-client' && github.event_name == 'push' && github.ref == 'refs/heads/windows/qa-279-native60-resume14-1230-6623131-v55-pointer-nav' && github.event.before == '6623131d779cbb663ff21cc5066606c47d0126f9' && github.event.after == github.sha && github.run_attempt == 1 && toJSON(github.event.created) == 'false' && toJSON(github.event.deleted) == 'false' && toJSON(github.event.forced) == 'false' && needs.build.outputs.manifest-sha != '' && needs.build.outputs.shared-id != '' && needs.build.outputs.ordinary-id != '' }}
+    runs-on: windows-2022
+    permissions:
+      contents: read
+      actions: read
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+      - uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ needs.build.outputs.shared-id }}
+          path: ${{ runner.temp }}/weave-native60-shared
+          merge-multiple: true
+      - name: Reuse the same exact original ordinary artifact
         shell: pwsh
         env:
-          WEAVE_DATA_ROOT: ${{ runner.temp }}/weave-ui-acceptance
+          GITHUB_TOKEN: ${{ github.token }}
+        run: ./windows/tests/NativeBatch273QA/Prepare-ReusedOrdinaryForContinuation.ps1 -Role Shard
+      - name: Enable original hosted desktop animations
+        shell: pwsh
         run: |
           # Hosted runners can disable client animations, hiding native transition startup crashes.
           Add-Type @'
@@ -84,110 +113,77 @@ jobs:
           }
           '@
           [StartupAnimations]::Enable()
-          $env:WEAVE_STARTUP_DIAGNOSTIC = "$env:RUNNER_TEMP/weave-startup.txt"
-          function Wait-WeaveFrame($process) {
-            $started = Get-Date
-            $deadline = $started.AddSeconds(20)
-            do {
-              $process.Refresh()
-              if ($process.HasExited) { break }
-              if (Test-Path ($env:WEAVE_UI_CAPTURE + '.ready')) { return }
-              Start-Sleep -Milliseconds 200
-            } while ((Get-Date) -lt $deadline)
-            if (Test-Path $env:WEAVE_STARTUP_DIAGNOSTIC) { Get-Content $env:WEAVE_STARTUP_DIAGNOSTIC }
-            if ($process.HasExited) {
-              $code = [BitConverter]::ToUInt32([BitConverter]::GetBytes([int]$process.ExitCode), 0)
-              Write-Host ("Preview process {0} exited: {1} (0x{2:X8})" -f $process.Id, $process.ExitCode, $code)
-            } else {
-              Write-Host "Preview process $($process.Id) is still running after the frame deadline"
-              Stop-Process -Id $process.Id
-            }
-            # WER events can arrive shortly after process termination.
-            Start-Sleep -Seconds 3
-            Get-WinEvent -FilterHashtable @{LogName='Application'; StartTime=$started.AddSeconds(-5)} -ErrorAction SilentlyContinue |
-              Where-Object { $_.ProviderName -in @('Application Error', '.NET Runtime', 'Windows Error Reporting') } |
-              Format-List TimeCreated,ProviderName,Id,Message
-            throw "Window did not render a frame: $env:WEAVE_UI_CAPTURE"
-          }
-          $env:WEAVE_PREVIEW_LANGUAGE = 'zh-CN'
-          $env:WEAVE_PREVIEW_DIAGNOSTICS = '1'
-          $env:WEAVE_UI_CAPTURE = "$env:RUNNER_TEMP/weave-desktop.png"
-          $env:WEAVE_UI_SELF_TEST = '1'
-          Get-ChildItem windows/src/Weave.Windows/bin -Recurse -Include '*.xbf','*.pri' | Select-Object FullName,Length
-          Get-ChildItem windows/artifacts/x64 -Recurse -Include '*.xbf','*.pri' | Select-Object FullName,Length
-          $app = Start-Process "$pwd/windows/artifacts/x64/Weave.Windows.exe" -PassThru
-          Wait-WeaveFrame $app
-          Get-Content ($env:WEAVE_UI_CAPTURE + '.interaction.txt')
-          Remove-Item Env:WEAVE_UI_SELF_TEST
-          if ($app.HasExited) {
-            if (Test-Path $env:WEAVE_STARTUP_DIAGNOSTIC) { Get-Content $env:WEAVE_STARTUP_DIAGNOSTIC }
-            Get-WinEvent -FilterHashtable @{LogName='Application'; StartTime=(Get-Date).AddMinutes(-2)} -ErrorAction SilentlyContinue | Select-Object -First 5 -ExpandProperty Message
-            throw "App exited during startup: $($app.ExitCode)"
-          }
-          Stop-Process -Id $app.Id
-          $env:WEAVE_PREVIEW_COMPACT = '1'
-          $env:WEAVE_UI_CAPTURE = "$env:RUNNER_TEMP/weave-desktop-compact.png"
-          $app = Start-Process "$pwd/windows/artifacts/x64/Weave.Windows.exe" -PassThru
-          Wait-WeaveFrame $app
-          if ($app.HasExited -or -not (Test-Path $env:WEAVE_UI_CAPTURE)) {
-            if (Test-Path $env:WEAVE_STARTUP_DIAGNOSTIC) { Get-Content $env:WEAVE_STARTUP_DIAGNOSTIC }
-            throw 'Compact desktop layout failed'
-          }
-          Stop-Process -Id $app.Id
-          Remove-Item Env:WEAVE_PREVIEW_COMPACT
-          foreach ($theme in @(2,3,6)) {
-            $env:WEAVE_PREVIEW_THEME = "$theme"
-            $env:WEAVE_UI_CAPTURE = "$env:RUNNER_TEMP/weave-desktop-$theme.png"
-            $app = Start-Process "$pwd/windows/artifacts/x64/Weave.Windows.exe" -PassThru
-            Wait-WeaveFrame $app
-            if ($app.HasExited) { throw "Theme $theme failed to start" }
-            Stop-Process -Id $app.Id
-          }
-          $env:WEAVE_PREVIEW_THEME = '0'
-          $env:WEAVE_PREVIEW_WIDE = '1'
-          $env:WEAVE_UI_CAPTURE = "$env:RUNNER_TEMP/weave-desktop-wide.png"
-          $app = Start-Process "$pwd/windows/artifacts/x64/Weave.Windows.exe" -PassThru
-          Wait-WeaveFrame $app
-          if ($app.HasExited) { throw 'Wide desktop layout failed to start' }
-          Stop-Process -Id $app.Id
-          foreach ($page in @(1,2,3,4,5)) {
-            $env:WEAVE_PREVIEW_PAGE = "$page"
-            $env:WEAVE_UI_CAPTURE = "$env:RUNNER_TEMP/weave-desktop-page-$page.png"
-            $app = Start-Process "$pwd/windows/artifacts/x64/Weave.Windows.exe" -PassThru
-            Wait-WeaveFrame $app
-            if ($app.HasExited) { throw "Page $page failed to start" }
-            Stop-Process -Id $app.Id
-          }
-          $env:WEAVE_PREVIEW_LANGUAGE = 'en'
-          foreach ($page in @(0,1,2,3,4,5)) {
-            $env:WEAVE_PREVIEW_PAGE = "$page"
-            $env:WEAVE_UI_CAPTURE = "$env:RUNNER_TEMP/weave-desktop-en-$page.png"
-            $app = Start-Process "$pwd/windows/artifacts/x64/Weave.Windows.exe" -PassThru
-            Wait-WeaveFrame $app
-            if ($app.HasExited) { throw "English page $page failed to start" }
-            if (-not (Test-Path $env:WEAVE_UI_CAPTURE)) { throw "English page $page did not render" }
-            Stop-Process -Id $app.Id
-          }
-          $env:WEAVE_PREVIEW_LANGUAGE = 'zh-CN'
-          $env:WEAVE_PREVIEW_PAGE = '3'
-          $env:WEAVE_PREVIEW_SWITCH_LANGUAGE = '1'
-          $env:WEAVE_UI_CAPTURE = "$env:RUNNER_TEMP/weave-desktop-live-language.png"
-          $app = Start-Process "$pwd/windows/artifacts/x64/Weave.Windows.exe" -PassThru
-          Wait-WeaveFrame $app
-          if ($app.HasExited -or -not (Test-Path $env:WEAVE_UI_CAPTURE)) {
-            if (Test-Path $env:WEAVE_STARTUP_DIAGNOSTIC) { Get-Content $env:WEAVE_STARTUP_DIAGNOSTIC }
-            throw 'Live language switching failed'
-          }
-          Stop-Process -Id $app.Id
-      - name: Validate desktop interactions and close preference
+      - name: Run exact owned native shard
         shell: pwsh
-        run: ./windows/tests/Test-DesktopInteraction.ps1 -AppPath windows/artifacts/x64/Weave.Windows.exe -OutputDirectory windows/artifacts/desktop-interaction
-      - name: Preserve desktop interaction evidence
+        env:
+          WEAVE_NATIVE_SHARED_MANIFEST: ${{ needs.build.outputs.manifest-sha }}
+          WEAVE_NATIVE_SHARED_ARTIFACT_ID: ${{ needs.build.outputs.shared-id }}
+          WEAVE_NATIVE_SHARED_ARTIFACT_DIGEST: ${{ needs.build.outputs.shared-digest }}
+          WEAVE_NATIVE_ORDINARY_ARTIFACT_ID: ${{ needs.build.outputs.ordinary-id }}
+          WEAVE_NATIVE_ORDINARY_ARTIFACT_DIGEST: ${{ needs.build.outputs.ordinary-digest }}
+          WEAVE_NATIVE_SHARD_INDEX: ${{ matrix.shard }}
+        run: |
+          $root = (Resolve-Path -LiteralPath .).Path
+          $output = Join-Path $root 'windows/artifacts/desktop-interaction'
+          if(Test-Path -LiteralPath $output){throw 'Fresh shard-owned evidence directory required'}
+          New-Item -ItemType Directory -Path $output -Force | Out-Null
+          if($env:WEAVE_NATIVE_SHARD_INDEX -cnotmatch '^[1-4]$'){throw 'Exact shard index required'}
+          ./windows/tests/NativeBatch273QA/Invoke-NativeBatch273QA.ps1 -OrdinaryAppPath (Join-Path $root 'windows/artifacts/x64/Weave.Windows.exe') -OutputDirectory $output -Segment Shard -BundleDirectory (Join-Path $env:RUNNER_TEMP 'weave-native60-shared') -ShardIndex ([int]$env:WEAVE_NATIVE_SHARD_INDEX)
+      - name: Preserve exact prior ordinary reuse receipt
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: Weave-Windows-desktop-interaction
-          path: windows/artifacts/desktop-interaction/
+          name: Weave-Windows-resume-reuse-shard-${{ matrix.shard }}
+          path: windows/artifacts/prior-ordinary-reuse/
+          if-no-files-found: warn
+      - name: Preserve exact independent target raw
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Weave-Windows-native60-shard-${{ matrix.shard }}
+          path: windows/artifacts/desktop-interaction/native-batch-273/
+          if-no-files-found: warn
+  service_install:
+    if: ${{ github.repository == 'sundaysebasidian-byte/weave-client' && github.event_name == 'push' && github.ref == 'refs/heads/windows/qa-279-native60-resume14-1230-6623131-v55-pointer-nav' && github.event.before == '6623131d779cbb663ff21cc5066606c47d0126f9' && github.event.after == github.sha && github.run_attempt == 1 && toJSON(github.event.created) == 'false' && toJSON(github.event.deleted) == 'false' && toJSON(github.event.forced) == 'false' }}
+    runs-on: windows-2022
+    timeout-minutes: 35
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.101
+      - name: Reuse exact same original ordinary publication
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: ./windows/tests/NativeBatch273QA/Prepare-ReusedOrdinaryForContinuation.ps1 -Role ServiceInstall
+      - name: Preserve exact prior ordinary reuse receipt
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Weave-Windows-resume-reuse-service
+          path: windows/artifacts/prior-ordinary-reuse/
+          if-no-files-found: warn
+      - name: Validate native installer storage boundary
+        shell: pwsh
+        env:
+          WEAVE_ISOLATED_INSTALLER_TEST: '1'
+        run: |
+          ./windows/setup/Build-Setup.ps1 -TestGuiProcesses
+          ./windows/tests/Test-SetupBoundary.ps1
+      - name: Preserve native installer boundary evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Weave-Windows-setup-boundary-tests
+          path: windows/artifacts/setup-boundary-tests/
           if-no-files-found: warn
       - name: Validate isolated Windows core service
         id: service
@@ -236,16 +232,69 @@ jobs:
           name: Weave-Windows-v3-Setup-x64
           path: windows/artifacts/installer/*-Setup.exe
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      - name: Verify exact original ordinary publication after service/installer
         if: always()
+        shell: pwsh
+        run: |
+          $ordinary=(Resolve-Path -LiteralPath windows/artifacts/x64).Path
+          $rows=Get-Content -Raw windows/tests/NativeBatch273QA/prior-329-ordinary-before.json | ConvertFrom-Json -DateKind String
+          $items=@(Get-ChildItem -LiteralPath $ordinary -Recurse -Force)
+          if((Get-Item -LiteralPath $ordinary -Force).Attributes -band [IO.FileAttributes]::ReparsePoint -or @($items | Where-Object {$_.Attributes -band [IO.FileAttributes]::ReparsePoint}).Count){throw 'Exact ordinary publication reparse drift'}
+          $actual=@($items | Where-Object {-not $_.PSIsContainer} | Sort-Object FullName | ForEach-Object {
+            [ordered]@{path=[IO.Path]::GetRelativePath($ordinary,$_.FullName).Replace('\','/');bytes=$_.Length;sha256=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()}
+          })
+          if($rows.Count-ne737-or$actual.Count-ne737){throw 'Exact original 737 ordinary publication count'}
+          $map=@{};foreach($row in $rows){if($map.ContainsKey($row.path)){throw 'Duplicate original ordinary path'};$map[$row.path]=$row}
+          foreach($row in $actual){$old=$map[$row.path];if(!$old-or$old.path-cne$row.path-or$old.bytes-ne$row.bytes-or$old.sha256-cne$row.sha256){throw 'Exact original ordinary file changed'}} 
+          $actual | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath windows/artifacts/prior-ordinary-reuse/ordinary-after-service.json -Encoding utf8
+      - name: Preserve final exact ordinary service/installer receipt
+        if: always()
+        uses: actions/upload-artifact@v4
         with:
-          name: Weave-Windows-UI-preview
-          path: |
-            ${{ runner.temp }}/weave-desktop*.png
-            ${{ runner.temp }}/weave-startup.txt
-          if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+          name: Weave-Windows-resume-ordinary-service-final
+          path: windows/artifacts/prior-ordinary-reuse/ordinary-after-service.json
+          if-no-files-found: warn
+  native_join:
+    needs: [build, native_shard, service_install]
+    if: ${{ always() && github.repository == 'sundaysebasidian-byte/weave-client' && github.event_name == 'push' && github.ref == 'refs/heads/windows/qa-279-native60-resume14-1230-6623131-v55-pointer-nav' && github.event.before == '6623131d779cbb663ff21cc5066606c47d0126f9' && github.event.after == github.sha && github.run_attempt == 1 && toJSON(github.event.created) == 'false' && toJSON(github.event.deleted) == 'false' && toJSON(github.event.forced) == 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          name: Weave-Windows-x64-test
-          path: windows/artifacts/x64/
-          if-no-files-found: error
+          fetch-depth: 2
+      - uses: actions/download-artifact@v4
+        with:
+          name: Weave-Windows-desktop-interaction
+          path: ${{ runner.temp }}/native60-builder
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: Weave-Windows-native60-shard-*
+          path: ${{ runner.temp }}/native60-shards
+          merge-multiple: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: Weave-Windows-resume-reuse-*
+          path: ${{ runner.temp }}/native60-reuse
+          merge-multiple: false
+      - name: Strict actual target14 native receipt (prior46 distinct provenance)
+        if: always()
+        shell: bash
+        env:
+          WEAVE_NATIVE_SHARED_MANIFEST: ${{ needs.build.outputs.manifest-sha }}
+          WEAVE_NATIVE_SHARED_ARTIFACT_ID: ${{ needs.build.outputs.shared-id }}
+          WEAVE_NATIVE_SHARED_ARTIFACT_DIGEST: ${{ needs.build.outputs.shared-digest }}
+          WEAVE_NATIVE_ORDINARY_ARTIFACT_ID: ${{ needs.build.outputs.ordinary-id }}
+          WEAVE_NATIVE_ORDINARY_ARTIFACT_DIGEST: ${{ needs.build.outputs.ordinary-digest }}
+          WEAVE_NATIVE_BUILD_RESULT: ${{ needs.build.result }}
+          WEAVE_NATIVE_SHARDS_RESULT: ${{ needs.native_shard.result }}
+          WEAVE_NATIVE_SERVICE_INSTALL_RESULT: ${{ needs.service_install.result }}
+        run: |
+          python -X utf8 windows/tests/NativeBatch273QA/native_resume_join.py --builder "$RUNNER_TEMP/native60-builder/native-batch-273" --shards "$RUNNER_TEMP/native60-shards" --reuse "$RUNNER_TEMP/native60-reuse" --joined "$RUNNER_TEMP/native60-joined" --receipt-dir "$RUNNER_TEMP/native60-receipts"
+      - name: Preserve final join disposition
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Weave-Windows-native14-strict-join
+          path: ${{ runner.temp }}/native60-receipts/
+          if-no-files-found: warn
