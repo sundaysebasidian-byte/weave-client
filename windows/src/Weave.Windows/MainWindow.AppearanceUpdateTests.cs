@@ -97,6 +97,75 @@ public sealed partial class MainWindow
             _appearance = original;
             ApplyAppearance(false);
         }
+        // Reproduce the actual signed paired native failure: light selected and
+        // rendered while a SAME FileShare.ReadWrite | Delete reader owns the old dark file.
+        // On Windows, atomic overwrite may still fail with native ACCESS_DENIED.
+        var darkSaved = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var shareFault = new TaskCompletionSource<(int HResult, string Type)>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var sharedAttempts = 0;
+        var sharedFailures = new List<long>();
+        var shareWriter = new AppearancePreferenceWriter(setting =>
+        {
+            Interlocked.Increment(ref sharedAttempts);
+            try
+            {
+                AtomicFile.WriteAllBytes(_themePath, System.Text.Encoding.UTF8.GetBytes(setting.Serialize()));
+                if (setting.Mode == AppearanceMode.Dark) darkSaved.TrySetResult(true);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                if (setting.Mode == AppearanceMode.Light)
+                    shareFault.TrySetResult((error.HResult, error.GetType().Name));
+                throw;
+            }
+        }, sharedFailures.Add);
+        _appearanceWriter = shareWriter;
+        FileStream? readerLease = null;
+        try
+        {
+            ThemeToggleButton.IsChecked = true;
+            await darkSaved.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await AssertTheme(true, "shared-reader-initial-dark", 0);
+            readerLease = new FileStream(_themePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            var retryClock = Stopwatch.StartNew();
+            ThemeToggleButton.IsChecked = false;
+            var fault = await shareFault.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Require(fault.HResult is unchecked((int)0x80070005) or unchecked((int)0x80070020) or unchecked((int)0x80070021),
+                "Actual Windows transient atomic-replacement error under the same read share.");
+            // Release the actual short reader as soon as its native fault
+            // and real selected/rendered theme are observed; do not spend the
+            // retry budget on a test screenshot or additional animation wait.
+            RootGrid.UpdateLayout();
+            Require(!_appearanceDark && _appearance.Mode == AppearanceMode.Light &&
+                RootGrid.RequestedTheme == ElementTheme.Light && RootGrid.ActualTheme == ElementTheme.Light &&
+                ThemeToggleButton.IsChecked == false && ModeSelector.SelectedIndex == (int)AppearanceMode.Light,
+                "Actual visible light was applied before the held dark file could be replaced.");
+            string retained;
+            using (var reader = new StreamReader(readerLease, leaveOpen: true)) retained = reader.ReadToEnd();
+            Require(AppearanceSetting.Parse(retained).Mode == AppearanceMode.Dark,
+                "The held reader still owns the complete previous dark bytes after visible light.");
+            readerLease.Dispose();
+            readerLease = null;
+            await shareWriter.CloseAndDrainAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            var final = File.ReadAllText(_themePath);
+            Require(AppearanceSetting.Parse(final) == original && sharedAttempts >= 3 && sharedFailures.Count == 0,
+                "Actual latest light retried and persisted after exact reader retirement without another UI input.");
+            File.WriteAllText(capture + ".theme-retry.json", JsonSerializer.Serialize(new
+            {
+                scope = "actual WinUI dark-to-light with real same-share read handle, exact native replacement fault, latest retry",
+                fault.HResult, exceptionType = fault.Type, share = "ReadWrite, Delete", retained,
+                visibleModeBeforeRelease = _appearance.Mode.ToString(), themeBeforeRelease = RootGrid.ActualTheme.ToString(),
+                attempts = sharedAttempts, failures = sharedFailures.Count, final, elapsedMs = retryClock.Elapsed.TotalMilliseconds
+            }));
+        }
+        finally
+        {
+            readerLease?.Dispose();
+            await shareWriter.CloseAndDrainAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            _appearanceWriter = null;
+            _appearance = original;
+            ApplyAppearance(false);
+        }
         NavigateTo(originalPage);
         RootGrid.UpdateLayout();
 

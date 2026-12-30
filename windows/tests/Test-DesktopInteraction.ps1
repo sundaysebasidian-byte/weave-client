@@ -37,11 +37,17 @@ try {
         if (-not $selection.Current.IsSelected) { throw "Navigation did not select: $id" }
     }
     if ($env:GITHUB_ACTIONS -eq 'true') {
-        foreach ($name in @('.theme-recovery.json','.theme-before.png','.theme-dark.png','.theme-light.png','.update-recovery.json')) {
+        foreach ($name in @('.theme-recovery.json','.theme-before.png','.theme-dark.png','.theme-light.png','.theme-retry.json','.update-recovery.json')) {
             if (-not (Test-Path ($env:WEAVE_UI_CAPTURE + $name))) { throw "Missing actual scoped recovery proof $name" }
         }
         $theme = Get-Content ($env:WEAVE_UI_CAPTURE + '.theme-recovery.json') -Raw | ConvertFrom-Json
         $update = Get-Content ($env:WEAVE_UI_CAPTURE + '.update-recovery.json') -Raw | ConvertFrom-Json
+        $retry = Get-Content ($env:WEAVE_UI_CAPTURE + '.theme-retry.json') -Raw | ConvertFrom-Json
+        if ($retry.HResult -cnotin @(-2147024891,-2147024864,-2147024863) -or $retry.share -cne 'ReadWrite, Delete' -or
+            $retry.retained -cne 'v3:0:dark' -or $retry.visibleModeBeforeRelease -cne 'Light' -or
+            $retry.themeBeforeRelease -cne 'Light' -or $retry.attempts -lt 3 -or $retry.failures -ne 0 -or $retry.final -cne 'v3:0:light') {
+            throw 'Native actual same-share latest preference retry HOLD'
+        }
         if ($theme.uiThread -eq $theme.writerThread -or $theme.writes -ne 2 -or $theme.final -ne 'v3:0:light' -or
             -not $update.blockedLive -or -not $update.processExited -or -not $update.blockedMachine -or -not $update.cleared -or
             -not $update.released -or -not $update.stageRemoved -or $update.installerRequiresExitAfter) { throw 'Native recovery proof HOLD' }
@@ -93,7 +99,7 @@ public static class WeaveThemeOwnedInput {
 '@
     }
     $rows = [Collections.Generic.List[object]]::new()
-    $count = if ($physical) { 16 } else { 12 }
+    $count = if ($physical) { 36 } else { 32 }
     $rowsPath=Join-Path $OutputDirectory 'actual-theme-toggle-input.json'
     try {
         for ($i=0; $i -lt $count; $i++) {
@@ -101,7 +107,7 @@ public static class WeaveThemeOwnedInput {
             $pre = if ($i % 2 -eq 0) { 'Off' } else { 'On' }
             $want = if ($pre -ceq 'Off') { 'On' } else { 'Off' }
             $expected = if ($want -ceq 'On') { 'v3:0:dark' } else { 'v3:0:light' }
-            $inputKind = if ($i -lt 12) { 'UIA.Toggle' } else { 'physical-owned-click' }
+            $inputKind = if ($i -lt 32) { 'UIA.Toggle' } else { 'physical-owned-click' }
             $row = [ordered]@{ index=$i; owner=$process.Id; input=$inputKind; pre=$peer.state; expectedState=$want; expected=$expected; observedState=$peer.state; actual=(Read-Appearance); dispatchMs=$null; observedMs=$null; persistedMs=$null; peerProbeErrors=0; passed=$false }
             $rows.Add($row)
             if ($peer.state -cne $pre) { throw "Native theme action $i incorrect starting state" }
@@ -109,7 +115,7 @@ public static class WeaveThemeOwnedInput {
             $point=$null
             $moved=$false
             try {
-                if ($i -lt 12) { $peer.pattern.Toggle() }
+                if ($i -lt 32) { $peer.pattern.Toggle() }
                 else {
                     $point=[WeaveThemeOwnedInput+Point]::new()
                     if (-not [WeaveThemeOwnedInput]::GetCursorPos([ref]$point)) { throw 'Physical cursor read failed' }

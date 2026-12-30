@@ -108,4 +108,150 @@ public sealed class AppearancePreferenceWriterTests
         Assert.True(owner.IsLatest(latest));
         Assert.Equal(new[] { next }, persisted);
     }
+
+    [Theory]
+    [InlineData(5)]
+    [InlineData(32)]
+    [InlineData(33)]
+    public async Task TransientNativeReplacementFailureRetriesLatest(int code)
+    {
+        var requested = new AppearanceSetting(0, AppearanceMode.Light);
+        var calls = 0;
+        var persisted = new List<AppearanceSetting>();
+        var failures = new List<long>();
+        var owner = new AppearancePreferenceWriter(setting =>
+        {
+            if (++calls <= 2) throw new IOException("Controlled native replacement failure", unchecked((int)0x80070000) | code);
+            persisted.Add(setting);
+        }, failures.Add);
+        owner.Request(requested);
+        await owner.CloseAndDrainAsync().WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(3, calls);
+        Assert.Equal(new[] { requested }, persisted);
+        Assert.Empty(failures);
+    }
+
+    [Fact]
+    public async Task PermanentOrExhaustedFailureDoesNotLoseQueueRecovery()
+    {
+        var requested = new AppearanceSetting(0, AppearanceMode.Light);
+        var next = new AppearanceSetting(3, AppearanceMode.Dark);
+        var calls = 0;
+        var failures = new List<long>();
+        var firstFailed = new TaskCompletionSource<long>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var persisted = new List<AppearanceSetting>();
+        var owner = new AppearancePreferenceWriter(setting =>
+        {
+            if (setting == requested)
+            {
+                calls++;
+                throw new UnauthorizedAccessException("Controlled persistent access denial");
+            }
+            persisted.Add(setting);
+        }, revision => { failures.Add(revision); firstFailed.TrySetResult(revision); });
+        var first = owner.Request(requested);
+        Assert.Equal(first, await firstFailed.Task.WaitAsync(TimeSpan.FromSeconds(10)));
+        var latest = owner.Request(next);
+        await owner.CloseAndDrainAsync().WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(6, calls);
+        Assert.Equal(new[] { first }, failures);
+        Assert.Equal(new[] { next }, persisted);
+        Assert.True(owner.IsLatest(latest));
+    }
+
+    [Fact]
+    public async Task NonTransientFailureIsNotRetried()
+    {
+        var calls = 0;
+        var errors = new List<long>();
+        var owner = new AppearancePreferenceWriter(_ =>
+        {
+            calls++;
+            throw new IOException("Controlled disk full", unchecked((int)0x80070070));
+        }, errors.Add);
+        var revision = owner.Request(AppearanceSetting.Default);
+        await owner.CloseAndDrainAsync().WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(1, calls);
+        Assert.Equal(new[] { revision }, errors);
+    }
+
+    [Fact]
+    public async Task SupersededTransientFailureCannotRetryAnObsoleteChoice()
+    {
+        var first = new AppearanceSetting(0, AppearanceMode.Dark);
+        var next = new AppearanceSetting(0, AppearanceMode.Light);
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var calls = new List<AppearanceSetting>();
+        var failures = new List<long>();
+        var owner = new AppearancePreferenceWriter(setting =>
+        {
+            calls.Add(setting);
+            if (setting == first)
+            {
+                entered.Set();
+                if (!release.Wait(TimeSpan.FromSeconds(10))) throw new IOException("Test release deadline");
+                throw new UnauthorizedAccessException("Controlled native access denial");
+            }
+        }, failures.Add);
+        try
+        {
+            owner.Request(first);
+            Assert.True(entered.Wait(TimeSpan.FromSeconds(10)));
+            var latest = owner.Request(next);
+            release.Set();
+            await owner.CloseAndDrainAsync().WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Equal(new[] { first, next }, calls);
+            Assert.True(owner.IsLatest(latest));
+            Assert.Empty(failures);
+        }
+        finally { release.Set(); await owner.CloseAndDrainAsync().WaitAsync(TimeSpan.FromSeconds(10)); }
+    }
+
+    [Fact]
+    public async Task ActualWindowsReaderSharingDeleteCannotLoseLatestPreference()
+    {
+        if (!OperatingSystem.IsWindows()) return; // This reproduces Win32 MoveFileEx behavior.
+        var dir = Path.Combine(Path.GetTempPath(), "weave-appearance-share-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, "appearance.txt");
+        var original = new AppearanceSetting(0, AppearanceMode.Dark);
+        var next = new AppearanceSetting(0, AppearanceMode.Light);
+        File.WriteAllText(path, original.Serialize());
+        using var held = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        var firstFault = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var attempts = 0;
+        var failures = new List<long>();
+        var owner = new AppearancePreferenceWriter(setting =>
+        {
+            Interlocked.Increment(ref attempts);
+            try { AtomicFile.WriteAllBytes(path, System.Text.Encoding.UTF8.GetBytes(setting.Serialize())); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                firstFault.TrySetResult(error.HResult);
+                throw;
+            }
+        }, failures.Add);
+        try
+        {
+            owner.Request(next);
+            Assert.Contains(await firstFault.Task.WaitAsync(TimeSpan.FromSeconds(10)), new[]
+            {
+                unchecked((int)0x80070005), unchecked((int)0x80070020), unchecked((int)0x80070021)
+            });
+            using (var reader = new StreamReader(held, leaveOpen: true)) Assert.Equal(original.Serialize(), reader.ReadToEnd());
+            held.Dispose();
+            await owner.CloseAndDrainAsync().WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.True(attempts >= 2);
+            Assert.Equal(next, AppearanceSetting.Parse(File.ReadAllText(path)));
+            Assert.Empty(failures);
+            Assert.Single(Directory.EnumerateFiles(dir));
+        }
+        finally
+        {
+            held.Dispose();
+            await owner.CloseAndDrainAsync().WaitAsync(TimeSpan.FromSeconds(10));
+            Directory.Delete(dir, true);
+        }
+    }
 }
