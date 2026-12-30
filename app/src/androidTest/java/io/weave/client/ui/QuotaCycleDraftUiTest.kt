@@ -55,7 +55,8 @@ class QuotaCycleDraftUiTest {
         val stored = AtomicInteger(12)
         val entered = CompletableDeferred<Unit>()
         val finish = CompletableDeferred<Unit>()
-        compose.setContent {
+        // Back closes the sheet; with a keyboard up it would only put the keyboard away.
+        compose.setContent { StillKeyboard {
             WeaveTheme {
                 QuotaBoard(providers, refresh = { error("Unexpected refresh") },
                     readCycleDay = { if (it == "fixture-0") stored.get() else 8 },
@@ -67,7 +68,7 @@ class QuotaCycleDraftUiTest {
                         stored.set(value)
                     }) {}
             }
-        }
+        } }
         val list = compose.onNodeWithTag("quota-board-list")
         val day = compose.onNodeWithTag("quota-cycle-day-fixture-0")
         val save = compose.onNodeWithTag("quota-cycle-save-fixture-0")
