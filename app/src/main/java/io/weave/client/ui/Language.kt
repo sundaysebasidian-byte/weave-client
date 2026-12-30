@@ -14,6 +14,10 @@ val LocalWeaveLanguage = staticCompositionLocalOf { WeaveLanguage.SIMPLIFIED_CHI
 internal val openSourceDetailsSearchAliases =
     listOf("版本", "许可证", "版本號", "許可證", "Mihomo", "GPL", "license", "version", "open-source")
 
+/** Search-only aliases for the update website, never shown as user-facing copy. */
+internal val updateHomeSearchAliases =
+    listOf("official update website", "homepage", "更新主页", "更新主頁", "官网", "官網")
+
 /** Supplied only by an isolated locale preview at present; no settings picker is wired to it. */
 internal val LocalStagedWeaveLocale = staticCompositionLocalOf<StagedComposeLocale?> { null }
 

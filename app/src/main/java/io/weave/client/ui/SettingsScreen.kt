@@ -511,7 +511,7 @@ internal fun SettingsScreen(
                 LinkEntry(WeaveIcons.Book, usageGuideLabel, null, keywords = listOf("guide", "help")) { showGuide = true },
                 LinkEntry(
                     Icons.Rounded.Language, updateHomeLabel, null,
-                    keywords = listOf("official update website", "homepage", "更新主页", "更新主頁", "官网", "官網"),
+                    keywords = updateHomeSearchAliases,
                     allowImeOpen = false,
                 ) {
                     try {
