@@ -105,7 +105,7 @@ def render(p,b,tar_pin,when,source,notices):
  def replace(raw):
   for a,v in [(b'0.8.36',ver.encode()),(b'versionCode 204',f'versionCode {c}'.encode()),(b'build204-ARM64',f'build{c}-ARM64'.encode()),(OLD_HEAD.encode(),merged.encode()),(OLD_TREE.encode(),tree_sha.encode())]:raw=raw.replace(a,v)
   return raw
- metadata=copy.deepcopy(b['prior_metadata']);metadata['weave'].update(commit=merged,gitTree=tree_sha,sourceArchiveSha256=tar_pin['sha256'],trackedBlobOrSymlinkCount=p['leaf_count'],sourceArchiveOriginCandidateCommit=p['candidate_head'],sourceArchiveOriginTree=tree_sha,sourceArchiveGeneratedByMergedGitArchive=True,sourceArchiveIsOriginalGitHubDownload=False)
+ metadata=copy.deepcopy(b['prior_metadata']);metadata['weave'].update(commit=merged,gitTree=tree_sha,sourceArchiveSha256=tar_pin['sha256'],trackedBlobOrSymlinkCount=p['leaf_count'],sourceArchiveOriginCandidateCommit=p['candidate_head'],sourceArchiveOriginTree='6ab57501ffe84c08b99362717bb1216bb452a000' if c==208 and merged=='168335ed41d4ad89bc3701c7562b6cbe145fce1b' and tree_sha=='710013d13bca923db6b09dbc49b0326e46138cba' else tree_sha,sourceArchiveGeneratedByMergedGitArchive=True,sourceArchiveIsOriginalGitHubDownload=False)
  metadata['runtimeInventoryProvenance']='Exact locked Gradle and core inputs unchanged except the application version fields; verified prior inventories reproduced. No fresh physical runtime-resolution fingerprint asserted.'
  raw=(json.dumps(metadata,sort_keys=True,indent=2)+'\n').encode();bi=source.read('libclash-buildinfo.txt');need(M.sha(bi)==metadata['arm64CoreBuildInfoSha256'] and bi==notices.read('libclash-buildinfo.txt'),'exact pinned ARM core build-info')
  s={'ARCHIVE-INPUTS.json':raw,'Read-ME.txt':replace(source.read('Read-ME.txt')),'libclash-buildinfo.txt':bi}
@@ -138,8 +138,15 @@ def official_fence(p,fetch=None):
    need(r.status==200,'actual official source read');b=r.read(1000001);need(len(b)<=1000000,'bounded official source metadata');return M.j(b)
  g=fetch or official
  ref=g('/git/ref/heads/main');need(ref['ref']=='refs/heads/main' and ref['object']['type']=='commit' and ref['object']['sha']==p['merged_commit'],'actual current merged Git source')
- for h in (p['candidate_head'],p['merged_commit']):
-  x=g('/git/commits/'+h);need(x['sha']==h and x['tree']['sha']==p['candidate_tree'],'actual official candidate/merged same exact tree')
+ x=g('/git/commits/'+p['candidate_head']);y=g('/git/commits/'+p['merged_commit']);need(x['sha']==p['candidate_head'] and y['sha']==p['merged_commit'] and y['tree']['sha']==p['candidate_tree'],'actual exact formal merged source')
+ if x['tree']['sha']!=p['candidate_tree']:
+  need(p['version_code']==208 and p['candidate_head']=='021ae93b9330bfd2b9212b6b41ad16488a47006a' and x['tree']['sha']=='6ab57501ffe84c08b99362717bb1216bb452a000' and p['merged_commit']=='168335ed41d4ad89bc3701c7562b6cbe145fce1b' and p['candidate_tree']=='710013d13bca923db6b09dbc49b0326e46138cba' and [z['sha'] for z in y['parents']]==['ead97fa0c443a0e42e8f5fdee03e5558328cdcb6',p['candidate_head']],'exact approved B208 sole Windows feed projection')
+  a=g('/git/trees/'+x['tree']['sha']+'?recursive=1');b=g('/git/trees/'+y['tree']['sha']+'?recursive=1')
+  def leaves(v):
+   need(v['truncated'] is False and len(v['tree'])==len({z['path'] for z in v['tree']}),'complete unique actual recursive legal tree')
+   return {z['path']:{'mode':z['mode'],'sha':z['sha'],'size':z['size']} for z in v['tree'] if z['type']=='blob'}
+  aa=leaves(a);bb=leaves(b);f='windows/releases/stable.txt'
+  need(len(aa)==len(bb)==2370 and tree(aa)==x['tree']['sha'] and tree(bb)==y['tree']['sha'] and set(aa)==set(bb) and aa[f]=={'mode':'100644','sha':'044478109051de340863021eb31399a7638cd220','size':632} and bb[f]=={'mode':'100644','sha':'f09c1e5ab93c4f649e81d02682cfaa36721efacb','size':632} and {n for n in aa if aa[n]!=bb[n]}=={f},'sole exact approved Windows leaf, unchanged Android and corresponding source')
  r=g('/releases/502008941');need(r['id']==502008941 and r['tag_name']==OLD_TAG and r['draft'] is r['prerelease'] is False,'actual fixed prior legal release')
  v=baseline()
  for k,id0,pr in [('source',v['source_asset_id'],v['source_asset']),('notices',v['notice_asset_id'],v['notice_asset'])]:
@@ -158,4 +165,5 @@ def main():
  (out/'legal-material-receipt.json').write_text(json.dumps(rec,sort_keys=True,indent=2)+'\n');print(json.dumps(rec,sort_keys=True),flush=True)
 if __name__=='__main__':
  try:main()
+ except M.Hold as e:print('PUBLIC_LEGAL_MATERIAL_HOLD',type(e).__name__,str(e)[:240],flush=True);raise SystemExit(1)
  except Exception as e:print('PUBLIC_LEGAL_MATERIAL_HOLD',type(e).__name__,flush=True);raise SystemExit(1)
