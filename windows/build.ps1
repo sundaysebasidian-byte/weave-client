@@ -62,7 +62,36 @@ Copy-Item (Join-Path $PSScriptRoot 'START-HERE.txt') $output
 Copy-Item (Join-Path $PSScriptRoot 'THIRD-PARTY.md') $output
 Copy-Item (Join-Path $PSScriptRoot '..\LICENSE') (Join-Path $output 'LICENSE-Weave.txt')
 Copy-Item (Join-Path $PSScriptRoot '..\geodata-lock.properties') $output
-Invoke-WebRequest 'https://raw.githubusercontent.com/MetaCubeX/mihomo/v1.19.30/LICENSE' -OutFile (Join-Path $output 'LICENSE-Mihomo.txt')
+# QA-only: consume the exact upstream license captured before ordinary
+# compilation. The independent official tag and checkout LICENSE have the
+# same Git blob and raw SHA. Do not make another late unbounded HTTP request.
+$qaLicenseRoot = Join-Path $PSScriptRoot 'artifacts\setup-boundary-tests\native-batch-273-preflight'
+$licenseInput = Join-Path $qaLicenseRoot 'LICENSE-Mihomo.txt'
+$licenseReceipt = Join-Path $qaLicenseRoot 'license-preflight.json'
+$expectedLicenseSha = '3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986'
+$licenseMeta = Get-Item -LiteralPath $licenseInput -Force
+$licenseProofMeta = Get-Item -LiteralPath $licenseReceipt -Force
+if ($licenseMeta.PSIsContainer -or $licenseProofMeta.PSIsContainer -or
+    ($licenseMeta.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0 -or
+    ($licenseProofMeta.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0 -or
+    $licenseMeta.Length -ne 35149 -or $licenseProofMeta.Length -lt 1 -or $licenseProofMeta.Length -gt 64KB -or
+    (Get-FileHash -LiteralPath $licenseInput -Algorithm SHA256).Hash.ToLowerInvariant() -cne $expectedLicenseSha) {
+    throw 'Exact early SHA-bound Mihomo license missing or invalid.'
+}
+$licenseProof = [Text.UTF8Encoding]::new($false,$true).GetString([IO.File]::ReadAllBytes($licenseReceipt)) | ConvertFrom-Json -ErrorAction Stop
+if ($licenseProof.schema -cne 'qa-pinned-mihomo-license-v1' -or $licenseProof.result -cne 'PASS' -or
+    $licenseProof.url -cne 'https://raw.githubusercontent.com/MetaCubeX/mihomo/v1.19.30/LICENSE' -or $licenseProof.upstreamBlob -cne 'f288702d2fa16d3cdf0035b15a9fcbc552cd88e7' -or
+    $licenseProof.checkoutBlob -cne 'f288702d2fa16d3cdf0035b15a9fcbc552cd88e7' -or $licenseProof.sha256 -cne $expectedLicenseSha -or
+    $licenseProof.bytes -ne 35149 -or $licenseProof.source -cnotin @('official-url','verified-checkout-identical')) {
+    throw 'Early Mihomo license provenance not verified.'
+}
+$licenseDestination = Join-Path $output 'LICENSE-Mihomo.txt'
+if (Test-Path -LiteralPath $licenseDestination) { throw 'Fresh QA Mihomo license destination required.' }
+Copy-Item -LiteralPath $licenseInput -Destination $licenseDestination -ErrorAction Stop
+if ((Get-Item -LiteralPath $licenseDestination).Length -ne 35149 -or (Get-FileHash -LiteralPath $licenseDestination -Algorithm SHA256).Hash.ToLowerInvariant() -cne $expectedLicenseSha) {
+    throw 'Packaged Mihomo license changed.'
+}
+Write-Host ('PINNED_MIHOMO_LICENSE_PACKAGED source=' + $licenseProof.source + ' sha256=' + $expectedLicenseSha)
 
 & (Join-Path $PSScriptRoot 'setup\Build-Setup.ps1')
 
