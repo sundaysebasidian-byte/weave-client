@@ -58,7 +58,9 @@ Path(sys.argv[1]).write_text(json.dumps({'commit':sys.argv[2],'dirty':sys.argv[3
 PY
 
 sign_flags=(--force --sign "$identity")
-if [[ "$identity" != - ]]; then sign_flags+=(--options runtime --timestamp); fi
+# The hardened runtime keeps other code out of the process the root service trusts.
+if [[ "$identity" != - ]]; then sign_flags+=(--options runtime); fi
+if [[ "$release" == 1 ]]; then sign_flags+=(--timestamp); elif [[ "$identity" != - ]]; then sign_flags+=(--timestamp=none); fi
 core_identifier='io.weave.client.macos.mihomo'
 host_identifier='io.weave.client.macos.core-service'
 codesign "${sign_flags[@]}" --identifier "$host_identifier" "$app_bundle/Contents/MacOS/WeaveCoreServiceHost"

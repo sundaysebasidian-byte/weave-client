@@ -1,37 +1,27 @@
 import Combine
 import Foundation
-import ServiceManagement
 import WeaveCoreBroker
 import WeaveCoreRuntime
 
+typealias CoreServiceStatus = CoreServiceInstallation.Status
+
 @MainActor
 protocol CoreServiceRegistration {
-    var status: SMAppService.Status { get }
-    func register() throws
+    var status: CoreServiceStatus { get }
+    func register() async throws
     func unregister() async throws
-    func openSettings()
 }
 
 @MainActor
-private final class SystemCoreServiceRegistration: CoreServiceRegistration {
-    private let service = SMAppService.daemon(plistName: BrokerIdentity.serviceName + ".plist")
-    var status: SMAppService.Status { service.status }
-    func register() throws { try service.register() }
-    func unregister() async throws {
-        // Keep the non-Sendable framework object on MainActor on older SDKs too.
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            service.unregister { error in
-                if let error { continuation.resume(throwing: error) }
-                else { continuation.resume() }
-            }
-        }
-    }
-    func openSettings() { SMAppService.openSystemSettingsLoginItems() }
+private struct SystemCoreServiceRegistration: CoreServiceRegistration {
+    var status: CoreServiceStatus { CoreServiceInstallation.status(currentBundle: Bundle.main.bundleURL) }
+    func register() async throws { try await CoreServiceInstallation.install(bundle: Bundle.main.bundleURL) }
+    func unregister() async throws { try await CoreServiceInstallation.uninstall() }
 }
 
 @MainActor
 final class CoreServiceManager: ObservableObject {
-    @Published private(set) var status: SMAppService.Status = .notRegistered
+    @Published private(set) var status: CoreServiceStatus = .notInstalled
     @Published private(set) var busy = false
     @Published private(set) var message = ""
     @Published private(set) var identityValid = false
@@ -53,15 +43,13 @@ final class CoreServiceManager: ObservableObject {
         do { try validateIdentity(); identityValid = true }
         catch { identityValid = false }
         guard identityValid else {
-            message = "应用签名未通过正式身份验证，TUN 服务不可用；本地系统代理仍可使用"
+            message = "应用没有用证书签名，TUN 服务不可用；本地系统代理仍可使用"
             return
         }
         message = switch status {
-        case .notRegistered: "尚未启用 TUN 服务"
-        case .enabled: "TUN 服务已获授权"
-        case .requiresApproval: "请在系统设置的登录项与扩展中允许 Weave 后台服务"
-        case .notFound: "TUN 服务文件不可用，请重新安装完整应用"
-        @unknown default: "无法确认 TUN 服务状态"
+        case .notInstalled: "尚未安装 TUN 服务，安装时需要输入管理员密码"
+        case .enabled: "TUN 服务已安装"
+        case .outdated: "TUN 服务与当前应用版本不一致，请更新"
         }
     }
 
@@ -71,17 +59,16 @@ final class CoreServiceManager: ObservableObject {
         guard identityValid, status == .enabled else { throw WeaveMacError.message(message) }
     }
 
-    func enable() {
+    func enable() async {
         guard !busy else { return }
         refresh()
-        guard identityValid else { return }
+        guard identityValid, status != .enabled else { return }
         busy = true
         defer { busy = false }
         do {
-            if status == .notRegistered { try registration.register() }
+            try await registration.register()
             refresh()
-            if status == .requiresApproval { registration.openSettings() }
-        } catch { refresh(); message = "启用 TUN 服务失败：\(error.localizedDescription)" }
+        } catch { refresh(); message = "安装 TUN 服务失败：\(error.localizedDescription)" }
     }
 
     func disable() async {
@@ -89,12 +76,10 @@ final class CoreServiceManager: ObservableObject {
         busy = true
         defer { busy = false }
         do {
-            if registration.status != .notRegistered { try await registration.unregister() }
+            if registration.status != .notInstalled { try await registration.unregister() }
             refresh()
-        } catch { refresh(); message = "停用 TUN 服务失败：\(error.localizedDescription)" }
+        } catch { refresh(); message = "卸载 TUN 服务失败：\(error.localizedDescription)" }
     }
-
-    func openSettings() { registration.openSettings() }
 }
 
 protocol TunBrokerChannel: Sendable {
@@ -107,12 +92,12 @@ extension BrokerFailure: LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .busy: "另一连接正在使用 TUN 服务，或上一会话尚在退出"
-        case .unauthorized: "TUN 服务身份验证失败，请安装同一开发者签名的完整版本"
+        case .unauthorized: "TUN 服务身份验证失败，请更新 TUN 服务"
         case .invalidRequest, .invalidProfile: "订阅配置不受 TUN 服务支持，请检查节点配置"
         case .startFailed: "TUN 核心或双栈路由未能就绪"
         case .stopFailed: "TUN 核心尚未确认退出，请重试停止"
         case .dnsFailed: "当前 TUN 会话的 DNS 查询失败"
-        case .unavailable: "TUN 服务不可用，请检查后台服务授权"
+        case .unavailable: "TUN 服务不可用，请检查系统设置里的后台项目，或重新安装服务"
         }
     }
 }

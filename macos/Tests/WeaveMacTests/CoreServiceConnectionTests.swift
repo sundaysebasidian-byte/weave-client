@@ -1,5 +1,4 @@
 import Foundation
-import ServiceManagement
 import Testing
 import WeaveCoreBroker
 import WeaveCoreRuntime
@@ -10,7 +9,7 @@ struct CoreServiceConnectionTests {
     @Test func unsignedAppCannotRegisterOrSendProvider() async throws {
         let registration = Registration()
         let manager = CoreServiceManager(registration: registration, validateIdentity: { throw BrokerFailure.unauthorized })
-        manager.enable()
+        await manager.enable()
         #expect(registration.registerCount == 0)
         #expect(throws: (any Error).self) { try manager.requireEnabled() }
         let fixture = Fixture(manager: manager)
@@ -20,19 +19,22 @@ struct CoreServiceConnectionTests {
         #expect(!fixture.controller.hasOwnedSession)
     }
 
-    @Test func approvalMustBeObservedBeforeConnectingAndCanBeRevoked() throws {
+    @Test func serviceMustMatchTheRunningAppBeforeConnecting() async throws {
         let registration = Registration()
         let manager = CoreServiceManager(registration: registration, validateIdentity: {})
-        manager.enable()
-        #expect(registration.registerCount == 1)
-        #expect(registration.openCount == 1)
-        #expect(manager.status == .requiresApproval)
         #expect(throws: (any Error).self) { try manager.requireEnabled() }
-        registration.status = .enabled
+        registration.refusal = CoreServiceInstallation.Failure.cancelled
+        await manager.enable()
+        #expect(manager.status == .notInstalled)
+        #expect(manager.message.contains("已取消授权"))
+        registration.refusal = nil
+        await manager.enable()
         try manager.requireEnabled()
-        registration.status = .requiresApproval
+        registration.status = .outdated
         #expect(throws: (any Error).self) { try manager.requireEnabled() }
-        #expect(registration.registerCount == 1)
+        await manager.enable()
+        try manager.requireEnabled()
+        #expect(registration.registerCount == 3)
     }
 
     @Test func tunUsesBrokerForProviderDnsAndConfirmedStop() async throws {
@@ -122,11 +124,15 @@ struct CoreServiceConnectionTests {
     }
 
     private final class Registration: CoreServiceRegistration {
-        var status: SMAppService.Status = .notRegistered
-        var registerCount = 0, unregisterCount = 0, openCount = 0
-        func register() throws { registerCount += 1; status = .requiresApproval }
-        func unregister() async throws { unregisterCount += 1; status = .notRegistered }
-        func openSettings() { openCount += 1 }
+        var status: CoreServiceStatus = .notInstalled
+        var refusal: (any Error)?
+        var registerCount = 0, unregisterCount = 0
+        func register() async throws {
+            registerCount += 1
+            if let refusal { throw refusal }
+            status = .enabled
+        }
+        func unregister() async throws { unregisterCount += 1; status = .notInstalled }
     }
 
     @MainActor private final class Fixture {

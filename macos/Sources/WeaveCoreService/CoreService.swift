@@ -21,6 +21,7 @@ package final class CoreService: Sendable {
     private let root: URL
     private let enableTun: Bool
     private let factory: ServiceCoreFactory
+    private let dns: (any SystemDNSControlling)?
 
     package convenience init(executable: URL, runtimeRoot: URL, enableTun: Bool) throws {
         try self.init(runtimeRoot: runtimeRoot, enableTun: enableTun) { runtime, mode, onExit in
@@ -28,24 +29,27 @@ package final class CoreService: Sendable {
         }
     }
 
-    package convenience init(installation: ManagedCoreInstallation, enableTun: Bool) throws {
+    package convenience init(installation: ManagedCoreInstallation, enableTun: Bool,
+                             dns: (any SystemDNSControlling)? = nil) throws {
         try installation.validateExecutionAuthority()
-        self.init(validatedRoot: installation.runtimeRoot, enableTun: enableTun) { runtime, mode, onExit in
+        self.init(validatedRoot: installation.runtimeRoot, enableTun: enableTun, dns: dns, factory: { runtime, mode, onExit in
             var inherited = runtime
             inherited.additionalInheritedLeases.append(installation.lease)
             return try CoreProcess(executable: installation.coreURL, runtime: inherited, mode: mode,
                                    environment: .isolated, onExit: onExit)
-        }
+        })
     }
 
-    convenience init(runtimeRoot: URL, enableTun: Bool, factory: @escaping ServiceCoreFactory) throws {
+    convenience init(runtimeRoot: URL, enableTun: Bool, dns: (any SystemDNSControlling)? = nil,
+                     factory: @escaping ServiceCoreFactory) throws {
         guard geteuid() != 0 else { throw BrokerFailure.unauthorized }
-        self.init(validatedRoot: runtimeRoot, enableTun: enableTun, factory: factory)
+        self.init(validatedRoot: runtimeRoot, enableTun: enableTun, dns: dns, factory: factory)
     }
 
-    private init(validatedRoot: URL, enableTun: Bool, factory: @escaping ServiceCoreFactory) {
+    private init(validatedRoot: URL, enableTun: Bool, dns: (any SystemDNSControlling)?, factory: @escaping ServiceCoreFactory) {
         root = validatedRoot
         self.enableTun = enableTun
+        self.dns = dns
         self.factory = factory
     }
 
@@ -54,7 +58,7 @@ package final class CoreService: Sendable {
     }
 
     func makeSession(for peer: BrokerPeer) -> CoreServiceSession {
-        CoreServiceSession(peer: peer, ownership: ownership, root: root, enableTun: enableTun, factory: factory)
+        CoreServiceSession(peer: peer, ownership: ownership, root: root, enableTun: enableTun, dns: dns, factory: factory)
     }
 
     /// A failed shutdown keeps the owner reachable so the host can retry rather than
@@ -89,6 +93,8 @@ actor CoreServiceSession: BrokerSession {
     private let root: URL
     private let enableTun: Bool
     private let factory: ServiceCoreFactory
+    private let dns: (any SystemDNSControlling)?
+    private var ownsDNS = false
     private var state: BrokerState = .stopped
     private var desiredState: BrokerState = .stopped
     private var closed = false
@@ -100,11 +106,13 @@ actor CoreServiceSession: BrokerSession {
     private(set) var runtime: MacRuntime?
     private(set) var child: (any ServiceCoreChild)?
 
-    fileprivate init(peer: BrokerPeer, ownership: ServiceOwnership, root: URL, enableTun: Bool, factory: @escaping ServiceCoreFactory) {
+    fileprivate init(peer: BrokerPeer, ownership: ServiceOwnership, root: URL, enableTun: Bool,
+                     dns: (any SystemDNSControlling)?, factory: @escaping ServiceCoreFactory) {
         self.peer = peer
         self.ownership = ownership
         self.root = root
         self.enableTun = enableTun
+        self.dns = dns
         self.factory = factory
     }
 
@@ -188,6 +196,11 @@ actor CoreServiceSession: BrokerSession {
             child = process
             try await CoreRuntime.waitUntilReady(runtime: runtime, pid: process.processIdentifier, requireTun: enableTun)
             try Task.checkCancellation()
+            if let dns {
+                ownsDNS = true
+                try dns.takeOver()
+                try Task.checkCancellation()
+            }
             guard !closed, desiredState == .running, launchID == operation, process.isRunning else { throw BrokerFailure.startFailed }
             state = .running
             return .state(.running, mixedPort: runtime.mixedPort)
@@ -230,6 +243,11 @@ actor CoreServiceSession: BrokerSession {
 
     private func cleanUp() async -> Bool {
         launchID = nil
+        // Before the tunnel goes. A failed restore keeps its record for the next start.
+        if ownsDNS {
+            try? dns?.restore()
+            ownsDNS = false
+        }
         if let child {
             guard await child.stop(), !child.isRunning else { state = .failed; return false }
             self.child = nil

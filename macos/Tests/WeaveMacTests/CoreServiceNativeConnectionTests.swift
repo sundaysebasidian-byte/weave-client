@@ -1,6 +1,5 @@
 import Foundation
 import Security
-import ServiceManagement
 import Testing
 import WeaveCoreRuntime
 @testable import WeaveCoreBroker
@@ -71,9 +70,8 @@ struct CoreServiceNativeConnectionTests {
     }
 
     @MainActor private final class GrantedRegistration: CoreServiceRegistration {
-        var status: SMAppService.Status { .enabled }
-        func register() throws { Issue.record("Unexpected registration") }
+        var status: CoreServiceStatus { .enabled }
+        func register() async throws { Issue.record("Unexpected registration") }
         func unregister() async throws { Issue.record("Unexpected unregistration") }
-        func openSettings() { Issue.record("Unexpected settings change") }
     }
 }

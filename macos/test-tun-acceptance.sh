@@ -1,0 +1,243 @@
+#!/bin/bash
+# Installs the real root service, runs TUN through it and removes it again. It changes system
+# routing and DNS, so it only runs on a disposable GitHub runner.
+set -euo pipefail
+[[ "${GITHUB_ACTIONS:-}" == true && "$(id -u)" != 0 ]] || { echo 'Disposable CI runner only'; exit 64; }
+root="$(cd "$(dirname "$0")/.." && pwd)"
+evidence="${1:?usage: test-tun-acceptance.sh EVIDENCE_DIRECTORY}"
+mkdir -p "$evidence"
+w="$(mktemp -d /tmp/weave-acceptance.XXXXXX)"
+chmod 755 "$w"
+label=io.weave.client.macos.core-service
+host_dir=/Library/PrivilegedHelperTools/io.weave.client.macos.host
+store=/Library/PrivilegedHelperTools/io.weave.client.macos
+plist=/Library/LaunchDaemons/$label.plist
+admin=weaveaccept
+admin_password="Wa$(openssl rand -hex 16)"
+upstream=''
+holder=''
+passed=0
+
+say() { printf '\n### %s\n' "$*"; }
+pass() { passed=$((passed + 1)); echo "PASS $*"; }
+fail() { echo "FAIL $*"; diagnose; exit 1; }
+check() { local name="$1"; shift; if "$@"; then pass "$name"; else fail "$name"; fi; }
+diagnose() {
+  set +e
+  echo '--- diagnostics'
+  launchctl print "system/$label" 2>&1 | head -40
+  ls -leOd / /Library /Library/PrivilegedHelperTools "$host_dir" "$store" 2>&1
+  sudo ls -lR "$store" 2>&1 | head -40
+  networksetup -listallnetworkservices
+  netstat -rn | head -60
+  sudo log show --last 5m --style compact --predicate 'process == "WeaveCoreServiceHost" OR eventMessage CONTAINS "io.weave.client"' 2>/dev/null | tail -40
+  cat "$w"/hold*.log
+  tail -30 "$w/upstream.log"
+}
+cleanup() {
+  set +e
+  [[ -n "$holder" ]] && kill "$holder" 2>/dev/null
+  [[ -n "$upstream" ]] && kill "$upstream" 2>/dev/null
+  if [[ -f "$plist" ]]; then sudo launchctl bootout "system/$label"; sudo rm -f "$plist"; fi
+  sudo rm -rf "$host_dir" "$store"
+  sudo sysadminctl -deleteUser "$admin" >/dev/null 2>&1
+  cp "$w"/*.log "$evidence/" 2>/dev/null
+}
+trap cleanup EXIT
+
+say 'self-signed code signing identities'
+security create-keychain -p acceptance "$w/signing.keychain"
+security set-keychain-settings "$w/signing.keychain"
+security unlock-keychain -p acceptance "$w/signing.keychain"
+security list-keychains -d user -s "$w/signing.keychain" login.keychain
+identity() {
+  cat > "$w/$1.cnf" <<CNF
+[req]
+distinguished_name=d
+x509_extensions=e
+prompt=no
+[d]
+CN=$1
+[e]
+basicConstraints=critical,CA:false
+keyUsage=critical,digitalSignature
+extendedKeyUsage=critical,codeSigning
+CNF
+  openssl req -x509 -newkey rsa:2048 -nodes -days 2 -keyout "$w/$1.key" -out "$w/$1.pem" -config "$w/$1.cnf" 2>/dev/null
+  openssl pkcs12 -export -legacy -inkey "$w/$1.key" -in "$w/$1.pem" -out "$w/$1.p12" -passout pass:acceptance 2>/dev/null ||
+    openssl pkcs12 -export -inkey "$w/$1.key" -in "$w/$1.pem" -out "$w/$1.p12" -passout pass:acceptance
+  security import "$w/$1.p12" -k "$w/signing.keychain" -P acceptance -T /usr/bin/codesign >/dev/null
+  openssl x509 -in "$w/$1.pem" -outform der | shasum | cut -d' ' -f1 | tr a-f A-F
+}
+signer="$(identity Weave-Acceptance)"
+stranger="$(identity Somebody-Else)"
+security set-key-partition-list -S apple-tool:,apple: -s -k acceptance "$w/signing.keychain" >/dev/null
+
+say 'build the app and its stand-in with that identity'
+WEAVE_MAC_SIGN_IDENTITY="$signer" WEAVE_MAC_OUTPUT_ROOT="$w/out" bash "$root/macos/build-app.sh"
+app="$(echo "$w"/out/package.*/Weave.app)"
+chmod -R a+rX "$w/out"
+swift build --package-path "$root/macos" --configuration release --product WeaveServiceProbe
+built="$(swift build --package-path "$root/macos" --configuration release --show-bin-path)/WeaveServiceProbe"
+probe="$w/probe"; adhoc="$w/probe-adhoc"; other="$w/probe-other"
+cp "$built" "$probe"; cp "$built" "$adhoc"; cp "$built" "$other"
+codesign -f --options runtime -s "$signer" -i io.weave.client.macos "$probe"
+codesign -f -s - -i io.weave.client.macos "$adhoc"
+codesign -f --options runtime -s "$stranger" -i io.weave.client.macos "$other"
+
+say 'install through the administrator prompt path'
+sudo sysadminctl -addUser "$admin" -password "$admin_password" -admin >/dev/null 2>&1
+as_admin() { perl -e 'alarm 120; exec @ARGV' osascript -e "do shell script $1 user name \"$admin\" password \"$admin_password\" with administrator privileges"; }
+check 'status before install' test "$("$probe" status "$app")" = notInstalled
+as_admin "$("$probe" install-script "$app")"
+check 'status after install' test "$("$probe" status "$app")" = enabled
+check 'installed copy belongs to root' test -z "$(find "$host_dir" ! -user root)"
+check 'installed copy is not writable by others' test -z "$(find "$host_dir" -perm +022)"
+for _ in $(seq 100); do pgrep -u root -f "$host_dir/Weave.app/Contents/MacOS/WeaveCoreServiceHost" >/dev/null && break; sleep 0.2; done
+check 'host runs as root' pgrep -u root -f "$host_dir/Weave.app/Contents/MacOS/WeaveCoreServiceHost"
+
+say 'who may talk to the service'
+check 'the signed app is accepted' grep -q 'state' <<<"$("$probe" connect)"
+check 'unchecked client with the right signer is accepted (control)' test "$("$probe" raw)" = accepted
+check 'ad-hoc impostor is refused' test "$("$adhoc" raw)" = refused
+check 'other certificate with the same identifier is refused' test "$("$other" raw)" = refused
+cat > "$w/inject.c" <<'C'
+#include <stdio.h>
+#include <stdlib.h>
+__attribute__((constructor)) static void injected(void) {
+    const char *path = getenv("WEAVE_INJECTED");
+    FILE *file = path ? fopen(path, "w") : NULL;
+    if (file) fclose(file);
+}
+C
+clang -dynamiclib "$w/inject.c" -o "$w/inject.dylib"
+codesign -f -s - "$w/inject.dylib"
+DYLD_INSERT_LIBRARIES="$w/inject.dylib" WEAVE_INJECTED="$w/control-marker" "$adhoc" raw >/dev/null
+check 'library injection works on an unprotected binary (control)' test -e "$w/control-marker"
+DYLD_INSERT_LIBRARIES="$w/inject.dylib" WEAVE_INJECTED="$w/marker" "$probe" raw >/dev/null
+check 'library injection is ignored by the signed app' test ! -e "$w/marker"
+
+say 'a changed source bundle is not installed'
+cp -R "$app" "$w/tampered.app"
+echo changed >> "$w/tampered.app/Contents/Resources/LICENSE"
+installed_before="$(shasum -a 256 "$host_dir/Weave.app/Contents/_CodeSignature/CodeResources")"
+if as_admin "$("$probe" install-script "$w/tampered.app")"; then fail 'tampered bundle was installed'; fi
+check 'previous installation survives a refused one' test "$installed_before" = "$(shasum -a 256 "$host_dir/Weave.app/Contents/_CodeSignature/CodeResources")"
+check 'no staging copy is left' test ! -e "$host_dir.new"
+
+say 'a test node: an HTTP proxy that leaves through the physical interface'
+uplink="$(route -n get default | awk '/interface:/{print $2}')"
+gateway="$(route -n get default | awk '/gateway:/{print $2}')"
+mkdir "$w/upstream"
+cat > "$w/upstream/config.yaml" <<YAML
+mixed-port: 18080
+interface-name: $uplink
+log-level: info
+mode: rule
+ipv6: false
+dns:
+  enable: true
+  ipv6: false
+  nameserver: ['https://1.1.1.1/dns-query', 'https://8.8.8.8/dns-query']
+rules:
+  - DOMAIN,example.org,REJECT
+  - MATCH,DIRECT
+YAML
+"$root/macos/Resources/mihomo" -d "$w/upstream" -f "$w/upstream/config.yaml" > "$w/upstream.log" 2>&1 &
+upstream=$!
+echo 'proxies: [{name: acceptance, type: http, server: 127.0.0.1, port: 18080}]' > "$w/provider.yaml"
+
+code() { curl -s -o /dev/null -m "${2:-12}" -w '%{http_code}' "$1" || true; }
+# The network service that carries the default route.
+service="$(networksetup -listnetworkserviceorder | grep -B1 "Device: $uplink)" | head -1 | sed 's/^([0-9*]*) //')"
+dns() { networksetup -getdnsservers "$service"; }
+tunnel() { route -n get 1.1.1.1 | awk '/interface:/{print $2}'; }
+flush() { sudo dscacheutil -flushcache; sudo killall -HUP mDNSResponder; sleep 1; }
+until_true() { for _ in $(seq 100); do if "$@"; then return 0; fi; sleep 0.2; done; return 1; }
+restored() { [[ "$(dns)" == "$before" && "$(tunnel)" == "$uplink" ]]; }
+before="$(dns)"
+echo "uplink $uplink, service '$service', DNS before: $before"
+check 'network before TUN' test "$(code https://example.com)" = 200
+
+rounds=0
+connect_tun() {
+  rounds=$((rounds + 1))
+  control="$w/control$rounds"; mkdir "$control"
+  log="$w/hold$rounds.log"
+  "$probe" hold "$w/provider.yaml" acceptance "$control" > "$log" 2>&1 &
+  holder=$!
+  until_true grep -q '^start ' "$log" || fail 'no reply to start'
+  cat "$log"
+  check "round $rounds: core reports running" grep -q '^start state(.*running' "$log"
+}
+
+say 'round 1: traffic, DNS and a normal stop'
+connect_tun
+check 'default traffic goes into a utun' grep -q '^utun' <<<"$(tunnel)"
+device="$(tunnel)"
+check 'IPv6 is routed into the same utun' grep -q "$device" <<<"$(netstat -rn -f inet6)"
+check 'system DNS points at the resolver' test "$(dns)" = 223.5.5.5
+check 'the LAN gateway stays off the tunnel' test "$(route -n get "$gateway" | awk '/interface:/{print $2}')" = "$uplink"
+flush
+check 'system names resolve through the core' grep -q '198\.18\.' <<<"$(dscacheutil -q host -a name example.com)"
+check 'HTTPS works through TUN' test "$(code https://example.com)" = 200
+check 'the request went through the node' grep -q 'example\.com:443' "$w/upstream.log"
+check 'the node rule applies' test "$(code https://example.org 6)" = 000
+check 'direct-to-IP traffic works' grep -q '^[23]' <<<"$(code https://1.1.1.1/cdn-cgi/trace)"
+touch "$control/stop"; wait "$holder"; holder=''
+cat "$log"
+check 'stop is confirmed' grep -q '^stop state(.*stopped' "$log"
+check 'DNS and routes are restored' until_true restored
+check "the utun is gone" bash -c "! ifconfig $device >/dev/null 2>&1"
+flush
+check 'network after stop' test "$(code https://example.org)" = 200
+
+say 'round 2: the app is killed, and a DNS server set by the person comes back'
+sudo networksetup -setdnsservers "$service" 8.8.8.8
+before="$(dns)"
+connect_tun
+check 'system DNS points at the resolver' test "$(dns)" = 223.5.5.5
+kill -9 "$holder"; wait "$holder" 2>/dev/null || true; holder=''
+check 'DNS and routes are restored after the app died' until_true restored
+sudo networksetup -setdnsservers "$service" Empty
+before="$(dns)"
+
+say 'round 3: the core is killed'
+connect_tun
+sudo pkill -9 -f "$store/versions/.*/Contents/Resources/mihomo"
+check 'DNS and routes are restored after the core died' until_true restored
+touch "$control/query"
+until_true grep -q '^status ' "$log" || fail 'no status reply'
+check 'the app is told the core failed' grep -q '^status state(.*failed' "$log"
+touch "$control/stop"; wait "$holder"; holder=''
+
+say 'round 4: the service itself is killed'
+connect_tun
+sudo pkill -9 -f "$host_dir/Weave.app/Contents/MacOS/WeaveCoreServiceHost"
+check 'its core dies with it' until_true bash -c "! pgrep -f '$store/versions/.*/Contents/Resources/mihomo' >/dev/null"
+kill "$holder" 2>/dev/null || true; wait "$holder" 2>/dev/null || true; holder=''
+flush
+echo "DNS while the service is down: $(dns)"
+check 'names still resolve with the resolver left in place' test "$(code https://example.com)" = 200
+"$probe" connect
+check 'the next connection starts the service, which restores DNS' until_true restored
+
+say 'update in place while connected'
+connect_tun
+as_admin "$("$probe" install-script "$app")"
+check 'reinstall leaves DNS and routes restored' until_true restored
+kill "$holder" 2>/dev/null || true; wait "$holder" 2>/dev/null || true; holder=''
+check 'status after reinstall' test "$("$probe" status "$app")" = enabled
+
+say 'uninstall while connected'
+connect_tun
+as_admin "$("$probe" uninstall-script)"
+check 'DNS and routes are restored by uninstall' until_true restored
+kill "$holder" 2>/dev/null || true; wait "$holder" 2>/dev/null || true; holder=''
+check 'no launch daemon is left' test ! -e "$plist"
+check 'no installed files are left' test ! -e "$host_dir" -a ! -e "$store"
+check 'launchd forgot the service' bash -c "! launchctl print system/$label >/dev/null 2>&1"
+check 'status after uninstall' test "$("$probe" status "$app")" = notInstalled
+check 'network after uninstall' test "$(code https://example.com)" = 200
+
+say "all $passed checks passed"

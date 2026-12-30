@@ -66,3 +66,28 @@ jobs:
             macos/build/package.*/Weave-macos-arm64.zip.sha256
             macos/build/package.*/manifest.json
           if-no-files-found: error
+  # The real root service on a real system: install, TUN, DNS takeover, crashes, uninstall.
+  tun-acceptance:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Install the service and run TUN through it
+        run: |
+          set -o pipefail
+          mkdir -p "$RUNNER_TEMP/weave-tun"
+          bash macos/test-tun-acceptance.sh "$RUNNER_TEMP/weave-tun" 2>&1 | tee "$RUNNER_TEMP/weave-tun/acceptance.log"
+      - name: Preserve evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Weave-${{ matrix.os }}-tun-acceptance
+          path: ${{ runner.temp }}/weave-tun
+          if-no-files-found: error

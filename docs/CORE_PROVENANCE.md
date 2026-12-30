@@ -18,8 +18,8 @@ Weave 0.3 已携带由锁定源码本地复现的原生内核；`core-lock.prope
 | CMake | `3.31.6` |
 | build tags | `foss,with_gvisor,cmfa,no_easytier,no_zerotier` |
 | 预期 native artifacts | `libclash.so`, `libbridge.so` |
-| macOS arm64 Mihomo（仍为 `v1.19.29`，Go 1.26.5） | `e26714a181ac0e2fa803453c0a8e9a9ce94e31cb` |
-| macOS arm64 Mihomo SHA-256 | `0cf93bb94fdb322e91120b8c6b67e35997a0962ba7cea7fe1f988a1c7060ee1a` |
+| macOS arm64 Mihomo（`v1.19.35`，Go 1.26.12） | `af0c8cd6fe314e01cad8bb6bfbe3df717262a1a0` |
+| macOS arm64 Mihomo SHA-256 | `f19ac0b9061159b8101317f3a93ecb0da8326882ad6e97ff6b210d6b4a942e72` |
 
 这些值来自 2026-12-22 对 CMFA 上游源码、submodule tree 和构建插件字节码的核对。Weave
 补丁包括：把 Android 已查询到的连接所有者 UID 写入 Mihomo `Metadata.Uid`；
@@ -32,10 +32,16 @@ Weave 0.3 已携带由锁定源码本地复现的原生内核；`core-lock.prope
 Weave 自行维护，只开放配置解析/加载、TUN、socket protect、UID 查询、运行组/健康检查和
 流量计数。
 
-macOS 内核单独升级，提交记录在 `mihomo.darwin-arm64.commit`。它不跟随 Mihomo 仓库当前默认分支。审计时该仓库默认分支的内容已与历史 Go
-内核无关，因此构建输入改为 GitHub 上按完整 commit 定位的不可变 archive，并同时核对
-CMFA 固定 commit 的 gitlink 确实指向该 Mihomo commit。archive 与最终 darwin/arm64
-可执行文件的 SHA-256 都记录在 `core-lock.properties`；任一不匹配，macOS 打包脚本都会拒绝。
+macOS 内核与 Android 使用同一个 Mihomo commit，单独记录在 `mihomo.darwin-arm64.commit`，不打 Android 补丁。
+可执行文件的 SHA-256 记录在 `core-lock.properties`；不匹配时 macOS 打包脚本拒绝。重建方法：从 Go 模块代理取
+`github.com/metacubex/mihomo@v1.19.35`（其 `.info` 给出上述 commit），在模块目录内执行：
+
+```bash
+GOTOOLCHAIN=go1.26.12 CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 GOFLAGS=-mod=readonly \
+  go build -trimpath -tags with_gvisor,no_easytier,no_zerotier \
+  -ldflags '-s -w -buildid= -X github.com/metacubex/mihomo/constant.Version=v1.19.35 -X "github.com/metacubex/mihomo/constant.BuildTime=2026-12-11T16:35:00Z"' \
+  -o mihomo .
+```
 
 ## 本地复现
 

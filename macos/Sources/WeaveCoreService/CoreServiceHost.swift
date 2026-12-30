@@ -85,7 +85,10 @@ package enum CoreServiceHost {
         try CoreHostEnvironment.validateCurrentProcess()
         let termination = ServiceTermination()
         let installation = try ManagedCoreInstallation.prepare(sourceBundle: CoreHostEnvironment.sourceBundle())
-        let service = try CoreService(installation: installation, enableTun: true)
+        let dns = SystemDNSManager(directory: installation.runtimeRoot.deletingLastPathComponent())
+        // A host that was killed while TUN was up left the system pointing at our resolver.
+        try? dns.restore()
+        let service = try CoreService(installation: installation, enableTun: true, dns: dns)
         let listener = try BrokerListener { service.session(for: $0) }
         try await serve(service: service, listener: listener, termination: termination)
     }
