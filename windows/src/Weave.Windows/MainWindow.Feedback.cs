@@ -234,9 +234,7 @@ public sealed partial class MainWindow
         NavigateTo("1");
         if (kind == ImportIngressKind.QrImage)
         {
-            var value = await QrTransfer.ReadAsync(path!);
-            token.ThrowIfCancellationRequested();
-            if (!_closed && _dataLoaded && !RejectUnavailableLibrary()) AcceptQr(value);
+            await ReadOwnedQrImageAsync(() => path!, token);
             return;
         }
         if (kind == ImportIngressKind.ProviderArchive)

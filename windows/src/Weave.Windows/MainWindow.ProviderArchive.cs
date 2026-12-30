@@ -10,6 +10,8 @@ public sealed partial class MainWindow
     private async Task PreviewProviderArchiveAsync(string path, CancellationToken token)
     {
         var preview = await _model.PreviewArchiveAsync(path, token);
+        token.ThrowIfCancellationRequested();
+        if (_closed || _shuttingDown || !_model.LibraryViewUsable) return;
         if (preview.Adds.Count == 0)
         {
             Toast(L.T("没有要添加的订阅；导出包中的节点配置已存在。"), MessageKind.Info);
@@ -25,7 +27,7 @@ public sealed partial class MainWindow
             DefaultButton = ContentDialogButton.Close, XamlRoot = RootGrid.XamlRoot, RequestedTheme = RootGrid.ActualTheme
         };
         token.ThrowIfCancellationRequested();
-        if (await confirm.ShowAsync() != ContentDialogResult.Primary) return;
+        if (!await ConfirmCancellableOperationAsync(confirm, token) || !_model.LibraryViewUsable) return;
         ArchiveImportOutcome outcome;
         try { outcome = await _model.ImportArchiveAddsAsync(preview.Adds, token); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)

@@ -572,14 +572,56 @@ public sealed partial class MainWindow
 
     private async void QrFile_Click(object sender, RoutedEventArgs e)
     {
-        if (RejectUnavailableLibrary()) return;
-        await RunActionAsync(async () =>
+        if (_closed || _shuttingDown || _busy || RejectUnavailableLibrary()) return;
+        await RunCancellableAsync(token => ReadOwnedQrImageAsync(
+            () => DesktopFilePicker.Open(WindowNative.GetWindowHandle(this), L.T("二维码图片\0*.png;*.jpg;*.jpeg;*.bmp;*.webp\0\0")), token));
+    }
+
+    // Both file-dialog and QR-image drop use the same ephemeral intent. A
+    // decoded QR must not replace a newer draft or navigate a retired visit.
+    // Observe edits synchronously without retaining any link/code contents.
+    private async Task ReadOwnedQrImageAsync(Func<string?> selectPath, CancellationToken token)
+    {
+        var page = _page;
+        var visit = _pageVisits.Current;
+        if (page is not ("1" or "5")) return;
+        bool retired = false;
+        bool StillOwned() => !retired && !_closed && !_shuttingDown && !_hiddenToTray && !_minimized &&
+            _dataLoaded && _model.LibraryViewUsable && _page == page && _pageVisits.IsCurrent(visit);
+        if (!StillOwned()) return;
+
+        void DraftChanging(TextBox sender, TextBoxTextChangingEventArgs args) => retired = true;
+        DependencyObject originPanel = page == "1" ? ImportPanel : ReceiveSection;
+        DependencyProperty originProperty = page == "1" ? UIElement.VisibilityProperty : Expander.IsExpandedProperty;
+        long? panelWatch = null;
+        string? value = null;
+        try
         {
-            var path = DesktopFilePicker.Open(WindowNative.GetWindowHandle(this), L.T("二维码图片\0*.png;*.jpg;*.jpeg;*.bmp;*.webp\0\0"));
-            if (path is null) return;
-            var value = await QrTransfer.ReadAsync(path);
-            AcceptQr(value);
-        });
+            ReceiveLink.TextChanging += DraftChanging;
+            ReceiveCode.TextChanging += DraftChanging;
+            SubscriptionUrlBox.TextChanging += DraftChanging;
+            panelWatch = originPanel.RegisterPropertyChangedCallback(originProperty, (_, _) => retired = true);
+            token.ThrowIfCancellationRequested();
+            var path = selectPath();
+            if (path is null || !StillOwned()) return;
+            token.ThrowIfCancellationRequested();
+            value = await QrTransfer.ReadAsync(path, token);
+        }
+        catch (Exception error) when (!StillOwned() && IsCameraFailure(error))
+        {
+            // A superseded read must not replace the newer intent's feedback.
+            return;
+        }
+        finally
+        {
+            ReceiveLink.TextChanging -= DraftChanging;
+            ReceiveCode.TextChanging -= DraftChanging;
+            SubscriptionUrlBox.TextChanging -= DraftChanging;
+            if (panelWatch is long watch) originPanel.UnregisterPropertyChangedCallback(originProperty, watch);
+        }
+        if (value is null || !StillOwned()) return;
+        token.ThrowIfCancellationRequested();
+        AcceptQr(value);
     }
     private void AcceptLanInvitation(string value, bool scanned)
     {

@@ -352,7 +352,7 @@ public sealed partial class MainWindow
                 {
                     if (endId.HasValue)
                     {
-                        await _model.CloseConnectionAsync(session, endId.Value, token);
+                        await _model.CloseConnectionAsync(session, revision, endId.Value, token);
                         if (!RequireLiveOwner(requestedApps)) return;
                     }
                     var snapshot = await _model.ListConnectionsAsync(session, token, requestedApps);
@@ -489,17 +489,19 @@ public sealed partial class MainWindow
                 !lease.CanHandoff(_model.ActiveConnection, _model.NetworkRevision, _model.IsConnected)) return;
             var latest = ObservedRouteDraft.Assess(appName, ProcessNameBox.Text, _model.AppRoutes);
             if (latest != ObservedRouteDraftState.Ready && !(latest == ObservedRouteDraftState.ConfirmReplacement && replacedDraft == ProcessNameBox.Text)) return;
+            var routeDraftBefore = ProcessNameBox.Text;
+            var routeRevisionBefore = _routeProcessDraftRevision;
             NavigateTo("2");
+            if (!RouteProcessDraftLive || ProcessNameBox.Text != routeDraftBefore || _routeProcessDraftRevision != routeRevisionBefore ||
+                !lease.CanHandoff(_model.ActiveConnection, _model.NetworkRevision, _model.IsConnected)) return;
+            var afterNavigation = ObservedRouteDraft.Assess(appName, ProcessNameBox.Text, _model.AppRoutes);
+            if (afterNavigation != ObservedRouteDraftState.Ready &&
+                !(afterNavigation == ObservedRouteDraftState.ConfirmReplacement && replacedDraft == ProcessNameBox.Text)) return;
             ProcessNameBox.Text = appName;
-            // The closing dialog restores its own focus. Wait for the newly shown
-            // routing page's layout, without stealing focus after a later navigation.
-            DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
-            {
-                if (_closed || _page != "2" || !_dataLoaded || !_model.LibraryViewUsable || ProcessNameBox.Text != appName ||
-                    !ReferenceEquals(_model.ActiveConnection, session) || _model.NetworkRevision != revision || !_model.IsConnected) return;
-                RoutesPanel.UpdateLayout();
-                ProcessNameBox.Focus(FocusState.Keyboard);
-            });
+            var routeOwner = CaptureRouteDraftOwner();
+            if (lease.CanHandoff(_model.ActiveConnection, _model.NetworkRevision, _model.IsConnected))
+                QueueOwnedRouteDraftFocus(routeOwner, () => ReferenceEquals(_model.ActiveConnection, session) &&
+                    _model.NetworkRevision == revision && _model.IsConnected);
             MessageText.Text = L.T("已填入进程名。选择出口后保存规则；现在尚未更改分流。");
         }
         catch (Exception error) when (error is System.Runtime.InteropServices.COMException or InvalidOperationException)

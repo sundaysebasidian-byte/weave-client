@@ -90,7 +90,7 @@ public sealed partial class MainWindow
         UpdateNavigation();
         UpdateDashboard();
         if (!save) return;
-        try { Directory.CreateDirectory(Path.GetDirectoryName(_themePath)!); File.WriteAllText(_themePath, _appearance.Serialize()); }
+        try { AtomicFile.WriteAllBytes(_themePath, System.Text.Encoding.UTF8.GetBytes(_appearance.Serialize())); }
         catch (IOException) { MessageText.Text = L.T("外观已切换，但偏好未能保存。"); }
         catch (UnauthorizedAccessException) { MessageText.Text = L.T("外观已切换，但偏好未能保存。"); }
     }

@@ -153,7 +153,7 @@ internal sealed class TrayIcon : IDisposable
         }
         try
         {
-            File.WriteAllText(ShortcutChoice, next ? "1" : "0");
+            AtomicFile.WriteAllBytes(ShortcutChoice, next ? "1"u8 : "0"u8);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {

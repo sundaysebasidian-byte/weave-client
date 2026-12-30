@@ -75,11 +75,16 @@ public sealed partial class MainWindow : Window
         // TextChanging observes real draft edits synchronously, before a
         // delayed TextChanged notification can arrive after validation.
         CustomDnsBox.TextChanging += (_, _) => RetireDnsRevealIfInputChanged();
+        ProcessNameBox.TextChanging += (_, _) =>
+        {
+            _routeProcessDraftRevision = unchecked(_routeProcessDraftRevision + 1);
+            _routeDraftFocus = null;
+        };
         // A deliberate new user input supersedes deferred automatic focus,
         // even if the editor has not yet acquired it.
-        RootGrid.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, _) => { _dnsValidationReveal = null; _domainEditorReveal = null; }), true);
-        RootGrid.AddHandler(UIElement.PointerWheelChangedEvent, new PointerEventHandler((_, _) => _domainEditorReveal = null), true);
-        RootGrid.PreviewKeyDown += (_, _) => { _dnsValidationReveal = null; _domainEditorReveal = null; };
+        RootGrid.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, _) => { _dnsValidationReveal = null; _domainEditorReveal = null; _routeDraftFocus = null; }), true);
+        RootGrid.AddHandler(UIElement.PointerWheelChangedEvent, new PointerEventHandler((_, _) => { _domainEditorReveal = null; _routeDraftFocus = null; }), true);
+        RootGrid.PreviewKeyDown += (_, _) => { _dnsValidationReveal = null; _domainEditorReveal = null; _routeDraftFocus = null; };
         _routeLabels = new(_model.Subscriptions, _model.AppRoutes,
             () => _dataLoaded && _model.LibraryViewUsable,
             work => DispatcherQueue.TryEnqueue(() => { if (!_closed) work(); }),
@@ -341,12 +346,23 @@ public sealed partial class MainWindow : Window
 
     private async void DeleteRouteButton_Click(object sender, RoutedEventArgs e)
     {
-        if (_busy || sender is not Button { Tag: string processName }) return;
+        if (_busy || _closed || _shuttingDown || _hiddenToTray || _minimized || !_dataLoaded ||
+            _page != "2" || RejectUnavailableLibrary() || sender is not Button { Tag: WindowsAppRoute row }) return;
+        var visit = _pageVisits.Current;
+        bool OwnsRow() => !_closed && !_shuttingDown && !_hiddenToTray && !_minimized && _dataLoaded &&
+            _page == "2" && _pageVisits.IsCurrent(visit) && _model.LibraryViewUsable &&
+            _model.AppRoutes.Count(item => ReferenceEquals(item, row)) == 1;
+        if (!OwnsRow()) { Toast(L.T("当前规则已变化，未删除。请重新选择。"), MessageKind.Warning); return; }
         await RunActionAsync(async () =>
         {
-            await _model.RemoveRouteAsync(processName);
+            if (!OwnsRow()) return;
+            if (!await _model.RemoveExactRouteAsync(row))
+            {
+                Toast(L.T("当前规则已变化，未删除。请重新选择。"), MessageKind.Warning);
+                return;
+            }
             MarkSettingsDirty();
-            MessageText.Text = L.F($"已删除 {processName} 的分流规则；重新连接后生效");
+            MessageText.Text = L.F($"已删除 {row.ProcessName} 的分流规则；重新连接后生效");
         });
     }
 
@@ -472,9 +488,34 @@ public sealed partial class MainWindow : Window
     private Task RunCancellableAsync(Func<CancellationToken, Task> action) => RunActionAsync(async () =>
     {
         using var operation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        var ticket = new OperationCancellationTicket(operation);
         _operationCancellation = operation;
-        try { await action(operation.Token); }
-        finally { _operationCancellation = null; }
+        _operationCancelTicket = ticket;
+        try
+        {
+            // Optional affordance failure must not abort the requested action.
+            try { PresentOperationCancellation(ticket); }
+            catch(Exception) { /* Escape still owns the exact token. */ }
+            await action(operation.Token);
+        }
+        catch (OperationCanceledException) when (ticket.IsRequested)
+        {
+            // The actual action observed cancellation. Do not present any
+            // prior acknowledged save as undone; an unrelated timeout still
+            // follows the existing RunActionAsync warning path.
+            if (!_closed && !_shuttingDown)
+                Toast(L.T("操作已取消；先前已确认的更改保持不变。"), MessageKind.Info);
+        }
+        finally
+        {
+            _operationCancellation = null;
+            try { RetireOperationCancellation(ticket); }
+            catch(Exception) { /* A retired ticket cannot authorize a later token. */ }
+            // Never dispose a source while its asynchronous cancellation
+            // callbacks are running, even if the actual operation settled.
+            if(!await ticket.DrainAsync())
+                System.Diagnostics.Debug.WriteLine("Generic operation cancellation callback failed.");
+        }
     });
 
     private void UpdateStatus()
@@ -587,7 +628,7 @@ public sealed partial class MainWindow : Window
         _dnsValidationReveal = null;
         if (TryCancelReconnectStop()) { args.Handled = true; return; }
         if (_connectCancellation is { } connection) connection.Cancel();
-        else if (_operationCancellation is { } operation) operation.Cancel();
+        else if (_operationCancelTicket is { } ticket) RequestOperationCancellation(ticket);
         else if (_diagnosticsCancellation is not null || _nodeProbeCancellation is not null) CancelActiveProbe();
         else if (_page == "1" && _importOpen) SetImportOpen(false);
         else if (_page == "1" && SubscriptionSearchBox.FocusState != FocusState.Unfocused && SubscriptionSearchBox.Text.Length > 0)

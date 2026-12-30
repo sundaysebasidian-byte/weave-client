@@ -51,7 +51,7 @@ public sealed partial class MainWindow
             PrimaryButtonText = L.T("确认替换"), CloseButtonText = L.T("取消"), XamlRoot = RootGrid.XamlRoot, RequestedTheme = RootGrid.ActualTheme,
             DefaultButton = ContentDialogButton.Close,
         };
-        var approved = await dialog.ShowAsync() == ContentDialogResult.Primary;
+        var approved = await ConfirmCancellableOperationAsync(dialog, token);
         token.ThrowIfCancellationRequested();
         if (approved && (!StillReviewed() || ReadChoices() != choices ||
             !routes.SequenceEqual(_model.AppRoutes, ReferenceEqualityComparer.Instance)))
@@ -104,7 +104,7 @@ public sealed partial class MainWindow
                 PrimaryButtonText = L.T("恢复"), CloseButtonText = L.T("取消"), XamlRoot = RootGrid.XamlRoot,
                 RequestedTheme = RootGrid.ActualTheme, DefaultButton = ContentDialogButton.Close,
             };
-            if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+            if (!await ConfirmCancellableOperationAsync(dialog, token)) return;
             if (_closed || _shuttingDown) return;
             if (!StillCurrent()) { Toast(L.T("订阅在预览期间已变化，请重新读取"), MessageKind.Warning); return; }
 

@@ -10,7 +10,7 @@ public sealed partial class MainWindow
 {
     private async void EditSavedRoute_Click(object sender, RoutedEventArgs e)
     {
-        if (_busy || _closed || !_dataLoaded || _page != "2" || RejectUnavailableLibrary() ||
+        if (_busy || _closed || _shuttingDown || _hiddenToTray || _minimized || !_dataLoaded || _page != "2" || RejectUnavailableLibrary() ||
             sender is not Button { Tag: WindowsAppRoute original } source) return;
         if (!SavedRouteEditor.IsCurrent(original, _model.AppRoutes))
         {
@@ -23,9 +23,12 @@ public sealed partial class MainWindow
             return;
         }
 
+        var visit = _pageVisits.Current;
+        bool OwnsVisit() => !_closed && !_shuttingDown && !_hiddenToTray && !_minimized &&
+            _dataLoaded && _page == "2" && _pageVisits.IsCurrent(visit);
         await RunActionAsync(async () =>
         {
-            if (_closed || !_dataLoaded || _page != "2" || RejectUnavailableLibrary() ||
+            if (!OwnsVisit() || RejectUnavailableLibrary() ||
                 !SavedRouteEditor.IsCurrent(original, _model.AppRoutes)) return;
             var snapshot = _model.Subscriptions.ToArray();
             var initial = SavedRouteEditor.Initial(original, snapshot);
@@ -130,21 +133,24 @@ public sealed partial class MainWindow
             if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
             // A modal can outlive changes to the underlying row or subscription.
             // Apply consent only to the still-current row and exact selected objects.
-            if (_closed || !_dataLoaded || _page != "2" || RejectUnavailableLibrary()) return;
-            if (!SavedRouteEditor.TryReplacement(original, _model.AppRoutes, mode.SelectedIndex,
-                SelectedSubscription(), SelectedNode(), _model.Subscriptions, out var changed))
+            if (!OwnsVisit() || RejectUnavailableLibrary()) return;
+            var selectedMode = mode.SelectedIndex;
+            var selectedSubscription = SelectedSubscription();
+            var selectedNode = SelectedNode();
+            if (!SavedRouteEditor.TryReplacement(original, _model.AppRoutes, selectedMode,
+                selectedSubscription, selectedNode, _model.Subscriptions, out var changed) ||
+                !await _model.ReplaceExactSavedRouteAsync(original, selectedMode, selectedSubscription, selectedNode))
             {
                 Toast(L.T("当前规则已变化，未保存。请重新打开编辑。"), MessageKind.Warning);
                 return;
             }
-            await _model.AddOrReplaceRouteAsync(changed);
             MarkSettingsDirty();
             MessageText.Text = L.F($"已保存 {changed.ProcessName} 的分流规则；重新连接后生效");
         });
 
         // RunActionAsync has restored panel interaction. Never focus a recycled
         // container now representing another rule, or steal focus after navigation.
-        if (!_closed && _dataLoaded && _page == "2" && _model.LibraryViewUsable)
+        if (OwnsVisit() && _model.LibraryViewUsable)
         {
             if (source.IsLoaded && source.IsEnabled && source.Tag is WindowsAppRoute current &&
                 string.Equals(current.ProcessName, original.ProcessName, StringComparison.OrdinalIgnoreCase) &&

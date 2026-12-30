@@ -93,6 +93,8 @@
                 </StackPanel>
             </ScrollViewer>
             <StackPanel Grid.Row="1" Spacing="6" HorizontalAlignment="Center">
+                <!-- Exact current generic operation only; no idle layout change. -->
+                <ContentControl x:Name="OperationCancelSlot" Visibility="Collapsed" HorizontalContentAlignment="Center"/>
                 <Button x:Name="ThemeToggleButton" Style="{StaticResource IconButton}" Click="ThemeToggle_Click" ToolTipService.ToolTip="{Binding ToggleLightDark, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding ToggleLightDark, Source={StaticResource UiText}}">
                     <FontIcon x:Name="ThemeToggleGlyph" Glyph="&#xE708;" FontSize="15"/>
                 </Button>
@@ -493,7 +495,7 @@
                                             </StackPanel>
                                             <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
                                                 <Button Style="{StaticResource IconButton}" Tag="{x:Bind}" Click="EditSavedRoute_Click" ToolTipService.ToolTip="{x:Bind EditLabel, Mode=OneWay}" AutomationProperties.Name="{x:Bind EditLabel, Mode=OneWay}"><FontIcon Glyph="&#xE70F;" FontSize="14"/></Button>
-                                                <Button Style="{StaticResource IconButton}" Tag="{x:Bind ProcessName}" Click="DeleteRouteButton_Click" ToolTipService.ToolTip="{x:Bind DeleteLabel, Mode=OneWay}" AutomationProperties.Name="{x:Bind DeleteLabel, Mode=OneWay}"><FontIcon Glyph="&#xE74D;" FontSize="14"/></Button>
+                                                <Button Style="{StaticResource IconButton}" Tag="{x:Bind}" Click="DeleteRouteButton_Click" ToolTipService.ToolTip="{x:Bind DeleteLabel, Mode=OneWay}" AutomationProperties.Name="{x:Bind DeleteLabel, Mode=OneWay}"><FontIcon Glyph="&#xE74D;" FontSize="14"/></Button>
                                             </StackPanel>
                                         </Grid>
                                     </DataTemplate>

@@ -222,6 +222,18 @@ public sealed class SubscriptionImporter : IDisposable
         { throw new InvalidDataException(L.T("请导入 Clash/Mihomo YAML、JSON 或其 Base64 内容")); }
     }
 
+    // An unchanged non-remote source keeps the local provider body. Every
+    // other proposed source, including edits of existing remote profiles,
+    // must pass the same HTTPS policy as the actual downloader. Never silently
+    // reinterpret malformed remote input as a local edit.
+    internal static string? ResolveEditedRemoteSource(SubscriptionRecord existing, string? proposed)
+    {
+        if (!ProfileRefresh.CanRefresh(existing) &&
+            string.Equals(existing.Source, proposed, StringComparison.Ordinal))
+            return null;
+        return ValidateUri((proposed ?? "").Trim()).AbsoluteUri;
+    }
+
     private static Uri ValidateUri(string source)
     {
         if (source.Length > 8192 || !Uri.TryCreate(source, UriKind.Absolute, out var uri) || uri.Scheme != "https" ||

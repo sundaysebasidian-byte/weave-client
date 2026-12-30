@@ -43,9 +43,9 @@ public sealed partial class MainWindow
             RefreshChainPlaceholders();
             RefreshShareLanguage();
             if (_dataLoaded) UpdateSubscriptionSearchLabels();
+            RefreshOperationCancellationLanguage();
             ScheduleFailedRefreshSurface();
-            Directory.CreateDirectory(Path.GetDirectoryName(LanguagePath)!);
-            File.WriteAllText(LanguagePath, next);
+            AtomicFile.WriteAllBytes(LanguagePath, System.Text.Encoding.UTF8.GetBytes(next));
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         { MessageText.Text = L.T("语言偏好未能保存"); }

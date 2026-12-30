@@ -783,5 +783,11 @@
   "新订阅已保存。列表未完整刷新，请退出并重新打开 Weave，无需重复导入。": "The new profile was saved, but the list did not fully refresh. Exit and reopen Weave; do not import it again.",
   "已取消替换；原订阅及当前出口保持不变。": "Replacement canceled. The existing profile and current exit are unchanged.",
   "同源订阅内容无变化，保留原订阅和当前出口。": "The source is unchanged. The existing profile and current exit were preserved.",
-  "已确认并更新订阅；重新连接后生效，可撤销上次更新。": "Profile updated after review. Reconnect to apply it; the last update can be undone."
+  "已确认并更新订阅；重新连接后生效，可撤销上次更新。": "Profile updated after review. Reconnect to apply it; the last update can be undone.",
+  "无法打开导出确认，请先关闭当前面板。": "Could not open export confirmation. Close the current panel first.",
+  "当前规则已变化，未删除。请重新选择。": "The rule changed and was not deleted. Select it again.",
+  "取消中": "Canceling",
+  "正在请求取消当前操作": "Requesting cancellation of the current operation",
+  "取消当前操作 (Esc)": "Cancel current operation (Esc)",
+  "操作已取消；先前已确认的更改保持不变。": "Canceled. Any previously acknowledged changes remain in place."
 }

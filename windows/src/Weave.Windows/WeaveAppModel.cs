@@ -443,8 +443,10 @@ internal sealed class WeaveAppModel : IAsyncDisposable
     {
         RequireLibraryReady();
         if (requireCurrentReference) RequireCurrentProfileReference(existing);
-        var parsed = source.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
-            ? await _importer.ImportUrlAsync(name, source, token)
+        token.ThrowIfCancellationRequested();
+        var remote = SubscriptionImporter.ResolveEditedRemoteSource(existing, source);
+        var parsed = remote is not null
+            ? await _importer.ImportUrlAsync(name, remote, token)
             : await _importer.ImportTextAsync(name, existing.Source, existing.ProviderYaml, token);
         return await ReviewAndReplaceAsync(existing, parsed, token, confirm, requireCurrentReference);
     }
@@ -545,7 +547,14 @@ internal sealed class WeaveAppModel : IAsyncDisposable
         await _routeEdits.SetAsync(normalized);
     }
 
+    internal Task<bool> ReplaceExactSavedRouteAsync(WindowsAppRoute expected, int mode,
+        SubscriptionRecord? subscription, ProxyNode? node) =>
+        _routeEdits.ReplaceExactAsync(expected, rules =>
+            SavedRouteEditor.TryReplacement(expected, rules, mode, subscription, node, Subscriptions, out var replacement)
+                ? ProcessRuleCompiler.NormalizeForSave(replacement, Subscriptions) : null);
+
     public Task<bool> RemoveRouteAsync(string processName) => _routeEdits.RemoveAsync(processName);
+    internal Task<bool> RemoveExactRouteAsync(WindowsAppRoute expected) => _routeEdits.RemoveExactAsync(expected);
 
     public async Task ConnectAsync(string subscriptionId, string? nodeId, CancellationToken cancellationToken)
     {
@@ -876,18 +885,17 @@ internal sealed class WeaveAppModel : IAsyncDisposable
         return snapshot;
     }
 
-    public async Task CloseConnectionAsync(ConnectionEndpoint expected, Guid id, CancellationToken token)
+    public async Task CloseConnectionAsync(ConnectionEndpoint expected, long revision, Guid id, CancellationToken token)
     {
-        await _connectionGate.WaitAsync(token).ConfigureAwait(false);
-        try
+        var owner = new DiagnosticEvidenceIdentity(expected, revision);
+        var admitted = await ConnectionCloseDispatch.TryDispatchAsync(_connectionGate, owner,
+            () => NetworkRevision, () => ActiveConnection, () => IsConnected && !IsPreviewSession, async ct =>
         {
-            if (!ReferenceEquals(expected, ActiveConnection) || !IsConnected)
-                throw new IOException(L.T("当前连接已失效，请重新连接"));
-            if (_broker is { } broker) await broker.CloseConnectionAsync(id, token).ConfigureAwait(false);
-            else if (_process is { } process) await process.CloseConnectionAsync(id, token).ConfigureAwait(false);
+            if (_broker is { } broker) await broker.CloseConnectionAsync(id, ct).ConfigureAwait(false);
+            else if (_process is { } process) await process.CloseConnectionAsync(id, ct).ConfigureAwait(false);
             else throw new IOException(L.T("当前连接已失效，请重新连接"));
-        }
-        finally { _connectionGate.Release(); }
+        }, token).ConfigureAwait(false);
+        if (!admitted) throw new IOException(L.T("当前连接已失效，请重新连接"));
     }
 
     public void InvalidateNetworkEvidence() => InvalidateNetworkEvidence(null);
