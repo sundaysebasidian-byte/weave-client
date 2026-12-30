@@ -827,7 +827,7 @@ jobs:
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          python3 -I -B tools/verify-managed-pr-gate.py --head "$PR_HEAD" --tree "$(git rev-parse 'HEAD^{tree}')" --checkout "$(git rev-parse HEAD)" --worker-sha '3a7c1dc2a3a03d5360626dcc5cf884491993e32c' --roster tools/android-arm-full-phase-roster.txt --out "$RUNNER_TEMP/actual-arm-storage-gate.json"
+          python3 -I -B tools/verify-managed-pr-gate.py --head "$PR_HEAD" --tree "$(git rev-parse 'HEAD^{tree}')" --checkout "$(git rev-parse HEAD)" --worker-sha '6fb147f6e7c9e037105afbd2c4a68f5f9914cdbd' --roster tools/android-arm-full-phase-roster.txt --out "$RUNNER_TEMP/actual-arm-storage-gate.json"
       - name: Preserve exact ARM managed gate result
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
