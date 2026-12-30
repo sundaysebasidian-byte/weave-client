@@ -1,28 +1,28 @@
-name: Weave reusable ARM64 OIDC claim-only qualification
+name: Weave exact cloud publication claim only
 on:
   push:
     branches: [weave-ftl-cloud-qa]
 permissions: {}
 jobs:
-  probe:
+  release:
     if: >-
       github.repository == 'sundaysebasidian-byte/weave-client' &&
       github.repository_id == '1335945585' &&
       github.repository_owner_id == '292981763' &&
+      github.actor_id == '292981763' &&
       github.ref == 'refs/heads/weave-ftl-cloud-qa' &&
       github.workflow_ref == 'sundaysebasidian-byte/weave-client/.github/workflows/ftl-spark-dispatch.yml@refs/heads/weave-ftl-cloud-qa' &&
       github.event_name == 'push' &&
-      github.event.before == '97e604df589192ae3b8e0a11fb5519b0c46557fa' &&
-      github.event.created == false &&
-      github.event.deleted == false &&
-      github.event.forced == false &&
+      github.event.before == '65fbb4990eb051e394fa9f78ebe67f4292b11e28' &&
+      github.event.created == false && github.event.deleted == false && github.event.forced == false &&
       github.run_attempt == '1'
     permissions:
+      contents: write
       actions: read
       id-token: write
-    uses: sundaysebasidian-byte/weave-client/.github/workflows/ftl-arm64-worker.yml@6fb147f6e7c9e037105afbd2c4a68f5f9914cdbd
+    uses: sundaysebasidian-byte/weave-client/.github/workflows/ftl-arm64-release-worker.yml@4c67db21a46aa9406cba5b9bea19c8ca87f9861b
     with:
-      mode: 'full'
-      manifest: '{"device_form":"VIRTUAL","device_model":"MediumPhone.arm","direct_source":{"bytes":396882,"id":18255416676,"members":{"direct-source.json":{"bytes":5373,"sha256":"db04d195f44b061f2f7624b35879b35865a60ca126e9e2b66fc6c6515c47b7ec"},"roster.json":{"bytes":171605,"sha256":"a7153ed3b3f6b03869216fdd170b06d39e4ca5382747136e7d8a210d8938c360"},"source-pins.zip":{"bytes":376674,"sha256":"6792e7bc3137abde71489a0f54161fc9b19701f087dabc746b320aa3e010c4b0"}},"sha256":"339118bda4193314156eadba2f08eb170b1506fb117075f3eba3dfb81de95cc8"},"linux_build_job":163378461766,"mode":"full","ordinary":{"app_bytes":114580716,"app_sha":"04f710394d504282c71b4aafa8e44d82df73d7ac9a907ca42d1558ea4688ad81","archive_bytes":53131027,"archive_sha":"50b0c2e6ed1b3698b137a9449497cfda699c9be860efc91e1469e8a5cae9bba3","artifact":18254393041,"base":"9b66ede1c46d0b930e3bd84b36b7a2411188fbb1","branch":"ux/android-daily-0.8.40-b208-1230","checkout":"0134e23f1939d9a6fb1c895506782efa6c413b87","core_sha":"65a02aab445b9356ba59d5d9e7526dc283744c25e28e00659629d822444842aa","head":"021ae93b9330bfd2b9212b6b41ad16488a47006a","job":163378462308,"pr":299,"receipt_bytes":383,"receipt_sha":"72be90e839bc43b5fceda79c99282cbc908d0349598b9e0196b671d46a280489","run":52783584686,"test_bytes":3477395,"test_sha":"52b56e758828775b9624a04455846e21349fed55a2f563369639c428e6904063","tree":"6ab57501ffe84c08b99362717bb1216bb452a000"},"phase_counts":{"h1":1,"h4":1,"import":3,"picker":2,"quality":290,"routing":67,"storage":182,"vpn":4},"picker":{"bytes":53132295,"id":18256030074,"members":{"androidTest/debug/app-debug-androidTest.apk":{"bytes":3477471,"sha256":"b055d80eae596d36cec40dcad6491d1def13778ff37c7225b6d5d889b5760e1b"},"debug/app-arm64-v8a-debug.apk":{"bytes":114580924,"sha256":"39b5008b0d0a6c1cb71d1fb2cf2dc448221f6429dbee8b170b5991885cbe21da"}},"sha256":"d7567ccfc5f970a402ca0a5e1c522a614600f1d8c4c969bfe987c3b00d22f62c"},"roster_sha256":"3b7a311a59157a396108fa10a3cb20068e2d315fdeaee4e5cb7206f5b3d2bddc","signing":{"bytes":23859533,"id":18256176134,"members":{"signing-manifest.json":{"bytes":495,"sha256":"01408054bb9de44f47c00ca3475d662f434cd7fa1f407d26eded88363f99bcef"},"unsigned.apk":{"bytes":24678536,"sha256":"6e4f8d7967b1bc7b3590064965dd7eb813944e56b2a8aef8ceaad40e3d42b2b3"}},"sha256":"ea5f39d9b0dd8275921bf7fe3ab3c755f4e52dbc73214f505c64fd9b1dedf75c"},"version":{"code":208,"name":"0.8.40"}}'
-      expected_worker_sha: '6fb147f6e7c9e037105afbd2c4a68f5f9914cdbd'
-      claim_only: false
+      mode: 'publish'
+      manifest: "{}"
+      expected_worker_sha: '4c67db21a46aa9406cba5b9bea19c8ca87f9861b'
+      claim_only: true
