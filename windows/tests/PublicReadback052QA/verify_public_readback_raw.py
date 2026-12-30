@@ -1,0 +1,87 @@
+"""Strict raw post-publication old GUI notification + real old-parser exact bytes.
+No UAC/install via GUI claim, and no public mutation."""
+from pathlib import Path
+import argparse,hashlib,json,re,struct,sys
+OLD='50cf8a603abd775dbe22ce85639dab98ba34fd919c06f9332d3e8db1e00199d6'
+NEW='1fa9e0e3c15e252edfa74989dde24c071519fe0a93496c31f562a3d7138533c7'
+FEED='fac3ffdb12b2f89ea250e8781cb7d9180a01714f5d804240edf978c0d7e1f638'
+PARENT='206ed13449225f62d30d1e4e4dfaa62cd0017746';CERT='77e13c17a419f0172d6799e805dbe46b07a068514c13ae296b8b57345a8c790e';K0='2514ea32cb049f99cfa86c2b2c00e94d36121161f87cd831a517758ab2fa5873'
+def must(v,m):
+ if not v:raise ValueError(m)
+def keys(v,n,m):must(type(v)is dict and set(v)==set(n.split()),m)
+def yes(x,*ks):must(all(x[k]is True for k in ks),'actual true '+str(ks))
+def no(x,*ks):must(all(x[k]is False for k in ks),'actual false '+str(ks))
+def integer(x):return type(x)is int
+def hexn(x,n):return type(x)is str and re.fullmatch('[0-9a-f]{'+str(n)+'}',x)is not None
+def h(b):return hashlib.sha256(b).hexdigest()
+def pairs(rows):
+ d={}
+ for k,v in rows:must(k not in d,'duplicate JSON');d[k]=v
+ return d
+def raw(root,n,limit=8*1024*1024):
+ p=root/n;must(root.is_dir() and not root.is_symlink() and p.is_file() and not p.is_symlink() and p.resolve().parent==root.resolve() and 0<p.stat().st_size<=limit,'bounded exact raw '+n)
+ b=p.read_bytes();must(len(b)==p.stat().st_size,'stable bytes');return b
+def j(root,n):return json.loads(raw(root,n).decode('utf-8-sig'),object_pairs_hook=pairs,parse_constant=lambda _:(_ for _ in ()).throw(ValueError('nonfinite')))
+def offer_ownership(x,title):
+ keys(x,'scope before after lastCensus actualLaterDismissed','actual owned modal receipt schema');yes(x,'actualLaterDismissed')
+ a=x['before'];must(a==x['after'],'actual pre/post modal unchanged');keys(a,'pid root titleText primary later','exact selected owned roles')
+ pid=a['pid'];must(integer(pid) and pid>0,'exact owned PID');root=a['root'];pr=a['primary'];la=a['later'];tt=a['titleText']
+ rows=[root,pr,la]+([] if tt is None else [tt]);ids=set()
+ for q in rows:
+  keys(q,'id pid role name enabled visible bounds ancestors','actual selected peer raw fields');must(integer(q['pid']) and q['pid']==pid and type(q['id'])is str and re.fullmatch(r'-?[0-9]+(?::-?[0-9]+)+',q['id']) and q['id']not in ids and q['visible']is True and type(q['enabled'])is bool,'exact distinct same PID visible peer');ids.add(q['id'])
+  anc=q['ancestors'];must(type(anc)is list and 0<len(anc)<=48 and len(set(anc))==len(anc) and q['id']not in anc and all(type(y)is str and re.fullmatch(r'-?[0-9]+(?::-?[0-9]+)+',y) for y in anc),'actual bounded raw ancestors')
+  b=q['bounds'];must(type(b)is list and len(b)==4 and all(type(n)in(int,float) and __import__('math').isfinite(n)for n in b)and b[2]>0 and b[3]>0,'actual finite visible geometry')
+ must(root['role']=='ControlType.Window' and root['name']==title and pr['role']==la['role']=='ControlType.Button' and pr['enabled']is True and la['enabled']is True,'one actual Window and enabled buttons')
+ loc=0 if title=='Update available: 0.5.4' else 1
+ must(pr['name']==('Download and install','下载并安装')[loc]and la['name']==('Later','稍后')[loc],'exact same locale actions')
+ if tt is not None:must(tt['role']=='ControlType.Text' and tt['name']==title,'same exact title text inside dialog')
+ rb=root['bounds']
+ for q in rows[1:]:
+  b=q['bounds'];must(root['id']in q['ancestors'] and q['ancestors'][q['ancestors'].index(root['id'])+1:]==root['ancestors'] and b[0]>=rb[0]-1 and b[1]>=rb[1]-1 and b[0]+b[2]<=rb[0]+rb[2]+1 and b[1]+b[3]<=rb[1]+rb[3]+1,'actual descendant within same modal')
+ c=x['lastCensus'];keys(c,'titles primary later','actual exact raw final census');must(c['primary']==[pr]and c['later']==[la]and sorted(c['titles'],key=lambda q:q['id'])==sorted([root]+([]if tt is None else [tt]),key=lambda q:q['id']),'actual exact final selected role census')
+
+def uninstall_drain(root,step):
+ d=j(root,'uninstall-log-drain.json')
+ keys(d,'parentPid childPid childParentPid childKey childPath tempRoots originalPath logPath initialChildren finalChildren observedChild childRetired parentRetired firstSeenMs lastSeenMs firstAbsentMs parentExitedMs elapsedMs zeroSamples censusSamples sharingRetries logBytes logSHA256 readLease completeLog nativeImageSource nativeSameRunnerSid nativeCreationMatched nativeRetainedHandleRetired','exact actual second-phase drain schema')
+ yes(d,'observedChild','childRetired','parentRetired','readLease','completeLog','nativeSameRunnerSid','nativeCreationMatched','nativeRetainedHandleRetired');must(d['nativeImageSource']=='QueryFullProcessImageNameW','exact query-limited native process path source')
+ must(all(integer(d[k]) for k in ('parentPid','childPid','childParentPid','initialChildren','finalChildren','firstSeenMs','lastSeenMs','firstAbsentMs','parentExitedMs','elapsedMs','zeroSamples','censusSamples','sharingRetries','logBytes')),'typed observed drain counts and clocks')
+ must(0<d['parentPid']<2**32 and 0<d['childPid']<2**32 and d['parentPid']!=d['childPid'] and d['childParentPid']==d['parentPid'] and d['initialChildren']==d['finalChildren']==0,'exact owned child and retired process counts')
+ must(0<=d['firstSeenMs']<=d['lastSeenMs']<=d['firstAbsentMs']<=d['elapsedMs']<=step['elapsedMs']<240000 and 0<=d['parentExitedMs']<=d['elapsedMs'] and 3<=d['zeroSamples']<=d['censusSamples']-1 and 0<=d['sharingRetries']<=d['zeroSamples']-3,'actual original deadline, child census and lease chronology')
+ key=d['childKey'];roots=d['tempRoots'];must(type(key)is str and re.fullmatch(r'is-[0-9A-Z]{10}-uninstall\.tmp\\_unins\.tmp',key) and type(roots)is list and 1<=len(roots)<=4 and len({x.casefold() for x in roots})==len(roots) and all(re.fullmatch(r'[A-Za-z]:\\(?:[A-Za-z0-9_.~ -]+\\)*[A-Za-z0-9_.~ -]+',p,re.I) and not any(c in ('.','..') for c in p.split('\\')) for p in roots) and any(re.fullmatch(r'[A-Za-z]:\\Users\\[A-Za-z0-9_.~ -]+\\AppData\\Local\\Temp',p,re.I) for p in roots),'exact bounded native runner and profile TEMP aliases')
+ pre=j(root,'uninstall-alias-preflight.json');keys(pre,'actualResolvedAliases aliasCount verifiedCanonicalIdentity','actual pre-mutation native aliases')
+ yes(pre,'verifiedCanonicalIdentity');must(integer(pre['aliasCount']) and pre['aliasCount']==len(roots) and pre['actualResolvedAliases']==roots,'exact same verified native aliases before mutation and during uninstall') 
+ def sameclone(p):
+  if type(p)is not str:return False
+  if re.match(r'^\\\\\?\\[A-Za-z]:\\',p):p=p[4:]
+  return any(p.casefold()==(r+'\\'+key).casefold() for r in roots)
+ must(sameclone(d['childPath']) and re.fullmatch(r'[A-Za-z]:\\Program Files\\Weave\\unins000\.exe',d['originalPath'],re.I) and re.fullmatch(r'[A-Za-z]:\\(?:[^\\:"<>|?*]+\\)*windows\\artifacts\\public-readback\\uninstall\.log',d['logPath'],re.I) and not any(x in ('.','..') for x in d['logPath'].split('\\')),'actual recorded exact original, second-phase and output paths')
+ b=raw(root,'uninstall.log',16*1024*1024);must(len(b)==d['logBytes'] and h(b)==d['logSHA256']==step['logSHA256'],'same actual writer-excluding leased raw log')
+ lines=[l for l in b.decode('utf-8-sig').splitlines() if l];prefix=r'^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3}   '
+ def field(k):
+  vals=[m.group(1) for l in lines if (m:=re.fullmatch(prefix+re.escape(k)+r'(.*)',l))];must(len(vals)==1,'exact single actual log origin '+k);return vals[0]
+ must(field('Original Uninstall EXE: ').casefold()==d['originalPath'].casefold() and sameclone(field('Current Uninstall EXE: ')),'raw log same observed actual child and original')
+ must(re.fullmatch(r'/SECONDPHASE="'+re.escape(d['originalPath'])+r'" /FIRSTPHASEWND=\$[0-9A-F]+ /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /LOG="'+re.escape(d['logPath'])+'"',field('Uninstall command line: '),re.I),'raw actual exact two-phase command binding')
+ last=-1
+ for marker in ('Weave setup uninstall completed.','Uninstallation process succeeded.','Removed all? Yes','Need to restart Windows? No','Log closed.'):
+  ix=[i for i,l in enumerate(lines) if re.fullmatch(prefix+re.escape(marker),l)];must(len(ix)==1 and ix[0]>last,'actual unique ordered log closure');last=ix[0]
+ must(last==len(lines)-1,'actual complete final log closure')
+ return d
+
+def verify(root,head,run,manifest_sha):
+ must(hexn(head,40) and re.fullmatch(r'[0-9]+',run) and hexn(manifest_sha,64),'exact official head/run/manifest')
+ m=j(root,'public-release-metadata.json');keys(m,'head run releaseId tag tagCommit publishedAt draft installerId installerSHA256 installerBytes feedId feedSHA256 feedBytes','actual public metadata')
+ must(m['head']==head and m['run']==run and m['releaseId']==504191597 and m['tag']=='refs/tags/windows-v0.5.4' and m['tagCommit']==PARENT and type(m['publishedAt'])is str and re.fullmatch(r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z',m['publishedAt']) and m['draft']is False and m['installerId']==972708601 and m['installerSHA256']=='sha256:'+NEW and m['installerBytes']==105896992 and m['feedId']==972708600 and m['feedSHA256']=='sha256:'+FEED and m['feedBytes']==632,'exact actually public metadata')
+ p=j(root,'public-old-parser-readback.json');keys(p,'scope version feedSHA256 installerSHA256 bytes actualOldParser actualPublicTransport actualGuiOffer actualInstallation','real deployed-source parser')
+ must(p['version']=='0.5.4' and p['feedSHA256']==FEED and p['installerSHA256']==NEW and p['bytes']==105896992,'actual staged exact signed candidate');yes(p,'actualOldParser','actualPublicTransport');no(p,'actualGuiOffer','actualInstallation')
+ s=j(root,'public-old-signature.json');keys(s,'signatureType status keySha256 certSha256 version selfIssued','actual old native signature');must(s['signatureType']=='Authenticode' and integer(s['status']) and (s['status']==0 or s['status']==2148204809 and s['selfIssued']is True) and s['keySha256']==K0 and s['certSha256']==CERT and s['version']=='0.5.1' and type(s['selfIssued'])is bool,'exact old signed binary trust')
+ o=j(root,'old-live-offer.json');keys(o,'scope actualOldVersion releasedVersion actualOfferedTitle actualOffer actualNormalExit ordinaryNonAdmin ownerMatched actualCapture installerInvoked errorHResult','actual installed old GUI receipt')
+ must(o['actualOldVersion']=='0.5.1' and o['releasedVersion']=='0.5.4' and o['actualOfferedTitle']in('Update available: 0.5.4','发现新版本 0.5.4') and integer(o['errorHResult']) and o['errorHResult']==0,'actual old exact public version dialog');yes(o,'actualOffer','actualNormalExit','ordinaryNonAdmin','ownerMatched');no(o,'installerInvoked');offer_ownership(j(root,'old-live-ownership.json'),o['actualOfferedTitle'])
+ x=o['actualCapture'];keys(x,'sha256 width height physicalOwnedForeground','actual physical capture');yes(x,'physicalOwnedForeground');b=raw(root,'actual-old-live-offer.png',16*1024*1024);must(hexn(x['sha256'],64) and h(b)==x['sha256'] and b[:8]==b'\x89PNG\r\n\x1a\n' and b[12:16]==b'IHDR' and integer(x['width']) and integer(x['height']) and 300<=x['width']<=8192 and 200<=x['height']<=8192 and struct.unpack('>II',b[16:24])==(x['width'],x['height']),'actual owned modal PNG hash/geometry')
+ t=j(root,'terminal.json');keys(t,'scope head run manifestSHA256 stage allPassed ownedOrdinaryAccountRetired ownedOrdinaryProfileRetired oldInstallRetired interactiveUpgradeInvoked errorHResult steps','actual terminal exact');must(t['head']==head and t['run']==run and t['manifestSHA256']==manifest_sha and t['stage']=='complete' and t['errorHResult']==0 and integer(t['errorHResult']) and type(t['steps'])is list and len(t['steps'])==2,'actual complete same-run old install/uninstall');yes(t,'allPassed','ownedOrdinaryAccountRetired','ownedOrdinaryProfileRetired','oldInstallRetired');no(t,'interactiveUpgradeInvoked')
+ for step,name,digest in zip(t['steps'],('signed-old-install','uninstall'),(OLD,None)):
+  keys(step,'name exitCode expectedSuccess updateMode installerSHA256 postInstallerFile elapsedMs logSHA256','actual exact individual setup')
+  must(step['name']==name and integer(step['exitCode']) and step['exitCode']==0 and step['expectedSuccess']is True and step['updateMode']is False and hexn(step['installerSHA256'],64) and (digest is None or step['installerSHA256']==digest) and step['postInstallerFile']in(('same','retired') if digest is None else ('same',)) and integer(step['elapsedMs']) and 0<=step['elapsedMs']<=250000 and h(raw(root,name+'.log',16*1024*1024))==step['logSHA256'],'actual same exact old install or uninstall')
+ uninstall_drain(root,t['steps'][-1])
+ return dict(scope='Actual public release, signed bytes through deployed 0.5.1 source parser, actual installed 0.5.1 GUI offer & Later, ordinary account/install retired; no interactive upgrade execution',head=head,run=run,manifestSHA256=manifest_sha,publicReleaseId=504191597,exactInstallerSHA256=NEW,exactFeedSHA256=FEED,actualPublicReadback=True,actualOldGuiOffered=True,actualNormalClose=True,oldInstallRetired=True,actualUninstallSecondPhaseRetired=True,interactiveUpgradeInvoked=False,opticalIndependentReviewRequired=True)
+if __name__=='__main__':
+ p=argparse.ArgumentParser();p.add_argument('--raw',type=Path,required=True);p.add_argument('--head',required=True);p.add_argument('--run',required=True);p.add_argument('--manifest-sha',required=True);a=p.parse_args();print(json.dumps(verify(a.raw,a.head,a.run,a.manifest_sha),indent=2))

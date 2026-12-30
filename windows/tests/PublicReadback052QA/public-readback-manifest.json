@@ -1,0 +1,41 @@
+{
+  "scope": "actual live .54 legacy GUI exact same owned Window with optional one descendant title Text, original old parser, one Later action, actual uninstall",
+  "productCommit": "206ed13449225f62d30d1e4e4dfaa62cd0017746",
+  "productTree": "8a7b62cd45582a6452c15b612391cc33f4715736",
+  "ref": "refs/heads/windows/qa-public-readback-1230-206ed13-054-dialog-owner",
+  "releaseId": 504191597,
+  "installerId": 972708601,
+  "feedId": 972708600,
+  "sources": {
+    "windows/tests/PublicReadback052QA/Probe-LivePublishedOffer.ps1": {
+      "bytes": 15481,
+      "sha256": "aa8f9b68612265120d8ebddaddfdde398be405e404420a68aee6872fb9e7a525"
+    },
+    "windows/tests/PublicReadback052QA/Test-PublicReadback.ps1": {
+      "bytes": 15320,
+      "sha256": "d9ae182724c875d43b79e6af5a3a9e6b71ca937a3e3a77c97681ca0d9603475d"
+    },
+    "windows/tests/PublicReadback052QA/verify_public_readback_raw.py": {
+      "bytes": 13347,
+      "sha256": "5ba99707ac29c7a67078e7b1c24b312b964d728038f9c369ccc3fb897297e4d6"
+    },
+    "windows/tests/PublicReadback052QA/ExactPublicInstallFunctions.ps1": {
+      "bytes": 22395,
+      "sha256": "59096eb25d011b6b9e8737ae92484a22559ebafd51d899a59c23c09243246bb4"
+    },
+    "windows/tests/Weave.PublicReleaseReadback/Weave.PublicReleaseReadback.csproj": {
+      "bytes": 555,
+      "sha256": "ccd9a2114dd27dc21077b786ac067cfa58aefbf20e2367b6b8f11b6db0d0b0b8"
+    },
+    "windows/tests/Weave.PublicReleaseReadback/Program.cs": {
+      "bytes": 4218,
+      "sha256": "661fc3583b1bd0407edabae1d316b1ad6fcf8f36cf390f1aa6ac754916be6e06"
+    }
+  },
+  "productFiles": {
+    "windows/src/Weave.Windows.Core/WindowsUpdate.cs": "fd09bf1602784ed0b90aeb7b842cbc8100cf9c23",
+    "windows/src/Weave.Windows.Core/UpdateFiles.cs": "aa8a3081bf3720848535261151cb803a3bdec181",
+    "windows/src/Weave.Windows.Core/AtomicFile.cs": "9061a52e65e8158231c3c3315e853cb192ac856e",
+    "windows/src/Weave.Windows/Assets/windows-update-key.der": "66882d48a11e740e1bba754b76ad4c70789bf85d"
+  }
+}
