@@ -123,6 +123,10 @@ x64，Windows 10 22H2 / 11。v0.5.0 系列的候选版为未签名预览版，v0
 
 | 版本 | 日期 | 主要变化 |
 |---|---|---|
+| [v0.5.5](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/windows-v0.5.5) | 2026-12-31 | 10 项功能完善：手动添加节点、离线规则预览、订阅与连接管理 |
+| [v0.5.4](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/windows-v0.5.4) | 2026-12-31 | 10 项性能优化：减少流量图、节点列表与界面更新开销 |
+| [v0.5.3](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/windows-v0.5.3) | 2026-12-30 | 10 轮修复：路由、连接状态、窗口生命周期与交互一致性 |
+| [v0.5.2](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/windows-v0.5.2) | 2026-12-30 | 汇总近期主要 Windows 改进和真实网络、安装、升级验收 |
 | [v0.5.1](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/windows-v0.5.1) | 2026-12-06 | Windows 首个稳定版 |
 | [v0.5.0-rc2.1](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/windows-v0.5.0-rc2.1) | 2026-11-06 | 连接兼容与窗口响应 |
 | [v0.5.0-rc2](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/windows-v0.5.0-rc2) | 2026-11-05 | 安装位置与连接反馈 |

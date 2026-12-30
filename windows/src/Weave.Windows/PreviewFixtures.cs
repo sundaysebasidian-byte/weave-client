@@ -34,17 +34,18 @@ internal static class PreviewFixtures
     };
 
     /// <summary>Two earlier measurements per node so rows show a trend and subscriptions show their health ring.</summary>
-    public static void SeedHistory(NodeHistory history, IEnumerable<SubscriptionRecord> records)
+    public static void SeedHistory(SubscriptionNodeHistory history, IEnumerable<SubscriptionRecord> records)
     {
         foreach (var record in records)
         {
             var source = record.Id == "demo-main" ? Main : Backup;
+            var profileHistory = history.For(record);
             for (var i = 0; i < record.Nodes.Count; i++)
             {
                 var delay = source[i].Delay;
-                history.Record(record.Nodes[i].Id, delay is null ? null : delay + 9);
-                history.Record(record.Nodes[i].Id, delay is null ? null : Math.Max(8, delay.Value - 4 + i % 3 * 3));
-                history.Record(record.Nodes[i].Id, delay);
+                profileHistory.Record(record.Nodes[i].Id, delay is null ? null : delay + 9);
+                profileHistory.Record(record.Nodes[i].Id, delay is null ? null : Math.Max(8, delay.Value - 4 + i % 3 * 3));
+                profileHistory.Record(record.Nodes[i].Id, delay);
             }
         }
     }

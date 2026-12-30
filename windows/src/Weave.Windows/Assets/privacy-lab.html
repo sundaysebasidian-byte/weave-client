@@ -15,11 +15,41 @@ pre{white-space:pre-wrap;word-break:break-word;font:13px/1.7 ui-monospace,monosp
 <section><h2>浏览器标识特征 · 只在本机</h2><pre id="fingerprint"></pre><p class="note">这是特征展示，不计算虚假的隐私分数，也不判断你在全网是否唯一。</p></section>
 <script>
 const write=(id,text)=>document.getElementById(id).textContent=text;
-const query=async url=>{const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),7000);try{const response=await fetch(url,{signal:controller.signal,cache:'no-store',credentials:'omit'});if(!response.ok)throw 0;const data=await response.json();return typeof data.ip==='string'?data.ip:null;}catch{return null}finally{clearTimeout(timer)}};
-const exitPromise=Promise.all([query('https://api.ipify.org?format=json'),query('https://api6.ipify.org?format=json')]).then(ips=>{write('ip','IPv4: '+(ips[0]||'无法确认')+'\nIPv6: '+(ips[1]||'无法确认（不可据此判断已阻断）'));return ips.filter(Boolean)});
+// Honor the same public-literal eligibility as Windows network diagnostics.
+// A literal is not evidence of actual system-wide routing or leak prevention.
+const publicLiteral=(value,family)=>{
+  if(typeof value!=='string'||value.length===0||value.length>64||value.trim()!==value)return null;
+  if(value.includes(':')){
+    if(family===4||!/^[0-9a-f:.]+$/i.test(value))return null;
+    // WHATWG URL parsing canonicalizes the IPv6 literal without any request.
+    let host;try{host=new URL('https://['+value+']/').hostname}catch{return null}
+    if(!host.startsWith('[')||!host.endsWith(']'))return null;
+    const address=host.slice(1,-1),words=address.split(':'),first=parseInt(words[0]||'0',16),second=parseInt(words[1]||'0',16);
+    // Same exclusions as PublicSubscriptionAddress / IsExpectedExitAddress:
+    // no mapped/NAT64/local/multicast, 6to4, special 2001::/23 or documentation.
+    if((first&0xe000)!==0x2000||first===0x2002||(first===0x2001&&(second<0x0200||second===0x0db8))||(first===0x3fff&&(second&0xf000)===0))return null;
+    return {family:6,address};
+  }
+  if(family===6||!/^(?:0|[1-9][0-9]{0,2})(?:\.(?:0|[1-9][0-9]{0,2})){3}$/.test(value))return null;
+  const [a,b,c,d]=value.split('.').map(Number);
+  if(a>255||b>255||c>255||d>255||a===0||a===10||a===127||a>=224||
+     (a===100&&b>=64&&b<=127)||(a===169&&b===254)||(a===172&&b>=16&&b<=31)||
+     (a===192&&(b===168||(b===0&&(c===0||c===2))||(b===88&&c===99)))||
+     (a===198&&(b===18||b===19||(b===51&&c===100)))||(a===203&&b===0&&c===113))return null;
+  return {family:4,address:value};
+};
+const query=async (url,family)=>{const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),7000);try{const response=await fetch(url,{signal:controller.signal,cache:'no-store',credentials:'omit'});if(!response.ok)throw 0;const data=await response.json();return publicLiteral(data?.ip,family);}catch{return null}finally{clearTimeout(timer)}};
+const exitPromise=Promise.all([query('https://api.ipify.org?format=json',4),query('https://api6.ipify.org?format=json',6)]).then(ips=>{write('ip','IPv4: '+(ips[0]?.address||'无法确认')+'\nIPv6: '+(ips[1]?.address||'无法确认（不可据此判断已阻断）'));return ips});
 (async()=>{const results=[];let pc;try{pc=new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun.cloudflare.com:3478'}]});pc.createDataChannel('weave-probe');
 await new Promise(async resolve=>{const timer=setTimeout(resolve,6000);pc.onicecandidate=event=>{if(!event.candidate){clearTimeout(timer);resolve();return}const fields=event.candidate.candidate.split(' ');const value={type:event.candidate.type||fields[7],address:event.candidate.address||fields[4]};if(value.address&&!results.some(item=>item.type===value.type&&item.address===value.address))results.push(value);};try{await pc.setLocalDescription(await pc.createOffer())}catch{clearTimeout(timer);resolve();}});
-const ips=await exitPromise;const publicCandidates=results.filter(item=>item.type==='srflx');let summary=publicCandidates.length===0?'未得到可判定的公网候选，不能证明无泄漏。':ips.length===0?'HTTPS 出口未知，无法进行一致性判断。':publicCandidates.every(item=>ips.includes(item.address))?'公网候选与本次 HTTPS 出口一致（仅当前浏览器）。':'发现不一致的公网候选，请检查 WebRTC、IPv6 路由或多出口配置。';write('rtc',summary+'\n\n'+results.map(item=>item.type+': '+item.address).join('\n'));
+const ips=await exitPromise;const reflexive=results.filter(item=>item.type==='srflx');const publicCandidates=reflexive.map(item=>publicLiteral(item.address)).filter(Boolean);
+const compared=publicCandidates.map(item=>{const exit=ips[item.family===4?0:1];return exit?exit.address===item.address:null;});
+let summary=publicCandidates.length===0?'未得到可判定的公网候选，不能证明无泄漏。':
+  !ips.some(Boolean)?'HTTPS 出口未知，无法进行一致性判断。':
+  compared.includes(false)?'发现不一致的公网候选，请检查 WebRTC、IPv6 路由或多出口配置。':
+  compared.includes(null)||publicCandidates.length!==reflexive.length?'部分候选地址或对应 IP 族的 HTTPS 出口无法确认，无法判断整体一致性，不能证明无泄漏。':
+  '公网候选与本次 HTTPS 出口一致（仅当前浏览器）。';
+write('rtc',summary+'\n\n'+results.map(item=>item.type+': '+item.address).join('\n'));
 }catch{write('rtc','当前环境无法执行 WebRTC 测试，结果未知。')}finally{if(pc)pc.close()}})();
 (async()=>{const lines=['User-Agent: '+navigator.userAgent,'平台: '+navigator.platform,'语言: '+navigator.languages.join(', '),'时区: '+Intl.DateTimeFormat().resolvedOptions().timeZone,'屏幕: '+screen.width+' × '+screen.height+' / DPR '+devicePixelRatio,'逻辑处理器: '+navigator.hardwareConcurrency];
 try{const canvas=document.createElement('canvas');canvas.width=240;canvas.height=60;const ctx=canvas.getContext('2d');ctx.font='18px system-ui';ctx.fillStyle='#527c74';ctx.fillText('Weave · 本地标识',8,35);const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(canvas.toDataURL()));lines.push('Canvas SHA-256: '+Array.from(new Uint8Array(digest)).map(n=>n.toString(16).padStart(2,'0')).join(''));}catch{lines.push('Canvas 摘要: 当前环境不支持');}write('fingerprint',lines.join('\n'));})();

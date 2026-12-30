@@ -17,13 +17,15 @@ public sealed class CoreReadinessTests
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(4));
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
-        var probe = CoreReadinessProbe.IsMixedProxyListeningAsync(Port(listener), deadline.Token);
+        var clock = new ControlledHandshakeClock();
+        var probe = CoreReadinessProbe.IsMixedProxyListeningAsync(Port(listener), deadline.Token, clock);
         using var peer = await listener.AcceptTcpClientAsync(deadline.Token);
         var request = new byte[3];
         await peer.GetStream().ReadExactlyAsync(request, deadline.Token);
         Assert.Equal(new byte[] { 5, 1, 0 }, request);
         await peer.GetStream().WriteAsync(new byte[] { version, method },deadline.Token);
         Assert.Equal(ready, await probe);
+        clock.AssertFinished();
     }
 
     [Theory]

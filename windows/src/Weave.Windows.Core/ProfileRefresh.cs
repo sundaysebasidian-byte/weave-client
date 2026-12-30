@@ -1,6 +1,6 @@
 namespace Weave.Windows.Core;
 
-public enum ProfileRefreshResult { Updated, Unchanged, Declined, LocalFile, Offline, TimedOut, InvalidProfile }
+public enum ProfileRefreshResult { Updated, Unchanged, Declined, LocalFile, Offline, TimedOut, InvalidProfile, RemoteHttpFailure }
 
 public static class ProfileRefresh
 {
@@ -13,6 +13,8 @@ public static class ProfileRefresh
 
     // UI awaits each user's review in turn. A bad remote source does not cancel the
     // remaining selection; local writes, user cancellation and unexpected errors still stop.
+    public static bool CanRefresh(SubscriptionRecord record) => record.Source.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
+
     public static async Task RunBatchAsync(IReadOnlyList<SubscriptionRecord> selected,
         Func<SubscriptionRecord, CancellationToken, Task<ProfileRefreshResult>> refresh,
         Action<SubscriptionRecord, ProfileRefreshResult> report, CancellationToken token)
@@ -21,12 +23,13 @@ public static class ProfileRefresh
         {
             token.ThrowIfCancellationRequested();
             ProfileRefreshResult result;
-            if (!record.Source.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            if (!CanRefresh(record))
                 result = ProfileRefreshResult.LocalFile;
             else
             {
                 try { result = await refresh(record, token); }
                 catch (OperationCanceledException) when (!token.IsCancellationRequested) { result = ProfileRefreshResult.TimedOut; }
+                catch (SubscriptionHttpFailureException) { result = ProfileRefreshResult.RemoteHttpFailure; }
                 catch (HttpRequestException) { result = ProfileRefreshResult.Offline; }
                 catch (InvalidDataException) { result = ProfileRefreshResult.InvalidProfile; }
             }

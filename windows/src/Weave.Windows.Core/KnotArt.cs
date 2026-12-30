@@ -24,6 +24,14 @@ public static class KnotRenderer
     private const double EdgeWidth = 0.0042;
     private const double SunX = 0.80, SunY = 0.19, SunRadius = 0.055;
     private static readonly Lazy<Shape> Geometry = new(BuildShape);
+    // A render repeatedly mixes the same three-channel values for every
+    // ribbon stroke and sun pixel. These are immutable numeric values,
+    // never heap arrays. Keep the original double arithmetic and order.
+    private readonly record struct ColorVector(double R, double G, double B);
+    private static readonly ColorVector White = new(1, 1, 1);
+    private static readonly ColorVector Black = new(0, 0, 0);
+    private static readonly ColorVector DarkShadow = new(4 / 255.0, 7 / 255.0, 28 / 255.0);
+    private static readonly ColorVector BrushShade = new(8 / 255.0, 12 / 255.0, 50 / 255.0);
 
     private sealed class Shape
     {
@@ -93,19 +101,19 @@ public static class KnotRenderer
         var canvas = new Canvas(size);
         var k0 = Rgb(palette.K0); var k1 = Rgb(palette.K1); var k2 = Rgb(palette.K2);
         var mute = Rgb(palette.Muted); var ink = Rgb(palette.Ink); var sun = Rgb(palette.Sun);
-        var shade = palette.Dark ? new[] { 4 / 255.0, 7 / 255.0, 28 / 255.0 } : ink;
+        var shade = palette.Dark ? DarkShadow : ink;
         double w = RibbonWidth * size, edge = EdgeWidth * size, ext = EdgeWidth * size;
 
-        double[] ColorAt(int i)
+        ColorVector ColorAt(int i)
         {
             var t3 = shape.T[i] * 3; var ix = (int)Math.Floor(t3) % 3; var f = t3 - Math.Floor(t3);
-            double[][] k = [k0, k1, k2];
-            var c = Mix(k[ix], k[(ix + 1) % 3], f);
-            c = Mix(c, [1, 1, 1], palette.Dark ? (shape.Z[i] + 1) * 0.05 : (shape.Z[i] + 1) * 0.07);
+            ColorVector At(int index) => index switch { 0 => k0, 1 => k1, _ => k2 };
+            var c = Mix(At(ix), At((ix + 1) % 3), f);
+            c = Mix(c, White, palette.Dark ? (shape.Z[i] + 1) * 0.05 : (shape.Z[i] + 1) * 0.07);
             return ghost ? Mix(c, mute, 0.6) : c;
         }
 
-        void Seg(int i, double offset, double width, double[] color, double alpha, double extension)
+        void Seg(int i, double offset, double width, ColorVector color, double alpha, double extension)
         {
             double ax = (shape.X[i] + shape.NX[i] * offset) * size, ay = (shape.Y[i] + shape.NY[i] * offset) * size;
             double bx = (shape.X[i + 1] + shape.NX[i + 1] * offset) * size, by = (shape.Y[i + 1] + shape.NY[i + 1] * offset) * size;
@@ -113,7 +121,7 @@ public static class KnotRenderer
         }
 
         // Soft contact shadow under the whole ribbon (not for the ghost).
-        if (!ghost && last > 2) canvas.Shadow(shape, last, w, palette.Dark ? [0, 0, 0] : ink, palette.Dark ? 0.55 : 0.26);
+        if (!ghost && last > 2) canvas.Shadow(shape, last, w, palette.Dark ? Black : ink, palette.Dark ? 0.55 : 0.26);
 
         var brush = new[] { -0.40, -0.27, -0.14, 0, 0.12, 0.26, 0.39 };
         void FillSeg(int i)
@@ -121,15 +129,15 @@ public static class KnotRenderer
             var c = ColorAt(i);
             Seg(i, 0, w, c, 1, ext);
             if (ghost) return;
-            Seg(i, -w * 0.43 / size, w * 0.16, Mix(c, [8 / 255.0, 12 / 255.0, 50 / 255.0], 0.34), 0.28, 0);
-            Seg(i, w * 0.43 / size, w * 0.16, Mix(c, [8 / 255.0, 12 / 255.0, 50 / 255.0], 0.24), 0.20, 0);
-            Seg(i, 0, w * 0.34, Mix(c, [1, 1, 1], 0.22), 0.26, 0);
+            Seg(i, -w * 0.43 / size, w * 0.16, Mix(c, BrushShade, 0.34), 0.28, 0);
+            Seg(i, w * 0.43 / size, w * 0.16, Mix(c, BrushShade, 0.24), 0.20, 0);
+            Seg(i, 0, w * 0.34, Mix(c, White, 0.22), 0.26, 0);
             for (var k = 0; k < brush.Length; k++)
             {
                 var s = Math.Sin(i * (0.021 + k * 0.0037) + k * 2.17 + Math.Sin(i * 0.008 + k * 1.3) * 2.2);
                 var lighter = s > 0;
                 Seg(i, brush[k] * RibbonWidth, w * (0.05 + 0.045 * Math.Abs(Math.Sin(k * 3.1))),
-                    lighter ? Mix(c, [1, 1, 1], 0.34) : Mix(c, [8 / 255.0, 12 / 255.0, 50 / 255.0], 0.30),
+                    lighter ? Mix(c, White, 0.34) : Mix(c, BrushShade, 0.30),
                     lighter ? 0.14 + 0.12 * s : 0.10 - 0.10 * s, 0);
             }
         }
@@ -147,21 +155,21 @@ public static class KnotRenderer
         return canvas.ToBgra();
     }
 
-    private static double[] Rgb(string hex)
+    private static ColorVector Rgb(string hex)
     {
         var (r, g, b, _) = Appearance.ParseHex(hex);
-        return [r / 255.0, g / 255.0, b / 255.0];
+        return new(r / 255.0, g / 255.0, b / 255.0);
     }
 
-    private static double[] Mix(double[] a, double[] b, double f) =>
-        [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f];
+    private static ColorVector Mix(ColorVector a, ColorVector b, double f) =>
+        new(a.R + (b.R - a.R) * f, a.G + (b.G - a.G) * f, a.B + (b.B - a.B) * f);
 
     /// <summary>Float premultiplied RGBA accumulation buffer with anti-aliased capsule strokes.</summary>
     private sealed class Canvas(int size)
     {
         private readonly float[] _px = new float[size * size * 4];
 
-        public void Stroke(double ax, double ay, double bx, double by, double half, double[] color, double alpha, double ext)
+        public void Stroke(double ax, double ay, double bx, double by, double half, ColorVector color, double alpha, double ext)
         {
             double dx = bx - ax, dy = by - ay, len = Math.Sqrt(dx * dx + dy * dy);
             if (len < 1e-6) return;
@@ -181,13 +189,13 @@ public static class KnotRenderer
                 }
         }
 
-        private void Blend(int x, int y, double[] c, double a)
+        private void Blend(int x, int y, ColorVector c, double a)
         {
             var i = (y * size + x) * 4;
             var keep = (float)(1 - a);
-            _px[i] = _px[i] * keep + (float)(c[0] * a);
-            _px[i + 1] = _px[i + 1] * keep + (float)(c[1] * a);
-            _px[i + 2] = _px[i + 2] * keep + (float)(c[2] * a);
+            _px[i] = _px[i] * keep + (float)(c.R * a);
+            _px[i + 1] = _px[i + 1] * keep + (float)(c.G * a);
+            _px[i + 2] = _px[i + 2] * keep + (float)(c.B * a);
             _px[i + 3] = _px[i + 3] * keep + (float)a;
         }
 
@@ -198,7 +206,7 @@ public static class KnotRenderer
         }
 
         /// <summary>Blurred, slightly lowered copy of the ribbon's footprint, drawn first so everything sits on it.</summary>
-        public void Shadow(Shape shape, int last, double width, double[] color, double strength)
+        public void Shadow(Shape shape, int last, double width, ColorVector color, double strength)
         {
             var m = Math.Max(32, size / 4);
             var mask = new float[m * m];
@@ -253,7 +261,7 @@ public static class KnotRenderer
         }
         private static int Index(int line, int pos, int m, bool horizontal) => horizontal ? line * m + pos : pos * m + line;
 
-        public void Sun(double cx, double cy, double radius, double[] sun, KnotState state, double progress, int px)
+        public void Sun(double cx, double cy, double radius, ColorVector sun, KnotState state, double progress, int px)
         {
             var scale = px / 380.0; // dash and glow sizes were drawn for a 380 px square
             if (state == KnotState.Connected)
@@ -274,7 +282,7 @@ public static class KnotRenderer
                         var cover = Math.Clamp(radius - d + 0.5, 0, 1);
                         if (cover <= 0) continue;
                         var h = Math.Sqrt((x + 0.5 - (cx - radius * 0.3)) * (x + 0.5 - (cx - radius * 0.3)) + (y + 0.5 - (cy - radius * 0.3)) * (y + 0.5 - (cy - radius * 0.3)));
-                        Blend(x, y, Mix(Mix(sun, [1, 1, 1], 0.38), sun, Math.Clamp(h / (radius * 1.5), 0, 1)), cover);
+                        Blend(x, y, Mix(Mix(sun, White, 0.38), sun, Math.Clamp(h / (radius * 1.5), 0, 1)), cover);
                     }
                 return;
             }

@@ -18,6 +18,8 @@ public sealed partial class MainWindow
     private bool _applyingAppearance;
     private readonly List<ThemeChoice> _themeChoices = new();
     private global::Windows.UI.ViewManagement.UISettings? _uiSettings;
+    private Microsoft.UI.Dispatching.DispatcherQueue? _appearanceDispatcher;
+    private int _appearanceRefreshQueued;
 
     private void InitializeAppearanceControls()
     {
@@ -47,28 +49,66 @@ public sealed partial class MainWindow
         try
         {
             _uiSettings = new global::Windows.UI.ViewManagement.UISettings();
-            // Raised on a worker thread when the user changes Windows' light/dark or accent settings.
-            _uiSettings.ColorValuesChanged += (_, _) => DispatcherQueue.TryEnqueue(() => { if (!_closed && _appearance.Mode == AppearanceMode.System) ApplyAppearance(false); });
+            // ColorValuesChanged is raised on a worker thread, often several
+            // times for one system theme or accent change. Capture our dispatcher
+            // on its owning UI thread, and read the latest value only there.
+            Volatile.Write(ref _appearanceDispatcher, DispatcherQueue);
+            _uiSettings.ColorValuesChanged += SystemColorValuesChanged;
         }
-        catch (Exception) { _uiSettings = null; }
+        catch (Exception) { RetireAppearance(); }
         ApplyAppearance(false);
     }
 
-    private bool SystemIsDark()
+    private void SystemColorValuesChanged(global::Windows.UI.ViewManagement.UISettings sender, object args)
     {
+        var queue = Volatile.Read(ref _appearanceDispatcher);
+        if (queue is null || Interlocked.Exchange(ref _appearanceRefreshQueued, 1) != 0) return;
+        try
+        {
+            if (queue.TryEnqueue(() =>
+            {
+                Interlocked.Exchange(ref _appearanceRefreshQueued, 0);
+                if (_closed || _shuttingDown || !ReferenceEquals(Volatile.Read(ref _appearanceDispatcher), queue) ||
+                    _appearance.Mode != AppearanceMode.System || !TryReadSystemDark(out var dark) || dark == _appearanceDark) return;
+                // The app palettes do not depend on the Windows accent.
+                // Only a real changed effective light/dark value repaints them.
+                ApplyAppearance(false, dark);
+            })) return;
+        }
+        catch (Exception error) when (error is InvalidOperationException or System.Runtime.InteropServices.COMException)
+        { System.Diagnostics.Debug.WriteLine("Appearance dispatcher unavailable: " + error.GetType().Name); }
+        Interlocked.Exchange(ref _appearanceRefreshQueued, 0);
+    }
+
+    private void RetireAppearance()
+    {
+        Volatile.Write(ref _appearanceDispatcher, null);
+        var settings = _uiSettings;
+        _uiSettings = null;
+        if (settings is not null)
+            try { settings.ColorValuesChanged -= SystemColorValuesChanged; }
+            catch (Exception error) { System.Diagnostics.Debug.WriteLine("Appearance subscription cleanup unavailable: " + error.GetType().Name); }
+    }
+
+    private bool TryReadSystemDark(out bool dark)
+    {
+        dark = false;
         try
         {
             if (_uiSettings is null) return false;
             var c = _uiSettings.GetColorValue(global::Windows.UI.ViewManagement.UIColorType.Background);
-            return c.R + c.G + c.B < 384;
+            dark = c.R + c.G + c.B < 384;
+            return true;
         }
         catch (Exception) { return false; }
     }
 
-    private void ApplyAppearance(bool save)
+    private bool SystemIsDark() => TryReadSystemDark(out var dark) && dark;
+
+    private void ApplyAppearance(bool save, bool? knownSystemDark = null)
     {
         var theme = Appearance.Themes[_appearance.Theme];
-        _appearanceDark = _appearance.ResolveDark(SystemIsDark());
+        _appearanceDark = _appearance.ResolveDark(knownSystemDark ?? SystemIsDark());
         SetThemeBrushes(false, theme.Light, theme.ExactGround);
         SetThemeBrushes(true, theme.Dark, theme.ExactGround);
         RootGrid.RequestedTheme = _appearanceDark ? ElementTheme.Dark : ElementTheme.Light;
@@ -90,7 +130,7 @@ public sealed partial class MainWindow
         UpdateNavigation();
         UpdateDashboard();
         if (!save) return;
-        try { Directory.CreateDirectory(Path.GetDirectoryName(_themePath)!); File.WriteAllText(_themePath, _appearance.Serialize()); }
+        try { AtomicFile.WriteAllBytes(_themePath, System.Text.Encoding.UTF8.GetBytes(_appearance.Serialize())); }
         catch (IOException) { MessageText.Text = L.T("外观已切换，但偏好未能保存。"); }
         catch (UnauthorizedAccessException) { MessageText.Text = L.T("外观已切换，但偏好未能保存。"); }
     }
@@ -223,10 +263,21 @@ public sealed partial class MainWindow
     private void CloseBehavior_Changed(object sender, SelectionChangedEventArgs e)
     {
         if (!_initialized || CloseBehaviorSelector.SelectedIndex < 0) return;
-        _closeToTray = CloseBehaviorSelector.SelectedIndex == 0;
-        try { Directory.CreateDirectory(AppPaths.DataRoot); File.WriteAllText(Path.Combine(AppPaths.DataRoot, "close-behavior.txt"), _closeToTray ? "tray" : "exit"); }
-        catch (IOException) { }
-        catch (UnauthorizedAccessException) { }
+        var requested = CloseBehaviorSelector.SelectedIndex == 0;
+        if (requested == _closeToTray) return;
+        try
+        {
+            AtomicFile.WriteAllBytes(Path.Combine(AppPaths.DataRoot, "close-behavior.txt"),
+                requested ? "tray"u8 : "exit"u8);
+            _closeToTray = requested;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // The last durable choice stays active. Returning the selector to
+            // that choice is a no-op for the synchronous reentrant event.
+            CloseBehaviorSelector.SelectedIndex = _closeToTray ? 0 : 1;
+            Toast(L.T("无法保存关闭窗口后的行为。"), MessageKind.Warning);
+        }
     }
 
     private bool _closeToTray = true;

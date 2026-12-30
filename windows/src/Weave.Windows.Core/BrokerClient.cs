@@ -26,6 +26,10 @@ public sealed class BrokerClient : IAsyncDisposable
     private int _stopping, _disposeRequested, _startAttempted;
     private Task? _stopTask;
     private BrokerRuntimeInfo? _runtime;
+    private volatile bool _trafficTotals;
+    private volatile bool _defaultAutomaticMember;
+    private TunIpv6Readiness _tunIpv6;
+    public TunIpv6Readiness TunIpv6 { get { lock (_gate) return !_closed && _runtime is not null ? _tunIpv6 : TunIpv6Readiness.Unknown; } }
     public bool IsReady { get { lock (_gate) return !_closed && _runtime is not null; } }
     public event EventHandler? Exited;
 
@@ -49,9 +53,14 @@ public sealed class BrokerClient : IAsyncDisposable
             if (reply.Ready != true || reply.Runtime is not { MixedPort: > 0 and <= 65535 } runtime ||
                 runtime.ProviderNodeCounts is null || runtime.ProviderNodeCounts.Any(item => item.Value < 0))
                 throw InvalidReply();
+            var tunIpv6 = TunReadiness.ParseCapability(reply.Addresses, profile.Settings.Ipv6Enabled);
+            if (tunIpv6 is null || (tunIpv6 != TunIpv6Readiness.Unknown && runtime.Ipv6Enabled != profile.Settings.Ipv6Enabled)) throw InvalidReply();
             lock (_gate)
             {
                 if (_closed) throw new IOException("The core service disconnected during startup.");
+                _trafficTotals = reply.Addresses?.Contains("traffic-totals-v1", StringComparer.Ordinal) == true;
+                _defaultAutomaticMember = reply.Addresses?.Count(c => c == BrokerSession.DefaultAutomaticMemberCapability) == 1;
+                _tunIpv6 = tunIpv6.Value;
                 _runtime = runtime;
             }
             return runtime;
@@ -76,9 +85,26 @@ public sealed class BrokerClient : IAsyncDisposable
         return addresses.Distinct().ToArray();
     }
 
+    internal async Task<string?> ReadDefaultAutomaticMemberAsync(CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        // Old services never receive an unknown operation or wire field.
+        if (!_defaultAutomaticMember || !IsReady) return null;
+        var reply = await RequestAsync(id => new BrokerDefaultAutomaticMember(id), token, finishFrameOnCancel: true).ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();
+        if (reply.Addresses is not { Length: <= 1 } members || reply.Runtime is not null ||
+            reply.Delay is not null || reply.Down is not null || reply.Up is not null || reply.Ready is not null ||
+            reply.Connections is not null || reply.TrafficTotals is not null) throw InvalidReply();
+        return members.Length == 0 ? null : DefaultAutomaticExit.ValidId(members[0]) ? members[0] : throw InvalidReply();
+    }
+
     public async Task<int?> ProbeNodeAsync(string nodeName, CancellationToken token)
     {
-        var reply = await RequestAsync(id => new BrokerProbe(id, nodeName), token).ConfigureAwait(false);
+        // A user Stop/profile change may cancel during an already registered
+        // frame. Finish that bounded frame with lease lifetime and drain its
+        // reply, rather than aborting a healthy tunnel on a partial write.
+        var reply = await RequestAsync(id => new BrokerProbe(id, nodeName), token, finishFrameOnCancel: true).ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();
         if (reply.Delay is < 1 or > 10_000) throw InvalidReply();
         return reply.Delay;
     }
@@ -90,27 +116,47 @@ public sealed class BrokerClient : IAsyncDisposable
         return (reply.Down.Value, reply.Up.Value);
     }
 
+    public async Task<TrafficRateFrame> ReadTrafficFrameAsync(CancellationToken token)
+    {
+        // Negotiation is part of the existing successful Start reply; no extra
+        // status or traffic request. Legacy services receive the old wire shape.
+        bool include = _trafficTotals;
+        var reply = await RequestAsync(id => new BrokerTraffic(id, include ? true : null), token).ConfigureAwait(false);
+        if (reply.Down is not >= 0 || reply.Up is not >= 0 ||
+            (!include && reply.TrafficTotals is not null) ||
+            reply.TrafficTotals is { Download: < 0 } or { Upload: < 0 }) throw InvalidReply();
+        return new(reply.Down.Value, reply.Up.Value, reply.TrafficTotals);
+    }
+
     private volatile bool _connectionInspector;
-    public async Task<ConnectionSnapshot> ListConnectionsAsync(CancellationToken token)
+    private bool _connectionTotals, _connectionApps, _connectionRowCounters;
+    public async Task<ConnectionSnapshot> ListConnectionsAsync(CancellationToken token, bool includeApps = false)
     {
         if (!_connectionInspector)
         {
             var caps = await RequestAsync(id => new BrokerStatus(id), token).ConfigureAwait(false);
             if (caps.Ready != true || caps.Addresses?.Contains("connection-inspector-v1", StringComparer.Ordinal) != true)
                 throw new IOException(L.T("当前服务不支持连接列表，请更新 Windows 服务"));
+            _connectionTotals = caps.Addresses.Contains("engine-byte-totals-v1", StringComparer.Ordinal);
+            _connectionApps = caps.Addresses.Contains("active-app-bytes-v1", StringComparer.Ordinal);
+            _connectionRowCounters = caps.Addresses.Contains("connection-row-counters-v1", StringComparer.Ordinal);
             _connectionInspector = true;
         }
-        var reply = await RequestAsync(id => new BrokerConnections(id), token).ConfigureAwait(false);
+        var reply = await RequestAsync(id => new BrokerConnections(id, _connectionTotals ? true : null, includeApps && _connectionApps ? true : null, _connectionRowCounters ? true : null), token).ConfigureAwait(false);
         var snapshot = reply.Connections;
-        if (snapshot is null || !IsValidConnectionSnapshot(snapshot)) throw InvalidReply();
+        if (snapshot is null || (!(includeApps && _connectionApps) && snapshot.Apps is not null) || !IsValidConnectionSnapshot(snapshot) ||
+            snapshot.Rows.Any(row => row.CounterMask.HasValue != _connectionRowCounters)) throw InvalidReply();
         return snapshot;
     }
 
     internal static bool IsValidConnectionSnapshot(ConnectionSnapshot snapshot) =>
         snapshot is { Total: >= 0, Rows.Length: <= MihomoController.ConnectionRows } &&
+        snapshot.Totals is null or { Download: >= 0, Upload: >= 0 } &&
+        (snapshot.Apps is null || snapshot.Apps.IsValid(snapshot.Rows.Length)) &&
         snapshot.Rows.Length <= snapshot.Total && snapshot.Rows.All(r => r is not null && r.Id != Guid.Empty &&
             r.Host is { Length: <= 253 } && r.Network is "" or "TCP" or "UDP" && r.Rule is { Length: <= 48 } &&
-            r.Download >= 0 && r.Upload >= 0);
+            r.Download >= 0 && r.Upload >= 0 && r.CounterMaskIsValid) &&
+        snapshot.Rows.Select(r => r.Id).Distinct().Count() == snapshot.Rows.Length;
 
     public async Task CloseConnectionAsync(Guid connectionId, CancellationToken token)
     {
@@ -139,7 +185,7 @@ public sealed class BrokerClient : IAsyncDisposable
     }
 
     private async Task<BrokerReply> RequestAsync(Func<long, BrokerRequest> create, CancellationToken token,
-        TimeSpan? timeout = null, bool stopping = false)
+        TimeSpan? timeout = null, bool stopping = false, bool finishFrameOnCancel = false)
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, _lifetime.Token);
         if (!stopping) await _slots.WaitAsync(linked.Token).ConfigureAwait(false);
@@ -168,7 +214,11 @@ public sealed class BrokerClient : IAsyncDisposable
                 // A cancelled caller may stop awaiting a reply that the reader must still drain.
                 _ = completion.ContinueWith(task => _ = task.Exception, CancellationToken.None,
                     TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
-                try { await BrokerWire.WriteAsync(_stream, request, linked.Token).ConfigureAwait(false); }
+                // This optional read can be retired by a page/session change. Once
+                // its pending frame is registered, finish the bounded frame
+                // with lease lifetime rather than cancel mid-frame and abort
+                // a healthy connection. The reader still drains its reply.
+                try { await BrokerWire.WriteAsync(_stream, request, finishFrameOnCancel ? _lifetime.Token : linked.Token).ConfigureAwait(false); }
                 catch { Abort(); throw; } // A partial frame cannot be reused.
             }
             finally { _writes.Release(); }

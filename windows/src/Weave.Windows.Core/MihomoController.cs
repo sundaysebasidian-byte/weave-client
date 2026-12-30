@@ -9,8 +9,12 @@ namespace Weave.Windows.Core;
 public sealed partial class MihomoController : IDisposable
 {
     private readonly HttpClient _client;
+    private readonly IReadOnlySet<string> _proxyTrafficLeaves;
+    private readonly DefaultAutomaticExit? _defaultAutomaticExit;
     public MihomoController(RuntimeBundle bundle, HttpMessageHandler? handler = null)
     {
+        _proxyTrafficLeaves = bundle.ProxyTrafficLeaves;
+        _defaultAutomaticExit = bundle.DefaultAutomaticExit;
         _client = new HttpClient(handler ?? new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false })
         {
             BaseAddress = new Uri($"http://127.0.0.1:{bundle.ControllerPort}/"),
@@ -19,46 +23,88 @@ public sealed partial class MihomoController : IDisposable
         _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", bundle.ControllerSecret);
     }
 
-    public async Task<bool> IsReadyAsync(RuntimeBundle bundle, CancellationToken cancellationToken)
+    public async Task<bool> IsReadyAsync(RuntimeBundle bundle, CancellationToken cancellationToken) =>
+        (await ReadEffectiveConfigurationAsync(bundle, cancellationToken).ConfigureAwait(false)) is not null;
+
+    // This is effective controller configuration, not Windows adapter or Internet readiness.
+    internal async Task<TunCoreIpv6Configuration?> ReadEffectiveConfigurationAsync(RuntimeBundle bundle, CancellationToken cancellationToken)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(3));
         using var response = await _client.GetAsync("configs", timeout.Token).ConfigureAwait(false);
-        if (response.StatusCode != HttpStatusCode.OK) return false;
-        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false));
+        if (response.StatusCode != HttpStatusCode.OK) return null;
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false),
+            new JsonDocumentOptions { AllowDuplicateProperties = false });
         var root = json.RootElement;
         var configured = root.ValueKind == JsonValueKind.Object && root.TryGetProperty("mixed-port", out var port) &&
-            port.ValueKind == JsonValueKind.Number && port.TryGetInt32(out var portValue) && portValue == bundle.MixedPort &&
-            (!bundle.RequiresTun || (root.TryGetProperty("tun", out var tun) &&
-                tun.ValueKind == JsonValueKind.Object &&
-                tun.TryGetProperty("enable", out var enabled) && enabled.ValueKind == JsonValueKind.True));
-        if (!configured || bundle.ProviderNodeCounts.Count == 0) return configured;
+            port.ValueKind == JsonValueKind.Number && port.TryGetInt32(out var portValue) && portValue == bundle.MixedPort;
+        if (!configured) return null;
+        var effective = bundle.RequiresTun ? TunReadiness.EffectiveConfiguration(bundle, root) : TunCoreIpv6Configuration.NotRequested;
+        if (effective is null || bundle.ProviderNodeCounts.Count == 0) return effective;
         using var providersResponse = await _client.GetAsync("providers/proxies", timeout.Token).ConfigureAwait(false);
-        if (!providersResponse.IsSuccessStatusCode) return false;
+        if (!providersResponse.IsSuccessStatusCode) return null;
         using var providersJson = JsonDocument.Parse(await providersResponse.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false));
         if (providersJson.RootElement.ValueKind != JsonValueKind.Object ||
-            !providersJson.RootElement.TryGetProperty("providers", out var providers) || providers.ValueKind != JsonValueKind.Object) return false;
+            !providersJson.RootElement.TryGetProperty("providers", out var providers) || providers.ValueKind != JsonValueKind.Object) return null;
         foreach (var expected in bundle.ProviderNodeCounts)
         {
             if (!providers.TryGetProperty(expected.Key, out var provider) || provider.ValueKind != JsonValueKind.Object ||
                 !provider.TryGetProperty("proxies", out var nodes) || nodes.ValueKind != JsonValueKind.Array ||
-                nodes.GetArrayLength() != expected.Value) return false;
+                nodes.GetArrayLength() != expected.Value) return null;
         }
         if (bundle.RequiredSelections.Count > 0)
         {
             using var proxiesResponse = await _client.GetAsync("proxies", timeout.Token).ConfigureAwait(false);
-            if (!proxiesResponse.IsSuccessStatusCode) return false;
+            if (!proxiesResponse.IsSuccessStatusCode) return null;
             using var proxyJson = JsonDocument.Parse(await proxiesResponse.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false));
             if (proxyJson.RootElement.ValueKind != JsonValueKind.Object ||
-                !proxyJson.RootElement.TryGetProperty("proxies", out var proxies) || proxies.ValueKind != JsonValueKind.Object) return false;
+                !proxyJson.RootElement.TryGetProperty("proxies", out var proxies) || proxies.ValueKind != JsonValueKind.Object) return null;
             foreach (var expected in bundle.RequiredSelections)
             {
                 if (!proxies.TryGetProperty(expected.Key, out var group) || group.ValueKind != JsonValueKind.Object ||
                     !group.TryGetProperty("now", out var selected) || selected.ValueKind != JsonValueKind.String ||
-                    selected.GetString() != expected.Value) return false;
+                    selected.GetString() != expected.Value) return null;
             }
         }
-        return true;
+        return effective;
+    }
+
+    // Explicit local snapshot, never a /delay test, health check or PUT.
+    // Both group reads share one bounded deadline and use the owned loopback
+    // client. Query only two groups, not every leaf and its delay history.
+    internal async Task<string?> ReadDefaultAutomaticMemberAsync(CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (_defaultAutomaticExit is not { } expected) return null;
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(3));
+        try
+        {
+            using var selector = await ReadGroupAsync("DEFAULT").ConfigureAwait(false);
+            if (selector is null || !expected.MatchesDefault(selector.RootElement)) return null;
+            deadline.Token.ThrowIfCancellationRequested();
+            using var members = await ReadGroupAsync(expected.Group).ConfigureAwait(false);
+            deadline.Token.ThrowIfCancellationRequested();
+            var result = members is null ? null : expected.ReadMember(members.RootElement);
+            deadline.Token.ThrowIfCancellationRequested();
+            return result;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException or IOException or ObjectDisposedException or OperationCanceledException)
+        {
+            token.ThrowIfCancellationRequested();
+            return null;
+        }
+
+        async Task<JsonDocument?> ReadGroupAsync(string group)
+        {
+            using var response = await _client.GetAsync("proxies/" + Uri.EscapeDataString(group),
+                HttpCompletionOption.ResponseHeadersRead, deadline.Token).ConfigureAwait(false);
+            if (response.StatusCode != HttpStatusCode.OK) return null;
+            const int maxBytes = 4 * 1024 * 1024; // oversized data is unknown, never truncated
+            await response.Content.LoadIntoBufferAsync(maxBytes, deadline.Token).ConfigureAwait(false);
+            return JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(deadline.Token).ConfigureAwait(false),
+                new JsonDocumentOptions { AllowDuplicateProperties = false, MaxDepth = 24 });
+        }
     }
 
     public async Task DisableTunAsync(CancellationToken cancellationToken)
@@ -110,7 +156,11 @@ public sealed partial class MihomoController : IDisposable
 
     public async Task<int?> ProbeNodeAsync(string nodeName, CancellationToken cancellationToken)
     {
-        var path = $"proxies/{Uri.EscapeDataString(nodeName)}/delay?timeout=5000&url={Uri.EscapeDataString("https://www.gstatic.com/generate_204")}";
+        // The core stores alive state per URL. Use the same expected status as
+        // automatic health checks so a manual probe cannot mark a non-204 exit
+        // alive for that group. The pinned /delay response is still latency,
+        // not independent proof of the upstream status.
+        var path = $"proxies/{Uri.EscapeDataString(nodeName)}/delay?timeout=5000&url={Uri.EscapeDataString(MihomoConfigBuilder.NodeHealthCheckUrl)}&expected={MihomoConfigBuilder.NodeHealthExpectedStatus}";
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(7));
         // Per-request client timeout is bounded by this operation's token, never by a retry loop.
@@ -126,6 +176,12 @@ public sealed partial class MihomoController : IDisposable
     public void Dispose() => _client.Dispose();
 
     public async Task<(long Down, long Up)> ReadTrafficAsync(CancellationToken token)
+    {
+        var frame = await ReadTrafficFrameAsync(token).ConfigureAwait(false);
+        return (frame.Down, frame.Up);
+    }
+
+    public async Task<TrafficRateFrame> ReadTrafficFrameAsync(CancellationToken token)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromSeconds(3));
@@ -147,7 +203,25 @@ public sealed partial class MihomoController : IDisposable
         if (json.RootElement.ValueKind != JsonValueKind.Object ||
             !TryCounter(json.RootElement, "down", out var down) || !TryCounter(json.RootElement, "up", out var up))
             throw new IOException("Invalid traffic sample.");
-        return (down, up);
+        var totals = TryUniqueCounter(json.RootElement, "downTotal", out var downTotal) &&
+            TryUniqueCounter(json.RootElement, "upTotal", out var upTotal)
+            ? new EngineTrafficTotals(downTotal, upTotal) : null;
+        return new(down, up, totals);
+
+        // Optional cumulative fields are one complete nonnegative pair. Missing,
+        // malformed or repeated fields do not turn into observed zero.
+        static bool TryUniqueCounter(JsonElement frame, string key, out long counter)
+        {
+            counter = 0;
+            int matches = 0;
+            foreach (var property in frame.EnumerateObject())
+            {
+                if (!property.NameEquals(key)) continue;
+                if (++matches != 1 || property.Value.ValueKind != JsonValueKind.Number ||
+                    !property.Value.TryGetInt64(out counter) || counter < 0) return false;
+            }
+            return matches == 1;
+        }
 
         static bool TryCounter(JsonElement frame, string key, out long counter)
         {

@@ -173,6 +173,7 @@ public sealed class BrokerClientTests
         var status = Assert.IsType<BrokerStatus>(await pair.ReadAsync());
         await pair.ReplyAsync(new(status.Id, Ready: true, Addresses: ["connection-inspector-v1"]));
         var list = Assert.IsType<BrokerConnections>(await pair.ReadAsync());
+        Assert.Null(list.IncludeTotals);
         var id = Guid.NewGuid();
         await pair.ReplyAsync(new(list.Id, Connections: new(1, [new(id,"example.com","TCP","Match",10,20)])));
         Assert.Equal(id, Assert.Single((await listing).Rows).Id);
@@ -181,6 +182,19 @@ public sealed class BrokerClientTests
         Assert.Equal(id, stop.ConnectionId);
         await pair.ReplyAsync(new(stop.Id, Ready: true));
         await close;
+    }
+
+    [Fact]
+    public async Task NewServiceNegotiatesBothZeroAndNonzeroEngineCounters()
+    {
+        await using var pair = await Pair.CreateAsync();
+        var listing = pair.Client.ListConnectionsAsync(pair.Token);
+        var status = Assert.IsType<BrokerStatus>(await pair.ReadAsync());
+        await pair.ReplyAsync(new(status.Id, Ready: true, Addresses: ["connection-inspector-v1", "engine-byte-totals-v1"]));
+        var req = Assert.IsType<BrokerConnections>(await pair.ReadAsync());
+        Assert.True(req.IncludeTotals);
+        await pair.ReplyAsync(new(req.Id, Connections: new(0, [], new(0, 451))));
+        Assert.Equal(new EngineTrafficTotals(0, 451), (await listing).Totals);
     }
 
     [Theory]
@@ -193,26 +207,297 @@ public sealed class BrokerClientTests
         Assert.False(BrokerClient.IsValidConnectionSnapshot(new(1, [new(Guid.NewGuid(), host!, network!, rule!, 0, 0)])));
     }
 
+    [Theory]
+    [InlineData(false,false)]
+    [InlineData(false,true)]
+    [InlineData(true,false)]
+    [InlineData(true,true)]
+    public async Task AppViewRequiresExplicitRequestAndCompatibleService(bool offered,bool requested)
+    {
+        await using var pair=await Pair.CreateAsync();
+        var listing=pair.Client.ListConnectionsAsync(pair.Token,requested);
+        var status=Assert.IsType<BrokerStatus>(await pair.ReadAsync());
+        await pair.ReplyAsync(new(status.Id,Ready:true,Addresses:offered?["connection-inspector-v1","active-app-bytes-v1"]:["connection-inspector-v1"]));
+        var request=Assert.IsType<BrokerConnections>(await pair.ReadAsync());
+        Assert.Equal<bool?>(offered && requested?true:null,request.IncludeApps);
+        Assert.Null(request.IncludeTotals);
+        await pair.ReplyAsync(new(request.Id,Connections:new(0,[],null,offered && requested?new([],0,0):null)));
+        Assert.Equal(offered && requested,(await listing).Apps is not null);
+    }
+
+    [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(true, true, true)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    public async Task RowCounterQualityRequiresCapabilityAndAbsenceForLegacy(bool offered, bool responseMask, bool valid)
+    {
+        await using var pair = await Pair.CreateAsync();
+        var listing = pair.Client.ListConnectionsAsync(pair.Token);
+        var status = Assert.IsType<BrokerStatus>(await pair.ReadAsync());
+        await pair.ReplyAsync(new(status.Id, Ready:true, Addresses:offered
+            ? ["connection-inspector-v1","connection-row-counters-v1"] : ["connection-inspector-v1"]));
+        var req = Assert.IsType<BrokerConnections>(await pair.ReadAsync());
+        Assert.Equal<bool?>(offered ? true : null, req.IncludeRowCounterQuality);
+        var id = Guid.NewGuid();
+        await pair.ReplyAsync(new(req.Id, Connections:new(1, [new(id,"fixture.invalid","TCP","Match",0,12,responseMask ? (byte?)3 : null)])));
+        if (!valid) { await Assert.ThrowsAsync<InvalidDataException>(() => listing); return; }
+        var row = Assert.Single((await listing).Rows);
+        Assert.Equal<long?>(offered ? 0 : null, row.MeasuredDownload);
+        Assert.Equal<long?>(12,row.MeasuredUpload);
+    }
+
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SameTrafficRequestNegotiatesTotalsOnlyFromSuccessfulStart(bool offered)
+    {
+        await using var pair = await Pair.CreateAsync();
+        var start = pair.Client.StartAsync(Profile(), pair.Token);
+        var startRequest = Assert.IsType<BrokerStart>(await pair.ReadAsync());
+        await pair.ReplyAsync(new(startRequest.Id, Runtime: new(8123, false, new Dictionary<string, int>()),
+            Ready: true, Addresses: offered ? ["traffic-totals-v1"] : null));
+        await start;
+
+        var read = pair.Client.ReadTrafficFrameAsync(pair.Token);
+        var query = Assert.IsType<BrokerTraffic>(await pair.ReadAsync()); // no extra BrokerStatus
+        Assert.Equal<bool?>(offered ? true : null, query.IncludeTotals);
+        var totals = offered ? new EngineTrafficTotals(0, 451) : null;
+        await pair.ReplyAsync(new(query.Id, Down: 12, Up: 34, TrafficTotals: totals));
+        Assert.Equal(new TrafficRateFrame(12, 34, totals), await read);
+        Assert.True(pair.Client.IsReady);
+
+        var legacy = pair.Client.ReadTrafficAsync(pair.Token);
+        var oldQuery = Assert.IsType<BrokerTraffic>(await pair.ReadAsync());
+        Assert.Null(oldQuery.IncludeTotals);
+        await pair.ReplyAsync(new(oldQuery.Id, Down: 56, Up: 78));
+        Assert.Equal((56L, 78L), await legacy);
+    }
+
+    [Theory]
+    [InlineData(false, 1L, 2L)]
+    [InlineData(true, -1L, 2L)]
+    [InlineData(true, 1L, -2L)]
+    public async Task UnsolicitedOrInvalidTrafficTotalsAreRejected(bool offered, long down, long up)
+    {
+        await using var pair = await Pair.CreateAsync();
+        var start = pair.Client.StartAsync(Profile(), pair.Token);
+        var startRequest = Assert.IsType<BrokerStart>(await pair.ReadAsync());
+        await pair.ReplyAsync(new(startRequest.Id, Runtime: new(8123, false, new Dictionary<string, int>()),
+            Ready: true, Addresses: offered ? ["traffic-totals-v1"] : null));
+        await start;
+        var read = pair.Client.ReadTrafficFrameAsync(pair.Token);
+        var query = Assert.IsType<BrokerTraffic>(await pair.ReadAsync());
+        Assert.Equal<bool?>(offered ? true : null, query.IncludeTotals);
+        await pair.ReplyAsync(new(query.Id, Down: 12, Up: 34, TrafficTotals: new(down, up)));
+        await Assert.ThrowsAsync<InvalidDataException>(() => read);
+    }
+
+    [Fact]
+    public async Task NegotiatedTrafficCanHonestlyOmitUnavailableCumulativePair()
+    {
+        await using var pair = await Pair.CreateAsync();
+        var start = pair.Client.StartAsync(Profile(), pair.Token);
+        var startRequest = Assert.IsType<BrokerStart>(await pair.ReadAsync());
+        await pair.ReplyAsync(new(startRequest.Id, Runtime: new(8123, false, new Dictionary<string, int>()),
+            Ready: true, Addresses: ["traffic-totals-v1"]));
+        await start;
+        var read = pair.Client.ReadTrafficFrameAsync(pair.Token);
+        var query = Assert.IsType<BrokerTraffic>(await pair.ReadAsync());
+        Assert.True(query.IncludeTotals);
+        await pair.ReplyAsync(new(query.Id, Down: 12, Up: 34));
+        Assert.Equal(new TrafficRateFrame(12, 34), await read);
+        Assert.True(pair.Client.IsReady);
+    }
+
+    [Fact]
+    public async Task LegacyTrafficWireOmitsBothNewFieldNames()
+    {
+        using var request = new MemoryStream();
+        await BrokerWire.WriteAsync<BrokerRequest>(request, new BrokerTraffic(1), CancellationToken.None);
+        Assert.DoesNotContain("includeTotals", System.Text.Encoding.UTF8.GetString(request.ToArray().AsSpan(8)));
+        using var reply = new MemoryStream();
+        await BrokerWire.WriteAsync(reply, new BrokerReply(1, Down: 12, Up: 34), CancellationToken.None);
+        Assert.DoesNotContain("trafficTotals", System.Text.Encoding.UTF8.GetString(reply.ToArray().AsSpan(8)));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("default-auto-member-v1")]
+    public async Task DefaultAutomaticMemberNegotiatesBeforeOneFixedReadOperation(string? capability)
+    {
+        await using var pair = await Pair.CreateAsync();
+        var start = pair.Client.StartAsync(Profile(), pair.Token);
+        var request = Assert.IsType<BrokerStart>(await pair.ReadAsync());
+        await pair.ReplyAsync(new(request.Id, Runtime: new(32001, false, new Dictionary<string, int>()), Ready: true,
+            Addresses: capability is null ? null : [capability]));
+        await start;
+        var read = pair.Client.ReadDefaultAutomaticMemberAsync(pair.Token);
+        if (capability is null)
+        {
+            Assert.Null(await read);
+            // Prove no unknown operation reached the legacy peer.
+            var status = pair.Client.CheckReadyAsync(pair.Token);
+            var statusRequest = Assert.IsType<BrokerStatus>(await pair.ReadAsync());
+            await pair.ReplyAsync(new(statusRequest.Id, Ready:true));
+            Assert.True(await status);
+            return;
+        }
+        var query = Assert.IsType<BrokerDefaultAutomaticMember>(await pair.ReadAsync());
+        await pair.ReplyAsync(new(query.Id, Addresses:["id-b"]));
+        Assert.Equal("id-b", await read);
+    }
+
+    [Theory]
+    [InlineData("extra-values")]
+    [InlineData("invalid-id")]
+    [InlineData("missing")]
+    [InlineData("unrelated-field")]
+    public async Task DefaultAutomaticMemberRejectsMalformedBrokerReply(string defect)
+    {
+        await using var pair = await Pair.CreateAsync();
+        var start = pair.Client.StartAsync(Profile(), pair.Token);
+        var request = await pair.ReadAsync();
+        await pair.ReplyAsync(new(request.Id, Runtime:new(32001,false,new Dictionary<string,int>()), Ready:true,
+            Addresses:[BrokerSession.DefaultAutomaticMemberCapability]));
+        await start;
+        var read = pair.Client.ReadDefaultAutomaticMemberAsync(pair.Token);
+        var query = Assert.IsType<BrokerDefaultAutomaticMember>(await pair.ReadAsync());
+        await pair.ReplyAsync(defect switch
+        {
+            "extra-values" => new(query.Id, Addresses:["id-a","id-b"]),
+            "invalid-id" => new(query.Id, Addresses:["https://fixture.invalid"]),
+            "missing" => new(query.Id),
+            _ => new(query.Id, Addresses:["id-b"], Ready:true)
+        });
+        await Assert.ThrowsAsync<InvalidDataException>(() => read);
+    }
+
+    [Fact]
+    public async Task DefaultAutomaticMemberCancelledReadDrainsAndKeepsOtherRequestsAlive()
+    {
+        await using var pair = await Pair.CreateAsync();
+        var start = pair.Client.StartAsync(Profile(),pair.Token);
+        var request = await pair.ReadAsync();
+        await pair.ReplyAsync(new(request.Id, Runtime:new(32001,false,new Dictionary<string,int>()), Ready:true,
+            Addresses:[BrokerSession.DefaultAutomaticMemberCapability]));
+        await start;
+        using var retire = new CancellationTokenSource();
+        var read = pair.Client.ReadDefaultAutomaticMemberAsync(retire.Token);
+        var query = Assert.IsType<BrokerDefaultAutomaticMember>(await pair.ReadAsync());
+        retire.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => read);
+        var next = pair.Client.CheckReadyAsync(pair.Token);
+        var status = Assert.IsType<BrokerStatus>(await pair.ReadAsync());
+        await pair.ReplyAsync(new(status.Id, Ready:true));
+        await pair.ReplyAsync(new(query.Id, Addresses:["id-b"]));
+        Assert.True(await next);
+        Assert.True(pair.Client.IsReady);
+    }
+
+    [Fact]
+    public async Task AutomaticMemberCancellationDuringHeaderWriteDoesNotAbortTheHealthyLease()
+    {
+        await using var pair = await Pair.CreateAsync(gateWrites:true);
+        var start = pair.Client.StartAsync(Profile(),pair.Token);
+        var request = await pair.ReadAsync();
+        await pair.ReplyAsync(new(request.Id, Runtime:new(32001,false,new Dictionary<string,int>()), Ready:true,
+            Addresses:[BrokerSession.DefaultAutomaticMemberCapability]));
+        await start;
+        var gate = pair.Gate!;
+        gate.Arm();
+        using var retire = new CancellationTokenSource();
+        var read = pair.Client.ReadDefaultAutomaticMemberAsync(retire.Token);
+        await gate.HeaderWritten.Task.WaitAsync(pair.Token);
+        retire.Cancel(); gate.Release.TrySetResult();
+        var query = Assert.IsType<BrokerDefaultAutomaticMember>(await pair.ReadAsync());
+        await pair.ReplyAsync(new(query.Id, Addresses:["id-b"]));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => read);
+        Assert.True(pair.Client.IsReady);
+        var next = pair.Client.CheckReadyAsync(pair.Token);
+        await pair.ReplyAsync(new((await pair.ReadAsync()).Id, Ready:true));
+        Assert.True(await next);
+    }
+
+    // Real owned loopback transport: after writing the first eight-byte frame
+    // header, pause that WriteAsync before returning. Cancelling the caller at
+    // this exact point used to abort the connection instead of finishing a frame.
+    private sealed class GatedWriteStream(Stream inner) : Stream
+    {
+        public TaskCompletionSource HeaderWritten { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _armed;
+        public void Arm() => Interlocked.Exchange(ref _armed, 1);
+        public override bool CanRead => inner.CanRead;
+        public override bool CanWrite => inner.CanWrite;
+        public override bool CanSeek => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override int Read(byte[] buffer, int offset, int count) => inner.Read(buffer,offset,count);
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken token = default) => inner.ReadAsync(buffer,token);
+        public override void Write(byte[] buffer, int offset, int count) => inner.Write(buffer,offset,count);
+        public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken token = default)
+        {
+            await inner.WriteAsync(buffer,token);
+            if (Interlocked.Exchange(ref _armed,0)==1)
+            {
+                Assert.Equal(8,buffer.Length);
+                HeaderWritten.TrySetResult();
+                await Release.Task.WaitAsync(token);
+                token.ThrowIfCancellationRequested();
+            }
+        }
+        public override void Flush() => inner.Flush();
+        public override Task FlushAsync(CancellationToken token) => inner.FlushAsync(token);
+        public override long Seek(long offset,SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        protected override void Dispose(bool disposing) { if (disposing) inner.Dispose(); base.Dispose(disposing); }
+    }
+
+    [Fact]
+    public async Task NodeProbeCancellationDuringHeaderWriteKeepsHealthyConnection()
+    {
+        await using var pair=await Pair.CreateAsync(gateWrites:true);
+        var start=pair.Client.StartAsync(Profile(),pair.Token);
+        var req=await pair.ReadAsync();
+        await pair.ReplyAsync(new(req.Id,Runtime:new(32001,false,new Dictionary<string,int>()),Ready:true));
+        await start;
+        var gate=pair.Gate!;gate.Arm();
+        using var cancellation=new CancellationTokenSource();
+        var probe=pair.Client.ProbeNodeAsync("fixture",cancellation.Token);
+        await gate.HeaderWritten.Task.WaitAsync(pair.Token);
+        cancellation.Cancel();gate.Release.TrySetResult();
+        var query=Assert.IsType<BrokerProbe>(await pair.ReadAsync());
+        await pair.ReplyAsync(new(query.Id,Delay:21));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(()=>probe);
+        Assert.True(pair.Client.IsReady);
+        var status=pair.Client.CheckReadyAsync(pair.Token);
+        await pair.ReplyAsync(new((await pair.ReadAsync()).Id,Ready:true));
+        Assert.True(await status);
+    }
+
     private static BrokerProfile Profile() => new([], [], null, null,
         new(RoutingMode.Direct, false, false, false, DnsProfile.Privacy, null, "", null, null));
 
-    private sealed class Pair(TcpClient socket, TcpClient server, TimeSpan? responseTimeout) : IAsyncDisposable
+    private sealed class Pair(TcpClient socket, TcpClient server, TimeSpan? responseTimeout, GatedWriteStream? gate) : IAsyncDisposable
     {
         private readonly CancellationTokenSource _timeout = new(TimeSpan.FromSeconds(15));
         public CancellationToken Token => _timeout.Token;
-        public BrokerClient Client { get; } = new(socket.GetStream(), responseTimeout);
+        public BrokerClient Client { get; } = new((Stream?)gate ?? socket.GetStream(), responseTimeout);
+        public GatedWriteStream? Gate => gate;
         public TcpClient Server { get; } = server;
         public async Task<BrokerRequest> ReadAsync() => Assert.IsAssignableFrom<BrokerRequest>(
             await BrokerWire.ReadAsync<BrokerRequest>(Server.GetStream(), Token));
         public Task ReplyAsync(BrokerReply reply) => BrokerWire.WriteAsync(Server.GetStream(), reply, Token);
-        public static async Task<Pair> CreateAsync(TimeSpan? responseTimeout = null)
+        public static async Task<Pair> CreateAsync(TimeSpan? responseTimeout = null, bool gateWrites = false)
         {
             using var listener = new TcpListener(IPAddress.Loopback, 0);
             listener.Start();
             var accept = listener.AcceptTcpClientAsync();
             var client = new TcpClient();
             await client.ConnectAsync(IPAddress.Loopback, ((IPEndPoint)listener.LocalEndpoint).Port);
-            return new(client, await accept, responseTimeout);
+            return new(client, await accept, responseTimeout, gateWrites ? new GatedWriteStream(client.GetStream()) : null);
         }
         public async ValueTask DisposeAsync()
         {

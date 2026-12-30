@@ -11,8 +11,7 @@ public static class ProcessRuleCompiler
         foreach (var route in routes.OrderBy(item => item.ProcessName.Trim(), StringComparer.OrdinalIgnoreCase))
         {
             var name = route.ProcessName.Trim();
-            if (name.Length <= 4 || name.Length > 255 || !name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ||
-                name.Any(ch => char.IsControl(ch) || ch is ',' or '/' or '\\' or ':' or '*' or '?' or '"' or '<' or '>' or '|'))
+            if (!IsValidProcessName(name))
             {
                 throw new InvalidDataException(L.T("请输入不含逗号的 Windows .exe 进程名，例如 chrome.exe"));
             }
@@ -26,6 +25,36 @@ public static class ProcessRuleCompiler
         }
 
         return rules;
+    }
+
+    // Shared with the explicit executable-file chooser; this accepts a basename, not a path.
+    internal static bool IsValidProcessName(string name) =>
+        name.Length > 4 && name.Length <= 255 && name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) &&
+        !name.Any(ch => char.IsControl(ch) || ch is ',' or '/' or '\\' or ':' or '*' or '?' or '"' or '<' or '>' or '|');
+
+    internal static WindowsAppRoute NormalizeForSave(WindowsAppRoute route,
+        IEnumerable<SubscriptionRecord> subscriptions)
+    {
+        var name = Path.GetFileName(route.ProcessName.Trim());
+        if (name != name.Trim() || !IsValidProcessName(name))
+        {
+            throw new InvalidDataException(L.T("请输入不含逗号的 Windows .exe 进程名，例如 chrome.exe"));
+        }
+
+        var normalized = new WindowsAppRoute
+        {
+            ProcessName = name,
+            DisplayName = string.IsNullOrWhiteSpace(route.DisplayName) ? name : route.DisplayName.Trim(),
+            Target = route.Target,
+        };
+        // Only the new or replacement rule is validated. Existing unresolved
+        // rules remain visible and removable; no saved snapshot is rewritten.
+        // Direct and block rules need neither subscriptions nor nodes.
+        var targets = normalized.Target.Kind is RouteKind.Automatic or RouteKind.FixedNode
+            ? subscriptions.ToDictionary(record => record.Id, StringComparer.Ordinal)
+            : new Dictionary<string, SubscriptionRecord>();
+        _ = CompileTarget(normalized.Target, targets, normalized.DisplayName);
+        return normalized;
     }
 
     public static string CompileTarget(

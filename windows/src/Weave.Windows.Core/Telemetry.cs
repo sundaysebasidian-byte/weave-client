@@ -37,9 +37,24 @@ public static class RateFormat
     public static (string Value, string Unit) Total(long bytes)
     {
         bytes = Math.Max(0, bytes);
+        // Preserve the existing binary unit convention and precision while
+        // preventing large valid counters from growing into an oversized GB label.
+        if (bytes >= 1L << 60) return ((bytes / (decimal)(1L << 60)).ToString("F2", Invariant), "EB");
+        if (bytes >= 1L << 50) return ((bytes / (decimal)(1L << 50)).ToString("F2", Invariant), "PB");
+        if (bytes >= 1L << 40) return ((bytes / (decimal)(1L << 40)).ToString("F2", Invariant), "TB");
         if (bytes >= 1L << 30) return ((bytes / (double)(1L << 30)).ToString("F2", Invariant), "GB");
         if (bytes >= 1L << 20) { var mb = bytes / (double)(1L << 20); return (mb >= 100 ? mb.ToString("F0", Invariant) : mb.ToString("F1", Invariant), "MB"); }
         return ((bytes / 1024.0).ToString("F0", Invariant), "KB");
+    }
+
+    /// <summary>Observed complete pair, summed without the display counter's saturation.
+    /// At a component's representable ceiling, report a conservative lower bound.</summary>
+    public static string? ExactTotalBytes(EngineTrafficTotals? totals)
+    {
+        if (totals is not { Download: >= 0, Upload: >= 0 } pair) return null;
+        var sum = (ulong)pair.Download + (ulong)pair.Upload;
+        var prefix = pair.Download == long.MaxValue || pair.Upload == long.MaxValue ? "≥" : "";
+        return prefix + sum.ToString("N0", Invariant) + " B";
     }
 
     public static string Duration(TimeSpan span)
@@ -62,6 +77,8 @@ public sealed class TrafficSeries(int capacity = 60)
 
     public int Capacity => capacity;
     public int Count => _count;
+    // Count stops advancing when full; the renderer still needs to see each successful mutation.
+    public long Revision { get; private set; }
     public long TotalDown { get; private set; }
     public long TotalUp { get; private set; }
 
@@ -76,10 +93,11 @@ public sealed class TrafficSeries(int capacity = 60)
         _elapsed += seconds;
         _sampleTime[slot] = _elapsed;
         _down[slot] = down; _up[slot] = up;
+        Revision++;
         TotalDown += (long)(down * seconds); TotalUp += (long)(up * seconds);
     }
 
-    public void Clear() { _start = 0; _count = 0; _elapsed = 0; TotalDown = 0; TotalUp = 0; }
+    public void Clear() { _start = 0; _count = 0; _elapsed = 0; TotalDown = 0; TotalUp = 0; Revision++; }
 
     private int Slot(int index) => (uint)index < (uint)_count ? (_start + index) % capacity : throw new ArgumentOutOfRangeException(nameof(index));
     public long LastDown => _count == 0 ? 0 : DownAt(_count - 1);
@@ -156,8 +174,44 @@ public sealed class NodeHistory(int capacity = 12)
     public void Clear() => _samples.Clear();
 }
 
+internal readonly record struct SubscriptionHealthCoverage(int Total, int Tested, int Responded)
+{
+    // Untested is neither a failure nor evidence of full-catalog health.
+    internal double? CompleteFraction => Total > 0 && Tested == Total ? (double)Responded / Total : null;
+
+    internal string ShortText(string language) => L.Format($"已测 {Tested}/{Total} · 响应 {Responded}", language);
+
+    internal string Describe(string language) => L.Format(
+        $"历史测速覆盖：{Tested}/{Total} 个节点已有记录；其中 {Responded} 个最近一次有响应。未测节点状态未知，不计为失败。此处不是实时连接状态。", language);
+}
+
 public static class SubscriptionHealth
 {
+    internal static SubscriptionHealthCoverage MeasureCoverage(IEnumerable<ProxyNode> nodes, NodeHistory history)
+    {
+        int total = 0, tested = 0, responded = 0;
+        var seenTested = new HashSet<string>(StringComparer.Ordinal);
+        HashSet<string>? ambiguous = null;
+        foreach (var node in nodes)
+        {
+            total++;
+            if (node is null || string.IsNullOrEmpty(node.Id)) continue;
+            var (done, last) = history.Latest(node.Id);
+            if (!done) continue;
+            if (seenTested.Add(node.Id))
+            { tested++; if (last.HasValue) responded++; }
+            else
+            {
+                // History is keyed by ID. Two rows with the same ID cannot
+                // establish either row's individual response evidence.
+                ambiguous ??= new(StringComparer.Ordinal);
+                if (ambiguous.Add(node.Id))
+                { tested--; if (last.HasValue) responded--; }
+            }
+        }
+        return new(total, tested, responded);
+    }
+
     /// <summary>
     /// Share of a subscription's nodes that answered in the last measurement; null while nothing has been measured.
     /// A subscription with no node measured yet is "unknown", not "bad".
