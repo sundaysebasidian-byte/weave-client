@@ -1,0 +1,392 @@
+{
+  "schema": "weave-native053-target24-v1",
+  "product": "99214d6860c18e53525acc8e801bd50cf4ed0320",
+  "priorRun": 52755773331,
+  "priorHead": "04ccc50a9f3804f32b721f1dcc968f802eea3945",
+  "priorSourceManifestSHA256": "48801f1389c4d52102cfacef703e81893ec086a438f0efa479ba7f3788098f87",
+  "priorRawSHA256": "7ecc49114c5368dea56f343d2cbec1b271e14893c3f5273b8be62deed2b60ba5",
+  "priorStrictReceiptSHA256": "2c18374d8ccc121f6c779d7b7a1d2df03d9149199a1cf736749dfe5ddf77fbc0",
+  "originalPlanSHA256": "49afba35e211de20dff52bb3ecad3a21180d94089e1b9e46dfbb3abc22725f65",
+  "priorAccepted36": [
+    "traffic-saturation-zh-compact",
+    "traffic-full-en-wide",
+    "traffic-localization-en-compact",
+    "traffic-rate-freshness-en-compact",
+    "typed-observer",
+    "typed-reopen-observer",
+    "typed-share-lifecycle-en-wide",
+    "typed-status-layout-en-wide",
+    "typed-status-layout-en-compact",
+    "typed-status-layout-zh-wide",
+    "typed-status-layout-zh-compact",
+    "typed-network-settings-zh-compact",
+    "typed-network-reopen-zh-compact",
+    "typed-knot-lifecycle-en-wide",
+    "typed-knot-lifecycle-zh-wide",
+    "typed-diagnostics-lifecycle-en-wide",
+    "typed-diagnostics-lifecycle-zh-compact",
+    "typed-failed-retry-en-wide",
+    "typed-batch-delete-en-wide",
+    "typed-batch-delete-reopen-zh-compact",
+    "typed-import-ingress-en-wide",
+    "typed-import-ingress-reopen-zh-compact",
+    "typed-navigation-visits-zh-compact",
+    "typed-inspector-session-lease-en-wide",
+    "typed-camera-clipboard-privacy-en-compact",
+    "typed-home-applied-exit-member-en-wide",
+    "typed-update-installer-lease-zh-compact",
+    "typed-reviewed-profile-import-undo-en-wide",
+    "typed-reviewed-profile-reopen-zh-compact",
+    "typed-node-quality-selection-zh-compact",
+    "typed-proxy-snapshot-en-wide",
+    "typed-proxy-recovery-en-wide",
+    "typed-domain-rule-recovery-zh-compact",
+    "typed-reconnect-stop-lease-en-wide",
+    "typed-startup-health-lease-en-wide",
+    "typed-network-event-lease-en-wide"
+  ],
+  "required24": [
+    "traffic-full-zh-compact",
+    "traffic-localization-zh-wide",
+    "traffic-rate-freshness-en-wide",
+    "traffic-rate-freshness-zh-compact",
+    "traffic-rate-freshness-zh-wide",
+    "typed-selected-all",
+    "typed-review-persistence",
+    "typed-stale",
+    "typed-cancel",
+    "typed-reopen-selected-all",
+    "typed-reopen-cancel",
+    "typed-share-lifecycle-zh-compact",
+    "typed-network-settings-en-wide",
+    "typed-network-reopen-en-wide",
+    "typed-recheck-lifecycle-en-wide",
+    "typed-recheck-lifecycle-zh-compact",
+    "typed-route-editor-en-wide",
+    "typed-route-editor-reopen-zh-compact",
+    "typed-history-owner-zh-compact",
+    "typed-connection-draft-en-wide",
+    "typed-receive-owner-en-wide",
+    "typed-receive-owner-reopen-zh-compact",
+    "typed-reviewed-direct-ingress-en-wide",
+    "typed-node-selection-intent-zh-compact"
+  ],
+  "reopenDependencies": {
+    "typed-import-ingress-reopen-zh-compact": "typed-import-ingress-en-wide",
+    "typed-reviewed-profile-reopen-zh-compact": "typed-reviewed-profile-import-undo-en-wide",
+    "typed-route-editor-reopen-zh-compact": "typed-route-editor-en-wide",
+    "typed-network-reopen-en-wide": "typed-network-settings-en-wide",
+    "typed-network-reopen-zh-compact": "typed-network-settings-zh-compact",
+    "typed-reopen-selected-all": "typed-selected-all",
+    "typed-reopen-cancel": "typed-cancel",
+    "typed-reopen-observer": "typed-observer",
+    "typed-batch-delete-reopen-zh-compact": "typed-batch-delete-en-wide",
+    "typed-receive-owner-reopen-zh-compact": "typed-receive-owner-en-wide"
+  },
+  "shards": [
+    {
+      "shard": 1,
+      "caseCount": 6,
+      "ordered": [
+        {
+          "name": "traffic-rate-freshness-en-wide",
+          "kind": "traffic",
+          "mode": "rate-freshness",
+          "locale": "en",
+          "layout": "wide",
+          "theme": "Light",
+          "tuple": "rate-freshness|en|wide|Light",
+          "maxSeconds": 185,
+          "index": 51
+        },
+        {
+          "name": "typed-network-settings-en-wide",
+          "kind": "typed",
+          "mode": "network-settings",
+          "locale": "en",
+          "layout": "wide",
+          "theme": "Dark",
+          "tuple": "network-settings|en|wide|Dark",
+          "maxSeconds": 105,
+          "index": 29
+        },
+        {
+          "name": "typed-network-reopen-en-wide",
+          "kind": "typed",
+          "mode": "network-reopen",
+          "locale": "en",
+          "layout": "wide",
+          "theme": "Dark",
+          "tuple": "network-reopen|en|wide|Dark",
+          "maxSeconds": 50,
+          "index": 30
+        },
+        {
+          "name": "traffic-localization-zh-wide",
+          "kind": "traffic",
+          "mode": "localization",
+          "locale": "zh",
+          "layout": "wide",
+          "theme": "Dark",
+          "tuple": "localization|zh|wide|Dark",
+          "maxSeconds": 65,
+          "index": 59
+        },
+        {
+          "name": "typed-route-editor-en-wide",
+          "kind": "typed",
+          "mode": "route-editor",
+          "locale": "en",
+          "layout": "wide",
+          "theme": "Dark",
+          "tuple": "route-editor|en|wide|Dark",
+          "maxSeconds": 105,
+          "index": 19
+        },
+        {
+          "name": "typed-route-editor-reopen-zh-compact",
+          "kind": "typed",
+          "mode": "route-editor-reopen",
+          "locale": "zh",
+          "layout": "compact",
+          "theme": "Light",
+          "tuple": "route-editor-reopen|zh|compact|Light",
+          "maxSeconds": 50,
+          "index": 20
+        }
+      ],
+      "dependencies": {
+        "typed-route-editor-reopen-zh-compact": "typed-route-editor-en-wide",
+        "typed-network-reopen-en-wide": "typed-network-settings-en-wide"
+      }
+    },
+    {
+      "shard": 2,
+      "caseCount": 6,
+      "ordered": [
+        {
+          "name": "typed-selected-all",
+          "kind": "typed",
+          "mode": "selected-all",
+          "locale": "en",
+          "layout": "wide",
+          "theme": null,
+          "tuple": "selected-all|en|wide",
+          "maxSeconds": 105,
+          "index": 34
+        },
+        {
+          "name": "typed-reopen-selected-all",
+          "kind": "typed",
+          "mode": "reopen-selected-all",
+          "locale": "en",
+          "layout": "wide",
+          "theme": null,
+          "tuple": "reopen-selected-all|en|wide",
+          "maxSeconds": 50,
+          "index": 38
+        },
+        {
+          "name": "typed-history-owner-zh-compact",
+          "kind": "typed",
+          "mode": "history-owner",
+          "locale": "zh",
+          "layout": "compact",
+          "theme": "Dark",
+          "tuple": "history-owner|zh|compact|Dark",
+          "maxSeconds": 155,
+          "index": 42
+        },
+        {
+          "name": "traffic-full-zh-compact",
+          "kind": "traffic",
+          "mode": "full",
+          "locale": "zh",
+          "layout": "compact",
+          "theme": "Light",
+          "tuple": "full|zh|compact|Light",
+          "maxSeconds": 185,
+          "index": 57
+        },
+        {
+          "name": "typed-node-selection-intent-zh-compact",
+          "kind": "typed",
+          "mode": "node-selection-intent",
+          "locale": "zh",
+          "layout": "compact",
+          "theme": "Dark",
+          "tuple": "node-selection-intent|zh|compact|Dark",
+          "maxSeconds": 155,
+          "index": 8
+        },
+        {
+          "name": "typed-recheck-lifecycle-en-wide",
+          "kind": "typed",
+          "mode": "recheck-lifecycle",
+          "locale": "en",
+          "layout": "wide",
+          "theme": "Dark",
+          "tuple": "recheck-lifecycle|en|wide|Dark",
+          "maxSeconds": 105,
+          "index": 25
+        }
+      ],
+      "dependencies": {
+        "typed-reopen-selected-all": "typed-selected-all"
+      }
+    },
+    {
+      "shard": 3,
+      "caseCount": 6,
+      "ordered": [
+        {
+          "name": "typed-cancel",
+          "kind": "typed",
+          "mode": "cancel",
+          "locale": "zh",
+          "layout": "compact",
+          "theme": null,
+          "tuple": "cancel|zh|compact",
+          "maxSeconds": 105,
+          "index": 37
+        },
+        {
+          "name": "typed-reopen-cancel",
+          "kind": "typed",
+          "mode": "reopen-cancel",
+          "locale": "zh",
+          "layout": "compact",
+          "theme": null,
+          "tuple": "reopen-cancel|zh|compact",
+          "maxSeconds": 50,
+          "index": 39
+        },
+        {
+          "name": "typed-review-persistence",
+          "kind": "typed",
+          "mode": "review-persistence",
+          "locale": "zh",
+          "layout": "compact",
+          "theme": null,
+          "tuple": "review-persistence|zh|compact",
+          "maxSeconds": 105,
+          "index": 35
+        },
+        {
+          "name": "typed-stale",
+          "kind": "typed",
+          "mode": "stale",
+          "locale": "en",
+          "layout": "wide",
+          "theme": null,
+          "tuple": "stale|en|wide",
+          "maxSeconds": 105,
+          "index": 36
+        },
+        {
+          "name": "typed-share-lifecycle-zh-compact",
+          "kind": "typed",
+          "mode": "share-lifecycle",
+          "locale": "zh",
+          "layout": "compact",
+          "theme": null,
+          "tuple": "share-lifecycle|zh|compact",
+          "maxSeconds": 105,
+          "index": 22
+        },
+        {
+          "name": "typed-recheck-lifecycle-zh-compact",
+          "kind": "typed",
+          "mode": "recheck-lifecycle",
+          "locale": "zh",
+          "layout": "compact",
+          "theme": "Dark",
+          "tuple": "recheck-lifecycle|zh|compact|Dark",
+          "maxSeconds": 105,
+          "index": 26
+        }
+      ],
+      "dependencies": {
+        "typed-reopen-cancel": "typed-cancel"
+      }
+    },
+    {
+      "shard": 4,
+      "caseCount": 6,
+      "ordered": [
+        {
+          "name": "typed-receive-owner-en-wide",
+          "kind": "typed",
+          "mode": "receive-owner",
+          "locale": "en",
+          "layout": "wide",
+          "theme": "Dark",
+          "tuple": "receive-owner|en|wide|Dark",
+          "maxSeconds": 155,
+          "index": 46
+        },
+        {
+          "name": "typed-receive-owner-reopen-zh-compact",
+          "kind": "typed",
+          "mode": "receive-owner-reopen",
+          "locale": "zh",
+          "layout": "compact",
+          "theme": "Dark",
+          "tuple": "receive-owner-reopen|zh|compact|Dark",
+          "maxSeconds": 50,
+          "index": 47
+        },
+        {
+          "name": "typed-connection-draft-en-wide",
+          "kind": "typed",
+          "mode": "connection-draft",
+          "locale": "en",
+          "layout": "wide",
+          "theme": "Dark",
+          "tuple": "connection-draft|en|wide|Dark",
+          "maxSeconds": 155,
+          "index": 43
+        },
+        {
+          "name": "traffic-rate-freshness-zh-wide",
+          "kind": "traffic",
+          "mode": "rate-freshness",
+          "locale": "zh",
+          "layout": "wide",
+          "theme": "Light",
+          "tuple": "rate-freshness|zh|wide|Light",
+          "maxSeconds": 185,
+          "index": 54
+        },
+        {
+          "name": "traffic-rate-freshness-zh-compact",
+          "kind": "traffic",
+          "mode": "rate-freshness",
+          "locale": "zh",
+          "layout": "compact",
+          "theme": "Dark",
+          "tuple": "rate-freshness|zh|compact|Dark",
+          "maxSeconds": 185,
+          "index": 52
+        },
+        {
+          "name": "typed-reviewed-direct-ingress-en-wide",
+          "kind": "typed",
+          "mode": "reviewed-direct-ingress",
+          "locale": "en",
+          "layout": "wide",
+          "theme": "Dark",
+          "tuple": "reviewed-direct-ingress|en|wide|Dark",
+          "maxSeconds": 155,
+          "index": 50
+        }
+      ],
+      "dependencies": {
+        "typed-receive-owner-reopen-zh-compact": "typed-receive-owner-en-wide"
+      }
+    }
+  ],
+  "originalSingleRunBudgetMS": 2400000,
+  "ordinaryManifestSHA256": "a9e55597e178159018c053dba8ad360ced6f98a15fe1c647a1f0a60dd20aacd8",
+  "oldNativeCredit": 0
+}
