@@ -12,7 +12,7 @@ jobs:
       github.ref == 'refs/heads/weave-ftl-cloud-qa' &&
       github.workflow_ref == 'sundaysebasidian-byte/weave-client/.github/workflows/ftl-spark-dispatch.yml@refs/heads/weave-ftl-cloud-qa' &&
       github.event_name == 'push' &&
-      github.event.before == 'a8adc23d2da80916752023c9855c25ed6d349d03' &&
+      github.event.before == 'ede96ea5b7390da8807d222514e4724a480b5b2f' &&
       github.event.created == false &&
       github.event.deleted == false &&
       github.event.forced == false &&
@@ -22,7 +22,7 @@ jobs:
       id-token: write
     uses: sundaysebasidian-byte/weave-client/.github/workflows/ftl-arm64-worker.yml@6fb147f6e7c9e037105afbd2c4a68f5f9914cdbd
     with:
-      mode: 'fast'
-      manifest: '{}'
+      mode: 'full'
+      manifest: '{"device_form":"VIRTUAL","device_model":"MediumPhone.arm","direct_source":{"bytes":394620,"id":18237918983,"members":{"direct-source.json":{"bytes":5373,"sha256":"010fb8cee853a2dd997294e1b7ee767df22a278cd382b9324c24ababe46cc4c1"},"roster.json":{"bytes":171377,"sha256":"09652aa085d36a9b86581874682cec4bae1119be5fbb512b16ff55097b6f0965"},"source-pins.zip":{"bytes":374489,"sha256":"8fe8dbee011b0cfd2d3cd78cc7f1899923d8c6ace1357d45fb211223eef1a0ae"}},"sha256":"db21c9b7526b09284c05e3dcde834463576f2209caa8fd37f96d4817dfaf5582"},"linux_build_job":163248904368,"mode":"full","ordinary":{"app_bytes":114580188,"app_sha":"e94ec467676fa76f624efbd6d40bcafbbeeca669181dd6cd44da84978162d688","archive_bytes":53121824,"archive_sha":"0e04620c328d334211503664dfe39c996fa8f327b6532137a2347339bbe250b4","artifact":18237878530,"base":"bb8c5aef704f7961ff3270d03da8bec74965a55e","branch":"ux/android-daily-0.8.39-b207-1230","checkout":"b482d24c4425377d44ec9000a0b36d487cf7897a","core_sha":"65a02aab445b9356ba59d5d9e7526dc283744c25e28e00659629d822444842aa","head":"8a69be4865b0c05658f966c1bc8733c07a71dc87","job":163248903833,"pr":296,"receipt_bytes":383,"receipt_sha":"4c861a0f89cdc09d75bfd8c98ab70751b39ce5438640f01fdbe9ad6462f00bdc","run":52744786435,"test_bytes":3467583,"test_sha":"68d7e5520e05b4f9a8bdd915ac5d2e31ca73da42c5a5574bbcd79ee5029aca47","tree":"50b921b821218742b941321c7d0a8c4a45eb2ecd"},"phase_counts":{"h1":1,"h4":1,"import":3,"picker":2,"quality":289,"routing":67,"storage":182,"vpn":4},"picker":{"bytes":53121254,"id":18238778129,"members":{"androidTest/debug/app-debug-androidTest.apk":{"bytes":3467551,"sha256":"66990c9c149404b6b51e0f825ca793cb79413bfe43a9e6b97765da607f4cfb8c"},"debug/app-arm64-v8a-debug.apk":{"bytes":114580392,"sha256":"9db12e58760ef763acf55794a049fe31b22f475a33abd49be53644fa0496ae49"}},"sha256":"83ed5bd06f5085ad6983ccf410a0f8f3a4fa6e1c2a3e6056a2e0528d98bb27d9"},"roster_sha256":"aad6afa6c004ab1528a34f6d7c27185a60eefa39d6aa0a49fd73a97df535a954","signing":{"bytes":23858787,"id":18239685859,"members":{"signing-manifest.json":{"bytes":495,"sha256":"b0cb6f5d19ff35fa19e9d2d50d6ca2000d033e9e45528e5ded2846519dac6afd"},"unsigned.apk":{"bytes":24678784,"sha256":"eacd0b5150895b383e159813676b44e591f9d18f8972a4c01287b61f9cbbdfcf"}},"sha256":"4a6cee1bcb379357376025aae8a53a1f748d7df8aad60918d8852d1a91ef3a8d"},"version":{"code":207,"name":"0.8.39"}}'
       expected_worker_sha: '6fb147f6e7c9e037105afbd2c4a68f5f9914cdbd'
-      claim_only: true
+      claim_only: false
