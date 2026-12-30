@@ -1,0 +1,115 @@
+name: Exact root-approved public ARM64 release worker
+on:
+  workflow_call:
+    inputs:
+      expected_worker_sha:
+        type: string
+        required: true
+      expected_manifest_sha:
+        type: string
+        required: true
+      claim_only:
+        type: boolean
+        required: true
+permissions: {}
+concurrency:
+  group: weave-root-approved-android-release
+  cancel-in-progress: false
+jobs:
+  claim:
+    if: >-
+      inputs.claim_only &&
+      github.repository == 'sundaysebasidian-byte/weave-client' &&
+      github.repository_id == '1335945585' &&
+      github.repository_owner_id == '292981763' &&
+      github.ref == 'refs/heads/weave-release-publisher' &&
+      github.workflow_ref == 'sundaysebasidian-byte/weave-client/.github/workflows/weave-release-publish.yml@refs/heads/weave-release-publisher' &&
+      github.event_name == 'push' && github.event.before != github.sha &&
+      github.event.created == false && github.event.deleted == false && github.event.forced == false &&
+      github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ inputs.expected_worker_sha }}
+          path: exact-release-worker
+          persist-credentials: false
+      - name: Exact immutable release worker
+        env:
+          EXPECTED_WORKER_SHA: ${{ inputs.expected_worker_sha }}
+        run: |
+          set -euo pipefail
+          test "$(git -C exact-release-worker rev-parse HEAD)" = "$EXPECTED_WORKER_SHA"
+      - name: Claim-only qualification (no bridge or release)
+        env:
+          EXPECTED_WORKER_SHA: ${{ inputs.expected_worker_sha }}
+          EXPECTED_MANIFEST_SHA256: ${{ inputs.expected_manifest_sha }}
+          CLAIM_ONLY: 'true'
+        run: |
+          set +x
+          set -euo pipefail
+          python3.12 -I -B exact-release-worker/tools/cloud-release/publisher.py
+  publish:
+    if: >-
+      !inputs.claim_only &&
+      github.repository == 'sundaysebasidian-byte/weave-client' &&
+      github.repository_id == '1335945585' &&
+      github.repository_owner_id == '292981763' &&
+      github.ref == 'refs/heads/weave-release-publisher' &&
+      github.workflow_ref == 'sundaysebasidian-byte/weave-client/.github/workflows/weave-release-publish.yml@refs/heads/weave-release-publisher' &&
+      github.event_name == 'push' && github.event.before != github.sha &&
+      github.event.created == false && github.event.deleted == false && github.event.forced == false &&
+      github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      actions: read
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ inputs.expected_worker_sha }}
+          path: exact-release-worker
+          persist-credentials: false
+      - name: Exact immutable release worker
+        env:
+          EXPECTED_WORKER_SHA: ${{ inputs.expected_worker_sha }}
+        run: |
+          set -euo pipefail
+          test "$(git -C exact-release-worker rev-parse HEAD)" = "$EXPECTED_WORKER_SHA"
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        if: ${{ !inputs.claim_only }}
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Pinned official APK verification tools only
+        if: ${{ !inputs.claim_only }}
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          python3.12 -I -B exact-release-worker/tools/cloud-release/prepare-tools.py "$RUNNER_TEMP/weave-release-tools"
+      - name: Exact root-authorized assets, one verified draft and public release
+        if: ${{ !inputs.claim_only }}
+        timeout-minutes: 20
+        env:
+          EXPECTED_WORKER_SHA: ${{ inputs.expected_worker_sha }}
+          EXPECTED_MANIFEST_SHA256: ${{ inputs.expected_manifest_sha }}
+          CLAIM_ONLY: 'false'
+          GH_RELEASE_TOKEN: ${{ github.token }}
+          WEAVE_RELEASE_TOOLS: ${{ runner.temp }}/weave-release-tools
+        run: |
+          set +x
+          set -euo pipefail
+          umask 077
+          python3.12 -I -B exact-release-worker/tools/cloud-release/publisher.py
+      - name: Cleanup owned transient release asset copies (not GitHub draft)
+        if: ${{ always() && !inputs.claim_only }}
+        run: |
+          set -euo pipefail
+          test -n "$RUNNER_TEMP"
+          rm -rf -- "$RUNNER_TEMP/weave-root-approved-release" "$RUNNER_TEMP/weave-release-tools"
