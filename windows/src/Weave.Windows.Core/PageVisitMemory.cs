@@ -54,8 +54,14 @@ internal sealed class PageVisitMemory
     internal bool TryPlanRestore(Visit visit, Viewport view, out double target)
     {
         target = 0;
-        if (!OwnsRestore(visit) || !double.IsFinite(visit.Offset) || visit.Offset < 0 ||
-            !double.IsFinite(view.PageHeight) || view.PageHeight <= 0 ||
+        if (!OwnsRestore(visit) || !double.IsFinite(visit.Offset) || visit.Offset < 0 || !IsMeasuredViewport(view)) return false;
+        target = Math.Min(visit.Offset, view.ScrollableHeight);
+        return true;
+    }
+
+    internal static bool IsMeasuredViewport(Viewport view)
+    {
+        if (!double.IsFinite(view.PageHeight) || view.PageHeight <= 0 ||
             !double.IsFinite(view.StackHeight) || view.StackHeight <= 0 ||
             !double.IsFinite(view.ExtentHeight) || view.ExtentHeight < 0 ||
             !double.IsFinite(view.ViewportHeight) || view.ViewportHeight <= 0 ||
@@ -77,7 +83,6 @@ internal sealed class PageVisitMemory
         if (stackDelta > LayoutTolerance ||
             Math.Abs(span - view.ScrollableHeight) > LayoutTolerance ||
             extentDelta > view.VerticalPadding + LayoutTolerance) return false;
-        target = Math.Min(visit.Offset, view.ScrollableHeight);
         return true;
     }
 

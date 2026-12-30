@@ -41,19 +41,109 @@ public sealed partial class MainWindow
         RefreshDomainDraftSurface();
     }
 
+    private sealed record DomainEditorReveal(PageVisitMemory.Visit? Visit, int Mode, string Draft, string Saved, string Message)
+    {
+        internal bool FocusAttempted { get; set; }
+        internal bool FocusAcquired { get; set; }
+    }
+    private DomainEditorReveal? _domainEditorReveal;
+
+    private bool OwnsDomainEditorReveal(DomainEditorReveal reveal) =>
+        ReferenceEquals(_domainEditorReveal, reveal) && !_closed && !_shuttingDown && !_hiddenToTray && !_minimized && !_busy &&
+        _page == "2" && reveal.Visit is not null && _pageVisits.IsCurrent(reveal.Visit) && _dataLoaded && _model.LibraryViewUsable &&
+        DomainRulesExpander.IsExpanded && RoutingSelector.SelectedIndex == reveal.Mode &&
+        DomainRulesBox.Text == reveal.Draft && _domainDraft.Committed == reveal.Saved &&
+        MessageText.Text == reveal.Message;
+
+    private void RetireDomainRevealIfInputChanged()
+    {
+        if (_domainEditorReveal is { } reveal &&
+            (DomainRulesBox.Text != reveal.Draft || RoutingSelector.SelectedIndex != reveal.Mode))
+            _domainEditorReveal = null;
+    }
+
+    private void DomainEditorGotFocus()
+    {
+        if (_domainEditorReveal is { FocusAttempted: true } reveal && OwnsDomainEditorReveal(reveal) &&
+            DomainRulesBox.FocusState != FocusState.Unfocused) reveal.FocusAcquired = true;
+    }
+
+    private void DomainEditorLostFocus()
+    {
+        if (_domainEditorReveal is { FocusAcquired: true } && DomainRulesBox.FocusState == FocusState.Unfocused)
+            _domainEditorReveal = null;
+    }
+
     private void QueueDomainEditorFocus(string expectedDraft, string expectedSaved, bool requireRuleMode = false)
     {
-        // Navigation itself restores the previous page scroll on its dispatcher
-        // callback. Queue this after that, and never steal focus following a
-        // later edit, navigation, library hold or close.
-        DispatcherQueue.TryEnqueue(() =>
+        _domainEditorReveal = null;
+        if (requireRuleMode && RoutingSelector.SelectedIndex != (int)RoutingMode.Rule) return;
+        var reveal = new DomainEditorReveal(_pageVisits.Current, RoutingSelector.SelectedIndex,
+            expectedDraft, expectedSaved, MessageText.Text);
+        _domainEditorReveal = reveal;
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
         {
-            if (_closed || _shuttingDown || _busy || _page != "2" || !_dataLoaded || !_model.LibraryViewUsable ||
-                !DomainRulesExpander.IsExpanded || DomainRulesBox.Text != expectedDraft || _domainDraft.Committed != expectedSaved ||
-                requireRuleMode && RoutingSelector.SelectedIndex != (int)RoutingMode.Rule) return;
-            DomainRulesBox.StartBringIntoView();
-            DomainRulesBox.Focus(FocusState.Programmatic);
+            if (!OwnsDomainEditorReveal(reveal)) return;
+            RootGrid.UpdateLayout();
+            if (!OwnsDomainEditorReveal(reveal)) return;
+            // Correction is an explicit action on this visit, not the old
+            // remembered position. Retire competing pending page restoration
+            // before giving the editor actual focus and a measured reveal.
+            if (DomainPageLayoutCoherent()) ReleasePageRestoreForUser();
+            else AbandonPageRestore();
+            if (!OwnsDomainEditorReveal(reveal)) return;
+            var autoBring = ContentScroll.BringIntoViewOnFocusChange;
+            bool focusAccepted;
+            try
+            {
+                ContentScroll.BringIntoViewOnFocusChange = false;
+                reveal.FocusAttempted = true;
+                focusAccepted = DomainRulesBox.Focus(FocusState.Programmatic);
+                if (focusAccepted && OwnsDomainEditorReveal(reveal) && DomainRulesBox.FocusState != FocusState.Unfocused)
+                    reveal.FocusAcquired = true;
+            }
+            finally { ContentScroll.BringIntoViewOnFocusChange = autoBring; }
+            if (!OwnsDomainEditorReveal(reveal)) return;
+            RootGrid.UpdateLayout();
+            if (!OwnsDomainEditorReveal(reveal)) return;
+            if (TryMeasureDomainReveal(out var target, out _, out _))
+                ContentScroll.ChangeView(null, target, null, !PageMotion.AnimationsAllowed);
+            else
+                DomainRulesBox.StartBringIntoView(new BringIntoViewOptions
+                {
+                    VerticalAlignmentRatio = 0.35,
+                    AnimationDesired = PageMotion.AnimationsAllowed,
+                });
+            if (!focusAccepted && ReferenceEquals(_domainEditorReveal, reveal)) _domainEditorReveal = null;
         });
+    }
+
+    private bool DomainPageLayoutCoherent() =>
+        ContentScroll.IsLoaded && PageStack.IsLoaded && RoutesPanel.IsLoaded && RoutesPanel.Visibility == Visibility.Visible &&
+        ReferenceEquals(ContentScroll.Content, PageStack) && double.IsFinite(ContentScroll.ZoomFactor) &&
+        Math.Abs(ContentScroll.ZoomFactor - 1) <= 0.001 &&
+        PageVisitMemory.IsMeasuredViewport(new PageVisitMemory.Viewport(RoutesPanel.ActualHeight, PageStack.ActualHeight,
+            ContentScroll.ExtentHeight, ContentScroll.ViewportHeight, ContentScroll.ScrollableHeight,
+            ContentScroll.Padding.Top + ContentScroll.Padding.Bottom));
+
+    private bool TryMeasureDomainReveal(out double target, out double above, out double below)
+    {
+        target = above = below = 0;
+        return DomainPageLayoutCoherent() &&
+            TryMeasureEditorReveal(DomainRulesBox, MessageBar.Visibility == Visibility.Visible &&
+                MessageBar.Opacity > 0 && MessageBar.IsHitTestVisible, out target, out above, out below);
+    }
+
+    private void DomainRulesBox_BringIntoViewRequested(UIElement sender, BringIntoViewRequestedEventArgs args)
+    {
+        if (_domainEditorReveal is not { } reveal || !OwnsDomainEditorReveal(reveal) ||
+            !IsEditorDescendant(DomainRulesBox, args.OriginalSource as DependencyObject) ||
+            !IsEditorDescendant(DomainRulesBox, args.TargetElement) ||
+            !TryMeasureDomainReveal(out _, out var above, out var below)) return;
+        args.TargetElement = DomainRulesBox;
+        args.TargetRect = new global::Windows.Foundation.Rect(0, -above,
+            DomainRulesBox.ActualWidth, DomainRulesBox.ActualHeight + above + below);
+        args.AnimationDesired = PageMotion.AnimationsAllowed;
     }
 
     private void OpenDomainEditorForCorrection(bool requireRuleMode)

@@ -65,6 +65,11 @@ public sealed partial class MainWindow : Window
         LoadLanguage();
         InitializeComponent();
         CustomDnsBox.BringIntoViewRequested += CustomDnsBox_BringIntoViewRequested;
+        DomainRulesBox.BringIntoViewRequested += DomainRulesBox_BringIntoViewRequested;
+        DomainRulesBox.GotFocus += (_, _) => DomainEditorGotFocus();
+        DomainRulesBox.LostFocus += (_, _) => DomainEditorLostFocus();
+        DomainRulesBox.TextChanging += (_, _) => RetireDomainRevealIfInputChanged();
+        RoutingSelector.SelectionChanged += (_, _) => RetireDomainRevealIfInputChanged();
         CustomDnsBox.GotFocus += (_, _) => DnsValidationEditorGotFocus();
         CustomDnsBox.LostFocus += (_, _) => DnsValidationEditorLostFocus();
         // TextChanging observes real draft edits synchronously, before a
@@ -72,8 +77,9 @@ public sealed partial class MainWindow : Window
         CustomDnsBox.TextChanging += (_, _) => RetireDnsRevealIfInputChanged();
         // A deliberate new user input supersedes deferred automatic focus,
         // even if the editor has not yet acquired it.
-        RootGrid.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, _) => _dnsValidationReveal = null), true);
-        RootGrid.PreviewKeyDown += (_, _) => _dnsValidationReveal = null;
+        RootGrid.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, _) => { _dnsValidationReveal = null; _domainEditorReveal = null; }), true);
+        RootGrid.AddHandler(UIElement.PointerWheelChangedEvent, new PointerEventHandler((_, _) => _domainEditorReveal = null), true);
+        RootGrid.PreviewKeyDown += (_, _) => { _dnsValidationReveal = null; _domainEditorReveal = null; };
         _routeLabels = new(_model.Subscriptions, _model.AppRoutes,
             () => _dataLoaded && _model.LibraryViewUsable,
             work => DispatcherQueue.TryEnqueue(() => { if (!_closed) work(); }),
@@ -151,6 +157,7 @@ public sealed partial class MainWindow : Window
             if (_shutdownComplete) return;
             args.Cancel = true;
             _dnsValidationReveal = null;
+            _domainEditorReveal = null;
             AbandonPageRestore();
             if (_closeToTray && _tray?.Available == true && !_shuttingDown) { _hiddenToTray = true; StopSampling(); SyncDashboardTelemetry(); Knot.StopWeaving(); AppWindow.Hide(); return; }
             await ShutdownAsync(closeWindow: true);
@@ -161,12 +168,12 @@ public sealed partial class MainWindow : Window
             var minimized = IsMinimized();
             if (minimized == _minimized) return;
             _minimized = minimized;
-            if (minimized) { _dnsValidationReveal = null; AbandonPageRestore(); }
+            if (minimized) { _dnsValidationReveal = null; _domainEditorReveal = null; AbandonPageRestore(); }
             DispatcherQueue.TryEnqueue(UpdateSampling);
         };
         Activated += (_, args) =>
         {
-            if (args.WindowActivationState == WindowActivationState.Deactivated) { _dnsValidationReveal = null; AbandonPageRestore(); }
+            if (args.WindowActivationState == WindowActivationState.Deactivated) { _dnsValidationReveal = null; _domainEditorReveal = null; AbandonPageRestore(); }
             if (!_closed) UpdateSampling();
         };
         UpdateStatus();
@@ -1028,8 +1035,8 @@ public sealed partial class MainWindow : Window
     private void CustomDnsBox_BringIntoViewRequested(UIElement sender, BringIntoViewRequestedEventArgs args)
     {
         if (_dnsValidationReveal is not { } reveal || !OwnsDnsValidationReveal(reveal) ||
-            !IsDnsEditorDescendant(args.OriginalSource as DependencyObject) ||
-            !IsDnsEditorDescendant(args.TargetElement) ||
+            !IsEditorDescendant(CustomDnsBox, args.OriginalSource as DependencyObject) ||
+            !IsEditorDescendant(CustomDnsBox, args.TargetElement) ||
             !TryMeasureDnsReveal(out _, out var above, out var below)) return;
         args.TargetElement = CustomDnsBox;
         args.TargetRect = new global::Windows.Foundation.Rect(0, -above,
@@ -1037,24 +1044,27 @@ public sealed partial class MainWindow : Window
         args.AnimationDesired = PageMotion.AnimationsAllowed;
     }
 
-    private bool IsDnsEditorDescendant(DependencyObject? child)
+    private static bool IsEditorDescendant(FrameworkElement editorBox, DependencyObject? child)
     {
         for (var i = 0; child is not null && i < 64; i++)
         {
-            if (ReferenceEquals(child, CustomDnsBox)) return true;
+            if (ReferenceEquals(child, editorBox)) return true;
             child = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(child);
         }
         return false;
     }
 
-    private bool TryMeasureDnsReveal(out double target, out double above, out double below)
+    private bool TryMeasureDnsReveal(out double target, out double above, out double below) =>
+        TryMeasureEditorReveal(CustomDnsBox, true, out target, out above, out below);
+
+    private bool TryMeasureEditorReveal(FrameworkElement editorBox, bool reserveNotice, out double target, out double above, out double below)
     {
         target = above = below = 0;
         var xamlRoot = RootGrid.XamlRoot;
-        if (xamlRoot is null || !ReferenceEquals(CustomDnsBox.XamlRoot, xamlRoot) ||
+        if (xamlRoot is null || !ReferenceEquals(editorBox.XamlRoot, xamlRoot) ||
             !double.IsFinite(ContentScroll.ZoomFactor) || Math.Abs(ContentScroll.ZoomFactor - 1) > 0.001) return false;
         ScrollContentPresenter? presenter = null;
-        var current = (DependencyObject)CustomDnsBox;
+        var current = (DependencyObject)editorBox;
         for (var depth = 0; depth < 64 && !ReferenceEquals(current, ContentScroll); depth++)
         {
             var parent = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(current);
@@ -1069,8 +1079,9 @@ public sealed partial class MainWindow : Window
             element.TransformToVisual(null).TransformBounds(new global::Windows.Foundation.Rect(0, 0, width, height));
         var root = Bounds(RootGrid, RootGrid.ActualWidth, RootGrid.ActualHeight);
         var viewport = Bounds(presenter, presenter.ViewportWidth, presenter.ViewportHeight);
-        var editor = Bounds(CustomDnsBox, CustomDnsBox.ActualWidth, CustomDnsBox.ActualHeight);
-        var toast = Bounds(MessageBar, MessageBar.ActualWidth, MessageBar.ActualHeight);
+        var editor = Bounds(editorBox, editorBox.ActualWidth, editorBox.ActualHeight);
+        var toast = reserveNotice ? Bounds(MessageBar, MessageBar.ActualWidth, MessageBar.ActualHeight) :
+            new global::Windows.Foundation.Rect(viewport.X, viewport.Y + viewport.Height, viewport.Width, viewport.Height);
         return TryDnsRevealOffset(root, viewport, editor, toast, xamlRoot.RasterizationScale,
             ContentScroll.VerticalOffset, ContentScroll.ScrollableHeight, out target, out above, out below);
     }
