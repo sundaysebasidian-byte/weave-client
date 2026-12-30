@@ -1,0 +1,587 @@
+{
+  "schema": "weave-native60-continuation-v58",
+  "product": "6623131d779cbb663ff21cc5066606c47d0126f9",
+  "priorRun": 52696590482,
+  "priorHead": "9800765c585b5944451f790506cbc2bec50f62a8",
+  "priorSourceManifestSHA256": "bb52bbe9e013c3f33728125776d573c57e1252be7afb31f86fe04fcb33c8265b",
+  "priorOriginalPlanSHA256": "07d188a06354239554d798b7a650aa3082722e1ce778d5917ef0ea794aec0129",
+  "priorOrdinaryArtifactID": 18218827178,
+  "priorOrdinaryArtifactSHA256": "0d5ded455ceeed3d0f9cabc916331e5fce7ae018aa06638d9916f07a28188ab6",
+  "priorOrdinaryManifestSHA256": "ae57bcb102ab3dfe8c4c5122f9f4b3f1f13ca5165b01f0e185098e5739b4437d",
+  "priorRawFullSHA256": "1c06653f99fa79013286864c7b8bbefcf96b247c81bc494595cf930f1834aae0",
+  "priorStrict46": [
+    "typed-node-quality-selection-zh-compact",
+    "typed-startup-health-lease-en-wide",
+    "typed-status-layout-zh-wide",
+    "typed-route-editor-en-wide",
+    "typed-route-editor-reopen-zh-compact",
+    "typed-share-lifecycle-zh-compact",
+    "typed-recheck-lifecycle-zh-compact",
+    "typed-stale",
+    "typed-cancel",
+    "typed-reopen-cancel",
+    "typed-connection-draft-en-wide",
+    "typed-home-applied-exit-member-en-wide",
+    "typed-reviewed-profile-import-undo-en-wide",
+    "typed-reviewed-profile-reopen-zh-compact",
+    "typed-proxy-recovery-en-wide",
+    "typed-status-layout-en-wide",
+    "typed-status-layout-zh-compact",
+    "typed-diagnostics-lifecycle-zh-compact",
+    "typed-knot-lifecycle-zh-wide",
+    "typed-observer",
+    "typed-reopen-observer",
+    "typed-failed-retry-en-wide",
+    "typed-batch-delete-en-wide",
+    "typed-batch-delete-reopen-zh-compact",
+    "typed-import-ingress-en-wide",
+    "typed-import-ingress-reopen-zh-compact",
+    "typed-camera-clipboard-privacy-en-compact",
+    "typed-update-installer-lease-zh-compact",
+    "typed-proxy-snapshot-en-wide",
+    "typed-network-event-lease-en-wide",
+    "typed-diagnostics-lifecycle-en-wide",
+    "typed-knot-lifecycle-en-wide",
+    "typed-network-settings-zh-compact",
+    "typed-network-reopen-zh-compact",
+    "typed-reconnect-stop-lease-en-wide",
+    "typed-status-layout-en-compact",
+    "typed-share-lifecycle-en-wide",
+    "typed-recheck-lifecycle-en-wide",
+    "typed-network-settings-en-wide",
+    "typed-network-reopen-en-wide",
+    "typed-selected-all",
+    "typed-review-persistence",
+    "typed-reopen-selected-all",
+    "typed-history-owner-zh-compact",
+    "typed-receive-owner-en-wide",
+    "typed-receive-owner-reopen-zh-compact"
+  ],
+  "required14": [
+    "traffic-rate-freshness-zh-compact",
+    "traffic-full-zh-compact",
+    "traffic-localization-zh-wide",
+    "typed-node-selection-intent-zh-compact",
+    "traffic-rate-freshness-en-compact",
+    "typed-domain-rule-recovery-zh-compact",
+    "typed-navigation-visits-zh-compact",
+    "traffic-saturation-zh-compact",
+    "traffic-full-en-wide",
+    "traffic-localization-en-compact",
+    "typed-inspector-session-lease-en-wide",
+    "traffic-rate-freshness-en-wide",
+    "traffic-rate-freshness-zh-wide",
+    "typed-reviewed-direct-ingress-en-wide"
+  ],
+  "shards": [
+    {
+      "shard": 1,
+      "actualRawArtifact": 18218988215,
+      "rawZipSHA256": "0d2dd666bd6eb29d5d0829160312bad146cdaf125dec76c23291be5949ac32be",
+      "priorPassed": [
+        "typed-node-quality-selection-zh-compact",
+        "typed-startup-health-lease-en-wide",
+        "typed-status-layout-zh-wide",
+        "typed-route-editor-en-wide",
+        "typed-route-editor-reopen-zh-compact",
+        "typed-share-lifecycle-zh-compact",
+        "typed-recheck-lifecycle-zh-compact",
+        "typed-stale",
+        "typed-cancel",
+        "typed-reopen-cancel",
+        "typed-connection-draft-en-wide"
+      ],
+      "requiredSuffix": [
+        "traffic-rate-freshness-zh-compact",
+        "traffic-full-zh-compact",
+        "traffic-localization-zh-wide",
+        "typed-node-selection-intent-zh-compact"
+      ],
+      "originalTuples": [
+        {
+          "name": "traffic-rate-freshness-zh-compact",
+          "kind": "traffic",
+          "mode": "rate-freshness",
+          "locale": "zh",
+          "layout": "compact",
+          "theme": "Dark",
+          "tuple": "rate-freshness|zh|compact|Dark",
+          "maxSeconds": 185,
+          "index": 52
+        },
+        {
+          "name": "traffic-full-zh-compact",
+          "kind": "traffic",
+          "mode": "full",
+          "locale": "zh",
+          "layout": "compact",
+          "theme": "Light",
+          "tuple": "full|zh|compact|Light",
+          "maxSeconds": 185,
+          "index": 57
+        },
+        {
+          "name": "traffic-localization-zh-wide",
+          "kind": "traffic",
+          "mode": "localization",
+          "locale": "zh",
+          "layout": "wide",
+          "theme": "Dark",
+          "tuple": "localization|zh|wide|Dark",
+          "maxSeconds": 65,
+          "index": 59
+        },
+        {
+          "name": "typed-node-selection-intent-zh-compact",
+          "kind": "typed",
+          "mode": "node-selection-intent",
+          "locale": "zh",
+          "layout": "compact",
+          "theme": "Dark",
+          "tuple": "node-selection-intent|zh|compact|Dark",
+          "maxSeconds": 155,
+          "index": 8
+        }
+      ],
+      "originalElapsedMs": 283511,
+      "ordinaryManifestSHA256": "ae57bcb102ab3dfe8c4c5122f9f4b3f1f13ca5165b01f0e185098e5739b4437d",
+      "priorBindingSHA256": "459269e75b55420166784e73457550efcc18da9b10380f705b233681bf743dde",
+      "execute": [
+        "traffic-full-zh-compact",
+        "traffic-localization-zh-wide",
+        "typed-node-selection-intent-zh-compact",
+        "traffic-rate-freshness-zh-compact"
+      ]
+    },
+    {
+      "shard": 2,
+      "actualRawArtifact": 18218752295,
+      "rawZipSHA256": "4ec47d5f8e810ee955fc3c963628dc3643ed6cc1b06e5687c1f591d53a69600f",
+      "priorPassed": [
+        "typed-home-applied-exit-member-en-wide",
+        "typed-reviewed-profile-import-undo-en-wide",
+        "typed-reviewed-profile-reopen-zh-compact",
+        "typed-proxy-recovery-en-wide",
+        "typed-status-layout-en-wide",
+        "typed-status-layout-zh-compact",
+        "typed-diagnostics-lifecycle-zh-compact",
+        "typed-knot-lifecycle-zh-wide",
+        "typed-observer",
+        "typed-reopen-observer",
+        "typed-failed-retry-en-wide",
+        "typed-batch-delete-en-wide",
+        "typed-batch-delete-reopen-zh-compact"
+      ],
+      "requiredSuffix": [
+        "traffic-rate-freshness-en-compact",
+        "typed-domain-rule-recovery-zh-compact"
+      ],
+      "originalTuples": [
+        {
+          "name": "traffic-rate-freshness-en-compact",
+          "kind": "traffic",
+          "mode": "rate-freshness",
+          "locale": "en",
+          "layout": "compact",
+          "theme": "Dark",
+          "tuple": "rate-freshness|en|compact|Dark",
+          "maxSeconds": 185,
+          "index": 53
+        },
+        {
+          "name": "typed-domain-rule-recovery-zh-compact",
+          "kind": "typed",
+          "mode": "domain-rule-recovery",
+          "locale": "zh",
+          "layout": "compact",
+          "theme": "Dark",
+          "tuple": "domain-rule-recovery|zh|compact|Dark",
+          "maxSeconds": 155,
+          "index": 11
+        }
+      ],
+      "originalElapsedMs": 315495,
+      "ordinaryManifestSHA256": "ae57bcb102ab3dfe8c4c5122f9f4b3f1f13ca5165b01f0e185098e5739b4437d",
+      "priorBindingSHA256": "ec9c9102f85ac6378bb0c850a49169af51636511d4aac4fa6974cbe3df4797f4",
+      "execute": [
+        "typed-domain-rule-recovery-zh-compact",
+        "traffic-rate-freshness-en-compact"
+      ]
+    },
+    {
+      "shard": 3,
+      "actualRawArtifact": 18218853599,
+      "rawZipSHA256": "d57542c02ade05f2665e655b369463046eee72dce0dd5980a848ef00b678c8e6",
+      "priorPassed": [
+        "typed-import-ingress-en-wide",
+        "typed-import-ingress-reopen-zh-compact",
+        "typed-camera-clipboard-privacy-en-compact",
+        "typed-update-installer-lease-zh-compact",
+        "typed-proxy-snapshot-en-wide",
+        "typed-network-event-lease-en-wide",
+        "typed-diagnostics-lifecycle-en-wide",
+        "typed-knot-lifecycle-en-wide",
+        "typed-network-settings-zh-compact",
+        "typed-network-reopen-zh-compact"
+      ],
+      "requiredSuffix": [
+        "typed-navigation-visits-zh-compact",
+        "traffic-saturation-zh-compact",
+        "traffic-full-en-wide",
+        "traffic-localization-en-compact",
+        "typed-inspector-session-lease-en-wide"
+      ],
+      "originalTuples": [
+        {
+          "name": "typed-navigation-visits-zh-compact",
+          "kind": "typed",
+          "mode": "navigation-visits",
+          "locale": "zh",
+          "layout": "compact",
+          "theme": "Dark",
+          "tuple": "navigation-visits|zh|compact|Dark",
+          "maxSeconds": 155,
+          "index": 49
+        },
+        {
+          "name": "traffic-saturation-zh-compact",
+          "kind": "traffic",
+          "mode": "saturation",
+          "locale": "zh",
+          "layout": "compact",
+          "theme": "Dark",
+          "tuple": "saturation|zh|compact|Dark",
+          "maxSeconds": 65,
+          "index": 55
+        },
+        {
+          "name": "traffic-full-en-wide",
+          "kind": "traffic",
+          "mode": "full",
+          "locale": "en",
+          "layout": "wide",
+          "theme": "Light",
+          "tuple": "full|en|wide|Light",
+          "maxSeconds": 185,
+          "index": 56
+        },
+        {
+          "name": "traffic-localization-en-compact",
+          "kind": "traffic",
+          "mode": "localization",
+          "locale": "en",
+          "layout": "compact",
+          "theme": "Dark",
+          "tuple": "localization|en|compact|Dark",
+          "maxSeconds": 65,
+          "index": 58
+        },
+        {
+          "name": "typed-inspector-session-lease-en-wide",
+          "kind": "typed",
+          "mode": "inspector-session-lease",
+          "locale": "en",
+          "layout": "wide",
+          "theme": "Dark",
+          "tuple": "inspector-session-lease|en|wide|Dark",
+          "maxSeconds": 105,
+          "index": 48
+        }
+      ],
+      "originalElapsedMs": 261655,
+      "ordinaryManifestSHA256": "ae57bcb102ab3dfe8c4c5122f9f4b3f1f13ca5165b01f0e185098e5739b4437d",
+      "priorBindingSHA256": "eab764599d9ae7caac541285273860f716649ee2ab9e2780cff72102e070bd78",
+      "execute": [
+        "traffic-saturation-zh-compact",
+        "traffic-full-en-wide",
+        "traffic-localization-en-compact",
+        "typed-inspector-session-lease-en-wide",
+        "typed-navigation-visits-zh-compact"
+      ]
+    },
+    {
+      "shard": 4,
+      "actualRawArtifact": 18217748638,
+      "rawZipSHA256": "0cc87b39e90829ec335425eaf1b552c563d962716283becfed85618fefef2729",
+      "priorPassed": [
+        "typed-reconnect-stop-lease-en-wide",
+        "typed-status-layout-en-compact",
+        "typed-share-lifecycle-en-wide",
+        "typed-recheck-lifecycle-en-wide",
+        "typed-network-settings-en-wide",
+        "typed-network-reopen-en-wide",
+        "typed-selected-all",
+        "typed-review-persistence",
+        "typed-reopen-selected-all",
+        "typed-history-owner-zh-compact",
+        "typed-receive-owner-en-wide",
+        "typed-receive-owner-reopen-zh-compact"
+      ],
+      "requiredSuffix": [
+        "traffic-rate-freshness-en-wide",
+        "traffic-rate-freshness-zh-wide",
+        "typed-reviewed-direct-ingress-en-wide"
+      ],
+      "originalTuples": [
+        {
+          "name": "traffic-rate-freshness-en-wide",
+          "kind": "traffic",
+          "mode": "rate-freshness",
+          "locale": "en",
+          "layout": "wide",
+          "theme": "Light",
+          "tuple": "rate-freshness|en|wide|Light",
+          "maxSeconds": 185,
+          "index": 51
+        },
+        {
+          "name": "traffic-rate-freshness-zh-wide",
+          "kind": "traffic",
+          "mode": "rate-freshness",
+          "locale": "zh",
+          "layout": "wide",
+          "theme": "Light",
+          "tuple": "rate-freshness|zh|wide|Light",
+          "maxSeconds": 185,
+          "index": 54
+        },
+        {
+          "name": "typed-reviewed-direct-ingress-en-wide",
+          "kind": "typed",
+          "mode": "reviewed-direct-ingress",
+          "locale": "en",
+          "layout": "wide",
+          "theme": "Dark",
+          "tuple": "reviewed-direct-ingress|en|wide|Dark",
+          "maxSeconds": 155,
+          "index": 50
+        }
+      ],
+      "originalElapsedMs": 245172,
+      "ordinaryManifestSHA256": "ae57bcb102ab3dfe8c4c5122f9f4b3f1f13ca5165b01f0e185098e5739b4437d",
+      "priorBindingSHA256": "068f98c27719946d33da296df1f66474bb0c6cf86350f5d5ab623857a6e54188",
+      "execute": [
+        "traffic-rate-freshness-zh-wide",
+        "typed-reviewed-direct-ingress-en-wide",
+        "traffic-rate-freshness-en-wide"
+      ]
+    }
+  ],
+  "reopenDependencies": {
+    "typed-import-ingress-reopen-zh-compact": "typed-import-ingress-en-wide",
+    "typed-reviewed-profile-reopen-zh-compact": "typed-reviewed-profile-import-undo-en-wide",
+    "typed-route-editor-reopen-zh-compact": "typed-route-editor-en-wide",
+    "typed-network-reopen-en-wide": "typed-network-settings-en-wide",
+    "typed-network-reopen-zh-compact": "typed-network-settings-zh-compact",
+    "typed-reopen-selected-all": "typed-selected-all",
+    "typed-reopen-cancel": "typed-cancel",
+    "typed-reopen-observer": "typed-observer",
+    "typed-batch-delete-reopen-zh-compact": "typed-batch-delete-en-wide",
+    "typed-receive-owner-reopen-zh-compact": "typed-receive-owner-en-wide"
+  },
+  "priorBuilderElapsedMs": 37214,
+  "priorAllElapsedMs": 1143047,
+  "prior332Run": 52706599662,
+  "prior332Head": "b9f8d590ab97b4b8d0fe8db464b6c67c9a9fed89",
+  "prior332SourceManifestSHA256": "fed07f41b41c587317f573a4e0400a28b4ab4176831f686072ea39f8c40ff637",
+  "prior332RawFullSHA256": "bdf155065505adbd9f536eda066bdafde4b550ee7dc9ef609cf13471cbf659a0",
+  "prior332RawReplaySHA256": "aa44d644a3e4efb519f1748843ad451bfecde26e29e5139bfc6487e1db1b6b1e",
+  "prior332Strict6": [
+    "traffic-full-zh-compact",
+    "traffic-localization-zh-wide",
+    "typed-node-selection-intent-zh-compact",
+    "traffic-saturation-zh-compact",
+    "traffic-full-en-wide",
+    "traffic-localization-en-compact"
+  ],
+  "prior332DomainReplayed": "typed-domain-rule-recovery-zh-compact",
+  "prior332DomainReplaySHA256": "ca8a2ee414ae66c2483c3a71812cbe9da136aad08a49f7c1dc25f42ade7c18d6",
+  "prior332Strict7": [
+    "traffic-full-zh-compact",
+    "traffic-localization-zh-wide",
+    "typed-node-selection-intent-zh-compact",
+    "traffic-saturation-zh-compact",
+    "traffic-full-en-wide",
+    "traffic-localization-en-compact",
+    "typed-domain-rule-recovery-zh-compact"
+  ],
+  "prior332ActualElapsedMs": 490270,
+  "combinedPriorElapsedMs": 2161032,
+  "prior332ServiceArtifacts": {
+    "18221368664": "sha256:000f624dd5b001fbed761e62c07c13931b9040f539d3afd72ce95f8b1b826748",
+    "18222591873": "sha256:9fb47e3a861c532b1fad9956f8404a5313fb1293d50a517ae912ca6aa138d234",
+    "18222926036": "sha256:a93fd911f68cb381722c3843b29b897d371cadef0065dc08ecdb5f4154fc243d",
+    "18223045571": "sha256:a14180e2b5eb4cc9ff8fccafb4075720c1d228dd5d1903761028b04d8c5f4e0f"
+  },
+  "prior332ServiceJob": 163118426237,
+  "prior332AffectedSeparate": {
+    "run": 52700765503,
+    "head": "e8e1094fd85d8e33ef629dcddbf1c8848e484c1f",
+    "rawSHA256": "5b170922814607f503ca5fc8b59932006e5f18ff5254b0282c80b96866de1d36"
+  },
+  "requiredRemaining7": [
+    "traffic-rate-freshness-zh-compact",
+    "traffic-rate-freshness-en-compact",
+    "typed-navigation-visits-zh-compact",
+    "typed-inspector-session-lease-en-wide",
+    "traffic-rate-freshness-en-wide",
+    "traffic-rate-freshness-zh-wide",
+    "typed-reviewed-direct-ingress-en-wide"
+  ],
+  "nextShards": [
+    {
+      "shard": 1,
+      "execute": [
+        "typed-navigation-visits-zh-compact"
+      ],
+      "originalTuples": [
+        {
+          "name": "typed-navigation-visits-zh-compact",
+          "kind": "typed",
+          "mode": "navigation-visits",
+          "locale": "zh",
+          "layout": "compact",
+          "theme": "Dark",
+          "tuple": "navigation-visits|zh|compact|Dark",
+          "maxSeconds": 155,
+          "index": 49
+        }
+      ]
+    },
+    {
+      "shard": 2,
+      "execute": [
+        "traffic-rate-freshness-zh-compact"
+      ],
+      "originalTuples": [
+        {
+          "name": "traffic-rate-freshness-zh-compact",
+          "kind": "traffic",
+          "mode": "rate-freshness",
+          "locale": "zh",
+          "layout": "compact",
+          "theme": "Dark",
+          "tuple": "rate-freshness|zh|compact|Dark",
+          "maxSeconds": 185,
+          "index": 52
+        }
+      ]
+    },
+    {
+      "shard": 3,
+      "execute": [
+        "typed-inspector-session-lease-en-wide"
+      ],
+      "originalTuples": [
+        {
+          "name": "typed-inspector-session-lease-en-wide",
+          "kind": "typed",
+          "mode": "inspector-session-lease",
+          "locale": "en",
+          "layout": "wide",
+          "theme": "Dark",
+          "tuple": "inspector-session-lease|en|wide|Dark",
+          "maxSeconds": 105,
+          "index": 48
+        }
+      ]
+    },
+    {
+      "shard": 4,
+      "execute": [
+        "traffic-rate-freshness-en-compact"
+      ],
+      "originalTuples": [
+        {
+          "name": "traffic-rate-freshness-en-compact",
+          "kind": "traffic",
+          "mode": "rate-freshness",
+          "locale": "en",
+          "layout": "compact",
+          "theme": "Dark",
+          "tuple": "rate-freshness|en|compact|Dark",
+          "maxSeconds": 185,
+          "index": 53
+        }
+      ]
+    },
+    {
+      "shard": 5,
+      "execute": [
+        "traffic-rate-freshness-en-wide"
+      ],
+      "originalTuples": [
+        {
+          "name": "traffic-rate-freshness-en-wide",
+          "kind": "traffic",
+          "mode": "rate-freshness",
+          "locale": "en",
+          "layout": "wide",
+          "theme": "Light",
+          "tuple": "rate-freshness|en|wide|Light",
+          "maxSeconds": 185,
+          "index": 51
+        }
+      ]
+    },
+    {
+      "shard": 6,
+      "execute": [
+        "traffic-rate-freshness-zh-wide"
+      ],
+      "originalTuples": [
+        {
+          "name": "traffic-rate-freshness-zh-wide",
+          "kind": "traffic",
+          "mode": "rate-freshness",
+          "locale": "zh",
+          "layout": "wide",
+          "theme": "Light",
+          "tuple": "rate-freshness|zh|wide|Light",
+          "maxSeconds": 185,
+          "index": 54
+        }
+      ]
+    },
+    {
+      "shard": 7,
+      "execute": [
+        "typed-reviewed-direct-ingress-en-wide"
+      ],
+      "originalTuples": [
+        {
+          "name": "typed-reviewed-direct-ingress-en-wide",
+          "kind": "typed",
+          "mode": "reviewed-direct-ingress",
+          "locale": "en",
+          "layout": "wide",
+          "theme": "Dark",
+          "tuple": "reviewed-direct-ingress|en|wide|Dark",
+          "maxSeconds": 155,
+          "index": 50
+        }
+      ]
+    }
+  ],
+  "prior333Run": 52711862118,
+  "prior333Head": "bcccfd8c072a4f3e64cc0bf207a99a9b468a1062",
+  "prior333SourceManifestSHA256": "144342c50046c7ed293d2c613b0d60243ce1d5b3cc0bd0120b14932a9afa80e7",
+  "prior333RawFullSHA256": "9bc0eef213891462939a68f62d540a4aca2e919e030a435ee3936997ee9edb19",
+  "prior333RawReplaySHA256": "96d49f510333e62c479bc9bc16d9637c239e5fa6aca096067011ca4de073a62b",
+  "prior333ActualElapsedMs": 240474,
+  "prior333ActualStrictCount": 0,
+  "prior333UnsafeCount": 4,
+  "prior333NotRunCount": 3,
+  "prior334Run": 52716879965,
+  "prior334Head": "0beaa3cc0af7551a4319abe7d8a7912238a4f074",
+  "prior334SourceManifestSHA256": "d94ae96a010e8c156fed5d6ef562431e818a73b887bc3c4c9fbf38252e5e8f9d",
+  "prior334RawFullSHA256": "5b4004f195102fbf3c1731661445ce0a8d3325ae10b47f12444b67ef6e0a042a",
+  "prior334RawReplaySHA256": "17b9f20d4f75c37d17b7178586bda8b8650e0f6cc161f53c9a684579ea3ad9f9",
+  "prior334ActualElapsedMs": 287241,
+  "prior334ActualStrictCount": 0,
+  "prior334UnsafeCount": 7,
+  "prior334NotRunCount": 0,
+  "currentRunBudgetMs": 2400000,
+  "currentRunClockCount": 8,
+  "historicalTimeIsEfficiencyOnly": true
+}
