@@ -12,7 +12,7 @@ jobs:
       github.ref == 'refs/heads/weave-ftl-cloud-qa' &&
       github.workflow_ref == 'sundaysebasidian-byte/weave-client/.github/workflows/ftl-spark-dispatch.yml@refs/heads/weave-ftl-cloud-qa' &&
       github.event_name == 'push' &&
-      github.event.before == 'd7e889f650aba14a0e3ddc31ccce9b9ef2daae61' &&
+      github.event.before == 'af6ff839125f530c06fc9b9a3ea85832b49f628c' &&
       github.event.created == false &&
       github.event.deleted == false &&
       github.event.forced == false &&
@@ -20,9 +20,9 @@ jobs:
     permissions:
       actions: read
       id-token: write
-    uses: sundaysebasidian-byte/weave-client/.github/workflows/ftl-arm64-worker.yml@3a7c1dc2a3a03d5360626dcc5cf884491993e32c
+    uses: sundaysebasidian-byte/weave-client/.github/workflows/ftl-arm64-worker.yml@287cb423ff9e3fad77919519abc19fd33eeb5a2b
     with:
       mode: 'fast'
       manifest: '{}'
-      expected_worker_sha: '3a7c1dc2a3a03d5360626dcc5cf884491993e32c'
+      expected_worker_sha: '287cb423ff9e3fad77919519abc19fd33eeb5a2b'
       claim_only: true
