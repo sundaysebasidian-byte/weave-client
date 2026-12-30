@@ -3,7 +3,7 @@ import base64,json,os,re,sys,urllib.parse,urllib.request
 REPO="sundaysebasidian-byte/weave-client"
 REF="refs/heads/weave-ftl-cloud-qa"
 CALLER=REPO+"/.github/workflows/ftl-spark-dispatch.yml@"+REF
-WORKER=REPO+"/.github/workflows/ftl-arm64-worker.yml@"
+WORKER=REPO+"/.github/workflows/ftl-arm64-release-worker.yml@"
 AUD="weave-ftl-reusable-claim-probe-inert-v1"
 SUB="repo:sundaysebasidian-byte@292981763/weave-client@1335945585:ref:"+REF
 GIT=re.compile(r"[0-9a-f]{40}")
