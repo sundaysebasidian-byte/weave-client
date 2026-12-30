@@ -45,6 +45,7 @@ class NetworkRecordsUiTest {
         var recording = false
         var recentCount = 0
         var includeNeutral = false
+        var includeSources = false
         var rule: ConnectionSeed? = null
         var tested: DiagnosisTarget? = null
         override suspend fun record() = if (!recording) NetworkRecord() else NetworkRecord(
@@ -63,9 +64,16 @@ class NetworkRecordsUiTest {
                     0, "", "Match", listOf("DIRECT"), 1, 10, RecordedRequest.Outcome.CLOSED, null)
             },
             queries = listOf(RecordedQuery(3, 1_000, 25, "fine.fixture", "A", RecordedQuery.Source.UPSTREAM, "dns.fixture:853", "DoT",
-                listOf("192.0.2.1"), RecordedQuery.Outcome.ANSWERED, null)) + if (includeNeutral) listOf(
+                listOf("192.0.2.1"), RecordedQuery.Outcome.ANSWERED, null)) + (if (includeNeutral) listOf(
                 RecordedQuery(5, 2_000, 0, "empty.example.com", "AAAA", RecordedQuery.Source.CACHE, "", "",
                     emptyList(), RecordedQuery.Outcome.EMPTY, null)
+            ) else emptyList()) + if (includeSources) listOf(
+                RecordedQuery(6, 1_100, 0, "fake.fixture", "A", RecordedQuery.Source.FAKE_IP, "", "",
+                    listOf("198.18.0.1"), RecordedQuery.Outcome.ANSWERED, null),
+                RecordedQuery(7, 1_200, 0, "hosts.fixture", "A", RecordedQuery.Source.HOSTS, "", "",
+                    listOf("192.0.2.2"), RecordedQuery.Outcome.ANSWERED, null),
+                RecordedQuery(8, 1_300, 17, "unknown.fixture", "A", RecordedQuery.Source.UNKNOWN, "", "",
+                    emptyList(), RecordedQuery.Outcome.ANSWERED, null),
             ) else emptyList(),
         )
         override suspend fun start(): Boolean { recording = true; return true }
@@ -139,6 +147,35 @@ class NetworkRecordsUiTest {
         compose.onNodeWithTag("record-failures").performClick()
         chart().assertContentDescriptionEquals(context.getString(R.string.plot_records, 2, 0))
         compose.onNodeWithText("fine.fixture").assertIsDisplayed()
+    }
+
+    @Test fun dnsRecordingCanSeparateRemoteLocalAndUnknownWithoutChangingOtherTabs() {
+        val source = Fixture().apply { recording = true; includeNeutral = true; includeSources = true }
+        show(source)
+        compose.onNodeWithTag("record-tab-dns").performClick()
+        chart().assertContentDescriptionEquals(context.getString(R.string.plot_records, 5, 0))
+        compose.onNodeWithTag("dns-source-upstream").performScrollTo().performClick()
+        chart().assertContentDescriptionEquals(context.getString(R.string.plot_records, 1, 0))
+        compose.onNodeWithText("fine.fixture").assertExists()
+        compose.onNodeWithText("unknown.fixture").assertDoesNotExist()
+        compose.onNodeWithTag("dns-source-local").performScrollTo().performClick()
+        chart().assertContentDescriptionEquals(context.getString(R.string.plot_records, 3, 0))
+        compose.onNodeWithText("fine.fixture").assertDoesNotExist()
+        compose.onNodeWithTag("record-failures").performClick()
+        chart().assertContentDescriptionEquals(context.getString(R.string.plot_records, 1, 0))
+        compose.onNodeWithText("empty.example.com").assertExists()
+        compose.onNodeWithTag("record-failures").performClick()
+        compose.onNodeWithTag("dns-source-unknown").performScrollTo().performClick()
+        chart().assertContentDescriptionEquals(context.getString(R.string.plot_records, 1, 0))
+        compose.onNodeWithText("unknown.fixture").assertExists()
+        compose.onNodeWithTag("record-tab-requests").performClick()
+        chart().assertContentDescriptionEquals(context.getString(R.string.plot_records, 3, 1))
+        compose.onNodeWithTag("record-tab-dns").performClick()
+        chart().assertContentDescriptionEquals(context.getString(R.string.plot_records, 1, 0))
+        compose.onNodeWithTag("dns-source-all").performScrollTo().performClick()
+        chart().assertContentDescriptionEquals(context.getString(R.string.plot_records, 5, 0))
+        assertEquals(null, source.tested)
+        assertTrue(source.recording)
     }
 
     @Test fun histogramOffersTimeJumpsOnOneAccessibleNode() {

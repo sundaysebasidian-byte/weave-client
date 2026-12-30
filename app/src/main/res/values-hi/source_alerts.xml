@@ -4,4 +4,12 @@
     <string name="source_quota_low" formatted="false">10% या कम डेटा शेष</string>
     <string name="source_expired" formatted="false">अवधि समाप्त</string>
     <string name="source_expiring" formatted="false">3 दिनों में अवधि समाप्त</string>
+    <string name="cadence_evidence_interval">चुना गया अंतराल: %1$d घंटे</string>
+    <string name="cadence_evidence_global_off">सभी स्रोतों के लिए अपने-आप अपडेट बंद है</string>
+    <string name="cadence_evidence_paused">यह विकल्प अपने-आप अपडेट रोकता है</string>
+    <string name="cadence_evidence_clock">सही घड़ी के बिना अपडेट की पात्रता अज्ञात है</string>
+    <string name="cadence_evidence_due">पिछली जाँच में समय की शर्त पूरी थी</string>
+    <string name="cadence_evidence_waiting">पिछली जाँच में समय की शर्त अभी पूरी नहीं थी</string>
+    <string name="cadence_evidence_unmetered">बिना मीटर वाला नेटवर्क चाहिए; Android काम टाल सकता है</string>
+    <string name="cadence_evidence_conditions">Android नेटवर्क या बैटरी की स्थिति के अनुसार काम टाल सकता है</string>
 </resources>

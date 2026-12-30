@@ -99,6 +99,7 @@ import io.weave.client.routing.RuleSetBehavior
 import io.weave.client.routing.SignedRuleFeed
 import io.weave.client.routing.SignedRuleTrust
 import io.weave.client.routing.supportsScheduledVerification
+import io.weave.client.routing.signedRuleEvidence
 import io.weave.client.transfer.BackupCodec
 import io.weave.client.transfer.WeaveBackup
 import java.text.DateFormat
@@ -187,12 +188,29 @@ internal fun RuleSetsScreen(
                                 fontSize = 12.sp,
                                 translate = packaged == null,
                             )
-                            set.signedTrust?.let { trust ->
-                                val copy = rememberAppOwnedCopy()
+                            set.signedRuleEvidence()?.let { evidence ->
+                                val active = evidence.activeVersion
+                                val expiry = evidence.expiresAt
                                 Text(
-                                    "${copy("已验证发布者")} · v${set.activeVerifiedVersion ?: trust.version}",
+                                    if (active == null) stringResource(R.string.signed_rule_receipt_missing)
+                                    else stringResource(R.string.signed_rule_active_version, active),
+                                    modifier = Modifier.testTag("signed-rule-active-${set.id}"),
                                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, translate = false,
                                 )
+                                if (evidence.restoredEarlier) Text(
+                                    stringResource(R.string.signed_rule_highest_version, checkNotNull(evidence.highestVersion)),
+                                    modifier = Modifier.testTag("signed-rule-highest-${set.id}"),
+                                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, translate = false,
+                                )
+                                if (expiry != null) {
+                                    val locale = androidx.compose.ui.platform.LocalResources.current.configuration.locales[0]
+                                    val date = remember(expiry, locale) {
+                                        DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT, locale).format(Date(expiry * 1000))
+                                    }
+                                    Text(stringResource(R.string.signed_rule_expiration, date),
+                                        modifier = Modifier.testTag("signed-rule-expiry-${set.id}"),
+                                        fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, translate = false)
+                                }
                             }
                             set.sha256?.let {
                                 Text("SHA-256 ${it.take(16)}…", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall,

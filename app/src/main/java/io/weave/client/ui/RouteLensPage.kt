@@ -227,6 +227,11 @@ internal fun RouteLensDialog(
         )
         if (result != null && details) DiagnosticSheet(result.query.domain, { details = false }) {
             result.checks.forEach { LensCheckRow(it) }
+            DiagnosticExportButton(R.string.route_safe_export, "weave-route-explanation.txt", "text/plain") {
+                io.weave.client.core.diagnostics.safeRouteExplanation(
+                    result.decisionSource, result.targetKind, result.checks.map { it.state },
+                )
+            }
         }
         // Opening the offline form never mounts the live recorder. Back returns to the same draft.
         if (showLive) {

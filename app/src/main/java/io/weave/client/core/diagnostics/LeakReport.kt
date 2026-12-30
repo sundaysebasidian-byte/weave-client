@@ -11,6 +11,7 @@ internal enum class LeakFinding(val verdict: LeakVerdict) {
     TUNNEL_ALL(LeakVerdict.SAFE),
     /** One address family goes through the tunnel, the other cannot leave at all. */
     TUNNEL_ONE_FAMILY(LeakVerdict.SAFE),
+    TUNNEL_UNKNOWN(LeakVerdict.UNKNOWN),
     TUNNEL_BYPASSED(LeakVerdict.LEAK),
     ADDRESS_HIDDEN(LeakVerdict.SAFE),
     ADDRESS_VISIBLE(LeakVerdict.LEAK),
@@ -69,6 +70,7 @@ internal data class LeakReport(val generatedAtEpochMillis: Long, val results: Li
             add(when {
                 outside.isNotEmpty() -> LeakResult(LeakFinding.TUNNEL_BYPASSED, outside.joinToString(" · "))
                 inside.size == 2 -> LeakResult(LeakFinding.TUNNEL_ALL)
+                inside.isEmpty() -> LeakResult(LeakFinding.TUNNEL_UNKNOWN)
                 else -> LeakResult(LeakFinding.TUNNEL_ONE_FAMILY, inside.joinToString())
             })
 

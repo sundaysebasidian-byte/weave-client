@@ -23,4 +23,7 @@
     <string name="link_history_other">شبكة أخرى</string>
     <string name="link_history_no_default">لا توجد شبكة افتراضية</string>
     <string name="link_history_boundary">تُظهر الأشرطة عدد الملاحظات، لا حجم البيانات أو مدة الاتصال. لا يستطيع Weave الاطلاع على سجلات مشغّل الشبكة.</string>
+    <string name="link_history_adjacent_title">ملاحظات Wi-Fi والجوال المتجاورة</string>
+    <string name="link_history_adjacent_count">%1$s: %2$d (تم التحقق %3$d، لم يتم التحقق %4$d، غير معروف %5$d)</string>
+    <string name="link_history_adjacent_scope">الملاحظات المحفوظة المتجاورة فقط؛ حالة الفواصل واستمرارية الانتقال الفعلية غير معروفتين.</string>
 </resources>

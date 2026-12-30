@@ -90,8 +90,13 @@ class AppControlStoreTest {
         assertEquals(setOf(10_123), status.blocked)
         assertEquals(listOf(NodeFailure("n", 5, 3, 1, 2, 0)), status.nodes)
         assertTrue(CoreControlStatus.parse("""{"apps":null,"unknown":0,"nodes":null}""").nodes.isEmpty())
-        val live = LiveControls(mapOf("a" to LiveControl(1, true, 2), "b" to LiveControl(3, false, 0)), 4, enforced = false)
+        val live = LiveControls(mapOf("a" to LiveControl(1, true, 2, usageKnown = true),
+            "b" to LiveControl(3, false, 0)), 4, enforced = false)
         assertEquals(live, CoreIpc.decodeControls(CoreIpc.encodeControls(live)))
+        val oldBundle = CoreIpc.encodeControls(live).apply { remove("usageKnown") }
+        assertEquals(live.copy(apps = live.apps.mapValues { it.value.copy(usageKnown = false) }), CoreIpc.decodeControls(oldBundle))
+        val malformed = CoreIpc.encodeControls(live).apply { putBooleanArray("usageKnown", booleanArrayOf(true)) }
+        assertNull(CoreIpc.decodeControls(malformed))
         assertNull(CoreIpc.decodeControls(CoreIpc.encodeControls(null)))
     }
 

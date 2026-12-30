@@ -23,4 +23,7 @@
     <string name="link_history_other">其他网络</string>
     <string name="link_history_no_default">无默认网络</string>
     <string name="link_history_boundary">图表按本机记录次数统计。运营商日志不可见。</string>
+    <string name="link_history_adjacent_title">相邻的无线和移动网络记录</string>
+    <string name="link_history_adjacent_count">%1$s：%2$d 次（已验证 %3$d，未验证 %4$d，未知 %5$d）</string>
+    <string name="link_history_adjacent_scope">仅统计相邻的已保存记录；间隔期间和真实切换连续性未知。</string>
 </resources>

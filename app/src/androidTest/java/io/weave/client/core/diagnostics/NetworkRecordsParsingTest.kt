@@ -2,6 +2,7 @@ package io.weave.client.core.diagnostics
 
 import org.json.JSONObject
 import org.json.JSONArray
+import io.weave.client.ui.timedMs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -47,6 +48,27 @@ class NetworkRecordsParsingTest {
         assertEquals(DiagnosisStep(DiagnosisStep.State.FAILED, 6000, FailureReason.TIMEOUT), result.target)
         assertEquals(listOf("n", "g"), result.chain)
         assertTrue(runCatching { ConnectionDiagnosis.parse(JSONObject("{}"), true) }.isFailure)
+    }
+    @Test fun unknownDnsSourceNeverInventsUpstreamTimingOrTransportEvidence() {
+        val json = JSONObject("""{"enabled":true,"queries":[
+          {"seq":1,"source":"upstream","transport":"DoH","elapsedMs":25,"outcome":"answered"},
+          {"seq":2,"source":"cache","transport":"DoH","elapsedMs":91,"outcome":"answered"},
+          {"seq":3,"source":"fakeip","transport":"DoH","elapsedMs":92,"outcome":"answered"},
+          {"seq":4,"source":"hosts","transport":"DoH","elapsedMs":93,"outcome":"answered"},
+          {"seq":5,"source":"future-local","transport":"DoH","elapsedMs":94,"outcome":"answered"},
+          {"seq":6,"transport":"DoH","elapsedMs":95,"outcome":"answered"},
+          {"seq":7,"source":null,"transport":"DoH","elapsedMs":96,"outcome":"answered"},
+          {"seq":8,"source":4,"transport":"DoH","elapsedMs":97,"outcome":"answered"},
+          {"seq":9,"source":false,"transport":"DoH","elapsedMs":98,"outcome":"answered"},
+          {"seq":10,"source":"UPSTREAM","transport":"DoH","elapsedMs":99,"outcome":"answered"}]}""")
+        val parsed = NetworkRecord.parse(json)
+        assertEquals(listOf("UPSTREAM", "CACHE", "FAKE_IP", "HOSTS") + List(6) { "UNKNOWN" },
+            parsed.queries.map { it.source.name })
+        assertEquals(listOf<Long?>(25L) + List<Long?>(9) { null }, parsed.queries.map { it.timedMs })
+        val report = NetworkReport.build("0.8.39", "abcdef", 36, true, parsed, null, null)
+        assertTrue(report, "unknown=6; upstream=1" in report)
+        assertTrue(report, "dns_doh count=1 p50=25 p95=25" in report)
+        assertFalse(report, "future-local" in report)
     }
     @Test fun malformedMatchingFlowCannotProveProxy() {
         fun row(ip: String) = JSONObject().put("metadata", JSONObject().put("type", "Tun")

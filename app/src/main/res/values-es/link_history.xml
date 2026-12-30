@@ -23,4 +23,7 @@
     <string name="link_history_other">Otra red</string>
     <string name="link_history_no_default">Sin red predeterminada</string>
     <string name="link_history_boundary">Las barras cuentan observaciones, no tráfico ni tiempo en línea. Weave no puede ver qué registra el operador.</string>
+    <string name="link_history_adjacent_title">Observaciones consecutivas de Wi-Fi y datos móviles</string>
+    <string name="link_history_adjacent_count">%1$s: %2$d (validadas %3$d, sin validar %4$d, desconocidas %5$d)</string>
+    <string name="link_history_adjacent_scope">Solo observaciones guardadas consecutivas; se desconoce el estado entre ellas y la continuidad real.</string>
 </resources>

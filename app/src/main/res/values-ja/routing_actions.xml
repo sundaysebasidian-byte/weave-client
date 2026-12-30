@@ -21,4 +21,8 @@
     <string name="guard_manual">手動再接続</string>
     <string name="guard_auto">自動再接続</string>
     <string name="guard_path">ネットワーク復旧</string>
+    <string name="signed_rule_active_version">保存済み検証バージョン v%1$d</string>
+    <string name="signed_rule_highest_version">検証済み最高バージョン v%1$d</string>
+    <string name="signed_rule_expiration">署名の有効期限: %1$s</string>
+    <string name="signed_rule_receipt_missing">保存済み署名の検証記録なし</string>
 </resources>

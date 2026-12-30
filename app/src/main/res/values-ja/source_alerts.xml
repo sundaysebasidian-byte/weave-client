@@ -4,4 +4,12 @@
     <string name="source_quota_low" formatted="false">残量 10% 以下</string>
     <string name="source_expired" formatted="false">期限切れ</string>
     <string name="source_expiring" formatted="false">3 日以内に期限切れ</string>
+    <string name="cadence_evidence_interval">選択した間隔：%1$d 時間</string>
+    <string name="cadence_evidence_global_off">全体の自動更新はオフです</string>
+    <string name="cadence_evidence_paused">この選択では自動更新を停止します</string>
+    <string name="cadence_evidence_clock">時計が無効なため更新条件は不明です</string>
+    <string name="cadence_evidence_due">前回の確認時に更新時間の条件を満たしていました</string>
+    <string name="cadence_evidence_waiting">前回の確認時に更新時間の条件を満たしていませんでした</string>
+    <string name="cadence_evidence_unmetered">従量制でないネットワークが必要です。Android が処理を遅らせる場合があります</string>
+    <string name="cadence_evidence_conditions">ネットワークや電池の状態により Android が処理を遅らせる場合があります</string>
 </resources>

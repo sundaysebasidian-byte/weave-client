@@ -12,18 +12,29 @@ internal object NodeDuplicates {
         // A single provider cannot contribute any omissions, regardless of node count.
         if (subscriptions.size <= 1) return emptyList()
         val first = HashMap<String, Pair<String, String>>()
+        var scratch = StringBuilder()
         return buildList {
             for ((id, nodes) in subscriptions) for (node in nodes) {
                 // The other end of a dialer is a name inside one subscription, so it cannot be compared.
                 if (node["dialer-proxy"] != null) continue
                 val name = node["name"]?.toString() ?: continue
-                val (keptId, keptName) = first.putIfAbsent(fingerprint(node), id to name) ?: continue
-                if (keptId != id) add(DuplicateNode(keptId, keptName, id, name))
+                scratch.setLength(0)
+                scratch.fingerprint(node)
+                val key = scratch.toString()
+                // A rare very large provider field may grow the buffer, but it must
+                // not retain that capacity for the rest of a multi-provider catalog.
+                if (scratch.capacity() > 4096) scratch = StringBuilder()
+                val kept = first[key]
+                if (kept == null) {
+                    first[key] = id to name
+                    continue
+                }
+                if (kept.first != id) add(DuplicateNode(kept.first, kept.second, id, name))
             }
         }
     }
 
-    private fun fingerprint(node: Map<String, Any?>): String = buildString {
+    private fun StringBuilder.fingerprint(node: Map<String, Any?>) {
         // Only these top-level keys are ignored. Sort the retained entries
         // directly, rather than copying the provider's complete map and then sorting it.
         val fields = ArrayList<Map.Entry<String, Any?>>(node.size)

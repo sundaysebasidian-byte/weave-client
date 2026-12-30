@@ -19,6 +19,8 @@ import io.weave.client.R
 import io.weave.client.core.diagnostics.TrafficCount
 import io.weave.client.core.diagnostics.TrafficDay
 import io.weave.client.core.diagnostics.EvidenceRoute
+import io.weave.client.core.diagnostics.calendarTrafficRoutes
+import io.weave.client.core.diagnostics.trafficCsv
 import io.weave.client.domain.TrafficFormat
 import java.time.LocalDate
 import java.time.YearMonth
@@ -96,7 +98,8 @@ internal fun TrafficCalendar(totals: Map<Long, TrafficCount>, routes: List<Traff
         }
         TrafficEvidenceRow(selected, null, totals.getValue(selected))
         DayComparison(selected, totals)
-        val breakdown = routes.filter { it.epochDay == selected }.associate { it.key.name to it.count }
+        val selectedRoutes = remember(routes, selected) { calendarTrafficRoutes(routes, selected) }
+        val breakdown = remember(selectedRoutes) { selectedRoutes.associate { it.key.name to it.count } }
         val labels = listOf(
             EvidenceRoute.DIRECT to R.string.net_direct,
             EvidenceRoute.PROXY to R.string.net_proxy,
@@ -117,6 +120,12 @@ internal fun TrafficCalendar(totals: Map<Long, TrafficCount>, routes: List<Traff
                     }
                 }
                 if (pair.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+        if (selectedRoutes.isNotEmpty()) key(selected) {
+            val filename = "weave-traffic-${LocalDate.ofEpochDay(selected)}.csv"
+            DiagnosticExportButton(R.string.local_traffic_day_export, filename, "text/csv") {
+                trafficCsv(selectedRoutes) { error("Calendar export is measured route classes only") }
             }
         }
     }

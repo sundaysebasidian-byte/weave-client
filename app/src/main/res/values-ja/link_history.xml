@@ -23,4 +23,7 @@
     <string name="link_history_other">その他</string>
     <string name="link_history_no_default">既定のネットワークなし</string>
     <string name="link_history_boundary">グラフは通信量や接続時間ではなく観測回数を示します。Weave ではネットワーク管理者のログを確認できません。</string>
+    <string name="link_history_adjacent_title">隣接する Wi-Fi とモバイルの記録</string>
+    <string name="link_history_adjacent_count">%1$s: %2$d 件（検証済み %3$d、未検証 %4$d、不明 %5$d）</string>
+    <string name="link_history_adjacent_scope">保存された隣接記録のみ。記録間の状態と切替の連続性は不明です。</string>
 </resources>

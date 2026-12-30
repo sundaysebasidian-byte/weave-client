@@ -39,4 +39,5 @@
     <string name="local_recovery_unknown">The last recorded connection failure has no known cause. You can copy the local summary.</string>
     <string name="local_recovery_past">A previous start succeeded. Check Home for current status.</string>
     <string name="local_recovery_empty">No successful startup has been recorded.</string>
+    <string name="local_traffic_day_export">Export selected day</string>
 </resources>

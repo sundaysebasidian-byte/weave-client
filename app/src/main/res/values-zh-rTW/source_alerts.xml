@@ -4,4 +4,12 @@
     <string name="source_quota_low" formatted="false">剩餘流量不超過 10%</string>
     <string name="source_expired" formatted="false">已到期</string>
     <string name="source_expiring" formatted="false">3 天內到期</string>
+    <string name="cadence_evidence_interval">所選週期：%1$d 小時</string>
+    <string name="cadence_evidence_global_off">全域自動更新已關閉</string>
+    <string name="cadence_evidence_paused">此選項暫停自動更新</string>
+    <string name="cadence_evidence_clock">系統時鐘無效，無法判斷更新時間</string>
+    <string name="cadence_evidence_due">上次檢查時已進入更新時間窗口</string>
+    <string name="cadence_evidence_waiting">上次檢查時尚未進入更新時間窗口</string>
+    <string name="cadence_evidence_unmetered">僅限不計量網路；Android 可能延遲工作</string>
+    <string name="cadence_evidence_conditions">Android 可能因網路或電量狀況延遲工作</string>
 </resources>

@@ -21,4 +21,8 @@
     <string name="guard_manual">수동 재연결</string>
     <string name="guard_auto">자동 재연결</string>
     <string name="guard_path">네트워크 복구</string>
+    <string name="signed_rule_active_version">저장된 검증 버전 v%1$d</string>
+    <string name="signed_rule_highest_version">최고 검증 버전 v%1$d</string>
+    <string name="signed_rule_expiration">서명 만료: %1$s</string>
+    <string name="signed_rule_receipt_missing">저장된 서명 검증 기록 없음</string>
 </resources>

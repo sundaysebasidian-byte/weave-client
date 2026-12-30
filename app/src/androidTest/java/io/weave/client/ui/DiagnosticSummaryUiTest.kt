@@ -327,6 +327,27 @@ class DiagnosticSummaryUiTest {
         compose.onNodeWithText("脱敏检测摘要").assertDoesNotExist()
     }
 
+    @Test fun safeSummaryPreviewExplainsLocalEvidenceWithoutPrivateDetails() {
+        localReport = PrivacyObservationReport(1, listOf(
+            PrivacyObservation("vpn", "PRIVATE_VPN_TITLE", ObservatoryState.VERIFIED, "PRIVATE_VPN_DETAIL"),
+            PrivacyObservation("dns", "PRIVATE_DNS_TITLE", ObservatoryState.CONFIGURED, "PRIVATE_DNS_DETAIL"),
+            PrivacyObservation("direct", "PRIVATE_DIRECT_TITLE", ObservatoryState.UNKNOWN, "PRIVATE_DIRECT_DETAIL"),
+        ))
+        show(false)
+        compose.onNodeWithTag("network-privacy-list").performScrollToNode(hasText("预览脱敏摘要"))
+        compose.onNodeWithText("预览脱敏摘要").performClick()
+        compose.onNodeWithText("脱敏检测摘要").assertIsDisplayed()
+        listOf("local.vpn=VERIFIED", "local.dns=CONFIGURED", "local.direct=UNKNOWN",
+            "local.kill-switch=ABSENT").forEach { value ->
+            compose.onNodeWithText(value, substring = true).assertExists()
+        }
+        compose.onNodeWithText("local.vpn=VERIFIED", substring = true)
+            .assert(hasText("PRIVATE_VPN_TITLE", substring = true).not())
+            .assert(hasText("PRIVATE_DNS_DETAIL", substring = true).not())
+        compose.onNodeWithText("取消").performClick()
+        compose.onNodeWithText("脱敏检测摘要").assertDoesNotExist()
+    }
+
     @Test fun deniedClipboardLeavesDiagnosticPreviewOpenForRetry() {
         var attempts = 0
         show(false, clipboardService = {

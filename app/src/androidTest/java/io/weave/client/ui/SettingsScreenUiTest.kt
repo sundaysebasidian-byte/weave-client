@@ -31,6 +31,11 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.isDisplayed
+import androidx.compose.ui.test.isSelected
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -184,8 +189,25 @@ class SettingsScreenUiTest {
         compose.runOnIdle { assertEquals(1, disclosures) }
         capture("settings-about")
         compose.onNodeWithTag("settings-jump-appearance").performScrollTo().performClick()
+        // A tab can be selected while the neighboring pager page is still being laid out.
+        // Wait for the actual horizontally placed row; its vertical scrolling is the next action.
+        compose.waitUntil(10_000) {
+            val tab = compose.onAllNodes(hasTestTag("settings-jump-appearance") and isSelected())
+                .fetchSemanticsNodes().singleOrNull()
+            val pager = compose.onAllNodesWithTag("settings-pager").fetchSemanticsNodes().singleOrNull()
+            val row = compose.onAllNodesWithText("桌面快捷方式").fetchSemanticsNodes().singleOrNull()
+            tab != null && pager != null && row != null &&
+                row.root != null && row.root === pager.root &&
+                row.size.width > 0 && pager.size.width > 0 &&
+                row.positionInRoot.x >= pager.positionInRoot.x - 1f &&
+                row.positionInRoot.x + row.size.width <= pager.positionInRoot.x + pager.size.width + 1f
+        }
+        compose.waitForIdle()
         compose.onNodeWithTag("settings-jump-appearance").assertIsSelected().assertContentDescriptionEquals("外观与语言")
-        compose.onNodeWithText("桌面快捷方式").performScrollTo().assertIsDisplayed()
+        val shortcut = compose.onNodeWithText("桌面快捷方式")
+        shortcut.performScrollTo()
+        compose.waitUntil(10_000) { shortcut.isDisplayed() }
+        shortcut.assertIsDisplayed()
         compose.onNodeWithText("极简风").assertDoesNotExist()
         compose.onNodeWithText("艺术风").assertDoesNotExist()
         compose.onNodeWithTag("settings-swatch-MINIMAL_SYSTEM").assertDoesNotExist()

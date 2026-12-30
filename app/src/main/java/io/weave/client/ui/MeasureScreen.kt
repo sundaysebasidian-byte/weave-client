@@ -25,6 +25,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -302,11 +303,13 @@ internal fun MeasureField(
     val requester = remember { FocusRequester() }
     val tv = isTelevision()
     val window = LocalWindowInfo.current
+    val stillNeedsFocus by rememberUpdatedState(enabled && !tv && value.isEmpty())
     if (focusWhenEmpty) LaunchedEffect(Unit) {
-        if (enabled && !tv && value.isEmpty()) {
+        if (stillNeedsFocus) {
             // The sheet is its own window; the system ignores a keyboard request made before it has focus.
             snapshotFlow { window.isWindowFocused }.first { it }
-            requester.requestFocus()
+            // A delayed window must not steal focus if the value or enabled state has since changed.
+            if (stillNeedsFocus) requester.requestFocus()
         }
     }
     PrivateInput {

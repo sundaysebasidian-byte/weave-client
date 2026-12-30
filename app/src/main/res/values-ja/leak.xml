@@ -14,6 +14,7 @@
     <string name="leak_item_certificates">追加された証明書</string>
     <string name="leak_tunnel_all">IPv4 と IPv6 はどちらもトンネルを通ります。</string>
     <string name="leak_tunnel_one_family">通信はトンネルを通ります。もう一方の IP バージョンは外に出られません。</string>
+    <string name="leak_tunnel_unknown">どちらの IP バージョンもトンネル経路を確認できませんでした。結果は不明です。</string>
     <string name="leak_tunnel_bypassed">この通信はトンネルを迂回しています。</string>
     <string name="leak_address_hidden">サイトに見えるのはプロキシの出口で、実際のアドレスではありません。</string>
     <string name="leak_address_visible">サイトに実際のアドレスが見えています。</string>

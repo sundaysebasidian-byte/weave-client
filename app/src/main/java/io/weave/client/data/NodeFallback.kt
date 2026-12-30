@@ -26,11 +26,19 @@ internal data class NodeFallback(
         .put("token", token).put("time", time).toString()
 
     companion object {
-        fun read(json: JSONObject) = NodeFallback(
-            NodeRef(json.getString("primary"), json.getString("from")),
-            NodeRef(json.getString("provider"), json.getString("to")),
-            json.optBoolean("automatic", false), json.getString("token"),
-        )
+        fun read(json: JSONObject): NodeFallback {
+            // Never coerce a damaged stored identity or affirmative automatic consent.
+            // A missing/malformed flag may preserve a manual plan, but only literal true
+            // grants automatic switching; a new explicit edit can restore that consent.
+            fun identity(key: String): String =
+                (json.opt(key) as? String)?.takeIf(String::isNotBlank)
+                    ?: throw IllegalArgumentException("invalid fallback identity")
+            return NodeFallback(
+                NodeRef(identity("primary"), identity("from")),
+                NodeRef(identity("provider"), identity("to")),
+                (json.opt("automatic") as? Boolean) == true, identity("token"),
+            )
+        }
     }
 }
 

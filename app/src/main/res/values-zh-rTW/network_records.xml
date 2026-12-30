@@ -61,4 +61,8 @@
     <string name="diag_error">排查沒有完成，請重試。</string>
     <string name="rep_title">診斷報告</string>
     <string name="rep_share">分享</string>
+    <string name="rec_source_all">全部來源</string>
+    <string name="rec_source_upstream">上游</string>
+    <string name="rec_source_local">本機回覆</string>
+    <string name="rec_source_unknown">未知來源</string>
 </resources>

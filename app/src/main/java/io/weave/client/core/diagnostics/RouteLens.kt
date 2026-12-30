@@ -40,6 +40,9 @@ data class RouteLensCheck(
     val detail: String,
 )
 
+/** Stable, non-identifying source of an offline routing decision. */
+enum class RouteDecisionSource { SAFETY_RULE, GLOBAL_DIRECT, APP_RULE, LOCAL_RULE, SERVICE, CUSTOM_SERVICE, DEFAULT, NO_EXIT, UNKNOWN }
+
 data class RouteLensResult(
     val query: RouteLensQuery,
     val matchedRule: String,
@@ -49,6 +52,7 @@ data class RouteLensResult(
     val localRule: LocalRouteRule? = null,
     val service: ServiceCategory? = null,
     val customService: String? = null,
+    val decisionSource: RouteDecisionSource = RouteDecisionSource.UNKNOWN,
 )
 
 /**
@@ -110,6 +114,16 @@ object RouteLens {
             service != null || custom != null -> "服务分流"
             defaultTarget != null -> "默认出口"
             else -> "未命中可用出口"
+        }
+        val decisionSource = when {
+            safetyRule != null -> RouteDecisionSource.SAFETY_RULE
+            mode == RoutingMode.DIRECT -> RouteDecisionSource.GLOBAL_DIRECT
+            appRoute != null -> RouteDecisionSource.APP_RULE
+            localRule != null -> RouteDecisionSource.LOCAL_RULE
+            service != null -> RouteDecisionSource.SERVICE
+            custom != null -> RouteDecisionSource.CUSTOM_SERVICE
+            defaultTarget != null -> RouteDecisionSource.DEFAULT
+            else -> RouteDecisionSource.NO_EXIT
         }
         val targetKind = selected?.kind
         val target = when {
@@ -182,6 +196,7 @@ object RouteLens {
             checks = checks,
             localRule = localRule,
             service = service, customService = custom?.name,
+            decisionSource = decisionSource,
         )
     }
 

@@ -13,6 +13,18 @@ internal data class HotspotSettings(
     val limit: Long = 0,
 )
 
+/** A partial or contradictory saved exit must not silently become the phone's own exit. */
+internal fun decodeHotspotSettings(
+    enabled: Boolean, subscription: String?, node: String?, group: String?, limit: Long,
+): HotspotSettings {
+    if (!validHotspotSelection(subscription, node, group, limit)) return HotspotSettings()
+    return HotspotSettings(enabled, if (subscription != null && node != null) NodeRef(subscription, node) else null, group, limit)
+}
+
+private fun validHotspotSelection(subscription: String?, node: String?, group: String?, limit: Long): Boolean =
+    (subscription == null && node == null || !subscription.isNullOrBlank() && !node.isNullOrBlank() && group == null) &&
+        (group == null || group.isNotBlank()) && (limit == 0L || limit in HotspotStore.MIN_LIMIT..HotspotStore.MAX_LIMIT)
+
 internal class HotspotStore(context: Context) {
     private val app = context.applicationContext
 
@@ -21,19 +33,16 @@ internal class HotspotStore(context: Context) {
         val saved = app.crossProcessPreferences(PREFERENCES)
         val subscription = saved.getString(NODE_SOURCE, null)
         val node = saved.getString(NODE_ID, null)
-        HotspotSettings(
-            enabled = saved.getBoolean(ENABLED, false),
-            node = if (subscription != null && node != null) NodeRef(subscription, node) else null,
-            groupId = saved.getString(GROUP, null),
-            limit = saved.getLong(LIMIT, 0).coerceIn(0, MAX_LIMIT),
+        decodeHotspotSettings(
+            saved.getBoolean(ENABLED, false), subscription, node,
+            saved.getString(GROUP, null), saved.getLong(LIMIT, 0),
         )
     } catch (_: Exception) {
         HotspotSettings()
     }
 
     fun write(settings: HotspotSettings) {
-        require(settings.node == null || settings.groupId == null)
-        require(settings.limit == 0L || settings.limit in MIN_LIMIT..MAX_LIMIT)
+        require(validHotspotSelection(settings.node?.subscriptionId, settings.node?.nodeId, settings.groupId, settings.limit))
         check(app.crossProcessPreferences(PREFERENCES).edit()
             .putBoolean(ENABLED, settings.enabled)
             .putString(NODE_SOURCE, settings.node?.subscriptionId)
@@ -83,13 +92,18 @@ internal object HotspotSessionPolicy {
         if (!on) return null
         val bootId = runCatching(boot).getOrDefault(-1)
         if (bootId < 0) return null
-        return "$bootId:${if (closing) now() else 0}"
+        val closedAt = if (closing) now().takeIf { it > 0 } ?: return null else 0
+        return "$bootId:$closedAt"
     }
 
     fun canReturn(saved: String?, now: Long, boot: () -> Int): Boolean = runCatching {
-        val (savedBoot, closedAt) = checkNotNull(saved).split(':')
+        val fields = checkNotNull(saved).split(':', limit = 3)
+        check(fields.size == 2)
+        val savedBoot = fields[0].toInt()
+        val closedAt = fields[1].toLong()
+        check(savedBoot >= 0 && fields[0] == savedBoot.toString() && closedAt >= 0 && fields[1] == closedAt.toString())
         val bootId = boot()
-        bootId >= 0 && savedBoot.toInt() == bootId &&
-            (closedAt == "0" || now - closedAt.toLong() in 0..RETURN_WINDOW_MS)
+        bootId >= 0 && savedBoot == bootId &&
+            (closedAt == 0L || now >= closedAt && now - closedAt <= RETURN_WINDOW_MS)
     }.getOrDefault(false)
 }

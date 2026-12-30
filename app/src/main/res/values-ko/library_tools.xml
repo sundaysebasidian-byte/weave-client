@@ -49,4 +49,8 @@
     <string name="library_peak">최고 사용일 · %1$s · %2$s</string>
     <string name="library_left">남음</string>
     <string name="library_quota">전체</string>
+    <string name="library_last_updated">마지막 업데이트</string>
+    <string name="library_counter_filter">트래픽 카운터</string>
+    <string name="library_counter_measured">측정됨</string>
+    <string name="library_counter_missing">측정값 없음</string>
 </resources>

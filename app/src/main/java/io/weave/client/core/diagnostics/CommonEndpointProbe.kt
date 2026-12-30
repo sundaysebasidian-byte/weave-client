@@ -206,7 +206,7 @@ class CommonEndpointProbe(
         val UNSERVED_REGIONS = setOf("CN", "HK", "MO", "RU", "BY", "IR", "KP", "SY", "CU")
 
         internal fun region(trace: String): String? = trace.lineSequence()
-            .firstOrNull { it.startsWith("loc=") }?.removePrefix("loc=")?.trim()
+            .filter { it.startsWith("loc=") }.singleOrNull()?.removePrefix("loc=")?.trim()
             ?.takeIf { it.length == 2 && it.all { c -> c in 'A'..'Z' } }
 
         /** Keep this list stable and auditable; additions must be reflected in the endpoint inventory. */
@@ -274,8 +274,18 @@ internal class UrlConnectionCommonEndpointTransport(
             val region = if (!readRegion || status != 200) null else inputStream.use { input ->
                 val buffer = ByteArray(2048)
                 var size = 0
-                while (size < buffer.size) size += input.read(buffer, size, buffer.size - size).takeIf { it > 0 } ?: break
-                CommonEndpointProbe.region(String(buffer, 0, size, Charsets.US_ASCII))
+                var complete = false
+                while (size < buffer.size) {
+                    val count = input.read(buffer, size, buffer.size - size)
+                    if (count < 0) {
+                        complete = true
+                        break
+                    }
+                    if (count == 0) break
+                    size += count
+                }
+                // An incomplete trace cannot establish a unique service-reported region.
+                if (complete) CommonEndpointProbe.region(String(buffer, 0, size, Charsets.US_ASCII)) else null
             }
             CommonEndpointHttpResponse(status, elapsed, region)
         }

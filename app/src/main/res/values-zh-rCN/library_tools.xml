@@ -49,4 +49,8 @@
     <string name="library_peak">峰值日 · %1$s · %2$s</string>
     <string name="library_left">剩余</string>
     <string name="library_quota">总量</string>
+    <string name="library_last_updated">上次更新</string>
+    <string name="library_counter_filter">流量计数</string>
+    <string name="library_counter_measured">已测量</string>
+    <string name="library_counter_missing">无测量数据</string>
 </resources>

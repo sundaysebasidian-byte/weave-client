@@ -270,6 +270,7 @@ internal object CoreIpc {
         putLongArray("used", LongArray(rows.size) { rows[it].used })
         putLongArray("refused", LongArray(rows.size) { rows[it].refused })
         putBooleanArray("blocked", BooleanArray(rows.size) { rows[it].blocked })
+        putBooleanArray("usageKnown", BooleanArray(rows.size) { rows[it].usageKnown })
         putLong("unknown", value.unknown)
         putBoolean("enforced", value.enforced)
     }
@@ -280,9 +281,13 @@ internal object CoreIpc {
         val used = bundle.getLongArray("used") ?: return null
         val refused = bundle.getLongArray("refused") ?: return null
         val blocked = bundle.getBooleanArray("blocked") ?: return null
-        if (used.size != names.size || refused.size != names.size || blocked.size != names.size) return null
+        val known = bundle.getBooleanArray("usageKnown")
+        if (used.size != names.size || refused.size != names.size || blocked.size != names.size ||
+            bundle.containsKey("usageKnown") && known?.size != names.size) return null
+        // A process from the older APK cannot prove the current counter baseline.
         return LiveControls(
-            names.indices.associate { names[it] to LiveControl(used[it], blocked[it], refused[it]) },
+            names.indices.associate { names[it] to LiveControl(used[it], blocked[it], refused[it],
+                usageKnown = known?.get(it) == true && used[it] >= 0L) },
             bundle.getLong("unknown"), bundle.getBoolean("enforced"),
         )
     }

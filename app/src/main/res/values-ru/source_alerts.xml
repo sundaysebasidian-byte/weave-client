@@ -4,4 +4,12 @@
     <string name="source_quota_low" formatted="false">Осталось не более 10%</string>
     <string name="source_expired" formatted="false">Срок истёк</string>
     <string name="source_expiring" formatted="false">Срок истечёт в течение 3 дней</string>
+    <string name="cadence_evidence_interval">Выбранный интервал: %1$d ч</string>
+    <string name="cadence_evidence_global_off">Общее автообновление отключено</string>
+    <string name="cadence_evidence_paused">Этот вариант приостанавливает автообновление</string>
+    <string name="cadence_evidence_clock">Без точных часов доступность обновления неизвестна</string>
+    <string name="cadence_evidence_due">При последней проверке временное условие выполнялось</string>
+    <string name="cadence_evidence_waiting">При последней проверке временное условие ещё не выполнялось</string>
+    <string name="cadence_evidence_unmetered">Требуется безлимитная сеть; Android может отложить задачу</string>
+    <string name="cadence_evidence_conditions">Android может отложить задачу из-за состояния сети или батареи</string>
 </resources>

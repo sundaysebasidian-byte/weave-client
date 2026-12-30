@@ -61,4 +61,8 @@
     <string name="diag_error">完了できませんでした。もう一度お試しください。</string>
     <string name="rep_title">診断レポート</string>
     <string name="rep_share">共有</string>
+    <string name="rec_source_all">全ソース</string>
+    <string name="rec_source_upstream">上流</string>
+    <string name="rec_source_local">ローカル応答</string>
+    <string name="rec_source_unknown">不明なソース</string>
 </resources>

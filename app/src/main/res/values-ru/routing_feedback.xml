@@ -1,3 +1,4 @@
 <resources>
     <string name="route_live_history">Текущая активность</string>
+    <string name="route_safe_export">Экспорт объяснения маршрута без личных данных</string>
 </resources>

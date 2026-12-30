@@ -39,4 +39,5 @@
     <string name="local_recovery_unknown">Un échec a été enregistré, mais sa cause réseau est inconnue. Vous pouvez copier le résumé local si besoin.</string>
     <string name="local_recovery_past">Un démarrage précédent a réussi. Consultez l’écran d’accueil pour connaître l’état actuel.</string>
     <string name="local_recovery_empty">Aucun démarrage réussi n’a été enregistré.</string>
+    <string name="local_traffic_day_export">Exporter le jour sélectionné</string>
 </resources>

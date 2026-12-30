@@ -23,4 +23,7 @@
     <string name="link_history_other">Другая сеть</string>
     <string name="link_history_no_default">Нет сети по умолчанию</string>
     <string name="link_history_boundary">Полосы показывают число записей, а не трафик или время в сети. Weave не видит журналов оператора.</string>
+    <string name="link_history_adjacent_title">Смежные наблюдения Wi-Fi и мобильной сети</string>
+    <string name="link_history_adjacent_count">%1$s: %2$d (проверено %3$d, не проверено %4$d, неизвестно %5$d)</string>
+    <string name="link_history_adjacent_scope">Только соседние сохранённые наблюдения; интервалы и непрерывность реального переключения неизвестны.</string>
 </resources>

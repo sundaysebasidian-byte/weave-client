@@ -14,6 +14,7 @@
     <string name="leak_item_certificates">Добавленные сертификаты</string>
     <string name="leak_tunnel_all">IPv4 и IPv6 идут через туннель.</string>
     <string name="leak_tunnel_one_family">Трафик идёт через туннель. Другая версия IP не имеет выхода.</string>
+    <string name="leak_tunnel_unknown">Маршрут через туннель не подтверждён ни для одной версии IP. Результат неизвестен.</string>
     <string name="leak_tunnel_bypassed">Этот трафик идёт в обход туннеля.</string>
     <string name="leak_address_hidden">Сайты видят выход прокси, а не ваш реальный адрес.</string>
     <string name="leak_address_visible">Сайты видят ваш реальный адрес.</string>

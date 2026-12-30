@@ -173,18 +173,21 @@ internal class ProbeHistory(private val dir: File) {
                 if (attemptsEnd < 0) continue
                 val successesEnd = line.indexOf(' ', attemptsEnd + 1)
                 if (successesEnd < 0) continue
-                val time = line.substring(0, timeEnd).toLongOrNull() ?: continue
-                val attempts = line.substring(keyEnd + 1, attemptsEnd).toIntOrNull() ?: continue
-                val successes = line.substring(attemptsEnd + 1, successesEnd).toIntOrNull() ?: continue
+                val time = line.probeLong(0, timeEnd) ?: continue
+                val attempts = line.probeInt(keyEnd + 1, attemptsEnd) ?: continue
+                val successes = line.probeInt(attemptsEnd + 1, successesEnd) ?: continue
                 // Older rows have no transport. Keep them in the aggregate without guessing a link.
                 val end = line.indexOf(' ', successesEnd + 1)
-                val transport = if (end < 0) ProbeTransport.ALL else when (line.substring(end + 1)) {
-                    "WIFI" -> ProbeTransport.WIFI
-                    "MOBILE" -> ProbeTransport.MOBILE
+                val transport = when {
+                    end < 0 -> ProbeTransport.ALL
+                    line.length - end == 5 && line.regionMatches(end + 1, "WIFI", 0, 4) -> ProbeTransport.WIFI
+                    line.length - end == 7 && line.regionMatches(end + 1, "MOBILE", 0, 6) -> ProbeTransport.MOBILE
                     else -> continue
                 }
-                val delay = line.substring(successesEnd + 1, if (end < 0) line.length else end)
-                val median = if (delay == "-") null else delay.toIntOrNull() ?: continue
+                val delayStart = successesEnd + 1
+                val delayEnd = if (end < 0) line.length else end
+                val median = if (delayEnd - delayStart == 1 && line[delayStart] == '-') null
+                    else line.probeInt(delayStart, delayEnd) ?: continue
                 val row = Run(time, key ?: line.substring(keyStart, keyEnd), attempts, successes, median, transport)
                 // A filtered key already matched the full, locally generated hash and delimiter.
                 if (valid(row, knownKey = key != null)) accept(row)
@@ -213,4 +216,31 @@ internal class ProbeHistory(private val dir: File) {
         private const val MAX_ROWS = 8_192
         private const val KEY_LENGTH = 32
     }
+}
+
+
+// Canonical history writes nonnegative ASCII fields. Retain exact legacy parsing
+// on signed, non-ASCII, or overflowing values rather than narrowing the accepted format.
+private fun String.probeLong(start: Int, end: Int): Long? {
+    if (start >= end) return null
+    var value = 0L
+    for (index in start until end) {
+        val digit = this[index] - '0'
+        if (digit !in 0..9 || value > (Long.MAX_VALUE - digit) / 10)
+            return substring(start, end).toLongOrNull()
+        value = value * 10 + digit
+    }
+    return value
+}
+
+private fun String.probeInt(start: Int, end: Int): Int? {
+    if (start >= end) return null
+    var value = 0
+    for (index in start until end) {
+        val digit = this[index] - '0'
+        if (digit !in 0..9 || value > (Int.MAX_VALUE - digit) / 10)
+            return substring(start, end).toIntOrNull()
+        value = value * 10 + digit
+    }
+    return value
 }

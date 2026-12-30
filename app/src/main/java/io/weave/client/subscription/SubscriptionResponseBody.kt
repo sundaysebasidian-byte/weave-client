@@ -5,17 +5,23 @@ import java.io.InputStream
 import java.nio.charset.CharacterCodingException
 import java.util.zip.GZIPInputStream
 import java.util.zip.InflaterInputStream
+import java.util.zip.ZipException
 
 /** Bound decompressed bytes as well as wire bytes; compression must not bypass import limits. */
 internal object SubscriptionResponseBody {
-    fun read(input: InputStream, encoding: String?, maxBytes: Int): String =
+    fun read(input: InputStream, encoding: String?, maxBytes: Int): String = try {
         BoundedWireInputStream(input, maxBytes).use { wire -> readDecoded(wire, encoding, maxBytes) }
+    } catch (error: ZipException) {
+        // Bad compressed framing/checksum is a payload validation failure, not
+        // a connection failure: never cause a fallback on another route.
+        throw SubscriptionImportException("订阅压缩内容无效", error)
+    }
 
     private fun readDecoded(wire: InputStream, encoding: String?, maxBytes: Int): String {
         val decoded = when (encoding?.lowercase()?.trim()) {
             null, "", "identity" -> wire
             "gzip", "x-gzip" -> GZIPInputStream(wire)
-            "deflate" -> InflaterInputStream(wire)
+            "deflate" -> StrictDeflateInputStream(wire)
             else -> throw SubscriptionImportException("订阅压缩格式不受支持")
         }
         val content = decoded.use { stream ->
@@ -37,6 +43,24 @@ internal object SubscriptionResponseBody {
             content.decodeUtf8()
         } catch (_: CharacterCodingException) {
             throw SubscriptionImportException("订阅内容不是有效 UTF-8")
+        }
+    }
+
+    /** HTTP deflate is one zlib-wrapped stream (RFC1950). A normal InflaterInputStream
+     * can silently stop at a valid prefix, ignore a required dictionary or buffered/trailing
+     * wire bytes, and let a corrupt provider file masquerade as a complete import. */
+    private class StrictDeflateInputStream(input: InputStream) : InflaterInputStream(input) {
+        private var checked = false
+
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            val count = super.read(b, off, len)
+            if (count == -1 && !checked) {
+                checked = true
+                if (!inf.finished() || inf.remaining != 0 || `in`.read() != -1) {
+                    throw ZipException("Incomplete deflate stream")
+                }
+            }
+            return count
         }
     }
 

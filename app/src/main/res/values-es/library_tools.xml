@@ -49,4 +49,8 @@
     <string name="library_peak">Pico · %1$s · %2$s</string>
     <string name="library_left">Restante</string>
     <string name="library_quota">Total</string>
+    <string name="library_last_updated">Última actualización</string>
+    <string name="library_counter_filter">Contadores de tráfico</string>
+    <string name="library_counter_measured">Medidos</string>
+    <string name="library_counter_missing">Sin medición</string>
 </resources>

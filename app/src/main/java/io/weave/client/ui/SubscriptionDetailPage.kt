@@ -598,6 +598,12 @@ private fun DetailPicture(subscription: Subscription, count: Int, nowMillis: Lon
                 .apply { timeZone = zone }.format(java.util.Date(at))
         }
     }
+    val tag = LocalStagedWeaveLocale.current?.languageTag ?: LocalReleasedAppCopy.current?.renderer?.languageTag
+        ?: LocalWeaveLanguage.current.localeTag
+    val zone = java.util.TimeZone.getDefault()
+    val updated = remember(subscription.updatedAtMillis, nowMillis, tag, zone) {
+        subscriptionLastUpdatedText(subscription.updatedAtMillis, nowMillis, tag, zone)
+    }
     LiquidGlassPanel(Modifier.fillMaxWidth().padding(bottom = 8.dp).testTag("subscription-picture")) {
         Row(
             Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically,
@@ -634,6 +640,10 @@ private fun DetailPicture(subscription: Subscription, count: Int, nowMillis: Lon
                     },
                 )
                 if (left == null) WeaveFact(copy("节点"), count.toString())
+                if (subscription.remote || subscription.updatedAtMillis != null) {
+                    WeaveFact(stringResource(R.string.library_last_updated),
+                        updated ?: stringResource(R.string.library_unknown))
+                }
             }
         }
     }

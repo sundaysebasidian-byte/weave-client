@@ -61,4 +61,8 @@
     <string name="diag_error">La comprobación no terminó. Inténtalo de nuevo.</string>
     <string name="rep_title">Informe de diagnóstico</string>
     <string name="rep_share">Compartir</string>
+    <string name="rec_source_all">Todos los orígenes</string>
+    <string name="rec_source_upstream">Servidor remoto</string>
+    <string name="rec_source_local">Respuestas locales</string>
+    <string name="rec_source_unknown">Origen desconocido</string>
 </resources>

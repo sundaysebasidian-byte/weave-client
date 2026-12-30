@@ -49,4 +49,8 @@
     <string name="library_peak">Höchstwert · %1$s · %2$s</string>
     <string name="library_left">Übrig</string>
     <string name="library_quota">Gesamt</string>
+    <string name="library_last_updated">Zuletzt aktualisiert</string>
+    <string name="library_counter_filter">Datenverkehrszähler</string>
+    <string name="library_counter_measured">Gemessen</string>
+    <string name="library_counter_missing">Keine Messung</string>
 </resources>

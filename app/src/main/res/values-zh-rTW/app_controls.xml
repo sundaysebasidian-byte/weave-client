@@ -74,4 +74,6 @@
     <string name="cap_delete">刪除擷取檔案</string>
     <string name="cap_delete_ask">會刪除手機上的擷取檔案，已匯出到他處的不受影響。</string>
     <string name="cap_note">檔案中能看到應用程式存取的位址和未加密的內容，在你刪除前一直留在手機上。</string>
+    <string name="ctl_remaining">剩餘額度：%1$s</string>
+    <string name="ctl_usage_unavailable">用量暫時無法取得</string>
 </resources>

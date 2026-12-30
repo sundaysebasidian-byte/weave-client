@@ -1,3 +1,4 @@
 <resources>
     <string name="route_live_history">实时记录</string>
+    <string name="route_safe_export">导出脱敏路由解释</string>
 </resources>

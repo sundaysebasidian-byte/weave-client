@@ -14,6 +14,7 @@
     <string name="leak_item_certificates">使用者憑證</string>
     <string name="leak_tunnel_all">IPv4 和 IPv6 都進入通道。</string>
     <string name="leak_tunnel_one_family">流量進入通道，另一種 IP 協定無法連外。</string>
+    <string name="leak_tunnel_unknown">兩種 IP 協定均未確認通道路由，檢測結果未知。</string>
     <string name="leak_tunnel_bypassed">這部分流量繞過了通道。</string>
     <string name="leak_address_hidden">網站看到的是代理出口，不是你的真實位址。</string>
     <string name="leak_address_visible">網站能看到你的真實位址。</string>

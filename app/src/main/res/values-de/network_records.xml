@@ -61,4 +61,8 @@
     <string name="diag_error">Die Prüfung wurde nicht abgeschlossen. Versuche es erneut.</string>
     <string name="rep_title">Diagnosebericht</string>
     <string name="rep_share">Teilen</string>
+    <string name="rec_source_all">Alle Quellen</string>
+    <string name="rec_source_upstream">Upstream</string>
+    <string name="rec_source_local">Lokale Antworten</string>
+    <string name="rec_source_unknown">Unbekannte Quelle</string>
 </resources>

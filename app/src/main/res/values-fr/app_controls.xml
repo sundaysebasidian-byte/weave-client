@@ -74,4 +74,6 @@
     <string name="cap_delete">Supprimer la capture</string>
     <string name="cap_delete_ask">La capture sera supprimée de ce téléphone. Les fichiers enregistrés ailleurs sont conservés.</string>
     <string name="cap_note">Le fichier montre les adresses contactées par l’appli et tout contenu non chiffré.</string>
+    <string name="ctl_remaining">Restant : %1$s</string>
+    <string name="ctl_usage_unavailable">Utilisation indisponible</string>
 </resources>

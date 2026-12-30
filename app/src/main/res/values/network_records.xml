@@ -61,4 +61,8 @@
     <string name="diag_error">The check did not finish. Try again.</string>
     <string name="rep_title">Diagnostic report</string>
     <string name="rep_share">Share</string>
+    <string name="rec_source_all">All sources</string>
+    <string name="rec_source_upstream">Upstream</string>
+    <string name="rec_source_local">Local answers</string>
+    <string name="rec_source_unknown">Unknown source</string>
 </resources>

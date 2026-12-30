@@ -1,3 +1,4 @@
 <resources>
     <string name="route_live_history">النشاط المباشر</string>
+    <string name="route_safe_export">تصدير شرح المسار دون معلومات خاصة</string>
 </resources>

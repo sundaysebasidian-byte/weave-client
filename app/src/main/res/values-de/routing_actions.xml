@@ -21,4 +21,8 @@
     <string name="guard_manual">Manuell verbunden</string>
     <string name="guard_auto">Automatisch verbunden</string>
     <string name="guard_path">Netzwerk wiederhergestellt</string>
+    <string name="signed_rule_active_version">Gespeicherte geprüfte Version v%1$d</string>
+    <string name="signed_rule_highest_version">Höchste geprüfte Version v%1$d</string>
+    <string name="signed_rule_expiration">Signaturablauf: %1$s</string>
+    <string name="signed_rule_receipt_missing">Gespeicherter Signaturnachweis fehlt</string>
 </resources>

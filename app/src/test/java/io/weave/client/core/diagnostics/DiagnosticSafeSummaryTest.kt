@@ -26,4 +26,46 @@ class DiagnosticSafeSummaryTest {
         assertTrue(text.contains("dns_answer=unknown; dns_ms=unknown"))
         assertFalse(text.contains("secret.example"))
     }
+
+    @Test fun `summary explains individual local evidence without sharing labels or details`() {
+        val checks = listOf(
+            PrivacyObservation("vpn", "SECRET_TITLE", ObservatoryState.VERIFIED, "SECRET_DETAIL"),
+            PrivacyObservation("dns", "SECRET_DNS", ObservatoryState.CONFIGURED, "SECRET_HOST"),
+            PrivacyObservation("kill-switch", "SECRET_SETTING", ObservatoryState.UNKNOWN, "SECRET_CONFIG"),
+            PrivacyObservation("ipv6", "SECRET_IP", ObservatoryState.NOT_TESTED, "SECRET_ADDRESS"),
+            PrivacyObservation("direct", "SECRET_DIRECT", ObservatoryState.ATTENTION, "SECRET_APP"),
+            PrivacyObservation("dns-filter", "SECRET_FILTER", ObservatoryState.VERIFIED, "SECRET_ONE"),
+            PrivacyObservation("dns-filter", "SECRET_FILTER", ObservatoryState.ATTENTION, "SECRET_TWO"),
+            PrivacyObservation("webrtc", "SECRET_WEBRTC", ObservatoryState.CONFIGURED, "SECRET_CANDIDATE"),
+            PrivacyObservation("webrtc", "SECRET_WEBRTC", ObservatoryState.CONFIGURED, "SECRET_CANDIDATE"),
+            PrivacyObservation("SECRET_UNKNOWN_ID", "SECRET_UNKNOWN_TITLE", ObservatoryState.VERIFIED, "SECRET_UNKNOWN_DETAIL"),
+        )
+        val text = DiagnosticSafeSummary.build("0.8.39", PrivacyObservationReport(1, checks.reversed()),
+            null, null, false, false, 0, webrtcVerdict = "SECRET_VERDICT")
+        assertEquals(listOf(
+            "local.vpn=VERIFIED", "local.configuration=ABSENT", "local.retained=ABSENT",
+            "local.kill-switch=UNKNOWN", "local.dns=CONFIGURED", "local.dns-leak-guard=ABSENT",
+            "local.dns-filter=AMBIGUOUS", "local.ipv6=NOT_TESTED", "local.webrtc=AMBIGUOUS",
+            "local.direct=ATTENTION",
+        ), text.lineSequence().filter { it.startsWith("local.") }.toList())
+        assertTrue(text.contains("webrtc=unknown"))
+        assertFalse(text.contains("SECRET"))
+    }
+
+    @Test fun `every known browser verdict survives the fixed allowlist`() {
+        val local = PrivacyObservationReport(0, emptyList())
+        listOf("NOT_TESTED", "RUNNING", "UNAVAILABLE", "HOST_EXPOSED", "MISMATCH", "MATCHES_EXIT",
+            "EXIT_UNKNOWN", "NO_PUBLIC_CANDIDATE", "HIDDEN").forEach { verdict ->
+            val text = DiagnosticSafeSummary.build("0.8.39", local, null, null, false, true, 0, webrtcVerdict = verdict)
+            assertTrue(text.contains("webrtc=$verdict\n"))
+            assertFalse(text.contains("local.vpn=VERIFIED"))
+        }
+    }
+
+    @Test fun `unknown uppercase strings cannot enter the browser verdict field`() {
+        val text = DiagnosticSafeSummary.build("0.8.39", PrivacyObservationReport(0, emptyList()),
+            null, null, false, false, 0, webrtcVerdict = "PRIVATE_ADDRESS")
+        assertTrue(text.contains("webrtc=unknown"))
+        assertFalse(text.contains("PRIVATE_ADDRESS"))
+    }
 }

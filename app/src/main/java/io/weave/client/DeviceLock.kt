@@ -28,7 +28,7 @@ internal fun lockDue(minutes: Int, left: Long?, now: Long): Boolean =
 internal class DeviceLock(private val activity: MainActivity) {
     private val preferences = activity.getSharedPreferences("device_lock", Activity.MODE_PRIVATE)
     private val keyguard = activity.getSystemService(KeyguardManager::class.java)
-    var minutes by mutableIntStateOf(preferences.getInt("minutes", -1))
+    var minutes by mutableIntStateOf(readDeviceLockMinutes { preferences.getInt("minutes", -1) })
         private set
     var locked by mutableStateOf(minutes >= 0)
         private set

@@ -49,4 +49,8 @@
     <string name="library_peak">الذروة · %1$s · %2$s</string>
     <string name="library_left">المتبقي</string>
     <string name="library_quota">الإجمالي</string>
+    <string name="library_last_updated">آخر تحديث</string>
+    <string name="library_counter_filter">عدادات حركة البيانات</string>
+    <string name="library_counter_measured">تم القياس</string>
+    <string name="library_counter_missing">لا يوجد قياس</string>
 </resources>

@@ -4,6 +4,8 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.text.format.DateFormat
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -149,6 +151,7 @@ private fun RecordsContent(
     var dns by rememberToolDraft { mutableStateOf<RecordedQuery?>(null) }
     var ruleDetail by rememberToolDraft { mutableStateOf<RuleUse?>(null) }
     var failuresOnly by rememberSaveable { mutableStateOf(false) }
+    var dnsSourceFilter by rememberSaveable { mutableStateOf(DnsRecordSourceFilter.ALL) }
     var showUsed by rememberSaveable { mutableStateOf(false) }
     var record by remember { mutableStateOf<NetworkRecord?>(null) }
     val exitColors = rememberExitColors()
@@ -290,10 +293,11 @@ private fun RecordsContent(
                     recordRequestPlot(rows, columns, rtl)
                 } else null
             }
-            val queries = remember(current, tab, failuresOnly, term, labels, columns, rtl) {
+            val queries = remember(current, tab, failuresOnly, dnsSourceFilter, term, labels, columns, rtl) {
                 if (tab == RecordTab.DNS && current != null) {
                     val rows = current.queries.filter { row ->
-                        (!failuresOnly || row.inFailureFilter) && matches(term, row.name, row.server, queryApps(row, current, labels))
+                        dnsSourceFilter.accepts(row.source) && (!failuresOnly || row.inFailureFilter) &&
+                            matches(term, row.name, row.server, queryApps(row, current, labels))
                     }
                     recordQueryPlot(rows, columns, rtl)
                 } else null
@@ -346,6 +350,22 @@ private fun RecordsContent(
                                 TextButton(onClick = { switchRecording(false) }, enabled = !busy,
                                     modifier = Modifier.heightIn(min = 48.dp).testTag("record-stop")) {
                                     Text(stringResource(R.string.rec_stop), translate = false)
+                                }
+                            }
+                        }
+                        if (tab == RecordTab.DNS) {
+                            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), Arrangement.spacedBy(6.dp)) {
+                                DnsRecordSourceFilter.entries.forEach { option ->
+                                    val label = when (option) {
+                                        DnsRecordSourceFilter.ALL -> R.string.rec_source_all
+                                        DnsRecordSourceFilter.UPSTREAM -> R.string.rec_source_upstream
+                                        DnsRecordSourceFilter.LOCAL -> R.string.rec_source_local
+                                        DnsRecordSourceFilter.UNKNOWN -> R.string.rec_source_unknown
+                                    }
+                                    FilterChip(selected = dnsSourceFilter == option,
+                                        onClick = { dnsSourceFilter = option },
+                                        modifier = Modifier.heightIn(min = 48.dp).testTag("dns-source-${option.name.lowercase()}"),
+                                        label = { Text(stringResource(label), translate = false) })
                                 }
                             }
                         }
@@ -544,6 +564,7 @@ private fun RecordedQuery.origin(includeDuration: Boolean = true) = when (source
     RecordedQuery.Source.CACHE -> stringResource(R.string.rec_cache)
     RecordedQuery.Source.FAKE_IP -> "Fake-IP"
     RecordedQuery.Source.HOSTS -> "Hosts"
+    RecordedQuery.Source.UNKNOWN -> stringResource(R.string.library_unknown)
 }
 
 @Composable

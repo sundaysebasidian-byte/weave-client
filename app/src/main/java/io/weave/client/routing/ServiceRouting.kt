@@ -147,20 +147,34 @@ internal object ServiceConflicts {
         val rules = localRules.filter { it.enabled && it.type in DOMAIN_RULES }
         val chosen = ServiceCategory.entries.filter(exits::containsKey)
         chosen.forEachIndexed { position, category ->
-            val covered = LinkedHashMap<ServiceCategory?, MutableList<String>>()
+            val target = exits.getValue(category)
+            val differs = BooleanArray(position) { index -> !sameExit(exits.getValue(chosen[index]), target) }
+            val covered = LinkedHashMap<ServiceCategory?, Coverage>()
+            fun record(winner: ServiceCategory?, host: String) {
+                val current = covered[winner]
+                if (current == null) covered[winner] = Coverage(host) else current.count++
+            }
             for (entry in catalog.domains(category)) {
                 val host = entry.removePrefix("+.")
                 val rule = LocalRuleMatcher.firstMatch(host, null, rules)
                 if (rule != null) {
-                    if (!sameExit(rule, exits.getValue(category))) covered.getOrPut(null) { ArrayList() } += host
+                    if (!sameExit(rule, target)) record(null, host)
                     continue
                 }
-                val earlier = chosen.take(position).firstOrNull { catalog.match(it, host) != null } ?: continue
-                if (!sameExit(exits.getValue(earlier), exits.getValue(category))) covered.getOrPut(earlier) { ArrayList() } += host
+                // Check the same first matching category, even when it has this exit.
+                // No per-domain prefix list, route-object copies, or retained host list.
+                for (index in 0 until position) {
+                    val earlier = chosen[index]
+                    if (catalog.match(earlier, host) == null) continue
+                    if (differs[index]) record(earlier, host)
+                    break
+                }
             }
-            covered.forEach { (winner, hosts) -> add(ServiceConflict(category, winner, hosts.size, hosts.first())) }
+            covered.forEach { (winner, value) -> add(ServiceConflict(category, winner, value.count, value.example)) }
         }
     }
+
+    private class Coverage(val example: String, var count: Int = 1)
 
     fun sameExit(a: RouteTarget, b: RouteTarget) = a.copy(label = "") == b.copy(label = "")
 

@@ -74,4 +74,6 @@
     <string name="cap_delete">Aufzeichnung löschen</string>
     <string name="cap_delete_ask">Die Aufzeichnung auf diesem Telefon wird gelöscht. Anderswo gespeicherte Dateien bleiben erhalten.</string>
     <string name="cap_note">Die Datei zeigt die kontaktierten Adressen und unverschlüsselte Inhalte.</string>
+    <string name="ctl_remaining">Verbleibend: %1$s</string>
+    <string name="ctl_usage_unavailable">Nutzung nicht verfügbar</string>
 </resources>

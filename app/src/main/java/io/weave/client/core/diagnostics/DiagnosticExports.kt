@@ -83,6 +83,10 @@ private fun StringBuilder.appendCsvField(value: String) {
     append('"')
 }
 
+/** Calendar-specific export: only fixed measured route classes from the chosen day. */
+internal fun calendarTrafficRoutes(rows: List<TrafficDay>, day: Long): List<TrafficDay> =
+    rows.filter { it.epochDay == day && it.key.axis == EvidenceAxis.ROUTE && it.key.valid() }
+
 internal fun trafficCsv(rows: List<TrafficDay>, nodeName: (String) -> String): String = buildString {
     append("\uFEFFdate,dimension,category,upload_bytes,download_bytes,new_connections\r\n")
     for ((day, key, count) in rows) {

@@ -74,4 +74,6 @@
     <string name="cap_delete">حذف الالتقاط</string>
     <string name="cap_delete_ask">سيُحذف الالتقاط من هذا الهاتف. تبقى الملفات التي حفظتها في مكان آخر.</string>
     <string name="cap_note">يعرض الملف العناوين التي يتصل بها التطبيق وأي محتوى غير مشفّر.</string>
+    <string name="ctl_remaining">المتبقي: %1$s</string>
+    <string name="ctl_usage_unavailable">الاستخدام غير متاح</string>
 </resources>

@@ -1,3 +1,4 @@
 <resources>
     <string name="route_live_history">Live activity</string>
+    <string name="route_safe_export">Export safe route explanation</string>
 </resources>

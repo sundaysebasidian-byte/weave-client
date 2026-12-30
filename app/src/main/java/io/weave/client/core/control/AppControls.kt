@@ -71,6 +71,12 @@ internal fun List<CoreAppPolicy>.withLiveOwners(observe: Boolean, ownUid: Int): 
 
 internal data class LimitAlert(val packageName: String, val percent: Int, val used: Long, val limit: Long, val stopped: Boolean)
 
+/** A bounded remaining quota only when the current usage baseline is established. */
+internal fun remainingControlQuota(used: Long?, limit: Long, observed: Boolean): Long? {
+    if (!observed || used == null || used < 0L || limit <= 0L) return null
+    return if (used >= limit) 0L else limit - used
+}
+
 /** Usage in one period, as saved on disk. */
 internal data class SavedUsage(val period: String, val used: Long, val alerted: Int) {
     fun encode() = "$period;$used;$alerted"
@@ -102,6 +108,12 @@ internal class AppControlLedger(saved: Map<String, SavedUsage> = emptyMap()) {
 
     fun saved(): Map<String, SavedUsage> = restored + rows.mapValues { (_, row) -> SavedUsage(row.period, row.used, row.alerted) }
     fun used(packageName: String): Long = rows[packageName]?.used ?: 0
+
+    /** A real accepted baseline belonging to this app, UID and calendar window. */
+    fun hasCurrentUsage(app: AppControl, uid: Int, today: LocalDate): Boolean =
+        app.limitBytes > 0 && rows[app.packageName]?.let {
+            it.uid == uid && it.period == app.period.key(today) && it.counted != null
+        } == true
 
     /** False while the counter that an app starts from is still unknown. */
     fun ready(apps: Map<AppControl, Int>): Boolean =

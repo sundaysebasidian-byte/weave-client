@@ -21,6 +21,7 @@ internal fun matchingHiddenWords(names: List<String>, checkActive: () -> Unit = 
 
 private val subscriptionPolicyRows by lazy {
     """
+订阅压缩内容无效|訂閱壓縮內容無效|Invalid compressed subscription data|購読の圧縮データが無効です|Les données compressées de l’abonnement sont invalides|Die komprimierten Abonnementdaten sind ungültig|Los datos comprimidos de la suscripción no son válidos|압축된 구독 데이터가 올바르지 않습니다|بيانات الاشتراك المضغوطة غير صالحة|सदस्यता का संपीड़ित डेटा अमान्य है|Сжатые данные подписки недействительны
 OpenVPN 内嵌配置缺少结束标签|OpenVPN 內嵌設定缺少結束標籤|The embedded OpenVPN configuration is missing a closing tag|OpenVPN の埋め込み設定に終了タグがありません|Il manque une balise de fermeture dans la configuration OpenVPN intégrée|In der eingebetteten OpenVPN-Konfiguration fehlt ein End-Tag|Falta una etiqueta de cierre en la configuración OpenVPN incrustada|OpenVPN 내장 구성에 닫는 태그가 없습니다|يفتقد إعداد OpenVPN المضمّن وسم إغلاق|एम्बेड किए गए OpenVPN कॉन्फ़िगरेशन में समापन टैग नहीं है|Во встроенной конфигурации OpenVPN отсутствует закрывающий тег
 订阅已删除|訂閱已刪除|Subscription deleted|購読を削除しました|Abonnement supprimé|Abo gelöscht|Suscripción eliminada|구독 삭제됨|تم حذف الاشتراك|सदस्यता हटाई गई|Подписка удалена
 重置设置|重設設定|Reset settings|設定をリセット|Réinitialiser les réglages|Einstellungen zurücksetzen|Restablecer ajustes|설정 초기화|إعادة ضبط الإعدادات|सेटिंग रीसेट करें|Сбросить настройки
