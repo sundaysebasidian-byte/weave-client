@@ -1,0 +1,113 @@
+name: Windows 11 ARM read-only network capability
+on:
+  push:
+    branches: ['windows/qa-279-cloud-arm-capability-1230-e80a363-v1']
+permissions:
+  contents: read
+jobs:
+  capability:
+    if: ${{ github.repository == 'sundaysebasidian-byte/weave-client' && github.ref == 'refs/heads/windows/qa-279-cloud-arm-capability-1230-e80a363-v1' && github.event_name == 'push' && github.event.created == false && github.event.before == 'e80a363dee8dbf3ab238d546b7c5a63f85de9ff6' && github.run_attempt == 1 }}
+    runs-on: windows-11-arm
+    timeout-minutes: 4
+    steps:
+      - name: Read independent OS and public IPv6 capability
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $ProgressPreference='SilentlyContinue'
+          $PSNativeCommandUseErrorActionPreference=$false
+          # Independent capability probe, never a shipping ABI, Wintun or TUN gate.
+          # Read OS/network state only; no accounts, route/DNS/proxy/firewall settings,
+          # no user identifiers, no credentials, no checkout, no persisted listener.
+          function Read-PhysicalNetworkFacts {
+           try {
+            $routes=@(Get-NetRoute -AddressFamily IPv6 -ErrorAction Stop|Where-Object {$_.DestinationPrefix -ceq '::/0'})
+            $addresses=@(Get-NetIPAddress -AddressFamily IPv6 -ErrorAction Stop|Where-Object {
+             $ip=$null
+             if(-not [Net.IPAddress]::TryParse($_.IPAddress,[ref]$ip)){return $false}
+             $b=$ip.GetAddressBytes()
+             # 2000::/3 is global unicast; link-local, ULA, loopback and multicast do not count.
+             return ($b.Length -eq 16 -and ($b[0] -band 224) -eq 32 -and $_.AddressState.ToString() -ceq 'Preferred')
+            })
+            return [ordered]@{read=$true;ipv6DefaultRoutes=$routes.Count;preferredGlobalIpv6=$addresses.Count}
+           } catch {return [ordered]@{read=$false;ipv6DefaultRoutes=$null;preferredGlobalIpv6=$null}}
+          }
+          function Test-LocalIpv6 {
+           $listener=$null;$client=$null;$peer=$null;$cts=[Threading.CancellationTokenSource]::new([TimeSpan]::FromSeconds(3))
+           try{
+            $listener=[Net.Sockets.Socket]::new([Net.Sockets.AddressFamily]::InterNetworkV6,[Net.Sockets.SocketType]::Stream,[Net.Sockets.ProtocolType]::Tcp)
+            $listener.DualMode=$false;$listener.Bind([Net.IPEndPoint]::new([Net.IPAddress]::IPv6Loopback,0));$listener.Listen(1)
+            $endpoint=$listener.LocalEndPoint
+            $client=[Net.Sockets.Socket]::new([Net.Sockets.AddressFamily]::InterNetworkV6,[Net.Sockets.SocketType]::Stream,[Net.Sockets.ProtocolType]::Tcp)
+            $client.DualMode=$false;$null=$client.ConnectAsync($endpoint,$cts.Token).AsTask().GetAwaiter().GetResult()
+            $peer=$listener.AcceptAsync($cts.Token).AsTask().GetAwaiter().GetResult()
+            $client.SendTimeout=1500;$peer.ReceiveTimeout=1500
+            [byte[]]$bytes=[Text.Encoding]::ASCII.GetBytes('Weave-IPv6-loop!')
+            if(-not $endpoint.Address.Equals([Net.IPAddress]::IPv6Loopback)-or -not $client.LocalEndPoint.Address.Equals([Net.IPAddress]::IPv6Loopback)-or
+             -not $peer.RemoteEndPoint.Address.Equals([Net.IPAddress]::IPv6Loopback)-or $peer.RemoteEndPoint.Port -ne $client.LocalEndPoint.Port){return $false}
+            $sent=$client.Send($bytes);if($sent-ne $bytes.Length){return $false}
+            [byte[]]$buf=[byte[]]::new($bytes.Length);$n=0
+            while($n-lt $buf.Length){$r=$peer.Receive($buf,$n,$buf.Length-$n,[Net.Sockets.SocketFlags]::None);if($r-le 0){return $false};$n+=$r}
+            return [Linq.Enumerable]::SequenceEqual[byte]($bytes,$buf)
+           }catch{return $false}finally{foreach($s in @($peer,$client,$listener)){if($null-ne $s){$s.Dispose()}};$cts.Dispose()}
+          }
+          function Parse-DoHReceipt([int]$ExitCode,[string]$Meta,[string]$Body,[string]$FixedAddress){
+           $result=[ordered]@{attempted=$true;exitCode=$ExitCode;http=$null;tlsVerified=$false;exactNeutralPeer=$false;answerVerified=$false;milliseconds=$null;success=$false}
+           $pieces=$Meta.Trim().Split('|')
+           if($pieces.Length-ne 4){return $result}
+           $status=0;$tls=0;$elapsed=0.0;$remote=$null;$fixed=$null
+           if(-not [int]::TryParse($pieces[0],[ref]$status)-or $status-lt 0-or $status-gt 599-or
+            -not [int]::TryParse($pieces[2],[ref]$tls)-or $tls-lt 0-or
+            -not [double]::TryParse($pieces[3],[Globalization.NumberStyles]::AllowDecimalPoint,[Globalization.CultureInfo]::InvariantCulture,[ref]$elapsed)-or
+            -not [double]::IsFinite($elapsed)-or $elapsed-lt 0-or $elapsed-gt 15){return $result}
+           $result.http=$status;$result.tlsVerified=($tls-eq 0 -and $ExitCode-eq 0)
+           $result.milliseconds=[int][Math]::Round($elapsed*1000)
+           $result.exactNeutralPeer=([Net.IPAddress]::TryParse($pieces[1],[ref]$remote)-and [Net.IPAddress]::TryParse($FixedAddress,[ref]$fixed)-and $remote.Equals($fixed))
+           try{
+            if($Body.Length-gt 32768){return $result}
+            $j=$Body|ConvertFrom-Json -Depth 12 -DateKind String -ErrorAction Stop
+            $qs=@($j.Question);$aa=@($j.Answer)
+            if($j.Status-isnot [long] -or $j.Status-ne 0-or $qs.Count-ne 1-or $qs[0].name -cne 'example.com.'-or $qs[0].type-isnot [long]-or $qs[0].type-ne 1-or $aa.Count-lt 1-or $aa.Count-gt 32){return $result}
+            foreach($a in $aa){
+             $ip=$null
+             if($a.name-ceq 'example.com.'-and $a.type-is [long]-and $a.type-eq 1-and [Net.IPAddress]::TryParse($a.data,[ref]$ip)-and $ip.AddressFamily-eq [Net.Sockets.AddressFamily]::InterNetwork){$b=$ip.GetAddressBytes()
+              if($b[0]-ne 0-and $b[0]-ne 10-and $b[0]-ne 127-and $b[0]-lt 224-and
+               -not($b[0]-eq 169-and $b[1]-eq 254)-and -not($b[0]-eq 172-and $b[1]-ge 16-and $b[1]-le 31)-and
+               -not($b[0]-eq 192-and $b[1]-eq 168)-and -not($b[0]-eq 100-and $b[1]-ge 64-and $b[1]-le 127)){$result.answerVerified=$true}
+             }
+            }
+           }catch{return $result}
+           $result.success=($ExitCode-eq 0-and $result.http-eq 200-and $result.tlsVerified-and $result.exactNeutralPeer-and $result.answerVerified)
+           return $result
+          }
+          function Invoke-FixedDoH([bool]$Ipv6,[string]$Directory){
+           $ip=if($Ipv6){'2606:4700:4700::1111'}else{'1.1.1.1'}
+           $target=if($Ipv6){'cloudflare-dns.com:443:[2606:4700:4700::1111]'}else{'cloudflare-dns.com:443:1.1.1.1'}
+           $family=if($Ipv6){'-6'}else{'-4'}
+           $curl=Join-Path ([Environment]::SystemDirectory) 'curl.exe'
+           $file=Join-Path $Directory $(if($Ipv6){'v6.json'}else{'v4.json'})
+           if(-not(Test-Path -LiteralPath $curl -PathType Leaf)){return [ordered]@{attempted=$false;exitCode=$null;http=$null;tlsVerified=$false;exactNeutralPeer=$false;answerVerified=$false;milliseconds=$null;success=$false}}
+           $meta=& $curl $family --silent --noproxy '*' --proto '=https' --tlsv1.2 --connect-timeout 5 --max-time 9 --max-filesize 32768 --resolve $target -H 'accept: application/dns-json' --output $file --write-out '%{http_code}|%{remote_ip}|%{ssl_verify_result}|%{time_total}' 'https://cloudflare-dns.com/dns-query?name=example.com&type=A'
+           $code=$LASTEXITCODE;$body=''
+           if(Test-Path -LiteralPath $file -PathType Leaf){$f=Get-Item -LiteralPath $file;if($f.Length-le 32768){$body=[IO.File]::ReadAllText($file)}}
+           return (Parse-DoHReceipt $code ([string]$meta) $body $ip)
+          }
+          function Classify-ArmCapability($Os,$Network,[bool]$Loop,$V4,$V6){
+           if($Os.windows11-isnot [bool] -or -not $Os.windows11-or $Os.osArchitecture-cne 'Arm64'-or -not $Loop-or
+            $Network.read-isnot [bool]-or -not $Network.read-or $Network.ipv6DefaultRoutes-isnot [int]-or $Network.ipv6DefaultRoutes-lt 0-or
+            $Network.preferredGlobalIpv6-isnot [int]-or $Network.preferredGlobalIpv6-lt 0-or -not $V4.success-or -not $V6.attempted){return 'HOLD_PROBE_ENVIRONMENT'}
+           if($V6.success){if($Network.ipv6DefaultRoutes-gt 0){return 'PUBLIC_IPV6_TRANSIT_CONFIRMED'};return 'HOLD_IPV6_CONTRADICTORY'}
+           if($Network.ipv6DefaultRoutes-eq 0){return 'NO_IPV6_DEFAULT_ROUTE_PUBLIC_TRANSIT_UNCONFIRMED'}
+           return 'IPV6_DEFAULT_ROUTE_PRESENT_PUBLIC_TRANSIT_UNCONFIRMED'
+          }
+          $os=[ordered]@{windows11=$false;osArchitecture=[Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString();processArchitecture=[Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString();build=[Environment]::OSVersion.Version.Build}
+          try{$caption=(Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop).Caption;$os.windows11=($caption -match '^Microsoft Windows 11(?: |$)')}catch{}
+          $network=Read-PhysicalNetworkFacts;$loop=Test-LocalIpv6
+          $base=[IO.Path]::Combine([IO.Path]::GetTempPath(),'weave-arm-neutral-'+[Guid]::NewGuid().ToString('N'))
+          [IO.Directory]::CreateDirectory($base)|Out-Null
+          $cleanup=$false
+          try{$v4=Invoke-FixedDoH $false $base;$v6=Invoke-FixedDoH $true $base;$classification=Classify-ArmCapability $os $network $loop $v4 $v6}
+          finally{foreach($n in @('v4.json','v6.json')){$p=Join-Path $base $n;if(Test-Path -LiteralPath $p){[IO.File]::Delete($p)}};[IO.Directory]::Delete($base);$cleanup=-not(Test-Path -LiteralPath $base)}
+          $receipt=[ordered]@{schema='weave-windows11-arm-readonly-network-capability-v1';shippingX64NativeCredit=$false;productTunCredit=$false;actualNetworkSettingsMutated=$false;os=$os;network=$network;ipv6LoopbackActual=$loop;publicV4=$v4;publicV6=$v6;classification=$classification;temporaryFilesRetired=$cleanup}
+          'WEAVE_ARM_CAPABILITY '+($receipt|ConvertTo-Json -Depth 8 -Compress)
+          if(-not $cleanup -or $classification.StartsWith('HOLD_')){exit 17}
