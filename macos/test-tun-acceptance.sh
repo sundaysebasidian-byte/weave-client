@@ -101,6 +101,13 @@ check 'the signed app is accepted' grep -q 'state' <<<"$("$probe" connect)"
 check 'unchecked client with the right signer is accepted (control)' test "$("$probe" raw)" = accepted
 check 'ad-hoc impostor is refused' test "$("$adhoc" raw)" = refused
 check 'other certificate with the same identifier is refused' test "$("$other" raw)" = refused
+hardened() { grep -q 'flags=.*runtime' <<<"$(codesign -dv "$1" 2>&1)"; }
+check 'the app is signed with the hardened runtime' hardened "$app"
+check 'the service host is signed with the hardened runtime' hardened "$app/Contents/MacOS/WeaveCoreServiceHost"
+# The hardened runtime keeps injected libraries out only while System Integrity Protection is on,
+# as it is on a normal Mac. Hosted runners have it off.
+sip="$(csrutil status 2>&1)"; echo "$sip"
+if [[ "$sip" == *'status: enabled'* ]]; then
 cat > "$w/inject.c" <<'C'
 #include <stdio.h>
 #include <stdlib.h>
@@ -116,6 +123,9 @@ DYLD_INSERT_LIBRARIES="$w/inject.dylib" WEAVE_INJECTED="$w/control-marker" "$adh
 check 'library injection works on an unprotected binary (control)' test -e "$w/control-marker"
 DYLD_INSERT_LIBRARIES="$w/inject.dylib" WEAVE_INJECTED="$w/marker" "$probe" raw >/dev/null
 check 'library injection is ignored by the signed app' test ! -e "$w/marker"
+else
+  echo 'SKIPPED library injection test: System Integrity Protection is off on this machine'
+fi
 
 say 'a changed source bundle is not installed'
 cp -R "$app" "$w/tampered.app"
