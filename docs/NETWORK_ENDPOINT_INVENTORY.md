@@ -17,6 +17,7 @@
 | 代理/目标 | 用户订阅中的服务器和用户访问的目标服务 | VPN 连接和应用流量 | 由第三方协议和目标服务决定；Weave 不承诺第三方不记录 |
 | 加密 DNS | 用户选择的 DoH/DoT 端点（内置预设或自定义） | VPN 运行期间的 DNS 查询 | 加密 DNS 查询；自定义端点不会写入日志或诊断包。内置 DoH：`dns.alidns.com/dns-query`、`doh.pub/dns-query`、`cloudflare-dns.com/dns-query`、`dns.google/dns-query`、`dns.quad9.net/dns-query`、`dns.mullvad.net/dns-query`、`dns.adguard-dns.com/dns-query`、`family.adguard-dns.com/dns-query`；DoT 使用相同主机名（`doh.pub` 对应 `dot.pub`） |
 | 引导 DNS | 默认 `223.5.5.5`、`119.29.29.29`；可选 `1.1.1.1`、`9.9.9.9` | 内核需要解析加密 DNS 服务器主机名时 | 明文 DNS 查询；不把它当作普通网站的加密解析器，也不宣称零泄漏 |
+| macOS TUN 系统 DNS | `223.5.5.5` | macOS 版 TUN 连接期间，服务把各网络服务的系统 DNS 指向该地址，停止后还原 | 系统发出的 DNS 查询由隧道接管；服务异常退出而未还原时，查询以明文发往该地址 |
 | [加密版本备份与桌面交换](WEBDAV_SNAPSHOTS.md) | 用户输入的 WebDAV HTTPS 目录 | 手动交换或单独开启约 6 小时一次的非计费网络同步 | PROPFIND、带条件的 PUT 或 GET。不跟随重定向，只传输加密备份，远程变更须预览确认。关闭同步后清除设备上的凭据及暂存副本 |
 | 订阅用量 | 用户订阅的 HTTPS 地址 | 单独刷新或批量刷新已启用订阅 | HEAD 请求，仅解析用量头，不向其他服务发送订阅 |
 | DNS 连续观察 | 当前内核的解析路径 | 用户点选后前台最多 12 次，每次间隔 10 秒 | 用当前配置查询输入的域名，离开即停止 |
