@@ -41,31 +41,101 @@ public sealed class SubscriptionRecord : System.ComponentModel.INotifyPropertyCh
     {
         PropertyChanged?.Invoke(this, new(nameof(Summary)));
         PropertyChanged?.Invoke(this, new(nameof(Meta)));
+        PropertyChanged?.Invoke(this, new(nameof(RefreshStatusHelp)));
+        PropertyChanged?.Invoke(this, new(nameof(RefreshAccessibleHelp)));
+        PropertyChanged?.Invoke(this, new(nameof(HealthCoverageText)));
+        PropertyChanged?.Invoke(this, new(nameof(HealthCoverageHelp)));
+        PropertyChanged?.Invoke(this, new(nameof(ProviderUsageCaption)));
+        PropertyChanged?.Invoke(this, new(nameof(ProviderUsageHelp)));
     }
     public required string Id { get; init; }
     public required string Name { get; set; }
+
+    // UI-owned after an acknowledged name-only vault write. Preserve the
+    // exact live provider record and its volatile probe/quota/refresh state.
+    internal void PublishDisplayName(string name)
+    {
+        if (Name == name) return;
+        Name = name;
+        PropertyChanged?.Invoke(this, new(nameof(Name)));
+        PropertyChanged?.Invoke(this, new(nameof(Monogram)));
+    }
     public required string Source { get; init; }
     public required string Payload { get; init; }
     public required string ProviderYaml { get; init; }
     public List<ProxyNode> Nodes { get; init; } = new();
     public DateTimeOffset UpdatedAt { get; init; } = DateTimeOffset.UtcNow;
 
+    // Session-only, provider-reported evidence. No vault/undo/archive data and
+    // no extra network request. Reopening a saved profile gives unknown.
+    private ProviderUsageRead? _providerUsage;
+    [JsonIgnore]
+    internal ProviderUsageRead? ProviderUsage => _providerUsage;
+    [JsonIgnore]
+    public string ProviderUsageCaption => _providerUsage?.Caption(L.Language == "en") ??
+        (L.Language == "en" ? "No accepted provider quota this run. Refresh to check." : "本次运行尚无已接受的服务商额度报告。可刷新订阅查询。");
+    [JsonIgnore]
+    public string ProviderUsageHelp => !ProfileRefresh.CanRefresh(this)
+        ? L.T("本地来源没有服务商额度。")
+        : _providerUsage?.Description(L.Language == "en") ?? ProviderUsageCaption;
+
+    internal void AcceptProviderUsage(ProviderUsageRead? reading)
+    {
+        if (reading is not null && !ProfileRefresh.CanRefresh(this)) return;
+        if (Equals(_providerUsage, reading)) return;
+        _providerUsage = reading;
+        PropertyChanged?.Invoke(this, new(nameof(ProviderUsageCaption)));
+        PropertyChanged?.Invoke(this, new(nameof(ProviderUsageHelp)));
+    }
+
+    // Only an actual successful root GET yields a non-null reading (which
+    // itself can explicitly lack a usable header). Never infer quota from a
+    // local import or copy a reading across different source identities.
+    internal void AcceptProviderUsageFrom(SubscriptionRecord incoming)
+    {
+        if (incoming.ProviderUsage is { } reading && string.Equals(Source, incoming.Source, StringComparison.Ordinal))
+            AcceptProviderUsage(reading);
+    }
+
     [JsonIgnore]
     public string Summary => L.F($"{Nodes.Count} 个节点 · {UpdatedAt.ToLocalTime():yyyy-MM-dd HH:mm}");
 
     /// <summary>Compact list line: "12 · 2h". Language-neutral on purpose.</summary>
     [JsonIgnore]
-    public string Meta => $"{Nodes.Count} · {Age(DateTimeOffset.UtcNow - UpdatedAt)}" + (_refreshKey is null ? "" : " · " + L.T(_refreshKey));
+    public string Meta => $"{Nodes.Count} · {Age(DateTimeOffset.UtcNow - UpdatedAt)}" +
+        (_refreshKey is null ? "" : " · " + (_refreshHttpFailure?.ShortText(L.Language) ?? L.T(_refreshKey)));
+    [JsonIgnore]
+    public string? RefreshStatusHelp => _refreshHttpFailure?.Describe(L.Language);
+    [JsonIgnore]
+    public string RefreshAccessibleHelp => RefreshStatusHelp ?? "";
     private string? _refreshKey;
-    public void ReportRefresh(ProfileRefreshResult result)
+    private SubscriptionHttpFailure? _refreshHttpFailure;
+    // A started attempt invalidates the older terminal presentation. Do not
+    // invent a new result if fetch/review/commit is cancelled or fails later.
+    internal void RetireRefreshReport()
     {
+        if (_refreshKey is null) return;
+        _refreshKey = null;
+        _refreshHttpFailure = null;
+        PropertyChanged?.Invoke(this, new(nameof(Meta)));
+        PropertyChanged?.Invoke(this, new(nameof(RefreshStatusHelp)));
+        PropertyChanged?.Invoke(this, new(nameof(RefreshAccessibleHelp)));
+    }
+    public void ReportRefresh(ProfileRefreshResult result) => ReportRefresh(result, null);
+
+    internal void ReportRefresh(ProfileRefreshResult result, SubscriptionHttpFailure? httpFailure)
+    {
+        _refreshHttpFailure = result == ProfileRefreshResult.RemoteHttpFailure ? httpFailure : null;
         _refreshKey = result switch {
             ProfileRefreshResult.Updated => "已更新", ProfileRefreshResult.Unchanged => "已是最新",
             ProfileRefreshResult.Declined => "保留原配置", ProfileRefreshResult.LocalFile => "本地文件",
             ProfileRefreshResult.Offline => "网络不可用", ProfileRefreshResult.TimedOut => "请求超时",
+            ProfileRefreshResult.RemoteHttpFailure => "订阅 HTTP 响应未成功",
             _ => "配置无效",
         };
         PropertyChanged?.Invoke(this, new(nameof(Meta)));
+        PropertyChanged?.Invoke(this, new(nameof(RefreshStatusHelp)));
+        PropertyChanged?.Invoke(this, new(nameof(RefreshAccessibleHelp)));
     }
 
     /// <summary>First visible character of the name, shown inside the avatar ring.</summary>
@@ -79,8 +149,26 @@ public sealed class SubscriptionRecord : System.ComponentModel.INotifyPropertyCh
         }
     }
 
+    private SubscriptionHealthCoverage? _healthCoverage;
+
+    [JsonIgnore]
+    public string HealthCoverageText => (_healthCoverage ?? new(Nodes.Count, 0, 0)).ShortText(L.Language);
+
+    [JsonIgnore]
+    public string HealthCoverageHelp => (_healthCoverage ?? new(Nodes.Count, 0, 0)).Describe(L.Language);
+
+    internal void SetHealthCoverage(SubscriptionHealthCoverage coverage)
+    {
+        var changed = _healthCoverage != coverage;
+        _healthCoverage = coverage;
+        Health = coverage.CompleteFraction ?? double.NaN;
+        if (!changed) return;
+        PropertyChanged?.Invoke(this, new(nameof(HealthCoverageText)));
+        PropertyChanged?.Invoke(this, new(nameof(HealthCoverageHelp)));
+    }
+
     private double _health = double.NaN;
-    /// <summary>Share of nodes that answered the last test, 0..1. NaN until measured. UI state only, never stored.</summary>
+    /// <summary>Share of all nodes whose last recorded test answered, 0..1. NaN when coverage is unknown or partial. UI state only.</summary>
     [JsonIgnore]
     public double Health
     {
@@ -126,13 +214,29 @@ public sealed class RouteTarget
 public sealed class WindowsAppRoute : System.ComponentModel.INotifyPropertyChanged
 {
     public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
-    public void RefreshLanguage() => PropertyChanged?.Invoke(this, new(nameof(TargetLabel)));
-    [JsonIgnore]
-    public string TargetLabel => Target.Kind switch
+    public void RefreshLanguage()
     {
-        RouteKind.Automatic => L.T("自动测速"), RouteKind.FixedNode => L.T("固定节点"),
-        RouteKind.Direct => L.T("直连"), _ => L.T("阻止"),
-    };
+        PropertyChanged?.Invoke(this, new(nameof(TargetLabel)));
+        PropertyChanged?.Invoke(this, new(nameof(DeleteLabel)));
+        PropertyChanged?.Invoke(this, new(nameof(EditLabel)));
+    }
+    // The routing record contains an executable name, not verified icon artwork.
+    [JsonIgnore] public string AppMark => RouteAppMark.From(ProcessName);
+    [JsonIgnore] public string DeleteLabel => L.F($"删除 {ProcessName} 的分流规则");
+    [JsonIgnore] public string EditLabel => L.F($"编辑 {ProcessName} 的分流规则");
+    private RouteTargetPresentation? _targetPresentation;
+    private bool _targetLabelNotifyPending;
+    [JsonIgnore]
+    public string TargetLabel => (_targetPresentation ?? RouteTargetPresentation.Unverified(Target)).Label(L.Language);
+
+    internal void ApplyTargetPresentation(RouteTargetPresentation presentation)
+    {
+        if (_targetPresentation == presentation && !_targetLabelNotifyPending) return;
+        _targetPresentation = presentation;
+        _targetLabelNotifyPending = true;
+        PropertyChanged?.Invoke(this, new(nameof(TargetLabel)));
+        _targetLabelNotifyPending = false;
+    }
     public required string ProcessName { get; init; }
     public required string DisplayName { get; init; }
     public required RouteTarget Target { get; init; }
@@ -155,9 +259,16 @@ public sealed class WindowsNetworkOptions
 
 public sealed record DomainRoute(string Kind, string Value, string Target)
 {
-    public static IReadOnlyList<DomainRoute> Parse(string text)
+    public static IReadOnlyList<DomainRoute> Parse(string text) =>
+        ParseCore(text, static (_, rule) => rule);
+
+    internal readonly record struct Located(int Line, DomainRoute Rule);
+    internal static IReadOnlyList<Located> ParseLocated(string text) =>
+        ParseCore(text, static (line, rule) => new Located(line, rule));
+
+    private static IReadOnlyList<T> ParseCore<T>(string text, Func<int, DomainRoute, T> select)
     {
-        var rules = new List<DomainRoute>();
+        var rules = new List<T>();
         var lineNumber = 0;
         using var reader = new StringReader(text);
         while (reader.ReadLine() is { } line)
@@ -165,7 +276,7 @@ public sealed record DomainRoute(string Kind, string Value, string Target)
             lineNumber++;
             var input = line.Trim();
             if (input.Length == 0 || input.StartsWith('#')) continue;
-            try { rules.Add(ParseRule(input)); }
+            try { rules.Add(select(lineNumber, ParseRule(input))); }
             catch (InvalidDataException error)
             { throw new InvalidDataException(L.F($"第 {lineNumber} 行：{error.Message}"), error); }
             if (rules.Count > 2000) throw new InvalidDataException(L.T("规则数量超过 2000 条"));
@@ -220,9 +331,10 @@ public sealed record DomainRoute(string Kind, string Value, string Target)
             case "IP-CIDR":
             case "IP-CIDR6":
                 var parts = value.Split('/');
-                if (parts.Length != 2 || !System.Net.IPAddress.TryParse(parts[0], out var ip) ||
-                    !int.TryParse(parts[1], out var bits) || bits < 0 || bits > (kind == "IP-CIDR" ? 32 : 128) ||
-                    (ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork) != (kind == "IP-CIDR"))
+                // Mihomo uses Go netip.ParsePrefix, which does not accept the
+                // permissive address spellings and prefix signs accepted by IPAddress/int.TryParse.
+                if (parts.Length != 2 || !CanonicalPrefixLength(parts[1], kind == "IP-CIDR" ? 32 : 128) ||
+                    !StrictCidrAddress(parts[0], kind == "IP-CIDR"))
                     throw new InvalidDataException(L.T("规则 IP 网段无效"));
                 break;
             default:
@@ -231,12 +343,38 @@ public sealed record DomainRoute(string Kind, string Value, string Target)
         return new(kind, value, target);
         static bool ValidPort(string text, out ushort port) =>
             ushort.TryParse(text, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out port) && port != 0;
+
+        static bool CanonicalPrefixLength(string text, int max) =>
+            int.TryParse(text, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var bits) &&
+            bits >= 0 && bits <= max && text == bits.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+        static bool StrictCidrAddress(string text, bool ipv4)
+        {
+            // Reject bracketed addresses, IPv6 zones and non-ASCII spellings before parsing.
+            if (text.Any(c => !char.IsAsciiHexDigit(c) && c is not (':' or '.')) ||
+                !System.Net.IPAddress.TryParse(text, out var address))
+                return false;
+            if (ipv4)
+                return address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork &&
+                    text.Equals(address.ToString(), StringComparison.Ordinal);
+            if (address.AddressFamily != System.Net.Sockets.AddressFamily.InterNetworkV6)
+                return false;
+            if (!text.Contains('.')) return true;
+            // IPv6 may legitimately contain a dotted IPv4 tail; it must also be canonical.
+            var tail = text[(text.LastIndexOf(':') + 1)..];
+            return System.Net.IPAddress.TryParse(tail, out var embedded) &&
+                embedded.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork &&
+                tail.Equals(embedded.ToString(), StringComparison.Ordinal);
+        }
     }
 
     public string Compile() => $"{Kind},{Value},{(Target == "PROXY" ? "DEFAULT" : Target)}{(Kind.StartsWith("IP-", StringComparison.Ordinal) ? ",no-resolve" : "")}";
 }
 
-public sealed record ConnectionEndpoint(int MixedPort, bool RequiresTun, IReadOnlyDictionary<string, int> ProviderNodeCounts);
+public sealed record ConnectionEndpoint(int MixedPort, bool RequiresTun, IReadOnlyDictionary<string, int> ProviderNodeCounts)
+{
+    public TunIpv6Readiness TunIpv6 { get; init; }
+}
 
 public sealed class RuntimeBundle
 {
@@ -248,7 +386,10 @@ public sealed class RuntimeBundle
     internal int ReadinessListenPort { get; init; }
     internal int ReadinessTargetPort { get; init; }
     public bool RequiresTun { get; init; }
+    internal TunAddressSpace? TunAddresses { get; init; }
     public string TunDevice { get; init; } = "WeaveTun";
     public IReadOnlyDictionary<string, int> ProviderNodeCounts { get; init; } = new Dictionary<string, int>();
+    internal DefaultAutomaticExit? DefaultAutomaticExit { get; init; }
+    internal IReadOnlySet<string> ProxyTrafficLeaves { get; init; } = new HashSet<string>(StringComparer.Ordinal);
     public IReadOnlyDictionary<string, string> RequiredSelections { get; init; } = new Dictionary<string, string>();
 }

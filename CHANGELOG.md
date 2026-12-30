@@ -13,7 +13,7 @@ ARM64，Android 8.0+。v0.4.0-rc5 起改用新包名 Weave Next，可与旧版�
 
 | 版本 | 日期 | 主要变化 |
 |---|---|---|
-| [v0.8.40](docs/releases/weave-next-v0.8.40.md) | 待发布 | 改善订阅、控制、诊断与隐私边界；减少流量、线路冲突、节点目录和导入处理负担；新增十项可核验的界面信息与操作；连接按钮无障碍动作随实际状态更新 |
+| [v0.8.40](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.8.40) | 2026-12-31 | 改善订阅、控制、诊断与隐私边界；减少流量、线路冲突、节点目录和导入处理负担；新增十项可核验的界面信息与操作；连接按钮无障碍动作随实际状态更新 |
 | [v0.8.39](docs/releases/weave-next-v0.8.39.md) | 未发布 | 候选未通过覆盖升级时的无障碍检查，相关改进并入 v0.8.40 |
 | [v0.8.38](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.8.38) | 2026-12-30 | 改善设置、测量、订阅导入、DNS 与真实线路判定；减少大型节点目录、流量记录、策略审查和订阅解析的临时分配 |
 | [v0.8.37](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.8.37) | 2026-12-29 | 网络测量首页和应用锁换成一笔图形，目标为空时参数面板直接弹出键盘 |
@@ -123,6 +123,10 @@ x64，Windows 10 22H2 / 11。v0.5.0 系列的候选版为未签名预览版，v0
 
 | 版本 | 日期 | 主要变化 |
 |---|---|---|
+| [v0.5.5](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/windows-v0.5.5) | 2026-12-31 | 10 项功能完善：手动添加节点、离线规则预览、订阅与连接管理 |
+| [v0.5.4](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/windows-v0.5.4) | 2026-12-31 | 10 项性能优化：减少流量图、节点列表与界面更新开销 |
+| [v0.5.3](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/windows-v0.5.3) | 2026-12-30 | 10 轮修复：路由、连接状态、窗口生命周期与交互一致性 |
+| [v0.5.2](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/windows-v0.5.2) | 2026-12-30 | 汇总近期主要 Windows 改进和真实网络、安装、升级验收 |
 | [v0.5.1](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/windows-v0.5.1) | 2026-12-06 | Windows 首个稳定版 |
 | [v0.5.0-rc2.1](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/windows-v0.5.0-rc2.1) | 2026-11-06 | 连接兼容与窗口响应 |
 | [v0.5.0-rc2](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/windows-v0.5.0-rc2) | 2026-11-05 | 安装位置与连接反馈 |

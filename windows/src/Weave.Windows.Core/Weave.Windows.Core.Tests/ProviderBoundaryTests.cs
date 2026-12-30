@@ -195,5 +195,16 @@ public sealed class ProviderBoundaryTests : IDisposable
         Assert.Throws<InvalidDataException>(() => importer.ImportText("fixture", "inline://bounded-expansion", yaml.ToString()));
     }
 
+    [Theory]
+    [InlineData("&a [*a]")]
+    [InlineData("&a {self: *a}")]
+    [InlineData("&a {*a: self}")]
+    public void RecursiveYamlKeysFailAsBoundedImportErrors(string recursiveKey)
+    {
+        using var importer = new SubscriptionImporter();
+        var provider = "? " + recursiveKey + "\n: value\nproxies: [{name: fixture, type: http, server: example.com, port: 443}]";
+        Assert.Throws<InvalidDataException>(() => importer.ImportText("fixture", "inline://recursive-key", provider));
+    }
+
     public void Dispose() { if (Directory.Exists(_root)) Directory.Delete(_root, true); }
 }

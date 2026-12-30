@@ -3,6 +3,9 @@ using Weave.Windows.Core;
 
 namespace Weave.Windows;
 
+internal sealed record Preferences(string? SubscriptionId, string? NodeId, int Mode, int Dns, bool Ipv6, bool Stun, string CustomDns,
+        bool Tun = true, bool ChinaDirect = true, bool Chain = false, string? ChainSubscriptionId = null, string? ChainNodeId = null, string DomainRules = "");
+
 internal sealed class WeaveAppModel : IAsyncDisposable
 {
     private readonly string _dataDirectory = AppPaths.DataRoot;
@@ -16,12 +19,19 @@ internal sealed class WeaveAppModel : IAsyncDisposable
     private BrokerClient? _broker;
     private RuntimeSession? _runtimeSession;
     private volatile bool _runtimeCleanupPending;
-    public ConnectionEndpoint? ActiveConnection { get; private set; }
+    private readonly NodeProbeSession _nodeProbeSession = new();
+    private readonly SessionDashboardExit _dashboardExit = new();
+    private volatile ConnectionEndpoint? _activeConnection;
+    public ConnectionEndpoint? ActiveConnection { get => _activeConnection; private set => _activeConnection = value; }
     private volatile ConnectionHealthState _health;
     public ConnectionHealthState Health { get => _health; private set => _health = value; }
     private readonly SemaphoreSlim _connectionGate = new(1, 1);
-    private readonly SemaphoreSlim _routeSaveGate = new(1, 1);
-    private long _routeSaveVersion;
+    private readonly CoreExitRecoveryOwner _coreExitRecovery = new();
+    private readonly DurableRouteEdits _routeEdits;
+    private readonly InitialConfigRead _initialConfig = new();
+    // Serializes recheck publication with observed network/core invalidation.
+    // The connection gate already serializes actual connect/disconnect with a recheck.
+    private readonly object _networkEvidenceGate = new();
     private long _networkRevision;
     public long NetworkRevision => Interlocked.Read(ref _networkRevision);
     /// <summary>May be raised on a worker thread; subscribers must marshal to the UI thread.</summary>
@@ -46,6 +56,14 @@ internal sealed class WeaveAppModel : IAsyncDisposable
         _routeStore = new AppRouteStore(
             Path.Combine(_dataDirectory, "app-routes.bin"),
             new WindowsDpapiProtector());
+        _routeEdits = new DurableRouteEdits(AppRoutes, async snapshot =>
+        {
+            try { await Task.Run(() => _routeStore.Save(snapshot)); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                throw new IOException(L.T("分流规则未保存，原有规则未变。请关闭占用规则文件的程序或检查可用空间，然后重试。"), ex);
+            }
+        }, RequireLibraryReady);
     }
 
     public ObservableCollection<SubscriptionRecord> Subscriptions { get; } = new();
@@ -57,13 +75,27 @@ internal sealed class WeaveAppModel : IAsyncDisposable
     /// <summary>Preview only (WEAVE_PREVIEW_STATE=connected): shows the connected UI without a core. Cleared by disconnecting.</summary>
     public bool IsPreviewSession => _previewConnected;
 
-    internal void EnterPreviewConnected()
+    internal void EnterPreviewConnected(DashboardExitSelection? selection = null)
     {
+        // This is the existing explicitly synthetic preview, not a controller or runtime.
+        var counts = new Dictionary<string, int>();
+        if (selection?.Profile is { } profile) counts["provider-" + profile.Id] = selection.NodeCount;
+        PublishActiveConnection(new(0, false, counts), selection ?? DashboardExitSelection.Unknown(false));
         _previewConnected = true;
         Health = ConnectionHealthState.Reachable;
-        ActiveConnection = new(0, false, new Dictionary<string, int>());
         Status = "已连接 · 系统代理";
     }
+
+    private void PublishActiveConnection(ConnectionEndpoint endpoint, DashboardExitSelection selection)
+    {
+        // Publish the display binding before the endpoint becomes visible.
+        // Readers of an older endpoint cannot inherit this new snapshot.
+        _dashboardExit.Publish(endpoint, selection);
+        ActiveConnection = endpoint;
+    }
+
+    internal DashboardExitView? ResolveDashboardExit(bool connected, ConnectionEndpoint? endpoint,
+        bool connecting, DashboardExitSelection? pending) => _dashboardExit.Resolve(connected, endpoint, connecting, pending);
 
     /// <summary>Preview only: adds synthetic subscriptions to the in-memory list. Never touches the vault.</summary>
     internal void AddPreviewSubscriptions(IEnumerable<SubscriptionRecord> records)
@@ -74,17 +106,35 @@ internal sealed class WeaveAppModel : IAsyncDisposable
 
     public SessionEventJournal SessionEvents { get; } = new();
     private volatile string _status = "未连接";
-    public string Status { get => L.T(_status) + (_runtimeCleanupPending ? " · " + L.T("会话配置尚未清理") : ""); private set { _status = value; if (!_previewConnected) SessionEvents.Record(value); } }
+    public string Status { get => L.T(_status) + (IsConnected && ActiveConnection is { RequiresTun: true } connection
+        ? TunReadiness.StatusSuffix(connection.TunIpv6) : "") + (_runtimeCleanupPending ? " · " + L.T("会话配置尚未清理") : ""); private set { _status = value; if (!_previewConnected) SessionEvents.Record(value); } }
 
     /// <summary>Registry recovery, DPAPI and vault reads run on a worker; only the collections are filled on the caller's (UI) thread.</summary>
-    public async Task LoadAsync(CancellationToken token = default)
+    internal Preferences? InitialPreferences { get; private set; }
+    private Preferences? ReadPreferences()
+    {
+        byte[] encrypted;
+        try { encrypted = File.ReadAllBytes(Path.Combine(_dataDirectory, "preferences.bin")); }
+        catch (FileNotFoundException) { return null; }
+        catch (DirectoryNotFoundException) { return null; }
+        var plain = new WindowsDpapiProtector().Unprotect(encrypted);
+        try { return System.Text.Json.JsonSerializer.Deserialize<Preferences>(plain)
+                ?? throw new System.Text.Json.JsonException("The saved preferences are null."); }
+        finally { System.Security.Cryptography.CryptographicOperations.ZeroMemory(plain); }
+    }
+
+    public Task LoadAsync(CancellationToken token = default) => _initialConfig.EnsureLoadedAsync(() => LoadOnceAsync(token), token);
+
+    private async Task LoadOnceAsync(CancellationToken token)
     {
         var loaded = await Task.Run(() =>
         {
             _systemProxy.Recover();
             var retained = RuntimeSession.Recover(Path.Combine(_dataDirectory, "runtime-sessions")).Retained > 0;
-            return (Retained: retained, Subscriptions: _vault.List(), Routes: _routeStore.Load());
+            return (Retained: retained, Subscriptions: _vault.List(), Routes: _routeStore.Load(), Preferences: ReadPreferences());
         }, token);
+        token.ThrowIfCancellationRequested();
+        InitialPreferences = loaded.Preferences;
         _runtimeCleanupPending = loaded.Retained;
         Subscriptions.Clear();
         AppRoutes.Clear();
@@ -103,35 +153,173 @@ internal sealed class WeaveAppModel : IAsyncDisposable
 
     public async Task<SubscriptionRecord> ImportTextAsync(string name, string source, string payload, CancellationToken cancellationToken = default)
     {
-        var record = await _importer.ImportTextAsync(name, source, payload, cancellationToken);
-        return await StoreImportedAsync(record, cancellationToken);
+        var receipt = await ImportTextWithReceiptAsync(name, source, payload, cancellationToken);
+        if (receipt.Presentation != ArchivePresentation.Published)
+            throw new InvalidOperationException(L.T(ArchiveLibraryPublication.ReopenMessage));
+        return receipt.Record;
+    }
+
+    internal async Task<ProfileImportReceipt> ImportTextWithReceiptAsync(
+        string name, string source, string payload, CancellationToken token,
+        Func<SubscriptionRecord, SubscriptionRecord, Task<bool>>? confirm = null)
+    {
+        RequireLibraryReady();
+        var record = await _importer.ImportTextAsync(name, source, payload, token);
+        if (!AnonymousClipboardImport.IsIndependent(name, source))
+            return await StoreImportedAsync(record, name, token, confirm);
+        return await StoreAnonymousClipboardAsync(record, token);
+    }
+
+    internal async Task<ProfileImportReceipt> ImportManualProxyWithReceiptAsync(ManualProxyMaterial material, CancellationToken token)
+    {
+        RequireLibraryReady();
+        token.ThrowIfCancellationRequested();
+        // The structured name is the display name only. The exact existing
+        // anonymous local add path owns identity and duplicate detection.
+        var record = await _importer.ImportTextAsync(material.Name, AnonymousClipboardImport.ManualSource, material.ProviderYaml, token);
+        return await StoreAnonymousClipboardAsync(record, token);
+    }
+
+    private async Task<ProfileImportReceipt> StoreAnonymousClipboardAsync(SubscriptionRecord record, CancellationToken token)
+    {
+        RequireLibraryReady();
+        token.ThrowIfCancellationRequested();
+        ClipboardAddCommit? committed = null;
+        SubscriptionRecord? presented = null;
+        var publication = await _libraryPublication.CommitAndPublishAsync<SubscriptionRecord>(async () =>
+        {
+            var acknowledged = await Task.Run(() => _vault.AddAnonymousClipboard(record, token), token);
+            committed = acknowledged;
+            return new[] { acknowledged.Record };
+        }, durable =>
+        {
+            // The gate also covers verifying an existing durable duplicate
+            // against the exact UI record; an inconsistent view must reopen.
+            if (committed!.Value.Added)
+            {
+                if (Subscriptions.Any(item => item.Id == durable.Id || item.Source == durable.Source))
+                    throw new InvalidOperationException(L.T(ArchiveLibraryPublication.ReopenMessage));
+                Subscriptions.Add(durable);
+                presented = durable;
+            }
+            else
+            {
+                var matches = Subscriptions.Where(item => item.Id == durable.Id).Take(2).ToArray();
+                if (matches.Length != 1 || !SubscriptionVault.SameProfile(matches[0], durable))
+                    throw new InvalidOperationException(L.T(ArchiveLibraryPublication.ReopenMessage));
+                presented = matches[0]; // same reference, history, route identity; no publication
+            }
+        });
+        var result = committed!.Value;
+        return new(presented ?? result.Record, result.Added ? ProfileImportDisposition.Added : ProfileImportDisposition.Unchanged, publication.Presentation);
     }
 
     public async Task<SubscriptionRecord> ImportUrlAsync(string name, string source, CancellationToken cancellationToken)
     {
-        var record = await _importer.ImportUrlAsync(name, source, cancellationToken);
-        return await StoreImportedAsync(record, cancellationToken);
+        var receipt = await ImportUrlWithReceiptAsync(name, source, cancellationToken);
+        if (receipt.Presentation != ArchivePresentation.Published)
+            throw new InvalidOperationException(L.T(ArchiveLibraryPublication.ReopenMessage));
+        return receipt.Record;
+    }
+
+    internal async Task<ProfileImportReceipt> ImportUrlWithReceiptAsync(string name, string source, CancellationToken token,
+        Func<SubscriptionRecord, SubscriptionRecord, Task<bool>>? confirm = null)
+    {
+        RequireLibraryReady();
+        var record = await _importer.ImportUrlAsync(name, source, token);
+        return await StoreImportedAsync(record, name, token, confirm);
     }
 
     public async Task<SubscriptionRecord> ImportFileAsync(string name, string path, CancellationToken cancellationToken = default)
     {
-        var record = await _importer.ImportFileAsync(name, path, cancellationToken);
-        return await StoreImportedAsync(record, cancellationToken);
+        var receipt = await ImportFileWithReceiptAsync(name, path, cancellationToken);
+        if (receipt.Presentation != ArchivePresentation.Published)
+            throw new InvalidOperationException(L.T(ArchiveLibraryPublication.ReopenMessage));
+        return receipt.Record;
+    }
+
+    internal async Task<ProfileImportReceipt> ImportFileWithReceiptAsync(string name, string path, CancellationToken token,
+        Func<SubscriptionRecord, SubscriptionRecord, Task<bool>>? confirm = null)
+    {
+        RequireLibraryReady();
+        var record = await _importer.ImportFileAsync(name, path, token);
+        return await StoreImportedAsync(record, name, token, confirm);
+    }
+
+
+    internal async Task<(int Total, IReadOnlyList<ArchivedProvider> Adds)> PreviewArchiveAsync(string path, CancellationToken token)
+    {
+        RequireLibraryReady();
+        return await Task.Run(() =>
+        {
+            var entries = PortableSubscriptionArchive.Read(path, _importer, token);
+            return (entries.Count, _vault.SelectArchiveAdds(entries, false, token));
+        }, token);
+    }
+
+    private readonly ArchiveLibraryPublication _libraryPublication = new();
+    internal bool LibraryViewUsable => _libraryPublication.IsUsable;
+    internal bool LibraryRequiresReopen => _libraryPublication.RequiresReopen;
+
+    private void RequireLibraryReady()
+    {
+        _initialConfig.RequireReady();
+        _libraryPublication.RequireUsable();
+    }
+
+    internal Task<ArchiveImportOutcome> ImportArchiveAddsAsync(IReadOnlyList<ArchivedProvider> approved, CancellationToken token)
+    {
+        RequireLibraryReady();
+        return _libraryPublication.CommitAndPublishAsync(
+            () => Task.Run(() => _vault.SelectArchiveAdds(approved, true, token), token),
+            item => ReplaceInCollection(item.Parsed));
     }
 
     // Runs on the UI thread (callers await without ConfigureAwait(false)): identity lookup and the collection are UI-owned.
     // Cancellation is honoured up to the vault write; once the write starts it is allowed to finish.
-    private async Task<SubscriptionRecord> StoreImportedAsync(SubscriptionRecord imported, CancellationToken cancellationToken)
+    private async Task<ProfileImportReceipt> StoreImportedAsync(SubscriptionRecord imported, string requestedName,
+        CancellationToken token, Func<SubscriptionRecord, SubscriptionRecord, Task<bool>>? confirm)
     {
-        var record = PreserveIdentity(imported);
-        cancellationToken.ThrowIfCancellationRequested();
-        await Task.Run(() => _vault.Upsert(record));
-        ReplaceInCollection(record);
-        return record;
+        token.ThrowIfCancellationRequested();
+        RequireLibraryReady();
+        var library = Subscriptions.ToArray();
+        var existing = DirectProfileImport.Existing(library, imported);
+        if (existing is not null)
+        {
+            RequireCurrentProfileReference(existing);
+            // An omitted import name is not consent to remove a custom name.
+            if (string.IsNullOrWhiteSpace(requestedName)) imported.Name = existing.Name;
+            var receipt = await ReviewAndReplaceAsync(existing, imported, token,
+                confirm ?? ((_, _) => throw new InvalidOperationException(L.T(DirectProfileImport.ReviewRequiredMessage))),
+                requireCurrentReference: true, directImport: true);
+            return new(receipt.Subject, receipt.Outcome switch
+            {
+                ProfileRefreshResult.Updated => ProfileImportDisposition.Updated,
+                ProfileRefreshResult.Unchanged => ProfileImportDisposition.Unchanged,
+                ProfileRefreshResult.Declined => ProfileImportDisposition.Declined,
+                _ => throw new InvalidOperationException(L.T(DirectProfileImport.ConflictMessage)),
+            }, receipt.Presentation);
+        }
+
+        var record = DirectProfileImport.IndependentIdentity(imported, library);
+        var publication = await ProfileEditPhases.RunAsync(ProfileEditPhase.Persistence,
+            () => _libraryPublication.CommitAndPublishAsync<SubscriptionRecord>(async () =>
+            {
+                await Task.Run(() => _vault.AddDirectImport(record, token), token);
+                return new[] { record };
+            }, committed =>
+            {
+                if (DirectProfileImport.Existing(Subscriptions.ToArray(), committed) is not null ||
+                    Subscriptions.Any(row => row.Id == committed.Id))
+                    throw new InvalidOperationException(L.T(ArchiveLibraryPublication.ReopenMessage));
+                Subscriptions.Add(committed);
+            }), token);
+        return new(record, ProfileImportDisposition.Added, publication.Presentation);
     }
 
-    public async Task ImportTransferAsync(IReadOnlyList<TransferSubscription> items, CancellationToken cancellationToken = default)
+    internal async Task<ArchiveImportOutcome> ImportTransferAsync(IReadOnlyList<TransferSubscription> items, CancellationToken cancellationToken = default)
     {
+        RequireLibraryReady();
         // Parse every selected subscription before the single atomic vault write.
         var parsed = new List<SubscriptionRecord>(items.Count);
         foreach (var item in items)
@@ -140,8 +328,12 @@ internal sealed class WeaveAppModel : IAsyncDisposable
         if (merged.Select(item => item.Id).Distinct().Count() != merged.Length)
             throw new InvalidDataException(L.T("传输包包含重复订阅，请在发送端分别选择"));
         cancellationToken.ThrowIfCancellationRequested();
-        await Task.Run(() => _vault.Merge(merged));
-        foreach (var record in merged) ReplaceInCollection(record);
+        RequireLibraryReady();
+        return await _libraryPublication.CommitAndPublishAsync<SubscriptionRecord>(async () =>
+        {
+            await Task.Run(() => _vault.Merge(merged, cancellationToken), cancellationToken);
+            return merged; // the write was acknowledged; cancellation now cannot undo it
+        }, ReplaceInCollection);
     }
 
     public bool Remove(string id)
@@ -161,8 +353,43 @@ internal sealed class WeaveAppModel : IAsyncDisposable
         return removed;
     }
 
+    // The user confirmed these actual UI records, not arbitrary newer records
+    // that happen to have the same IDs. Check the whole batch before any write.
+    internal Task<ArchiveImportOutcome> RemoveReviewedBatchAsync(
+        IReadOnlyList<SubscriptionRecord> approved, CancellationToken token)
+    {
+        RequireLibraryReady();
+        var subjects = approved.ToArray();
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        if (subjects.Length == 0) throw new InvalidOperationException(L.T("请先选择要删除的订阅"));
+        foreach (var subject in subjects)
+        {
+            token.ThrowIfCancellationRequested();
+            if (subject is null || !ids.Add(subject.Id))
+                throw new InvalidOperationException(L.T("订阅在预览期间已变化，请重新读取"));
+            RequireCurrentProfileReference(subject);
+        }
+        if (AppRoutes.Any(route => route.Target.SubscriptionId is { } id && ids.Contains(id)))
+            throw new InvalidOperationException(L.T("请先删除引用此订阅的应用分流，避免应用意外改走其他出口。"));
+        return _libraryPublication.CommitAndPublishAsync<SubscriptionRecord>(
+            () => _vault.RemoveReviewedBatchAsync(subjects, token), subject =>
+            {
+                // A durable acknowledgement belongs to this reviewed record.
+                // Never remove a different in-memory replacement by ID.
+                RequireCurrentProfileReference(subject);
+                SubscriptionReplacing?.Invoke();
+                try
+                {
+                    if (!Subscriptions.Remove(subject))
+                        throw new InvalidOperationException(L.T("订阅在预览期间已变化，请重新读取"));
+                }
+                finally { SubscriptionReplaced?.Invoke(); }
+            });
+    }
+
     private void EnsureSubscriptionCanBeRemoved(string id)
     {
+        RequireLibraryReady();
         if (AppRoutes.Any(route => route.Target.SubscriptionId == id))
             throw new InvalidOperationException(L.T("请先删除引用此订阅的应用分流，避免应用意外改走其他出口。"));
     }
@@ -173,94 +400,277 @@ internal sealed class WeaveAppModel : IAsyncDisposable
         if (item is not null) Subscriptions.Remove(item);
     }
 
-    public async Task<ProfileRefreshResult> EditAsync(SubscriptionRecord existing, string name, string source, CancellationToken token,
-        Func<SubscriptionRecord, SubscriptionRecord, Task<bool>> confirm)
+    internal bool IsCurrentProfileReference(SubscriptionRecord expected) =>
+        Subscriptions.Count(record => string.Equals(record.Id, expected.Id, StringComparison.Ordinal)) == 1 &&
+        Subscriptions.Any(record => ReferenceEquals(record, expected));
+
+    private void RequireCurrentProfileReference(SubscriptionRecord expected)
     {
-        var parsed = source.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
-            ? await _importer.ImportUrlAsync(name, source, token)
+        if (!IsCurrentProfileReference(expected))
+            throw new InvalidOperationException(L.T("订阅在预览期间已变化，请重新读取"));
+    }
+
+    // Explicit failed-only retry preflight. Never reread/activate the library
+    // or invoke system recovery. The UI rechecks exact current ownership after
+    // this worker read, before granting an actual request.
+    internal async Task<bool> VerifyRetryProfileAsync(SubscriptionRecord expected, CancellationToken token)
+    {
+        RequireLibraryReady();
+        if (!IsCurrentProfileReference(expected) || !ProfileRefresh.CanRefresh(expected)) return false;
+        bool matches;
+        try { matches = await Task.Run(() => _vault.MatchesCurrent(expected, token), token); }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException
+            or System.Security.Cryptography.CryptographicException or System.ComponentModel.Win32Exception or OperationCanceledException)
+        {
+            throw new ProfileRetrySourceUnverified();
+        }
+        token.ThrowIfCancellationRequested();
+        RequireLibraryReady();
+        if (!IsCurrentProfileReference(expected) || !ProfileRefresh.CanRefresh(expected)) return false;
+        if (!matches) throw new ProfileRetrySourceUnverified();
+        return true;
+    }
+
+    // The ordinary refresh action now classifies exceptions only inside the
+    // actual remote fetch/parse call. Review, persistence and publication never
+    // run inside the old generic batch's remote-error catch.
+    // Scheduled check is a read-only remote fetch. No quota retirement,
+    // durable write, undo mutation, publication, reconnect, or review dialog.
+    internal async Task<(ScheduledCheckOutcome Outcome, SubscriptionRecord? Candidate)> CheckScheduledProfileAsync(
+        ScheduleSubject subject, CancellationToken token)
+    {
+        var record = subject.Record;
+        if (!LibraryViewUsable || !subject.Matches(record) || !IsCurrentProfileReference(record) ||
+            !await VerifyRetryProfileAsync(record, token)) return (ScheduledCheckOutcome.Stale, null);
+        token.ThrowIfCancellationRequested();
+        if (!LibraryViewUsable || !subject.Matches(record) || !IsCurrentProfileReference(record))
+            return (ScheduledCheckOutcome.Stale, null);
+        var fetched = await RemoteProfileFetch.FetchAsync(_importer, record, token);
+        token.ThrowIfCancellationRequested();
+        if (!LibraryViewUsable || !subject.Matches(record) || !IsCurrentProfileReference(record))
+            return (ScheduledCheckOutcome.Stale, null);
+        if (fetched.Candidate is not { } parsed) return (ScheduledCheckOutcome.Failed, null);
+        // Use the immutable captured input on the worker, not a live UI-owned record/list.
+        var captured = new SubscriptionRecord { Id = subject.Id, Name = subject.Name, Source = subject.Source,
+            Payload = subject.Payload, ProviderYaml = subject.ProviderYaml, Nodes = subject.Nodes.ToList() };
+        var unchanged = await Task.Run(() => ProfileRefresh.SameContents(captured,
+            SubscriptionReconciliation.PreserveNodeIds(captured, parsed)), token);
+        token.ThrowIfCancellationRequested();
+        if (!LibraryViewUsable || !subject.Matches(record) || !IsCurrentProfileReference(record))
+            return (ScheduledCheckOutcome.Stale, null);
+        return unchanged
+            ? (ScheduledCheckOutcome.Unchanged, null)
+            : (ScheduledCheckOutcome.ReviewReady, parsed);
+    }
+
+    // An explicit user action reviews the exact fetched response, using the
+    // existing replacement transaction. No second GET and no automatic commit.
+    internal async Task<ProfileRefreshReceipt> ReviewScheduledProfileAsync(PreparedSubscriptionReview prepared,
+        Func<bool> owns, CancellationToken token, Func<SubscriptionRecord, SubscriptionRecord, Task<bool>> confirm)
+    {
+        var before = prepared.Ticket.Subject;
+        var record = before.Record;
+        bool Current() => owns() && LibraryViewUsable && IsCurrentProfileReference(record) &&
+            before.Matches(record) && prepared.Candidate.Matches(prepared.Candidate.Record);
+        if (!Current() || !await VerifyRetryProfileAsync(record, token))
+            throw new InvalidOperationException(L.T("订阅在预览期间已变化，请重新读取"));
+        token.ThrowIfCancellationRequested();
+        if (!Current()) throw new InvalidOperationException(L.T("订阅在预览期间已变化，请重新读取"));
+        async Task<bool> ConfirmCurrent(SubscriptionRecord old, SubscriptionRecord next)
+        {
+            if (!Current()) return false;
+            var approved = await confirm(old, next);
+            token.ThrowIfCancellationRequested();
+            if (approved && !Current()) throw new InvalidOperationException(L.T("订阅在预览期间已变化，请重新读取"));
+            return approved;
+        }
+        return await ReviewAndReplaceAsync(record, prepared.Candidate.Record, token, ConfirmCurrent, requireCurrentReference: true);
+    }
+
+    internal async Task<ProfileRefreshReceipt> RefreshWithReportAsync(
+        SubscriptionRecord existing, CancellationToken token, Func<SubscriptionRecord, SubscriptionRecord, Task<bool>> confirm)
+    {
+        RequireLibraryReady();
+        RequireCurrentProfileReference(existing);
+        token.ThrowIfCancellationRequested();
+        // A fresh explicit refresh no longer presents the preceding accepted
+        // report as current. Fail/decline/cancel leaves unknown, unless this
+        // exact current profile receives and accepts a new root response.
+        existing.AcceptProviderUsage(null);
+        RequireCurrentProfileReference(existing);
+        var fetched = await RemoteProfileFetch.FetchAsync(_importer, existing, token);
+        token.ThrowIfCancellationRequested();
+        RequireLibraryReady();
+        RequireCurrentProfileReference(existing);
+        if (fetched.OutcomeWithoutReview is { } outcome) return new(outcome, existing, fetched.HttpFailure);
+        return await ReviewAndReplaceAsync(existing, fetched.Candidate!, token, confirm, requireCurrentReference: true);
+    }
+
+    internal async Task<ProfileDisplayRenameReceipt> RenameDisplayNameAsync(
+        SubscriptionRecord existing, string expectedName, string name, CancellationToken token)
+    {
+        RequireLibraryReady();
+        RequireCurrentProfileReference(existing);
+        token.ThrowIfCancellationRequested();
+        if (!ProfileDisplayRename.CanRename(existing))
+            throw new InvalidOperationException(L.T(ProfileDisplayRename.LegacyIdentity));
+        if (!ProfileDisplayRename.TryNormalize(name, out var normalized))
+            throw new InvalidOperationException(L.T(ProfileDisplayRename.InvalidName));
+        if (existing.Name != expectedName)
+            throw new InvalidOperationException(L.T("订阅在预览期间已变化，请重新读取"));
+
+        var publication = await ProfileEditPhases.RunAsync(ProfileEditPhase.Persistence,
+            () => _libraryPublication.CommitAndPublishAsync<SubscriptionRecord>(async () =>
+            {
+                var changed = await Task.Run(() => _vault.RenameDisplayName(existing, expectedName, normalized, token), token);
+                return changed ? new[] { existing } : Array.Empty<SubscriptionRecord>();
+            }, current =>
+            {
+                RequireCurrentProfileReference(current);
+                if (current.Name != expectedName)
+                    throw new InvalidOperationException(L.T("订阅在预览期间已变化，请重新读取"));
+                current.PublishDisplayName(normalized);
+            }), token);
+        return new(publication.CommittedAdds == 1, publication.Presentation);
+    }
+
+    public async Task<ProfileRefreshResult> EditAsync(SubscriptionRecord existing, string name, string source, CancellationToken token,
+        Func<SubscriptionRecord, SubscriptionRecord, Task<bool>> confirm) =>
+        (await EditWithReportAsync(existing, name, source, token, confirm, requireCurrentReference: false)).Outcome;
+
+    internal async Task<ProfileRefreshReceipt> EditWithReportAsync(
+        SubscriptionRecord existing, string name, string source, CancellationToken token,
+        Func<SubscriptionRecord, SubscriptionRecord, Task<bool>> confirm, bool requireCurrentReference)
+    {
+        RequireLibraryReady();
+        if (requireCurrentReference) RequireCurrentProfileReference(existing);
+        token.ThrowIfCancellationRequested();
+        var remote = SubscriptionImporter.ResolveEditedRemoteSource(existing, source);
+        var parsed = remote is not null
+            ? await _importer.ImportUrlAsync(name, remote, token)
             : await _importer.ImportTextAsync(name, existing.Source, existing.ProviderYaml, token);
-        var updated = SubscriptionReconciliation.PreserveNodeIds(existing, parsed);
+        return await ReviewAndReplaceAsync(existing, parsed, token, confirm, requireCurrentReference);
+    }
+
+    private async Task<ProfileRefreshReceipt> ReviewAndReplaceAsync(
+        SubscriptionRecord existing, SubscriptionRecord parsed, CancellationToken token,
+        Func<SubscriptionRecord, SubscriptionRecord, Task<bool>> confirm, bool requireCurrentReference, bool directImport = false)
+    {
         token.ThrowIfCancellationRequested();
-        if (ProfileRefresh.SameContents(existing, updated)) return ProfileRefreshResult.Unchanged;
-        if (!await confirm(existing, updated)) return ProfileRefreshResult.Declined;
+        RequireLibraryReady();
+        if (requireCurrentReference) RequireCurrentProfileReference(existing);
+        var reviewed = await ProfileEditPhases.RunAsync<(SubscriptionRecord Candidate, ProfileRefreshResult? Outcome)>(
+            ProfileEditPhase.Review, async () =>
+            {
+                var candidate = SubscriptionReconciliation.PreserveNodeIds(existing, parsed);
+                token.ThrowIfCancellationRequested();
+                if (ProfileRefresh.SameContents(existing, candidate)) return (candidate, ProfileRefreshResult.Unchanged);
+                if (!await confirm(existing, candidate)) return (candidate, ProfileRefreshResult.Declined);
+                return (candidate, null);
+            }, token);
+        if (reviewed.Outcome is { } noWrite)
+        {
+            if (directImport && noWrite == ProfileRefreshResult.Unchanged)
+            {
+                // A no-op must not claim an external update is current.
+                RequireLibraryReady();
+                RequireCurrentProfileReference(existing);
+                try { await Task.Run(() => _vault.RequireDirectImportCurrent(existing, token), token); }
+                catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException
+                    or System.Security.Cryptography.CryptographicException or System.ComponentModel.Win32Exception or OperationCanceledException)
+                { throw new InvalidOperationException(L.T(DirectProfileImport.ConflictMessage)); }
+                token.ThrowIfCancellationRequested();
+                RequireLibraryReady();
+                RequireCurrentProfileReference(existing);
+            }
+            // A same-content response updates only this live exact record's
+            // volatile quota; it must not create a vault write or undo entry.
+            if (noWrite == ProfileRefreshResult.Unchanged && reviewed.Candidate.ProviderUsage is not null)
+            {
+                token.ThrowIfCancellationRequested();
+                RequireLibraryReady();
+                if (requireCurrentReference) RequireCurrentProfileReference(existing);
+                if (IsCurrentProfileReference(existing))
+                    existing.AcceptProviderUsageFrom(reviewed.Candidate);
+            }
+            return new(noWrite, existing);
+        }
+        var updated = reviewed.Candidate;
         token.ThrowIfCancellationRequested();
-        await Task.Run(() => _vault.ReplaceReviewed(existing, updated), token);
-        ReplaceInCollection(updated);
-        return ProfileRefreshResult.Updated;
+        RequireLibraryReady();
+        if (requireCurrentReference) RequireCurrentProfileReference(existing);
+
+        // Use the existing durable-publication gate for one reviewed replacement.
+        // Once ReplaceReviewed acknowledges, always publish or hold the stale view.
+        // Expected pre-ack write errors carry a local phase (not network) message.
+        var publication = await ProfileEditPhases.RunAsync(ProfileEditPhase.Persistence,
+            () => _libraryPublication.CommitAndPublishAsync<SubscriptionRecord>(async () =>
+            {
+                if (directImport)
+                    await Task.Run(() => _vault.ReplaceImportedReviewed(existing, updated, token), token);
+                else
+                    await Task.Run(() => _vault.ReplaceReviewed(existing, updated), token);
+                return new[] { updated };
+            }, committed =>
+            {
+                if (directImport) RequireCurrentProfileReference(existing);
+                ReplaceInCollection(committed);
+            }), token);
+        if (publication.Presentation != ArchivePresentation.Published && !directImport)
+            throw new InvalidOperationException(L.T(ArchiveLibraryPublication.ReopenMessage));
+        return new(ProfileRefreshResult.Updated, updated, Presentation: publication.Presentation);
     }
 
     public string? UndoableSubscriptionId => _vault.UndoableId;
 
-    public async Task<SubscriptionRecord> UndoSubscriptionAsync(SubscriptionRecord expected, CancellationToken token)
+    internal Task<ArchiveImportOutcome> UndoSubscriptionAsync(SubscriptionRecord expected,
+        SubscriptionChoice exitDraft, SubscriptionChoice chainDraft, CancellationToken token)
     {
+        RequireLibraryReady();
+        token.ThrowIfCancellationRequested();
+        RequireCurrentProfileReference(expected);
         var referenced = AppRoutes.Where(route => route.Target.SubscriptionId == expected.Id && route.Target.NodeId is not null)
             .Select(route => route.Target.NodeId!).ToHashSet(StringComparer.Ordinal);
         if (NetworkOptions.ChainEntrySubscriptionId == expected.Id && NetworkOptions.ChainEntryNodeId is { } hop) referenced.Add(hop);
-        var restored = await Task.Run(() => _vault.UndoReviewed(expected, referenced), token);
-        ReplaceInCollection(restored);
-        return restored;
+        if (exitDraft.SubscriptionId == expected.Id && exitDraft.NodeId is { } exit) referenced.Add(exit);
+        if (chainDraft.SubscriptionId == expected.Id && chainDraft.NodeId is { } entry) referenced.Add(entry);
+        // Undo is a durable replacement, not just a UI edit. As with a
+        // reviewed refresh, an acknowledged write must publish or hold the
+        // complete library; never silently leave a usable stale view.
+        return ProfileEditPhases.RunAsync(ProfileEditPhase.Persistence,
+            () => _libraryPublication.CommitAndPublishAsync<SubscriptionRecord>(async () =>
+            {
+                RequireCurrentProfileReference(expected);
+                var restored = await Task.Run(() => _vault.UndoReviewed(expected, referenced, token), token);
+                return new[] { restored };
+            }, restored =>
+            {
+                RequireCurrentProfileReference(expected);
+                ReplaceInCollection(restored);
+            }), token);
     }
 
     public async Task AddOrReplaceRouteAsync(WindowsAppRoute route)
     {
-        var processName = Path.GetFileName(route.ProcessName.Trim());
-        if (string.IsNullOrWhiteSpace(processName) || processName.Contains(',') ||
-            !processName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
-        {
-            throw new InvalidDataException(L.T("请输入不含逗号的 Windows .exe 进程名，例如 chrome.exe"));
-        }
-
-        var normalized = new WindowsAppRoute
-        {
-            ProcessName = processName,
-            DisplayName = string.IsNullOrWhiteSpace(route.DisplayName) ? processName : route.DisplayName.Trim(),
-            Target = route.Target,
-        };
-        var old = AppRoutes.FirstOrDefault(item =>
-            item.ProcessName.Equals(processName, StringComparison.OrdinalIgnoreCase));
-        if (old is not null)
-        {
-            AppRoutes[AppRoutes.IndexOf(old)] = normalized;
-        }
-        else
-        {
-            AppRoutes.Add(normalized);
-        }
-
-        await SaveRoutesAsync();
+        RequireLibraryReady();
+        var normalized = ProcessRuleCompiler.NormalizeForSave(route, Subscriptions);
+        await _routeEdits.SetAsync(normalized);
     }
 
-    public async Task<bool> RemoveRouteAsync(string processName)
-    {
-        var route = AppRoutes.FirstOrDefault(item =>
-            item.ProcessName.Equals(processName, StringComparison.OrdinalIgnoreCase));
-        if (route is null)
-        {
-            return false;
-        }
+    internal Task<bool> ReplaceExactSavedRouteAsync(WindowsAppRoute expected, int mode,
+        SubscriptionRecord? subscription, ProxyNode? node) =>
+        _routeEdits.ReplaceExactAsync(expected, rules =>
+            SavedRouteEditor.TryReplacement(expected, rules, mode, subscription, node, Subscriptions, out var replacement)
+                ? ProcessRuleCompiler.NormalizeForSave(replacement, Subscriptions) : null);
 
-        AppRoutes.Remove(route);
-        await SaveRoutesAsync();
-        return true;
-    }
-
-    // The collection changes immediately on the UI thread; the encrypted write happens on a worker, one at a time.
-    // Each save carries an immutable snapshot, and a save that a newer one has overtaken is skipped.
-    private async Task SaveRoutesAsync()
-    {
-        var snapshot = AppRoutes.ToArray();
-        var version = Interlocked.Increment(ref _routeSaveVersion);
-        await _routeSaveGate.WaitAsync().ConfigureAwait(false);
-        try
-        {
-            if (version != Interlocked.Read(ref _routeSaveVersion)) return;
-            await Task.Run(() => _routeStore.Save(snapshot)).ConfigureAwait(false);
-        }
-        finally { _routeSaveGate.Release(); }
-    }
+    public Task<bool> RemoveRouteAsync(string processName) => _routeEdits.RemoveAsync(processName);
+    internal Task<bool> RemoveExactRouteAsync(WindowsAppRoute expected) => _routeEdits.RemoveExactAsync(expected);
 
     public async Task ConnectAsync(string subscriptionId, string? nodeId, CancellationToken cancellationToken)
     {
+        RequireLibraryReady();
         await _connectionGate.WaitAsync(cancellationToken);
         try
         {
@@ -270,11 +680,24 @@ internal sealed class WeaveAppModel : IAsyncDisposable
             var routes = AppRoutes.ToArray();
             var options = NetworkOptions;
             if (IsConnected) return;
+            // The presentation is captured from precisely these builder inputs,
+            // not from controls that may change during startup or while connected.
+            var appliedExit = DashboardExitSelection.Capture(options.RoutingMode, options.EnableTun,
+                subscriptions, subscriptionId, nodeId);
+            MihomoConfigBuilder.ValidateDnsOptions(options);
             await StopCoreAsync().ConfigureAwait(false);
             _systemProxy.Recover();
             try
             {
-                Status = options.EnableTun ? "正在启动 TUN" : "正在启动系统代理";
+                lock (_networkEvidenceGate)
+                {
+                    Health = ConnectionHealthState.Unchecked;
+                    Status = options.EnableTun ? "正在启动 TUN" : "正在启动系统代理";
+                }
+                // The UI must see the current startup phase while the actual
+                // builder/ready wait is pending, not only after core startup.
+                StatusChanged?.Invoke(this, EventArgs.Empty);
+                cancellationToken.ThrowIfCancellationRequested();
                 if (options.EnableTun)
                 {
                     BrokerClient broker;
@@ -289,7 +712,7 @@ internal sealed class WeaveAppModel : IAsyncDisposable
                         throw new IOException(L.T("W-S01：无法连接受保护的核心服务。请重新运行 Weave 安装程序，完成服务安装后重试。"), error);
                     }
                     _broker = broker;
-                    broker.Exited += (_, _) => { if (ReferenceEquals(_broker, broker)) CoreExited(); };
+                    broker.Exited += (_, _) => CoreExited(broker);
                     var profile = BrokerProfile.FromLocal(subscriptions, routes, subscriptionId, nodeId, options);
                     BrokerRuntimeInfo runtime;
                     try { runtime = await broker.StartAsync(profile, cancellationToken).ConfigureAwait(false); }
@@ -297,10 +720,10 @@ internal sealed class WeaveAppModel : IAsyncDisposable
                     { throw new IOException(error.Code switch
                         {
                             "invalid-profile" => L.T("W-S03：订阅或路由配置未通过核心服务校验。请检查节点协议及选项，更新订阅后重试。"),
-                            "timeout" => L.T("W-S04：核心服务启动超时。请检查其他客户端的 TUN 状态后重试。"),
+                            "timeout" => L.T("W-S04：核心服务启动超时。请检查其他 VPN 占用的 TUN 和 IPv4/IPv6 适配器状态后重试。"),
                             _ => L.T("W-S02：核心服务未能启动连接。请检查订阅、路由设置和其他客户端的 TUN 状态。"),
                         }, error); }
-                    ActiveConnection = new(runtime.MixedPort, true, runtime.ProviderNodeCounts);
+                    PublishActiveConnection(new(runtime.MixedPort, true, runtime.ProviderNodeCounts) { TunIpv6 = broker.TunIpv6 }, appliedExit);
                 }
                 else
                 {
@@ -310,36 +733,56 @@ internal sealed class WeaveAppModel : IAsyncDisposable
                         options, _runtimeSession.DirectoryPath), cancellationToken);
                     var process = new MihomoProcess(executable);
                     _process = process;
-                    process.Exited += (_, _) => { if (ReferenceEquals(_process, process)) CoreExited(); };
+                    process.Exited += (_, _) => CoreExited(process);
                     var validation = await process.ValidateConfigAsync(bundle, cancellationToken).ConfigureAwait(false);
                     if (!validation.IsValid) throw new InvalidDataException(L.F($"Mihomo 配置校验失败：{validation.Diagnostics}"));
                     await process.StartAsync(bundle, cancellationToken).ConfigureAwait(false);
-                    ActiveConnection = new(bundle.MixedPort, false, bundle.ProviderNodeCounts);
+                    PublishActiveConnection(new(bundle.MixedPort, false, bundle.ProviderNodeCounts), appliedExit);
                 }
                 if (!IsConnected) throw new IOException(L.T("核心在启动时退出，请检查权限及配置。"));
-                var endpoint = ActiveConnection;
+                var endpoint = ActiveConnection ?? throw new IOException(L.T("当前连接已失效，请重新连接"));
+                // These are the same exact UI snapshots handed to both builders.
+                // Publish only the provider identities the actual session reports.
+                _nodeProbeSession.Publish(endpoint, subscriptions);
                 // HKCU and its encrypted recovery record remain owned by the original user.
                 _systemProxy.Enable(endpoint.MixedPort);
                 if (!IsConnected) throw new IOException(L.T("内核在应用系统设置时退出，已取消连接"));
-                Health = ConnectionHealthState.Checking;
-                Status = "正在核验网络";
+                var check = BeginStartupHealthCheck(endpoint, cancellationToken);
                 StatusChanged?.Invoke(this, EventArgs.Empty);
-                var checkedRevision = Interlocked.Read(ref _networkRevision);
-                var checkedHealth = await ConnectionHealth.CheckAsync(endpoint, cancellationToken).ConfigureAwait(false);
-                Health = checkedRevision == Interlocked.Read(ref _networkRevision) ? checkedHealth : ConnectionHealthState.Unchecked;
-                if (!IsConnected) throw new IOException(L.T("核心在启动时退出，请检查权限及配置。"));
-                Status = Health != ConnectionHealthState.Reachable ? "内核运行中 · 网络待确认" :
-                    options.RoutingMode == RoutingMode.Direct ? "直连 · 不经过代理节点" : options.EnableTun ? "已连接 · TUN + 系统代理" : "已连接 · 系统代理";
-                StatusChanged?.Invoke(this, EventArgs.Empty);
+                // If a notification or concurrent network event already
+                // retired this exact revision, its scheduled owner will check
+                // the new evidence. Do not start a known obsolete check.
+                if (TryUseStartupHealthEvidence(check, options, null, cancellationToken))
+                {
+                    var checkedHealth = await ConnectionHealth.CheckAsync(endpoint, cancellationToken).ConfigureAwait(false);
+                    if (TryUseStartupHealthEvidence(check, options, checkedHealth, cancellationToken))
+                        StatusChanged?.Invoke(this, EventArgs.Empty);
+                }
             }
             catch
             {
-                Health = ConnectionHealthState.Unchecked;
-                Status = "启动失败";
-                try { _systemProxy.Recover(); }
-                catch { Status = "核心已停止；系统代理恢复失败，请在 Windows 设置中检查"; }
-                try { await StopCoreAsync().ConfigureAwait(false); }
-                catch { Status = "核心停止尚未确认，请检查服务状态"; throw; }
+                // This operation owns both cleanup and its final recovery
+                // outcome. A synchronous child exit must not report/retry a
+                // different outcome while deliberate cleanup is in flight.
+                using var recoveryOwner = _coreExitRecovery.BeginExplicit();
+                lock (_networkEvidenceGate)
+                {
+                    Interlocked.Increment(ref _networkRevision);
+                    Health = ConnectionHealthState.Unchecked;
+                    Status = "启动失败";
+                }
+                var recoveryError = TryRecoverProxy();
+                try
+                {
+                    await StopCoreAsync().ConfigureAwait(false);
+                    // A failed first notification can leave a recovery record
+                    // even after registry restoration. Retry at most once,
+                    // after termination is confirmed, using the final result.
+                    if (recoveryError is not null) recoveryError = TryRecoverProxy();
+                    lock (_networkEvidenceGate)
+                        Status = recoveryError is null ? "启动失败" : "核心已停止；系统代理恢复失败，请在 Windows 设置中检查";
+                }
+                catch { lock (_networkEvidenceGate) Status = "核心停止尚未确认，请检查服务状态"; throw; }
                 finally { StatusChanged?.Invoke(this, EventArgs.Empty); }
                 throw;
             }
@@ -347,18 +790,93 @@ internal sealed class WeaveAppModel : IAsyncDisposable
         finally { _connectionGate.Release(); }
     }
 
-    private void CoreExited()
+    private DiagnosticEvidenceIdentity BeginStartupHealthCheck(ConnectionEndpoint endpoint, CancellationToken token)
     {
-        Interlocked.Increment(ref _networkRevision);
-        Health = ConnectionHealthState.Unchecked;
-        Status = "核心已停止";
-        try { _systemProxy.Recover(); }
-        catch { Status = "核心已停止；系统代理恢复失败，请在 Windows 设置中检查"; }
-        StatusChanged?.Invoke(this, EventArgs.Empty);
+        var exitMessage = L.T("核心在启动时退出，请检查权限及配置。");
+        while (true)
+        {
+            token.ThrowIfCancellationRequested();
+            var revision = Interlocked.Read(ref _networkRevision);
+            var connected = IsConnected; // native readiness is outside the evidence lock
+            lock (_networkEvidenceGate)
+            {
+                token.ThrowIfCancellationRequested();
+                if (revision != Interlocked.Read(ref _networkRevision)) continue;
+                if (!connected || !ReferenceEquals(endpoint, ActiveConnection))
+                    throw new IOException(exitMessage);
+                Health = ConnectionHealthState.Checking;
+                Status = "正在核验网络";
+                return new(endpoint, revision);
+            }
+        }
+    }
+
+    // Validate immediately before requesting health and again before publishing.
+    // Comparing and writing are serialized with observed exit/invalidation.
+    // No native readiness, OS operation, await or event callback under the lock.
+    private bool TryUseStartupHealthEvidence(DiagnosticEvidenceIdentity check, WindowsNetworkOptions options,
+        ConnectionHealthState? result, CancellationToken token)
+    {
+        var exitMessage = L.T("核心在启动时退出，请检查权限及配置。");
+        while (true)
+        {
+            token.ThrowIfCancellationRequested();
+            var observedRevision = Interlocked.Read(ref _networkRevision);
+            var connected = IsConnected;
+            lock (_networkEvidenceGate)
+            {
+                token.ThrowIfCancellationRequested();
+                if (observedRevision != Interlocked.Read(ref _networkRevision)) continue;
+                var endpoint = ActiveConnection;
+                if (!connected || !ReferenceEquals(endpoint, check.Bundle))
+                    throw new IOException(exitMessage);
+                if (!check.Matches(endpoint, observedRevision, connected)) return false;
+                if (result is { } health)
+                {
+                    Health = health;
+                    Status = health != ConnectionHealthState.Reachable ? "内核运行中 · 网络待确认" :
+                        options.RoutingMode == RoutingMode.Direct ? "直连 · 不经过代理节点" :
+                        options.EnableTun ? "已连接 · TUN + 系统代理" : "已连接 · 系统代理";
+                }
+                return true;
+            }
+        }
+    }
+
+    private Exception? TryRecoverProxy()
+    {
+        try { _systemProxy.Recover(); return null; }
+        catch (Exception error) { return error; }
+    }
+
+    private void CoreExited(object owner)
+    {
+        // Unexpected exit retains the existing immediate recovery path.
+        // This fence is separate from the evidence lock; deliberate stop
+        // waits for any recovery already in progress before claiming it.
+        var handled = _coreExitRecovery.TryUnexpected(() =>
+        {
+            if (!ReferenceEquals(_broker, owner) && !ReferenceEquals(_process, owner)) return false;
+            lock (_networkEvidenceGate)
+            {
+                Interlocked.Increment(ref _networkRevision);
+                Health = ConnectionHealthState.Unchecked;
+                Status = "核心已停止";
+            }
+            if (TryRecoverProxy() is not null)
+            {
+                lock (_networkEvidenceGate)
+                    Status = "核心已停止；系统代理恢复失败，请在 Windows 设置中检查";
+            }
+            return true;
+        });
+        if (handled) StatusChanged?.Invoke(this, EventArgs.Empty);
     }
 
     private async Task StopCoreAsync()
     {
+        _nodeProbeSession.Retire();
+        _dashboardExit.Retire();
         ActiveConnection = null;
         var broker = _broker;
         if (broker is not null)
@@ -385,14 +903,15 @@ internal sealed class WeaveAppModel : IAsyncDisposable
         await _connectionGate.WaitAsync();
         try
         {
+            using var recoveryOwner = _coreExitRecovery.BeginExplicit();
             _previewConnected = false;
             Interlocked.Increment(ref _networkRevision);
-            Exception? recoveryError = null;
-            try { _systemProxy.Recover(); } catch (Exception error) { recoveryError = error; }
+            var recoveryError = TryRecoverProxy();
             Health = ConnectionHealthState.Unchecked;
             try
             {
                 await StopCoreAsync().ConfigureAwait(false);
+                if (recoveryError is not null) recoveryError = TryRecoverProxy();
                 Status = recoveryError is null ? "未连接" : "核心已停止；系统代理恢复失败，请在 Windows 设置中检查";
             }
             catch { Status = "核心停止尚未确认，请检查服务状态"; throw; }
@@ -402,78 +921,209 @@ internal sealed class WeaveAppModel : IAsyncDisposable
         finally { _connectionGate.Release(); }
     }
 
-    public async Task<int?> ProbeNodeAsync(ConnectionEndpoint expected, string nodeName, CancellationToken token)
+    internal bool CanProbeSubscription(ConnectionEndpoint expected, SubscriptionRecord record) =>
+        IsConnected && ReferenceEquals(expected, ActiveConnection) && _nodeProbeSession.Includes(expected, record) &&
+        IsConnected && ReferenceEquals(expected, ActiveConnection);
+
+    public Task<int?> ProbeNodeAsync(ConnectionEndpoint expected, SubscriptionRecord record, string nodeName, CancellationToken token) =>
+        ProbeNodeAsync(expected, record, nodeName, NetworkRevision, token);
+
+    internal Task<int?> ProbeNodeAsync(ConnectionEndpoint expected, SubscriptionRecord record, string nodeName, long revision, CancellationToken token)
+    {
+        return _nodeProbeSession.ReadForRevisionAsync(expected, record, revision, () => NetworkRevision,
+            () => IsConnected && ReferenceEquals(expected, ActiveConnection),
+            async ct =>
+            {
+                var broker = _broker;
+                var process = _process;
+                if (NetworkRevision != revision || !CanProbeSubscription(expected, record) || NetworkRevision != revision)
+                    throw new IOException(L.T("当前连接已失效，请重新连接"));
+                ct.ThrowIfCancellationRequested();
+                if (broker is not null) return await broker.ProbeNodeAsync(nodeName, ct).ConfigureAwait(false);
+                var core = process ?? throw new IOException(L.T("当前连接已失效，请重新连接"));
+                try { return await core.ProbeNodeAsync(nodeName, ct).ConfigureAwait(false); }
+                catch (ObjectDisposedException ex) { throw new IOException(L.T("当前连接已失效，请重新连接"), ex); }
+            }, token);
+    }
+
+    internal bool CanReadDefaultAutomaticMember(ConnectionEndpoint endpoint, long revision)
+    {
+        var identity = new DiagnosticEvidenceIdentity(endpoint, revision);
+        return !IsPreviewSession && endpoint.MixedPort is > 0 and <= 65535 &&
+            !DiagnosticEvidenceIdentity.IsHistoricalAtPreview(false, true, identity, () => NetworkRevision,
+                () => ActiveConnection, () => IsConnected && !IsPreviewSession) &&
+            AutomaticMemberSample.Eligible(_dashboardExit.Resolve(true, endpoint, false, null)) &&
+            ReferenceEquals(endpoint, ActiveConnection) && NetworkRevision == revision;
+    }
+
+    internal Task<AutomaticMemberSample?> ReadDefaultAutomaticMemberAsync(ConnectionEndpoint endpoint, long revision, CancellationToken token)
     {
         var broker = _broker;
         var process = _process;
-        if (!ReferenceEquals(expected, ActiveConnection) || !IsConnected) throw new IOException(L.T("当前连接已失效，请重新连接"));
-        if (broker is not null) return await broker.ProbeNodeAsync(nodeName, token).ConfigureAwait(false);
-        var core = process ?? throw new IOException(L.T("当前连接已失效，请重新连接"));
-        try { return await core.ProbeNodeAsync(nodeName, token).ConfigureAwait(false); }
-        catch (ObjectDisposedException ex) { throw new IOException(L.T("当前连接已失效，请重新连接"), ex); }
+        bool Current() => ReferenceEquals(broker, _broker) && ReferenceEquals(process, _process) &&
+            (broker is not null || process is not null) && CanReadDefaultAutomaticMember(endpoint, revision);
+        return AutomaticMemberSample.ReadAsync(_dashboardExit.Resolve(true, endpoint, false, null), Current,
+            ct => broker is not null ? broker.ReadDefaultAutomaticMemberAsync(ct) : process!.ReadDefaultAutomaticMemberAsync(ct), token);
     }
 
     public async Task<(long Down, long Up)> ReadTrafficAsync(ConnectionEndpoint expected, CancellationToken token)
     {
-        var broker = _broker;
-        var process = _process;
-        if (!ReferenceEquals(expected, ActiveConnection) || !IsConnected) throw new IOException(L.T("当前连接已失效，请重新连接"));
-        if (broker is not null) return await broker.ReadTrafficAsync(token).ConfigureAwait(false);
-        var core = process ?? throw new IOException(L.T("当前连接已失效，请重新连接"));
-        return await core.ReadTrafficAsync(token).ConfigureAwait(false);
+        var frame = await ReadTrafficFrameAsync(expected, token).ConfigureAwait(false);
+        return (frame.Down, frame.Up);
     }
 
-    public async Task<ConnectionSnapshot> ListConnectionsAsync(ConnectionEndpoint expected, CancellationToken token)
+    public async Task<TrafficRateFrame> ReadTrafficFrameAsync(ConnectionEndpoint expected, CancellationToken token)
     {
         var broker = _broker;
         var process = _process;
         if (!ReferenceEquals(expected, ActiveConnection) || !IsConnected || (broker is null && process is null))
             throw new IOException(L.T("当前连接已失效，请重新连接"));
-        var snapshot = broker is null ? await process!.ListConnectionsAsync(token).ConfigureAwait(false)
-            : await broker.ListConnectionsAsync(token).ConfigureAwait(false);
+        var frame = broker is null ? await process!.ReadTrafficFrameAsync(token).ConfigureAwait(false)
+            : await broker.ReadTrafficFrameAsync(token).ConfigureAwait(false);
+        if (!ReferenceEquals(expected, ActiveConnection) || !IsConnected)
+            throw new IOException(L.T("当前连接已失效，请重新连接"));
+        return frame;
+    }
+
+    public async Task<ConnectionSnapshot> ListConnectionsAsync(ConnectionEndpoint expected, CancellationToken token, bool includeApps = false)
+    {
+        var broker = _broker;
+        var process = _process;
+        if (!ReferenceEquals(expected, ActiveConnection) || !IsConnected || (broker is null && process is null))
+            throw new IOException(L.T("当前连接已失效，请重新连接"));
+        var snapshot = broker is null ? await process!.ListConnectionsAsync(token, includeApps).ConfigureAwait(false)
+            : await broker.ListConnectionsAsync(token, includeApps).ConfigureAwait(false);
         if (!ReferenceEquals(expected, ActiveConnection)) throw new IOException(L.T("当前连接已失效，请重新连接"));
         return snapshot;
     }
 
-    public async Task CloseConnectionAsync(ConnectionEndpoint expected, Guid id, CancellationToken token)
+    public async Task CloseConnectionAsync(ConnectionEndpoint expected, long revision, Guid id, CancellationToken token)
     {
-        await _connectionGate.WaitAsync(token).ConfigureAwait(false);
-        try
+        var owner = new DiagnosticEvidenceIdentity(expected, revision);
+        var admitted = await ConnectionCloseDispatch.TryDispatchAsync(_connectionGate, owner,
+            () => NetworkRevision, () => ActiveConnection, () => IsConnected && !IsPreviewSession, async ct =>
         {
-            if (!ReferenceEquals(expected, ActiveConnection) || !IsConnected)
-                throw new IOException(L.T("当前连接已失效，请重新连接"));
-            if (_broker is { } broker) await broker.CloseConnectionAsync(id, token).ConfigureAwait(false);
-            else if (_process is { } process) await process.CloseConnectionAsync(id, token).ConfigureAwait(false);
+            if (_broker is { } broker) await broker.CloseConnectionAsync(id, ct).ConfigureAwait(false);
+            else if (_process is { } process) await process.CloseConnectionAsync(id, ct).ConfigureAwait(false);
             else throw new IOException(L.T("当前连接已失效，请重新连接"));
-        }
-        finally { _connectionGate.Release(); }
+        }, token).ConfigureAwait(false);
+        if (!admitted) throw new IOException(L.T("当前连接已失效，请重新连接"));
     }
 
-    public void InvalidateNetworkEvidence()
+    public void InvalidateNetworkEvidence() => InvalidateNetworkEvidence(null);
+
+    internal DiagnosticEvidenceIdentity? InvalidateNetworkEvidence(ConnectionEndpoint? expected)
     {
-        Interlocked.Increment(ref _networkRevision);
-        if (!IsConnected) return;
-        Health = ConnectionHealthState.Unchecked;
-        Status = "网络已变化，等待重新确认";
+        // IsConnected may inspect the broker or OS process. Read it outside the
+        // evidence lock and retry a changed snapshot before publishing.
+        DiagnosticEvidenceIdentity? lease;
+        while (true)
+        {
+            var revision = Interlocked.Read(ref _networkRevision);
+            var endpoint = ActiveConnection;
+            var connected = IsConnected;
+            lock (_networkEvidenceGate)
+            {
+                if (revision != Interlocked.Read(ref _networkRevision) || !ReferenceEquals(endpoint, ActiveConnection))
+                    continue;
+                if (expected is not null && !ReferenceEquals(expected, endpoint)) return null;
+                var invalidatedRevision = Interlocked.Increment(ref _networkRevision);
+                if (!connected) return null;
+                Health = ConnectionHealthState.Unchecked;
+                Status = "网络已变化，等待重新确认";
+                lease = endpoint is { MixedPort: > 0 and <= 65535 } && !IsPreviewSession
+                    ? new(endpoint, invalidatedRevision) : null;
+                break;
+            }
+        }
         StatusChanged?.Invoke(this, EventArgs.Empty);
+        return lease;
     }
 
-    public async Task RecheckAsync(CancellationToken token)
+    internal DiagnosticEvidenceIdentity? CaptureNetworkEvidence()
+    {
+        while (true)
+        {
+            var revision = Interlocked.Read(ref _networkRevision);
+            var endpoint = ActiveConnection;
+            var connected = IsConnected;
+            lock (_networkEvidenceGate)
+            {
+                if (revision != Interlocked.Read(ref _networkRevision) || !ReferenceEquals(endpoint, ActiveConnection))
+                    continue;
+                return connected && !IsPreviewSession && endpoint is { MixedPort: > 0 and <= 65535 }
+                    ? new(endpoint, revision) : null;
+            }
+        }
+    }
+
+    internal bool IsCurrentNetworkEvidence(DiagnosticEvidenceIdentity lease) =>
+        !DiagnosticEvidenceIdentity.IsHistoricalAtPreview(false, true, lease, () => NetworkRevision,
+            () => ActiveConnection, () => IsConnected && !IsPreviewSession);
+
+    public Task RecheckAsync(CancellationToken token) => RecheckAsync(token, null);
+
+    internal async Task RecheckAsync(CancellationToken token, DiagnosticEvidenceIdentity? expected)
     {
         await _connectionGate.WaitAsync(token);
         try
         {
-            if (!IsConnected || ActiveConnection is not { } bundle) return;
-            Health = ConnectionHealthState.Checking;
-            Status = "正在核验网络";
-            StatusChanged?.Invoke(this, EventArgs.Empty);
-            var revision = Interlocked.Read(ref _networkRevision);
-            var result = await ConnectionHealth.CheckAsync(bundle, token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
-            if (!IsConnected || !ReferenceEquals(bundle, ActiveConnection) || revision != Interlocked.Read(ref _networkRevision)) return;
-            Health = result;
-            Status = result == ConnectionHealthState.Reachable ? "网络连通性已确认" : "内核运行中 · 网络待确认";
-            StatusChanged?.Invoke(this, EventArgs.Empty);
+            var revision = Interlocked.Read(ref _networkRevision);
+            var bundle = ActiveConnection;
+            var connected = IsConnected;
+            lock (_networkEvidenceGate)
+            {
+                token.ThrowIfCancellationRequested();
+                if (!connected || bundle is null || !ReferenceEquals(bundle, ActiveConnection) ||
+                    revision != Interlocked.Read(ref _networkRevision) ||
+                    (expected is not null && (IsPreviewSession || !expected.Matches(bundle, revision, connected)))) return;
+                Health = ConnectionHealthState.Checking;
+                Status = "正在核验网络";
+            }
+            try
+            {
+                StatusChanged?.Invoke(this, EventArgs.Empty);
+                var result = await ConnectionHealth.CheckAsync(bundle, token).ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+                connected = IsConnected;
+                lock (_networkEvidenceGate)
+                {
+                    token.ThrowIfCancellationRequested();
+                    if (!connected || !ReferenceEquals(bundle, ActiveConnection) || revision != Interlocked.Read(ref _networkRevision)) return;
+                    Health = result;
+                    Status = result == ConnectionHealthState.Reachable ? "网络连通性已确认" : "内核运行中 · 网络待确认";
+                }
+                StatusChanged?.Invoke(this, EventArgs.Empty);
+            }
+            catch
+            {
+                // Cancellation or a failed checker is not a live checking operation.
+                // Never retire a newer endpoint/network revision's state.
+                try
+                {
+                    connected = IsConnected;
+                    var retired = false;
+                    lock (_networkEvidenceGate)
+                    {
+                        if (connected && ReferenceEquals(bundle, ActiveConnection) &&
+                            revision == Interlocked.Read(ref _networkRevision) && Health == ConnectionHealthState.Checking)
+                        {
+                            Health = ConnectionHealthState.Unchecked;
+                            Status = "内核运行中 · 网络待确认";
+                            retired = true;
+                        }
+                    }
+                    if (retired) StatusChanged?.Invoke(this, EventArgs.Empty);
+                }
+                catch (Exception error)
+                {
+                    // Do not replace the original cancellation/checker error if
+                    // reading the current lease or notifying observers itself fails.
+                    System.Diagnostics.Debug.WriteLine("Network recheck retirement failed: " + error.GetType().Name);
+                }
+                throw;
+            }
         }
         finally { _connectionGate.Release(); }
     }
@@ -481,8 +1131,7 @@ internal sealed class WeaveAppModel : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         await DisconnectAsync().ConfigureAwait(false);
-        await _routeSaveGate.WaitAsync().ConfigureAwait(false); // let an in-flight route write finish
-        _routeSaveGate.Release();
+        await _routeEdits.DrainAsync().ConfigureAwait(false);
         _importer.Dispose();
     }
 
@@ -518,13 +1167,20 @@ internal sealed class WeaveAppModel : IAsyncDisposable
         return candidates.FirstOrDefault(path => !string.IsNullOrWhiteSpace(path) && File.Exists(path));
     }
 
+    // Raised synchronously around existing-record publication on the UI thread,
+    // after the durable write. The view can restore identities before returning.
+    internal event Action? SubscriptionReplacing;
+    internal event Action? SubscriptionReplaced;
+
     private void ReplaceInCollection(SubscriptionRecord record)
     {
         var old = Subscriptions.FirstOrDefault(item => item.Id == record.Id);
         if (old is not null)
         {
             var index = Subscriptions.IndexOf(old);
-            Subscriptions[index] = record;
+            SubscriptionReplacing?.Invoke();
+            try { Subscriptions[index] = record; }
+            finally { SubscriptionReplaced?.Invoke(); }
         }
         else
         {

@@ -29,6 +29,13 @@ public sealed class SubscriptionImporter : IDisposable
 
     public SubscriptionRecord ImportText(string name, string source, string payload)
     {
+        if (source.StartsWith("clipboard:", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(payload) &&
+            LocalNodeUri.TryParse(payload, out var local))
+        {
+            var record = MakeRecord(name, source, local);
+            ProxyProviderSecurity.Validate(record);
+            return record;
+        }
         var root = ClashPayloadParser.Read(Normalize(payload));
         var nodes = ReadInlineNodes(root);
         foreach (var provider in Providers(root))
@@ -48,15 +55,19 @@ public sealed class SubscriptionImporter : IDisposable
         var uri = ValidateUri(source.Trim());
         var budget = new DownloadBudget();
         var sequence = await ResolveAsync(uri, new HashSet<string>(StringComparer.Ordinal), budget, 0, timeout.Token).ConfigureAwait(false);
-        return MakeRecord(string.IsNullOrWhiteSpace(name) ? uri.Host : name, uri.AbsoluteUri,
+        timeout.Token.ThrowIfCancellationRequested();
+        var record = MakeRecord(string.IsNullOrWhiteSpace(name) ? uri.Host : name, uri.AbsoluteUri,
             new YamlMappingNode(new YamlScalarNode("proxies"), sequence));
+        timeout.Token.ThrowIfCancellationRequested();
+        record.AcceptProviderUsage(budget.RootUsage);
+        return record;
     }
 
     private async Task<YamlSequenceNode> ResolveAsync(Uri uri, HashSet<string> visited, DownloadBudget budget, int depth, CancellationToken token)
     {
         if (depth > 3 || !visited.Add(uri.AbsoluteUri) || visited.Count > 16)
             throw new InvalidDataException(L.T("节点提供器存在循环或超过安全上限"));
-        var text = await DownloadAsync(uri, budget, token).ConfigureAwait(false);
+        var text = await DownloadAsync(uri, budget, depth == 0, token).ConfigureAwait(false);
         var root = ClashPayloadParser.Read(Normalize(text));
         var result = ReadInlineNodes(root);
         foreach (var provider in Providers(root))
@@ -98,7 +109,7 @@ public sealed class SubscriptionImporter : IDisposable
 
     private static readonly string[] ProviderModifiers = ["filter", "exclude-filter", "exclude-type", "override", "header"];
 
-    private async Task<string> DownloadAsync(Uri uri, DownloadBudget budget, CancellationToken token)
+    private async Task<string> DownloadAsync(Uri uri, DownloadBudget budget, bool root, CancellationToken token)
     {
         for (var redirect = 0; redirect <= 5; redirect++)
         {
@@ -106,14 +117,18 @@ public sealed class SubscriptionImporter : IDisposable
             using var request = new HttpRequestMessage(HttpMethod.Get, uri);
             request.Headers.UserAgent.ParseAdd("clash.meta/1.19.30 Weave-Windows/0.1");
             using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
-            if ((int)response.StatusCode is >= 300 and < 400)
+            // 304/305/306 are not redirects to follow. A received non-success
+            // status is HTTP evidence, not a malformed node payload.
+            if ((int)response.StatusCode is 300 or 301 or 302 or 303 or 307 or 308)
             {
-                var location = response.Headers.Location ?? throw new InvalidDataException(L.T("订阅重定向缺少地址"));
+                var location = response.Headers.Location ?? throw new SubscriptionHttpFailureException(SubscriptionHttpFailure.FromResponse(response, DateTimeOffset.UtcNow));
                 uri = ValidateUri(new Uri(uri, location).AbsoluteUri);
                 continue;
             }
-            if (!response.IsSuccessStatusCode)
-                throw new InvalidDataException(L.F($"订阅服务器返回 HTTP {(int)response.StatusCode}，请检查链接权限或稍后重试"));
+            // No Range was requested; a syntactically valid partial YAML
+            // is still not a complete replacement subscription.
+            if (!response.IsSuccessStatusCode || response.StatusCode == HttpStatusCode.PartialContent)
+                throw new SubscriptionHttpFailureException(SubscriptionHttpFailure.FromResponse(response, DateTimeOffset.UtcNow));
             if (response.Content.Headers.ContentLength > MaxBytes) throw new InvalidDataException(L.T("订阅超过 5 MiB"));
             using var memory = new MemoryStream();
             await using var stream = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
@@ -125,7 +140,18 @@ public sealed class SubscriptionImporter : IDisposable
                 if (budget.Bytes > MaxBytes) throw new InvalidDataException(L.T("订阅及提供器总内容超过 5 MiB"));
                 memory.Write(buffer, 0, count);
             }
-            return new UTF8Encoding(false, true).GetString(memory.GetBuffer(), 0, checked((int)memory.Length));
+            try
+            {
+                var text = new UTF8Encoding(false, true).GetString(memory.GetBuffer(), 0, checked((int)memory.Length));
+                token.ThrowIfCancellationRequested();
+                if (root) budget.RootUsage = ProviderUsageRead.Capture(response, DateTimeOffset.UtcNow);
+                return text;
+            }
+            catch (DecoderFallbackException)
+            {
+                token.ThrowIfCancellationRequested();
+                throw new InvalidDataException(L.T("订阅文本不是有效的 UTF-8 编码。"));
+            }
         }
         throw new InvalidDataException(L.T("订阅重定向过多"));
     }
@@ -206,6 +232,18 @@ public sealed class SubscriptionImporter : IDisposable
         { throw new InvalidDataException(L.T("请导入 Clash/Mihomo YAML、JSON 或其 Base64 内容")); }
     }
 
+    // An unchanged non-remote source keeps the local provider body. Every
+    // other proposed source, including edits of existing remote profiles,
+    // must pass the same HTTPS policy as the actual downloader. Never silently
+    // reinterpret malformed remote input as a local edit.
+    internal static string? ResolveEditedRemoteSource(SubscriptionRecord existing, string? proposed)
+    {
+        if (!ProfileRefresh.CanRefresh(existing) &&
+            string.Equals(existing.Source, proposed, StringComparison.Ordinal))
+            return null;
+        return ValidateUri((proposed ?? "").Trim()).AbsoluteUri;
+    }
+
     private static Uri ValidateUri(string source)
     {
         if (source.Length > 8192 || !Uri.TryCreate(source, UriKind.Absolute, out var uri) || uri.Scheme != "https" ||
@@ -235,7 +273,7 @@ public sealed class SubscriptionImporter : IDisposable
 
     internal static string Hash(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text))).ToLowerInvariant();
     public void Dispose() { if (_ownsClient) _http.Dispose(); }
-    private sealed class DownloadBudget { public int Bytes; public int Requests; }
+    private sealed class DownloadBudget { public int Bytes; public int Requests; public ProviderUsageRead? RootUsage; }
 }
 
 internal sealed record ParsedClashPayload(string ProviderYaml, List<ProxyNode> Nodes);

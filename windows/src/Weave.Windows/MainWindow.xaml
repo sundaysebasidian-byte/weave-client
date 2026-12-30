@@ -6,7 +6,7 @@
     Title="Weave">
 <!-- Adaptive state triggers require a Control host; Window is not a Control. -->
 <UserControl>
-<Grid x:Name="RootGrid" RequestedTheme="Light" UseLayoutRounding="True" AllowDrop="True" DragOver="Root_DragOver" DragLeave="Root_DragLeave" Drop="Root_Drop">
+<Grid x:Name="RootGrid" KeyboardAcceleratorPlacementMode="Hidden" RequestedTheme="Light" UseLayoutRounding="True" AllowDrop="True" DragOver="Root_DragOver" DragLeave="Root_DragLeave" Drop="Root_Drop">
     <Grid.RowDefinitions><RowDefinition Height="48"/><RowDefinition Height="*"/></Grid.RowDefinitions>
     <Grid.KeyboardAccelerators>
         <KeyboardAccelerator Key="Number1" Modifiers="Control" Invoked="NavAccelerator_Invoked"/>
@@ -26,11 +26,17 @@
             <VisualState x:Name="CompactLayout"><VisualState.StateTriggers><AdaptiveTrigger MinWindowWidth="0"/></VisualState.StateTriggers><VisualState.Setters>
                 <Setter Target="PageHeader.Padding" Value="16,8,16,8"/>
                 <Setter Target="ApplyBar.Margin" Value="16,0,16,8"/>
+                <Setter Target="LibraryReopenBar.Margin" Value="16,0,16,8"/>
                 <Setter Target="ContentScroll.Padding" Value="8,4,16,24"/>
                 <Setter Target="MessageBar.Margin" Value="16,0,16,16"/>
                 <Setter Target="BusyBar.Margin" Value="16,0"/>
                 <Setter Target="Knot.Visibility" Value="Collapsed"/>
                 <Setter Target="HeroGlow.Visibility" Value="Collapsed"/>
+                <Setter Target="ConnectionHero.MinHeight" Value="300"/>
+                <Setter Target="HeroContent.Padding" Value="24,22,16,22"/>
+                <Setter Target="HeroCity.Margin" Value="0,10,0,10"/>
+                <Setter Target="TrafficContent.Padding" Value="28,18,28,18"/>
+                <Setter Target="Chart.Margin" Value="0,10,0,8"/>
             </VisualState.Setters></VisualState>
         </VisualStateGroup>
     </VisualStateManager.VisualStateGroups>
@@ -65,28 +71,30 @@
             <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
             <ScrollViewer x:Name="SidebarNavigationScroll" VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled" IsTabStop="False">
                 <StackPanel x:Name="NavigationItems" Spacing="6" HorizontalAlignment="Center">
-                    <RadioButton x:Name="Nav0" GroupName="Navigation" Tag="0" Style="{StaticResource WeaveNavItem}" IsChecked="True" Checked="Navigate_Checked" AccessKey="1" ToolTipService.ToolTip="{Binding NavOverview, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding NavOverview, Source={StaticResource UiText}}">
+                    <RadioButton x:Name="Nav0" GroupName="Navigation" Tag="0" Style="{StaticResource WeaveNavItem}" IsChecked="True" Checked="Navigate_Checked" AccessKey="1" ToolTipService.ToolTip="{Binding NavOverviewShortcut, Source={StaticResource UiText}}" AutomationProperties.AcceleratorKey="Ctrl+1" AutomationProperties.Name="{Binding NavOverview, Source={StaticResource UiText}}">
                         <StackPanel Spacing="5" HorizontalAlignment="Center"><FontIcon Glyph="&#xE80F;" FontSize="19"/><TextBlock x:Name="NavLabel0" Style="{StaticResource NavLabel}" Text="{Binding NavOverview, Source={StaticResource UiText}}"/></StackPanel>
                     </RadioButton>
-                    <RadioButton x:Name="Nav2" GroupName="Navigation" Tag="2" Style="{StaticResource WeaveNavItem}" Checked="Navigate_Checked" AccessKey="2" ToolTipService.ToolTip="{Binding Routing, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding Routing, Source={StaticResource UiText}}">
+                    <RadioButton x:Name="Nav2" GroupName="Navigation" Tag="2" Style="{StaticResource WeaveNavItem}" Checked="Navigate_Checked" AccessKey="2" ToolTipService.ToolTip="{Binding RoutingShortcut, Source={StaticResource UiText}}" AutomationProperties.AcceleratorKey="Ctrl+2" AutomationProperties.Name="{Binding Routing, Source={StaticResource UiText}}">
                         <StackPanel Spacing="5" HorizontalAlignment="Center"><FontIcon Glyph="&#xE8AB;" FontSize="19"/><TextBlock x:Name="NavLabel2" Style="{StaticResource NavLabel}" Text="{Binding NavRoutes, Source={StaticResource UiText}}"/></StackPanel>
                     </RadioButton>
-                    <RadioButton x:Name="Nav1" GroupName="Navigation" Tag="1" Style="{StaticResource WeaveNavItem}" Checked="Navigate_Checked" AccessKey="3" ToolTipService.ToolTip="{Binding Subscriptions, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding Subscriptions, Source={StaticResource UiText}}">
+                    <RadioButton x:Name="Nav1" GroupName="Navigation" Tag="1" Style="{StaticResource WeaveNavItem}" Checked="Navigate_Checked" AccessKey="3" ToolTipService.ToolTip="{Binding SubscriptionsShortcut, Source={StaticResource UiText}}" AutomationProperties.AcceleratorKey="Ctrl+3" AutomationProperties.Name="{Binding Subscriptions, Source={StaticResource UiText}}">
                         <StackPanel Spacing="5" HorizontalAlignment="Center"><FontIcon Glyph="&#xE8F1;" FontSize="19"/><TextBlock x:Name="NavLabel1" Style="{StaticResource NavLabel}" Text="{Binding NavSubscriptionShort, Source={StaticResource UiText}}"/></StackPanel>
                     </RadioButton>
-                    <RadioButton x:Name="Nav3" GroupName="Navigation" Tag="3" Style="{StaticResource WeaveNavItem}" Checked="Navigate_Checked" AccessKey="4" ToolTipService.ToolTip="{Binding Settings, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding Settings, Source={StaticResource UiText}}">
+                    <RadioButton x:Name="Nav3" GroupName="Navigation" Tag="3" Style="{StaticResource WeaveNavItem}" Checked="Navigate_Checked" AccessKey="4" ToolTipService.ToolTip="{Binding SettingsShortcut, Source={StaticResource UiText}}" AutomationProperties.AcceleratorKey="Ctrl+4" AutomationProperties.Name="{Binding Settings, Source={StaticResource UiText}}">
                     <StackPanel Spacing="5" HorizontalAlignment="Center"><FontIcon Glyph="&#xE713;" FontSize="19"/><TextBlock x:Name="NavLabel3" Style="{StaticResource NavLabel}" Text="{Binding Settings, Source={StaticResource UiText}}"/></StackPanel>
                 </RadioButton>
                     <Border Height="1" Margin="8,3" Background="{ThemeResource DividerStrokeColorDefaultBrush}" Opacity="0.65" IsHitTestVisible="False"/>
-                    <RadioButton x:Name="Nav4" GroupName="Navigation" Tag="4" Style="{StaticResource WeaveNavItem}" Checked="Navigate_Checked" AccessKey="5" ToolTipService.ToolTip="{Binding NetworkPrivacy, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding NetworkPrivacy, Source={StaticResource UiText}}">
+                    <RadioButton x:Name="Nav4" GroupName="Navigation" Tag="4" Style="{StaticResource WeaveNavItem}" Checked="Navigate_Checked" AccessKey="5" ToolTipService.ToolTip="{Binding NetworkPrivacyShortcut, Source={StaticResource UiText}}" AutomationProperties.AcceleratorKey="Ctrl+5" AutomationProperties.Name="{Binding NetworkPrivacy, Source={StaticResource UiText}}">
                         <StackPanel Spacing="5" HorizontalAlignment="Center"><FontIcon Glyph="&#xEA18;" FontSize="19"/><TextBlock x:Name="NavLabel4" Style="{StaticResource NavLabel}" Text="{Binding NavPrivacy, Source={StaticResource UiText}}"/></StackPanel>
                     </RadioButton>
-                    <RadioButton x:Name="Nav5" GroupName="Navigation" Tag="5" Style="{StaticResource WeaveNavItem}" Checked="Navigate_Checked" AccessKey="6" ToolTipService.ToolTip="{Binding DeviceSync, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding DeviceSync, Source={StaticResource UiText}}">
+                    <RadioButton x:Name="Nav5" GroupName="Navigation" Tag="5" Style="{StaticResource WeaveNavItem}" Checked="Navigate_Checked" AccessKey="6" ToolTipService.ToolTip="{Binding DeviceSyncShortcut, Source={StaticResource UiText}}" AutomationProperties.AcceleratorKey="Ctrl+6" AutomationProperties.Name="{Binding DeviceSync, Source={StaticResource UiText}}">
                         <StackPanel Spacing="5" HorizontalAlignment="Center"><FontIcon Glyph="&#xE895;" FontSize="19"/><TextBlock x:Name="NavLabel5" Style="{StaticResource NavLabel}" Text="{Binding NavSync, Source={StaticResource UiText}}"/></StackPanel>
                     </RadioButton>
                 </StackPanel>
             </ScrollViewer>
             <StackPanel Grid.Row="1" Spacing="6" HorizontalAlignment="Center">
+                <!-- Exact current generic operation only; no idle layout change. -->
+                <ContentControl x:Name="OperationCancelSlot" Visibility="Collapsed" HorizontalContentAlignment="Center"/>
                 <Button x:Name="ThemeToggleButton" Style="{StaticResource IconButton}" Click="ThemeToggle_Click" ToolTipService.ToolTip="{Binding ToggleLightDark, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding ToggleLightDark, Source={StaticResource UiText}}">
                     <FontIcon x:Name="ThemeToggleGlyph" Glyph="&#xE708;" FontSize="15"/>
                 </Button>
@@ -104,8 +112,10 @@
 
             <!-- One-click apply for pending changes while connected; shown on every page. -->
             <InfoBar x:Name="ApplyBar" Grid.Row="1" Margin="6,0,28,8" MaxWidth="1120" HorizontalAlignment="Stretch" Severity="Informational" IsOpen="False" IsClosable="True" Message="{Binding ReconnectToApplyChanges, Source={StaticResource UiText}}">
-                <InfoBar.ActionButton><Button Content="{Binding ReconnectNetwork, Source={StaticResource UiText}}" Click="ReconnectNetwork_Click" HorizontalAlignment="Right"/></InfoBar.ActionButton>
+                <InfoBar.ActionButton><Button x:Name="ApplyReconnectButton" Content="{Binding ReconnectNetwork, Source={StaticResource UiText}}" Click="ReconnectNetwork_Click" HorizontalAlignment="Right"/></InfoBar.ActionButton>
             </InfoBar>
+
+            <InfoBar x:Name="LibraryReopenBar" Grid.Row="1" Margin="6,0,28,8" MaxWidth="1120" HorizontalAlignment="Stretch" Severity="Warning" IsOpen="False" IsClosable="False"/>
 
             <ScrollViewer x:Name="ContentScroll" Grid.Row="2" Padding="6,4,28,28" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" IsDeferredScrollingEnabled="False">
                 <!-- Width is set in UpdateListHeights: Stretch + MaxWidth would centre the stack by its desired width and shift narrow pages. -->
@@ -116,12 +126,11 @@
                         <local:ResponsiveGrid ColumnSpacing="12" RowSpacing="12" MinColumnWidth="330">
                             <!-- Hero: where the connection is going, and the one big button. -->
                             <ContentControl x:Name="ConnectionHero" local:ResponsiveGrid.Weight="1.4" Style="{StaticResource Tile}" MinHeight="340">
-                                <Grid Padding="34,30,16,30" ColumnSpacing="8">
+                                <Grid x:Name="HeroContent" Padding="34,30,16,30" ColumnSpacing="8">
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                    <Grid x:Name="HeroText">
-                                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
                                     <!-- Status orb, as on Android: a halo around a disc. The disc fills only for a confirmed exit. -->
-                                    <Grid ColumnSpacing="12">
+                                    <Grid x:Name="HeroHeader" Grid.ColumnSpan="2" ColumnSpacing="12">
                                         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                                         <Grid x:Name="HeroOrb" Width="42" Height="42" RenderTransformOrigin="0.5,0.5">
                                             <Grid.RenderTransform><ScaleTransform x:Name="HeroOrbScale"/></Grid.RenderTransform>
@@ -131,17 +140,21 @@
                                             <ProgressRing x:Name="HeroOrbProgress" Width="16" Height="16" IsActive="False" Visibility="Collapsed" Foreground="{ThemeResource WeaveAccentBrush}"/>
                                         </Grid>
                                         <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
-                                            <TextBlock x:Name="HeroState" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" MaxLines="1" AutomationProperties.LiveSetting="Polite"/>
-                                            <TextBlock x:Name="HeroEyebrow" Style="{StaticResource MicroText}" TextTrimming="CharacterEllipsis" MaxLines="1"/>
+                                            <TextBlock x:Name="HeroState" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" TextWrapping="Wrap" MaxLines="2" AutomationProperties.LiveSetting="Polite"/>
+                                            <TextBlock x:Name="HeroEyebrow" Style="{StaticResource MicroText}" TextTrimming="CharacterEllipsis" TextWrapping="Wrap" MaxLines="2"/>
                                         </StackPanel>
                                     </Grid>
-                                    <TextBlock x:Name="HeroCity" Grid.Row="1" Margin="0,14,0,14" FontFamily="{StaticResource WeaveDisplayFont}" FontWeight="Normal" FontSize="92" CharacterSpacing="-30" TextTrimming="CharacterEllipsis" MaxLines="1" TextWrapping="NoWrap" OpticalMarginAlignment="TrimSideBearings" Opacity="0.55" AutomationProperties.HeadingLevel="Level1"/>
-                                    <StackPanel x:Name="HeroChips" Grid.Row="2" Orientation="Horizontal" Spacing="8">
+                                    <!-- The header gets both columns; the illustration starts below it.
+                                         Names can wrap without shrinking text or clipping into the knot. -->
+                                    <Grid x:Name="HeroText" Grid.Row="1">
+                                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                                    <TextBlock x:Name="HeroCity" Margin="0,14,0,14" FontFamily="{StaticResource WeaveDisplayFont}" FontWeight="Normal" FontSize="92" CharacterSpacing="-30" TextTrimming="CharacterEllipsis" MaxLines="2" TextWrapping="Wrap" OpticalMarginAlignment="TrimSideBearings" Opacity="0.55" AutomationProperties.HeadingLevel="Level1"/>
+                                    <StackPanel x:Name="HeroChips" Grid.Row="1" Orientation="Horizontal" Spacing="8">
                                         <Border x:Name="HeroProtocolChip" Style="{StaticResource ChipBorder}"><TextBlock x:Name="HeroProtocol" FontSize="12"/></Border>
                                         <Border x:Name="HeroLatencyChip" Style="{StaticResource ChipBorder}"><StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE9D9;" FontSize="11" Foreground="{ThemeResource WeaveMutedBrush}"/><TextBlock x:Name="HeroLatency" FontSize="12"/></StackPanel></Border>
                                         <Border x:Name="HeroModeChip" Style="{StaticResource ChipBorder}"><TextBlock x:Name="HeroMode" FontSize="12"/></Border>
                                     </StackPanel>
-                                    <StackPanel x:Name="HeroActions" Grid.Row="4" Orientation="Horizontal" Spacing="10" VerticalAlignment="Bottom">
+                                    <StackPanel x:Name="HeroActions" Grid.Row="3" Orientation="Horizontal" Spacing="10" VerticalAlignment="Bottom">
                                         <Button x:Name="ConnectButton" Style="{StaticResource PillButton}" Content="{Binding Connect, Source={StaticResource UiText}}" Click="ConnectButton_Click" AccessKey="C">
                                             <Button.KeyboardAccelerators><KeyboardAccelerator Key="Enter" Modifiers="Control"/></Button.KeyboardAccelerators>
                                             <Button.ContentTemplate><DataTemplate><StackPanel Orientation="Horizontal" Spacing="10"><FontIcon Glyph="&#xE7E8;" FontSize="16"/><TextBlock Style="{StaticResource ButtonLabel}" Text="{Binding}"/></StackPanel></DataTemplate></Button.ContentTemplate>
@@ -150,14 +163,14 @@
                                     </StackPanel>
                                     </Grid>
                                     <!-- A soft pool of the state colour behind the knot; it brightens when the link is up. -->
-                                    <Ellipse x:Name="HeroGlow" Canvas.ZIndex="-1" Grid.Column="1" Width="375" Height="375" Margin="-37,-40,-37,-40" HorizontalAlignment="Center" VerticalAlignment="Center" Fill="{ThemeResource WeaveHeroGlowBrush}" Opacity="0.25" IsHitTestVisible="False"/>
-                                    <local:KnotView x:Name="Knot" Grid.Column="1" Width="300" Height="300" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                    <Ellipse x:Name="HeroGlow" Canvas.ZIndex="-1" Grid.Row="1" Grid.Column="1" Width="375" Height="375" Margin="-37,-40,-37,-40" HorizontalAlignment="Center" VerticalAlignment="Center" Fill="{ThemeResource WeaveHeroGlowBrush}" Opacity="0.25" IsHitTestVisible="False"/>
+                                    <local:KnotView x:Name="Knot" Grid.Row="1" Grid.Column="1" Width="300" Height="300" HorizontalAlignment="Right" VerticalAlignment="Center"/>
                                 </Grid>
                             </ContentControl>
 
                             <!-- Live traffic. -->
                             <ContentControl x:Name="TrafficTile" local:ResponsiveGrid.Weight="1" Style="{StaticResource Tile}">
-                                <Grid Padding="28,26,28,22" RowSpacing="0">
+                                <Grid x:Name="TrafficContent" Padding="28,26,28,22" RowSpacing="0">
                                     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                                     <Grid ColumnSpacing="16">
                                         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -175,8 +188,17 @@
                                     <local:TrafficChart x:Name="Chart" Grid.Row="1" MinHeight="116" Margin="0,16,0,14"/>
                                     <Grid Grid.Row="2" ColumnSpacing="0" Padding="0,14,0,0" BorderBrush="{ThemeResource WeaveHairBrush}" BorderThickness="0,1,0,0">
                                         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                                        <StackPanel Spacing="6"><TextBlock Style="{StaticResource MicroText}" Text="{Binding SessionTotal, Source={StaticResource UiText}}"/><StackPanel Orientation="Horizontal" Spacing="4"><TextBlock x:Name="SessionValue" Style="{StaticResource NumberText}" FontSize="24" Text="—" Typography.NumeralAlignment="Tabular"/><TextBlock x:Name="SessionUnit" Style="{StaticResource UnitText}" VerticalAlignment="Bottom" Margin="0,0,0,3"/></StackPanel></StackPanel>
-                                        <StackPanel Grid.Column="1" Spacing="6" Padding="18,0,0,0" BorderBrush="{ThemeResource WeaveHairBrush}" BorderThickness="1,0,0,0"><TextBlock Style="{StaticResource MicroText}" Text="{Binding Latency, Source={StaticResource UiText}}"/><StackPanel Orientation="Horizontal" Spacing="4"><TextBlock x:Name="LatencyValue" Style="{StaticResource NumberText}" FontSize="24" Text="—" Typography.NumeralAlignment="Tabular"/><TextBlock x:Name="LatencyUnit" Style="{StaticResource UnitText}" VerticalAlignment="Bottom" Margin="0,0,0,3"/></StackPanel></StackPanel>
+                                        <StackPanel x:Name="SessionTotalGroup" Spacing="6">
+                                            <TextBlock x:Name="SessionTotalLabel" Style="{StaticResource MicroText}" Text="{Binding SessionTotal, Source={StaticResource UiText}}" ToolTipService.ToolTip="{Binding SessionTotalHelp, Source={StaticResource UiText}}"/>
+                                            <Grid x:Name="SessionNumberRow" ColumnSpacing="4" HorizontalAlignment="Left">
+                                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                                <Viewbox x:Name="SessionValueFit" Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Left" VerticalAlignment="Bottom">
+                                                    <TextBlock x:Name="SessionValue" Style="{StaticResource NumberText}" FontSize="24" Text="—" Typography.NumeralAlignment="Tabular"/>
+                                                </Viewbox>
+                                                <TextBlock x:Name="SessionUnit" Grid.Column="1" Style="{StaticResource UnitText}" VerticalAlignment="Bottom" Margin="0,0,0,3"/>
+                                            </Grid>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="1" Spacing="6" Padding="18,0,0,0" BorderBrush="{ThemeResource WeaveHairBrush}" BorderThickness="1,0,0,0"><TextBlock x:Name="LatencyLabel" Style="{StaticResource MicroText}" Text="{Binding LastNodeTest, Source={StaticResource UiText}}" ToolTipService.ToolTip="{Binding LastNodeTestExplanation, Source={StaticResource UiText}}"/><StackPanel Orientation="Horizontal" Spacing="4"><TextBlock x:Name="LatencyValue" Style="{StaticResource NumberText}" FontSize="24" Text="—" Typography.NumeralAlignment="Tabular"/><TextBlock x:Name="LatencyUnit" Style="{StaticResource UnitText}" VerticalAlignment="Bottom" Margin="0,0,0,3"/></StackPanel></StackPanel>
                                         <StackPanel Grid.Column="2" Spacing="6" Padding="18,0,0,0" BorderBrush="{ThemeResource WeaveHairBrush}" BorderThickness="1,0,0,0"><TextBlock Style="{StaticResource MicroText}" Text="{Binding Uptime, Source={StaticResource UiText}}"/><TextBlock x:Name="UptimeValue" Style="{StaticResource NumberText}" FontSize="24" Text="—" Typography.NumeralAlignment="Tabular"/></StackPanel>
                                     </Grid>
                                 </Grid>
@@ -258,7 +280,7 @@
                                                     <StackPanel Width="320" Spacing="14">
                                                         <ToggleSwitch x:Name="ChainToggle" Header="{Binding EntryCurrentExit, Source={StaticResource UiText}}" Toggled="Setting_Changed" OnContent="{Binding On, Source={StaticResource UiText}}" OffContent="{Binding Off, Source={StaticResource UiText}}"/>
                                                         <ComboBox x:Name="ChainSubscription" Header="{Binding EntrySubscription, Source={StaticResource UiText}}" PlaceholderText="{Binding SelectASubscription, Source={StaticResource UiText}}" DisplayMemberPath="Name" SelectionChanged="ChainSubscription_Changed"/>
-                                                        <ComboBox x:Name="ChainNode" Header="{Binding EntryNode, Source={StaticResource UiText}}" DisplayMemberPath="DisplayName" SelectionChanged="Setting_Changed"/>
+                                                        <ComboBox x:Name="ChainNode" Header="{Binding EntryNode, Source={StaticResource UiText}}" DisplayMemberPath="DisplayName" SelectionChanged="ChainNode_Changed"/>
                                                         <TextBlock Text="{Binding DeviceEntryExitWebsiteSelectTheExit, Source={StaticResource UiText}}" Style="{StaticResource CaptionText}"/>
                                                     </StackPanel>
                                                 </Flyout>
@@ -294,26 +316,51 @@
                     <!-- ============ Subscriptions ============ -->
                     <local:ResponsiveGrid x:Name="SubscriptionsPage" ColumnSpacing="12" RowSpacing="12" MinColumnWidth="230" Visibility="Collapsed">
                         <!-- Library: avatar rings show how many nodes of each subscription answered the last test. -->
-                        <ContentControl x:Name="SubscriptionsPanel" local:ResponsiveGrid.Weight="1.35" Style="{StaticResource Tile}">
+                        <ContentControl x:Name="SubscriptionsPanel" IsEnabled="False" local:ResponsiveGrid.Weight="1.35" Style="{StaticResource Tile}">
                             <Grid Padding="14,16,14,14" RowSpacing="8">
                                 <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                                 <Grid Margin="10,0,0,0">
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                     <TextBlock Style="{StaticResource SubtitleText}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Text="{Binding Subscriptions, Source={StaticResource UiText}}" AutomationProperties.HeadingLevel="Level1"/>
-                                    <Button x:Name="AddSubscriptionButton" Grid.Column="1" Style="{StaticResource IconButton}" Click="AddSubscription_Click" ToolTipService.ToolTip="{Binding ImportSubscription, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding ImportSubscription, Source={StaticResource UiText}}"><FontIcon Glyph="&#xE710;" FontSize="14"/></Button>
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2">
+                                        <Button x:Name="LibraryToolsButton" Visibility="Collapsed" Style="{StaticResource IconButton}" Click="LibraryTools_Click" AutomationProperties.Name="{Binding SubscriptionTools, Source={StaticResource UiText}}" ToolTipService.ToolTip="{Binding SubscriptionTools, Source={StaticResource UiText}}"><FontIcon Glyph="&#xE712;" FontSize="14"/></Button>
+                                        <Button x:Name="RefreshRemoteButton" Visibility="Collapsed" Style="{StaticResource IconButton}" Click="RefreshRemoteSubscriptions_Click" AutomationProperties.Name="{Binding RefreshRemoteSubscriptions, Source={StaticResource UiText}}" ToolTipService.ToolTip="{Binding RefreshRemoteSubscriptions, Source={StaticResource UiText}}"><FontIcon Glyph="&#xE72C;" FontSize="14"/></Button>
+                                        <Button x:Name="AddSubscriptionButton" Visibility="Collapsed" Style="{StaticResource SmallPillButton}" MinWidth="34" MinHeight="32" Padding="8,0" Click="AddSubscription_Click" ToolTipService.ToolTip="{Binding ImportSubscription, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding ImportSubscription, Source={StaticResource UiText}}"><FontIcon Glyph="&#xE710;" FontSize="14"/></Button>
+                                    </StackPanel>
                                 </Grid>
-                                <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="0" Margin="4,0,0,0">
-                                    <Button Style="{StaticResource IconButton}" Click="RefreshSubscription_Click" ToolTipService.ToolTip="{Binding Refresh, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding Refresh, Source={StaticResource UiText}}"><FontIcon Glyph="&#xE72C;" FontSize="14"/></Button>
-                                    <Button Style="{StaticResource IconButton}" Click="EditSubscription_Click" ToolTipService.ToolTip="{Binding Edit, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding Edit, Source={StaticResource UiText}}"><FontIcon Glyph="&#xE70F;" FontSize="14"/></Button>
-                                    <Button Style="{StaticResource IconButton}" Click="ExportSubscriptions_Click" ToolTipService.ToolTip="{Binding Export, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding Export, Source={StaticResource UiText}}"><FontIcon Glyph="&#xE896;" FontSize="14"/></Button>
-                                    <Button Style="{StaticResource IconButton}" Click="ShareLan_Click" ToolTipService.ToolTip="{Binding SendToPhone, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding SendToPhone, Source={StaticResource UiText}}"><FontIcon Glyph="&#xE724;" FontSize="14"/></Button>
-                                    <Button Style="{StaticResource IconButton}" Click="DeleteSelectedSubscriptions_Click" ToolTipService.ToolTip="{Binding Delete, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding Delete, Source={StaticResource UiText}}"><FontIcon Glyph="&#xE74D;" FontSize="14"/></Button>
+                                <StackPanel Grid.Row="1" Spacing="8">
+                                    <StackPanel x:Name="LibrarySearchPanel" Visibility="Collapsed" Spacing="6">
+
+                                        <TextBox x:Name="SubscriptionSearchBox" MinHeight="32" CornerRadius="16" Padding="14,5" MaxLength="120" PlaceholderText="{Binding SearchSubscriptions, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding SearchSubscriptions, Source={StaticResource UiText}}" TextChanged="SubscriptionSearchBox_TextChanged"/>
+                                        <local:FlowPanel>
+                                            <Button x:Name="LibrarySourceButton" Style="{StaticResource SmallPillButton}" MinWidth="0" Padding="10,0" Click="LibrarySourceButton_Click"/>
+                                            <Button x:Name="LibraryOrderButton" Style="{StaticResource SmallPillButton}" MinWidth="0" Padding="10,0" Click="LibraryOrderButton_Click"/>
+                                        </local:FlowPanel>
+                                        <TextBlock x:Name="LibrarySearchSummary" Visibility="Collapsed" Margin="10,0" Style="{StaticResource SecondaryText}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                                        <TextBlock x:Name="LibrarySearchHiddenExit" Visibility="Collapsed" Margin="10,0" Style="{StaticResource CaptionText}" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                    <StackPanel Margin="10,0" Spacing="4">
+                                        <local:FlowPanel>
+                                            <Button x:Name="SubscriptionCheckSettingsButton" Style="{StaticResource SmallPillButton}" MinWidth="0" Padding="10,0" HorizontalAlignment="Left" Click="SubscriptionCheckSettings_Click"/>
+                                            <Button x:Name="ReviewScheduledSubscriptionButton" Visibility="Collapsed" Style="{StaticResource SmallPillButton}" MinWidth="0" Padding="10,0" HorizontalAlignment="Left" Click="ReviewScheduledSubscription_Click"/>
+                                        </local:FlowPanel>
+                                        <TextBlock x:Name="ScheduledSubscriptionStatus" Style="{StaticResource CaptionText}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" Visibility="Collapsed"/>
+                                    </StackPanel>
+                                    <StackPanel x:Name="FailedRefreshPanel" Visibility="Collapsed" Margin="10,0" Spacing="6">
+                                        <TextBlock x:Name="FailedRefreshSummary" Style="{StaticResource SecondaryText}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                                        <ContentControl x:Name="FailedRefreshActionSlot" HorizontalContentAlignment="Left"/>
+                                    </StackPanel>
+                                    <StackPanel x:Name="LibraryFirstImport" Visibility="Collapsed" Padding="10,6" Spacing="6">
+                                        <TextBlock Style="{StaticResource SecondaryText}" Text="{Binding DropToImport, Source={StaticResource UiText}}"/>
+                                        <Button x:Name="EmptyAddButton" Style="{StaticResource SmallPillButton}" HorizontalAlignment="Left" Click="AddSubscription_Click" Content="{Binding ImportSubscription, Source={StaticResource UiText}}"/>
+                                    </StackPanel>
                                 </StackPanel>
-                                <ListView x:Name="SubscriptionListView" Grid.Row="2" SelectionMode="Extended" ItemContainerStyle="{StaticResource WeaveListRow}" SelectionChanged="SubscriptionListView_SelectionChanged" RightTapped="SubscriptionListView_RightTapped" KeyDown="SubscriptionListView_KeyDown" MaxHeight="360">
+                                <ListView x:Name="SubscriptionListView" Grid.Row="2" SelectionMode="Extended" IsItemClickEnabled="True" ItemClick="SubscriptionListView_ItemClick" ItemContainerStyle="{StaticResource WeaveListRow}" SelectionChanged="SubscriptionListView_SelectionChanged" RightTapped="SubscriptionListView_RightTapped" KeyDown="SubscriptionListView_KeyDown" MaxHeight="360">
                                     <FlyoutBase.AttachedFlyout>
                                         <MenuFlyout x:Name="LibraryMenu">
                                             <MenuFlyoutItem Text="{Binding Refresh, Source={StaticResource UiText}}" Click="RefreshSubscription_Click"><MenuFlyoutItem.Icon><FontIcon Glyph="&#xE72C;"/></MenuFlyoutItem.Icon></MenuFlyoutItem>
                                             <MenuFlyoutItem Text="{Binding UndoSubscriptionRefresh, Source={StaticResource UiText}}" Click="UndoSubscriptionRefresh_Click"/>
+                                            <MenuFlyoutItem x:Name="RenameSubscriptionMenuItem" Text="{Binding RenameSubscriptionLabel, Source={StaticResource UiText}}" Click="RenameSubscription_Click"/>
                                             <MenuFlyoutItem Text="{Binding Edit, Source={StaticResource UiText}}" Click="EditSubscription_Click"><MenuFlyoutItem.Icon><FontIcon Glyph="&#xE70F;"/></MenuFlyoutItem.Icon></MenuFlyoutItem>
                                             <MenuFlyoutItem Text="{Binding Export, Source={StaticResource UiText}}" Click="ExportSubscriptions_Click"><MenuFlyoutItem.Icon><FontIcon Glyph="&#xE896;"/></MenuFlyoutItem.Icon></MenuFlyoutItem>
                                             <MenuFlyoutItem Text="{Binding SendToPhone, Source={StaticResource UiText}}" Click="ShareLan_Click"><MenuFlyoutItem.Icon><FontIcon Glyph="&#xE724;"/></MenuFlyoutItem.Icon></MenuFlyoutItem>
@@ -325,25 +372,27 @@
                                         <DataTemplate x:DataType="core:SubscriptionRecord">
                                             <Grid Height="60" Padding="12,0,10,0" ColumnSpacing="12">
                                                 <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                                                <local:HealthRing Fraction="{x:Bind Health, Mode=OneWay}" Monogram="{x:Bind Monogram}"/>
+                                                <local:HealthRing Fraction="{x:Bind Health, Mode=OneWay}" Monogram="{x:Bind Monogram, Mode=OneWay}" ToolTipService.ToolTip="{x:Bind HealthCoverageHelp, Mode=OneWay}" AutomationProperties.HelpText="{x:Bind HealthCoverageHelp, Mode=OneWay}"/>
                                                 <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
-                                                    <TextBlock Text="{x:Bind Name}" FontSize="14" TextTrimming="CharacterEllipsis" MaxLines="1"/>
-                                                    <TextBlock Text="{x:Bind Meta, Mode=OneWay}" Style="{StaticResource MicroText}" CharacterSpacing="40" TextWrapping="NoWrap"/>
+                                                    <TextBlock Text="{x:Bind Name, Mode=OneWay}" FontSize="14" TextTrimming="CharacterEllipsis" MaxLines="1" ToolTipService.ToolTip="{x:Bind ProviderUsageHelp, Mode=OneWay}" AutomationProperties.HelpText="{x:Bind ProviderUsageHelp, Mode=OneWay}"/>
+                                                    <TextBlock Text="{x:Bind Meta, Mode=OneWay}" Style="{StaticResource MicroText}" CharacterSpacing="40" TextWrapping="NoWrap"
+                                                        TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind RefreshStatusHelp, Mode=OneWay}" AutomationProperties.HelpText="{x:Bind RefreshAccessibleHelp, Mode=OneWay}"/>
+                                                    <TextBlock Text="{x:Bind HealthCoverageText, Mode=OneWay}" Style="{StaticResource MicroText}" CharacterSpacing="20" TextTrimming="CharacterEllipsis" MaxLines="1"
+                                                        ToolTipService.ToolTip="{x:Bind HealthCoverageHelp, Mode=OneWay}" AutomationProperties.HelpText="{x:Bind HealthCoverageHelp, Mode=OneWay}"/>
                                                 </StackPanel>
                                             </Grid>
                                         </DataTemplate>
                                     </ListView.ItemTemplate>
                                 </ListView>
                                 <!-- Import: a drop target first, with the typed routes tucked below it. -->
-                                <ContentControl x:Name="ImportPanel" Grid.Row="3" Style="{StaticResource GlassCard}" Padding="14" CornerRadius="16" Background="Transparent">
+                                <ContentControl x:Name="ImportPanel" Visibility="Collapsed" Grid.Row="3" Style="{StaticResource GlassCard}" Padding="14" CornerRadius="16" Background="Transparent">
                                     <StackPanel Spacing="10">
-                                        <Grid>
-                                            <Rectangle RadiusX="14" RadiusY="14" Stroke="{ThemeResource WeaveFaintBrush}" StrokeThickness="1.4" StrokeDashArray="4 4" IsHitTestVisible="False"/>
-                                            <StackPanel Spacing="6" Padding="10,14" HorizontalAlignment="Center">
-                                                <FontIcon Glyph="&#xE896;" FontSize="18" Foreground="{ThemeResource WeaveMutedBrush}"/>
-                                                <TextBlock Text="{Binding DropToImport, Source={StaticResource UiText}}" Style="{StaticResource CaptionText}" TextAlignment="Center"/>
-                                            </StackPanel>
+                                        <Grid ColumnSpacing="6">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                            <TextBlock Style="{StaticResource BodyStrongText}" Text="{Binding ImportSubscription, Source={StaticResource UiText}}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                                            <Button x:Name="CloseImportButton" Grid.Column="1" Style="{StaticResource IconButton}" Click="CloseImport_Click" AutomationProperties.Name="{Binding CloseImport, Source={StaticResource UiText}}" ToolTipService.ToolTip="{Binding CloseImport, Source={StaticResource UiText}}"><FontIcon Glyph="&#xE711;" FontSize="12"/></Button>
                                         </Grid>
+                                        <TextBlock Text="{Binding DropToImport, Source={StaticResource UiText}}" Style="{StaticResource CaptionText}"/>
                                         <TextBox x:Name="SubscriptionUrlBox" PlaceholderText="https://example.com/sub" KeyDown="SubscriptionUrlBox_KeyDown" AutomationProperties.Name="{Binding HTTPSURL, Source={StaticResource UiText}}"/>
                                         <TextBox x:Name="SubscriptionNameBox" PlaceholderText="{Binding EGMainSubscription, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding NameOptional, Source={StaticResource UiText}}"/>
                                         <!-- The primary action has its own row so it never clips in a narrow column; the other routes sit below it. -->
@@ -356,8 +405,9 @@
                                                 <Button Grid.Column="2" Style="{StaticResource IconButton}" HorizontalAlignment="Center" Click="CameraQr_Click" ToolTipService.ToolTip="{Binding CameraScan, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding CameraScan, Source={StaticResource UiText}}"><FontIcon Glyph="&#xE722;" FontSize="14"/></Button>
                                             </Grid>
                                         </StackPanel>
+                                        <Button x:Name="AddManualProxyButton" Style="{StaticResource SmallPillButton}" HorizontalAlignment="Stretch" Click="AddManualProxy_Click" Content="{Binding ManualNodeLabel, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding ManualNodeLabel, Source={StaticResource UiText}}"/>
                                         <Expander x:Name="PasteConfigurationExpander" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"><Expander.Header><TextBlock Text="{Binding PasteConfiguration, Source={StaticResource UiText}}" FontSize="13" TextTrimming="CharacterEllipsis"/></Expander.Header><StackPanel Spacing="12">
-                                            <TextBox x:Name="SubscriptionTextBox" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="100" AutomationProperties.Name="{Binding ClashMihomoYAMLBase64, Source={StaticResource UiText}}"/>
+                                            <TextBox x:Name="SubscriptionTextBox" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="100" PlaceholderText="{Binding ClashMihomoYAMLBase64, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding ClashMihomoYAMLBase64, Source={StaticResource UiText}}"/>
                                             <Button Content="{Binding ImportText, Source={StaticResource UiText}}" Click="ImportTextButton_Click" HorizontalAlignment="Left"/>
                                         </StackPanel></Expander>
                                     </StackPanel>
@@ -366,33 +416,36 @@
                         </ContentControl>
 
                         <!-- Nodes: filter by region, search, test; delay as signal bars, number and a per-run trend. -->
-                        <ContentControl x:Name="NodesPanel" local:ResponsiveGrid.Weight="3.2" Style="{StaticResource Tile}">
+                        <ContentControl x:Name="NodesPanel" IsEnabled="False" local:ResponsiveGrid.Weight="3.2" Style="{StaticResource Tile}">
                             <Grid Padding="18,14,18,12" RowSpacing="6">
-                                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                                 <Grid ColumnSpacing="8" MinHeight="38">
-                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                     <ListView x:Name="RegionChips" SelectionMode="Single" ItemContainerStyle="{StaticResource WeaveChipItem}" SelectionChanged="RegionChips_SelectionChanged" ScrollViewer.HorizontalScrollBarVisibility="Hidden" ScrollViewer.HorizontalScrollMode="Enabled" ScrollViewer.VerticalScrollBarVisibility="Disabled" VerticalAlignment="Center" AutomationProperties.Name="{Binding Node, Source={StaticResource UiText}}">
                                         <ListView.ItemsPanel><ItemsPanelTemplate><ItemsStackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ListView.ItemsPanel>
                                         <ListView.ItemTemplate><DataTemplate x:DataType="x:String"><TextBlock Style="{StaticResource ButtonLabel}" FontSize="12" Text="{x:Bind}"/></DataTemplate></ListView.ItemTemplate>
                                     </ListView>
                                     <TextBox x:Name="NodeSearchBox" Grid.Column="1" Width="150" MinHeight="32" CornerRadius="16" Padding="14,5" PlaceholderText="{Binding SearchNodes, Source={StaticResource UiText}}" TextChanged="NodeSearchBox_TextChanged" AutomationProperties.Name="{Binding SearchNodes, Source={StaticResource UiText}}"/>
                                     <Button x:Name="TestNodesButton" Grid.Column="2" Style="{StaticResource IconButton}" Click="TestNodes_Click" ToolTipService.ToolTip="{Binding TestNodes, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding TestNodes, Source={StaticResource UiText}}"><FontIcon Glyph="&#xE945;" FontSize="14"/></Button>
-                                    <Button Grid.Column="3" Style="{StaticResource IconButton}" Click="StopDiagnostics_Click" ToolTipService.ToolTip="{Binding Stop, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding Stop, Source={StaticResource UiText}}"><FontIcon Glyph="&#xE71A;" FontSize="13"/></Button>
+                                    <Button x:Name="NodeQualityReportButton" Grid.Column="3" IsEnabled="False" Style="{StaticResource IconButton}" Click="ShowNodeQualityReport_Click" ToolTipService.ToolTip="节点质量 / Node quality" AutomationProperties.Name="节点质量 / Node quality"><FontIcon Glyph="&#xE9D9;" FontSize="14"/></Button>
+                                    <Button x:Name="StopNodeTestButton" Grid.Column="4" IsEnabled="False" Style="{StaticResource IconButton}" Click="StopNodeTest_Click" ToolTipService.ToolTip="{Binding Stop, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding Stop, Source={StaticResource UiText}}"><FontIcon Glyph="&#xE71A;" FontSize="13"/></Button>
                                 </Grid>
-                                <Grid Grid.Row="1" Padding="14,0" ColumnSpacing="12" Height="24">
+                                <StackPanel Grid.Row="1" Spacing="6">
+                                    <TextBlock x:Name="NodeConfiguredExitText" Visibility="Collapsed" Style="{StaticResource CaptionText}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                                    <TextBlock x:Name="ProviderUsageText" Visibility="Collapsed" Style="{StaticResource CaptionText}" Text="{Binding ProviderUsageCaption, Mode=OneWay}" TextWrapping="Wrap" ToolTipService.ToolTip="{Binding ProviderUsageHelp, Mode=OneWay}" AutomationProperties.HelpText="{Binding ProviderUsageHelp, Mode=OneWay}" AutomationProperties.LiveSetting="Polite"/>
+                                    <StackPanel x:Name="NodeTableActions" Visibility="Collapsed" Spacing="6">
+                                        <Button x:Name="NodeOrderButton" Style="{StaticResource SmallPillButton}" HorizontalAlignment="Left" Click="NodeOrderButton_Click"/>
+                                        <Button x:Name="TestFilteredNodesButton" Visibility="Collapsed" IsEnabled="False" Style="{StaticResource SmallPillButton}" HorizontalAlignment="Left" Click="TestFilteredNodes_Click"/>
+                                    </StackPanel>
+                                </StackPanel>
+                                <Grid Grid.Row="2" Padding="14,0" ColumnSpacing="12" Height="24">
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="36"/><ColumnDefinition Width="*"/><ColumnDefinition Width="96"/><ColumnDefinition Width="84"/><ColumnDefinition Width="104"/></Grid.ColumnDefinitions>
                                     <TextBlock Grid.Column="1" Style="{StaticResource MicroText}" VerticalAlignment="Center" Text="{Binding Node, Source={StaticResource UiText}}"/>
                                     <TextBlock Grid.Column="2" Style="{StaticResource MicroText}" VerticalAlignment="Center" Text="{Binding Protocol, Source={StaticResource UiText}}"/>
                                     <TextBlock Grid.Column="3" Style="{StaticResource MicroText}" VerticalAlignment="Center" Text="{Binding Trend, Source={StaticResource UiText}}"/>
                                     <TextBlock Grid.Column="4" Style="{StaticResource MicroText}" VerticalAlignment="Center" TextAlignment="Right" Text="{Binding Latency, Source={StaticResource UiText}}"/>
                                 </Grid>
-                                <ListView x:Name="SubscriptionNodesList" Grid.Row="2" SelectionMode="Single" ItemContainerStyle="{StaticResource WeaveListRow}" SelectionChanged="NodeList_SelectionChanged" RightTapped="NodeList_RightTapped" MaxHeight="520">
-                                    <FlyoutBase.AttachedFlyout>
-                                        <MenuFlyout x:Name="NodeMenu">
-                                            <MenuFlyoutItem Text="{Binding SetAsExit, Source={StaticResource UiText}}" Click="SetAsExit_Click"><MenuFlyoutItem.Icon><FontIcon Glyph="&#xE73E;"/></MenuFlyoutItem.Icon></MenuFlyoutItem>
-                                            <MenuFlyoutItem Text="{Binding CopyName, Source={StaticResource UiText}}" Click="CopyNodeName_Click"><MenuFlyoutItem.Icon><FontIcon Glyph="&#xE8C8;"/></MenuFlyoutItem.Icon></MenuFlyoutItem>
-                                        </MenuFlyout>
-                                    </FlyoutBase.AttachedFlyout>
+                                <ListView x:Name="SubscriptionNodesList" Grid.Row="3" SelectionMode="Single" IsItemClickEnabled="True" ItemClick="NodeList_ItemClick" KeyDown="NodeList_KeyDown" ItemContainerStyle="{StaticResource WeaveListRow}" SelectionChanged="NodeList_SelectionChanged" RightTapped="NodeList_RightTapped" MaxHeight="520">
                                     <ListView.ItemTemplate>
                                         <DataTemplate x:DataType="local:NodeRow">
                                             <Grid Height="44" Padding="14,0" ColumnSpacing="12">
@@ -410,7 +463,11 @@
                                         </DataTemplate>
                                     </ListView.ItemTemplate>
                                 </ListView>
-                                <TextBlock x:Name="NodeTestText" Grid.Row="3" Visibility="Collapsed" Style="{StaticResource CaptionText}" Margin="14,2,0,0"/>
+                                <StackPanel x:Name="NodeFilterEmpty" Grid.Row="3" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="6" Margin="12,18">
+                                    <TextBlock Text="{Binding NoNodesMatchFilters, Source={StaticResource UiText}}" Style="{StaticResource CaptionText}" TextWrapping="Wrap" TextAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
+                                    <Button x:Name="ClearNodeFilters" Style="{StaticResource SmallPillButton}" Content="{Binding ClearNodeFilterLabel, Source={StaticResource UiText}}" Click="ClearNodeFilters_Click" HorizontalAlignment="Center"/>
+                                </StackPanel>
+                                <TextBlock x:Name="NodeTestText" Grid.Row="4" Visibility="Collapsed" Style="{StaticResource CaptionText}" Margin="14,2,0,0" TextWrapping="Wrap"/>
                             </Grid>
                         </ContentControl>
                     </local:ResponsiveGrid>
@@ -422,33 +479,64 @@
                                 <TextBlock Text="{Binding AppRouting, Source={StaticResource UiText}}" Style="{StaticResource SubtitleText}" VerticalAlignment="Center" AutomationProperties.HeadingLevel="Level2"/>
                                 <Button Style="{StaticResource InfoButton}" Content="&#xE946;" ToolTipService.ToolTip="{Binding RouteByWindowsProcessNameReconnectAfter, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding RouteByWindowsProcessNameReconnectAfter, Source={StaticResource UiText}}"/>
                             </StackPanel>
+                            <StackPanel x:Name="RouteReadWarning" Visibility="Collapsed" Spacing="8">
+                                <TextBlock Text="{Binding RouteReadFailure, Source={StaticResource UiText}}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                                <Button x:Name="RetryInitialReadButton" Content="{Binding RetryRead, Source={StaticResource UiText}}" Click="RetryInitialRead_Click"/>
+                            </StackPanel>
                             <local:ResponsiveGrid ColumnSpacing="16" RowSpacing="16" MinColumnWidth="240">
-                                <TextBox x:Name="ProcessNameBox" Header="{Binding ProcessName, Source={StaticResource UiText}}" PlaceholderText="chrome.exe" KeyDown="ProcessNameBox_KeyDown"/>
+                                <Grid ColumnSpacing="8">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                    <TextBox x:Name="ProcessNameBox" Header="{Binding ProcessName, Source={StaticResource UiText}}" PlaceholderText="chrome.exe" KeyDown="ProcessNameBox_KeyDown"/>
+                                    <Button x:Name="ChooseExecutableButton" Grid.Column="1" IsEnabled="False" VerticalAlignment="Bottom" Style="{StaticResource SmallPillButton}" MinHeight="32" Click="ChooseExecutable_Click" AutomationProperties.Name="{Binding ChooseExecutable, Source={StaticResource UiText}}" ToolTipService.ToolTip="{Binding ChooseExecutable, Source={StaticResource UiText}}">
+                                        <TextBlock Style="{StaticResource ButtonLabel}" Text="{Binding ChooseExecutable, Source={StaticResource UiText}}"/>
+                                    </Button>
+                                </Grid>
                                 <ComboBox x:Name="RouteTargetModeComboBox" Header="{Binding ExitType, Source={StaticResource UiText}}" SelectionChanged="RouteTargetModeComboBox_SelectionChanged"/>
                             </local:ResponsiveGrid>
                             <local:ResponsiveGrid ColumnSpacing="16" RowSpacing="16" MinColumnWidth="240">
                                 <ComboBox x:Name="RouteSubscriptionComboBox" Header="{Binding Subscriptions, Source={StaticResource UiText}}" PlaceholderText="{Binding SelectASubscription, Source={StaticResource UiText}}" DisplayMemberPath="Name" SelectionChanged="RouteSubscriptionComboBox_SelectionChanged"/>
                                 <ComboBox x:Name="RouteNodeComboBox" Header="{Binding NodeSpecificNodeRoutingOnly, Source={StaticResource UiText}}" DisplayMemberPath="DisplayName"/>
                             </local:ResponsiveGrid>
-                            <Button Style="{StaticResource SmallPillButton}" Click="AddRouteButton_Click" HorizontalAlignment="Right"><TextBlock Style="{StaticResource ButtonLabel}" Text="{Binding SaveRule, Source={StaticResource UiText}}"/></Button>
+                            <Button x:Name="RouteSaveButton" IsEnabled="False" Style="{StaticResource SmallPillButton}" Click="AddRouteButton_Click" HorizontalAlignment="Right"><TextBlock Style="{StaticResource ButtonLabel}" Text="{Binding SaveRule, Source={StaticResource UiText}}"/></Button>
+                            <StackPanel x:Name="SavedRouteSearchSurface" Visibility="Collapsed" Spacing="6">
+                                <Grid ColumnSpacing="8">
+                                   <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                   <TextBox x:Name="SavedRouteSearchBox" MaxLength="100" MinHeight="32" CornerRadius="16" Padding="14,5" PlaceholderText="{Binding SearchSavedRoutes, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding SearchSavedRoutes, Source={StaticResource UiText}}" TextChanged="SavedRouteSearch_TextChanged"/>
+                                   <Button x:Name="ClearSavedRouteSearchButton" Grid.Column="1" Visibility="Collapsed" Style="{StaticResource SmallPillButton}" Content="{Binding ClearSavedRouteSearch, Source={StaticResource UiText}}" Click="ClearSavedRouteSearch_Click" AutomationProperties.Name="{Binding ClearSavedRouteSearch, Source={StaticResource UiText}}"/>
+                                </Grid>
+                                <TextBlock x:Name="SavedRouteSearchCount" Visibility="Collapsed" Style="{StaticResource SecondaryText}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                                <TextBlock x:Name="SavedRouteSearchEmpty" Visibility="Collapsed" Style="{StaticResource CaptionText}" Text="{Binding NoMatchingSavedRoutes, Source={StaticResource UiText}}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                            </StackPanel>
                             <ListView x:Name="RouteListView" Visibility="Collapsed" MaxHeight="320" SelectionMode="None" ItemContainerStyle="{StaticResource WeaveListRow}">
                                 <ListView.ItemTemplate>
                                     <DataTemplate x:DataType="core:WindowsAppRoute">
                                         <Grid ColumnSpacing="12" Height="52" Padding="12,0,6,0">
-                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                            <StackPanel Spacing="2" VerticalAlignment="Center">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="32"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                            <Border Width="32" Height="32" CornerRadius="9" Background="{ThemeResource WeaveActiveFillBrush}" VerticalAlignment="Center" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw">
+                                                <TextBlock Text="{x:Bind AppMark}" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource WeaveInkBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw"/>
+                                            </Border>
+                                            <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
                                                 <TextBlock Text="{x:Bind ProcessName}" FontSize="14" TextTrimming="CharacterEllipsis"/>
-                                                <TextBlock Text="{x:Bind TargetLabel, Mode=OneWay}" Style="{StaticResource CaptionText}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+                                                <TextBlock Text="{x:Bind TargetLabel, Mode=OneWay}" Style="{StaticResource CaptionText}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind TargetLabel, Mode=OneWay}"/>
                                             </StackPanel>
-                                            <Button Grid.Column="1" Style="{StaticResource IconButton}" Tag="{x:Bind ProcessName}" Click="DeleteRouteButton_Click" ToolTipService.ToolTip="{Binding Delete, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding Delete, Source={StaticResource UiText}}"><FontIcon Glyph="&#xE74D;" FontSize="14"/></Button>
+                                            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+                                                <Button Style="{StaticResource IconButton}" Tag="{x:Bind}" Click="EditSavedRoute_Click" ToolTipService.ToolTip="{x:Bind EditLabel, Mode=OneWay}" AutomationProperties.Name="{x:Bind EditLabel, Mode=OneWay}"><FontIcon Glyph="&#xE70F;" FontSize="14"/></Button>
+                                                <Button Style="{StaticResource IconButton}" Tag="{x:Bind}" Click="DeleteRouteButton_Click" ToolTipService.ToolTip="{x:Bind DeleteLabel, Mode=OneWay}" AutomationProperties.Name="{x:Bind DeleteLabel, Mode=OneWay}"><FontIcon Glyph="&#xE74D;" FontSize="14"/></Button>
+                                            </StackPanel>
                                         </Grid>
                                     </DataTemplate>
                                 </ListView.ItemTemplate>
                             </ListView>
-                            <Expander Header="{Binding CustomDomainIPRules, Source={StaticResource UiText}}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"><StackPanel Spacing="16">
+                            <Expander x:Name="DomainRulesExpander" Header="{Binding CustomDomainIPRules, Source={StaticResource UiText}}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"><StackPanel Spacing="12">
                                 <TextBlock Text="{Binding OneRulePerLineDOMAINSUFFIXExample, Source={StaticResource UiText}}" Style="{StaticResource CaptionText}"/>
-                                <TextBox x:Name="DomainRulesBox" AcceptsReturn="True" MinHeight="152" TextWrapping="Wrap" FontFamily="Consolas" PlaceholderText="DOMAIN-SUFFIX,example.com,DIRECT"/>
-                                <Button Content="{Binding ValidateAndSave, Source={StaticResource UiText}}" Click="ValidateRules_Click"/>
+                                <TextBox x:Name="DomainRulesBox" IsEnabled="False" AcceptsReturn="True" MinHeight="152" TextWrapping="Wrap" FontFamily="Consolas" PlaceholderText="DOMAIN-SUFFIX,example.com,DIRECT" TextChanged="DomainRulesBox_TextChanged"/>
+                                <TextBlock x:Name="DomainRulesStatus" Visibility="Collapsed" Style="{StaticResource CaptionText}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                                <TextBlock x:Name="DomainRulesValidation" Visibility="Collapsed" Style="{StaticResource CaptionText}" Foreground="{ThemeResource WeaveDangerBrush}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                                <local:ResponsiveGrid ColumnSpacing="8" RowSpacing="8" MinColumnWidth="150">
+                                    <Button x:Name="DomainRuleSaveButton" IsEnabled="False" Content="{Binding ValidateAndSave, Source={StaticResource UiText}}" Click="ValidateRules_Click" HorizontalAlignment="Left"/>
+                                    <Button x:Name="DomainRuleRestoreButton" IsEnabled="False" Content="{Binding RestoreSavedRules, Source={StaticResource UiText}}" Click="RestoreDomainRules_Click" HorizontalAlignment="Left"/>
+                                    <Button x:Name="DomainRulePreviewButton" IsEnabled="False" Content="{Binding PreviewCustomRules, Source={StaticResource UiText}}" Click="PreviewDomainRules_Click" HorizontalAlignment="Left"/>
+                                </local:ResponsiveGrid>
                             </StackPanel></Expander>
                         </StackPanel>
                     </ContentControl>
@@ -559,12 +647,24 @@
                                 <Button Grid.Column="1" Style="{StaticResource InfoButton}" Content="&#xE946;" VerticalAlignment="Center" ToolTipService.ToolTip="{Binding CheckYourExitIPAndPopularWebsites, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding CheckYourExitIPAndPopularWebsites, Source={StaticResource UiText}}"/>
                             </Grid>
                             <local:FlowPanel>
-                                <Button Style="{StaticResource SmallPillButton}" Click="RunDiagnostics_Click"><TextBlock Style="{StaticResource ButtonLabel}" Text="{Binding RunTests, Source={StaticResource UiText}}"/></Button>
-                                <Button Content="{Binding Stop, Source={StaticResource UiText}}" Click="StopDiagnostics_Click"/>
+                                <Button x:Name="RunDiagnosticsButton" Style="{StaticResource SmallPillButton}" Click="RunDiagnostics_Click"><TextBlock Style="{StaticResource ButtonLabel}" Text="{Binding RunTests, Source={StaticResource UiText}}"/></Button>
+                                <Button x:Name="StopDiagnosticsButton" IsEnabled="False" Content="{Binding Stop, Source={StaticResource UiText}}" Click="StopDiagnostics_Click"/>
+                                <Button AutomationProperties.AutomationId="CheckWindowsProxy" Content="{Binding CheckWindowsProxy, Source={StaticResource UiText}}" Click="CheckWindowsProxy_Click"/>
                                 <Button Content="{Binding PreviewSafeSummary, Source={StaticResource UiText}}" Click="PreviewDiagnostics_Click"/>
+                                <Button x:Name="ReadAutomaticMemberButton" AutomationProperties.AutomationId="ReadAutomaticMember" Content="{Binding ReadAutomaticMember, Source={StaticResource UiText}}" Click="ReadAutomaticMember_Click"/>
                             </local:FlowPanel>
+                            <TextBlock x:Name="AutomaticMemberResult" Visibility="Collapsed" Style="{StaticResource CaptionText}"
+                                TextWrapping="Wrap" MaxLines="4" TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="AutomaticMemberResult"/>
+                            <TextBlock x:Name="AutomaticMemberHelp" Visibility="Collapsed" Style="{StaticResource CaptionText}"
+                                TextWrapping="Wrap" AutomationProperties.AutomationId="AutomaticMemberHelp"/>
                             <TextBlock x:Name="DiagnosticEvidenceText" Visibility="Collapsed" Style="{StaticResource CaptionText}"/>
-                            <TextBlock x:Name="DiagnosticProgress" Visibility="Collapsed" Style="{StaticResource CaptionText}"/>
+                            <!-- Match the Android evidence strip: one quiet surface, legible text, no card border. -->
+                            <Border Visibility="{Binding Visibility, ElementName=DiagnosticProgress}" Background="{ThemeResource WeaveTileBrush}" CornerRadius="10" Padding="10,8">
+                                <Grid ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                    <Ellipse Width="7" Height="7" VerticalAlignment="Center" Fill="{ThemeResource WeaveMutedBrush}" IsHitTestVisible="False"/>
+                                    <TextBlock Grid.Column="1" x:Name="DiagnosticProgress" Visibility="Collapsed" Style="{StaticResource SecondaryText}"/>
+                                </Grid>
+                            </Border>
                             <ListView x:Name="DiagnosticResults" MaxHeight="480" SelectionMode="None">
                                 <ListView.ItemContainerStyle><Style TargetType="ListViewItem"><Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="Padding" Value="0"/><Setter Property="Margin" Value="0,0,0,8"/><Setter Property="IsTabStop" Value="False"/></Style></ListView.ItemContainerStyle>
                                 <ListView.ItemTemplate>
@@ -592,30 +692,35 @@
                         <StackPanel Spacing="16">
                             <TextBlock Text="{Binding ConnectYourPhoneAndPCToThe, Source={StaticResource UiText}}" Style="{StaticResource CaptionText}"/>
                             <Expander x:Name="ReceiveSection" Header="{Binding ReceiveFromPhone, Source={StaticResource UiText}}" IsExpanded="True" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"><StackPanel Spacing="16">
-                                <TextBox x:Name="ReceiveLink" Header="{Binding PasteTheWeaveLinkFromYourPhone, Source={StaticResource UiText}}" TextWrapping="Wrap"/>
-                                <TextBox x:Name="ReceiveCode" Header="{Binding SenderSSixDigitCode, Source={StaticResource UiText}}" MaxLength="6" KeyDown="ReceiveCode_KeyDown"/>
+                                <TextBox x:Name="ReceiveLink" Header="{Binding PasteTheWeaveLinkFromYourPhone, Source={StaticResource UiText}}" TextWrapping="Wrap" TextChanging="ReceiveLink_TextChanging" TextChanged="ReceiveDraft_TextChanged"/>
+                                <TextBox x:Name="ReceiveCode" Header="{Binding SenderSSixDigitCode, Source={StaticResource UiText}}" MaxLength="6" KeyDown="ReceiveCode_KeyDown" TextChanging="ReceiveCode_TextChanging" TextChanged="ReceiveDraft_TextChanged"/>
                                 <local:FlowPanel>
-                                    <Button x:Name="ReceiveButton" Style="{StaticResource SmallPillButton}" Click="ReceiveLan_Click"><TextBlock Style="{StaticResource ButtonLabel}" Text="{Binding ReceiveAndPreview, Source={StaticResource UiText}}"/></Button>
+                                    <Button x:Name="ReceiveButton" IsEnabled="False" Style="{StaticResource SmallPillButton}" Click="ReceiveLan_Click"><TextBlock Style="{StaticResource ButtonLabel}" Text="{Binding ReceiveAndPreview, Source={StaticResource UiText}}"/></Button>
                                     <Button Content="{Binding ReadQRImage, Source={StaticResource UiText}}" Click="QrFile_Click"/>
                                     <Button Content="{Binding CameraScan, Source={StaticResource UiText}}" Click="CameraQr_Click"/>
                                 </local:FlowPanel>
                                 <StackPanel x:Name="ReceiveConfirmArea" Visibility="Collapsed" Spacing="16">
-                                    <ListView x:Name="ReceivePreview" MaxHeight="200" SelectionMode="Multiple" DisplayMemberPath="Name"/>
-                                    <Button Style="{StaticResource SmallPillButton}" Click="ConfirmTransfer_Click" HorizontalAlignment="Left"><TextBlock Style="{StaticResource ButtonLabel}" Text="{Binding ImportSelectedSubscriptions, Source={StaticResource UiText}}"/></Button>
+                                    <ListView x:Name="ReceivePreview" MaxHeight="200" SelectionMode="Multiple" DisplayMemberPath="Name" SelectionChanged="ReceivePreview_SelectionChanged"/>
+                                    <local:FlowPanel>
+                                        <Button x:Name="ConfirmTransferButton" IsEnabled="False" Style="{StaticResource SmallPillButton}" Click="ConfirmTransfer_Click"><TextBlock Style="{StaticResource ButtonLabel}" Text="{Binding ImportSelectedSubscriptions, Source={StaticResource UiText}}"/></Button>
+                                        <Button x:Name="DiscardReceivePreviewButton" IsEnabled="False" Content="{Binding DiscardReceivePreview, Source={StaticResource UiText}}" Click="DiscardReceivePreview_Click"/>
+                                    </local:FlowPanel>
                                 </StackPanel>
                             </StackPanel></Expander>
-                            <Expander x:Name="SendSection" Header="{Binding SendToPhoneLabel, Source={StaticResource UiText}}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"><StackPanel Spacing="16">
+                            <Expander x:Name="SendSection" Expanding="SendSection_Expanding" Header="{Binding SendToPhoneLabel, Source={StaticResource UiText}}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"><StackPanel Spacing="16">
                                 <local:ResponsiveGrid ColumnSpacing="16" RowSpacing="16" MinColumnWidth="240">
-                                    <ComboBox x:Name="LanAddress" local:ResponsiveGrid.Weight="1" Header="{Binding ThisDeviceSLANAddress, Source={StaticResource UiText}}"/>
-                                    <Button local:ResponsiveGrid.Weight="0" Content="{Binding RefreshAddresses, Source={StaticResource UiText}}" Click="RefreshAddresses_Click" VerticalAlignment="Bottom"/>
+                                    <ComboBox x:Name="LanAddress" local:ResponsiveGrid.Weight="1" DisplayMemberPath="DisplayLabel" SelectionChanged="LanAddress_SelectionChanged" Header="{Binding ThisDeviceSLANAddress, Source={StaticResource UiText}}"/>
+                                    <Button x:Name="ShareAddressRefreshButton" local:ResponsiveGrid.Weight="0" Content="{Binding RefreshAddresses, Source={StaticResource UiText}}" Click="RefreshAddresses_Click" VerticalAlignment="Bottom"/>
                                 </local:ResponsiveGrid>
+                                <TextBlock x:Name="LanAddressHint" Visibility="Collapsed" TextWrapping="Wrap" Style="{StaticResource CaptionText}"/>
                                 <TextBlock Text="{Binding ToSendSelectSubscriptionsInYourLibrary, Source={StaticResource UiText}}" Style="{StaticResource CaptionText}"/>
+                                <Button x:Name="ShareStartButton" IsEnabled="False" Style="{StaticResource SmallPillButton}" Click="ShareLan_Click" HorizontalAlignment="Left"><TextBlock Style="{StaticResource ButtonLabel}" Text="{Binding GenerateOneTimeLink, Source={StaticResource UiText}}"/></Button>
                                 <Image x:Name="ShareQr" Width="280" Height="280" HorizontalAlignment="Left" Visibility="Collapsed"/>
                                 <TextBlock x:Name="ShareCode" Visibility="Collapsed" Style="{StaticResource SubtitleText}"/>
                                 <TextBox x:Name="ShareLink" IsReadOnly="True" TextWrapping="Wrap" Header="{Binding OneTimeEncryptedLink, Source={StaticResource UiText}}"/>
                                 <TextBlock x:Name="ShareStatus" Text="{Binding NotSharing, Source={StaticResource UiText}}" Style="{StaticResource SecondaryText}"/>
                                 <local:FlowPanel>
-                                    <Button Content="{Binding CopyLink, Source={StaticResource UiText}}" Click="CopyShareLink_Click"/>
+                                    <Button x:Name="CopyShareLinkButton" IsEnabled="False" Content="{Binding CopyLink, Source={StaticResource UiText}}" Click="CopyShareLink_Click"/>
                                     <Button Content="{Binding StopSharing, Source={StaticResource UiText}}" Click="StopShare_Click"/>
                                 </local:FlowPanel>
                             </StackPanel></Expander>

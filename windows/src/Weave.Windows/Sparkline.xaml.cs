@@ -1,6 +1,7 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using Weave.Windows.Core;
 
 namespace Weave.Windows;
 
@@ -20,10 +21,9 @@ public sealed partial class Sparkline : UserControl
     {
         Line.Points.Clear();
         if (Samples is not IReadOnlyList<int?> samples || samples.Count < 2) return;
-        var known = samples.Where(sample => sample.HasValue).Select(sample => sample!.Value).ToArray();
-        if (known.Length == 0) return;
-        double min = known.Min(), max = known.Max();
-        var span = Math.Max(1, max - min);
+        // Each null in an owned history is a measured failure, not an
+        // untested node. Two or more all-lost samples still show the worst line.
+        var (min, span) = LatencyTrendScale.Range(samples);
         for (var i = 0; i < samples.Count; i++)
         {
             // A lost probe is drawn at the top: it is the worst outcome.

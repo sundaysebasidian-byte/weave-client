@@ -33,6 +33,7 @@ public sealed partial class MainWindow
             finally { _initialized = initialized; }
             foreach (var record in _model.Subscriptions) record.RefreshLanguage();
             foreach (var route in _model.AppRoutes) route.RefreshLanguage();
+            ScheduleSavedRouteSearch();
             if (DiagnosticResults.ItemsSource is IEnumerable<ProbeResult> probes)
                 foreach (var probe in probes) probe.RefreshLanguage();
             RefreshRowLanguage();
@@ -40,9 +41,13 @@ public sealed partial class MainWindow
             // Test rows and selections remain intact; transient notices are not stale-language history.
             MessageText.Text = ""; NodeTestText.Text = ""; DiagnosticProgress.Text = "";
             NodeComboBox.PlaceholderText = L.T(_missingFixedNodeId is null ? "自动选择 · 最低延迟" : "原固定节点已移除，请重新选择；不会自动切换出口");
+            RefreshChainPlaceholders();
             RefreshShareLanguage();
-            Directory.CreateDirectory(Path.GetDirectoryName(LanguagePath)!);
-            File.WriteAllText(LanguagePath, next);
+            if (_dataLoaded) UpdateSubscriptionSearchLabels();
+            UpdateScheduledSubscriptionSurface();
+            RefreshOperationCancellationLanguage();
+            ScheduleFailedRefreshSurface();
+            AtomicFile.WriteAllBytes(LanguagePath, System.Text.Encoding.UTF8.GetBytes(next));
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         { MessageText.Text = L.T("语言偏好未能保存"); }

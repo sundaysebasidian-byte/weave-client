@@ -17,13 +17,12 @@ internal sealed class AppRouteStore
 
     public IReadOnlyList<WindowsAppRoute> Load()
     {
-        if (!File.Exists(_path))
-        {
-            return Array.Empty<WindowsAppRoute>();
-        }
-
-        var json = _protector.Unprotect(File.ReadAllBytes(_path));
-        try { return JsonSerializer.Deserialize<List<WindowsAppRoute>>(json, Options) ?? []; }
+        byte[] encrypted;
+        try { encrypted = File.ReadAllBytes(_path); }
+        catch (FileNotFoundException) { return []; }
+        catch (DirectoryNotFoundException) { return []; }
+        var json = _protector.Unprotect(encrypted);
+        try { return JsonSerializer.Deserialize<List<WindowsAppRoute>>(json, Options) ?? throw new JsonException("Invalid routing record."); }
         finally { System.Security.Cryptography.CryptographicOperations.ZeroMemory(json); }
     }
 

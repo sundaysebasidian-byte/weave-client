@@ -115,11 +115,35 @@ public sealed class WindowsV1Tests
     [InlineData("[]", false)]
     public async Task ReadinessChecksSessionPortAndTun(string json, bool expected)
     {
-        var bundle = new RuntimeBundle { Directory = "unused", ConfigPath = "unused", MixedPort = 42, ControllerPort = 43, ControllerSecret = "secret", RequiresTun = true };
+        // These five inline values are the original port/TUN-enable fragments.
+        // Supply the independently known effective plan to isolate those same
+        // predicates under the stricter controller schema; never change the
+        // mixed-port type/value, TUN enable value or non-object shape.
+        // TunEffectiveReadinessTests separately rejects all unbound/legacy
+        // responses, including the old abbreviated positive response.
+        var bundle = new RuntimeBundle
+        {
+            Directory = "unused", ConfigPath = "unused", MixedPort = 42, ControllerPort = 43,
+            ControllerSecret = "secret", RequiresTun = true,
+            TunAddresses = new("198.19.64.1/18", "fd57:6561:7665:1::1/126")
+        };
+        var fixture = System.Text.Json.Nodes.JsonNode.Parse(json);
+        if (fixture is System.Text.Json.Nodes.JsonObject root && root["tun"] is System.Text.Json.Nodes.JsonObject tun)
+        {
+            root["ipv6"] = true;
+            tun["device"] = "WeaveTun";
+            tun["stack"] = "Mixed";
+            tun["auto-route"] = true;
+            tun["auto-detect-interface"] = true;
+            tun["strict-route"] = true;
+            tun["inet4-address"] = new System.Text.Json.Nodes.JsonArray("198.19.64.1/30");
+            tun["inet6-address"] = new System.Text.Json.Nodes.JsonArray("fd57:6561:7665:1::1/126");
+        }
         using var controller = new MihomoController(bundle, new ReplyHandler(request =>
         {
+            Assert.Equal("http://127.0.0.1:43/configs", request.RequestUri!.AbsoluteUri);
             Assert.Equal("Bearer secret", request.Headers.Authorization!.ToString());
-            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json) };
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(fixture!.ToJsonString()) };
         }));
         Assert.Equal(expected, await controller.IsReadyAsync(bundle, CancellationToken.None));
     }

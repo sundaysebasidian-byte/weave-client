@@ -10,6 +10,85 @@ namespace Weave.Windows.Core;
 
 public sealed record TransferSubscription(string Name, string Source, string Payload);
 
+/// <summary>Read-only local interface/address identity for a one-time subscription transfer.</summary>
+public sealed record LanTransferAddressChoice(string InterfaceId, string InterfaceName, string Address)
+{
+    public string DisplayLabel => string.IsNullOrWhiteSpace(InterfaceName) ? Address : $"{Address} ({InterfaceName})";
+}
+
+internal sealed record LanTransferAddressObservation(string InterfaceId, string InterfaceName, string Address, bool Selectable);
+internal sealed record LanTransferAddressDecision(LanTransferAddressChoice? Selected, bool RequireExplicitChoice);
+
+internal static class LanTransferAddressCatalog
+{
+    internal static IReadOnlyList<LanTransferAddressChoice> Choices(IEnumerable<LanTransferAddressObservation> observations)
+    {
+        // Duplicate address on different up interfaces is ambiguous even when
+        // one is not selectable. Binding by IPv4 alone cannot identify the owner.
+        return observations.Where(x => LanTransferLink.IsPrivateIpv4(x.Address) &&
+                !x.Address.StartsWith("127.", StringComparison.Ordinal))
+            .GroupBy(x => x.Address, StringComparer.Ordinal)
+            .Where(g => g.All(x => !string.IsNullOrWhiteSpace(x.InterfaceId)) &&
+                g.Select(x => x.InterfaceId).Distinct(StringComparer.Ordinal).Count() == 1 &&
+                g.Any(x => x.Selectable))
+            .Select(g => g.Where(x => x.Selectable)
+                .OrderBy(x => x.InterfaceName, StringComparer.Ordinal).First())
+            .Select(x => new LanTransferAddressChoice(x.InterfaceId, x.InterfaceName, x.Address))
+            .OrderBy(x => x.InterfaceName, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(x => x.Address, StringComparer.Ordinal)
+            .ThenBy(x => x.InterfaceId, StringComparer.Ordinal).ToArray();
+    }
+
+    internal static LanTransferAddressChoice? Find(IReadOnlyList<LanTransferAddressChoice> choices, LanTransferAddressChoice previous) =>
+        choices.SingleOrDefault(x => x.InterfaceId == previous.InterfaceId && x.Address == previous.Address);
+
+    internal static LanTransferAddressDecision Reconcile(IReadOnlyList<LanTransferAddressChoice> choices,
+        LanTransferAddressChoice? previous, bool requireExplicitChoice)
+    {
+        if (previous is not null)
+        {
+            var current = Find(choices, previous);
+            // An address that moved interfaces is a new network, never implicitly selected.
+            return current is null ? new(null, true) : new(current, false);
+        }
+        if (requireExplicitChoice || choices.Count > 1) return new(null, true);
+        return new(choices.Count == 1 ? choices[0] : null, false);
+    }
+}
+
+// Dispatcher-owned immutable identity of the exact already-published invitation.
+// The picker may subsequently select a different NIC; this snapshot never follows it.
+internal sealed record LanTransferPublicationSnapshot<T>(ulong Revision, T Owner, LanTransferAddressChoice Address) where T : class;
+
+internal sealed class LanTransferPublication<T> where T : class
+{
+    internal LanTransferPublicationSnapshot<T>? Current { get; private set; }
+
+    internal bool TryPublish(ShareOwnership<T> owner, ulong revision, T server, LanTransferAddressChoice address)
+    {
+        if (Current is not null || !owner.IsOwner(revision, server)) return false;
+        Current = new(revision, server, address);
+        return true;
+    }
+
+    internal void Clear() => Current = null;
+
+    // Called on the dispatcher from an explicit address read. An unknown snapshot,
+    // absent or ambiguous owner invalidates only this exact current publication.
+    // A completed transfer is left to its natural retirement, not relabeled stale.
+    internal (ulong Revision, T Retired)? RetireInvalid(ShareOwnership<T> owner,
+        LanTransferPublicationSnapshot<T> observed, IReadOnlyList<LanTransferAddressChoice>? choices, bool completed)
+    {
+        if (completed || !ReferenceEquals(Current, observed) || !owner.IsOwner(observed.Revision, observed.Owner))
+            return null;
+        if (choices is not null && LanTransferAddressCatalog.Find(choices, observed.Address) is not null)
+            return null;
+        var (revision, retired) = owner.Advance();
+        Current = null;
+        return (revision, retired!);
+    }
+}
+
 public sealed record LanTransferLink(string Host, int Port, string Token, byte[] Key)
 {
     public string Encode() => $"weave://lan/v1/{Token}?host={Host}&port={Port}#{Convert.ToBase64String(Key).TrimEnd('=').Replace('+', '-').Replace('/', '_')}";
@@ -132,7 +211,9 @@ public static class LanTransferCodec
 public sealed class OneTimeLanTransferServer : IAsyncDisposable
 {
     private readonly TcpListener _listener;
-    private readonly CancellationTokenSource _stop = new(TimeSpan.FromMinutes(5));
+    private readonly CancellationTokenSource _stop;
+    private readonly object _disposeGate = new();
+    private Task? _disposeTask;
     private readonly Task _task;
     public LanTransferLink Link { get; }
     public Task Completion => _task;
@@ -140,15 +221,33 @@ public sealed class OneTimeLanTransferServer : IAsyncDisposable
     {
         if (!LanTransferLink.IsPrivateIpv4(host)) throw new InvalidDataException(L.T("请选择局域网地址"));
         var key = RandomNumberGenerator.GetBytes(32);
-        var plain = LanTransferCodec.Encode(items);
-        byte[] packet;
-        try { packet = LanTransferCodec.Seal(plain, key); }
-        finally { CryptographicOperations.ZeroMemory(plain); }
-        _listener = new TcpListener(IPAddress.Parse(host), 0);
-        try { _listener.Start(); }
-        catch { CryptographicOperations.ZeroMemory(key); _stop.Dispose(); throw; }
-        Link = new(host, ((IPEndPoint)_listener.LocalEndpoint).Port, Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant(), key);
-        _task = ServeAsync(packet, _stop.Token);
+        byte[]? packet = null;
+        TcpListener? listener = null;
+        CancellationTokenSource? stop = null;
+        try
+        {
+            var plain = LanTransferCodec.Encode(items);
+            try { packet = LanTransferCodec.Seal(plain, key); }
+            finally { CryptographicOperations.ZeroMemory(plain); }
+            listener = new TcpListener(IPAddress.Parse(host), 0);
+            listener.Start();
+            stop = new CancellationTokenSource(TimeSpan.FromMinutes(5));
+            _listener = listener;
+            _stop = stop;
+            Link = new(host, ((IPEndPoint)_listener.LocalEndpoint).Port, Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant(), key);
+            _task = ServeAsync(packet, _stop.Token);
+        }
+        catch
+        {
+            try { listener?.Stop(); }
+            finally
+            {
+                if (packet is not null) CryptographicOperations.ZeroMemory(packet);
+                CryptographicOperations.ZeroMemory(key);
+                stop?.Dispose();
+            }
+            throw;
+        }
     }
     private async Task ServeAsync(byte[] packet, CancellationToken token)
     {
@@ -190,18 +289,41 @@ public sealed class OneTimeLanTransferServer : IAsyncDisposable
         catch (Exception error) when (error is OperationCanceledException or SocketException or ObjectDisposedException) { }
         finally { _listener.Stop(); CryptographicOperations.ZeroMemory(packet); }
     }
-    public async ValueTask DisposeAsync()
+    public ValueTask DisposeAsync()
     {
-        await _stop.CancelAsync(); _listener.Stop();
-        await _task.ConfigureAwait(false);
-        CryptographicOperations.ZeroMemory(Link.Key);
-        _stop.Dispose();
+        lock (_disposeGate) return new(_disposeTask ??= DisposeOwnedAsync());
     }
-    public static IReadOnlyList<string> LocalAddresses() => NetworkInterface.GetAllNetworkInterfaces()
-        .Where(n => n.OperationalStatus == OperationalStatus.Up && n.NetworkInterfaceType != NetworkInterfaceType.Loopback &&
-            n.NetworkInterfaceType != NetworkInterfaceType.Tunnel && !n.Name.Contains("Weave", StringComparison.OrdinalIgnoreCase))
-        .SelectMany(n => n.GetIPProperties().UnicastAddresses).Select(a => a.Address.ToString())
-        .Where(LanTransferLink.IsPrivateIpv4).Distinct().ToArray();
+
+    private async Task DisposeOwnedAsync()
+    {
+        try { await _stop.CancelAsync().ConfigureAwait(false); }
+        finally
+        {
+            try
+            {
+                _listener.Stop();
+                await _task.ConfigureAwait(false);
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(Link.Key);
+                _stop.Dispose();
+            }
+        }
+    }
+    public static IReadOnlyList<LanTransferAddressChoice> LocalAddressChoices()
+    {
+        var observations = NetworkInterface.GetAllNetworkInterfaces()
+            .Where(n => n.OperationalStatus == OperationalStatus.Up)
+            .SelectMany(n => n.GetIPProperties().UnicastAddresses.Select(a => new LanTransferAddressObservation(
+                n.Id, n.Name, a.Address.ToString(),
+                n.NetworkInterfaceType != NetworkInterfaceType.Loopback &&
+                n.NetworkInterfaceType != NetworkInterfaceType.Tunnel &&
+                !n.Name.Contains("Weave", StringComparison.OrdinalIgnoreCase))));
+        return LanTransferAddressCatalog.Choices(observations);
+    }
+
+    public static IReadOnlyList<string> LocalAddresses() => LocalAddressChoices().Select(x => x.Address).ToArray();
 }
 
 public static class LanTransferClient
