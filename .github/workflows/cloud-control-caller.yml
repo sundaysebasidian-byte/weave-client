@@ -22,6 +22,6 @@ jobs:
       contents: write
       pull-requests: read
       issues: read
-    uses: sundaysebasidian-byte/weave-client/.github/workflows/cloud-control-worker.yml@a1ae04f5cdf2a6787d80a09522af26b547051f5e
+    uses: sundaysebasidian-byte/weave-client/.github/workflows/cloud-control-worker.yml@927d14f95d0f7338fdc01bd2da8f845f55badb57
     with:
-      expected_worker: a1ae04f5cdf2a6787d80a09522af26b547051f5e
+      expected_worker: 927d14f95d0f7338fdc01bd2da8f845f55badb57
