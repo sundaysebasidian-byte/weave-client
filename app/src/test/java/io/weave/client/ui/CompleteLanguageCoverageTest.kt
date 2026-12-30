@@ -86,6 +86,40 @@ class CompleteLanguageCoverageTest {
         }
     }
 
+    @Test fun malformedCompressedSubscriptionHasDistinctNativeCopyInEveryLanguage() {
+        val error = org.junit.Assert.assertThrows(io.weave.client.subscription.SubscriptionImportException::class.java) {
+            io.weave.client.subscription.SubscriptionResponseBody.read(
+                java.io.ByteArrayInputStream("corrupt zlib".toByteArray()), "deflate", 4096,
+            )
+        }
+        org.junit.Assert.assertTrue(error.cause is java.util.zip.ZipException)
+        val source = requireNotNull(error.message)
+        val expected = mapOf(
+            "zh-CN" to "订阅压缩内容无效",
+            "zh-TW" to "訂閱壓縮內容無效",
+            "en" to "Invalid compressed subscription data",
+            "ja" to "購読の圧縮データが無効です",
+            "fr" to "Les données compressées de l’abonnement sont invalides",
+            "de" to "Die komprimierten Abonnementdaten sind ungültig",
+            "es" to "Los datos comprimidos de la suscripción no son válidos",
+            "ko" to "압축된 구독 데이터가 올바르지 않습니다",
+            "ar" to "بيانات الاشتراك المضغوطة غير صالحة",
+            "hi" to "सदस्यता का संपीड़ित डेटा अमान्य है",
+            "ru" to "Сжатые данные подписки недействительны",
+        )
+        for (language in WeaveLanguage.entries) {
+            val localized = localizeWeaveText(source, language)
+            org.junit.Assert.assertEquals(language.localeTag, expected.getValue(language.localeTag), localized)
+            org.junit.Assert.assertNotEquals(localizeWeaveText("订阅压缩格式不受支持", language), localized)
+        }
+        for (tag in listOf("ar", "es", "hi", "ko", "ru")) {
+            val locale = StagedComposeLocaleTest.catalog(tag)
+            val localized = localizeStagedWeaveText(source, locale)
+            org.junit.Assert.assertEquals(tag, expected.getValue(tag), localized)
+            org.junit.Assert.assertNotEquals(localizeStagedWeaveText("订阅压缩格式不受支持", locale), localized)
+        }
+    }
+
     private fun visibleSourceFiles(): List<File> {
         val tables = setOf("Language.kt", "LanguageV2.kt", "LanguageRouteReview.kt",
             "LanguageSubscriptionPolicyCopy.kt", "NodeReviewCopy.kt", "LaneALocalCopy.kt")
