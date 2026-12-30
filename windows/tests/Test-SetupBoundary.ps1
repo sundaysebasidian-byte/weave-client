@@ -6,6 +6,9 @@ $root = Split-Path $PSScriptRoot -Parent
 $install = Join-Path $env:ProgramFiles 'Weave'
 $results = Join-Path $root 'artifacts\setup-boundary-tests'
 New-Item -ItemType Directory -Force $results | Out-Null
+# QA-only branch hook: actual parser and managed binding precede ordinary
+# SDK setup/product build. The original native setup acceptance still runs.
+& (Join-Path $PSScriptRoot 'NativeBatch273QA/Invoke-NativeBatch273Preflight.ps1') -OutputDirectory (Join-Path $results 'native-batch-273-preflight')
 if ((Test-Path $install) -or (Get-Service WeaveCore -ErrorAction SilentlyContinue)) {
     throw 'An existing installation must not be used for native setup acceptance.'
 }
