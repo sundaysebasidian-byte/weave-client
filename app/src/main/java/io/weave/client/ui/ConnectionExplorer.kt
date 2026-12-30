@@ -53,6 +53,9 @@ internal enum class Transport { ALL, TCP, UDP, OTHER }
 
 internal enum class SocketOrder { DEFAULT, TOTAL, DOWN, UP, OLDEST, NEWEST, SPEED, APP }
 
+/** Zero measured bytes are still evidence; an absent counter is not a zero. */
+internal enum class SocketCounterFilter { ALL, MEASURED, MISSING }
+
 internal data class SocketOptions(
     val order: SocketOrder = SocketOrder.DEFAULT,
     val uid: Int? = null,
@@ -60,6 +63,7 @@ internal data class SocketOptions(
     val route: ConnectionRouteKind? = null,
     val matchUnknown: Boolean = false,
     val flow: FlowFilter? = null,
+    val counters: SocketCounterFilter = SocketCounterFilter.ALL,
 ) {
     fun project(
         rows: List<CoreConnection>, term: String, labels: Map<Int, ConnectionLabel>, check: () -> Unit,
@@ -70,6 +74,8 @@ internal data class SocketOptions(
             if (index % 128 == 0) check()
             if (uid != null && row.uid != uid) return@filterIndexedTo false
             if (flow != null && !flow.matches(row)) return@filterIndexedTo false
+            if (counters != SocketCounterFilter.ALL &&
+                row.hasMeasuredCounters != (counters == SocketCounterFilter.MEASURED)) return@filterIndexedTo false
             val protocol = when {
                 row.network.equals("tcp", true) -> Transport.TCP
                 row.network.equals("udp", true) -> Transport.UDP
@@ -95,15 +101,34 @@ internal data class SocketOptions(
             }
             SocketOrder.OLDEST -> result.sortWith(compareBy(nullsLast<java.time.Instant>()) { it.startedAtInstant })
             SocketOrder.NEWEST -> result.sortByDescending { it.startedAtInstant }
-            SocketOrder.UP -> result.sortByDescending { if (it.hasMeasuredCounters) it.uploadBytes else null }
-            SocketOrder.DOWN -> result.sortByDescending { if (it.hasMeasuredCounters) it.downloadBytes else null }
-            SocketOrder.TOTAL -> result.sortByDescending {
-                if (it.hasMeasuredCounters) saturatedSum(it.uploadBytes, it.downloadBytes) else null
+            SocketOrder.UP -> result.sortWith { a, b -> measuredDescending(a, b) { it.uploadBytes } }
+            SocketOrder.DOWN -> result.sortWith { a, b -> measuredDescending(a, b) { it.downloadBytes } }
+            SocketOrder.TOTAL -> result.sortWith { a, b ->
+                measuredDescending(a, b) { saturatedSum(it.uploadBytes, it.downloadBytes) }
             }
         }
         return result
     }
 }
+
+/** Stable numeric ordering: compare primitive counts and place the same missing evidence last. */
+private inline fun measuredDescending(a: CoreConnection, b: CoreConnection, count: (CoreConnection) -> Long): Int =
+    when {
+        !a.hasMeasuredCounters -> if (b.hasMeasuredCounters) 1 else 0
+        !b.hasMeasuredCounters -> -1
+        else -> count(b).compareTo(count(a))
+    }
+
+/** Persist only harmless filter choices, never UID, host search or flow identities. */
+internal fun SocketOptions.savedChoices(): List<String> =
+    listOf(order.name, transport.name, route?.name.orEmpty(), counters.name)
+
+internal fun restoredSocketChoices(values: List<String>): SocketOptions = SocketOptions(
+    order = SocketOrder.entries.firstOrNull { it.name == values.getOrNull(0) } ?: SocketOrder.DEFAULT,
+    transport = Transport.entries.firstOrNull { it.name == values.getOrNull(1) } ?: Transport.ALL,
+    route = ConnectionRouteKind.entries.firstOrNull { it.name == values.getOrNull(2) },
+    counters = SocketCounterFilter.entries.firstOrNull { it.name == values.getOrNull(3) } ?: SocketCounterFilter.ALL,
+)
 
 @Composable
 internal fun SocketTools(current: SocketOptions, apply: (SocketOptions) -> Unit) {
@@ -137,6 +162,13 @@ internal fun SocketTools(current: SocketOptions, apply: (SocketOptions) -> Unit)
                 ConnectionRouteKind.UNKNOWN -> R.string.library_unknown
             }
         }) { update(draft.copy(route = it)) }
+        ToolChoices(R.string.library_counter_filter, SocketCounterFilter.entries, draft.counters, {
+            when (it) {
+                SocketCounterFilter.ALL -> R.string.library_all
+                SocketCounterFilter.MEASURED -> R.string.library_counter_measured
+                SocketCounterFilter.MISSING -> R.string.library_counter_missing
+            }
+        }) { update(draft.copy(counters = it)) }
     }
 }
 

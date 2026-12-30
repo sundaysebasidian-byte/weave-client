@@ -21,4 +21,8 @@
     <string name="guard_manual">Reconnexion manuelle</string>
     <string name="guard_auto">Reconnexion automatique</string>
     <string name="guard_path">Réseau rétabli</string>
+    <string name="signed_rule_active_version">Version vérifiée enregistrée v%1$d</string>
+    <string name="signed_rule_highest_version">Plus haute version vérifiée v%1$d</string>
+    <string name="signed_rule_expiration">Expiration de la signature : %1$s</string>
+    <string name="signed_rule_receipt_missing">Preuve de signature indisponible</string>
 </resources>

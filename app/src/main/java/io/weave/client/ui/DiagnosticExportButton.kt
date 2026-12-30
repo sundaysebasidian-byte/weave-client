@@ -45,7 +45,9 @@ internal fun DiagnosticExportButton(label: Int, filename: String, type: String, 
     val open: () -> Unit = {
         busy = true
         scope.launch {
-            try { preview = withContext(Dispatchers.Default) { build() } } finally { busy = false }
+            try {
+                prepareDiagnosticExportDraft(build, publish = { preview = it }, failure = { notice.show(error) })
+            } finally { busy = false }
         }
     }
     if (icon) HeaderActionButton(WeaveIcons.Update, title, open, enabled = !busy)

@@ -39,4 +39,5 @@
     <string name="local_recovery_unknown">Se registró un fallo, pero se desconoce su causa de red. Si lo necesitas, puedes copiar el resumen local.</string>
     <string name="local_recovery_past">Un arranque anterior se completó correctamente. Consulta el estado actual en la pantalla de inicio.</string>
     <string name="local_recovery_empty">No se ha registrado ningún arranque correcto.</string>
+    <string name="local_traffic_day_export">Exportar el día seleccionado</string>
 </resources>

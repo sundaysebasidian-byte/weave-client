@@ -21,4 +21,8 @@
     <string name="guard_manual">手动重连</string>
     <string name="guard_auto">自动重连</string>
     <string name="guard_path">网络恢复</string>
+    <string name="signed_rule_active_version">本地已验证版本 v%1$d</string>
+    <string name="signed_rule_highest_version">最高已验证版本 v%1$d</string>
+    <string name="signed_rule_expiration">签名到期：%1$s</string>
+    <string name="signed_rule_receipt_missing">缺少本地签名验证记录</string>
 </resources>

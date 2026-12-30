@@ -1,6 +1,7 @@
 package io.weave.client.ui
 
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
@@ -39,6 +40,32 @@ class LibraryToolsUiTest {
         compose.onNodeWithTag("socket-apps").performClick()
         compose.waitUntil(8000) { compose.onAllNodesWithTag("socket-uid-32").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("socket-uid-32").assertIsDisplayed()
+    }
+
+    @Test fun liveConnectionsFilterSeparatesMeasuredZeroFromMissingCounters() {
+        val first = CoreConnection("a", 31, "", "tcp", "zero.example", "", emptyList(), 0, 0, "", true)
+        val rows = listOf(first, first.copy(id = "b", destination = "missing.example", hasMeasuredCounters = false),
+            first.copy(id = "c", destination = "active.example", uploadBytes = 12))
+        val snapshot = CoreConnectionsSnapshot(rows, 12, 0)
+        compose.setContent { WeaveTheme {
+            ConnectionsScreen(onDismiss = {}, read = { snapshot }, close = { false }, closeAll = { false })
+        } }
+        val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        compose.waitUntil(8000) { compose.onAllNodesWithText("missing.example").fetchSemanticsNodes().isNotEmpty() }
+        fun choose(resource: Int) {
+            compose.onNodeWithTag("socket-tools").performClick()
+            val option = compose.onNodeWithText(context.getString(resource))
+            option.performScrollTo().performClick()
+            compose.onNodeWithTag("library-apply").performClick()
+        }
+        choose(io.weave.client.R.string.library_counter_measured)
+        compose.waitUntil(8000) { compose.onAllNodesWithText("missing.example").fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithText("zero.example").assertIsDisplayed()
+        compose.onNodeWithText("active.example").assertIsDisplayed()
+        choose(io.weave.client.R.string.library_counter_missing)
+        compose.waitUntil(8000) { compose.onAllNodesWithText("missing.example").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("zero.example").assertDoesNotExist()
+        compose.onNodeWithText("active.example").assertDoesNotExist()
     }
 
     @Test fun filterAndFoldLogWithoutRestarting() {
@@ -102,6 +129,27 @@ class LibraryToolsUiTest {
         routeHasText("REJECT", "↓ 0 B  ↑ 0 B").assertExists()
         routeHasText("DIRECT", "—").assertExists()
         routeHasText("PROXY", "—").assertExists()
+    }
+
+    @Test fun trafficCalendarExportsOnlySelectedMeasuredDayWithoutOpeningPicker() {
+        val day = java.time.LocalDate.parse("2026-01-15").toEpochDay()
+        fun row(epoch: Long, route: EvidenceRoute, down: Long) =
+            TrafficDay(epoch, TrafficKey(EvidenceAxis.ROUTE, route.name), TrafficCount(down = down))
+        val rows = listOf(row(day, EvidenceRoute.PROXY, 321), row(day - 1, EvidenceRoute.DIRECT, 123),
+            row(day - 1, EvidenceRoute.REJECT, 0))
+        val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        compose.setContent { WeaveTheme {
+            androidx.compose.foundation.layout.Column(
+                androidx.compose.ui.Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())
+            ) { TrafficCalendar(mapOf(day - 1 to TrafficCount(down = 123), day to TrafficCount(down = 321)), rows) }
+        } }
+        compose.onNodeWithContentDescription("2026-01-14").performScrollTo().performClick()
+        compose.onNodeWithText(context.getString(io.weave.client.R.string.local_traffic_day_export)).performScrollTo().performClick()
+        compose.waitUntil(8000) { compose.onAllNodesWithTag("export-preview").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("export-preview").assertTextContains("date,dimension,category", substring = true)
+        compose.onNodeWithText("2026-01-14,ROUTE,\"DIRECT\",0,123,0").assertExists()
+        compose.onNodeWithText("2026-01-14,ROUTE,\"REJECT\",0,0,0").assertExists()
+        compose.onNodeWithText("2026-01-15,ROUTE,", substring = true).assertDoesNotExist()
     }
 
     @Test fun compareCapsSelectionAndAllowsReplacement() {

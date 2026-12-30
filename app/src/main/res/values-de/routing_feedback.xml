@@ -1,3 +1,4 @@
 <resources>
     <string name="route_live_history">Live-Daten</string>
+    <string name="route_safe_export">Routenerklärung ohne private Daten exportieren</string>
 </resources>

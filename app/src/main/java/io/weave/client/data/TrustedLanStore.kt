@@ -8,7 +8,7 @@ import java.util.concurrent.CancellationException
 
 internal data class TrustedLanPolicy(val restricted: Boolean, val wifi: TrustedWifiId? = null, val hotspotOnly: Boolean = false)
 
-internal class TrustedLanStore(context: Context, forPause: Boolean = false) {
+internal class TrustedLanStore(context: Context, private val forPause: Boolean = false) {
     private val preferences = if (forPause) PAUSE_PREFERENCES else PREFERENCES
     private val aad = if (forPause) "weave.vpn-pause.v1".encodeToByteArray() else AAD
     private val app = context.applicationContext
@@ -17,11 +17,10 @@ internal class TrustedLanStore(context: Context, forPause: Boolean = false) {
     fun policy(): TrustedLanPolicy = ProfileStorage.access(app) {
         resolveTrustedLanPolicy({ app.crossProcessPreferences(preferences).getString(PIN, null) }) { cipher ->
             val payload = JSONObject(secrets.decrypt(cipher, aad).toString(Charsets.UTF_8))
-            when {
-                payload.getString("epoch") != ProfileStorage.restoreEpoch(app) -> TrustedLanPolicy(true)
-                payload.optString("scope") == "hotspot" -> TrustedLanPolicy(true, hotspotOnly = true)
-                else -> TrustedLanPolicy(true, TrustedWifiId.from(payload.getString("ssid"), payload.getString("bssid"), payload.getInt("security")))
-            }
+            decodeTrustedLanPin(
+                payload.keys().asSequence().associateWith { payload.opt(it) },
+                ProfileStorage.restoreEpoch(app), allowHotspot = !forPause,
+            )
         }
     }
 
@@ -36,6 +35,7 @@ internal class TrustedLanStore(context: Context, forPause: Boolean = false) {
     }
 
     fun pinHotspot() = ProfileStorage.access(app) {
+        check(!forPause) { "Hotspot trust does not authorize VPN pause" }
         val payload = JSONObject().put("epoch", ProfileStorage.restoreEpoch(app)).put("scope", "hotspot")
         val cipher = secrets.encrypt(payload.toString().encodeToByteArray(), aad)
         check(app.crossProcessPreferences(preferences).edit().putString(PIN, cipher).commit())
@@ -53,6 +53,20 @@ internal class TrustedLanStore(context: Context, forPause: Boolean = false) {
     }
 }
 
+/** Only the two exact writer schemas may authorize an authenticated local network. */
+internal fun decodeTrustedLanPin(fields: Map<String, Any?>, expectedEpoch: String, allowHotspot: Boolean): TrustedLanPolicy {
+    val restricted = TrustedLanPolicy(true)
+    if (fields["epoch"] !is String || fields["epoch"] != expectedEpoch) return restricted
+    if (fields.keys == setOf("epoch", "scope")) {
+        return if (allowHotspot && fields["scope"] == "hotspot") restricted.copy(hotspotOnly = true) else restricted
+    }
+    if (fields.keys != setOf("epoch", "ssid", "bssid", "security")) return restricted
+    val ssid = fields["ssid"] as? String ?: return restricted
+    val bssid = fields["bssid"] as? String ?: return restricted
+    val security = fields["security"] as? Int ?: return restricted
+    return restricted.copy(wifi = TrustedWifiId.from(ssid, bssid, security))
+}
+
 /** A truly absent pin is unrestricted; failure to read its record is not proof of absence. */
 internal fun resolveTrustedLanPolicy(
     readCipher: () -> String?,
@@ -65,5 +79,11 @@ internal fun resolveTrustedLanPolicy(
     } catch (_: Exception) {
         return TrustedLanPolicy(true)
     } ?: return TrustedLanPolicy(false)
-    return runCatching { decode(cipher) }.getOrDefault(TrustedLanPolicy(true))
+    return try {
+        decode(cipher)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        TrustedLanPolicy(true)
+    }
 }

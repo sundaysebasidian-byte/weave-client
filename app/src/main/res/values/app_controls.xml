@@ -74,4 +74,6 @@
     <string name="cap_delete">Delete capture</string>
     <string name="cap_delete_ask">The capture on this phone will be deleted. Files you saved elsewhere stay.</string>
     <string name="cap_note">The file shows the addresses the app contacts and any unencrypted content.</string>
+    <string name="ctl_remaining">Remaining: %1$s</string>
+    <string name="ctl_usage_unavailable">Usage unavailable</string>
 </resources>

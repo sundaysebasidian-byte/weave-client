@@ -61,4 +61,8 @@
     <string name="diag_error">Проверка не завершена. Повторите попытку.</string>
     <string name="rep_title">Отчёт о диагностике</string>
     <string name="rep_share">Поделиться</string>
+    <string name="rec_source_all">Все источники</string>
+    <string name="rec_source_upstream">Внешний DNS</string>
+    <string name="rec_source_local">Локальные ответы</string>
+    <string name="rec_source_unknown">Неизвестный источник</string>
 </resources>

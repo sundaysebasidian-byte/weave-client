@@ -74,4 +74,6 @@
     <string name="cap_delete">删除抓包文件</string>
     <string name="cap_delete_ask">会删除手机上的抓包文件，已导出到别处的不受影响。</string>
     <string name="cap_note">文件里能看到应用访问的地址和没有加密的内容，在你删除前一直留在手机上。</string>
+    <string name="ctl_remaining">剩余额度：%1$s</string>
+    <string name="ctl_usage_unavailable">用量暂不可用</string>
 </resources>

@@ -49,4 +49,8 @@
     <string name="library_peak">Peak · %1$s · %2$s</string>
     <string name="library_left">Left</string>
     <string name="library_quota">Total</string>
+    <string name="library_last_updated">Last updated</string>
+    <string name="library_counter_filter">Traffic counters</string>
+    <string name="library_counter_measured">Measured</string>
+    <string name="library_counter_missing">Missing measurement</string>
 </resources>

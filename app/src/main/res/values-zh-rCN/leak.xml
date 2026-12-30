@@ -14,6 +14,7 @@
     <string name="leak_item_certificates">用户证书</string>
     <string name="leak_tunnel_all">IPv4 和 IPv6 都进入隧道。</string>
     <string name="leak_tunnel_one_family">流量进入隧道，另一种 IP 协议无法出网。</string>
+    <string name="leak_tunnel_unknown">两种 IP 协议均未确认隧道路由，检测结果未知。</string>
     <string name="leak_tunnel_bypassed">这部分流量绕过了隧道。</string>
     <string name="leak_address_hidden">网站看到的是代理出口，不是你的真实地址。</string>
     <string name="leak_address_visible">网站能看到你的真实地址。</string>

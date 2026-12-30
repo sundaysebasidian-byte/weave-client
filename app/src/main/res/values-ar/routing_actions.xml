@@ -21,4 +21,8 @@
     <string name="guard_manual">إعادة اتصال يدوية</string>
     <string name="guard_auto">إعادة اتصال تلقائية</string>
     <string name="guard_path">تمت استعادة الشبكة</string>
+    <string name="signed_rule_active_version">الإصدار المحفوظ المتحقق منه v%1$d</string>
+    <string name="signed_rule_highest_version">أعلى إصدار متحقق منه v%1$d</string>
+    <string name="signed_rule_expiration">انتهاء التوقيع: %1$s</string>
+    <string name="signed_rule_receipt_missing">سجل التحقق من التوقيع غير متاح</string>
 </resources>

@@ -49,4 +49,8 @@
     <string name="library_peak">Pic · %1$s · %2$s</string>
     <string name="library_left">Restant</string>
     <string name="library_quota">Total</string>
+    <string name="library_last_updated">Dernière mise à jour</string>
+    <string name="library_counter_filter">Compteurs de trafic</string>
+    <string name="library_counter_measured">Mesurés</string>
+    <string name="library_counter_missing">Mesure absente</string>
 </resources>

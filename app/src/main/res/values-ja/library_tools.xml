@@ -49,4 +49,8 @@
     <string name="library_peak">ピーク日 · %1$s · %2$s</string>
     <string name="library_left">残り</string>
     <string name="library_quota">合計</string>
+    <string name="library_last_updated">最終更新</string>
+    <string name="library_counter_filter">通信量カウンター</string>
+    <string name="library_counter_measured">計測済み</string>
+    <string name="library_counter_missing">計測なし</string>
 </resources>

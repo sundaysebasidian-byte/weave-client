@@ -74,4 +74,6 @@
     <string name="cap_delete">Удалить запись</string>
     <string name="cap_delete_ask">Запись будет удалена с этого телефона. Файлы, сохранённые в другом месте, останутся.</string>
     <string name="cap_note">Файл содержит адреса, к которым обращается приложение, и незашифрованные данные.</string>
+    <string name="ctl_remaining">Осталось: %1$s</string>
+    <string name="ctl_usage_unavailable">Данные об использовании недоступны</string>
 </resources>

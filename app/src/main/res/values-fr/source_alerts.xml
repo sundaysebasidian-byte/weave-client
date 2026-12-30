@@ -4,4 +4,12 @@
     <string name="source_quota_low" formatted="false">Il reste au plus 10 %</string>
     <string name="source_expired" formatted="false">Abonnement expiré</string>
     <string name="source_expiring" formatted="false">Expire dans les 3 jours</string>
+    <string name="cadence_evidence_interval">Intervalle choisi : %1$d h</string>
+    <string name="cadence_evidence_global_off">La mise à jour automatique globale est désactivée</string>
+    <string name="cadence_evidence_paused">Ce choix suspend les mises à jour automatiques</string>
+    <string name="cadence_evidence_clock">Sans horloge valide, impossible de déterminer si la mise à jour est possible</string>
+    <string name="cadence_evidence_due">La condition de temps était remplie au dernier contrôle</string>
+    <string name="cadence_evidence_waiting">La condition de temps ne l’était pas encore au dernier contrôle</string>
+    <string name="cadence_evidence_unmetered">Réseau non limité requis ; Android peut retarder la tâche</string>
+    <string name="cadence_evidence_conditions">Android peut retarder la tâche selon le réseau ou la batterie</string>
 </resources>

@@ -55,6 +55,7 @@ import io.weave.client.core.control.ForegroundApps
 import io.weave.client.core.control.LimitPeriod
 import io.weave.client.core.control.LiveControl
 import io.weave.client.core.control.LiveControls
+import io.weave.client.core.control.remainingControlQuota
 import io.weave.client.core.ipc.CoreClient
 import io.weave.client.core.vpn.VpnRuntimeState
 import io.weave.client.data.AppControlStore
@@ -264,16 +265,22 @@ private fun openUsageAccess(context: Context) {
 @Composable
 private fun ControlRow(label: String, control: AppControl, live: LiveControl?, onClick: () -> Unit) {
     val limit = control.limitBytes.takeIf { it > 0 }?.let { TrafficFormat.bytes(it).replace(".0 ", " ") }
-    val meter = limitMeter(live?.used, control.limitBytes)
-    val used = if (meter != null && live != null) TrafficFormat.bytes(live.used).replace(".0 ", " ") else null
+    val observedUsed = live?.takeIf { it.usageKnown }?.used
+    val meter = limitMeter(observedUsed, control.limitBytes)
+    val used = if (meter != null && observedUsed != null) TrafficFormat.bytes(observedUsed).replace(".0 ", " ") else null
+    val remaining = remainingControlQuota(observedUsed, control.limitBytes, live?.usageKnown == true)
+    val quotaText = if (limit == null) null else if (remaining == null) stringResource(R.string.ctl_usage_unavailable)
+        else stringResource(R.string.ctl_remaining, TrafficFormat.bytes(remaining).replace(".0 ", " "))
+    val periodLabel = if (limit == null) null else stringResource(if (control.period == LimitPeriod.DAY) R.string.ctl_day else R.string.ctl_month)
     val description = listOfNotNull(
         label,
         if (control.damaged) stringResource(R.string.ctl_damaged) else null,
         if (control.background) stringResource(R.string.ctl_background) else null,
         if (control.metered) stringResource(R.string.ctl_metered) else null,
         if (control.offScreen) stringResource(R.string.ctl_offscreen) else null,
-        if (limit != null) stringResource(if (control.period == LimitPeriod.DAY) R.string.ctl_day else R.string.ctl_month) else null,
+        periodLabel,
         if (limit != null && used != null) stringResource(R.string.ctl_used, used, limit) else limit,
+        quotaText,
         if (limit != null && control.stopAtLimit) stringResource(R.string.ctl_stop) else null,
         if (live?.blocked == true) stringResource(R.string.ctl_blocked) else null,
     ).joinToString(", ")
@@ -298,6 +305,9 @@ private fun ControlRow(label: String, control: AppControl, live: LiveControl?, o
             }
             if (control.damaged) Text(stringResource(R.string.ctl_damaged), color = weaveToneColor(WeaveStatusTone.CRITICAL),
                 style = MaterialTheme.typography.bodySmall, translate = false)
+            if (quotaText != null && periodLabel != null) Text(
+                "$periodLabel · $quotaText", style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, translate = false)
             if (limit != null) BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val reading = if (used == null) "— / $limit" else "$used / $limit"
                 val stacked = maxWidth < 280.dp || LocalDensity.current.fontScale >= 1.3f

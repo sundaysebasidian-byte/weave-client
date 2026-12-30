@@ -7,6 +7,14 @@ import android.content.Context;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
+import android.net.ConnectivityManager;
+import android.net.LinkProperties;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.RouteInfo;
+import java.net.Inet4Address;
+import java.net.Inet6Address;
+import org.json.JSONArray;
 import android.os.Bundle;
 import android.os.Build;
 import android.os.Handler;
@@ -40,7 +48,7 @@ public final class ManagedArmDirectGateTest {
     private static final Pattern SHA=Pattern.compile("[0-9a-f]{64}"),GIT=Pattern.compile("[0-9a-f]{40}");
     private static final String[] SETTINGS={"settings","settings-about","settings-dark","settings-search","settings-category-dark"};
     private Instrumentation instrumentation; private UiAutomation ui; private Context context; private File root,dir;
-    private Bundle original;private String serial,boot,system,head,tree,run,appSha,testSha,cert,pkg;
+    private Bundle original;private String serial,boot,system,head,tree,run,appSha,testSha,cert,pkg,deviceModel,deviceForm;
     private boolean vpnOwned=false,radioOwned=false;
     @Test public void phase00Storage()throws Throwable{execute(0);}
     @Test public void phase01Routing()throws Throwable{execute(1);}
@@ -125,6 +133,9 @@ public final class ManagedArmDirectGateTest {
         need(Pattern.compile("(?m)^com\\.android\\.settings/[A-Za-z0-9_.]+$").matcher(shell("neutral-resolve-settings","cmd package resolve-activity --brief -a android.settings.SETTINGS",20)).find(),"neutral Settings resolve");
         need(Pattern.compile("(?m)^Status: ok\\s*$").matcher(shell("neutral-start-settings","am start -W -a android.settings.SETTINGS",25)).find(),"neutral Settings start");waitFocus("neutral-settings","com.android.settings",60);screenshot("neutral-settings","com.android.settings");shell("neutral-return-home","input keyevent KEYCODE_HOME",20);waitFocus("neutral-launcher-return",launcher,60);screenshot("neutral-launcher",launcher);
     }
+    private static boolean physicalQemu(String value){return "".equals(value)||"0".equals(value);}
+    private static boolean physicalHardware(String value){return value!=null&&value.matches("[A-Za-z0-9_.-]{1,64}")&&!value.toLowerCase(Locale.ROOT).contains("ranchu")&&!value.toLowerCase(Locale.ROOT).contains("goldfish")&&!value.equalsIgnoreCase("unknown");}
+    private boolean physical(){return "shiba".equals(deviceModel)&&"PHYSICAL".equals(deviceForm);}
     private void admit(int n)throws Exception{
         instrumentation=InstrumentationRegistry.getInstrumentation();original=InstrumentationRegistry.getArguments();
         need(instrumentation.getClass().getName().equals("androidx.test.runner.AndroidJUnitRunner")&&SCOPE.equals(original.getString("weaveDirectScope")),"exact approved direct runner scope");
@@ -132,20 +143,27 @@ public final class ManagedArmDirectGateTest {
         need(pkg.equals(context.getPackageName())&&instrumentation.getContext().getPackageName().equals(pkg+".test")&&(context.getApplicationInfo().flags&android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)!=0,"exact debug QA package");
         head=required(original,"weaveDirectHead",GIT);tree=required(original,"weaveDirectTree",GIT);run=required(original,"weaveDirectRun",Pattern.compile("[1-9][0-9]{8,15}"));appSha=required(original,"weaveDirectAppSha",SHA);testSha=required(original,"weaveDirectTestSha",SHA);cert=required(original,"weaveDirectCert",SHA);
         need(!appSha.equals(testSha)&&!cert.equals("db8942893e99bc290f7853685542876b62b0d8aca967db6aa1c40071d283320e")&&ManagedArmDirectRoster.SHA.equals(original.getString("weaveDirectRosterSha"))&&!"true".equals(original.getString("clearPackageData")),"exact source/fixture identity; persistent phase data required");
-        need(Build.VERSION.SDK_INT==36&&Build.SUPPORTED_ABIS.length>0&&Build.SUPPORTED_ABIS[0].equals("arm64-v8a")&&Build.HARDWARE.equals("ranchu")&&"true".equals(android.provider.Settings.System.getString(context.getContentResolver(),"firebase.test.lab")),"managed guest before any evidence directory or shell mutation");
+        deviceModel=original.getString("weaveDirectDeviceModel");deviceForm=original.getString("weaveDirectDeviceForm");
+        need(physical()||"MediumPhone.arm".equals(deviceModel)&&"VIRTUAL".equals(deviceForm),"exact approved device model/form");
+        need(Build.VERSION.SDK_INT==36&&Build.SUPPORTED_ABIS.length>0&&Build.SUPPORTED_ABIS[0].equals("arm64-v8a")&&(physical()?physicalHardware(Build.HARDWARE)&&Build.DEVICE.equals("shiba")&&Build.MODEL.equals("Pixel 8"):Build.HARDWARE.equals("ranchu"))&&"true".equals(android.provider.Settings.System.getString(context.getContentResolver(),"firebase.test.lab")),"managed guest before any evidence directory or shell mutation");
         // Never use shellExecKey, never print instrumentation arguments.
         ui=instrumentation.getUiAutomation();need(ui!=null,"actual current instrumentation UiAutomation");
         File outer=context.getExternalFilesDir(null);need(outer!=null,"owned external result root");File qa=new File(outer,"qa");need(qa.isDirectory()||qa.mkdir(),"owned QA directory");root=new File(qa,"managed-direct-arm");
         if(n==0||n==7)need(root.mkdir(),"fresh managed result root");else need(root.isDirectory(),"actual prior phase receipts required");
         dir=new File(root,ManagedArmDirectRoster.ORDER[n]);need(dir.mkdir(),"fresh phase directory");
-        need(shell("qemu","getprop ro.kernel.qemu",20).equals("1")&&shell("ftl","settings get system firebase.test.lab",20).equals("true")&&"true".equals(android.provider.Settings.System.getString(context.getContentResolver(),"firebase.test.lab"))&&shell("abi","getprop ro.product.cpu.abi",20).equals("arm64-v8a")&&shell("api","getprop ro.build.version.sdk",20).equals("36")&&shell("hardware","getprop ro.hardware",20).equals("ranchu"),"actual approved managed ARM36 virtual only");
+        String qemu=shell("qemu","getprop ro.kernel.qemu",20);
+        need((physical()?physicalQemu(qemu):qemu.equals("1"))&&shell("ftl","settings get system firebase.test.lab",20).equals("true")&&"true".equals(android.provider.Settings.System.getString(context.getContentResolver(),"firebase.test.lab"))&&shell("abi","getprop ro.product.cpu.abi",20).equals("arm64-v8a")&&shell("api","getprop ro.build.version.sdk",20).equals("36")&&shell("hardware","getprop ro.hardware",20).equals(Build.HARDWARE),"actual approved managed ARM36 exact device");
+        if(physical()){
+            need(shell("device","getprop ro.product.device",20).equals("shiba")&&shell("model","getprop ro.product.model",20).equals("Pixel 8"),"actual physical Pixel8 identity");
+            write("physical-build.json",new JSONObject().put("device",Build.DEVICE).put("model",Build.MODEL).put("hardware",Build.HARDWARE).put("api",Build.VERSION.SDK_INT).put("abi",Build.SUPPORTED_ABIS[0]));
+        }
         need(shell("radio-original","settings get global airplane_mode_on",20).equals("0"),"unexpected original radio");
         serial=shell("serial-original","getprop ro.serialno",20);boot=shell("boot-original","cat /proc/sys/kernel/random/boot_id",20);system=shell("system-original","pidof system_server",20);
         need(serial.matches("[A-Za-z0-9_.:-]{1,128}")&&!serial.equals("unknown")&&boot.matches("[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")&&system.matches("[1-9][0-9]*"),"actual guest identity");
         Set<Long> priorPids=new HashSet<>();long now=SystemClock.elapsedRealtime();
         for(int i=0;n!=7&&i<n;i++){
             JSONObject p=load(new File(new File(root,ManagedArmDirectRoster.ORDER[i]),"phase-receipt.json"));
-            need(p.getString("status").equals("PASS")&&p.getInt("phase")==i&&p.getString("scope").equals(SCOPE)&&p.getString("serial").equals(serial)&&p.getString("boot").equals(boot)&&p.getString("system").equals(system)&&p.getString("head").equals(head)&&p.getString("tree").equals(tree)&&p.getString("run").equals(run)&&p.getString("appSha").equals(appSha)&&p.getString("testSha").equals(testSha)&&p.getString("rosterSha").equals(ManagedArmDirectRoster.SHA)&&p.getInt("count")==ManagedArmDirectRoster.METHODS[i].length&&p.getLong("endElapsedMs")<=now&&priorPids.add(p.getLong("pid")),"actual strict predecessor/guest/process order");
+            need(p.getString("status").equals("PASS")&&p.getInt("phase")==i&&p.getString("scope").equals(SCOPE)&&p.getString("deviceModel").equals(deviceModel)&&p.getString("deviceForm").equals(deviceForm)&&p.getString("serial").equals(serial)&&p.getString("boot").equals(boot)&&p.getString("system").equals(system)&&p.getString("head").equals(head)&&p.getString("tree").equals(tree)&&p.getString("run").equals(run)&&p.getString("appSha").equals(appSha)&&p.getString("testSha").equals(testSha)&&p.getString("rosterSha").equals(ManagedArmDirectRoster.SHA)&&p.getInt("count")==ManagedArmDirectRoster.METHODS[i].length&&p.getLong("endElapsedMs")<=now&&priorPids.add(p.getLong("pid")),"actual strict predecessor/guest/process order");
         }
         need(!priorPids.contains((long)android.os.Process.myPid()),"fresh phase instrumentation process required");
         packageIdentity(pkg,appSha,"app");packageIdentity(pkg+".test",testSha,"test");
@@ -158,8 +176,63 @@ public final class ManagedArmDirectGateTest {
     private static boolean restoredAppOp(String s){return defaultAppOp(s)||s.matches("ACTIVATE_VPN: ignore(?:;[^\\r\\n]*)?");}
     private void allowVpn()throws Exception{need(defaultAppOp(shell("vpn-appop-original","cmd appops get "+pkg+" ACTIVATE_VPN",20)),"VPN app-op originally default");vpnOwned=true;shell("vpn-appop-allow","cmd appops set "+pkg+" ACTIVATE_VPN allow",20);need(shell("vpn-appop-state","cmd appops get "+pkg+" ACTIVATE_VPN",20).matches("ACTIVATE_VPN: allow(?:;[^\\r\\n]*)?"),"actual VPN app-op allow");}
     private void restoreVpn()throws Exception{shell("vpn-appop-restore","cmd appops set "+pkg+" ACTIVATE_VPN ignore",20);need(restoredAppOp(shell("vpn-appop-restored","cmd appops get "+pkg+" ACTIVATE_VPN",20)),"actual VPN app-op restored");vpnOwned=false;shell("vpn-connectivity-after","dumpsys connectivity",30);shell("vpn-interfaces-after","ip -o link show",20);shell("vpn-service-after","dumpsys activity services "+pkg,30);}
-    private void disconnect()throws Exception{String before4=shell("picker-original-ip4","ip -4 route show default",20),before6=shell("picker-original-ip6","ip -6 route show default",20);need(!before4.isEmpty()||!before6.isEmpty(),"picker original actual default route");radioOwned=true;shell("picker-airplane-enable","cmd connectivity airplane-mode enable",20);need(shell("picker-radio-state","settings get global airplane_mode_on",20).equals("1")&&shell("picker-ip4","ip -4 route show default",20).isEmpty()&&shell("picker-ip6","ip -6 route show default",20).isEmpty(),"actual picker no IPv4/IPv6 default route");}
-    private void reconnect()throws Exception{shell("picker-airplane-restore","cmd connectivity airplane-mode disable",20);need(shell("picker-radio-restored","settings get global airplane_mode_on",20).equals("0"),"actual picker radio restored");long end=SystemClock.elapsedRealtime()+60000;int tick=0;while(SystemClock.elapsedRealtime()<end){String a=shell("picker-restored-ip4-"+tick,"ip -4 route show default",20),b=shell("picker-restored-ip6-"+tick,"ip -6 route show default",20);if(!a.isEmpty()||!b.isEmpty()){radioOwned=false;return;}tick++;SystemClock.sleep(1000);}throw new IllegalStateException("actual picker default route not restored");}
+    private static String networkId(Network network){return network==null?"":network.toString();}
+    private boolean pickerNetwork(String label,boolean online)throws Exception{
+        ConnectivityManager cm=context.getSystemService(ConnectivityManager.class);need(cm!=null,"actual app network service");
+        Network before=cm.getActiveNetwork();
+        String ipv4=shell(label+"-ip4-all","ip -4 route show table all",20),ipv6=shell(label+"-ip6-all","ip -6 route show table all",20);
+        String conn=shell(label+"-connectivity","dumpsys connectivity",30);
+        String rules4=shell(label+"-rules4","ip -4 rule show",20),rules6=shell(label+"-rules6","ip -6 rule show",20);
+        need(Pattern.compile("(?m)^\\s*[0-9]+:").matcher(rules4).find()&&Pattern.compile("(?m)^\\s*[0-9]+:").matcher(rules6).find(),"actual both policy rule tables");
+        String radio=shell(label+"-radio","settings get global airplane_mode_on",20);
+        // Independently retain actual framework route/capability observations made
+        // with the target app UID. Never issue a socket, DNS or Internet probe.
+        List<ManagedPickerNetworkGate.Row> rows=new ArrayList<>();JSONArray evidence=new JSONArray();boolean complete=true;
+        Network[] all=cm.getAllNetworks();Arrays.sort(all,new Comparator<Network>(){public int compare(Network a,Network b){return networkId(a).compareTo(networkId(b));}});
+        for(Network n:all){
+            NetworkCapabilities caps=cm.getNetworkCapabilities(n);LinkProperties links=cm.getLinkProperties(n);
+            if(caps==null||links==null){complete=false;continue;}
+            boolean v4=false,v6=false;
+            for(RouteInfo route:links.getRoutes())if(route.isDefaultRoute()&&route.getType()==RouteInfo.RTN_UNICAST){
+                v4|=route.getDestination().getAddress() instanceof Inet4Address;
+                v6|=route.getDestination().getAddress() instanceof Inet6Address;
+            }
+            String id=networkId(n),iface=links.getInterfaceName()==null?"":links.getInterfaceName();
+            boolean internet=caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET),notVpn=caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN),vpn=caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN);
+            ManagedPickerNetworkGate.Row row=new ManagedPickerNetworkGate.Row(id,iface,internet,notVpn,vpn,v4,v6);rows.add(row);
+            evidence.put(new JSONObject().put("id",id).put("iface",iface).put("internet",internet).put("notVpn",notVpn).put("vpn",vpn).put("ipv4",v4).put("ipv6",v6));
+        }
+        Network after=cm.getActiveNetwork();
+        write(label+"-framework.json",new JSONObject().put("scope","picker-policy-routing-v1").put("complete",complete).put("activeBefore",networkId(before)).put("activeAfter",networkId(after)).put("networks",evidence));
+        return radio.equals(online?"0":"1")&&ManagedPickerNetworkGate.qualifies(online,complete,networkId(before),networkId(after),rows,new ManagedPickerNetworkGate.RouteTables(ipv4,ipv6,rules4,rules6),ManagedPickerNetworkGate.defaultNetwork(conn));
+    }
+    private void waitPickerNetwork(String label,boolean online,int seconds)throws Exception{
+        long end=SystemClock.elapsedRealtime()+seconds*1000L;int stable=0,tick=0;
+        while(SystemClock.elapsedRealtime()<end&&tick<16){
+            boolean sample=pickerNetwork(label+"-"+tick++,online);
+            if(SystemClock.elapsedRealtime()>=end)break;
+            if(sample){if(++stable==2)return;}else stable=0;
+            SystemClock.sleep(1000);
+        }
+        throw new IllegalStateException("actual target app/Android policy route not stable "+label);
+    }
+    private String pickerCaseLabel(String method,String edge){
+        String[] exact=ManagedArmDirectRoster.METHODS[7];
+        need(exact.length==2&&(edge.equals("before")||edge.equals("after")),"actual exact picker roster boundary");
+        for(int i=0;i<exact.length;i++)if(exact[i].equals(method))return "picker-case-"+i+"-"+edge;
+        throw new IllegalStateException("foreign picker method");
+    }
+    private void disconnect()throws Exception{
+        waitPickerNetwork("picker-original",true,45);
+        radioOwned=true;shell("picker-airplane-enable","cmd connectivity airplane-mode enable",20);
+        need(shell("picker-radio-state","settings get global airplane_mode_on",20).equals("1"),"actual picker airplane");
+        waitPickerNetwork("picker-offline",false,45);
+    }
+    private void reconnect()throws Exception{
+        shell("picker-airplane-restore","cmd connectivity airplane-mode disable",20);
+        need(shell("picker-radio-restored","settings get global airplane_mode_on",20).equals("0"),"actual picker radio restored");
+        waitPickerNetwork("picker-restored",true,60);radioOwned=false;
+    }
     private void copy(File source,String name)throws Exception{
         need(source.isFile()&&source.length()>0&&source.length()<16*1024*1024,"actual original product raw missing "+name);String before=sha(source);long bytes=source.length();File dst=fresh(name);
         try(InputStream in=new FileInputStream(source);OutputStream o=new FileOutputStream(dst)){byte[] b=new byte[8192];int n;while((n=in.read(b))!=-1)o.write(b,0,n);}
@@ -222,7 +295,7 @@ public final class ManagedArmDirectGateTest {
             Bundle actual=new Bundle();for(String row:ManagedArmDirectRoster.ARGS[n]){String[] kv=row.split("=",2);actual.putString(kv[0],"ACTUAL_GUEST_SERIAL".equals(kv[1])?serial:kv[1]);}
             JSONObject argsReceipt=new JSONObject();for(String k:actual.keySet())argsReceipt.put(k,actual.getString(k));write("phase-arguments.json",argsReceipt);
             InstrumentationRegistry.registerInstance(instrumentation,actual);
-            try(OutputStream raw=new FileOutputStream(fresh(ManagedArmDirectRoster.RAW[n]));PrintWriter life=new PrintWriter(new OutputStreamWriter(new FileOutputStream(fresh("phase-lifecycle.txt")),StandardCharsets.UTF_8),true)){count=ExactPhaseJUnit.run(ManagedArmDirectRoster.METHODS[n],raw,new ExactPhaseJUnit.Hooks(){public void before(String id)throws Exception{settleActivities(id,"before",life);}public void after(String id)throws Exception{settleActivities(id,"after",life);}}).getRunCount();}
+            try(OutputStream raw=new FileOutputStream(fresh(ManagedArmDirectRoster.RAW[n]));PrintWriter life=new PrintWriter(new OutputStreamWriter(new FileOutputStream(fresh("phase-lifecycle.txt")),StandardCharsets.UTF_8),true)){count=ExactPhaseJUnit.run(ManagedArmDirectRoster.METHODS[n],raw,new ExactPhaseJUnit.Hooks(){public void before(String id)throws Exception{settleActivities(id,"before",life);if(n==7)need(pickerNetwork(pickerCaseLabel(id,"before"),false),"actual offline original picker case before");}public void after(String id)throws Exception{settleActivities(id,"after",life);if(n==7)need(pickerNetwork(pickerCaseLabel(id,"after"),false),"actual offline original picker case after");}}).getRunCount();}
             finally{InstrumentationRegistry.registerInstance(instrumentation,original);}
             need(count==ManagedArmDirectRoster.METHODS[n].length,"actual exact phase count");
             if(n==3)collectQuality();
@@ -232,7 +305,7 @@ public final class ManagedArmDirectGateTest {
         if(radioOwned)try{reconnect();}catch(Throwable t){if(failure==null)failure=t;else failure.addSuppressed(t);}
         if(dir!=null&&serial!=null)try{checkGuest("after-test");need(!vpnOwned&&!radioOwned,"owned cleanup incomplete");}catch(Throwable t){if(failure==null)failure=t;else failure.addSuppressed(t);}
         if(dir!=null)try{
-            JSONObject phaseProof=new JSONObject().put("scope",SCOPE).put("status",failure==null?"PASS":"HOLD").put("phase",n).put("count",count).put("serial",serial).put("boot",boot).put("system",system).put("pid",android.os.Process.myPid()).put("startElapsedMs",start).put("endElapsedMs",SystemClock.elapsedRealtime()).put("head",head).put("tree",tree).put("run",run).put("rosterSha",ManagedArmDirectRoster.SHA).put("appSha",appSha).put("testSha",testSha).put("vpnRestored",!vpnOwned).put("radioRestored",!radioOwned).put("platformPreinstalled",true).put("productionSignedCoverageClaimed",false);
+            JSONObject phaseProof=new JSONObject().put("scope",SCOPE).put("status",failure==null?"PASS":"HOLD").put("phase",n).put("deviceModel",deviceModel).put("deviceForm",deviceForm).put("count",count).put("serial",serial).put("boot",boot).put("system",system).put("pid",android.os.Process.myPid()).put("startElapsedMs",start).put("endElapsedMs",SystemClock.elapsedRealtime()).put("head",head).put("tree",tree).put("run",run).put("rosterSha",ManagedArmDirectRoster.SHA).put("appSha",appSha).put("testSha",testSha).put("vpnRestored",!vpnOwned).put("radioRestored",!radioOwned).put("platformPreinstalled",true).put("productionSignedCoverageClaimed",false);
             write("phase-receipt.json",phaseProof);index(failure==null);
         }catch(Throwable t){if(failure==null)failure=t;else failure.addSuppressed(t);}
         // No nested instrumentation or direct UiAutomation disconnect. The existing

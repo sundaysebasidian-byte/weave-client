@@ -23,4 +23,7 @@
     <string name="link_history_other">Anderes Netz</string>
     <string name="link_history_no_default">Kein Standardnetz</string>
     <string name="link_history_boundary">Die Balken zählen Beobachtungen, nicht Datenvolumen oder Onlinezeit. Weave kennt die Protokolle des Netzbetreibers nicht.</string>
+    <string name="link_history_adjacent_title">Benachbarte WLAN- und Mobilfunkbeobachtungen</string>
+    <string name="link_history_adjacent_count">%1$s: %2$d (validiert %3$d, nicht validiert %4$d, unbekannt %5$d)</string>
+    <string name="link_history_adjacent_scope">Nur benachbarte gespeicherte Beobachtungen; Lücken und tatsächliche Übergangskontinuität sind unbekannt.</string>
 </resources>

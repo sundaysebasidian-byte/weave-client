@@ -270,6 +270,7 @@ class RemoteRuleSetStoreIntegrationTest {
         f.responseBody = body(6)
         val accepted = f.store.refresh(start)
         assertEquals(6L, accepted.signedTrust?.version)
+        assertEquals(now + 60, accepted.activeVerifiedExpiresAt)
         assertEquals(accepted to listOf("new.example"), f.otherStore().active().single())
         val otherKey = java.security.KeyPairGenerator.getInstance("EC").run {
             initialize(java.security.spec.ECGenParameterSpec("secp256r1")); generateKeyPair()
@@ -295,7 +296,7 @@ class RemoteRuleSetStoreIntegrationTest {
         assertEquals(beforeRedirect + 1, f.requests)
         f.responseCode = 200
         assertTrue(runCatching { f.store.restore(f.old, listOf("rollback.example")) }.isFailure)
-        f.responseBody = body(8, rules = "advanced.example")
+        f.responseBody = body(8, expiry = now + 3600, rules = "advanced.example")
         f.rejectIndex = true
         assertTrue(runCatching { f.store.refresh(accepted) }.isFailure)
         assertEquals(accepted to listOf("new.example"), f.otherStore().active().single())
@@ -325,6 +326,7 @@ class RemoteRuleSetStoreIntegrationTest {
         f.store.setAutoRefresh(start.id, true)
         val beforeRestore = f.otherStore().list().single()
         assertEquals(8L, beforeRestore.activeVerifiedVersion)
+        assertEquals(now + 3600, beforeRestore.activeVerifiedExpiresAt)
         assertEquals(6L, beforeRestore.previousVerifiedVersion)
         assertTrue(runCatching { f.store.restorePrevious(start.id, accepted.revision, now) }.isFailure)
         assertTrue(runCatching { f.store.restorePrevious(start.id, beforeRestore.revision, now + 61) }.isFailure)
@@ -332,6 +334,9 @@ class RemoteRuleSetStoreIntegrationTest {
         f.store.restorePrevious(start.id, beforeRestore.revision, now)
         val restored = f.otherStore().list().single()
         assertEquals(6L, restored.activeVerifiedVersion)
+        assertEquals(now + 60, restored.activeVerifiedExpiresAt)
+        assertEquals(now + 3600, restored.signedTrust?.expiresAt)
+        assertEquals(SignedRuleEvidence(6L, 8L, now + 60), restored.signedRuleEvidence())
         assertEquals(8L, restored.signedTrust?.version)
         assertFalse(restored.autoRefresh)
         assertEquals(listOf("new.example"), f.otherStore().entries(start.id))

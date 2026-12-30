@@ -114,6 +114,7 @@ if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$resul
   exit 1
 fi
 grep -E '^Time:|^OK \(' "$results/instrumentation.txt"
+python3 "$root/tools/verify-android-storage-roster.py" "$root/tools/android-storage-test-roster.txt" "$results/instrumentation.txt"
 
 for node_case in crossSourceTagsAreEncryptedAtomicAndStableAcrossSameSourceRefresh \
   staleBatchTagUndoCannotOverwriteALaterIdenticalLabel \
@@ -168,7 +169,7 @@ routing_classes+=,io.weave.client.core.share.ShareGuideServerTest#silentClientsC
 "${target[@]}" shell am instrument -w -r ${slow_timing[@]+"${slow_timing[@]}"} -e isolatedRoutingTest true -e class "$routing_classes" \
   "$component" > "$results/routing-instrumentation.txt" 2>&1
 # Includes the native startup matrix and the cancellable recovery control.
-expected_routing_tests=66
+expected_routing_tests=67
 grep -Fx "OK ($expected_routing_tests tests)" "$results/routing-instrumentation.txt" || {
   printf 'Expected %s passing routing tests; instrumentation summary:\n' "$expected_routing_tests" >&2
   grep -E '^OK \(|^Tests run:' "$results/routing-instrumentation.txt" >&2 || true
@@ -473,6 +474,20 @@ quality_cases=(
   io.weave.client.ui.LibraryToolsUiTest#refreshedCatalogKeepsCurrentComparisonSelection
   io.weave.client.ui.LibraryToolsUiTest#pendingCatalogRetainsComparisonIntentWithoutResurrectingCancelledSelection
   io.weave.client.ui.RuleSetSaveFailureTest#oldSaveCannotCloseReopenedEditorForTheSameSet
+  io.weave.client.DeviceLockPreferenceIntegrationTest#storedTimeoutRejectsWrongTypeAndUnsupportedValues
+  io.weave.client.ui.AutomationDiagnosticsIntegrationTest#failedDiagnosticDraftCanRetryWithoutPublishingOrOpeningPicker
+  io.weave.client.ui.AutomationDiagnosticsIntegrationTest#malformedEncryptedTrustPinCannotGrantWifiOrHotspotScope
+  io.weave.client.core.diagnostics.NetworkRecordsParsingTest#unknownDnsSourceNeverInventsUpstreamTimingOrTransportEvidence
+  io.weave.client.ui.DiagnosticSummaryUiTest#safeSummaryPreviewExplainsLocalEvidenceWithoutPrivateDetails
+  io.weave.client.ui.SubscriptionDetailScrollTest#subscriptionDetailShowsSavedUpdateTimeAndUnknownWhenAbsent
+  io.weave.client.ui.LibraryToolsUiTest#liveConnectionsFilterSeparatesMeasuredZeroFromMissingCounters
+  io.weave.client.ui.RouteLensResultOwnershipTest#offlineRouteExplanationExportsTypedSafeReceiptPreviewWithoutNetworkOrPicker
+  io.weave.client.ui.NetworkRecordsUiTest#dnsRecordingCanSeparateRemoteLocalAndUnknownWithoutChangingOtherTabs
+  io.weave.client.ui.LibraryToolsUiTest#trafficCalendarExportsOnlySelectedMeasuredDayWithoutOpeningPicker
+  io.weave.client.ui.RuleSetSaveFailureTest#signedRuleCardShowsStoredActiveVersionAndItsOwnExpiryAfterRestore
+  io.weave.client.ui.LinkHistoryUiTest#adjacentWifiMobileSummaryNeverBridgesAnUncertainDefaultNetwork
+  io.weave.client.ui.ControlToolsUiTest#remainingQuotaIsShownOnlyWithAnObservedCurrentBaseline
+  io.weave.client.ui.SubscriptionDetailScrollTest#selectedSourceCadenceShowsEligibilityWithoutPromisingADispatch
 )
 if [[ $(printf '%s\n' "${quality_cases[@]}" | LC_ALL=C sort -u | awk 'END { print NR }') != "${#quality_cases[@]}" ]]; then
   echo "Android regression case names must be unique." >&2

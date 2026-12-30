@@ -150,7 +150,7 @@ class ControlToolsUiTest {
 
     @Test fun usageIsShownAndAnUnreadableFileCanBeCleared() {
         val source = Controls(AppControlBook(listOf(AppControl("fixture.one", limitBytes = 10L shl 20)))).apply {
-            running = LiveControls(mapOf("fixture.one" to LiveControl(10L shl 20, true, 7)), 0, true)
+            running = LiveControls(mapOf("fixture.one" to LiveControl(10L shl 20, true, 7, usageKnown = true)), 0, true)
         }
         show { AppControlScreen(source, apps, InstalledAppsStatus.READY, connected = true) {} }
         waitForText("10 MB / 10 MB")
@@ -167,7 +167,7 @@ class ControlToolsUiTest {
         val source = Controls(AppControlBook(listOf(AppControl("fixture.one", background = true, metered = true,
             offScreen = true, limitBytes = 20L shl 20, period = LimitPeriod.DAY)))).apply {
             access = true
-            running = LiveControls(mapOf("fixture.one" to LiveControl(17L shl 20, true, 1)), 0, true)
+            running = LiveControls(mapOf("fixture.one" to LiveControl(17L shl 20, true, 1, usageKnown = true)), 0, true)
         }
         show { AppControlScreen(source, apps, InstalledAppsStatus.READY, connected = true) {} }
         waitForText("17 MB / 20 MB")
@@ -182,6 +182,23 @@ class ControlToolsUiTest {
         switchIn("control-background").assertIsOn()
         switchIn("control-offscreen").assertIsOn()
         switchIn("control-metered").assertIsOn()
+    }
+
+    @Test fun remainingQuotaIsShownOnlyWithAnObservedCurrentBaseline() {
+        val source = Controls(AppControlBook(listOf(AppControl("fixture.one", limitBytes = 20L shl 20)))).apply {
+            running = LiveControls(mapOf("fixture.one" to LiveControl(0L, false, 0)), 0, true)
+        }
+        show { AppControlScreen(source, apps, InstalledAppsStatus.READY, connected = true) {} }
+        waitForText(text(R.string.ctl_usage_unavailable))
+        val row = compose.onNodeWithTag("control-fixture.one").performScrollTo()
+        row.assert(hasContentDescription(text(R.string.ctl_usage_unavailable), substring = true))
+        compose.onNodeWithText("0 B / 20 MB").assertDoesNotExist()
+        source.running = LiveControls(mapOf("fixture.one" to LiveControl(17L shl 20, false, 0, usageKnown = true)), 0, true)
+        waitForText(text(R.string.ctl_remaining, "3 MB"))
+        row.assert(hasContentDescription(text(R.string.ctl_remaining, "3 MB"), substring = true))
+        source.running = LiveControls(mapOf("fixture.one" to LiveControl(20L shl 20, true, 1, usageKnown = true)), 0, true)
+        waitForText(text(R.string.ctl_remaining, "0 B"))
+        row.assert(hasContentDescription(text(R.string.ctl_remaining, "0 B"), substring = true))
     }
 
     @Test fun anUnreadableFileIsNotShownAsNoLimits() {

@@ -1,5 +1,8 @@
 package io.weave.client.ui
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
@@ -53,6 +56,25 @@ import org.junit.runner.RunWith
 class SubscriptionDetailScrollTest {
     @get:Rule val compose = createComposeRule()
 
+    @Test fun selectedSourceCadenceShowsEligibilityWithoutPromisingADispatch() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val value = mutableStateOf(io.weave.client.subscription.SourceCadenceEvidence(
+            7, io.weave.client.subscription.SourceCadenceEligibility.WAITING, true))
+        compose.setContent { WeaveTheme { Column { SourceCadenceEvidenceSummary(value.value) } } }
+        compose.onNodeWithTag("cadence-effective").assertTextContains(context.getString(R.string.cadence_evidence_interval, 7))
+        compose.onNodeWithTag("cadence-status").assertTextContains(context.getString(R.string.cadence_evidence_waiting))
+        compose.onNodeWithTag("cadence-conditions").assertTextContains(context.getString(R.string.cadence_evidence_unmetered))
+        compose.runOnIdle { value.value = io.weave.client.subscription.SourceCadenceEvidence(
+            7, io.weave.client.subscription.SourceCadenceEligibility.DUE, false) }
+        compose.onNodeWithTag("cadence-status").assertTextContains(context.getString(R.string.cadence_evidence_due))
+        compose.onNodeWithTag("cadence-conditions").assertTextContains(context.getString(R.string.cadence_evidence_conditions))
+        compose.runOnIdle { value.value = io.weave.client.subscription.SourceCadenceEvidence(
+            0, io.weave.client.subscription.SourceCadenceEligibility.GLOBAL_OFF, false) }
+        compose.onNodeWithTag("cadence-effective").assertDoesNotExist()
+        compose.onNodeWithTag("cadence-conditions").assertDoesNotExist()
+        compose.onNodeWithTag("cadence-status").assertTextContains(context.getString(R.string.cadence_evidence_global_off))
+    }
+
     private fun menu(row: String) {
         compose.onNodeWithTag("subscription-menu").performClick()
         compose.onNodeWithText(row).performScrollTo().performClick()
@@ -82,6 +104,26 @@ class SubscriptionDetailScrollTest {
         }
         compose.onNodeWithTag("copy-node-a").assert(hasContentDescription(context.getString(R.string.node_copy_here)))
         compose.runOnIdle { assertEquals(listOf("rename", "hide", "share", "copy"), taps) }
+    }
+
+    @Test fun subscriptionDetailShowsSavedUpdateTimeAndUnknownWhenAbsent() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val at = 1_700_000_000_000L
+        var source by androidx.compose.runtime.mutableStateOf(Subscription("fixture", "Test source", 0,
+            updatedAtMillis = at, remote = true))
+        compose.setContent { StillKeyboard { WeaveTheme {
+            SubscriptionManagerDialog(source, emptyList(), SubscriptionEditorState(), SubscriptionHealthState(), true,
+                {}, {}, {}, { _, _ -> }, { _, _ -> }, 0, false, {})
+        } } }
+        val title = context.getString(R.string.library_last_updated)
+        val unknown = context.getString(R.string.library_unknown)
+        val detail = compose.onNodeWithTag("subscription-detail-list")
+        detail.performScrollToNode(hasText(title))
+        compose.onNode(hasText(title) and hasText(unknown)).assertDoesNotExist()
+        compose.onNodeWithText(title).assertIsDisplayed()
+        compose.runOnIdle { source = source.copy(updatedAtMillis = null) }
+        detail.performScrollToNode(hasText(title))
+        compose.onNode(hasText(title) and hasText(unknown)).assertExists()
     }
 
     @Test fun hiddenRowsRemainReachableAndAliasesMatchOriginalNames() {

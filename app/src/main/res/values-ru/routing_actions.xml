@@ -21,4 +21,8 @@
     <string name="guard_manual">Вручную</string>
     <string name="guard_auto">Автоматически</string>
     <string name="guard_path">Сеть восстановлена</string>
+    <string name="signed_rule_active_version">Сохранённая проверенная версия v%1$d</string>
+    <string name="signed_rule_highest_version">Наивысшая проверенная версия v%1$d</string>
+    <string name="signed_rule_expiration">Срок подписи: %1$s</string>
+    <string name="signed_rule_receipt_missing">Нет сохранённого подтверждения подписи</string>
 </resources>

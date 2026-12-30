@@ -4,4 +4,12 @@
     <string name="source_quota_low" formatted="false">تبقى ١٠٪ أو أقل</string>
     <string name="source_expired" formatted="false">انتهت الصلاحية</string>
     <string name="source_expiring" formatted="false">تنتهي الصلاحية خلال ٣ أيام</string>
+    <string name="cadence_evidence_interval">الفاصل المحدد: %1$d ساعة</string>
+    <string name="cadence_evidence_global_off">التحديث التلقائي العام متوقف</string>
+    <string name="cadence_evidence_paused">يوقف هذا الاختيار التحديثات التلقائية</string>
+    <string name="cadence_evidence_clock">لا يمكن تحديد أهلية التحديث دون ساعة صالحة</string>
+    <string name="cadence_evidence_due">تحقق الشرط الزمني عند آخر فحص</string>
+    <string name="cadence_evidence_waiting">لم يتحقق الشرط الزمني بعد عند آخر فحص</string>
+    <string name="cadence_evidence_unmetered">يلزم اتصال غير محدود؛ قد يؤخر Android المهمة</string>
+    <string name="cadence_evidence_conditions">قد يؤخر Android المهمة تبعًا لحالة الشبكة أو البطارية</string>
 </resources>

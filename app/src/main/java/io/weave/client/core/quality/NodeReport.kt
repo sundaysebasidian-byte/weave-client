@@ -29,21 +29,49 @@ internal data class NodeReport(
         private class Day(var successes: Long = 0, var attempts: Long = 0)
 
         private val days = HashMap<Long, Day>()
-        private val delays = ArrayList<Int>()
+        // The archive visits one day at a time. Reuse that day's accumulator
+        // rather than looking it up (and boxing the epoch day) for every run.
+        private var lastDay = 0L
+        private var lastEntry: Day? = null
+        private var firstDelay = 0
+        private var delayCount = 0
+        private var delays: IntArray? = null
         private var runs = 0
 
         fun add(day: Long, attempts: Int, successes: Int, median: Int?) {
             if (attempts <= 0 || successes !in 0..attempts) return
             runs++
-            days.getOrPut(day) { Day() }.let { it.attempts += attempts; it.successes += successes }
-            median?.let(delays::add)
+            val entry = lastEntry?.takeIf { lastDay == day } ?: days.getOrPut(day) { Day() }.also {
+                lastDay = day
+                lastEntry = it
+            }
+            entry.attempts += attempts
+            entry.successes += successes
+            if (median != null) addDelay(median)
         }
 
         private val attempts get() = days.values.sumOf { it.attempts }
         private val successes get() = days.values.sumOf { it.successes }
-        private fun median(sorted: List<Int> = delays.sorted()): Int? {
-            if (sorted.isEmpty()) return null
-            return ((sorted[(sorted.size - 1) / 2].toLong() + sorted[sorted.size / 2]) / 2).toInt()
+        private fun addDelay(value: Int) {
+            if (delayCount == 0) {
+                firstDelay = value
+            } else {
+                var array = delays ?: IntArray(4).also { it[0] = firstDelay; delays = it }
+                if (delayCount == array.size) array = array.copyOf(array.size * 2).also { delays = it }
+                array[delayCount] = value
+            }
+            delayCount++
+        }
+
+        // Sort a copy, never the arrival-order storage. Keep the common one-value case scalar.
+        private fun orderedDelays(): IntArray? =
+            if (delayCount <= 1) null else checkNotNull(delays).copyOf(delayCount).also { it.sort() }
+
+        private fun median(sorted: IntArray? = orderedDelays()): Int? {
+            if (delayCount == 0) return null
+            if (delayCount == 1) return firstDelay
+            val values = checkNotNull(sorted)
+            return ((values[(values.size - 1) / 2].toLong() + values[values.size / 2]) / 2).toInt()
         }
 
         /** Oldest first. Keep unmeasured days distinct from days with only failures. */
@@ -54,8 +82,8 @@ internal data class NodeReport(
 
         fun row(node: ProxyNode, before: Tally?, today: Long, count: Int): Row {
             val earlier = before?.takeIf { it.runs >= MIN_RUNS }
-            val sorted = delays.sorted()
-            val spread = if (sorted.size < MIN_SPREAD) null else
+            val sorted = orderedDelays()
+            val spread = if (sorted == null || sorted.size < MIN_SPREAD) null else
                 sorted[(sorted.size - 1) * 9 / 10] - sorted[(sorted.size - 1) / 10]
             return Row(node, runs, successes, attempts, median(sorted), spread, days.size,
                 days.values.count { it.successes < it.attempts * POOR_RATE },

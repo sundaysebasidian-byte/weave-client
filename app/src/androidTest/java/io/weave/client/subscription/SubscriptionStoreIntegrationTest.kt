@@ -177,6 +177,50 @@ class SubscriptionStoreIntegrationTest {
         assertEquals(1234L, plans.read().time)
     }
 
+    @Test fun malformedFallbackConsentCannotAuthorizeAutomaticExitChange() = isolated { context ->
+        val store = SubscriptionSecretStore(context)
+        val body = "proxies: [{name: Main, type: socks5, server: 192.0.2.10, port: 1080}," +
+            "{name: Spare, type: socks5, server: 192.0.2.11, port: 1080}]"
+        val saved = store.save("Fallback fixture", "inline://fixture", body, SubscriptionPayloadParser().parse(body))
+        val primary = io.weave.client.routing.NodeRef(saved.id, saved.nodes.first().id)
+        val spare = io.weave.client.routing.NodeRef(saved.id, saved.nodes[1].id)
+        val settings = io.weave.client.data.RuntimeSettingsStore(context)
+        val fixed = io.weave.client.domain.RouteTarget(io.weave.client.domain.RouteKind.FIXED,
+            "", saved.id, primary.nodeId)
+        settings.setDefaultRouteTarget(fixed)
+        val plans = io.weave.client.data.FallbackStore(context)
+        val configured = plans.configure(plans.read(), primary, spare, false)
+        val plan = requireNotNull(configured.plan)
+        val prefs = context.crossProcessPreferences(io.weave.client.data.RUNTIME_SETTINGS_NAME)
+        val key = io.weave.client.data.FALLBACK_KEY
+        val original = plan.encode(configured.epoch)
+        fun stored(json: JSONObject): String = json.toString().also { raw ->
+            assertTrue(prefs.edit().putString(key, raw).commit())
+        }
+        for (value in listOf("true", "TRUE", 1, JSONObject.NULL)) {
+            val raw = stored(JSONObject(original).put("automatic", value))
+            val active = requireNotNull(plans.activePlan())
+            assertEquals(plan, active)
+            assertFalse(plans.switch(active, true, 1234L) { true })
+            assertEquals(fixed, settings.defaultRouteTarget())
+            assertEquals(raw, prefs.getString(key, null))
+        }
+        val legacy = JSONObject(original).apply { remove("automatic") }
+        stored(legacy)
+        assertEquals(plan, plans.activePlan())
+        for (field in listOf("primary","from","provider","to","token")) {
+            val raw = stored(JSONObject(original).put(field, 1))
+            assertThrows(IllegalArgumentException::class.java) { plans.activePlan() }
+            assertEquals(fixed, settings.defaultRouteTarget())
+            assertEquals(raw, prefs.getString(key, null))
+        }
+        stored(JSONObject(original))
+        val approved = requireNotNull(plans.configure(plans.read(), primary, spare, true).plan)
+        assertTrue(approved.automatic)
+        assertFalse(plans.switch(approved, true, 1234L) { false })
+        assertEquals(fixed, settings.defaultRouteTarget())
+    }
+
     @Test fun brokenOptionsAreIsolatedUntilExplicitRepair() = isolated { context ->
         val store = SubscriptionSecretStore(context)
         val body = "proxies: [{name: Traffic, type: socks5, server: 192.0.2.10, port: 1080}," +

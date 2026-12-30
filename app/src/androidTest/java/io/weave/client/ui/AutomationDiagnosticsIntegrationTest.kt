@@ -7,6 +7,7 @@ import android.view.ViewGroup
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import io.weave.client.data.TrustedLanStore
+import io.weave.client.data.crossProcessPreferences
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.TextView
@@ -57,6 +58,40 @@ class AutomationDiagnosticsIntegrationTest {
             pause.clear()
             assertFalse(TrustedLanStore(app, forPause = true).policy().restricted)
             assertTrue(share.policy().hotspotOnly)
+        } finally { root.deleteRecursively() }
+    }
+
+    @Test fun malformedEncryptedTrustPinCannotGrantWifiOrHotspotScope() {
+        val root = File(context.cacheDir, "trusted-malformed-" + UUID.randomUUID()).canonicalFile
+        val app = object : ContextWrapper(context) {
+            override fun getApplicationContext(): android.content.Context = this
+            override fun getApplicationInfo() = ApplicationInfo(baseContext.applicationInfo).apply { dataDir = root.path }
+            override fun getNoBackupFilesDir() = File(root, "no_backup")
+        }
+        try {
+            val share = TrustedLanStore(app)
+            val pause = TrustedLanStore(app, forPause = true)
+            val epoch = io.weave.client.data.ProfileStorage.restoreEpoch(app)
+            val prefs = app.crossProcessPreferences(TrustedLanStore.PREFERENCES)
+            val seal = io.weave.client.security.AndroidKeystoreSecretBox()
+            fun put(payload: org.json.JSONObject) {
+                val cipher = seal.encrypt(payload.toString().encodeToByteArray(), "weave.trusted-wifi.v1".encodeToByteArray())
+                assertTrue(prefs.edit().putString("trusted_wifi", cipher).commit())
+            }
+            fun wifi() = org.json.JSONObject().put("epoch", epoch).put("ssid", "FixtureWiFi")
+                .put("bssid", "02:00:00:00:00:42").put("security", 2)
+            put(wifi().put("security", "2"))
+            assertEquals(io.weave.client.data.TrustedLanPolicy(true), share.policy())
+            put(wifi().put("scope", "hotspot"))
+            assertEquals(io.weave.client.data.TrustedLanPolicy(true), share.policy())
+            put(wifi().put("scope", "unknown"))
+            assertEquals(io.weave.client.data.TrustedLanPolicy(true), share.policy())
+            share.pin(requireNotNull(TrustedWifiId.from("FixtureWiFi", "02:00:00:00:00:42", 2)))
+            assertNotNull(share.policy().wifi)
+            share.pinHotspot()
+            assertTrue(share.policy().hotspotOnly)
+            assertThrows(IllegalStateException::class.java) { pause.pinHotspot() }
+            assertFalse(pause.policy().restricted)
         } finally { root.deleteRecursively() }
     }
 
@@ -421,6 +456,34 @@ class AutomationDiagnosticsIntegrationTest {
             filters.forEachIndexed { index, matcher -> nodes[index].assert(matcher) }
             nodes[3].performClick().assertIsSelected()
         } finally { archive.configure(0, day) }
+    }
+
+    @Test fun failedDiagnosticDraftCanRetryWithoutPublishingOrOpeningPicker() {
+        val attempts = java.util.concurrent.atomic.AtomicInteger()
+        val notices = java.util.concurrent.atomic.AtomicInteger()
+        val error = context.getString(R.string.power_failed)
+        compose.setContent {
+            WeaveTheme {
+                androidx.compose.runtime.CompositionLocalProvider(LocalDialogNotice provides WeaveNotice { message ->
+                    if (message == error) notices.incrementAndGet()
+                }) {
+                    DiagnosticExportButton(R.string.auto_logs, "fixture.txt", "text/plain") {
+                        if (attempts.getAndIncrement() == 0) throw IllegalStateException("PRIVATE_FAILURE")
+                        "safe retry draft"
+                    }
+                }
+            }
+        }
+        val export = compose.onNodeWithText(context.getString(R.string.auto_logs))
+        export.performClick()
+        compose.waitUntil(8000) { notices.get() == 1 }
+        compose.onNodeWithTag("export-preview").assertDoesNotExist()
+        compose.waitUntil(8000) { runCatching { export.assertIsEnabled() }.isSuccess }
+        export.performClick()
+        compose.waitUntil(8000) { compose.onAllNodesWithTag("export-preview").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("export-preview").assertTextContains("safe retry draft")
+        compose.onNodeWithText("PRIVATE_FAILURE", substring = true).assertDoesNotExist()
+        org.junit.Assert.assertEquals(2, attempts.get())
     }
 
     @Test fun logPreviewNeverIncludesRawContent() {

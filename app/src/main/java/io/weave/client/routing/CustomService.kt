@@ -92,15 +92,23 @@ internal fun ServiceBook.conflicts(catalog: ServiceCatalog, local: List<LocalRou
             val ip = entry.takeIf { '/' in it }?.substringBefore('/')
             val host = if (ip == null) entry else ""
             val rule = LocalRuleMatcher.firstMatch(host, ip, local)
-            val builtin = ServiceCategory.entries.firstOrNull {
-                it in exits && (if (ip == null) catalog.match(it, host) else catalog.matchAddress(it, ip)) != null
-            }
-            val earlier = prior.firstOrNull { it.match(ip ?: host) != null }
-            val key = when {
-                rule != null -> if (ServiceConflicts.sameExit(rule, target)) continue else null to null
-                builtin != null -> if (ServiceConflicts.sameExit(exits.getValue(builtin), target)) continue else builtin to null
-                earlier != null -> if (ServiceConflicts.sameExit(requireNotNull(earlier.target), target)) continue else null to earlier.name
-                else -> continue
+            // These three sources are ordered. A decisive earlier match, even
+            // when it agrees with the target, must not scan lower-priority lists.
+            val key = if (rule != null) {
+                if (ServiceConflicts.sameExit(rule, target)) continue
+                null to null
+            } else {
+                val builtin = ServiceCategory.entries.firstOrNull {
+                    it in exits && (if (ip == null) catalog.match(it, host) else catalog.matchAddress(it, ip)) != null
+                }
+                if (builtin != null) {
+                    if (ServiceConflicts.sameExit(exits.getValue(builtin), target)) continue
+                    builtin to null
+                } else {
+                    val earlier = prior.firstOrNull { it.match(ip ?: host) != null } ?: continue
+                    if (ServiceConflicts.sameExit(requireNotNull(earlier.target), target)) continue
+                    null to earlier.name
+                }
             }
             covered.getOrPut(key) { mutableListOf() }.add(entry)
         }

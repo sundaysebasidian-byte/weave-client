@@ -61,4 +61,8 @@
     <string name="diag_error">لم يكتمل الفحص. حاول مرة أخرى.</string>
     <string name="rep_title">تقرير التشخيص</string>
     <string name="rep_share">مشاركة</string>
+    <string name="rec_source_all">كل المصادر</string>
+    <string name="rec_source_upstream">المنبع</string>
+    <string name="rec_source_local">ردود محلية</string>
+    <string name="rec_source_unknown">مصدر غير معروف</string>
 </resources>

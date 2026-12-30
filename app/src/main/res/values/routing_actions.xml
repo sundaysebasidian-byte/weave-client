@@ -21,4 +21,8 @@
     <string name="guard_manual">Manual reconnect</string>
     <string name="guard_auto">Automatic reconnect</string>
     <string name="guard_path">Network restored</string>
+    <string name="signed_rule_active_version">Stored verified version v%1$d</string>
+    <string name="signed_rule_highest_version">Highest verified version v%1$d</string>
+    <string name="signed_rule_expiration">Signature expiry: %1$s</string>
+    <string name="signed_rule_receipt_missing">Stored signature receipt unavailable</string>
 </resources>

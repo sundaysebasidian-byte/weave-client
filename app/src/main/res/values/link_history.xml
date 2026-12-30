@@ -23,4 +23,7 @@
     <string name="link_history_other">Other network</string>
     <string name="link_history_no_default">No default network</string>
     <string name="link_history_boundary">The chart counts changes recorded on this device. Network operator logs are not visible.</string>
+    <string name="link_history_adjacent_title">Adjacent Wi-Fi and mobile observations</string>
+    <string name="link_history_adjacent_count">%1$s: %2$d (validated %3$d, unvalidated %4$d, unknown %5$d)</string>
+    <string name="link_history_adjacent_scope">Only adjacent saved observations; gaps and actual handover continuity are unknown.</string>
 </resources>

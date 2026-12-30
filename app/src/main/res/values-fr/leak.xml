@@ -14,6 +14,7 @@
     <string name="leak_item_certificates">Certificats ajoutés</string>
     <string name="leak_tunnel_all">IPv4 et IPv6 passent tous deux par le tunnel.</string>
     <string name="leak_tunnel_one_family">Le trafic passe par le tunnel. L’autre version d’IP ne peut pas sortir.</string>
+    <string name="leak_tunnel_unknown">Aucun chemin par le tunnel n’est confirmé pour les deux versions d’IP. Le résultat est inconnu.</string>
     <string name="leak_tunnel_bypassed">Ce trafic contourne le tunnel.</string>
     <string name="leak_address_hidden">Les sites voient la sortie du proxy, pas votre adresse réelle.</string>
     <string name="leak_address_visible">Les sites peuvent voir votre adresse réelle.</string>

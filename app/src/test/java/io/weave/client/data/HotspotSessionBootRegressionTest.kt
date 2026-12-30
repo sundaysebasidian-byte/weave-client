@@ -49,4 +49,37 @@ class HotspotSessionBootRegressionTest {
         assertFalse(HotspotSessionPolicy.canReturn(record,1000,{9}))
         for (invalid in listOf(null, "", "8", "x:0", "8:x")) assertFalse(HotspotSessionPolicy.canReturn(invalid,1234,{8}))
     }
+
+    @Test fun malformedSessionCannotAuthorizeReturnAndClosingRequiresPositiveTime() {
+        for (r in listOf("8:0:extra", "8:1000:", "+8:0", "08:0", "8:00", "8:+1000", "8:-1")) {
+            assertFalse(r, HotspotSessionPolicy.canReturn(r, 1000, { 8 }))
+        }
+        assertNull(HotspotSessionPolicy.remember(true, true, { 8 }, { 0 }))
+        assertNull(HotspotSessionPolicy.remember(true, true, { 8 }, { -1 }))
+        assertFalse(HotspotSessionPolicy.canReturn("8:1000", Long.MIN_VALUE, { 8 }))
+        assertFalse(HotspotSessionPolicy.canReturn("8:9223372036854775807", 1234, { 8 }))
+    }
+
+    @Test fun invalidNamedExitOrRateCannotSilentlyUseAnUnrestrictedPhoneExit() {
+        val bad = listOf(
+            decodeHotspotSettings(true, "provider", null, null, 0),
+            decodeHotspotSettings(true, null, "node", null, 0),
+            decodeHotspotSettings(true, "provider", "", null, 0),
+            decodeHotspotSettings(true, "provider", "node", "group", 0),
+            decodeHotspotSettings(true, null, null, "", 0),
+            decodeHotspotSettings(true, null, null, null, -1),
+            decodeHotspotSettings(true, null, null, null, 1),
+            decodeHotspotSettings(true, null, null, null, HotspotStore.MAX_LIMIT + 1),
+        )
+        bad.forEach { assertEquals(HotspotSettings(), it) }
+    }
+
+    @Test fun validInheritedFixedGroupAndDisabledSelectionsRoundTrip() {
+        assertEquals(HotspotSettings(true), decodeHotspotSettings(true, null, null, null, 0))
+        val fixed = io.weave.client.routing.NodeRef("provider", "node")
+        assertEquals(HotspotSettings(true, fixed, null, HotspotStore.MIN_LIMIT),
+            decodeHotspotSettings(true, "provider", "node", null, HotspotStore.MIN_LIMIT))
+        assertEquals(HotspotSettings(false, null, "g", HotspotStore.MAX_LIMIT),
+            decodeHotspotSettings(false, null, null, "g", HotspotStore.MAX_LIMIT))
+    }
 }

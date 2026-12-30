@@ -43,33 +43,7 @@ private class TransactionalPreferences(context: Context, name: String) : SharedP
         if (!file.exists() && !File(file.path + ".bak").exists()) return linkedMapOf()
         return atomicFile.openRead().use { input ->
             val parser = Xml.newPullParser().apply { setInput(input, "UTF-8") }
-            val values = linkedMapOf<String, Any>()
-            require(parser.nextTag() == XmlPullParser.START_TAG && parser.name == "map") { "Invalid settings file" }
-            while (parser.nextTag() == XmlPullParser.START_TAG) {
-                val key = requireNotNull(parser.getAttributeValue(null, "name"))
-                when (parser.name) {
-                    "string" -> values[key] = parser.nextText()
-                    "set" -> {
-                        val strings = linkedSetOf<String>()
-                        while (parser.nextTag() == XmlPullParser.START_TAG) {
-                            require(parser.name == "string"); strings.add(parser.nextText())
-                        }
-                        values[key] = strings
-                    }
-                    else -> {
-                        val value = requireNotNull(parser.getAttributeValue(null, "value"))
-                        values[key] = when (parser.name) {
-                            "int" -> value.toInt()
-                            "long" -> value.toLong()
-                            "float" -> value.toFloat()
-                            "boolean" -> value.toBooleanStrict()
-                            else -> error("Unsupported settings type")
-                        }
-                        parser.nextTag()
-                    }
-                }
-            }
-            values
+            readPreferenceXml(parser)
         }
     }
 
@@ -175,4 +149,61 @@ private class TransactionalPreferences(context: Context, name: String) : SharedP
             AppControlStore.CONTROLS, AppControlStore.USAGE, HotspotStore.PREFERENCES,
         )
     }
+}
+
+/** A malformed or duplicate persisted preference must not be interpreted as a partially
+ * valid snapshot. Standard Android XML and the exact existing writer remain compatible. */
+internal fun readPreferenceXml(parser: XmlPullParser): MutableMap<String, Any> {
+    // Consume the actual document boundary, not merely the first matching root.
+    fun boundary(): Int {
+        while (true) {
+            when (val event = parser.nextToken()) {
+                XmlPullParser.COMMENT -> Unit
+                XmlPullParser.TEXT, XmlPullParser.IGNORABLE_WHITESPACE -> require(parser.isWhitespace) { "Invalid settings XML boundary" }
+                XmlPullParser.START_TAG, XmlPullParser.END_DOCUMENT -> return event
+                else -> error("Invalid settings XML boundary")
+            }
+        }
+    }
+    val values = linkedMapOf<String, Any>()
+    require(boundary() == XmlPullParser.START_TAG && parser.name == "map") { "Invalid settings file" }
+    while (true) {
+        val event = parser.nextTag()
+        if (event == XmlPullParser.END_TAG) {
+            require(parser.name == "map") { "Invalid settings root ending" }
+            break
+        }
+        require(event == XmlPullParser.START_TAG) { "Invalid settings entry" }
+        val key = requireNotNull(parser.getAttributeValue(null, "name"))
+        require(key !in values) { "Duplicate settings key" }
+        val tag = parser.name
+        val value: Any = when (tag) {
+            "string" -> parser.nextText()
+            "set" -> {
+                val strings = linkedSetOf<String>()
+                while (parser.nextTag() == XmlPullParser.START_TAG) {
+                    require(parser.name == "string") { "Invalid settings set member" }
+                    strings.add(parser.nextText())
+                    require(parser.eventType == XmlPullParser.END_TAG && parser.name == "string") { "Invalid settings set member ending" }
+                }
+                strings
+            }
+            else -> {
+                val raw = requireNotNull(parser.getAttributeValue(null, "value"))
+                val typed: Any = when (tag) {
+                    "int" -> raw.toInt()
+                    "long" -> raw.toLong()
+                    "float" -> raw.toFloat()
+                    "boolean" -> raw.toBooleanStrict()
+                    else -> error("Unsupported settings type")
+                }
+                require(parser.nextTag() == XmlPullParser.END_TAG) { "Unexpected nested settings value" }
+                typed
+            }
+        }
+        require(parser.eventType == XmlPullParser.END_TAG && parser.name == tag) { "Invalid settings entry ending" }
+        values[key] = value
+    }
+    require(boundary() == XmlPullParser.END_DOCUMENT) { "Trailing settings XML" }
+    return values
 }

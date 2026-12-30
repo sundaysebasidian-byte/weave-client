@@ -368,9 +368,8 @@ private fun ConnectedSessionScreen(
     var paused by rememberSaveable { mutableStateOf(false) }
     var query by rememberToolDraft { mutableStateOf("") }
     var criteria by rememberSaveable(stateSaver = androidx.compose.runtime.saveable.listSaver(
-        save = { listOf(it.order.name, it.transport.name, it.route?.name.orEmpty()) },
-        restore = { SocketOptions(SocketOrder.valueOf(it[0]), transport = Transport.valueOf(it[1]),
-            route = it[2].takeIf(String::isNotEmpty)?.let(ConnectionRouteKind::valueOf)) },
+        save = { it.savedChoices() },
+        restore = { restoredSocketChoices(it) },
     )) { mutableStateOf(SocketOptions()) }
     var selectedUid by rememberSaveable { mutableStateOf<Int?>(null) }
     var searchOpen by rememberSaveable { mutableStateOf(false) }

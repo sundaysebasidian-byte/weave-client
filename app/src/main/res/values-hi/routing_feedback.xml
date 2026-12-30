@@ -1,3 +1,4 @@
 <resources>
     <string name="route_live_history">लाइव गतिविधि</string>
+    <string name="route_safe_export">निजी डेटा के बिना रूट विवरण निर्यात करें</string>
 </resources>

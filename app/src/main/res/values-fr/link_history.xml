@@ -23,4 +23,7 @@
     <string name="link_history_other">Autre réseau</string>
     <string name="link_history_no_default">Aucun réseau par défaut</string>
     <string name="link_history_boundary">Les barres comptent des observations, pas le trafic ni le temps de connexion. Weave ne peut pas consulter les journaux de l’opérateur.</string>
+    <string name="link_history_adjacent_title">Observations adjacentes Wi-Fi et mobile</string>
+    <string name="link_history_adjacent_count">%1$s : %2$d (validées %3$d, non validées %4$d, inconnues %5$d)</string>
+    <string name="link_history_adjacent_scope">Seulement les observations enregistrées adjacentes ; les intervalles et la continuité réelle restent inconnus.</string>
 </resources>

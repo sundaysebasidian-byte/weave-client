@@ -58,6 +58,26 @@ internal enum class SourceCadence(val hours: Int?, val label: String) {
     }
 }
 
+/** Read-only evidence from the actual schedule at the instant the settings were read. */
+internal data class SourceCadenceMetadata(val updatedAt: Long?, val suggestedHours: Int?)
+internal enum class SourceCadenceEligibility { GLOBAL_OFF, PAUSED, CLOCK_UNKNOWN, DUE, WAITING }
+internal data class SourceCadenceEvidence(
+    val effectiveHours: Int, val eligibility: SourceCadenceEligibility, val unmeteredOnly: Boolean,
+)
+internal fun SourceCadence.evidence(
+    now: Long, metadata: SourceCadenceMetadata, global: Int, unmeteredOnly: Boolean,
+): SourceCadenceEvidence {
+    val period = effective(global, metadata.suggestedHours)
+    val status = when {
+        global <= 0 -> SourceCadenceEligibility.GLOBAL_OFF
+        period <= 0 -> SourceCadenceEligibility.PAUSED
+        now <= 0 -> SourceCadenceEligibility.CLOCK_UNKNOWN
+        due(now, metadata.updatedAt, global, metadata.suggestedHours) -> SourceCadenceEligibility.DUE
+        else -> SourceCadenceEligibility.WAITING
+    }
+    return SourceCadenceEvidence(period, status, unmeteredOnly)
+}
+
 internal enum class SourceCadenceSubmission { DONE, SAVE_FAILED, SCHEDULE_PENDING }
 
 /** Persist changes before scheduling. A scheduling-only retry must not rewrite the preference. */

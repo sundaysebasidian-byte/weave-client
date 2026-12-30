@@ -4,4 +4,12 @@
     <string name="source_quota_low" formatted="false">10% data or less remaining</string>
     <string name="source_expired" formatted="false">Expired</string>
     <string name="source_expiring" formatted="false">Expires within 3 days</string>
+    <string name="cadence_evidence_interval">Selected interval: %1$d hours</string>
+    <string name="cadence_evidence_global_off">Global auto-update is off</string>
+    <string name="cadence_evidence_paused">This selection pauses automatic updates</string>
+    <string name="cadence_evidence_clock">Update eligibility is unknown without a valid clock</string>
+    <string name="cadence_evidence_due">Time window was eligible at the last check</string>
+    <string name="cadence_evidence_waiting">Time window was not yet eligible at the last check</string>
+    <string name="cadence_evidence_unmetered">Requires an unmetered network; Android may delay the job</string>
+    <string name="cadence_evidence_conditions">Android may delay the job for network or battery conditions</string>
 </resources>

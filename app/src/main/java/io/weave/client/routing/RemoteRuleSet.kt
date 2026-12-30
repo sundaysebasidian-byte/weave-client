@@ -45,6 +45,8 @@ data class RemoteRuleSet(
     val autoRefresh: Boolean = false,
     val activeVerifiedVersion: Long? = null,
     val previousVerifiedVersion: Long? = null,
+    /** Expiry of the selected verified payload, not the independent anti-rollback watermark. */
+    val activeVerifiedExpiresAt: Long? = null,
 )
 
 class RuleSetException(message: String) : IllegalArgumentException(message)
@@ -209,9 +211,35 @@ object RuleSetParser {
         if (firstComma < 0) throw invalid()
         val secondComma = entry.indexOf(',', firstComma + 1)
         if (secondComma >= 0 && entry.indexOf(',', secondComma + 1) >= 0) throw invalid()
-        val type = entry.substring(0, firstComma).trim().uppercase(java.util.Locale.ROOT)
+        // Direct prefix dispatch: unlike scanning CLASSICAL_TYPES, a noncanonical
+        // lower-case or whitespace-prefixed row immediately uses the old normalizer.
+        val expectedType = when (entry[0]) {
+            'D' -> when (firstComma) {
+                6 -> "DOMAIN"
+                8 -> "DST-PORT"
+                13 -> "DOMAIN-SUFFIX"
+                14 -> "DOMAIN-KEYWORD"
+                else -> null
+            }
+            'I' -> when (firstComma) {
+                6 -> "IP-ASN"
+                7 -> "IP-CIDR"
+                8 -> "IP-CIDR6"
+                else -> null
+            }
+            'G' -> when (firstComma) {
+                5 -> "GEOIP"
+                7 -> "GEOSITE"
+                else -> null
+            }
+            'P' -> "PROCESS-NAME".takeIf { firstComma == 12 }
+            else -> null
+        }
+        val canonicalType = expectedType?.takeIf { entry.regionMatches(0, it, 0, firstComma) }
+        val type = canonicalType ?: entry.substring(0, firstComma).trim().uppercase(java.util.Locale.ROOT)
         if (type !in CLASSICAL_TYPES) throw invalid()
-        val value = (if (secondComma < 0) entry.substring(firstComma + 1) else entry.substring(firstComma + 1, secondComma)).trim()
+        val valueEnd = if (secondComma < 0) entry.length else secondComma
+        val value = entry.substring(firstComma + 1, valueEnd).trim()
         val option = if (secondComma < 0) null else entry.substring(secondComma + 1).trim()
         if (option != null && (option != "no-resolve" || type !in NO_RESOLVE_TYPES)) {
             throw invalid()
@@ -225,6 +253,10 @@ object RuleSetParser {
             else -> isValidToken(value)
         }
         if (!valid) throw invalid()
+        // Canonical publisher rows already have the exact normalized type and field
+        // boundaries. Keep that immutable string after the same full validation.
+        if (canonicalType != null && value.length == valueEnd - firstComma - 1 &&
+            (option == null || option.length == entry.length - secondComma - 1)) return entry
         return if (option == null) "$type,$value" else "$type,$value,$option"
     }
 
@@ -470,6 +502,7 @@ class RemoteRuleSetStore(
         val prior = current.archive() ?: throw stale()
         val selected = Record(current.set.copy(
             sha256 = archived.digest, entryCount = archived.count, activeVerifiedVersion = archived.version,
+            activeVerifiedExpiresAt = archived.expiry,
             previousVerifiedVersion = prior.version, autoRefresh = false, revision = generation(),
             updatedAtMillis = System.currentTimeMillis(),
         ), archived.generation, prior, archived.expiry)
@@ -486,7 +519,8 @@ class RemoteRuleSetStore(
         val history = if (candidate.signedTrust != null && previous?.set?.signedTrust?.publicKey == candidate.signedTrust.publicKey) previous.archive() else null
         val stored = candidate.copy(sha256 = RuleSetParser.sha256(entries), entryCount = entries.size,
             updatedAtMillis = System.currentTimeMillis(), revision = generation(),
-            activeVerifiedVersion = candidate.signedTrust?.version, previousVerifiedVersion = history?.version)
+            activeVerifiedVersion = candidate.signedTrust?.version, previousVerifiedVersion = history?.version,
+            activeVerifiedExpiresAt = candidate.signedTrust?.expiresAt)
         val record = Record(stored, generation(), history)
         // Updating a set must not change first-match rule precedence.
         val next = if (previous == null) records + record else records.map { if (it === previous) record else it }
@@ -563,8 +597,8 @@ class RemoteRuleSetStore(
                 )
             }
             require(!item.has("history") || history != null)
-            Record(set.copy(activeVerifiedVersion = activeVersion, previousVerifiedVersion = history?.version),
-                generation, history, activeExpiry)
+            Record(set.copy(activeVerifiedVersion = activeVersion, previousVerifiedVersion = history?.version,
+                activeVerifiedExpiresAt = activeExpiry), generation, history, activeExpiry)
         }
         validateLimits(records)
         return records

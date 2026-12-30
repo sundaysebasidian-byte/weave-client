@@ -61,4 +61,8 @@
     <string name="diag_error">La vérification n’a pas abouti. Réessayez.</string>
     <string name="rep_title">Rapport de diagnostic</string>
     <string name="rep_share">Partager</string>
+    <string name="rec_source_all">Toutes les sources</string>
+    <string name="rec_source_upstream">Amont</string>
+    <string name="rec_source_local">Réponses locales</string>
+    <string name="rec_source_unknown">Source inconnue</string>
 </resources>

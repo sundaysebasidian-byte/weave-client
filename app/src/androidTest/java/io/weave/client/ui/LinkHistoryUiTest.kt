@@ -1,6 +1,11 @@
 package io.weave.client.ui
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
@@ -14,6 +19,7 @@ import io.weave.client.core.diagnostics.LinkHistoryView
 import io.weave.client.core.diagnostics.LinkTimeline
 import io.weave.client.ui.theme.WeaveTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -47,6 +53,42 @@ class LinkHistoryUiTest {
         button.assertIsEnabled()
     }
 
+    @Test fun adjacentWifiMobileSummaryNeverBridgesAnUncertainDefaultNetwork() {
+        val journal = LinkTimeline().apply {
+            observe(1, LinkTimeline.Transport.WIFI, LinkTimeline.Validation.YES)
+            observe(2, LinkTimeline.Transport.CELLULAR, LinkTimeline.Validation.NO)
+            observe(2, LinkTimeline.Transport.CELLULAR, LinkTimeline.Validation.YES)
+            observe(3, LinkTimeline.Transport.WIFI, LinkTimeline.Validation.YES)
+            observe(4, LinkTimeline.Transport.VPN_ONLY, LinkTimeline.Validation.UNKNOWN)
+            observe(5, LinkTimeline.Transport.CELLULAR, LinkTimeline.Validation.YES)
+            observe(6, LinkTimeline.Transport.NO_DEFAULT, LinkTimeline.Validation.UNKNOWN)
+            observe(7, LinkTimeline.Transport.WIFI, LinkTimeline.Validation.YES)
+        }
+        var state by mutableStateOf(LinkHistoryView(loaded = true, enabled = true, entries = journal.entries()))
+        var expectedScope = ""
+        var expectedForward = ""
+        var expectedReverse = ""
+        compose.setContent { WeaveTheme {
+            val wifi = androidx.compose.ui.res.stringResource(io.weave.client.R.string.link_history_wifi)
+            val mobile = androidx.compose.ui.res.stringResource(io.weave.client.R.string.link_history_cell)
+            expectedScope = androidx.compose.ui.res.stringResource(io.weave.client.R.string.link_history_adjacent_scope)
+            expectedForward = androidx.compose.ui.res.stringResource(io.weave.client.R.string.link_history_adjacent_count,
+                "$wifi → $mobile", 1, 0, 1, 0)
+            expectedReverse = androidx.compose.ui.res.stringResource(io.weave.client.R.string.link_history_adjacent_count,
+                "$mobile → $wifi", 1, 1, 0, 0)
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                LinkHistoryContent(state, enable = {}, clear = { state = state.copy(entries = emptyList()) }, retry = {})
+            }
+        } }
+        compose.waitForIdle()
+        compose.onNodeWithTag("link-wifi-mobile").assertTextEquals(expectedForward)
+        compose.onNodeWithTag("link-mobile-wifi").assertTextEquals(expectedReverse)
+        compose.onNodeWithText(expectedScope).assertExists()
+        compose.onNodeWithTag("link-history-clear").performScrollTo().performClick()
+        compose.onNodeWithTag("link-wifi-mobile").assertDoesNotExist()
+        compose.onNodeWithTag("link-mobile-wifi").assertDoesNotExist()
+    }
+
     @Test fun disabledToPopulatedToClearedToDisabledViaRealControls() {
         val journal = LinkTimeline().apply {
             observe(4, LinkTimeline.Transport.WIFI, LinkTimeline.Validation.YES)
@@ -54,9 +96,14 @@ class LinkHistoryUiTest {
         }
         var state by mutableStateOf(LinkHistoryView(loaded = true))
         var clears = 0
+        var statusTopPx = 0
         compose.setContent {
             WeaveTheme {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
+                statusTopPx = WindowInsets.statusBars.getTop(LocalDensity.current)
+                // Match WeaveToolScreen's actual shipping status-bar safe area in this
+                // standalone screenshot fixture, not the host test Activity's full canvas.
+                Column(Modifier.padding(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding())
+                    .verticalScroll(rememberScrollState())) {
                     LinkHistoryContent(state, enable = {
                         state = LinkHistoryView(loaded = true, enabled = it, entries = if (it) journal.entries() else emptyList())
                     }, clear = { clears++; state = state.copy(entries = emptyList()) }, retry = {})
@@ -67,6 +114,8 @@ class LinkHistoryUiTest {
         compose.onNodeWithTag("link-history-toggle").assertIsOn()
         compose.onNodeWithTag("link-history-count-WIFI").assertExists()
         if (androidx.test.platform.app.InstrumentationRegistry.getArguments().getString("captureUi") == "true") {
+            assertTrue("Link history must not overlap the status bar",
+                compose.onNodeWithTag("link-history").fetchSemanticsNode().boundsInRoot.top >= statusTopPx - 0.5f)
             val inst = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
             val image = requireNotNull(inst.uiAutomation.takeScreenshot())
             try {

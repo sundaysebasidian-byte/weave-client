@@ -21,4 +21,8 @@
     <string name="guard_manual">मैन्युअल रूप से फिर जुड़े</string>
     <string name="guard_auto">अपने आप फिर जुड़े</string>
     <string name="guard_path">नेटवर्क बहाल</string>
+    <string name="signed_rule_active_version">सहेजा गया सत्यापित संस्करण v%1$d</string>
+    <string name="signed_rule_highest_version">उच्चतम सत्यापित संस्करण v%1$d</string>
+    <string name="signed_rule_expiration">हस्ताक्षर समाप्ति: %1$s</string>
+    <string name="signed_rule_receipt_missing">सहेजा गया हस्ताक्षर प्रमाण अनुपलब्ध</string>
 </resources>

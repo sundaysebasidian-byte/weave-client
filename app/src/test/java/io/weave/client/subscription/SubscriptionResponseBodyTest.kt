@@ -74,7 +74,7 @@ class SubscriptionResponseBodyTest {
                 "br" -> assertThrows(SubscriptionImportException::class.java) {
                     SubscriptionResponseBody.read(input, encoding, 8)
                 }
-                "gzip" -> assertThrows(java.io.IOException::class.java) {
+                "gzip" -> assertThrows(SubscriptionImportException::class.java) {
                     SubscriptionResponseBody.read(input, encoding, 8)
                 }
                 else -> assertEquals("test", SubscriptionResponseBody.read(input, encoding, 8))

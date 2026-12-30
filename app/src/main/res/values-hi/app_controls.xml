@@ -74,4 +74,6 @@
     <string name="cap_delete">कैप्चर मिटाएँ</string>
     <string name="cap_delete_ask">इस फ़ोन से कैप्चर मिटा दिया जाएगा। दूसरी जगह सेव की गई फ़ाइलें बनी रहेंगी।</string>
     <string name="cap_note">फ़ाइल में ऐप के संपर्क वाले पते और बिना एन्क्रिप्शन वाली सामग्री दिखती है।</string>
+    <string name="ctl_remaining">शेष: %1$s</string>
+    <string name="ctl_usage_unavailable">उपयोग उपलब्ध नहीं</string>
 </resources>

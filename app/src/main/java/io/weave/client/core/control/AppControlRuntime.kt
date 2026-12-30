@@ -67,7 +67,8 @@ internal inline fun <A, S, R> withResolvedControlSnapshot(
 }
 
 /** What the control page shows for one app while the VPN runs. */
-internal data class LiveControl(val used: Long, val blocked: Boolean, val refused: Long)
+internal data class LiveControl(val used: Long, val blocked: Boolean, val refused: Long,
+    val usageKnown: Boolean = false)
 internal data class LiveControls(val apps: Map<String, LiveControl>, val unknown: Long, val enforced: Boolean)
 
 /**
@@ -167,9 +168,12 @@ internal class AppControlRuntime(
 
     suspend fun live(): LiveControls = lock.withLock {
         withResolvedControlSnapshot({ resolve() }, { apply(it) }) { apps, status ->
+            val today = LocalDate.now()
             LiveControls(
                 apps.entries.associate { (app, uid) ->
-                    app.packageName to LiveControl(ledger.used(app.packageName), status != null && uid in status.blocked, status?.refused?.get(uid) ?: 0)
+                    val known = status?.counted?.containsKey(uid) == true && ledger.hasCurrentUsage(app, uid, today)
+                    app.packageName to LiveControl(ledger.used(app.packageName), status != null && uid in status.blocked,
+                        status?.refused?.get(uid) ?: 0, usageKnown = known)
                 },
                 status?.unknown ?: 0, enforced,
             )

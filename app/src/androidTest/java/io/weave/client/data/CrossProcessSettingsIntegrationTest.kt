@@ -83,6 +83,37 @@ class CrossProcessSettingsIntegrationTest {
         } finally { executor.shutdownNow() }
     }
 
+    @Test fun corruptPreferenceXmlCannotPublishPartialOrDuplicateSnapshot() {
+        val root = java.nio.file.Files.createTempDirectory(context.cacheDir.toPath(), "prefs-boundary-").toFile()
+        val isolated = object : ContextWrapper(context) {
+            override fun getApplicationContext(): Context = this
+            override fun getApplicationInfo() = android.content.pm.ApplicationInfo(context.applicationInfo).apply { dataDir = root.absolutePath }
+            override fun getNoBackupFilesDir() = java.io.File(root, "no_backup")
+        }
+        val dir = java.io.File(root, "shared_prefs").apply { mkdirs() }
+        val file = java.io.File(dir, "runtime_settings_v1.xml")
+        try {
+            val bad = listOf(
+                "<map><int name='mode' value='1'/><int name='mode' value='2'/></map>",
+                "<map><int name='mode' value='1'><string name='x'>nested</string></int></map>",
+                "<map><int name='mode' value='1'/></map><map/>",
+                "<!DOCTYPE map [<!ENTITY a 'fixture'>]><map><string name='mode'>&a;</string></map>",
+            )
+            for (raw in bad) {
+                file.writeText(raw)
+                assertThrows(Exception::class.java) { isolated.crossProcessPreferences("runtime_settings_v1").all }
+                assertThrows(Exception::class.java) { isolated.crossProcessPreferences("runtime_settings_v1").edit().putInt("qa", 7).commit() }
+                assertEquals(raw, file.readText())
+            }
+            file.writeText("<?xml version='1.0' encoding='utf-8'?><map><!-- legacy --><int name='mode' value='1'/><set name='known'><string>A</string></set></map>")
+            val good = isolated.crossProcessPreferences("runtime_settings_v1")
+            assertEquals(1, good.getInt("mode", -1))
+            assertEquals(setOf("A"), good.getStringSet("known", null))
+            assertTrue(good.edit().putInt("qa", 7).commit())
+            assertEquals(7, isolated.crossProcessPreferences("runtime_settings_v1").getInt("qa", -1))
+        } finally { root.deleteRecursively() }
+    }
+
     @Test fun legacyAndroidPreferenceFilesAreReadableWithoutMigration() {
         val name = "app_routes_v1"
         val legacy = context.getSharedPreferences(name, Context.MODE_PRIVATE)

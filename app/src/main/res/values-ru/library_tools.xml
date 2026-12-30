@@ -49,4 +49,8 @@
     <string name="library_peak">Пик · %1$s · %2$s</string>
     <string name="library_left">Остаток</string>
     <string name="library_quota">Всего</string>
+    <string name="library_last_updated">Последнее обновление</string>
+    <string name="library_counter_filter">Счётчики трафика</string>
+    <string name="library_counter_measured">Измерено</string>
+    <string name="library_counter_missing">Нет измерения</string>
 </resources>

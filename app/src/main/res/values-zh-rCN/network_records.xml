@@ -61,4 +61,8 @@
     <string name="diag_error">排查没有完成，请重试。</string>
     <string name="rep_title">诊断报告</string>
     <string name="rep_share">分享</string>
+    <string name="rec_source_all">全部来源</string>
+    <string name="rec_source_upstream">上游</string>
+    <string name="rec_source_local">本地应答</string>
+    <string name="rec_source_unknown">未知来源</string>
 </resources>

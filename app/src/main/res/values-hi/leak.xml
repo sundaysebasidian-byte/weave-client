@@ -14,6 +14,7 @@
     <string name="leak_item_certificates">जोड़े गए सर्टिफ़िकेट</string>
     <string name="leak_tunnel_all">IPv4 और IPv6 दोनों टनल से जाते हैं।</string>
     <string name="leak_tunnel_one_family">ट्रैफ़िक टनल से जाता है। दूसरा IP वर्ज़न बाहर नहीं जा सकता।</string>
+    <string name="leak_tunnel_unknown">किसी भी IP वर्ज़न के लिए टनल मार्ग की पुष्टि नहीं हुई है। परिणाम अज्ञात है।</string>
     <string name="leak_tunnel_bypassed">यह ट्रैफ़िक टनल को बायपास करता है।</string>
     <string name="leak_address_hidden">वेबसाइटों को प्रॉक्सी एग्ज़िट दिखता है, आपका असली पता नहीं।</string>
     <string name="leak_address_visible">वेबसाइटों को आपका असली पता दिख रहा है।</string>

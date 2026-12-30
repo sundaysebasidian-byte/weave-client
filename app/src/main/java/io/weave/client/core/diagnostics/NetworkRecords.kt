@@ -45,7 +45,7 @@ internal data class RecordedQuery(
     val outcome: Outcome,
     val reason: FailureReason?,
 ) {
-    enum class Source { UPSTREAM, CACHE, FAKE_IP, HOSTS }
+    enum class Source { UPSTREAM, CACHE, FAKE_IP, HOSTS, UNKNOWN }
     enum class Outcome { ANSWERED, EMPTY, FAILED }
 }
 
@@ -130,10 +130,12 @@ internal data class NetworkRecord(
                     name = row.text("name").take(255),
                     type = row.text("type").take(12),
                     source = when (row.text("source")) {
+                        "upstream" -> RecordedQuery.Source.UPSTREAM
                         "cache" -> RecordedQuery.Source.CACHE
                         "fakeip" -> RecordedQuery.Source.FAKE_IP
                         "hosts" -> RecordedQuery.Source.HOSTS
-                        else -> RecordedQuery.Source.UPSTREAM
+                        // An absent or unrecognized producer code is not remote DNS evidence.
+                        else -> RecordedQuery.Source.UNKNOWN
                     },
                     server = row.text("server").take(240),
                     transport = row.text("transport").take(12),

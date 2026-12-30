@@ -23,6 +23,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.weave.client.R
 import io.weave.client.core.diagnostics.ForegroundLinkHistory
 import io.weave.client.core.diagnostics.LinkHistoryView
+import io.weave.client.core.diagnostics.linkObservedChanges
 import io.weave.client.core.diagnostics.LinkTimeline.Transport
 import io.weave.client.core.diagnostics.LinkTimeline.Validation
 import java.text.DateFormat
@@ -80,6 +81,21 @@ internal fun LinkHistoryContent(state: LinkHistoryView, enable: (Boolean) -> Uni
                     style = MaterialTheme.typography.bodyMedium.merge(TabularNumbers))
                 WeaveMeterBar(count.toFloat() / rows.size, Modifier.fillMaxWidth(), height = 6.dp)
             }
+        }
+        val changes = remember(rows) { linkObservedChanges(rows) }
+        if (rows.size >= 2) {
+            Text(stringResource(R.string.link_history_adjacent_title), style = MaterialTheme.typography.titleSmall)
+            for ((direction, count) in listOf(
+                (Transport.WIFI to Transport.CELLULAR) to changes.wifiToMobile,
+                (Transport.CELLULAR to Transport.WIFI) to changes.mobileToWifi,
+            )) {
+                val label = stringResource(linkName(direction.first)) + " → " + stringResource(linkName(direction.second))
+                Text(stringResource(R.string.link_history_adjacent_count, label, count.total, count.validated, count.unvalidated, count.unknown),
+                    Modifier.testTag(if (direction.first == Transport.WIFI) "link-wifi-mobile" else "link-mobile-wifi"),
+                    style = MaterialTheme.typography.bodySmall.merge(TabularNumbers), translate = false)
+            }
+            Text(stringResource(R.string.link_history_adjacent_scope), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, translate = false)
         }
         Text(stringResource(R.string.link_history_timeline), style = MaterialTheme.typography.titleSmall)
         val locale = LocalResources.current.configuration.locales[0]

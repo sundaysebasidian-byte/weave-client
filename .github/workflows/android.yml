@@ -243,7 +243,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1
       - name: Produce exact direct managed ARM source roster
-        if: ${{ github.event_name == 'pull_request' && github.repository_id == '1335945585' && github.repository_owner_id == '292981763' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-0.8.38-b206-1229' }}
+        if: ${{ github.event_name == 'pull_request' && github.repository_id == '1335945585' && github.repository_owner_id == '292981763' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'ux/android-daily-') }}
         shell: bash
         env:
           EXACT_PR_HEAD: ${{ github.event.pull_request.head.sha }}
@@ -253,7 +253,7 @@ jobs:
           case "$pair_dir" in "$RUNNER_TEMP"/weave-ordinary-pair.*) ;; *) exit 2;; esac
           python3 -I -B tools/make-managed-direct-roster.py --source "$GITHUB_WORKSPACE" --head "$EXACT_PR_HEAD" --apk "$pair_dir/ordinary-debug.apk" --apk "$pair_dir/ordinary-test.apk" --apk app/build/outputs/apk/debug/app-arm64-v8a-debug.apk --apk app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk --out "$RUNNER_TEMP/weave-arm-direct-source"
       - name: Preserve exact direct managed ARM source roster
-        if: ${{ github.event_name == 'pull_request' && github.repository_id == '1335945585' && github.repository_owner_id == '292981763' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-0.8.38-b206-1229' }}
+        if: ${{ github.event_name == 'pull_request' && github.repository_id == '1335945585' && github.repository_owner_id == '292981763' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'ux/android-daily-') }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: Weave-Android-ARM64-direct-source-roster
@@ -328,7 +328,7 @@ jobs:
 
 
       - name: Prepare compact unsigned ARM signing intake
-        if: ${{ github.event_name == 'pull_request' && github.repository_id == '1335945585' && github.repository_owner_id == '292981763' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-0.8.38-b206-1229' }}
+        if: ${{ github.event_name == 'pull_request' && github.repository_id == '1335945585' && github.repository_owner_id == '292981763' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'ux/android-daily-') }}
         shell: bash
         env:
           EXACT_PR_HEAD: ${{ github.event.pull_request.head.sha }}
@@ -337,7 +337,7 @@ jobs:
           set -o noglob
           python3 -I -B tools/make-signing-intake.py --apk app/build/outputs/apk/release/app-arm64-v8a-release-unsigned.apk --build-receipt app/build/outputs/weave-release-build.txt --head "$EXACT_PR_HEAD" --out "$RUNNER_TEMP/weave-signing-intake"
       - name: Preserve compact unsigned ARM signing intake
-        if: ${{ github.event_name == 'pull_request' && github.repository_id == '1335945585' && github.repository_owner_id == '292981763' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-0.8.38-b206-1229' }}
+        if: ${{ github.event_name == 'pull_request' && github.repository_id == '1335945585' && github.repository_owner_id == '292981763' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'ux/android-daily-') }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: Weave-Android-ARM64-signing-intake
@@ -346,7 +346,7 @@ jobs:
           retention-days: 1
 
   storage-on-disposable-emulator:
-    if: ${{ !(github.event_name == 'pull_request' && github.repository_id == '1335945585' && github.repository_owner_id == '292981763' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-0.8.38-b206-1229') }}
+    if: ${{ !(github.event_name == 'pull_request' && github.repository_id == '1335945585' && github.repository_owner_id == '292981763' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'ux/android-daily-')) }}
     # The daily branch uses a fresh Google APIs guest after default API 35 and 36
     # guests hit SystemUI ANRs before any APK was installed. Keep the same acceptance gate.
     runs-on: ${{ ((((github.event_name == 'pull_request' && github.event.pull_request.number == 196 && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-18') || (github.event_name == 'pull_request' && github.event.pull_request.number == 276 && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-26-b196')) || (github.event_name == 'pull_request' && github.event.pull_request.number == 277 && github.repository == 'sundaysebasidian-byte/weave-client' && github.repository_id == '1335945585' && github.repository_owner_id == '292981763' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-27-b197'))) && 'ubuntu-24.04' || github.event_name == 'pull_request' && startsWith(github.head_ref, 'ux/') && !startsWith(github.head_ref, 'ux/android-daily-') && 'macos-26-intel' || 'macos-15-intel' }}
@@ -810,7 +810,7 @@ jobs:
           retention-days: 3
 
   storage-on-managed-arm64:
-    if: ${{ github.event_name == 'pull_request' && github.repository_id == '1335945585' && github.repository_owner_id == '292981763' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-0.8.38-b206-1229' }}
+    if: ${{ github.event_name == 'pull_request' && github.repository_id == '1335945585' && github.repository_owner_id == '292981763' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'ux/android-daily-') }}
     needs: [linux-verification, linux-build]
     runs-on: ubuntu-24.04
     permissions:
@@ -827,7 +827,7 @@ jobs:
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          python3 -I -B tools/verify-managed-pr-gate.py --head "$PR_HEAD" --tree "$(git rev-parse 'HEAD^{tree}')" --checkout "$(git rev-parse HEAD)" --worker-sha '06bce18be436abcd5a6f78274cd8310b44ecd17d' --roster tools/android-arm-full-phase-roster.txt --out "$RUNNER_TEMP/actual-arm-storage-gate.json"
+          python3 -I -B tools/verify-managed-pr-gate.py --head "$PR_HEAD" --tree "$(git rev-parse 'HEAD^{tree}')" --checkout "$(git rev-parse HEAD)" --worker-sha '3a7c1dc2a3a03d5360626dcc5cf884491993e32c' --roster tools/android-arm-full-phase-roster.txt --out "$RUNNER_TEMP/actual-arm-storage-gate.json"
       - name: Preserve exact ARM managed gate result
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -851,7 +851,7 @@ jobs:
           LINUX_RESULT: ${{ needs.linux-build.result }}
           STORAGE_RESULT: ${{ needs.storage-on-disposable-emulator.result }}
           MANAGED_RESULT: ${{ needs.storage-on-managed-arm64.result }}
-          MANAGED_SCOPE: ${{ github.event_name == 'pull_request' && github.repository_id == '1335945585' && github.repository_owner_id == '292981763' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-0.8.38-b206-1229' }}
+          MANAGED_SCOPE: ${{ github.event_name == 'pull_request' && github.repository_id == '1335945585' && github.repository_owner_id == '292981763' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'ux/android-daily-') }}
         run: |
           printf 'Linux verification: %s\nLinux build: %s\nDevice storage: %s\n' "$VERIFY_RESULT" "$LINUX_RESULT" "$STORAGE_RESULT"
           printf 'Managed ARM device: %s (exact scope: %s)\n' "$MANAGED_RESULT" "$MANAGED_SCOPE"

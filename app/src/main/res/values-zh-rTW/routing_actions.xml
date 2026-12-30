@@ -21,4 +21,8 @@
     <string name="guard_manual">手動重連</string>
     <string name="guard_auto">自動重連</string>
     <string name="guard_path">網路恢復</string>
+    <string name="signed_rule_active_version">本機已驗證版本 v%1$d</string>
+    <string name="signed_rule_highest_version">最高已驗證版本 v%1$d</string>
+    <string name="signed_rule_expiration">簽章到期：%1$s</string>
+    <string name="signed_rule_receipt_missing">缺少本機簽章驗證記錄</string>
 </resources>

@@ -74,4 +74,6 @@
     <string name="cap_delete">記録を削除</string>
     <string name="cap_delete_ask">この端末上の記録を削除します。別の場所に保存したファイルは残ります。</string>
     <string name="cap_note">ファイルには、アプリの接続先アドレスと暗号化されていない内容が含まれます。</string>
+    <string name="ctl_remaining">残り: %1$s</string>
+    <string name="ctl_usage_unavailable">使用量は不明</string>
 </resources>

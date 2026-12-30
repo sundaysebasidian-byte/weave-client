@@ -889,6 +889,7 @@ internal fun leakTitle(finding: LeakFinding): Int = when (finding.name.substring
 internal fun leakText(finding: LeakFinding): Int = when (finding) {
     LeakFinding.TUNNEL_ALL -> R.string.leak_tunnel_all
     LeakFinding.TUNNEL_ONE_FAMILY -> R.string.leak_tunnel_one_family
+    LeakFinding.TUNNEL_UNKNOWN -> R.string.leak_tunnel_unknown
     LeakFinding.TUNNEL_BYPASSED -> R.string.leak_tunnel_bypassed
     LeakFinding.ADDRESS_HIDDEN -> R.string.leak_address_hidden
     LeakFinding.ADDRESS_VISIBLE -> R.string.leak_address_visible

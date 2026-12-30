@@ -191,12 +191,35 @@ internal object TrafficHistoryCodec {
     fun retain(history: TrafficHistory, today: Long): TrafficHistory {
         val consent = history.consent ?: return TrafficHistory(null)
         if (consent.keepDays !in periods) return TrafficHistory(null)
+        if (history.days.size >= 32) return retainByDay(history, today, consent)
         var nodeRows = 0
         return history.copy(days = history.days.asSequence().filter {
             it.epochDay in (today - consent.keepDays + 1)..today && it.key.valid() &&
                 it.count.up >= 0 && it.count.down >= 0 && it.count.appearances >= 0
         }.distinctBy { it.epochDay to it.key }.sortedByDescending { it.epochDay }
             .filter { it.key.axis != EvidenceAxis.NODE || (consent.nodes && ++nodeRows <= 3600) }.toList())
+    }
+
+    // The retention interval is at most 30 days. Bucket by the exact day offset,
+    // preserve first insertion per key and descending-day order, and avoid per-row
+    // Pair<Long, TrafficKey> allocation plus a comparison sort on every foreground read.
+    private fun retainByDay(history: TrafficHistory, today: Long, consent: TrafficConsent): TrafficHistory {
+        val first = today - consent.keepDays + 1
+        val buckets = arrayOfNulls<LinkedHashMap<TrafficKey, TrafficDay>>(consent.keepDays)
+        for (row in history.days) {
+            if (row.epochDay !in first..today || !row.key.valid() ||
+                row.count.up < 0 || row.count.down < 0 || row.count.appearances < 0 ||
+                (row.key.axis == EvidenceAxis.NODE && !consent.nodes)) continue
+            val index = (today - row.epochDay).toInt()
+            val day = buckets[index] ?: linkedMapOf<TrafficKey, TrafficDay>().also { buckets[index] = it }
+            day.putIfAbsent(row.key, row)
+        }
+        var nodeRows = 0
+        val result = ArrayList<TrafficDay>()
+        for (day in buckets) day?.values?.forEach { row ->
+            if (row.key.axis != EvidenceAxis.NODE || ++nodeRows <= 3600) result.add(row)
+        }
+        return history.copy(days = result)
     }
 
     fun encode(history: TrafficHistory): String? {
@@ -222,25 +245,58 @@ internal object TrafficHistoryCodec {
         val uuid = runCatching { UUID.fromString(header[0]) }.getOrNull()?.takeIf { it.toString() == header[0] }
             ?: return TrafficHistory(null)
         val keep = header[1].toIntOrNull()?.takeIf { it in periods } ?: return TrafficHistory(null)
-        return TrafficHistory(TrafficConsent(uuid, keep, nodes), rows.asSequence().mapNotNull { row ->
-            val f = row.split('|', limit = 7)
-            if (f.size != 6) return@mapNotNull null
-            val epoch = f[0].toLongOrNull() ?: return@mapNotNull null
-            // Persisted rows are untrusted. LocalDate.ofEpochDay (used by share())
-            // rejects values outside its supported range; validate before history can
-            // reach presentation so a corrupt row cannot crash the share/export path.
-            if (epoch !in LocalDate.MIN.toEpochDay()..LocalDate.MAX.toEpochDay()) return@mapNotNull null
-            val axis = EvidenceAxis.entries.firstOrNull { it.name == f[1] } ?: return@mapNotNull null
-            // Treat persisted history as untrusted input.  In particular, an old or
-            // hand-edited record with an unknown key must not leak into the route/rule
-            // ranking UI before the next retain() pass has a chance to clean it up.
-            val key = TrafficKey(axis, f[2]).takeIf { it.valid() } ?: return@mapNotNull null
-            val up = f[3].toLongOrNull() ?: return@mapNotNull null
-            val down = f[4].toLongOrNull() ?: return@mapNotNull null
-            val count = f[5].toLongOrNull() ?: return@mapNotNull null
-            if (up < 0 || down < 0 || count < 0) return@mapNotNull null
-            TrafficDay(epoch, key, TrafficCount(up, down, count))
-        }.toList())
+        val minDay = LocalDate.MIN.toEpochDay()
+        val maxDay = LocalDate.MAX.toEpochDay()
+        return TrafficHistory(TrafficConsent(uuid, keep, nodes), buildList {
+            while (rows.hasNext()) {
+                val row = rows.next()
+                val a = row.indexOf('|')
+                if (a < 0) continue
+                val b = row.indexOf('|', a + 1)
+                if (b < 0) continue
+                val c = row.indexOf('|', b + 1)
+                if (c < 0) continue
+                val d = row.indexOf('|', c + 1)
+                if (d < 0) continue
+                val e = row.indexOf('|', d + 1)
+                if (e < 0 || row.indexOf('|', e + 1) >= 0) continue
+                val epoch = longField(row, 0, a) ?: continue
+                // Persisted rows are untrusted. LocalDate.ofEpochDay rejects an out-of-range epoch.
+                if (epoch < minDay || epoch > maxDay) continue
+                val axis = EvidenceAxis.entries.firstOrNull {
+                    it.name.length == b - a - 1 && row.regionMatches(a + 1, it.name, 0, it.name.length)
+                } ?: continue
+                // Keep the exact canonical key validation before any row can reach presentation.
+                val key = TrafficKey(axis, row.substring(b + 1, c)).takeIf { it.valid() } ?: continue
+                val up = longField(row, c + 1, d) ?: continue
+                val down = longField(row, d + 1, e) ?: continue
+                val count = longField(row, e + 1, row.length) ?: continue
+                if (up < 0 || down < 0 || count < 0) continue
+                add(TrafficDay(epoch, key, TrafficCount(up, down, count)))
+            }
+        })
+    }
+
+    /** Same radix-10 signed/Unicode digit and Long overflow behavior as String.toLongOrNull,
+     * with no temporary numeric substring. Accumulate negatively to represent Long.MIN_VALUE. */
+    private fun longField(text: String, start: Int, end: Int): Long? {
+        if (start >= end) return null
+        var i = start
+        val negative = text[i] == '-'
+        if (negative || text[i] == '+') i++
+        if (i == end) return null
+        val limit = if (negative) Long.MIN_VALUE else -Long.MAX_VALUE
+        val multiplyLimit = limit / 10
+        var result = 0L
+        while (i < end) {
+            val ch = text[i++]
+            val digit = if (ch in '0'..'9') ch - '0' else Character.digit(ch, 10)
+            if (digit < 0 || result < multiplyLimit) return null
+            result *= 10
+            if (result < limit + digit) return null
+            result -= digit
+        }
+        return if (negative) result else -result
     }
 
     fun share(history: TrafficHistory): String = shareTotals(history.totals())

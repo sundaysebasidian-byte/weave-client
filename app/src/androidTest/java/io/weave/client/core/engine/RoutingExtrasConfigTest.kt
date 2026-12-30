@@ -6,6 +6,7 @@ import android.content.pm.ApplicationInfo
 import androidx.test.platform.app.InstrumentationRegistry
 import io.weave.client.data.HotspotSettings
 import io.weave.client.data.HotspotStore
+import io.weave.client.data.crossProcessPreferences
 import io.weave.client.domain.NetworkPreferences
 import io.weave.client.domain.RouteKind
 import io.weave.client.domain.RouteTarget
@@ -118,6 +119,21 @@ class RoutingExtrasConfigTest {
         assertEquals(CustomProxyGroupValidator.groupName(group.id), exit())
         hotspot.write(HotspotSettings(enabled = true, node = NodeRef(saved.id, "missing")))
         assertEquals("REJECT", exit())
+    }
+
+    @Test fun malformedPersistedHotspotExitDoesNotBecomeInheritedRoute() = isolated { f ->
+        val saved = f.subscription("One", "name: Alpha, type: socks5, server: 127.0.0.1, port: 1080")
+        val hotspot = HotspotStore(f.context)
+        val preferences = f.context.crossProcessPreferences(HotspotStore.PREFERENCES)
+        hotspot.write(HotspotSettings(enabled = true, node = NodeRef(saved.id, saved.nodes.first().id)))
+        assertTrue(hotspot.read().enabled)
+        assertTrue(preferences.edit().remove("node_id").commit())
+        assertEquals(HotspotSettings(), hotspot.read())
+        assertFalse(accepted(f.assemble().yaml).rules().any { it.startsWith("IN-NAME,weave-hotspot,") })
+        hotspot.write(HotspotSettings(enabled = true))
+        assertTrue(hotspot.read().enabled)
+        assertTrue(preferences.edit().putLong("limit", -1).commit())
+        assertEquals(HotspotSettings(), hotspot.read())
     }
 
     @Test fun anOverrideSurvivesASubscriptionUpdateAndAnswersBeforeOtherRules() = isolated { f ->

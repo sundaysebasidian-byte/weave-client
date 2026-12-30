@@ -55,6 +55,23 @@ class RouteLensResultOwnershipTest {
         compose.onNodeWithTag("route-lens-content").assertDoesNotExist()
     }
 
+    @Test fun offlineRouteExplanationExportsTypedSafeReceiptPreviewWithoutNetworkOrPicker() {
+        val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        compose.setContent { WeaveTheme {
+            RouteLensDialog(emptyList(), RoutingMode.DIRECT, null, NetworkPreferences(), emptyList(), onDismiss = {})
+        } }
+        compose.onNodeWithTag("route-lens-more").performClick()
+        compose.onNodeWithTag("route-lens-domain", useUnmergedTree = true).performTextReplacement("private.example")
+        confirm()
+        compose.onNodeWithTag("route-lens-details").performClick()
+        compose.onNodeWithText(context.getString(io.weave.client.R.string.route_safe_export)).performScrollTo().performClick()
+        compose.waitUntil(8000) { compose.onAllNodesWithTag("export-preview").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("export-preview").assertTextContains("Weave route explanation v1")
+        compose.onNodeWithText("scope=LOCAL_SIMULATION").assertExists()
+        compose.onNodeWithText("decision=GLOBAL_DIRECT").assertExists()
+        compose.onNodeWithText("target=DIRECT").assertExists()
+    }
+
     @Test fun changingIpInvalidatesThePreviousExplanationUntilTheNextExplicitRun() {
         compose.setContent {
             WeaveTheme {

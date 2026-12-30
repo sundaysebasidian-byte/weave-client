@@ -14,6 +14,7 @@
     <string name="leak_item_certificates">الشهادات المضافة</string>
     <string name="leak_tunnel_all">يمر كل من IPv4 وIPv6 عبر النفق.</string>
     <string name="leak_tunnel_one_family">تمر البيانات عبر النفق، ولا يمكن لإصدار IP الآخر الخروج.</string>
+    <string name="leak_tunnel_unknown">لم يُؤكَّد مسار عبر النفق لأي من إصداري IP. النتيجة غير معروفة.</string>
     <string name="leak_tunnel_bypassed">هذه البيانات تتجاوز النفق.</string>
     <string name="leak_address_hidden">ترى المواقع مخرج الوكيل وليس عنوانك الحقيقي.</string>
     <string name="leak_address_visible">يمكن للمواقع رؤية عنوانك الحقيقي.</string>

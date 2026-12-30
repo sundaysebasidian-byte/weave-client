@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.isDisplayed
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsSelected
@@ -370,14 +371,38 @@ class MeasureUiTest {
     @Test fun onlyAnEmptyTargetTakesTheKeyboardWhenParametersOpen() {
         show(Fixture())
         open("tls")
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        fun activeOwnWindow(): Int? = automation.rootInActiveWindow?.let {
+            if (it.packageName?.toString() == context.packageName) it.windowId else null
+        }
+        var initialWindow: Int? = null
+        compose.waitUntil(10_000) {
+            initialWindow = activeOwnWindow()
+            initialWindow != null
+        }
+        val originalWindow = checkNotNull(initialWindow)
         parameters()
         waitForTag("measure-target")
+        // MeasureField deliberately waits for the sheet window before requesting focus.
+        compose.waitUntil(10_000) {
+            compose.onAllNodes(hasTestTag("measure-target") and isFocused()).fetchSemanticsNodes().size == 1
+        }
         compose.onNodeWithTag("measure-target").assertIsFocused().performTextReplacement("site.fixture")
         confirm()
+        // Prove the first sheet was really dismissed before testing the reopened, populated field.
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithTag("measure-target").fetchSemanticsNodes().isEmpty() &&
+                activeOwnWindow() == originalWindow
+        }
         compose.waitForIdle()
         parameters()
         waitForTag("measure-target")
-        compose.onNodeWithTag("measure-target").assertIsNotFocused()
+        compose.waitUntil(10_000) {
+            val window = activeOwnWindow()
+            window != null && window != originalWindow && compose.onNodeWithTag("measure-target").isDisplayed()
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag("measure-target").assert(hasText("site.fixture")).assertIsNotFocused()
     }
 
     @Test fun certificateProblemsAreNamed() {

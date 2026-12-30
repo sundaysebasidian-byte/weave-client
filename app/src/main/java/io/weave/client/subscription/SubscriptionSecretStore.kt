@@ -914,6 +914,15 @@ class SubscriptionSecretStore(
         ProfileStorage.restoreEpoch(appContext) to SourceCadence.stored(snapshot.getString(key(id, "local_cadence"), null))
     }
 
+    internal fun readCadenceMetadata(id: String): SourceCadenceMetadata = locked {
+        val snapshot = preferences
+        check(id in snapshot.getStringSet(KEY_IDS, emptySet()).orEmpty()) { "订阅不存在" }
+        SourceCadenceMetadata(
+            snapshot.getLong(key(id, "updated_at"), 0L).takeIf { it > 0L },
+            snapshot.getInt(key(id, "update_interval_hours"), 0).takeIf { it > 0 },
+        )
+    }
+
     internal fun schedulerHours(global: Int): Int = locked {
         val snapshot = preferences
         val ids = snapshot.getStringSet(KEY_IDS, emptySet()).orEmpty().asSequence()

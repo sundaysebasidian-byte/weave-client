@@ -21,4 +21,8 @@
     <string name="guard_manual">Reconexión manual</string>
     <string name="guard_auto">Reconexión automática</string>
     <string name="guard_path">Red restablecida</string>
+    <string name="signed_rule_active_version">Versión verificada guardada v%1$d</string>
+    <string name="signed_rule_highest_version">Máxima versión verificada v%1$d</string>
+    <string name="signed_rule_expiration">Caducidad de la firma: %1$s</string>
+    <string name="signed_rule_receipt_missing">Sin registro local de verificación</string>
 </resources>
