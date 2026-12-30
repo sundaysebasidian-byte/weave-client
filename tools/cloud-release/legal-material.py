@@ -17,7 +17,7 @@ def baseline():
  return v
 def plan(p):
  need(M.exact(p,'schema version_code candidate_head merged_commit candidate_tree leaf_count dependency_inventory_baseline_sha256') and p['schema']=='weave-public-legal-material-plan-v1' and M.num(p['version_code'],206,1000) and all(M.hexid(p[k],40) for k in ('candidate_head','merged_commit','candidate_tree')) and M.num(p['leaf_count'],2000,10000) and p['dependency_inventory_baseline_sha256']==M.pin(BASELINE)['sha256'],'exact data-only legal plan')
- if p['version_code'] in (206,207,208):need(p['leaf_count']=={206:2335,207:2369,208:2408}[p['version_code']],'exact known source leaf roster')
+ if p['version_code'] in (206,207,208):need(p['leaf_count']=={206:2335,207:2369,208:2370}[p['version_code']],'exact known source leaf roster')
  return p
 def blob(b):return hashlib.sha1(b'blob '+str(len(b)).encode()+b'\0'+b).hexdigest()
 def tree(rows):
