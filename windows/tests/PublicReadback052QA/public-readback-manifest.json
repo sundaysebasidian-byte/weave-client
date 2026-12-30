@@ -1,0 +1,41 @@
+{
+  "scope": "actual live .53 native GUI smoke v2, exact bounded SAM account name, actual v1 live parser/install pass retained",
+  "productCommit": "99214d6860c18e53525acc8e801bd50cf4ed0320",
+  "productTree": "d177397b3ede0c84ba91ac15d25cd6fe09a54af4",
+  "ref": "refs/heads/windows/qa-public-readback-1230-99214d6-053-v1-v2",
+  "releaseId": 504009221,
+  "installerId": 972005705,
+  "feedId": 972005703,
+  "sources": {
+    "windows/tests/PublicReadback052QA/Probe-LivePublishedOffer.ps1": {
+      "bytes": 10872,
+      "sha256": "d05558d3c365f6c1bd79fe1ad1309e1c8e02670d14de2a5de4c82d482c5246bc"
+    },
+    "windows/tests/PublicReadback052QA/Test-PublicReadback.ps1": {
+      "bytes": 15313,
+      "sha256": "0c3521579416831272f5fc57335dcd276ba2b772078f23175f16a14415db0fcf"
+    },
+    "windows/tests/PublicReadback052QA/verify_public_readback_raw.py": {
+      "bytes": 10943,
+      "sha256": "2c5b66c7add021bbb9edbb496e0351c591b6f21cfc531957bd8101026ce52c0c"
+    },
+    "windows/tests/PublicReadback052QA/ExactPublicInstallFunctions.ps1": {
+      "bytes": 22395,
+      "sha256": "59096eb25d011b6b9e8737ae92484a22559ebafd51d899a59c23c09243246bb4"
+    },
+    "windows/tests/Weave.PublicReleaseReadback/Weave.PublicReleaseReadback.csproj": {
+      "bytes": 555,
+      "sha256": "ccd9a2114dd27dc21077b786ac067cfa58aefbf20e2367b6b8f11b6db0d0b0b8"
+    },
+    "windows/tests/Weave.PublicReleaseReadback/Program.cs": {
+      "bytes": 4218,
+      "sha256": "661fc3583b1bd0407edabae1d316b1ad6fcf8f36cf390f1aa6ac754916be6e06"
+    }
+  },
+  "productFiles": {
+    "windows/src/Weave.Windows.Core/WindowsUpdate.cs": "fd09bf1602784ed0b90aeb7b842cbc8100cf9c23",
+    "windows/src/Weave.Windows.Core/UpdateFiles.cs": "aa8a3081bf3720848535261151cb803a3bdec181",
+    "windows/src/Weave.Windows.Core/AtomicFile.cs": "9061a52e65e8158231c3c3315e853cb192ac856e",
+    "windows/src/Weave.Windows/Assets/windows-update-key.der": "66882d48a11e740e1bba754b76ad4c70789bf85d"
+  }
+}
