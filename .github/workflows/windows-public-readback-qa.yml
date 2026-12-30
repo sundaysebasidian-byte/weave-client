@@ -1,0 +1,41 @@
+name: Windows public update readback
+on:
+  push:
+    branches: [windows/qa-public-readback-1230-206ed13-054-owned-frame]
+permissions: {}
+jobs:
+  public_readback:
+    if: ${{ github.repository == 'sundaysebasidian-byte/weave-client' && github.event_name == 'push' && github.run_attempt == 1 && github.ref == 'refs/heads/windows/qa-public-readback-1230-206ed13-054-owned-frame' && github.event.before == '206ed13449225f62d30d1e4e4dfaa62cd0017746' && toJSON(github.event.created) == 'false' && toJSON(github.event.deleted) == 'false' && toJSON(github.event.forced) == 'false' }}
+    runs-on: windows-2022
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.405'
+      - name: Actual published old parser and installed old GUI update offer
+        shell: pwsh
+        run: ./windows/tests/PublicReadback052QA/Test-PublicReadback.ps1 -ManifestSHA256 af7039a3411f6fdab51fcc07f9095bc7e017318a39702b037567495b9e9c5964
+      - name: Strict independent public raw receipt
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $raw=@(& python ./windows/tests/PublicReadback052QA/verify_public_readback_raw.py --raw windows/artifacts/public-readback --head $env:GITHUB_SHA --run $env:GITHUB_RUN_ID --manifest-sha af7039a3411f6fdab51fcc07f9095bc7e017318a39702b037567495b9e9c5964)
+          if($LASTEXITCODE-ne0){throw 'strict public readback RED'}
+          [IO.File]::WriteAllText((Join-Path (Get-Item windows/artifacts/public-readback).FullName 'strict-result.json'),($raw-join "`n"),[Text.UTF8Encoding]::new($false))
+      - name: Preserve only sanitized actual public proof
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Weave-Windows-public-readback-actual
+          path: |
+            windows/artifacts/public-readback/*.json
+            windows/artifacts/public-readback/*.log
+            windows/artifacts/public-readback/*.png
+            windows/artifacts/public-readback/*.txt
+          if-no-files-found: warn
