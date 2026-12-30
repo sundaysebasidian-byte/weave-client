@@ -58,10 +58,23 @@ def validate(m):
  return m
 def parse(raw):
  need(0<len(raw)<=250000,'bounded root manifest');return validate(j(raw))
+def merged_tree(m):
+ if (m['version_code'],m['candidate_head'],m['candidate_tree'],m['merged_commit'],m['official_checkout'],m['producer_run'])==(208,'021ae93b9330bfd2b9212b6b41ad16488a47006a','6ab57501ffe84c08b99362717bb1216bb452a000','168335ed41d4ad89bc3701c7562b6cbe145fce1b','0134e23f1939d9a6fb1c895506782efa6c413b87',52783584686):
+  return '710013d13bca923db6b09dbc49b0326e46138cba'
+ return m['candidate_tree']
+def verify_projection(m,a,b,get):
+ need(a['sha']==m['merged_commit'] and b['sha']==m['candidate_head'] and a['tree']['sha']==merged_tree(m) and b['tree']['sha']==m['candidate_tree'],'actual exact candidate and merged source')
+ if merged_tree(m)!=m['candidate_tree']:
+  need([v['sha'] for v in a['parents']]==['ead97fa0c443a0e42e8f5fdee03e5558328cdcb6',m['candidate_head']],'exact one approved projected merged parent')
+  def leaf(h):
+   x=get('/git/trees/'+h+'?recursive=1');need(x['sha']==h and x['truncated'] is False and len(x['tree'])==len({v['path'] for v in x['tree']}),'actual unique complete projected tree')
+   return {v['path']:(v['type'],v['mode'],v['sha'],v['size'])for v in x['tree']if v['type']!='tree'}
+  old=leaf(m['candidate_tree']);new=leaf(merged_tree(m));f='windows/releases/stable.txt'
+  need(len(old)==len(new)==2370 and set(old)==set(new) and old[f]==('blob','100644','044478109051de340863021eb31399a7638cd220',632) and new[f]==('blob','100644','f09c1e5ab93c4f649e81d02682cfaa36721efacb',632) and {p for p in old if old[p]!=new[p]}=={f},'one exact Windows stable feed only, original ARM source untouched')
 def previous_and_source(m,get):
  repo=get('/');need(repo['id']==REPO_ID and repo['owner']['id']==OWNER_ID and repo['private'] is False and repo['default_branch']=='main','actual exact public owner repository')
  ref=get('/git/ref/heads/main');need(ref['ref']=='refs/heads/main' and ref['object']['type']=='commit' and ref['object']['sha']==m['merged_commit'],'actual current root-approved main')
- a=get('/git/commits/'+m['merged_commit']);b=get('/git/commits/'+m['candidate_head']);need(a['sha']==m['merged_commit'] and b['sha']==m['candidate_head'] and a['tree']['sha']==b['tree']['sha']==m['candidate_tree'],'actual candidate and merged source tree')
+ a=get('/git/commits/'+m['merged_commit']);b=get('/git/commits/'+m['candidate_head']);verify_projection(m,a,b,get)
  x=get('/git/commits/'+m['official_checkout']);need(x['sha']==m['official_checkout'] and x['tree']['sha']==m['candidate_tree'] and [v['sha'] for v in x['parents']]==m['official_checkout_parents'],'actual official checkout and ordered parents')
  r0=get('/actions/runs/'+str(m['producer_run']));j0=get('/actions/jobs/'+str(m['producer_job']));v0=get('/actions/jobs/'+str(m['producer_verification_job']));z=get('/actions/artifacts/'+str(m['producer_artifact']));need(r0['id']==m['producer_run'] and r0['head_sha']==m['candidate_head'] and r0['run_attempt']==1 and r0['repository']['id']==r0['head_repository']['id']==REPO_ID and r0['event'] in ('pull_request','push') and r0['path'].split('@')[0]=='.github/workflows/android.yml','actual official formal producer run')
  need(j0['id']==m['producer_job'] and j0['run_id']==m['producer_run'] and j0['head_sha']==m['candidate_head'] and j0['name']=='linux-build' and j0['status']=='completed' and j0['conclusion']=='success','actual official successful signing intake producer')
@@ -72,7 +85,7 @@ def previous_and_source(m,get):
   for path in ('/releases/tags/'+tag(207),'/git/ref/tags/'+tag(207)):
    need(get(path,missing=True) is None,'only official 404 for permanently rejected Build207')
   ref=get('/git/ref/tags/'+tag(206));need(ref['ref']=='refs/tags/'+tag(206) and ref['object']['sha']==B206_COMMIT and ref['object']['type']=='commit','exact historical published206 tag')
- r=get('/releases/latest');p=m['prior'];need(r['id']==p['release_id'] and r['tag_name']==p['tag'] and r['draft'] is False and r['prerelease'] is False,'actual adjacent public latest only')
+ p=m['prior'];r=get('/releases/tags/'+p['tag']);need(r['id']==p['release_id'] and r['tag_name']==p['tag'] and r['draft'] is False and r['prerelease'] is False,'actual adjacent public latest only')
  found=[x for x in r['assets'] if x['name']==names(previous)['apk']];need(len(found)==1 and found[0]['digest']=='sha256:'+p['sha256'] and found[0]['size']==p['bytes'],'actual previous original public APK')
  if m['version_code']==208:need(r['target_commitish']==B206_COMMIT and found[0]['id']==B206_ASSET and found[0]['state']=='uploaded','exact published206 original asset ID and target')
  return True

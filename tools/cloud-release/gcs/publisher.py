@@ -107,12 +107,12 @@ def legal_intake(c,m,root):
    info=z.getinfo(n);need(not info.is_dir() and not info.flag_bits&1 and info.file_size==x['bytes'],'exact regular legal artifact member')
    with z.open(n) as r,(root/n).open('xb') as f:stream(r,f,x['bytes'],x['sha256'],120)
  p.unlink()
- receipt=M.j((root/'legal-material-receipt.json').read_bytes());need(receipt['schema']=='weave-public-legal-material-v1' and receipt['candidate_tree']==m['candidate_tree'] and receipt['merged_commit']==m['merged_commit'] and receipt['candidate_head']==m['candidate_head'] and receipt['source_tar_sha256']==row['source_tar_sha256'] and receipt['source_members']==row['source_members'] and receipt['notices_members']==row['notices_members'] and receipt['all_members_verified'] is True and receipt['all_17_dependency_contexts_verified'] is True and receipt['native_or_signed_claim'] is False and receipt['published'] is False and receipt['source']=={**{k:m['assets']['source'][k] for k in ('bytes','sha256')},'members':row['source_members']} and receipt['notices']=={**{k:m['assets']['notices'][k] for k in ('bytes','sha256')},'members':row['notices_members']},'actual complete independent legal material custody')
+ receipt=M.j((root/'legal-material-receipt.json').read_bytes());need(receipt['schema']=='weave-public-legal-material-v1' and receipt['candidate_tree']==M.merged_tree(m) and receipt['merged_commit']==m['merged_commit'] and receipt['candidate_head']==m['candidate_head'] and receipt['source_tar_sha256']==row['source_tar_sha256'] and receipt['source_members']==row['source_members'] and receipt['notices_members']==row['notices_members'] and receipt['all_members_verified'] is True and receipt['all_17_dependency_contexts_verified'] is True and receipt['native_or_signed_claim'] is False and receipt['published'] is False and receipt['source']=={**{k:m['assets']['source'][k] for k in ('bytes','sha256')},'members':row['source_members']} and receipt['notices']=={**{k:m['assets']['notices'][k] for k in ('bytes','sha256')},'members':row['notices_members']},'actual complete independent legal material custody')
  for kind,count in [('source',row['source_members']),('notices',row['notices_members'])]:
   p=root/m['assets'][kind]['name']
   with zipfile.ZipFile(p) as z:
    ns=z.namelist();need(len(ns)==len(set(ns))==count and z.testzip() is None,'exact complete legal wrapper CRC/count')
-   x=M.j(z.read('ARCHIVE-INPUTS.json'));need(x['weave']['commit']==m['merged_commit'] and x['weave']['gitTree']==m['candidate_tree'] and x['weave']['sourceArchiveSha256']==row['source_tar_sha256'],'actual legal wrapper source metadata')
+   x=M.j(z.read('ARCHIVE-INPUTS.json'));need(x['weave']['commit']==m['merged_commit'] and x['weave']['gitTree']==M.merged_tree(m) and (M.merged_tree(m)==m['candidate_tree'] or (x['weave']['sourceArchiveOriginCandidateCommit']==m['candidate_head'] and x['weave']['sourceArchiveOriginTree']==m['candidate_tree'])) and x['weave']['sourceArchiveSha256']==row['source_tar_sha256'],'actual legal wrapper source metadata')
  return True
 def check_apk(m,path,tools):
  need(M.pin(path)=={k:m['assets']['apk'][k] for k in ('bytes','sha256')},'exact original signed APK')
@@ -181,7 +181,7 @@ def publish(c,m,root):
  for a in latest['assets']:
   p=wanted[a['name']];asset_check(a,p);url='https://github.com/'+M.REPO+'/releases/download/'+m['tag']+'/'+p['name'];need(a['browser_download_url']==url,'actual public asset URL')
   checks[a['name']]=c.anonymous(url,p)|{'id':a['id']}
- return {'schema':'weave-public-ARM64-release-actual-v1','status':'PUBLIC_RELEASE_ALL_THREE_ANONYMOUS_SHA256_PASS','release_id':rid,'tag':m['tag'],'target_commit':m['merged_commit'],'source_tree':m['candidate_tree'],'published_at':f['published_at'],'assets':checks,'version':m['version_name'],'signer_cert_sha256':M.CERT,'update_page_verified':False}
+ return {'schema':'weave-public-ARM64-release-actual-v1','status':'PUBLIC_RELEASE_ALL_THREE_ANONYMOUS_SHA256_PASS','release_id':rid,'tag':m['tag'],'target_commit':m['merged_commit'],'source_tree':M.merged_tree(m),'published_at':f['published_at'],'assets':checks,'version':m['version_name'],'signer_cert_sha256':M.CERT,'update_page_verified':False}
 def main():
  worker=os.environ.pop('EXPECTED_WORKER_SHA');manifest=os.environ.pop('EXPECTED_MANIFEST_SHA256');context(worker,manifest)
  if os.environ.get('CLAIM_ONLY')=='true':
