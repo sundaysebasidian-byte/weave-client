@@ -91,6 +91,21 @@ echo -n 'impostor app:  '; ./impostor xpc "$(req io.weave.probe.service)"
 say "network before TUN"
 route -n get 1.1.1.1 | grep interface; echo "example.com $(code https://example.com) example.org $(code https://example.org)"
 
+say "diagnose forwarding"
+"$dst/mihomo" -v | head -3
+for stack in mixed gvisor system; do
+  sed "s/stack: .*/stack: $stack/; s/log-level: .*/log-level: debug/" "$w/config.yaml" > "$w/diag.yaml"
+  sudo install -o root -g wheel -m 600 "$w/diag.yaml" "$dst/config.yaml"; sudo rm -f /var/log/weave-probe.log
+  sudo launchctl kickstart system/io.weave.probe.core; sleep 4
+  echo "[$stack] https-by-ip $(curl -sS -o /dev/null -m 8 -w '%{http_code} %{remote_ip}' https://1.1.1.1/cdn-cgi/trace 2>&1 | tr '\n' ' ')"
+  echo "[$stack] https-by-name $(curl -sS -o /dev/null -m 8 -w '%{http_code} %{remote_ip}' https://example.com 2>&1 | tr '\n' ' ')"
+  echo "[$stack] dns via public server: $(dig +short +time=3 +tries=1 @9.9.9.9 example.com | head -1)"
+  netstat -rnf inet | grep -E 'utun|^default|^(1|128)' | head -8; netstat -rnf inet6 | grep utun | head -4
+  sudo launchctl kill TERM system/io.weave.probe.core; sleep 2
+  grep -vE 'level=info msg="\[(Sniffer|DNS)\]' /var/log/weave-probe.log | cut -c1-220 | head -40
+done
+sudo install -o root -g wheel -m 600 "$w/config.yaml" "$dst/config.yaml"
+
 for round in 1 2 3; do
   say "TUN round $round"
   t0=$(python3 -c 'import time;print(time.time())')
