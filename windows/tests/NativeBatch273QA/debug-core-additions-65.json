@@ -1,0 +1,262 @@
+{
+  "Weave.Windows.Core.Tests.ConnectionCloseDispatchTests.CancellationDuringOwnerReadsStopsBeforeTransport": [
+    "6d5249aa-9b03-231c-7173-23a7117a6fa4",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ConnectionCloseDispatchTests.CancellationWhileWaitingDoesNotReleaseUnownedSemaphoreOrSend": [
+    "b17c1420-2d17-e435-9d7a-0d136a9be32d",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ConnectionCloseDispatchTests.NoncurrentOwnerNeverDispatches(reason: \"disconnected\")": [
+    "97334193-8a12-ea39-b82e-f50e2fb553dd",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ConnectionCloseDispatchTests.NoncurrentOwnerNeverDispatches(reason: \"missing\")": [
+    "b25fbcd2-e7e8-0c1d-c07b-e28bcbfd6519",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ConnectionCloseDispatchTests.NoncurrentOwnerNeverDispatches(reason: \"revision moves during owner reads\")": [
+    "5d68a8a1-3729-0c5f-3af7-6db0e3192bd0",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ConnectionCloseDispatchTests.NoncurrentOwnerNeverDispatches(reason: \"same value new owner\")": [
+    "ad6334b1-563f-1d4a-95b2-ad1faad9c456",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ConnectionCloseDispatchTests.NoncurrentOwnerNeverDispatches(reason: \"stale before queue\")": [
+    "f8c47e72-d8a2-47b8-c93e-d28cefa03c36",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ConnectionCloseDispatchTests.QueuedSameEndpointNewRevisionNeverDispatchesOldClose": [
+    "5083cc66-f70a-a749-c1b3-605fde4bcd6a",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ConnectionCloseDispatchTests.QueuedSameExactCurrentOwnerPerformsOneActualDispatch": [
+    "16198bf8-7b60-3efc-0f44-464a1bcf83c7",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ConnectionCloseDispatchTests.TransportErrorPropagatesAndGateIsReusable": [
+    "beb8bbed-8d0b-82b9-ea7b-3d9da5ec142b",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DurableRouteDeleteTests.ExactDeletionRecoversSelectedLegacyDuplicateWithoutDeletingFirstNameMatch": [
+    "75e77961-0ddb-6369-91ff-af6146c93350",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DurableRouteDeleteTests.ExactDeletionRefusesRepeatedSameObjectWithoutWriting": [
+    "f35b31c3-4cfa-51ac-e41d-50cea2152c07",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DurableRouteDeleteTests.ExactDeletionWaitingBehindReplacementCannotDeleteNewSameNameRow": [
+    "952efa8d-9308-e7b4-61e0-167fa077c174",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DurableRouteEditsTests.ExactReviewedEditRejectsInvalidWriterInput(problem: \"changed-name\")": [
+    "c6b18f83-d70a-770e-accc-ebc46078a0ea",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DurableRouteEditsTests.ExactReviewedEditRejectsInvalidWriterInput(problem: \"duplicate-name\")": [
+    "90eadf31-9c68-b495-6cee-cfcb213e2b8e",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DurableRouteEditsTests.ExactReviewedEditRejectsInvalidWriterInput(problem: \"missing-reference\")": [
+    "cda1c0ff-86b2-f68b-e41f-bcb719b8ab46",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DurableRouteEditsTests.ExactReviewedEditRejectsInvalidWriterInput(problem: \"no-replacement\")": [
+    "8d61e9de-acd4-d3cb-9327-46747b182062",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DurableRouteEditsTests.ReviewedEditRevalidatesExactCommittedRuleAndTargetAtGate(change: \"block-no-profile\", mode: 3)": [
+    "e6ab66e7-3507-3632-c491-40064c291ffe",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DurableRouteEditsTests.ReviewedEditRevalidatesExactCommittedRuleAndTargetAtGate(change: \"direct-no-profile\", mode: 2)": [
+    "758d37c2-45aa-6f23-7b62-83317ddd8417",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DurableRouteEditsTests.ReviewedEditRevalidatesExactCommittedRuleAndTargetAtGate(change: \"node-removed\", mode: 1)": [
+    "f333046a-69dc-c674-4bd6-68a56ae17d94",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DurableRouteEditsTests.ReviewedEditRevalidatesExactCommittedRuleAndTargetAtGate(change: \"node-replaced\", mode: 1)": [
+    "291609dd-3d6c-bbd0-a110-e5ba61c9cfcb",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DurableRouteEditsTests.ReviewedEditRevalidatesExactCommittedRuleAndTargetAtGate(change: \"prior-deleted\", mode: 1)": [
+    "b452e807-2f43-1b6e-a163-14c35cc164ae",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DurableRouteEditsTests.ReviewedEditRevalidatesExactCommittedRuleAndTargetAtGate(change: \"prior-failed\", mode: 1)": [
+    "553353db-ce77-cf18-c5c2-20a55a3152ac",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DurableRouteEditsTests.ReviewedEditRevalidatesExactCommittedRuleAndTargetAtGate(change: \"prior-replaced\", mode: 1)": [
+    "b78231e8-92a3-cf35-4d56-67fa8dc4844e",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DurableRouteEditsTests.ReviewedEditRevalidatesExactCommittedRuleAndTargetAtGate(change: \"prior-unrelated\", mode: 1)": [
+    "dbe15145-a5e6-91e2-b6be-60917d38ec75",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DurableRouteEditsTests.ReviewedEditRevalidatesExactCommittedRuleAndTargetAtGate(change: \"profile-duplicate\", mode: 0)": [
+    "05957872-c55e-a756-fda1-fc678f107a85",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DurableRouteEditsTests.ReviewedEditRevalidatesExactCommittedRuleAndTargetAtGate(change: \"profile-removed\", mode: 1)": [
+    "0fcb6f4f-2b00-b015-d6f3-28664087a27e",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DurableRouteEditsTests.ReviewedEditRevalidatesExactCommittedRuleAndTargetAtGate(change: \"profile-replaced\", mode: 1)": [
+    "3b4bb34d-534f-9e78-b032-4a9801f340e3",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.DurableRouteEditsTests.ReviewedEditRevalidatesExactCommittedRuleAndTargetAtGate(change: \"readiness-lost\", mode: 1)": [
+    "5aa40f56-b67f-9e72-750b-6baa26abe68f",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.OperationCancellationTicketTests.AlreadyCanceledLifetimeIsNotRedispatched": [
+    "5d4547c8-07a2-0f63-b1b1-b79dd337467d",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.OperationCancellationTicketTests.CallbackFailureDoesNotEscapeOrInventSuccess": [
+    "b946e2e5-d9e8-2909-462a-0c5ecbe2088c",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.OperationCancellationTicketTests.OrdinaryCompletionDoesNotCancel": [
+    "e57b5362-72fa-b32e-fb20-fddc89071050",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.OperationCancellationTicketTests.RequestsImmediatelyButDoesNotBlockAndDrainsBeforeDisposal": [
+    "528a1956-36e8-8c1b-004b-7866517d007c",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.OperationCancellationTicketTests.StaleOwnerAndWindowClosingNeverCancelNewOperation": [
+    "1be2a37e-af71-0af7-e099-1d449cdd25dc",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.RouteProcessDraftOwnerTests.AwayAndBackSameDraftDoesNotReviveConsentOrFocus": [
+    "ff4a0029-49f7-d8a4-7bf9-0e0992bdcb75",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.RouteProcessDraftOwnerTests.CapturedNewFilledDraftGetsNewOwnerOnly": [
+    "18ec7216-9d2a-d3aa-6915-162a816ceb81",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.RouteProcessDraftOwnerTests.CurrentExactRouteOwnerOnly": [
+    "57aa742d-4ffc-1417-a3c8-28861ce4ebd7",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.RouteProcessDraftOwnerTests.EditThenRestoreExactTextRetiresOldRevision": [
+    "73297ca9-f539-e2c3-a018-a5fe22f21e2d",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.RouteProcessDraftOwnerTests.EqualPageAndViewportInOtherMemoryNeverGuardsThisDraft": [
+    "b6ac7e28-da9c-3fe8-851f-c5c8ae68330f",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SubscriptionEditSourceTests.ExistingHttpsLengthPolicyRemainsInForce": [
+    "5d41c359-6bec-8dea-03de-992d7e63311c",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SubscriptionEditSourceTests.ExistingMalformedRemoteCanStillBeCorrectedToValidNewSource": [
+    "c62264a6-64a0-dd51-03b0-290f013b1565",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SubscriptionEditSourceTests.ExistingRemoteNeverFallsBackToLocalProviderForInvalidEdit(proposed: \" \")": [
+    "effe7399-aa7f-86ec-798f-77ade4428809",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SubscriptionEditSourceTests.ExistingRemoteNeverFallsBackToLocalProviderForInvalidEdit(proposed: \"\")": [
+    "70813632-2fb2-1b2b-f028-ed3d7c5376ee",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SubscriptionEditSourceTests.ExistingRemoteNeverFallsBackToLocalProviderForInvalidEdit(proposed: \"ftp://fixture.invalid/new\")": [
+    "2cbe49e2-9f39-af36-1f97-7dfc10b59839",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SubscriptionEditSourceTests.ExistingRemoteNeverFallsBackToLocalProviderForInvalidEdit(proposed: \"http://fixture.invalid/new\")": [
+    "1f1c0e7c-56dc-cce1-ae3d-dd1a4c084261",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SubscriptionEditSourceTests.ExistingRemoteNeverFallsBackToLocalProviderForInvalidEdit(proposed: \"https://\")": [
+    "70fc7603-5a0c-28c8-9faa-6a87540a7935",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SubscriptionEditSourceTests.ExistingRemoteNeverFallsBackToLocalProviderForInvalidEdit(proposed: \"https://fixture.invalid/path#synthetic-fragment\")": [
+    "84035250-e753-d6d2-ca84-ea0120022873",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SubscriptionEditSourceTests.ExistingRemoteNeverFallsBackToLocalProviderForInvalidEdit(proposed: \"https://fixture.invalid:0/sub\")": [
+    "af62d65e-b34c-af7d-d80a-d3ea9a2fa974",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SubscriptionEditSourceTests.ExistingRemoteNeverFallsBackToLocalProviderForInvalidEdit(proposed: \"https://fixture.invalid:65536/sub\")": [
+    "ca6f66c6-f9a5-43e0-3472-ffae17129572",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SubscriptionEditSourceTests.ExistingRemoteNeverFallsBackToLocalProviderForInvalidEdit(proposed: \"https://local-host.local/sub\")": [
+    "0cf2012d-e118-190f-64dc-518a38fa9167",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SubscriptionEditSourceTests.ExistingRemoteNeverFallsBackToLocalProviderForInvalidEdit(proposed: \"https://localhost/sub\")": [
+    "f56b4577-5e8f-fcb4-5d07-33ac421b36f3",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SubscriptionEditSourceTests.ExistingRemoteNeverFallsBackToLocalProviderForInvalidEdit(proposed: \"https://nested.localhost/sub\")": [
+    "63f3a33f-3cfd-ce74-9a3f-8cc24d384ac7",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SubscriptionEditSourceTests.ExistingRemoteNeverFallsBackToLocalProviderForInvalidEdit(proposed: \"https://synthetic-user:synthetic-password@fixture.\"···)": [
+    "0fb49cae-9d1f-76d3-7c10-6ed4a6cb6bce",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SubscriptionEditSourceTests.ExistingRemoteNeverFallsBackToLocalProviderForInvalidEdit(proposed: \"invalid scheme\")": [
+    "19cbd4ab-f99b-958a-9fea-71de964a0eb2",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SubscriptionEditSourceTests.ExistingRemoteNeverFallsBackToLocalProviderForInvalidEdit(proposed: null)": [
+    "5ff2cf83-d6e3-4cfa-3c26-8fc2032cfcaa",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SubscriptionEditSourceTests.OnlyExactlyUnchangedLocalSourceMayKeepLocalBody(local: \"clipboard://manual\")": [
+    "97cd5004-dbd5-afff-d043-fb68174de2b7",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SubscriptionEditSourceTests.OnlyExactlyUnchangedLocalSourceMayKeepLocalBody(local: \"clipboard://manual/0000000000000000000000000000000\"···)": [
+    "1a50d28d-d527-6c1b-a1a0-732c2af56558",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SubscriptionEditSourceTests.OnlyExactlyUnchangedLocalSourceMayKeepLocalBody(local: \"fixture file.yaml \")": [
+    "38e50836-4e02-d5bc-e04e-f806e1965972",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SubscriptionEditSourceTests.OnlyExactlyUnchangedLocalSourceMayKeepLocalBody(local: \"fixture.yaml\")": [
+    "06063ea8-cb91-ac84-e450-630de609beec",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SubscriptionEditSourceTests.ValidRemoteUsesCanonicalExistingDownloaderUri(proposed: \"  https://fixture.invalid/new  \", canonical: \"https://fixture.invalid/new\")": [
+    "84913224-28b6-e500-b380-54c462fd7562",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SubscriptionEditSourceTests.ValidRemoteUsesCanonicalExistingDownloaderUri(proposed: \"HTTPS://FIXTURE.INVALID/new\", canonical: \"https://fixture.invalid/new\")": [
+    "de7830d0-be4b-0f10-1732-8aadc1e86cd3",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SubscriptionEditSourceTests.ValidRemoteUsesCanonicalExistingDownloaderUri(proposed: \"https://fixture.invalid/new\", canonical: \"https://fixture.invalid/new\")": [
+    "9aa3f0d6-8d22-6a6d-252b-df6502c59b03",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SubscriptionEditSourceTests.ValidRemoteUsesCanonicalExistingDownloaderUri(proposed: \"https://fixture.invalid/sub?x=%2F\", canonical: \"https://fixture.invalid/sub?x=%2F\")": [
+    "e1d929ad-c2a0-a223-ec62-ed3c993a7708",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SubscriptionEditSourceTests.ValidRemoteUsesCanonicalExistingDownloaderUri(proposed: \"https://fixture.invalid:443\", canonical: \"https://fixture.invalid/\")": [
+    "c961dcc8-5a5e-c126-94d7-34b31822ae3e",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.SubscriptionEditSourceTests.ValidRemoteUsesCanonicalExistingDownloaderUri(proposed: \"https://fixture.invalid:8443/sub?fixture=1\", canonical: \"https://fixture.invalid:8443/sub?fixture=1\")": [
+    "cca78c8f-a069-4d23-c0a2-1b2ee15b1128",
+    "Passed"
+  ]
+}
