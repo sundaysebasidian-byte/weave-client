@@ -1,17 +1,34 @@
 #!/usr/bin/env python3
 import importlib.util
 from pathlib import Path
+import re
 import unittest
 
-spec = importlib.util.spec_from_file_location("storage_roster", Path(__file__).with_name("verify-android-storage-roster.py"))
+TOOLS = Path(__file__).parent
+spec = importlib.util.spec_from_file_location("storage_roster", TOOLS / "verify-android-storage-roster.py")
 verifier = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(verifier)
+ROSTER = verifier.ROSTER.read_text()
+SCRIPT = (TOOLS / "test-android-storage.sh").read_text()
 
 
-class StorageRosterTests(unittest.TestCase):
-    roster = Path(__file__).with_name("android-storage-test-roster.txt").read_text()
-    names = roster.splitlines()
-    b200 = ('io.weave.client.subscription.QrImageReaderIntegrationTest#largePhotoAndOwnedBitmapDecodeTheSameUnicodePayload', 'io.weave.client.subscription.QrLumaIntegrationTest#imageStripsMatchKotlinAndRespectOutputBoundaries', 'io.weave.client.subscription.QrLumaIntegrationTest#importsLargePngAndComparesLuminancePathsOnArt', 'io.weave.client.transfer.DavIncomingStageAndroidTest#realAtomicFilesKeepOldAndNewVersionsAcrossFailedAndConfirmedPublication')
+def selectors(variable):
+    """Read what the device script passes to the runner for one phase."""
+    if variable == "quality_cases":
+        return re.search(r"^quality_cases=\(\n(.*?)\n\)$", SCRIPT, re.M | re.S)[1].replace("'", "").split()
+    return ",".join(re.findall(rf"^{variable}\+?=,?(.*)$", SCRIPT, re.M)).split(",")
+
+
+def expand(selector):
+    if "#" in selector:
+        return [selector]
+    source = TOOLS.parent / "app/src/androidTest/java" / (selector.replace(".", "/") + ".kt")
+    methods = re.findall(r"^\s*@Test\b(?:\([^\n]*\))?\s+fun\s+(\w+)", source.read_text(), re.M)
+    return [f"{selector}#{method}" for method in methods]
+
+
+class DeviceRosterTests(unittest.TestCase):
+    names = verifier.phase_names(ROSTER, "storage")
 
     @staticmethod
     def event(identity, code):
@@ -21,108 +38,48 @@ class StorageRosterTests(unittest.TestCase):
     def transcript(self, names):
         return "".join(self.event(name, 1) + self.event(name, 0) for name in names) + f"OK ({len(names)} tests)\n"
 
-    def test_exact_roster_passes(self):
-        verifier.verify(self.roster, self.transcript(self.names))
+    def test_every_phase_passes_with_its_exact_roster(self):
+        for phase in ("storage", "routing", "import", "quality", "vpn", "picker"):
+            names = verifier.phase_names(ROSTER, phase)
+            verifier.verify(names, self.transcript(names))
 
-    def test_stale_count_and_same_count_replacement_fail(self):
-        for names in (self.names[:154], self.names[:-1] + ["io.weave.fixture.Unrelated#bad"]):
-            with self.assertRaises(ValueError):
-                verifier.verify(self.roster, self.transcript(names))
+    # A test added to a selected class, or a renamed one, must be caught before any emulator starts.
+    def test_the_device_script_selects_exactly_the_roster(self):
+        for phase, variable in (("storage", "classes"), ("routing", "routing_classes"),
+                                ("quality", "quality_cases"), ("vpn", "vpn_classes")):
+            selected = [name for selector in selectors(variable) for name in expand(selector)]
+            with self.subTest(phase=phase):
+                self.assertCountEqual(selected, verifier.phase_names(ROSTER, phase))
 
-    def test_duplicate_skip_and_unstarted_pass_fail(self):
-        actual = self.transcript(self.names)
+    def test_missing_replaced_or_repeated_tests_fail(self):
+        actual, first = self.transcript(self.names), self.names[0]
         for changed in (
-            actual + self.event(self.names[0], 1),
-            actual.replace(self.event(self.names[0], 0), self.event(self.names[0], -2)),
-            actual.replace(self.event(self.names[0], 1), ""),
+            self.transcript(self.names[:-1]),
+            self.transcript(self.names[:-1] + ["io.weave.fixture.Unrelated#bad"]),
+            actual + self.event(first, 1),
+            actual + self.event(first, 0),
+            actual.replace(self.event(first, 1), ""),
+            actual.replace(self.event(first, 0), ""),
         ):
             with self.assertRaises(ValueError):
-                verifier.verify(self.roster, changed)
+                verifier.verify(self.names, changed)
 
-    def test_build198_exact_added_storage_identity_and_stale_171_fail(self):
-        added = "io.weave.client.subscription.SubscriptionStoreIntegrationTest#incompleteCounterReceiptKeepsQuotaAlertWhileExpiryAdvances"
-        b199 = "io.weave.client.routing.RemoteRuleSetStoreIntegrationTest#ruleSetNameAtSupplementaryBoundarySurvivesEncryptedIndexRoundTrip"
-        self.assertEqual(verifier.EXPECTED_COUNT, 177)
-        self.assertEqual(len(self.names), 177)
-        self.assertEqual(self.names.count(added), 1)
-        self.assertEqual(self.names.count(b199), 1)
-        b199_names = [name for name in self.names if name not in self.b200]
-        self.assertEqual(len(b199_names), 173)
-        b198_names = [name for name in b199_names if name != b199]
-        self.assertEqual(len(b198_names), 172)
-        old_names = [name for name in b198_names if name != added]
-        self.assertEqual(len(old_names), 171)
-        actual = self.transcript(self.names)
-        for candidate in (
-            self.transcript(old_names),
-            actual.replace(self.event(added, 1), ""),
-            actual.replace(self.event(added, 0), ""),
-            actual + self.event(added, 1),
-            actual + self.event(added, 0),
-            actual.replace("OK (177 tests)", "OK (171 tests)"),
-            actual.replace(added.split("#")[1], "staleQuotaReceipt"),
-        ):
+    def test_failed_and_skipped_tests_fail(self):
+        # JUnit still prints OK when an assumption skipped a test (-3 or -4).
+        for code in (-1, -2, -3, -4):
             with self.assertRaises(ValueError):
-                verifier.verify(self.roster, candidate)
-        with self.assertRaises(ValueError):
-            verifier.verify("\n".join(old_names), actual)
-
-    def test_build199_exact_rule_set_identity_and_stale_172_fail(self):
-        added = "io.weave.client.routing.RemoteRuleSetStoreIntegrationTest#ruleSetNameAtSupplementaryBoundarySurvivesEncryptedIndexRoundTrip"
-        self.assertEqual(verifier.EXPECTED_COUNT, 177)
-        self.assertEqual(len(self.names), 177)
-        self.assertEqual(self.names.count(added), 1)
-        prior = [name for name in self.names if name != added and name not in self.b200]
-        self.assertEqual(len(prior), 172)
-        actual = self.transcript(self.names)
-        for candidate in (
-            self.transcript(prior),
-            actual.replace(self.event(added, 1), ""),
-            actual.replace(self.event(added, 0), ""),
-            actual + self.event(added, 1),
-            actual + self.event(added, 0),
-            actual.replace("OK (177 tests)", "OK (172 tests)"),
-            actual.replace(added.split("#")[1], "staleRuleSetNameReceipt"),
-            self.transcript(prior + ["io.weave.fixture.Unrelated#bad"]),
-        ):
-            with self.assertRaises(ValueError):
-                verifier.verify(self.roster, candidate)
-        with self.assertRaises(ValueError):
-            verifier.verify("\n".join(prior), actual)
-
-    def test_build200_exact_new_four_and_stale_173_fail(self):
-        self.assertEqual(verifier.EXPECTED_COUNT, 177)
-        self.assertEqual(len(self.names), 177)
-        prior = [name for name in self.names if name not in self.b200]
-        self.assertEqual(len(prior), 173)
-        actual = self.transcript(self.names)
-        with self.assertRaises(ValueError):
-            verifier.verify(self.roster, self.transcript(prior))
-        with self.assertRaises(ValueError):
-            verifier.verify(self.roster, actual.replace("OK (177 tests)", "OK (173 tests)"))
-        for added in self.b200:
-            self.assertEqual(self.names.count(added), 1)
-            for candidate in (
-                actual.replace(self.event(added, 1), ""),
-                actual.replace(self.event(added, 0), ""),
-                actual + self.event(added, 1),
-                actual + self.event(added, 0),
-                actual.replace(added.split("#")[1], "unrelatedReceipt"),
-            ):
-                with self.assertRaises(ValueError):
-                    verifier.verify(self.roster, candidate)
-        with self.assertRaises(ValueError):
-            verifier.verify("\n".join(prior), actual)
+                verifier.verify(self.names, self.transcript(self.names).replace(
+                    self.event(self.names[0], 0), self.event(self.names[0], code)))
 
     def test_missing_summary_or_invalid_roster_fails(self):
         actual = self.transcript(self.names)
-        for roster, result in (
-            (self.roster, actual.replace(f"OK ({verifier.EXPECTED_COUNT} tests)", "")),
-            ("\n".join(self.names[:154]), actual),
-            ("\n".join(self.names[:-1] + self.names[:1]), actual),
+        for names, result in (
+            (self.names, actual.replace(f"OK ({len(self.names)} tests)", "")),
+            (self.names[:-1] + self.names[:1], actual),
+            ([], "OK (0 tests)\n"),
         ):
             with self.assertRaises(ValueError):
-                verifier.verify(roster, result)
+                verifier.verify(names, result)
 
 
 if __name__ == "__main__":

@@ -1,19 +1,21 @@
 #!/usr/bin/env python3
-"""Verify every pinned storage instrumentation method was started and passed once."""
+"""Verify that every instrumentation method the roster names for a phase started and passed once."""
 import collections
 import pathlib
 import re
 import sys
 
 IDENTITY = re.compile(r"[A-Za-z0-9_.$]+#[A-Za-z0-9_$]+")
-EXPECTED_COUNT = 177
+ROSTER = pathlib.Path(__file__).with_name("android-arm-full-phase-roster.txt")
 
 
-def verify(roster_text: str, result_text: str) -> None:
-    names = roster_text.splitlines()
-    if (len(names) != EXPECTED_COUNT or len(set(names)) != EXPECTED_COUNT
-            or any(not IDENTITY.fullmatch(name) for name in names)):
-        raise ValueError("Invalid pinned storage test roster")
+def phase_names(roster_text: str, phase: str) -> list[str]:
+    return [name for row, name in (line.split("|", 1) for line in roster_text.splitlines()) if row == phase]
+
+
+def verify(names: list[str], result_text: str) -> None:
+    if not names or len(set(names)) != len(names) or any(not IDENTITY.fullmatch(name) for name in names):
+        raise ValueError("Invalid test roster")
     expected = set(names)
     started = collections.Counter()
     passed = collections.Counter()
@@ -33,32 +35,33 @@ def verify(roster_text: str, result_text: str) -> None:
             identity = f"{test_class}#{test_method}"
             code = line.split(":", 1)[1].strip()
             if identity not in expected:
-                raise ValueError(f"Unexpected storage test: {identity}")
+                raise ValueError(f"Unexpected test: {identity}")
             if code == "1":
                 started[identity] += 1
                 if started[identity] != 1:
-                    raise ValueError(f"Repeated storage test start: {identity}")
+                    raise ValueError(f"Repeated test start: {identity}")
             elif code == "0":
                 if started[identity] != 1:
-                    raise ValueError(f"Storage test passed without a start: {identity}")
+                    raise ValueError(f"Test passed without a start: {identity}")
                 passed[identity] += 1
                 if passed[identity] != 1:
-                    raise ValueError(f"Repeated storage test pass: {identity}")
+                    raise ValueError(f"Repeated test pass: {identity}")
             else:
-                raise ValueError(f"Unsuccessful storage test: {identity}, code {code}")
+                raise ValueError(f"Unsuccessful test: {identity}, code {code}")
             test_class = test_method = None
     if test_class is not None or test_method is not None:
-        raise ValueError("Incomplete final storage test identity")
+        raise ValueError("Incomplete final test identity")
     if set(started) != expected or set(passed) != expected:
         raise ValueError(f"Missing starts: {sorted(expected - set(started))}; missing passes: {sorted(expected - set(passed))}")
-    if f"OK ({EXPECTED_COUNT} tests)" not in result_text.splitlines():
-        raise ValueError("Storage success summary missing")
+    if f"OK ({len(names)} tests)" not in result_text.splitlines():
+        raise ValueError("Success summary missing")
 
 
 if __name__ == "__main__":
+    phase, result = sys.argv[1:]
     try:
-        roster, result = map(pathlib.Path, sys.argv[1:])
-        verify(roster.read_text(encoding="utf-8"), result.read_text(encoding="utf-8"))
+        names = phase_names(ROSTER.read_text(encoding="utf-8"), phase)
+        verify(names, pathlib.Path(result).read_text(encoding="utf-8", errors="replace"))
     except (OSError, ValueError) as error:
-        raise SystemExit(str(error))
-    print(f"Storage exact identities: {EXPECTED_COUNT} started once, passed once, zero unexpected or unsuccessful")
+        raise SystemExit(f"{phase}: {error}")
+    print(f"{phase}: all {len(names)} tests passed")

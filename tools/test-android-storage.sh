@@ -59,30 +59,6 @@ test_id=$("$aapt2" dump packagename "$test_apk")
 [[ $product_id =~ ^io\.weave\.client(\.next)?$ && $test_id == "$product_id.test" ]] ||
   { echo 'Unexpected debug/test APK identities.' >&2; exit 1; }
 component="$test_id/androidx.test.runner.AndroidJUnitRunner"
-if [[ -n ${WEAVE_STABLE_DEBUG_APK:-} ]]; then
-  [[ $("$aapt2" dump packagename "$WEAVE_STABLE_DEBUG_APK") == "$product_id" ]]
-  printf '%s\n' "${WEAVE_STABLE_DEBUG_REF:?Published source ref required}" > "$results/control-ref.txt"
-  # Both are clean installs on the same explicitly disposable AVD. This is an ABI-matched
-  # rebuild of the published source, not the signed ARM64 binary or an upgrade assertion.
-  smoke_start() {
-    local phase=$1 apk=$2 attempt
-    "${target[@]}" install "$apk" > "$results/$phase-install.txt"
-    "${target[@]}" shell am start -W -n "$product_id/io.weave.client.MainActivity" > "$results/$phase-launch.txt"
-    for attempt in {1..25}; do
-      "${target[@]}" shell dumpsys window > "$results/$phase-window.txt"
-      if grep -F 'mCurrentFocus=' "$results/$phase-window.txt" | grep -Fq "$product_id/"; then
-        "${target[@]}" exec-out screencap -p > "$results/$phase-startup.png"
-        "${target[@]}" uninstall "$product_id" > "$results/$phase-cleanup.txt"
-        return 0
-      fi
-      sleep 1
-    done
-    echo "App did not own the foreground during the $phase smoke; see the preserved window and logs." >&2
-    return 1
-  }
-  smoke_start stable "$WEAVE_STABLE_DEBUG_APK"
-  smoke_start candidate "$product_apk"
-fi
 "${target[@]}" install -r "$product_apk"
 "${target[@]}" install -r "$test_apk"
 "${target[@]}" shell pm list instrumentation "$product_id" | tr -d '\r' |
@@ -98,34 +74,24 @@ classes+=,io.weave.client.subscription.QrImageReaderIntegrationTest#capturedProv
 classes+=,io.weave.client.subscription.QrLumaIntegrationTest#imageStripsMatchKotlinAndRespectOutputBoundaries
 classes+=,io.weave.client.subscription.QrLumaIntegrationTest#importsLargePngAndComparesLuminancePathsOnArt
 classes+=,io.weave.client.transfer.DavIncomingStageAndroidTest#realAtomicFilesKeepOldAndNewVersionsAcrossFailedAndConfirmedPublication
-instrument_args=(-e weaveIsolatedEmulator 1 -e class "$classes")
 slow_timing=()
 if [[ ${WEAVE_HOSTED_SLOW_TIMING:-} == 1 ]]; then
   slow_timing=(-e weaveHostedSlowTiming 1)
 fi
-"${target[@]}" shell am instrument -w -r "${instrument_args[@]}" ${slow_timing[@]+"${slow_timing[@]}"} \
-  "$component" 2>&1 | tee "$results/instrumentation.txt" | awk '
-    /^INSTRUMENTATION_STATUS: (class|current|test)=[A-Za-z0-9_.$]+\r?$/ ||
-    /^INSTRUMENTATION_STATUS_CODE: -?[0-9]+\r?$/ { print; fflush() }
-  '
-if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$results/instrumentation.txt" ||
-   ! grep -Eq '^OK \([1-9][0-9]* tests?\)' "$results/instrumentation.txt"; then
-  echo "Storage instrumentation failed; see the preserved instrumentation receipt." >&2
-  exit 1
-fi
-grep -E '^Time:|^OK \(' "$results/instrumentation.txt"
 
-for node_case in crossSourceTagsAreEncryptedAtomicAndStableAcrossSameSourceRefresh \
-  staleBatchTagUndoCannotOverwriteALaterIdenticalLabel \
-  batchManualRenamePreservesIdsSecretsAndRejectsStaleRowsAtomically \
-  concurrentFirstReadCannotReplaceAPublishedCommit \
-  staleQueueSkipsDeletedAndManuallyRefreshedSourcesWithoutHttp \
-  disabledOrMeteredDuringRefreshNeverAppliesPendingData \
-  unchangedProviderResponseUpdatesQuotaWithoutRestartingTheTunnelOrInvalidatingPins \
-  refreshWithoutAnyRemovedIdentityNeverLoadsPinStores \
-  incompleteCounterReceiptKeepsQuotaAlertWhileExpiryAdvances; do
-  grep -Fx "INSTRUMENTATION_STATUS: test=$node_case" "$results/instrumentation.txt"
-done
+# Every case the roster names for this phase must have started and passed exactly once.
+verify_phase() {
+  python3 "$root/tools/verify-android-storage-roster.py" "$1" "$2" || {
+    show_instrumentation_failures "$2"
+    return 1
+  }
+}
+
+storage_phase() {
+  "${target[@]}" shell am instrument -w -r -e weaveIsolatedEmulator 1 -e class "$classes" \
+    ${slow_timing[@]+"${slow_timing[@]}"} "$component" > "$results/instrumentation.txt" 2>&1
+  verify_phase storage "$results/instrumentation.txt"
+}
 
 # Run these separately so product flows and the storage/recovery tests each retain a receipt.
 # The stock Intel emulator can return no active accessibility window. Exercise the visible
@@ -165,36 +131,19 @@ routing_classes+=,io.weave.client.core.share.ShareGuideServerTest#thePageFollows
 routing_classes+=,io.weave.client.core.share.ShareGuideServerTest#aHotspotShareServesOnlyItsOwnGrantsAndStopsWithSharing
 routing_classes+=,io.weave.client.core.share.ShareGuideServerTest#acceptedPartialRequestsAreRetiredWhenSharingChangesOrStops
 routing_classes+=,io.weave.client.core.share.ShareGuideServerTest#silentClientsCannotBlockThePageForLong
-"${target[@]}" shell am instrument -w -r ${slow_timing[@]+"${slow_timing[@]}"} -e isolatedRoutingTest true -e class "$routing_classes" \
-  "$component" > "$results/routing-instrumentation.txt" 2>&1
-# Includes the native startup matrix and the cancellable recovery control.
-expected_routing_tests=66
-grep -Fx "OK ($expected_routing_tests tests)" "$results/routing-instrumentation.txt" || {
-  printf 'Expected %s passing routing tests; instrumentation summary:\n' "$expected_routing_tests" >&2
-  grep -E '^OK \(|^Tests run:' "$results/routing-instrumentation.txt" >&2 || true
-  show_instrumentation_failures "$results/routing-instrumentation.txt"
-  exit 1
+
+routing_phase() {
+  "${target[@]}" shell am instrument -w -r ${slow_timing[@]+"${slow_timing[@]}"} -e isolatedRoutingTest true \
+    -e class "$routing_classes" "$component" > "$results/routing-instrumentation.txt" 2>&1
+  verify_phase routing "$results/routing-instrumentation.txt"
 }
-awk -v expected="$expected_routing_tests" '
-  /^INSTRUMENTATION_STATUS_CODE: 1\r?$/ { started++ }
-  /^INSTRUMENTATION_STATUS_CODE: 0\r?$/ { passed++ }
-  /^INSTRUMENTATION_STATUS_CODE: -[0-9]+\r?$/ { unsuccessful++ }
-  END {
-    printf "Routing journeys: %d started, %d passed, %d unsuccessful\n", started, passed, unsuccessful
-    exit !(started == expected && passed == expected && unsuccessful == 0)
-  }
-' "$results/routing-instrumentation.txt"
 
 # Verify the installed manifest through PackageManager without launching a subscription or VPN.
-"${target[@]}" shell am instrument -w -r -e class io.weave.client.subscription.ExternalImportDispatchTest \
-  "$component" > "$results/import-dispatch-instrumentation.txt" 2>&1
-grep -Fx "OK (3 tests)" "$results/import-dispatch-instrumentation.txt"
-awk '
-  /^INSTRUMENTATION_STATUS_CODE: 1\r?$/ { started++ }
-  /^INSTRUMENTATION_STATUS_CODE: 0\r?$/ { passed++ }
-  /^INSTRUMENTATION_STATUS_CODE: -[0-9]+\r?$/ { unsuccessful++ }
-  END { exit !(started == 3 && passed == 3 && unsuccessful == 0) }
-' "$results/import-dispatch-instrumentation.txt"
+import_phase() {
+  "${target[@]}" shell am instrument -w -r -e class io.weave.client.subscription.ExternalImportDispatchTest \
+    "$component" > "$results/import-dispatch-instrumentation.txt" 2>&1
+  verify_phase import "$results/import-dispatch-instrumentation.txt"
+}
 
 # Extra isolated interaction cases; keep the existing storage, routing and manifest receipts unchanged.
 quality_cases=(
@@ -474,81 +423,66 @@ quality_cases=(
   io.weave.client.ui.LibraryToolsUiTest#pendingCatalogRetainsComparisonIntentWithoutResurrectingCancelledSelection
   io.weave.client.ui.RuleSetSaveFailureTest#oldSaveCannotCloseReopenedEditorForTheSameSet
 )
-if [[ $(printf '%s\n' "${quality_cases[@]}" | LC_ALL=C sort -u | awk 'END { print NR }') != "${#quality_cases[@]}" ]]; then
-  echo "Android regression case names must be unique." >&2
-  exit 1
-fi
 quality_filter=$(IFS=,; printf '%s' "${quality_cases[*]}")
 settings_capture_run=hosted
-"${target[@]}" shell run-as "$product_id" rm -f cache/weave-b197-native-performance.txt
-"${target[@]}" shell am instrument -w -r ${slow_timing[@]+"${slow_timing[@]}"} -e isolatedLocalHistoryTest true -e captureUi true -e weaveQaRun "$settings_capture_run" -e class "$quality_filter" \
-  "$component" > "$results/quality-regressions.txt" 2>&1
-grep -Fx "OK (${#quality_cases[@]} tests)" "$results/quality-regressions.txt" || {
-  show_instrumentation_failures "$results/quality-regressions.txt"
-  exit 1
+
+quality_phase() {
+  "${target[@]}" shell run-as "$product_id" rm -f cache/weave-b197-native-performance.txt
+  "${target[@]}" shell am instrument -w -r ${slow_timing[@]+"${slow_timing[@]}"} -e isolatedLocalHistoryTest true -e captureUi true -e weaveQaRun "$settings_capture_run" -e class "$quality_filter" \
+    "$component" > "$results/quality-regressions.txt" 2>&1
+  verify_phase quality "$results/quality-regressions.txt"
+
+  # Fresh native benchmark artifact from the named instrumentation method, no shared device data.
+  "${target[@]}" exec-out run-as "$product_id" cat cache/weave-b197-native-performance.txt > "$results/b197-native-performance.txt"
+  python3 "$root/tools/read-android-b197-benchmarks.py" --native "$results/b197-native-performance.txt"
+
+  # These files are generated by the real screen with synthetic settings only.
+  for screen in settings settings-about settings-dark settings-search settings-category-dark; do
+    "${target[@]}" pull "/sdcard/Android/data/$product_id/files/qa/settings/$settings_capture_run/$screen.png"     "$results/$screen.png"
+    test -s "$results/$screen.png"
+  done
+
+  "${target[@]}" pull "/sdcard/Android/data/$product_id/files/qa/rc108/after-connection-actions.png" "$results/connection-actions.png"
+  test -s "$results/connection-actions.png"
+
+  "${target[@]}" exec-out run-as "$product_id" cat cache/weave-local-link-history.png > "$results/link-history.png"
+  test -s "$results/link-history.png"
+
+  for screen in ux10-route-search ux10-subscription-search; do
+    "${target[@]}" exec-out run-as "$product_id" cat "cache/$screen.png" > "$results/$screen.png"
+    test -s "$results/$screen.png"
+  done
 }
-awk -v expected="$quality_filter" '
-  BEGIN { count = split(expected, cases, ","); for (i = 1; i <= count; i++) named[cases[i]] = 1 }
-  { sub(/\r$/, "") }
-  /^INSTRUMENTATION_STATUS: class=/ { cls = substr($0, index($0, "=") + 1) }
-  /^INSTRUMENTATION_STATUS: test=/ { method = substr($0, index($0, "=") + 1) }
-  /^INSTRUMENTATION_STATUS_CODE:/ {
-    id = cls "#" method
-    if (!(id in named)) bad++
-    else if ($2 == 1) starts[id]++
-    else if ($2 == 0) passes[id]++
-    else bad++
-    cls = method = ""
-  }
-  END {
-    for (id in named) if (starts[id] != 1 || passes[id] != 1) bad++
-    exit (bad != 0)
-  }
-' "$results/quality-regressions.txt"
-
-# Fresh native benchmark artifact from the named instrumentation method, no shared device data.
-"${target[@]}" exec-out run-as "$product_id" cat cache/weave-b197-native-performance.txt > "$results/b197-native-performance.txt"
-python3 tools/read-android-b197-benchmarks.py --native "$results/b197-native-performance.txt"
-
-# These files are generated by the real screen with synthetic settings only.
-for screen in settings settings-about settings-dark settings-search settings-category-dark; do
-  "${target[@]}" pull "/sdcard/Android/data/$product_id/files/qa/settings/$settings_capture_run/$screen.png"     "$results/$screen.png"
-  test -s "$results/$screen.png"
-done
-
-"${target[@]}" pull "/sdcard/Android/data/$product_id/files/qa/rc108/after-connection-actions.png" "$results/connection-actions.png"
-test -s "$results/connection-actions.png"
-
-"${target[@]}" exec-out run-as "$product_id" cat cache/weave-local-link-history.png > "$results/link-history.png"
-test -s "$results/link-history.png"
-
-for screen in ux10-route-search ux10-subscription-search; do
-  "${target[@]}" exec-out run-as "$product_id" cat "cache/$screen.png" > "$results/$screen.png"
-  test -s "$results/$screen.png"
-done
 
 # The network tools against the real core and TUN, with a local proxy and no real destination.
 # Granting the VPN app-op replaces the system consent dialog on this disposable guest only.
 vpn_classes=io.weave.client.core.engine.NetworkRecordsVpnTest,io.weave.client.core.engine.MeasureVpnTest,io.weave.client.core.engine.AppControlVpnTest,io.weave.client.core.hotspot.HotspotShareDeviceTest
-vpn_args=(-e isolatedVpnTest true -e class "$vpn_classes")
-# An earlier run's backup picker leaves airplane mode on. The hotspot takes over Wi-Fi, so a reload needs mobile data.
-"${target[@]}" shell cmd connectivity airplane-mode disable
-"${target[@]}" shell cmd appops set "$product_id" ACTIVATE_VPN allow
-"${target[@]}" shell am instrument -w -r "${vpn_args[@]}" ${slow_timing[@]+"${slow_timing[@]}"} "$component" > "$results/vpn-instrumentation.txt" 2>&1
-"${target[@]}" shell cmd appops set "$product_id" ACTIVATE_VPN default
-# A failed assumption still prints OK, so require every test to have really run.
-awk '
-  /^INSTRUMENTATION_STATUS_CODE: 1\r?$/ { started++ }
-  /^INSTRUMENTATION_STATUS_CODE: 0\r?$/ { passed++ }
-  /^INSTRUMENTATION_STATUS_CODE: -[0-9]+\r?$/ { unsuccessful++ }
-  END {
-    printf "VPN network tools: %d started, %d passed, %d skipped or failed\n", started, passed, unsuccessful
-    exit !(started == 4 && passed == 4 && unsuccessful == 0)
-  }
-' "$results/vpn-instrumentation.txt" || {
-  show_instrumentation_failures "$results/vpn-instrumentation.txt"
-  exit 1
+vpn_phase() {
+  # An earlier run's backup picker leaves airplane mode on. The hotspot takes over Wi-Fi, so a reload needs mobile data.
+  "${target[@]}" shell cmd connectivity airplane-mode disable
+  "${target[@]}" shell cmd appops set "$product_id" ACTIVATE_VPN allow
+  "${target[@]}" shell am instrument -w -r -e isolatedVpnTest true -e class "$vpn_classes" \
+    ${slow_timing[@]+"${slow_timing[@]}"} "$component" > "$results/vpn-instrumentation.txt" 2>&1
+  "${target[@]}" shell cmd appops set "$product_id" ACTIVATE_VPN default
+  verify_phase vpn "$results/vpn-instrumentation.txt"
 }
 
-# Run the namespace-isolated provider picker case last; the outer job discards its guest.
-WEAVE_TEST_RESULTS="$results" bash "$root/tools/test-android-backup-picker.sh" "$serial"
+picker_phase() {
+  WEAVE_TEST_RESULTS="$results" bash "$root/tools/test-android-backup-picker.sh" "$serial"
+}
+
+# One failing phase must not hide the results of the later ones. The picker runs last: it leaves
+# airplane mode on and removes the ordinary test APK.
+failed=()
+for phase in storage routing import quality vpn picker; do
+  echo "== $phase"
+  # Not `if (...)`: Bash ignores errexit inside a tested subshell.
+  set +e
+  (set -e; "${phase}_phase")
+  [[ $? == 0 ]] || failed+=("$phase")
+  set -e
+done
+if ((${#failed[@]})); then
+  echo "Failed phases: ${failed[*]}" >&2
+  exit 1
+fi

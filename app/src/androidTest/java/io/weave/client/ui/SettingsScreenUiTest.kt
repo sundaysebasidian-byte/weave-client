@@ -28,6 +28,7 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
@@ -65,6 +66,17 @@ import java.util.Locale
 /** Renders the production Settings screen with default preferences; nothing is persisted. */
 class SettingsScreenUiTest {
     @get:Rule val compose = createComposeRule()
+
+    /** performScrollTo() only moves the closest scroller, here the pager. On a short screen the list must move too. */
+    private fun SemanticsNodeInteraction.scrollPageTo(): SemanticsNodeInteraction {
+        performScrollTo()
+        val list = compose.onNodeWithTag("settings-list")
+        val viewport = list.fetchSemanticsNode().boundsInRoot
+        val row = fetchSemanticsNode()
+        val offset = row.positionInRoot.y + row.size.height / 2f - viewport.center.y
+        list.performSemanticsAction(SemanticsActions.ScrollBy) { scroll -> scroll(0f, offset) }
+        return this
+    }
 
     @Test fun landscapeSearchFitsAboveKeyboardWith82DpOfUsableHeight() {
         var query by mutableStateOf("dns")
@@ -185,24 +197,24 @@ class SettingsScreenUiTest {
         capture("settings-about")
         compose.onNodeWithTag("settings-jump-appearance").performScrollTo().performClick()
         compose.onNodeWithTag("settings-jump-appearance").assertIsSelected().assertContentDescriptionEquals("外观与语言")
-        compose.onNodeWithText("桌面快捷方式").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("桌面快捷方式").scrollPageTo().assertIsDisplayed()
         compose.onNodeWithText("极简风").assertDoesNotExist()
         compose.onNodeWithText("艺术风").assertDoesNotExist()
         compose.onNodeWithTag("settings-swatch-MINIMAL_SYSTEM").assertDoesNotExist()
         compose.onNodeWithTag("settings-swatch-MINIMAL_LIGHT").assertIsSelected()
-        compose.onNodeWithTag("settings-swatch-WATER_LILIES").performScrollTo()
+        compose.onNodeWithTag("settings-swatch-WATER_LILIES").scrollPageTo()
             .assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp).performClick()
         compose.onNodeWithTag("settings-swatch-WATER_LILIES").assertIsSelected()
         compose.onNodeWithText("跟随系统外观").assertDoesNotExist()
         compose.runOnIdle { assertEquals(listOf(WeavePalette.WATER_LILIES), palettes) }
-        compose.onNodeWithTag("settings-swatch-MINIMAL_DARK").performScrollTo().performClick()
+        compose.onNodeWithTag("settings-swatch-MINIMAL_DARK").scrollPageTo().performClick()
         compose.onNodeWithTag("settings-swatch-MINIMAL_DARK").assertIsSelected()
         compose.runOnIdle {
             assertEquals(listOf(WeavePalette.WATER_LILIES, WeavePalette.MINIMAL_DARK), palettes)
         }
-        compose.onNodeWithText("跟随系统外观").performScrollTo().performClick()
+        compose.onNodeWithText("跟随系统外观").scrollPageTo().performClick()
         compose.runOnIdle { assertEquals(WeavePalette.MINIMAL_SYSTEM, palettes.last()) }
-        compose.onNodeWithTag("settings-swatch-MINIMAL_DARK").performScrollTo().performClick()
+        compose.onNodeWithTag("settings-swatch-MINIMAL_DARK").scrollPageTo().performClick()
         compose.runOnIdle { backDispatcher.onBackPressed() }
         compose.onNodeWithTag("settings-jump-connection-advanced").assertIsSelected()
         compose.onNodeWithTag("settings-list").performScrollToIndex(0)

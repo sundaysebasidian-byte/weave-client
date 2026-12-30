@@ -32,7 +32,7 @@ bash tools/audit-local-release.sh
 
 ## 在隔离模拟器上验证
 
-[Android CI](../.github/workflows/android.yml) 使用 Intel Mac 上的独立 x86_64 模拟器，检查加密存储、订阅更新、跨进程读写和启动恢复等场景。系统镜像由工作流按分支选择。这些测试不代表签名 ARM64 安装包已通过真机验收。
+[Android CI](../.github/workflows/android.yml) 在 GitHub 的 Linux 机器上启动 KVM 加速的 x86_64 模拟器，检查加密存储、订阅更新、跨进程读写和启动恢复等场景。这些测试不代表签名 ARM64 安装包已通过真机验收。
 
 本地复现时，先设置 `ANDROID_HOME`，创建空白、可丢弃的测试模拟器，再构建 `:app:assembleDebug` 和 `:app:assembleDebugAndroidTest`。下面的 `emulator-5580` 只是示例，请换成该模拟器的实际序列号：
 
@@ -40,7 +40,7 @@ bash tools/audit-local-release.sh
 WEAVE_ISOLATED_EMULATOR=1 bash tools/test-android-storage.sh emulator-5580
 ```
 
-使用独立 ADB 服务时同时设置 `WEAVE_TEST_ADB_PORT`。测试会安装应用和测试包；若配置了 `WEAVE_STABLE_DEBUG_APK`，启动对照测试还会卸载该模拟器中的测试应用。不要使用含个人数据的设备或模拟器。
+使用独立 ADB 服务时同时设置 `WEAVE_TEST_ADB_PORT`。测试会安装应用和测试包；备份选择测试会开启飞行模式，并卸载普通测试包。不要使用含个人数据的设备或模拟器。
 
 本地测试可使用 `:app:assembleLocalOptimized`：开启 R8 和资源压缩、关闭 debuggable，使用本机开发证书。生产私钥不得进入仓库。覆盖升级要求包名和签名匹配；两者不符时不要卸载或清空数据强行升级。历史版本的证书及验收范围见对应发行记录。
 
