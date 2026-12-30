@@ -1,0 +1,221 @@
+name: Weave immutable owner-only detached Git metadata worker
+on:
+  workflow_call:
+    inputs:
+      expected_worker:
+        type: string
+        required: true
+permissions: {}
+jobs:
+  detached:
+    if: >-
+      github.repository == 'sundaysebasidian-byte/weave-client' &&
+      github.repository_id == '1335945585' &&
+      github.repository_owner_id == '292981763' &&
+      github.actor_id == '292981763' &&
+      github.event_name == 'pull_request' &&
+      github.event.action == 'labeled' &&
+      github.event.sender.id == 292981763 &&
+      github.event.label.id == 11850617122 &&
+      github.event.pull_request.head.ref == 'qa/weave-owner-cloud-control' &&
+      github.event.pull_request.head.repo.id == 1335945585 &&
+      github.event.pull_request.base.ref == 'qa/weave-owner-cloud-base' &&
+      github.event.pull_request.base.repo.id == 1335945585 &&
+      github.event.pull_request.draft == true &&
+      github.run_attempt == '1'
+    permissions:
+      contents: write
+      pull-requests: read
+      issues: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    concurrency:
+      group: weave-owner-detached-commit-control
+      cancel-in-progress: false
+    steps:
+      - name: Independently verify exact owner-approved metadata and mint detached commit only
+        env:
+          EXPECTED_WORKER: ${{ inputs.expected_worker }}
+          GH_CONTROL_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          set +x
+          python3.12 -I -B - <<'WEAVE_FIXED_DETACHED_CODE'
+          #!/usr/bin/env python3
+          # Immutable owner-only detached Git metadata, never ref mutation or code checkout.
+          import datetime as dt,hashlib,json,os,re,ssl,urllib.request,urllib.error,sys,base64,copy
+          from pathlib import Path
+          REPO='sundaysebasidian-byte/weave-client';RID=1335945585;OWNER=292981763
+          CONTROL='qa/weave-owner-cloud-control';CONTROL_BASE='qa/weave-owner-cloud-base';LABEL='github_actions';LABEL_ID=11850617122
+          C_PATH='.github/workflows/cloud-control-caller.yml';C_BASE='196bbb26e491cf68a8286e486cf9e7e87e41394c';C_TREE='1aa301ed673ed508375402db09d19e1f1cda0fca'
+          WHO={'name':'sundaysebasidian-byte','email':'292981763+sundaysebasidian-byte@users.noreply.github.com'}
+          API='https://api.github.com/repos/'+REPO
+          WORKER='6fb147f6e7c9e037105afbd2c4a68f5f9914cdbd';LEGAL='334eb3407f35438d0c3881b023061e8585a810f7'
+          class Hold(ValueError):pass
+          def need(x,m='owner control HOLD'):
+           if not x:raise Hold(m)
+          def j(raw):
+           def uniq(v):
+            d={}
+            for k,x in v:need(k not in d,'duplicate JSON field');d[k]=x
+            return d
+           return json.loads(raw,object_pairs_hook=uniq)
+          def h(x):return type(x) is str and re.fullmatch('[a-f0-9]{40}',x) is not None
+          def stamp(x):
+           need(type(x) is str and re.fullmatch(r'20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z',x),'UTC timestamp')
+           return dt.datetime.fromisoformat(x.replace('Z','+00:00'))
+          TEMPLATES={'caller': "name: Weave owner detached Git metadata control\non:\n  pull_request:\n    types: [labeled]\n    branches: [qa/weave-owner-cloud-base]\npermissions: {}\njobs:\n  mint:\n    if: >-\n      github.repository == 'sundaysebasidian-byte/weave-client' &&\n      github.repository_id == '1335945585' &&\n      github.repository_owner_id == '292981763' &&\n      github.event.sender.id == 292981763 &&\n      github.event.label.id == 11850617122 &&\n      github.event.pull_request.head.ref == 'qa/weave-owner-cloud-control' &&\n      github.event.pull_request.head.repo.id == 1335945585 &&\n      github.event.pull_request.base.ref == 'qa/weave-owner-cloud-base' &&\n      github.event.pull_request.base.repo.id == 1335945585 &&\n      github.event.pull_request.draft == true &&\n      github.run_attempt == '1'\n    permissions:\n      contents: write\n      pull-requests: read\n      issues: read\n    uses: sundaysebasidian-byte/weave-client/.github/workflows/cloud-control-worker.yml@UNBOUND_EXACT_WORKER_SHA\n    with:\n      expected_worker: UNBOUND_EXACT_WORKER_SHA\n", 'native': "name: Weave reusable ARM64 OIDC claim-only qualification\non:\n  push:\n    branches: [weave-ftl-cloud-qa]\npermissions: {}\njobs:\n  probe:\n    if: >-\n      github.repository == 'sundaysebasidian-byte/weave-client' &&\n      github.repository_id == '1335945585' &&\n      github.repository_owner_id == '292981763' &&\n      github.ref == 'refs/heads/weave-ftl-cloud-qa' &&\n      github.workflow_ref == 'sundaysebasidian-byte/weave-client/.github/workflows/ftl-spark-dispatch.yml@refs/heads/weave-ftl-cloud-qa' &&\n      github.event_name == 'push' &&\n      github.event.before == 'a8adc23d2da80916752023c9855c25ed6d349d03' &&\n      github.event.created == false &&\n      github.event.deleted == false &&\n      github.event.forced == false &&\n      github.run_attempt == '1'\n    permissions:\n      actions: read\n      id-token: write\n    uses: sundaysebasidian-byte/weave-client/.github/workflows/ftl-arm64-worker.yml@6fb147f6e7c9e037105afbd2c4a68f5f9914cdbd\n    with:\n      mode: 'fast'\n      manifest: '{}'\n      expected_worker_sha: '6fb147f6e7c9e037105afbd2c4a68f5f9914cdbd'\n      claim_only: true\n", 'legal': 'name: Weave exact ARM64 corresponding-source material (no release)\non:\n  push:\n    branches: [weave-legal-material]\npermissions:\n  contents: read\nconcurrency:\n  group: weave-public-legal-material\n  cancel-in-progress: false\njobs:\n  legal-material:\n    if: >-\n      github.repository == \'sundaysebasidian-byte/weave-client\' &&\n      github.repository_id == \'1335945585\' &&\n      github.repository_owner_id == \'292981763\' &&\n      github.ref == \'refs/heads/weave-legal-material\' &&\n      github.event_name == \'push\' &&\n      github.event.before == \'UNBOUND_EXPECTED_PRIOR_LEGAL_CALLER\' &&\n      github.event.created == false && github.event.deleted == false && github.event.forced == false &&\n      github.run_attempt == \'1\'\n    runs-on: ubuntu-24.04\n    timeout-minutes: 15\n    env:\n      SOURCE_MERGE: UNBOUND_EXACT_MERGED_COMMIT\n      EXPECTED_WORKER_SHA: UNBOUND_IMMUTABLE_WORKER\n      EXPECTED_LEGAL_PLAN_SHA256: UNBOUND_EXACT_LEGAL_PLAN\n      VERSION_CODE: \'UNBOUND_VERSION_CODE\'\n    steps:\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1\n        with:\n          ref: ${{ env.EXPECTED_WORKER_SHA }}\n          path: exact-release-worker\n          persist-credentials: false\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1\n        with:\n          ref: ${{ env.SOURCE_MERGE }}\n          path: exact-merged-source\n          persist-credentials: false\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1\n        with:\n          ref: ${{ github.sha }}\n          path: exact-legal-caller\n          persist-credentials: false\n      - name: Exact immutable executable source and data-only legal plan\n        run: |\n          set -euo pipefail\n          test "$(git -C exact-release-worker rev-parse HEAD)" = "$EXPECTED_WORKER_SHA"\n          test "$(git -C exact-merged-source rev-parse HEAD)" = "$SOURCE_MERGE"\n          test "$(git -C exact-legal-caller rev-parse HEAD)" = "$GITHUB_SHA"\n          umask 077\n          export WEAVE_LEGAL_PLAN="$GITHUB_WORKSPACE/exact-legal-caller/admission/approved-legal-material.json"\n          export WEAVE_SOURCE_CHECKOUT="$GITHUB_WORKSPACE/exact-merged-source"\n          python3.12 -I -B exact-release-worker/tools/cloud-release/legal-material.py\n      - name: Preserve exact legal material only (public source/notices, no APK)\n        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02\n        with:\n          name: Weave-ARM64-legal-material-${{ env.VERSION_CODE }}\n          path: ${{ runner.temp }}/weave-legal-material/output/*\n          if-no-files-found: error\n          compression-level: 0\n          retention-days: 2\n'}
+          def jb(x):return (json.dumps(x,sort_keys=True,separators=(',',':'),ensure_ascii=False)+'\n').encode()
+          def sha(x):return hashlib.sha256(x).hexdigest()
+          def git(kind,b):return hashlib.sha1(kind.encode()+b' '+str(len(b)).encode()+b'\0'+b).hexdigest()
+          def row(b):return ('100644',git('blob',b),len(b))
+          def pathsafe(n):return type(n) is str and 0<len(n)<=300 and not n.startswith('/') and all(x not in ('','.','..') for x in n.split('/')) and '\0' not in n and '\\' not in n
+          def rows(x,expect):
+           need(x['sha']==expect and x['truncated'] is False and len(x['tree'])<=5000,'whole actual tree not truncated')
+           out={};root={}
+           for z in x['tree']:
+            if z['type']=='tree':continue
+            p=z['path'];need(z['type']=='blob' and pathsafe(p) and p not in out and z['mode'] in ('100644','100755','120000') and h(z['sha']) and type(z['size']) is int and 0<=z['size']<=450000000,'exact regular Git leaf roster');out[p]=(z['mode'],z['sha'],z['size'])
+            d=root
+            for q in p.split('/')[:-1]:d=d.setdefault(q,{});need(type(d) is dict,'no leaf/tree collision')
+            need(p.split('/')[-1] not in d,'unique leaf tree');d[p.split('/')[-1]]=(z['mode'],z['sha'])
+           def enc(d):
+            z=b''
+            for n,v in sorted(d.items(),key=lambda k:(k[0]+('/' if type(k[1]) is dict else '')).encode()):
+             mode,oid=('40000',enc(v))if type(v)is dict else v;z+=mode.encode()+b' '+n.encode()+b'\0'+bytes.fromhex(oid)
+            return git('tree',z)
+           need(enc(root)==expect,'actual recursively hashed Git root')
+           return out
+          def delta(a,b):return [[n,a.get(n),b.get(n)] for n in sorted(set(a)|set(b)) if a.get(n)!=b.get(n)]
+          def exact_blob(api,r,cap=300000):
+           need(r[0]=='100644' and 0<r[2]<=cap,'bounded exact regular text blob');z=api('/git/blobs/'+r[1]);need(z['sha']==r[1] and z['encoding']=='base64' and z['size']==r[2],'official exact raw blob metadata')
+           s=base64.b64decode(''.join(z['content'].split()),validate=True);need(row(s)==r,'actual exact raw Git blob bytes');return s
+          def control(event,env,worker,api):
+           need(h(worker) and env.get('GITHUB_REPOSITORY')==REPO and env.get('GITHUB_REPOSITORY_ID')==str(RID) and env.get('GITHUB_EVENT_NAME')=='pull_request' and env.get('GITHUB_RUN_ATTEMPT')=='1' and env.get('GITHUB_ACTOR_ID')==str(OWNER) and env.get('GITHUB_ACTOR')==WHO['name'] and re.fullmatch('[1-9][0-9]{5,}',env.get('GITHUB_RUN_ID','')),'exact official same-repo label event')
+           p=event['pull_request'];i=p['number'];need(type(i)is int and i>0 and env.get('GITHUB_REF')==f'refs/pull/{i}/merge','exact PR ref')
+           need(event['action']=='labeled' and event['label']['name']==LABEL and event['label']['id']==LABEL_ID and event['sender']['id']==OWNER and event['sender']['login']==WHO['name'] and event['repository']['id']==RID and event['repository']['owner']['id']==OWNER and event['repository']['full_name']==REPO,'exact owner action only')
+           def match(p):
+            need(p['number']==i and p['state']=='open' and p['draft'] is True and p['head']['ref']==CONTROL and h(p['head']['sha']) and p['head']['repo']['id']==RID and p['base']['ref']==CONTROL_BASE and p['base']['repo']['id']==RID and p['base']['sha']==C_BASE,'owner same-repo dedicated draft only')
+           match(p);live=api('/pulls/'+str(i));match(live);need(live['head']['sha']==p['head']['sha'] and any(v['name']==LABEL and v['id']==LABEL_ID for v in live['labels']),'actual current exact labeled control PR')
+           h0=p['head']['sha'];rr=api('/git/ref/heads/'+CONTROL);need(rr['ref']=='refs/heads/'+CONTROL and rr['object']['type']=='commit' and rr['object']['sha']==h0,'actual exact control branch lease')
+           br=api('/git/ref/heads/'+CONTROL_BASE);need(br['ref']=='refs/heads/'+CONTROL_BASE and br['object']['type']=='commit' and br['object']['sha']==C_BASE and p['base']['sha']==live['base']['sha']==C_BASE and h(env.get('GITHUB_SHA')),'exact immutable lightweight dedicated base and merge checkout')
+           merge=api('/git/commits/'+env['GITHUB_SHA']);need(merge['sha']==env['GITHUB_SHA'] and [q['sha'] for q in merge['parents']]==[p['base']['sha'],h0],'actual ordered labeled merge checkout')
+           c=api('/git/commits/'+h0);need(c['sha']==h0 and [q['sha'] for q in c['parents']]==[C_BASE],'one designated bootstrap control commit, no mutable controller source')
+           a=rows(api('/git/trees/'+C_TREE+'?recursive=1'),C_TREE);b=rows(api('/git/trees/'+c['tree']['sha']+'?recursive=1'),c['tree']['sha']);want=TEMPLATES['caller'].replace('UNBOUND_EXACT_WORKER_SHA',worker).encode()
+           need(len(a)==2 and set(a)=={'.github/workflows/ftl-spark-dispatch.yml','.github/workflows/ftl-arm64-worker.yml'} and len(b)==3 and C_PATH not in a and b.get(C_PATH)==row(want) and exact_blob(api,b[C_PATH])==want and delta(a,b)==[[C_PATH,None,row(want)]],'same immutable caller only, no arbitrary PR source')
+           mb=rows(api('/git/trees/'+merge['tree']['sha']+'?recursive=1'),merge['tree']['sha']);need(mb==b,'exact three-leaf immutable caller checkout, no other PR workflows')
+           return i
+          def parse_comment(rows,now,pr):
+           eligible=[]
+           for c in rows:
+            if c.get('user',{}).get('id')!=OWNER or c.get('user',{}).get('login')!=WHO['name'] or c.get('author_association')!='OWNER':continue
+            if type(c.get('body')) is str and c['body'].startswith('WEAVE-CLOUD-COMMIT-V2\n'):eligible.append(c)
+           need(eligible,'no owner approval comment');c=max(eligible,key=lambda x:x['id'])
+           need(type(c['id'])is int and c['id']>0 and c['created_at']==c['updated_at'] and c['issue_url']==API+'/issues/'+str(pr),'owner exact unchanged fresh plan')
+           age=(now-stamp(c['created_at'])).total_seconds();need(0<=age<=600,'owner plan expires ten minutes')
+           body=c['body'].removeprefix('WEAVE-CLOUD-COMMIT-V2\n');need(0<len(body.encode())<4096,'bounded typed data only');p=j(body)
+           need(type(p)is dict and set(p)==set('schema request_id repo_id target_branch parent tree expected_target main version purpose message delta_sha256'.split()) and p['schema']=='weave-owner-detached-commit-v2' and p['repo_id']==RID and all(h(p[k]) for k in ('parent','tree','main')) and p['expected_target'] in (None,p['parent']) and re.fullmatch('[a-f0-9]{64}',p['delta_sha256']),'strict exact owner-approved tree delta')
+           need(type(p['request_id'])is str and re.fullmatch('[a-f0-9]{32}',p['request_id']) and type(p['version'])is int and 207<=p['version']<=999 and type(p['message'])is str and re.fullmatch(r'[A-Za-z0-9 .,:()/_-]{1,160}',p['message']),'exact typed version, request and safe subject')
+           branch=p['target_branch'];purpose=p['purpose'];need(type(branch)is str,'fixed target branch')
+           if purpose=='android-source':
+            need(p['expected_target'] is None and p['parent']==p['main'] and re.fullmatch(r'ux/android-daily-0\.8\.'+str(p['version']-168)+r'-b'+str(p['version'])+r'-[0-9]{4}',branch),'new version source branch only')
+           else:
+            need({'managed-caller':'weave-ftl-cloud-qa','publisher-caller':'weave-ftl-cloud-qa','legal-caller':'weave-legal-material','website':'gh-pages'}.get(purpose)==branch and p['expected_target']==p['parent'],'only fixed existing caller/site branches')
+           return c,p
+          def replace_once(s,old,new):
+           need(s.count(old)==1,'one exact typed caller slot');return s.replace(old,new)
+          def native_caller(raw,p):
+           b=raw.decode('utf-8');m=re.findall(r"(?m)^      manifest: '([^'\n]+)'$",b);need(len(m)==1,'single canonical typed native manifest')
+           q=j(m[0]);need(type(q)is dict and json.dumps(q,sort_keys=True,separators=(',',':'),ensure_ascii=False)==m[0] and q['mode']=='full' and q['version']=={'code':p['version'],'name':f"0.8.{p['version']-168}"} and q['device_model']=='MediumPhone.arm' and q['device_form']=='VIRTUAL','exact full adjacent ARM64 virtual input')
+           s=TEMPLATES['native']
+           for a,v in [('a8adc23d2da80916752023c9855c25ed6d349d03',p['parent']),("mode: 'fast'","mode: 'full'"),("manifest: '{}'","manifest: '"+m[0]+"'"),('claim_only: true','claim_only: false')]:s=replace_once(s,a,v)
+           need(s.encode()==raw,'no alternate workflow code or executor')
+          def publisher_caller(raw,p):
+           s=raw.decode();m=re.findall(r'(?m)^      manifest: (".+")$',s);need(len(m)==1,'single typed stable publication payload');v=j(j(m[0]));need(type(v)is dict and set(v)=={'schema','manifest_text','manifest_sha256','object_generation'} and v['schema']=='weave-gcs-final-release-policy-v1' and sha(v['manifest_text'].encode())==v['manifest_sha256'] and type(v['object_generation']) is str and re.fullmatch('[1-9][0-9]{8,24}',v['object_generation']),'exact fixed signed-object generation and approved root manifest')
+           q=j(v['manifest_text']);need(q['schema']=='weave-root-cloud-publish-admission-v1' and q['status']=='ROOT_INDEPENDENT_ALL_REQUIRED_RELEASE_GATES_PASS' and q['version_code']==p['version'] and q['repository_id']==RID and q['abi']=='arm64-v8a' and q['package_name']=='io.weave.client.next' and q['merged_commit']==p['main'] and q['tag']=='weave-next-v0.8.'+str(p['version']-168) and q['signer_cert_sha256']=='db8942893e99bc290f7853685542876b62b0d8aca967db6aa1c40071d283320e' and q['published_before'] is False and jb(q)==v['manifest_text'].encode(),'only approved adjacent canonical actual root policy')
+           lines=['name: Weave exact cloud publication once','on:','  push:','    branches: [weave-ftl-cloud-qa]','permissions: {}','jobs:','  release:','    if: >-',
+           "      github.repository == 'sundaysebasidian-byte/weave-client' &&","      github.repository_id == '1335945585' &&","      github.repository_owner_id == '292981763' &&","      github.actor_id == '292981763' &&","      github.ref == 'refs/heads/weave-ftl-cloud-qa' &&","      github.workflow_ref == 'sundaysebasidian-byte/weave-client/.github/workflows/ftl-spark-dispatch.yml@refs/heads/weave-ftl-cloud-qa' &&","      github.event_name == 'push' &&",f"      github.event.before == '{p['parent']}' &&","      github.event.created == false && github.event.deleted == false && github.event.forced == false &&","      github.run_attempt == '1'",'    permissions:','      contents: write','      actions: read','      id-token: write',f'    uses: {REPO}/.github/workflows/ftl-arm64-release-worker.yml@{WORKER}','    with:',"      mode: 'publish'","      manifest: "+m[0],f"      expected_worker_sha: '{WORKER}'","      claim_only: false"]
+           need(raw==('\n'.join(lines)+'\n').encode(),'only existing immutable stable publisher caller')
+          def legal_caller(a,b,p,api):
+           pl=exact_blob(api,b['admission/approved-legal-material.json'],15000);q=j(pl);need(set(q)=={'schema','version_code','candidate_head','merged_commit','candidate_tree','leaf_count','dependency_inventory_baseline_sha256'} and q['schema']=='weave-public-legal-material-plan-v1' and q['version_code']==p['version'] and all(h(q[k]) for k in ('candidate_head','merged_commit','candidate_tree')) and q['merged_commit']==p['main'] and q['dependency_inventory_baseline_sha256']=='3dc9ea1f85578fba332821815e4c9c41e256abfcb8e2d37f94b8e57a931e2a5a','exact existing legal source-only plan')
+           s=TEMPLATES['legal']
+           for x,y in [('UNBOUND_EXPECTED_PRIOR_LEGAL_CALLER',p['parent']),('UNBOUND_EXACT_MERGED_COMMIT',q['merged_commit']),('UNBOUND_IMMUTABLE_WORKER',LEGAL),('UNBOUND_EXACT_LEGAL_PLAN',sha(pl)),('UNBOUND_VERSION_CODE',str(p['version']))]:s=replace_once(s,x,y)
+           need(exact_blob(api,b['.github/workflows/weave-legal-material.yml'])==s.encode(),'exact existing immutable legal-only caller')
+          def published_android(api,code):
+           need(type(code)is int and 206<=code<=999,'exact prior or current Android version')
+           ver='0.8.'+str(code-168);tag='weave-next-v'+ver;q=api('/releases/tags/'+tag);r=api('/git/ref/tags/'+tag)
+           need(type(q['id'])is int and q['id']>0 and q['tag_name']==tag and q['draft'] is q['prerelease'] is False and stamp(q['published_at']) and h(q['target_commitish']) and r['ref']=='refs/tags/'+tag and r['object']['type']=='commit' and r['object']['sha']==q['target_commitish'],'actual exact immutable stable Android release/tag, never global latest')
+           prefix='Weave-Next-'+ver+'-build'+str(code);want={prefix+'-arm64-v8a.apk',prefix+'-ARM64-Corresponding-Source.zip',prefix+'-ARM64-Notices.zip'};assets=q['assets']
+           need(type(assets)is list and len(assets)==3 and {v['name']for v in assets}==want and all(v['state']=='uploaded' and type(v['id'])is int and v['id']>0 and type(v['size'])is int and 0<v['size']<=400000000 and type(v['digest'])is str and re.fullmatch('sha256:[a-f0-9]{64}',v['digest']) for v in assets),'exact published Android ABI assets, no Windows or stale platform assumption')
+           return q
+          
+          def main_version(api,head,code,known_rows=None):
+           r=known_rows
+           if r is None:
+            c=api('/git/commits/'+head);need(c['sha']==head,'actual current main commit');r=rows(api('/git/trees/'+c['tree']['sha']+'?recursive=1'),c['tree']['sha'])
+           raw=exact_blob(api,r['app/build.gradle.kts']).decode();ver=str(code-168)
+           need(re.search(r'(?m)^\s*versionCode\s*=\s*'+str(code)+r'\s*$',raw) and re.search(r'(?m)^\s*versionName\s*=\s*"0\.8\.'+ver+r'"\s*$',raw),'exact current main Android code/name; no stale older Android control')
+           return True
+          
+          def same_plan(p,api):
+           r=api('');need(r['id']==RID and r['owner']['id']==OWNER and r['private'] is False,'same public repository')
+           main=api('/git/ref/heads/main');need(main['object']['sha']==p['main'],'fresh main lease')
+           current=api('/git/ref/heads/'+p['target_branch'],missing=True);need((p['expected_target'] is None and current is None) or (current and current['object']['sha']==p['expected_target']),'fresh expected branch lease')
+           c=api('/git/commits/'+p['parent']);need(c['sha']==p['parent'] and c['tree']['sha']!=p['tree'],'distinct actual parent tree')
+           a=rows(api('/git/trees/'+c['tree']['sha']+'?recursive=1'),c['tree']['sha']);b=rows(api('/git/trees/'+p['tree']+'?recursive=1'),p['tree']);ds=delta(a,b)
+           need(0<len(ds)<=500 and sha(jb(ds))==p['delta_sha256'],'independently reviewed exact ordered all-leaf delta')
+           diff={x[0] for x in ds};need(all(n in b and b[n][0] in ('100644','100755') for n in diff),'no deletion, submodule or symlink mutation')
+           v=p['purpose']
+           if v=='website':
+            need(set(a)==set(b) and diff=={'index.html','quality-log.html','releases.html'},'only three existing public site pages')
+            published_android(api,p['version']);main_version(api,p['main'],p['version'])
+           elif v in ('managed-caller','publisher-caller'):
+            need(set(a)==set(b) and diff=={'.github/workflows/ftl-spark-dispatch.yml'},'only established caller leaf')
+            raw=exact_blob(api,b['.github/workflows/ftl-spark-dispatch.yml'])
+            (native_caller if v=='managed-caller' else publisher_caller)(raw,p)
+           elif v=='legal-caller':
+            need(set(a)==set(b) and diff=={'.github/workflows/weave-legal-material.yml','admission/approved-legal-material.json'},'exact two existing legal-only leaves')
+            legal_caller(a,b,p,api)
+           else:
+            need(v=='android-source' and set(a)<=set(b) and 'app/build.gradle.kts' in diff,'only actual new adjacent Android source')
+            ver=str(p['version']-168);allow=lambda x:x.startswith('app/') or x.startswith('tools/arm-managed-controller/') or re.fullmatch(r'tools/[a-z0-9._-]*(?:android|arm|locale|roster)[a-z0-9._-]*',x) is not None or x in ('CHANGELOG.md','.github/workflows/android.yml','docs/releases/weave-next-v0.8.'+ver+'.md')
+            need(all(allow(n) for n in diff),'only bounded Android source paths; no hidden config/identity changes')
+            raw=exact_blob(api,b['app/build.gradle.kts']).decode();need(re.search(r'(?m)^\s*versionCode\s*=\s*'+str(p['version'])+r'\s*$',raw) and re.search(r'(?m)^\s*versionName\s*=\s*"0\.8\.'+ver+r'"\s*$',raw),'actual exact adjacent build/version')
+            published_android(api,p['version']-1);main_version(api,p['main'],p['version']-1,a)
+           return True
+          def commit_object(p,approved_at):
+           date=stamp(approved_at);who=WHO|{'date':approved_at};message=p['message']+' [request '+p['request_id']+']'
+           ident=f"{WHO['name']} <{WHO['email']}> {int(date.timestamp())} +0000";raw=(f"tree {p['tree']}\nparent {p['parent']}\nauthor {ident}\ncommitter {ident}\n\n{message}").encode()
+           return git('commit',raw),{'message':message,'tree':p['tree'],'parents':[p['parent']],'author':who,'committer':who}
+          def mint(p,api,approved_at):
+           same_plan(p,api);expected,body=commit_object(p,approved_at);need(api('/git/commits/'+expected,missing=True) is None,'request already minted; no repeat')
+           x=api('/git/commits',body);need(x['sha']==expected,'exact deterministic Git object expected');c=api('/git/commits/'+x['sha']);need(c['sha']==expected and c['tree']['sha']==p['tree'] and [v['sha'] for v in c['parents']]==[p['parent']] and c['message']==body['message'] and all(c[k]['name']==WHO['name'] and c[k]['email']==WHO['email'] and c[k]['date']==approved_at for k in ('author','committer')),'actual raw noreply detached commit, no ref write')
+           return {'status':'DETACHED_COMMIT_CREATED_NO_REF_WRITE','commit':expected,'tree':p['tree'],'parent':p['parent'],'target_branch':p['target_branch'],'request_id':p['request_id'],'delta_sha256':p['delta_sha256']}
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+           def redirect_request(self,*args,**kwargs):raise Hold('no redirect or cross-origin auth')
+          class Client:
+           def __init__(self,token):
+            need(type(token)is str and 20<len(token)<1024,'actual scoped GitHub token');self.token=token;self.opener=urllib.request.build_opener(NoRedirect(),urllib.request.HTTPSHandler(context=ssl.create_default_context()))
+           def __call__(self,path,body=None,missing=False):
+            allowed=(r'/git/(?:commits|trees|blobs)/[a-f0-9]{40}(?:\?recursive=1)?',r'/git/ref/heads/(?:main|weave-ftl-cloud-qa|weave-legal-material|gh-pages|qa/weave-owner-cloud-control|qa/weave-owner-cloud-base|ux/android-daily-0\.8\.[0-9]+-b[0-9]+-[0-9]{4})',r'/pulls/[1-9][0-9]*',r'/issues/[1-9][0-9]*/comments\?per_page=100&page=[1-5]&since=20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z',r'/issues/comments/[1-9][0-9]*',r'/releases/tags/weave-next-v0\.8\.[0-9]+',r'/git/ref/tags/weave-next-v0\.8\.[0-9]+')
+            need((body is None and (path=='' or any(re.fullmatch(g,path) for g in allowed))) or (body is not None and path=='/git/commits'),'exact bounded GitHub API whitelist; only one detached POST')
+            req=urllib.request.Request(API+path,headers={'Authorization':'Bearer '+self.token,'Accept':'application/vnd.github+json','Content-Type':'application/json','User-Agent':'Weave-Owner-Cloud-Control'},data=None if body is None else jb(body),method='GET' if body is None else 'POST')
+            try:
+             with self.opener.open(req,timeout=30)as r:need(r.status==(201 if body is not None else 200),'official exact HTTP');b=r.read(4_000_001);need(len(b)<=4_000_000,'bounded response');return j(b)
+            except urllib.error.HTTPError as e:
+             if missing and e.code==404:return None
+             raise
+          def main():
+           env=os.environ;event=j(Path(env['GITHUB_EVENT_PATH']).read_bytes());worker=env['EXPECTED_WORKER'];api=Client(env.pop('GH_CONTROL_TOKEN'));pr=control(event,env,worker,api)
+           comments=[];since=(dt.datetime.now(dt.timezone.utc)-dt.timedelta(minutes=10)).strftime('%Y-%m-%dT%H:%M:%SZ')
+           for page in range(1,6):
+            v=api('/issues/'+str(pr)+'/comments?per_page=100&page='+str(page)+'&since='+since);need(type(v)is list,'bounded current comments');comments+=v
+            if len(v)<100:break
+           else:raise Hold('comment roster cap')
+           now=dt.datetime.now(dt.timezone.utc);c,p=parse_comment(comments,now,pr);live=api('/issues/comments/'+str(c['id']));need(live==c,'exact same unedited owner comment before mint')
+           result=mint(p,api,c['created_at']);result.update(control_run=int(env['GITHUB_RUN_ID']),control_worker=worker,control_pr=pr,approved_comment=c['id']);print(json.dumps(result,sort_keys=True),flush=True)
+          if __name__=='__main__':
+           try:main()
+           except Exception as e:print('OWNER_CONTROL_HOLD',type(e).__name__,flush=True);sys.exit(1)
+          WEAVE_FIXED_DETACHED_CODE
