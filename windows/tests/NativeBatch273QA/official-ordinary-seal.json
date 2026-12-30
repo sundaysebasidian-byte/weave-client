@@ -1,0 +1,72 @@
+{
+  "schema": "weave-053-actual-ordinary-seal-v1",
+  "head": "99214d6860c18e53525acc8e801bd50cf4ed0320",
+  "tree": "d177397b3ede0c84ba91ac15d25cd6fe09a54af4",
+  "runId": 52750113272,
+  "jobId": 163264706244,
+  "event": "workflow_dispatch",
+  "allOrdinaryStepsSuccessful": true,
+  "actualCore1679": true,
+  "ordinaryArtifacts": [
+    {
+      "name": "Weave-Windows-UI-preview",
+      "id": 18241071960,
+      "bytes": 10900123,
+      "sha256": "0290a491cc926dc690d39993e26e3f68e5a33f54f920a0bef28188a3db6a8d85"
+    },
+    {
+      "name": "Weave-Windows-core-test-results",
+      "id": 18240058041,
+      "bytes": 452457,
+      "sha256": "4c5dff93ca16c6ad9747ba93b5781905b81a92358326e04c6686466a0b00aa68"
+    },
+    {
+      "name": "Weave-Windows-desktop-interaction",
+      "id": 18240377769,
+      "bytes": 539982,
+      "sha256": "d090b1cb9cef347a4173635d8795b9e1e42ed6019e026f8318203013c8dbf4bb"
+    },
+    {
+      "name": "Weave-Windows-installer-tests",
+      "id": 18241670648,
+      "bytes": 636331,
+      "sha256": "1b2302e6dc8941b499d40b5ecd2f6805a086825682c40f0310adc1a4842e40ce"
+    },
+    {
+      "name": "Weave-Windows-service-tests",
+      "id": 18241835337,
+      "bytes": 2431,
+      "sha256": "5bc8a5832da0f60b6fc8ef9fe60083938c886333f0ca5f68c4c7dbd41d4e1068"
+    },
+    {
+      "name": "Weave-Windows-setup-boundary-tests",
+      "id": 18240461857,
+      "bytes": 614763,
+      "sha256": "3b6b1f2910bc3dc716b0042f93248cb9e9b5969316777c4206884434ad0fe257"
+    },
+    {
+      "name": "Weave-Windows-v3-Setup-x64",
+      "id": 18239794490,
+      "bytes": 105393782,
+      "sha256": "03f3de6097ddd75aab18c5d1bcf6482d20dd7e41e5be261e3673cf2a4c9024a1"
+    },
+    {
+      "name": "Weave-Windows-x64-test",
+      "id": 18241780569,
+      "bytes": 154835306,
+      "sha256": "51c4319335d59b3f7ad8911211f0754ab4a4cb8b942299e2adb9f330342cb52e"
+    }
+  ],
+  "ordinaryManifestSHA256": "a9e55597e178159018c053dba8ad360ced6f98a15fe1c647a1f0a60dd20aacd8",
+  "ordinaryFiles": 737,
+  "ordinaryTotalBytes": 379750836,
+  "ordinaryManifestBytes": 117307,
+  "coreTrxSHA256": "f0653775463a2b027ecfe90d7436b47f44cece5502bc5f072004df5419c6c21d",
+  "coreTrxBytes": 2579680,
+  "officialOrdinaryLogSHA256": "4d2e517c47db952cf412675368a86927446f3e798c4ae052cc67adf0530e4a44",
+  "inner811SHA256": "bcd25d7f042b3fa1b6c0ccf075221aaecb477d676d7ba5e0ba53a50e6e882e92",
+  "ordinarySdkInstalled": "10.0.405",
+  "ordinarySdkSelected": null,
+  "ordinaryRootGlobalJsonAbsent": true,
+  "actualPortableAndServiceRuntimeTfm": "net10.0"
+}
