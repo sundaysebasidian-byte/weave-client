@@ -1,6 +1,9 @@
 package io.weave.client.ui
 
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import io.weave.client.ui.theme.WeaveTheme
@@ -42,7 +45,6 @@ class RuleSetSaveFailureTest {
     }
 
     @Test fun signedRuleCardShowsStoredActiveVersionAndItsOwnExpiryAfterRestore() {
-        val ctx = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
         val older = java.time.Instant.parse("2030-04-12T12:00:00Z").epochSecond
         val newer = java.time.Instant.parse("2031-04-12T12:00:00Z").epochSecond
         val row = io.weave.client.routing.RemoteRuleSet(id = "signed-fixture", name = "Signed fixture",
@@ -51,22 +53,46 @@ class RuleSetSaveFailureTest {
             signedTrust = io.weave.client.routing.SignedRuleTrust("fixture-public-key", 8L, newer),
             activeVerifiedVersion = 6L, activeVerifiedExpiresAt = older)
         val state = mutableStateOf(RuleSetState(sets = listOf(row)))
+        data class Labels(val active: String, val highest: String, val expiry: String, val wrongDate: String, val missing: String)
+        lateinit var labels: Labels
         compose.setContent { WeaveTheme {
+            // Compute expected localized labels using the same actual composition locale, not
+            // the instrumentation target Context's potentially different configuration.
+            val formatter = java.text.DateFormat.getDateTimeInstance(
+                java.text.DateFormat.SHORT, java.text.DateFormat.SHORT, LocalResources.current.configuration.locales[0],
+            )
+            val oldDate = formatter.format(java.util.Date(older * 1000))
+            val newDate = formatter.format(java.util.Date(newer * 1000))
+            val expected = Labels(
+                stringResource(io.weave.client.R.string.signed_rule_active_version, 6L),
+                stringResource(io.weave.client.R.string.signed_rule_highest_version, 8L),
+                stringResource(io.weave.client.R.string.signed_rule_expiration, oldDate),
+                newDate, stringResource(io.weave.client.R.string.signed_rule_receipt_missing),
+            )
+            val wrongActive = stringResource(io.weave.client.R.string.signed_rule_active_version, 8L)
+            val wrongHighest = stringResource(io.weave.client.R.string.signed_rule_highest_version, 6L)
+            val wrongExpiry = stringResource(io.weave.client.R.string.signed_rule_expiration, newDate)
+            check(expected.active != wrongActive && expected.highest != wrongHighest && expected.expiry != wrongExpiry)
+            SideEffect { labels = expected }
             RuleSetsScreen(state = state.value, onSave = { _, _ -> }, onRefreshAll = {},
                 onAutoRefresh = { _, _ -> }, onRestore = { _, _ -> }, onRotate = { _, _ -> },
                 onToggle = { _, _ -> }, onDelete = {}, onDismiss = {})
         } }
-        compose.onNodeWithTag("signed-rule-active-signed-fixture").assertTextContains("v6", substring = true)
-        compose.onNodeWithTag("signed-rule-highest-signed-fixture").assertTextContains("v8", substring = true)
-        val formatter = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT,
-            ctx.resources.configuration.locales[0])
-        val oldDate = formatter.format(java.util.Date(older * 1000))
-        val newDate = formatter.format(java.util.Date(newer * 1000))
-        compose.onNodeWithTag("signed-rule-expiry-signed-fixture").assertTextContains(oldDate, substring = true)
-        compose.onNodeWithText(newDate, substring = true).assertDoesNotExist()
+        val expected = compose.runOnIdle { labels }
+        compose.onNodeWithText("Signed fixture", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+        // LiquidGlassPanel is clickable and merges descendants for accessibility. Inspect
+        // each actual tagged Text child without changing the shipping accessibility tree.
+        val active = compose.onNodeWithTag("signed-rule-active-signed-fixture", useUnmergedTree = true)
+        val highest = compose.onNodeWithTag("signed-rule-highest-signed-fixture", useUnmergedTree = true)
+        val expiry = compose.onNodeWithTag("signed-rule-expiry-signed-fixture", useUnmergedTree = true)
+        active.performScrollTo().assertIsDisplayed().assertTextEquals(expected.active)
+        highest.performScrollTo().assertIsDisplayed().assertTextEquals(expected.highest)
+        expiry.performScrollTo().assertIsDisplayed().assertTextEquals(expected.expiry)
+        compose.onNodeWithText(expected.wrongDate, substring = true, useUnmergedTree = true).assertDoesNotExist()
         compose.runOnIdle { state.value = RuleSetState(sets = listOf(row.copy(activeVerifiedExpiresAt = null))) }
-        compose.onNodeWithTag("signed-rule-expiry-signed-fixture").assertDoesNotExist()
-        compose.onNodeWithTag("signed-rule-active-signed-fixture").assertTextEquals(ctx.getString(io.weave.client.R.string.signed_rule_receipt_missing))
+        expiry.assertDoesNotExist()
+        highest.assertDoesNotExist()
+        active.performScrollTo().assertIsDisplayed().assertTextEquals(expected.missing)
     }
 
     @Test fun oldSaveCannotCloseReopenedEditorForTheSameSet() {

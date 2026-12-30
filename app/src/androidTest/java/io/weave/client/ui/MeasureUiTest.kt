@@ -13,6 +13,7 @@ import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.test.assertIsEnabled
@@ -369,40 +370,63 @@ class MeasureUiTest {
     }
 
     @Test fun onlyAnEmptyTargetTakesTheKeyboardWhenParametersOpen() {
-        show(Fixture())
+        val source = Fixture()
+        show(source)
         open("tls")
-        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
-        fun activeOwnWindow(): Int? = automation.rootInActiveWindow?.let {
-            if (it.packageName?.toString() == context.packageName) it.windowId else null
+        // A secure sheet need not expose a stable accessibility window ID. These are
+        // the actual Android views backing the app's Compose semantics roots.
+        fun ownerView(tag: String): android.view.View? =
+            (compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes()
+                .singleOrNull()?.root as? ViewRootForTest)?.view
+        fun awaitFocusedOwner(tag: String, excluded: Set<android.view.View> = emptySet()): android.view.View {
+            var focused: android.view.View? = null
+            compose.waitUntil(10_000) {
+                val candidate = ownerView(tag)
+                if (candidate == null || candidate in excluded) false
+                else compose.runOnIdle {
+                    if (candidate.isAttachedToWindow && candidate.hasWindowFocus() && candidate.windowToken != null) {
+                        focused = candidate
+                        true
+                    } else false
+                }
+            }
+            return checkNotNull(focused) { "Expected an attached, window-focused Compose owner: $tag" }
         }
-        var initialWindow: Int? = null
-        compose.waitUntil(10_000) {
-            initialWindow = activeOwnWindow()
-            initialWindow != null
-        }
-        val originalWindow = checkNotNull(initialWindow)
+        val original = awaitFocusedOwner("measure-options")
         parameters()
-        waitForTag("measure-target")
-        // MeasureField deliberately waits for the sheet window before requesting focus.
+        val firstSheet = awaitFocusedOwner("measure-inputs", setOf(original))
+        compose.runOnIdle { assertTrue(firstSheet.rootView !== original.rootView) }
+        // StillKeyboard intercepts only the platform keyboard; actual field and window focus
+        // remain required. The empty target must really take focus.
         compose.waitUntil(10_000) {
             compose.onAllNodes(hasTestTag("measure-target") and isFocused()).fetchSemanticsNodes().size == 1
         }
-        compose.onNodeWithTag("measure-target").assertIsFocused().performTextReplacement("site.fixture")
+        compose.onNodeWithTag("measure-target").assertIsDisplayed().assertIsFocused()
+            .performTextReplacement("site.fixture")
         confirm()
-        // Prove the first sheet was really dismissed before testing the reopened, populated field.
+        // Verify actual old sheet disposal AND the original window regained focus.
         compose.waitUntil(10_000) {
-            compose.onAllNodesWithTag("measure-target").fetchSemanticsNodes().isEmpty() &&
-                activeOwnWindow() == originalWindow
+            val noSheet = listOf("measure-target", "measure-inputs", "measure-confirm").all {
+                compose.onAllNodesWithTag(it, useUnmergedTree = true).fetchSemanticsNodes().isEmpty()
+            }
+            noSheet && compose.runOnIdle {
+                !firstSheet.isAttachedToWindow && original.isAttachedToWindow && original.hasWindowFocus()
+            }
         }
-        compose.waitForIdle()
+        waitForTag("tls-verdict")
+        assertEquals(listOf("tls site.fixture:443"), source.calls.toList())
         parameters()
-        waitForTag("measure-target")
-        compose.waitUntil(10_000) {
-            val window = activeOwnWindow()
-            window != null && window != originalWindow && compose.onNodeWithTag("measure-target").isDisplayed()
-        }
+        val secondSheet = awaitFocusedOwner("measure-inputs", setOf(original, firstSheet))
+        compose.runOnIdle { assertTrue(secondSheet.rootView !== original.rootView) }
+        // Wait for the real reopened sheet to own window focus before checking that
+        // an already populated field does not acquire focus, even after another frame.
         compose.waitForIdle()
-        compose.onNodeWithTag("measure-target").assert(hasText("site.fixture")).assertIsNotFocused()
+        val filled = compose.onNodeWithTag("measure-target")
+        filled.assertIsDisplayed().assert(hasText("site.fixture")).assertIsNotFocused()
+        compose.mainClock.advanceTimeByFrame()
+        compose.waitForIdle()
+        compose.runOnIdle { assertTrue(secondSheet.isAttachedToWindow && secondSheet.hasWindowFocus()) }
+        filled.assert(hasText("site.fixture")).assertIsNotFocused()
     }
 
     @Test fun certificateProblemsAreNamed() {
