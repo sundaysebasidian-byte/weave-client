@@ -173,7 +173,8 @@ extension BrokerReply {
     fileprivate func matches(_ request: BrokerRequest) -> Bool {
         if case .failure = self { return true }
         return switch (request, self) {
-        case (.start, .state(.running, _)), (.stop, .state(.stopped, nil)), (.status, .state), (.resolve, .addresses): true
+        case (.start, .state(.running, _)), (.stop, .state(.stopped, nil)), (.status, .state), (.resolve, .addresses),
+             (.traffic, .traffic), (.latency, .latency): true
         default: false
         }
     }

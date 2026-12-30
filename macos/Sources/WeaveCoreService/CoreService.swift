@@ -151,6 +151,13 @@ actor CoreServiceSession: BrokerSession {
                 guard (try? BrokerMessage.encode(result)) != nil else { return .failure(.dnsFailed) }
                 return result
             } catch { return .failure(.dnsFailed) }
+        case .traffic:
+            guard state == .running, let runtime, child?.isRunning == true else { return .failure(.unavailable) }
+            guard let reading = try? await CoreTelemetry(runtime: runtime).traffic() else { return .failure(.unavailable) }
+            return .traffic(upload: reading.upload, download: reading.download)
+        case .latency:
+            guard state == .running, let runtime, child?.isRunning == true else { return .failure(.unavailable) }
+            return .latency(milliseconds: await CoreTelemetry(runtime: runtime).latency())
         }
     }
 

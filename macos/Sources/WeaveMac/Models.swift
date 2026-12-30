@@ -29,3 +29,23 @@ extension MacConnectionState {
 
     var isConnected: Bool { self == .tun || self == .localProxy }
 }
+
+enum ExitLatency: Equatable {
+    case unknown, measuring, failed
+    case milliseconds(Int)
+}
+
+struct LiveReading: Equatable {
+    var upload = 0
+    var download = 0
+    var latency = ExitLatency.unknown
+    /// Recent totals for the sparkline, oldest first.
+    var history: [Int] = []
+
+    mutating func record(upload: Int, download: Int) {
+        self.upload = upload
+        self.download = download
+        history.append(upload + download)
+        if history.count > 40 { history.removeFirst(history.count - 40) }
+    }
+}

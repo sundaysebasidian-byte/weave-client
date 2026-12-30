@@ -48,6 +48,13 @@ jobs:
           name: Weave-macOS-host-lifecycle
           path: ${{ runner.temp }}/weave-host-lifecycle
           if-no-files-found: error
+      - name: Home screen pictures
+        run: WEAVE_UI_SNAPSHOT_DIR="$RUNNER_TEMP/weave-ui" bash macos/test.sh --filter HomeScreenTests
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Weave-macOS-home-screens
+          path: ${{ runner.temp }}/weave-ui
+          if-no-files-found: error
       - name: Optimized build
         run: swift build --package-path macos --configuration release
       - name: Package verifiable preview

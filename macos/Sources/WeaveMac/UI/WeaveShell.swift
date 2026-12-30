@@ -1,0 +1,94 @@
+import AppKit
+import SwiftUI
+
+enum MacDestination: String, CaseIterable, Identifiable {
+    case connection = "连接"
+    case subscriptions = "订阅"
+    case transfer = "互传"
+    case settings = "设置"
+
+    var id: String { rawValue }
+    var icon: WeaveIcon {
+        switch self {
+        case .connection: .home
+        case .subscriptions: .subscriptions
+        case .transfer: .transfer
+        case .settings: .settings
+        }
+    }
+}
+
+/// The window: Android's navigation turned into a rail on the left, the page beside it.
+struct WeaveShell<Content: View>: View {
+    @Binding var destination: MacDestination
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        HStack(spacing: 0) {
+            rail
+                .padding(8)
+                .ignoresSafeArea(.container, edges: .top)
+            content()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .background(Color.weaveCanvas.ignoresSafeArea())
+    }
+
+    private var rail: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 7) {
+                WeaveIconView(icon: .mark, size: 26)
+                Text("Weave")
+                    .font(.system(size: 21, weight: .semibold))
+                    .tracking(-0.6)
+            }
+            .foregroundStyle(Color.weaveInk)
+            .padding(.horizontal, 10)
+            .padding(.top, 44)
+            .padding(.bottom, 22)
+            ForEach(MacDestination.allCases) { item in
+                let selected = destination == item
+                Button { destination = item } label: {
+                    HStack(spacing: 14) {
+                        WeaveIconView(icon: item.icon)
+                        Text(item.rawValue).font(.system(size: 14, weight: selected ? .semibold : .regular))
+                        Spacer()
+                    }
+                    .foregroundStyle(selected ? Color.weaveInk : Color.weaveMuted)
+                    .padding(.horizontal, 14)
+                    .frame(height: 48)
+                    .background(selected ? Color.weavePrimaryContainer : .clear,
+                                in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 12)
+        .frame(width: 196)
+        .frame(maxHeight: .infinity)
+        .weaveRaised(radius: 20)
+    }
+}
+
+/// Lets the page run to the top of the window, with the window buttons resting on the rail.
+struct WeaveWindowChrome: NSViewRepresentable {
+    final class Probe: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard let window else { return }
+            window.styleMask.insert(.fullSizeContentView)
+            window.titlebarAppearsTransparent = true
+            window.titleVisibility = .hidden
+            // An empty unified toolbar moves the window buttons down, clear of the rail's corner.
+            if window.toolbar == nil { window.toolbar = NSToolbar() }
+            window.toolbarStyle = .unified
+            window.titlebarSeparatorStyle = .none
+        }
+    }
+
+    func makeNSView(context: Context) -> Probe { Probe() }
+    func updateNSView(_ view: Probe, context: Context) {}
+}
