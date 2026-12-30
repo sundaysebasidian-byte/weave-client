@@ -1,0 +1,70 @@
+{
+  "Weave.Windows.Core.Tests.QuickNodeRankingTests.PreservesUnknownLostTieOrderingAndExactCurrentReference": [
+    "21f9eefc-7851-87be-7bd1-ad62c8f2548d",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.KnotColorAllocationTests.ConnectedColorMixDoesNotAllocatePerPixel": [
+    "74f631ce-2419-319f-9177-41fca4538019",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.CoalescedOwnedDispatchTests.QueueRejectRetryAndCloseCannotDeliverOldOrRetainPendingOwner": [
+    "724c7fe2-25a2-e257-9e9d-5d0cb0055e2c",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.CoalescedOwnedDispatchTests.SameOwnerBurstCoalescesWithoutConflatingEqualOrNewConnectionOwners": [
+    "7e340687-87c0-04a6-6adb-a616af2b662d",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.TrafficPresentationPerformanceTests.CachedFormattingMatchesOriginalAcrossUnknownZeroChangesAndCeilings": [
+    "0c678d58-92b7-fd5d-4a9a-98b0550a4710",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.QuickNodeRankingTests.MatchesOriginalAcrossShuffledCatalogsAndAdversarialIntegerKeys": [
+    "7bffecb8-361a-430d-5861-dca4d24d080f",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.CoalescedOwnedDispatchTests.ReentrantSameOwnerAndRetiredTicketReleaseCapturedEndpoint": [
+    "16b738f6-2529-666c-e3ee-30526d18f82a",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.CoalescedUiRefreshTests.RejectedOrRetiredQueueDoesNotPoisonNextRequestOrPublishAfterClose": [
+    "f94b2264-fab0-f718-1fc5-aa109baf45f4",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.TrafficPresentationPerformanceTests.IdleAndRepeatedTrafficLabelsAvoidRepeatedFormattingAllocations": [
+    "742e8d16-e5f7-e113-6688-fcf6bf0179c8",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ActiveAppAggregationPerformanceTests.MeasuredAllocationOfOwnedOneHundredRowSnapshot(groups: 100)": [
+    "79f65de0-a37e-78bd-4620-30233f5428e3",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.TrafficPresentationPerformanceTests.FilledChartFrameNoContinualManagedGeometryAllocation": [
+    "fe3bee1a-35a6-3aaa-88c4-d99e6f013a1f",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.CoalescedUiRefreshTests.ConcurrentBurstPublishesLatestOnceAndReentrantWorkGetsOneTrailingFrame": [
+    "a6b6cf6d-a364-7a98-3cc9-9163b8d2f683",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.KnotColorAllocationTests.ConnectingColorMixDoesNotAllocatePerRibbonStroke": [
+    "712e93bf-7fd9-7b6f-d52e-886e8e9fa4a2",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ActiveAppAggregationPerformanceTests.GroupingByteExactOldSemanticsAcrossCasingUnknownDirectOverflowAndTies": [
+    "a86bc2eb-6b59-dc67-0ad3-3f5d81b9f0c0",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ActiveAppAggregationPerformanceTests.MeasuredAllocationOfOwnedOneHundredRowSnapshot(groups: 4)": [
+    "f85ba950-3b7f-356f-88be-bbdfe2498390",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.ActiveAppAggregationPerformanceTests.MeasuredAllocationOfOwnedOneHundredRowSnapshot(groups: 1)": [
+    "af55d005-14b3-d461-7862-031d9b68c53b",
+    "Passed"
+  ],
+  "Weave.Windows.Core.Tests.TrafficPresentationPerformanceTests.ScratchFrameExactlyMatchesOriginalAcrossRingWrapCapacityAndViewportChanges": [
+    "113a9f3e-af74-8d97-c30c-834ba8fd0692",
+    "Passed"
+  ]
+}
