@@ -433,10 +433,10 @@
                                 <StackPanel Grid.Row="1" Spacing="6">
                                     <TextBlock x:Name="NodeConfiguredExitText" Visibility="Collapsed" Style="{StaticResource CaptionText}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
                                     <TextBlock x:Name="ProviderUsageText" Visibility="Collapsed" Style="{StaticResource CaptionText}" Text="{Binding ProviderUsageCaption, Mode=OneWay}" TextWrapping="Wrap" ToolTipService.ToolTip="{Binding ProviderUsageHelp, Mode=OneWay}" AutomationProperties.HelpText="{Binding ProviderUsageHelp, Mode=OneWay}" AutomationProperties.LiveSetting="Polite"/>
-                                    <local:ResponsiveGrid x:Name="NodeTableActions" Visibility="Collapsed" MinColumnWidth="150" ColumnSpacing="8" RowSpacing="6">
-                                        <Button x:Name="NodeOrderButton" local:ResponsiveGrid.Weight="0" Style="{StaticResource SmallPillButton}" HorizontalAlignment="Left" Click="NodeOrderButton_Click"/>
-                                        <Button x:Name="TestFilteredNodesButton" local:ResponsiveGrid.Weight="0" Visibility="Collapsed" IsEnabled="False" Style="{StaticResource SmallPillButton}" HorizontalAlignment="Left" Click="TestFilteredNodes_Click"/>
-                                    </local:ResponsiveGrid>
+                                    <StackPanel x:Name="NodeTableActions" Visibility="Collapsed" Spacing="6">
+                                        <Button x:Name="NodeOrderButton" Style="{StaticResource SmallPillButton}" HorizontalAlignment="Left" Click="NodeOrderButton_Click"/>
+                                        <Button x:Name="TestFilteredNodesButton" Visibility="Collapsed" IsEnabled="False" Style="{StaticResource SmallPillButton}" HorizontalAlignment="Left" Click="TestFilteredNodes_Click"/>
+                                    </StackPanel>
                                 </StackPanel>
                                 <Grid Grid.Row="2" Padding="14,0" ColumnSpacing="12" Height="24">
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="36"/><ColumnDefinition Width="*"/><ColumnDefinition Width="96"/><ColumnDefinition Width="84"/><ColumnDefinition Width="104"/></Grid.ColumnDefinitions>

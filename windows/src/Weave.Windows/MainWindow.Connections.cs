@@ -122,7 +122,12 @@ public sealed partial class MainWindow
             const string autoRefreshHelpKey = "仅在此前台面板自动刷新；编辑筛选、选中条目或确认操作时暂停。";
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(autoRefresh, "ConnectionInspectorAutoRefresh");
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(autoRefresh, L.T(autoRefreshHelpKey));
-            ToolTipService.SetToolTip(autoRefresh, L.T(autoRefreshHelpKey));
+            // This help is visible without a focus-triggered popup obscuring other modal actions.
+            var autoRefreshSection = new StackPanel { Spacing = 2 };
+            autoRefreshSection.Children.Add(autoRefresh);
+            autoRefreshSection.Children.Add(new TextBlock {
+                Text = L.T(autoRefreshHelpKey), TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = 0.72
+            });
             var connectionsTab = new SelectorBarItem { Text = L.T("连接列表") };
             var appsTab = new SelectorBarItem { Text = L.T("应用流量") };
             var tabs = new SelectorBar();
@@ -175,7 +180,7 @@ public sealed partial class MainWindow
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(draftRule, "DraftObservedAppRoute");
             controls.Children.Add(refresh); controls.Children.Add(closeOne); controls.Children.Add(draftRule);
             var body = new StackPanel { Spacing = 12 };
-            body.Children.Add(tabs); body.Children.Add(connectionFilters); body.Children.Add(protocolPanel); body.Children.Add(appFilter); body.Children.Add(controls); body.Children.Add(batchControls); body.Children.Add(draftWarning); body.Children.Add(autoRefresh); body.Children.Add(status); body.Children.Add(list); body.Children.Add(appList);
+            body.Children.Add(tabs); body.Children.Add(connectionFilters); body.Children.Add(protocolPanel); body.Children.Add(appFilter); body.Children.Add(controls); body.Children.Add(batchControls); body.Children.Add(draftWarning); body.Children.Add(autoRefreshSection); body.Children.Add(status); body.Children.Add(list); body.Children.Add(appList);
             var dialog = new ContentDialog { Title = L.T("活动连接"), XamlRoot = RootGrid.XamlRoot,
                 RequestedTheme = RootGrid.ActualTheme, Content = body, CloseButtonText = L.T("关闭面板"),
                 DefaultButton = ContentDialogButton.Close };
