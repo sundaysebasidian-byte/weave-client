@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
+    <AssemblyName>Weave.Windows.Core.Tests</AssemblyName>
+    <RootNamespace>Weave.CloudProxyIdentity</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Weave.Windows.Core/Weave.Windows.Core.csproj"/>
+    <Compile Include="../../src/Weave.Windows/WindowsSystemProxy.cs" Link="ExactShippingWindowsSystemProxy.cs"/>
+    <Compile Include="../../src/Weave.Windows/WindowsDpapiProtector.cs" Link="ExactShippingWindowsDpapiProtector.cs"/>
+  </ItemGroup>
+</Project>
