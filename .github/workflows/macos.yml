@@ -76,6 +76,18 @@ jobs:
       # For trying TUN on a real Mac. The signing key never leaves the runner.
       - name: Package TUN trial build
         run: bash macos/build-trial.sh "$RUNNER_TEMP/weave-trial"
+      # A package that passes every test can still fail to open.
+      - name: Open the packaged app
+        run: |
+          apps=("$RUNNER_TEMP"/weave-trial/package.*/Weave.app)
+          bash macos/test-launch.sh "${apps[0]}" "$RUNNER_TEMP/weave-launch"
+      - name: Preserve launch evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Weave-macOS-launch
+          path: ${{ runner.temp }}/weave-launch
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
           name: Weave-macOS-arm64-tun-trial

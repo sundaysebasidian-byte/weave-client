@@ -78,6 +78,7 @@ jobs:
           WEAVE_MAC_SIGN_IDENTITY="$SIGNING_SHA1" WEAVE_MAC_OUTPUT_ROOT="$RUNNER_TEMP/package" bash macos/build-app.sh
           app=("$RUNNER_TEMP"/package/package.*/Weave.app)
           codesign --verify --deep --strict -R "=identifier \"io.weave.client.macos\" and certificate leaf = H\"$SIGNING_SHA1\"" "${app[0]}"
+          bash macos/test-launch.sh "${app[0]}" "$RUNNER_TEMP/weave-launch"
           mkdir -p "$RUNNER_TEMP/assets"
           cp "${app[0]%/*}/Weave-macos-arm64.zip" "$RUNNER_TEMP/assets/Weave-macOS-$VERSION-arm64.zip"
           (cd "$RUNNER_TEMP/assets" && shasum -a 256 "Weave-macOS-$VERSION-arm64.zip" > "Weave-macOS-$VERSION-arm64.zip.sha256")
