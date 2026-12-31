@@ -1,0 +1,75 @@
+name: Windows signed upgrade prepublication
+on:
+  push:
+    branches: [windows/qa-signed-upgrade-1231-81e8d43-native-menu-receipt-k0]
+permissions: {}
+jobs:
+  signed_upgrade:
+    if: ${{ github.repository == 'sundaysebasidian-byte/weave-client' && github.event_name == 'push' && github.ref == 'refs/heads/windows/qa-signed-upgrade-1231-81e8d43-native-menu-receipt-k0' && github.event.before == '81e8d434278b960d7fe6e63e7125dec0b7148444' && github.event.after == github.sha && github.run_attempt == 1 && toJSON(github.event.created) == 'false' && toJSON(github.event.deleted) == 'false' && toJSON(github.event.forced) == 'false' }}
+    runs-on: windows-2022
+    timeout-minutes: 40
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.405'
+      - name: Verify private draft and acquire exact original artifacts
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: ./windows/tests/SignedUpgrade052QA/Prepare-SignedUpgrade.ps1 -ManifestSHA256 e870da86bdbe8904b8141301d45328a48249fa8c8a9792b0751eeba601d33dc3
+      - name: Actual signed old install, failure rollback, signed upgrade and uninstall
+        shell: pwsh
+        env:
+          WEAVE_ISOLATED_SIGNED_UPGRADE: '1'
+        run: |
+          $ErrorActionPreference='Stop'
+          $input=Join-Path $env:RUNNER_TEMP 'weave-signed-upgrade-input'
+          $receipt=Get-Content -LiteralPath windows/artifacts/signed-upgrade-admission/transport-receipt.json -Raw|ConvertFrom-Json -DateKind String
+          $intake=Join-Path $input 'intake.json'
+          $sha=(Get-FileHash -LiteralPath $intake -Algorithm SHA256).Hash.ToLowerInvariant()
+          if($receipt.allPassed -isnot [bool] -or !$receipt.allPassed -or $receipt.phase -cne 'complete' -or $receipt.head -cne $env:GITHUB_SHA -or $receipt.run -cne $env:GITHUB_RUN_ID -or $receipt.manifestSHA256 -cne 'e870da86bdbe8904b8141301d45328a48249fa8c8a9792b0751eeba601d33dc3' -or $receipt.intakeSHA256 -cne $sha -or $receipt.syntheticCompiled -isnot [bool] -or !$receipt.syntheticCompiled){throw 'Exact verified private signed intake required'}
+          ./windows/tests/SignedUpgrade052QA/Test-SignedReleaseUpgrade.ps1 -IntakePath $intake -IntakeSha256 $sha -InputDirectory $input
+      - name: Replay exact raw acceptance
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $a='windows/artifacts/signed-upgrade-admission'
+          $p=Join-Path $a 'intake.json'
+          $sha=(Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash.ToLowerInvariant()
+          $raw=@(& python ./windows/tests/SignedUpgrade052QA/verify_signed_upgrade_raw.py --raw windows/artifacts/signed-upgrade-acceptance --intake $p --intake-sha $sha --head $env:GITHUB_SHA --run $env:GITHUB_RUN_ID)
+          if($LASTEXITCODE-ne0){throw 'strict signed upgrade raw replay RED'}
+          [IO.File]::WriteAllText((Join-Path (Get-Item $a).FullName 'strict-result.json'),($raw-join "`n"),[Text.UTF8Encoding]::new($false))
+      - name: Preserve only sanitized admission and actual native proof
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Weave-Windows-signed-upgrade-actual
+          path: |
+            windows/artifacts/signed-upgrade-admission/transport-receipt.json
+            windows/artifacts/signed-upgrade-admission/fixture-recipe.json
+            windows/artifacts/signed-upgrade-admission/synthetic-compile.log
+            windows/artifacts/signed-upgrade-admission/intake.json
+            windows/artifacts/signed-upgrade-admission/strict-result.json
+            windows/artifacts/signed-upgrade-acceptance/*.json
+            windows/artifacts/signed-upgrade-acceptance/*.log
+            windows/artifacts/signed-upgrade-acceptance/*.png
+            windows/artifacts/signed-upgrade-acceptance/*.txt
+            windows/artifacts/signed-upgrade-acceptance/paired-theme/pair-summary.json
+            windows/artifacts/signed-upgrade-acceptance/paired-theme/*/actual.json
+            windows/artifacts/signed-upgrade-acceptance/paired-theme/*/actual-start.png
+            windows/artifacts/signed-upgrade-acceptance/live-old-gui/before.json
+            windows/artifacts/signed-upgrade-acceptance/live-old-gui/after.json
+            windows/artifacts/signed-upgrade-acceptance/live-old-gui/actual-before.png
+            windows/artifacts/signed-upgrade-acceptance/live-old-gui/legacy-tray-action.json
+            windows/artifacts/signed-upgrade-acceptance/live-old-gui/legacy-tray-admission.json
+            windows/artifacts/signed-upgrade-acceptance/live-old-gui/legacy-native-menu-census.json
+            windows/artifacts/signed-upgrade-acceptance/live-old-gui/actual-legacy-tray-menu.png
+          if-no-files-found: warn
+
