@@ -21,6 +21,20 @@ struct MonetArtTests {
         #expect(title >= 2.95, "header \(art) \(title)")
     }
 
+    @Test func decodedCanvasCoversBackingPixelsAndTallCrops() throws {
+        let size = CGSize(width: 1024, height: 674)
+        let small = MonetArt.decodeWidth(size: size, scale: 1)
+        #expect(small == 1152)
+        #expect(MonetArt.decodeWidth(size: size, scale: 2) == 2048)
+        #expect(MonetArt.decodeWidth(size: CGSize(width: 900, height: 900), scale: 1) == 1536)
+        defer { MonetArt.release() }
+        for art in Self.arts {
+            let image = try #require(art.image(width: small))
+            #expect(image.width == 1152 && image.height == 720)
+            #expect(art.image()?.width == 2048)
+        }
+    }
+
     @Test func everyThemeWithAPaintingHasOne() {
         #expect(WeavePalette.allCases.compactMap(\.art) == Self.arts)
         for art in Self.arts { #expect(art.image() != nil) }
