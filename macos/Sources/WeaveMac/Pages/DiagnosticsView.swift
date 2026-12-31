@@ -25,6 +25,7 @@ struct DiagnosticsView: View {
         .onChange(of: active && tab == .connections, initial: true) { _, watching in
             model.core.watchingConnections = watching
         }
+        .onDisappear { model.core.watchingConnections = false }
     }
 }
 

@@ -3,15 +3,19 @@ import SwiftUI
 
 struct ContentView: View {
     @EnvironmentObject private var model: AppModel
+    @State private var destination: MacDestination = .connection
 
     var body: some View {
         let preferences = model.preferences
         ZStack {
-            // Rebuilt when the palette or language changes so every colour and label is read again.
-            MainView()
-                .id("\(preferences.palette.rawValue).\(preferences.language.rawValue)")
-                .accessibilityHidden(preferences.locked)
-            if preferences.locked { LockView() }
+            // Removed while locked, which also closes any sheet showing subscription contents.
+            if preferences.locked {
+                LockView()
+            } else {
+                // Rebuilt when the palette or language changes so every colour and label is read again.
+                MainView(destination: $destination)
+                    .id("\(preferences.palette.rawValue).\(preferences.language.rawValue)")
+            }
         }
         .environment(\.layoutDirection, preferences.language == .ar ? .rightToLeft : .leftToRight)
         .environment(\.locale, Locale(identifier: preferences.language.rawValue))
@@ -35,14 +39,15 @@ private struct LockView: View {
         .foregroundStyle(Color.weaveInk)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.weaveCanvas.ignoresSafeArea())
-        .task { await model.preferences.unlock() }
+        // Hiding the app locks it; a password prompt must not pop up from a hidden window.
+        .task { if NSApplication.shared.isActive { await model.preferences.unlock() } }
     }
 }
 
 private struct MainView: View {
     @EnvironmentObject private var vault: SubscriptionVault
     @EnvironmentObject private var model: AppModel
-    @State private var destination: MacDestination = .connection
+    @Binding var destination: MacDestination
     @State private var showImporter = false
 
     var body: some View {

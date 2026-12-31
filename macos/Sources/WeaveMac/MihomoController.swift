@@ -269,6 +269,8 @@ final class MihomoController: ObservableObject {
         do {
             let reply = try await broker.send(.status)
             guard brokerID == identity, state == .tun else { return }
+            // Too many requests at once says nothing about the core; ask again later.
+            if reply == .failure(.busy) { return }
             guard case .state(.running, _) = reply else {
                 serviceStopUnconfirmed = reply != .state(.stopped, mixedPort: nil)
                 serviceMonitor?.cancel()
@@ -280,7 +282,8 @@ final class MihomoController: ObservableObject {
             }
         } catch {
             // Stopping cancels this query while preserving the channel for the stop RPC.
-            guard !Task.isCancelled, state == .tun, brokerID == identity else { return }
+            guard !Task.isCancelled, state == .tun, brokerID == identity,
+                  error as? BrokerTransportError != .busy else { return }
             serviceDisconnected(identity)
         }
     }

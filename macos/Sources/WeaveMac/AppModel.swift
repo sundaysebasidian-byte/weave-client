@@ -132,6 +132,7 @@ final class AppModel: ObservableObject {
 
     func setTunEnabled(_ enabled: Bool) {
         connectTask?.cancel()
+        connectTask = nil
         tunEnabled = enabled
         defaults.set(enabled, forKey: Self.tunEnabledKey)
     }
@@ -166,6 +167,11 @@ final class AppModel: ObservableObject {
                 }.value
                 guard !Task.isCancelled else { return }
                 connectTask = nil
+                // The choices changed while the plan was being built.
+                guard selected == selectedSubscriptionID, settings == routing, values == subscriptions else {
+                    connect()
+                    return
+                }
                 start(build: build)
             } catch {
                 guard !Task.isCancelled else { return }

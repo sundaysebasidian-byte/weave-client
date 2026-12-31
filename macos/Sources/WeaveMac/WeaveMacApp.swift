@@ -4,7 +4,15 @@ import SwiftUI
 @main
 struct WeaveMacApp: App {
     @NSApplicationDelegateAdaptor(WeaveAppDelegate.self) private var appDelegate
-    @StateObject private var model = AppModel()
+    @StateObject private var model: AppModel
+
+    init() {
+        // Before the first view is drawn, so it starts in the chosen language and colours.
+        let model = AppModel()
+        Localization.current = model.preferences.language
+        WeavePalette.current = model.preferences.palette
+        _model = StateObject(wrappedValue: model)
+    }
 
     var body: some Scene {
         Window("Weave", id: "main") {

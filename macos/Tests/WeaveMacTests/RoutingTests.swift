@@ -47,6 +47,7 @@ struct RoutingCoreTests {
             let check = try CoreProcess(executable: coreURL, runtime: runtime, mode: .checkConfiguration,
                                         environment: .isolated, onExit: {})
             #expect(try await check.waitForExit(timeout: .seconds(30)) == 0)
+            #expect(try runtime.directory.removeAfterCoreExit())
         }
     }
 
@@ -54,7 +55,8 @@ struct RoutingCoreTests {
         let upstream = try Upstream()
         defer { upstream.close() }
         let catalog = RoutingPlan.Service(id: "ai", exit: .reject, domains: ["+.service.test"])
-        try await withCore(upstream, plan: RoutingPlan(rules: [.init(.suffix, "blocked.test", .reject)], services: [catalog])) { port in
+        try await withCore(upstream, plan: RoutingPlan(cnDirect: true, rules: [.init(.suffix, "blocked.test", .reject)],
+                                                      services: [catalog])) { port in
             #expect(try fetch("http://open.test/", through: port) == "weave-session-upstream")
             #expect(try fetch("http://a.blocked.test/", through: port) != "weave-session-upstream")
             #expect(try fetch("http://a.service.test/", through: port) != "weave-session-upstream")
@@ -72,7 +74,8 @@ struct RoutingCoreTests {
         let root = temporaryRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let runtime = try CoreRuntime.prepare(provider: provider(["Fixture"], port: upstream.port),
-            selectedNodeName: "Fixture", plan: plan, enableTun: false, root: root)
+            selectedNodeName: "Fixture", plan: plan, geodata: assets.appendingPathComponent("geodata"),
+            enableTun: false, root: root)
         let core = try CoreProcess(executable: coreURL, runtime: runtime, onExit: {})
         do {
             try await CoreRuntime.waitUntilReady(runtime: runtime, pid: core.processIdentifier, requireTun: false)
@@ -82,6 +85,8 @@ struct RoutingCoreTests {
             throw error
         }
         _ = await core.stop()
+        // Nothing the core wrote may be left behind with the subscription.
+        #expect(try runtime.directory.removeAfterCoreExit())
     }
 
     private func fetch(_ url: String, through port: UInt16) throws -> String {
