@@ -59,7 +59,7 @@ internal sealed partial class CoreNodeScreen
         if (excluded.Count == 0 && usable.All(pair => ReferenceEquals(pair.Value, required.First(item => item.Id == pair.Key))))
             return new(subscriptions, routes, options, [], counts);
         // A rule whose exit is gone blocks its app. Any other exit would be a silent change of route.
-        bool Gone(RouteTarget target) => target.SubscriptionId is { } id && usable.TryGetValue(id, out var record) &&
+        bool Gone(RouteTarget target) => target.IsShared ? !usable.Values.Any(record => record.Nodes.Any(target.Accepts)) && required.Any(record => record.Nodes.Any(target.Accepts)) : target.SubscriptionId is { } id && usable.TryGetValue(id, out var record) &&
             (record.Nodes.Count == 0 || !record.Nodes.Any(target.Accepts) && required.First(item => item.Id == id).Nodes.Any(target.Accepts) || target.Kind == RouteKind.FixedNode && record.Nodes.All(node => node.Id != target.NodeId) &&
                 required.First(item => item.Id == id).Nodes.Any(node => node.Id == target.NodeId));
         return new(subscriptions.Select(item => usable.GetValueOrDefault(item.Id, item)).Where(item => item.Nodes.Count > 0).ToArray(),

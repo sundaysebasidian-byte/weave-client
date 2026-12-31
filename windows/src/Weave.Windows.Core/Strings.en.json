@@ -1084,5 +1084,6 @@
   "下载失败，请检查链接和网络。": "Download failed. Check the link and your network.",
   "规则列表超过 {0} 条。": "The rule list has more than {0} entries.",
   "这个链接里没有能用的规则列表。": "This link has no usable rule list.",
-  "规则列表超过 {0} MiB。": "The rule list is larger than {0} MiB."
+  "规则列表超过 {0} MiB。": "The rule list is larger than {0} MiB.",
+  "全部订阅": "All subscriptions"
 }

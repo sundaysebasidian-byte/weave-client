@@ -47,6 +47,7 @@ internal static partial class BackupDocument
             var label = target.Kind switch { RouteKind.Direct => "直连", RouteKind.Block => "阻止", _ => "自动选择" };
             if (target.Kind is RouteKind.Direct or RouteKind.Block)
                 return new() { ["kind"] = target.Kind == RouteKind.Direct ? "DIRECT" : "BLOCK", ["label"] = label };
+            if (target.IsShared) return new() { ["kind"] = "AUTO", ["label"] = label, ["subscription"] = target.SubscriptionId };
             if (target.SubscriptionId is not { } id || !references.TryGetValue(id, out var keys)) return null;
             if (target.Kind == RouteKind.Automatic) return new() { ["kind"] = "AUTO", ["label"] = label, ["subscription"] = PublicId(id) };
             return keys.FirstOrDefault(pair => pair.Value.Id == target.NodeId) is { Key: { } key, Value: var node }
@@ -93,7 +94,7 @@ internal static partial class BackupDocument
             if (service.Source is { } source) { row["source"] = source; row["updated"] = service.Updated; }
             services.Add(row);
             // Android has no such exit or list, and any other one would be a different choice.
-            if (service.Target.Words is not null || service.FromList) continue;
+            if (service.Target.Words is not null || service.Target.IsShared || service.FromList) continue;
             var entries = service.Entries.Split('\n').Where(entry => entry.Contains('/') || AndroidDomain().IsMatch(entry)).Take(128).ToArray();
             if (service.BuiltIn) exits[service.Id] = target;
             else if (custom.Count < 16 && entries.Length > 0 && service.Name.Length <= 48 && names.Add(service.Name.ToLowerInvariant()))
@@ -168,8 +169,10 @@ internal static partial class BackupDocument
             var kind = (string?)value?["kind"];
             if (kind == "DIRECT") return RouteTarget.Direct();
             if (kind == "BLOCK") return RouteTarget.Block();
+            var limit = (string?)value?["words"] is { Length: > 0 } text ? SubscriptionOptions.NormalizeWords(text) : null;
+            if (kind == "AUTO" && (string?)value?["subscription"] == RouteTarget.AllSubscriptions) return RouteTarget.Automatic(RouteTarget.AllSubscriptions, limit);
             if ((string?)value?["subscription"] is not { } id || !known.TryGetValue(id, out var record)) return null;
-            if (kind == "AUTO") return RouteTarget.Automatic(record.Id, (string?)value["words"] is { Length: > 0 } words ? SubscriptionOptions.NormalizeWords(words) : null);
+            if (kind == "AUTO") return RouteTarget.Automatic(record.Id, limit);
             return kind == "FIXED" && (string?)value["node"] is { } key && NodeKeys(record).TryGetValue(key, out var node) ? RouteTarget.Fixed(record.Id, node.Id) : null;
         }
 

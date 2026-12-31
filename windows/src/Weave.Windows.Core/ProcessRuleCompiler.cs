@@ -74,9 +74,9 @@ public static class ProcessRuleCompiler
 
     public static string AutomaticGroup(RouteTarget target, IReadOnlyDictionary<string, SubscriptionRecord> subscriptions, string owner)
     {
-        var subscription = RequireSubscriptionRecord(target, subscriptions, owner);
-        if (!subscription.Nodes.Any(target.Accepts)) throw new InvalidDataException(L.F($"{owner}：没有名称包含“{target.Words}”的节点。"));
-        return MihomoConfigBuilder.AutomaticGroup(subscription, target.Words);
+        var nodes = target.IsShared ? subscriptions.Values.SelectMany(item => item.Nodes) : RequireSubscriptionRecord(target, subscriptions, owner).Nodes;
+        if (!nodes.Any(target.Accepts)) throw new InvalidDataException(L.F($"{owner}：没有名称包含“{target.Words}”的节点。"));
+        return MihomoConfigBuilder.AutomaticGroup(target.SubscriptionId!, target.Words);
     }
 
     public static string FixedGroup(RouteTarget target, IReadOnlyDictionary<string, SubscriptionRecord> subscriptions, string owner)

@@ -228,6 +228,10 @@ public sealed class RouteTarget
     internal IEnumerable<string> WordList => Words?.Split(", ") ?? [];
     internal bool Accepts(ProxyNode node) => Words is null || WordList.Any(word => node.RawName.Contains(word, StringComparison.OrdinalIgnoreCase));
 
+    /// <summary>Stands for every subscription in an automatic exit. No subscription has this identifier, so code that does not know it finds nothing.</summary>
+    internal const string AllSubscriptions = "all-subscriptions";
+    internal bool IsShared => Kind == RouteKind.Automatic && SubscriptionId == AllSubscriptions;
+
     public static RouteTarget Direct() => new() { Kind = RouteKind.Direct };
 
     public static RouteTarget Block() => new() { Kind = RouteKind.Block };

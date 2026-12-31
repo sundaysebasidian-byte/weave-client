@@ -58,6 +58,7 @@ internal sealed class RouteTargetLabelCatalog
         var fallback = RouteTargetPresentation.Unverified(target);
         if (fallback.State != RouteLabelState.Unverified) return fallback;
         var kind = target!.Kind;
+        if (target.IsShared) return new(kind, RouteLabelState.Automatic, (target.Words is null ? "" : target.Words + " / ") + L.T("全部订阅"));
         if (target.SubscriptionId is not { Length: > 0 } id || !_profiles.TryGetValue(id, out var choice))
             return new(kind, RouteLabelState.MissingSubscription);
         if (choice.Value.Nodes is not { Count: > 0 }) return new(kind, RouteLabelState.EmptySubscription, choice.Label);

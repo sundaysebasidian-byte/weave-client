@@ -58,6 +58,9 @@ public sealed partial class MainWindow
         { Toast(L.F($"最多添加 {ServiceRoutes.MaxCustom} 个分组。"), MessageKind.Info); return; }
 
         var profiles = SavedRouteEditor.SubscriptionChoices(_model.Subscriptions.Where(record => record.Nodes.Count > 0));
+        // An automatic exit may also pick among the nodes of every subscription.
+        var shared = new SavedRouteEditor.Choice<SubscriptionRecord>(new() { Id = RouteTarget.AllSubscriptions, Name = "", Source = "", Payload = "", ProviderYaml = "",
+            Nodes = profiles.SelectMany(choice => choice.Value.Nodes).ToList() }, L.T("全部订阅"));
         var name = new TextBox { Header = L.T("名称"), Text = route?.Name ?? "", MaxLength = 48 };
         var address = new TextBox { Header = L.T("列表链接"), Text = route?.Source ?? "", PlaceholderText = "https://", MaxLength = 8192 };
         var update = new Button { Content = L.T("更新列表"), Style = (Style)Application.Current.Resources["ChipButton"] };
@@ -74,8 +77,8 @@ public sealed partial class MainWindow
         var kinds = new[] { RouteKind.Automatic, RouteKind.FixedNode, RouteKind.Direct, RouteKind.Block };
         var mode = new ComboBox { Header = L.T("出口"), ItemsSource = modes, HorizontalAlignment = HorizontalAlignment.Stretch,
             SelectedIndex = route is null ? 0 : Array.IndexOf(kinds, route.Target.Kind) + shift };
-        var profile = new ComboBox { Header = L.T("订阅"), ItemsSource = profiles, DisplayMemberPath = "Label", HorizontalAlignment = HorizontalAlignment.Stretch,
-            SelectedItem = profiles.FirstOrDefault(choice => choice.Value.Id == route?.Target.SubscriptionId) ?? (route is null ? profiles.FirstOrDefault() : null) };
+        var profile = new ComboBox { Header = L.T("订阅"), DisplayMemberPath = "Label", HorizontalAlignment = HorizontalAlignment.Stretch };
+        var wanted = route is null ? profiles.FirstOrDefault()?.Value.Id : route.Target.SubscriptionId;
         var node = new ComboBox { Header = L.T("节点"), DisplayMemberPath = "Label", HorizontalAlignment = HorizontalAlignment.Stretch };
         var words = new TextBox { Header = L.T("只用名称含这些词的节点，可不填"), PlaceholderText = L.T("例如：香港, HK"), Text = route?.Target.Words ?? "", MaxLength = 400 };
         var problem = new TextBlock { TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed, Foreground = (Brush)Application.Current.Resources["WeaveDangerBrush"] };
@@ -83,13 +86,20 @@ public sealed partial class MainWindow
 
         string? Words(SubscriptionRecord chosen)
         {
-            var wanted = SubscriptionOptions.NormalizeWords(words.Text) ?? throw new InvalidDataException(L.T("词太多或太长。"));
-            if (wanted.Length == 0) return null;
-            return chosen.Nodes.Any(RouteTarget.Automatic(chosen.Id, wanted).Accepts) ? wanted : throw new InvalidDataException(L.T("这份订阅里没有名称包含这些词的节点。"));
+            var limit = SubscriptionOptions.NormalizeWords(words.Text) ?? throw new InvalidDataException(L.T("词太多或太长。"));
+            if (limit.Length == 0) return null;
+            return chosen.Nodes.Any(RouteTarget.Automatic(chosen.Id, limit).Accepts) ? limit : throw new InvalidDataException(L.T("这份订阅里没有名称包含这些词的节点。"));
         }
         RouteKind? Kind() => mode.SelectedIndex < shift ? null : kinds[mode.SelectedIndex - shift];
         void ShowFields()
         {
+            var choices = Kind() is RouteKind.Automatic && profiles.Count > 1 ? profiles.Append(shared).ToArray() : profiles;
+            if (profile.ItemsSource is not IReadOnlyList<SavedRouteEditor.Choice<SubscriptionRecord>> before || before.Count != choices.Count)
+            {
+                if (profile.SelectedItem is SavedRouteEditor.Choice<SubscriptionRecord> kept) wanted = kept.Value.Id;
+                profile.ItemsSource = choices;
+                profile.SelectedItem = choices.FirstOrDefault(choice => choice.Value.Id == wanted);
+            }
             profile.Visibility = Kind() is RouteKind.Automatic or RouteKind.FixedNode ? Visibility.Visible : Visibility.Collapsed;
             words.Visibility = Kind() is RouteKind.Automatic ? Visibility.Visible : Visibility.Collapsed;
             node.Visibility = Kind() is RouteKind.FixedNode ? Visibility.Visible : Visibility.Collapsed;
@@ -100,8 +110,8 @@ public sealed partial class MainWindow
             node.ItemsSource = choices;
             node.SelectedItem = choices.FirstOrDefault(choice => choice.Value.Id == route?.Target.NodeId);
         }
-        ShowNodeChoices();
         ShowFields();
+        ShowNodeChoices();
         mode.SelectionChanged += (_, _) => ShowFields();
         profile.SelectionChanged += (_, _) => ShowNodeChoices();
 

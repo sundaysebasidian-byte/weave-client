@@ -147,7 +147,7 @@ public sealed class ServiceRoutesTests
         try
         {
             var bundle = new MihomoConfigBuilder().Build([main], [], main.Id, null, options, folder);
-            var group = MihomoConfigBuilder.AutomaticGroup(main, words);
+            var group = MihomoConfigBuilder.AutomaticGroup(main.Id, words);
             var yaml = File.ReadAllText(bundle.ConfigPath);
             Assert.Equal(2, yaml.Split("name: '" + group + "'").Length);
             Assert.Contains("RULE-SET,weave-ai," + group, yaml);
@@ -160,6 +160,56 @@ public sealed class ServiceRoutesTests
             using var client = new HttpClient { DefaultRequestHeaders = { Authorization = new("Bearer", bundle.ControllerSecret) } };
             using var answer = System.Text.Json.JsonDocument.Parse(await client.GetStringAsync($"http://127.0.0.1:{bundle.ControllerPort}/proxies/{group}"));
             Assert.Equal(["香港 (HK) 01", "HK-2"], answer.RootElement.GetProperty("all").EnumerateArray().Select(name => name.GetString()!.Split("::")[1]));
+        }
+        finally
+        {
+            await NativeSessionCleanup.DeleteAsync(folder);
+            await NativeSessionCleanup.DeleteAsync(folder + "-service");
+        }
+    }
+
+    [Fact]
+    public async Task AnExitCanUseEverySubscription()
+    {
+        using var importer = new SubscriptionImporter();
+        SubscriptionRecord Of(string name, int port) => importer.ImportText(name, "inline://" + name, $"proxies: [{{name: 'HK {name}', type: socks5, server: 127.0.0.1, port: {port}}}, {{name: 'JP {name}', type: socks5, server: 127.0.0.1, port: {port + 1}}}]");
+        var (main, other) = (Of("main", 40001), Of("other", 40011));
+        var third = Subscription("third", 40021);
+        SubscriptionRecord[] library = [main, other, third];
+        var words = Options(new ServiceRoute("ai", "", "", RouteTarget.Automatic(RouteTarget.AllSubscriptions, "HK")));
+        ConnectionInputPreflight.Validate(library, [], main, null, null, null, false, words);
+        // A subscription without such a node is not loaded.
+        Assert.Equal([main.Id, other.Id], MihomoConfigBuilder.RequiredSubscriptions(library, [], main.Id, words).Select(item => item.Id));
+        Assert.Throws<InvalidDataException>(() => ConnectionInputPreflight.Validate(library, [], main, null, null, null, false,
+            Options(new ServiceRoute("ai", "", "", RouteTarget.Automatic(RouteTarget.AllSubscriptions, "Mars")))));
+        Assert.Contains("HK / ", new RouteTargetLabelCatalog(library).Resolve(words.Services[0].Target).Label("zh-CN"));
+
+        // Once the core refuses the only matching nodes, the group is blocked instead of going elsewhere.
+        var odd = importer.ImportText("odd", "inline://odd", "proxies: [{name: 'SG 1', type: socks5, server: 127.0.0.1, port: 40031}]");
+        odd = new() { Id = odd.Id, Name = odd.Name, Source = odd.Source, Payload = "", ProviderYaml = odd.ProviderYaml.Replace("socks5", "unknown"), Nodes = odd.Nodes };
+        var screened = await new CoreNodeScreen().ApplyAsync(null, () => throw new InvalidOperationException(), [main, odd], [], main.Id, null,
+            Options(new ServiceRoute("ai", "", "", RouteTarget.Automatic(RouteTarget.AllSubscriptions, "SG"))), default);
+        Assert.Equal(RouteKind.Block, screened.Options.Services[0].Target.Kind);
+
+        var options = words with { Services = [.. words.Services, new("games", "", "", RouteTarget.Automatic(RouteTarget.AllSubscriptions))] };
+        var folder = Path.Combine(Path.GetTempPath(), "weave-all-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var bundle = new MihomoConfigBuilder().Build(library, [], main.Id, null, options, folder);
+            var service = BrokerProfile.FromLocal(library, [], main.Id, null, options).Build(folder + "-service", "");
+            Assert.Contains("RULE-SET,weave-games,sub-all-subscriptions-auto", File.ReadAllText(service.ConfigPath));
+
+            if (Environment.GetEnvironmentVariable("WEAVE_TEST_CORE") is not { Length: > 0 } executable) return;
+            await using var process = new MihomoProcess(executable);
+            await process.StartAsync(bundle, default);
+            using var client = new HttpClient { DefaultRequestHeaders = { Authorization = new("Bearer", bundle.ControllerSecret) } };
+            async Task<string[]> Members(string? limit)
+            {
+                using var answer = System.Text.Json.JsonDocument.Parse(await client.GetStringAsync($"http://127.0.0.1:{bundle.ControllerPort}/proxies/{MihomoConfigBuilder.AutomaticGroup(RouteTarget.AllSubscriptions, limit)}"));
+                return answer.RootElement.GetProperty("all").EnumerateArray().Select(name => name.GetString()!.Split("::")[1]).ToArray();
+            }
+            Assert.Equal(["HK main", "HK other"], await Members("HK"));
+            Assert.Equal(6, (await Members(null)).Length);
         }
         finally
         {

@@ -124,8 +124,9 @@ public sealed class MihomoConfigBuilder
         if (options.RoutingMode == RoutingMode.Direct) return [];
         var requiredIds = Targets(activeRoutes, options).Select(target => target.SubscriptionId).Where(id => id is not null).ToHashSet();
         requiredIds.Add(selectedSubscriptionId);
+        var shared = Targets(activeRoutes, options).Where(target => target.IsShared).ToArray();
         if (ProxyChain.Enabled(options)) requiredIds.Add(options.ChainEntrySubscriptionId);
-        return subscriptions.Where(item => item.Nodes.Count > 0 && requiredIds.Contains(item.Id)).ToList();
+        return subscriptions.Where(item => item.Nodes.Count > 0 && (requiredIds.Contains(item.Id) || shared.Any(target => item.Nodes.Any(target.Accepts)))).ToList();
     }
 
     // Rules only count in rule mode, for apps as for groups of websites.
@@ -167,6 +168,7 @@ public sealed class MihomoConfigBuilder
         var automatic = Targets(routes, options).Where(target => target.Kind == RouteKind.Automatic)
             .Select(target => target.SubscriptionId).ToHashSet(StringComparer.Ordinal);
         if (selectedNodeId is null && !ProxyChain.Enabled(options)) automatic.Add(selectedSubscription.Id);
+        if (automatic.Contains(RouteTarget.AllSubscriptions)) automatic.UnionWith(subscriptions.Select(subscription => subscription.Id));
         builder.AppendLine("proxy-providers:");
         foreach (var subscription in subscriptions)
         {
@@ -191,11 +193,12 @@ public sealed class MihomoConfigBuilder
             builder.AppendLine("    type: select");
             builder.AppendLine("    proxies: [WEAVE-CHAIN-EXIT]");
         }
-        foreach (var (subscription, words) in subscriptions.Select(subscription => (subscription, Words: (string?)null))
-            .Concat(Targets(routes, options).Where(target => target is { Kind: RouteKind.Automatic, Words: not null })
-                .Select(target => (byId[target.SubscriptionId!], target.Words)).Distinct()))
+        foreach (var (id, words) in subscriptions.Select(subscription => (subscription.Id, Words: (string?)null))
+            .Concat(Targets(routes, options).Where(target => target.Kind == RouteKind.Automatic && (target.Words is not null || target.IsShared))
+                .Select(target => (target.SubscriptionId!, target.Words)).Distinct()))
         {
-            builder.AppendLine($"  - name: {YamlString(AutomaticGroup(subscription, words))}");
+            var shared = id == RouteTarget.AllSubscriptions;
+            builder.AppendLine($"  - name: {YamlString(AutomaticGroup(id, words))}");
             builder.AppendLine("    type: " + options.AutomaticStrategy switch
             {
                 AutomaticStrategy.Failover => "fallback",
@@ -203,9 +206,9 @@ public sealed class MihomoConfigBuilder
                 _ => "url-test",
             });
             builder.AppendLine("    use:");
-            builder.AppendLine($"      - {YamlString(ProviderName(subscription))}");
+            foreach (var subscription in shared ? subscriptions : [byId[id]]) builder.AppendLine($"      - {YamlString(ProviderName(subscription))}");
             // The prefix is part of the name that the core compares.
-            if (words is not null) builder.AppendLine($"    filter: {YamlString($"(?i)^{RegexEscape(NodePrefix(subscription.Id))}.*({string.Join('|', words.Split(", ").Select(RegexEscape))})")}");
+            if (words is not null) builder.AppendLine($"    filter: {YamlString($"(?i)^{(shared ? NodePrefix("[^:]+") : RegexEscape(NodePrefix(id)))}.*({string.Join('|', words.Split(", ").Select(RegexEscape))})")}");
             builder.AppendLine($"    url: {NodeHealthCheckUrl}");
             builder.AppendLine($"    interval: {AutomaticHealthIntervalSeconds}");
             builder.AppendLine($"    expected-status: {YamlString(NodeHealthExpectedStatus)}");
@@ -566,9 +569,9 @@ public sealed class MihomoConfigBuilder
 
     private static string ProviderFileName(SubscriptionRecord subscription) => $"{ProviderName(subscription)}.yaml";
 
-    internal static string AutomaticGroup(SubscriptionRecord subscription) => $"sub-{subscription.Id}-auto";
-    internal static string AutomaticGroup(SubscriptionRecord subscription, string? words) =>
-        AutomaticGroup(subscription) + (words is null ? "" : "-" + SubscriptionImporter.Hash(words)[..12]);
+    internal static string AutomaticGroup(SubscriptionRecord subscription) => AutomaticGroup(subscription.Id, null);
+    internal static string AutomaticGroup(string subscriptionId, string? words) =>
+        $"sub-{subscriptionId}-auto" + (words is null ? "" : "-" + SubscriptionImporter.Hash(words)[..12]);
 
     private static string FixedGroup(SubscriptionRecord subscription, string nodeId) => $"node-{subscription.Id}-{nodeId}";
 
