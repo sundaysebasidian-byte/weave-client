@@ -27,6 +27,7 @@ enum SystemSettingsPane {
 struct PermissionRows: View {
     @ObservedObject var core: MihomoController
     @ObservedObject var manager: CoreServiceManager
+    var showService = true
 
     var body: some View {
         VStack(spacing: 0) {
@@ -35,7 +36,9 @@ struct PermissionRows: View {
                     Button(L("打开文件夹")) { NSWorkspace.shared.open(URL(fileURLWithPath: "/Applications")) }
                 }
             }
-            WeaveRow("shield.lefthalf.filled", "TUN 服务", subtitle: serviceState) { serviceAction }
+            if showService {
+                WeaveRow("shield.lefthalf.filled", "TUN 服务", subtitle: serviceState) { serviceAction }
+            }
             WeaveRow("wifi", "本地网络", subtitle: "局域网传输和局域网内的 WebDAV 需要；系统询问时请选“允许”") {
                 Button(L("打开设置")) { SystemSettingsPane.localNetwork.open() }
             }
@@ -100,7 +103,7 @@ struct PermissionGuide: View {
                 .font(.system(size: 13))
                 .foregroundStyle(Color.weaveMuted)
                 .fixedSize(horizontal: false, vertical: true)
-            PermissionRows(core: model.core, manager: model.core.serviceManager)
+            PermissionRows(core: model.core, manager: model.core.serviceManager, showService: model.tunEnabled)
             HStack {
                 Spacer()
                 Button(L("完成")) { dismiss() }.keyboardShortcut(.defaultAction)
