@@ -1,0 +1,30 @@
+name: mac scratch
+on:
+  push:
+    branches: ['claude/macos-0.4.1-review-fixes-yq924a']
+permissions:
+  contents: read
+concurrency:
+  group: mac-scratch
+  cancel-in-progress: true
+jobs:
+  quick:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/cache@v4
+        with:
+          path: macos/.build
+          key: scratch-${{ github.sha }}
+          restore-keys: scratch-
+      - run: bash macos/test.sh --filter "$(cat .github/scratch-filter)"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: scratch
+          path: ${{ runner.temp }}/scratch
+          if-no-files-found: ignore
