@@ -271,29 +271,86 @@ public sealed class SubscriptionImporter : IDisposable
 
     // A subscription host that this network cannot reach directly is often reachable through the
     // proxy Windows is already set to use. TLS still checks the subscription host from end to end.
+    // A destination that was refused is never tried that way, and the proxy is only ever given an
+    // address checked here: it would look a name up for itself, and could be led inside.
     private async Task<Sent> SendAsync(HttpRequestMessage request, CancellationToken token)
     {
         var uri = request.RequestUri!;
-        var proxy = _systemProxy(uri);
+        var proxy = _systemProxy(uri) is { } system && system.GetProxy(uri) is { Scheme: "http" } through ? through : null;
         using var direct = CancellationTokenSource.CreateLinkedTokenSource(token);
         // With another way to try, do not wait long for a blocked one.
         if (proxy is not null) direct.CancelAfter(TimeSpan.FromSeconds(10));
         HttpRequestException failure;
         try { return new(await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, direct.Token).ConfigureAwait(false), null); }
-        catch (HttpRequestException error) when (proxy is not null && MayUseProxy(uri)) { failure = error; }
-        catch (OperationCanceledException error) when (!token.IsCancellationRequested && proxy is not null && MayUseProxy(uri))
+        catch (HttpRequestException error) when (proxy is not null && !Refused(error)) { failure = error; }
+        catch (OperationCanceledException error) when (!token.IsCancellationRequested && proxy is not null)
         { failure = new HttpRequestException(L.T("订阅下载超时"), error); }
+        var addresses = await PublicAddressesAsync(uri, token).ConfigureAwait(false);
+        if (addresses is null) throw failure;
         using var again = new HttpRequestMessage(HttpMethod.Get, uri);
         foreach (var (key, values) in request.Headers) again.Headers.TryAddWithoutValidation(key, values);
-        var client = new HttpClient(Handler(proxy, null)) { Timeout = Timeout.InfiniteTimeSpan };
+        var client = new HttpClient(Handler(null, (context, cancel) => TunnelAsync(proxy!, addresses, context.DnsEndPoint.Port, cancel)))
+            { Timeout = Timeout.InfiniteTimeSpan };
         try { return new(await client.SendAsync(again, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false), client); }
         catch (HttpRequestException) { client.Dispose(); throw failure; }
         catch { client.Dispose(); throw; }
     }
 
-    // The proxy resolves names itself, so only a name that looks public, or a public address, may go to it.
-    private static bool MayUseProxy(Uri uri) => IPAddress.TryParse(uri.IdnHost, out var literal)
-        ? PublicSubscriptionAddress.IsPublic(literal) : uri.IdnHost.TrimEnd('.').Contains('.');
+    private sealed class RefusedAddressException() : HttpRequestException(L.T("订阅地址解析到本机、内网或保留地址，已阻止"));
+
+    private static bool Refused(Exception? error)
+    {
+        for (; error is not null; error = error.InnerException)
+            if (error is RefusedAddressException) return true;
+        return false;
+    }
+
+    /// <summary>The destination's addresses when all of them are public, otherwise null. A stand-in address
+    /// from another app's TUN is only good for the direct route, so it does not count here.</summary>
+    private async Task<IPAddress[]?> PublicAddressesAsync(Uri uri, CancellationToken token)
+    {
+        IPAddress[] addresses;
+        if (IPAddress.TryParse(uri.IdnHost, out var literal)) addresses = [literal];
+        else
+        {
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
+            limit.CancelAfter(TimeSpan.FromSeconds(5));
+            try { addresses = await _resolveHost(uri.IdnHost, limit.Token).WaitAsync(limit.Token).ConfigureAwait(false); }
+            catch (SocketException) { return null; }
+            catch (OperationCanceledException) when (!token.IsCancellationRequested) { return null; }
+        }
+        return addresses.Length is > 0 and <= 32 && addresses.All(PublicSubscriptionAddress.IsPublic)
+            ? [.. addresses.OrderBy(item => item.AddressFamily == AddressFamily.InterNetworkV6)] : null;
+    }
+
+    // HTTP CONNECT to a checked address. The handler then does TLS over it under the subscription's own name.
+    private static async ValueTask<Stream> TunnelAsync(Uri proxy, IPAddress[] addresses, int port, CancellationToken token)
+    {
+        Exception? last = null;
+        foreach (var address in addresses.Take(4))
+        {
+            var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+            try
+            {
+                await socket.ConnectAsync(proxy.IdnHost, proxy.Port, token).ConfigureAwait(false);
+                var stream = new NetworkStream(socket, ownsSocket: true);
+                var target = new IPEndPoint(address, port).ToString();
+                await stream.WriteAsync(Encoding.ASCII.GetBytes($"CONNECT {target} HTTP/1.1\r\nHost: {target}\r\n\r\n"), token).ConfigureAwait(false);
+                // Read a byte at a time: whatever follows the blank line belongs to TLS.
+                var reply = new StringBuilder();
+                var next = new byte[1];
+                while (reply.Length < 8192 && !reply.ToString().EndsWith("\r\n\r\n", StringComparison.Ordinal) &&
+                    await stream.ReadAsync(next, token).ConfigureAwait(false) == 1)
+                    reply.Append((char)next[0]);
+                if (reply.ToString().Split(' ') is [var version, "200", ..] && version.StartsWith("HTTP/1.", StringComparison.Ordinal))
+                    return stream;
+                throw new IOException("The proxy refused the tunnel.");
+            }
+            catch (Exception error) when (error is SocketException or IOException) { socket.Dispose(); last = error; }
+            catch { socket.Dispose(); throw; }
+        }
+        throw new HttpRequestException(L.T("订阅下载超时"), last);
+    }
 
     public SubscriptionRecord ImportFile(string name, string path) => ImportFileCore(name, path, CancellationToken.None);
 
@@ -400,7 +457,7 @@ public sealed class SubscriptionImporter : IDisposable
         IPAddress[] addresses = named
             ? await _resolveHost(context.DnsEndPoint.Host, token).ConfigureAwait(false) : [literal!];
         addresses = PublicSubscriptionAddress.Connectable(addresses, named)
-            ?? throw new HttpRequestException(L.T("订阅地址解析到本机、内网或保留地址，已阻止"));
+            ?? throw new RefusedAddressException();
         // Connect to the addresses just checked: no second DNS resolution/rebinding window.
         // IPv4 first, and each address gets its own time: a dead IPv6 route must not use it all.
         SocketException? last = null;

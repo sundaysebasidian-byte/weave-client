@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Security;
 using System.Net.Sockets;
 using System.Text;
 
@@ -103,27 +104,82 @@ public sealed class SubscriptionReachabilityTests
         Assert.Single(record.Nodes);
     }
 
-    [Fact]
-    public async Task TheSystemProxyIsUsedOnlyWhenTheHostCannotBeReachedDirectly()
+    [Theory]
+    [InlineData("192.168.0.1")]
+    [InlineData("127.0.0.1")]
+    [InlineData("93.184.216.34", "10.0.0.1")]
+    public async Task ARefusedDestinationNeverReachesTheProxy(params string[] answer)
     {
-        using var proxy = new TcpListener(IPAddress.Loopback, 0);
-        proxy.Start();
-        var asked = Task.Run(async () =>
+        using var proxy = Listening();
+        var looked = 0;
+        // A second lookup would say something else; a refusal must not get that far.
+        using var importer = new SubscriptionImporter(
+            resolveHost: (_, _) => Task.FromResult(Addresses(looked++ == 0 ? answer : ["93.184.216.34"])),
+            systemProxy: _ => Through(proxy));
+        await Assert.ThrowsAnyAsync<HttpRequestException>(() => importer.ImportUrlAsync("x", "https://inside.example.com/sub"));
+        Assert.False(proxy.Pending());
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("10.0.0.1")]
+    [InlineData("198.18.0.7")]
+    public async Task AfterAConnectionFailureTheProxyStillNeedsAPublicAddress(string? answer)
+    {
+        using var proxy = Listening();
+        using var importer = new SubscriptionImporter(Failing(),
+            (_, _) => answer is null ? Task.FromException<IPAddress[]>(new SocketException((int)SocketError.HostNotFound))
+                : Task.FromResult(Addresses(answer)),
+            _ => Through(proxy));
+        await Assert.ThrowsAsync<HttpRequestException>(() => importer.ImportUrlAsync("x", "https://blocked.example.com/sub"));
+        Assert.False(proxy.Pending());
+    }
+
+    [Fact]
+    public async Task AnUnreachablePublicHostIsTunnelledByItsCheckedAddressUnderItsOwnName()
+    {
+        using var proxy = Listening();
+        var seen = Task.Run(async () =>
         {
             using var client = await proxy.AcceptTcpClientAsync();
-            using var reader = new StreamReader(client.GetStream(), Encoding.ASCII, leaveOpen: true);
-            var line = await reader.ReadLineAsync();
-            while (!string.IsNullOrEmpty(await reader.ReadLineAsync())) { }
-            await client.GetStream().WriteAsync("HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"u8.ToArray());
-            return line;
+            var stream = client.GetStream();
+            var request = new StringBuilder();
+            var next = new byte[1];
+            while (!request.ToString().EndsWith("\r\n\r\n", StringComparison.Ordinal) && await stream.ReadAsync(next) == 1)
+                request.Append((char)next[0]);
+            await stream.WriteAsync("HTTP/1.1 200 Connection established\r\n\r\n"u8.ToArray());
+            var name = "";
+            using var tls = new SslStream(stream);
+            try
+            {
+                await tls.AuthenticateAsServerAsync((_, hello, _, _) =>
+                {
+                    name = hello.ServerName;
+                    throw new IOException("Only the name is wanted.");
+                }, null);
+            }
+            catch (IOException) { }
+            return (Line: request.ToString().Split("\r\n")[0], Name: name);
         });
-        var port = ((IPEndPoint)proxy.LocalEndpoint).Port;
-        using var importer = new SubscriptionImporter(resolveHost: (_, _) => Task.FromResult(Addresses("192.168.0.1")),
-            systemProxy: _ => new WebProxy($"http://127.0.0.1:{port}"));
-        // The proxy refuses the tunnel, so the direct failure is what the user hears about.
-        await Assert.ThrowsAsync<HttpRequestException>(() => importer.ImportUrlAsync("x", "https://blocked.example.com/sub"));
-        Assert.StartsWith("CONNECT blocked.example.com:443", await asked.WaitAsync(TimeSpan.FromSeconds(10)));
+        using var importer = new SubscriptionImporter(Failing(), (_, _) => Task.FromResult(Addresses("93.184.216.34")), _ => Through(proxy));
+        // The stand-in proxy has no certificate, so the direct failure is what the user hears about.
+        var error = await Assert.ThrowsAsync<HttpRequestException>(() => importer.ImportUrlAsync("x", "https://blocked.example.com/sub"));
+        Assert.Equal("unreachable", error.Message);
+        var (line, name) = await seen.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal("CONNECT 93.184.216.34:443 HTTP/1.1", line);
+        Assert.Equal("blocked.example.com", name);
     }
+
+    private static TcpListener Listening()
+    {
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        return listener;
+    }
+
+    private static WebProxy Through(TcpListener proxy) => new($"http://127.0.0.1:{((IPEndPoint)proxy.LocalEndpoint).Port}");
+
+    private static HttpClient Failing() => new(new Fake(_ => throw new HttpRequestException("unreachable")));
 
     private sealed class Fake(Func<HttpRequestMessage, string?> body) : HttpMessageHandler
     {
