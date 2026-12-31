@@ -307,7 +307,9 @@ struct RoutingBuilderTests {
         ]
         let entries = try BackupDocument.entries(content, appVersion: "0.1.0")
         func rows(_ name: String) throws -> [[String: Any]] {
-            try #require(JSONSerialization.jsonObject(with: try #require(entries[name])) as? [[String: Any]])
+            let data = try #require(entries[name])
+            let value = try JSONSerialization.jsonObject(with: data)
+            return try #require(value as? [[String: Any]])
         }
         #expect(try rows("local-rules.json").map { $0["value"] as? String } == ["a.example.com", "192.0.2.1/32"])
         #expect(try rows("custom-groups.json").map { $0["strategy"] as? String } == ["FAILOVER"])
