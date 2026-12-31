@@ -11,8 +11,6 @@ namespace Weave.Windows;
 /// <summary>The connection page's live content, and the subscription and node tables.</summary>
 public sealed partial class MainWindow
 {
-    private static bool CaptureRequested => !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WEAVE_UI_CAPTURE"));
-
     private readonly TrafficSeries _traffic = new(60);
     private readonly SessionTrafficEvidence _sessionTraffic = new();
     private readonly TrafficLabelCache _trafficLabels = new();

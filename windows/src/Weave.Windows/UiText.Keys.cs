@@ -20,7 +20,6 @@ public sealed partial class UiText
     public string SettingsShortcut => L.T("设置") + " (Ctrl+4)";
     public string NetworkPrivacyShortcut => L.T("网络与隐私") + " (Ctrl+5)";
     public string DeviceSyncShortcut => L.T("设备同步") + " (Ctrl+6)";
-    public string NavSubscriptionShort => L.T("订阅概览");
     public string NavRoutes => L.T("分流");
     public string SessionEventsLabel => L.T("会话事件");
     public string UndoSubscriptionRefresh => L.T("撤销刷新");
@@ -40,7 +39,6 @@ public sealed partial class UiText
     public string Settings => L.T("设置");
     public string LocalFirstNoCloudSync => L.T("本地优先 · 无云端同步");
     public string Disconnected => L.T("未连接");
-    public string ImportASubscriptionFirst => L.T("请先导入订阅");
     public string CURRENTSESSION => L.T("当前会话");
     public string ReadyToConnect => L.T("尚未连接");
     public string ChooseASubscriptionToGetStarted => L.T("选择订阅后连接");
@@ -48,7 +46,6 @@ public sealed partial class UiText
     public string ManageSubscriptions => L.T("管理订阅");
     public string SelectASubscription => L.T("请选择订阅");
     public string Node => L.T("节点");
-    public string AutomaticLowestLatency => L.T("自动选择 · 最低延迟");
     public string Auto => L.T("自动");
     public string Download => L.T("下载");
     public string Upload => L.T("上传");
@@ -56,18 +53,15 @@ public sealed partial class UiText
     public string Connection => L.T("连接方式");
     public string RoutingMode => L.T("路由模式");
     public string RouteByAppAndDomainUseThe => L.T("按应用与域名规则分流，其余走默认出口。");
-    public string TUNDeviceWideRouting => L.T("TUN 全设备接管");
     public string SystemProxyCompatibleAppsOnly => L.T("系统代理 · 仅支持代理的应用");
     public string TUNManagedByCoreService => L.T("TUN · 由核心服务接管");
     public string ProxyChain => L.T("链式代理");
     public string EntryCurrentExit => L.T("入口 → 当前出口");
     public string Off => L.T("关闭");
-    public string On => L.T("开启");
     public string EntrySubscription => L.T("入口订阅");
     public string EntryNode => L.T("入口节点");
     public string DeviceEntryExitWebsiteSelectTheExit => L.T("本机 → 入口 → 出口 → 网站。出口必须手动指定；单独指定出口的应用规则不走此默认链。UDP 能否使用取决于两端协议。");
     public string ReconnectToApplyChanges => L.T("设置修改后重新连接生效。");
-    public string AppRouting => L.T("应用分流");
     public string RouteByWindowsProcessNameReconnectAfter => L.T("按 Windows 进程名分流。添加或修改规则后，需要断开再连接才能应用。");
     public string ProcessName => L.T("进程名");
     public string ExitType => L.T("出口类型");
@@ -110,7 +104,6 @@ public sealed partial class UiText
     public string Personalization => L.T("个性化");
     public string AppearanceEightThemesSharedWithAndroid => L.T("外观 · 与 Android 相同的八套配色");
     public string Language => L.T("语言");
-    public string NetworkSettings => L.T("网络设置");
     public string BypassMainlandChinaInRuleMode => L.T("规则模式下：中国大陆直连");
     public string OfflineRulesUpdateWithTheAppApp => L.T("离线规则库随安装包更新；应用规则与自订规则优先。");
     public string IPv6DualStack => L.T("IPv6 双栈");
@@ -142,7 +135,6 @@ public sealed partial class UiText
     public string SendToPhoneLabel => L.T("发送到手机");
     public string ThisDeviceSLANAddress => L.T("发送所用的本机局域网地址");
     public string RefreshAddresses => L.T("刷新网络地址");
-    public string ToSendSelectSubscriptionsInYourLibrary => L.T("先在订阅页勾选订阅，然后生成一次性链接。");
     public string GenerateOneTimeLink => L.T("生成一次性链接");
     public string OneTimeEncryptedLink => L.T("一次性加密链接");
     public string NotSharing => L.T("尚未开始分享");
@@ -155,11 +147,9 @@ public sealed partial class UiText
     public string NavPrivacy => L.T("隐私");
     public string NavSync => L.T("同步");
     public string ToggleLightDark => L.T("切换浅色 / 深色");
-    public string ExitLabel => L.T("出口");
     public string SessionTotal => L.T("内核累计");
     public string SessionTotalHelp => L.T("当前连接内核最近报告的累计流量（含直连）；不代表整台电脑用量。无法确认累计数据时显示“—”。");
     public string Latency => L.T("延迟");
-    public string LastNodeTest => L.T("上次测速");
     public string LastNodeTestExplanation => L.T("上次节点测速，不代表实时连接延迟。");
     public string Uptime => L.T("时长");
     public string SearchNodes => L.T("搜索节点");
@@ -169,7 +159,6 @@ public sealed partial class UiText
     public string Trend => L.T("趋势");
     public string SetAsExit => L.T("设为出口");
     public string CopyName => L.T("复制名称");
-    public string Behavior => L.T("行为");
     public string CloseButtonBehavior => L.T("点击关闭按钮时");
     public string ReleaseToImport => L.T("松开以导入");
     public string Close => L.T("关闭提示");
