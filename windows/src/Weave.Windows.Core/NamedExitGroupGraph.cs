@@ -11,9 +11,9 @@ public enum NamedExitMemberKind { Node, Group }
 
 public sealed record NamedExitMember(
     NamedExitMemberKind Kind,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SubscriptionId,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? NodeId,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? GroupId)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SubscriptionId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? NodeId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? GroupId = null)
 {
     public static NamedExitMember Node(string profile, string node) => new(NamedExitMemberKind.Node, profile, node, null);
     public static NamedExitMember Group(string group) => new(NamedExitMemberKind.Group, null, null, group);

@@ -59,6 +59,29 @@ public sealed class NamedExitGroupGraphTests
     }
 
     [Fact]
+    public async Task StrictBrokerWireAcceptsOnlyOptionalNullFieldsAndRequiresRealMemberKind()
+    {
+        var node=N("p","a");var child=G(1);
+        foreach(var member in new[]{node,child})
+        {
+            using var stream=new MemoryStream();
+            await BrokerWire.WriteAsync(stream,member,default);
+            stream.Position=0;
+            Assert.Equal(member,await BrokerWire.ReadAsync<NamedExitMember>(stream,default));
+        }
+        using var missing=new MemoryStream();
+        await BrokerWire.WriteAsync(missing,new{subscriptionId="p",nodeId="a"},default);
+        missing.Position=0;
+        await Assert.ThrowsAsync<System.Text.Json.JsonException>(()=>BrokerWire.ReadAsync<NamedExitMember>(missing,default));
+        using var wrong=new MemoryStream();
+        await BrokerWire.WriteAsync(wrong,new{kind="Node",groupId=Id(1)},default);
+        wrong.Position=0;
+        var decoded=Assert.IsType<NamedExitMember>(await BrokerWire.ReadAsync<NamedExitMember>(wrong,default));
+        var invalid=Group(1,NamedExitStrategy.Select,decoded);
+        Assert.Throws<InvalidDataException>(()=>NamedExitGroupGraph.Validate([invalid]));
+    }
+
+    [Fact]
     public void MalformedGroupsCannotBeAdmitted()
     {
         var good=Group(1,NamedExitStrategy.Select,N("p","a"),N("p","b"));

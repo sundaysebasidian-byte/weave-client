@@ -81,7 +81,7 @@ public sealed class NamedExitGroupRuntimeTests
         finally
         {
             budget.Cancel();a.Stop();b.Stop();excluded.Stop();
-            await ((Task)Task.WhenAll(wireA,wireB,wireC)).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            await ((Task)Task.WhenAll(wireA,wireB,wireC)).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ContinueOnCapturedContext);
             await NativeSessionCleanup.DeleteAsync(root);
         }
     }

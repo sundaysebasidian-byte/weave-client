@@ -47,6 +47,13 @@ public sealed class NamedExitGroupStoreTests
             Assert.NotEqual(first.Revision,next.Revision);
             Assert.Throws<IOException>(()=>store.Replace(first.Revision,[]));
             Assert.Equal("new",Assert.Single(store.Read().Groups).Name);
+            // Missing a required enum cannot become implicit Node on the
+            // persisted boundary just because all its other fields look valid.
+            var valid=protector.Unprotect(File.ReadAllBytes(path));
+            var doc=System.Text.Json.Nodes.JsonNode.Parse(valid)!.AsArray();
+            doc[0]!["members"]![0]!.AsObject().Remove("kind");
+            File.WriteAllBytes(path,protector.Protect(Encoding.UTF8.GetBytes(doc.ToJsonString())));
+            Assert.Throws<InvalidDataException>(()=>store.Read());
             File.WriteAllBytes(path,protector.Protect(Encoding.UTF8.GetBytes("[{ \"id\": \"x\", \"id\": \"y\" }]")));
             byte[] bad=File.ReadAllBytes(path);
             Assert.Throws<InvalidDataException>(()=>store.Read());

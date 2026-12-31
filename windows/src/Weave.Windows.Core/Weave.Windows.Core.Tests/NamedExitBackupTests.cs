@@ -7,13 +7,14 @@ public sealed class NamedExitBackupTests
     private static readonly SubscriptionImporter Importer=new();
     private static readonly BackupContent Empty=new([], "", "", [], []);
     private static readonly string A="00000000-0000-0000-0000-000000000011", B="00000000-0000-0000-0000-000000000012";
-    private static SubscriptionRecord Profile(string name,string server)=>Importer.ImportText(name,"", $$"""
+    private static SubscriptionRecord Profile(string name,string server)=>Importer.ImportText(name,AnonymousClipboardImport.ManualSource, $$"""
         proxies:
           - {name: same, type: trojan, server: {{server}}, port: 443, password: synthetic}
         """);
     private static (BackupContent content,NamedExitGroup leaf,NamedExitGroup parent) Source()
     {
         var a=Profile("A","a.example.com");var b=Profile("B","b.example.com");
+        Assert.NotEqual(a.Id,b.Id); // actual named clipboard identity is source + name
         var left=NamedExitMember.Node(a.Id,a.Nodes[0].Id);var right=NamedExitMember.Node(b.Id,b.Nodes[0].Id);
         var leaf=new NamedExitGroup(A,"Across providers",NamedExitStrategy.Select,[left,right],right);
         var parent=new NamedExitGroup(B,"Parent",NamedExitStrategy.Failover,[NamedExitMember.Group(A)]);
@@ -68,6 +69,22 @@ public sealed class NamedExitBackupTests
         var held=new BackupContent(content.Subscriptions,"","",[],[]){Groups=[leaf with {Name="different prior group"},parent]};
         restored=BackupDocument.ReadAdditions(entries,held,Importer,default);
         Assert.Empty(restored.Groups);Assert.Empty(restored.Services);Assert.Empty(restored.Apps);
+    }
+
+    [Fact]
+    public void AmbiguousPublicSubscriptionIdentityNeverRetargetsNamedOrDependentRules()
+    {
+        var (content,_,_)=Source();
+        var entries=BackupDocument.Write(content,RoutingMode.Rule,DateTimeOffset.UnixEpoch,"0.5.13");
+        var sources=JsonNode.Parse(entries["subscriptions.json"])!.AsArray();
+        Assert.Equal(2,sources.Count);
+        sources[1]!["id"]=(string?)sources[0]!["id"];
+        entries["subscriptions.json"]=sources.ToJsonString();
+        var restored=BackupDocument.ReadAdditions(entries,Empty,Importer,default);
+        Assert.Empty(restored.Groups);Assert.Empty(restored.Services);Assert.Empty(restored.Apps);
+        Assert.Equal(4,restored.Skipped);
+        Assert.Throws<InvalidDataException>(()=>BackupDocument.Write(content with
+            {Subscriptions=[content.Subscriptions[0],content.Subscriptions[0]]},RoutingMode.Rule,DateTimeOffset.UnixEpoch,"0.5.13"));
     }
 
     [Fact]

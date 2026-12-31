@@ -342,7 +342,10 @@ internal sealed partial class WeaveAppModel : IAsyncDisposable
         // Publish groups only after their restored providers are durable.
         // A failed group CAS stops before publishing any dependent app/domain routes.
         if(added.Groups.Count>0)
-            await SaveNamedGroupsAsync(groupSnapshot,[..groupSnapshot.Groups,..added.Groups],null);
+        {
+            NamedExitGroup[] importedGroups=[..groupSnapshot.Groups,..added.Groups];
+            await SaveNamedGroupsAsync(groupSnapshot,importedGroups,null);
+        }
         foreach(var service in added.Services) _=ResolveNamedTarget(service.Target);
         if (added.Services.Count > 0) await SaveServicesAsync([.. Services, .. added.Services]);
         foreach (var route in added.Apps) await AddOrReplaceRouteAsync(route);

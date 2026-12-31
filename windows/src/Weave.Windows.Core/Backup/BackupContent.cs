@@ -153,10 +153,13 @@ internal static partial class BackupDocument
         var library = current.Subscriptions.ToList();
         var added = new List<SubscriptionRecord>();
         var known = new Dictionary<string, SubscriptionRecord>(StringComparer.OrdinalIgnoreCase);
+        var seenBackupIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var row in Rows("subscriptions.json"))
         {
             token.ThrowIfCancellationRequested();
             var (id, source, payload) = (Text(row, "id"), Text(row, "source"), Text(row, "payload"));
+            var uniqueBackupId=seenBackupIds.Add(id);
+            if(!uniqueBackupId) known.Remove(id); // no first/last-wins route binding
             SubscriptionRecord record;
             try
             {
@@ -171,7 +174,7 @@ internal static partial class BackupDocument
                 library.Add(existing);
                 added.Add(existing);
             }
-            known.TryAdd(id, existing);
+            if(uniqueBackupId) known.Add(id, existing);
         }
 
         var decoded = DecodeNamedGroups(Rows("custom-groups.json"),current,known,library);
@@ -243,7 +246,7 @@ internal static partial class BackupDocument
             if (current.Apps.Concat(apps).Any(app => app.ProcessName.Equals(process, StringComparison.OrdinalIgnoreCase))) continue;
             if (Target(row["target"]) is { } exit) apps.Add(new() { ProcessName = process, DisplayName = Text(row, "name"), Target = exit }); else skipped++;
         }
-        // Android routes apps by package, and its rule sets and groups have no counterpart here.
+        // Android app packages, rule sets and policy packs have no counterpart here.
         skipped += Rows("routes.json").Count + Rows("rule-sets.json").Count + Rows("policy-packs.json").Count;
         return new(added, string.Join('\n', rules), names, services, apps) { Skipped = skipped, Groups = decoded.Adds };
     }

@@ -12,6 +12,8 @@ internal static partial class BackupDocument
     private static JsonArray EncodeNamedGroups(BackupContent content)
     {
         if (!content.GroupsVerified) throw new InvalidDataException(L.T("策略组存储无法验证，未覆盖原数据。"));
+        if(content.Subscriptions.Select(x=>x.Id).Distinct(StringComparer.Ordinal).Count()!=content.Subscriptions.Count)
+            throw new InvalidDataException(L.T("订阅标识无效"));
         var source = content.Subscriptions.ToDictionary(x => x.Id, NodeKeys, StringComparer.Ordinal);
         _ = NamedExitGroupGraph.Validate(content.Groups);
         if (content.Groups.Count > 0)

@@ -19,6 +19,8 @@ internal sealed class NamedExitGroupStore(string path, ISecretProtector protecto
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
         PropertyNameCaseInsensitive = false,
         MaxDepth = 12,
+        RespectRequiredConstructorParameters = true,
+        RespectNullableAnnotations = true,
         Converters = { new JsonStringEnumConverter(allowIntegerValues: false) }
     };
 
