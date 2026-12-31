@@ -169,7 +169,7 @@ struct SettingsView: View {
     private func toggle(_ symbol: String, _ title: String, subtitle: String? = nil, isOn: Bool,
                         set: @escaping @MainActor @Sendable (Bool) -> Void) -> some View {
         WeaveRow(symbol, title, subtitle: subtitle) {
-            Toggle(L(title), isOn: Binding(get: { isOn }, set: set))
+            Toggle(L(title), isOn: Binding(get: { isOn }, set: { value in set(value) }))
                 .toggleStyle(.switch)
                 .labelsHidden()
         }
