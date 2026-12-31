@@ -57,10 +57,12 @@ struct RoutesPageTests {
     /// In short turns, as other tests share the main thread.
     private func settle() async throws {
         for _ in 0..<10 {
-            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.02))
+            turn()
             try await Task.sleep(for: .milliseconds(20))
         }
     }
+
+    private func turn() { RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.02)) }
 
     private func descendants(of view: NSView) -> [NSView] {
         view.subviews + view.subviews.flatMap(descendants)
