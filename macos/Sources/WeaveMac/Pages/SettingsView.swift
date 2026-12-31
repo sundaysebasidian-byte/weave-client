@@ -198,6 +198,11 @@ private struct UpdateSettings: View {
                     Button(L("检查更新")) { Task { await updater.check() } }
                 }
             }
+            if FileManager.default.fileExists(atPath: AppUpdater.previousFolder.path) {
+                WeaveRow("clock.arrow.circlepath", "上一版安装副本") {
+                    Button(L("打开文件夹")) { updater.revealPrevious() }
+                }
+            }
         }
     }
 

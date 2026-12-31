@@ -131,6 +131,8 @@ private struct UpdateAction: View {
             case .checking:
                 Text(L("正在检查"))
             default:
+                if case .upToDate = model.updater.state { Text(L("已是最新版本")) }
+                if case let .failed(reason) = model.updater.state { Text(reason).lineLimit(2) }
                 Button(L("检查更新")) { Task { await model.updater.check() } }
             }
         }
