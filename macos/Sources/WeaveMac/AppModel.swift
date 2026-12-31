@@ -416,6 +416,7 @@ final class AppModel: ObservableObject {
     }
 
     private func start(build: RoutingBuild?, subscriptions: [MacSubscription]) {
+        closeAfterApply = false
         core.start(
             subscriptions: subscriptions,
             selectedSubscriptionID: selectedSubscriptionID,
