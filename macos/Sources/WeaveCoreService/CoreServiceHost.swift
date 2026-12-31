@@ -84,7 +84,10 @@ package enum CoreServiceHost {
         guard CommandLine.arguments.count == 1 else { throw BrokerFailure.unauthorized }
         try CoreHostEnvironment.validateCurrentProcess()
         let termination = ServiceTermination()
-        let installation = try ManagedCoreInstallation.prepare(sourceBundle: CoreHostEnvironment.sourceBundle())
+        // Release temporary Foundation and Security objects before the long-running listener starts.
+        let installation = try autoreleasepool {
+            try ManagedCoreInstallation.prepare(sourceBundle: CoreHostEnvironment.sourceBundle())
+        }
         let dns = SystemDNSManager(directory: installation.runtimeRoot.deletingLastPathComponent())
         // A host that was killed while TUN was up left the system pointing at our resolver.
         try? dns.restore()
