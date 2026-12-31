@@ -137,6 +137,7 @@ public sealed partial class MainWindow : Window
         _model.SubscriptionReplacing += CaptureReplacementChoices;
         _model.SubscriptionReplaced += RestoreReplacementChoices;
         _model.Subscriptions.CollectionChanged += (_, _) => { UpdateEmptyStates(); ScheduleFailedRefreshSurface(); };
+        _model.Subscriptions.CollectionChanged += (_, _) => DispatcherQueue.TryEnqueue(RefreshServices);
         _model.AppRoutes.CollectionChanged += (_, _) => UpdateEmptyStates();
         InitializeAppearanceControls();
         LanguageSelector.SelectedIndex = L.Language == "en" ? 1 : 0;
@@ -255,6 +256,7 @@ public sealed partial class MainWindow : Window
             ConnectButton.IsEnabled = !_busy;
             RefreshHealthRings();
             UpdateEmptyStates();
+            RefreshServices();
             UpdateSettingDetails();
             if (_page == "5") PrepareTransferPage();
             if (PreviewFixtures.Connected) EnterPreviewSession();
@@ -1116,7 +1118,7 @@ public sealed partial class MainWindow : Window
         return new Preferences((SubscriptionComboBox.SelectedItem as SubscriptionRecord)?.Id ?? _missingSubscriptionId,
             (NodeComboBox.SelectedItem as ProxyNode)?.Id ?? _missingFixedNodeId, RoutingSelector.SelectedIndex, DnsSelector.SelectedIndex,
             Ipv6Toggle.IsOn, StunToggle.IsOn, CustomDnsBox.Text.Trim(), TunToggle.IsOn, ChinaDirectToggle.IsOn, ChainToggle.IsOn,
-            chain.Subscription, chain.Node, explicitDomainDraft ?? _domainDraft.Committed);
+            chain.Subscription, chain.Node, explicitDomainDraft ?? _domainDraft.Committed, _nameRules);
     }
 
     private sealed record DnsValidationReveal(PageVisitMemory.Visit? Visit, int Index, string Draft, string Message)
@@ -1382,6 +1384,8 @@ public sealed partial class MainWindow : Window
             _unresolvedChain.Restore(value.ChainSubscriptionId, value.ChainNodeId,
                 (ChainSubscription.SelectedItem as SubscriptionRecord)?.Id, (ChainNode.SelectedItem as ProxyNode)?.Id);
             RefreshChainPlaceholders();
+            _nameRules = value.NameRules ?? "";
+            UpdateNameRulesDetail();
             _domainDraft.Restore(value.DomainRules);
             DomainRulesBox.Text = _domainDraft.Committed;
             return true;

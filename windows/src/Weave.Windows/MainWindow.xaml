@@ -552,6 +552,7 @@
                             <local:SettingRow Icon="&#xE015;" Header="{Binding MainlandDirect, Source={StaticResource UiText}}" ToolTipService.ToolTip="{Binding OfflineRulesUpdateWithTheAppApp, Source={StaticResource UiText}}">
                                 <ToggleSwitch x:Name="ChinaDirectToggle" IsOn="True" Toggled="Setting_Changed" AutomationProperties.Name="{Binding BypassMainlandChinaInRuleMode, Source={StaticResource UiText}}"/>
                             </local:SettingRow>
+                            <local:LinkRow x:Name="ServicesRow" Icon="&#xE01E;" Content="{Binding WebsiteGroups, Source={StaticResource UiText}}" Click="ToggleServices_Click"/>
                             <local:LinkRow Icon="&#xE019;" Content="{Binding CustomDomainIPRules, Source={StaticResource UiText}}" Click="ToggleDomainRules_Click"/>
                             <local:LinkRow x:Name="ChainRow" Icon="&#xE01A;" Content="{Binding ProxyChain, Source={StaticResource UiText}}">
                                 <Button.Flyout>
@@ -566,6 +567,12 @@
                                 </Button.Flyout>
                             </local:LinkRow>
                         </local:ResponsiveGrid>
+                        <local:CollapsibleSection x:Name="ServicesSection" Style="{StaticResource Card}" Margin="0,14,0,0">
+                            <StackPanel Spacing="12">
+                                <local:ResponsiveGrid x:Name="ServiceList" ColumnSpacing="10" RowSpacing="8" MinColumnWidth="240"/>
+                                <Button Style="{StaticResource ChipButton}" Content="{Binding AddWebsiteGroup, Source={StaticResource UiText}}" Click="AddService_Click" HorizontalAlignment="Left"/>
+                            </StackPanel>
+                        </local:CollapsibleSection>
                         <local:CollapsibleSection x:Name="DomainRulesExpander" Style="{StaticResource Card}" Margin="0,14,0,0">
                             <StackPanel Spacing="12">
                                 <TextBlock Text="{Binding OneRulePerLineDOMAINSUFFIXExample, Source={StaticResource UiText}}" Style="{StaticResource CaptionText}"/>
@@ -589,6 +596,7 @@
                         <local:SettingRow Icon="&#xE01F;" Header="{Binding IPv6DualStack, Source={StaticResource UiText}}"><ToggleSwitch x:Name="Ipv6Toggle" IsOn="True" Toggled="Setting_Changed" AutomationProperties.Name="{Binding IPv6DualStack, Source={StaticResource UiText}}"/></local:SettingRow>
                         <local:SettingRow Icon="&#xE016;" Header="DNS"><ComboBox x:Name="DnsSelector" MinWidth="130" Margin="0,0,-10,0" Background="Transparent" HorizontalContentAlignment="Right" SelectionChanged="Setting_Changed" AutomationProperties.Name="DNS"/></local:SettingRow>
                         <TextBox x:Name="CustomDnsBox" Visibility="Collapsed" Height="44" CornerRadius="16" Padding="16,12,8,8" PlaceholderText="https://example.com/dns-query" TextChanged="CustomDnsBox_TextChanged" AutomationProperties.Name="{Binding CustomEncryptedDNS, Source={StaticResource UiText}}"/>
+                        <local:LinkRow x:Name="NameRulesRow" Icon="&#xE015;" Content="{Binding NameResolution, Source={StaticResource UiText}}" Click="EditNameRules_Click"/>
                         <local:SettingRow Icon="&#xE014;" Header="{Binding BlockCommonSTUNPorts, Source={StaticResource UiText}}" ToolTipService.ToolTip="{Binding OnMayAffectCalls, Source={StaticResource UiText}}"><ToggleSwitch x:Name="StunToggle" Toggled="Setting_Changed" AutomationProperties.Name="{Binding BlockCommonSTUNPorts, Source={StaticResource UiText}}"/></local:SettingRow>
                         <TextBlock Style="{StaticResource SectionTitle}" Margin="0,14,0,0" Text="{Binding DiagnosticsLabel, Source={StaticResource UiText}}" AutomationProperties.HeadingLevel="Level2"/>
                         <local:LinkRow Icon="&#xE017;" Content="{Binding LiveConnectionsLabel, Source={StaticResource UiText}}" Click="OpenConnections_Click" AutomationProperties.AutomationId="OpenConnections"/>

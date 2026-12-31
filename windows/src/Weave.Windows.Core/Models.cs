@@ -270,8 +270,11 @@ public sealed class WindowsAppRoute : System.ComponentModel.INotifyPropertyChang
     public required RouteTarget Target { get; init; }
 }
 
-public sealed class WindowsNetworkOptions
+public sealed record WindowsNetworkOptions
 {
+    public IReadOnlyList<ServiceRoute> Services { get; init; } = [];
+    /// <summary>See <see cref="NameRules"/>.</summary>
+    public string NameRulesText { get; init; } = "";
     public bool ChinaDirect { get; init; }
     public string? GeoDataDirectory { get; init; }
     public string? ChainEntrySubscriptionId { get; init; }

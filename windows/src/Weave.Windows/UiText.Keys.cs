@@ -11,6 +11,9 @@ public sealed partial class UiText
     public string StartAfterSignIn => L.T("登录 Windows 后自动启动");
     public string ConnectOnOpen => L.T("启动后自动连接");
     public string TimedDisconnectLabel => L.T("定时断开");
+    public string WebsiteGroups => L.T("网站分组");
+    public string AddWebsiteGroup => L.T("添加网站分组");
+    public string NameResolution => L.T("域名解析");
     public string AutomaticWindowsUpdates => L.T("自动检查更新");
     public string CheckWindowsUpdates => L.T("检查更新");
     public string NavOverview => L.T("首页");

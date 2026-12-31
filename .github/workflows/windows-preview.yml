@@ -2,9 +2,9 @@ name: Windows preview
 on:
   push:
     branches: [main]
-    paths: ['windows/**', 'tests/fixtures/**', '.github/workflows/windows-preview.yml', 'geodata-lock.properties']
+    paths: ['windows/**', 'tests/fixtures/**', 'app/src/main/assets/services/**', '.github/workflows/windows-preview.yml', 'geodata-lock.properties']
   pull_request:
-    paths: ['windows/**', 'tests/fixtures/**', '.github/workflows/windows-preview.yml', 'geodata-lock.properties']
+    paths: ['windows/**', 'tests/fixtures/**', 'app/src/main/assets/services/**', '.github/workflows/windows-preview.yml', 'geodata-lock.properties']
   workflow_dispatch:
 permissions:
   contents: read

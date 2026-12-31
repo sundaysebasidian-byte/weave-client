@@ -4,7 +4,8 @@ using Weave.Windows.Core;
 namespace Weave.Windows;
 
 internal sealed record Preferences(string? SubscriptionId, string? NodeId, int Mode, int Dns, bool Ipv6, bool Stun, string CustomDns,
-        bool Tun = true, bool ChinaDirect = true, bool Chain = false, string? ChainSubscriptionId = null, string? ChainNodeId = null, string DomainRules = "");
+        bool Tun = true, bool ChinaDirect = true, bool Chain = false, string? ChainSubscriptionId = null, string? ChainNodeId = null, string DomainRules = "",
+        string NameRules = "");
 
 internal sealed class WeaveAppModel : IAsyncDisposable
 {
@@ -12,6 +13,7 @@ internal sealed class WeaveAppModel : IAsyncDisposable
     private volatile bool _previewConnected;
     private readonly SubscriptionVault _vault;
     private readonly AppRouteStore _routeStore;
+    private ServiceRouteStore ServiceStore => new(Path.Combine(_dataDirectory, "service-routes.bin"));
     private readonly SubscriptionImporter _importer;
     private readonly MihomoConfigBuilder _configBuilder = new();
     private readonly WindowsSystemProxy _systemProxy;
@@ -71,6 +73,32 @@ internal sealed class WeaveAppModel : IAsyncDisposable
     public ObservableCollection<SubscriptionRecord> Subscriptions { get; } = new();
 
     public ObservableCollection<WindowsAppRoute> AppRoutes { get; } = new();
+
+    /// <summary>Replaced as a whole after it was saved.</summary>
+    internal IReadOnlyList<ServiceRoute> Services { get; private set; } = [];
+
+    /// <summary>Everything that names a subscription or node besides the default exit.</summary>
+    internal WindowsAppRoute[] RoutesInUse => [.. AppRoutes, .. Services.Select(route => route.AsAppRoute())];
+
+    internal async Task SaveServiceAsync(ServiceRoute route)
+    {
+        RequireLibraryReady();
+        if (route.Target.Kind is RouteKind.Automatic or RouteKind.FixedNode)
+            _ = ProcessRuleCompiler.CompileTarget(route.Target, Subscriptions.ToDictionary(record => record.Id, StringComparer.Ordinal), route.DisplayName);
+        await SaveServicesAsync(Services.Any(item => item.Id == route.Id)
+            ? Services.Select(item => item.Id == route.Id ? route : item).ToArray() : [.. Services, route]);
+    }
+
+    internal Task RemoveServiceAsync(string id) => SaveServicesAsync(Services.Where(route => route.Id != id).ToArray());
+
+    private async Task SaveServicesAsync(ServiceRoute[] next)
+    {
+        RequireLibraryReady();
+        try { await Task.Run(() => ServiceStore.Save(next)); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        { throw new IOException(L.T("分流规则未保存，原有规则未变。请关闭占用规则文件的程序或检查可用空间，然后重试。"), error); }
+        Services = next;
+    }
 
     public bool IsConnected => _previewConnected || _broker?.IsReady == true || _process?.IsReady == true;
 
@@ -133,10 +161,11 @@ internal sealed class WeaveAppModel : IAsyncDisposable
         {
             _systemProxy.Recover();
             var retained = RuntimeSession.Recover(Path.Combine(_dataDirectory, "runtime-sessions")).Retained > 0;
-            return (Retained: retained, Subscriptions: _vault.List(), Routes: _routeStore.Load(), Preferences: ReadPreferences());
+            return (Retained: retained, Subscriptions: _vault.List(), Routes: _routeStore.Load(), Services: ServiceStore.Load(), Preferences: ReadPreferences());
         }, token);
         token.ThrowIfCancellationRequested();
         InitialPreferences = loaded.Preferences;
+        Services = loaded.Services;
         _runtimeCleanupPending = loaded.Retained;
         Subscriptions.Clear();
         AppRoutes.Clear();
@@ -385,8 +414,8 @@ internal sealed class WeaveAppModel : IAsyncDisposable
                 throw new InvalidOperationException(L.T("订阅在预览期间已变化，请重新读取"));
             RequireCurrentProfileReference(subject);
         }
-        if (AppRoutes.Any(route => route.Target.SubscriptionId is { } id && ids.Contains(id)))
-            throw new InvalidOperationException(L.T("请先删除引用此订阅的应用分流，避免应用意外改走其他出口。"));
+        if (RoutesInUse.Any(route => route.Target.SubscriptionId is { } id && ids.Contains(id)))
+            throw new InvalidOperationException(L.T("请先删除或改选引用此订阅的分流规则，避免意外改走其他出口。"));
         return _libraryPublication.CommitAndPublishAsync<SubscriptionRecord>(
             () => _vault.RemoveReviewedBatchAsync(subjects, token), subject =>
             {
@@ -406,8 +435,8 @@ internal sealed class WeaveAppModel : IAsyncDisposable
     private void EnsureSubscriptionCanBeRemoved(string id)
     {
         RequireLibraryReady();
-        if (AppRoutes.Any(route => route.Target.SubscriptionId == id))
-            throw new InvalidOperationException(L.T("请先删除引用此订阅的应用分流，避免应用意外改走其他出口。"));
+        if (RoutesInUse.Any(route => route.Target.SubscriptionId == id))
+            throw new InvalidOperationException(L.T("请先删除或改选引用此订阅的分流规则，避免意外改走其他出口。"));
     }
 
     private void RemoveFromCollection(string id)
@@ -646,7 +675,7 @@ internal sealed class WeaveAppModel : IAsyncDisposable
         RequireLibraryReady();
         token.ThrowIfCancellationRequested();
         RequireCurrentProfileReference(expected);
-        var referenced = AppRoutes.Where(route => route.Target.SubscriptionId == expected.Id && route.Target.NodeId is not null)
+        var referenced = RoutesInUse.Where(route => route.Target.SubscriptionId == expected.Id && route.Target.NodeId is not null)
             .Select(route => route.Target.NodeId!).ToHashSet(StringComparer.Ordinal);
         if (NetworkOptions.ChainEntrySubscriptionId == expected.Id && NetworkOptions.ChainEntryNodeId is { } hop) referenced.Add(hop);
         if (exitDraft.SubscriptionId == expected.Id && exitDraft.NodeId is { } exit) referenced.Add(exit);
@@ -738,7 +767,7 @@ internal sealed class WeaveAppModel : IAsyncDisposable
                     }
                     _broker = broker;
                     broker.Exited += (_, _) => CoreExited(broker);
-                    var profile = BrokerProfile.FromLocal(screened.Subscriptions, screened.Routes, subscriptionId, nodeId, options);
+                    var profile = BrokerProfile.FromLocal(screened.Subscriptions, screened.Routes, subscriptionId, nodeId, screened.Options);
                     BrokerRuntimeInfo runtime;
                     try { runtime = await broker.StartAsync(profile, cancellationToken).ConfigureAwait(false); }
                     catch (BrokerRequestException error)
@@ -755,7 +784,7 @@ internal sealed class WeaveAppModel : IAsyncDisposable
                     if (executable is null) throw new FileNotFoundException(L.T("未找到 mihomo.exe。请将它放到 Windows 发行包的 runtime 目录，或设置 WEAVE_MIHOMO_PATH。"));
                     _runtimeSession = RuntimeSession.Reserve(Path.Combine(_dataDirectory, "runtime-sessions"));
                     var bundle = await Task.Run(() => _configBuilder.Build(screened.Subscriptions, screened.Routes, subscriptionId, nodeId,
-                        options, _runtimeSession.DirectoryPath), cancellationToken);
+                        screened.Options, _runtimeSession.DirectoryPath), cancellationToken);
                     var process = new MihomoProcess(executable);
                     _process = process;
                     process.Exited += (_, _) => CoreExited(process);

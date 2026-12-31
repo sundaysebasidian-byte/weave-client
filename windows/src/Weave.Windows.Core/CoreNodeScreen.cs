@@ -7,7 +7,7 @@ using YamlDotNet.RepresentationModel;
 namespace Weave.Windows.Core;
 
 /// <summary>What a connection uses after the nodes that the core refuses were taken out.</summary>
-internal sealed record ScreenedConnection(SubscriptionRecord[] Subscriptions, WindowsAppRoute[] Routes,
+internal sealed record ScreenedConnection(SubscriptionRecord[] Subscriptions, WindowsAppRoute[] Routes, WindowsNetworkOptions Options,
     IReadOnlyList<string> ExcludedNodes, IReadOnlyDictionary<string, int> ExcludedCounts)
 {
     /// <summary>The rest of the app compares a session with the saved subscription, so the excluded nodes count again.</summary>
@@ -57,14 +57,15 @@ internal sealed partial class CoreNodeScreen
             if (ProxyChain.Enabled(options) && record.Id == options.ChainEntrySubscriptionId) RequireChosen(record, screened, true, options.ChainEntryNodeId);
         }
         if (excluded.Count == 0 && usable.All(pair => ReferenceEquals(pair.Value, required.First(item => item.Id == pair.Key))))
-            return new(subscriptions, routes, [], counts);
+            return new(subscriptions, routes, options, [], counts);
         // A rule whose exit is gone blocks its app. Any other exit would be a silent change of route.
         bool Gone(RouteTarget target) => target.SubscriptionId is { } id && usable.TryGetValue(id, out var record) &&
             (record.Nodes.Count == 0 || target.Kind == RouteKind.FixedNode && record.Nodes.All(node => node.Id != target.NodeId) &&
                 required.First(item => item.Id == id).Nodes.Any(node => node.Id == target.NodeId));
         return new(subscriptions.Select(item => usable.GetValueOrDefault(item.Id, item)).Where(item => item.Nodes.Count > 0).ToArray(),
             routes.Select(route => !Gone(route.Target) ? route : new WindowsAppRoute
-                { ProcessName = route.ProcessName, DisplayName = route.DisplayName, Target = RouteTarget.Block() }).ToArray(), excluded, counts);
+                { ProcessName = route.ProcessName, DisplayName = route.DisplayName, Target = RouteTarget.Block() }).ToArray(),
+            options with { Services = options.Services.Select(route => !Gone(route.Target) ? route : route with { Target = RouteTarget.Block() }).ToArray() }, excluded, counts);
     }
 
     private static void RequireChosen(SubscriptionRecord saved, SubscriptionRecord screened, bool chosen, string? nodeId)

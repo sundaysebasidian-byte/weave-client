@@ -88,7 +88,7 @@ public sealed class MihomoConfigBuilder
         {
             ["DEFAULT"] = ProxyChain.Enabled(options) ? "WEAVE-CHAIN" : selectedNodeId is null ? AutomaticGroup(selectedSubscription) : FixedGroup(selectedSubscription, selectedNodeId),
         };
-        var targets = activeRoutes.Select(route => route.Target).Where(target => target.Kind == RouteKind.FixedNode).ToList();
+        var targets = Targets(activeRoutes, options).Where(target => target.Kind == RouteKind.FixedNode).ToList();
         if (selectedNodeId is not null) targets.Add(RouteTarget.Fixed(selectedSubscription.Id, selectedNodeId));
         foreach (var target in targets)
         {
@@ -122,11 +122,15 @@ public sealed class MihomoConfigBuilder
         IEnumerable<WindowsAppRoute> activeRoutes, string? selectedSubscriptionId, WindowsNetworkOptions options)
     {
         if (options.RoutingMode == RoutingMode.Direct) return [];
-        var requiredIds = activeRoutes.Select(route => route.Target.SubscriptionId).Where(id => id is not null).ToHashSet();
+        var requiredIds = Targets(activeRoutes, options).Select(target => target.SubscriptionId).Where(id => id is not null).ToHashSet();
         requiredIds.Add(selectedSubscriptionId);
         if (ProxyChain.Enabled(options)) requiredIds.Add(options.ChainEntrySubscriptionId);
         return subscriptions.Where(item => item.Nodes.Count > 0 && requiredIds.Contains(item.Id)).ToList();
     }
+
+    // Rules only count in rule mode, for apps as for groups of websites.
+    private static IEnumerable<RouteTarget> Targets(IEnumerable<WindowsAppRoute> activeRoutes, WindowsNetworkOptions options) =>
+        activeRoutes.Select(route => route.Target).Concat(options.RoutingMode == RoutingMode.Rule ? options.Services.Select(route => route.Target) : []);
 
     private static string BuildYaml(
         IReadOnlyList<SubscriptionRecord> subscriptions,
@@ -160,8 +164,8 @@ public sealed class MihomoConfigBuilder
         // zero, so its automatic group has no initial/periodic health schedule.
         // Enable the existing lazy schedule only for actual automatic routes,
         // not for fixed/chain-only providers.
-        var automatic = routes.Where(route => route.Target.Kind == RouteKind.Automatic)
-            .Select(route => route.Target.SubscriptionId).ToHashSet(StringComparer.Ordinal);
+        var automatic = Targets(routes, options).Where(target => target.Kind == RouteKind.Automatic)
+            .Select(target => target.SubscriptionId).ToHashSet(StringComparer.Ordinal);
         if (selectedNodeId is null && !ProxyChain.Enabled(options)) automatic.Add(selectedSubscription.Id);
         builder.AppendLine("proxy-providers:");
         foreach (var subscription in subscriptions)
@@ -202,8 +206,7 @@ public sealed class MihomoConfigBuilder
             builder.AppendLine("    max-failed-times: 2");
         }
 
-        var fixedTargets = routes
-            .Select(route => route.Target)
+        var fixedTargets = Targets(routes, options)
             .Where(target => target.Kind == RouteKind.FixedNode)
             .ToList();
         if (selectedNodeId is not null)
@@ -239,6 +242,7 @@ public sealed class MihomoConfigBuilder
             builder.AppendLine($"      - {YamlString(AutomaticGroup(subscription))}");
         }
 
+        if (options.RoutingMode == RoutingMode.Rule) ServiceRoutes.AppendProviders(builder, options.Services);
         builder.AppendLine("rules:");
         if (options.BlockUdpStun)
         {
@@ -254,6 +258,7 @@ public sealed class MihomoConfigBuilder
             foreach (var rule in ProcessRuleCompiler.Compile(routes, byId))
                 builder.AppendLine($"  - {YamlString(rule)}");
             foreach (var rule in options.DomainRules.Where(rule => rule.Kind != "PROCESS-PATH")) builder.AppendLine($"  - {YamlString(rule.Compile())}");
+            foreach (var rule in ServiceRoutes.Rules(options.Services, byId)) builder.AppendLine($"  - {YamlString(rule)}");
             foreach (var network in LocalNetworks)
                 builder.AppendLine($"  - {(network.Contains(':') ? "IP-CIDR6" : "IP-CIDR")},{network},DIRECT,no-resolve");
             if (options.ChinaDirect)
@@ -351,9 +356,20 @@ public sealed class MihomoConfigBuilder
             builder.AppendLine($"    - {YamlString(endpoint)}");
         }
 
+        var names = NameRules.Parse(options.NameRulesText);
+        if (names.Resolvers.Count > 0)
+        {
+            builder.AppendLine("  nameserver-policy:");
+            foreach (var (name, resolver) in names.Resolvers) builder.AppendLine($"    {YamlString(name)}: {YamlString(resolver)}");
+        }
         builder.AppendLine("  proxy-server-nameserver:");
         builder.AppendLine("    - 'https://223.5.5.5/dns-query'");
         builder.AppendLine("    - 'https://1.1.1.1/dns-query'");
+        if (names.Hosts.Count > 0)
+        {
+            builder.AppendLine("hosts:");
+            foreach (var (name, addresses) in names.Hosts) builder.AppendLine($"  {YamlString(name)}: [{string.Join(", ", addresses.Select(YamlString))}]");
+        }
         return addressSpace;
     }
 

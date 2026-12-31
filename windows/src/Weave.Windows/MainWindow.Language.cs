@@ -33,6 +33,7 @@ public sealed partial class MainWindow
             finally { _initialized = initialized; }
             foreach (var record in _model.Subscriptions) record.RefreshLanguage();
             foreach (var route in _model.AppRoutes) route.RefreshLanguage();
+            RefreshServices();
             ScheduleSavedRouteSearch();
             if (DiagnosticResults.ItemsSource is IEnumerable<ProbeResult> probes)
                 foreach (var probe in probes) probe.RefreshLanguage();

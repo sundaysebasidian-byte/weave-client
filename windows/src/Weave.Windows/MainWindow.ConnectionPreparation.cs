@@ -6,7 +6,7 @@ public sealed partial class MainWindow
 {
     private sealed record PreparedConnection(SubscriptionRecord? Subscription, ProxyNode? Node,
         SubscriptionRecord? EntrySubscription, ProxyNode? EntryNode, WindowsNetworkOptions Options,
-        Preferences Preference, string DomainDraft, SubscriptionRecord[] Library, WindowsAppRoute[] Routes);
+        Preferences Preference, string DomainDraft, SubscriptionRecord[] Library, WindowsAppRoute[] Routes, IReadOnlyList<ServiceRoute> Services);
 
     private bool RejectConnectionInput(string message)
     {
@@ -62,6 +62,7 @@ public sealed partial class MainWindow
         {
             options = new WindowsNetworkOptions
             {
+                Services = mode == RoutingMode.Rule ? _model.Services : [], NameRulesText = preferences.NameRules,
                 Ipv6Enabled = preferences.Ipv6, EnableTun = preferences.Tun, ChinaDirect = preferences.ChinaDirect,
                 GeoDataDirectory = Path.Combine(AppContext.BaseDirectory, "geodata"),
                 DomainRules = domainRules,
@@ -88,7 +89,7 @@ public sealed partial class MainWindow
             if (_hiddenToTray) ShowFromTray();
             return false;
         }
-        prepared = new(subscription, node, entry, entryNode, options, preferences, DomainRulesBox.Text, library, routes);
+        prepared = new(subscription, node, entry, entryNode, options, preferences, DomainRulesBox.Text, library, routes, _model.Services);
         return true;
     }
 
@@ -100,7 +101,7 @@ public sealed partial class MainWindow
         ReferenceEquals(plan.EntrySubscription, ChainSubscription.SelectedItem) &&
         ReferenceEquals(plan.EntryNode, ChainNode.SelectedItem) &&
         plan.Library.SequenceEqual(_model.Subscriptions, ReferenceEqualityComparer.Instance) &&
-        plan.Routes.SequenceEqual(_model.AppRoutes, ReferenceEqualityComparer.Instance);
+        plan.Routes.SequenceEqual(_model.AppRoutes, ReferenceEqualityComparer.Instance) && ReferenceEquals(plan.Services, _model.Services);
 
     // The old session must complete its existing safe stop/recovery. This
     // owner cancels only the subsequent start; it never interrupts cleanup.
