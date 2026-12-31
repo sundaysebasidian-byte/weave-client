@@ -30,6 +30,11 @@ struct PermissionRows: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            if Self.outsideApplications {
+                WeaveRow("folder", "放进“应用程序”", subtitle: "退出 Weave，把它拖进“应用程序”再打开，自动更新才能替换应用") {
+                    Button(L("打开文件夹")) { NSWorkspace.shared.open(URL(fileURLWithPath: "/Applications")) }
+                }
+            }
             WeaveRow("shield.lefthalf.filled", "TUN 服务", subtitle: serviceState) { serviceAction }
             WeaveRow("wifi", "本地网络", subtitle: "局域网传输和局域网内的 WebDAV 需要；系统询问时请选“允许”") {
                 Button(L("打开设置")) { SystemSettingsPane.localNetwork.open() }
@@ -42,6 +47,13 @@ struct PermissionRows: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             manager.refresh()
         }
+    }
+
+    /// Run from Downloads or a disk image, macOS starts a read-only copy the updater cannot replace.
+    private static var outsideApplications: Bool {
+        let path = Bundle.main.bundleURL.path
+        return path.hasSuffix(".app") && !path.hasPrefix("/Applications/")
+            && !path.hasPrefix(NSHomeDirectory() + "/Applications/")
     }
 
     private var serviceState: String {
