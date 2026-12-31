@@ -1,0 +1,17 @@
+{
+  "officialOrdinaryRun": 52951086848,
+  "officialJob": 163940656601,
+  "shipping": "81199c4b74dc353276bfeef3cbfa84c09cb346ee",
+  "event": "workflow_dispatch",
+  "officialCheckoutSHA": "81199c4b74dc353276bfeef3cbfa84c09cb346ee",
+  "exactTree": "d181828d9068f7530ac86abdf878fdfd0d8cd907",
+  "checkoutTree": "d181828d9068f7530ac86abdf878fdfd0d8cd907",
+  "ordinaryTreeExact": true,
+  "actualOrdinaryAllStepsSuccessful": true,
+  "installerArtifactId": 18324194221,
+  "installerUnsignedSHA256": "81a066b840634f9e6c8df004dd2d8e7d6a8d0aa3a93644a04606735658a19d39",
+  "checkoutLines": [
+    "2026-12-31T10:50:02.3929598Z [command]\"C:\\Program Files\\Git\\bin\\git.exe\" -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +81199c4b74dc353276bfeef3cbfa84c09cb346ee:refs/remotes/origin/qa/windows-058-two-causes-20261231",
+    "2026-12-31T10:55:57.8235839Z \u001b[36;1m& $compiler \"/DBuildId=$env:GITHUB_SHA\" windows/installer.iss\u001b[0m"
+  ]
+}
