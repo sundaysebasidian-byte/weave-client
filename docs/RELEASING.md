@@ -8,7 +8,7 @@ Weave 各平台共用一个仓库，独立编号和发布。用户看到的版�
 |---|---|---|---|---|---|
 | Android（Weave Next） | `weave-next-vX.Y.Z` | `Weave Next for Android vX.Y.Z` | `Weave-Next-X.Y.Z-buildN-arm64-v8a.apk` | 是 | 读取发布列表，只接受 `weave-next-v` 前缀、带 ARM64 APK 的公开发布（`NextRelease.PREFIX`） |
 | Windows | `windows-vX.Y.Z` | `Weave for Windows vX.Y.Z` | `Weave-Windows-X.Y.Z-x64-Setup.exe` | 否 | 读取 main 上已签名的 `windows/releases/stable.txt`，再按固定地址下载该标签的安装包（`WindowsUpdate.cs`） |
-| macOS | 预留 `macos-vX.Y.Z` | `Weave for macOS vX.Y.Z` | 待定 | 否 | 尚未发布 |
+| macOS | `macos-vX.Y.Z` | `Weave for macOS vX.Y.Z` | `Weave-macOS-X.Y.Z-arm64.zip`（附 `.sha256`） | 否 | 读取发布列表，只接受 `macos-v` 前缀的正式发布，下载后核对大小、SHA-256 和签名证书（`AppUpdater`） |
 | iOS | 预留 `ios-vX.Y.Z` | `Weave for iOS vX.Y.Z` | 待定 | 否 | 尚未发布 |
 
 预发布版在版本号后加 `-rcN`（例如 `weave-next-v0.5.0-rc1`、`windows-v0.6.0-rc1`），标题末尾加「· 预发布」，并勾选 GitHub 的 *Pre-release*。
@@ -83,6 +83,14 @@ GitHub 的 `storage-on-disposable-emulator` 不阻塞合并和发布，只作事
 本机 UI 验收只使用名为 `weave-ui` 的 Android 36 ARM64 AVD。启动时使用 `bash tools/run-weave-ui-emulator.sh`，它固定采用软件渲染并以前台进程运行，结束测试即 `Ctrl-C`，不会留下多个后台模拟器。当前配置为 1536 MB RAM 和 2 GB 数据盘，避免宿主机为多套 2 GB/6 GB guest 同时分配内存。
 
 日常改动使用 `bash tools/fast-android-ui-check.sh`。它在模拟器在线时用一次 Gradle 调用复用 Daemon、configuration cache 和构建缓存，只编译受影响任务，随后运行单测和 17 个关键 UI 用例。快速检查不能替代[发布门槛](#发布门槛)里的完整设备测试和发布审计。
+
+## macOS 发布步骤
+
+1. 在 PR 中改 `macos/Resources/Info.plist` 的 `CFBundleShortVersionString`（`CFBundleVersion` 递增），把同一版本号写进 `macos/RELEASE`，按模板写 `macos/release-notes/X.Y.Z.md`。
+2. 必需检查和 `macOS integrity` 通过后合并到 main。`macOS release` 工作流随即测试、签名并发布，不占用「Latest」。同一版本号已发布过则跳过。
+3. 在 `quality-log.html` 新增一条 `data-tab="macos"` 的条目，运行 `tools/pages/update-site.sh <gh-pages 检出目录>` 重新生成下载页。
+
+签名用固定的自签名证书「Weave Mac Release」，私钥在 GitHub 的 `mac-release` 环境里（只允许 main 使用）。应用内更新和 TUN 服务都认这张证书，换证书会让已安装的版本无法自动更新，所以不要重新生成。应用没有经过 Apple 公证，首次打开方法见 [macOS 说明](../macos/README.md)。
 
 ## Windows 发布步骤
 

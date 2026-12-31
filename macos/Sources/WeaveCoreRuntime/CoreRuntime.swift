@@ -13,7 +13,9 @@ package enum CoreRuntime {
         root: URL = RuntimeDirectory.defaultRoot,
     ) throws -> MacRuntime {
         let session = try CoreConfiguration(provider: provider, selectedNodeName: selectedNodeName, plan: plan)
-        if plan.cnDirect, geodata == nil { throw WeaveMacError.message("缺少国内直连所需的数据文件") }
+        if plan.cnDirect || plan.rules.contains(where: { $0.matcher == .geosite || $0.matcher == .geoip }), geodata == nil {
+            throw WeaveMacError.message("缺少国内直连所需的数据文件")
+        }
         _ = try RuntimeDirectory.reclaimOrphans(root: root)
         let directory = try RuntimeDirectory(root: root)
         var prepared = false

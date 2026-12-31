@@ -40,15 +40,17 @@ NAV = [('features.html', '功能', 'Features'),
 PLATFORMS = {
     'android': {'name': 'Android', 'min_os': 'Android 8.0+'},
     'windows': {'name': 'Windows', 'min_os': 'Windows 10 22H2+'},
+    'macos': {'name': 'macOS', 'min_os': 'macOS 14+'},
 }
 # 还没有发布的平台：标签里显示为灰色
-UPCOMING = [('macos', 'macOS', 'macOS'), ('harmonyos', '鸿蒙', 'HarmonyOS'), ('ios', 'iOS', 'iOS'), ('linux', 'Linux', 'Linux')]
+UPCOMING = [('harmonyos', '鸿蒙', 'HarmonyOS'), ('ios', 'iOS', 'iOS'), ('linux', 'Linux', 'Linux')]
 
 # 额外的图标，加进更新记录页的 <defs>（线条图标沿用全站的描边样式）
 SYMBOLS = {
     'i-dl': '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
     'i-ok': '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
     'i-windows': '<path fill="currentColor" stroke="none" d="M3 5.6 10.4 4.6v7H3zM11.6 4.4 21 3v8.6h-9.4zM3 12.6h7.4v7L3 18.6zM11.6 12.6H21V21l-9.4-1.3z"/>',
+    'i-macos': '<path d="M5 5.5h14v10.5H5zM2.5 19h19"/>',
     'i-android': '<path fill="currentColor" stroke="none" fill-rule="evenodd" d="M2.8 18.5a9.2 9.2 0 0 1 18.4 0z'
                  'M7.2 14.6a1.1 1.1 0 1 0 2.2 0a1.1 1.1 0 1 0-2.2 0zM14.6 14.6a1.1 1.1 0 1 0 2.2 0a1.1 1.1 0 1 0-2.2 0z"/>'
                  '<path d="m6.6 9.6-1.9-3M17.4 9.6l1.9-3"/>',
@@ -69,17 +71,17 @@ def icon(name, cls='ic'):
 
 
 def platform_of(tag):
-    return 'windows' if tag.startswith('windows-') else 'android'
+    return next((p for p in ('windows', 'macos') if tag.startswith(p + '-')), 'android')
 
 
 def version_label(tag):
-    return 'v' + re.sub(r'^(weave-next-|windows-)?v', '', tag)
+    return 'v' + re.sub(r'^(weave-next-|windows-|macos-)?v', '', tag)
 
 
 def changelog_id(tag):
     """更新记录页里该版本条目的 id，例如 v0-5-2、rc15、win-v0-5-1、win-rc2-1。"""
-    v = re.sub(r'^(weave-next-|windows-)?v', '', tag)
-    prefix = 'win-' if tag.startswith('windows-') else ''
+    v = re.sub(r'^(weave-next-|windows-|macos-)?v', '', tag)
+    prefix = {'windows': 'win-', 'macos': 'mac-'}.get(platform_of(tag), '')
     m = re.search(r'-(rc[\d.]+|alpha\d+|experience-preview\d+)$', v)
     if m:
         return prefix + m.group(1).replace('experience-', '').replace('.', '-')
@@ -88,7 +90,7 @@ def changelog_id(tag):
 
 def row_id(tag):
     """所有版本页里该行的 id：平台-版本，例如 android-v0-4-24、windows-rc2-1。"""
-    return f'{platform_of(tag)}-{changelog_id(tag).removeprefix("win-")}'
+    return f'{platform_of(tag)}-{changelog_id(tag).removeprefix("win-").removeprefix("mac-")}'
 
 
 def published(r):
@@ -100,7 +102,8 @@ def size(b):
 
 
 def installers(r):
-    return [a for a in r['assets'] if a['name'].lower().endswith(('.apk', 'setup.exe'))]
+    return [a for a in r['assets'] if a['name'].lower().endswith(('.apk', 'setup.exe'))
+            or (a['name'].startswith('Weave-macOS-') and a['name'].endswith('.zip'))]
 
 
 def arch(name):
@@ -215,11 +218,16 @@ def bilingual_body(template):
 def download_card(plat, r, i):
     a = installers(r)[0]
     specs = ''.join(f'<li>{x}</li>' for x in (arch(a['name']), PLATFORMS[plat]['min_os'], size(a['size'])) if x)
-    text = bi('下载安装包', 'Download installer') if a['name'].lower().endswith('.exe') else bi('下载 APK', 'Download APK')
+    name = a['name'].lower()
+    text = (bi('下载安装包', 'Download installer') if name.endswith('.exe') else
+            bi('下载应用', 'Download app') if name.endswith('.zip') else bi('下载 APK', 'Download APK'))
+    # The Mac app is not notarised, so the first launch needs one confirmation.
+    note = ('<p class="get-note">' + bi('首次打开若被拦下：系统设置 → 隐私与安全性 → 仍要打开',
+            'If the first launch is blocked: System Settings → Privacy &amp; Security → Open Anyway') + '</p>') if plat == 'macos' else ''
     return (f'<article class="get" id="get-{plat}" style="--i:{i}">'
             f'<h2><span class="os">{icon("i-" + plat)}</span>{PLATFORMS[plat]["name"]}</h2>'
             f'<p class="get-ver"><b>{version_label(r["tag_name"])}</b><time datetime="{published(r)}">{published(r)}</time></p>'
-            f'<ul class="specs" role="list">{specs}</ul>'
+            f'<ul class="specs" role="list">{specs}</ul>{note}'
             f'<a class="pill primary get-btn" href="{esc(a["browser_download_url"])}" download>'
             f'{icon("i-dl", "ic ic-dl")}{icon("i-ok", "ic ic-ok")}'
             f'<span class="when-idle">{text}</span><span class="when-done">{bi("已开始下载", "Download started")}</span></a></article>')

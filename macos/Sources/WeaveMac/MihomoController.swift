@@ -11,6 +11,8 @@ final class MihomoController: ObservableObject {
     @Published private(set) var reading = LiveReading()
     @Published private(set) var connectedSince: Date?
     private var telemetry: Task<Void, Never>?
+    /// Where daily traffic totals are added; nil keeps none.
+    var traffic: TrafficStore?
     private var latencyRequested = false
     @Published private(set) var message = "尚未连接"
     /// What the running core carries, busiest first; only read while a page shows it.
@@ -164,7 +166,7 @@ final class MihomoController: ObservableObject {
                 // IPv6 or DNS outside the selected proxy while the UI appears connected.
                 state = .failed
                 message = preferTun
-                    ? L("双栈 TUN 启动失败 · %@", error.localizedDescription)
+                    ? L("双栈 TUN 启动失败 · %@", describe(error))
                     : error.localizedDescription
                 cleanupRuntime()
             }
@@ -184,7 +186,7 @@ final class MihomoController: ObservableObject {
                 self.state = .stopping
                 let detail = await self.restorationMessage(self.systemProxy.restore())
                 guard self.operationID == operation else { return }
-                self.message = "核心意外退出 · " + detail
+                self.message = L("核心意外退出 · %@", detail)
                 self.cleanupRuntime()
                 self.state = .failed
             }
@@ -259,7 +261,7 @@ final class MihomoController: ObservableObject {
                     closeBroker()
                 }
                 state = .failed
-                message = "TUN 启动失败 · " + error.localizedDescription
+                message = L("TUN 启动失败 · %@", describe(error))
             }
         }
     }
@@ -380,11 +382,15 @@ final class MihomoController: ObservableObject {
         reading = LiveReading()
         connections = []
         connectedSince = state.isConnected ? Date() : nil
-        guard state.isConnected else { return }
+        guard state.isConnected else {
+            traffic?.sessionEnded()
+            return
+        }
         latencyRequested = true
         reading.latency = .measuring
         // One request at a time, so readings never crowd out the service's other calls.
         telemetry = Task { [weak self] in
+            var turn = 0
             while !Task.isCancelled {
                 guard let self else { return }
                 if self.latencyRequested {
@@ -395,10 +401,14 @@ final class MihomoController: ObservableObject {
                 }
                 if let sample = await self.sampleTraffic(), !Task.isCancelled {
                     self.reading.record(upload: Int(sample.upload), download: Int(sample.download))
+                    self.traffic?.record(upload: Int64(sample.upload), download: Int64(sample.download))
                 }
-                if self.watchingConnections, let list = await self.sampleConnections(),
-                   !Task.isCancelled, self.watchingConnections {
-                    self.connections = list
+                turn += 1
+                // The list is read while a page shows it, and every other turn to attribute traffic.
+                if self.watchingConnections || (self.traffic != nil && turn % 2 == 0),
+                   let list = await self.sampleConnections(), !Task.isCancelled {
+                    self.traffic?.record(list)
+                    if self.watchingConnections { self.connections = list }
                 }
                 do { try await Task.sleep(for: .seconds(1)) } catch { return }
             }
@@ -454,8 +464,8 @@ final class MihomoController: ObservableObject {
 
     private func restorationMessage(_ result: SystemProxyManager.RestoreResult) async -> String {
         switch result {
-        case .restored: "代理已停止，系统代理恢复完成"
-        case .preservedChanges: "代理已停止；已保留后来修改的网络设置"
+        case .restored: L("代理已停止，系统代理恢复完成")
+        case .preservedChanges: L("代理已停止；已保留后来修改的网络设置")
         case .failed: L("代理已停止，但部分系统设置尚未恢复：%@", await systemProxy.lastError ?? L("请检查网络设置权限"))
         }
     }
@@ -470,8 +480,8 @@ final class MihomoController: ObservableObject {
         guard process == nil, let runtime else { return }
         do {
             if try runtime.directory.removeAfterCoreExit() { self.runtime = nil }
-            else { message += " · 运行目录含未知文件，已保留" }
-        } catch { message += " · 会话配置清理失败，下次启动将重试" }
+            else { message = L(message) + L(" · 运行目录含未知文件，已保留") }
+        } catch { message = L(message) + L(" · 会话配置清理失败，下次启动将重试") }
     }
 
     private var executableURL: URL? {

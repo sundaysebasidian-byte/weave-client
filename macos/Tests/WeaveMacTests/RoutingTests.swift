@@ -51,6 +51,34 @@ struct RoutingCoreTests {
         }
     }
 
+    @Test func theCoreAcceptsGroupsChainsRuleSetsAndOverrides() async throws {
+        let alpha = RoutingPlan.Member(provider: 1, node: "Alpha"), beta = RoutingPlan.Member(provider: 0, node: "Beta")
+        let plan = RoutingPlan(
+            cnDirect: true, providers: [provider(["Alpha", "Gamma"])],
+            rules: [.init(.port, "8000-9000", .custom(0)), .init(.network, "udp", .custom(1)),
+                    .init(.process, "ssh", .custom(2)), .init(.geosite, "netflix", .custom(3)), .init(.geoip, "JP", .direct),
+                    .init(.suffix, "example.org", .custom(4), port: "443", transport: "tcp")],
+            groups: [.init(kind: .fastest, members: [alpha, beta]), .init(kind: .failover, members: [alpha]),
+                     .init(kind: .balance, members: [beta]), .init(kind: .manual, members: [beta, alpha]),
+                     .init(kind: .fastest, members: [alpha], hops: [beta, .init(provider: 1, node: "Gamma")])],
+            mainGroup: 4,
+            ruleSets: [.init(behavior: 0, exit: .custom(0), entries: ["+.example.com", "*.example.net"]),
+                       .init(behavior: 1, exit: .reject, entries: ["192.0.2.0/24", "2001:db8::/32"]),
+                       .init(behavior: 2, exit: .direct, entries: ["DOMAIN,a.example.com", "DST-PORT,22", "GEOIP,JP,no-resolve"])],
+            hosts: [.init("router.weave-fixture.com", "192.0.2.1"), .init("router.weave-fixture.com", "2001:db8::1")],
+            dnsPolicy: [.init("+.corp.weave-fixture.com", "tls://dns.example.com")])
+        for tun in [false, true] {
+            let root = temporaryRoot()
+            defer { try? FileManager.default.removeItem(at: root) }
+            let runtime = try CoreRuntime.prepare(provider: provider(["Beta"]), selectedNodeName: nil,
+                plan: plan, geodata: assets.appendingPathComponent("geodata"), enableTun: tun, root: root)
+            let check = try CoreProcess(executable: coreURL, runtime: runtime, mode: .checkConfiguration,
+                                        environment: .isolated, onExit: {})
+            #expect(try await check.waitForExit(timeout: .seconds(30)) == 0)
+            #expect(try runtime.directory.removeAfterCoreExit())
+        }
+    }
+
     @Test func rulesDecideWhereRequestsLeave() async throws {
         let upstream = try Upstream()
         defer { upstream.close() }
@@ -171,6 +199,67 @@ struct RoutingBuilderTests {
         #expect(!global.plan.cnDirect)
     }
 
+    @Test func groupsAreBuiltFromTheNodesThatStillExist() throws {
+        let first = subscription("First"), second = subscription("Second")
+        let nodes = [first.id: ["First"], second.id: ["Second"]]
+        var settings = RoutingSettings()
+        let chained = CustomGroup(name: "Chain", strategy: .failover, members: [.init(subscription: second.id, node: "Second")],
+                                  entry: .init(subscription: first.id, node: "First"))
+        let gone = CustomGroup(name: "Gone", members: [.init(subscription: first.id, node: "Removed")])
+        let words = CustomGroup(name: "Words", filter: .init(subscription: second.id, include: "sec"))
+        settings.groups = [chained, gone, words]
+        settings.mainGroup = chained.id
+        settings.services = ["ai": .group(gone.id)]
+        settings.rules = [LocalRule(kind: .suffix, value: "example.com", exit: .group(words.id)),
+                          LocalRule(kind: .suffix, value: "old.example.com", exit: .direct, expires: .distantPast)]
+        let build = try RoutingBuilder.build(settings, subscriptions: [first, second], selected: first.id,
+                                             nodes: nodes, catalog: try catalog())
+        #expect(build.plan.mainGroup == 0)
+        #expect(build.plan.groups.map(\.kind) == [.failover, .fastest])
+        #expect(build.plan.groups[0].hops == [.init(provider: 0, node: "First")])
+        #expect(build.plan.groups[0].members == [.init(provider: 1, node: "Second")])
+        #expect(build.plan.rules.map(\.exit) == [.custom(1)])
+        #expect(build.plan.services.map(\.exit) == [.reject])
+
+        settings.mainGroup = gone.id
+        #expect(throws: (any Error).self) {
+            try RoutingBuilder.build(settings, subscriptions: [first, second], selected: first.id, nodes: nodes, catalog: try catalog())
+        }
+    }
+
+    @Test func clashRulesAndTheRouteCheckAgreeOnOrder() throws {
+        let imported = try ClashRules("""
+        rules:
+          - DOMAIN-SUFFIX,example.com,DIRECT
+          - IP-CIDR,192.0.2.0/24,REJECT,no-resolve
+          - RULE-SET,ads,REJECT
+          - AND,((DOMAIN,a),(DST-PORT,1)),Proxy
+          - MATCH,Proxy
+        rule-providers:
+          ads: { type: http, behavior: domain, url: "https://rules.example.invalid/ads.yaml" }
+        """)
+        #expect(imported.rules.map(\.kind) == ["suffix", "cidr"])
+        #expect(imported.rules.map(\.target) == [.direct, .reject])
+        #expect(imported.providers.map(\.url) == ["https://rules.example.invalid/ads.yaml"])
+        #expect(imported.skipped == 1)
+
+        var settings = RoutingSettings()
+        settings.rules = [LocalRule(kind: .suffix, value: "example.com", exit: .direct),
+                          LocalRule(kind: .cidr, value: "192.0.2.0/24", exit: .reject)]
+        let set = RemoteRuleSet(name: "Ads", url: "", behavior: .domain, exit: .reject)
+        settings.ruleSets = [set]
+        func exit(_ host: String) -> ExitChoice? {
+            RouteExplanation.explain(host, settings: settings, ruleEntries: [set.id: ["+.example.net", "+.example.com"]],
+                                     catalog: nil).exit
+        }
+        #expect(exit("www.example.com") == .direct)
+        #expect(exit("192.0.2.200") == .reject)
+        #expect(exit("ads.example.net") == .reject)
+        #expect(exit("other.example.org") == nil)
+        settings.cnDirect = false
+        #expect(exit("other.example.org") == .main)
+    }
+
     @Test func settingsSurviveMissingKeys() throws {
         let decoded = try JSONDecoder().decode(RoutingSettings.self, from: Data("{\"mode\":\"global\"}".utf8))
         #expect(decoded.mode == .global && decoded.cnDirect && decoded.blockSTUN && decoded.apps.isEmpty)
@@ -200,6 +289,34 @@ struct RoutingBuilderTests {
         #expect(NetworkCheck.country(fromTrace: "h=x\nloc=JP\n") == "JP")
         #expect(NetworkCheck.isCoreAddress(0xC612_0005))
         #expect(!NetworkCheck.isCoreAddress(0x0808_0808))
+    }
+
+    @Test func backupsLeaveOutWhatAndroidWouldRefuse() throws {
+        let id = UUID()
+        var content = BackupContent()
+        content.fromMac = true
+        content.subscriptions = [MacSubscription(id: id, name: "One", source: "https://example.com/sub",
+                                                 payload: provider(["Alpha", "Beta"]), nodeCount: 2, updatedAt: Date())]
+        var chain = CustomGroup(name: "Chain", strategy: .manual, members: [NodeRef(subscription: id, node: "Beta")])
+        chain.entry = NodeRef(subscription: id, node: "Alpha")
+        content.routing.groups = [chain]
+        content.routing.rules = [
+            LocalRule(kind: .suffix, value: "cn", exit: .direct),
+            LocalRule(kind: .domain, value: "a.example.com", exit: .direct),
+            LocalRule(kind: .cidr, value: "192.0.2.1", exit: .reject),
+        ]
+        let entries = try BackupDocument.entries(content, appVersion: "0.1.0")
+        func rows(_ name: String) throws -> [[String: Any]] {
+            let data = try #require(entries[name])
+            let value = try JSONSerialization.jsonObject(with: data)
+            return try #require(value as? [[String: Any]])
+        }
+        #expect(try rows("local-rules.json").map { $0["value"] as? String } == ["a.example.com", "192.0.2.1/32"])
+        #expect(try rows("custom-groups.json").map { $0["strategy"] as? String } == ["FAILOVER"])
+        // A Mac reads its own full state, so nothing is lost between Macs.
+        let restored = try BackupDocument.read(entries)
+        #expect(restored.routing == content.routing)
+        #expect(restored.skipped == 0)
     }
 
     @Test func everyShownChineseStringIsTranslated() throws {

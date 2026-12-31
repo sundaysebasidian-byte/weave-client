@@ -205,7 +205,7 @@ struct SubscriptionFetchTests {
         try fixture.appendingPathComponent("test-only-cert.pem").path.withCString { ca in
             try "\(host):\(port):127.0.0.1".withCString { resolve in
                 let options = WeaveHTTPOptions(certificate_authority_file: trustFixture ? ca : nil, resolve_entry: resolve,
-                                               address_filter: allowFixtureLoopback ? fixtureLoopback : nil)
+                                               address_filter: allowFixtureLoopback ? fixtureLoopback : nil, user_agent: nil)
                 return try SubscriptionFetchOperation(options: options, hostResolver: hostResolver)
             }
         }

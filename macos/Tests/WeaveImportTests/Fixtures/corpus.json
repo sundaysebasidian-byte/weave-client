@@ -1,0 +1,989 @@
+[
+ {
+  "title": "ss SIP002",
+  "format": "URI_LIST",
+  "input": "ss://YWVzLTI1Ni1nY206cDp3LzE@edge.example:8388#Node%20A",
+  "fields": {
+   "name": "Node A",
+   "type": "ss",
+   "cipher": "aes-256-gcm",
+   "password": "p:w/1",
+   "port": 8388,
+   "udp": true
+  }
+ },
+ {
+  "title": "ss SIP002 plain user info",
+  "format": "URI_LIST",
+  "input": "ss://2022-blake3-aes-256-gcm:ERERERERERERERERERERERERERERERERERERERERERE%3D@edge.example:8388#n",
+  "fields": {
+   "cipher": "2022-blake3-aes-256-gcm",
+   "password": "ERERERERERERERERERERERERERERERERERERERERERE="
+  }
+ },
+ {
+  "title": "ss before SIP002",
+  "format": "URI_LIST",
+  "input": "ss://Y2hhY2hhMjAtaWV0Zi1wb2x5MTMwNTpwQHNzQGVkZ2UuZXhhbXBsZTo4Mzg4#old",
+  "fields": {
+   "password": "p@ss",
+   "server": "edge.example"
+  }
+ },
+ {
+  "title": "ss cipher alias",
+  "format": "URI_LIST",
+  "input": "ss://Q0hBQ0hBMjAtUE9MWTEzMDU6cHc=@edge.example:8388#n",
+  "fields": {
+   "cipher": "chacha20-ietf-poly1305"
+  }
+ },
+ {
+  "title": "ss without encryption",
+  "format": "URI_LIST",
+  "input": "ss://bm9uZTo=@edge.example:8388#n",
+  "fields": {
+   "cipher": "none"
+  }
+ },
+ {
+  "title": "ss simple-obfs",
+  "format": "URI_LIST",
+  "input": "ss://YWVzLTEyOC1nY206cHc@edge.example:8388/?plugin=obfs-local%3Bobfs%3Dtls%3Bobfs-host%3Dwww.example.com#n",
+  "fields": {
+   "plugin": "obfs",
+   "plugin-opts.mode": "tls",
+   "plugin-opts.host": "www.example.com"
+  }
+ },
+ {
+  "title": "ss v2ray-plugin",
+  "format": "URI_LIST",
+  "input": "ss://YWVzLTEyOC1nY206cHc@edge.example:443/?plugin=v2ray-plugin%3Btls%3Bhost%3Dcdn.example%3Bpath%3D%2Fa%5C%3Db%3Bmux%3D0#n",
+  "fields": {
+   "plugin": "v2ray-plugin",
+   "plugin-opts.mode": "websocket",
+   "plugin-opts.tls": true,
+   "plugin-opts.path": "/a=b",
+   "plugin-opts.mux": false
+  }
+ },
+ {
+  "title": "ss shadow-tls plugin",
+  "format": "URI_LIST",
+  "input": "ss://YWVzLTEyOC1nY206cHc@edge.example:443?plugin=shadow-tls%3Bhost%3Dwww.example.com%3Bpassword%3Dtls-pw%3Bversion%3D3#n",
+  "fields": {
+   "plugin": "shadow-tls",
+   "plugin-opts.version": 3,
+   "plugin-opts.password": "tls-pw",
+   "client-fingerprint": "chrome"
+  }
+ },
+ {
+  "title": "ss Shadowrocket shadow-tls",
+  "format": "URI_LIST",
+  "input": "ss://YWVzLTEyOC1nY206cHc@edge.example:443?shadow-tls=eyJ2ZXJzaW9uIjoiMyIsImhvc3QiOiJ3d3cuZXhhbXBsZS5jb20iLCJwYXNzd29yZCI6InRscy1wdyJ9#n",
+  "fields": {
+   "plugin": "shadow-tls",
+   "plugin-opts.host": "www.example.com"
+  }
+ },
+ {
+  "title": "ss UDP over TCP",
+  "format": "URI_LIST",
+  "input": "ss://YWVzLTEyOC1nY206cHc@edge.example:443?uot=1#n",
+  "fields": {
+   "udp-over-tcp": true
+  }
+ },
+ {
+  "title": "ssr",
+  "format": "URI_LIST",
+  "input": "ssr://ZWRnZS5leGFtcGxlOjQ0MzphdXRoX2FlczEyOF9tZDU6Y2hhY2hhMjAtaWV0Zjp0bHMxLjJfdGlja2V0X2F1dGg6Y0hjLz9vYmZzcGFyYW09ZDNkM0xtVjRZVzF3YkdVdVkyOXQmcHJvdG9wYXJhbT1NVHBoJnJlbWFya3M9NklxQzU0SzU",
+  "fields": {
+   "name": "节点",
+   "protocol": "auth_aes128_md5",
+   "obfs": "tls1.2_ticket_auth",
+   "obfs-param": "www.example.com",
+   "protocol-param": "1:a"
+  }
+ },
+ {
+  "title": "ssr IPv6",
+  "format": "URI_LIST",
+  "input": "ssr://MjAwMTpkYjg6OjE6NDQzOm9yaWdpbjphZXMtMjU2LWNmYjpwbGFpbjpjSGM",
+  "fields": {
+   "server": "2001:db8::1",
+   "port": 443
+  }
+ },
+ {
+  "title": "vmess tcp",
+  "format": "URI_LIST",
+  "input": "vmess://eyJ2IjoiMiIsInBzIjoibiIsImFkZCI6ImVkZ2UuZXhhbXBsZSIsInBvcnQiOiI0NDMiLCJpZCI6IjAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwMSIsImFpZCI6IjAiLCJuZXQiOiJ0Y3AiLCJ0eXBlIjoibm9uZSJ9",
+  "fields": {
+   "uuid": "00000000-0000-4000-8000-000000000001",
+   "alterId": 0,
+   "cipher": "auto",
+   "network": null,
+   "tls": null
+  }
+ },
+ {
+  "title": "vmess ws tls",
+  "format": "URI_LIST",
+  "input": "vmess://eyJwcyI6Im4iLCJhZGQiOiJlZGdlLmV4YW1wbGUiLCJwb3J0Ijo0NDMsImlkIjoiMDAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMDAxIiwiYWlkIjowLCJzY3kiOiJub25lIiwibmV0Ijoid3MiLCJob3N0IjoiY2RuLmV4YW1wbGUiLCJwYXRoIjoiL3dzP2VkPTIwNDgiLCJ0bHMiOiJ0bHMiLCJzbmkiOiJzbmkuZXhhbXBsZSIsImFscG4iOiJoMixodHRwLzEuMSIsImZwIjoiZmlyZWZveCJ9",
+  "fields": {
+   "network": "ws",
+   "ws-opts.path": "/ws?ed=2048",
+   "ws-opts.headers.Host": "cdn.example",
+   "tls": true,
+   "servername": "sni.example",
+   "alpn": [
+    "h2",
+    "http/1.1"
+   ],
+   "client-fingerprint": "firefox",
+   "cipher": "none"
+  }
+ },
+ {
+  "title": "vmess http disguise",
+  "format": "URI_LIST",
+  "input": "vmess://eyJwcyI6Im4iLCJhZGQiOiJlZGdlLmV4YW1wbGUiLCJwb3J0Ijo4MCwiaWQiOiIwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDEiLCJuZXQiOiJ0Y3AiLCJ0eXBlIjoiaHR0cCIsImhvc3QiOiJhLmV4YW1wbGUsYi5leGFtcGxlIiwicGF0aCI6Ii94In0=",
+  "fields": {
+   "network": "http",
+   "http-opts.path": [
+    "/x"
+   ],
+   "http-opts.headers.Host": [
+    "a.example",
+    "b.example"
+   ]
+  }
+ },
+ {
+  "title": "vmess h2",
+  "format": "URI_LIST",
+  "input": "vmess://eyJwcyI6Im4iLCJhZGQiOiJlZGdlLmV4YW1wbGUiLCJwb3J0Ijo0NDMsImlkIjoiMDAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMDAxIiwibmV0IjoiaDIiLCJwYXRoIjoiL3giLCJ0bHMiOiJ0bHMiLCJzbmkiOiJzbmkuZXhhbXBsZSJ9",
+  "fields": {
+   "network": "h2",
+   "h2-opts.host": [
+    "sni.example"
+   ],
+   "h2-opts.path": "/x"
+  }
+ },
+ {
+  "title": "vmess grpc",
+  "format": "URI_LIST",
+  "input": "vmess://eyJwcyI6Im4iLCJhZGQiOiJlZGdlLmV4YW1wbGUiLCJwb3J0Ijo0NDMsImlkIjoiMDAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMDAxIiwibmV0IjoiZ3JwYyIsInBhdGgiOiJzdmMiLCJ0eXBlIjoiZ3VuIiwidGxzIjoidGxzIn0=",
+  "fields": {
+   "grpc-opts.grpc-service-name": "svc"
+  }
+ },
+ {
+  "title": "vmess httpupgrade",
+  "format": "URI_LIST",
+  "input": "vmess://eyJwcyI6Im4iLCJhZGQiOiJlZGdlLmV4YW1wbGUiLCJwb3J0Ijo0NDMsImlkIjoiMDAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMDAxIiwibmV0IjoiaHR0cHVwZ3JhZGUiLCJob3N0IjoiY2RuLmV4YW1wbGUiLCJwYXRoIjoiL3VwIiwidGxzIjoidGxzIn0=",
+  "fields": {
+   "network": "ws",
+   "ws-opts.v2ray-http-upgrade": true,
+   "ws-opts.headers.Host": "cdn.example"
+  }
+ },
+ {
+  "title": "vmess kcp",
+  "format": "URI_LIST",
+  "input": "vmess://eyJwcyI6Im4iLCJhZGQiOiJlZGdlLmV4YW1wbGUiLCJwb3J0Ijo0NDMsImlkIjoiMDAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMDAxIiwibmV0Ijoia2NwIiwidHlwZSI6IndlY2hhdC12aWRlbyIsInBhdGgiOiJzZWVkIn0=",
+  "fields": {
+   "network": "kcp",
+   "mkcp-opts.seed": "seed",
+   "mkcp-opts.header": "wechat-video"
+  }
+ },
+ {
+  "title": "vmess standard link",
+  "format": "URI_LIST",
+  "input": "vmess://00000000-0000-4000-8000-000000000001@edge.example:443?encryption=aes-128-gcm&security=tls&type=ws&path=%2Fws&host=cdn.example&packetEncoding=xudp#n",
+  "fields": {
+   "cipher": "aes-128-gcm",
+   "tls": true,
+   "network": "ws",
+   "packet-encoding": "xudp"
+  }
+ },
+ {
+  "title": "vmess Shadowrocket",
+  "format": "URI_LIST",
+  "input": "vmess://YXV0bzowMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDFAZWRnZS5leGFtcGxlOjQ0Mw?remarks=Rocket&obfs=websocket&obfsParam=cdn.example&path=/ws&tls=1&peer=sni.example&alterId=0",
+  "fields": {
+   "name": "Rocket",
+   "ws-opts.headers.Host": "cdn.example",
+   "servername": "sni.example"
+  }
+ },
+ {
+  "title": "vmess old standard link",
+  "format": "URI_LIST",
+  "input": "vmess://ws+tls:00000000-0000-4000-8000-000000000001-0@edge.example:443/?path=/ws&host=cdn.example&tlsServerName=sni.example#n",
+  "fields": {
+   "uuid": "00000000-0000-4000-8000-000000000001",
+   "network": "ws",
+   "tls": true,
+   "servername": "sni.example"
+  }
+ },
+ {
+  "title": "vless reality vision",
+  "format": "URI_LIST",
+  "input": "vless://00000000-0000-4000-8000-000000000001@edge.example:443?encryption=none&flow=xtls-rprx-vision&security=reality&sni=www.example.com&fp=chrome&pbk=ERERERERERERERERERERERERERERERERERERERERERE&sid=0123abcd&type=tcp&headerType=none#n",
+  "fields": {
+   "flow": "xtls-rprx-vision",
+   "tls": true,
+   "reality-opts.public-key": "ERERERERERERERERERERERERERERERERERERERERERE",
+   "reality-opts.short-id": "0123abcd",
+   "encryption": null,
+   "network": null
+  }
+ },
+ {
+  "title": "vless short id that looks like a number",
+  "format": "URI_LIST",
+  "input": "vless://00000000-0000-4000-8000-000000000001@edge.example:443?security=reality&pbk=ERERERERERERERERERERERERERERERERERERERERERE&sid=0e12#n",
+  "fields": {
+   "reality-opts.short-id": "0e12"
+  }
+ },
+ {
+  "title": "vless ws host from sni",
+  "format": "URI_LIST",
+  "input": "vless://00000000-0000-4000-8000-000000000001@192.0.2.1:443?security=tls&sni=sni.example&type=ws&path=/ws#n",
+  "fields": {
+   "ws-opts.headers.Host": "sni.example"
+  }
+ },
+ {
+  "title": "vless ws early data",
+  "format": "URI_LIST",
+  "input": "vless://00000000-0000-4000-8000-000000000001@edge.example:443?security=tls&type=ws&host=cdn.example&path=/ws&ed=2560#n",
+  "fields": {
+   "ws-opts.max-early-data": 2560,
+   "ws-opts.early-data-header-name": "Sec-WebSocket-Protocol"
+  }
+ },
+ {
+  "title": "vless httpupgrade",
+  "format": "URI_LIST",
+  "input": "vless://00000000-0000-4000-8000-000000000001@edge.example:443?security=tls&type=httpupgrade&host=cdn.example&path=/up#n",
+  "fields": {
+   "network": "ws",
+   "ws-opts.v2ray-http-upgrade": true,
+   "ws-opts.path": "/up"
+  }
+ },
+ {
+  "title": "vless xhttp",
+  "format": "URI_LIST",
+  "input": "vless://00000000-0000-4000-8000-000000000001@edge.example:443?security=tls&type=xhttp&host=cdn.example&path=/x&mode=packet-up&extra=%7B%22xPaddingBytes%22%3A%22100-1000%22%2C%22noGRPCHeader%22%3Atrue%2C%22scMaxEachPostBytes%22%3A1000000%2C%22xmux%22%3A%7B%22maxConcurrency%22%3A%2216-32%22%7D%7D#n",
+  "fields": {
+   "network": "xhttp",
+   "xhttp-opts.mode": "packet-up",
+   "xhttp-opts.x-padding-bytes": "100-1000",
+   "xhttp-opts.no-grpc-header": true,
+   "xhttp-opts.sc-max-each-post-bytes": "1000000",
+   "xhttp-opts.reuse-settings.max-concurrency": "16-32"
+  }
+ },
+ {
+  "title": "vless splithttp with a separate download",
+  "format": "URI_LIST",
+  "input": "vless://00000000-0000-4000-8000-000000000001@edge.example:443?security=reality&pbk=ERERERERERERERERERERERERERERERERERERERERERE&type=splithttp&path=/x&mode=stream-up&extra=%7B%22downloadSettings%22%3A%7B%22address%22%3A%22down.example%22%2C%22port%22%3A443%2C%22security%22%3A%22tls%22%2C%22tlsSettings%22%3A%7B%22serverName%22%3A%22down.example%22%2C%22alpn%22%3A%5B%22h2%22%5D%7D%2C%22xhttpSettings%22%3A%7B%22path%22%3A%22%2Fx%22%7D%7D%7D#n",
+  "fields": {
+   "xhttp-opts.download-settings.server": "down.example",
+   "xhttp-opts.download-settings.servername": "down.example"
+  }
+ },
+ {
+  "title": "vless h2",
+  "format": "URI_LIST",
+  "input": "vless://00000000-0000-4000-8000-000000000001@edge.example:443?security=tls&type=http&host=a.example&path=/h#n",
+  "fields": {
+   "network": "h2",
+   "h2-opts.host": [
+    "a.example"
+   ]
+  }
+ },
+ {
+  "title": "vless tcp http disguise",
+  "format": "URI_LIST",
+  "input": "vless://00000000-0000-4000-8000-000000000001@edge.example:80?type=tcp&headerType=http&host=a.example&path=/h#n",
+  "fields": {
+   "network": "http"
+  }
+ },
+ {
+  "title": "vless grpc",
+  "format": "URI_LIST",
+  "input": "vless://00000000-0000-4000-8000-000000000001@edge.example:443?security=tls&type=grpc&serviceName=svc&mode=gun#n",
+  "fields": {
+   "grpc-opts.grpc-service-name": "svc"
+  }
+ },
+ {
+  "title": "vless pinned certificate and ECH",
+  "format": "URI_LIST",
+  "input": "vless://00000000-0000-4000-8000-000000000001@edge.example:443?security=tls&pcs=abababababababababababababababababababababababababababababababab&ech=AAAA&alpn=h3%2Ch2#n",
+  "fields": {
+   "fingerprint": "abababababababababababababababababababababababababababababababab",
+   "ech-opts.enable": true,
+   "ech-opts.config": "AAAA",
+   "alpn": [
+    "h3",
+    "h2"
+   ]
+  }
+ },
+ {
+  "title": "vless with HTML entities",
+  "format": "URI_LIST",
+  "input": "vless://00000000-0000-4000-8000-000000000001@edge.example:443?security=tls&amp;type=ws&amp;path=/ws#n",
+  "fields": {
+   "network": "ws"
+  }
+ },
+ {
+  "title": "vless underscore host and raw spaces",
+  "format": "URI_LIST",
+  "input": "vless://00000000-0000-4000-8000-000000000001@my_edge.example:443?security=tls#香港 {01} | A",
+  "fields": {
+   "server": "my_edge.example",
+   "name": "香港 {01} | A"
+  }
+ },
+ {
+  "title": "trojan",
+  "format": "URI_LIST",
+  "input": "trojan://p%40w@edge.example:443?sni=sni.example&allowInsecure=1&type=ws&host=cdn.example&path=/ws#n",
+  "fields": {
+   "password": "p@w",
+   "sni": "sni.example",
+   "skip-cert-verify": true,
+   "network": "ws",
+   "tls": null
+  }
+ },
+ {
+  "title": "trojan with peer and legacy ws",
+  "format": "URI_LIST",
+  "input": "trojan://pw@edge.example:443?peer=sni.example&ws=1&wspath=/ws#n",
+  "fields": {
+   "sni": "sni.example",
+   "ws-opts.path": "/ws"
+  }
+ },
+ {
+  "title": "trojan grpc reality",
+  "format": "URI_LIST",
+  "input": "trojan://pw@edge.example:443?security=reality&pbk=ERERERERERERERERERERERERERERERERERERERERERE&sid=&sni=www.example.com&type=grpc&serviceName=svc#n",
+  "fields": {
+   "reality-opts.public-key": "ERERERERERERERERERERERERERERERERERERERERERE",
+   "client-fingerprint": "chrome",
+   "grpc-opts.grpc-service-name": "svc"
+  }
+ },
+ {
+  "title": "trojan-go",
+  "format": "URI_LIST",
+  "input": "trojan-go://pw@edge.example:443?type=ws&host=cdn.example&path=/ws&encryption=ss;aes-128-gcm;inner#n",
+  "fields": {
+   "type": "trojan",
+   "ss-opts.enabled": true,
+   "ss-opts.password": "inner"
+  }
+ },
+ {
+  "title": "anytls",
+  "format": "URI_LIST",
+  "input": "anytls://pw@edge.example?sni=sni.example&insecure=0&hpkp=abababababababababababababababababababababababababababababababab#n",
+  "fields": {
+   "port": 443,
+   "sni": "sni.example",
+   "fingerprint": "abababababababababababababababababababababababababababababababab"
+  }
+ },
+ {
+  "title": "hysteria",
+  "format": "URI_LIST",
+  "input": "hysteria://edge.example:36712?protocol=udp&auth=secret&peer=sni.example&insecure=1&upmbps=100&downmbps=200&alpn=hysteria&obfs=xplus&obfsParam=mask#n",
+  "fields": {
+   "auth-str": "secret",
+   "up": "100",
+   "down": "200",
+   "obfs": "mask",
+   "sni": "sni.example",
+   "alpn": [
+    "hysteria"
+   ]
+  }
+ },
+ {
+  "title": "hysteria without bandwidth",
+  "format": "URI_LIST",
+  "input": "hysteria://edge.example:36712?auth=secret#n",
+  "fields": {
+   "up": "10",
+   "down": "50"
+  }
+ },
+ {
+  "title": "hysteria2",
+  "format": "URI_LIST",
+  "input": "hysteria2://us%3Aer:pw@edge.example:443/?insecure=1&obfs=salamander&obfs-password=mask&pinSHA256=ab%3Aab%3Aab%3Aab%3Aab%3Aab%3Aab%3Aab%3Aab%3Aab%3Aab%3Aab%3Aab%3Aab%3Aab%3Aab%3Aab%3Aab%3Aab%3Aab%3Aab%3Aab%3Aab%3Aab%3Aab%3Aab%3Aab%3Aab%3Aab%3Aab%3Aab%3Aab&sni=sni.example&up=30&down=200#n",
+  "fields": {
+   "password": "us:er:pw",
+   "obfs": "salamander",
+   "obfs-password": "mask",
+   "fingerprint": "abababababababababababababababababababababababababababababababab",
+   "up": "30"
+  }
+ },
+ {
+  "title": "hysteria2 port hopping",
+  "format": "URI_LIST",
+  "input": "hy2://pw@edge.example:443,20000-30000?sni=sni.example#n",
+  "fields": {
+   "port": 443,
+   "ports": "443,20000-30000"
+  }
+ },
+ {
+  "title": "hysteria2 separate ports",
+  "format": "URI_LIST",
+  "input": "hy2://pw@edge.example?mport=20000-30000&hop-interval=30#n",
+  "fields": {
+   "port": 443,
+   "ports": "20000-30000",
+   "hop-interval": "30"
+  }
+ },
+ {
+  "title": "tuic v5",
+  "format": "URI_LIST",
+  "input": "tuic://00000000-0000-4000-8000-000000000001:pw@edge.example:443?congestion_control=bbr&udp_relay_mode=native&alpn=h3&sni=sni.example&allow_insecure=1&disable_sni=0#n",
+  "fields": {
+   "uuid": "00000000-0000-4000-8000-000000000001",
+   "congestion-controller": "bbr",
+   "alpn": [
+    "h3"
+   ],
+   "udp-relay-mode": "native",
+   "disable-sni": null
+  }
+ },
+ {
+  "title": "tuic v4",
+  "format": "URI_LIST",
+  "input": "tuic://token@edge.example:443?version=4&alpn=h3#n",
+  "fields": {
+   "token": "token",
+   "uuid": null
+  }
+ },
+ {
+  "title": "wireguard",
+  "format": "URI_LIST",
+  "input": "wireguard://ERERERERERERERERERERERERERERERERERERERERERE%3D@edge.example:51820?publickey=IiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiI%3D&address=172.16.0.2%2F32%2C2001%3Adb8%3A%3A2%2F128&reserved=1%2C2%2C3&mtu=1280&presharedkey=ERERERERERERERERERERERERERERERERERERERERERE%3D#n",
+  "fields": {
+   "private-key": "ERERERERERERERERERERERERERERERERERERERERERE=",
+   "public-key": "IiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiI=",
+   "ip": "172.16.0.2/32",
+   "ipv6": "2001:db8::2/128",
+   "reserved": [
+    1,
+    2,
+    3
+   ],
+   "mtu": 1280,
+   "udp": true
+  }
+ },
+ {
+  "title": "socks",
+  "format": "URI_LIST",
+  "input": "socks://dXNlcjpwdw==@edge.example:1080#n",
+  "fields": {
+   "type": "socks5",
+   "username": "user",
+   "password": "pw"
+  }
+ },
+ {
+  "title": "socks5h without login",
+  "format": "URI_LIST",
+  "input": "socks5h://edge.example:1080#n",
+  "fields": {
+   "type": "socks5",
+   "username": null
+  }
+ },
+ {
+  "title": "http",
+  "format": "URI_LIST",
+  "input": "http://user:pw@edge.example:8080#n",
+  "fields": {
+   "type": "http",
+   "tls": null
+  }
+ },
+ {
+  "title": "http over tls",
+  "format": "URI_LIST",
+  "input": "http://user:pw@edge.example:443?tls=1&sni=sni.example#n",
+  "fields": {
+   "tls": true,
+   "sni": "sni.example"
+  }
+ },
+ {
+  "title": "snell",
+  "format": "URI_LIST",
+  "input": "snell://pw@edge.example:443?version=3&obfs=http&obfs-host=www.example.com#n",
+  "fields": {
+   "psk": "pw",
+   "version": 3,
+   "udp": true,
+   "obfs-opts.mode": "http"
+  }
+ },
+ {
+  "title": "snell version 2",
+  "format": "URI_LIST",
+  "input": "snell://pw@edge.example:443?version=2#n",
+  "fields": {
+   "udp": null
+  }
+ },
+ {
+  "title": "mieru",
+  "format": "URI_LIST",
+  "input": "mierus://user:pw@edge.example?port=2000-2100&protocol=TCP&multiplexing=MULTIPLEXING_LOW&profile=p#n",
+  "fields": {
+   "port-range": "2000-2100",
+   "port": null,
+   "transport": "TCP"
+  }
+ },
+ {
+  "title": "ssh",
+  "format": "URI_LIST",
+  "input": "ssh://root:pw@edge.example#n",
+  "fields": {
+   "port": 22,
+   "username": "root",
+   "password": "pw"
+  }
+ },
+ {
+  "title": "international host name",
+  "format": "URI_LIST",
+  "input": "trojan://pw@例子.example:443#n",
+  "fields": {
+   "server": "xn--fsqu00a.example"
+  }
+ },
+ {
+  "title": "sing-box vless reality",
+  "format": "SING_BOX_JSON",
+  "input": "{\"outbounds\":[{\"type\":\"vless\",\"tag\":\"n\",\"server\":\"edge.example\",\"server_port\":443,\"uuid\":\"00000000-0000-4000-8000-000000000001\",\"flow\":\"xtls-rprx-vision\",\"packet_encoding\":\"xudp\",\"tls\":{\"enabled\":true,\"server_name\":\"www.example.com\",\"utls\":{\"enabled\":true,\"fingerprint\":\"chrome\"},\"reality\":{\"enabled\":true,\"public_key\":\"ERERERERERERERERERERERERERERERERERERERERERE\",\"short_id\":\"ab\"}}},{\"type\":\"direct\",\"tag\":\"direct\"}]}",
+  "fields": {
+   "flow": "xtls-rprx-vision",
+   "servername": "www.example.com",
+   "reality-opts.short-id": "ab",
+   "packet-encoding": "xudp"
+  }
+ },
+ {
+  "title": "sing-box ws early data",
+  "format": "SING_BOX_JSON",
+  "input": "{\"outbounds\":[{\"type\":\"vless\",\"tag\":\"n\",\"server\":\"edge.example\",\"server_port\":443,\"uuid\":\"00000000-0000-4000-8000-000000000001\",\"tls\":{\"enabled\":true,\"alpn\":\"http/1.1\"},\"transport\":{\"type\":\"ws\",\"path\":\"/ws\",\"headers\":{\"Host\":[\"cdn.example\"]},\"max_early_data\":2048,\"early_data_header_name\":\"Sec-WebSocket-Protocol\"}},{\"type\":\"direct\",\"tag\":\"direct\"}]}",
+  "fields": {
+   "ws-opts.headers.Host": "cdn.example",
+   "ws-opts.max-early-data": 2048,
+   "alpn": [
+    "http/1.1"
+   ]
+  }
+ },
+ {
+  "title": "sing-box httpupgrade",
+  "format": "SING_BOX_JSON",
+  "input": "{\"outbounds\":[{\"type\":\"vless\",\"tag\":\"n\",\"server\":\"edge.example\",\"server_port\":443,\"uuid\":\"00000000-0000-4000-8000-000000000001\",\"tls\":{\"enabled\":true},\"transport\":{\"type\":\"httpupgrade\",\"path\":\"/up\",\"host\":\"cdn.example\"}},{\"type\":\"direct\",\"tag\":\"direct\"}]}",
+  "fields": {
+   "ws-opts.v2ray-http-upgrade": true,
+   "ws-opts.headers.Host": "cdn.example"
+  }
+ },
+ {
+  "title": "sing-box http over tls",
+  "format": "SING_BOX_JSON",
+  "input": "{\"outbounds\":[{\"type\":\"vless\",\"tag\":\"n\",\"server\":\"edge.example\",\"server_port\":443,\"uuid\":\"00000000-0000-4000-8000-000000000001\",\"tls\":{\"enabled\":true},\"transport\":{\"type\":\"http\",\"host\":[\"cdn.example\"],\"path\":\"/h\"}},{\"type\":\"direct\",\"tag\":\"direct\"}]}",
+  "fields": {
+   "network": "h2"
+  }
+ },
+ {
+  "title": "sing-box grpc and multiplex",
+  "format": "SING_BOX_JSON",
+  "input": "{\"outbounds\":[{\"type\":\"vless\",\"tag\":\"n\",\"server\":\"edge.example\",\"server_port\":443,\"uuid\":\"00000000-0000-4000-8000-000000000001\",\"tls\":{\"enabled\":true},\"transport\":{\"type\":\"grpc\",\"service_name\":\"svc\"},\"multiplex\":{\"enabled\":true,\"protocol\":\"smux\",\"max_streams\":8,\"brutal\":{\"enabled\":true,\"up_mbps\":50,\"down_mbps\":100}}},{\"type\":\"direct\",\"tag\":\"direct\"}]}",
+  "fields": {
+   "grpc-opts.grpc-service-name": "svc",
+   "smux.protocol": "smux",
+   "smux.max-streams": 8,
+   "smux.brutal-opts.up": "50"
+  }
+ },
+ {
+  "title": "sing-box vmess",
+  "format": "SING_BOX_JSON",
+  "input": "{\"outbounds\":[{\"type\":\"vmess\",\"tag\":\"n\",\"server\":\"edge.example\",\"server_port\":443,\"uuid\":\"00000000-0000-4000-8000-000000000001\",\"security\":\"auto\",\"alter_id\":0,\"global_padding\":true,\"authenticated_length\":true},{\"type\":\"direct\",\"tag\":\"direct\"}]}",
+  "fields": {
+   "global-padding": true
+  }
+ },
+ {
+  "title": "sing-box trojan",
+  "format": "SING_BOX_JSON",
+  "input": "{\"outbounds\":[{\"type\":\"trojan\",\"tag\":\"n\",\"server\":\"edge.example\",\"server_port\":443,\"password\":\"pw\",\"tls\":{\"enabled\":true,\"insecure\":true}},{\"type\":\"direct\",\"tag\":\"direct\"}]}",
+  "fields": {
+   "skip-cert-verify": true,
+   "tls": null
+  }
+ },
+ {
+  "title": "sing-box anytls",
+  "format": "SING_BOX_JSON",
+  "input": "{\"outbounds\":[{\"type\":\"anytls\",\"tag\":\"n\",\"server\":\"edge.example\",\"server_port\":443,\"password\":\"pw\",\"tls\":{\"enabled\":true,\"server_name\":\"sni.example\",\"ech\":{\"enabled\":true,\"config\":[\"-----BEGIN ECH CONFIGS-----\",\"AAAA\",\"-----END ECH CONFIGS-----\"]}}},{\"type\":\"direct\",\"tag\":\"direct\"}]}",
+  "fields": {
+   "type": "anytls",
+   "sni": "sni.example",
+   "ech-opts.config": "AAAA"
+  }
+ },
+ {
+  "title": "sing-box hysteria",
+  "format": "SING_BOX_JSON",
+  "input": "{\"outbounds\":[{\"type\":\"hysteria\",\"tag\":\"n\",\"server\":\"edge.example\",\"server_port\":443,\"up_mbps\":50,\"down_mbps\":100,\"obfs\":\"mask\",\"auth_str\":\"secret\",\"tls\":{\"enabled\":true,\"alpn\":[\"hysteria\"]}},{\"type\":\"direct\",\"tag\":\"direct\"}]}",
+  "fields": {
+   "up": "50",
+   "auth-str": "secret"
+  }
+ },
+ {
+  "title": "sing-box hysteria2 hopping",
+  "format": "SING_BOX_JSON",
+  "input": "{\"outbounds\":[{\"type\":\"hysteria2\",\"tag\":\"n\",\"server\":\"edge.example\",\"server_ports\":[\"20000:30000\"],\"hop_interval\":\"30s\",\"up_mbps\":50,\"down_mbps\":100,\"password\":\"pw\",\"obfs\":{\"type\":\"salamander\",\"password\":\"mask\"},\"tls\":{\"enabled\":true}},{\"type\":\"direct\",\"tag\":\"direct\"}]}",
+  "fields": {
+   "ports": "20000-30000",
+   "port": 20000,
+   "hop-interval": 30,
+   "obfs-password": "mask"
+  }
+ },
+ {
+  "title": "sing-box tuic",
+  "format": "SING_BOX_JSON",
+  "input": "{\"outbounds\":[{\"type\":\"tuic\",\"tag\":\"n\",\"server\":\"edge.example\",\"server_port\":443,\"uuid\":\"00000000-0000-4000-8000-000000000001\",\"password\":\"pw\",\"congestion_control\":\"cubic\",\"zero_rtt_handshake\":true,\"tls\":{\"enabled\":true,\"alpn\":[\"h3\"]}},{\"type\":\"direct\",\"tag\":\"direct\"}]}",
+  "fields": {
+   "reduce-rtt": true
+  }
+ },
+ {
+  "title": "sing-box shadowsocks with plugin",
+  "format": "SING_BOX_JSON",
+  "input": "{\"outbounds\":[{\"type\":\"shadowsocks\",\"tag\":\"n\",\"server\":\"edge.example\",\"server_port\":443,\"method\":\"aes-128-gcm\",\"password\":\"pw\",\"plugin\":\"obfs-local\",\"plugin_opts\":\"obfs=http;obfs-host=www.example.com\",\"udp_over_tcp\":{\"enabled\":true,\"version\":2}},{\"type\":\"direct\",\"tag\":\"direct\"}]}",
+  "fields": {
+   "plugin": "obfs",
+   "plugin-opts.mode": "http",
+   "udp-over-tcp-version": 2
+  }
+ },
+ {
+  "title": "sing-box shadowtls",
+  "format": "SING_BOX_JSON",
+  "input": "{\"outbounds\":[{\"type\":\"shadowsocks\",\"tag\":\"n\",\"method\":\"2022-blake3-aes-256-gcm\",\"password\":\"ERERERERERERERERERERERERERERERERERERERERERE=\",\"detour\":\"outer\"},{\"type\":\"shadowtls\",\"tag\":\"outer\",\"server\":\"edge.example\",\"server_port\":443,\"version\":3,\"password\":\"tls-pw\",\"tls\":{\"enabled\":true,\"server_name\":\"www.example.com\",\"utls\":{\"enabled\":true,\"fingerprint\":\"firefox\"}}},{\"type\":\"direct\",\"tag\":\"direct\"}]}",
+  "fields": {
+   "server": "edge.example",
+   "plugin": "shadow-tls",
+   "plugin-opts.host": "www.example.com",
+   "plugin-opts.version": 3,
+   "client-fingerprint": "firefox"
+  }
+ },
+ {
+  "title": "sing-box wireguard outbound",
+  "format": "SING_BOX_JSON",
+  "input": "{\"outbounds\":[{\"type\":\"wireguard\",\"tag\":\"n\",\"server\":\"edge.example\",\"server_port\":51820,\"local_address\":[\"172.16.0.2/32\",\"2001:db8::2/128\"],\"private_key\":\"ERERERERERERERERERERERERERERERERERERERERERE=\",\"peer_public_key\":\"IiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiI=\",\"reserved\":[1,2,3],\"mtu\":1280},{\"type\":\"direct\",\"tag\":\"direct\"}]}",
+  "fields": {
+   "ip": "172.16.0.2/32",
+   "reserved": [
+    1,
+    2,
+    3
+   ]
+  }
+ },
+ {
+  "title": "sing-box wireguard endpoint",
+  "format": "SING_BOX_JSON",
+  "input": "{\"endpoints\":[{\"type\":\"wireguard\",\"tag\":\"n\",\"address\":[\"172.16.0.2/32\"],\"private_key\":\"ERERERERERERERERERERERERERERERERERERERERERE=\",\"peers\":[{\"address\":\"edge.example\",\"port\":51820,\"public_key\":\"IiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiI=\",\"pre_shared_key\":\"ERERERERERERERERERERERERERERERERERERERERERE=\",\"allowed_ips\":[\"0.0.0.0/0\"],\"persistent_keepalive_interval\":25}]}]}",
+  "fields": {
+   "server": "edge.example",
+   "pre-shared-key": "ERERERERERERERERERERERERERERERERERERERERERE=",
+   "persistent-keepalive": 25
+  }
+ },
+ {
+  "title": "sing-box socks",
+  "format": "SING_BOX_JSON",
+  "input": "{\"outbounds\":[{\"type\":\"socks\",\"tag\":\"n\",\"server\":\"edge.example\",\"server_port\":1080,\"version\":\"5\",\"username\":\"u\",\"password\":\"p\"},{\"type\":\"direct\",\"tag\":\"direct\"}]}",
+  "fields": {
+   "username": "u"
+  }
+ },
+ {
+  "title": "sing-box http",
+  "format": "SING_BOX_JSON",
+  "input": "{\"outbounds\":[{\"type\":\"http\",\"tag\":\"n\",\"server\":\"edge.example\",\"server_port\":443,\"username\":\"u\",\"password\":\"p\",\"headers\":{\"X-A\":\"b\"},\"tls\":{\"enabled\":true,\"server_name\":\"sni.example\"}},{\"type\":\"direct\",\"tag\":\"direct\"}]}",
+  "fields": {
+   "sni": "sni.example",
+   "headers.X-A": "b"
+  }
+ },
+ {
+  "title": "sing-box ssh",
+  "format": "SING_BOX_JSON",
+  "input": "{\"outbounds\":[{\"type\":\"ssh\",\"tag\":\"n\",\"server\":\"edge.example\",\"server_port\":22,\"user\":\"root\",\"password\":\"pw\"},{\"type\":\"direct\",\"tag\":\"direct\"}]}",
+  "fields": {
+   "username": "root"
+  }
+ },
+ {
+  "title": "xray vless reality",
+  "format": "V2RAY_JSON",
+  "input": "{\"outbounds\":[{\"protocol\":\"vless\",\"tag\":\"n\",\"settings\":{\"vnext\":[{\"address\":\"edge.example\",\"port\":443,\"users\":[{\"id\":\"00000000-0000-4000-8000-000000000001\",\"encryption\":\"none\",\"flow\":\"xtls-rprx-vision\"}]}]},\"streamSettings\":{\"network\":\"raw\",\"security\":\"reality\",\"realitySettings\":{\"serverName\":\"www.example.com\",\"fingerprint\":\"chrome\",\"publicKey\":\"ERERERERERERERERERERERERERERERERERERERERERE\",\"shortId\":\"ab\"}}},{\"protocol\":\"freedom\",\"tag\":\"direct\"}]}",
+  "fields": {
+   "flow": "xtls-rprx-vision",
+   "reality-opts.short-id": "ab",
+   "servername": "www.example.com"
+  }
+ },
+ {
+  "title": "xray flat settings",
+  "format": "V2RAY_JSON",
+  "input": "{\"outbounds\":[{\"protocol\":\"vless\",\"tag\":\"n\",\"settings\":{\"address\":\"edge.example\",\"port\":443,\"id\":\"00000000-0000-4000-8000-000000000001\",\"encryption\":\"none\"},\"streamSettings\":{\"security\":\"reality\",\"realitySettings\":{\"password\":\"ERERERERERERERERERERERERERERERERERERERERERE\"}}},{\"protocol\":\"freedom\",\"tag\":\"direct\"}]}",
+  "fields": {
+   "reality-opts.public-key": "ERERERERERERERERERERERERERERERERERERERERERE"
+  }
+ },
+ {
+  "title": "xray ws",
+  "format": "V2RAY_JSON",
+  "input": "{\"outbounds\":[{\"protocol\":\"vless\",\"tag\":\"n\",\"settings\":{\"vnext\":[{\"address\":\"edge.example\",\"port\":443,\"users\":[{\"id\":\"00000000-0000-4000-8000-000000000001\",\"encryption\":\"none\"}]}]},\"streamSettings\":{\"network\":\"ws\",\"security\":\"tls\",\"tlsSettings\":{\"serverName\":\"sni.example\",\"alpn\":[\"http/1.1\"],\"allowInsecure\":true},\"wsSettings\":{\"path\":\"/ws\",\"host\":\"cdn.example\"}}},{\"protocol\":\"freedom\",\"tag\":\"direct\"}]}",
+  "fields": {
+   "ws-opts.headers.Host": "cdn.example",
+   "skip-cert-verify": true
+  }
+ },
+ {
+  "title": "xray httpupgrade",
+  "format": "V2RAY_JSON",
+  "input": "{\"outbounds\":[{\"protocol\":\"vless\",\"tag\":\"n\",\"settings\":{\"vnext\":[{\"address\":\"edge.example\",\"port\":443,\"users\":[{\"id\":\"00000000-0000-4000-8000-000000000001\",\"encryption\":\"none\"}]}]},\"streamSettings\":{\"network\":\"httpupgrade\",\"httpupgradeSettings\":{\"path\":\"/up\",\"host\":\"cdn.example\"}}},{\"protocol\":\"freedom\",\"tag\":\"direct\"}]}",
+  "fields": {
+   "ws-opts.v2ray-http-upgrade": true
+  }
+ },
+ {
+  "title": "xray xhttp",
+  "format": "V2RAY_JSON",
+  "input": "{\"outbounds\":[{\"protocol\":\"vless\",\"tag\":\"n\",\"settings\":{\"vnext\":[{\"address\":\"edge.example\",\"port\":443,\"users\":[{\"id\":\"00000000-0000-4000-8000-000000000001\",\"encryption\":\"none\"}]}]},\"streamSettings\":{\"network\":\"xhttp\",\"security\":\"tls\",\"xhttpSettings\":{\"path\":\"/x\",\"host\":\"cdn.example\",\"mode\":\"auto\",\"extra\":{\"scMinPostsIntervalMs\":{\"from\":10,\"to\":50}}}}},{\"protocol\":\"freedom\",\"tag\":\"direct\"}]}",
+  "fields": {
+   "xhttp-opts.mode": "auto",
+   "xhttp-opts.sc-min-posts-interval-ms": "10-50"
+  }
+ },
+ {
+  "title": "xray grpc",
+  "format": "V2RAY_JSON",
+  "input": "{\"outbounds\":[{\"protocol\":\"trojan\",\"tag\":\"n\",\"settings\":{\"servers\":[{\"address\":\"edge.example\",\"port\":443,\"password\":\"pw\"}]},\"streamSettings\":{\"network\":\"grpc\",\"security\":\"tls\",\"grpcSettings\":{\"serviceName\":\"svc\"}}},{\"protocol\":\"freedom\",\"tag\":\"direct\"}]}",
+  "fields": {
+   "grpc-opts.grpc-service-name": "svc"
+  }
+ },
+ {
+  "title": "xray http disguise",
+  "format": "V2RAY_JSON",
+  "input": "{\"outbounds\":[{\"protocol\":\"vmess\",\"tag\":\"n\",\"settings\":{\"vnext\":[{\"address\":\"edge.example\",\"port\":443,\"users\":[{\"id\":\"00000000-0000-4000-8000-000000000001\",\"encryption\":\"none\"}]}]},\"streamSettings\":{\"network\":\"tcp\",\"tcpSettings\":{\"header\":{\"type\":\"http\",\"request\":{\"method\":\"GET\",\"path\":[\"/a\"],\"headers\":{\"Host\":[\"a.example\"]}}}}}},{\"protocol\":\"freedom\",\"tag\":\"direct\"}]}",
+  "fields": {
+   "network": "http",
+   "http-opts.path": [
+    "/a"
+   ],
+   "http-opts.headers.Host": [
+    "a.example"
+   ]
+  }
+ },
+ {
+  "title": "xray kcp",
+  "format": "V2RAY_JSON",
+  "input": "{\"outbounds\":[{\"protocol\":\"vmess\",\"tag\":\"n\",\"settings\":{\"vnext\":[{\"address\":\"edge.example\",\"port\":443,\"users\":[{\"id\":\"00000000-0000-4000-8000-000000000001\",\"encryption\":\"none\"}]}]},\"streamSettings\":{\"network\":\"kcp\",\"kcpSettings\":{\"seed\":\"s\",\"header\":{\"type\":\"srtp\"}}}},{\"protocol\":\"freedom\",\"tag\":\"direct\"}]}",
+  "fields": {
+   "mkcp-opts.header": "srtp"
+  }
+ },
+ {
+  "title": "xray shadowsocks",
+  "format": "V2RAY_JSON",
+  "input": "{\"outbounds\":[{\"protocol\":\"shadowsocks\",\"tag\":\"n\",\"settings\":{\"servers\":[{\"address\":\"edge.example\",\"port\":443,\"method\":\"aes-256-gcm\",\"password\":\"pw\",\"uot\":true}]}},{\"protocol\":\"freedom\",\"tag\":\"direct\"}]}",
+  "fields": {
+   "udp-over-tcp": true
+  }
+ },
+ {
+  "title": "xray socks",
+  "format": "V2RAY_JSON",
+  "input": "{\"outbounds\":[{\"protocol\":\"socks\",\"tag\":\"n\",\"settings\":{\"servers\":[{\"address\":\"edge.example\",\"port\":1080,\"users\":[{\"user\":\"u\",\"pass\":\"p\"}]}]}},{\"protocol\":\"freedom\",\"tag\":\"direct\"}]}",
+  "fields": {
+   "username": "u"
+  }
+ },
+ {
+  "title": "xray wireguard",
+  "format": "V2RAY_JSON",
+  "input": "{\"outbounds\":[{\"protocol\":\"wireguard\",\"tag\":\"n\",\"settings\":{\"secretKey\":\"ERERERERERERERERERERERERERERERERERERERERERE=\",\"address\":[\"172.16.0.2/32\"],\"peers\":[{\"publicKey\":\"IiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiI=\",\"endpoint\":\"edge.example:51820\"}],\"reserved\":[1,2,3],\"mtu\":1280}},{\"protocol\":\"freedom\",\"tag\":\"direct\"}]}",
+  "fields": {
+   "public-key": "IiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiI="
+  }
+ },
+ {
+  "title": "xray hysteria",
+  "format": "V2RAY_JSON",
+  "input": "{\"outbounds\":[{\"protocol\":\"hysteria\",\"tag\":\"n\",\"settings\":{\"version\":2,\"address\":\"edge.example\",\"port\":443},\"streamSettings\":{\"network\":\"hysteria\",\"security\":\"tls\",\"tlsSettings\":{\"serverName\":\"sni.example\"},\"hysteriaSettings\":{\"version\":2,\"auth\":\"pw\"}}},{\"protocol\":\"freedom\",\"tag\":\"direct\"}]}",
+  "fields": {
+   "type": "hysteria2",
+   "password": "pw"
+  }
+ },
+ {
+  "title": "xray list of configurations with comments",
+  "format": "V2RAY_JSON",
+  "input": "[\n            // exported by a panel\n            {\"remarks\":\"Tokyo\",\"outbounds\":[{\"protocol\":\"vless\",\"tag\":\"proxy\",\"settings\":{\"vnext\":[{\"address\":\"edge.example\",\"port\":443,\"users\":[{\"id\":\"00000000-0000-4000-8000-000000000001\",\"encryption\":\"none\"}]}]}},{\"protocol\":\"freedom\"},],},\n        ]",
+  "fields": {
+   "name": "Tokyo"
+  }
+ },
+ {
+  "title": "sing-box ssh with a key",
+  "format": "SING_BOX_JSON",
+  "input": "{\"outbounds\":[{\"type\":\"ssh\",\"tag\":\"n\",\"server\":\"edge.example\",\"server_port\":22,\"user\":\"root\",\"private_key\":[\"-----BEGIN EC PRIVATE KEY-----\",\"MDECAQEEIBERERERERERERERERERERERERERERERERERERERERERoAoGCCqGSM49AwEH\",\"-----END EC PRIVATE KEY-----\"]},{\"type\":\"direct\",\"tag\":\"direct\"}]}",
+  "fields": {
+   "private-key": "-----BEGIN EC PRIVATE KEY-----\nMDECAQEEIBERERERERERERERERERERERERERERERERERERERERERoAoGCCqGSM49AwEH\n-----END EC PRIVATE KEY-----"
+  }
+ },
+ {
+  "title": "sing-box Tailscale",
+  "format": "SING_BOX_JSON",
+  "input": "{\"endpoints\":[{\"type\":\"tailscale\",\"tag\":\"n\",\"auth_key\":\"tskey-example\",\"control_url\":\"https://control.example\",\"exit_node\":\"100.64.0.1\",\"accept_routes\":true}]}",
+  "fields": {
+   "type": "tailscale",
+   "control-url": "https://control.example",
+   "accept-routes": true
+  }
+ },
+ {
+  "title": "SIP008",
+  "format": "SIP008_JSON",
+  "input": "{\"version\":1,\"servers\":[{\"id\":\"x\",\"remarks\":\"n\",\"server\":\"edge.example\",\"server_port\":8388,\"password\":\"pw\",\"method\":\"aes-256-gcm\",\"plugin\":\"v2ray-plugin\",\"plugin_opts\":\"tls;host=cdn.example\"}],\"bytes_used\":1}",
+  "fields": {
+   "plugin": "v2ray-plugin",
+   "plugin-opts.tls": true
+  }
+ },
+ {
+  "title": "WireGuard file",
+  "format": "WIREGUARD_CONF",
+  "input": "# Warsaw\n[Interface]\nPrivateKey = ERERERERERERERERERERERERERERERERERERERERERE=\nAddress = 172.16.0.2/32\nAddress = 2001:db8::2/128\nDNS = 1.1.1.1, 2606:4700:4700::1111\nMTU = 1280\n[Peer]\nPublicKey = IiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiI=\nAllowedIPs = 0.0.0.0/0, ::/0\nEndpoint = [2001:db8::1]:51820\nPersistentKeepalive = 25",
+  "fields": {
+   "name": "Warsaw",
+   "server": "2001:db8::1",
+   "ipv6": "2001:db8::2/128",
+   "dns": [
+    "1.1.1.1",
+    "2606:4700:4700::1111"
+   ],
+   "remote-dns-resolve": true
+  }
+ },
+ {
+  "title": "AmneziaWG file",
+  "format": "WIREGUARD_CONF",
+  "input": "[Interface]\nPrivateKey = ERERERERERERERERERERERERERERERERERERERERERE=\nAddress = 172.16.0.2\nJc = 4\nJmin = 40\nJmax = 70\nS1 = 0\nH1 = 1\nH2 = 2\nH3 = 3\nH4 = 4\n[Peer]\nPublicKey = IiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiI=\nEndpoint = edge.example:51820",
+  "fields": {
+   "amnezia-wg-option.jc": 4,
+   "amnezia-wg-option.h4": "4"
+  }
+ },
+ {
+  "title": "OpenVPN file with an account",
+  "format": "OPENVPN_CONF",
+  "input": "# OVPN_ACCESS_SERVER_FRIENDLY_NAME=Warsaw\nclient\ndev tun\nproto udp\nremote edge.example 1194 # first entry\nremote edge.example 1194\ncipher AES-256-CBC\ncomp-lzo no\nkeepalive 10 60\nauth-user-pass\n<auth-user-pass>\nalice\np#w 1\n</auth-user-pass>\n<ca>\nCertificate: a readable dump\n-----BEGIN CERTIFICATE-----\nMIIBZjCCAQygAwIBAgIUcPbmzgbJ1VBeNZ4GltH95XvQYcMwCgYIKoZIzj0EAwIw\nGDEWMBQGA1UEAwwNV2VhdmUgdGVzdCBDQTAgFw0yNjEyMjMxNzIwMDVaGA8yMTI2\nMTEyOTE3MjAwNVowGDEWMBQGA1UEAwwNV2VhdmUgdGVzdCBDQTBZMBMGByqGSM49\nAgEGCCqGSM49AwEHA0IABAHcOphLfQyikGOaASGnpNJp3jSX+gp+eGGwaXsfvtNZ\n9cJl5stfq1ZyVMgA07oTn78mNvK6KeagHAKPbSWd4d6jMjAwMB0GA1UdDgQWBBS1\nVvDVpJC3tpUF4zig4Ed9z435rzAPBgNVHRMBAf8EBTADAQH/MAoGCCqGSM49BAMC\nA0gAMEUCIQDt4sO4Lk28wOsQgPM5j9i1YvnBMsSXagKeQ75zUconfAIgBLtg11aP\nbxMpXVGsoYGGOj3euLJru+Wq2XXTC1yYBg0=\n-----END CERTIFICATE-----\n</ca>\nkey-direction 1\n<tls-auth>\n-----BEGIN OpenVPN Static key V1-----\n11111111111111111111111111111111\n11111111111111111111111111111111\n11111111111111111111111111111111\n11111111111111111111111111111111\n11111111111111111111111111111111\n11111111111111111111111111111111\n11111111111111111111111111111111\n11111111111111111111111111111111\n11111111111111111111111111111111\n11111111111111111111111111111111\n11111111111111111111111111111111\n11111111111111111111111111111111\n11111111111111111111111111111111\n11111111111111111111111111111111\n11111111111111111111111111111111\n11111111111111111111111111111111\n-----END OpenVPN Static key V1-----\n</tls-auth>",
+  "fields": {
+   "name": "Warsaw",
+   "type": "openvpn",
+   "proto": "udp",
+   "port": 1194,
+   "auth": "SHA1",
+   "comp-lzo": "yes",
+   "username": "alice",
+   "password": "p#w 1",
+   "key-direction": "1",
+   "ping": 10,
+   "ping-restart": 60,
+   "cipher": "AES-256-CBC",
+   "data-ciphers": [
+    "AES-256-GCM",
+    "AES-128-GCM",
+    "CHACHA20-POLY1305",
+    "AES-256-CBC"
+   ]
+  }
+ },
+ {
+  "title": "Clash MASQUE",
+  "format": "CLASH_YAML",
+  "input": "proxies:\n  - {name: n, type: masque, server: edge.example, port: 443, private-key: MDECAQEEIBERERERERERERERERERERERERERERERERERERERERERoAoGCCqGSM49AwEH, public-key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEAdw6mEt9DKKQY5oBIaek0mneNJf6Cn54YbBpex++01n1wmXmy1+rVnJUyADTuhOfvyY28rop5qAcAo9tJZ3h3g==, ip: 172.16.0.2/32, mtu: 1280, udp: true}",
+  "fields": {
+   "type": "masque",
+   "public-key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEAdw6mEt9DKKQY5oBIaek0mneNJf6Cn54YbBpex++01n1wmXmy1+rVnJUyADTuhOfvyY28rop5qAcAo9tJZ3h3g=="
+  }
+ },
+ {
+  "title": "Clash Tailscale",
+  "format": "CLASH_YAML",
+  "input": "proxies:\n  - {name: n, type: tailscale, auth-key: tskey-example, hostname: weave, exit-node: 100.64.0.1, udp: true}",
+  "fields": {
+   "type": "tailscale",
+   "exit-node": "100.64.0.1"
+  }
+ },
+ {
+  "title": "Clash YAML",
+  "format": "CLASH_YAML",
+  "input": "proxies:\n  - {name: n, type: hysteria2, server: edge.example, port: 443, password: pw}",
+  "fields": {
+   "type": "hysteria2"
+  }
+ }
+]

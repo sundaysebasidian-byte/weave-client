@@ -15,6 +15,7 @@ typedef struct {
     const char *certificate_authority_file;
     const char *resolve_entry;
     WeaveAddressFilter address_filter;
+    const char *user_agent;
 } WeaveHTTPOptions;
 
 typedef enum {
@@ -37,6 +38,9 @@ const uint8_t *weave_http_body(const WeaveHTTPRequest *request);
 size_t weave_http_body_size(const WeaveHTTPRequest *request);
 long weave_http_status(const WeaveHTTPRequest *request);
 const char *weave_http_redirect(const WeaveHTTPRequest *request);
+// The last response's subscription headers, or NULL.
+const char *weave_http_usage(const WeaveHTTPRequest *request);
+const char *weave_http_update_interval(const WeaveHTTPRequest *request);
 bool weave_http_is_public_address(const struct sockaddr *address, socklen_t length);
 bool weave_http_is_public_ip(const char *literal);
 

@@ -42,6 +42,25 @@ struct BrokerMessageTests {
         #expect(throws: BrokerFailure.self) { try BrokerMessage.encode(BrokerRequest.start(provider: "a", node: nil, plan: crowded)) }
     }
 
+    @Test func roundTripsGroupsRuleSetsAndOverrides() throws {
+        let plan = RoutingPlan(providers: [],
+            rules: [.init(.geosite, "netflix", .custom(0), port: "443", transport: "tcp"), .init(.port, "22", .direct)],
+            groups: [.init(kind: .failover, members: [.init(provider: 0, node: "東京"), .init(provider: 0, node: "b")],
+                           hops: [.init(provider: 0, node: "entry")])],
+            mainGroup: 0,
+            ruleSets: [.init(behavior: 1, exit: .reject, entries: ["192.0.2.0/24", "2001:db8::/32"])],
+            hosts: [.init("router.example.com", "192.0.2.1")],
+            dnsPolicy: [.init("+.corp.example", "tls://dns.example.com")])
+        let request = BrokerRequest.start(provider: "proxies: []", node: nil, plan: plan)
+        #expect(try BrokerMessage.decodeRequest(BrokerMessage.encode(request)) == request)
+        var broken = plan
+        broken.mainGroup = 1
+        #expect(throws: BrokerFailure.self) { try BrokerMessage.encode(.start(provider: "proxies: []", node: nil, plan: broken)) }
+        broken = plan
+        broken.groups[0].members = []
+        #expect(throws: BrokerFailure.self) { try BrokerMessage.encode(.start(provider: "proxies: []", node: nil, plan: broken)) }
+    }
+
     @Test func truncatedUnknownVersionAndTrailingDataAreRejected() throws {
         let original = try BrokerMessage.encode(BrokerRequest.start(provider: "proxies: []", node: "Test"))
         for size in 0..<original.count {

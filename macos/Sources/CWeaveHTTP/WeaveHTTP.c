@@ -6,6 +6,7 @@
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <unistd.h>
 
 #define BODY_LIMIT (5U * 1024U * 1024U)
@@ -16,7 +17,8 @@ struct WeaveHTTPRequest {
     uint8_t *body;
     size_t body_size, capacity, header_size;
     long status;
-    char *redirect, *ca_file, *resolve_entry;
+    char *redirect, *ca_file, *resolve_entry, *user_agent;
+    char usage[513], interval[33];
     bool too_large, blocked_address;
     WeaveAddressFilter address_filter;
 };
@@ -72,7 +74,9 @@ WeaveHTTPRequest *weave_http_create(const WeaveHTTPOptions *options) {
     if (options) {
         if (options->certificate_authority_file) request->ca_file = strdup(options->certificate_authority_file);
         if (options->resolve_entry) request->resolve_entry = strdup(options->resolve_entry);
-        if ((options->certificate_authority_file && !request->ca_file) || (options->resolve_entry && !request->resolve_entry)) {
+        if (options->user_agent) request->user_agent = strdup(options->user_agent);
+        if ((options->certificate_authority_file && !request->ca_file) || (options->resolve_entry && !request->resolve_entry) ||
+            (options->user_agent && !request->user_agent)) {
             weave_http_destroy(request);
             return NULL;
         }
@@ -87,6 +91,7 @@ void weave_http_destroy(WeaveHTTPRequest *request) {
     free(request->redirect);
     free(request->ca_file);
     free(request->resolve_entry);
+    free(request->user_agent);
     free(request);
 }
 
@@ -96,6 +101,8 @@ const uint8_t *weave_http_body(const WeaveHTTPRequest *request) { return request
 size_t weave_http_body_size(const WeaveHTTPRequest *request) { return request->body_size; }
 long weave_http_status(const WeaveHTTPRequest *request) { return request->status; }
 const char *weave_http_redirect(const WeaveHTTPRequest *request) { return request->redirect; }
+const char *weave_http_usage(const WeaveHTTPRequest *request) { return request->usage[0] ? request->usage : NULL; }
+const char *weave_http_update_interval(const WeaveHTTPRequest *request) { return request->interval[0] ? request->interval : NULL; }
 
 static curl_socket_t open_public_socket(void *context, curlsocktype purpose, struct curl_sockaddr *address) {
     WeaveHTTPRequest *request = context;
@@ -129,12 +136,25 @@ static size_t receive_body(char *data, size_t size, size_t count, void *context)
     return length;
 }
 
+// Copies a header's printable value when the line carries the wanted name; longer values are ignored.
+static void copy_header(const char *line, size_t length, const char *name, char *target, size_t capacity) {
+    size_t skip = strlen(name);
+    if (length <= skip || strncasecmp(line, name, skip) != 0) return;
+    while (skip < length && (line[skip] == ' ' || line[skip] == '\t')) skip++;
+    while (length > skip && (line[length - 1] == '\r' || line[length - 1] == '\n' || line[length - 1] == ' ')) length--;
+    if (length - skip >= capacity) return;
+    for (size_t index = skip; index < length; index++) if (line[index] < ' ' || line[index] > '~') return;
+    memcpy(target, line + skip, length - skip);
+    target[length - skip] = 0;
+}
+
 static size_t receive_header(char *data, size_t size, size_t count, void *context) {
-    (void)data;
     WeaveHTTPRequest *request = context;
     if (weave_http_cancelled(request)) return 0;
     if (size && count > (HEADER_LIMIT - request->header_size) / size) { request->too_large = true; return 0; }
     request->header_size += size * count;
+    copy_header(data, size * count, "subscription-userinfo:", request->usage, sizeof(request->usage));
+    copy_header(data, size * count, "profile-update-interval:", request->interval, sizeof(request->interval));
     return size * count;
 }
 
@@ -150,6 +170,7 @@ WeaveHTTPResult weave_http_perform(WeaveHTTPRequest *request, const char *url, l
     if (curl_initialization != CURLE_OK) return WEAVE_HTTP_FAILED;
     request->body_size = request->header_size = 0;
     request->status = 0;
+    request->usage[0] = request->interval[0] = 0;
     request->too_large = request->blocked_address = false;
     free(request->redirect);
     request->redirect = NULL;
@@ -174,7 +195,7 @@ WeaveHTTPResult weave_http_perform(WeaveHTTPRequest *request, const char *url, l
     SET(CURLOPT_SSL_VERIFYHOST, 2L);
     SET(CURLOPT_SSLVERSION, (long)CURL_SSLVERSION_TLSv1_2);
     SET(CURLOPT_HTTP_VERSION, (long)CURL_HTTP_VERSION_2TLS);
-    SET(CURLOPT_USERAGENT, "Weave/0.1 (ClashMetaForAndroid compatible)");
+    SET(CURLOPT_USERAGENT, request->user_agent ? request->user_agent : "Weave/0.1 (ClashMetaForAndroid compatible)");
     headers = curl_slist_append(NULL, "Accept: application/yaml,text/yaml,text/plain;q=0.9,*/*;q=0.1");
     if (!headers) { code = CURLE_OUT_OF_MEMORY; goto done; }
     SET(CURLOPT_HTTPHEADER, headers);

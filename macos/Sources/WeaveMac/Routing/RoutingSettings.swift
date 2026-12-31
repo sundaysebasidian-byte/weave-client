@@ -1,12 +1,15 @@
 import Foundation
 import WeaveCoreBroker
 import WeaveCoreRuntime
+import WeaveImport
 
 /// Where the user sends matching traffic. Stored by subscription and node name.
 enum ExitChoice: Codable, Hashable, Sendable {
     case main, direct, reject
     case auto(UUID)
     case node(UUID, String)
+    /// One of the user's own groups.
+    case group(UUID)
 
     var subscriptionID: UUID? {
         switch self {
@@ -23,15 +26,110 @@ struct AppRule: Codable, Hashable, Identifiable, Sendable {
     var id: String { path }
 }
 
+struct NodeRef: Codable, Hashable, Sendable {
+    var subscription: UUID
+    var node: String
+}
+
+/// A user-defined exit made of nodes from any subscriptions, chosen one by one or by words.
+/// With `entry` set, every member is dialed through it and then through `via` in order.
+struct CustomGroup: Codable, Hashable, Identifiable, Sendable {
+    enum Strategy: String, Codable, CaseIterable, Sendable {
+        case fastest, failover, balance, manual
+        var title: String {
+            switch self {
+            case .fastest: "最低延迟"
+            case .failover: "故障切换"
+            case .balance: "负载均衡"
+            case .manual: "手动选择"
+            }
+        }
+    }
+
+    struct Filter: Codable, Hashable, Sendable {
+        var subscription: UUID
+        /// Comma separated; a node matches when it contains any included and no excluded word.
+        var include = ""
+        var exclude = ""
+    }
+
+    var id = UUID()
+    var name: String
+    var strategy = Strategy.fastest
+    var members: [NodeRef] = []
+    var filter: Filter?
+    var entry: NodeRef?
+    var via: [NodeRef] = []
+    /// The member a manual group uses.
+    var selected: NodeRef?
+
+    static let maxVia = 4
+
+    var hops: [NodeRef] { entry.map { [$0] + via } ?? [] }
+
+    /// The members that exist now, in the order the group uses them.
+    func resolve(_ nodes: [UUID: [String]]) -> [NodeRef] {
+        var found: [NodeRef]
+        if let filter {
+            let include = NodeFilter.words(filter.include) ?? [], exclude = NodeFilter.words(filter.exclude) ?? []
+            found = (nodes[filter.subscription] ?? [])
+                .filter { name in
+                    let label = ClashNodeNames.display(name)
+                    return (include.isEmpty || NodeFilter.hides(label, words: include)) && !NodeFilter.hides(label, words: exclude)
+                }
+                .map { NodeRef(subscription: filter.subscription, node: $0) }
+        } else {
+            found = members.filter { nodes[$0.subscription]?.contains($0.node) == true }
+        }
+        found.removeAll { hops.contains($0) }
+        if strategy == .manual, let selected, let index = found.firstIndex(of: selected) {
+            found.insert(found.remove(at: index), at: 0)
+        }
+        return Array(found.prefix(RoutingPlan.maxGroupMembers))
+    }
+}
+
+/// A fixed address for a name, or the DNS server used for it.
+struct DomainOverride: Codable, Hashable, Identifiable, Sendable {
+    var id = UUID()
+    var domain: String
+    var value: String
+}
+
+/// A rule list downloaded from an HTTPS address. Its entries are cached by `RuleSetStore`.
+struct RemoteRuleSet: Codable, Hashable, Identifiable, Sendable {
+    var id = UUID()
+    var name: String
+    var url: String
+    var behavior: RuleSets.Behavior
+    var exit: ExitChoice
+    var enabled = true
+    var count = 0
+    var updatedAt: Date?
+
+    static func title(_ behavior: RuleSets.Behavior) -> String {
+        switch behavior {
+        case .domain: "域名列表"
+        case .ipcidr: "IP 网段列表"
+        case .classical: "经典规则"
+        }
+    }
+}
+
 struct LocalRule: Codable, Hashable, Identifiable, Sendable {
     enum Kind: String, Codable, CaseIterable, Sendable {
-        case suffix, domain, keyword, cidr
+        case suffix, domain, keyword, cidr, port, network, process, geosite, geoip
         var title: String {
             switch self {
             case .suffix: "域名后缀"
             case .domain: "完整域名"
             case .keyword: "关键词"
             case .cidr: "IP 网段"
+            case .port: "端口"
+            case .network: "网络协议"
+            case .process: "进程名"
+            case .geosite: "GeoSite 分类"
+            case .geoip: "GeoIP 国家"
             }
         }
         var matcher: RoutingPlan.Matcher {
@@ -40,6 +138,11 @@ struct LocalRule: Codable, Hashable, Identifiable, Sendable {
             case .domain: .domain
             case .keyword: .keyword
             case .cidr: .cidr
+            case .port: .port
+            case .network: .network
+            case .process: .process
+            case .geosite: .geosite
+            case .geoip: .geoip
             }
         }
     }
@@ -49,13 +152,32 @@ struct LocalRule: Codable, Hashable, Identifiable, Sendable {
     var value: String
     var exit: ExitChoice
     var enabled = true
+    /// Extra conditions, as Android's domain service rules; nil matches any.
+    var port: String?
+    var transport: String?
+    /// A temporary rule stops applying at this time.
+    var expires: Date?
+
+    var isExpired: Bool { expires.map { $0 <= Date() } == true }
+
+    static func portProblem(_ value: String) -> String? {
+        RuleSets.validPorts(value) ? nil : L("端口应为 1-65535 的数字或范围")
+    }
 
     /// Nil when the value can be handed to the core.
     static func problem(_ kind: Kind, _ value: String) -> String? {
-        if kind == .cidr {
+        switch kind {
+        case .cidr:
             return (try? CoreConfiguration.network(value)) == nil ? L("IP 网段格式应为 地址/前缀") : nil
+        case .port:
+            return portProblem(value)
+        case .network:
+            return (try? CoreConfiguration.transport(value)) == nil ? L("网络协议只能是 tcp 或 udp") : nil
+        case .process, .geosite, .geoip:
+            return RuleSets.validToken(value) ? nil : L("只能包含字母、数字和 . _ - ! @ +")
+        case .suffix, .domain, .keyword:
+            return (try? CoreConfiguration.domain(value)) == nil ? L("域名规则只能包含字母、数字、点、短横线和下划线") : nil
         }
-        return (try? CoreConfiguration.domain(value)) == nil ? L("域名规则只能包含字母、数字、点、短横线和下划线") : nil
     }
 }
 
@@ -137,6 +259,12 @@ struct RoutingSettings: Codable, Equatable, Sendable {
     var apps: [AppRule] = []
     var services: [String: ExitChoice] = [:]
     var rules: [LocalRule] = []
+    var groups: [CustomGroup] = []
+    /// The custom group used as the default exit instead of the selected subscription.
+    var mainGroup: UUID?
+    var ruleSets: [RemoteRuleSet] = []
+    var hosts: [DomainOverride] = []
+    var dnsRules: [DomainOverride] = []
 
     init() {}
 
@@ -153,6 +281,11 @@ struct RoutingSettings: Codable, Equatable, Sendable {
         apps = try values.decodeIfPresent([AppRule].self, forKey: .apps) ?? []
         services = try values.decodeIfPresent([String: ExitChoice].self, forKey: .services) ?? [:]
         rules = try values.decodeIfPresent([LocalRule].self, forKey: .rules) ?? []
+        groups = try values.decodeIfPresent([CustomGroup].self, forKey: .groups) ?? []
+        mainGroup = try values.decodeIfPresent(UUID.self, forKey: .mainGroup)
+        ruleSets = try values.decodeIfPresent([RemoteRuleSet].self, forKey: .ruleSets) ?? []
+        hosts = try values.decodeIfPresent([DomainOverride].self, forKey: .hosts) ?? []
+        dnsRules = try values.decodeIfPresent([DomainOverride].self, forKey: .dnsRules) ?? []
     }
 }
 
@@ -174,32 +307,68 @@ enum RoutingBuilder {
 
     /// A rule whose exit no longer exists blocks its traffic instead of sending it elsewhere.
     static func build(_ settings: RoutingSettings, subscriptions: [MacSubscription], selected: UUID,
-                      nodes: [UUID: [String]], catalog: ServiceCatalog?) throws -> RoutingBuild {
+                      nodes: [UUID: [String]], catalog: ServiceCatalog?,
+                      ruleEntries: [UUID: [String]] = [:]) throws -> RoutingBuild {
         var order = [selected]
         var payloads: [String] = []
         var bytes = subscriptions.first { $0.id == selected }?.payload.utf8.count ?? 0
+        var groups: [RoutingPlan.Group] = []
+        var groupIndex: [UUID: UInt8] = [:]
+
+        /// Adds a subscription's nodes to the session when it is first used.
+        func provider(_ id: UUID) throws -> UInt8? {
+            guard let subscription = subscriptions.first(where: { $0.id == id }) else { return nil }
+            if !order.contains(id) {
+                bytes += subscription.payload.utf8.count
+                guard order.count < RoutingPlan.maxProviders, bytes <= BrokerMessage.maxProviderBytes else {
+                    throw WeaveMacError.message("分流用到的订阅太多或太大，请减少指向其他订阅的规则")
+                }
+                order.append(id)
+                payloads.append(try ClashProviderSanitizer.sanitize(subscription.payload))
+            }
+            return UInt8(order.firstIndex(of: id)!)
+        }
+
+        /// Nil when the group is gone or has no usable member.
+        func group(_ id: UUID) throws -> UInt8? {
+            if let index = groupIndex[id] { return index }
+            guard let custom = settings.groups.first(where: { $0.id == id }),
+                  custom.hops.allSatisfy({ nodes[$0.subscription]?.contains($0.node) == true }) else { return nil }
+            let chosen = custom.resolve(nodes)
+            guard !chosen.isEmpty else { return nil }
+            func member(_ reference: NodeRef) throws -> RoutingPlan.Member {
+                guard let index = try provider(reference.subscription) else {
+                    throw WeaveMacError.message("策略组里的节点已不存在，请重新编辑策略组")
+                }
+                return RoutingPlan.Member(provider: index, node: reference.node)
+            }
+            guard groups.count < RoutingPlan.maxGroups else { throw WeaveMacError.message("用到的策略组超过上限") }
+            let kind: RoutingPlan.Group.Kind = switch custom.strategy {
+            case .manual: .manual
+            case .fastest: .fastest
+            case .failover: .failover
+            case .balance: .balance
+            }
+            groups.append(.init(kind: kind, members: try chosen.map(member), hops: try custom.hops.map(member)))
+            groupIndex[id] = UInt8(groups.count - 1)
+            return UInt8(groups.count - 1)
+        }
 
         func exit(_ choice: ExitChoice) throws -> RoutingPlan.Exit {
             switch choice {
             case .main: return .main
             case .direct: return .direct
             case .reject: return .reject
+            case let .group(id): return try group(id).map { .custom($0) } ?? .reject
             case let .auto(id), let .node(id, _):
-                guard let subscription = subscriptions.first(where: { $0.id == id }) else { return .reject }
+                guard subscriptions.contains(where: { $0.id == id }) else { return .reject }
                 var node: String?
                 if case let .node(_, name) = choice {
                     guard nodes[id]?.contains(name) == true else { return .reject }
                     node = name
                 }
-                if !order.contains(id) {
-                    bytes += subscription.payload.utf8.count
-                    guard order.count < RoutingPlan.maxProviders, bytes <= BrokerMessage.maxProviderBytes else {
-                        throw WeaveMacError.message("分流用到的订阅太多或太大，请减少指向其他订阅的规则")
-                    }
-                    order.append(id)
-                    payloads.append(try ClashProviderSanitizer.sanitize(subscription.payload))
-                }
-                return .group(UInt8(order.firstIndex(of: id)!), node: node)
+                guard let index = try provider(id) else { return .reject }
+                return .group(index, node: node)
             }
         }
 
@@ -232,21 +401,49 @@ enum RoutingBuilder {
         plan.blockSTUN = settings.blockSTUN
         plan.ipv6 = settings.ipv6
         plan.cnDirect = settings.cnDirect && settings.mode == .rule
-        guard settings.mode == .rule else { return RoutingBuild(plan: plan, subscriptions: order) }
+        for item in settings.hosts {
+            plan.hosts.append(.init(try CoreConfiguration.overrideDomain(item.domain), try CoreConfiguration.address(item.value)))
+        }
+        for item in settings.dnsRules {
+            plan.dnsPolicy.append(.init(try CoreConfiguration.overrideDomain(item.domain), try CoreConfiguration.resolver(item.value)))
+        }
+        if let mainGroup = settings.mainGroup, settings.mode != .direct {
+            guard let index = try group(mainGroup) else { throw WeaveMacError.message("默认出口的策略组没有可用节点，请重新选择") }
+            plan.mainGroup = index
+        }
+        guard settings.mode == .rule else {
+            plan.groups = groups
+            plan.providers = payloads
+            return RoutingBuild(plan: plan, subscriptions: order)
+        }
 
         for app in settings.apps {
             plan.rules.append(.init(.app, app.path, try exit(app.exit)))
         }
-        for rule in settings.rules where rule.enabled {
-            plan.rules.append(.init(rule.kind.matcher, rule.value, try exit(rule.exit)))
+        for rule in settings.rules where rule.enabled && !rule.isExpired {
+            plan.rules.append(.init(rule.kind.matcher, rule.value, try exit(rule.exit),
+                                    port: rule.port ?? "", transport: rule.transport ?? ""))
         }
         guard plan.rules.count <= RoutingPlan.maxRules else { throw WeaveMacError.message("分流规则超过上限，请删除一些规则") }
+        var listed = 0
+        for set in settings.ruleSets where set.enabled {
+            guard let entries = ruleEntries[set.id], !entries.isEmpty else {
+                throw WeaveMacError.message("远程规则集还没有下载，请更新或停用它：\(set.name)")
+            }
+            listed += entries.count
+            guard plan.ruleSets.count < RoutingPlan.maxRuleSets, listed <= RoutingPlan.maxRuleSetEntries else {
+                throw WeaveMacError.message("启用的远程规则集太大，请停用一些")
+            }
+            let behavior: UInt8 = set.behavior == .domain ? 0 : set.behavior == .ipcidr ? 1 : 2
+            plan.ruleSets.append(.init(behavior: behavior, exit: try exit(set.exit), entries: entries))
+        }
         for kind in ServiceKind.allCases {
             guard let choice = settings.services[kind.rawValue] else { continue }
             guard let entry = catalog?.categories[kind] else { throw WeaveMacError.message("缺少服务分类数据") }
             plan.services.append(.init(id: kind.rawValue, exit: try exit(choice),
                                        domains: entry.domains, networks: entry.networks))
         }
+        plan.groups = groups
         plan.providers = payloads
         return RoutingBuild(plan: plan, subscriptions: order)
     }

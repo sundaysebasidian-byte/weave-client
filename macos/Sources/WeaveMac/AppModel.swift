@@ -1,10 +1,18 @@
 import WeaveCoreRuntime
 import WeaveCoreBroker
+import WeaveImport
 import AppKit
 import Combine
 import CryptoKit
 import Foundation
 import Security
+
+struct AccountRequest: Identifiable {
+    let id = UUID()
+    let fetched: FetchedSubscription
+    let name: String
+    let options: SubscriptionOptions
+}
 
 @MainActor
 final class AppModel: ObservableObject {
@@ -46,6 +54,21 @@ final class AppModel: ObservableObject {
     private var nodeTest: Task<Void, Never>?
     private var connectTask: Task<Void, Never>?
     let preferences: AppPreferences
+    let updater: AppUpdater
+    /// Content that needs an OpenVPN sign-in before it can be read.
+    @Published var accountRequest: AccountRequest?
+    private var autoUpdate: Task<Void, Never>?
+    private let ruleStore: RuleSetStore
+    let traffic: TrafficStore
+    /// When the running session will be ended, if the user set a timer.
+    @Published private(set) var disconnectAt: Date?
+    private var disconnectTimer: Task<Void, Never>?
+    private var ruleExpiry: Task<Void, Never>?
+    private var recentRetries: [Date] = []
+    @Published private(set) var refreshingRuleSets: Set<UUID> = []
+    @Published var ruleSetMessage = ""
+    /// What the last Clash import added or left out.
+    @Published var clashImportMessage = ""
 
     private var transferServer: OneTimeTransferServer?
     private var exportStartTask: Task<Void, Never>?
@@ -54,8 +77,12 @@ final class AppModel: ObservableObject {
     private var nodeCacheTask: Task<Void, Never>?
     private var cancellables = Set<AnyCancellable>()
 
-    init(vault: SubscriptionVault? = nil, core: MihomoController? = nil, defaults: UserDefaults = .standard) {
+    init(vault: SubscriptionVault? = nil, core: MihomoController? = nil, defaults: UserDefaults = .standard,
+         ruleStore: RuleSetStore = RuleSetStore(), traffic: TrafficStore? = nil) {
+        self.ruleStore = ruleStore
+        self.traffic = traffic ?? TrafficStore()
         preferences = AppPreferences(defaults: defaults)
+        updater = AppUpdater(defaults: defaults)
         let saved = defaults.data(forKey: Self.routingKey).flatMap { try? JSONDecoder().decode(RoutingSettings.self, from: $0) }
         _routing = Published(initialValue: saved ?? RoutingSettings())
         self.vault = vault ?? SubscriptionVault()
@@ -77,13 +104,26 @@ final class AppModel: ObservableObject {
         self.core.objectWillChange
             .sink { [weak self] in self?.objectWillChange.send() }
             .store(in: &cancellables)
+        self.core.traffic = self.traffic
+        // A session that was up and is now failed ended on its own.
+        self.core.$state
+            .scan((MacConnectionState.stopped, MacConnectionState.stopped)) { ($0.1, $1) }
+            .sink { [weak self] before, after in
+                guard before.isConnected, after == .failed else { return }
+                self?.retryAfterFailure()
+            }
+            .store(in: &cancellables)
         preferences.objectWillChange
+            .sink { [weak self] in self?.objectWillChange.send() }
+            .store(in: &cancellables)
+        updater.objectWillChange
             .sink { [weak self] in self?.objectWillChange.send() }
             .store(in: &cancellables)
         self.vault.$subscriptions
             .sink { [weak self] values in
                 guard let self else { return }
-                if self.subscriptions != values { self.noteChange() }
+                // Bookkeeping such as the time of a check does not change what a session uses.
+                if self.subscriptions.map(Self.sessionContent) != values.map(Self.sessionContent) { self.noteChange() }
                 self.subscriptions = values
                 if self.selectedSubscriptionID == nil, self.selectionNotice == nil, let first = values.first {
                     self.selectSubscription(first.id)
@@ -92,6 +132,10 @@ final class AppModel: ObservableObject {
             }
             .store(in: &cancellables)
         Task { await self.core.recoverSystemProxy() }
+    }
+
+    private static func sessionContent(_ value: MacSubscription) -> [AnyHashable] {
+        [value.id, value.payload, value.settings]
     }
 
     var selectedSubscription: MacSubscription? {
@@ -112,6 +156,8 @@ final class AppModel: ObservableObject {
         savedSelection.nodeNames[selectedSubscriptionID.uuidString] = name
         selectedNodeName = name
         persistSelection()
+        // Picking a node takes over from a group used as the default exit.
+        if routing.mainGroup != nil { updateRouting { $0.mainGroup = nil } }
         noteChange()
     }
 
@@ -127,7 +173,7 @@ final class AppModel: ObservableObject {
         do {
             defaults.set(try JSONEncoder().encode(savedSelection), forKey: Self.selectionKey)
             selectionNotice = nil
-        } catch { selectionNotice = L("出口选择保存失败：%@", error.localizedDescription) }
+        } catch { selectionNotice = L("出口选择保存失败：%@", describe(error)) }
     }
 
     func setTunEnabled(_ enabled: Bool) {
@@ -137,8 +183,44 @@ final class AppModel: ObservableObject {
         defaults.set(enabled, forKey: Self.tunEnabledKey)
     }
 
+    func scheduleDisconnect(minutes: Int) {
+        disconnectTimer?.cancel()
+        disconnectTimer = nil
+        disconnectAt = nil
+        guard minutes > 0 else { return }
+        let end = Date().addingTimeInterval(Double(minutes) * 60)
+        disconnectAt = end
+        disconnectTimer = Task { [weak self] in
+            // Wall clock time, so sleeping the Mac does not postpone it.
+            while Date() < end {
+                do { try await Task.sleep(for: .seconds(min(30, max(1, end.timeIntervalSinceNow)))) } catch { return }
+            }
+            guard let self, !Task.isCancelled else { return }
+            self.disconnectAt = nil
+            self.connectTask?.cancel()
+            self.connectTask = nil
+            await self.core.stop()
+        }
+    }
+
+    private func retryAfterFailure() {
+        guard preferences.reconnectOnFailure else { return }
+        recentRetries.removeAll { Date().timeIntervalSince($0) > 600 }
+        // A core that keeps dying is left stopped for the user to look at.
+        guard recentRetries.count < 3 else { return }
+        recentRetries.append(Date())
+        Task {
+            try? await Task.sleep(for: .seconds(3))
+            guard core.state == .failed, preferences.reconnectOnFailure else { return }
+            await core.stop()
+            connect()
+        }
+    }
+
     func toggleConnection() {
         if core.hasOwnedSession || core.state == .starting || connectTask != nil {
+            scheduleDisconnect(minutes: 0)
+            ruleExpiry?.cancel()
             connectTask?.cancel()
             connectTask = nil
             Task { await core.stop() }
@@ -154,16 +236,24 @@ final class AppModel: ObservableObject {
         cancelNodeTest()
         guard let selected = selectedSubscriptionID, subscriptions.contains(where: { $0.id == selected }) else {
             // The controller explains what is missing.
-            start(build: nil)
+            start(build: nil, subscriptions: subscriptions)
             return
         }
         let settings = routing, values = subscriptions, nodes = nodeCache
         let catalog = settings.services.isEmpty ? nil : ServiceCatalog.bundled
+        let store = ruleStore
         connectTask = Task {
             do {
-                let build = try await Task.detached(priority: .userInitiated) {
-                    try RoutingBuilder.build(settings, subscriptions: values, selected: selected,
-                                             nodes: nodes, catalog: catalog)
+                let (usable, build) = try await Task.detached(priority: .userInitiated) {
+                    let usable = try values.map { value in
+                        value.id == selected ? try SubscriptionNodes.effective(value) : (try? SubscriptionNodes.effective(value)) ?? value
+                    }
+                    var entries: [UUID: [String]] = [:]
+                    if settings.mode == .rule {
+                        for set in settings.ruleSets where set.enabled { entries[set.id] = store.load(set.id) }
+                    }
+                    return (usable, try RoutingBuilder.build(settings, subscriptions: usable, selected: selected,
+                                                             nodes: nodes, catalog: catalog, ruleEntries: entries))
                 }.value
                 guard !Task.isCancelled else { return }
                 connectTask = nil
@@ -172,16 +262,16 @@ final class AppModel: ObservableObject {
                     connect()
                     return
                 }
-                start(build: build)
+                start(build: build, subscriptions: usable)
             } catch {
                 guard !Task.isCancelled else { return }
                 connectTask = nil
-                core.refuse(error.localizedDescription)
+                core.refuse(describe(error))
             }
         }
     }
 
-    private func start(build: RoutingBuild?) {
+    private func start(build: RoutingBuild?, subscriptions: [MacSubscription]) {
         core.start(
             subscriptions: subscriptions,
             selectedSubscriptionID: selectedSubscriptionID,
@@ -190,6 +280,21 @@ final class AppModel: ObservableObject {
             preferTun: tunEnabled,
             build: build,
         )
+        reloadWhenARuleExpires()
+    }
+
+    /// The core keeps the rules it started with, so a temporary rule ends with a reload.
+    private func reloadWhenARuleExpires() {
+        ruleExpiry?.cancel()
+        guard routing.mode == .rule,
+              let end = routing.rules.filter({ $0.enabled && !$0.isExpired }).compactMap(\.expires).min() else { return }
+        ruleExpiry = Task { [weak self] in
+            while Date() < end {
+                do { try await Task.sleep(for: .seconds(min(30, max(1, end.timeIntervalSinceNow)))) } catch { return }
+            }
+            guard let self, !Task.isCancelled, self.core.state.isConnected else { return }
+            self.reconnect()
+        }
     }
 
     private var launched = false
@@ -233,6 +338,10 @@ final class AppModel: ObservableObject {
 
     /// Rules whose exit is gone; their traffic is blocked until the user picks again.
     func exitMissing(_ choice: ExitChoice) -> Bool {
+        if case let .group(id) = choice {
+            guard let group = routing.groups.first(where: { $0.id == id }) else { return true }
+            return !nodeCacheLoading && group.resolve(nodeCache).isEmpty
+        }
         guard let id = choice.subscriptionID else { return false }
         guard subscriptions.contains(where: { $0.id == id }) else { return true }
         if case let .node(_, name) = choice, let names = nodeCache[id] { return !names.contains(name) }
@@ -240,6 +349,127 @@ final class AppModel: ObservableObject {
     }
 
     func nodes(of subscription: UUID) -> [String] { nodeCache[subscription] ?? [] }
+    /// The stored count stands in until the names have been read.
+    func nodeCount(of subscription: MacSubscription) -> Int { nodeCache[subscription.id]?.count ?? subscription.nodeCount }
+
+    var allNodes: [UUID: [String]] { nodeCache }
+
+    var mainGroup: CustomGroup? { routing.mainGroup.flatMap { id in routing.groups.first { $0.id == id } } }
+
+    func saveGroup(_ group: CustomGroup) {
+        updateRouting { settings in
+            if let index = settings.groups.firstIndex(where: { $0.id == group.id }) { settings.groups[index] = group }
+            else if settings.groups.count < RoutingPlan.maxGroups { settings.groups.append(group) }
+        }
+    }
+
+    func removeGroup(_ id: UUID) {
+        updateRouting { settings in
+            settings.groups.removeAll { $0.id == id }
+            if settings.mainGroup == id { settings.mainGroup = nil }
+        }
+    }
+
+    func setMainGroup(_ id: UUID?) {
+        updateRouting { $0.mainGroup = id }
+    }
+
+    /// Downloads the list and only then adds it, so a wrong address never leaves an empty entry.
+    func addRuleSet(_ set: RemoteRuleSet) async -> Bool {
+        guard routing.ruleSets.count < RoutingPlan.maxRuleSets else {
+            ruleSetMessage = L("远程规则集最多 %@ 个", RoutingPlan.maxRuleSets)
+            return false
+        }
+        refreshingRuleSets.insert(set.id)
+        defer { refreshingRuleSets.remove(set.id) }
+        do {
+            var added = set
+            added.count = try await downloadRules(set)
+            added.updatedAt = Date()
+            updateRouting { $0.ruleSets.append(added) }
+            ruleSetMessage = ""
+            return true
+        } catch {
+            ruleSetMessage = describe(error)
+            return false
+        }
+    }
+
+    func refreshRuleSet(_ id: UUID) async {
+        guard let set = routing.ruleSets.first(where: { $0.id == id }), !refreshingRuleSets.contains(id) else { return }
+        refreshingRuleSets.insert(id)
+        defer { refreshingRuleSets.remove(id) }
+        do {
+            let before = ruleStore.load(id)
+            let count = try await downloadRules(set)
+            updateRouting { settings in
+                guard let index = settings.ruleSets.firstIndex(where: { $0.id == id }) else { return }
+                settings.ruleSets[index].count = count
+                settings.ruleSets[index].updatedAt = Date()
+            }
+            if before != ruleStore.load(id) { noteChange() }
+            ruleSetMessage = ""
+        } catch {
+            ruleSetMessage = "\(set.name)：\(describe(error))"
+        }
+    }
+
+    func removeRuleSet(_ id: UUID) {
+        updateRouting { $0.ruleSets.removeAll { $0.id == id } }
+        ruleStore.remove(id)
+    }
+
+    func ruleEntries(_ id: UUID) -> [String] { ruleStore.load(id) ?? [] }
+
+    func restoreRuleEntries(_ entries: [String], for id: UUID) throws { try ruleStore.save(entries, for: id) }
+
+    private func downloadRules(_ set: RemoteRuleSet) async throws -> Int {
+        let fetched = try await DirectSubscriptionImporter.fetch(set.url, hostResolver: core.subscriptionHostResolver)
+        let store = ruleStore
+        return try await Task.detached(priority: .userInitiated) {
+            let entries = try RuleSets.parse(fetched.text, behavior: set.behavior)
+            try store.save(entries, for: set.id)
+            return entries.count
+        }.value
+    }
+
+    /// Adds the rules of a Clash configuration as local rules and remote rule sets.
+    func importClashRules(_ text: String) async {
+        do {
+            let imported = try await Task.detached(priority: .userInitiated) { try ClashRules(text) }.value
+            var added = 0, skipped = imported.skipped
+            updateRouting { settings in
+                for rule in imported.rules {
+                    let kind = LocalRule.Kind(rawValue: rule.kind) ?? .suffix
+                    guard LocalRule.problem(kind, rule.value) == nil, settings.rules.count < 1000 else {
+                        skipped += 1
+                        continue
+                    }
+                    if settings.rules.contains(where: { $0.kind == kind && $0.value == rule.value }) { continue }
+                    settings.rules.append(LocalRule(kind: kind, value: rule.value, exit: Self.exit(rule.target)))
+                    added += 1
+                }
+            }
+            var sets = 0
+            for provider in imported.providers where !routing.ruleSets.contains(where: { $0.url == provider.url }) {
+                guard let behavior = RuleSets.Behavior(rawValue: provider.behavior) else { skipped += 1; continue }
+                if await addRuleSet(RemoteRuleSet(name: provider.name, url: provider.url, behavior: behavior,
+                                                  exit: Self.exit(provider.target))) { sets += 1 }
+                else { skipped += 1 }
+            }
+            clashImportMessage = L("已导入 %@ 条规则和 %@ 个规则集，跳过 %@ 条", added, sets, skipped)
+        } catch {
+            clashImportMessage = describe(error)
+        }
+    }
+
+    private nonisolated static func exit(_ target: ClashRules.Target) -> ExitChoice {
+        switch target {
+        case .direct: .direct
+        case .reject: .reject
+        case .proxy: .main
+        }
+    }
 
     /// Whether the running session holds this subscription, so its nodes can be measured.
     func canTest(_ subscription: UUID) -> Bool {
@@ -280,87 +510,112 @@ final class AppModel: ObservableObject {
                 var parsed: [UUID: [String]] = [:]
                 for value in values {
                     if Task.isCancelled { return parsed }
-                    parsed[value.id] = payloads[value.id] == value.payload ? cached[value.id] : ClashNodeNames.parse(value.payload)
+                    let key = Self.cacheKey(value)
+                    parsed[value.id] = payloads[value.id] == key ? cached[value.id] : SubscriptionNodes.names(value)
                 }
                 return parsed
             }
             let parsed = await withTaskCancellationHandler(operation: { await worker.value }, onCancel: { worker.cancel() })
             guard !Task.isCancelled else { return }
             nodeCache = parsed
-            nodeCachePayloads = Dictionary(uniqueKeysWithValues: values.map { ($0.id, $0.payload) })
+            nodeCachePayloads = Dictionary(uniqueKeysWithValues: values.map { ($0.id, Self.cacheKey($0)) })
             selectedNodes = selectedSubscriptionID.flatMap { parsed[$0] } ?? []
             nodeCacheLoading = false
         }
     }
 
-    func importSubscriptionURL(name: String, rawURL: String) {
-        guard !directImportBusy else { return }
-        directImportBusy = true
-        directImportMessage = "正在导入订阅"
-        Task {
-            do {
-                let trimmed = rawURL.trimmingCharacters(in: .whitespacesAndNewlines)
-                if trimmed.lowercased().hasPrefix("weave://lan/") {
-                    throw WeaveMacError.message("局域网链接请在“局域网互传”页面输入发送端 6 位短码")
-                } else if trimmed.lowercased().hasPrefix("https://") {
-                    let imported = try await DirectSubscriptionImporter.fetchHTTPS(trimmed, hostResolver: core.subscriptionHostResolver)
-                    try await storeDirectSubscription(imported, preferredName: name)
-                } else {
-                    let imported = try await Task.detached(priority: .userInitiated) {
-                        try DirectSubscriptionImporter.inlinePayload(from: trimmed)
-                    }.value
-                    try await storeDirectSubscription(imported, preferredName: name)
-                }
-            } catch {
-                directImportMessage = error.localizedDescription
+    private nonisolated static func cacheKey(_ value: MacSubscription) -> String {
+        let options = value.settings
+        return "\(options.hidden.sorted()) \(options.hiddenWords) \(options.maxMultiplier ?? 0) \(options.mergeDuplicates) \(options.aliases.count)\n\(value.payload)"
+    }
+
+    func importSubscriptionURL(name: String, rawURL: String, userAgent: String = "") {
+        runImport(name: name, userAgent: userAgent) { [core] in
+            let trimmed = rawURL.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.lowercased().hasPrefix("weave://lan/") {
+                throw WeaveMacError.message("局域网链接请在“局域网互传”页面输入发送端 6 位短码")
             }
-            directImportBusy = false
+            guard trimmed.lowercased().hasPrefix("https://") else { return DirectSubscriptionImporter.inline(trimmed) }
+            return try await DirectSubscriptionImporter.fetch(trimmed, userAgent: userAgent, hostResolver: core.subscriptionHostResolver)
         }
     }
 
     func importSubscriptionFile(name: String) {
-        guard !directImportBusy else { return }
-        directImportBusy = true
-        directImportMessage = ""
-        Task {
-            do {
-                if let imported = try await DirectSubscriptionImporter.chooseClashFile() {
-                    try await storeDirectSubscription(imported, preferredName: name)
-                }
-            } catch {
-                directImportMessage = error.localizedDescription
-            }
-            directImportBusy = false
-        }
+        runImport(name: name) { try await DirectSubscriptionImporter.chooseFile() }
     }
 
     func importSubscriptionQRCode(name: String) {
+        runImport(name: name) { [core] in
+            guard let rawValue = try await QRCodeImporter.chooseAndRead() else { return nil }
+            let trimmed = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.lowercased().hasPrefix("weave://lan/") {
+                throw WeaveMacError.message("局域网二维码请在“局域网互传”页面输入发送端 6 位短码")
+            }
+            guard trimmed.lowercased().hasPrefix("https://") else { return DirectSubscriptionImporter.inline(trimmed) }
+            return try await DirectSubscriptionImporter.fetch(trimmed, hostResolver: core.subscriptionHostResolver)
+        }
+    }
+
+    private func runImport(name: String, userAgent: String = "",
+                           _ fetch: @escaping @MainActor () async throws -> FetchedSubscription?) {
         guard !directImportBusy else { return }
+        guard SubscriptionOptions.validUserAgent(userAgent) else {
+            directImportMessage = "User-Agent 只能包含可打印的英文字符"
+            return
+        }
         directImportBusy = true
-        directImportMessage = ""
+        directImportMessage = "正在导入订阅"
         Task {
+            defer { directImportBusy = false }
             do {
-                guard let rawValue = try await QRCodeImporter.chooseAndRead() else {
-                    directImportBusy = false
+                guard let fetched = try await fetch() else {
+                    directImportMessage = ""
                     return
                 }
-                let trimmed = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
-                if trimmed.lowercased().hasPrefix("weave://lan/") {
-                    throw WeaveMacError.message("局域网二维码请在“局域网互传”页面输入发送端 6 位短码")
-                } else {
-                    let imported = if trimmed.lowercased().hasPrefix("https://") {
-                        try await DirectSubscriptionImporter.fetchHTTPS(trimmed, hostResolver: core.subscriptionHostResolver)
-                    } else {
-                        try await Task.detached(priority: .userInitiated) {
-                            try DirectSubscriptionImporter.inlinePayload(from: trimmed)
-                        }.value
-                    }
-                    try await storeDirectSubscription(imported, preferredName: name)
-                }
+                var options = SubscriptionOptions()
+                options.userAgent = userAgent
+                try await store(fetched, preferredName: name, options: options)
             } catch {
-                directImportMessage = error.localizedDescription
+                directImportMessage = describe(error)
             }
-            directImportBusy = false
+        }
+    }
+
+    private func store(_ fetched: FetchedSubscription, preferredName: String, options: SubscriptionOptions) async throws {
+        let account = options.account
+        let imported: ImportedSubscriptionPayload
+        do {
+            imported = try await Task.detached(priority: .userInitiated) {
+                try DirectSubscriptionImporter.read(fetched, account: account)
+            }.value
+        } catch is OpenVPNAccountNeeded {
+            accountRequest = AccountRequest(fetched: fetched, name: preferredName, options: options)
+            directImportMessage = ""
+            return
+        }
+        let trimmedName = preferredName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = trimmedName.isEmpty ? imported.suggestedName : String(trimmedName.prefix(80))
+        try await vault.add(imported, name: name, options: options)
+        directImportMessage = L("已安全导入“%@”", name) + Self.skippedSummary(imported.skipped)
+        directImportSucceeded = true
+    }
+
+    static func skippedSummary(_ skipped: [(name: String, reason: String)]) -> String {
+        guard !skipped.isEmpty else { return "" }
+        let listed = skipped.prefix(4).map { "\($0.name)（\(L($0.reason))）" }.joined(separator: " · ")
+        return "\n" + L("跳过 %@ 个节点：%@", skipped.count, listed + (skipped.count > 4 ? " …" : ""))
+    }
+
+    func submitAccount(user: String, password: String) {
+        guard let request = accountRequest, !directImportBusy else { return }
+        accountRequest = nil
+        directImportBusy = true
+        var options = request.options
+        options.account = ProfileAccount(user: user, password: password)
+        Task {
+            defer { directImportBusy = false }
+            do { try await store(request.fetched, preferredName: request.name, options: options) }
+            catch { directImportMessage = describe(error) }
         }
     }
 
@@ -382,14 +637,14 @@ final class AppModel: ObservableObject {
             directImportMessage = core.state.isActive ? "订阅已更新，重新连接后生效；当前连接保持不变" : "订阅已更新"
             return true
         } catch {
-            directImportMessage = error.localizedDescription
+            directImportMessage = describe(error)
             return false
         }
     }
 
     func refreshSubscription(_ subscription: MacSubscription) {
         guard refreshingSubscriptionID == nil, pendingSubscriptionUpdate == nil else { return }
-        guard subscription.source.lowercased().hasPrefix("https://") else {
+        guard subscription.isRemote else {
             directImportMessage = "本地文件订阅不能自动刷新，请在编辑页替换文件内容"
             return
         }
@@ -399,12 +654,102 @@ final class AppModel: ObservableObject {
         Task {
             defer { refreshingSubscriptionID = nil }
             do {
-                let imported = try await DirectSubscriptionImporter.fetchHTTPS(subscription.source, hostResolver: core.subscriptionHostResolver)
-                try await stageSubscriptionUpdate(subscription, imported: imported)
+                let (imported, fetched) = try await download(subscription)
+                try noteCheck(subscription.id, fetched: fetched, note: nil)
+                guard let current = vault.subscriptions.first(where: { $0.id == subscription.id }) else { return }
+                try await stageSubscriptionUpdate(current, imported: imported)
+                directImportMessage += Self.skippedSummary(imported.skipped)
             } catch {
-                directImportMessage = error.localizedDescription
+                directImportMessage = describe(error)
             }
         }
+    }
+
+    private func download(_ subscription: MacSubscription) async throws -> (ImportedSubscriptionPayload, FetchedSubscription) {
+        let options = subscription.settings
+        let fetched = try await DirectSubscriptionImporter.fetch(subscription.source, userAgent: options.userAgent,
+                                                                 hostResolver: core.subscriptionHostResolver)
+        let imported = try await Task.detached(priority: .userInitiated) {
+            try DirectSubscriptionImporter.read(fetched, account: options.account)
+        }.value
+        return (imported, fetched)
+    }
+
+    private func noteCheck(_ id: UUID, fetched: FetchedSubscription?, note: String?) throws {
+        try vault.modify(id) { value in
+            value.checkedAt = Date()
+            value.updateNote = note
+            if let fetched {
+                value.usage = fetched.usage
+                value.serverHours = fetched.updateHours
+            }
+        }
+    }
+
+    /// Hours between updates for one subscription; zero when it is not updated by itself.
+    func updatePeriod(_ subscription: MacSubscription) -> Int {
+        guard preferences.updateHours > 0, subscription.isRemote else { return 0 }
+        return subscription.settings.updateHours ?? subscription.serverHours ?? preferences.updateHours
+    }
+
+    func startAutomaticUpdates() {
+        guard autoUpdate == nil else { return }
+        updater.start()
+        autoUpdate = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(30))
+            while !Task.isCancelled {
+                await self?.updateDueSubscriptions()
+                await self?.updateDueRuleSets()
+                await self?.backUpIfDue()
+                try? await Task.sleep(for: .seconds(600))
+            }
+        }
+    }
+
+    private func updateDueRuleSets() async {
+        let hours = preferences.updateHours
+        guard hours > 0 else { return }
+        for set in routing.ruleSets where set.enabled && Date().timeIntervalSince(set.updatedAt ?? .distantPast) >= Double(hours) * 3600 {
+            guard core.state != .starting, core.state != .stopping else { return }
+            await refreshRuleSet(set.id)
+        }
+    }
+
+    /// Applies updates that look ordinary; a suspicious one waits for the user.
+    private func updateDueSubscriptions() async {
+        for subscription in vault.subscriptions {
+            let hours = updatePeriod(subscription)
+            guard hours > 0, Date().timeIntervalSince(subscription.checkedAt ?? subscription.updatedAt) >= Double(hours) * 3600,
+                  refreshingSubscriptionID == nil, pendingSubscriptionUpdate == nil, !directImportBusy, !testingNodes,
+                  core.state != .starting, core.state != .stopping else { continue }
+            refreshingSubscriptionID = subscription.id
+            defer { refreshingSubscriptionID = nil }
+            do {
+                let (imported, fetched) = try await download(subscription)
+                guard let current = vault.subscriptions.first(where: { $0.id == subscription.id }),
+                      current.source == subscription.source, current.payload == subscription.payload else { continue }
+                let count = ClashNodeNames.parse(imported.payload).count
+                if let problem = Self.suspicious(old: current.nodeCount, new: count) {
+                    try noteCheck(current.id, fetched: fetched, note: problem)
+                    continue
+                }
+                try noteCheck(current.id, fetched: fetched, note: nil)
+                if !imported.payload.utf8.elementsEqual(current.payload.utf8),
+                   let checked = vault.subscriptions.first(where: { $0.id == current.id }) {
+                    try await vault.update(original: checked, name: checked.name, source: checked.source, payload: imported.payload)
+                }
+            } catch {
+                try? noteCheck(subscription.id, fetched: nil, note: describe(error))
+            }
+        }
+    }
+
+    /// Android's rule for holding an update back.
+    nonisolated static func suspicious(old: Int, new: Int) -> String? {
+        if new == 0 { return "新内容没有节点，未自动应用" }
+        if old >= 4, new * 2 < old { return "节点数量骤降，未自动应用" }
+        if old >= 4, new > old * 4 { return "节点数量异常增长，未自动应用" }
+        return nil
     }
 
     func stageSubscriptionUpdate(_ original: MacSubscription, imported: ImportedSubscriptionPayload) async throws {
@@ -436,27 +781,8 @@ final class AppModel: ObservableObject {
             directImportMessage = core.state.isActive ? "更新已保存，重新连接后生效；当前连接保持不变" : "更新已保存"
         } catch {
             pendingSubscriptionUpdate = nil
-            directImportMessage = error.localizedDescription
+            directImportMessage = describe(error)
         }
-    }
-
-    private func storeDirectSubscription(
-        _ imported: ImportedSubscriptionPayload,
-        preferredName: String
-    ) async throws {
-        let trimmedName = preferredName.trimmingCharacters(in: .whitespacesAndNewlines)
-        let name = trimmedName.isEmpty ? imported.suggestedName : String(trimmedName.prefix(80))
-        try await vault.importTransfer(
-            [
-                TransferSubscription(
-                    name: name,
-                    source: imported.source,
-                    payload: imported.payload
-                ),
-            ]
-        )
-        directImportMessage = L("已安全导入“%@”", name)
-        directImportSucceeded = true
     }
 
     private func decodeTransferResponse(
@@ -607,6 +933,7 @@ final class AppModel: ObservableObject {
     func shutdown() async {
         connectTask?.cancel()
         connectTask = nil
+        autoUpdate?.cancel()
         cancelNodeTest()
         stopExport()
         await core.stop()

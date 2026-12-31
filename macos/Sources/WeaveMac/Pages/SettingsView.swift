@@ -11,6 +11,8 @@ struct SettingsView: View {
             general
             connection
             network
+            BackupSection()
+            UpdateSettings(updater: model.updater)
             about
         }
     }
@@ -79,6 +81,23 @@ struct SettingsView: View {
                    isOn: preferences.menuBar) { preferences.menuBar = $0 }
             toggle("lock", "应用锁", subtitle: "打开时用触控 ID 或登录密码验证", isOn: preferences.appLock) { value in
                 Task { await preferences.setAppLock(value) }
+            }
+            toggle("arrow.clockwise", "意外断开时自动重连", isOn: preferences.reconnectOnFailure) {
+                preferences.reconnectOnFailure = $0
+            }
+            WeaveRow(title: L("定时断开"), subtitle: model.disconnectAt.map {
+                L("到 %@ 为止", $0.formatted(date: .omitted, time: .shortened))
+            }, verbatim: true) {
+                Image(systemName: "timer")
+            } trailing: {
+                Menu(L(model.disconnectAt == nil ? "不定时" : "已设置")) {
+                    Button(L("不定时")) { model.scheduleDisconnect(minutes: 0) }
+                    Button(L("30 分钟后")) { model.scheduleDisconnect(minutes: 30) }
+                    Button(L("1 小时后")) { model.scheduleDisconnect(minutes: 60) }
+                    Button(L("2 小时后")) { model.scheduleDisconnect(minutes: 120) }
+                    Button(L("4 小时后")) { model.scheduleDisconnect(minutes: 240) }
+                }
+                .frame(maxWidth: 130)
             }
         }
     }
@@ -153,6 +172,44 @@ struct SettingsView: View {
             Toggle(L(title), isOn: Binding(get: { isOn }, set: set))
                 .toggleStyle(.switch)
                 .labelsHidden()
+        }
+    }
+}
+
+private struct UpdateSettings: View {
+    @ObservedObject var updater: AppUpdater
+
+    var body: some View {
+        WeaveGroup(title: "应用更新") {
+            WeaveRow("arrow.triangle.2.circlepath", "自动更新", subtitle: "发现新版本后自动下载并校验签名") {
+                Toggle(L("自动更新"), isOn: $updater.automatic).toggleStyle(.switch).labelsHidden()
+            }
+            WeaveRow(title: L("当前版本 %@", AppUpdater.currentVersion), subtitle: status, verbatim: true) {
+                Image(systemName: "shippingbox")
+            } trailing: {
+                switch updater.state {
+                case .ready:
+                    Button(L("重启并安装")) { updater.installAndRestart() }.buttonStyle(.weavePrimary)
+                case .available:
+                    Button(L("打开下载页")) { updater.openReleasePage() }.buttonStyle(.weavePrimary)
+                case .checking, .downloading:
+                    ProgressView().controlSize(.small)
+                default:
+                    Button(L("检查更新")) { Task { await updater.check() } }
+                }
+            }
+        }
+    }
+
+    private var status: String? {
+        switch updater.state {
+        case .idle: nil
+        case .checking: L("正在检查")
+        case .upToDate: L("已是最新版本")
+        case let .downloading(version): L("正在下载 %@", version)
+        case let .ready(version): L("%@ 已下载，重启后生效", version)
+        case let .available(version): L("有新版本 %@", version)
+        case let .failed(message): message
         }
     }
 }

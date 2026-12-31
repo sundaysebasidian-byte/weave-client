@@ -69,6 +69,9 @@ private struct MainView: View {
         .sheet(isPresented: $showImporter) {
             DirectSubscriptionImportSheet().environmentObject(model)
         }
+        .sheet(item: Binding(get: { showImporter ? nil : model.accountRequest }, set: { model.accountRequest = $0 })) { _ in
+            ProfileAccountSheet().environmentObject(model)
+        }
         .transaction { transaction in
             transaction.animation = nil
             transaction.disablesAnimations = true
@@ -95,6 +98,18 @@ private struct MainView: View {
                 .padding(12)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Color.weaveCanvas)
+        }
+        if case let .ready(version) = model.updater.state {
+            HStack(spacing: 12) {
+                Text(L("%@ 已下载，重启后生效", version)).font(.callout)
+                Button(L("重启并安装")) { model.updater.installAndRestart() }.buttonStyle(.weavePrimary)
+            }
+            .foregroundStyle(Color.weaveInk)
+            .padding(.vertical, 8)
+            .padding(.horizontal, 16)
+            .weaveRaised(radius: 24)
+            .padding(.top, 8)
+            .frame(maxWidth: .infinity)
         }
         if model.reconnectNeeded, model.core.state.isConnected {
             HStack(spacing: 12) {
@@ -143,10 +158,10 @@ private struct ConnectionView: View {
             nodes: model.selectedNodes, selectedNode: model.selectedNodeName, useTun: model.tunEnabled,
             canStop: canStop, canToggle: !blocked, coreAvailable: core.coreAvailable,
             needsService: model.tunEnabled && core.serviceManager.status != .enabled,
-            mode: model.routing.mode
+            mode: model.routing.mode, groups: model.routing.groups, mainGroup: model.routing.mainGroup
         ), actions: HomeActions(
             toggle: model.toggleConnection, selectSubscription: { model.selectSubscription($0) },
-            selectNode: { model.selectNode($0) }, setTun: { model.setTunEnabled($0) },
+            selectNode: { model.selectNode($0) }, selectGroup: { model.setMainGroup($0) }, setTun: { model.setTunEnabled($0) },
             setMode: { mode in model.updateRouting { $0.mode = mode } }, measure: { model.core.measureLatency() },
             addSubscription: addSubscription, open: open
         ), active: active)
@@ -254,6 +269,7 @@ private struct DirectSubscriptionImportSheet: View {
     @EnvironmentObject private var model: AppModel
     @State private var subscriptionName = ""
     @State private var subscriptionLink = ""
+    @State private var userAgent = ""
 
     private var trimmedLink: String {
         subscriptionLink.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -306,17 +322,25 @@ private struct DirectSubscriptionImportSheet: View {
 
                 WeaveSectionLabel(L("订阅链接"))
                     .padding(.top, 4)
-                TextField(L("HTTPS、URI、Clash YAML 或 weave://lan/…"), text: $subscriptionLink)
+                TextField(L("HTTPS、分享链接、配置内容或 weave://lan/…"), text: $subscriptionLink)
                     .textFieldStyle(.plain)
                     .font(.system(size: 12, design: .monospaced))
                     .padding(.horizontal, 14)
                     .frame(height: 44)
                     .background(Color.weaveCanvas, in: RoundedRectangle(cornerRadius: 13))
 
+                TextField(L("User-Agent（可选，仅链接订阅）"), text: $userAgent)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 12))
+                    .padding(.horizontal, 14)
+                    .frame(height: 34)
+                    .background(Color.weaveCanvas, in: RoundedRectangle(cornerRadius: 11))
+
                 Button {
                     model.importSubscriptionURL(
                         name: subscriptionName,
-                        rawURL: subscriptionLink
+                        rawURL: subscriptionLink,
+                        userAgent: userAgent.trimmingCharacters(in: .whitespaces)
                     )
                 } label: {
                     HStack {
@@ -337,14 +361,14 @@ private struct DirectSubscriptionImportSheet: View {
                 DirectImportOption(
                     icon: "qrcode.viewfinder",
                     title: L("识别二维码图片"),
-                    subtitle: L("HTTPS、Weave 或 Clash YAML")
+                    subtitle: L("链接或配置内容")
                 ) {
                     model.importSubscriptionQRCode(name: subscriptionName)
                 }
                 DirectImportOption(
                     icon: "doc.badge.plus",
                     title: L("选择配置文件"),
-                    subtitle: "Clash / Mihomo YAML"
+                    subtitle: "Clash · sing-box · Xray · WireGuard · OpenVPN"
                 ) {
                     model.importSubscriptionFile(name: subscriptionName)
                 }
@@ -365,7 +389,7 @@ private struct DirectSubscriptionImportSheet: View {
                         )
                     }
                     Text(L(model.directImportMessage))
-                        .lineLimit(3)
+                        .lineLimit(8)
                 }
                 .font(.caption)
                 .foregroundStyle(importSucceeded ? Color.weaveGood : Color.weaveInk)
@@ -380,6 +404,9 @@ private struct DirectSubscriptionImportSheet: View {
         .padding(24)
         .frame(width: 580)
         .background(Color.weavePaper)
+        .sheet(item: $model.accountRequest) { _ in
+            ProfileAccountSheet().environmentObject(model)
+        }
     }
 }
 

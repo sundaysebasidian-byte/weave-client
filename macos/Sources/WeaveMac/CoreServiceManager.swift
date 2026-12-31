@@ -68,7 +68,7 @@ final class CoreServiceManager: ObservableObject {
         do {
             try await registration.register()
             refresh()
-        } catch { refresh(); message = L("安装 TUN 服务失败：%@", error.localizedDescription) }
+        } catch { refresh(); message = L("安装 TUN 服务失败：%@", describe(error)) }
     }
 
     func disable() async {
@@ -78,7 +78,7 @@ final class CoreServiceManager: ObservableObject {
         do {
             if registration.status != .notInstalled { try await registration.unregister() }
             refresh()
-        } catch { refresh(); message = L("卸载 TUN 服务失败：%@", error.localizedDescription) }
+        } catch { refresh(); message = L("卸载 TUN 服务失败：%@", describe(error)) }
     }
 }
 
