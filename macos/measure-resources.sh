@@ -106,6 +106,7 @@ for item in "$@"; do
   for state in idle connected; do
     [[ "$state" == connected && "$name" != Weave* ]] && continue
     defaults write io.weave.client.macos weave.macos.connect-at-launch -bool "$([[ "$state" == connected ]] && echo true || echo false)"
+    defaults write io.weave.client.macos weave.macos.palette "$([[ "$name" == *painted ]] && echo sunrise || echo system)"
     open "$app"
     sleep 35
     measure "$name" "$state-window-open" "$app"

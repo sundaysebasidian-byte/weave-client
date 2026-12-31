@@ -27,12 +27,12 @@ jobs:
           ditto -x -k "$RUNNER_TEMP"/old/*.zip "$RUNNER_TEMP/old"
           gh release download -R clash-verge-rev/clash-verge-rev -p '*aarch64.dmg' -D "$RUNNER_TEMP/dmg"
           hdiutil attach -nobrowse -mountpoint "$RUNNER_TEMP/volume" "$RUNNER_TEMP"/dmg/*.dmg
-          cp -R "$RUNNER_TEMP/volume/"*.app "$RUNNER_TEMP/clash/"
-          xattr -cr "$RUNNER_TEMP/clash"; ls "$RUNNER_TEMP"/old "$RUNNER_TEMP"/clash "$RUNNER_TEMP"/dmg
+          sudo cp -R "$RUNNER_TEMP/volume/Clash Verge.app" /Applications/; sudo chown -R "$USER" "/Applications/Clash Verge.app"
+          xattr -cr "/Applications/Clash Verge.app"
       - name: Measure
         run: |
-          new=("$RUNNER_TEMP"/new/package.*/Weave.app); old=("$(find "$RUNNER_TEMP/old" -name Weave.app -maxdepth 3 | head -1)"); clash=("$RUNNER_TEMP"/clash/*.app)
-          bash macos/measure-resources.sh "$RUNNER_TEMP/measured" "Weave-0.2.0=${old[0]}" "Weave-new=${new[0]}" "ClashVerge=${clash[0]}"
+          new=("$RUNNER_TEMP"/new/package.*/Weave.app); old=("$(find "$RUNNER_TEMP/old" -name Weave.app -maxdepth 3 | head -1)")
+          bash macos/measure-resources.sh "$RUNNER_TEMP/measured" "Weave-0.2.0=${old[0]}" "Weave-new=${new[0]}" "Weave-new-painted=${new[0]}" "ClashVerge=/Applications/Clash Verge.app"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

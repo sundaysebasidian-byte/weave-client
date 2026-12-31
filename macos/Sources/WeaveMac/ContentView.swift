@@ -26,6 +26,8 @@ struct ContentView: View {
         .environment(\.layoutDirection, preferences.language == .ar ? .rightToLeft : .leftToRight)
         .environment(\.locale, Locale(identifier: preferences.language.rawValue))
         .background(WeaveWindowChrome())
+        // Otherwise SwiftUI draws the toolbar's own material over the rail and the paintings.
+        .toolbarBackground(.hidden, for: .windowToolbar)
         .tint(.weaveTeal)
         .frame(minWidth: 900, minHeight: 620)
     }
