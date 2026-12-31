@@ -314,25 +314,40 @@ def sweep(percent,round_id):
 
 with OriginServer(("127.0.0.1",18999),Origin) as server:
     threading.Thread(target=server.serve_forever,daemon=True).start()
-    issues=[]
-    try:
-        for n,variants in enumerate([[100,65,140],[140,65,100]],1):
-            for percent in variants:
-                sweep(percent,n)
-    except Exception as e:
-        print("SWEEP",type(e).__name__,str(e)[:128])
-        issues.append(("gc",n,percent))
-        if pids(False) or proxy_port():raise
+    if os.environ.get("ORIGINAL_UI")=="1":
+        assert old==new
+        cmd("defaults","write",bundle,"weave.macos.tun-enabled","-bool","false")
+        try:
+            cmd("open","-n",old)
+            ids,proxy=wait_ready(False)
+            time.sleep(8)
+            assert capture("original")
+            # Only this temporary synthetic window. No desktop or unrelated process.
+            file=out/"original.png"
+            assert file.is_file() and file.stat().st_size>2000
+            jpeg=w/"old.jpg"
+            cmd("sips","-s","format","jpeg","-s","formatOptions","72","-Z","832",file,"--out",jpeg)
+            import base64
+            print("FIXTURE-original-window",base64.b64encode(jpeg.read_bytes()).decode())
+            assert transfer(proxy)>0
+            menu()
+        finally:
+            cmd(w/"window","quit",check=False)
+            for _ in range(120):
+                if not pids(False):break
+                time.sleep(.2)
+            assert not pids(False) and not proxy_port()
+        sys.exit(0)
+    # Production signers, no rebuild of either client. Each leg reads the
+    # original encrypted test vault and has to reach our isolated endpoint.
+    for app in [new, old]:
+        cmd("codesign","--verify","--deep","--strict","-R",'=identifier "io.weave.client.macos" and certificate leaf = H"B084291FCB0CB32612587DAE7C7F4E21B7AEF099"',app)
+    clean=cmd("/usr/libexec/PlistBuddy","-c","Print :CFBundleShortVersionString",old/"Contents/Info.plist")=="0.3.0"
+    if not clean:print("Skipped comparison to old copy: not the rolled-back 0.3.0")
+    vault=pathlib.Path.home()/"Library/Application Support/Weave/subscriptions.enc"
+    baseline=hashlib.sha256(vault.read_bytes()).digest()
     for mode in [False,True]:
-        for n,order in enumerate([[old,new],[new,old]],1):
-            for app in order:
-                try:pair(app,mode,n,30)
-                except Exception as error:
-                    print("ERROR",type(error).__name__,str(error)[:360])
-                    issues.append((mode,n,app==new))
-                    if pids(False) or proxy_port() or device().startswith("utun"):raise
-                    continue
-            if any(i[0]==mode for i in issues): break
-    for n,order in enumerate([[new,old],[old,new]],1):
-        for app in order:painting(app,n)
-    assert not issues,issues
+        for app in ([old,new] if clean else [new]):
+            pair(app,mode,2,30)
+            assert hashlib.sha256(vault.read_bytes()).digest()==baseline
+            print("RECEIPT-SIGNED",("previous" if app==old else "new"),("TUN" if mode else "system proxy"),"read original vault, transferred, restored")

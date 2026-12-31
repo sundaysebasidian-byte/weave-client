@@ -12,7 +12,7 @@ else
 fi
 clang -Wall -Werror -O2 "$tools/usage.c" -o "$w/usage"
 swiftc "$tools/window.swift" -o "$w/window"
-if [[ -z "${3:-}" ]]; then
+if [[ -z "${3:-}" || -n "${RELEASE_SHA:-}" ]]; then
   swift build --package-path macos -c release --product WeaveServiceProbe
   probe="$(swift build --package-path macos -c release --show-bin-path)/WeaveServiceProbe"
 fi
@@ -80,8 +80,23 @@ if [[ -z "${3:-}" ]]; then
 fi
 sw_vers
 sysctl -n hw.model hw.memsize hw.logicalcpu
-if [[ -n "${3:-}" ]]; then
-  python3 -u "$tools/ota.py" "$out" "$w" "$old" "${new[0]}"
+if [[ "${ORIGINAL_UI:-}" == 1 ]]; then
+  python3 -u "$tools/compare.py" "$out" "$w" "$w/unused" "$old" "$old"
   exit
+fi
+if [[ -n "${3:-}" ]]; then
+  test -n "${RELEASE_SHA:-}"
+  "$w/window" environment
+  # Keep independent signed-package acceptance available if the previous
+  # client's install UI is unavailable, without silently installing anything.
+  status=0
+  python3 -u "$tools/ota.py" "$out" "$w" "$old" "${new[0]}" || status=$?
+  "$w/window" quit || true
+  for i in {1..60}; do pgrep -x WeaveMac >/dev/null || break; sleep .25; done
+  if pgrep -x WeaveMac >/dev/null; then exit 3; fi
+  defaults write io.weave.client.macos weave.macos.auto-update-app -bool false
+  defaults write io.weave.client.macos weave.macos.connect-at-launch -bool true
+  python3 -u "$tools/compare.py" "$out" "$w" "$probe" "$old" "${new[0]}"
+  exit "$status"
 fi
 python3 -u "$tools/compare.py" "$out" "$w" "$probe" "$old" "${new[0]}"

@@ -1,5 +1,5 @@
 """Read-only public release checks plus an actual update in a disposable, empty test home."""
-import hashlib,json,os,pathlib,subprocess,sys,time
+import hashlib,json,os,pathlib,subprocess,sys,time,plistlib
 from time import monotonic as now
 assert os.environ['RUNNER_ENVIRONMENT']=='github-hosted' and os.environ['GITHUB_REPOSITORY_ID']=='1335945585'
 out,w,old,new=map(pathlib.Path,sys.argv[1:])
@@ -41,9 +41,16 @@ def condition(fn,seconds):
     raise TimeoutError(fn.__name__)
 def pid():
     return cmd("pgrep","-x","WeaveMac",check=False)
+def selection():
+    raw=subprocess.check_output(["defaults","export",bid,"-"],timeout=10)
+    obj=plistlib.loads(raw)
+    def value(key):
+        item=obj["weave.macos."+key]
+        return json.loads(item) if isinstance(item,bytes) else item
+    return {k:value(k) for k in ["language","routing.v1","connection-selection.v1","menu-bar","tun-enabled"]}
 def preserved():
     assert digest(vault)==beforeVault
-    assert all(pref(k)==v for k,v in beforePrefs.items())
+    assert selection()==beforePrefs
 def press():
     # Only the app's own restart button. Never click an OS consent dialog.
     return cmd('osascript','-e','''tell application "System Events"
@@ -78,8 +85,9 @@ def install():
     preserved()
     receipt('client-download',sha=digest(root/'update.zip'),version=expected,verified=True)
     allowed=cmd(w/'window','trusted')
-    receipt('automation',allowed=allowed)
-    if allowed!='true':
+    ui_enabled=cmd("osascript","-e",'tell application "System Events" to return UI elements enabled',check=False,timeout=8)
+    receipt('automation',helper=allowed,systemEvents=ui_enabled)
+    if ui_enabled!='true':
         raise RuntimeError('System accessibility permission unavailable. Do not approve on behalf of the user.')
     assert press()=='pressed'
     after=condition(lambda: pid() if pid() and pid()!=before else '',45)
@@ -103,10 +111,12 @@ def install():
     assert window('restored')
     preserved()
     receipt('manual-recovery',version='0.3.0',samePath=True,encryptedLibraryIdentical=True,settingsPreserved=True)
+    cmd(w/'window','quit')
+    condition(lambda:not pid(),20)
 for k,v in [('auto-update-app','true'),('connect-at-launch','false'),('tun-enabled','false')]:
     cmd('defaults','write',bid,'weave.macos.'+k,'-bool',v)
 beforeVault=digest(vault)
-beforePrefs={k:pref(k) for k in ['language','routing.v1','connection-selection.v1','menu-bar','tun-enabled']}
+beforePrefs=selection()
 try:install()
 except Exception:
     window('failure')
