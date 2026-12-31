@@ -235,7 +235,7 @@ struct BrokerTransportTests {
                 case .snapshot: return .snapshot([], upload: 5_000, download: 9_000)
                 case .closeConnection: return .done
                 case .stop: release(); return .state(.stopped, mixedPort: nil)
-                case .start:
+                case .start, .reload:
                     while startHeld { try await Task.sleep(for: .milliseconds(10)) }
                     try Task.checkCancellation()
                     return .state(.running, mixedPort: 8080)

@@ -52,13 +52,30 @@ func run() async throws {
         let provider = try String(contentsOfFile: arguments[1], encoding: .utf8)
         let control = URL(fileURLWithPath: arguments[3])
         let client = try BrokerClient()
-        let plan = RoutingPlan(killSwitch: arguments.count > 4 && arguments[4] == "guard")
+        var plan = RoutingPlan()
+        for option in arguments.dropFirst(4) {
+            let parts = option.split(separator: "=", maxSplits: 1).map(String.init)
+            switch parts[0] {
+            case "guard": plan.killSwitch = true
+            case "port": plan.mixedPort = UInt16(parts[1])!
+            case "exclude": plan.tunExclusions = parts[1].split(separator: ",").map(String.init)
+            default: exit(64)
+            }
+        }
         print("start \(try await client.send(.start(provider: provider, node: arguments[2], plan: plan)))")
         while !FileManager.default.fileExists(atPath: control.appendingPathComponent("stop").path) {
             try await Task.sleep(for: .milliseconds(200))
             if FileManager.default.fileExists(atPath: control.appendingPathComponent("query").path) {
                 try FileManager.default.removeItem(at: control.appendingPathComponent("query"))
                 print("status \(try await client.send(.status))")
+            }
+            // Holds a domain to refuse from now on, in the session that is already running.
+            let reload = control.appendingPathComponent("reload")
+            if let domain = try? String(contentsOf: reload, encoding: .utf8), !domain.isEmpty {
+                try FileManager.default.removeItem(at: reload)
+                plan.rules = [.init(.suffix, domain, .reject)]
+                print("reload \(try await client.send(.reload(provider: provider, node: arguments[2], plan: plan)))")
+                if case .snapshot = try await client.send(.snapshot) { print("snapshot received") }
             }
         }
         print("stop \(try await client.send(.stop))")
