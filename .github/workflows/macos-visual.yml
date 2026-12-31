@@ -8,7 +8,7 @@ permissions:
 jobs:
   render:
     if: github.repository_id == '1335945585' && github.repository_owner_id == '292981763'
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 23
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -31,10 +31,12 @@ jobs:
             label=candidate
             if test "$tree" = previous; then label=stable; fi
             mkdir -p "$out/$label"
+            filter='HomeScreenTests/(snapshots|circleHasInkAtEveryAngle)'
             if test "$label" = candidate; then
+              filter="$filter|NativeReview|SubscriptionFetchTests|UpdateRecoveryTests|SubscriptionSelectionTests|PreferencesTests|CoreServiceConnectionTests|RuntimeDirectoryTests"
               cp macos/Tools/Comparison/NativeReview.swift macos/Tests/WeaveMacTests/
             fi
-            (cd "$tree" && WEAVE_UI_SNAPSHOT_DIR="$out/$label" bash macos/test.sh --no-parallel --filter 'HomeScreenTests/(snapshots|circleHasInkAtEveryAngle)|NativeReview') || result=1
+            (cd "$tree" && WEAVE_UI_SNAPSHOT_DIR="$out/$label" bash macos/test.sh --no-parallel --filter "$filter") || result=1
             # Small inspection thumbnails of the hardcoded "Sample" fixture only.
             for fixture in connected-light connected-dark failed-light painted-waterLilies-light painted-twilight-dark connected-de ring-connected-2x; do
               file="$out/$label/$fixture.png"
