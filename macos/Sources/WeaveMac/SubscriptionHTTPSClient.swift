@@ -58,28 +58,13 @@ final class SubscriptionFetchOperation: @unchecked Sendable {
             return true
         }) else { throw WeaveMacError.message("订阅请求不能重复使用") }
         return try await withTaskCancellationHandler {
-            do { return try await fetchAnyWay(url) }
+            do { return try await fetchValidated(url, deadline: ContinuousClock.now.advanced(by: .seconds(60))) }
             catch {
                 try Task.checkCancellation()
                 throw (error as? Unreachable)?.reason ?? error
             }
         } onCancel: {
             weave_http_cancel(self.request)
-        }
-    }
-
-    private func fetchAnyWay(_ url: URL) async throws -> Fetched {
-        let deadline = ContinuousClock.now.advanced(by: .seconds(60))
-        let route = proxy?(url)
-        // With another way to try, do not wait long for a blocked one.
-        weave_http_set_connect_timeout(request, route == nil ? 15_000 : 6_000)
-        do { return try await fetchValidated(url, deadline: deadline, direct: true) }
-        catch let direct as Unreachable {
-            guard let route, !weave_http_cancelled(request) else { throw direct }
-            guard weave_http_set_proxy(request, route) else { throw direct }
-            weave_http_set_connect_timeout(request, 15_000)
-            do { return try await fetchValidated(url, deadline: deadline, direct: false) }
-            catch is Unreachable { throw direct }
         }
     }
 
@@ -106,8 +91,8 @@ final class SubscriptionFetchOperation: @unchecked Sendable {
                     case WEAVE_HTTP_OK: break
                     case WEAVE_HTTP_CANCELLED: throw CancellationError()
                     case WEAVE_HTTP_TOO_LARGE: throw WeaveMacError.message("订阅响应超过 5 MiB 或响应头超过安全限制")
-                    case WEAVE_HTTP_PRIVATE_ADDRESS: throw Unreachable("订阅连接目标是本机、内网或保留地址，已阻止连接")
-                    case WEAVE_HTTP_TLS_FAILED: throw Unreachable("订阅 HTTPS 证书或 TLS 连接校验失败")
+                    case WEAVE_HTTP_PRIVATE_ADDRESS: throw WeaveMacError.message("订阅连接目标是本机、内网或保留地址，已阻止连接")
+                    case WEAVE_HTTP_TLS_FAILED: throw WeaveMacError.message("订阅 HTTPS 证书或 TLS 连接校验失败")
                     case WEAVE_HTTP_TIMEOUT: throw Unreachable("订阅下载超时")
                     default: throw Unreachable("订阅 HTTPS 连接失败，请检查网络和服务器状态")
                     }
@@ -122,7 +107,7 @@ final class SubscriptionFetchOperation: @unchecked Sendable {
         }
     }
 
-    private func fetchValidated(_ initialURL: URL, deadline: ContinuousClock.Instant, direct: Bool) async throws -> Fetched {
+    private func fetchValidated(_ initialURL: URL, deadline: ContinuousClock.Instant) async throws -> Fetched {
         var url = initialURL
         for redirect in 0...5 {
             if weave_http_cancelled(request) { throw CancellationError() }
@@ -133,25 +118,34 @@ final class SubscriptionFetchOperation: @unchecked Sendable {
             if url.host == initialURL.host, url.port == initialURL.port {
                 guard headers.allSatisfy({ weave_http_add_header(request, $0) }) else { throw WeaveMacError.message("无法初始化 HTTPS 请求") }
             }
-            if direct, let hostResolver, let host = url.host {
+            if let hostResolver, let host = url.host {
                 let addresses: [String]
                 do { addresses = try await hostResolver(host) }
                 catch {
                     try Task.checkCancellation()
-                    throw Unreachable(describe(error))
+                    throw WeaveMacError.message(describe(error))
                 }
                 try Task.checkCancellation()
                 guard addresses.count <= 32, !addresses.isEmpty,
-                      addresses.allSatisfy({ $0.withCString { weave_http_is_public_ip($0) } }) else {
-                    throw Unreachable("核心 DNS 未返回有效的公网地址，已阻止订阅连接")
+                      addresses.allSatisfy({ !$0.utf8.contains(0) && $0.withCString { weave_http_is_public_ip($0) } }) else {
+                    throw WeaveMacError.message("核心 DNS 未返回有效的公网地址，已阻止订阅连接")
                 }
                 resolved = "\(host):\(url.port ?? 443):" + addresses.map { $0.contains(":") ? "[\($0)]" : $0 }.joined(separator: ",")
             }
-            weave_http_allow_synthetic_address(request, resolved == nil && !Self.isAddress(url.host ?? ""))
-            let remaining = ContinuousClock.now.duration(to: deadline)
-            guard remaining > .zero else { throw WeaveMacError.message("订阅下载超时") }
-            let milliseconds = max(1, Int(remaining.components.seconds * 1_000 + remaining.components.attoseconds / 1_000_000_000_000_000))
-            let response = try await perform(url, timeout: milliseconds, resolved: resolved)
+            // A redirect is a new trust decision. Do not replay the original
+            // request, reuse a previous route or resolve a target at the proxy.
+            guard weave_http_set_proxy(request, nil) else { throw WeaveMacError.message("无法初始化 HTTPS 请求") }
+            let route = proxy?(url)
+            weave_http_set_connect_timeout(request, route == nil ? 15_000 : 6_000)
+            let response: Response
+            do {
+                response = try await perform(url, timeout: Self.remaining(deadline), resolved: resolved)
+            } catch let direct as Unreachable {
+                try Task.checkCancellation()
+                guard let route, weave_http_set_proxy(request, route) else { throw direct }
+                weave_http_set_connect_timeout(request, 15_000)
+                response = try await perform(url, timeout: Self.remaining(deadline), resolved: nil)
+            }
             let status = response.status
             if [301, 302, 303, 307, 308].contains(status) {
                 guard redirect < 5, let location = response.redirect else {
@@ -175,9 +169,10 @@ final class SubscriptionFetchOperation: @unchecked Sendable {
         throw WeaveMacError.message("订阅重定向次数过多")
     }
 
-    private static func isAddress(_ host: String) -> Bool {
-        var storage = in6_addr()
-        return host.withCString { inet_pton(AF_INET, $0, &storage) == 1 || inet_pton(AF_INET6, $0, &storage) == 1 }
+    private static func remaining(_ deadline: ContinuousClock.Instant) throws -> Int {
+        let left = ContinuousClock.now.duration(to: deadline)
+        guard left > .zero else { throw WeaveMacError.message("订阅下载超时") }
+        return max(1, Int(left.components.seconds * 1_000 + left.components.attoseconds / 1_000_000_000_000_000))
     }
 }
 
@@ -195,7 +190,7 @@ enum SystemProxyRoute {
         let written = host.contains(":") ? "[\(host)]" : host
         switch type as CFString {
         case kCFProxyTypeHTTPS, kCFProxyTypeHTTP: return "http://\(written):\(port)"
-        case kCFProxyTypeSOCKS: return "socks5h://\(written):\(port)"
+        case kCFProxyTypeSOCKS: return "socks5://\(written):\(port)"
         default: return nil
         }
     }

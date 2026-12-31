@@ -4,6 +4,7 @@
 #include <fcntl.h>
 #include <pthread.h>
 #include <stdatomic.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
@@ -21,7 +22,8 @@ struct WeaveHTTPRequest {
     struct curl_slist *headers;
     long connect_timeout_ms;
     char usage[513], interval[33];
-    bool too_large, blocked_address, synthetic_allowed;
+    bool too_large, blocked_address, retryable;
+    char connect_to[INET6_ADDRSTRLEN + 8];
     WeaveAddressFilter address_filter;
 };
 
@@ -102,6 +104,12 @@ void weave_http_destroy(WeaveHTTPRequest *request) {
 const char *weave_http_default_user_agent(void) { return "ClashMetaForAndroid/2.11.38.Meta"; }
 
 bool weave_http_set_proxy(WeaveHTTPRequest *request, const char *proxy) {
+    // A proxy is eligible only after a direct connection failed before TLS,
+    // to a numeric peer already approved by the socket filter on this hop.
+    if (proxy && (!request->retryable || !request->connect_to[0] ||
+                  (strncmp(proxy, "http://", 7) && strncmp(proxy, "socks5://", 9)))) return false;
+    if (!proxy) request->connect_to[0] = 0;
+    request->retryable = false;
     char *copy = proxy ? strdup(proxy) : NULL;
     if (proxy && !copy) return false;
     free(request->proxy);
@@ -109,7 +117,6 @@ bool weave_http_set_proxy(WeaveHTTPRequest *request, const char *proxy) {
     return true;
 }
 
-void weave_http_allow_synthetic_address(WeaveHTTPRequest *request, bool allowed) { request->synthetic_allowed = allowed; }
 void weave_http_set_connect_timeout(WeaveHTTPRequest *request, long milliseconds) { request->connect_timeout_ms = milliseconds; }
 
 void weave_http_clear_headers(WeaveHTTPRequest *request) {
@@ -132,21 +139,26 @@ const char *weave_http_redirect(const WeaveHTTPRequest *request) { return reques
 const char *weave_http_usage(const WeaveHTTPRequest *request) { return request->usage[0] ? request->usage : NULL; }
 const char *weave_http_update_interval(const WeaveHTTPRequest *request) { return request->interval[0] ? request->interval : NULL; }
 
-// 198.18.0.0/15, which proxy apps answer DNS with and then carry to the real host themselves.
-static bool synthetic_ipv4(const struct sockaddr *address, socklen_t length) {
-    if (address->sa_family != AF_INET || length < sizeof(struct sockaddr_in)) return false;
-    const uint8_t *b = (const uint8_t *)&((const struct sockaddr_in *)address)->sin_addr;
-    return b[0] == 198 && (b[1] & 0xFE) == 18;
-}
-
 static curl_socket_t open_public_socket(void *context, curlsocktype purpose, struct curl_sockaddr *address) {
     WeaveHTTPRequest *request = context;
     if (weave_http_cancelled(request) || purpose != CURLSOCKTYPE_IPCXN || address->socktype != SOCK_STREAM) return CURL_SOCKET_BAD;
-    // A proxy is usually on this very Mac. It resolves the target itself, so there is no address to check.
-    bool allowed = request->proxy || request->address_filter(&address->addr, address->addrlen) ||
-        (request->synthetic_allowed && synthetic_ipv4(&address->addr, address->addrlen));
-    if (!allowed) {
-        request->blocked_address = true;
+    if (!request->proxy) {
+        if (!request->address_filter(&address->addr, address->addrlen)) {
+            request->blocked_address = true;
+            return CURL_SOCKET_BAD;
+        }
+        char peer[INET6_ADDRSTRLEN];
+        const void *ip = NULL;
+        if (address->family == AF_INET && address->addrlen >= sizeof(struct sockaddr_in))
+            ip = &((struct sockaddr_in *)&address->addr)->sin_addr;
+        if (address->family == AF_INET6 && address->addrlen >= sizeof(struct sockaddr_in6))
+            ip = &((struct sockaddr_in6 *)&address->addr)->sin6_addr;
+        if (!ip || !inet_ntop(address->family, ip, peer, sizeof(peer))) return CURL_SOCKET_BAD;
+        // Wildcard source, numeric destination and unchanged port. Host and TLS
+        // keep the URL's authority; the proxy has no target name to resolve.
+        snprintf(request->connect_to, sizeof(request->connect_to),
+                 address->family == AF_INET6 ? "::[%s]:" : "::%s:", peer);
+    } else if (!request->connect_to[0]) {
         return CURL_SOCKET_BAD;
     }
     // This same sockaddr is subsequently passed to connect by libcurl; no second DNS lookup.
@@ -209,12 +221,13 @@ WeaveHTTPResult weave_http_perform(WeaveHTTPRequest *request, const char *url, l
     request->body_size = request->header_size = 0;
     request->status = 0;
     request->usage[0] = request->interval[0] = 0;
-    request->too_large = request->blocked_address = false;
+    request->too_large = request->blocked_address = request->retryable = false;
+    if (!request->proxy) request->connect_to[0] = 0;
     free(request->redirect);
     request->redirect = NULL;
     CURL *curl = curl_easy_init();
     if (!curl) return WEAVE_HTTP_FAILED;
-    struct curl_slist *resolve = NULL;
+    struct curl_slist *resolve = NULL, *connect_to = NULL;
     struct curl_slist *headers = NULL;
     CURLcode code = CURLE_OK;
     char *redirect = NULL;
@@ -225,6 +238,15 @@ WeaveHTTPResult weave_http_perform(WeaveHTTPRequest *request, const char *url, l
     SET(CURLOPT_FOLLOWLOCATION, 0L); // Swift validates each redirect before issuing the next request.
     SET(CURLOPT_DISALLOW_USERNAME_IN_URL, 1L);
     SET(CURLOPT_PROXY, request->proxy ? request->proxy : "");
+    if (request->proxy) {
+        if (!request->connect_to[0]) { code = CURLE_COULDNT_CONNECT; goto done; }
+        connect_to = curl_slist_append(NULL, request->connect_to);
+        if (!connect_to) { code = CURLE_OUT_OF_MEMORY; goto done; }
+        SET(CURLOPT_CONNECT_TO, connect_to);
+        SET(CURLOPT_NOPROXY, "");
+        SET(CURLOPT_HTTPPROXYTUNNEL, 1L);
+        SET(CURLOPT_HEADEROPT, (long)CURLHEADER_SEPARATE);
+    }
     SET(CURLOPT_SUPPRESS_CONNECT_HEADERS, 1L);
     SET(CURLOPT_NETRC, (long)CURL_NETRC_IGNORED);
     SET(CURLOPT_NOSIGNAL, 1L);
@@ -261,12 +283,20 @@ WeaveHTTPResult weave_http_perform(WeaveHTTPRequest *request, const char *url, l
     SET(CURLOPT_NOPROGRESS, 0L);
     if (request->ca_file) SET(CURLOPT_CAINFO, request->ca_file);
     const char *addresses = resolve_entry ? resolve_entry : request->resolve_entry;
-    if (addresses) {
+    if (addresses && !request->proxy) {
         resolve = curl_slist_append(NULL, addresses);
         if (!resolve) { code = CURLE_OUT_OF_MEMORY; goto done; }
         SET(CURLOPT_RESOLVE, resolve);
     }
     code = curl_easy_perform(curl);
+    if (!request->proxy && !request->blocked_address && request->connect_to[0] &&
+        (code == CURLE_COULDNT_CONNECT || code == CURLE_OPERATION_TIMEDOUT)) {
+        curl_off_t connected = 0;
+        long sent = 0;
+        request->retryable = curl_easy_getinfo(curl, CURLINFO_CONNECT_TIME_T, &connected) == CURLE_OK &&
+                             curl_easy_getinfo(curl, CURLINFO_REQUEST_SIZE, &sent) == CURLE_OK &&
+                             connected == 0 && sent == 0;
+    }
     if (code == CURLE_OK) {
         code = curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &request->status);
         if (code != CURLE_OK) goto done;
@@ -279,12 +309,14 @@ WeaveHTTPResult weave_http_perform(WeaveHTTPRequest *request, const char *url, l
 done:
     curl_easy_cleanup(curl);
     curl_slist_free_all(resolve);
+    curl_slist_free_all(connect_to);
+    if (request->proxy) request->connect_to[0] = 0;
     curl_slist_free_all(headers);
     #undef SET
     if (weave_http_cancelled(request)) return WEAVE_HTTP_CANCELLED;
     if (request->too_large || code == CURLE_FILESIZE_EXCEEDED) return WEAVE_HTTP_TOO_LARGE;
+    if (request->blocked_address) return WEAVE_HTTP_PRIVATE_ADDRESS;
     if (code == CURLE_OK) return WEAVE_HTTP_OK;
-    if (code == CURLE_COULDNT_CONNECT && request->blocked_address) return WEAVE_HTTP_PRIVATE_ADDRESS;
     if (code == CURLE_OPERATION_TIMEDOUT) return WEAVE_HTTP_TIMEOUT;
     if (code == CURLE_PEER_FAILED_VERIFICATION || code == CURLE_SSL_CONNECT_ERROR ||
         code == CURLE_SSL_CACERT_BADFILE || code == CURLE_SSL_CERTPROBLEM) return WEAVE_HTTP_TLS_FAILED;

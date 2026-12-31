@@ -147,31 +147,92 @@ struct SubscriptionFetchTests {
         let fixture = try HTTPSFixture()
         defer { fixture.close() }
         do {
-            _ = try await fixture.operation().fetch(fixture.url(path))
+            let route = "http://127.0.0.1:\(try fixture.proxyPort())"
+            _ = try await fixture.operation(proxy: { _ in route }).fetch(fixture.url(path))
             Issue.record("Unsafe redirect was accepted")
         } catch { #expect(!error.localizedDescription.contains("private-token")) }
         let requests = try fixture.events().filter { $0["event"] == "request" }
         #expect(requests.count == (path == "loop" ? 6 : 1))
+        #expect(try !fixture.events().contains { $0["event"] == "proxy" })
+    }
+
+    @Test func rejectedAddressAndFailedResolutionNeverUseTheSystemProxy() async throws {
+        let fixture = try HTTPSFixture()
+        defer { fixture.close() }
+        let route = "http://127.0.0.1:\(try fixture.proxyPort())"
+        let answers: [SubscriptionHostResolver?] = [
+            nil, { _ in throw URLError(.timedOut) }, { _ in [] }, { _ in ["127.0.0.1"] },
+            { _ in ["198.18.0.1"] }, { _ in ["10.0.0.1", "8.8.8.8"] }, { _ in ["::1"] },
+            { _ in ["8.8.8.8\u{0}x"] }
+        ]
+        for answer in answers {
+            let operation = try fixture.operation(allowFixtureLoopback: false, hostResolver: answer, proxy: { _ in route })
+            await #expect(throws: (any Error).self) { try await operation.fetch(fixture.url("success")) }
+        }
+        #expect(try fixture.events().isEmpty)
+    }
+
+    @Test func deniedRemoteCollectionCannotReplaceACompleteSubscription() async throws {
+        let fixture = try HTTPSFixture()
+        defer { fixture.close() }
+        let content = """
+        proxies:
+        - {name: local, type: http, server: example.invalid, port: 443}
+        proxy-providers:
+          remote:
+            type: http
+            url: '\(fixture.url("success").absoluteString)'
+        """
+        let fetched = FetchedSubscription(text: content, source: fixture.url("parent").absoluteString, suggestedName: "Example")
+        let answer: SubscriptionHostResolver = { _ in ["198.18.0.1"] }
+        await #expect(throws: (any Error).self) {
+            try await DirectSubscriptionImporter.read(fetched, account: nil, core: nil, complete: true, hostResolver: answer)
+        }
+        let partial = try await DirectSubscriptionImporter.read(fetched, account: nil, core: nil, complete: false, hostResolver: answer)
+        #expect(partial.missing == ["remote"])
+        #expect(try fixture.events().isEmpty)
     }
 
     @Test(arguments: [false, true]) func theSystemProxyCarriesWhatCannotBeReachedDirectly(trusted: Bool) async throws {
         let fixture = try HTTPSFixture()
         defer { fixture.close() }
         let route = "http://127.0.0.1:\(try fixture.proxyPort())"
-        // The production address policy refuses the loopback answer, as it does a poisoned one.
-        let operation = try fixture.operation(trustFixture: trusted, allowFixtureLoopback: false, headers: ["X-Token": ["one"], "Host": ["other"]], proxy: { _ in route })
+        // An intentionally bound, non-listening loopback port. The isolated
+        // fixture-only filter approves this peer. Production never would.
+        let fd = socket(AF_INET, SOCK_STREAM, 0)
+        guard fd >= 0 else { throw URLError(.cannotConnectToHost) }
+        defer { Darwin.close(fd) }
+        var endpoint = sockaddr_in()
+        endpoint.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        endpoint.sin_family = sa_family_t(AF_INET)
+        endpoint.sin_addr.s_addr = inet_addr("127.0.0.1")
+        var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let bound = withUnsafeMutablePointer(to: &endpoint) { pointer in
+            pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                Darwin.bind(fd, $0, length) == 0 && getsockname(fd, $0, &length) == 0
+            }
+        }
+        guard bound else { throw URLError(.cannotConnectToHost) }
+        let port = Int(UInt16(bigEndian: endpoint.sin_port))
+        let path = trusted ? "redirect" : "success"
+        let target = try #require(URL(string: "https://\(HTTPSFixture.hostname):\(port)/\(path)"))
+        let operation = try fixture.operation(trustFixture: trusted, mappedPort: port,
+            headers: ["X-Token": ["one"], "Host": ["other"]], proxy: { _ in route })
         if trusted {
-            let response = try await operation.fetch(fixture.url("redirect"))
+            let response = try await operation.fetch(target)
             #expect(response.payload == "proxies: []")
             #expect(response.usage == nil)
         } else {
-            await #expect(throws: WeaveMacError.self) { try await operation.fetch(fixture.url("success")) }
+            await #expect(throws: WeaveMacError.self) { try await operation.fetch(target) }
         }
         let events = try fixture.events()
-        #expect(events.contains { $0["event"] == "proxy" && $0["line"]?.hasPrefix("CONNECT \(HTTPSFixture.hostname):\(fixture.port)") == true })
+        let tunnels = events.filter { $0["event"] == "proxy" }
+        #expect(tunnels.count == (trusted ? 2 : 1))
+        #expect(tunnels.allSatisfy { $0["line"]?.hasPrefix("CONNECT 127.0.0.1:\(port) ") == true })
         let requests = events.filter { $0["event"] == "request" }
         #expect(requests.count == (trusted ? 2 : 0))
         #expect(requests.allSatisfy { $0["token"] == "one" && $0["host"]?.hasPrefix(HTTPSFixture.hostname) == true })
+        #expect(events.filter { $0["event"] == "sni" }.allSatisfy { $0["name"] == HTTPSFixture.hostname })
     }
 
     @Test func aReachableServerIsNotSentThroughTheProxy() async throws {
@@ -198,7 +259,7 @@ struct SubscriptionFetchTests {
             [kCFProxyTypeKey as String: type, kCFProxyHostNameKey as String: host, kCFProxyPortNumberKey as String: port]
         }
         #expect(SystemProxyRoute.address(entry(kCFProxyTypeHTTPS, "127.0.0.1", 7897)) == "http://127.0.0.1:7897")
-        #expect(SystemProxyRoute.address(entry(kCFProxyTypeSOCKS, "::1", 7891)) == "socks5h://[::1]:7891")
+        #expect(SystemProxyRoute.address(entry(kCFProxyTypeSOCKS, "::1", 7891)) == "socks5://[::1]:7891")
         #expect(SystemProxyRoute.address([kCFProxyTypeKey as String: kCFProxyTypeNone]) == nil)
         #expect(SystemProxyRoute.address(entry(kCFProxyTypeHTTPS, "127.0.0.1", 0)) == nil)
     }
@@ -249,11 +310,11 @@ struct SubscriptionFetchTests {
 
     func url(_ path: String, host: String = hostname) -> URL { URL(string: "https://\(host):\(port)/\(path)")! }
 
-    func operation(trustFixture: Bool = true, allowFixtureLoopback: Bool = true, host: String = hostname,
+    func operation(trustFixture: Bool = true, allowFixtureLoopback: Bool = true, host: String = hostname, mappedPort: Int? = nil,
                    headers: [String: [String]] = [:], hostResolver: SubscriptionHostResolver? = nil,
                    proxy: (@Sendable (URL) -> String?)? = nil) throws -> SubscriptionFetchOperation {
         try fixture.appendingPathComponent("test-only-cert.pem").path.withCString { ca in
-            try "\(host):\(port):127.0.0.1".withCString { resolve in
+            try "\(host):\(mappedPort ?? port):127.0.0.1".withCString { resolve in
                 let options = WeaveHTTPOptions(certificate_authority_file: trustFixture ? ca : nil, resolve_entry: resolve,
                                                address_filter: allowFixtureLoopback ? fixtureLoopback : nil, user_agent: nil)
                 return try SubscriptionFetchOperation(options: options, headers: headers, hostResolver: hostResolver, proxy: proxy)
