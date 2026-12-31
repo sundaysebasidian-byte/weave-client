@@ -27,6 +27,9 @@ public sealed partial class MainWindow
     private SubscriptionRecord? _nodeRowsProfile, _quickRowsProfile;
     private bool _nodeRowsInitialized;
     private readonly List<string> _regionCodes = new() { "*" };
+    private readonly List<string> _regionLabels = new();
+    private double[] _regionWidths = [];
+    private MenuFlyout? _regionMenu;
     private string _regionFilter = "*";
     private string _nodeQuery = "";
     private bool _syncingQuick, _syncingChips, _importOpen;
@@ -618,24 +621,100 @@ public sealed partial class MainWindow
     {
         var english = L.Language == "en";
         var groups = _allNodeRows.GroupBy(row => row.Region).OrderByDescending(group => group.Count()).ThenBy(group => group.Key, StringComparer.Ordinal).ToList();
-        var labels = new List<string> { $"{L.T("全部")} {_allNodeRows.Length}" };
+        RetireRegionMenu();
+        _regionLabels.Clear();
+        _regionLabels.Add($"{L.T("全部")} {_allNodeRows.Length}");
         _regionCodes.Clear();
         _regionCodes.Add("*");
         foreach (var group in groups)
         {
             _regionCodes.Add(group.Key);
-            labels.Add($"{(group.Key.Length == 0 ? L.T("其他") : NodeRegion.RegionName(group.Key, english))} {group.Count()}");
+            _regionLabels.Add($"{(group.Key.Length == 0 ? L.T("其他") : NodeRegion.RegionName(group.Key, english))} {group.Count()}");
         }
-        RegionChips.Visibility = _allNodeRows.Length == 0 ? Visibility.Collapsed : Visibility.Visible; // "All 0" says nothing
+        RegionBar.Visibility = _allNodeRows.Length == 0 ? Visibility.Collapsed : Visibility.Visible; // "All 0" says nothing
+        _regionFilter = _regionCodes[Math.Max(0, _regionCodes.IndexOf(_regionFilter))];
+        _regionWidths = _regionLabels.Select(label => LabelWidth(label) + 26 + 6).ToArray(); // WeaveChipItem padding and margin
+        FitRegionChips();
+    }
+
+    private double LabelWidth(string label)
+    {
+        RegionRuler.Text = label;
+        RegionRuler.Measure(new global::Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+        return Math.Ceiling(RegionRuler.DesiredSize.Width);
+    }
+
+    // Regions beyond the row's width move into the trailing menu; that chip then names a region picked from it.
+    private void FitRegionChips()
+    {
+        if (!_initialized || _regionWidths.Length != _regionLabels.Count || RegionBar.ActualWidth <= 0) return;
+        var selected = Math.Max(0, _regionCodes.IndexOf(_regionFilter));
+        var visible = ChipOverflow.Fit(_regionWidths, RegionBar.ActualWidth, selected,
+            index => LabelWidth(index < 0 ? L.T("更多") : _regionLabels[index]) + 13 + 4 + 13 + 9 + 2); // MoreChip
         _syncingChips = true;
         try
         {
-            RegionChips.ItemsSource = labels;
-            var index = Math.Max(0, _regionCodes.IndexOf(_regionFilter));
-            _regionFilter = _regionCodes[index];
-            RegionChips.SelectedIndex = index;
+            var shown = _regionLabels.Take(visible).ToArray();
+            if (RegionChips.ItemsSource is not string[] previous || !previous.SequenceEqual(shown)) RegionChips.ItemsSource = shown;
+            RegionChips.SelectedIndex = selected < visible ? selected : -1;
         }
         finally { _syncingChips = false; }
+        var hidden = selected >= visible;
+        RegionMoreButton.Visibility = visible < _regionLabels.Count ? Visibility.Visible : Visibility.Collapsed;
+        RegionMoreButton.Style = (Style)Application.Current.Resources[hidden ? "MoreChipSelected" : "MoreChip"];
+        RegionMoreLabel.Text = hidden ? _regionLabels[selected] : L.T("更多");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(RegionMoreButton, RegionMoreLabel.Text);
+    }
+
+    private void RegionBar_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (e.NewSize.Width == e.PreviousSize.Width) return;
+        RetireRegionMenu();
+        FitRegionChips();
+    }
+
+    private void RetireRegionMenu()
+    {
+        var menu = _regionMenu;
+        _regionMenu = null;
+        if (menu is null) return;
+        try { menu.Hide(); }
+        catch (Exception error) when (error is InvalidOperationException or System.Runtime.InteropServices.COMException)
+        { System.Diagnostics.Debug.WriteLine("Region menu close unavailable: " + error.GetType().Name); }
+    }
+
+    private void RegionMoreButton_Click(object sender, RoutedEventArgs e)
+    {
+        RetireRegionMenu();
+        var first = RegionChips.ItemsSource is string[] shown ? shown.Length : 0;
+        if (first == 0 || first >= _regionCodes.Count) return;
+        var menu = new MenuFlyout();
+        for (var index = first; index < _regionCodes.Count; index++)
+        {
+            var code = _regionCodes[index];
+            var item = new RadioMenuFlyoutItem { Text = _regionLabels[index], GroupName = "NodeRegion", IsChecked = code == _regionFilter };
+            item.Click += (_, _) =>
+            {
+                if (!ReferenceEquals(_regionMenu, menu) || _closed) return;
+                _regionMenu = null;
+                SelectRegion(code);
+            };
+            menu.Items.Add(item);
+        }
+        try { _regionMenu = menu; menu.ShowAt(RegionMoreButton); }
+        catch (Exception error) when (error is InvalidOperationException or System.Runtime.InteropServices.COMException)
+        {
+            _regionMenu = null;
+            System.Diagnostics.Debug.WriteLine("Region menu unavailable: " + error.GetType().Name);
+        }
+    }
+
+    private void SelectRegion(string code)
+    {
+        if (!_regionCodes.Contains(code)) return;
+        _regionFilter = code;
+        FitRegionChips();
+        ApplyNodeFilter();
     }
 
     private void ApplyNodeFilter()
@@ -685,6 +764,7 @@ public sealed partial class MainWindow
 
     private void RetireNodeOrderMenu()
     {
+        RetireRegionMenu();
         var menu = _nodeOrderMenu;
         _nodeOrderMenu = null;
         if (menu is null) return;
@@ -751,15 +831,13 @@ public sealed partial class MainWindow
     private void RegionChips_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_syncingChips || RegionChips.SelectedIndex < 0 || RegionChips.SelectedIndex >= _regionCodes.Count) return;
-        _regionFilter = _regionCodes[RegionChips.SelectedIndex];
-        ApplyNodeFilter();
+        SelectRegion(_regionCodes[RegionChips.SelectedIndex]);
     }
 
     private void ClearNodeFilters_Click(object sender, RoutedEventArgs e)
     {
-        _syncingChips = true;
-        try { _regionFilter = "*"; RegionChips.SelectedIndex = _regionCodes.IndexOf("*"); }
-        finally { _syncingChips = false; }
+        _regionFilter = "*";
+        FitRegionChips();
         if (NodeSearchBox.Text.Length == 0) ApplyNodeFilter();
         else NodeSearchBox.Text = "";
         NodeSearchBox.Focus(FocusState.Programmatic);
@@ -1185,6 +1263,34 @@ public sealed partial class MainWindow
         }
     }
 
+    // Every region stays reachable at any width: as a whole chip, or in the menu whose chip then names it.
+    private void CheckRegionChips()
+    {
+        void Require(bool condition, string message)
+        {
+            if (!condition) throw new InvalidOperationException(message);
+        }
+        void Inside(FrameworkElement chip, string what)
+        {
+            var left = chip.TransformToVisual(RegionBar).TransformPoint(new WinPoint()).X;
+            Require(chip.ActualWidth > 20 && left > -1 && left + chip.ActualWidth <= RegionBar.ActualWidth + 1,
+                $"Region chip clipped: {what} at {left:F0}, {chip.ActualWidth:F0} wide in {RegionBar.ActualWidth:F0}");
+        }
+        foreach (var code in new[] { _regionCodes[^1], "*" })
+        {
+            SelectRegion(code);
+            RootGrid.UpdateLayout();
+            var visible = RegionChips.Items.Count;
+            for (var index = 0; index < visible; index++)
+                Inside((FrameworkElement)RegionChips.ContainerFromIndex(index), _regionLabels[index]);
+            Require((visible < _regionCodes.Count) == (RegionMoreButton.Visibility == Visibility.Visible), "Hidden regions have no menu.");
+            if (visible < _regionCodes.Count) Inside(RegionMoreButton, RegionMoreLabel.Text);
+            var selected = _regionCodes.IndexOf(code);
+            Require(selected < visible ? RegionChips.SelectedIndex == selected : RegionMoreLabel.Text == _regionLabels[selected], "The chosen region is not shown.");
+            Require(((NodeRow[])SubscriptionNodesList.ItemsSource).All(row => code == "*" || row.Region == code), "The chosen region did not filter the nodes.");
+        }
+    }
+
     private async Task CapturePreviewAsync(string path)
     {
         await _dataReady.Task;
@@ -1266,6 +1372,7 @@ public sealed partial class MainWindow
             if (ContentScroll.ActualHeight >= HomeMinHeight + 40 && capsule > ContentScroll.ActualHeight + 1)
                 throw new InvalidOperationException($"Exit capsule is below the window: {capsule:F0} of {ContentScroll.ActualHeight:F0}");
         }
+        if (_page == "1" && _regionCodes.Count > 1) { CheckRegionChips(); await Task.Delay(200); } // let the list render again before the picture
         if (Environment.GetEnvironmentVariable("WEAVE_PREVIEW_SWITCH_LANGUAGE") == "1")
         {
             var initialLanguage = L.Language;

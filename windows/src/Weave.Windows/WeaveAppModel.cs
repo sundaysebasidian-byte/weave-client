@@ -843,6 +843,9 @@ internal sealed class WeaveAppModel : IAsyncDisposable
         }
     }
 
+    /// <summary>Without this, signing out or shutting down leaves Windows pointing at a port that is gone after the next start.</summary>
+    internal void RestoreSystemProxy() => TryRecoverProxy();
+
     private Exception? TryRecoverProxy()
     {
         try { _systemProxy.Recover(); return null; }

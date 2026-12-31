@@ -28,7 +28,7 @@ internal sealed class TrayIcon : IDisposable
     private const int OpenCommand = 1, ExitCommand = 2, ToggleCommand = 3, ShortcutCommand = 4;
     private readonly IntPtr _window;
     private readonly Func<TrayState> _state;
-    private readonly Action _show, _exit, _resume;
+    private readonly Action _show, _exit, _resume, _sessionEnding;
     private readonly Action<TrayState> _toggle;
     private readonly Action<string> _feedback;
     private bool _shortcutRegistered;
@@ -40,9 +40,9 @@ internal sealed class TrayIcon : IDisposable
     private bool _instanceMarkerRegistered;
     public bool Available { get; private set; }
 
-    public TrayIcon(IntPtr window, Func<TrayState> state, Action show, Action<TrayState> toggle, Action exit, Action resume, Action<string> feedback)
+    public TrayIcon(IntPtr window, Func<TrayState> state, Action show, Action<TrayState> toggle, Action exit, Action resume, Action sessionEnding, Action<string> feedback)
     {
-        _window = window; _state = state; _show = show; _toggle = toggle; _exit = exit; _resume = resume;
+        _window = window; _state = state; _show = show; _toggle = toggle; _exit = exit; _resume = resume; _sessionEnding = sessionEnding;
         _procedure = HandleMessage;
         _feedback = feedback;
         _taskbarCreated = RegisterWindowMessage("TaskbarCreated");
@@ -113,6 +113,8 @@ internal sealed class TrayIcon : IDisposable
             if (WindowActivation.IsShowMessage(message)) { _show(); return IntPtr.Zero; }
             // Setup asks for the same exit as the tray menu before it replaces the running version.
             if (_quitForMaintenance != 0 && message == _quitForMaintenance) { _exit(); return IntPtr.Zero; }
+            // WM_ENDSESSION: Windows may end the process as soon as this message returns, so the work is done inside it.
+            if (message == 0x16 && wParam != IntPtr.Zero) { _sessionEnding(); _exit(); }
             if (_taskbarCreated != 0 && message == _taskbarCreated) { LoadIcon(); Add(); }
             else if (message == 0x02E0 || message == 0x7E) ReloadIcon(); // WM_DPICHANGED, WM_DISPLAYCHANGE
             if (message == 0x218 && (wParam.ToInt64() == 7 || wParam.ToInt64() == 18)) _resume();

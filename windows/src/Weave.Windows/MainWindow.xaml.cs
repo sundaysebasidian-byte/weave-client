@@ -41,6 +41,7 @@ public sealed partial class MainWindow : Window
     private readonly DomainRuleDraft _domainDraft = new();
     private readonly UnresolvedChainSelection _unresolvedChain = new();
     private Preferences? _lastPreferenceView;
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? _preferenceSaveTimer;
     private DnsPreferenceSelection _savedDnsPreference = new((int)DnsProfile.Privacy, "");
     private readonly TaskCompletionSource _dataReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private bool _settingsDirty;
@@ -160,6 +161,7 @@ public sealed partial class MainWindow : Window
             state => DispatcherQueue.TryEnqueue(() => TrayToggleConnection(state)),
             () => DispatcherQueue.TryEnqueue(async () => await ShutdownAsync(closeWindow: true)),
             QueueNetworkCheck,
+            EndWindowsSession,
             message => DispatcherQueue.TryEnqueue(() => { if (TryShowFromTray()) Toast(message, MessageKind.Warning); }));
         System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged += NetworkAddressChanged;
         AppWindow.Closing += async (_, args) =>
@@ -571,7 +573,9 @@ public sealed partial class MainWindow : Window
     // Changes made while connected take effect on the next connection; offer to apply them in one click.
     private void MarkSettingsDirty()
     {
-        if (!_initialized || _changingLanguage || _previewSettling || !_model.IsConnected) return;
+        if (!_initialized || _changingLanguage || _previewSettling) return;
+        SchedulePreferenceSave();
+        if (!_model.IsConnected) return;
         _settingsDirty = true;
         UpdateApplyBar();
     }
@@ -1275,6 +1279,28 @@ public sealed partial class MainWindow : Window
         return false;
     }
 
+    // A crash, a kill or a power cut must not lose choices made since the last connection.
+    private void SchedulePreferenceSave()
+    {
+        if (!_dataLoaded || _closed || _shuttingDown || PreviewFixtures.Demo) return;
+        if (_preferenceSaveTimer is null)
+        {
+            _preferenceSaveTimer = DispatcherQueue.CreateTimer();
+            _preferenceSaveTimer.Interval = TimeSpan.FromSeconds(1);
+            _preferenceSaveTimer.IsRepeating = false;
+            _preferenceSaveTimer.Tick += (_, _) => { if (!_closed && !_shuttingDown) TrySavePreferences(); };
+        }
+        _preferenceSaveTimer.Stop();
+        _preferenceSaveTimer.Start();
+    }
+
+    private void EndWindowsSession()
+    {
+        if (_closed) return;
+        _model.RestoreSystemProxy();
+        if (!_shuttingDown) TrySavePreferences();
+    }
+
     private bool TrySavePreferences(string? explicitDomainDraft = null)
     {
         // Until the library has been read the selectors are empty; saving now would overwrite the stored choices.
@@ -1347,6 +1373,7 @@ public sealed partial class MainWindow : Window
         var appearanceSave = _appearanceWriter?.CloseAndDrainAsync() ?? Task.CompletedTask;
         AbandonPageRestore();
         Strand.Settle();
+        _preferenceSaveTimer?.Stop();
         TrySavePreferences();
         RetireQualityReport();
         RetireProbeRefresh();

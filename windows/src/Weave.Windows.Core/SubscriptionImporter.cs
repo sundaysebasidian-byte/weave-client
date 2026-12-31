@@ -305,6 +305,8 @@ internal static class ClashPayloadParser
             if (item is not YamlMappingNode proxy || Scalar(proxy, "name") is not { Length: > 0 } name ||
                 Scalar(proxy, "type") is not { Length: > 0 } protocol)
                 throw new InvalidDataException(L.T("存在缺少名称或协议的节点，已取消导入，不会丢弃部分节点"));
+            if (Find(proxy, "name") is YamlScalarNode { Style: ScalarStyle.Plain or ScalarStyle.Any } label && ReadsAsAnotherType(name))
+                label.Style = ScalarStyle.SingleQuoted;
             if (!names.Add(name)) throw new InvalidDataException(L.T("存在同名节点，请在原配置中改为不同名称再导入"));
             nodes.Add(new ProxyNode { Id = SubscriptionImporter.Hash(name + "\n" + protocol)[..12],
                 Name = NodeName.Core(name), RawName = name, Protocol = protocol.ToLowerInvariant(), Index = nodes.Count });
@@ -316,6 +318,12 @@ internal static class ClashPayloadParser
         if (Encoding.UTF8.GetByteCount(provider) > SubscriptionImporter.MaxBytes) throw ExpansionLimit();
         return new ParsedClashPayload(provider, nodes);
     }
+
+    // Mihomo's YAML reader turns an unquoted 01 into the number 1 and renames the node, so a
+    // choice of that node could never be confirmed. Quote only names it would not read as text.
+    private static bool ReadsAsAnotherType(string name) =>
+        char.IsAsciiDigit(name[0]) || name[0] is '+' or '-' or '.' || name == "~" ||
+        name.ToLowerInvariant() is "true" or "false" or "null";
 
     // Expand aliases and YAML merge keys with a depth/size/cycle budget. Save only actual
     // proxy data, never the subscription's controller, TUN, rules or filesystem paths.

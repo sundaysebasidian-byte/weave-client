@@ -151,6 +151,7 @@ public sealed class MihomoConfigBuilder
             : FixedGroup(selectedSubscription, selectedNodeId);
         var builder = new StringBuilder();
         addressSpace = AppendNetworkSettings(builder, options, mixedPort, controllerPort, secret);
+        AppendSniffer(builder);
 
         // DIRECT is built into Mihomo; redefining it is a duplicate-name error.
         if (ProxyChain.Enabled(options)) builder.AppendLine(ProxyChain.Build(byId, selectedSubscription, selectedNodeId, options));
@@ -253,10 +254,8 @@ public sealed class MihomoConfigBuilder
             foreach (var rule in ProcessRuleCompiler.Compile(routes, byId))
                 builder.AppendLine($"  - {YamlString(rule)}");
             foreach (var rule in options.DomainRules.Where(rule => rule.Kind != "PROCESS-PATH")) builder.AppendLine($"  - {YamlString(rule.Compile())}");
-            builder.AppendLine("  - IP-CIDR,10.0.0.0/8,DIRECT,no-resolve");
-            builder.AppendLine("  - IP-CIDR,172.16.0.0/12,DIRECT,no-resolve");
-            builder.AppendLine("  - IP-CIDR,192.168.0.0/16,DIRECT,no-resolve");
-            builder.AppendLine("  - IP-CIDR6,fc00::/7,DIRECT,no-resolve");
+            foreach (var network in LocalNetworks)
+                builder.AppendLine($"  - {(network.Contains(':') ? "IP-CIDR6" : "IP-CIDR")},{network},DIRECT,no-resolve");
             if (options.ChinaDirect)
             {
                 builder.AppendLine("  - GEOSITE,cn,DIRECT");
@@ -265,6 +264,38 @@ public sealed class MihomoConfigBuilder
         }
         builder.AppendLine(options.RoutingMode == RoutingMode.Direct ? "  - MATCH,DIRECT" : "  - MATCH,DEFAULT");
         return builder.ToString();
+    }
+
+    // Loopback, private, link-local and multicast ranges never belong on a remote node.
+    private static readonly string[] LocalNetworks =
+    [
+        "127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "224.0.0.0/4",
+        "255.255.255.255/32", "::1/128", "fc00::/7", "fe80::/10", "ff00::/8",
+    ];
+
+    // Windows compares the answers for its own connectivity test names with fixed addresses. A
+    // fake address there makes the taskbar report "no internet" and Store apps stay offline.
+    private static readonly string[] RealAddressNames =
+    [
+        "*.lan", "*.local", "*.home.arpa", "localhost", "+.msftconnecttest.com", "+.msftncsi.com", "time.windows.com",
+    ];
+
+    // Apps that resolve names themselves (their own DoH, a cached address) reach the core as a bare
+    // address. The sniffed host lets domain rules apply; the destination itself is never replaced.
+    private static void AppendSniffer(StringBuilder builder)
+    {
+        builder.AppendLine("sniffer:");
+        builder.AppendLine("  enable: true");
+        builder.AppendLine("  force-dns-mapping: false");
+        builder.AppendLine("  parse-pure-ip: true");
+        builder.AppendLine("  override-destination: false");
+        builder.AppendLine("  sniff:");
+        builder.AppendLine("    TLS:");
+        builder.AppendLine("      ports: [443, 8443]");
+        builder.AppendLine("    HTTP:");
+        builder.AppendLine("      ports: [80, 8080-8880]");
+        builder.AppendLine("    QUIC:");
+        builder.AppendLine("      ports: [443, 8443]");
     }
 
     private static TunAddressSpace? AppendNetworkSettings(StringBuilder builder, WindowsNetworkOptions options, int mixedPort, int controllerPort, string secret)
@@ -313,9 +344,7 @@ public sealed class MihomoConfigBuilder
         builder.AppendLine("  default-nameserver: ['https://223.5.5.5/dns-query', 'https://1.1.1.1/dns-query']");
         builder.AppendLine("  respect-rules: true");
         builder.AppendLine("  fake-ip-filter:");
-        builder.AppendLine("    - '*.lan'");
-        builder.AppendLine("    - '*.local'");
-        builder.AppendLine("    - '*.home.arpa'");
+        foreach (var name in RealAddressNames) builder.AppendLine($"    - {YamlString(name)}");
         builder.AppendLine("  nameserver:");
         foreach (var endpoint in DnsEndpoints(options))
         {
@@ -520,6 +549,13 @@ public sealed class MihomoConfigBuilder
         var builder = new StringBuilder();
         foreach (var character in value)
         {
+            // Mihomo splits a filter into several expressions at every backtick.
+            if (character == '`')
+            {
+                builder.Append(@"\x60");
+                continue;
+            }
+
             if (meta.IndexOf(character) >= 0)
             {
                 builder.Append('\\');

@@ -152,6 +152,7 @@ jobs:
           Stop-Process -Id $app.Id
           foreach ($page in @(1,2,3,4,5)) {
             $env:WEAVE_PREVIEW_PAGE = "$page"
+            $env:WEAVE_PREVIEW_DEMO = if ($page -eq 1) { '1' } else { '0' } # nodes, so the region chips are laid out
             $env:WEAVE_UI_CAPTURE = "$env:RUNNER_TEMP/weave-desktop-page-$page.png"
             $app = Start-Process "$pwd/windows/artifacts/x64/Weave.Windows.exe" -PassThru
             Wait-WeaveFrame $app
@@ -161,6 +162,7 @@ jobs:
           $env:WEAVE_PREVIEW_LANGUAGE = 'en'
           foreach ($page in @(0,1,2,3,4,5)) {
             $env:WEAVE_PREVIEW_PAGE = "$page"
+            $env:WEAVE_PREVIEW_DEMO = if ($page -eq 1) { '1' } else { '0' } # nodes, so the region chips are laid out
             $env:WEAVE_UI_CAPTURE = "$env:RUNNER_TEMP/weave-desktop-en-$page.png"
             $app = Start-Process "$pwd/windows/artifacts/x64/Weave.Windows.exe" -PassThru
             Wait-WeaveFrame $app
@@ -168,6 +170,7 @@ jobs:
             if (-not (Test-Path $env:WEAVE_UI_CAPTURE)) { throw "English page $page did not render" }
             Stop-Process -Id $app.Id
           }
+          Remove-Item Env:WEAVE_PREVIEW_DEMO
           $env:WEAVE_PREVIEW_LANGUAGE = 'zh-CN'
           $env:WEAVE_PREVIEW_PAGE = '3'
           $env:WEAVE_PREVIEW_SWITCH_LANGUAGE = '1'
