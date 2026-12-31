@@ -69,7 +69,11 @@ function WaitElement([string]$property,[string]$value,$control=$null,[int]$ms=10
       $ancestor=$walk.GetParent($ancestor)
      }
      if($null-ne$ownedContent-and$ownedContent.TryGetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern,[ref]$scroll)){
-      if($scroll.Current.VerticallyScrollable){$scroll.Scroll([System.Windows.Automation.ScrollAmount]::NoAmount,[System.Windows.Automation.ScrollAmount]::SmallIncrement)}
+      if($scroll.Current.VerticallyScrollable){
+       $r=$matches[0].Current.BoundingRectangle;$v=$ownedContent.Current.BoundingRectangle
+       $delta=if(($r.Height-gt0-and$r.Bottom-le$v.Top)-or($r.Height-le0-and$scroll.Current.VerticalScrollPercent-ge99)){[System.Windows.Automation.ScrollAmount]::SmallDecrement}else{[System.Windows.Automation.ScrollAmount]::SmallIncrement}
+       $scroll.Scroll([System.Windows.Automation.ScrollAmount]::NoAmount,$delta)
+      }
      }
     }
    }
@@ -176,7 +180,23 @@ function ExactRow([string]$list,[string]$label,[bool]$prefix=$false){
     if(@($names|Where-Object{if($prefix){!([string]::IsNullOrEmpty($_))-and$_.StartsWith($label,[StringComparison]::Ordinal)}else{$_-ceq$label}}).Count){$r}
    })
    Need ($matches.Count-le1) 'Exact named group list item ambiguity'
-   if($matches.Count-eq1){$row=$matches[0];if($row.Current.IsOffscreen){$scroll=$null;if($row.TryGetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern,[ref]$scroll)){$scroll.ScrollIntoView()}}else{return $row}}
+   if($matches.Count-eq1){
+    $row=$matches[0]
+    if($row.Current.IsOffscreen){
+     $scroll=$null
+     if($row.TryGetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern,[ref]$scroll)){$scroll.ScrollIntoView()}
+     # Scrolling an item within its list cannot reveal an offscreen outer
+     # editor. On the exact own editor, use its viewport direction too.
+     $outer=$null
+     $c=[System.Windows.Automation.PropertyCondition]::new($U::AutomationIdProperty,'NamedGroupEditorScroll')
+     $outer=(ReadWindow).FindFirst($T::Descendants,$c)
+     if($outer-and$outer.Current.ProcessId-eq$gui.Id-and$outer.TryGetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern,[ref]$scroll)-and$scroll.Current.VerticallyScrollable){
+      $r=$row.Current.BoundingRectangle;$v=$outer.Current.BoundingRectangle
+      $delta=if(($r.Height-gt0-and$r.Bottom-le$v.Top)-or($r.Height-le0-and$scroll.Current.VerticalScrollPercent-ge99)){[System.Windows.Automation.ScrollAmount]::SmallDecrement}else{[System.Windows.Automation.ScrollAmount]::SmallIncrement}
+      $scroll.Scroll([System.Windows.Automation.ScrollAmount]::NoAmount,$delta)
+     }
+    }else{return $row}
+   }
   }catch [System.Windows.Automation.ElementNotAvailableException]{}
   Start-Sleep -Milliseconds 80
  }while([DateTime]::UtcNow-lt$deadline)
@@ -217,7 +237,14 @@ function WaitChanged($file,$old){
 }
 function ImportOne([string]$name,[string]$node,[int]$port,[bool]$first){
  if($first){InvokePeer (WaitElement Id 'ConnectButton' $ButtonType)}
- else{Navigate 'Nav1';InvokePeer (WaitElement Id 'AddSubscriptionButton' $ButtonType)}
+ else{
+  Navigate 'Nav1'
+  # ImportText deliberately keeps the existing form open and retains its
+  # draft. The header AddSubscriptionButton is intentionally hidden while
+  # open. Perform the actual close/reopen workflow before the next import.
+  InvokePeer (WaitElement Id 'CloseImportButton' $ButtonType)
+  InvokePeer (WaitElement Id 'AddSubscriptionButton' $ButtonType)
+ }
  $exp=WaitElement Id 'PasteConfigurationExpander';$ep=Pattern $exp ([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
  if($ep.Current.ExpandCollapseState-ne[System.Windows.Automation.ExpandCollapseState]::Expanded){$ep.Expand()}
  ValuePeer 'SubscriptionNameBox' $name
@@ -237,6 +264,7 @@ try{
  Need ((WaitElement Id 'ConnectButton' $ButtonType).Current.Name-ceq'Import subscription') 'Actual first launch empty'
  $v1=ImportOne 'QA Provider A' 'Node A' 1 $true
  $v2=ImportOne 'QA Provider B' 'Node B' 2 $false
+ InvokePeer (WaitElement Id 'CloseImportButton' $ButtonType)
  Need ($v1-cne$v2) 'Two actual distinct persisted synthetic provider imports'
  Mark 'two-imports' @{firstVaultSHA256=$v1;secondVaultSHA256=$v2}
  $stage='actual-native-group-create'
@@ -271,6 +299,9 @@ try{
  $previousRoute=FileDigest (Join-Path $root 'app-routes.bin')
  InvokePeer (WaitElement Id 'RouteSaveButton' $ButtonType)
  $routeSHA=WaitChanged (Join-Path $root 'app-routes.bin') $previousRoute
+ # Saving deliberately leaves the editor expanded. Close the real form
+ # before observing the actual saved row underneath.
+ InvokePeer (WaitElement Name 'Close the form' $ButtonType)
  VerifyRoute
  Mark 'actual-saved-named-route' @{routeStoreSHA256=$routeSHA;frame=Frame 'named-route'}
  $stage='actual-normal-exit-reopen';$pidBefore=$gui.Id;Quit;$gui.Dispose();$gui=$null
@@ -292,6 +323,28 @@ try{
  Navigate 'Nav2';VerifyRoute
  Quit;Mark 'normal-exit' @{exitCode=0}
  $success=$true;$stage='complete'
+}catch{
+ # Failure is not hidden: capture only the exact owned synthetic application's
+ # current visible native peers (never another process, user data or registry).
+ $why=$_.Exception.Message
+ $diag=[Collections.Generic.List[object]]::new()
+ try{
+  if($gui-and!$gui.HasExited){
+   $cond=[System.Windows.Automation.PropertyCondition]::new($U::ProcessIdProperty,$gui.Id)
+   foreach($e in (ReadWindow).FindAll($T::Descendants,$cond)){
+    if($diag.Count-ge220){break}
+    try{
+     if($e.Current.IsOffscreen-or$e.Current.ProcessId-ne$gui.Id){continue}
+     $name=[string]$e.Current.Name;if($name.Length-gt120){$name=$name.Substring(0,120)}
+     $r=$e.Current.BoundingRectangle
+     $diag.Add([ordered]@{id=$e.Current.AutomationId;name=$name;type=$e.Current.ControlType.ProgrammaticName;enabled=$e.Current.IsEnabled;x=$r.X;y=$r.Y;width=$r.Width;height=$r.Height})
+    }catch [System.Windows.Automation.ElementNotAvailableException]{}
+   }
+   $failureFrame=Frame 'failure'
+  }else{$failureFrame=@{observed=$false;reason='owned-process-absent'}}
+ }catch{$failureFrame=@{observed=$false;reason='owned-native-diagnostic-unavailable'}}
+ [ordered]@{stage=$stage;actualError=$why;peerCount=$diag.Count;peers=@($diag.ToArray());frame=$failureFrame}|ConvertTo-Json -Depth 5|Set-Content -LiteralPath (Join-Path $out 'named-group-failure.json')
+ throw
 }finally{
  $retired=$true;$forced=$false;$cleanup=$false
  if($gui){if(!$gui.HasExited){$forced=$true;$gui.Kill($true);$null=$gui.WaitForExit(10000)};$retired=$gui.HasExited;$gui.Dispose()}

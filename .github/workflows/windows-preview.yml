@@ -240,19 +240,6 @@ jobs:
           name: Weave-Windows-service-tests
           path: windows/artifacts/service-tests/
           if-no-files-found: warn
-      - name: Validate actual authored policy group journey
-        shell: pwsh
-        run: ./windows/tests/Test-NamedGroupJourney.ps1 -AppPath windows/artifacts/x64/Weave.Windows.exe -OutputDirectory windows/artifacts/named-group-journey
-      - name: Preserve actual authored group evidence
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: Weave-Windows-named-group-journey
-          path: |
-            windows/artifacts/named-group-journey/*.json
-            windows/artifacts/named-group-journey/*.png
-            windows/artifacts/named-group-journey/*.txt
-          if-no-files-found: warn
       - name: Package Windows installer
         shell: pwsh
         run: |
@@ -302,3 +289,16 @@ jobs:
           name: Weave-Windows-x64-test
           path: windows/artifacts/x64/
           if-no-files-found: error
+      - name: Validate actual authored policy group journey
+        shell: pwsh
+        run: ./windows/tests/Test-NamedGroupJourney.ps1 -AppPath windows/artifacts/x64/Weave.Windows.exe -OutputDirectory windows/artifacts/named-group-journey
+      - name: Preserve actual authored group evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Weave-Windows-named-group-journey
+          path: |
+            windows/artifacts/named-group-journey/*.json
+            windows/artifacts/named-group-journey/*.png
+            windows/artifacts/named-group-journey/*.txt
+          if-no-files-found: warn
