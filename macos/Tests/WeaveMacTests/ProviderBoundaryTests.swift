@@ -14,6 +14,7 @@ struct ProviderBoundaryTests {
         ("trojan", "interface-name: en0"),
         ("trojan", "tls: false"),
         ("http", "dialer-proxy: DIRECT"),
+        ("http", "dialer-proxy: fixture"),
         ("http", "routing-mark: 1"),
         ("http", "future-core-option: {path: config.yaml}"),
         ("openvpn", "config: 'vpn.conf'"),

@@ -49,6 +49,19 @@ struct SubscriptionImportTests {
         #expect(Set(imported.skipped.map(\.name)) == ["files", "odd", "chained"])
     }
 
+    @Test func aFilteredRelayStaysWhileAnOfferedNodeDialsThroughIt() throws {
+        var subscription = MacSubscription(id: UUID(), name: "Test", source: "local", payload: """
+        proxies:
+        - {name: relay, type: socks5, server: example.invalid, port: 1080}
+        - {name: exit, type: socks5, server: example.invalid, port: 1081, dialer-proxy: relay}
+        - {name: other, type: socks5, server: example.invalid, port: 1082}
+        """, nodeCount: 3, updatedAt: Date())
+        var options = SubscriptionOptions()
+        options.hidden = ["relay", "other"]
+        subscription.options = options
+        #expect(ClashNodeNames.parse(try SubscriptionNodes.effective(subscription).payload) == ["relay", "exit"])
+    }
+
     @Test func webPagesAndEmptyContentAreRefused() {
         for text in ["<!DOCTYPE html><html><body>login</body></html>", "", "proxies: []"] {
             #expect(throws: (any Error).self) { try converted(text) }

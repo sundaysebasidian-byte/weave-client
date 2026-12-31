@@ -36,6 +36,26 @@ package struct ClashProviderDocument {
         proxies = Node(Array(sequence), Tag(.seq), .block)
     }
 
+    /// Which node each chained node is dialed through.
+    package var dialers: [String: String] {
+        Dictionary(uniqueKeysWithValues: zip(names, proxies.sequence!).compactMap { name, proxy in
+            proxy["dialer-proxy"]?.string.flatMap { $0.isEmpty ? nil : (name, $0) }
+        })
+    }
+
+    /// Nodes whose chain leaves `available` or loops; they cannot connect.
+    static func unreachable(_ names: [String], dialers: [String: String], available: Set<String>) -> Set<String> {
+        Set(names.filter { name in
+            var seen: Set<String> = [name]
+            var hop = dialers[name]
+            while let next = hop {
+                guard available.contains(next), seen.insert(next).inserted else { return true }
+                hop = dialers[next]
+            }
+            return false
+        })
+    }
+
     package func sanitized() throws -> String {
         try Self.document(proxies)
     }

@@ -18,6 +18,12 @@ enum SubscriptionNodes {
                 excluded.insert(name)
             }
         }
+        // A filtered relay stays while a node that is offered dials through it.
+        let dialers = document.dialers
+        var offered = document.names.filter { !excluded.contains($0) }
+        while let name = offered.popLast() {
+            if let dialer = dialers[name], excluded.remove(dialer) != nil { offered.append(dialer) }
+        }
         guard !excluded.isEmpty else { return subscription }
         guard excluded.count < document.names.count else {
             throw WeaveMacError.message("过滤后没有可用节点，请调整这个订阅的过滤设置")

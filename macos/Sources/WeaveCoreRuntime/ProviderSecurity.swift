@@ -7,6 +7,13 @@ import Yams
 package enum ProviderSecurity {
     static func prepare(_ payload: String) throws -> PreparedProvider {
         let document = try ClashProviderDocument(payload, providerOnly: true)
+        // Only another node of this subscription may carry a node's traffic, never a built-in or a group.
+        guard ClashProviderDocument.unreachable(document.names, dialers: document.dialers,
+                                                available: Set(document.names)).isEmpty else { throw unsupported }
+        return try prepare(document)
+    }
+
+    private static func prepare(_ document: ClashProviderDocument) throws -> PreparedProvider {
         _ = try document.sanitized() // Bound the full alias expansion before replacing material.
         var materials = Materials()
         var proxies: [Node] = []
@@ -46,28 +53,15 @@ package enum ProviderSecurity {
     /// Splits off the nodes the pinned core path would refuse, so one bad entry does not block the rest.
     package static func screen(_ payload: String) throws -> (payload: String, rejected: [String]) {
         let document = try ClashProviderDocument(payload)
-        var kept: [(name: String, dialer: String?)] = []
         var excluded = Set<String>()
         for (index, proxy) in document.proxies.sequence!.enumerated() {
-            let name = document.names[index]
-            do {
-                var copy = proxy
-                if copy["dialer-proxy"] != nil { copy["dialer-proxy"] = Node("x", Tag(.str)) }
-                _ = try prepare(serialize([copy]))
-                kept.append((name, proxy["dialer-proxy"]?.string))
-            } catch {
-                excluded.insert(name)
-            }
+            do { _ = try prepare(ClashProviderDocument(serialize([proxy]), providerOnly: true)) }
+            catch { excluded.insert(document.names[index]) }
         }
         // A node dialed through one that is missing cannot connect either.
-        while true {
-            let names = Set(kept.map(\.name))
-            let broken = kept.filter { $0.dialer.map { !names.contains($0) } == true }.map(\.name)
-            if broken.isEmpty { break }
-            excluded.formUnion(broken)
-            kept.removeAll { broken.contains($0.name) }
-        }
-        guard !kept.isEmpty else { throw unsupported }
+        let kept = document.names.filter { !excluded.contains($0) }
+        excluded.formUnion(ClashProviderDocument.unreachable(kept, dialers: document.dialers, available: Set(kept)))
+        guard excluded.count < document.names.count else { throw unsupported }
         let rejected = document.names.filter(excluded.contains)
         return (excluded.isEmpty ? try document.sanitized() : try document.sanitized(excluding: excluded), rejected)
     }
