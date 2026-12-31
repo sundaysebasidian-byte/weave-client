@@ -60,16 +60,24 @@ struct WeaveStrands: View {
     var parted = false
     var active = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.controlActiveState) private var controlState
     @State private var motion = StrandMotion()
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !active || reduceMotion)) { timeline in
+        TimelineView(.animation(minimumInterval: frameInterval, paused: !active || reduceMotion)) { timeline in
             Canvas { context, size in
                 let values = motion.advance(to: timeline.date, stage: stage, parted: parted, animated: !reduceMotion)
                 draw(context, size, values, clock: motion.clock)
             }
         }
         .accessibilityHidden(true)
+    }
+
+    /// The stroke drifts slowly at rest and nobody is looking at a window behind others, so both
+    /// are drawn less often to save power.
+    private var frameInterval: Double {
+        if controlState == .inactive { return 0.5 }
+        return stage == .idle ? 1.0 / 12 : 1.0 / 30
     }
 
     private func draw(_ context: GraphicsContext, _ size: CGSize, _ values: StrandMotion.Values, clock t: CGFloat) {

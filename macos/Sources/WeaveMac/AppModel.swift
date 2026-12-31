@@ -93,7 +93,7 @@ final class AppModel: ObservableObject {
         updater = AppUpdater(defaults: defaults)
         let saved = defaults.data(forKey: Self.routingKey).flatMap { try? JSONDecoder().decode(RoutingSettings.self, from: $0) }
         _routing = Published(initialValue: saved ?? RoutingSettings())
-        self.vault = vault ?? SubscriptionVault()
+        self.vault = vault ?? SubscriptionVault(loadNow: false)
         self.core = core ?? MihomoController()
         self.defaults = defaults
         tunEnabled = defaults.object(forKey: Self.tunEnabledKey) as? Bool ?? true
@@ -139,14 +139,27 @@ final class AppModel: ObservableObject {
                 self.rebuildNodeCache(values)
             }
             .store(in: &cancellables)
-        configOverride = (try? JSONDecoder().decode(OverrideSettings.self, from: Data(overrideStore.read("config").utf8)))
-            ?? OverrideSettings()
+        if self.vault.isLoaded { readOverride() }
         policyPacks = policyStore.load()
         Task {
             await self.core.recoverSystemProxy()
             // A block can outlive the app, for example after a crash.
             if self.preferences.killSwitch { await self.core.refreshBlocking() }
         }
+    }
+
+    /// Reads what is kept behind the keychain. The app calls this once its window is up.
+    func openLibrary() {
+        if !vault.isLoaded {
+            vault.load()
+            readOverride()
+        }
+        connectAtLaunchIfNeeded()
+    }
+
+    private func readOverride() {
+        configOverride = (try? JSONDecoder().decode(OverrideSettings.self, from: Data(overrideStore.read("config").utf8)))
+            ?? OverrideSettings()
     }
 
     private static func sessionContent(_ value: MacSubscription) -> [AnyHashable] {

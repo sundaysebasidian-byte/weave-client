@@ -3,6 +3,7 @@ import SwiftUI
 
 struct ContentView: View {
     @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var vault: SubscriptionVault
     @State private var destination: MacDestination = .connection
 
     var body: some View {
@@ -11,6 +12,8 @@ struct ContentView: View {
             // Removed while locked, which also closes any sheet showing subscription contents.
             if preferences.locked {
                 LockView()
+            } else if !vault.isLoaded {
+                OpeningView()
             } else {
                 // Rebuilt when the palette or language changes so every colour and label is read again.
                 MainView(destination: $destination)
@@ -22,6 +25,24 @@ struct ContentView: View {
         .background(WeaveWindowChrome())
         .tint(.weaveTeal)
         .frame(minWidth: 900, minHeight: 620)
+    }
+}
+
+/// Shown while the keychain is read, which can wait on a password prompt from macOS.
+private struct OpeningView: View {
+    var body: some View {
+        VStack(spacing: 16) {
+            WeaveIconView(icon: .mark, size: 54)
+            Text(L("正在打开订阅库")).font(.system(size: 18, weight: .semibold))
+            Text(L("如果 macOS 询问钥匙串密码，请输入开机密码并点“始终允许”。"))
+                .font(.system(size: 13))
+                .foregroundStyle(Color.weaveMuted)
+                .multilineTextAlignment(.center)
+        }
+        .padding(32)
+        .foregroundStyle(Color.weaveInk)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.weaveCanvas.ignoresSafeArea())
     }
 }
 
