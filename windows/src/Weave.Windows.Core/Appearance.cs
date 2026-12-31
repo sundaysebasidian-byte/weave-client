@@ -30,9 +30,28 @@ public sealed record ThemeColors(string Base, string Card, string Ink, string Mu
 public sealed record ThemeSurfaces(string Sunk, string Line, string Stroke, string Container, string Track, string Segment,
     string SuccessFill, string CautionFill, string DangerFill);
 
-public sealed record AppearanceTheme(string Name, ThemeColors Light, ThemeColors Dark)
+public sealed record AppearanceTheme(string Name, ThemeColors Light, ThemeColors Dark, MonetArt? Art = null)
 {
     public ThemeColors For(bool dark) => dark ? Dark : Light;
+}
+
+/// <summary>
+/// The painting behind a painted theme, with the values macOS uses (MonetArt.swift). Ink and glaze belong to the painting
+/// only; cards and controls keep the palette's colours.
+/// </summary>
+/// <param name="Glaze">Opacity of the wash behind text on the painting, tuned per canvas so the text stays readable.</param>
+/// <param name="HeaderTop">Where on the canvas a page header is cut from, as a fraction of its height.</param>
+/// <param name="PreviewCentre">Where the theme picker's small picture is centred.</param>
+public sealed record MonetArt(string File, string LightInk, string LightGlaze, string DarkGlaze, string Glint,
+    double LightHome, double LightStrip, double DarkHome, double DarkStrip, double HeaderTop, double PreviewCentre)
+{
+    public const double CanvasWidth = 2048, CanvasHeight = 1280;
+    /// <summary>How far the painting is dimmed at night.</summary>
+    public const double NightShade = 0.5;
+
+    public string Ink(bool dark) => dark ? "F4EDE2" : LightInk;
+    public string Glaze(bool dark) => dark ? DarkGlaze : LightGlaze;
+    public double Shade(bool dark, bool home) => dark ? (home ? DarkHome : DarkStrip) : (home ? LightHome : LightStrip);
 }
 
 /// <summary>The user's choice: which theme and whether it follows Windows, or is pinned to light or dark.</summary>
@@ -96,16 +115,20 @@ public static class Appearance
                 Exact: new("24272C", "282B31", "2B2D33", "2C3037", "2E3238", "383C44", "173328", "3A2C12", "3E1E1D"))),
         new AppearanceTheme("印象日出",
             new("F3EDE3", "FFFBF4", "27324F", "5E657F", "A3A7B8", "2F3A64", "232C50", "FFFFFF", "0F7B0F", "9D5D00", "C42B1C"),
-            new("14161D", "23252E", "EFE8DE", "A2A5B4", "5B5F70", "E3A47E", "D38E66", "2A1710", "6CCB5F", "FCE100", "FF99A4")),
+            new("14161D", "23252E", "EFE8DE", "A2A5B4", "5B5F70", "E3A47E", "D38E66", "2A1710", "6CCB5F", "FCE100", "FF99A4"),
+            new("sunrise.jpg", "FFF8EC", "172C45", "172C45", "F58A4E", 0.52, 0.38, 0, 0, 0.24, 0.46)),
         new AppearanceTheme("睡莲",
             new("EBF0EB", "FAFDFA", "213A38", "566E6B", "A0B2AE", "2B5A55", "1F4642", "FFFFFF", "0F7B0F", "9D5D00", "C42B1C"),
-            new("0F1615", "1D2726", "E4EEE9", "93AAA4", "51635F", "8CC9B5", "6FB29D", "08201A", "6CCB5F", "FCE100", "FF99A4")),
+            new("0F1615", "1D2726", "E4EEE9", "93AAA4", "51635F", "8CC9B5", "6FB29D", "08201A", "6CCB5F", "FCE100", "FF99A4"),
+            new("lilies.jpg", "FFFDF6", "143A40", "143A40", "F0A0B4", 0.51, 0.34, 0, 0, 0.20, 0.62)),
         new AppearanceTheme("罂粟花田",
             new("F2EDE2", "FFFCF4", "33372D", "666A58", "ABAE9E", "4A5A3D", "37452F", "FFFFFF", "0F7B0F", "9D5D00", "C42B1C"),
-            new("15150F", "25251D", "EEEADD", "A3A28E", "5F5E50", "D8B36B", "C39D55", "231A06", "6CCB5F", "FCE100", "FF99A4")),
+            new("15150F", "25251D", "EEEADD", "A3A28E", "5F5E50", "D8B36B", "C39D55", "231A06", "6CCB5F", "FCE100", "FF99A4"),
+            new("poppy.jpg", "4A4256", "FFF9F0", "201A26", "DE4630", 0.05, 0.32, 0.16, 0.04, 0.27, 0.68)),
         new AppearanceTheme("暮色花园",
             new("EEEBEF", "FDFBFE", "2D2A48", "63617F", "ADACC0", "3E3A70", "2C2956", "FFFFFF", "0F7B0F", "9D5D00", "C42B1C"),
-            new("121120", "211F33", "EBE8F5", "9F9EBC", "5A5974", "B6A7EE", "9E8FDC", "17123A", "6CCB5F", "FCE100", "FF99A4")),
+            new("121120", "211F33", "EBE8F5", "9F9EBC", "5A5974", "B6A7EE", "9E8FDC", "17123A", "6CCB5F", "FCE100", "FF99A4"),
+            new("twilight.jpg", "FFF6E4", "22264E", "22264E", "F7B878", 0.43, 0.37, 0, 0, 0.30, 0.52)),
         new AppearanceTheme("星夜",
             new("ECEEF2", "FCFDFF", "1D2547", "5A6485", "A5ABC0", "242F63", "18214D", "FFFFFF", "0F7B0F", "9D5D00", "C42B1C"),
             new("0E1222", "1C2136", "EBEDF8", "98A2C8", "555E80", "E3C169", "CEA84F", "1E1704", "6CCB5F", "FCE100", "FF99A4")),

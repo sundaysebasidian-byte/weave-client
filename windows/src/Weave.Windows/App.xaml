@@ -362,11 +362,11 @@
             </Style>
 
             <!-- One setting, one card, as on Android: icon, name, and its control on the right. -->
-            <Style TargetType="local:SettingRow">
-                <Setter Property="MinHeight" Value="52"/><Setter Property="Padding" Value="16,0"/><Setter Property="CornerRadius" Value="{StaticResource WeaveRowRadius}"/><Setter Property="HorizontalAlignment" Value="Stretch"/><Setter Property="IsTabStop" Value="False"/>
+            <Style x:Key="SettingRowBase" TargetType="local:SettingRow">
+                <Setter Property="MinHeight" Value="52"/><Setter Property="Padding" Value="16,0"/><Setter Property="Background" Value="{ThemeResource WeaveCardBrush}"/><Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="{StaticResource WeaveRowRadius}"/><Setter Property="HorizontalAlignment" Value="Stretch"/><Setter Property="IsTabStop" Value="False"/>
                 <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="local:SettingRow">
                     <Grid x:Name="Root">
-                        <Border CornerRadius="{TemplateBinding CornerRadius}" Background="{ThemeResource WeaveCardBrush}" BorderBrush="{ThemeResource WeaveCardStrokeBrush}" BorderThickness="1"/>
+                        <Border CornerRadius="{TemplateBinding CornerRadius}" Background="{TemplateBinding Background}" BorderBrush="{ThemeResource WeaveCardStrokeBrush}" BorderThickness="{TemplateBinding BorderThickness}"/>
                         <Grid Padding="{TemplateBinding Padding}" ColumnSpacing="14">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                             <FontIcon Style="{StaticResource LineIcon}" Glyph="{TemplateBinding Icon}" Foreground="{ThemeResource WeaveMutedBrush}" AutomationProperties.AccessibilityView="Raw"/>
@@ -376,9 +376,12 @@
                     </Grid>
                 </ControlTemplate></Setter.Value></Setter>
             </Style>
+            <Style TargetType="local:SettingRow" BasedOn="{StaticResource SettingRowBase}"/>
+            <!-- A row inside a section's one card. -->
+            <Style x:Key="GroupedSettingRow" TargetType="local:SettingRow" BasedOn="{StaticResource SettingRowBase}"><Setter Property="Background" Value="Transparent"/><Setter Property="BorderThickness" Value="0"/><Setter Property="CornerRadius" Value="0"/></Style>
             <!-- The same card as a way to somewhere else. -->
-            <Style TargetType="local:LinkRow">
-                <Setter Property="MinHeight" Value="52"/><Setter Property="Padding" Value="16,0"/><Setter Property="CornerRadius" Value="{StaticResource WeaveRowRadius}"/><Setter Property="HorizontalAlignment" Value="Stretch"/><Setter Property="UseSystemFocusVisuals" Value="True"/>
+            <Style x:Key="LinkRowBase" TargetType="local:LinkRow">
+                <Setter Property="MinHeight" Value="52"/><Setter Property="Padding" Value="16,0"/><Setter Property="Background" Value="{ThemeResource WeaveCardBrush}"/><Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="{StaticResource WeaveRowRadius}"/><Setter Property="HorizontalAlignment" Value="Stretch"/><Setter Property="UseSystemFocusVisuals" Value="True"/>
                 <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="local:LinkRow">
                     <Grid x:Name="Root">
                         <VisualStateManager.VisualStateGroups>
@@ -389,7 +392,7 @@
                                 <VisualState x:Name="Disabled"><VisualState.Setters><Setter Target="Root.Opacity" Value="0.4"/></VisualState.Setters></VisualState>
                             </VisualStateGroup>
                         </VisualStateManager.VisualStateGroups>
-                        <Border CornerRadius="{TemplateBinding CornerRadius}" Background="{ThemeResource WeaveCardBrush}" BorderBrush="{ThemeResource WeaveCardStrokeBrush}" BorderThickness="1"/>
+                        <Border CornerRadius="{TemplateBinding CornerRadius}" Background="{TemplateBinding Background}" BorderBrush="{ThemeResource WeaveCardStrokeBrush}" BorderThickness="{TemplateBinding BorderThickness}"/>
                         <Border x:Name="Hover" CornerRadius="{TemplateBinding CornerRadius}" Background="Transparent"/>
                         <Grid Padding="{TemplateBinding Padding}" ColumnSpacing="14">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -401,6 +404,9 @@
                     </Grid>
                 </ControlTemplate></Setter.Value></Setter>
             </Style>
+            <Style TargetType="local:LinkRow" BasedOn="{StaticResource LinkRowBase}"/>
+            <!-- A row inside a section's one card. -->
+            <Style x:Key="GroupedLinkRow" TargetType="local:LinkRow" BasedOn="{StaticResource LinkRowBase}"><Setter Property="Background" Value="Transparent"/><Setter Property="BorderThickness" Value="0"/><Setter Property="CornerRadius" Value="0"/></Style>
 
             <Style x:Key="SegmentTrack" TargetType="Border">
                 <Setter Property="Background" Value="{ThemeResource WeaveSunkBrush}"/><Setter Property="CornerRadius" Value="14"/><Setter Property="Padding" Value="3"/><Setter Property="HorizontalAlignment" Value="Right"/><Setter Property="VerticalAlignment" Value="Center"/>

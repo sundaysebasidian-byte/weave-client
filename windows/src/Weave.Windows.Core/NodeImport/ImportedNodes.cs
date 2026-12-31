@@ -17,6 +17,8 @@ internal enum SkipReason
     Option,
     /// <summary>The user does not want to see it.</summary>
     Hidden,
+    /// <summary>A node collection that could not be downloaded or read.</summary>
+    Unreachable,
 }
 
 /// <summary><paramref name="Name"/> is the provider's label, or null when none could be read. Never raw text: it could hold a password.</summary>
@@ -28,6 +30,7 @@ internal sealed record SkippedNode(string? Name, SkipReason Reason)
         SkipReason.Incomplete => "缺少必要字段",
         SkipReason.Option => "含不受支持的选项",
         SkipReason.Hidden => "按设置隐藏",
+        SkipReason.Unreachable => "节点集合下载失败",
         _ => "格式无效",
     });
 
