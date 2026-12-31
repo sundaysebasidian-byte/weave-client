@@ -34,5 +34,5 @@ Share links contain decryption keys: keep them private. They expire in five minu
 Allow sharing only on trusted Private networks if Windows Firewall asks; do not disable the firewall.
 Camera scanning requires Windows camera permission. Browser privacy experiments require installed Edge WebView2 Runtime.
 These experiments describe only the embedded browser, not all applications. No-result means unknown, not safe.
-Full Android feature parity, automatic startup, background paired sync and a system-wide kill switch are not included.
+Background paired sync and a system-wide kill switch are not included.
 High-DPI rendering is supported; 120/144 Hz zero-drop performance has not been verified on physical hardware.
