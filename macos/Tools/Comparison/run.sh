@@ -12,7 +12,7 @@ else
 fi
 clang -Wall -Werror -O2 "$tools/usage.c" -o "$w/usage"
 swiftc "$tools/window.swift" -o "$w/window"
-if [[ -z "${3:-}" || -n "${RELEASE_SHA:-}" ]]; then
+if [[ -z "${3:-}" || ( -n "${RELEASE_SHA:-}" && "${OTA_ONLY:-0}" != 1 ) ]]; then
   swift build --package-path macos -c release --product WeaveServiceProbe
   probe="$(swift build --package-path macos -c release --show-bin-path)/WeaveServiceProbe"
 fi
@@ -90,6 +90,10 @@ if [[ -n "${3:-}" ]]; then
   "$w/window" environment
   # Keep independent signed-package acceptance available if the previous
   # client's install UI is unavailable, without silently installing anything.
+  if [[ "${OTA_ONLY:-0}" == 1 ]]; then
+    python3 -u "$tools/ota.py" "$out" "$w" "$old" "${new[0]}"
+    exit 0
+  fi
   status=0
   python3 -u "$tools/ota.py" "$out" "$w" "$old" "${new[0]}" || status=$?
   "$w/window" quit || true

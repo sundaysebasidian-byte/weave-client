@@ -30,7 +30,7 @@ def window(title):
         ident=info.splitlines()[0].split()[-1]
         file=out/(title+'.png')
         cmd('screencapture','-x','-l',ident,file,check=False)
-        if title in ('ready','restarted','restored') and file.is_file():
+        if title in ('ready','restarted','restored','failure','home','checked') and file.is_file():
             import base64
             jpeg=w/'demo.jpg'
             cmd('sips','-s','format','jpeg','-s','formatOptions','70','-Z','750',file,'--out',jpeg)
@@ -84,6 +84,93 @@ def press():
         end tell
         return "missing"
     end tell''',timeout=8)
+
+def feed():
+    import urllib.request,urllib.error
+    req=urllib.request.Request("https://api.github.com/repos/sundaysebasidian-byte/weave-client/releases?per_page=50",
+         headers={'User-Agent':'Weave-Update','Accept':'application/vnd.github+json'})
+    try:
+        with urllib.request.urlopen(req,timeout=30) as reply:
+            data=reply.read()
+            latest=next((r for r in json.loads(data) if r.get('tag_name')=='macos-v0.4.0'),{})
+            eligible=any(a.get('name')=='Weave-macOS-0.4.0-arm64.zip' and a.get('digest')=='sha256:'+os.environ['RELEASE_SHA']
+                        for a in latest.get('assets',[]))
+            receipt('anonymous-feed',code=reply.status,size=len(data),expected=eligible,remaining=reply.headers.get('x-ratelimit-remaining'))
+    except urllib.error.HTTPError as e:
+        receipt('anonymous-feed',code=e.code,remaining=e.headers.get('x-ratelimit-remaining'))
+    except Exception as e:receipt('anonymous-feed',error=type(e).__name__)
+
+def controls(action):
+    script='''on run argv
+        set operation to item 1 of argv
+        tell application "System Events"
+            tell first application process whose bundle identifier is "io.weave.client.macos"
+                set frontmost to true
+                set allLabels to ""
+                repeat with el in entire contents of window 1
+                    try
+                        set kind to role of el
+                        if kind is "AXButton" or kind is "AXStaticText" then
+                            set choices to {}
+                            try
+                                set end of choices to name of el as text
+                            end try
+                            try
+                                set end of choices to description of el as text
+                            end try
+                            try
+                                set end of choices to value of el as text
+                            end try
+                            repeat with tagName in choices
+                                set v to tagName as text
+                                if kind is "AXButton" then
+                                    if operation is "settings" and (v is "设置" or v is "Settings") then
+                                        click el
+                                        return "settings"
+                                    end if
+                                    if operation is "check" and (v is "检查更新" or v is "Check for updates") then
+                                        click el
+                                        return "check"
+                                    end if
+                                end if
+                                if v contains "更新" or v contains "下载" or v contains "版本" or v contains "签名" or v contains "update" or v contains "download" or v contains "签" or v contains "安装" or v contains "失败" then
+                                    set allLabels to allLabels & " / " & v
+                                end if
+                            end repeat
+                        end if
+                    end try
+                end repeat
+                return allLabels
+            end tell
+        end tell
+    end run'''
+    return cmd('osascript','-e',script,action,check=False,timeout=18)[:600]
+def observation():
+    checked=bool(cmd("defaults","read",bid,'weave.macos.update-checked',check=False))
+    receipt('observation',checked=checked,automatic=pref("auto-update-app"),cache=root.is_dir(),
+            zip=(root/'update.zip').is_file(),stagePresent=(staged/'Contents/Info.plist').is_file())
+def wait_stage():
+    ready=lambda:(staged/'Contents/Info.plist').is_file()
+    for _ in range(90):
+        if ready():return
+        time.sleep(.5)
+    observation()
+    feed()
+    window('home')
+    action=controls('settings')
+    time.sleep(1.5)
+    receipt('auto-check',selectedSettings=action=='settings',visibleStatus=controls('read'))
+    if ready():return
+    result=controls('check')
+    receipt('manual-check',pressed=result=='check')
+    for _ in range(120):
+        if ready():return
+        time.sleep(.5)
+    observation()
+    receipt('no-stage',visibleStatus=controls('read'))
+    window('checked')
+    raise RuntimeError('The running client has not staged the new bundle')
+
 def install():
     assert not pid() and not (root/'update.zip').exists()
     old_hash=validate(old,'0.3.0')
@@ -92,8 +179,9 @@ def install():
     cmd('open','-n',old)
     before=condition(pid,15)
     receipt('launch',version='0.3.0',oldBinary=old_hash,leaf=leaf)
-    condition(lambda: (staged/'Contents/Info.plist').is_file(),130)
+    wait_stage()
     time.sleep(5)
+    observation()
     ready=validate(staged,expected)
     assert ready==new_hash
     assert digest(root/'update.zip')==os.environ['RELEASE_SHA']
@@ -106,7 +194,9 @@ def install():
     receipt('automation',helper=allowed,systemEvents=ui_enabled)
     if ui_enabled!='true':
         raise RuntimeError('System accessibility permission unavailable. Do not approve on behalf of the user.')
-    assert press()=='pressed'
+    result=press()
+    receipt('installation-button',pressed=result=='pressed')
+    assert result=='pressed'
     after=condition(lambda: pid() if pid() and pid()!=before else '',45)
     time.sleep(4)
     assert pid()==after
