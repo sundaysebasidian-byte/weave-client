@@ -13,7 +13,7 @@ jobs:
   compare:
     if: github.repository_id == '1335945585' && github.repository_owner_id == '292981763'
     runs-on: macos-26
-    timeout-minutes: 35
+    timeout-minutes: 42
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:

@@ -1,6 +1,11 @@
 import AppKit
+import ApplicationServices
 import CoreGraphics
 let action = CommandLine.arguments[1]
+if action == "environment" {
+    print("screen-scale", NSScreen.main?.backingScaleFactor ?? 0, "reduce-motion", NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+    exit(0)
+}
 if action == "capture-access" { print(CGPreflightScreenCaptureAccess()); exit(0) }
 if action == "trusted" { print(AXIsProcessTrusted()); exit(0) }
 guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: "io.weave.client.macos").first else { exit(1) }

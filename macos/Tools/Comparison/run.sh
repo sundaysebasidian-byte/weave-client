@@ -73,7 +73,11 @@ defaults write io.weave.client.macos weave.macos.auto-update-app -bool false
 defaults write io.weave.client.macos weave.macos.reconnect-on-failure -bool true
 defaults write io.weave.client.macos weave.macos.language -string zh-CN
 defaults write io.weave.client.macos weave.macos.menu-bar -bool true
-defaults read com.apple.universalaccess reduceMotion || true
+if [[ -z "${3:-}" ]]; then
+  # Match the original measure-resources.sh on this disposable CI account.
+  defaults write com.apple.universalaccess reduceMotion -bool false || true
+  "$w/window" environment
+fi
 sw_vers
 sysctl -n hw.model hw.memsize hw.logicalcpu
 if [[ -n "${3:-}" ]]; then

@@ -183,6 +183,48 @@ def key(k,shift=False):
         print("System Events timed out")
     time.sleep(1.6)
 
+def menu():
+    # Read only our own menu items. Ignore unrelated system windows and consent prompts.
+    script = """tell application "System Events"
+        tell first application process whose bundle identifier is "io.weave.client.macos"
+            set extra to first menu bar item of menu bar 2
+            click extra
+            delay 1
+            set labels to name of every menu item of menu 1 of extra
+            key code 53
+            return labels as text
+        end tell
+    end tell"""
+    try:
+        result=subprocess.run(["osascript","-e",script],timeout=7,stdout=subprocess.PIPE,text=True)
+        titles=result.stdout
+        record(dict(label="menu",opened=bool(titles),status="Weave" in titles,
+                    reconnect=any(s in titles for s in ["重新连接","Reconnect"]),
+                    mini=any(s in titles for s in ["迷你窗口","Mini window","Mini Window"])))
+    except (OSError,subprocess.TimeoutExpired):
+        record(dict(label="menu",opened=False))
+
+def painting(app,n):
+    label=("previous" if app==old else "candidate")+f"-monet-{n}"
+    print("BEGIN",label)
+    assert not pids(False) and not proxy_port()
+    cmd("defaults","write",bundle,"weave.macos.tun-enabled","-bool","false")
+    cmd("defaults","write",bundle,"weave.macos.palette","-string","sunrise")
+    try:
+        cmd("open","-n",app)
+        ids,proxy=wait_ready(False)
+        time.sleep(11)
+        assert capture(label)
+        measure(label+"-home",ids,proxy,30,False)
+        measure(label+"-hot",ids,proxy,15,True)
+    finally:
+        cmd(w/"window","quit",check=False)
+        for _ in range(100):
+            if not pids(False):break
+            time.sleep(.2)
+        cmd("defaults","write",bundle,"weave.macos.palette","-string","system")
+        assert not pids(False) and not proxy_port()
+
 def pair(app,tun,iteration,seconds):
     label=("previous" if app==old else "candidate")+"-"+("tun" if tun else "proxy")+f"-{iteration}"
     print("BEGIN",label)
@@ -198,7 +240,7 @@ def pair(app,tun,iteration,seconds):
         measure(label+"-cold",ids,proxy,5,False)
         assert capture(label+"-open")
         time.sleep(10)
-        measure(label+"-home",ids,proxy,12,False)
+        measure(label+"-home",ids,proxy,30 if not tun else 12,False)
         measure(label+"-hot",ids,proxy,seconds,True)
         measure(label+"-capacity",ids,proxy,3,True,0)
         key("w")
@@ -208,6 +250,7 @@ def pair(app,tun,iteration,seconds):
         else:
             record(dict(label=label,windowClose=False))
         if app==new:
+            if not tun and iteration==2:menu()
             key("m",True)
             mini=capture(label+"-mini")
             record(dict(label=label,miniVisible=bool(mini and "328 " in mini)))
@@ -290,4 +333,6 @@ with OriginServer(("127.0.0.1",18999),Origin) as server:
                     if pids(False) or proxy_port() or device().startswith("utun"):raise
                     continue
             if any(i[0]==mode for i in issues): break
+    for n,order in enumerate([[new,old],[old,new]],1):
+        for app in order:painting(app,n)
     assert not issues,issues
