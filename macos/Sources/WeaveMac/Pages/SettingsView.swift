@@ -281,7 +281,7 @@ private struct PortField: View {
                 }
             }
             SheetField(prompt: L("自动"), text: $value, monospaced: true)
-                .frame(width: 92)
+                .frame(width: 118)
                 .onSubmit(save)
             Button(L("保存"), action: save)
         }
