@@ -57,16 +57,21 @@ struct RoutingCoreTests {
         let catalog = RoutingPlan.Service(id: "ai", exit: .reject, domains: ["+.service.test"])
         try await withCore(upstream, plan: RoutingPlan(cnDirect: true, rules: [.init(.suffix, "blocked.test", .reject)],
                                                       services: [catalog])) { port in
-            #expect(try fetch("http://open.test/", through: port) == "weave-session-upstream")
-            #expect(try fetch("http://a.blocked.test/", through: port) != "weave-session-upstream")
-            #expect(try fetch("http://a.service.test/", through: port) != "weave-session-upstream")
+            let open = try fetch("http://open.test/", through: port)
+            let blocked = try fetch("http://a.blocked.test/", through: port)
+            let service = try fetch("http://a.service.test/", through: port)
+            #expect(open == "weave-session-upstream")
+            #expect(blocked != "weave-session-upstream")
+            #expect(service != "weave-session-upstream")
         }
         // The same request is refused once the program asking has its own rule.
         try await withCore(upstream, plan: RoutingPlan(rules: [.init(.app, "/usr/bin/curl", .reject)])) { port in
-            #expect(try fetch("http://open.test/", through: port) != "weave-session-upstream")
+            let refused = try fetch("http://open.test/", through: port)
+            #expect(refused != "weave-session-upstream")
         }
         try await withCore(upstream, plan: RoutingPlan(mode: .global, rules: [.init(.app, "/usr/bin/curl", .reject)])) { port in
-            #expect(try fetch("http://open.test/", through: port) == "weave-session-upstream")
+            let global = try fetch("http://open.test/", through: port)
+            #expect(global == "weave-session-upstream")
         }
     }
 

@@ -57,7 +57,7 @@ package struct CoreTelemetry: Sendable {
         return try Self.parseConnections(data)
     }
 
-    static func parseConnections(_ data: Data) throws -> [CoreConnection] {
+    package static func parseConnections(_ data: Data) throws -> [CoreConnection] {
         struct Reply: Decodable {
             struct Metadata: Decodable {
                 let network: String?

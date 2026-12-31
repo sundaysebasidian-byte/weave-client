@@ -2,6 +2,7 @@ import AppKit
 import CryptoKit
 import SwiftUI
 import Testing
+import WeaveCoreRuntime
 @testable import WeaveMac
 
 @Suite("Home screen") @MainActor
@@ -87,11 +88,12 @@ struct HomeScreenTests {
             throw WeaveMacError.message("No system commands expected")
         })
         let model = AppModel(vault: vault, core: MihomoController(systemProxy: proxy), defaults: defaults)
-        model.updateRouting {
-            $0.apps = [AppRule(path: "/Applications/Safari.app", name: "Safari", exit: .direct)]
-            $0.services = ["ai": .auto(vault.subscriptions[1].id), "streaming": .node(vault.subscriptions[0].id, "香港 01")]
-            $0.rules = [LocalRule(kind: .suffix, value: "example.com", exit: .direct),
-                        LocalRule(kind: .cidr, value: "203.0.113.0/24", exit: .reject)]
+        let first = vault.subscriptions[0].id, second = vault.subscriptions[1].id
+        model.updateRouting { (settings: inout RoutingSettings) in
+            settings.apps = [AppRule(path: "/Applications/Safari.app", name: "Safari", exit: .direct)]
+            settings.services = ["ai": ExitChoice.auto(second), "streaming": ExitChoice.node(first, "香港 01")]
+            settings.rules = [LocalRule(kind: .suffix, value: "example.com", exit: .direct),
+                              LocalRule(kind: .cidr, value: "203.0.113.0/24", exit: .reject)]
         }
         for language in [WeaveLanguage.zhHans, .en, .de, .ar] {
             Localization.current = language
