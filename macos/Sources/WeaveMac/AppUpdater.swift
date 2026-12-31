@@ -40,6 +40,24 @@ final class AppUpdater: ObservableObject {
     private let defaults: UserDefaults
     private var release: UpdateFeed.Release?
     private var prepared: URL?
+    @Published private(set) var installationIssue: String?
+
+    func dismissInstallationIssue() {
+        installationIssue = nil
+    }
+
+    private func installationFailed(_ reason: String) {
+        installationIssue = reason
+        state = .failed(reason)
+    }
+
+    /// Expose the previous signed bundle for a deliberate, manual recovery, never a silent downgrade.
+    static var previousFolder: URL {
+        root.deletingLastPathComponent().appendingPathComponent("previous", isDirectory: true)
+    }
+    func revealPrevious() {
+        NSWorkspace.shared.open(Self.previousFolder)
+    }
     private var timer: Task<Void, Never>?
 
     init(defaults: UserDefaults) {
@@ -109,6 +127,7 @@ final class AppUpdater: ObservableObject {
         case .checking, .downloading, .ready: return
         default: break
         }
+        if installationIssue != nil { installationIssue = nil }
         if case .failed = state, prepared != nil {
             state = .idle
             await recoverDownload()
@@ -164,7 +183,7 @@ final class AppUpdater: ObservableObject {
             // A translocated or read-only copy cannot be replaced; the user moves the new one.
             guard !current.path.contains("/AppTranslocation/"), FileManager.default.isWritableFile(atPath: parent.path) else {
                 NSWorkspace.shared.activateFileViewerSelecting([prepared])
-                state = .failed(L("无法原地替换。请退出 Weave，把访达中选中的新版本拖进“应用程序”。"))
+                installationFailed(L("无法原地替换。请退出 Weave，把访达中选中的新版本拖进“应用程序”。"))
                 return
             }
             let relaunch = Process()
@@ -175,7 +194,7 @@ final class AppUpdater: ObservableObject {
                 try Self.verify(installed, version: version)
             }, launch: { try relaunch.run() })
             // Keep the previous app available outside the update staging area.
-            let previous = Self.root.deletingLastPathComponent().appendingPathComponent("previous", isDirectory: true)
+            let previous = Self.previousFolder
             if let _ = try? FileManager.default.createDirectory(at: previous, withIntermediateDirectories: true,
                                                                 attributes: [.posixPermissions: 0o700]) {
                 let path = previous.appendingPathComponent("Weave-\(Self.currentVersion).app", isDirectory: true)
@@ -184,9 +203,9 @@ final class AppUpdater: ObservableObject {
             defaults.removeObject(forKey: Self.stagedKey)
             NSApplication.shared.terminate(nil)
         } catch let error as CocoaError where error.code == .fileWriteNoPermission {
-            state = .failed(L("系统拦下了更新。请在“设置 › 系统权限”里打开“App 管理”并允许 Weave，然后重试。"))
+            installationFailed(L("系统拦下了更新。请在“设置 › 系统权限”里打开“App 管理”并允许 Weave，然后重试。"))
         } catch {
-            state = .failed(describe(error))
+            installationFailed(describe(error))
         }
     }
 

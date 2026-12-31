@@ -145,6 +145,19 @@ private struct MainView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Color.weaveCanvas)
         }
+        if let issue = model.updater.installationIssue {
+            HStack(spacing: 12) {
+                Text(issue).font(.callout).fixedSize(horizontal: false, vertical: true)
+                Spacer()
+                Button(L("检查更新")) { Task { await model.updater.check() } }
+                WeaveIconButton(symbol: "xmark", label: "关闭") { model.updater.dismissInstallationIssue() }
+            }
+            .foregroundStyle(Color.weaveInk)
+            .padding(.vertical, 8)
+            .padding(.horizontal, 16)
+            .weaveRaised(radius: 18)
+            .padding(.top, 8)
+        }
         if case let .ready(version) = model.updater.state {
             HStack(spacing: 12) {
                 Text(L("%@ 已下载，重启后生效", version)).font(.callout)
