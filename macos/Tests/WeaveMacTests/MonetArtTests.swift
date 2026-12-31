@@ -5,7 +5,7 @@ import Testing
 
 @Suite("Painted themes") @MainActor
 struct MonetArtTests {
-    private static let arts: [MonetArt] = [.sunrise, .lilies, .poppy, .twilight]
+    nonisolated private static let arts: [MonetArt] = [.sunrise, .lilies, .poppy, .twilight]
 
     /// Text sits straight on the painting, so 95% of the strokes behind it must leave it readable.
     @Test(arguments: arts, [false, true])

@@ -91,7 +91,7 @@ struct SettingsView: View {
                     Button(L("2 小时后")) { model.scheduleDisconnect(minutes: 120) }
                     Button(L("4 小时后")) { model.scheduleDisconnect(minutes: 240) }
                 }
-                .frame(maxWidth: 130)
+                .fixedSize()
             }
         }
     }

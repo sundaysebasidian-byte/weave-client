@@ -69,8 +69,10 @@ package struct SubscriptionContent: @unchecked Sendable {
     /// link list whose caption merely says "proxies: nearby servers" does not count.
     static func hasNodeSection(_ text: String) -> Bool {
         guard text.contains("prox") else { return false }
-        return text.range(of: #"(?:^|[\n\r,{])[ \t]*["']?(?:proxies|proxy-providers)["']?[ \t]*:[ \t]*(?:&\S+[ \t]*)?(?:$|[\r\n#\[{]|\*\S)"#,
-                          options: .regularExpression) != nil
+        // Not String.range(of:), which on macOS misses a match that ends with a line break.
+        let pattern = #"(?:^|[\n\r,{])[ \t]*["']?(?:proxies|proxy-providers)["']?[ \t]*:[ \t]*(?:&\S+[ \t]*)?(?:$|[\r\n#\[{]|\*\S)"#
+        return (try? NSRegularExpression(pattern: pattern))?
+            .firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
     }
 
     private mutating func readClash(_ text: String, nested: Bool) throws {

@@ -47,8 +47,19 @@ SWIFT
 mkdir -p "$library"
 address="$(ipconfig getifaddr en0 || echo 127.0.0.1)"
 swift "$w/seed.swift" "$key" "$library/subscriptions.enc" "$address"
-security add-generic-password -A -U -s io.weave.client.macos -a subscription-master-key-v1 -X "$key" "$HOME/Library/Keychains/login.keychain-db" ||
-  security add-generic-password -A -U -s io.weave.client.macos -a subscription-master-key-v1 -X "$key"
+# A keychain of its own, so that its password is known and the apps can be allowed without a prompt.
+security create-keychain -p measure "$w/measure.keychain"
+security set-keychain-settings "$w/measure.keychain"
+security unlock-keychain -p measure "$w/measure.keychain"
+security default-keychain -d user -s "$w/measure.keychain"
+security list-keychains -d user -s "$w/measure.keychain" "$HOME/Library/Keychains/login.keychain-db"
+security add-generic-password -A -s io.weave.client.macos -a subscription-master-key-v1 -X "$key" "$w/measure.keychain"
+partitions=apple-tool:,apple:
+for item in "$@"; do
+  hash="$(codesign -dvvv "${item#*=}" 2>&1 | sed -n 's/^CDHash=//p')"
+  partitions+=",cdhash:$hash"
+done
+security set-generic-password-partition-list -S "$partitions" -s io.weave.client.macos -a subscription-master-key-v1 -k measure "$w/measure.keychain" >/dev/null
 defaults write io.weave.client.macos weave.macos.permission-guide -bool true
 defaults write io.weave.client.macos weave.macos.tun-enabled -bool false
 
@@ -64,8 +75,8 @@ measure() { # name state app
     start="$(awk -v p="$pid" '$1 == p { print $2 }' "$before")"; now="$(cputime "$pid")"
     [[ -n "$now" ]] || continue
     cpu="$(awk -v a="$start" -v b="$now" -v s="$seconds" 'BEGIN { printf "%.2f", (b - a) / s * 100 }')"
-    memory="$(sudo footprint -p "$pid" 2>/dev/null | awk '/Footprint:/ { for (i = 1; i < NF; i++) if ($i == "Footprint:") { v = $(i + 1); u = $(i + 2) } } END { if (u == "KB") v /= 1024; if (u == "GB") v *= 1024; printf "%.1f", v }')"
-    command="$(basename "$(ps -o comm= -p "$pid")")"
+    memory="$(sudo footprint -p "$pid" 2>/dev/null | awk '/Footprint:/ { for (i = 1; i < NF; i++) if ($i == "Footprint:") { v = $(i + 1); u = $(i + 2) } } END { if (u == "KB") v /= 1024; if (u == "GB") v *= 1024; printf "%.1f", v }' || true)"
+    command="$(basename "$(ps -o comm= -p "$pid" || echo gone)")"
     echo "$1,$2,$command,$cpu,$memory" >> "$out/processes.csv"
     if [[ "$pid" != "$windows" ]]; then
       sum_cpu="$(awk -v a="$sum_cpu" -v b="$cpu" 'BEGIN { print a + b }')"

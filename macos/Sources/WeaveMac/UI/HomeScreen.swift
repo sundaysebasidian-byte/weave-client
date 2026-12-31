@@ -120,7 +120,8 @@ struct HomeScreen: View {
                 .lineLimit(3)
                 .frame(maxWidth: 520, alignment: .leading)
             if display.needsService, display.state == .failed {
-                Button(L("去设置安装 TUN 服务")) { actions.open(.settings) }
+                let install = Button(L("去设置安装 TUN 服务")) { actions.open(.settings) }
+                if painted { install.buttonStyle(.weavePrimary) } else { install }
             }
         }
     }

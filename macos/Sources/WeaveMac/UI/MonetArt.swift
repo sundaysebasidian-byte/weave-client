@@ -43,7 +43,7 @@ enum MonetArt: String {
         switch (self, dark) {
         case (.sunrise, false): home ? 0.52 : 0.38
         case (.lilies, false): home ? 0.51 : 0.34
-        case (.poppy, false): home ? 0.05 : 0.20
+        case (.poppy, false): home ? 0.05 : 0.32
         case (.twilight, false): home ? 0.43 : 0.37
         case (.poppy, true): home ? 0.16 : 0.04
         default: 0
