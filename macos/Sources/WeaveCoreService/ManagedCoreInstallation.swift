@@ -1,6 +1,7 @@
 import Darwin
 import Foundation
 import WeaveCoreBroker
+import WeaveCoreRuntime
 
 struct InstallationCleanupFailure: Error {
     let directory: URL
@@ -193,15 +194,9 @@ package final class ManagedCoreInstallation: Sendable {
                                     info.st_mode & 0o111 == 0 ? 0o600 : 0o700)
                 guard output >= 0 else { throw InstallationError.unsafePath }
                 defer { close(output) }
-                let reader = FileHandle(fileDescriptor: input, closeOnDealloc: false)
-                let writer = FileHandle(fileDescriptor: output, closeOnDealloc: false)
-                var length: Int64 = 0
-                while let data = try reader.read(upToCount: 64 * 1024), !data.isEmpty {
-                    length += Int64(data.count)
-                    guard length <= info.st_size else { throw InstallationError.changedCore }
-                    try writer.write(contentsOf: data)
-                }
-                guard length == info.st_size, fsync(output) == 0 else { throw InstallationError.changedCore }
+                do { try ExactFileStream.copy(input, to: output, count: info.st_size) }
+                catch { throw InstallationError.changedCore }
+                guard fsync(output) == 0 else { throw InstallationError.changedCore }
             }
         }
     }

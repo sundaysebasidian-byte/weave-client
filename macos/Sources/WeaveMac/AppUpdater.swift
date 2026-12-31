@@ -242,13 +242,11 @@ final class AppUpdater: ObservableObject {
             defer { try? FileManager.default.removeItem(at: archive) }
             let file = try FileHandle(forReadingFrom: archive)
             defer { try? file.close() }
-            var hash = SHA256(), count = 0
-            while let chunk = try file.read(upToCount: 256 * 1024), !chunk.isEmpty {
-                count += chunk.count
-                guard count <= release.size else { break }
-                hash.update(data: chunk)
-            }
-            guard count == release.size, hash.finalize().map({ String(format: "%02x", $0) }).joined() == release.sha256 else {
+            var hash = SHA256()
+            do {
+                try ExactFileStream.read(file.fileDescriptor, count: Int64(release.size)) { hash.update(bufferPointer: $0) }
+            } catch { throw WeaveMacError.message("更新包校验失败，已丢弃") }
+            guard hash.finalize().map({ String(format: "%02x", $0) }).joined() == release.sha256 else {
                 throw WeaveMacError.message("更新包校验失败，已丢弃")
             }
             let folder = root.appendingPathComponent("unpacked", isDirectory: true)
