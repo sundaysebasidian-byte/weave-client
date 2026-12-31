@@ -24,6 +24,26 @@ struct SubscriptionSelectionTests {
         #expect(model.nodes(of: id).isEmpty)
     }
 
+    @Test func automaticReviewIncludesRelaysAndRejectsStaleCommits() async throws {
+        let original = MacSubscription(id: UUID(), name: "Test", source: "local", payload: """
+        proxies:
+        - {name: relay, type: socks5, server: relay.invalid, port: 1080}
+        - {name: exit, type: socks5, server: example.invalid, port: 1081, dialer-proxy: relay}
+        - {name: other, type: socks5, server: other.invalid, port: 1082}
+        """, nodeCount: 3, updatedAt: Date())
+        let changed = original.payload.replacingOccurrences(of: "relay.invalid", with: "changed.invalid")
+        #expect(try AutomaticRefresh(original: original, payload: changed, protected: ["exit"]).protectedChanged)
+        #expect(try !AutomaticRefresh(original: original, payload: changed, protected: ["other"]).protectedChanged)
+        let fixture = try await Fixture()
+        defer { fixture.close() }
+        let sub = fixture.vault.subscriptions[0]
+        let update = try AutomaticRefresh(original: sub, payload: payload("Beta"), protected: [])
+        try fixture.vault.applyAutomatic(update, usage: nil, hours: 12)
+        #expect(fixture.vault.subscriptions[0].previous == sub.payload)
+        #expect(throws: (any Error).self) { try fixture.vault.applyAutomatic(update, usage: nil, hours: 24) }
+        #expect(fixture.vault.subscriptions[0].serverHours == 12)
+    }
+
     @Test func unattendedRefreshPreservesFixedAndRoutedNodes() async throws {
         let fixture = try await Fixture()
         defer { fixture.close() }

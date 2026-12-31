@@ -62,6 +62,21 @@ package struct ClashProviderDocument {
         })
     }
 
+    /// A pinned exit must keep its connection parameters and every relay it dials through.
+    /// Do not expose the provider's fields or secrets to the UI.
+    package func preserves(_ pinned: Set<String>, from previous: Self) throws -> Bool {
+        let before = Dictionary(uniqueKeysWithValues: zip(previous.names, previous.proxies.sequence!))
+        let after = Dictionary(uniqueKeysWithValues: zip(names, proxies.sequence!))
+        var pending = Array(pinned), seen = Set<String>()
+        while let name = pending.popLast() {
+            guard seen.insert(name).inserted else { continue }
+            guard let old = before[name], let new = after[name],
+                  try Yams.serialize(node: old).utf8.elementsEqual(Yams.serialize(node: new).utf8) else { return false }
+            if let relay = old["dialer-proxy"]?.string, !relay.isEmpty { pending.append(relay) }
+        }
+        return true
+    }
+
     package func sanitized() throws -> String {
         try Self.document(proxies)
     }
