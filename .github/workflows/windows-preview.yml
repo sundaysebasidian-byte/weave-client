@@ -11,7 +11,7 @@ permissions:
 jobs:
   build:
     runs-on: windows-2022
-    timeout-minutes: 25
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Validate native installer storage boundary
@@ -219,6 +219,15 @@ jobs:
           & $compiler "/DBuildId=$env:GITHUB_SHA" windows/installer.iss
           if ($LASTEXITCODE -ne 0) { throw 'Installer build failed' }
           Get-FileHash windows/artifacts/installer/*.exe -Algorithm SHA256 | Format-List
+      - name: Upgrade the released tray app
+        shell: pwsh
+        env:
+          WEAVE_ISOLATED_INSTALLER_TEST: '1'
+        run: |
+          $released = "$env:RUNNER_TEMP/Weave-Windows-0.5.6-x64-Setup.exe"
+          Invoke-WebRequest 'https://github.com/sundaysebasidian-byte/weave-client/releases/download/windows-v0.5.6/Weave-Windows-0.5.6-x64-Setup.exe' -OutFile $released
+          if ((Get-FileHash $released -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'ef919a04ae4096cd749b90b0a6454dc7f36c10a76c443a2e3fe5f5f2c437abc6') { throw 'Released installer hash mismatch' }
+          ./windows/tests/Test-UpgradeFromRelease.ps1 -ReleasedInstaller $released
       - name: Validate machine installer transactions
         shell: pwsh
         env:

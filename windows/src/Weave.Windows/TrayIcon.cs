@@ -33,7 +33,7 @@ internal sealed class TrayIcon : IDisposable
     private readonly Action<string> _feedback;
     private bool _shortcutRegistered;
     private readonly SubclassProc _procedure;
-    private readonly uint _taskbarCreated;
+    private readonly uint _taskbarCreated, _quitForMaintenance;
     private IntPtr _icon;
     private string _tip = "Weave";
     private bool _disposed;
@@ -46,6 +46,7 @@ internal sealed class TrayIcon : IDisposable
         _procedure = HandleMessage;
         _feedback = feedback;
         _taskbarCreated = RegisterWindowMessage("TaskbarCreated");
+        _quitForMaintenance = RegisterWindowMessage("Weave.QuitForMaintenance.v1");
         // Allow only the harmless show-window message across normal/elevated launches.
         if (WindowActivation.Message != 0) ChangeWindowMessageFilterEx(window, WindowActivation.Message, 1, IntPtr.Zero);
         LoadIcon();
@@ -110,6 +111,8 @@ internal sealed class TrayIcon : IDisposable
           {
             if (message == 0x0312 && wParam.ToInt64() == ShortcutCommand && _shortcutRegistered) { _show(); return IntPtr.Zero; }
             if (WindowActivation.IsShowMessage(message)) { _show(); return IntPtr.Zero; }
+            // Setup asks for the same exit as the tray menu before it replaces the running version.
+            if (_quitForMaintenance != 0 && message == _quitForMaintenance) { _exit(); return IntPtr.Zero; }
             if (_taskbarCreated != 0 && message == _taskbarCreated) { LoadIcon(); Add(); }
             else if (message == 0x02E0 || message == 0x7E) ReloadIcon(); // WM_DPICHANGED, WM_DISPLAYCHANGE
             if (message == 0x218 && (wParam.ToInt64() == 7 || wParam.ToInt64() == 18)) _resume();

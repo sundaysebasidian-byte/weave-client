@@ -317,11 +317,10 @@ State InspectService(SC_HANDLE manager, const fs::path& root, bool verifyFiles =
     if (verifyFiles) CheckTree(root / L"versions" / id);
     return {true, id, config->dwStartType, Status(service.value).dwCurrentState != SERVICE_STOPPED};
 }
-HANDLE RetainServiceProcess(DWORD pid) {
-    constexpr DWORD access = SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION;
+HANDLE RetainProcess(DWORD pid, DWORD access) {
     HANDLE process = OpenProcess(access, FALSE, pid);
     if (process || GetLastError() != ERROR_ACCESS_DENIED) return process;
-    // SCM stop permission does not imply SYNCHRONIZE on a LocalSystem process.
+    // Neither SCM stop permission nor elevation implies SYNCHRONIZE on another account's process.
     // Enable only for this open, then restore the caller's exact privilege state.
     Handle token(nullptr);
     Require(OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &token.value), "Open setup privilege token");
@@ -330,9 +329,9 @@ HANDLE RetainServiceProcess(DWORD pid) {
     Require(LookupPrivilegeValueW(nullptr, SE_DEBUG_NAME, &requested.Privileges[0].Luid), "Resolve debug privilege");
     requested.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
     DWORD size = sizeof previous;
-    Require(AdjustTokenPrivileges(token.value, FALSE, &requested, sizeof previous, &previous, &size), "Enable service inspection privilege");
+    Require(AdjustTokenPrivileges(token.value, FALSE, &requested, sizeof previous, &previous, &size), "Enable process inspection privilege");
     const DWORD enabled = GetLastError();
-    if (enabled != ERROR_SUCCESS) Fail("Service inspection privilege unavailable", enabled);
+    if (enabled != ERROR_SUCCESS) Fail("Process inspection privilege unavailable", enabled);
     process = OpenProcess(access, FALSE, pid);
     const DWORD error = GetLastError();
     if (!AdjustTokenPrivileges(token.value, FALSE, &previous, 0, nullptr, nullptr)) {
@@ -349,7 +348,7 @@ void Stop(SC_HANDLE manager, const fs::path& root, const std::wstring& id) {
     ServiceHandle service(OpenServiceW(manager, ServiceName, SERVICE_QUERY_STATUS | SERVICE_STOP));
     Require(service.value != nullptr, "Open core service for stop");
     auto status = Status(service.value);
-    Handle process(status.dwProcessId ? RetainServiceProcess(status.dwProcessId) : nullptr);
+    Handle process(status.dwProcessId ? RetainProcess(status.dwProcessId, SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION) : nullptr);
     if (status.dwProcessId) {
         Require(process.value != nullptr, "Retain core service process");
         wchar_t image[32768]; DWORD length = 32768;
@@ -492,6 +491,63 @@ void RequireClosedGui(const fs::path& root) {
     } while (Process32NextW(snapshot.value, &entry));
     if (GetLastError() != ERROR_NO_MORE_FILES) Fail("Application enumeration was interrupted");
 }
+// The desktop app normally closes to the tray, so Restart Manager's close request cannot end it.
+struct GuiRequest { DWORD pid; UINT quit, taskbar; };
+BOOL CALLBACK RequestGuiExit(HWND window, LPARAM data) {
+    const auto& request = *reinterpret_cast<const GuiRequest*>(data);
+    DWORD owner = 0; wchar_t title[16]{};
+    if (!GetWindowThreadProcessId(window, &owner) || owner != request.pid ||
+        !GetWindowTextW(window, title, 16) || std::wstring(title) != L"Weave") return TRUE;
+    PostMessageW(window, request.quit, 0, 0);
+    // Released versions do not know the message above. Re-announcing the taskbar makes their tray re-add fail,
+    // which marks the tray unavailable, so the close request that follows runs their normal disconnect-and-exit.
+    PostMessageW(window, request.taskbar, 0, 0);
+    PostMessageW(window, WM_CLOSE, 0, 0);
+    return TRUE;
+}
+// Only this installation's app in this user session is closed. Other sessions stay for RequireClosedGui to report.
+void CloseGui(const fs::path& root, DWORD patience = 30000) {
+    const UINT quit = RegisterWindowMessageW(L"Weave.QuitForMaintenance.v1");
+    const UINT taskbar = RegisterWindowMessageW(L"TaskbarCreated");
+    Require(quit && taskbar, "Register application close messages");
+    DWORD session = 0;
+    Require(ProcessIdToSessionId(GetCurrentProcessId(), &session), "Read setup session");
+    const auto prefix = (root / L"versions").wstring() + L"\\";
+    std::vector<std::pair<DWORD, std::unique_ptr<Handle>>> running;
+    {
+        Handle snapshot(CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0));
+        Require(snapshot.value != INVALID_HANDLE_VALUE, "Inspect running application versions");
+        PROCESSENTRY32W entry{}; entry.dwSize = sizeof entry;
+        if (!Process32FirstW(snapshot.value, &entry)) Fail("Enumerate running applications");
+        do {
+            DWORD owner = 0;
+            if (_wcsicmp(entry.szExeFile, L"Weave.Windows.exe") != 0 || entry.cntThreads == 0 ||
+                !ProcessIdToSessionId(entry.th32ProcessID, &owner) || owner != session) continue;
+            auto process = std::make_unique<Handle>(RetainProcess(entry.th32ProcessID,
+                SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE));
+            // An unreadable or exiting process is left to RequireClosedGui, which fails closed.
+            if (!process->value) continue;
+            wchar_t image[32768]; DWORD length = 32768;
+            if (!QueryFullProcessImageNameW(process->value, 0, image, &length) ||
+                _wcsnicmp(image, prefix.c_str(), prefix.size()) != 0) continue;
+            running.emplace_back(entry.th32ProcessID, std::move(process));
+        } while (Process32NextW(snapshot.value, &entry));
+    }
+    for (const auto& [pid, process] : running) {
+        GuiRequest request{pid, quit, taskbar};
+        EnumWindows(RequestGuiExit, reinterpret_cast<LPARAM>(&request));
+    }
+    const auto deadline = GetTickCount64() + patience;
+    for (const auto& [pid, process] : running) {
+        const auto now = GetTickCount64();
+        if (WaitForSingleObject(process->value, now < deadline ? static_cast<DWORD>(deadline - now) : 0) == WAIT_OBJECT_0) continue;
+        // A hung app must not block the upgrade. Its next start restores any proxy setting it still owns.
+        if (!TerminateProcess(process->value, 1) && WaitForSingleObject(process->value, 0) != WAIT_OBJECT_0)
+            Fail(("Quit Weave (PID " + std::to_string(pid) + ") from the notification area, then retry setup").c_str());
+        if (WaitForSingleObject(process->value, 10000) != WAIT_OBJECT_0)
+            Fail("The running application did not exit; installation files retained", ERROR_TIMEOUT);
+    }
+}
 void RelaunchAsOriginalUser(const wchar_t* suppliedRoot, const std::wstring& id) {
     Handle token(nullptr);
     Require(OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token.value), "Read relaunch identity");
@@ -521,6 +577,8 @@ void Execute(const std::wstring& command, const fs::path& root, const std::wstri
         const auto previous = InspectService(manager, root);
         const auto next = root / L"versions" / id;
         if (fs::exists(next)) Fail("This staged release already exists", ERROR_ALREADY_EXISTS);
+        // While the service still runs, so that the app can disconnect cleanly.
+        CloseGui(root);
         CreateProtected(next);
         SnapshotShortcuts(root, id, previous);
         Save(root, {id, previous});
