@@ -12,13 +12,25 @@ public sealed partial class MainWindow
 {
     private readonly TrafficDiary _diary = new();
     private DispatcherQueueTimer? _diaryTimer;
-    private bool _diaryChanged;
+    private bool _diaryChanged, _diaryReading;
+    private long _diaryPolicyGeneration;
     private static string TrafficDiaryPath => Path.Combine(AppPaths.DataRoot, "traffic-days.json");
+    private static string TrafficRetentionPath => Path.Combine(AppPaths.DataRoot, "traffic-retention.txt");
 
     private void InitializeTrafficDiary()
     {
-        try { if (File.Exists(TrafficDiaryPath)) _diary.Read(File.ReadAllBytes(TrafficDiaryPath)); }
+        var retention = TrafficDiary.MaxDays;
+        try
+        {
+            if (File.Exists(TrafficRetentionPath) && new FileInfo(TrafficRetentionPath).Length <= 16)
+                retention = TrafficDiary.ParseRetention(File.ReadAllText(TrafficRetentionPath));
+            if (File.Exists(TrafficDiaryPath) && new FileInfo(TrafficDiaryPath).Length <= TrafficDiary.MaxFileBytes)
+                _diary.Read(File.ReadAllBytes(TrafficDiaryPath));
+        }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+        _diaryChanged |= _diary.ConfigureRetention(retention, DateOnly.FromDateTime(DateTime.Now));
+        if (retention == 0 && File.Exists(TrafficDiaryPath)) _diaryChanged = true;
+        SaveTrafficDiary();
         UpdateTrafficDiarySurface();
         // The home page samples only while the window can be seen.
         var timer = _diaryTimer = DispatcherQueue.CreateTimer();
@@ -26,9 +38,26 @@ public sealed partial class MainWindow
         timer.Tick += async (_, _) =>
         {
             if (_closed || _shuttingDown) { timer.Stop(); return; }
-            if (_model.ActiveConnection is { MixedPort: > 0 } endpoint && _model.IsConnected && _samplingCancellation is null)
-                try { RecordTraffic(endpoint, (await _model.ReadTrafficFrameAsync(endpoint, _lifetime.Token)).Totals); }
+            if (!_diaryReading && _diary.RetentionDays > 0 && _model.ActiveConnection is { MixedPort: > 0 } endpoint &&
+                _model.IsConnected && _samplingCancellation is null)
+            {
+                var generation = _samplingGeneration;
+                var policy = _diaryPolicyGeneration;
+                _diaryReading = true;
+                try
+                {
+                    var frame = await _model.ReadTrafficFrameAsync(endpoint, _lifetime.Token);
+                    // A queued hidden-window request must not publish after a
+                    // different endpoint or a foreground sampler took over.
+                    if (!_closed && !_shuttingDown && generation == _samplingGeneration && policy == _diaryPolicyGeneration && _samplingCancellation is null &&
+                        _model.IsConnected && ReferenceEquals(endpoint, _model.ActiveConnection))
+                        RecordTraffic(endpoint, frame.Totals);
+                }
                 catch (Exception error) when (error is HttpRequestException or System.Text.Json.JsonException or IOException or KeyNotFoundException or FormatException or InvalidOperationException or OperationCanceledException) { }
+                finally { _diaryReading = false; }
+            }
+            if (_closed || _shuttingDown) return;
+            _diaryChanged |= _diary.Prune(DateOnly.FromDateTime(DateTime.Now));
             SaveTrafficDiary();
         };
         timer.Start();
@@ -36,7 +65,8 @@ public sealed partial class MainWindow
 
     private void RecordTraffic(ConnectionEndpoint endpoint, EngineTrafficTotals? totals)
     {
-        if (totals is { Download: >= 0, Upload: >= 0 } && _diary.Observe(endpoint, totals, DateOnly.FromDateTime(DateTime.Now))) _diaryChanged = true;
+        if (!_closed && !_shuttingDown && _model.IsConnected && ReferenceEquals(endpoint, _model.ActiveConnection) &&
+            totals is { Download: >= 0, Upload: >= 0 } && _diary.Observe(endpoint, totals, DateOnly.FromDateTime(DateTime.Now))) _diaryChanged = true;
     }
 
     private void SaveTrafficDiary()
@@ -47,14 +77,21 @@ public sealed partial class MainWindow
         if (!_closed && !_shuttingDown) UpdateTrafficDiarySurface();
     }
 
-    private void UpdateTrafficDiarySurface() => TrafficDiaryRow.Detail = _diary.IsEmpty ? "" : Volume(_diary.Since(DateOnly.FromDateTime(DateTime.Now)).Total);
+    private void UpdateTrafficDiarySurface() => TrafficDiaryRow.Detail = _diary.RetentionDays == 0 ? L.T("已停止记录") : _diary.IsEmpty ? "" : Volume(_diary.Since(DateOnly.FromDateTime(DateTime.Now)).Total);
 
     private async void TrafficDiary_Click(object sender, RoutedEventArgs e)
     {
         if (_closed || _shuttingDown || RootGrid.XamlRoot is not { } root) return;
         var today = DateOnly.FromDateTime(DateTime.Now);
         var panel = new StackPanel { Spacing = 10, MinWidth = 360 };
-        if (_diary.IsEmpty) panel.Children.Add(new TextBlock { Text = L.T("还没有流量记录，连接后会按天累计。"), TextWrapping = TextWrapping.Wrap });
+        var labels = TrafficDiary.RetentionChoices.Select(days => days == 0 ? L.T("停止记录") :
+            days == TrafficDiary.MaxDays ? L.T("最多一年") : L.F($"近 {days} 天")).ToArray();
+        var retention = new ComboBox { Header = L.T("保留期限"), ItemsSource = labels, SelectedIndex = Array.IndexOf(TrafficDiary.RetentionChoices, _diary.RetentionDays) };
+        panel.Children.Add(retention);
+        panel.Children.Add(new TextBlock { Text = L.T("保存后清理期限以外的记录；停止记录会清空已有总量。"),
+            Style = (Style)Application.Current.Resources["CaptionText"], TextWrapping = TextWrapping.Wrap });
+        if (_diary.IsEmpty) panel.Children.Add(new TextBlock { Text = L.T(_diary.RetentionDays == 0
+            ? "已停止记录" : "还没有流量记录，连接后会按天累计。"), TextWrapping = TextWrapping.Wrap });
         else
         {
             var totals = new Grid { ColumnSpacing = 12, Margin = new(0, 0, 0, 6) };
@@ -91,15 +128,39 @@ public sealed partial class MainWindow
                 panel.Children.Add(row);
             }
             panel.Children.Add(new TextBlock { Text = L.T("只记录每天的总量，保存在这台电脑上。"), Style = (Style)Application.Current.Resources["CaptionText"], TextWrapping = TextWrapping.Wrap });
+            var export = new Button { Content = L.T("复制每日流量 CSV") };
+            export.Click += (_, _) => { if (!_closed && !_shuttingDown) CopyText(_diary.Csv(), L.T("已复制每日总量，不含网站、应用或节点。")); };
+            panel.Children.Add(export);
         }
         var dialog = new ContentDialog { Title = L.T("流量记录"), Content = new ScrollViewer { Content = panel, MaxHeight = 460, Padding = new(0, 0, 14, 0) }, CloseButtonText = L.T("关闭面板"),
-            SecondaryButtonText = _diary.IsEmpty ? "" : L.T("清空记录"), DefaultButton = ContentDialogButton.Close, XamlRoot = root, RequestedTheme = RootGrid.ActualTheme };
+            PrimaryButtonText = L.T("保存保留期限"), SecondaryButtonText = _diary.IsEmpty ? "" : L.T("清空记录"),
+            DefaultButton = ContentDialogButton.Close, XamlRoot = root, RequestedTheme = RootGrid.ActualTheme };
         try
         {
-            if (await dialog.ShowAsync() != ContentDialogResult.Secondary || _closed || _shuttingDown) return;
-            _diary.Clear();
-            _diaryChanged = true;
-            SaveTrafficDiary();
+            var answer = await dialog.ShowAsync();
+            if (_closed || _shuttingDown) return;
+            if (answer == ContentDialogResult.Primary && retention.SelectedIndex >= 0 &&
+                retention.SelectedIndex < TrafficDiary.RetentionChoices.Length)
+            {
+                var days = TrafficDiary.RetentionChoices[retention.SelectedIndex];
+                try
+                {
+                    AtomicFile.WriteAllBytes(TrafficRetentionPath, System.Text.Encoding.ASCII.GetBytes(days.ToString(CultureInfo.InvariantCulture)));
+                    ++_diaryPolicyGeneration;
+                    _diaryChanged |= _diary.ConfigureRetention(days, DateOnly.FromDateTime(DateTime.Now));
+                    if (days == 0) _diaryChanged = true;
+                    SaveTrafficDiary();
+                    if (_diaryChanged) Toast(L.T("保留期限已保存，但旧记录清理待确认。"), MessageKind.Warning);
+                    else UpdateTrafficDiarySurface();
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                { Toast(L.T("设置未能保存。"), MessageKind.Warning); }
+            }
+            else if (answer == ContentDialogResult.Secondary)
+            {
+                ++_diaryPolicyGeneration; _diary.Clear(); _diaryChanged = true; SaveTrafficDiary();
+                if (_diaryChanged) Toast(L.T("旧记录清理待确认。"), MessageKind.Warning);
+            }
         }
         catch (Exception error) when (error is InvalidOperationException or System.Runtime.InteropServices.COMException) { }
     }

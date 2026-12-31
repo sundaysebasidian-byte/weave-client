@@ -302,6 +302,8 @@ public sealed record WindowsNetworkOptions
     public bool Ipv6Enabled { get; init; } = true;
     public bool BlockUdpStun { get; init; }
     public DnsProfile DnsProfile { get; init; } = DnsProfile.Privacy;
+    public DnsBootstrapProfile DnsBootstrap { get; init; }
+    public string? CustomBootstrapDns { get; init; }
     public string? CustomDnsEndpoint { get; init; }
 }
 

@@ -117,19 +117,64 @@ public sealed class RuntimeSession : IDisposable
 
     private static void PrepareRoot(string root)
     {
-        Directory.CreateDirectory(root);
-        if (IsLink(root)) throw new IOException("Runtime root must not be a symbolic link.");
         if (OperatingSystem.IsWindows())
         {
             using var identity = WindowsIdentity.GetCurrent();
             var user = identity.User ?? throw new IOException("Cannot identify the session owner.");
+            var directory = new DirectoryInfo(root);
+            if (!directory.Exists)
+            {
+                // Specify the private descriptor when creating the actual
+                // directory, instead of creating a broad inherited folder
+                // and then attempting to change its owner.
+                Directory.CreateDirectory(directory.Parent!.FullName);
+                var creation = PrivateDacl(user);
+                creation.SetOwner(user);
+                creation.CreateDirectory(root);
+            }
+            if (IsLink(root)) throw new IOException("Runtime root must not be a symbolic link.");
+            var current = directory.GetAccessControl(AccessControlSections.Owner | AccessControlSections.Access);
+            if (current.GetOwner(typeof(SecurityIdentifier)) is not SecurityIdentifier owner || owner != user)
+                throw new UnauthorizedAccessException(L.T("会话目录不属于当前账户，未修改目录权限。请检查原安装和会话目录。"));
+            if (!IsPrivate(current, user))
+            {
+                // Setting Owner even to the already-current owner requires
+                // WRITE_OWNER, not implied by ownership. Actual newly-created
+                // ordinary directories can inherit Modify only. Updating
+                // the DACL alone is the required, narrower operation.
+                directory.SetAccessControl(PrivateDacl(user));
+            }
+            if (IsLink(root) || !IsPrivate(directory.GetAccessControl(AccessControlSections.Owner | AccessControlSections.Access), user))
+                throw new UnauthorizedAccessException(L.T("无法确认会话目录的私有权限，未创建连接配置。"));
+        }
+        else
+        {
+            Directory.CreateDirectory(root);
+            if (IsLink(root)) throw new IOException("Runtime root must not be a symbolic link.");
+            File.SetUnixFileMode(root, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+
+        [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+        static DirectorySecurity PrivateDacl(SecurityIdentifier user)
+        {
             var security = new DirectorySecurity();
-            security.SetOwner(user);
             security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
             security.AddAccessRule(new FileSystemAccessRule(user, FileSystemRights.FullControl,
                 InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
-            new DirectoryInfo(root).SetAccessControl(security);
+            return security;
         }
-        else File.SetUnixFileMode(root, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+
+        [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+        static bool IsPrivate(DirectorySecurity security, SecurityIdentifier user)
+        {
+            if (!security.AreAccessRulesProtected ||
+                security.GetOwner(typeof(SecurityIdentifier)) is not SecurityIdentifier owner || owner != user ||
+                new RawSecurityDescriptor(security.GetSecurityDescriptorBinaryForm(), 0).DiscretionaryAcl is null) return false;
+            var rules = security.GetAccessRules(true, true, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>().ToArray();
+            return rules is [var rule] && !rule.IsInherited && rule.IdentityReference == user &&
+                rule.AccessControlType == AccessControlType.Allow && rule.FileSystemRights == FileSystemRights.FullControl &&
+                rule.InheritanceFlags == (InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit) &&
+                rule.PropagationFlags == PropagationFlags.None;
+        }
     }
 }

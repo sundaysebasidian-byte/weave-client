@@ -167,7 +167,9 @@ public sealed partial class MainWindow : Window
             () => DispatcherQueue.TryEnqueue(async () => await ShutdownAsync(closeWindow: true)),
             QueueNetworkCheck,
             EndWindowsSession,
-            message => DispatcherQueue.TryEnqueue(() => { if (TryShowFromTray()) Toast(message, MessageKind.Warning); }));
+            message => DispatcherQueue.TryEnqueue(() => { if (TryShowFromTray()) Toast(message, MessageKind.Warning); }),
+            state => DispatcherQueue.TryEnqueue(() => TrayQuickExit(state)),
+            state => DispatcherQueue.TryEnqueue(() => TrayApplyDraft(state)));
         System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged += NetworkAddressChanged;
         AppWindow.Closing += async (_, args) =>
         {
@@ -749,10 +751,14 @@ public sealed partial class MainWindow : Window
         var connected = _model.IsConnected;
         var coherent = revision == _model.NetworkRevision && ReferenceEquals(endpoint, _model.ActiveConnection) &&
             (!connected || endpoint is not null);
+        bool usable = !_closed && !_shuttingDown && _dataLoaded && _model.LibraryViewUsable && coherent && !cancellable && !_busy;
+        var draft = usable && connected && _settingsDirty ? new TrayDraft(ReadPreferenceControls(),
+            SubscriptionComboBox.SelectedItem as SubscriptionRecord, NodeComboBox.SelectedItem as ProxyNode,
+            _model.AppRoutes.ToArray(), _model.Services.ToArray()) : null;
         return new(connected, connect is not null,
             _closed || _shuttingDown || !_dataLoaded || stop?.IsCancellationRequested == true ||
             (!cancellable && (!coherent || (_busy || (!_model.LibraryViewUsable && !connected)))),
-            stop, stop?.IsCancellationRequested == true, connect, endpoint, revision);
+            stop, stop?.IsCancellationRequested == true, connect, endpoint, revision, usable, draft);
     }
 
     private bool CanPresentTrayWindow => !_closed && !_shuttingDown && !_shutdownComplete;
@@ -789,6 +795,24 @@ public sealed partial class MainWindow : Window
         catch (Exception error) when (!CanPresentTrayWindow &&
             (error is InvalidOperationException or System.Runtime.InteropServices.COMException))
         { return false; } // An already retired native window may reject a previously queued presentation.
+    }
+
+    private void TrayQuickExit(TrayState expected)
+    {
+        var current = CurrentTrayState();
+        if (!expected.QuickExitAvailable || !current.QuickExitAvailable || !expected.SameStableAction(current) ||
+            !TryShowFromTray()) return;
+        NavigateTo("0");
+        RootGrid.UpdateLayout();
+        ExitButton_Click(ExitButton, new RoutedEventArgs());
+    }
+
+    private async void TrayApplyDraft(TrayState expected)
+    {
+        if (_closed || _shuttingDown || !expected.SameApplyAction(CurrentTrayState())) return;
+        // Uses the same validated/cancellable ordinary reconnect, including
+        // durable preference save before the existing session is stopped.
+        await ConnectTransitionAsync(reconnect: true);
     }
 
     private async void TrayToggleConnection(TrayState expected)
@@ -1128,7 +1152,7 @@ public sealed partial class MainWindow : Window
         return new Preferences((SubscriptionComboBox.SelectedItem as SubscriptionRecord)?.Id ?? _missingSubscriptionId,
             (NodeComboBox.SelectedItem as ProxyNode)?.Id ?? _missingFixedNodeId, RoutingSelector.SelectedIndex, DnsSelector.SelectedIndex,
             Ipv6Toggle.IsOn, StunToggle.IsOn, CustomDnsBox.Text.Trim(), TunToggle.IsOn, ChinaDirectToggle.IsOn, ChainToggle.IsOn,
-            chain.Subscription, chain.Node, explicitDomainDraft ?? _domainDraft.Committed, _nameRules, Math.Max(0, StrategySelector.SelectedIndex), SystemProxyToggle.IsOn);
+            chain.Subscription, chain.Node, explicitDomainDraft ?? _domainDraft.Committed, _nameRules, Math.Max(0, StrategySelector.SelectedIndex), SystemProxyToggle.IsOn, _bootstrapProfile, _bootstrapEndpoint);
     }
 
     private sealed record DnsValidationReveal(PageVisitMemory.Visit? Visit, int Index, string Draft, string Message)
@@ -1388,6 +1412,7 @@ public sealed partial class MainWindow : Window
             RoutingSelector.SelectedIndex = Math.Clamp(value.Mode, 0, 2);
             DnsSelector.SelectedIndex = Math.Clamp(value.Dns, 0, 3);
             StrategySelector.SelectedIndex = Math.Clamp(value.Strategy, 0, 2);
+            _bootstrapProfile = value.Bootstrap; _bootstrapEndpoint = value.BootstrapEndpoint ?? "";
             Ipv6Toggle.IsOn = value.Ipv6; StunToggle.IsOn = value.Stun; CustomDnsBox.Text = value.CustomDns;
             TunToggle.IsOn = value.Tun; SystemProxyToggle.IsOn = value.UseSystemProxy; ChinaDirectToggle.IsOn = value.ChinaDirect; ChainToggle.IsOn = value.Chain;
             ChainSubscription.SelectedItem = _model.Subscriptions.FirstOrDefault(item => item.Id == value.ChainSubscriptionId);

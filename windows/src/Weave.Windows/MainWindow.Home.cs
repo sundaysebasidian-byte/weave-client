@@ -308,6 +308,7 @@ public sealed partial class MainWindow
         ManualWindowsUpdateButton.Detail = typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "";
         ChainRow.Detail = ChainToggle.IsOn ? L.T("开启") : L.T("关闭");
         CustomDnsBox.Visibility = DnsSelector.SelectedIndex == (int)DnsProfile.Custom ? Visibility.Visible : Visibility.Collapsed;
+        BootstrapDnsRow.Detail = L.T(DnsBootstrap.LabelKey(_bootstrapProfile));
     }
 
     private async void OpenPrivacyBoundaries_Click(object sender, RoutedEventArgs e)

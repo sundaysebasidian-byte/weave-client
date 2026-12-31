@@ -51,6 +51,30 @@ public sealed class RuntimeSessionTests : IDisposable
     }
 
     [Fact]
+    public void AlreadyOwnedRestrictedRuntimeRootIsTightenedWithoutASecondOwnerAssignment()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using var identity=System.Security.Principal.WindowsIdentity.GetCurrent();
+        var user=identity.User!;
+        var info=Directory.CreateDirectory(_root);
+        var acl=new System.Security.AccessControl.DirectorySecurity();
+        acl.SetOwner(user); acl.SetAccessRuleProtection(true,false);
+        acl.AddAccessRule(new System.Security.AccessControl.FileSystemAccessRule(user,
+            System.Security.AccessControl.FileSystemRights.Modify,
+            System.Security.AccessControl.InheritanceFlags.ContainerInherit | System.Security.AccessControl.InheritanceFlags.ObjectInherit,
+            System.Security.AccessControl.PropagationFlags.None,System.Security.AccessControl.AccessControlType.Allow));
+        info.SetAccessControl(acl);
+        using var session=RuntimeSession.Reserve(_root);
+        var after=info.GetAccessControl(System.Security.AccessControl.AccessControlSections.Owner | System.Security.AccessControl.AccessControlSections.Access);
+        Assert.Equal(user, after.GetOwner(typeof(System.Security.Principal.SecurityIdentifier)));
+        Assert.True(after.AreAccessRulesProtected);
+        var sole=Assert.Single(after.GetAccessRules(true,true,typeof(System.Security.Principal.SecurityIdentifier)).Cast<System.Security.AccessControl.FileSystemAccessRule>());
+        Assert.Equal(user, sole.IdentityReference);
+        Assert.Equal(System.Security.AccessControl.FileSystemRights.FullControl, sole.FileSystemRights);
+        Assert.True(session.CleanupAfterCoreExit());
+    }
+
+    [Fact]
     public void FinishedCleanupIsIdempotent()
     {
         using var session = RuntimeSession.Reserve(_root);

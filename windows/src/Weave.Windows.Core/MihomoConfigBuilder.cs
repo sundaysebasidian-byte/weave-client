@@ -360,7 +360,8 @@ public sealed class MihomoConfigBuilder
         builder.AppendLine($"  fake-ip-range: {addressSpace?.FakeIpv4Range ?? "198.18.0.1/16"}");
         // Bootstrap must not depend on the proxy it is trying to resolve, or on a
         // content-filtering resolver that can block the node's own hostname.
-        builder.AppendLine("  default-nameserver: ['https://223.5.5.5/dns-query', 'https://1.1.1.1/dns-query']");
+        var bootstrap = DnsBootstrap.Endpoints(options.DnsBootstrap, options.CustomBootstrapDns);
+        builder.AppendLine($"  default-nameserver: [{string.Join(", ", bootstrap.Select(YamlString))}]");
         builder.AppendLine("  respect-rules: true");
         builder.AppendLine("  fake-ip-filter:");
         foreach (var name in RealAddressNames) builder.AppendLine($"    - {YamlString(name)}");
@@ -377,8 +378,7 @@ public sealed class MihomoConfigBuilder
             foreach (var (name, resolver) in names.Resolvers) builder.AppendLine($"    {YamlString(name)}: {YamlString(resolver)}");
         }
         builder.AppendLine("  proxy-server-nameserver:");
-        builder.AppendLine("    - 'https://223.5.5.5/dns-query'");
-        builder.AppendLine("    - 'https://1.1.1.1/dns-query'");
+        foreach (var endpoint in bootstrap) builder.AppendLine($"    - {YamlString(endpoint)}");
         if (names.Hosts.Count > 0)
         {
             builder.AppendLine("hosts:");
@@ -534,6 +534,7 @@ public sealed class MihomoConfigBuilder
     {
         if (options.DnsProfile == DnsProfile.Custom && !IsSupportedCustomDnsEndpoint(options.CustomDnsEndpoint))
             throw new InvalidDataException(L.T("自订 DNS 必须是有效的 HTTPS 或 TLS 地址"));
+        _ = DnsBootstrap.Endpoints(options.DnsBootstrap, options.CustomBootstrapDns);
     }
 
     private static IEnumerable<string> DnsEndpoints(WindowsNetworkOptions options)

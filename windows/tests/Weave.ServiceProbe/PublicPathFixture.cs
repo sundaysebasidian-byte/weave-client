@@ -2,6 +2,8 @@ using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.Win32;
@@ -334,6 +336,18 @@ internal static class PublicPathFixture
         if (!Path.GetFullPath(isolatedRoot).Equals(expectedRoot, StringComparison.OrdinalIgnoreCase) ||
             !Directory.Exists(expectedRoot) || (File.GetAttributes(expectedRoot) & FileAttributes.ReparsePoint) != 0)
             throw new IOException("Public fixture root did not match the disposable account.");
+        using var identity = WindowsIdentity.GetCurrent();
+        var owner = identity.User ?? throw new IOException("Missing ordinary-user SID.");
+        var parentInfo = new DirectoryInfo(expectedRoot);
+        var originalOwner = parentInfo.GetAccessControl(AccessControlSections.Owner).GetOwner(typeof(SecurityIdentifier));
+        if (originalOwner == owner) throw new IOException("Fixture parent must remain administrator-owned.");
+        bool deniedForeign = false;
+        try { using var invalid = RuntimeSession.Reserve(expectedRoot); }
+        catch (UnauthorizedAccessException) { deniedForeign = true; }
+        if (!deniedForeign || !Equals(originalOwner, parentInfo.GetAccessControl(AccessControlSections.Owner).GetOwner(typeof(SecurityIdentifier))) ||
+            Directory.EnumerateFiles(expectedRoot, "*.session").Any())
+            throw new IOException("Runtime foreign owner was not safely refused.");
+        Console.WriteLine("PUBLIC_FOREIGN_RUNTIME_ROOT_REFUSED_WITHOUT_MUTATION");
         var path = Path.Combine(expectedRoot, "run-" + Guid.NewGuid().ToString("N"));
         if (Directory.Exists(path)) throw new IOException("Public fixture run already exists.");
         var folder = Directory.CreateDirectory(path);
@@ -356,6 +370,24 @@ internal static class PublicPathFixture
                 await using var a = await Relay.StartAsync(address, false, token);
                 await using var b = await Relay.StartAsync(address, false, token);
                 await using var reject = await Relay.StartAsync(address, true, token);
+                Console.WriteLine("PUBLIC_THREE_OWNED_RELAYS_READY");
+                var localRoot = Path.Combine(folder.FullName, "local-sessions");
+                // Real ordinary-user existing directory inherits Modify only;
+                // the previous redundant owner rewrite failed here.
+                var localInfo = Directory.CreateDirectory(localRoot);
+                if (!Equals(localInfo.GetAccessControl(AccessControlSections.Owner).GetOwner(typeof(SecurityIdentifier)), owner))
+                    throw new IOException("Disposable local runtime was not created by current user.");
+                using (var privateRootProof = RuntimeSession.Reserve(localRoot))
+                {
+                    var acl = localInfo.GetAccessControl(AccessControlSections.Owner | AccessControlSections.Access);
+                    var rules = acl.GetAccessRules(true,true,typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>().ToArray();
+                    if (!acl.AreAccessRulesProtected || !Equals(acl.GetOwner(typeof(SecurityIdentifier)),owner) ||
+                        rules is not [var sole] || sole.IdentityReference != owner || sole.IsInherited ||
+                        sole.AccessControlType != AccessControlType.Allow || sole.FileSystemRights != FileSystemRights.FullControl ||
+                        !await privateRootProof.CleanupAfterCoreExitAsync())
+                        throw new IOException("Ordinary existing root privacy/retirement was not proven.");
+                }
+                Console.WriteLine("PUBLIC_ORDINARY_OWNED_RUNTIME_ACL_AND_RETIREMENT_CONFIRMED");
                 using var importer = new SubscriptionImporter();
                 var profile = importer.ImportText("Public test", "inline://public-proof",
                     $"proxies:\n- {{name: A, type: http, server: 127.0.0.1, port: {a.Port}}}\n" +
@@ -376,6 +408,7 @@ internal static class PublicPathFixture
                         await using var client = await BrokerClient.ConnectAsync(servicePath, token);
                         var broker = BrokerProfile.FromLocal([profile], [relayRoute], profile.Id, node.Id, options);
                         var runtime = await client.StartAsync(broker, token);
+                        Console.WriteLine("PUBLIC_TUN_CORE_READY " + choice.Name);
                         using var http = Client(null); // actual Windows route, not explicit proxy
                         result = await FetchAsync(http, token);
                         if (choice.Name == "A" && result)
@@ -385,13 +418,14 @@ internal static class PublicPathFixture
                     }
                     else
                     {
-                        using var session = RuntimeSession.Reserve(Path.Combine(folder.FullName, "local-sessions"));
+                        using var session = RuntimeSession.Reserve(localRoot);
                         var bundle = new MihomoConfigBuilder().Build([profile], [relayRoute], profile.Id, node.Id, options, session.DirectoryPath);
                         await using(var process = new MihomoProcess(Path.Combine(AppContext.BaseDirectory, "runtime", "mihomo.exe")))
                         {
                             var valid = await process.ValidateConfigAsync(bundle, token);
                             if (!valid.IsValid) throw new IOException("Public fixture configuration rejected.");
                             await process.StartAsync(bundle, token);
+                            Console.WriteLine("PUBLIC_LOCAL_CORE_READY " + choice.Name);
                             using var http = Client(bundle.MixedPort);
                             result = await FetchAsync(http, token);
                             if (choice.Name == "A") await VerifySystemProxyAsync(bundle.MixedPort, folder.FullName, token);
