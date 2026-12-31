@@ -520,13 +520,24 @@ final class MihomoController: ObservableObject {
     }
 
     /// Closes one connection, or all of them when the identifier is nil.
-    func closeConnection(_ id: String?) async {
+    var sessionID: UUID { operationID }
+
+    func closeConnection(_ id: String?, session: UUID) async -> Bool {
+        guard session == operationID, !Task.isCancelled else { return false }
+        // Mihomo assigns UUIDs. Never turn an empty or malformed row into a collection DELETE.
+        if let id, UUID(uuidString: id) == nil { return false }
         if state == .tun, let broker {
-            _ = try? await broker.send(.closeConnection(id: id))
+            guard case .done? = try? await broker.send(.closeConnection(id: id)) else { return false }
         } else if state == .localProxy, let runtime, process?.isRunning == true {
-            try? await CoreTelemetry(runtime: runtime).close(connection: id)
-        }
-        if let list = await sampleConnections(), watchingConnections { feed.show(list) }
+            do { try await CoreTelemetry(runtime: runtime).close(connection: id) } catch { return false }
+        } else { return false }
+        return operationID == session
+    }
+
+    func refreshConnections(session: UUID) async {
+        guard !Task.isCancelled, session == operationID, watchingConnections,
+              let list = await sampleConnections(), session == operationID, watchingConnections else { return }
+        feed.show(list)
     }
 
     /// Delay through one node of the running session, by the name the core knows. Zero is no answer.

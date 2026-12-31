@@ -39,6 +39,24 @@ struct UpdateRecoveryTests {
         }
     }
 
+    @Test func filteredCloseIsFrozenToOneSessionAndCannotExpandToAll() {
+        let session = UUID()
+        let first = CoreConnection(id: "a", host: "example.invalid", port: 443, network: "tcp", process: "/Safari.app/test",
+                                   exit: "Demo", rule: "Match", upload: 10, download: 90, started: 1)
+        var second = first
+        second.id = "b"
+        second.network = "udp"
+        second.port = 53
+        let list = [first, second]
+        for query in ["udp", "53", " UDP "] {
+            let plan = ClosePlan(session: session, ids: ClosePlan.matches(list, query: query).map(\.id))
+            #expect(plan.requests(for: session) == ["b"])
+            #expect(plan.requests(for: UUID()).isEmpty)
+        }
+        #expect(ClosePlan(session: session, ids: []).requests(for: session).isEmpty)
+        #expect(ClosePlan(session: session, ids: nil).requests(for: session) == [nil])
+    }
+
     @Test func clearDoesNotRecountOpenConnections() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }
