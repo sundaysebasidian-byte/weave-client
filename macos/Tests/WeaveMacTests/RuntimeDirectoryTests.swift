@@ -67,6 +67,26 @@ struct RuntimeDirectoryTests {
         #expect(reclaimed == 1)
     }
 
+    /// The exit can be reported before the child can be reaped, most often when many end at once.
+    /// Losing track of one would leave the session unable to stop.
+    @Test func everyExitIsConfirmed() async throws {
+        let root = temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let runtime = try CoreRuntime.prepare(provider: subscription.payload, selectedNodeName: "Fixture", enableTun: false, root: root)
+        for _ in 0..<20 {
+            try await withThrowingTaskGroup(of: Int32.self) { group in
+                for _ in 0..<20 {
+                    group.addTask {
+                        try await CoreProcess(executable: URL(fileURLWithPath: "/usr/bin/true"), runtime: runtime, onExit: {})
+                            .waitForExit(timeout: .seconds(10))
+                    }
+                }
+                for try await status in group { #expect(status == 0) }
+            }
+        }
+        #expect(try runtime.directory.removeAfterCoreExit())
+    }
+
     @Test func recoveryPreservesUnknownFilesAndLinks() throws {
         let root = temporaryRoot()
         defer { try? FileManager.default.removeItem(at: root) }
