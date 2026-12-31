@@ -5,7 +5,7 @@ Add-Type -AssemblyName System.Drawing, System.Windows.Forms
 [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 Get-Process | Where-Object { $_.MainWindowTitle } | Select-Object Name, MainWindowTitle
 $exe = "$pwd\out\Weave.Windows.exe"
-$only = '^(p[12]-Light|en-[13]|compact-3|open-.*|dns|empty-library)$'
+$only = '^(home-off.*|p[0-5]-.*|medium-home|compact-[02]|en-0|theme.*|open-exit|open-exit-dark|open-editor|open-import)$'
 function Shot($name, $vars) {
   if ($name -notmatch $only) { return }
   Get-ChildItem Env:WEAVE_* | Remove-Item
