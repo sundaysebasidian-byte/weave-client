@@ -260,6 +260,7 @@
                 </ControlTemplate></Setter.Value></Setter>
             </Style>
             <Style TargetType="TextBox" BasedOn="{StaticResource DefaultTextBoxStyle}"><Setter Property="CornerRadius" Value="{StaticResource WeaveControlRadius}"/><Setter Property="MinHeight" Value="36"/><Setter Property="Padding" Value="14,8,8,6"/><Setter Property="Background" Value="{ThemeResource WeaveSunkBrush}"/><Setter Property="BorderBrush" Value="Transparent"/><Setter Property="BorderThickness" Value="1"/></Style>
+            <Style TargetType="PasswordBox" BasedOn="{StaticResource DefaultPasswordBoxStyle}"><Setter Property="CornerRadius" Value="{StaticResource WeaveControlRadius}"/><Setter Property="MinHeight" Value="36"/><Setter Property="Padding" Value="14,8,8,6"/><Setter Property="Background" Value="{ThemeResource WeaveSunkBrush}"/><Setter Property="BorderBrush" Value="Transparent"/><Setter Property="BorderThickness" Value="1"/></Style>
             <Style TargetType="ToggleSwitch" BasedOn="{StaticResource DefaultToggleSwitchStyle}"><Setter Property="MinWidth" Value="0"/><Setter Property="OnContent" Value=""/><Setter Property="OffContent" Value=""/></Style>
 
             <!-- Quiet icon button inside a card or a row. -->

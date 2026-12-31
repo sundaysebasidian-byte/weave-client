@@ -152,7 +152,7 @@ public sealed partial class MainWindow
         panel.Children.Add(text);
         panel.Children.Add(problem);
         var dialog = new ContentDialog { Title = L.T("域名解析"), Content = panel, PrimaryButtonText = L.T("保存"), CloseButtonText = L.T("取消"),
-            DefaultButton = ContentDialogButton.Close, XamlRoot = root, RequestedTheme = RootGrid.ActualTheme };
+            DefaultButton = ContentDialogButton.Primary, XamlRoot = root, RequestedTheme = RootGrid.ActualTheme };
         var accepted = _nameRules;
         dialog.PrimaryButtonClick += (_, args) =>
         {
