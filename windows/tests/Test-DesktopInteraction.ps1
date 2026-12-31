@@ -55,13 +55,63 @@ try {
     # The user's binary switch now has a native Toggle peer, not a stateless
     # Invoke. Record every actual transition even if the following one fails.
     $condition = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'ThemeToggleButton')
+    # WinUI can temporarily retire the accessibility peer while a theme is
+    # re-applied. Reacquire only the exact owned native peer; never retry input.
     function Read-ThemePeer {
-        $element = $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
-        if (-not $element -or -not $element.Current.IsEnabled -or $element.Current.IsOffscreen -or $element.Current.ProcessId -ne $process.Id) {
-            throw 'Exact native theme button unavailable'
+        $process.Refresh()
+        if ($process.HasExited) { throw 'Native theme app exited' }
+        $hwnd = $process.MainWindowHandle
+        if ($hwnd -eq [IntPtr]::Zero) { throw 'Native theme peer wait: main-hwnd' }
+        $root = [System.Windows.Automation.AutomationElement]::FromHandle($hwnd)
+        if (-not $root) { throw 'Native theme peer wait: root-missing' }
+        if ($root.Current.ProcessId -ne $process.Id) { throw 'Native theme root owner mismatch' }
+        $matches = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $condition)
+        if (-not $matches -or $matches.Count -eq 0) { throw 'Native theme peer wait: id-missing' }
+        $live = @()
+        foreach ($candidate in $matches) {
+            if ($candidate.Current.ProcessId -ne $process.Id) { throw 'Native theme peer owner mismatch' }
+            if ($candidate.Current.IsEnabled -and -not $candidate.Current.IsOffscreen) { $live += $candidate }
         }
-        $pattern = [System.Windows.Automation.TogglePattern]$element.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
-        return @{ element=$element; pattern=$pattern; state=$pattern.Current.ToggleState.ToString() }
+        if ($live.Count -eq 0) { throw 'Native theme peer wait: not-visible-enabled' }
+        if ($live.Count -ne 1) { throw 'Native theme peer ambiguity' }
+        $element = $live[0]
+        $raw = $null
+        if (-not $element.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$raw)) { throw 'Native theme peer wait: toggle-pattern' }
+        $pattern = [System.Windows.Automation.TogglePattern]$raw
+        $state = $pattern.Current.ToggleState.ToString()
+        if ($state -cnotin @('Off','On')) { throw 'Native theme peer non-binary state' }
+        return @{ element=$element; pattern=$pattern; state=$state }
+    }
+    function Get-ThemePeerWaitKind {
+        param($errorRecord)
+        $exception = $errorRecord.Exception
+        while ($null -ne $exception) {
+            $message = $exception.Message
+            foreach ($kind in @('main-hwnd','root-missing','id-missing','not-visible-enabled','toggle-pattern')) {
+                if ($message -ceq "Native theme peer wait: $kind") { return $kind }
+            }
+            if ($exception -is [System.Windows.Automation.ElementNotAvailableException]) { return 'element-retired' }
+            $exception = $exception.InnerException
+        }
+        return $null
+    }
+    function Wait-ThemePeerBeforeInput {
+        param([Collections.IDictionary]$row)
+        $ready = [Diagnostics.Stopwatch]::StartNew()
+        do {
+            try {
+                $peer = Read-ThemePeer
+                $row.preActionReadyMs = $ready.Elapsed.TotalMilliseconds
+                return $peer
+            } catch {
+                $kind = Get-ThemePeerWaitKind $_
+                if (-not $kind) { throw }
+                $row.preActionProbeErrors++
+                $row.preActionLastReason = $kind
+            }
+            Start-Sleep -Milliseconds 20
+        } while ($ready.ElapsedMilliseconds -lt 6000)
+        throw "Exact native theme button unavailable before action $($row.index): $($row.preActionLastReason)"
     }
     function Read-Appearance {
         try {
@@ -103,13 +153,16 @@ public static class WeaveThemeOwnedInput {
     $rowsPath=Join-Path $OutputDirectory 'actual-theme-toggle-input.json'
     try {
         for ($i=0; $i -lt $count; $i++) {
-            $peer = Read-ThemePeer
             $pre = if ($i % 2 -eq 0) { 'Off' } else { 'On' }
             $want = if ($pre -ceq 'Off') { 'On' } else { 'Off' }
             $expected = if ($want -ceq 'On') { 'v3:0:dark' } else { 'v3:0:light' }
             $inputKind = if ($i -lt 32) { 'UIA.Toggle' } else { 'physical-owned-click' }
-            $row = [ordered]@{ index=$i; owner=$process.Id; input=$inputKind; pre=$peer.state; expectedState=$want; expected=$expected; observedState=$peer.state; actual=(Read-Appearance); dispatchMs=$null; observedMs=$null; persistedMs=$null; peerProbeErrors=0; passed=$false }
+            $row = [ordered]@{ index=$i; owner=$process.Id; input=$inputKind; pre=$null; expectedState=$want; expected=$expected; observedState=$null; actual=$null; preActionReadyMs=$null; preActionProbeErrors=0; preActionLastReason=$null; dispatchMs=$null; observedMs=$null; persistedMs=$null; peerProbeErrors=0; passed=$false }
             $rows.Add($row)
+            $peer = Wait-ThemePeerBeforeInput $row
+            $row.pre=$peer.state
+            $row.observedState=$peer.state
+            $row.actual=Read-Appearance
             if ($peer.state -cne $pre) { throw "Native theme action $i incorrect starting state" }
             $watch = [Diagnostics.Stopwatch]::StartNew()
             $point=$null
@@ -128,14 +181,18 @@ public static class WeaveThemeOwnedInput {
                 $row.dispatchMs=$watch.Elapsed.TotalMilliseconds
                 do {
                     if ($process.HasExited) { throw 'Theme action exited the app' }
-                    try { $row.observedState=(Read-ThemePeer).state } catch { $row.peerProbeErrors++ }
+                    $freshPeer = $false
+                    try { $row.observedState=(Read-ThemePeer).state; $freshPeer=$true } catch {
+                        if (-not (Get-ThemePeerWaitKind $_)) { throw }
+                        $row.peerProbeErrors++
+                    }
                     $row.actual=Read-Appearance
-                    if ($null -eq $row.observedMs -and $row.observedState -ceq $want) { $row.observedMs=$watch.Elapsed.TotalMilliseconds }
+                    if ($freshPeer -and $null -eq $row.observedMs -and $row.observedState -ceq $want) { $row.observedMs=$watch.Elapsed.TotalMilliseconds }
                     if ($null -eq $row.persistedMs -and $row.actual -ceq $expected) { $row.persistedMs=$watch.Elapsed.TotalMilliseconds }
-                    if ($row.actual -ceq $expected -and $row.observedState -ceq $want) { break }
+                    if ($freshPeer -and $row.actual -ceq $expected -and $row.observedState -ceq $want) { break }
                     Start-Sleep -Milliseconds 20
                 } while ($watch.ElapsedMilliseconds -lt 6000)
-                $row.passed=$row.actual -ceq $expected -and $row.observedState -ceq $want
+                $row.passed=$freshPeer -and $row.actual -ceq $expected -and $row.observedState -ceq $want
             } finally { if ($moved) { [WeaveThemeOwnedInput]::SetCursorPos($point.X,$point.Y)|Out-Null } }
             if (-not $row.passed) { throw "Native theme action $i ($inputKind) did not reach $want / $expected; observed $($row.observedState) / $($row.actual)" }
         }
