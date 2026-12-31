@@ -12,6 +12,7 @@ label=io.weave.client.macos.core-service
 host_dir=/Library/PrivilegedHelperTools/io.weave.client.macos.host
 store=/Library/PrivilegedHelperTools/io.weave.client.macos
 plist=/Library/LaunchDaemons/$label.plist
+anchor=com.apple/000.io.weave.client
 admin=weaveaccept
 admin_password="Wa$(openssl rand -hex 16)"
 upstream=''
@@ -30,6 +31,8 @@ diagnose() {
   sudo ls -lR "$store" 2>&1 | head -40
   networksetup -listallnetworkservices
   netstat -rn | head -60
+  sudo pfctl -a "$anchor" -sr 2>&1
+  sudo pfctl -a "$anchor" -F rules 2>/dev/null
   echo '--- last routes and interfaces seen while the core was starting'
   cat "$w/starting.txt" 2>/dev/null
   sudo log show --last 5m --style compact --predicate 'process == "WeaveCoreServiceHost" OR eventMessage CONTAINS "io.weave.client"' 2>/dev/null | tail -40
@@ -38,8 +41,10 @@ diagnose() {
 }
 cleanup() {
   set +e
+  # First, so a failed round never leaves the runner cut off.
+  sudo pfctl -a "$anchor" -F rules >/dev/null 2>&1
   [[ -n "$holder" ]] && kill "$holder" 2>/dev/null
-  [[ -n "$upstream" ]] && kill "$upstream" 2>/dev/null
+  [[ -n "$upstream" ]] && sudo pkill -f "mihomo -d $w/upstream"
   if [[ -f "$plist" ]]; then sudo launchctl bootout "system/$label"; sudo rm -f "$plist"; fi
   sudo rm -rf "$host_dir" "$store"
   sudo sysadminctl -deleteUser "$admin" >/dev/null 2>&1
@@ -155,7 +160,7 @@ rules:
   - DOMAIN,example.org,REJECT
   - MATCH,DIRECT
 YAML
-"$root/macos/Resources/mihomo" -d "$w/upstream" -f "$w/upstream/config.yaml" > "$w/upstream.log" 2>&1 &
+sudo "$root/macos/Resources/mihomo" -d "$w/upstream" -f "$w/upstream/config.yaml" > "$w/upstream.log" 2>&1 &
 upstream=$!
 echo 'proxies: [{name: acceptance, type: http, server: 127.0.0.1, port: 18080}]' > "$w/provider.yaml"
 
@@ -176,7 +181,7 @@ connect_tun() {
   rounds=$((rounds + 1))
   control="$w/control$rounds"; mkdir "$control"
   log="$w/hold$rounds.log"
-  "$probe" hold "$w/provider.yaml" acceptance "$control" > "$log" 2>&1 &
+  "$probe" hold "$w/provider.yaml" acceptance "$control" ${1:-} > "$log" 2>&1 &
   holder=$!
   for _ in $(seq 100); do
     grep -q '^start ' "$log" && break
@@ -242,15 +247,49 @@ check 'names still resolve with the resolver left in place' test "$(code https:/
 "$probe" connect
 check 'the next connection starts the service, which restores DNS' until_true restored
 
-say 'update in place while connected'
-connect_tun
+blocked() { [[ "$(code https://1.1.1.1/cdn-cgi/trace 4)" == 000 ]]; }
+open_again() { [[ "$(code https://example.com)" == 200 ]]; }
+rules() { sudo pfctl -a "$anchor" -sr 2>/dev/null; }
+
+say 'kill switch: nothing leaves outside the tunnel, and a dead core leaves the block in place'
+connect_tun guard
+check 'traffic still works through the tunnel' open_again
+check 'the block is loaded' grep -q 'block drop out quick all' <<<"$(rules)"
+check 'a program bound to the uplink is refused' test "$(curl -s -o /dev/null -m 4 --interface "$uplink" -w '%{http_code}' https://1.1.1.1/cdn-cgi/trace || true)" = 000
+sudo pkill -9 -f "$store/versions/.*/Contents/Resources/mihomo"
+check 'DNS and routes are restored' until_true restored
+flush
+check 'nothing leaves after the core died' blocked
+check 'the service says it is blocking' grep -q 'blocking(true)' <<<"$("$probe" blocking)"
+"$probe" unblock
+check 'unblocking brings the network back' until_true open_again
+check 'the anchor is empty again' test -z "$(rules | grep block)"
+touch "$control/stop"; wait "$holder"; holder=''
+
+say 'kill switch: a stop and a killed service keep the block until it is lifted'
+connect_tun guard
+touch "$control/stop"; wait "$holder"; holder=''
+check 'a stop alone does not lift the block' blocked
+"$probe" unblock
+check 'the network is back after unblocking' until_true open_again
+connect_tun guard
+sudo pkill -9 -f "$host_dir/Weave.app/Contents/MacOS/WeaveCoreServiceHost"
+kill "$holder" 2>/dev/null || true; wait "$holder" 2>/dev/null || true; holder=''
+check 'the block outlives the service' blocked
+check 'the next service knows about it' grep -q 'blocking(true)' <<<"$("$probe" blocking)"
+"$probe" unblock
+check 'the network is back' until_true open_again
+
+say 'update in place while connected and guarded'
+connect_tun guard
 as_admin "$("$probe" install-script "$app")"
 check 'reinstall leaves DNS and routes restored' until_true restored
 kill "$holder" 2>/dev/null || true; wait "$holder" 2>/dev/null || true; holder=''
 check 'status after reinstall' test "$("$probe" status "$app")" = enabled
+check 'reinstalling lifts the block' until_true open_again
 
-say 'uninstall while connected'
-connect_tun
+say 'uninstall while connected and guarded'
+connect_tun guard
 as_admin "$("$probe" uninstall-script)"
 check 'DNS and routes are restored by uninstall' until_true restored
 kill "$holder" 2>/dev/null || true; wait "$holder" 2>/dev/null || true; holder=''
@@ -259,5 +298,6 @@ check 'no installed files are left' test ! -e "$host_dir" -a ! -e "$store"
 check 'launchd forgot the service' bash -c "! launchctl print system/$label >/dev/null 2>&1"
 check 'status after uninstall' test "$("$probe" status "$app")" = notInstalled
 check 'network after uninstall' test "$(code https://example.com)" = 200
+check 'no block is left' test -z "$(rules | grep block)"
 
 say "all $passed checks passed"

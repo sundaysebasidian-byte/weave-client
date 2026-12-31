@@ -1,4 +1,5 @@
 import SwiftUI
+import WeaveCoreRuntime
 import WeaveImport
 
 struct SubscriptionsView: View {
@@ -280,6 +281,7 @@ struct NodeSheet: View {
     @State private var byDelay = false
     @State private var renaming: String?
     @State private var alias = ""
+    @State private var sharing: SharedNode?
 
     private var names: [String] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -352,6 +354,7 @@ struct NodeSheet: View {
             }
             Button(L("取消"), role: .cancel) {}
         }
+        .sheet(item: $sharing) { NodeShareSheet(node: $0) }
     }
 
     private func node(_ name: String?) -> some View {
@@ -389,8 +392,17 @@ struct NodeSheet: View {
                     renaming = name
                 }
                 Button(L("隐藏这个节点")) { change { $0.hidden.insert(name) } }
+                Button(L("分享")) { sharing = SharedNode(name: label(name), link: link(name)) }
             }
         }
+    }
+
+    /// Nil when a link would lose or add a setting.
+    private func link(_ name: String) -> String? {
+        guard var node = try? OverrideDocument.node(named: name, in: current.payload) else { return nil }
+        // The link carries the name the user sees.
+        node["name"] = .string(label(name))
+        return NodeShareLink.export(node)
     }
 
     private func change(_ edit: (inout SubscriptionOptions) -> Void) {

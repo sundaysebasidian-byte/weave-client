@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 import WeaveCoreRuntime
+import WeaveImport
 
 /// Android's routing page: mode, per-app exits, overseas services, local rules, mainland direct.
 struct RoutesView: View {
@@ -16,8 +17,8 @@ struct RoutesView: View {
                 }
             }
             if model.routing.mode != .rule {
-                Text(L(model.routing.mode == .global ? "全局模式下所有流量走默认出口，以下规则暂不生效"
-                       : "直连模式下所有流量不经过代理，以下规则暂不生效"))
+                Text(L(model.routing.mode == .global ? "全局模式下所有流量走默认出口，分流规则暂不生效；策略包仍然生效"
+                       : "直连模式下所有流量不经过代理，分流规则暂不生效；策略包仍然生效"))
                     .font(.system(size: 13))
                     .foregroundStyle(Color.weaveMuted)
             }
@@ -39,6 +40,9 @@ struct RoutesView: View {
                 }
             }
             .opacity(model.routing.mode == .rule ? 1 : 0.5)
+            // These two apply in every mode.
+            PolicyPackSection()
+            ConfigOverrideSection()
         }
         .sheet(isPresented: $addingRule) { LocalRuleSheet().environmentObject(model) }
     }
@@ -155,6 +159,7 @@ private struct LocalRuleSheet: View {
         case .process: "ssh"
         case .geosite: "netflix"
         case .geoip: "JP"
+        case .expression: "(*.example.test | api.test) & tcp & port:443"
         }
     }
 
@@ -165,7 +170,12 @@ private struct LocalRuleSheet: View {
             }
             SheetField(prompt: example, text: $value, monospaced: true)
                 .onSubmit(save)
-            if kind != .port && kind != .network {
+            if kind == .expression {
+                Text(L("用 | 表示“或”、& 表示“且”、! 表示“非”，可加括号；支持域名、*.域名、tcp、udp、port:443"))
+                    .font(.system(size: 12))
+                    .foregroundStyle(Color.weaveMuted)
+            }
+            if takesQualifiers {
                 HStack(spacing: 10) {
                     SheetField(prompt: L("仅限端口（可选）"), text: $port, monospaced: true)
                     Picker("", selection: $transport) {
@@ -200,10 +210,13 @@ private struct LocalRuleSheet: View {
         }
     }
 
+    /// A combined rule names its own ports and protocol.
+    private var takesQualifiers: Bool { kind != .port && kind != .network && kind != .expression }
+
     private func save() {
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        let qualified = kind != .port && kind != .network
+        let qualified = takesQualifiers
         let ports = qualified ? port.trimmingCharacters(in: .whitespaces) : ""
         if let issue = LocalRule.problem(kind, trimmed) ?? (ports.isEmpty ? nil : LocalRule.portProblem(ports)) {
             problem = issue
@@ -320,7 +333,7 @@ struct RouteTestSection: View {
                     Image(systemName: "arrow.turn.down.right").foregroundStyle(Color.weaveMuted)
                     Text(result.reason).foregroundStyle(Color.weaveMuted)
                     Spacer(minLength: 8)
-                    Text(result.exit.map(model.exitTitle) ?? L("按地理库判断")).fontWeight(.medium)
+                    Text(result.exitName ?? result.exit.map(model.exitTitle) ?? L("按地理库判断")).fontWeight(.medium)
                 }
                 .font(.system(size: 13))
                 .foregroundStyle(Color.weaveInk)
@@ -335,6 +348,8 @@ struct RouteTestSection: View {
         let settings = model.routing
         var entries: [UUID: [String]] = [:]
         for set in settings.ruleSets where set.enabled { entries[set.id] = model.ruleEntries(set.id) }
-        result = RouteExplanation.explain(host, settings: settings, ruleEntries: entries, catalog: ServiceCatalog.bundled)
+        result = RouteExplanation.explain(host, settings: settings, ruleEntries: entries, catalog: ServiceCatalog.bundled,
+                                          policy: PolicyPack.activeRules(model.policyPacks),
+                                          configOverride: model.configOverride.active.flatMap { try? OverrideDocument.read($0) })
     }
 }

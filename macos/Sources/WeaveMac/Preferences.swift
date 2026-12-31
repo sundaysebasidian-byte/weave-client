@@ -41,6 +41,10 @@ final class AppPreferences: ObservableObject {
     @Published var reconnectOnFailure: Bool {
         didSet { defaults.set(reconnectOnFailure, forKey: "weave.macos.reconnect-on-failure") }
     }
+    /// Keeps traffic off the network when the TUN core stops without being asked to.
+    @Published var killSwitch: Bool {
+        didSet { defaults.set(killSwitch, forKey: "weave.macos.kill-switch") }
+    }
     @Published private(set) var appLock: Bool
     @Published private(set) var locked: Bool
     @Published private(set) var loginItemMessage = ""
@@ -54,6 +58,7 @@ final class AppPreferences: ObservableObject {
         connectAtLaunch = defaults.bool(forKey: "weave.macos.connect-at-launch")
         updateHours = defaults.object(forKey: "weave.macos.subscription-hours") as? Int ?? 24
         reconnectOnFailure = defaults.bool(forKey: "weave.macos.reconnect-on-failure")
+        killSwitch = defaults.bool(forKey: "weave.macos.kill-switch")
         let lock = defaults.bool(forKey: "weave.macos.app-lock")
         appLock = lock
         locked = lock

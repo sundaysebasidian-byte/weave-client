@@ -1,18 +1,41 @@
 import Darwin
 import Foundation
+import WeaveImport
 
 /// Which setting decides where a domain or address goes, checked in the core's order.
 struct RouteExplanation: Equatable {
     /// Nil when only the core's geo database can tell.
     var exit: ExitChoice?
     var reason: String
+    /// An exit named by the configuration override.
+    var exitName: String?
 
     static func explain(_ host: String, settings: RoutingSettings, ruleEntries: [UUID: [String]],
-                        catalog: ServiceCatalog?) -> RouteExplanation {
+                        catalog: ServiceCatalog?, policy: [PolicyPack.Rule] = [],
+                        configOverride: ConfigOverride? = nil) -> RouteExplanation {
+        let address = bytes(host)
+        for rule in policy {
+            let value = RoutingBuilder.policyRule(rule).value
+            if matches(rule.type.rawValue, value, host: host, address: address) {
+                let exit: ExitChoice = rule.action == .direct ? .direct : rule.action == .reject ? .reject
+                    : settings.mainGroup.map(ExitChoice.group) ?? .main
+                return .init(exit: exit, reason: L("策略包规则 %@", rule.value))
+            }
+        }
         if settings.mode == .direct { return .init(exit: .direct, reason: L("直连模式")) }
         let main = settings.mainGroup.map(ExitChoice.group) ?? .main
         if settings.mode == .global { return .init(exit: main, reason: L("全局模式")) }
-        let address = bytes(host)
+        // Only the override's plain name and address rules can be judged here.
+        for rule in configOverride?.rules ?? [] {
+            guard matches(rule.type, rule.payload.lowercased(), host: host, address: address) else { continue }
+            let reason = L("配置覆写规则 %@", rule.payload)
+            return switch rule.exit {
+            case "DIRECT": .init(exit: .direct, reason: reason)
+            case "REJECT", "REJECT-DROP": .init(exit: .reject, reason: reason)
+            case "DEFAULT": .init(exit: main, reason: reason)
+            default: .init(exit: nil, reason: reason, exitName: rule.exit)
+            }
+        }
 
         for rule in settings.rules where rule.enabled && !rule.isExpired {
             // Rules that also need a port, protocol or program cannot be decided from a name alone.
@@ -24,6 +47,7 @@ struct RouteExplanation: Equatable {
             case .keyword: address == nil && host.contains(value)
             case .cidr: address.map { contains(value, $0) } ?? false
             case .port, .network, .process, .geosite, .geoip: false
+            case .expression: expression(value, matches: host)
             }
             if matched { return .init(exit: rule.exit, reason: L("本地规则 %@", rule.value)) }
         }
@@ -49,6 +73,24 @@ struct RouteExplanation: Equatable {
         }
         if settings.cnDirect { return .init(exit: nil, reason: L("国内地址直连，其余走默认出口")) }
         return .init(exit: main, reason: L("没有匹配的规则"))
+    }
+
+    /// Conditions on a port or protocol cannot be judged from a name.
+    private static func expression(_ value: String, matches host: String) -> Bool {
+        guard let expression = RouteExpression(value), !expression.core.contains("DST-PORT"),
+              !expression.core.contains("NETWORK,") else { return false }
+        return expression.matches(host)
+    }
+
+    /// A rule spelled as a policy module or the core spells its type.
+    private static func matches(_ type: String, _ value: String, host: String, address: [UInt8]?) -> Bool {
+        switch type {
+        case "domain", "DOMAIN": host == value
+        case "domain_suffix", "DOMAIN-SUFFIX": host == value || host.hasSuffix("." + value)
+        case "domain_keyword", "DOMAIN-KEYWORD": address == nil && host.contains(value)
+        case "ip_cidr", "ip_cidr6", "IP-CIDR", "IP-CIDR6": address.map { contains(value, $0) } ?? false
+        default: false
+        }
     }
 
     private static func domainEntry(_ entry: String, matches host: String) -> Bool {

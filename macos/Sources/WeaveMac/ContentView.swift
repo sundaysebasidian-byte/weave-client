@@ -111,6 +111,18 @@ private struct MainView: View {
             .padding(.top, 8)
             .frame(maxWidth: .infinity)
         }
+        if model.core.blocking, model.core.state == .stopped || model.core.state == .failed {
+            HStack(spacing: 12) {
+                Text(L("断网保护生效中：除本地网络外已暂停联网")).font(.callout)
+                Button(L("解除")) { model.releaseBlock() }.buttonStyle(.weavePrimary)
+            }
+            .foregroundStyle(Color.weaveInk)
+            .padding(.vertical, 8)
+            .padding(.horizontal, 16)
+            .weaveRaised(radius: 24)
+            .padding(.top, 8)
+            .frame(maxWidth: .infinity)
+        }
         if model.reconnectNeeded, model.core.state.isConnected {
             HStack(spacing: 12) {
                 Text(L("设置已改动，重新连接后生效")).font(.callout)

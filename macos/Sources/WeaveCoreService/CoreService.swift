@@ -23,6 +23,7 @@ package final class CoreService: Sendable {
     private let factory: ServiceCoreFactory
     private let dns: (any SystemDNSControlling)?
     private let geodata: URL?
+    private let blocker: (any TunnelBlocking)?
 
     package convenience init(executable: URL, runtimeRoot: URL, enableTun: Bool) throws {
         try self.init(runtimeRoot: runtimeRoot, enableTun: enableTun) { runtime, mode, onExit in
@@ -31,11 +32,11 @@ package final class CoreService: Sendable {
     }
 
     package convenience init(installation: ManagedCoreInstallation, enableTun: Bool,
-                             dns: (any SystemDNSControlling)? = nil) throws {
+                             dns: (any SystemDNSControlling)? = nil, blocker: (any TunnelBlocking)? = nil) throws {
         try installation.validateExecutionAuthority()
         // Part of the verified snapshot, so the signature covers it.
         let geodata = installation.coreURL.deletingLastPathComponent().appendingPathComponent("geodata", isDirectory: true)
-        self.init(validatedRoot: installation.runtimeRoot, enableTun: enableTun, dns: dns,
+        self.init(validatedRoot: installation.runtimeRoot, enableTun: enableTun, dns: dns, blocker: blocker,
                   geodata: FileManager.default.fileExists(atPath: geodata.path) ? geodata : nil, factory: { runtime, mode, onExit in
             var inherited = runtime
             inherited.additionalInheritedLeases.append(installation.lease)
@@ -45,13 +46,14 @@ package final class CoreService: Sendable {
     }
 
     convenience init(runtimeRoot: URL, enableTun: Bool, dns: (any SystemDNSControlling)? = nil,
-                     factory: @escaping ServiceCoreFactory) throws {
+                     blocker: (any TunnelBlocking)? = nil, factory: @escaping ServiceCoreFactory) throws {
         guard geteuid() != 0 else { throw BrokerFailure.unauthorized }
-        self.init(validatedRoot: runtimeRoot, enableTun: enableTun, dns: dns, factory: factory)
+        self.init(validatedRoot: runtimeRoot, enableTun: enableTun, dns: dns, blocker: blocker, factory: factory)
     }
 
-    private init(validatedRoot: URL, enableTun: Bool, dns: (any SystemDNSControlling)?, geodata: URL? = nil,
-                 factory: @escaping ServiceCoreFactory) {
+    private init(validatedRoot: URL, enableTun: Bool, dns: (any SystemDNSControlling)?,
+                 blocker: (any TunnelBlocking)?, geodata: URL? = nil, factory: @escaping ServiceCoreFactory) {
+        self.blocker = blocker
         self.geodata = geodata
         root = validatedRoot
         self.enableTun = enableTun
@@ -65,7 +67,7 @@ package final class CoreService: Sendable {
 
     func makeSession(for peer: BrokerPeer) -> CoreServiceSession {
         CoreServiceSession(peer: peer, ownership: ownership, root: root, enableTun: enableTun, dns: dns,
-                           geodata: geodata, factory: factory)
+                           blocker: blocker, geodata: geodata, factory: factory)
     }
 
     /// A failed shutdown keeps the owner reachable so the host can retry rather than
@@ -102,6 +104,7 @@ actor CoreServiceSession: BrokerSession {
     private let factory: ServiceCoreFactory
     private let dns: (any SystemDNSControlling)?
     private let geodata: URL?
+    private let blocker: (any TunnelBlocking)?
     private var ownsDNS = false
     private var state: BrokerState = .stopped
     private var desiredState: BrokerState = .stopped
@@ -115,7 +118,9 @@ actor CoreServiceSession: BrokerSession {
     private(set) var child: (any ServiceCoreChild)?
 
     fileprivate init(peer: BrokerPeer, ownership: ServiceOwnership, root: URL, enableTun: Bool,
-                     dns: (any SystemDNSControlling)?, geodata: URL?, factory: @escaping ServiceCoreFactory) {
+                     dns: (any SystemDNSControlling)?, blocker: (any TunnelBlocking)?, geodata: URL?,
+                     factory: @escaping ServiceCoreFactory) {
+        self.blocker = blocker
         self.geodata = geodata
         self.peer = peer
         self.ownership = ownership
@@ -181,6 +186,12 @@ actor CoreServiceSession: BrokerSession {
         case let .probe(proxy):
             guard state == .running, let runtime, child?.isRunning == true else { return .failure(.unavailable) }
             return .latency(milliseconds: await CoreTelemetry(runtime: runtime).latency(of: proxy))
+        case .unblock:
+            do { try blocker?.release() } catch { return .failure(.blockFailed) }
+            return .done
+        case .blocking:
+            blocker?.reassert()
+            return .blocking(blocker?.isEngaged == true)
         }
     }
 
@@ -194,6 +205,8 @@ actor CoreServiceSession: BrokerSession {
 
     private func start(provider: String, node: String?, plan: RoutingPlan) async -> BrokerReply {
         var failure = BrokerFailure.startFailed
+        // A block that was already there outlives a failed reconnect.
+        var engagedNow = false
         do {
             try Task.checkCancellation()
             try await ownership.acquire(self)
@@ -221,6 +234,16 @@ actor CoreServiceSession: BrokerSession {
             child = nil
             guard result == 0 else { throw BrokerFailure.invalidProfile }
             try Task.checkCancellation()
+            if let blocker {
+                do {
+                    if plan.killSwitch {
+                        engagedNow = !blocker.isEngaged
+                        try blocker.engage(tunnel: runtime.tunDevice)
+                    } else {
+                        try blocker.release()
+                    }
+                } catch { throw BrokerFailure.blockFailed }
+            }
             let operation = UUID()
             launchID = operation
             let process = try factory(runtime, .run) { [weak self] in
@@ -241,6 +264,7 @@ actor CoreServiceSession: BrokerSession {
         catch is CancellationError { failure = desiredState == .failed ? .startFailed : .unavailable }
         catch { failure = .startFailed }
         if desiredState == .running { desiredState = .failed }
+        if engagedNow { try? blocker?.release() }
         if !(await cleanUp()) { failure = .stopFailed }
         return .failure(failure)
     }

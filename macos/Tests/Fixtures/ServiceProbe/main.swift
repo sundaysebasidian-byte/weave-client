@@ -40,11 +40,16 @@ func run() async throws {
         let client = try BrokerClient()
         print(try await client.send(.status))
         client.close()
+    case "blocking", "unblock":
+        let client = try BrokerClient()
+        print(try await client.send(arguments.first == "unblock" ? .unblock : .blocking))
+        client.close()
     case "hold":
         let provider = try String(contentsOfFile: arguments[1], encoding: .utf8)
         let control = URL(fileURLWithPath: arguments[3])
         let client = try BrokerClient()
-        print("start \(try await client.send(.start(provider: provider, node: arguments[2])))")
+        let plan = RoutingPlan(killSwitch: arguments.count > 4 && arguments[4] == "guard")
+        print("start \(try await client.send(.start(provider: provider, node: arguments[2], plan: plan)))")
         while !FileManager.default.fileExists(atPath: control.appendingPathComponent("stop").path) {
             try await Task.sleep(for: .milliseconds(200))
             if FileManager.default.fileExists(atPath: control.appendingPathComponent("query").path) {

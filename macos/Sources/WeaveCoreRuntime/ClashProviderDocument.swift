@@ -93,7 +93,7 @@ package struct ClashProviderDocument {
     // Inline aliases and merges so a referenced root such as `listeners: &defaults` can never
     // carry a control-plane key into the provider. Explicit fields override merged defaults;
     // earlier maps in a merge sequence take precedence, as specified by YAML merge semantics.
-    private static func expanded(_ node: Node) throws -> Node {
+    static func expanded(_ node: Node) throws -> Node {
         switch node {
         case .scalar(let scalar):
             return Node(scalar.string, node.tag, scalar.style)

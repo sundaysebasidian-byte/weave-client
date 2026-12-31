@@ -13,6 +13,9 @@ public struct RoutingPlan: Equatable, Sendable {
     public static let maxRuleSetEntries = 200_000
     public static let maxRuleSetBytes = 4 * 1024 * 1024
     public static let maxHosts = 128
+    public static let maxPolicyRules = 8192
+    public static let maxPatchBytes = 1024 * 1024
+    public static let maxPatchNames = 64
 
     public enum Mode: UInt8, Sendable, CaseIterable { case rule = 0, global, direct }
     public enum Strategy: UInt8, Sendable, CaseIterable { case fastest = 0, failover, balance }
@@ -28,7 +31,7 @@ public struct RoutingPlan: Equatable, Sendable {
         case custom(UInt8)
     }
 
-    public enum Matcher: UInt8, Sendable, CaseIterable { case app = 0, domain, suffix, keyword, cidr, port, network, process, geosite, geoip }
+    public enum Matcher: UInt8, Sendable, CaseIterable { case app = 0, domain, suffix, keyword, cidr, port, network, process, geosite, geoip, expression }
 
     public struct Rule: Equatable, Sendable {
         public var matcher: Matcher
@@ -104,6 +107,30 @@ public struct RoutingPlan: Equatable, Sendable {
         }
     }
 
+    /// The user's configuration override. The text is read again by whoever prepares the core; the
+    /// names it takes from the app are resolved here.
+    public struct Patch: Equatable, Sendable {
+        public var text: String
+        /// Custom groups, as indexes into `groups`.
+        public var groups: [Name]
+        /// Subscriptions, numbered like `Exit.group`.
+        public var subscriptions: [Name]
+        public init(text: String, groups: [Name] = [], subscriptions: [Name] = []) {
+            self.text = text
+            self.groups = groups
+            self.subscriptions = subscriptions
+        }
+    }
+
+    public struct Name: Equatable, Sendable {
+        public var name: String
+        public var index: UInt8
+        public init(_ name: String, _ index: UInt8) {
+            self.name = name
+            self.index = index
+        }
+    }
+
     public var mode: Mode
     public var strategy: Strategy
     public var dns: DNS
@@ -122,11 +149,17 @@ public struct RoutingPlan: Equatable, Sendable {
     public var ruleSets: [RuleSet]
     public var hosts: [Override]
     public var dnsPolicy: [Override]
+    /// Rules from imported policy modules; they exit `main`, `direct` or `reject` only.
+    public var policy: [Rule]
+    public var patch: Patch?
+    /// Block traffic that would leave outside the tunnel while the core is not carrying it.
+    public var killSwitch: Bool
 
     public init(mode: Mode = .rule, strategy: Strategy = .fastest, dns: DNS = .standard, customDNS: String = "",
                 cnDirect: Bool = false, blockSTUN: Bool = true, ipv6: Bool = true,
                 providers: [String] = [], rules: [Rule] = [], services: [Service] = [], groups: [Group] = [],
-                mainGroup: UInt8? = nil, ruleSets: [RuleSet] = [], hosts: [Override] = [], dnsPolicy: [Override] = []) {
+                mainGroup: UInt8? = nil, ruleSets: [RuleSet] = [], hosts: [Override] = [], dnsPolicy: [Override] = [],
+                policy: [Rule] = [], patch: Patch? = nil, killSwitch: Bool = false) {
         self.mode = mode
         self.strategy = strategy
         self.dns = dns
@@ -142,6 +175,9 @@ public struct RoutingPlan: Equatable, Sendable {
         self.ruleSets = ruleSets
         self.hosts = hosts
         self.dnsPolicy = dnsPolicy
+        self.policy = policy
+        self.patch = patch
+        self.killSwitch = killSwitch
     }
 }
 

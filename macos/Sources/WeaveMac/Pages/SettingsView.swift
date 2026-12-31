@@ -112,6 +112,9 @@ struct SettingsView: View {
                 }
                 .disabled(model.core.state.isActive)
             }
+            toggle("shield", "断网保护", subtitle: "核心意外停止时，阻止流量绕过代理；仅 TUN 模式",
+                   isOn: preferences.killSwitch) { model.setKillSwitch($0) }
+                .disabled(!model.tunEnabled)
             CoreServiceSettingsView(core: model.core, manager: model.core.serviceManager)
                 .padding(.vertical, 8)
         }

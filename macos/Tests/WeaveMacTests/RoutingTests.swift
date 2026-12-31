@@ -79,6 +79,77 @@ struct RoutingCoreTests {
         }
     }
 
+    @Test func theCoreAcceptsAnOverrideWithEverySection() async throws {
+        let override = """
+        unified-delay: false
+        keep-alive-interval: 30
+        disable-keep-alive: false
+        dns:
+          prefer-h3: true
+          use-hosts: true
+          cache-algorithm: arc
+          fake-ip-filter: ['+.console.weave-fixture.com']
+          nameserver-policy:
+            '+.corp.weave-fixture.com': 'tls://dns.example.com'
+        hosts:
+          nas.weave-fixture.com: 192.0.2.9
+        proxies:
+          - {name: Home, type: socks5, server: 127.0.0.1, port: 1080, dialer-proxy: Family}
+        proxy-groups:
+          - {name: Fast, type: url-test, use: [Other], filter: Alp, proxies: [Home]}
+          - {name: Everything, type: select, include-all: true, proxies: [Fast, DIRECT, DEFAULT]}
+        rule-providers:
+          mine: {type: inline, behavior: domain, payload: ['+.mine.weave-fixture.com']}
+        rules:
+          - RULE-SET,mine,Fast
+          - 'AND,((GEOSITE,netflix),(NETWORK,UDP)),REJECT'
+          - 'DOMAIN-REGEX,^a{1,3}\\.weave-fixture\\.com$,Everything'
+          - IP-CIDR,192.0.2.0/24,Family,no-resolve
+          - MATCH,Fast
+        """
+        let plan = RoutingPlan(
+            cnDirect: true, providers: [provider(["Alpha", "Gamma"])],
+            rules: [.init(.app, "/usr/bin/true", .direct), .init(.expression, "(*.weave-fixture.com | api.weave-fixture.org) & tcp & port:443", .reject)],
+            groups: [.init(kind: .manual, members: [.init(provider: 0, node: "Beta")])],
+            hosts: [.init("nas.weave-fixture.com", "192.0.2.1")],
+            policy: [.init(.suffix, "ads.weave-fixture.com", .reject), .init(.process, "com.example$x", .direct),
+                     .init(.cidr, "198.51.100.0/24", .main)],
+            patch: .init(text: override, groups: [.init("Family", 0)], subscriptions: [.init("Other", 1)]))
+        for tun in [false, true] {
+            let root = temporaryRoot()
+            defer { try? FileManager.default.removeItem(at: root) }
+            let runtime = try CoreRuntime.prepare(provider: provider(["Beta"]), selectedNodeName: nil,
+                plan: plan, geodata: assets.appendingPathComponent("geodata"), enableTun: tun, root: root)
+            let yaml = try String(contentsOf: runtime.directory.url.appendingPathComponent("config.yaml"), encoding: .utf8)
+            #expect(yaml.contains("unified-delay: false"))
+            #expect(yaml.contains("own-sub-1"))
+            let check = try CoreProcess(executable: coreURL, runtime: runtime, mode: .checkConfiguration,
+                                        environment: .isolated, onExit: {})
+            #expect(try await check.waitForExit(timeout: .seconds(30)) == 0)
+            #expect(try runtime.directory.removeAfterCoreExit())
+        }
+        var missing = plan
+        missing.patch?.groups = []
+        #expect(throws: (any Error).self) {
+            try CoreRuntime.prepare(provider: provider(["Beta"]), selectedNodeName: nil, plan: missing,
+                                    geodata: assets.appendingPathComponent("geodata"), enableTun: false, root: temporaryRoot())
+        }
+    }
+
+    @Test func modulesAndTheOverrideDecideBeforeOtherRules() async throws {
+        let upstream = try Upstream()
+        defer { upstream.close() }
+        let override = "rules:\n  - DOMAIN-SUFFIX,override-fixture.com,REJECT\n  - DOMAIN-SUFFIX,module-fixture.com,DIRECT\n"
+        let plan = RoutingPlan(rules: [.init(.suffix, "override-fixture.com", .main)],
+                               policy: [.init(.suffix, "module-fixture.com", .reject)],
+                               patch: .init(text: override))
+        try await withCore(upstream, plan: plan) { port in
+            #expect(try fetch("http://open.weave-fixture.com/", through: port) == "weave-session-upstream")
+            #expect(try fetch("http://a.override-fixture.com/", through: port) != "weave-session-upstream")
+            #expect(try fetch("http://a.module-fixture.com/", through: port) != "weave-session-upstream")
+        }
+    }
+
     @Test func rulesDecideWhereRequestsLeave() async throws {
         let upstream = try Upstream()
         defer { upstream.close() }

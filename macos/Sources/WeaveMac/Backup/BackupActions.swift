@@ -53,6 +53,8 @@ extension AppModel {
         content.updateHours = preferences.updateHours
         content.selectedSubscription = selectedSubscriptionID
         content.selectedNode = selectedNodeName
+        content.configOverride = configOverride
+        content.policyPacks = policyPacks
         return content
     }
 
@@ -81,6 +83,8 @@ extension AppModel {
             restored.dnsRules = routing.dnsRules
         }
         for (id, entries) in content.ruleEntries { try restoreRuleEntries(entries, for: id) }
+        if let packs = content.policyPacks { try savePolicies(PolicyStore.merged(policyPacks, restoring: packs).packs) }
+        if let override = content.configOverride { try saveOverride(override) }
         if !content.subscriptions.isEmpty { try vault.restore(content.subscriptions, replacing: true) }
         if let palette = content.palette { preferences.palette = palette }
         if let hours = content.updateHours, AppPreferences.updateChoices.contains(hours) { preferences.updateHours = hours }

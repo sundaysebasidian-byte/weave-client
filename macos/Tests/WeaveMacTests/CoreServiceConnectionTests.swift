@@ -92,6 +92,19 @@ struct CoreServiceConnectionTests {
         #expect(fixture.controller.state == .stopped)
     }
 
+    @Test func aBlockLeftByADeadCoreIsShownUntilReleased() async throws {
+        let fixture = Fixture(statusReply: .state(.failed, mixedPort: nil))
+        fixture.channel.blocked = true
+        fixture.start()
+        try await wait { fixture.controller.state == .tun }
+        await fixture.controller.checkServiceConnection()
+        #expect(fixture.controller.blocking)
+        await fixture.controller.releaseBlock()
+        #expect(!fixture.controller.blocking)
+        #expect(fixture.channel.requests.contains(.unblock))
+        await fixture.controller.stop()
+    }
+
     @Test func lostTransportNeverClaimsAConfirmedStop() async throws {
         let fixture = Fixture()
         fixture.start()
@@ -181,6 +194,7 @@ struct CoreServiceConnectionTests {
         private let lock = NSLock()
         private var recorded: [BrokerRequest] = []
         private var isClosed = false
+        var blocked = false
         private var stops: [BrokerReply]
         private let statusReply: BrokerReply
         private let delayStart: Bool
@@ -222,6 +236,10 @@ struct CoreServiceConnectionTests {
             case .latency, .probe: return .latency(milliseconds: 46)
             case .connections: return .connections([])
             case .closeConnection: return .done
+            case .unblock:
+                lock.withLock { blocked = false }
+                return .done
+            case .blocking: return .blocking(lock.withLock { blocked })
             }
         }
         func finishStart() {
