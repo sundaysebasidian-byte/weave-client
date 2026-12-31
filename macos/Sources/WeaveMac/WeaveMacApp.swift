@@ -38,7 +38,7 @@ struct WeaveMacApp: App {
         }
 
         MenuBarExtra(isInserted: Binding(get: { model.preferences.menuBar },
-                                         set: { model.preferences.menuBar = $0 })) {
+                                         set: { model.preferences.setMenuBar($0) })) {
             MenuBarMenu(model: model)
         } label: {
             Image(systemName: model.core.state.isConnected ? "point.3.filled.connected.trianglepath.dotted"

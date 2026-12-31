@@ -20,8 +20,14 @@ final class AppPreferences: ObservableObject {
             applyPalette()
         }
     }
-    @Published var menuBar: Bool {
+    @Published private(set) var menuBar: Bool {
         didSet { defaults.set(menuBar, forKey: "weave.macos.menu-bar") }
+    }
+
+    /// SwiftUI writes this back while it updates the menu bar, and publishing an unchanged
+    /// value redraws the app into writing it again until the stack overflows.
+    func setMenuBar(_ value: Bool) {
+        if value != menuBar { menuBar = value }
     }
     @Published var connectAtLaunch: Bool {
         didSet { defaults.set(connectAtLaunch, forKey: "weave.macos.connect-at-launch") }
