@@ -542,10 +542,10 @@ internal static class PublicPathFixture
                         // A valid signed public feed is the only admitted 200:
                         // the relay refuses the Google and YouTube authorities.
                         for(int i=0;i<20&&a.Forwarded==ha&&b.Forwarded==hb&&reject.Rejected==hr;i++)await Task.Delay(50,token);
-                        int da=a.Forwarded-ha, db=b.Forwarded-hb, dr=reject.Rejected-hr;
+                        int healthA=a.Forwarded-ha, healthB=b.Forwarded-hb, healthReject=reject.Rejected-hr;
                         var expected=choice.Good?ConnectionHealthState.Reachable:ConnectionHealthState.ProxyUnconfirmed;
-                        var exact=state==expected&&(choice.Good?da>=(tun?2:1)&&db==0&&dr==0:da==0&&db==0&&dr>0);
-                        Console.WriteLine($"PUBLIC_HEALTH_SIGNED_FALLBACK {phase} state={state} expected={expected} A={da} B={db} reject={dr} ms={clock.ElapsedMilliseconds} exact={exact}");
+                        var exact=state==expected&&(choice.Good?healthA>=(tun?2:1)&&healthB==0&&healthReject==0:healthA==0&&healthB==0&&healthReject>0);
+                        Console.WriteLine($"PUBLIC_HEALTH_SIGNED_FALLBACK {phase} state={state} expected={expected} A={healthA} B={healthB} reject={healthReject} ms={clock.ElapsedMilliseconds} exact={exact}");
                         if(!exact)failures.Add(phase+"-signed-health");
                     }
                     if (tun)

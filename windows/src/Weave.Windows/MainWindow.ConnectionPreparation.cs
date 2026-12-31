@@ -193,7 +193,7 @@ public sealed partial class MainWindow
             // connection. Do not place the long health notice over its exit or
             // disconnect controls. Other pages keep concise action feedback.
             MessageText.Text = "";
-            if (ConnectPage.Visibility != Visibility.Visible && _model.Health != ConnectionHealthState.Reachable)
+            if (ConnectPage.Visibility != Microsoft.UI.Xaml.Visibility.Visible && _model.Health != ConnectionHealthState.Reachable)
                 Toast(L.T("连接检测未确认；可在首页查看详情。"), MessageKind.Warning);
             if (_model.ConnectionNotice is { } notice) Toast(notice, MessageKind.Warning);
             UpdateStatus();
