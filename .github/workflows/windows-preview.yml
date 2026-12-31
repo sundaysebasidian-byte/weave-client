@@ -12,6 +12,11 @@ on:
         type: boolean
         required: false
         default: false
+      resource_compare:
+        description: 'Paired same-runner previous/current ordinary proxy resource measurement'
+        type: boolean
+        required: false
+        default: false
 permissions:
   contents: read
 jobs:
@@ -247,11 +252,12 @@ jobs:
         shell: pwsh
         env:
           WEAVE_ISOLATED_INSTALLER_TEST: '1'
+          WEAVE_COMPARE_RESOURCES: ${{ inputs.resource_compare && '1' || '0' }}
         run: |
-          $released = "$env:RUNNER_TEMP/Weave-Windows-0.5.8-x64-Setup.exe"
-          Invoke-WebRequest 'https://github.com/sundaysebasidian-byte/weave-client/releases/download/windows-v0.5.8/Weave-Windows-0.5.8-x64-Setup.exe' -OutFile $released
-          if ((Get-FileHash $released -Algorithm SHA256).Hash.ToLowerInvariant() -ne '9ac245fc39c96a2675b35da5c8eacf5a2fd2c09fe3b0a4f25b5b892d46dff028') { throw 'Released installer hash mismatch' }
-          ./windows/tests/Test-UpgradeFromRelease.ps1 -ReleasedInstaller $released
+          $released = "$env:RUNNER_TEMP/Weave-Windows-0.5.10-x64-Setup.exe"
+          Invoke-WebRequest 'https://github.com/sundaysebasidian-byte/weave-client/releases/download/windows-v0.5.10/Weave-Windows-0.5.10-x64-Setup.exe' -OutFile $released
+          if ((Get-FileHash $released -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'dfc043eac647b1bfbefbcaf0e0d14575c581cba198ba5463f8ed3b4f5cd2527b') { throw 'Released installer hash mismatch' }
+          ./windows/tests/Test-UpgradeFromRelease.ps1 -ReleasedInstaller $released -MeasureResources:($env:WEAVE_COMPARE_RESOURCES -eq '1')
       - name: Validate machine installer transactions
         shell: pwsh
         env:

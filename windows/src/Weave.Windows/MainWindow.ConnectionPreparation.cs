@@ -71,6 +71,8 @@ public sealed partial class MainWindow
                 RoutingMode = mode, BlockUdpStun = preferences.Stun, CustomDnsEndpoint = preferences.CustomDns,
                 DnsProfile = (DnsProfile)Math.Max(0, preferences.Dns), AutomaticStrategy = (AutomaticStrategy)preferences.Strategy,
                 DnsBootstrap = preferences.Bootstrap, CustomBootstrapDns = preferences.Bootstrap == DnsBootstrapProfile.Custom ? preferences.BootstrapEndpoint : null,
+                DefaultGroupNodeIds = !chain && mode != RoutingMode.Direct && node is null
+                    ? DefaultNodeSubset.ForProfile(preferences.DefaultNodeGroups, subscription?.Id) : [],
             };
             ConnectionInputPreflight.Validate(library, routes, subscription, node, entry, entryNode, chain, options);
         }
@@ -174,7 +176,7 @@ public sealed partial class MainWindow
         _connectFailure = null;
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
         _pendingDashboardExit = DashboardExitSelection.Capture(plan.Options.RoutingMode, plan.Options.EnableTun,
-            plan.Library, plan.Subscription?.Id, plan.Node?.Id) with { UsesSystemProxy = plan.Options.UseSystemProxy };
+            plan.Library, plan.Subscription?.Id, plan.Node?.Id) with { UsesSystemProxy = plan.Options.UseSystemProxy, SubsetMemberIds = plan.Options.DefaultGroupNodeIds.ToArray() };
         _connectCancellation = connection;
         ConnectButton.IsEnabled = true;
         UpdateStatus();

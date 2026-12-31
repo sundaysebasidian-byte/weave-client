@@ -24,11 +24,33 @@ $upstreamHome = Join-Path $env:RUNNER_TEMP ('upstream-' + [Guid]::NewGuid().ToSt
 New-Item -ItemType Directory $upstreamHome | Out-Null
 Set-Content (Join-Path $upstreamHome 'config.yaml') "mixed-port: $upstreamPort`nmode: direct`nlog-level: silent`nipv6: false"
 $rows = [Collections.Generic.List[object]]::new()
+$handles = @{}
+$registryPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings'
+$proxyNames = @('ProxyEnable','ProxyServer','ProxyOverride','AutoConfigURL')
+function Proxy-State {
+    $key=Get-Item -LiteralPath $registryPath
+    return @($proxyNames | ForEach-Object {
+        if($key.GetValueNames() -contains $_) { [pscustomobject]@{name=$_;kind=[string]$key.GetValueKind($_);value=$key.GetValue($_,$null,[Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)} }
+        else { [pscustomobject]@{name=$_;kind='absent';value=$null} }
+    }) | ConvertTo-Json -Compress
+}
+$originalProxy = Proxy-State
+if (-not ('WeavePerf.Window' -as [type])) {
+    Add-Type -Namespace WeavePerf -Name Window -MemberDefinition @'
+[System.Runtime.InteropServices.DllImport("user32.dll", CharSet=System.Runtime.InteropServices.CharSet.Unicode)] public static extern uint RegisterWindowMessage(string name);
+[System.Runtime.InteropServices.DllImport("user32.dll", SetLastError=true)] public static extern uint GetWindowThreadProcessId(System.IntPtr handle,out uint processId);
+[System.Runtime.InteropServices.DllImport("user32.dll", SetLastError=true)] public static extern bool PostMessage(System.IntPtr handle,uint message,System.IntPtr w,System.IntPtr l);
+'@
+}
 
 function Members($gui) {
     $all = Get-CimInstance Win32_Process
     $ids = @{ $gui.Id = 'window' }
-    foreach ($service in $all | Where-Object Name -eq 'Weave.Core.Service.exe') { $ids[[int]$service.ProcessId] = 'service' }
+    $service=Get-CimInstance Win32_Service -Filter "Name='WeaveCore'"
+    $expected=Join-Path $AppDirectory 'service\Weave.Core.Service.exe'
+    if (-not $service -or $service.State -ne 'Running' -or $service.ProcessId -le 0 -or
+        $service.PathName.Trim('"') -ne $expected) { throw 'Measurement service identity drifted.' }
+    $ids[[int]$service.ProcessId]='service'
     foreach ($child in $all | Where-Object Name -eq 'mihomo.exe') {
         if ($ids.ContainsKey([int]$child.ParentProcessId)) { $ids[[int]$child.ProcessId] = 'core' }
     }
@@ -37,20 +59,25 @@ function Members($gui) {
 
 function Sample($gui, $state) {
     $ids = Members $gui
+    if ($state.StartsWith('connected-') -and -not ($ids.Values -contains 'core')) { throw 'Connected measurement lost its actual core.' }
+    if ($state.StartsWith('idle-') -and ($ids.Values -contains 'core')) { throw 'Idle measurement has an unexpected core.' }
     $before = @{}
     foreach ($id in $ids.Keys) { $before[$id] = (Get-Process -Id $id).TotalProcessorTime.TotalMilliseconds }
     $clock = [Diagnostics.Stopwatch]::StartNew()
     $memory = @{}; $commit = @{}
     for ($i = 0; $i -lt 4; $i++) {
         Start-Sleep -Seconds $(if ($Quick) { 3 } else { 6 })
+        $sampled = [Collections.Generic.HashSet[int]]::new()
         foreach ($counter in Get-CimInstance Win32_PerfRawData_PerfProc_Process) {
             $id = [int]$counter.IDProcess
             if ($ids.ContainsKey($id)) {
+                [void]$sampled.Add($id)
                 $role = $ids[$id]
                 $memory["$role/$i"] += [double]$counter.WorkingSetPrivate
                 $commit["$role/$i"] += [double]$counter.PrivateBytes
             }
         }
+        if ($sampled.Count -ne $ids.Count) { throw 'A measured process disappeared during sampling.' }
     }
     $elapsed = $clock.Elapsed.TotalMilliseconds
     $row = [ordered]@{ label = $Label; takeover = $Takeover; state = $state }
@@ -65,7 +92,8 @@ function Sample($gui, $state) {
     $cpu = 0.0
     foreach ($id in $ids.Keys) {
         $process = Get-Process -Id $id -ErrorAction SilentlyContinue
-        if ($process) { $cpu += $process.TotalProcessorTime.TotalMilliseconds - $before[$id] }
+        if (-not $process) { throw 'A measured process exited before CPU readback.' }
+        $cpu += $process.TotalProcessorTime.TotalMilliseconds - $before[$id]
     }
     $row['cpu % of one core'] = [Math]::Round(100 * $cpu / $elapsed, 1)
     $rows.Add([pscustomobject]$row)
@@ -100,12 +128,23 @@ function Start-Weave($data, $arguments) {
 
 function Stop-Weave($gui) {
     if ($gui -and -not $gui.HasExited) {
-        $children = @((Members $gui).Keys | Where-Object { $_ -ne $gui.Id })
-        $gui.Kill($true); $gui.WaitForExit(10000) | Out-Null
+        $handle=$handles[$gui.Id]; [uint32]$owner=0
+        $message=[WeavePerf.Window]::RegisterWindowMessage('Weave.QuitForMaintenance.v1')
+        $matches=$handle -and [WeavePerf.Window]::GetWindowThreadProcessId($handle,[ref]$owner) -ne 0 -and $owner -eq $gui.Id
+        if (-not $matches -or $message -eq 0 -or
+            -not [WeavePerf.Window]::PostMessage($handle,$message,[IntPtr]::Zero,[IntPtr]::Zero) -or
+            -not $gui.WaitForExit(15000)) {
+            # Only this disposable, owned PID may be forcibly retired after a
+            # failed measurement. Never call a forced cleanup a good result.
+            if(-not $gui.HasExited){$gui.Kill($true);$gui.WaitForExit(10000)|Out-Null}
+            throw 'Normal measured GUI retirement failed.'
+        }
+        if($gui.ExitCode -ne 0){throw 'Measured GUI did not exit normally.'}
     }
-    # The core service ends its core when the window that asked for it is gone.
     $deadline = [DateTime]::UtcNow.AddSeconds(30)
     while ((Get-Process mihomo -ErrorAction SilentlyContinue | Where-Object Id -ne $upstream.Id) -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 300 }
+    if(Get-Process mihomo -ErrorAction SilentlyContinue | Where-Object Id -ne $upstream.Id){throw 'Measured core did not retire.'}
+    if((Proxy-State) -ne $originalProxy){throw 'Normal measured GUI did not restore exact prior system proxy.'}
 }
 
 $upstream = Start-Process -FilePath $core -ArgumentList @('-d', "`"$upstreamHome`"", '-f', "`"$upstreamHome\config.yaml`"") -PassThru -WindowStyle Hidden
@@ -120,9 +159,28 @@ try {
         $gui = Start-Weave $data
         $deadline = [DateTime]::UtcNow.AddSeconds(60)
         do { Start-Sleep -Milliseconds 500; $gui.Refresh() } while (($gui.MainWindowHandle -eq 0) -and -not $gui.HasExited -and [DateTime]::UtcNow -lt $deadline)
-        if ($gui.HasExited) { throw "Weave exited: $($gui.ExitCode)" }
+        if ($gui.HasExited -or $gui.MainWindowHandle -eq 0) { throw 'Weave did not render a window.' }
+        $handles[$gui.Id]=$gui.MainWindowHandle
+        if($session -eq 'connected' -and $Takeover -eq 'proxy'){
+            $deadline=[DateTime]::UtcNow.AddSeconds(60)
+            $ready=$false
+            do {
+                # This fixture's synthetic data directory only. Never print
+                # configuration (it includes a controller secret even here).
+                $configs=@(Get-ChildItem -LiteralPath (Join-Path $data 'runtime-sessions') -Directory -ErrorAction SilentlyContinue |
+                    ForEach-Object { Join-Path $_.FullName 'config.yaml' } | Where-Object {Test-Path -LiteralPath $_})
+                $settings=Get-ItemProperty -LiteralPath $registryPath
+                foreach($config in $configs) {
+                    $match=[regex]::Match([IO.File]::ReadAllText($config),'(?m)^mixed-port: (\d+)\s*$')
+                    if ($match.Success -and $settings.ProxyEnable -eq 1 -and $settings.ProxyServer -eq ('127.0.0.1:'+$match.Groups[1].Value) -and
+                        ((Members $gui).Values -contains 'core')) {$ready=$true;break}
+                }
+                if(-not $ready){Start-Sleep -Milliseconds 300}
+            }while(-not $ready -and -not $gui.HasExited -and [DateTime]::UtcNow -lt $deadline)
+            if(-not $ready){throw 'Measured connected session never acquired its exact owned Windows proxy/core.'}
+        }
         Start-Sleep -Seconds $(if ($Quick) { 10 } else { 25 })
-        if ($session -eq 'connected' -and -not ((Members $gui).Values -contains 'core')) { throw 'The core did not start.' }
+        if ($session -eq 'connected' -and -not ((Members $gui).Values -contains 'core')) { throw 'Measured connected session lost its core before sampling.' }
         Sample $gui "$session-home"
         Select-Page $gui 'Nav1'
         Sample $gui "$session-nodes"
@@ -142,8 +200,10 @@ try {
     }
 }
 finally {
-    Stop-Weave $gui
-    if (-not $upstream.HasExited) { $upstream.Kill() }
-    $rows | Export-Csv (Join-Path $OutputDirectory "$Label-$Takeover.csv") -NoTypeInformation -Encoding utf8
-    $rows | Format-Table label, state, 'window MB', 'core MB', 'service MB', 'total MB', 'total commit MB', 'cpu % of one core' -AutoSize | Out-String -Width 200 | Write-Host
+    try { Stop-Weave $gui }
+    finally {
+        if (-not $upstream.HasExited) { $upstream.Kill(); $upstream.WaitForExit(10000) | Out-Null }
+        $rows | Export-Csv (Join-Path $OutputDirectory "$Label-$Takeover.csv") -NoTypeInformation -Encoding utf8
+        $rows | Format-Table label, state, 'window MB', 'core MB', 'service MB', 'total MB', 'total commit MB', 'cpu % of one core' -AutoSize | Out-String -Width 200 | Write-Host
+    }
 }

@@ -10,6 +10,7 @@ internal sealed record DashboardExitSelection(DashboardExitKind Kind, bool? Uses
     SubscriptionRecord? Profile = null, ProxyNode? Node = null, string ProfileName = "", int NodeCount = 0)
 {
     internal bool? UsesSystemProxy { get; init; } = true;
+    internal IReadOnlyList<string> SubsetMemberIds { get; init; } = Array.Empty<string>();
     internal ConnectionCapture? CaptureScope => UsesTun is { } tun && UsesSystemProxy is { } proxy ? new(tun, proxy) : null;
     internal static DashboardExitSelection Unknown(bool? tun, bool? systemProxy = null) =>
         new(DashboardExitKind.Unknown, tun) { UsesSystemProxy = systemProxy };
@@ -82,7 +83,8 @@ internal readonly record struct DashboardExitView(DashboardExitSelection Selecti
                     AppliedHelp(detail), latencyHelp);
             case DashboardExitKind.Automatic:
                 return new(T("自动"), prefix + "AUTO · " + Selection.ProfileName, "", last, mode,
-                    AppliedHelp(T("自动") + " · " + Selection.ProfileName + " · " + mode), latencyHelp);
+                    AppliedHelp(T("自动") + " · " + Selection.ProfileName + " · " + mode +
+                        (Selection.SubsetMemberIds.Count>0 ? " · "+L.Format($"限定 {Selection.SubsetMemberIds.Count} 个节点",language) : "")), latencyHelp);
             default:
                 return new(T("尚未连接"), "", "", null, mode, null, null);
         }
@@ -103,6 +105,7 @@ internal readonly record struct DashboardExitView(DashboardExitSelection Selecti
         int? best = null;
         foreach (var n in profile.Nodes)
         {
+            if (Selection.SubsetMemberIds.Count>0 && !Selection.SubsetMemberIds.Contains(n.Id,StringComparer.Ordinal)) continue;
             var (tested, last) = prior.Latest(n.Id);
             if (tested && last is int ms && (best is null || ms < best)) best = ms;
         }

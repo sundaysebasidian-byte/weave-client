@@ -290,6 +290,7 @@ public sealed partial class MainWindow : Window
         NodeComboBox.PlaceholderText = L.T("自动选择 · 最低延迟");
         RefreshQuickNodes();
         UpdateDashboard();
+        UpdateDefaultGroupDetail();
         MarkSettingsDirty();
         // Keep the library highlight in step when the subscription is picked on the connect page.
         if (SubscriptionComboBox.SelectedItem is SubscriptionRecord picked)
@@ -1152,7 +1153,7 @@ public sealed partial class MainWindow : Window
         return new Preferences((SubscriptionComboBox.SelectedItem as SubscriptionRecord)?.Id ?? _missingSubscriptionId,
             (NodeComboBox.SelectedItem as ProxyNode)?.Id ?? _missingFixedNodeId, RoutingSelector.SelectedIndex, DnsSelector.SelectedIndex,
             Ipv6Toggle.IsOn, StunToggle.IsOn, CustomDnsBox.Text.Trim(), TunToggle.IsOn, ChinaDirectToggle.IsOn, ChainToggle.IsOn,
-            chain.Subscription, chain.Node, explicitDomainDraft ?? _domainDraft.Committed, _nameRules, Math.Max(0, StrategySelector.SelectedIndex), SystemProxyToggle.IsOn, _bootstrapProfile, _bootstrapEndpoint);
+            chain.Subscription, chain.Node, explicitDomainDraft ?? _domainDraft.Committed, _nameRules, Math.Max(0, StrategySelector.SelectedIndex), SystemProxyToggle.IsOn, _bootstrapProfile, _bootstrapEndpoint, _defaultNodeGroups);
     }
 
     private sealed record DnsValidationReveal(PageVisitMemory.Visit? Visit, int Index, string Draft, string Message)
@@ -1413,6 +1414,7 @@ public sealed partial class MainWindow : Window
             DnsSelector.SelectedIndex = Math.Clamp(value.Dns, 0, 3);
             StrategySelector.SelectedIndex = Math.Clamp(value.Strategy, 0, 2);
             _bootstrapProfile = value.Bootstrap; _bootstrapEndpoint = value.BootstrapEndpoint ?? "";
+            _defaultNodeGroups = value.DefaultNodeGroups ?? "";
             Ipv6Toggle.IsOn = value.Ipv6; StunToggle.IsOn = value.Stun; CustomDnsBox.Text = value.CustomDns;
             TunToggle.IsOn = value.Tun; SystemProxyToggle.IsOn = value.UseSystemProxy; ChinaDirectToggle.IsOn = value.ChinaDirect; ChainToggle.IsOn = value.Chain;
             ChainSubscription.SelectedItem = _model.Subscriptions.FirstOrDefault(item => item.Id == value.ChainSubscriptionId);

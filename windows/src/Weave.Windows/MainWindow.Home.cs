@@ -66,7 +66,7 @@ public sealed partial class MainWindow
         var (name, source, glyph) = selection.Kind switch
         {
             DashboardExitKind.Fixed when selection.Node is { } node => (node.DisplayName, ProfileLine(selection), ""),
-            DashboardExitKind.Automatic => (L.T("自动选择"), ProfileLine(selection), "\uE00F"),
+            DashboardExitKind.Automatic => (selection.SubsetMemberIds.Count>0 ? L.F($"自动组 · {selection.SubsetMemberIds.Count}") : L.T("自动选择"), ProfileLine(selection), "\uE00F"),
             DashboardExitKind.Empty => (L.T("导入订阅"), L.T("拖入链接、文件或二维码图片"), "\uE009"),
             DashboardExitKind.Direct => (exit.Title, "", "\uE013"),
             _ => (exit.Title, exit.Eyebrow, "\uE025"),
@@ -309,6 +309,7 @@ public sealed partial class MainWindow
         ChainRow.Detail = ChainToggle.IsOn ? L.T("开启") : L.T("关闭");
         CustomDnsBox.Visibility = DnsSelector.SelectedIndex == (int)DnsProfile.Custom ? Visibility.Visible : Visibility.Collapsed;
         BootstrapDnsRow.Detail = L.T(DnsBootstrap.LabelKey(_bootstrapProfile));
+        UpdateDefaultGroupDetail();
     }
 
     private async void OpenPrivacyBoundaries_Click(object sender, RoutedEventArgs e)

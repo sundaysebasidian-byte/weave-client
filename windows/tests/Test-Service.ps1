@@ -87,7 +87,7 @@ function Start-Probe($mode, $file = 'Weave.Windows.exe') {
     return $process
 }
 function Assert-ProbeExit($process, $mode) {
-    $budget = if ($mode -eq 'public-path') { 270000 } else { 90000 }
+    $budget = if ($mode -eq 'public-path') { 330000 } else { 90000 }
     if (-not $process.WaitForExit($budget)) { throw "$mode client timed out" }
     $process.Refresh()
     Get-Content (Join-Path $results "$mode.out.txt")

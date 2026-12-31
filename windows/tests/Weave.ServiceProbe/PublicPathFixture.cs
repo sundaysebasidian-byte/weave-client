@@ -19,6 +19,12 @@ internal static class PublicPathFixture
     private const string Url = "https://raw.githubusercontent.com/sundaysebasidian-byte/weave-client/b3dc5e93f694aff3cc177eb4996358693fbc69e2/windows/README.md";
     private const string Expected = "825ff2557eacbcd605a695bc3d925bb9432d09f8a2b214fbe00d6879e49f6cff";
     private const string RelayFile = "Weave.PublicRelay.exe";
+    // Exactly the product's default encrypted DNS destinations. The
+    // disposable TLS relay never looks at decrypted DNS payloads or accepts
+    // arbitrary destinations. DNS is distinct from the test content route.
+    private static readonly string[] FixedDnsHosts = ["dns.alidns.com","doh.pub"];
+    private static readonly string[] FixedDnsIps = ["223.5.5.5","1.1.1.1"];
+    private sealed record RelayTarget(IPAddress Address,bool Data);
     internal static bool IsIsolated =>
         OperatingSystem.IsWindows() &&
         Environment.GetEnvironmentVariable("WEAVE_ISOLATED_SERVICE_TEST") == "1" &&
@@ -35,9 +41,33 @@ internal static class PublicPathFixture
         // Only the authorized parent's DNS-selected address for the fixed host.
         // Re-resolve before starting while no test tunnel exists; immutable
         // allowed IP prevents an upstream destination being chosen by a caller.
-        var addresses = await Dns.GetHostAddressesAsync(Host);
+        var addresses = await Dns.GetHostAddressesAsync(Host).WaitAsync(TimeSpan.FromSeconds(5));
         var allowed = addresses.Where(ip => ip.AddressFamily == AddressFamily.InterNetwork && PublicSubscriptionAddress.IsPublic(ip)).ToArray();
         if (!allowed.Contains(address)) return 3;
+        var targets=new Dictionary<string,RelayTarget>(StringComparer.OrdinalIgnoreCase);
+        void Add(string authority, IPAddress ip, bool data)
+        {
+            if(!targets.TryAdd(authority+":443",new(ip,data))&&targets[authority+":443"].Data!=data)
+                throw new IOException("Disjoint public fixture destinations collided.");
+        }
+        Add(Host,address,true);
+        foreach(var ip in allowed)Add(ip.ToString(),address,true);
+        foreach(var host in FixedDnsHosts)
+        {
+            try
+            {
+                var dns=(await Dns.GetHostAddressesAsync(host).WaitAsync(TimeSpan.FromSeconds(5))).Where(ip=>ip.AddressFamily==AddressFamily.InterNetwork&&PublicSubscriptionAddress.IsPublic(ip)).ToArray();
+                if(dns.Length==0)continue;
+                Add(host,dns[0],false);foreach(var ip in dns)Add(ip.ToString(),dns[0],false);
+            }
+            catch(Exception error) when (error is SocketException or TimeoutException) { /* unavailable fixed resolver remains refused, no arbitrary DNS fallback */ }
+        }
+        foreach(var literal in FixedDnsIps)
+        {
+            var ip=IPAddress.Parse(literal);
+            if(!PublicSubscriptionAddress.IsPublic(ip))return 3;
+            Add(literal,ip,false);
+        }
         using var stop = new CancellationTokenSource();
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
@@ -54,7 +84,7 @@ internal static class PublicPathFixture
                     var peer = await listener.AcceptTcpClientAsync(stop.Token);
                     tasks.RemoveAll(task => task.IsCompleted);
                     if (tasks.Count >= 8) { peer.Dispose(); continue; }
-                    tasks.Add(HandleAsync(peer, address, allowed, mode == "reject", stop.Token));
+                    tasks.Add(HandleAsync(peer, targets, mode == "reject", stop.Token));
                 }
             }
             catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
@@ -66,7 +96,7 @@ internal static class PublicPathFixture
         return 0;
     }
 
-    private static async Task HandleAsync(TcpClient peer, IPAddress upstream, IPAddress[] allowed, bool reject, CancellationToken token)
+    private static async Task HandleAsync(TcpClient peer, IReadOnlyDictionary<string,RelayTarget> targets, bool reject, CancellationToken token)
     {
         using (peer)
         using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(token))
@@ -87,23 +117,25 @@ internal static class PublicPathFixture
                 if (header.Count >= 8192) return;
                 var line = Encoding.ASCII.GetString(header.ToArray()).Split("\r\n", 2)[0].Split(' ', StringSplitOptions.RemoveEmptyEntries);
                 if (line is not ["CONNECT", var authority, var version] || version is not ("HTTP/1.0" or "HTTP/1.1") ||
-                    (!authority.Equals(Host + ":443", StringComparison.OrdinalIgnoreCase) &&
-                     !allowed.Any(ip => authority.Equals(ip + ":443", StringComparison.Ordinal))))
+                    !targets.TryGetValue(authority,out var target))
                 {
                     Console.WriteLine("REFUSED_OTHER");
                     return;
                 }
-                if (reject)
+                if (target.Data) Console.WriteLine("DATA_ATTEMPT");
+                if (reject && target.Data)
                 {
                     Console.WriteLine("REJECT");
                     await wire.WriteAsync("HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"u8.ToArray(), deadline.Token);
                     return;
                 }
                 using var remote = new TcpClient(AddressFamily.InterNetwork);
-                await remote.ConnectAsync(upstream, 443, deadline.Token);
+                try { await remote.ConnectAsync(target.Address, 443, deadline.Token); }
+                catch (Exception error) when (error is SocketException or OperationCanceledException)
+                { Console.WriteLine(target.Data ? "DATA_UPSTREAM_FAILED" : "DNS_UPSTREAM_FAILED"); return; }
                 using var outbound = remote.GetStream();
                 await wire.WriteAsync("HTTP/1.1 200 Connection Established\r\n\r\n"u8.ToArray(), deadline.Token);
-                Console.WriteLine("FORWARD");
+                Console.WriteLine(target.Data ? "FORWARD" : "DNS_FORWARD");
                 var upload = wire.CopyToAsync(outbound, deadline.Token);
                 var download = outbound.CopyToAsync(wire, deadline.Token);
                 await Task.WhenAny(upload, download);
@@ -120,11 +152,15 @@ internal static class PublicPathFixture
         private readonly Process _process;
         private ChildProcessLifetime? _job;
         private Task? _reader;
-        private int _forward, _reject, _other;
+        private int _forward, _reject, _other, _attempt, _dns, _upstreamFailed, _dnsFailed;
         internal int Port { get; private set; }
         internal int Forwarded => Volatile.Read(ref _forward);
         internal int Rejected => Volatile.Read(ref _reject);
         internal int Other => Volatile.Read(ref _other);
+        internal int Attempted => Volatile.Read(ref _attempt);
+        internal int DnsForwarded => Volatile.Read(ref _dns);
+        internal int UpstreamFailed => Volatile.Read(ref _upstreamFailed);
+        internal int DnsFailed => Volatile.Read(ref _dnsFailed);
         private Relay(Process process) => _process = process;
 
         internal static async Task<Relay> StartAsync(IPAddress address, bool reject, CancellationToken token)
@@ -150,6 +186,10 @@ internal static class PublicPathFixture
                             case "FORWARD": Interlocked.Increment(ref relay._forward); break;
                             case "REJECT": Interlocked.Increment(ref relay._reject); break;
                             case "REFUSED_OTHER": Interlocked.Increment(ref relay._other); break;
+                            case "DATA_ATTEMPT": Interlocked.Increment(ref relay._attempt); break;
+                            case "DNS_FORWARD": Interlocked.Increment(ref relay._dns); break;
+                            case "DATA_UPSTREAM_FAILED": Interlocked.Increment(ref relay._upstreamFailed); break;
+                            case "DNS_UPSTREAM_FAILED": Interlocked.Increment(ref relay._dnsFailed); break;
                         }
                 });
                 return relay;
@@ -182,14 +222,14 @@ internal static class PublicPathFixture
     }
 
     // Probe content, not just HTTP status/curl exit. TLS stays platform-default.
-    private static async Task<bool> FetchAsync(HttpClient client, CancellationToken token)
+    private static async Task<bool> FetchAsync(HttpClient client, CancellationToken token, string phase)
     {
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(token);
         budget.CancelAfter(TimeSpan.FromSeconds(15));
         try
         {
             using var response = await client.GetAsync(Url, HttpCompletionOption.ResponseHeadersRead, budget.Token);
-            if (response.StatusCode != HttpStatusCode.OK) return false;
+            if (response.StatusCode != HttpStatusCode.OK) { Console.WriteLine($"PUBLIC_HTTP {phase} status={(int)response.StatusCode}"); return false; }
             using var data = await response.Content.ReadAsStreamAsync(budget.Token);
             using var body = new MemoryStream();
             var chunk = new byte[4096];
@@ -197,13 +237,21 @@ internal static class PublicPathFixture
             {
                 int count = await data.ReadAsync(chunk, budget.Token);
                 if (count == 0) break;
-                if (body.Length + count > 32768) return false;
+                if (body.Length + count > 32768) { Console.WriteLine($"PUBLIC_HTTP {phase} body-too-large"); return false; }
                 body.Write(chunk, 0, count);
             }
-            return Convert.ToHexString(SHA256.HashData(body.ToArray())).Equals(Expected, StringComparison.OrdinalIgnoreCase);
+            bool match=Convert.ToHexString(SHA256.HashData(body.ToArray())).Equals(Expected,StringComparison.OrdinalIgnoreCase);
+            Console.WriteLine($"PUBLIC_HTTP {phase} status=200 bytes={body.Length} hash={match}");
+            return match;
         }
         catch (Exception error) when (error is IOException or HttpRequestException or OperationCanceledException)
-        { token.ThrowIfCancellationRequested(); return false; }
+        {
+            token.ThrowIfCancellationRequested();
+            var request=error as HttpRequestException;
+            var cause=error.GetBaseException();
+            Console.WriteLine($"PUBLIC_HTTP {phase} error={error.GetType().Name} detail={request?.HttpRequestError.ToString()??cause.GetType().Name} socket={(cause as SocketException)?.SocketErrorCode.ToString()??"none"}");
+            return false;
+        }
     }
 
     private static HttpClient Client(int? mixedPort) => new(new SocketsHttpHandler
@@ -221,10 +269,11 @@ internal static class PublicPathFixture
         if (system.IsBypassed(uri) || system.GetProxy(uri) is not { Host: "127.0.0.1" } proxy || proxy.Port != port) return 3;
         using var token = new CancellationTokenSource(TimeSpan.FromSeconds(25));
         using var client = new HttpClient(new SocketsHttpHandler { UseProxy = true, AllowAutoRedirect = false, UseCookies = false });
-        return await FetchAsync(client, token.Token) ? 0 : 4;
+        Console.WriteLine("PUBLIC_OS_DEFAULT_PROXY_EXACT_ENDPOINT");
+        return await FetchAsync(client, token.Token, "OS_DEFAULT_PROXY") ? 0 : 4;
     }
 
-    private static async Task VerifySystemProxyAsync(int port, string folder, CancellationToken token, bool tun = false)
+    private static async Task<bool> VerifySystemProxyAsync(int port, string folder, CancellationToken token, bool tun = false)
     {
         const string registry = @"Software\Microsoft\Windows\CurrentVersion\Internet Settings";
         using var key = Registry.CurrentUser.OpenSubKey(registry, writable: true) ?? throw new IOException("Missing disposable proxy settings.");
@@ -236,6 +285,7 @@ internal static class PublicPathFixture
         if (previous.Zip(kinds).Any(field => field.Second is not (null or RegistryValueKind.String or RegistryValueKind.DWord)))
             throw new IOException("Unexpected disposable prior proxy field type.");
         var product = new WindowsSystemProxy(folder);
+        bool publicPassed=false;
         try
         {
             // Represent another local client's pre-existing manual proxy in the
@@ -269,7 +319,8 @@ internal static class PublicPathFixture
                     using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
                     limit.CancelAfter(TimeSpan.FromSeconds(30));
                     await child.WaitForExitAsync(limit.Token);
-                    if (child.ExitCode != 0) throw new IOException("Actual system proxy consumer failed (" + child.ExitCode + ").");
+                    publicPassed=child.ExitCode==0;
+                    Console.WriteLine($"PUBLIC_OS_PROXY_CHILD_EXIT {child.ExitCode}");
                 }
                 finally
                 {
@@ -316,6 +367,7 @@ internal static class PublicPathFixture
             if (!NotifyProxyChanged()) throw new IOException("Disposable original proxy refresh failed.");
         }
         Console.WriteLine("PUBLIC_SYSTEM_PROXY_PRODUCT_RESTORE_EXACT_AND_PAC_REFUSED " + (tun ? "TUN_AND_PROXY" : "PROXY_ONLY"));
+        return publicPassed;
     }
 
     [System.Runtime.InteropServices.DllImport("wininet.dll", SetLastError = true)]
@@ -354,11 +406,11 @@ internal static class PublicPathFixture
         Environment.SetEnvironmentVariable("TMP", folder.FullName, EnvironmentVariableTarget.Process);
         Environment.SetEnvironmentVariable("TEMP", folder.FullName, EnvironmentVariableTarget.Process);
         Console.WriteLine("PUBLIC_ORDINARY_USER_WORK_DIRECTORY_CONFIRMED");
-        using var lifetime = new CancellationTokenSource(TimeSpan.FromMinutes(4));
+        using var lifetime = new CancellationTokenSource(TimeSpan.FromMinutes(5));
         var token = lifetime.Token;
         // Public-only baseline before starting any packet interception.
         using (var direct = Client(null))
-            if (!await FetchAsync(direct, token)) throw new IOException("Public immutable baseline unavailable; not a client failure.");
+            if (!await FetchAsync(direct, token, "DIRECT_BASELINE")) throw new IOException("Public immutable baseline unavailable; not a client failure.");
         var addresses = await Dns.GetHostAddressesAsync(Host, token);
         var address = addresses.FirstOrDefault(ip => ip.AddressFamily == AddressFamily.InterNetwork && PublicSubscriptionAddress.IsPublic(ip))
             ?? throw new IOException("Public immutable host has no usable IPv4 address.");
@@ -371,6 +423,20 @@ internal static class PublicPathFixture
                 await using var b = await Relay.StartAsync(address, false, token);
                 await using var reject = await Relay.StartAsync(address, true, token);
                 Console.WriteLine("PUBLIC_THREE_OWNED_RELAYS_READY");
+                var failures=new List<string>();
+                // Independent actual TLS over the fixture itself before
+                // attributing any subsequent result to the product.
+                foreach(var entry in new[]{(Name:"A",Relay:a,Accept:true),(Name:"B",Relay:b,Accept:true),(Name:"REJECT",Relay:reject,Accept:false)})
+                {
+                    int before=entry.Relay.Attempted,forward=entry.Relay.Forwarded,denied=entry.Relay.Rejected;
+                    using var relayHttp=Client(entry.Relay.Port);
+                    var result=await FetchAsync(relayHttp,token,"DIRECT_RELAY_"+entry.Name);
+                    for(int i=0;i<20&&(entry.Relay.Attempted==before||(entry.Accept?entry.Relay.Forwarded==forward:entry.Relay.Rejected==denied));i++)await Task.Delay(100,token);
+                    bool match=result==entry.Accept&&entry.Relay.Attempted>before&&
+                        (entry.Accept?entry.Relay.Forwarded>forward&&entry.Relay.Rejected==denied:entry.Relay.Rejected>denied&&entry.Relay.Forwarded==forward);
+                    Console.WriteLine($"PUBLIC_INDEPENDENT_RELAY {entry.Name} confirmed={match}");
+                    if(!match)failures.Add("fixture-relay-"+entry.Name);
+                }
                 var localRoot = Path.Combine(folder.FullName, "local-sessions");
                 // Real ordinary-user existing directory inherits Modify only;
                 // the previous redundant owner rewrite failed here.
@@ -402,7 +468,9 @@ internal static class PublicPathFixture
                     var node = profile.Nodes.Single(n => n.RawName == selected);
                     var options = new WindowsNetworkOptions { RoutingMode = RoutingMode.Rule, EnableTun = tun, Ipv6Enabled = false, ChinaDirect = false };
                     var beforeA = a.Forwarded; var beforeB = b.Forwarded; var beforeRejected = reject.Rejected;
+                    var phase=(tun?"TUN":"PROXY")+"_"+choice.Name;
                     bool result;
+                    bool? systemPassed=null;
                     if (tun)
                     {
                         await using var client = await BrokerClient.ConnectAsync(servicePath, token);
@@ -410,9 +478,9 @@ internal static class PublicPathFixture
                         var runtime = await client.StartAsync(broker, token);
                         Console.WriteLine("PUBLIC_TUN_CORE_READY " + choice.Name);
                         using var http = Client(null); // actual Windows route, not explicit proxy
-                        result = await FetchAsync(http, token);
-                        if (choice.Name == "A" && result)
-                            await VerifySystemProxyAsync(runtime.MixedPort, folder.FullName, token, tun: true);
+                        result = await FetchAsync(http, token,phase);
+                        if (choice.Name == "A")
+                            systemPassed=await VerifySystemProxyAsync(runtime.MixedPort, folder.FullName, token, tun: true);
                         await client.StopAsync(token);
                         if (client.IsReady) throw new IOException("Owned broker did not retire.");
                     }
@@ -427,8 +495,8 @@ internal static class PublicPathFixture
                             await process.StartAsync(bundle, token);
                             Console.WriteLine("PUBLIC_LOCAL_CORE_READY " + choice.Name);
                             using var http = Client(bundle.MixedPort);
-                            result = await FetchAsync(http, token);
-                            if (choice.Name == "A") await VerifySystemProxyAsync(bundle.MixedPort, folder.FullName, token);
+                            result = await FetchAsync(http, token,phase);
+                            if (choice.Name == "A") systemPassed=await VerifySystemProxyAsync(bundle.MixedPort, folder.FullName, token);
                             await process.StopAsync(token);
                             if (process.IsRunning) throw new IOException("Owned proxy core did not retire.");
                         }
@@ -446,7 +514,16 @@ internal static class PublicPathFixture
                         "B" => result && da == 0 && db > 0 && dr == 0,
                         _ => result && da > 0 && db == 0 && dr == 0
                     };
-                    if (!correct || result != choice.Good) throw new IOException("Public data and independent selected-exit evidence did not agree.");
+                    Console.WriteLine($"PUBLIC_RELAY_PROGRESS {phase} A.attempt={a.Attempted} B.attempt={b.Attempted} reject.attempt={reject.Attempted} dns={a.DnsForwarded+b.DnsForwarded+reject.DnsForwarded} denied-other={a.Other+b.Other+reject.Other} data-upstream-failed={a.UpstreamFailed+b.UpstreamFailed+reject.UpstreamFailed} dns-failed={a.DnsFailed+b.DnsFailed+reject.DnsFailed}");
+                    if (!correct || result != choice.Good) failures.Add(phase);
+                    if (systemPassed is false) failures.Add(phase+"-system-proxy");
+                    // Continue independent path observations only after the
+                    // prior exact core and proxy settings actually retired.
+                }
+                if(failures.Count>0)
+                {
+                    Console.WriteLine("PUBLIC_MATRIX_INCOMPLETE "+string.Join(",",failures));
+                    throw new IOException("Public path matrix contains failed observations.");
                 }
             }
             // All three independent relay processes retired before this marker.

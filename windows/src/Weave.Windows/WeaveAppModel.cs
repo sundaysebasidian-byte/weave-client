@@ -691,7 +691,7 @@ internal sealed class WeaveAppModel : IAsyncDisposable
     public IReadOnlyList<string> UndoableSubscriptionIds => _vault.UndoableIds;
 
     internal Task<ArchiveImportOutcome> UndoSubscriptionAsync(SubscriptionRecord expected,
-        SubscriptionChoice exitDraft, SubscriptionChoice chainDraft, CancellationToken token)
+        SubscriptionChoice exitDraft, SubscriptionChoice chainDraft, IReadOnlyCollection<string> grouped, CancellationToken token)
     {
         RequireLibraryReady();
         token.ThrowIfCancellationRequested();
@@ -701,6 +701,7 @@ internal sealed class WeaveAppModel : IAsyncDisposable
         if (NetworkOptions.ChainEntrySubscriptionId == expected.Id && NetworkOptions.ChainEntryNodeId is { } hop) referenced.Add(hop);
         if (exitDraft.SubscriptionId == expected.Id && exitDraft.NodeId is { } exit) referenced.Add(exit);
         if (chainDraft.SubscriptionId == expected.Id && chainDraft.NodeId is { } entry) referenced.Add(entry);
+        referenced.UnionWith(grouped);
         // Undo is a durable replacement, not just a UI edit. As with a
         // reviewed refresh, an acknowledged write must publish or hold the
         // complete library; never silently leave a usable stale view.
@@ -757,7 +758,7 @@ internal sealed class WeaveAppModel : IAsyncDisposable
             // The presentation is captured from precisely these builder inputs,
             // not from controls that may change during startup or while connected.
             var appliedExit = DashboardExitSelection.Capture(options.RoutingMode, options.EnableTun,
-                subscriptions, subscriptionId, nodeId) with { UsesSystemProxy = options.UseSystemProxy };
+                subscriptions, subscriptionId, nodeId) with { UsesSystemProxy = options.UseSystemProxy, SubsetMemberIds = options.DefaultGroupNodeIds.ToArray() };
             MihomoConfigBuilder.ValidateDnsOptions(options);
             ConnectionAttempts.Progress(attempt.Value, ConnectionAttemptPhase.RetirePrevious);
             recovery = ConnectionRecoveryKind.CorePending;

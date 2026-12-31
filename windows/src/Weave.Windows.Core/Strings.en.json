@@ -1177,5 +1177,18 @@
   "公网 IP 加密 DNS": "Encrypted DNS with a public IP",
   "仅用于确定代理节点和 DNS 服务器地址，与普通网站 DNS 分开。不会自动退回明文或系统 DNS。": "Used only to resolve proxy nodes and DNS server addresses, separately from ordinary website DNS. No automatic plaintext or system DNS fallback.",
   "会话目录不属于当前账户，未修改目录权限。请检查原安装和会话目录。": "The runtime directory is not owned by the current account. Permissions were not changed. Check the installation and runtime directory.",
-  "无法确认会话目录的私有权限，未创建连接配置。": "Private permissions for the runtime directory could not be confirmed. No connection configuration was created."
+  "无法确认会话目录的私有权限，未创建连接配置。": "Private permissions for the runtime directory could not be confirmed. No connection configuration was created.",
+  "默认自动节点组": "Default automatic group",
+  "全部节点": "All nodes",
+  "有成员不可用": "Some members unavailable",
+  "节点组待检查": "Group needs review",
+  "限定 {0} 个节点": "Limited to {0} nodes",
+  "默认自动节点组无效。请在设置中重新选择同一订阅的 2 至 16 个节点，或清空限定。": "The default automatic group is invalid. Select 2–16 nodes from one subscription, or clear the restriction.",
+  "默认自动节点组内有节点已移除或不受内核支持。请重新选择，不会自动扩大出口范围。": "Some group members were removed or are unsupported. Select again; the exit scope will not expand automatically.",
+  "此更新将移除默认自动节点组中的 {0} 个节点。重连前需重新选择；不会自动扩大出口。": "This update removes {0} default group members. Select again before reconnecting; the exit will not expand automatically.",
+  "旧节点组数据无法读取。保存将重建该设置。": "Previous group settings cannot be read. Saving will rebuild this setting.",
+  "选择 2 至 16 个节点，仅限制此订阅的默认自动出口。固定节点、链式代理及独立分流规则不受影响。故障切换沿订阅原有顺序。": "Choose 2–16 nodes for this subscription's default automatic exit only. Fixed nodes, chains and separate routing rules are unchanged. Failover follows subscription order.",
+  "已选 {0} 个节点": "{0} nodes selected",
+  "使用全部节点": "Use all nodes",
+  "自动组 · {0}": "Auto group · {0}"
 }

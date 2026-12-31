@@ -46,6 +46,13 @@ public sealed partial class MainWindow
         var choices = ReadChoices();
         var impact = diff.Impact(_model.RoutesInUse, choices.ExitProfile, choices.ExitNode, choices.EntryProfile, choices.EntryNode);
         var text = WithSkipped(diff.Describe(impact, L.Language), after);
+        var groupSnapshot = _defaultNodeGroups;
+        string[] group;
+        try { group = DefaultNodeSubset.ForProfile(groupSnapshot, before.Id); }
+        catch (InvalidDataException) { group = []; }
+        var nextIds = group.Length>0 ? after.Nodes.Select(n=>n.Id).ToHashSet(StringComparer.Ordinal) : null;
+        int lost = group.Count(id=>nextIds is not null && !nextIds.Contains(id));
+        if (lost>0) text+="\n\n"+L.F($"此更新将移除默认自动节点组中的 {lost} 个节点。重连前需重新选择；不会自动扩大出口。");
         var dialog = new ContentDialog {
             Title = L.T("订阅更新预览"),
             Content = new ScrollViewer { MaxHeight = 420, Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap } },
@@ -54,7 +61,7 @@ public sealed partial class MainWindow
         };
         var approved = await ConfirmCancellableOperationAsync(dialog, token);
         token.ThrowIfCancellationRequested();
-        if (approved && (!StillReviewed() || ReadChoices() != choices ||
+        if (approved && (!StillReviewed() || ReadChoices() != choices || groupSnapshot != _defaultNodeGroups ||
             !routes.SequenceEqual(_model.AppRoutes, ReferenceEqualityComparer.Instance)))
             throw new InvalidOperationException(L.T("订阅在预览期间已变化，请重新读取"));
         return approved;
@@ -148,7 +155,8 @@ public sealed partial class MainWindow
                     (NodeComboBox.SelectedItem as ProxyNode)?.Id ?? _missingFixedNodeId);
                 var chain = _unresolvedChain.ForStorage((ChainSubscription.SelectedItem as SubscriptionRecord)?.Id,
                     (ChainNode.SelectedItem as ProxyNode)?.Id);
-                var pending = _model.UndoSubscriptionAsync(before, exit, new(chain.Subscription, chain.Node), token);
+                var grouped=DefaultNodeSubset.ForProfile(_defaultNodeGroups,before.Id);
+                var pending = _model.UndoSubscriptionAsync(before, exit, new(chain.Subscription, chain.Node), grouped, token);
                 _undoCommit = pending;
                 ArchiveImportOutcome receipt;
                 try { receipt = await pending; }
@@ -204,6 +212,7 @@ public sealed partial class MainWindow
         SyncQuickSelection();
         SyncVisibleNodeExit();
         UpdateDashboard();
+        UpdateDefaultGroupDetail();
         MarkSettingsDirty();
     }
 }
