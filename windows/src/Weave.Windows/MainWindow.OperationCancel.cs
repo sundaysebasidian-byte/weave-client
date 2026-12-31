@@ -60,12 +60,12 @@ public sealed partial class MainWindow
         if(_closed || _shuttingDown || !_initialized || !ReferenceEquals(ticket,_operationCancelTicket)) return;
         // A fresh control and an exact closure for each operation. A delayed
         // Click originating from a removed button cannot cancel a new token.
-        var label=new TextBlock { FontSize=10, TextWrapping=TextWrapping.Wrap, TextAlignment=TextAlignment.Center, MaxLines=2 };
-        var content=new StackPanel { Spacing=3, HorizontalAlignment=HorizontalAlignment.Center };
-        content.Children.Add(new FontIcon { Glyph="\uE711", FontSize=14 });
+        var label=new TextBlock { FontSize=13, VerticalAlignment=VerticalAlignment.Center, Visibility=ThemeToggleLabel.Visibility };
+        var content=new StackPanel { Orientation=Orientation.Horizontal, Spacing=8 };
+        content.Children.Add(new FontIcon { Style=(Style)Application.Current.Resources["LineIcon"], Glyph="\uE029", FontSize=16 });
         content.Children.Add(label);
-        var button=new Button { Width=54, MinWidth=0, MinHeight=44, Padding=new Thickness(2,4,2,4),
-            HorizontalAlignment=HorizontalAlignment.Center, Style=(Style)Application.Current.Resources["QuietPillButton"], Content=content };
+        var button=new Button { MinWidth=0, Padding=new Thickness(0), HorizontalAlignment=HorizontalAlignment.Stretch,
+            Style=(Style)Application.Current.Resources["QuietPillButton"], Content=content };
         RoutedEventHandler click=(_,_)=>RequestOperationCancellation(ticket);
         _operationCancelButton=button;_operationCancelLabel=label;_operationCancelClick=click;
         button.Click+=click;

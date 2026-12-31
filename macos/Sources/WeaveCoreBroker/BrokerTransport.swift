@@ -174,7 +174,8 @@ extension BrokerReply {
         if case .failure = self { return true }
         return switch (request, self) {
         case (.start, .state(.running, _)), (.stop, .state(.stopped, nil)), (.status, .state), (.resolve, .addresses),
-             (.traffic, .traffic), (.latency, .latency): true
+             (.traffic, .traffic), (.latency, .latency), (.connections, .connections),
+             (.closeConnection, .done), (.probe, .latency): true
         default: false
         }
     }

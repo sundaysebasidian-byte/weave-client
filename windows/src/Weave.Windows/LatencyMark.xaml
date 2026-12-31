@@ -1,0 +1,18 @@
+<UserControl
+    x:Class="Weave.Windows.LatencyMark"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    IsTabStop="False" IsHitTestVisible="False" MinWidth="64" VerticalAlignment="Center">
+    <!-- A measured delay as on Android: the number in its colour over a line that grows with it, dashed when the node was lost. -->
+    <StackPanel x:Name="Root" Spacing="2" Visibility="Collapsed">
+        <VisualStateManager.VisualStateGroups>
+            <VisualStateGroup x:Name="Tones">
+                <VisualState x:Name="Good"/>
+                <VisualState x:Name="Fair"><VisualState.Setters><Setter Target="Number.Foreground" Value="{ThemeResource WeaveCautionBrush}"/><Setter Target="Mark.Stroke" Value="{ThemeResource WeaveCautionBrush}"/></VisualState.Setters></VisualState>
+                <VisualState x:Name="Slow"><VisualState.Setters><Setter Target="Number.Foreground" Value="{ThemeResource WeaveDangerBrush}"/><Setter Target="Mark.Stroke" Value="{ThemeResource WeaveDangerBrush}"/></VisualState.Setters></VisualState>
+            </VisualStateGroup>
+        </VisualStateManager.VisualStateGroups>
+        <TextBlock x:Name="Number" FontSize="12.5" LineHeight="16" FontWeight="Medium" HorizontalAlignment="Right" TextWrapping="NoWrap" Typography.NumeralAlignment="Tabular" Foreground="{ThemeResource WeaveSuccessBrush}"/>
+        <Line x:Name="Mark" X1="1.2" Y1="1.5" Y2="1.5" Height="3" StrokeThickness="2.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeDashCap="Round" HorizontalAlignment="Right" Stroke="{ThemeResource WeaveSuccessBrush}"/>
+    </StackPanel>
+</UserControl>

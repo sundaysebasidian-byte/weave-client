@@ -46,6 +46,10 @@ cp "$macos_root/Resources/io.weave.client.macos.core-service.plist" "$app_bundle
 cp "$macos_root/Resources/Weave.icns" "$app_bundle/Contents/Resources/Weave.icns"
 cp "$macos_root/Resources/WeaveImpressionTexture.webp" "$app_bundle/Contents/Resources/WeaveImpressionTexture.webp"
 cp "$core_binary" "$app_bundle/Contents/Resources/mihomo"
+# The same routing data the Android app ships.
+mkdir -p "$app_bundle/Contents/Resources/geodata" "$app_bundle/Contents/Resources/services"
+cp "$project_root/app/src/main/assets/geodata/GeoIP.dat" "$project_root/app/src/main/assets/geodata/GeoSite.dat" "$app_bundle/Contents/Resources/geodata/"
+cp "$project_root/app/src/main/assets/services/catalog.txt" "$app_bundle/Contents/Resources/services/"
 cp "$project_root/LICENSE" "$project_root/NOTICE" "$project_root/THIRD_PARTY.md" "$project_root/core-lock.properties" "$app_bundle/Contents/Resources/"
 cp -R "$macos_root/Resources/Licenses" "$app_bundle/Contents/Resources/Licenses"
 cp "$macos_root/Package.resolved" "$app_bundle/Contents/Resources/Package.resolved"

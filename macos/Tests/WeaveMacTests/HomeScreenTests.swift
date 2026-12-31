@@ -1,6 +1,8 @@
 import AppKit
+import CryptoKit
 import SwiftUI
 import Testing
+import WeaveCoreRuntime
 @testable import WeaveMac
 
 @Suite("Home screen") @MainActor
@@ -62,6 +64,70 @@ struct HomeScreenTests {
                            to: directory.appendingPathComponent("\(name)-\(appearance == .aqua ? "light" : "dark").png"))
             }
         }
+        defer { Localization.current = .zhHans }
+        for language in [WeaveLanguage.en, .de] {
+            Localization.current = language
+            try render(WeaveShell(destination: .constant(.connection)) {
+                HomeScreen(display: connected, active: false).padding(.top, 52)
+            }, size: NSSize(width: 900, height: 620), appearance: .aqua,
+                       to: directory.appendingPathComponent("connected-\(language.rawValue).png"))
+        }
+    }
+
+    /// The other pages with some content, so their layout can be reviewed without a Mac.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["WEAVE_UI_SNAPSHOT_DIR"] != nil))
+    func pageSnapshots() async throws {
+        let directory = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["WEAVE_UI_SNAPSHOT_DIR"]))
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("WeavePages-\(UUID())")
+        let suite = "WeavePages.\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: scratch)
+            Localization.current = .zhHans
+        }
+        let vault = SubscriptionVault(directory: scratch, keyStore: MemoryKey())
+        try await vault.importTransfer(["示例订阅", "备用订阅"].map {
+            TransferSubscription(name: $0, source: "https://example.invalid/sub",
+                                 payload: "proxies: [{name: '香港 01', type: http, server: example.invalid, port: 9}]")
+        })
+        let proxy = SystemProxyManager(transactionURL: scratch.appendingPathComponent("proxy.json"), runCommand: { _, _ in
+            throw WeaveMacError.message("No system commands expected")
+        })
+        let model = AppModel(vault: vault, core: MihomoController(systemProxy: proxy), defaults: defaults)
+        let first = vault.subscriptions[0].id, second = vault.subscriptions[1].id
+        model.updateRouting { (settings: inout RoutingSettings) in
+            settings.apps = [AppRule(path: "/Applications/Safari.app", name: "Safari", exit: .direct)]
+            settings.services = ["ai": ExitChoice.auto(second), "streaming": ExitChoice.node(first, "香港 01")]
+            settings.rules = [LocalRule(kind: .suffix, value: "example.com", exit: .direct),
+                              LocalRule(kind: .cidr, value: "203.0.113.0/24", exit: .reject)]
+        }
+        for language in [WeaveLanguage.zhHans, .en, .de, .ar] {
+            Localization.current = language
+            model.preferences.language = language
+            let pages: [(MacDestination, AnyView)] = [
+                (.routes, AnyView(RoutesView())),
+                (.subscriptions, AnyView(SubscriptionsView(addSubscription: {}))),
+                (.diagnostics, AnyView(DiagnosticsView(active: false))),
+                (.settings, AnyView(SettingsView())),
+            ]
+            for (destination, page) in pages {
+                for appearance in language == .zhHans ? [NSAppearance.Name.aqua, .darkAqua] : [.aqua] {
+                    let height: CGFloat = destination == .settings || destination == .routes ? 1500 : 720
+                    try render(WeaveShell(destination: .constant(destination)) { page.padding(.top, 52) }
+                        .environment(\.layoutDirection, language == .ar ? .rightToLeft : .leftToRight)
+                        .environmentObject(model).environmentObject(vault),
+                        size: NSSize(width: 1080, height: height), appearance: appearance,
+                        to: directory.appendingPathComponent(
+                            "\(destination)-\(language.rawValue)-\(appearance == .aqua ? "light" : "dark").png"))
+                }
+            }
+        }
+    }
+
+    private struct MemoryKey: SubscriptionKeyStore {
+        func loadKey(createIfMissing: Bool) throws -> SymmetricKey { SymmetricKey(size: .bits256) }
     }
 
     private func render(_ view: some View, size: NSSize, appearance: NSAppearance.Name, to url: URL) throws {

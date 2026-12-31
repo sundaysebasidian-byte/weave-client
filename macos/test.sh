@@ -1,6 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")"
+export WEAVE_ASSETS_DIR="${WEAVE_ASSETS_DIR:-$(cd ../app/src/main/assets && pwd)}"
 developer_dir="$(xcode-select -p)"
 test_flags=(--disable-xctest)
 # Apple's standalone CLT includes Testing but some releases omit its search paths.

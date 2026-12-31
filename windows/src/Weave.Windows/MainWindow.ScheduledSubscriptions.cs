@@ -197,9 +197,10 @@ public sealed partial class MainWindow
     {
         if (!_initialized || _closed) return;
         var options = _scheduledSubscriptions.Options;
-        SubscriptionCheckSettingsButton.Content = _subscriptionCheckSettingsInvalid
+        SubscriptionCheckLabel.Text = _subscriptionCheckSettingsInvalid
             ? L.T("自动检查设置需修复")
             : options.Enabled ? L.F($"自动检查 · 每 {options.Hours} 小时") : L.T("自动检查 · 关闭");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(SubscriptionCheckSettingsButton, SubscriptionCheckLabel.Text);
         var pending = _scheduledSubscriptions.PendingCount;
         ReviewScheduledSubscriptionButton.Content = L.F($"审核待更新订阅 ({pending})");
         ReviewScheduledSubscriptionButton.Visibility = pending > 0 ? Visibility.Visible : Visibility.Collapsed;

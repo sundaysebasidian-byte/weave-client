@@ -8,6 +8,9 @@ public sealed record DiagnosticTarget(string Name, string Url, int? ExpectedStat
 
 public enum ProbeFailure { Timeout, Dns, Tls, Connection, InvalidResponse, Unknown, ProxyAuthentication, ProxyTunnel }
 
+/// <summary>What one check amounts to. A failed request says nothing about the site, so it is told apart from an unexpected answer.</summary>
+public enum ProbeEvidence { Pending, Verified, Review, Failed }
+
 public sealed record ProbeResult(string Name, string Result, long? Milliseconds = null, int? HttpStatus = null, ProbeFailure? Failure = null, bool Pending = false) : System.ComponentModel.INotifyPropertyChanged
 {
     public DateTimeOffset MeasuredAt { get; } = DateTimeOffset.Now;
@@ -19,9 +22,14 @@ public sealed record ProbeResult(string Name, string Result, long? Milliseconds 
         Name == "代理出口 IPv6" && NetworkDiagnostics.IsExpectedExitAddress(Result, true));
     public string DisplayTitle => L.T(Name);
     public string EvidenceLabel => L.T(Pending ? "尚未检测" : EndpointVerified || ExitVerified ? "已确认" : "需复核");
+    public ProbeEvidence Evidence => Pending ? ProbeEvidence.Pending : EndpointVerified || ExitVerified ? ProbeEvidence.Verified :
+        Failure is not null ? ProbeEvidence.Failed : ProbeEvidence.Review;
+    /// <summary>The short word on the result card.</summary>
+    public string EvidenceShort => Evidence == ProbeEvidence.Failed ? L.T("失败") : EvidenceLabel;
+    public string Icon => Name.StartsWith("代理出口", StringComparison.Ordinal) ? "\uE015" : "\uE01F";
     public void RefreshLanguage()
     {
-        foreach (var property in new[] { nameof(Summary), nameof(Details), nameof(DisplayTitle), nameof(EvidenceLabel) })
+        foreach (var property in new[] { nameof(Summary), nameof(Details), nameof(DisplayTitle), nameof(EvidenceLabel), nameof(EvidenceShort) })
             PropertyChanged?.Invoke(this, new(property));
     }
     public string Summary => $"{DisplayTitle} · {Details}";

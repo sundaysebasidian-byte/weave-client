@@ -172,7 +172,6 @@ public sealed partial class MainWindow
             plan.Library, plan.Subscription?.Id, plan.Node?.Id);
         _connectCancellation = connection;
         ConnectButton.IsEnabled = true;
-        ConnectButton.Content = L.T("取消连接");
         UpdateStatus();
         try
         {
@@ -183,7 +182,6 @@ public sealed partial class MainWindow
             // The successful session used this plan. A newer visible draft is
             // still pending, not silently marked as applied.
             _settingsDirty = !PreparedStillCurrent(plan);
-            ConnectButton.Content = L.T("断开连接");
             MessageText.Text = ConnectionHealth.Description(_model.Health);
             UpdateStatus();
         }

@@ -4,34 +4,15 @@ using WinColor = global::Windows.UI.Color;
 
 namespace Weave.Windows;
 
-/// <summary>Window chrome: custom title bar, Mica backdrop with a solid fallback, icon, minimum size, caption button colours.</summary>
+/// <summary>Window chrome: custom title bar over the solid canvas, icon, minimum size, caption button colours.</summary>
 public sealed partial class MainWindow
 {
-    private bool _micaActive;
     private WindowMinSize? _minSize;
 
     private void InitializeChrome()
     {
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(AppTitleBar);
-        try
-        {
-            if (Microsoft.UI.Windowing.AppWindowTitleBar.IsCustomizationSupported())
-                AppWindow.TitleBar.PreferredHeightOption = Microsoft.UI.Windowing.TitleBarHeightOption.Tall;
-        }
-        catch (Exception) { /* Standard-height caption buttons are an acceptable fallback. */ }
-        try
-        {
-            // Windows 11 only. Elsewhere (or with transparency effects unavailable) the opaque canvas layer stays.
-            if (Microsoft.UI.Composition.SystemBackdrops.MicaController.IsSupported())
-            {
-                SystemBackdrop = new Microsoft.UI.Xaml.Media.MicaBackdrop { Kind = Microsoft.UI.Composition.SystemBackdrops.MicaKind.BaseAlt };
-                _micaActive = true;
-            }
-        }
-        catch (Exception) { _micaActive = false; }
-        // The theme's base colour always paints; with Mica it is translucent (see ApplyAppearance) so the wallpaper tints the window.
-        BackdropFallback.Visibility = Visibility.Visible;
         try
         {
             var icon = Path.Combine(AppContext.BaseDirectory, "Assets", "Weave.ico");

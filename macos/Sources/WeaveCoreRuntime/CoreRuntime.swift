@@ -1,18 +1,19 @@
 import Darwin
 import Foundation
+import WeaveCoreBroker
 
 package enum CoreRuntime {
+    /// `geodata` is the folder holding the bundled GeoIP.dat and GeoSite.dat.
     package static func prepare(
         provider: String,
         selectedNodeName: String?,
+        plan: RoutingPlan = RoutingPlan(),
+        geodata: URL? = nil,
         enableTun: Bool,
         root: URL = RuntimeDirectory.defaultRoot,
     ) throws -> MacRuntime {
-        let document = try ProviderSecurity.prepare(provider)
-        if let selectedNodeName, !document.names.contains(selectedNodeName) {
-            throw WeaveMacError.message("所选节点已不存在，请重新选择")
-        }
-        let providerID = UUID().uuidString
+        let session = try CoreConfiguration(provider: provider, selectedNodeName: selectedNodeName, plan: plan)
+        if plan.cnDirect, geodata == nil { throw WeaveMacError.message("缺少国内直连所需的数据文件") }
         _ = try RuntimeDirectory.reclaimOrphans(root: root)
         let directory = try RuntimeDirectory(root: root)
         var prepared = false
@@ -30,114 +31,15 @@ package enum CoreRuntime {
                                  // The core replaces names above Int16.max with one of its own.
                                  tunDevice: "utun\(Int16.random(in: 1_000...Int16.max))",
                                  readinessListenPort: readinessListenPort, readinessTargetPort: readinessTargetPort)
-        try document.writeMaterials(to: directory)
-        let groupNames = selectedNodeName.map { [$0] } ?? document.names
-        let groupList = String(decoding: try JSONSerialization.data(withJSONObject: groupNames), as: UTF8.self)
-        var yaml = """
-        mixed-port: \(mixedPort)
-        external-controller: '127.0.0.1:\(controllerPort)'
-        secret: '\(runtime.secret)'
-        allow-lan: false
-        mode: rule
-        log-level: warning
-        ipv6: true
-        find-process-mode: strict
-        unified-delay: true
-        tcp-concurrent: true
-        tunnels:
-          - network: [tcp]
-            address: 127.0.0.1:\(readinessListenPort)
-            target: 127.0.0.1:\(readinessTargetPort)
-            proxy: DIRECT
-
-        """
-        if enableTun {
-            yaml += """
-            tun:
-              enable: true
-              stack: mixed
-              device: \(runtime.tunDevice)
-              inet6-address: ['fdfe:dcba:9876::1/126']
-              dns-hijack:
-                - 'any:53'
-              auto-route: true
-              auto-detect-interface: true
-              strict-route: true
-              mtu: 1500
-
-            """
+        try session.document.writeMaterials(to: directory)
+        if let geodata {
+            for name in ["GeoIP.dat", "GeoSite.dat"] {
+                try FileManager.default.copyItem(at: geodata.appendingPathComponent(name), to: base.appendingPathComponent(name))
+                try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: base.appendingPathComponent(name).path)
+            }
         }
-        yaml += """
-        dns:
-          enable: true
-          ipv6: true
-          enhanced-mode: fake-ip
-          fake-ip-range: 198.18.0.1/16
-          fake-ip-filter:
-            - '*.lan'
-            - '*.local'
-            - localhost
-          default-nameserver:
-            - 223.5.5.5
-            - 119.29.29.29
-          nameserver:
-            - 'https://doh.pub/dns-query'
-            - 'https://dns.alidns.com/dns-query'
-            - 'https://1.1.1.1/dns-query'
-          proxy-server-nameserver:
-            - 'https://doh.pub/dns-query'
-            - 'https://dns.alidns.com/dns-query'
-        sniffer:
-          enable: true
-          force-dns-mapping: true
-          parse-pure-ip: true
-          override-destination: false
-          sniff:
-            TLS:
-              ports: [443, 8443]
-            HTTP:
-              ports: [80, 8080-8880]
-            QUIC:
-              ports: [443, 8443]
-        """
-        // Inline nodes ensure -t actually constructs each adapter; file providers can defer
-        // their parsing until after startup and silently skip invalid nodes.
-        yaml += "\n" + document.yaml + "\nproxy-groups:\n"
-        if selectedNodeName == nil {
-            yaml += """
-              - name: '\(providerID).auto'
-                type: url-test
-                proxies: \(groupList)
-                url: 'https://www.gstatic.com/generate_204'
-                interval: 300
-                lazy: true
-
-            """
-        }
-        let selectedTarget: String
-        if selectedNodeName != nil {
-            selectedTarget = "\(providerID).fixed"
-            yaml += """
-              - name: '\(selectedTarget)'
-                type: select
-                proxies: \(groupList)
-
-            """
-        } else {
-            selectedTarget = "\(providerID).auto"
-        }
-        runtime.target = selectedTarget
-        yaml += """
-        rules:
-          # Block standard STUN ports in strict privacy mode. Chrome can fall back to TCP
-          # through the proxy instead of exposing a direct public address.
-          - AND,((NETWORK,UDP),(DST-PORT,3478)),REJECT
-          - AND,((NETWORK,UDP),(DST-PORT,5349)),REJECT
-          - AND,((NETWORK,UDP),(DST-PORT,19302-19309)),REJECT
-          - DOMAIN-SUFFIX,stun.l.google.com,REJECT
-          - DOMAIN-SUFFIX,stun1.l.google.com,REJECT
-          - MATCH,\(selectedTarget)
-        """
+        runtime.target = plan.mode == .direct ? "DIRECT" : session.target
+        let yaml = try session.yaml(for: runtime, enableTun: enableTun, geodata: geodata != nil)
         try yaml.write(
             to: base.appendingPathComponent("config.yaml"),
             atomically: true,

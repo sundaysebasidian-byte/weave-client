@@ -128,7 +128,7 @@ private enum URIListConverter {
         guard lines.contains(where: { $0.contains("://") }) else { return nil }
         let nodes = try lines.enumerated().map { index, raw -> String in
             func invalid() -> WeaveMacError {
-                .message("第 \(index + 1) 个节点无效或包含暂不支持的参数，请提供完整 Clash YAML；没有导入任何节点")
+                .message(L("第 %@ 个节点无效或包含暂不支持的参数，请提供完整 Clash YAML；没有导入任何节点", index + 1))
             }
             let decodedURI = raw.removingPercentEncoding ?? raw
             guard !decodedURI.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) else { throw invalid() }

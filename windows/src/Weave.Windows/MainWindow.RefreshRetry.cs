@@ -75,7 +75,6 @@ public sealed partial class MainWindow
             Style = (Style)Application.Current.Resources["SmallPillButton"],
             Content = action,
             HorizontalAlignment = HorizontalAlignment.Left,
-            MinHeight = 32,
         };
         AutomationProperties.SetName(button, action);
         button.Click += async (_, _) =>

@@ -228,7 +228,9 @@ struct BrokerTransportTests {
                 switch request {
                 case .status: return .state(.stopped, mixedPort: nil)
                 case .traffic: return .traffic(upload: 0, download: 0)
-                case .latency: return .latency(milliseconds: 0)
+                case .latency, .probe: return .latency(milliseconds: 0)
+                case .connections: return .connections([])
+                case .closeConnection: return .done
                 case .stop: release(); return .state(.stopped, mixedPort: nil)
                 case .start:
                     while startHeld { try await Task.sleep(for: .milliseconds(10)) }

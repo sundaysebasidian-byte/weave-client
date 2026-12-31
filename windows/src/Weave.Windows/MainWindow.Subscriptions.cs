@@ -108,14 +108,15 @@ public sealed partial class MainWindow
             if (_closed || _shuttingDown) return;
             if (!StillCurrent()) { Toast(L.T("订阅在预览期间已变化，请重新读取"), MessageKind.Warning); return; }
 
-            // The ExitCard owns default-exit choices. The separate
-            // ConnectionNote owns routing and the chain flyout; its detached
-            // inner selectors must also be disabled explicitly. Routes and
-            // management panels are already disabled by RunActionAsync.
+            // The ExitCard owns default-exit choices, the ConnectionNote the
+            // mode and tunnel chips. The mode selector in the routing page's
+            // header and the selectors inside the detached chain flyout must be
+            // disabled explicitly. Routes and management panels are already
+            // disabled by RunActionAsync.
             // Read the frozen choices now, not before the confirmation.
-            var priorEnabled = (Exit: ExitCard.IsEnabled, Note: ConnectionNote.IsEnabled,
+            var priorEnabled = (Exit: ExitCard.IsEnabled, Note: ConnectionNote.IsEnabled, Routing: RoutingSelector.IsEnabled,
                 ChainSubscription: ChainSubscription.IsEnabled, ChainNode: ChainNode.IsEnabled);
-            ExitCard.IsEnabled = ConnectionNote.IsEnabled = false;
+            ExitCard.IsEnabled = ConnectionNote.IsEnabled = RoutingSelector.IsEnabled = false;
             ChainSubscription.IsEnabled = ChainNode.IsEnabled = ChainToggle.IsEnabled = false;
             try
             {
@@ -159,9 +160,10 @@ public sealed partial class MainWindow
                 {
                     ExitCard.IsEnabled = priorEnabled.Exit;
                     ConnectionNote.IsEnabled = priorEnabled.Note;
+                    RoutingSelector.IsEnabled = priorEnabled.Routing;
                     ChainSubscription.IsEnabled = priorEnabled.ChainSubscription;
                     ChainNode.IsEnabled = priorEnabled.ChainNode;
-                    SubscriptionComboBox.IsEnabled = NodeComboBox.IsEnabled = QuickNodes.IsEnabled =
+                    SubscriptionComboBox.IsEnabled = NodeComboBox.IsEnabled = QuickNodes.IsEnabled = ExitSubscriptions.IsEnabled =
                         ChainToggle.IsEnabled = RoutingSelector.SelectedIndex != (int)RoutingMode.Direct;
                 }
             }

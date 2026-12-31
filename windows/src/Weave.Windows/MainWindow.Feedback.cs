@@ -37,7 +37,7 @@ public sealed partial class MainWindow
         MessageDot.Fill = ThemeBrush(kind switch
         {
             MessageKind.Error => "WeaveDangerBrush", MessageKind.Warning => "WeaveCautionBrush",
-            MessageKind.Success => "WeaveSuccessBrush", _ => "WeaveSunBrush",
+            MessageKind.Success => "WeaveSuccessBrush", _ => "WeaveAccentBrush",
         });
         MessageBar.Opacity = 1;
         MessageBar.IsHitTestVisible = true;

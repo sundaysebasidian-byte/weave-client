@@ -34,7 +34,7 @@ final class SubscriptionVault: ObservableObject {
             key = loadedKey
             isReadOnly = false
         } catch {
-            lastError = "无法打开本机订阅库，已禁止写入；原文件保持不变。\(error.localizedDescription)"
+            lastError = L("无法打开本机订阅库，已禁止写入；原文件保持不变。%@", error.localizedDescription)
         }
     }
 

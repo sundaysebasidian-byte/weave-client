@@ -88,10 +88,13 @@ public sealed partial class MainWindow
     {
         if (!_initialized || _closed || _shuttingDown) return;
         var profile = SubscriptionComboBox.SelectedItem as SubscriptionRecord;
-        var shown = _dataLoaded && ReferenceEquals(_shownProfile, profile) && NodeExitTarget.IsCurrentProfile(profile, _model.Subscriptions);
+        var node = NodeComboBox.SelectedItem as ProxyNode;
+        // The table marks the chosen node and the capsule names it. Only what neither can show needs a line here.
+        var unavailable = _missingFixedNodeId is not null || node is not null && profile is not null && !NodeExitTarget.IsCurrentNode(profile, node);
+        var shown = _dataLoaded && ReferenceEquals(_shownProfile, profile) && NodeExitTarget.IsCurrentProfile(profile, _model.Subscriptions) &&
+            (unavailable || RoutingSelector.SelectedIndex == (int)RoutingMode.Direct);
         NodeConfiguredExitText.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
         if (!shown) { NodeConfiguredExitText.Text = ""; return; }
-        var node = NodeComboBox.SelectedItem as ProxyNode;
         var configured = NodeExitTarget.IsCurrentNode(profile!, node) ? node!.DisplayName
             : _missingFixedNodeId is not null || node is not null ? L.T("原固定出口不可用，请重新选择") : L.T("自动选择 · 最低延迟");
         var text = RoutingSelector.SelectedIndex == (int)RoutingMode.Direct
@@ -181,6 +184,9 @@ public sealed partial class MainWindow
         if (_nodeMenuContext is { } owner && !TargetStillCurrent(owner.Target)) RetireNodeContextMenu();
     }
 
+    private static FontIcon MenuIcon(string glyph) => new() { Glyph = glyph,
+        FontFamily = (Microsoft.UI.Xaml.Media.FontFamily)Application.Current.Resources["WeaveIconFont"] };
+
     private bool ShowNodeContextMenu(NodeRow row, WinPoint? position)
     {
         if (CaptureVisibleNode(row) is not { } target) return false;
@@ -189,8 +195,8 @@ public sealed partial class MainWindow
         // lookup or tag shared with a replacement menu.
         var owner = new NodeMenuContext(target);
         var menu = new MenuFlyout();
-        var set = new MenuFlyoutItem { Text = L.T("设为出口"), Tag = owner, Icon = new FontIcon { Glyph = "\uE73E" } };
-        var copy = new MenuFlyoutItem { Text = L.T("复制名称"), Tag = owner, Icon = new FontIcon { Glyph = "\uE8C8" } };
+        var set = new MenuFlyoutItem { Text = L.T("设为出口"), Tag = owner, Icon = MenuIcon("\uE00C") };
+        var copy = new MenuFlyoutItem { Text = L.T("复制名称"), Tag = owner, Icon = MenuIcon("\uE018") };
         set.Click += SetAsExit_Click;
         copy.Click += CopyNodeName_Click;
         menu.Items.Add(set);
@@ -250,7 +256,7 @@ public sealed partial class MainWindow
 
     private void QuickNodes_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (_syncingQuick || !CanChooseExit || _page != "0" || QuickNodes.SelectedItem is not NodeRow row ||
+        if (_syncingQuick || !CanChooseExit || !_exitChooserOpen || QuickNodes.SelectedItem is not NodeRow row ||
             QuickNodes.ItemsSource is not List<NodeRow> rows || !rows.Contains(row) ||
             SubscriptionComboBox.SelectedItem is not SubscriptionRecord profile || !NodeExitTarget.IsCurrentProfile(profile, _model.Subscriptions)) return;
         if (!row.IsAuto && !NodeExitTarget.IsCurrentNode(profile, row.Node)) return;
@@ -259,5 +265,6 @@ public sealed partial class MainWindow
         var target = row.IsAuto ? null : row.Node;
         if (!ReferenceEquals(NodeComboBox.SelectedItem, target)) NodeComboBox.SelectedItem = target;
         else { SyncVisibleNodeExit(); UpdateDashboard(); MarkSettingsDirty(); }
+        ExitFlyout.Hide();
     }
 }

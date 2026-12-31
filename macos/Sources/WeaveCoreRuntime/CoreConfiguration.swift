@@ -1,0 +1,329 @@
+import Darwin
+import Foundation
+import WeaveCoreBroker
+import Yams
+
+/// Turns one session's subscriptions and routing plan into the core's configuration.
+/// Every value from the plan is checked here because the root service trusts nothing it receives.
+package struct CoreConfiguration {
+    /// Separates a subscription's number from a node name that would otherwise collide.
+    static let providerMark = "\u{203A}"
+
+    private(set) var document: PreparedProvider
+    private(set) var target = ""
+    private let plan: RoutingPlan
+    private let prefix = UUID().uuidString
+    private var groups: [(name: String, members: [String], fixed: Bool)] = []
+    private var rules: [String] = []
+    private var ruleProviders: [(name: String, behavior: String, payload: [String])] = []
+    /// Node names of each subscription as the user knows them, mapped to the names in the core.
+    private var renamed: [[String: String]] = []
+    private var order: [[String]] = []
+
+    init(provider: String, selectedNodeName: String?, plan: RoutingPlan) throws {
+        self.plan = plan
+        var merged = try ProviderSecurity.prepare(provider)
+        renamed = [Dictionary(uniqueKeysWithValues: merged.names.map { ($0, $0) })]
+        order = [merged.names]
+        var taken = Set(merged.names)
+        for (index, payload) in plan.providers.enumerated() {
+            var next = try ProviderSecurity.prepare(payload)
+            var map: [String: String] = [:]
+            var names: [String] = []
+            for position in next.names.indices {
+                let original = next.names[position]
+                var name = "\(index + 1)\(Self.providerMark)\(original)"
+                while taken.contains(name) { name += " " }
+                taken.insert(name)
+                map[original] = name
+                names.append(name)
+                next.proxies[position]["name"] = Node(name, Tag(.str))
+            }
+            renamed.append(map)
+            order.append(names)
+            merged.names += names
+            merged.proxies += next.proxies
+            merged.materials.merge(next.materials) { first, _ in first }
+        }
+        document = merged
+        if let selectedNodeName, renamed[0][selectedNodeName] == nil {
+            throw WeaveMacError.message("所选节点已不存在，请重新选择")
+        }
+        target = try group(provider: 0, node: selectedNodeName)
+        try buildRules()
+    }
+
+    private mutating func group(provider: Int, node: String?) throws -> String {
+        guard provider < order.count else { throw invalid }
+        let name: String
+        let members: [String]
+        if let node {
+            guard let mapped = renamed[provider][node], let index = order[provider].firstIndex(of: mapped) else {
+                throw WeaveMacError.message("分流规则指定的节点已不存在，请在分流页重新选择")
+            }
+            name = "\(prefix).\(provider).node\(index)"
+            members = [mapped]
+        } else {
+            name = "\(prefix).\(provider).auto"
+            members = order[provider]
+        }
+        if !groups.contains(where: { $0.name == name }) { groups.append((name, members, node != nil)) }
+        return name
+    }
+
+    private mutating func destination(_ exit: RoutingPlan.Exit) throws -> String {
+        switch exit {
+        case .main: target
+        case .direct: "DIRECT"
+        case .reject: "REJECT"
+        case let .group(provider, node): try group(provider: Int(provider), node: node)
+        }
+    }
+
+    private mutating func buildRules() throws {
+        if !plan.ipv6 { rules.append("IP-CIDR6,::/0,REJECT,no-resolve") }
+        if plan.blockSTUN {
+            // Browsers fall back to TCP through the proxy instead of exposing the direct address.
+            rules += [
+                "AND,((NETWORK,UDP),(DST-PORT,3478)),REJECT",
+                "AND,((NETWORK,UDP),(DST-PORT,5349)),REJECT",
+                "AND,((NETWORK,UDP),(DST-PORT,19302-19309)),REJECT",
+                "DOMAIN-SUFFIX,stun.l.google.com,REJECT",
+                "DOMAIN-SUFFIX,stun1.l.google.com,REJECT",
+            ]
+        }
+        switch plan.mode {
+        case .direct:
+            rules.append("MATCH,DIRECT")
+            return
+        case .global:
+            rules.append("MATCH,\(target)")
+            return
+        case .rule:
+            break
+        }
+        for rule in plan.rules {
+            let exit = try destination(rule.exit)
+            switch rule.matcher {
+            case .app:
+                rules.append("PROCESS-PATH-REGEX,\(try Self.appPattern(rule.value)),\(exit)")
+            case .domain:
+                rules.append("DOMAIN,\(try Self.domain(rule.value)),\(exit)")
+            case .suffix:
+                rules.append("DOMAIN-SUFFIX,\(try Self.domain(rule.value)),\(exit)")
+            case .keyword:
+                rules.append("DOMAIN-KEYWORD,\(try Self.domain(rule.value)),\(exit)")
+            case .cidr:
+                let (network, isV6) = try Self.network(rule.value)
+                rules.append("\(isV6 ? "IP-CIDR6" : "IP-CIDR"),\(network),\(exit),no-resolve")
+            }
+        }
+        for service in plan.services {
+            guard !service.id.isEmpty, service.id.utf8.allSatisfy({ (97...122).contains($0) || $0 == 45 }),
+                  !ruleProviders.contains(where: { $0.name == "svc-\(service.id)" }) else { throw invalid }
+            let exit = try destination(service.exit)
+            if !service.domains.isEmpty {
+                let payload = try service.domains.map { entry in
+                    entry.hasPrefix("+.") ? "+." + (try Self.domain(String(entry.dropFirst(2)))) : try Self.domain(entry)
+                }
+                ruleProviders.append(("svc-\(service.id)", "domain", payload))
+                rules.append("RULE-SET,svc-\(service.id),\(exit)")
+            }
+            if !service.networks.isEmpty {
+                let payload = try service.networks.map { try Self.network($0).0 }
+                ruleProviders.append(("svc-\(service.id)-ip", "ipcidr", payload))
+                rules.append("RULE-SET,svc-\(service.id)-ip,\(exit),no-resolve")
+            }
+        }
+        if plan.cnDirect {
+            rules += ["GEOSITE,private,DIRECT", "GEOIP,LAN,DIRECT,no-resolve",
+                      "GEOSITE,cn,DIRECT", "GEOIP,CN,DIRECT,no-resolve"]
+        }
+        rules.append("MATCH,\(target)")
+    }
+
+    private var invalid: WeaveMacError { .message("分流规则无效，请检查后重试") }
+
+    package static func domain(_ value: String) throws -> String {
+        let name = value.lowercased()
+        guard !name.isEmpty, name.utf8.count <= 253, !name.hasPrefix("."), !name.hasSuffix("."),
+              name.utf8.allSatisfy({ (97...122).contains($0) || (48...57).contains($0) || $0 == 45 || $0 == 46 || $0 == 95 }) else {
+            throw WeaveMacError.message("域名规则只能包含字母、数字、点、短横线和下划线：\(value)")
+        }
+        return name
+    }
+
+    package static func network(_ value: String) throws -> (String, Bool) {
+        let parts = value.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+        let failure = WeaveMacError.message("IP 网段格式应为 地址/前缀：\(value)")
+        guard parts.count == 1 || parts.count == 2 else { throw failure }
+        var ipv4 = in_addr(), ipv6 = in6_addr()
+        let isV4 = parts[0].withCString { inet_pton(AF_INET, $0, &ipv4) == 1 }
+        let isV6 = !isV4 && parts[0].withCString { inet_pton(AF_INET6, $0, &ipv6) == 1 }
+        guard isV4 || isV6 else { throw failure }
+        let limit = isV4 ? 32 : 128
+        var length = limit
+        if parts.count == 2 {
+            guard let parsed = Int(parts[1]), (0...limit).contains(parsed), String(parsed) == parts[1] else { throw failure }
+            length = parsed
+        }
+        return ("\(parts[0])/\(length)", isV6)
+    }
+
+    /// Matches the program itself or anything inside an application bundle.
+    static func appPattern(_ path: String) throws -> String {
+        guard path.hasPrefix("/"), path.utf8.count <= 1024, path.count > 1, !path.hasSuffix("/"),
+              !path.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains),
+              !path.split(separator: "/").contains("..") else {
+            throw WeaveMacError.message("应用路径无效，请重新添加应用")
+        }
+        var pattern = "^"
+        for character in path {
+            switch character {
+            // A comma would end the rule field, so it is written as its code.
+            case ",": pattern += "\\x2C"
+            case "\\", ".", "+", "*", "?", "(", ")", "[", "]", "{", "}", "^", "$", "|":
+                pattern += "\\" + String(character)
+            default: pattern.append(character)
+            }
+        }
+        return pattern + "(/|$)"
+    }
+
+    private var resolvers: [String] {
+        get throws {
+            let china = ["https://doh.pub/dns-query", "https://dns.alidns.com/dns-query"]
+            switch plan.dns {
+            case .standard: return china + ["https://1.1.1.1/dns-query"]
+            case .privacy: return china
+            case .alidns: return ["https://dns.alidns.com/dns-query"]
+            case .tencent: return ["https://doh.pub/dns-query"]
+            case .cloudflare: return ["https://1.1.1.1/dns-query", "https://1.0.0.1/dns-query"]
+            case .google: return ["https://dns.google/dns-query"]
+            case .quad9: return ["https://dns.quad9.net/dns-query"]
+            case .mullvad: return ["https://dns.mullvad.net/dns-query"]
+            case .adblock: return ["https://dns.adguard-dns.com/dns-query"]
+            case .family: return ["https://family.adguard-dns.com/dns-query"]
+            case .custom: return [try Self.resolver(plan.customDNS)]
+            }
+        }
+    }
+
+    package static func resolver(_ value: String) throws -> String {
+        let failure = WeaveMacError.message("自定义 DNS 需要 https:// 或 tls:// 地址")
+        guard value.utf8.count <= 512, let parts = URLComponents(string: value),
+              ["https", "tls"].contains(parts.scheme ?? ""), let host = parts.host, !host.isEmpty,
+              parts.user == nil, parts.password == nil, parts.fragment == nil,
+              value.utf8.allSatisfy({ $0 > 32 && $0 < 127 && $0 != UInt8(ascii: "'") && $0 != UInt8(ascii: "#") }) else {
+            throw failure
+        }
+        return value
+    }
+
+    private static func json(_ value: Any) throws -> String {
+        String(decoding: try JSONSerialization.data(withJSONObject: value, options: [.fragmentsAllowed, .withoutEscapingSlashes]), as: UTF8.self)
+    }
+
+    func yaml(for runtime: MacRuntime, enableTun: Bool, geodata: Bool) throws -> String {
+        var yaml = """
+        mixed-port: \(runtime.mixedPort)
+        external-controller: '127.0.0.1:\(runtime.controllerPort)'
+        secret: '\(runtime.secret)'
+        allow-lan: false
+        mode: rule
+        log-level: warning
+        ipv6: true
+        find-process-mode: strict
+        unified-delay: true
+        tcp-concurrent: true
+        geodata-mode: true
+        geo-auto-update: false
+        profile:
+          store-selected: false
+          store-fake-ip: false
+        tunnels:
+          - network: [tcp]
+            address: 127.0.0.1:\(runtime.readinessListenPort)
+            target: 127.0.0.1:\(runtime.readinessTargetPort)
+            proxy: DIRECT
+
+        """
+        if enableTun {
+            yaml += """
+            tun:
+              enable: true
+              stack: mixed
+              device: \(runtime.tunDevice)
+              inet6-address: ['fdfe:dcba:9876::1/126']
+              dns-hijack:
+                - 'any:53'
+              auto-route: true
+              auto-detect-interface: true
+              strict-route: true
+              mtu: 1500
+
+            """
+        }
+        let servers = try Self.json(try resolvers)
+        let china = try Self.json(["https://doh.pub/dns-query", "https://dns.alidns.com/dns-query"])
+        yaml += """
+        dns:
+          enable: true
+          ipv6: \(plan.ipv6)
+          enhanced-mode: fake-ip
+          fake-ip-range: 198.18.0.1/16
+
+        """
+        let directCN = plan.cnDirect && plan.mode == .rule && geodata
+        var filter = ["*.lan", "*.local", "localhost"]
+        // Mainland names keep real addresses so the address rules can classify them.
+        if directCN { filter.append("geosite:cn") }
+        yaml += "  fake-ip-filter: \(try Self.json(filter))\n"
+        yaml += "  default-nameserver: ['223.5.5.5', '119.29.29.29']\n"
+        yaml += "  nameserver: \(servers)\n"
+        yaml += "  proxy-server-nameserver: \(china)\n"
+        if directCN { yaml += "  nameserver-policy:\n    'geosite:cn': \(china)\n" }
+        yaml += """
+        sniffer:
+          enable: true
+          force-dns-mapping: true
+          parse-pure-ip: true
+          override-destination: false
+          sniff:
+            TLS:
+              ports: [443, 8443]
+            HTTP:
+              ports: [80, 8080-8880]
+            QUIC:
+              ports: [443, 8443]
+
+        """
+        // Inline nodes ensure -t actually constructs each adapter; file providers can defer
+        // their parsing until after startup and silently skip invalid nodes.
+        yaml += try ProviderSecurity.serialize(document.proxies)
+        yaml += "proxy-groups:\n"
+        for group in groups {
+            yaml += "  - name: '\(group.name)'\n    proxies: \(try Self.json(group.members))\n"
+            if group.fixed {
+                yaml += "    type: select\n"
+                continue
+            }
+            switch plan.strategy {
+            case .fastest: yaml += "    type: url-test\n    tolerance: 80\n"
+            case .failover: yaml += "    type: fallback\n"
+            case .balance: yaml += "    type: load-balance\n    strategy: consistent-hashing\n"
+            }
+            yaml += "    url: 'https://www.gstatic.com/generate_204'\n    interval: 300\n    lazy: true\n"
+        }
+        if !ruleProviders.isEmpty {
+            yaml += "rule-providers:\n"
+            for provider in ruleProviders {
+                yaml += "  \(provider.name):\n    type: inline\n    behavior: \(provider.behavior)\n"
+                yaml += "    payload: \(try Self.json(provider.payload))\n"
+            }
+        }
+        yaml += "rules:\n"
+        for rule in rules { yaml += "  - \(try Self.json(rule))\n" }
+        return yaml
+    }
+}

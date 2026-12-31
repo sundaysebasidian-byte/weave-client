@@ -20,6 +20,7 @@ public sealed partial class MainWindow
     {
         if (!OwnsRouteDraft(owner) || _busy || additionalOwner?.Invoke() == false) return;
         _routeDraftFocus = owner;
+        RouteEditor.IsExpanded = true;
         if (!DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
         {
             try

@@ -1,29 +1,135 @@
 import AppKit
 import SwiftUI
 
-/// Android's minimal palette, light and dark (app/.../ui/theme/Theme.kt).
-extension Color {
-    static let weaveInk = weave("Ink", 0x17222C, 0xECEEF1)
-    static let weavePrimary = weave("Primary", 0x21394B, 0xE4E8ED)
-    static let weaveOnPrimary = weave("OnPrimary", 0xFFFFFF, 0x0C0D10)
-    static let weavePrimaryContainer = weave("PrimaryContainer", 0xD9E5EE, 0x2C3037)
-    static let weaveSecondaryContainer = weave("SecondaryContainer", 0xDCEAE4, 0x24272C)
-    static let weaveSurfaceVariant = weave("SurfaceVariant", 0xE3E8ED, 0x24272C)
-    static let weaveAcid = weavePrimaryContainer
-    static let weaveTeal = weave("Teal", 0x4C6A61, 0x6FD3A8)
-    static let weaveCanvas = weave("Canvas", 0xEDF0F3, 0x0C0D10)
-    static let weavePaper = weave("Paper", 0xFFFFFF, 0x191B1F)
-    static let weaveMuted = weave("Muted", 0x55636F, 0xA3A9B3)
-    static let weaveStroke = weave("Stroke", 0xD1D8DE, 0x2B2D33)
-    static let weaveGood = weave("Good", 0x137A55, 0x6FD3A8)
-    static let weaveError = weave("Error", 0xBA1A1A, 0xFFB4AB)
+/// Android's appearances (app/.../ui/theme/Theme.kt).
+enum WeavePalette: String, CaseIterable, Identifiable {
+    case system, light, whiteGreen, dark, paper, sunrise, waterLilies, poppy, twilight
 
-    private static func weave(_ name: String, _ light: UInt32, _ dark: UInt32) -> Color {
-        Color(nsColor: NSColor(name: "Weave" + name) { appearance in
-            let value = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
-            return NSColor(srgbRed: CGFloat(value >> 16 & 0xFF) / 255, green: CGFloat(value >> 8 & 0xFF) / 255,
-                           blue: CGFloat(value & 0xFF) / 255, alpha: 1)
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .system: "跟随系统外观"
+        case .light: "浅色模式"
+        case .whiteGreen: "白绿"
+        case .dark: "深色模式"
+        case .paper: "素纸"
+        case .sunrise: "日出·印象"
+        case .waterLilies: "睡莲"
+        case .poppy: "罂粟田"
+        case .twilight: "暮色花园"
+        }
+    }
+
+    /// Nil follows the system setting.
+    var appearance: NSAppearance.Name? {
+        switch self {
+        case .dark: .darkAqua
+        case .light, .whiteGreen, .paper: .aqua
+        default: nil
+        }
+    }
+
+    /// The palette the shared colours are read from; the root view rebuilds when it changes.
+    nonisolated(unsafe) static var current = WeavePalette.system
+
+    func colors(dark: Bool) -> WeaveColors {
+        switch self {
+        case .system, .light, .dark:
+            dark ? .minimalDark : .minimalLight
+        case .whiteGreen:
+            WeaveColors(ink: 0x151813, primary: 0x2C6E16, onPrimary: 0xFFFFFF, primaryContainer: 0xE6F0DF,
+                        secondaryContainer: 0xEAF2E6, surfaceVariant: 0xF1F3F0, teal: 0x2C6E16, canvas: 0xFFFFFF,
+                        paper: 0xF9FAF8, muted: 0x646960, stroke: 0xE0E5DC, good: 0x2C6E16, error: 0xC0282D)
+        case .paper:
+            WeaveColors(ink: 0x171717, primary: 0x171717, onPrimary: 0xFFFFFF, primaryContainer: 0xECECEC,
+                        secondaryContainer: 0xF0F0F0, surfaceVariant: 0xF2F2F2, teal: 0x252525, canvas: 0xFFFFFF,
+                        paper: 0xFAFAFA, muted: 0x606060, stroke: 0xE2E2E2, good: 0x353535, error: 0xC0282D)
+        case .sunrise:
+            dark ? .art(ink: 0xEAE9E2, accent: 0x8FBAB1, lavender: 0xB9ABD0, canvas: 0x172333, paper: 0x203047,
+                        muted: 0xB5BDCB, good: 0x8CB9AE, dark: true)
+                 : .art(ink: 0x3E5875, accent: 0xA0BAB1, lavender: 0xB8AAC5, canvas: 0xF2ECE2, paper: 0xFFF9F0,
+                        muted: 0x747986, good: 0x527C74, dark: false)
+        case .waterLilies:
+            dark ? .art(ink: 0xEAF1ED, accent: 0x8AB7AF, lavender: 0xB6ABD0, canvas: 0x17282B, paper: 0x203B40,
+                        muted: 0xB7C6C7, good: 0x83B8AE, dark: true)
+                 : .art(ink: 0x405D6B, accent: 0x97BDB5, lavender: 0xAAA1C3, canvas: 0xEDF1EE, paper: 0xFAFCF8,
+                        muted: 0x6D7A83, good: 0x4F7D75, dark: false)
+        case .poppy:
+            dark ? .art(ink: 0xF4EDE2, accent: 0xAFC39F, lavender: 0xC7B2C8, canvas: 0x28231F, paper: 0x3A302B,
+                        muted: 0xC5B9AE, good: 0xA6BE9A, dark: true)
+                 : .art(ink: 0x5A5260, accent: 0xAAB8A0, lavender: 0xB8A5BD, canvas: 0xF3ECE3, paper: 0xFFF9F0,
+                        muted: 0x7D7475, good: 0x647B67, dark: false)
+        case .twilight:
+            dark ? .art(ink: 0xEFEAF2, accent: 0x9FB4CC, lavender: 0xC3AED0, canvas: 0x1C2031, paper: 0x292F49,
+                        muted: 0xBEC1D1, good: 0x9FBAC4, dark: true)
+                 : .art(ink: 0x3C456E, accent: 0x9CAFC0, lavender: 0xB59DBC, canvas: 0xF0EBF0, paper: 0xFCF8F1,
+                        muted: 0x76758A, good: 0x5B7780, dark: false)
+        }
+    }
+}
+
+struct WeaveColors: Equatable {
+    var ink, primary, onPrimary, primaryContainer, secondaryContainer, surfaceVariant: UInt32
+    var teal, canvas, paper, muted, stroke, good, error: UInt32
+
+    static let minimalLight = WeaveColors(
+        ink: 0x17222C, primary: 0x21394B, onPrimary: 0xFFFFFF, primaryContainer: 0xD9E5EE,
+        secondaryContainer: 0xDCEAE4, surfaceVariant: 0xE3E8ED, teal: 0x4C6A61, canvas: 0xEDF0F3,
+        paper: 0xFFFFFF, muted: 0x55636F, stroke: 0xD1D8DE, good: 0x137A55, error: 0xBA1A1A)
+    static let minimalDark = WeaveColors(
+        ink: 0xECEEF1, primary: 0xE4E8ED, onPrimary: 0x0C0D10, primaryContainer: 0x2C3037,
+        secondaryContainer: 0x24272C, surfaceVariant: 0x24272C, teal: 0x6FD3A8, canvas: 0x0C0D10,
+        paper: 0x191B1F, muted: 0xA3A9B3, stroke: 0x2B2D33, good: 0x6FD3A8, error: 0xFFB4AB)
+
+    static func art(ink: UInt32, accent: UInt32, lavender: UInt32, canvas: UInt32, paper: UInt32,
+                    muted: UInt32, good: UInt32, dark: Bool) -> WeaveColors {
+        func mix(_ first: UInt32, _ second: UInt32, _ weight: Double) -> UInt32 {
+            var result: UInt32 = 0
+            for shift in [16, 8, 0] as [UInt32] {
+                let value = Double(first >> shift & 0xFF) * (1 - weight) + Double(second >> shift & 0xFF) * weight
+                result |= UInt32(value.rounded()) << shift
+            }
+            return result
+        }
+        return WeaveColors(
+            ink: ink, primary: dark ? accent : ink, onPrimary: dark ? canvas : paper,
+            primaryContainer: dark ? mix(accent, canvas, 0.6) : mix(accent, paper, 0.45),
+            secondaryContainer: dark ? mix(lavender, canvas, 0.7) : mix(canvas, lavender, 0.42),
+            surfaceVariant: dark ? mix(paper, accent, 0.24) : mix(canvas, accent, 0.24),
+            teal: good, canvas: canvas, paper: paper, muted: muted,
+            stroke: mix(paper, muted, dark ? 0.34 : 0.22), good: good, error: dark ? 0xFF8A80 : 0xB3261E)
+    }
+}
+
+extension Color {
+    static var weaveInk: Color { weave("Ink", \.ink) }
+    static var weavePrimary: Color { weave("Primary", \.primary) }
+    static var weaveOnPrimary: Color { weave("OnPrimary", \.onPrimary) }
+    static var weavePrimaryContainer: Color { weave("PrimaryContainer", \.primaryContainer) }
+    static var weaveSecondaryContainer: Color { weave("SecondaryContainer", \.secondaryContainer) }
+    static var weaveSurfaceVariant: Color { weave("SurfaceVariant", \.surfaceVariant) }
+    static var weaveAcid: Color { weavePrimaryContainer }
+    static var weaveTeal: Color { weave("Teal", \.teal) }
+    static var weaveCanvas: Color { weave("Canvas", \.canvas) }
+    static var weavePaper: Color { weave("Paper", \.paper) }
+    static var weaveMuted: Color { weave("Muted", \.muted) }
+    static var weaveStroke: Color { weave("Stroke", \.stroke) }
+    static var weaveGood: Color { weave("Good", \.good) }
+    static var weaveError: Color { weave("Error", \.error) }
+
+    private static func weave(_ name: String, _ key: KeyPath<WeaveColors, UInt32>) -> Color {
+        let palette = WeavePalette.current
+        let light = palette.colors(dark: false)[keyPath: key]
+        let dark = palette.colors(dark: true)[keyPath: key]
+        return Color(nsColor: NSColor(name: "Weave" + name + palette.rawValue) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? rgb(dark) : rgb(light)
         })
+    }
+
+    private static func rgb(_ value: UInt32) -> NSColor {
+        NSColor(srgbRed: CGFloat(value >> 16 & 0xFF) / 255, green: CGFloat(value >> 8 & 0xFF) / 255,
+                blue: CGFloat(value & 0xFF) / 255, alpha: 1)
     }
 }
 
@@ -37,7 +143,8 @@ struct WeaveRaised: ViewModifier {
         content
             .background(Color.weavePaper, in: shape)
             .overlay { if scheme == .light { shape.strokeBorder(Color.weaveStroke, lineWidth: 0.5) } }
-            .shadow(color: scheme == .light ? Color.weavePrimary.opacity(0.10) : .clear, radius: 4, y: 2)
+            .shadow(color: scheme == .light && WeavePalette.current != .paper ? Color.weavePrimary.opacity(0.10) : .clear,
+                    radius: 4, y: 2)
     }
 }
 

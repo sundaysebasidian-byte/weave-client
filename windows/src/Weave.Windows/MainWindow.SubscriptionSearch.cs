@@ -31,6 +31,12 @@ public sealed partial class MainWindow
     private bool CanChangeLibraryView() => !_closed && !_shuttingDown && _dataLoaded &&
         _page == "1" && _model.LibraryViewUsable;
 
+    private void LibraryFilter_Click(object sender, RoutedEventArgs e)
+    {
+        LibraryFilterBar.Visibility = LibraryFilterBar.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+        UpdateSubscriptionSearchLabels();
+    }
+
     private void LibrarySourceButton_Click(object sender, RoutedEventArgs e) =>
         OpenLibraryViewMenu(LibrarySourceButton, "LibrarySource", _librarySource, LibrarySourceLabel,
             selected => _librarySource = selected);
@@ -118,6 +124,8 @@ public sealed partial class MainWindow
         LibrarySearchPanel.Visibility = total > 0 || SubscriptionSearchBox.Text.Length > 0 ||
             _librarySource != LibrarySourceFilter.All || _libraryOrder != LibraryOrder.Original
             ? Visibility.Visible : Visibility.Collapsed;
+        // An active filter or order is always visible; otherwise the two choices stay behind the filter button.
+        if (_librarySource != LibrarySourceFilter.All || _libraryOrder != LibraryOrder.Original) LibraryFilterBar.Visibility = Visibility.Visible;
         var shown = SubscriptionListView.Items.Count;
         LibrarySearchSummary.Visibility = _subscriptionSearchActive && total > 0 ? Visibility.Visible : Visibility.Collapsed;
         LibrarySearchSummary.Text = shown == 0 ? L.T("没有匹配的订阅。") : L.F($"显示 {shown} / {total} 份订阅");
