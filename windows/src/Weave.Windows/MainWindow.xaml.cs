@@ -250,6 +250,7 @@ public sealed partial class MainWindow : Window
             _dataLoaded = true;
             InitializeScheduledSubscriptionChecks();
             InitializeBackupFolder();
+            InitializeTrafficDiary();
             SubscriptionsPanel.IsEnabled = NodesPanel.IsEnabled = ReceiveButton.IsEnabled = ShareStartButton.IsEnabled = true;
             DomainRulesBox.IsEnabled = DomainRuleSaveButton.IsEnabled = true;
             RouteReadWarning.Visibility = Visibility.Collapsed;

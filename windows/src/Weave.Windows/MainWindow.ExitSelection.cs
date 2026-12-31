@@ -277,7 +277,7 @@ public sealed partial class MainWindow
             catch (ZXing.WriterException) { /* Longer than a QR code can hold; the link still works. */ }
             panel.Children.Add(new TextBlock { Text = L.T("含节点密钥，只发给信任的人。"), TextWrapping = TextWrapping.Wrap, HorizontalAlignment = HorizontalAlignment.Center });
             if (_closed || _shuttingDown) return;
-            var dialog = new ContentDialog { Title = target.Node.DisplayName, Content = panel, PrimaryButtonText = L.T("复制链接"), CloseButtonText = L.T("关闭"),
+            var dialog = new ContentDialog { Title = target.Node.DisplayName, Content = panel, PrimaryButtonText = L.T("复制链接"), CloseButtonText = L.T("关闭面板"),
                 DefaultButton = ContentDialogButton.Primary, XamlRoot = RootGrid.XamlRoot, RequestedTheme = RootGrid.ActualTheme };
             if (await dialog.ShowAsync() == ContentDialogResult.Primary) CopyText(link, L.T("已复制"));
         }

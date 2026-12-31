@@ -294,7 +294,7 @@ public sealed partial class MainWindow
             content.Children.Add(new TextBlock { Text = line, TextWrapping = TextWrapping.Wrap });
         var dialog = new ContentDialog
         {
-            Title = L.T("隐私边界"), Content = new ScrollViewer { Content = content }, CloseButtonText = L.T("关闭"), DefaultButton = ContentDialogButton.Close,
+            Title = L.T("隐私边界"), Content = new ScrollViewer { Content = content }, CloseButtonText = L.T("关闭面板"), DefaultButton = ContentDialogButton.Close,
             XamlRoot = RootGrid.XamlRoot, RequestedTheme = RootGrid.ActualTheme,
         };
         try { await dialog.ShowAsync(); }

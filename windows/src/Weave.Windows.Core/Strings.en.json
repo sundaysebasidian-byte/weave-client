@@ -1052,5 +1052,19 @@
   "WebDAV 服务器空间不足。": "The WebDAV server is out of space.",
   "WebDAV 服务器返回 HTTP {0}。": "The WebDAV server returned HTTP {0}.",
   "订阅配置或 Weave 导出包\u0000*.yaml;*.yml;*.json;*.txt;*.zip;*.weavebackup\u0000\u0000": "Subscription files or Weave exports\u0000*.yaml;*.yml;*.json;*.txt;*.zip;*.weavebackup\u0000\u0000",
-  "继续": "Continue"
+  "继续": "Continue",
+  "测速": "Speed test",
+  "流量记录": "Traffic by day",
+  "开始": "Start",
+  "再测一次": "Test again",
+  "通过当前出口连接 Cloudflare，约 20 秒，最多用 70 MB 流量。": "Connects to Cloudflare through the current exit. Takes about 20 seconds and up to 70 MB.",
+  "请先连接，再测速。": "Connect first, then test the speed.",
+  "没有测到结果，这条线路可能连不上 Cloudflare。": "No result. This exit may not reach Cloudflare.",
+  "连接已改变，测速已停止。": "The connection changed, so the test stopped.",
+  "还没有流量记录，连接后会按天累计。": "Nothing recorded yet. Traffic adds up by day once you connect.",
+  "今天": "Today",
+  "近 7 天": "Last 7 days",
+  "本月": "This month",
+  "清空记录": "Clear",
+  "只记录每天的总量，保存在这台电脑上。": "Only the total of each day, kept on this computer."
 }

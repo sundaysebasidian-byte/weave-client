@@ -600,6 +600,7 @@
                         <local:SettingRow Icon="&#xE014;" Header="{Binding BlockCommonSTUNPorts, Source={StaticResource UiText}}" ToolTipService.ToolTip="{Binding OnMayAffectCalls, Source={StaticResource UiText}}"><ToggleSwitch x:Name="StunToggle" Toggled="Setting_Changed" AutomationProperties.Name="{Binding BlockCommonSTUNPorts, Source={StaticResource UiText}}"/></local:SettingRow>
                         <TextBlock Style="{StaticResource SectionTitle}" Margin="0,14,0,0" Text="{Binding DiagnosticsLabel, Source={StaticResource UiText}}" AutomationProperties.HeadingLevel="Level2"/>
                         <local:LinkRow Icon="&#xE017;" Content="{Binding LiveConnectionsLabel, Source={StaticResource UiText}}" Click="OpenConnections_Click" AutomationProperties.AutomationId="OpenConnections"/>
+                        <local:LinkRow x:Name="TrafficDiaryRow" Icon="&#xE018;" Content="{Binding TrafficDiaryLabel, Source={StaticResource UiText}}" Click="TrafficDiary_Click"/>
                         <local:LinkRow Icon="&#xE018;" Content="{Binding SessionEventsLabel, Source={StaticResource UiText}}" Click="OpenSessionEvents_Click" AutomationProperties.AutomationId="OpenSessionEvents"/>
                         <local:LinkRow Icon="&#xE025;" Content="{Binding PrivacyBoundaries, Source={StaticResource UiText}}" Click="OpenPrivacyBoundaries_Click"/>
                     </StackPanel>
@@ -671,6 +672,7 @@
                         </ListView>
                         <TextBlock Style="{StaticResource SectionTitle}" Text="{Binding MoreChecks, Source={StaticResource UiText}}" Margin="4,0,0,2" AutomationProperties.HeadingLevel="Level2"/>
                         <local:TwoColumnPanel Spacing="8" MinColumnWidth="210">
+                            <local:LinkRow Icon="&#xE027;" Content="{Binding SpeedTestLabel, Source={StaticResource UiText}}" Click="SpeedTest_Click"/>
                             <local:LinkRow Icon="&#xE01E;" Content="{Binding WebRTCFingerprint, Source={StaticResource UiText}}" Click="BrowserPrivacy_Click" ToolTipService.ToolTip="{Binding TheBrowserLabOpensAnIsolatedWebView2, Source={StaticResource UiText}}"/>
                             <local:LinkRow Icon="&#xE008;" Content="{Binding DNSResolverTest, Source={StaticResource UiText}}" Click="DnsPrivacy_Click" ToolTipService.ToolTip="{Binding TheBrowserLabOpensAnIsolatedWebView2, Source={StaticResource UiText}}"/>
                             <local:LinkRow Icon="&#xE01D;" Content="{Binding CheckWindowsProxy, Source={StaticResource UiText}}" Click="CheckWindowsProxy_Click" AutomationProperties.AutomationId="CheckWindowsProxy"/>

@@ -227,6 +227,7 @@ public sealed partial class MainWindow
         if (_closed || generation != _samplingGeneration || !_model.IsConnected ||
             !ReferenceEquals(endpoint, _model.ActiveConnection) || !ReferenceEquals(endpoint, _sessionTraffic.Endpoint)) return;
         if (!_sessionTraffic.ObserveSample(endpoint, sample)) return;
+        RecordTraffic(endpoint, sample.Totals);
         if (_sessionTraffic.CurrentRates is not { } rates)
         {
             // Keep history in the series, but do not paint its previous rate
@@ -990,7 +991,7 @@ public sealed partial class MainWindow
             var content = new StackPanel { Spacing = 12 };
             content.Children.Add(context);
             content.Children.Add(report);
-            var dialog = new ContentDialog { Title = heading, Content = content, CloseButtonText = L.T("关闭"),
+            var dialog = new ContentDialog { Title = heading, Content = content, CloseButtonText = L.T("关闭面板"),
                 DefaultButton = ContentDialogButton.Close, XamlRoot = RootGrid.XamlRoot, RequestedTheme = RootGrid.ActualTheme };
             _retireQualityView = () =>
             {
