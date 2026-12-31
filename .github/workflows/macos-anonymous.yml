@@ -1,0 +1,20 @@
+name: macOS anonymous distribution
+on:
+  push:
+    branches: [macos/0.4-delivery-check]
+    paths: ['.github/workflows/macos-anonymous.yml', 'macos/Tools/Comparison/live-policy.json']
+permissions:
+  contents: read
+jobs:
+  public-verification:
+    if: github.repository_id == '1335945585' && github.repository_owner_id == '292981763'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            macos/Tools/Comparison
+      - name: Read pages and complete package without authentication
+        run: python3 macos/Tools/Comparison/verify-online.py macos/Tools/Comparison/live-policy.json

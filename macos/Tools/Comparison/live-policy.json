@@ -1,0 +1,11 @@
+{
+  "root_merged": false,
+  "pages": {
+    "index.html": "805a1dd98472c6fdcf292e8af32a190e8b8b7be1777783b4453815f1feb00897",
+    "releases.html": "71a057666db020fc09d6843e2fc3081e39f0242a215182082857c329ba136af7",
+    "quality-log.html": "196792b22ebefa09b7b3fc6f9410138f5694d3ee924d8e62770ff648bbc61b8d"
+  },
+  "asset": "https://github.com/sundaysebasidian-byte/weave-client/releases/download/macos-v0.4.0/Weave-macOS-0.4.0-arm64.zip",
+  "digest": "b9e939631b36f29e524e216848e2a8ab864364c00c53764a451d4454bd7df810",
+  "size": 25158621
+}
