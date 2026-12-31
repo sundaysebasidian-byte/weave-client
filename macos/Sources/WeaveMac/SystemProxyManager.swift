@@ -262,7 +262,7 @@ actor SystemProxyManager {
             return
         } catch {
             unreadableTransaction = true
-            lastError = "无法读取系统代理恢复记录，已禁止覆盖：\(error.localizedDescription)"
+            lastError = L("无法读取系统代理恢复记录，已禁止覆盖：%@", error.localizedDescription)
         }
     }
 

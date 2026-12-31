@@ -15,6 +15,7 @@ struct HomeDisplay: Equatable {
     var canToggle = false
     var coreAvailable = true
     var needsService = false
+    var mode = RoutingSettings.Mode.rule
 
     var subscription: MacSubscription? { subscriptions.first { $0.id == selectedSubscriptionID } }
     var unreachable: Bool { state.isConnected && reading.latency == .failed }
@@ -57,6 +58,7 @@ struct HomeActions {
     var selectSubscription: @MainActor (UUID?) -> Void = { _ in }
     var selectNode: @MainActor (String?) -> Void = { _ in }
     var setTun: @MainActor (Bool) -> Void = { _ in }
+    var setMode: @MainActor (RoutingSettings.Mode) -> Void = { _ in }
     var measure: @MainActor () -> Void = {}
     var addSubscription: @MainActor () -> Void = {}
     var open: @MainActor (MacDestination) -> Void = { _ in }
@@ -95,7 +97,7 @@ struct HomeScreen: View {
 
     private var status: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(display.headline)
+            Text(L(display.headline))
                 .font(.custom("Songti SC", size: 50).weight(.bold))
                 .foregroundStyle(display.unreachable ? Color.weaveError : Color.weaveInk)
                 .accessibilityAddTraits(.isHeader)
@@ -105,7 +107,7 @@ struct HomeScreen: View {
                 .lineLimit(3)
                 .frame(maxWidth: 520, alignment: .leading)
             if display.needsService, display.state == .failed {
-                Button("去设置安装 TUN 服务") { actions.open(.settings) }
+                Button(L("去设置安装 TUN 服务")) { actions.open(.settings) }
             }
         }
     }
@@ -113,25 +115,26 @@ struct HomeScreen: View {
     @ViewBuilder private var detail: some View {
         if display.state.isConnected, let since = display.since {
             if display.unreachable {
-                Text("换一个节点，或点曲线重新检测")
+                Text(L("换一个节点，或点曲线重新检测"))
             } else {
                 TimelineView(.periodic(from: since, by: 1)) { timeline in
                     Text(HomeDisplay.duration(timeline.date.timeIntervalSince(since))).monospacedDigit()
                 }
             }
         } else if display.state == .stopped, display.message == "尚未连接" {
-            Text(!display.coreAvailable ? "内核不可用" : display.subscriptions.isEmpty ? "还没有订阅" : "准备就绪")
+            Text(L(!display.coreAvailable ? "内核不可用" : display.subscriptions.isEmpty ? "还没有订阅" : "准备就绪"))
         } else {
-            Text(display.message)
+            Text(L(display.message))
         }
     }
 
     private var more: some View {
         Menu {
-            Button("重新检测延迟", action: actions.measure).disabled(!display.state.isConnected)
-            Button("添加订阅", action: actions.addSubscription)
+            Button(L("重新检测延迟"), action: actions.measure).disabled(!display.state.isConnected)
+            Button(L("添加订阅"), action: actions.addSubscription)
             Divider()
-            Button("设置") { actions.open(.settings) }
+            Button(L("网络与隐私检测")) { actions.open(.diagnostics) }
+            Button(L("设置")) { actions.open(.settings) }
         } label: {
             Image(systemName: "ellipsis").font(.system(size: 16, weight: .bold))
         }
@@ -141,7 +144,7 @@ struct HomeScreen: View {
         .foregroundStyle(Color.weaveInk)
         .frame(width: 42, height: 42)
         .weaveRaised(radius: 21)
-        .accessibilityLabel("连接操作")
+        .accessibilityLabel(L("连接操作"))
     }
 
     private var metrics: some View {
@@ -153,7 +156,7 @@ struct HomeScreen: View {
                 Divider().frame(height: 44).padding(.trailing, 16)
                 Button(action: actions.measure) { metric("延迟", latency) }
                     .buttonStyle(.plain)
-                    .help("重新检测延迟")
+                    .help(L("重新检测延迟"))
             }
             Sparkline(values: display.reading.history)
                 .stroke(Color.weaveGood, style: StrokeStyle(lineWidth: 1.2, lineCap: .round, lineJoin: .round))
@@ -165,15 +168,15 @@ struct HomeScreen: View {
     private var latency: String {
         switch display.reading.latency {
         case .unknown: "—"
-        case .measuring: "检测中"
-        case .failed: "超时"
+        case .measuring: L("检测中")
+        case .failed: L("超时")
         case let .milliseconds(value): "\(value) ms"
         }
     }
 
     private func metric(_ title: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.system(size: 14)).foregroundStyle(Color.weaveMuted)
+            Text(L(title)).font(.system(size: 14)).foregroundStyle(Color.weaveMuted)
             Text(value).font(.system(size: 24)).monospacedDigit().lineLimit(1).foregroundStyle(Color.weaveInk)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -189,6 +192,7 @@ struct HomeScreen: View {
             .popover(isPresented: $choosingExit, arrowEdge: .top) {
                 ExitPopover(display: display, actions: actions)
             }
+            routing
             mode
             power
         }
@@ -213,11 +217,11 @@ struct HomeScreen: View {
             .foregroundStyle(Color.weaveInk)
             .frame(width: 48, height: 48)
             VStack(alignment: .leading, spacing: 1) {
-                Text(display.subscriptions.isEmpty ? "添加订阅" : name ?? "自动选择")
+                Text(display.subscriptions.isEmpty ? L("添加订阅") : name ?? L("自动选择"))
                     .font(.system(size: 15, weight: .medium))
                     .foregroundStyle(Color.weaveInk)
-                Text(display.subscriptions.isEmpty ? "链接、二维码或配置文件"
-                     : display.subscription.map { "\($0.name) · \($0.nodeCount) 个节点" } ?? "请选择订阅")
+                Text(display.subscriptions.isEmpty ? L("链接、二维码或配置文件")
+                     : display.subscription.map { "\($0.name) · \(L("%@ 个节点", $0.nodeCount))" } ?? L("请选择订阅"))
                     .font(.system(size: 12))
                     .foregroundStyle(Color.weaveMuted)
             }
@@ -225,15 +229,33 @@ struct HomeScreen: View {
             Spacer(minLength: 0)
         }
         .contentShape(Rectangle())
-        .accessibilityLabel("选择节点")
+        .accessibilityLabel(L("选择节点"))
+    }
+
+    private var routing: some View {
+        Menu {
+            ForEach(RoutingSettings.Mode.allCases, id: \.self) { value in
+                Toggle(L(value.title), isOn: Binding(get: { display.mode == value }, set: { _ in actions.setMode(value) }))
+            }
+        } label: {
+            Text(L(display.mode.title)).font(.system(size: 13, weight: .medium))
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .foregroundStyle(Color.weaveInk)
+        .fixedSize()
+        .padding(.horizontal, 12)
+        .frame(height: 36)
+        .background(Color.weaveSurfaceVariant, in: Capsule())
+        .help(L("分流模式"))
     }
 
     private var mode: some View {
         Menu {
-            Toggle("全设备 TUN", isOn: Binding(get: { display.useTun }, set: { _ in actions.setTun(true) }))
-            Toggle("系统代理", isOn: Binding(get: { !display.useTun }, set: { _ in actions.setTun(false) }))
+            Toggle(L("全设备 TUN"), isOn: Binding(get: { display.useTun }, set: { _ in actions.setTun(true) }))
+            Toggle(L("系统代理"), isOn: Binding(get: { !display.useTun }, set: { _ in actions.setTun(false) }))
         } label: {
-            Text(display.useTun ? "TUN" : "系统代理").font(.system(size: 13, weight: .medium))
+            Text(display.useTun ? "TUN" : L("系统代理")).font(.system(size: 13, weight: .medium))
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
@@ -243,7 +265,7 @@ struct HomeScreen: View {
         .frame(height: 36)
         .background(Color.weaveSurfaceVariant, in: Capsule())
         .disabled(display.state.isActive)
-        .help(display.state.isActive ? "断开后可切换" : "接管方式")
+        .help(L(display.state.isActive ? "断开后可切换" : "接管方式"))
     }
 
     private var power: some View {
@@ -257,7 +279,7 @@ struct HomeScreen: View {
         .buttonStyle(.plain)
         .disabled(!display.canToggle)
         .opacity(display.canToggle ? 1 : 0.4)
-        .accessibilityLabel(display.state == .starting ? "取消连接" : display.canStop ? "断开" : "连接")
+        .accessibilityLabel(L(display.state == .starting ? "取消连接" : display.canStop ? "断开" : "连接"))
     }
 }
 
@@ -291,18 +313,18 @@ private struct ExitPopover: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Picker("订阅", selection: Binding(get: { display.selectedSubscriptionID }, set: { actions.selectSubscription($0) })) {
-                if display.subscription == nil { Text("请选择").tag(display.selectedSubscriptionID) }
+            Picker(L("订阅"), selection: Binding(get: { display.selectedSubscriptionID }, set: { actions.selectSubscription($0) })) {
+                if display.subscription == nil { Text(L("请选择")).tag(display.selectedSubscriptionID) }
                 ForEach(display.subscriptions) { Text($0.name).tag(Optional($0.id)) }
             }
-            TextField("搜索节点", text: $query)
+            TextField(L("搜索节点"), text: $query)
                 .textFieldStyle(.plain)
                 .padding(.horizontal, 11)
                 .frame(height: 34)
                 .background(Color.weaveCanvas, in: RoundedRectangle(cornerRadius: 10))
             ScrollView {
                 LazyVStack(spacing: 5) {
-                    option("自动选择", "按延迟自动测试", node: nil)
+                    option(L("自动选择"), L("按延迟自动测试"), node: nil)
                     ForEach(nodes, id: \.self) { option(ClashNodeNames.display($0), nil, node: $0) }
                 }
             }

@@ -51,7 +51,7 @@ struct KeychainSubscriptionKeyStore: SubscriptionKeyStore {
     }
 
     private func failure(_ status: OSStatus) -> WeaveMacError {
-        .message("Keychain 不可用（\(status)）；请解锁钥匙串并重新打开 Weave，原订阅库保持不变")
+        .message(L("Keychain 不可用（%@）；请解锁钥匙串并重新打开 Weave，原订阅库保持不变", status))
     }
 
     private static var identity: [String: Any] {

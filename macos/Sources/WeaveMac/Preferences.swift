@@ -1,0 +1,98 @@
+import AppKit
+import Combine
+import LocalAuthentication
+import ServiceManagement
+
+/// Appearance, language and app behaviour. Routing and connection choices live in AppModel.
+@MainActor
+final class AppPreferences: ObservableObject {
+    private let defaults: UserDefaults
+
+    @Published var language: WeaveLanguage {
+        didSet {
+            defaults.set(language.rawValue, forKey: "weave.macos.language")
+            Localization.current = language
+        }
+    }
+    @Published var palette: WeavePalette {
+        didSet {
+            defaults.set(palette.rawValue, forKey: "weave.macos.palette")
+            applyPalette()
+        }
+    }
+    @Published var menuBar: Bool {
+        didSet { defaults.set(menuBar, forKey: "weave.macos.menu-bar") }
+    }
+    @Published var connectAtLaunch: Bool {
+        didSet { defaults.set(connectAtLaunch, forKey: "weave.macos.connect-at-launch") }
+    }
+    @Published private(set) var appLock: Bool
+    @Published private(set) var locked: Bool
+    @Published private(set) var loginItemMessage = ""
+
+    init(defaults: UserDefaults) {
+        self.defaults = defaults
+        language = defaults.string(forKey: "weave.macos.language").flatMap(WeaveLanguage.init(rawValue:))
+            ?? WeaveLanguage.system(Locale.preferredLanguages)
+        palette = defaults.string(forKey: "weave.macos.palette").flatMap(WeavePalette.init(rawValue:)) ?? .system
+        menuBar = defaults.object(forKey: "weave.macos.menu-bar") as? Bool ?? true
+        connectAtLaunch = defaults.bool(forKey: "weave.macos.connect-at-launch")
+        let lock = defaults.bool(forKey: "weave.macos.app-lock")
+        appLock = lock
+        locked = lock
+    }
+
+    /// Makes the stored choices take effect; the app calls this once it has a window.
+    func apply() {
+        Localization.current = language
+        applyPalette()
+    }
+
+    private func applyPalette() {
+        WeavePalette.current = palette
+        NSApplication.shared.appearance = palette.appearance.flatMap(NSAppearance.init(named:))
+    }
+
+    // MARK: Login item
+
+    var opensAtLogin: Bool { SMAppService.mainApp.status == .enabled }
+
+    func setOpensAtLogin(_ enabled: Bool) {
+        loginItemMessage = ""
+        do {
+            if enabled { try SMAppService.mainApp.register() }
+            else { try SMAppService.mainApp.unregister() }
+        } catch {
+            loginItemMessage = error.localizedDescription
+        }
+        if enabled, SMAppService.mainApp.status == .requiresApproval {
+            loginItemMessage = "请在系统设置的“登录项”里允许 Weave"
+        }
+        objectWillChange.send()
+    }
+
+    // MARK: App lock
+
+    /// Turning the lock on or off asks for Touch ID or the login password first.
+    func setAppLock(_ enabled: Bool) async {
+        guard enabled != appLock, await authenticate() else { return }
+        appLock = enabled
+        locked = false
+        defaults.set(enabled, forKey: "weave.macos.app-lock")
+    }
+
+    func lock() {
+        if appLock { locked = true }
+    }
+
+    func unlock() async {
+        if await authenticate() { locked = false }
+    }
+
+    private func authenticate() async -> Bool {
+        let context = LAContext()
+        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) else { return false }
+        return (try? await context.evaluatePolicy(.deviceOwnerAuthentication,
+                                                  localizedReason: L("解锁 Weave"))) == true
+    }
+}

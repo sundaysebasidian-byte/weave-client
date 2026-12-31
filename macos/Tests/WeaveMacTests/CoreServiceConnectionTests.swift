@@ -219,7 +219,9 @@ struct CoreServiceConnectionTests {
                 return statusReply
             case .resolve: return .addresses(["203.0.113.7"])
             case .traffic: return .traffic(upload: 1_000, download: 2_000)
-            case .latency: return .latency(milliseconds: 46)
+            case .latency, .probe: return .latency(milliseconds: 46)
+            case .connections: return .connections([])
+            case .closeConnection: return .done
             }
         }
         func finishStart() {

@@ -103,7 +103,7 @@ final class SubscriptionFetchOperation: @unchecked Sendable {
                 continue
             }
             guard (200..<300).contains(status) else {
-                throw WeaveMacError.message("订阅服务器返回 HTTP \(status)")
+                throw WeaveMacError.message(L("订阅服务器返回 HTTP %@", status))
             }
             let bytes = response.body
             guard let payload = String(data: bytes, encoding: .utf8), Data(payload.utf8) == bytes else {

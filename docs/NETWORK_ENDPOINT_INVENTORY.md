@@ -19,6 +19,10 @@
 | 引导 DNS | 默认 `223.5.5.5`、`119.29.29.29`；可选 `1.1.1.1`、`9.9.9.9` | 内核需要解析加密 DNS 服务器主机名时 | 明文 DNS 查询；不把它当作普通网站的加密解析器，也不宣称零泄漏 |
 | macOS TUN 系统 DNS | `223.5.5.5` | macOS 版 TUN 连接期间，服务把各网络服务的系统 DNS 指向该地址，停止后还原 | 系统发出的 DNS 查询由隧道接管；服务异常退出而未还原时，查询以明文发往该地址 |
 | macOS 出口延迟 | `https://www.gstatic.com/generate_204` | macOS 版连接成功时一次，以及用户点按首页的延迟或曲线 | 经当前出口的一次内核健康检查请求，只记录耗时 |
+| macOS 节点测速 | `https://www.gstatic.com/generate_204` | macOS 版在节点列表点按「测速」 | 经每个节点各一次内核健康检查请求，只记录耗时 |
+| macOS 自动节点健康探测 | `https://www.gstatic.com/generate_204` | macOS 版连接期间，自动节点组每 5 分钟（仅在使用时） | 内核健康检查请求 |
+| macOS 网络与隐私检查 | `https://api4.ipify.org`、`https://api6.ipify.org`、`https://ipwho.is/`，以及 Google、YouTube、ChatGPT、Claude、X、TikTok、Netflix、Facebook、Disney+ 的公开页面；解析 `www.example.com` | 用户在 macOS 版「检测」页点按「运行检测」 | 出口 IP 与常规 HTTP 信息；不带 Cookie 或登录信息，结果只在内存中 |
+| macOS 加密 DNS | 与安卓版相同的内置 DoH 列表或自定义 DoH/DoT；默认同时使用 `doh.pub`、`dns.alidns.com`、`1.1.1.1` | macOS 版连接期间的 DNS 查询 | 加密 DNS 查询；引导 DNS 为 `223.5.5.5`、`119.29.29.29` |
 | [加密版本备份与桌面交换](WEBDAV_SNAPSHOTS.md) | 用户输入的 WebDAV HTTPS 目录 | 手动交换或单独开启约 6 小时一次的非计费网络同步 | PROPFIND、带条件的 PUT 或 GET。不跟随重定向，只传输加密备份，远程变更须预览确认。关闭同步后清除设备上的凭据及暂存副本 |
 | 订阅用量 | 用户订阅的 HTTPS 地址 | 单独刷新或批量刷新已启用订阅 | HEAD 请求，仅解析用量头，不向其他服务发送订阅 |
 | DNS 连续观察 | 当前内核的解析路径 | 用户点选后前台最多 12 次，每次间隔 10 秒 | 用当前配置查询输入的域名，离开即停止 |
