@@ -144,7 +144,7 @@ public sealed partial class MainWindow
                 address.Text = source;
                 ShowList();
             }
-            finally { (dialog.IsPrimaryButtonEnabled, update.IsEnabled, address.IsEnabled) = (true, true, true); }
+            finally { EnablePrimaryButton(dialog); (update.IsEnabled, address.IsEnabled) = (true, true); }
         }
         void ShowProblem(Exception error)
         {
