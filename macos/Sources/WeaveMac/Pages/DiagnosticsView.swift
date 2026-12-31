@@ -231,6 +231,7 @@ private struct ConnectionsView: View {
                 }
                 await model.core.refreshConnections(session: plan.session)
             }
+            .onChange(of: query) { _, _ in proposed = nil; executing = nil }
             .onChange(of: model.core.sessionID) { _, _ in proposed = nil; executing = nil; failed = false }
             .onDisappear { proposed = nil; executing = nil }
             if failed { Text(L("无法关闭连接")).foregroundStyle(Color.weaveError) }

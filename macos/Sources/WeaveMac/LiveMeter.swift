@@ -48,6 +48,7 @@ final class ConnectionFeed: ObservableObject {
 @MainActor
 final class WindowPresence: ObservableObject {
     static let shared = WindowPresence()
+    weak var mainWindow: NSWindow?
     @Published private(set) var visible = true
     @Published private(set) var closed = false
 

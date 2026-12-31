@@ -97,6 +97,7 @@ struct WeaveWindowChrome: NSViewRepresentable {
             guard let window else { return }
             center.addObserver(self, selector: #selector(occlusionChanged), name: NSWindow.didChangeOcclusionStateNotification, object: window)
             center.addObserver(self, selector: #selector(windowClosed), name: NSWindow.willCloseNotification, object: window)
+            WindowPresence.shared.mainWindow = window
             WindowPresence.shared.shown(true)
             center.addObserver(self, selector: #selector(restyle), name: NSWindow.didBecomeKeyNotification, object: window)
             style(window)

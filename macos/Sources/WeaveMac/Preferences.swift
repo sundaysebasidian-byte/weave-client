@@ -27,7 +27,15 @@ final class AppPreferences: ObservableObject {
     /// SwiftUI writes this back while it updates the menu bar, and publishing an unchanged
     /// value redraws the app into writing it again until the stack overflows.
     func setMenuBar(_ value: Bool) {
-        if value != menuBar { menuBar = value }
+        guard value != menuBar else { return }
+        if !value && startInMenu { startInMenu = false }
+        menuBar = value
+    }
+    @Published var startInMenu: Bool {
+        didSet { defaults.set(startInMenu, forKey: "weave.macos.start-in-menu") }
+    }
+    var canStartInMenu: Bool {
+        menuBar && startInMenu && permissionGuideShown && !locked
     }
     @Published var connectAtLaunch: Bool {
         didSet { defaults.set(connectAtLaunch, forKey: "weave.macos.connect-at-launch") }
@@ -59,6 +67,7 @@ final class AppPreferences: ObservableObject {
             ?? WeaveLanguage.system(Locale.preferredLanguages)
         palette = defaults.string(forKey: "weave.macos.palette").flatMap(WeavePalette.init(rawValue:)) ?? .system
         menuBar = defaults.object(forKey: "weave.macos.menu-bar") as? Bool ?? true
+        startInMenu = defaults.bool(forKey: "weave.macos.start-in-menu")
         connectAtLaunch = defaults.bool(forKey: "weave.macos.connect-at-launch")
         updateHours = defaults.object(forKey: "weave.macos.subscription-hours") as? Int ?? 24
         reconnectOnFailure = defaults.bool(forKey: "weave.macos.reconnect-on-failure")
