@@ -101,3 +101,20 @@ struct LiveReading: Equatable {
         if history.count > 40 { history.removeFirst(history.count - 40) }
     }
 }
+
+/// The /traffic stream and /connections snapshot expose the same Mihomo totals.
+/// Keep the history meaningful while no view needs a per-second stream.
+struct TrafficInterval {
+    private var last: (upload: UInt64, download: UInt64, time: ContinuousClock.Instant)?
+
+    @discardableResult
+    mutating func observe(upload: UInt64, download: UInt64, at time: ContinuousClock.Instant = .now) -> (upload: Int, download: Int)? {
+        defer { last = (upload, download, time) }
+        guard let last, upload >= last.upload, download >= last.download else { return nil }
+        let duration = last.time.duration(to: time).components
+        let seconds = Double(duration.seconds) + Double(duration.attoseconds) / 1e18
+        guard seconds > 0 else { return nil }
+        func rate(_ delta: UInt64) -> Int { Int(min(Double(UInt32.max), (Double(delta) / seconds).rounded())) }
+        return (rate(upload - last.upload), rate(download - last.download))
+    }
+}

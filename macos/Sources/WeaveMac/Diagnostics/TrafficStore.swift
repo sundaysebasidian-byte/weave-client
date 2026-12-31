@@ -78,7 +78,8 @@ final class TrafficStore: ObservableObject {
     }
 
     func save(every seconds: TimeInterval) {
-        guard changed, Date().timeIntervalSince(saved) >= seconds, let data = try? JSONEncoder().encode(ledger) else { return }
+        let elapsed = Date().timeIntervalSince(saved)
+        guard changed, elapsed < 0 || elapsed >= seconds, let data = try? JSONEncoder().encode(ledger) else { return }
         do {
             try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true,
                                                  attributes: [.posixPermissions: 0o700])
