@@ -135,7 +135,7 @@ jobs:
           }
           Stop-Process -Id $app.Id
           Remove-Item Env:WEAVE_PREVIEW_COMPACT
-          foreach ($theme in @(2,3,6)) {
+          foreach ($theme in @(1,2,3,4,6)) {
             $env:WEAVE_PREVIEW_THEME = "$theme"
             $env:WEAVE_UI_CAPTURE = "$env:RUNNER_TEMP/weave-desktop-$theme.png"
             $app = Start-Process "$pwd/windows/artifacts/x64/Weave.Windows.exe" -PassThru
@@ -143,6 +143,19 @@ jobs:
             if ($app.HasExited) { throw "Theme $theme failed to start" }
             Stop-Process -Id $app.Id
           }
+          # Painted themes away from home, and at night.
+          foreach ($shot in @(@{Theme=1;Page=1;Mode='light'}, @{Theme=4;Page=3;Mode='light'}, @{Theme=3;Page=0;Mode='dark'}, @{Theme=2;Page=3;Mode='dark'})) {
+            $env:WEAVE_PREVIEW_THEME = "$($shot.Theme)"
+            $env:WEAVE_PREVIEW_PAGE = "$($shot.Page)"
+            $env:WEAVE_PREVIEW_MODE = $shot.Mode
+            $env:WEAVE_PREVIEW_DEMO = if ($shot.Page -eq 1) { '1' } else { '0' }
+            $env:WEAVE_UI_CAPTURE = "$env:RUNNER_TEMP/weave-desktop-$($shot.Theme)-page-$($shot.Page)-$($shot.Mode).png"
+            $app = Start-Process "$pwd/windows/artifacts/x64/Weave.Windows.exe" -PassThru
+            Wait-WeaveFrame $app
+            if ($app.HasExited) { throw "Painted page failed to start" }
+            Stop-Process -Id $app.Id
+          }
+          Remove-Item Env:WEAVE_PREVIEW_PAGE, Env:WEAVE_PREVIEW_MODE, Env:WEAVE_PREVIEW_DEMO -ErrorAction SilentlyContinue
           $env:WEAVE_PREVIEW_THEME = '0'
           $env:WEAVE_PREVIEW_WIDE = '1'
           $env:WEAVE_UI_CAPTURE = "$env:RUNNER_TEMP/weave-desktop-wide.png"

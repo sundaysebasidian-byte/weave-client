@@ -30,6 +30,7 @@ public sealed partial class MainWindow
         CloseBehaviorSelector.ItemsSource = new[] { L.T("最小化到托盘"), L.T("退出程序") };
         for (var i = 0; i < Appearance.Themes.Count; i++) _themeChoices.Add(new ThemeChoice(i, Appearance.Themes[i], false));
         ThemeGallery.ItemsSource = _themeChoices;
+        InitializePainting();
     }
 
     private void RefreshAppearanceLanguage()
@@ -136,6 +137,7 @@ public sealed partial class MainWindow
             UpdateThemeToggle();
             UpdateShadows();
             UpdateStrandColors();
+            _paintingShown = null;
             UpdateNavigation();
             UpdateDashboard();
         }
@@ -204,8 +206,7 @@ public sealed partial class MainWindow
 
     private void UpdateStrandColors()
     {
-        var c = CurrentColors;
-        Strand.SetColors(new(Rgb(c.Accent), Rgb(c.Ink), Rgb(c.Base), Rgb(c.Success), Rgb(c.Caution)));
+        ApplyStrandColors();
         UpdateRouteStrands();
         UpdateEvidenceRing();
     }

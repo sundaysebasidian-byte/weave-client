@@ -1,6 +1,7 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
 using Microsoft.UI.Xaml.Shapes;
 using Weave.Windows.Core;
 
@@ -8,9 +9,9 @@ namespace Weave.Windows;
 
 // Color and mode travel together, so a switch rebuilds a gallery cell once
 // instead of rendering an intermediate mix with the previous mode.
-public sealed record ThemePreviewStyle(ThemeColors Colors, bool IsDark);
+public sealed record ThemePreviewStyle(ThemeColors Colors, bool IsDark, MonetArt? Art = null);
 
-/// <summary>A miniature of the real window in a theme's own colours, used by the appearance gallery.</summary>
+/// <summary>A theme's card in the appearance gallery: its painting, or a miniature of the window in its own colours.</summary>
 public sealed class ThemePreview : UserControl
 {
     private const double W = 128, H = 66;
@@ -19,12 +20,14 @@ public sealed class ThemePreview : UserControl
 
     private readonly Canvas _canvas = new() { Width = W, Height = H };
     private readonly Border _ground;
+    private readonly Viewbox _drawing;
+    private static readonly Dictionary<string, BitmapImage> Thumbnails = new();
 
     public ThemePreview()
     {
         // The ground fills whatever width the cell has; the drawing on it keeps its proportions.
-        _ground = new Border { CornerRadius = new CornerRadius(12), BorderThickness = new Thickness(1),
-            Child = new Viewbox { Stretch = Stretch.Uniform, HorizontalAlignment = HorizontalAlignment.Left, Child = _canvas } };
+        _drawing = new Viewbox { Stretch = Stretch.Uniform, HorizontalAlignment = HorizontalAlignment.Left, Child = _canvas };
+        _ground = new Border { CornerRadius = new CornerRadius(12), BorderThickness = new Thickness(1), Child = _drawing };
         Content = _ground;
         IsTabStop = false;
         IsHitTestVisible = false;
@@ -48,9 +51,11 @@ public sealed class ThemePreview : UserControl
     {
         _canvas.Children.Clear();
         if (Preview is not { } preview) return;
-        var (c, dark) = preview;
-        _ground.Background = Solid(c.Base);
+        var (c, dark, art) = preview;
         _ground.BorderBrush = Solid(c.Surfaces(dark).Line);
+        if (art is not null) { ShowPainting(art, dark); return; }
+        _ground.Child = _drawing;
+        _ground.Background = Solid(c.Base);
         Box(6, 6, 20, 52, 5, c.Card);
         Box(32, 7, 26, 6, 3, c.Accent);
         var thread = new PathFigure { StartPoint = new(32, 38) };
@@ -62,5 +67,21 @@ public sealed class ThemePreview : UserControl
         line.Figures.Add(thread);
         _canvas.Children.Add(new Microsoft.UI.Xaml.Shapes.Path { Data = line, Stroke = Solid(c.Accent), StrokeThickness = 1.5 });
         Box(32, 48, 60, 10, 5, c.Card);
+    }
+
+    private void ShowPainting(MonetArt art, bool dark)
+    {
+        if (!Thumbnails.TryGetValue(art.File, out var picture))
+            Thumbnails[art.File] = picture = new BitmapImage
+            {
+                DecodePixelWidth = 320,
+                UriSource = new Uri(System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "paintings", art.File)),
+            };
+        _ground.Background = new ImageBrush
+        {
+            ImageSource = picture, Stretch = Stretch.UniformToFill,
+            AlignmentY = art.PreviewCentre > 0.56 ? AlignmentY.Bottom : AlignmentY.Center,
+        };
+        _ground.Child = dark ? new Border { CornerRadius = new CornerRadius(11), Background = Solid("000000"), Opacity = 0.28 } : null;
     }
 }

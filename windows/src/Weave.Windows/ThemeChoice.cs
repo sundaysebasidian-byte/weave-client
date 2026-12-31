@@ -14,7 +14,7 @@ public sealed class ThemeChoice : INotifyPropertyChanged
     public event PropertyChangedEventHandler? PropertyChanged;
     public int Index { get; }
     public string Name => L.T(_theme.Name);
-    public ThemePreviewStyle Preview => new(_theme.For(_dark), _dark);
+    public ThemePreviewStyle Preview => new(_theme.For(_dark), _dark, _theme.Art);
 
     public void SetDark(bool dark)
     {

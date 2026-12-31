@@ -180,6 +180,7 @@ public sealed partial class MainWindow
         // The thread has an independent initial visibility flag, so reconcile it
         // even if the traffic presentation's state has not changed.
         Strand?.SetPresentationVisible(visible);
+        UpdatePainting();
         if (_dashboardTelemetryVisible == visible) return;
         _dashboardTelemetryVisible = visible;
         if (!visible) { Chart?.ClearHover(); StopUptimeTimer(); return; }
@@ -456,7 +457,7 @@ public sealed partial class MainWindow
     private void UpdateNavigation()
     {
         if (!_initialized) return;
-        var titles = new[] { L.T("连接"), L.T("订阅"), L.T("分流"), L.T("设置"), L.T("网络与隐私"), L.T("设备同步") };
+        var titles = new[] { L.T("连接"), L.T("订阅"), L.T("分流"), L.T("设置"), L.T("检测"), L.T("互传") };
         var index = int.Parse(_page);
         PageTitle.Text = titles[index];
         // Home has its state as the headline.
@@ -465,6 +466,7 @@ public sealed partial class MainWindow
         RoutingActions.Visibility = index == 2 ? Visibility.Visible : Visibility.Collapsed;
         // Selection, hover and focus visuals are visual states of the nav item style; only the checked item changes here.
         new[] { Nav0, Nav1, Nav2, Nav3, Nav4, Nav5 }[index].IsChecked = true;
+        UpdatePainting();
     }
 
     private void UpdateEmptyStates()
@@ -1383,13 +1385,13 @@ public sealed partial class MainWindow
             var dns = DnsSelector.SelectedIndex;
             var subscription = SubscriptionComboBox.SelectedItem;
             var node = NodeComboBox.SelectedItem;
-            var titleKey = new[] { "连接", "订阅", "分流", "设置", "网络与隐私", "设备同步" }[int.Parse(page)];
+            var titleKey = new[] { "连接", "订阅", "分流", "设置", "检测", "互传" }[int.Parse(page)];
 
             void AssertLocalized(string language)
             {
                 // "Home" in the rail is independent of the "Connect" content headline.
                 if (L.Language != language || RootGrid.Language != language ||
-                    NavLabel0.Text != L.Translate("首页",language) || PageTitle.Text != L.Translate(titleKey,language) ||
+                    NavLabel0.Text != L.Translate("连接",language) || PageTitle.Text != L.Translate(titleKey,language) ||
                     ManualWindowsUpdateButton.Content as string != L.Translate("检查更新",language))
                     throw new InvalidOperationException("Live language switch did not render navigation and update labels for " + language);
             }
