@@ -1,0 +1,17 @@
+{
+  "officialOrdinaryRun": 53046152138,
+  "officialJob": 164257195018,
+  "shipping": "62610f7f950a3fc4e72d5d52a3ec14da71ccf117",
+  "event": "workflow_dispatch",
+  "officialCheckoutSHA": "62610f7f950a3fc4e72d5d52a3ec14da71ccf117",
+  "exactTree": "b476deba62a3556b07bad984e7110c363f181c1c",
+  "checkoutTree": "b476deba62a3556b07bad984e7110c363f181c1c",
+  "ordinaryTreeExact": true,
+  "actualOrdinaryAllStepsSuccessful": true,
+  "installerArtifactId": 18364670908,
+  "installerUnsignedSHA256": "51ffb2a2cb6067d7312d11f13d6052fb70db1559ce619c2028c8e8836ed64dbe",
+  "checkoutLines": [
+    "2026-12-31T22:09:05.2531184Z [command]\"C:\\Program Files\\Git\\bin\\git.exe\" -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +62610f7f950a3fc4e72d5d52a3ec14da71ccf117:refs/remotes/origin/windows/health-012-real-link-status-0101",
+    "2026-12-31T22:17:18.2317818Z \u001b[36;1m& $compiler \"/DBuildId=$env:GITHUB_SHA\" windows/installer.iss\u001b[0m"
+  ]
+}
