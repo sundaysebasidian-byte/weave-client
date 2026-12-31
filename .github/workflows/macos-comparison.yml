@@ -1,7 +1,7 @@
 name: macOS comparison
 on:
   push:
-    branches: [macos/0.4-continuity]
+    branches: [macos/continuity-lab]
     paths: ['.github/workflows/macos-comparison.yml', 'macos/Tools/Comparison/**']
   workflow_dispatch:
 permissions:
@@ -12,7 +12,7 @@ concurrency:
 jobs:
   compare:
     if: github.repository_id == '1335945585' && github.repository_owner_id == '292981763'
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
