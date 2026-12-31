@@ -63,6 +63,7 @@ final class AppModel: ObservableObject {
     /// When the running session will be ended, if the user set a timer.
     @Published private(set) var disconnectAt: Date?
     private var disconnectTimer: Task<Void, Never>?
+    private var ruleExpiry: Task<Void, Never>?
     private var recentRetries: [Date] = []
     @Published private(set) var refreshingRuleSets: Set<UUID> = []
     @Published var ruleSetMessage = ""
@@ -219,6 +220,7 @@ final class AppModel: ObservableObject {
     func toggleConnection() {
         if core.hasOwnedSession || core.state == .starting || connectTask != nil {
             scheduleDisconnect(minutes: 0)
+            ruleExpiry?.cancel()
             connectTask?.cancel()
             connectTask = nil
             Task { await core.stop() }
@@ -278,6 +280,21 @@ final class AppModel: ObservableObject {
             preferTun: tunEnabled,
             build: build,
         )
+        reloadWhenARuleExpires()
+    }
+
+    /// The core keeps the rules it started with, so a temporary rule ends with a reload.
+    private func reloadWhenARuleExpires() {
+        ruleExpiry?.cancel()
+        guard routing.mode == .rule,
+              let end = routing.rules.filter({ $0.enabled && !$0.isExpired }).compactMap(\.expires).min() else { return }
+        ruleExpiry = Task { [weak self] in
+            while Date() < end {
+                do { try await Task.sleep(for: .seconds(min(30, max(1, end.timeIntervalSinceNow)))) } catch { return }
+            }
+            guard let self, !Task.isCancelled, self.core.state.isConnected else { return }
+            self.reconnect()
+        }
     }
 
     private var launched = false
