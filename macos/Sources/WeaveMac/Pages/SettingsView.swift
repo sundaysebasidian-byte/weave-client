@@ -11,6 +11,7 @@ struct SettingsView: View {
             general
             connection
             network
+            BackupSection()
             UpdateSettings(updater: model.updater)
             about
         }

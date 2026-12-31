@@ -631,6 +631,7 @@ final class AppModel: ObservableObject {
             while !Task.isCancelled {
                 await self?.updateDueSubscriptions()
                 await self?.updateDueRuleSets()
+                await self?.backUpIfDue()
                 try? await Task.sleep(for: .seconds(600))
             }
         }
