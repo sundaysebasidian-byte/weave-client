@@ -34,7 +34,7 @@ package enum CoreRuntime {
                                  tunDevice: "utun\(Int16.random(in: 1_000...Int16.max))",
                                  readinessListenPort: readinessListenPort, readinessTargetPort: readinessTargetPort)
         try session.document.writeMaterials(to: directory)
-        if let geodata {
+        if session.needsGeodata, let geodata {
             for name in ["GeoIP.dat", "GeoSite.dat"] {
                 try FileManager.default.copyItem(at: geodata.appendingPathComponent(name), to: base.appendingPathComponent(name))
                 try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: base.appendingPathComponent(name).path)

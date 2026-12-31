@@ -7,25 +7,61 @@ package struct CoreTelemetry: Sendable {
     private let port: UInt16
     private let secret: String
     private let target: String
+    private let reader: TrafficReader
 
     package init(runtime: MacRuntime) {
         port = runtime.controllerPort
         secret = runtime.secret
         target = runtime.target
+        reader = runtime.trafficReader
     }
 
-    /// The core streams one line per second; one is enough here.
-    package func traffic() async throws -> CoreTraffic {
-        struct Line: Decodable { let up, down, upTotal, downTotal: Int64 }
-        let (stream, response) = try await Self.session.bytes(for: request("/traffic", timeout: 4))
-        defer { stream.task.cancel() }
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw WeaveMacError.message("核心流量读数不可用") }
-        for try await text in stream.lines {
-            let line = try JSONDecoder().decode(Line.self, from: Data(text.utf8))
-            return CoreTraffic(upload: UInt32(clamping: line.up), download: UInt32(clamping: line.down),
-                               totalUpload: UInt64(clamping: line.upTotal), totalDownload: UInt64(clamping: line.downTotal))
+    /// One authenticated stream for this runtime. There is no queue of old
+    /// readings. Waiters share the next complete tick, and the first tick
+    /// without demand closes the stream. A new session gets a new reader.
+    actor TrafficReader {
+        private var pending: [CheckedContinuation<CoreTraffic, any Error>] = []
+        private var running = false
+
+        func next(_ request: URLRequest) async throws -> CoreTraffic {
+            try Task.checkCancellation()
+            return try await withCheckedThrowingContinuation { waiter in
+                pending.append(waiter)
+                if !running {
+                    running = true
+                    Task { await consume(request) }
+                }
+            }
         }
-        throw WeaveMacError.message("核心流量读数不可用")
+
+        private func consume(_ request: URLRequest) async {
+            struct Line: Decodable { let up, down, upTotal, downTotal: Int64 }
+            defer {
+                running = false
+                let waiters = pending
+                pending.removeAll()
+                for item in waiters { item.resume(throwing: WeaveMacError.message("核心流量读数不可用")) }
+            }
+            do {
+                let (stream, response) = try await CoreTelemetry.streamSession.bytes(for: request)
+                defer { stream.task.cancel() }
+                guard (response as? HTTPURLResponse)?.statusCode == 200 else { return }
+                let decoder = JSONDecoder()
+                for try await text in stream.lines {
+                    guard !pending.isEmpty else { return }
+                    let line = try decoder.decode(Line.self, from: Data(text.utf8))
+                    let sample = CoreTraffic(upload: UInt32(clamping: line.up), download: UInt32(clamping: line.down),
+                                             totalUpload: UInt64(clamping: line.upTotal), totalDownload: UInt64(clamping: line.downTotal))
+                    let waiters = pending
+                    pending.removeAll()
+                    for item in waiters { item.resume(returning: sample) }
+                }
+            } catch { return }
+        }
+    }
+
+    package func traffic() async throws -> CoreTraffic {
+        try await reader.next(request("/traffic", timeout: 4))
     }
 
     /// One small request through the current exit. Zero means it did not get through.
@@ -45,15 +81,24 @@ package struct CoreTelemetry: Sendable {
     }
 
     /// The busiest connections first, cut to what one reply can carry.
-    package func connections() async throws -> [CoreConnection] {
+    package func connections() async throws -> [CoreConnection] { try await snapshot().connections }
+
+    package typealias Snapshot = (connections: [CoreConnection], upload: UInt64?, download: UInt64?)
+
+    /// The same response carries cumulative totals even after short connections disappear.
+    package func snapshot() async throws -> Snapshot {
         let (data, response) = try await Self.session.data(for: request("/connections"))
         guard (response as? HTTPURLResponse)?.statusCode == 200, data.count <= 8 * 1024 * 1024 else {
             throw WeaveMacError.message("核心连接列表不可用")
         }
-        return try Self.parseConnections(data)
+        return try Self.parseSnapshot(data)
     }
 
     package static func parseConnections(_ data: Data) throws -> [CoreConnection] {
+        try parseSnapshot(data).connections
+    }
+
+    package static func parseSnapshot(_ data: Data) throws -> Snapshot {
         struct Reply: Decodable {
             struct Metadata: Decodable {
                 let network: String?
@@ -73,20 +118,31 @@ package struct CoreTelemetry: Sendable {
                 let rulePayload: String?
             }
             let connections: [Connection]?
+            let uploadTotal, downloadTotal: UInt64?
         }
+        let reply = try JSONDecoder().decode(Reply.self, from: data)
+        guard let items = reply.connections, !items.isEmpty else { return ([], reply.uploadTotal, reply.downloadTotal) }
+        // Order indices, then format at most the 200 entries the UI and broker can show.
+        let bytes: [UInt64] = items.map {
+            let sum = ($0.upload ?? 0).addingReportingOverflow($0.download ?? 0)
+            return sum.overflow ? UInt64.max : sum.partialValue
+        }
+        let indices = items.indices.sorted { bytes[$0] > bytes[$1] }.prefix(CoreConnection.maxCount)
         let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let all = try JSONDecoder().decode(Reply.self, from: data).connections ?? []
-        let busiest = all.map { item -> (bytes: UInt64, connection: CoreConnection) in
+        let busiest: [CoreConnection] = indices.map { index in
+            let item = items[index]
             let upload: UInt64 = item.upload ?? 0
             let download: UInt64 = item.download ?? 0
             let name: String = item.metadata.host ?? ""
             let host: String = name.isEmpty ? item.metadata.destinationIP ?? "" : name
             // Fractions of a second beyond milliseconds are not accepted by the formatter.
             var started: UInt64 = 0
-            if let text = item.start?.replacingOccurrences(of: #"\.\d+"#, with: ".000", options: .regularExpression),
-               let date = formatter.date(from: text) {
-                started = UInt64(max(0, date.timeIntervalSince1970))
+            if var text = item.start {
+                if let dot = text.firstIndex(of: ".") {
+                    let zone = text[text.index(after: dot)...].firstIndex { !$0.isNumber } ?? text.endIndex
+                    text.removeSubrange(dot..<zone)
+                }
+                if let date = formatter.date(from: text) { started = UInt64(max(0, date.timeIntervalSince1970)) }
             }
             let rule: String = [item.rule ?? "", item.rulePayload ?? ""].filter { !$0.isEmpty }.joined(separator: " ")
             let port: UInt16 = UInt16(item.metadata.destinationPort ?? "") ?? 0
@@ -97,14 +153,20 @@ package struct CoreTelemetry: Sendable {
                 process: clipped(item.metadata.processPath ?? "", 1024),
                 exit: clipped(exit, 340), rule: clipped(rule, 320),
                 upload: upload, download: download, started: started)
-            return (upload &+ download, connection)
+            return connection
         }
-        return busiest.sorted { $0.bytes > $1.bytes }.prefix(CoreConnection.maxCount).map(\.connection)
+        return (busiest, reply.uploadTotal, reply.downloadTotal)
     }
 
     private static func clipped(_ value: String, _ limit: Int) -> String {
-        var result = value.replacingOccurrences(of: "\0", with: "")
-        while result.utf8.count > limit { result.removeLast() }
+        if value.utf8.count <= limit, !value.utf8.contains(0) { return value }
+        var result = ""
+        var remaining = limit
+        for character in value where character != "\0" {
+            remaining -= character.utf8.count
+            guard remaining >= 0 else { break }
+            result.append(character)
+        }
         return result
     }
 
@@ -129,12 +191,14 @@ package struct CoreTelemetry: Sendable {
     }
 
     /// One for every reading: a session of its own for each request costs more than the request.
-    private static let session: URLSession = {
+    private static let session = makeSession(timeout: 8)
+    private static let streamSession = makeSession(timeout: 180)
+    private static func makeSession(timeout: TimeInterval) -> URLSession {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.connectionProxyDictionary = ["HTTPEnable": 0, "HTTPSEnable": 0, "SOCKSEnable": 0]
-        configuration.timeoutIntervalForResource = 8
+        configuration.timeoutIntervalForResource = timeout
         configuration.urlCache = nil
         configuration.httpCookieStorage = nil
         return URLSession(configuration: configuration)
-    }()
+    }
 }

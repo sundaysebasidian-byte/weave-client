@@ -78,15 +78,19 @@ package final class CoreService: Sendable {
 private actor ServiceOwnership {
     private var closed = false
     private var owner: CoreServiceSession?
+    private var lastLeaseRelease: ContinuousClock.Instant?
 
-    func acquire(_ session: CoreServiceSession) throws {
+    func acquire(_ session: CoreServiceSession) throws -> Bool {
         guard !closed else { throw BrokerFailure.unavailable }
         guard owner == nil else { throw BrokerFailure.busy }
         owner = session
+        return lastLeaseRelease.map { $0.duration(to: .now) < .seconds(1) } ?? false
     }
 
-    func release(_ id: UUID) {
-        if owner?.id == id { owner = nil }
+    func release(_ id: UUID, closedLease: Bool) {
+        guard owner?.id == id else { return }
+        owner = nil
+        if closedLease { lastLeaseRelease = .now }
     }
 
     func shutdown() async -> Bool {
@@ -172,13 +176,20 @@ actor CoreServiceSession: BrokerSession {
         case .latency:
             guard state == .running, let runtime, child?.isRunning == true else { return .failure(.unavailable) }
             return .latency(milliseconds: await CoreTelemetry(runtime: runtime).latency())
-        case .connections:
+        case .connections, .snapshot:
             guard state == .running, let runtime, child?.isRunning == true,
-                  let list = try? await CoreTelemetry(runtime: runtime).connections() else { return .failure(.unavailable) }
-            let result = BrokerReply.connections(list)
-            // Very long program paths can push a full list over the reply limit.
-            guard (try? BrokerMessage.encode(result)) != nil else { return .connections(Array(list.prefix(list.count / 2))) }
-            return result
+                  let sample = try? await CoreTelemetry(runtime: runtime).snapshot() else { return .failure(.unavailable) }
+            var list = sample.connections
+            while true {
+                let reply: BrokerReply
+                if request == .snapshot {
+                    guard let up = sample.upload, let down = sample.download else { return .failure(.unavailable) }
+                    reply = .snapshot(list, upload: up, download: down)
+                } else { reply = .connections(list) }
+                if (try? BrokerMessage.encode(reply)) != nil { return reply }
+                guard !list.isEmpty else { return .failure(.unavailable) }
+                list.removeLast((list.count + 1) / 2)
+            }
         case let .closeConnection(id):
             guard state == .running, let runtime, child?.isRunning == true,
                   (try? await CoreTelemetry(runtime: runtime).close(connection: id)) != nil else { return .failure(.unavailable) }
@@ -209,9 +220,9 @@ actor CoreServiceSession: BrokerSession {
         var engagedNow = false
         do {
             try Task.checkCancellation()
-            try await ownership.acquire(self)
+            let handoff = try await ownership.acquire(self)
             ownsSlot = true
-            let acquiredLease = try ServiceMachineLease(root: root)
+            let acquiredLease = try await ServiceMachineLease.acquire(root: root, handoff: handoff)
             machineLease = acquiredLease
             try Task.checkCancellation()
             let root = root, enableTun = enableTun, geodata = geodata
@@ -282,10 +293,14 @@ actor CoreServiceSession: BrokerSession {
         } else {
             state = .stopping
             startup?.task.cancel()
-            let starting = startup?.task
+            let starting = startup
             // Start cleans its own failed resources and never waits on this task.
             let task = Task {
-                if let starting { _ = await starting.value }
+                if let starting {
+                    _ = await starting.task.value
+                    // Another waiter can resume before the original start caller.
+                    if startup?.id == starting.id { startup = nil }
+                }
                 return await cleanUp()
             }
             operation = (UUID(), task)
@@ -313,10 +328,11 @@ actor CoreServiceSession: BrokerSession {
             guard (try? runtime.directory.removeAfterCoreExit()) == true else { state = .failed; return false }
             self.runtime = nil
         }
+        let hadLease = machineLease != nil
         do { try machineLease?.close() } catch { state = .failed; return false }
         machineLease = nil
         if ownsSlot {
-            await ownership.release(id)
+            await ownership.release(id, closedLease: hadLease)
             ownsSlot = false
         }
         state = desiredState == .running ? .failed : desiredState

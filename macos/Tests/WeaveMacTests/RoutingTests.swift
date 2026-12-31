@@ -24,6 +24,36 @@ private func temporaryRoot() -> URL {
 
 @Suite("Routing with the shipped core", .serialized)
 struct RoutingCoreTests {
+    @Test func liveReaderSharesTheCoreAndRecoversAfterDormancy() async throws {
+        let root = temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let runtime = try CoreRuntime.prepare(provider: provider(["Alpha"]), selectedNodeName: "Alpha",
+                                               plan: RoutingPlan(cnDirect: false), geodata: assets.appendingPathComponent("geodata"),
+                                               enableTun: false, root: root)
+        #expect(!FileManager.default.fileExists(atPath: runtime.directory.url.appendingPathComponent("GeoSite.dat").path))
+        let child = try CoreProcess(executable: coreURL, runtime: runtime, environment: .isolated, onExit: {})
+        do {
+            try await CoreRuntime.waitUntilReady(runtime: runtime, pid: child.processIdentifier, requireTun: false)
+            let api = CoreTelemetry(runtime: runtime)
+            async let a = api.traffic()
+            async let b = CoreTelemetry(runtime: runtime).traffic()
+            let pair = try await (a, b)
+            #expect(pair.0 == pair.1)
+            let next = try await api.traffic()
+            #expect(next.totalDownload >= pair.0.totalDownload)
+            try await Task.sleep(for: .milliseconds(1500))
+            let sample = try await api.snapshot()
+            #expect(sample.upload != nil && sample.download != nil)
+            let resumed = try await api.traffic()
+            #expect(resumed.totalDownload >= next.totalDownload)
+        } catch {
+            _ = await child.stop()
+            throw error
+        }
+        #expect(await child.stop())
+        #expect(try runtime.directory.removeAfterCoreExit())
+    }
+
     @Test(arguments: [RoutingPlan.Strategy.fastest, .failover, .balance])
     func theCoreAcceptsEveryKindOfRuleWithTheShippedData(strategy: RoutingPlan.Strategy) async throws {
         let catalog = try catalog()
@@ -340,6 +370,14 @@ struct RoutingBuilderTests {
         #expect(LocalRule.problem(.cidr, "10.0.0.0/33") != nil)
         #expect(LocalRule.problem(.cidr, "10.0.0.0/8") == nil)
         #expect(LocalRule.problem(.suffix, "a b") != nil)
+    }
+
+    @Test func emptySnapshotStillAccountsForShortLivedTraffic() throws {
+        let body = Data(#"{"uploadTotal":42,"downloadTotal":4294967300,"connections":[]}"#.utf8)
+        let snapshot = try CoreTelemetry.parseSnapshot(body)
+        #expect(snapshot.connections.isEmpty)
+        #expect(snapshot.upload == 42)
+        #expect(snapshot.download == 4_294_967_300)
     }
 
     @Test func connectionListIsReadBusiestFirst() throws {

@@ -72,7 +72,7 @@ final class CoreServiceManager: ObservableObject {
     func requireEnabled() throws {
         refresh()
         guard !busy else { throw WeaveMacError.message("服务状态正在变更，请稍后再连接") }
-        guard identityValid, status == .enabled else { throw WeaveMacError.message(message) }
+        guard identityValid, !blockedBySystem, status == .enabled else { throw WeaveMacError.message(message) }
     }
 
     func enable() async {

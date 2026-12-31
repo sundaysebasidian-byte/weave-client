@@ -143,6 +143,7 @@ Apple 芯片，macOS 14+。标签 `macos-vX.Y.Z`。
 
 | 版本 | 日期 | 主要变化 |
 |---|---|---|
+| [v0.4.0](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/macos-v0.4.0) | 2027-01-01 | 首页中环闭合、菜单栏和迷你窗口、订阅与流量校验、连接及更新恢复。[分项说明](https://sundaysebasidian-byte.github.io/weave-client/quality-log.html#mac-v0-4-0-notes) |
 | [v0.3.0](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/macos-v0.3.0) | 2026-12-31 | 修复订阅导入、四幅莫奈画作、降低 CPU 与内存占用 |
 | [v0.2.0](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/macos-v0.2.0) | 2026-12-31 | 断网保护、策略包、组合规则、配置覆写、节点分享、系统权限引导 |
 | [v0.1.1](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/macos-v0.1.1) | 2026-12-31 | 修复打开后立即闪退 |

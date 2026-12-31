@@ -41,17 +41,26 @@ final class TrafficStore: ObservableObject {
     }
 
     func record(_ connections: [CoreConnection]) {
+        if connections.isEmpty { counted.removeAll(keepingCapacity: true); return }
         let today = Self.day()
+        var attributed = false
         var next: [String: Int64] = [:]
         for connection in connections {
-            let total = Int64(clamping: connection.upload) + Int64(clamping: connection.download)
+            let sum = connection.upload.addingReportingOverflow(connection.download)
+            let total = sum.overflow ? Int64.max : Int64(clamping: sum.partialValue)
             next[connection.id] = total
+            let delta = total - (counted[connection.id] ?? 0)
+            guard delta > 0 else { continue }
+            attributed = true
             let program = connection.process.isEmpty ? "" : ProgramName.of(connection.process).name
             ledger.attribute(day: today, app: program, exit: displayNodeName(connection.exit),
-                             bytes: total - (counted[connection.id] ?? 0))
+                             bytes: delta)
         }
         counted = next
-        changed = true
+        if attributed {
+            changed = true
+            save(every: 60)
+        }
     }
 
     func sessionEnded() {
@@ -61,19 +70,26 @@ final class TrafficStore: ObservableObject {
     }
 
     func clear() {
+        // Keep live counters as the baseline. A clear must not re-add all
+        // bytes of a long-running connection on the next poll.
         ledger = TrafficLedger()
-        counted = [:]
         changed = true
         save(every: 0)
     }
 
     func save(every seconds: TimeInterval) {
-        guard changed, Date().timeIntervalSince(saved) >= seconds, let data = try? JSONEncoder().encode(ledger) else { return }
-        saved = Date()
-        changed = false
-        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true,
+        let elapsed = Date().timeIntervalSince(saved)
+        guard changed, elapsed < 0 || elapsed >= seconds, let data = try? JSONEncoder().encode(ledger) else { return }
+        do {
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true,
                                                  attributes: [.posixPermissions: 0o700])
-        try? data.write(to: file, options: .atomic)
+            try data.write(to: file, options: .atomic)
+            saved = Date()
+            changed = false
+        } catch {
+            // Preserve unsaved data for the next sample and session shutdown.
+            changed = true
+        }
     }
 }
 

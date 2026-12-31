@@ -15,6 +15,8 @@ struct HomeDisplay: Equatable {
     var canToggle = false
     var coreAvailable = true
     var needsService = false
+    var updatingService = false
+    var canInstallService = false
     var mode = RoutingSettings.Mode.rule
     var groups: [CustomGroup] = []
     var mainGroup: UUID?
@@ -65,6 +67,7 @@ struct HomeActions {
     var setTun: @MainActor (Bool) -> Void = { _ in }
     var setMode: @MainActor (RoutingSettings.Mode) -> Void = { _ in }
     var measure: @MainActor () -> Void = {}
+    var installService: @MainActor () -> Void = {}
     var addSubscription: @MainActor () -> Void = {}
     var open: @MainActor (MacDestination) -> Void = { _ in }
 }
@@ -73,6 +76,7 @@ struct HomeScreen: View {
     let display: HomeDisplay
     var actions = HomeActions()
     var active = true
+    var live: LiveMeter?
     @State private var choosingExit = false
 
     var body: some View {
@@ -86,6 +90,7 @@ struct HomeScreen: View {
             .padding(.trailing, 20)
 
             WeaveStrands(stage: display.stage, parted: display.unreachable, active: active)
+                .equatable()
                 .frame(maxWidth: .infinity, minHeight: 150, maxHeight: 300)
                 .contentShape(Rectangle())
                 .onTapGesture { if display.state.isConnected { actions.measure() } }
@@ -114,14 +119,21 @@ struct HomeScreen: View {
                 .font(.custom("Songti SC", size: 50).weight(.bold))
                 .foregroundStyle(display.unreachable && !painted ? Color.weaveError : .weaveCanvasInk)
                 .accessibilityAddTraits(.isHeader)
+                .accessibilityValue(L(display.state.rawValue))
+                .lineLimit(2)
+                .minimumScaleFactor(0.78)
             detail
                 .font(.system(size: 15))
                 .foregroundStyle(painted ? Color.weaveCanvasInk : display.state == .failed ? .weaveError : .weaveMuted)
                 .lineLimit(3)
                 .frame(maxWidth: 520, alignment: .leading)
             if display.needsService, display.state == .failed {
-                let install = Button(L("去设置安装 TUN 服务")) { actions.open(.settings) }
-                if painted { install.buttonStyle(.weavePrimary) } else { install }
+                if display.canInstallService {
+                    Button(L(display.updatingService ? "更新 TUN 服务" : "安装 TUN 服务"), action: actions.installService)
+                        .buttonStyle(.weavePrimary)
+                } else {
+                    Button(L("设置")) { actions.open(.settings) }
+                }
             }
         }
     }
@@ -163,40 +175,12 @@ struct HomeScreen: View {
         .accessibilityLabel(L("连接操作"))
     }
 
-    private var metrics: some View {
-        VStack(spacing: 8) {
-            HStack(spacing: 0) {
-                metric("下载", HomeDisplay.rate(display.reading.download))
-                Divider().frame(height: 44).padding(.trailing, 16)
-                metric("上传", HomeDisplay.rate(display.reading.upload))
-                Divider().frame(height: 44).padding(.trailing, 16)
-                Button(action: actions.measure) { metric("延迟", latency) }
-                    .buttonStyle(.plain)
-                    .help(L("重新检测延迟"))
-            }
-            Sparkline(values: display.reading.history)
-                .stroke(Color.weaveGood, style: StrokeStyle(lineWidth: 1.2, lineCap: .round, lineJoin: .round))
-                .frame(height: 14)
-                .accessibilityHidden(true)
+    @ViewBuilder private var metrics: some View {
+        if let live {
+            LiveHomeMetrics(live: live, measure: actions.measure)
+        } else {
+            HomeMetrics(reading: display.reading, measure: actions.measure)
         }
-    }
-
-    private var latency: String {
-        switch display.reading.latency {
-        case .unknown: "—"
-        case .measuring: L("检测中")
-        case .failed: L("超时")
-        case let .milliseconds(value): "\(value) ms"
-        }
-    }
-
-    private func metric(_ title: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(L(title)).font(.system(size: 14)).foregroundStyle(Color.weaveMuted)
-            Text(value).font(.system(size: 24)).monospacedDigit().lineLimit(1).foregroundStyle(Color.weaveInk)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .contentShape(Rectangle())
     }
 
     private var capsule: some View {
@@ -217,7 +201,7 @@ struct HomeScreen: View {
     }
 
     private var exit: some View {
-        let name = display.groupName ?? display.selectedNode.map(ClashNodeNames.display)
+        let name = display.groupName ?? display.selectedNode.map { display.subscription?.settings.aliases[$0] ?? ClashNodeNames.display($0) }
         let monogram = name.flatMap(ExitMonogram.of)
         return HStack(spacing: 8) {
             ZStack {
@@ -246,7 +230,8 @@ struct HomeScreen: View {
             Spacer(minLength: 0)
         }
         .contentShape(Rectangle())
-        .accessibilityLabel(L("选择节点"))
+        .accessibilityLabel(L(display.subscriptions.isEmpty ? "添加订阅" : "选择节点"))
+        .accessibilityValue(name ?? display.subscription.map { $0.name } ?? "")
     }
 
     private var routing: some View {
@@ -296,7 +281,56 @@ struct HomeScreen: View {
         .buttonStyle(.plain)
         .disabled(!display.canToggle)
         .opacity(display.canToggle ? 1 : 0.4)
+        .keyboardShortcut(.return, modifiers: .command)
         .accessibilityLabel(L(display.state == .starting ? "取消连接" : display.canStop ? "断开" : "连接"))
+    }
+}
+
+private struct LiveHomeMetrics: View {
+    @ObservedObject var live: LiveMeter
+    let measure: @MainActor () -> Void
+
+    var body: some View { HomeMetrics(reading: live.reading, measure: measure) }
+}
+
+private struct HomeMetrics: View {
+    let reading: LiveReading
+    let measure: @MainActor () -> Void
+
+    var body: some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 0) {
+                metric("下载", HomeDisplay.rate(reading.download))
+                Divider().frame(height: 44).padding(.trailing, 16)
+                metric("上传", HomeDisplay.rate(reading.upload))
+                Divider().frame(height: 44).padding(.trailing, 16)
+                Button(action: measure) { metric("延迟", latency) }
+                    .buttonStyle(.plain)
+                    .help(L("重新检测延迟"))
+            }
+            Sparkline(values: reading.history)
+                .stroke(Color.weaveGood, style: StrokeStyle(lineWidth: 1.2, lineCap: .round, lineJoin: .round))
+                .frame(height: 14)
+                .accessibilityHidden(true)
+        }
+    }
+
+    private var latency: String {
+        switch reading.latency {
+        case .unknown: "—"
+        case .measuring: L("检测中")
+        case .failed: L("超时")
+        case let .milliseconds(value): "\(value) ms"
+        }
+    }
+
+    private func metric(_ title: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(L(title)).font(.system(size: 14)).foregroundStyle(Color.weaveMuted)
+            Text(value).font(.system(size: 24)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.78).foregroundStyle(Color.weaveInk)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
     }
 }
 
@@ -325,7 +359,11 @@ private struct ExitPopover: View {
     private var nodes: [String] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return display.nodes }
-        return display.nodes.filter { ClashNodeNames.display($0).localizedCaseInsensitiveContains(trimmed) }
+        return display.nodes.filter { label($0).localizedCaseInsensitiveContains(trimmed) || ClashNodeNames.display($0).localizedCaseInsensitiveContains(trimmed) }
+    }
+
+    private func label(_ node: String) -> String {
+        display.subscription?.settings.aliases[node] ?? ClashNodeNames.display(node)
     }
 
     var body: some View {
@@ -346,7 +384,9 @@ private struct ExitPopover: View {
                         Divider().padding(.vertical, 3)
                     }
                     option(L("自动选择"), L("按延迟自动测试"), node: nil)
-                    ForEach(nodes, id: \.self) { option(ClashNodeNames.display($0), nil, node: $0) }
+                    let matches = nodes
+                    if matches.isEmpty, !query.isEmpty { Text(L("没有匹配的节点")).foregroundStyle(Color.weaveMuted) }
+                    ForEach(matches, id: \.self) { option(label($0), nil, node: $0) }
                 }
             }
             .frame(height: 300)

@@ -75,11 +75,19 @@ enum MonetArt: String {
     static let canvas = CGSize(width: 2048, height: 1280)
     @MainActor private static var shown: (art: MonetArt, image: CGImage)?
 
-    /// The canvas on screen. Only one is ever held, as each is about ten megabytes once decoded.
-    @MainActor func image() -> CGImage? {
-        if let shown = Self.shown, shown.art == self { return shown.image }
+    // Cover the actual backing pixels (including a tall window's side crop).
+    // Bucket the target so live resize does not re-decode for every point.
+    static func decodeWidth(size: CGSize, scale: CGFloat) -> CGFloat {
+        let required = max(size.width, size.height * canvas.width / canvas.height) * scale
+        return min(canvas.width, max(1024, (required / 128).rounded(.up) * 128))
+    }
+
+    /// Keep one image. A single spare size step avoids thrashing around a boundary.
+    @MainActor func image(width: CGFloat = MonetArt.canvas.width) -> CGImage? {
+        if let shown = Self.shown, shown.art == self,
+           CGFloat(shown.image.width) >= width, CGFloat(shown.image.width) <= width + 128 { return shown.image }
         Self.shown = nil
-        guard let image = decode(width: Self.canvas.width) else { return nil }
+        guard let image = decode(width: width) else { return nil }
         Self.shown = (self, image)
         return image
     }
@@ -141,13 +149,14 @@ struct MonetBackdrop: View {
     let page: MacDestination
     @Environment(\.colorScheme) private var scheme
     @Environment(\.layoutDirection) private var direction
+    @Environment(\.displayScale) private var displayScale
     @ObservedObject private var header = MonetHeader.shared
 
     var body: some View {
         GeometryReader { geometry in
             ZStack(alignment: .top) {
                 Color.weaveCanvas
-                if let image = art.image() {
+                if let image = art.image(width: MonetArt.decodeWidth(size: geometry.size, scale: displayScale)) {
                     if page == .connection {
                         painting(image, size: geometry.size)
                     } else if header.offset(page) < MonetHeader.height {

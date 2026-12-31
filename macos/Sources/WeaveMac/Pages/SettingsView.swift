@@ -73,6 +73,9 @@ struct SettingsView: View {
             toggle("bolt", "打开应用后自动连接", isOn: preferences.connectAtLaunch) { preferences.connectAtLaunch = $0 }
             toggle("menubar.rectangle", "菜单栏图标", subtitle: "关闭窗口后继续在后台连接",
                    isOn: preferences.menuBar) { preferences.setMenuBar($0) }
+            if preferences.menuBar {
+                toggle("macwindow", "启动后收起到菜单栏", isOn: preferences.startInMenu) { preferences.startInMenu = $0 }
+            }
             toggle("lock", "应用锁", subtitle: "打开时用触控 ID 或登录密码验证", isOn: preferences.appLock) { value in
                 Task { await preferences.setAppLock(value) }
             }
@@ -164,9 +167,9 @@ struct SettingsView: View {
     }
 
     private func toggle(_ symbol: String, _ title: String, subtitle: String? = nil, isOn: Bool,
-                        set: @escaping (Bool) -> Void) -> some View {
+                        set: @escaping @MainActor @Sendable (Bool) -> Void) -> some View {
         WeaveRow(symbol, title, subtitle: subtitle) {
-            Toggle(L(title), isOn: Binding(get: { isOn }, set: set))
+            Toggle(L(title), isOn: Binding(get: { isOn }, set: { value in set(value) }))
                 .toggleStyle(.switch)
                 .labelsHidden()
         }
@@ -193,6 +196,11 @@ private struct UpdateSettings: View {
                     ProgressView().controlSize(.small)
                 default:
                     Button(L("检查更新")) { Task { await updater.check() } }
+                }
+            }
+            if FileManager.default.fileExists(atPath: AppUpdater.previousFolder.path) {
+                WeaveRow("clock.arrow.circlepath", "上一版安装副本") {
+                    Button(L("打开文件夹")) { updater.revealPrevious() }
                 }
             }
         }

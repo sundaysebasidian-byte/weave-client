@@ -159,21 +159,41 @@ private struct NetworkCheckView: View {
     }
 }
 
+/// Capture the exact set at the click. A disappearing result never means "all".
+struct ClosePlan: Identifiable {
+    let id = UUID()
+    let session: UUID
+    let ids: [String]?
+
+    static func matches(_ connections: [CoreConnection], query: String) -> [CoreConnection] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return connections }
+        return connections.filter {
+            $0.host.localizedCaseInsensitiveContains(trimmed) || $0.process.localizedCaseInsensitiveContains(trimmed)
+                || $0.exit.localizedCaseInsensitiveContains(trimmed) || $0.rule.localizedCaseInsensitiveContains(trimmed)
+                || $0.network.localizedCaseInsensitiveContains(trimmed) || String($0.port) == trimmed
+        }
+    }
+
+    func requests(for current: UUID) -> [String?] {
+        guard session == current else { return [] }
+        guard let ids else { return [nil] }
+        return ids.map { Optional($0) }
+    }
+}
+
 private struct ConnectionsView: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject var feed: ConnectionFeed
     @State private var query = ""
-
-    private var shown: [CoreConnection] {
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return feed.connections }
-        return feed.connections.filter {
-            $0.host.localizedCaseInsensitiveContains(trimmed) || $0.process.localizedCaseInsensitiveContains(trimmed)
-                || $0.exit.localizedCaseInsensitiveContains(trimmed)
-        }
-    }
+    @State private var proposed: ClosePlan?
+    @State private var executing: ClosePlan?
+    @State private var failed = false
 
     var body: some View {
+        let shown = ClosePlan.matches(feed.connections, query: query)
+        let filtered = !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let action = filtered ? L("关闭匹配项") + " (\(shown.count))" : L("全部关闭")
         if !model.core.state.isConnected {
             WeaveGroup { WeaveEmpty(text: "连接后在这里查看正在进行的连接") }
         } else {
@@ -183,14 +203,44 @@ private struct ConnectionsView: View {
                     .padding(.horizontal, 12)
                     .frame(height: 34)
                     .weaveRaised(radius: 17)
-                Button(L("全部关闭")) { Task { await model.core.closeConnection(nil) } }
-                    .disabled(feed.connections.isEmpty)
+                if executing != nil { ProgressView().controlSize(.small) }
+                Button(action) {
+                    proposed = ClosePlan(session: model.core.sessionID, ids: filtered ? shown.map(\.id) : nil)
+                }
+                .disabled(shown.isEmpty || executing != nil)
+                .confirmationDialog(L("关闭连接"), isPresented: Binding(
+                    get: { proposed != nil }, set: { if !$0 { proposed = nil } }
+                ), titleVisibility: .visible, presenting: proposed) { plan in
+                    Button(plan.ids.map { L("关闭匹配项") + " (\($0.count))" } ?? L("全部关闭"), role: .destructive) {
+                        executing = plan
+                    }
+                    Button(L("取消"), role: .cancel) {}
+                }
             }
+            .task(id: executing?.id) {
+                guard let plan = executing else { return }
+                defer { if executing?.id == plan.id { executing = nil } }
+                failed = false
+                for id in plan.requests(for: model.core.sessionID) {
+                    guard !Task.isCancelled, !model.preferences.locked, model.core.watchingConnections,
+                          plan.session == model.core.sessionID else { return }
+                    if !(await model.core.closeConnection(id, session: plan.session)) {
+                        failed = true
+                        break
+                    }
+                }
+                await model.core.refreshConnections(session: plan.session)
+            }
+            .onChange(of: query) { _, _ in proposed = nil; executing = nil }
+            .onChange(of: model.core.sessionID) { _, _ in proposed = nil; executing = nil; failed = false }
+            .onDisappear { proposed = nil; executing = nil }
+            if failed { Text(L("无法关闭连接")).foregroundStyle(Color.weaveError) }
             WeaveGroup {
                 if shown.isEmpty { WeaveEmpty(text: "没有匹配的连接") }
                 LazyVStack(spacing: 0) {
                     ForEach(shown) { row($0) }
                 }
+                .disabled(executing != nil)
             }
         }
     }
@@ -214,7 +264,7 @@ private struct ConnectionsView: View {
             .monospacedDigit()
             .foregroundStyle(Color.weaveMuted)
             WeaveIconButton(symbol: "xmark", label: "关闭连接") {
-                Task { await model.core.closeConnection(connection.id) }
+                executing = ClosePlan(session: model.core.sessionID, ids: [connection.id])
             }
         }
     }

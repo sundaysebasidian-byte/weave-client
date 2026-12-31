@@ -35,6 +35,8 @@ struct CoreServiceConnectionTests {
         await manager.enable()
         try manager.requireEnabled()
         #expect(registration.registerCount == 3)
+        registration.blockedBySystem = true
+        #expect(throws: (any Error).self) { try manager.requireEnabled() }
     }
 
     @Test func tunUsesBrokerForProviderDnsAndConfirmedStop() async throws {
@@ -62,6 +64,98 @@ struct CoreServiceConnectionTests {
         await fixture.controller.stop()
         #expect(fixture.controller.reading == LiveReading())
         #expect(fixture.controller.connectedSince == nil)
+    }
+
+    @Test func finalCountersAreCommittedOnceWhenNoWindowIsWatching() async throws {
+        let fixture = Fixture()
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        fixture.controller.traffic = TrafficStore(directory: folder)
+        fixture.start()
+        try await wait { fixture.controller.reading.download == 2_000 }
+        await fixture.controller.stop()
+        let ledger = TrafficStore(directory: folder).ledger
+        #expect(ledger.days[TrafficStore.day()]?.total == 14_000)
+        #expect(fixture.channel.requests.contains(.snapshot))
+        #expect(fixture.channel.requests.last == .stop)
+    }
+
+    @Test func filteredCloseRejectsMalformedIDsAndStaleSessionsBeforeRPC() async throws {
+        let fixture = Fixture()
+        fixture.start()
+        try await wait { fixture.controller.state == .tun }
+        let session = fixture.controller.sessionID
+        let id = UUID().uuidString
+        let stale = await fixture.controller.closeConnection(nil, session: UUID())
+        let invalid = await fixture.controller.closeConnection("", session: session)
+        let sent = await fixture.controller.closeConnection(id, session: session)
+        #expect(!stale && !invalid && sent)
+        #expect(!fixture.channel.requests.contains(.closeConnection(id: nil)))
+        #expect(fixture.channel.requests.contains(.closeConnection(id: id)))
+        await fixture.controller.stop()
+    }
+
+    @Test func wakeEventsCoalesceAndAnExpiredDeadlineStopsOnlyOnce() async throws {
+        let fixture = Fixture()
+        fixture.start()
+        try await wait { fixture.controller.reading.latency == .milliseconds(46) }
+        let name = "weave.wake." + UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: name))
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(name)
+        defer {
+            defaults.removePersistentDomain(forName: name)
+            try? FileManager.default.removeItem(at: folder)
+        }
+        let model = AppModel(core: fixture.controller, defaults: defaults, traffic: TrafficStore(directory: folder),
+                             policyStore: PolicyStore(file: folder.appendingPathComponent("policies")))
+        let count = fixture.channel.requests.filter { $0 == .latency }.count
+        model.scheduleDisconnect(minutes: 30)
+        model.wokeUp()
+        model.wokeUp()
+        try await wait(attempts: 550) { fixture.channel.requests.filter { $0 == .latency }.count > count }
+        #expect(fixture.channel.requests.filter { $0 == .latency }.count == count + 1)
+        #expect(fixture.controller.state == .tun)
+        model.wokeUp(now: .distantFuture)
+        model.wokeUp(now: .distantFuture)
+        #expect(model.disconnectAt == nil)
+        try await wait { fixture.controller.state == .stopped }
+        #expect(fixture.channel.requests.filter { $0 == .stop }.count == 1)
+        await model.shutdown()
+    }
+
+    @Test func flatHistoryKeepsAllTicksWithoutRefreshingTheFullHomeScreen() {
+        let meter = LiveMeter()
+        meter.watch(.home, true)
+        for tick in 1...40 {
+            let before = meter.reading
+            meter.update { $0.record(upload: 0, download: 0) }
+            #expect(meter.reading.history.count == tick)
+            let changed = meter.reading.changesDisplay(from: before)
+            #expect(changed == (tick <= 2))
+        }
+        let idle = meter.reading
+        meter.update { $0.record(upload: 1, download: 3) }
+        #expect(meter.reading.changesDisplay(from: idle))
+        let burst = meter.reading
+        meter.update { $0.record(upload: 1, download: 3) }
+        #expect(meter.reading.changesDisplay(from: burst))
+        meter.watch(.home, false)
+        meter.update { $0.latency = .failed }
+        #expect(meter.exit.latency == .failed)
+        meter.update { $0 = LiveReading() }
+        #expect(meter.exit.latency == .unknown)
+    }
+
+    @Test func simultaneousWindowsHaveIndependentDemandAndCloseCleanly() {
+        let meter = LiveMeter()
+        meter.watch(.home, true)
+        meter.watch(.mini, true)
+        meter.watch(.menu, true)
+        meter.watch(.home, false)
+        meter.watch(.mini, false)
+        #expect(meter.watched)
+        meter.watch(.menu, false)
+        #expect(!meter.watched)
     }
 
     @Test func stopFailureRetainsTheSessionForRetryAndPreventsUnregistration() async throws {
@@ -149,6 +243,7 @@ struct CoreServiceConnectionTests {
 
     private final class Registration: CoreServiceRegistration {
         var status: CoreServiceStatus = .notInstalled
+        var blockedBySystem = false
         var refusal: (any Error)?
         var registerCount = 0, unregisterCount = 0
         func register() async throws {
@@ -235,6 +330,7 @@ struct CoreServiceConnectionTests {
             case .traffic: return .traffic(CoreTraffic(upload: 1_000, download: 2_000, totalUpload: 5_000, totalDownload: 9_000))
             case .latency, .probe: return .latency(milliseconds: 46)
             case .connections: return .connections([])
+            case .snapshot: return .snapshot([], upload: 5_000, download: 9_000)
             case .closeConnection: return .done
             case .unblock:
                 lock.withLock { blocked = false }

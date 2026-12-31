@@ -6,8 +6,15 @@ import WeaveCoreBroker
 /// that only the views showing them are drawn again, and only while someone can see them.
 @MainActor
 final class LiveMeter: ObservableObject {
-    enum Watcher { case home, menu }
+    enum Watcher { case home, menu, mini }
 
+    // The headline and the ink only care whether the exit responds. They
+    // must not invalidate the node list, menu and controls on every tick.
+    @MainActor final class ExitStatus: ObservableObject {
+        @Published var latency: ExitLatency = .unknown
+    }
+
+    let exit = ExitStatus()
     private(set) var reading = LiveReading()
     private var watchers: Set<Watcher> = []
     var onWatched: () -> Void = {}
@@ -27,8 +34,12 @@ final class LiveMeter: ObservableObject {
     }
 
     func update(_ change: (inout LiveReading) -> Void) {
-        if watched { objectWillChange.send() }
-        change(&reading)
+        var next = reading
+        change(&next)
+        guard next != reading else { return }
+        if watched && next.changesDisplay(from: reading) { objectWillChange.send() }
+        reading = next
+        if exit.latency != next.latency { exit.latency = next.latency }
     }
 }
 
@@ -45,6 +56,7 @@ final class ConnectionFeed: ObservableObject {
 @MainActor
 final class WindowPresence: ObservableObject {
     static let shared = WindowPresence()
+    weak var mainWindow: NSWindow?
     @Published private(set) var visible = true
     @Published private(set) var closed = false
 

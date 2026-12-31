@@ -4,9 +4,22 @@ import WeaveImport
 
 /// The nodes a subscription offers once the user's local choices are applied.
 enum SubscriptionNodes {
+    /// Never pass the unfiltered original to a route when a secondary provider has no usable nodes.
+    /// RoutingBuilder must reject any active reference to the missing provider.
+    static func forConnection(_ subscriptions: [MacSubscription], selected: UUID) throws -> [MacSubscription] {
+        try subscriptions.compactMap { value in
+            if value.id == selected { return try effective(value) }
+            return try? effective(value)
+        }
+    }
+
+    static func hasFilters(_ options: SubscriptionOptions) -> Bool {
+        !options.hidden.isEmpty || !options.hiddenWords.isEmpty || options.maxMultiplier != nil || options.mergeDuplicates
+    }
+
     static func effective(_ subscription: MacSubscription) throws -> MacSubscription {
         let options = subscription.settings
-        guard !options.hidden.isEmpty || !options.hiddenWords.isEmpty || options.maxMultiplier != nil || options.mergeDuplicates else {
+        guard hasFilters(options) else {
             return subscription
         }
         let document = try ClashProviderDocument(subscription.payload)

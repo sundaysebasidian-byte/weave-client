@@ -3,6 +3,7 @@ import Darwin
 import Foundation
 import Security
 import WeaveCoreBroker
+import WeaveCoreRuntime
 
 enum InstallationError: Error, Equatable { case unsafePath, invalidManifest, invalidSignature, changedCore }
 
@@ -62,14 +63,11 @@ package enum CoreInstallation {
         var info = stat()
         guard fstat(descriptor, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
               info.st_mode & 0o111 != 0, info.st_size > 0, info.st_size <= 128 * 1024 * 1024 else { throw InstallationError.unsafePath }
-        let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: false)
-        var digest = SHA256(); var length = 0
-        while let data = try handle.read(upToCount: 64 * 1024), !data.isEmpty {
-            length += data.count
-            guard length <= info.st_size else { throw InstallationError.changedCore }
-            digest.update(data: data)
-        }
-        guard length == info.st_size, digest.finalize().map({ String(format: "%02x", $0) }).joined() == manifest.signedCoreSHA256 else {
+        var digest = SHA256()
+        do {
+            try ExactFileStream.read(descriptor, count: info.st_size) { digest.update(bufferPointer: $0) }
+        } catch { throw InstallationError.changedCore }
+        guard digest.finalize().map({ String(format: "%02x", $0) }).joined() == manifest.signedCoreSHA256 else {
             throw InstallationError.changedCore
         }
         return manifest

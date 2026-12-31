@@ -8,6 +8,9 @@ final class MihomoController: ObservableObject {
     @Published private(set) var state: MacConnectionState = .stopped {
         didSet { if oldValue.isConnected != state.isConnected { connectionChanged() } }
     }
+    /// Local cleanup has an intermediate stopping state. Report only a real loss
+    /// after restoring a proxy that still belonged to this session.
+    var onLocalProxyFailure: () -> Void = {}
     let live = LiveMeter()
     var reading: LiveReading { live.reading }
     @Published private(set) var connectedSince: Date?
@@ -192,12 +195,15 @@ final class MihomoController: ObservableObject {
                 let operation = UUID()
                 self.operationID = operation
                 self.startTask?.cancel()
+                let wasConnected = self.state == .localProxy
                 self.state = .stopping
-                let detail = await self.restorationMessage(self.systemProxy.restore())
+                let result = await self.systemProxy.restore()
+                let detail = await self.restorationMessage(result)
                 guard self.operationID == operation else { return }
                 self.message = L("核心意外退出 · %@", detail)
                 self.cleanupRuntime()
                 self.state = .failed
+                if wasConnected && result == .restored { self.onLocalProxyFailure() }
             }
         }
         process = task
@@ -329,9 +335,26 @@ final class MihomoController: ObservableObject {
             startTask?.cancel()
             let pendingStart = startTask
             serviceMonitor?.cancel()
+            let previous = state
+            activeLaunchID = nil
             state = .stopping
             message = "正在停止代理并恢复网络设置"
             let shutdown = Task {
+                // A closed window may not have polled for ten seconds. Read the
+                // last cumulative totals before tearing down the owned session.
+                if previous.isConnected, let traffic {
+                    let sample = Task { await self.sampleSnapshot(for: previous) }
+                    let deadline = Task {
+                        do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
+                        sample.cancel()
+                    }
+                    if let final = await sample.value {
+                        traffic.record(totalUpload: final.upload, totalDownload: final.download)
+                        traffic.record(final.connections)
+                    }
+                    deadline.cancel()
+                    traffic.sessionEnded()
+                }
                 await terminateCurrentProcess()
                 await pendingStart?.value
                 startTask = nil
@@ -421,7 +444,7 @@ final class MihomoController: ObservableObject {
         feed.show([])
         connectedSince = state.isConnected ? Date() : nil
         guard state.isConnected else {
-            traffic?.sessionEnded()
+            if state != .stopping || !hasOwnedSession { traffic?.sessionEnded() }
             return
         }
         latencyRequested = true
@@ -429,6 +452,7 @@ final class MihomoController: ObservableObject {
         // One request at a time, so readings never crowd out the service's other calls.
         telemetry = Task { [weak self] in
             var turn = 0
+            var intervalRates = TrafficInterval()
             while !Task.isCancelled {
                 guard let self else { return }
                 if self.latencyRequested {
@@ -437,21 +461,44 @@ final class MihomoController: ObservableObject {
                     guard !Task.isCancelled else { return }
                     self.live.update { $0.latency = value.map { $0 == 0 ? .failed : .milliseconds(Int($0)) } ?? .unknown }
                 }
-                if let sample = await self.sampleTraffic(), !Task.isCancelled {
-                    self.live.update { $0.record(upload: Int(sample.upload), download: Int(sample.download)) }
-                    self.traffic?.record(totalUpload: sample.totalUpload, totalDownload: sample.totalDownload)
+                // /traffic waits a second for its first line. Hidden windows and
+                // diagnostics need both counters and attribution, available in one
+                // immediate /connections reply. Keep the original path as fallback.
+                let started = ContinuousClock.now
+                let background = !self.live.watched && self.traffic != nil && turn > 0
+                var usedSnapshot = false
+                if background, let sample = await self.sampleSnapshot(for: self.state) {
+                    guard !Task.isCancelled else { return }
+                    if let rates = intervalRates.observe(upload: sample.upload, download: sample.download) {
+                        self.live.update { $0.record(upload: rates.upload, download: rates.download) }
+                    }
+                    self.traffic?.record(totalUpload: sample.upload, totalDownload: sample.download)
+                    self.traffic?.record(sample.connections)
+                    if self.watchingConnections { self.feed.show(sample.connections) }
+                    usedSnapshot = true
                 }
-                turn += 1
-                let watched = self.live.watched || self.watchingConnections
-                // The list is read while a page shows it, and now and then to attribute traffic.
-                if self.watchingConnections || (self.traffic != nil && (!watched || turn % 4 == 0)),
-                   let list = await self.sampleConnections(), !Task.isCancelled {
-                    self.traffic?.record(list)
-                    if self.watchingConnections { self.feed.show(list) }
+                if !usedSnapshot {
+                    if let sample = await self.sampleTraffic(), !Task.isCancelled {
+                        intervalRates.observe(upload: sample.totalUpload, download: sample.totalDownload)
+                        self.live.update { $0.record(upload: Int(sample.upload), download: Int(sample.download)) }
+                        self.traffic?.record(totalUpload: sample.totalUpload, totalDownload: sample.totalDownload)
+                    }
+                    guard !Task.isCancelled else { return }
+                    if self.watchingConnections || (self.traffic != nil && (background || turn % 4 == 0)),
+                       let list = await self.sampleConnections(), !Task.isCancelled {
+                        self.traffic?.record(list)
+                        if self.watchingConnections { self.feed.show(list) }
+                    }
                 }
-                // The totals come from the core, so nothing is lost by reading them rarely.
-                let soon = self.latencyRequested || self.live.watched || self.watchingConnections
-                await self.rest(for: soon ? .seconds(1) : .seconds(10))
+                turn &+= 1
+                guard !Task.isCancelled else { return }
+                if self.latencyRequested || (usedSnapshot && self.live.watched) { continue }
+                let soon = self.live.watched || self.watchingConnections
+                // The stream itself paces reads. Avoid an extra second of
+                // sleep per sample, but back off on errors and fast replies.
+                let elapsed = started.duration(to: .now)
+                let interval: Duration = soon ? .milliseconds(850) : .seconds(10)
+                if elapsed < interval { await self.rest(for: interval - elapsed) }
             }
         }
     }
@@ -460,6 +507,17 @@ final class MihomoController: ObservableObject {
         let pause = Task { _ = try? await Task.sleep(for: time, tolerance: time / 5) }
         self.pause = pause
         await withTaskCancellationHandler { await pause.value } onCancel: { pause.cancel() }
+    }
+
+    private func sampleSnapshot(for transport: MacConnectionState) async -> (connections: [CoreConnection], upload: UInt64, download: UInt64)? {
+        if transport == .tun, let broker {
+            guard case let .snapshot(list, up, down)? = try? await broker.send(.snapshot) else { return nil }
+            return (list, up, down)
+        }
+        guard transport == .localProxy, let runtime, process?.isRunning == true,
+              let sample = try? await CoreTelemetry(runtime: runtime).snapshot(),
+              let up = sample.upload, let down = sample.download else { return nil }
+        return (sample.connections, up, down)
     }
 
     private func sampleTraffic() async -> CoreTraffic? {
@@ -490,13 +548,24 @@ final class MihomoController: ObservableObject {
     }
 
     /// Closes one connection, or all of them when the identifier is nil.
-    func closeConnection(_ id: String?) async {
+    var sessionID: UUID { operationID }
+
+    func closeConnection(_ id: String?, session: UUID) async -> Bool {
+        guard session == operationID, !Task.isCancelled else { return false }
+        // Mihomo assigns UUIDs. Never turn an empty or malformed row into a collection DELETE.
+        if let id, UUID(uuidString: id) == nil { return false }
         if state == .tun, let broker {
-            _ = try? await broker.send(.closeConnection(id: id))
+            guard case .done? = try? await broker.send(.closeConnection(id: id)) else { return false }
         } else if state == .localProxy, let runtime, process?.isRunning == true {
-            try? await CoreTelemetry(runtime: runtime).close(connection: id)
-        }
-        if let list = await sampleConnections(), watchingConnections { feed.show(list) }
+            do { try await CoreTelemetry(runtime: runtime).close(connection: id) } catch { return false }
+        } else { return false }
+        return operationID == session
+    }
+
+    func refreshConnections(session: UUID) async {
+        guard !Task.isCancelled, session == operationID, watchingConnections,
+              let list = await sampleConnections(), session == operationID, watchingConnections else { return }
+        feed.show(list)
     }
 
     /// Delay through one node of the running session, by the name the core knows. Zero is no answer.

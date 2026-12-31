@@ -94,10 +94,36 @@ struct LiveReading: Equatable {
     /// Recent totals for the sparkline, oldest first.
     var history: [Int] = []
 
+    /// Keep every sample, including leading zeroes. The first segment
+    /// matters, but adding points on the same horizontal line does not.
+    func changesDisplay(from old: Self) -> Bool {
+        guard upload == old.upload, download == old.download, latency == old.latency else { return true }
+        guard history != old.history else { return false }
+        guard history.count >= 2, old.history.count >= 2, let value = history.first else { return true }
+        return !history.allSatisfy { $0 == value } || !old.history.allSatisfy { $0 == value }
+    }
+
     mutating func record(upload: Int, download: Int) {
         self.upload = upload
         self.download = download
         history.append(upload + download)
         if history.count > 40 { history.removeFirst(history.count - 40) }
+    }
+}
+
+/// The /traffic stream and /connections snapshot expose the same Mihomo totals.
+/// Keep the history meaningful while no view needs a per-second stream.
+struct TrafficInterval {
+    private var last: (upload: UInt64, download: UInt64, time: ContinuousClock.Instant)?
+
+    @discardableResult
+    mutating func observe(upload: UInt64, download: UInt64, at time: ContinuousClock.Instant = .now) -> (upload: Int, download: Int)? {
+        defer { last = (upload, download, time) }
+        guard let last, upload >= last.upload, download >= last.download else { return nil }
+        let duration = last.time.duration(to: time).components
+        let seconds = Double(duration.seconds) + Double(duration.attoseconds) / 1e18
+        guard seconds > 0 else { return nil }
+        func rate(_ delta: UInt64) -> Int { Int(min(Double(UInt32.max), (Double(delta) / seconds).rounded())) }
+        return (rate(upload - last.upload), rate(download - last.download))
     }
 }
