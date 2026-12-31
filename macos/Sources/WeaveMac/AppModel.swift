@@ -143,8 +143,8 @@ final class AppModel: ObservableObject {
         policyPacks = policyStore.load()
         Task {
             await self.core.recoverSystemProxy()
-            // A block can outlive the app, for example after a crash.
-            if self.preferences.killSwitch { await self.core.refreshBlocking() }
+            // A block can outlive the app, or a release that failed; show it whatever the switch says.
+            await self.core.refreshBlocking()
         }
     }
 
