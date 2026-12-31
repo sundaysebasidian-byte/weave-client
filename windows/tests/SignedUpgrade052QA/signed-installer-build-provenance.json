@@ -1,0 +1,17 @@
+{
+  "officialOrdinaryRun": 53031212408,
+  "officialJob": 164207828735,
+  "shipping": "6050d85bdfb6bbf6fed9044dad9484f16efadcd6",
+  "event": "workflow_dispatch",
+  "officialCheckoutSHA": "6050d85bdfb6bbf6fed9044dad9484f16efadcd6",
+  "exactTree": "5cb135c261f32138bd52598eacb68c80c0667856",
+  "checkoutTree": "5cb135c261f32138bd52598eacb68c80c0667856",
+  "ordinaryTreeExact": true,
+  "actualOrdinaryAllStepsSuccessful": true,
+  "installerArtifactId": 18357432691,
+  "installerUnsignedSHA256": "09a3fa9e29d8da9f6c0fca966c76c65c83a46164ebca36a300dd5962caee35cb",
+  "checkoutLines": [
+    "2026-12-31T20:12:01.6747653Z [command]\"C:\\Program Files\\Git\\bin\\git.exe\" -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +6050d85bdfb6bbf6fed9044dad9484f16efadcd6:refs/remotes/origin/qa/windows-network-reliability-20270101-r5",
+    "2026-12-31T20:18:54.9206637Z \u001b[36;1m& $compiler \"/DBuildId=$env:GITHUB_SHA\" windows/installer.iss\u001b[0m"
+  ]
+}
