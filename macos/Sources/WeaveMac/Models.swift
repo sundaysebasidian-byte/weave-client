@@ -94,6 +94,15 @@ struct LiveReading: Equatable {
     /// Recent totals for the sparkline, oldest first.
     var history: [Int] = []
 
+    /// Keep every sample, including leading zeroes. The first segment
+    /// matters, but adding points on the same horizontal line does not.
+    func changesDisplay(from old: Self) -> Bool {
+        guard upload == old.upload, download == old.download, latency == old.latency else { return true }
+        guard history != old.history else { return false }
+        guard history.count >= 2, old.history.count >= 2, let value = history.first else { return true }
+        return !history.allSatisfy { $0 == value } || !old.history.allSatisfy { $0 == value }
+    }
+
     mutating func record(upload: Int, download: Int) {
         self.upload = upload
         self.download = download

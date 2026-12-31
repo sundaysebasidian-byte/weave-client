@@ -76,6 +76,7 @@ struct HomeScreen: View {
     let display: HomeDisplay
     var actions = HomeActions()
     var active = true
+    var live: LiveMeter?
     @State private var choosingExit = false
 
     var body: some View {
@@ -174,40 +175,12 @@ struct HomeScreen: View {
         .accessibilityLabel(L("连接操作"))
     }
 
-    private var metrics: some View {
-        VStack(spacing: 8) {
-            HStack(spacing: 0) {
-                metric("下载", HomeDisplay.rate(display.reading.download))
-                Divider().frame(height: 44).padding(.trailing, 16)
-                metric("上传", HomeDisplay.rate(display.reading.upload))
-                Divider().frame(height: 44).padding(.trailing, 16)
-                Button(action: actions.measure) { metric("延迟", latency) }
-                    .buttonStyle(.plain)
-                    .help(L("重新检测延迟"))
-            }
-            Sparkline(values: display.reading.history)
-                .stroke(Color.weaveGood, style: StrokeStyle(lineWidth: 1.2, lineCap: .round, lineJoin: .round))
-                .frame(height: 14)
-                .accessibilityHidden(true)
+    @ViewBuilder private var metrics: some View {
+        if let live {
+            LiveHomeMetrics(live: live, measure: actions.measure)
+        } else {
+            HomeMetrics(reading: display.reading, measure: actions.measure)
         }
-    }
-
-    private var latency: String {
-        switch display.reading.latency {
-        case .unknown: "—"
-        case .measuring: L("检测中")
-        case .failed: L("超时")
-        case let .milliseconds(value): "\(value) ms"
-        }
-    }
-
-    private func metric(_ title: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(L(title)).font(.system(size: 14)).foregroundStyle(Color.weaveMuted)
-            Text(value).font(.system(size: 24)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.78).foregroundStyle(Color.weaveInk)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .contentShape(Rectangle())
     }
 
     private var capsule: some View {
@@ -310,6 +283,54 @@ struct HomeScreen: View {
         .opacity(display.canToggle ? 1 : 0.4)
         .keyboardShortcut(.return, modifiers: .command)
         .accessibilityLabel(L(display.state == .starting ? "取消连接" : display.canStop ? "断开" : "连接"))
+    }
+}
+
+private struct LiveHomeMetrics: View {
+    @ObservedObject var live: LiveMeter
+    let measure: @MainActor () -> Void
+
+    var body: some View { HomeMetrics(reading: live.reading, measure: measure) }
+}
+
+private struct HomeMetrics: View {
+    let reading: LiveReading
+    let measure: @MainActor () -> Void
+
+    var body: some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 0) {
+                metric("下载", HomeDisplay.rate(reading.download))
+                Divider().frame(height: 44).padding(.trailing, 16)
+                metric("上传", HomeDisplay.rate(reading.upload))
+                Divider().frame(height: 44).padding(.trailing, 16)
+                Button(action: measure) { metric("延迟", latency) }
+                    .buttonStyle(.plain)
+                    .help(L("重新检测延迟"))
+            }
+            Sparkline(values: reading.history)
+                .stroke(Color.weaveGood, style: StrokeStyle(lineWidth: 1.2, lineCap: .round, lineJoin: .round))
+                .frame(height: 14)
+                .accessibilityHidden(true)
+        }
+    }
+
+    private var latency: String {
+        switch reading.latency {
+        case .unknown: "—"
+        case .measuring: L("检测中")
+        case .failed: L("超时")
+        case let .milliseconds(value): "\(value) ms"
+        }
+    }
+
+    private func metric(_ title: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(L(title)).font(.system(size: 14)).foregroundStyle(Color.weaveMuted)
+            Text(value).font(.system(size: 24)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.78).foregroundStyle(Color.weaveInk)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
     }
 }
 

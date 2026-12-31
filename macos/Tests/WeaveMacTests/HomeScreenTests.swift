@@ -1,5 +1,6 @@
 import AppKit
 import CryptoKit
+import ImageIO
 import SwiftUI
 import Testing
 import WeaveCoreRuntime
@@ -98,6 +99,67 @@ struct HomeScreenTests {
         }
     }
 
+    /// Sample the actual composited NSHostingView, including an interrupted
+    /// transition. Never record another window, the desktop or a user's library.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["WEAVE_UI_SNAPSHOT_DIR"] != nil))
+    func nativeMotion() throws {
+        _ = NSApplication.shared
+        let dir = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["WEAVE_UI_SNAPSHOT_DIR"]))
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let prior = WeavePalette.current
+        WeavePalette.current = .light
+        defer { WeavePalette.current = prior }
+        let rect = NSRect(x: 0, y: 0, width: 620, height: 180)
+        let window = NSWindow(contentRect: rect, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.appearance = NSAppearance(named: .aqua)
+        func strands(_ stage: WeaveStage, _ parted: Bool) -> some View {
+            WeaveStrands(stage: stage, parted: parted).frame(width: 620, height: 180).background(Color.white)
+        }
+        let host = NSHostingView(rootView: strands(.idle, false))
+        host.frame = rect
+        window.contentView = host
+        window.center()
+        window.makeKeyAndOrderFront(nil)
+        defer { window.orderOut(nil) }
+        let stages: [(WeaveStage, Bool, Int)] = [(.idle,false,5),(.weaving,false,16),(.woven,false,22),
+            (.woven,true,15),(.idle,false,7),(.weaving,false,6),(.frayed,false,20),(.idle,false,19)]
+        let file = dir.appendingPathComponent("native-window.gif")
+        let encoder = try #require(CGImageDestinationCreateWithURL(file as CFURL, "com.compuserve.gif" as CFString,
+            stages.reduce(0) { $0 + $1.2 }, nil))
+        CGImageDestinationSetProperties(encoder, [kCGImagePropertyGIFDictionary:[kCGImagePropertyGIFLoopCount:0]] as CFDictionary)
+        var frames = Set<SHA256.Digest>()
+        var frame = 0
+        let start = Date()
+        var at = start
+        var csv = "t,stage,parted\n"
+        for (stage, parted, count) in stages {
+            host.rootView = strands(stage, parted)
+            for _ in 0..<count {
+                at = at.addingTimeInterval(0.10)
+                RunLoop.current.run(until: at)
+                try autoreleasepool {
+                    host.layoutSubtreeIfNeeded()
+                    let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+                    host.cacheDisplay(in: host.bounds, to: bitmap)
+                    csv += "\(Date().timeIntervalSince(start)),\(stage),\(parted)\n"
+                    let image = try #require(bitmap.cgImage)
+                    let bytes = try #require(bitmap.representation(using: .png, properties: [:]))
+                    frames.insert(SHA256.hash(data: bytes))
+                    if [12, 38, 55, 67, 87].contains(frame) {
+                        try bytes.write(to: dir.appendingPathComponent("frame-\(frame).png"))
+                    }
+                    frame += 1
+                    CGImageDestinationAddImage(encoder, image, [kCGImagePropertyGIFDictionary:[kCGImagePropertyGIFDelayTime:0.10]] as CFDictionary)
+                }
+            }
+        }
+        #expect(CGImageDestinationFinalize(encoder))
+        try csv.write(to: dir.appendingPathComponent("motion.csv"), atomically: true, encoding: .utf8)
+        print("DISTINCT frames", frames.count, "reduce-motion", NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+        // A reduce-motion host may draw one static frame per state.
+        #expect(frames.count > (NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 2 : 20))
+    }
+
     /// Writes the home screen's main states as pictures for review, when a directory is named.
     @Test(.enabled(if: ProcessInfo.processInfo.environment["WEAVE_UI_SNAPSHOT_DIR"] != nil))
     func snapshots() throws {
@@ -190,6 +252,14 @@ struct HomeScreenTests {
             throw WeaveMacError.message("No system commands expected")
         })
         let model = AppModel(vault: vault, core: MihomoController(systemProxy: proxy), defaults: defaults)
+        try render(MiniStatus(model: model), size: NSSize(width: 328, height: 136), appearance: .aqua,
+                   to: directory.appendingPathComponent("mini.png"))
+        defaults.set(true, forKey: "weave.macos.app-lock")
+        let locked = AppModel(vault: vault, core: MihomoController(systemProxy: proxy), defaults: defaults)
+        #expect(locked.preferences.locked)
+        try render(MiniStatus(model: locked), size: NSSize(width: 328, height: 136), appearance: .darkAqua,
+                   to: directory.appendingPathComponent("mini-locked.png"))
+        defaults.set(false, forKey: "weave.macos.app-lock")
         let first = vault.subscriptions[0].id, second = vault.subscriptions[1].id
         model.updateRouting { (settings: inout RoutingSettings) in
             settings.apps = [AppRule(path: "/Applications/Safari.app", name: "Safari", exit: .direct)]

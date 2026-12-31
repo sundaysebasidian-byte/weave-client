@@ -1,0 +1,28 @@
+name: macOS normal-motion component
+on:
+  push:
+    branches: [macos/0.4-delivery-check]
+    paths: ['.github/workflows/macos-motion.yml', 'macos/Tools/Comparison/Record.swift', 'macos/Tools/Comparison/motion.sh']
+permissions:
+  contents: read
+jobs:
+  native-motion:
+    if: github.repository_id == '1335945585' && github.repository_owner_id == '292981763'
+    runs-on: macos-15
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            macos/Sources/WeaveMac
+            macos/Tools/Comparison
+      - name: Record the unmodified component at normal motion
+        run: bash macos/Tools/Comparison/motion.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Weave-normal-motion
+          path: ${{ runner.temp }}/motion
+          retention-days: 7
+          if-no-files-found: ignore
