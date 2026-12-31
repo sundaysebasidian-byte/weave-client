@@ -140,6 +140,7 @@ Apple 芯片，macOS 14+。标签 `macos-vX.Y.Z`。
 
 | 版本 | 日期 | 主要变化 |
 |---|---|---|
+| [v0.3.0](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/macos-v0.3.0) | 2026-12-31 | 修复订阅导入、四幅莫奈画作、降低 CPU 与内存占用 |
 | [v0.2.0](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/macos-v0.2.0) | 2026-12-31 | 断网保护、策略包、组合规则、配置覆写、节点分享、系统权限引导 |
 | [v0.1.1](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/macos-v0.1.1) | 2026-12-31 | 修复打开后立即闪退 |
 | [v0.1.0](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/macos-v0.1.0) | 2026-12-31 | macOS 首个版本：TUN 模式、订阅与分流、与安卓版互通的备份、应用内更新 |
