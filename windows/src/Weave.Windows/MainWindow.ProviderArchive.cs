@@ -69,7 +69,7 @@ public sealed partial class MainWindow
         ReceiveButton.IsEnabled = ConfirmTransferButton.IsEnabled = ShareStartButton.IsEnabled = DomainRulesBox.IsEnabled = DomainRuleSaveButton.IsEnabled = false;
         SubscriptionComboBox.IsEnabled = NodeComboBox.IsEnabled = QuickNodes.IsEnabled = QuickTestButton.IsEnabled = ExitSubscriptions.IsEnabled = false;
         ChainToggle.IsEnabled = ChainSubscription.IsEnabled = ChainNode.IsEnabled = false;
-        RoutingSelector.IsEnabled = StrategySelector.IsEnabled = DnsSelector.IsEnabled = Ipv6Toggle.IsEnabled = StunToggle.IsEnabled = CustomDnsBox.IsEnabled = TunToggle.IsEnabled = ChinaDirectToggle.IsEnabled = false;
+        RoutingSelector.IsEnabled = StrategySelector.IsEnabled = DnsSelector.IsEnabled = Ipv6Toggle.IsEnabled = StunToggle.IsEnabled = CustomDnsBox.IsEnabled = TunToggle.IsEnabled = SystemProxyToggle.IsEnabled = ChinaDirectToggle.IsEnabled = false;
         RootGrid.AllowDrop = false;
         if (!_busy) ConnectButton.IsEnabled = _model.IsConnected || _connectCancellation is not null;
     }

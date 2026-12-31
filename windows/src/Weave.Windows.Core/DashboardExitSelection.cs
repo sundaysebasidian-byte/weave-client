@@ -9,7 +9,10 @@ internal enum DashboardExitSource { Draft, Starting, Applied, Unknown }
 internal sealed record DashboardExitSelection(DashboardExitKind Kind, bool? UsesTun,
     SubscriptionRecord? Profile = null, ProxyNode? Node = null, string ProfileName = "", int NodeCount = 0)
 {
-    internal static DashboardExitSelection Unknown(bool? tun) => new(DashboardExitKind.Unknown, tun);
+    internal bool? UsesSystemProxy { get; init; } = true;
+    internal ConnectionCapture? CaptureScope => UsesTun is { } tun && UsesSystemProxy is { } proxy ? new(tun, proxy) : null;
+    internal static DashboardExitSelection Unknown(bool? tun, bool? systemProxy = null) =>
+        new(DashboardExitKind.Unknown, tun) { UsesSystemProxy = systemProxy };
 
     internal static DashboardExitSelection Draft(bool direct, bool tun, bool empty, SubscriptionRecord? profile,
         ProxyNode? node, bool missingFixed)
@@ -49,7 +52,7 @@ internal readonly record struct DashboardExitView(DashboardExitSelection Selecti
         string T(string key) => L.Translate(key, language);
         var last = LastTest(history);
         var mode = Selection.Kind == DashboardExitKind.Direct ? T("直连") :
-            Selection.UsesTun is true ? "TUN" : Selection.UsesTun is false ? T("系统代理") : "";
+            Selection.CaptureScope is { } capture ? T(capture.ShortKey) : "";
         var prefix = Source == DashboardExitSource.Applied ? T("已应用的默认出口") + " · " : "";
         string? latencyHelp = last.HasValue
             ? T(Selection.Kind == DashboardExitKind.Automatic ? "最低历史测速，不代表自动组当前节点。" : "上次节点测速，不代表实时连接延迟。") : null;
@@ -116,13 +119,13 @@ internal sealed class SessionDashboardExit
 
     internal void Publish(ConnectionEndpoint endpoint, DashboardExitSelection selection)
     {
-        var matching = selection.UsesTun == endpoint.RequiresTun &&
+        var matching = selection.UsesTun == endpoint.RequiresTun && selection.UsesSystemProxy == endpoint.UseSystemProxy &&
             (selection.Kind == DashboardExitKind.Direct
                 ? endpoint.ProviderNodeCounts.Count == 0
                 : selection.Kind is DashboardExitKind.Fixed or DashboardExitKind.Automatic &&
                     selection.Profile is { } profile &&
                     endpoint.ProviderNodeCounts.TryGetValue("provider-" + profile.Id, out var count) && count == selection.NodeCount);
-        var bound = matching ? selection : DashboardExitSelection.Unknown(endpoint.RequiresTun);
+        var bound = matching ? selection : DashboardExitSelection.Unknown(endpoint.RequiresTun, endpoint.UseSystemProxy);
         Volatile.Write(ref _snapshot, new Snapshot(endpoint, bound));
     }
 
@@ -138,7 +141,7 @@ internal sealed class SessionDashboardExit
             if (snapshot is not null && ReferenceEquals(endpoint, snapshot.Endpoint) &&
                 ReferenceEquals(snapshot, Volatile.Read(ref _snapshot)) && snapshot.Selection.Kind != DashboardExitKind.Unknown)
                 return new DashboardExitView(snapshot.Selection, DashboardExitSource.Applied);
-            return new DashboardExitView(DashboardExitSelection.Unknown(endpoint.RequiresTun), DashboardExitSource.Unknown);
+            return new DashboardExitView(DashboardExitSelection.Unknown(endpoint.RequiresTun, endpoint.UseSystemProxy), DashboardExitSource.Unknown);
         }
         if (connecting)
             return new DashboardExitView(pending ?? DashboardExitSelection.Unknown(null), pending is null || pending.Kind == DashboardExitKind.Unknown

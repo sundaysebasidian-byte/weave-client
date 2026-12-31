@@ -40,7 +40,9 @@ public sealed class ConnectionAttemptJournalTests : IDisposable
         Assert.DoesNotContain("private address", exported);
         Assert.DoesNotContain("token", exported);
         using var parsed = JsonDocument.Parse(raw);
-        Assert.Equal(11, parsed.RootElement.EnumerateObject().Count());
+        Assert.Equal(12, parsed.RootElement.EnumerateObject().Count());
+        Assert.Equal(2, parsed.RootElement.GetProperty("Schema").GetInt32());
+        Assert.True(parsed.RootElement.GetProperty("SystemProxy").GetBoolean());
         Assert.Equal("ServiceTimeout", parsed.RootElement.GetProperty("Failure").GetString());
     }
 
@@ -74,12 +76,15 @@ public sealed class ConnectionAttemptJournalTests : IDisposable
         string valid = File.ReadAllText(Pathname);
         foreach (string invalid in new[]
         {
-            "", "[]", valid.Replace("\"Schema\":1", "\"Schema\":1,\"Schema\":1"),
-            valid.Replace("\"Schema\":1", "\"Secret\":\"synthetic-token\""),
+            "", "[]", valid.Replace("\"Schema\":2", "\"Schema\":2,\"Schema\":2"),
+            valid.Replace("\"Schema\":2", "\"Secret\":\"synthetic-token\""),
             valid.Replace("\"Phase\":\"Preflight\"", "\"Phase\":\"forbidden.example\""),
             valid.Replace("\"Tun\":true", "\"Tun\":\"true\""),
             valid.Replace("\"Mode\":\"Rule\"", "\"Mode\":900"),
             valid.Replace("\"ElapsedMs\":0", "\"ElapsedMs\":-1"),
+            valid.Replace("\"Schema\":2", "\"Schema\":1"), // schema1 must not contain SystemProxy
+            valid.Replace(",\"SystemProxy\":true", ""), // schema2 requires it
+            valid.Replace("\"SystemProxy\":true", "\"SystemProxy\":\"true\""),
             new string('x', 2049)
         })
         {
@@ -89,6 +94,25 @@ public sealed class ConnectionAttemptJournalTests : IDisposable
         }
         File.WriteAllText(Pathname, valid);
         Assert.NotNull(new ConnectionAttemptJournal(Pathname).Latest());
+    }
+
+    [Fact]
+    public void LegacySchemaAndFourCaptureModesRetainTruthfulScope()
+    {
+        var journal = new ConnectionAttemptJournal(Pathname);
+        journal.Begin(RoutingMode.Rule, true);
+        var v1 = File.ReadAllText(Pathname).Replace("\"Schema\":2", "\"Schema\":1").Replace(",\"SystemProxy\":true", "");
+        File.WriteAllText(Pathname, v1);
+        var legacy = Assert.IsType<ConnectionAttemptSnapshot>(new ConnectionAttemptJournal(Pathname).Latest());
+        Assert.Equal(1, legacy.Schema); Assert.True(legacy.SystemProxy);
+        foreach (var mode in Enumerable.Range(0, 4).Select(ConnectionCapture.FromIndex))
+        {
+            var owner = journal.Begin(RoutingMode.Global, mode.Tun, mode.SystemProxy);
+            journal.Finish(owner, ConnectionAttemptOutcome.Reachable);
+            var read = Assert.IsType<ConnectionAttemptSnapshot>(new ConnectionAttemptJournal(Pathname).Latest());
+            Assert.Equal(mode, new ConnectionCapture(read.Tun, read.SystemProxy));
+            Assert.Contains(L.T(mode.ScopeKey), ConnectionAttemptText.Format(read));
+        }
     }
 
     [Fact]

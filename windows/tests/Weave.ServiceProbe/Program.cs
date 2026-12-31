@@ -10,14 +10,16 @@ using Weave.Windows.Core;
 
 if (args is ["public-relay", ..]) return await PublicPathFixture.RelayMainAsync(args);
 if (args is ["public-system-client", ..]) return await PublicPathFixture.SystemClientAsync(args);
-if (Environment.GetEnvironmentVariable("WEAVE_ISOLATED_SERVICE_TEST") != "1" || args is not [var mode, var servicePath] ||
-    mode is not ("check" or "reject" or "crash" or "public-path")) return 2;
+if (Environment.GetEnvironmentVariable("WEAVE_ISOLATED_SERVICE_TEST") != "1" || args.Length is < 2 or > 3) return 2;
+var mode = args[0]; var servicePath = args[1];
+if (mode is not ("check" or "reject" or "crash" or "public-path") ||
+    (mode == "public-path") != (args.Length == 3)) return 2;
 using var identity = WindowsIdentity.GetCurrent();
 if (new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator)) return 3;
 using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
 try
 {
-    if (mode == "public-path") return await PublicPathFixture.RunAsync(servicePath);
+    if (mode == "public-path") return await PublicPathFixture.RunAsync(servicePath, args[2]);
     if (mode == "reject")
     {
         try { await using var invalid = await BrokerClient.ConnectAsync(servicePath, timeout.Token); }

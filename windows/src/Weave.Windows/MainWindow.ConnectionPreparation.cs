@@ -63,7 +63,7 @@ public sealed partial class MainWindow
             options = new WindowsNetworkOptions
             {
                 Services = mode == RoutingMode.Rule ? _model.Services : [], NameRulesText = preferences.NameRules,
-                Ipv6Enabled = preferences.Ipv6, EnableTun = preferences.Tun, ChinaDirect = preferences.ChinaDirect,
+                Ipv6Enabled = preferences.Ipv6, EnableTun = preferences.Tun, UseSystemProxy = preferences.UseSystemProxy, ChinaDirect = preferences.ChinaDirect,
                 GeoDataDirectory = Path.Combine(AppContext.BaseDirectory, "geodata"),
                 DomainRules = domainRules,
                 ChainEntrySubscriptionId = chain ? entry?.Id ?? throw new InvalidDataException(L.T("请选择入口订阅")) : null,
@@ -173,7 +173,7 @@ public sealed partial class MainWindow
         _connectFailure = null;
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
         _pendingDashboardExit = DashboardExitSelection.Capture(plan.Options.RoutingMode, plan.Options.EnableTun,
-            plan.Library, plan.Subscription?.Id, plan.Node?.Id);
+            plan.Library, plan.Subscription?.Id, plan.Node?.Id) with { UsesSystemProxy = plan.Options.UseSystemProxy };
         _connectCancellation = connection;
         ConnectButton.IsEnabled = true;
         UpdateStatus();

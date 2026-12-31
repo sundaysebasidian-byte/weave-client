@@ -295,6 +295,7 @@
                             <ComboBox x:Name="SubscriptionComboBox" DisplayMemberPath="Name" SelectionChanged="SubscriptionComboBox_SelectionChanged"/>
                             <ComboBox x:Name="NodeComboBox" DisplayMemberPath="DisplayName" SelectionChanged="DefaultNode_Changed"/>
                             <ToggleSwitch x:Name="TunToggle" IsOn="True" Toggled="Setting_Changed"/>
+                            <ToggleSwitch x:Name="SystemProxyToggle" IsOn="True" Toggled="Setting_Changed"/>
                         </StackPanel>
                     </Grid>
                 </Grid>

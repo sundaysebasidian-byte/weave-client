@@ -297,6 +297,8 @@ public sealed record WindowsNetworkOptions
     public IReadOnlyList<DomainRoute> DomainRules { get; init; } = Array.Empty<DomainRoute>();
     public RoutingMode RoutingMode { get; init; } = RoutingMode.Rule;
     public bool EnableTun { get; init; } = true;
+    public bool UseSystemProxy { get; init; } = true;
+    internal ConnectionCapture Capture => new(EnableTun, UseSystemProxy);
     public bool Ipv6Enabled { get; init; } = true;
     public bool BlockUdpStun { get; init; }
     public DnsProfile DnsProfile { get; init; } = DnsProfile.Privacy;
@@ -420,6 +422,8 @@ public sealed record DomainRoute(string Kind, string Value, string Target)
 public sealed record ConnectionEndpoint(int MixedPort, bool RequiresTun, IReadOnlyDictionary<string, int> ProviderNodeCounts)
 {
     public TunIpv6Readiness TunIpv6 { get; init; }
+    public bool UseSystemProxy { get; init; } = true;
+    internal ConnectionCapture Capture => new(RequiresTun, UseSystemProxy);
 }
 
 public sealed class RuntimeBundle

@@ -8,6 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Using Include="Xunit" />
+    <Compile Include="../../Weave.Windows/Preferences.cs" Link="ProductionPreferences.cs" />
     <Compile Include="../../../tests/Weave.ServiceProbe/SyntheticUpstream.cs" Link="SyntheticUpstream.cs" />
     <Compile Include="../../../tests/Weave.ServiceProbe/SyntheticNetworkSnapshot.cs" Link="SyntheticNetworkSnapshot.cs" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />

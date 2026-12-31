@@ -92,13 +92,35 @@ public sealed partial class MainWindow
     private async void UndoSubscriptionRefresh_Click(object sender, RoutedEventArgs e)
     {
         if (_closed || _shuttingDown || _busy || !_dataLoaded || _page != "1" || RejectUnavailableLibrary()) return;
-        var undoId = _model.UndoableSubscriptionId;
-        var before = _model.Subscriptions.FirstOrDefault(record => record.Id == undoId);
-        if (before is null) { MessageText.Text = L.T("本次运行没有可撤销的订阅更新"); return; }
+        // Exact references available at click time. A newer refresh or external
+        // vault write cannot steal the selection while the dialog is open.
+        var offered = _model.UndoableSubscriptionIds
+            .Select(id => _model.Subscriptions.FirstOrDefault(record => record.Id == id))
+            .OfType<SubscriptionRecord>().ToArray();
+        if (offered.Length == 0) { MessageText.Text = L.T("本次运行没有可撤销的订阅更新"); return; }
         await RunCancellableAsync(async token =>
         {
+            var before = offered[0];
+            if (offered.Length > 1)
+            {
+                var picker = new ComboBox { ItemsSource = offered, DisplayMemberPath = "Name", SelectedIndex = 0,
+                    HorizontalAlignment = HorizontalAlignment.Stretch };
+                var panel = new StackPanel { Spacing = 10 };
+                panel.Children.Add(new TextBlock { Text = L.T("选择要恢复的订阅。每份最多保留本次运行的上一次更新。"), TextWrapping = TextWrapping.Wrap });
+                panel.Children.Add(picker);
+                var choose = new ContentDialog
+                {
+                    Title = L.T("撤销订阅更新"), Content = panel, PrimaryButtonText = L.T("继续"),
+                    CloseButtonText = L.T("取消"), XamlRoot = RootGrid.XamlRoot,
+                    RequestedTheme = RootGrid.ActualTheme, DefaultButton = ContentDialogButton.Close
+                };
+                if (!await ConfirmCancellableOperationAsync(choose, token) ||
+                    picker.SelectedItem is not SubscriptionRecord selected || !offered.Any(row => ReferenceEquals(row, selected))) return;
+                before = selected;
+            }
+            var undoId = before.Id;
             bool StillCurrent() => !_closed && !_shuttingDown && _dataLoaded && _page == "1" &&
-                _model.LibraryViewUsable && _model.UndoableSubscriptionId == undoId && _model.IsCurrentProfileReference(before);
+                _model.LibraryViewUsable && _model.UndoableSubscriptionIds.Contains(undoId, StringComparer.Ordinal) && _model.IsCurrentProfileReference(before);
             if (!StillCurrent()) { Toast(L.T("订阅在预览期间已变化，请重新读取"), MessageKind.Warning); return; }
             var dialog = new ContentDialog {
                 Title = L.T("撤销上次订阅更新"), Content = before.Name + "\n" + L.T("恢复更新前的节点和配置。当前连接不变，重连后生效。"),

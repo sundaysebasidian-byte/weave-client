@@ -9,7 +9,7 @@ internal static class ConnectionAttemptText
             L.T("最近一次连接（仅本机、无访问目标）"),
             s.Updated.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss"),
             L.T(s.Mode switch { RoutingMode.Global => "全局模式", RoutingMode.Direct => "直连模式", _ => "规则模式" }) + " · " +
-                L.T(s.Tun ? "TUN + 系统代理" : "系统代理"),
+                L.T(new ConnectionCapture(s.Tun, s.SystemProxy).ScopeKey),
             L.T(s.Phase switch
             {
                 ConnectionAttemptPhase.Preflight => "连接检查", ConnectionAttemptPhase.RetirePrevious => "清理上一连接",

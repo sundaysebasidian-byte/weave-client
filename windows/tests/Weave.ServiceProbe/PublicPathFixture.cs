@@ -222,7 +222,7 @@ internal static class PublicPathFixture
         return await FetchAsync(client, token.Token) ? 0 : 4;
     }
 
-    private static async Task VerifySystemProxyAsync(int port, string folder, CancellationToken token)
+    private static async Task VerifySystemProxyAsync(int port, string folder, CancellationToken token, bool tun = false)
     {
         const string registry = @"Software\Microsoft\Windows\CurrentVersion\Internet Settings";
         using var key = Registry.CurrentUser.OpenSubKey(registry, writable: true) ?? throw new IOException("Missing disposable proxy settings.");
@@ -242,9 +242,16 @@ internal static class PublicPathFixture
             key.SetValue("ProxyServer", "127.0.0.1:9", RegistryValueKind.String);
             key.SetValue("ProxyOverride", "<local>;localhost", RegistryValueKind.String);
             var priorManual = Before(); var manualKinds = Kinds();
+            foreach (bool omittedTun in new[] { false, true })
+            {
+                new ConnectionCapture(omittedTun, false).ApplySystemProxy(port, product.Enable);
+                if (!Before().SequenceEqual(priorManual) || !Kinds().SequenceEqual(manualKinds) ||
+                    File.Exists(Path.Combine(folder, "system-proxy-backup.bin")))
+                    throw new IOException("Non-acquiring capture changed actual prior Windows manual proxy.");
+            }
             try
             {
-                product.Enable(port);
+                new ConnectionCapture(tun, true).ApplySystemProxy(port, product.Enable);
                 var start = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "Weave.Windows.exe"))
                 {
                     UseShellExecute = false, CreateNoWindow = true,
@@ -283,6 +290,14 @@ internal static class PublicPathFixture
             // An existing explicit PAC must be refused without overwriting it.
             key.SetValue("AutoConfigURL", "http://127.0.0.1:9/synthetic.pac", RegistryValueKind.String);
             var priorPac = Before(); var pacKinds = Kinds();
+            foreach (bool omittedTun in new[] { false, true })
+            {
+                new ConnectionCapture(omittedTun, false).ApplySystemProxy(port, product.Enable);
+                if (!Before().SequenceEqual(priorPac) || !Kinds().SequenceEqual(pacKinds) ||
+                    File.Exists(Path.Combine(folder, "system-proxy-backup.bin")))
+                    throw new IOException("Non-acquiring capture changed actual disposable Windows PAC.");
+            }
+            Console.WriteLine("PUBLIC_NONACQUIRING_CAPTURE_MANUAL_AND_PAC_UNCHANGED");
             bool refused = false;
             try { product.Enable(port); }
             catch (InvalidOperationException) { refused = true; }
@@ -298,7 +313,7 @@ internal static class PublicPathFixture
                 throw new IOException("Actual disposable original proxy values did not recover exactly.");
             if (!NotifyProxyChanged()) throw new IOException("Disposable original proxy refresh failed.");
         }
-        Console.WriteLine("PUBLIC_SYSTEM_PROXY_PRODUCT_RESTORE_EXACT_AND_PAC_REFUSED");
+        Console.WriteLine("PUBLIC_SYSTEM_PROXY_PRODUCT_RESTORE_EXACT_AND_PAC_REFUSED " + (tun ? "TUN_AND_PROXY" : "PROXY_ONLY"));
     }
 
     [System.Runtime.InteropServices.DllImport("wininet.dll", SetLastError = true)]
@@ -310,9 +325,21 @@ internal static class PublicPathFixture
         return changed && refreshed;
     }
 
-    internal static async Task<int> RunAsync(string servicePath)
+    internal static async Task<int> RunAsync(string servicePath, string isolatedRoot)
     {
         if (!IsIsolated) return 2;
+        // Use only the new directory owned/provisioned for this exact
+        // disposable account; the administrator's inherited TEMP is not ours.
+        var expectedRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Weave-CI-Public-" + Environment.UserName[5..]);
+        if (!Path.GetFullPath(isolatedRoot).Equals(expectedRoot, StringComparison.OrdinalIgnoreCase) ||
+            !Directory.Exists(expectedRoot) || (File.GetAttributes(expectedRoot) & FileAttributes.ReparsePoint) != 0)
+            throw new IOException("Public fixture root did not match the disposable account.");
+        var path = Path.Combine(expectedRoot, "run-" + Guid.NewGuid().ToString("N"));
+        if (Directory.Exists(path)) throw new IOException("Public fixture run already exists.");
+        var folder = Directory.CreateDirectory(path);
+        Environment.SetEnvironmentVariable("TMP", folder.FullName, EnvironmentVariableTarget.Process);
+        Environment.SetEnvironmentVariable("TEMP", folder.FullName, EnvironmentVariableTarget.Process);
+        Console.WriteLine("PUBLIC_ORDINARY_USER_WORK_DIRECTORY_CONFIRMED");
         using var lifetime = new CancellationTokenSource(TimeSpan.FromMinutes(4));
         var token = lifetime.Token;
         // Public-only baseline before starting any packet interception.
@@ -322,7 +349,6 @@ internal static class PublicPathFixture
         var address = addresses.FirstOrDefault(ip => ip.AddressFamily == AddressFamily.InterNetwork && PublicSubscriptionAddress.IsPublic(ip))
             ?? throw new IOException("Public immutable host has no usable IPv4 address.");
         Console.WriteLine("PUBLIC_BASELINE_TLS_AND_SHA_OK");
-        var folder = Directory.CreateTempSubdirectory("Weave-PublicPath-");
         var finished = false;
         try
         {
@@ -349,9 +375,11 @@ internal static class PublicPathFixture
                     {
                         await using var client = await BrokerClient.ConnectAsync(servicePath, token);
                         var broker = BrokerProfile.FromLocal([profile], [relayRoute], profile.Id, node.Id, options);
-                        await client.StartAsync(broker, token);
+                        var runtime = await client.StartAsync(broker, token);
                         using var http = Client(null); // actual Windows route, not explicit proxy
                         result = await FetchAsync(http, token);
+                        if (choice.Name == "A" && result)
+                            await VerifySystemProxyAsync(runtime.MixedPort, folder.FullName, token, tun: true);
                         await client.StopAsync(token);
                         if (client.IsReady) throw new IOException("Owned broker did not retire.");
                     }

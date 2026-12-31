@@ -3,10 +3,6 @@ using Weave.Windows.Core;
 
 namespace Weave.Windows;
 
-internal sealed record Preferences(string? SubscriptionId, string? NodeId, int Mode, int Dns, bool Ipv6, bool Stun, string CustomDns,
-        bool Tun = true, bool ChinaDirect = true, bool Chain = false, string? ChainSubscriptionId = null, string? ChainNodeId = null, string DomainRules = "",
-        string NameRules = "", int Strategy = 0);
-
 internal sealed class WeaveAppModel : IAsyncDisposable
 {
     private readonly string _dataDirectory = AppPaths.DataRoot;
@@ -692,7 +688,7 @@ internal sealed class WeaveAppModel : IAsyncDisposable
         return new(ProfileRefreshResult.Updated, updated, Presentation: publication.Presentation);
     }
 
-    public string? UndoableSubscriptionId => _vault.UndoableId;
+    public IReadOnlyList<string> UndoableSubscriptionIds => _vault.UndoableIds;
 
     internal Task<ArchiveImportOutcome> UndoSubscriptionAsync(SubscriptionRecord expected,
         SubscriptionChoice exitDraft, SubscriptionChoice chainDraft, CancellationToken token)
@@ -756,12 +752,12 @@ internal sealed class WeaveAppModel : IAsyncDisposable
             var routes = AppRoutes.ToArray();
             var options = NetworkOptions;
             if (IsConnected) return;
-            attempt = ConnectionAttempts.Begin(options.RoutingMode, options.EnableTun);
+            attempt = ConnectionAttempts.Begin(options.RoutingMode, options.EnableTun, options.UseSystemProxy);
             ConnectionNotice = null;
             // The presentation is captured from precisely these builder inputs,
             // not from controls that may change during startup or while connected.
             var appliedExit = DashboardExitSelection.Capture(options.RoutingMode, options.EnableTun,
-                subscriptions, subscriptionId, nodeId);
+                subscriptions, subscriptionId, nodeId) with { UsesSystemProxy = options.UseSystemProxy };
             MihomoConfigBuilder.ValidateDnsOptions(options);
             ConnectionAttempts.Progress(attempt.Value, ConnectionAttemptPhase.RetirePrevious);
             recovery = ConnectionRecoveryKind.CorePending;
@@ -774,7 +770,7 @@ internal sealed class WeaveAppModel : IAsyncDisposable
                 lock (_networkEvidenceGate)
                 {
                     Health = ConnectionHealthState.Unchecked;
-                    Status = options.EnableTun ? "正在启动 TUN" : "正在启动系统代理";
+                    Status = options.Capture.StartupKey;
                 }
                 // The UI must see the current startup phase while the actual
                 // builder/ready wait is pending, not only after core startup.
@@ -812,7 +808,7 @@ internal sealed class WeaveAppModel : IAsyncDisposable
                             "timeout" => L.T("W-S04：核心服务启动超时。请检查其他 VPN 占用的 TUN 和 IPv4/IPv6 适配器状态后重试。"),
                             _ => L.T("W-S02：核心服务未能启动连接。请检查订阅、路由设置和其他客户端的 TUN 状态。"),
                         }, error); }
-                    PublishActiveConnection(new(runtime.MixedPort, true, screened.SavedCounts(runtime.ProviderNodeCounts)) { TunIpv6 = broker.TunIpv6 }, appliedExit);
+                    PublishActiveConnection(new(runtime.MixedPort, true, screened.SavedCounts(runtime.ProviderNodeCounts)) { TunIpv6 = broker.TunIpv6, UseSystemProxy = options.UseSystemProxy }, appliedExit);
                 }
                 else
                 {
@@ -828,7 +824,7 @@ internal sealed class WeaveAppModel : IAsyncDisposable
                     if (!validation.IsValid) throw new InvalidDataException(L.F($"Mihomo 配置校验失败：{validation.Diagnostics}"));
                     ConnectionAttempts.Progress(attempt.Value, ConnectionAttemptPhase.LocalStart);
                     await process.StartAsync(bundle, cancellationToken).ConfigureAwait(false);
-                    PublishActiveConnection(new(bundle.MixedPort, false, screened.SavedCounts(bundle.ProviderNodeCounts)), appliedExit);
+                    PublishActiveConnection(new(bundle.MixedPort, false, screened.SavedCounts(bundle.ProviderNodeCounts)) { UseSystemProxy = options.UseSystemProxy }, appliedExit);
                 }
                 ConnectionNotice = screened.Notice;
                 if (!IsConnected) throw new IOException(L.T("核心在启动时退出，请检查权限及配置。"));
@@ -837,8 +833,8 @@ internal sealed class WeaveAppModel : IAsyncDisposable
                 // Publish only the provider identities the actual session reports.
                 _nodeProbeSession.Publish(endpoint, subscriptions);
                 // HKCU and its encrypted recovery record remain owned by the original user.
-                ConnectionAttempts.Progress(attempt.Value, ConnectionAttemptPhase.SystemProxy);
-                _systemProxy.Enable(endpoint.MixedPort);
+                if (endpoint.UseSystemProxy) ConnectionAttempts.Progress(attempt.Value, ConnectionAttemptPhase.SystemProxy);
+                endpoint.Capture.ApplySystemProxy(endpoint.MixedPort, _systemProxy.Enable);
                 if (!IsConnected) throw new IOException(L.T("内核在应用系统设置时退出，已取消连接"));
                 ConnectionAttempts.Progress(attempt.Value, ConnectionAttemptPhase.HealthCheck);
                 var check = BeginStartupHealthCheck(endpoint, cancellationToken);
@@ -952,7 +948,7 @@ internal sealed class WeaveAppModel : IAsyncDisposable
                     Health = health;
                     Status = health != ConnectionHealthState.Reachable ? "内核运行中 · 网络待确认" :
                         options.RoutingMode == RoutingMode.Direct ? "直连 · 不经过代理节点" :
-                        options.EnableTun ? "已连接 · TUN + 系统代理" : "已连接 · 系统代理";
+                        options.Capture.ConnectedKey;
                 }
                 return true;
             }

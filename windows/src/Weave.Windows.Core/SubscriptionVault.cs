@@ -21,10 +21,14 @@ public sealed class SubscriptionVault
     private readonly ISecretProtector _protector;
     private readonly object _gate = new();
 
-    // Only the most recent reviewed replacement can be undone. Never persist a second
-    // vault or keep the replaced profile's keys in plaintext between operations.
-    private (string Id, byte[] Previous, byte[] CurrentDigest, string? RenamedDisplayName)? _undo;
-    public string? UndoableId { get { lock (_gate) return _undo?.Id; } }
+    // One most-recent reviewed replacement per source, bounded across sources.
+    // No persistent second vault and no additional plaintext secrets. The newest
+    // sole slot may exceed the shared budget (the legacy single-slot behavior).
+    internal const int MaxUndoSources = 8, UndoBudgetBytes = 16 * 1024 * 1024;
+    private sealed record UndoSlot(string Id, byte[] Previous, byte[] CurrentDigest, string? RenamedDisplayName);
+    private readonly List<UndoSlot> _undo = [];
+    public string? UndoableId { get { lock (_gate) return _undo.Count == 0 ? null : _undo[^1].Id; } }
+    public IReadOnlyList<string> UndoableIds { get { lock (_gate) return _undo.AsEnumerable().Reverse().Select(row => row.Id).ToArray(); } }
 
     public SubscriptionVault(string path, ISecretProtector protector)
     {
@@ -149,7 +153,7 @@ public sealed class SubscriptionVault
             }
             token.ThrowIfCancellationRequested();
             SaveUnsafe(records);
-            if (_undo is { } undo && incoming.Any(record => record.Id == undo.Id)) ForgetUndo(undo.Id);
+            foreach (var record in incoming) ForgetUndo(record.Id);
         }
     }
 
@@ -261,9 +265,10 @@ public sealed class SubscriptionVault
             // Only rebind the undo digest for the exact same content operation.
             // Keep its encrypted previous configuration; the ordinary undo path
             // remains unchanged for every other profile and before any rename.
-            var undoBefore = _undo;
-            bool rebindUndo = undoBefore is { } slot && slot.Id == expected.Id;
-            if (rebindUndo && undoBefore is { } current &&
+            var slotIndex = _undo.FindIndex(row => row.Id == expected.Id);
+            var undoBefore = slotIndex >= 0 ? _undo[slotIndex] : null;
+            bool rebindUndo = undoBefore is not null;
+            if (undoBefore is { } current &&
                 !CryptographicOperations.FixedTimeEquals(Fingerprint(durable), current.CurrentDigest))
                 throw new InvalidOperationException(L.T("订阅在预览期间已变化，请重新读取"));
 
@@ -280,7 +285,10 @@ public sealed class SubscriptionVault
                 throw;
             }
             if (renamedDigest is not null && undoBefore is { } prior)
-                _undo = (prior.Id, prior.Previous, renamedDigest, normalized);
+            {
+                CryptographicOperations.ZeroMemory(prior.CurrentDigest);
+                _undo[slotIndex] = prior with { CurrentDigest = renamedDigest, RenamedDisplayName = normalized };
+            }
             // Started atomic save is acknowledged even if the token is now canceled.
             return true;
         }
@@ -319,8 +327,11 @@ public sealed class SubscriptionVault
                 SaveUnsafe(records);
             }
             catch { CryptographicOperations.ZeroMemory(previous); throw; }
-            if (_undo is { } prior) ForgetUndo(prior.Id);
-            _undo = (replacement.Id, previous, digest, null);
+            ForgetUndo(replacement.Id);
+            _undo.Add(new(replacement.Id, previous, digest, null));
+            while (_undo.Count > 1 && (_undo.Count > MaxUndoSources ||
+                _undo.Sum(row => (long)row.Previous.Length) > UndoBudgetBytes))
+                ForgetUndo(_undo[0].Id);
         }
     }
 
@@ -330,7 +341,7 @@ public sealed class SubscriptionVault
         lock (_gate)
         {
             token.ThrowIfCancellationRequested();
-            if (_undo is not { } undo || undo.Id != expected.Id)
+            if (_undo.SingleOrDefault(row => row.Id == expected.Id) is not { } undo)
                 throw new InvalidOperationException(L.T("本次运行没有可撤销的订阅更新"));
             var records = ListUnsafe();
             token.ThrowIfCancellationRequested();
@@ -383,9 +394,12 @@ public sealed class SubscriptionVault
 
     private void ForgetUndo(string id)
     {
-        if (_undo is not { } undo || undo.Id != id) return;
+        var index = _undo.FindIndex(row => row.Id == id);
+        if (index < 0) return;
+        var undo = _undo[index];
         CryptographicOperations.ZeroMemory(undo.Previous);
-        _undo = null;
+        CryptographicOperations.ZeroMemory(undo.CurrentDigest);
+        _undo.RemoveAt(index);
     }
 
     private List<SubscriptionRecord> ListUnsafe()

@@ -90,10 +90,15 @@ public sealed partial class MainWindow
             if (AutomationProperties.GetName(button) != spoken) AutomationProperties.SetName(button, spoken);
         }
         HeroMode.Text = RoutingModeNames[Math.Clamp(RoutingSelector.SelectedIndex, 0, 2)];
-        TunnelLabel.Text = TunToggle.IsOn ? "TUN" : L.T("系统代理");
+        var draftCapture = new ConnectionCapture(TunToggle.IsOn, SystemProxyToggle.IsOn);
+        var shown = view.Selection.CaptureScope;
+        TunnelLabel.Text = shown is { } capture ? L.T(capture.ShortKey) : L.T("接管待确认");
         ModeChip.IsEnabled = RoutingSelector.IsEnabled;
-        TunnelChip.IsEnabled = TunToggle.IsEnabled;
-        ToolTipService.SetToolTip(TunnelChip, TunToggle.IsOn ? L.T("TUN 全设备接管") : L.T("系统代理 · 仅支持代理的应用"));
+        TunnelChip.IsEnabled = TunToggle.IsEnabled && SystemProxyToggle.IsEnabled;
+        var captureHelp = shown is { } current ? L.T(current.DetailKey) : L.T("无法确认本次接管方式");
+        if (view.Source != DashboardExitSource.Draft && shown != draftCapture)
+            captureHelp += "\n" + L.T("下次连接") + " · " + L.T(draftCapture.ScopeKey);
+        ToolTipService.SetToolTip(TunnelChip, captureHelp);
     }
 
     private static string ProfileLine(DashboardExitSelection selection) =>
@@ -109,12 +114,31 @@ public sealed partial class MainWindow
 
     private void TunnelChip_Click(object sender, RoutedEventArgs e)
     {
-        if (!_initialized || _closed || !TunToggle.IsEnabled) return;
-        ShowChoices(TunnelChip, new[] { L.T("TUN 全设备接管"), L.T("系统代理 · 仅支持代理的应用") }, TunToggle.IsOn ? 0 : 1,
-            index => TunToggle.IsOn = index == 0, () => TunToggle.IsEnabled);
+        if (!_initialized || _closed || !TunToggle.IsEnabled || !SystemProxyToggle.IsEnabled) return;
+        var draft = new ConnectionCapture(TunToggle.IsOn, SystemProxyToggle.IsOn);
+        ShowChoices(TunnelChip, Enumerable.Range(0, 4).Select(i => L.T(ConnectionCapture.FromIndex(i).ChoiceKey)).ToArray(),
+            draft.Index, SelectCaptureMode, () => TunToggle.IsEnabled && SystemProxyToggle.IsEnabled,
+            menu =>
+            {
+                if (_model.CaptureNetworkEvidence() is not { } lease || lease.Bundle is not { UseSystemProxy: false } endpoint) return;
+                var copy = new MenuFlyoutItem { Text = L.T("复制本地代理入口") };
+                copy.Click += (_, _) =>
+                {
+                    if (_closed || _shuttingDown || !_model.IsCurrentNetworkEvidence(lease)) return;
+                    CopyText("127.0.0.1:" + endpoint.MixedPort.ToString(System.Globalization.CultureInfo.InvariantCulture), L.T("已复制本地代理入口"));
+                };
+                menu.Items.Add(new MenuFlyoutSeparator()); menu.Items.Add(copy);
+            });
     }
 
-    private void ShowChoices(Button anchor, string[] labels, int current, Action<int> choose, Func<bool> allowed)
+    private void SelectCaptureMode(int index)
+    {
+        var choice = ConnectionCapture.FromIndex(index);
+        TunToggle.IsOn = choice.Tun;
+        SystemProxyToggle.IsOn = choice.SystemProxy;
+    }
+
+    private void ShowChoices(Button anchor, string[] labels, int current, Action<int> choose, Func<bool> allowed, Action<MenuFlyout>? append = null)
     {
         var menu = new MenuFlyout { Placement = FlyoutPlacementMode.Top };
         for (var i = 0; i < labels.Length; i++)
@@ -124,6 +148,7 @@ public sealed partial class MainWindow
             item.Click += (_, _) => { if (!_closed && !_shuttingDown && allowed()) choose(index); };
             menu.Items.Add(item);
         }
+        append?.Invoke(menu);
         menu.ShowAt(anchor);
     }
 

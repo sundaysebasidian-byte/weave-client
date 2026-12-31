@@ -46,10 +46,10 @@ internal sealed class CoreReadinessTimeoutException(CoreReadinessStage stage, Op
 internal sealed record ConnectionAttemptSnapshot(
     int Schema, DateTimeOffset Started, DateTimeOffset Updated, long ElapsedMs,
     RoutingMode Mode, bool Tun, ConnectionAttemptPhase Phase, ConnectionAttemptOutcome Outcome,
-    ConnectionFailureKind Failure, CoreReadinessStage Readiness, ConnectionRecoveryKind Recovery)
+    ConnectionFailureKind Failure, CoreReadinessStage Readiness, ConnectionRecoveryKind Recovery, bool SystemProxy = true)
 {
     internal static bool IsValid(ConnectionAttemptSnapshot? s) =>
-        s is { Schema: 1, ElapsedMs: >= 0 and <= 600000 } &&
+        s is { Schema: 1 or 2, ElapsedMs: >= 0 and <= 600000 } && (s.Schema != 1 || s.SystemProxy) &&
         s.Started != default && s.Updated >= s.Started &&
         Enum.IsDefined(s.Mode) && Enum.IsDefined(s.Phase) && Enum.IsDefined(s.Outcome) &&
         Enum.IsDefined(s.Failure) && Enum.IsDefined(s.Readiness) && Enum.IsDefined(s.Recovery);
@@ -109,14 +109,18 @@ internal sealed class ConnectionAttemptJournal
             using var parsed = JsonDocument.Parse(bytes.ToArray());
             if (parsed.RootElement.ValueKind != JsonValueKind.Object) return null;
             var names = new HashSet<string>(StringComparer.Ordinal);
-            if (parsed.RootElement.EnumerateObject().Any(p => !names.Add(p.Name)) || names.Count != 11) return null;
+            if (parsed.RootElement.EnumerateObject().Any(p => !names.Add(p.Name))) return null;
+            if (!parsed.RootElement.TryGetProperty("Schema", out var schema) || schema.ValueKind != JsonValueKind.Number ||
+                !schema.TryGetInt32(out var version) ||
+                !(version == 1 && names.Count == 11 && !names.Contains("SystemProxy") ||
+                  version == 2 && names.Count == 12 && names.Contains("SystemProxy"))) return null;
             var result = JsonSerializer.Deserialize<ConnectionAttemptSnapshot>(bytes, Json);
             return ConnectionAttemptSnapshot.IsValid(result) ? result : null;
         }
         catch (JsonException) { return null; }
     }
 
-    internal long Begin(RoutingMode mode, bool tun)
+    internal long Begin(RoutingMode mode, bool tun, bool systemProxy = true)
     {
         long owner;
         lock (_gate)
@@ -125,8 +129,8 @@ internal sealed class ConnectionAttemptJournal
             owner = ++_generation;
             _start = _clock.GetTimestamp();
             var utc = _clock.GetUtcNow();
-            _latest = new(1, utc, utc, 0, mode, tun, ConnectionAttemptPhase.Preflight,
-                ConnectionAttemptOutcome.Running, ConnectionFailureKind.None, CoreReadinessStage.Unknown, ConnectionRecoveryKind.NotNeeded);
+            _latest = new(2, utc, utc, 0, mode, tun, ConnectionAttemptPhase.Preflight,
+                ConnectionAttemptOutcome.Running, ConnectionFailureKind.None, CoreReadinessStage.Unknown, ConnectionRecoveryKind.NotNeeded, systemProxy);
             Save();
         }
         Notify();
