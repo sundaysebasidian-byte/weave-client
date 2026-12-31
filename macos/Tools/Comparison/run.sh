@@ -90,6 +90,10 @@ if [[ -n "${3:-}" ]]; then
   "$w/window" environment
   # Keep independent signed-package acceptance available if the previous
   # client's install UI is unavailable, without silently installing anything.
+  if [[ "${SUSTAINED:-0}" == 1 ]]; then
+    python3 -u "$tools/compare.py" "$out" "$w" "$probe" "$old" "${new[0]}"
+    exit 0
+  fi
   if [[ "${OTA_ONLY:-0}" == 1 ]]; then
     python3 -u "$tools/ota.py" "$out" "$w" "$old" "${new[0]}"
     exit 0

@@ -1,0 +1,54 @@
+name: macOS paired signed load verification
+on:
+  push:
+    branches: [macos/0.4-delivery-check]
+    paths: ['.github/workflows/macos-signed-load.yml']
+permissions:
+  contents: read
+env:
+  SUSTAINED: "1"
+  RELEASE_SHA: 'b9e939631b36f29e524e216848e2a8ab864364c00c53764a451d4454bd7df810'
+  SIGNED_HEAD: 'ee5befa0d9644ad0f246c805a05815fcba961ef2'
+  REPO: 'sundaysebasidian-byte/weave-client'
+jobs:
+  paired:
+    if: github.repository_id == '1335945585' && github.repository_owner_id == '292981763'
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.13'
+      - name: Compare the two public signed bundles in both orders without rebuilding the apps
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          cd "$RUNNER_TEMP"
+          mkdir -p receipt
+          for target in old new; do
+            if test "$target" = old; then
+              version=0.3.0
+              digest=f7301de58dfddccdff6c5181594a495c0cb6952a41d61bce08c074d4a692d10f
+            else
+              version=0.4.0
+              digest="$RELEASE_SHA"
+            fi
+            curl -fsSL --retry 2 --max-time 120 -o "$target.zip" "https://github.com/$REPO/releases/download/macos-v$version/Weave-macOS-$version-arm64.zip"
+            echo "$digest  $target.zip" | shasum -a 256 -c -
+            ditto -x -k "$target.zip" "$target"
+            codesign --verify --deep --strict -R '=identifier "io.weave.client.macos" and certificate leaf = H"B084291FCB0CB32612587DAE7C7F4E21B7AEF099"' "$target/Weave.app"
+            test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$target/Weave.app/Contents/Info.plist")" = "$version"
+            codesign -dv "$target/Weave.app" 2>&1 | grep -E '^Identifier|^TeamIdentifier|^Signature'
+          done
+          cd "$GITHUB_WORKSPACE"
+          bash macos/Tools/Comparison/run.sh "$RUNNER_TEMP/receipt" "$RUNNER_TEMP/old/Weave.app" "$RUNNER_TEMP/new/Weave.app"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Weave-paired-signed
+          path: ${{ runner.temp }}/receipt
+          retention-days: 7
+          if-no-files-found: ignore

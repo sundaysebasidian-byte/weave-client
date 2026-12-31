@@ -271,6 +271,17 @@ def pair(app,tun,iteration,seconds):
         assert capture(label+"-open")
         time.sleep(10)
         measure(label+"-home",ids,proxy,30,False)
+        if os.environ.get("SUSTAINED")=="1":
+            # The original 3-second limit test varied strongly. Compare both
+            # signed clients on a longer window with the UI visible and closed.
+            measure(label+"-hot",ids,proxy,30,True)
+            measure(label+"-capacity",ids,proxy,12,True,0)
+            key("w")
+            assert not capture(label+"-closed")
+            time.sleep(3)
+            measure(label+"-background",ids,proxy,12,True,0)
+            measure(label+"-idle",ids,proxy,30,False)
+            return
         if app==new and not tun:
             capture("production-connected")
             publish_test_window("production-connected")
@@ -383,6 +394,14 @@ with OriginServer(("127.0.0.1",18999),Origin) as server:
     if not clean:print("Skipped comparison to old copy: not the rolled-back 0.3.0")
     vault=pathlib.Path.home()/"Library/Application Support/Weave/subscriptions.enc"
     baseline=hashlib.sha256(vault.read_bytes()).digest()
+    if os.environ.get("SUSTAINED")=="1":
+        assert clean
+        for mode in [True,False]:
+            for n,order in enumerate(([new,old],[old,new]),1):
+                for app in order:
+                    pair(app,mode,n,30)
+                    assert hashlib.sha256(vault.read_bytes()).digest()==baseline
+        sys.exit(0)
     for mode in [False,True]:
         for app in ([old,new] if clean else [new]):
             pair(app,mode,2,30)
