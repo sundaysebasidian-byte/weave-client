@@ -9,7 +9,9 @@ import WeaveCoreRuntime
 /// A long rule list used to build every row, with its switch and popover, and keep them for good.
 @Suite("Routes page", .serialized) @MainActor
 struct RoutesPageTests {
-    @Test func aLongRuleListBuildsOnlyTheRowsNearTheWindow() async throws {
+    /// Runs with the page pictures: laying out a whole page holds the main thread other tests need.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["WEAVE_UI_SNAPSHOT_DIR"] != nil))
+    func aLongRuleListBuildsOnlyTheRowsNearTheWindow() async throws {
         _ = NSApplication.shared
         let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("WeaveRoutes-\(UUID())")
         let suite = "WeaveRoutes.\(UUID())"
