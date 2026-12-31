@@ -81,22 +81,29 @@ package struct CoreTelemetry: Sendable {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         let all = try JSONDecoder().decode(Reply.self, from: data).connections ?? []
-        return all.sorted { ($0.download ?? 0) &+ ($0.upload ?? 0) > ($1.download ?? 0) &+ ($1.upload ?? 0) }
-            .prefix(CoreConnection.maxCount)
-            .map { item in
-                let host = item.metadata.host.flatMap { $0.isEmpty ? nil : $0 } ?? item.metadata.destinationIP ?? ""
-                // Fractions of a second beyond milliseconds are not accepted by the formatter.
-                let start = item.start.map { $0.replacingOccurrences(of: #"\.\d+"#, with: ".000", options: .regularExpression) }
-                return CoreConnection(
-                    id: clipped(item.id, 64), host: clipped(host, 253),
-                    port: UInt16(item.metadata.destinationPort ?? "") ?? 0,
-                    network: clipped(item.metadata.network ?? "", 8),
-                    process: clipped(item.metadata.processPath ?? "", 1024),
-                    exit: clipped(item.chains?.first ?? "", 340),
-                    rule: clipped([item.rule, item.rulePayload].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " "), 320),
-                    upload: item.upload ?? 0, download: item.download ?? 0,
-                    started: start.flatMap { formatter.date(from: $0) }.map { UInt64(max(0, $0.timeIntervalSince1970)) } ?? 0)
+        let busiest = all.map { item -> (bytes: UInt64, connection: CoreConnection) in
+            let upload: UInt64 = item.upload ?? 0
+            let download: UInt64 = item.download ?? 0
+            let name: String = item.metadata.host ?? ""
+            let host: String = name.isEmpty ? item.metadata.destinationIP ?? "" : name
+            // Fractions of a second beyond milliseconds are not accepted by the formatter.
+            var started: UInt64 = 0
+            if let text = item.start?.replacingOccurrences(of: #"\.\d+"#, with: ".000", options: .regularExpression),
+               let date = formatter.date(from: text) {
+                started = UInt64(max(0, date.timeIntervalSince1970))
             }
+            let rule: String = [item.rule ?? "", item.rulePayload ?? ""].filter { !$0.isEmpty }.joined(separator: " ")
+            let port: UInt16 = UInt16(item.metadata.destinationPort ?? "") ?? 0
+            let exit: String = item.chains?.first ?? ""
+            let connection = CoreConnection(
+                id: clipped(item.id, 64), host: clipped(host, 253), port: port,
+                network: clipped(item.metadata.network ?? "", 8),
+                process: clipped(item.metadata.processPath ?? "", 1024),
+                exit: clipped(exit, 340), rule: clipped(rule, 320),
+                upload: upload, download: download, started: started)
+            return (upload &+ download, connection)
+        }
+        return busiest.sorted { $0.bytes > $1.bytes }.prefix(CoreConnection.maxCount).map(\.connection)
     }
 
     private static func clipped(_ value: String, _ limit: Int) -> String {
