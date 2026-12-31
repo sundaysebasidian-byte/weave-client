@@ -415,7 +415,6 @@
   "保存规则": "Save rule",
   "固定节点（仅固定节点时使用）": "Node (specific-node routing only)",
   "自订域名 / IP 规则": "Custom domain / IP rules",
-  "每行一条：DOMAIN-SUFFIX,example.com,DIRECT。也可使用 PROXY 或 REJECT；支持 DOMAIN、IP-CIDR、IP-CIDR6。应用规则优先。": "One rule per line: DOMAIN-SUFFIX,example.com,DIRECT. PROXY and REJECT are also supported, along with DOMAIN, IP-CIDR and IP-CIDR6. App rules take priority.",
   "检查并保存规则": "Validate and save",
   "导入订阅": "Import subscription",
   "本地导入内容使用 Windows DPAPI 加密保存；远程订阅只接受 HTTPS。": "Imported content is encrypted with Windows DPAPI. Remote subscriptions require HTTPS.",
@@ -998,5 +997,7 @@
   "请填写名称": "Enter a name",
   "网站分组": "Website groups",
   "域名解析": "Name resolution",
-  "每行一条：域名 = IP，或域名 = 加密 DNS 地址。局域网 DNS 写成 udp://IP。": "One per line: domain = IP, or domain = encrypted DNS address. Write a DNS server in your network as udp://IP."
+  "每行一条：域名 = IP，或域名 = 加密 DNS 地址。局域网 DNS 写成 udp://IP。": "One per line: domain = IP, or domain = encrypted DNS address. Write a DNS server in your network as udp://IP.",
+  "每行一条：DOMAIN-SUFFIX,example.com,DIRECT。也可使用 PROXY 或 REJECT；支持 DOMAIN、IP-CIDR、IP-CIDR6。应用规则优先也可以直接粘贴 Clash 规则或整份配置。": "One rule per line: DOMAIN-SUFFIX,example.com,DIRECT. PROXY and REJECT are also supported, along with DOMAIN, IP-CIDR and IP-CIDR6. App rules take priority. You can also paste Clash rules or a whole configuration.",
+  "已转换 Clash 规则：保留 {0} 条，跳过 {1} 条不支持的。核对后再点保存。": "Converted from Clash: {0} rules kept, {1} unsupported ones left out. Check them, then save."
 }

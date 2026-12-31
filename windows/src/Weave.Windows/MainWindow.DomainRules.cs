@@ -232,6 +232,13 @@ public sealed partial class MainWindow
             return;
         }
         var text = DomainRulesBox.Text;
+        if (ClashRuleText.Convert(text) is { } converted)
+        {
+            // Shown first: which rules were left out, and what they now do, is for the user to check.
+            DomainRulesBox.Text = converted.Text.Replace('\n', '\r');
+            ShowDomainValidation(L.F($"已转换 Clash 规则：保留 {converted.Kept} 条，跳过 {converted.Skipped} 条不支持的。核对后再点保存。"));
+            return;
+        }
         var changed = _domainDraft.Differs(text);
         try
         {

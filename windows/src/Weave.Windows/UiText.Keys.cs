@@ -77,7 +77,7 @@ public sealed partial class UiText
     public string NodeSpecificNodeRoutingOnly => L.T("固定节点（仅固定节点时使用）");
     public string Delete => L.T("删除");
     public string CustomDomainIPRules => L.T("自订域名 / IP 规则");
-    public string OneRulePerLineDOMAINSUFFIXExample => L.T("每行一条：DOMAIN-SUFFIX,example.com,DIRECT。也可使用 PROXY 或 REJECT；支持 DOMAIN、IP-CIDR、IP-CIDR6。应用规则优先。");
+    public string OneRulePerLineDOMAINSUFFIXExample => L.T("每行一条：DOMAIN-SUFFIX,example.com,DIRECT。也可使用 PROXY 或 REJECT；支持 DOMAIN、IP-CIDR、IP-CIDR6。应用规则优先也可以直接粘贴 Clash 规则或整份配置。");
     public string ValidateAndSave => L.T("检查并保存规则");
     public string RestoreSavedRules => L.T("恢复已保存文本");
     public string PreviewCustomRules => L.T("离线匹配预览");
