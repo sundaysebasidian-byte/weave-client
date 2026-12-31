@@ -49,7 +49,7 @@ public enum UpdateFeed {
         for entry in list {
             guard let tag = entry["tag_name"] as? String, tag.hasPrefix(tagPrefix),
                   entry["draft"] as? Bool == false, entry["prerelease"] as? Bool == false,
-                  let version = AppVersion(String(tag.dropFirst(tagPrefix.count))), version.pre.isEmpty, version > current,
+                  let version = AppVersion(String(tag.dropFirst(tagPrefix.count))), version.pre.isEmpty, tag == tagPrefix + version.description, version > current,
                   best.map({ version > $0.0 }) ?? true,
                   let assets = entry["assets"] as? [[String: Any]] else { continue }
             let name = assetName(version.description)
@@ -60,7 +60,7 @@ public enum UpdateFeed {
                   let digest = asset["digest"] as? String, digest.hasPrefix("sha256:"),
                   let size = asset["size"] as? Int, size > 0, size <= maxPackageBytes else { continue }
             let hex = String(digest.dropFirst(7)).lowercased()
-            guard hex.count == 64, hex.allSatisfy(\.isHexDigit) else { continue }
+            guard hex.count == 64, hex.utf8.count == 64, hex.allSatisfy(\.isHexDigit) else { continue }
             best = (version, Release(version: version.description, url: url, sha256: hex, size: size, page: page))
         }
         return best?.1
