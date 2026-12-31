@@ -184,5 +184,9 @@ public sealed partial class UiText
     public string NetworkLabel => L.T("网络");
     public string NodeQuality => L.T("节点质量");
     public string ProxyLabel => L.T("代理");
+    public string EncryptedBackupLabel => L.T("加密备份");
+    public string EncryptedBackupNote => L.T("订阅、分流和域名解析，与安卓、Mac 版通用。");
+    public string ExportBackup => L.T("导出备份");
+    public string RestoreBackup => L.T("恢复备份");
     public string SyncNote => L.T("手机与电脑连接同一网络，不上传云端；链接和二维码含密钥，请勿公开。");
 }

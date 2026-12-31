@@ -302,6 +302,26 @@ internal sealed class WeaveAppModel : IAsyncDisposable
         _libraryPublication.RequireUsable();
     }
 
+    internal BackupContent ReadBackup(IReadOnlyDictionary<string, string> entries, BackupContent current, CancellationToken token) =>
+        BackupDocument.ReadAdditions(entries, current, _importer, token);
+
+    /// <summary>Subscriptions first: the exits name them.</summary>
+    internal async Task AddFromBackupAsync(BackupContent added, CancellationToken token)
+    {
+        RequireLibraryReady();
+        if (added.Subscriptions.Count > 0)
+        {
+            var outcome = await _libraryPublication.CommitAndPublishAsync<SubscriptionRecord>(async () =>
+            {
+                await Task.Run(() => _vault.Merge(added.Subscriptions, token), token);
+                return added.Subscriptions;
+            }, ReplaceInCollection);
+            if (outcome.Presentation == ArchivePresentation.LibraryReopenRequired) RequireLibraryReady();
+        }
+        if (added.Services.Count > 0) await SaveServicesAsync([.. Services, .. added.Services]);
+        foreach (var route in added.Apps) await AddOrReplaceRouteAsync(route);
+    }
+
     internal Task<ArchiveImportOutcome> ImportArchiveAddsAsync(IReadOnlyList<ArchivedProvider> approved, CancellationToken token)
     {
         RequireLibraryReady();

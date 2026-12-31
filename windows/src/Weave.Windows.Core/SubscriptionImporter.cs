@@ -27,12 +27,12 @@ public sealed class SubscriptionImporter : IDisposable
         }) { Timeout = Timeout.InfiniteTimeSpan };
     }
 
-    public SubscriptionRecord ImportText(string name, string source, string payload)
+    public SubscriptionRecord ImportText(string name, string source, string payload, SubscriptionOptions? options = null)
     {
         if (string.IsNullOrWhiteSpace(payload) || Encoding.UTF8.GetByteCount(payload) > MaxBytes)
             throw new InvalidDataException(L.T("订阅为空或超过 5 MiB"));
         var (clash, other) = NodeDocuments.Read(payload);
-        if (other is not null) return MakeRecord(name, source, other.Nodes, other.Skipped);
+        if (other is not null) return MakeRecord(name, source, other.Nodes, other.Skipped, options);
         var root = ClashPayloadParser.Read(clash!);
         var nodes = ReadInlineNodes(root);
         foreach (var provider in Providers(root))
@@ -42,7 +42,7 @@ public sealed class SubscriptionImporter : IDisposable
                 throw new InvalidDataException(L.T("配置含外部节点提供器。请导入 HTTPS 订阅链接，或从原客户端导出包含全部节点的配置。"));
             foreach (var node in new ProviderRules(provider).Apply(embedded.Children)) nodes.Add(node);
         }
-        return MakeRecord(name, source, nodes);
+        return MakeRecord(name, source, nodes, options: options);
     }
 
     public async Task<SubscriptionRecord> ImportUrlAsync(string name, string source, CancellationToken cancellationToken = default, SubscriptionOptions? options = null)

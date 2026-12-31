@@ -2,7 +2,7 @@ namespace Weave.Windows.Core;
 
 internal enum ImportIngressKind
 {
-    None, SubscriptionFile, QrImage, ProviderArchive, TransferInvitation, RemoteSubscription, SubscriptionText,
+    None, SubscriptionFile, QrImage, ProviderArchive, EncryptedBackup, TransferInvitation, RemoteSubscription, SubscriptionText,
 }
 
 // Intent only: no clipboard access, parsing credentials, network or storage.
@@ -26,6 +26,7 @@ internal static class ImportIngress
             SingleStoragePath(1, path);
             var extension = Path.GetExtension(path);
             if (extension.Equals(".zip", StringComparison.OrdinalIgnoreCase)) return ImportIngressKind.ProviderArchive;
+            if (extension.Equals(".weavebackup", StringComparison.OrdinalIgnoreCase)) return ImportIngressKind.EncryptedBackup;
             if (extension.ToLowerInvariant() is ".png" or ".jpg" or ".jpeg" or ".bmp" or ".webp") return ImportIngressKind.QrImage;
             return ImportIngressKind.SubscriptionFile;
         }

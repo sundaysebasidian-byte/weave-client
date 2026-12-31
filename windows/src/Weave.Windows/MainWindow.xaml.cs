@@ -249,6 +249,7 @@ public sealed partial class MainWindow : Window
                 _model.InitialPreferences?.CustomDns ?? _lastPreferenceView.CustomDns);
             _dataLoaded = true;
             InitializeScheduledSubscriptionChecks();
+            InitializeBackupFolder();
             SubscriptionsPanel.IsEnabled = NodesPanel.IsEnabled = ReceiveButton.IsEnabled = ShareStartButton.IsEnabled = true;
             DomainRulesBox.IsEnabled = DomainRuleSaveButton.IsEnabled = true;
             RouteReadWarning.Visibility = Visibility.Collapsed;
@@ -426,6 +427,11 @@ public sealed partial class MainWindow : Window
             if (Path.GetExtension(path).Equals(".zip", StringComparison.OrdinalIgnoreCase))
             {
                 await PreviewProviderArchiveAsync(path, token);
+                return;
+            }
+            if (Path.GetExtension(path).Equals(".weavebackup", StringComparison.OrdinalIgnoreCase))
+            {
+                await RestoreBackupAsync(path, token);
                 return;
             }
             await ImportAndSelectNewAsync(() => _model.ImportFileWithReceiptAsync(SubscriptionNameBox.Text, path, token,

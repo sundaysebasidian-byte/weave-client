@@ -8,8 +8,10 @@ namespace Weave.Windows;
 internal static class DesktopFilePicker
 {
     internal static string? Open(IntPtr owner, string? filter = null) =>
-        Pick(owner, filter ?? L.T("订阅配置或 Weave 导出包\0*.yaml;*.yml;*.json;*.txt;*.zip\0\0"), false, "");
+        Pick(owner, filter ?? L.T("订阅配置或 Weave 导出包\0*.yaml;*.yml;*.json;*.txt;*.zip;*.weavebackup\0\0"), false, "");
     internal static string? SaveZip(IntPtr owner) => Pick(owner, L.T("ZIP 配置包\0*.zip\0\0"), true, "Weave-subscriptions.zip", "zip");
+    internal static string? OpenBackup(IntPtr owner) => Pick(owner, L.T("Weave 加密备份\0*.weavebackup\0\0"), false, "");
+    internal static string? SaveBackup(IntPtr owner) => Pick(owner, L.T("Weave 加密备份\0*.weavebackup\0\0"), true, "Weave.weavebackup", "weavebackup");
     internal static string? SaveDiagnosticText(IntPtr owner) =>
         Pick(owner, L.T("脱敏检测文本\0*.txt\0\0"), true, "Weave-diagnostics.txt", "txt", promptOverwrite: false);
     // The existing isolated UI self-test checks the actual SDK layout without opening a dialog.
