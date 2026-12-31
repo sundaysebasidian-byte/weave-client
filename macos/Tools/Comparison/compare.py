@@ -159,7 +159,7 @@ def measure(label,ids,proxy,seconds,load):
 
 def service(app):
     cmd("codesign","--verify","--deep","--strict",app)
-    cmd("codesign","-d","--extract-certificates",str(w/"leaf"),app)
+    cmd("codesign","-d","--extract-certificates="+str(w/"leaf"),app)
     digest=hashlib.sha1((w/"leaf0").read_bytes()).hexdigest()
     if app==old:assert digest=="b084291fcb0cb32612587dae7c7f4e21b7aef099"
     (w/"installed").touch()
@@ -170,17 +170,20 @@ def key(k,shift=False):
     cmd(w/"window","active")
     time.sleep(.4)
     mods="{command down, shift down}" if shift else "command down"
-    cmd("osascript","-e",f'tell application "System Events" to keystroke "{k}" using {mods}',check=False)
+    try:
+        subprocess.run(["osascript","-e",f'tell application "System Events" to keystroke "{k}" using {mods}'], timeout=8)
+    except subprocess.TimeoutExpired:
+        print("System Events timed out")
     time.sleep(1.6)
 
-def pair(app,tun,round,seconds):
-    label=("previous" if app==old else "candidate")+"-"+("tun" if tun else "proxy")+f"-{round}"
+def pair(app,tun,iteration,seconds):
+    label=("previous" if app==old else "candidate")+"-"+("tun" if tun else "proxy")+f"-{iteration}"
     print("BEGIN",label)
     before=device()
     assert not before.startswith("utun") and not proxy_port()
     cmd("defaults","write",bundle,"weave.macos.tun-enabled","-bool",str(tun).lower())
-    if tun:service(app)
     try:
+        if tun:service(app)
         start=now()
         cmd("open","-n",app)
         ids,proxy=wait_ready(tun)
@@ -212,7 +215,7 @@ def pair(app,tun,round,seconds):
         for _ in range(100):
             if not pids(False):break
             time.sleep(.2)
-        if tun:
+        if tun and (w/"installed").exists():
             cmd("sudo","/bin/sh",data=cmd(probe,"comparison-remove"))
             (w/"installed").unlink()
         assert not pids(False) and not proxy_port() and device()==before
@@ -229,6 +232,6 @@ with OriginServer(("127.0.0.1",18999),Origin) as server:
                     print("ERROR",type(error).__name__,str(error)[:360])
                     issues.append((mode,n,app==new))
                     if pids(False) or proxy_port() or device().startswith("utun"):raise
-                    break
+                    continue
             if issues: break
     assert not issues,issues

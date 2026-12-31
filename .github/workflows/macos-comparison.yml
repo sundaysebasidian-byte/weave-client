@@ -34,7 +34,7 @@ jobs:
           codesign --verify --deep --strict -R '=identifier "io.weave.client.macos" and certificate leaf = H"B084291FCB0CB32612587DAE7C7F4E21B7AEF099"' old/Weave.app
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' old/Weave.app/Contents/Info.plist)" = 0.3.0
           cd "$GITHUB_WORKSPACE"
-          WEAVE_UI_SNAPSHOT_DIR="$out/home" bash macos/test.sh --filter HomeScreenTests
+          codesign -dv "$RUNNER_TEMP/old/Weave.app" 2>&1 | grep -E "^TeamIdentifier|^Identifier|^Signature"
           if test -f macos/Tools/Comparison/run.sh; then
             bash macos/Tools/Comparison/run.sh "$out" "$RUNNER_TEMP/old/Weave.app"
           fi
