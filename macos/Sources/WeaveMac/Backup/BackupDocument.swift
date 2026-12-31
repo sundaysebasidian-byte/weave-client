@@ -18,6 +18,21 @@ struct BackupContent: Sendable {
     var skipped = 0
 }
 
+/// What Android's local rule validator accepts; one row it rejects would refuse the whole restore.
+private enum AndroidRules {
+    static func domain(_ value: String) -> Bool {
+        value.lowercased().wholeMatch(of: #/(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}/#) != nil
+    }
+
+    static func keyword(_ value: String) -> Bool {
+        value.lowercased().wholeMatch(of: #/[a-z0-9][a-z0-9._-]{0,63}/#) != nil
+    }
+
+    static func ports(_ value: String) -> Bool {
+        value.wholeMatch(of: #/[1-9][0-9]{0,4}(?:-[1-9][0-9]{0,4})?/#) != nil
+    }
+}
+
 /// The JSON files inside a backup. Android reads its own files; a Mac also writes its full state
 /// into the manifest, which Android ignores.
 enum BackupDocument {
@@ -148,8 +163,11 @@ enum BackupDocument {
         for group in settings.groups.prefix(32) {
             let members = group.resolve(names).prefix(128).compactMap(reference)
             guard !members.isEmpty, group.hops.allSatisfy({ reference($0) != nil }) else { continue }
+            // Android refuses a whole backup holding a chained manual group. Failover keeps the
+            // chosen member, which `resolve` lists first.
+            let strategy = group.strategy == .manual && group.entry != nil ? .failover : group.strategy
             groups.append(GroupRow(id: group.id.uuidString.lowercased(), name: String(group.name.prefix(40)),
-                                   strategy: groupStrategies[group.strategy]!, members: Array(members),
+                                   strategy: groupStrategies[strategy]!, members: Array(members),
                                    entry: group.entry.flatMap(reference),
                                    via: group.via.isEmpty ? nil : group.via.compactMap(reference)))
         }
@@ -170,19 +188,27 @@ enum BackupDocument {
             guard let (name, group) = action(rule.exit) else { continue }
             let type: String, value: String
             if rule.port != nil || rule.transport != nil {
-                guard rule.kind == .suffix || rule.kind == .domain else { continue }
+                let port = rule.port ?? "1-65535"
+                guard rule.kind == .suffix || rule.kind == .domain, AndroidRules.domain(rule.value), AndroidRules.ports(port) else { continue }
                 type = "DOMAIN_SERVICE"
                 let transport = rule.transport ?? "tcp+udp"
-                value = "\(rule.kind == .suffix ? "+." : "")\(rule.value):\(rule.port ?? "1-65535")/\(transport)"
+                value = "\(rule.kind == .suffix ? "+." : "")\(rule.value.lowercased()):\(port)/\(transport)"
             } else {
                 switch rule.kind {
-                case .domain: type = "DOMAIN"
-                case .suffix: type = "DOMAIN_SUFFIX"
-                case .keyword: type = "DOMAIN_KEYWORD"
-                case .cidr: type = rule.value.contains(":") ? "IP_CIDR6" : "IP_CIDR"
+                case .domain, .suffix:
+                    guard AndroidRules.domain(rule.value) else { continue }
+                    type = rule.kind == .domain ? "DOMAIN" : "DOMAIN_SUFFIX"
+                    value = rule.value
+                case .keyword:
+                    guard AndroidRules.keyword(rule.value) else { continue }
+                    type = "DOMAIN_KEYWORD"
+                    value = rule.value
+                case .cidr:
+                    let six = rule.value.contains(":")
+                    type = six ? "IP_CIDR6" : "IP_CIDR"
+                    value = rule.value.contains("/") ? rule.value : rule.value + (six ? "/128" : "/32")
                 case .port, .network, .process, .geosite, .geoip: continue
                 }
-                value = rule.value
             }
             rules.append(RuleRow(id: rule.id.uuidString.lowercased(), type: type, value: value, action: name,
                                  enabled: rule.enabled, groupId: group))

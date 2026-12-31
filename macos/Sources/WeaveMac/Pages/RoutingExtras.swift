@@ -187,7 +187,7 @@ private struct GroupSheet: View {
                 Spacer()
                 nodeMenu(group.entry.map { ClashNodeNames.display($0.node) } ?? L("不使用"), none: true) { picked in
                     group.entry = picked
-                    if picked == nil { group.via = [] }
+                    if picked == nil { group.via = [] } else { group.via.removeAll { $0 == picked } }
                 }
             }
             if group.entry != nil {

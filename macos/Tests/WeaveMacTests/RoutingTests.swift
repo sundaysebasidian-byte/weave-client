@@ -291,6 +291,32 @@ struct RoutingBuilderTests {
         #expect(!NetworkCheck.isCoreAddress(0x0808_0808))
     }
 
+    @Test func backupsLeaveOutWhatAndroidWouldRefuse() throws {
+        let id = UUID()
+        var content = BackupContent()
+        content.fromMac = true
+        content.subscriptions = [MacSubscription(id: id, name: "One", source: "https://example.com/sub",
+                                                 payload: provider(["Alpha", "Beta"]), nodeCount: 2, updatedAt: Date())]
+        var chain = CustomGroup(name: "Chain", strategy: .manual, members: [NodeRef(subscription: id, node: "Beta")])
+        chain.entry = NodeRef(subscription: id, node: "Alpha")
+        content.routing.groups = [chain]
+        content.routing.rules = [
+            LocalRule(kind: .suffix, value: "cn", exit: .direct),
+            LocalRule(kind: .domain, value: "a.example.com", exit: .direct),
+            LocalRule(kind: .cidr, value: "192.0.2.1", exit: .reject),
+        ]
+        let entries = try BackupDocument.entries(content, appVersion: "0.1.0")
+        func rows(_ name: String) throws -> [[String: Any]] {
+            try #require(JSONSerialization.jsonObject(with: try #require(entries[name])) as? [[String: Any]])
+        }
+        #expect(try rows("local-rules.json").map { $0["value"] as? String } == ["a.example.com", "192.0.2.1/32"])
+        #expect(try rows("custom-groups.json").map { $0["strategy"] as? String } == ["FAILOVER"])
+        // A Mac reads its own full state, so nothing is lost between Macs.
+        let restored = try BackupDocument.read(entries)
+        #expect(restored.routing == content.routing)
+        #expect(restored.skipped == 0)
+    }
+
     @Test func everyShownChineseStringIsTranslated() throws {
         let sources = repository.appendingPathComponent("macos/Sources/WeaveMac")
         let pattern = try NSRegularExpression(pattern: "\\bL\\(\\s*\"((?:[^\"\\\\]|\\\\.)*)\"")
