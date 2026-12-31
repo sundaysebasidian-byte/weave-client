@@ -9,6 +9,7 @@ package final class CoreReadinessProbe: @unchecked Sendable {
     private let listener: NWListener
     // All mutable state belongs to queue, including Network callbacks.
     private var starting: CheckedContinuation<Void, Error>?
+    private var listening = false
     private var stopping = false
     private var listenerCancelled = false
     private var exchanges: [UUID: ReadinessExchange] = [:]
@@ -24,6 +25,7 @@ package final class CoreReadinessProbe: @unchecked Sendable {
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 queue.async {
+                    guard !self.stopping else { continuation.resume(throwing: CancellationError()); return }
                     self.starting = continuation
                     self.listener.stateUpdateHandler = { state in
                         switch state {
@@ -56,8 +58,8 @@ package final class CoreReadinessProbe: @unchecked Sendable {
                             }
                         }
                     }
+                    self.listening = true
                     self.listener.start(queue: self.queue)
-                    if self.stopping { self.listener.cancel() }
                     self.queue.asyncAfter(deadline: .now() + 2) {
                         guard self.starting != nil else { return }
                         self.finishStarting(.failure(WeaveMacError.message("本地就绪响应器未能启动")))
@@ -94,7 +96,9 @@ package final class CoreReadinessProbe: @unchecked Sendable {
 
     private func cancelOnQueue() {
         stopping = true
-        listener.cancel()
+        // A listener cancelled before it is started may never report that it is, and whoever waits
+        // for the session to stop would wait for good.
+        if listening { listener.cancel() } else { listenerCancelled = true }
         for exchange in exchanges.values { exchange.cancel() }
     }
 

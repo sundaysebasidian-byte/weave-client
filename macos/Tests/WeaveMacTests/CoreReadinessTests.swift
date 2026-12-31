@@ -84,7 +84,7 @@ struct CoreReadinessTests {
         #expect(!CoreRuntime.listenerBelongsToProcess(port: runtime.readinessTargetPort, pid: getpid()))
     }
 
-    @Test func alreadyCancelledStartStillCleansUp() async throws {
+    @Test(arguments: 0..<20) func alreadyCancelledStartStillCleansUp(iteration: Int) async throws {
         let fixture = try Fixture()
         defer { fixture.close() }
         let runtime = try fixture.runtime()
