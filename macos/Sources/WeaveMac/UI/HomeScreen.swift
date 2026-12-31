@@ -15,6 +15,8 @@ struct HomeDisplay: Equatable {
     var canToggle = false
     var coreAvailable = true
     var needsService = false
+    var updatingService = false
+    var canInstallService = false
     var mode = RoutingSettings.Mode.rule
     var groups: [CustomGroup] = []
     var mainGroup: UUID?
@@ -65,6 +67,7 @@ struct HomeActions {
     var setTun: @MainActor (Bool) -> Void = { _ in }
     var setMode: @MainActor (RoutingSettings.Mode) -> Void = { _ in }
     var measure: @MainActor () -> Void = {}
+    var installService: @MainActor () -> Void = {}
     var addSubscription: @MainActor () -> Void = {}
     var open: @MainActor (MacDestination) -> Void = { _ in }
 }
@@ -86,6 +89,7 @@ struct HomeScreen: View {
             .padding(.trailing, 20)
 
             WeaveStrands(stage: display.stage, parted: display.unreachable, active: active)
+                .equatable()
                 .frame(maxWidth: .infinity, minHeight: 150, maxHeight: 300)
                 .contentShape(Rectangle())
                 .onTapGesture { if display.state.isConnected { actions.measure() } }
@@ -114,14 +118,21 @@ struct HomeScreen: View {
                 .font(.custom("Songti SC", size: 50).weight(.bold))
                 .foregroundStyle(display.unreachable && !painted ? Color.weaveError : .weaveCanvasInk)
                 .accessibilityAddTraits(.isHeader)
+                .accessibilityValue(L(display.state.rawValue))
+                .lineLimit(2)
+                .minimumScaleFactor(0.78)
             detail
                 .font(.system(size: 15))
                 .foregroundStyle(painted ? Color.weaveCanvasInk : display.state == .failed ? .weaveError : .weaveMuted)
                 .lineLimit(3)
                 .frame(maxWidth: 520, alignment: .leading)
             if display.needsService, display.state == .failed {
-                let install = Button(L("去设置安装 TUN 服务")) { actions.open(.settings) }
-                if painted { install.buttonStyle(.weavePrimary) } else { install }
+                if display.canInstallService {
+                    Button(L(display.updatingService ? "更新 TUN 服务" : "安装 TUN 服务"), action: actions.installService)
+                        .buttonStyle(.weavePrimary)
+                } else {
+                    Button(L("设置")) { actions.open(.settings) }
+                }
             }
         }
     }
@@ -352,7 +363,9 @@ private struct ExitPopover: View {
                         Divider().padding(.vertical, 3)
                     }
                     option(L("自动选择"), L("按延迟自动测试"), node: nil)
-                    ForEach(nodes, id: \.self) { option(label($0), nil, node: $0) }
+                    let matches = nodes
+                    if matches.isEmpty, !query.isEmpty { Text(L("没有匹配的节点")).foregroundStyle(Color.weaveMuted) }
+                    ForEach(matches, id: \.self) { option(label($0), nil, node: $0) }
                 }
             }
             .frame(height: 300)

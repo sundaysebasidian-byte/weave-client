@@ -141,8 +141,11 @@ final class AppModel: ObservableObject {
         self.core.$state
             .scan((MacConnectionState.stopped, MacConnectionState.stopped)) { ($0.1, $1) }
             .sink { [weak self] before, after in
-                guard before.isConnected, after == .failed else { return }
-                self?.retryAfterFailure()
+                guard before.isConnected, !after.isConnected else { return }
+                self?.cancelNodeTest()
+                self?.testedSubscriptionID = nil
+                self?.nodeDelays = [:]
+                if after == .failed { self?.retryAfterFailure() }
             }
             .store(in: &cancellables)
         preferences.objectWillChange
@@ -305,6 +308,22 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Only a user's explicit installation action may raise the administrator prompt.
+    func installTunAndRetry() async {
+        let service = core.serviceManager
+        guard !shuttingDown, tunEnabled, !preferences.locked, core.state == .failed,
+              !core.hasOwnedSession, !service.busy, !service.blockedBySystem else { return }
+        let subscription = selectedSubscriptionID, node = selectedNodeName
+        await service.enable()
+        guard !shuttingDown, !preferences.locked, tunEnabled, core.state == .failed,
+              subscription == selectedSubscriptionID, node == selectedNodeName else { return }
+        guard service.status == .enabled, !service.blockedBySystem else {
+            core.refuse(service.message)
+            return
+        }
+        connect()
+    }
+
     func toggleConnection() {
         cancelRestart()
         cancelNodeTest()
@@ -392,7 +411,11 @@ final class AppModel: ObservableObject {
                 do { try await Task.sleep(for: .seconds(min(30, max(1, end.timeIntervalSinceNow)))) } catch { return }
             }
             guard let self, !Task.isCancelled, self.core.state.isConnected else { return }
-            self.reconnect()
+            // An expired rule must not remain active because a new exit became unavailable.
+            if self.selectionIssue != nil || self.nodeCacheLoading {
+                self.cancelRestart()
+                await self.core.stop()
+            } else { self.reconnect() }
         }
     }
 
@@ -615,21 +638,32 @@ final class AppModel: ObservableObject {
         core.state.isConnected && core.activeBuild?.subscriptions.contains(subscription) == true
     }
 
-    func testNodes(of subscription: UUID) {
+    func testNodes(of subscription: UUID, failedOnly: Bool = false) {
         guard canTest(subscription), !testingNodes, let build = core.activeBuild else { return }
+        if failedOnly, testedSubscriptionID != subscription { return }
+        let names = nodes(of: subscription).filter { !failedOnly || nodeDelays[$0] == 0 }
+        guard !names.isEmpty else { return }
         testedSubscriptionID = subscription
-        nodeDelays = [:]
+        if !failedOnly { nodeDelays = [:] }
         testingNodes = true
-        let names = nodes(of: subscription)
         nodeTest = Task {
-            // One at a time: the service accepts only a few requests at once.
+            var readings = nodeDelays
+            var published = ContinuousClock.now
+            // Probe one at a time, grouping very fast replies before changing SwiftUI's sort order.
             for name in names {
                 guard !Task.isCancelled, canTest(subscription), let proxy = build.coreName(name, in: subscription) else { break }
                 let delay = await core.probe(proxy)
                 guard !Task.isCancelled else { return }
-                if let delay { nodeDelays[name] = delay }
+                if let delay { readings[name] = delay }
+                if published.duration(to: .now) >= .milliseconds(150) {
+                    nodeDelays = readings
+                    published = .now
+                }
             }
+            guard !Task.isCancelled else { return }
+            nodeDelays = readings
             testingNodes = false
+            nodeTest = nil
         }
     }
 
