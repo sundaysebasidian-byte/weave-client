@@ -98,6 +98,7 @@ as_admin() { perl -e 'alarm 120; exec @ARGV' osascript -e "do shell script $1 us
 check 'status before install' test "$("$probe" status "$app")" = notInstalled
 as_admin "$("$probe" install-script "$app")"
 check 'status after install' test "$("$probe" status "$app")" = enabled
+check 'a fresh service is not reported as switched off' test "$("$probe" blocked-by-system)" = false
 check 'installed copy belongs to root' test -z "$(find "$host_dir" ! -user root)"
 check 'installed copy is not writable by others' test -z "$(find "$host_dir" -perm +022)"
 for _ in $(seq 100); do pgrep -u root -f "$host_dir/Weave.app/Contents/MacOS/WeaveCoreServiceHost" >/dev/null && break; sleep 0.2; done

@@ -1,6 +1,7 @@
 // Stands in for the app on a disposable runner: it is signed like the app and drives the
 // installed root service through the same client the GUI uses.
 import Foundation
+import ServiceManagement
 import WeaveCoreBroker
 
 setvbuf(stdout, nil, _IOLBF, 0)
@@ -34,6 +35,9 @@ func run() async throws {
         print(CoreServiceInstallation.appleScriptLiteral(CoreServiceInstallation.uninstallScript()))
     case "status":
         print(CoreServiceInstallation.status(currentBundle: URL(fileURLWithPath: arguments[1])))
+    case "blocked-by-system":
+        // What the app shows its "switched off in System Settings" guidance from.
+        print(SMAppService.statusForLegacyPlist(at: URL(fileURLWithPath: CoreServiceInstallation.launchDaemon)) == .requiresApproval)
     case "raw":
         print(await unchecked() ? "accepted" : "refused")
     case "connect":
