@@ -48,16 +48,11 @@ function Shot($name, $vars, $steps = @()) {
   } else { Write-Host "$name exited $($p.ExitCode)"; if (Test-Path "$pwd\shots\$name.err.txt") { Get-Content "$pwd\shots\$name.err.txt" } }
 }
 
-Shot 'home-more' @{ WEAVE_PREVIEW_PAGE = '0'; WEAVE_PREVIEW_STATE = 'connected' } @('click:更多')
-Shot 'home-timer' @{ WEAVE_PREVIEW_PAGE = '0'; WEAVE_PREVIEW_STATE = 'connected' } @('click:更多', 'click:定时断开')
-Shot 'route-groups' @{ WEAVE_PREVIEW_PAGE = '2' } @('click:网站分组')
-Shot 'route-en' @{ WEAVE_PREVIEW_PAGE = '2'; WEAVE_PREVIEW_LANGUAGE = 'en' } @('click:Website groups', 'click:Streaming')
-Shot 'route-compact' @{ WEAVE_PREVIEW_PAGE = '2'; WEAVE_PREVIEW_COMPACT = '1' } @('click:网站分组')
-Shot 'set' @{ WEAVE_PREVIEW_PAGE = '3' }
-Shot 'set-names' @{ WEAVE_PREVIEW_PAGE = '3'; WEAVE_PREVIEW_MODE = 'Dark' } @('click:域名解析')
-Shot 'sync-dav' @{ WEAVE_PREVIEW_PAGE = '5'; WEAVE_PREVIEW_MODE = 'Dark' } @('scroll:100', 'click:WebDAV')
-Shot 'sync-en-compact' @{ WEAVE_PREVIEW_PAGE = '5'; WEAVE_PREVIEW_LANGUAGE = 'en'; WEAVE_PREVIEW_COMPACT = '1' } @('click:Export backup')
-Shot 'subs-more' @{ WEAVE_PREVIEW_PAGE = '1' } @('click:订阅工具')
-Shot 'subs-edit' @{ WEAVE_PREVIEW_PAGE = '1' } @('click:订阅工具', 'click:编辑', 'click:更多')
+Shot 'dav-dark' @{ WEAVE_PREVIEW_PAGE = '5'; WEAVE_PREVIEW_MODE = 'Dark' } @('click:WebDAV')
+Shot 'group-dark' @{ WEAVE_PREVIEW_PAGE = '2'; WEAVE_PREVIEW_MODE = 'Dark' } @('click:网站分组', 'click:添加网站分组')
+Shot 'subs-dark' @{ WEAVE_PREVIEW_PAGE = '1'; WEAVE_PREVIEW_MODE = 'Dark' }
+Shot 'edit' @{ WEAVE_PREVIEW_PAGE = '1' } @('click:订阅工具', 'click:编辑链接 / 名称')
+Shot 'edit-more' @{ WEAVE_PREVIEW_PAGE = '1' } @('click:订阅工具', 'click:编辑链接 / 名称', 'click:更多')
+Shot 'sched' @{ WEAVE_PREVIEW_PAGE = '1' } @('click:自动检查 · 关闭')
 Get-ChildItem shots -Filter *.ready | Remove-Item
 exit 0
