@@ -45,6 +45,10 @@ final class AppPreferences: ObservableObject {
     @Published var killSwitch: Bool {
         didSet { defaults.set(killSwitch, forKey: "weave.macos.kill-switch") }
     }
+    var permissionGuideShown: Bool {
+        get { defaults.bool(forKey: "weave.macos.permission-guide") }
+        set { defaults.set(newValue, forKey: "weave.macos.permission-guide") }
+    }
     @Published private(set) var appLock: Bool
     @Published private(set) var locked: Bool
     @Published private(set) var loginItemMessage = ""

@@ -122,6 +122,8 @@ final class AppUpdater: ObservableObject {
                                   "sh", String(ProcessInfo.processInfo.processIdentifier), current.path]
             try relaunch.run()
             NSApplication.shared.terminate(nil)
+        } catch let error as CocoaError where error.code == .fileWriteNoPermission {
+            state = .failed(L("系统拦下了更新。请在“设置 › 系统权限”里打开“App 管理”并允许 Weave，然后重试。"))
         } catch {
             state = .failed(describe(error))
         }

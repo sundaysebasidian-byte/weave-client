@@ -49,6 +49,7 @@ private struct MainView: View {
     @EnvironmentObject private var model: AppModel
     @Binding var destination: MacDestination
     @State private var showImporter = false
+    @State private var showGuide = false
 
     var body: some View {
         WeaveShell(destination: $destination) {
@@ -63,6 +64,14 @@ private struct MainView: View {
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) { notices }
+        .sheet(isPresented: $showGuide) {
+            PermissionGuide().environmentObject(model)
+        }
+        .onAppear {
+            guard !model.preferences.permissionGuideShown else { return }
+            model.preferences.permissionGuideShown = true
+            showGuide = true
+        }
         .sheet(item: $model.pendingSubscriptionUpdate) { pending in
             SubscriptionUpdatePreview(pending: pending).environmentObject(model)
         }
@@ -111,6 +120,7 @@ private struct MainView: View {
             .padding(.top, 8)
             .frame(maxWidth: .infinity)
         }
+        if model.tunEnabled { ServiceBlockedNotice(manager: model.core.serviceManager) }
         if model.core.blocking, model.core.state == .stopped || model.core.state == .failed {
             HStack(spacing: 12) {
                 Text(L("断网保护生效中：除本地网络外已暂停联网")).font(.callout)

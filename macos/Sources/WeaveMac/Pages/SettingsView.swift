@@ -10,6 +10,9 @@ struct SettingsView: View {
             appearance
             general
             connection
+            WeaveGroup(title: "系统权限") {
+                PermissionRows(core: model.core, manager: model.core.serviceManager)
+            }
             network
             BackupSection()
             UpdateSettings(updater: model.updater)
@@ -75,6 +78,7 @@ struct SettingsView: View {
             toggle("power", "开机启动", isOn: preferences.opensAtLogin) { preferences.setOpensAtLogin($0) }
             if !preferences.loginItemMessage.isEmpty {
                 Text(L(preferences.loginItemMessage)).font(.system(size: 12)).foregroundStyle(Color.weaveError)
+                Button(L("打开设置")) { SystemSettingsPane.loginItems.open() }
             }
             toggle("bolt", "打开应用后自动连接", isOn: preferences.connectAtLaunch) { preferences.connectAtLaunch = $0 }
             toggle("menubar.rectangle", "菜单栏图标", subtitle: "关闭窗口后继续在后台连接",
