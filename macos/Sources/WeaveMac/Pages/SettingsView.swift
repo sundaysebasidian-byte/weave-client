@@ -78,7 +78,7 @@ struct SettingsView: View {
             }
             toggle("bolt", "打开应用后自动连接", isOn: preferences.connectAtLaunch) { preferences.connectAtLaunch = $0 }
             toggle("menubar.rectangle", "菜单栏图标", subtitle: "关闭窗口后继续在后台连接",
-                   isOn: preferences.menuBar) { preferences.menuBar = $0 }
+                   isOn: preferences.menuBar) { preferences.setMenuBar($0) }
             toggle("lock", "应用锁", subtitle: "打开时用触控 ID 或登录密码验证", isOn: preferences.appLock) { value in
                 Task { await preferences.setAppLock(value) }
             }
