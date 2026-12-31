@@ -1,0 +1,32 @@
+$ErrorActionPreference = 'Continue'
+New-Item -ItemType Directory -Force shots | Out-Null
+try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { Write-Host "resolution: $_" }
+Add-Type -AssemblyName System.Drawing, System.Windows.Forms
+[System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+Get-Process | Where-Object { $_.MainWindowTitle } | Select-Object Name, MainWindowTitle
+$exe = "$pwd\out\Weave.Windows.exe"
+function Shot($name, $vars) {
+  Get-ChildItem Env:WEAVE_* | Remove-Item
+  $env:WEAVE_DATA_ROOT = "$env:RUNNER_TEMP\d-$name"
+  $env:WEAVE_PREVIEW_DEMO = '1'; $env:WEAVE_PREVIEW_LANGUAGE = 'zh-CN'; $env:WEAVE_PREVIEW_THEME = '0'
+  $env:WEAVE_STARTUP_DIAGNOSTIC = "$pwd\shots\$name.err.txt"
+  $env:WEAVE_UI_CAPTURE = "$pwd\shots\$name.png"
+  foreach ($k in $vars.Keys) { Set-Item "Env:$k" $vars[$k] }
+  $p = Start-Process $exe -PassThru
+  $until = (Get-Date).AddSeconds(30)
+  while ((Get-Date) -lt $until -and -not (Test-Path "$pwd\shots\$name.png.ready") -and -not $p.HasExited) { Start-Sleep -Milliseconds 250 }
+  Start-Sleep -Milliseconds 500
+  if (-not $p.HasExited) {
+    $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+    $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+    $g = [System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+    $bmp.Save("$pwd\shots\$name.screen.png"); $g.Dispose(); $bmp.Dispose()
+    Stop-Process -Id $p.Id
+  } else { Write-Host "$name exited $($p.ExitCode)"; if (Test-Path "$pwd\shots\$name.err.txt") { Get-Content "$pwd\shots\$name.err.txt" } }
+}
+foreach ($m in 'Light', 'Dark') {
+  Shot "home-off-$m" @{ WEAVE_PREVIEW_MODE = $m; WEAVE_PREVIEW_PAGE = '0' }
+  foreach ($page in 0..5) { Shot "p$page-$m" @{ WEAVE_PREVIEW_MODE = $m; WEAVE_PREVIEW_PAGE = "$page"; WEAVE_PREVIEW_STATE = 'connected'; WEAVE_PREVIEW_DIAGNOSTICS = '1' } }
+}
+Get-ChildItem shots -Filter *.ready | Remove-Item
+exit 0

@@ -228,6 +228,11 @@ public sealed partial class MainWindow : Window
             {
                 _model.AddPreviewSubscriptions(PreviewFixtures.Subscriptions());
                 PreviewFixtures.SeedHistory(_history, _model.Subscriptions);
+                foreach (var (exe, target) in new (string, RouteTarget)[] {
+                    ("chrome.exe", RouteTarget.Automatic("demo-main")), ("Code.exe", RouteTarget.Fixed("demo-main", "demo-main-0")),
+                    ("Discord.exe", RouteTarget.Fixed("demo-main", "demo-main-3")), ("steam.exe", RouteTarget.Direct()),
+                    ("WeChat.exe", RouteTarget.Direct()), ("QQMusic.exe", RouteTarget.Direct()), ("AdUpdater.exe", RouteTarget.Block()) })
+                    _model.AppRoutes.Add(new WindowsAppRoute { ProcessName = exe, DisplayName = exe, Target = target });
             }
             if (_model.Subscriptions.Count > 0)
             {
