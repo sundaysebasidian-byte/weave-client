@@ -26,6 +26,17 @@ func unchecked() async -> Bool {
 
 func run() async throws {
     switch arguments.first {
+    case "comparison-remove":
+        guard ProcessInfo.processInfo.environment["RUNNER_ENVIRONMENT"] == "github-hosted" else { exit(64) }
+        print(CoreServiceInstallation.uninstallScript())
+    case "comparison-install":
+        guard ProcessInfo.processInfo.environment["RUNNER_ENVIRONMENT"] == "github-hosted", arguments.count == 3,
+              arguments[2].count == 40, arguments[2].allSatisfy({ $0.isHexDigit }) else { exit(64) }
+        func pin(_ identifier: String) -> String {
+            "certificate leaf = H\"\(arguments[2])\" and identifier \"\(identifier)\" and ! entitlement[\"com.apple.security.get-task-allow\"] exists"
+        }
+        print(CoreServiceInstallation.installScript(sourceBundle: arguments[1],
+            appRequirement: pin(BrokerIdentity.appIdentifier), hostRequirement: pin(BrokerIdentity.serviceName)))
     case "install-script":
         // Printed as an AppleScript literal: the test runs it the way the app does.
         print(CoreServiceInstallation.appleScriptLiteral(CoreServiceInstallation.installScript(

@@ -1,0 +1,234 @@
+"""Paired, runner-only test: production GUI, disposable local CONNECT endpoint, no user profiles."""
+import contextlib, hashlib, json, math, os, pathlib, re, select, shutil, socket, socketserver
+import statistics, subprocess, sys, threading, time
+from time import monotonic as now
+
+assert os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted" and os.getuid() != 0
+out, w, probe, old, new = map(pathlib.Path, sys.argv[1:])
+host = "203.0.113.77"
+port = 18531
+body = bytes(range(256)) * 2048
+target = f"{host}:{port}"
+bundle = "io.weave.client.macos"
+
+def cmd(*args, check=True, data=None):
+    return subprocess.run(list(map(str,args)),check=check,timeout=45,input=data,
+                          text=True,stdout=subprocess.PIPE).stdout.strip()
+
+def headers(file):
+    top = file.readline(8192)
+    for _ in range(64):
+        if not file.readline(8192).strip():
+            break
+    return top
+
+class Origin(socketserver.StreamRequestHandler):
+    def handle(self):
+        self.connection.settimeout(6)
+        line = headers(self.rfile).split()
+        if len(line)<2 or line[0]!=b"CONNECT": return
+        address = line[1].decode("ascii")
+        if address == "www.gstatic.com:443":
+            # The built-in exit probe, with its original TLS connection.
+            with socket.create_connection(("www.gstatic.com",443),4) as there:
+                self.wfile.write(b"HTTP/1.1 200 OK\r\n\r\n")
+                pair=[self.connection,there]
+                while True:
+                    ready=select.select(pair,[],[],5)[0]
+                    if not ready:return
+                    for side in ready:
+                        data=side.recv(32768)
+                        if not data:return
+                        pair[side is self.connection].sendall(data)
+        if address != target: return
+        self.wfile.write(b"HTTP/1.1 200 OK\r\n\r\n")
+        if self.rfile.readline(80)==b"weave-compare\n":
+            self.wfile.write(body)
+
+class OriginServer(socketserver.ThreadingTCPServer):
+    allow_reuse_address = daemon_threads = True
+    def handle_error(self, request, addr): pass
+
+def transfer(proxy):
+    start=now()
+    with socket.create_connection(("127.0.0.1",proxy) if proxy else (host,port),3) as s:
+        s.settimeout(3)
+        with s.makefile("rb") as reader:
+            if proxy:
+                s.sendall(f"CONNECT {target} HTTP/1.1\r\nHost: {target}\r\n\r\n".encode())
+                assert b" 200 " in headers(reader)
+            s.sendall(b"weave-compare\n")
+            assert reader.read(len(body))==body
+            return 1000*(now()-start)
+
+def pids(tun):
+    result={}
+    for line in cmd("ps","-axo","pid=,comm=").splitlines():
+        if not line.strip():continue
+        pid,path=line.strip().split(None,1)
+        name=os.path.basename(path)
+        if name in (["WeaveMac","mihomo","WeaveCoreServiceHost"] if tun else ["WeaveMac","mihomo"]):
+            assert name not in result, name
+            result[name]=int(pid)
+    return result
+
+def proxy_port():
+    data=cmd("scutil","--proxy")
+    m=re.search(r"HTTPPort\s+: (\d+)", data)
+    if m and "HTTPEnable : 1" in data and "HTTPProxy : 127.0.0.1" in data:
+        return int(m[1])
+    return None
+
+def device():
+    return re.search("interface: (\\S+)",cmd("route","-n","get",host)).group(1)
+
+def wait_ready(tun,previous=None):
+    end=now()+45
+    last="no core"
+    while now()<end:
+        time.sleep(.25)
+        ids=pids(tun)
+        if "mihomo" not in ids or ids["mihomo"] == previous: continue
+        if tun and ("WeaveCoreServiceHost" not in ids or not device().startswith("utun")): continue
+        proxy=None if tun else proxy_port()
+        if not tun and not proxy:continue
+        try: transfer(proxy)
+        except (OSError,AssertionError) as e:
+            last=type(e).__name__
+            continue
+        return ids,proxy
+    raise RuntimeError((last,pids(tun),device(),proxy_port(),cmd(w/"window","state",check=False)))
+
+def record(row):
+    with (out/"samples.jsonl").open("a") as dest: print(json.dumps(row),file=dest)
+    print("RESULT",json.dumps(row))
+
+def capture(title):
+    state=cmd(w/"window","state",check=False)
+    print("WINDOW",title,state)
+    if state:
+        win=state.splitlines()[0].split()[-1]
+        cmd("screencapture","-x","-l",win,out/(title+".png"),check=False)
+    return state
+
+def stats(ids):
+    rows=cmd("sudo",w/"usage",*ids.values()).splitlines()
+    result={}
+    for key,row in zip(ids,rows,strict=True):
+        pid,*values=map(int,row.split())
+        assert pid == ids[key] and values[0]>0
+        result[key]=values
+    result["app+core"]=[sum(a) for a in zip(result["WeaveMac"],result["mihomo"])]
+    if "WeaveCoreServiceHost" in ids:
+        result["with-host"]=[sum(a) for a in zip(result["app+core"],result["WeaveCoreServiceHost"])]
+    return result
+
+def measure(label,ids,proxy,seconds,load):
+    timings=[]; errors=[]; samples=[]
+    stop=threading.Event()
+    def run():
+        next_start=now()
+        while not stop.is_set():
+            try:timings.append(transfer(proxy))
+            except Exception as e:errors.append(type(e).__name__)
+            next_start+=.125
+            stop.wait(max(0,next_start-now()))
+    thread=threading.Thread(target=run)
+    start=now()
+    samples.append(stats(ids))
+    if load:thread.start()
+    try:
+        for n in range(1,seconds+1):
+            time.sleep(max(0,start+n-now()))
+            samples.append(stats(ids))
+    finally:
+        stop.set()
+        if load:thread.join()
+    elapsed=now()-start
+    row=dict(label=label,seconds=round(elapsed,2),requests=len(timings),errors=len(errors))
+    if timings:
+        row.update(p95ms=round(sorted(timings)[math.ceil(len(timings)*.95)-1],3),
+                   MiBs=round(len(body)*len(timings)/elapsed/(1<<20),3))
+    for name in samples[0]:
+        mem=[sample[name][0]/(1<<20) for sample in samples]
+        cpu,wakeups,idle,writes=[(a-b)/elapsed for a,b in zip(samples[-1][name][1:],samples[0][name][1:])]
+        row[name]=dict(cpu=round(cpu*1e-7,3),avg=round(statistics.mean(mem),3),peak=round(max(mem),3),
+                       irq_s=round(wakeups,2),idle_s=round(idle,2),diskB_s=round(writes))
+    record(row)
+    assert not errors and (not load or len(timings)>=seconds*7)
+
+def service(app):
+    cmd("codesign","--verify","--deep","--strict",app)
+    cmd("codesign","-d","--extract-certificates",str(w/"leaf"),app)
+    digest=hashlib.sha1((w/"leaf0").read_bytes()).hexdigest()
+    if app==old:assert digest=="b084291fcb0cb32612587dae7c7f4e21b7aef099"
+    (w/"installed").touch()
+    cmd("sudo","/bin/sh",data=cmd(probe,"comparison-install",app,digest))
+    assert cmd(probe,"status",app)=="enabled"
+
+def key(k,shift=False):
+    cmd(w/"window","active")
+    time.sleep(.4)
+    mods="{command down, shift down}" if shift else "command down"
+    cmd("osascript","-e",f'tell application "System Events" to keystroke "{k}" using {mods}',check=False)
+    time.sleep(1.6)
+
+def pair(app,tun,round,seconds):
+    label=("previous" if app==old else "candidate")+"-"+("tun" if tun else "proxy")+f"-{round}"
+    print("BEGIN",label)
+    before=device()
+    assert not before.startswith("utun") and not proxy_port()
+    cmd("defaults","write",bundle,"weave.macos.tun-enabled","-bool",str(tun).lower())
+    if tun:service(app)
+    try:
+        start=now()
+        cmd("open","-n",app)
+        ids,proxy=wait_ready(tun)
+        record(dict(label=label,openToData_s=round(now()-start,3)))
+        measure(label+"-cold",ids,proxy,5,False)
+        assert capture(label+"-open")
+        time.sleep(10)
+        measure(label+"-hot",ids,proxy,seconds,True)
+        key("w")
+        if not capture(label+"-closed"):
+            measure(label+"-closed",ids,proxy,seconds,True)
+            measure(label+"-idle",ids,proxy,seconds,False)
+        else:
+            record(dict(label=label,windowClose=False))
+        if app==new:
+            key("m",True)
+            capture(label+"-mini")
+        # Only this test core on this disposable runner. Exercise the application's retry path.
+        assert pids(tun)["mihomo"]==ids["mihomo"]
+        start=now()
+        cmd("sudo","kill","-KILL",ids["mihomo"])
+        ids,proxy=wait_ready(tun,ids["mihomo"])
+        record(dict(label=label,reconnect_s=round(now()-start,3)))
+    except Exception:
+        capture(label+"-error")
+        raise
+    finally:
+        cmd(w/"window","quit",check=False)
+        for _ in range(100):
+            if not pids(False):break
+            time.sleep(.2)
+        if tun:
+            cmd("sudo","/bin/sh",data=cmd(probe,"comparison-remove"))
+            (w/"installed").unlink()
+        assert not pids(False) and not proxy_port() and device()==before
+        record(dict(label=label,restored=True))
+
+with OriginServer(("127.0.0.1",18999),Origin) as server:
+    threading.Thread(target=server.serve_forever,daemon=True).start()
+    issues=[]
+    for mode in [False,True]:
+        for n,order in enumerate([[old,new]],1):
+            for app in order:
+                try:pair(app,mode,n,6)
+                except Exception as error:
+                    print("ERROR",type(error).__name__,str(error)[:360])
+                    issues.append((mode,n,app==new))
+                    if pids(False) or proxy_port() or device().startswith("utun"):raise
+                    break
+            if issues: break
+    assert not issues,issues
