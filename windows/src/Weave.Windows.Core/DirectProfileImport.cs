@@ -38,7 +38,7 @@ internal static class DirectProfileImport
             var independent = new SubscriptionRecord
             {
                 Id = id, Name = incoming.Name, Source = incoming.Source, Payload = incoming.Payload,
-                ProviderYaml = incoming.ProviderYaml, Nodes = incoming.Nodes.ToList(), UpdatedAt = incoming.UpdatedAt,
+                ProviderYaml = incoming.ProviderYaml, Nodes = incoming.Nodes.ToList(), UpdatedAt = incoming.UpdatedAt, Skipped = incoming.Skipped,
             };
             independent.AcceptProviderUsageFrom(incoming);
             return independent;

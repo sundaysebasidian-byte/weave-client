@@ -668,6 +668,11 @@ internal sealed class WeaveAppModel : IAsyncDisposable
     public Task<bool> RemoveRouteAsync(string processName) => _routeEdits.RemoveAsync(processName);
     internal Task<bool> RemoveExactRouteAsync(WindowsAppRoute expected) => _routeEdits.RemoveExactAsync(expected);
 
+    private readonly CoreNodeScreen _nodeScreen = new();
+
+    /// <summary>Nodes that the last connection left out because the core refuses them.</summary>
+    internal string? ConnectionNotice { get; private set; }
+
     public async Task ConnectAsync(string subscriptionId, string? nodeId, CancellationToken cancellationToken)
     {
         RequireLibraryReady();
@@ -680,6 +685,7 @@ internal sealed class WeaveAppModel : IAsyncDisposable
             var routes = AppRoutes.ToArray();
             var options = NetworkOptions;
             if (IsConnected) return;
+            ConnectionNotice = null;
             // The presentation is captured from precisely these builder inputs,
             // not from controls that may change during startup or while connected.
             var appliedExit = DashboardExitSelection.Capture(options.RoutingMode, options.EnableTun,
@@ -698,6 +704,10 @@ internal sealed class WeaveAppModel : IAsyncDisposable
                 // builder/ready wait is pending, not only after core startup.
                 StatusChanged?.Invoke(this, EventArgs.Empty);
                 cancellationToken.ThrowIfCancellationRequested();
+                var executable = FindMihomo();
+                var screened = await Task.Run(() => _nodeScreen.ApplyAsync(executable,
+                    () => RuntimeSession.Reserve(Path.Combine(_dataDirectory, "runtime-sessions")),
+                    subscriptions, routes, subscriptionId, nodeId, options, cancellationToken), cancellationToken);
                 if (options.EnableTun)
                 {
                     BrokerClient broker;
@@ -713,7 +723,7 @@ internal sealed class WeaveAppModel : IAsyncDisposable
                     }
                     _broker = broker;
                     broker.Exited += (_, _) => CoreExited(broker);
-                    var profile = BrokerProfile.FromLocal(subscriptions, routes, subscriptionId, nodeId, options);
+                    var profile = BrokerProfile.FromLocal(screened.Subscriptions, screened.Routes, subscriptionId, nodeId, options);
                     BrokerRuntimeInfo runtime;
                     try { runtime = await broker.StartAsync(profile, cancellationToken).ConfigureAwait(false); }
                     catch (BrokerRequestException error)
@@ -723,13 +733,13 @@ internal sealed class WeaveAppModel : IAsyncDisposable
                             "timeout" => L.T("W-S04：核心服务启动超时。请检查其他 VPN 占用的 TUN 和 IPv4/IPv6 适配器状态后重试。"),
                             _ => L.T("W-S02：核心服务未能启动连接。请检查订阅、路由设置和其他客户端的 TUN 状态。"),
                         }, error); }
-                    PublishActiveConnection(new(runtime.MixedPort, true, runtime.ProviderNodeCounts) { TunIpv6 = broker.TunIpv6 }, appliedExit);
+                    PublishActiveConnection(new(runtime.MixedPort, true, screened.SavedCounts(runtime.ProviderNodeCounts)) { TunIpv6 = broker.TunIpv6 }, appliedExit);
                 }
                 else
                 {
-                    var executable = FindMihomo() ?? throw new FileNotFoundException(L.T("未找到 mihomo.exe。请将它放到 Windows 发行包的 runtime 目录，或设置 WEAVE_MIHOMO_PATH。"));
+                    if (executable is null) throw new FileNotFoundException(L.T("未找到 mihomo.exe。请将它放到 Windows 发行包的 runtime 目录，或设置 WEAVE_MIHOMO_PATH。"));
                     _runtimeSession = RuntimeSession.Reserve(Path.Combine(_dataDirectory, "runtime-sessions"));
-                    var bundle = await Task.Run(() => _configBuilder.Build(subscriptions, routes, subscriptionId, nodeId,
+                    var bundle = await Task.Run(() => _configBuilder.Build(screened.Subscriptions, screened.Routes, subscriptionId, nodeId,
                         options, _runtimeSession.DirectoryPath), cancellationToken);
                     var process = new MihomoProcess(executable);
                     _process = process;
@@ -737,8 +747,9 @@ internal sealed class WeaveAppModel : IAsyncDisposable
                     var validation = await process.ValidateConfigAsync(bundle, cancellationToken).ConfigureAwait(false);
                     if (!validation.IsValid) throw new InvalidDataException(L.F($"Mihomo 配置校验失败：{validation.Diagnostics}"));
                     await process.StartAsync(bundle, cancellationToken).ConfigureAwait(false);
-                    PublishActiveConnection(new(bundle.MixedPort, false, bundle.ProviderNodeCounts), appliedExit);
+                    PublishActiveConnection(new(bundle.MixedPort, false, screened.SavedCounts(bundle.ProviderNodeCounts)), appliedExit);
                 }
+                ConnectionNotice = screened.Notice;
                 if (!IsConnected) throw new IOException(L.T("核心在启动时退出，请检查权限及配置。"));
                 var endpoint = ActiveConnection ?? throw new IOException(L.T("当前连接已失效，请重新连接"));
                 // These are the same exact UI snapshots handed to both builders.

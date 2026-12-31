@@ -81,7 +81,9 @@ TUN MTU 使用 1500。启动后核验实际 HTTPS 请求，不再把内核就绪
 
 ### 节点配置边界
 
-连接前检查所有本次使用的订阅，包括已保存的旧数据。当前允许 HTTP、SOCKS5、SS、SSR、Snell、VMess、VLESS、Trojan、Hysteria、Hysteria2、TUIC、AnyTLS、SSH、WireGuard 的已核验字段；未知协议或字段明确报错，不能直接透传任意 Mihomo 配置。OpenVPN、Tailscale、ZeroTier 等协议及未纳入字段表的扩展仍待支持。
+连接前检查所有本次使用的订阅，包括已保存的旧数据。当前允许 HTTP、SOCKS5、SS、SSR、Snell、VMess、VLESS、Trojan、Hysteria、Hysteria2、TUIC、AnyTLS、Mieru、SSH、WireGuard 的已核验字段，不能直接透传任意 Mihomo 配置。OpenVPN、Tailscale、ZeroTier、MASQUE 等协议仍待支持。
+
+可导入节点链接（单条、整份列表或 Base64）、Clash/Mihomo、sing-box、Xray、SIP008、WireGuard 配置，以及其他客户端的一键导入链接。导入时逐条处理：协议不受支持、缺少必要字段或证书读不了的节点会跳过并说明原因，内核不使用的多余字段直接去掉，同名节点自动编号。连接前再请内核核对一遍，内核拒绝的节点本次不使用并给出提示；应用规则指向这样的节点时改为阻断，不会换到其他出口。
 
 证书和密钥必须是可解析的内联内容；不接受本机文件路径。订阅不能指定网卡、路由标记或自带 dialer-proxy；链式出口由界面中的入口→出口设置生成。WebSocket 路径和传输头仍按网络数据处理。单份 provider 上限 5 MiB，本次使用的 provider 合计上限 32 MiB。
 

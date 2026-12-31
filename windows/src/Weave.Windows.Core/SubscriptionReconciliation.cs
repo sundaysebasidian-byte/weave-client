@@ -12,7 +12,7 @@ public static class SubscriptionReconciliation
             nodes.Add(new() { Id = index.GetValueOrDefault((node.RawName, node.Protocol), node.Id),
                 Name = node.Name, RawName = node.RawName, Protocol = node.Protocol, Index = node.Index });
         var updated = new SubscriptionRecord { Id = previous.Id, Name = incoming.Name, Source = incoming.Source, Payload = incoming.Payload,
-            ProviderYaml = incoming.ProviderYaml, Nodes = nodes, UpdatedAt = incoming.UpdatedAt };
+            ProviderYaml = incoming.ProviderYaml, Nodes = nodes, UpdatedAt = incoming.UpdatedAt, Skipped = incoming.Skipped };
         updated.AcceptProviderUsageFrom(incoming);
         return updated;
     }

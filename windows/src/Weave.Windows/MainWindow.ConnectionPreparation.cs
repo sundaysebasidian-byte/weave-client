@@ -183,6 +183,7 @@ public sealed partial class MainWindow
             // still pending, not silently marked as applied.
             _settingsDirty = !PreparedStillCurrent(plan);
             MessageText.Text = ConnectionHealth.Description(_model.Health);
+            if (_model.ConnectionNotice is { } notice) Toast(notice, MessageKind.Warning);
             UpdateStatus();
         }
         finally { _pendingDashboardExit = null; _connectCancellation = null; }

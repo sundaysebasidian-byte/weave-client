@@ -61,8 +61,9 @@ public class LocalizationTests
     public void AllLiteralMessageKeysHaveTranslations()
     {
         foreach (var folder in new[] { "Weave.Windows", "Weave.Windows.Core" })
-        foreach (var path in Directory.EnumerateFiles(Path.Combine(Root, "windows/src", folder), "*.cs"))
+        foreach (var path in Directory.EnumerateFiles(Path.Combine(Root, "windows/src", folder), "*.cs", SearchOption.AllDirectories))
         {
+            if (path.Contains("Tests") || path.Contains("obj")) continue;
             var code = File.ReadAllText(path);
             foreach (Match match in Regex.Matches(code, "L\\.T\\(\"((?:\\\\.|[^\"\\\\])*)\"\\)"))
             {

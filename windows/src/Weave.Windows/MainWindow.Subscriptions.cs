@@ -44,7 +44,7 @@ public sealed partial class MainWindow
         var routes = _model.AppRoutes.ToArray();
         var choices = ReadChoices();
         var impact = diff.Impact(routes, choices.ExitProfile, choices.ExitNode, choices.EntryProfile, choices.EntryNode);
-        var text = diff.Describe(impact, L.Language);
+        var text = WithSkipped(diff.Describe(impact, L.Language), after);
         var dialog = new ContentDialog {
             Title = L.T("订阅更新预览"),
             Content = new ScrollViewer { MaxHeight = 420, Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap } },

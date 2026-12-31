@@ -89,7 +89,7 @@ public sealed partial class MainWindow
         if (receipt.Disposition == ProfileImportDisposition.Updated)
         {
             _failedRetries.BeginOperation();
-            Toast(L.T("已确认并更新订阅；重新连接后生效，可撤销上次更新。"), MessageKind.Success);
+            Toast(WithSkipped(L.T("已确认并更新订阅；重新连接后生效，可撤销上次更新。"), receipt.Record), MessageKind.Success);
             return;
         }
         var record = receipt.Record;
@@ -112,8 +112,11 @@ public sealed partial class MainWindow
             Toast(L.T("订阅已保存，但部分显示信息未刷新，无需重复导入。"), MessageKind.Warning);
             return;
         }
-        Toast(L.F($"已导入 {record.Name}，发现 {record.Nodes.Count} 个节点"), MessageKind.Success);
+        Toast(WithSkipped(L.F($"已导入 {record.Name}，发现 {record.Nodes.Count} 个节点"), record), MessageKind.Success);
     }
+
+    private static string WithSkipped(string message, SubscriptionRecord record) =>
+        record.Skipped.Count == 0 ? message : message + "\n" + SkippedNode.Describe(record.Skipped);
 
     private Task ImportClipboardTextWithDetailsAsync(string name, string text,
         CancellationToken token, bool updateGlobalDetails) =>

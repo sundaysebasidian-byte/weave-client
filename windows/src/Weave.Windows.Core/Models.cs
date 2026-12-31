@@ -67,6 +67,9 @@ public sealed class SubscriptionRecord : System.ComponentModel.INotifyPropertyCh
     public required string ProviderYaml { get; init; }
     public List<ProxyNode> Nodes { get; init; } = new();
     public DateTimeOffset UpdatedAt { get; init; } = DateTimeOffset.UtcNow;
+    /// <summary>Entries of the source that this import left out. Known only until the record is saved.</summary>
+    [JsonIgnore]
+    internal IReadOnlyList<SkippedNode> Skipped { get; init; } = [];
 
     // Session-only, provider-reported evidence. No vault/undo/archive data and
     // no extra network request. Reopening a saved profile gives unknown.

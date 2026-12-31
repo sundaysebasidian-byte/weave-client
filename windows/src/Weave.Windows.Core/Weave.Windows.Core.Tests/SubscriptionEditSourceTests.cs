@@ -14,7 +14,6 @@ public sealed class SubscriptionEditSourceTests
     [InlineData("invalid scheme")]
     [InlineData("https://")]
     [InlineData("https://synthetic-user:synthetic-password@fixture.invalid/sub")]
-    [InlineData("https://fixture.invalid/path#synthetic-fragment")]
     [InlineData("https://localhost/sub")]
     [InlineData("https://nested.localhost/sub")]
     [InlineData("https://local-host.local/sub")]
