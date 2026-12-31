@@ -318,6 +318,10 @@ struct NodeSheet: View {
                     ProgressView().controlSize(.small)
                     Button(L("停止")) { model.cancelNodeTest() }
                 } else {
+                    if model.testedSubscriptionID == subscription.id, model.nodeDelays.values.contains(0) {
+                        Button(L("重测超时节点")) { model.testNodes(of: subscription.id, failedOnly: true) }
+                            .disabled(!model.canTest(subscription.id) || model.testingNodes)
+                    }
                     Button(L("测速")) {
                         byDelay = true
                         model.testNodes(of: subscription.id)
@@ -338,7 +342,9 @@ struct NodeSheet: View {
             ScrollView {
                 LazyVStack(spacing: 3) {
                     node(nil)
-                    ForEach(names, id: \.self) { node($0) }
+                    let matches = names
+                    if matches.isEmpty, !query.isEmpty { Text(L("没有匹配的节点")).foregroundStyle(Color.weaveMuted) }
+                    ForEach(matches, id: \.self) { node($0) }
                 }
             }
         }
@@ -358,7 +364,7 @@ struct NodeSheet: View {
     }
 
     private func node(_ name: String?) -> some View {
-        let selected = model.selectedSubscriptionID == subscription.id && model.selectedNodeName == name
+        let selected = model.routing.mainGroup == nil && model.selectedSubscriptionID == subscription.id && model.selectedNodeName == name
         return Button {
             model.selectSubscription(subscription.id)
             model.selectNode(name)

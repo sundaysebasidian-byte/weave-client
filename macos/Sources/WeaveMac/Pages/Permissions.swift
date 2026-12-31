@@ -90,6 +90,16 @@ struct PermissionGuide: View {
                 .font(.system(size: 13))
                 .foregroundStyle(Color.weaveMuted)
                 .fixedSize(horizontal: false, vertical: true)
+            Picker(L("接管方式"), selection: Binding(get: { model.tunEnabled }, set: { model.setTunEnabled($0) })) {
+                Text(L("全设备 TUN")).tag(true)
+                Text(L("系统代理")).tag(false)
+            }
+            .pickerStyle(.segmented)
+            .disabled(model.core.state.isActive || model.core.hasOwnedSession)
+            Text(L(model.tunEnabled ? "安装时输入一次管理员密码" : "仅接管遵循系统代理设置的应用，无需安装 TUN 服务"))
+                .font(.system(size: 13))
+                .foregroundStyle(Color.weaveMuted)
+                .fixedSize(horizontal: false, vertical: true)
             PermissionRows(core: model.core, manager: model.core.serviceManager)
             HStack {
                 Spacer()

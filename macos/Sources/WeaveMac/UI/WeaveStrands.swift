@@ -72,7 +72,11 @@ final class StrandMotion {
 
 /// At rest the stroke lies across the page with a few loose hairlines beside it. Connecting ties one loop at its middle; a short glint then travels along it. A failed
 /// attempt stops half written, and an exit that does not answer parts the line.
-struct WeaveStrands: View {
+struct WeaveStrands: View, Equatable {
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.stage == rhs.stage && lhs.parted == rhs.parted && lhs.active == rhs.active
+    }
+
     let stage: WeaveStage
     var parted = false
     var active = true
@@ -135,7 +139,8 @@ struct WeaveStrands: View {
         if values.part == 0 || drawn < OneStroke.count {
             context.fill(outline(stroke, 0, last), with: .color(ink))
         } else {
-            let middle = (OneStroke.count - 1) / 2
+            // Unreachable exit: break only the outgoing tail. The tunnel is still up.
+            let middle = OneStroke.join + OneStroke.turn + 8
             let space = Int((5 * values.part).rounded())
             context.fill(outline(stroke, 0, middle - space), with: .color(ink))
             if values.part < 1 { context.fill(outline(stroke, middle + space, last), with: .color(ink.opacity(1 - values.part))) }
