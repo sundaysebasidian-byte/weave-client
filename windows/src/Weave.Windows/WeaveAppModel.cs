@@ -262,8 +262,9 @@ internal sealed class WeaveAppModel : IAsyncDisposable
         Func<SubscriptionRecord, SubscriptionRecord, Task<bool>>? confirm = null)
     {
         RequireLibraryReady();
-        var record = await _importer.ImportUrlAsync(name, source, token,
-            Subscriptions.FirstOrDefault(item => item.Source == (SubscriptionLink.Read(source)?.Address ?? source.Trim()))?.Options);
+        source = SubscriptionLink.Upgraded(source);
+        var existing = Subscriptions.FirstOrDefault(item => item.Source == (SubscriptionLink.Read(source)?.Address ?? source.Trim()));
+        var record = await _importer.ImportUrlAsync(name, source, token, existing?.Options, allowMissing: existing is null);
         return await StoreImportedAsync(record, name, token, confirm);
     }
 

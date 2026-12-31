@@ -44,6 +44,23 @@ public class AppearanceTests
     }
 
     [Fact]
+    public void EveryPaintedThemeShipsItsCanvasAndKeepsItsInkReadableOnTheGlaze()
+    {
+        var folder = new DirectoryInfo(AppContext.BaseDirectory);
+        while (folder is not null && !Directory.Exists(Path.Combine(folder.FullName, "Weave.Windows", "Assets", "paintings")))
+            folder = folder.Parent;
+        Assert.NotNull(folder);
+        var painted = Appearance.Themes.Where(theme => theme.Art is not null).ToList();
+        Assert.Equal(new[] { "印象日出", "睡莲", "罂粟花田", "暮色花园" }, painted.Select(theme => theme.Name));
+        foreach (var art in painted.Select(theme => theme.Art!))
+        {
+            Assert.True(File.Exists(Path.Combine(folder.FullName, "Weave.Windows", "Assets", "paintings", art.File)), art.File);
+            foreach (var dark in new[] { false, true })
+                Assert.True(Appearance.Contrast(art.Ink(dark), art.Glaze(dark)) >= 7, art.File + " " + dark);
+        }
+    }
+
+    [Fact]
     public void SettingRoundTrips()
     {
         foreach (var mode in Enum.GetValues<AppearanceMode>())

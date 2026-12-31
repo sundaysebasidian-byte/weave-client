@@ -70,7 +70,7 @@ public sealed class LocalNodeUriImportTests
     public async Task RemoteFlowStillRequiresHttpsAndNoEmbeddedCredentials()
     {
         using var importer = new SubscriptionImporter();
-        await Assert.ThrowsAsync<InvalidDataException>(() => importer.ImportUrlAsync("Remote", "http://example.test/sub"));
+        await Assert.ThrowsAsync<InvalidDataException>(() => importer.ImportUrlAsync("Remote", "http://example.test:8080/sub"));
         await Assert.ThrowsAsync<InvalidDataException>(() => importer.ImportUrlAsync("Remote", "https://sample@example.test/sub"));
     }
 

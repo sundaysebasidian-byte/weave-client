@@ -45,6 +45,6 @@ internal static class ImportIngress
                 throw new InvalidDataException(L.T("请一次粘贴一条有效的 HTTPS 订阅地址。"));
             return ImportIngressKind.RemoteSubscription;
         }
-        return SubscriptionLink.Read(value) is null ? ImportIngressKind.SubscriptionText : ImportIngressKind.RemoteSubscription;
+        return SubscriptionLink.Read(SubscriptionLink.Upgraded(value)) is null ? ImportIngressKind.SubscriptionText : ImportIngressKind.RemoteSubscription;
     }
 }

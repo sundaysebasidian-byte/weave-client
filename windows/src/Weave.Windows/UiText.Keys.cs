@@ -17,16 +17,16 @@ public sealed partial class UiText
     public string NameResolution => L.T("域名解析");
     public string AutomaticWindowsUpdates => L.T("自动检查更新");
     public string CheckWindowsUpdates => L.T("检查更新");
-    public string NavOverview => L.T("首页");
+    public string NavOverview => L.T("连接");
     // Explicit live XAML labels use the established catalog keys. Placement
     // stays local to the six navigation controls, while actual root keyboard
     // accelerator execution remains unchanged.
-    public string NavOverviewShortcut => L.T("首页") + " (Ctrl+1)";
+    public string NavOverviewShortcut => L.T("连接") + " (Ctrl+1)";
     public string RoutingShortcut => L.T("分流规则") + " (Ctrl+2)";
     public string SubscriptionsShortcut => L.T("订阅") + " (Ctrl+3)";
-    public string SettingsShortcut => L.T("设置") + " (Ctrl+4)";
-    public string NetworkPrivacyShortcut => L.T("网络与隐私") + " (Ctrl+5)";
-    public string DeviceSyncShortcut => L.T("设备同步") + " (Ctrl+6)";
+    public string SettingsShortcut => L.T("设置") + " (Ctrl+6)";
+    public string NetworkPrivacyShortcut => L.T("检测") + " (Ctrl+5)";
+    public string DeviceSyncShortcut => L.T("互传") + " (Ctrl+4)";
     public string NavRoutes => L.T("分流");
     public string SessionEventsLabel => L.T("会话事件");
     public string UndoSubscriptionRefresh => L.T("撤销刷新");
@@ -41,8 +41,8 @@ public sealed partial class UiText
     public string Connect => L.T("连接");
     public string Subscriptions => L.T("订阅");
     public string Routing => L.T("分流规则");
-    public string NetworkPrivacy => L.T("网络与隐私");
-    public string DeviceSync => L.T("设备同步");
+    public string NetworkPrivacy => L.T("检测");
+    public string DeviceSync => L.T("互传");
     public string Settings => L.T("设置");
     public string LocalFirstNoCloudSync => L.T("本地优先 · 无云端同步");
     public string Disconnected => L.T("未连接");
@@ -151,8 +151,8 @@ public sealed partial class UiText
     // Interface refresh: short labels for the icon rail and the dense dashboard.
     public string NavLibrary => L.T("订阅库");
     public string NavRouting => L.T("分流");
-    public string NavPrivacy => L.T("隐私");
-    public string NavSync => L.T("同步");
+    public string NavPrivacy => L.T("检测");
+    public string NavSync => L.T("互传");
     public string ToggleLightDark => L.T("切换浅色 / 深色");
     public string SessionTotal => L.T("内核累计");
     public string SessionTotalHelp => L.T("当前连接内核最近报告的累计流量（含直连）；不代表整台电脑用量。无法确认累计数据时显示“—”。");
