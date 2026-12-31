@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import WeaveCoreRuntime
 
 /// Where backups go on a server, and whether they are made automatically.
 struct WebDAVSettings: Codable, Equatable {

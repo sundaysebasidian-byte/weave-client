@@ -2,6 +2,7 @@ import CommonCrypto
 import CryptoKit
 import Foundation
 import Security
+import WeaveCoreRuntime
 import WeaveImport
 
 /// Android's passphrase-encrypted container:

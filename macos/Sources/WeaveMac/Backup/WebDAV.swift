@@ -1,4 +1,5 @@
 import Foundation
+import WeaveCoreRuntime
 
 /// The few WebDAV requests a backup folder needs, over HTTPS with Basic auth and no redirects.
 struct WebDAVClient: Sendable {

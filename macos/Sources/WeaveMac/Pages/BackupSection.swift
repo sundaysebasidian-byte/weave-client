@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
+import WeaveCoreRuntime
 
 /// Backups use Android's encrypted format, as files or in a WebDAV folder.
 struct BackupSection: View {
@@ -163,29 +164,44 @@ private struct RestoreSheet: View {
     var body: some View {
         SheetFrame(title: "从备份还原") {
             if let content {
-                Text(content.createdAt.formatted(date: .long, time: .shortened))
-                    .font(.system(size: 13)).foregroundStyle(Color.weaveMuted)
-                Text(L("订阅 %@ 个 · 分流规则 %@ 条 · 规则集 %@ 个 · 策略组 %@ 个",
-                       content.subscriptions.count, content.routing.rules.count,
-                       content.routing.ruleSets.count, content.routing.groups.count))
-                    .font(.system(size: 14, weight: .medium)).foregroundStyle(Color.weaveInk)
-                if content.skipped > 0 {
-                    Text(L("有 %@ 项这台 Mac 用不了，会跳过", content.skipped))
-                        .font(.system(size: 12)).foregroundStyle(Color.weaveMuted)
-                }
-                Text(L("现在的订阅和分流设置会被替换。"))
-                    .font(.system(size: 12)).foregroundStyle(Color.weaveError)
+                summary(content)
             } else {
                 PassphraseField(prompt: L("备份密码"), text: $passphrase).onSubmit(open)
             }
             if let problem { Text(problem).font(.system(size: 12)).foregroundStyle(Color.weaveError) }
-            HStack {
-                if busy { ProgressView().controlSize(.small) }
-                Spacer()
-                Button(L("取消")) { dismiss() }.keyboardShortcut(.cancelAction)
-                Button(L(content == nil ? "继续" : "还原"), action: content == nil ? open : restore)
+            footer
+        }
+    }
+
+    // Separate from `body`, which the compiler cannot type-check in one piece.
+    @ViewBuilder private func summary(_ content: BackupContent) -> some View {
+        let counts: String = L("订阅 %@ 个 · 分流规则 %@ 条 · 规则集 %@ 个 · 策略组 %@ 个",
+                               content.subscriptions.count, content.routing.rules.count,
+                               content.routing.ruleSets.count, content.routing.groups.count)
+        Text(content.createdAt.formatted(date: .long, time: .shortened))
+            .font(.system(size: 13)).foregroundStyle(Color.weaveMuted)
+        Text(counts).font(.system(size: 14, weight: .medium)).foregroundStyle(Color.weaveInk)
+        if content.skipped > 0 {
+            Text(L("有 %@ 项这台 Mac 用不了，会跳过", content.skipped))
+                .font(.system(size: 12)).foregroundStyle(Color.weaveMuted)
+        }
+        Text(L("现在的订阅和分流设置会被替换。"))
+            .font(.system(size: 12)).foregroundStyle(Color.weaveError)
+    }
+
+    private var footer: some View {
+        HStack {
+            if busy { ProgressView().controlSize(.small) }
+            Spacer()
+            Button(L("取消")) { dismiss() }.keyboardShortcut(.cancelAction)
+            if content == nil {
+                Button(L("继续"), action: open)
                     .buttonStyle(.weavePrimary)
-                    .disabled(busy || (content == nil && passphrase.isEmpty))
+                    .disabled(busy || passphrase.isEmpty)
+            } else {
+                Button(L("还原"), action: restore)
+                    .buttonStyle(.weavePrimary)
+                    .disabled(busy)
             }
         }
     }

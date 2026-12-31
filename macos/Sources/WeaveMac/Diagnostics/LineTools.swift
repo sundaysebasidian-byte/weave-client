@@ -1,6 +1,7 @@
 import Darwin
 import Foundation
 import Security
+import WeaveCoreRuntime
 import WeaveImport
 
 /// Speed, line, NAT, certificate and route checks. Each runs only when asked and keeps nothing.

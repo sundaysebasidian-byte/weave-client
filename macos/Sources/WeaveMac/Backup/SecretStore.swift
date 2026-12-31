@@ -1,5 +1,6 @@
 import Foundation
 import Security
+import WeaveCoreRuntime
 
 /// Small secrets the app needs again without asking, kept in the login keychain.
 struct SecretStore: Sendable {
