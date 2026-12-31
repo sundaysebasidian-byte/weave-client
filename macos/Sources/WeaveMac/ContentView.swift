@@ -4,6 +4,7 @@ import SwiftUI
 struct ContentView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var vault: SubscriptionVault
+    @ObservedObject private var presence = WindowPresence.shared
     @State private var destination: MacDestination = .connection
 
     var body: some View {
@@ -14,6 +15,8 @@ struct ContentView: View {
                 LockView()
             } else if !vault.isLoaded {
                 OpeningView()
+            } else if presence.closed {
+                Color.weaveCanvas
             } else {
                 // Rebuilt when the palette or language changes so every colour and label is read again.
                 MainView(destination: $destination)
@@ -71,11 +74,13 @@ private struct MainView: View {
     @Binding var destination: MacDestination
     @State private var showImporter = false
     @State private var showGuide = false
+    /// Pages are built when first opened and then keep their place.
+    @State private var opened: Set<MacDestination> = []
 
     var body: some View {
         WeaveShell(destination: $destination) {
             ZStack {
-                retainedPage(ConnectionView(active: destination == .connection, addSubscription: add,
+                retainedPage(ConnectionView(live: model.core.live, active: destination == .connection, addSubscription: add,
                                             open: { destination = $0 }), for: .connection)
                 retainedPage(RoutesView(), for: .routes)
                 retainedPage(SubscriptionsView(addSubscription: add), for: .subscriptions)
@@ -84,6 +89,7 @@ private struct MainView: View {
                 retainedPage(SettingsView(), for: .settings)
             }
         }
+        .onChange(of: destination, initial: true) { _, page in opened.insert(page) }
         .safeAreaInset(edge: .top, spacing: 0) { notices }
         .sheet(isPresented: $showGuide) {
             PermissionGuide().environmentObject(model)
@@ -168,25 +174,27 @@ private struct MainView: View {
         }
     }
 
-    private func retainedPage<Content: View>(
-        _ content: Content,
+    @ViewBuilder private func retainedPage<Content: View>(
+        _ content: @autoclosure () -> Content,
         for item: MacDestination
     ) -> some View {
-        content
-            // The painted themes draw their picture once behind every page.
-            .background(WeavePalette.current.art == nil ? Color.weaveCanvas : .clear)
-            .environment(\.weavePage, item)
-            // A tiny non-zero opacity keeps SwiftUI from deferring the first render
-            // of hidden ScrollViews; the active page is opaque and covers them.
-            .opacity(destination == item ? 1 : 0.001)
-            .allowsHitTesting(destination == item)
-            .accessibilityHidden(destination != item)
-            .zIndex(destination == item ? 1 : 0)
+        if destination == item || opened.contains(item) {
+            content()
+                // The painted themes draw their picture once behind every page.
+                .background(WeavePalette.current.art == nil ? Color.weaveCanvas : .clear)
+                .environment(\.weavePage, item)
+                .opacity(destination == item ? 1 : 0)
+                .allowsHitTesting(destination == item)
+                .accessibilityHidden(destination != item)
+                .zIndex(destination == item ? 1 : 0)
+        }
     }
 }
 
 private struct ConnectionView: View {
     @EnvironmentObject private var model: AppModel
+    @ObservedObject var live: LiveMeter
+    @ObservedObject private var presence = WindowPresence.shared
     let active: Bool
     let addSubscription: @MainActor () -> Void
     let open: @MainActor (MacDestination) -> Void
@@ -198,7 +206,7 @@ private struct ConnectionView: View {
             ((!core.coreAvailable || model.selectedSubscription == nil || model.nodeCacheLoading || model.selectionIssue != nil)
              && !core.state.isActive && !core.hasOwnedSession)
         HomeScreen(display: HomeDisplay(
-            state: core.state, message: core.message, since: core.connectedSince, reading: core.reading,
+            state: core.state, message: core.message, since: core.connectedSince, reading: live.reading,
             subscriptions: model.subscriptions, selectedSubscriptionID: model.selectedSubscriptionID,
             nodes: model.selectedNodes, selectedNode: model.selectedNodeName, useTun: model.tunEnabled,
             canStop: canStop, canToggle: !blocked, coreAvailable: core.coreAvailable,
@@ -209,7 +217,9 @@ private struct ConnectionView: View {
             selectNode: { model.selectNode($0) }, selectGroup: { model.setMainGroup($0) }, setTun: { model.setTunEnabled($0) },
             setMode: { mode in model.updateRouting { $0.mode = mode } }, measure: { model.core.measureLatency() },
             addSubscription: addSubscription, open: open
-        ), active: active)
+        ), active: active && presence.visible)
+        .onChange(of: active && presence.visible, initial: true) { _, watching in live.watch(.home, watching) }
+        .onDisappear { live.watch(.home, false) }
     }
 }
 

@@ -5,6 +5,7 @@ import WeaveCoreBroker
 struct DiagnosticsView: View {
     @EnvironmentObject private var model: AppModel
     let active: Bool
+    @ObservedObject private var presence = WindowPresence.shared
     @State private var tab = Tab.check
 
     enum Tab: CaseIterable {
@@ -27,11 +28,11 @@ struct DiagnosticsView: View {
             switch tab {
             case .check: NetworkCheckView()
             case .tools: LineToolsView()
-            case .connections: ConnectionsView()
+            case .connections: ConnectionsView(feed: model.core.feed)
             case .traffic: TrafficView(store: model.traffic)
             }
         }
-        .onChange(of: active && tab == .connections, initial: true) { _, watching in
+        .onChange(of: active && presence.visible && tab == .connections, initial: true) { _, watching in
             model.core.watchingConnections = watching
         }
         .onDisappear { model.core.watchingConnections = false }
@@ -160,12 +161,13 @@ private struct NetworkCheckView: View {
 
 private struct ConnectionsView: View {
     @EnvironmentObject private var model: AppModel
+    @ObservedObject var feed: ConnectionFeed
     @State private var query = ""
 
     private var shown: [CoreConnection] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return model.core.connections }
-        return model.core.connections.filter {
+        guard !trimmed.isEmpty else { return feed.connections }
+        return feed.connections.filter {
             $0.host.localizedCaseInsensitiveContains(trimmed) || $0.process.localizedCaseInsensitiveContains(trimmed)
                 || $0.exit.localizedCaseInsensitiveContains(trimmed)
         }
@@ -182,7 +184,7 @@ private struct ConnectionsView: View {
                     .frame(height: 34)
                     .weaveRaised(radius: 17)
                 Button(L("全部关闭")) { Task { await model.core.closeConnection(nil) } }
-                    .disabled(model.core.connections.isEmpty)
+                    .disabled(feed.connections.isEmpty)
             }
             WeaveGroup {
                 if shown.isEmpty { WeaveEmpty(text: "没有匹配的连接") }

@@ -92,7 +92,12 @@ struct WeaveWindowChrome: NSViewRepresentable {
     final class Probe: NSView {
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
+            let center = NotificationCenter.default
+            center.removeObserver(self)
             guard let window else { return }
+            center.addObserver(self, selector: #selector(occlusionChanged), name: NSWindow.didChangeOcclusionStateNotification, object: window)
+            center.addObserver(self, selector: #selector(windowClosed), name: NSWindow.willCloseNotification, object: window)
+            WindowPresence.shared.shown(true)
             window.styleMask.insert(.fullSizeContentView)
             window.titlebarAppearsTransparent = true
             window.titleVisibility = .hidden
@@ -101,6 +106,12 @@ struct WeaveWindowChrome: NSViewRepresentable {
             window.toolbarStyle = .unified
             window.titlebarSeparatorStyle = .none
         }
+
+        @objc private func occlusionChanged() {
+            WindowPresence.shared.shown(window?.occlusionState.contains(.visible) == true)
+        }
+
+        @objc private func windowClosed() { WindowPresence.shared.close() }
     }
 
     func makeNSView(context: Context) -> Probe { Probe() }

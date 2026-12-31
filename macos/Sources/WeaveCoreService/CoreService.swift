@@ -168,7 +168,7 @@ actor CoreServiceSession: BrokerSession {
         case .traffic:
             guard state == .running, let runtime, child?.isRunning == true else { return .failure(.unavailable) }
             guard let reading = try? await CoreTelemetry(runtime: runtime).traffic() else { return .failure(.unavailable) }
-            return .traffic(upload: reading.upload, download: reading.download)
+            return .traffic(reading)
         case .latency:
             guard state == .running, let runtime, child?.isRunning == true else { return .failure(.unavailable) }
             return .latency(milliseconds: await CoreTelemetry(runtime: runtime).latency())

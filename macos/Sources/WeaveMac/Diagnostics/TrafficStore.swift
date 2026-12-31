@@ -9,6 +9,7 @@ final class TrafficStore: ObservableObject {
     private let file: URL
     /// Bytes already counted for each open connection.
     private var counted: [String: Int64] = [:]
+    private var totals: (upload: UInt64, download: UInt64) = (0, 0)
     private var saved = Date.distantPast
     private var changed = false
 
@@ -26,12 +27,17 @@ final class TrafficStore: ObservableObject {
         return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
     }
 
-    /// One second of throughput.
-    func record(upload: Int64, download: Int64) {
+    /// What the core has carried since it started.
+    func record(totalUpload: UInt64, totalDownload: UInt64) {
+        let before = totals
+        totals = (totalUpload, totalDownload)
+        // A smaller total belongs to a core that started again.
+        let upload = Int64(clamping: totalUpload >= before.upload ? totalUpload - before.upload : totalUpload)
+        let download = Int64(clamping: totalDownload >= before.download ? totalDownload - before.download : totalDownload)
         guard upload > 0 || download > 0 else { return }
         ledger.add(day: Self.day(), upload: upload, download: download)
         changed = true
-        save(every: 30)
+        save(every: 60)
     }
 
     func record(_ connections: [CoreConnection]) {
@@ -50,6 +56,7 @@ final class TrafficStore: ObservableObject {
 
     func sessionEnded() {
         counted = [:]
+        totals = (0, 0)
         save(every: 0)
     }
 

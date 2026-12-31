@@ -12,7 +12,7 @@ struct BrokerMessageTests {
         for request in requests { #expect(try BrokerMessage.decodeRequest(BrokerMessage.encode(request)) == request) }
         let replies: [BrokerReply] = [.state(.stopped, mixedPort: nil), .state(.running, mixedPort: 65535),
             .addresses(["8.8.8.8", "2001:4860:4860::8888"]), .failure(.invalidProfile),
-            .traffic(upload: 0, download: .max), .latency(milliseconds: 46)]
+            .traffic(CoreTraffic(upload: 0, download: .max, totalUpload: 7, totalDownload: .max)), .latency(milliseconds: 46)]
         for reply in replies { #expect(try BrokerMessage.decodeReply(BrokerMessage.encode(reply)) == reply) }
     }
 

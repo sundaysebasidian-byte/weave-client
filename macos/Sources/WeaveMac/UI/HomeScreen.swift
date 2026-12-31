@@ -129,6 +129,8 @@ struct HomeScreen: View {
         if display.state.isConnected, let since = display.since {
             if display.unreachable {
                 Text(L("换一个节点，或点曲线重新检测"))
+            } else if !active {
+                Text(HomeDisplay.duration(Date().timeIntervalSince(since))).monospacedDigit()
             } else {
                 TimelineView(.periodic(from: since, by: 1)) { timeline in
                     Text(HomeDisplay.duration(timeline.date.timeIntervalSince(since))).monospacedDigit()

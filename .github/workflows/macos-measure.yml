@@ -1,0 +1,40 @@
+name: macOS resource use
+on:
+  push:
+    branches: [claude/project-thread-evo1ug]
+    paths: ['macos/**', '.github/workflows/macos-measure.yml']
+permissions:
+  contents: read
+concurrency:
+  group: macos-measure
+  cancel-in-progress: true
+jobs:
+  measure:
+    runs-on: macos-15
+    timeout-minutes: 25
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build
+        run: |
+          set -o pipefail
+          bash macos/build-trial.sh "$RUNNER_TEMP/new" 2>&1 | tail -60
+      - name: Released apps
+        run: |
+          mkdir "$RUNNER_TEMP/old" "$RUNNER_TEMP/clash" "$RUNNER_TEMP/dmg"
+          gh release download macos-v0.2.0 -p '*.zip' -D "$RUNNER_TEMP/old"
+          ditto -x -k "$RUNNER_TEMP"/old/*.zip "$RUNNER_TEMP/old"
+          gh release download -R clash-verge-rev/clash-verge-rev -p '*aarch64.dmg' -D "$RUNNER_TEMP/dmg"
+          hdiutil attach -nobrowse -mountpoint "$RUNNER_TEMP/volume" "$RUNNER_TEMP"/dmg/*.dmg
+          cp -R "$RUNNER_TEMP/volume/"*.app "$RUNNER_TEMP/clash/"
+          xattr -cr "$RUNNER_TEMP/clash"; ls "$RUNNER_TEMP"/old "$RUNNER_TEMP"/clash "$RUNNER_TEMP"/dmg
+      - name: Measure
+        run: |
+          new=("$RUNNER_TEMP"/new/package.*/Weave.app); old=("$(find "$RUNNER_TEMP/old" -name Weave.app -maxdepth 3 | head -1)"); clash=("$RUNNER_TEMP"/clash/*.app)
+          bash macos/measure-resources.sh "$RUNNER_TEMP/measured" "Weave-0.2.0=${old[0]}" "Weave-new=${new[0]}" "ClashVerge=${clash[0]}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Weave-macOS-resource-use
+          path: ${{ runner.temp }}/measured

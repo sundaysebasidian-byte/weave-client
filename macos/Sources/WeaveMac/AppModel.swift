@@ -77,7 +77,7 @@ final class AppModel: ObservableObject {
     private var transferServer: OneTimeTransferServer?
     private var exportStartTask: Task<Void, Never>?
     private var nodeCache: [UUID: [String]] = [:]
-    private var nodeCachePayloads: [UUID: String] = [:]
+    private var nodeCachePayloads: [UUID: SHA256.Digest] = [:]
     private var nodeCacheTask: Task<Void, Never>?
     private var cancellables = Set<AnyCancellable>()
 
@@ -621,12 +621,18 @@ final class AppModel: ObservableObject {
             nodeCachePayloads = Dictionary(uniqueKeysWithValues: values.map { ($0.id, Self.cacheKey($0)) })
             selectedNodes = selectedSubscriptionID.flatMap { parsed[$0] } ?? []
             nodeCacheLoading = false
+            WindowPresence.returnFreedMemory()
         }
     }
 
-    private nonisolated static func cacheKey(_ value: MacSubscription) -> String {
+    /// A digest, as the payload itself can be megabytes and is already held by the subscription.
+    private nonisolated static func cacheKey(_ value: MacSubscription) -> SHA256.Digest {
         let options = value.settings
-        return "\(options.hidden.sorted()) \(options.hiddenWords) \(options.maxMultiplier ?? 0) \(options.mergeDuplicates) \(options.aliases.count)\n\(value.payload)"
+        let text = "\(options.hidden.sorted()) \(options.hiddenWords) \(options.maxMultiplier ?? 0) \(options.mergeDuplicates) \(options.aliases.count)\n"
+        var digest = SHA256()
+        digest.update(data: Data(text.utf8))
+        digest.update(data: Data(value.payload.utf8))
+        return digest.finalize()
     }
 
     func importSubscriptionURL(name: String, rawURL: String, userAgent: String = "") {

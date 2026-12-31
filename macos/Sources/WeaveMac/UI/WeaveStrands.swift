@@ -14,6 +14,20 @@ private final class StrandMotion {
     private var changed = Date.distantPast
     private var last: Date?
     private(set) var clock: CGFloat = 0
+    private var woken = Date.distantPast
+    private var length = 0.0
+
+    /// Lets the stroke move for a while; it slows down before it stops.
+    func wake(for seconds: Double) {
+        woken = Date()
+        length = seconds
+    }
+
+    private func pace(at date: Date) -> CGFloat {
+        let elapsed = date.timeIntervalSince(woken)
+        func ease(_ value: Double) -> CGFloat { let t = CGFloat(min(1, max(0, value))); return t * t * (3 - 2 * t) }
+        return ease(elapsed / 0.8) * ease((length - elapsed) / 2.5)
+    }
 
     static func target(_ stage: WeaveStage, parted: Bool) -> Values {
         switch stage {
@@ -47,8 +61,11 @@ private final class StrandMotion {
         let delta = CGFloat(min(0.1, max(0, last.map { date.timeIntervalSince($0) } ?? 0)))
         last = date
         // 100 seconds holds whole cycles of every motion here.
-        clock = (clock + delta * current.speed).truncatingRemainder(dividingBy: 100)
-        return current
+        let pace = stage == .weaving ? 1 : pace(at: date)
+        clock = (clock + delta * current.speed * pace).truncatingRemainder(dividingBy: 100)
+        var shown = current
+        shown.glint *= pace
+        return shown
     }
 }
 
@@ -62,23 +79,38 @@ struct WeaveStrands: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.controlActiveState) private var controlState
     @State private var motion = StrandMotion()
+    @State private var resting = false
+    @State private var visits = 0
+
+    private struct Wake: Equatable {
+        var stage: WeaveStage
+        var parted, active, focused: Bool
+        var visits: Int
+    }
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: frameInterval, paused: !active || reduceMotion)) { timeline in
+        TimelineView(.animation(minimumInterval: frameInterval, paused: !active || reduceMotion || resting)) { timeline in
             Canvas { context, size in
                 let values = motion.advance(to: timeline.date, stage: stage, parted: parted, animated: !reduceMotion)
                 draw(context, size, values, clock: motion.clock)
             }
         }
         .accessibilityHidden(true)
+        .onHover { if $0 { visits += 1 } }
+        // Every frame wakes the processor, so the stroke moves when something happens, when the window
+        // comes forward or when the pointer visits it, and then lies still.
+        .task(id: Wake(stage: stage, parted: parted, active: active, focused: controlState != .inactive, visits: visits)) {
+            guard active else { return }
+            let seconds = controlState == .inactive ? 4.0 : 14
+            motion.wake(for: seconds)
+            resting = false
+            guard stage != .weaving, (try? await Task.sleep(for: .seconds(seconds))) != nil else { return }
+            resting = true
+        }
     }
 
-    /// The stroke drifts slowly at rest and nobody is looking at a window behind others, so both
-    /// are drawn less often to save power.
-    private var frameInterval: Double {
-        if controlState == .inactive { return 0.5 }
-        return stage == .idle ? 1.0 / 12 : 1.0 / 30
-    }
+    /// The stroke drifts slowly at rest, so it needs fewer frames.
+    private var frameInterval: Double { stage == .idle ? 1.0 / 12 : 1.0 / 30 }
 
     private var art: MonetArt? { WeavePalette.current.art }
     private var line: Color { art == nil ? .weavePrimary : .weaveCanvasInk }
