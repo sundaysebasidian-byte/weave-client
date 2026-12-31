@@ -17,6 +17,7 @@ internal sealed class WeaveAppModel : IAsyncDisposable
     private readonly SubscriptionImporter _importer;
     private readonly MihomoConfigBuilder _configBuilder = new();
     private readonly WindowsSystemProxy _systemProxy;
+    internal ConnectionAttemptJournal ConnectionAttempts { get; }
     private MihomoProcess? _process;
     private BrokerClient? _broker;
     private RuntimeSession? _runtimeSession;
@@ -54,6 +55,7 @@ internal sealed class WeaveAppModel : IAsyncDisposable
                 : System.Net.Dns.GetHostAddressesAsync(host, token);
         });
         _systemProxy = new WindowsSystemProxy(_dataDirectory);
+        ConnectionAttempts = new(Path.Combine(_dataDirectory, "last-connection-attempt.json"));
         _vault = new SubscriptionVault(
             Path.Combine(_dataDirectory, "subscriptions.bin"),
             new WindowsDpapiProtector());
@@ -744,6 +746,8 @@ internal sealed class WeaveAppModel : IAsyncDisposable
     {
         RequireLibraryReady();
         await _connectionGate.WaitAsync(cancellationToken);
+        long? attempt = null;
+        var recovery = ConnectionRecoveryKind.NotNeeded;
         try
         {
             // The collections belong to the UI thread, which is where the gate wait resumed. Take immutable
@@ -752,14 +756,19 @@ internal sealed class WeaveAppModel : IAsyncDisposable
             var routes = AppRoutes.ToArray();
             var options = NetworkOptions;
             if (IsConnected) return;
+            attempt = ConnectionAttempts.Begin(options.RoutingMode, options.EnableTun);
             ConnectionNotice = null;
             // The presentation is captured from precisely these builder inputs,
             // not from controls that may change during startup or while connected.
             var appliedExit = DashboardExitSelection.Capture(options.RoutingMode, options.EnableTun,
                 subscriptions, subscriptionId, nodeId);
             MihomoConfigBuilder.ValidateDnsOptions(options);
+            ConnectionAttempts.Progress(attempt.Value, ConnectionAttemptPhase.RetirePrevious);
+            recovery = ConnectionRecoveryKind.CorePending;
             await StopCoreAsync().ConfigureAwait(false);
+            recovery = ConnectionRecoveryKind.ProxyPending;
             _systemProxy.Recover();
+            recovery = ConnectionRecoveryKind.NotNeeded;
             try
             {
                 lock (_networkEvidenceGate)
@@ -772,11 +781,13 @@ internal sealed class WeaveAppModel : IAsyncDisposable
                 StatusChanged?.Invoke(this, EventArgs.Empty);
                 cancellationToken.ThrowIfCancellationRequested();
                 var executable = FindMihomo();
+                ConnectionAttempts.Progress(attempt.Value, ConnectionAttemptPhase.ScreenNodes);
                 var screened = await Task.Run(() => _nodeScreen.ApplyAsync(executable,
                     () => RuntimeSession.Reserve(Path.Combine(_dataDirectory, "runtime-sessions")),
                     subscriptions, routes, subscriptionId, nodeId, options, cancellationToken), cancellationToken);
                 if (options.EnableTun)
                 {
+                    ConnectionAttempts.Progress(attempt.Value, ConnectionAttemptPhase.ServiceAdmission);
                     BrokerClient broker;
                     try
                     {
@@ -789,6 +800,7 @@ internal sealed class WeaveAppModel : IAsyncDisposable
                         throw new IOException(L.T("W-S01：无法连接受保护的核心服务。请重新运行 Weave 安装程序，完成服务安装后重试。"), error);
                     }
                     _broker = broker;
+                    ConnectionAttempts.Progress(attempt.Value, ConnectionAttemptPhase.ServiceStart);
                     broker.Exited += (_, _) => CoreExited(broker);
                     var profile = BrokerProfile.FromLocal(screened.Subscriptions, screened.Routes, subscriptionId, nodeId, screened.Options);
                     BrokerRuntimeInfo runtime;
@@ -804,6 +816,7 @@ internal sealed class WeaveAppModel : IAsyncDisposable
                 }
                 else
                 {
+                    ConnectionAttempts.Progress(attempt.Value, ConnectionAttemptPhase.LocalValidate);
                     if (executable is null) throw new FileNotFoundException(L.T("未找到 mihomo.exe。请将它放到 Windows 发行包的 runtime 目录，或设置 WEAVE_MIHOMO_PATH。"));
                     _runtimeSession = RuntimeSession.Reserve(Path.Combine(_dataDirectory, "runtime-sessions"));
                     var bundle = await Task.Run(() => _configBuilder.Build(screened.Subscriptions, screened.Routes, subscriptionId, nodeId,
@@ -813,6 +826,7 @@ internal sealed class WeaveAppModel : IAsyncDisposable
                     process.Exited += (_, _) => CoreExited(process);
                     var validation = await process.ValidateConfigAsync(bundle, cancellationToken).ConfigureAwait(false);
                     if (!validation.IsValid) throw new InvalidDataException(L.F($"Mihomo 配置校验失败：{validation.Diagnostics}"));
+                    ConnectionAttempts.Progress(attempt.Value, ConnectionAttemptPhase.LocalStart);
                     await process.StartAsync(bundle, cancellationToken).ConfigureAwait(false);
                     PublishActiveConnection(new(bundle.MixedPort, false, screened.SavedCounts(bundle.ProviderNodeCounts)), appliedExit);
                 }
@@ -823,8 +837,10 @@ internal sealed class WeaveAppModel : IAsyncDisposable
                 // Publish only the provider identities the actual session reports.
                 _nodeProbeSession.Publish(endpoint, subscriptions);
                 // HKCU and its encrypted recovery record remain owned by the original user.
+                ConnectionAttempts.Progress(attempt.Value, ConnectionAttemptPhase.SystemProxy);
                 _systemProxy.Enable(endpoint.MixedPort);
                 if (!IsConnected) throw new IOException(L.T("内核在应用系统设置时退出，已取消连接"));
+                ConnectionAttempts.Progress(attempt.Value, ConnectionAttemptPhase.HealthCheck);
                 var check = BeginStartupHealthCheck(endpoint, cancellationToken);
                 StatusChanged?.Invoke(this, EventArgs.Empty);
                 // If a notification or concurrent network event already
@@ -836,6 +852,13 @@ internal sealed class WeaveAppModel : IAsyncDisposable
                     if (TryUseStartupHealthEvidence(check, options, checkedHealth, cancellationToken))
                         StatusChanged?.Invoke(this, EventArgs.Empty);
                 }
+                ConnectionAttempts.Finish(attempt.Value, Health switch
+                {
+                    ConnectionHealthState.Reachable => ConnectionAttemptOutcome.Reachable,
+                    ConnectionHealthState.ProxyUnconfirmed => ConnectionAttemptOutcome.ProxyUnconfirmed,
+                    ConnectionHealthState.TunUnconfirmed => ConnectionAttemptOutcome.TunUnconfirmed,
+                    _ => ConnectionAttemptOutcome.NetworkUnconfirmed
+                });
             }
             catch
             {
@@ -849,6 +872,7 @@ internal sealed class WeaveAppModel : IAsyncDisposable
                     Health = ConnectionHealthState.Unchecked;
                     Status = "启动失败";
                 }
+                recovery = ConnectionRecoveryKind.CorePending;
                 var recoveryError = TryRecoverProxy();
                 try
                 {
@@ -857,6 +881,7 @@ internal sealed class WeaveAppModel : IAsyncDisposable
                     // even after registry restoration. Retry at most once,
                     // after termination is confirmed, using the final result.
                     if (recoveryError is not null) recoveryError = TryRecoverProxy();
+                    recovery = recoveryError is null ? ConnectionRecoveryKind.Complete : ConnectionRecoveryKind.ProxyPending;
                     lock (_networkEvidenceGate)
                         Status = recoveryError is null ? "启动失败" : "核心已停止；系统代理恢复失败，请在 Windows 设置中检查";
                 }
@@ -864,6 +889,19 @@ internal sealed class WeaveAppModel : IAsyncDisposable
                 finally { StatusChanged?.Invoke(this, EventArgs.Empty); }
                 throw;
             }
+        }
+        catch (Exception error)
+        {
+            if (attempt is { } owned)
+            {
+                var evidence = ConnectionAttemptJournal.Classify(error);
+                ConnectionAttempts.Finish(owned,
+                    error is OperationCanceledException && evidence.Failure != ConnectionFailureKind.Timeout
+                        ? ConnectionAttemptOutcome.CancelledOrDeadline : ConnectionAttemptOutcome.Failed,
+                    error is OperationCanceledException && evidence.Failure != ConnectionFailureKind.Timeout
+                        ? ConnectionFailureKind.None : evidence.Failure, evidence.Readiness, recovery);
+            }
+            throw;
         }
         finally { _connectionGate.Release(); }
     }

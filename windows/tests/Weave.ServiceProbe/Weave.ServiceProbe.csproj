@@ -10,5 +10,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Weave.Windows.Core\Weave.Windows.Core.csproj" />
+    <Compile Include="..\..\src\Weave.Windows\WindowsSystemProxy.cs" Link="ProductionWindowsSystemProxy.cs" />
+    <Compile Include="..\..\src\Weave.Windows\WindowsDpapiProtector.cs" Link="ProductionWindowsDpapiProtector.cs" />
   </ItemGroup>
 </Project>

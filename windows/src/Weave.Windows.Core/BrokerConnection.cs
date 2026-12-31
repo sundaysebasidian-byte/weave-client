@@ -57,6 +57,10 @@ public static class BrokerConnection
                 BrokerReply reply;
                 try { reply = await session.HandleAsync(request, lifetime.Token).ConfigureAwait(false); }
                 catch (InvalidDataException) { reply = new(request.Id, Error: "invalid-profile"); }
+                // Existing v1 Error and optional Addresses fields remain wire-compatible;
+                // actual old clients throw for timeout before consuming any address list.
+                catch (CoreReadinessTimeoutException error) when (!lifetime.IsCancellationRequested)
+                { reply = new(request.Id, Error: "timeout", Addresses: [ReadinessEvidence.Encode(error.Stage)]); }
                 catch (OperationCanceledException) when (!lifetime.IsCancellationRequested) { reply = new(request.Id, Error: "timeout"); }
                 catch (Exception error) when (error is HttpRequestException or System.Text.Json.JsonException)
                 { reply = new(request.Id, Error: "query-failed"); }

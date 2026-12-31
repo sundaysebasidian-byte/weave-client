@@ -31,6 +31,12 @@ internal sealed partial class CoreNodeScreen
 {
     private const int MaxChecks = 200;
     private readonly ConcurrentDictionary<string, string[]> _refused = new(StringComparer.Ordinal);
+    // A null output used to mean both actual success and a timed-out check.
+    // Inconclusive screening may still defer to whole-config validation, but
+    // must never persist as evidence about the provider for the next attempt.
+    internal readonly record struct CheckResult(bool Accepted, string? Rejection);
+    internal Func<string, string, string, CancellationToken, Task<CheckResult>> TestCheckAsync { get; init; } = RunAsync;
+    private readonly record struct ScreenResult(string[] Refused, bool Complete);
 
     /// <param name="executable">Without a core only the options are checked.</param>
     /// <param name="reserveSession">Creates a private folder; the checked file contains credentials.</param>
@@ -87,12 +93,20 @@ internal sealed partial class CoreNodeScreen
         rows.RemoveAll(row => ProxyProviderSecurity.Prune(row.Node!) is not null);
         if (executable is not null && rows.Count > 0)
         {
-            var key = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(Write(rows.Select(row => row.Node!)))));
+            // A different executable must not inherit another core's screening.
+            // Whole-config validation is still authoritative on every start.
+            var file = new FileInfo(executable);
+            var identity = file.Exists ? $"{file.FullName}\0{file.Length}\0{file.LastWriteTimeUtc.Ticks}" : executable;
+            var key = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(identity + "\0" + Write(rows.Select(row => row.Node!)))));
             if (!_refused.TryGetValue(key, out var refused))
             {
-                refused = await AskCoreAsync(executable, reserveSession, rows.Select(row => row.Node!).ToList(), token).ConfigureAwait(false);
-                if (_refused.Count > 256) _refused.Clear();
-                _refused[key] = refused;
+                var checkedNodes = await AskCoreAsync(executable, reserveSession, rows.Select(row => row.Node!).ToList(), token).ConfigureAwait(false);
+                refused = checkedNodes.Refused;
+                if (checkedNodes.Complete)
+                {
+                    if (_refused.Count > 256) _refused.Clear();
+                    _refused[key] = refused;
+                }
             }
             rows.RemoveAll(row => refused.Contains(row.Saved.RawName, StringComparer.Ordinal));
         }
@@ -116,9 +130,10 @@ internal sealed partial class CoreNodeScreen
     private static partial Regex RefusedNode();
 
     // The core stops at the first node it refuses and names its position, so the rest is checked again from there.
-    private static async Task<string[]> AskCoreAsync(string executable, Func<RuntimeSession> reserveSession, List<YamlMappingNode> nodes, CancellationToken token)
+    private async Task<ScreenResult> AskCoreAsync(string executable, Func<RuntimeSession> reserveSession, List<YamlMappingNode> nodes, CancellationToken token)
     {
         var refused = new List<string>();
+        var complete = false;
         using var session = reserveSession();
         try
         {
@@ -127,21 +142,28 @@ internal sealed partial class CoreNodeScreen
             for (int start = 0, checks = 0; start < nodes.Count && checks < MaxChecks; checks++)
             {
                 await File.WriteAllTextAsync(path, Write(nodes.Skip(start)), new UTF8Encoding(false), token).ConfigureAwait(false);
-                var output = await RunAsync(executable, session.DirectoryPath, path, token).ConfigureAwait(false);
-                // Anything but a refused node is left to the connection itself, which reports it.
-                if (output is null || !RefusedNode().Match(output).Success) break;
-                var index = start + int.Parse(RefusedNode().Match(output).Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
-                if (index >= nodes.Count) break;
+                var outcome = await TestCheckAsync(executable, session.DirectoryPath, path, token).ConfigureAwait(false);
+                if (outcome.Accepted) { complete = true; break; }
+                // Unrecognised errors, a timed-out subprocess, malformed index,
+                // or the bounded check limit: retain only explicit rejections
+                // in this attempt. The full configuration still has to pass.
+                if (outcome.Rejection is not { } output) break;
+                var match = RefusedNode().Match(output);
+                if (!match.Success || !int.TryParse(match.Groups[1].Value,
+                    System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var relative) ||
+                    relative < 0 || relative >= nodes.Count - start) break;
+                var index = start + relative;
                 refused.Add(ClashPayloadParser.Scalar(nodes[index], "name")!);
                 start = index + 1;
+                if (start == nodes.Count) complete = true;
             }
         }
         finally { await session.CleanupAfterCoreExitAsync().ConfigureAwait(false); }
-        return refused.ToArray();
+        return new(refused.ToArray(), complete);
     }
 
-    /// <summary>Null when the core accepts the file or gives no answer.</summary>
-    private static async Task<string?> RunAsync(string executable, string directory, string path, CancellationToken token)
+    /// <summary>Actual zero exit, explicit rejection text, or inconclusive.</summary>
+    private static async Task<CheckResult> RunAsync(string executable, string directory, string path, CancellationToken token)
     {
         var start = new ProcessStartInfo(executable)
         {
@@ -157,7 +179,7 @@ internal sealed partial class CoreNodeScreen
             var errors = process.StandardError.ReadToEndAsync(timeout.Token);
             await process.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
             var text = await output.ConfigureAwait(false) + await errors.ConfigureAwait(false);
-            return process.ExitCode == 0 ? null : text;
+            return process.ExitCode == 0 ? new(true, null) : new(false, text);
         }
         catch (OperationCanceledException)
         {
@@ -165,7 +187,7 @@ internal sealed partial class CoreNodeScreen
             using var exit = new CancellationTokenSource(TimeSpan.FromSeconds(5));
             await process.WaitForExitAsync(exit.Token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
-            return null;
+            return new(false, null);
         }
     }
 }

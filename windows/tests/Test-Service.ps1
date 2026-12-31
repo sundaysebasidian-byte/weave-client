@@ -36,6 +36,9 @@ New-Item -ItemType Directory -Path $install | Out-Null
 Copy-Item "$probePublish\*" $install -Recurse
 Copy-Item (Join-Path $probePublish 'Weave.ServiceProbe.exe') (Join-Path $install 'Weave.Windows.exe')
 Copy-Item (Join-Path $probePublish 'Weave.ServiceProbe.exe') (Join-Path $install 'Unapproved.exe')
+if ($env:WEAVE_TEST_PUBLIC_NETWORK -eq '1' -and -not $SyntheticDiagnostics) {
+    Copy-Item (Join-Path $probePublish 'Weave.ServiceProbe.exe') (Join-Path $install 'Weave.PublicRelay.exe')
+}
 Copy-Item $serviceSource (Join-Path $install 'service') -Recurse
 foreach ($folder in @('runtime', 'geodata')) {
     Copy-Item (Join-Path $root "artifacts\x64\$folder") (Join-Path $install $folder) -Recurse
@@ -78,7 +81,8 @@ function Start-Probe($mode, $file = 'Weave.Windows.exe') {
     return $process
 }
 function Assert-ProbeExit($process, $mode) {
-    if (-not $process.WaitForExit(90000)) { throw "$mode client timed out" }
+    $budget = if ($mode -eq 'public-path') { 270000 } else { 90000 }
+    if (-not $process.WaitForExit($budget)) { throw "$mode client timed out" }
     $process.Refresh()
     Get-Content (Join-Path $results "$mode.out.txt")
     Get-Content (Join-Path $results "$mode.err.txt")
@@ -129,6 +133,16 @@ dns:
     Start-Service $serviceName
     (Get-Service $serviceName).WaitForStatus('Running', [TimeSpan]::FromSeconds(30))
     Assert-ProbeExit (Start-Probe 'check') 'check'
+    $publicFailure = $null
+    if ($env:WEAVE_TEST_PUBLIC_NETWORK -eq '1' -and -not $SyntheticDiagnostics) {
+        'One isolated public path attempt' | Set-Content -LiteralPath (Join-Path $results 'public-path-attempted.txt')
+        try { Assert-ProbeExit (Start-Probe 'public-path') 'public-path' }
+        catch {
+            $publicFailure = $_.Exception
+            'Public network fixture did not pass' | Set-Content -LiteralPath (Join-Path $results 'public-path-failed.txt')
+            Write-Warning 'Public network fixture failed; preserve evidence and finish unchanged legacy service acceptance.'
+        }
+    }
     Assert-ProbeExit (Start-Probe 'reject' 'Unapproved.exe') 'reject'
     $crash = Start-Probe 'crash'
     $deadline = (Get-Date).AddSeconds(45)
@@ -148,6 +162,7 @@ dns:
         if ($remaining -and $remaining.CreationDate -eq $child.CreationDate) { throw 'Core survived its service job' }
     }
     'Ordinary-user TUN forwarding, authenticated endpoint, stop/reconnect and service-crash cleanup passed.' | Set-Content (Join-Path $results 'acceptance.txt')
+    if ($publicFailure) { throw $publicFailure }
 }
 finally {
     if ($occupiedTun) {

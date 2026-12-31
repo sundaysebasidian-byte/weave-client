@@ -6,6 +6,12 @@ on:
   pull_request:
     paths: ['windows/**', 'tests/fixtures/**', 'app/src/main/assets/services/**', '.github/workflows/windows-preview.yml', 'geodata-lock.properties']
   workflow_dispatch:
+    inputs:
+      public_network:
+        description: 'One isolated, fixed public HTTPS and system proxy/TUN recovery matrix'
+        type: boolean
+        required: false
+        default: false
 permissions:
   contents: read
 jobs:
@@ -212,9 +218,10 @@ jobs:
         env:
           WEAVE_ISOLATED_SERVICE_TEST: '1'
           WEAVE_TEST_TUN: '1'
+          WEAVE_TEST_PUBLIC_NETWORK: ${{ inputs.public_network && '1' || '0' }}
         run: ./windows/tests/Test-Service.ps1
       - name: Capture isolated service failure reproduction
-        if: failure() && steps.service.outcome == 'failure'
+        if: failure() && steps.service.outcome == 'failure' && !(hashFiles('windows/artifacts/service-tests/public-path-failed.txt') != '' && hashFiles('windows/artifacts/service-tests/acceptance.txt') != '')
         shell: pwsh
         env:
           WEAVE_ISOLATED_SERVICE_TEST: '1'

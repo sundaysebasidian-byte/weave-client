@@ -19,15 +19,19 @@ public sealed partial class MainWindow
         try
         {
             var status = new TextBlock { TextWrapping = TextWrapping.Wrap };
-            var list = new ListView { SelectionMode = ListViewSelectionMode.None, MinWidth = 265, MaxHeight = 360 };
+            var lastAttempt = new TextBlock { TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true };
+            var list = new ListView { SelectionMode = ListViewSelectionMode.None, MinWidth = 265, MaxHeight = 210 };
             var refresh = new Button { Content = L.T("刷新") };
             var clear = new Button { Content = L.T("清除记录") };
+            var copy = new Button { Content = L.T("复制最近诊断") };
             var controls = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
             controls.Children.Add(refresh); controls.Children.Add(clear);
             var body = new StackPanel { Spacing = 10 };
-            body.Children.Add(controls); body.Children.Add(status); body.Children.Add(list);
+            copy.HorizontalAlignment = HorizontalAlignment.Left;
+            body.Children.Add(controls); body.Children.Add(lastAttempt); body.Children.Add(copy); body.Children.Add(status); body.Children.Add(list);
 
             var journal = _model.SessionEvents;
+            var attempts = _model.ConnectionAttempts;
             int live = 1, renderQueued = 0;
             bool IsLive() => Volatile.Read(ref live) != 0 && _eventsOpen && !_closed && !_shuttingDown;
             void Render()
@@ -45,7 +49,10 @@ public sealed partial class MainWindow
                     }
                     if (!IsLive()) return;
                     status.Text = list.Items.Count == 0 ? L.T("暂无会话事件") : L.T("仅保留本次运行的连接状态，不记录访问目标。");
-                    clear.IsEnabled = list.Items.Count != 0;
+                    var recent = attempts.Latest();
+                    lastAttempt.Text = recent is null ? L.T("暂无最近连接诊断") : ConnectionAttemptText.Format(recent);
+                    copy.IsEnabled = recent is not null;
+                    clear.IsEnabled = list.Items.Count != 0 || recent is not null;
                 }
                 catch (Exception error) when (error is System.Runtime.InteropServices.COMException or InvalidOperationException)
                 { System.Diagnostics.Debug.WriteLine("Session event view unavailable: " + error.GetType().Name); }
@@ -74,15 +81,28 @@ public sealed partial class MainWindow
             {
                 if (Interlocked.Exchange(ref live, 0) == 0) return;
                 journal.Changed -= changed;
+                attempts.Changed -= changed;
             }
             retire = Retire;
             refresh.Click += (_, _) => Render();
-            clear.Click += (_, _) => { if (IsLive()) { journal.Clear(); Render(); } };
+            clear.Click += (_, _) =>
+            {
+                if (!IsLive()) return;
+                journal.Clear();
+                if (!attempts.Clear()) Toast(L.T("最近诊断未能清除，请重试"), MessageKind.Warning);
+                Render();
+            };
+            copy.Click += (_, _) =>
+            {
+                if (IsLive() && attempts.Latest() is { } recent)
+                    CopyText(ConnectionAttemptText.Format(recent), L.T("已复制脱敏连接诊断"));
+            };
 
             var dialog = new ContentDialog { Title = L.T("连接事件"), XamlRoot = RootGrid.XamlRoot,
                 RequestedTheme = RootGrid.ActualTheme, Content = body, CloseButtonText = L.T("关闭面板") };
             dialog.Closing += (_, _) => Retire();
             journal.Changed += changed;
+            attempts.Changed += changed;
             lifetime = _lifetime.Token.Register(Retire);
             if (!IsLive()) return;
             Render();
