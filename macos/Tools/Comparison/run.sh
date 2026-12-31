@@ -4,12 +4,18 @@ set -euo pipefail
 out="$1"; old="$2"
 w="$(mktemp -d "$RUNNER_TEMP/paired.XXXXXX")"
 tools="$PWD/macos/Tools/Comparison"
-bash macos/build-trial.sh "$w/new"
-new=("$w"/new/package.*/Weave.app)
+if [[ -n "${3:-}" ]]; then
+  new=("$3")
+else
+  bash macos/build-trial.sh "$w/new"
+  new=("$w"/new/package.*/Weave.app)
+fi
 clang -Wall -Werror -O2 "$tools/usage.c" -o "$w/usage"
 swiftc "$tools/window.swift" -o "$w/window"
-swift build --package-path macos -c release --product WeaveServiceProbe
-probe="$(swift build --package-path macos -c release --show-bin-path)/WeaveServiceProbe"
+if [[ -z "${3:-}" ]]; then
+  swift build --package-path macos -c release --product WeaveServiceProbe
+  probe="$(swift build --package-path macos -c release --show-bin-path)/WeaveServiceProbe"
+fi
 security default-keychain -d user > "$w/default"
 security list-keychains -d user > "$w/keychains"
 previous=()
@@ -70,4 +76,8 @@ defaults write io.weave.client.macos weave.macos.menu-bar -bool true
 defaults read com.apple.universalaccess reduceMotion || true
 sw_vers
 sysctl -n hw.model hw.memsize hw.logicalcpu
+if [[ -n "${3:-}" ]]; then
+  python3 -u "$tools/ota.py" "$out" "$w" "$old" "${new[0]}"
+  exit
+fi
 python3 -u "$tools/compare.py" "$out" "$w" "$probe" "$old" "${new[0]}"

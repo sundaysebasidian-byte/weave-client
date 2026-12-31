@@ -1,6 +1,7 @@
 import AppKit
 import CoreGraphics
 let action = CommandLine.arguments[1]
+if action == "trusted" { print(AXIsProcessTrusted()); exit(0) }
 guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: "io.weave.client.macos").first else { exit(1) }
 if action == "quit" { exit(app.terminate() ? 0 : 2) }
 if action == "active" {
