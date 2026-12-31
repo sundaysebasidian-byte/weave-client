@@ -71,24 +71,32 @@ internal static class PublicPathFixture
         using var stop = new CancellationTokenSource();
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
-        Console.WriteLine("LISTEN " + ((IPEndPoint)listener.LocalEndpoint).Port);
-        Console.Out.Flush();
-        var input = Console.In.ReadLineAsync();
         var tasks = new List<Task>();
-        var acceptLoop = Task.Run(async () =>
+        // Console.In.ReadLineAsync is synchronous for console input (even
+        // redirected standard input). Starting it here used to print LISTEN,
+        // then deadlock before the accept loop until the parent's stop line.
+        // Start the real socket accept path, and isolate the blocking console
+        // read on one dedicated thread for this disposable relay.
+        async Task AcceptAsync()
         {
             try
             {
                 while (true)
                 {
                     var peer = await listener.AcceptTcpClientAsync(stop.Token);
+                    Console.WriteLine("PEER_ACCEPTED");
                     tasks.RemoveAll(task => task.IsCompleted);
                     if (tasks.Count >= 8) { peer.Dispose(); continue; }
                     tasks.Add(HandleAsync(peer, targets, mode == "reject", stop.Token));
                 }
             }
             catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
-        });
+        }
+        var acceptLoop = AcceptAsync(); // reaches its first real socket await before readiness
+        var input = Task.Factory.StartNew(() => Console.ReadLine(), CancellationToken.None,
+            TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        Console.WriteLine("LISTEN " + ((IPEndPoint)listener.LocalEndpoint).Port);
+        Console.Out.Flush();
         await input;
         stop.Cancel();
         await acceptLoop;
@@ -152,12 +160,13 @@ internal static class PublicPathFixture
         private readonly Process _process;
         private ChildProcessLifetime? _job;
         private Task? _reader;
-        private int _forward, _reject, _other, _attempt, _dns, _upstreamFailed, _dnsFailed;
+        private int _forward, _reject, _other, _attempt, _dns, _upstreamFailed, _dnsFailed, _accepted;
         internal int Port { get; private set; }
         internal int Forwarded => Volatile.Read(ref _forward);
         internal int Rejected => Volatile.Read(ref _reject);
         internal int Other => Volatile.Read(ref _other);
         internal int Attempted => Volatile.Read(ref _attempt);
+        internal int Accepted => Volatile.Read(ref _accepted);
         internal int DnsForwarded => Volatile.Read(ref _dns);
         internal int UpstreamFailed => Volatile.Read(ref _upstreamFailed);
         internal int DnsFailed => Volatile.Read(ref _dnsFailed);
@@ -183,6 +192,7 @@ internal static class PublicPathFixture
                     while (await process.StandardOutput.ReadLineAsync() is { } row)
                         switch (row)
                         {
+                            case "PEER_ACCEPTED": Interlocked.Increment(ref relay._accepted); break;
                             case "FORWARD": Interlocked.Increment(ref relay._forward); break;
                             case "REJECT": Interlocked.Increment(ref relay._reject); break;
                             case "REFUSED_OTHER": Interlocked.Increment(ref relay._other); break;
@@ -195,6 +205,26 @@ internal static class PublicPathFixture
                 return relay;
             }
             catch { await relay.DisposeAsync(); throw; }
+        }
+
+        internal async Task VerifyDeniedPeerAsync(CancellationToken token)
+        {
+            // Bounded loopback-only admission proof that the relay's accept
+            // loop runs while the parent keeps stdin open. The fixed unknown
+            // authority cannot be forwarded, not even resolved.
+            var beforeAccepted=Accepted; var beforeOther=Other;
+            using var deadline=CancellationTokenSource.CreateLinkedTokenSource(token);
+            deadline.CancelAfter(TimeSpan.FromSeconds(5));
+            using var peer=new TcpClient(AddressFamily.InterNetwork);
+            await peer.ConnectAsync(IPAddress.Loopback,Port,deadline.Token);
+            using var wire=peer.GetStream();
+            await wire.WriteAsync("CONNECT fixture-denied.invalid:443 HTTP/1.1\r\nHost: fixture-denied.invalid:443\r\n\r\n"u8.ToArray(),deadline.Token);
+            if(await wire.ReadAsync(new byte[1],deadline.Token)!=0)
+                throw new IOException("Unknown relay authority unexpectedly produced a response.");
+            while(Accepted==beforeAccepted||Other==beforeOther)
+                await Task.Delay(20,deadline.Token);
+            if(Attempted!=0||Forwarded!=0||Rejected!=0||DnsForwarded!=0)
+                throw new IOException("Denied relay peer reached a forwarded path.");
         }
 
         public async ValueTask DisposeAsync()
@@ -306,7 +336,7 @@ internal static class PublicPathFixture
                 new ConnectionCapture(tun, true).ApplySystemProxy(port, product.Enable);
                 var start = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "Weave.Windows.exe"))
                 {
-                    UseShellExecute = false, CreateNoWindow = true,
+                    UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true,
                 };
                 start.ArgumentList.Add("public-system-client"); start.ArgumentList.Add(port.ToString(System.Globalization.CultureInfo.InvariantCulture));
                 // Only this disposable child: no runner/user environment or system policy changes.
@@ -318,8 +348,13 @@ internal static class PublicPathFixture
                     job = new ChildProcessLifetime(child);
                     using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
                     limit.CancelAfter(TimeSpan.FromSeconds(30));
+                    var output=child.StandardOutput.ReadToEndAsync(limit.Token);
                     await child.WaitForExitAsync(limit.Token);
-                    publicPassed=child.ExitCode==0;
+                    var childLines=(await output).Split('\n',StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries);
+                    // Only fixed, sanitized fixture evidence from this own child.
+                    foreach(var line in childLines)
+                        if(line.StartsWith("PUBLIC_",StringComparison.Ordinal))Console.WriteLine(line);
+                    publicPassed=child.ExitCode==0&&childLines.Count(line=>line=="PUBLIC_OS_DEFAULT_PROXY_EXACT_ENDPOINT")==1;
                     Console.WriteLine($"PUBLIC_OS_PROXY_CHILD_EXIT {child.ExitCode}");
                 }
                 finally
@@ -422,6 +457,10 @@ internal static class PublicPathFixture
                 await using var a = await Relay.StartAsync(address, false, token);
                 await using var b = await Relay.StartAsync(address, false, token);
                 await using var reject = await Relay.StartAsync(address, true, token);
+                await a.VerifyDeniedPeerAsync(token);
+                await b.VerifyDeniedPeerAsync(token);
+                await reject.VerifyDeniedPeerAsync(token);
+                Console.WriteLine("PUBLIC_THREE_RELAY_LIVE_DENIAL_CONTROLS_CONFIRMED");
                 Console.WriteLine("PUBLIC_THREE_OWNED_RELAYS_READY");
                 var failures=new List<string>();
                 // Independent actual TLS over the fixture itself before
