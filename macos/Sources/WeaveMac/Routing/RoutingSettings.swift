@@ -428,7 +428,7 @@ enum RoutingBuilder {
         var listed = 0
         for set in settings.ruleSets where set.enabled {
             guard let entries = ruleEntries[set.id], !entries.isEmpty else {
-                throw WeaveMacError.message("远程规则集“\(set.name)”还没有下载，请更新或停用它")
+                throw WeaveMacError.message("远程规则集还没有下载，请更新或停用它：\(set.name)")
             }
             listed += entries.count
             guard plan.ruleSets.count < RoutingPlan.maxRuleSets, listed <= RoutingPlan.maxRuleSetEntries else {

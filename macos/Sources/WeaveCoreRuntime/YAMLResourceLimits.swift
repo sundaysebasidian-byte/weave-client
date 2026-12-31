@@ -57,7 +57,7 @@ enum YAMLResourceLimits {
                 var event = yaml_event_t()
                 guard yaml_parser_parse(&parser, &event) != 0 else {
                     // Parser diagnostics can quote credentials. Report only the position.
-                    throw WeaveMacError.message("YAML 格式错误（第 \(parser.problem_mark.line + 1) 行）")
+                    throw WeaveMacError.message("YAML 格式错误，行号：\(parser.problem_mark.line + 1)")
                 }
                 defer { yaml_event_delete(&event) }
                 events += 1
@@ -76,7 +76,7 @@ enum YAMLResourceLimits {
                             }
                             let key = scalar(event)
                             guard frames[index].keys.insert(key).inserted else {
-                                throw WeaveMacError.message("YAML 包含重复配置键（第 \(event.start_mark.line + 1) 行）")
+                                throw WeaveMacError.message("YAML 包含重复配置键，行号：\(event.start_mark.line + 1)")
                             }
                         }
                         frames[index].expectsKey.toggle()

@@ -172,7 +172,7 @@ final class AppModel: ObservableObject {
         do {
             defaults.set(try JSONEncoder().encode(savedSelection), forKey: Self.selectionKey)
             selectionNotice = nil
-        } catch { selectionNotice = L("出口选择保存失败：%@", error.localizedDescription) }
+        } catch { selectionNotice = L("出口选择保存失败：%@", describe(error)) }
     }
 
     func setTunEnabled(_ enabled: Bool) {
