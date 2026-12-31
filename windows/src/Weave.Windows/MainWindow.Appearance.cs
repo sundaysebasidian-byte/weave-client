@@ -186,7 +186,7 @@ public sealed partial class MainWindow
             ("SuccessFill", on.SuccessFill), ("CautionFill", on.CautionFill), ("DangerFill", on.DangerFill),
         }) Solid(name, Rgb(hex));
         // Cards are parted from the canvas by a hairline in light mode and by their own shade in dark mode.
-        Solid("CardStroke", Rgb(on.Stroke, dark ? 0 : 1));
+        Solid("CardStroke", Rgb(dark ? on.Stroke : Appearance.Mix(c.Card, c.Ink, 0.07), dark ? 0 : 1));
         Solid("SubtleFill", Rgb(c.Ink, dark ? 0.08 : 0.06));
         Solid("SubtlePressed", Rgb(c.Ink, dark ? 0.14 : 0.11));
     }
