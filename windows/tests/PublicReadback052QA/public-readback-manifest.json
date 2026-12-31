@@ -1,0 +1,45 @@
+{
+  "scope": "actual .10 public metadata and exact deployed .58 parser, .58 ordinary GUI offer/Later and actual .58 primary download/normal automatic old exit/owned wizard install, no UAC bypass, cleanup",
+  "productCommit": "c3717dc2c94c8e0aa54465325241d1c75d21924a",
+  "productTree": "2bffe3bde17d506ea0220a59f19cb558ffe1f52e",
+  "ref": "refs/heads/windows/qa-public-readback-0101-c3717dc-0510-owned-wizard",
+  "releaseId": 505644039,
+  "installerId": 979309005,
+  "feedId": 979311393,
+  "sources": {
+    "windows/tests/PublicReadback052QA/Probe-LivePublishedOffer.ps1": {
+      "bytes": 21972,
+      "sha256": "fdb068da16f5289c8c0b23145ff450f417b9f56e3768d14d5130a80cbabace97"
+    },
+    "windows/tests/PublicReadback052QA/Test-PublicReadback.ps1": {
+      "bytes": 18900,
+      "sha256": "ed9b596740f2d9b520919e41d38753300931579dd017a04d1eaa8c710b3cd704"
+    },
+    "windows/tests/PublicReadback052QA/verify_public_readback_raw.py": {
+      "bytes": 27431,
+      "sha256": "6d6bbaa884d80a39a781fd61b6bad1780d800d3af91e48397c7a7492897f05e5"
+    },
+    "windows/tests/PublicReadback052QA/ExactPublicInstallFunctions.ps1": {
+      "bytes": 22395,
+      "sha256": "59096eb25d011b6b9e8737ae92484a22559ebafd51d899a59c23c09243246bb4"
+    },
+    "windows/tests/Weave.PublicReleaseReadback/Weave.PublicReleaseReadback.csproj": {
+      "bytes": 555,
+      "sha256": "ccd9a2114dd27dc21077b786ac067cfa58aefbf20e2367b6b8f11b6db0d0b0b8"
+    },
+    "windows/tests/Weave.PublicReleaseReadback/Program.cs": {
+      "bytes": 4218,
+      "sha256": "591ec961026c4e16f4afd6c36b40de358b1af86e1b5beb20b735d8a36b075428"
+    },
+    "windows/tests/PublicReadback052QA/Probe-PublicInteractiveInstall.ps1": {
+      "bytes": 84227,
+      "sha256": "88a78038084dcb05509ee916a4ea3ad8ca290de3ba8c82379a5f3e2fa1679698"
+    }
+  },
+  "productFiles": {
+    "windows/src/Weave.Windows.Core/WindowsUpdate.cs": "fd09bf1602784ed0b90aeb7b842cbc8100cf9c23",
+    "windows/src/Weave.Windows.Core/UpdateFiles.cs": "aa8a3081bf3720848535261151cb803a3bdec181",
+    "windows/src/Weave.Windows.Core/AtomicFile.cs": "9061a52e65e8158231c3c3315e853cb192ac856e",
+    "windows/src/Weave.Windows/Assets/windows-update-key.der": "66882d48a11e740e1bba754b76ad4c70789bf85d"
+  }
+}
