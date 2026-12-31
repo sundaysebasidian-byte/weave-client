@@ -86,6 +86,7 @@ if [[ "${ORIGINAL_UI:-}" == 1 ]]; then
 fi
 if [[ -n "${3:-}" ]]; then
   test -n "${RELEASE_SHA:-}"
+  defaults write com.apple.universalaccess reduceMotion -bool false || true
   "$w/window" environment
   # Keep independent signed-package acceptance available if the previous
   # client's install UI is unavailable, without silently installing anything.

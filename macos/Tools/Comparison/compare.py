@@ -103,6 +103,14 @@ def record(row):
     with (out/"samples.jsonl").open("a") as dest: print(json.dumps(row),file=dest)
     print("RESULT",json.dumps(row))
 
+def publish_test_window(title):
+    file=out/(title+".png")
+    if not file.is_file():return
+    jpeg=w/"fixture.jpg"
+    cmd("sips","-s","format","jpeg","-s","formatOptions","72","-Z","832",file,"--out",jpeg)
+    import base64
+    print("FIXTURE-"+title,base64.b64encode(jpeg.read_bytes()).decode())
+
 def capture(title):
     state=cmd(w/"window","state",check=False)
     print("WINDOW",title,state)
@@ -204,6 +212,28 @@ def menu():
     except (OSError,subprocess.TimeoutExpired):
         record(dict(label="menu",opened=False))
 
+def reopen_main():
+    # Opening the app by URL with the mini still visible just activates
+    # that window. Exercise Weave's own menu command on the signed build.
+    script="""tell application "System Events"
+        tell first application process whose bundle identifier is "io.weave.client.macos"
+            set extra to first menu bar item of menu bar 2
+            click extra
+            delay 0.7
+            repeat with opt in menu items of menu 1 of extra
+                if name of opt is "打开 Weave" or name of opt is "Open Weave" then
+                    click opt
+                    return "shown"
+                end if
+            end repeat
+            key code 53
+            return "missing"
+        end tell
+    end tell"""
+    result=cmd("osascript","-e",script,check=False)
+    record(dict(label="main-via-menu",opened=result=="shown"))
+    if result!="shown":cmd("open",new)
+
 def painting(app,n):
     label=("previous" if app==old else "candidate")+f"-monet-{n}"
     print("BEGIN",label)
@@ -240,7 +270,10 @@ def pair(app,tun,iteration,seconds):
         measure(label+"-cold",ids,proxy,5,False)
         assert capture(label+"-open")
         time.sleep(10)
-        measure(label+"-home",ids,proxy,30 if not tun else 12,False)
+        measure(label+"-home",ids,proxy,30,False)
+        if app==new and not tun:
+            capture("production-connected")
+            publish_test_window("production-connected")
         measure(label+"-hot",ids,proxy,seconds,True)
         measure(label+"-capacity",ids,proxy,3,True,0)
         key("w")
@@ -256,9 +289,13 @@ def pair(app,tun,iteration,seconds):
             record(dict(label=label,miniVisible=bool(mini and "328 " in mini)))
             if mini and "328 " in mini:
                 measure(label+"-mini",ids,proxy,10,True)
+                if not tun:
+                    capture("production-mini")
+                    publish_test_window("production-mini")
+                key("w")
         movie=None
-        if iteration==1 and not tun:
-            cmd("open",app)
+        if app==new and not tun:
+            reopen_main()
             time.sleep(1.5)
             state=capture(label+"-reopen")
             wins=[v.split()[-1] for v in state.splitlines() if int(v.split()[0])>=800]
@@ -351,3 +388,41 @@ with OriginServer(("127.0.0.1",18999),Origin) as server:
             pair(app,mode,2,30)
             assert hashlib.sha256(vault.read_bytes()).digest()==baseline
             print("RECEIPT-SIGNED",("previous" if app==old else "new"),("TUN" if mode else "system proxy"),"read original vault, transferred, restored")
+
+    if clean:
+        for app in [new,old]:
+            painting(app,2)
+            assert hashlib.sha256(vault.read_bytes()).digest()==baseline
+
+    # The transparent test thumbnail cannot show white text against the real
+    # dark title bar. Start the isolated locked app in the background and
+    # inspect just its floating window. Do not request or answer authentication.
+    assert not pids(False) and not proxy_port()
+    cmd("defaults","write",bundle,"weave.macos.app-lock","-bool","true")
+    cmd("defaults","write",bundle,"weave.macos.palette","-string","dark")
+    cmd("defaults","write",bundle,"weave.macos.connect-at-launch","-bool","false")
+    try:
+        cmd("open","-g","-n",new)
+        time.sleep(4)
+        command="""tell application "System Events"
+            tell first application process whose bundle identifier is "io.weave.client.macos"
+                if (count of windows) is not 1 then return "unavailable"
+                if (count of sheets of window 1) is not 0 then return "sheet"
+                set frontmost to true
+                delay 0.4
+                if not frontmost or (count of sheets of window 1) is not 0 then return "unavailable"
+                keystroke "m" using {command down,shift down}
+                return "sent"
+            end tell
+        end tell"""
+        sent=cmd("osascript","-e",command,check=False)
+        time.sleep(1.8)
+        states=cmd(w/"window","state",check=False)
+        matches=[line.split()[-1] for line in states.splitlines() if line.startswith("328 ")]
+        record(dict(label="locked-mini",key=sent=="sent",window=bool(matches)))
+        if matches:
+            cmd("screencapture","-x","-l",matches[0],out/"locked-mini.png",check=False)
+            publish_test_window("locked-mini")
+    finally:
+        cmd(w/"window","quit",check=False)
+        assert not proxy_port() and hashlib.sha256(vault.read_bytes()).digest()==baseline

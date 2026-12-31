@@ -28,7 +28,13 @@ def window(title):
     info=cmd(w/'window','state',check=False)
     if info:
         ident=info.splitlines()[0].split()[-1]
-        cmd('screencapture','-x','-l',ident,out/(title+'.png'),check=False)
+        file=out/(title+'.png')
+        cmd('screencapture','-x','-l',ident,file,check=False)
+        if title in ('ready','restarted','restored') and file.is_file():
+            import base64
+            jpeg=w/'demo.jpg'
+            cmd('sips','-s','format','jpeg','-s','formatOptions','70','-Z','750',file,'--out',jpeg)
+            print('FIXTURE-ota-'+title,base64.b64encode(jpeg.read_bytes()).decode())
     return info
 def pref(k):
     return cmd('defaults','read',bid,"weave.macos."+k)
@@ -56,13 +62,24 @@ def press():
     return cmd('osascript','-e','''tell application "System Events"
         tell first application process whose bundle identifier is "io.weave.client.macos"
             set frontmost to true
-            repeat with el in entire contents of window 1
-                try
-                    if role of el is "AXButton" and ((name of el as text) is "重启并安装" or (name of el as text) is "Restart and install") then
-                        click el
-                        return "pressed"
+            set permitted to {"重启并安装", "Restart and install"}
+            repeat 3 times
+                repeat with el in entire contents of window 1
+                    if role of el is "AXButton" then
+                        set matchFound to false
+                        try
+                            if (name of el as text) is in permitted then set matchFound to true
+                        end try
+                        try
+                            if (description of el as text) is in permitted then set matchFound to true
+                        end try
+                        if matchFound then
+                            click el
+                            return "pressed"
+                        end if
                     end if
-                end try
+                end repeat
+                delay 0.5
             end repeat
         end tell
         return "missing"
