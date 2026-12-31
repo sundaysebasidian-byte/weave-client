@@ -64,7 +64,7 @@ defaults write io.weave.client.macos weave.macos.permission-guide -bool true
 defaults write io.weave.client.macos weave.macos.tun-enabled -bool false
 
 running() { pgrep -f "$1/Contents/|com.apple.WebKit\\.(WebContent|GPU|Networking)" || true; }
-cputime() { ps -o cputime= -p "$1" 2>/dev/null | awk -F: '{ s = 0; for (i = 1; i <= NF; i++) s = s * 60 + $i; printf "%.2f", s }'; }
+cputime() { { ps -o cputime= -p "$1" 2>/dev/null || true; } | awk -F: '{ s = 0; for (i = 1; i <= NF; i++) s = s * 60 + $i; if (NF) printf "%.2f", s }'; }
 measure() { # name state app
   local pid pids windows before="$w/before" sum_cpu=0 sum_memory=0
   pids="$(running "$3")"; windows="$(pgrep -x WindowServer)"
