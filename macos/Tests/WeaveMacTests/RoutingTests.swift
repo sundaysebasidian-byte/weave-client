@@ -54,23 +54,26 @@ struct RoutingCoreTests {
     @Test func rulesDecideWhereRequestsLeave() async throws {
         let upstream = try Upstream()
         defer { upstream.close() }
-        let catalog = RoutingPlan.Service(id: "ai", exit: .reject, domains: ["+.service.test"])
-        try await withCore(upstream, plan: RoutingPlan(cnDirect: true, rules: [.init(.suffix, "blocked.test", .reject)],
+        let catalog = RoutingPlan.Service(id: "ai", exit: .reject, domains: ["+.service-fixture.com"])
+        try await withCore(upstream, plan: RoutingPlan(cnDirect: true, rules: [.init(.suffix, "blocked-fixture.com", .reject)],
                                                       services: [catalog])) { port in
-            let open = try fetch("http://open.test/", through: port)
-            let blocked = try fetch("http://a.blocked.test/", through: port)
-            let service = try fetch("http://a.service.test/", through: port)
+            let open = try fetch("http://open.weave-fixture.com/", through: port)
+            let blocked = try fetch("http://a.blocked-fixture.com/", through: port)
+            let service = try fetch("http://a.service-fixture.com/", through: port)
             #expect(open == "weave-session-upstream")
             #expect(blocked != "weave-session-upstream")
             #expect(service != "weave-session-upstream")
+            // Reserved names are in the shipped "private" list, so they never reach the node.
+            let local = try fetch("http://printer.test/", through: port)
+            #expect(local != "weave-session-upstream")
         }
         // The same request is refused once the program asking has its own rule.
         try await withCore(upstream, plan: RoutingPlan(rules: [.init(.app, "/usr/bin/curl", .reject)])) { port in
-            let refused = try fetch("http://open.test/", through: port)
+            let refused = try fetch("http://open.weave-fixture.com/", through: port)
             #expect(refused != "weave-session-upstream")
         }
         try await withCore(upstream, plan: RoutingPlan(mode: .global, rules: [.init(.app, "/usr/bin/curl", .reject)])) { port in
-            let global = try fetch("http://open.test/", through: port)
+            let global = try fetch("http://open.weave-fixture.com/", through: port)
             #expect(global == "weave-session-upstream")
         }
     }

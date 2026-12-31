@@ -393,6 +393,8 @@ final class AppModel: ObservableObject {
             directImportMessage = "本地文件订阅不能自动刷新，请在编辑页替换文件内容"
             return
         }
+        // The download asks the service to resolve its host, which needs a free request slot.
+        cancelNodeTest()
         refreshingSubscriptionID = subscription.id
         Task {
             defer { refreshingSubscriptionID = nil }

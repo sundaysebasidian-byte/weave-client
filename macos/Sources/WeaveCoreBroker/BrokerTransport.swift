@@ -48,7 +48,7 @@ public final class BrokerClient: @unchecked Sendable {
                     guard !call.cancelled else { continuation.resume(throwing: CancellationError()); return }
                     guard !self.closed else { continuation.resume(throwing: BrokerTransportError.disconnected); return }
                     let occupied = self.pending.values.filter { $0.request.stopsCore == request.stopsCore }.count
-                    guard occupied < (request.stopsCore ? 1 : 6) else { continuation.resume(throwing: BrokerTransportError.busy); return }
+                    guard occupied < (request.stopsCore ? 1 : 3) else { continuation.resume(throwing: BrokerTransportError.busy); return }
                     call.continuation = continuation
                     self.pending[call.id] = call
                     self.pendingOrder.append(call.id)
@@ -281,7 +281,7 @@ public final class BrokerListener: NSObject, NSXPCListenerDelegate, @unchecked S
             lock.withLock {
                 guard closing == nil else { reply(Self.failure(.unavailable)); return }
                 let count = work.values.filter { $0.request.stopsCore == request.stopsCore }.count
-                guard count < (request.stopsCore ? 1 : 6) else { reply(Self.failure(.busy)); return }
+                guard count < (request.stopsCore ? 1 : 3) else { reply(Self.failure(.busy)); return }
                 let previousStarts = request.stopsCore ? work.values.filter { $0.request.startsCore }.map(\.task) : []
                 for task in previousStarts { task.cancel() }
                 let id = UUID()
