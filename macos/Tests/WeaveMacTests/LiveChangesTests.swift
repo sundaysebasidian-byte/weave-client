@@ -70,13 +70,17 @@ private func curl(_ url: String, through port: UInt16, seconds: Int = 5) -> (Pro
 }
 
 private func fetch(_ url: String, through port: UInt16) async throws -> String {
-    try await Task.detached {
-        let (process, output) = curl(url, through: port)
-        try process.run()
-        let data = output.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        return String(decoding: data, as: UTF8.self)
-    }.value
+    let (process, output) = curl(url, through: port)
+    try process.run()
+    return await text(of: output)
+}
+
+/// Waits on a thread of its own, as the shared ones also drive every other test.
+private func text(of output: Pipe) async -> String {
+    let file = output.fileHandleForReading
+    return await withCheckedContinuation { continuation in
+        Thread { continuation.resume(returning: String(decoding: file.readDataToEndOfFile(), as: UTF8.self)) }.start()
+    }
 }
 
 @Suite("Changes to a running session", .serialized)
@@ -118,7 +122,7 @@ struct LiveChangesTests {
             #expect(try await fetch("http://a.live-fixture.com/", through: first.mixedPort) != "origin\n")
             #expect(try await fetch("http://b.open-fixture.com/", through: first.mixedPort) == "origin\n")
 
-            let lines = await Task.detached { String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self) }.value
+            let lines = await text(of: output)
             #expect(lines.split(separator: "\n").count == 20)
         } catch {
             _ = await core.stop()

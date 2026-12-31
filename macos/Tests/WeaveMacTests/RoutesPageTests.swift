@@ -37,14 +37,14 @@ struct RoutesPageTests {
         window.contentView = empty
         window.orderFrontRegardless()
         defer { window.orderOut(nil) }
-        settle()
+        try await settle()
         let before = Usage.now
         let page = NSHostingView(rootView: RoutesView().environmentObject(model).environmentObject(vault)
             .frame(width: 1080, height: 720))
         page.frame = NSRect(x: 0, y: 0, width: 1080, height: 720)
         window.contentView = page
         page.layoutSubtreeIfNeeded()
-        settle()
+        try await settle()
         let after = Usage.now
         let views = descendants(of: page)
         let switches = views.filter { $0 is NSSwitch }.count
@@ -54,8 +54,12 @@ struct RoutesPageTests {
         #expect(switches < 60)
     }
 
-    private func settle() {
-        for _ in 0..<5 { RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1)) }
+    /// In short turns, as other tests share the main thread.
+    private func settle() async throws {
+        for _ in 0..<10 {
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.02))
+            try await Task.sleep(for: .milliseconds(20))
+        }
     }
 
     private func descendants(of view: NSView) -> [NSView] {
