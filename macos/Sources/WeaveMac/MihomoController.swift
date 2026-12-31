@@ -8,6 +8,9 @@ final class MihomoController: ObservableObject {
     @Published private(set) var state: MacConnectionState = .stopped {
         didSet { if oldValue.isConnected != state.isConnected { connectionChanged() } }
     }
+    /// Local cleanup has an intermediate stopping state. Report only a real loss
+    /// after restoring a proxy that still belonged to this session.
+    var onLocalProxyFailure: () -> Void = {}
     let live = LiveMeter()
     var reading: LiveReading { live.reading }
     @Published private(set) var connectedSince: Date?
@@ -192,12 +195,15 @@ final class MihomoController: ObservableObject {
                 let operation = UUID()
                 self.operationID = operation
                 self.startTask?.cancel()
+                let wasConnected = self.state == .localProxy
                 self.state = .stopping
-                let detail = await self.restorationMessage(self.systemProxy.restore())
+                let result = await self.systemProxy.restore()
+                let detail = await self.restorationMessage(result)
                 guard self.operationID == operation else { return }
                 self.message = L("核心意外退出 · %@", detail)
                 self.cleanupRuntime()
                 self.state = .failed
+                if wasConnected && result == .restored { self.onLocalProxyFailure() }
             }
         }
         process = task
@@ -330,6 +336,7 @@ final class MihomoController: ObservableObject {
             let pendingStart = startTask
             serviceMonitor?.cancel()
             let previous = state
+            activeLaunchID = nil
             state = .stopping
             message = "正在停止代理并恢复网络设置"
             let shutdown = Task {
@@ -437,7 +444,7 @@ final class MihomoController: ObservableObject {
         feed.show([])
         connectedSince = state.isConnected ? Date() : nil
         guard state.isConnected else {
-            if state != .stopping { traffic?.sessionEnded() }
+            if state != .stopping || !hasOwnedSession { traffic?.sessionEnded() }
             return
         }
         latencyRequested = true

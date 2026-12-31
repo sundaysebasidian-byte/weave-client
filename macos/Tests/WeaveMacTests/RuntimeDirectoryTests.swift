@@ -116,6 +116,8 @@ struct RuntimeDirectoryTests {
         let root = temporaryRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let core = try controller(root: root)
+        var losses = 0
+        core.onLocalProxyFailure = { losses += 1 }
         core.start(subscriptions: [subscription], selectedSubscriptionID: subscription.id, selectedNodeName: "Fixture", availableNodeNames: ["Fixture"], preferTun: false)
         for _ in 0..<200 where core.state == .starting { try await Task.sleep(for: .milliseconds(50)) }
         guard core.state == .localProxy, let pid = core.processIdentifier else {
@@ -133,6 +135,7 @@ struct RuntimeDirectoryTests {
         await core.stop()
         #expect(failed == .failed)
         #expect(failure.contains("核心意外退出"))
+        #expect(losses == 1)
         #expect(reconnected == .localProxy)
         #expect(core.state == .stopped, Comment(rawValue: core.message))
     }

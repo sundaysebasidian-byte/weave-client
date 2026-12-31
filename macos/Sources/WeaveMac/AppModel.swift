@@ -137,6 +137,7 @@ final class AppModel: ObservableObject {
             .sink { [weak self] in self?.objectWillChange.send() }
             .store(in: &cancellables)
         self.core.traffic = self.traffic
+        self.core.onLocalProxyFailure = { [weak self] in self?.retryAfterFailure() }
         // A session that was up and is now failed ended on its own.
         self.core.$state
             .scan((MacConnectionState.stopped, MacConnectionState.stopped)) { ($0.1, $1) }
