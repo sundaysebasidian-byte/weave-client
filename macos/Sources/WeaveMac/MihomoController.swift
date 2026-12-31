@@ -329,9 +329,25 @@ final class MihomoController: ObservableObject {
             startTask?.cancel()
             let pendingStart = startTask
             serviceMonitor?.cancel()
+            let previous = state
             state = .stopping
             message = "正在停止代理并恢复网络设置"
             let shutdown = Task {
+                // A closed window may not have polled for ten seconds. Read the
+                // last cumulative totals before tearing down the owned session.
+                if previous.isConnected, let traffic {
+                    let sample = Task { await self.sampleSnapshot(for: previous) }
+                    let deadline = Task {
+                        do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
+                        sample.cancel()
+                    }
+                    if let final = await sample.value {
+                        traffic.record(totalUpload: final.upload, totalDownload: final.download)
+                        traffic.record(final.connections)
+                    }
+                    deadline.cancel()
+                    traffic.sessionEnded()
+                }
                 await terminateCurrentProcess()
                 await pendingStart?.value
                 startTask = nil
@@ -421,7 +437,7 @@ final class MihomoController: ObservableObject {
         feed.show([])
         connectedSince = state.isConnected ? Date() : nil
         guard state.isConnected else {
-            traffic?.sessionEnded()
+            if state != .stopping { traffic?.sessionEnded() }
             return
         }
         latencyRequested = true
@@ -443,7 +459,7 @@ final class MihomoController: ObservableObject {
                 let started = ContinuousClock.now
                 let background = !self.live.watched && self.traffic != nil && turn > 0
                 var usedSnapshot = false
-                if background, let sample = await self.sampleSnapshot() {
+                if background, let sample = await self.sampleSnapshot(for: self.state) {
                     guard !Task.isCancelled else { return }
                     self.traffic?.record(totalUpload: sample.upload, totalDownload: sample.download)
                     self.traffic?.record(sample.connections)
@@ -481,12 +497,12 @@ final class MihomoController: ObservableObject {
         await withTaskCancellationHandler { await pause.value } onCancel: { pause.cancel() }
     }
 
-    private func sampleSnapshot() async -> (connections: [CoreConnection], upload: UInt64, download: UInt64)? {
-        if state == .tun, let broker {
+    private func sampleSnapshot(for transport: MacConnectionState) async -> (connections: [CoreConnection], upload: UInt64, download: UInt64)? {
+        if transport == .tun, let broker {
             guard case let .snapshot(list, up, down)? = try? await broker.send(.snapshot) else { return nil }
             return (list, up, down)
         }
-        guard state == .localProxy, let runtime, process?.isRunning == true,
+        guard transport == .localProxy, let runtime, process?.isRunning == true,
               let sample = try? await CoreTelemetry(runtime: runtime).snapshot(),
               let up = sample.upload, let down = sample.download else { return nil }
         return (sample.connections, up, down)
