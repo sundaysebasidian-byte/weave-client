@@ -4,6 +4,21 @@
 <dict>
     <key>CFBundleDevelopmentRegion</key>
     <string>zh_CN</string>
+    <!-- So the menus macOS adds itself follow the user's language like the rest of the app. -->
+    <key>CFBundleLocalizations</key>
+    <array>
+        <string>zh-Hans</string>
+        <string>zh-Hant</string>
+        <string>en</string>
+        <string>ja</string>
+        <string>fr</string>
+        <string>de</string>
+        <string>ko</string>
+        <string>ru</string>
+        <string>es</string>
+        <string>ar</string>
+        <string>hi</string>
+    </array>
     <key>CFBundleDisplayName</key>
     <string>Weave</string>
     <key>CFBundleExecutable</key>
