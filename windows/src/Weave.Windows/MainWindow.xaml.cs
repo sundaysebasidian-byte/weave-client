@@ -44,8 +44,6 @@ public sealed partial class MainWindow : Window
     private DnsPreferenceSelection _savedDnsPreference = new((int)DnsProfile.Privacy, "");
     private readonly TaskCompletionSource _dataReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private bool _settingsDirty;
-    private bool _connectAccent = true;
-    private readonly Style? _accentConnectStyle;
     private Style? _accentReceiveStyle;
     private UIElement[][] _pageElements = Array.Empty<UIElement[]>();
     private ConnectionEndpoint? _observedBundle;
@@ -61,8 +59,8 @@ public sealed partial class MainWindow : Window
     // The preview window's outer width includes ~16 px of frame, so 640 lands at ~624 and stays under the threshold.
     private const double CompactLayoutThreshold = 720;
     private const double CompactPreviewWidth = 640;
-    // The home tiles sit side by side once each column keeps its 330 px minimum: rail 72 + page padding 34 + gap 12 + 2.4 x 330.
-    private const double HomeSideBySideMinWidth = 910;
+    // Below this the rail shows only its icons.
+    private const double IconRailThreshold = 960;
 
     public MainWindow()
     {
@@ -94,19 +92,13 @@ public sealed partial class MainWindow : Window
             work => DispatcherQueue.TryEnqueue(() => { if (!_closed) work(); }),
             () => { if (!_closed) Toast(L.T("分流出口标签未能刷新。请打开规则核对。"), MessageKind.Warning); },
             presentationCommitted: ScheduleSavedRouteSearch);
-        _accentConnectStyle = ConnectButton.Style;
-        foreach (var tile in new ContentControl[] { ConnectionHero, TrafficTile, ExitCard, ConnectionNote, SubscriptionsPanel, NodesPanel, SettingsPanel, BehaviorCard, NetworkSettingsCard, PrivacySettingsCard, RoutesPanel, DiagnosticsPanel, TransferPanel })
-        {
-            tile.Shadow = new Microsoft.UI.Xaml.Media.ThemeShadow();
-            tile.Translation = new System.Numerics.Vector3(0, 0, tile == ConnectionHero ? 10 : 5);
-        }
         InitializeChrome();
         BuildPages();
         _accentReceiveStyle = ReceiveButton.Style;
-        // Once a preview is waiting, its confirm button is the card's primary action; "receive" steps back to a neutral button.
+        // Once a preview is waiting, its confirm button is the card's primary action; "receive" steps back to a quiet one.
         ReceiveConfirmArea.RegisterPropertyChangedCallback(UIElement.VisibilityProperty, (_, _) =>
         {
-            if (ReceiveConfirmArea.Visibility == Visibility.Visible) ReceiveButton.ClearValue(FrameworkElement.StyleProperty);
+            if (ReceiveConfirmArea.Visibility == Visibility.Visible) ReceiveButton.Style = (Style)Application.Current.Resources["QuietPillButton"];
             else ReceiveButton.Style = _accentReceiveStyle;
         });
         // Lines that only exist while they have text must not leave an empty gap in their card's stack.
@@ -155,7 +147,8 @@ public sealed partial class MainWindow : Window
         SubscriptionListView.ItemsSource = _model.Subscriptions;
         RouteSubscriptionComboBox.ItemsSource = _model.Subscriptions;
         ChainSubscription.ItemsSource = _model.Subscriptions;
-        RouteListView.ItemsSource = _model.AppRoutes;
+        ExitSubscriptions.ItemsSource = _model.Subscriptions;
+        ShareSubscriptions.ItemsSource = _model.Subscriptions;
         RouteTargetModeComboBox.ItemsSource = new[] { L.T("自动测速"), L.T("固定节点"), L.T("直连"), L.T("阻止") };
         RouteTargetModeComboBox.SelectedIndex = 0;
         LoadAndApplyAppearance();
@@ -177,7 +170,7 @@ public sealed partial class MainWindow : Window
             _domainEditorReveal = null;
             AbandonPageRestore();
             RetireNodeOrderMenu();
-            if (_closeToTray && _tray?.Available == true && !_shuttingDown && !InstallerRequiresWindowExit()) { _hiddenToTray = true; StopSampling(suspendRates: true); SyncDashboardTelemetry(); Knot.StopWeaving(); AppWindow.Hide(); return; }
+            if (_closeToTray && _tray?.Available == true && !_shuttingDown && !InstallerRequiresWindowExit()) { _hiddenToTray = true; StopSampling(suspendRates: true); SyncDashboardTelemetry(); AppWindow.Hide(); return; }
             await ShutdownAsync(closeWindow: true);
         };
         // Minimising pauses sampling; restoring (which activates the window) resumes it.
@@ -263,6 +256,8 @@ public sealed partial class MainWindow : Window
             ConnectButton.IsEnabled = !_busy;
             RefreshHealthRings();
             UpdateEmptyStates();
+            UpdateSettingDetails();
+            if (_page == "5") PrepareTransferPage();
             if (PreviewFixtures.Connected) EnterPreviewSession();
             UpdateStatus();
         }
@@ -455,7 +450,6 @@ public sealed partial class MainWindow : Window
         return RunActionAsync(async () =>
         {
             await _model.DisconnectAsync();
-            ConnectButton.Content = L.T("连接");
             MessageText.Text = L.T("已停止本地内核。请确认系统网络已恢复。");
             UpdateStatus();
         });
@@ -568,9 +562,6 @@ public sealed partial class MainWindow : Window
         DiagnosticEvidenceText.Text = _diagnosticsHistorical ? L.T("历史结果：网络或节点已变化，请重新检测") :
             _diagnosticRunState == DiagnosticRunState.Incomplete ? L.T("检测未完成") :
             _diagnosticsMeasuredAt is { } measured ? L.T("检测时间") + " · " + measured.ToString("g", L.Language == "en" ? System.Globalization.CultureInfo.GetCultureInfo("en-US") : System.Globalization.CultureInfo.GetCultureInfo("zh-CN")) : "";
-        var connecting = _connectCancellation is not null;
-        ConnectButton.Content = ReconnectStopAction ??
-            (connecting ? L.T("取消连接") : _model.IsConnected ? L.T("断开连接") : L.T("连接"));
         if (_reconnectStopCancellation is { } stop) ConnectButton.IsEnabled = !stop.IsCancellationRequested;
         if (!_model.IsConnected) _settingsDirty = false;
         UpdateDashboard();
@@ -611,6 +602,7 @@ public sealed partial class MainWindow : Window
         MarkSettingsDirty();
         if (ReferenceEquals(sender, DnsSelector)) RetireDnsRevealIfInputChanged();
         if (ReferenceEquals(sender, TunToggle)) UpdateDashboard();
+        UpdateSettingDetails();
     }
     private void CustomDnsBox_TextChanged(object sender, TextChangedEventArgs e)
     {
@@ -618,22 +610,9 @@ public sealed partial class MainWindow : Window
         MarkSettingsDirty();
     }
 
-    private void AutomaticNode_Click(object sender, RoutedEventArgs e)
-    {
-        if (!CanChooseExit || SubscriptionComboBox.SelectedItem is not SubscriptionRecord profile ||
-            !NodeExitTarget.IsCurrentProfile(profile, _model.Subscriptions)) return;
-        _missingFixedNodeId = null;
-        NodeComboBox.SelectedItem = null;
-        NodeComboBox.PlaceholderText = L.T("自动选择 · 最低延迟");
-        SyncQuickSelection();
-        SyncVisibleNodeExit();
-        UpdateDashboard();
-        MarkSettingsDirty();
-    }
-
     private void Navigate_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is not Button { Tag: string page }) return;
+        if (sender is not FrameworkElement { Tag: string page }) return;
         NavigateTo(page);
     }
     private void Navigate_Checked(object sender, RoutedEventArgs e)
@@ -1086,6 +1065,10 @@ public sealed partial class MainWindow : Window
         UpdateFilteredProbeButton();
         StopDiagnosticsButton.IsEnabled = _diagnosticsCancellation is { IsCancellationRequested: false };
         StopNodeTestButton.IsEnabled = _nodeProbeCancellation is { IsCancellationRequested: false };
+        // Stop takes the place of Start instead of standing beside it.
+        StopDiagnosticsButton.Visibility = _diagnosticsCancellation is null ? Visibility.Collapsed : Visibility.Visible;
+        RunDiagnosticsButton.Visibility = _diagnosticsCancellation is null ? Visibility.Visible : Visibility.Collapsed;
+        StopNodeTestButton.Visibility = _nodeProbeCancellation is null ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private void CancelProbe(CancellationTokenSource? running)
@@ -1368,7 +1351,7 @@ public sealed partial class MainWindow : Window
         RetireUpdateInstaller();
         var appearanceSave = _appearanceWriter?.CloseAndDrainAsync() ?? Task.CompletedTask;
         AbandonPageRestore();
-        Knot.StopRenderingForShutdown();
+        Strand.Settle();
         TrySavePreferences();
         RetireQualityReport();
         RetireProbeRefresh();

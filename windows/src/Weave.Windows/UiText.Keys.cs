@@ -173,4 +173,21 @@ public sealed partial class UiText
     public string CloseButtonBehavior => L.T("点击关闭按钮时");
     public string ReleaseToImport => L.T("松开以导入");
     public string Close => L.T("关闭提示");
+    public string AddRouteRule => L.T("添加分流规则");
+    public string ApplicationLabel => L.T("应用");
+    public string BlockLabel => L.T("阻止");
+    public string ChooseSubscriptions => L.T("选择订阅");
+    public string CloseRouteEditorLabel => L.T("收起表单");
+    public string Confirmed => L.T("已确认");
+    public string DefaultExit => L.T("默认出口");
+    public string DiagnosticsLabel => L.T("诊断");
+    public string DirectLabel => L.T("直连");
+    public string FilterSubscriptions => L.T("筛选订阅");
+    public string MainlandDirect => L.T("中国大陆直连");
+    public string MoreActions => L.T("更多");
+    public string MoreChecks => L.T("更多检测");
+    public string NetworkLabel => L.T("网络");
+    public string NodeQuality => L.T("节点质量");
+    public string ProxyLabel => L.T("代理");
+    public string SyncNote => L.T("手机与电脑连接同一网络，不上传云端；链接和二维码含密钥，请勿公开。");
 }

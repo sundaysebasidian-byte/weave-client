@@ -10,10 +10,9 @@ public class AppearanceTests
             {
                 var c = theme.For(dark);
                 var label = $"{theme.Name} {(dark ? "dark" : "light")}";
-                Assert.Equal(3, c.Wash.Count);
-                Assert.All(c.Wash, wash => Assert.Equal(8, wash.Length));
-                Assert.Equal(3, c.Knot.Count);
-                foreach (var hex in new[] { c.Base, c.Ink, c.Muted, c.Faint, c.Accent, c.Accent2, c.OnAccent, c.Sun, c.Success, c.Caution, c.Danger }.Concat(c.Knot))
+                var on = c.Surfaces(dark);
+                foreach (var hex in new[] { c.Base, c.Card, c.Ink, c.Muted, c.Faint, c.Accent, c.Accent2, c.OnAccent, c.Success, c.Caution, c.Danger,
+                    on.Sunk, on.Line, on.Stroke, on.Container, on.Track, on.Segment, on.SuccessFill, on.CautionFill, on.DangerFill })
                     Assert.Matches("^[0-9A-Fa-f]{6}$", hex);
                 Assert.True(Appearance.Luminance(c.Base) > 0.5 == !dark, label + ": light themes sit on a light base, dark on a dark one");
             }
@@ -27,13 +26,20 @@ public class AppearanceTests
             {
                 var c = theme.For(dark);
                 var label = $"{theme.Name} {(dark ? "dark" : "light")}";
-                Assert.True(Appearance.Contrast(c.Ink, c.Base) >= 7, label + " ink");
-                Assert.True(Appearance.Contrast(c.Muted, c.Base) >= 4.5, label + " muted");
+                var on = c.Surfaces(dark);
+                foreach (var ground in new[] { c.Base, c.Card, on.Sunk, on.Container })
+                {
+                    Assert.True(Appearance.Contrast(c.Ink, ground) >= 7, label + " ink on " + ground);
+                    Assert.True(Appearance.Contrast(c.Muted, ground) >= 4, label + " muted on " + ground);
+                }
+                Assert.True(Appearance.Contrast(c.Muted, c.Base) >= 4.5 && Appearance.Contrast(c.Muted, c.Card) >= 4.5, label + " muted");
                 Assert.True(Appearance.Contrast(c.OnAccent, c.Accent) >= 4.5, label + " label on button");
                 Assert.True(Appearance.Contrast(c.OnAccent, c.Accent2) >= 4.5, label + " label on pressed button");
-                Assert.True(Appearance.Contrast(c.Sun, c.Base) >= 2.5, label + " sun mark");
-                foreach (var status in new[] { c.Success, c.Caution, c.Danger })
-                    Assert.True(Appearance.Contrast(status, c.Base) >= 3, label + " status " + status);
+                foreach (var (status, fill) in new[] { (c.Success, on.SuccessFill), (c.Caution, on.CautionFill), (c.Danger, on.DangerFill) })
+                {
+                    Assert.True(Appearance.Contrast(status, c.Card) >= 4.5, label + " status " + status);
+                    Assert.True(Appearance.Contrast(status, fill) >= 4.2, label + " status on its fill " + status);
+                }
             }
     }
 
@@ -82,84 +88,8 @@ public class AppearanceTests
     }
 }
 
-public class KnotTests
-{
-    private static KnotPalette PaletteOf(int theme, bool dark)
-    {
-        var c = Appearance.Themes[theme].For(dark);
-        return new(c.Knot[0], c.Knot[1], c.Knot[2], c.Ink, c.Sun, c.Muted, dark);
-    }
-
-    private static long AlphaSum(byte[] bgra) { long sum = 0; for (var i = 3; i < bgra.Length; i += 4) sum += bgra[i]; return sum; }
-
-    [Fact]
-    public void TrefoilPassesOverItselfThreeTimes() => Assert.Equal(3, KnotRenderer.CrossingCount);
-
-    [Fact]
-    public void RenderHasTheRequestedShapeAndTransparentCorners()
-    {
-        var pixels = KnotRenderer.Render(160, PaletteOf(0, false), KnotState.Connected);
-        Assert.Equal(160 * 160 * 4, pixels.Length);
-        Assert.Equal(0, pixels[3]);                          // top-left corner
-        Assert.Equal(0, pixels[^1]);                         // bottom-right corner
-        Assert.True(pixels.Where((_, i) => i % 4 == 3 && pixels[i] == 255).Count() > 2500, "the ribbon is opaque");
-    }
-
-    [Fact]
-    public void PremultipliedChannelsNeverExceedAlpha()
-    {
-        var pixels = KnotRenderer.Render(128, PaletteOf(4, true), KnotState.Connected);
-        for (var i = 0; i < pixels.Length; i += 4)
-            Assert.True(pixels[i] <= pixels[i + 3] + 1 && pixels[i + 1] <= pixels[i + 3] + 1 && pixels[i + 2] <= pixels[i + 3] + 1);
-    }
-
-    [Fact]
-    public void IdleIsMuchFainterThanConnected()
-    {
-        var palette = PaletteOf(0, false);
-        var idle = AlphaSum(KnotRenderer.Render(128, palette, KnotState.Idle));
-        var connected = AlphaSum(KnotRenderer.Render(128, palette, KnotState.Connected));
-        Assert.True(idle > 0);
-        Assert.True(idle < connected * 0.6);
-    }
-
-    [Fact]
-    public void WeavingRevealsMoreRibbonAsProgressGrows()
-    {
-        var palette = PaletteOf(1, false);
-        var quarter = AlphaSum(KnotRenderer.Render(128, palette, KnotState.Connecting, 0.25));
-        var half = AlphaSum(KnotRenderer.Render(128, palette, KnotState.Connecting, 0.5));
-        var full = AlphaSum(KnotRenderer.Render(128, palette, KnotState.Connecting, 1));
-        Assert.True(quarter < half && half < full);
-    }
-
-    [Fact]
-    public void RenderIsDeterministic() =>
-        Assert.Equal(KnotRenderer.Render(96, PaletteOf(2, false), KnotState.Connected), KnotRenderer.Render(96, PaletteOf(2, false), KnotState.Connected));
-
-    [Fact]
-    public void EveryThemeRendersInBothModes()
-    {
-        for (var theme = 0; theme < Appearance.Themes.Count; theme++)
-            foreach (var dark in new[] { false, true })
-                Assert.True(AlphaSum(KnotRenderer.Render(96, PaletteOf(theme, dark), KnotState.Connected)) > 0);
-    }
-}
-
 public class TelemetryTests
 {
-    [Theory]
-    [InlineData(null, 0)]
-    [InlineData(12, 4)]
-    [InlineData(44, 4)]
-    [InlineData(45, 3)]
-    [InlineData(99, 3)]
-    [InlineData(100, 2)]
-    [InlineData(169, 2)]
-    [InlineData(170, 1)]
-    [InlineData(2400, 1)]
-    public void SignalLevelFollowsDelay(int? milliseconds, int level) => Assert.Equal(level, LatencyScale.Level(milliseconds));
-
     [Fact]
     public void ToneSeparatesUntestedFromLost()
     {
@@ -167,6 +97,8 @@ public class TelemetryTests
         Assert.Equal(LatencyTone.Lost, LatencyScale.Tone(true, null));
         Assert.Equal(LatencyTone.Good, LatencyScale.Tone(true, 60));
         Assert.Equal(LatencyTone.Fair, LatencyScale.Tone(true, 150));
+        Assert.Equal(LatencyTone.Good, LatencyScale.Tone(true, 149));
+        Assert.Equal(LatencyTone.Fair, LatencyScale.Tone(true, 399));
         Assert.Equal(LatencyTone.Slow, LatencyScale.Tone(true, 600));
     }
 
@@ -189,6 +121,8 @@ public class TelemetryTests
         Assert.Equal("00:09", RateFormat.Duration(TimeSpan.FromSeconds(9)));
         Assert.Equal("12:08", RateFormat.Duration(TimeSpan.FromSeconds(728)));
         Assert.Equal("1:05:03", RateFormat.Duration(TimeSpan.FromSeconds(3903)));
+        Assert.Equal("00:12:08", RateFormat.Clock(TimeSpan.FromSeconds(728)));
+        Assert.Equal("30:00:01", RateFormat.Clock(TimeSpan.FromSeconds(108001)));
     }
 
     [Fact]

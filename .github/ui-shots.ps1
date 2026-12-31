@@ -28,5 +28,12 @@ foreach ($m in 'Light', 'Dark') {
   Shot "home-off-$m" @{ WEAVE_PREVIEW_MODE = $m; WEAVE_PREVIEW_PAGE = '0' }
   foreach ($page in 0..5) { Shot "p$page-$m" @{ WEAVE_PREVIEW_MODE = $m; WEAVE_PREVIEW_PAGE = "$page"; WEAVE_PREVIEW_STATE = 'connected'; WEAVE_PREVIEW_DIAGNOSTICS = '1' } }
 }
+$on = @{ WEAVE_PREVIEW_STATE = 'connected' }
+Shot 'medium-home' (@{ WEAVE_PREVIEW_WIDTH = '900'; WEAVE_PREVIEW_PAGE = '0' } + $on)
+foreach ($page in 0..5) { Shot "compact-$page" (@{ WEAVE_PREVIEW_COMPACT = '1'; WEAVE_PREVIEW_PAGE = "$page" } + $on) }
+foreach ($page in 0..5) { Shot "en-$page" (@{ WEAVE_PREVIEW_LANGUAGE = 'en'; WEAVE_PREVIEW_PAGE = "$page" } + $on) }
+foreach ($theme in 2, 5) { foreach ($m in 'Light', 'Dark') { Shot "theme$theme-$m" (@{ WEAVE_PREVIEW_THEME = "$theme"; WEAVE_PREVIEW_MODE = $m; WEAVE_PREVIEW_PAGE = '0' } + $on) } }
+Shot 'empty-home' @{ WEAVE_PREVIEW_DEMO = '0'; WEAVE_PREVIEW_PAGE = '0' }
+Shot 'empty-library' @{ WEAVE_PREVIEW_DEMO = '0'; WEAVE_PREVIEW_PAGE = '1' }
 Get-ChildItem shots -Filter *.ready | Remove-Item
 exit 0

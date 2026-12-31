@@ -86,8 +86,8 @@ public sealed partial class MainWindow
         if (!ImportPanel.IsEnabled || !RoutesPanel.IsEnabled || !SubscriptionsPanel.IsEnabled)
             throw new InvalidOperationException("Controls did not recover after the operation.");
 
-        // A heartbeat on the UI dispatcher must keep running while the software artwork
-        // renders. This catches accidentally moving rasterization back onto the UI thread.
+        // A heartbeat on the UI dispatcher must keep running while the home page's thread is redrawn
+        // for every frame of its animation.
         var watch = Stopwatch.StartNew();
         var previous = watch.Elapsed.TotalMilliseconds;
         double maxGap = 0;
@@ -98,17 +98,15 @@ public sealed partial class MainWindow
         timer.Start();
         try
         {
-            Knot.BeginWeaving(_knotPalette);
+            Strand.SetPresentationVisible(true);
+            Strand.Show(StrandState.Weaving);
             await Task.Delay(1500);
-            Knot.CompleteWeave(_knotPalette);
+            Strand.Show(StrandState.Connected);
             await Task.Delay(1200);
-            await Knot.WaitForRenderAsync();
         }
-        finally { timer.Stop(); Knot.StopWeaving(); }
+        finally { timer.Stop(); Strand.Show(StrandState.Idle, animate: false); _dashState = -1; SyncDashboardTelemetry(); UpdateDashboard(); }
         if (ticks < 20 || maxGap > 500)
             throw new InvalidOperationException($"UI dispatcher stalled during animation: {ticks} ticks, {maxGap:F0} ms gap.");
-        Knot.Apply(_knotPalette, KnotState.Idle);
-        await Knot.WaitForRenderAsync();
         await CheckAppearanceAndUpdateRecoveryAsync(capture);
         File.WriteAllText(capture + ".interaction.txt", $"Navigation and busy recovery passed. UI heartbeat: {ticks} ticks, maximum gap {maxGap:F1} ms.");
     }

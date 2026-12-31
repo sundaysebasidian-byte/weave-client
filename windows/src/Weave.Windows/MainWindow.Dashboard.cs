@@ -8,7 +8,7 @@ using WinPoint = global::Windows.Foundation.Point;
 
 namespace Weave.Windows;
 
-/// <summary>The connection page's live content, the quick exit grid, and the subscription and node tables.</summary>
+/// <summary>The connection page's live content, and the subscription and node tables.</summary>
 public sealed partial class MainWindow
 {
     private static bool CaptureRequested => !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WEAVE_UI_CAPTURE"));
@@ -20,8 +20,6 @@ public sealed partial class MainWindow
     private readonly TimeProvider _uptimeClock = TimeProvider.System;
     private long? _connectedAt; // elapsed timestamp, never wall-clock time
     private int _dashState = -1; // 0 idle, 1 connecting, 2 connected, 3 connected but unconfirmed
-    // Replaced as soon as the saved appearance is applied; the default keeps early selection events from drawing with nulls.
-    private KnotPalette _knotPalette = new("2B3866", "7BA3A3", "A599C2", "27324F", "CF6A50", "5E657F", false);
     private SubscriptionRecord? _shownProfile;
     private ProxyNode[] _shownNodes = Array.Empty<ProxyNode>();
     private NodeRow[] _allNodeRows = Array.Empty<NodeRow>();
@@ -53,41 +51,33 @@ public sealed partial class MainWindow
         ContentScroll.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, _) => ReleasePageRestoreForUser()), true);
         ContentScroll.AddHandler(UIElement.PointerWheelChangedEvent, new PointerEventHandler((_, _) => ReleasePageRestoreForUser()), true);
         ContentScroll.PreviewKeyDown += (_, _) => ReleasePageRestoreForUser();
-        RootGrid.SizeChanged += (_, e) =>
-        {
-            UpdateTitleBarInset(); UpdateCellWidths();
-            // Refit when the actual window size class changes, even when a
-            // coincident column resize does not raise HeroText.SizeChanged.
-            if (e.PreviousSize.Width <= 0 ||
-                (e.PreviousSize.Width < CompactLayoutThreshold) != (e.NewSize.Width < CompactLayoutThreshold))
-                FitHeroTitle();
-        };
-        RootGrid.Loaded += (_, _) => { UpdateTitleBarInset(); UpdateCellWidths(); UpdateListHeights(); UpdateDashboard(); };
-        QuickNodes.SizeChanged += (_, _) => UpdateCellWidths();
-        HeroText.SizeChanged += (_, _) => FitHeroTitle();
-        ConnectionHero.SizeChanged += (_, _) => FitKnot();
+        RootGrid.Loaded += (_, _) => { UpdateCellWidths(); UpdateListHeights(); UpdateDashboard(); };
         ThemeGallery.SizeChanged += (_, _) => UpdateCellWidths();
+        RouteColumns.SizeChanged += (_, _) => UpdateRouteStrands();
+        ExitFlyout.Closed += (_, _) => ExitFlyout_Closed();
+        ObserveEvidence();
     }
 
-    // Two-column grids size their cells from the available width so they always fill the tile.
+    // Four themes to a row, so the gallery always fills its card.
     private void UpdateCellWidths()
     {
-        if (QuickNodes.ActualWidth > 40 && QuickNodes.ItemsPanelRoot is ItemsWrapGrid quick) quick.ItemWidth = Math.Floor((QuickNodes.ActualWidth - 2) / 2);
-        if (ThemeGallery.ActualWidth > 40 && ThemeGallery.ItemsPanelRoot is ItemsWrapGrid gallery) gallery.ItemWidth = Math.Floor((ThemeGallery.ActualWidth - 8) / 2);
+        if (ThemeGallery.ActualWidth > 40 && ThemeGallery.ItemsPanelRoot is ItemsWrapGrid gallery) gallery.ItemWidth = Math.Floor((ThemeGallery.ActualWidth - 2) / 4);
     }
 
-    // The two lists scroll inside their tiles; their limits follow the window so a tile never outgrows the page.
+    // Home and the library fill the window: the thread and the two lists take whatever height is free.
     private void UpdateListHeights()
     {
         if (ContentScroll.ActualWidth > 0)
             PageStack.Width = Math.Max(0, Math.Min(1120, ContentScroll.ActualWidth - ContentScroll.Padding.Left - ContentScroll.Padding.Right));
-        var viewport = ContentScroll.ViewportHeight;
-        if (viewport <= 0) return;
-        SubscriptionNodesList.MaxHeight = Math.Max(240, viewport - 150);
-        SubscriptionListView.MaxHeight = Math.Max(120, viewport - 150 - (ImportPanel.Visibility == Visibility.Visible ? 360 : 0) - (LibrarySearchPanel.Visibility == Visibility.Visible ? Math.Max(32, LibrarySearchPanel.ActualHeight) : 0));
-        // The library page fills the window, so a short list does not leave a hollow card floating at the top.
-        NodesPanel.MinHeight = Math.Max(320, ContentScroll.ActualHeight - 32);
+        var room = ContentScroll.ActualHeight - ContentScroll.Padding.Top - ContentScroll.Padding.Bottom;
+        if (room <= 0) return;
+        ConnectPage.Height = Math.Max(HomeMinHeight, room);
+        NodesPanel.Height = Math.Max(360, room);
+        SubscriptionListView.MaxHeight = Math.Max(152, room - 100 - (ImportPanel.Visibility == Visibility.Visible ? 380 : 0) -
+            (LibrarySearchPanel.Visibility == Visibility.Visible ? Math.Max(40, LibrarySearchPanel.ActualHeight) : 0));
     }
+
+    private const double HomeMinHeight = 450;
 
     private DashboardExitSelection? _pendingDashboardExit;
 
@@ -102,127 +92,7 @@ public sealed partial class MainWindow
             _missingFixedNodeId is not null), DashboardExitSource.Draft);
     }
 
-    // The illustration takes under half of the hero so the headline, chips and buttons keep their room in narrower tiles.
-    private void FitKnot()
-    {
-        var size = Math.Clamp((ConnectionHero.ActualWidth - 50) * 0.42, 160, 300);
-        if (Math.Abs(Knot.Width - size) > 1) Knot.Width = Knot.Height = Math.Round(size);
-        var glow = Math.Round(size * 1.25);
-        HeroGlow.Width = HeroGlow.Height = glow;
-        HeroGlow.Margin = new Thickness(-(glow - size) / 2, -glow, -(glow - size) / 2, -glow); // measures as wide as the knot
-    }
-
-    // The pool behind the knot follows the connection: faint at rest, warm once the link is up.
-    private void AnimateHeroGlow(bool up)
-    {
-        var target = up ? 0.85 : 0.22;
-        if (!PageMotion.AnimationsAllowed) { HeroGlow.Opacity = target; return; }
-        var animation = new Microsoft.UI.Xaml.Media.Animation.DoubleAnimation
-        {
-            To = target, Duration = TimeSpan.FromMilliseconds(up ? 1400 : 600),
-            EasingFunction = new Microsoft.UI.Xaml.Media.Animation.CubicEase { EasingMode = Microsoft.UI.Xaml.Media.Animation.EasingMode.EaseInOut },
-        };
-        Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTarget(animation, HeroGlow);
-        Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTargetProperty(animation, "Opacity");
-        var story = new Microsoft.UI.Xaml.Media.Animation.Storyboard();
-        story.Children.Add(animation);
-        story.Begin();
-    }
-
-    // Android's status mark: power at rest, a spinner while connecting, a link while the exit is unconfirmed and a filled
-    // check only once the exit has been verified.
-    private int _orbState = -1;
-    private void UpdateHeroOrb(int state, bool empty)
-    {
-        HeroState.Text = state switch
-        {
-            2 => L.T("已连接"),
-            3 => L.T("网络待确认"),
-            1 => L.T("正在连接"),
-            _ => empty ? L.T("请先导入订阅") : L.T("未连接"),
-        };
-        if (state == _orbState) return;
-        var tone = ThemeBrush(state switch { 2 => "WeaveSuccessBrush", 3 => "WeaveCautionBrush", 1 => "WeaveAccentBrush", _ => "WeaveFaintBrush" });
-        HeroOrbHalo.Stroke = tone;
-        HeroOrbHalo.Opacity = state == 0 ? 0.55 : 0.6;
-        ConnectionDot.Stroke = state == 0 ? ThemeBrush("WeaveRimBrush") : tone;
-        ConnectionDot.Fill = state == 2 ? tone : ThemeBrush("WeaveSubtleFillBrush");
-        HeroOrbGlyph.Glyph = state switch { 2 => "", 3 => "", _ => "" };
-        HeroOrbGlyph.Foreground = state switch { 2 => ThemeBrush("WeaveCanvasBrush"), 0 => ThemeBrush("WeaveMutedBrush"), _ => tone };
-        HeroOrbGlyph.Visibility = state == 1 ? Visibility.Collapsed : Visibility.Visible;
-        HeroOrbProgress.Visibility = state == 1 ? Visibility.Visible : Visibility.Collapsed;
-        HeroOrbProgress.IsActive = state == 1;
-        var first = _orbState == -1;
-        _orbState = state;
-        if (first || !PageMotion.AnimationsAllowed) return;
-        var story = new Microsoft.UI.Xaml.Media.Animation.Storyboard();
-        foreach (var axis in new[] { "ScaleX", "ScaleY" })
-        {
-            var pop = new Microsoft.UI.Xaml.Media.Animation.DoubleAnimationUsingKeyFrames();
-            pop.KeyFrames.Add(new Microsoft.UI.Xaml.Media.Animation.EasingDoubleKeyFrame { KeyTime = TimeSpan.Zero, Value = 0.82 });
-            pop.KeyFrames.Add(new Microsoft.UI.Xaml.Media.Animation.EasingDoubleKeyFrame
-            {
-                KeyTime = TimeSpan.FromMilliseconds(420), Value = 1,
-                EasingFunction = new Microsoft.UI.Xaml.Media.Animation.CubicEase { EasingMode = Microsoft.UI.Xaml.Media.Animation.EasingMode.EaseOut },
-            });
-            Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTarget(pop, HeroOrbScale);
-            Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTargetProperty(pop, axis);
-            story.Children.Add(pop);
-        }
-        story.Begin();
-    }
-
-    // The headline is as large as the column allows. Try a single measured line first;
-    // the bounded two-line XAML fallback keeps longer titles readable without going below 34 DIPs.
-    private TextBlock? _heroProbe;
-
-    private void FitHeroTitle()
-    {
-        var text = HeroCity.Text;
-        if (string.IsNullOrEmpty(text)) return;
-        var room = HeroText.ActualWidth; // the column, not the text block, so a small headline can grow back
-        // Compact uses the same measured title fitting but does not let a
-        // short headline monopolize the vertically stacked dashboard.
-        var compact = RootGrid.ActualWidth > 0 && RootGrid.ActualWidth < CompactLayoutThreshold;
-        double chosen;
-        if (room <= 0) chosen = compact ? 54 : text.Length <= 3 ? 92 : text.Length <= 5 ? 72 : 54;
-        else
-        {
-            var probe = _heroProbe ??= new TextBlock
-            {
-                FontFamily = HeroCity.FontFamily, FontWeight = HeroCity.FontWeight, CharacterSpacing = HeroCity.CharacterSpacing,
-                TextWrapping = TextWrapping.NoWrap,
-            };
-            probe.Text = text;
-            chosen = 34;
-            foreach (var size in compact ? new double[] { 54, 44, 38 } : new double[] { 92, 72, 54, 44, 38 })
-            {
-                probe.FontSize = size;
-                probe.Measure(new global::Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
-                if (probe.DesiredSize.Width <= room) { chosen = size; break; }
-            }
-        }
-        if (Math.Abs(HeroCity.FontSize - chosen) > 0.1) HeroCity.FontSize = chosen;
-    }
-
-    private void UpdateHomeWarningHelp(string? help)
-    {
-        // Both controls are on the normal content surface; the actual text
-        // elements also expose HelpText to UI Automation/screen readers.
-        if (!Equals(ToolTipService.GetToolTip(HeroState), help))
-            ToolTipService.SetToolTip(HeroState, help);
-        if (!Equals(ToolTipService.GetToolTip(HeroModeChip), help))
-            ToolTipService.SetToolTip(HeroModeChip, help);
-        var accessible = help ?? "";
-        if (Microsoft.UI.Xaml.Automation.AutomationProperties.GetHelpText(HeroState) != accessible)
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(HeroState, accessible);
-        if (Microsoft.UI.Xaml.Automation.AutomationProperties.GetHelpText(HeroMode) != accessible)
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(HeroMode, accessible);
-        if (Microsoft.UI.Xaml.Automation.AutomationProperties.GetHelpText(StatusText) != accessible)
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(StatusText, accessible);
-    }
-
-    /// <summary>Repaints everything that describes the connection: hero, pill, traffic tile, knot. Safe to call often.</summary>
+    /// <summary>Repaints everything that describes the connection: headline, exit capsule, live numbers, thread. Safe to call often.</summary>
     private void UpdateDashboard()
     {
         if (!_initialized || _closed) return;
@@ -240,55 +110,11 @@ public sealed partial class MainWindow
             _model.Subscriptions.Count == 0 && RoutingSelector.SelectedIndex != 2;
         var exit = view.Describe(_history, L.Language);
 
-        HeroCity.Text = exit.Title;
-        FitHeroTitle();
-        HeroCity.Opacity = state is 2 or 3 ? 1 : 0.55;
-        HeroEyebrow.Text = exit.Eyebrow;
-        HeroProtocol.Text = exit.Protocol;
-        HeroProtocolChip.Visibility = exit.Protocol.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        HeroLatency.Text = exit.Latency is { } ms ? $"{ms} ms" : "";
-        HeroLatencyChip.Visibility = exit.Latency.HasValue ? Visibility.Visible : Visibility.Collapsed;
-        HeroMode.Text = exit.Mode;
-        HeroModeChip.Visibility = empty || exit.Mode.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
-        // Preserve the full applied identity/scope, and expose the complete label
-        // for unusually long draft names as a bounded two-line card cannot show every glyph.
-        var titleHelp = exit.ExitHelp ?? (exit.Title.Length > 0 ? exit.Title : null);
-        var eyebrowHelp = exit.ExitHelp ?? (exit.Eyebrow.Length > 0 ? exit.Eyebrow : null);
-        if (!Equals(ToolTipService.GetToolTip(HeroCity), titleHelp)) ToolTipService.SetToolTip(HeroCity, titleHelp);
-        if (!Equals(ToolTipService.GetToolTip(HeroEyebrow), eyebrowHelp)) ToolTipService.SetToolTip(HeroEyebrow, eyebrowHelp);
-        if (!Equals(ToolTipService.GetToolTip(HeroLatencyChip), exit.LatencyHelp)) ToolTipService.SetToolTip(HeroLatencyChip, exit.LatencyHelp);
-
-        var dot = ThemeBrush(stopping is not null ? "WeaveCautionBrush" :
-            state switch { 2 when familyWarning.Length == 0 => "WeaveSunBrush", 1 or 2 or 3 => "WeaveCautionBrush", _ => "WeaveFaintBrush" });
-        UpdateHeroOrb(state, empty);
-        StatusDot.Fill = dot;
-        // The pill is a polite live region, so it names the state only; live numbers stay out of it.
-        var status = state switch
-        {
-            2 => exit.Title,
-            3 => L.T("网络待确认"),
-            1 => _model.Status,
-            _ => empty ? L.T("请先导入订阅") : L.T("未连接"),
-        };
-        // The compact pill trims the tail; put the important family warning first.
-        var showFamilyWarning = state is 2 or 3 && familyWarning.Length > 0;
-        StatusText.Text = stopping ?? (showFamilyWarning ? familyWarning + " · " + status : status);
-        var statusHelp = stopping ?? (showFamilyWarning ? status + TunReadiness.StatusSuffix(family) : null);
-        if (!Equals(ToolTipService.GetToolTip(StatusText), statusHelp))
-            ToolTipService.SetToolTip(StatusText, statusHelp);
-        // The title-bar pill is part of the drag surface, so a bound tooltip
-        // there alone is not a reachable explanation. Expose the same actionable
-        // IPv6 warning on the existing Home status and mode (no extra polling).
-        UpdateHomeWarningHelp(showFamilyWarning && stopping is null ? statusHelp : null);
-
-        // Primary (accent) while a connection can be started or a subscription imported; neutral while it can only be cancelled or ended.
-        var accent = state == 0 && stopping is null;
-        if (accent != _connectAccent)
-        {
-            _connectAccent = accent;
-            ConnectButton.Style = accent ? _accentConnectStyle : (Style)Application.Current.Resources["QuietPillButton"];
-        }
-        if (empty && state == 0 && stopping is null) ConnectButton.Content = L.T("导入订阅");
+        var showFamilyWarning = stopping is null && state is 2 or 3 && familyWarning.Length > 0;
+        UpdateHeadline(state, empty, stopping, showFamilyWarning ? familyWarning : "",
+            showFamilyWarning ? HeroStateText(state) + TunReadiness.StatusSuffix(family) : null);
+        UpdateExitCapsule(view, exit);
+        UpdateConnectButton();
 
         // A coalesced reconnect may keep IsConnected true while replacing the core.
         // Rates, uptime and cumulative counters belong to one actual endpoint instance.
@@ -306,16 +132,9 @@ public sealed partial class MainWindow
         {
             var previous = _dashState;
             _dashState = state;
-            // The knot moves between states instead of jumping: weave while connecting, finish and light the sun once up,
-            // dim back to the ghost when the session ends. The first frame and theme changes (previous == -1) draw directly.
-            var wasUp = previous is 2 or 3;
-            var isUp = state is 2 or 3;
-            if (previous == -1) Knot.Apply(_knotPalette, isUp ? KnotState.Connected : state == 1 ? KnotState.Connecting : KnotState.Idle, state == 1 ? 0.3 : 1);
-            else if (isUp && !wasUp) Knot.CompleteWeave(_knotPalette);
-            else if (state == 1 && !wasUp) Knot.BeginWeaving(_knotPalette);
-            else if (!isUp && wasUp) Knot.FadeTo(_knotPalette, state == 1 ? KnotState.Connecting : KnotState.Idle);
-            else if (state == 0) Knot.FadeTo(_knotPalette, KnotState.Idle);
-            AnimateHeroGlow(isUp);
+            // The first frame draws directly; after that the thread moves from one state to the next.
+            Strand.Show(state switch { 1 => StrandState.Weaving, 2 => StrandState.Connected, 3 => StrandState.Unconfirmed, _ => StrandState.Idle },
+                animate: previous != -1);
             if (state == 2 && previous == 1) Toast(L.F($"已连接 · {exit.Title}"), MessageKind.Success);
         }
     }
@@ -347,7 +166,7 @@ public sealed partial class MainWindow
         var showLastTest = current && ReferenceEquals(latencyEndpoint, active) && latency.HasValue;
         LatencyValue.Text = showLastTest ? latency!.Value.ToString() : "—";
         LatencyUnit.Text = showLastTest ? "ms" : "";
-        UptimeValue.Text = current && _connectedAt is { } since ? RateFormat.Duration(_uptimeClock.GetElapsedTime(since)) : "—";
+        UptimeValue.Text = current && _connectedAt is { } since ? RateFormat.Clock(_uptimeClock.GetElapsedTime(since)) : "—";
         Chart.SetData(_traffic, Math.Max(1, _samplingSeconds), latest.HasValue);
     }
 
@@ -357,9 +176,9 @@ public sealed partial class MainWindow
     {
         var visible = _initialized && !_closed && !_hiddenToTray && !_minimized && _page == "0";
         // This is presentation-only: traffic sampling semantics are unchanged.
-        // The knot has an independent initial visibility flag, so reconcile it
+        // The thread has an independent initial visibility flag, so reconcile it
         // even if the traffic presentation's state has not changed.
-        Knot?.SetPresentationVisible(visible);
+        Strand?.SetPresentationVisible(visible);
         if (_dashboardTelemetryVisible == visible) return;
         _dashboardTelemetryVisible = visible;
         if (!visible) { Chart?.ClearHover(); StopUptimeTimer(); return; }
@@ -388,7 +207,7 @@ public sealed partial class MainWindow
             if (_closed || _shuttingDown || !_dashboardTelemetryVisible || !ReferenceEquals(_uptimeTimer, timer) ||
                 !_model.IsConnected || !ReferenceEquals(endpoint, _sessionTraffic.Endpoint) ||
                 !ReferenceEquals(endpoint, _model.ActiveConnection) || _connectedAt is not { } since) return;
-            UptimeValue.Text = RateFormat.Duration(_uptimeClock.GetElapsedTime(since));
+            UptimeValue.Text = RateFormat.Clock(_uptimeClock.GetElapsedTime(since));
         };
         _uptimeTimer = timer;
         timer.Start();
@@ -480,6 +299,7 @@ public sealed partial class MainWindow
         UpdateNavigation();
         SyncDashboardTelemetry();
         UpdateListHeights();
+        if (page == "5") PrepareTransferPage();
         var focusEmptyLibrary = page == "1" && _dataLoaded && _model.Subscriptions.Count == 0;
         // Another visit may start before this one ever owns the shared viewport.
         // Do not apply a superseded scroll or remember that viewport for its page.
@@ -634,11 +454,13 @@ public sealed partial class MainWindow
     private void UpdateNavigation()
     {
         if (!_initialized) return;
-        var titles = new[] { L.T("连接"), L.T("订阅"), L.T("分流规则"), L.T("设置"), L.T("网络与隐私"), L.T("设备同步") };
+        var titles = new[] { L.T("连接"), L.T("订阅"), L.T("分流"), L.T("设置"), L.T("网络与隐私"), L.T("设备同步") };
         var index = int.Parse(_page);
         PageTitle.Text = titles[index];
-        // Connect and Subscriptions are built from titled tiles; the other pages carry a quiet heading.
-        PageHeader.Visibility = index is 0 or 1 ? Visibility.Collapsed : Visibility.Visible;
+        // Home has its state as the headline.
+        PageHeader.Visibility = index == 0 ? Visibility.Collapsed : Visibility.Visible;
+        LibraryActions.Visibility = index == 1 ? Visibility.Visible : Visibility.Collapsed;
+        RoutingActions.Visibility = index == 2 ? Visibility.Visible : Visibility.Collapsed;
         // Selection, hover and focus visuals are visual states of the nav item style; only the checked item changes here.
         new[] { Nav0, Nav1, Nav2, Nav3, Nav4, Nav5 }[index].IsChecked = true;
     }
@@ -647,11 +469,8 @@ public sealed partial class MainWindow
     {
         if (!_dataLoaded) return;
         var any = _model.Subscriptions.Count > 0;
-        SubscriptionComboBox.Visibility = QuickNodes.Visibility = QuickTestButton.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
-        ExitEmptyState.Visibility = any ? Visibility.Collapsed : Visibility.Visible;
-        ManageSubscriptionsButton.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
+        NodesPanel.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
         ScheduleSavedRouteSearch();
-        RouteCountText.Text = _model.AppRoutes.Count.ToString();
         UpdateImportSurface();
         ApplySubscriptionSearch();
         UpdateListHeights();
@@ -663,7 +482,7 @@ public sealed partial class MainWindow
     {
         if (!_initialized) return;
         var direct = RoutingSelector.SelectedIndex == 2;
-        SubscriptionComboBox.IsEnabled = NodeComboBox.IsEnabled = QuickNodes.IsEnabled = ChainToggle.IsEnabled = !direct && _model.LibraryViewUsable;
+        SubscriptionComboBox.IsEnabled = NodeComboBox.IsEnabled = QuickNodes.IsEnabled = ExitSubscriptions.IsEnabled = ChainToggle.IsEnabled = !direct && _model.LibraryViewUsable;
         ModeExplanation.Text = RoutingSelector.SelectedIndex switch
         {
             1 => L.T("全部走默认出口（或默认链），忽略应用、域名和国内直连规则。"),
@@ -671,6 +490,8 @@ public sealed partial class MainWindow
             _ => L.T("应用规则 → 自订规则 → 局域网 / 国内直连 → 默认出口。"),
         };
         ToolTipService.SetToolTip(RoutingSelector, ModeExplanation.Text);
+        // Rule mode is what the page shows; the other two set part of it aside, so they say so.
+        ModeExplanation.Visibility = RoutingSelector.SelectedIndex is 1 or 2 ? Visibility.Visible : Visibility.Collapsed;
         RefreshDomainDraftSurface();
         UpdateConfiguredNodeHint();
         UpdateDashboard();
@@ -706,7 +527,7 @@ public sealed partial class MainWindow
     private void CloseImport_Click(object sender, RoutedEventArgs e) => SetImportOpen(false);
     private void LibraryTools_Click(object sender, RoutedEventArgs e) => LibraryMenu.ShowAt(LibraryToolsButton);
 
-    // ---------------------------------------------------------------- quick exit grid
+    // ---------------------------------------------------------------- node rows
 
     private static NodeRow RowFor(ProxyNode node, NodeHistory history, NodeRow? previous = null)
     {
@@ -734,37 +555,6 @@ public sealed partial class MainWindow
         foreach (var record in _model.Subscriptions) RefreshHealthRing(record);
     }
 
-    private void RefreshQuickNodes()
-    {
-        if (!_initialized) return;
-        var previous = _syncingQuick;
-        _syncingQuick = true;
-        try
-        {
-            if (SubscriptionComboBox.SelectedItem is not SubscriptionRecord record)
-            {
-                _quickRowsProfile = null;
-                if (QuickNodes.ItemsSource is not null) QuickNodes.ItemsSource = null;
-                return;
-            }
-            var oldRows = ReferenceEquals(_quickRowsProfile, record) ? QuickNodes.ItemsSource as List<NodeRow> : null;
-            var current = NodeComboBox.SelectedItem as ProxyNode;
-            var history = _history.For(record);
-            // Only five cards are rendered; bounded stable selection avoids
-            // materializing and sorting the rest of a large subscription.
-            var ranked = QuickNodeRanking.TopFive(record.Nodes, history, current);
-            var auto = oldRows is { Count: > 0 } && oldRows[0].IsAuto ? oldRows[0] : new NodeRow(null, isAuto: true);
-            var rows = new List<NodeRow> { auto };
-            for (var i = 0; i < ranked.Count; i++)
-                rows.Add(RowFor(ranked[i], history, oldRows is not null && i + 1 < oldRows.Count ? oldRows[i + 1] : null));
-            if (oldRows is null || !rows.SequenceEqual(oldRows)) QuickNodes.ItemsSource = rows;
-            _quickRowsProfile = record;
-        }
-        finally { _syncingQuick = previous; }
-        SyncQuickSelection();
-        UpdateCellWidths();
-    }
-
     private void SyncQuickSelection()
     {
         if (QuickNodes.ItemsSource is not List<NodeRow> rows) return;
@@ -788,7 +578,7 @@ public sealed partial class MainWindow
         if (!ReferenceEquals(_shownProfile, profile)) RetireNodeOrderMenu();
         _shownProfile = profile;
         ProviderUsageText.DataContext = profile;
-        ProviderUsageText.Visibility = profile is not null && ProfileRefresh.CanRefresh(profile) ? Visibility.Visible : Visibility.Collapsed;
+        ProviderUsageText.Visibility = profile?.ProviderUsage is not null ? Visibility.Visible : Visibility.Collapsed;
         _shownNodes = profile?.Nodes.ToArray() ?? Array.Empty<ProxyNode>();
         RebuildRows();
     }
@@ -884,10 +674,10 @@ public sealed partial class MainWindow
     {
         if (!_initialized) return;
         var visible = _allNodeRows.Length > 0 && _shownProfile is not null;
-        NodeTableActions.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        NodeOrderButton.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
         NodeOrderButton.IsEnabled = visible && _model.LibraryViewUsable;
         var label = NodeTableOrdering.Label(_nodeTableOrder, L.Language);
-        NodeOrderButton.Content = L.F($"排序：{label}");
+        NodeOrderLabel.Text = label;
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(NodeOrderButton, L.F($"节点排序：{label}"));
         var help = L.T("待测优先显示上次失败和未测节点；这是历史结果。排序不改变出口，也不会发起测试。");
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(NodeOrderButton, help);
@@ -1451,14 +1241,6 @@ public sealed partial class MainWindow
                 $"Consent and disconnected guards passed; Google 200 unconfirmed, YouTube 200 confirmed. Summary rendered {DiagnosticProgress.ActualWidth:F0}x{DiagnosticProgress.ActualHeight:F0}.\n{DiagnosticProgress.Text}");
         }
         await Task.Delay(1500);
-        // Preview only: play the connect sequence and stop mid-way, so the weave, bloom and ripple can be reviewed.
-        if (Environment.GetEnvironmentVariable("WEAVE_PREVIEW_KNOT") is { Length: > 0 } knot)
-        {
-            Knot.Apply(_knotPalette, KnotState.Idle);
-            Knot.BeginWeaving(_knotPalette);
-            await Task.Delay(knot == "weaving" ? 700 : 1100);
-            if (knot != "weaving") { Knot.CompleteWeave(_knotPalette); AnimateHeroGlow(true); await Task.Delay(knot == "ignite" ? 900 : 2600); }
-        }
         var compactLayout = RootGrid.ActualWidth < CompactLayoutThreshold;
         if (compactLayout != (Environment.GetEnvironmentVariable("WEAVE_PREVIEW_COMPACT") == "1"))
             throw new InvalidOperationException($"Window width {RootGrid.ActualWidth:F0} is on the wrong side of the {CompactLayoutThreshold:F0} px layout threshold");
@@ -1466,26 +1248,24 @@ public sealed partial class MainWindow
         foreach (var button in new[] { Nav0, Nav1, Nav2, Nav4, Nav5, Nav3 })
         {
             var at = button.TransformToVisual(RootGrid).TransformPoint(origin);
-            if (Math.Abs(button.ActualWidth - 56) > 1 || Math.Abs(button.ActualHeight - 58) > 1)
+            var railWidth = RootGrid.ActualWidth < IconRailThreshold ? 46 : 172;
+            if (Math.Abs(button.ActualWidth - railWidth) > 1 || Math.Abs(button.ActualHeight - 46) > 1)
                 throw new InvalidOperationException($"Navigation item has the wrong size: {button.Name} {button.ActualWidth:F1}x{button.ActualHeight:F1}");
             if (at.X < 0 || at.X + button.ActualWidth > SidebarSurface.ActualWidth + 1)
                 throw new InvalidOperationException("Navigation item is clipped: " + button.Name);
         }
         if (_page == "0")
         {
-            foreach (var tile in new FrameworkElement[] { ConnectionHero, TrafficTile, ExitCard, ConnectionNote, ConnectButton })
+            foreach (var part in new FrameworkElement[] { HomeHeader, HeroState, Strand, ExitCapsule, ExitButton, ConnectButton })
             {
-                var at = tile.TransformToVisual(ContentScroll).TransformPoint(origin);
-                if (tile.ActualWidth < 100 || at.X < -1 || at.X + tile.ActualWidth > ContentScroll.ActualWidth + 1)
-                    throw new InvalidOperationException("Home tile is clipped horizontally: " + tile.Name);
+                var at = part.TransformToVisual(ContentScroll).TransformPoint(origin);
+                if (part.ActualWidth < 40 || at.X < -1 || at.X + part.ActualWidth > ContentScroll.ActualWidth + 1)
+                    throw new InvalidOperationException("Home element is clipped horizontally: " + part.Name);
             }
-            var heroTop = ConnectionHero.TransformToVisual(ContentScroll).TransformPoint(origin).Y;
-            var trafficTop = TrafficTile.TransformToVisual(ContentScroll).TransformPoint(origin).Y;
-            var sideBySide = Math.Abs(heroTop - trafficTop) < 1;
-            // Stacked when compact, and also in the mid range where two columns would drop under their minimum width.
-            if (sideBySide != (RootGrid.ActualWidth >= HomeSideBySideMinWidth))
-                throw new InvalidOperationException($"Home tiles did not reflow for the window width {RootGrid.ActualWidth:F0}");
-            if (ConnectionHero.ActualHeight < 300) throw new InvalidOperationException("Hero tile is cramped");
+            // The one button is always reachable without scrolling, except in a window shorter than the page can shrink.
+            var capsule = ExitCapsule.TransformToVisual(ContentScroll).TransformPoint(origin).Y + ExitCapsule.ActualHeight;
+            if (ContentScroll.ActualHeight >= HomeMinHeight + 40 && capsule > ContentScroll.ActualHeight + 1)
+                throw new InvalidOperationException($"Exit capsule is below the window: {capsule:F0} of {ContentScroll.ActualHeight:F0}");
         }
         if (Environment.GetEnvironmentVariable("WEAVE_PREVIEW_SWITCH_LANGUAGE") == "1")
         {
@@ -1496,7 +1276,7 @@ public sealed partial class MainWindow
             var dns = DnsSelector.SelectedIndex;
             var subscription = SubscriptionComboBox.SelectedItem;
             var node = NodeComboBox.SelectedItem;
-            var titleKey = new[] { "连接", "订阅", "分流规则", "设置", "网络与隐私", "设备同步" }[int.Parse(page)];
+            var titleKey = new[] { "连接", "订阅", "分流", "设置", "网络与隐私", "设备同步" }[int.Parse(page)];
 
             void AssertLocalized(string language)
             {
@@ -1519,8 +1299,8 @@ public sealed partial class MainWindow
         var layout = new System.Text.StringBuilder();
         foreach (var (name, element) in new (string, FrameworkElement)[] {
             ("RootGrid", RootGrid), ("ContentScroll", ContentScroll), ("PageStack", PageStack), ("ConnectPage", ConnectPage),
-            ("ConnectionHero", ConnectionHero), ("Knot", Knot), ("HeroCity", HeroCity), ("TrafficTile", TrafficTile), ("Chart", Chart),
-            ("ExitCard", ExitCard), ("QuickNodes", QuickNodes), ("ConnectionNote", ConnectionNote), ("SubscriptionsPage", SubscriptionsPage),
+            ("HomeHeader", HomeHeader), ("Strand", Strand), ("HeroState", HeroState), ("HomeMetrics", HomeMetrics), ("Chart", Chart),
+            ("ExitCapsule", ExitCapsule), ("ConnectionNote", ConnectionNote), ("NodesPanel", NodesPanel), ("SubscriptionsPage", SubscriptionsPage),
             ("SettingsPage", SettingsPage), ("ThemeGallery", ThemeGallery), ("RoutesPanel", RoutesPanel), ("DiagnosticsPanel", DiagnosticsPanel),
             ("TransferPanel", TransferPanel) })
         {
@@ -1528,7 +1308,8 @@ public sealed partial class MainWindow
             layout.AppendLine($"{name}: {element.ActualWidth:F0}x{element.ActualHeight:F0} at {where.X:F0},{where.Y:F0} desired {element.DesiredSize.Width:F0}x{element.DesiredSize.Height:F0} {(element.Visibility == Visibility.Visible ? "" : "(hidden)")}");
         }
         File.WriteAllText(path + ".layout.txt", layout.ToString());
-        await Knot.WaitForRenderAsync();
+        Strand.Settle();
+        RootGrid.UpdateLayout();
         var bitmap = new Microsoft.UI.Xaml.Media.Imaging.RenderTargetBitmap();
         await bitmap.RenderAsync(RootGrid, (int)(RootGrid.ActualWidth * 2), (int)(RootGrid.ActualHeight * 2));
         var buffer = await bitmap.GetPixelsAsync();

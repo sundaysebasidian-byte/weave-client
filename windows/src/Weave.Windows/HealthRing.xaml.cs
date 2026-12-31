@@ -6,12 +6,12 @@ namespace Weave.Windows;
 
 public sealed partial class HealthRing : UserControl
 {
-    private const double Radius = 18.75, Center = 20;
+    private const double Radius = 21, Center = 24;
 
     public static readonly DependencyProperty FractionProperty = DependencyProperty.Register(
         nameof(Fraction), typeof(double), typeof(HealthRing), new PropertyMetadata(double.NaN, (d, _) => ((HealthRing)d).Update()));
-    public static readonly DependencyProperty MonogramProperty = DependencyProperty.Register(
-        nameof(Monogram), typeof(string), typeof(HealthRing), new PropertyMetadata("", (d, e) => ((HealthRing)d).Letter.Text = (string)e.NewValue));
+    public static readonly DependencyProperty LabelProperty = DependencyProperty.Register(
+        nameof(Label), typeof(string), typeof(HealthRing), new PropertyMetadata("", (d, e) => ((HealthRing)d).Count.Text = (string)e.NewValue));
 
     public HealthRing()
     {
@@ -21,7 +21,7 @@ public sealed partial class HealthRing : UserControl
 
     /// <summary>Share of nodes that answered, 0..1. NaN while the subscription has not been measured.</summary>
     public double Fraction { get => (double)GetValue(FractionProperty); set => SetValue(FractionProperty, value); }
-    public string Monogram { get => (string)GetValue(MonogramProperty); set => SetValue(MonogramProperty, value); }
+    public string Label { get => (string)GetValue(LabelProperty); set => SetValue(LabelProperty, value); }
 
     private void Update()
     {

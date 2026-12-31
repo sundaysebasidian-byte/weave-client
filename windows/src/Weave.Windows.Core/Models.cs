@@ -41,6 +41,8 @@ public sealed class SubscriptionRecord : System.ComponentModel.INotifyPropertyCh
     {
         PropertyChanged?.Invoke(this, new(nameof(Summary)));
         PropertyChanged?.Invoke(this, new(nameof(Meta)));
+        PropertyChanged?.Invoke(this, new(nameof(Detail)));
+        PropertyChanged?.Invoke(this, new(nameof(NodeCount)));
         PropertyChanged?.Invoke(this, new(nameof(RefreshStatusHelp)));
         PropertyChanged?.Invoke(this, new(nameof(RefreshAccessibleHelp)));
         PropertyChanged?.Invoke(this, new(nameof(HealthCoverageText)));
@@ -103,7 +105,14 @@ public sealed class SubscriptionRecord : System.ComponentModel.INotifyPropertyCh
     /// <summary>Compact list line: "12 · 2h". Language-neutral on purpose.</summary>
     [JsonIgnore]
     public string Meta => $"{Nodes.Count} · {Age(DateTimeOffset.UtcNow - UpdatedAt)}" +
-        (_refreshKey is null ? "" : " · " + (_refreshHttpFailure?.ShortText(L.Language) ?? L.T(_refreshKey)));
+        RefreshSuffix;
+    private string RefreshSuffix => _refreshKey is null ? "" : " · " + (_refreshHttpFailure?.ShortText(L.Language) ?? L.T(_refreshKey));
+
+    /// <summary>The line under the name: "12 个节点 · 2 小时前", and how the last refresh ended while there is something to say.</summary>
+    [JsonIgnore]
+    public string Detail => NodeCount + " · " + AgeText(DateTimeOffset.UtcNow - UpdatedAt) + RefreshSuffix;
+    [JsonIgnore]
+    public string NodeCount => L.F($"{Nodes.Count} 个节点");
     [JsonIgnore]
     public string? RefreshStatusHelp => _refreshHttpFailure?.Describe(L.Language);
     [JsonIgnore]
@@ -118,6 +127,7 @@ public sealed class SubscriptionRecord : System.ComponentModel.INotifyPropertyCh
         _refreshKey = null;
         _refreshHttpFailure = null;
         PropertyChanged?.Invoke(this, new(nameof(Meta)));
+        PropertyChanged?.Invoke(this, new(nameof(Detail)));
         PropertyChanged?.Invoke(this, new(nameof(RefreshStatusHelp)));
         PropertyChanged?.Invoke(this, new(nameof(RefreshAccessibleHelp)));
     }
@@ -134,6 +144,7 @@ public sealed class SubscriptionRecord : System.ComponentModel.INotifyPropertyCh
             _ => "配置无效",
         };
         PropertyChanged?.Invoke(this, new(nameof(Meta)));
+        PropertyChanged?.Invoke(this, new(nameof(Detail)));
         PropertyChanged?.Invoke(this, new(nameof(RefreshStatusHelp)));
         PropertyChanged?.Invoke(this, new(nameof(RefreshAccessibleHelp)));
     }
@@ -154,6 +165,10 @@ public sealed class SubscriptionRecord : System.ComponentModel.INotifyPropertyCh
     [JsonIgnore]
     public string HealthCoverageText => (_healthCoverage ?? new(Nodes.Count, 0, 0)).ShortText(L.Language);
 
+    /// <summary>Inside the ring: "11/12" once every node has been tested, before that only how many nodes there are.</summary>
+    [JsonIgnore]
+    public string HealthLabel => _healthCoverage is { CompleteFraction: not null } known ? $"{known.Responded}/{known.Total}" : Nodes.Count.ToString();
+
     [JsonIgnore]
     public string HealthCoverageHelp => (_healthCoverage ?? new(Nodes.Count, 0, 0)).Describe(L.Language);
 
@@ -163,6 +178,7 @@ public sealed class SubscriptionRecord : System.ComponentModel.INotifyPropertyCh
         _healthCoverage = coverage;
         Health = coverage.CompleteFraction ?? double.NaN;
         if (!changed) return;
+        PropertyChanged?.Invoke(this, new(nameof(HealthLabel)));
         PropertyChanged?.Invoke(this, new(nameof(HealthCoverageText)));
         PropertyChanged?.Invoke(this, new(nameof(HealthCoverageHelp)));
     }
@@ -183,6 +199,10 @@ public sealed class SubscriptionRecord : System.ComponentModel.INotifyPropertyCh
 
     private static string Age(TimeSpan age) => age.TotalMinutes < 1 ? "now" :
         age.TotalHours < 1 ? $"{(int)age.TotalMinutes}m" : age.TotalDays < 1 ? $"{(int)age.TotalHours}h" : $"{(int)age.TotalDays}d";
+
+    private static string AgeText(TimeSpan age) => age.TotalMinutes < 1 ? L.T("刚刚") :
+        age.TotalHours < 1 ? L.F($"{(int)age.TotalMinutes} 分钟前") :
+        age.TotalDays < 1 ? L.F($"{(int)age.TotalHours} 小时前") : L.F($"{(int)age.TotalDays} 天前");
 
     public override string ToString() => Name;
 }
@@ -222,6 +242,8 @@ public sealed class WindowsAppRoute : System.ComponentModel.INotifyPropertyChang
     }
     // The routing record contains an executable name, not verified icon artwork.
     [JsonIgnore] public string AppMark => RouteAppMark.From(ProcessName);
+    /// <summary>Direct and blocked programs need no second line: their column already says it.</summary>
+    [JsonIgnore] public bool UsesProxy => Target.Kind is RouteKind.Automatic or RouteKind.FixedNode;
     [JsonIgnore] public string DeleteLabel => L.F($"删除 {ProcessName} 的分流规则");
     [JsonIgnore] public string EditLabel => L.F($"编辑 {ProcessName} 的分流规则");
     private RouteTargetPresentation? _targetPresentation;
