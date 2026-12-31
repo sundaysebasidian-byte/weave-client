@@ -44,6 +44,20 @@ struct ProviderBoundaryTests {
         #expect(!FileManager.default.fileExists(atPath: root.path))
     }
 
+    @Test(arguments: ["absent", "0", "-1", "75"])
+    func mekyaPollingUsesTheUpstreamDefaultWithoutChangingPositiveValues(_ value: String) throws {
+        let root = temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        var fields = "uuid: 11111111-1111-4111-8111-111111111111, alterId: 0, cipher: auto, tls: true, network: mekya"
+        if value != "absent" { fields += ", mekya-opts: {polling-interval-initial: " + value + ", h2-pool-size: 1}" }
+        let runtime = try prepare(node("vmess", fields), root: root)
+        defer { _ = try? runtime.directory.removeAfterCoreExit() }
+        let options = try #require(try readConfig(runtime)["proxies"]?.sequence?.first?["mekya-opts"])
+        #expect(options["polling-interval-initial"]?.int == (value == "75" ? 75 : 200))
+        if value != "absent" { #expect(options["h2-pool-size"]?.int == 1) }
+        try validate(runtime)
+    }
+
     @Test func actualGeneratedConfigurationRejectsInvalidNodeSemantics() throws {
         let root = temporaryRoot()
         defer { try? FileManager.default.removeItem(at: root) }
