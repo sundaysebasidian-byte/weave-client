@@ -121,7 +121,7 @@ public sealed partial class MainWindow
             return value;
         }
         var (down, up) = (Figure(L.T("下载")), Figure(L.T("上传")));
-        var note = new TextBlock { Text = L.T("通过当前出口连接 Cloudflare，约 20 秒，最多用 70 MB 流量。"), TextWrapping = TextWrapping.Wrap, Style = (Style)Application.Current.Resources["CaptionText"] };
+        var note = new TextBlock { Text = L.T("通过当前出口连接 Cloudflare，约 20 秒，最多用 140 MB 流量。"), TextWrapping = TextWrapping.Wrap, Style = (Style)Application.Current.Resources["CaptionText"] };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetLiveSetting(note, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
         var busy = new ProgressBar { IsIndeterminate = true, Opacity = 0 };
         var panel = new StackPanel { Spacing = 14, MinWidth = 340 };

@@ -145,6 +145,7 @@ When used, Weave connects to parties outside this project:
   still see the exit for its request, and a 401/403/429 means the service responded but may require
   login, region access or rate-limit clearance;
 - in node recommendations, an explicit HTTPS check can separately contact `chatgpt.com` or `claude.ai` through the candidate. No account or login is sent.
+- on Windows, the speed test you start uses `speed.cloudflare.com`, up to 140 MB in total;
 - an optional download from `speed.cloudflare.com` on request. The default is one 1 MiB sample. The user can disable sampling or choose two or four samples. Each has an eight-second deadline. The service sees the exit IP. Response bodies are discarded. Recommendations use attributed rates in memory for up to 15 minutes.
 - the browser WebRTC check asks `stun.cloudflare.com` for the public address, as a web page would. Candidates stay in memory;
 - the leak test contacts `ipify.org`, `stun.cloudflare.com` or `stun.l.google.com`, and `1.1.1.1` through the tunnel, and sends one DNS query for a Google test name. To learn which address must stay hidden, it also contacts one of those STUN servers once outside the tunnel; that server sees your real public address. It runs only when you start it, and results stay in memory;

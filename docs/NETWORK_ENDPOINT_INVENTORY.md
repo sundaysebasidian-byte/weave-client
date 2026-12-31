@@ -26,6 +26,8 @@
 | macOS 版本检查与下载 | `https://api.github.com/repos/sundaysebasidian-byte/weave-client/releases?per_page=50`；同仓库 `macos-v*` 发行附件及 GitHub 的附件主机 | 默认开启：打开应用约 20 秒后、之后每天一次；可在设置关闭，仍可手动检查。发现新版后自动下载 | 匿名 HTTPS；GitHub 看到常规请求信息。下载后核对大小、SHA-256、版本和签名证书，重启应用时替换 |
 | macOS 订阅与规则下载 | 用户填写的订阅、规则集、Clash 配置 HTTPS 地址 | 导入、手动更新，以及按所选周期自动更新订阅（默认每 24 小时，可关闭）；规则集在添加和手动更新时下载 | 与订阅导入相同的公网地址与重定向校验 |
 | macOS 带宽与线路测试 | `https://speed.cloudflare.com/__down`、`/__up`、`https://www.gstatic.com/generate_204` | 用户在「检测」页点按开始 | 下载和上传合计最多约 400 MB；下载内容不保存，上传内容是临时数据 |
+| Windows 测速 | `https://speed.cloudflare.com/__down`、`/__up` | 用户在「网络与隐私」页点按开始，且已连接 | 经当前出口，4 个并发连接，每个方向最长 8 秒，下载和上传合计最多 140 MB；下载内容不保存，上传内容是临时生成的数据 |
+| Windows WebDAV 备份 | 用户填写的 HTTPS 文件夹 | 用户点按备份或恢复；开启自动备份后，内容有变化时至多每 6 小时一次 | 只上传用备份密码加密后的文件，不覆盖也不删除已有文件，拒绝重定向；服务器能看到用户名、文件大小和时间 |
 | macOS NAT、证书和路由 | `stun.cloudflare.com:3478`、`stun.l.google.com:19302`；用户输入的域名或 IP | 用户在「检测」页点按对应按钮 | STUN 绑定请求；TLS 握手；`traceroute` 从本机发出 |
 | macOS WebDAV 备份 | 用户填写的 WebDAV HTTPS 目录 | 手动备份或还原；开启自动备份后有改动时最多每 6 小时一次 | 只传输加密备份；账号和密码存在钥匙串 |
 | [加密版本备份与桌面交换](WEBDAV_SNAPSHOTS.md) | 用户输入的 WebDAV HTTPS 目录 | 手动交换或单独开启约 6 小时一次的非计费网络同步 | PROPFIND、带条件的 PUT 或 GET。不跟随重定向，只传输加密备份，远程变更须预览确认。关闭同步后清除设备上的凭据及暂存副本 |

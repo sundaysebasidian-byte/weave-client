@@ -1057,7 +1057,6 @@
   "流量记录": "Traffic by day",
   "开始": "Start",
   "再测一次": "Test again",
-  "通过当前出口连接 Cloudflare，约 20 秒，最多用 70 MB 流量。": "Connects to Cloudflare through the current exit. Takes about 20 seconds and up to 70 MB.",
   "请先连接，再测速。": "Connect first, then test the speed.",
   "没有测到结果，这条线路可能连不上 Cloudflare。": "No result. This exit may not reach Cloudflare.",
   "连接已改变，测速已停止。": "The connection changed, so the test stopped.",
@@ -1074,5 +1073,6 @@
   "例如：香港, HK": "For example: Hong Kong, HK",
   "词太多或太长。": "Too many words, or a word is too long.",
   "这份订阅里没有名称包含这些词的节点。": "This subscription has no node with these words in its name.",
-  "{0}：没有名称包含“{1}”的节点。": "{0}: no node has “{1}” in its name."
+  "{0}：没有名称包含“{1}”的节点。": "{0}: no node has “{1}” in its name.",
+  "通过当前出口连接 Cloudflare，约 20 秒，最多用 140 MB 流量。": "Connects to Cloudflare through the current exit. Takes about 20 seconds and up to 140 MB."
 }

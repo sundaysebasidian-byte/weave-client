@@ -9,7 +9,9 @@ internal readonly record struct SpeedTestReading(double? Download, double? Uploa
 /// <summary>How fast the current exit moves data to and from Cloudflare. Bounded in time and in bytes.</summary>
 internal static class SpeedTest
 {
-    internal const int MaxDownload = 50_000_000, MaxUpload = 20_000_000;
+    internal const int MaxDownload = 100_000_000, MaxUpload = 40_000_000;
+    // One connection alone rarely fills a fast line.
+    private const int Lines = 4;
     private static readonly TimeSpan StageTime = TimeSpan.FromSeconds(8), WarmUp = TimeSpan.FromSeconds(1);
 
     internal static async Task<SpeedTestReading> RunAsync(ConnectionEndpoint endpoint, IProgress<SpeedTestReading> progress, CancellationToken token)
@@ -36,27 +38,30 @@ internal static class SpeedTest
             // Connecting may take a while; the measuring itself stops earlier.
             limit.CancelAfter(StageTime + TimeSpan.FromSeconds(8));
             var meter = new Meter(time, report);
-            try
+            await Task.WhenAll(Enumerable.Range(0, Lines).Select(_ => LineAsync())).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            return meter.Rate;
+
+            async Task LineAsync()
             {
-                if (!upload)
+                try
                 {
-                    using var response = await client.GetAsync($"https://speed.cloudflare.com/__down?bytes={MaxDownload}", HttpCompletionOption.ResponseHeadersRead, limit.Token).ConfigureAwait(false);
-                    if (response.StatusCode != HttpStatusCode.OK) return null;
+                    if (upload)
+                    {
+                        using var content = new Upload(meter);
+                        using var answer = await client.PostAsync("https://speed.cloudflare.com/__up", content, limit.Token).ConfigureAwait(false);
+                        return;
+                    }
+                    using var response = await client.GetAsync($"https://speed.cloudflare.com/__down?bytes={MaxDownload / Lines}", HttpCompletionOption.ResponseHeadersRead, limit.Token).ConfigureAwait(false);
+                    if (response.StatusCode != HttpStatusCode.OK) return;
                     await using var body = await response.Content.ReadAsStreamAsync(limit.Token).ConfigureAwait(false);
                     var buffer = new byte[64 * 1024];
                     int count;
                     while (!meter.Done && (count = await body.ReadAsync(buffer, limit.Token).ConfigureAwait(false)) > 0) meter.Add(count);
                 }
-                else
-                {
-                    using var content = new Upload(meter);
-                    using var response = await client.PostAsync("https://speed.cloudflare.com/__up", content, limit.Token).ConfigureAwait(false);
-                    if (!response.IsSuccessStatusCode) return null;
-                }
+                // What was measured until then still counts.
+                catch (Exception error) when (error is HttpRequestException or IOException or OperationCanceledException) { }
             }
-            // What was measured until then still counts, unless the user stopped the test.
-            catch (Exception error) when (error is HttpRequestException or IOException or OperationCanceledException && !token.IsCancellationRequested) { }
-            return meter.Rate;
         }
     }
 
@@ -65,10 +70,15 @@ internal static class SpeedTest
     {
         private long _start, _bytes, _counted, _from, _reported;
 
-        internal bool Done => _start != 0 && time.GetElapsedTime(_start) >= StageTime;
+        internal bool Done { get { lock (this) return _start != 0 && time.GetElapsedTime(_start) >= StageTime; } }
         internal double? Rate { get; private set; }
 
         internal void Add(int count)
+        {
+            lock (this) Count(count);
+        }
+
+        private void Count(int count)
         {
             var now = time.GetTimestamp();
             if (_start == 0) { _start = _from = _reported = now; return; }
@@ -96,7 +106,7 @@ internal static class SpeedTest
             var block = new byte[64 * 1024];
             // Random, so that nothing on the way can compress it.
             Random.Shared.NextBytes(block);
-            for (var sent = 0; sent < MaxUpload && !meter.Done; sent += block.Length)
+            for (var sent = 0; sent < MaxUpload / Lines && !meter.Done; sent += block.Length)
             {
                 await stream.WriteAsync(block, token).ConfigureAwait(false);
                 meter.Add(block.Length);
