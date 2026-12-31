@@ -269,60 +269,109 @@ public sealed class SubscriptionImporter : IDisposable
         public void Dispose() { Response.Dispose(); Owned?.Dispose(); }
     }
 
-    // A subscription host that this network cannot reach directly is often reachable through the
-    // proxy Windows is already set to use. TLS still checks the subscription host from end to end.
-    // A destination that was refused is never tried that way. Otherwise the proxy gets the name, so
-    // that it works where local DNS is poisoned, blocked or replaced by another app's stand-ins.
+    // A configured proxy is a transport, not permission to reclassify a destination.
+    // Keep synthetic TUN addresses on the existing direct route. For a proxy,
+    // use only addresses verified public here, never delegate another DNS lookup.
     private async Task<Sent> SendAsync(HttpRequestMessage request, CancellationToken token)
     {
         var uri = request.RequestUri!;
-        var proxy = _systemProxy(uri);
+        var proxy = ProxyFor(uri);
         using var direct = CancellationTokenSource.CreateLinkedTokenSource(token);
-        // With another way to try, do not wait long for a blocked one.
         if (proxy is not null) direct.CancelAfter(TimeSpan.FromSeconds(10));
         HttpRequestException failure;
         try { return new(await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, direct.Token).ConfigureAwait(false), null); }
-        // TLS failures stay eligible: a poisoned address or a reset on the server name shows up as one.
-        catch (HttpRequestException error) when (proxy is not null && !Refused(error) && !Answered(error)) { failure = error; }
+        catch (HttpRequestException error) when (proxy is not null && Retryable(error)) { failure = error; }
         catch (OperationCanceledException error) when (!token.IsCancellationRequested && proxy is not null)
         { failure = new HttpRequestException(L.T("订阅下载超时"), error); }
-        if (!await ProxyMayTryAsync(uri, token).ConfigureAwait(false)) throw failure;
-        using var again = new HttpRequestMessage(HttpMethod.Get, uri);
-        foreach (var (key, values) in request.Headers) again.Headers.TryAddWithoutValidation(key, values);
-        var client = new HttpClient(Handler(proxy, null)) { Timeout = Timeout.InfiniteTimeSpan };
-        try { return new(await client.SendAsync(again, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false), client); }
-        catch (HttpRequestException) { client.Dispose(); throw failure; }
-        catch { client.Dispose(); throw; }
+
+        var addresses = await PublicProxyAddressesAsync(uri, token).ConfigureAwait(false);
+        if (addresses is null) throw failure;
+        foreach (var target in addresses.Take(4))
+        {
+            token.ThrowIfCancellationRequested();
+            // .NET chooses the proxy CONNECT target from RequestUri, but the TLS
+            // SNI and certificate name from Headers.Host. Keep the original
+            // authority and all request/redirect semantics outside this retry.
+            using var again = PinnedProxyRequest(request, target);
+            // Freeze the system proxy selected for the original URI, not a
+            // PAC/bypass lookup of the literal. Native HttpClient owns CONNECT and TLS.
+            var client = new HttpClient(Handler(new WebProxy(proxy!), null)) { Timeout = Timeout.InfiniteTimeSpan };
+            try
+            {
+                var response = await client.SendAsync(again, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
+                response.RequestMessage = request;
+                return new(response, client);
+            }
+            catch (HttpRequestException error)
+            {
+                client.Dispose();
+                // A certificate failure must remain a certificate failure.
+                if (error.HttpRequestError == HttpRequestError.SecureConnectionError) throw;
+                if (!Retryable(error) && !(error.HttpRequestError == HttpRequestError.ProxyTunnelError &&
+                    error.StatusCode is HttpStatusCode.BadGateway or HttpStatusCode.ServiceUnavailable or HttpStatusCode.GatewayTimeout))
+                    throw failure;
+            }
+            catch { client.Dispose(); throw; }
+        }
+        throw failure;
+    }
+
+    internal static HttpRequestMessage PinnedProxyRequest(HttpRequestMessage request, IPAddress target)
+    {
+        if (!PublicSubscriptionAddress.IsPublic(target)) throw new RefusedAddressException();
+        var uri = request.RequestUri!;
+        var again = new HttpRequestMessage(HttpMethod.Get, new UriBuilder(uri) { Host = target.ToString() }.Uri);
+        try
+        {
+            foreach (var (key, values) in request.Headers) again.Headers.TryAddWithoutValidation(key, values);
+            var originalHost = uri.HostNameType == UriHostNameType.IPv6 ? $"[{uri.IdnHost.Trim('[', ']')}]" : uri.IdnHost;
+            again.Headers.Host = uri.IsDefaultPort ? originalHost : $"{originalHost}:{uri.Port}";
+            return again;
+        }
+        catch { again.Dispose(); throw; }
+    }
+
+    private Uri? ProxyFor(Uri uri)
+    {
+        var proxy = _systemProxy(uri);
+        if (proxy is null || proxy.Credentials is not null || proxy.IsBypassed(uri)) return null;
+        var address = proxy.GetProxy(uri);
+        // The existing Windows route uses a configured HTTP(S) proxy without
+        // delegated credentials. Unsupported routes are never tried unvalidated.
+        return address is { IsAbsoluteUri: true } && address != uri &&
+            (address.Scheme == Uri.UriSchemeHttp || address.Scheme == Uri.UriSchemeHttps) &&
+            string.IsNullOrEmpty(address.UserInfo) ? address : null;
     }
 
     private sealed class RefusedAddressException() : HttpRequestException(L.T("订阅地址解析到本机、内网或保留地址，已阻止"));
 
-    private static bool Refused(Exception? error)
+    private static bool Retryable(HttpRequestException error)
     {
-        for (; error is not null; error = error.InnerException)
-            if (error is RefusedAddressException) return true;
-        return false;
+        for (Exception? cause = error; cause is not null; cause = cause.InnerException)
+            if (cause is RefusedAddressException) return false;
+        return error.HttpRequestError is HttpRequestError.ConnectionError or HttpRequestError.NameResolutionError;
     }
 
-    // The server was reached and replied with something unusable; another route would get the same.
-    private static bool Answered(HttpRequestException error) =>
-        error.HttpRequestError is HttpRequestError.InvalidResponse or HttpRequestError.ConfigurationLimitExceeded;
-
-    // The direct attempt may have timed out before it looked the name up, so what is known here is checked again.
-    private async Task<bool> ProxyMayTryAsync(Uri uri, CancellationToken token)
+    private async Task<IPAddress[]?> PublicProxyAddressesAsync(Uri uri, CancellationToken token)
     {
-        if (IPAddress.TryParse(uri.IdnHost, out var literal)) return PublicSubscriptionAddress.IsPublic(literal);
-        if (!uri.IdnHost.TrimEnd('.').Contains('.')) return false;
-        using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
-        limit.CancelAfter(TimeSpan.FromSeconds(5));
-        try
+        token.ThrowIfCancellationRequested();
+        IPAddress[] addresses;
+        if (IPAddress.TryParse(uri.IdnHost, out var literal)) addresses = [literal];
+        else
         {
-            var addresses = await _resolveHost(uri.IdnHost, limit.Token).WaitAsync(limit.Token).ConfigureAwait(false);
-            return PublicSubscriptionAddress.Connectable(addresses, named: true) is not null;
+            if (!uri.IdnHost.TrimEnd('.').Contains('.')) return null;
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
+            limit.CancelAfter(TimeSpan.FromSeconds(5));
+            try { addresses = await _resolveHost(uri.IdnHost, limit.Token).WaitAsync(limit.Token).ConfigureAwait(false); }
+            catch (SocketException) { return null; }
+            catch (OperationCanceledException) when (!token.IsCancellationRequested) { return null; }
         }
-        // A name this network will not resolve at all is one of the things the proxy is for.
-        catch (SocketException) { return true; }
-        catch (OperationCanceledException) when (!token.IsCancellationRequested) { return true; }
+        token.ThrowIfCancellationRequested();
+        // All results must be public, including mixtures; unresolved, internal
+        // or synthetic answers cannot be made safe by a remote hostname lookup.
+        if (addresses.Length is 0 or > 32 || !addresses.All(PublicSubscriptionAddress.IsPublic)) return null;
+        return [.. addresses.Select(address => address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address)
+            .Distinct().OrderBy(address => address.AddressFamily == AddressFamily.InterNetworkV6)];
     }
 
     public SubscriptionRecord ImportFile(string name, string path) => ImportFileCore(name, path, CancellationToken.None);
