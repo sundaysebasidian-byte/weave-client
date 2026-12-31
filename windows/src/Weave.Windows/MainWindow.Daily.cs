@@ -67,6 +67,7 @@ public sealed partial class MainWindow
     {
         if (_tray?.Available != true) return false;
         _hiddenToTray = true;
+        TrackHiddenMemory();
         return true;
     }
 

@@ -181,6 +181,7 @@ public sealed partial class MainWindow
         // even if the traffic presentation's state has not changed.
         Strand?.SetPresentationVisible(visible);
         UpdatePainting();
+        TrackHiddenMemory();
         if (_dashboardTelemetryVisible == visible) return;
         _dashboardTelemetryVisible = visible;
         if (!visible) { Chart?.ClearHover(); StopUptimeTimer(); return; }

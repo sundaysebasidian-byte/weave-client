@@ -138,6 +138,8 @@ public sealed class MihomoProcess : IAsyncDisposable
             RedirectStandardOutput = true,
             RedirectStandardError = true,
         };
+        // The core collects at half its default headroom: a smaller heap for a little more CPU under load.
+        startInfo.Environment["GOGC"] = "50";
         var process = new Process { StartInfo = startInfo, EnableRaisingEvents = true };
         process.Exited += (_, _) =>
         {
