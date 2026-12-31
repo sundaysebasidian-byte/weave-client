@@ -128,7 +128,7 @@ def stats(ids):
         result["with-host"]=[sum(a) for a in zip(result["app+core"],result["WeaveCoreServiceHost"])]
     return result
 
-def measure(label,ids,proxy,seconds,load):
+def measure(label,ids,proxy,seconds,load,interval=.125):
     timings=[]; errors=[]; samples=[]
     stop=threading.Event()
     def run():
@@ -136,8 +136,8 @@ def measure(label,ids,proxy,seconds,load):
         while not stop.is_set():
             try:timings.append(transfer(proxy))
             except Exception as e:errors.append(type(e).__name__)
-            next_start+=.125
-            stop.wait(max(0,next_start-now()))
+            next_start+=interval
+            if interval:stop.wait(max(0,next_start-now()))
     thread=threading.Thread(target=run)
     start=now()
     samples.append(stats(ids))
@@ -200,6 +200,7 @@ def pair(app,tun,iteration,seconds):
         time.sleep(10)
         measure(label+"-home",ids,proxy,12,False)
         measure(label+"-hot",ids,proxy,seconds,True)
+        measure(label+"-capacity",ids,proxy,3,True,0)
         key("w")
         if not capture(label+"-closed"):
             measure(label+"-closed",ids,proxy,seconds,True)
@@ -212,12 +213,22 @@ def pair(app,tun,iteration,seconds):
             record(dict(label=label,miniVisible=bool(mini and "328 " in mini)))
             if mini and "328 " in mini:
                 measure(label+"-mini",ids,proxy,10,True)
+        movie=None
+        if iteration==1 and not tun:
+            cmd("open",app)
+            time.sleep(1.5)
+            state=capture(label+"-reopen")
+            wins=[v.split()[-1] for v in state.splitlines() if int(v.split()[0])>=800]
+            if wins and cmd(w/"window","capture-access")=="true":
+                movie=subprocess.Popen(["screencapture","-x","-v","-V","9","-l",wins[0],out/(label+"-recovery.mov")])
         # Only this test core on this disposable runner. Exercise the application's retry path.
         assert pids(tun)["mihomo"]==ids["mihomo"]
         start=now()
         cmd("sudo","kill","-KILL",ids["mihomo"])
         ids,proxy=wait_ready(tun,ids["mihomo"])
         record(dict(label=label,reconnect_s=round(now()-start,3)))
+        if movie:
+            record(dict(label=label,captureExit=movie.wait(timeout=18)))
     except Exception:
         capture(label+"-error")
         raise
@@ -257,9 +268,14 @@ def sweep(percent,round_id):
 with OriginServer(("127.0.0.1",18999),Origin) as server:
     threading.Thread(target=server.serve_forever,daemon=True).start()
     issues=[]
-    for n,variants in enumerate([[100,65,140],[140,65,100]],1):
-        for percent in variants:
-            sweep(percent,n)
+    try:
+        for n,variants in enumerate([[100,65,140],[140,65,100]],1):
+            for percent in variants:
+                sweep(percent,n)
+    except Exception as e:
+        print("SWEEP",type(e).__name__,str(e)[:128])
+        issues.append(("gc",n,percent))
+        if pids(False) or proxy_port():raise
     for mode in [False,True]:
         for n,order in enumerate([[old,new],[new,old]],1):
             for app in order:
@@ -269,5 +285,5 @@ with OriginServer(("127.0.0.1",18999),Origin) as server:
                     issues.append((mode,n,app==new))
                     if pids(False) or proxy_port() or device().startswith("utun"):raise
                     continue
-            if issues: break
+            if any(i[0]==mode for i in issues): break
     assert not issues,issues
