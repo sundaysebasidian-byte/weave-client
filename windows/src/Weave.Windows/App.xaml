@@ -387,7 +387,7 @@
                         <Grid Padding="{TemplateBinding Padding}" ColumnSpacing="14">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                             <FontIcon Style="{StaticResource LineIcon}" Glyph="{TemplateBinding Icon}" Foreground="{ThemeResource WeaveMutedBrush}" AutomationProperties.AccessibilityView="Raw"/>
-                            <ContentPresenter Grid.Column="1" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" VerticalAlignment="Center" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" MaxLines="1"/>
+                            <ContentPresenter Grid.Column="1" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" VerticalAlignment="Center" TextWrapping="Wrap" MaxLines="2"/>
                             <TextBlock Grid.Column="2" Text="{TemplateBinding Detail}" Style="{StaticResource SecondaryText}" TextWrapping="NoWrap" VerticalAlignment="Center"/>
                             <FontIcon Grid.Column="3" Style="{StaticResource LineIcon}" Glyph="&#xE00A;" FontSize="16" Foreground="{ThemeResource WeaveMutedBrush}" AutomationProperties.AccessibilityView="Raw"/>
                         </Grid>
