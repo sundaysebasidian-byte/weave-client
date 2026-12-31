@@ -377,7 +377,8 @@ struct PreparedProvider {
     func writeMaterials(to runtime: RuntimeDirectory) throws {
         guard !materials.isEmpty else { return }
         let folder = runtime.url.appendingPathComponent("tls-materials", isDirectory: true)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        // A reload adds to the files the open connections were made with.
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         for (name, data) in materials {
             let descriptor = open(folder.appendingPathComponent(name).path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)
             guard descriptor >= 0 else { throw WeaveMacError.message("无法建立私有 TLS 材料文件") }

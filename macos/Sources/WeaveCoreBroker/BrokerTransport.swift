@@ -170,11 +170,12 @@ public final class BrokerClient: @unchecked Sendable {
 }
 
 extension BrokerReply {
-    fileprivate func matches(_ request: BrokerRequest) -> Bool {
+    func matches(_ request: BrokerRequest) -> Bool {
         if case .failure = self { return true }
         return switch (request, self) {
         case (.start, .state(.running, _)), (.stop, .state(.stopped, nil)), (.status, .state), (.resolve, .addresses),
-             (.traffic, .traffic), (.latency, .latency), (.connections, .connections),
+             (.reload, .state(.running, _)),
+             (.traffic, .traffic), (.latency, .latency), (.connections, .connections), (.snapshot, .snapshot),
              (.closeConnection, .done), (.probe, .latency),
              (.unblock, .done), (.blocking, .blocking): true
         default: false

@@ -270,12 +270,48 @@ struct CoreServiceTests {
         #expect(await session.runtime == nil)
         block.fails = false
         // Starting without the switch lifts a block left from before.
-        try block.engage(tunnel: "utun9")
+        try block.engage(tunnel: "utun9", excluding: [])
         guard case .state(.running, _) = await session.handle(.start(provider: provider, node: "fixture")) else {
             Issue.record("Core did not start unguarded"); return
         }
         #expect(!block.isEngaged)
         #expect(await service.shutdown())
+    }
+
+    @Test func aRunningCoreTakesANewConfiguration() async throws {
+        try await withService { service, _ in
+            let session = service.makeSession(for: peer)
+            let plan = RoutingPlan()
+            #expect(await session.handle(.reload(provider: provider, node: "fixture", plan: plan)) == .failure(.unavailable))
+            let running = await session.handle(.start(provider: provider, node: "fixture", plan: plan))
+            guard case .state(.running, _) = running else { Issue.record("Core did not start"); return }
+            let child = try #require(await session.child)
+            var next = plan
+            next.rules = [.init(.suffix, "example.com", .reject)]
+            #expect(await session.handle(.reload(provider: provider, node: nil, plan: next)) == running)
+            #expect(await session.child?.processIdentifier == child.processIdentifier)
+            let bad = "proxies: [{name: fixture, type: vmess, server: 127.0.0.1, port: 443, uuid: 11111111-1111-4111-8111-111111111111, alterId: 0, cipher: not-a-cipher}]"
+            #expect(await session.handle(.reload(provider: bad, node: nil, plan: next)) == .failure(.invalidProfile))
+            #expect(await session.handle(.status) == running)
+            // These are fixed for the life of the core.
+            for change: (inout RoutingPlan) -> Void in [{ $0.mixedPort = 7890 }, { $0.tunExclusions = ["10.0.0.0/8"] }, { $0.killSwitch = true }] {
+                var fixed = next
+                change(&fixed)
+                #expect(await session.handle(.reload(provider: provider, node: nil, plan: fixed)) == .failure(.invalidRequest))
+            }
+            // A stop during a reload wins and leaves nothing behind.
+            for _ in 0..<5 {
+                async let reload = session.handle(.reload(provider: provider, node: nil, plan: next))
+                async let stop = session.handle(.stop)
+                let replies = await (reload, stop)
+                #expect(replies.1 == .state(.stopped, mixedPort: nil))
+                #expect(await session.runtime == nil)
+                #expect(await session.child == nil)
+                guard case .state(.running, _) = await session.handle(.start(provider: provider, node: nil, plan: next)) else {
+                    Issue.record("Core did not restart"); return
+                }
+            }
+        }
     }
 
     @Test func serviceShutdownClosesIdleAndFutureStarts() async throws {
@@ -402,7 +438,7 @@ private final class RecordingBlock: TunnelBlocking, @unchecked Sendable {
     var fails = false
     var events: [String] { lock.withLock { recorded } }
     var isEngaged: Bool { lock.withLock { engaged } }
-    func engage(tunnel: String) throws {
+    func engage(tunnel: String, excluding: [String]) throws {
         try lock.withLock {
             if fails { throw BrokerFailure.blockFailed }
             engaged = true

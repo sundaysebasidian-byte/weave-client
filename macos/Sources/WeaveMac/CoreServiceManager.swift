@@ -113,6 +113,7 @@ extension BrokerFailure: LocalizedError {
         case .startFailed: "TUN 核心或双栈路由未能就绪"
         case .stopFailed: "TUN 核心尚未确认退出，请重试停止"
         case .dnsFailed: "当前 TUN 会话的 DNS 查询失败"
+        case .portInUse: "固定端口已被其他程序占用，请换一个端口或恢复自动"
         case .blockFailed: "无法设置断网保护；系统防火墙可能被其他软件改过，可先关闭断网保护"
         case .unavailable: "TUN 服务不可用，请检查系统设置里的后台项目，或重新安装服务"
         }

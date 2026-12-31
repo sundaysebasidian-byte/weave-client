@@ -4,12 +4,13 @@ import Foundation
 /// Reads `netstat -rn` and confirms that the routes of one interface together cover the public
 /// address space. The core splits it into several prefixes, so no single route is expected.
 package enum TunRouteCoverage {
-    package static func isComplete(ipv4: String, ipv6: String, device: String) -> Bool {
+    /// `excluding` are the networks the user keeps off the tunnel, as `address/prefix`.
+    package static func isComplete(ipv4: String, ipv6: String, device: String, excluding: [String] = []) -> Bool {
         let v4 = destinations(in: ipv4, device: device)
         let v6 = destinations(in: ipv6, device: device)
         // 1.0.0.0 to 223.255.255.255, and the top 16 bits of 100:: to fdff::.
-        return (v4.contains("default") || covers(v4.compactMap(range4), from: 1 << 24, through: (224 << 24) - 1)) &&
-            (v6.contains("default") || covers(v6.compactMap(range6), from: 0x0100, through: 0xfdff))
+        return (v4.contains("default") || covers((v4 + excluding).compactMap(range4), from: 1 << 24, through: (224 << 24) - 1)) &&
+            (v6.contains("default") || covers(v6.compactMap(range6) + excluding.compactMap(excluded6), from: 0x0100, through: 0xfdff))
     }
 
     private static func covers(_ ranges: [ClosedRange<UInt64>], from: UInt64, through: UInt64) -> Bool {
@@ -47,6 +48,14 @@ package enum TunRouteCoverage {
         let size: UInt64 = 1 << UInt64(16 - prefix)
         let start = head / size * size
         return start...(start + size - 1)
+    }
+
+    /// An exclusion takes its whole 16-bit block out of the check, as the pieces left of it are
+    /// longer prefixes than `range6` reads.
+    private static func excluded6(_ network: String) -> ClosedRange<UInt64>? {
+        let parts = network.split(separator: "/")
+        guard parts.count == 2, let prefix = Int(parts[1]) else { return nil }
+        return range6("\(parts[0])/\(min(prefix, 16))")
     }
 
     private static func destinations(in table: String, device: String) -> Set<String> {

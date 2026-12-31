@@ -16,7 +16,16 @@ package struct CoreConfiguration {
     private let prefix = UUID().uuidString
     /// A nil strategy is the session's choice; `select` keeps the listed node.
     private var groups: [(name: String, members: [String], kind: RoutingPlan.Group.Kind?)] = []
-    private var rules: [String] = []
+    private struct Line {
+        var condition: String
+        var exit: String
+        /// `,no-resolve`, or empty.
+        var option = ""
+        var text: String { "\(condition),\(exit)\(option)" }
+        var usesNode: Bool { !["DIRECT", "REJECT", "REJECT-DROP"].contains(exit) }
+    }
+
+    private var rules: [Line] = []
     private var ruleProviders: [(name: String, behavior: String, payload: [String])] = []
     /// Node names of each subscription as the user knows them, mapped to the names in the core.
     private var renamed: [[String: String]] = []
@@ -26,7 +35,7 @@ package struct CoreConfiguration {
     private var ownNames: [String: String] = [:]
     private var ownGroups: [Fields] = []
     private var ownProviders: [(name: String, proxies: [Node])] = []
-    private var ownRules: [String] = []
+    private var ownRules: [Line] = []
 
     init(provider: String, selectedNodeName: String?, plan: RoutingPlan) throws {
         self.plan = plan
@@ -155,12 +164,12 @@ package struct CoreConfiguration {
             let payload = rule.type == "RULE-SET" ? ConfigOverride.own + rule.payload : rule.payload
             let option = rule.option.map { ",\($0)" } ?? ""
             let exit = try ownExit(rule.exit)
-            ownRules.append("\(rule.type),\(payload),\(exit)\(option)")
+            ownRules.append(Line(condition: "\(rule.type),\(payload)", exit: exit, option: option))
         }
     }
 
-    private func policyRules() throws -> [String] {
-        try plan.policy.map { rule -> String in
+    private func policyRules() throws -> [Line] {
+        try plan.policy.map { rule -> Line in
             guard [.domain, .suffix, .keyword, .cidr, .process].contains(rule.matcher),
                   rule.port.isEmpty, rule.transport.isEmpty else { throw invalid }
             return switch rule.exit {
@@ -239,25 +248,25 @@ package struct CoreConfiguration {
     }
 
     private mutating func buildRules() throws {
-        if !plan.ipv6 { rules.append("IP-CIDR6,::/0,REJECT,no-resolve") }
+        if !plan.ipv6 { rules.append(Line(condition: "IP-CIDR6,::/0", exit: "REJECT", option: ",no-resolve")) }
         if plan.blockSTUN {
             // Browsers fall back to TCP through the proxy instead of exposing the direct address.
             rules += [
-                "AND,((NETWORK,UDP),(DST-PORT,3478)),REJECT",
-                "AND,((NETWORK,UDP),(DST-PORT,5349)),REJECT",
-                "AND,((NETWORK,UDP),(DST-PORT,19302-19309)),REJECT",
-                "DOMAIN-SUFFIX,stun.l.google.com,REJECT",
-                "DOMAIN-SUFFIX,stun1.l.google.com,REJECT",
-            ]
+                "AND,((NETWORK,UDP),(DST-PORT,3478))",
+                "AND,((NETWORK,UDP),(DST-PORT,5349))",
+                "AND,((NETWORK,UDP),(DST-PORT,19302-19309))",
+                "DOMAIN-SUFFIX,stun.l.google.com",
+                "DOMAIN-SUFFIX,stun1.l.google.com",
+            ].map { Line(condition: $0, exit: "REJECT") }
         }
         switch plan.mode {
         case .direct:
-            rules += try policyRules()
-            rules.append("MATCH,DIRECT")
+            rules += try policyRules() + blockedLists()
+            rules.append(Line(condition: "MATCH", exit: "DIRECT"))
             return
         case .global:
-            rules += try policyRules()
-            rules.append("MATCH,\(target)")
+            rules += try policyRules() + blockedLists()
+            rules.append(Line(condition: "MATCH", exit: target))
             return
         case .rule:
             break
@@ -271,6 +280,8 @@ package struct CoreConfiguration {
         for rule in plan.rules where rule.matcher != .app {
             rules.append(try Self.line(rule, exit: try destination(rule.exit)))
         }
+        // After the user's own rules, so one of them can let an entry through.
+        rules += try blockedLists()
         for (index, set) in plan.ruleSets.enumerated() {
             guard let behavior = [RuleSets.Behavior.domain, .ipcidr, .classical].enumerated().first(where: { $0.offset == Int(set.behavior) })?.element else {
                 throw invalid
@@ -278,33 +289,74 @@ package struct CoreConfiguration {
             let payload = try set.entries.map { try RuleSets.normalize($0, behavior: behavior) }
             ruleProviders.append(("set-\(index)", behavior.rawValue, payload))
             let exit = try destination(set.exit)
-            rules.append("RULE-SET,set-\(index),\(exit)" + (behavior == .ipcidr ? ",no-resolve" : ""))
+            rules.append(Line(condition: "RULE-SET,set-\(index)", exit: exit, option: behavior == .ipcidr ? ",no-resolve" : ""))
         }
         for service in plan.services {
-            guard !service.id.isEmpty, service.id.utf8.allSatisfy({ (97...122).contains($0) || $0 == 45 }),
-                  !ruleProviders.contains(where: { $0.name == "svc-\(service.id)" }) else { throw invalid }
+            let name = try list("svc", service)
             let exit = try destination(service.exit)
             if !service.domains.isEmpty {
-                let payload = try service.domains.map { entry in
-                    entry.hasPrefix("+.") ? "+." + (try Self.domain(String(entry.dropFirst(2)))) : try Self.domain(entry)
-                }
-                ruleProviders.append(("svc-\(service.id)", "domain", payload))
-                rules.append("RULE-SET,svc-\(service.id),\(exit)")
+                ruleProviders.append((name, "domain", try Self.entries(service.domains)))
+                rules.append(Line(condition: "RULE-SET,\(name)", exit: exit))
             }
             if !service.networks.isEmpty {
                 let payload = try service.networks.map { try Self.network($0).0 }
-                ruleProviders.append(("svc-\(service.id)-ip", "ipcidr", payload))
-                rules.append("RULE-SET,svc-\(service.id)-ip,\(exit),no-resolve")
+                ruleProviders.append(("\(name)-ip", "ipcidr", payload))
+                rules.append(Line(condition: "RULE-SET,\(name)-ip", exit: exit, option: ",no-resolve"))
             }
         }
         if plan.cnDirect {
-            rules += ["GEOSITE,private,DIRECT", "GEOIP,LAN,DIRECT,no-resolve",
-                      "GEOSITE,cn,DIRECT", "GEOIP,CN,DIRECT,no-resolve"]
+            rules += [Line(condition: "GEOSITE,private", exit: "DIRECT"),
+                      Line(condition: "GEOIP,LAN", exit: "DIRECT", option: ",no-resolve"),
+                      Line(condition: "GEOSITE,cn", exit: "DIRECT")]
+            if !plan.mainland.isEmpty {
+                ruleProviders.append((Self.mainland, "domain", try Self.entries(plan.mainland)))
+                rules.append(Line(condition: "RULE-SET,\(Self.mainland)", exit: "DIRECT"))
+            }
+            rules.append(Line(condition: "GEOIP,CN", exit: "DIRECT", option: ",no-resolve"))
         }
-        rules.append("MATCH,\(target)")
+        rules.append(Line(condition: "MATCH", exit: target))
     }
 
-    private static func line(_ rule: RoutingPlan.Rule, exit: String) throws -> String {
+    /// The domains the bundled mainland category leaves out.
+    private static let mainland = "cn-more"
+
+    private mutating func blockedLists() throws -> [Line] {
+        try plan.blocked.map { service in
+            let name = try list("block", service)
+            ruleProviders.append((name, "domain", try Self.entries(service.domains)))
+            return Line(condition: "RULE-SET,\(name)", exit: "REJECT")
+        }
+    }
+
+    private func list(_ kind: String, _ service: RoutingPlan.Service) throws -> String {
+        let name = "\(kind)-\(service.id)"
+        guard !service.id.isEmpty, service.id.utf8.allSatisfy({ (97...122).contains($0) || $0 == 45 }),
+              !ruleProviders.contains(where: { $0.name == name }) else { throw invalid }
+        return name
+    }
+
+    private static func entries(_ domains: [String]) throws -> [String] {
+        try domains.map { $0.hasPrefix("+.") ? "+." + (try domain(String($0.dropFirst(2)))) : try domain($0) }
+    }
+
+    /// Looking a program up costs a scan of every socket, so it is off unless a rule names one.
+    private var looksUpPrograms: Bool {
+        rules.contains { $0.condition.contains("PROCESS-") || $0.condition.contains("UID,") } ||
+            ruleProviders.contains { $0.behavior == "classical" && $0.payload.contains { $0.hasPrefix("PROCESS-") } }
+    }
+
+    /// Groups that follow the lowest delay, whose choice `ExitQuality` refines.
+    var delayGroups: [String: [String]] {
+        var result: [String: [String]] = [:]
+        for group in groups where strategy(of: group.kind) == .fastest && group.members.count > 1 { result[group.name] = group.members }
+        return result
+    }
+
+    private func strategy(of kind: RoutingPlan.Group.Kind?) -> RoutingPlan.Group.Kind {
+        kind ?? (plan.strategy == .fastest ? .fastest : plan.strategy == .failover ? .failover : .balance)
+    }
+
+    private static func line(_ rule: RoutingPlan.Rule, exit: String) throws -> Line {
         let condition: String
         var option = ""
         func token(_ value: String) throws -> String {
@@ -339,8 +391,8 @@ package struct CoreConfiguration {
         var extra: [String] = []
         if !rule.port.isEmpty { extra.append("(DST-PORT,\(try ports(rule.port)))") }
         if !rule.transport.isEmpty { extra.append("(NETWORK,\(try transport(rule.transport)))") }
-        if extra.isEmpty { return "\(condition),\(exit)\(option)" }
-        return "AND,((\(condition)\(option)),\(extra.joined(separator: ","))),\(exit)"
+        if extra.isEmpty { return Line(condition: condition, exit: exit, option: option) }
+        return Line(condition: "AND,((\(condition)\(option)),\(extra.joined(separator: ",")))", exit: exit)
     }
 
     package static func ports(_ value: String) throws -> String {
@@ -397,6 +449,15 @@ package struct CoreConfiguration {
         return ("\(parts[0])/\(length)", isV6)
     }
 
+    /// A network that stays off the tunnel. A very wide one would leave nothing for it to carry.
+    package static func exclusion(_ value: String) throws -> String {
+        let (network, isV6) = try network(value)
+        guard let length = Int(network.split(separator: "/")[1]), length >= (isV6 ? 7 : 8) else {
+            throw WeaveMacError.message("排除网段太大，IPv4 前缀至少 8，IPv6 至少 7")
+        }
+        return network
+    }
+
     /// Matches the program itself or anything inside an application bundle.
     static func appPattern(_ path: String) throws -> String {
         guard path.hasPrefix("/"), path.utf8.count <= 1024, path.count > 1, !path.hasSuffix("/"),
@@ -447,6 +508,35 @@ package struct CoreConfiguration {
         return value
     }
 
+    /// The server for one domain. Unlike the main resolver it may be a plain one, for names only a
+    /// campus or company server knows; that server has to be an address.
+    package static func domainResolver(_ value: String) throws -> String {
+        if let encrypted = try? resolver(value) { return encrypted }
+        let failure = WeaveMacError.message("DNS 服务器需要 IP，或 https://、tls:// 地址")
+        func isAddress(_ text: String) -> Bool { (try? address(text)) != nil }
+        var scheme = "udp", rest = value
+        if let mark = value.range(of: "://") {
+            scheme = value[..<mark.lowerBound].lowercased()
+            rest = String(value[mark.upperBound...])
+        }
+        guard ["udp", "tcp"].contains(scheme) else { throw failure }
+        var host = rest, port = ""
+        if rest.hasPrefix("["), let end = rest.firstIndex(of: "]") {
+            host = String(rest[rest.index(after: rest.startIndex)..<end])
+            port = String(rest[rest.index(after: end)...])
+            guard host.contains(":") else { throw failure }
+        } else if !isAddress(rest), let colon = rest.lastIndex(of: ":") {
+            host = String(rest[..<colon])
+            port = String(rest[colon...])
+            guard !host.contains(":") else { throw failure }
+        }
+        guard isAddress(host) else { throw failure }
+        if !port.isEmpty {
+            guard port.hasPrefix(":"), let number = UInt16(port.dropFirst()), number > 0, String(number) == port.dropFirst() else { throw failure }
+        }
+        return "\(scheme)://\(host.contains(":") ? "[\(host)]" : host)\(port)"
+    }
+
     private static func providers(_ list: [(name: String, proxies: [Node])]) throws -> String {
         let pairs = list.map { provider in
             (Node(provider.name, Tag(.str)), Node([(Node("type", Tag(.str)), Node("inline", Tag(.str))),
@@ -475,7 +565,7 @@ package struct CoreConfiguration {
         mode: rule
         log-level: warning
         ipv6: true
-        find-process-mode: strict
+        find-process-mode: \(looksUpPrograms ? "strict" : "off")
         geodata-mode: true
         geo-auto-update: false
         profile:
@@ -504,6 +594,9 @@ package struct CoreConfiguration {
               mtu: 1500
 
             """
+            if !plan.tunExclusions.isEmpty {
+                yaml += "  route-exclude-address: \(try Self.json(plan.tunExclusions.map(Self.exclusion)))\n"
+            }
         }
         let servers = try Self.json(try resolvers)
         let china = try Self.json(["https://doh.pub/dns-query", "https://dns.alidns.com/dns-query"])
@@ -519,19 +612,31 @@ package struct CoreConfiguration {
         var filter = ["*.lan", "*.local", "localhost"]
         // Mainland names keep real addresses so the address rules can classify them.
         if directCN { filter.append("geosite:cn") }
+        if directCN, !plan.mainland.isEmpty { filter.append("rule-set:\(Self.mainland)") }
         for name in overrides.fakeIPFilter where !filter.contains(name) { filter.append(name) }
         yaml += "  fake-ip-filter: \(try Self.json(filter))\n"
         yaml += "  default-nameserver: ['223.5.5.5', '119.29.29.29']\n"
         yaml += "  nameserver: \(servers)\n"
         yaml += "  proxy-server-nameserver: \(china)\n"
-        var policy: [(String, String)] = directCN ? [("geosite:cn", china)] : []
+        var policy: [(String, String)] = []
         for item in plan.dnsPolicy {
-            policy.append((try Self.overrideDomain(item.domain), try Self.json([try Self.resolver(item.value)])))
+            policy.append((try Self.overrideDomain(item.domain), try Self.json([try Self.domainResolver(item.value)])))
         }
         // The override wins where both name the same domain.
         for item in overrides.policies {
             policy.removeAll { $0.0 == item.domain }
             policy.append((item.domain, try Self.json(try item.servers.map(Self.resolver))))
+        }
+        if plan.dns == .family, plan.openYouTube {
+            for name in ["+.youtube.com", "+.youtube-nocookie.com", "youtubei.googleapis.com", "youtube.googleapis.com"]
+            where !policy.contains(where: { $0.0 == name }) {
+                policy.append((name, try Self.json(["https://unfiltered.adguard-dns.com/dns-query"])))
+            }
+        }
+        // The core takes the first match, so the wide mainland lists follow every single domain.
+        if directCN {
+            if !policy.contains(where: { $0.0 == "geosite:cn" }) { policy.append(("geosite:cn", china)) }
+            if !plan.mainland.isEmpty { policy.append(("rule-set:\(Self.mainland)", china)) }
         }
         if !policy.isEmpty {
             yaml += "  nameserver-policy:\n"
@@ -548,6 +653,9 @@ package struct CoreConfiguration {
             addresses.append((item.name, item.addresses))
         }
         var flags = overrides.dnsFlags
+        if flags["prefer-h3"] == nil { flags["prefer-h3"] = .bool(plan.preferH3) }
+        // Keeps names in use when a page full of one-off names comes through.
+        if flags["cache-algorithm"] == nil { flags["cache-algorithm"] = "arc" }
         if !addresses.isEmpty, flags["use-hosts"] == nil { flags["use-hosts"] = true }
         for (key, value) in flags.pairs { yaml += "  \(key): \(value.json)\n" }
         if !addresses.isEmpty {
@@ -575,8 +683,7 @@ package struct CoreConfiguration {
         yaml += "proxy-groups:\n"
         for group in groups {
             yaml += "  - name: '\(group.name)'\n    proxies: \(try Self.json(group.members))\n"
-            let strategy: RoutingPlan.Group.Kind = group.kind ?? (plan.strategy == .fastest ? .fastest : plan.strategy == .failover ? .failover : .balance)
-            switch strategy {
+            switch strategy(of: group.kind) {
             case .manual:
                 yaml += "    type: select\n"
                 continue
@@ -598,7 +705,19 @@ package struct CoreConfiguration {
             }
         }
         yaml += "rules:\n"
-        for rule in rules { yaml += "  - \(try Self.json(rule))\n" }
+        if plan.blockQUIC, rules.contains(where: \.usesNode) {
+            // The same rules decide, except that QUIC which would reach a node is refused.
+            yaml += "  - \(try Self.json("SUB-RULE,(AND,((NETWORK,UDP),(DST-PORT,443))),quic"))\n"
+        }
+        for rule in rules { yaml += "  - \(try Self.json(rule.text))\n" }
+        if plan.blockQUIC, rules.contains(where: \.usesNode) {
+            yaml += "sub-rules:\n  quic:\n"
+            for rule in rules {
+                var line = rule
+                if line.usesNode { line.exit = "REJECT" }
+                yaml += "    - \(try Self.json(line.text))\n"
+            }
+        }
         return yaml
     }
 }

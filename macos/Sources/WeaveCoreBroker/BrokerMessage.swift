@@ -3,6 +3,8 @@ import Foundation
 
 public enum BrokerRequest: Equatable, Sendable {
     case start(provider: String, node: String?, plan: RoutingPlan = RoutingPlan())
+    /// Hands the running core a new configuration. Its tunnel, ports and open connections stay.
+    case reload(provider: String, node: String?, plan: RoutingPlan)
     case stop
     case status
     case resolve(host: String)
@@ -27,7 +29,7 @@ public enum BrokerState: UInt8, Sendable {
 }
 
 public enum BrokerFailure: UInt8, Error, Sendable {
-    case invalidRequest = 1, busy, unavailable, unauthorized, invalidProfile, startFailed, stopFailed, dnsFailed, blockFailed
+    case invalidRequest = 1, busy, unavailable, unauthorized, invalidProfile, startFailed, stopFailed, dnsFailed, blockFailed, portInUse
 }
 
 public struct CoreTraffic: Equatable, Sendable {
@@ -62,13 +64,13 @@ public enum BrokerMessage {
     /// All subscriptions of one session together, plus its rules.
     public static let maxFrameBytes = maxProviderBytes + RoutingPlan.maxRuleSetBytes + 4 * 1024 * 1024
     public static let maxReplyBytes = 512 * 1024
-    private static let header = Data([0x57, 0x56, 0x42, 0x52, 5]) // WVBR, protocol version 5
+    private static let header = Data([0x57, 0x56, 0x42, 0x52, 6]) // WVBR, protocol version 6
 
     public static func encode(_ request: BrokerRequest) throws -> Data {
         var writer = Writer()
         switch request {
-        case let .start(provider, node, plan):
-            writer.byte(1)
+        case let .start(provider, node, plan), let .reload(provider, node, plan):
+            writer.byte(request.startsCore ? 1 : 13)
             try writer.string(provider, limit: maxProviderBytes)
             writer.byte(node == nil ? 0 : 1)
             if let node { try writer.string(node, limit: 320, plain: true) }
@@ -103,13 +105,15 @@ public enum BrokerMessage {
     public static func decodeRequest(_ data: Data) throws -> BrokerRequest {
         var reader = try Reader(data)
         let result: BrokerRequest
-        switch try reader.byte() {
-        case 1:
+        let kind = try reader.byte()
+        switch kind {
+        case 1, 13:
             let provider = try reader.string(limit: maxProviderBytes)
             let flag = try reader.byte()
             guard flag <= 1 else { throw BrokerFailure.invalidRequest }
             let node = flag == 1 ? try reader.string(limit: 320, plain: true) : nil
-            result = .start(provider: provider, node: node, plan: try readPlan(&reader))
+            let plan = try readPlan(&reader)
+            result = kind == 1 ? .start(provider: provider, node: node, plan: plan) : .reload(provider: provider, node: node, plan: plan)
         case 2: result = .stop
         case 3: result = .status
         case 4:
@@ -255,25 +259,29 @@ public enum BrokerMessage {
               plan.services.count <= RoutingPlan.maxServices, plan.groups.count <= RoutingPlan.maxGroups,
               plan.ruleSets.count <= RoutingPlan.maxRuleSets, plan.hosts.count <= RoutingPlan.maxHosts,
               plan.dnsPolicy.count <= RoutingPlan.maxHosts, plan.policy.count <= RoutingPlan.maxPolicyRules,
+              plan.blocked.count <= RoutingPlan.maxBlocked, plan.mainland.count <= RoutingPlan.maxServiceEntries,
+              plan.tunExclusions.count <= RoutingPlan.maxExclusions,
               plan.mainGroup.map({ Int($0) < plan.groups.count }) ?? true else { throw BrokerFailure.invalidRequest }
         writer.byte(plan.mode.rawValue)
         writer.byte(plan.strategy.rawValue)
         writer.byte(plan.dns.rawValue)
         try writer.text(plan.customDNS, limit: 512)
-        writer.byte((plan.cnDirect ? 1 : 0) | (plan.blockSTUN ? 2 : 0) | (plan.ipv6 ? 4 : 0) | (plan.killSwitch ? 8 : 0))
+        let flags = [plan.cnDirect, plan.blockSTUN, plan.ipv6, plan.killSwitch, plan.blockQUIC, plan.preferH3, plan.openYouTube]
+        writer.byte(flags.enumerated().reduce(UInt8(0)) { $0 | ($1.element ? 1 << UInt8($1.offset) : 0) })
+        writer.uint16(plan.mixedPort)
         writer.byte(UInt8(plan.providers.count))
         for provider in plan.providers { try writer.string(provider, limit: maxProviderBytes) }
         try write(plan.rules, to: &writer)
-        writer.byte(UInt8(plan.services.count))
-        for service in plan.services {
-            guard service.domains.count + service.networks.count <= RoutingPlan.maxServiceEntries else { throw BrokerFailure.invalidRequest }
-            try writer.string(service.id, limit: 32, plain: true)
-            try write(service.exit, to: &writer)
-            for list in [service.domains, service.networks] {
-                writer.uint16(UInt16(list.count))
-                for entry in list { try writer.string(entry, limit: 260, plain: true) }
+        for services in [plan.services, plan.blocked] {
+            writer.byte(UInt8(services.count))
+            for service in services {
+                guard service.domains.count + service.networks.count <= RoutingPlan.maxServiceEntries else { throw BrokerFailure.invalidRequest }
+                try writer.string(service.id, limit: 32, plain: true)
+                try write(service.exit, to: &writer)
+                for list in [service.domains, service.networks] { try write(list, to: &writer) }
             }
         }
+        for list in [plan.mainland, plan.tunExclusions] { try write(list, to: &writer) }
         writer.byte(UInt8(plan.groups.count))
         for group in plan.groups {
             guard !group.members.isEmpty, group.members.count <= RoutingPlan.maxGroupMembers,
@@ -322,6 +330,33 @@ public enum BrokerMessage {
         }
     }
 
+    private static func write(_ list: [String], to writer: inout Writer) throws {
+        writer.uint16(UInt16(list.count))
+        for entry in list { try writer.string(entry, limit: 260, plain: true) }
+    }
+
+    private static func readList(_ reader: inout Reader, limit: Int) throws -> [String] {
+        let count = Int(try reader.uint16())
+        guard count <= limit else { throw BrokerFailure.invalidRequest }
+        var list: [String] = []
+        for _ in 0..<count { list.append(try reader.string(limit: 260, plain: true)) }
+        return list
+    }
+
+    private static func readServices(_ reader: inout Reader, limit: Int) throws -> [RoutingPlan.Service] {
+        let count = Int(try reader.byte())
+        guard count <= limit else { throw BrokerFailure.invalidRequest }
+        var services: [RoutingPlan.Service] = []
+        for _ in 0..<count {
+            let id = try reader.string(limit: 32, plain: true)
+            let exit = try readExit(&reader)
+            let domains = try readList(&reader, limit: RoutingPlan.maxServiceEntries)
+            let networks = try readList(&reader, limit: RoutingPlan.maxServiceEntries - domains.count)
+            services.append(.init(id: id, exit: exit, domains: domains, networks: networks))
+        }
+        return services
+    }
+
     private static func write(_ rules: [RoutingPlan.Rule], to writer: inout Writer) throws {
         writer.uint16(UInt16(rules.count))
         for rule in rules {
@@ -357,32 +392,23 @@ public enum BrokerMessage {
         plan.dns = dns
         plan.customDNS = try reader.text(limit: 512)
         let flags = try reader.byte()
-        guard flags < 16 else { throw BrokerFailure.invalidRequest }
+        guard flags < 128 else { throw BrokerFailure.invalidRequest }
         plan.cnDirect = flags & 1 != 0
         plan.blockSTUN = flags & 2 != 0
         plan.ipv6 = flags & 4 != 0
         plan.killSwitch = flags & 8 != 0
+        plan.blockQUIC = flags & 16 != 0
+        plan.preferH3 = flags & 32 != 0
+        plan.openYouTube = flags & 64 != 0
+        plan.mixedPort = try reader.uint16()
         let providers = Int(try reader.byte())
         guard providers < RoutingPlan.maxProviders else { throw BrokerFailure.invalidRequest }
         for _ in 0..<providers { plan.providers.append(try reader.string(limit: maxProviderBytes)) }
         plan.rules = try readRules(&reader, limit: RoutingPlan.maxRules)
-        let services = Int(try reader.byte())
-        guard services <= RoutingPlan.maxServices else { throw BrokerFailure.invalidRequest }
-        for _ in 0..<services {
-            let id = try reader.string(limit: 32, plain: true)
-            let exit = try readExit(&reader)
-            var lists: [[String]] = []
-            var total = 0
-            for _ in 0..<2 {
-                let count = Int(try reader.uint16())
-                total += count
-                guard total <= RoutingPlan.maxServiceEntries else { throw BrokerFailure.invalidRequest }
-                var list: [String] = []
-                for _ in 0..<count { list.append(try reader.string(limit: 260, plain: true)) }
-                lists.append(list)
-            }
-            plan.services.append(.init(id: id, exit: exit, domains: lists[0], networks: lists[1]))
-        }
+        plan.services = try readServices(&reader, limit: RoutingPlan.maxServices)
+        plan.blocked = try readServices(&reader, limit: RoutingPlan.maxBlocked)
+        plan.mainland = try readList(&reader, limit: RoutingPlan.maxServiceEntries)
+        plan.tunExclusions = try readList(&reader, limit: RoutingPlan.maxExclusions)
         let groups = Int(try reader.byte())
         guard groups <= RoutingPlan.maxGroups else { throw BrokerFailure.invalidRequest }
         for _ in 0..<groups {

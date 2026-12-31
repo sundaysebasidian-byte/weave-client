@@ -89,6 +89,41 @@ struct BrokerMessageTests {
         #expect(throws: BrokerFailure.self) { try BrokerMessage.encode(.start(provider: "a", node: nil, plan: crowded)) }
     }
 
+    @Test func roundTripsAReloadWithTheOptionsAddedLater() throws {
+        var plan = RoutingPlan(services: [.init(id: "ai", exit: .main, domains: ["+.example.com"], networks: ["192.0.2.0/24"])])
+        plan.mixedPort = 65535
+        plan.blockQUIC = true
+        plan.preferH3 = false
+        plan.openYouTube = true
+        plan.tunExclusions = ["10.0.0.0/8", "fd00::/8"]
+        plan.blocked = [.init(id: "ads", exit: .reject, domains: ["+.ads.example.com"])]
+        plan.mainland = ["+.example.cn"]
+        let request = BrokerRequest.reload(provider: "proxies: []", node: "東京", plan: plan)
+        let frame = try BrokerMessage.encode(request)
+        #expect(try BrokerMessage.decodeRequest(frame) == request)
+        for size in 0..<frame.count {
+            #expect(throws: BrokerFailure.self) { try BrokerMessage.decodeRequest(frame.prefix(size)) }
+        }
+        #expect(try BrokerMessage.decodeReply(BrokerMessage.encode(BrokerReply.failure(.portInUse))) == .failure(.portInUse))
+        var crowded = plan
+        crowded.tunExclusions = Array(repeating: "10.0.0.0/8", count: RoutingPlan.maxExclusions + 1)
+        #expect(throws: BrokerFailure.self) { try BrokerMessage.encode(.start(provider: "a", node: nil, plan: crowded)) }
+        // Only what the core fixes at launch asks for a new session.
+        var other = RoutingPlan()
+        other.mixedPort = plan.mixedPort
+        other.tunExclusions = plan.tunExclusions
+        #expect(plan.canReplace(other) && !plan.canReplace(RoutingPlan()))
+    }
+
+    /// A reply the client does not expect is dropped, which once lost every background reading.
+    @Test func everyRequestAcceptsItsOwnReply() {
+        #expect(BrokerReply.snapshot([], upload: 0, download: 0).matches(.snapshot))
+        #expect(BrokerReply.connections([]).matches(.connections))
+        #expect(BrokerReply.state(.running, mixedPort: 1).matches(.reload(provider: "", node: nil, plan: RoutingPlan())))
+        #expect(!BrokerReply.state(.stopped, mixedPort: nil).matches(.reload(provider: "", node: nil, plan: RoutingPlan())))
+        #expect(!BrokerReply.connections([]).matches(.snapshot))
+    }
+
     @Test func truncatedUnknownVersionAndTrailingDataAreRejected() throws {
         let original = try BrokerMessage.encode(BrokerRequest.start(provider: "proxies: []", node: "Test"))
         for size in 0..<original.count {

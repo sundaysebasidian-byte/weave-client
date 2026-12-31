@@ -49,8 +49,12 @@ final class AppModel: ObservableObject {
     @Published private(set) var policyPacks: [PolicyPack] = []
     private let overrideStore: SecretStore
     private let policyStore: PolicyStore
-    /// Settings changed since the running session started.
+    /// The running session could not take a changed setting while it runs.
     @Published private(set) var reconnectNeeded = false
+    private var changes = 0
+    private var applyTask: Task<Void, Never>?
+    /// A temporary rule ended, so what it let through is closed once the core knows.
+    private var closeAfterApply = false
     /// Delay of each tested node by name, for the subscription in `testedSubscriptionID`; zero is no answer.
     @Published private(set) var nodeDelays: [String: UInt32] = [:]
     @Published private(set) var testedSubscriptionID: UUID?
@@ -368,23 +372,11 @@ final class AppModel: ObservableObject {
             start(build: nil, subscriptions: subscriptions)
             return
         }
-        let settings = routing, values = subscriptions, nodes = nodeCache
+        let settings = routing, values = subscriptions
         let patch = configOverride, packs = policyPacks
-        let catalog = settings.services.isEmpty ? nil : ServiceCatalog.bundled
-        let store = ruleStore
         connectTask = Task {
             do {
-                let (usable, build) = try await Task.detached(priority: .userInitiated) {
-                    let usable = try SubscriptionNodes.forConnection(values, selected: selected)
-                    var entries: [UUID: [String]] = [:]
-                    if settings.mode == .rule {
-                        for set in settings.ruleSets where set.enabled { entries[set.id] = store.load(set.id) }
-                    }
-                    return (usable, try RoutingBuilder.build(settings, subscriptions: usable, selected: selected,
-                                                             nodes: nodes, catalog: catalog, ruleEntries: entries,
-                                                             configOverride: patch.active,
-                                                             policy: PolicyPack.activeRules(packs)))
-                }.value
+                let (usable, build) = try await plan(for: selected)
                 guard !Task.isCancelled else { return }
                 connectTask = nil
                 // The choices changed while the plan was being built.
@@ -402,9 +394,28 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// The session the current settings describe.
+    private func plan(for selected: UUID) async throws -> ([MacSubscription], RoutingBuild) {
+        let settings = routing, values = subscriptions, nodes = nodeCache
+        let patch = configOverride, packs = policyPacks, store = ruleStore
+        var (usable, build) = try await Task.detached(priority: .userInitiated) {
+            let usable = try SubscriptionNodes.forConnection(values, selected: selected)
+            var entries: [UUID: [String]] = [:]
+            if settings.mode == .rule {
+                for set in settings.ruleSets where set.enabled { entries[set.id] = store.load(set.id) }
+            }
+            return (usable, try RoutingBuilder.build(settings, subscriptions: usable, selected: selected,
+                                                     nodes: nodes, catalog: settings.services.isEmpty ? nil : ServiceCatalog.bundled,
+                                                     lists: .bundled, ruleEntries: entries,
+                                                     configOverride: patch.active,
+                                                     policy: PolicyPack.activeRules(packs)))
+        }.value
+        build.plan.killSwitch = preferences.killSwitch && tunEnabled
+        if !tunEnabled { build.plan.tunExclusions = [] }
+        return (usable, build)
+    }
+
     private func start(build: RoutingBuild?, subscriptions: [MacSubscription]) {
-        var build = build
-        build?.plan.killSwitch = preferences.killSwitch && tunEnabled
         core.start(
             subscriptions: subscriptions,
             selectedSubscriptionID: selectedSubscriptionID,
@@ -416,7 +427,7 @@ final class AppModel: ObservableObject {
         reloadWhenARuleExpires()
     }
 
-    /// The core keeps the rules it started with, so a temporary rule ends with a reload.
+    /// The core keeps the rules it was given, so a temporary rule ends with a reload.
     private func reloadWhenARuleExpires() {
         ruleExpiry?.cancel()
         guard routing.mode == .rule,
@@ -430,7 +441,10 @@ final class AppModel: ObservableObject {
             if self.selectionIssue != nil || self.nodeCacheLoading {
                 self.cancelRestart()
                 await self.core.stop()
-            } else { self.reconnect() }
+            } else {
+                self.closeAfterApply = true
+                self.noteChange()
+            }
         }
     }
 
@@ -454,11 +468,63 @@ final class AppModel: ObservableObject {
         guard !shuttingDown, core.state.isConnected, !nodeCacheLoading, selectionIssue == nil else { return }
         cancelRestart()
         cancelNodeTest()
+        applyTask?.cancel()
+        applyTask = nil
         pendingRestart = Task {
             await core.stop()
             guard !Task.isCancelled, core.state == .stopped else { return }
             connect()
         }
+    }
+
+    /// Hands changed settings to the running core. Open connections stay on the exit they have.
+    private func noteChange() {
+        guard core.state.isConnected || core.state == .starting else { return }
+        changes += 1
+        guard applyTask == nil, !shuttingDown else { return }
+        applyTask = Task {
+            await applyChanges()
+            if !Task.isCancelled { applyTask = nil }
+        }
+    }
+
+    private func applyChanges() async {
+        while !Task.isCancelled {
+            let seen = changes
+            // Several changes in a row, such as a dragged choice or an import, are applied together.
+            do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
+            if seen != changes || core.state == .starting || nodeCacheLoading { continue }
+            guard core.state.isConnected else { return }
+            let applied = await applyOnce()
+            guard !Task.isCancelled, core.state.isConnected else { return }
+            if seen != changes { continue }
+            reconnectNeeded = !applied
+            guard closeAfterApply else { return }
+            closeAfterApply = false
+            if applied { _ = await core.closeConnection(nil, session: core.sessionID) }
+            else { reconnect() }
+            return
+        }
+    }
+
+    /// False when something is left that only a new session can take.
+    private func applyOnce() async -> Bool {
+        guard selectionIssue == nil, let selected = selectedSubscriptionID, let running = core.activeBuild else { return false }
+        do {
+            let node = selectedNodeName
+            var (usable, build) = try await plan(for: selected)
+            guard let subscription = usable.first(where: { $0.id == selected }) else { return false }
+            // The rest is applied even when one of these three has to wait.
+            let complete = build.plan.canReplace(running.plan) && (!build.plan.killSwitch || core.blocking)
+            build.plan.mixedPort = running.plan.mixedPort
+            build.plan.tunExclusions = running.plan.tunExclusions
+            build.plan.killSwitch = running.plan.killSwitch
+            // A test asks for nodes by the names of the session it began in.
+            if build.subscriptions != running.subscriptions { cancelNodeTest() }
+            guard await core.reload(provider: subscription.payload, selectedNodeName: node, build: build) else { return false }
+            reloadWhenARuleExpires()
+            return complete
+        } catch { return false }
     }
 
     func updateRouting(_ change: (inout RoutingSettings) -> Void) {
@@ -507,10 +573,6 @@ final class AppModel: ObservableObject {
             next.append(pack)
         }
         try savePolicies(next)
-    }
-
-    private func noteChange() {
-        if core.state.isConnected || core.state == .starting { reconnectNeeded = true }
     }
 
     /// Rules whose exit is gone; their traffic is blocked until the user picks again.
@@ -842,7 +904,7 @@ final class AppModel: ObservableObject {
         defer { directImportBusy = false }
         do {
             try await vault.update(original: original, name: name, source: source, payload: payload)
-            directImportMessage = core.state.isActive ? "订阅已更新，重新连接后生效；当前连接保持不变" : "订阅已更新"
+            directImportMessage = core.state.isActive ? "订阅已更新，新连接会使用新内容；当前连接保持不变" : "订阅已更新"
             return true
         } catch {
             directImportMessage = describe(error)
@@ -1026,7 +1088,7 @@ final class AppModel: ObservableObject {
             try await vault.update(
                 original: pending.original, name: pending.original.name, source: pending.source, payload: pending.payload)
             pendingSubscriptionUpdate = nil
-            directImportMessage = core.state.isActive ? "更新已保存，重新连接后生效；当前连接保持不变" : "更新已保存"
+            directImportMessage = core.state.isActive ? "更新已保存，新连接会使用新内容；当前连接保持不变" : "更新已保存"
         } catch {
             pendingSubscriptionUpdate = nil
             directImportMessage = describe(error)
@@ -1184,6 +1246,7 @@ final class AppModel: ObservableObject {
         wakeCheck?.cancel()
         disconnectTimer?.cancel()
         ruleExpiry?.cancel()
+        applyTask?.cancel()
         nodeCacheTask?.cancel()
         connectTask?.cancel()
         connectTask = nil

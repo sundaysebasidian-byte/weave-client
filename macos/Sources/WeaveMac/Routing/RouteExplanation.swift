@@ -11,7 +11,7 @@ struct RouteExplanation: Equatable {
     var exitName: String?
 
     static func explain(_ host: String, settings: RoutingSettings, ruleEntries: [UUID: [String]],
-                        catalog: ServiceCatalog?, policy: [PolicyPack.Rule] = [],
+                        catalog: ServiceCatalog?, lists: PolicyLists? = nil, policy: [PolicyPack.Rule] = [],
                         configOverride: ConfigOverride? = nil) -> RouteExplanation {
         let address = bytes(host)
         for rule in policy {
@@ -22,6 +22,15 @@ struct RouteExplanation: Equatable {
                 return .init(exit: exit, reason: L("策略包规则 %@", rule.value))
             }
         }
+        func blocked() -> RouteExplanation? {
+            guard address == nil else { return nil }
+            for (wanted, title, domains) in [(settings.blockAdult, "屏蔽成人网站", lists?.adult), (settings.blockAds, "屏蔽广告和跟踪", lists?.ads)]
+            where wanted && domains?.contains(where: { domainEntry($0, matches: host) }) == true {
+                return .init(exit: .reject, reason: L("内置策略 %@", L(title)))
+            }
+            return nil
+        }
+        if settings.mode != .rule, let found = blocked() { return found }
         if settings.mode == .direct { return .init(exit: .direct, reason: L("直连模式")) }
         let main = settings.mainGroup.map(ExitChoice.group) ?? .main
         if settings.mode == .global { return .init(exit: main, reason: L("全局模式")) }
@@ -51,6 +60,7 @@ struct RouteExplanation: Equatable {
             }
             if matched { return .init(exit: rule.exit, reason: L("本地规则 %@", rule.value)) }
         }
+        if let found = blocked() { return found }
         for set in settings.ruleSets where set.enabled {
             let entries = ruleEntries[set.id] ?? []
             let matched = entries.contains { entry in
@@ -70,6 +80,9 @@ struct RouteExplanation: Equatable {
                 category.domains.contains { domainEntry($0, matches: host) }
             }
             if matched { return .init(exit: choice, reason: L("海外服务 %@", L(kind.title))) }
+        }
+        if settings.cnDirect, address == nil, lists?.mainland.contains(where: { domainEntry($0, matches: host) }) == true {
+            return .init(exit: .direct, reason: L("内置策略 %@", L("国内智能直连")))
         }
         if settings.cnDirect { return .init(exit: nil, reason: L("国内地址直连，其余走默认出口")) }
         return .init(exit: main, reason: L("没有匹配的规则"))

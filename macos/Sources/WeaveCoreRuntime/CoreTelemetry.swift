@@ -3,7 +3,7 @@ import WeaveCoreBroker
 
 /// Live readings from the session's own core, over its authenticated loopback controller.
 package struct CoreTelemetry: Sendable {
-    private static let probeURL = "https://www.gstatic.com/generate_204"
+    static let probeURL = "https://www.gstatic.com/generate_204"
     private let port: UInt16
     private let secret: String
     private let target: String
@@ -68,12 +68,15 @@ package struct CoreTelemetry: Sendable {
     package func latency() async -> UInt32 { await latency(of: target) }
 
     /// The same request through any proxy or group of the running configuration.
-    package func latency(of proxy: String) async -> UInt32 {
+    package func latency(of proxy: String) async -> UInt32 { await latency(of: proxy, url: Self.probeURL, timeout: 5000) }
+
+    /// Measured apart from the core's own health check, whose state decides what its groups use.
+    package func sample(_ proxy: String) async -> UInt32 { await latency(of: proxy, url: Self.probeURL + "?q=1", timeout: 3000) }
+
+    private func latency(of proxy: String, url: String, timeout: Int) async -> UInt32 {
         struct Reply: Decodable { let delay: UInt32 }
-        let query = [URLQueryItem(name: "url", value: Self.probeURL), URLQueryItem(name: "timeout", value: "5000")]
-        var name = CharacterSet.urlPathAllowed
-        name.remove(charactersIn: "/")
-        guard let encoded = proxy.addingPercentEncoding(withAllowedCharacters: name),
+        let query = [URLQueryItem(name: "url", value: url), URLQueryItem(name: "timeout", value: String(timeout))]
+        guard let encoded = try? Self.escaped(proxy),
               let (data, response) = try? await Self.session.data(for: request(encoded: "/proxies/\(encoded)/delay", query: query)),
               (response as? HTTPURLResponse)?.statusCode == 200,
               let reply = try? JSONDecoder().decode(Reply.self, from: data) else { return 0 }
@@ -178,6 +181,52 @@ package struct CoreTelemetry: Sendable {
         guard (200..<300).contains((response as? HTTPURLResponse)?.statusCode ?? 0) else {
             throw WeaveMacError.message("无法关闭连接")
         }
+    }
+
+    /// Replaces the running configuration. The core answers 400 and keeps the old one when it
+    /// cannot read the new one.
+    package func apply(configuration: String) async throws {
+        var replacement = request("/configs", query: [URLQueryItem(name: "force", value: "true")], timeout: 15)
+        replacement.httpMethod = "PUT"
+        replacement.httpBody = try JSONSerialization.data(withJSONObject: ["payload": configuration])
+        replacement.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        let (_, response) = try await Self.streamSession.data(for: replacement)
+        guard (response as? HTTPURLResponse)?.statusCode == 204 else { throw WeaveMacError.message("核心没有接受新的设置，当前连接保持不变") }
+    }
+
+    /// Fixes which member a group uses for as long as it answers.
+    package func select(_ proxy: String, in group: String) async throws {
+        var change = request(encoded: "/proxies/\(try Self.escaped(group))")
+        change.httpMethod = "PUT"
+        change.httpBody = try JSONSerialization.data(withJSONObject: ["name": proxy])
+        change.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        let (_, response) = try await Self.session.data(for: change)
+        guard (response as? HTTPURLResponse)?.statusCode == 204 else { throw WeaveMacError.message("核心没有接受新的设置，当前连接保持不变") }
+    }
+
+    /// The last delay the core itself measured through each proxy; zero is no answer.
+    package func lastDelays() async throws -> [String: UInt32] {
+        struct Reply: Decodable {
+            struct Proxy: Decodable {
+                struct Reading: Decodable { let delay: UInt32 }
+                struct State: Decodable { let history: [Reading]? }
+                let extra: [String: State]?
+            }
+            let proxies: [String: Proxy]
+        }
+        let (data, response) = try await Self.session.data(for: request("/proxies"))
+        guard (response as? HTTPURLResponse)?.statusCode == 200, data.count <= 32 * 1024 * 1024 else {
+            throw WeaveMacError.message("核心流量读数不可用")
+        }
+        return try JSONDecoder().decode(Reply.self, from: data).proxies
+            .compactMapValues { $0.extra?[Self.probeURL]?.history?.last?.delay }
+    }
+
+    private static func escaped(_ name: String) throws -> String {
+        var allowed = CharacterSet.urlPathAllowed
+        allowed.remove(charactersIn: "/")
+        guard let value = name.addingPercentEncoding(withAllowedCharacters: allowed) else { throw WeaveMacError.message("核心流量读数不可用") }
+        return value
     }
 
     private func request(_ path: String = "", encoded: String? = nil, query: [URLQueryItem] = [], timeout: TimeInterval = 7) -> URLRequest {

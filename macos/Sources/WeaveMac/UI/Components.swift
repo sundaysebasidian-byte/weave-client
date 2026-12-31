@@ -44,6 +44,8 @@ struct WeavePage<Content: View>: View {
 struct WeaveGroup<Content: View>: View {
     var title: String?
     var action: (title: String, run: () -> Void)?
+    /// For lists the user grows: only the rows near the window are built.
+    var growing = false
     @ViewBuilder var content: () -> Content
 
     var body: some View {
@@ -64,7 +66,9 @@ struct WeaveGroup<Content: View>: View {
                 }
                 .padding(.horizontal, 4)
             }
-            VStack(spacing: 0) { content() }
+            Group {
+                if growing { LazyVStack(spacing: 0) { content() } } else { VStack(spacing: 0) { content() } }
+            }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 6)
                 .weaveRaised(radius: 20)

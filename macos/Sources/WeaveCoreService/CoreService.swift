@@ -120,6 +120,10 @@ actor CoreServiceSession: BrokerSession {
     private var launchID: UUID?
     private(set) var runtime: MacRuntime?
     private(set) var child: (any ServiceCoreChild)?
+    /// What the running core was last given.
+    private var active: RoutingPlan?
+    private var reloading: Task<BrokerReply, Never>?
+    private let quality = ExitQuality()
 
     fileprivate init(peer: BrokerPeer, ownership: ServiceOwnership, root: URL, enableTun: Bool,
                      dns: (any SystemDNSControlling)?, blocker: (any TunnelBlocking)?, geodata: URL?,
@@ -150,6 +154,14 @@ actor CoreServiceSession: BrokerSession {
             let result = await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
             if startup?.id == operation { startup = nil }
             return result
+        case let .reload(provider, node, plan):
+            guard state == .running, reloading == nil, let runtime, let active, let operation = launchID,
+                  child?.isRunning == true else { return .failure(reloading == nil ? .unavailable : .busy) }
+            guard plan.canReplace(active) else { return .failure(.invalidRequest) }
+            let task = Task { await reload(runtime, provider: provider, node: node, plan: plan, operation: operation) }
+            reloading = task
+            defer { reloading = nil }
+            return await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
         case .stop:
             desiredState = .stopped
             return await stop() ? .state(.stopped, mixedPort: nil) : .failure(.stopFailed)
@@ -235,7 +247,8 @@ actor CoreServiceSession: BrokerSession {
             do {
                 runtime = try prepared.get()
                 runtime?.additionalInheritedLeases = [acquiredLease.handle]
-            } catch { throw BrokerFailure.invalidProfile }
+            } catch let error as BrokerFailure { throw error }
+            catch { throw BrokerFailure.invalidProfile }
             try Task.checkCancellation()
             guard let runtime else { throw BrokerFailure.startFailed }
             let checker = try factory(runtime, .checkConfiguration, {})
@@ -249,7 +262,7 @@ actor CoreServiceSession: BrokerSession {
                 do {
                     if plan.killSwitch {
                         engagedNow = !blocker.isEngaged
-                        try blocker.engage(tunnel: runtime.tunDevice)
+                        try blocker.engage(tunnel: runtime.tunDevice, excluding: plan.tunExclusions)
                     } else {
                         try blocker.release()
                     }
@@ -261,7 +274,8 @@ actor CoreServiceSession: BrokerSession {
                 Task { await self?.childExited(operation) }
             }
             child = process
-            try await CoreRuntime.waitUntilReady(runtime: runtime, pid: process.processIdentifier, requireTun: enableTun)
+            try await CoreRuntime.waitUntilReady(runtime: runtime, pid: process.processIdentifier, requireTun: enableTun,
+                                                  tunExclusions: plan.tunExclusions)
             try Task.checkCancellation()
             if let dns {
                 ownsDNS = true
@@ -269,7 +283,9 @@ actor CoreServiceSession: BrokerSession {
                 try Task.checkCancellation()
             }
             guard !closed, desiredState == .running, launchID == operation, process.isRunning else { throw BrokerFailure.startFailed }
+            active = plan
             state = .running
+            await quality.follow(runtime)
             return .state(.running, mixedPort: runtime.mixedPort)
         } catch let error as BrokerFailure { failure = error }
         catch is CancellationError { failure = desiredState == .failed ? .startFailed : .unavailable }
@@ -278,6 +294,20 @@ actor CoreServiceSession: BrokerSession {
         if engagedNow { try? blocker?.release() }
         if !(await cleanUp()) { failure = .stopFailed }
         return .failure(failure)
+    }
+
+    /// A refused configuration leaves the core with the one it has.
+    private func reload(_ runtime: MacRuntime, provider: String, node: String?, plan: RoutingPlan, operation: UUID) async -> BrokerReply {
+        do {
+            let next = try await CoreRuntime.reload(runtime, provider: provider, selectedNodeName: node, plan: plan,
+                                                    geodata: geodata, enableTun: enableTun)
+            guard !Task.isCancelled, launchID == operation, state == .running else { return .failure(.unavailable) }
+            self.runtime = next
+            active = plan
+            await quality.follow(next)
+            return .state(.running, mixedPort: next.mixedPort)
+        } catch is CancellationError { return .failure(.unavailable) }
+        catch { return .failure(Task.isCancelled ? .unavailable : .invalidProfile) }
     }
 
     private func childExited(_ operation: UUID) async {
@@ -293,7 +323,8 @@ actor CoreServiceSession: BrokerSession {
         } else {
             state = .stopping
             startup?.task.cancel()
-            let starting = startup
+            reloading?.cancel()
+            let starting = startup, pending = reloading
             // Start cleans its own failed resources and never waits on this task.
             let task = Task {
                 if let starting {
@@ -301,6 +332,8 @@ actor CoreServiceSession: BrokerSession {
                     // Another waiter can resume before the original start caller.
                     if startup?.id == starting.id { startup = nil }
                 }
+                // It may still be writing into the session's directory.
+                _ = await pending?.value
                 return await cleanUp()
             }
             operation = (UUID(), task)
@@ -315,6 +348,8 @@ actor CoreServiceSession: BrokerSession {
 
     private func cleanUp() async -> Bool {
         launchID = nil
+        active = nil
+        await quality.stop()
         // Before the tunnel goes. A failed restore keeps its record for the next start.
         if ownsDNS {
             try? dns?.restore()
