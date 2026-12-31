@@ -5,7 +5,9 @@ Add-Type -AssemblyName System.Drawing, System.Windows.Forms
 [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 Get-Process | Where-Object { $_.MainWindowTitle } | Select-Object Name, MainWindowTitle
 $exe = "$pwd\out\Weave.Windows.exe"
+$only = '^(p[12]-Light|en-[13]|compact-3|open-.*|dns|empty-library)$'
 function Shot($name, $vars) {
+  if ($name -notmatch $only) { return }
   Get-ChildItem Env:WEAVE_* | Remove-Item
   $env:WEAVE_DATA_ROOT = "$env:RUNNER_TEMP\d-$name"
   $env:WEAVE_PREVIEW_DEMO = '1'; $env:WEAVE_PREVIEW_LANGUAGE = 'zh-CN'; $env:WEAVE_PREVIEW_THEME = '0'
@@ -17,10 +19,10 @@ function Shot($name, $vars) {
   while ((Get-Date) -lt $until -and -not (Test-Path "$pwd\shots\$name.png.ready") -and -not $p.HasExited) { Start-Sleep -Milliseconds 250 }
   Start-Sleep -Milliseconds 500
   if (-not $p.HasExited) {
-    $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+    if ($name -match '^(open-|dns)') { $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
     $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
     $g = [System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
-    $bmp.Save("$pwd\shots\$name.screen.png"); $g.Dispose(); $bmp.Dispose()
+    $bmp.Save("$pwd\shots\$name.jpg", [System.Drawing.Imaging.ImageFormat]::Jpeg); $g.Dispose(); $bmp.Dispose(); Remove-Item "$pwd\shots\$name.png" }
     Stop-Process -Id $p.Id
   } else { Write-Host "$name exited $($p.ExitCode)"; if (Test-Path "$pwd\shots\$name.err.txt") { Get-Content "$pwd\shots\$name.err.txt" } }
 }
