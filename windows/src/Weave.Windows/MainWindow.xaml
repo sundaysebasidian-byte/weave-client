@@ -177,7 +177,8 @@
                         </Grid>
                         <Button Grid.Column="2" Style="{StaticResource RoundButton}" VerticalAlignment="Top" ToolTipService.ToolTip="{Binding MoreActions, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding MoreActions, Source={StaticResource UiText}}">
                             <FontIcon Style="{StaticResource LineIcon}" Glyph="&#xE00E;" FontSize="19"/>
-                            <Button.Flyout><MenuFlyout Placement="BottomEdgeAlignedRight">
+                            <Button.Flyout><MenuFlyout Placement="BottomEdgeAlignedRight" Opening="HomeMenu_Opening">
+                                <MenuFlyoutSubItem x:Name="TimedDisconnectMenu" Text="{Binding TimedDisconnectLabel, Source={StaticResource UiText}}"><MenuFlyoutSubItem.Icon><FontIcon FontFamily="{StaticResource WeaveIconFont}" Glyph="&#xE00D;"/></MenuFlyoutSubItem.Icon></MenuFlyoutSubItem>
                                 <MenuFlyoutItem Text="{Binding RecheckNetwork, Source={StaticResource UiText}}" Click="RecheckNetwork_Click"><MenuFlyoutItem.Icon><FontIcon FontFamily="{StaticResource WeaveIconFont}" Glyph="&#xE010;"/></MenuFlyoutItem.Icon></MenuFlyoutItem>
                                 <MenuFlyoutItem Text="{Binding NetworkPrivacy, Source={StaticResource UiText}}" Tag="4" Click="Navigate_Click"><MenuFlyoutItem.Icon><FontIcon FontFamily="{StaticResource WeaveIconFont}" Glyph="&#xE005;"/></MenuFlyoutItem.Icon></MenuFlyoutItem>
                                 <MenuFlyoutItem Text="{Binding Routing, Source={StaticResource UiText}}" Tag="2" Click="Navigate_Click"><MenuFlyoutItem.Icon><FontIcon FontFamily="{StaticResource WeaveIconFont}" Glyph="&#xE002;"/></MenuFlyoutItem.Icon></MenuFlyoutItem>
@@ -384,10 +385,15 @@
                             <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                             <Grid ColumnSpacing="7" Margin="6,0,6,10">
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                <ListView x:Name="RegionChips" SelectionMode="Single" ItemContainerStyle="{StaticResource WeaveChipItem}" SelectionChanged="RegionChips_SelectionChanged" ScrollViewer.HorizontalScrollBarVisibility="Hidden" ScrollViewer.HorizontalScrollMode="Enabled" ScrollViewer.VerticalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollMode="Disabled" VerticalAlignment="Center" AutomationProperties.Name="{Binding Node, Source={StaticResource UiText}}">
-                                    <ListView.ItemsPanel><ItemsPanelTemplate><ItemsStackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ListView.ItemsPanel>
-                                    <ListView.ItemTemplate><DataTemplate x:DataType="x:String"><TextBlock Style="{StaticResource ButtonLabel}" FontSize="12.5" Text="{x:Bind}"/></DataTemplate></ListView.ItemTemplate>
-                                </ListView>
+                                <Grid x:Name="RegionBar" ColumnSpacing="0" SizeChanged="RegionBar_SizeChanged">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                    <ListView x:Name="RegionChips" SelectionMode="Single" ItemContainerStyle="{StaticResource WeaveChipItem}" SelectionChanged="RegionChips_SelectionChanged" ScrollViewer.HorizontalScrollBarVisibility="Hidden" ScrollViewer.HorizontalScrollMode="Enabled" ScrollViewer.VerticalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollMode="Disabled" VerticalAlignment="Center" AutomationProperties.Name="{Binding Node, Source={StaticResource UiText}}">
+                                        <ListView.ItemsPanel><ItemsPanelTemplate><ItemsStackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ListView.ItemsPanel>
+                                        <ListView.ItemTemplate><DataTemplate x:DataType="x:String"><TextBlock Style="{StaticResource ButtonLabel}" FontSize="12.5" Text="{x:Bind}"/></DataTemplate></ListView.ItemTemplate>
+                                    </ListView>
+                                    <Button x:Name="RegionMoreButton" Grid.Column="1" Visibility="Collapsed" Style="{StaticResource MoreChip}" Click="RegionMoreButton_Click"><StackPanel Orientation="Horizontal" Spacing="4"><TextBlock x:Name="RegionMoreLabel" Style="{StaticResource ButtonLabel}" FontSize="12.5" VerticalAlignment="Center"/><FontIcon Style="{StaticResource LineIcon}" Glyph="&#xE00B;" FontSize="13" AutomationProperties.AccessibilityView="Raw"/></StackPanel></Button>
+                                    <Canvas Width="0" Height="0" HorizontalAlignment="Left" Opacity="0" IsHitTestVisible="False"><TextBlock x:Name="RegionRuler" Style="{StaticResource ButtonLabel}" FontSize="12.5" AutomationProperties.AccessibilityView="Raw"/></Canvas>
+                                </Grid>
                                 <TextBox x:Name="NodeSearchBox" Grid.Column="1" Width="140" MinHeight="34" CornerRadius="17" PlaceholderText="{Binding SearchNodes, Source={StaticResource UiText}}" TextChanged="NodeSearchBox_TextChanged" AutomationProperties.Name="{Binding SearchNodes, Source={StaticResource UiText}}"/>
                                 <Button x:Name="NodeOrderButton" Grid.Column="2" Style="{StaticResource ChipButton}" MinHeight="34" CornerRadius="17" Padding="11,0" Click="NodeOrderButton_Click"><StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Style="{StaticResource LineIcon}" Glyph="&#xE011;" FontSize="16"/><TextBlock x:Name="NodeOrderLabel" Style="{StaticResource ButtonLabel}" FontSize="12.5" VerticalAlignment="Center"/></StackPanel></Button>
                                 <Button x:Name="NodeQualityReportButton" Grid.Column="3" IsEnabled="False" Visibility="Collapsed" Style="{StaticResource ChipIconButton}" Click="ShowNodeQualityReport_Click" ToolTipService.ToolTip="{Binding NodeQuality, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding NodeQuality, Source={StaticResource UiText}}"><FontIcon Style="{StaticResource LineIcon}" Glyph="&#xE02B;" FontSize="17"/></Button>
@@ -546,6 +552,7 @@
                             <local:SettingRow Icon="&#xE015;" Header="{Binding MainlandDirect, Source={StaticResource UiText}}" ToolTipService.ToolTip="{Binding OfflineRulesUpdateWithTheAppApp, Source={StaticResource UiText}}">
                                 <ToggleSwitch x:Name="ChinaDirectToggle" IsOn="True" Toggled="Setting_Changed" AutomationProperties.Name="{Binding BypassMainlandChinaInRuleMode, Source={StaticResource UiText}}"/>
                             </local:SettingRow>
+                            <local:LinkRow x:Name="ServicesRow" Icon="&#xE01E;" Content="{Binding WebsiteGroups, Source={StaticResource UiText}}" Click="ToggleServices_Click"/>
                             <local:LinkRow Icon="&#xE019;" Content="{Binding CustomDomainIPRules, Source={StaticResource UiText}}" Click="ToggleDomainRules_Click"/>
                             <local:LinkRow x:Name="ChainRow" Icon="&#xE01A;" Content="{Binding ProxyChain, Source={StaticResource UiText}}">
                                 <Button.Flyout>
@@ -560,6 +567,15 @@
                                 </Button.Flyout>
                             </local:LinkRow>
                         </local:ResponsiveGrid>
+                        <local:CollapsibleSection x:Name="ServicesSection" Style="{StaticResource Card}" Margin="0,14,0,0">
+                            <StackPanel Spacing="12">
+                                <local:TwoColumnPanel x:Name="ServiceList" Spacing="8" MinColumnWidth="260"/>
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <Button Style="{StaticResource ChipButton}" Content="{Binding AddWebsiteGroup, Source={StaticResource UiText}}" Click="AddService_Click"/>
+                                    <Button Style="{StaticResource ChipButton}" Content="{Binding AddRuleList, Source={StaticResource UiText}}" Click="AddRuleList_Click"/>
+                                </StackPanel>
+                            </StackPanel>
+                        </local:CollapsibleSection>
                         <local:CollapsibleSection x:Name="DomainRulesExpander" Style="{StaticResource Card}" Margin="0,14,0,0">
                             <StackPanel Spacing="12">
                                 <TextBlock Text="{Binding OneRulePerLineDOMAINSUFFIXExample, Source={StaticResource UiText}}" Style="{StaticResource CaptionText}"/>
@@ -583,9 +599,12 @@
                         <local:SettingRow Icon="&#xE01F;" Header="{Binding IPv6DualStack, Source={StaticResource UiText}}"><ToggleSwitch x:Name="Ipv6Toggle" IsOn="True" Toggled="Setting_Changed" AutomationProperties.Name="{Binding IPv6DualStack, Source={StaticResource UiText}}"/></local:SettingRow>
                         <local:SettingRow Icon="&#xE016;" Header="DNS"><ComboBox x:Name="DnsSelector" MinWidth="130" Margin="0,0,-10,0" Background="Transparent" HorizontalContentAlignment="Right" SelectionChanged="Setting_Changed" AutomationProperties.Name="DNS"/></local:SettingRow>
                         <TextBox x:Name="CustomDnsBox" Visibility="Collapsed" Height="44" CornerRadius="16" Padding="16,12,8,8" PlaceholderText="https://example.com/dns-query" TextChanged="CustomDnsBox_TextChanged" AutomationProperties.Name="{Binding CustomEncryptedDNS, Source={StaticResource UiText}}"/>
+                        <local:SettingRow Icon="&#xE00F;" Header="{Binding AutomaticStrategyLabel, Source={StaticResource UiText}}" ToolTipService.ToolTip="{Binding AutomaticStrategyHelp, Source={StaticResource UiText}}"><ComboBox x:Name="StrategySelector" MinWidth="120" Margin="0,0,-10,0" Background="Transparent" HorizontalContentAlignment="Right" SelectionChanged="Setting_Changed" AutomationProperties.Name="{Binding AutomaticStrategyLabel, Source={StaticResource UiText}}"/></local:SettingRow>
+                        <local:LinkRow x:Name="NameRulesRow" Icon="&#xE015;" Content="{Binding NameResolution, Source={StaticResource UiText}}" Click="EditNameRules_Click"/>
                         <local:SettingRow Icon="&#xE014;" Header="{Binding BlockCommonSTUNPorts, Source={StaticResource UiText}}" ToolTipService.ToolTip="{Binding OnMayAffectCalls, Source={StaticResource UiText}}"><ToggleSwitch x:Name="StunToggle" Toggled="Setting_Changed" AutomationProperties.Name="{Binding BlockCommonSTUNPorts, Source={StaticResource UiText}}"/></local:SettingRow>
                         <TextBlock Style="{StaticResource SectionTitle}" Margin="0,14,0,0" Text="{Binding DiagnosticsLabel, Source={StaticResource UiText}}" AutomationProperties.HeadingLevel="Level2"/>
                         <local:LinkRow Icon="&#xE017;" Content="{Binding LiveConnectionsLabel, Source={StaticResource UiText}}" Click="OpenConnections_Click" AutomationProperties.AutomationId="OpenConnections"/>
+                        <local:LinkRow x:Name="TrafficDiaryRow" Icon="&#xE018;" Content="{Binding TrafficDiaryLabel, Source={StaticResource UiText}}" Click="TrafficDiary_Click"/>
                         <local:LinkRow Icon="&#xE018;" Content="{Binding SessionEventsLabel, Source={StaticResource UiText}}" Click="OpenSessionEvents_Click" AutomationProperties.AutomationId="OpenSessionEvents"/>
                         <local:LinkRow Icon="&#xE025;" Content="{Binding PrivacyBoundaries, Source={StaticResource UiText}}" Click="OpenPrivacyBoundaries_Click"/>
                     </StackPanel>
@@ -609,6 +628,8 @@
                             </GridView>
                         </ContentControl>
                         <TextBlock Style="{StaticResource SectionTitle}" Margin="0,14,0,0" Text="{Binding ApplicationLabel, Source={StaticResource UiText}}" AutomationProperties.HeadingLevel="Level2"/>
+                        <local:SettingRow Icon="&#xE00D;" Header="{Binding StartAfterSignIn, Source={StaticResource UiText}}"><ToggleSwitch x:Name="SignInStartToggle" Toggled="SignInStart_Toggled" AutomationProperties.Name="{Binding StartAfterSignIn, Source={StaticResource UiText}}"/></local:SettingRow>
+                        <local:SettingRow Icon="&#xE00F;" Header="{Binding ConnectOnOpen, Source={StaticResource UiText}}"><ToggleSwitch x:Name="AutoConnectToggle" Toggled="AutoConnect_Toggled" AutomationProperties.Name="{Binding ConnectOnOpen, Source={StaticResource UiText}}"/></local:SettingRow>
                         <local:SettingRow Icon="&#xE01D;" Header="{Binding CloseButtonBehavior, Source={StaticResource UiText}}"><Border Style="{StaticResource SegmentTrack}" Margin="0,0,-8,0"><ListView x:Name="CloseBehaviorSelector" Style="{StaticResource SegmentedList}" SelectionChanged="CloseBehavior_Changed" AutomationProperties.Name="{Binding CloseButtonBehavior, Source={StaticResource UiText}}"/></Border></local:SettingRow>
                         <local:SettingRow Icon="&#xE01C;" Header="{Binding Language, Source={StaticResource UiText}}"><Border Style="{StaticResource SegmentTrack}" Margin="0,0,-8,0"><ListView x:Name="LanguageSelector" Style="{StaticResource SegmentedList}" SelectionChanged="LanguageSelector_SelectionChanged" AutomationProperties.Name="{Binding Language, Source={StaticResource UiText}}"><x:String>简体中文</x:String><x:String>English</x:String></ListView></Border></local:SettingRow>
                         <local:SettingRow Icon="&#xE010;" Header="{Binding AutomaticWindowsUpdates, Source={StaticResource UiText}}"><ToggleSwitch x:Name="AutomaticWindowsUpdates" IsOn="True" Toggled="AutomaticWindowsUpdates_Toggled" AutomationProperties.Name="{Binding AutomaticWindowsUpdates, Source={StaticResource UiText}}"/></local:SettingRow>
@@ -655,6 +676,7 @@
                         </ListView>
                         <TextBlock Style="{StaticResource SectionTitle}" Text="{Binding MoreChecks, Source={StaticResource UiText}}" Margin="4,0,0,2" AutomationProperties.HeadingLevel="Level2"/>
                         <local:TwoColumnPanel Spacing="8" MinColumnWidth="210">
+                            <local:LinkRow Icon="&#xE027;" Content="{Binding SpeedTestLabel, Source={StaticResource UiText}}" Click="SpeedTest_Click"/>
                             <local:LinkRow Icon="&#xE01E;" Content="{Binding WebRTCFingerprint, Source={StaticResource UiText}}" Click="BrowserPrivacy_Click" ToolTipService.ToolTip="{Binding TheBrowserLabOpensAnIsolatedWebView2, Source={StaticResource UiText}}"/>
                             <local:LinkRow Icon="&#xE008;" Content="{Binding DNSResolverTest, Source={StaticResource UiText}}" Click="DnsPrivacy_Click" ToolTipService.ToolTip="{Binding TheBrowserLabOpensAnIsolatedWebView2, Source={StaticResource UiText}}"/>
                             <local:LinkRow Icon="&#xE01D;" Content="{Binding CheckWindowsProxy, Source={StaticResource UiText}}" Click="CheckWindowsProxy_Click" AutomationProperties.AutomationId="CheckWindowsProxy"/>
@@ -747,6 +769,23 @@
                             </StackPanel>
                         </ContentControl>
                     </local:ResponsiveGrid>
+                    <ContentControl x:Name="BackupSection" Style="{StaticResource Card}">
+                        <StackPanel Spacing="14">
+                            <Grid ColumnSpacing="14" Margin="0,0,0,4">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                <Border Width="44" Height="44" CornerRadius="22" Background="{ThemeResource WeaveContainerBrush}"><FontIcon Style="{StaticResource LineIcon}" Glyph="&#xE016;" FontSize="21" Foreground="{ThemeResource WeaveInkBrush}"/></Border>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="3">
+                                    <TextBlock FontSize="16" FontWeight="SemiBold" Text="{Binding EncryptedBackupLabel, Source={StaticResource UiText}}" AutomationProperties.HeadingLevel="Level2"/>
+                                    <TextBlock Style="{StaticResource CaptionText}" TextWrapping="Wrap" Text="{Binding EncryptedBackupNote, Source={StaticResource UiText}}"/>
+                                </StackPanel>
+                            </Grid>
+                            <local:TwoColumnPanel Spacing="10" MinColumnWidth="130">
+                                <Button Style="{StaticResource QuietPillButton}" Padding="8,0" HorizontalAlignment="Stretch" Click="ExportBackup_Click"><TextBlock Style="{StaticResource ButtonLabel}" Text="{Binding ExportBackup, Source={StaticResource UiText}}"/></Button>
+                                <Button Style="{StaticResource QuietPillButton}" Padding="8,0" HorizontalAlignment="Stretch" Click="RestoreBackup_Click"><TextBlock Style="{StaticResource ButtonLabel}" Text="{Binding RestoreBackup, Source={StaticResource UiText}}"/></Button>
+                            </local:TwoColumnPanel>
+                            <local:LinkRow x:Name="BackupFolderRow" Icon="&#xE015;" Content="WebDAV" Click="BackupFolder_Click"/>
+                        </StackPanel>
+                    </ContentControl>
                     <Grid Margin="6,0" ColumnSpacing="8">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                         <FontIcon Style="{StaticResource LineIcon}" Glyph="&#xE016;" FontSize="15" Foreground="{ThemeResource WeaveMutedBrush}" VerticalAlignment="Top" Margin="0,1,0,0"/>

@@ -197,10 +197,13 @@ public sealed partial class MainWindow
         var menu = new MenuFlyout();
         var set = new MenuFlyoutItem { Text = L.T("设为出口"), Tag = owner, Icon = MenuIcon("\uE00C") };
         var copy = new MenuFlyoutItem { Text = L.T("复制名称"), Tag = owner, Icon = MenuIcon("\uE018") };
+        var share = new MenuFlyoutItem { Text = L.T("分享节点"), Tag = owner, Icon = MenuIcon("\uE020") };
         set.Click += SetAsExit_Click;
         copy.Click += CopyNodeName_Click;
+        share.Click += ShareNode_Click;
         menu.Items.Add(set);
         menu.Items.Add(copy);
+        menu.Items.Add(share);
         menu.Closed += (_, _) =>
         {
             // Allow the click from this native closing interaction to finish.
@@ -252,6 +255,34 @@ public sealed partial class MainWindow
     private void CopyNodeName_Click(object sender, RoutedEventArgs e)
     {
         if (ConsumeNodeMenuTarget(sender) is { } target) CopyText(target.Node.DisplayName, L.T("已复制"));
+    }
+
+    private async void ShareNode_Click(object sender, RoutedEventArgs e)
+    {
+        if (ConsumeNodeMenuTarget(sender) is not { } target || RootGrid.XamlRoot is null) return;
+        try
+        {
+            if (ShareLinkWriter.Write(target.Profile, target.Node) is not { } link)
+            {
+                Toast(L.T("这个节点的设置无法写成通用链接，可以改用导出或同步到手机。"), MessageKind.Info);
+                return;
+            }
+            var panel = new StackPanel { Spacing = 12 };
+            try
+            {
+                panel.Children.Add(new Border { CornerRadius = new(16), Padding = new(8), HorizontalAlignment = HorizontalAlignment.Center,
+                    Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.White),
+                    Child = new Image { Width = 240, Height = 240, Source = await QrTransfer.RenderAsync(link) } });
+            }
+            catch (ZXing.WriterException) { /* Longer than a QR code can hold; the link still works. */ }
+            panel.Children.Add(new TextBlock { Text = L.T("含节点密钥，只发给信任的人。"), TextWrapping = TextWrapping.Wrap, HorizontalAlignment = HorizontalAlignment.Center });
+            if (_closed || _shuttingDown) return;
+            var dialog = new ContentDialog { Title = target.Node.DisplayName, Content = panel, PrimaryButtonText = L.T("复制链接"), CloseButtonText = L.T("关闭面板"),
+                DefaultButton = ContentDialogButton.Primary, XamlRoot = RootGrid.XamlRoot, RequestedTheme = RootGrid.ActualTheme };
+            if (await dialog.ShowAsync() == ContentDialogResult.Primary) CopyText(link, L.T("已复制"));
+        }
+        catch (Exception error) when (error is InvalidOperationException or InvalidDataException or System.Runtime.InteropServices.COMException)
+        { if (!_closed && !_shuttingDown) Toast(L.T("无法打开分享，请先关闭当前面板。"), MessageKind.Warning); }
     }
 
     private void QuickNodes_SelectionChanged(object sender, SelectionChangedEventArgs e)

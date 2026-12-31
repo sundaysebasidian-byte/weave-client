@@ -52,16 +52,12 @@ public sealed class LocalNodeUriImportTests
     }
 
     [Theory]
-    [InlineData("trojan://sample@example.test:443?allowInsecure=1")]
-    [InlineData("trojan://sample@example.test:443?sni=example.org&sni=other.example.org")]
-    [InlineData("trojan://sample@example.test:443/cannot-drop-this")]
-    [InlineData("trojan://sample@example.test")]
     [InlineData("ss://aes-128-gcm:sample@example.test:8388?plugin=unknown")]
-    [InlineData("ss://unsupported:sample@example.test:8388")]
     [InlineData("trojan://sample%0a@example.test:443")]
     [InlineData("trojan://sample%FF@example.test:443")]
-    [InlineData("socks5://sample@example.test:1080")]
-    [InlineData("trojan://sample@example.test:443\nsocks5://example.test:1080")]
+    [InlineData("trojan://sample@example.test:0")]
+    [InlineData("trojan://sample@example.test:443-")]
+    [InlineData("vless://sample@example.test:443?security=reality")]
     public void RejectsUnsupportedOrAmbiguousValuesWithoutEchoingInput(string link)
     {
         using var importer = new SubscriptionImporter();

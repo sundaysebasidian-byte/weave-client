@@ -28,7 +28,7 @@ public sealed partial class MainWindow
         {
             1 => _model.Status,
             2 or 3 => "",
-            _ => !_dataLoaded ? "" : empty ? L.T("请先导入订阅") : L.T("准备就绪"),
+            _ => !_dataLoaded ? "" : RetryPending ? L.T("即将重新连接") : empty ? L.T("请先导入订阅") : L.T("准备就绪"),
         };
         HomeDetail.Text = detail;
         HomeDetail.Visibility = detail.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -46,7 +46,7 @@ public sealed partial class MainWindow
     // One round button: start, cancel, stop, or import when there is nothing to connect to.
     private void UpdateConnectButton()
     {
-        var connecting = _connectCancellation is not null;
+        var connecting = _connectCancellation is not null || RetryPending;
         var import = !connecting && !_model.IsConnected && _reconnectStopCancellation is null && LibraryIsEmpty;
         var action = ReconnectStopAction ?? (connecting ? L.T("取消连接") : _model.IsConnected ? L.T("断开连接") : import ? L.T("导入订阅") : L.T("连接"));
         ConnectGlyph.Glyph = _reconnectStopCancellation is not null || connecting ? "\uE029" : _model.IsConnected ? "\uE02A" : import ? "\uE009" : "\uE00D";
@@ -294,7 +294,7 @@ public sealed partial class MainWindow
             content.Children.Add(new TextBlock { Text = line, TextWrapping = TextWrapping.Wrap });
         var dialog = new ContentDialog
         {
-            Title = L.T("隐私边界"), Content = new ScrollViewer { Content = content }, CloseButtonText = L.T("关闭"), DefaultButton = ContentDialogButton.Close,
+            Title = L.T("隐私边界"), Content = new ScrollViewer { Content = content }, CloseButtonText = L.T("关闭面板"), DefaultButton = ContentDialogButton.Close,
             XamlRoot = RootGrid.XamlRoot, RequestedTheme = RootGrid.ActualTheme,
         };
         try { await dialog.ShowAsync(); }

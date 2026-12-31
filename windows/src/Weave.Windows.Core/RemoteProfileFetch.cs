@@ -30,7 +30,7 @@ internal sealed class RemoteProfileFetch
         SubscriptionRecord candidate;
         try
         {
-            candidate = await importer.ImportUrlAsync(submitted.Name, submitted.Source, token)
+            candidate = await importer.ImportUrlAsync(submitted.Name, submitted.Source, token, submitted.Options)
                 .ConfigureAwait(false);
         }
         catch (OperationCanceledException)

@@ -8,8 +8,11 @@ public static class ProfileRefresh
     // credential must still pass through review even when the visible names do not change.
     public static bool SameContents(SubscriptionRecord previous, SubscriptionRecord next) =>
         previous.Name == next.Name && previous.Source == next.Source && previous.ProviderYaml == next.ProviderYaml &&
-        previous.Payload == next.Payload && previous.Nodes.Select(n => (n.Id, n.Name, n.RawName, n.Protocol, n.Index))
+        previous.Payload == next.Payload && SameOptions(previous, next) && previous.Nodes.Select(n => (n.Id, n.Name, n.RawName, n.Protocol, n.Index))
             .SequenceEqual(next.Nodes.Select(n => (n.Id,n.Name,n.RawName,n.Protocol,n.Index)));
+
+    internal static bool SameOptions(SubscriptionRecord left, SubscriptionRecord right) =>
+        (left.Options ?? new()) == (right.Options ?? new());
 
     // UI awaits each user's review in turn. A bad remote source does not cancel the
     // remaining selection; local writes, user cancellation and unexpected errors still stop.

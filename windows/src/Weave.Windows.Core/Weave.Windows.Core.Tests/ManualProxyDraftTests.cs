@@ -158,9 +158,9 @@ public sealed class ManualProxyDraftTests
     [Fact]
     public async Task LegacyUriAndYamlContractsRemainDistinct()
     {
-        Assert.False(LocalNodeUri.TryParse("http://proxy.example.com:8080", out _));
-        Assert.False(LocalNodeUri.TryParse("https://proxy.example.com:443", out _));
-        Assert.True(LocalNodeUri.TryParse("socks5://proxy.example.com:1080#test", out _));
+        Assert.False(ShareLinkReader.LooksLikeList("http://proxy.example.com:8080"));
+        Assert.False(ShareLinkReader.LooksLikeList("https://proxy.example.com:443"));
+        Assert.True(ShareLinkReader.LooksLikeList("socks5://proxy.example.com:1080#test"));
         using var handler = new NoTransport();
         using var client = new HttpClient(handler);
         using var importer = new SubscriptionImporter(client);

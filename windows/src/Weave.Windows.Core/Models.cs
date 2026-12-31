@@ -20,6 +20,9 @@ public enum DnsProfile
 
 public enum RoutingMode { Rule, Global, Direct }
 
+/// <summary>How an automatic exit picks one of the nodes of its subscription.</summary>
+public enum AutomaticStrategy { LowestLatency, Failover, LoadBalance }
+
 public sealed class ProxyNode
 {
     public required string Id { get; init; }
@@ -67,15 +70,21 @@ public sealed class SubscriptionRecord : System.ComponentModel.INotifyPropertyCh
     public required string ProviderYaml { get; init; }
     public List<ProxyNode> Nodes { get; init; } = new();
     public DateTimeOffset UpdatedAt { get; init; } = DateTimeOffset.UtcNow;
+    /// <summary>Null when the user changed nothing.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SubscriptionOptions? Options { get; init; }
+    /// <summary>Entries of the source that this import left out. Known only until the record is saved.</summary>
+    [JsonIgnore]
+    internal IReadOnlyList<SkippedNode> Skipped { get; init; } = [];
 
-    // Session-only, provider-reported evidence. No vault/undo/archive data and
-    // no extra network request. Reopening a saved profile gives unknown.
+    // Provider-reported evidence without an extra network request. ProviderUsageStore keeps the last one;
+    // it is no part of the vault, of undo or of an archive.
     private ProviderUsageRead? _providerUsage;
     [JsonIgnore]
     internal ProviderUsageRead? ProviderUsage => _providerUsage;
     [JsonIgnore]
     public string ProviderUsageCaption => _providerUsage?.Caption(L.Language == "en") ??
-        (L.Language == "en" ? "No accepted provider quota this run. Refresh to check." : "本次运行尚无已接受的服务商额度报告。可刷新订阅查询。");
+        (L.Language == "en" ? "No quota reported yet. Refresh to check." : "尚无流量额度信息，可刷新订阅查询。");
     [JsonIgnore]
     public string ProviderUsageHelp => !ProfileRefresh.CanRefresh(this)
         ? L.T("本地来源没有服务商额度。")
@@ -212,15 +221,26 @@ public sealed class RouteTarget
     public RouteKind Kind { get; init; }
     public string? SubscriptionId { get; init; }
     public string? NodeId { get; init; }
+    /// <summary>An automatic exit that only picks among nodes with one of these words in the name. Written as <see cref="SubscriptionOptions.HiddenWords"/>.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Words { get; init; }
+
+    internal IEnumerable<string> WordList => Words?.Split(", ") ?? [];
+    internal bool Accepts(ProxyNode node) => Words is null || WordList.Any(word => node.RawName.Contains(word, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Stands for every subscription in an automatic exit. No subscription has this identifier, so code that does not know it finds nothing.</summary>
+    internal const string AllSubscriptions = "all-subscriptions";
+    internal bool IsShared => Kind == RouteKind.Automatic && SubscriptionId == AllSubscriptions;
 
     public static RouteTarget Direct() => new() { Kind = RouteKind.Direct };
 
     public static RouteTarget Block() => new() { Kind = RouteKind.Block };
 
-    public static RouteTarget Automatic(string subscriptionId) => new()
+    public static RouteTarget Automatic(string subscriptionId, string? words = null) => new()
     {
         Kind = RouteKind.Automatic,
         SubscriptionId = subscriptionId,
+        Words = words,
     };
 
     public static RouteTarget Fixed(string subscriptionId, string nodeId) => new()
@@ -264,8 +284,12 @@ public sealed class WindowsAppRoute : System.ComponentModel.INotifyPropertyChang
     public required RouteTarget Target { get; init; }
 }
 
-public sealed class WindowsNetworkOptions
+public sealed record WindowsNetworkOptions
 {
+    public IReadOnlyList<ServiceRoute> Services { get; init; } = [];
+    /// <summary>See <see cref="NameRules"/>.</summary>
+    public string NameRulesText { get; init; } = "";
+    public AutomaticStrategy AutomaticStrategy { get; init; }
     public bool ChinaDirect { get; init; }
     public string? GeoDataDirectory { get; init; }
     public string? ChainEntrySubscriptionId { get; init; }

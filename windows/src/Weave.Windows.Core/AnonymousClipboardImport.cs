@@ -48,7 +48,7 @@ internal static class AnonymousClipboardImport
         {
             Id = id, Source = SourcePrefix + id, Name = displayName,
             Payload = parsed.Payload, ProviderYaml = parsed.ProviderYaml,
-            Nodes = parsed.Nodes.ToList(), UpdatedAt = parsed.UpdatedAt,
+            Nodes = parsed.Nodes.ToList(), UpdatedAt = parsed.UpdatedAt, Skipped = parsed.Skipped,
         };
     }
 }

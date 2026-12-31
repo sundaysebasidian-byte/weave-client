@@ -27,59 +27,77 @@ public sealed class SubscriptionImporter : IDisposable
         }) { Timeout = Timeout.InfiniteTimeSpan };
     }
 
-    public SubscriptionRecord ImportText(string name, string source, string payload)
+    public SubscriptionRecord ImportText(string name, string source, string payload, SubscriptionOptions? options = null)
     {
-        if (source.StartsWith("clipboard:", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(payload) &&
-            LocalNodeUri.TryParse(payload, out var local))
-        {
-            var record = MakeRecord(name, source, local);
-            ProxyProviderSecurity.Validate(record);
-            return record;
-        }
-        var root = ClashPayloadParser.Read(Normalize(payload));
+        if (string.IsNullOrWhiteSpace(payload) || Encoding.UTF8.GetByteCount(payload) > MaxBytes)
+            throw new InvalidDataException(L.T("订阅为空或超过 5 MiB"));
+        var (clash, other) = NodeDocuments.Read(payload);
+        if (other is not null) return MakeRecord(name, source, other.Nodes, other.Skipped, options);
+        var root = ClashPayloadParser.Read(clash!);
         var nodes = ReadInlineNodes(root);
         foreach (var provider in Providers(root))
         {
             if (ClashPayloadParser.Scalar(provider, "type") != "inline" ||
                 ClashPayloadParser.Find(provider, "payload") is not YamlSequenceNode embedded)
                 throw new InvalidDataException(L.T("配置含外部节点提供器。请导入 HTTPS 订阅链接，或从原客户端导出包含全部节点的配置。"));
-            foreach (var node in embedded.Children) nodes.Add(node);
+            foreach (var node in new ProviderRules(provider).Apply(embedded.Children)) nodes.Add(node);
         }
-        return MakeRecord(name, source, new YamlMappingNode(new YamlScalarNode("proxies"), nodes));
+        return MakeRecord(name, source, nodes, options: options);
     }
 
-    public async Task<SubscriptionRecord> ImportUrlAsync(string name, string source, CancellationToken cancellationToken = default)
+    public async Task<SubscriptionRecord> ImportUrlAsync(string name, string source, CancellationToken cancellationToken = default, SubscriptionOptions? options = null)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(60));
-        var uri = ValidateUri(source.Trim());
-        var budget = new DownloadBudget();
-        var sequence = await ResolveAsync(uri, new HashSet<string>(StringComparer.Ordinal), budget, 0, timeout.Token).ConfigureAwait(false);
+        var link = SubscriptionLink.Read(source);
+        var uri = ValidateUri(link?.Address ?? source.Trim());
+        if (string.IsNullOrWhiteSpace(name)) name = ImportValues.Readable(link?.Name ?? "").Trim();
+        var budget = new DownloadBudget { UserAgent = options?.UserAgent is { Length: > 0 } agent ? agent : DefaultUserAgent };
+        var skipped = new List<SkippedNode>();
+        var sequence = await ResolveAsync(uri, new HashSet<string>(StringComparer.Ordinal), budget, 0, null, skipped, timeout.Token).ConfigureAwait(false);
         timeout.Token.ThrowIfCancellationRequested();
-        var record = MakeRecord(string.IsNullOrWhiteSpace(name) ? uri.Host : name, uri.AbsoluteUri,
-            new YamlMappingNode(new YamlScalarNode("proxies"), sequence));
+        var record = MakeRecord(string.IsNullOrWhiteSpace(name) ? uri.Host : name, uri.AbsoluteUri, sequence, skipped, options);
         timeout.Token.ThrowIfCancellationRequested();
         record.AcceptProviderUsage(budget.RootUsage);
         return record;
     }
 
-    private async Task<YamlSequenceNode> ResolveAsync(Uri uri, HashSet<string> visited, DownloadBudget budget, int depth, CancellationToken token)
+    /// <summary>Downloads a list of rules as strictly as a subscription.</summary>
+    internal async Task<(string Address, RuleList List)> DownloadListAsync(string source, CancellationToken token)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(60));
+        var uri = ValidateUri(source.Trim());
+        var text = await DownloadAsync(uri, new() { MaxBytes = RuleList.MaxBytes }, false, [], timeout.Token).ConfigureAwait(false);
+        return (uri.AbsoluteUri, await Task.Run(() => RuleList.Parse(text), timeout.Token).ConfigureAwait(false));
+    }
+
+    private async Task<YamlSequenceNode> ResolveAsync(Uri uri, HashSet<string> visited, DownloadBudget budget, int depth,
+        ProviderRules? rules, List<SkippedNode> skipped, CancellationToken token)
     {
         if (depth > 3 || !visited.Add(uri.AbsoluteUri) || visited.Count > 16)
             throw new InvalidDataException(L.T("节点提供器存在循环或超过安全上限"));
-        var text = await DownloadAsync(uri, budget, depth == 0, token).ConfigureAwait(false);
-        var root = ClashPayloadParser.Read(Normalize(text));
+        var text = await DownloadAsync(uri, budget, depth == 0, rules?.Headers ?? [], token).ConfigureAwait(false);
+        if (string.IsNullOrWhiteSpace(text)) throw new InvalidDataException(L.T("订阅为空或超过 5 MiB"));
+        var (clash, other) = NodeDocuments.Read(text);
+        if (other is not null)
+        {
+            skipped.AddRange(other.Skipped);
+            return other.Nodes;
+        }
+        var root = ClashPayloadParser.Read(clash!);
         var result = ReadInlineNodes(root);
         foreach (var provider in Providers(root))
         {
                 var type = ClashPayloadParser.Scalar(provider, "type");
+                var change = new ProviderRules(provider);
                 YamlSequenceNode nodes;
                 if (type == "inline" && ClashPayloadParser.Find(provider, "payload") is YamlSequenceNode embedded)
                     nodes = embedded;
                 else if (type == "http" && ClashPayloadParser.Scalar(provider, "url") is { } url)
-                    nodes = await ResolveAsync(ValidateUri(url), new HashSet<string>(visited), budget, depth + 1, token).ConfigureAwait(false);
+                    nodes = await ResolveAsync(ValidateUri(url), new HashSet<string>(visited), budget, depth + 1, change, skipped, token).ConfigureAwait(false);
                 else throw new InvalidDataException(L.T("仅支持 HTTPS 或内嵌节点提供器；不会读取提供器指定的本地文件"));
-                foreach (var node in nodes.Children) result.Add(node);
+                foreach (var node in change.Apply(nodes.Children)) result.Add(node);
         }
         return result;
     }
@@ -100,22 +118,30 @@ public sealed class SubscriptionImporter : IDisposable
         foreach (var entry in map.Children.Values)
         {
             if (entry is not YamlMappingNode provider) throw new InvalidDataException(L.T("节点提供器格式无效"));
-            foreach (var key in ProviderModifiers)
-                if (ClashPayloadParser.Find(provider, key) is not null)
-                    throw new InvalidDataException(L.T("此提供器包含过滤、覆盖或自订请求头，请导出完整节点配置后导入"));
             yield return provider;
         }
     }
 
-    private static readonly string[] ProviderModifiers = ["filter", "exclude-filter", "exclude-type", "override", "header"];
+    internal const string DefaultUserAgent = "clash.meta/1.19.30 Weave-Windows/0.1";
 
-    private async Task<string> DownloadAsync(Uri uri, DownloadBudget budget, bool root, CancellationToken token)
+    private static readonly HashSet<string> ReservedHeaders = new(StringComparer.OrdinalIgnoreCase)
+        { "Host", "Connection", "Proxy-Authorization", "Proxy-Connection", "Transfer-Encoding", "Upgrade", "Accept-Encoding", "Range", "Expect", "TE" };
+
+    private async Task<string> DownloadAsync(Uri uri, DownloadBudget budget, bool root,
+        IReadOnlyList<(string Name, string Value)> headers, CancellationToken token)
     {
+        var origin = uri.Authority;
         for (var redirect = 0; redirect <= 5; redirect++)
         {
             if (++budget.Requests > 24) throw new InvalidDataException(L.T("订阅请求数量超过上限"));
             using var request = new HttpRequestMessage(HttpMethod.Get, uri);
-            request.Headers.UserAgent.ParseAdd("clash.meta/1.19.30 Weave-Windows/0.1");
+            request.Headers.TryAddWithoutValidation("User-Agent", budget.UserAgent);
+            if (uri.Authority == origin) foreach (var (key, value) in headers.Take(32))
+            {
+                if (key.Length is 0 or > 128 || value.Length > 4096 || ReservedHeaders.Contains(key)) continue;
+                request.Headers.Remove(key);
+                request.Headers.TryAddWithoutValidation(key, value);
+            }
             using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
             // 304/305/306 are not redirects to follow. A received non-success
             // status is HTTP evidence, not a malformed node payload.
@@ -129,7 +155,7 @@ public sealed class SubscriptionImporter : IDisposable
             // is still not a complete replacement subscription.
             if (!response.IsSuccessStatusCode || response.StatusCode == HttpStatusCode.PartialContent)
                 throw new SubscriptionHttpFailureException(SubscriptionHttpFailure.FromResponse(response, DateTimeOffset.UtcNow));
-            if (response.Content.Headers.ContentLength > MaxBytes) throw new InvalidDataException(L.T("订阅超过 5 MiB"));
+            if (response.Content.Headers.ContentLength > budget.MaxBytes) throw new InvalidDataException(budget.TooLarge("订阅超过 5 MiB"));
             using var memory = new MemoryStream();
             await using var stream = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
             var buffer = new byte[16384];
@@ -137,7 +163,7 @@ public sealed class SubscriptionImporter : IDisposable
             while ((count = await stream.ReadAsync(buffer, token).ConfigureAwait(false)) > 0)
             {
                 budget.Bytes += count;
-                if (budget.Bytes > MaxBytes) throw new InvalidDataException(L.T("订阅及提供器总内容超过 5 MiB"));
+                if (budget.Bytes > budget.MaxBytes) throw new InvalidDataException(budget.TooLarge("订阅及提供器总内容超过 5 MiB"));
                 memory.Write(buffer, 0, count);
             }
             try
@@ -204,32 +230,29 @@ public sealed class SubscriptionImporter : IDisposable
         return record;
     }, token);
 
-    private static SubscriptionRecord MakeRecord(string name, string source, YamlMappingNode root)
+    private static SubscriptionRecord MakeRecord(string name, string source, YamlSequenceNode entries, IEnumerable<SkippedNode>? skippedEarlier = null, SubscriptionOptions? options = null)
     {
-        var parsed = ClashPayloadParser.Parse(root);
+        var (nodes, skipped) = NodeScreen.Clean(entries.Children, skippedEarlier);
+        if (nodes.Children.Count == 0 && skipped.Count > 0) throw SkippedNode.Failure(skipped);
+        if (options is { Filters: true })
+        {
+            foreach (var node in nodes.Children.Cast<YamlMappingNode>().ToArray())
+                if (ClashPayloadParser.Scalar(node, "name") is { } label && options.Hides(label))
+                {
+                    nodes.Children.Remove(node);
+                    skipped.Add(new(label, SkipReason.Hidden));
+                }
+            if (nodes.Children.Count == 0) throw new InvalidDataException(L.T("按这份订阅的隐藏设置，所有节点都会被隐藏。"));
+        }
+        var parsed = ClashPayloadParser.Parse(new YamlMappingNode(new YamlScalarNode("proxies"), nodes));
         // Source identity is stable when a remote subscription adds/removes/reorders nodes.
         var identity = source.StartsWith("clipboard:", StringComparison.Ordinal) ? source + name : source;
         return new SubscriptionRecord
         {
             Id = Hash(identity)[..16], Name = string.IsNullOrWhiteSpace(name) ? L.T("未命名订阅") : name.Trim(),
             Source = source, Payload = parsed.ProviderYaml, ProviderYaml = parsed.ProviderYaml, Nodes = parsed.Nodes,
+            Skipped = skipped, Options = options,
         };
-    }
-
-    private static string Normalize(string payload)
-    {
-        if (string.IsNullOrWhiteSpace(payload) || Encoding.UTF8.GetByteCount(payload) > MaxBytes)
-            throw new InvalidDataException(L.T("订阅为空或超过 5 MiB"));
-        var value = payload.Trim().TrimStart('\uFEFF');
-        if (value.StartsWith('{') || value.Contains("proxies", StringComparison.Ordinal) ||
-            value.Contains("proxy-providers", StringComparison.Ordinal)) return value;
-        try
-        {
-            var encoded = value.Replace("\r", "").Replace("\n", "").Replace('-', '+').Replace('_', '/');
-            return new UTF8Encoding(false, true).GetString(Convert.FromBase64String(encoded.PadRight(encoded.Length + (4 - encoded.Length % 4) % 4, '=')));
-        }
-        catch (Exception error) when (error is FormatException or DecoderFallbackException)
-        { throw new InvalidDataException(L.T("请导入 Clash/Mihomo YAML、JSON 或其 Base64 内容")); }
     }
 
     // An unchanged non-remote source keeps the local provider body. Every
@@ -241,7 +264,7 @@ public sealed class SubscriptionImporter : IDisposable
         if (!ProfileRefresh.CanRefresh(existing) &&
             string.Equals(existing.Source, proposed, StringComparison.Ordinal))
             return null;
-        return ValidateUri((proposed ?? "").Trim()).AbsoluteUri;
+        return ValidateUri(SubscriptionLink.Read(proposed ?? "")?.Address ?? (proposed ?? "").Trim()).AbsoluteUri;
     }
 
     private static Uri ValidateUri(string source)
@@ -273,7 +296,10 @@ public sealed class SubscriptionImporter : IDisposable
 
     internal static string Hash(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text))).ToLowerInvariant();
     public void Dispose() { if (_ownsClient) _http.Dispose(); }
-    private sealed class DownloadBudget { public int Bytes; public int Requests; public ProviderUsageRead? RootUsage; }
+    private sealed class DownloadBudget {
+        internal int MaxBytes { get; init; } = SubscriptionImporter.MaxBytes;
+        internal string TooLarge(string subscription) => MaxBytes == SubscriptionImporter.MaxBytes ? L.T(subscription) : L.F($"规则列表超过 {MaxBytes >> 20} MiB。");
+        internal string UserAgent { get; init; } = DefaultUserAgent; public int Bytes; public int Requests; public ProviderUsageRead? RootUsage; }
 }
 
 internal sealed record ParsedClashPayload(string ProviderYaml, List<ProxyNode> Nodes);
@@ -304,8 +330,10 @@ internal static class ClashPayloadParser
         {
             if (item is not YamlMappingNode proxy || Scalar(proxy, "name") is not { Length: > 0 } name ||
                 Scalar(proxy, "type") is not { Length: > 0 } protocol)
-                throw new InvalidDataException(L.T("存在缺少名称或协议的节点，已取消导入，不会丢弃部分节点"));
-            if (!names.Add(name)) throw new InvalidDataException(L.T("存在同名节点，请在原配置中改为不同名称再导入"));
+                throw new InvalidDataException(L.T("节点缺少名称或协议"));
+            if (Find(proxy, "name") is YamlScalarNode { Style: ScalarStyle.Plain or ScalarStyle.Any } label && ReadsAsAnotherType(name))
+                label.Style = ScalarStyle.SingleQuoted;
+            if (!names.Add(name)) throw new InvalidDataException(L.T("节点名称重复"));
             nodes.Add(new ProxyNode { Id = SubscriptionImporter.Hash(name + "\n" + protocol)[..12],
                 Name = NodeName.Core(name), RawName = name, Protocol = protocol.ToLowerInvariant(), Index = nodes.Count });
         }
@@ -316,6 +344,12 @@ internal static class ClashPayloadParser
         if (Encoding.UTF8.GetByteCount(provider) > SubscriptionImporter.MaxBytes) throw ExpansionLimit();
         return new ParsedClashPayload(provider, nodes);
     }
+
+    // Mihomo's YAML reader turns an unquoted 01 into the number 1 and renames the node, so a
+    // choice of that node could never be confirmed. Quote only names it would not read as text.
+    private static bool ReadsAsAnotherType(string name) =>
+        char.IsAsciiDigit(name[0]) || name[0] is '+' or '-' or '.' || name == "~" ||
+        name.ToLowerInvariant() is "true" or "false" or "null";
 
     // Expand aliases and YAML merge keys with a depth/size/cycle budget. Save only actual
     // proxy data, never the subscription's controller, TUN, rules or filesystem paths.

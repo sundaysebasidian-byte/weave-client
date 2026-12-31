@@ -3,9 +3,9 @@ using System.Text.Json;
 
 namespace Weave.Windows.Core;
 
-// Explicitly opt-in, HTTPS only, while the desktop app is running. A due
-// check may fetch a candidate but never commits, reloads or replaces a profile.
-internal readonly record struct SubscriptionCheckOptions(int Hours, bool UnmeteredOnly)
+// Explicitly opt-in, HTTPS only, while the desktop app is running. A due check fetches a candidate.
+// It replaces the profile only if the user allowed that and nothing in use would go missing.
+internal readonly record struct SubscriptionCheckOptions(int Hours, bool UnmeteredOnly, bool ApplySafe = false)
 {
     internal static SubscriptionCheckOptions Off => new(0, true);
     internal static readonly int[] Choices = [0, 6, 12, 24, 72, 168];
@@ -43,13 +43,18 @@ internal sealed class SubscriptionCheckSettingsStore(string path, ISecretProtect
             var root = doc.RootElement;
             if (root.ValueKind != JsonValueKind.Object) throw new InvalidDataException("Invalid schedule settings.");
             var fields = root.EnumerateObject().ToArray();
-            if (fields.Length != 3 || fields.Select(x => x.Name).Distinct(StringComparer.Ordinal).Count() != 3 ||
-                !root.TryGetProperty("schema", out var schema) || schema.ValueKind != JsonValueKind.Number || !schema.TryGetInt32(out var version) || version != 1 ||
+            // Schema 1 promised that every change waits for a review, so it keeps that promise.
+            var applySafe = false;
+            if (!root.TryGetProperty("schema", out var schema) || schema.ValueKind != JsonValueKind.Number || !schema.TryGetInt32(out var version) || version is not (1 or 2) ||
+                fields.Length != version + 2 || fields.Select(x => x.Name).Distinct(StringComparer.Ordinal).Count() != fields.Length ||
                 !root.TryGetProperty("hours", out var hours) || hours.ValueKind != JsonValueKind.Number || !hours.TryGetInt32(out var interval) ||
                 !root.TryGetProperty("unmeteredOnly", out var cost) ||
                 cost.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
                 throw new InvalidDataException("Invalid schedule settings.");
-            var options = new SubscriptionCheckOptions(interval, cost.GetBoolean());
+            if (version == 2)
+                applySafe = root.TryGetProperty("applySafe", out var apply) && apply.ValueKind is JsonValueKind.True or JsonValueKind.False
+                    ? apply.GetBoolean() : throw new InvalidDataException("Invalid schedule settings.");
+            var options = new SubscriptionCheckOptions(interval, cost.GetBoolean(), applySafe);
             return options.IsValid ? options : throw new InvalidDataException("Invalid schedule interval.");
         }
         finally { CryptographicOperations.ZeroMemory(plaintext); }
@@ -58,7 +63,7 @@ internal sealed class SubscriptionCheckSettingsStore(string path, ISecretProtect
     internal void Write(SubscriptionCheckOptions value)
     {
         if (!value.IsValid) throw new ArgumentOutOfRangeException(nameof(value));
-        var plaintext = JsonSerializer.SerializeToUtf8Bytes(new { schema = 1, hours = value.Hours, unmeteredOnly = value.UnmeteredOnly });
+        var plaintext = JsonSerializer.SerializeToUtf8Bytes(new { schema = 2, hours = value.Hours, unmeteredOnly = value.UnmeteredOnly, applySafe = value.ApplySafe });
         try
         {
             var encrypted = protector.Protect(plaintext);
@@ -72,14 +77,16 @@ internal sealed class SubscriptionCheckSettingsStore(string path, ISecretProtect
 // Capture an exact current durable subject, including mutable display name.
 // Holding the same Id after reimport or restore never authorizes old data.
 internal sealed record ScheduleSubject(SubscriptionRecord Record, string Id, string Name, string Source,
-    string Payload, string ProviderYaml, ProxyNode[] Nodes)
+    string Payload, string ProviderYaml, ProxyNode[] Nodes, SubscriptionOptions? Options = null)
 {
     internal static ScheduleSubject Capture(SubscriptionRecord record) =>
-        new(record, record.Id, record.Name, record.Source, record.Payload, record.ProviderYaml, record.Nodes.ToArray());
+        new(record, record.Id, record.Name, record.Source, record.Payload, record.ProviderYaml, record.Nodes.ToArray(), record.Options);
+
+    internal TimeSpan Interval(SubscriptionCheckOptions options) => Options?.CheckHours is { } hours ? TimeSpan.FromHours(hours) : options.Interval;
 
     internal bool Matches(SubscriptionRecord record) => ReferenceEquals(Record, record) &&
         record.Id == Id && record.Name == Name && record.Source == Source &&
-        record.Payload == Payload && record.ProviderYaml == ProviderYaml &&
+        record.Payload == Payload && record.ProviderYaml == ProviderYaml && record.Options == Options &&
         Nodes.SequenceEqual(record.Nodes, ReferenceEqualityComparer.Instance);
 }
 
@@ -141,7 +148,8 @@ internal sealed class ScheduledSubscriptionReviews
         _pending.RemoveAll(pending => !_slots.Any(slot => ReferenceEquals(slot.Subject, pending.Ticket.Subject)));
         foreach (var record in remote)
             if (!_slots.Any(slot => slot.Subject.Matches(record)))
-                _slots.Add(new(ScheduleSubject.Capture(record), now + Options.Interval));
+                Add(ScheduleSubject.Capture(record));
+        void Add(ScheduleSubject subject) => _slots.Add(new(subject, now + subject.Interval(Options)));
         // An in-flight reimport/rename is stale; retain its exclusive lease
         // until this exact continuation settles, but never publish its result.
     }
@@ -176,7 +184,7 @@ internal sealed class ScheduledSubscriptionReviews
         _running = null;
         var slot = _slots.FirstOrDefault(s => ReferenceEquals(s.Subject, ticket.Subject));
         if (slot is null || !slot.Subject.Matches(ticket.Subject.Record)) return false;
-        slot.Due = now + Options.Interval;
+        slot.Due = now + slot.Subject.Interval(Options);
         if (result == ScheduledCheckOutcome.ReviewReady)
         {
             if (candidate is null || candidate.Source != slot.Subject.Source || candidate.Name != slot.Subject.Name)
@@ -208,6 +216,22 @@ internal sealed class ScheduledSubscriptionReviews
                 return _reviewing = head;
         }
         return null;
+    }
+
+    /// <summary>The candidate that this very check brought back, ahead of older ones that wait for a person.</summary>
+    internal PreparedSubscriptionReview? TakeFresh(ScheduledCheckTicket ticket)
+    {
+        if (Running || _pending.FindIndex(item => ReferenceEquals(item.Ticket, ticket)) is not (>= 0 and var index)) return null;
+        _reviewing = _pending[index];
+        _pending.RemoveAt(index);
+        return _reviewing;
+    }
+
+    internal void KeepForReview(PreparedSubscriptionReview prepared)
+    {
+        if (!Owns(prepared)) return;
+        _reviewing = null;
+        _pending.Add(prepared);
     }
 
     internal void FinishReview(PreparedSubscriptionReview prepared)

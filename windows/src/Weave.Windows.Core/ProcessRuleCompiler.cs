@@ -74,8 +74,9 @@ public static class ProcessRuleCompiler
 
     public static string AutomaticGroup(RouteTarget target, IReadOnlyDictionary<string, SubscriptionRecord> subscriptions, string owner)
     {
-        var id = RequireSubscription(target, subscriptions, owner);
-        return $"sub-{id}-auto";
+        var nodes = target.IsShared ? subscriptions.Values.SelectMany(item => item.Nodes) : RequireSubscriptionRecord(target, subscriptions, owner).Nodes;
+        if (!nodes.Any(target.Accepts)) throw new InvalidDataException(L.F($"{owner}：没有名称包含“{target.Words}”的节点。"));
+        return MihomoConfigBuilder.AutomaticGroup(target.SubscriptionId!, target.Words);
     }
 
     public static string FixedGroup(RouteTarget target, IReadOnlyDictionary<string, SubscriptionRecord> subscriptions, string owner)
@@ -88,12 +89,6 @@ public static class ProcessRuleCompiler
         }
 
         return $"node-{subscription.Id}-{nodeId}";
-    }
-
-    private static string RequireSubscription(RouteTarget target, IReadOnlyDictionary<string, SubscriptionRecord> subscriptions, string owner)
-    {
-        _ = RequireSubscriptionRecord(target, subscriptions, owner);
-        return target.SubscriptionId!;
     }
 
     private static SubscriptionRecord RequireSubscriptionRecord(RouteTarget target, IReadOnlyDictionary<string, SubscriptionRecord> subscriptions, string owner)

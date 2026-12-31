@@ -78,7 +78,7 @@ public sealed partial class MainWindow
             var dialog = new ContentDialog
             {
                 Title = L.T("离线匹配预览"), Content = scroll,
-                CloseButtonText = L.T("关闭"), DefaultButton = ContentDialogButton.Close,
+                CloseButtonText = L.T("关闭面板"), DefaultButton = ContentDialogButton.Close,
                 XamlRoot = RootGrid.XamlRoot, RequestedTheme = RootGrid.ActualTheme,
             };
             await dialog.ShowAsync();

@@ -11,6 +11,7 @@ internal static class ConnectionInputPreflight
         bool chainRequested, WindowsNetworkOptions options)
     {
         MihomoConfigBuilder.ValidateDnsOptions(options);
+        _ = NameRules.Parse(options.NameRulesText);
         // Direct mode intentionally ignores inactive subscriptions, chain and
         // app rules. Global mode ignores rule-only route/draft inputs.
         if (options.RoutingMode == RoutingMode.Direct) return;
@@ -46,7 +47,10 @@ internal static class ConnectionInputPreflight
         // Chain build is pure and uses the existing protocol and raw-node
         // rules (including same-node and nested dialer rejection).
         if (chainRequested) _ = ProxyChain.Build(byId, exit, exitNode?.Id, options);
-        if (options.RoutingMode == RoutingMode.Rule) _ = ProcessRuleCompiler.Compile(activeRoutes, byId);
+        if (options.RoutingMode != RoutingMode.Rule) return;
+        _ = ProcessRuleCompiler.Compile(activeRoutes, byId);
+        ServiceRoutes.Validate(options.Services);
+        foreach (var route in options.Services) _ = ProcessRuleCompiler.CompileTarget(route.Target, byId, route.DisplayName);
     }
 
     private static bool IsCurrent(IReadOnlyList<SubscriptionRecord> library, SubscriptionRecord record) =>

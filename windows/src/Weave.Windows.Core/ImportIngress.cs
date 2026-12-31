@@ -2,7 +2,7 @@ namespace Weave.Windows.Core;
 
 internal enum ImportIngressKind
 {
-    None, SubscriptionFile, QrImage, ProviderArchive, TransferInvitation, RemoteSubscription, SubscriptionText,
+    None, SubscriptionFile, QrImage, ProviderArchive, EncryptedBackup, TransferInvitation, RemoteSubscription, SubscriptionText,
 }
 
 // Intent only: no clipboard access, parsing credentials, network or storage.
@@ -26,13 +26,14 @@ internal static class ImportIngress
             SingleStoragePath(1, path);
             var extension = Path.GetExtension(path);
             if (extension.Equals(".zip", StringComparison.OrdinalIgnoreCase)) return ImportIngressKind.ProviderArchive;
+            if (extension.Equals(".weavebackup", StringComparison.OrdinalIgnoreCase)) return ImportIngressKind.EncryptedBackup;
             if (extension.ToLowerInvariant() is ".png" or ".jpg" or ".jpeg" or ".bmp" or ".webp") return ImportIngressKind.QrImage;
             return ImportIngressKind.SubscriptionFile;
         }
 
         var value = text?.Trim();
         if (string.IsNullOrEmpty(value)) return ImportIngressKind.None;
-        if (value.StartsWith("weave://", StringComparison.OrdinalIgnoreCase))
+        if (value.StartsWith("weave://", StringComparison.OrdinalIgnoreCase) && SubscriptionLink.Read(value) is null)
         {
             if (value.Length > 2048 || value.Any(c => char.IsControl(c) || char.IsWhiteSpace(c)))
                 throw new InvalidDataException(L.T("请一次粘贴一条有效的 Weave 局域网互传链接。"));
@@ -44,6 +45,6 @@ internal static class ImportIngress
                 throw new InvalidDataException(L.T("请一次粘贴一条有效的 HTTPS 订阅地址。"));
             return ImportIngressKind.RemoteSubscription;
         }
-        return ImportIngressKind.SubscriptionText;
+        return SubscriptionLink.Read(value) is null ? ImportIngressKind.SubscriptionText : ImportIngressKind.RemoteSubscription;
     }
 }

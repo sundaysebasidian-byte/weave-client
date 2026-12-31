@@ -11,6 +11,7 @@
     <InternalsVisibleTo Include="Weave.Windows.Core.Tests" />
     <InternalsVisibleTo Include="Weave.Core.Service" />
     <InternalsVisibleTo Include="Weave.Windows" />
+    <EmbeddedResource Include="..\..\..\app\src\main\assets\services\catalog.txt" LogicalName="Weave.Windows.Core.services.txt" />
     <EmbeddedResource Include="Strings.en.json" WithCulture="false" LogicalName="Weave.Windows.Core.Strings.en.json" />
     <Compile Remove="Weave.Windows.Core.Tests/**/*.cs" />
     <PackageReference Include="YamlDotNet" Version="18.1.2" />

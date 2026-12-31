@@ -6,7 +6,7 @@ public sealed partial class MainWindow
 {
     private sealed record PreparedConnection(SubscriptionRecord? Subscription, ProxyNode? Node,
         SubscriptionRecord? EntrySubscription, ProxyNode? EntryNode, WindowsNetworkOptions Options,
-        Preferences Preference, string DomainDraft, SubscriptionRecord[] Library, WindowsAppRoute[] Routes);
+        Preferences Preference, string DomainDraft, SubscriptionRecord[] Library, WindowsAppRoute[] Routes, IReadOnlyList<ServiceRoute> Services);
 
     private bool RejectConnectionInput(string message)
     {
@@ -62,13 +62,14 @@ public sealed partial class MainWindow
         {
             options = new WindowsNetworkOptions
             {
+                Services = mode == RoutingMode.Rule ? _model.Services : [], NameRulesText = preferences.NameRules,
                 Ipv6Enabled = preferences.Ipv6, EnableTun = preferences.Tun, ChinaDirect = preferences.ChinaDirect,
                 GeoDataDirectory = Path.Combine(AppContext.BaseDirectory, "geodata"),
                 DomainRules = domainRules,
                 ChainEntrySubscriptionId = chain ? entry?.Id ?? throw new InvalidDataException(L.T("请选择入口订阅")) : null,
                 ChainEntryNodeId = chain ? entryNode?.Id ?? throw new InvalidDataException(L.T("请选择入口节点")) : null,
                 RoutingMode = mode, BlockUdpStun = preferences.Stun, CustomDnsEndpoint = preferences.CustomDns,
-                DnsProfile = (DnsProfile)Math.Max(0, preferences.Dns),
+                DnsProfile = (DnsProfile)Math.Max(0, preferences.Dns), AutomaticStrategy = (AutomaticStrategy)preferences.Strategy,
             };
             ConnectionInputPreflight.Validate(library, routes, subscription, node, entry, entryNode, chain, options);
         }
@@ -88,7 +89,7 @@ public sealed partial class MainWindow
             if (_hiddenToTray) ShowFromTray();
             return false;
         }
-        prepared = new(subscription, node, entry, entryNode, options, preferences, DomainRulesBox.Text, library, routes);
+        prepared = new(subscription, node, entry, entryNode, options, preferences, DomainRulesBox.Text, library, routes, _model.Services);
         return true;
     }
 
@@ -100,7 +101,7 @@ public sealed partial class MainWindow
         ReferenceEquals(plan.EntrySubscription, ChainSubscription.SelectedItem) &&
         ReferenceEquals(plan.EntryNode, ChainNode.SelectedItem) &&
         plan.Library.SequenceEqual(_model.Subscriptions, ReferenceEqualityComparer.Instance) &&
-        plan.Routes.SequenceEqual(_model.AppRoutes, ReferenceEqualityComparer.Instance);
+        plan.Routes.SequenceEqual(_model.AppRoutes, ReferenceEqualityComparer.Instance) && ReferenceEquals(plan.Services, _model.Services);
 
     // The old session must complete its existing safe stop/recovery. This
     // owner cancels only the subsequent start; it never interrupts cleanup.
@@ -168,6 +169,9 @@ public sealed partial class MainWindow
     {
         using var connection = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         connection.CancelAfter(TimeSpan.FromSeconds(60));
+        if (!_retryAttempt) { CancelRetry(); _retry.Reset(); }
+        _connectFailure = null;
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
         _pendingDashboardExit = DashboardExitSelection.Capture(plan.Options.RoutingMode, plan.Options.EnableTun,
             plan.Library, plan.Subscription?.Id, plan.Node?.Id);
         _connectCancellation = connection;
@@ -183,7 +187,15 @@ public sealed partial class MainWindow
             // still pending, not silently marked as applied.
             _settingsDirty = !PreparedStillCurrent(plan);
             MessageText.Text = ConnectionHealth.Description(_model.Health);
+            if (_model.ConnectionNotice is { } notice) Toast(notice, MessageKind.Warning);
             UpdateStatus();
+            _retry.Connected();
+        }
+        catch (Exception error)
+        {
+            _connectFailure = error;
+            _connectTimedOut = System.Diagnostics.Stopwatch.GetElapsedTime(started) >= TimeSpan.FromSeconds(59);
+            throw;
         }
         finally { _pendingDashboardExit = null; _connectCancellation = null; }
     }

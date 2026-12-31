@@ -22,12 +22,17 @@ public sealed class ProviderBoundaryTests : IDisposable
     [InlineData("ssh", "private-key: 'not-a-key PRIVATE KEY'")]
     public void UnreviewedOrFilesystemOptionsNeverReachRuntimeFiles(string protocol, string options)
     {
-        using var importer = new SubscriptionImporter();
-        var record = importer.ImportText("fixture", "inline://boundary",
-            $"proxies: [{{name: fixture, type: {protocol}, server: example.com, port: 443, {options}}}]");
+        var record = Stored($"proxies: [{{name: fixture, type: {protocol}, server: example.com, port: 443, {options}}}]", protocol);
         Assert.Throws<InvalidDataException>(() => Build(record));
         Assert.False(Directory.Exists(_root));
     }
+
+    // The importer already removes these, but records can come from an older version or another client of the service.
+    private static SubscriptionRecord Stored(string yaml, string protocol) => new()
+    {
+        Id = "fixture", Name = "fixture", Source = "inline://boundary", Payload = "", ProviderYaml = yaml,
+        Nodes = [new() { Id = "node", Name = "fixture", RawName = "fixture", Protocol = protocol }],
+    };
 
     [Fact]
     public void StoredProviderIsCheckedEvenWhenImportWasBypassed()
@@ -68,6 +73,7 @@ public sealed class ProviderBoundaryTests : IDisposable
         { "tuic", "uuid: 11111111-1111-4111-8111-111111111111, password: fixture, congestion-controller: bbr" },
         { "anytls", "password: fixture, sni: example.com" },
         { "ssh", "username: fixture, password: fixture" },
+        { "mieru", "transport: TCP, username: fixture, password: fixture, multiplexing: MULTIPLEXING_LOW" },
         { "wireguard", "ip: 10.9.0.1, private-key: AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=, public-key: AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=, udp: true" },
     };
 
@@ -119,9 +125,7 @@ public sealed class ProviderBoundaryTests : IDisposable
     [InlineData("not-a-boolean")]
     public void Hysteria2UdpCompatibilityDoesNotPermitArbitraryOptions(string udp)
     {
-        using var importer = new SubscriptionImporter();
-        var record = importer.ImportText("fixture", "inline://fixture",
-            $"proxies: [{{name: fixture, type: hysteria2, server: example.com, port: 443, password: fixture, udp: {udp}}}]");
+        var record = Stored($"proxies: [{{name: fixture, type: hysteria2, server: example.com, port: 443, password: fixture, udp: {udp}}}]", "hysteria2");
         Assert.Throws<InvalidDataException>(() => Build(record));
     }
 

@@ -24,6 +24,7 @@
                         <SolidColorBrush x:Key="WeaveTrackBrush" Color="#DCE2E8"/>
                         <SolidColorBrush x:Key="WeaveLineBrush" Color="#E2E7EB"/>
                         <SolidColorBrush x:Key="WeaveStrokeBrush" Color="#D1D8DE"/>
+                        <SolidColorBrush x:Key="WeaveFieldEdgeBrush" Color="Transparent"/>
                         <SolidColorBrush x:Key="WeaveInkBrush" Color="#17222C"/>
                         <SolidColorBrush x:Key="WeaveMutedBrush" Color="#55636F"/>
                         <SolidColorBrush x:Key="WeaveFaintBrush" Color="#A9B2BB"/>
@@ -104,6 +105,8 @@
                         <SolidColorBrush x:Key="WeaveTrackBrush" Color="#2E3238"/>
                         <SolidColorBrush x:Key="WeaveLineBrush" Color="#282B31"/>
                         <SolidColorBrush x:Key="WeaveStrokeBrush" Color="#2B2D33"/>
+                        <!-- A dark dialog is nearly as light as the fields on it. -->
+                        <SolidColorBrush x:Key="WeaveFieldEdgeBrush" Color="#24FFFFFF"/>
                         <SolidColorBrush x:Key="WeaveInkBrush" Color="#ECEEF1"/>
                         <SolidColorBrush x:Key="WeaveMutedBrush" Color="#A3A9B3"/>
                         <SolidColorBrush x:Key="WeaveFaintBrush" Color="#5C6168"/>
@@ -259,7 +262,8 @@
                     </Grid>
                 </ControlTemplate></Setter.Value></Setter>
             </Style>
-            <Style TargetType="TextBox" BasedOn="{StaticResource DefaultTextBoxStyle}"><Setter Property="CornerRadius" Value="{StaticResource WeaveControlRadius}"/><Setter Property="MinHeight" Value="36"/><Setter Property="Padding" Value="14,8,8,6"/><Setter Property="Background" Value="{ThemeResource WeaveSunkBrush}"/><Setter Property="BorderBrush" Value="Transparent"/><Setter Property="BorderThickness" Value="1"/></Style>
+            <Style TargetType="TextBox" BasedOn="{StaticResource DefaultTextBoxStyle}"><Setter Property="CornerRadius" Value="{StaticResource WeaveControlRadius}"/><Setter Property="MinHeight" Value="36"/><Setter Property="Padding" Value="14,8,8,6"/><Setter Property="Background" Value="{ThemeResource WeaveSunkBrush}"/><Setter Property="BorderBrush" Value="{ThemeResource WeaveFieldEdgeBrush}"/><Setter Property="BorderThickness" Value="1"/></Style>
+            <Style TargetType="PasswordBox" BasedOn="{StaticResource DefaultPasswordBoxStyle}"><Setter Property="CornerRadius" Value="{StaticResource WeaveControlRadius}"/><Setter Property="MinHeight" Value="36"/><Setter Property="Padding" Value="14,8,8,6"/><Setter Property="Background" Value="{ThemeResource WeaveSunkBrush}"/><Setter Property="BorderBrush" Value="{ThemeResource WeaveFieldEdgeBrush}"/><Setter Property="BorderThickness" Value="1"/></Style>
             <Style TargetType="ToggleSwitch" BasedOn="{StaticResource DefaultToggleSwitchStyle}"><Setter Property="MinWidth" Value="0"/><Setter Property="OnContent" Value=""/><Setter Property="OffContent" Value=""/></Style>
 
             <!-- Quiet icon button inside a card or a row. -->
@@ -331,6 +335,9 @@
             <Style x:Key="QuietPillButton" TargetType="Button" BasedOn="{StaticResource PillButton}"><Setter Property="Background" Value="{ThemeResource WeaveContainerBrush}"/><Setter Property="Foreground" Value="{ThemeResource WeaveInkBrush}"/></Style>
             <Style x:Key="SmallPillButton" TargetType="Button" BasedOn="{StaticResource PillButton}"><Setter Property="MinHeight" Value="34"/><Setter Property="Padding" Value="16,0"/><Setter Property="CornerRadius" Value="17"/><Setter Property="FontSize" Value="13"/></Style>
             <Style x:Key="ChipButton" TargetType="Button" BasedOn="{StaticResource PillButton}"><Setter Property="Background" Value="{ThemeResource WeaveSunkBrush}"/><Setter Property="Foreground" Value="{ThemeResource WeaveInkBrush}"/><Setter Property="MinHeight" Value="36"/><Setter Property="Padding" Value="13,0"/><Setter Property="CornerRadius" Value="18"/><Setter Property="FontSize" Value="13"/><Setter Property="FontWeight" Value="Normal"/></Style>
+            <!-- Sits in a row of WeaveChipItem chips and looks like one of them. -->
+            <Style x:Key="MoreChip" TargetType="Button" BasedOn="{StaticResource ChipButton}"><Setter Property="MinWidth" Value="0"/><Setter Property="MinHeight" Value="32"/><Setter Property="Padding" Value="13,0,9,0"/><Setter Property="CornerRadius" Value="16"/><Setter Property="Foreground" Value="{ThemeResource WeaveMutedBrush}"/></Style>
+            <Style x:Key="MoreChipSelected" TargetType="Button" BasedOn="{StaticResource MoreChip}"><Setter Property="Background" Value="{ThemeResource WeaveContainerBrush}"/><Setter Property="Foreground" Value="{ThemeResource WeaveInkBrush}"/></Style>
             <Style x:Key="ChipIconButton" TargetType="Button" BasedOn="{StaticResource ChipButton}"><Setter Property="Width" Value="34"/><Setter Property="Height" Value="34"/><Setter Property="MinWidth" Value="34"/><Setter Property="MinHeight" Value="34"/><Setter Property="Padding" Value="0"/><Setter Property="CornerRadius" Value="17"/><Setter Property="Foreground" Value="{ThemeResource WeaveMutedBrush}"/></Style>
             <!-- A press target whose content draws itself. -->
             <Style x:Key="BareButton" TargetType="Button">

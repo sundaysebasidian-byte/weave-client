@@ -41,6 +41,7 @@ public sealed partial class MainWindow : Window
     private readonly DomainRuleDraft _domainDraft = new();
     private readonly UnresolvedChainSelection _unresolvedChain = new();
     private Preferences? _lastPreferenceView;
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? _preferenceSaveTimer;
     private DnsPreferenceSelection _savedDnsPreference = new((int)DnsProfile.Privacy, "");
     private readonly TaskCompletionSource _dataReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private bool _settingsDirty;
@@ -126,6 +127,7 @@ public sealed partial class MainWindow : Window
         ConnectButton.IsEnabled = false;
         _statusRefresh = new(work => DispatcherQueue.TryEnqueue(() => work()), () => { if (!_closed) UpdateStatus(); });
         _model.StatusChanged += ModelStatusChanged;
+        _model.CoreLost += (_, _) => DispatcherQueue.TryEnqueue(CoreLost);
         _networkEventDispatch = new(work =>
         {
             try { return DispatcherQueue.TryEnqueue(() => work()); }
@@ -135,6 +137,7 @@ public sealed partial class MainWindow : Window
         _model.SubscriptionReplacing += CaptureReplacementChoices;
         _model.SubscriptionReplaced += RestoreReplacementChoices;
         _model.Subscriptions.CollectionChanged += (_, _) => { UpdateEmptyStates(); ScheduleFailedRefreshSurface(); };
+        _model.Subscriptions.CollectionChanged += (_, _) => DispatcherQueue.TryEnqueue(RefreshServices);
         _model.AppRoutes.CollectionChanged += (_, _) => UpdateEmptyStates();
         InitializeAppearanceControls();
         LanguageSelector.SelectedIndex = L.Language == "en" ? 1 : 0;
@@ -143,6 +146,8 @@ public sealed partial class MainWindow : Window
         RoutingSelector.SelectedIndex = 0;
         DnsSelector.ItemsSource = new[] { L.T("加密 DNS"), L.T("广告过滤"), L.T("家庭过滤"), L.T("自订 DNS") };
         DnsSelector.SelectedIndex = 0;
+        StrategySelector.ItemsSource = StrategyNames();
+        StrategySelector.SelectedIndex = 0;
         SubscriptionComboBox.ItemsSource = _model.Subscriptions;
         SubscriptionListView.ItemsSource = _model.Subscriptions;
         RouteSubscriptionComboBox.ItemsSource = _model.Subscriptions;
@@ -152,6 +157,7 @@ public sealed partial class MainWindow : Window
         RouteTargetModeComboBox.ItemsSource = new[] { L.T("自动测速"), L.T("固定节点"), L.T("直连"), L.T("阻止") };
         RouteTargetModeComboBox.SelectedIndex = 0;
         LoadAndApplyAppearance();
+        LoadDailySettings();
 
         Closed += MainWindow_Closed;
         _tray = new TrayIcon(WindowNative.GetWindowHandle(this),
@@ -160,6 +166,7 @@ public sealed partial class MainWindow : Window
             state => DispatcherQueue.TryEnqueue(() => TrayToggleConnection(state)),
             () => DispatcherQueue.TryEnqueue(async () => await ShutdownAsync(closeWindow: true)),
             QueueNetworkCheck,
+            EndWindowsSession,
             message => DispatcherQueue.TryEnqueue(() => { if (TryShowFromTray()) Toast(message, MessageKind.Warning); }));
         System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged += NetworkAddressChanged;
         AppWindow.Closing += async (_, args) =>
@@ -244,6 +251,8 @@ public sealed partial class MainWindow : Window
                 _model.InitialPreferences?.CustomDns ?? _lastPreferenceView.CustomDns);
             _dataLoaded = true;
             InitializeScheduledSubscriptionChecks();
+            InitializeBackupFolder();
+            InitializeTrafficDiary();
             SubscriptionsPanel.IsEnabled = NodesPanel.IsEnabled = ReceiveButton.IsEnabled = ShareStartButton.IsEnabled = true;
             DomainRulesBox.IsEnabled = DomainRuleSaveButton.IsEnabled = true;
             RouteReadWarning.Visibility = Visibility.Collapsed;
@@ -251,10 +260,12 @@ public sealed partial class MainWindow : Window
             ConnectButton.IsEnabled = !_busy;
             RefreshHealthRings();
             UpdateEmptyStates();
+            RefreshServices();
             UpdateSettingDetails();
             if (_page == "5") PrepareTransferPage();
             if (PreviewFixtures.Connected) EnterPreviewSession();
             UpdateStatus();
+            ConnectOnOpen();
         }
         finally
         {
@@ -421,6 +432,11 @@ public sealed partial class MainWindow : Window
                 await PreviewProviderArchiveAsync(path, token);
                 return;
             }
+            if (Path.GetExtension(path).Equals(".weavebackup", StringComparison.OrdinalIgnoreCase))
+            {
+                await RestoreBackupAsync(path, token);
+                return;
+            }
             await ImportAndSelectNewAsync(() => _model.ImportFileWithReceiptAsync(SubscriptionNameBox.Text, path, token,
                 (before, after) => ConfirmSubscriptionReplacementAsync(before, after, token)));
         });
@@ -430,6 +446,7 @@ public sealed partial class MainWindow : Window
     {
         if (_closed || _shuttingDown || TryCancelReconnectStop()) return;
         if (_connectCancellation is not null) { _connectCancellation.Cancel(); return; }
+        if (CancelRetry()) return;
         if (_busy) return;
         if (_model.IsConnected)
         {
@@ -442,6 +459,7 @@ public sealed partial class MainWindow : Window
 
     private Task DisconnectFromUserAsync()
     {
+        ClearTimedDisconnect();
         return RunActionAsync(async () =>
         {
             await _model.DisconnectAsync();
@@ -571,7 +589,9 @@ public sealed partial class MainWindow : Window
     // Changes made while connected take effect on the next connection; offer to apply them in one click.
     private void MarkSettingsDirty()
     {
-        if (!_initialized || _changingLanguage || _previewSettling || !_model.IsConnected) return;
+        if (!_initialized || _changingLanguage || _previewSettling) return;
+        SchedulePreferenceSave();
+        if (!_model.IsConnected) return;
         _settingsDirty = true;
         UpdateApplyBar();
     }
@@ -626,6 +646,7 @@ public sealed partial class MainWindow : Window
         _dnsValidationReveal = null;
         if (TryCancelReconnectStop()) { args.Handled = true; return; }
         if (_connectCancellation is { } connection) connection.Cancel();
+        else if (CancelRetry()) { }
         else if (_operationCancelTicket is { } ticket) RequestOperationCancellation(ticket);
         else if (_diagnosticsCancellation is not null || _nodeProbeCancellation is not null) CancelActiveProbe();
         else if (_page == "1" && _importOpen) SetImportOpen(false);
@@ -721,7 +742,7 @@ public sealed partial class MainWindow : Window
     private TrayState CurrentTrayState()
     {
         var stop = _reconnectStopCancellation;
-        var connect = _connectCancellation;
+        var connect = _connectCancellation ?? _retryWait;
         var cancellable = connect is not null || stop is not null;
         var revision = _model.NetworkRevision;
         var endpoint = _model.ActiveConnection;
@@ -786,10 +807,11 @@ public sealed partial class MainWindow : Window
         {
             // This intent was Cancel, never Connect or Disconnect. The exact
             // in-flight start may publish its endpoint before it drains.
-            if (_reconnectStopCancellation is null && ReferenceEquals(connect, _connectCancellation)) connect.Cancel();
+            if (ReferenceEquals(connect, _retryWait)) CancelRetry();
+            else if (_reconnectStopCancellation is null && ReferenceEquals(connect, _connectCancellation)) connect.Cancel();
             return;
         }
-        if (_reconnectStopCancellation is not null || _connectCancellation is not null ||
+        if (_reconnectStopCancellation is not null || _connectCancellation is not null || RetryPending ||
             !expected.SameStableAction(CurrentTrayState())) return;
         // Execute the action displayed by this menu, not another toggle read
         // that could turn an old Disconnect into Connect after core exit.
@@ -909,11 +931,25 @@ public sealed partial class MainWindow : Window
         var validation = new TextBlock { TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetLiveSetting(validation, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
         var panel = new StackPanel { Spacing = 16 };
-        panel.Children.Add(name); panel.Children.Add(url); panel.Children.Add(validation);
-        var dialog = new ContentDialog { Title = L.T("编辑订阅"), Content = panel, PrimaryButtonText = L.T("保存"),
+        var options = record.Options ?? new();
+        var words = new TextBox { Header = L.T("隐藏名称包含这些词的节点"), PlaceholderText = L.T("例如：剩余, 到期, 官网"), Text = options.HiddenWords };
+        var multiplier = new NumberBox { Header = L.T("隐藏倍率高于此值的节点"), PlaceholderText = L.T("不限"), Value = options.MaxMultiplier ?? double.NaN, Minimum = 0 };
+        var hourChoices = new int?[] { null }.Concat(SubscriptionCheckOptions.Choices.Where(hours => hours > 0).Select(hours => (int?)hours)).ToArray();
+        var hours = new ComboBox { Header = L.T("自动检查间隔"), HorizontalAlignment = HorizontalAlignment.Stretch,
+            ItemsSource = hourChoices.Select(value => value is { } own ? L.F($"每 {own} 小时") : L.T("跟随通用设置")).ToArray(),
+            SelectedIndex = Math.Max(0, Array.IndexOf(hourChoices, options.CheckHours)) };
+        var agent = new TextBox { Header = "User-Agent", PlaceholderText = SubscriptionImporter.DefaultUserAgent, Text = options.UserAgent };
+        var more = new StackPanel { Spacing = 12 };
+        foreach (var field in new FrameworkElement[] { words, multiplier, hours, agent }) more.Children.Add(field);
+        panel.Children.Add(name); panel.Children.Add(url);
+        if (editableRemote) panel.Children.Add(new Expander { Header = L.T("更多"), Content = more, IsExpanded = record.Options is { } set && set != new SubscriptionOptions(),
+            HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch });
+        panel.Children.Add(validation);
+        var dialog = new ContentDialog { Title = L.T("编辑订阅"), Content = new ScrollViewer { Content = panel, MaxHeight = 480 }, PrimaryButtonText = L.T("保存"),
             CloseButtonText = L.T("取消"), XamlRoot = RootGrid.XamlRoot, RequestedTheme = RootGrid.ActualTheme,
             DefaultButton = ContentDialogButton.Primary };
         string? acceptedSource = null, acceptedName = null;
+        SubscriptionOptions? acceptedOptions = null;
         dialog.PrimaryButtonClick += (dialogSender, args) =>
         {
             acceptedSource = acceptedName = null;
@@ -931,6 +967,13 @@ public sealed partial class MainWindow : Window
                     throw new InvalidDataException(L.T("本地订阅的来源不可在此修改。"));
                 // Validate before the existing refresh/review lifecycle can
                 // retire evidence or report an invalid source as unchanged.
+                if (!SubscriptionOptions.ValidUserAgent(agent.Text.Trim())) throw new InvalidDataException(L.T("User-Agent 只能包含英文、数字和符号。"));
+                acceptedOptions = new SubscriptionOptions
+                {
+                    UserAgent = agent.Text.Trim(), CheckHours = hourChoices[Math.Max(0, hours.SelectedIndex)],
+                    HiddenWords = SubscriptionOptions.NormalizeWords(words.Text) ?? throw new InvalidDataException(L.T("隐藏词最多 24 个，每个不超过 48 字。")),
+                    MaxMultiplier = double.IsFinite(multiplier.Value) && multiplier.Value > 0 ? multiplier.Value : null,
+                };
                 acceptedSource = SubscriptionImporter.ResolveEditedRemoteSource(record, url.Text) ?? record.Source;
                 acceptedName = name.Text;
             }
@@ -974,7 +1017,7 @@ public sealed partial class MainWindow : Window
                 _failedRetries.BeginOperation();
                 _failedRetries.Retire(record);
                 RetireRefreshPresentation(record);
-                var (result, subject) = await UpdateSubscriptionWithReviewAsync(record, confirmedName, confirmedSource, token);
+                var (result, subject) = await UpdateSubscriptionWithReviewAsync(record, confirmedName, confirmedSource, token, options: acceptedOptions);
                 acknowledgedSave = result == ProfileRefreshResult.Updated;
                 token.ThrowIfCancellationRequested();
                 ReportRefreshPresentation(subject, result);
@@ -1076,6 +1119,7 @@ public sealed partial class MainWindow : Window
     private void StopDiagnostics_Click(object sender, RoutedEventArgs e) => CancelProbe(_diagnosticsCancellation);
     private void StopNodeTest_Click(object sender, RoutedEventArgs e) => CancelProbe(_nodeProbeCancellation);
 
+    private static string[] StrategyNames() => [L.T("最低延迟"), L.T("故障切换"), L.T("负载均衡")];
     private string PreferencesPath => Path.Combine(Path.GetDirectoryName(_themePath)!, "preferences.bin");
     private Preferences ReadPreferenceControls(string? explicitDomainDraft = null)
     {
@@ -1084,7 +1128,7 @@ public sealed partial class MainWindow : Window
         return new Preferences((SubscriptionComboBox.SelectedItem as SubscriptionRecord)?.Id ?? _missingSubscriptionId,
             (NodeComboBox.SelectedItem as ProxyNode)?.Id ?? _missingFixedNodeId, RoutingSelector.SelectedIndex, DnsSelector.SelectedIndex,
             Ipv6Toggle.IsOn, StunToggle.IsOn, CustomDnsBox.Text.Trim(), TunToggle.IsOn, ChinaDirectToggle.IsOn, ChainToggle.IsOn,
-            chain.Subscription, chain.Node, explicitDomainDraft ?? _domainDraft.Committed);
+            chain.Subscription, chain.Node, explicitDomainDraft ?? _domainDraft.Committed, _nameRules, Math.Max(0, StrategySelector.SelectedIndex));
     }
 
     private sealed record DnsValidationReveal(PageVisitMemory.Visit? Visit, int Index, string Draft, string Message)
@@ -1275,6 +1319,28 @@ public sealed partial class MainWindow : Window
         return false;
     }
 
+    // A crash, a kill or a power cut must not lose choices made since the last connection.
+    private void SchedulePreferenceSave()
+    {
+        if (!_dataLoaded || _closed || _shuttingDown || PreviewFixtures.Demo) return;
+        if (_preferenceSaveTimer is null)
+        {
+            _preferenceSaveTimer = DispatcherQueue.CreateTimer();
+            _preferenceSaveTimer.Interval = TimeSpan.FromSeconds(1);
+            _preferenceSaveTimer.IsRepeating = false;
+            _preferenceSaveTimer.Tick += (_, _) => { if (!_closed && !_shuttingDown) TrySavePreferences(); };
+        }
+        _preferenceSaveTimer.Stop();
+        _preferenceSaveTimer.Start();
+    }
+
+    private void EndWindowsSession()
+    {
+        if (_closed) return;
+        _model.RestoreSystemProxy();
+        if (!_shuttingDown) TrySavePreferences();
+    }
+
     private bool TrySavePreferences(string? explicitDomainDraft = null)
     {
         // Until the library has been read the selectors are empty; saving now would overwrite the stored choices.
@@ -1321,6 +1387,7 @@ public sealed partial class MainWindow : Window
             SyncQuickSelection();
             RoutingSelector.SelectedIndex = Math.Clamp(value.Mode, 0, 2);
             DnsSelector.SelectedIndex = Math.Clamp(value.Dns, 0, 3);
+            StrategySelector.SelectedIndex = Math.Clamp(value.Strategy, 0, 2);
             Ipv6Toggle.IsOn = value.Ipv6; StunToggle.IsOn = value.Stun; CustomDnsBox.Text = value.CustomDns;
             TunToggle.IsOn = value.Tun; ChinaDirectToggle.IsOn = value.ChinaDirect; ChainToggle.IsOn = value.Chain;
             ChainSubscription.SelectedItem = _model.Subscriptions.FirstOrDefault(item => item.Id == value.ChainSubscriptionId);
@@ -1328,6 +1395,8 @@ public sealed partial class MainWindow : Window
             _unresolvedChain.Restore(value.ChainSubscriptionId, value.ChainNodeId,
                 (ChainSubscription.SelectedItem as SubscriptionRecord)?.Id, (ChainNode.SelectedItem as ProxyNode)?.Id);
             RefreshChainPlaceholders();
+            _nameRules = value.NameRules ?? "";
+            UpdateNameRulesDetail();
             _domainDraft.Restore(value.DomainRules);
             DomainRulesBox.Text = _domainDraft.Committed;
             return true;
@@ -1347,6 +1416,8 @@ public sealed partial class MainWindow : Window
         var appearanceSave = _appearanceWriter?.CloseAndDrainAsync() ?? Task.CompletedTask;
         AbandonPageRestore();
         Strand.Settle();
+        _preferenceSaveTimer?.Stop();
+        ClearTimedDisconnect();
         TrySavePreferences();
         RetireQualityReport();
         RetireProbeRefresh();

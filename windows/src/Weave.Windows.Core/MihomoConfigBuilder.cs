@@ -88,7 +88,7 @@ public sealed class MihomoConfigBuilder
         {
             ["DEFAULT"] = ProxyChain.Enabled(options) ? "WEAVE-CHAIN" : selectedNodeId is null ? AutomaticGroup(selectedSubscription) : FixedGroup(selectedSubscription, selectedNodeId),
         };
-        var targets = activeRoutes.Select(route => route.Target).Where(target => target.Kind == RouteKind.FixedNode).ToList();
+        var targets = Targets(activeRoutes, options).Where(target => target.Kind == RouteKind.FixedNode).ToList();
         if (selectedNodeId is not null) targets.Add(RouteTarget.Fixed(selectedSubscription.Id, selectedNodeId));
         foreach (var target in targets)
         {
@@ -122,11 +122,16 @@ public sealed class MihomoConfigBuilder
         IEnumerable<WindowsAppRoute> activeRoutes, string? selectedSubscriptionId, WindowsNetworkOptions options)
     {
         if (options.RoutingMode == RoutingMode.Direct) return [];
-        var requiredIds = activeRoutes.Select(route => route.Target.SubscriptionId).Where(id => id is not null).ToHashSet();
+        var requiredIds = Targets(activeRoutes, options).Select(target => target.SubscriptionId).Where(id => id is not null).ToHashSet();
         requiredIds.Add(selectedSubscriptionId);
+        var shared = Targets(activeRoutes, options).Where(target => target.IsShared).ToArray();
         if (ProxyChain.Enabled(options)) requiredIds.Add(options.ChainEntrySubscriptionId);
-        return subscriptions.Where(item => item.Nodes.Count > 0 && requiredIds.Contains(item.Id)).ToList();
+        return subscriptions.Where(item => item.Nodes.Count > 0 && (requiredIds.Contains(item.Id) || shared.Any(target => item.Nodes.Any(target.Accepts)))).ToList();
     }
+
+    // Rules only count in rule mode, for apps as for groups of websites.
+    private static IEnumerable<RouteTarget> Targets(IEnumerable<WindowsAppRoute> activeRoutes, WindowsNetworkOptions options) =>
+        activeRoutes.Select(route => route.Target).Concat(options.RoutingMode == RoutingMode.Rule ? options.Services.Select(route => route.Target) : []);
 
     private static string BuildYaml(
         IReadOnlyList<SubscriptionRecord> subscriptions,
@@ -151,6 +156,7 @@ public sealed class MihomoConfigBuilder
             : FixedGroup(selectedSubscription, selectedNodeId);
         var builder = new StringBuilder();
         addressSpace = AppendNetworkSettings(builder, options, mixedPort, controllerPort, secret);
+        AppendSniffer(builder);
 
         // DIRECT is built into Mihomo; redefining it is a duplicate-name error.
         if (ProxyChain.Enabled(options)) builder.AppendLine(ProxyChain.Build(byId, selectedSubscription, selectedNodeId, options));
@@ -159,9 +165,10 @@ public sealed class MihomoConfigBuilder
         // zero, so its automatic group has no initial/periodic health schedule.
         // Enable the existing lazy schedule only for actual automatic routes,
         // not for fixed/chain-only providers.
-        var automatic = routes.Where(route => route.Target.Kind == RouteKind.Automatic)
-            .Select(route => route.Target.SubscriptionId).ToHashSet(StringComparer.Ordinal);
+        var automatic = Targets(routes, options).Where(target => target.Kind == RouteKind.Automatic)
+            .Select(target => target.SubscriptionId).ToHashSet(StringComparer.Ordinal);
         if (selectedNodeId is null && !ProxyChain.Enabled(options)) automatic.Add(selectedSubscription.Id);
+        if (automatic.Contains(RouteTarget.AllSubscriptions)) automatic.UnionWith(subscriptions.Select(subscription => subscription.Id));
         builder.AppendLine("proxy-providers:");
         foreach (var subscription in subscriptions)
         {
@@ -186,23 +193,34 @@ public sealed class MihomoConfigBuilder
             builder.AppendLine("    type: select");
             builder.AppendLine("    proxies: [WEAVE-CHAIN-EXIT]");
         }
-        foreach (var subscription in subscriptions)
+        foreach (var (id, words) in subscriptions.Select(subscription => (subscription.Id, Words: (string?)null))
+            .Concat(Targets(routes, options).Where(target => target.Kind == RouteKind.Automatic && (target.Words is not null || target.IsShared))
+                .Select(target => (target.SubscriptionId!, target.Words)).Distinct()))
         {
-            builder.AppendLine($"  - name: {YamlString(AutomaticGroup(subscription))}");
-            builder.AppendLine("    type: url-test");
+            var shared = id == RouteTarget.AllSubscriptions;
+            builder.AppendLine($"  - name: {YamlString(AutomaticGroup(id, words))}");
+            builder.AppendLine("    type: " + options.AutomaticStrategy switch
+            {
+                AutomaticStrategy.Failover => "fallback",
+                AutomaticStrategy.LoadBalance => "load-balance",
+                _ => "url-test",
+            });
             builder.AppendLine("    use:");
-            builder.AppendLine($"      - {YamlString(ProviderName(subscription))}");
+            foreach (var subscription in shared ? subscriptions : [byId[id]]) builder.AppendLine($"      - {YamlString(ProviderName(subscription))}");
+            // The prefix is part of the name that the core compares.
+            if (words is not null) builder.AppendLine($"    filter: {YamlString($"(?i)^{(shared ? NodePrefix("[^:]+") : RegexEscape(NodePrefix(id)))}.*({string.Join('|', words.Split(", ").Select(RegexEscape))})")}");
             builder.AppendLine($"    url: {NodeHealthCheckUrl}");
             builder.AppendLine($"    interval: {AutomaticHealthIntervalSeconds}");
             builder.AppendLine($"    expected-status: {YamlString(NodeHealthExpectedStatus)}");
             builder.AppendLine("    lazy: true");
-            builder.AppendLine("    tolerance: 50");
+            // One website keeps one address, so that its sign-in survives.
+            if (options.AutomaticStrategy == AutomaticStrategy.LoadBalance) builder.AppendLine("    strategy: consistent-hashing");
+            if (options.AutomaticStrategy == AutomaticStrategy.LowestLatency) builder.AppendLine("    tolerance: 50");
             builder.AppendLine("    timeout: 5000");
             builder.AppendLine("    max-failed-times: 2");
         }
 
-        var fixedTargets = routes
-            .Select(route => route.Target)
+        var fixedTargets = Targets(routes, options)
             .Where(target => target.Kind == RouteKind.FixedNode)
             .ToList();
         if (selectedNodeId is not null)
@@ -238,6 +256,7 @@ public sealed class MihomoConfigBuilder
             builder.AppendLine($"      - {YamlString(AutomaticGroup(subscription))}");
         }
 
+        if (options.RoutingMode == RoutingMode.Rule) ServiceRoutes.AppendProviders(builder, options.Services);
         builder.AppendLine("rules:");
         if (options.BlockUdpStun)
         {
@@ -253,10 +272,9 @@ public sealed class MihomoConfigBuilder
             foreach (var rule in ProcessRuleCompiler.Compile(routes, byId))
                 builder.AppendLine($"  - {YamlString(rule)}");
             foreach (var rule in options.DomainRules.Where(rule => rule.Kind != "PROCESS-PATH")) builder.AppendLine($"  - {YamlString(rule.Compile())}");
-            builder.AppendLine("  - IP-CIDR,10.0.0.0/8,DIRECT,no-resolve");
-            builder.AppendLine("  - IP-CIDR,172.16.0.0/12,DIRECT,no-resolve");
-            builder.AppendLine("  - IP-CIDR,192.168.0.0/16,DIRECT,no-resolve");
-            builder.AppendLine("  - IP-CIDR6,fc00::/7,DIRECT,no-resolve");
+            foreach (var rule in ServiceRoutes.Rules(options.Services, byId)) builder.AppendLine($"  - {YamlString(rule)}");
+            foreach (var network in LocalNetworks)
+                builder.AppendLine($"  - {(network.Contains(':') ? "IP-CIDR6" : "IP-CIDR")},{network},DIRECT,no-resolve");
             if (options.ChinaDirect)
             {
                 builder.AppendLine("  - GEOSITE,cn,DIRECT");
@@ -265,6 +283,38 @@ public sealed class MihomoConfigBuilder
         }
         builder.AppendLine(options.RoutingMode == RoutingMode.Direct ? "  - MATCH,DIRECT" : "  - MATCH,DEFAULT");
         return builder.ToString();
+    }
+
+    // Loopback, private, link-local and multicast ranges never belong on a remote node.
+    private static readonly string[] LocalNetworks =
+    [
+        "127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "224.0.0.0/4",
+        "255.255.255.255/32", "::1/128", "fc00::/7", "fe80::/10", "ff00::/8",
+    ];
+
+    // Windows compares the answers for its own connectivity test names with fixed addresses. A
+    // fake address there makes the taskbar report "no internet" and Store apps stay offline.
+    private static readonly string[] RealAddressNames =
+    [
+        "*.lan", "*.local", "*.home.arpa", "localhost", "+.msftconnecttest.com", "+.msftncsi.com", "time.windows.com",
+    ];
+
+    // Apps that resolve names themselves (their own DoH, a cached address) reach the core as a bare
+    // address. The sniffed host lets domain rules apply; the destination itself is never replaced.
+    private static void AppendSniffer(StringBuilder builder)
+    {
+        builder.AppendLine("sniffer:");
+        builder.AppendLine("  enable: true");
+        builder.AppendLine("  force-dns-mapping: false");
+        builder.AppendLine("  parse-pure-ip: true");
+        builder.AppendLine("  override-destination: false");
+        builder.AppendLine("  sniff:");
+        builder.AppendLine("    TLS:");
+        builder.AppendLine("      ports: [443, 8443]");
+        builder.AppendLine("    HTTP:");
+        builder.AppendLine("      ports: [80, 8080-8880]");
+        builder.AppendLine("    QUIC:");
+        builder.AppendLine("      ports: [443, 8443]");
     }
 
     private static TunAddressSpace? AppendNetworkSettings(StringBuilder builder, WindowsNetworkOptions options, int mixedPort, int controllerPort, string secret)
@@ -313,18 +363,27 @@ public sealed class MihomoConfigBuilder
         builder.AppendLine("  default-nameserver: ['https://223.5.5.5/dns-query', 'https://1.1.1.1/dns-query']");
         builder.AppendLine("  respect-rules: true");
         builder.AppendLine("  fake-ip-filter:");
-        builder.AppendLine("    - '*.lan'");
-        builder.AppendLine("    - '*.local'");
-        builder.AppendLine("    - '*.home.arpa'");
+        foreach (var name in RealAddressNames) builder.AppendLine($"    - {YamlString(name)}");
         builder.AppendLine("  nameserver:");
         foreach (var endpoint in DnsEndpoints(options))
         {
             builder.AppendLine($"    - {YamlString(endpoint)}");
         }
 
+        var names = NameRules.Parse(options.NameRulesText);
+        if (names.Resolvers.Count > 0)
+        {
+            builder.AppendLine("  nameserver-policy:");
+            foreach (var (name, resolver) in names.Resolvers) builder.AppendLine($"    {YamlString(name)}: {YamlString(resolver)}");
+        }
         builder.AppendLine("  proxy-server-nameserver:");
         builder.AppendLine("    - 'https://223.5.5.5/dns-query'");
         builder.AppendLine("    - 'https://1.1.1.1/dns-query'");
+        if (names.Hosts.Count > 0)
+        {
+            builder.AppendLine("hosts:");
+            foreach (var (name, addresses) in names.Hosts) builder.AppendLine($"  {YamlString(name)}: [{string.Join(", ", addresses.Select(YamlString))}]");
+        }
         return addressSpace;
     }
 
@@ -510,7 +569,9 @@ public sealed class MihomoConfigBuilder
 
     private static string ProviderFileName(SubscriptionRecord subscription) => $"{ProviderName(subscription)}.yaml";
 
-    internal static string AutomaticGroup(SubscriptionRecord subscription) => $"sub-{subscription.Id}-auto";
+    internal static string AutomaticGroup(SubscriptionRecord subscription) => AutomaticGroup(subscription.Id, null);
+    internal static string AutomaticGroup(string subscriptionId, string? words) =>
+        $"sub-{subscriptionId}-auto" + (words is null ? "" : "-" + SubscriptionImporter.Hash(words)[..12]);
 
     private static string FixedGroup(SubscriptionRecord subscription, string nodeId) => $"node-{subscription.Id}-{nodeId}";
 
@@ -520,6 +581,13 @@ public sealed class MihomoConfigBuilder
         var builder = new StringBuilder();
         foreach (var character in value)
         {
+            // Mihomo splits a filter into several expressions at every backtick.
+            if (character == '`')
+            {
+                builder.Append(@"\x60");
+                continue;
+            }
+
             if (meta.IndexOf(character) >= 0)
             {
                 builder.Append('\\');

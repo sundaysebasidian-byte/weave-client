@@ -146,6 +146,54 @@ public static class WeaveThemeOwnedInput {
     if (Test-Path $env:WEAVE_STARTUP_DIAGNOSTIC) { throw 'Desktop wrote a startup failure diagnostic' }
     Get-Content ($env:WEAVE_UI_CAPTURE + '.interaction.txt')
     'PASS: UI Automation navigated all six pages; saved close-to-exit preference exits cleanly.' | Tee-Object (Join-Path $OutputDirectory 'desktop-interaction.txt')
+
+    # A setting is on disk shortly after it changes, and the end of the Windows session closes the app in order.
+    $preferences = Join-Path $data 'preferences.bin'
+    if (Test-Path $preferences) { Remove-Item -LiteralPath $preferences }
+    foreach ($name in @('WEAVE_UI_SELF_TEST','WEAVE_APPEARANCE_UPDATE_SELF_TEST')) { [Environment]::SetEnvironmentVariable($name, $null) }
+    $env:WEAVE_UI_CAPTURE = Join-Path $OutputDirectory 'session-end.png'
+    $process.Dispose()
+    $process = Start-Process -FilePath $AppPath -WorkingDirectory (Split-Path $AppPath -Parent) -PassThru
+    $deadline = [DateTime]::UtcNow.AddSeconds(30)
+    while (-not (Test-Path ($env:WEAVE_UI_CAPTURE + '.ready')) -and -not $process.HasExited -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 100 }
+    if ($process.HasExited -or -not (Test-Path ($env:WEAVE_UI_CAPTURE + '.ready'))) { throw 'Second startup did not complete' }
+    $process.Refresh()
+    $handle = $process.MainWindowHandle
+    $window = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
+    function Find-Control([string] $id) {
+        $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants,
+            [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::AutomationIdProperty, $id))
+    }
+    ([System.Windows.Automation.SelectionItemPattern](Find-Control 'Nav3').GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern)).Select()
+    Start-Sleep -Milliseconds 500
+    ([System.Windows.Automation.TogglePattern](Find-Control 'StunToggle').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)).Toggle()
+    $deadline = [DateTime]::UtcNow.AddSeconds(10)
+    while (-not (Test-Path $preferences) -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 100 }
+    if (-not (Test-Path $preferences)) { throw 'A changed setting was not saved while the app kept running' }
+    Add-Type -Namespace WeaveTest -Name Session -MemberDefinition '[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern System.IntPtr SendMessageTimeout(System.IntPtr window, uint message, System.IntPtr w, System.IntPtr l, uint flags, uint timeout, out System.IntPtr result);'
+    $result = [IntPtr]::Zero
+    [WeaveTest.Session]::SendMessageTimeout($handle, 0x16, [IntPtr]::new(1), [IntPtr]::Zero, 2, 8000, [ref]$result) | Out-Null
+    if (-not $process.WaitForExit(10000)) { throw 'The end of the Windows session did not close the app' }
+    if ($process.ExitCode -ne 0) { throw "Session end failed: $($process.ExitCode)" }
+    'PASS: a changed setting is saved while running; the end of the Windows session closes the app cleanly.' | Tee-Object (Join-Path $OutputDirectory 'desktop-session-end.txt')
+
+    # Started by Windows after signing in, Weave stays in the tray until it is opened.
+    $env:WEAVE_UI_CAPTURE = $null
+    $process.Dispose()
+    $process = Start-Process -FilePath $AppPath -ArgumentList '--background' -WorkingDirectory (Split-Path $AppPath -Parent) -PassThru
+    Start-Sleep -Seconds 8
+    $process.Refresh()
+    if ($process.HasExited) { throw 'The background start ended by itself' }
+    if ($process.MainWindowHandle -ne [IntPtr]::Zero) { throw 'The background start showed a window' }
+    $second = Start-Process -FilePath $AppPath -WorkingDirectory (Split-Path $AppPath -Parent) -PassThru
+    if (-not $second.WaitForExit(15000)) { $second.Kill(); throw 'A second start did not hand over to the running app' }
+    $deadline = [DateTime]::UtcNow.AddSeconds(10)
+    do { Start-Sleep -Milliseconds 200; $process.Refresh() } while ($process.MainWindowHandle -eq [IntPtr]::Zero -and [DateTime]::UtcNow -lt $deadline)
+    if ($process.MainWindowHandle -eq [IntPtr]::Zero) { throw 'The app in the tray could not be opened' }
+    if (-not $process.CloseMainWindow() -or -not $process.WaitForExit(10000)) { throw 'The opened window did not close the app' }
+    if ($process.ExitCode -ne 0) { throw "Exit after a background start failed: $($process.ExitCode)" }
+    if (Test-Path $env:WEAVE_STARTUP_DIAGNOSTIC) { throw 'The background start wrote a failure diagnostic' }
+    'PASS: a background start stays in the tray and opens on the next start.' | Tee-Object (Join-Path $OutputDirectory 'desktop-background-start.txt')
 } finally {
     if ($process) {
         if (-not $process.HasExited) { $process.Kill(); $process.WaitForExit(10000) | Out-Null }

@@ -22,7 +22,7 @@ public sealed class WindowsRefreshTests(ITestOutputHelper output)
     [InlineData("proxies: bad")]
     [InlineData("proxy-providers: []")]
     [InlineData("proxy-providers: {remote: {type: http, url: 'https://example.com/sub'}}")]
-    [InlineData("proxy-providers: {partial: {type: inline, filter: foo, payload: []}}")]
+    [InlineData("proxy-providers: {partial: {type: inline, filter: '(', payload: []}}")]
     public void InvalidProviderDoesNotPartiallyOverwriteImportedNodes(string malformed)
     {
         using var importer = new SubscriptionImporter();

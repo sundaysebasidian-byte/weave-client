@@ -44,7 +44,8 @@ internal sealed class DefaultAutomaticExit
 
     internal string? ReadMember(JsonElement value)
     {
-        if (!ReadGroup(value, Group, "URLTest", _memberIds.Keys, out var now) ||
+        // A load balancer has no single member at a time.
+        if (!ReadGroup(value, Group, "URLTest", _memberIds.Keys, out var now) && !ReadGroup(value, Group, "Fallback", _memberIds.Keys, out now) ||
             !value.TryGetProperty("fixed", out var fixedName) || fixedName.ValueKind != JsonValueKind.String ||
             fixedName.GetString() != "" || !_memberIds.TryGetValue(now!, out var id)) return null;
         return id;

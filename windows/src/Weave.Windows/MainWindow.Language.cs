@@ -25,6 +25,7 @@ public sealed partial class MainWindow
             L.Language = next;
             RootGrid.Language = next;
             RefreshAppearanceLanguage();
+            RefreshOptions(StrategySelector, StrategyNames());
             RefreshOptions(DnsSelector, new[] { L.T("加密 DNS"), L.T("广告过滤"), L.T("家庭过滤"), L.T("自订 DNS") });
             RefreshOptions(RoutingSelector, new[] { L.T("规则"), L.T("全局"), L.T("直连") });
             // A temporary SelectedIndex=-1 must not clear the user's fixed-node selection.
@@ -33,6 +34,7 @@ public sealed partial class MainWindow
             finally { _initialized = initialized; }
             foreach (var record in _model.Subscriptions) record.RefreshLanguage();
             foreach (var route in _model.AppRoutes) route.RefreshLanguage();
+            RefreshServices();
             ScheduleSavedRouteSearch();
             if (DiagnosticResults.ItemsSource is IEnumerable<ProbeResult> probes)
                 foreach (var probe in probes) probe.RefreshLanguage();

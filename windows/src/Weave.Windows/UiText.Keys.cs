@@ -8,6 +8,13 @@ public sealed partial class UiText
     public string ChooseExecutable => L.T("选择程序");
     public string NoNodesMatchFilters => L.T("没有符合当前筛选条件的节点。");
     public string ClearNodeFilterLabel => L.T("清除筛选");
+    public string StartAfterSignIn => L.T("登录 Windows 后自动启动");
+    public string ConnectOnOpen => L.T("启动后自动连接");
+    public string TimedDisconnectLabel => L.T("定时断开");
+    public string WebsiteGroups => L.T("网站分组");
+    public string AddWebsiteGroup => L.T("添加网站分组");
+    public string AddRuleList => L.T("添加规则列表");
+    public string NameResolution => L.T("域名解析");
     public string AutomaticWindowsUpdates => L.T("自动检查更新");
     public string CheckWindowsUpdates => L.T("检查更新");
     public string NavOverview => L.T("首页");
@@ -71,7 +78,7 @@ public sealed partial class UiText
     public string NodeSpecificNodeRoutingOnly => L.T("固定节点（仅固定节点时使用）");
     public string Delete => L.T("删除");
     public string CustomDomainIPRules => L.T("自订域名 / IP 规则");
-    public string OneRulePerLineDOMAINSUFFIXExample => L.T("每行一条：DOMAIN-SUFFIX,example.com,DIRECT。也可使用 PROXY 或 REJECT；支持 DOMAIN、IP-CIDR、IP-CIDR6。应用规则优先。");
+    public string OneRulePerLineDOMAINSUFFIXExample => L.T("每行一条：DOMAIN-SUFFIX,example.com,DIRECT。也可使用 PROXY 或 REJECT；支持 DOMAIN、IP-CIDR、IP-CIDR6。应用规则优先也可以直接粘贴 Clash 规则或整份配置。");
     public string ValidateAndSave => L.T("检查并保存规则");
     public string RestoreSavedRules => L.T("恢复已保存文本");
     public string PreviewCustomRules => L.T("离线匹配预览");
@@ -93,7 +100,7 @@ public sealed partial class UiText
     public string QRImage => L.T("二维码图片");
     public string CameraScan => L.T("摄像头扫描");
     public string PasteConfiguration => L.T("粘贴配置内容");
-    public string ClashMihomoYAMLBase64 => L.T("或粘贴 Clash/Mihomo 配置或单节点链接（Shadowsocks、Trojan、SOCKS5）");
+    public string ClashMihomoYAMLBase64 => L.T("或粘贴节点链接、Clash/Mihomo、sing-box、Xray 或 WireGuard 配置");
     public string ImportText => L.T("导入粘贴内容");
     public string YourLibrary => L.T("已导入订阅");
     public string SelectASubscriptionToViewItsNodes => L.T("选择订阅查看节点；可多选导出。导出的配置含连接凭据，请只分享给可信任的人。");
@@ -178,5 +185,13 @@ public sealed partial class UiText
     public string NetworkLabel => L.T("网络");
     public string NodeQuality => L.T("节点质量");
     public string ProxyLabel => L.T("代理");
+    public string EncryptedBackupLabel => L.T("加密备份");
+    public string EncryptedBackupNote => L.T("订阅、分流和域名解析，与安卓、Mac 版通用。");
+    public string ExportBackup => L.T("导出备份");
+    public string RestoreBackup => L.T("恢复备份");
+    public string SpeedTestLabel => L.T("测速");
+    public string TrafficDiaryLabel => L.T("流量记录");
+    public string AutomaticStrategyLabel => L.T("自动选择");
+    public string AutomaticStrategyHelp => L.T("最低延迟：用最快的节点。故障切换：用列表里第一个可用的节点。负载均衡：把不同网站分到不同节点，出口 IP 会不同。");
     public string SyncNote => L.T("手机与电脑连接同一网络，不上传云端；链接和二维码含密钥，请勿公开。");
 }

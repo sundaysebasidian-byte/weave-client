@@ -4,7 +4,8 @@ using Weave.Windows.Core;
 namespace Weave.Windows;
 
 internal sealed record Preferences(string? SubscriptionId, string? NodeId, int Mode, int Dns, bool Ipv6, bool Stun, string CustomDns,
-        bool Tun = true, bool ChinaDirect = true, bool Chain = false, string? ChainSubscriptionId = null, string? ChainNodeId = null, string DomainRules = "");
+        bool Tun = true, bool ChinaDirect = true, bool Chain = false, string? ChainSubscriptionId = null, string? ChainNodeId = null, string DomainRules = "",
+        string NameRules = "", int Strategy = 0);
 
 internal sealed class WeaveAppModel : IAsyncDisposable
 {
@@ -12,6 +13,7 @@ internal sealed class WeaveAppModel : IAsyncDisposable
     private volatile bool _previewConnected;
     private readonly SubscriptionVault _vault;
     private readonly AppRouteStore _routeStore;
+    private ServiceRouteStore ServiceStore => new(Path.Combine(_dataDirectory, "service-routes.bin"));
     private readonly SubscriptionImporter _importer;
     private readonly MihomoConfigBuilder _configBuilder = new();
     private readonly WindowsSystemProxy _systemProxy;
@@ -36,6 +38,8 @@ internal sealed class WeaveAppModel : IAsyncDisposable
     public long NetworkRevision => Interlocked.Read(ref _networkRevision);
     /// <summary>May be raised on a worker thread; subscribers must marshal to the UI thread.</summary>
     public event EventHandler? StatusChanged;
+    /// <summary>The core stopped although nobody asked for it. Raised on a worker.</summary>
+    internal event EventHandler? CoreLost;
     public WindowsNetworkOptions NetworkOptions { get; set; } = new();
 
     public WeaveAppModel()
@@ -69,6 +73,34 @@ internal sealed class WeaveAppModel : IAsyncDisposable
     public ObservableCollection<SubscriptionRecord> Subscriptions { get; } = new();
 
     public ObservableCollection<WindowsAppRoute> AppRoutes { get; } = new();
+
+    /// <summary>Replaced as a whole after it was saved.</summary>
+    internal IReadOnlyList<ServiceRoute> Services { get; private set; } = [];
+
+    /// <summary>Everything that names a subscription or node besides the default exit.</summary>
+    internal WindowsAppRoute[] RoutesInUse => [.. AppRoutes, .. Services.Select(route => route.AsAppRoute())];
+
+    internal async Task SaveServiceAsync(ServiceRoute route)
+    {
+        RequireLibraryReady();
+        if (route.Target.Kind is RouteKind.Automatic or RouteKind.FixedNode)
+            _ = ProcessRuleCompiler.CompileTarget(route.Target, Subscriptions.ToDictionary(record => record.Id, StringComparer.Ordinal), route.DisplayName);
+        await SaveServicesAsync(Services.Any(item => item.Id == route.Id)
+            ? Services.Select(item => item.Id == route.Id ? route : item).ToArray() : [.. Services, route]);
+    }
+
+    internal Task<(string Address, RuleList List)> DownloadListAsync(string source, CancellationToken token) => _importer.DownloadListAsync(source, token);
+
+    internal Task RemoveServiceAsync(string id) => SaveServicesAsync(Services.Where(route => route.Id != id).ToArray());
+
+    private async Task SaveServicesAsync(ServiceRoute[] next)
+    {
+        RequireLibraryReady();
+        try { await Task.Run(() => ServiceStore.Save(next)); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        { throw new IOException(L.T("分流规则未保存，原有规则未变。请关闭占用规则文件的程序或检查可用空间，然后重试。"), error); }
+        Services = next;
+    }
 
     public bool IsConnected => _previewConnected || _broker?.IsReady == true || _process?.IsReady == true;
 
@@ -131,13 +163,17 @@ internal sealed class WeaveAppModel : IAsyncDisposable
         {
             _systemProxy.Recover();
             var retained = RuntimeSession.Recover(Path.Combine(_dataDirectory, "runtime-sessions")).Retained > 0;
-            return (Retained: retained, Subscriptions: _vault.List(), Routes: _routeStore.Load(), Preferences: ReadPreferences());
+            return (Retained: retained, Subscriptions: _vault.List(), Routes: _routeStore.Load(), Services: ServiceStore.Load(), Preferences: ReadPreferences());
         }, token);
         token.ThrowIfCancellationRequested();
         InitialPreferences = loaded.Preferences;
+        Services = loaded.Services;
         _runtimeCleanupPending = loaded.Retained;
         Subscriptions.Clear();
         AppRoutes.Clear();
+        try { UsageStore.Restore(loaded.Subscriptions); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or
+            System.Security.Cryptography.CryptographicException or System.Text.Json.JsonException) { }
         foreach (var subscription in loaded.Subscriptions)
         {
             Subscriptions.Add(subscription);
@@ -226,7 +262,8 @@ internal sealed class WeaveAppModel : IAsyncDisposable
         Func<SubscriptionRecord, SubscriptionRecord, Task<bool>>? confirm = null)
     {
         RequireLibraryReady();
-        var record = await _importer.ImportUrlAsync(name, source, token);
+        var record = await _importer.ImportUrlAsync(name, source, token,
+            Subscriptions.FirstOrDefault(item => item.Source == (SubscriptionLink.Read(source)?.Address ?? source.Trim()))?.Options);
         return await StoreImportedAsync(record, name, token, confirm);
     }
 
@@ -265,6 +302,26 @@ internal sealed class WeaveAppModel : IAsyncDisposable
     {
         _initialConfig.RequireReady();
         _libraryPublication.RequireUsable();
+    }
+
+    internal BackupContent ReadBackup(IReadOnlyDictionary<string, string> entries, BackupContent current, CancellationToken token) =>
+        BackupDocument.ReadAdditions(entries, current, _importer, token);
+
+    /// <summary>Subscriptions first: the exits name them.</summary>
+    internal async Task AddFromBackupAsync(BackupContent added, CancellationToken token)
+    {
+        RequireLibraryReady();
+        if (added.Subscriptions.Count > 0)
+        {
+            var outcome = await _libraryPublication.CommitAndPublishAsync<SubscriptionRecord>(async () =>
+            {
+                await Task.Run(() => _vault.Merge(added.Subscriptions, token), token);
+                return added.Subscriptions;
+            }, ReplaceInCollection);
+            if (outcome.Presentation == ArchivePresentation.LibraryReopenRequired) RequireLibraryReady();
+        }
+        if (added.Services.Count > 0) await SaveServicesAsync([.. Services, .. added.Services]);
+        foreach (var route in added.Apps) await AddOrReplaceRouteAsync(route);
     }
 
     internal Task<ArchiveImportOutcome> ImportArchiveAddsAsync(IReadOnlyList<ArchivedProvider> approved, CancellationToken token)
@@ -314,7 +371,17 @@ internal sealed class WeaveAppModel : IAsyncDisposable
                     throw new InvalidOperationException(L.T(ArchiveLibraryPublication.ReopenMessage));
                 Subscriptions.Add(committed);
             }), token);
+        SaveProviderUsage();
         return new(record, ProfileImportDisposition.Added, publication.Presentation);
+    }
+
+    private ProviderUsageStore UsageStore => new(Path.Combine(_dataDirectory, "subscription-usage.bin"), new WindowsDpapiProtector());
+
+    // Only a convenience: a refresh reports the quota again.
+    private void SaveProviderUsage()
+    {
+        try { UsageStore.Save(Subscriptions); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception) { }
     }
 
     internal async Task<ArchiveImportOutcome> ImportTransferAsync(IReadOnlyList<TransferSubscription> items, CancellationToken cancellationToken = default)
@@ -369,8 +436,8 @@ internal sealed class WeaveAppModel : IAsyncDisposable
                 throw new InvalidOperationException(L.T("订阅在预览期间已变化，请重新读取"));
             RequireCurrentProfileReference(subject);
         }
-        if (AppRoutes.Any(route => route.Target.SubscriptionId is { } id && ids.Contains(id)))
-            throw new InvalidOperationException(L.T("请先删除引用此订阅的应用分流，避免应用意外改走其他出口。"));
+        if (RoutesInUse.Any(route => route.Target.SubscriptionId is { } id && ids.Contains(id)))
+            throw new InvalidOperationException(L.T("请先删除或改选引用此订阅的分流规则，避免意外改走其他出口。"));
         return _libraryPublication.CommitAndPublishAsync<SubscriptionRecord>(
             () => _vault.RemoveReviewedBatchAsync(subjects, token), subject =>
             {
@@ -390,8 +457,8 @@ internal sealed class WeaveAppModel : IAsyncDisposable
     private void EnsureSubscriptionCanBeRemoved(string id)
     {
         RequireLibraryReady();
-        if (AppRoutes.Any(route => route.Target.SubscriptionId == id))
-            throw new InvalidOperationException(L.T("请先删除引用此订阅的应用分流，避免应用意外改走其他出口。"));
+        if (RoutesInUse.Any(route => route.Target.SubscriptionId == id))
+            throw new InvalidOperationException(L.T("请先删除或改选引用此订阅的分流规则，避免意外改走其他出口。"));
     }
 
     private void RemoveFromCollection(string id)
@@ -453,7 +520,7 @@ internal sealed class WeaveAppModel : IAsyncDisposable
         if (fetched.Candidate is not { } parsed) return (ScheduledCheckOutcome.Failed, null);
         // Use the immutable captured input on the worker, not a live UI-owned record/list.
         var captured = new SubscriptionRecord { Id = subject.Id, Name = subject.Name, Source = subject.Source,
-            Payload = subject.Payload, ProviderYaml = subject.ProviderYaml, Nodes = subject.Nodes.ToList() };
+            Payload = subject.Payload, ProviderYaml = subject.ProviderYaml, Nodes = subject.Nodes.ToList(), Options = subject.Options };
         var unchanged = await Task.Run(() => ProfileRefresh.SameContents(captured,
             SubscriptionReconciliation.PreserveNodeIds(captured, parsed)), token);
         token.ThrowIfCancellationRequested();
@@ -494,11 +561,6 @@ internal sealed class WeaveAppModel : IAsyncDisposable
         RequireLibraryReady();
         RequireCurrentProfileReference(existing);
         token.ThrowIfCancellationRequested();
-        // A fresh explicit refresh no longer presents the preceding accepted
-        // report as current. Fail/decline/cancel leaves unknown, unless this
-        // exact current profile receives and accepts a new root response.
-        existing.AcceptProviderUsage(null);
-        RequireCurrentProfileReference(existing);
         var fetched = await RemoteProfileFetch.FetchAsync(_importer, existing, token);
         token.ThrowIfCancellationRequested();
         RequireLibraryReady();
@@ -541,14 +603,14 @@ internal sealed class WeaveAppModel : IAsyncDisposable
 
     internal async Task<ProfileRefreshReceipt> EditWithReportAsync(
         SubscriptionRecord existing, string name, string source, CancellationToken token,
-        Func<SubscriptionRecord, SubscriptionRecord, Task<bool>> confirm, bool requireCurrentReference)
+        Func<SubscriptionRecord, SubscriptionRecord, Task<bool>> confirm, bool requireCurrentReference, SubscriptionOptions? options = null)
     {
         RequireLibraryReady();
         if (requireCurrentReference) RequireCurrentProfileReference(existing);
         token.ThrowIfCancellationRequested();
         var remote = SubscriptionImporter.ResolveEditedRemoteSource(existing, source);
         var parsed = remote is not null
-            ? await _importer.ImportUrlAsync(name, remote, token)
+            ? await _importer.ImportUrlAsync(name, remote, token, options ?? existing.Options)
             : await _importer.ImportTextAsync(name, existing.Source, existing.ProviderYaml, token);
         return await ReviewAndReplaceAsync(existing, parsed, token, confirm, requireCurrentReference);
     }
@@ -593,7 +655,10 @@ internal sealed class WeaveAppModel : IAsyncDisposable
                 RequireLibraryReady();
                 if (requireCurrentReference) RequireCurrentProfileReference(existing);
                 if (IsCurrentProfileReference(existing))
+                {
                     existing.AcceptProviderUsageFrom(reviewed.Candidate);
+                    SaveProviderUsage();
+                }
             }
             return new(noWrite, existing);
         }
@@ -620,6 +685,7 @@ internal sealed class WeaveAppModel : IAsyncDisposable
             }), token);
         if (publication.Presentation != ArchivePresentation.Published && !directImport)
             throw new InvalidOperationException(L.T(ArchiveLibraryPublication.ReopenMessage));
+        SaveProviderUsage();
         return new(ProfileRefreshResult.Updated, updated, Presentation: publication.Presentation);
     }
 
@@ -631,7 +697,7 @@ internal sealed class WeaveAppModel : IAsyncDisposable
         RequireLibraryReady();
         token.ThrowIfCancellationRequested();
         RequireCurrentProfileReference(expected);
-        var referenced = AppRoutes.Where(route => route.Target.SubscriptionId == expected.Id && route.Target.NodeId is not null)
+        var referenced = RoutesInUse.Where(route => route.Target.SubscriptionId == expected.Id && route.Target.NodeId is not null)
             .Select(route => route.Target.NodeId!).ToHashSet(StringComparer.Ordinal);
         if (NetworkOptions.ChainEntrySubscriptionId == expected.Id && NetworkOptions.ChainEntryNodeId is { } hop) referenced.Add(hop);
         if (exitDraft.SubscriptionId == expected.Id && exitDraft.NodeId is { } exit) referenced.Add(exit);
@@ -668,6 +734,11 @@ internal sealed class WeaveAppModel : IAsyncDisposable
     public Task<bool> RemoveRouteAsync(string processName) => _routeEdits.RemoveAsync(processName);
     internal Task<bool> RemoveExactRouteAsync(WindowsAppRoute expected) => _routeEdits.RemoveExactAsync(expected);
 
+    private readonly CoreNodeScreen _nodeScreen = new();
+
+    /// <summary>Nodes that the last connection left out because the core refuses them.</summary>
+    internal string? ConnectionNotice { get; private set; }
+
     public async Task ConnectAsync(string subscriptionId, string? nodeId, CancellationToken cancellationToken)
     {
         RequireLibraryReady();
@@ -680,6 +751,7 @@ internal sealed class WeaveAppModel : IAsyncDisposable
             var routes = AppRoutes.ToArray();
             var options = NetworkOptions;
             if (IsConnected) return;
+            ConnectionNotice = null;
             // The presentation is captured from precisely these builder inputs,
             // not from controls that may change during startup or while connected.
             var appliedExit = DashboardExitSelection.Capture(options.RoutingMode, options.EnableTun,
@@ -698,6 +770,10 @@ internal sealed class WeaveAppModel : IAsyncDisposable
                 // builder/ready wait is pending, not only after core startup.
                 StatusChanged?.Invoke(this, EventArgs.Empty);
                 cancellationToken.ThrowIfCancellationRequested();
+                var executable = FindMihomo();
+                var screened = await Task.Run(() => _nodeScreen.ApplyAsync(executable,
+                    () => RuntimeSession.Reserve(Path.Combine(_dataDirectory, "runtime-sessions")),
+                    subscriptions, routes, subscriptionId, nodeId, options, cancellationToken), cancellationToken);
                 if (options.EnableTun)
                 {
                     BrokerClient broker;
@@ -713,7 +789,7 @@ internal sealed class WeaveAppModel : IAsyncDisposable
                     }
                     _broker = broker;
                     broker.Exited += (_, _) => CoreExited(broker);
-                    var profile = BrokerProfile.FromLocal(subscriptions, routes, subscriptionId, nodeId, options);
+                    var profile = BrokerProfile.FromLocal(screened.Subscriptions, screened.Routes, subscriptionId, nodeId, screened.Options);
                     BrokerRuntimeInfo runtime;
                     try { runtime = await broker.StartAsync(profile, cancellationToken).ConfigureAwait(false); }
                     catch (BrokerRequestException error)
@@ -723,22 +799,23 @@ internal sealed class WeaveAppModel : IAsyncDisposable
                             "timeout" => L.T("W-S04：核心服务启动超时。请检查其他 VPN 占用的 TUN 和 IPv4/IPv6 适配器状态后重试。"),
                             _ => L.T("W-S02：核心服务未能启动连接。请检查订阅、路由设置和其他客户端的 TUN 状态。"),
                         }, error); }
-                    PublishActiveConnection(new(runtime.MixedPort, true, runtime.ProviderNodeCounts) { TunIpv6 = broker.TunIpv6 }, appliedExit);
+                    PublishActiveConnection(new(runtime.MixedPort, true, screened.SavedCounts(runtime.ProviderNodeCounts)) { TunIpv6 = broker.TunIpv6 }, appliedExit);
                 }
                 else
                 {
-                    var executable = FindMihomo() ?? throw new FileNotFoundException(L.T("未找到 mihomo.exe。请将它放到 Windows 发行包的 runtime 目录，或设置 WEAVE_MIHOMO_PATH。"));
+                    if (executable is null) throw new FileNotFoundException(L.T("未找到 mihomo.exe。请将它放到 Windows 发行包的 runtime 目录，或设置 WEAVE_MIHOMO_PATH。"));
                     _runtimeSession = RuntimeSession.Reserve(Path.Combine(_dataDirectory, "runtime-sessions"));
-                    var bundle = await Task.Run(() => _configBuilder.Build(subscriptions, routes, subscriptionId, nodeId,
-                        options, _runtimeSession.DirectoryPath), cancellationToken);
+                    var bundle = await Task.Run(() => _configBuilder.Build(screened.Subscriptions, screened.Routes, subscriptionId, nodeId,
+                        screened.Options, _runtimeSession.DirectoryPath), cancellationToken);
                     var process = new MihomoProcess(executable);
                     _process = process;
                     process.Exited += (_, _) => CoreExited(process);
                     var validation = await process.ValidateConfigAsync(bundle, cancellationToken).ConfigureAwait(false);
                     if (!validation.IsValid) throw new InvalidDataException(L.F($"Mihomo 配置校验失败：{validation.Diagnostics}"));
                     await process.StartAsync(bundle, cancellationToken).ConfigureAwait(false);
-                    PublishActiveConnection(new(bundle.MixedPort, false, bundle.ProviderNodeCounts), appliedExit);
+                    PublishActiveConnection(new(bundle.MixedPort, false, screened.SavedCounts(bundle.ProviderNodeCounts)), appliedExit);
                 }
+                ConnectionNotice = screened.Notice;
                 if (!IsConnected) throw new IOException(L.T("核心在启动时退出，请检查权限及配置。"));
                 var endpoint = ActiveConnection ?? throw new IOException(L.T("当前连接已失效，请重新连接"));
                 // These are the same exact UI snapshots handed to both builders.
@@ -843,6 +920,9 @@ internal sealed class WeaveAppModel : IAsyncDisposable
         }
     }
 
+    /// <summary>Without this, signing out or shutting down leaves Windows pointing at a port that is gone after the next start.</summary>
+    internal void RestoreSystemProxy() => TryRecoverProxy();
+
     private Exception? TryRecoverProxy()
     {
         try { _systemProxy.Recover(); return null; }
@@ -870,7 +950,9 @@ internal sealed class WeaveAppModel : IAsyncDisposable
             }
             return true;
         });
-        if (handled) StatusChanged?.Invoke(this, EventArgs.Empty);
+        if (!handled) return;
+        StatusChanged?.Invoke(this, EventArgs.Empty);
+        CoreLost?.Invoke(this, EventArgs.Empty);
     }
 
     private async Task StopCoreAsync()

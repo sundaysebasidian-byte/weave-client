@@ -5,9 +5,11 @@ namespace Weave.Windows.Core;
 public sealed record BrokerNode(string Id, string RawName, string Protocol);
 public sealed record BrokerSubscription(string Id, string ProviderYaml, BrokerNode[] Nodes);
 public sealed record BrokerAppRoute(string ProcessName, RouteKind Kind, string? SubscriptionId, string? NodeId);
+public sealed record BrokerServiceRoute(string Id, string Entries, RouteKind Kind, string? SubscriptionId, string? NodeId, string? Words = null, bool FromList = false);
 public sealed record BrokerSettings(RoutingMode RoutingMode, bool Ipv6Enabled, bool ChinaDirect, bool BlockUdpStun,
     DnsProfile DnsProfile, string? CustomDnsEndpoint, string DomainRules,
-    string? ChainEntrySubscriptionId, string? ChainEntryNodeId);
+    string? ChainEntrySubscriptionId, string? ChainEntryNodeId, BrokerServiceRoute[]? Services = null, string NameRules = "",
+    AutomaticStrategy AutomaticStrategy = AutomaticStrategy.LowestLatency);
 
 public sealed record BrokerProfile(BrokerSubscription[] Subscriptions, BrokerAppRoute[] AppRoutes,
     string? SelectedSubscriptionId, string? SelectedNodeId, BrokerSettings Settings)
@@ -28,15 +30,18 @@ public sealed record BrokerProfile(BrokerSubscription[] Subscriptions, BrokerApp
                 options.DnsProfile, options.DnsProfile == DnsProfile.Custom ? options.CustomDnsEndpoint : null,
                 options.RoutingMode == RoutingMode.Rule ? string.Join("\n", options.DomainRules.Select(rule => $"{rule.Kind},{rule.Value},{rule.Target}")) : "",
                 options.RoutingMode == RoutingMode.Direct ? null : options.ChainEntrySubscriptionId,
-                options.RoutingMode == RoutingMode.Direct ? null : options.ChainEntryNodeId));
+                options.RoutingMode == RoutingMode.Direct ? null : options.ChainEntryNodeId,
+                options.RoutingMode == RoutingMode.Rule && options.Services.Count > 0 ? options.Services.Select(route =>
+                    new BrokerServiceRoute(route.Id, route.Entries, route.Target.Kind, route.Target.SubscriptionId, route.Target.NodeId, route.Target.Words, route.FromList)).ToArray() : null,
+                options.NameRulesText, options.AutomaticStrategy));
     }
 
     public RuntimeBundle Build(string runtimeDirectory, string installedGeoDataDirectory)
     {
         if (Subscriptions is null || AppRoutes is null || Settings is null || Subscriptions.Length > 256 || AppRoutes.Length > 2000 ||
-            !Enum.IsDefined(Settings.RoutingMode) || !Enum.IsDefined(Settings.DnsProfile) ||
-            Settings.DomainRules is null || Settings.DomainRules.Length > 512 * 1024) throw Invalid();
-        if (Settings.RoutingMode != RoutingMode.Rule && (AppRoutes.Length != 0 || Settings.DomainRules.Length != 0)) throw Invalid();
+            !Enum.IsDefined(Settings.RoutingMode) || !Enum.IsDefined(Settings.DnsProfile) || !Enum.IsDefined(Settings.AutomaticStrategy) ||
+            Settings.DomainRules is null || Settings.DomainRules.Length > 512 * 1024 || Settings.NameRules is null || Settings.NameRules.Length > 128 * 1024) throw Invalid();
+        if (Settings.RoutingMode != RoutingMode.Rule && (AppRoutes.Length != 0 || Settings.DomainRules.Length != 0 || Settings.Services is not null)) throw Invalid();
         CheckId(SelectedSubscriptionId);
         CheckId(SelectedNodeId);
         CheckId(Settings.ChainEntrySubscriptionId);
@@ -74,16 +79,19 @@ public sealed record BrokerProfile(BrokerSubscription[] Subscriptions, BrokerApp
             if (route is null || route.ProcessName is not { Length: > 4 and <= 260 } name ||
                 !name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || name.Any(c => char.IsControl(c) || "/\\:*?\"<>|,".Contains(c)) ||
                 !Enum.IsDefined(route.Kind)) throw Invalid();
-            CheckId(route.SubscriptionId);
-            CheckId(route.NodeId);
-            if ((route.Kind is RouteKind.Direct or RouteKind.Block) && (route.SubscriptionId is not null || route.NodeId is not null)) throw Invalid();
-            if (route.Kind == RouteKind.Automatic && route.NodeId is not null) throw Invalid();
-            routes.Add(new() { ProcessName = name, DisplayName = name,
-                Target = new() { Kind = route.Kind, SubscriptionId = route.SubscriptionId, NodeId = route.NodeId } });
+            routes.Add(new() { ProcessName = name, DisplayName = name, Target = Target(route.Kind, route.SubscriptionId, route.NodeId) });
         }
         if (routes.Select(route => route.ProcessName).Distinct(StringComparer.OrdinalIgnoreCase).Count() != routes.Count) throw Invalid();
+        var services = new List<ServiceRoute>();
+        foreach (var route in Settings.Services ?? [])
+        {
+            if (route is null || route.Id is null || route.Entries is null || !route.FromList && route.Entries.Length > 256 * 1024 || !Enum.IsDefined(route.Kind)) throw Invalid();
+            services.Add(new(route.Id, route.Id, route.Entries, Target(route.Kind, route.SubscriptionId, route.NodeId, route.Words), route.FromList ? "" : null));
+        }
+        ServiceRoutes.Validate(services);
         var options = new WindowsNetworkOptions
         {
+            AutomaticStrategy = Settings.AutomaticStrategy, Services = services, NameRulesText = Settings.NameRules,
             EnableTun = true, RoutingMode = Settings.RoutingMode, Ipv6Enabled = Settings.Ipv6Enabled,
             ChinaDirect = Settings.ChinaDirect, GeoDataDirectory = installedGeoDataDirectory, BlockUdpStun = Settings.BlockUdpStun,
             DnsProfile = Settings.DnsProfile, CustomDnsEndpoint = Settings.CustomDnsEndpoint,
@@ -102,6 +110,15 @@ public sealed record BrokerProfile(BrokerSubscription[] Subscriptions, BrokerApp
         }
         else if (records.Count != 0 || Settings.ChainEntrySubscriptionId is not null || Settings.ChainEntryNodeId is not null) throw Invalid();
         return new MihomoConfigBuilder().Build(records, routes, SelectedSubscriptionId, SelectedNodeId, options, runtimeDirectory);
+    }
+
+    private static RouteTarget Target(RouteKind kind, string? subscriptionId, string? nodeId, string? words = null)
+    {
+        CheckId(subscriptionId);
+        CheckId(nodeId);
+        if (kind is RouteKind.Direct or RouteKind.Block && (subscriptionId is not null || nodeId is not null) ||
+            kind == RouteKind.Automatic && nodeId is not null || words is not null && (kind != RouteKind.Automatic || words.Length == 0 || SubscriptionOptions.NormalizeWords(words) != words)) throw Invalid();
+        return new() { Kind = kind, SubscriptionId = subscriptionId, NodeId = nodeId, Words = words };
     }
 
     private static void CheckId(string? value)

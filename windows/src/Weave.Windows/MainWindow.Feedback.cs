@@ -238,6 +238,12 @@ public sealed partial class MainWindow
             return;
         }
 
+        if (kind == ImportIngressKind.EncryptedBackup)
+        {
+            await RestoreBackupAsync(path!, token);
+            return;
+        }
+
         NavigateTo("1");
         if (kind == ImportIngressKind.QrImage)
         {

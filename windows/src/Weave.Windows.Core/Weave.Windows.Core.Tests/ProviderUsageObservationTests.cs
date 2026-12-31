@@ -244,14 +244,14 @@ public sealed class ProviderUsageObservationTests
     public void BilingualCaptionAndTooltipKeepExactProviderScopeAndUnsignedSum()
     {
         var max = Reading("upload=9223372036854775807;download=9223372036854775807;total=0;expire=1893456000");
-        Assert.Contains("Provider (this run)", max.Caption(true));
-        Assert.Contains("服务商（本次运行）", max.Caption(false));
+        Assert.Contains("Reported by the provider", max.Description(true));
+        Assert.Contains("服务商在上次刷新时报告", max.Description(false));
         Assert.Contains("18,446,744,073,709,551,614 B", max.Description(true));
         Assert.Contains("18,446,744,073,709,551,614 B", max.Description(false));
-        Assert.Contains("limit —", max.Caption(true));
-        Assert.Contains("额度 —", max.Caption(false));
+        Assert.Contains("of —", max.Caption(true));
+        Assert.Contains("/ —", max.Caption(false));
         var none = new ProviderUsageRead(Now, null);
-        Assert.Contains("not reported", none.Caption(true));
+        Assert.Contains("reports no quota", none.Caption(true));
         Assert.Contains("未提供", none.Caption(false));
     }
 
