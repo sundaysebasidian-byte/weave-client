@@ -2,6 +2,8 @@
 
 extension Localization {
     static let translations = #"""
+订阅来源有变化，请手动刷新并检查	訂閱來源有變化，請手動重新整理並檢查	Subscription source changed. Refresh manually to review.	購読元が変わりました。手動で更新して確認してください。	Source modifiée. Actualisez manuellement pour vérifier.	Quelle geändert. Zum Prüfen manuell aktualisieren.	구독 출처가 변경되었습니다. 직접 새로 고침하여 확인하세요.	Источник изменён. Обновите вручную для проверки.	Origen modificado. Actualiza manualmente para revisar.	تغير مصدر الاشتراك. حدّثه يدويًا للمراجعة.	स्रोत बदला है। जाँच के लिए मैन्युअल रूप से रीफ़्रेश करें।
+迷你窗口	迷你視窗	Mini window	ミニウインドウ	Mini-fenêtre	Minifenster	미니 윈도우	Мини-окно	Miniventana	نافذة صغيرة	मिनी विंडो
 短码不匹配：请让发送设备重新显示当前二维码和短码	短碼不相符：請讓傳送裝置重新顯示目前 QR Code 與短碼	Code mismatch: ask the sending device to show its current QR code and code again	コードが一致しません。送信側で現在の QR コードとコードを再表示してください	Code différent : demandez à l’appareil émetteur d’afficher à nouveau son QR et son code	Code stimmt nicht überein: Bitte das sendende Gerät QR und Code erneut anzeigen lassen	코드가 일치하지 않습니다. 보내는 기기에서 현재 QR 코드와 짧은 코드를 다시 표시하도록 요청하세요.	Несоответствие кода: попросите направляющее устройство вновь показать свой текущий QR код и код	El código no coincide. Pide que vuelvan a mostrar el QR y el código vigentes en el dispositivo de origen	رمز التأكيد غير مطابق. اطلب إعادة عرض رمز QR ورمز التأكيد الحاليين على الجهاز المُرسل.	कोड बेमेल है: अपने मौजूदा क्यूआर कोड तथा कोड को दिखाने के लिए प्रेषण युक्ति पूछें
 取消	取消	Cancel	キャンセル	Annuler	Abbrechen	취소	Отмена	Cancelar	إلغاء	रद्द करें
 关闭	關閉	Close	閉じる	Fermer	Schließen	닫기	Закрыть	Cerrar	إغلاق	बंद करें

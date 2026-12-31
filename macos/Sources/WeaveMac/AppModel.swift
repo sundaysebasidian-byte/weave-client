@@ -56,7 +56,31 @@ final class AppModel: ObservableObject {
     @Published private(set) var testedSubscriptionID: UUID?
     @Published private(set) var testingNodes = false
     private var nodeTest: Task<Void, Never>?
-    private var connectTask: Task<Void, Never>?
+    @Published private var connectTask: Task<Void, Never>?
+    var preparingConnection: Bool { connectTask != nil }
+    private var pendingRestart: Task<Void, Never>?
+    private var wakeCheck: Task<Void, Never>?
+    private var shuttingDown = false
+
+    private func cancelRestart() {
+        pendingRestart?.cancel()
+        pendingRestart = nil
+    }
+
+    func wokeUp() {
+        wakeCheck?.cancel()
+        guard !shuttingDown else { return }
+        wakeCheck = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(2)) } catch { return }
+            guard let self, !self.shuttingDown, self.core.state.isConnected else { return }
+            if let end = self.disconnectAt, end <= Date() { return }
+            let session = self.core.connectedSince
+            await self.core.checkServiceConnection()
+            guard !Task.isCancelled, session == self.core.connectedSince else { return }
+            self.core.measureLatency()
+        }
+    }
+
     let preferences: AppPreferences
     let updater: AppUpdater
     /// Content that needs an OpenVPN sign-in before it can be read.
@@ -131,12 +155,18 @@ final class AppModel: ObservableObject {
             .sink { [weak self] values in
                 guard let self else { return }
                 // Bookkeeping such as the time of a check does not change what a session uses.
-                if self.subscriptions.map(Self.sessionContent) != values.map(Self.sessionContent) { self.noteChange() }
+                let changed = self.subscriptions.map(Self.sessionContent) != values.map(Self.sessionContent)
+                if changed {
+                    self.noteChange()
+                    self.cancelNodeTest()
+                    self.nodeDelays = [:]
+                    self.testedSubscriptionID = nil
+                }
                 self.subscriptions = values
                 if self.selectedSubscriptionID == nil, self.selectionNotice == nil, let first = values.first {
                     self.selectSubscription(first.id)
                 }
-                self.rebuildNodeCache(values)
+                if changed || self.nodeCacheTask == nil { self.rebuildNodeCache(values) }
             }
             .store(in: &cancellables)
         if self.vault.isLoaded { readOverride() }
@@ -205,6 +235,8 @@ final class AppModel: ObservableObject {
     }
 
     func setTunEnabled(_ enabled: Bool) {
+        guard enabled != tunEnabled, !core.state.isActive, !core.hasOwnedSession else { return }
+        cancelRestart()
         connectTask?.cancel()
         connectTask = nil
         tunEnabled = enabled
@@ -222,6 +254,7 @@ final class AppModel: ObservableObject {
 
     /// The user wants the network back without the tunnel.
     func releaseBlock() {
+        cancelRestart()
         connectTask?.cancel()
         connectTask = nil
         Task {
@@ -247,6 +280,7 @@ final class AppModel: ObservableObject {
                 do { try await Task.sleep(for: .seconds(min(30, max(1, end.timeIntervalSinceNow)))) } catch { return }
             }
             guard let self, !Task.isCancelled else { return }
+            self.cancelRestart()
             self.disconnectAt = nil
             self.connectTask?.cancel()
             self.connectTask = nil
@@ -256,20 +290,24 @@ final class AppModel: ObservableObject {
     }
 
     private func retryAfterFailure() {
-        guard preferences.reconnectOnFailure else { return }
+        guard preferences.reconnectOnFailure, !shuttingDown else { return }
         recentRetries.removeAll { Date().timeIntervalSince($0) > 600 }
         // A core that keeps dying is left stopped for the user to look at.
         guard recentRetries.count < 3 else { return }
         recentRetries.append(Date())
-        Task {
-            try? await Task.sleep(for: .seconds(3))
-            guard core.state == .failed, preferences.reconnectOnFailure else { return }
+        cancelRestart()
+        pendingRestart = Task {
+            do { try await Task.sleep(for: .seconds(3)) } catch { return }
+            guard core.state == .failed, preferences.reconnectOnFailure, !shuttingDown else { return }
             await core.stop()
+            guard !Task.isCancelled, core.state == .stopped, preferences.reconnectOnFailure else { return }
             connect()
         }
     }
 
     func toggleConnection() {
+        cancelRestart()
+        cancelNodeTest()
         if core.hasOwnedSession || core.state == .starting || connectTask != nil {
             scheduleDisconnect(minutes: 0)
             ruleExpiry?.cancel()
@@ -285,7 +323,7 @@ final class AppModel: ObservableObject {
     }
 
     func connect() {
-        guard !nodeCacheLoading, selectionIssue == nil, connectTask == nil,
+        guard !shuttingDown, !nodeCacheLoading, selectionIssue == nil, connectTask == nil,
               !core.hasOwnedSession, !core.state.isActive else { return }
         reconnectNeeded = false
         cancelNodeTest()
@@ -364,22 +402,23 @@ final class AppModel: ObservableObject {
     func connectAtLaunchIfNeeded() {
         guard !launched else { return }
         launched = true
-        guard preferences.connectAtLaunch else { return }
-        Task {
-            for _ in 0..<100 where nodeCacheLoading || core.state == .stopping {
-                try? await Task.sleep(for: .milliseconds(100))
+        guard preferences.connectAtLaunch, !shuttingDown else { return }
+        pendingRestart = Task {
+            while nodeCacheLoading || core.state == .stopping {
+                do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
             }
-            if core.state == .stopped { connect() }
+            if !Task.isCancelled, preferences.connectAtLaunch, core.state == .stopped { connect() }
         }
     }
 
     /// Applies changed settings to a running session.
     func reconnect() {
-        reconnectNeeded = false
+        guard !shuttingDown, core.state.isConnected, !nodeCacheLoading, selectionIssue == nil else { return }
+        cancelRestart()
         cancelNodeTest()
-        Task {
+        pendingRestart = Task {
             await core.stop()
-            guard core.state == .stopped else { return }
+            guard !Task.isCancelled, core.state == .stopped else { return }
             connect()
         }
     }
@@ -608,17 +647,19 @@ final class AppModel: ObservableObject {
         nodeCacheTask = Task {
             let worker = Task.detached(priority: .userInitiated) {
                 var parsed: [UUID: [String]] = [:]
+                var keys: [UUID: SHA256.Digest] = [:]
                 for value in values {
-                    if Task.isCancelled { return parsed }
+                    if Task.isCancelled { break }
                     let key = Self.cacheKey(value)
+                    keys[value.id] = key
                     parsed[value.id] = payloads[value.id] == key ? cached[value.id] : SubscriptionNodes.names(value)
                 }
-                return parsed
+                return (parsed, keys)
             }
-            let parsed = await withTaskCancellationHandler(operation: { await worker.value }, onCancel: { worker.cancel() })
+            let (parsed, keys) = await withTaskCancellationHandler(operation: { await worker.value }, onCancel: { worker.cancel() })
             guard !Task.isCancelled else { return }
             nodeCache = parsed
-            nodeCachePayloads = Dictionary(uniqueKeysWithValues: values.map { ($0.id, Self.cacheKey($0)) })
+            nodeCachePayloads = keys
             selectedNodes = selectedSubscriptionID.flatMap { parsed[$0] } ?? []
             nodeCacheLoading = false
             WindowPresence.returnFreedMemory()
@@ -628,9 +669,13 @@ final class AppModel: ObservableObject {
     /// A digest, as the payload itself can be megabytes and is already held by the subscription.
     private nonisolated static func cacheKey(_ value: MacSubscription) -> SHA256.Digest {
         let options = value.settings
-        let text = "\(options.hidden.sorted()) \(options.hiddenWords) \(options.maxMultiplier ?? 0) \(options.mergeDuplicates) \(options.aliases.count)\n"
         var digest = SHA256()
-        digest.update(data: Data(text.utf8))
+        // Include alias contents: a rename alone can move a node across a filter.
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        let fields = [options.hidden.sorted(), options.hiddenWords, options.aliases.keys.sorted().flatMap { [$0, options.aliases[$0]!] }]
+        digest.update(data: (try? encoder.encode(fields)) ?? Data())
+        digest.update(data: Data("\(String(describing: options.maxMultiplier))|\(options.mergeDuplicates)\n".utf8))
         digest.update(data: Data(value.payload.utf8))
         return digest.finalize()
     }
@@ -769,6 +814,9 @@ final class AppModel: ObservableObject {
             defer { refreshingSubscriptionID = nil }
             do {
                 let (imported, fetched) = try await download(subscription)
+                guard vault.subscriptions.first(where: { $0.id == subscription.id }) == subscription else {
+                    throw WeaveMacError.message("下载期间订阅已被修改，请重新刷新")
+                }
                 try noteCheck(subscription.id, fetched: fetched, note: nil)
                 guard let current = vault.subscriptions.first(where: { $0.id == subscription.id }) else { return }
                 try await stageSubscriptionUpdate(current, imported: imported)
@@ -839,10 +887,15 @@ final class AppModel: ObservableObject {
             defer { refreshingSubscriptionID = nil }
             do {
                 let (imported, fetched) = try await download(subscription)
-                guard let current = vault.subscriptions.first(where: { $0.id == subscription.id }),
-                      current.source == subscription.source, current.payload == subscription.payload else { continue }
-                let count = ClashNodeNames.parse(imported.payload).count
-                if let problem = Self.suspicious(old: current.nodeCount, new: count) {
+                var candidate = subscription
+                candidate.payload = imported.payload
+                let frozen = candidate
+                let names = await Task.detached(priority: .utility) {
+                    (ClashNodeNames.parse(frozen.payload), SubscriptionNodes.names(frozen))
+                }.value
+                guard !Task.isCancelled, let current = vault.subscriptions.first(where: { $0.id == subscription.id }),
+                      current == subscription, pendingSubscriptionUpdate == nil else { continue }
+                if let problem = reviewReason(for: current, source: imported.source, rawCount: names.0.count, offered: names.1) {
                     try noteCheck(current.id, fetched: fetched, note: problem)
                     continue
                 }
@@ -852,9 +905,32 @@ final class AppModel: ObservableObject {
                     try await vault.update(original: checked, name: checked.name, source: checked.source, payload: imported.payload)
                 }
             } catch {
-                try? noteCheck(subscription.id, fetched: nil, note: describe(error))
+                if vault.subscriptions.first(where: { $0.id == subscription.id }) == subscription, !Task.isCancelled {
+                    try? noteCheck(subscription.id, fetched: nil, note: describe(error))
+                }
             }
         }
+    }
+
+    /// Never let an unattended refresh break a saved exit or retarget a subscription.
+    func reviewReason(for value: MacSubscription, source: String, rawCount: Int, offered: [String]) -> String? {
+        if !source.utf8.elementsEqual(value.source.utf8) { return "订阅来源有变化，请手动刷新并检查" }
+        if let reason = Self.suspicious(old: value.nodeCount, new: rawCount) { return reason }
+        let names = Set(offered)
+        if names.isEmpty { return "过滤后没有可用节点，请调整这个订阅的过滤设置" }
+        if let fixed = savedSelection.node(for: value.id), !names.contains(fixed) {
+            return L("固定节点“%@”将不可用，保存后需要重新选择出口。", ClashNodeNames.display(fixed))
+        }
+        let routes = routing.apps.map(\.exit) + routing.rules.map(\.exit) + Array(routing.services.values) + routing.ruleSets.map(\.exit)
+        for case let .node(id, name) in routes where id == value.id && !names.contains(name) {
+            return "分流规则指定的节点已不存在，请在分流页重新选择"
+        }
+        for group in routing.groups {
+            for node in group.members + group.hops where node.subscription == value.id && !names.contains(node.node) {
+                return "策略组里的节点已不存在，请重新编辑策略组"
+            }
+        }
+        return nil
     }
 
     /// Android's rule for holding an update back.
@@ -1044,6 +1120,12 @@ final class AppModel: ObservableObject {
     /// Called by the application termination hook so a normal quit cannot leave the
     /// previous system proxy transaction active until the next launch.
     func shutdown() async {
+        shuttingDown = true
+        cancelRestart()
+        wakeCheck?.cancel()
+        disconnectTimer?.cancel()
+        ruleExpiry?.cancel()
+        nodeCacheTask?.cancel()
         connectTask?.cancel()
         connectTask = nil
         autoUpdate?.cancel()

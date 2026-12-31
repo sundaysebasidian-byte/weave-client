@@ -211,12 +211,12 @@ private struct ConnectionView: View {
 
     var body: some View {
         let core = model.core
-        let canStop = core.hasOwnedSession || core.state == .starting
+        let canStop = model.preparingConnection || core.hasOwnedSession || core.state == .starting
         let blocked = core.state == .stopping ||
             ((!core.coreAvailable || model.selectedSubscription == nil || model.nodeCacheLoading || model.selectionIssue != nil)
              && !core.state.isActive && !core.hasOwnedSession)
         HomeScreen(display: HomeDisplay(
-            state: core.state, message: core.message, since: core.connectedSince, reading: live.reading,
+            state: model.preparingConnection ? .starting : core.state, message: model.preparingConnection ? "正在连接" : core.message, since: core.connectedSince, reading: live.reading,
             subscriptions: model.subscriptions, selectedSubscriptionID: model.selectedSubscriptionID,
             nodes: model.selectedNodes, selectedNode: model.selectedNodeName, useTun: model.tunEnabled,
             canStop: canStop, canToggle: !blocked, coreAvailable: core.coreAvailable,

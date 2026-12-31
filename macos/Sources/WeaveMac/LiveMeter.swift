@@ -6,7 +6,7 @@ import WeaveCoreBroker
 /// that only the views showing them are drawn again, and only while someone can see them.
 @MainActor
 final class LiveMeter: ObservableObject {
-    enum Watcher { case home, menu }
+    enum Watcher { case home, menu, mini }
 
     private(set) var reading = LiveReading()
     private var watchers: Set<Watcher> = []
@@ -27,8 +27,11 @@ final class LiveMeter: ObservableObject {
     }
 
     func update(_ change: (inout LiveReading) -> Void) {
+        var next = reading
+        change(&next)
+        guard next != reading else { return }
         if watched { objectWillChange.send() }
-        change(&reading)
+        reading = next
     }
 }
 

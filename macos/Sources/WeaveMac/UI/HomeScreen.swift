@@ -193,7 +193,7 @@ struct HomeScreen: View {
     private func metric(_ title: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(L(title)).font(.system(size: 14)).foregroundStyle(Color.weaveMuted)
-            Text(value).font(.system(size: 24)).monospacedDigit().lineLimit(1).foregroundStyle(Color.weaveInk)
+            Text(value).font(.system(size: 24)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.78).foregroundStyle(Color.weaveInk)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
@@ -217,7 +217,7 @@ struct HomeScreen: View {
     }
 
     private var exit: some View {
-        let name = display.groupName ?? display.selectedNode.map(ClashNodeNames.display)
+        let name = display.groupName ?? display.selectedNode.map { display.subscription?.settings.aliases[$0] ?? ClashNodeNames.display($0) }
         let monogram = name.flatMap(ExitMonogram.of)
         return HStack(spacing: 8) {
             ZStack {
@@ -246,7 +246,8 @@ struct HomeScreen: View {
             Spacer(minLength: 0)
         }
         .contentShape(Rectangle())
-        .accessibilityLabel(L("选择节点"))
+        .accessibilityLabel(L(display.subscriptions.isEmpty ? "添加订阅" : "选择节点"))
+        .accessibilityValue(name ?? display.subscription.map { $0.name } ?? "")
     }
 
     private var routing: some View {
@@ -296,6 +297,7 @@ struct HomeScreen: View {
         .buttonStyle(.plain)
         .disabled(!display.canToggle)
         .opacity(display.canToggle ? 1 : 0.4)
+        .keyboardShortcut(.return, modifiers: .command)
         .accessibilityLabel(L(display.state == .starting ? "取消连接" : display.canStop ? "断开" : "连接"))
     }
 }
@@ -325,7 +327,11 @@ private struct ExitPopover: View {
     private var nodes: [String] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return display.nodes }
-        return display.nodes.filter { ClashNodeNames.display($0).localizedCaseInsensitiveContains(trimmed) }
+        return display.nodes.filter { label($0).localizedCaseInsensitiveContains(trimmed) || ClashNodeNames.display($0).localizedCaseInsensitiveContains(trimmed) }
+    }
+
+    private func label(_ node: String) -> String {
+        display.subscription?.settings.aliases[node] ?? ClashNodeNames.display(node)
     }
 
     var body: some View {
@@ -346,7 +352,7 @@ private struct ExitPopover: View {
                         Divider().padding(.vertical, 3)
                     }
                     option(L("自动选择"), L("按延迟自动测试"), node: nil)
-                    ForEach(nodes, id: \.self) { option(ClashNodeNames.display($0), nil, node: $0) }
+                    ForEach(nodes, id: \.self) { option(label($0), nil, node: $0) }
                 }
             }
             .frame(height: 300)

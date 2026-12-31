@@ -6,6 +6,42 @@ import Testing
 
 @Suite("Subscription selection and staged refresh") @MainActor
 struct SubscriptionSelectionTests {
+    @Test func aliasesInvalidateFilteredNodesEvenWhenTheNumberOfAliasesIsUnchanged() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.close() }
+        let model = fixture.model()
+        let id = fixture.vault.subscriptions[0].id
+        try fixture.vault.modify(id) {
+            var options = $0.settings
+            options.aliases["Alpha"] = "Shown"
+            options.hiddenWords = ["Filtered"]
+            $0.options = options
+        }
+        try await settle(model)
+        #expect(model.nodes(of: id) == ["Alpha"])
+        try fixture.vault.modify(id) { $0.options?.aliases["Alpha"] = "Filtered" }
+        try await settle(model)
+        #expect(model.nodes(of: id).isEmpty)
+    }
+
+    @Test func unattendedRefreshPreservesFixedAndRoutedNodes() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.close() }
+        let model = fixture.model()
+        try await settle(model)
+        let sub = fixture.vault.subscriptions[0]
+        model.selectNode("Alpha")
+        #expect(model.reviewReason(for: sub, source: sub.source, rawCount: 1, offered: ["Beta"]) != nil)
+        #expect(model.reviewReason(for: sub, source: sub.source, rawCount: 1, offered: ["Alpha"]) == nil)
+        #expect(model.reviewReason(for: sub, source: "https://changed.invalid", rawCount: 1, offered: ["Alpha"]) != nil)
+        model.selectNode(nil)
+        model.updateRouting { $0.apps = [AppRule(path: "/Maps.app", name: "Maps", exit: .node(sub.id, "Alpha"))] }
+        #expect(model.reviewReason(for: sub, source: sub.source, rawCount: 1, offered: ["Beta"]) != nil)
+        await model.shutdown()
+        model.connect()
+        #expect(!model.preparingConnection)
+    }
+
     @Test func selectedSubscriptionAndFixedNodeSurviveRestart() async throws {
         let fixture = try await Fixture()
         defer { fixture.close() }
