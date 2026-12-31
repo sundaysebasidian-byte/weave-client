@@ -167,7 +167,7 @@ public sealed partial class MainWindow
         var showLastTest = current && ReferenceEquals(latencyEndpoint, active) && latency.HasValue;
         LatencyValue.Text = showLastTest ? latency!.Value.ToString() : "—";
         LatencyUnit.Text = showLastTest ? "ms" : "";
-        UptimeValue.Text = current && _connectedAt is { } since ? RateFormat.Clock(_uptimeClock.GetElapsedTime(since)) : "—";
+        UptimeValue.Text = current && _connectedAt is { } since ? UptimeText(_uptimeClock.GetElapsedTime(since)) : "—";
         Chart.SetData(_traffic, Math.Max(1, _samplingSeconds), latest.HasValue);
     }
 
@@ -208,7 +208,7 @@ public sealed partial class MainWindow
             if (_closed || _shuttingDown || !_dashboardTelemetryVisible || !ReferenceEquals(_uptimeTimer, timer) ||
                 !_model.IsConnected || !ReferenceEquals(endpoint, _sessionTraffic.Endpoint) ||
                 !ReferenceEquals(endpoint, _model.ActiveConnection) || _connectedAt is not { } since) return;
-            UptimeValue.Text = RateFormat.Clock(_uptimeClock.GetElapsedTime(since));
+            UptimeValue.Text = UptimeText(_uptimeClock.GetElapsedTime(since));
         };
         _uptimeTimer = timer;
         timer.Start();

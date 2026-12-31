@@ -151,6 +151,13 @@ internal sealed record ProfileReviewDiff(string ProfileId, string BeforeName, in
         return left.GetType() == right.GetType() ? null : false;
     }
 
+    private const int SmallLibrary = 8;
+
+    /// <summary>Whether an automatic update may replace the subscription: nothing in use disappears and the size stays plausible.</summary>
+    internal bool AppliesByItself(ProfileReviewImpact impact) => IdentityVerified && !SourceChanged && !NameChanged && AfterCount > 0 &&
+        impact is { RemovedRules: 0, FixedRemoved: false, EntryRemoved: false } &&
+        (BeforeCount < SmallLibrary || AfterCount * 2L >= BeforeCount && AfterCount <= BeforeCount * 4L);
+
     internal ProfileReviewImpact Impact(IEnumerable<WindowsAppRoute> routes, string? exitProfile, string? exitNode,
         string? entryProfile, string? entryNode)
     {

@@ -36,6 +36,8 @@ internal sealed class WeaveAppModel : IAsyncDisposable
     public long NetworkRevision => Interlocked.Read(ref _networkRevision);
     /// <summary>May be raised on a worker thread; subscribers must marshal to the UI thread.</summary>
     public event EventHandler? StatusChanged;
+    /// <summary>The core stopped although nobody asked for it. Raised on a worker.</summary>
+    internal event EventHandler? CoreLost;
     public WindowsNetworkOptions NetworkOptions { get; set; } = new();
 
     public WeaveAppModel()
@@ -884,7 +886,9 @@ internal sealed class WeaveAppModel : IAsyncDisposable
             }
             return true;
         });
-        if (handled) StatusChanged?.Invoke(this, EventArgs.Empty);
+        if (!handled) return;
+        StatusChanged?.Invoke(this, EventArgs.Empty);
+        CoreLost?.Invoke(this, EventArgs.Empty);
     }
 
     private async Task StopCoreAsync()

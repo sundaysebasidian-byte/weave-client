@@ -74,6 +74,15 @@ internal sealed class TrayIcon : IDisposable
         var data = Data(4); ShellNotifyIcon(1, ref data);
     }
 
+    /// <summary>A Windows notification; clicking it opens the window.</summary>
+    public void Notify(string title, string text)
+    {
+        if (_disposed || !Available) return;
+        var data = Data(0x10); // NIF_INFO
+        data.Title = title; data.Info = text;
+        ShellNotifyIcon(1, ref data);
+    }
+
     // The shell draws the tray icon at the small-icon size of the system DPI (16 px at 100 %, 32 px at 200 %, ...).
     // Asking for exactly that size picks the matching image of the multi-size icon instead of letting Windows scale one.
     private void LoadIcon()
@@ -122,6 +131,7 @@ internal sealed class TrayIcon : IDisposable
             {
                 var code = lParam.ToInt64() & 0xffff;
                 if (code == 0x202 || code == 0x203) _show(); // left click / double click
+                if (code == 0x405) _show(); // NIN_BALLOONUSERCLICK
                 if (code == 0x205 || code == 0x7b) ShowMenu();
                 return IntPtr.Zero;
             }

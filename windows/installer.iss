@@ -40,6 +40,7 @@ WizardStyle=modern
 UninstallDisplayIcon={code:GetReleaseDir}\Weave.Windows.exe
 SetupIconFile=src\Weave.Windows\Assets\Weave.ico
 CloseApplications=yes
+UsedUserAreasWarning=no
 RestartApplications=no
 
 [Files]
@@ -52,6 +53,10 @@ Source: "artifacts\setup\Weave.Setup.exe"; DestDir: "{code:GetReleaseDir}\servic
 #else
 Source: "artifacts\x64\*"; DestDir: "{code:GetReleaseDir}"; Flags: ignoreversion recursesubdirs createallsubdirs
 #endif
+
+[Registry]
+; Weave adds this entry itself when the user turns on starting after sign-in; setup only removes it again.
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "Weave"; Flags: uninsdeletevalue dontcreatekey
 
 [Icons]
 Name: "{group}\Weave"; Filename: "{code:GetReleaseDir}\Weave.Windows.exe"; WorkingDir: "{code:GetReleaseDir}"

@@ -127,6 +127,7 @@ public sealed partial class MainWindow : Window
         ConnectButton.IsEnabled = false;
         _statusRefresh = new(work => DispatcherQueue.TryEnqueue(() => work()), () => { if (!_closed) UpdateStatus(); });
         _model.StatusChanged += ModelStatusChanged;
+        _model.CoreLost += (_, _) => DispatcherQueue.TryEnqueue(CoreLost);
         _networkEventDispatch = new(work =>
         {
             try { return DispatcherQueue.TryEnqueue(() => work()); }
@@ -153,6 +154,7 @@ public sealed partial class MainWindow : Window
         RouteTargetModeComboBox.ItemsSource = new[] { L.T("自动测速"), L.T("固定节点"), L.T("直连"), L.T("阻止") };
         RouteTargetModeComboBox.SelectedIndex = 0;
         LoadAndApplyAppearance();
+        LoadDailySettings();
 
         Closed += MainWindow_Closed;
         _tray = new TrayIcon(WindowNative.GetWindowHandle(this),
@@ -257,6 +259,7 @@ public sealed partial class MainWindow : Window
             if (_page == "5") PrepareTransferPage();
             if (PreviewFixtures.Connected) EnterPreviewSession();
             UpdateStatus();
+            ConnectOnOpen();
         }
         finally
         {
@@ -432,6 +435,7 @@ public sealed partial class MainWindow : Window
     {
         if (_closed || _shuttingDown || TryCancelReconnectStop()) return;
         if (_connectCancellation is not null) { _connectCancellation.Cancel(); return; }
+        if (CancelRetry()) return;
         if (_busy) return;
         if (_model.IsConnected)
         {
@@ -444,6 +448,7 @@ public sealed partial class MainWindow : Window
 
     private Task DisconnectFromUserAsync()
     {
+        ClearTimedDisconnect();
         return RunActionAsync(async () =>
         {
             await _model.DisconnectAsync();
@@ -630,6 +635,7 @@ public sealed partial class MainWindow : Window
         _dnsValidationReveal = null;
         if (TryCancelReconnectStop()) { args.Handled = true; return; }
         if (_connectCancellation is { } connection) connection.Cancel();
+        else if (CancelRetry()) { }
         else if (_operationCancelTicket is { } ticket) RequestOperationCancellation(ticket);
         else if (_diagnosticsCancellation is not null || _nodeProbeCancellation is not null) CancelActiveProbe();
         else if (_page == "1" && _importOpen) SetImportOpen(false);
@@ -725,7 +731,7 @@ public sealed partial class MainWindow : Window
     private TrayState CurrentTrayState()
     {
         var stop = _reconnectStopCancellation;
-        var connect = _connectCancellation;
+        var connect = _connectCancellation ?? _retryWait;
         var cancellable = connect is not null || stop is not null;
         var revision = _model.NetworkRevision;
         var endpoint = _model.ActiveConnection;
@@ -790,10 +796,11 @@ public sealed partial class MainWindow : Window
         {
             // This intent was Cancel, never Connect or Disconnect. The exact
             // in-flight start may publish its endpoint before it drains.
-            if (_reconnectStopCancellation is null && ReferenceEquals(connect, _connectCancellation)) connect.Cancel();
+            if (ReferenceEquals(connect, _retryWait)) CancelRetry();
+            else if (_reconnectStopCancellation is null && ReferenceEquals(connect, _connectCancellation)) connect.Cancel();
             return;
         }
-        if (_reconnectStopCancellation is not null || _connectCancellation is not null ||
+        if (_reconnectStopCancellation is not null || _connectCancellation is not null || RetryPending ||
             !expected.SameStableAction(CurrentTrayState())) return;
         // Execute the action displayed by this menu, not another toggle read
         // that could turn an old Disconnect into Connect after core exit.
@@ -1374,6 +1381,7 @@ public sealed partial class MainWindow : Window
         AbandonPageRestore();
         Strand.Settle();
         _preferenceSaveTimer?.Stop();
+        ClearTimedDisconnect();
         TrySavePreferences();
         RetireQualityReport();
         RetireProbeRefresh();

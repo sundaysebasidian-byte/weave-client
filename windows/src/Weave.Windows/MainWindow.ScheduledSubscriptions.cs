@@ -189,6 +189,17 @@ public sealed partial class MainWindow
         _scheduledSubscriptions.Synchronize(_model.Subscriptions, _subscriptionCheckClock.Elapsed);
         if (!CanRunScheduledCheck()) { _scheduledSubscriptions.Configure(_scheduledSubscriptions.Options, [], _subscriptionCheckClock.Elapsed); UpdateScheduledSubscriptionSurface(); return; }
         _scheduledSubscriptions.Complete(ticket, outcome, candidate, _subscriptionCheckClock.Elapsed, DateTimeOffset.UtcNow);
+        if (_scheduledSubscriptions.Options.ApplySafe && !_busy && _scheduledSubscriptions.TakeFresh(ticket) is { } prepared)
+        {
+            var settled = false;
+            try { settled = await CommitScheduledReviewAsync(prepared, AppliesByItselfAsync, automatic: true); }
+            finally
+            {
+                if (!settled) _scheduledSubscriptions.KeepForReview(prepared);
+                _scheduledSubscriptions.FinishReview(prepared);
+            }
+            if (_closed || _shuttingDown) return;
+        }
         UpdateScheduledSubscriptionSurface();
         ArmScheduledSubscriptionCheck();
     }
@@ -214,7 +225,7 @@ public sealed partial class MainWindow
                 ScheduledCheckOutcome.Unchanged => L.T("上次自动检查未发现变化。"),
                 ScheduledCheckOutcome.Failed => L.T("上次自动检查失败；原订阅未改变。"),
                 ScheduledCheckOutcome.TooLarge => L.T("更新内容超过待审核缓存限制；可手动刷新。"),
-                _ => L.T("仅在 Weave 运行时检查 HTTPS 订阅；不会自动替换。"),
+                _ => options.ApplySafe ? L.T("仅在 Weave 运行时检查 HTTPS 订阅。") : L.T("仅在 Weave 运行时检查 HTTPS 订阅；不会自动替换。"),
             };
         if (_scheduledSubscriptions.OldestReviewAt is { } oldest)
             ScheduledSubscriptionStatus.Text += "\n" + L.F($"首份待审核内容获取于：{oldest.ToLocalTime():yyyy-MM-dd HH:mm}");
@@ -235,17 +246,18 @@ public sealed partial class MainWindow
             var interval = new ComboBox { Header = L.T("自动检查间隔"), ItemsSource = choices.Select(h =>
                 h == 0 ? L.T("关闭") : L.F($"每 {h} 小时")).ToArray(), SelectedIndex = Array.IndexOf(choices, current.Hours), HorizontalAlignment = HorizontalAlignment.Stretch };
             var unmetered = new CheckBox { Content = L.T("仅在非按流量计费网络检查"), IsChecked = current.UnmeteredOnly };
+            var applySafe = new CheckBox { Content = new TextBlock { Text = L.T("直接应用安全的更新"), TextWrapping = TextWrapping.Wrap }, IsChecked = current.ApplySafe || !current.Enabled };
             var panel = new StackPanel { Spacing = 10 };
-            panel.Children.Add(new TextBlock { Text = L.T("启用后，Weave 在窗口或托盘运行时按间隔检查 HTTPS 订阅。变化需您审核；不会自动替换、重连或发送给其他服务。退出应用后停止。"), TextWrapping = TextWrapping.Wrap });
+            panel.Children.Add(new TextBlock { Text = L.T("Weave 运行时按间隔检查 HTTPS 订阅。正在使用的节点会消失，或节点数大幅变化时，仍由你审核。"), TextWrapping = TextWrapping.Wrap });
             if (_subscriptionCheckSettingsInvalid)
                 panel.Children.Add(new TextBlock { Text = L.T("旧自动检查偏好不可读。保存仅重置自动检查设置。"), TextWrapping = TextWrapping.Wrap });
-            panel.Children.Add(interval); panel.Children.Add(unmetered);
+            panel.Children.Add(interval); panel.Children.Add(applySafe); panel.Children.Add(unmetered);
             panel.Children.Add(new TextBlock { Text = L.T("取消非计费限制后，检查可能使用计费或漫游流量。未知网络仍不检查。"), TextWrapping = TextWrapping.Wrap });
             var dialog = new ContentDialog { Title = L.T("订阅自动检查"), Content = panel, PrimaryButtonText = L.T("保存"),
                 CloseButtonText = L.T("取消"), DefaultButton = ContentDialogButton.Close, XamlRoot = root, RequestedTheme = RootGrid.ActualTheme };
             if (await dialog.ShowAsync() != ContentDialogResult.Primary || _closed || _shuttingDown || _busy ||
                 !_dataLoaded || !_model.LibraryViewUsable || interval.SelectedIndex < 0 || interval.SelectedIndex >= choices.Length) return;
-            var next = new SubscriptionCheckOptions(choices[interval.SelectedIndex], unmetered.IsChecked == true);
+            var next = new SubscriptionCheckOptions(choices[interval.SelectedIndex], unmetered.IsChecked == true, applySafe.IsChecked == true);
             // Save only the independent schedule preference. Old connection
             // draft, provider vault, undo and routes are not touched.
             try { SubscriptionCheckStore.Write(next); }
@@ -274,15 +286,31 @@ public sealed partial class MainWindow
         if (prepared is null) { UpdateScheduledSubscriptionSurface(); ArmScheduledSubscriptionCheck(); return; }
         StopScheduledSubscriptionTimer();
         UpdateScheduledSubscriptionSurface();
-        var work = RunCancellableAsync(async token =>
+        var work = CommitScheduledReviewAsync(prepared, ConfirmSubscriptionReplacementAsync, automatic: false);
+        _scheduledSubscriptionWork = work;
+        try { await work; }
+        finally
+        {
+            _scheduledSubscriptions.FinishReview(prepared);
+            if (!_closed) { UpdateScheduledSubscriptionSurface(); ArmScheduledSubscriptionCheck(); }
+        }
+    }
+
+    // One transaction for a person's review and for an automatic update. False means that the candidate still waits for a decision.
+    private async Task<bool> CommitScheduledReviewAsync(PreparedSubscriptionReview prepared,
+        Func<SubscriptionRecord, SubscriptionRecord, CancellationToken, Task<bool>> confirm, bool automatic)
+    {
+        var settled = false;
+        await RunCancellableAsync(async token =>
         {
             var record = prepared.Ticket.Subject.Record;
             try
             {
                 var receipt = await _model.ReviewScheduledProfileAsync(prepared,
                     () => !_closed && !_shuttingDown && _scheduledSubscriptions.Owns(prepared),
-                    token, (before, after) => ConfirmSubscriptionReplacementAsync(before, after, token));
+                    token, (before, after) => confirm(before, after, token));
                 if (_closed || _shuttingDown) return;
+                settled = receipt.Outcome != ProfileRefreshResult.Declined;
                 if (receipt.Outcome == ProfileRefreshResult.Updated)
                 {
                     try
@@ -295,9 +323,10 @@ public sealed partial class MainWindow
                         Toast(L.T("订阅已保存，但刷新状态未能显示。无需重复更新。"), MessageKind.Warning);
                         return;
                     }
-                    Toast(L.T("已保存审核通过的订阅；当前连接不变。"), MessageKind.Success);
+                    Toast(automatic ? L.F($"已自动更新 {receipt.Subject.Name}；重新连接后使用新节点。")
+                        : L.T("已保存审核通过的订阅；当前连接不变。"), automatic ? MessageKind.Info : MessageKind.Success);
                 }
-                else Toast(L.T("本次未替换订阅。"), MessageKind.Info);
+                else if (!automatic) Toast(L.T("本次未替换订阅。"), MessageKind.Info);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { }
             catch (ProfileEditPhaseFailure error) when (error.Phase == ProfileEditPhase.Persistence)
@@ -308,12 +337,16 @@ public sealed partial class MainWindow
             catch (Exception)
             { if (!_closed && !_shuttingDown) Toast(L.T("待审核订阅已变化或无法确认，请重新读取后再操作。"), MessageKind.Warning); }
         });
-        _scheduledSubscriptionWork = work;
-        try { await work; }
-        finally
-        {
-            _scheduledSubscriptions.FinishReview(prepared);
-            if (!_closed) { UpdateScheduledSubscriptionSurface(); ArmScheduledSubscriptionCheck(); }
-        }
+        return settled;
+    }
+
+    private async Task<bool> AppliesByItselfAsync(SubscriptionRecord before, SubscriptionRecord after, CancellationToken token)
+    {
+        var (old, next) = (ProfileReviewInput.Capture(before), ProfileReviewInput.Capture(after));
+        var diff = await Task.Run(() => ProfileReviewDiff.Compare(old, next, token), token);
+        var chain = ChainToggle.IsOn;
+        return old.Matches(before) && next.Matches(after) && diff.AppliesByItself(diff.Impact(_model.AppRoutes.ToArray(),
+            (SubscriptionComboBox.SelectedItem as SubscriptionRecord)?.Id, (NodeComboBox.SelectedItem as ProxyNode)?.Id ?? _missingFixedNodeId,
+            chain ? (ChainSubscription.SelectedItem as SubscriptionRecord)?.Id : null, chain ? (ChainNode.SelectedItem as ProxyNode)?.Id : null));
     }
 }

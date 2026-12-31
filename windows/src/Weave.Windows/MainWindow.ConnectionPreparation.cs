@@ -168,6 +168,9 @@ public sealed partial class MainWindow
     {
         using var connection = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         connection.CancelAfter(TimeSpan.FromSeconds(60));
+        if (!_retryAttempt) { CancelRetry(); _retry.Reset(); }
+        _connectFailure = null;
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
         _pendingDashboardExit = DashboardExitSelection.Capture(plan.Options.RoutingMode, plan.Options.EnableTun,
             plan.Library, plan.Subscription?.Id, plan.Node?.Id);
         _connectCancellation = connection;
@@ -185,6 +188,13 @@ public sealed partial class MainWindow
             MessageText.Text = ConnectionHealth.Description(_model.Health);
             if (_model.ConnectionNotice is { } notice) Toast(notice, MessageKind.Warning);
             UpdateStatus();
+            _retry.Connected();
+        }
+        catch (Exception error)
+        {
+            _connectFailure = error;
+            _connectTimedOut = System.Diagnostics.Stopwatch.GetElapsedTime(started) >= TimeSpan.FromSeconds(59);
+            throw;
         }
         finally { _pendingDashboardExit = null; _connectCancellation = null; }
     }

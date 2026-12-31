@@ -176,6 +176,24 @@ public static class WeaveThemeOwnedInput {
     if (-not $process.WaitForExit(10000)) { throw 'The end of the Windows session did not close the app' }
     if ($process.ExitCode -ne 0) { throw "Session end failed: $($process.ExitCode)" }
     'PASS: a changed setting is saved while running; the end of the Windows session closes the app cleanly.' | Tee-Object (Join-Path $OutputDirectory 'desktop-session-end.txt')
+
+    # Started by Windows after signing in, Weave stays in the tray until it is opened.
+    $env:WEAVE_UI_CAPTURE = $null
+    $process.Dispose()
+    $process = Start-Process -FilePath $AppPath -ArgumentList '--background' -WorkingDirectory (Split-Path $AppPath -Parent) -PassThru
+    Start-Sleep -Seconds 8
+    $process.Refresh()
+    if ($process.HasExited) { throw 'The background start ended by itself' }
+    if ($process.MainWindowHandle -ne [IntPtr]::Zero) { throw 'The background start showed a window' }
+    $second = Start-Process -FilePath $AppPath -WorkingDirectory (Split-Path $AppPath -Parent) -PassThru
+    if (-not $second.WaitForExit(15000)) { $second.Kill(); throw 'A second start did not hand over to the running app' }
+    $deadline = [DateTime]::UtcNow.AddSeconds(10)
+    do { Start-Sleep -Milliseconds 200; $process.Refresh() } while ($process.MainWindowHandle -eq [IntPtr]::Zero -and [DateTime]::UtcNow -lt $deadline)
+    if ($process.MainWindowHandle -eq [IntPtr]::Zero) { throw 'The app in the tray could not be opened' }
+    if (-not $process.CloseMainWindow() -or -not $process.WaitForExit(10000)) { throw 'The opened window did not close the app' }
+    if ($process.ExitCode -ne 0) { throw "Exit after a background start failed: $($process.ExitCode)" }
+    if (Test-Path $env:WEAVE_STARTUP_DIAGNOSTIC) { throw 'The background start wrote a failure diagnostic' }
+    'PASS: a background start stays in the tray and opens on the next start.' | Tee-Object (Join-Path $OutputDirectory 'desktop-background-start.txt')
 } finally {
     if ($process) {
         if (-not $process.HasExited) { $process.Kill(); $process.WaitForExit(10000) | Out-Null }
