@@ -39,7 +39,7 @@ struct PermissionRows: View {
             if showService {
                 WeaveRow("shield.lefthalf.filled", "TUN 服务", subtitle: serviceState) { serviceAction }
             }
-            WeaveRow("wifi", "本地网络", subtitle: "局域网传输和局域网内的 WebDAV 需要；系统询问时请选“允许”") {
+            WeaveRow("wifi", "本地网络", subtitle: "仅局域网互传或本地 WebDAV 需要") {
                 Button(L("打开设置")) { SystemSettingsPane.localNetwork.open() }
             }
             WeaveRow("arrow.triangle.2.circlepath", "App 管理", subtitle: "只有自动更新被系统拦下时才需要打开") {
@@ -89,7 +89,7 @@ struct PermissionGuide: View {
 
     var body: some View {
         SheetFrame(title: "开始使用 Weave", width: 520) {
-            Text(L("下面几项要你在 macOS 里亲自允许，之后也能在“设置”里找到。"))
+            Text(L("按需开启权限。稍后可在「设置」里更改。"))
                 .font(.system(size: 13))
                 .foregroundStyle(Color.weaveMuted)
                 .fixedSize(horizontal: false, vertical: true)
