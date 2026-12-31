@@ -39,6 +39,7 @@
 .specs li{padding:0 9px;border-radius:7px;font:12px/24px var(--mono);color:var(--sub);font-variant-numeric:tabular-nums;
   background:color-mix(in srgb,var(--ink) 4%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ink) 7%,transparent)}
 
+.get-note{margin:-18px 0 22px;font-size:12px;line-height:1.6;color:var(--sub)}
 .get-btn{position:relative;overflow:hidden;margin-top:auto;height:48px;border-radius:13px;gap:9px;font-size:15px;letter-spacing:.01em;
   box-shadow:0 1px 0 color-mix(in srgb,#fff 12%,transparent) inset,0 8px 20px -10px color-mix(in srgb,var(--solid) 70%,transparent)}
 .get-btn .ic{width:18px;height:18px;transition:transform .35s var(--ease)}

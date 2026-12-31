@@ -90,8 +90,8 @@ struct SettingsView: View {
             }, verbatim: true) {
                 Image(systemName: "timer")
             } trailing: {
-                Menu(L(model.disconnectAt == nil ? "关闭" : "已设置")) {
-                    Button(L("关闭")) { model.scheduleDisconnect(minutes: 0) }
+                Menu(L(model.disconnectAt == nil ? "不定时" : "已设置")) {
+                    Button(L("不定时")) { model.scheduleDisconnect(minutes: 0) }
                     Button(L("30 分钟后")) { model.scheduleDisconnect(minutes: 30) }
                     Button(L("1 小时后")) { model.scheduleDisconnect(minutes: 60) }
                     Button(L("2 小时后")) { model.scheduleDisconnect(minutes: 120) }

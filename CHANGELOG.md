@@ -2,7 +2,7 @@
 
 每个版本的完整双语说明在 [在线更新记录](https://sundaysebasidian-byte.github.io/weave-client/quality-log.html) 和对应的 GitHub 发布页。本文件是按平台整理的版本索引。
 
-- 各平台独立编号、独立发布：Android 标签 `weave-next-vX.Y.Z`，Windows 标签 `windows-vX.Y.Z`。规则见 [docs/RELEASING.md](docs/RELEASING.md)。
+- 各平台独立编号、独立发布：Android 标签 `weave-next-vX.Y.Z`，Windows 标签 `windows-vX.Y.Z`，macOS 标签 `macos-vX.Y.Z`。规则见 [docs/RELEASING.md](docs/RELEASING.md)。
 - 日期为 GitHub 发布时间，按北京时间（UTC+8）记。
 - v1.0.0 之前仍可能出现存储或配置格式的不兼容变更，届时会在对应版本说明中写明迁移方式。
 - v0.4.0-rc4 之前的逐条记录保留在 [docs/archive/CHANGELOG-legacy.md](docs/archive/CHANGELOG-legacy.md)。
@@ -134,6 +134,14 @@ x64，Windows 10 22H2 / 11。v0.5.0 系列的候选版为未签名预览版，v0
 | [v0.5.0-rc2](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/windows-v0.5.0-rc2) | 2026-11-05 | 安装位置与连接反馈 |
 | [v0.5.0-rc1](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/windows-v0.5.0-rc1) | 2026-11-05 | 新的 Windows 仪表盘 |
 
-## macOS / iOS
+## macOS
 
-源码在 [macos](macos/README.md) 和 [ios](ios/README.md) 目录中开发，尚未发布安装包。
+Apple 芯片，macOS 14+。标签 `macos-vX.Y.Z`。
+
+| 版本 | 日期 | 主要变化 |
+|---|---|---|
+| [v0.1.0](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/macos-v0.1.0) | 2026-12-31 | macOS 首个版本：TUN 模式、订阅与分流、与安卓版互通的备份、应用内更新 |
+
+## iOS
+
+源码在 [ios](ios/README.md) 目录中开发，尚未发布安装包。

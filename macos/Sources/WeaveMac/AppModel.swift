@@ -349,6 +349,8 @@ final class AppModel: ObservableObject {
     }
 
     func nodes(of subscription: UUID) -> [String] { nodeCache[subscription] ?? [] }
+    /// The stored count stands in until the names have been read.
+    func nodeCount(of subscription: MacSubscription) -> Int { nodeCache[subscription.id]?.count ?? subscription.nodeCount }
 
     var allNodes: [UUID: [String]] { nodeCache }
 

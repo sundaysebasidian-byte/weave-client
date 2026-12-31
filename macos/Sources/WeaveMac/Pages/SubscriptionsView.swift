@@ -81,7 +81,7 @@ struct SubscriptionsView: View {
 
     private func summary(_ subscription: MacSubscription) -> String {
         let updated = subscription.updatedAt.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, locale: locale))
-        return "\(L("%@ 个节点", model.nodes(of: subscription.id).count)) · \(updated)"
+        return "\(L("%@ 个节点", model.nodeCount(of: subscription))) · \(updated)"
     }
 
     private func usageLine(_ usage: SubscriptionUsage) -> some View {
@@ -308,7 +308,7 @@ struct NodeSheet: View {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(subscription.name).font(.system(size: 18, weight: .semibold)).foregroundStyle(Color.weaveInk)
-                    Text(L("%@ 个节点", model.nodes(of: subscription.id).count))
+                    Text(L("%@ 个节点", model.nodeCount(of: subscription)))
                         .font(.system(size: 12)).foregroundStyle(Color.weaveMuted)
                 }
                 Spacer()
