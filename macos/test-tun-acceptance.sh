@@ -232,9 +232,9 @@ say 'round 3: the core is killed'
 connect_tun
 sudo pkill -9 -f "$store/versions/.*/Contents/Resources/mihomo"
 check 'DNS and routes are restored after the core died' until_true restored
-touch "$control/query"
-until_true grep -q '^status ' "$log" || fail 'no status reply'
-check 'the app is told the core failed' grep -q '^status state(.*failed' "$log"
+# The network is back before the service has finished cleaning up, and until then it answers "stopping".
+reports_failed() { touch "$control/query"; sleep 0.5; grep -q '^status state(.*failed' "$log"; }
+check 'the app is told the core failed' until_true reports_failed
 touch "$control/stop"; wait "$holder"; holder=''
 
 say 'round 4: the service itself is killed'
