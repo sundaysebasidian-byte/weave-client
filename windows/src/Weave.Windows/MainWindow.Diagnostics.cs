@@ -70,6 +70,20 @@ public sealed partial class MainWindow
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetLiveSetting(comparison, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
             TextBlock? time = currentSnapshot ? AddLine(L.F($"读取完成：{observedAt.ToLocalTime():yyyy-MM-dd HH:mm:ss zzz}（仅此时的本地设置）")) : null;
             TextBlock? tun = currentSnapshot && snapshot.UsesTun ? AddLine(L.T("使用 TUN 时，浏览器仍可能采用 Windows 手动代理。这里只比较代理入口，不验证 TUN 路由。")) : null;
+            TextBlock? localOnly = currentSnapshot && endpoint is { UseSystemProxy: false, MixedPort: > 0 and <= 65535 }
+                ? AddLine(L.T("本次未接管 Windows 系统代理。支持 HTTP/SOCKS5 的本机应用可手动使用：") +
+                    "\n127.0.0.1:" + endpoint.MixedPort.ToString(System.Globalization.CultureInfo.InvariantCulture)) : null;
+            Button? copyLocal = null;
+            if (localOnly is not null && endpoint is { } manualEndpoint)
+            {
+                copyLocal = new Button { Content = L.T("复制本地代理入口"), HorizontalAlignment = HorizontalAlignment.Left };
+                copyLocal.Click += (_, _) =>
+                {
+                    if (!StillCurrent()) { RetireProxySnapshotForShutdown(); return; }
+                    CopyText("127.0.0.1:" + manualEndpoint.MixedPort.ToString(System.Globalization.CultureInfo.InvariantCulture), L.T("已复制本地代理入口"));
+                };
+                body.Children.Add(copyLocal);
+            }
             TextBlock? automatic = currentSnapshot && snapshot.Evidence?.Automatic == true ? AddLine(L.T("Windows 启用了自动检测或代理脚本，可能选择不同入口。")) : null;
             TextBlock? bypass = currentSnapshot && snapshot.Evidence is { } proxyEvidence
                 ? AddLine(proxyEvidence.BypassMessage) : null;
@@ -99,6 +113,8 @@ public sealed partial class MainWindow
                     if (time is not null) { time.Text = ""; time.Visibility = Visibility.Collapsed; }
                     if (tun is not null) { tun.Text = ""; tun.Visibility = Visibility.Collapsed; }
                     if (automatic is not null) { automatic.Text = ""; automatic.Visibility = Visibility.Collapsed; }
+                    if (localOnly is not null) { localOnly.Text = ""; localOnly.Visibility = Visibility.Collapsed; }
+                    if (copyLocal is not null) { copyLocal.IsEnabled = false; copyLocal.Visibility = Visibility.Collapsed; }
                     if (bypass is not null) { bypass.Text = ""; bypass.Visibility = Visibility.Collapsed; }
                     result.Text = ""; result.Visibility = Visibility.Collapsed;
                 }

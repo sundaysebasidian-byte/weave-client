@@ -3,33 +3,15 @@ using Weave.Windows.Core;
 
 namespace Weave.Windows;
 
-/// <summary>What the tray menu needs to know about the window right now.</summary>
-internal readonly record struct TrayState(bool Connected, bool Connecting, bool Busy,
-    CancellationTokenSource? ReconnectStopOwner = null, bool ReconnectCancellationRequested = false,
-    CancellationTokenSource? ConnectOwner = null, ConnectionEndpoint? Endpoint = null, long NetworkRevision = 0)
-{
-    internal string ToggleLabel => ReconnectStopOwner is not null
-        ? L.T(ReconnectCancellationRequested ? "等待停止完成" : "取消重新连接")
-        : L.T(Connecting ? "取消连接" : Connected ? "断开连接" : "连接");
-
-    // Native popup menus can remain open through a different session. An
-    // ordinary action must still refer to the same reference, not a value-equal
-    // replacement endpoint or an idle state after a complete connect cycle.
-    internal bool SameStableAction(TrayState current) => !Busy && !current.Busy &&
-        !Connecting && !current.Connecting && ReconnectStopOwner is null && current.ReconnectStopOwner is null &&
-        ConnectOwner is null && current.ConnectOwner is null && Connected == current.Connected &&
-        NetworkRevision == current.NetworkRevision && ReferenceEquals(Endpoint, current.Endpoint);
-}
-
 /// <summary>Small native tray integration; no timer, web view or background UI rendering.</summary>
 internal sealed class TrayIcon : IDisposable
 {
     private const uint CallbackMessage = 0x8000 + 90;
-    private const int OpenCommand = 1, ExitCommand = 2, ToggleCommand = 3, ShortcutCommand = 4;
+    private const int OpenCommand = 1, ExitCommand = 2, ToggleCommand = 3, ShortcutCommand = 4, QuickExitCommand = 5, ApplyCommand = 6;
     private readonly IntPtr _window;
     private readonly Func<TrayState> _state;
     private readonly Action _show, _exit, _resume, _sessionEnding;
-    private readonly Action<TrayState> _toggle;
+    private readonly Action<TrayState> _toggle, _apply, _quickExit;
     private readonly Action<string> _feedback;
     private bool _shortcutRegistered;
     private readonly SubclassProc _procedure;
@@ -40,9 +22,11 @@ internal sealed class TrayIcon : IDisposable
     private bool _instanceMarkerRegistered;
     public bool Available { get; private set; }
 
-    public TrayIcon(IntPtr window, Func<TrayState> state, Action show, Action<TrayState> toggle, Action exit, Action resume, Action sessionEnding, Action<string> feedback)
+    public TrayIcon(IntPtr window, Func<TrayState> state, Action show, Action<TrayState> toggle, Action exit, Action resume, Action sessionEnding, Action<string> feedback,
+        Action<TrayState> quickExit, Action<TrayState> apply)
     {
         _window = window; _state = state; _show = show; _toggle = toggle; _exit = exit; _resume = resume; _sessionEnding = sessionEnding;
+        _quickExit = quickExit; _apply = apply;
         _procedure = HandleMessage;
         _feedback = feedback;
         _taskbarCreated = RegisterWindowMessage("TaskbarCreated");
@@ -155,12 +139,16 @@ internal sealed class TrayIcon : IDisposable
             AppendMenu(menu, 0x800, UIntPtr.Zero, null);
             var toggle = state.ToggleLabel;
             AppendMenu(menu, state.Busy ? 0x1u : 0u, new UIntPtr(ToggleCommand), toggle); // MF_GRAYED while an operation runs
+            AppendMenu(menu, state.QuickExitAvailable ? 0u : 0x1u, new UIntPtr(QuickExitCommand), L.T("选择出口…"));
+            if (state.CanApply) AppendMenu(menu, 0, new UIntPtr(ApplyCommand), L.T("重新连接并应用"));
             AppendMenu(menu, 0x800, UIntPtr.Zero, null);
             AppendMenu(menu, 0, new UIntPtr(ExitCommand), L.T("断开并退出"));
             GetCursorPos(out var point); SetForegroundWindow(_window);
             var selected = TrackPopupMenu(menu, 0x100 | 0x2, point.X, point.Y, 0, _window, IntPtr.Zero);
             if (selected == OpenCommand) _show();
             else if (selected == ToggleCommand) _toggle(state);
+            else if (selected == QuickExitCommand && state.QuickExitAvailable) _quickExit(state);
+            else if (selected == ApplyCommand && state.CanApply) _apply(state);
             else if (selected == ExitCommand) _exit();
             else if (selected == ShortcutCommand) ToggleShowShortcut();
             PostMessage(_window, 0, IntPtr.Zero, IntPtr.Zero);

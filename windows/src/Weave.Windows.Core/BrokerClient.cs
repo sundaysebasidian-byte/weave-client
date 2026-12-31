@@ -3,9 +3,11 @@ using System.Runtime.Versioning;
 
 namespace Weave.Windows.Core;
 
-public sealed class BrokerRequestException(string code) : IOException("The core service could not complete the request.")
+public sealed class BrokerRequestException(string code, CoreReadinessStage readinessStage = CoreReadinessStage.Unknown)
+    : IOException("The core service could not complete the request.")
 {
     public string Code { get; } = code;
+    public CoreReadinessStage ReadinessStage { get; } = readinessStage;
 }
 
 /// <summary>An authenticated connection owns the core lease; its control secret stays in the service.</summary>
@@ -226,7 +228,7 @@ public sealed class BrokerClient : IAsyncDisposable
             if (reply.Error is { } error)
             {
                 if (error is not ("invalid-profile" or "timeout" or "query-failed" or "core-unavailable")) throw InvalidReply();
-                throw new BrokerRequestException(error);
+                throw new BrokerRequestException(error, error == "timeout" ? ReadinessEvidence.Decode(reply.Addresses) : CoreReadinessStage.Unknown);
             }
             return reply;
         }

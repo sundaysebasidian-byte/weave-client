@@ -63,13 +63,16 @@ public sealed partial class MainWindow
             options = new WindowsNetworkOptions
             {
                 Services = mode == RoutingMode.Rule ? _model.Services : [], NameRulesText = preferences.NameRules,
-                Ipv6Enabled = preferences.Ipv6, EnableTun = preferences.Tun, ChinaDirect = preferences.ChinaDirect,
+                Ipv6Enabled = preferences.Ipv6, EnableTun = preferences.Tun, UseSystemProxy = preferences.UseSystemProxy, ChinaDirect = preferences.ChinaDirect,
                 GeoDataDirectory = Path.Combine(AppContext.BaseDirectory, "geodata"),
                 DomainRules = domainRules,
                 ChainEntrySubscriptionId = chain ? entry?.Id ?? throw new InvalidDataException(L.T("请选择入口订阅")) : null,
                 ChainEntryNodeId = chain ? entryNode?.Id ?? throw new InvalidDataException(L.T("请选择入口节点")) : null,
                 RoutingMode = mode, BlockUdpStun = preferences.Stun, CustomDnsEndpoint = preferences.CustomDns,
                 DnsProfile = (DnsProfile)Math.Max(0, preferences.Dns), AutomaticStrategy = (AutomaticStrategy)preferences.Strategy,
+                DnsBootstrap = preferences.Bootstrap, CustomBootstrapDns = preferences.Bootstrap == DnsBootstrapProfile.Custom ? preferences.BootstrapEndpoint : null,
+                DefaultGroupNodeIds = !chain && mode != RoutingMode.Direct && node is null
+                    ? DefaultNodeSubset.ForProfile(preferences.DefaultNodeGroups, subscription?.Id) : [],
             };
             ConnectionInputPreflight.Validate(library, routes, subscription, node, entry, entryNode, chain, options);
         }
@@ -173,7 +176,7 @@ public sealed partial class MainWindow
         _connectFailure = null;
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
         _pendingDashboardExit = DashboardExitSelection.Capture(plan.Options.RoutingMode, plan.Options.EnableTun,
-            plan.Library, plan.Subscription?.Id, plan.Node?.Id);
+            plan.Library, plan.Subscription?.Id, plan.Node?.Id) with { UsesSystemProxy = plan.Options.UseSystemProxy, SubsetMemberIds = plan.Options.DefaultGroupNodeIds.ToArray() };
         _connectCancellation = connection;
         ConnectButton.IsEnabled = true;
         UpdateStatus();

@@ -44,6 +44,24 @@ public sealed class BrokerClientTests
         Assert.Equal(2, (await next).Length);
     }
 
+    [Theory]
+    [InlineData(null, CoreReadinessStage.Unknown)]
+    [InlineData("readiness-stage-v1:MixedProxy", CoreReadinessStage.MixedProxy)]
+    [InlineData("readiness-stage-v1:private.example", CoreReadinessStage.Unknown)]
+    public async Task TimeoutReplyCarriesOnlyClosedOptionalReadinessStage(string? capability, CoreReadinessStage expected)
+    {
+        await using var pair = await Pair.CreateAsync();
+        var query = pair.Client.CheckReadyAsync(pair.Token);
+        var request = await pair.ReadAsync();
+        await pair.ReplyAsync(new(request.Id, Error: "timeout", Addresses: capability is null ? null : [capability]));
+        var error = await Assert.ThrowsAsync<BrokerRequestException>(() => query);
+        Assert.Equal("timeout", error.Code);
+        Assert.Equal(expected, error.ReadinessStage);
+        var follow = pair.Client.CheckReadyAsync(pair.Token);
+        await pair.ReplyAsync(new((await pair.ReadAsync()).Id, Ready: true));
+        Assert.True(await follow);
+    }
+
     [Fact]
     public async Task CancelledProbeIsDrainedWithoutDisconnectingOtherRequests()
     {

@@ -36,6 +36,9 @@ New-Item -ItemType Directory -Path $install | Out-Null
 Copy-Item "$probePublish\*" $install -Recurse
 Copy-Item (Join-Path $probePublish 'Weave.ServiceProbe.exe') (Join-Path $install 'Weave.Windows.exe')
 Copy-Item (Join-Path $probePublish 'Weave.ServiceProbe.exe') (Join-Path $install 'Unapproved.exe')
+if ($env:WEAVE_TEST_PUBLIC_NETWORK -eq '1' -and -not $SyntheticDiagnostics) {
+    Copy-Item (Join-Path $probePublish 'Weave.ServiceProbe.exe') (Join-Path $install 'Weave.PublicRelay.exe')
+}
 Copy-Item $serviceSource (Join-Path $install 'service') -Recurse
 foreach ($folder in @('runtime', 'geodata')) {
     Copy-Item (Join-Path $root "artifacts\x64\$folder") (Join-Path $install $folder) -Recurse
@@ -61,6 +64,7 @@ foreach ($entry in Get-ChildItem $install -Recurse) {
 $serviceExe = Join-Path $install 'service\Weave.Core.Service.exe'
 $username = "Weave$suffix"
 $createdUser = $null
+$publicRoot = $null
 $createdService = $false
 $processes = [Collections.Generic.List[Diagnostics.Process]]::new()
 $sc = Join-Path $env:windir 'System32\sc.exe'
@@ -71,14 +75,20 @@ function Invoke-ServiceConfig([string[]] $Arguments) {
 function Start-Probe($mode, $file = 'Weave.Windows.exe') {
     $out = Join-Path $results "$mode.out.txt"
     $err = Join-Path $results "$mode.err.txt"
-    $process = Start-Process -FilePath (Join-Path $install $file) -ArgumentList @($mode, "`"$serviceExe`"") `
+    $arguments = @($mode, "`"$serviceExe`"")
+    if ($mode -eq 'public-path') {
+        if (-not $publicRoot -or -not (Test-Path -LiteralPath $publicRoot -PathType Container)) { throw 'Missing exact ordinary-user public fixture root' }
+        $arguments += "`"$publicRoot`""
+    }
+    $process = Start-Process -FilePath (Join-Path $install $file) -ArgumentList $arguments `
         -Credential $credential -LoadUserProfile -WorkingDirectory $install -PassThru `
         -RedirectStandardOutput $out -RedirectStandardError $err
     $processes.Add($process)
     return $process
 }
 function Assert-ProbeExit($process, $mode) {
-    if (-not $process.WaitForExit(90000)) { throw "$mode client timed out" }
+    $budget = if ($mode -eq 'public-path') { 330000 } else { 90000 }
+    if (-not $process.WaitForExit($budget)) { throw "$mode client timed out" }
     $process.Refresh()
     Get-Content (Join-Path $results "$mode.out.txt")
     Get-Content (Join-Path $results "$mode.err.txt")
@@ -129,6 +139,34 @@ dns:
     Start-Service $serviceName
     (Get-Service $serviceName).WaitForStatus('Running', [TimeSpan]::FromSeconds(30))
     Assert-ProbeExit (Start-Probe 'check') 'check'
+    $publicFailure = $null
+    if ($env:WEAVE_TEST_PUBLIC_NETWORK -eq '1' -and -not $SyntheticDiagnostics) {
+        'One isolated public path attempt' | Set-Content -LiteralPath (Join-Path $results 'public-path-attempted.txt')
+        try {
+            # Start-Process -Credential can inherit the administrator runner's
+            # TEMP. Never request access to that profile. Create a new narrow,
+            # exact ordinary-user work directory, under CommonApplicationData.
+            $candidateRoot = Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) "Weave-CI-Public-$suffix"
+            if (Test-Path -LiteralPath $candidateRoot) { throw 'Refusing pre-existing public fixture root' }
+            New-Item -ItemType Directory -Path $candidateRoot | Out-Null
+            $publicRoot = $candidateRoot
+            $publicAcl = [Security.AccessControl.DirectorySecurity]::new()
+            $publicAcl.SetOwner($admins)
+            $publicAcl.SetAccessRuleProtection($true, $false)
+            foreach ($sid in @($admins, $system)) {
+                $publicAcl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($sid, 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow'))
+            }
+            $publicAcl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($createdUser.Sid, 'Modify', 'ContainerInherit,ObjectInherit', 'None', 'Allow'))
+            Set-Acl -LiteralPath $publicRoot -AclObject $publicAcl
+            'Exact per-SID isolated public fixture directory prepared' | Set-Content -LiteralPath (Join-Path $results 'public-path-directory.txt')
+            Assert-ProbeExit (Start-Probe 'public-path') 'public-path'
+        }
+        catch {
+            $publicFailure = $_.Exception
+            'Public network fixture did not pass' | Set-Content -LiteralPath (Join-Path $results 'public-path-failed.txt')
+            Write-Warning 'Public network fixture failed; preserve evidence and finish unchanged legacy service acceptance.'
+        }
+    }
     Assert-ProbeExit (Start-Probe 'reject' 'Unapproved.exe') 'reject'
     $crash = Start-Probe 'crash'
     $deadline = (Get-Date).AddSeconds(45)
@@ -148,6 +186,7 @@ dns:
         if ($remaining -and $remaining.CreationDate -eq $child.CreationDate) { throw 'Core survived its service job' }
     }
     'Ordinary-user TUN forwarding, authenticated endpoint, stop/reconnect and service-crash cleanup passed.' | Set-Content (Join-Path $results 'acceptance.txt')
+    if ($publicFailure) { throw $publicFailure }
 }
 finally {
     if ($occupiedTun) {
@@ -172,6 +211,8 @@ finally {
         if ($owned -and $owned.State -ne 'Stopped') { Stop-Service $serviceName; (Get-Service $serviceName).WaitForStatus('Stopped', [TimeSpan]::FromSeconds(30)) }
         Invoke-ServiceConfig @('delete', $serviceName)
     }
+    if ($publicRoot -and (Test-Path -LiteralPath $publicRoot -PathType Container) -and
+        @(Get-ChildItem -LiteralPath $publicRoot -Force).Count -eq 0) { Remove-Item -LiteralPath $publicRoot }
     if ($createdUser -and (Get-LocalUser $username).Sid.Value -eq $createdUser.Sid.Value) { Remove-LocalUser -SID $createdUser.Sid }
     # Keep the exact test binaries and private service directory for failure inspection;
     # the disposable runner owns their eventual teardown.

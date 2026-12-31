@@ -26,12 +26,21 @@ internal sealed class ConnectionRetry(TimeProvider clock)
     }
 
     /// <summary>A refused configuration or a missing core stays refused, so only a person can change it.</summary>
-    internal static bool Helps(Exception error, bool timedOut) => error switch
+    internal static bool Helps(Exception error, bool timedOut)
     {
-        OperationCanceledException => timedOut,
-        FileNotFoundException or DirectoryNotFoundException => false,
-        _ => error is IOException or TimeoutException or System.Net.Http.HttpRequestException or System.Net.Sockets.SocketException,
-    };
+        // Broker startup used to wrap an explicit invalid-profile or denied
+        // installation inside IOException, making deterministic failures retry
+        // five times. Inspect known typed causes before the transport wrapper.
+        for (Exception? cause = error; cause is not null; cause = cause.InnerException)
+        {
+            if (cause is TimeoutException) return true;
+            if (cause is BrokerRequestException broker) return broker.Code != "invalid-profile";
+            if (cause is FileNotFoundException or DirectoryNotFoundException or InvalidDataException or UnauthorizedAccessException
+                or System.Security.SecurityException or ArgumentException) return false;
+            if (cause is OperationCanceledException) return timedOut;
+        }
+        return error is IOException or System.Net.Http.HttpRequestException or System.Net.Sockets.SocketException;
+    }
 }
 
 /// <summary>Counts time that the computer spends asleep, so the wall clock decides.</summary>

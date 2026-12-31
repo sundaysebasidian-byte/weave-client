@@ -128,6 +128,45 @@ public sealed class SubscriptionReviewTests
     }
 
     [Fact]
+    public void IndependentlyReviewedSourcesCanBeRestoredInEitherOrder()
+    {
+        using var temp = new VaultFixture();
+        SubscriptionRecord Other(string value) => new() { Id = "other", Name = "Other", Source = "local-other",
+            Payload = value, ProviderYaml = value };
+        var a = Record("a"); var a2 = Record("a2"); var b = Other("b"); var b2 = Other("b2");
+        temp.Vault.Merge([a,b]); temp.Vault.ReplaceReviewed(a,a2); temp.Vault.ReplaceReviewed(b,b2);
+        Assert.Equal(new[] { "other", "test" }, temp.Vault.UndoableIds);
+        Assert.Empty(temp.Reopen().UndoableIds); // no second durable vault or plaintext history
+        Assert.Equal("a", temp.Vault.UndoReviewed(a2).Payload);
+        Assert.Equal(new[] { "other" }, temp.Vault.UndoableIds);
+        Assert.Equal("b", temp.Vault.UndoReviewed(b2).Payload);
+        Assert.Empty(temp.Vault.UndoableIds);
+        Assert.Single(Directory.EnumerateFiles(temp.Dir));
+    }
+
+    [Fact]
+    public void PerSourceHistoryIsBoundedAndUnrelatedMergeRetiresOnlyTouchedSource()
+    {
+        using var temp = new VaultFixture();
+        SubscriptionRecord Source(int i, string value) => new() {
+            Id = "source"+i, Name = "Source "+i, Source = "local-"+i, Payload=value, ProviderYaml=value };
+        for (int i=0; i<SubscriptionVault.MaxUndoSources+2; i++)
+        {
+            var old=Source(i,"old"); var next=Source(i,"new");
+            temp.Vault.Upsert(old); temp.Vault.ReplaceReviewed(old,next);
+        }
+        Assert.Equal(SubscriptionVault.MaxUndoSources, temp.Vault.UndoableIds.Count);
+        Assert.DoesNotContain("source0",temp.Vault.UndoableIds);
+        Assert.DoesNotContain("source1",temp.Vault.UndoableIds);
+        temp.Vault.Merge([Source(3,"external"),Source(5,"external")]);
+        Assert.DoesNotContain("source3",temp.Vault.UndoableIds);
+        Assert.DoesNotContain("source5",temp.Vault.UndoableIds);
+        Assert.Contains("source4",temp.Vault.UndoableIds);
+        var current = temp.Vault.List().Single(r=>r.Id=="source4");
+        Assert.Equal("old", temp.Vault.UndoReviewed(current).Payload);
+    }
+
+    [Fact]
     public void RegionHintSkipsMalformedSurrogatesAndFindsLaterValidFlag()
     {
         Assert.Equal("", NodeRegion.Code("\uD800x\udc00y", "Unknown"));

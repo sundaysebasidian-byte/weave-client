@@ -50,6 +50,25 @@ public sealed partial class MainWindow
             throw new InvalidOperationException("Interaction acceptance requires isolated user data.");
         DesktopFilePicker.CheckNativeLayout();
         CheckProbeCancellationControls();
+        if (!_model.IsConnected)
+        {
+            var previousCapture = new ConnectionCapture(TunToggle.IsOn, SystemProxyToggle.IsOn);
+            try
+            {
+                foreach (var index in new[] { 2, 3, 0, 1, 3, 2 })
+                {
+                    SelectCaptureMode(index);
+                    var mode = ConnectionCapture.FromIndex(index);
+                    var preferences = ReadPreferenceControls();
+                    if (preferences.Tun != mode.Tun || preferences.UseSystemProxy != mode.SystemProxy ||
+                        TunnelLabel.Text != L.T(mode.ShortKey))
+                        throw new InvalidOperationException("Actual capture selection did not match the durable draft and home label.");
+                }
+            }
+            finally { SelectCaptureMode(previousCapture.Index); }
+            if (ReadPreferenceControls().UseSystemProxy != previousCapture.SystemProxy)
+                throw new InvalidOperationException("Capture selection test failed to restore its own draft.");
+        }
         var originalPage = _page;
         foreach (var page in AcceleratorPages)
         {

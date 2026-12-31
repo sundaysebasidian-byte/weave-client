@@ -297,9 +297,14 @@ public sealed record WindowsNetworkOptions
     public IReadOnlyList<DomainRoute> DomainRules { get; init; } = Array.Empty<DomainRoute>();
     public RoutingMode RoutingMode { get; init; } = RoutingMode.Rule;
     public bool EnableTun { get; init; } = true;
+    public bool UseSystemProxy { get; init; } = true;
+    internal ConnectionCapture Capture => new(EnableTun, UseSystemProxy);
     public bool Ipv6Enabled { get; init; } = true;
     public bool BlockUdpStun { get; init; }
     public DnsProfile DnsProfile { get; init; } = DnsProfile.Privacy;
+    public IReadOnlyList<string> DefaultGroupNodeIds { get; init; } = Array.Empty<string>();
+    public DnsBootstrapProfile DnsBootstrap { get; init; }
+    public string? CustomBootstrapDns { get; init; }
     public string? CustomDnsEndpoint { get; init; }
 }
 
@@ -420,6 +425,8 @@ public sealed record DomainRoute(string Kind, string Value, string Target)
 public sealed record ConnectionEndpoint(int MixedPort, bool RequiresTun, IReadOnlyDictionary<string, int> ProviderNodeCounts)
 {
     public TunIpv6Readiness TunIpv6 { get; init; }
+    public bool UseSystemProxy { get; init; } = true;
+    internal ConnectionCapture Capture => new(RequiresTun, UseSystemProxy);
 }
 
 public sealed class RuntimeBundle
@@ -438,4 +445,5 @@ public sealed class RuntimeBundle
     internal DefaultAutomaticExit? DefaultAutomaticExit { get; init; }
     internal IReadOnlySet<string> ProxyTrafficLeaves { get; init; } = new HashSet<string>(StringComparer.Ordinal);
     public IReadOnlyDictionary<string, string> RequiredSelections { get; init; } = new Dictionary<string, string>();
+    internal IReadOnlyDictionary<string, string[]> RequiredGroupMembers { get; init; } = new Dictionary<string,string[]>();
 }

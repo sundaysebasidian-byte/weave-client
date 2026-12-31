@@ -14,7 +14,7 @@ internal static class ConnectionInputPreflight
         _ = NameRules.Parse(options.NameRulesText);
         // Direct mode intentionally ignores inactive subscriptions, chain and
         // app rules. Global mode ignores rule-only route/draft inputs.
-        if (options.RoutingMode == RoutingMode.Direct) return;
+        if (options.RoutingMode == RoutingMode.Direct) { _ = DefaultNodeSubset.Validate(null,null,options); return; }
         if (options.RoutingMode is not (RoutingMode.Rule or RoutingMode.Global))
             throw new InvalidDataException(L.T("路由模式无效，请重新选择"));
         if (exit is null || !IsCurrent(library, exit))
@@ -23,6 +23,8 @@ internal static class ConnectionInputPreflight
             throw new InvalidDataException(L.T("没有可用订阅，请先导入 Clash/Mihomo 节点"));
         if (exitNode is not null && !IsCurrentNode(exit, exitNode))
             throw new InvalidDataException(L.T("所选节点已不存在，请重新选择"));
+
+        _ = DefaultNodeSubset.Validate(exit,exitNode?.Id,options);
 
         if (chainRequested != ProxyChain.Enabled(options))
             throw new InvalidDataException(L.T("链式代理需要明确选择入口和出口两个节点，不能使用自动节点"));

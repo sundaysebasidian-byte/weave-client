@@ -18,19 +18,22 @@ internal sealed class DefaultAutomaticExit
         _memberIds = members.ToFrozenDictionary(StringComparer.Ordinal);
     }
 
-    internal static DefaultAutomaticExit? Capture(SubscriptionRecord selected, IReadOnlyCollection<SubscriptionRecord> usable)
+    internal static DefaultAutomaticExit? Capture(SubscriptionRecord selected, IReadOnlyCollection<SubscriptionRecord> usable, IReadOnlyList<ProxyNode>? subset = null)
     {
         if (selected.Nodes.Count is < 1 or > 50_000 || usable.Count > 256 ||
             !usable.Contains(selected) || usable.Any(p => !ValidId(p.Id)) ||
             usable.Select(p => p.Id).Distinct(StringComparer.Ordinal).Count() != usable.Count) return null;
         var members = new Dictionary<string, string>(StringComparer.Ordinal);
         var ids = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var node in selected.Nodes)
+        bool limited=subset is { Count: > 0 };
+        foreach (var node in limited ? subset! : selected.Nodes)
         {
             if (!ValidId(node.Id) || node.RawName is not { Length: > 0 and <= 4096 } ||
                 !ids.Add(node.Id) || !members.TryAdd(MihomoConfigBuilder.NodePrefix(selected.Id) + node.RawName, node.Id)) return null;
         }
-        return new(MihomoConfigBuilder.AutomaticGroup(selected), usable.Select(MihomoConfigBuilder.AutomaticGroup), members);
+        var group=limited ? DefaultNodeSubset.GroupName : MihomoConfigBuilder.AutomaticGroup(selected);
+        var defaults=usable.Where(p=>!ReferenceEquals(p,selected)).Select(MihomoConfigBuilder.AutomaticGroup).Prepend(group);
+        return new(group, defaults, members);
     }
 
     internal static bool ValidId(string? id) => id is { Length: > 0 and <= 80 } &&
@@ -82,6 +85,7 @@ internal sealed record AutomaticMemberSample(string Profile, string Name, string
     {
         if (!Eligible(view) || !DefaultAutomaticExit.ValidId(memberId)) return null;
         var selection = view!.Value.Selection;
+        if (selection.SubsetMemberIds.Count>0 && !selection.SubsetMemberIds.Contains(memberId!,StringComparer.Ordinal)) return null;
         var profile = selection.Profile!;
         if (profile.Nodes.Count != selection.NodeCount) return null;
         var matches = profile.Nodes.Where(n => n.Id == memberId).Take(2).ToArray();

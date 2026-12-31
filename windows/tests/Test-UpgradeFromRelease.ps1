@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string] $ReleasedInstaller)
+param([Parameter(Mandatory)][string] $ReleasedInstaller, [switch] $MeasureResources)
 $ErrorActionPreference = 'Stop'
 # A released version waiting in the notification area must not make the new installer fail.
 if ($env:WEAVE_ISOLATED_INSTALLER_TEST -ne '1' -or $env:GITHUB_ACTIONS -ne 'true') {
@@ -25,11 +25,28 @@ function Invoke-Setup($file, $name) {
 }
 function Service-Image { (Get-CimInstance Win32_Service -Filter "Name='WeaveCore'").PathName }
 
+$seed = $null
+$measureDir=Join-Path $results 'paired-resources'
+if($MeasureResources) {
+    $seedDir=Join-Path $env:RUNNER_TEMP ('weave-measure-seed-'+[Guid]::NewGuid().ToString('N'))
+    dotnet publish (Join-Path $root 'tests\Weave.MeasureSeed\Weave.MeasureSeed.csproj') -c Release -r win-x64 --self-contained false -o $seedDir
+    if($LASTEXITCODE -ne 0){throw 'Paired measurement seeder build failed.'}
+    $seed=Join-Path $seedDir 'Weave.MeasureSeed.exe'
+    if(-not(Test-Path -LiteralPath $seed)){throw 'Missing paired measurement seeder.'}
+}
+function Measure-Installed($version, $image) {
+    $appDir=Split-Path (Split-Path $image.Trim('"') -Parent) -Parent
+    $exe=Join-PATH $appDir 'Weave.Windows.exe'
+    $actual=(Get-Item -LiteralPath $exe).VersionInfo.ProductVersion.Split('+')[0]
+    if($actual -notin @($version,"${version}.0")){throw "Wrong measured version: $actual"}
+    & (Join-Path $PSScriptRoot 'Measure-Resources.ps1') -AppDirectory $appDir -Seeder $seed -Label $version -OutputDirectory $measureDir -Takeover proxy -Quick
+}
 $gui = $null
 $data = Join-Path $results ('upgrade-from-release-user-' + [Guid]::NewGuid().ToString('N'))
 try {
     Invoke-Setup $released 'previous'
     $previous = Service-Image
+    if($MeasureResources){Measure-Installed '0.5.10' $previous}
     $executable = Join-Path (Split-Path (Split-Path $previous.Trim('"') -Parent) -Parent) 'Weave.Windows.exe'
     New-Item -ItemType Directory $data | Out-Null
     $env:WEAVE_DATA_ROOT = $data
@@ -50,7 +67,21 @@ try {
     Invoke-Setup $packages[0].FullName 'new'
     if (-not $gui.WaitForExit(10000)) { throw 'The released app is still running after the upgrade.' }
     if ($gui.ExitCode -ne 0) { throw "The released app did not exit normally: $($gui.ExitCode)" }
-    if ((Service-Image) -eq $previous) { throw 'The upgrade did not activate the new version.' }
+    $newImage=Service-Image
+    if ($newImage -eq $previous) { throw 'The upgrade did not activate the new version.' }
+    if($MeasureResources) {
+        Measure-Installed '0.5.11' $newImage
+        $older=@(Import-Csv (Join-Path $measureDir '0.5.10-proxy.csv'))
+        $newer=@(Import-Csv (Join-Path $measureDir '0.5.11-proxy.csv'))
+        $states=@('idle-home','idle-nodes','idle-home-after-all-pages','idle-tray','idle-reopened','connected-home','connected-nodes','connected-home-after-all-pages','connected-tray','connected-reopened')
+        if($older.Count -ne 10 -or $newer.Count -ne 10){throw 'Paired measurement row count incomplete.'}
+        $comparison=foreach($state in $states) {
+            $o=@($older|Where-Object state -eq $state);$n=@($newer|Where-Object state -eq $state)
+            if($o.Count -ne 1 -or $n.Count -ne 1 -or [double]$o[0].'total MB' -le 0 -or [double]$n[0].'total MB' -le 0){throw 'Invalid paired measurement row.'}
+            [pscustomobject]@{state=$state;oldMB=[double]$o[0].'total MB';newMB=[double]$n[0].'total MB';oldCommitMB=[double]$o[0].'total commit MB';newCommitMB=[double]$n[0].'total commit MB';oldCpu=[double]$o[0].'cpu % of one core';newCpu=[double]$n[0].'cpu % of one core'}
+        }
+        $comparison | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $measureDir 'comparison.json')
+    }
 
     Invoke-Setup (Join-Path $install 'unins000.exe') 'uninstall'
     # Retained versions belong to this test; the following acceptance needs an unused folder.

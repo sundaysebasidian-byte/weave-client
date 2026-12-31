@@ -126,7 +126,10 @@ public sealed class BrokerSessionTests
     public async Task StartupChildExitDoesNotAbortTheStartupErrorReply(bool failStartup)
     {
         var root = Path.Combine(Path.GetTempPath(), "weave-broker-session-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(root);
+        // An elevated test runner's default directory owner can be BUILTIN\Administrators.
+        // This fixture must exercise the child-failure path, not fail the new
+        // exact ordinary/current-owner runtime admission first.
+        using (var owned = RuntimeSession.Reserve(root)) Assert.True(owned.CleanupAfterCoreExit());
         File.WriteAllText(Path.Combine(root, "exit-after-validation.fixture"), "fixture");
         await using var session = new BrokerSession(root, Environment.GetEnvironmentVariable("WEAVE_TEST_BROKER_PROBE")!, "unused");
         var notified = 0;

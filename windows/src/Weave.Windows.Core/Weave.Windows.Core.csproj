@@ -9,6 +9,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Weave.Windows.Core.Tests" />
+    <InternalsVisibleTo Include="Weave.ServiceProbe" />
     <InternalsVisibleTo Include="Weave.Core.Service" />
     <InternalsVisibleTo Include="Weave.Windows" />
     <EmbeddedResource Include="..\..\..\app\src\main\assets\services\catalog.txt" LogicalName="Weave.Windows.Core.services.txt" />

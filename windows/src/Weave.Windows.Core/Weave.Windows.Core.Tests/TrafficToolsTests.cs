@@ -38,6 +38,41 @@ public sealed class TrafficToolsTests
         Assert.Equal(Monday.AddDays(399), diary.NewestFirst.First().Key);
     }
 
+    [Fact]
+    public void RetentionAndOptOutDoNotRecountDisabledTrafficOrExposeTargets()
+    {
+        var diary = new TrafficDiary(); var owner = new object();
+        diary.Observe(owner, new(100,10), Monday);
+        diary.Observe(owner, new(110,11), Monday.AddDays(30));
+        Assert.True(diary.ConfigureRetention(7, Monday.AddDays(30)));
+        Assert.Equal(new TrafficDiary.Amount(10,1),diary.NewestFirst.Single().Value);
+        Assert.True(diary.ConfigureRetention(0,Monday.AddDays(30)));
+        Assert.False(diary.Observe(owner,new(1000,100),Monday.AddDays(30)));
+        Assert.True(diary.IsEmpty);
+        diary.ConfigureRetention(30,Monday.AddDays(31));
+        Assert.False(diary.Observe(owner,new(2000,200),Monday.AddDays(31)));
+        Assert.True(diary.Observe(owner,new(2005,201),Monday.AddDays(31)));
+        Assert.Equal("date,download_bytes,upload_bytes\r\n2027-01-28,5,1\r\n",diary.Csv());
+        Assert.Equal(366,TrafficDiary.ParseRetention("bogus"));
+        Assert.Equal(0,TrafficDiary.ParseRetention("0"));
+        Assert.Throws<ArgumentOutOfRangeException>(()=>diary.ConfigureRetention(-1,Monday));
+    }
+
+    [Fact]
+    public void InvalidHugeAndOverflowedLocalTotalsCannotWrapOrGrowUnbounded()
+    {
+        var diary=new TrafficDiary();
+        diary.Observe(new object(),new(long.MaxValue, long.MaxValue),Monday);
+        diary.Observe(new object(),new(10,10),Monday);
+        Assert.Equal(long.MaxValue,diary.Since(Monday).Total);
+        Assert.Equal(new TrafficDiary.Amount(long.MaxValue,long.MaxValue),diary.NewestFirst.Single().Value);
+        Assert.False(diary.Observe(new object(),new(-1,0),Monday));
+        diary.Read(new byte[TrafficDiary.MaxFileBytes+1]); Assert.True(diary.IsEmpty);
+        var old=new TrafficDiary();
+        for (int i=0;i<500;i++) old.Observe(new object(),new(1,2),Monday.AddDays(i));
+        diary.Read(old.Write()); Assert.Equal(TrafficDiary.MaxDays,diary.NewestFirst.Count());
+    }
+
     /// <summary>A line that carries <paramref name="bytesPerSecond"/> on a clock that moves with the bytes.</summary>
     private sealed class Line(double bytesPerSecond) : TimeProvider
     {

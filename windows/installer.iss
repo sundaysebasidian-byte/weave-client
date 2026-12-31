@@ -8,10 +8,10 @@
 [Setup]
 AppId={{C6EC73B9-A01E-493F-A9E3-BC1747C219F1}
 AppName=Weave
-AppVersion=0.5.10
-VersionInfoVersion=0.5.10.0
-VersionInfoProductTextVersion=0.5.10
-AppVerName=Weave Windows 0.5.10
+AppVersion=0.5.11
+VersionInfoVersion=0.5.11.0
+VersionInfoProductTextVersion=0.5.11
+AppVerName=Weave Windows 0.5.11
 DefaultDirName={autopf}\Weave
 ; Fresh installs may choose the folder; upgrades keep the folder the service is registered in.
 UsePreviousAppDir=yes
@@ -32,7 +32,7 @@ OutputDir=artifacts\installer
 #ifdef SyntheticServiceFailure
 OutputBaseFilename=Weave-Windows-synthetic-failure-test
 #else
-OutputBaseFilename=Weave-Windows-0.5.10-x64-Setup
+OutputBaseFilename=Weave-Windows-0.5.11-x64-Setup
 #endif
 Compression=lzma2
 SolidCompression=yes

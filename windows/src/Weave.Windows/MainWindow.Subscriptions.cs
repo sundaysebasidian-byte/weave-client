@@ -46,6 +46,13 @@ public sealed partial class MainWindow
         var choices = ReadChoices();
         var impact = diff.Impact(_model.RoutesInUse, choices.ExitProfile, choices.ExitNode, choices.EntryProfile, choices.EntryNode);
         var text = WithSkipped(diff.Describe(impact, L.Language), after);
+        var groupSnapshot = _defaultNodeGroups;
+        string[] group;
+        try { group = DefaultNodeSubset.ForProfile(groupSnapshot, before.Id); }
+        catch (InvalidDataException) { group = []; }
+        var nextIds = group.Length>0 ? after.Nodes.Select(n=>n.Id).ToHashSet(StringComparer.Ordinal) : null;
+        int lost = group.Count(id=>nextIds is not null && !nextIds.Contains(id));
+        if (lost>0) text+="\n\n"+L.F($"此更新将移除默认自动节点组中的 {lost} 个节点。重连前需重新选择；不会自动扩大出口。");
         var dialog = new ContentDialog {
             Title = L.T("订阅更新预览"),
             Content = new ScrollViewer { MaxHeight = 420, Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap } },
@@ -54,7 +61,7 @@ public sealed partial class MainWindow
         };
         var approved = await ConfirmCancellableOperationAsync(dialog, token);
         token.ThrowIfCancellationRequested();
-        if (approved && (!StillReviewed() || ReadChoices() != choices ||
+        if (approved && (!StillReviewed() || ReadChoices() != choices || groupSnapshot != _defaultNodeGroups ||
             !routes.SequenceEqual(_model.AppRoutes, ReferenceEqualityComparer.Instance)))
             throw new InvalidOperationException(L.T("订阅在预览期间已变化，请重新读取"));
         return approved;
@@ -92,13 +99,35 @@ public sealed partial class MainWindow
     private async void UndoSubscriptionRefresh_Click(object sender, RoutedEventArgs e)
     {
         if (_closed || _shuttingDown || _busy || !_dataLoaded || _page != "1" || RejectUnavailableLibrary()) return;
-        var undoId = _model.UndoableSubscriptionId;
-        var before = _model.Subscriptions.FirstOrDefault(record => record.Id == undoId);
-        if (before is null) { MessageText.Text = L.T("本次运行没有可撤销的订阅更新"); return; }
+        // Exact references available at click time. A newer refresh or external
+        // vault write cannot steal the selection while the dialog is open.
+        var offered = _model.UndoableSubscriptionIds
+            .Select(id => _model.Subscriptions.FirstOrDefault(record => record.Id == id))
+            .OfType<SubscriptionRecord>().ToArray();
+        if (offered.Length == 0) { MessageText.Text = L.T("本次运行没有可撤销的订阅更新"); return; }
         await RunCancellableAsync(async token =>
         {
+            var before = offered[0];
+            if (offered.Length > 1)
+            {
+                var picker = new ComboBox { ItemsSource = offered, DisplayMemberPath = "Name", SelectedIndex = 0,
+                    HorizontalAlignment = HorizontalAlignment.Stretch };
+                var panel = new StackPanel { Spacing = 10 };
+                panel.Children.Add(new TextBlock { Text = L.T("选择要恢复的订阅。每份最多保留本次运行的上一次更新。"), TextWrapping = TextWrapping.Wrap });
+                panel.Children.Add(picker);
+                var choose = new ContentDialog
+                {
+                    Title = L.T("撤销订阅更新"), Content = panel, PrimaryButtonText = L.T("继续"),
+                    CloseButtonText = L.T("取消"), XamlRoot = RootGrid.XamlRoot,
+                    RequestedTheme = RootGrid.ActualTheme, DefaultButton = ContentDialogButton.Close
+                };
+                if (!await ConfirmCancellableOperationAsync(choose, token) ||
+                    picker.SelectedItem is not SubscriptionRecord selected || !offered.Any(row => ReferenceEquals(row, selected))) return;
+                before = selected;
+            }
+            var undoId = before.Id;
             bool StillCurrent() => !_closed && !_shuttingDown && _dataLoaded && _page == "1" &&
-                _model.LibraryViewUsable && _model.UndoableSubscriptionId == undoId && _model.IsCurrentProfileReference(before);
+                _model.LibraryViewUsable && _model.UndoableSubscriptionIds.Contains(undoId, StringComparer.Ordinal) && _model.IsCurrentProfileReference(before);
             if (!StillCurrent()) { Toast(L.T("订阅在预览期间已变化，请重新读取"), MessageKind.Warning); return; }
             var dialog = new ContentDialog {
                 Title = L.T("撤销上次订阅更新"), Content = before.Name + "\n" + L.T("恢复更新前的节点和配置。当前连接不变，重连后生效。"),
@@ -126,7 +155,8 @@ public sealed partial class MainWindow
                     (NodeComboBox.SelectedItem as ProxyNode)?.Id ?? _missingFixedNodeId);
                 var chain = _unresolvedChain.ForStorage((ChainSubscription.SelectedItem as SubscriptionRecord)?.Id,
                     (ChainNode.SelectedItem as ProxyNode)?.Id);
-                var pending = _model.UndoSubscriptionAsync(before, exit, new(chain.Subscription, chain.Node), token);
+                var grouped=DefaultNodeSubset.ForProfile(_defaultNodeGroups,before.Id);
+                var pending = _model.UndoSubscriptionAsync(before, exit, new(chain.Subscription, chain.Node), grouped, token);
                 _undoCommit = pending;
                 ArchiveImportOutcome receipt;
                 try { receipt = await pending; }
@@ -182,6 +212,7 @@ public sealed partial class MainWindow
         SyncQuickSelection();
         SyncVisibleNodeExit();
         UpdateDashboard();
+        UpdateDefaultGroupDetail();
         MarkSettingsDirty();
     }
 }

@@ -381,10 +381,10 @@ public sealed class MihomoProcess : IAsyncDisposable
                 await Task.Delay(250, timeout.Token).ConfigureAwait(false);
             }
         }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && timeout.IsCancellationRequested)
+        catch (OperationCanceledException error) when (!cancellationToken.IsCancellationRequested && timeout.IsCancellationRequested)
         {
             TestLogObserver?.Invoke($"Readiness deadline: last unmet stage: {stage}.");
-            throw;
+            throw new CoreReadinessTimeoutException(ReadinessEvidence.FromObservation(stage), error);
         }
     }
 

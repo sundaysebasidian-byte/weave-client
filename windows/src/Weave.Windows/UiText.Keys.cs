@@ -15,6 +15,8 @@ public sealed partial class UiText
     public string AddWebsiteGroup => L.T("添加网站分组");
     public string AddRuleList => L.T("添加规则列表");
     public string NameResolution => L.T("域名解析");
+    public string NodeBootstrapDns => L.T("节点解析");
+    public string DefaultAutomaticGroup => L.T("默认自动节点组");
     public string AutomaticWindowsUpdates => L.T("自动检查更新");
     public string CheckWindowsUpdates => L.T("检查更新");
     public string NavOverview => L.T("连接");

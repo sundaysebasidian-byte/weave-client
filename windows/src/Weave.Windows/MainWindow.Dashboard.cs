@@ -90,7 +90,7 @@ public sealed partial class MainWindow
         var empty = _dataLoaded && _model.Subscriptions.Count == 0 && !direct;
         return new(DashboardExitSelection.Draft(direct, TunToggle.IsOn, empty,
             SubscriptionComboBox.SelectedItem as SubscriptionRecord, NodeComboBox.SelectedItem as ProxyNode,
-            _missingFixedNodeId is not null), DashboardExitSource.Draft);
+            _missingFixedNodeId is not null) with { UsesSystemProxy = SystemProxyToggle.IsOn, SubsetMemberIds = DraftGroupForDisplay() }, DashboardExitSource.Draft);
     }
 
     /// <summary>Repaints everything that describes the connection: headline, exit capsule, live numbers, thread. Safe to call often.</summary>

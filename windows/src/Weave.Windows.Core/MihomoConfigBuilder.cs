@@ -20,7 +20,7 @@ public sealed class MihomoConfigBuilder
         string runtimeDirectory)
     {
         ValidateDnsOptions(options);
-        if (options.RoutingMode == RoutingMode.Direct) return BuildDirect(options, runtimeDirectory);
+        if (options.RoutingMode == RoutingMode.Direct) { _ = DefaultNodeSubset.Validate(null,null,options); return BuildDirect(options, runtimeDirectory); }
         var activeRoutes = options.RoutingMode == RoutingMode.Rule ? routes : Array.Empty<WindowsAppRoute>();
         var usable = RequiredSubscriptions(subscriptions, activeRoutes, selectedSubscriptionId, options);
         if (usable.Count == 0)
@@ -39,6 +39,7 @@ public sealed class MihomoConfigBuilder
             throw new InvalidDataException(L.T("所选节点已不存在，请重新选择"));
         }
 
+        var subset = DefaultNodeSubset.Validate(selectedSubscription, selectedNodeId, options);
         if (Directory.Exists(runtimeDirectory))
             throw new InvalidDataException(L.T("运行目录已存在，请使用新的会话目录"));
         if (usable.Any(item => !System.Text.RegularExpressions.Regex.IsMatch(item.Id, "^[a-zA-Z0-9_-]{1,80}$")))
@@ -86,7 +87,7 @@ public sealed class MihomoConfigBuilder
         File.WriteAllText(configPath, yaml, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
         var requiredSelections = new Dictionary<string, string>
         {
-            ["DEFAULT"] = ProxyChain.Enabled(options) ? "WEAVE-CHAIN" : selectedNodeId is null ? AutomaticGroup(selectedSubscription) : FixedGroup(selectedSubscription, selectedNodeId),
+            ["DEFAULT"] = ProxyChain.Enabled(options) ? "WEAVE-CHAIN" : subset.Length > 0 ? DefaultNodeSubset.GroupName : selectedNodeId is null ? AutomaticGroup(selectedSubscription) : FixedGroup(selectedSubscription, selectedNodeId),
         };
         var targets = Targets(activeRoutes, options).Where(target => target.Kind == RouteKind.FixedNode).ToList();
         if (selectedNodeId is not null) targets.Add(RouteTarget.Fixed(selectedSubscription.Id, selectedNodeId));
@@ -112,9 +113,11 @@ public sealed class MihomoConfigBuilder
             RequiresTun = options.EnableTun, TunAddresses = addressSpace,
             ProviderNodeCounts = usable.ToDictionary(ProviderName, subscription => subscription.Nodes.Count),
             RequiredSelections = requiredSelections,
+            RequiredGroupMembers = subset.Length == 0 ? new Dictionary<string,string[]>() : new Dictionary<string,string[]>
+            { [DefaultNodeSubset.GroupName] = subset.Select(n=>NodePrefix(selectedSubscription.Id)+n.RawName).ToArray() },
             ProxyTrafficLeaves = proxyLeaves,
             DefaultAutomaticExit = selectedNodeId is null && !ProxyChain.Enabled(options)
-                ? DefaultAutomaticExit.Capture(selectedSubscription, usable) : null,
+                ? DefaultAutomaticExit.Capture(selectedSubscription, usable, subset) : null,
         };
     }
 
@@ -151,7 +154,8 @@ public sealed class MihomoConfigBuilder
         WindowsNetworkOptions options, int mixedPort, int controllerPort, string secret,
         out TunAddressSpace? addressSpace)
     {
-        var selectedGroup = ProxyChain.Enabled(options) ? "WEAVE-CHAIN" : selectedNodeId is null
+        var subset = DefaultNodeSubset.Validate(selectedSubscription, selectedNodeId, options);
+        var selectedGroup = ProxyChain.Enabled(options) ? "WEAVE-CHAIN" : subset.Length > 0 ? DefaultNodeSubset.GroupName : selectedNodeId is null
             ? AutomaticGroup(selectedSubscription)
             : FixedGroup(selectedSubscription, selectedNodeId);
         var builder = new StringBuilder();
@@ -198,7 +202,20 @@ public sealed class MihomoConfigBuilder
                 .Select(target => (target.SubscriptionId!, target.Words)).Distinct()))
         {
             var shared = id == RouteTarget.AllSubscriptions;
-            builder.AppendLine($"  - name: {YamlString(AutomaticGroup(id, words))}");
+            var filter = words is null ? null : $"(?i)^{(shared ? NodePrefix("[^:]+") : RegexEscape(NodePrefix(id)))}.*({string.Join('|', words.Split(", ").Select(RegexEscape))})";
+            AppendAutomatic(AutomaticGroup(id, words), shared ? subscriptions : [byId[id]], filter);
+        }
+        if (subset.Length > 0)
+        {
+            // A different name, so app/site rules referencing the ordinary
+            // automatic group retain their original membership and strategy.
+            var exact = "^(" + string.Join('|', subset.Select(n=>RegexEscape(NodePrefix(selectedSubscription.Id)+n.RawName))) + ")$";
+            AppendAutomatic(DefaultNodeSubset.GroupName, [selectedSubscription], exact);
+        }
+
+        void AppendAutomatic(string name, IEnumerable<SubscriptionRecord> providers, string? filter)
+        {
+            builder.AppendLine($"  - name: {YamlString(name)}");
             builder.AppendLine("    type: " + options.AutomaticStrategy switch
             {
                 AutomaticStrategy.Failover => "fallback",
@@ -206,14 +223,12 @@ public sealed class MihomoConfigBuilder
                 _ => "url-test",
             });
             builder.AppendLine("    use:");
-            foreach (var subscription in shared ? subscriptions : [byId[id]]) builder.AppendLine($"      - {YamlString(ProviderName(subscription))}");
-            // The prefix is part of the name that the core compares.
-            if (words is not null) builder.AppendLine($"    filter: {YamlString($"(?i)^{(shared ? NodePrefix("[^:]+") : RegexEscape(NodePrefix(id)))}.*({string.Join('|', words.Split(", ").Select(RegexEscape))})")}");
+            foreach (var subscription in providers) builder.AppendLine($"      - {YamlString(ProviderName(subscription))}");
+            if (filter is not null) builder.AppendLine($"    filter: {YamlString(filter)}");
             builder.AppendLine($"    url: {NodeHealthCheckUrl}");
             builder.AppendLine($"    interval: {AutomaticHealthIntervalSeconds}");
             builder.AppendLine($"    expected-status: {YamlString(NodeHealthExpectedStatus)}");
             builder.AppendLine("    lazy: true");
-            // One website keeps one address, so that its sign-in survives.
             if (options.AutomaticStrategy == AutomaticStrategy.LoadBalance) builder.AppendLine("    strategy: consistent-hashing");
             if (options.AutomaticStrategy == AutomaticStrategy.LowestLatency) builder.AppendLine("    tolerance: 50");
             builder.AppendLine("    timeout: 5000");
@@ -360,7 +375,8 @@ public sealed class MihomoConfigBuilder
         builder.AppendLine($"  fake-ip-range: {addressSpace?.FakeIpv4Range ?? "198.18.0.1/16"}");
         // Bootstrap must not depend on the proxy it is trying to resolve, or on a
         // content-filtering resolver that can block the node's own hostname.
-        builder.AppendLine("  default-nameserver: ['https://223.5.5.5/dns-query', 'https://1.1.1.1/dns-query']");
+        var bootstrap = DnsBootstrap.Endpoints(options.DnsBootstrap, options.CustomBootstrapDns);
+        builder.AppendLine($"  default-nameserver: [{string.Join(", ", bootstrap.Select(YamlString))}]");
         builder.AppendLine("  respect-rules: true");
         builder.AppendLine("  fake-ip-filter:");
         foreach (var name in RealAddressNames) builder.AppendLine($"    - {YamlString(name)}");
@@ -377,8 +393,7 @@ public sealed class MihomoConfigBuilder
             foreach (var (name, resolver) in names.Resolvers) builder.AppendLine($"    {YamlString(name)}: {YamlString(resolver)}");
         }
         builder.AppendLine("  proxy-server-nameserver:");
-        builder.AppendLine("    - 'https://223.5.5.5/dns-query'");
-        builder.AppendLine("    - 'https://1.1.1.1/dns-query'");
+        foreach (var endpoint in bootstrap) builder.AppendLine($"    - {YamlString(endpoint)}");
         if (names.Hosts.Count > 0)
         {
             builder.AppendLine("hosts:");
@@ -534,6 +549,7 @@ public sealed class MihomoConfigBuilder
     {
         if (options.DnsProfile == DnsProfile.Custom && !IsSupportedCustomDnsEndpoint(options.CustomDnsEndpoint))
             throw new InvalidDataException(L.T("自订 DNS 必须是有效的 HTTPS 或 TLS 地址"));
+        _ = DnsBootstrap.Endpoints(options.DnsBootstrap, options.CustomBootstrapDns);
     }
 
     private static IEnumerable<string> DnsEndpoints(WindowsNetworkOptions options)

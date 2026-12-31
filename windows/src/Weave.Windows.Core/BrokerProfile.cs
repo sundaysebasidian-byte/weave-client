@@ -9,7 +9,16 @@ public sealed record BrokerServiceRoute(string Id, string Entries, RouteKind Kin
 public sealed record BrokerSettings(RoutingMode RoutingMode, bool Ipv6Enabled, bool ChinaDirect, bool BlockUdpStun,
     DnsProfile DnsProfile, string? CustomDnsEndpoint, string DomainRules,
     string? ChainEntrySubscriptionId, string? ChainEntryNodeId, BrokerServiceRoute[]? Services = null, string NameRules = "",
-    AutomaticStrategy AutomaticStrategy = AutomaticStrategy.LowestLatency);
+    AutomaticStrategy AutomaticStrategy = AutomaticStrategy.LowestLatency,
+    // Default fields omitted so existing balanced requests retain the old
+    // wire shape. Older exact service versions reject non-default new
+    // settings rather than silently use a different resolver.
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    DnsBootstrapProfile DnsBootstrap = DnsBootstrapProfile.Balanced,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    string? CustomBootstrapDns = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    string[]? DefaultGroupNodeIds = null);
 
 public sealed record BrokerProfile(BrokerSubscription[] Subscriptions, BrokerAppRoute[] AppRoutes,
     string? SelectedSubscriptionId, string? SelectedNodeId, BrokerSettings Settings)
@@ -20,6 +29,7 @@ public sealed record BrokerProfile(BrokerSubscription[] Subscriptions, BrokerApp
         MihomoConfigBuilder.ValidateDnsOptions(options);
         var activeRoutes = options.RoutingMode == RoutingMode.Rule ? routes : [];
         var required = MihomoConfigBuilder.RequiredSubscriptions(subscriptions, activeRoutes, subscriptionId, options);
+        _ = DefaultNodeSubset.Validate(required.FirstOrDefault(record=>record.Id==subscriptionId), nodeId, options);
         return new(required.Select(item => new BrokerSubscription(item.Id, item.ProviderYaml,
                 item.Nodes.Select(node => new BrokerNode(node.Id, node.RawName, node.Protocol)).ToArray())).ToArray(),
             activeRoutes.Select(route => new BrokerAppRoute(route.ProcessName, route.Target.Kind,
@@ -33,13 +43,17 @@ public sealed record BrokerProfile(BrokerSubscription[] Subscriptions, BrokerApp
                 options.RoutingMode == RoutingMode.Direct ? null : options.ChainEntryNodeId,
                 options.RoutingMode == RoutingMode.Rule && options.Services.Count > 0 ? options.Services.Select(route =>
                     new BrokerServiceRoute(route.Id, route.Entries, route.Target.Kind, route.Target.SubscriptionId, route.Target.NodeId, route.Target.Words, route.FromList)).ToArray() : null,
-                options.NameRulesText, options.AutomaticStrategy));
+                options.NameRulesText, options.AutomaticStrategy, options.DnsBootstrap,
+                options.DnsBootstrap == DnsBootstrapProfile.Custom ? options.CustomBootstrapDns : null,
+                options.DefaultGroupNodeIds.Count > 0 ? options.DefaultGroupNodeIds.ToArray() : null));
     }
 
     public RuntimeBundle Build(string runtimeDirectory, string installedGeoDataDirectory)
     {
         if (Subscriptions is null || AppRoutes is null || Settings is null || Subscriptions.Length > 256 || AppRoutes.Length > 2000 ||
             !Enum.IsDefined(Settings.RoutingMode) || !Enum.IsDefined(Settings.DnsProfile) || !Enum.IsDefined(Settings.AutomaticStrategy) ||
+            !Enum.IsDefined(Settings.DnsBootstrap) || (Settings.DnsBootstrap != DnsBootstrapProfile.Custom && Settings.CustomBootstrapDns is not null) ||
+            Settings.DefaultGroupNodeIds is { Length: < 2 or > DefaultNodeSubset.MaxMembers } ||
             Settings.DomainRules is null || Settings.DomainRules.Length > 512 * 1024 || Settings.NameRules is null || Settings.NameRules.Length > 128 * 1024) throw Invalid();
         if (Settings.RoutingMode != RoutingMode.Rule && (AppRoutes.Length != 0 || Settings.DomainRules.Length != 0 || Settings.Services is not null)) throw Invalid();
         CheckId(SelectedSubscriptionId);
@@ -51,6 +65,7 @@ public sealed record BrokerProfile(BrokerSubscription[] Subscriptions, BrokerApp
             if (!MihomoConfigBuilder.IsSupportedCustomDnsEndpoint(Settings.CustomDnsEndpoint)) throw Invalid();
         }
         else if (Settings.CustomDnsEndpoint is not null) throw Invalid();
+        if (Settings.DnsBootstrap == DnsBootstrapProfile.Custom && !DnsBootstrap.ValidCustom(Settings.CustomBootstrapDns)) throw Invalid();
 
         var records = new List<SubscriptionRecord>();
         long nodeCount = 0;
@@ -95,6 +110,8 @@ public sealed record BrokerProfile(BrokerSubscription[] Subscriptions, BrokerApp
             EnableTun = true, RoutingMode = Settings.RoutingMode, Ipv6Enabled = Settings.Ipv6Enabled,
             ChinaDirect = Settings.ChinaDirect, GeoDataDirectory = installedGeoDataDirectory, BlockUdpStun = Settings.BlockUdpStun,
             DnsProfile = Settings.DnsProfile, CustomDnsEndpoint = Settings.CustomDnsEndpoint,
+            DnsBootstrap = Settings.DnsBootstrap, CustomBootstrapDns = Settings.CustomBootstrapDns,
+            DefaultGroupNodeIds = Settings.DefaultGroupNodeIds ?? [],
             DomainRules = DomainRoute.Parse(Settings.DomainRules),
             ChainEntrySubscriptionId = Settings.ChainEntrySubscriptionId, ChainEntryNodeId = Settings.ChainEntryNodeId,
         };

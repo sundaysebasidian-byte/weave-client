@@ -11,12 +11,15 @@ public sealed partial class MainWindow
     // operation that owns it (including a scheduled subscription review).
     // Close only this exact owned native dialog, not a later modal; the
     // actual result is still denied after cancellation.
-    private async Task<bool> ConfirmCancellableOperationAsync(ContentDialog dialog, CancellationToken token)
+    private async Task<bool> ConfirmCancellableOperationAsync(ContentDialog dialog, CancellationToken token) =>
+        await ShowCancellableOperationAsync(dialog,token) == ContentDialogResult.Primary;
+
+    private async Task<ContentDialogResult> ShowCancellableOperationAsync(ContentDialog dialog, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         bool OwnsRoot() => !_closed && !_shuttingDown && RootGrid.XamlRoot is { } root &&
             ReferenceEquals(dialog.XamlRoot, root);
-        if (!OwnsRoot()) return false;
+        if (!OwnsRoot()) return ContentDialogResult.None;
         var dispatcher = DispatcherQueue;
         bool closing = false, retired = false;
         void HideOwned()
@@ -37,10 +40,10 @@ public sealed partial class MainWindow
                 catch (Exception error) when (error is InvalidOperationException or System.Runtime.InteropServices.COMException) { }
             });
             token.ThrowIfCancellationRequested();
-            if (!OwnsRoot()) return false;
+            if (!OwnsRoot()) return ContentDialogResult.None;
             var result = await dialog.ShowAsync();
             token.ThrowIfCancellationRequested(); // primary arriving after cancel is never consent
-            return result == ContentDialogResult.Primary && OwnsRoot();
+            return OwnsRoot() ? result : ContentDialogResult.None;
         }
         finally
         {
