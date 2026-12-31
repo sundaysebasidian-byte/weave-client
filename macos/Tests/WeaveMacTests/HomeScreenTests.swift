@@ -15,11 +15,43 @@ struct HomeScreenTests {
         #expect(ExitMonogram.of("Jerusalem") == nil)
     }
 
-    @Test func theLoopCrossesOnlyWhenItIsLargeEnough() {
-        #expect(OneStroke.crossing(span: 100, radius: 10) == nil)
-        #expect(OneStroke.crossing(span: 100, radius: 50) != nil)
+    @Test func loopIsRoundWithACoincidentHorizontalTangent() {
+        for width: CGFloat in [320, 618, 1080, 1440, 2800] {
+            for r: CGFloat in [0, 0.2, 18, 32, 42] {
+                let stroke = OneStroke(x0: 0, x1: width, base: 112, radius: r,
+                                       drift: 5, driftPhase: 1, sag: 0, drawn: OneStroke.count,
+                                       maxWidth: 2.3, minWidth: 0.25)
+                let a = OneStroke.join, b = a + OneStroke.turn
+                #expect(stroke.points[a] == stroke.points[b])
+                #expect(stroke.points[a] == CGPoint(x: width / 2, y: 112))
+                for i in a...b {
+                    let p = stroke.points[i]
+                    #expect(abs(hypot(p.x - width / 2, p.y - 112 + r) - r) < 0.00001)
+                    #expect(stroke.widths[i] == 2.3)
+                }
+                for i in [a, b] {
+                    let p = stroke.points[i - 1], q = stroke.points[i + 1]
+                    #expect(q.x > p.x)
+                    #expect(abs(q.y - p.y) < 0.04 * (q.x - p.x))
+                }
+            }
+        }
         #expect(OneStroke.visiblePoints(reveal: 0, writing: true) >= 2)
         #expect(OneStroke.visiblePoints(reveal: 0.3, writing: false) == OneStroke.count)
+    }
+
+    @Test func reversalStartsAtCurrentPoseAndReduceMotionDoesNotReplayIt() {
+        let m = StrandMotion()
+        let start = Date()
+        _ = m.advance(to: start, stage: .idle, parted: false, animated: true)
+        _ = m.advance(to: start, stage: .weaving, parted: false, animated: true)
+        let now = start.addingTimeInterval(0.7)
+        let before = m.advance(to: now, stage: .weaving, parted: false, animated: true)
+        let after = m.advance(to: now, stage: .idle, parted: false, animated: true)
+        #expect(before.tension > 0 && after.tension == before.tension)
+        let still = m.advance(to: now, stage: .woven, parted: false, animated: false)
+        #expect(still.tension == 1 && still.glint == 0)
+        #expect(m.advance(to: now, stage: .woven, parted: false, animated: true).tension == 1)
     }
 
     @Test func readingsAreShortAndReadable() {
