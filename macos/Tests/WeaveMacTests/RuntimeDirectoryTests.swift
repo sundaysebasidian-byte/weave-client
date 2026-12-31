@@ -41,7 +41,7 @@ struct RuntimeDirectoryTests {
         #expect(!FileManager.default.fileExists(atPath: config.path))
     }
 
-    @Test func childLeaseSurvivesParentHandleAndAllowsLaterRecovery() throws {
+    @Test func childLeaseSurvivesParentHandleAndAllowsLaterRecovery() async throws {
         let root = temporaryRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let directory = try RuntimeDirectory(root: root)
@@ -55,7 +55,16 @@ struct RuntimeDirectoryTests {
         #expect(try RuntimeDirectory.reclaimOrphans(root: root) == 0)
         child.terminate()
         child.waitUntilExit()
-        #expect(try RuntimeDirectory.reclaimOrphans(root: root) == 1)
+        // Tests that start a core run in parallel. A process being spawned holds a copy of every
+        // descriptor, close-on-exec ones too, until its exec finishes, so the lock can outlive the child
+        // briefly. A leaked lease would keep it for good and still fail here.
+        var reclaimed = 0
+        for _ in 0..<200 {
+            reclaimed = try RuntimeDirectory.reclaimOrphans(root: root)
+            if reclaimed > 0 { break }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        #expect(reclaimed == 1)
     }
 
     @Test func recoveryPreservesUnknownFilesAndLinks() throws {
