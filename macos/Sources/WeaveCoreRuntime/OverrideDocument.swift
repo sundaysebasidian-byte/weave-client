@@ -27,7 +27,7 @@ package enum OverrideDocument {
         return try value(Array(proxies)[index]).fields
     }
 
-    private static func value(_ node: Node) throws -> NodeValue {
+    static func value(_ node: Node) throws -> NodeValue {
         switch node {
         case .scalar(let scalar):
             // Quoting says "this is text", whatever it looks like.

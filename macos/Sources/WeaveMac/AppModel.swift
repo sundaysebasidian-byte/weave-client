@@ -631,13 +631,26 @@ final class AppModel: ObservableObject {
 
     func importSubscriptionURL(name: String, rawURL: String, userAgent: String = "") {
         runImport(name: name, userAgent: userAgent) { [core] in
-            let trimmed = rawURL.trimmingCharacters(in: .whitespacesAndNewlines)
-            if trimmed.lowercased().hasPrefix("weave://lan/") {
-                throw WeaveMacError.message("局域网链接请在“局域网互传”页面输入发送端 6 位短码")
-            }
-            guard trimmed.lowercased().hasPrefix("https://") else { return DirectSubscriptionImporter.inline(trimmed) }
-            return try await DirectSubscriptionImporter.fetch(trimmed, userAgent: userAgent, hostResolver: core.subscriptionHostResolver)
+            try await Self.open(rawURL, lanNotice: "局域网链接请在“局域网互传”页面输入发送端 6 位短码",
+                                userAgent: userAgent, hostResolver: core.subscriptionHostResolver)
         }
+    }
+
+    /// Downloads what an address or another client's import link points to; other text is the content itself.
+    private static func open(_ text: String, lanNotice: String, userAgent: String = "",
+                             hostResolver: SubscriptionHostResolver?) async throws -> FetchedSubscription {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.lowercased().hasPrefix("weave://lan/") { throw WeaveMacError.message(lanNotice) }
+        guard let link = SubscriptionLink.parse(trimmed) else {
+            // Without this the address itself would be read as content and called unrecognized.
+            if trimmed.range(of: #"^https?://[^\s@]+$"#, options: [.regularExpression, .caseInsensitive]) != nil {
+                throw WeaveMacError.message("订阅链接必须是无内嵌凭据的公网 HTTPS 地址")
+            }
+            return DirectSubscriptionImporter.inline(trimmed)
+        }
+        var fetched = try await DirectSubscriptionImporter.fetch(link.url, userAgent: userAgent, hostResolver: hostResolver)
+        if let name = link.name { fetched.suggestedName = name }
+        return fetched
     }
 
     func importSubscriptionFile(name: String) {
@@ -647,12 +660,8 @@ final class AppModel: ObservableObject {
     func importSubscriptionQRCode(name: String) {
         runImport(name: name) { [core] in
             guard let rawValue = try await QRCodeImporter.chooseAndRead() else { return nil }
-            let trimmed = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
-            if trimmed.lowercased().hasPrefix("weave://lan/") {
-                throw WeaveMacError.message("局域网二维码请在“局域网互传”页面输入发送端 6 位短码")
-            }
-            guard trimmed.lowercased().hasPrefix("https://") else { return DirectSubscriptionImporter.inline(trimmed) }
-            return try await DirectSubscriptionImporter.fetch(trimmed, hostResolver: core.subscriptionHostResolver)
+            return try await Self.open(rawValue, lanNotice: "局域网二维码请在“局域网互传”页面输入发送端 6 位短码",
+                                       hostResolver: core.subscriptionHostResolver)
         }
     }
 
@@ -685,9 +694,8 @@ final class AppModel: ObservableObject {
         let account = options.account
         let imported: ImportedSubscriptionPayload
         do {
-            imported = try await Task.detached(priority: .userInitiated) {
-                try DirectSubscriptionImporter.read(fetched, account: account)
-            }.value
+            imported = try await DirectSubscriptionImporter.read(fetched, account: account, core: core.executableURL, complete: false,
+                                                                 userAgent: options.userAgent, hostResolver: core.subscriptionHostResolver)
         } catch is OpenVPNAccountNeeded {
             accountRequest = AccountRequest(fetched: fetched, name: preferredName, options: options)
             directImportMessage = ""
@@ -769,9 +777,8 @@ final class AppModel: ObservableObject {
         let options = subscription.settings
         let fetched = try await DirectSubscriptionImporter.fetch(subscription.source, userAgent: options.userAgent,
                                                                  hostResolver: core.subscriptionHostResolver)
-        let imported = try await Task.detached(priority: .userInitiated) {
-            try DirectSubscriptionImporter.read(fetched, account: options.account)
-        }.value
+        let imported = try await DirectSubscriptionImporter.read(fetched, account: options.account, core: core.executableURL, complete: true,
+                                                                 userAgent: options.userAgent, hostResolver: core.subscriptionHostResolver)
         return (imported, fetched)
     }
 

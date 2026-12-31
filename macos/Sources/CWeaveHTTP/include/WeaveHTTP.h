@@ -30,6 +30,14 @@ typedef enum {
 
 WeaveHTTPRequest *weave_http_create(const WeaveHTTPOptions *options);
 void weave_http_destroy(WeaveHTTPRequest *request);
+// What the pinned core's own clients send; servers choose the format and protocols by it.
+const char *weave_http_default_user_agent(void);
+// These settings apply to the next perform. NULL connects directly. Certificates are checked either way.
+bool weave_http_set_proxy(WeaveHTTPRequest *request, const char *proxy);
+void weave_http_allow_synthetic_address(WeaveHTTPRequest *request, bool allowed);
+void weave_http_set_connect_timeout(WeaveHTTPRequest *request, long milliseconds);
+void weave_http_clear_headers(WeaveHTTPRequest *request);
+bool weave_http_add_header(WeaveHTTPRequest *request, const char *line);
 void weave_http_cancel(WeaveHTTPRequest *request);
 bool weave_http_cancelled(const WeaveHTTPRequest *request);
 // Only perform and read a request on one worker at a time. Cancellation is atomic and concurrent.

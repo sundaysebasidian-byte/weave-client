@@ -103,6 +103,26 @@ struct SubscriptionImportTests {
                                   arguments: ["-t", "-d", runtime.directory.url.path, "-f", runtime.directory.url.appendingPathComponent("config.yaml").path], timeout: 10)
     }
 
+    @Test func nodesTheCoreRefusesDoNotBlockTheOthers() throws {
+        let input = """
+        proxies:
+        - {name: first, type: socks5, server: example.invalid, port: 1}
+        - {name: cipher, type: ss, server: example.invalid, port: 1, cipher: unheard-of, password: x}
+        - {name: middle, type: ss, server: example.invalid, port: 1, cipher: aes-128-gcm, password: x}
+        - {name: key, type: vless, server: example.invalid, port: 1, uuid: x, tls: true, reality-opts: {public-key: short}}
+        - {name: behind, type: socks5, server: example.invalid, port: 1, dialer-proxy: cipher}
+        - {name: last, type: sudoku, server: example.invalid, port: 1, key: fixture}
+        """
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let executable = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("Resources/mihomo")
+        let checked = try CoreNodeCheck.screen(try converted(input), executable: executable, root: root)
+        #expect(checked.refused == ["cipher", "key", "behind"])
+        #expect(ClashNodeNames.parse(checked.payload) == ["first", "middle", "last"])
+        #expect(try FileManager.default.contentsOfDirectory(atPath: root.path).isEmpty)
+    }
+
     @Test func unindentedYAMLSequenceRetainsEveryNodeAndRemovesControls() throws {
         let input = "proxies:\n- {name: first, type: socks5, server: example.invalid, port: 1080}\n- name: second\n  type: socks5\n  server: example.invalid\n  port: 1080\nexternal-controller: 0.0.0.0:9090\n"
         let clean = try ClashProviderSanitizer.sanitize(input)

@@ -513,7 +513,7 @@ final class MihomoController: ObservableObject {
         } catch { message = L(message) + L(" · 会话配置清理失败，下次启动将重试") }
     }
 
-    private var executableURL: URL? {
+    var executableURL: URL? {
         let candidates = [
             providedExecutable,
             ProcessInfo.processInfo.environment["WEAVE_MIHOMO_PATH"].map(URL.init(fileURLWithPath:)),

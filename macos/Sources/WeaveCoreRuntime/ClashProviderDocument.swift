@@ -25,7 +25,7 @@ package struct ClashProviderDocument {
         for proxy in sequence {
             guard proxy.mapping != nil, let name = proxy["name"]?.string,
                   !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, name.utf8.count <= 320,
-                  !name.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains),
+                  !name.unicodeScalars.contains(where: Self.isUnprintable),
                   let type = proxy["type"]?.string, !type.isEmpty else {
                 throw WeaveMacError.message("节点缺少有效的 name 或 type 字段")
             }
@@ -34,6 +34,12 @@ package struct ClashProviderDocument {
         }
         self.names = names
         proxies = Node(Array(sequence), Tag(.seq), .block)
+    }
+
+    /// Emoji joiners and flag tags are format characters too, so only controls and marks that
+    /// reorder the text around them are refused.
+    static func isUnprintable(_ scalar: Unicode.Scalar) -> Bool {
+        scalar.properties.generalCategory == .control || (0x202A...0x202E).contains(scalar.value) || (0x2066...0x2069).contains(scalar.value)
     }
 
     /// Which node each chained node is dialed through.
@@ -96,6 +102,11 @@ package struct ClashProviderDocument {
     static func expanded(_ node: Node) throws -> Node {
         switch node {
         case .scalar(let scalar):
+            if ["str", "!", Tag.Name.str.rawValue].contains(scalar.tag.description), scalar.style == .plain || scalar.style == .any,
+               Resolver.default.resolveTag(of: Node(scalar.string)) != .str {
+                // Tagged as text; quotes keep "0123" from becoming a number when it is written again.
+                return Node(scalar.string, Tag(.str), .doubleQuoted)
+            }
             return Node(scalar.string, node.tag, scalar.style)
         case .sequence(let sequence):
             return Node(try sequence.map(expanded), Tag(.seq), .block)

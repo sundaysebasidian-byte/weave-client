@@ -119,7 +119,8 @@ enum YAMLResourceLimits {
 
     private static func validateTag(_ value: UnsafePointer<UInt8>?) throws {
         guard let tag = string(value) else { return }
-        let allowed = ["!", "tag:yaml.org,2002:str", "tag:yaml.org,2002:int", "tag:yaml.org,2002:float",
+        // Converters protect all-digit passwords as `!<str> 123456`.
+        let allowed = ["!", "str", "tag:yaml.org,2002:str", "tag:yaml.org,2002:int", "tag:yaml.org,2002:float",
                        "tag:yaml.org,2002:bool", "tag:yaml.org,2002:null", "tag:yaml.org,2002:seq",
                        "tag:yaml.org,2002:map", "tag:yaml.org,2002:merge"]
         guard allowed.contains(tag) else { throw WeaveMacError.message("订阅包含不支持的 YAML 类型标签") }
