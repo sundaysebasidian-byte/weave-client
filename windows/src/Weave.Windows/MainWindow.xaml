@@ -770,13 +770,14 @@
                     </local:ResponsiveGrid>
                     <ContentControl x:Name="BackupSection" Style="{StaticResource Card}">
                         <StackPanel Spacing="14">
-                            <StackPanel Orientation="Horizontal" Spacing="14" Margin="0,0,0,4">
+                            <Grid ColumnSpacing="14" Margin="0,0,0,4">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                                 <Border Width="44" Height="44" CornerRadius="22" Background="{ThemeResource WeaveContainerBrush}"><FontIcon Style="{StaticResource LineIcon}" Glyph="&#xE016;" FontSize="21" Foreground="{ThemeResource WeaveInkBrush}"/></Border>
-                                <StackPanel VerticalAlignment="Center">
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                     <TextBlock FontSize="16" FontWeight="SemiBold" Text="{Binding EncryptedBackupLabel, Source={StaticResource UiText}}" AutomationProperties.HeadingLevel="Level2"/>
                                     <TextBlock Style="{StaticResource CaptionText}" TextWrapping="Wrap" Text="{Binding EncryptedBackupNote, Source={StaticResource UiText}}"/>
                                 </StackPanel>
-                            </StackPanel>
+                            </Grid>
                             <local:TwoColumnPanel Spacing="10" MinColumnWidth="130">
                                 <Button Style="{StaticResource QuietPillButton}" Padding="8,0" HorizontalAlignment="Stretch" Click="ExportBackup_Click"><TextBlock Style="{StaticResource ButtonLabel}" Text="{Binding ExportBackup, Source={StaticResource UiText}}"/></Button>
                                 <Button Style="{StaticResource QuietPillButton}" Padding="8,0" HorizontalAlignment="Stretch" Click="RestoreBackup_Click"><TextBlock Style="{StaticResource ButtonLabel}" Text="{Binding RestoreBackup, Source={StaticResource UiText}}"/></Button>
