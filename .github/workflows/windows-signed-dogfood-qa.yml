@@ -1,0 +1,49 @@
+name: Windows signed installed dogfood
+on:
+  push:
+    branches: [windows/qa-signed-dogfood-0101-6050d85-r6]
+permissions: {}
+jobs:
+  dogfood:
+    if: ${{ github.repository == 'sundaysebasidian-byte/weave-client' && github.event_name == 'push' && github.ref == 'refs/heads/windows/qa-signed-dogfood-0101-6050d85-r6' && github.event.before == '6050d85bdfb6bbf6fed9044dad9484f16efadcd6' && github.event.after == github.sha && github.run_attempt == 1 && toJSON(github.event.created) == 'false' && toJSON(github.event.deleted) == 'false' && toJSON(github.event.forced) == 'false' }}
+    runs-on: windows-2022
+    timeout-minutes: 18
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.405'
+      - name: Prove previously accepted migration and acquire exact private signed candidate
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: ./windows/tests/SignedDogfood011QA/Prepare-Dogfood.ps1 -ManifestSHA256 7654ba8a1df9a816b8f9dacabef30ac87bf2be7bb3c43001100584d79ceaa594
+      - name: Fresh signed installed ordinary journey and exact retirement
+        shell: pwsh
+        run: ./windows/tests/SignedDogfood011QA/Run-Dogfood.ps1 -ManifestSHA256 7654ba8a1df9a816b8f9dacabef30ac87bf2be7bb3c43001100584d79ceaa594
+      - name: Replay actual installed journey and exact prior signed payload
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $raw=@(& python ./windows/tests/SignedDogfood011QA/verify-dogfood011.py windows/artifacts/signed-upgrade-dogfood --shipping 6050d85bdfb6bbf6fed9044dad9484f16efadcd6 --install windows/artifacts/signed-dogfood-install --prior-manifest (Join-Path $env:RUNNER_TEMP 'weave-signed-dogfood-input/new-install-manifest.json') --head $env:GITHUB_SHA --run $env:GITHUB_RUN_ID)
+          if($LASTEXITCODE-ne0){throw 'strict signed dogfood replay RED'}
+          [IO.File]::WriteAllText((Join-Path (Get-Item 'windows/artifacts/signed-upgrade-dogfood').FullName 'strict-dogfood.json'),($raw-join "`n"),[Text.UTF8Encoding]::new($false))
+      - name: Preserve only sanitized actual receipts and evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Weave-Windows-signed-dogfood-actual
+          path: |
+            windows/artifacts/signed-dogfood-admission/*.json
+            windows/artifacts/signed-dogfood-install/*.json
+            windows/artifacts/signed-dogfood-install/*.log
+            windows/artifacts/signed-upgrade-dogfood/*.json
+            windows/artifacts/signed-upgrade-dogfood/*.txt
+            windows/artifacts/signed-upgrade-dogfood/*.png
+          if-no-files-found: warn

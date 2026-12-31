@@ -1,0 +1,98 @@
+{
+  "schema": "weave-windows-first-launch-dogfood-v1",
+  "parent": "6050d85bdfb6bbf6fed9044dad9484f16efadcd6",
+  "productTree": "5cb135c261f32138bd52598eacb68c80c0667856",
+  "ref": "refs/heads/windows/qa-signed-dogfood-0101-6050d85-r6",
+  "draftId": 505816233,
+  "candidate": {
+    "file": "Weave-Windows-0.5.11-x64-Setup.exe",
+    "bytes": 119341456,
+    "sha256": "0404fee18469c3b58b79940fe65148bb907bee83746fc3928b31b1bd3f7f1852",
+    "feedFile": "candidate-stable.txt",
+    "feedBytes": 633,
+    "feedSha256": "345dff3bb775384b2e3a5f1b0e6f555411bd4a2d0d1a36ca24d40eee06ca08f0",
+    "signerCertSha256": "77e13c17a419f0172d6799e805dbe46b07a068514c13ae296b8b57345a8c790e",
+    "signerKeySha256": "2514ea32cb049f99cfa86c2b2c00e94d36121161f87cd831a517758ab2fa5873",
+    "unsignedBuildSha256": "09a3fa9e29d8da9f6c0fca966c76c65c83a46164ebca36a300dd5962caee35cb",
+    "ordinaryBuildRunId": "53031212408",
+    "signingReceiptSha256": "fbbd993bddc4dee4c10f2cbe7eec269ccdab2ec527a261b850da500634286401",
+    "buildCommit": "6050d85bdfb6bbf6fed9044dad9484f16efadcd6",
+    "buildTree": "5cb135c261f32138bd52598eacb68c80c0667856"
+  },
+  "assets": {
+    "installer": {
+      "id": 980125670,
+      "name": "Weave-Windows-0.5.11-x64-Setup.exe",
+      "bytes": 119341456,
+      "sha256": "0404fee18469c3b58b79940fe65148bb907bee83746fc3928b31b1bd3f7f1852"
+    },
+    "feed": {
+      "id": 980125669,
+      "name": "stable.txt",
+      "bytes": 633,
+      "sha256": "345dff3bb775384b2e3a5f1b0e6f555411bd4a2d0d1a36ca24d40eee06ca08f0"
+    }
+  },
+  "prior": {
+    "run": 53038271390,
+    "job": 164231132381,
+    "head": "8d41fe576ee88147bd724df7880227d9cc310e94",
+    "artifactId": 18358824104,
+    "artifactBytes": 915348,
+    "artifactSHA256": "7f6a614505896883e27e18ac5cd17e36c6359e31006b758035f9260b29ec264e",
+    "artifactName": "Weave-Windows-signed-upgrade-actual",
+    "headBranch": "windows/qa-signed-upgrade-0101-6050d85-original-k0-r3",
+    "members": {
+      "signed-upgrade-admission/strict-result.json": {
+        "bytes": 939,
+        "sha256": "ae05df800b8b02d1537feef1f8e0a3f282e765f20b847c35403d72617bbc203c"
+      },
+      "signed-upgrade-acceptance/new-install-manifest.json": {
+        "bytes": 112565,
+        "sha256": "ae967b517b62405292aa926377c884d060b1085eecee66f0bdf8dce3546f8c5e"
+      },
+      "signed-upgrade-acceptance/signed-inputs.json": {
+        "bytes": 1550,
+        "sha256": "7894194a9ea72ed235824372c223fba87b7e70588d1c1aa57fab8f6c61f23b90"
+      }
+    }
+  },
+  "sourceFiles": {
+    "ExactInstallFunctions.ps1": {
+      "bytes": 25235,
+      "sha256": "993c7af43d0669637c45b58f0ab16f8d63a24a34ebd7d3c1a2635ed6530c8e5e"
+    },
+    "ExactK0Functions.ps1": {
+      "bytes": 4852,
+      "sha256": "3688f85ba20e2c40cd51b2a6f5ac5fbbcb73b4bedc8ececa2c58fb7bce84e100"
+    },
+    "ExactPriorArtifactFunctions.ps1": {
+      "bytes": 8900,
+      "sha256": "660d84ac7ce996f2bfc776a993832630b4bbcb0ce39ae2dc4a0472ccb20177f6"
+    },
+    "ExactPrivateTransport.ps1": {
+      "bytes": 9095,
+      "sha256": "23373b28235721569dc00cd919e7031ab7ba63f8391399a28a42b0463eac7286"
+    },
+    "Invoke-FirstLaunchDogfood011.ps1": {
+      "bytes": 9634,
+      "sha256": "53c960cb1e0725108fbeeef0c0f646d376a7e7dd488cec6764b88e42472fa236"
+    },
+    "Prepare-Dogfood.ps1": {
+      "bytes": 8343,
+      "sha256": "a5d788d37a4d3fdcc5ff966d7392f4863f9e79db29bdabfdd34900a469c34829"
+    },
+    "Run-Dogfood.ps1": {
+      "bytes": 6393,
+      "sha256": "3f3349f13857f3b251bd0b1db1aa3950e22da32f755331b8b6cd8a50f1c596eb"
+    },
+    "Test-FirstLaunchDogfood011.ps1": {
+      "bytes": 35949,
+      "sha256": "707ce19dcb00bd75d765b2ab5423dfc3c2b8d18357efcfdfd6e2deeb5e8a88d5"
+    },
+    "verify-dogfood011.py": {
+      "bytes": 10913,
+      "sha256": "31e22aa8caf912e486912e513bace909dec160f12aba050f40523918db158c37"
+    }
+  }
+}
