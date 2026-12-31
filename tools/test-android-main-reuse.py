@@ -119,7 +119,7 @@ class Tests(unittest.TestCase):
             if l.startswith('          '):lines.append(l[10:])
             elif l.strip():break
         cmd='\n'.join(lines)
-        common={'VERIFY_RESULT':'success','LINUX_RESULT':'success','STORAGE_RESULT':'skipped','MANAGED_RESULT':'success','MAIN_SCOPE':'false','MAIN_ADMISSION_RESULT':'skipped','MAIN_ADMISSION_MODE':'','MANAGED_SCOPE':'true'}
+        common={'CHANGE_SCOPE_RESULT':'success','CHANGE_SCOPE_MODE':'full','VERIFY_RESULT':'success','LINUX_RESULT':'success','STORAGE_RESULT':'skipped','MANAGED_RESULT':'success','MAIN_SCOPE':'false','MAIN_ADMISSION_RESULT':'skipped','MAIN_ADMISSION_MODE':'','MANAGED_SCOPE':'true'}
         def check(status,**delta):
             v=dict(common,**delta)
             p=subprocess.run(['bash','-c',cmd],env=dict(os.environ,**v),capture_output=True)

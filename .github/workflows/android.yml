@@ -18,6 +18,35 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Keep the required aggregate present on unrelated-platform pushes and PRs.
+  # No checkout credentials, Android SDK, emulator or managed worker is needed here.
+  android-change-scope:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 5
+    outputs:
+      mode: ${{ steps.scope.outputs.mode }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Verify routing and aggregate controls
+        run: |
+          python3 -I -B tools/test-android-ci-scope.py
+          python3 -I -B tools/test-android-main-reuse.py
+      - name: Prove immutable Android change scope
+        id: scope
+        run: python3 -I -B tools/android-ci-scope.py --receipt "$RUNNER_TEMP/actual-android-change-scope.json"
+      - name: Preserve actual change-scope receipt
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Weave-Android-change-scope
+          path: ${{ runner.temp }}/actual-android-change-scope.json
+          if-no-files-found: error
+          retention-days: 3
+
   # A normal daily PR already proved the complete exact managed ARM source. After
   # merge, read back that actual same-tree result instead of running build/device again.
   main-admission:
@@ -50,8 +79,8 @@ jobs:
           retention-days: 3
 
   linux-verification:
-    needs: [main-admission]
-    if: ${{ always() && (github.event_name != 'push' || github.repository_id != '1335945585' || github.repository_owner_id != '292981763' || (needs.main-admission.result == 'success' && needs.main-admission.outputs.mode == 'legacy')) }}
+    needs: [main-admission, android-change-scope]
+    if: ${{ always() && needs.android-change-scope.result == 'success' && needs.android-change-scope.outputs.mode == 'full' && (github.event_name != 'push' || github.repository_id != '1335945585' || github.repository_owner_id != '292981763' || (needs.main-admission.result == 'success' && needs.main-admission.outputs.mode == 'legacy')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -188,8 +217,8 @@ jobs:
         run: ./gradlew lintDebug --no-daemon --no-configuration-cache
 
   linux-build:
-    needs: [main-admission]
-    if: ${{ always() && (github.event_name != 'push' || github.repository_id != '1335945585' || github.repository_owner_id != '292981763' || (needs.main-admission.result == 'success' && needs.main-admission.outputs.mode == 'legacy')) }}
+    needs: [main-admission, android-change-scope]
+    if: ${{ always() && needs.android-change-scope.result == 'success' && needs.android-change-scope.outputs.mode == 'full' && (github.event_name != 'push' || github.repository_id != '1335945585' || github.repository_owner_id != '292981763' || (needs.main-admission.result == 'success' && needs.main-admission.outputs.mode == 'legacy')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -385,8 +414,8 @@ jobs:
           retention-days: 1
 
   storage-on-disposable-emulator:
-    needs: [main-admission]
-    if: ${{ always() && (github.event_name != 'push' || github.repository_id != '1335945585' || github.repository_owner_id != '292981763' || (needs.main-admission.result == 'success' && needs.main-admission.outputs.mode == 'legacy')) && !(github.event_name == 'pull_request' && github.repository_id == '1335945585' && github.repository_owner_id == '292981763' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'ux/android-daily-')) }}
+    needs: [main-admission, android-change-scope]
+    if: ${{ always() && needs.android-change-scope.result == 'success' && needs.android-change-scope.outputs.mode == 'full' && (github.event_name != 'push' || github.repository_id != '1335945585' || github.repository_owner_id != '292981763' || (needs.main-admission.result == 'success' && needs.main-admission.outputs.mode == 'legacy')) && !(github.event_name == 'pull_request' && github.repository_id == '1335945585' && github.repository_owner_id == '292981763' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'ux/android-daily-')) }}
     # The daily branch uses a fresh Google APIs guest after default API 35 and 36
     # guests hit SystemUI ANRs before any APK was installed. Keep the same acceptance gate.
     runs-on: ${{ ((((github.event_name == 'pull_request' && github.event.pull_request.number == 196 && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-18') || (github.event_name == 'pull_request' && github.event.pull_request.number == 276 && github.repository == 'sundaysebasidian-byte/weave-client' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-26-b196')) || (github.event_name == 'pull_request' && github.event.pull_request.number == 277 && github.repository == 'sundaysebasidian-byte/weave-client' && github.repository_id == '1335945585' && github.repository_owner_id == '292981763' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ux/android-daily-2026-12-27-b197'))) && 'ubuntu-24.04' || github.event_name == 'pull_request' && startsWith(github.head_ref, 'ux/') && !startsWith(github.head_ref, 'ux/android-daily-') && 'macos-26-intel' || 'macos-15-intel' }}
@@ -879,7 +908,7 @@ jobs:
   test-and-build:
     name: test-and-build
     if: always()
-    needs: [main-admission, linux-verification, linux-build, storage-on-disposable-emulator, storage-on-managed-arm64]
+    needs: [main-admission, android-change-scope, linux-verification, linux-build, storage-on-disposable-emulator, storage-on-managed-arm64]
     runs-on: ubuntu-latest
     permissions: {}
     timeout-minutes: 2
@@ -887,6 +916,8 @@ jobs:
       - name: Require all Android checks
         shell: bash
         env:
+          CHANGE_SCOPE_RESULT: ${{ needs.android-change-scope.result }}
+          CHANGE_SCOPE_MODE: ${{ needs.android-change-scope.outputs.mode }}
           VERIFY_RESULT: ${{ needs.linux-verification.result }}
           LINUX_RESULT: ${{ needs.linux-build.result }}
           STORAGE_RESULT: ${{ needs.storage-on-disposable-emulator.result }}
@@ -898,6 +929,26 @@ jobs:
         run: |
           printf 'Linux verification: %s\nLinux build: %s\nDevice storage: %s\n' "$VERIFY_RESULT" "$LINUX_RESULT" "$STORAGE_RESULT"
           printf 'Managed ARM device: %s (exact scope: %s)\n' "$MANAGED_RESULT" "$MANAGED_SCOPE"
+          test "$CHANGE_SCOPE_RESULT" = success || exit 1
+          case "$CHANGE_SCOPE_MODE" in
+            unrelated-platform|routing-bootstrap)
+              test "$MANAGED_SCOPE" = false && test "$VERIFY_RESULT" = skipped &&
+                test "$LINUX_RESULT" = skipped && test "$STORAGE_RESULT" = skipped &&
+                test "$MANAGED_RESULT" = skipped || exit 1
+              case "$MAIN_SCOPE" in
+                true)
+                  test "$MAIN_ADMISSION_RESULT" = success || exit 1
+                  case "$MAIN_ADMISSION_MODE" in legacy|reuse) ;; *) exit 1 ;; esac
+                  ;;
+                false) test "$MAIN_ADMISSION_RESULT" = skipped || exit 1 ;;
+                *) exit 1 ;;
+              esac
+              echo "Android work not required: $CHANGE_SCOPE_MODE. No new Android build/device result claimed."
+              exit 0
+              ;;
+            full) ;;
+            *) exit 1 ;;
+          esac
           if [[ "$MAIN_SCOPE" == true ]]; then
             test "$MAIN_ADMISSION_RESULT" = success || exit 1
             case "$MAIN_ADMISSION_MODE" in
