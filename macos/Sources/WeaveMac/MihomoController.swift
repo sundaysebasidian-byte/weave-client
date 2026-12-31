@@ -452,6 +452,7 @@ final class MihomoController: ObservableObject {
         // One request at a time, so readings never crowd out the service's other calls.
         telemetry = Task { [weak self] in
             var turn = 0
+            var intervalRates = TrafficInterval()
             while !Task.isCancelled {
                 guard let self else { return }
                 if self.latencyRequested {
@@ -468,6 +469,9 @@ final class MihomoController: ObservableObject {
                 var usedSnapshot = false
                 if background, let sample = await self.sampleSnapshot(for: self.state) {
                     guard !Task.isCancelled else { return }
+                    if let rates = intervalRates.observe(upload: sample.upload, download: sample.download) {
+                        self.live.update { $0.record(upload: rates.upload, download: rates.download) }
+                    }
                     self.traffic?.record(totalUpload: sample.upload, totalDownload: sample.download)
                     self.traffic?.record(sample.connections)
                     if self.watchingConnections { self.feed.show(sample.connections) }
@@ -475,6 +479,7 @@ final class MihomoController: ObservableObject {
                 }
                 if !usedSnapshot {
                     if let sample = await self.sampleTraffic(), !Task.isCancelled {
+                        intervalRates.observe(upload: sample.totalUpload, download: sample.totalDownload)
                         self.live.update { $0.record(upload: Int(sample.upload), download: Int(sample.download)) }
                         self.traffic?.record(totalUpload: sample.totalUpload, totalDownload: sample.totalDownload)
                     }

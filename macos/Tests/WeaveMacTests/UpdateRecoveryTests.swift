@@ -57,6 +57,19 @@ struct UpdateRecoveryTests {
         #expect(ClosePlan(session: session, ids: nil).requests(for: session) == [nil])
     }
 
+    @Test func hiddenWindowKeepsRateHistoryWithoutReplayingAReset() throws {
+        let start = ContinuousClock.now
+        var source = TrafficInterval()
+        let initial = source.observe(upload: 10, download: 20, at: start)
+        #expect(initial == nil)
+        let sample = try #require(source.observe(upload: 40, download: 220, at: start.advanced(by: .seconds(10))))
+        #expect(sample.upload == 3 && sample.download == 20)
+        let reset = source.observe(upload: 1, download: 2, at: start.advanced(by: .seconds(20)))
+        #expect(reset == nil)
+        let sameTime = source.observe(upload: 1, download: 2, at: start.advanced(by: .seconds(20)))
+        #expect(sameTime == nil)
+    }
+
     @Test func clearDoesNotRecountOpenConnections() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }
