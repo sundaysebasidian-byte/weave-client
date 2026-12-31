@@ -194,14 +194,21 @@ public sealed class MihomoConfigBuilder
         foreach (var subscription in subscriptions)
         {
             builder.AppendLine($"  - name: {YamlString(AutomaticGroup(subscription))}");
-            builder.AppendLine("    type: url-test");
+            builder.AppendLine("    type: " + options.AutomaticStrategy switch
+            {
+                AutomaticStrategy.Failover => "fallback",
+                AutomaticStrategy.LoadBalance => "load-balance",
+                _ => "url-test",
+            });
             builder.AppendLine("    use:");
             builder.AppendLine($"      - {YamlString(ProviderName(subscription))}");
             builder.AppendLine($"    url: {NodeHealthCheckUrl}");
             builder.AppendLine($"    interval: {AutomaticHealthIntervalSeconds}");
             builder.AppendLine($"    expected-status: {YamlString(NodeHealthExpectedStatus)}");
             builder.AppendLine("    lazy: true");
-            builder.AppendLine("    tolerance: 50");
+            // One website keeps one address, so that its sign-in survives.
+            if (options.AutomaticStrategy == AutomaticStrategy.LoadBalance) builder.AppendLine("    strategy: consistent-hashing");
+            if (options.AutomaticStrategy == AutomaticStrategy.LowestLatency) builder.AppendLine("    tolerance: 50");
             builder.AppendLine("    timeout: 5000");
             builder.AppendLine("    max-failed-times: 2");
         }

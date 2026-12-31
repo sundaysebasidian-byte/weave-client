@@ -20,6 +20,9 @@ public enum DnsProfile
 
 public enum RoutingMode { Rule, Global, Direct }
 
+/// <summary>How an automatic exit picks one of the nodes of its subscription.</summary>
+public enum AutomaticStrategy { LowestLatency, Failover, LoadBalance }
+
 public sealed class ProxyNode
 {
     public required string Id { get; init; }
@@ -275,6 +278,7 @@ public sealed record WindowsNetworkOptions
     public IReadOnlyList<ServiceRoute> Services { get; init; } = [];
     /// <summary>See <see cref="NameRules"/>.</summary>
     public string NameRulesText { get; init; } = "";
+    public AutomaticStrategy AutomaticStrategy { get; init; }
     public bool ChinaDirect { get; init; }
     public string? GeoDataDirectory { get; init; }
     public string? ChainEntrySubscriptionId { get; init; }

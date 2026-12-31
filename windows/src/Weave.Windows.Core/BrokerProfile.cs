@@ -8,7 +8,8 @@ public sealed record BrokerAppRoute(string ProcessName, RouteKind Kind, string? 
 public sealed record BrokerServiceRoute(string Id, string Entries, RouteKind Kind, string? SubscriptionId, string? NodeId);
 public sealed record BrokerSettings(RoutingMode RoutingMode, bool Ipv6Enabled, bool ChinaDirect, bool BlockUdpStun,
     DnsProfile DnsProfile, string? CustomDnsEndpoint, string DomainRules,
-    string? ChainEntrySubscriptionId, string? ChainEntryNodeId, BrokerServiceRoute[]? Services = null, string NameRules = "");
+    string? ChainEntrySubscriptionId, string? ChainEntryNodeId, BrokerServiceRoute[]? Services = null, string NameRules = "",
+    AutomaticStrategy AutomaticStrategy = AutomaticStrategy.LowestLatency);
 
 public sealed record BrokerProfile(BrokerSubscription[] Subscriptions, BrokerAppRoute[] AppRoutes,
     string? SelectedSubscriptionId, string? SelectedNodeId, BrokerSettings Settings)
@@ -32,13 +33,13 @@ public sealed record BrokerProfile(BrokerSubscription[] Subscriptions, BrokerApp
                 options.RoutingMode == RoutingMode.Direct ? null : options.ChainEntryNodeId,
                 options.RoutingMode == RoutingMode.Rule && options.Services.Count > 0 ? options.Services.Select(route =>
                     new BrokerServiceRoute(route.Id, route.Entries, route.Target.Kind, route.Target.SubscriptionId, route.Target.NodeId)).ToArray() : null,
-                options.NameRulesText));
+                options.NameRulesText, options.AutomaticStrategy));
     }
 
     public RuntimeBundle Build(string runtimeDirectory, string installedGeoDataDirectory)
     {
         if (Subscriptions is null || AppRoutes is null || Settings is null || Subscriptions.Length > 256 || AppRoutes.Length > 2000 ||
-            !Enum.IsDefined(Settings.RoutingMode) || !Enum.IsDefined(Settings.DnsProfile) ||
+            !Enum.IsDefined(Settings.RoutingMode) || !Enum.IsDefined(Settings.DnsProfile) || !Enum.IsDefined(Settings.AutomaticStrategy) ||
             Settings.DomainRules is null || Settings.DomainRules.Length > 512 * 1024 || Settings.NameRules is null || Settings.NameRules.Length > 128 * 1024) throw Invalid();
         if (Settings.RoutingMode != RoutingMode.Rule && (AppRoutes.Length != 0 || Settings.DomainRules.Length != 0 || Settings.Services is not null)) throw Invalid();
         CheckId(SelectedSubscriptionId);
@@ -90,7 +91,7 @@ public sealed record BrokerProfile(BrokerSubscription[] Subscriptions, BrokerApp
         ServiceRoutes.Validate(services);
         var options = new WindowsNetworkOptions
         {
-            Services = services, NameRulesText = Settings.NameRules,
+            AutomaticStrategy = Settings.AutomaticStrategy, Services = services, NameRulesText = Settings.NameRules,
             EnableTun = true, RoutingMode = Settings.RoutingMode, Ipv6Enabled = Settings.Ipv6Enabled,
             ChinaDirect = Settings.ChinaDirect, GeoDataDirectory = installedGeoDataDirectory, BlockUdpStun = Settings.BlockUdpStun,
             DnsProfile = Settings.DnsProfile, CustomDnsEndpoint = Settings.CustomDnsEndpoint,

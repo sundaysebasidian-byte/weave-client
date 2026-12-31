@@ -104,4 +104,31 @@ public sealed class ServiceRoutesTests
     [InlineData("nas.home = fe80::1%3")]
     [InlineData("nas.home = http://dns.example/")]
     public void WrongNamesAreExplained(string text) => Assert.Throws<InvalidDataException>(() => NameRules.Parse(text));
+
+    [Theory]
+    [InlineData(AutomaticStrategy.LowestLatency, "url-test")]
+    [InlineData(AutomaticStrategy.Failover, "fallback")]
+    [InlineData(AutomaticStrategy.LoadBalance, "load-balance")]
+    public async Task TheCoreAcceptsEveryWayToPickANode(AutomaticStrategy strategy, string type)
+    {
+        var main = Subscription("main", 40001);
+        var options = Options() with { AutomaticStrategy = strategy };
+        var folder = Path.Combine(Path.GetTempPath(), "weave-strategy-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var bundle = new MihomoConfigBuilder().Build([main], [], main.Id, null, options, folder);
+            Assert.Contains("type: " + type, File.ReadAllText(bundle.ConfigPath));
+            var service = BrokerProfile.FromLocal([main], [], main.Id, null, options).Build(folder + "-service", "");
+            Assert.Contains("type: " + type, File.ReadAllText(service.ConfigPath));
+            if (Environment.GetEnvironmentVariable("WEAVE_TEST_CORE") is not { Length: > 0 } executable) return;
+            await using var process = new MihomoProcess(executable);
+            var validation = await process.ValidateConfigAsync(bundle, default);
+            Assert.True(validation.IsValid, validation.Diagnostics);
+        }
+        finally
+        {
+            await NativeSessionCleanup.DeleteAsync(folder);
+            await NativeSessionCleanup.DeleteAsync(folder + "-service");
+        }
+    }
 }

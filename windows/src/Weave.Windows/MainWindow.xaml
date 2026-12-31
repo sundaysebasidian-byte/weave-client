@@ -552,6 +552,9 @@
                             <local:SettingRow Icon="&#xE015;" Header="{Binding MainlandDirect, Source={StaticResource UiText}}" ToolTipService.ToolTip="{Binding OfflineRulesUpdateWithTheAppApp, Source={StaticResource UiText}}">
                                 <ToggleSwitch x:Name="ChinaDirectToggle" IsOn="True" Toggled="Setting_Changed" AutomationProperties.Name="{Binding BypassMainlandChinaInRuleMode, Source={StaticResource UiText}}"/>
                             </local:SettingRow>
+                            <local:SettingRow Icon="&#xE00F;" Header="{Binding AutomaticStrategyLabel, Source={StaticResource UiText}}" ToolTipService.ToolTip="{Binding AutomaticStrategyHelp, Source={StaticResource UiText}}">
+                                <ComboBox x:Name="StrategySelector" MinWidth="120" Margin="0,0,-10,0" Background="Transparent" HorizontalContentAlignment="Right" SelectionChanged="Setting_Changed" AutomationProperties.Name="{Binding AutomaticStrategyLabel, Source={StaticResource UiText}}"/>
+                            </local:SettingRow>
                             <local:LinkRow x:Name="ServicesRow" Icon="&#xE01E;" Content="{Binding WebsiteGroups, Source={StaticResource UiText}}" Click="ToggleServices_Click"/>
                             <local:LinkRow Icon="&#xE019;" Content="{Binding CustomDomainIPRules, Source={StaticResource UiText}}" Click="ToggleDomainRules_Click"/>
                             <local:LinkRow x:Name="ChainRow" Icon="&#xE01A;" Content="{Binding ProxyChain, Source={StaticResource UiText}}">

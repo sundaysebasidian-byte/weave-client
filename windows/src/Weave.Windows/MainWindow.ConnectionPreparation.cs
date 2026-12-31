@@ -69,7 +69,7 @@ public sealed partial class MainWindow
                 ChainEntrySubscriptionId = chain ? entry?.Id ?? throw new InvalidDataException(L.T("请选择入口订阅")) : null,
                 ChainEntryNodeId = chain ? entryNode?.Id ?? throw new InvalidDataException(L.T("请选择入口节点")) : null,
                 RoutingMode = mode, BlockUdpStun = preferences.Stun, CustomDnsEndpoint = preferences.CustomDns,
-                DnsProfile = (DnsProfile)Math.Max(0, preferences.Dns),
+                DnsProfile = (DnsProfile)Math.Max(0, preferences.Dns), AutomaticStrategy = (AutomaticStrategy)preferences.Strategy,
             };
             ConnectionInputPreflight.Validate(library, routes, subscription, node, entry, entryNode, chain, options);
         }

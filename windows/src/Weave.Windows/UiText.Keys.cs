@@ -190,5 +190,7 @@ public sealed partial class UiText
     public string RestoreBackup => L.T("恢复备份");
     public string SpeedTestLabel => L.T("测速");
     public string TrafficDiaryLabel => L.T("流量记录");
+    public string AutomaticStrategyLabel => L.T("自动选择");
+    public string AutomaticStrategyHelp => L.T("最低延迟：用最快的节点。故障切换：用列表里第一个可用的节点。负载均衡：把不同网站分到不同节点，出口 IP 会不同。");
     public string SyncNote => L.T("手机与电脑连接同一网络，不上传云端；链接和二维码含密钥，请勿公开。");
 }

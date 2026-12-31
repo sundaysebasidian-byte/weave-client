@@ -146,6 +146,8 @@ public sealed partial class MainWindow : Window
         RoutingSelector.SelectedIndex = 0;
         DnsSelector.ItemsSource = new[] { L.T("加密 DNS"), L.T("广告过滤"), L.T("家庭过滤"), L.T("自订 DNS") };
         DnsSelector.SelectedIndex = 0;
+        StrategySelector.ItemsSource = StrategyNames();
+        StrategySelector.SelectedIndex = 0;
         SubscriptionComboBox.ItemsSource = _model.Subscriptions;
         SubscriptionListView.ItemsSource = _model.Subscriptions;
         RouteSubscriptionComboBox.ItemsSource = _model.Subscriptions;
@@ -1117,6 +1119,7 @@ public sealed partial class MainWindow : Window
     private void StopDiagnostics_Click(object sender, RoutedEventArgs e) => CancelProbe(_diagnosticsCancellation);
     private void StopNodeTest_Click(object sender, RoutedEventArgs e) => CancelProbe(_nodeProbeCancellation);
 
+    private static string[] StrategyNames() => [L.T("最低延迟"), L.T("故障切换"), L.T("负载均衡")];
     private string PreferencesPath => Path.Combine(Path.GetDirectoryName(_themePath)!, "preferences.bin");
     private Preferences ReadPreferenceControls(string? explicitDomainDraft = null)
     {
@@ -1125,7 +1128,7 @@ public sealed partial class MainWindow : Window
         return new Preferences((SubscriptionComboBox.SelectedItem as SubscriptionRecord)?.Id ?? _missingSubscriptionId,
             (NodeComboBox.SelectedItem as ProxyNode)?.Id ?? _missingFixedNodeId, RoutingSelector.SelectedIndex, DnsSelector.SelectedIndex,
             Ipv6Toggle.IsOn, StunToggle.IsOn, CustomDnsBox.Text.Trim(), TunToggle.IsOn, ChinaDirectToggle.IsOn, ChainToggle.IsOn,
-            chain.Subscription, chain.Node, explicitDomainDraft ?? _domainDraft.Committed, _nameRules);
+            chain.Subscription, chain.Node, explicitDomainDraft ?? _domainDraft.Committed, _nameRules, Math.Max(0, StrategySelector.SelectedIndex));
     }
 
     private sealed record DnsValidationReveal(PageVisitMemory.Visit? Visit, int Index, string Draft, string Message)
@@ -1384,6 +1387,7 @@ public sealed partial class MainWindow : Window
             SyncQuickSelection();
             RoutingSelector.SelectedIndex = Math.Clamp(value.Mode, 0, 2);
             DnsSelector.SelectedIndex = Math.Clamp(value.Dns, 0, 3);
+            StrategySelector.SelectedIndex = Math.Clamp(value.Strategy, 0, 2);
             Ipv6Toggle.IsOn = value.Ipv6; StunToggle.IsOn = value.Stun; CustomDnsBox.Text = value.CustomDns;
             TunToggle.IsOn = value.Tun; ChinaDirectToggle.IsOn = value.ChinaDirect; ChainToggle.IsOn = value.Chain;
             ChainSubscription.SelectedItem = _model.Subscriptions.FirstOrDefault(item => item.Id == value.ChainSubscriptionId);
