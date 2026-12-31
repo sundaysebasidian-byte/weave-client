@@ -10,7 +10,7 @@ using Microsoft.Win32;
 using Weave.Windows;
 using Weave.Windows.Core;
 
-// A deliberately closed fixture: only one pinned public GitHub repository file.
+// A deliberately closed fixture: one pinned public repository file and its actual signed stable feed.
 // No arbitrary target, untrusted config, listener on LAN, private traffic, or
 // user device. The captured receipt contains just phase success, bytes and relay counts.
 internal static class PublicPathFixture
@@ -450,6 +450,13 @@ internal static class PublicPathFixture
         var address = addresses.FirstOrDefault(ip => ip.AddressFamily == AddressFamily.InterNetwork && PublicSubscriptionAddress.IsPublic(ip))
             ?? throw new IOException("Public immutable host has no usable IPv4 address.");
         Console.WriteLine("PUBLIC_BASELINE_TLS_AND_SHA_OK");
+        using var keyStream = typeof(PublicPathFixture).Assembly.GetManifestResourceStream("Weave.PublicProbe.UpdateKey")
+            ?? throw new IOException("Exact enrolled public health proof asset missing.");
+        var enrolledPublicKey = new byte[422];
+        if (keyStream.Length != enrolledPublicKey.Length) throw new IOException("Unexpected enrolled public key length.");
+        keyStream.ReadExactly(enrolledPublicKey);
+        if (!Convert.ToHexString(SHA256.HashData(enrolledPublicKey)).Equals("2514ea32cb049f99cfa86c2b2c00e94d36121161f87cd831a517758ab2fa5873", StringComparison.OrdinalIgnoreCase))
+            throw new IOException("Exact shipping public key required, no new identity.");
         var finished = false;
         try
         {
@@ -510,6 +517,37 @@ internal static class PublicPathFixture
                     var phase=(tun?"TUN":"PROXY")+"_"+choice.Name;
                     bool result;
                     bool? systemPassed=null;
+                    (int A, int B, int R) dataDeltas = default;
+                    // Record the previous eight data-path proofs BEFORE adding
+                    // any health request; keep the exact relay oracle distinct.
+                    async Task CaptureDataAndHealthAsync(int port)
+                    {
+                        for (int i = 0; i < 20 && a.Forwarded == beforeA && b.Forwarded == beforeB && reject.Rejected == beforeRejected; i++)
+                            await Task.Delay(100, token);
+                        // The stdout reader is asynchronous; let the already
+                        // completed data proof drain before measuring the new
+                        // independent health request's counters.
+                        for (int i=0;i<20;i++)
+                        {
+                            var last=(a.Forwarded,b.Forwarded,reject.Rejected);
+                            await Task.Delay(50,token);
+                            if(last==(a.Forwarded,b.Forwarded,reject.Rejected))break;
+                        }
+                        dataDeltas=(a.Forwarded-beforeA,b.Forwarded-beforeB,reject.Rejected-beforeRejected);
+                        if (choice.Name == "B") return;
+                        var ha=a.Forwarded;var hb=b.Forwarded;var hr=reject.Rejected;
+                        var endpoint = new ConnectionEndpoint(port,tun,new Dictionary<string,int>(StringComparer.Ordinal));
+                        var clock=Stopwatch.StartNew();
+                        var state=await ConnectionHealth.CheckAsync(endpoint,token,enrolledPublicKey);
+                        // A valid signed public feed is the only admitted 200:
+                        // the relay refuses the Google and YouTube authorities.
+                        for(int i=0;i<20&&a.Forwarded==ha&&b.Forwarded==hb&&reject.Rejected==hr;i++)await Task.Delay(50,token);
+                        int da=a.Forwarded-ha, db=b.Forwarded-hb, dr=reject.Rejected-hr;
+                        var expected=choice.Good?ConnectionHealthState.Reachable:ConnectionHealthState.ProxyUnconfirmed;
+                        var exact=state==expected&&(choice.Good?da>=(tun?2:1)&&db==0&&dr==0:da==0&&db==0&&dr>0);
+                        Console.WriteLine($"PUBLIC_HEALTH_SIGNED_FALLBACK {phase} state={state} expected={expected} A={da} B={db} reject={dr} ms={clock.ElapsedMilliseconds} exact={exact}");
+                        if(!exact)failures.Add(phase+"-signed-health");
+                    }
                     if (tun)
                     {
                         await using var client = await BrokerClient.ConnectAsync(servicePath, token);
@@ -520,6 +558,7 @@ internal static class PublicPathFixture
                         result = await FetchAsync(http, token,phase);
                         if (choice.Name == "A")
                             systemPassed=await VerifySystemProxyAsync(runtime.MixedPort, folder.FullName, token, tun: true);
+                        await CaptureDataAndHealthAsync(runtime.MixedPort);
                         await client.StopAsync(token);
                         if (client.IsReady) throw new IOException("Owned broker did not retire.");
                     }
@@ -536,6 +575,7 @@ internal static class PublicPathFixture
                             using var http = Client(bundle.MixedPort);
                             result = await FetchAsync(http, token,phase);
                             if (choice.Name == "A") systemPassed=await VerifySystemProxyAsync(bundle.MixedPort, folder.FullName, token);
+                            await CaptureDataAndHealthAsync(bundle.MixedPort);
                             await process.StopAsync(token);
                             if (process.IsRunning) throw new IOException("Owned proxy core did not retire.");
                         }
@@ -543,9 +583,7 @@ internal static class PublicPathFixture
                     }
                     // Wait for the independently observed relay event. The wrong
                     // relay must not satisfy the chosen exit, even on HTTP failure.
-                    for (int tries = 0; tries < 20 && a.Forwarded == beforeA && b.Forwarded == beforeB && reject.Rejected == beforeRejected; tries++)
-                        await Task.Delay(100, token);
-                    int da = a.Forwarded-beforeA, db = b.Forwarded-beforeB, dr = reject.Rejected-beforeRejected;
+                    int da = dataDeltas.A, db = dataDeltas.B, dr = dataDeltas.R;
                     Console.WriteLine($"PUBLIC_{(tun ? "TUN" : "PROXY")} {choice.Name} hash={result} relayA={da} relayB={db} reject={dr}");
                     bool correct = choice.Name switch
                     {

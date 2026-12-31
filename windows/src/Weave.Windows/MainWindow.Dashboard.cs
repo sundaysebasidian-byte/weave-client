@@ -136,7 +136,7 @@ public sealed partial class MainWindow
             // The first frame draws directly; after that the thread moves from one state to the next.
             Strand.Show(state switch { 1 => StrandState.Weaving, 2 => StrandState.Connected, 3 => StrandState.Unconfirmed, _ => StrandState.Idle },
                 animate: previous != -1);
-            if (state == 2 && previous == 1) Toast(L.F($"已连接 · {exit.Title}"), MessageKind.Success);
+            if (state == 2 && previous == 1 && ConnectPage.Visibility != Visibility.Visible) Toast(L.F($"已连接 · {exit.Title}"), MessageKind.Success);
         }
     }
 

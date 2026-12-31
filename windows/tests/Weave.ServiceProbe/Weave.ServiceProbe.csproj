@@ -10,6 +10,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Weave.Windows.Core\Weave.Windows.Core.csproj" />
+    <EmbeddedResource Include="..\..\src\Weave.Windows\Assets\windows-update-key.der" LogicalName="Weave.PublicProbe.UpdateKey" />
     <Compile Include="..\..\src\Weave.Windows\WindowsSystemProxy.cs" Link="ProductionWindowsSystemProxy.cs" />
     <Compile Include="..\..\src\Weave.Windows\WindowsDpapiProtector.cs" Link="ProductionWindowsDpapiProtector.cs" />
   </ItemGroup>
