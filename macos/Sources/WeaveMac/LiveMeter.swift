@@ -8,6 +8,13 @@ import WeaveCoreBroker
 final class LiveMeter: ObservableObject {
     enum Watcher { case home, menu, mini }
 
+    // The headline and the ink only care whether the exit responds. They
+    // must not invalidate the node list, menu and controls on every tick.
+    @MainActor final class ExitStatus: ObservableObject {
+        @Published var latency: ExitLatency = .unknown
+    }
+
+    let exit = ExitStatus()
     private(set) var reading = LiveReading()
     private var watchers: Set<Watcher> = []
     var onWatched: () -> Void = {}
@@ -30,8 +37,9 @@ final class LiveMeter: ObservableObject {
         var next = reading
         change(&next)
         guard next != reading else { return }
-        if watched { objectWillChange.send() }
+        if watched && next.changesDisplay(from: reading) { objectWillChange.send() }
         reading = next
+        if exit.latency != next.latency { exit.latency = next.latency }
     }
 }
 

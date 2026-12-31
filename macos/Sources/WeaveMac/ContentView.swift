@@ -90,7 +90,7 @@ private struct MainView: View {
     var body: some View {
         WeaveShell(destination: $destination) {
             ZStack {
-                retainedPage(ConnectionView(live: model.core.live, manager: model.core.serviceManager, active: destination == .connection, addSubscription: add,
+                retainedPage(ConnectionView(exit: model.core.live.exit, manager: model.core.serviceManager, active: destination == .connection, addSubscription: add,
                                             open: { destination = $0 }), for: .connection)
                 retainedPage(RoutesView(), for: .routes)
                 retainedPage(SubscriptionsView(addSubscription: add), for: .subscriptions)
@@ -218,7 +218,7 @@ private struct MainView: View {
 
 private struct ConnectionView: View {
     @EnvironmentObject private var model: AppModel
-    @ObservedObject var live: LiveMeter
+    @ObservedObject var exit: LiveMeter.ExitStatus
     @ObservedObject var manager: CoreServiceManager
     @ObservedObject private var presence = WindowPresence.shared
     let active: Bool
@@ -227,12 +227,14 @@ private struct ConnectionView: View {
 
     var body: some View {
         let core = model.core
+        let live = core.live
         let canStop = model.preparingConnection || core.hasOwnedSession || core.state == .starting
         let blocked = core.state == .stopping || manager.busy ||
             ((!core.coreAvailable || model.selectedSubscription == nil || model.nodeCacheLoading || model.selectionIssue != nil)
              && !core.state.isActive && !core.hasOwnedSession)
         HomeScreen(display: HomeDisplay(
-            state: model.preparingConnection ? .starting : core.state, message: model.preparingConnection ? "正在连接" : core.message, since: core.connectedSince, reading: live.reading,
+            state: model.preparingConnection ? .starting : core.state, message: model.preparingConnection ? "正在连接" : core.message, since: core.connectedSince,
+            reading: active && presence.visible ? LiveReading(latency: exit.latency) : live.reading,
             subscriptions: model.subscriptions, selectedSubscriptionID: model.selectedSubscriptionID,
             nodes: model.selectedNodes, selectedNode: model.selectedNodeName, useTun: model.tunEnabled,
             canStop: canStop, canToggle: !blocked, coreAvailable: core.coreAvailable,
@@ -246,7 +248,7 @@ private struct ConnectionView: View {
             setMode: { mode in model.updateRouting { $0.mode = mode } }, measure: { model.core.measureLatency() },
             installService: { Task { await model.installTunAndRetry() } },
             addSubscription: addSubscription, open: open
-        ), active: active && presence.visible)
+        ), active: active && presence.visible, live: active && presence.visible ? live : nil)
         .onChange(of: active && presence.visible, initial: true) { _, watching in live.watch(.home, watching) }
         .onDisappear { live.watch(.home, false) }
     }

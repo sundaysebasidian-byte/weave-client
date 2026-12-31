@@ -123,6 +123,29 @@ struct CoreServiceConnectionTests {
         await model.shutdown()
     }
 
+    @Test func flatHistoryKeepsAllTicksWithoutRefreshingTheFullHomeScreen() {
+        let meter = LiveMeter()
+        meter.watch(.home, true)
+        for tick in 1...40 {
+            let before = meter.reading
+            meter.update { $0.record(upload: 0, download: 0) }
+            #expect(meter.reading.history.count == tick)
+            let changed = meter.reading.changesDisplay(from: before)
+            #expect(changed == (tick <= 2))
+        }
+        let idle = meter.reading
+        meter.update { $0.record(upload: 1, download: 3) }
+        #expect(meter.reading.changesDisplay(from: idle))
+        let burst = meter.reading
+        meter.update { $0.record(upload: 1, download: 3) }
+        #expect(meter.reading.changesDisplay(from: burst))
+        meter.watch(.home, false)
+        meter.update { $0.latency = .failed }
+        #expect(meter.exit.latency == .failed)
+        meter.update { $0 = LiveReading() }
+        #expect(meter.exit.latency == .unknown)
+    }
+
     @Test func simultaneousWindowsHaveIndependentDemandAndCloseCleanly() {
         let meter = LiveMeter()
         meter.watch(.home, true)
