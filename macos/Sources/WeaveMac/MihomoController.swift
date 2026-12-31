@@ -400,6 +400,7 @@ final class MihomoController: ObservableObject {
                 _ = await pendingReload?.value
                 await terminateCurrentProcess()
                 await pendingStart?.value
+                await quality.stop()
                 startTask = nil
                 if let channel = broker {
                     do {

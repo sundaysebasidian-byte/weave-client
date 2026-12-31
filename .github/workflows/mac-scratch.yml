@@ -25,7 +25,7 @@ jobs:
           path: macos/.build
           key: scratch-${{ github.sha }}-${{ strategy.job-index }}
           restore-keys: scratch-
-      - run: bash macos/test.sh ${{ matrix.part }}
+      - run: mkdir -p "$RUNNER_TEMP/scratch"; WEAVE_UI_SNAPSHOT_DIR="$RUNNER_TEMP/scratch" bash macos/test.sh ${{ matrix.part }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -44,11 +44,13 @@ private final class Helper {
     }
 }
 
-/// Answers any proxied request with its name, and `/slow` with twenty lines over three seconds.
+/// An HTTP proxy that answers any request itself with its name, and `/slow` with twenty lines over three seconds.
 private let origin = """
 import http.server, socketserver, time
 class H(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a): pass
+    def do_CONNECT(self):
+        self.send_response(200); self.end_headers(); self.close_connection = False
     def do_GET(self):
         self.send_response(200); self.send_header('Connection', 'close'); self.end_headers()
         for _ in range(20 if 'slow' in self.path else 1):

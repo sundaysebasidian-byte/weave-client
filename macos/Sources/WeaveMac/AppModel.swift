@@ -514,11 +514,13 @@ final class AppModel: ObservableObject {
             let node = selectedNodeName
             var (usable, build) = try await plan(for: selected)
             guard let subscription = usable.first(where: { $0.id == selected }) else { return false }
-            // The rest is applied even when one of these three has to wait.
-            let complete = build.plan.canReplace(running.plan) && (!build.plan.killSwitch || core.blocking)
+            // The rest is applied even when one of these three has to wait. Switching the kill switch
+            // off has already lifted the block.
+            let guarded = !build.plan.killSwitch || (running.plan.killSwitch && core.blocking)
+            build.plan.killSwitch = running.plan.killSwitch
+            let complete = guarded && build.plan.canReplace(running.plan)
             build.plan.mixedPort = running.plan.mixedPort
             build.plan.tunExclusions = running.plan.tunExclusions
-            build.plan.killSwitch = running.plan.killSwitch
             // A test asks for nodes by the names of the session it began in.
             if build.subscriptions != running.subscriptions { cancelNodeTest() }
             guard await core.reload(provider: subscription.payload, selectedNodeName: node, build: build) else { return false }
