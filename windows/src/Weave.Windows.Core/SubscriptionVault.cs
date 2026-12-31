@@ -370,7 +370,7 @@ public sealed class SubscriptionVault
 
     internal static bool SameProfile(SubscriptionRecord a, SubscriptionRecord b) =>
         a.Id == b.Id && a.UpdatedAt.EqualsExact(b.UpdatedAt) && a.Name == b.Name &&
-        a.Source == b.Source && a.Payload == b.Payload && a.ProviderYaml == b.ProviderYaml &&
+        a.Source == b.Source && a.Payload == b.Payload && a.ProviderYaml == b.ProviderYaml && ProfileRefresh.SameOptions(a, b) &&
         a.Nodes.Select(n => (n.Id, n.RawName, n.Name, n.Protocol, n.Index))
             .SequenceEqual(b.Nodes.Select(n => (n.Id, n.RawName, n.Name, n.Protocol, n.Index)));
 

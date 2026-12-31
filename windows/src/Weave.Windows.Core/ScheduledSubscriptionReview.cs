@@ -77,14 +77,16 @@ internal sealed class SubscriptionCheckSettingsStore(string path, ISecretProtect
 // Capture an exact current durable subject, including mutable display name.
 // Holding the same Id after reimport or restore never authorizes old data.
 internal sealed record ScheduleSubject(SubscriptionRecord Record, string Id, string Name, string Source,
-    string Payload, string ProviderYaml, ProxyNode[] Nodes)
+    string Payload, string ProviderYaml, ProxyNode[] Nodes, SubscriptionOptions? Options = null)
 {
     internal static ScheduleSubject Capture(SubscriptionRecord record) =>
-        new(record, record.Id, record.Name, record.Source, record.Payload, record.ProviderYaml, record.Nodes.ToArray());
+        new(record, record.Id, record.Name, record.Source, record.Payload, record.ProviderYaml, record.Nodes.ToArray(), record.Options);
+
+    internal TimeSpan Interval(SubscriptionCheckOptions options) => Options?.CheckHours is { } hours ? TimeSpan.FromHours(hours) : options.Interval;
 
     internal bool Matches(SubscriptionRecord record) => ReferenceEquals(Record, record) &&
         record.Id == Id && record.Name == Name && record.Source == Source &&
-        record.Payload == Payload && record.ProviderYaml == ProviderYaml &&
+        record.Payload == Payload && record.ProviderYaml == ProviderYaml && record.Options == Options &&
         Nodes.SequenceEqual(record.Nodes, ReferenceEqualityComparer.Instance);
 }
 
@@ -146,7 +148,8 @@ internal sealed class ScheduledSubscriptionReviews
         _pending.RemoveAll(pending => !_slots.Any(slot => ReferenceEquals(slot.Subject, pending.Ticket.Subject)));
         foreach (var record in remote)
             if (!_slots.Any(slot => slot.Subject.Matches(record)))
-                _slots.Add(new(ScheduleSubject.Capture(record), now + Options.Interval));
+                Add(ScheduleSubject.Capture(record));
+        void Add(ScheduleSubject subject) => _slots.Add(new(subject, now + subject.Interval(Options)));
         // An in-flight reimport/rename is stale; retain its exclusive lease
         // until this exact continuation settles, but never publish its result.
     }
@@ -181,7 +184,7 @@ internal sealed class ScheduledSubscriptionReviews
         _running = null;
         var slot = _slots.FirstOrDefault(s => ReferenceEquals(s.Subject, ticket.Subject));
         if (slot is null || !slot.Subject.Matches(ticket.Subject.Record)) return false;
-        slot.Due = now + Options.Interval;
+        slot.Due = now + slot.Subject.Interval(Options);
         if (result == ScheduledCheckOutcome.ReviewReady)
         {
             if (candidate is null || candidate.Source != slot.Subject.Source || candidate.Name != slot.Subject.Name)

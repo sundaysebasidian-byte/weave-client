@@ -15,6 +15,8 @@ internal enum SkipReason
     Incomplete,
     /// <summary>Known protocol, but it cannot connect without an option that is not available.</summary>
     Option,
+    /// <summary>The user does not want to see it.</summary>
+    Hidden,
 }
 
 /// <summary><paramref name="Name"/> is the provider's label, or null when none could be read. Never raw text: it could hold a password.</summary>
@@ -25,6 +27,7 @@ internal sealed record SkippedNode(string? Name, SkipReason Reason)
         SkipReason.Protocol => "协议不受支持",
         SkipReason.Incomplete => "缺少必要字段",
         SkipReason.Option => "含不受支持的选项",
+        SkipReason.Hidden => "按设置隐藏",
         _ => "格式无效",
     });
 

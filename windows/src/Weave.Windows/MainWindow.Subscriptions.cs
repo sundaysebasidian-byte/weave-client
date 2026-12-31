@@ -10,13 +10,14 @@ public sealed partial class MainWindow
     private string? _missingSubscriptionId;
 
     private Task<ProfileRefreshReceipt> UpdateSubscriptionWithReviewAsync(
-        SubscriptionRecord record, string name, string source, CancellationToken token, bool refreshOnly = false)
+        SubscriptionRecord record, string name, string source, CancellationToken token, bool refreshOnly = false, SubscriptionOptions? options = null)
     {
         Task<bool> ConfirmAsync(SubscriptionRecord before, SubscriptionRecord after) =>
-            ConfirmSubscriptionReplacementAsync(before, after, token);
+            before.ProviderYaml == after.ProviderYaml && before.Name == after.Name && before.Source == after.Source
+                ? Task.FromResult(true) : ConfirmSubscriptionReplacementAsync(before, after, token);
         return refreshOnly
             ? _model.RefreshWithReportAsync(record, token, ConfirmAsync)
-            : _model.EditWithReportAsync(record, name, source, token, ConfirmAsync, requireCurrentReference: true);
+            : _model.EditWithReportAsync(record, name, source, token, ConfirmAsync, requireCurrentReference: true, options);
     }
 
     private async Task<bool> ConfirmSubscriptionReplacementAsync(SubscriptionRecord before, SubscriptionRecord after, CancellationToken token)

@@ -67,18 +67,21 @@ public sealed class SubscriptionRecord : System.ComponentModel.INotifyPropertyCh
     public required string ProviderYaml { get; init; }
     public List<ProxyNode> Nodes { get; init; } = new();
     public DateTimeOffset UpdatedAt { get; init; } = DateTimeOffset.UtcNow;
+    /// <summary>Null when the user changed nothing.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SubscriptionOptions? Options { get; init; }
     /// <summary>Entries of the source that this import left out. Known only until the record is saved.</summary>
     [JsonIgnore]
     internal IReadOnlyList<SkippedNode> Skipped { get; init; } = [];
 
-    // Session-only, provider-reported evidence. No vault/undo/archive data and
-    // no extra network request. Reopening a saved profile gives unknown.
+    // Provider-reported evidence without an extra network request. ProviderUsageStore keeps the last one;
+    // it is no part of the vault, of undo or of an archive.
     private ProviderUsageRead? _providerUsage;
     [JsonIgnore]
     internal ProviderUsageRead? ProviderUsage => _providerUsage;
     [JsonIgnore]
     public string ProviderUsageCaption => _providerUsage?.Caption(L.Language == "en") ??
-        (L.Language == "en" ? "No accepted provider quota this run. Refresh to check." : "本次运行尚无已接受的服务商额度报告。可刷新订阅查询。");
+        (L.Language == "en" ? "No quota reported yet. Refresh to check." : "尚无流量额度信息，可刷新订阅查询。");
     [JsonIgnore]
     public string ProviderUsageHelp => !ProfileRefresh.CanRefresh(this)
         ? L.T("本地来源没有服务商额度。")

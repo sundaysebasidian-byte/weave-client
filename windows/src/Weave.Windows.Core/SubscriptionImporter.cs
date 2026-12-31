@@ -45,18 +45,18 @@ public sealed class SubscriptionImporter : IDisposable
         return MakeRecord(name, source, nodes);
     }
 
-    public async Task<SubscriptionRecord> ImportUrlAsync(string name, string source, CancellationToken cancellationToken = default)
+    public async Task<SubscriptionRecord> ImportUrlAsync(string name, string source, CancellationToken cancellationToken = default, SubscriptionOptions? options = null)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(60));
         var link = SubscriptionLink.Read(source);
         var uri = ValidateUri(link?.Address ?? source.Trim());
         if (string.IsNullOrWhiteSpace(name)) name = ImportValues.Readable(link?.Name ?? "").Trim();
-        var budget = new DownloadBudget();
+        var budget = new DownloadBudget { UserAgent = options?.UserAgent is { Length: > 0 } agent ? agent : DefaultUserAgent };
         var skipped = new List<SkippedNode>();
         var sequence = await ResolveAsync(uri, new HashSet<string>(StringComparer.Ordinal), budget, 0, null, skipped, timeout.Token).ConfigureAwait(false);
         timeout.Token.ThrowIfCancellationRequested();
-        var record = MakeRecord(string.IsNullOrWhiteSpace(name) ? uri.Host : name, uri.AbsoluteUri, sequence, skipped);
+        var record = MakeRecord(string.IsNullOrWhiteSpace(name) ? uri.Host : name, uri.AbsoluteUri, sequence, skipped, options);
         timeout.Token.ThrowIfCancellationRequested();
         record.AcceptProviderUsage(budget.RootUsage);
         return record;
@@ -112,6 +112,8 @@ public sealed class SubscriptionImporter : IDisposable
         }
     }
 
+    internal const string DefaultUserAgent = "clash.meta/1.19.30 Weave-Windows/0.1";
+
     private static readonly HashSet<string> ReservedHeaders = new(StringComparer.OrdinalIgnoreCase)
         { "Host", "Connection", "Proxy-Authorization", "Proxy-Connection", "Transfer-Encoding", "Upgrade", "Accept-Encoding", "Range", "Expect", "TE" };
 
@@ -123,7 +125,7 @@ public sealed class SubscriptionImporter : IDisposable
         {
             if (++budget.Requests > 24) throw new InvalidDataException(L.T("订阅请求数量超过上限"));
             using var request = new HttpRequestMessage(HttpMethod.Get, uri);
-            request.Headers.UserAgent.ParseAdd("clash.meta/1.19.30 Weave-Windows/0.1");
+            request.Headers.TryAddWithoutValidation("User-Agent", budget.UserAgent);
             if (uri.Authority == origin) foreach (var (key, value) in headers.Take(32))
             {
                 if (key.Length is 0 or > 128 || value.Length > 4096 || ReservedHeaders.Contains(key)) continue;
@@ -218,10 +220,20 @@ public sealed class SubscriptionImporter : IDisposable
         return record;
     }, token);
 
-    private static SubscriptionRecord MakeRecord(string name, string source, YamlSequenceNode entries, IEnumerable<SkippedNode>? skippedEarlier = null)
+    private static SubscriptionRecord MakeRecord(string name, string source, YamlSequenceNode entries, IEnumerable<SkippedNode>? skippedEarlier = null, SubscriptionOptions? options = null)
     {
         var (nodes, skipped) = NodeScreen.Clean(entries.Children, skippedEarlier);
         if (nodes.Children.Count == 0 && skipped.Count > 0) throw SkippedNode.Failure(skipped);
+        if (options is { Filters: true })
+        {
+            foreach (var node in nodes.Children.Cast<YamlMappingNode>().ToArray())
+                if (ClashPayloadParser.Scalar(node, "name") is { } label && options.Hides(label))
+                {
+                    nodes.Children.Remove(node);
+                    skipped.Add(new(label, SkipReason.Hidden));
+                }
+            if (nodes.Children.Count == 0) throw new InvalidDataException(L.T("按这份订阅的隐藏设置，所有节点都会被隐藏。"));
+        }
         var parsed = ClashPayloadParser.Parse(new YamlMappingNode(new YamlScalarNode("proxies"), nodes));
         // Source identity is stable when a remote subscription adds/removes/reorders nodes.
         var identity = source.StartsWith("clipboard:", StringComparison.Ordinal) ? source + name : source;
@@ -229,7 +241,7 @@ public sealed class SubscriptionImporter : IDisposable
         {
             Id = Hash(identity)[..16], Name = string.IsNullOrWhiteSpace(name) ? L.T("未命名订阅") : name.Trim(),
             Source = source, Payload = parsed.ProviderYaml, ProviderYaml = parsed.ProviderYaml, Nodes = parsed.Nodes,
-            Skipped = skipped,
+            Skipped = skipped, Options = options,
         };
     }
 
@@ -274,7 +286,8 @@ public sealed class SubscriptionImporter : IDisposable
 
     internal static string Hash(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text))).ToLowerInvariant();
     public void Dispose() { if (_ownsClient) _http.Dispose(); }
-    private sealed class DownloadBudget { public int Bytes; public int Requests; public ProviderUsageRead? RootUsage; }
+    private sealed class DownloadBudget {
+        internal string UserAgent { get; init; } = DefaultUserAgent; public int Bytes; public int Requests; public ProviderUsageRead? RootUsage; }
 }
 
 internal sealed record ParsedClashPayload(string ProviderYaml, List<ProxyNode> Nodes);

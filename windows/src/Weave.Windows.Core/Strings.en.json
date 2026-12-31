@@ -964,5 +964,18 @@
   "已自动更新 {0}；重新连接后使用新节点。": "{0} was updated automatically. Reconnect to use the new nodes.",
   "直接应用安全的更新": "Apply safe updates directly",
   "Weave 运行时按间隔检查 HTTPS 订阅。正在使用的节点会消失，或节点数大幅变化时，仍由你审核。": "While Weave runs, it checks HTTPS subscriptions at this interval. You still review updates that remove a node in use or change the number of nodes a lot.",
-  "仅在 Weave 运行时检查 HTTPS 订阅。": "HTTPS subscriptions are checked only while Weave runs."
+  "仅在 Weave 运行时检查 HTTPS 订阅。": "HTTPS subscriptions are checked only while Weave runs.",
+  "按设置隐藏": "hidden by your settings",
+  "按这份订阅的隐藏设置，所有节点都会被隐藏。": "The hiding settings of this subscription would hide every node.",
+  "隐藏名称包含这些词的节点": "Hide nodes whose name contains",
+  "例如：剩余, 到期, 官网": "For example: remaining, expires, website",
+  "隐藏倍率高于此值的节点": "Hide nodes with a multiplier above",
+  "不限": "No limit",
+  "跟随通用设置": "Use the general setting",
+  "User-Agent 只能包含英文、数字和符号。": "The User-Agent can contain only ASCII letters, digits and symbols.",
+  "隐藏词最多 24 个，每个不超过 48 字。": "Up to 24 words of at most 48 characters each.",
+  "分享节点": "Share node",
+  "这个节点的设置无法写成通用链接，可以改用导出或同步到手机。": "This node has settings that a link cannot carry. Export it or send it to your phone instead.",
+  "含节点密钥，只发给信任的人。": "Contains the node's key. Send it only to people you trust.",
+  "无法打开分享，请先关闭当前面板。": "Could not open sharing. Close the current panel first."
 }

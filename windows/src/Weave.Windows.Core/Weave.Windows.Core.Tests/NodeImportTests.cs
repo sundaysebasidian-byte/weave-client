@@ -27,6 +27,30 @@ public sealed class NodeImportTests
 
     private static string Base64(string text) => Convert.ToBase64String(Encoding.UTF8.GetBytes(text));
 
+    [Fact]
+    public void AShareLinkDescribesTheWholeNodeOrThereIsNone()
+    {
+        using var corpus = JsonDocument.Parse(File.ReadAllText(Path.Combine(Root, "macos/Tests/WeaveImportTests/Fixtures/corpus.json")));
+        var written = 0;
+        var without = new List<string>();
+        foreach (var item in corpus.RootElement.EnumerateArray())
+        {
+            SubscriptionRecord record;
+            try { record = Import(item.GetProperty("input").GetString()!); }
+            catch (InvalidDataException) { continue; }
+            if (ShareLinkWriter.Write(record, record.Nodes[0]) is not { } link) { without.Add(record.Nodes[0].Protocol + ": " + item.GetProperty("title").GetString()); continue; }
+            written++;
+            var copy = Import(link);
+            Assert.Equal(record.Nodes[0].Name, Assert.Single(copy.Nodes).Name);
+            Assert.Equal(record.Nodes[0].Protocol, copy.Nodes[0].Protocol);
+        }
+        Assert.True(written >= 60, written + " links; none for\n" + string.Join('\n', without));
+
+        // A setting that no link carries.
+        var pinned = Import("proxies: [{name: a, type: trojan, server: a.example, port: 443, password: x, ss-opts: {enabled: true, method: aes-128-gcm, password: y}}]");
+        Assert.Null(ShareLinkWriter.Write(pinned, pinned.Nodes[0]));
+    }
+
     // Every case comes from the Android app's conversion corpus, so all platforms read the same input into the same node.
     [Fact]
     public async Task TheSharedCorpusBecomesTheSameNodesAndTheCoreAcceptsThem()

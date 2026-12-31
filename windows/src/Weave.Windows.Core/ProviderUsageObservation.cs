@@ -106,21 +106,20 @@ internal sealed record ProviderUsageRead(DateTimeOffset ReceivedAtUtc, ProviderU
                 : date.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss 'UTC'", CultureInfo.InvariantCulture);
         }
         if (Observation is not { } data)
-            return english ? $"Provider quota not reported · {At(ReceivedAtUtc)}"
-                : $"服务商未提供可用流量额度 · {At(ReceivedAtUtc)}";
+            return english ? "The provider reports no quota" : "服务商未提供流量额度";
         var used = data.UsedBytes is { } u ? Volume(u) : "—";
         var total = data.TotalBytes is > 0 and { } t ? Volume((ulong)t) : "—";
         var expires = data.ExpiresAtUtc is { } end ? At(end) : "—";
         return english
-            ? $"Provider (this run): used {used} / limit {total} · expires {expires} · reported {At(ReceivedAtUtc)}"
-            : $"服务商（本次运行）：已用 {used} / 额度 {total} · 到期 {expires} · 报告于 {At(ReceivedAtUtc)}";
+            ? $"Used {used} of {total} · expires {expires}"
+            : $"已用 {used} / {total} · {expires} 到期";
     }
 
     internal string Description(bool english)
     {
         var intro = english
-            ? "Provider-reported subscription quota from the last accepted response this run. Not device traffic. No extra request; not saved."
-            : "本次运行最近一次已接受响应中服务商报告的订阅额度，不是本机流量。无额外请求，不保存。";
+            ? $"Reported by the provider at the last refresh, {ReceivedAtUtc.ToLocalTime():yyyy-MM-dd HH:mm}. Not this device's traffic."
+            : $"服务商在上次刷新时报告（{ReceivedAtUtc.ToLocalTime():yyyy-MM-dd HH:mm}），不是本机流量。";
         if (Observation is not { } data) return intro + "\n" + Caption(english);
         static string Exact(ulong? bytes) => bytes is { } b ? b.ToString("N0", CultureInfo.InvariantCulture) + " B" : "—";
         var up = Exact(data.UploadBytes is { } u ? (ulong)u : null);

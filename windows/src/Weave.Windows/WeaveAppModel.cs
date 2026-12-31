@@ -140,6 +140,9 @@ internal sealed class WeaveAppModel : IAsyncDisposable
         _runtimeCleanupPending = loaded.Retained;
         Subscriptions.Clear();
         AppRoutes.Clear();
+        try { UsageStore.Restore(loaded.Subscriptions); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or
+            System.Security.Cryptography.CryptographicException or System.Text.Json.JsonException) { }
         foreach (var subscription in loaded.Subscriptions)
         {
             Subscriptions.Add(subscription);
@@ -228,7 +231,8 @@ internal sealed class WeaveAppModel : IAsyncDisposable
         Func<SubscriptionRecord, SubscriptionRecord, Task<bool>>? confirm = null)
     {
         RequireLibraryReady();
-        var record = await _importer.ImportUrlAsync(name, source, token);
+        var record = await _importer.ImportUrlAsync(name, source, token,
+            Subscriptions.FirstOrDefault(item => item.Source == (SubscriptionLink.Read(source)?.Address ?? source.Trim()))?.Options);
         return await StoreImportedAsync(record, name, token, confirm);
     }
 
@@ -316,7 +320,17 @@ internal sealed class WeaveAppModel : IAsyncDisposable
                     throw new InvalidOperationException(L.T(ArchiveLibraryPublication.ReopenMessage));
                 Subscriptions.Add(committed);
             }), token);
+        SaveProviderUsage();
         return new(record, ProfileImportDisposition.Added, publication.Presentation);
+    }
+
+    private ProviderUsageStore UsageStore => new(Path.Combine(_dataDirectory, "subscription-usage.bin"), new WindowsDpapiProtector());
+
+    // Only a convenience: a refresh reports the quota again.
+    private void SaveProviderUsage()
+    {
+        try { UsageStore.Save(Subscriptions); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception) { }
     }
 
     internal async Task<ArchiveImportOutcome> ImportTransferAsync(IReadOnlyList<TransferSubscription> items, CancellationToken cancellationToken = default)
@@ -455,7 +469,7 @@ internal sealed class WeaveAppModel : IAsyncDisposable
         if (fetched.Candidate is not { } parsed) return (ScheduledCheckOutcome.Failed, null);
         // Use the immutable captured input on the worker, not a live UI-owned record/list.
         var captured = new SubscriptionRecord { Id = subject.Id, Name = subject.Name, Source = subject.Source,
-            Payload = subject.Payload, ProviderYaml = subject.ProviderYaml, Nodes = subject.Nodes.ToList() };
+            Payload = subject.Payload, ProviderYaml = subject.ProviderYaml, Nodes = subject.Nodes.ToList(), Options = subject.Options };
         var unchanged = await Task.Run(() => ProfileRefresh.SameContents(captured,
             SubscriptionReconciliation.PreserveNodeIds(captured, parsed)), token);
         token.ThrowIfCancellationRequested();
@@ -496,11 +510,6 @@ internal sealed class WeaveAppModel : IAsyncDisposable
         RequireLibraryReady();
         RequireCurrentProfileReference(existing);
         token.ThrowIfCancellationRequested();
-        // A fresh explicit refresh no longer presents the preceding accepted
-        // report as current. Fail/decline/cancel leaves unknown, unless this
-        // exact current profile receives and accepts a new root response.
-        existing.AcceptProviderUsage(null);
-        RequireCurrentProfileReference(existing);
         var fetched = await RemoteProfileFetch.FetchAsync(_importer, existing, token);
         token.ThrowIfCancellationRequested();
         RequireLibraryReady();
@@ -543,14 +552,14 @@ internal sealed class WeaveAppModel : IAsyncDisposable
 
     internal async Task<ProfileRefreshReceipt> EditWithReportAsync(
         SubscriptionRecord existing, string name, string source, CancellationToken token,
-        Func<SubscriptionRecord, SubscriptionRecord, Task<bool>> confirm, bool requireCurrentReference)
+        Func<SubscriptionRecord, SubscriptionRecord, Task<bool>> confirm, bool requireCurrentReference, SubscriptionOptions? options = null)
     {
         RequireLibraryReady();
         if (requireCurrentReference) RequireCurrentProfileReference(existing);
         token.ThrowIfCancellationRequested();
         var remote = SubscriptionImporter.ResolveEditedRemoteSource(existing, source);
         var parsed = remote is not null
-            ? await _importer.ImportUrlAsync(name, remote, token)
+            ? await _importer.ImportUrlAsync(name, remote, token, options ?? existing.Options)
             : await _importer.ImportTextAsync(name, existing.Source, existing.ProviderYaml, token);
         return await ReviewAndReplaceAsync(existing, parsed, token, confirm, requireCurrentReference);
     }
@@ -595,7 +604,10 @@ internal sealed class WeaveAppModel : IAsyncDisposable
                 RequireLibraryReady();
                 if (requireCurrentReference) RequireCurrentProfileReference(existing);
                 if (IsCurrentProfileReference(existing))
+                {
                     existing.AcceptProviderUsageFrom(reviewed.Candidate);
+                    SaveProviderUsage();
+                }
             }
             return new(noWrite, existing);
         }
@@ -622,6 +634,7 @@ internal sealed class WeaveAppModel : IAsyncDisposable
             }), token);
         if (publication.Presentation != ArchivePresentation.Published && !directImport)
             throw new InvalidOperationException(L.T(ArchiveLibraryPublication.ReopenMessage));
+        SaveProviderUsage();
         return new(ProfileRefreshResult.Updated, updated, Presentation: publication.Presentation);
     }
 

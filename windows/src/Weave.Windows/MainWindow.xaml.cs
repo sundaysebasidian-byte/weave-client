@@ -920,11 +920,25 @@ public sealed partial class MainWindow : Window
         var validation = new TextBlock { TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetLiveSetting(validation, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
         var panel = new StackPanel { Spacing = 16 };
-        panel.Children.Add(name); panel.Children.Add(url); panel.Children.Add(validation);
-        var dialog = new ContentDialog { Title = L.T("编辑订阅"), Content = panel, PrimaryButtonText = L.T("保存"),
+        var options = record.Options ?? new();
+        var words = new TextBox { Header = L.T("隐藏名称包含这些词的节点"), PlaceholderText = L.T("例如：剩余, 到期, 官网"), Text = options.HiddenWords };
+        var multiplier = new NumberBox { Header = L.T("隐藏倍率高于此值的节点"), PlaceholderText = L.T("不限"), Value = options.MaxMultiplier ?? double.NaN, Minimum = 0 };
+        var hourChoices = new int?[] { null }.Concat(SubscriptionCheckOptions.Choices.Where(hours => hours > 0).Select(hours => (int?)hours)).ToArray();
+        var hours = new ComboBox { Header = L.T("自动检查间隔"), HorizontalAlignment = HorizontalAlignment.Stretch,
+            ItemsSource = hourChoices.Select(value => value is { } own ? L.F($"每 {own} 小时") : L.T("跟随通用设置")).ToArray(),
+            SelectedIndex = Math.Max(0, Array.IndexOf(hourChoices, options.CheckHours)) };
+        var agent = new TextBox { Header = "User-Agent", PlaceholderText = SubscriptionImporter.DefaultUserAgent, Text = options.UserAgent };
+        var more = new StackPanel { Spacing = 12 };
+        foreach (var field in new FrameworkElement[] { words, multiplier, hours, agent }) more.Children.Add(field);
+        panel.Children.Add(name); panel.Children.Add(url);
+        if (editableRemote) panel.Children.Add(new Expander { Header = L.T("更多"), Content = more, IsExpanded = record.Options is { } set && set != new SubscriptionOptions(),
+            HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch });
+        panel.Children.Add(validation);
+        var dialog = new ContentDialog { Title = L.T("编辑订阅"), Content = new ScrollViewer { Content = panel, MaxHeight = 480 }, PrimaryButtonText = L.T("保存"),
             CloseButtonText = L.T("取消"), XamlRoot = RootGrid.XamlRoot, RequestedTheme = RootGrid.ActualTheme,
             DefaultButton = ContentDialogButton.Primary };
         string? acceptedSource = null, acceptedName = null;
+        SubscriptionOptions? acceptedOptions = null;
         dialog.PrimaryButtonClick += (dialogSender, args) =>
         {
             acceptedSource = acceptedName = null;
@@ -942,6 +956,13 @@ public sealed partial class MainWindow : Window
                     throw new InvalidDataException(L.T("本地订阅的来源不可在此修改。"));
                 // Validate before the existing refresh/review lifecycle can
                 // retire evidence or report an invalid source as unchanged.
+                if (!SubscriptionOptions.ValidUserAgent(agent.Text.Trim())) throw new InvalidDataException(L.T("User-Agent 只能包含英文、数字和符号。"));
+                acceptedOptions = new SubscriptionOptions
+                {
+                    UserAgent = agent.Text.Trim(), CheckHours = hourChoices[Math.Max(0, hours.SelectedIndex)],
+                    HiddenWords = SubscriptionOptions.NormalizeWords(words.Text) ?? throw new InvalidDataException(L.T("隐藏词最多 24 个，每个不超过 48 字。")),
+                    MaxMultiplier = double.IsFinite(multiplier.Value) && multiplier.Value > 0 ? multiplier.Value : null,
+                };
                 acceptedSource = SubscriptionImporter.ResolveEditedRemoteSource(record, url.Text) ?? record.Source;
                 acceptedName = name.Text;
             }
@@ -985,7 +1006,7 @@ public sealed partial class MainWindow : Window
                 _failedRetries.BeginOperation();
                 _failedRetries.Retire(record);
                 RetireRefreshPresentation(record);
-                var (result, subject) = await UpdateSubscriptionWithReviewAsync(record, confirmedName, confirmedSource, token);
+                var (result, subject) = await UpdateSubscriptionWithReviewAsync(record, confirmedName, confirmedSource, token, options: acceptedOptions);
                 acknowledgedSave = result == ProfileRefreshResult.Updated;
                 token.ThrowIfCancellationRequested();
                 ReportRefreshPresentation(subject, result);
