@@ -62,6 +62,11 @@ done
 security set-generic-password-partition-list -S "$partitions" -s io.weave.client.macos -a subscription-master-key-v1 -k measure "$w/measure.keychain" >/dev/null
 defaults write io.weave.client.macos weave.macos.permission-guide -bool true
 defaults write io.weave.client.macos weave.macos.tun-enabled -bool false
+# Runner images turn motion off, which would hide what the animations cost.
+echo "reduceMotion: $(defaults read com.apple.universalaccess reduceMotion 2>&1 || true)"
+defaults write com.apple.universalaccess reduceMotion -bool false || sudo defaults write "$HOME/Library/Preferences/com.apple.universalaccess" reduceMotion -bool false || true
+killall cfprefsd || true
+echo "reduceMotion: $(defaults read com.apple.universalaccess reduceMotion 2>&1 || true)"
 
 running() { pgrep -f "$1/Contents/|com.apple.WebKit\\.(WebContent|GPU|Networking)" || true; }
 cputime() { { ps -o cputime= -p "$1" 2>/dev/null || true; } | awk -F: '{ s = 0; for (i = 1; i <= NF; i++) s = s * 60 + $i; if (NF) printf "%.2f", s }'; }
@@ -83,8 +88,8 @@ measure() { # name state app
       sum_memory="$(awk -v a="$sum_memory" -v b="$memory" 'BEGIN { print a + b }')"
     fi
   done
-  echo "$1,$2,TOTAL,$sum_cpu,$sum_memory" | tee -a "$out/processes.csv"
   screencapture -x "$out/$1-$2.png" || true
+  echo "$1,$2,TOTAL,$sum_cpu,$sum_memory" | tee -a "$out/processes.csv"
 }
 quit() {
   local pid
