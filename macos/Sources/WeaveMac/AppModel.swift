@@ -67,16 +67,19 @@ final class AppModel: ObservableObject {
         pendingRestart = nil
     }
 
-    func wokeUp() {
+    func wokeUp(now: Date = Date()) {
         wakeCheck?.cancel()
         guard !shuttingDown else { return }
+        // A deadline crossed during sleep has priority over a pending recovery.
+        if finishScheduledDisconnectIfDue(now: now) { return }
+        guard core.state.isConnected else { return }
+        let session = core.sessionID
         wakeCheck = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(2)) } catch { return }
-            guard let self, !self.shuttingDown, self.core.state.isConnected else { return }
-            if let end = self.disconnectAt, end <= Date() { return }
-            let session = self.core.connectedSince
+            guard let self, !self.shuttingDown, session == self.core.sessionID,
+                  self.core.state.isConnected, !self.finishScheduledDisconnectIfDue(now: Date()) else { return }
             await self.core.checkServiceConnection()
-            guard !Task.isCancelled, session == self.core.connectedSince else { return }
+            guard !Task.isCancelled, session == self.core.sessionID, self.core.state.isConnected else { return }
             self.core.measureLatency()
         }
     }
@@ -283,18 +286,30 @@ final class AppModel: ObservableObject {
             while Date() < end {
                 do { try await Task.sleep(for: .seconds(min(30, max(1, end.timeIntervalSinceNow)))) } catch { return }
             }
-            guard let self, !Task.isCancelled else { return }
-            self.cancelRestart()
-            self.disconnectAt = nil
-            self.connectTask?.cancel()
-            self.connectTask = nil
-            await self.core.stop()
-            await self.releaseBlockIfNeeded()
+            guard let self, !Task.isCancelled, self.disconnectAt == end else { return }
+            _ = self.finishScheduledDisconnectIfDue(now: Date())
         }
     }
 
+    private func finishScheduledDisconnectIfDue(now: Date) -> Bool {
+        guard let end = disconnectAt, end <= now else { return false }
+        disconnectTimer?.cancel()
+        disconnectTimer = nil
+        disconnectAt = nil
+        cancelRestart()
+        ruleExpiry?.cancel()
+        cancelNodeTest()
+        connectTask?.cancel()
+        connectTask = nil
+        Task {
+            await core.stop()
+            await releaseBlockIfNeeded()
+        }
+        return true
+    }
+
     private func retryAfterFailure() {
-        guard preferences.reconnectOnFailure, !shuttingDown else { return }
+        guard preferences.reconnectOnFailure, !shuttingDown, !finishScheduledDisconnectIfDue(now: Date()) else { return }
         recentRetries.removeAll { Date().timeIntervalSince($0) > 600 }
         // A core that keeps dying is left stopped for the user to look at.
         guard recentRetries.count < 3 else { return }
@@ -302,7 +317,8 @@ final class AppModel: ObservableObject {
         cancelRestart()
         pendingRestart = Task {
             do { try await Task.sleep(for: .seconds(3)) } catch { return }
-            guard core.state == .failed, preferences.reconnectOnFailure, !shuttingDown else { return }
+            guard core.state == .failed, preferences.reconnectOnFailure, !shuttingDown,
+                  !finishScheduledDisconnectIfDue(now: Date()) else { return }
             await core.stop()
             guard !Task.isCancelled, core.state == .stopped, preferences.reconnectOnFailure else { return }
             connect()

@@ -95,6 +95,34 @@ struct CoreServiceConnectionTests {
         await fixture.controller.stop()
     }
 
+    @Test func wakeEventsCoalesceAndAnExpiredDeadlineStopsOnlyOnce() async throws {
+        let fixture = Fixture()
+        fixture.start()
+        try await wait { fixture.controller.reading.latency == .milliseconds(46) }
+        let name = "weave.wake." + UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: name))
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(name)
+        defer {
+            defaults.removePersistentDomain(forName: name)
+            try? FileManager.default.removeItem(at: folder)
+        }
+        let model = AppModel(core: fixture.controller, defaults: defaults, traffic: TrafficStore(directory: folder),
+                             policyStore: PolicyStore(file: folder.appendingPathComponent("policies")))
+        let count = fixture.channel.requests.filter { $0 == .latency }.count
+        model.scheduleDisconnect(minutes: 30)
+        model.wokeUp()
+        model.wokeUp()
+        try await wait(attempts: 550) { fixture.channel.requests.filter { $0 == .latency }.count > count }
+        #expect(fixture.channel.requests.filter { $0 == .latency }.count == count + 1)
+        #expect(fixture.controller.state == .tun)
+        model.wokeUp(now: .distantFuture)
+        model.wokeUp(now: .distantFuture)
+        #expect(model.disconnectAt == nil)
+        try await wait { fixture.controller.state == .stopped }
+        #expect(fixture.channel.requests.filter { $0 == .stop }.count == 1)
+        await model.shutdown()
+    }
+
     @Test func simultaneousWindowsHaveIndependentDemandAndCloseCleanly() {
         let meter = LiveMeter()
         meter.watch(.home, true)
