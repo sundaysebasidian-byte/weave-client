@@ -28,6 +28,19 @@ package enum ProviderSecurity {
     private static func rewritten(_ original: Node, materials: inout Materials) throws -> Node {
         guard let type = original["type"]?.string, let rule = protocols[type] else { throw unsupported }
         var proxy = try rule.rewrite(original, materials: &materials)
+        // Mihomo v1.19.35 treats an omitted Mekya poll interval as zero.
+        // Match upstream 6de5b6e (milliseconds) only in the generated runtime.
+        if type == "vmess", proxy["network"]?.string == "mekya" {
+            var options = proxy["mekya-opts"] ?? Node([(Node, Node)]())
+            let key = "polling-interval-initial"
+            if let interval = options[key] {
+                guard let value = interval.int ?? interval.string.flatMap({ Int($0) }) else { throw unsupported }
+                if value <= 0 { options[key] = Node("200", Tag(.int)) }
+            } else {
+                options[key] = Node("200", Tag(.int))
+            }
+            proxy["mekya-opts"] = options
+        }
         // Earlier Weave URI imports emitted this redundant flag. Trojan always uses TLS;
         // accepting false would silently promise a transport the pinned core ignores.
         if type == "trojan", let flag = proxy["tls"], flag.bool != true { throw unsupported }
