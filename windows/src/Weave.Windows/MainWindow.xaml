@@ -171,7 +171,7 @@
                     <Grid x:Name="HomeHeader" Padding="20,4,0,0" ColumnSpacing="20">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                         <StackPanel Spacing="8">
-                            <TextBlock x:Name="HeroState" Style="{StaticResource TitleText}" FontSize="50" LineHeight="62" CharacterSpacing="-20" Text="{Binding Disconnected, Source={StaticResource UiText}}" AutomationProperties.HeadingLevel="Level1" AutomationProperties.LiveSetting="Polite"/>
+                            <TextBlock x:Name="HeroState" Style="{StaticResource TitleText}" FontSize="50" LineHeight="62" CharacterSpacing="-20" TextWrapping="Wrap" MaxLines="2" Text="{Binding Disconnected, Source={StaticResource UiText}}" AutomationProperties.HeadingLevel="Level1" AutomationProperties.LiveSetting="Polite"/>
                             <TextBlock x:Name="UptimeValue" Visibility="Collapsed" FontSize="15" Foreground="{ThemeResource WeaveMutedBrush}" Typography.NumeralAlignment="Tabular" AutomationProperties.Name="{Binding Uptime, Source={StaticResource UiText}}"/>
                             <TextBlock x:Name="HomeDetail" FontSize="15" Foreground="{ThemeResource WeaveMutedBrush}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite"/>
                             <TextBlock x:Name="HomeWarning" Visibility="Collapsed" FontSize="13" Foreground="{ThemeResource WeaveCautionBrush}" TextWrapping="Wrap" MaxLines="3" TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite"/>

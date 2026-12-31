@@ -23,11 +23,18 @@ public sealed partial class MainWindow
 
     private void UpdateHeadline(int state, bool empty, string? stopping, string familyWarning, string? familyHelp)
     {
-        HeroState.Text = stopping is not null ? L.T("正在断开") : HeroStateText(state);
+        HeroState.Text = stopping is not null ? L.T("正在断开") :
+            state == 3 && _model.Health == ConnectionHealthState.Checking ? L.T("正在核验网络") : HeroStateText(state);
         var detail = stopping ?? state switch
         {
             1 => _model.Status,
-            2 or 3 => "",
+            2 => "",
+            3 => _model.Health switch
+            {
+                ConnectionHealthState.Checking => L.T("内核运行，正在核验连接。"),
+                ConnectionHealthState.TunUnconfirmed => L.T("代理检测通过；Windows 选路未确认。"),
+                _ => L.T("内核运行，检测站点未确认；其他网站仍可能可用。"),
+            },
             _ => !_dataLoaded ? "" : RetryPending ? L.T("即将重新连接") : empty ? L.T("请先导入订阅") : L.T("准备就绪"),
         };
         HomeDetail.Text = detail;
@@ -35,11 +42,13 @@ public sealed partial class MainWindow
         UptimeValue.Visibility = stopping is null && state is 2 or 3 ? Visibility.Visible : Visibility.Collapsed;
         HomeWarning.Text = familyWarning;
         HomeWarning.Visibility = familyWarning.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        foreach (var text in new[] { HeroState, HomeWarning })
-        {
-            if (!Equals(ToolTipService.GetToolTip(text), familyHelp)) ToolTipService.SetToolTip(text, familyHelp);
-            if (AutomationProperties.GetHelpText(text) != (familyHelp ?? "")) AutomationProperties.SetHelpText(text, familyHelp ?? "");
-        }
+        var healthHelp = state == 3 ? ConnectionHealth.Description(_model.Health) : "";
+        var combinedHelp = string.Join("\n", new[] { healthHelp, familyHelp }.Where(text => !string.IsNullOrEmpty(text)));
+        var heroHelp = combinedHelp.Length == 0 ? null : combinedHelp;
+        if (!Equals(ToolTipService.GetToolTip(HeroState), heroHelp)) ToolTipService.SetToolTip(HeroState, heroHelp);
+        if (AutomationProperties.GetHelpText(HeroState) != combinedHelp) AutomationProperties.SetHelpText(HeroState, combinedHelp);
+        if (!Equals(ToolTipService.GetToolTip(HomeWarning), familyHelp)) ToolTipService.SetToolTip(HomeWarning, familyHelp);
+        if (AutomationProperties.GetHelpText(HomeWarning) != (familyHelp ?? "")) AutomationProperties.SetHelpText(HomeWarning, familyHelp ?? "");
         HomeMetrics.Visibility = SessionRing.Visibility = state is 2 or 3 ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -144,7 +153,15 @@ public sealed partial class MainWindow
         for (var i = 0; i < labels.Length; i++)
         {
             var index = i;
-            var item = new RadioMenuFlyoutItem { Text = labels[i], GroupName = anchor.Name, IsChecked = i == current };
+            // Standard single-action MenuFlyoutItem exposes Invoke; the prior
+            // radio peer exposed Toggle but no Invoke/clickable point. A visual
+            // check and selected state in accessibility help mark the same choice.
+            var item = new MenuFlyoutItem { Text = labels[i] };
+            if (i == current)
+            {
+                item.Icon = new FontIcon { Glyph = "\uE73E", FontFamily = new FontFamily("Segoe MDL2 Assets") };
+                AutomationProperties.SetHelpText(item, L.T("当前选择"));
+            }
             item.Click += (_, _) => { if (!_closed && !_shuttingDown && allowed()) choose(index); };
             menu.Items.Add(item);
         }

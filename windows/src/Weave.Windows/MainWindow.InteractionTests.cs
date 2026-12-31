@@ -94,6 +94,26 @@ public sealed partial class MainWindow
                 throw new InvalidOperationException("Empty sharing action did not explain its prerequisite.");
         }
         MessageClose_Click(this, new RoutedEventArgs());
+        // Existing explicit isolated native UI capture mode: exercise real
+        // headline/layout for the unconfirmed presentation only, never a
+        // synthetic claim about network health. Real relay proves health separately.
+        var beforeLayoutPage = _page;
+        NavigateTo("0");
+        UpdateHeadline(3, empty:false, stopping:null, familyWarning:"", familyHelp:null);
+        RootGrid.UpdateLayout();
+        var unverifiedWidth = HeroState.ActualWidth;
+        var unverifiedHeight = HeroState.ActualHeight;
+        if (HeroState.Text != L.T("网络待确认") ||
+            HomeDetail.Visibility != Visibility.Visible || string.IsNullOrWhiteSpace(HomeDetail.Text) ||
+            unverifiedWidth <= 40 || unverifiedHeight <= 0 ||
+            HeroState.DesiredSize.Width > unverifiedWidth + 1 ||
+            unverifiedHeight > HeroState.LineHeight * 2 + 4 ||
+            MessageBar.Opacity != 0 || !ConnectButton.IsHitTestVisible)
+            throw new InvalidOperationException("Native unconfirmed headline or control layout failed.");
+        File.WriteAllText(capture + ".unverified-layout.txt", FormattableString.Invariant(
+            $"Actual presentation only: unverified heading {unverifiedWidth:F1}x{unverifiedHeight:F1}; inline detail visible; no floating status over home controls."));
+        UpdateDashboard();
+        NavigateTo(beforeLayoutPage);
         var disabledWhileBusy = false;
         var busy = RunActionAsync(async () =>
         {

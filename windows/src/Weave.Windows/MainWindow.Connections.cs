@@ -99,7 +99,7 @@ public sealed partial class MainWindow
             };
 
             var dialog = new ContentDialog { Title = L.T("连接事件"), XamlRoot = RootGrid.XamlRoot,
-                RequestedTheme = RootGrid.ActualTheme, Content = body, CloseButtonText = L.T("关闭面板") };
+                RequestedTheme = RootGrid.ActualTheme, Content = body, CloseButtonText = L.T("关闭连接事件") };
             dialog.Closing += (_, _) => Retire();
             journal.Changed += changed;
             attempts.Changed += changed;

@@ -125,6 +125,7 @@ x64，Windows 10 22H2 / 11。v0.5.0 系列的候选版为未签名预览版，v0
 
 | 版本 | 日期 | 主要变化 |
 |---|---|---|
+| [v0.5.12](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/windows-v0.5.12) | 2027-01-01 | 增加签名官方清单备用联网验证，明确待确认状态，改善窄窗、接管菜单和连接事件交互。[分项说明](https://sundaysebasidian-byte.github.io/weave-client/quality-log.html#win-v0-5-12-notes) |
 | [v0.5.11](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/windows-v0.5.11) | 2027-01-01 | 修复普通账户连接初始化与故障诊断；新增四种网络接管模式、订阅默认出口成员、订阅更新回退、托盘重连和流量留存。[分项说明](https://sundaysebasidian-byte.github.io/weave-client/quality-log.html#win-v0-5-11-notes) |
 | [v0.5.10](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/windows-v0.5.10) | 2027-01-01 | 订阅导入、安全回退修正、主题和后台资源优化；替代 v0.5.9。[分项说明](https://sundaysebasidian-byte.github.io/weave-client/quality-log.html#win-v0-5-10-notes) |
 | [v0.5.8](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/windows-v0.5.8) | 2026-12-31 | 14 项功能完善与可靠性：导入、订阅、智能出口、分流、自动连接、加密备份、测速及界面交互。[分项说明](https://sundaysebasidian-byte.github.io/weave-client/quality-log.html#win-v0-5-8-notes) |

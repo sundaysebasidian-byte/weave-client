@@ -189,7 +189,12 @@ public sealed partial class MainWindow
             // The successful session used this plan. A newer visible draft is
             // still pending, not silently marked as applied.
             _settingsDirty = !PreparedStillCurrent(plan);
-            MessageText.Text = ConnectionHealth.Description(_model.Health);
+            // The home headline/inline detail already describes the actual
+            // connection. Do not place the long health notice over its exit or
+            // disconnect controls. Other pages keep concise action feedback.
+            MessageText.Text = "";
+            if (ConnectPage.Visibility != Microsoft.UI.Xaml.Visibility.Visible && _model.Health != ConnectionHealthState.Reachable)
+                Toast(L.T("连接检测未确认；可在首页查看详情。"), MessageKind.Warning);
             if (_model.ConnectionNotice is { } notice) Toast(notice, MessageKind.Warning);
             UpdateStatus();
             _retry.Connected();

@@ -1553,9 +1553,16 @@ public sealed partial class MainWindow : Window
             await _model.RecheckAsync(token, lease);
             if (_closed || _shuttingDown || token.IsCancellationRequested || !_model.IsCurrentNetworkEvidence(lease)) return;
             var health = _model.Health;
-            if (health == ConnectionHealthState.Reachable) Toast(L.T("网络连通性已确认"), MessageKind.Success);
+            if (ConnectPage.Visibility == Visibility.Visible)
+            {
+                // The live heading and inline explanation are the direct
+                // feedback on Home. Clear a prior floating notice instead.
+                MessageText.Text = "";
+                UpdateStatus();
+            }
+            else if (health == ConnectionHealthState.Reachable) Toast(L.T("网络连通性已确认"), MessageKind.Success);
             else if (health is ConnectionHealthState.ProxyUnconfirmed or ConnectionHealthState.TunUnconfirmed)
-                Toast(ConnectionHealth.Description(health), MessageKind.Warning);
+                Toast(L.T("连接检测未确认；可在首页查看详情。"), MessageKind.Warning);
         });
     }
 

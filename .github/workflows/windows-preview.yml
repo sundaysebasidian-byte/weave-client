@@ -129,6 +129,7 @@ jobs:
           $app = Start-Process "$pwd/windows/artifacts/x64/Weave.Windows.exe" -PassThru
           Wait-WeaveFrame $app
           Get-Content ($env:WEAVE_UI_CAPTURE + '.interaction.txt')
+          Get-Content ($env:WEAVE_UI_CAPTURE + '.unverified-layout.txt')
           Remove-Item Env:WEAVE_UI_SELF_TEST
           if ($app.HasExited) {
             if (Test-Path $env:WEAVE_STARTUP_DIAGNOSTIC) { Get-Content $env:WEAVE_STARTUP_DIAGNOSTIC }
@@ -254,9 +255,9 @@ jobs:
           WEAVE_ISOLATED_INSTALLER_TEST: '1'
           WEAVE_COMPARE_RESOURCES: ${{ inputs.resource_compare && '1' || '0' }}
         run: |
-          $released = "$env:RUNNER_TEMP/Weave-Windows-0.5.10-x64-Setup.exe"
-          Invoke-WebRequest 'https://github.com/sundaysebasidian-byte/weave-client/releases/download/windows-v0.5.10/Weave-Windows-0.5.10-x64-Setup.exe' -OutFile $released
-          if ((Get-FileHash $released -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'dfc043eac647b1bfbefbcaf0e0d14575c581cba198ba5463f8ed3b4f5cd2527b') { throw 'Released installer hash mismatch' }
+          $released = "$env:RUNNER_TEMP/Weave-Windows-0.5.11-x64-Setup.exe"
+          Invoke-WebRequest 'https://github.com/sundaysebasidian-byte/weave-client/releases/download/windows-v0.5.11/Weave-Windows-0.5.11-x64-Setup.exe' -OutFile $released
+          if ((Get-FileHash $released -Algorithm SHA256).Hash.ToLowerInvariant() -ne '0404fee18469c3b58b79940fe65148bb907bee83746fc3928b31b1bd3f7f1852') { throw 'Released installer hash mismatch' }
           ./windows/tests/Test-UpgradeFromRelease.ps1 -ReleasedInstaller $released -MeasureResources:($env:WEAVE_COMPARE_RESOURCES -eq '1')
       - name: Validate machine installer transactions
         shell: pwsh

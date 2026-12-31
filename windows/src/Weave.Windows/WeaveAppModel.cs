@@ -5,6 +5,20 @@ namespace Weave.Windows;
 
 internal sealed class WeaveAppModel : IAsyncDisposable
 {
+    // Reuse the shipping updater's enrolled PUBLIC resource for the optional
+    // network check only. No access to signing material or update installation.
+    private static readonly Lazy<byte[]?> HealthProbeKey = new(() =>
+    {
+        try
+        {
+            using var source = typeof(WeaveAppModel).Assembly.GetManifestResourceStream("Weave.Windows.UpdateKey");
+            if (source is null || source.Length is < 1 or > 2048) return null;
+            var key = new byte[(int)source.Length];
+            source.ReadExactly(key);
+            return key;
+        }
+        catch (Exception error) when (error is IOException or NotSupportedException) { return null; }
+    });
     private readonly string _dataDirectory = AppPaths.DataRoot;
     private volatile bool _previewConnected;
     private readonly SubscriptionVault _vault;
@@ -845,7 +859,7 @@ internal sealed class WeaveAppModel : IAsyncDisposable
                 // the new evidence. Do not start a known obsolete check.
                 if (TryUseStartupHealthEvidence(check, options, null, cancellationToken))
                 {
-                    var checkedHealth = await ConnectionHealth.CheckAsync(endpoint, cancellationToken).ConfigureAwait(false);
+                    var checkedHealth = await ConnectionHealth.CheckAsync(endpoint, cancellationToken, HealthProbeKey.Value).ConfigureAwait(false);
                     if (TryUseStartupHealthEvidence(check, options, checkedHealth, cancellationToken))
                         StatusChanged?.Invoke(this, EventArgs.Empty);
                 }
@@ -1202,7 +1216,7 @@ internal sealed class WeaveAppModel : IAsyncDisposable
             try
             {
                 StatusChanged?.Invoke(this, EventArgs.Empty);
-                var result = await ConnectionHealth.CheckAsync(bundle, token).ConfigureAwait(false);
+                var result = await ConnectionHealth.CheckAsync(bundle, token, HealthProbeKey.Value).ConfigureAwait(false);
                 token.ThrowIfCancellationRequested();
                 connected = IsConnected;
                 lock (_networkEvidenceGate)
