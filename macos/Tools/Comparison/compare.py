@@ -82,8 +82,8 @@ def proxy_port():
 def device():
     return re.search("interface: (\\S+)",cmd("route","-n","get",host)).group(1)
 
-def wait_ready(tun,previous=None):
-    end=now()+45
+def wait_ready(tun,previous=None,limit=45):
+    end=now()+limit
     last="no core"
     while now()<end:
         time.sleep(.25)
@@ -225,8 +225,12 @@ def pair(app,tun,iteration,seconds):
         assert pids(tun)["mihomo"]==ids["mihomo"]
         start=now()
         cmd("sudo","kill","-KILL",ids["mihomo"])
-        ids,proxy=wait_ready(tun,ids["mihomo"])
-        record(dict(label=label,reconnect_s=round(now()-start,3)))
+        try:
+            ids,proxy=wait_ready(tun,ids["mihomo"],20)
+            record(dict(label=label,reconnect_s=round(now()-start,3)))
+        except RuntimeError:
+            if app!=old:raise
+            record(dict(label=label,reconnect_s=None,observed_s=round(now()-start,3)))
         if movie:
             record(dict(label=label,captureExit=movie.wait(timeout=18)))
     except Exception:
