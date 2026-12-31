@@ -1,12 +1,13 @@
 namespace Weave.Windows.Core.Tests;
 
-public sealed class CoreNodeScreenTests : IDisposable
+public sealed class CoreNodeScreenTests : IAsyncLifetime
 {
     private readonly string _folder = Path.Combine(Path.GetTempPath(), "weave-screen-" + Guid.NewGuid().ToString("N"));
     private const string Good = "{name: good, type: ss, server: 192.0.2.1, port: 443, cipher: aes-128-gcm, password: pw}";
     private const string BadCipher = "{name: bad cipher, type: ss, server: 192.0.2.1, port: 443, cipher: future, password: pw}";
     private const string BadKey = "{name: bad key, type: vless, server: 192.0.2.1, port: 443, uuid: 00000000-0000-4000-8000-000000000001, tls: true, reality-opts: {public-key: zz}}";
-    public void Dispose() { if (Directory.Exists(_folder)) Directory.Delete(_folder, true); }
+    public Task InitializeAsync() => Task.CompletedTask;
+    public Task DisposeAsync() => NativeSessionCleanup.DeleteAsync(_folder);
 
     private static SubscriptionRecord Import(string name, params string[] nodes)
     {
