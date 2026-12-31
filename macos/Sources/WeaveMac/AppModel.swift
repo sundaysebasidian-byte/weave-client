@@ -919,29 +919,39 @@ final class AppModel: ObservableObject {
             defer { refreshingSubscriptionID = nil }
             do {
                 let (imported, fetched) = try await download(subscription)
-                var candidate = subscription
-                candidate.payload = imported.payload
-                let frozen = candidate
-                let names = await Task.detached(priority: .utility) {
-                    (ClashNodeNames.parse(frozen.payload), SubscriptionNodes.names(frozen))
+                let pinned = protectedNames(in: subscription.id)
+                let refresh = try await Task.detached(priority: .utility) {
+                    try AutomaticRefresh(original: subscription, payload: imported.payload, protected: pinned)
                 }.value
                 guard !Task.isCancelled, let current = vault.subscriptions.first(where: { $0.id == subscription.id }),
-                      current == subscription, pendingSubscriptionUpdate == nil else { continue }
-                if let problem = reviewReason(for: current, source: imported.source, rawCount: names.0.count, offered: names.1) {
+                      current == subscription, pendingSubscriptionUpdate == nil,
+                      protectedNames(in: current.id) == pinned, updatePeriod(current) > 0 else { continue }
+                if let problem = reviewReason(for: current, source: imported.source, rawCount: refresh.count, offered: refresh.offered) {
                     try noteCheck(current.id, fetched: fetched, note: problem)
                     continue
                 }
-                try noteCheck(current.id, fetched: fetched, note: nil)
-                if !imported.payload.utf8.elementsEqual(current.payload.utf8),
-                   let checked = vault.subscriptions.first(where: { $0.id == current.id }) {
-                    try await vault.update(original: checked, name: checked.name, source: checked.source, payload: imported.payload)
+                if refresh.protectedChanged {
+                    try noteCheck(current.id, fetched: fetched, note: "已选线路的连接参数有变化，请手动刷新并检查")
+                    continue
                 }
+                try vault.applyAutomatic(refresh, usage: fetched.usage, hours: fetched.updateHours)
             } catch {
                 if vault.subscriptions.first(where: { $0.id == subscription.id }) == subscription, !Task.isCancelled {
                     try? noteCheck(subscription.id, fetched: nil, note: describe(error))
                 }
             }
         }
+    }
+
+    private func protectedNames(in id: UUID) -> Set<String> {
+        var result = Set<String>()
+        if let fixed = savedSelection.node(for: id) { result.insert(fixed) }
+        let routes = routing.apps.map(\.exit) + routing.rules.map(\.exit) + Array(routing.services.values) + routing.ruleSets.map(\.exit)
+        for case let .node(subscription, name) in routes where subscription == id { result.insert(name) }
+        for group in routing.groups {
+            for node in group.members + group.hops where node.subscription == id { result.insert(node.node) }
+        }
+        return result
     }
 
     /// Never let an unattended refresh break a saved exit or retarget a subscription.

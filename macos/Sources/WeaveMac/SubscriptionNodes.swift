@@ -13,9 +13,13 @@ enum SubscriptionNodes {
         }
     }
 
+    static func hasFilters(_ options: SubscriptionOptions) -> Bool {
+        !options.hidden.isEmpty || !options.hiddenWords.isEmpty || options.maxMultiplier != nil || options.mergeDuplicates
+    }
+
     static func effective(_ subscription: MacSubscription) throws -> MacSubscription {
         let options = subscription.settings
-        guard !options.hidden.isEmpty || !options.hiddenWords.isEmpty || options.maxMultiplier != nil || options.mergeDuplicates else {
+        guard hasFilters(options) else {
             return subscription
         }
         let document = try ClashProviderDocument(subscription.payload)

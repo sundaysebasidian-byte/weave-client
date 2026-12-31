@@ -119,6 +119,30 @@ final class SubscriptionVault: ObservableObject {
         try commit(updated)
     }
 
+    /// No suspension between the final routing review and the encrypted write.
+    func applyAutomatic(_ refresh: AutomaticRefresh, usage: SubscriptionUsage?, hours: Int?) throws {
+        try requireWritable()
+        guard let index = subscriptions.firstIndex(where: { $0.id == refresh.original.id }),
+              subscriptions[index] == refresh.original,
+              subscriptions[index].payload.utf8.elementsEqual(refresh.original.payload.utf8),
+              subscriptions[index].source.utf8.elementsEqual(refresh.original.source.utf8) else {
+            throw WeaveMacError.message("校验期间订阅已被修改或移除，请返回订阅列表后重试")
+        }
+        var values = subscriptions
+        let now = Date()
+        if !refresh.payload.utf8.elementsEqual(refresh.original.payload.utf8) {
+            values[index].previous = refresh.original.payload
+            values[index].payload = refresh.payload
+            values[index].nodeCount = refresh.count
+            values[index].updatedAt = now
+        }
+        values[index].checkedAt = now
+        values[index].usage = usage
+        values[index].serverHours = hours
+        values[index].updateNote = nil
+        try commit(values)
+    }
+
     /// Changes a subscription's local fields; the content goes through `update`.
     func modify(_ id: UUID, _ change: (inout MacSubscription) -> Void) throws {
         try requireWritable()
