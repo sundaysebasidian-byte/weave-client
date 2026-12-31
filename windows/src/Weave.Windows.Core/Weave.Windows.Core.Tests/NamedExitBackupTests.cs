@@ -40,8 +40,18 @@ public sealed class NamedExitBackupTests
         var newLeaf=restored.Groups.Single(g=>g.Id==A);
         Assert.Equal(newLeaf.Members[1],newLeaf.Selection);
         Assert.NotEqual(newLeaf.Members[0].SubscriptionId,newLeaf.Members[1].SubscriptionId);
-        Assert.Equal(RouteTarget.NamedGroup(B),Assert.Single(restored.Services).Target);
-        Assert.Equal(RouteTarget.NamedGroup(A),Assert.Single(restored.Apps).Target);
+        // RouteTarget is a mutable-reference class, not a value record.
+        // Compare every persisted field and independently decode the exact
+        // UUID, so an accidental cross-group retarget always fails.
+        void ExactTarget(RouteTarget actual,string expectedId)
+        {
+            Assert.Equal(RouteKind.NamedGroup,actual.Kind);
+            Assert.Equal(NamedExitGroupGraph.SelectionPrefix+expectedId,actual.SubscriptionId);
+            Assert.Null(actual.NodeId);Assert.Null(actual.Words);
+            Assert.Equal(expectedId,NamedExitGroupGraph.RouteGroup(actual));
+        }
+        ExactTarget(Assert.Single(restored.Services).Target,B);
+        ExactTarget(Assert.Single(restored.Apps).Target,A);
         var current=new BackupContent(restored.Subscriptions,"","",restored.Services,restored.Apps){Groups=restored.Groups};
         Assert.True(BackupDocument.ReadAdditions(entries,current,Importer,default).IsEmpty);
     }
