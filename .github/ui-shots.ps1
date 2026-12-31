@@ -33,6 +33,10 @@ Shot 'medium-home' (@{ WEAVE_PREVIEW_WIDTH = '900'; WEAVE_PREVIEW_PAGE = '0' } +
 foreach ($page in 0..5) { Shot "compact-$page" (@{ WEAVE_PREVIEW_COMPACT = '1'; WEAVE_PREVIEW_PAGE = "$page" } + $on) }
 foreach ($page in 0..5) { Shot "en-$page" (@{ WEAVE_PREVIEW_LANGUAGE = 'en'; WEAVE_PREVIEW_PAGE = "$page" } + $on) }
 foreach ($theme in 2, 5) { foreach ($m in 'Light', 'Dark') { Shot "theme$theme-$m" (@{ WEAVE_PREVIEW_THEME = "$theme"; WEAVE_PREVIEW_MODE = $m; WEAVE_PREVIEW_PAGE = '0' } + $on) } }
+foreach ($o in @('exit',0),@('exit2',2),@('mode',0),@('more',1),@('editor',2),@('domain',2),@('chain',2),@('import',1),@('code',5),@('share',5),@('weaving',0)) {
+  Shot "open-$($o[0])" @{ WEAVE_PREVIEW_OPEN = $o[0]; WEAVE_PREVIEW_PAGE = "$($o[1])" } }
+Shot 'open-exit-dark' @{ WEAVE_PREVIEW_OPEN = 'exit'; WEAVE_PREVIEW_PAGE = '0'; WEAVE_PREVIEW_MODE = 'Dark' }
+Shot 'dns' @{ WEAVE_PREVIEW_OPEN = 'code'; WEAVE_PREVIEW_PAGE = '3' }
 Shot 'empty-home' @{ WEAVE_PREVIEW_DEMO = '0'; WEAVE_PREVIEW_PAGE = '0' }
 Shot 'empty-library' @{ WEAVE_PREVIEW_DEMO = '0'; WEAVE_PREVIEW_PAGE = '1' }
 Get-ChildItem shots -Filter *.ready | Remove-Item

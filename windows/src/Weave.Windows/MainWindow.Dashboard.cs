@@ -470,6 +470,7 @@ public sealed partial class MainWindow
         if (!_dataLoaded) return;
         var any = _model.Subscriptions.Count > 0;
         NodesPanel.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
+        SubscriptionsPanel.MaxWidth = any ? double.PositiveInfinity : 460; // alone on the page, the import card stays card-sized
         ScheduleSavedRouteSearch();
         UpdateImportSurface();
         ApplySubscriptionSearch();

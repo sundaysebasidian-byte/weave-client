@@ -132,7 +132,7 @@
         <!-- Page title and the page's own actions. Home has its state as the headline instead. -->
         <Grid x:Name="PageHeader" Grid.Row="1" Padding="32,4,32,16" MaxWidth="1184" HorizontalAlignment="Stretch" ColumnSpacing="16" Visibility="Collapsed">
             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-            <TextBlock x:Name="PageTitle" Style="{StaticResource TitleText}" Height="46" VerticalAlignment="Center" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Text="{Binding Connect, Source={StaticResource UiText}}" AutomationProperties.HeadingLevel="Level1"/>
+            <TextBlock x:Name="PageTitle" Style="{StaticResource TitleText}" MinHeight="46" VerticalAlignment="Center" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Text="{Binding Connect, Source={StaticResource UiText}}" AutomationProperties.HeadingLevel="Level1"/>
             <StackPanel x:Name="RoutingActions" Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center" Visibility="Collapsed">
                 <Border Style="{StaticResource SegmentTrack}"><ListView x:Name="RoutingSelector" Style="{StaticResource SegmentedList}" SelectionChanged="RoutingMode_Changed" AutomationProperties.Name="{Binding RoutingMode, Source={StaticResource UiText}}"/></Border>
                 <Button x:Name="SearchRoutesButton" Style="{StaticResource RoundButton}" Click="SearchRoutes_Click" ToolTipService.ToolTip="{Binding SearchSavedRoutes, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding SearchSavedRoutes, Source={StaticResource UiText}}"><FontIcon Style="{StaticResource LineIcon}" Glyph="&#xE008;" FontSize="18"/></Button>
@@ -399,7 +399,7 @@
                                 <TextBlock x:Name="ProviderUsageText" Visibility="Collapsed" Margin="0,0,0,8" Style="{StaticResource CaptionText}" Text="{Binding ProviderUsageCaption, Mode=OneWay}" TextWrapping="Wrap" ToolTipService.ToolTip="{Binding ProviderUsageHelp, Mode=OneWay}" AutomationProperties.HelpText="{Binding ProviderUsageHelp, Mode=OneWay}" AutomationProperties.LiveSetting="Polite"/>
                                 <Button x:Name="TestFilteredNodesButton" Visibility="Collapsed" IsEnabled="False" Margin="0,0,0,8" Style="{StaticResource ChipButton}" HorizontalAlignment="Left" Click="TestFilteredNodes_Click"/>
                             </StackPanel>
-                            <ListView x:Name="SubscriptionNodesList" Grid.Row="2" SelectionMode="Single" IsItemClickEnabled="True" ItemClick="NodeList_ItemClick" KeyDown="NodeList_KeyDown" ItemContainerStyle="{StaticResource WeaveListRow}" SelectionChanged="NodeList_SelectionChanged" RightTapped="NodeList_RightTapped" MaxHeight="520" AutomationProperties.Name="{Binding SubscriptionNodes, Source={StaticResource UiText}}">
+                            <ListView x:Name="SubscriptionNodesList" Grid.Row="2" SelectionMode="Single" IsItemClickEnabled="True" ItemClick="NodeList_ItemClick" KeyDown="NodeList_KeyDown" ItemContainerStyle="{StaticResource WeaveListRow}" SelectionChanged="NodeList_SelectionChanged" RightTapped="NodeList_RightTapped" AutomationProperties.Name="{Binding SubscriptionNodes, Source={StaticResource UiText}}">
                                 <ListView.ItemTemplate>
                                     <DataTemplate x:DataType="local:NodeRow">
                                         <Grid Height="48" Padding="14,0" ColumnSpacing="14" AutomationProperties.Name="{x:Bind AccessibleName, Mode=OneWay}">
@@ -496,7 +496,7 @@
                                             </StackPanel>
                                         </Border>
                                         <ListView x:Name="RouteListView" Margin="8,8,8,0" MaxHeight="336" SelectionMode="None" IsTabStop="True" ItemContainerStyle="{StaticResource WeavePlainRow}" ItemTemplate="{StaticResource RouteRow}" AutomationProperties.Name="{Binding ProxyLabel, Source={StaticResource UiText}}"/>
-                                        <Button Tag="0" Style="{StaticResource BareButton}" Height="46" Margin="18,6,18,16" CornerRadius="12" Click="AddProgram_Click" ToolTipService.ToolTip="{Binding ChooseExecutable, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding ChooseExecutable, Source={StaticResource UiText}}">
+                                        <Button Tag="0" Style="{StaticResource BareButton}" Height="46" Margin="18,6,18,16" CornerRadius="12" VerticalContentAlignment="Stretch" Click="AddProgram_Click" ToolTipService.ToolTip="{Binding ChooseExecutable, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding ChooseExecutable, Source={StaticResource UiText}}">
                                             <Grid>
                                                 <Rectangle RadiusX="12" RadiusY="12" Stroke="{ThemeResource WeaveStrokeBrush}" StrokeThickness="1.3" StrokeDashArray="3 3"/>
                                                 <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" VerticalAlignment="Center"><FontIcon Style="{StaticResource LineIcon}" Glyph="&#xE009;" FontSize="15" Foreground="{ThemeResource WeaveMutedBrush}"/><TextBlock Foreground="{ThemeResource WeaveMutedBrush}" Text="{Binding ChooseExecutable, Source={StaticResource UiText}}"/></StackPanel>
@@ -514,7 +514,7 @@
                                             </StackPanel>
                                         </Border>
                                         <ListView x:Name="DirectRouteList" Margin="8,8,8,0" MaxHeight="336" SelectionMode="None" IsTabStop="True" ItemContainerStyle="{StaticResource WeavePlainRow}" ItemTemplate="{StaticResource RouteRow}" AutomationProperties.Name="{Binding DirectLabel, Source={StaticResource UiText}}"/>
-                                        <Button Tag="2" Style="{StaticResource BareButton}" Height="46" Margin="18,6,18,16" CornerRadius="12" Click="AddProgram_Click" ToolTipService.ToolTip="{Binding ChooseExecutable, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding ChooseExecutable, Source={StaticResource UiText}}">
+                                        <Button Tag="2" Style="{StaticResource BareButton}" Height="46" Margin="18,6,18,16" CornerRadius="12" VerticalContentAlignment="Stretch" Click="AddProgram_Click" ToolTipService.ToolTip="{Binding ChooseExecutable, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding ChooseExecutable, Source={StaticResource UiText}}">
                                             <Grid>
                                                 <Rectangle RadiusX="12" RadiusY="12" Stroke="{ThemeResource WeaveStrokeBrush}" StrokeThickness="1.3" StrokeDashArray="3 3"/>
                                                 <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" VerticalAlignment="Center"><FontIcon Style="{StaticResource LineIcon}" Glyph="&#xE009;" FontSize="15" Foreground="{ThemeResource WeaveMutedBrush}"/><TextBlock Foreground="{ThemeResource WeaveMutedBrush}" Text="{Binding ChooseExecutable, Source={StaticResource UiText}}"/></StackPanel>
@@ -532,7 +532,7 @@
                                             </StackPanel>
                                         </Border>
                                         <ListView x:Name="BlockedRouteList" Margin="8,8,8,0" MaxHeight="336" SelectionMode="None" IsTabStop="True" ItemContainerStyle="{StaticResource WeavePlainRow}" ItemTemplate="{StaticResource RouteRow}" AutomationProperties.Name="{Binding BlockLabel, Source={StaticResource UiText}}"/>
-                                        <Button Tag="3" Style="{StaticResource BareButton}" Height="46" Margin="18,6,18,16" CornerRadius="12" Click="AddProgram_Click" ToolTipService.ToolTip="{Binding ChooseExecutable, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding ChooseExecutable, Source={StaticResource UiText}}">
+                                        <Button Tag="3" Style="{StaticResource BareButton}" Height="46" Margin="18,6,18,16" CornerRadius="12" VerticalContentAlignment="Stretch" Click="AddProgram_Click" ToolTipService.ToolTip="{Binding ChooseExecutable, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding ChooseExecutable, Source={StaticResource UiText}}">
                                             <Grid>
                                                 <Rectangle RadiusX="12" RadiusY="12" Stroke="{ThemeResource WeaveStrokeBrush}" StrokeThickness="1.3" StrokeDashArray="3 3"/>
                                                 <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" VerticalAlignment="Center"><FontIcon Style="{StaticResource LineIcon}" Glyph="&#xE009;" FontSize="15" Foreground="{ThemeResource WeaveMutedBrush}"/><TextBlock Foreground="{ThemeResource WeaveMutedBrush}" Text="{Binding ChooseExecutable, Source={StaticResource UiText}}"/></StackPanel>
@@ -577,7 +577,7 @@
                 </ContentControl>
 
                 <!-- ============ Settings ============ -->
-                <local:ResponsiveGrid x:Name="SettingsPage" ColumnSpacing="20" RowSpacing="8" MinColumnWidth="320" Visibility="Collapsed">
+                <local:ResponsiveGrid x:Name="SettingsPage" ColumnSpacing="20" RowSpacing="22" MinColumnWidth="320" Visibility="Collapsed">
                     <StackPanel Spacing="8">
                         <TextBlock Style="{StaticResource SectionTitle}" Height="34" LineHeight="34" Text="{Binding NetworkLabel, Source={StaticResource UiText}}" AutomationProperties.HeadingLevel="Level2"/>
                         <local:SettingRow Icon="&#xE01F;" Header="{Binding IPv6DualStack, Source={StaticResource UiText}}"><ToggleSwitch x:Name="Ipv6Toggle" IsOn="True" Toggled="Setting_Changed" AutomationProperties.Name="{Binding IPv6DualStack, Source={StaticResource UiText}}"/></local:SettingRow>

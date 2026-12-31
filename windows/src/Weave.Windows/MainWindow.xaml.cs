@@ -265,6 +265,27 @@ public sealed partial class MainWindow : Window
         {
             _initialReadRunning = false;
             if (!_closed) RetryInitialReadButton.IsEnabled = !_dataLoaded;
+            // TEMP-SHOTS
+            if (Environment.GetEnvironmentVariable("WEAVE_PREVIEW_OPEN") is { Length: > 0 } open)
+                DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, async () =>
+                {
+                    await Task.Delay(700);
+                    switch (open)
+                    {
+                        case "exit": ExitButton_Click(ExitButton, new()); break;
+                        case "exit2": ExitButton_Click(DefaultExitButton, new()); break;
+                        case "mode": ModeChip_Click(ModeChip, new()); break;
+                        case "more": LibraryTools_Click(LibraryToolsButton, new()); break;
+                        case "editor": AddRouteRule_Click(AddRouteRuleButton, new()); SearchRoutes_Click(SearchRoutesButton, new()); break;
+                        case "domain": ToggleDomainRules_Click(this, new()); RoutingSelector.SelectedIndex = 1; break;
+                        case "chain": ChainRow.Flyout.ShowAt(ChainRow); break;
+                        case "import": SetImportOpen(true); LibraryFilter_Click(this, new()); break;
+                        case "code": ReceiveLink.Text = "weave://lan/x"; ReceiveCode.Text = "418"; ReceiveCode.Focus(FocusState.Programmatic); DnsSelector.SelectedIndex = 3; break;
+                        case "share": if (LanAddress.Items.Count > 0) LanAddress.SelectedIndex = 0; ShareLan_Click(this, new()); break;
+                        case "weaving": _connectCancellation = new(); UpdateStatus(); await Task.Delay(1300); break;
+                    }
+                });
+            // END-TEMP-SHOTS
             _dataReady.TrySetResult(); // capture/diagnostics may also report a failed attempt
         }
     }
