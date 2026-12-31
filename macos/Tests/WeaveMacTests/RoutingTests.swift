@@ -144,9 +144,12 @@ struct RoutingCoreTests {
                                policy: [.init(.suffix, "module-fixture.com", .reject)],
                                patch: .init(text: override))
         try await withCore(upstream, plan: plan) { port in
-            #expect(try fetch("http://open.weave-fixture.com/", through: port) == "weave-session-upstream")
-            #expect(try fetch("http://a.override-fixture.com/", through: port) != "weave-session-upstream")
-            #expect(try fetch("http://a.module-fixture.com/", through: port) != "weave-session-upstream")
+            let open = try fetch("http://open.weave-fixture.com/", through: port)
+            let overridden = try fetch("http://a.override-fixture.com/", through: port)
+            let module = try fetch("http://a.module-fixture.com/", through: port)
+            #expect(open == "weave-session-upstream")
+            #expect(overridden != "weave-session-upstream")
+            #expect(module != "weave-session-upstream")
         }
     }
 
