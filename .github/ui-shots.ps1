@@ -10,7 +10,8 @@ function Act($p, $step) {
   $A = [System.Windows.Automation.AutomationElement]
   $window = $A::FromHandle((Get-Process -Id $p.Id).MainWindowHandle)
   if ($verb -eq 'click' -or $verb -eq 'right') {
-    $all = $window.FindAll('Descendants', (New-Object System.Windows.Automation.PropertyCondition($A::NameProperty, $arg)))
+    $mine = $A::RootElement.FindAll('Children', (New-Object System.Windows.Automation.PropertyCondition($A::ProcessIdProperty, $p.Id)))
+    $all = @($mine | ForEach-Object { $_.FindAll('Descendants', (New-Object System.Windows.Automation.PropertyCondition($A::NameProperty, $arg))) } | ForEach-Object { $_ })
     foreach ($e in $all) {
       $pat = $null
       if ($e.TryGetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern, [ref]$pat)) { try { $pat.ScrollIntoView() } catch {} }
@@ -47,23 +48,16 @@ function Shot($name, $vars, $steps = @()) {
   } else { Write-Host "$name exited $($p.ExitCode)"; if (Test-Path "$pwd\shots\$name.err.txt") { Get-Content "$pwd\shots\$name.err.txt" } }
 }
 
-Shot 'home' @{ WEAVE_PREVIEW_PAGE = '0'; WEAVE_PREVIEW_STATE = 'connected' }
-Shot 'route' @{ WEAVE_PREVIEW_PAGE = '2' }
+Shot 'home-more' @{ WEAVE_PREVIEW_PAGE = '0'; WEAVE_PREVIEW_STATE = 'connected' } @('click:更多')
+Shot 'home-timer' @{ WEAVE_PREVIEW_PAGE = '0'; WEAVE_PREVIEW_STATE = 'connected' } @('click:更多', 'click:定时断开')
 Shot 'route-groups' @{ WEAVE_PREVIEW_PAGE = '2' } @('click:网站分组')
-Shot 'route-add' @{ WEAVE_PREVIEW_PAGE = '2' } @('click:网站分组', 'click:添加网站分组')
-Shot 'route-en' @{ WEAVE_PREVIEW_PAGE = '2'; WEAVE_PREVIEW_LANGUAGE = 'en' } @('click:Website groups')
+Shot 'route-en' @{ WEAVE_PREVIEW_PAGE = '2'; WEAVE_PREVIEW_LANGUAGE = 'en' } @('click:Website groups', 'click:Streaming')
+Shot 'route-compact' @{ WEAVE_PREVIEW_PAGE = '2'; WEAVE_PREVIEW_COMPACT = '1' } @('click:网站分组')
 Shot 'set' @{ WEAVE_PREVIEW_PAGE = '3' }
-Shot 'set-end' @{ WEAVE_PREVIEW_PAGE = '3' } @('scroll:100')
-Shot 'set-names' @{ WEAVE_PREVIEW_PAGE = '3' } @('click:域名解析')
-Shot 'set-traffic' @{ WEAVE_PREVIEW_PAGE = '3' } @('click:流量记录')
-Shot 'set-en-compact' @{ WEAVE_PREVIEW_PAGE = '3'; WEAVE_PREVIEW_LANGUAGE = 'en'; WEAVE_PREVIEW_COMPACT = '1' }
-Shot 'set-dark' @{ WEAVE_PREVIEW_PAGE = '3'; WEAVE_PREVIEW_MODE = 'Dark' }
-Shot 'sync' @{ WEAVE_PREVIEW_PAGE = '5' }
-Shot 'sync-end' @{ WEAVE_PREVIEW_PAGE = '5' } @('scroll:100')
-Shot 'sync-dav' @{ WEAVE_PREVIEW_PAGE = '5' } @('scroll:100', 'click:WebDAV')
-Shot 'sync-pass' @{ WEAVE_PREVIEW_PAGE = '5' } @('scroll:100', 'click:导出备份')
-Shot 'sync-en-compact' @{ WEAVE_PREVIEW_PAGE = '5'; WEAVE_PREVIEW_LANGUAGE = 'en'; WEAVE_PREVIEW_COMPACT = '1' } @('scroll:100')
-Shot 'privacy' @{ WEAVE_PREVIEW_PAGE = '4'; WEAVE_PREVIEW_STATE = 'connected' }
-Shot 'subs' @{ WEAVE_PREVIEW_PAGE = '1' }
+Shot 'set-names' @{ WEAVE_PREVIEW_PAGE = '3'; WEAVE_PREVIEW_MODE = 'Dark' } @('click:域名解析')
+Shot 'sync-dav' @{ WEAVE_PREVIEW_PAGE = '5'; WEAVE_PREVIEW_MODE = 'Dark' } @('scroll:100', 'click:WebDAV')
+Shot 'sync-en-compact' @{ WEAVE_PREVIEW_PAGE = '5'; WEAVE_PREVIEW_LANGUAGE = 'en'; WEAVE_PREVIEW_COMPACT = '1' } @('click:Export backup')
+Shot 'subs-more' @{ WEAVE_PREVIEW_PAGE = '1' } @('click:订阅工具')
+Shot 'subs-edit' @{ WEAVE_PREVIEW_PAGE = '1' } @('click:订阅工具', 'click:编辑', 'click:更多')
 Get-ChildItem shots -Filter *.ready | Remove-Item
 exit 0
