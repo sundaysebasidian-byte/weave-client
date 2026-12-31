@@ -140,6 +140,7 @@ Apple 芯片，macOS 14+。标签 `macos-vX.Y.Z`。
 
 | 版本 | 日期 | 主要变化 |
 |---|---|---|
+| [v0.1.1](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/macos-v0.1.1) | 2026-12-31 | 修复打开后立即闪退 |
 | [v0.1.0](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/macos-v0.1.0) | 2026-12-31 | macOS 首个版本：TUN 模式、订阅与分流、与安卓版互通的备份、应用内更新 |
 
 ## iOS
