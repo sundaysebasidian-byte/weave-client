@@ -50,6 +50,30 @@ struct CoreServiceTests {
         }
     }
 
+    @Test func handoffWaitsForAnInheritedDescriptorWithoutStealingTheLock() async throws {
+        try await withService { service, root in
+            let session = service.makeSession(for: peer)
+            let first = await session.handle(.start(provider: provider, node: "fixture"))
+            guard case .state(.running, _) = first else { Issue.record("Could not start fixture"); return }
+            let runtime = try #require(await session.runtime)
+            let descriptor = try #require(runtime.additionalInheritedLeases.first?.fileDescriptor)
+            let copy = fcntl(descriptor, F_DUPFD_CLOEXEC, 3)
+            try #require(copy >= 0)
+            let inherited = FileHandle(fileDescriptor: copy, closeOnDealloc: true)
+            #expect(await session.handle(.stop) == .state(.stopped, mixedPort: nil))
+            #expect(throws: BrokerFailure.busy) { try ServiceMachineLease(root: root) }
+            let closeAfterExec = Task.detached {
+                try await Task.sleep(for: .milliseconds(65))
+                try inherited.close()
+            }
+            let reply = await session.handle(.start(provider: "invalid", node: nil))
+            try await closeAfterExec.value
+            #expect(reply == .failure(.invalidProfile))
+            #expect(await session.child == nil)
+            #expect(await session.runtime == nil)
+        }
+    }
+
     @Test func everyConcurrentStopWaiterCanImmediatelyStartAgain() async throws {
         try await withService { service, _ in
             let session = service.makeSession(for: peer)
