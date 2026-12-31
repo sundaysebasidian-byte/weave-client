@@ -128,7 +128,7 @@ TUN 就绪检查不是系统级 Kill Switch，核心退出后 Windows 可能恢�
 
 ## 仍待完成的 Android 对齐项
 
-开机启动、完整连接日志、持久配对自动同步和系统级 Kill Switch 尚未实现。
+登录 Windows 后自动启动（进入托盘）与启动后自动连接已支持。登录前的系统级自动启动、完整连接日志、持久配对自动同步和系统级 Kill Switch 尚未实现。
 Windows 10/11 真机 TUN、IPv6、睡眠恢复/网络切换、摄像头与 Android 双向互传需现场回归。
 Windows 与 Android 独立发布，功能和网络行为仍有差异。
 
