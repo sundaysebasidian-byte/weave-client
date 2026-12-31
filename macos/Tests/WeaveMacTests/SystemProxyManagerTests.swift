@@ -116,7 +116,7 @@ struct SystemProxyManagerTests {
     }
 
     // Each fixture is accessed only between awaited, serialized manager operations.
-    private final class FakeNetwork: @unchecked Sendable {
+    final class FakeNetwork: @unchecked Sendable {
         struct Proxy: Equatable {
             var enabled: Bool
             var server: String

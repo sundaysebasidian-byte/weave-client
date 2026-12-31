@@ -142,16 +142,10 @@ struct RuntimeDirectoryTests {
 
     @MainActor private func controller(root: URL) throws -> MihomoController {
         try #require(FileManager.default.isExecutableFile(atPath: coreExecutable.path))
-        let proxy = SystemProxyManager(transactionURL: root.appendingPathComponent("proxy.json"), runCommand: { _, args in
-            // Fake the OS boundary; the real core only listens on random loopback ports.
-            switch args[0] {
-            case "-listallnetworkservices": return "Fixture\n"
-            case "-n", "-listnetworkserviceorder": return ""
-            case "-getwebproxy", "-getsecurewebproxy", "-getsocksfirewallproxy": return "Enabled: No\nServer: \nPort: 0\nAuthenticated Proxy Enabled: 0\n"
-            case "-getautoproxyurl": return "Enabled: No\nURL: \n"
-            default: return ""
-            }
-        })
+        // Preserve actual changes between enable and restore. A permanently
+        // disabled stub looks like the user took ownership from this session.
+        let network = SystemProxyManagerTests.FakeNetwork()
+        let proxy = SystemProxyManager(transactionURL: root.appendingPathComponent("proxy.json"), runCommand: network.run)
         return MihomoController(systemProxy: proxy, executable: coreExecutable, runtimeRoot: root)
     }
 
