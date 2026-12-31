@@ -66,6 +66,47 @@ struct CoreServiceConnectionTests {
         #expect(fixture.controller.connectedSince == nil)
     }
 
+    @Test func finalCountersAreCommittedOnceWhenNoWindowIsWatching() async throws {
+        let fixture = Fixture()
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        fixture.controller.traffic = TrafficStore(directory: folder)
+        fixture.start()
+        try await wait { fixture.controller.reading.download == 2_000 }
+        await fixture.controller.stop()
+        let ledger = TrafficStore(directory: folder).ledger
+        #expect(ledger.days[TrafficStore.day()]?.total == 14_000)
+        #expect(fixture.channel.requests.contains(.snapshot))
+        #expect(fixture.channel.requests.last == .stop)
+    }
+
+    @Test func filteredCloseRejectsMalformedIDsAndStaleSessionsBeforeRPC() async throws {
+        let fixture = Fixture()
+        fixture.start()
+        try await wait { fixture.controller.state == .tun }
+        let session = fixture.controller.sessionID
+        let id = UUID().uuidString
+        let stale = await fixture.controller.closeConnection(nil, session: UUID())
+        let invalid = await fixture.controller.closeConnection("", session: session)
+        let sent = await fixture.controller.closeConnection(id, session: session)
+        #expect(!stale && !invalid && sent)
+        #expect(!fixture.channel.requests.contains(.closeConnection(id: nil)))
+        #expect(fixture.channel.requests.contains(.closeConnection(id: id)))
+        await fixture.controller.stop()
+    }
+
+    @Test func simultaneousWindowsHaveIndependentDemandAndCloseCleanly() {
+        let meter = LiveMeter()
+        meter.watch(.home, true)
+        meter.watch(.mini, true)
+        meter.watch(.menu, true)
+        meter.watch(.home, false)
+        meter.watch(.mini, false)
+        #expect(meter.watched)
+        meter.watch(.menu, false)
+        #expect(!meter.watched)
+    }
+
     @Test func stopFailureRetainsTheSessionForRetryAndPreventsUnregistration() async throws {
         let fixture = Fixture(stopReplies: [.failure(.stopFailed), .state(.stopped, mixedPort: nil)])
         fixture.start()
