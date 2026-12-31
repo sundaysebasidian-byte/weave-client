@@ -75,7 +75,7 @@ package final class RuntimeDirectory: @unchecked Sendable {
                           let metadata = try? provider.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
                           metadata.isRegularFile == true, metadata.isSymbolicLink != true else { return false }
                 }
-            } else if ![".lease", ".owner", "config.yaml", "cache.db"].contains(item.lastPathComponent) || values.isRegularFile != true {
+            } else if ![".lease", ".owner", "config.yaml", "cache.db", "GeoIP.dat", "GeoSite.dat"].contains(item.lastPathComponent) || values.isRegularFile != true {
                 return false
             }
         }

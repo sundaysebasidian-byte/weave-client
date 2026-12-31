@@ -13,6 +13,13 @@ final class MihomoController: ObservableObject {
     private var telemetry: Task<Void, Never>?
     private var latencyRequested = false
     @Published private(set) var message = "尚未连接"
+    /// What the running core carries, busiest first; only read while a page shows it.
+    @Published private(set) var connections: [CoreConnection] = []
+    var watchingConnections = false {
+        didSet { if !watchingConnections { connections = [] } }
+    }
+    /// How the session was started; nil while nothing runs.
+    private(set) var activeBuild: RoutingBuild?
 
     private var process: CoreProcess?
     private var runtime: MacRuntime?
@@ -78,6 +85,7 @@ final class MihomoController: ObservableObject {
         selectedNodeName: String?,
         availableNodeNames: [String],
         preferTun: Bool,
+        build: RoutingBuild? = nil,
     ) {
         guard process == nil, broker == nil, stopTask == nil, !state.isActive else { return }
         guard !subscriptions.isEmpty else {
@@ -101,8 +109,10 @@ final class MihomoController: ObservableObject {
             message = "上一 TUN 会话尚未确认停止，请先检查后台服务后再切换模式"
             return
         }
+        activeBuild = build ?? RoutingBuild(plan: RoutingPlan(), subscriptions: [selected.id])
+        let plan = activeBuild?.plan ?? RoutingPlan()
         if preferTun {
-            startService(provider: selected.payload, node: selectedNodeName)
+            startService(provider: selected.payload, node: selectedNodeName, plan: plan)
             return
         }
         guard let executableURL else {
@@ -116,12 +126,15 @@ final class MihomoController: ObservableObject {
         message = preferTun ? "正在准备全设备 TUN" : "正在准备本地代理"
         startTask?.cancel()
         let runtimeRoot = self.runtimeRoot
+        let geodata = WeaveResources.geodata
         startTask = Task {
             do {
                 let runtime = try await Task.detached(priority: .userInitiated) {
                     let runtime = try CoreRuntime.prepare(
                         provider: try ClashProviderSanitizer.sanitize(selected.payload),
                         selectedNodeName: selectedNodeName,
+                        plan: plan,
+                        geodata: geodata,
                         enableTun: preferTun,
                         root: runtimeRoot,
                     )
@@ -151,7 +164,7 @@ final class MihomoController: ObservableObject {
                 // IPv6 or DNS outside the selected proxy while the UI appears connected.
                 state = .failed
                 message = preferTun
-                    ? "双栈 TUN 启动失败 · \(error.localizedDescription)"
+                    ? L("双栈 TUN 启动失败 · %@", error.localizedDescription)
                     : error.localizedDescription
                 cleanupRuntime()
             }
@@ -196,10 +209,10 @@ final class MihomoController: ObservableObject {
         state = enableTun ? .tun : .localProxy
         message = enableTun
             ? "双栈 TUN 路由已就绪 · 外网连通性尚未验证"
-            : "系统代理已启用 · 127.0.0.1:\(runtime.mixedPort) · 外网连通性尚未验证"
+            : L("系统代理已启用 · 127.0.0.1:%@ · 外网连通性尚未验证", runtime.mixedPort.description)
     }
 
-    private func startService(provider: String, node: String?) {
+    private func startService(provider: String, node: String?, plan: RoutingPlan) {
         do { try serviceManager.requireEnabled() }
         catch { state = .failed; message = error.localizedDescription; return }
         state = .starting
@@ -218,7 +231,7 @@ final class MihomoController: ObservableObject {
                     try ClashProviderSanitizer.sanitize(provider)
                 }.value
                 try Task.checkCancellation()
-                let reply = try await channel.send(.start(provider: provider, node: node))
+                let reply = try await channel.send(.start(provider: provider, node: node, plan: plan))
                 try Task.checkCancellation()
                 guard operationID == operation, brokerID == identity else { return }
                 switch reply {
@@ -344,6 +357,13 @@ final class MihomoController: ObservableObject {
         await serviceManager.disable()
     }
 
+    /// The session could not be prepared.
+    func refuse(_ reason: String) {
+        guard process == nil, broker == nil, !state.isActive else { return }
+        state = .failed
+        message = reason
+    }
+
     /// Measures the exit again on the next telemetry turn.
     func measureLatency() {
         guard state.isConnected else { return }
@@ -355,6 +375,7 @@ final class MihomoController: ObservableObject {
         telemetry?.cancel()
         telemetry = nil
         reading = LiveReading()
+        connections = []
         connectedSince = state.isConnected ? Date() : nil
         guard state.isConnected else { return }
         latencyRequested = true
@@ -371,6 +392,10 @@ final class MihomoController: ObservableObject {
                 }
                 if let sample = await self.sampleTraffic(), !Task.isCancelled {
                     self.reading.record(upload: Int(sample.upload), download: Int(sample.download))
+                }
+                if self.watchingConnections, let list = await self.sampleConnections(),
+                   !Task.isCancelled, self.watchingConnections {
+                    self.connections = list
                 }
                 do { try await Task.sleep(for: .seconds(1)) } catch { return }
             }
@@ -395,11 +420,40 @@ final class MihomoController: ObservableObject {
         return await CoreTelemetry(runtime: runtime).latency()
     }
 
+    private func sampleConnections() async -> [CoreConnection]? {
+        if state == .tun, let broker {
+            guard case let .connections(list)? = try? await broker.send(.connections) else { return nil }
+            return list
+        }
+        guard state == .localProxy, let runtime, process?.isRunning == true else { return nil }
+        return try? await CoreTelemetry(runtime: runtime).connections()
+    }
+
+    /// Closes one connection, or all of them when the identifier is nil.
+    func closeConnection(_ id: String?) async {
+        if state == .tun, let broker {
+            _ = try? await broker.send(.closeConnection(id: id))
+        } else if state == .localProxy, let runtime, process?.isRunning == true {
+            try? await CoreTelemetry(runtime: runtime).close(connection: id)
+        }
+        if let list = await sampleConnections(), watchingConnections { connections = list }
+    }
+
+    /// Delay through one node of the running session, by the name the core knows. Zero is no answer.
+    func probe(_ proxy: String) async -> UInt32? {
+        if state == .tun, let broker {
+            guard case let .latency(milliseconds)? = try? await broker.send(.probe(proxy: proxy)) else { return nil }
+            return milliseconds
+        }
+        guard state == .localProxy, let runtime, process?.isRunning == true else { return nil }
+        return await CoreTelemetry(runtime: runtime).latency(of: proxy)
+    }
+
     private func restorationMessage(_ result: SystemProxyManager.RestoreResult) async -> String {
         switch result {
         case .restored: "代理已停止，系统代理恢复完成"
         case .preservedChanges: "代理已停止；已保留后来修改的网络设置"
-        case .failed: "代理已停止，但部分系统设置尚未恢复：\(await systemProxy.lastError ?? "请检查网络设置权限")"
+        case .failed: L("代理已停止，但部分系统设置尚未恢复：%@", await systemProxy.lastError ?? L("请检查网络设置权限"))
         }
     }
 

@@ -16,6 +16,32 @@ struct BrokerMessageTests {
         for reply in replies { #expect(try BrokerMessage.decodeReply(BrokerMessage.encode(reply)) == reply) }
     }
 
+    @Test func roundTripsARoutingPlanAndTheLiveRequests() throws {
+        let plan = RoutingPlan(mode: .global, strategy: .balance, dns: .custom, customDNS: "tls://dns.example.com",
+            cnDirect: true, blockSTUN: false, ipv6: false, providers: ["proxies: []", "proxies: [{name: 東京}]"],
+            rules: [.init(.app, "/Applications/A B.app", .main), .init(.domain, "example.com", .direct),
+                    .init(.suffix, "example.org", .reject), .init(.keyword, "ads", .group(1, node: nil)),
+                    .init(.cidr, "10.0.0.0/8", .group(2, node: "東京"))],
+            services: [.init(id: "ai", exit: .main, domains: ["+.example.com"], networks: ["192.0.2.0/24"])])
+        let connection = CoreConnection(id: "1", host: "example.com", port: 443, network: "tcp", process: "/usr/bin/curl",
+                                        exit: "東京", rule: "Match", upload: 1, download: .max, started: 1_700_000_000)
+        for request: BrokerRequest in [.start(provider: "proxies: []", node: "Test", plan: plan), .connections,
+                                       .closeConnection(id: nil), .closeConnection(id: "abc-1"), .probe(proxy: "1\u{203A}東京")] {
+            #expect(try BrokerMessage.decodeRequest(BrokerMessage.encode(request)) == request)
+        }
+        for reply: BrokerReply in [.connections([]), .connections([connection]),
+                                   .connections(Array(repeating: connection, count: CoreConnection.maxCount)), .done] {
+            #expect(try BrokerMessage.decodeReply(BrokerMessage.encode(reply)) == reply)
+        }
+        let frame = try BrokerMessage.encode(BrokerRequest.start(provider: "proxies: []", node: nil, plan: plan))
+        for size in 0..<frame.count {
+            #expect(throws: BrokerFailure.self) { try BrokerMessage.decodeRequest(frame.prefix(size)) }
+        }
+        var crowded = plan
+        crowded.rules = Array(repeating: plan.rules[0], count: RoutingPlan.maxRules + 1)
+        #expect(throws: BrokerFailure.self) { try BrokerMessage.encode(BrokerRequest.start(provider: "a", node: nil, plan: crowded)) }
+    }
+
     @Test func truncatedUnknownVersionAndTrailingDataAreRejected() throws {
         let original = try BrokerMessage.encode(BrokerRequest.start(provider: "proxies: []", node: "Test"))
         for size in 0..<original.count {

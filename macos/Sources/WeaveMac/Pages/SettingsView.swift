@@ -1,0 +1,221 @@
+import AppKit
+import SwiftUI
+
+struct SettingsView: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        WeavePage {
+            PageHeader(title: "设置")
+            appearance
+            general
+            connection
+            network
+            about
+        }
+    }
+
+    private var preferences: AppPreferences { model.preferences }
+
+    private var appearance: some View {
+        WeaveGroup(title: "外观与语言") {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 92), spacing: 10)], spacing: 12) {
+                ForEach(WeavePalette.allCases) { palette in
+                    swatch(palette)
+                }
+            }
+            .padding(.vertical, 10)
+            WeaveRow("character.bubble", "语言") {
+                Picker("", selection: Binding(get: { preferences.language }, set: { preferences.language = $0 })) {
+                    ForEach(WeaveLanguage.allCases) { Text($0.nativeName).tag($0) }
+                }
+                .labelsHidden()
+                .fixedSize()
+            }
+        }
+    }
+
+    private func swatch(_ palette: WeavePalette) -> some View {
+        let light = palette.colors(dark: palette == .dark)
+        let dark = palette.colors(dark: palette.appearance != .aqua)
+        let selected = preferences.palette == palette
+        return Button { preferences.palette = palette } label: {
+            VStack(spacing: 6) {
+                HStack(spacing: 0) {
+                    half(light)
+                    half(dark)
+                }
+                .frame(width: 44, height: 44)
+                .clipShape(Circle())
+                .overlay(Circle().strokeBorder(selected ? Color.weaveInk : Color.weaveStroke, lineWidth: selected ? 2 : 1))
+                Text(L(palette.title))
+                    .font(.system(size: 11, weight: selected ? .semibold : .regular))
+                    .foregroundStyle(selected ? Color.weaveInk : Color.weaveMuted)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func half(_ colors: WeaveColors) -> some View {
+        ZStack {
+            Color(hex: colors.canvas)
+            Circle().fill(Color(hex: colors.primary)).frame(width: 12, height: 12)
+        }
+    }
+
+    private var general: some View {
+        WeaveGroup(title: "通用") {
+            toggle("power", "开机启动", isOn: preferences.opensAtLogin) { preferences.setOpensAtLogin($0) }
+            if !preferences.loginItemMessage.isEmpty {
+                Text(L(preferences.loginItemMessage)).font(.system(size: 12)).foregroundStyle(Color.weaveError)
+            }
+            toggle("bolt", "打开应用后自动连接", isOn: preferences.connectAtLaunch) { preferences.connectAtLaunch = $0 }
+            toggle("menubar.rectangle", "菜单栏图标", subtitle: "关闭窗口后继续在后台连接",
+                   isOn: preferences.menuBar) { preferences.menuBar = $0 }
+            toggle("lock", "应用锁", subtitle: "打开时用触控 ID 或登录密码验证", isOn: preferences.appLock) { value in
+                Task { await preferences.setAppLock(value) }
+            }
+        }
+    }
+
+    private var connection: some View {
+        WeaveGroup(title: "接管方式") {
+            WeaveRow("network", "接管方式", subtitle: model.tunEnabled
+                     ? "全设备 TUN：所有应用的流量都经过 Weave"
+                     : "系统代理：只覆盖遵循系统代理的应用") {
+                WeaveSegments(values: [true, false], title: { $0 ? "TUN" : "系统代理" }, selected: model.tunEnabled) {
+                    model.setTunEnabled($0)
+                }
+                .disabled(model.core.state.isActive)
+            }
+            CoreServiceSettingsView(core: model.core, manager: model.core.serviceManager)
+                .padding(.vertical, 8)
+        }
+    }
+
+    private var network: some View {
+        WeaveGroup(title: "DNS 与连接") {
+            WeaveRow("server.rack", "DNS") {
+                Picker("", selection: Binding(get: { model.routing.dns },
+                                              set: { value in model.updateRouting { $0.dns = value } })) {
+                    ForEach(RoutingSettings.DNS.allCases, id: \.self) { Text(L($0.title)).tag($0) }
+                }
+                .labelsHidden()
+                .fixedSize()
+            }
+            if model.routing.dns == .custom {
+                CustomDNSField(model: model)
+            }
+            toggle("6.circle", "IPv6", subtitle: "关闭后拒绝 IPv6 连接", isOn: model.routing.ipv6) { value in
+                model.updateRouting { $0.ipv6 = value }
+            }
+            toggle("video.slash", "阻止 UDP STUN", subtitle: "减少浏览器泄露真实地址，可能影响通话",
+                   isOn: model.routing.blockSTUN) { value in
+                model.updateRouting { $0.blockSTUN = value }
+            }
+            WeaveRow("arrow.triangle.branch", "自动节点策略") {
+                Picker("", selection: Binding(get: { model.routing.strategy },
+                                              set: { value in model.updateRouting { $0.strategy = value } })) {
+                    ForEach(RoutingSettings.Strategy.allCases, id: \.self) { Text(L($0.title)).tag($0) }
+                }
+                .labelsHidden()
+                .fixedSize()
+            }
+        }
+    }
+
+    private var about: some View {
+        WeaveGroup(title: "关于") {
+            value("number", "版本", Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "开发构建")
+            value("cpu", "架构", "Apple Silicon arm64")
+            value("lock.fill", "本地存储", "Keychain + AES-256-GCM")
+            WeaveRow("chevron.left.forwardslash.chevron.right", "源代码", subtitle: "GPL-3.0") {
+                Link("GitHub", destination: URL(string: "https://github.com/sundaysebasidian-byte/weave-client")!)
+                    .font(.system(size: 13))
+            }
+        }
+    }
+
+    private func value(_ symbol: String, _ title: String, _ text: String) -> some View {
+        WeaveRow(symbol, title) {
+            Text(L(text)).font(.system(size: 13)).foregroundStyle(Color.weaveMuted)
+        }
+    }
+
+    private func toggle(_ symbol: String, _ title: String, subtitle: String? = nil, isOn: Bool,
+                        set: @escaping (Bool) -> Void) -> some View {
+        WeaveRow(symbol, title, subtitle: subtitle) {
+            Toggle(L(title), isOn: Binding(get: { isOn }, set: set))
+                .toggleStyle(.switch)
+                .labelsHidden()
+        }
+    }
+}
+
+private struct CustomDNSField: View {
+    let model: AppModel
+    @State private var value = ""
+    @State private var problem = false
+
+    var body: some View {
+        HStack(spacing: 10) {
+            TextField("https://dns.example.com/dns-query", text: $value)
+                .textFieldStyle(.plain)
+                .font(.system(size: 12, design: .monospaced))
+                .padding(.horizontal, 11)
+                .frame(height: 32)
+                .background(Color.weaveCanvas, in: RoundedRectangle(cornerRadius: 10))
+                .onSubmit(save)
+            Button(L("保存"), action: save)
+        }
+        .padding(.vertical, 6)
+        .onAppear { value = model.routing.customDNS }
+        if problem {
+            Text(L("自定义 DNS 需要 https:// 或 tls:// 地址")).font(.system(size: 12)).foregroundStyle(Color.weaveError)
+        }
+    }
+
+    private func save() {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        problem = !RoutingBuilder.validDNS(trimmed)
+        if !problem { model.updateRouting { $0.customDNS = trimmed } }
+    }
+}
+
+extension Color {
+    init(hex: UInt32) {
+        self.init(.sRGB, red: Double(hex >> 16 & 0xFF) / 255, green: Double(hex >> 8 & 0xFF) / 255,
+                  blue: Double(hex & 0xFF) / 255)
+    }
+}
+
+struct CoreServiceSettingsView: View {
+    @ObservedObject var core: MihomoController
+    @ObservedObject var manager: CoreServiceManager
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(L(manager.message)).font(.system(size: 12)).foregroundStyle(Color.weaveMuted)
+            HStack {
+                if manager.status != .enabled {
+                    Button(L(manager.status == .outdated ? "更新 TUN 服务" : "安装 TUN 服务")) { Task { await manager.enable() } }
+                        .disabled(!manager.identityValid || manager.busy || core.state.isActive)
+                }
+                if manager.status != .notInstalled {
+                    Button(L("卸载 TUN 服务")) { Task { await core.disableService() } }
+                        .disabled(manager.busy || core.state == .starting || core.state == .stopping)
+                }
+                Button(L("刷新状态")) { manager.refresh() }.disabled(manager.busy)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            manager.refresh()
+        }
+    }
+}

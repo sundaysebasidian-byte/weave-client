@@ -3,16 +3,20 @@ import SwiftUI
 
 enum MacDestination: String, CaseIterable, Identifiable {
     case connection = "连接"
+    case routes = "分流"
     case subscriptions = "订阅"
     case transfer = "互传"
+    case diagnostics = "检测"
     case settings = "设置"
 
     var id: String { rawValue }
     var icon: WeaveIcon {
         switch self {
         case .connection: .home
+        case .routes: .routes
         case .subscriptions: .subscriptions
         case .transfer: .transfer
+        case .diagnostics: .diagnostics
         case .settings: .settings
         }
     }
@@ -51,7 +55,7 @@ struct WeaveShell<Content: View>: View {
                 Button { destination = item } label: {
                     HStack(spacing: 14) {
                         WeaveIconView(icon: item.icon)
-                        Text(item.rawValue).font(.system(size: 14, weight: selected ? .semibold : .regular))
+                        Text(L(item.rawValue)).font(.system(size: 14, weight: selected ? .semibold : .regular))
                         Spacer()
                     }
                     .foregroundStyle(selected ? Color.weaveInk : Color.weaveMuted)

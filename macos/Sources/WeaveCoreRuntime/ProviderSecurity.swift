@@ -35,11 +35,16 @@ enum ProviderSecurity {
             }
             proxies.append(proxy)
         }
+        _ = try serialize(proxies)
+        return PreparedProvider(names: document.names, proxies: proxies, materials: materials.files)
+    }
+
+    static func serialize(_ proxies: [Node]) throws -> String {
         let yaml: String
         do { yaml = try Yams.serialize(node: Node([(Node("proxies", Tag(.str)), Node(proxies, Tag(.seq), .block))]), indent: 2, width: -1, allowUnicode: true) }
         catch { throw unsupported }
-        guard yaml.utf8.count <= ClashProviderDocument.maxPayloadBytes else { throw unsupported }
-        return PreparedProvider(names: document.names, yaml: yaml, materials: materials.files)
+        guard yaml.utf8.count <= ClashProviderDocument.maxPayloadBytes * 2 else { throw unsupported }
+        return yaml
     }
 
     private static var unsupported: WeaveMacError { .message("节点包含尚未核验的协议、选项或结构，已取消连接；请检查配置") }
@@ -203,9 +208,9 @@ enum ProviderSecurity {
 }
 
 struct PreparedProvider {
-    let names: [String]
-    let yaml: String
-    let materials: [String: Data]
+    var names: [String]
+    var proxies: [Node]
+    var materials: [String: Data]
 
     func writeMaterials(to runtime: RuntimeDirectory) throws {
         guard !materials.isEmpty else { return }

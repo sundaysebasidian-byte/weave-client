@@ -101,7 +101,7 @@ enum TransferCodec {
 
     static func encode(_ subscriptions: [TransferSubscription]) throws -> Data {
         guard !subscriptions.isEmpty, subscriptions.count <= TransferLimits.maxSubscriptions else {
-            throw WeaveMacError.message("请选择 1–\(TransferLimits.maxSubscriptions) 个订阅")
+            throw WeaveMacError.message(L("请选择 1–%@ 个订阅", TransferLimits.maxSubscriptions))
         }
         var output = plaintextMagic
         output.appendUInt32(UInt32(subscriptions.count))

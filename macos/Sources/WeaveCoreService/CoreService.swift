@@ -22,6 +22,7 @@ package final class CoreService: Sendable {
     private let enableTun: Bool
     private let factory: ServiceCoreFactory
     private let dns: (any SystemDNSControlling)?
+    private let geodata: URL?
 
     package convenience init(executable: URL, runtimeRoot: URL, enableTun: Bool) throws {
         try self.init(runtimeRoot: runtimeRoot, enableTun: enableTun) { runtime, mode, onExit in
@@ -32,7 +33,10 @@ package final class CoreService: Sendable {
     package convenience init(installation: ManagedCoreInstallation, enableTun: Bool,
                              dns: (any SystemDNSControlling)? = nil) throws {
         try installation.validateExecutionAuthority()
-        self.init(validatedRoot: installation.runtimeRoot, enableTun: enableTun, dns: dns, factory: { runtime, mode, onExit in
+        // Part of the verified snapshot, so the signature covers it.
+        let geodata = installation.coreURL.deletingLastPathComponent().appendingPathComponent("geodata", isDirectory: true)
+        self.init(validatedRoot: installation.runtimeRoot, enableTun: enableTun, dns: dns,
+                  geodata: FileManager.default.fileExists(atPath: geodata.path) ? geodata : nil, factory: { runtime, mode, onExit in
             var inherited = runtime
             inherited.additionalInheritedLeases.append(installation.lease)
             return try CoreProcess(executable: installation.coreURL, runtime: inherited, mode: mode,
@@ -46,7 +50,9 @@ package final class CoreService: Sendable {
         self.init(validatedRoot: runtimeRoot, enableTun: enableTun, dns: dns, factory: factory)
     }
 
-    private init(validatedRoot: URL, enableTun: Bool, dns: (any SystemDNSControlling)?, factory: @escaping ServiceCoreFactory) {
+    private init(validatedRoot: URL, enableTun: Bool, dns: (any SystemDNSControlling)?, geodata: URL? = nil,
+                 factory: @escaping ServiceCoreFactory) {
+        self.geodata = geodata
         root = validatedRoot
         self.enableTun = enableTun
         self.dns = dns
@@ -58,7 +64,8 @@ package final class CoreService: Sendable {
     }
 
     func makeSession(for peer: BrokerPeer) -> CoreServiceSession {
-        CoreServiceSession(peer: peer, ownership: ownership, root: root, enableTun: enableTun, dns: dns, factory: factory)
+        CoreServiceSession(peer: peer, ownership: ownership, root: root, enableTun: enableTun, dns: dns,
+                           geodata: geodata, factory: factory)
     }
 
     /// A failed shutdown keeps the owner reachable so the host can retry rather than
@@ -94,6 +101,7 @@ actor CoreServiceSession: BrokerSession {
     private let enableTun: Bool
     private let factory: ServiceCoreFactory
     private let dns: (any SystemDNSControlling)?
+    private let geodata: URL?
     private var ownsDNS = false
     private var state: BrokerState = .stopped
     private var desiredState: BrokerState = .stopped
@@ -107,7 +115,8 @@ actor CoreServiceSession: BrokerSession {
     private(set) var child: (any ServiceCoreChild)?
 
     fileprivate init(peer: BrokerPeer, ownership: ServiceOwnership, root: URL, enableTun: Bool,
-                     dns: (any SystemDNSControlling)?, factory: @escaping ServiceCoreFactory) {
+                     dns: (any SystemDNSControlling)?, geodata: URL?, factory: @escaping ServiceCoreFactory) {
+        self.geodata = geodata
         self.peer = peer
         self.ownership = ownership
         self.root = root
@@ -121,13 +130,13 @@ actor CoreServiceSession: BrokerSession {
         guard peer.userID != 0, peer.userID != uid_t.max, peer.processID > 0 else { return .failure(.unauthorized) }
         guard (try? BrokerMessage.encode(request)) != nil else { return .failure(.invalidRequest) }
         switch request {
-        case let .start(provider, node):
+        case let .start(provider, node, plan):
             guard startup == nil, shutdownTask == nil, runtime == nil, child == nil else { return .failure(.busy) }
             guard !Task.isCancelled else { return .failure(.unavailable) }
             desiredState = .running
             state = .starting
             let operation = UUID()
-            let task = Task { await start(provider: provider, node: node) }
+            let task = Task { await start(provider: provider, node: node, plan: plan) }
             startup = (operation, task)
             let result = await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
             if startup?.id == operation { startup = nil }
@@ -158,6 +167,20 @@ actor CoreServiceSession: BrokerSession {
         case .latency:
             guard state == .running, let runtime, child?.isRunning == true else { return .failure(.unavailable) }
             return .latency(milliseconds: await CoreTelemetry(runtime: runtime).latency())
+        case .connections:
+            guard state == .running, let runtime, child?.isRunning == true,
+                  let list = try? await CoreTelemetry(runtime: runtime).connections() else { return .failure(.unavailable) }
+            let result = BrokerReply.connections(list)
+            // Very long program paths can push a full list over the reply limit.
+            guard (try? BrokerMessage.encode(result)) != nil else { return .connections(Array(list.prefix(list.count / 2))) }
+            return result
+        case let .closeConnection(id):
+            guard state == .running, let runtime, child?.isRunning == true,
+                  (try? await CoreTelemetry(runtime: runtime).close(connection: id)) != nil else { return .failure(.unavailable) }
+            return .done
+        case let .probe(proxy):
+            guard state == .running, let runtime, child?.isRunning == true else { return .failure(.unavailable) }
+            return .latency(milliseconds: await CoreTelemetry(runtime: runtime).latency(of: proxy))
         }
     }
 
@@ -169,7 +192,7 @@ actor CoreServiceSession: BrokerSession {
         return await stop()
     }
 
-    private func start(provider: String, node: String?) async -> BrokerReply {
+    private func start(provider: String, node: String?, plan: RoutingPlan) async -> BrokerReply {
         var failure = BrokerFailure.startFailed
         do {
             try Task.checkCancellation()
@@ -178,9 +201,12 @@ actor CoreServiceSession: BrokerSession {
             let acquiredLease = try ServiceMachineLease(root: root)
             machineLease = acquiredLease
             try Task.checkCancellation()
-            let root = root, enableTun = enableTun
+            let root = root, enableTun = enableTun, geodata = geodata
             let prepared = await Task.detached {
-                Result { try CoreRuntime.prepare(provider: provider, selectedNodeName: node, enableTun: enableTun, root: root) }
+                Result {
+                    try CoreRuntime.prepare(provider: provider, selectedNodeName: node, plan: plan, geodata: geodata,
+                                            enableTun: enableTun, root: root)
+                }
             }.value
             do {
                 runtime = try prepared.get()

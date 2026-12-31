@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The Android client's line icons, drawn on its 24-point grid (WeaveApp.kt, ic_weave_mark.xml).
 enum WeaveIcon {
-    case mark, home, subscriptions, transfer, settings
+    case mark, home, routes, subscriptions, transfer, diagnostics, settings
 }
 
 struct WeaveIconView: View {
@@ -54,6 +54,18 @@ private struct WeaveIconShape: Shape {
             path.addQuadCurve(to: p(3.5, 18), control: p(3.5, 21))
             path.closeSubpath()
             line([(9, 17.2), (15, 17.2)])
+        case .routes:
+            path.move(to: p(5.5, 6.8))
+            path.addLine(to: p(5.5, 14.5))
+            path.addQuadCurve(to: p(9, 18), control: p(5.5, 18))
+            path.addLine(to: p(15.8, 18))
+            path.move(to: p(5.5, 11.8))
+            path.addCurve(to: p(15.8, 5.5), control1: p(12, 11.8), control2: p(11.3, 5.5))
+            circle(5.5, 5, 2.5)
+            circle(18.3, 5.5, 2.5)
+            circle(18.3, 18, 2.5)
+        case .diagnostics:
+            line([(2.5, 12.5), (7, 12.5), (9.5, 5), (14, 19), (16.5, 12.5), (21.5, 12.5)])
         case .subscriptions:
             line([(12, 2.8), (22, 8), (12, 13.2), (2, 8), (12, 2.8)])
             line([(2, 12.3), (12, 17.5), (22, 12.3)])

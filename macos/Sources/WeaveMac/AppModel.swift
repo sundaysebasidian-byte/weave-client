@@ -1,4 +1,5 @@
 import WeaveCoreRuntime
+import WeaveCoreBroker
 import AppKit
 import Combine
 import CryptoKit
@@ -9,6 +10,7 @@ import Security
 final class AppModel: ObservableObject {
     private static let tunEnabledKey = "weave.macos.tun-enabled"
     private static let selectionKey = "weave.macos.connection-selection.v1"
+    private static let routingKey = "weave.macos.routing.v1"
 
     let vault: SubscriptionVault
     let core: MihomoController
@@ -25,7 +27,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var selectedNodeName: String?
     @Published var tunEnabled: Bool
     @Published var directImportBusy = false
-    @Published var directImportMessage = ""
+    @Published var directImportMessage = "" { didSet { directImportSucceeded = false } }
+    @Published private(set) var directImportSucceeded = false
     @Published var editingSubscriptionID: UUID?
     @Published private(set) var refreshingSubscriptionID: UUID?
     @Published private(set) var subscriptions: [MacSubscription] = []
@@ -33,6 +36,16 @@ final class AppModel: ObservableObject {
     @Published private(set) var nodeCacheLoading = false
     @Published var pendingSubscriptionUpdate: PendingSubscriptionUpdate?
     @Published private(set) var selectionNotice: String?
+    @Published private(set) var routing = RoutingSettings()
+    /// Settings changed since the running session started.
+    @Published private(set) var reconnectNeeded = false
+    /// Delay of each tested node by name, for the subscription in `testedSubscriptionID`; zero is no answer.
+    @Published private(set) var nodeDelays: [String: UInt32] = [:]
+    @Published private(set) var testedSubscriptionID: UUID?
+    @Published private(set) var testingNodes = false
+    private var nodeTest: Task<Void, Never>?
+    private var connectTask: Task<Void, Never>?
+    let preferences: AppPreferences
 
     private var transferServer: OneTimeTransferServer?
     private var exportStartTask: Task<Void, Never>?
@@ -42,6 +55,9 @@ final class AppModel: ObservableObject {
     private var cancellables = Set<AnyCancellable>()
 
     init(vault: SubscriptionVault? = nil, core: MihomoController? = nil, defaults: UserDefaults = .standard) {
+        preferences = AppPreferences(defaults: defaults)
+        let saved = defaults.data(forKey: Self.routingKey).flatMap { try? JSONDecoder().decode(RoutingSettings.self, from: $0) }
+        _routing = Published(initialValue: saved ?? RoutingSettings())
         self.vault = vault ?? SubscriptionVault()
         self.core = core ?? MihomoController()
         self.defaults = defaults
@@ -61,9 +77,13 @@ final class AppModel: ObservableObject {
         self.core.objectWillChange
             .sink { [weak self] in self?.objectWillChange.send() }
             .store(in: &cancellables)
+        preferences.objectWillChange
+            .sink { [weak self] in self?.objectWillChange.send() }
+            .store(in: &cancellables)
         self.vault.$subscriptions
             .sink { [weak self] values in
                 guard let self else { return }
+                if self.subscriptions != values { self.noteChange() }
                 self.subscriptions = values
                 if self.selectedSubscriptionID == nil, self.selectionNotice == nil, let first = values.first {
                     self.selectSubscription(first.id)
@@ -84,6 +104,7 @@ final class AppModel: ObservableObject {
         selectedNodeName = savedSelection.node(for: id)
         selectedNodes = id.flatMap { nodeCache[$0] } ?? []
         persistSelection()
+        noteChange()
     }
 
     func selectNode(_ name: String?) {
@@ -91,12 +112,13 @@ final class AppModel: ObservableObject {
         savedSelection.nodeNames[selectedSubscriptionID.uuidString] = name
         selectedNodeName = name
         persistSelection()
+        noteChange()
     }
 
     var selectionIssue: String? {
         if selectedSubscriptionID != nil && selectedSubscription == nil { return "上次选择的订阅已不存在，请重新选择" }
         if !nodeCacheLoading, let selectedNodeName, !selectedNodes.contains(selectedNodeName) {
-            return "固定节点“\(ClashNodeNames.display(selectedNodeName))”已不存在，请选择新节点或明确选择自动模式"
+            return L("固定节点“%@”已不存在，请选择新节点或明确选择自动模式", ClashNodeNames.display(selectedNodeName))
         }
         return nil
     }
@@ -104,28 +126,142 @@ final class AppModel: ObservableObject {
     private func persistSelection() {
         do {
             defaults.set(try JSONEncoder().encode(savedSelection), forKey: Self.selectionKey)
-            selectionNotice = core.state.isActive ? "出口选择将在重新连接后生效，当前连接保持不变" : nil
-        } catch { selectionNotice = "出口选择保存失败：\(error.localizedDescription)" }
+            selectionNotice = nil
+        } catch { selectionNotice = L("出口选择保存失败：%@", error.localizedDescription) }
     }
 
     func setTunEnabled(_ enabled: Bool) {
+        connectTask?.cancel()
         tunEnabled = enabled
         defaults.set(enabled, forKey: Self.tunEnabledKey)
     }
 
     func toggleConnection() {
-        if core.hasOwnedSession || core.state == .starting {
+        if core.hasOwnedSession || core.state == .starting || connectTask != nil {
+            connectTask?.cancel()
+            connectTask = nil
             Task { await core.stop() }
         } else {
-            guard !nodeCacheLoading, selectionIssue == nil else { return }
-            core.start(
-                subscriptions: subscriptions,
-                selectedSubscriptionID: selectedSubscriptionID,
-                selectedNodeName: selectedNodeName,
-                availableNodeNames: selectedNodes,
-                preferTun: tunEnabled,
-            )
+            connect()
         }
+    }
+
+    func connect() {
+        guard !nodeCacheLoading, selectionIssue == nil, connectTask == nil,
+              !core.hasOwnedSession, !core.state.isActive else { return }
+        reconnectNeeded = false
+        cancelNodeTest()
+        guard let selected = selectedSubscriptionID, subscriptions.contains(where: { $0.id == selected }) else {
+            // The controller explains what is missing.
+            start(build: nil)
+            return
+        }
+        let settings = routing, values = subscriptions, nodes = nodeCache
+        let catalog = settings.services.isEmpty ? nil : ServiceCatalog.bundled
+        connectTask = Task {
+            do {
+                let build = try await Task.detached(priority: .userInitiated) {
+                    try RoutingBuilder.build(settings, subscriptions: values, selected: selected,
+                                             nodes: nodes, catalog: catalog)
+                }.value
+                guard !Task.isCancelled else { return }
+                connectTask = nil
+                start(build: build)
+            } catch {
+                guard !Task.isCancelled else { return }
+                connectTask = nil
+                core.refuse(error.localizedDescription)
+            }
+        }
+    }
+
+    private func start(build: RoutingBuild?) {
+        core.start(
+            subscriptions: subscriptions,
+            selectedSubscriptionID: selectedSubscriptionID,
+            selectedNodeName: selectedNodeName,
+            availableNodeNames: selectedNodes,
+            preferTun: tunEnabled,
+            build: build,
+        )
+    }
+
+    private var launched = false
+
+    /// Once per launch, after the subscriptions are read and an old system proxy is restored.
+    func connectAtLaunchIfNeeded() {
+        guard !launched else { return }
+        launched = true
+        guard preferences.connectAtLaunch else { return }
+        Task {
+            for _ in 0..<100 where nodeCacheLoading || core.state == .stopping {
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            if core.state == .stopped { connect() }
+        }
+    }
+
+    /// Applies changed settings to a running session.
+    func reconnect() {
+        reconnectNeeded = false
+        cancelNodeTest()
+        Task {
+            await core.stop()
+            guard core.state == .stopped else { return }
+            connect()
+        }
+    }
+
+    func updateRouting(_ change: (inout RoutingSettings) -> Void) {
+        var next = routing
+        change(&next)
+        guard next != routing else { return }
+        routing = next
+        if let data = try? JSONEncoder().encode(next) { defaults.set(data, forKey: Self.routingKey) }
+        noteChange()
+    }
+
+    private func noteChange() {
+        if core.state.isConnected || core.state == .starting { reconnectNeeded = true }
+    }
+
+    /// Rules whose exit is gone; their traffic is blocked until the user picks again.
+    func exitMissing(_ choice: ExitChoice) -> Bool {
+        guard let id = choice.subscriptionID else { return false }
+        guard subscriptions.contains(where: { $0.id == id }) else { return true }
+        if case let .node(_, name) = choice, let names = nodeCache[id] { return !names.contains(name) }
+        return false
+    }
+
+    func nodes(of subscription: UUID) -> [String] { nodeCache[subscription] ?? [] }
+
+    /// Whether the running session holds this subscription, so its nodes can be measured.
+    func canTest(_ subscription: UUID) -> Bool {
+        core.state.isConnected && core.activeBuild?.subscriptions.contains(subscription) == true
+    }
+
+    func testNodes(of subscription: UUID) {
+        guard canTest(subscription), !testingNodes, let build = core.activeBuild else { return }
+        testedSubscriptionID = subscription
+        nodeDelays = [:]
+        testingNodes = true
+        let names = nodes(of: subscription)
+        nodeTest = Task {
+            // One at a time: the service accepts only a few requests at once.
+            for name in names {
+                guard !Task.isCancelled, canTest(subscription), let proxy = build.coreName(name, in: subscription) else { break }
+                let delay = await core.probe(proxy)
+                guard !Task.isCancelled else { return }
+                if let delay { nodeDelays[name] = delay }
+            }
+            testingNodes = false
+        }
+    }
+
+    func cancelNodeTest() {
+        nodeTest?.cancel()
+        nodeTest = nil
+        testingNodes = false
     }
 
     private func rebuildNodeCache(_ values: [MacSubscription]) {
@@ -311,7 +447,8 @@ final class AppModel: ObservableObject {
                 ),
             ]
         )
-        directImportMessage = "已安全导入“\(name)”"
+        directImportMessage = L("已安全导入“%@”", name)
+        directImportSucceeded = true
     }
 
     private func decodeTransferResponse(
@@ -435,7 +572,7 @@ final class AppModel: ObservableObject {
                 try await vault.importTransfer(decoded)
                 importLink = ""
                 importConfirmationCode = ""
-                transferMessage = "已安全同步 \(decoded.count) 个订阅"
+                transferMessage = L("已安全同步 %@ 个订阅", decoded.count)
             } catch {
                 transferMessage = error.localizedDescription
             }
@@ -460,6 +597,9 @@ final class AppModel: ObservableObject {
     /// Called by the application termination hook so a normal quit cannot leave the
     /// previous system proxy transaction active until the next launch.
     func shutdown() async {
+        connectTask?.cancel()
+        connectTask = nil
+        cancelNodeTest()
         stopExport()
         await core.stop()
     }
