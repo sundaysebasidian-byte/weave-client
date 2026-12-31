@@ -17,7 +17,8 @@ public sealed partial class MainWindow
     private static string BackupFolderPath => Path.Combine(AppPaths.DataRoot, "backup-folder.bin");
     private static string OwnVersion => typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "";
 
-    private BackupContent CurrentContent() => new([.. _model.Subscriptions], _domainDraft.Committed, _nameRules, _model.Services, [.. _model.AppRoutes]);
+    private BackupContent CurrentContent() => new([.. _model.Subscriptions], _domainDraft.Committed, _nameRules, _model.Services, [.. _model.AppRoutes])
+    { Groups=_model.NamedGroups?.Groups ?? [], GroupsVerified=_model.NamedGroups is not null };
 
     /// <summary>The time is only part of the file: two backups of the same state are otherwise equal.</summary>
     private Dictionary<string, string> BackupEntries(DateTimeOffset time) =>
@@ -68,6 +69,7 @@ public sealed partial class MainWindow
         var lines = new List<string>();
         void Count(int count, FormattableString line) { if (count > 0) lines.Add(L.F(line)); }
         Count(added.Subscriptions.Count, $"{added.Subscriptions.Count} 份订阅");
+        Count(added.Groups.Count, $"{added.Groups.Count} 个策略组");
         Count(added.RuleCount, $"{added.RuleCount} 条域名与 IP 规则");
         Count(added.Services.Count, $"{added.Services.Count} 个网站分组出口");
         Count(added.Apps.Count, $"{added.Apps.Count} 个程序的分流");
@@ -77,7 +79,8 @@ public sealed partial class MainWindow
             DefaultButton = ContentDialogButton.Primary, XamlRoot = RootGrid.XamlRoot, RequestedTheme = RootGrid.ActualTheme };
         if (!await ConfirmCancellableOperationAsync(dialog, token) || !_model.LibraryViewUsable) return;
 
-        await _model.AddFromBackupAsync(added, token);
+        await _model.AddFromBackupAsync(added, token, current.Groups);
+        UpdateNamedGroupDetail();
         if (added.RuleCount > 0)
         {
             var rules = string.Join('\n', new[] { _domainDraft.Committed.TrimEnd(), added.Rules }.Where(part => part.Length > 0));

@@ -29,6 +29,7 @@ public sealed partial class MainWindow
     {
         if (!CanChooseExit || _page != "1" || _applyingSubscriptionSearch || _syncingLibraryActions ||
             !_model.IsCurrentProfileReference(record) || !SubscriptionListView.Items.Contains(record)) return;
+        ClearNamedDefaultForExplicitChoice();
         _activatingLibraryExit = true;
         try
         {
@@ -132,7 +133,9 @@ public sealed partial class MainWindow
 
     private bool SetExactNodeExit(NodeExitTarget target)
     {
+
         if (!TargetStillCurrent(target)) return false;
+        ClearNamedDefaultForExplicitChoice();
         if (!ReferenceEquals(NodeComboBox.SelectedItem, target.Node)) NodeComboBox.SelectedItem = target.Node;
         if (!ReferenceEquals(NodeComboBox.SelectedItem, target.Node)) return false;
         // Choosing an already selected exact node is still intentional, but
@@ -291,6 +294,7 @@ public sealed partial class MainWindow
             QuickNodes.ItemsSource is not List<NodeRow> rows || !rows.Contains(row) ||
             SubscriptionComboBox.SelectedItem is not SubscriptionRecord profile || !NodeExitTarget.IsCurrentProfile(profile, _model.Subscriptions)) return;
         if (!row.IsAuto && !NodeExitTarget.IsCurrentNode(profile, row.Node)) return;
+        ClearNamedDefaultForExplicitChoice();
         _missingFixedNodeId = null;
         NodeComboBox.PlaceholderText = L.T("自动选择 · 最低延迟");
         var target = row.IsAuto ? null : row.Node;

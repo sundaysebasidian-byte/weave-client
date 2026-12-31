@@ -3,7 +3,7 @@ using Weave.Windows.Core;
 
 namespace Weave.Windows;
 
-internal sealed class WeaveAppModel : IAsyncDisposable
+internal sealed partial class WeaveAppModel : IAsyncDisposable
 {
     // Reuse the shipping updater's enrolled PUBLIC resource for the optional
     // network check only. No access to signing material or update installation.
@@ -23,6 +23,7 @@ internal sealed class WeaveAppModel : IAsyncDisposable
     private volatile bool _previewConnected;
     private readonly SubscriptionVault _vault;
     private readonly AppRouteStore _routeStore;
+    private readonly NamedExitGroupStore _namedGroupStore;
     private ServiceRouteStore ServiceStore => new(Path.Combine(_dataDirectory, "service-routes.bin"));
     private readonly SubscriptionImporter _importer;
     private readonly MihomoConfigBuilder _configBuilder = new();
@@ -72,6 +73,7 @@ internal sealed class WeaveAppModel : IAsyncDisposable
         _routeStore = new AppRouteStore(
             Path.Combine(_dataDirectory, "app-routes.bin"),
             new WindowsDpapiProtector());
+        _namedGroupStore = new NamedExitGroupStore(Path.Combine(_dataDirectory,"named-exit-groups.bin"),new WindowsDpapiProtector());
         _routeEdits = new DurableRouteEdits(AppRoutes, async snapshot =>
         {
             try { await Task.Run(() => _routeStore.Save(snapshot)); }
@@ -95,8 +97,8 @@ internal sealed class WeaveAppModel : IAsyncDisposable
     internal async Task SaveServiceAsync(ServiceRoute route)
     {
         RequireLibraryReady();
-        if (route.Target.Kind is RouteKind.Automatic or RouteKind.FixedNode)
-            _ = ProcessRuleCompiler.CompileTarget(route.Target, Subscriptions.ToDictionary(record => record.Id, StringComparer.Ordinal), route.DisplayName);
+        if (route.Target.Kind is RouteKind.Automatic or RouteKind.FixedNode or RouteKind.NamedGroup)
+            _ = ProcessRuleCompiler.CompileTarget(route.Target, Subscriptions.ToDictionary(record => record.Id, StringComparer.Ordinal), route.DisplayName, ResolveNamedTarget(route.Target));
         await SaveServicesAsync(Services.Any(item => item.Id == route.Id)
             ? Services.Select(item => item.Id == route.Id ? route : item).ToArray() : [.. Services, route]);
     }
@@ -175,11 +177,12 @@ internal sealed class WeaveAppModel : IAsyncDisposable
         {
             _systemProxy.Recover();
             var retained = RuntimeSession.Recover(Path.Combine(_dataDirectory, "runtime-sessions")).Retained > 0;
-            return (Retained: retained, Subscriptions: _vault.List(), Routes: _routeStore.Load(), Services: ServiceStore.Load(), Preferences: ReadPreferences());
+            return (Retained: retained, Subscriptions: _vault.List(), Routes: _routeStore.Load(), Services: ServiceStore.Load(), Preferences: ReadPreferences(), NamedGroups: ReadNamedGroupsOrHold());
         }, token);
         token.ThrowIfCancellationRequested();
         InitialPreferences = loaded.Preferences;
         Services = loaded.Services;
+        NamedGroups = loaded.NamedGroups;
         _runtimeCleanupPending = loaded.Retained;
         Subscriptions.Clear();
         AppRoutes.Clear();
@@ -321,9 +324,12 @@ internal sealed class WeaveAppModel : IAsyncDisposable
         BackupDocument.ReadAdditions(entries, current, _importer, token);
 
     /// <summary>Subscriptions first: the exits name them.</summary>
-    internal async Task AddFromBackupAsync(BackupContent added, CancellationToken token)
+    internal async Task AddFromBackupAsync(BackupContent added, CancellationToken token, IReadOnlyList<NamedExitGroup>? reviewedGroups = null)
     {
         RequireLibraryReady();
+        if (NamedGroups is null || reviewedGroups is not null && !ReferenceEquals(reviewedGroups,NamedGroups.Groups))
+            throw new InvalidDataException(L.T("策略组已变化，请重新打开后再保存。"));
+        var groupSnapshot=NamedGroups ?? throw new InvalidDataException(L.T("策略组存储无法验证，未覆盖原数据。"));
         if (added.Subscriptions.Count > 0)
         {
             var outcome = await _libraryPublication.CommitAndPublishAsync<SubscriptionRecord>(async () =>
@@ -333,6 +339,11 @@ internal sealed class WeaveAppModel : IAsyncDisposable
             }, ReplaceInCollection);
             if (outcome.Presentation == ArchivePresentation.LibraryReopenRequired) RequireLibraryReady();
         }
+        // Publish groups only after their restored providers are durable.
+        // A failed group CAS stops before publishing any dependent app/domain routes.
+        if(added.Groups.Count>0)
+            await SaveNamedGroupsAsync(groupSnapshot,[..groupSnapshot.Groups,..added.Groups],null);
+        foreach(var service in added.Services) _=ResolveNamedTarget(service.Target);
         if (added.Services.Count > 0) await SaveServicesAsync([.. Services, .. added.Services]);
         foreach (var route in added.Apps) await AddOrReplaceRouteAsync(route);
     }
@@ -449,6 +460,7 @@ internal sealed class WeaveAppModel : IAsyncDisposable
                 throw new InvalidOperationException(L.T("订阅在预览期间已变化，请重新读取"));
             RequireCurrentProfileReference(subject);
         }
+        foreach(var id in ids) EnsureNoNamedGroupReference(id);
         if (RoutesInUse.Any(route => route.Target.SubscriptionId is { } id && ids.Contains(id)))
             throw new InvalidOperationException(L.T("请先删除或改选引用此订阅的分流规则，避免意外改走其他出口。"));
         return _libraryPublication.CommitAndPublishAsync<SubscriptionRecord>(
@@ -470,8 +482,16 @@ internal sealed class WeaveAppModel : IAsyncDisposable
     private void EnsureSubscriptionCanBeRemoved(string id)
     {
         RequireLibraryReady();
+        EnsureNoNamedGroupReference(id);
         if (RoutesInUse.Any(route => route.Target.SubscriptionId == id))
             throw new InvalidOperationException(L.T("请先删除或改选引用此订阅的分流规则，避免意外改走其他出口。"));
+    }
+
+    private void EnsureNoNamedGroupReference(string id)
+    {
+        if(NamedGroups is null) throw new InvalidOperationException(L.T("策略组存储无法验证，未覆盖原数据。"));
+        if(NamedGroupProfileImpact.Nodes(NamedGroups.Groups,id).Count>0)
+            throw new InvalidOperationException(L.T("此订阅仍被策略组引用，请先移除相应组成员。"));
     }
 
     private void RemoveFromCollection(string id)
@@ -716,6 +736,8 @@ internal sealed class WeaveAppModel : IAsyncDisposable
         if (exitDraft.SubscriptionId == expected.Id && exitDraft.NodeId is { } exit) referenced.Add(exit);
         if (chainDraft.SubscriptionId == expected.Id && chainDraft.NodeId is { } entry) referenced.Add(entry);
         referenced.UnionWith(grouped);
+        if (NamedGroups is null) throw new InvalidOperationException(L.T("策略组存储无法验证，未覆盖原数据。"));
+        referenced.UnionWith(NamedGroupProfileImpact.Nodes(NamedGroups.Groups,expected.Id));
         // Undo is a durable replacement, not just a UI edit. As with a
         // reviewed refresh, an acknowledged write must publish or hold the
         // complete library; never silently leave a usable stale view.
@@ -735,15 +757,15 @@ internal sealed class WeaveAppModel : IAsyncDisposable
     public async Task AddOrReplaceRouteAsync(WindowsAppRoute route)
     {
         RequireLibraryReady();
-        var normalized = ProcessRuleCompiler.NormalizeForSave(route, Subscriptions);
+        var normalized = ProcessRuleCompiler.NormalizeForSave(route, Subscriptions, ResolveNamedTarget(route.Target));
         await _routeEdits.SetAsync(normalized);
     }
 
     internal Task<bool> ReplaceExactSavedRouteAsync(WindowsAppRoute expected, int mode,
-        SubscriptionRecord? subscription, ProxyNode? node) =>
+        SubscriptionRecord? subscription, ProxyNode? node, NamedExitGroup? named = null) =>
         _routeEdits.ReplaceExactAsync(expected, rules =>
-            SavedRouteEditor.TryReplacement(expected, rules, mode, subscription, node, Subscriptions, out var replacement)
-                ? ProcessRuleCompiler.NormalizeForSave(replacement, Subscriptions) : null);
+            SavedRouteEditor.TryReplacement(expected, rules, mode, subscription, node, Subscriptions, out var replacement, named, NamedGroups?.Groups)
+                ? ProcessRuleCompiler.NormalizeForSave(replacement, Subscriptions, ResolveNamedTarget(replacement.Target)) : null);
 
     public Task<bool> RemoveRouteAsync(string processName) => _routeEdits.RemoveAsync(processName);
     internal Task<bool> RemoveExactRouteAsync(WindowsAppRoute expected) => _routeEdits.RemoveExactAsync(expected);
@@ -771,8 +793,19 @@ internal sealed class WeaveAppModel : IAsyncDisposable
             ConnectionNotice = null;
             // The presentation is captured from precisely these builder inputs,
             // not from controls that may change during startup or while connected.
-            var appliedExit = DashboardExitSelection.Capture(options.RoutingMode, options.EnableTun,
-                subscriptions, subscriptionId, nodeId) with { UsesSystemProxy = options.UseSystemProxy, SubsetMemberIds = options.DefaultGroupNodeIds.ToArray() };
+            var appliedExit = options.RoutingMode != RoutingMode.Direct &&
+                NamedExitGroupGraph.SelectedGroup(subscriptionId) is { } groupId
+                ? DashboardExitSelection.Named(options.EnableTun,options.UseSystemProxy,groupId,options.NamedGroups,subscriptions)
+                : DashboardExitSelection.Capture(options.RoutingMode, options.EnableTun,
+                    subscriptions, subscriptionId, nodeId) with { UsesSystemProxy = options.UseSystemProxy, SubsetMemberIds = options.DefaultGroupNodeIds.ToArray() };
+            // A changed/missing named group or active route is rejected before
+            // old runtime teardown and cannot expand to ordinary Automatic.
+            if (options.RoutingMode != RoutingMode.Direct)
+            {
+                if (options.NamedGroups.Count>0 && !ReferenceEquals(options.NamedGroups,NamedGroups?.Groups))
+                    throw new InvalidDataException(L.T("策略组已变化，请重新打开后再连接。"));
+                _ = NamedExitGroupGraph.ForConnection(subscriptions,routes,subscriptionId,options);
+            }
             MihomoConfigBuilder.ValidateDnsOptions(options);
             ConnectionAttempts.Progress(attempt.Value, ConnectionAttemptPhase.RetirePrevious);
             recovery = ConnectionRecoveryKind.CorePending;

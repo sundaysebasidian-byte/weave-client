@@ -8,7 +8,7 @@ internal static class ConnectionInputPreflight
 {
     internal static void Validate(IReadOnlyList<SubscriptionRecord> library, IReadOnlyList<WindowsAppRoute> routes,
         SubscriptionRecord? exit, ProxyNode? exitNode, SubscriptionRecord? entry, ProxyNode? entryNode,
-        bool chainRequested, WindowsNetworkOptions options)
+        bool chainRequested, WindowsNetworkOptions options, string? namedDefault = null)
     {
         MihomoConfigBuilder.ValidateDnsOptions(options);
         _ = NameRules.Parse(options.NameRulesText);
@@ -17,12 +17,20 @@ internal static class ConnectionInputPreflight
         if (options.RoutingMode == RoutingMode.Direct) { _ = DefaultNodeSubset.Validate(null,null,options); return; }
         if (options.RoutingMode is not (RoutingMode.Rule or RoutingMode.Global))
             throw new InvalidDataException(L.T("路由模式无效，请重新选择"));
-        if (exit is null || !IsCurrent(library, exit))
-            throw new InvalidDataException(L.T("请先选择订阅"));
-        if (exit.Nodes.Count == 0)
-            throw new InvalidDataException(L.T("没有可用订阅，请先导入 Clash/Mihomo 节点"));
-        if (exitNode is not null && !IsCurrentNode(exit, exitNode))
-            throw new InvalidDataException(L.T("所选节点已不存在，请重新选择"));
+        if(namedDefault is not null)
+        {
+            if(!NamedExitGroupGraph.ValidId(namedDefault)||exit is not null||exitNode is not null||
+                chainRequested||ProxyChain.Enabled(options)||options.DefaultGroupNodeIds.Count!=0)
+                throw new InvalidDataException(L.T("自定义策略组不能同时选择固定节点、链式代理或默认自动子集。"));
+        }
+        else
+        {
+            if (exit is null || !IsCurrent(library, exit)) throw new InvalidDataException(L.T("请先选择订阅"));
+            if (exit.Nodes.Count == 0)
+                throw new InvalidDataException(L.T("没有可用订阅，请先导入 Clash/Mihomo 节点"));
+            if (exitNode is not null && !IsCurrentNode(exit, exitNode))
+                throw new InvalidDataException(L.T("所选节点已不存在，请重新选择"));
+        }
 
         _ = DefaultNodeSubset.Validate(exit,exitNode?.Id,options);
 
@@ -37,7 +45,10 @@ internal static class ConnectionInputPreflight
         }
 
         IReadOnlyList<WindowsAppRoute> activeRoutes = options.RoutingMode == RoutingMode.Rule ? routes : Array.Empty<WindowsAppRoute>();
-        var usable = MihomoConfigBuilder.RequiredSubscriptions(library, activeRoutes, exit.Id, options);
+        var selected=namedDefault is null ? exit!.Id : NamedExitGroupGraph.SelectionId(namedDefault);
+        var named=NamedExitGroupGraph.ForConnection(library,activeRoutes,selected,options);
+        var namedIds=named.Groups.Select(g=>g.Id).ToHashSet(StringComparer.Ordinal);
+        var usable = MihomoConfigBuilder.RequiredSubscriptions(library, activeRoutes, selected, options);
         var byId = new Dictionary<string, SubscriptionRecord>(StringComparer.Ordinal);
         foreach (var record in usable)
         {
@@ -48,11 +59,11 @@ internal static class ConnectionInputPreflight
         // Validate against the same exact scoped IDs as the runtime builder.
         // Chain build is pure and uses the existing protocol and raw-node
         // rules (including same-node and nested dialer rejection).
-        if (chainRequested) _ = ProxyChain.Build(byId, exit, exitNode?.Id, options);
+        if (chainRequested) _ = ProxyChain.Build(byId, exit!, exitNode?.Id, options);
         if (options.RoutingMode != RoutingMode.Rule) return;
-        _ = ProcessRuleCompiler.Compile(activeRoutes, byId);
+        _ = ProcessRuleCompiler.Compile(activeRoutes, byId,namedIds);
         ServiceRoutes.Validate(options.Services);
-        foreach (var route in options.Services) _ = ProcessRuleCompiler.CompileTarget(route.Target, byId, route.DisplayName);
+        foreach (var route in options.Services) _ = ProcessRuleCompiler.CompileTarget(route.Target, byId, route.DisplayName,namedIds);
     }
 
     private static bool IsCurrent(IReadOnlyList<SubscriptionRecord> library, SubscriptionRecord record) =>

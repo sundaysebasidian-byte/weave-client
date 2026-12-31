@@ -8,6 +8,7 @@ public enum RouteKind
     FixedNode,
     Direct,
     Block,
+    NamedGroup,
 }
 
 public enum DnsProfile
@@ -243,6 +244,8 @@ public sealed class RouteTarget
         Words = words,
     };
 
+    public static RouteTarget NamedGroup(string groupId) => new() { Kind=RouteKind.NamedGroup, SubscriptionId=NamedExitGroupGraph.SelectionId(groupId) };
+
     public static RouteTarget Fixed(string subscriptionId, string nodeId) => new()
     {
         Kind = RouteKind.FixedNode,
@@ -263,7 +266,7 @@ public sealed class WindowsAppRoute : System.ComponentModel.INotifyPropertyChang
     // The routing record contains an executable name, not verified icon artwork.
     [JsonIgnore] public string AppMark => RouteAppMark.From(ProcessName);
     /// <summary>Direct and blocked programs need no second line: their column already says it.</summary>
-    [JsonIgnore] public bool UsesProxy => Target.Kind is RouteKind.Automatic or RouteKind.FixedNode;
+    [JsonIgnore] public bool UsesProxy => Target.Kind is RouteKind.Automatic or RouteKind.FixedNode or RouteKind.NamedGroup;
     [JsonIgnore] public string DeleteLabel => L.F($"删除 {ProcessName} 的分流规则");
     [JsonIgnore] public string EditLabel => L.F($"编辑 {ProcessName} 的分流规则");
     private RouteTargetPresentation? _targetPresentation;
@@ -303,6 +306,7 @@ public sealed record WindowsNetworkOptions
     public bool BlockUdpStun { get; init; }
     public DnsProfile DnsProfile { get; init; } = DnsProfile.Privacy;
     public IReadOnlyList<string> DefaultGroupNodeIds { get; init; } = Array.Empty<string>();
+    public IReadOnlyList<NamedExitGroup> NamedGroups { get; init; } = Array.Empty<NamedExitGroup>();
     public DnsBootstrapProfile DnsBootstrap { get; init; }
     public string? CustomBootstrapDns { get; init; }
     public string? CustomDnsEndpoint { get; init; }
@@ -446,4 +450,5 @@ public sealed class RuntimeBundle
     internal IReadOnlySet<string> ProxyTrafficLeaves { get; init; } = new HashSet<string>(StringComparer.Ordinal);
     public IReadOnlyDictionary<string, string> RequiredSelections { get; init; } = new Dictionary<string, string>();
     internal IReadOnlyDictionary<string, string[]> RequiredGroupMembers { get; init; } = new Dictionary<string,string[]>();
+    internal IReadOnlyDictionary<string, string[]> RequiredOrderedGroupMembers { get; init; } = new Dictionary<string,string[]>();
 }

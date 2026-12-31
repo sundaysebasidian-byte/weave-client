@@ -235,7 +235,7 @@
                                     <Flyout x:Name="ExitFlyout" Placement="TopEdgeAlignedLeft" FlyoutPresenterStyle="{StaticResource WeaveFlyout}" Opening="ExitFlyout_Opening">
                                         <ContentControl x:Name="ExitCard" Style="{StaticResource Bare}" Width="336">
                                             <Grid RowSpacing="8">
-                                                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                                                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                                                 <Grid ColumnSpacing="8">
                                                     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                                     <ListView x:Name="ExitSubscriptions" SelectionMode="Single" SingleSelectionFollowsFocus="False" DisplayMemberPath="Name" ItemContainerStyle="{StaticResource WeaveChipItem}" SelectionChanged="ExitSubscriptions_SelectionChanged" ScrollViewer.HorizontalScrollBarVisibility="Hidden" ScrollViewer.HorizontalScrollMode="Enabled" ScrollViewer.VerticalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollMode="Disabled" VerticalAlignment="Center" AutomationProperties.Name="{Binding Subscriptions, Source={StaticResource UiText}}">
@@ -263,6 +263,7 @@
                                                     </ListView.ItemTemplate>
                                                 </ListView>
                                                 <TextBlock x:Name="ExitSearchEmpty" Grid.Row="2" Visibility="Collapsed" Margin="10,14" Style="{StaticResource SecondaryText}" TextWrapping="Wrap" Text="{Binding NoNodesMatchFilters, Source={StaticResource UiText}}" AutomationProperties.LiveSetting="Polite"/>
+                                            <Button Grid.Row="3" HorizontalAlignment="Stretch" Content="{Binding NamedGroups, Source={StaticResource UiText}}" Click="OpenNamedGroupsFromExit_Click"/>
                                             </Grid>
                                         </ContentControl>
                                     </Flyout>
@@ -468,6 +469,7 @@
                                 <local:ResponsiveGrid ColumnSpacing="14" RowSpacing="14" MinColumnWidth="220">
                                     <ComboBox x:Name="RouteSubscriptionComboBox" Header="{Binding Subscriptions, Source={StaticResource UiText}}" PlaceholderText="{Binding SelectASubscription, Source={StaticResource UiText}}" DisplayMemberPath="Name" SelectionChanged="RouteSubscriptionComboBox_SelectionChanged"/>
                                     <ComboBox x:Name="RouteNodeComboBox" Header="{Binding NodeSpecificNodeRoutingOnly, Source={StaticResource UiText}}" DisplayMemberPath="DisplayName"/>
+                                    <ComboBox x:Name="RouteNamedGroupComboBox" DisplayMemberPath="Label" Visibility="Collapsed" AutomationProperties.AutomationId="RouteNamedGroupComboBox"/>
                                 </local:ResponsiveGrid>
                                 <Button x:Name="RouteSaveButton" IsEnabled="False" Style="{StaticResource SmallPillButton}" Click="AddRouteButton_Click" HorizontalAlignment="Right"><TextBlock Style="{StaticResource ButtonLabel}" FontSize="13" Text="{Binding SaveRule, Source={StaticResource UiText}}"/></Button>
                             </StackPanel>
@@ -615,6 +617,7 @@
                                 <local:LinkRow x:Name="BootstrapDnsRow" Style="{StaticResource GroupedLinkRow}" Icon="&#xE016;" Content="{Binding NodeBootstrapDns, Source={StaticResource UiText}}" Click="EditBootstrapDns_Click"/>
                                 <local:SettingRow Style="{StaticResource GroupedSettingRow}" Icon="&#xE00F;" Header="{Binding AutomaticStrategyLabel, Source={StaticResource UiText}}" ToolTipService.ToolTip="{Binding AutomaticStrategyHelp, Source={StaticResource UiText}}"><ComboBox x:Name="StrategySelector" MinWidth="120" Margin="0,0,-10,0" Background="Transparent" HorizontalContentAlignment="Right" SelectionChanged="Setting_Changed" AutomationProperties.Name="{Binding AutomaticStrategyLabel, Source={StaticResource UiText}}"/></local:SettingRow>
                                 <local:LinkRow Style="{StaticResource GroupedLinkRow}" x:Name="DefaultGroupRow" Icon="&#xE00F;" Content="{Binding DefaultAutomaticGroup, Source={StaticResource UiText}}" Click="EditDefaultGroup_Click"/>
+                                <local:LinkRow Style="{StaticResource GroupedLinkRow}" x:Name="NamedGroupsRow" Icon="&#xE00F;" Content="{Binding NamedGroups, Source={StaticResource UiText}}" Click="OpenNamedGroups_Click"/>
                                 <local:LinkRow Style="{StaticResource GroupedLinkRow}" x:Name="NameRulesRow" Icon="&#xE015;" Content="{Binding NameResolution, Source={StaticResource UiText}}" Click="EditNameRules_Click"/>
                                 <local:SettingRow Style="{StaticResource GroupedSettingRow}" Icon="&#xE014;" Header="{Binding BlockCommonSTUNPorts, Source={StaticResource UiText}}" ToolTipService.ToolTip="{Binding OnMayAffectCalls, Source={StaticResource UiText}}"><ToggleSwitch x:Name="StunToggle" Toggled="Setting_Changed" AutomationProperties.Name="{Binding BlockCommonSTUNPorts, Source={StaticResource UiText}}"/></local:SettingRow>
                             </StackPanel>
@@ -630,11 +633,10 @@
                         </ContentControl>
                     </StackPanel>
                     <StackPanel Spacing="8">
-                        <Grid ColumnSpacing="12">
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                            <TextBlock Style="{StaticResource SectionTitle}" LineHeight="34" Text="{Binding Appearance, Source={StaticResource UiText}}" VerticalAlignment="Center" AutomationProperties.HeadingLevel="Level2"/>
-                            <Border Style="{StaticResource SegmentTrack}" Grid.Column="1"><ListView x:Name="ModeSelector" Style="{StaticResource SegmentedList}" SelectionChanged="ModeSelector_SelectionChanged" AutomationProperties.Name="{Binding Appearance, Source={StaticResource UiText}}"/></Border>
-                        </Grid>
+                        <local:FlowPanel>
+                            <TextBlock Style="{StaticResource SectionTitle}" Height="34" LineHeight="34" Text="{Binding Appearance, Source={StaticResource UiText}}" VerticalAlignment="Center" AutomationProperties.HeadingLevel="Level2"/>
+                            <Border Style="{StaticResource SegmentTrack}"><ListView x:Name="ModeSelector" Style="{StaticResource SegmentedList}" SelectionChanged="ModeSelector_SelectionChanged" AutomationProperties.Name="{Binding Appearance, Source={StaticResource UiText}}"/></Border>
+                        </local:FlowPanel>
                         <ContentControl x:Name="AppearanceCard" Style="{StaticResource Card}" Padding="9">
                             <GridView x:Name="ThemeGallery" SelectionMode="Single" IsItemClickEnabled="False" ItemContainerStyle="{StaticResource WeaveGalleryCell}" SelectionChanged="ThemeGallery_SelectionChanged" ScrollViewer.VerticalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollMode="Disabled" AutomationProperties.Name="{Binding Appearance, Source={StaticResource UiText}}">
                                 <GridView.ItemsPanel><ItemsPanelTemplate><ItemsWrapGrid x:Name="ThemeGalleryPanel" Orientation="Horizontal" MaximumRowsOrColumns="4"/></ItemsPanelTemplate></GridView.ItemsPanel>
@@ -642,7 +644,7 @@
                                     <DataTemplate x:DataType="local:ThemeChoice">
                                         <StackPanel Spacing="6">
                                             <local:ThemePreview Preview="{x:Bind Preview, Mode=OneWay}" Height="66"/>
-                                            <TextBlock Text="{x:Bind Name, Mode=OneWay}" Style="{StaticResource CaptionText}" HorizontalAlignment="Center" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Text="{x:Bind Name, Mode=OneWay}" Style="{StaticResource CaptionText}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"/>
                                         </StackPanel>
                                     </DataTemplate>
                                 </GridView.ItemTemplate>

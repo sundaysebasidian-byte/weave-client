@@ -25,7 +25,7 @@ public sealed partial class MainWindow
         if (_closed || !_dataLoaded) return;
         ServicesRow.Detail = _model.Services.Count == 0 ? "" : _model.Services.Count.ToString();
         if (!ServicesSection.IsExpanded) return;
-        var labels = new RouteTargetLabelCatalog(_model.Subscriptions);
+        var labels = new RouteTargetLabelCatalog(_model.Subscriptions, _model.NamedGroups?.Groups);
         ServiceList.Children.Clear();
         foreach (var id in ServiceCatalog.Ids)
         {
@@ -71,16 +71,26 @@ public sealed partial class MainWindow
         listRow.Children.Add(listState);
         var entries = new TextBox { Header = L.T("域名或 IP 网段，每行一个"), Text = route?.Entries.Replace("\n", "\r") ?? "", AcceptsReturn = true,
             TextWrapping = TextWrapping.Wrap, Height = 120, PlaceholderText = "example.com" };
-        var modes = new List<string> { L.T("自动测速"), L.T("固定节点"), L.T("直连"), L.T("阻止") };
+        var modes = new List<string> { L.T("自动测速"), L.T("固定节点"), L.T("直连"), L.T("阻止"), L.T("策略组") };
         if (builtIn) modes.Insert(0, L.T("跟随默认出口"));
         var shift = builtIn ? 1 : 0;
-        var kinds = new[] { RouteKind.Automatic, RouteKind.FixedNode, RouteKind.Direct, RouteKind.Block };
+        var kinds = new[] { RouteKind.Automatic, RouteKind.FixedNode, RouteKind.Direct, RouteKind.Block, RouteKind.NamedGroup };
         var mode = new ComboBox { Header = L.T("出口"), ItemsSource = modes, HorizontalAlignment = HorizontalAlignment.Stretch,
             SelectedIndex = route is null ? 0 : Array.IndexOf(kinds, route.Target.Kind) + shift };
         var profile = new ComboBox { Header = L.T("订阅"), DisplayMemberPath = "Label", HorizontalAlignment = HorizontalAlignment.Stretch };
         var wanted = route is null ? profiles.FirstOrDefault()?.Value.Id : route.Target.SubscriptionId;
         var node = new ComboBox { Header = L.T("节点"), DisplayMemberPath = "Label", HorizontalAlignment = HorizontalAlignment.Stretch };
         var words = new TextBox { Header = L.T("只用名称含这些词的节点，可不填"), PlaceholderText = L.T("例如：香港, HK"), Text = route?.Target.Words ?? "", MaxLength = 400 };
+        var groups = new ComboBox { Header = L.T("策略组"), DisplayMemberPath = "Label", HorizontalAlignment = HorizontalAlignment.Stretch };
+        var groupChoices = SavedRouteEditor.GroupChoices(_model.NamedGroups?.Groups ?? []);
+        groups.ItemsSource = groupChoices;
+        try
+        {
+            if (route?.Target.Kind == RouteKind.NamedGroup)
+                groups.SelectedItem = groupChoices.FirstOrDefault(c => c.Value.Id == NamedExitGroupGraph.RouteGroup(route.Target));
+        }
+        catch (InvalidDataException) { }
+        AutomationProperties.SetAutomationId(groups, "ServiceRouteNamedGroup");
         var problem = new TextBlock { TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed, Foreground = (Brush)Application.Current.Resources["WeaveDangerBrush"] };
         AutomationProperties.SetLiveSetting(problem, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
 
@@ -103,6 +113,7 @@ public sealed partial class MainWindow
             profile.Visibility = Kind() is RouteKind.Automatic or RouteKind.FixedNode ? Visibility.Visible : Visibility.Collapsed;
             words.Visibility = Kind() is RouteKind.Automatic ? Visibility.Visible : Visibility.Collapsed;
             node.Visibility = Kind() is RouteKind.FixedNode ? Visibility.Visible : Visibility.Collapsed;
+            groups.Visibility = Kind() is RouteKind.NamedGroup ? Visibility.Visible : Visibility.Collapsed;
         }
         void ShowNodeChoices()
         {
@@ -119,7 +130,7 @@ public sealed partial class MainWindow
         if (!builtIn) panel.Children.Add(name);
         if (fromList) { panel.Children.Add(address); panel.Children.Add(listRow); }
         else if (!builtIn) panel.Children.Add(entries);
-        foreach (var field in new FrameworkElement[] { mode, profile, node, words, problem }) panel.Children.Add(field);
+        foreach (var field in new FrameworkElement[] { mode, profile, node, words, groups, problem }) panel.Children.Add(field);
         var dialog = new ContentDialog { Title = builtIn ? ServiceCatalog.Name(id) : fromList ? L.T(route is null ? "添加规则列表" : "编辑规则列表") : L.T(route is null ? "添加网站分组" : "编辑网站分组"),
             Content = new ScrollViewer { Content = panel, MaxHeight = 480 }, PrimaryButtonText = L.T("保存"), CloseButtonText = L.T("取消"),
             SecondaryButtonText = !builtIn && route is not null ? L.T("删除") : "", DefaultButton = ContentDialogButton.Primary, XamlRoot = root, RequestedTheme = RootGrid.ActualTheme };
@@ -171,6 +182,9 @@ public sealed partial class MainWindow
                 var target = kind switch
                 {
                     RouteKind.Direct => RouteTarget.Direct(), RouteKind.Block => RouteTarget.Block(),
+                    RouteKind.NamedGroup when SavedRouteEditor.TryTarget(4, null, null, _model.Subscriptions,
+                        out var namedTarget, (groups.SelectedItem as SavedRouteEditor.Choice<NamedExitGroup>)?.Value, _model.NamedGroups?.Groups) => namedTarget,
+                    RouteKind.NamedGroup => throw new InvalidDataException(L.T("请选择有效的策略组")),
                     _ when chosen is null => throw new InvalidDataException(L.T("请选择订阅")),
                     RouteKind.Automatic => RouteTarget.Automatic(chosen.Id, Words(chosen)),
                     _ => RouteTarget.Fixed(chosen.Id, (node.SelectedItem as SavedRouteEditor.Choice<ProxyNode>)?.Value.Id ?? throw new InvalidDataException(L.T("请选择节点"))),
@@ -197,7 +211,14 @@ public sealed partial class MainWindow
         if (result == ContentDialogResult.None || _closed || _shuttingDown) return;
         await RunActionAsync(async () =>
         {
-            if (result == ContentDialogResult.Primary && next is not null) await _model.SaveServiceAsync(next);
+            if (result == ContentDialogResult.Primary && next is not null)
+            {
+                if (next.Target.Kind == RouteKind.NamedGroup &&
+                    !SavedRouteEditor.TryTarget(4, null, null, _model.Subscriptions, out var currentTarget,
+                        (groups.SelectedItem as SavedRouteEditor.Choice<NamedExitGroup>)?.Value, _model.NamedGroups?.Groups))
+                    throw new InvalidDataException(L.T("策略组已变化，请重新打开后再保存。"));
+                await _model.SaveServiceAsync(next);
+            }
             else if (route is not null) await _model.RemoveServiceAsync(id);
             else return;
             RefreshServices();

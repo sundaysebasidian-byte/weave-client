@@ -22,6 +22,10 @@ public sealed class MihomoConfigBuilder
         ValidateDnsOptions(options);
         if (options.RoutingMode == RoutingMode.Direct) { _ = DefaultNodeSubset.Validate(null,null,options); return BuildDirect(options, runtimeDirectory); }
         var activeRoutes = options.RoutingMode == RoutingMode.Rule ? routes : Array.Empty<WindowsAppRoute>();
+        var namedDefault=NamedExitGroupGraph.SelectedGroup(selectedSubscriptionId);
+        var named=NamedExitGroupGraph.ForConnection(subscriptions,activeRoutes,selectedSubscriptionId,options);
+        if (namedDefault is not null && (selectedNodeId is not null || ProxyChain.Enabled(options) || options.DefaultGroupNodeIds.Count>0))
+            throw new InvalidDataException(L.T("自定义策略组不能同时选择固定节点、链式代理或默认自动子集。"));
         var usable = RequiredSubscriptions(subscriptions, activeRoutes, selectedSubscriptionId, options);
         if (usable.Count == 0)
         {
@@ -29,10 +33,10 @@ public sealed class MihomoConfigBuilder
         }
 
         var byId = usable.ToDictionary(item => item.Id, StringComparer.Ordinal);
-        if (selectedSubscriptionId is null || !byId.TryGetValue(selectedSubscriptionId, out var selectedSubscription))
-        {
+        SubscriptionRecord selectedSubscription;
+        if (namedDefault is not null) selectedSubscription=usable.First(record=>named.RequiredSubscriptions.Contains(record.Id,StringComparer.Ordinal));
+        else if (selectedSubscriptionId is null || !byId.TryGetValue(selectedSubscriptionId, out selectedSubscription!))
             throw new InvalidDataException(L.T("请先选择订阅"));
-        }
 
         if (selectedNodeId is not null && selectedSubscription.Nodes.All(node => node.Id != selectedNodeId))
         {
@@ -56,7 +60,7 @@ public sealed class MihomoConfigBuilder
 
         // Check the whole configuration before persisting any credential-bearing
         // provider snippets; stale routes or invalid options leave no partial session.
-        var yaml = BuildYamlWithAddresses(usable, byId, activeRoutes, selectedSubscription, selectedNodeId, options, mixedPort, controllerPort, secret, out var addressSpace)
+        var yaml = BuildYamlWithAddresses(usable, byId, activeRoutes, selectedSubscription, selectedNodeId, options, mixedPort, controllerPort, secret, out var addressSpace,named,namedDefault)
             + ReadinessTunnel(readinessListenPort, readinessTargetPort);
 
         var providersDirectory = Path.Combine(runtimeDirectory, "providers");
@@ -87,7 +91,7 @@ public sealed class MihomoConfigBuilder
         File.WriteAllText(configPath, yaml, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
         var requiredSelections = new Dictionary<string, string>
         {
-            ["DEFAULT"] = ProxyChain.Enabled(options) ? "WEAVE-CHAIN" : subset.Length > 0 ? DefaultNodeSubset.GroupName : selectedNodeId is null ? AutomaticGroup(selectedSubscription) : FixedGroup(selectedSubscription, selectedNodeId),
+            ["DEFAULT"] = namedDefault is not null ? NamedExitGroupGraph.RuntimeGroup(namedDefault) : ProxyChain.Enabled(options) ? "WEAVE-CHAIN" : subset.Length > 0 ? DefaultNodeSubset.GroupName : selectedNodeId is null ? AutomaticGroup(selectedSubscription) : FixedGroup(selectedSubscription, selectedNodeId),
         };
         var targets = Targets(activeRoutes, options).Where(target => target.Kind == RouteKind.FixedNode).ToList();
         if (selectedNodeId is not null) targets.Add(RouteTarget.Fixed(selectedSubscription.Id, selectedNodeId));
@@ -97,6 +101,19 @@ public sealed class MihomoConfigBuilder
             var node = subscription.Nodes.First(item => item.Id == target.NodeId);
             requiredSelections[FixedGroup(subscription, node.Id)] = NodePrefix(subscription.Id) + node.RawName;
         }
+        var orderedMembers=new Dictionary<string,string[]>(StringComparer.Ordinal);
+        foreach(var leaf in named.Leaves)
+        {
+            var raw=NodePrefix(leaf.SubscriptionId)+leaf.RawName;
+            requiredSelections.Add(leaf.RuntimeName,raw);
+            orderedMembers.Add(leaf.RuntimeName,[raw]);
+        }
+        foreach(var group in named.Groups)
+        {
+            orderedMembers.Add(group.RuntimeName,group.Members);
+            if(group.RequiredSelection is { } exact) requiredSelections.Add(group.RuntimeName,exact);
+        }
+        if(namedDefault is not null)orderedMembers.Add("DEFAULT",[NamedExitGroupGraph.RuntimeGroup(namedDefault)]);
         // ProxyProviderSecurity validated the named transport nodes against their source above.
         var proxyLeaves = usable.SelectMany(s => s.Nodes.Select(n => NodePrefix(s.Id) + n.RawName)).ToHashSet(StringComparer.Ordinal);
         if (ProxyChain.Enabled(options)) proxyLeaves.Add("WEAVE-CHAIN-EXIT");
@@ -116,7 +133,8 @@ public sealed class MihomoConfigBuilder
             RequiredGroupMembers = subset.Length == 0 ? new Dictionary<string,string[]>() : new Dictionary<string,string[]>
             { [DefaultNodeSubset.GroupName] = subset.Select(n=>NodePrefix(selectedSubscription.Id)+n.RawName).ToArray() },
             ProxyTrafficLeaves = proxyLeaves,
-            DefaultAutomaticExit = selectedNodeId is null && !ProxyChain.Enabled(options)
+            RequiredOrderedGroupMembers=orderedMembers,
+            DefaultAutomaticExit = namedDefault is null && selectedNodeId is null && !ProxyChain.Enabled(options)
                 ? DefaultAutomaticExit.Capture(selectedSubscription, usable, subset) : null,
         };
     }
@@ -125,11 +143,15 @@ public sealed class MihomoConfigBuilder
         IEnumerable<WindowsAppRoute> activeRoutes, string? selectedSubscriptionId, WindowsNetworkOptions options)
     {
         if (options.RoutingMode == RoutingMode.Direct) return [];
-        var requiredIds = Targets(activeRoutes, options).Select(target => target.SubscriptionId).Where(id => id is not null).ToHashSet();
+        var all=subscriptions as IReadOnlyCollection<SubscriptionRecord> ?? subscriptions.ToArray();
+        var routeSnapshot=activeRoutes as IReadOnlyCollection<WindowsAppRoute> ?? activeRoutes.ToArray();
+        var named=NamedExitGroupGraph.ForConnection(all,routeSnapshot,selectedSubscriptionId,options);
+        var requiredIds = Targets(routeSnapshot, options).Select(target => target.SubscriptionId).Where(id => id is not null).ToHashSet();
+        requiredIds.UnionWith(named.RequiredSubscriptions);
         requiredIds.Add(selectedSubscriptionId);
-        var shared = Targets(activeRoutes, options).Where(target => target.IsShared).ToArray();
+        var shared = Targets(routeSnapshot, options).Where(target => target.IsShared).ToArray();
         if (ProxyChain.Enabled(options)) requiredIds.Add(options.ChainEntrySubscriptionId);
-        return subscriptions.Where(item => item.Nodes.Count > 0 && (requiredIds.Contains(item.Id) || shared.Any(target => item.Nodes.Any(target.Accepts)))).ToList();
+        return all.Where(item => item.Nodes.Count > 0 && (requiredIds.Contains(item.Id) || shared.Any(target => item.Nodes.Any(target.Accepts)))).ToList();
     }
 
     // Rules only count in rule mode, for apps as for groups of websites.
@@ -152,10 +174,12 @@ public sealed class MihomoConfigBuilder
         SubscriptionRecord selectedSubscription,
         string? selectedNodeId,
         WindowsNetworkOptions options, int mixedPort, int controllerPort, string secret,
-        out TunAddressSpace? addressSpace)
+        out TunAddressSpace? addressSpace, NamedExitRuntimePlan? namedPlan=null, string? namedDefault=null)
     {
+        var named=namedPlan ?? new NamedExitRuntimePlan([],[]);
+        var namedIds=named.Groups.Select(g=>g.Id).ToHashSet(StringComparer.Ordinal);
         var subset = DefaultNodeSubset.Validate(selectedSubscription, selectedNodeId, options);
-        var selectedGroup = ProxyChain.Enabled(options) ? "WEAVE-CHAIN" : subset.Length > 0 ? DefaultNodeSubset.GroupName : selectedNodeId is null
+        var selectedGroup = namedDefault is not null ? NamedExitGroupGraph.RuntimeGroup(namedDefault) : ProxyChain.Enabled(options) ? "WEAVE-CHAIN" : subset.Length > 0 ? DefaultNodeSubset.GroupName : selectedNodeId is null
             ? AutomaticGroup(selectedSubscription)
             : FixedGroup(selectedSubscription, selectedNodeId);
         var builder = new StringBuilder();
@@ -171,7 +195,7 @@ public sealed class MihomoConfigBuilder
         // not for fixed/chain-only providers.
         var automatic = Targets(routes, options).Where(target => target.Kind == RouteKind.Automatic)
             .Select(target => target.SubscriptionId).ToHashSet(StringComparer.Ordinal);
-        if (selectedNodeId is null && !ProxyChain.Enabled(options)) automatic.Add(selectedSubscription.Id);
+        if (namedDefault is null && selectedNodeId is null && !ProxyChain.Enabled(options)) automatic.Add(selectedSubscription.Id);
         if (automatic.Contains(RouteTarget.AllSubscriptions)) automatic.UnionWith(subscriptions.Select(subscription => subscription.Id));
         builder.AppendLine("proxy-providers:");
         foreach (var subscription in subscriptions)
@@ -262,11 +286,42 @@ public sealed class MihomoConfigBuilder
             builder.AppendLine($"    filter: {YamlString($"^{RegexEscape(NodePrefix(targetSubscription.Id) + node.RawName)}$")}");
         }
 
+        foreach(var leaf in named.Leaves)
+        {
+            builder.AppendLine($"  - name: {YamlString(leaf.RuntimeName)}");
+            builder.AppendLine("    type: select");
+            builder.AppendLine("    use:");
+            builder.AppendLine($"      - {YamlString(ProviderName(byId[leaf.SubscriptionId]))}");
+            builder.AppendLine($"    filter: {YamlString($"^{RegexEscape(NodePrefix(leaf.SubscriptionId)+leaf.RawName)}$")}");
+        }
+        foreach(var group in named.Groups)
+        {
+            builder.AppendLine($"  - name: {YamlString(group.RuntimeName)}");
+            builder.AppendLine("    type: "+(group.Strategy switch
+            {
+                NamedExitStrategy.Select=>"select", NamedExitStrategy.Latency=>"url-test",
+                NamedExitStrategy.Failover=>"fallback",NamedExitStrategy.LoadBalance=>"load-balance",
+                _=>throw new InvalidDataException("Invalid named strategy")
+            }));
+            builder.AppendLine("    proxies:");
+            foreach(var member in group.Members)builder.AppendLine($"      - {YamlString(member)}");
+            if(group.Strategy!=NamedExitStrategy.Select)
+            {
+                builder.AppendLine($"    url: {NodeHealthCheckUrl}");
+                builder.AppendLine($"    interval: {AutomaticHealthIntervalSeconds}");
+                builder.AppendLine($"    expected-status: {YamlString(NodeHealthExpectedStatus)}");
+                builder.AppendLine("    lazy: true");
+                if(group.Strategy==NamedExitStrategy.LoadBalance)builder.AppendLine("    strategy: consistent-hashing");
+                if(group.Strategy==NamedExitStrategy.Latency)builder.AppendLine("    tolerance: 50");
+                builder.AppendLine("    timeout: 5000");
+                builder.AppendLine("    max-failed-times: 2");
+            }
+        }
         builder.AppendLine("  - name: DEFAULT");
         builder.AppendLine("    type: select");
         builder.AppendLine("    proxies:");
         builder.AppendLine($"      - {YamlString(selectedGroup)}");
-        foreach (var subscription in subscriptions.Where(item => item.Id != selectedSubscription.Id))
+        foreach (var subscription in subscriptions.Where(item => namedDefault is null && item.Id != selectedSubscription.Id))
         {
             builder.AppendLine($"      - {YamlString(AutomaticGroup(subscription))}");
         }
@@ -284,10 +339,10 @@ public sealed class MihomoConfigBuilder
             // process with that filename. Other custom rules keep their old priority.
             foreach (var rule in options.DomainRules.Where(rule => rule.Kind == "PROCESS-PATH"))
                 builder.AppendLine($"  - {YamlString(rule.Compile())}");
-            foreach (var rule in ProcessRuleCompiler.Compile(routes, byId))
+            foreach (var rule in ProcessRuleCompiler.Compile(routes, byId,namedIds))
                 builder.AppendLine($"  - {YamlString(rule)}");
             foreach (var rule in options.DomainRules.Where(rule => rule.Kind != "PROCESS-PATH")) builder.AppendLine($"  - {YamlString(rule.Compile())}");
-            foreach (var rule in ServiceRoutes.Rules(options.Services, byId)) builder.AppendLine($"  - {YamlString(rule)}");
+            foreach (var rule in ServiceRoutes.Rules(options.Services, byId,namedIds)) builder.AppendLine($"  - {YamlString(rule)}");
             foreach (var network in LocalNetworks)
                 builder.AppendLine($"  - {(network.Contains(':') ? "IP-CIDR6" : "IP-CIDR")},{network},DIRECT,no-resolve");
             if (options.ChinaDirect)

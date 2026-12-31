@@ -9,7 +9,7 @@ namespace Weave.Windows.Core;
 internal enum RouteLabelState
 {
     Direct, Block, Invalid, Unverified, MissingSubscription, EmptySubscription,
-    MissingNode, Automatic, Fixed,
+    MissingNode, Automatic, Fixed, NamedGroup, MissingGroup,
 }
 internal sealed record RouteTargetPresentation(RouteKind? Kind, RouteLabelState State,
     string? Subscription = null, string? Node = null)
@@ -20,6 +20,7 @@ internal sealed record RouteTargetPresentation(RouteKind? Kind, RouteLabelState 
         RouteKind.Block => new(RouteKind.Block, RouteLabelState.Block),
         RouteKind.Automatic => new(RouteKind.Automatic, RouteLabelState.Unverified),
         RouteKind.FixedNode => new(RouteKind.FixedNode, RouteLabelState.Unverified),
+        RouteKind.NamedGroup => new(RouteKind.NamedGroup, RouteLabelState.Unverified),
         _ => new(target?.Kind, RouteLabelState.Invalid),
     };
 
@@ -28,10 +29,11 @@ internal sealed record RouteTargetPresentation(RouteKind? Kind, RouteLabelState 
         if (State == RouteLabelState.Direct) return L.Translate("直连", language);
         if (State == RouteLabelState.Block) return L.Translate("阻止", language);
         if (State == RouteLabelState.Invalid) return L.Translate("分流目标无效", language);
-        var kind = L.Translate(Kind == RouteKind.Automatic ? "自动测速" : "固定节点", language);
+        var kind = L.Translate(Kind == RouteKind.Automatic ? "自动测速" : Kind==RouteKind.NamedGroup ? "策略组" : "固定节点", language);
         var detail = State switch
         {
-            RouteLabelState.Automatic => Subscription!,
+            RouteLabelState.Automatic or RouteLabelState.NamedGroup => Subscription!,
+            RouteLabelState.MissingGroup => L.Translate("策略组不可用",language),
             // Node first: the actual chosen node remains useful at compact widths.
             RouteLabelState.Fixed => $"{Node} / {Subscription}",
             RouteLabelState.MissingSubscription => L.Translate("订阅不可用", language),
@@ -50,14 +52,33 @@ internal sealed class RouteTargetLabelCatalog
     private readonly IReadOnlyDictionary<string, SavedRouteEditor.Choice<SubscriptionRecord>> _profiles;
     private readonly Dictionary<string, IReadOnlyDictionary<string, string>> _nodeLabels = new(StringComparer.Ordinal);
 
-    internal RouteTargetLabelCatalog(IEnumerable<SubscriptionRecord> subscriptions) =>
-        _profiles = SavedRouteEditor.SubscriptionChoices(subscriptions.Where(item => item is not null)).ToDictionary(choice => choice.Value.Id, StringComparer.Ordinal);
+    private readonly SubscriptionRecord[] _library;
+    private readonly IReadOnlyList<NamedExitGroup>? _groups;
+    private readonly Dictionary<string,RouteTargetPresentation> _groupLabels=new(StringComparer.Ordinal);
+    internal RouteTargetLabelCatalog(IEnumerable<SubscriptionRecord> subscriptions,IReadOnlyList<NamedExitGroup>? groups=null)
+    {
+        _library=subscriptions.Where(item=>item is not null).ToArray();
+        _profiles=SavedRouteEditor.SubscriptionChoices(_library).ToDictionary(choice=>choice.Value.Id,StringComparer.Ordinal);
+        _groups=groups;
+    }
 
     internal RouteTargetPresentation Resolve(RouteTarget? target)
     {
         var fallback = RouteTargetPresentation.Unverified(target);
         if (fallback.State != RouteLabelState.Unverified) return fallback;
         var kind = target!.Kind;
+        if(kind==RouteKind.NamedGroup)
+        {
+            if(_groups is null)return fallback;
+            try
+            {
+                var groupId=NamedExitGroupGraph.RouteGroup(target);
+                if(_groupLabels.TryGetValue(groupId,out var prior))return prior;
+                _=NamedExitGroupGraph.Resolve(_groups,[groupId],_library);
+                return _groupLabels[groupId]=new(kind,RouteLabelState.NamedGroup,_groups.Single(g=>g.Id==groupId).Name);
+            }
+            catch(InvalidDataException){return new(kind,RouteLabelState.MissingGroup);}
+        }
         if (target.IsShared) return new(kind, RouteLabelState.Automatic, (target.Words is null ? "" : target.Words + " / ") + L.T("全部订阅"));
         if (target.SubscriptionId is not { Length: > 0 } id || !_profiles.TryGetValue(id, out var choice))
             return new(kind, RouteLabelState.MissingSubscription);
@@ -84,6 +105,7 @@ internal sealed class RouteTargetLabelProjection : IDisposable
     private readonly ObservableCollection<WindowsAppRoute> _routes;
     private readonly Func<bool> _isTrusted;
     private readonly Func<Action, bool> _enqueue;
+    private readonly Func<IReadOnlyList<NamedExitGroup>?>? _namedGroups;
     private readonly Action? _presentationWarning;
     private readonly Action? _presentationCommitted;
     private readonly HashSet<WindowsAppRoute> _pending = new(ReferenceEqualityComparer.Instance);
@@ -93,11 +115,12 @@ internal sealed class RouteTargetLabelProjection : IDisposable
 
     internal RouteTargetLabelProjection(ObservableCollection<SubscriptionRecord> profiles,
         ObservableCollection<WindowsAppRoute> routes, Func<bool> isTrusted, Func<Action, bool> enqueue,
-        Action? presentationWarning = null, Action? presentationCommitted = null)
+        Action? presentationWarning = null, Action? presentationCommitted = null, Func<IReadOnlyList<NamedExitGroup>?>? namedGroups=null)
     {
         _profiles = profiles; _routes = routes; _isTrusted = isTrusted; _enqueue = enqueue;
         _presentationWarning = presentationWarning;
         _presentationCommitted = presentationCommitted;
+        _namedGroups=namedGroups;
         _profiles.CollectionChanged += ProfilesChanged;
         _routes.CollectionChanged += RoutesChanged;
         Schedule();
@@ -161,7 +184,7 @@ internal sealed class RouteTargetLabelProjection : IDisposable
         var apply = all ? current : current.Where(_pending.Contains).ToArray();
         _pending.Clear();
         if (!trusted) _catalog = null;
-        else if (rebuild || _catalog is null) _catalog = new RouteTargetLabelCatalog(_profiles);
+        else if (rebuild || _catalog is null) _catalog = new RouteTargetLabelCatalog(_profiles,_namedGroups?.Invoke());
         var catalog = _catalog;
         bool warning = false;
         foreach (var route in apply)

@@ -4,7 +4,7 @@ public static class ProcessRuleCompiler
 {
     public static IReadOnlyList<string> Compile(
         IEnumerable<WindowsAppRoute> routes,
-        IReadOnlyDictionary<string, SubscriptionRecord> subscriptions)
+        IReadOnlyDictionary<string, SubscriptionRecord> subscriptions, IReadOnlySet<string>? namedGroupIds = null)
     {
         var rules = new List<string>();
         var processes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -15,7 +15,7 @@ public static class ProcessRuleCompiler
             {
                 throw new InvalidDataException(L.T("请输入不含逗号的 Windows .exe 进程名，例如 chrome.exe"));
             }
-            var target = CompileTarget(route.Target, subscriptions, route.DisplayName);
+            var target = CompileTarget(route.Target, subscriptions, route.DisplayName, namedGroupIds);
             if (!processes.TryAdd(name, target))
             {
                 if (processes[name] != target) throw new InvalidDataException(L.F($"应用规则重复且目标冲突：{name}"));
@@ -33,7 +33,7 @@ public static class ProcessRuleCompiler
         !name.Any(ch => char.IsControl(ch) || ch is ',' or '/' or '\\' or ':' or '*' or '?' or '"' or '<' or '>' or '|');
 
     internal static WindowsAppRoute NormalizeForSave(WindowsAppRoute route,
-        IEnumerable<SubscriptionRecord> subscriptions)
+        IEnumerable<SubscriptionRecord> subscriptions, IReadOnlySet<string>? namedGroupIds = null)
     {
         var name = Path.GetFileName(route.ProcessName.Trim());
         if (name != name.Trim() || !IsValidProcessName(name))
@@ -53,14 +53,14 @@ public static class ProcessRuleCompiler
         var targets = normalized.Target.Kind is RouteKind.Automatic or RouteKind.FixedNode
             ? subscriptions.ToDictionary(record => record.Id, StringComparer.Ordinal)
             : new Dictionary<string, SubscriptionRecord>();
-        _ = CompileTarget(normalized.Target, targets, normalized.DisplayName);
+        _ = CompileTarget(normalized.Target, targets, normalized.DisplayName, namedGroupIds);
         return normalized;
     }
 
     public static string CompileTarget(
         RouteTarget target,
         IReadOnlyDictionary<string, SubscriptionRecord> subscriptions,
-        string owner)
+        string owner, IReadOnlySet<string>? namedGroupIds = null)
     {
         return target.Kind switch
         {
@@ -68,8 +68,16 @@ public static class ProcessRuleCompiler
             RouteKind.Block => "REJECT",
             RouteKind.Automatic => AutomaticGroup(target, subscriptions, owner),
             RouteKind.FixedNode => FixedGroup(target, subscriptions, owner),
+            RouteKind.NamedGroup => NamedGroup(target,namedGroupIds),
             _ => throw new InvalidDataException(L.F($"{owner} 的分流目标无效")),
         };
+    }
+
+    private static string NamedGroup(RouteTarget target, IReadOnlySet<string>? ids)
+    {
+        var id = NamedExitGroupGraph.RouteGroup(target);
+        if (ids is null || !ids.Contains(id)) throw new InvalidDataException(L.T("自定义策略组不可用，请重新选择。"));
+        return NamedExitGroupGraph.RuntimeGroup(id);
     }
 
     public static string AutomaticGroup(RouteTarget target, IReadOnlyDictionary<string, SubscriptionRecord> subscriptions, string owner)

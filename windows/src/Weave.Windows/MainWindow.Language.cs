@@ -30,8 +30,9 @@ public sealed partial class MainWindow
             RefreshOptions(RoutingSelector, new[] { L.T("规则"), L.T("全局"), L.T("直连") });
             // A temporary SelectedIndex=-1 must not clear the user's fixed-node selection.
             var initialized = _initialized; _initialized = false;
-            try { RefreshOptions(RouteTargetModeComboBox, new[] { L.T("自动测速"), L.T("固定节点"), L.T("直连"), L.T("阻止") }); }
+            try { RefreshOptions(RouteTargetModeComboBox, new[] { L.T("自动测速"), L.T("固定节点"), L.T("直连"), L.T("阻止"), L.T("策略组") }); }
             finally { _initialized = initialized; }
+            RouteNamedGroupComboBox.Header = L.T("策略组");
             foreach (var record in _model.Subscriptions) record.RefreshLanguage();
             foreach (var route in _model.AppRoutes) route.RefreshLanguage();
             RefreshServices();

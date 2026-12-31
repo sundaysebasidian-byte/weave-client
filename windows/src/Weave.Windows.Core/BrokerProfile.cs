@@ -18,7 +18,9 @@ public sealed record BrokerSettings(RoutingMode RoutingMode, bool Ipv6Enabled, b
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     string? CustomBootstrapDns = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    string[]? DefaultGroupNodeIds = null);
+    string[]? DefaultGroupNodeIds = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    NamedExitGroup[]? NamedGroups = null);
 
 public sealed record BrokerProfile(BrokerSubscription[] Subscriptions, BrokerAppRoute[] AppRoutes,
     string? SelectedSubscriptionId, string? SelectedNodeId, BrokerSettings Settings)
@@ -29,7 +31,11 @@ public sealed record BrokerProfile(BrokerSubscription[] Subscriptions, BrokerApp
         MihomoConfigBuilder.ValidateDnsOptions(options);
         var activeRoutes = options.RoutingMode == RoutingMode.Rule ? routes : [];
         var required = MihomoConfigBuilder.RequiredSubscriptions(subscriptions, activeRoutes, subscriptionId, options);
+        var named=NamedExitGroupGraph.ForConnection(subscriptions,activeRoutes,subscriptionId,options);
+        var namedIds=named.Groups.Select(g=>g.Id).ToHashSet(StringComparer.Ordinal);
         _ = DefaultNodeSubset.Validate(required.FirstOrDefault(record=>record.Id==subscriptionId), nodeId, options);
+        // The broker needs policy IDs and resolved source references, not display labels.
+        var wireGroups=options.NamedGroups.Where(g=>namedIds.Contains(g.Id)).Select(g=>g with {Name=g.Id}).ToArray();
         return new(required.Select(item => new BrokerSubscription(item.Id, item.ProviderYaml,
                 item.Nodes.Select(node => new BrokerNode(node.Id, node.RawName, node.Protocol)).ToArray())).ToArray(),
             activeRoutes.Select(route => new BrokerAppRoute(route.ProcessName, route.Target.Kind,
@@ -45,7 +51,8 @@ public sealed record BrokerProfile(BrokerSubscription[] Subscriptions, BrokerApp
                     new BrokerServiceRoute(route.Id, route.Entries, route.Target.Kind, route.Target.SubscriptionId, route.Target.NodeId, route.Target.Words, route.FromList)).ToArray() : null,
                 options.NameRulesText, options.AutomaticStrategy, options.DnsBootstrap,
                 options.DnsBootstrap == DnsBootstrapProfile.Custom ? options.CustomBootstrapDns : null,
-                options.DefaultGroupNodeIds.Count > 0 ? options.DefaultGroupNodeIds.ToArray() : null));
+                options.DefaultGroupNodeIds.Count > 0 ? options.DefaultGroupNodeIds.ToArray() : null,
+                wireGroups.Length==0?null:wireGroups));
     }
 
     public RuntimeBundle Build(string runtimeDirectory, string installedGeoDataDirectory)
@@ -54,6 +61,7 @@ public sealed record BrokerProfile(BrokerSubscription[] Subscriptions, BrokerApp
             !Enum.IsDefined(Settings.RoutingMode) || !Enum.IsDefined(Settings.DnsProfile) || !Enum.IsDefined(Settings.AutomaticStrategy) ||
             !Enum.IsDefined(Settings.DnsBootstrap) || (Settings.DnsBootstrap != DnsBootstrapProfile.Custom && Settings.CustomBootstrapDns is not null) ||
             Settings.DefaultGroupNodeIds is { Length: < 2 or > DefaultNodeSubset.MaxMembers } ||
+            Settings.NamedGroups is {Length: <1 or >NamedExitGroupGraph.MaxGroups} ||
             Settings.DomainRules is null || Settings.DomainRules.Length > 512 * 1024 || Settings.NameRules is null || Settings.NameRules.Length > 128 * 1024) throw Invalid();
         if (Settings.RoutingMode != RoutingMode.Rule && (AppRoutes.Length != 0 || Settings.DomainRules.Length != 0 || Settings.Services is not null)) throw Invalid();
         CheckId(SelectedSubscriptionId);
@@ -112,18 +120,29 @@ public sealed record BrokerProfile(BrokerSubscription[] Subscriptions, BrokerApp
             DnsProfile = Settings.DnsProfile, CustomDnsEndpoint = Settings.CustomDnsEndpoint,
             DnsBootstrap = Settings.DnsBootstrap, CustomBootstrapDns = Settings.CustomBootstrapDns,
             DefaultGroupNodeIds = Settings.DefaultGroupNodeIds ?? [],
+            NamedGroups=Settings.NamedGroups ?? [],
             DomainRules = DomainRoute.Parse(Settings.DomainRules),
             ChainEntrySubscriptionId = Settings.ChainEntrySubscriptionId, ChainEntryNodeId = Settings.ChainEntryNodeId,
         };
         var required = MihomoConfigBuilder.RequiredSubscriptions(records, routes, SelectedSubscriptionId, options);
         if (!required.Select(record => record.Id).ToHashSet(StringComparer.Ordinal).SetEquals(records.Select(record => record.Id))) throw Invalid();
         var byId = records.ToDictionary(record => record.Id, StringComparer.Ordinal);
-        _ = ProcessRuleCompiler.Compile(routes, byId);
+        var named=NamedExitGroupGraph.ForConnection(records,routes,SelectedSubscriptionId,options);
+        var namedIds=named.Groups.Select(g=>g.Id).ToHashSet(StringComparer.Ordinal);
+        if(namedIds.Count!=(Settings.NamedGroups?.Length??0))throw Invalid();
+        _ = ProcessRuleCompiler.Compile(routes, byId,namedIds);
         if (Settings.RoutingMode != RoutingMode.Direct)
         {
-            if (SelectedSubscriptionId is null || !byId.TryGetValue(SelectedSubscriptionId, out var selected)) throw Invalid();
-            if (SelectedNodeId is not null && selected.Nodes.All(node => node.Id != SelectedNodeId)) throw Invalid();
-            if (ProxyChain.Enabled(options)) _ = ProxyChain.Build(byId, selected, SelectedNodeId, options);
+            if(NamedExitGroupGraph.SelectedGroup(SelectedSubscriptionId) is not null)
+            {
+                if(SelectedNodeId is not null || ProxyChain.Enabled(options) || options.DefaultGroupNodeIds.Count!=0)throw Invalid();
+            }
+            else
+            {
+                if (SelectedSubscriptionId is null || !byId.TryGetValue(SelectedSubscriptionId, out var selected)) throw Invalid();
+                if (SelectedNodeId is not null && selected.Nodes.All(node => node.Id != SelectedNodeId)) throw Invalid();
+                if (ProxyChain.Enabled(options)) _ = ProxyChain.Build(byId, selected, SelectedNodeId, options);
+            }
         }
         else if (records.Count != 0 || Settings.ChainEntrySubscriptionId is not null || Settings.ChainEntryNodeId is not null) throw Invalid();
         return new MihomoConfigBuilder().Build(records, routes, SelectedSubscriptionId, SelectedNodeId, options, runtimeDirectory);
@@ -134,7 +153,8 @@ public sealed record BrokerProfile(BrokerSubscription[] Subscriptions, BrokerApp
         CheckId(subscriptionId);
         CheckId(nodeId);
         if (kind is RouteKind.Direct or RouteKind.Block && (subscriptionId is not null || nodeId is not null) ||
-            kind == RouteKind.Automatic && nodeId is not null || words is not null && (kind != RouteKind.Automatic || words.Length == 0 || SubscriptionOptions.NormalizeWords(words) != words)) throw Invalid();
+            kind == RouteKind.Automatic && nodeId is not null ||
+            kind == RouteKind.NamedGroup && (NamedExitGroupGraph.SelectedGroup(subscriptionId) is null || nodeId is not null || words is not null) || words is not null && (kind != RouteKind.Automatic || words.Length == 0 || SubscriptionOptions.NormalizeWords(words) != words)) throw Invalid();
         return new() { Kind = kind, SubscriptionId = subscriptionId, NodeId = nodeId, Words = words };
     }
 

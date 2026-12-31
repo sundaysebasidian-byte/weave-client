@@ -16,9 +16,11 @@ internal sealed record BackupContent(
 {
     /// <summary>Entries that this app cannot use.</summary>
     internal int Skipped { get; init; }
+    internal IReadOnlyList<NamedExitGroup> Groups { get; init; } = [];
+    internal bool GroupsVerified { get; init; } = true;
     internal int RuleCount => Lines(Rules).Count();
     internal int NameCount => Lines(NameRules).Count();
-    internal bool IsEmpty => Subscriptions.Count + RuleCount + NameCount + Services.Count + Apps.Count == 0;
+    internal bool IsEmpty => Subscriptions.Count + RuleCount + NameCount + Services.Count + Apps.Count + Groups.Count == 0 && GroupsVerified;
 
     internal static IEnumerable<string> Lines(string text) =>
         text.Split('\n', '\r').Select(line => line.Trim()).Where(line => line.Length > 0 && line[0] != '#');
@@ -41,12 +43,20 @@ internal static partial class BackupDocument
 
     internal static Dictionary<string, string> Write(BackupContent content, RoutingMode mode, DateTimeOffset now, string version)
     {
+        var groups = EncodeNamedGroups(content);
         var references = content.Subscriptions.ToDictionary(record => record.Id, NodeKeys, StringComparer.Ordinal);
         JsonObject? Target(RouteTarget target)
         {
             var label = target.Kind switch { RouteKind.Direct => "直连", RouteKind.Block => "阻止", _ => "自动选择" };
             if (target.Kind is RouteKind.Direct or RouteKind.Block)
                 return new() { ["kind"] = target.Kind == RouteKind.Direct ? "DIRECT" : "BLOCK", ["label"] = label };
+            if (target.Kind==RouteKind.NamedGroup)
+            {
+                var group=NamedExitGroupGraph.RouteGroup(target);
+                var match=content.Groups.SingleOrDefault(g=>g.Id==group) ??
+                    throw new InvalidDataException(L.T("策略组不可用"));
+                return new() { ["kind"]="GROUP", ["label"]=match.Name, ["group"]=group };
+            }
             if (target.IsShared) return new() { ["kind"] = "AUTO", ["label"] = label, ["subscription"] = target.SubscriptionId };
             if (target.SubscriptionId is not { } id || !references.TryGetValue(id, out var keys)) return null;
             if (target.Kind == RouteKind.Automatic) return new() { ["kind"] = "AUTO", ["label"] = label, ["subscription"] = PublicId(id) };
@@ -117,7 +127,7 @@ internal static partial class BackupDocument
         {
             [Manifest] = manifest.ToJsonString(Json), ["subscriptions.json"] = subscriptions.ToJsonString(Json), ["routes.json"] = "[]",
             ["settings.json"] = settings.ToJsonString(Json), ["local-rules.json"] = rules.ToJsonString(Json), ["rule-sets.json"] = "[]",
-            ["custom-groups.json"] = "[]", ["policy-packs.json"] = "[]",
+            ["custom-groups.json"] = groups.ToJsonString(Json), ["policy-packs.json"] = "[]",
         };
     }
 
@@ -164,11 +174,16 @@ internal static partial class BackupDocument
             known.TryAdd(id, existing);
         }
 
+        var decoded = DecodeNamedGroups(Rows("custom-groups.json"),current,known,library);
+        skipped += decoded.Skipped;
         RouteTarget? Target(JsonNode? value)
         {
             var kind = (string?)value?["kind"];
             if (kind == "DIRECT") return RouteTarget.Direct();
             if (kind == "BLOCK") return RouteTarget.Block();
+            if (kind=="GROUP")
+                return value?["group"] is JsonValue g && g.TryGetValue<string>(out var group) &&
+                    decoded.Resolved.Contains(group) ? RouteTarget.NamedGroup(group) : null;
             var limit = (string?)value?["words"] is { Length: > 0 } text ? SubscriptionOptions.NormalizeWords(text) : null;
             if (kind == "AUTO" && (string?)value?["subscription"] == RouteTarget.AllSubscriptions) return RouteTarget.Automatic(RouteTarget.AllSubscriptions, limit);
             if ((string?)value?["subscription"] is not { } id || !known.TryGetValue(id, out var record)) return null;
@@ -229,8 +244,8 @@ internal static partial class BackupDocument
             if (Target(row["target"]) is { } exit) apps.Add(new() { ProcessName = process, DisplayName = Text(row, "name"), Target = exit }); else skipped++;
         }
         // Android routes apps by package, and its rule sets and groups have no counterpart here.
-        skipped += Rows("routes.json").Count + Rows("rule-sets.json").Count + Rows("custom-groups.json").Count + Rows("policy-packs.json").Count;
-        return new(added, string.Join('\n', rules), names, services, apps) { Skipped = skipped };
+        skipped += Rows("routes.json").Count + Rows("rule-sets.json").Count + Rows("policy-packs.json").Count;
+        return new(added, string.Join('\n', rules), names, services, apps) { Skipped = skipped, Groups = decoded.Adds };
     }
 
     private static string Text([NotNull] JsonNode? row, string key) => (string?)(row ?? throw new JsonException())[key] ?? throw new JsonException();

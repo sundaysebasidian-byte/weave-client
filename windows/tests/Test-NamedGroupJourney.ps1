@@ -1,0 +1,306 @@
+# Fresh actual hosted WinUI workflow, no demo/seed/test-specific product hook.
+#Requires -Version 7.4
+param([Parameter(Mandatory)][string]$AppPath,[Parameter(Mandatory)][string]$OutputDirectory)
+$ErrorActionPreference='Stop';Set-StrictMode -Version Latest
+function Need([bool]$ok,[string]$why){if(!$ok){throw $why}}
+Need ($env:GITHUB_ACTIONS-ceq'true'-and$env:RUNNER_OS-ceq'Windows'-and$env:GITHUB_REPOSITORY-ceq'sundaysebasidian-byte/weave-client') 'Only exact disposable hosted Windows repo'
+$exe=(Get-Item -LiteralPath $AppPath).FullName
+Need ((Get-Item -LiteralPath $exe).VersionInfo.ProductVersion.Split('+')[0] -in @('0.5.13','0.5.13.0')) 'Exact new portable product GUI'
+$install=Split-Path $exe -Parent;$workspace=[IO.Path]::GetFullPath($env:GITHUB_WORKSPACE)
+Need ($install-ieq(Join-Path $workspace 'windows\artifacts\x64')) 'Exact hosted portable binary'
+$out=[IO.Path]::GetFullPath($OutputDirectory)
+Need ($out-ieq(Join-Path $workspace 'windows\artifacts\named-group-journey')-and!(Test-Path -LiteralPath $out)) 'Fresh exact synthetic evidence folder'
+$root=Join-Path $env:RUNNER_TEMP ('weave-named-journey-'+[Guid]::NewGuid().ToString('N'))
+Need (!(Test-Path -LiteralPath $root)) 'Fresh synthetic local data root'
+New-Item -ItemType Directory -Path $out,$root|Out-Null
+[IO.File]::WriteAllText((Join-Path $root 'close-behavior.txt'),'exit')
+[IO.File]::WriteAllText((Join-Path $root 'windows-update-preference'),'0')
+Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes,System.Windows.Forms,System.Drawing
+$U=[System.Windows.Automation.AutomationElement];$T=[System.Windows.Automation.TreeScope];$Type=[System.Windows.Automation.ControlType]
+$ButtonType=$Type::Button;$EditType=$Type::Edit;$ListItemType=$Type::ListItem
+Add-Type -Namespace WeaveDogfood -Name Native -MemberDefinition @'
+[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr hwnd,out uint pid);
+[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow();
+[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool SetForegroundWindow(System.IntPtr hwnd);
+[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool SetWindowPos(System.IntPtr h,System.IntPtr after,int x,int y,int cx,int cy,uint flags);
+'@
+$names=@('WEAVE_DATA_ROOT','WEAVE_PREVIEW_LANGUAGE','WEAVE_UI_CAPTURE','WEAVE_PREVIEW_DEMO','WEAVE_PREVIEW_LIBRARY','WEAVE_PREVIEW_STATE','WEAVE_UI_SELF_TEST','WEAVE_PREVIEW_PAGE')
+$before=@{};foreach($n in $names){$before[$n]=[Environment]::GetEnvironmentVariable($n)}
+$gui=$null;$stage='initial';$success=$false;$results=[Collections.Generic.List[object]]::new()
+function Mark([string]$name,[hashtable]$fields=@{}){
+ $row=[ordered]@{stage=$name;utc=[DateTime]::UtcNow.ToString('o')}
+ foreach($k in $fields.Keys){$row[$k]=$fields[$k]}
+ $results.Add([pscustomobject]$row)
+ ConvertTo-Json -InputObject @($results.ToArray()) -Depth 6|Set-Content -LiteralPath (Join-Path $out 'named-group-rows.json')
+}
+function ReadWindow{
+ $gui.Refresh();Need (!$gui.HasExited -and $gui.MainWindowHandle-ne [IntPtr]::Zero) 'Owned application window unavailable'
+ $w=$U::FromHandle($gui.MainWindowHandle)
+ Need ($null-ne $w -and $w.Current.ProcessId-eq $gui.Id) 'Exact owned native GUI window'
+ $w
+}
+function WaitElement([string]$property,[string]$value,$control=$null,[int]$ms=10000,[bool]$enabled=$true){
+ $deadline=[DateTime]::UtcNow.AddMilliseconds($ms)
+ do{
+  try{
+   $rootElement=ReadWindow
+   $prop=if($property-ceq'Id'){$U::AutomationIdProperty}else{$U::NameProperty}
+   $condition=[System.Windows.Automation.PropertyCondition]::new($prop,$value)
+   $rows=@($rootElement.FindAll($T::Descendants,$condition))
+   if(!$rows.Count){
+    # Popup menus/dialogs can have separate native roots. Enumerate only
+    # this installed process's top-level UIA owners, never unrelated apps.
+    $owned=[System.Windows.Automation.PropertyCondition]::new($U::ProcessIdProperty,$gui.Id)
+    $tops=$U::RootElement.FindAll($T::Children,$owned)
+    $rows=@(foreach($top in $tops){$top.FindAll($T::Descendants,$condition)|ForEach-Object{$_}})
+   }
+   $matches=@($rows| Where-Object { $_.Current.ProcessId -eq $gui.Id -and (!$enabled -or $_.Current.IsEnabled) -and ($null-eq$control -or $_.Current.ControlType -eq $control) })
+   $visible=@($matches|Where-Object {-not $_.Current.IsOffscreen})
+   if($visible.Count-gt 1){throw ('Ambiguous live native peer: '+$value)}
+   if($visible.Count-eq 1){return $visible[0]}
+   if($matches.Count-eq 1){
+    $scroll=$null
+    if($matches[0].TryGetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern,[ref]$scroll)){$scroll.ScrollIntoView()}
+    else{
+     $walk=[System.Windows.Automation.TreeWalker]::RawViewWalker;$ancestor=$matches[0];$ownedContent=$null
+     for($i=0;$i-lt 32-and$null-ne$ancestor;$i++){
+      Need ($ancestor.Current.ProcessId-eq$gui.Id) 'Foreign scroll ancestor rejected'
+      if($ancestor.Current.AutomationId-cin@('ContentScroll','NamedGroupEditorScroll')){$ownedContent=$ancestor;break}
+      $ancestor=$walk.GetParent($ancestor)
+     }
+     if($null-ne$ownedContent-and$ownedContent.TryGetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern,[ref]$scroll)){
+      if($scroll.Current.VerticallyScrollable){$scroll.Scroll([System.Windows.Automation.ScrollAmount]::NoAmount,[System.Windows.Automation.ScrollAmount]::SmallIncrement)}
+     }
+    }
+   }
+  }catch [System.Windows.Automation.ElementNotAvailableException] {}
+  Start-Sleep -Milliseconds 50
+ }while([DateTime]::UtcNow-lt $deadline)
+ throw ('Expected native control not found: '+$property+' '+$value)
+}
+function Pattern($element,$pattern){
+ $v=$null;Need ($element.TryGetCurrentPattern($pattern,[ref]$v)) ('UIA pattern absent: '+$pattern.ProgrammaticName)
+ return ,$v
+}
+function InvokePeer($e){(Pattern $e ([System.Windows.Automation.InvokePattern]::Pattern)).Invoke()}
+function Navigate([string]$id){(Pattern (WaitElement Id $id $null) ([System.Windows.Automation.SelectionItemPattern]::Pattern)).Select()}
+$inputEvidence=[Collections.Generic.List[object]]::new()
+function InputCanonical([string]$content,[bool]$multiline){
+ if(!$multiline){return $content}
+ $text=$content.Replace("`r`n","`n").Replace("`r","`n")
+ # WinUI's native multiline provider may expose one terminal line separator.
+ # Preserve every interior character and every nonterminal separator.
+ if($text.EndsWith("`n",[StringComparison]::Ordinal)){$text=$text.Substring(0,$text.Length-1)}
+ return $text
+}
+function ValuePeer([string]$id,[string]$value,[bool]$multiline=$false){
+ $p=Pattern (WaitElement Id $id $EditType) ([System.Windows.Automation.ValuePattern]::Pattern)
+ Need (!$p.Current.IsReadOnly) 'Actual native editable text field'
+ $expected=InputCanonical $value $multiline;$actual='';$mode='value';$matched=$false
+ # One explicit write, never repeatedly overwrite while polling. UIA may
+ # return its pre-write cache until the WinUI dispatcher commits the edit.
+ $inputValue=if($multiline){$value.Replace("`r`n","`n").Replace("`r","`n").Replace("`n","`r`n")}else{$value}
+ $p.SetValue($inputValue)
+ $until=[DateTime]::UtcNow.AddSeconds(5)
+ do{
+  $fresh=WaitElement Id $id $EditType 1000
+  $v=Pattern $fresh ([System.Windows.Automation.ValuePattern]::Pattern)
+  $actual=InputCanonical ([string]$v.Current.Value) $multiline
+  if($actual-ceq$expected){$matched=$true;break}
+  if($multiline){
+   $tp=$null
+   if($fresh.TryGetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern,[ref]$tp)){
+    $text=InputCanonical ([string]$tp.DocumentRange.GetText(-1)) $true
+    if($text-ceq$expected){$matched=$true;$mode='text-pattern';$actual=$text;break}
+   }
+  }
+  Start-Sleep -Milliseconds 50
+ }while([DateTime]::UtcNow-lt$until)
+ $sha={param([string]$v)[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($v))).ToLowerInvariant()}
+ $inputEvidence.Add([ordered]@{field=$id;multiline=$multiline;readback=$mode;matched=$matched;expectedChars=$expected.Length;actualChars=$actual.Length;expectedSHA256=(&$sha $expected);actualSHA256=(&$sha $actual)})
+ [IO.File]::WriteAllText((Join-Path $out 'named-group-input-readbacks.json'),(ConvertTo-Json -InputObject @($inputEvidence.ToArray()) -Depth 6),[Text.UTF8Encoding]::new($false))
+ Need $matched ('Actual native field content did not match: '+$id+' expected/observed chars '+$expected.Length+'/'+$actual.Length)
+}
+function Frame([string]$name){
+ # Actual normal installed window, no synthetic rendering or scene override.
+ $w=ReadWindow;$r=$w.Current.BoundingRectangle;$handle=$gui.MainWindowHandle
+ [uint32]$owner=0
+ Need ([WeaveDogfood.Native]::GetWindowThreadProcessId($handle,[ref]$owner)-ne 0-and$owner-eq$gui.Id) 'Owned actual screenshot window'
+ if([WeaveDogfood.Native]::GetForegroundWindow()-ne$handle){$null=[WeaveDogfood.Native]::SetForegroundWindow($handle);Start-Sleep -Milliseconds 150}
+ # A black/wrong desktop must not be treated as actual optics. UIA and data
+ # observations still remain available if the hosted desktop will not focus.
+ if([WeaveDogfood.Native]::GetForegroundWindow()-ne$handle){return @{observed=$false;reason='owned-window-not-foreground'}}
+ Need ($r.Width-ge 200-and$r.Height-ge 200) 'Actual native window bounds'
+ $bm=[Drawing.Bitmap]::new([int]$r.Width,[int]$r.Height);$g=[Drawing.Graphics]::FromImage($bm)
+ try{$g.CopyFromScreen([int]$r.X,[int]$r.Y,0,0,$bm.Size);$p=Join-Path $out ('named-group-'+$name+'.png');$bm.Save($p);return @{observed=$true;sha256=(Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash.ToLowerInvariant();width=$bm.Width;height=$bm.Height}}
+ catch [System.ComponentModel.Win32Exception]{return @{observed=$false;reason='native-capture-failed'}}
+ finally {$g.Dispose();$bm.Dispose()}
+}
+
+function NewGui{
+ $env:WEAVE_DATA_ROOT=$root;$env:WEAVE_PREVIEW_LANGUAGE='en';$env:WEAVE_UI_CAPTURE=Join-Path $out ('ready-'+[Guid]::NewGuid().ToString('N')+'.png')
+ foreach($n in ('WEAVE_PREVIEW_DEMO','WEAVE_PREVIEW_LIBRARY','WEAVE_PREVIEW_STATE','WEAVE_UI_SELF_TEST','WEAVE_PREVIEW_PAGE')){[Environment]::SetEnvironmentVariable($n,$null)}
+ $p=Start-Process -FilePath $exe -WorkingDirectory $install -PassThru
+ $d=[DateTime]::UtcNow.AddSeconds(30)
+ do{
+  $p.Refresh();Need (!$p.HasExited) 'Normal named group app exited prematurely'
+  if($p.MainWindowHandle-ne[IntPtr]::Zero-and(Test-Path -LiteralPath ($env:WEAVE_UI_CAPTURE+'.ready'))){
+   [uint32]$ownerPid=0;$null=[WeaveDogfood.Native]::GetWindowThreadProcessId($p.MainWindowHandle,[ref]$ownerPid)
+   Need ($ownerPid-eq$p.Id) 'Exact own portable GUI before hosted fit'
+   $area=[System.Windows.Forms.Screen]::FromHandle($p.MainWindowHandle).WorkingArea
+   $w=[Math]::Min($area.Width-24,980);$h=[Math]::Min($area.Height-24,680)
+   Need ($w-ge760-and$h-ge600) 'Actual hosted work area is sufficient'
+   $null=[WeaveDogfood.Native]::SetWindowPos($p.MainWindowHandle,[IntPtr]::Zero,$area.X+12,$area.Y+12,$w,$h,0x14)
+   Start-Sleep -Milliseconds 250;return $p
+  }
+  Start-Sleep -Milliseconds 100
+ }while([DateTime]::UtcNow-lt$d)
+ if(!$p.HasExited){$p.Kill($true);$null=$p.WaitForExit(10000)};throw 'Actual GUI not ready'
+}
+function SelectItem($e){(Pattern $e ([System.Windows.Automation.SelectionItemPattern]::Pattern)).Select()}
+function ChooseCombo([string]$id,[string]$option){
+ $e=WaitElement Id $id;$p=Pattern $e ([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
+ if($p.Current.ExpandCollapseState-ne[System.Windows.Automation.ExpandCollapseState]::Expanded){$p.Expand()}
+ SelectItem (WaitElement Name $option $ListItemType)
+}
+function ExactRow([string]$list,[string]$label,[bool]$prefix=$false){
+ $deadline=[DateTime]::UtcNow.AddSeconds(10)
+ do{
+  try{
+   $parent=WaitElement Id $list;$condition=[System.Windows.Automation.PropertyCondition]::new($U::ControlTypeProperty,$ListItemType)
+   $rows=@($parent.FindAll($T::Descendants,$condition)|Where-Object{$_.Current.ProcessId-eq$gui.Id})
+   $matches=@(foreach($r in $rows){
+    $names=@($r.Current.Name)
+    $texts=$r.FindAll($T::Descendants,[System.Windows.Automation.PropertyCondition]::new($U::ControlTypeProperty,$Type::Text))
+    foreach($t in $texts){if($t.Current.ProcessId-eq$gui.Id){$names+=@($t.Current.Name)}}
+    if(@($names|Where-Object{if($prefix){!([string]::IsNullOrEmpty($_))-and$_.StartsWith($label,[StringComparison]::Ordinal)}else{$_-ceq$label}}).Count){$r}
+   })
+   Need ($matches.Count-le1) 'Exact named group list item ambiguity'
+   if($matches.Count-eq1){$row=$matches[0];if($row.Current.IsOffscreen){$scroll=$null;if($row.TryGetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern,[ref]$scroll)){$scroll.ScrollIntoView()}}else{return $row}}
+  }catch [System.Windows.Automation.ElementNotAvailableException]{}
+  Start-Sleep -Milliseconds 80
+ }while([DateTime]::UtcNow-lt$deadline)
+ throw ('Exact native list-row label missing: '+$list+' / '+$label)
+}
+function FileDigest($file){
+ if(!(Test-Path -LiteralPath $file -PathType Leaf)){return ''}
+ $stream=$null
+ try{
+  $stream=[IO.FileStream]::new($file,[IO.FileMode]::Open,[IO.FileAccess]::Read,([IO.FileShare]::ReadWrite-bor[IO.FileShare]::Delete))
+  return [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($stream)).ToLowerInvariant()
+ }catch [IO.IOException]{return ''}
+ finally{if($stream){$stream.Dispose()}}
+}
+function WaitHome{
+ $d=[DateTime]::UtcNow.AddSeconds(12)
+ do{try{$e=WaitElement Id 'ExitButton' $ButtonType 1000
+  if($e.Current.Name.Contains('QA cross policy')){return $e}
+ }catch{}
+ Start-Sleep -Milliseconds 100
+ }while([DateTime]::UtcNow-lt$d)
+ throw 'Expected actual named group Home selection'
+}
+function VerifyOrder{
+ $b=ExactRow 'NamedGroupMembers' '✓ QA Provider B / Node B'
+ $a=ExactRow 'NamedGroupMembers' 'QA Provider A / Node A'
+ Need ($b.Current.BoundingRectangle.Y-lt$a.Current.BoundingRectangle.Y) 'Actual ordered B above A'
+ return @{manualSelected='B';memberA=$true;Btop=$b.Current.BoundingRectangle.Y;Atop=$a.Current.BoundingRectangle.Y}
+}
+function VerifyRoute{
+ $null=WaitElement Name 'Policy group: QA cross policy' $Type::Text 12000
+ $null=WaitElement Name 'synthetic-qa.exe' $Type::Text 12000
+}
+function WaitChanged($file,$old){
+ $d=[DateTime]::UtcNow.AddSeconds(20)
+ do{$v=FileDigest $file;if($v-and$v-cne$old){return $v};Start-Sleep -Milliseconds 100}while([DateTime]::UtcNow-lt$d)
+ throw ('Expected actual DPAPI persistence: '+(Split-Path $file -Leaf))
+}
+function ImportOne([string]$name,[string]$node,[int]$port,[bool]$first){
+ if($first){InvokePeer (WaitElement Id 'ConnectButton' $ButtonType)}
+ else{Navigate 'Nav1';InvokePeer (WaitElement Id 'AddSubscriptionButton' $ButtonType)}
+ $exp=WaitElement Id 'PasteConfigurationExpander';$ep=Pattern $exp ([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
+ if($ep.Current.ExpandCollapseState-ne[System.Windows.Automation.ExpandCollapseState]::Expanded){$ep.Expand()}
+ ValuePeer 'SubscriptionNameBox' $name
+ $yaml='proxies:'+[char]10+'- {name: '+$node+', type: http, server: 127.0.0.1, port: '+$port+'}'+[char]10
+ ValuePeer 'SubscriptionTextBox' $yaml $true
+ $old=FileDigest (Join-Path $root 'subscriptions.bin')
+ InvokePeer (WaitElement Name 'Import text' $ButtonType)
+ return (WaitChanged (Join-Path $root 'subscriptions.bin') $old)
+}
+function Quit{
+ $h=$gui.MainWindowHandle;[uint32]$ownerPid=0;Need ([WeaveDogfood.Native]::GetWindowThreadProcessId($h,[ref]$ownerPid)-ne0-and$ownerPid-eq$gui.Id) 'Exact owner before normal GUI retirement'
+ Need ($gui.CloseMainWindow()-and$gui.WaitForExit(15000)-and$gui.ExitCode-eq0) 'Actual normal own GUI retirement'
+}
+$store=Join-Path $root 'named-exit-groups.bin'
+try{
+ $gui=NewGui;$stage='actual-import-two-profiles'
+ Need ((WaitElement Id 'ConnectButton' $ButtonType).Current.Name-ceq'Import subscription') 'Actual first launch empty'
+ $v1=ImportOne 'QA Provider A' 'Node A' 1 $true
+ $v2=ImportOne 'QA Provider B' 'Node B' 2 $false
+ Need ($v1-cne$v2) 'Two actual distinct persisted synthetic provider imports'
+ Mark 'two-imports' @{firstVaultSHA256=$v1;secondVaultSHA256=$v2}
+ $stage='actual-native-group-create'
+ Navigate 'Nav3';InvokePeer (WaitElement Id 'NamedGroupsRow' $ButtonType)
+ InvokePeer (WaitElement Id 'NamedGroupCreate' $ButtonType)
+ ValuePeer 'NamedGroupName' 'QA cross policy'
+ ChooseCombo 'NamedGroupStrategy' 'Manual'
+ SelectItem (ExactRow 'NamedGroupCandidates' 'QA Provider A / Node A')
+ InvokePeer (WaitElement Id 'NamedGroupAdd' $ButtonType)
+ SelectItem (ExactRow 'NamedGroupCandidates' 'QA Provider B / Node B')
+ InvokePeer (WaitElement Id 'NamedGroupAdd' $ButtonType)
+ SelectItem (ExactRow 'NamedGroupMembers' 'QA Provider B / Node B')
+ InvokePeer (WaitElement Id 'NamedGroupUp' $ButtonType)
+ SelectItem (ExactRow 'NamedGroupMembers' 'QA Provider B / Node B')
+ InvokePeer (WaitElement Id 'NamedGroupSelect' $ButtonType)
+ $order=VerifyOrder
+ $order.frame=Frame 'manual-group'
+ Need $order.frame.observed 'Actual normal native group edit screenshot'
+ Mark 'actual-group-edit' $order
+ InvokePeer (WaitElement Name 'Save' $ButtonType)
+ $groupSHA=WaitChanged $store ''
+ SelectItem (ExactRow 'NamedGroupCatalogList' 'QA cross policy' $true)
+ InvokePeer (WaitElement Name 'Use selected group' $ButtonType)
+ Navigate 'Nav0'
+ $null=WaitHome
+ Mark 'actual-home-group' @{storeSHA256=$groupSHA;frame=Frame 'home-policy-group'}
+ $stage='actual-named-route-save'
+ Navigate 'Nav2';InvokePeer (WaitElement Id 'AddRouteRuleButton' $ButtonType)
+ ValuePeer 'ProcessNameBox' 'synthetic-qa.exe'
+ ChooseCombo 'RouteTargetModeComboBox' 'Policy group'
+ ChooseCombo 'RouteNamedGroupComboBox' 'QA cross policy'
+ $previousRoute=FileDigest (Join-Path $root 'app-routes.bin')
+ InvokePeer (WaitElement Id 'RouteSaveButton' $ButtonType)
+ $routeSHA=WaitChanged (Join-Path $root 'app-routes.bin') $previousRoute
+ VerifyRoute
+ Mark 'actual-saved-named-route' @{routeStoreSHA256=$routeSHA;frame=Frame 'named-route'}
+ $stage='actual-normal-exit-reopen';$pidBefore=$gui.Id;Quit;$gui.Dispose();$gui=$null
+ $gui=NewGui
+ Need ($gui.Id-ne$pidBefore) 'Separate real app lifetime'
+ $null=WaitHome
+ Need ((FileDigest $store)-ceq$groupSHA-and(FileDigest (Join-Path $root 'app-routes.bin'))-ceq$routeSHA) 'Exact persisted group and route on normal reopen'
+ Navigate 'Nav3';InvokePeer (WaitElement Id 'NamedGroupsRow' $ButtonType)
+ SelectItem (ExactRow 'NamedGroupCatalogList' 'QA cross policy' $true)
+ InvokePeer (WaitElement Id 'NamedGroupEdit' $ButtonType)
+ $restored=VerifyOrder
+ $restored.oldPid=$pidBefore;$restored.newPid=$gui.Id;$restored.storeSHA256=$groupSHA;$restored.routeStoreSHA256=$routeSHA
+ $restored.frame=Frame 'reopened-group'
+ Need $restored.frame.observed 'Actual normal native reopened group screenshot'
+ Mark 'actual-restored-group' $restored
+ InvokePeer (WaitElement Name 'Cancel' $ButtonType)
+ $null=WaitElement Id 'NamedGroupCatalogList'
+ InvokePeer (WaitElement Name 'Cancel' $ButtonType)
+ Navigate 'Nav2';VerifyRoute
+ Quit;Mark 'normal-exit' @{exitCode=0}
+ $success=$true;$stage='complete'
+}finally{
+ $retired=$true;$forced=$false;$cleanup=$false
+ if($gui){if(!$gui.HasExited){$forced=$true;$gui.Kill($true);$null=$gui.WaitForExit(10000)};$retired=$gui.HasExited;$gui.Dispose()}
+ foreach($n in $names){[Environment]::SetEnvironmentVariable($n,$before[$n])}
+ $item=Get-Item -LiteralPath $root -Force
+ if($retired-and$item.FullName-ieq$root-and$item.FullName.StartsWith([IO.Path]::GetFullPath($env:RUNNER_TEMP)+'\',[StringComparison]::OrdinalIgnoreCase)-and!$item.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)-and!(@(Get-ChildItem -LiteralPath $root -Recurse -Force|Where-Object{$_.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)}).Count)){
+  Remove-Item -LiteralPath $root -Recurse -Force
+  $cleanup=!(Test-Path -LiteralPath $root)
+ }
+ [ordered]@{scope='Actual hosted portable named group UI journey, only two synthetic imports; no product network connection';allPassed=($success-and$retired-and!$forced-and$cleanup);stage=$stage;steps=$results.Count;ownedProcessesRetired=$retired;forcedRetirement=$forced;syntheticRootRemoved=$cleanup;syntheticOnly=$true}|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $out 'named-group-terminal.json')
+}
+Need ($success-and$retired-and!$forced-and$cleanup) 'Actual named group journey HOLD'

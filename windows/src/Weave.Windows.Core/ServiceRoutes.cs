@@ -130,11 +130,11 @@ internal static partial class ServiceRoutes
         }
     }
 
-    internal static IEnumerable<string> Rules(IReadOnlyList<ServiceRoute> routes, IReadOnlyDictionary<string, SubscriptionRecord> subscriptions)
+    internal static IEnumerable<string> Rules(IReadOnlyList<ServiceRoute> routes, IReadOnlyDictionary<string, SubscriptionRecord> subscriptions, IReadOnlySet<string>? namedGroupIds = null)
     {
         foreach (var route in Ordered(routes))
         {
-            var exit = ProcessRuleCompiler.CompileTarget(route.Target, subscriptions, route.DisplayName);
+            var exit = ProcessRuleCompiler.CompileTarget(route.Target, subscriptions, route.DisplayName, namedGroupIds);
             // Never resolve a name only to compare its address.
             if (route.BuiltIn)
             {

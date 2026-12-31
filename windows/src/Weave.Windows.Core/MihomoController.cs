@@ -65,6 +65,13 @@ public sealed partial class MihomoController : IDisposable
                     !group.TryGetProperty("now", out var selected) || selected.ValueKind != JsonValueKind.String ||
                     selected.GetString() != expected.Value) return null;
             }
+            foreach(var expected in bundle.RequiredOrderedGroupMembers)
+            {
+                if(!proxies.TryGetProperty(expected.Key,out var group)||group.ValueKind!=JsonValueKind.Object||
+                    !group.TryGetProperty("all",out var all)||all.ValueKind!=JsonValueKind.Array||
+                    all.GetArrayLength()!=expected.Value.Length) return null;
+                if(!all.EnumerateArray().Select(v=>v.ValueKind==JsonValueKind.String?v.GetString():null).SequenceEqual(expected.Value,StringComparer.Ordinal))return null;
+            }
             foreach (var expected in bundle.RequiredGroupMembers)
             {
                 if (!proxies.TryGetProperty(expected.Key,out var group)||group.ValueKind!=JsonValueKind.Object||

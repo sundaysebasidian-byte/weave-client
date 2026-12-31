@@ -92,7 +92,7 @@ public sealed partial class MainWindow : Window
             () => _dataLoaded && _model.LibraryViewUsable,
             work => DispatcherQueue.TryEnqueue(() => { if (!_closed) work(); }),
             () => { if (!_closed) Toast(L.T("分流出口标签未能刷新。请打开规则核对。"), MessageKind.Warning); },
-            presentationCommitted: ScheduleSavedRouteSearch);
+            presentationCommitted: ScheduleSavedRouteSearch, namedGroups: () => _model.NamedGroups?.Groups);
         InitializeChrome();
         BuildPages();
         _accentReceiveStyle = ReceiveButton.Style;
@@ -154,7 +154,8 @@ public sealed partial class MainWindow : Window
         ChainSubscription.ItemsSource = _model.Subscriptions;
         ExitSubscriptions.ItemsSource = _model.Subscriptions;
         ShareSubscriptions.ItemsSource = _model.Subscriptions;
-        RouteTargetModeComboBox.ItemsSource = new[] { L.T("自动测速"), L.T("固定节点"), L.T("直连"), L.T("阻止") };
+        RouteTargetModeComboBox.ItemsSource = new[] { L.T("自动测速"), L.T("固定节点"), L.T("直连"), L.T("阻止"), L.T("策略组") };
+        RouteNamedGroupComboBox.Header = L.T("策略组");
         RouteTargetModeComboBox.SelectedIndex = 0;
         LoadAndApplyAppearance();
         LoadDailySettings();
@@ -331,6 +332,8 @@ public sealed partial class MainWindow : Window
         if (!_initialized) return;
         RouteNodeComboBox.IsEnabled = RouteTargetModeComboBox.SelectedIndex == 1;
         RouteSubscriptionComboBox.IsEnabled = RouteTargetModeComboBox.SelectedIndex is 0 or 1;
+        RouteNamedGroupComboBox.Visibility = RouteTargetModeComboBox.SelectedIndex == 4 ? Visibility.Visible : Visibility.Collapsed;
+        RefreshRouteNamedGroupChoices();
         if (RouteTargetModeComboBox.SelectedIndex != 1)
         {
             RouteNodeComboBox.SelectedItem = null;
@@ -352,6 +355,9 @@ public sealed partial class MainWindow : Window
             {
                 2 => RouteTarget.Direct(),
                 3 => RouteTarget.Block(),
+                4 when SavedRouteEditor.TryTarget(4, null, null, _model.Subscriptions,
+                    out var namedTarget, (RouteNamedGroupComboBox.SelectedItem as SavedRouteEditor.Choice<NamedExitGroup>)?.Value, _model.NamedGroups?.Groups) => namedTarget,
+                4 => throw new InvalidDataException(L.T("请选择有效的策略组")),
                 1 when subscription is not null && RouteNodeComboBox.SelectedItem is ProxyNode node =>
                     RouteTarget.Fixed(subscription.Id, node.Id),
                 0 when subscription is not null => RouteTarget.Automatic(subscription.Id),
@@ -846,7 +852,7 @@ public sealed partial class MainWindow : Window
             return;
         }
         // Without a usable selection the connect attempt could only fail with a message nobody would see: show the window instead.
-        if (RoutingSelector.SelectedIndex != 2 && SubscriptionComboBox.SelectedItem is null)
+        if (RoutingSelector.SelectedIndex != 2 && SubscriptionComboBox.SelectedItem is null && _namedDefaultId is null)
         {
             ShowFromTray();
             return;
@@ -1150,8 +1156,8 @@ public sealed partial class MainWindow : Window
     {
         var chain = _unresolvedChain.ForStorage((ChainSubscription.SelectedItem as SubscriptionRecord)?.Id,
             (ChainNode.SelectedItem as ProxyNode)?.Id);
-        return new Preferences((SubscriptionComboBox.SelectedItem as SubscriptionRecord)?.Id ?? _missingSubscriptionId,
-            (NodeComboBox.SelectedItem as ProxyNode)?.Id ?? _missingFixedNodeId, RoutingSelector.SelectedIndex, DnsSelector.SelectedIndex,
+        return new Preferences(_namedDefaultId is { } group ? NamedExitGroupGraph.SelectionId(group) : (SubscriptionComboBox.SelectedItem as SubscriptionRecord)?.Id ?? _missingSubscriptionId,
+            _namedDefaultId is null ? (NodeComboBox.SelectedItem as ProxyNode)?.Id ?? _missingFixedNodeId : null, RoutingSelector.SelectedIndex, DnsSelector.SelectedIndex,
             Ipv6Toggle.IsOn, StunToggle.IsOn, CustomDnsBox.Text.Trim(), TunToggle.IsOn, ChinaDirectToggle.IsOn, ChainToggle.IsOn,
             chain.Subscription, chain.Node, explicitDomainDraft ?? _domainDraft.Committed, _nameRules, Math.Max(0, StrategySelector.SelectedIndex), SystemProxyToggle.IsOn, _bootstrapProfile, _bootstrapEndpoint, _defaultNodeGroups);
     }
@@ -1404,8 +1410,10 @@ public sealed partial class MainWindow : Window
         {
             var value = _model.InitialPreferences;
             if (value is null) return true; // All three stores were read; preferences genuinely absent.
+            _namedDefaultId=NamedExitGroupGraph.SelectedGroup(value.SubscriptionId);
             var record = _model.Subscriptions.FirstOrDefault(item => item.Id == value.SubscriptionId);
-            if (record is not null) { SubscriptionComboBox.SelectedItem = record; NodeComboBox.SelectedItem = record.Nodes.FirstOrDefault(node => node.Id == value.NodeId); }
+            if (_namedDefaultId is not null) { SubscriptionComboBox.SelectedIndex=-1;_missingSubscriptionId=null; }
+            else if (record is not null) { SubscriptionComboBox.SelectedItem = record; NodeComboBox.SelectedItem = record.Nodes.FirstOrDefault(node => node.Id == value.NodeId); }
             else if (value.SubscriptionId is not null) { SubscriptionComboBox.SelectedIndex = -1; _missingSubscriptionId = value.SubscriptionId; }
             _missingFixedNodeId = value.NodeId is not null && NodeComboBox.SelectedItem is null ? value.NodeId : null;
             NodeComboBox.PlaceholderText = L.T(_missingFixedNodeId is null ? "自动选择 · 最低延迟" : "原固定节点已移除，请重新选择；不会自动切换出口");

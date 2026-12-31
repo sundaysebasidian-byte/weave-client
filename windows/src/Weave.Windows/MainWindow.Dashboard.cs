@@ -62,7 +62,12 @@ public sealed partial class MainWindow
     // Four themes to a row, so the gallery always fills its card.
     private void UpdateCellWidths()
     {
-        if (ThemeGallery.ActualWidth > 40 && ThemeGallery.ItemsPanelRoot is ItemsWrapGrid gallery) gallery.ItemWidth = Math.Floor((ThemeGallery.ActualWidth - 2) / 4);
+        if (ThemeGallery.ActualWidth > 40 && ThemeGallery.ItemsPanelRoot is ItemsWrapGrid gallery)
+        {
+            int columns=ThemeGallery.ActualWidth<380?3:4;
+            gallery.MaximumRowsOrColumns=columns;
+            gallery.ItemWidth=Math.Floor((ThemeGallery.ActualWidth-2)/columns);
+        }
     }
 
     // Home and the library fill the window: the thread and the two lists take whatever height is free.
@@ -87,6 +92,9 @@ public sealed partial class MainWindow
         var applied = _model.ResolveDashboardExit(connected, endpoint, connecting, _pendingDashboardExit);
         if (applied is { } current) return current;
         var direct = RoutingSelector.SelectedIndex == 2;
+        if (!direct && _namedDefaultId is { } groupId)
+            return new(DashboardExitSelection.Named(TunToggle.IsOn,SystemProxyToggle.IsOn,groupId,
+                _model.NamedGroups?.Groups ?? [],_model.Subscriptions.ToArray()),DashboardExitSource.Draft);
         var empty = _dataLoaded && _model.Subscriptions.Count == 0 && !direct;
         return new(DashboardExitSelection.Draft(direct, TunToggle.IsOn, empty,
             SubscriptionComboBox.SelectedItem as SubscriptionRecord, NodeComboBox.SelectedItem as ProxyNode,

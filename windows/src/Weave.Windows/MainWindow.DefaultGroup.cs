@@ -29,6 +29,7 @@ public sealed partial class MainWindow
     private void UpdateDefaultGroupDetail()
     {
         if (!_initialized || _closed || DefaultGroupRow is null) return;
+        UpdateNamedGroupDetail();
         if (SubscriptionComboBox.SelectedItem is not SubscriptionRecord profile) { DefaultGroupRow.Detail=""; return; }
         var (selected,valid)=ReadGroupForDisplay(profile.Id);
         if(!valid){DefaultGroupRow.Detail=L.T("节点组待检查");return;}
