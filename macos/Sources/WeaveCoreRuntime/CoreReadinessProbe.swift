@@ -23,7 +23,7 @@ package final class CoreReadinessProbe: @unchecked Sendable {
 
     package func start() async throws {
         try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { continuation in
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
                 queue.async {
                     guard !self.stopping else { continuation.resume(throwing: CancellationError()); return }
                     self.starting = continuation
