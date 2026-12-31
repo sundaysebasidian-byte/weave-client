@@ -23,6 +23,7 @@ struct WeaveMacApp: App {
                     appDelegate.model = model
                     model.preferences.apply()
                     model.connectAtLaunchIfNeeded()
+                    model.startAutomaticUpdates()
                 }
         }
         .windowStyle(.titleBar)

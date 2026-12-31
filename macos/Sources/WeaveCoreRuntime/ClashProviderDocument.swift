@@ -37,6 +37,10 @@ package struct ClashProviderDocument {
     }
 
     package func sanitized() throws -> String {
+        try Self.document(proxies)
+    }
+
+    private static func document(_ proxies: Node) throws -> String {
         do {
             let result = try Yams.serialize(node: Node([(Node("proxies", Tag(.str)), proxies)]),
                                             indent: 2, width: -1, allowUnicode: true)
@@ -46,6 +50,24 @@ package struct ClashProviderDocument {
             return result
         } catch let error as WeaveMacError { throw error }
         catch { throw WeaveMacError.message("无法生成 Clash 节点配置") }
+    }
+
+    package func sanitized(excluding excluded: Set<String>) throws -> String {
+        let kept = Array(proxies.sequence!).enumerated().filter { !excluded.contains(names[$0.offset]) }.map(\.element)
+        guard !kept.isEmpty else { throw WeaveMacError.message("Clash 订阅缺少有效的 proxies 节点列表") }
+        return try Self.document(Node(kept, Tag(.seq), .block))
+    }
+
+    /// Names of nodes whose settings repeat an earlier node's under another name.
+    package func duplicates() throws -> Set<String> {
+        var seen = Set<String>(), repeated = Set<String>()
+        for (index, proxy) in proxies.sequence!.enumerated() {
+            let fields = proxy.mapping!.filter { $0.key.string != "name" }
+                .map { pair in "\(pair.key.string ?? "")=\((try? Yams.serialize(node: pair.value)) ?? "")" }
+                .sorted().joined(separator: "\n")
+            if !seen.insert(fields).inserted { repeated.insert(names[index]) }
+        }
+        return repeated
     }
 
     // Inline aliases and merges so a referenced root such as `listeners: &defaults` can never

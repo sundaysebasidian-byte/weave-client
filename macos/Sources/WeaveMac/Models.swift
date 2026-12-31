@@ -1,4 +1,5 @@
 import Foundation
+import WeaveImport
 
 struct MacSubscription: Codable, Identifiable, Hashable, Sendable {
     var id: UUID
@@ -7,6 +8,57 @@ struct MacSubscription: Codable, Identifiable, Hashable, Sendable {
     var payload: String
     var nodeCount: Int
     var updatedAt: Date
+    // Optional so libraries written before these existed still open.
+    var options: SubscriptionOptions?
+    var usage: SubscriptionUsage?
+    /// The content before the last update, kept for going back.
+    var previous: String?
+    var checkedAt: Date?
+    /// The update interval the provider asks for.
+    var serverHours: Int?
+    /// Why the last automatic update was not applied.
+    var updateNote: String?
+
+    var settings: SubscriptionOptions { options ?? SubscriptionOptions() }
+    var isRemote: Bool { source.lowercased().hasPrefix("https://") }
+}
+
+/// The user's own choices about one subscription. They survive updates.
+struct SubscriptionOptions: Codable, Hashable, Sendable {
+    var userAgent = ""
+    /// Nil follows the general setting; zero never updates.
+    var updateHours: Int?
+    var hiddenWords: [String] = []
+    var hidden: Set<String> = []
+    var aliases: [String: String] = [:]
+    var maxMultiplier: Double?
+    var mergeDuplicates = false
+    var account: ProfileAccount?
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        userAgent = try values.decodeIfPresent(String.self, forKey: .userAgent) ?? ""
+        updateHours = try values.decodeIfPresent(Int.self, forKey: .updateHours)
+        hiddenWords = try values.decodeIfPresent([String].self, forKey: .hiddenWords) ?? []
+        hidden = try values.decodeIfPresent(Set<String>.self, forKey: .hidden) ?? []
+        aliases = try values.decodeIfPresent([String: String].self, forKey: .aliases) ?? [:]
+        maxMultiplier = try values.decodeIfPresent(Double.self, forKey: .maxMultiplier)
+        mergeDuplicates = try values.decodeIfPresent(Bool.self, forKey: .mergeDuplicates) ?? false
+        account = try values.decodeIfPresent(ProfileAccount.self, forKey: .account)
+    }
+
+    /// Printable ASCII, as a request header must be.
+    static func validUserAgent(_ value: String) -> Bool {
+        value.utf8.count <= 256 && value.utf8.allSatisfy { (32...126).contains($0) } && value == value.trimmingCharacters(in: .whitespaces)
+    }
+}
+
+/// The sign-in an OpenVPN profile does not contain; kept with the subscription in the encrypted library.
+struct ProfileAccount: Codable, Hashable, Sendable {
+    var user: String
+    var password: String
 }
 
 struct TransferSubscription: Equatable, Sendable {

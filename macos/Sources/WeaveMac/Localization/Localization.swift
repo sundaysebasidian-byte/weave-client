@@ -55,8 +55,13 @@ enum Localization {
 
     /// Copy without a translation, such as a message with details from the system, is shown as written.
     static func translate(_ key: String, to language: WeaveLanguage) -> String {
-        guard language != .zhHans, let row = table[key], let column = columns.firstIndex(of: language) else { return key }
-        return row[column]
+        guard language != .zhHans, let column = columns.firstIndex(of: language) else { return key }
+        if let row = table[key] { return row[column] }
+        // A message with a value after a colon, such as one naming the rejected entry.
+        if let colon = key.firstIndex(of: "："), let row = table[String(key[...colon]) + "%@"] {
+            return row[column].replacingOccurrences(of: "%@", with: String(key[key.index(after: colon)...]))
+        }
+        return key
     }
 }
 
@@ -64,6 +69,10 @@ func L(_ key: String) -> String { Localization.translate(key, to: Localization.c
 
 /// `%@` placeholders are filled in order.
 func L(_ key: String, _ arguments: CustomStringConvertible...) -> String {
+    L(key, arguments: arguments)
+}
+
+func L(_ key: String, arguments: [CustomStringConvertible]) -> String {
     var parts = L(key).components(separatedBy: "%@")
     var result = parts.removeFirst()
     for (index, part) in parts.enumerated() {

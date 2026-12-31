@@ -1,10 +1,18 @@
 import WeaveCoreRuntime
 import WeaveCoreBroker
+import WeaveImport
 import AppKit
 import Combine
 import CryptoKit
 import Foundation
 import Security
+
+struct AccountRequest: Identifiable {
+    let id = UUID()
+    let fetched: FetchedSubscription
+    let name: String
+    let options: SubscriptionOptions
+}
 
 @MainActor
 final class AppModel: ObservableObject {
@@ -46,6 +54,10 @@ final class AppModel: ObservableObject {
     private var nodeTest: Task<Void, Never>?
     private var connectTask: Task<Void, Never>?
     let preferences: AppPreferences
+    let updater: AppUpdater
+    /// Content that needs an OpenVPN sign-in before it can be read.
+    @Published var accountRequest: AccountRequest?
+    private var autoUpdate: Task<Void, Never>?
 
     private var transferServer: OneTimeTransferServer?
     private var exportStartTask: Task<Void, Never>?
@@ -56,6 +68,7 @@ final class AppModel: ObservableObject {
 
     init(vault: SubscriptionVault? = nil, core: MihomoController? = nil, defaults: UserDefaults = .standard) {
         preferences = AppPreferences(defaults: defaults)
+        updater = AppUpdater(defaults: defaults)
         let saved = defaults.data(forKey: Self.routingKey).flatMap { try? JSONDecoder().decode(RoutingSettings.self, from: $0) }
         _routing = Published(initialValue: saved ?? RoutingSettings())
         self.vault = vault ?? SubscriptionVault()
@@ -80,10 +93,14 @@ final class AppModel: ObservableObject {
         preferences.objectWillChange
             .sink { [weak self] in self?.objectWillChange.send() }
             .store(in: &cancellables)
+        updater.objectWillChange
+            .sink { [weak self] in self?.objectWillChange.send() }
+            .store(in: &cancellables)
         self.vault.$subscriptions
             .sink { [weak self] values in
                 guard let self else { return }
-                if self.subscriptions != values { self.noteChange() }
+                // Bookkeeping such as the time of a check does not change what a session uses.
+                if self.subscriptions.map(Self.sessionContent) != values.map(Self.sessionContent) { self.noteChange() }
                 self.subscriptions = values
                 if self.selectedSubscriptionID == nil, self.selectionNotice == nil, let first = values.first {
                     self.selectSubscription(first.id)
@@ -92,6 +109,10 @@ final class AppModel: ObservableObject {
             }
             .store(in: &cancellables)
         Task { await self.core.recoverSystemProxy() }
+    }
+
+    private static func sessionContent(_ value: MacSubscription) -> [AnyHashable] {
+        [value.id, value.payload, value.settings]
     }
 
     var selectedSubscription: MacSubscription? {
@@ -154,16 +175,19 @@ final class AppModel: ObservableObject {
         cancelNodeTest()
         guard let selected = selectedSubscriptionID, subscriptions.contains(where: { $0.id == selected }) else {
             // The controller explains what is missing.
-            start(build: nil)
+            start(build: nil, subscriptions: subscriptions)
             return
         }
         let settings = routing, values = subscriptions, nodes = nodeCache
         let catalog = settings.services.isEmpty ? nil : ServiceCatalog.bundled
         connectTask = Task {
             do {
-                let build = try await Task.detached(priority: .userInitiated) {
-                    try RoutingBuilder.build(settings, subscriptions: values, selected: selected,
-                                             nodes: nodes, catalog: catalog)
+                let (usable, build) = try await Task.detached(priority: .userInitiated) {
+                    let usable = try values.map { value in
+                        value.id == selected ? try SubscriptionNodes.effective(value) : (try? SubscriptionNodes.effective(value)) ?? value
+                    }
+                    return (usable, try RoutingBuilder.build(settings, subscriptions: usable, selected: selected,
+                                                             nodes: nodes, catalog: catalog))
                 }.value
                 guard !Task.isCancelled else { return }
                 connectTask = nil
@@ -172,16 +196,16 @@ final class AppModel: ObservableObject {
                     connect()
                     return
                 }
-                start(build: build)
+                start(build: build, subscriptions: usable)
             } catch {
                 guard !Task.isCancelled else { return }
                 connectTask = nil
-                core.refuse(error.localizedDescription)
+                core.refuse(describe(error))
             }
         }
     }
 
-    private func start(build: RoutingBuild?) {
+    private func start(build: RoutingBuild?, subscriptions: [MacSubscription]) {
         core.start(
             subscriptions: subscriptions,
             selectedSubscriptionID: selectedSubscriptionID,
@@ -280,87 +304,112 @@ final class AppModel: ObservableObject {
                 var parsed: [UUID: [String]] = [:]
                 for value in values {
                     if Task.isCancelled { return parsed }
-                    parsed[value.id] = payloads[value.id] == value.payload ? cached[value.id] : ClashNodeNames.parse(value.payload)
+                    let key = Self.cacheKey(value)
+                    parsed[value.id] = payloads[value.id] == key ? cached[value.id] : SubscriptionNodes.names(value)
                 }
                 return parsed
             }
             let parsed = await withTaskCancellationHandler(operation: { await worker.value }, onCancel: { worker.cancel() })
             guard !Task.isCancelled else { return }
             nodeCache = parsed
-            nodeCachePayloads = Dictionary(uniqueKeysWithValues: values.map { ($0.id, $0.payload) })
+            nodeCachePayloads = Dictionary(uniqueKeysWithValues: values.map { ($0.id, Self.cacheKey($0)) })
             selectedNodes = selectedSubscriptionID.flatMap { parsed[$0] } ?? []
             nodeCacheLoading = false
         }
     }
 
-    func importSubscriptionURL(name: String, rawURL: String) {
-        guard !directImportBusy else { return }
-        directImportBusy = true
-        directImportMessage = "正在导入订阅"
-        Task {
-            do {
-                let trimmed = rawURL.trimmingCharacters(in: .whitespacesAndNewlines)
-                if trimmed.lowercased().hasPrefix("weave://lan/") {
-                    throw WeaveMacError.message("局域网链接请在“局域网互传”页面输入发送端 6 位短码")
-                } else if trimmed.lowercased().hasPrefix("https://") {
-                    let imported = try await DirectSubscriptionImporter.fetchHTTPS(trimmed, hostResolver: core.subscriptionHostResolver)
-                    try await storeDirectSubscription(imported, preferredName: name)
-                } else {
-                    let imported = try await Task.detached(priority: .userInitiated) {
-                        try DirectSubscriptionImporter.inlinePayload(from: trimmed)
-                    }.value
-                    try await storeDirectSubscription(imported, preferredName: name)
-                }
-            } catch {
-                directImportMessage = error.localizedDescription
+    private nonisolated static func cacheKey(_ value: MacSubscription) -> String {
+        let options = value.settings
+        return "\(options.hidden.sorted()) \(options.hiddenWords) \(options.maxMultiplier ?? 0) \(options.mergeDuplicates) \(options.aliases.count)\n\(value.payload)"
+    }
+
+    func importSubscriptionURL(name: String, rawURL: String, userAgent: String = "") {
+        runImport(name: name, userAgent: userAgent) { [core] in
+            let trimmed = rawURL.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.lowercased().hasPrefix("weave://lan/") {
+                throw WeaveMacError.message("局域网链接请在“局域网互传”页面输入发送端 6 位短码")
             }
-            directImportBusy = false
+            guard trimmed.lowercased().hasPrefix("https://") else { return DirectSubscriptionImporter.inline(trimmed) }
+            return try await DirectSubscriptionImporter.fetch(trimmed, userAgent: userAgent, hostResolver: core.subscriptionHostResolver)
         }
     }
 
     func importSubscriptionFile(name: String) {
-        guard !directImportBusy else { return }
-        directImportBusy = true
-        directImportMessage = ""
-        Task {
-            do {
-                if let imported = try await DirectSubscriptionImporter.chooseClashFile() {
-                    try await storeDirectSubscription(imported, preferredName: name)
-                }
-            } catch {
-                directImportMessage = error.localizedDescription
-            }
-            directImportBusy = false
-        }
+        runImport(name: name) { try await DirectSubscriptionImporter.chooseFile() }
     }
 
     func importSubscriptionQRCode(name: String) {
+        runImport(name: name) { [core] in
+            guard let rawValue = try await QRCodeImporter.chooseAndRead() else { return nil }
+            let trimmed = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.lowercased().hasPrefix("weave://lan/") {
+                throw WeaveMacError.message("局域网二维码请在“局域网互传”页面输入发送端 6 位短码")
+            }
+            guard trimmed.lowercased().hasPrefix("https://") else { return DirectSubscriptionImporter.inline(trimmed) }
+            return try await DirectSubscriptionImporter.fetch(trimmed, hostResolver: core.subscriptionHostResolver)
+        }
+    }
+
+    private func runImport(name: String, userAgent: String = "",
+                           _ fetch: @escaping @MainActor () async throws -> FetchedSubscription?) {
         guard !directImportBusy else { return }
+        guard SubscriptionOptions.validUserAgent(userAgent) else {
+            directImportMessage = "User-Agent 只能包含可打印的英文字符"
+            return
+        }
         directImportBusy = true
-        directImportMessage = ""
+        directImportMessage = "正在导入订阅"
         Task {
+            defer { directImportBusy = false }
             do {
-                guard let rawValue = try await QRCodeImporter.chooseAndRead() else {
-                    directImportBusy = false
+                guard let fetched = try await fetch() else {
+                    directImportMessage = ""
                     return
                 }
-                let trimmed = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
-                if trimmed.lowercased().hasPrefix("weave://lan/") {
-                    throw WeaveMacError.message("局域网二维码请在“局域网互传”页面输入发送端 6 位短码")
-                } else {
-                    let imported = if trimmed.lowercased().hasPrefix("https://") {
-                        try await DirectSubscriptionImporter.fetchHTTPS(trimmed, hostResolver: core.subscriptionHostResolver)
-                    } else {
-                        try await Task.detached(priority: .userInitiated) {
-                            try DirectSubscriptionImporter.inlinePayload(from: trimmed)
-                        }.value
-                    }
-                    try await storeDirectSubscription(imported, preferredName: name)
-                }
+                var options = SubscriptionOptions()
+                options.userAgent = userAgent
+                try await store(fetched, preferredName: name, options: options)
             } catch {
-                directImportMessage = error.localizedDescription
+                directImportMessage = describe(error)
             }
-            directImportBusy = false
+        }
+    }
+
+    private func store(_ fetched: FetchedSubscription, preferredName: String, options: SubscriptionOptions) async throws {
+        let account = options.account
+        let imported: ImportedSubscriptionPayload
+        do {
+            imported = try await Task.detached(priority: .userInitiated) {
+                try DirectSubscriptionImporter.read(fetched, account: account)
+            }.value
+        } catch is OpenVPNAccountNeeded {
+            accountRequest = AccountRequest(fetched: fetched, name: preferredName, options: options)
+            directImportMessage = ""
+            return
+        }
+        let trimmedName = preferredName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = trimmedName.isEmpty ? imported.suggestedName : String(trimmedName.prefix(80))
+        try await vault.add(imported, name: name, options: options)
+        directImportMessage = L("已安全导入“%@”", name) + Self.skippedSummary(imported.skipped)
+        directImportSucceeded = true
+    }
+
+    static func skippedSummary(_ skipped: [(name: String, reason: String)]) -> String {
+        guard !skipped.isEmpty else { return "" }
+        let listed = skipped.prefix(4).map { "\($0.name)（\(L($0.reason))）" }.joined(separator: " · ")
+        return "\n" + L("跳过 %@ 个节点：%@", skipped.count, listed + (skipped.count > 4 ? " …" : ""))
+    }
+
+    func submitAccount(user: String, password: String) {
+        guard let request = accountRequest, !directImportBusy else { return }
+        accountRequest = nil
+        directImportBusy = true
+        var options = request.options
+        options.account = ProfileAccount(user: user, password: password)
+        Task {
+            defer { directImportBusy = false }
+            do { try await store(request.fetched, preferredName: request.name, options: options) }
+            catch { directImportMessage = describe(error) }
         }
     }
 
@@ -382,14 +431,14 @@ final class AppModel: ObservableObject {
             directImportMessage = core.state.isActive ? "订阅已更新，重新连接后生效；当前连接保持不变" : "订阅已更新"
             return true
         } catch {
-            directImportMessage = error.localizedDescription
+            directImportMessage = describe(error)
             return false
         }
     }
 
     func refreshSubscription(_ subscription: MacSubscription) {
         guard refreshingSubscriptionID == nil, pendingSubscriptionUpdate == nil else { return }
-        guard subscription.source.lowercased().hasPrefix("https://") else {
+        guard subscription.isRemote else {
             directImportMessage = "本地文件订阅不能自动刷新，请在编辑页替换文件内容"
             return
         }
@@ -399,12 +448,91 @@ final class AppModel: ObservableObject {
         Task {
             defer { refreshingSubscriptionID = nil }
             do {
-                let imported = try await DirectSubscriptionImporter.fetchHTTPS(subscription.source, hostResolver: core.subscriptionHostResolver)
-                try await stageSubscriptionUpdate(subscription, imported: imported)
+                let (imported, fetched) = try await download(subscription)
+                try noteCheck(subscription.id, fetched: fetched, note: nil)
+                guard let current = vault.subscriptions.first(where: { $0.id == subscription.id }) else { return }
+                try await stageSubscriptionUpdate(current, imported: imported)
+                directImportMessage += Self.skippedSummary(imported.skipped)
             } catch {
-                directImportMessage = error.localizedDescription
+                directImportMessage = describe(error)
             }
         }
+    }
+
+    private func download(_ subscription: MacSubscription) async throws -> (ImportedSubscriptionPayload, FetchedSubscription) {
+        let options = subscription.settings
+        let fetched = try await DirectSubscriptionImporter.fetch(subscription.source, userAgent: options.userAgent,
+                                                                 hostResolver: core.subscriptionHostResolver)
+        let imported = try await Task.detached(priority: .userInitiated) {
+            try DirectSubscriptionImporter.read(fetched, account: options.account)
+        }.value
+        return (imported, fetched)
+    }
+
+    private func noteCheck(_ id: UUID, fetched: FetchedSubscription?, note: String?) throws {
+        try vault.modify(id) { value in
+            value.checkedAt = Date()
+            value.updateNote = note
+            if let fetched {
+                value.usage = fetched.usage
+                value.serverHours = fetched.updateHours
+            }
+        }
+    }
+
+    /// Hours between updates for one subscription; zero when it is not updated by itself.
+    func updatePeriod(_ subscription: MacSubscription) -> Int {
+        guard preferences.updateHours > 0, subscription.isRemote else { return 0 }
+        return subscription.settings.updateHours ?? subscription.serverHours ?? preferences.updateHours
+    }
+
+    func startAutomaticUpdates() {
+        guard autoUpdate == nil else { return }
+        updater.start()
+        autoUpdate = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(30))
+            while !Task.isCancelled {
+                await self?.updateDueSubscriptions()
+                try? await Task.sleep(for: .seconds(600))
+            }
+        }
+    }
+
+    /// Applies updates that look ordinary; a suspicious one waits for the user.
+    private func updateDueSubscriptions() async {
+        for subscription in vault.subscriptions {
+            let hours = updatePeriod(subscription)
+            guard hours > 0, Date().timeIntervalSince(subscription.checkedAt ?? subscription.updatedAt) >= Double(hours) * 3600,
+                  refreshingSubscriptionID == nil, pendingSubscriptionUpdate == nil, !directImportBusy, !testingNodes,
+                  core.state != .starting, core.state != .stopping else { continue }
+            refreshingSubscriptionID = subscription.id
+            defer { refreshingSubscriptionID = nil }
+            do {
+                let (imported, fetched) = try await download(subscription)
+                guard let current = vault.subscriptions.first(where: { $0.id == subscription.id }),
+                      current.source == subscription.source, current.payload == subscription.payload else { continue }
+                let count = ClashNodeNames.parse(imported.payload).count
+                if let problem = Self.suspicious(old: current.nodeCount, new: count) {
+                    try noteCheck(current.id, fetched: fetched, note: problem)
+                    continue
+                }
+                try noteCheck(current.id, fetched: fetched, note: nil)
+                if !imported.payload.utf8.elementsEqual(current.payload.utf8),
+                   let checked = vault.subscriptions.first(where: { $0.id == current.id }) {
+                    try await vault.update(original: checked, name: checked.name, source: checked.source, payload: imported.payload)
+                }
+            } catch {
+                try? noteCheck(subscription.id, fetched: nil, note: describe(error))
+            }
+        }
+    }
+
+    /// Android's rule for holding an update back.
+    nonisolated static func suspicious(old: Int, new: Int) -> String? {
+        if new == 0 { return "新内容没有节点，未自动应用" }
+        if old >= 4, new * 2 < old { return "节点数量骤降，未自动应用" }
+        if old >= 4, new > old * 4 { return "节点数量异常增长，未自动应用" }
+        return nil
     }
 
     func stageSubscriptionUpdate(_ original: MacSubscription, imported: ImportedSubscriptionPayload) async throws {
@@ -436,27 +564,8 @@ final class AppModel: ObservableObject {
             directImportMessage = core.state.isActive ? "更新已保存，重新连接后生效；当前连接保持不变" : "更新已保存"
         } catch {
             pendingSubscriptionUpdate = nil
-            directImportMessage = error.localizedDescription
+            directImportMessage = describe(error)
         }
-    }
-
-    private func storeDirectSubscription(
-        _ imported: ImportedSubscriptionPayload,
-        preferredName: String
-    ) async throws {
-        let trimmedName = preferredName.trimmingCharacters(in: .whitespacesAndNewlines)
-        let name = trimmedName.isEmpty ? imported.suggestedName : String(trimmedName.prefix(80))
-        try await vault.importTransfer(
-            [
-                TransferSubscription(
-                    name: name,
-                    source: imported.source,
-                    payload: imported.payload
-                ),
-            ]
-        )
-        directImportMessage = L("已安全导入“%@”", name)
-        directImportSucceeded = true
     }
 
     private func decodeTransferResponse(
@@ -607,6 +716,7 @@ final class AppModel: ObservableObject {
     func shutdown() async {
         connectTask?.cancel()
         connectTask = nil
+        autoUpdate?.cancel()
         cancelNodeTest()
         stopExport()
         await core.stop()

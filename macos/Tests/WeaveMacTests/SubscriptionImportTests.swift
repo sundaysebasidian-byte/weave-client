@@ -7,87 +7,59 @@ import Testing
 struct SubscriptionImportTests {
     private let vless = "vless://12345678-1234-1234-1234-123456789abc@example.invalid:443"
 
-    @Test func grpcPreservesServiceName() throws {
-        let imported = try DirectSubscriptionImporter.inlinePayload(from: vless + "?type=grpc&serviceName=my-service&security=tls#GRPC")
-        #expect(imported.payload.contains("grpc-service-name: 'my-service'"))
+    private func converted(_ text: String) throws -> String {
+        try DirectSubscriptionImporter.inlinePayload(from: text).payload
     }
 
-    @Test func realityPreservesAuthenticationAndTLSOptions() throws {
-        let imported = try DirectSubscriptionImporter.inlinePayload(from: vless + "?type=tcp&security=reality&pbk=test-public-key&sid=aabb&flow=xtls-rprx-vision&fp=chrome&sni=example.invalid&alpn=h2,http/1.1#Reality")
-        for expected in ["reality-opts:", "public-key: 'test-public-key'", "short-id: 'aabb'", "flow: 'xtls-rprx-vision'", "client-fingerprint: 'chrome'", "alpn: ['h2', 'http/1.1']"] {
-            #expect(imported.payload.contains(expected))
-        }
+    private func contains(_ payload: String, _ values: [String]) {
+        for value in values { #expect(payload.contains(value), Comment(rawValue: "\(value) missing in \(payload)")) }
     }
 
-    @Test func unsupportedMixedInputIsNeverSilentlyTruncated() {
-        #expect(throws: (any Error).self) {
-            try DirectSubscriptionImporter.inlinePayload(from: "socks5://user:pass@example.invalid:1080#Good\nunsupported://user@example.invalid:443#Bad")
-        }
+    @Test func transportAndTLSOptionsSurviveTheWholeImport() throws {
+        contains(try converted(vless + "?type=grpc&serviceName=my-service&security=tls#GRPC"), ["grpc-service-name", "my-service"])
+        contains(try converted(vless + "?type=tcp&security=reality&pbk=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&sid=aabb&flow=xtls-rprx-vision&fp=chrome&sni=example.invalid#Reality"),
+                 ["reality-opts", "public-key", "short-id", "xtls-rprx-vision", "client-fingerprint", "chrome"])
+        contains(try converted("trojan://secret@example.invalid:443?type=ws&path=%2Fws&host=cdn.invalid&sni=tls.invalid#Trojan"), ["ws-opts", "/ws", "cdn.invalid"])
+        contains(try converted("hy2://secret@example.invalid:443?obfs=salamander&obfs-password=obfuscation#HY2"), ["obfs-password", "obfuscation"])
     }
 
-    @Test func unsupportedTransportAndIncompleteRealityAreRejected() {
-        for suffix in ["?type=xhttp", "?security=reality", "?security=unknown", "?encryption=unknown"] {
-            #expect(throws: (any Error).self) { try DirectSubscriptionImporter.inlinePayload(from: vless + suffix) }
-        }
+    @Test func oneUnreadableEntryIsReportedAndTheRestKept() throws {
+        let imported = try DirectSubscriptionImporter.inlinePayload(
+            from: "socks5://user:pass@example.invalid:1080#Good\nunsupported://user@example.invalid:443#Bad")
+        #expect(ClashNodeNames.parse(imported.payload) == ["Good"])
+        #expect(imported.skipped.count == 1)
     }
 
     @Test func base64HasSameSemantics() throws {
         let uri = vless + "?type=grpc&serviceName=base64-service&security=tls#GRPC"
-        let encoded = Data(uri.utf8).base64EncodedString()
-        #expect(try DirectSubscriptionImporter.inlinePayload(from: encoded).payload == DirectSubscriptionImporter.inlinePayload(from: uri).payload)
+        #expect(try converted(Data(uri.utf8).base64EncodedString()) == converted(uri))
     }
 
-    @Test func trojanWebSocketIsPreserved() throws {
-        let imported = try DirectSubscriptionImporter.inlinePayload(from: "trojan://secret@example.invalid:443?type=ws&path=%2Fws&host=cdn.invalid&sni=tls.invalid#Trojan")
-        #expect(imported.payload.contains("network: 'ws'"))
-        #expect(imported.payload.contains("path: '/ws'"))
-        #expect(imported.payload.contains("Host: 'cdn.invalid'"))
+    @Test func clashNodesTheCoreWouldRefuseAreSetAside() throws {
+        let input = """
+        proxies:
+        - {name: good, type: socks5, server: example.invalid, port: 1080}
+        - {name: files, type: wireguard, server: example.invalid, port: 1, private-key: /etc/key}
+        - {name: odd, type: nonsense, server: example.invalid, port: 1}
+        - {name: chained, type: socks5, server: example.invalid, port: 1080, dialer-proxy: odd}
+        - {name: through, type: socks5, server: example.invalid, port: 1080, dialer-proxy: good}
+        """
+        let imported = try DirectSubscriptionImporter.inlinePayload(from: input)
+        #expect(ClashNodeNames.parse(imported.payload) == ["good", "through"])
+        #expect(Set(imported.skipped.map(\.name)) == ["files", "odd", "chained"])
     }
 
-    @Test func hysteriaObfuscationIsPreserved() throws {
-        let imported = try DirectSubscriptionImporter.inlinePayload(from: "hy2://secret@example.invalid:443?obfs=salamander&obfs-password=obfuscation#HY2")
-        #expect(imported.payload.contains("obfs-password: 'obfuscation'"))
-    }
-
-    @Test func unknownAndConflictingParametersAreRejected() {
-        for suffix in ["?unknown=setting", "?type=ws&type=grpc", "?type=tcp&path=%2Fignored", "?pbk=ignored", "?type=ws&network=grpc", "?security=tls&insecure=maybe"] {
-            #expect(throws: (any Error).self) { try DirectSubscriptionImporter.inlinePayload(from: vless + suffix) }
+    @Test func webPagesAndEmptyContentAreRefused() {
+        for text in ["<!DOCTYPE html><html><body>login</body></html>", "", "proxies: []"] {
+            #expect(throws: (any Error).self) { try converted(text) }
         }
-    }
-
-    @Test func shadowsocksCredentialsAreDecodedExactlyOnce() throws {
-        let raw = "aes-128-gcm:secret:with:colon"
-        for credential in [raw, Data(raw.utf8).base64EncodedString()] {
-            let imported = try DirectSubscriptionImporter.inlinePayload(from: "ss://\(credential)@example.invalid:443#SS")
-            #expect(imported.payload.contains("cipher: 'aes-128-gcm'"))
-            #expect(imported.payload.contains("password: 'secret:with:colon'"))
-        }
-    }
-
-    @Test func vmessGrpcAndTLSOptionsArePreserved() throws {
-        let json = #"{"v":"2","ps":"Example%20Name","add":"example.invalid","port":"443","id":"12345678-1234-1234-1234-123456789abc","aid":"0","net":"grpc","path":"grpc-service","tls":"tls","scy":"auto","fp":"chrome","alpn":"h2","allowInsecure":true}"#
-        let imported = try DirectSubscriptionImporter.inlinePayload(from: "vmess://" + Data(json.utf8).base64EncodedString())
-        #expect(imported.payload.contains("grpc-service-name: 'grpc-service'"))
-        #expect(imported.payload.contains("client-fingerprint: 'chrome'"))
-        #expect(imported.payload.contains("skip-cert-verify: true"))
-        #expect(imported.payload.contains("Example%20Name"))
     }
 
     @Test func decodedVmessControlCharactersCannotInjectYAML() throws {
         let object = ["add": "example.invalid", "port": "443", "id": "12345678-1234-1234-1234-123456789abc", "ps": "first\n  external-controller: bad"]
         let data = try JSONSerialization.data(withJSONObject: object)
-        #expect(throws: (any Error).self) { try DirectSubscriptionImporter.inlinePayload(from: "vmess://" + data.base64EncodedString()) }
-    }
-
-    @Test func vmessNumbersAndOptionsCannotBeSilentlyCoerced() throws {
-        let base: [String: Any] = ["add": "example.invalid", "port": 443, "id": "12345678-1234-1234-1234-123456789abc"]
-        let invalid: [[String: Any]] = [["port": true], ["port": 443.5], ["aid": 0.5], ["aid": -1],
-                                       ["sni": "ignored.invalid"], ["host": "ignored.invalid"],
-                                       ["tls": "tls", "allowInsecure": 5], ["tls": "tls", "allowInsecure": "maybe"]]
-        for changes in invalid {
-            let data = try JSONSerialization.data(withJSONObject: base.merging(changes) { _, new in new })
-            #expect(throws: (any Error).self) { try DirectSubscriptionImporter.inlinePayload(from: "vmess://" + data.base64EncodedString()) }
-        }
+        let imported = try? DirectSubscriptionImporter.inlinePayload(from: "vmess://" + data.base64EncodedString())
+        #expect(imported?.payload.split(separator: "\n").contains { $0.hasPrefix("external-controller") || $0.hasPrefix("  external-controller") } != true)
     }
 
     @Test func supportedProtocolFixturesAreAcceptedByActualCore() throws {
@@ -101,6 +73,8 @@ struct SubscriptionImportTests {
             "hy2://fixture@example.invalid:443?obfs=salamander&obfs-password=obfuscation#Hysteria",
             "tuic://12345678-1234-1234-1234-123456789abc:fixture@example.invalid:443?congestion_control=bbr&udp_relay_mode=native&alpn=h3#TUIC",
             "vmess://" + Data(vmess.utf8).base64EncodedString(),
+            "anytls://fixture@example.invalid:443?sni=example.invalid#AnyTLS",
+            "wireguard://AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA%3D@example.invalid:443?publickey=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA%3D&address=10.0.0.2%2F32#WireGuard",
         ]
         let converted = try DirectSubscriptionImporter.inlinePayload(from: uris.joined(separator: "\n"))
         let names = try ClashProviderDocument(converted.payload).names

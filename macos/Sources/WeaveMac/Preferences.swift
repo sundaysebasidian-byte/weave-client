@@ -26,6 +26,11 @@ final class AppPreferences: ObservableObject {
     @Published var connectAtLaunch: Bool {
         didSet { defaults.set(connectAtLaunch, forKey: "weave.macos.connect-at-launch") }
     }
+    /// Hours between automatic subscription updates; zero turns them off.
+    @Published var updateHours: Int {
+        didSet { defaults.set(updateHours, forKey: "weave.macos.subscription-hours") }
+    }
+    static let updateChoices = [0, 6, 12, 24, 168]
     @Published private(set) var appLock: Bool
     @Published private(set) var locked: Bool
     @Published private(set) var loginItemMessage = ""
@@ -37,6 +42,7 @@ final class AppPreferences: ObservableObject {
         palette = defaults.string(forKey: "weave.macos.palette").flatMap(WeavePalette.init(rawValue:)) ?? .system
         menuBar = defaults.object(forKey: "weave.macos.menu-bar") as? Bool ?? true
         connectAtLaunch = defaults.bool(forKey: "weave.macos.connect-at-launch")
+        updateHours = defaults.object(forKey: "weave.macos.subscription-hours") as? Int ?? 24
         let lock = defaults.bool(forKey: "weave.macos.app-lock")
         appLock = lock
         locked = lock

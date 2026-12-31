@@ -1,0 +1,89 @@
+# Publishes the macOS app when macos/RELEASE names a version that has no release yet.
+# The signing key lives only in the mac-release environment, which accepts main alone.
+name: macOS release
+on:
+  push:
+    branches: [main]
+    paths: ['macos/RELEASE']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: macos-release
+  cancel-in-progress: false
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-15
+    timeout-minutes: 30
+    environment: mac-release
+    env:
+      # The certificate the app requires of an update (AppUpdater.releaseLeaf).
+      SIGNING_SHA1: B084291FCB0CB32612587DAE7C7F4E21B7AEF099
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Read the version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="$(tr -d '[:space:]' < macos/RELEASE)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "macos/RELEASE must hold X.Y.Z"; exit 1; }
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' macos/Resources/Info.plist)" = "$version"
+          test -f "macos/release-notes/$version.md"
+          if gh release view "macos-v$version" >/dev/null 2>&1; then
+            echo "macos-v$version already exists" && echo "publish=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Verify bundled Apple Silicon core
+        if: steps.version.outputs.publish == 'true'
+        run: |
+          test "$(uname -m)" = arm64
+          test "$(shasum -a 256 macos/Resources/mihomo | cut -d' ' -f1)" = "$(sed -n 's/^mihomo.darwin-arm64.sha256=//p' core-lock.properties)"
+      - name: Regression tests
+        if: steps.version.outputs.publish == 'true'
+        run: bash macos/test.sh --parallel --skip 'CoreInstallationTests|CoreServiceHostTests|ServiceMachineLeaseTests'
+      - name: Build and sign
+        if: steps.version.outputs.publish == 'true'
+        env:
+          P12: ${{ secrets.MAC_SIGNING_P12 }}
+          P12_PASSWORD: ${{ secrets.MAC_SIGNING_P12_PASSWORD }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          keychain="$RUNNER_TEMP/release.keychain"
+          password="$(openssl rand -hex 16)"
+          previous=()
+          while IFS= read -r line; do line="${line#*\"}"; previous+=("${line%\"*}"); done < <(security list-keychains -d user)
+          cleanup() {
+            security list-keychains -d user -s "${previous[@]}" || true
+            security delete-keychain "$keychain" || true
+            rm -f "$RUNNER_TEMP/release.p12"
+          }
+          trap cleanup EXIT
+          printf '%s' "$P12" | base64 --decode > "$RUNNER_TEMP/release.p12"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security list-keychains -d user -s "$keychain" "${previous[@]}"
+          security import "$RUNNER_TEMP/release.p12" -k "$keychain" -P "$P12_PASSWORD" -T /usr/bin/codesign >/dev/null
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null
+          WEAVE_MAC_SIGN_IDENTITY="$SIGNING_SHA1" WEAVE_MAC_OUTPUT_ROOT="$RUNNER_TEMP/package" bash macos/build-app.sh
+          app=("$RUNNER_TEMP"/package/package.*/Weave.app)
+          codesign --verify --deep --strict -R "=identifier \"io.weave.client.macos\" and certificate leaf = H\"$SIGNING_SHA1\"" "${app[0]}"
+          mkdir -p "$RUNNER_TEMP/assets"
+          cp "${app[0]%/*}/Weave-macos-arm64.zip" "$RUNNER_TEMP/assets/Weave-macOS-$VERSION-arm64.zip"
+          (cd "$RUNNER_TEMP/assets" && shasum -a 256 "Weave-macOS-$VERSION-arm64.zip" > "Weave-macOS-$VERSION-arm64.zip.sha256")
+      # Android's update check and older links rely on "latest", so this one never takes it.
+      - name: Publish
+        if: steps.version.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          gh release create "macos-v$VERSION" --target "$GITHUB_SHA" --latest=false \
+            --title "Weave for macOS v$VERSION" --notes-file "macos/release-notes/$VERSION.md" \
+            "$RUNNER_TEMP/assets/Weave-macOS-$VERSION-arm64.zip" "$RUNNER_TEMP/assets/Weave-macOS-$VERSION-arm64.zip.sha256"

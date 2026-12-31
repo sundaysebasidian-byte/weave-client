@@ -39,6 +39,11 @@ package struct CoreConfiguration {
                 names.append(name)
                 next.proxies[position]["name"] = Node(name, Tag(.str))
             }
+            for position in next.proxies.indices {
+                if let dialer = next.proxies[position]["dialer-proxy"]?.string {
+                    next.proxies[position]["dialer-proxy"] = Node(map[dialer] ?? dialer, Tag(.str))
+                }
+            }
             renamed.append(map)
             order.append(names)
             merged.names += names

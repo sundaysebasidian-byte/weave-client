@@ -59,6 +59,19 @@ final class SubscriptionVault: ObservableObject {
         try commit(subscriptions + imported)
     }
 
+    func add(_ imported: ImportedSubscriptionPayload, name: String, options: SubscriptionOptions) async throws {
+        try requireWritable()
+        let value = try await Task.detached(priority: .userInitiated) {
+            let document = try ClashProviderDocument(imported.payload)
+            return MacSubscription(id: UUID(), name: String(name.prefix(80)), source: imported.source,
+                                   payload: try document.sanitized(), nodeCount: document.names.count, updatedAt: Date(),
+                                   options: options == SubscriptionOptions() ? nil : options, usage: imported.usage,
+                                   checkedAt: Date(), serverHours: imported.updateHours)
+        }.value
+        try Task.checkCancellation()
+        try commit(subscriptions + [value])
+    }
+
     func update(
         original: MacSubscription,
         name: String,
@@ -82,15 +95,43 @@ final class SubscriptionVault: ObservableObject {
             throw WeaveMacError.message("校验期间订阅已被修改或移除，请返回订阅列表后重试")
         }
         var updated = subscriptions
-        updated[index] = MacSubscription(
-            id: original.id,
-            name: String(trimmedName.prefix(80)),
-            source: String(source.trimmingCharacters(in: .whitespacesAndNewlines).prefix(8_192)),
-            payload: prepared.0,
-            nodeCount: prepared.1,
-            updatedAt: Date(),
-        )
+        updated[index].name = String(trimmedName.prefix(80))
+        updated[index].source = String(source.trimmingCharacters(in: .whitespacesAndNewlines).prefix(8_192))
+        if !prepared.0.utf8.elementsEqual(original.payload.utf8) {
+            updated[index].previous = original.payload
+            updated[index].payload = prepared.0
+            updated[index].nodeCount = prepared.1
+        }
+        updated[index].updatedAt = Date()
+        updated[index].updateNote = nil
         try commit(updated)
+    }
+
+    /// Changes a subscription's local fields; the content goes through `update`.
+    func modify(_ id: UUID, _ change: (inout MacSubscription) -> Void) throws {
+        try requireWritable()
+        guard let index = subscriptions.firstIndex(where: { $0.id == id }) else { return }
+        var updated = subscriptions
+        change(&updated[index])
+        if updated != subscriptions { try commit(updated) }
+    }
+
+    /// Swaps the content back to the one before the last update.
+    func rollback(_ id: UUID) throws {
+        try modify(id) { value in
+            guard let previous = value.previous else { return }
+            value.previous = value.payload
+            value.payload = previous
+            value.nodeCount = ClashNodeNames.parse(previous).count
+            value.updatedAt = Date()
+        }
+    }
+
+    /// Takes restored subscriptions, keeping their identifiers so routes still point at them.
+    func restore(_ values: [MacSubscription], replacing: Bool) throws {
+        try requireWritable()
+        let incoming = Set(values.map(\.id))
+        try commit(replacing ? values : subscriptions.filter { !incoming.contains($0.id) } + values)
     }
 
     func remove(_ subscription: MacSubscription) {

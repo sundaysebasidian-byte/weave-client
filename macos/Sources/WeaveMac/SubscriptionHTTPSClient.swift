@@ -10,18 +10,27 @@ final class SubscriptionFetchOperation: @unchecked Sendable {
     private let hostResolver: SubscriptionHostResolver?
     private var started = false
 
-    init(options: WeaveHTTPOptions? = nil, hostResolver: SubscriptionHostResolver? = nil) throws {
+    init(options: WeaveHTTPOptions? = nil, userAgent: String = "", hostResolver: SubscriptionHostResolver? = nil) throws {
         self.hostResolver = hostResolver
-        let created: OpaquePointer?
-        if var options { created = weave_http_create(&options) }
-        else { created = weave_http_create(nil) }
+        var options = options ?? WeaveHTTPOptions()
+        let created: OpaquePointer? = userAgent.isEmpty ? weave_http_create(&options) : userAgent.withCString {
+            options.user_agent = $0
+            return weave_http_create(&options)
+        }
         guard let created else { throw WeaveMacError.message("无法初始化 HTTPS 请求") }
         request = created
     }
 
     deinit { weave_http_destroy(request) }
 
-    func fetch(_ url: URL) async throws -> (url: URL, payload: String) {
+    struct Fetched: Sendable {
+        let url: URL
+        let payload: String
+        let usage: String?
+        let updateInterval: String?
+    }
+
+    func fetch(_ url: URL) async throws -> Fetched {
         guard lock.withLock({
             if started { return false }
             started = true
@@ -42,6 +51,8 @@ final class SubscriptionFetchOperation: @unchecked Sendable {
         let status: Int
         let redirect: String?
         let body: Data
+        let usage: String?
+        let interval: String?
     }
 
     private func perform(_ url: URL, timeout: Int, resolved: String?) async throws -> Response {
@@ -67,13 +78,15 @@ final class SubscriptionFetchOperation: @unchecked Sendable {
                     let size = weave_http_body_size(self.request)
                     return Response(status: weave_http_status(self.request),
                                     redirect: weave_http_redirect(self.request).map { String(cString: $0) },
-                                    body: size == 0 ? Data() : Data(bytes: weave_http_body(self.request)!, count: size))
+                                    body: size == 0 ? Data() : Data(bytes: weave_http_body(self.request)!, count: size),
+                                    usage: weave_http_usage(self.request).map { String(cString: $0) },
+                                    interval: weave_http_update_interval(self.request).map { String(cString: $0) })
                 })
             }
         }
     }
 
-    private func fetchValidated(_ initialURL: URL) async throws -> (url: URL, payload: String) {
+    private func fetchValidated(_ initialURL: URL) async throws -> Fetched {
         let deadline = ContinuousClock.now.advanced(by: .seconds(30))
         var url = initialURL
         for redirect in 0...5 {
@@ -110,7 +123,7 @@ final class SubscriptionFetchOperation: @unchecked Sendable {
                 throw WeaveMacError.message("订阅响应不是严格 UTF-8 文本")
             }
             if weave_http_cancelled(request) { throw CancellationError() }
-            return (url, payload)
+            return Fetched(url: url, payload: payload, usage: response.usage, updateInterval: response.interval)
         }
         throw WeaveMacError.message("订阅重定向次数过多")
     }

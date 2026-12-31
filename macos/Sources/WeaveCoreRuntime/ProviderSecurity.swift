@@ -29,6 +29,10 @@ enum ProviderSecurity {
                 // This exact marker keeps the pinned SSH loader on its inline-only branch.
                 try validatePEM(key, labels: ["PRIVATE KEY", "RSA PRIVATE KEY", "EC PRIVATE KEY", "DSA PRIVATE KEY", "OPENSSH PRIVATE KEY"], headers: true, multiple: false)
             }
+            if type == "openvpn" {
+                guard let authority = proxy["ca"]?.string else { throw invalidMaterial }
+                try validatePEM(authority, labels: ["CERTIFICATE"], multiple: true)
+            }
             if type == "wireguard" {
                 guard let key = proxy["private-key"]?.string,
                       Data(base64Encoded: key.replacingOccurrences(of: "\r", with: "").replacingOccurrences(of: "\n", with: ""))?.count == 32 else { throw invalidMaterial }
@@ -37,6 +41,35 @@ enum ProviderSecurity {
         }
         _ = try serialize(proxies)
         return PreparedProvider(names: document.names, proxies: proxies, materials: materials.files)
+    }
+
+    /// Splits off the nodes the pinned core path would refuse, so one bad entry does not block the rest.
+    package static func screen(_ payload: String) throws -> (payload: String, rejected: [String]) {
+        let document = try ClashProviderDocument(payload)
+        var kept: [(name: String, dialer: String?)] = []
+        var excluded = Set<String>()
+        for (index, proxy) in document.proxies.sequence!.enumerated() {
+            let name = document.names[index]
+            do {
+                var copy = proxy
+                if copy["dialer-proxy"] != nil { copy["dialer-proxy"] = Node("x", Tag(.str)) }
+                _ = try prepare(serialize([copy]))
+                kept.append((name, proxy["dialer-proxy"]?.string))
+            } catch {
+                excluded.insert(name)
+            }
+        }
+        // A node dialed through one that is missing cannot connect either.
+        while true {
+            let names = Set(kept.map(\.name))
+            let broken = kept.filter { $0.dialer.map { !names.contains($0) } == true }.map(\.name)
+            if broken.isEmpty { break }
+            excluded.formUnion(broken)
+            kept.removeAll { broken.contains($0.name) }
+        }
+        guard !kept.isEmpty else { throw unsupported }
+        let rejected = document.names.filter(excluded.contains)
+        return (excluded.isEmpty ? try document.sanitized() : try document.sanitized(excluding: excluded), rejected)
     }
 
     static func serialize(_ proxies: [Node]) throws -> String {
@@ -158,7 +191,7 @@ enum ProviderSecurity {
         return .options(fields, tls: tls)
     }
     private static func node(_ scalars: String, lists: String = "", tls: Bool = true, children: [String: Rule] = [:]) -> Rule {
-        options("name type server port tfo mptcp ip-version " + scalars, lists: lists, tls: tls,
+        options("name type server port tfo mptcp ip-version dialer-proxy " + scalars, lists: lists, tls: tls,
                 children: children.merging(["smux": smux]) { first, _ in first })
     }
     private static let tls = "skip-cert-verify name-cert-verify fingerprint certificate private-key"
@@ -195,6 +228,12 @@ enum ProviderSecurity {
         "anytls": node("password sni client-fingerprint udp idle-session-check-interval idle-session-timeout min-idle-session disable-reuse " + tls, lists: "alpn", children: ["ech-opts": ech, "shadow-tls-opts": shadowTLS, "restls-opts": restls, "jls-opts": jls]),
         "ssh": node("username password private-key private-key-passphrase", lists: "host-key host-key-algorithms", tls: false),
         "wireguard": node("ip ipv6 private-key workers mtu udp persistent-keepalive remote-dns-resolve refresh-server-ip-interval public-key pre-shared-key", lists: "dns reserved allowed-ips", tls: false, children: ["peers": .list(peer), "amnezia-wg-option": amnezia]),
+        // These keys and certificates are inline bytes to the core; it reads no files for them.
+        "openvpn": node("proto dev cipher data-ciphers-fallback auth comp-lzo key-direction username password ping ping-restart mtu udp remote-dns-resolve ca cert key tls-auth tls-crypt tls-crypt-v2", lists: "data-ciphers dns", tls: false),
+        // `state-dir` is deliberately absent: the root service never writes where a subscription says.
+        "tailscale": node("auth-key control-url hostname ephemeral accept-routes exit-node exit-node-allow-lan-access udp", tls: false),
+        "mieru": node("port-range transport udp username password multiplexing handshake-mode traffic-pattern", tls: false),
+        "masque": node("private-key public-key ip ipv6 uri sni mtu udp congestion-controller remote-dns-resolve skip-cert-verify name-cert-verify fingerprint", lists: "dns", tls: false),
     ]
     private static let plugins: [String: Rule] = [
         "obfs": options("mode host"),
