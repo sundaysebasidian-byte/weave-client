@@ -144,13 +144,15 @@ public sealed partial class MainWindow
                 address.Text = source;
                 ShowList();
             }
-            finally { EnablePrimaryButton(dialog); (update.IsEnabled, address.IsEnabled) = (true, true); }
+            finally { (dialog.IsPrimaryButtonEnabled, update.IsEnabled, address.IsEnabled) = (true, true, true); }
         }
         void ShowProblem(Exception error)
         {
             if (stop.IsCancellationRequested) return;
             problem.Text = error is InvalidDataException ? error.Message : L.T("下载失败，请检查链接和网络。");
             problem.Visibility = Visibility.Visible;
+            // A button that was off loses the focus to Cancel.
+            if (fromList) address.Focus(FocusState.Programmatic);
         }
         ShowList();
         update.Click += async (_, _) =>

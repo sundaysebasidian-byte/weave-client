@@ -17,14 +17,6 @@ public sealed partial class MainWindow
     private static string BackupFolderPath => Path.Combine(AppPaths.DataRoot, "backup-folder.bin");
     private static string OwnVersion => typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "";
 
-    /// <summary>A default button that was off comes back without its emphasis.</summary>
-    private static void EnablePrimaryButton(ContentDialog dialog)
-    {
-        dialog.IsPrimaryButtonEnabled = true;
-        dialog.DefaultButton = ContentDialogButton.None;
-        dialog.DefaultButton = ContentDialogButton.Primary;
-    }
-
     private BackupContent CurrentContent() => new([.. _model.Subscriptions], _domainDraft.Committed, _nameRules, _model.Services, [.. _model.AppRoutes]);
 
     /// <summary>The time is only part of the file: two backups of the same state are otherwise equal.</summary>
@@ -262,7 +254,13 @@ public sealed partial class MainWindow
             }
             catch (Exception error) when (error is IOException or InvalidDataException) { problem.Text = error.Message; problem.Visibility = Visibility.Visible; }
             catch (OperationCanceledException) { }
-            finally { EnablePrimaryButton(dialog); deferral.Complete(); }
+            finally
+            {
+                dialog.IsPrimaryButtonEnabled = true;
+                // A button that was off loses the focus to Cancel.
+                if (args.Cancel) address.Focus(FocusState.Programmatic);
+                deferral.Complete();
+            }
         };
         try
         {
