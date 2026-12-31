@@ -2,7 +2,7 @@ name: macOS comparison
 on:
   push:
     branches: [macos/continuity-lab]
-    paths: ['.github/workflows/macos-comparison.yml', 'macos/Tools/Comparison/**']
+    paths: ['.github/workflows/macos-comparison.yml', 'macos/Tools/Comparison/run.sh', 'macos/Tools/Comparison/compare.py', 'macos/Tools/Comparison/usage.c', 'macos/Tools/Comparison/window.swift']
   workflow_dispatch:
 permissions:
   contents: read

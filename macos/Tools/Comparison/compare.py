@@ -111,6 +111,11 @@ def capture(title):
         cmd("screencapture","-x","-l",win,out/(title+".png"),check=False)
     return state
 
+numer,denom,raw,ns=map(int,cmd(w/"usage").split())
+tick_ns=min([1.0,numer/denom],key=lambda ratio:abs(ns-raw*ratio))
+print("CALIBRATION",numer,denom,raw,ns,"ns per unit",tick_ns)
+assert raw>0 and ns>0 and abs(ns-raw*tick_ns)<.05*ns
+
 def stats(ids):
     rows=cmd("sudo",w/"usage",*ids.values()).splitlines()
     result={}
@@ -152,9 +157,11 @@ def measure(label,ids,proxy,seconds,load):
     for name in samples[0]:
         mem=[sample[name][0]/(1<<20) for sample in samples]
         cpu,wakeups,idle,writes=[(a-b)/elapsed for a,b in zip(samples[-1][name][1:],samples[0][name][1:])]
-        row[name]=dict(cpu=round(cpu*1e-7,3),avg=round(statistics.mean(mem),3),peak=round(max(mem),3),
+        row[name]=dict(cpu=round(cpu*tick_ns*1e-7,3),avg=round(statistics.mean(mem),3),peak=round(max(mem),3),
                        irq_s=round(wakeups,2),idle_s=round(idle,2),diskB_s=round(writes))
     record(row)
+    with (out/"raw.jsonl").open("a") as target_file:
+        print(json.dumps({"label":label,"samples":samples,"tick_ns":tick_ns,"times_ms":timings}),file=target_file)
     assert not errors and (not load or len(timings)>=seconds*7)
 
 def service(app):
