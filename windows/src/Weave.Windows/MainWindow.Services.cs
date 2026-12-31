@@ -66,13 +66,21 @@ public sealed partial class MainWindow
         var profile = new ComboBox { Header = L.T("订阅"), ItemsSource = profiles, DisplayMemberPath = "Label", HorizontalAlignment = HorizontalAlignment.Stretch,
             SelectedItem = profiles.FirstOrDefault(choice => choice.Value.Id == route?.Target.SubscriptionId) ?? (route is null ? profiles.FirstOrDefault() : null) };
         var node = new ComboBox { Header = L.T("节点"), DisplayMemberPath = "Label", HorizontalAlignment = HorizontalAlignment.Stretch };
+        var words = new TextBox { Header = L.T("只用名称含这些词的节点，可不填"), PlaceholderText = L.T("例如：香港, HK"), Text = route?.Target.Words ?? "", MaxLength = 400 };
         var problem = new TextBlock { TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed, Foreground = (Brush)Application.Current.Resources["WeaveDangerBrush"] };
         AutomationProperties.SetLiveSetting(problem, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
 
+        string? Words(SubscriptionRecord chosen)
+        {
+            var wanted = SubscriptionOptions.NormalizeWords(words.Text) ?? throw new InvalidDataException(L.T("词太多或太长。"));
+            if (wanted.Length == 0) return null;
+            return chosen.Nodes.Any(RouteTarget.Automatic(chosen.Id, wanted).Accepts) ? wanted : throw new InvalidDataException(L.T("这份订阅里没有名称包含这些词的节点。"));
+        }
         RouteKind? Kind() => mode.SelectedIndex < shift ? null : kinds[mode.SelectedIndex - shift];
         void ShowFields()
         {
             profile.Visibility = Kind() is RouteKind.Automatic or RouteKind.FixedNode ? Visibility.Visible : Visibility.Collapsed;
+            words.Visibility = Kind() is RouteKind.Automatic ? Visibility.Visible : Visibility.Collapsed;
             node.Visibility = Kind() is RouteKind.FixedNode ? Visibility.Visible : Visibility.Collapsed;
         }
         void ShowNodeChoices()
@@ -88,7 +96,7 @@ public sealed partial class MainWindow
 
         var panel = new StackPanel { Spacing = 14, MinWidth = 320 };
         if (!builtIn) { panel.Children.Add(name); panel.Children.Add(entries); }
-        foreach (var field in new FrameworkElement[] { mode, profile, node, problem }) panel.Children.Add(field);
+        foreach (var field in new FrameworkElement[] { mode, profile, node, words, problem }) panel.Children.Add(field);
         var dialog = new ContentDialog { Title = builtIn ? ServiceCatalog.Name(id) : L.T(route is null ? "添加网站分组" : "编辑网站分组"),
             Content = new ScrollViewer { Content = panel, MaxHeight = 480 }, PrimaryButtonText = L.T("保存"), CloseButtonText = L.T("取消"),
             SecondaryButtonText = !builtIn && route is not null ? L.T("删除") : "", DefaultButton = ContentDialogButton.Primary, XamlRoot = root, RequestedTheme = RootGrid.ActualTheme };
@@ -104,7 +112,7 @@ public sealed partial class MainWindow
                 {
                     RouteKind.Direct => RouteTarget.Direct(), RouteKind.Block => RouteTarget.Block(),
                     _ when chosen is null => throw new InvalidDataException(L.T("请选择订阅")),
-                    RouteKind.Automatic => RouteTarget.Automatic(chosen.Id),
+                    RouteKind.Automatic => RouteTarget.Automatic(chosen.Id, Words(chosen)),
                     _ => RouteTarget.Fixed(chosen.Id, (node.SelectedItem as SavedRouteEditor.Choice<ProxyNode>)?.Value.Id ?? throw new InvalidDataException(L.T("请选择节点"))),
                 };
                 var label = name.Text.Trim();

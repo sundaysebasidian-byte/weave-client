@@ -1069,5 +1069,10 @@
   "只记录每天的总量，保存在这台电脑上。": "Only the total of each day, kept on this computer.",
   "故障切换": "Failover",
   "负载均衡": "Load balance",
-  "最低延迟：用最快的节点。故障切换：用列表里第一个可用的节点。负载均衡：把不同网站分到不同节点，出口 IP 会不同。": "Lowest latency uses the fastest node. Failover uses the first node in the list that works. Load balance spreads websites over the nodes, so the exit IP differs."
+  "最低延迟：用最快的节点。故障切换：用列表里第一个可用的节点。负载均衡：把不同网站分到不同节点，出口 IP 会不同。": "Lowest latency uses the fastest node. Failover uses the first node in the list that works. Load balance spreads websites over the nodes, so the exit IP differs.",
+  "只用名称含这些词的节点，可不填": "Only nodes with these words in the name (optional)",
+  "例如：香港, HK": "For example: Hong Kong, HK",
+  "词太多或太长。": "Too many words, or a word is too long.",
+  "这份订阅里没有名称包含这些词的节点。": "This subscription has no node with these words in its name.",
+  "{0}：没有名称包含“{1}”的节点。": "{0}: no node has “{1}” in its name."
 }

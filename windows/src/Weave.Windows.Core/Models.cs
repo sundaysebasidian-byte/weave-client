@@ -221,15 +221,22 @@ public sealed class RouteTarget
     public RouteKind Kind { get; init; }
     public string? SubscriptionId { get; init; }
     public string? NodeId { get; init; }
+    /// <summary>An automatic exit that only picks among nodes with one of these words in the name. Written as <see cref="SubscriptionOptions.HiddenWords"/>.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Words { get; init; }
+
+    internal IEnumerable<string> WordList => Words?.Split(", ") ?? [];
+    internal bool Accepts(ProxyNode node) => Words is null || WordList.Any(word => node.RawName.Contains(word, StringComparison.OrdinalIgnoreCase));
 
     public static RouteTarget Direct() => new() { Kind = RouteKind.Direct };
 
     public static RouteTarget Block() => new() { Kind = RouteKind.Block };
 
-    public static RouteTarget Automatic(string subscriptionId) => new()
+    public static RouteTarget Automatic(string subscriptionId, string? words = null) => new()
     {
         Kind = RouteKind.Automatic,
         SubscriptionId = subscriptionId,
+        Words = words,
     };
 
     public static RouteTarget Fixed(string subscriptionId, string nodeId) => new()

@@ -131,4 +131,40 @@ public sealed class ServiceRoutesTests
             await NativeSessionCleanup.DeleteAsync(folder + "-service");
         }
     }
+
+    [Fact]
+    public async Task AnExitCanKeepToSomeOfTheNodes()
+    {
+        using var importer = new SubscriptionImporter();
+        var main = importer.ImportText("main", "inline://main", "proxies: [{name: 'weave 日本', type: socks5, server: 127.0.0.1, port: 40001}, {name: '香港 (HK) 01', type: socks5, server: 127.0.0.1, port: 40002}, {name: HK-2, type: socks5, server: 127.0.0.1, port: 40003}]");
+        var words = SubscriptionOptions.NormalizeWords("hk，(HK)")!;
+        var options = Options(new("ai", "", "", RouteTarget.Automatic(main.Id, words)), new("games", "", "", RouteTarget.Automatic(main.Id, words)));
+        ConnectionInputPreflight.Validate([main], [], main, null, null, null, false, options);
+        var none = Assert.Throws<InvalidDataException>(() => ConnectionInputPreflight.Validate([main], [], main, null, null, null, false, Options(new ServiceRoute("ai", "", "", RouteTarget.Automatic(main.Id, "weave-")))));
+        Assert.Contains("AI", none.Message);
+
+        var folder = Path.Combine(Path.GetTempPath(), "weave-words-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var bundle = new MihomoConfigBuilder().Build([main], [], main.Id, null, options, folder);
+            var group = MihomoConfigBuilder.AutomaticGroup(main, words);
+            var yaml = File.ReadAllText(bundle.ConfigPath);
+            Assert.Equal(2, yaml.Split("name: '" + group + "'").Length);
+            Assert.Contains("RULE-SET,weave-ai," + group, yaml);
+            var service = BrokerProfile.FromLocal([main], [], main.Id, null, options).Build(folder + "-service", "");
+            Assert.Contains("RULE-SET,weave-games," + group, File.ReadAllText(service.ConfigPath));
+
+            if (Environment.GetEnvironmentVariable("WEAVE_TEST_CORE") is not { Length: > 0 } executable) return;
+            await using var process = new MihomoProcess(executable);
+            await process.StartAsync(bundle, default);
+            using var client = new HttpClient { DefaultRequestHeaders = { Authorization = new("Bearer", bundle.ControllerSecret) } };
+            using var answer = System.Text.Json.JsonDocument.Parse(await client.GetStringAsync($"http://127.0.0.1:{bundle.ControllerPort}/proxies/{group}"));
+            Assert.Equal(["香港 (HK) 01", "HK-2"], answer.RootElement.GetProperty("all").EnumerateArray().Select(name => name.GetString()!.Split("::")[1]));
+        }
+        finally
+        {
+            await NativeSessionCleanup.DeleteAsync(folder);
+            await NativeSessionCleanup.DeleteAsync(folder + "-service");
+        }
+    }
 }

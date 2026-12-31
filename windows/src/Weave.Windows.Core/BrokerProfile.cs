@@ -5,7 +5,7 @@ namespace Weave.Windows.Core;
 public sealed record BrokerNode(string Id, string RawName, string Protocol);
 public sealed record BrokerSubscription(string Id, string ProviderYaml, BrokerNode[] Nodes);
 public sealed record BrokerAppRoute(string ProcessName, RouteKind Kind, string? SubscriptionId, string? NodeId);
-public sealed record BrokerServiceRoute(string Id, string Entries, RouteKind Kind, string? SubscriptionId, string? NodeId);
+public sealed record BrokerServiceRoute(string Id, string Entries, RouteKind Kind, string? SubscriptionId, string? NodeId, string? Words = null);
 public sealed record BrokerSettings(RoutingMode RoutingMode, bool Ipv6Enabled, bool ChinaDirect, bool BlockUdpStun,
     DnsProfile DnsProfile, string? CustomDnsEndpoint, string DomainRules,
     string? ChainEntrySubscriptionId, string? ChainEntryNodeId, BrokerServiceRoute[]? Services = null, string NameRules = "",
@@ -32,7 +32,7 @@ public sealed record BrokerProfile(BrokerSubscription[] Subscriptions, BrokerApp
                 options.RoutingMode == RoutingMode.Direct ? null : options.ChainEntrySubscriptionId,
                 options.RoutingMode == RoutingMode.Direct ? null : options.ChainEntryNodeId,
                 options.RoutingMode == RoutingMode.Rule && options.Services.Count > 0 ? options.Services.Select(route =>
-                    new BrokerServiceRoute(route.Id, route.Entries, route.Target.Kind, route.Target.SubscriptionId, route.Target.NodeId)).ToArray() : null,
+                    new BrokerServiceRoute(route.Id, route.Entries, route.Target.Kind, route.Target.SubscriptionId, route.Target.NodeId, route.Target.Words)).ToArray() : null,
                 options.NameRulesText, options.AutomaticStrategy));
     }
 
@@ -86,7 +86,7 @@ public sealed record BrokerProfile(BrokerSubscription[] Subscriptions, BrokerApp
         foreach (var route in Settings.Services ?? [])
         {
             if (route is null || route.Id is null || route.Entries is null || route.Entries.Length > 256 * 1024 || !Enum.IsDefined(route.Kind)) throw Invalid();
-            services.Add(new(route.Id, route.Id, route.Entries, Target(route.Kind, route.SubscriptionId, route.NodeId)));
+            services.Add(new(route.Id, route.Id, route.Entries, Target(route.Kind, route.SubscriptionId, route.NodeId, route.Words)));
         }
         ServiceRoutes.Validate(services);
         var options = new WindowsNetworkOptions
@@ -112,13 +112,13 @@ public sealed record BrokerProfile(BrokerSubscription[] Subscriptions, BrokerApp
         return new MihomoConfigBuilder().Build(records, routes, SelectedSubscriptionId, SelectedNodeId, options, runtimeDirectory);
     }
 
-    private static RouteTarget Target(RouteKind kind, string? subscriptionId, string? nodeId)
+    private static RouteTarget Target(RouteKind kind, string? subscriptionId, string? nodeId, string? words = null)
     {
         CheckId(subscriptionId);
         CheckId(nodeId);
         if (kind is RouteKind.Direct or RouteKind.Block && (subscriptionId is not null || nodeId is not null) ||
-            kind == RouteKind.Automatic && nodeId is not null) throw Invalid();
-        return new() { Kind = kind, SubscriptionId = subscriptionId, NodeId = nodeId };
+            kind == RouteKind.Automatic && nodeId is not null || words is not null && (kind != RouteKind.Automatic || words.Length == 0 || SubscriptionOptions.NormalizeWords(words) != words)) throw Invalid();
+        return new() { Kind = kind, SubscriptionId = subscriptionId, NodeId = nodeId, Words = words };
     }
 
     private static void CheckId(string? value)

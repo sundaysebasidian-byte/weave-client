@@ -87,7 +87,11 @@ internal static partial class BackupDocument
         foreach (var service in content.Services)
         {
             if (Target(service.Target) is not { } target) continue;
-            services.Add(new JsonObject { ["id"] = service.Id, ["name"] = service.Name, ["entries"] = service.Entries, ["target"] = target.DeepClone() });
+            var own = target.DeepClone();
+            if (service.Target.Words is { } words) own["words"] = words;
+            services.Add(new JsonObject { ["id"] = service.Id, ["name"] = service.Name, ["entries"] = service.Entries, ["target"] = own });
+            // Android has no such exit, and any other one would be a different choice.
+            if (service.Target.Words is not null) continue;
             var entries = service.Entries.Split('\n').Where(entry => entry.Contains('/') || AndroidDomain().IsMatch(entry)).Take(128).ToArray();
             if (service.BuiltIn) exits[service.Id] = target;
             else if (custom.Count < 16 && entries.Length > 0 && service.Name.Length <= 48 && names.Add(service.Name.ToLowerInvariant()))
@@ -163,7 +167,7 @@ internal static partial class BackupDocument
             if (kind == "DIRECT") return RouteTarget.Direct();
             if (kind == "BLOCK") return RouteTarget.Block();
             if ((string?)value?["subscription"] is not { } id || !known.TryGetValue(id, out var record)) return null;
-            if (kind == "AUTO") return RouteTarget.Automatic(record.Id);
+            if (kind == "AUTO") return RouteTarget.Automatic(record.Id, (string?)value["words"] is { Length: > 0 } words ? SubscriptionOptions.NormalizeWords(words) : null);
             return kind == "FIXED" && (string?)value["node"] is { } key && NodeKeys(record).TryGetValue(key, out var node) ? RouteTarget.Fixed(record.Id, node.Id) : null;
         }
 
