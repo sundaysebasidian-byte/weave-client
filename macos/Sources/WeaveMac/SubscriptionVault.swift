@@ -1,4 +1,5 @@
 import WeaveCoreRuntime
+import WeaveImport
 import CryptoKit
 import Combine
 import Foundation
