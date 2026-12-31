@@ -35,7 +35,7 @@ struct SubscriptionsView: View {
 
     private func row(_ subscription: MacSubscription) -> some View {
         WeaveRow(title: subscription.name,
-                 subtitle: "\(L("%@ 个节点", subscription.nodeCount)) · \(subscription.updatedAt.formatted(date: .abbreviated, time: .shortened))",
+                 subtitle: "\(L("%@ 个节点", subscription.nodeCount)) · \(subscription.updatedAt.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, locale: Locale(identifier: Localization.current.rawValue))))",
                  verbatim: true) {
             Image(systemName: model.selectedSubscriptionID == subscription.id ? "checkmark.circle.fill" : "square.stack.3d.up")
         } trailing: {

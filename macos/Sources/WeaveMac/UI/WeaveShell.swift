@@ -55,11 +55,15 @@ struct WeaveShell<Content: View>: View {
                 Button { destination = item } label: {
                     HStack(spacing: 14) {
                         WeaveIconView(icon: item.icon)
-                        Text(L(item.rawValue)).font(.system(size: 14, weight: selected ? .semibold : .regular))
-                        Spacer()
+                        // Long words in some languages shrink instead of breaking.
+                        Text(L(item.rawValue))
+                            .font(.system(size: 14, weight: selected ? .semibold : .regular))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
+                        Spacer(minLength: 0)
                     }
                     .foregroundStyle(selected ? Color.weaveInk : Color.weaveMuted)
-                    .padding(.horizontal, 14)
+                    .padding(.horizontal, 12)
                     .frame(height: 48)
                     .background(selected ? Color.weavePrimaryContainer : .clear,
                                 in: RoundedRectangle(cornerRadius: 16, style: .continuous))

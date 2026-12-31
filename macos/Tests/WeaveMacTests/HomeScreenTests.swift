@@ -64,6 +64,14 @@ struct HomeScreenTests {
                            to: directory.appendingPathComponent("\(name)-\(appearance == .aqua ? "light" : "dark").png"))
             }
         }
+        defer { Localization.current = .zhHans }
+        for language in [WeaveLanguage.en, .de] {
+            Localization.current = language
+            try render(WeaveShell(destination: .constant(.connection)) {
+                HomeScreen(display: connected, active: false).padding(.top, 52)
+            }, size: NSSize(width: 900, height: 620), appearance: .aqua,
+                       to: directory.appendingPathComponent("connected-\(language.rawValue).png"))
+        }
     }
 
     /// The other pages with some content, so their layout can be reviewed without a Mac.
@@ -97,6 +105,7 @@ struct HomeScreenTests {
         }
         for language in [WeaveLanguage.zhHans, .en, .de, .ar] {
             Localization.current = language
+            model.preferences.language = language
             let pages: [(MacDestination, AnyView)] = [
                 (.routes, AnyView(RoutesView())),
                 (.subscriptions, AnyView(SubscriptionsView(addSubscription: {}))),

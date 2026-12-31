@@ -51,8 +51,8 @@ struct SettingsView: View {
                 Text(L(palette.title))
                     .font(.system(size: 11, weight: selected ? .semibold : .regular))
                     .foregroundStyle(selected ? Color.weaveInk : Color.weaveMuted)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2, reservesSpace: true)
             }
             .frame(maxWidth: .infinity)
             .contentShape(Rectangle())
