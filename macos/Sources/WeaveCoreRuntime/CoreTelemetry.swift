@@ -7,25 +7,61 @@ package struct CoreTelemetry: Sendable {
     private let port: UInt16
     private let secret: String
     private let target: String
+    private let reader: TrafficReader
 
     package init(runtime: MacRuntime) {
         port = runtime.controllerPort
         secret = runtime.secret
         target = runtime.target
+        reader = runtime.trafficReader
     }
 
-    /// The core streams one line per second; one is enough here.
-    package func traffic() async throws -> CoreTraffic {
-        struct Line: Decodable { let up, down, upTotal, downTotal: Int64 }
-        let (stream, response) = try await Self.session.bytes(for: request("/traffic", timeout: 4))
-        defer { stream.task.cancel() }
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw WeaveMacError.message("核心流量读数不可用") }
-        for try await text in stream.lines {
-            let line = try JSONDecoder().decode(Line.self, from: Data(text.utf8))
-            return CoreTraffic(upload: UInt32(clamping: line.up), download: UInt32(clamping: line.down),
-                               totalUpload: UInt64(clamping: line.upTotal), totalDownload: UInt64(clamping: line.downTotal))
+    /// One authenticated stream for this runtime. There is no queue of old
+    /// readings. Waiters share the next complete tick, and the first tick
+    /// without demand closes the stream. A new session gets a new reader.
+    actor TrafficReader {
+        private var pending: [CheckedContinuation<CoreTraffic, any Error>] = []
+        private var running = false
+
+        func next(_ request: URLRequest) async throws -> CoreTraffic {
+            try Task.checkCancellation()
+            return try await withCheckedThrowingContinuation { waiter in
+                pending.append(waiter)
+                if !running {
+                    running = true
+                    Task { await consume(request) }
+                }
+            }
         }
-        throw WeaveMacError.message("核心流量读数不可用")
+
+        private func consume(_ request: URLRequest) async {
+            struct Line: Decodable { let up, down, upTotal, downTotal: Int64 }
+            defer {
+                running = false
+                let waiters = pending
+                pending.removeAll()
+                for item in waiters { item.resume(throwing: WeaveMacError.message("核心流量读数不可用")) }
+            }
+            do {
+                let (stream, response) = try await CoreTelemetry.streamSession.bytes(for: request)
+                defer { stream.task.cancel() }
+                guard (response as? HTTPURLResponse)?.statusCode == 200 else { return }
+                let decoder = JSONDecoder()
+                for try await text in stream.lines {
+                    guard !pending.isEmpty else { return }
+                    let line = try decoder.decode(Line.self, from: Data(text.utf8))
+                    let sample = CoreTraffic(upload: UInt32(clamping: line.up), download: UInt32(clamping: line.down),
+                                             totalUpload: UInt64(clamping: line.upTotal), totalDownload: UInt64(clamping: line.downTotal))
+                    let waiters = pending
+                    pending.removeAll()
+                    for item in waiters { item.resume(returning: sample) }
+                }
+            } catch { return }
+        }
+    }
+
+    package func traffic() async throws -> CoreTraffic {
+        try await reader.next(request("/traffic", timeout: 4))
     }
 
     /// One small request through the current exit. Zero means it did not get through.
@@ -155,12 +191,14 @@ package struct CoreTelemetry: Sendable {
     }
 
     /// One for every reading: a session of its own for each request costs more than the request.
-    private static let session: URLSession = {
+    private static let session = makeSession(timeout: 8)
+    private static let streamSession = makeSession(timeout: 180)
+    private static func makeSession(timeout: TimeInterval) -> URLSession {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.connectionProxyDictionary = ["HTTPEnable": 0, "HTTPSEnable": 0, "SOCKSEnable": 0]
-        configuration.timeoutIntervalForResource = 8
+        configuration.timeoutIntervalForResource = timeout
         configuration.urlCache = nil
         configuration.httpCookieStorage = nil
         return URLSession(configuration: configuration)
-    }()
+    }
 }

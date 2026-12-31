@@ -89,6 +89,7 @@ package struct MacRuntime: Sendable {
     package let directory: RuntimeDirectory
     package let mixedPort: UInt16
     package let controllerPort: UInt16
+    let trafficReader = CoreTelemetry.TrafficReader()
     package let secret: String
     package let tunDevice: String
     package let readinessListenPort: UInt16

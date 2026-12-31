@@ -440,6 +440,7 @@ final class MihomoController: ObservableObject {
                 // /traffic waits a second for its first line. Hidden windows and
                 // diagnostics need both counters and attribution, available in one
                 // immediate /connections reply. Keep the original path as fallback.
+                let started = ContinuousClock.now
                 let background = !self.live.watched && self.traffic != nil && turn > 0
                 var usedSnapshot = false
                 if background, let sample = await self.sampleSnapshot() {
@@ -465,7 +466,11 @@ final class MihomoController: ObservableObject {
                 guard !Task.isCancelled else { return }
                 if self.latencyRequested || (usedSnapshot && self.live.watched) { continue }
                 let soon = self.live.watched || self.watchingConnections
-                await self.rest(for: soon ? .seconds(1) : .seconds(10))
+                // The stream itself paces reads. Avoid an extra second of
+                // sleep per sample, but back off on errors and fast replies.
+                let elapsed = started.duration(to: .now)
+                let interval: Duration = soon ? .milliseconds(850) : .seconds(10)
+                if elapsed < interval { await self.rest(for: interval - elapsed) }
             }
         }
     }
