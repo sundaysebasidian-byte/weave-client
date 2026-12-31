@@ -32,7 +32,7 @@ jobs:
       - name: Measure
         run: |
           new=("$RUNNER_TEMP"/new/package.*/Weave.app); old=("$(find "$RUNNER_TEMP/old" -name Weave.app -maxdepth 3 | head -1)")
-          bash macos/measure-resources.sh "$RUNNER_TEMP/measured" "Weave-0.2.0=${old[0]}" "Weave-new=${new[0]}" "Weave-new-painted=${new[0]}" "ClashVerge=/Applications/Clash Verge.app"
+          MEASURE_STATES=connected MEASURE_SECONDS=15 bash macos/measure-resources.sh "$RUNNER_TEMP/measured" "Weave-new-painted=${new[0]}"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

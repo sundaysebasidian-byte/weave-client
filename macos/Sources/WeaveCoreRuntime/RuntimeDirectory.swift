@@ -22,7 +22,9 @@ package final class RuntimeDirectory: @unchecked Sendable {
         let root = root.resolvingSymlinksInPath().standardizedFileURL
         url = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
-        let descriptor = open(url.appendingPathComponent(".lease").path, O_CREAT | O_EXCL | O_RDWR | O_NOFOLLOW, 0o600)
+        // Only the core gets the lease, by an explicit duplicate. Any other program started meanwhile
+        // would hold the lock for as long as it runs.
+        let descriptor = open(url.appendingPathComponent(".lease").path, O_CREAT | O_EXCL | O_RDWR | O_NOFOLLOW | O_CLOEXEC, 0o600)
         guard descriptor >= 0 else { throw WeaveMacError.message("无法建立运行目录锁") }
         lease = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
         guard flock(descriptor, LOCK_EX | LOCK_NB) == 0 else { throw WeaveMacError.message("无法锁定运行目录") }
@@ -52,7 +54,7 @@ package final class RuntimeDirectory: @unchecked Sendable {
             guard values.isDirectory == true, values.isSymbolicLink != true,
                   UUID(uuidString: directory.lastPathComponent) != nil, hasOnlyRuntimeFiles(directory),
                   (try? String(contentsOf: directory.appendingPathComponent(".owner"), encoding: .utf8)) == "weave-runtime-v1" else { continue }
-            let fd = open(directory.appendingPathComponent(".lease").path, O_RDWR | O_NOFOLLOW)
+            let fd = open(directory.appendingPathComponent(".lease").path, O_RDWR | O_NOFOLLOW | O_CLOEXEC)
             guard fd >= 0 else { continue }
             defer { close(fd) }
             guard flock(fd, LOCK_EX | LOCK_NB) == 0 else { continue }

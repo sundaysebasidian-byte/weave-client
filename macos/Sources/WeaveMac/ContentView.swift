@@ -28,8 +28,16 @@ struct ContentView: View {
         .background(WeaveWindowChrome())
         // Otherwise SwiftUI draws the toolbar's own material over the rail and the paintings.
         .toolbarBackground(.hidden, for: .windowToolbar)
+        .modifier(NoWindowTitle())
         .tint(.weaveTeal)
         .frame(minWidth: 900, minHeight: 620)
+    }
+}
+
+/// The rail already carries the name.
+private struct NoWindowTitle: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 15, *) { content.toolbar(removing: .title) } else { content }
     }
 }
 
