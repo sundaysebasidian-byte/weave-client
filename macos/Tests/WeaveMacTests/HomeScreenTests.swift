@@ -5,7 +5,7 @@ import Testing
 import WeaveCoreRuntime
 @testable import WeaveMac
 
-@Suite("Home screen") @MainActor
+@Suite("Home screen", .serialized) @MainActor
 struct HomeScreenTests {
     @Test func monogramReadsFlagsAndWholeWords() {
         #expect(ExitMonogram.of("🇯🇵 东京 01") == "JP")
@@ -61,6 +61,43 @@ struct HomeScreenTests {
         #expect(HomeDisplay.duration(1457) == "00:24:17")
     }
 
+    // Check the rendered ring as well as the centreline. This catches compositing seams
+    // and gaps caused by the exit-failure treatment, including at the shared tangent.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["WEAVE_UI_SNAPSHOT_DIR"] != nil))
+    func circleHasInkAtEveryAngle() throws {
+        let directory = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["WEAVE_UI_SNAPSHOT_DIR"]))
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let prior = WeavePalette.current
+        defer { WeavePalette.current = prior }
+        WeavePalette.current = .light
+        for scale in [1, 2] {
+            for parted in [false, true] {
+                let view = WeaveStrands(stage: .woven, parted: parted, active: false)
+                    .frame(width: 620, height: 180).background(Color.white)
+                    .environment(\.colorScheme, .light)
+                let renderer = ImageRenderer(content: view)
+                renderer.scale = CGFloat(scale)
+                let bitmap = NSBitmapImageRep(cgImage: try #require(renderer.cgImage))
+                #expect(bitmap.pixelsWide == 620 * scale && bitmap.pixelsHigh == 180 * scale)
+                let file = directory.appendingPathComponent("ring-\(parted ? "broken-exit" : "connected")-\(scale)x.png")
+                try #require(bitmap.representation(using: .png, properties: [:])).write(to: file)
+                var gaps = 0
+                for degree in 0..<360 {
+                    let angle = Double(degree) * .pi / 180
+                    let x = Int((310 + 37.8 * cos(angle)) * Double(scale))
+                    let y = Int((90 + 37.8 * sin(angle)) * Double(scale))
+                    guard let c = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else {
+                        gaps += 1
+                        continue
+                    }
+                    if c.greenComponent > 0.83 && c.redComponent > 0.83 { gaps += 1 }
+                }
+                print("Ring coverage \(file.lastPathComponent) \(360 - gaps)/360")
+                #expect(gaps == 0)
+            }
+        }
+    }
+
     /// Writes the home screen's main states as pictures for review, when a directory is named.
     @Test(.enabled(if: ProcessInfo.processInfo.environment["WEAVE_UI_SNAPSHOT_DIR"] != nil))
     func snapshots() throws {
@@ -112,10 +149,20 @@ struct HomeScreenTests {
         }, size: NSSize(width: 1440, height: 900), appearance: .aqua, to: directory.appendingPathComponent("painted-failed-wide.png"))
         WeavePalette.current = .system
         defer { Localization.current = .zhHans }
-        for language in [WeaveLanguage.en, .de] {
+        for palette in [WeavePalette.light, .dark, .whiteGreen, .paper] {
+            WeavePalette.current = palette
+            try render(WeaveShell(destination: .constant(.connection)) {
+                HomeScreen(display: connected, active: false).padding(.top, 52)
+            }, size: NSSize(width: 900, height: 620), appearance: palette.appearance ?? .aqua,
+                       to: directory.appendingPathComponent("solid-\(palette).png"))
+        }
+        WeavePalette.current = .system
+        for language in WeaveLanguage.allCases {
             Localization.current = language
             try render(WeaveShell(destination: .constant(.connection)) {
                 HomeScreen(display: connected, active: false).padding(.top, 52)
+                    .environment(\.dynamicTypeSize, .xxLarge)
+                    .environment(\.layoutDirection, language == .ar ? .rightToLeft : .leftToRight)
             }, size: NSSize(width: 900, height: 620), appearance: .aqua,
                        to: directory.appendingPathComponent("connected-\(language.rawValue).png"))
         }
