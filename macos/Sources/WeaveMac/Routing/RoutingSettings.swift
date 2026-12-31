@@ -118,7 +118,7 @@ struct RemoteRuleSet: Codable, Hashable, Identifiable, Sendable {
 
 struct LocalRule: Codable, Hashable, Identifiable, Sendable {
     enum Kind: String, Codable, CaseIterable, Sendable {
-        case suffix, domain, keyword, cidr, port, network, process, geosite, geoip
+        case suffix, domain, keyword, cidr, port, network, process, geosite, geoip, expression
         var title: String {
             switch self {
             case .suffix: "域名后缀"
@@ -130,6 +130,7 @@ struct LocalRule: Codable, Hashable, Identifiable, Sendable {
             case .process: "进程名"
             case .geosite: "GeoSite 分类"
             case .geoip: "GeoIP 国家"
+            case .expression: "组合规则"
             }
         }
         var matcher: RoutingPlan.Matcher {
@@ -143,6 +144,7 @@ struct LocalRule: Codable, Hashable, Identifiable, Sendable {
             case .process: .process
             case .geosite: .geosite
             case .geoip: .geoip
+            case .expression: .expression
             }
         }
     }
@@ -177,6 +179,8 @@ struct LocalRule: Codable, Hashable, Identifiable, Sendable {
             return RuleSets.validToken(value) ? nil : L("只能包含字母、数字和 . _ - ! @ +")
         case .suffix, .domain, .keyword:
             return (try? CoreConfiguration.domain(value)) == nil ? L("域名规则只能包含字母、数字、点、短横线和下划线") : nil
+        case .expression:
+            return RouteExpression(value.lowercased()) == nil ? L("组合规则无法识别，请检查域名、括号和 | & ! 的写法") : nil
         }
     }
 }
@@ -308,7 +312,8 @@ enum RoutingBuilder {
     /// A rule whose exit no longer exists blocks its traffic instead of sending it elsewhere.
     static func build(_ settings: RoutingSettings, subscriptions: [MacSubscription], selected: UUID,
                       nodes: [UUID: [String]], catalog: ServiceCatalog?,
-                      ruleEntries: [UUID: [String]] = [:]) throws -> RoutingBuild {
+                      ruleEntries: [UUID: [String]] = [:], configOverride: String? = nil,
+                      policy: [PolicyPack.Rule] = []) throws -> RoutingBuild {
         var order = [selected]
         var payloads: [String] = []
         var bytes = subscriptions.first { $0.id == selected }?.payload.utf8.count ?? 0
@@ -411,6 +416,30 @@ enum RoutingBuilder {
             guard let index = try group(mainGroup) else { throw WeaveMacError.message("默认出口的策略组没有可用节点，请重新选择") }
             plan.mainGroup = index
         }
+        // Policy modules and the override apply in every mode, as on Android.
+        guard policy.count <= RoutingPlan.maxPolicyRules else { throw WeaveMacError.message("启用的策略包规则太多，请停用一些") }
+        plan.policy = policy.map(Self.policyRule)
+        if let configOverride {
+            let parsed = try OverrideDocument.read(configOverride)
+            var patch = RoutingPlan.Patch(text: configOverride)
+            for name in parsed.outerGroups {
+                guard let custom = settings.groups.first(where: { $0.name == name }), let index = try group(custom.id) else {
+                    throw WeaveMacError.message(L("配置覆写引用的策略组不存在：%@", name))
+                }
+                patch.groups.append(.init(name, index))
+            }
+            if parsed.usesAllSubscriptions {
+                for subscription in subscriptions { _ = try provider(subscription.id) }
+            }
+            for name in parsed.usedSubscriptions {
+                guard let subscription = subscriptions.first(where: { $0.name == name }),
+                      let index = try provider(subscription.id) else {
+                    throw WeaveMacError.message(L("配置覆写引用的订阅不存在：%@", name))
+                }
+                patch.subscriptions.append(.init(name, index))
+            }
+            plan.patch = patch
+        }
         guard settings.mode == .rule else {
             plan.groups = groups
             plan.providers = payloads
@@ -446,5 +475,26 @@ enum RoutingBuilder {
         plan.groups = groups
         plan.providers = payloads
         return RoutingBuild(plan: plan, subscriptions: order)
+    }
+
+    static func policyRule(_ rule: PolicyPack.Rule) -> RoutingPlan.Rule {
+        let matcher: RoutingPlan.Matcher = switch rule.type {
+        case .domain: .domain
+        case .domainSuffix: .suffix
+        case .domainKeyword: .keyword
+        case .ipCIDR, .ipCIDR6: .cidr
+        case .processName: .process
+        }
+        var value = rule.value
+        if matcher == .domain || matcher == .suffix || matcher == .keyword {
+            value = value.lowercased()
+            if value.hasPrefix(".") { value.removeFirst() }
+        }
+        let exit: RoutingPlan.Exit = switch rule.action {
+        case .default: .main
+        case .direct: .direct
+        case .reject: .reject
+        }
+        return .init(matcher, value, exit)
     }
 }

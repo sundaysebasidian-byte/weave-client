@@ -1,5 +1,6 @@
 import Combine
 import Foundation
+import ServiceManagement
 import WeaveCoreBroker
 import WeaveCoreRuntime
 
@@ -10,6 +11,12 @@ protocol CoreServiceRegistration {
     var status: CoreServiceStatus { get }
     func register() async throws
     func unregister() async throws
+    /// Installed, but switched off under Login Items in System Settings.
+    var blockedBySystem: Bool { get }
+}
+
+extension CoreServiceRegistration {
+    var blockedBySystem: Bool { false }
 }
 
 @MainActor
@@ -17,6 +24,9 @@ private struct SystemCoreServiceRegistration: CoreServiceRegistration {
     var status: CoreServiceStatus { CoreServiceInstallation.status(currentBundle: Bundle.main.bundleURL) }
     func register() async throws { try await CoreServiceInstallation.install(bundle: Bundle.main.bundleURL) }
     func unregister() async throws { try await CoreServiceInstallation.uninstall() }
+    var blockedBySystem: Bool {
+        SMAppService.statusForLegacyPlist(at: URL(fileURLWithPath: CoreServiceInstallation.launchDaemon)) == .requiresApproval
+    }
 }
 
 @MainActor
@@ -25,6 +35,7 @@ final class CoreServiceManager: ObservableObject {
     @Published private(set) var busy = false
     @Published private(set) var message = ""
     @Published private(set) var identityValid = false
+    @Published private(set) var blockedBySystem = false
     private let registration: any CoreServiceRegistration
     private let validateIdentity: () throws -> Void
 
@@ -40,10 +51,15 @@ final class CoreServiceManager: ObservableObject {
 
     func refresh() {
         status = registration.status
+        blockedBySystem = status != .notInstalled && registration.blockedBySystem
         do { try validateIdentity(); identityValid = true }
         catch { identityValid = false }
         guard identityValid else {
             message = "应用没有用证书签名，TUN 服务不可用；本地系统代理仍可使用"
+            return
+        }
+        if blockedBySystem {
+            message = "被系统关闭了：请在“登录项与扩展”里允许 Weave 在后台运行"
             return
         }
         message = switch status {
@@ -97,6 +113,7 @@ extension BrokerFailure: LocalizedError {
         case .startFailed: "TUN 核心或双栈路由未能就绪"
         case .stopFailed: "TUN 核心尚未确认退出，请重试停止"
         case .dnsFailed: "当前 TUN 会话的 DNS 查询失败"
+        case .blockFailed: "无法设置断网保护；系统防火墙可能被其他软件改过，可先关闭断网保护"
         case .unavailable: "TUN 服务不可用，请检查系统设置里的后台项目，或重新安装服务"
         }
     }

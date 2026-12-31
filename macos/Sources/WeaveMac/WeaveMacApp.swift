@@ -22,8 +22,12 @@ struct WeaveMacApp: App {
                 .onAppear {
                     appDelegate.model = model
                     model.preferences.apply()
-                    model.connectAtLaunchIfNeeded()
                     model.startAutomaticUpdates()
+                }
+                .task {
+                    // Long enough for the window to draw before the keychain can block it.
+                    try? await Task.sleep(for: .milliseconds(300))
+                    model.openLibrary()
                 }
         }
         .windowStyle(.titleBar)

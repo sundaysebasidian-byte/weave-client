@@ -15,6 +15,8 @@ final class MihomoController: ObservableObject {
     var traffic: TrafficStore?
     private var latencyRequested = false
     @Published private(set) var message = "尚未连接"
+    /// The service is keeping traffic off the network outside the tunnel.
+    @Published private(set) var blocking = false
     /// What the running core carries, busiest first; only read while a page shows it.
     @Published private(set) var connections: [CoreConnection] = []
     var watchingConnections = false {
@@ -239,6 +241,7 @@ final class MihomoController: ObservableObject {
                 switch reply {
                 case .state(.running, _):
                     serviceStopUnconfirmed = false
+                    blocking = plan.killSwitch
                     state = .tun
                     message = "双栈 TUN 路由已就绪 · 外网连通性尚未验证"
                     serviceMonitor = Task { [weak self] in
@@ -262,6 +265,7 @@ final class MihomoController: ObservableObject {
                 }
                 state = .failed
                 message = L("TUN 启动失败 · %@", describe(error))
+                await refreshBlocking()
             }
         }
     }
@@ -280,6 +284,7 @@ final class MihomoController: ObservableObject {
                 if !serviceStopUnconfirmed { closeBroker() }
                 state = .failed
                 message = "TUN 核心已停止或发生故障，请检查服务后重新连接"
+                await refreshBlocking()
                 return
             }
         } catch {
@@ -297,6 +302,7 @@ final class MihomoController: ObservableObject {
         state = .failed
         serviceManager.refresh()
         message = "TUN 服务连接中断，停止结果尚未确认；请检查后台服务状态"
+        Task { await refreshBlocking() }
     }
 
     private func closeBroker() {
@@ -360,6 +366,29 @@ final class MihomoController: ObservableObject {
             return
         }
         await serviceManager.disable()
+        // Removing the service lifts its block.
+        if serviceManager.status == .notInstalled { blocking = false }
+    }
+
+    func refreshBlocking() async {
+        if case let .blocking(active)? = await askService(.blocking) { blocking = active }
+    }
+
+    func releaseBlock() async {
+        switch await askService(.unblock) {
+        case .done?: blocking = false
+        case .failure?: message = "无法解除断网保护；卸载 TUN 服务或重启 Mac 可以恢复网络"
+        default: break
+        }
+    }
+
+    /// Over the session's channel, or a short-lived one when nothing is running.
+    private func askService(_ request: BrokerRequest) async -> BrokerReply? {
+        if let broker { return try? await broker.send(request) }
+        serviceManager.refresh()
+        guard serviceManager.status != .notInstalled, let channel = try? brokerFactory({}) else { return nil }
+        defer { channel.close() }
+        return try? await channel.send(request)
     }
 
     /// The session could not be prepared.

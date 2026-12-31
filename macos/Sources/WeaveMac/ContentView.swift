@@ -3,6 +3,7 @@ import SwiftUI
 
 struct ContentView: View {
     @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var vault: SubscriptionVault
     @State private var destination: MacDestination = .connection
 
     var body: some View {
@@ -11,6 +12,8 @@ struct ContentView: View {
             // Removed while locked, which also closes any sheet showing subscription contents.
             if preferences.locked {
                 LockView()
+            } else if !vault.isLoaded {
+                OpeningView()
             } else {
                 // Rebuilt when the palette or language changes so every colour and label is read again.
                 MainView(destination: $destination)
@@ -22,6 +25,24 @@ struct ContentView: View {
         .background(WeaveWindowChrome())
         .tint(.weaveTeal)
         .frame(minWidth: 900, minHeight: 620)
+    }
+}
+
+/// Shown while the keychain is read, which can wait on a password prompt from macOS.
+private struct OpeningView: View {
+    var body: some View {
+        VStack(spacing: 16) {
+            WeaveIconView(icon: .mark, size: 54)
+            Text(L("正在打开订阅库")).font(.system(size: 18, weight: .semibold))
+            Text(L("如果 macOS 询问钥匙串密码，请输入开机密码并点“始终允许”。"))
+                .font(.system(size: 13))
+                .foregroundStyle(Color.weaveMuted)
+                .multilineTextAlignment(.center)
+        }
+        .padding(32)
+        .foregroundStyle(Color.weaveInk)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.weaveCanvas.ignoresSafeArea())
     }
 }
 
@@ -49,6 +70,7 @@ private struct MainView: View {
     @EnvironmentObject private var model: AppModel
     @Binding var destination: MacDestination
     @State private var showImporter = false
+    @State private var showGuide = false
 
     var body: some View {
         WeaveShell(destination: $destination) {
@@ -63,6 +85,14 @@ private struct MainView: View {
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) { notices }
+        .sheet(isPresented: $showGuide) {
+            PermissionGuide().environmentObject(model)
+        }
+        .onAppear {
+            guard !model.preferences.permissionGuideShown else { return }
+            model.preferences.permissionGuideShown = true
+            showGuide = true
+        }
         .sheet(item: $model.pendingSubscriptionUpdate) { pending in
             SubscriptionUpdatePreview(pending: pending).environmentObject(model)
         }
@@ -103,6 +133,19 @@ private struct MainView: View {
             HStack(spacing: 12) {
                 Text(L("%@ 已下载，重启后生效", version)).font(.callout)
                 Button(L("重启并安装")) { model.updater.installAndRestart() }.buttonStyle(.weavePrimary)
+            }
+            .foregroundStyle(Color.weaveInk)
+            .padding(.vertical, 8)
+            .padding(.horizontal, 16)
+            .weaveRaised(radius: 24)
+            .padding(.top, 8)
+            .frame(maxWidth: .infinity)
+        }
+        if model.tunEnabled { ServiceBlockedNotice(manager: model.core.serviceManager) }
+        if model.core.blocking, model.core.state == .stopped || model.core.state == .failed {
+            HStack(spacing: 12) {
+                Text(L("断网保护生效中：除本地网络外已暂停联网")).font(.callout)
+                Button(L("解除")) { model.releaseBlock() }.buttonStyle(.weavePrimary)
             }
             .foregroundStyle(Color.weaveInk)
             .padding(.vertical, 8)

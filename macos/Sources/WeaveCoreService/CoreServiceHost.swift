@@ -88,7 +88,10 @@ package enum CoreServiceHost {
         let dns = SystemDNSManager(directory: installation.runtimeRoot.deletingLastPathComponent())
         // A host that was killed while TUN was up left the system pointing at our resolver.
         try? dns.restore()
-        let service = try CoreService(installation: installation, enableTun: true, dns: dns)
+        // A block from this boot stays until the user lifts it.
+        let blocker = PacketFilterBlock(directory: installation.runtimeRoot.deletingLastPathComponent())
+        blocker.reassert()
+        let service = try CoreService(installation: installation, enableTun: true, dns: dns, blocker: blocker)
         let listener = try BrokerListener { service.session(for: $0) }
         try await serve(service: service, listener: listener, termination: termination)
     }

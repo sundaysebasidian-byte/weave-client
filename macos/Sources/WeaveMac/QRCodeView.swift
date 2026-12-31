@@ -3,6 +3,7 @@ import SwiftUI
 
 struct QRCodeView: View {
     let value: String
+    var label = "局域网传输二维码"
 
     var body: some View {
         if let image = Self.generate(value) {
@@ -10,7 +11,7 @@ struct QRCodeView: View {
                 .interpolation(.none)
                 .resizable()
                 .scaledToFit()
-                .accessibilityLabel("局域网传输二维码")
+                .accessibilityLabel(L(label))
         } else {
             ContentUnavailableView("无法生成二维码", systemImage: "qrcode")
         }

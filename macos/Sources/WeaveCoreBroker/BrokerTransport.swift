@@ -175,7 +175,8 @@ extension BrokerReply {
         return switch (request, self) {
         case (.start, .state(.running, _)), (.stop, .state(.stopped, nil)), (.status, .state), (.resolve, .addresses),
              (.traffic, .traffic), (.latency, .latency), (.connections, .connections),
-             (.closeConnection, .done), (.probe, .latency): true
+             (.closeConnection, .done), (.probe, .latency),
+             (.unblock, .done), (.blocking, .blocking): true
         default: false
         }
     }

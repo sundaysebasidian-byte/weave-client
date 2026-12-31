@@ -210,6 +210,50 @@ struct CoreServiceTests {
         #expect(await service.shutdown())
     }
 
+    @Test func theBlockOutlivesACrashAndAStopAndGoesOnlyWhenAsked() async throws {
+        let block = RecordingBlock()
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("WeaveService-\(UUID())")
+        let executable = coreURL
+        let service = try CoreService(runtimeRoot: root, enableTun: false, blocker: block) { runtime, mode, onExit in
+            try CoreProcess(executable: executable, runtime: runtime, mode: mode, environment: .isolated, onExit: onExit)
+        }
+        defer { try? FileManager.default.removeItem(at: root) }
+        let session = service.makeSession(for: peer)
+        let guarded = RoutingPlan(killSwitch: true)
+        #expect(await session.handle(.blocking) == .blocking(false))
+        // A configuration the core refuses never touches the filter.
+        #expect(await session.handle(.start(provider: "invalid", node: nil, plan: guarded)) == .failure(.invalidProfile))
+        #expect(block.events.isEmpty)
+        guard case .state(.running, _) = await session.handle(.start(provider: provider, node: "fixture", plan: guarded)) else {
+            Issue.record("Core did not start"); return
+        }
+        let child = try #require(await session.child)
+        #expect(kill(child.processIdentifier, SIGKILL) == 0)
+        try await waitUntil { await session.runtime == nil }
+        #expect(await session.handle(.blocking) == .blocking(true))
+        guard case .state(.running, _) = await session.handle(.start(provider: provider, node: "fixture", plan: guarded)) else {
+            Issue.record("Core did not restart"); return
+        }
+        #expect(await session.handle(.stop) == .state(.stopped, mixedPort: nil))
+        #expect(await session.handle(.blocking) == .blocking(true))
+        #expect(await session.handle(.unblock) == .done)
+        #expect(await session.handle(.blocking) == .blocking(false))
+        #expect(block.events == ["engage", "engage", "release"])
+
+        // A filter that cannot be set stops the start instead of connecting unguarded.
+        block.fails = true
+        #expect(await session.handle(.start(provider: provider, node: "fixture", plan: guarded)) == .failure(.blockFailed))
+        #expect(await session.runtime == nil)
+        block.fails = false
+        // Starting without the switch lifts a block left from before.
+        try block.engage(tunnel: "utun9")
+        guard case .state(.running, _) = await session.handle(.start(provider: provider, node: "fixture")) else {
+            Issue.record("Core did not start unguarded"); return
+        }
+        #expect(!block.isEngaged)
+        #expect(await service.shutdown())
+    }
+
     @Test func serviceShutdownClosesIdleAndFutureStarts() async throws {
         try await withService { service, _ in
             let session = service.makeSession(for: peer)
@@ -325,6 +369,30 @@ private final class RecordingDNS: SystemDNSControlling, @unchecked Sendable {
     var events: [String] { lock.withLock { recorded } }
     func takeOver() throws { lock.withLock { recorded.append("take") } }
     func restore() throws { lock.withLock { recorded.append("restore") } }
+}
+
+private final class RecordingBlock: TunnelBlocking, @unchecked Sendable {
+    private let lock = NSLock()
+    private var recorded: [String] = []
+    private var engaged = false
+    var fails = false
+    var events: [String] { lock.withLock { recorded } }
+    var isEngaged: Bool { lock.withLock { engaged } }
+    func engage(tunnel: String) throws {
+        try lock.withLock {
+            if fails { throw BrokerFailure.blockFailed }
+            engaged = true
+            recorded.append("engage")
+        }
+    }
+    func release() throws {
+        lock.withLock {
+            guard engaged else { return }
+            engaged = false
+            recorded.append("release")
+        }
+    }
+    func reassert() {}
 }
 
 private final class StopGate: @unchecked Sendable {

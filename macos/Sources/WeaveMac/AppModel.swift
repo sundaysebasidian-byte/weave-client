@@ -45,6 +45,10 @@ final class AppModel: ObservableObject {
     @Published var pendingSubscriptionUpdate: PendingSubscriptionUpdate?
     @Published private(set) var selectionNotice: String?
     @Published private(set) var routing = RoutingSettings()
+    @Published private(set) var configOverride = OverrideSettings()
+    @Published private(set) var policyPacks: [PolicyPack] = []
+    private let overrideStore: SecretStore
+    private let policyStore: PolicyStore
     /// Settings changed since the running session started.
     @Published private(set) var reconnectNeeded = false
     /// Delay of each tested node by name, for the subscription in `testedSubscriptionID`; zero is no answer.
@@ -78,14 +82,18 @@ final class AppModel: ObservableObject {
     private var cancellables = Set<AnyCancellable>()
 
     init(vault: SubscriptionVault? = nil, core: MihomoController? = nil, defaults: UserDefaults = .standard,
-         ruleStore: RuleSetStore = RuleSetStore(), traffic: TrafficStore? = nil) {
+         ruleStore: RuleSetStore = RuleSetStore(), traffic: TrafficStore? = nil,
+         overrideStore: SecretStore = SecretStore(service: "io.weave.client.macos.override"),
+         policyStore: PolicyStore = PolicyStore()) {
         self.ruleStore = ruleStore
+        self.overrideStore = overrideStore
+        self.policyStore = policyStore
         self.traffic = traffic ?? TrafficStore()
         preferences = AppPreferences(defaults: defaults)
         updater = AppUpdater(defaults: defaults)
         let saved = defaults.data(forKey: Self.routingKey).flatMap { try? JSONDecoder().decode(RoutingSettings.self, from: $0) }
         _routing = Published(initialValue: saved ?? RoutingSettings())
-        self.vault = vault ?? SubscriptionVault()
+        self.vault = vault ?? SubscriptionVault(loadNow: false)
         self.core = core ?? MihomoController()
         self.defaults = defaults
         tunEnabled = defaults.object(forKey: Self.tunEnabledKey) as? Bool ?? true
@@ -131,7 +139,27 @@ final class AppModel: ObservableObject {
                 self.rebuildNodeCache(values)
             }
             .store(in: &cancellables)
-        Task { await self.core.recoverSystemProxy() }
+        if self.vault.isLoaded { readOverride() }
+        policyPacks = policyStore.load()
+        Task {
+            await self.core.recoverSystemProxy()
+            // A block can outlive the app, or a release that failed; show it whatever the switch says.
+            await self.core.refreshBlocking()
+        }
+    }
+
+    /// Reads what is kept behind the keychain. The app calls this once its window is up.
+    func openLibrary() {
+        if !vault.isLoaded {
+            vault.load()
+            readOverride()
+        }
+        connectAtLaunchIfNeeded()
+    }
+
+    private func readOverride() {
+        configOverride = (try? JSONDecoder().decode(OverrideSettings.self, from: Data(overrideStore.read("config").utf8)))
+            ?? OverrideSettings()
     }
 
     private static func sessionContent(_ value: MacSubscription) -> [AnyHashable] {
@@ -181,6 +209,29 @@ final class AppModel: ObservableObject {
         connectTask = nil
         tunEnabled = enabled
         defaults.set(enabled, forKey: Self.tunEnabledKey)
+        // The local proxy cannot work behind the block.
+        if !enabled { Task { await releaseBlockIfNeeded() } }
+    }
+
+    func setKillSwitch(_ enabled: Bool) {
+        guard enabled != preferences.killSwitch else { return }
+        preferences.killSwitch = enabled
+        if enabled { noteChange() }
+        else { Task { await core.releaseBlock() } }
+    }
+
+    /// The user wants the network back without the tunnel.
+    func releaseBlock() {
+        connectTask?.cancel()
+        connectTask = nil
+        Task {
+            await core.stop()
+            await core.releaseBlock()
+        }
+    }
+
+    private func releaseBlockIfNeeded() async {
+        if core.blocking || preferences.killSwitch { await core.releaseBlock() }
     }
 
     func scheduleDisconnect(minutes: Int) {
@@ -200,6 +251,7 @@ final class AppModel: ObservableObject {
             self.connectTask?.cancel()
             self.connectTask = nil
             await self.core.stop()
+            await self.releaseBlockIfNeeded()
         }
     }
 
@@ -223,7 +275,10 @@ final class AppModel: ObservableObject {
             ruleExpiry?.cancel()
             connectTask?.cancel()
             connectTask = nil
-            Task { await core.stop() }
+            Task {
+                await core.stop()
+                await releaseBlockIfNeeded()
+            }
         } else {
             connect()
         }
@@ -240,6 +295,7 @@ final class AppModel: ObservableObject {
             return
         }
         let settings = routing, values = subscriptions, nodes = nodeCache
+        let patch = configOverride, packs = policyPacks
         let catalog = settings.services.isEmpty ? nil : ServiceCatalog.bundled
         let store = ruleStore
         connectTask = Task {
@@ -253,12 +309,15 @@ final class AppModel: ObservableObject {
                         for set in settings.ruleSets where set.enabled { entries[set.id] = store.load(set.id) }
                     }
                     return (usable, try RoutingBuilder.build(settings, subscriptions: usable, selected: selected,
-                                                             nodes: nodes, catalog: catalog, ruleEntries: entries))
+                                                             nodes: nodes, catalog: catalog, ruleEntries: entries,
+                                                             configOverride: patch.active,
+                                                             policy: PolicyPack.activeRules(packs)))
                 }.value
                 guard !Task.isCancelled else { return }
                 connectTask = nil
                 // The choices changed while the plan was being built.
-                guard selected == selectedSubscriptionID, settings == routing, values == subscriptions else {
+                guard selected == selectedSubscriptionID, settings == routing, values == subscriptions,
+                      patch == configOverride, packs == policyPacks else {
                     connect()
                     return
                 }
@@ -272,6 +331,8 @@ final class AppModel: ObservableObject {
     }
 
     private func start(build: RoutingBuild?, subscriptions: [MacSubscription]) {
+        var build = build
+        build?.plan.killSwitch = preferences.killSwitch && tunEnabled
         core.start(
             subscriptions: subscriptions,
             selectedSubscriptionID: selectedSubscriptionID,
@@ -330,6 +391,45 @@ final class AppModel: ObservableObject {
         routing = next
         if let data = try? JSONEncoder().encode(next) { defaults.set(data, forKey: Self.routingKey) }
         noteChange()
+    }
+
+    func saveOverride(_ value: OverrideSettings) throws {
+        guard value != configOverride else { return }
+        try overrideStore.write(String(decoding: try JSONEncoder().encode(value), as: UTF8.self), for: "config")
+        let changed = value.active != configOverride.active
+        configOverride = value
+        if changed { noteChange() }
+    }
+
+    func savePolicies(_ packs: [PolicyPack]) throws {
+        guard packs != policyPacks else { return }
+        try policyStore.save(packs)
+        let changed = PolicyPack.activeRules(packs) != PolicyPack.activeRules(policyPacks)
+        policyPacks = packs
+        if changed { noteChange() }
+    }
+
+    /// What importing this file would change. Nothing is stored yet.
+    func reviewPolicy(_ text: String) throws -> PolicyPack.Review {
+        let pack = try PolicyPack.decode(text)
+        let previous = policyPacks.first { $0.id == pack.id }
+        guard previous != nil || policyPacks.count < PolicyStore.maxPacks else { throw WeaveMacError.message("策略包数量超过上限") }
+        return try PolicyPack.Review(previous: previous, next: pack)
+    }
+
+    /// Imports are stored switched off, so a newer version never changes routing by itself.
+    func installPolicy(_ review: PolicyPack.Review) throws {
+        var next = policyPacks
+        var pack = review.next
+        pack.active = false
+        if let index = next.firstIndex(where: { $0.id == pack.id }) {
+            // Reviewed against what is installed now.
+            guard next[index] == review.previous else { throw WeaveMacError.message("策略包已经变化，请重新导入") }
+            next[index] = pack
+        } else {
+            next.append(pack)
+        }
+        try savePolicies(next)
     }
 
     private func noteChange() {
@@ -937,5 +1037,6 @@ final class AppModel: ObservableObject {
         cancelNodeTest()
         stopExport()
         await core.stop()
+        await releaseBlockIfNeeded()
     }
 }

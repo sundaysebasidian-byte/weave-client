@@ -11,6 +11,9 @@ public enum CoreServiceInstallation {
     /// System DNS while TUN is on, and the record of what it replaced.
     public static let tunResolver = "223.5.5.5"
     public static let dnsRecordName = "dns-before"
+    /// The kill switch's rules, under the anchor point every stock pf.conf already has.
+    public static let blockAnchor = "com.apple/000.io.weave.client"
+    public static let blockRecordName = "block"
 
     public enum Status: Equatable, Sendable { case notInstalled, enabled, outdated }
     public enum Failure: Error, LocalizedError, Equatable {
@@ -67,6 +70,7 @@ public enum CoreServiceInstallation {
         codesign --verify --strict --deep -R \(quoted("=" + appRequirement)) "$stage/Weave.app"
         codesign --verify --strict -R \(quoted("=" + hostRequirement)) "$stage/Weave.app/Contents/MacOS/WeaveCoreServiceHost"
         \(stopService)
+        \(liftBlock)
         rm -rf "$directory"
         mv "$stage" "$directory"
         cat > "$plist" <<'PLIST'
@@ -96,6 +100,7 @@ public enum CoreServiceInstallation {
         set -euf
         PATH=/usr/bin:/bin:/usr/sbin:/sbin
         \(stopService)
+        \(liftBlock)
         record=\(quoted(storeDirectory + "/" + dnsRecordName))
         if test -f "$record"; then
           while IFS="$(printf '\\t')" read -r service servers; do
@@ -106,6 +111,21 @@ public enum CoreServiceInstallation {
         fi
         rm -f \(quoted(launchDaemon))
         rm -rf \(quoted(hostDirectory)) \(quoted(storeDirectory))
+        """
+    }
+
+    /// Replacing or removing the service must not leave the Mac cut off.
+    private static var liftBlock: String {
+        """
+        pfctl -a \(quoted(blockAnchor)) -F rules >/dev/null 2>&1 || true
+        block=\(quoted(storeDirectory + "/" + blockRecordName))
+        if test -f "$block"; then
+          boot="$(sysctl -n kern.bootsessionuuid)"
+          while IFS="$(printf '\\t')" read -r session token tunnel; do
+            if test "$session" = "$boot" && test -n "$token"; then pfctl -X "$token" >/dev/null 2>&1 || true; fi
+          done < "$block"
+          rm -f "$block" "$block.pf"
+        fi
         """
     }
 

@@ -8,19 +8,31 @@ final class SubscriptionVault: ObservableObject {
     @Published private(set) var subscriptions: [MacSubscription] = []
     @Published var lastError: String?
     @Published private(set) var isReadOnly = true
+    @Published private(set) var isLoaded = false
 
     private let fileURL: URL
+    private let keyStore: any SubscriptionKeyStore
     private var key: SymmetricKey?
 
-    init(directory: URL? = nil, keyStore: any SubscriptionKeyStore = KeychainSubscriptionKeyStore()) {
+    /// `loadNow` is false in the app: after an update macOS asks for the keychain password before
+    /// the key can be read, and a window has to be up to say so.
+    init(directory: URL? = nil, keyStore: any SubscriptionKeyStore = KeychainSubscriptionKeyStore(),
+         loadNow: Bool = true) {
+        self.keyStore = keyStore
         let support = directory ?? FileManager.default.urls(
             for: .applicationSupportDirectory,
             in: .userDomainMask
         ).first!.appendingPathComponent("Weave", isDirectory: true)
         fileURL = support.appendingPathComponent("subscriptions.enc")
+        if loadNow { load() }
+    }
+
+    func load() {
+        guard !isLoaded else { return }
+        defer { isLoaded = true }
         do {
             try FileManager.default.createDirectory(
-                at: support, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700]
+                at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700]
             )
             let encrypted: Data?
             do { encrypted = try Data(contentsOf: fileURL) }

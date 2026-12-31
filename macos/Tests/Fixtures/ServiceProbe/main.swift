@@ -1,6 +1,7 @@
 // Stands in for the app on a disposable runner: it is signed like the app and drives the
 // installed root service through the same client the GUI uses.
 import Foundation
+import ServiceManagement
 import WeaveCoreBroker
 
 setvbuf(stdout, nil, _IOLBF, 0)
@@ -34,17 +35,25 @@ func run() async throws {
         print(CoreServiceInstallation.appleScriptLiteral(CoreServiceInstallation.uninstallScript()))
     case "status":
         print(CoreServiceInstallation.status(currentBundle: URL(fileURLWithPath: arguments[1])))
+    case "blocked-by-system":
+        // What the app shows its "switched off in System Settings" guidance from.
+        print(SMAppService.statusForLegacyPlist(at: URL(fileURLWithPath: CoreServiceInstallation.launchDaemon)) == .requiresApproval)
     case "raw":
         print(await unchecked() ? "accepted" : "refused")
     case "connect":
         let client = try BrokerClient()
         print(try await client.send(.status))
         client.close()
+    case "blocking", "unblock":
+        let client = try BrokerClient()
+        print(try await client.send(arguments.first == "unblock" ? .unblock : .blocking))
+        client.close()
     case "hold":
         let provider = try String(contentsOfFile: arguments[1], encoding: .utf8)
         let control = URL(fileURLWithPath: arguments[3])
         let client = try BrokerClient()
-        print("start \(try await client.send(.start(provider: provider, node: arguments[2])))")
+        let plan = RoutingPlan(killSwitch: arguments.count > 4 && arguments[4] == "guard")
+        print("start \(try await client.send(.start(provider: provider, node: arguments[2], plan: plan)))")
         while !FileManager.default.fileExists(atPath: control.appendingPathComponent("stop").path) {
             try await Task.sleep(for: .milliseconds(200))
             if FileManager.default.fileExists(atPath: control.appendingPathComponent("query").path) {

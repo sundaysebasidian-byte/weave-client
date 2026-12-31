@@ -92,7 +92,9 @@ struct WeaveRow<Leading: View, Trailing: View>: View {
                     Text(verbatim ? subtitle : L(subtitle))
                         .font(.system(size: 12))
                         .foregroundStyle(Color.weaveMuted)
-                        .lineLimit(2)
+                        // App copy is an instruction and must be whole; user data stays compact.
+                        .lineLimit(verbatim ? 2 : nil)
+                        .fixedSize(horizontal: false, vertical: !verbatim)
                 }
             }
             Spacer(minLength: 10)

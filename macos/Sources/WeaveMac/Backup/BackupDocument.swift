@@ -14,6 +14,9 @@ struct BackupContent: Sendable {
     var updateHours: Int?
     var selectedSubscription: UUID?
     var selectedNode: String?
+    /// Nil when the backup does not hold them, so the current ones stay.
+    var configOverride: OverrideSettings?
+    var policyPacks: [PolicyPack]?
     /// Entries this platform cannot use.
     var skipped = 0
 }
@@ -46,6 +49,8 @@ enum BackupDocument {
         var updateHours: Int?
         var selectedSubscription: UUID?
         var selectedNode: String?
+        var configOverride: OverrideSettings?
+        var policyPacks: [PolicyStore.Row]?
     }
 
     private struct Manifest: Codable {
@@ -207,6 +212,9 @@ enum BackupDocument {
                     let six = rule.value.contains(":")
                     type = six ? "IP_CIDR6" : "IP_CIDR"
                     value = rule.value.contains("/") ? rule.value : rule.value + (six ? "/128" : "/32")
+                case .expression:
+                    type = "EXPRESSION"
+                    value = rule.value
                 case .port, .network, .process, .geosite, .geoip: continue
                 }
             }
@@ -279,10 +287,16 @@ enum BackupDocument {
         }
         if !services.isEmpty { android["serviceExits"] = services }
 
+        if let override = content.configOverride, !override.text.isEmpty {
+            android["configOverride"] = ["enabled": override.enabled, "text": override.text] as [String: Any]
+        }
+        let packs = (content.policyPacks ?? []).map(PolicyStore.Row.init)
+
         let state = MacState(subscriptions: content.subscriptions, routing: settings,
                              ruleEntries: Dictionary(uniqueKeysWithValues: content.ruleEntries.map { ($0.key.uuidString, $0.value) }),
                              palette: content.palette?.rawValue, updateHours: content.updateHours,
-                             selectedSubscription: content.selectedSubscription, selectedNode: content.selectedNode)
+                             selectedSubscription: content.selectedSubscription, selectedNode: content.selectedNode,
+                             configOverride: content.configOverride, policyPacks: packs)
         let header = Manifest(createdAt: Int64(content.createdAt.timeIntervalSince1970 * 1000), app: appVersion, mac: state)
         encoder.outputFormatting = [.sortedKeys]
         return [
@@ -293,7 +307,7 @@ enum BackupDocument {
             "local-rules.json": try encoder.encode(rules),
             "rule-sets.json": try encoder.encode(sets),
             "custom-groups.json": try encoder.encode(groups),
-            "policy-packs.json": Data("[]".utf8),
+            "policy-packs.json": try encoder.encode(packs),
         ]
     }
 
@@ -323,6 +337,12 @@ enum BackupDocument {
             content.updateHours = mac.updateHours
             content.selectedSubscription = mac.selectedSubscription
             content.selectedNode = mac.selectedNode
+            content.configOverride = mac.configOverride
+            content.policyPacks = mac.policyPacks.map { rows in
+                let packs = rows.compactMap(\.pack)
+                content.skipped += rows.count - packs.count
+                return packs
+            }
             return content
         }
         do { try readAndroid(entries, into: &content) }
@@ -404,6 +424,7 @@ enum BackupDocument {
             case "DOMAIN": rule.kind = .domain
             case "DOMAIN_SUFFIX": rule.kind = .suffix
             case "DOMAIN_KEYWORD": rule.kind = .keyword
+            case "EXPRESSION": rule.kind = .expression
             case "IP_CIDR", "IP_CIDR6": rule.kind = .cidr
             case "DOMAIN_SERVICE":
                 let parts = row.value.split(whereSeparator: { $0 == ":" || $0 == "/" }).map(String.init)
@@ -457,6 +478,16 @@ enum BackupDocument {
         settings.ipv6 = values["ipv6Mode"] as? String != "IPV4_ONLY"
         settings.blockSTUN = values["blockUdpStun"] as? Bool ?? settings.blockSTUN
         settings.cnDirect = values["domesticDirect"] as? Bool ?? settings.cnDirect
+        if let saved = values["configOverride"] as? [String: Any], let text = saved["text"] as? String,
+           text.utf16.count <= ConfigOverride.maxBytes {
+            content.configOverride = OverrideSettings(enabled: saved["enabled"] as? Bool ?? false, text: text)
+        }
+        if entries["policy-packs.json"] != nil {
+            let saved = try rows("policy-packs.json", PolicyStore.Row.self)
+            let packs = saved.compactMap(\.pack)
+            content.skipped += saved.count - packs.count
+            content.policyPacks = packs
+        }
         content.palette = (values["palette"] as? String).flatMap { name in paletteNames.first { $0.value == name }?.key }
         content.updateHours = values["autoUpdateHours"] as? Int
 

@@ -61,6 +61,33 @@ struct BrokerMessageTests {
         #expect(throws: BrokerFailure.self) { try BrokerMessage.encode(.start(provider: "proxies: []", node: nil, plan: broken)) }
     }
 
+    @Test func roundTripsPoliciesThePatchAndTheKillSwitch() throws {
+        let plan = RoutingPlan(
+            rules: [.init(.expression, "(*.example.com | api.test) & tcp", .direct)],
+            policy: [.init(.suffix, "ads.example.com", .reject), .init(.process, "com.example$x", .main)],
+            patch: .init(text: "rules:\n  - 'DOMAIN,a.example,Family'\n", groups: [.init("Family", 0)],
+                         subscriptions: [.init("Airport 東京", 1)]),
+            killSwitch: true)
+        let request = BrokerRequest.start(provider: "proxies: []", node: nil, plan: plan)
+        let frame = try BrokerMessage.encode(request)
+        #expect(try BrokerMessage.decodeRequest(frame) == request)
+        for size in 0..<frame.count {
+            #expect(throws: BrokerFailure.self) { try BrokerMessage.decodeRequest(frame.prefix(size)) }
+        }
+        for request: BrokerRequest in [.unblock, .blocking] {
+            #expect(try BrokerMessage.decodeRequest(BrokerMessage.encode(request)) == request)
+        }
+        for reply: BrokerReply in [.blocking(true), .blocking(false), .failure(.blockFailed)] {
+            #expect(try BrokerMessage.decodeReply(BrokerMessage.encode(reply)) == reply)
+        }
+        var crowded = plan
+        crowded.policy = Array(repeating: plan.policy[0], count: RoutingPlan.maxPolicyRules + 1)
+        #expect(throws: BrokerFailure.self) { try BrokerMessage.encode(.start(provider: "a", node: nil, plan: crowded)) }
+        crowded = plan
+        crowded.patch?.text = String(repeating: "#", count: RoutingPlan.maxPatchBytes + 1)
+        #expect(throws: BrokerFailure.self) { try BrokerMessage.encode(.start(provider: "a", node: nil, plan: crowded)) }
+    }
+
     @Test func truncatedUnknownVersionAndTrailingDataAreRejected() throws {
         let original = try BrokerMessage.encode(BrokerRequest.start(provider: "proxies: []", node: "Test"))
         for size in 0..<original.count {

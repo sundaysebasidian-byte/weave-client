@@ -21,9 +21,16 @@ package struct CoreConfiguration {
     /// Node names of each subscription as the user knows them, mapped to the names in the core.
     private var renamed: [[String: String]] = []
     private var order: [[String]] = []
+    private(set) var overrides = ConfigOverride()
+    /// Names the override defines, mapped to their names in the core.
+    private var ownNames: [String: String] = [:]
+    private var ownGroups: [Fields] = []
+    private var ownProviders: [(name: String, proxies: [Node])] = []
+    private var ownRules: [String] = []
 
     init(provider: String, selectedNodeName: String?, plan: RoutingPlan) throws {
         self.plan = plan
+        if let patch = plan.patch { overrides = try OverrideDocument.read(patch.text) }
         var merged = try ProviderSecurity.prepare(provider)
         renamed = [Dictionary(uniqueKeysWithValues: merged.names.map { ($0, $0) })]
         order = [merged.names]
@@ -59,7 +66,110 @@ package struct CoreConfiguration {
         target = try group(provider: 0, node: selectedNodeName)
         try buildCustomGroups()
         if let main = plan.mainGroup { target = customName(main) }
+        try applyOverride()
         try buildRules()
+    }
+
+    var needsGeodata: Bool {
+        plan.cnDirect || overrides.needsGeodata || plan.rules.contains { $0.matcher == .geosite || $0.matcher == .geoip }
+    }
+
+    /// An exit as the override spells it.
+    private func ownExit(_ name: String) throws -> String {
+        if let own = ownNames[name] { return own }
+        if name == "DEFAULT" { return target }
+        if ConfigOverride.builtIn.contains(name) { return name }
+        guard let index = plan.patch?.groups.first(where: { $0.name == name })?.index, Int(index) < plan.groups.count else {
+            throw WeaveMacError.message("配置覆写引用的策略组不存在：\(name)")
+        }
+        return customName(index)
+    }
+
+    private func subscription(_ name: String) throws -> Int {
+        guard let index = plan.patch?.subscriptions.first(where: { $0.name == name })?.index, Int(index) < order.count else {
+            throw WeaveMacError.message("配置覆写引用的订阅不存在：\(name)")
+        }
+        return Int(index)
+    }
+
+    private mutating func applyOverride() throws {
+        guard plan.patch != nil else { return }
+        var taken = Set(document.names)
+        for name in (overrides.proxies + overrides.groups).compactMap({ $0["name"]?.string }) {
+            var core = ConfigOverride.own + name
+            while taken.contains(core) { core += " " }
+            taken.insert(core)
+            ownNames[name] = core
+        }
+        if !overrides.proxies.isEmpty {
+            // The same checks as a subscription's nodes. Dialers are resolved here instead, as they
+            // may name a group.
+            var bare = overrides.proxies
+            for index in bare.indices { bare[index]["dialer-proxy"] = nil }
+            var prepared = try ProviderSecurity.prepare(ProviderSecurity.serialize(bare.map { OverrideDocument.node(.map($0)) }))
+            for index in prepared.proxies.indices {
+                let name = prepared.names[index]
+                guard let core = ownNames[name] else { throw invalid }
+                prepared.proxies[index]["name"] = Node(core, Tag(.str))
+                if let dialer = overrides.proxies[index]["dialer-proxy"]?.string {
+                    prepared.proxies[index]["dialer-proxy"] = Node(try ownExit(dialer), Tag(.str))
+                }
+                document.names.append(core)
+                document.proxies.append(prepared.proxies[index])
+            }
+            document.materials.merge(prepared.materials) { first, _ in first }
+        }
+        var providers = Set<Int>()
+        for var group in overrides.groups {
+            let name = group["name"]?.string ?? ""
+            group["name"] = .string(ownNames[name] ?? name)
+            if group["proxies"] != nil {
+                group["proxies"] = NodeValue(try ConfigOverride.names(group, "proxies").map { try ownExit($0) })
+            }
+            var use = try ConfigOverride.names(group, "use").map { try subscription($0) }
+            if group["include-all-providers"] == true { use = Array(order.indices) }
+            group["include-all-providers"] = nil
+            if !use.isEmpty {
+                providers.formUnion(use)
+                group["use"] = NodeValue(use.map { "own-sub-\($0)" })
+            }
+            ownGroups.append(group)
+        }
+        // Subscription nodes under the names the user knows, so `filter` patterns match them.
+        var positions: [String: Int] = [:]
+        for (index, name) in document.names.enumerated() { positions[name] = index }
+        for index in providers.sorted() {
+            let originals = Dictionary(uniqueKeysWithValues: renamed[index].map { ($1, $0) })
+            let nodes = try order[index].map { core -> Node in
+                guard let position = positions[core], let original = originals[core] else { throw invalid }
+                var node = document.proxies[position]
+                node["name"] = Node(original, Tag(.str))
+                return node
+            }
+            ownProviders.append(("own-sub-\(index)", nodes))
+        }
+        for provider in overrides.providers {
+            ruleProviders.append((ConfigOverride.own + provider.name, provider.behavior.rawValue, provider.payload))
+        }
+        for rule in overrides.rules {
+            let payload = rule.type == "RULE-SET" ? ConfigOverride.own + rule.payload : rule.payload
+            let option = rule.option.map { ",\($0)" } ?? ""
+            let exit = try ownExit(rule.exit)
+            ownRules.append("\(rule.type),\(payload),\(exit)\(option)")
+        }
+    }
+
+    private func policyRules() throws -> [String] {
+        try plan.policy.map { rule -> String in
+            guard [.domain, .suffix, .keyword, .cidr, .process].contains(rule.matcher),
+                  rule.port.isEmpty, rule.transport.isEmpty else { throw invalid }
+            return switch rule.exit {
+            case .main: try Self.line(rule, exit: target)
+            case .direct: try Self.line(rule, exit: "DIRECT")
+            case .reject: try Self.line(rule, exit: "REJECT")
+            default: throw invalid
+            }
+        }
     }
 
     private mutating func group(provider: Int, node: String?) throws -> String {
@@ -142,15 +252,23 @@ package struct CoreConfiguration {
         }
         switch plan.mode {
         case .direct:
+            rules += try policyRules()
             rules.append("MATCH,DIRECT")
             return
         case .global:
+            rules += try policyRules()
             rules.append("MATCH,\(target)")
             return
         case .rule:
             break
         }
-        for rule in plan.rules {
+        // Per-app choices first, then imported modules, then the override, then the other rules.
+        for rule in plan.rules where rule.matcher == .app {
+            rules.append(try Self.line(rule, exit: try destination(rule.exit)))
+        }
+        rules += try policyRules()
+        rules += ownRules
+        for rule in plan.rules where rule.matcher != .app {
             rules.append(try Self.line(rule, exit: try destination(rule.exit)))
         }
         for (index, set) in plan.ruleSets.enumerated() {
@@ -204,7 +322,15 @@ package struct CoreConfiguration {
             option = ",no-resolve"
         case .port: condition = "DST-PORT,\(try ports(rule.value))"
         case .network: condition = "NETWORK,\(try transport(rule.value))"
-        case .process: condition = "PROCESS-NAME,\(try token(rule.value))"
+        case .process:
+            // Android package and binary names may carry `$`.
+            _ = try token(rule.value.replacingOccurrences(of: "$", with: "_"))
+            condition = "PROCESS-NAME,\(rule.value)"
+        case .expression:
+            guard let expression = RouteExpression(rule.value) else {
+                throw WeaveMacError.message("组合规则无效：\(rule.value)")
+            }
+            condition = expression.core
         case .geosite: condition = "GEOSITE,\(try token(rule.value))"
         case .geoip:
             condition = "GEOIP,\(try token(rule.value))"
@@ -321,11 +447,26 @@ package struct CoreConfiguration {
         return value
     }
 
+    private static func providers(_ list: [(name: String, proxies: [Node])]) throws -> String {
+        let pairs = list.map { provider in
+            (Node(provider.name, Tag(.str)), Node([(Node("type", Tag(.str)), Node("inline", Tag(.str))),
+                                                   (Node("payload", Tag(.str)), Node(provider.proxies, Tag(.seq), .block))],
+                                                  Tag(.map), .block))
+        }
+        return try Yams.serialize(node: Node([(Node("proxy-providers", Tag(.str)), Node(pairs, Tag(.map), .block))]),
+                                  indent: 2, width: -1, allowUnicode: true)
+    }
+
     private static func json(_ value: Any) throws -> String {
         String(decoding: try JSONSerialization.data(withJSONObject: value, options: [.fragmentsAllowed, .withoutEscapingSlashes]), as: UTF8.self)
     }
 
     func yaml(for runtime: MacRuntime, enableTun: Bool, geodata: Bool) throws -> String {
+        var general: [(String, NodeValue)] = [("unified-delay", true), ("tcp-concurrent", true)]
+        for (key, value) in overrides.general.pairs {
+            if let index = general.firstIndex(where: { $0.0 == key }) { general[index].1 = value }
+            else { general.append((key, value)) }
+        }
         var yaml = """
         mixed-port: \(runtime.mixedPort)
         external-controller: '127.0.0.1:\(runtime.controllerPort)'
@@ -335,8 +476,6 @@ package struct CoreConfiguration {
         log-level: warning
         ipv6: true
         find-process-mode: strict
-        unified-delay: true
-        tcp-concurrent: true
         geodata-mode: true
         geo-auto-update: false
         profile:
@@ -349,6 +488,7 @@ package struct CoreConfiguration {
             proxy: DIRECT
 
         """
+        for (key, value) in general { yaml += "\(key): \(value.json)\n" }
         if enableTun {
             yaml += """
             tun:
@@ -379,6 +519,7 @@ package struct CoreConfiguration {
         var filter = ["*.lan", "*.local", "localhost"]
         // Mainland names keep real addresses so the address rules can classify them.
         if directCN { filter.append("geosite:cn") }
+        for name in overrides.fakeIPFilter where !filter.contains(name) { filter.append(name) }
         yaml += "  fake-ip-filter: \(try Self.json(filter))\n"
         yaml += "  default-nameserver: ['223.5.5.5', '119.29.29.29']\n"
         yaml += "  nameserver: \(servers)\n"
@@ -387,19 +528,31 @@ package struct CoreConfiguration {
         for item in plan.dnsPolicy {
             policy.append((try Self.overrideDomain(item.domain), try Self.json([try Self.resolver(item.value)])))
         }
+        // The override wins where both name the same domain.
+        for item in overrides.policies {
+            policy.removeAll { $0.0 == item.domain }
+            policy.append((item.domain, try Self.json(try item.servers.map(Self.resolver))))
+        }
         if !policy.isEmpty {
             yaml += "  nameserver-policy:\n"
-            for (name, servers) in policy { yaml += "    '\(name)': \(servers)\n" }
+            for (name, servers) in policy { yaml += "    \(try Self.json(name)): \(servers)\n" }
         }
-        if !plan.hosts.isEmpty {
-            yaml += "  use-hosts: true\nhosts:\n"
-            var addresses: [(String, [String])] = []
-            for item in plan.hosts {
-                let name = try Self.overrideDomain(item.domain), address = try Self.address(item.value)
-                if let index = addresses.firstIndex(where: { $0.0 == name }) { addresses[index].1.append(address) }
-                else { addresses.append((name, [address])) }
-            }
-            for (name, list) in addresses { yaml += "  '\(name)': \(try Self.json(list))\n" }
+        var addresses: [(String, [String])] = []
+        for item in plan.hosts {
+            let name = try Self.overrideDomain(item.domain), address = try Self.address(item.value)
+            if let index = addresses.firstIndex(where: { $0.0 == name }) { addresses[index].1.append(address) }
+            else { addresses.append((name, [address])) }
+        }
+        for item in overrides.hosts {
+            addresses.removeAll { $0.0 == item.name }
+            addresses.append((item.name, item.addresses))
+        }
+        var flags = overrides.dnsFlags
+        if !addresses.isEmpty, flags["use-hosts"] == nil { flags["use-hosts"] = true }
+        for (key, value) in flags.pairs { yaml += "  \(key): \(value.json)\n" }
+        if !addresses.isEmpty {
+            yaml += "hosts:\n"
+            for (name, list) in addresses { yaml += "  \(try Self.json(name)): \(try Self.json(list))\n" }
         }
         yaml += """
         sniffer:
@@ -433,10 +586,14 @@ package struct CoreConfiguration {
             }
             yaml += "    url: 'https://www.gstatic.com/generate_204'\n    interval: 300\n    lazy: true\n"
         }
+        for group in ownGroups { yaml += "  - \(NodeValue.map(group).json)\n" }
+        if !ownProviders.isEmpty {
+            yaml += try Self.providers(ownProviders)
+        }
         if !ruleProviders.isEmpty {
             yaml += "rule-providers:\n"
             for provider in ruleProviders {
-                yaml += "  \(provider.name):\n    type: inline\n    behavior: \(provider.behavior)\n"
+                yaml += "  \(try Self.json(provider.name)):\n    type: inline\n    behavior: \(provider.behavior)\n"
                 yaml += "    payload: \(try Self.json(provider.payload))\n"
             }
         }
