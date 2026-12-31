@@ -1,3 +1,4 @@
+import Combine
 import CryptoKit
 import Foundation
 import Testing
@@ -11,10 +12,14 @@ struct LANTransferExportTests {
         let model = fixture.model
         defer { fixture.close() }
 
+        // On a busy machine the share can come and go between two looks at it.
+        var shown: TransferLink?
+        let watch = model.$exportLink.sink { if let link = $0 { shown = link } }
+        defer { watch.cancel() }
         model.startExport(host: "127.0.0.1", expirySeconds: 0.5)
-        let published = try await waitUntil { model.exportLink != nil }
+        let published = try await waitUntil { shown != nil }
         try #require(published)
-        let link = try #require(model.exportLink)
+        let link = try #require(shown)
         #expect(link.confirmationCode.count == 6)
 
         let cleared = try await waitUntil { model.exportLink == nil }

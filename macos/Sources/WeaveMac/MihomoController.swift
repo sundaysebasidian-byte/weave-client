@@ -37,6 +37,8 @@ final class MihomoController: ObservableObject {
     private var process: CoreProcess?
     private var runtime: MacRuntime?
     private var startTask: Task<Void, Never>?
+    private var reloadTask: Task<Bool, Never>?
+    private let quality = ExitQuality()
     private var stopTask: (id: UUID, task: Task<Void, Never>)?
     private var operationID = UUID()
     private var activeLaunchID: UUID?
@@ -197,6 +199,7 @@ final class MihomoController: ObservableObject {
                 self.startTask?.cancel()
                 let wasConnected = self.state == .localProxy
                 self.state = .stopping
+                await self.quality.stop()
                 let result = await self.systemProxy.restore()
                 let detail = await self.restorationMessage(result)
                 guard self.operationID == operation else { return }
@@ -227,7 +230,43 @@ final class MihomoController: ObservableObject {
         message = enableTun
             ? "双栈 TUN 路由已就绪 · 外网连通性尚未验证"
             : L("系统代理已启用 · 127.0.0.1:%@ · 外网连通性尚未验证", runtime.mixedPort.description)
+        await quality.follow(runtime)
     }
+
+    /// Gives the running session a new configuration in place: the tunnel, the system proxy and open
+    /// connections stay. False when the session still runs what it had before.
+    func reload(provider: String, selectedNodeName: String?, build: RoutingBuild) async -> Bool {
+        guard state.isConnected, stopTask == nil, reloadTask == nil,
+              activeBuild.map({ build.plan.canReplace($0.plan) }) == true else { return false }
+        let operation = operationID
+        let task = Task {
+            do {
+                let payload = try await Task.detached(priority: .userInitiated) { try ClashProviderSanitizer.sanitize(provider) }.value
+                try Task.checkCancellation()
+                if state == .tun, let broker {
+                    guard case .state(.running, _) = try await broker.send(.reload(provider: payload, node: selectedNodeName, plan: build.plan)) else { return false }
+                } else if state == .localProxy, let runtime, process?.isRunning == true {
+                    let next = try await CoreRuntime.reload(runtime, provider: payload, selectedNodeName: selectedNodeName, plan: build.plan,
+                                                            geodata: WeaveResources.geodata, enableTun: false)
+                    guard operationID == operation else { return false }
+                    self.runtime = next
+                    await quality.follow(next)
+                } else { return false }
+                return operationID == operation && state.isConnected
+            } catch { return false }
+        }
+        reloadTask = task
+        let applied = await task.value
+        reloadTask = nil
+        guard applied else { return false }
+        activeBuild = build
+        measureLatency()
+        return true
+    }
+
+    /// The port programs can be pointed at; nil when nothing listens for this user.
+    var localPort: UInt16? { state.isConnected ? runtime?.mixedPort ?? servicePort : nil }
+    private var servicePort: UInt16?
 
     private func startService(provider: String, node: String?, plan: RoutingPlan) {
         do { try serviceManager.requireEnabled() }
@@ -252,7 +291,8 @@ final class MihomoController: ObservableObject {
                 try Task.checkCancellation()
                 guard operationID == operation, brokerID == identity else { return }
                 switch reply {
-                case .state(.running, _):
+                case let .state(.running, port):
+                    servicePort = port
                     serviceStopUnconfirmed = false
                     blocking = plan.killSwitch
                     state = .tun
@@ -333,7 +373,8 @@ final class MihomoController: ObservableObject {
         else {
             operationID = UUID()
             startTask?.cancel()
-            let pendingStart = startTask
+            reloadTask?.cancel()
+            let pendingStart = startTask, pendingReload = reloadTask
             serviceMonitor?.cancel()
             let previous = state
             activeLaunchID = nil
@@ -355,8 +396,11 @@ final class MihomoController: ObservableObject {
                     deadline.cancel()
                     traffic.sessionEnded()
                 }
+                // It may still be writing into the session's directory.
+                _ = await pendingReload?.value
                 await terminateCurrentProcess()
                 await pendingStart?.value
+                await quality.stop()
                 startTask = nil
                 if let channel = broker {
                     do {
@@ -588,6 +632,7 @@ final class MihomoController: ObservableObject {
 
     private func terminateCurrentProcess() async {
         activeLaunchID = nil
+        await quality.stop()
         guard let task = process else { return }
         if await task.stop() { process = nil }
     }

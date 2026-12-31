@@ -131,14 +131,14 @@ struct SubscriptionFetchTests {
         core.standardOutput = FileHandle.nullDevice
         core.standardError = FileHandle.nullDevice
         try core.run()
-        defer { if core.isRunning { core.terminate(); core.waitUntilExit() } }
+        defer { if core.isRunning { core.terminate(); core.waitForExit() } }
         try await CoreRuntime.waitUntilReady(runtime: runtime, pid: core.processIdentifier, requireTun: false)
         let resolver = CoreDNSResolver(controllerPort: runtime.controllerPort, secret: runtime.secret, processID: core.processIdentifier)
         #expect(try Set(await resolver.resolve("resolved.fixture.invalid")) == ["8.8.8.8", "2606:4700:4700::1111"])
         let unauthorized = CoreDNSResolver(controllerPort: runtime.controllerPort, secret: "wrong", processID: core.processIdentifier)
         await #expect(throws: (any Error).self) { try await unauthorized.resolve("resolved.fixture.invalid") }
         core.terminate()
-        core.waitUntilExit()
+        core.waitForExit()
         await #expect(throws: (any Error).self) { try await resolver.resolve("resolved.fixture.invalid") }
     }
 
@@ -337,7 +337,7 @@ struct SubscriptionFetchTests {
     func close() {
         if process.isRunning {
             process.terminate()
-            process.waitUntilExit()
+            process.waitForExit()
         }
         try? FileManager.default.removeItem(at: directory)
     }

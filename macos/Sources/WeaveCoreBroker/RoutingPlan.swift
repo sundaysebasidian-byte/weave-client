@@ -16,6 +16,8 @@ public struct RoutingPlan: Equatable, Sendable {
     public static let maxPolicyRules = 8192
     public static let maxPatchBytes = 1024 * 1024
     public static let maxPatchNames = 64
+    public static let maxBlocked = 4
+    public static let maxExclusions = 64
 
     public enum Mode: UInt8, Sendable, CaseIterable { case rule = 0, global, direct }
     public enum Strategy: UInt8, Sendable, CaseIterable { case fastest = 0, failover, balance }
@@ -154,12 +156,28 @@ public struct RoutingPlan: Equatable, Sendable {
     public var patch: Patch?
     /// Block traffic that would leave outside the tunnel while the core is not carrying it.
     public var killSwitch: Bool
+    /// The loopback proxy port other programs can be pointed at; zero picks a free one.
+    public var mixedPort: UInt16
+    /// Refuse UDP 443 that would go through a node, so browsers use TCP there.
+    public var blockQUIC: Bool
+    /// Ask DoH servers over HTTP/3 when that answers first.
+    public var preferH3: Bool
+    /// With the family filter, resolve YouTube without it.
+    public var openYouTube: Bool
+    /// Networks that stay on the physical interface in TUN mode.
+    public var tunExclusions: [String]
+    /// Lists refused in every mode. Only `id` and `domains` are used.
+    public var blocked: [Service]
+    /// Domains routed and resolved like the bundled mainland category.
+    public var mainland: [String]
 
     public init(mode: Mode = .rule, strategy: Strategy = .fastest, dns: DNS = .standard, customDNS: String = "",
                 cnDirect: Bool = false, blockSTUN: Bool = true, ipv6: Bool = true,
                 providers: [String] = [], rules: [Rule] = [], services: [Service] = [], groups: [Group] = [],
                 mainGroup: UInt8? = nil, ruleSets: [RuleSet] = [], hosts: [Override] = [], dnsPolicy: [Override] = [],
-                policy: [Rule] = [], patch: Patch? = nil, killSwitch: Bool = false) {
+                policy: [Rule] = [], patch: Patch? = nil, killSwitch: Bool = false,
+                mixedPort: UInt16 = 0, blockQUIC: Bool = false, preferH3: Bool = true, openYouTube: Bool = false,
+                tunExclusions: [String] = [], blocked: [Service] = [], mainland: [String] = []) {
         self.mode = mode
         self.strategy = strategy
         self.dns = dns
@@ -178,6 +196,19 @@ public struct RoutingPlan: Equatable, Sendable {
         self.policy = policy
         self.patch = patch
         self.killSwitch = killSwitch
+        self.mixedPort = mixedPort
+        self.blockQUIC = blockQUIC
+        self.preferH3 = preferH3
+        self.openYouTube = openYouTube
+        self.tunExclusions = tunExclusions
+        self.blocked = blocked
+        self.mainland = mainland
+    }
+
+    /// Whether a running core can take this plan over from `running`. The listener, the tunnel's
+    /// routes and the block are set up once per session.
+    public func canReplace(_ running: RoutingPlan) -> Bool {
+        mixedPort == running.mixedPort && tunExclusions == running.tunExclusions && killSwitch == running.killSwitch
     }
 }
 

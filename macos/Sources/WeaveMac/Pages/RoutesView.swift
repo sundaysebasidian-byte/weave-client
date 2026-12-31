@@ -30,25 +30,37 @@ struct RoutesView: View {
                 rules
                 RuleSetsSection()
                 HostsSection()
-                WeaveGroup {
-                    WeaveRow("globe.asia.australia", "国内智能直连", subtitle: "国内域名和 IP 不经过代理") {
-                        Toggle("", isOn: Binding(get: { model.routing.cnDirect },
-                                                 set: { value in model.updateRouting { $0.cnDirect = value } }))
-                            .toggleStyle(.switch)
-                            .labelsHidden()
-                    }
-                }
             }
             .opacity(model.routing.mode == .rule ? 1 : 0.5)
-            // These two apply in every mode.
+            // The rest applies in every mode, apart from the first row.
+            builtIn
             PolicyPackSection()
             ConfigOverrideSection()
         }
         .sheet(isPresented: $addingRule) { LocalRuleSheet().environmentObject(model) }
     }
 
+    private var builtIn: some View {
+        WeaveGroup(title: "内置策略") {
+            policy("globe.asia.australia", "国内智能直连", "国内域名和 IP 不经过代理", \.cnDirect)
+                .opacity(model.routing.mode == .rule ? 1 : 0.5)
+            policy("eye.slash", "屏蔽成人网站", nil, \.blockAdult)
+            policy("hand.raised", "屏蔽广告和跟踪", nil, \.blockAds)
+        }
+    }
+
+    private func policy(_ symbol: String, _ title: String, _ subtitle: String?,
+                        _ key: WritableKeyPath<RoutingSettings, Bool> & Sendable) -> some View {
+        WeaveRow(symbol, title, subtitle: subtitle) {
+            Toggle(L(title), isOn: Binding(get: { model.routing[keyPath: key] },
+                                           set: { value in model.updateRouting { $0[keyPath: key] = value } }))
+                .toggleStyle(.switch)
+                .labelsHidden()
+        }
+    }
+
     private var apps: some View {
-        WeaveGroup(title: "应用", action: ("添加应用", addApps)) {
+        WeaveGroup(title: "应用", action: ("添加应用", addApps), growing: true) {
             if model.routing.apps.isEmpty { WeaveEmpty(text: "给某个应用单独指定出口，例如让浏览器走指定节点") }
             ForEach(model.routing.apps) { rule in
                 WeaveRow(title: rule.name, verbatim: true) {
@@ -81,7 +93,7 @@ struct RoutesView: View {
     }
 
     private var rules: some View {
-        WeaveGroup(title: "本地域名 / IP", action: ("添加规则", { addingRule = true })) {
+        WeaveGroup(title: "本地域名 / IP", action: ("添加规则", { addingRule = true }), growing: true) {
             if model.routing.rules.isEmpty { WeaveEmpty(text: "按域名或 IP 网段指定出口，优先于服务分类和国内直连") }
             ForEach(model.routing.rules) { rule in
                 WeaveRow(title: rule.value, subtitle: summary(rule), verbatim: true) {
@@ -239,7 +251,7 @@ struct HostsSection: View {
     @State private var adding = false
 
     var body: some View {
-        WeaveGroup(title: "Hosts 与域名 DNS", action: ("添加", { adding = true })) {
+        WeaveGroup(title: "Hosts 与域名 DNS", action: ("添加", { adding = true }), growing: true) {
             if model.routing.hosts.isEmpty && model.routing.dnsRules.isEmpty {
                 WeaveEmpty(text: "给域名固定地址，或指定解析它的 DNS 服务器")
             }
@@ -281,7 +293,7 @@ private struct OverrideSheet: View {
                 problem = nil
             }
             SheetField(prompt: "example.com / +.example.com", text: $domain, monospaced: true)
-            SheetField(prompt: server ? "https://dns.example/dns-query" : "192.0.2.1", text: $value, monospaced: true)
+            SheetField(prompt: server ? "https://dns.example/dns-query / 192.0.2.53" : "192.0.2.1", text: $value, monospaced: true)
                 .onSubmit(save)
             if let problem { Text(problem).font(.system(size: 12)).foregroundStyle(Color.weaveError) }
             HStack {
@@ -298,7 +310,7 @@ private struct OverrideSheet: View {
         do {
             let name = try CoreConfiguration.overrideDomain(domain.trimmingCharacters(in: .whitespacesAndNewlines))
             let target = value.trimmingCharacters(in: .whitespacesAndNewlines)
-            let item = DomainOverride(domain: name, value: server ? try CoreConfiguration.resolver(target)
+            let item = DomainOverride(domain: name, value: server ? try CoreConfiguration.domainResolver(target)
                                       : try CoreConfiguration.address(target))
             let count = server ? model.routing.dnsRules.count : model.routing.hosts.count
             guard count < 64 else {
@@ -349,6 +361,7 @@ struct RouteTestSection: View {
         var entries: [UUID: [String]] = [:]
         for set in settings.ruleSets where set.enabled { entries[set.id] = model.ruleEntries(set.id) }
         result = RouteExplanation.explain(host, settings: settings, ruleEntries: entries, catalog: ServiceCatalog.bundled,
+                                          lists: .bundled,
                                           policy: PolicyPack.activeRules(model.policyPacks),
                                           configOverride: model.configOverride.active.flatMap { try? OverrideDocument.read($0) })
     }

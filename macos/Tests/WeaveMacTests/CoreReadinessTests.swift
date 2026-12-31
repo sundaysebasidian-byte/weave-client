@@ -12,7 +12,7 @@ struct CoreReadinessTests {
         defer { fixture.close() }
         let runtime = try fixture.runtime()
         let core = try fixture.launch(runtime)
-        defer { if core.isRunning { core.terminate(); core.waitUntilExit() } }
+        defer { if core.isRunning { core.terminate(); core.waitForExit() } }
         var finished = false
         let starting = Task {
             defer { finished = true }
@@ -84,7 +84,7 @@ struct CoreReadinessTests {
         #expect(!CoreRuntime.listenerBelongsToProcess(port: runtime.readinessTargetPort, pid: getpid()))
     }
 
-    @Test func alreadyCancelledStartStillCleansUp() async throws {
+    @Test(arguments: 0..<20) func alreadyCancelledStartStillCleansUp(iteration: Int) async throws {
         let fixture = try Fixture()
         defer { fixture.close() }
         let runtime = try fixture.runtime()
@@ -174,7 +174,7 @@ struct CoreReadinessTests {
         }
 
         func close() {
-            if server.isRunning { server.terminate(); server.waitUntilExit() }
+            if server.isRunning { server.terminate(); server.waitForExit() }
             try? FileManager.default.removeItem(at: root)
         }
     }

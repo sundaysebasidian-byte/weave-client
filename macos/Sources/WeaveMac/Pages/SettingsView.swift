@@ -1,5 +1,7 @@
 import AppKit
 import SwiftUI
+import WeaveCoreBroker
+import WeaveCoreRuntime
 
 struct SettingsView: View {
     @EnvironmentObject private var model: AppModel
@@ -130,6 +132,10 @@ struct SettingsView: View {
             if model.routing.dns == .custom {
                 CustomDNSField(model: model)
             }
+            if model.routing.dns == .family {
+                routing("play.rectangle", "YouTube 限制模式", "随家庭过滤开启，隐藏部分视频和评论", \.restrictYouTube)
+            }
+            routing("bolt.horizontal", "DNS 优先使用 HTTP/3", nil, \.preferH3)
             toggle("6.circle", "IPv6", subtitle: "关闭后拒绝 IPv6 连接", isOn: model.routing.ipv6) { value in
                 model.updateRouting { $0.ipv6 = value }
             }
@@ -137,6 +143,7 @@ struct SettingsView: View {
                    isOn: model.routing.blockSTUN) { value in
                 model.updateRouting { $0.blockSTUN = value }
             }
+            routing("bolt.slash", "阻止经过代理的 QUIC", "网页改走 TCP；视频卡顿或节点不支持 UDP 时可开启", \.blockQUIC)
             WeaveRow("arrow.triangle.branch", "自动节点策略") {
                 Picker("", selection: Binding(get: { model.routing.strategy },
                                               set: { value in model.updateRouting { $0.strategy = value } })) {
@@ -145,6 +152,15 @@ struct SettingsView: View {
                 .labelsHidden()
                 .fixedSize()
             }
+            PortField(model: model, core: model.core)
+            ExclusionsField(model: model)
+        }
+    }
+
+    private func routing(_ symbol: String, _ title: String, _ subtitle: String?,
+                         _ key: WritableKeyPath<RoutingSettings, Bool> & Sendable) -> some View {
+        toggle(symbol, title, subtitle: subtitle, isOn: model.routing[keyPath: key]) { value in
+            model.updateRouting { $0[keyPath: key] = value }
         }
     }
 
@@ -246,6 +262,77 @@ private struct CustomDNSField: View {
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
         problem = !RoutingBuilder.validDNS(trimmed)
         if !problem { model.updateRouting { $0.customDNS = trimmed } }
+    }
+}
+
+/// The local port, for terminals and programs that take a proxy address of their own.
+private struct PortField: View {
+    let model: AppModel
+    @ObservedObject var core: MihomoController
+    @State private var value = ""
+    @State private var problem = false
+
+    var body: some View {
+        WeaveRow("number", "固定本地端口", subtitle: "终端和开发工具可以一直用同一个地址；留空为自动") {
+            if let port = core.localPort {
+                WeaveIconButton(symbol: "terminal", label: "复制终端代理命令") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(Self.command(port), forType: .string)
+                }
+            }
+            SheetField(prompt: L("自动"), text: $value, monospaced: true)
+                .frame(width: 118)
+                .onSubmit(save)
+            Button(L("保存"), action: save)
+        }
+        .onAppear { value = model.routing.fixedPort.map(String.init) ?? "" }
+        if problem {
+            Text(L("固定端口应为 1024-65535")).font(.system(size: 12)).foregroundStyle(Color.weaveError)
+        }
+    }
+
+    static func command(_ port: UInt16) -> String {
+        "export https_proxy=http://127.0.0.1:\(port) http_proxy=http://127.0.0.1:\(port) all_proxy=socks5://127.0.0.1:\(port)"
+    }
+
+    private func save() {
+        let text = value.trimmingCharacters(in: .whitespaces)
+        let port = UInt16(text)
+        problem = !text.isEmpty && (port ?? 0) < 1024
+        if !problem { model.updateRouting { $0.fixedPort = text.isEmpty ? nil : port } }
+    }
+}
+
+private struct ExclusionsField: View {
+    let model: AppModel
+    @State private var value = ""
+    @State private var problem: String?
+
+    var body: some View {
+        WeaveRow("arrow.uturn.right", "TUN 排除网段", subtitle: "这些网段不进入 TUN，适合公司内网或 Tailscale；用逗号分隔") {
+            Button(L("保存"), action: save)
+        }
+        SheetField(prompt: "10.0.0.0/8, 100.64.0.0/10", text: $value, monospaced: true)
+            .onSubmit(save)
+            .padding(.bottom, 6)
+            .onAppear { value = model.routing.tunExclusions.joined(separator: ", ") }
+        if let problem {
+            Text(problem).font(.system(size: 12)).foregroundStyle(Color.weaveError)
+        }
+    }
+
+    private func save() {
+        do {
+            var networks: [String] = []
+            for part in value.split(whereSeparator: { ",，;； \n\t".contains($0) }) {
+                let network = try CoreConfiguration.exclusion(String(part))
+                if !networks.contains(network) { networks.append(network) }
+            }
+            guard networks.count <= RoutingPlan.maxExclusions else { throw WeaveMacError.message("数量超过上限") }
+            value = networks.joined(separator: ", ")
+            problem = nil
+            model.updateRouting { $0.tunExclusions = networks }
+        } catch { problem = describe(error) }
     }
 }
 

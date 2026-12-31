@@ -18,11 +18,11 @@
 | 加密 DNS | 用户选择的 DoH/DoT 端点（内置预设或自定义） | VPN 运行期间的 DNS 查询 | 加密 DNS 查询；自定义端点不会写入日志或诊断包。内置 DoH：`dns.alidns.com/dns-query`、`doh.pub/dns-query`、`cloudflare-dns.com/dns-query`、`dns.google/dns-query`、`dns.quad9.net/dns-query`、`dns.mullvad.net/dns-query`、`dns.adguard-dns.com/dns-query`、`family.adguard-dns.com/dns-query`；DoT 使用相同主机名（`doh.pub` 对应 `dot.pub`） |
 | 引导 DNS | 默认 `223.5.5.5`、`119.29.29.29`；可选 `1.1.1.1`、`9.9.9.9` | 内核需要解析加密 DNS 服务器主机名时 | 明文 DNS 查询；不把它当作普通网站的加密解析器，也不宣称零泄漏 |
 | macOS TUN 系统 DNS | `223.5.5.5` | macOS 版 TUN 连接期间，服务把各网络服务的系统 DNS 指向该地址，停止后还原 | 系统发出的 DNS 查询由隧道接管；服务异常退出而未还原时，查询以明文发往该地址 |
-| macOS 出口延迟 | `https://www.gstatic.com/generate_204` | macOS 版连接成功时一次，以及用户点按首页的延迟或曲线 | 经当前出口的一次内核健康检查请求，只记录耗时 |
+| macOS 出口延迟 | `https://www.gstatic.com/generate_204` | macOS 版连接成功时一次、连接中应用新设置后一次，以及用户点按首页的延迟或曲线 | 经当前出口的一次内核健康检查请求，只记录耗时 |
 | macOS 节点测速 | `https://www.gstatic.com/generate_204` | macOS 版在节点列表点按「测速」 | 经每个节点各一次内核健康检查请求，只记录耗时 |
-| macOS 自动节点健康探测 | `https://www.gstatic.com/generate_204` | macOS 版连接期间，自动节点组每 5 分钟（仅在使用时） | 内核健康检查请求 |
+| macOS 自动节点健康探测 | `https://www.gstatic.com/generate_204` | macOS 版连接期间，自动节点组每 5 分钟（仅在使用时）。「最低延迟」还会对其中最快的 4 个节点各请求 5 到 10 次，用来比较抖动和丢包 | 内核健康检查请求 |
 | macOS 网络与隐私检查 | `https://api4.ipify.org`、`https://api6.ipify.org`、`https://ipwho.is/`，以及 Google、YouTube、ChatGPT、Claude、X、TikTok、Netflix、Facebook、Disney+ 的公开页面；解析 `www.example.com` | 用户在 macOS 版「检测」页点按「运行检测」 | 出口 IP 与常规 HTTP 信息；不带 Cookie 或登录信息，结果只在内存中 |
-| macOS 加密 DNS | 与安卓版相同的内置 DoH 列表或自定义 DoH/DoT；默认同时使用 `doh.pub`、`dns.alidns.com`、`1.1.1.1` | macOS 版连接期间的 DNS 查询 | 加密 DNS 查询；引导 DNS 为 `223.5.5.5`、`119.29.29.29` |
+| macOS 加密 DNS | 与安卓版相同的内置 DoH 列表或自定义 DoH/DoT；默认同时使用 `doh.pub`、`dns.alidns.com`、`1.1.1.1`；用户按域名指定的 DNS 可以是明文 IP；关闭 YouTube 限制模式时，YouTube 域名改用 `unfiltered.adguard-dns.com` | macOS 版连接期间的 DNS 查询 | 加密 DNS 查询；引导 DNS 为 `223.5.5.5`、`119.29.29.29` |
 | macOS 版本检查与下载 | `https://api.github.com/repos/sundaysebasidian-byte/weave-client/releases?per_page=50`；同仓库 `macos-v*` 发行附件及 GitHub 的附件主机 | 默认开启：打开应用约 20 秒后、之后每天一次；可在设置关闭，仍可手动检查。发现新版后自动下载 | 匿名 HTTPS；GitHub 看到常规请求信息。下载后核对大小、SHA-256、版本和签名证书，重启应用时替换 |
 | macOS 订阅与规则下载 | 用户填写的订阅、规则集、Clash 配置 HTTPS 地址 | 导入、手动更新，以及按所选周期自动更新订阅（默认每 24 小时，可关闭）；规则集在添加和手动更新时下载 | 与订阅导入相同的公网地址与重定向校验 |
 | macOS 带宽与线路测试 | `https://speed.cloudflare.com/__down`、`/__up`、`https://www.gstatic.com/generate_204` | 用户在「检测」页点按开始 | 下载和上传合计最多约 400 MB；下载内容不保存，上传内容是临时数据 |

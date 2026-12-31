@@ -9,13 +9,19 @@ struct KillSwitchTests {
             let filter = FakeFilter()
             let block = filter.block(directory)
             #expect(!block.isEngaged)
-            try block.engage(tunnel: "utun1234")
+            try block.engage(tunnel: "utun1234", excluding: [])
             #expect(block.isEngaged)
             #expect(filter.anchor.contains("pass quick on utun1234 all"))
             #expect(filter.anchor.contains("block drop out quick all"))
             #expect(filter.enabled)
             // A new session reuses the reference it already holds.
-            try block.engage(tunnel: "utun2000")
+            try block.engage(tunnel: "utun2000", excluding: ["10.20.0.0/16", "2001:db8::/32"])
+            let lines = filter.anchor.split(separator: "\n").map(String.init)
+            #expect(lines.contains("pass out quick inet from any to 10.20.0.0/16"))
+            #expect(lines.contains("pass out quick inet6 from any to 2001:db8::/32"))
+            // DNS is refused before any network is let through.
+            #expect(lines.firstIndex { $0.contains("port { 53, 853 }") }! < lines.firstIndex { $0.contains("10.20.0.0/16") }!)
+            #expect(throws: (any Error).self) { try block.engage(tunnel: "utun2000", excluding: ["0.0.0.0/0"]) }
             #expect(filter.anchor.contains("pass quick on utun2000 all"))
             #expect(filter.commands.filter { $0 == "-E" }.count == 1)
             try block.release()
@@ -29,14 +35,14 @@ struct KillSwitchTests {
         try withDirectory { directory in
             let filter = FakeFilter()
             filter.main = "No ALTQ support in kernel\n"
-            try filter.block(directory).engage(tunnel: "utun1")
+            try filter.block(directory).engage(tunnel: "utun1", excluding: [])
             #expect(filter.commands.contains("-f /etc/pf.conf"))
         }
         try withDirectory { directory in
             let filter = FakeFilter()
             filter.main = "block drop all\n"
             let block = filter.block(directory)
-            #expect(throws: (any Error).self) { try block.engage(tunnel: "utun1") }
+            #expect(throws: (any Error).self) { try block.engage(tunnel: "utun1", excluding: []) }
             #expect(!block.isEngaged && filter.anchor.isEmpty && !filter.enabled)
             #expect(!filter.commands.contains("-f /etc/pf.conf"))
         }
@@ -45,11 +51,11 @@ struct KillSwitchTests {
     @Test func rulesRemovedByOthersComeBackAndARestartForgetsThem() throws {
         try withDirectory { directory in
             let filter = FakeFilter()
-            try filter.block(directory).engage(tunnel: "utun7")
+            try filter.block(directory).engage(tunnel: "utun7", excluding: ["10.20.0.0/16"])
             filter.anchor = ""
             filter.enabled = false
             filter.block(directory).reassert()
-            #expect(filter.enabled && filter.anchor.contains("utun7"))
+            #expect(filter.enabled && filter.anchor.contains("utun7") && filter.anchor.contains("10.20.0.0/16"))
             filter.boot = "second"
             filter.anchor = ""
             filter.enabled = false

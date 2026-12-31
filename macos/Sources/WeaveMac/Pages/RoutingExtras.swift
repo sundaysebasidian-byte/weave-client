@@ -43,7 +43,7 @@ struct GroupsSection: View {
     @State private var editing: CustomGroup?
 
     var body: some View {
-        WeaveGroup(title: "我的策略组", action: ("新建策略组", { editing = CustomGroup(name: "") })) {
+        WeaveGroup(title: "我的策略组", action: ("新建策略组", { editing = CustomGroup(name: "") }), growing: true) {
             if model.routing.groups.isEmpty { WeaveEmpty(text: "把任意订阅的节点编成一组当作出口，也可以设置链式代理") }
             ForEach(model.routing.groups) { group in
                 WeaveRow(title: group.name, subtitle: summary(group), verbatim: true) {
@@ -253,7 +253,7 @@ struct RuleSetsSection: View {
     @State private var importing = false
 
     var body: some View {
-        WeaveGroup(title: "远程规则集", action: ("添加规则集", { adding = true })) {
+        WeaveGroup(title: "远程规则集", action: ("添加规则集", { adding = true }), growing: true) {
             if model.routing.ruleSets.isEmpty { WeaveEmpty(text: "订阅一个 HTTPS 规则列表，优先级在本地规则之后") }
             ForEach(model.routing.ruleSets) { set in
                 WeaveRow(title: set.name, subtitle: summary(set), verbatim: true) {

@@ -260,6 +260,17 @@ struct RoutingSettings: Codable, Equatable, Sendable {
     var cnDirect = true
     var blockSTUN = true
     var ipv6 = true
+    /// Refuses QUIC that would go through a node, so browsers use TCP there.
+    var blockQUIC = false
+    var preferH3 = true
+    /// The family filter also puts YouTube in its restricted mode; off leaves YouTube out of it.
+    var restrictYouTube = true
+    var blockAds = false
+    var blockAdult = false
+    /// The local proxy port; nil takes a free one each time.
+    var fixedPort: UInt16?
+    /// Networks that stay off the tunnel, as `address/prefix`.
+    var tunExclusions: [String] = []
     var apps: [AppRule] = []
     var services: [String: ExitChoice] = [:]
     var rules: [LocalRule] = []
@@ -282,6 +293,13 @@ struct RoutingSettings: Codable, Equatable, Sendable {
         cnDirect = try values.decodeIfPresent(Bool.self, forKey: .cnDirect) ?? true
         blockSTUN = try values.decodeIfPresent(Bool.self, forKey: .blockSTUN) ?? true
         ipv6 = try values.decodeIfPresent(Bool.self, forKey: .ipv6) ?? true
+        blockQUIC = try values.decodeIfPresent(Bool.self, forKey: .blockQUIC) ?? false
+        preferH3 = try values.decodeIfPresent(Bool.self, forKey: .preferH3) ?? true
+        restrictYouTube = try values.decodeIfPresent(Bool.self, forKey: .restrictYouTube) ?? true
+        blockAds = try values.decodeIfPresent(Bool.self, forKey: .blockAds) ?? false
+        blockAdult = try values.decodeIfPresent(Bool.self, forKey: .blockAdult) ?? false
+        fixedPort = try values.decodeIfPresent(UInt16.self, forKey: .fixedPort)
+        tunExclusions = try values.decodeIfPresent([String].self, forKey: .tunExclusions) ?? []
         apps = try values.decodeIfPresent([AppRule].self, forKey: .apps) ?? []
         services = try values.decodeIfPresent([String: ExitChoice].self, forKey: .services) ?? [:]
         rules = try values.decodeIfPresent([LocalRule].self, forKey: .rules) ?? []
@@ -311,7 +329,7 @@ enum RoutingBuilder {
 
     /// A rule whose exit no longer exists blocks its traffic instead of sending it elsewhere.
     static func build(_ settings: RoutingSettings, subscriptions: [MacSubscription], selected: UUID,
-                      nodes: [UUID: [String]], catalog: ServiceCatalog?,
+                      nodes: [UUID: [String]], catalog: ServiceCatalog?, lists: PolicyLists? = nil,
                       ruleEntries: [UUID: [String]] = [:], configOverride: String? = nil,
                       policy: [PolicyPack.Rule] = []) throws -> RoutingBuild {
         var order = [selected]
@@ -406,11 +424,21 @@ enum RoutingBuilder {
         plan.blockSTUN = settings.blockSTUN
         plan.ipv6 = settings.ipv6
         plan.cnDirect = settings.cnDirect && settings.mode == .rule
+        if plan.cnDirect { plan.mainland = lists?.mainland ?? [] }
+        for (wanted, id, domains) in [(settings.blockAdult, "adult", lists?.adult), (settings.blockAds, "ads", lists?.ads)] where wanted {
+            guard let domains else { throw WeaveMacError.message("缺少服务分类数据") }
+            plan.blocked.append(.init(id: id, exit: .reject, domains: domains, networks: []))
+        }
+        plan.blockQUIC = settings.blockQUIC
+        plan.preferH3 = settings.preferH3
+        plan.openYouTube = settings.dns == .family && !settings.restrictYouTube
+        plan.mixedPort = settings.fixedPort ?? 0
+        plan.tunExclusions = try settings.tunExclusions.map(CoreConfiguration.exclusion)
         for item in settings.hosts {
             plan.hosts.append(.init(try CoreConfiguration.overrideDomain(item.domain), try CoreConfiguration.address(item.value)))
         }
         for item in settings.dnsRules {
-            plan.dnsPolicy.append(.init(try CoreConfiguration.overrideDomain(item.domain), try CoreConfiguration.resolver(item.value)))
+            plan.dnsPolicy.append(.init(try CoreConfiguration.overrideDomain(item.domain), try CoreConfiguration.domainResolver(item.value)))
         }
         if let mainGroup = settings.mainGroup, settings.mode != .direct {
             guard let index = try group(mainGroup) else { throw WeaveMacError.message("默认出口的策略组没有可用节点，请重新选择") }

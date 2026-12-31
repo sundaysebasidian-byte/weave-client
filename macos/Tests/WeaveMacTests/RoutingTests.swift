@@ -238,7 +238,7 @@ struct RoutingCoreTests {
         curl.standardOutput = output
         try curl.run()
         let data = output.fileHandleForReading.readDataToEndOfFile()
-        curl.waitUntilExit()
+        curl.waitForExit()
         return String(decoding: data, as: UTF8.self)
     }
 
@@ -268,7 +268,7 @@ struct RoutingCoreTests {
         }
 
         func close() {
-            if server.isRunning { server.terminate(); server.waitUntilExit() }
+            if server.isRunning { server.terminate(); server.waitForExit() }
             try? FileManager.default.removeItem(at: root)
         }
     }

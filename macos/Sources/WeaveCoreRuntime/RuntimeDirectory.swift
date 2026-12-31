@@ -96,5 +96,7 @@ package struct MacRuntime: Sendable {
     package let readinessTargetPort: UInt16
     /// The proxy group all traffic is routed to.
     package var target = ""
+    /// Members of the groups that follow the lowest delay, by group name.
+    package var delayGroups: [String: [String]] = [:]
     package var additionalInheritedLeases: [FileHandle] = []
 }

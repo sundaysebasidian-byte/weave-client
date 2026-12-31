@@ -29,19 +29,26 @@ package final class CoreProcess: @unchecked Sendable {
         processIdentifier = try Self.spawn(arguments: arguments, environment: values, runtime: runtime)
         exitSource = DispatchSource.makeProcessSource(identifier: processIdentifier, eventMask: .exit, queue: .global(qos: .utility))
         exitSource.setEventHandler { [self] in
-            reap()
             exitSource.cancel()
             exitSource.setEventHandler(handler: nil)
-            onExit()
+            settle(onExit)
         }
         exitSource.activate()
     }
 
-    private func reap() {
+    /// The kernel can report an exit a moment before the child can be reaped.
+    private func settle(_ onExit: @escaping @Sendable () -> Void) {
+        if reap() { onExit(); return }
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + .milliseconds(5)) { self.settle(onExit) }
+    }
+
+    /// False while the child is exiting but not yet reapable; it still owns its PID then.
+    private func reap() -> Bool {
         lock.withLock {
             var status: Int32 = 0
             var waited: pid_t
             repeat { waited = waitpid(processIdentifier, &status, WNOHANG) } while waited == -1 && errno == EINTR
+            if waited == 0 { return false }
             if waited == processIdentifier, status & 0x7f != 0x7f {
                 state = .exited(status & 0x7f == 0 ? (status >> 8) & 0xff : status & 0x7f)
             } else {
@@ -49,6 +56,7 @@ package final class CoreProcess: @unchecked Sendable {
                 // or release its runtime based on an assumption that it exited.
                 state = .ownershipLost
             }
+            return true
         }
     }
 

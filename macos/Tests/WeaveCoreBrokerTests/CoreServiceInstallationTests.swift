@@ -34,7 +34,8 @@ struct CoreServiceInstallationTests {
         task.standardOutput = output
         try task.run()
         let data = output.fileHandleForReading.readDataToEndOfFile()
-        task.waitUntilExit()
+        // `waitUntilExit` can miss the exit when a task's thread calls it.
+        while task.isRunning { Thread.sleep(forTimeInterval: 0.005) }
         #expect(task.terminationStatus == 0)
         // AppleScript returns classic line endings.
         return String(decoding: data, as: UTF8.self).replacingOccurrences(of: "\r", with: "\n")

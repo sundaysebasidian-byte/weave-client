@@ -275,7 +275,7 @@ private struct SubscriptionUpdatePreview: View {
                     if pending.added.isEmpty && pending.removed.isEmpty { Text(L("节点名称未变，连接参数可能更新。")) }
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }.frame(maxHeight: 220)
-            Text(L("保存后将在下次连接时生效；当前连接保持不变。")).font(.callout).foregroundStyle(.secondary)
+            Text(L("保存后新连接会使用新内容；当前连接保持不变。")).font(.callout).foregroundStyle(.secondary)
             HStack {
                 Spacer()
                 Button(L("取消")) { dismiss() }.keyboardShortcut(.cancelAction)

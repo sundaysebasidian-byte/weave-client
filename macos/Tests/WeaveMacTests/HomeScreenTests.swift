@@ -278,7 +278,7 @@ struct HomeScreenTests {
             ]
             for (destination, page) in pages {
                 for appearance in language == .zhHans ? [NSAppearance.Name.aqua, .darkAqua] : [.aqua] {
-                    let height: CGFloat = destination == .settings || destination == .routes ? 1500 : 720
+                    let height: CGFloat = destination == .settings || destination == .routes ? 1900 : 720
                     try render(WeaveShell(destination: .constant(destination)) { page.padding(.top, 52) }
                         .environment(\.layoutDirection, language == .ar ? .rightToLeft : .leftToRight)
                         .environmentObject(model).environmentObject(vault),

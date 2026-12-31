@@ -182,7 +182,7 @@ connect_tun() {
   rounds=$((rounds + 1))
   control="$w/control$rounds"; mkdir "$control"
   log="$w/hold$rounds.log"
-  "$probe" hold "$w/provider.yaml" acceptance "$control" ${1:-} > "$log" 2>&1 &
+  "$probe" hold "$w/provider.yaml" acceptance "$control" "$@" > "$log" 2>&1 &
   holder=$!
   for _ in $(seq 100); do
     grep -q '^start ' "$log" && break
@@ -252,9 +252,52 @@ blocked() { [[ "$(code https://1.1.1.1/cdn-cgi/trace 4)" == 000 ]]; }
 open_again() { [[ "$(code https://example.com)" == 200 ]]; }
 rules() { sudo pfctl -a "$anchor" -sr 2>/dev/null; }
 
+say 'changes reach a running session, with a fixed port and a network kept off the tunnel'
+connect_tun port=17899 exclude=1.0.0.0/24,2606:4700:4700::1001/128
+device="$(tunnel)"
+core_id="$(pgrep -f "$store/versions/.*/Contents/Resources/mihomo")"
+way() { route -n get "$@" | awk '/interface:/{print $2}'; }
+check 'default traffic goes into a utun' grep -q '^utun' <<<"$device"
+check 'the excluded network stays on the uplink' test "$(way 1.0.0.1)" = "$uplink"
+check 'its neighbours do not' test "$(way 1.0.1.1)" = "$device"
+check 'the excluded IPv6 address is not routed into the tunnel' test "$(way -inet6 2606:4700:4700::1001 2>/dev/null)" != "$device"
+check 'its IPv6 neighbours are' test "$(way -inet6 2606:4700:4700::1111)" = "$device"
+check 'an excluded address is reached directly' grep -q '^[23]' <<<"$(code https://1.0.0.1/cdn-cgi/trace)"
+check 'the fixed port accepts proxy requests' test "$(curl -s -o /dev/null -m 12 -x http://127.0.0.1:17899 -w '%{http_code}' https://example.com || true)" = 200
+flush
+check 'the second site works before the change' test "$(code https://example.net)" = 200
+python3 - "$w/held" <<'PY' &
+import http.client, os, sys, time
+connection = http.client.HTTPSConnection('example.com', timeout=20)
+connection.request('GET', '/')
+connection.getresponse().read()
+open(sys.argv[1] + '.open', 'w').close()
+connection.auto_open = 0
+while not os.path.exists(sys.argv[1] + '.again'):
+    time.sleep(0.1)
+connection.request('GET', '/')
+sys.exit(0 if connection.getresponse().status == 200 else 1)
+PY
+held=$!
+check 'a connection is open' until_true test -e "$w/held.open"
+printf example.net > "$control/reload"
+check 'the running core takes the change' until_true grep -q '^reload state(.*running' "$log"
+check 'readings for a hidden window arrive' until_true grep -q '^snapshot received' "$log"
+check 'the new rule applies' test "$(code https://example.net 6)" = 000
+check 'other traffic goes on' test "$(code https://example.com)" = 200
+touch "$w/held.again"
+check 'the connection opened before the change is still usable' wait "$held"
+check 'it is the same core' test "$(pgrep -f "$store/versions/.*/Contents/Resources/mihomo")" = "$core_id"
+check 'the tunnel and the exclusion stay' test "$(tunnel) $(way 1.0.0.1)" = "$device $uplink"
+check 'system DNS still points at the resolver' test "$(dns)" = 223.5.5.5
+touch "$control/stop"; wait "$holder"; holder=''
+cat "$log"
+check 'DNS and routes are restored' until_true restored
+
 say 'kill switch: nothing leaves outside the tunnel, and a dead core leaves the block in place'
-connect_tun guard
+connect_tun guard exclude=1.0.0.0/24
 check 'traffic still works through the tunnel' open_again
+check 'an excluded network is let through' grep -q '^[23]' <<<"$(code https://1.0.0.1/cdn-cgi/trace)"
 check 'the block is loaded' grep -q 'block drop out quick all' <<<"$(rules)"
 check 'a program bound to the uplink is refused' test "$(curl -s -o /dev/null -m 4 --interface "$uplink" -w '%{http_code}' https://1.1.1.1/cdn-cgi/trace || true)" = 000
 sudo pkill -9 -f "$store/versions/.*/Contents/Resources/mihomo"

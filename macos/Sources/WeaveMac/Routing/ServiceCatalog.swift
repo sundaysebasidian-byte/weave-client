@@ -33,6 +33,35 @@ struct ServiceCatalog: Sendable {
         .flatMap(ServiceCatalog.init(text:))
 }
 
+/// Domain lists behind the built-in policies, made by tools/build-mac-policy-lists.py.
+struct PolicyLists: Sendable {
+    var ads: [String] = []
+    var adult: [String] = []
+    /// Mainland sites the core's own category leaves out.
+    var mainland: [String] = []
+
+    init?(text: String) {
+        var lines = text.split(whereSeparator: \.isNewline)[...]
+        guard lines.popFirst() == "weave-policies 1" else { return nil }
+        var section: WritableKeyPath<PolicyLists, [String]>?
+        for line in lines where !line.hasPrefix("date ") {
+            switch line {
+            case "@ads": section = \.ads
+            case "@adult": section = \.adult
+            case "@cn": section = \.mainland
+            default:
+                guard let section else { return nil }
+                self[keyPath: section].append(String(line))
+            }
+        }
+        if ads.isEmpty || adult.isEmpty || mainland.isEmpty { return nil }
+    }
+
+    static let bundled: PolicyLists? = WeaveResources.url("policies/lists.txt")
+        .flatMap { try? String(contentsOf: $0, encoding: .utf8) }
+        .flatMap(PolicyLists.init(text:))
+}
+
 /// Data shipped beside the app. `WEAVE_ASSETS_DIR` points `swift run` and tests at the repository copies, separated by colons.
 enum WeaveResources {
     static func url(_ path: String) -> URL? {

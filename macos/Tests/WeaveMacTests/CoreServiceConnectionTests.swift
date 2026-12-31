@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Testing
 import WeaveCoreBroker
@@ -121,6 +122,62 @@ struct CoreServiceConnectionTests {
         try await wait { fixture.controller.state == .stopped }
         #expect(fixture.channel.requests.filter { $0 == .stop }.count == 1)
         await model.shutdown()
+    }
+
+    @Test func changesGoIntoTheRunningSession() async throws {
+        let fixture = Fixture()
+        let name = "weave.live." + UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: name))
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(name)
+        defer {
+            defaults.removePersistentDomain(forName: name)
+            try? FileManager.default.removeItem(at: folder)
+        }
+        let vault = SubscriptionVault(directory: folder, keyStore: Key())
+        try await vault.importTransfer([TransferSubscription(name: "One", source: "file://fixture", payload:
+            "proxies: [{name: A, type: http, server: 127.0.0.1, port: 9}, {name: B, type: http, server: 127.0.0.1, port: 9}]")])
+        let model = AppModel(vault: vault, core: fixture.controller, defaults: defaults, traffic: TrafficStore(directory: folder),
+                             policyStore: PolicyStore(file: folder.appendingPathComponent("policies")))
+        try await wait { !model.nodeCacheLoading && fixture.controller.state == .stopped }
+        model.connect()
+        try await wait { fixture.controller.state == .tun }
+        let session = fixture.controller.sessionID
+        func reloads() -> [(node: String?, plan: RoutingPlan)] {
+            fixture.channel.requests.compactMap { if case let .reload(_, node, plan) = $0 { (node, plan) } else { nil } }
+        }
+
+        // Changes made together arrive together, on the session that is there.
+        model.selectNode("B")
+        model.updateRouting { $0.rules.append(LocalRule(kind: .suffix, value: "example.com", exit: .reject)) }
+        try await wait { reloads().count == 1 }
+        #expect(reloads()[0].node == "B")
+        #expect(reloads()[0].plan.rules == [.init(.suffix, "example.com", .reject)])
+        try await wait { !model.reconnectNeeded && fixture.controller.activeBuild?.plan.rules.count == 1 }
+
+        // A fixed port waits for the next session; what was changed with it does not.
+        model.updateRouting { $0.fixedPort = 7890; $0.blockQUIC = true }
+        try await wait { model.reconnectNeeded }
+        #expect(reloads().count == 2 && reloads()[1].plan.blockQUIC && reloads()[1].plan.mixedPort == 0)
+        model.updateRouting { $0.fixedPort = nil }
+        try await wait { !model.reconnectNeeded }
+
+        fixture.channel.refusesReload = true
+        model.updateRouting { $0.ipv6 = false }
+        try await wait { model.reconnectNeeded }
+        #expect(fixture.controller.activeBuild?.plan.ipv6 == true)
+        fixture.channel.refusesReload = false
+
+        // What a temporary rule let through is closed when it ends.
+        model.updateRouting { $0.rules = [LocalRule(kind: .suffix, value: "example.org", exit: .direct, expires: Date().addingTimeInterval(1.5))] }
+        try await wait(attempts: 500) { fixture.channel.requests.contains(.closeConnection(id: nil)) }
+        #expect(fixture.controller.activeBuild?.plan.rules.isEmpty == true)
+        #expect(fixture.controller.state == .tun && fixture.controller.sessionID == session)
+        #expect(!fixture.channel.requests.contains(.stop))
+        await model.shutdown()
+    }
+
+    private struct Key: SubscriptionKeyStore {
+        func loadKey(createIfMissing: Bool) throws -> SymmetricKey { SymmetricKey(size: .bits256) }
     }
 
     @Test func flatHistoryKeepsAllTicksWithoutRefreshingTheFullHomeScreen() {
@@ -290,6 +347,7 @@ struct CoreServiceConnectionTests {
         private var recorded: [BrokerRequest] = []
         private var isClosed = false
         var blocked = false
+        var refusesReload = false
         private var stops: [BrokerReply]
         private let statusReply: BrokerReply
         private let delayStart: Bool
@@ -310,6 +368,7 @@ struct CoreServiceConnectionTests {
             case .start:
                 if delayStart { return await withCheckedContinuation { c in lock.withLock { pending = c } } }
                 return .state(.running, mixedPort: 17890)
+            case .reload: return refusesReload ? .failure(.invalidProfile) : .state(.running, mixedPort: 17890)
             case .stop:
                 try await Task.sleep(for: .milliseconds(20))
                 guard !closed else { throw BrokerTransportError.disconnected }
