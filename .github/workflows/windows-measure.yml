@@ -5,6 +5,7 @@ on:
     paths: ['.github/workflows/windows-measure.yml', 'windows/tests/Measure-Resources.ps1', 'windows/tests/Weave.MeasureSeed/**', 'windows/measure.trigger']
 permissions:
   contents: read
+  actions: read
 jobs:
   measure:
     runs-on: windows-2022
@@ -31,10 +32,23 @@ jobs:
           $app = Split-Path (Split-Path $service -Parent) -Parent
           $common = @{ AppDirectory = $app; Seeder = "$env:RUNNER_TEMP/seed/Weave.MeasureSeed.exe"; OutputDirectory = 'measure' }
           ./windows/tests/Measure-Resources.ps1 @common -Label released
-          ./windows/tests/Measure-Resources.ps1 @common -Label released-gc -Quick -RuntimeSettings @{ DOTNET_gcConcurrent = '0'; DOTNET_GCConserveMemory = '9'; DOTNET_GCgen0size = '0x400000' }
-          ./windows/tests/Measure-Resources.ps1 @common -Label released-jit -Quick -RuntimeSettings @{ DOTNET_TieredCompilation = '0' }
-          ./windows/tests/Measure-Resources.ps1 @common -Label released-gogc -Quick -RuntimeSettings @{ GOGC = '40' }
           ./windows/tests/Measure-Resources.ps1 @common -Label released -Takeover tun
+      - name: Install the new build over it and measure
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $run = (Get-Content windows/measure.trigger -Raw).Trim()
+          gh run download $run -n Weave-Windows-v3-Setup-x64 -D "$env:RUNNER_TEMP/new"
+          if ($LASTEXITCODE -ne 0) { throw 'Installer download failed' }
+          $setup = (Get-ChildItem "$env:RUNNER_TEMP/new" -Filter '*-Setup.exe' | Select-Object -First 1).FullName
+          $process = Start-Process $setup -PassThru -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-'
+          if (-not $process.WaitForExit(240000) -or $process.ExitCode -ne 0) { throw 'Setup failed' }
+          $service = (Get-CimInstance Win32_Service -Filter "Name='WeaveCore'").PathName.Trim('"')
+          $app = Split-Path (Split-Path $service -Parent) -Parent
+          $common = @{ AppDirectory = $app; Seeder = "$env:RUNNER_TEMP/seed/Weave.MeasureSeed.exe"; OutputDirectory = 'measure' }
+          ./windows/tests/Measure-Resources.ps1 @common -Label new
+          ./windows/tests/Measure-Resources.ps1 @common -Label new -Takeover tun
       - uses: actions/upload-artifact@v4
         if: always()
         with:
