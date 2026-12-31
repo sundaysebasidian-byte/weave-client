@@ -324,6 +324,31 @@
                     </Grid>
                 </ControlTemplate></Setter.Value></Setter>
             </Style>
+            <!-- The appearance switch has a persistent binary state. Mirror
+                 the quiet icon button appearance using the native toggle peer
+                 and both checked and unchecked visual-state families. -->
+            <Style x:Key="ThemeModeToggle" TargetType="ToggleButton">
+                <Setter Property="Width" Value="34"/><Setter Property="Height" Value="34"/><Setter Property="MinWidth" Value="34"/><Setter Property="MinHeight" Value="34"/>
+                <Setter Property="Padding" Value="0"/><Setter Property="CornerRadius" Value="17"/><Setter Property="VerticalAlignment" Value="Center"/>
+                <Setter Property="Foreground" Value="{ThemeResource WeaveMutedBrush}"/><Setter Property="UseSystemFocusVisuals" Value="True"/>
+                <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ToggleButton">
+                    <Grid x:Name="Root" Background="Transparent" CornerRadius="{TemplateBinding CornerRadius}">
+                        <VisualStateManager.VisualStateGroups>
+                            <VisualStateGroup x:Name="CommonStates">
+                                <VisualState x:Name="Normal"/>
+                                <VisualState x:Name="PointerOver"><VisualState.Setters><Setter Target="Root.Background" Value="{ThemeResource WeaveSubtleFillBrush}"/><Setter Target="Presenter.Foreground" Value="{ThemeResource WeaveInkBrush}"/></VisualState.Setters></VisualState>
+                                <VisualState x:Name="Pressed"><VisualState.Setters><Setter Target="Root.Background" Value="{ThemeResource WeaveSubtlePressedBrush}"/><Setter Target="Presenter.Foreground" Value="{ThemeResource WeaveInkBrush}"/></VisualState.Setters></VisualState>
+                                <VisualState x:Name="Disabled"><VisualState.Setters><Setter Target="Presenter.Opacity" Value="0.4"/></VisualState.Setters></VisualState>
+                                <VisualState x:Name="Checked"/>
+                                <VisualState x:Name="CheckedPointerOver"><VisualState.Setters><Setter Target="Root.Background" Value="{ThemeResource WeaveSubtleFillBrush}"/><Setter Target="Presenter.Foreground" Value="{ThemeResource WeaveInkBrush}"/></VisualState.Setters></VisualState>
+                                <VisualState x:Name="CheckedPressed"><VisualState.Setters><Setter Target="Root.Background" Value="{ThemeResource WeaveSubtlePressedBrush}"/><Setter Target="Presenter.Foreground" Value="{ThemeResource WeaveInkBrush}"/></VisualState.Setters></VisualState>
+                                <VisualState x:Name="CheckedDisabled"><VisualState.Setters><Setter Target="Presenter.Opacity" Value="0.4"/></VisualState.Setters></VisualState>
+                            </VisualStateGroup>
+                        </VisualStateManager.VisualStateGroups>
+                        <ContentPresenter x:Name="Presenter" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" Foreground="{TemplateBinding Foreground}" Padding="{TemplateBinding Padding}" HorizontalContentAlignment="Center" VerticalContentAlignment="Center"/>
+                    </Grid>
+                </ControlTemplate></Setter.Value></Setter>
+            </Style>
             <Style x:Key="InfoButton" TargetType="Button" BasedOn="{StaticResource IconButton}">
                 <Setter Property="Width" Value="28"/><Setter Property="Height" Value="28"/><Setter Property="MinWidth" Value="28"/><Setter Property="MinHeight" Value="28"/><Setter Property="CornerRadius" Value="14"/>
                 <Setter Property="ContentTemplate"><Setter.Value><DataTemplate><FontIcon Glyph="{Binding}" FontSize="14"/></DataTemplate></Setter.Value></Setter>

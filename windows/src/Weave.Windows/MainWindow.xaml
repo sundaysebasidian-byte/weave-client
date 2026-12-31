@@ -95,9 +95,9 @@
             <StackPanel Grid.Row="1" Spacing="6" HorizontalAlignment="Center">
                 <!-- Exact current generic operation only; no idle layout change. -->
                 <ContentControl x:Name="OperationCancelSlot" Visibility="Collapsed" HorizontalContentAlignment="Center"/>
-                <Button x:Name="ThemeToggleButton" Style="{StaticResource IconButton}" Click="ThemeToggle_Click" ToolTipService.ToolTip="{Binding ToggleLightDark, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding ToggleLightDark, Source={StaticResource UiText}}">
+                <ToggleButton x:Name="ThemeToggleButton" Style="{StaticResource ThemeModeToggle}" Checked="ThemeToggle_StateChanged" Unchecked="ThemeToggle_StateChanged" IsThreeState="False" ToolTipService.ToolTip="{Binding ToggleLightDark, Source={StaticResource UiText}}" AutomationProperties.Name="{Binding ToggleLightDark, Source={StaticResource UiText}}">
                     <FontIcon x:Name="ThemeToggleGlyph" Glyph="&#xE708;" FontSize="15"/>
-                </Button>
+                </ToggleButton>
             </StackPanel>
         </Grid>
 
@@ -558,7 +558,7 @@
                                     <GridView.ItemTemplate>
                                         <DataTemplate x:DataType="local:ThemeChoice">
                                             <StackPanel Spacing="10">
-                                                <local:ThemePreview Colors="{x:Bind Colors, Mode=OneWay}" IsDark="{x:Bind IsDark, Mode=OneWay}" Height="132"/>
+                                                <local:ThemePreview Preview="{x:Bind Preview, Mode=OneWay}" Height="132"/>
                                                 <TextBlock Text="{x:Bind Name, Mode=OneWay}" FontSize="13" HorizontalAlignment="Center"/>
                                             </StackPanel>
                                         </DataTemplate>

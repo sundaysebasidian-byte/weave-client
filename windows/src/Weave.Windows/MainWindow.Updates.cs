@@ -9,7 +9,9 @@ namespace Weave.Windows;
 public sealed partial class MainWindow
 {
     private bool _updateInFlight;
-    private bool _updateInstallerUnconfirmed;
+    private PendingUpdateInstaller? _pendingUpdateInstaller;
+    private UpdateInstallerHandoff<Process>? _activeUpdateInstaller;
+    private sealed record PendingUpdateInstaller(UpdateInstallerHandoff<Process> Handoff, string Directory);
     private bool _updatePreferenceReady;
     private CancellationTokenSource? _automaticFeedCheck;
     private readonly WindowsUpdatePreference _updatePreference =
@@ -54,7 +56,8 @@ public sealed partial class MainWindow
             await Task.Delay(TimeSpan.FromSeconds(20), ct);
             // A manual check may already have launched an installer during
             // this startup delay. Never sweep an in-flight/unconfirmed stage.
-            if (!_updateInFlight && !_updateInstallerUnconfirmed)
+            if (!_updateInFlight && _pendingUpdateInstaller is null &&
+                WindowsInstallActivity.ReadMaintenance() == MachineMaintenanceState.Idle)
                 RemoveOldUpdateDownloads(restarted ? TimeSpan.Zero : TimeSpan.FromDays(1));
             Activated += ForegroundUpdateActivated;
             while (!ct.IsCancellationRequested)
@@ -70,12 +73,8 @@ public sealed partial class MainWindow
     internal async Task CheckWindowsUpdatesAsync(bool manual)
     {
         if (_closed || _shuttingDown || _updateInFlight) return;
-        if (_updateInstallerUnconfirmed)
-        {
-            if (manual) Toast(L.T(UpdateInstallerExit.UnconfirmedKey), MessageKind.Warning);
-            return;
-        }
         if (!manual && (!_updatePreference.CanProbeAutomatically || _hiddenToTray || IsMinimized())) return;
+        if (!InstallerAvailable(manual)) return;
         _updateInFlight = true;
         ManualWindowsUpdateButton.IsEnabled = false;
         string? directory = null;
@@ -124,13 +123,16 @@ public sealed partial class MainWindow
                 var path = Path.Combine(directory,"Weave-Setup.exe");
                 await using var hold = await StageWindowsUpdateAsync(update,path,deadline.Token);
                 deadline.Token.ThrowIfCancellationRequested();
+                // A different installer may have started while we downloaded.
+                if (!InstallerAvailable(notify: true)) return;
                 // Acquire the exact process before either verified staging lease can dispose.
                 installer.Launch(() => Process.Start(new ProcessStartInfo(path, "/WEAVEUPDATE")
                     { UseShellExecute = true, WorkingDirectory = Environment.SystemDirectory }));
+                _activeUpdateInstaller = installer;
             }
             // A committed update may close this app. If the old app survives,
             // report the launched process result, not a claim about the running version or rollback.
-            var completion = await installer.ObserveExitAsync((process, token) => process.WaitForExitAsync(token),
+            var completion = await installer.ObserveExitAsync(WindowsInstallActivity.WaitForExitAsync,
                 process => process.ExitCode, lifetime);
             if (!_closed && !_shuttingDown && !lifetime.IsCancellationRequested && completion.FeedbackKey is { } notice)
                 Toast(L.T(notice), completion.IsWarning ? MessageKind.Warning : MessageKind.Info);
@@ -144,26 +146,91 @@ public sealed partial class MainWindow
         {
             // Background outages are silent; a click always gets actionable feedback without sensitive details.
             if ((manual || directory is not null) && !_closed)
-                Toast(installer.RequiresReopen ? L.T(UpdateInstallerExit.UnconfirmedKey) :
+            {
+                var state = installer.RecheckExit(WindowsInstallActivity.ReadProcess);
+                Toast(state == InstallerProcessState.Running ? L.T(UpdateInstallerExit.RunningKey) :
+                    installer.RequiresReopen ? L.T(UpdateInstallerExit.UnconfirmedKey) :
                     UpdateText("更新未完成，请稍后重试","Update not completed. Try again later."), MessageKind.Warning);
+            }
         }
         finally
         {
-            // An unconfirmed launched process may still be installing. Keep its
-            // staged executable and do not launch a second installer in this app run.
-            _updateInstallerUnconfirmed |= installer.RequiresReopen;
-            try { installer.ReleaseHandle(); } // release only our handle; never terminate Setup
-            catch (Exception error) { Debug.WriteLine("Installer process handle release failed: " + error.GetType().Name); }
-            finally
+            // Keep the exact handle and stage when observation failed or when
+            // another maintenance operation may still be active. A later check
+            // can safely recover an exited owner, without guessing by name/PID.
+            try
             {
-                try { if (directory is not null && installer.MayRemoveStage) RemoveUpdateDownload(directory); }
-                finally
+                var retain = installer.RequiresReopen || (installer.HasAcquiredProcess &&
+                    WindowsInstallActivity.ReadMaintenance() != MachineMaintenanceState.Idle);
+                if (retain && directory is not null && !_closed && !_shuttingDown && !lifetime.IsCancellationRequested)
+                    _pendingUpdateInstaller = new(installer, directory);
+                else
                 {
-                    _updateInFlight = false;
-                    if (!_closed) ManualWindowsUpdateButton.IsEnabled = true;
+                    ReleaseInstallerHandle(installer);
+                    if (!retain && directory is not null && installer.MayRemoveStage) RemoveUpdateDownload(directory);
                 }
             }
+            finally
+            {
+                if (ReferenceEquals(_activeUpdateInstaller, installer)) _activeUpdateInstaller = null;
+                _updateInFlight = false;
+                if (!_closed) ManualWindowsUpdateButton.IsEnabled = true;
+            }
         }
+    }
+
+    private bool InstallerAvailable(bool notify)
+    {
+        var pending = _pendingUpdateInstaller;
+        if (pending is not null)
+        {
+            var state = pending.Handoff.RecheckExit(WindowsInstallActivity.ReadProcess);
+            if (state != InstallerProcessState.Exited)
+            {
+                if (notify) Toast(L.T(state == InstallerProcessState.Running
+                    ? UpdateInstallerExit.RunningKey : UpdateInstallerExit.UnconfirmedKey), MessageKind.Warning);
+                return false;
+            }
+        }
+        var maintenance = WindowsInstallActivity.ReadMaintenance();
+        if (maintenance != MachineMaintenanceState.Idle)
+        {
+            if (notify) Toast(L.T(maintenance == MachineMaintenanceState.Active
+                ? UpdateInstallerExit.MaintenanceKey : UpdateInstallerExit.MaintenanceUnknownKey), MessageKind.Warning);
+            return false;
+        }
+        if (pending is not null)
+        {
+            // Both predicates are required: the exact process exited and
+            // maintenance no longer owns the machine lock.
+            _pendingUpdateInstaller = null;
+            ReleaseInstallerHandle(pending.Handoff);
+            RemoveUpdateDownload(pending.Directory);
+        }
+        return true;
+    }
+
+    private bool InstallerRequiresWindowExit()
+    {
+        // The tray preference remains unchanged. Only a user-approved
+        // staged launch with an actual acquired process can temporarily
+        // turn a close request into normal shutdown for maintenance.
+        var owner = _activeUpdateInstaller ?? _pendingUpdateInstaller?.Handoff;
+        return owner is { HasAcquiredProcess: true } &&
+            owner.InspectProcess(WindowsInstallActivity.ReadProcess) == InstallerProcessState.Running;
+    }
+
+    private static void ReleaseInstallerHandle(UpdateInstallerHandoff<Process> installer)
+    {
+        try { installer.ReleaseHandle(); } // release only our handle; never terminate Setup
+        catch (Exception error) { Debug.WriteLine("Installer process handle release failed: " + error.GetType().Name); }
+    }
+
+    private void RetireUpdateInstaller()
+    {
+        if (_pendingUpdateInstaller is not { } pending) return;
+        _pendingUpdateInstaller = null;
+        ReleaseInstallerHandle(pending.Handoff); // never delete an uncertain stage on shutdown
     }
 
     private async Task<FileStream> StageWindowsUpdateAsync(WindowsUpdate update,string path,CancellationToken ct)

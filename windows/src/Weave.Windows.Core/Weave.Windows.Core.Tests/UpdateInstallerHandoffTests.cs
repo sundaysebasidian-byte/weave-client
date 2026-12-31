@@ -193,6 +193,61 @@ public sealed class UpdateInstallerHandoffTests
     }
 
     [Fact]
+    public async Task TransientWaitFailureCanBeReconciledOnlyByExactRetainedProcess()
+    {
+        var p = new ProcessStub();
+        var attempt = new UpdateInstallerHandoff<ProcessStub>();
+        attempt.Launch(() => p);
+        await Assert.ThrowsAsync<IOException>(() => attempt.ObserveExitAsync(
+            (_, _) => Task.FromException(new IOException("Transient observation fault")), _ => 0, CancellationToken.None));
+        Assert.True(attempt.RequiresReopen);
+        Assert.Equal(InstallerProcessState.Unknown, attempt.RecheckExit(actual =>
+        { Assert.Same(p, actual); return InstallerProcessState.Unknown; }));
+        Assert.True(attempt.RequiresReopen);
+        Assert.Equal(InstallerProcessState.Running, attempt.RecheckExit(actual =>
+        { Assert.Same(p, actual); return InstallerProcessState.Running; }));
+        Assert.False(attempt.MayRemoveStage);
+        Assert.Equal(InstallerProcessState.Exited, attempt.RecheckExit(actual =>
+        { Assert.Same(p, actual); return InstallerProcessState.Exited; }));
+        Assert.True(attempt.MayRemoveStage);
+        Assert.False(attempt.RequiresReopen);
+        Assert.Equal(InstallerProcessState.Exited, attempt.RecheckExit(_ => throw new Exception("Already confirmed")));
+        Assert.Equal(0, p.DisposeCalls);
+        attempt.ReleaseHandle();
+        Assert.Equal(1, p.DisposeCalls);
+    }
+
+    [Fact]
+    public void UnidentifiedOrReleasedProcessCannotBeReconciledByOtherProcess()
+    {
+        var missing = new UpdateInstallerHandoff<ProcessStub>();
+        Assert.Throws<IOException>(() => missing.Launch(() => null));
+        Assert.Equal(InstallerProcessState.Unknown, missing.RecheckExit(_ => throw new Exception("No actual owned process")));
+        Assert.False(missing.MayRemoveStage);
+        var released = new UpdateInstallerHandoff<ProcessStub>();
+        released.Launch(() => new ProcessStub());
+        released.ReleaseHandle();
+        Assert.Equal(InstallerProcessState.Unknown, released.RecheckExit(_ => throw new Exception("No retained handle")));
+        Assert.False(released.MayRemoveStage);
+    }
+
+    [Fact]
+    public async Task PendingInitialWaitCanBeInspectedButNotReconciledInParallel()
+    {
+        var p = new ProcessStub(); var attempt = new UpdateInstallerHandoff<ProcessStub>(); attempt.Launch(() => p);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var waiting = attempt.ObserveExitAsync((_, _) => release.Task, _ => 0, CancellationToken.None);
+        Assert.Equal(InstallerProcessState.Running, attempt.InspectProcess(actual =>
+        { Assert.Same(p, actual); return InstallerProcessState.Running; }));
+        Assert.Equal(InstallerProcessState.Unknown, attempt.RecheckExit(_ => throw new Exception("Do not reconcile active wait")));
+        Assert.False(attempt.MayRemoveStage);
+        release.SetResult();
+        Assert.Equal(0, (await waiting).ExitCode);
+        Assert.True(attempt.MayRemoveStage);
+        attempt.ReleaseHandle();
+    }
+
+    [Fact]
     public void FeedbackEnglishAndChineseDoNotClaimInstalledVersionOrRollback()
     {
         Assert.Equal("The installer process has ended. Reopen Weave from the Start menu to confirm the current version.",
@@ -201,7 +256,8 @@ public sealed class UpdateInstallerHandoffTests
             L.Translate(new UpdateInstallerExit(1).FeedbackKey!, "en"));
         Assert.Equal("The installer may still be running. Finish or close the open installer, then reopen Weave.",
             L.Translate(UpdateInstallerExit.UnconfirmedKey, "en"));
-        foreach (var key in new[] { UpdateInstallerExit.ZeroKey, UpdateInstallerExit.NonzeroKey, UpdateInstallerExit.UnconfirmedKey })
+        foreach (var key in new[] { UpdateInstallerExit.ZeroKey, UpdateInstallerExit.NonzeroKey, UpdateInstallerExit.UnconfirmedKey,
+            UpdateInstallerExit.RunningKey, UpdateInstallerExit.MaintenanceKey, UpdateInstallerExit.MaintenanceUnknownKey })
             Assert.Equal(key, L.Translate(key, "zh-CN"));
     }
 }

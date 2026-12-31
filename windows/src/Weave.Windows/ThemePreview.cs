@@ -8,14 +8,16 @@ using WinPoint = global::Windows.Foundation.Point;
 
 namespace Weave.Windows;
 
+// Color and mode travel together, so a switch rebuilds a gallery cell once
+// instead of rendering an intermediate mix with the previous mode.
+public sealed record ThemePreviewStyle(ThemeColors Colors, bool IsDark);
+
 /// <summary>A miniature of the real window in a theme's own colours, used by the appearance gallery.</summary>
 public sealed class ThemePreview : UserControl
 {
     private const double W = 256, H = 135;
-    public static readonly DependencyProperty ColorsProperty = DependencyProperty.Register(
-        nameof(Colors), typeof(ThemeColors), typeof(ThemePreview), new PropertyMetadata(null, (d, _) => ((ThemePreview)d).Rebuild()));
-    public static readonly DependencyProperty IsDarkProperty = DependencyProperty.Register(
-        nameof(IsDark), typeof(bool), typeof(ThemePreview), new PropertyMetadata(false, (d, _) => ((ThemePreview)d).Rebuild()));
+    public static readonly DependencyProperty PreviewProperty = DependencyProperty.Register(
+        nameof(Preview), typeof(ThemePreviewStyle), typeof(ThemePreview), new PropertyMetadata(null, (d, _) => ((ThemePreview)d).Rebuild()));
 
     private readonly Canvas _canvas = new() { Width = W, Height = H };
 
@@ -26,8 +28,7 @@ public sealed class ThemePreview : UserControl
         IsHitTestVisible = false;
     }
 
-    public ThemeColors? Colors { get => (ThemeColors?)GetValue(ColorsProperty); set => SetValue(ColorsProperty, value); }
-    public bool IsDark { get => (bool)GetValue(IsDarkProperty); set => SetValue(IsDarkProperty, value); }
+    public ThemePreviewStyle? Preview { get => (ThemePreviewStyle?)GetValue(PreviewProperty); set => SetValue(PreviewProperty, value); }
 
     private static WinColor Hex(string hex, double opacity = 1)
     {
@@ -52,8 +53,8 @@ public sealed class ThemePreview : UserControl
     private void Rebuild()
     {
         _canvas.Children.Clear();
-        if (Colors is not { } c) return;
-        var dark = IsDark;
+        if (Preview is not { } preview) return;
+        var (c, dark) = preview;
         Box(0, 0, W, H, 16, Solid(c.Base));
         Box(0, 0, W, H, 16, Wash(c.Wash[0], new(0.9, 0), 0.7, 0.8));
         Box(0, 0, W, H, 16, Wash(c.Wash[1], new(0, 1), 0.62, 0.72));

@@ -177,7 +177,7 @@ public sealed partial class MainWindow : Window
             _domainEditorReveal = null;
             AbandonPageRestore();
             RetireNodeOrderMenu();
-            if (_closeToTray && _tray?.Available == true && !_shuttingDown) { _hiddenToTray = true; StopSampling(suspendRates: true); SyncDashboardTelemetry(); Knot.StopWeaving(); AppWindow.Hide(); return; }
+            if (_closeToTray && _tray?.Available == true && !_shuttingDown && !InstallerRequiresWindowExit()) { _hiddenToTray = true; StopSampling(suspendRates: true); SyncDashboardTelemetry(); Knot.StopWeaving(); AppWindow.Hide(); return; }
             await ShutdownAsync(closeWindow: true);
         };
         // Minimising pauses sampling; restoring (which activates the window) resumes it.
@@ -1360,6 +1360,8 @@ public sealed partial class MainWindow : Window
         if (_shuttingDown || _shutdownComplete) return;
         _shuttingDown = true;
         RetireAppearance();
+        RetireUpdateInstaller();
+        var appearanceSave = _appearanceWriter?.CloseAndDrainAsync() ?? Task.CompletedTask;
         AbandonPageRestore();
         Knot.StopRenderingForShutdown();
         TrySavePreferences();
@@ -1383,7 +1385,7 @@ public sealed partial class MainWindow : Window
         _minSize?.Dispose();
         _lifetime.Cancel();
         StopSampling();
-        try { await Task.WhenAll(StopShareAsync(), _model.DisposeAsync().AsTask(), _subscriptionExport ?? Task.CompletedTask, _scheduledSubscriptionWork ?? Task.CompletedTask, _undoCommit ?? Task.CompletedTask, _diagnosticSaveTask ?? Task.CompletedTask, _proxySnapshotProbe ?? Task.CompletedTask, _cameraScan.Drain); }
+        try { await Task.WhenAll(StopShareAsync(), _model.DisposeAsync().AsTask(), _subscriptionExport ?? Task.CompletedTask, _scheduledSubscriptionWork ?? Task.CompletedTask, _undoCommit ?? Task.CompletedTask, _diagnosticSaveTask ?? Task.CompletedTask, _proxySnapshotProbe ?? Task.CompletedTask, _cameraScan.Drain, appearanceSave); }
         catch (Exception) { /* On core cleanup failure the encrypted recovery record remains; canceled exports are also awaited. */ }
         finally
         {
