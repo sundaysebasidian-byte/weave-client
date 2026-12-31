@@ -61,7 +61,4 @@ function Shot($name, $vars, $steps = @()) {
 $url = 'https://raw.githubusercontent.com/Loyalsoldier/clash-rules/release/reject.txt'
 $add = @('click:网站分组', 'click:添加规则列表', 'set:名称=广告')
 $all = @('click:订阅', 'pick:全部订阅')
-Shot 'all-open' @{ WEAVE_PREVIEW_PAGE = '2' } @('click:网站分组', 'click:添加网站分组', 'click:订阅')
 Shot 'bad2' @{ WEAVE_PREVIEW_PAGE = '2' } ($add + @('set:列表链接=https://example.com/', 'click:保存', 'wait:8'))
-Shot 'edit2' @{ WEAVE_PREVIEW_PAGE = '2' } ($add + @("set:列表链接=$url", 'click:保存', 'wait:15', 'click:广告 · 222,487 条，自动测速：主订阅'))
-Shot 'all-done' @{ WEAVE_PREVIEW_PAGE = '2' } (@('click:网站分组', 'click:AI，跟随默认出口', 'click:出口', 'pick:自动测速') + $all + @('set:只用名称含这些词的节点，可不填=香港', 'click:保存', 'wait:2'))
