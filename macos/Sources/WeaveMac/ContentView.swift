@@ -47,7 +47,7 @@ private struct OpeningView: View {
         VStack(spacing: 16) {
             WeaveIconView(icon: .mark, size: 54)
             Text(L("正在打开订阅库")).font(.system(size: 18, weight: .semibold))
-            Text(L("如果 macOS 询问钥匙串密码，请输入开机密码并点“始终允许”。"))
+            Text(L("钥匙串用于解锁本机订阅。请先确认请求来自 Weave，再决定是否允许。"))
                 .font(.system(size: 13))
                 .foregroundStyle(Color.weaveMuted)
                 .multilineTextAlignment(.center)
