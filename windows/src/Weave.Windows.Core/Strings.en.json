@@ -1074,5 +1074,15 @@
   "词太多或太长。": "Too many words, or a word is too long.",
   "这份订阅里没有名称包含这些词的节点。": "This subscription has no node with these words in its name.",
   "{0}：没有名称包含“{1}”的节点。": "{0}: no node has “{1}” in its name.",
-  "通过当前出口连接 Cloudflare，约 20 秒，最多用 140 MB 流量。": "Connects to Cloudflare through the current exit. Takes about 20 seconds and up to 140 MB."
+  "通过当前出口连接 Cloudflare，约 20 秒，最多用 140 MB 流量。": "Connects to Cloudflare through the current exit. Takes about 20 seconds and up to 140 MB.",
+  "添加规则列表": "Add rule list",
+  "编辑规则列表": "Edit rule list",
+  "列表链接": "List link",
+  "更新列表": "Update list",
+  "{0:N0} 条": "{0:N0} entries",
+  "{0:N0} 条不支持": "{0:N0} not supported",
+  "下载失败，请检查链接和网络。": "Download failed. Check the link and your network.",
+  "规则列表超过 {0} 条。": "The rule list has more than {0} entries.",
+  "这个链接里没有能用的规则列表。": "This link has no usable rule list.",
+  "规则列表超过 {0} MiB。": "The rule list is larger than {0} MiB."
 }

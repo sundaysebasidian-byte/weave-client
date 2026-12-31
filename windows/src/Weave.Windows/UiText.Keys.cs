@@ -13,6 +13,7 @@ public sealed partial class UiText
     public string TimedDisconnectLabel => L.T("定时断开");
     public string WebsiteGroups => L.T("网站分组");
     public string AddWebsiteGroup => L.T("添加网站分组");
+    public string AddRuleList => L.T("添加规则列表");
     public string NameResolution => L.T("域名解析");
     public string AutomaticWindowsUpdates => L.T("自动检查更新");
     public string CheckWindowsUpdates => L.T("检查更新");

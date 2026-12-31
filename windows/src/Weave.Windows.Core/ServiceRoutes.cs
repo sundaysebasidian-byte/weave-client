@@ -6,9 +6,13 @@ using System.Text.RegularExpressions;
 
 namespace Weave.Windows.Core;
 
-/// <summary>An exit for a group of websites. <paramref name="Entries"/> is empty for the built-in groups, whose lists come with the app.</summary>
-public sealed record ServiceRoute(string Id, string Name, string Entries, RouteTarget Target)
+/// <summary>
+/// An exit for a group of websites. <paramref name="Entries"/> is empty for the built-in groups, whose lists come with the app.
+/// With a <paramref name="Source"/> they are a <see cref="RuleList"/> downloaded from that address, which the service sees as empty.
+/// </summary>
+public sealed record ServiceRoute(string Id, string Name, string Entries, RouteTarget Target, string? Source = null, DateTimeOffset? Updated = null)
 {
+    internal bool FromList => Source is not null;
     internal bool BuiltIn => ServiceCatalog.Ids.Contains(Id);
     internal string DisplayName => BuiltIn ? ServiceCatalog.Name(Id) : Name;
 
@@ -54,6 +58,8 @@ internal static partial class ServiceRoutes
 {
     internal const int MaxCustom = 32;
     private const int MaxEntries = 512;
+    // The service takes at most 40 MiB, most of which may be nodes.
+    private const int MaxListCharacters = 12 * 1024 * 1024;
 
     [GeneratedRegex("^c-[0-9a-f]{12}$")]
     private static partial Regex CustomId();
@@ -91,7 +97,9 @@ internal static partial class ServiceRoutes
     internal static void Validate(IReadOnlyList<ServiceRoute> routes)
     {
         if (routes.Count > MaxCustom + ServiceCatalog.Ids.Length || routes.Select(route => route.Id).Distinct(StringComparer.Ordinal).Count() != routes.Count ||
-            routes.Any(route => route.BuiltIn ? route.Entries.Length != 0 : !CustomId().IsMatch(route.Id) || NormalizeEntries(route.Entries) != route.Entries))
+            routes.Any(route => route.BuiltIn ? route.Entries.Length != 0 || route.FromList :
+                !CustomId().IsMatch(route.Id) || (route.FromList ? !RuleList.IsValid(route.Entries) : NormalizeEntries(route.Entries) != route.Entries)) ||
+            routes.Where(route => route.FromList).Sum(route => (long)route.Entries.Length) > MaxListCharacters)
             throw new InvalidDataException(L.T("网站分组无效，请重新保存。"));
     }
 
@@ -101,11 +109,16 @@ internal static partial class ServiceRoutes
 
     internal static void AppendProviders(StringBuilder builder, IReadOnlyList<ServiceRoute> routes)
     {
-        var used = routes.Where(route => route.BuiltIn).ToArray();
+        var used = routes.Where(route => route.BuiltIn || route.FromList).ToArray();
         if (used.Length == 0) return;
         builder.AppendLine("rule-providers:");
         foreach (var route in used)
         {
+            if (route.FromList)
+            {
+                foreach (var part in RuleList.Providers(route.Entries)) Append("weave-" + route.Id + part.Suffix, part.Behavior, part.Entries);
+                continue;
+            }
             Append("weave-" + route.Id, "domain", ServiceCatalog.Domains(route.Id));
             if (ServiceCatalog.Networks(route.Id) is { Count: > 0 } networks) Append("weave-" + route.Id + "-ip", "ipcidr", networks);
         }
@@ -128,6 +141,9 @@ internal static partial class ServiceRoutes
                 yield return $"RULE-SET,weave-{route.Id},{exit}";
                 if (ServiceCatalog.Networks(route.Id).Count > 0) yield return $"RULE-SET,weave-{route.Id}-ip,{exit},no-resolve";
             }
+            else if (route.FromList)
+                foreach (var part in RuleList.Providers(route.Entries))
+                    yield return $"RULE-SET,weave-{route.Id}{part.Suffix},{exit}{(part.Behavior == "ipcidr" ? ",no-resolve" : "")}";
             else foreach (var entry in route.Entries.Split('\n'))
                 yield return !entry.Contains('/') ? $"DOMAIN-SUFFIX,{entry},{exit}" : $"{(entry.Contains(':') ? "IP-CIDR6" : "IP-CIDR")},{entry},{exit},no-resolve";
         }

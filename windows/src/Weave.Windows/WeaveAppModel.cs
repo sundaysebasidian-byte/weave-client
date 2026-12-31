@@ -89,6 +89,8 @@ internal sealed class WeaveAppModel : IAsyncDisposable
             ? Services.Select(item => item.Id == route.Id ? route : item).ToArray() : [.. Services, route]);
     }
 
+    internal Task<(string Address, RuleList List)> DownloadListAsync(string source, CancellationToken token) => _importer.DownloadListAsync(source, token);
+
     internal Task RemoveServiceAsync(string id) => SaveServicesAsync(Services.Where(route => route.Id != id).ToArray());
 
     private async Task SaveServicesAsync(ServiceRoute[] next)

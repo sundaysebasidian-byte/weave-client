@@ -167,4 +167,72 @@ public sealed class ServiceRoutesTests
             await NativeSessionCleanup.DeleteAsync(folder + "-service");
         }
     }
+
+    [Fact]
+    public void AListKeepsWhatWeaveCanUse()
+    {
+        var text = "\uFEFF# ads\r\n+.Ads.example\r\n.cdn.example\r\nexact.example\r\n10.0.0.0/8\r\nDOMAIN-SUFFIX,video.example,no-resolve\r\nDOMAIN,one.example\r\nDOMAIN-KEYWORD,Track\r\nIP-CIDR6,2001:db8::/32,no-resolve\r\nPROCESS-NAME,a.exe\r\nexact.example\r\n";
+        var list = RuleList.Parse(text);
+        Assert.Equal("+.ads.example\n.cdn.example\nexact.example\n10.0.0.0/8\n+.video.example\none.example\nDOMAIN-KEYWORD,track\n2001:db8::/32", list.Entries);
+        Assert.Equal((8, 1), (list.Count, list.Skipped));
+        Assert.True(RuleList.IsValid(list.Entries));
+        Assert.Equal("+.a.example\nb.example", RuleList.Parse("payload:\n  # ads\n  - '+.a.example'\n  - \"b.example\" # two\n").Entries);
+        Assert.Equal("+.a.example\nb.example", RuleList.Parse("payload: ['+.a.example', b.example]").Entries);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("<!DOCTYPE html>\n<html><head><title>404 not found</title></head>\nerror\n</html>")]
+    [InlineData("proxies: []\nrules: []")]
+    public void AnotherPageIsNotAList(string text) => Assert.Throws<InvalidDataException>(() => RuleList.Parse(text));
+
+    [Fact]
+    public async Task AListIsDownloadedAndReachesTheCoreThroughTheService()
+    {
+        using var client = new HttpClient(new Page("payload:\n" + string.Concat(Enumerable.Range(0, 100_000).Select(index => $"  - '+.host{index}.ads.example'\n")) + "  - '192.0.2.0/24'\n  - 'DOMAIN-KEYWORD,tracker'\n"));
+        using var importer = new SubscriptionImporter(client);
+        await Assert.ThrowsAsync<InvalidDataException>(() => importer.DownloadListAsync("http://lists.example/ads.yaml", default));
+        var (address, list) = await importer.DownloadListAsync(" https://lists.example/ads.yaml ", default);
+        Assert.Equal(100_002, list.Count);
+
+        var main = Subscription("main", 40001);
+        var options = Options(new ServiceRoute("c-0123456789ab", "Ads", list.Entries, RouteTarget.Block(), address, DateTimeOffset.UtcNow));
+        ConnectionInputPreflight.Validate([main], [], main, null, null, null, false, options);
+        using var wire = new MemoryStream();
+        await BrokerWire.WriteAsync(wire, BrokerProfile.FromLocal([main], [], main.Id, null, options), default);
+        Assert.DoesNotContain("lists.example", System.Text.Encoding.UTF8.GetString(wire.ToArray()));
+        wire.Position = 0;
+        var folder = Path.Combine(Path.GetTempPath(), "weave-list-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var bundle = (await BrokerWire.ReadAsync<BrokerProfile>(wire, default))!.Build(folder + "-service", "");
+            var yaml = File.ReadAllText(bundle.ConfigPath);
+            Assert.All(["RULE-SET,weave-c-0123456789ab,REJECT", "RULE-SET,weave-c-0123456789ab-key,REJECT", "RULE-SET,weave-c-0123456789ab-ip,REJECT,no-resolve"], rule => Assert.Contains(rule, yaml));
+
+            if (Environment.GetEnvironmentVariable("WEAVE_TEST_CORE") is not { Length: > 0 } executable) return;
+            await using var process = new MihomoProcess(executable);
+            await process.StartAsync(new MihomoConfigBuilder().Build([main], [], main.Id, null, options, folder), default);
+        }
+        finally
+        {
+            await NativeSessionCleanup.DeleteAsync(folder);
+            await NativeSessionCleanup.DeleteAsync(folder + "-service");
+        }
+    }
+
+    [Fact]
+    public void TheServiceDoesNotTrustLists()
+    {
+        void Refused(ServiceRoute route) => Assert.Throws<InvalidDataException>(() => ServiceRoutes.Validate([route]));
+        Refused(new("c-0123456789ab", "", "a.example'\n  - MATCH", RouteTarget.Direct(), ""));
+        Refused(new("c-0123456789ab", "", "", RouteTarget.Direct(), ""));
+        Refused(new("c-0123456789ab", "", "DOMAIN-KEYWORD,a,DIRECT", RouteTarget.Direct(), ""));
+        Refused(new("ai", "", "", RouteTarget.Direct(), ""));
+    }
+
+    private sealed class Page(string text) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) =>
+            Task.FromResult(new HttpResponseMessage { Content = new StringContent(text) });
+    }
 }

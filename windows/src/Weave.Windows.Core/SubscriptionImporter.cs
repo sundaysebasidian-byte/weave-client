@@ -62,6 +62,16 @@ public sealed class SubscriptionImporter : IDisposable
         return record;
     }
 
+    /// <summary>Downloads a list of rules as strictly as a subscription.</summary>
+    internal async Task<(string Address, RuleList List)> DownloadListAsync(string source, CancellationToken token)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(60));
+        var uri = ValidateUri(source.Trim());
+        var text = await DownloadAsync(uri, new() { MaxBytes = RuleList.MaxBytes }, false, [], timeout.Token).ConfigureAwait(false);
+        return (uri.AbsoluteUri, await Task.Run(() => RuleList.Parse(text), timeout.Token).ConfigureAwait(false));
+    }
+
     private async Task<YamlSequenceNode> ResolveAsync(Uri uri, HashSet<string> visited, DownloadBudget budget, int depth,
         ProviderRules? rules, List<SkippedNode> skipped, CancellationToken token)
     {
@@ -145,7 +155,7 @@ public sealed class SubscriptionImporter : IDisposable
             // is still not a complete replacement subscription.
             if (!response.IsSuccessStatusCode || response.StatusCode == HttpStatusCode.PartialContent)
                 throw new SubscriptionHttpFailureException(SubscriptionHttpFailure.FromResponse(response, DateTimeOffset.UtcNow));
-            if (response.Content.Headers.ContentLength > MaxBytes) throw new InvalidDataException(L.T("订阅超过 5 MiB"));
+            if (response.Content.Headers.ContentLength > budget.MaxBytes) throw new InvalidDataException(budget.TooLarge("订阅超过 5 MiB"));
             using var memory = new MemoryStream();
             await using var stream = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
             var buffer = new byte[16384];
@@ -153,7 +163,7 @@ public sealed class SubscriptionImporter : IDisposable
             while ((count = await stream.ReadAsync(buffer, token).ConfigureAwait(false)) > 0)
             {
                 budget.Bytes += count;
-                if (budget.Bytes > MaxBytes) throw new InvalidDataException(L.T("订阅及提供器总内容超过 5 MiB"));
+                if (budget.Bytes > budget.MaxBytes) throw new InvalidDataException(budget.TooLarge("订阅及提供器总内容超过 5 MiB"));
                 memory.Write(buffer, 0, count);
             }
             try
@@ -287,6 +297,8 @@ public sealed class SubscriptionImporter : IDisposable
     internal static string Hash(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text))).ToLowerInvariant();
     public void Dispose() { if (_ownsClient) _http.Dispose(); }
     private sealed class DownloadBudget {
+        internal int MaxBytes { get; init; } = SubscriptionImporter.MaxBytes;
+        internal string TooLarge(string subscription) => MaxBytes == SubscriptionImporter.MaxBytes ? L.T(subscription) : L.F($"规则列表超过 {MaxBytes >> 20} MiB。");
         internal string UserAgent { get; init; } = DefaultUserAgent; public int Bytes; public int Requests; public ProviderUsageRead? RootUsage; }
 }
 

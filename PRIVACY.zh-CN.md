@@ -85,6 +85,7 @@ Weave Next 的 Android ARM64 官方构建默认在打开应用时查询仓库在
 - 常用网站可达性端点（`x.com`、`www.tiktok.com`、`www.youtube.com`、`www.google.com/generate_204`、`chatgpt.com`、`claude.ai`、`www.netflix.com`、`www.facebook.com` 和 `www.disneyplus.com`），在 VPN 已连接、用户运行完整的“网络与隐私检测”时访问。Weave 发送带字节范围的小型 HTTPS `GET` 请求，只记录状态和往返时间，不读取或保留页面内容。网站仍能看到该请求的出口；401／403／429 表示服务已响应，但可能仍需登录、地区访问权限或解除限流。
 - 在节点推荐中手动验证服务时，会经候选节点向 `chatgpt.com` 或 `claude.ai` 发起一次 HTTPS 检测，不发送账号或登录信息。
 - Windows 版的手动测速同样使用 `speed.cloudflare.com`，合计最多 140 MB。
+- Windows 版的规则列表只在你添加、更换链接或点按「更新列表」时，从你填写的 HTTPS 地址下载，不自动更新。
 - 仅在手动测速时访问 `speed.cloudflare.com`。默认采样 1 次，可关闭或选 2 次、4 次。每次最多读取 1 MiB，限时 8 秒。端点可见出口 IP。正文不保存，能确认节点的速率仅在内存中用于 15 分钟内的推荐。
 - 浏览器 WebRTC 检测会像网页一样向 `stun.cloudflare.com` 询问公网地址。候选项只保留在内存中。
 - 泄漏检测通过隧道访问 `ipify.org`、`stun.cloudflare.com` 或 `stun.l.google.com`、`1.1.1.1`，并查询一个 Google 测试域名。为了得知需要隐藏的地址，它还会在隧道外访问一次上述 STUN 服务器中的一个，该服务器能看到你的真实公网地址。只在你点按后运行，结果只保留在内存中。

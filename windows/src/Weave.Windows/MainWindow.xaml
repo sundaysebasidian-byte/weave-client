@@ -570,7 +570,10 @@
                         <local:CollapsibleSection x:Name="ServicesSection" Style="{StaticResource Card}" Margin="0,14,0,0">
                             <StackPanel Spacing="12">
                                 <local:TwoColumnPanel x:Name="ServiceList" Spacing="8" MinColumnWidth="260"/>
-                                <Button Style="{StaticResource ChipButton}" Content="{Binding AddWebsiteGroup, Source={StaticResource UiText}}" Click="AddService_Click" HorizontalAlignment="Left"/>
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <Button Style="{StaticResource ChipButton}" Content="{Binding AddWebsiteGroup, Source={StaticResource UiText}}" Click="AddService_Click"/>
+                                    <Button Style="{StaticResource ChipButton}" Content="{Binding AddRuleList, Source={StaticResource UiText}}" Click="AddRuleList_Click"/>
+                                </StackPanel>
                             </StackPanel>
                         </local:CollapsibleSection>
                         <local:CollapsibleSection x:Name="DomainRulesExpander" Style="{StaticResource Card}" Margin="0,14,0,0">

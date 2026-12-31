@@ -89,9 +89,11 @@ internal static partial class BackupDocument
             if (Target(service.Target) is not { } target) continue;
             var own = target.DeepClone();
             if (service.Target.Words is { } words) own["words"] = words;
-            services.Add(new JsonObject { ["id"] = service.Id, ["name"] = service.Name, ["entries"] = service.Entries, ["target"] = own });
-            // Android has no such exit, and any other one would be a different choice.
-            if (service.Target.Words is not null) continue;
+            var row = new JsonObject { ["id"] = service.Id, ["name"] = service.Name, ["entries"] = service.Entries, ["target"] = own };
+            if (service.Source is { } source) { row["source"] = source; row["updated"] = service.Updated; }
+            services.Add(row);
+            // Android has no such exit or list, and any other one would be a different choice.
+            if (service.Target.Words is not null || service.FromList) continue;
             var entries = service.Entries.Split('\n').Where(entry => entry.Contains('/') || AndroidDomain().IsMatch(entry)).Take(128).ToArray();
             if (service.BuiltIn) exits[service.Id] = target;
             else if (custom.Count < 16 && entries.Length > 0 && service.Name.Length <= 48 && names.Add(service.Name.ToLowerInvariant()))
@@ -197,13 +199,13 @@ internal static partial class BackupDocument
         names = string.Join('\n', BackupContent.Lines(names).Where(line => nameKeys.Add(NameKey(line))));
 
         var services = new List<ServiceRoute>();
-        void Add(string id, string name, string list, JsonNode? target)
+        void Add(string id, string name, string list, JsonNode? target, string? source = null, DateTimeOffset? updated = null)
         {
             if (current.Services.Concat(services).Any(service => service.Id == id || service.Entries.Length > 0 && service.Entries == list)) return;
-            if (Target(target) is { } exit) services.Add(new(id, name, list, exit)); else skipped++;
+            if (Target(target) is { } exit) services.Add(new(id, name, list, exit, source, updated)); else skipped++;
         }
         if (own is not null)
-            foreach (var row in own["services"] as JsonArray ?? []) Add(Text(row, "id"), Text(row, "name"), Text(row, "entries"), row["target"]);
+            foreach (var row in own["services"] as JsonArray ?? []) Add(Text(row, "id"), Text(row, "name"), Text(row, "entries"), row["target"], (string?)row["source"], (DateTimeOffset?)row["updated"]);
         else if (entries.TryGetValue("settings.json", out var text) && JsonNode.Parse(text)!["serviceExits"] is JsonObject exits)
         {
             foreach (var id in ServiceCatalog.Ids) if (exits[id] is { } target) Add(id, "", "", target);

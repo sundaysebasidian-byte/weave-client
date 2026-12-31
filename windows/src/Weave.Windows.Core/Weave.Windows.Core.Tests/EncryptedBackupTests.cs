@@ -53,7 +53,8 @@ public sealed class EncryptedBackupTests
               - {name: B, type: trojan, server: b.example.com, port: 443, password: p}
             """, new() { MaxMultiplier = 2, CheckHours = 12, UserAgent = "clash-verge/2" });
         var content = new BackupContent([record], "# mine\nDOMAIN-SUFFIX,example.org,DIRECT\nDST-PORT,22,DIRECT", "nas.example = 192.168.1.2",
-            [new("ai", "", "", RouteTarget.Fixed(record.Id, record.Nodes[1].Id)), new("c-0123456789ab", "公司", "corp.example", RouteTarget.Direct())],
+            [new("ai", "", "", RouteTarget.Fixed(record.Id, record.Nodes[1].Id)), new("c-0123456789ab", "公司", "corp.example", RouteTarget.Direct()),
+             new("c-ba9876543210", "广告", "+.ads.example\nDOMAIN-KEYWORD,track", RouteTarget.Block(), "https://lists.example/ads.txt", DateTimeOffset.UnixEpoch)],
             [new() { ProcessName = "a.exe", DisplayName = "A", Target = RouteTarget.Automatic(record.Id) }]);
         var entries = BackupFile.Decrypt(BackupFile.Encrypt(BackupDocument.Write(content, RoutingMode.Rule, DateTimeOffset.UtcNow, "1"), Passphrase), Passphrase);
 
@@ -61,6 +62,8 @@ public sealed class EncryptedBackupTests
         Assert.Equal(record.Options, added.Subscriptions.Single().Options);
         Assert.Equal((2, 1, 0), (added.RuleCount, added.NameCount, added.Skipped));
         Assert.Equal(record.Nodes[1].Id, added.Services[0].Target.NodeId);
+        Assert.Equal((content.Services[2].Entries, content.Services[2].Source, content.Services[2].Updated), (added.Services[2].Entries, added.Services[2].Source, added.Services[2].Updated));
+        Assert.DoesNotContain("ads.example", entries["settings.json"]);
         Assert.Equal(record.Id, added.Apps.Single().Target.SubscriptionId);
 
         Assert.True(BackupDocument.ReadAdditions(entries, content, Importer, default).IsEmpty);
