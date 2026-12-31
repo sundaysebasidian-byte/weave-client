@@ -140,6 +140,35 @@ public static class WeaveThemeOwnedInput {
             if (-not $row.passed) { throw "Native theme action $i ($inputKind) did not reach $want / $expected; observed $($row.observedState) / $($row.actual)" }
         }
     } finally { $rows.ToArray() | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $rowsPath -Encoding utf8 }
+    # Selecting through UI Automation works even where a pointer hits nothing, so every part of a theme's cell gets a real click.
+    if ($physical) {
+        $automation = [System.Windows.Automation.AutomationElement]
+        $find = { param($from, $property, $value) $from.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.PropertyCondition]::new($property, $value)) }
+        $settings = (& $find $window $automation::AutomationIdProperty 'Nav3')[0]
+        ([System.Windows.Automation.SelectionItemPattern]$settings.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern)).Select()
+        Start-Sleep -Milliseconds 800
+        $gallery = (& $find $window $automation::AutomationIdProperty 'ThemeGallery')[0]
+        $before = [WeaveThemeOwnedInput+Point]::new()
+        [WeaveThemeOwnedInput]::GetCursorPos([ref]$before) | Out-Null
+        try {
+            foreach ($try in @(
+                @{ part='picture'; cell=1; x=0.5; y=0.35 }, @{ part='corner of the picture'; cell=2; x=0.9; y=0.15 },
+                @{ part='gap beside the name'; cell=3; x=0.06; y=0.88 }, @{ part='name'; cell=0; x=0.5; y=0.88 })) {
+                $cell = (& $find $gallery $automation::ControlTypeProperty ([System.Windows.Automation.ControlType]::ListItem))[$try.cell]
+                ([System.Windows.Automation.ScrollItemPattern]$cell.GetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern)).ScrollIntoView()
+                Start-Sleep -Milliseconds 400
+                $rect = $cell.Current.BoundingRectangle
+                $target = [WeaveThemeOwnedInput+Point]::new()
+                $target.X = [int]($rect.X + $rect.Width * $try.x); $target.Y = [int]($rect.Y + $rect.Height * $try.y)
+                [WeaveThemeOwnedInput]::Click($process.MainWindowHandle, [uint32]$process.Id, $target)
+                $expected = "v3:$($try.cell):light"
+                $deadline = [DateTime]::UtcNow.AddSeconds(6)
+                while ((Read-Appearance) -cne $expected -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 50 }
+                if ((Read-Appearance) -cne $expected) { throw "A click on the $($try.part) did not choose theme $($try.cell); saved: $(Read-Appearance)" }
+            }
+        } finally { [WeaveThemeOwnedInput]::SetCursorPos($before.X, $before.Y) | Out-Null }
+        'PASS: a pointer chooses a theme anywhere in its cell.' | Tee-Object (Join-Path $OutputDirectory 'desktop-theme-gallery.txt')
+    }
     if (-not $process.CloseMainWindow()) { throw 'Window rejected WM_CLOSE' }
     if (-not $process.WaitForExit(10000)) { throw 'Exit preference was ignored; the app remained in the tray' }
     if ($process.ExitCode -ne 0) { throw "Desktop exit failed: $($process.ExitCode)" }
