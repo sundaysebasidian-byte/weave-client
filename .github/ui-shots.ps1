@@ -20,6 +20,10 @@ function Act($p, $step) {
     }
     Write-Host "no invokable '$arg' among $($all.Count)"
   }
+  if ($verb -eq 'pick') {
+    $item = $A::RootElement.FindAll('Descendants', (New-Object System.Windows.Automation.AndCondition((New-Object System.Windows.Automation.PropertyCondition($A::ProcessIdProperty, $p.Id)), (New-Object System.Windows.Automation.PropertyCondition($A::NameProperty, $arg))))) | Where-Object { $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::ListItem } | Select-Object -First 1
+    $item.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select(); Start-Sleep -Milliseconds 900
+  }
   if ($verb -eq 'wait') { Start-Sleep -Seconds ([int]$arg) }
   if ($verb -eq 'set') {
     $field, $value = $arg -split '=', 2
@@ -56,8 +60,8 @@ function Shot($name, $vars, $steps = @()) {
 
 $url = 'https://raw.githubusercontent.com/Loyalsoldier/clash-rules/release/reject.txt'
 $add = @('click:网站分组', 'click:添加规则列表', 'set:名称=广告')
-Shot 'list-new' @{ WEAVE_PREVIEW_PAGE = '2' } $add
-Shot 'list-bad' @{ WEAVE_PREVIEW_PAGE = '2' } ($add + @('set:列表链接=https://example.com/', 'click:保存', 'wait:8'))
-Shot 'list-done' @{ WEAVE_PREVIEW_PAGE = '2' } ($add + @("set:列表链接=$url", 'click:保存', 'wait:15'))
-Shot 'list-edit' @{ WEAVE_PREVIEW_PAGE = '2' } ($add + @("set:列表链接=$url", 'click:保存', 'wait:15', 'click:广告 · 222,487 条，自动选择 / 主订阅'))
-Shot 'list-en' @{ WEAVE_PREVIEW_PAGE = '2'; WEAVE_PREVIEW_LANGUAGE = 'en' } @('click:Website groups', 'click:Add rule list', 'set:Name=Ads', "set:List link=$url", 'click:Save', 'wait:15')
+$all = @('click:订阅', 'pick:全部订阅')
+Shot 'all-open' @{ WEAVE_PREVIEW_PAGE = '2' } @('click:网站分组', 'click:添加网站分组', 'click:订阅')
+Shot 'bad2' @{ WEAVE_PREVIEW_PAGE = '2' } ($add + @('set:列表链接=https://example.com/', 'click:保存', 'wait:8'))
+Shot 'edit2' @{ WEAVE_PREVIEW_PAGE = '2' } ($add + @("set:列表链接=$url", 'click:保存', 'wait:15', 'click:广告 · 222,487 条，自动测速：主订阅'))
+Shot 'all-done' @{ WEAVE_PREVIEW_PAGE = '2' } (@('click:网站分组', 'click:AI，跟随默认出口', 'click:出口', 'pick:自动测速') + $all + @('set:只用名称含这些词的节点，可不填=香港', 'click:保存', 'wait:2'))
