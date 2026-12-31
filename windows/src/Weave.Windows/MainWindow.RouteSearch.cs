@@ -53,27 +53,24 @@ public sealed partial class MainWindow
             var rawQuery = SavedRouteSearchBox.Text;
             var term = SavedRouteSearch.Normalize(rawQuery);
             var searching = term.Length != 0;
-            var source = RouteListView.ItemsSource;
+            var shownRoutes = searching ? SavedRouteSearch.Filter(routes, term) : routes.ToArray();
             var total = routes.Count;
-            int shown;
-            if (!searching)
+            var shown = shownRoutes.Length;
+            foreach (var (list, count, rows) in new[]
             {
-                // Keep the original live binding and ordering when unfiltered.
-                // No unnecessary ItemsSource reset or duplicated route objects.
-                if (!ReferenceEquals(source, routes)) RouteListView.ItemsSource = routes;
-                shown = total;
-            }
-            else
+                (RouteListView, ProxyRouteCount, shownRoutes.Where(route => route.UsesProxy).ToArray()),
+                (DirectRouteList, DirectRouteCount, shownRoutes.Where(route => route.Target.Kind == RouteKind.Direct).ToArray()),
+                (BlockedRouteList, BlockedRouteCount, shownRoutes.Where(route => route.Target.Kind == RouteKind.Block).ToArray()),
+            })
             {
-                var filtered = SavedRouteSearch.Filter(routes, term);
-                if (source is not WindowsAppRoute[] previous ||
-                    !previous.SequenceEqual(filtered, ReferenceEqualityComparer.Instance))
-                    RouteListView.ItemsSource = filtered;
-                shown = filtered.Length;
+                // Unchanged columns keep their containers, focus and scroll position.
+                if (list.ItemsSource is not WindowsAppRoute[] previous || !previous.SequenceEqual(rows, ReferenceEqualityComparer.Instance))
+                    list.ItemsSource = rows;
+                list.Visibility = rows.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+                count.Text = rows.Length > 0 ? rows.Length.ToString() : "";
             }
-
-            RouteListView.Visibility = shown > 0 ? Visibility.Visible : Visibility.Collapsed;
-            SavedRouteSearchSurface.Visibility = total > 0 || rawQuery.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+            UpdateRouteStrands();
+            SavedRouteSearchSurface.Visibility = _routeSearchOpen || rawQuery.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
             ClearSavedRouteSearchButton.Visibility = rawQuery.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
             SavedRouteSearchCount.Visibility = searching ? Visibility.Visible : Visibility.Collapsed;
             SavedRouteSearchCount.Text = searching ? L.F($"匹配 {shown} / {total} 条规则") : "";

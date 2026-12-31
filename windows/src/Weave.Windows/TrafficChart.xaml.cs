@@ -9,7 +9,7 @@ namespace Weave.Windows;
 
 public sealed partial class TrafficChart : UserControl
 {
-    private const double Top = 16, Bottom = 12;
+    private const double Top = 4, Bottom = 4;
     private TrafficSeries? _series;
     private bool _active;
     private readonly TrafficChartFrame _frame = new();
@@ -51,7 +51,6 @@ public sealed partial class TrafficChart : UserControl
         if (_drawn == key) return; // Both the fill and the stroke survive unchanged status refreshes.
         _drawn = key;
         var baseline = h - Bottom;
-        Place(GuideTop, Top, w); Place(GuideMid, Top + (baseline - Top) * 0.5, w); Place(GuideBase, baseline, w);
         Cursor.Height = h;
         if (series is null)
         {
@@ -68,13 +67,11 @@ public sealed partial class TrafficChart : UserControl
         Area.Data = Curve(ref _area, down, _frame.DownCurves, true, h);
         UpLine.Data = Curve(ref _upload, _frame.Up, _frame.UpCurves, false, h);
         Head.Opacity = 1;
-        Canvas.SetLeft(Head, down[^1].X - 4.5); Canvas.SetTop(Head, down[^1].Y - 4.5);
+        Canvas.SetLeft(Head, down[^1].X - 3); Canvas.SetTop(Head, down[^1].Y - 3);
         // A full ring can advance without a PointerMoved event. Rebuild the
         // read-out from the same newly painted revision, not an old sample.
         RefreshHover();
     }
-
-    private static void Place(Microsoft.UI.Xaml.Shapes.Line line, double y, double width) { line.X1 = 0; line.X2 = width; line.Y1 = line.Y2 = y; }
 
     private static Geometry Line(WinPoint a, WinPoint b)
     {
@@ -155,7 +152,7 @@ public sealed partial class TrafficChart : UserControl
         var ago = series.SecondsAgo(index);
         TipText.Text = $"{(ago < 1 ? "now" : "−" + ago.ToString("F0", System.Globalization.CultureInfo.InvariantCulture) + " s")}   ↓ {RateFormat.Format(series.DownAt(index))}   ↑ {RateFormat.Format(series.UpAt(index))}";
         Tip.Measure(new global::Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
-        Tip.Margin = new Thickness(Math.Clamp(cursorX + 12, 0, Math.Max(0, Host.ActualWidth - Tip.DesiredSize.Width)), 0, 0, 0);
+        Tip.Margin = new Thickness(Math.Clamp(cursorX + 12, 0, Math.Max(0, Host.ActualWidth - Tip.DesiredSize.Width)), -Tip.DesiredSize.Height - 2, 0, 0);
         Tip.Opacity = 1;
     }
 

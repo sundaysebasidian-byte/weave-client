@@ -35,6 +35,7 @@ public sealed partial class MainWindow
         ShareQr.Source = null; ShareQr.Visibility = Visibility.Collapsed;
         ShareLink.Text = ""; ShareCode.Text = ""; ShareCode.Visibility = Visibility.Collapsed;
         ShareStatus.Text = L.T(status);
+        UpdateShareSurface();
     }
 
     private void RefreshShareLanguage()
@@ -55,8 +56,7 @@ public sealed partial class MainWindow
     private void OpenShareAddressPanel()
     {
         NavigateTo("5");
-        SendSection.IsExpanded = true;
-        ReceiveSection.IsExpanded = false;
+        SendSection.StartBringIntoView();
     }
 
     private string LanAddressFeedback() => _lanAddressReadFailed ? L.T("无法读取网络接口") :
@@ -168,10 +168,29 @@ public sealed partial class MainWindow
         UpdateLanAddressHint();
     }
 
-    private void SendSection_Expanding(Expander sender, ExpanderExpandingEventArgs args)
+    // Opening the page merely reads interface identities; no listener starts.
+    private void PrepareTransferPage()
     {
-        // Opening the panel merely reads interface identities; no listener starts.
-        if (!_closed && !_busy) RefreshLanAddressChoices();
+        if (_closed || _busy || !_initialized) return;
+        RefreshLanAddressChoices();
+        if (ShareSubscriptions.SelectedItems.Count == 0 && SubscriptionComboBox.SelectedItem is SubscriptionRecord current && ShareSubscriptions.Items.Contains(current))
+            ShareSubscriptions.SelectedItems.Add(current);
+    }
+
+    // Sharing from the library menu shows the same choice on the sync page.
+    private void MirrorShareSelection(SubscriptionRecord[] selected)
+    {
+        ShareSubscriptions.SelectedItems.Clear();
+        foreach (var record in selected)
+            if (ShareSubscriptions.Items.Contains(record)) ShareSubscriptions.SelectedItems.Add(record);
+    }
+
+    private void UpdateShareSurface()
+    {
+        var link = ShareLink.Text.Length > 0;
+        ShareArea.Visibility = link || _shareStatusKey != "尚未开始分享" ? Visibility.Visible : Visibility.Collapsed;
+        ShareLink.Visibility = CopyShareLinkButton.Visibility = link ? Visibility.Visible : Visibility.Collapsed;
+        ShareLinkArea.Visibility = link || _shareStatusKey == "正在准备分享…" ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private static void RequireCurrentShareAddress(LanTransferAddressChoice choice)
@@ -208,7 +227,8 @@ public sealed partial class MainWindow
     private async void ShareLan_Click(object sender, RoutedEventArgs e)
     {
         if (RejectUnavailableLibrary()) return;
-        var selected = SubscriptionListView.SelectedItems.Cast<SubscriptionRecord>().ToArray();
+        var selected = (_page == "5" ? ShareSubscriptions : SubscriptionListView).SelectedItems.Cast<SubscriptionRecord>().ToArray();
+        if (_page != "5") MirrorShareSelection(selected);
         if (selected.Length == 0)
         {
             MessageText.Text = L.T("先在订阅列表勾选要同步的订阅");
@@ -289,8 +309,8 @@ public sealed partial class MainWindow
             ShareQr.Source = image; ShareQr.Visibility = Visibility.Visible;
             ShareStatus.Text = SharingStatus(items.Length, server.Link.Host);
             CopyShareLinkButton.IsEnabled = true;
-            SendSection.IsExpanded = true; ReceiveSection.IsExpanded = false;
-            NavigateTo("5");
+            UpdateShareSurface();
+            OpenShareAddressPanel();
         }
         catch (Exception error)
         {
@@ -397,7 +417,9 @@ public sealed partial class MainWindow
 
     private void ReceiveDraft_TextChanged(object sender, TextChangedEventArgs e)
     {
-        if (_initialized && !_closed && !_settingReceiveFields) SynchronizeReceiveDraft();
+        if (!_initialized || _closed) return;
+        UpdateCodeBoxes();
+        if (!_settingReceiveFields) SynchronizeReceiveDraft();
     }
 
     private void SetReceiveFields(string link, string code)
@@ -405,6 +427,22 @@ public sealed partial class MainWindow
         _settingReceiveFields = true;
         try { ReceiveLink.Text = link; ReceiveCode.Text = code; }
         finally { _settingReceiveFields = false; }
+        UpdateCodeBoxes();
+    }
+
+    private void ReceiveCode_FocusChanged(object sender, RoutedEventArgs e) => UpdateCodeBoxes();
+
+    // The field itself is transparent; its digits are shown one to a box, with the next one outlined while typing.
+    private void UpdateCodeBoxes()
+    {
+        var code = ReceiveCode.Text;
+        var current = ReceiveCode.FocusState == FocusState.Unfocused ? -1 : Math.Min(code.Length, 5);
+        var digits = new[] { CodeDigit0, CodeDigit1, CodeDigit2, CodeDigit3, CodeDigit4, CodeDigit5 };
+        for (var i = 0; i < digits.Length; i++)
+        {
+            digits[i].Text = i < code.Length ? code[i].ToString() : "";
+            ((Border)digits[i].Parent).BorderBrush = i == current ? ThemeBrush("WeaveAccentBrush") : null;
+        }
     }
 
     private void ClearReceivePreviewVisuals()
@@ -591,8 +629,8 @@ public sealed partial class MainWindow
         if (!StillOwned()) return;
 
         void DraftChanging(TextBox sender, TextBoxTextChangingEventArgs args) => retired = true;
+        // Closing the import form retires the read; the sync page's card is always open.
         DependencyObject originPanel = page == "1" ? ImportPanel : ReceiveSection;
-        DependencyProperty originProperty = page == "1" ? UIElement.VisibilityProperty : Expander.IsExpandedProperty;
         long? panelWatch = null;
         string? value = null;
         try
@@ -600,7 +638,7 @@ public sealed partial class MainWindow
             ReceiveLink.TextChanging += DraftChanging;
             ReceiveCode.TextChanging += DraftChanging;
             SubscriptionUrlBox.TextChanging += DraftChanging;
-            panelWatch = originPanel.RegisterPropertyChangedCallback(originProperty, (_, _) => retired = true);
+            panelWatch = originPanel.RegisterPropertyChangedCallback(UIElement.VisibilityProperty, (_, _) => retired = true);
             token.ThrowIfCancellationRequested();
             var path = selectPath();
             if (path is null || !StillOwned()) return;
@@ -617,7 +655,7 @@ public sealed partial class MainWindow
             ReceiveLink.TextChanging -= DraftChanging;
             ReceiveCode.TextChanging -= DraftChanging;
             SubscriptionUrlBox.TextChanging -= DraftChanging;
-            if (panelWatch is long watch) originPanel.UnregisterPropertyChangedCallback(originProperty, watch);
+            if (panelWatch is long watch) originPanel.UnregisterPropertyChangedCallback(UIElement.VisibilityProperty, watch);
         }
         if (value is null || !StillOwned()) return;
         token.ThrowIfCancellationRequested();
@@ -631,7 +669,7 @@ public sealed partial class MainWindow
         // the previous link, previous code, or older decrypted contents.
         InstallReceiveInvitation(value);
         NavigateTo("5");
-        ReceiveSection.IsExpanded = true; SendSection.IsExpanded = false;
+        ReceiveSection.StartBringIntoView();
         MessageText.Text = L.T(scanned ? "已识别手机互传二维码，请核对发送端六位码再接收" :
             "已识别互传链接，请核对发送端六位码再接收");
     }

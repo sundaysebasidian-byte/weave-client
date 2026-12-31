@@ -7,11 +7,9 @@ public enum LatencyTone { Untested, Good, Fair, Slow, Lost }
 /// <summary>Maps a measured delay onto the four-bar signal glyph and a colour tone. Pure, so the glyph and the colour never disagree.</summary>
 public static class LatencyScale
 {
-    /// <summary>0 = untested or unreachable, 1 = slow ... 4 = excellent.</summary>
-    public static int Level(int? milliseconds) => milliseconds switch { null => 0, < 45 => 4, < 100 => 3, < 170 => 2, _ => 1 };
-
+    // The same steps as Android and macOS.
     public static LatencyTone Tone(bool tested, int? milliseconds) =>
-        !tested ? LatencyTone.Untested : milliseconds switch { null => LatencyTone.Lost, < 100 => LatencyTone.Good, < 200 => LatencyTone.Fair, _ => LatencyTone.Slow };
+        !tested ? LatencyTone.Untested : milliseconds switch { null => LatencyTone.Lost, < 150 => LatencyTone.Good, < 400 => LatencyTone.Fair, _ => LatencyTone.Slow };
 }
 
 public static class RateFormat
@@ -55,6 +53,13 @@ public static class RateFormat
         var sum = (ulong)pair.Download + (ulong)pair.Upload;
         var prefix = pair.Download == long.MaxValue || pair.Upload == long.MaxValue ? "≥" : "";
         return prefix + sum.ToString("N0", Invariant) + " B";
+    }
+
+    /// <summary>The running session on the home page: always hours, so the line never changes width.</summary>
+    public static string Clock(TimeSpan span)
+    {
+        var total = (long)Math.Max(0, span.TotalSeconds);
+        return $"{total / 3600:D2}:{total / 60 % 60:D2}:{total % 60:D2}";
     }
 
     public static string Duration(TimeSpan span)

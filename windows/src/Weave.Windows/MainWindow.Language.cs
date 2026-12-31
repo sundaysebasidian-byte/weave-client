@@ -44,6 +44,8 @@ public sealed partial class MainWindow
             RefreshChainPlaceholders();
             RefreshShareLanguage();
             if (_dataLoaded) UpdateSubscriptionSearchLabels();
+            UpdateSettingDetails();
+            RefreshQuickNodes();
             UpdateScheduledSubscriptionSurface();
             RefreshOperationCancellationLanguage();
             ScheduleFailedRefreshSurface();

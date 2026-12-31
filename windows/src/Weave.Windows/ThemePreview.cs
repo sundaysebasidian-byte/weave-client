@@ -3,8 +3,6 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Shapes;
 using Weave.Windows.Core;
-using WinColor = global::Windows.UI.Color;
-using WinPoint = global::Windows.Foundation.Point;
 
 namespace Weave.Windows;
 
@@ -15,39 +13,35 @@ public sealed record ThemePreviewStyle(ThemeColors Colors, bool IsDark);
 /// <summary>A miniature of the real window in a theme's own colours, used by the appearance gallery.</summary>
 public sealed class ThemePreview : UserControl
 {
-    private const double W = 256, H = 135;
+    private const double W = 128, H = 66;
     public static readonly DependencyProperty PreviewProperty = DependencyProperty.Register(
         nameof(Preview), typeof(ThemePreviewStyle), typeof(ThemePreview), new PropertyMetadata(null, (d, _) => ((ThemePreview)d).Rebuild()));
 
     private readonly Canvas _canvas = new() { Width = W, Height = H };
+    private readonly Border _ground;
 
     public ThemePreview()
     {
-        Content = new Viewbox { Stretch = Stretch.Uniform, Child = _canvas };
+        // The ground fills whatever width the cell has; the drawing on it keeps its proportions.
+        _ground = new Border { CornerRadius = new CornerRadius(12), BorderThickness = new Thickness(1),
+            Child = new Viewbox { Stretch = Stretch.Uniform, HorizontalAlignment = HorizontalAlignment.Left, Child = _canvas } };
+        Content = _ground;
         IsTabStop = false;
         IsHitTestVisible = false;
     }
 
     public ThemePreviewStyle? Preview { get => (ThemePreviewStyle?)GetValue(PreviewProperty); set => SetValue(PreviewProperty, value); }
 
-    private static WinColor Hex(string hex, double opacity = 1)
+    private static SolidColorBrush Solid(string hex)
     {
-        var (r, g, b, a) = Appearance.ParseHex(hex);
-        return WinColor.FromArgb((byte)Math.Round(a * opacity), r, g, b);
+        var (r, g, b, _) = Appearance.ParseHex(hex);
+        return new(global::Windows.UI.Color.FromArgb(255, r, g, b));
     }
-    private static SolidColorBrush Solid(string hex, double opacity = 1) => new(Hex(hex, opacity));
 
-    private void Add(UIElement element, double x, double y) { Canvas.SetLeft(element, x); Canvas.SetTop(element, y); _canvas.Children.Add(element); }
-    private void Box(double x, double y, double w, double h, double radius, Brush fill) =>
-        Add(new Rectangle { Width = w, Height = h, RadiusX = radius, RadiusY = radius, Fill = fill }, x, y);
-
-    private static RadialGradientBrush Wash(string rgba, WinPoint center, double rx, double ry)
+    private void Box(double x, double y, double w, double h, double radius, string fill)
     {
-        var brush = new RadialGradientBrush { Center = center, GradientOrigin = center, RadiusX = rx, RadiusY = ry };
-        var clear = Hex(rgba); clear.A = 0;
-        brush.GradientStops.Add(new GradientStop { Color = Hex(rgba), Offset = 0 });
-        brush.GradientStops.Add(new GradientStop { Color = clear, Offset = 0.76 });
-        return brush;
+        var box = new Rectangle { Width = w, Height = h, RadiusX = radius, RadiusY = radius, Fill = Solid(fill) };
+        Canvas.SetLeft(box, x); Canvas.SetTop(box, y); _canvas.Children.Add(box);
     }
 
     private void Rebuild()
@@ -55,37 +49,18 @@ public sealed class ThemePreview : UserControl
         _canvas.Children.Clear();
         if (Preview is not { } preview) return;
         var (c, dark) = preview;
-        Box(0, 0, W, H, 16, Solid(c.Base));
-        Box(0, 0, W, H, 16, Wash(c.Wash[0], new(0.9, 0), 0.7, 0.8));
-        Box(0, 0, W, H, 16, Wash(c.Wash[1], new(0, 1), 0.62, 0.72));
-        Box(0, 0, W, H, 16, Wash(c.Wash[2], new(1, 1), 0.58, 0.68));
-        var glass = new SolidColorBrush(dark ? WinColor.FromArgb(18, 255, 255, 255) : WinColor.FromArgb(158, 255, 255, 255));
-        Box(8, 8, 22, 119, 8, glass);
-        foreach (var (y, sun) in new[] { (26.0, true), (42.0, false), (58.0, false), (74.0, false) })
-            Add(new Ellipse { Width = sun ? 6.4 : 5.2, Height = sun ? 6.4 : 5.2, Fill = sun ? Solid(c.Sun) : Solid(c.Ink, 0.35) }, 19 - (sun ? 3.2 : 2.6), y - (sun ? 3.2 : 2.6));
-        Box(38, 8, 130, 74, 12, glass);
-        Box(50, 19, 26, 3.5, 1.7, Solid(c.Ink, 0.35)); Box(50, 29, 44, 14, 4, Solid(c.Ink, 0.78));
-        Box(50, 50, 20, 7, 3.5, Solid(c.Ink, 0.14)); Box(73, 50, 20, 7, 3.5, Solid(c.Ink, 0.14));
-        Box(50, 64, 38, 11, 5.5, Solid(c.Accent));
-        var ribbon = new LinearGradientBrush { StartPoint = new(0, 0), EndPoint = new(1, 0) };
-        ribbon.GradientStops.Add(new GradientStop { Color = Hex(c.Knot[0]), Offset = 0 });
-        ribbon.GradientStops.Add(new GradientStop { Color = Hex(c.Knot[1]), Offset = 0.55 });
-        ribbon.GradientStops.Add(new GradientStop { Color = Hex(c.Knot[2]), Offset = 1 });
-        foreach (var (x, y, angle) in new[] { (100.0, 34.5, -38.0), (117.0, 36.5, 34.0) })
-            Add(new Ellipse { Width = 44, Height = 23, Stroke = ribbon, StrokeThickness = 8, RenderTransform = new RotateTransform { Angle = angle, CenterX = 22, CenterY = 11.5 } }, x, y);
-        Add(new Ellipse { Width = 10, Height = 10, Fill = Solid(c.Sun) }, 151, 16);
-        Box(176, 8, 72, 74, 12, glass);
-        Box(186, 19, 26, 12, 3, Solid(c.Ink, 0.7));
-        var curve = new Microsoft.UI.Xaml.Shapes.Path { Stroke = ribbon, StrokeThickness = 2.4, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round };
-        var figure = new PathFigure { StartPoint = new(186, 66) };
-        figure.Segments.Add(new BezierSegment { Point1 = new(196, 50), Point2 = new(204, 62), Point3 = new(214, 54) });
-        figure.Segments.Add(new BezierSegment { Point1 = new(224, 46), Point2 = new(232, 50), Point3 = new(240, 58) });
-        var geometry = new PathGeometry(); geometry.Figures.Add(figure); curve.Data = geometry;
-        Add(curve, 0, 0);
-        Box(38, 90, 130, 37, 12, glass);
-        foreach (var (x, y) in new[] { (48.0, 98.0), (106.0, 98.0), (48.0, 111.0), (106.0, 111.0) }) Box(x, y, 54, 9, 4.5, Solid(c.Ink, 0.12));
-        Box(176, 90, 72, 37, 12, glass);
-        Box(186, 100, 22, 9, 4.5, Solid(c.Ink, 0.2)); Box(186, 114, 22, 7, 3.5, Solid(c.Ink, 0.12));
-        Add(new Ellipse { Width = 10, Height = 10, Fill = Solid(c.Ink, 0.75) }, 229, 99); Add(new Ellipse { Width = 10, Height = 10, Fill = Solid(c.Ink, 0.2) }, 229, 113);
+        _ground.Background = Solid(c.Base);
+        _ground.BorderBrush = Solid(c.Surfaces(dark).Line);
+        Box(6, 6, 20, 52, 5, c.Card);
+        Box(32, 7, 26, 6, 3, c.Accent);
+        var thread = new PathFigure { StartPoint = new(32, 38) };
+        thread.Segments.Add(new LineSegment { Point = new(54, 38) });
+        thread.Segments.Add(new BezierSegment { Point1 = new(66, 38), Point2 = new(70, 25), Point3 = new(62, 25) });
+        thread.Segments.Add(new BezierSegment { Point1 = new(54, 25), Point2 = new(58, 38), Point3 = new(70, 38) });
+        thread.Segments.Add(new LineSegment { Point = new(92, 38) });
+        var line = new PathGeometry();
+        line.Figures.Add(thread);
+        _canvas.Children.Add(new Microsoft.UI.Xaml.Shapes.Path { Data = line, Stroke = Solid(c.Accent), StrokeThickness = 1.5 });
+        Box(32, 48, 60, 10, 5, c.Card);
     }
 }

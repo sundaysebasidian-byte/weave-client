@@ -1,0 +1,331 @@
+using System.Collections.Specialized;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Media;
+using Weave.Windows.Core;
+
+namespace Weave.Windows;
+
+/// <summary>The home page's headline, exit capsule and chooser, and the small summaries other pages draw from the same state.</summary>
+public sealed partial class MainWindow
+{
+    // ---------------------------------------------------------------- headline
+
+    private static string HeroStateText(int state) => state switch
+    {
+        2 => L.T("已连接"),
+        3 => L.T("网络待确认"),
+        1 => L.T("正在连接"),
+        _ => L.T("未连接"),
+    };
+
+    private void UpdateHeadline(int state, bool empty, string? stopping, string familyWarning, string? familyHelp)
+    {
+        HeroState.Text = stopping is not null ? L.T("正在断开") : HeroStateText(state);
+        var detail = stopping ?? state switch
+        {
+            1 => _model.Status,
+            2 or 3 => "",
+            _ => !_dataLoaded ? "" : empty ? L.T("请先导入订阅") : L.T("准备就绪"),
+        };
+        HomeDetail.Text = detail;
+        HomeDetail.Visibility = detail.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        UptimeValue.Visibility = stopping is null && state is 2 or 3 ? Visibility.Visible : Visibility.Collapsed;
+        HomeWarning.Text = familyWarning;
+        HomeWarning.Visibility = familyWarning.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        foreach (var text in new[] { HeroState, HomeWarning })
+        {
+            if (!Equals(ToolTipService.GetToolTip(text), familyHelp)) ToolTipService.SetToolTip(text, familyHelp);
+            if (AutomationProperties.GetHelpText(text) != (familyHelp ?? "")) AutomationProperties.SetHelpText(text, familyHelp ?? "");
+        }
+        HomeMetrics.Visibility = SessionRing.Visibility = state is 2 or 3 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    // One round button: start, cancel, stop, or import when there is nothing to connect to.
+    private void UpdateConnectButton()
+    {
+        var connecting = _connectCancellation is not null;
+        var import = !connecting && !_model.IsConnected && _reconnectStopCancellation is null && LibraryIsEmpty;
+        var action = ReconnectStopAction ?? (connecting ? L.T("取消连接") : _model.IsConnected ? L.T("断开连接") : import ? L.T("导入订阅") : L.T("连接"));
+        ConnectGlyph.Glyph = _reconnectStopCancellation is not null || connecting ? "\uE029" : _model.IsConnected ? "\uE02A" : import ? "\uE009" : "\uE00D";
+        ConnectGlyph.FontSize = _model.IsConnected && !connecting && _reconnectStopCancellation is null ? 17 : 21;
+        if (AutomationProperties.GetName(ConnectButton) == action) return;
+        AutomationProperties.SetName(ConnectButton, action);
+        ToolTipService.SetToolTip(ConnectButton, action);
+    }
+
+    private bool LibraryIsEmpty => _dataLoaded && _model.Subscriptions.Count == 0 && RoutingSelector.SelectedIndex != (int)RoutingMode.Direct;
+
+    // ---------------------------------------------------------------- exit capsule and the default-exit card
+
+    private void UpdateExitCapsule(DashboardExitView view, DashboardExitText exit)
+    {
+        var selection = view.Selection;
+        var (name, source, glyph) = selection.Kind switch
+        {
+            DashboardExitKind.Fixed when selection.Node is { } node => (node.DisplayName, ProfileLine(selection), ""),
+            DashboardExitKind.Automatic => (L.T("自动选择"), ProfileLine(selection), "\uE00F"),
+            DashboardExitKind.Empty => (L.T("导入订阅"), L.T("拖入链接、文件或二维码图片"), "\uE009"),
+            DashboardExitKind.Direct => (exit.Title, "", "\uE013"),
+            _ => (exit.Title, exit.Eyebrow, "\uE025"),
+        };
+        var region = glyph.Length == 0 && selection.Node is { } chosen ? NodeRegion.Code(chosen) : "";
+        if (glyph.Length == 0 && region.Length == 0) glyph = "\uE015";
+        ExitName.Text = DefaultExitName.Text = name;
+        ExitSource.Text = source;
+        ExitSource.Visibility = source.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        ExitRegion.Text = DefaultExitRegion.Text = region;
+        ExitGlyph.Glyph = DefaultExitGlyph.Glyph = glyph.Length > 0 ? glyph : "\uE015";
+        ExitGlyph.Visibility = DefaultExitGlyph.Visibility = glyph.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        DefaultExitLatency.Tested = exit.Latency.HasValue;
+        DefaultExitLatency.Milliseconds = exit.Latency ?? 0;
+        // The full applied identity and scope: a node's name can be longer than the capsule.
+        var help = exit.ExitHelp ?? (source.Length > 0 ? name + "\n" + source : name);
+        foreach (var button in new[] { ExitButton, DefaultExitButton })
+        {
+            if (!Equals(ToolTipService.GetToolTip(button), help)) ToolTipService.SetToolTip(button, help);
+            var spoken = L.T("默认出口") + ", " + name;
+            if (AutomationProperties.GetName(button) != spoken) AutomationProperties.SetName(button, spoken);
+        }
+        HeroMode.Text = RoutingModeNames[Math.Clamp(RoutingSelector.SelectedIndex, 0, 2)];
+        TunnelLabel.Text = TunToggle.IsOn ? "TUN" : L.T("系统代理");
+        ModeChip.IsEnabled = RoutingSelector.IsEnabled;
+        TunnelChip.IsEnabled = TunToggle.IsEnabled;
+        ToolTipService.SetToolTip(TunnelChip, TunToggle.IsOn ? L.T("TUN 全设备接管") : L.T("系统代理 · 仅支持代理的应用"));
+    }
+
+    private static string ProfileLine(DashboardExitSelection selection) =>
+        selection.ProfileName.Length == 0 ? "" : selection.ProfileName + " · " + L.F($"{selection.NodeCount} 个节点");
+
+    private static string[] RoutingModeNames => new[] { L.T("规则"), L.T("全局"), L.T("直连") };
+
+    private void ModeChip_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_initialized || _closed || !RoutingSelector.IsEnabled) return;
+        ShowChoices(ModeChip, RoutingModeNames, RoutingSelector.SelectedIndex, index => RoutingSelector.SelectedIndex = index, () => RoutingSelector.IsEnabled);
+    }
+
+    private void TunnelChip_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_initialized || _closed || !TunToggle.IsEnabled) return;
+        ShowChoices(TunnelChip, new[] { L.T("TUN 全设备接管"), L.T("系统代理 · 仅支持代理的应用") }, TunToggle.IsOn ? 0 : 1,
+            index => TunToggle.IsOn = index == 0, () => TunToggle.IsEnabled);
+    }
+
+    private void ShowChoices(Button anchor, string[] labels, int current, Action<int> choose, Func<bool> allowed)
+    {
+        var menu = new MenuFlyout { Placement = FlyoutPlacementMode.Top };
+        for (var i = 0; i < labels.Length; i++)
+        {
+            var index = i;
+            var item = new RadioMenuFlyoutItem { Text = labels[i], GroupName = anchor.Name, IsChecked = i == current };
+            item.Click += (_, _) => { if (!_closed && !_shuttingDown && allowed()) choose(index); };
+            menu.Items.Add(item);
+        }
+        menu.ShowAt(anchor);
+    }
+
+    // ---------------------------------------------------------------- exit chooser
+
+    private bool _exitChooserOpen;
+    private string _exitQuery = "";
+    private Dictionary<ProxyNode, NodeRow> _quickRows = new(ReferenceEqualityComparer.Instance);
+
+    private void ExitButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_initialized || _closed || _shuttingDown || !_dataLoaded || sender is not Button anchor) return;
+        if (LibraryIsEmpty || _model.Subscriptions.Count == 0)
+        {
+            NavigateTo("1");
+            SetImportOpen(true);
+            return;
+        }
+        ExitFlyout.ShowAt(anchor, new FlyoutShowOptions
+        {
+            Placement = ReferenceEquals(anchor, ExitButton) ? FlyoutPlacementMode.TopEdgeAlignedLeft : FlyoutPlacementMode.Bottom,
+        });
+    }
+
+    private void ExitFlyout_Opening(object sender, object e)
+    {
+        _exitChooserOpen = true;
+        _exitQuery = ExitSearchBox.Text = "";
+        RefreshQuickNodes();
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (!_closed && _exitChooserOpen && QuickNodes.SelectedItem is { } selected) QuickNodes.ScrollIntoView(selected);
+        });
+    }
+
+    private void ExitFlyout_Closed()
+    {
+        // Rows and their ranking belong to one opening; a closed chooser costs nothing while nodes are being tested.
+        _exitChooserOpen = false;
+        _quickRows = new(ReferenceEqualityComparer.Instance);
+        _quickRowsProfile = null;
+        var previous = _syncingQuick;
+        _syncingQuick = true;
+        try { QuickNodes.ItemsSource = null; }
+        finally { _syncingQuick = previous; }
+    }
+
+    private void ExitSearchBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (!_exitChooserOpen) return;
+        _exitQuery = ExitSearchBox.Text.Trim();
+        RefreshQuickNodes();
+    }
+
+    private void ExitSubscriptions_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_syncingQuick || !CanChooseExit || ExitSubscriptions.SelectedItem is not SubscriptionRecord record ||
+            !_model.IsCurrentProfileReference(record) || ReferenceEquals(SubscriptionComboBox.SelectedItem, record)) return;
+        SubscriptionComboBox.SelectedItem = record;
+    }
+
+    private void RefreshQuickNodes()
+    {
+        if (!_initialized || !_exitChooserOpen) return;
+        var previous = _syncingQuick;
+        _syncingQuick = true;
+        try
+        {
+            var record = SubscriptionComboBox.SelectedItem as SubscriptionRecord;
+            if (!ReferenceEquals(ExitSubscriptions.SelectedItem, record)) ExitSubscriptions.SelectedItem = record;
+            if (record is null)
+            {
+                _quickRowsProfile = null;
+                QuickNodes.ItemsSource = null;
+                ExitSearchEmpty.Visibility = Visibility.Collapsed;
+                return;
+            }
+            var history = _history.For(record);
+            var known = ReferenceEquals(_quickRowsProfile, record) ? _quickRows : new(ReferenceEqualityComparer.Instance);
+            var rows = new NodeRow[record.Nodes.Count];
+            var next = new Dictionary<ProxyNode, NodeRow>(rows.Length, ReferenceEqualityComparer.Instance);
+            for (var i = 0; i < rows.Length; i++)
+                next[record.Nodes[i]] = rows[i] = RowFor(record.Nodes[i], history, known.GetValueOrDefault(record.Nodes[i]));
+            _quickRows = next;
+            _quickRowsProfile = record;
+            if (_exitQuery.Length > 0) rows = rows.Where(row => NodeProbePlan.MatchesFilter(row.Node!, row.Region, "*", _exitQuery)).ToArray();
+            var ranked = NodeTableOrdering.Rank(rows, NodeTableOrder.Latency, row => row.Node!, row => row.Tested, row => row.Delay);
+            var list = new List<NodeRow>(ranked.Length + 1);
+            if (_exitQuery.Length == 0) list.Add(QuickNodes.ItemsSource is List<NodeRow> { Count: > 0 } old && old[0].IsAuto ? old[0] : new NodeRow(null, isAuto: true));
+            list.AddRange(ranked);
+            if (QuickNodes.ItemsSource is not List<NodeRow> shown || !list.SequenceEqual(shown)) QuickNodes.ItemsSource = list;
+            ExitSearchEmpty.Visibility = list.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
+        finally { _syncingQuick = previous; }
+        SyncQuickSelection();
+    }
+
+    // ---------------------------------------------------------------- routing, settings and privacy summaries
+
+    private bool _routeSearchOpen;
+
+    private void SearchRoutes_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_initialized || !_dataLoaded || _closed) return;
+        _routeSearchOpen = !_routeSearchOpen;
+        if (!_routeSearchOpen) SavedRouteSearchBox.Text = "";
+        ApplySavedRouteSearch();
+        if (_routeSearchOpen) SavedRouteSearchBox.Focus(FocusState.Programmatic);
+    }
+
+    private void AddRouteRule_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_initialized || _closed) return;
+        RouteEditor.IsExpanded = !RouteEditor.IsExpanded;
+        if (!RouteEditor.IsExpanded) return;
+        RoutesPanel.UpdateLayout();
+        ProcessNameBox.Focus(FocusState.Programmatic);
+    }
+
+    private void CloseRouteEditor_Click(object sender, RoutedEventArgs e)
+    {
+        RouteEditor.IsExpanded = false;
+        AddRouteRuleButton.Focus(FocusState.Programmatic);
+    }
+
+    // "Choose program" under a column opens the form with that column's exit already set.
+    private void AddProgram_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_initialized || _closed || _busy || sender is not Button { Tag: string column } || !int.TryParse(column, out var mode)) return;
+        if (mode != 0 || RouteTargetModeComboBox.SelectedIndex is not (0 or 1)) RouteTargetModeComboBox.SelectedIndex = mode;
+        RouteEditor.IsExpanded = true;
+        ChooseExecutable_Click(sender, e);
+    }
+
+    private void ToggleDomainRules_Click(object sender, RoutedEventArgs e)
+    {
+        DomainRulesExpander.IsExpanded = !DomainRulesExpander.IsExpanded;
+        if (!DomainRulesExpander.IsExpanded) return;
+        RoutesPanel.UpdateLayout();
+        DomainRulesExpander.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = PageMotion.AnimationsAllowed });
+    }
+
+    private void UpdateRouteStrands()
+    {
+        // The threads only make sense above columns that stand side by side.
+        var beside = RouteColumns.ActualWidth <= 0 || RouteColumns.ActualWidth >= RouteColumns.MinColumnWidth * 3 + RouteColumns.ColumnSpacing * 2;
+        Strands.Height = beside ? 58 : 14;
+        Strands.Opacity = beside ? 1 : 0;
+        int Count(params RouteKind[] kinds) => _model.AppRoutes.Count(route => kinds.Contains(route.Target.Kind));
+        Strands.Show((Count(RouteKind.Automatic, RouteKind.FixedNode), ThemeBrush("WeaveAccentBrush")),
+            (Count(RouteKind.Direct), ThemeBrush("WeaveSuccessBrush")), (Count(RouteKind.Block), ThemeBrush("WeaveDangerBrush")));
+    }
+
+    private void UpdateSettingDetails()
+    {
+        if (!_initialized) return;
+        ManualWindowsUpdateButton.Detail = typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "";
+        ChainRow.Detail = ChainToggle.IsOn ? L.T("开启") : L.T("关闭");
+        CustomDnsBox.Visibility = DnsSelector.SelectedIndex == (int)DnsProfile.Custom ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private async void OpenPrivacyBoundaries_Click(object sender, RoutedEventArgs e)
+    {
+        if (_closed || _shuttingDown || RootGrid.XamlRoot is null) return;
+        var text = (UiText)Application.Current.Resources["UiText"];
+        var content = new StackPanel { Spacing = 14 };
+        foreach (var line in new[] { text.SubscriptionsAreEncryptedWithWindowsDPAPIEncrypted, text.NetworkSettingsApplyOnTheNextConnection, text.TrayCloseNotice })
+            content.Children.Add(new TextBlock { Text = line, TextWrapping = TextWrapping.Wrap });
+        var dialog = new ContentDialog
+        {
+            Title = L.T("隐私边界"), Content = new ScrollViewer { Content = content }, CloseButtonText = L.T("关闭"), DefaultButton = ContentDialogButton.Close,
+            XamlRoot = RootGrid.XamlRoot, RequestedTheme = RootGrid.ActualTheme,
+        };
+        try { await dialog.ShowAsync(); }
+        catch (Exception error) when (error is InvalidOperationException or System.Runtime.InteropServices.COMException)
+        { System.Diagnostics.Debug.WriteLine("Privacy note unavailable: " + error.GetType().Name); }
+    }
+
+    private INotifyCollectionChanged? _evidenceRows;
+
+    private void ObserveEvidence() => DiagnosticResults.RegisterPropertyChangedCallback(ItemsControl.ItemsSourceProperty, (_, _) =>
+    {
+        if (_evidenceRows is not null) _evidenceRows.CollectionChanged -= EvidenceRowsChanged;
+        _evidenceRows = DiagnosticResults.ItemsSource as INotifyCollectionChanged;
+        if (_evidenceRows is not null) _evidenceRows.CollectionChanged += EvidenceRowsChanged;
+        UpdateEvidenceRing();
+    });
+
+    private void EvidenceRowsChanged(object? sender, NotifyCollectionChangedEventArgs e) => UpdateEvidenceRing();
+
+    private void UpdateEvidenceRing()
+    {
+        var rows = (DiagnosticResults.ItemsSource as IEnumerable<ProbeResult>)?.ToArray() ?? Array.Empty<ProbeResult>();
+        var rest = ThemeBrush("WeaveTrackBrush");
+        EvidenceRing.Show(rows.Select(row => ThemeBrush(row.Evidence switch
+        {
+            ProbeEvidence.Verified => "WeaveSuccessBrush", ProbeEvidence.Review => "WeaveCautionBrush",
+            ProbeEvidence.Failed => "WeaveDangerBrush", _ => "WeaveTrackBrush",
+        })).ToArray(), rest);
+        var any = rows.Length > 0;
+        EvidenceCount.Text = $"{rows.Count(row => row.Evidence == ProbeEvidence.Verified)}/{rows.Length}";
+        EvidenceSummary.Visibility = DiagnosticResults.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
+        EvidenceIdle.Visibility = any ? Visibility.Collapsed : Visibility.Visible;
+    }
+}

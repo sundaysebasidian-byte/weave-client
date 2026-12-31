@@ -93,8 +93,8 @@ public sealed partial class MainWindow
             // A child can be Visible beneath a collapsed ancestor.
             if (!Shown(button) || button.ActualWidth <= 1 || (button == EmptyAddButton && !Shown(LibraryFirstImport)) ||
                 (button == CloseImportButton && !Shown(ImportPanel))) continue;
-            var point = button.TransformToVisual(SubscriptionsPanel).TransformPoint(new global::Windows.Foundation.Point());
-            Require(point.X >= -1 && point.X + button.ActualWidth <= SubscriptionsPanel.ActualWidth + 1, "Library action was clipped: " + button.Name);
+            var point = button.TransformToVisual(RootGrid).TransformPoint(new global::Windows.Foundation.Point());
+            Require(point.X >= -1 && point.X + button.ActualWidth <= RootGrid.ActualWidth + 1, "Library action was clipped: " + button.Name);
         }
         File.WriteAllText(capture + ".library.txt", $"PASS {fixture}: initial action hierarchy, focus return, preserved drafts, invalid import, QR preview, visible-action bounds; records={count}, titleWidth={SubscriptionsPanel.ActualWidth:F0}.");
     }
