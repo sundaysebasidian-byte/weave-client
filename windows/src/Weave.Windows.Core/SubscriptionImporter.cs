@@ -13,18 +13,35 @@ public sealed class SubscriptionImporter : IDisposable
     private readonly HttpClient _http;
     private readonly bool _ownsClient;
     private readonly Func<string, CancellationToken, Task<IPAddress[]>> _resolveHost;
+    private readonly Func<Uri, IWebProxy?> _systemProxy;
     public SubscriptionImporter(HttpClient? httpClient = null,
-        Func<string, CancellationToken, Task<IPAddress[]>>? resolveHost = null)
+        Func<string, CancellationToken, Task<IPAddress[]>>? resolveHost = null,
+        Func<Uri, IWebProxy?>? systemProxy = null)
     {
         _resolveHost = resolveHost ?? ((host, token) => Dns.GetHostAddressesAsync(host, token));
+        // An injected client (tests) keeps every request on it.
+        _systemProxy = systemProxy ?? (httpClient is null ? SystemProxyFor : _ => null);
         _ownsClient = httpClient is null;
-        _http = httpClient ?? new HttpClient(new SocketsHttpHandler
+        _http = httpClient ?? new HttpClient(Handler(null, ConnectPublicAsync)) { Timeout = Timeout.InfiniteTimeSpan };
+    }
+
+    private static SocketsHttpHandler Handler(IWebProxy? proxy,
+        Func<SocketsHttpConnectionContext, CancellationToken, ValueTask<Stream>>? connect)
+    {
+        var handler = new SocketsHttpHandler
         {
-            UseProxy = false, UseCookies = false, AllowAutoRedirect = false, MaxResponseHeadersLength = 64,
-            AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate,
+            UseProxy = proxy is not null, Proxy = proxy, UseCookies = false, AllowAutoRedirect = false, MaxResponseHeadersLength = 64,
+            AutomaticDecompression = DecompressionMethods.All,
             ConnectTimeout = TimeSpan.FromSeconds(15),
-            ConnectCallback = ConnectPublicAsync,
-        }) { Timeout = Timeout.InfiniteTimeSpan };
+        };
+        if (connect is not null) handler.ConnectCallback = connect;
+        return handler;
+    }
+
+    private static IWebProxy? SystemProxyFor(Uri uri)
+    {
+        var proxy = HttpClient.DefaultProxy;
+        return !proxy.IsBypassed(uri) && proxy.GetProxy(uri) is { } address && address != uri ? new WebProxy(address) : null;
     }
 
     public SubscriptionRecord ImportText(string name, string source, string payload, SubscriptionOptions? options = null)
@@ -35,26 +52,61 @@ public sealed class SubscriptionImporter : IDisposable
         if (other is not null) return MakeRecord(name, source, other.Nodes, other.Skipped, options);
         var root = ClashPayloadParser.Read(clash!);
         var nodes = ReadInlineNodes(root);
-        foreach (var provider in Providers(root))
+        var skipped = new List<SkippedNode>();
+        foreach (var (label, provider) in Providers(root))
         {
-            if (ClashPayloadParser.Scalar(provider, "type") != "inline" ||
-                ClashPayloadParser.Find(provider, "payload") is not YamlSequenceNode embedded)
+            var type = ClashPayloadParser.Scalar(provider, "type");
+            if (type == "http")
                 throw new InvalidDataException(L.T("配置含外部节点提供器。请导入 HTTPS 订阅链接，或从原客户端导出包含全部节点的配置。"));
+            if (type != "inline" || ClashPayloadParser.Find(provider, "payload") is not YamlSequenceNode embedded)
+            {
+                skipped.Add(new(label, SkipReason.Option));
+                continue;
+            }
             foreach (var node in new ProviderRules(provider).Apply(embedded.Children)) nodes.Add(node);
         }
-        return MakeRecord(name, source, nodes, options: options);
+        if (nodes.Children.Count == 0 && skipped.Count > 0) throw new InvalidDataException(L.T(LocalProviderMessage));
+        return MakeRecord(name, source, nodes, skipped, options);
     }
 
-    public async Task<SubscriptionRecord> ImportUrlAsync(string name, string source, CancellationToken cancellationToken = default, SubscriptionOptions? options = null)
+    private const string LocalProviderMessage = "仅支持 HTTPS 或内嵌节点提供器；不会读取提供器指定的本地文件";
+    private const string MissingProviderMessage = "节点集合下载失败，请检查网络后重试。";
+
+    // A pasted or opened configuration may keep its nodes at HTTPS addresses of its own.
+    private async Task<SubscriptionRecord> ImportDocumentAsync(string name, string source, string payload, CancellationToken token)
+    {
+        if (!string.IsNullOrWhiteSpace(payload) && Encoding.UTF8.GetByteCount(payload) <= MaxBytes &&
+            NodeDocuments.Read(payload).Clash is { } clash)
+        {
+            var root = ClashPayloadParser.Read(clash);
+            if (Providers(root).Any(item => ClashPayloadParser.Scalar(item.Provider, "type") == "http"))
+            {
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+                timeout.CancelAfter(TimeSpan.FromSeconds(60));
+                var skipped = new List<SkippedNode>();
+                var budget = new DownloadBudget { UserAgent = DefaultUserAgent };
+                var nodes = await ResolveDocumentAsync(root, null, new HashSet<string>(StringComparer.Ordinal), budget, 0, skipped,
+                    allowMissing: true, timeout.Token).ConfigureAwait(false);
+                return MakeRecord(name, source, nodes, skipped);
+            }
+        }
+        return ImportText(name, source, payload);
+    }
+
+    /// <param name="allowMissing">A first import keeps what could be read when a node collection fails. An update
+    /// never does: it would replace a subscription with half of it.</param>
+    public async Task<SubscriptionRecord> ImportUrlAsync(string name, string source, CancellationToken cancellationToken = default, SubscriptionOptions? options = null, bool allowMissing = false)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(60));
+        source = SubscriptionLink.Upgraded(source);
         var link = SubscriptionLink.Read(source);
         var uri = ValidateUri(link?.Address ?? source.Trim());
         if (string.IsNullOrWhiteSpace(name)) name = ImportValues.Readable(link?.Name ?? "").Trim();
         var budget = new DownloadBudget { UserAgent = options?.UserAgent is { Length: > 0 } agent ? agent : DefaultUserAgent };
         var skipped = new List<SkippedNode>();
-        var sequence = await ResolveAsync(uri, new HashSet<string>(StringComparer.Ordinal), budget, 0, null, skipped, timeout.Token).ConfigureAwait(false);
+        var sequence = await ResolveAsync(ValidateUri(SubscriptionLink.Adapted(uri.AbsoluteUri)), new HashSet<string>(StringComparer.Ordinal),
+            budget, 0, null, skipped, allowMissing, timeout.Token).ConfigureAwait(false);
         timeout.Token.ThrowIfCancellationRequested();
         var record = MakeRecord(string.IsNullOrWhiteSpace(name) ? uri.Host : name, uri.AbsoluteUri, sequence, skipped, options);
         timeout.Token.ThrowIfCancellationRequested();
@@ -73,7 +125,7 @@ public sealed class SubscriptionImporter : IDisposable
     }
 
     private async Task<YamlSequenceNode> ResolveAsync(Uri uri, HashSet<string> visited, DownloadBudget budget, int depth,
-        ProviderRules? rules, List<SkippedNode> skipped, CancellationToken token)
+        ProviderRules? rules, List<SkippedNode> skipped, bool allowMissing, CancellationToken token)
     {
         if (depth > 3 || !visited.Add(uri.AbsoluteUri) || visited.Count > 16)
             throw new InvalidDataException(L.T("节点提供器存在循环或超过安全上限"));
@@ -85,20 +137,48 @@ public sealed class SubscriptionImporter : IDisposable
             skipped.AddRange(other.Skipped);
             return other.Nodes;
         }
-        var root = ClashPayloadParser.Read(clash!);
+        return await ResolveDocumentAsync(ClashPayloadParser.Read(clash!), uri, visited, budget, depth, skipped, allowMissing, token).ConfigureAwait(false);
+    }
+
+    private async Task<YamlSequenceNode> ResolveDocumentAsync(YamlMappingNode root, Uri? address, HashSet<string> visited,
+        DownloadBudget budget, int depth, List<SkippedNode> skipped, bool allowMissing, CancellationToken token)
+    {
         var result = ReadInlineNodes(root);
-        foreach (var provider in Providers(root))
+        var missing = false;
+        var local = false;
+        foreach (var (label, provider) in Providers(root))
         {
-                var type = ClashPayloadParser.Scalar(provider, "type");
-                var change = new ProviderRules(provider);
-                YamlSequenceNode nodes;
-                if (type == "inline" && ClashPayloadParser.Find(provider, "payload") is YamlSequenceNode embedded)
-                    nodes = embedded;
-                else if (type == "http" && ClashPayloadParser.Scalar(provider, "url") is { } url)
-                    nodes = await ResolveAsync(ValidateUri(url), new HashSet<string>(visited), budget, depth + 1, change, skipped, token).ConfigureAwait(false);
-                else throw new InvalidDataException(L.T("仅支持 HTTPS 或内嵌节点提供器；不会读取提供器指定的本地文件"));
-                foreach (var node in change.Apply(nodes.Children)) result.Add(node);
+            var type = ClashPayloadParser.Scalar(provider, "type");
+            var change = new ProviderRules(provider);
+            YamlSequenceNode nodes;
+            if (type == "inline" && ClashPayloadParser.Find(provider, "payload") is YamlSequenceNode embedded)
+                nodes = embedded;
+            else if (type == "http" && ClashPayloadParser.Scalar(provider, "url") is { Length: > 0 } url)
+            {
+                var child = ValidateUri(address is not null && Uri.TryCreate(address, url, out var resolved) ? resolved.AbsoluteUri : url);
+                try
+                {
+                    nodes = await ResolveAsync(child, new HashSet<string>(visited), budget, depth + 1, change, skipped, allowMissing, token).ConfigureAwait(false);
+                }
+                catch (Exception error) when (allowMissing && !token.IsCancellationRequested &&
+                    error is HttpRequestException or SubscriptionHttpFailureException or InvalidDataException or OperationCanceledException)
+                {
+                    missing = true;
+                    skipped.Add(new(label, SkipReason.Unreachable));
+                    continue;
+                }
+            }
+            else
+            {
+                // `file` names a path on the machine the configuration was written for.
+                local = true;
+                skipped.Add(new(label, SkipReason.Option));
+                continue;
+            }
+            foreach (var node in change.Apply(nodes.Children)) result.Add(node);
         }
+        if (result.Children.Count == 0 && (missing || local))
+            throw new InvalidDataException(L.T(missing ? MissingProviderMessage : LocalProviderMessage));
         return result;
     }
 
@@ -110,15 +190,16 @@ public sealed class SubscriptionImporter : IDisposable
             _ => throw new InvalidDataException(L.T("节点提供器格式无效")),
         };
 
-    private static IEnumerable<YamlMappingNode> Providers(YamlMappingNode root)
+    private static IEnumerable<(string Name, YamlMappingNode Provider)> Providers(YamlMappingNode root)
     {
         var value = ClashPayloadParser.Find(root, "proxy-providers");
         if (value is null) yield break;
         if (value is not YamlMappingNode map) throw new InvalidDataException(L.T("节点提供器格式无效"));
-        foreach (var entry in map.Children.Values)
+        foreach (var entry in map.Children)
         {
-            if (entry is not YamlMappingNode provider) throw new InvalidDataException(L.T("节点提供器格式无效"));
-            yield return provider;
+            if (entry.Value is not YamlMappingNode provider) throw new InvalidDataException(L.T("节点提供器格式无效"));
+            var name = ImportValues.Readable((entry.Key as YamlScalarNode)?.Value ?? "").Trim();
+            yield return (name.Length > 80 ? name[..80] : name, provider);
         }
     }
 
@@ -142,7 +223,8 @@ public sealed class SubscriptionImporter : IDisposable
                 request.Headers.Remove(key);
                 request.Headers.TryAddWithoutValidation(key, value);
             }
-            using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
+            using var sent = await SendAsync(request, token).ConfigureAwait(false);
+            var response = sent.Response;
             // 304/305/306 are not redirects to follow. A received non-success
             // status is HTTP evidence, not a malformed node payload.
             if ((int)response.StatusCode is 300 or 301 or 302 or 303 or 307 or 308)
@@ -182,6 +264,37 @@ public sealed class SubscriptionImporter : IDisposable
         throw new InvalidDataException(L.T("订阅重定向过多"));
     }
 
+    private sealed record Sent(HttpResponseMessage Response, HttpClient? Owned) : IDisposable
+    {
+        public void Dispose() { Response.Dispose(); Owned?.Dispose(); }
+    }
+
+    // A subscription host that this network cannot reach directly is often reachable through the
+    // proxy Windows is already set to use. TLS still checks the subscription host from end to end.
+    private async Task<Sent> SendAsync(HttpRequestMessage request, CancellationToken token)
+    {
+        var uri = request.RequestUri!;
+        var proxy = _systemProxy(uri);
+        using var direct = CancellationTokenSource.CreateLinkedTokenSource(token);
+        // With another way to try, do not wait long for a blocked one.
+        if (proxy is not null) direct.CancelAfter(TimeSpan.FromSeconds(10));
+        HttpRequestException failure;
+        try { return new(await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, direct.Token).ConfigureAwait(false), null); }
+        catch (HttpRequestException error) when (proxy is not null && MayUseProxy(uri)) { failure = error; }
+        catch (OperationCanceledException error) when (!token.IsCancellationRequested && proxy is not null && MayUseProxy(uri))
+        { failure = new HttpRequestException(L.T("订阅下载超时"), error); }
+        using var again = new HttpRequestMessage(HttpMethod.Get, uri);
+        foreach (var (key, values) in request.Headers) again.Headers.TryAddWithoutValidation(key, values);
+        var client = new HttpClient(Handler(proxy, null)) { Timeout = Timeout.InfiniteTimeSpan };
+        try { return new(await client.SendAsync(again, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false), client); }
+        catch (HttpRequestException) { client.Dispose(); throw failure; }
+        catch { client.Dispose(); throw; }
+    }
+
+    // The proxy resolves names itself, so only a name that looks public, or a public address, may go to it.
+    private static bool MayUseProxy(Uri uri) => IPAddress.TryParse(uri.IdnHost, out var literal)
+        ? PublicSubscriptionAddress.IsPublic(literal) : uri.IdnHost.TrimEnd('.').Contains('.');
+
     public SubscriptionRecord ImportFile(string name, string path) => ImportFileCore(name, path, CancellationToken.None);
 
     private SubscriptionRecord ImportFileCore(string name, string path, CancellationToken token)
@@ -213,19 +326,22 @@ public sealed class SubscriptionImporter : IDisposable
     }
 
     public Task<SubscriptionRecord> ImportTextAsync(string name, string source, string payload,
-        CancellationToken token = default) => Task.Run(() =>
+        CancellationToken token = default) => Task.Run(async () =>
     {
         token.ThrowIfCancellationRequested();
-        var record = ImportText(name, source, payload);
+        var record = await ImportDocumentAsync(name, source, payload, token).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
         return record;
     }, token);
 
     public Task<SubscriptionRecord> ImportFileAsync(string name, string path,
-        CancellationToken token = default) => Task.Run(() =>
+        CancellationToken token = default) => Task.Run(async () =>
     {
         token.ThrowIfCancellationRequested();
-        var record = ImportFileCore(name, path, token);
+        string payload;
+        using (var stream = File.OpenRead(path)) payload = ReadFilePayload(stream, token);
+        var record = await ImportDocumentAsync(string.IsNullOrWhiteSpace(name) ? Path.GetFileNameWithoutExtension(path) : name,
+            path, payload, token).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
         return record;
     }, token);
@@ -280,18 +396,29 @@ public sealed class SubscriptionImporter : IDisposable
 
     private async ValueTask<Stream> ConnectPublicAsync(SocketsHttpConnectionContext context, CancellationToken token)
     {
-        IPAddress[] addresses = IPAddress.TryParse(context.DnsEndPoint.Host, out var literal)
-            ? [literal] : await _resolveHost(context.DnsEndPoint.Host, token).ConfigureAwait(false);
-        if (addresses.Length is 0 or > 32 || addresses.Any(address => !PublicSubscriptionAddress.IsPublic(address)))
-            throw new HttpRequestException(L.T("订阅地址解析到本机、内网或保留地址，已阻止"));
+        var named = !IPAddress.TryParse(context.DnsEndPoint.Host, out var literal);
+        IPAddress[] addresses = named
+            ? await _resolveHost(context.DnsEndPoint.Host, token).ConfigureAwait(false) : [literal!];
+        addresses = PublicSubscriptionAddress.Connectable(addresses, named)
+            ?? throw new HttpRequestException(L.T("订阅地址解析到本机、内网或保留地址，已阻止"));
         // Connect to the addresses just checked: no second DNS resolution/rebinding window.
-        var socket = new Socket(SocketType.Stream, ProtocolType.Tcp);
-        try
+        // IPv4 first, and each address gets its own time: a dead IPv6 route must not use it all.
+        SocketException? last = null;
+        foreach (var address in addresses.OrderBy(item => item.AddressFamily == AddressFamily.InterNetworkV6))
         {
-            await socket.ConnectAsync(addresses, context.DnsEndPoint.Port, token).ConfigureAwait(false);
-            return new NetworkStream(socket, ownsSocket: true);
+            var socket = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+            using var attempt = CancellationTokenSource.CreateLinkedTokenSource(token);
+            if (addresses.Length > 1) attempt.CancelAfter(TimeSpan.FromSeconds(5));
+            try
+            {
+                await socket.ConnectAsync(new IPEndPoint(address, context.DnsEndPoint.Port), attempt.Token).ConfigureAwait(false);
+                return new NetworkStream(socket, ownsSocket: true);
+            }
+            catch (SocketException error) { socket.Dispose(); last = error; }
+            catch (OperationCanceledException) when (!token.IsCancellationRequested) { socket.Dispose(); last = new SocketException((int)SocketError.TimedOut); }
+            catch { socket.Dispose(); throw; }
         }
-        catch { socket.Dispose(); throw; }
+        throw last!;
     }
 
     internal static string Hash(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text))).ToLowerInvariant();
