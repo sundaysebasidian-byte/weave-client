@@ -35,6 +35,8 @@ struct CoreServiceConnectionTests {
         await manager.enable()
         try manager.requireEnabled()
         #expect(registration.registerCount == 3)
+        registration.blockedBySystem = true
+        #expect(throws: (any Error).self) { try manager.requireEnabled() }
     }
 
     @Test func tunUsesBrokerForProviderDnsAndConfirmedStop() async throws {
@@ -149,6 +151,7 @@ struct CoreServiceConnectionTests {
 
     private final class Registration: CoreServiceRegistration {
         var status: CoreServiceStatus = .notInstalled
+        var blockedBySystem = false
         var refusal: (any Error)?
         var registerCount = 0, unregisterCount = 0
         func register() async throws {
@@ -235,6 +238,7 @@ struct CoreServiceConnectionTests {
             case .traffic: return .traffic(CoreTraffic(upload: 1_000, download: 2_000, totalUpload: 5_000, totalDownload: 9_000))
             case .latency, .probe: return .latency(milliseconds: 46)
             case .connections: return .connections([])
+            case .snapshot: return .snapshot([], upload: 5_000, download: 9_000)
             case .closeConnection: return .done
             case .unblock:
                 lock.withLock { blocked = false }

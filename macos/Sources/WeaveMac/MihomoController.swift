@@ -437,20 +437,34 @@ final class MihomoController: ObservableObject {
                     guard !Task.isCancelled else { return }
                     self.live.update { $0.latency = value.map { $0 == 0 ? .failed : .milliseconds(Int($0)) } ?? .unknown }
                 }
-                if let sample = await self.sampleTraffic(), !Task.isCancelled {
-                    self.live.update { $0.record(upload: Int(sample.upload), download: Int(sample.download)) }
-                    self.traffic?.record(totalUpload: sample.totalUpload, totalDownload: sample.totalDownload)
+                // /traffic waits a second for its first line. Hidden windows and
+                // diagnostics need both counters and attribution, available in one
+                // immediate /connections reply. Keep the original path as fallback.
+                let background = !self.live.watched && self.traffic != nil && turn > 0
+                var usedSnapshot = false
+                if background, let sample = await self.sampleSnapshot() {
+                    guard !Task.isCancelled else { return }
+                    self.traffic?.record(totalUpload: sample.upload, totalDownload: sample.download)
+                    self.traffic?.record(sample.connections)
+                    if self.watchingConnections { self.feed.show(sample.connections) }
+                    usedSnapshot = true
                 }
-                turn += 1
-                let watched = self.live.watched || self.watchingConnections
-                // The list is read while a page shows it, and now and then to attribute traffic.
-                if self.watchingConnections || (self.traffic != nil && (!watched || turn % 4 == 0)),
-                   let list = await self.sampleConnections(), !Task.isCancelled {
-                    self.traffic?.record(list)
-                    if self.watchingConnections { self.feed.show(list) }
+                if !usedSnapshot {
+                    if let sample = await self.sampleTraffic(), !Task.isCancelled {
+                        self.live.update { $0.record(upload: Int(sample.upload), download: Int(sample.download)) }
+                        self.traffic?.record(totalUpload: sample.totalUpload, totalDownload: sample.totalDownload)
+                    }
+                    guard !Task.isCancelled else { return }
+                    if self.watchingConnections || (self.traffic != nil && (background || turn % 4 == 0)),
+                       let list = await self.sampleConnections(), !Task.isCancelled {
+                        self.traffic?.record(list)
+                        if self.watchingConnections { self.feed.show(list) }
+                    }
                 }
-                // The totals come from the core, so nothing is lost by reading them rarely.
-                let soon = self.latencyRequested || self.live.watched || self.watchingConnections
+                turn &+= 1
+                guard !Task.isCancelled else { return }
+                if self.latencyRequested || (usedSnapshot && self.live.watched) { continue }
+                let soon = self.live.watched || self.watchingConnections
                 await self.rest(for: soon ? .seconds(1) : .seconds(10))
             }
         }
@@ -460,6 +474,17 @@ final class MihomoController: ObservableObject {
         let pause = Task { _ = try? await Task.sleep(for: time, tolerance: time / 5) }
         self.pause = pause
         await withTaskCancellationHandler { await pause.value } onCancel: { pause.cancel() }
+    }
+
+    private func sampleSnapshot() async -> (connections: [CoreConnection], upload: UInt64, download: UInt64)? {
+        if state == .tun, let broker {
+            guard case let .snapshot(list, up, down)? = try? await broker.send(.snapshot) else { return nil }
+            return (list, up, down)
+        }
+        guard state == .localProxy, let runtime, process?.isRunning == true,
+              let sample = try? await CoreTelemetry(runtime: runtime).snapshot(),
+              let up = sample.upload, let down = sample.download else { return nil }
+        return (sample.connections, up, down)
     }
 
     private func sampleTraffic() async -> CoreTraffic? {

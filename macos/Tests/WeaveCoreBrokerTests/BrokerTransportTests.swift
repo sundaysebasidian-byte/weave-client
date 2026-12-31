@@ -232,6 +232,7 @@ struct BrokerTransportTests {
                 case .traffic: return .traffic(CoreTraffic(upload: 0, download: 0, totalUpload: 0, totalDownload: 0))
                 case .latency, .probe: return .latency(milliseconds: 0)
                 case .connections: return .connections([])
+                case .snapshot: return .snapshot([], upload: 5_000, download: 9_000)
                 case .closeConnection: return .done
                 case .stop: release(); return .state(.stopped, mixedPort: nil)
                 case .start:

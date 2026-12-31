@@ -45,15 +45,24 @@ package struct CoreTelemetry: Sendable {
     }
 
     /// The busiest connections first, cut to what one reply can carry.
-    package func connections() async throws -> [CoreConnection] {
+    package func connections() async throws -> [CoreConnection] { try await snapshot().connections }
+
+    package typealias Snapshot = (connections: [CoreConnection], upload: UInt64?, download: UInt64?)
+
+    /// The same response carries cumulative totals even after short connections disappear.
+    package func snapshot() async throws -> Snapshot {
         let (data, response) = try await Self.session.data(for: request("/connections"))
         guard (response as? HTTPURLResponse)?.statusCode == 200, data.count <= 8 * 1024 * 1024 else {
             throw WeaveMacError.message("核心连接列表不可用")
         }
-        return try Self.parseConnections(data)
+        return try Self.parseSnapshot(data)
     }
 
     package static func parseConnections(_ data: Data) throws -> [CoreConnection] {
+        try parseSnapshot(data).connections
+    }
+
+    package static func parseSnapshot(_ data: Data) throws -> Snapshot {
         struct Reply: Decodable {
             struct Metadata: Decodable {
                 let network: String?
@@ -73,20 +82,31 @@ package struct CoreTelemetry: Sendable {
                 let rulePayload: String?
             }
             let connections: [Connection]?
+            let uploadTotal, downloadTotal: UInt64?
         }
+        let reply = try JSONDecoder().decode(Reply.self, from: data)
+        guard let items = reply.connections, !items.isEmpty else { return ([], reply.uploadTotal, reply.downloadTotal) }
+        // Order indices, then format at most the 200 entries the UI and broker can show.
+        let bytes: [UInt64] = items.map {
+            let sum = ($0.upload ?? 0).addingReportingOverflow($0.download ?? 0)
+            return sum.overflow ? UInt64.max : sum.partialValue
+        }
+        let indices = items.indices.sorted { bytes[$0] > bytes[$1] }.prefix(CoreConnection.maxCount)
         let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let all = try JSONDecoder().decode(Reply.self, from: data).connections ?? []
-        let busiest = all.map { item -> (bytes: UInt64, connection: CoreConnection) in
+        let busiest: [CoreConnection] = indices.map { index in
+            let item = items[index]
             let upload: UInt64 = item.upload ?? 0
             let download: UInt64 = item.download ?? 0
             let name: String = item.metadata.host ?? ""
             let host: String = name.isEmpty ? item.metadata.destinationIP ?? "" : name
             // Fractions of a second beyond milliseconds are not accepted by the formatter.
             var started: UInt64 = 0
-            if let text = item.start?.replacingOccurrences(of: #"\.\d+"#, with: ".000", options: .regularExpression),
-               let date = formatter.date(from: text) {
-                started = UInt64(max(0, date.timeIntervalSince1970))
+            if var text = item.start {
+                if let dot = text.firstIndex(of: ".") {
+                    let zone = text[text.index(after: dot)...].firstIndex { !$0.isNumber } ?? text.endIndex
+                    text.removeSubrange(dot..<zone)
+                }
+                if let date = formatter.date(from: text) { started = UInt64(max(0, date.timeIntervalSince1970)) }
             }
             let rule: String = [item.rule ?? "", item.rulePayload ?? ""].filter { !$0.isEmpty }.joined(separator: " ")
             let port: UInt16 = UInt16(item.metadata.destinationPort ?? "") ?? 0
@@ -97,14 +117,20 @@ package struct CoreTelemetry: Sendable {
                 process: clipped(item.metadata.processPath ?? "", 1024),
                 exit: clipped(exit, 340), rule: clipped(rule, 320),
                 upload: upload, download: download, started: started)
-            return (upload &+ download, connection)
+            return connection
         }
-        return busiest.sorted { $0.bytes > $1.bytes }.prefix(CoreConnection.maxCount).map(\.connection)
+        return (busiest, reply.uploadTotal, reply.downloadTotal)
     }
 
     private static func clipped(_ value: String, _ limit: Int) -> String {
-        var result = value.replacingOccurrences(of: "\0", with: "")
-        while result.utf8.count > limit { result.removeLast() }
+        if value.utf8.count <= limit, !value.utf8.contains(0) { return value }
+        var result = ""
+        var remaining = limit
+        for character in value where character != "\0" {
+            remaining -= character.utf8.count
+            guard remaining >= 0 else { break }
+            result.append(character)
+        }
         return result
     }
 

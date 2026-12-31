@@ -172,13 +172,20 @@ actor CoreServiceSession: BrokerSession {
         case .latency:
             guard state == .running, let runtime, child?.isRunning == true else { return .failure(.unavailable) }
             return .latency(milliseconds: await CoreTelemetry(runtime: runtime).latency())
-        case .connections:
+        case .connections, .snapshot:
             guard state == .running, let runtime, child?.isRunning == true,
-                  let list = try? await CoreTelemetry(runtime: runtime).connections() else { return .failure(.unavailable) }
-            let result = BrokerReply.connections(list)
-            // Very long program paths can push a full list over the reply limit.
-            guard (try? BrokerMessage.encode(result)) != nil else { return .connections(Array(list.prefix(list.count / 2))) }
-            return result
+                  let sample = try? await CoreTelemetry(runtime: runtime).snapshot() else { return .failure(.unavailable) }
+            var list = sample.connections
+            while true {
+                let reply: BrokerReply
+                if request == .snapshot {
+                    guard let up = sample.upload, let down = sample.download else { return .failure(.unavailable) }
+                    reply = .snapshot(list, upload: up, download: down)
+                } else { reply = .connections(list) }
+                if (try? BrokerMessage.encode(reply)) != nil { return reply }
+                guard !list.isEmpty else { return .failure(.unavailable) }
+                list.removeLast((list.count + 1) / 2)
+            }
         case let .closeConnection(id):
             guard state == .running, let runtime, child?.isRunning == true,
                   (try? await CoreTelemetry(runtime: runtime).close(connection: id)) != nil else { return .failure(.unavailable) }

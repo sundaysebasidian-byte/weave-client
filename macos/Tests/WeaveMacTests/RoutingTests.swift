@@ -342,6 +342,14 @@ struct RoutingBuilderTests {
         #expect(LocalRule.problem(.suffix, "a b") != nil)
     }
 
+    @Test func emptySnapshotStillAccountsForShortLivedTraffic() throws {
+        let body = Data(#"{"uploadTotal":42,"downloadTotal":4294967300,"connections":[]}"#.utf8)
+        let snapshot = try CoreTelemetry.parseSnapshot(body)
+        #expect(snapshot.connections.isEmpty)
+        #expect(snapshot.upload == 42)
+        #expect(snapshot.download == 4_294_967_300)
+    }
+
     @Test func connectionListIsReadBusiestFirst() throws {
         let body = """
         {"connections":[

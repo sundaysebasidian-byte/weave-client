@@ -25,11 +25,12 @@ struct BrokerMessageTests {
             services: [.init(id: "ai", exit: .main, domains: ["+.example.com"], networks: ["192.0.2.0/24"])])
         let connection = CoreConnection(id: "1", host: "example.com", port: 443, network: "tcp", process: "/usr/bin/curl",
                                         exit: "東京", rule: "Match", upload: 1, download: .max, started: 1_700_000_000)
-        for request: BrokerRequest in [.start(provider: "proxies: []", node: "Test", plan: plan), .connections,
+        for request: BrokerRequest in [.start(provider: "proxies: []", node: "Test", plan: plan), .connections, .snapshot,
                                        .closeConnection(id: nil), .closeConnection(id: "abc-1"), .probe(proxy: "1\u{203A}東京")] {
             #expect(try BrokerMessage.decodeRequest(BrokerMessage.encode(request)) == request)
         }
         for reply: BrokerReply in [.connections([]), .connections([connection]),
+                                   .snapshot(Array(repeating: connection, count: CoreConnection.maxCount), upload: .max, download: 42),
                                    .connections(Array(repeating: connection, count: CoreConnection.maxCount)), .done] {
             #expect(try BrokerMessage.decodeReply(BrokerMessage.encode(reply)) == reply)
         }

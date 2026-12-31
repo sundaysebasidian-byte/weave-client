@@ -9,6 +9,7 @@ public enum BrokerRequest: Equatable, Sendable {
     case traffic
     case latency
     case connections
+    case snapshot
     /// Every connection when the identifier is nil.
     case closeConnection(id: String?)
     /// Delay through one proxy of the running configuration.
@@ -50,6 +51,7 @@ public enum BrokerReply: Equatable, Sendable {
     /// Zero when the exit did not answer.
     case latency(milliseconds: UInt32)
     case connections([CoreConnection])
+    case snapshot([CoreConnection], upload: UInt64, download: UInt64)
     case done
     case blocking(Bool)
 }
@@ -81,6 +83,7 @@ public enum BrokerMessage {
         case .traffic: writer.byte(5)
         case .latency: writer.byte(6)
         case .connections: writer.byte(7)
+        case .snapshot: writer.byte(12)
         case let .closeConnection(id):
             writer.byte(8)
             writer.byte(id == nil ? 0 : 1)
@@ -128,6 +131,7 @@ public enum BrokerMessage {
         case 9: result = .probe(proxy: try reader.string(limit: 340, plain: true))
         case 10: result = .unblock
         case 11: result = .blocking
+        case 12: result = .snapshot
         default: throw BrokerFailure.invalidRequest
         }
         try reader.finish()
@@ -162,9 +166,13 @@ public enum BrokerMessage {
         case let .latency(milliseconds):
             writer.byte(0x85)
             writer.uint32(milliseconds)
-        case let .connections(connections):
+        case let .connections(connections), let .snapshot(connections, _, _):
             guard connections.count <= CoreConnection.maxCount else { throw BrokerFailure.invalidRequest }
-            writer.byte(0x86)
+            if case let .snapshot(_, up, down) = reply {
+                writer.byte(0x89)
+                writer.uint64(up)
+                writer.uint64(down)
+            } else { writer.byte(0x86) }
             writer.uint16(UInt16(connections.count))
             for item in connections {
                 try writer.text(item.id, limit: 64)
@@ -193,7 +201,7 @@ public enum BrokerMessage {
         let result: BrokerReply
         let kind = try reader.byte()
         // Only the connection list is allowed to be large.
-        guard kind == 0x86 || data.count <= 4096 else { throw BrokerFailure.invalidRequest }
+        guard kind == 0x86 || kind == 0x89 || data.count <= 4096 else { throw BrokerFailure.invalidRequest }
         switch kind {
         case 0x81:
             guard let state = BrokerState(rawValue: try reader.byte()) else { throw BrokerFailure.invalidRequest }
@@ -217,7 +225,9 @@ public enum BrokerMessage {
             result = .traffic(CoreTraffic(upload: try reader.uint32(), download: try reader.uint32(),
                                           totalUpload: try reader.uint64(), totalDownload: try reader.uint64()))
         case 0x85: result = .latency(milliseconds: try reader.uint32())
-        case 0x86:
+        case 0x86, 0x89:
+            let up = kind == 0x89 ? try reader.uint64() : 0
+            let down = kind == 0x89 ? try reader.uint64() : 0
             let count = Int(try reader.uint16())
             guard count <= CoreConnection.maxCount else { throw BrokerFailure.invalidRequest }
             var list: [CoreConnection] = []
@@ -228,7 +238,7 @@ public enum BrokerMessage {
                     exit: try reader.text(limit: 340), rule: try reader.text(limit: 320),
                     upload: try reader.uint64(), download: try reader.uint64(), started: try reader.uint64()))
             }
-            result = .connections(list)
+            result = kind == 0x89 ? .snapshot(list, upload: up, download: down) : .connections(list)
         case 0x87: result = .done
         case 0x88:
             let flag = try reader.byte()
