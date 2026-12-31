@@ -8,8 +8,15 @@ struct DiagnosticsView: View {
     @State private var tab = Tab.check
 
     enum Tab: CaseIterable {
-        case check, connections
-        var title: String { self == .check ? "网络与隐私" : "实时连接" }
+        case check, tools, connections, traffic
+        var title: String {
+            switch self {
+            case .check: "网络与隐私"
+            case .tools: "测速与线路"
+            case .connections: "实时连接"
+            case .traffic: "流量"
+            }
+        }
     }
 
     var body: some View {
@@ -19,7 +26,9 @@ struct DiagnosticsView: View {
             }
             switch tab {
             case .check: NetworkCheckView()
+            case .tools: LineToolsView()
             case .connections: ConnectionsView()
+            case .traffic: TrafficView(store: model.traffic)
             }
         }
         .onChange(of: active && tab == .connections, initial: true) { _, watching in
@@ -185,11 +194,11 @@ private struct ConnectionsView: View {
     }
 
     private func row(_ connection: CoreConnection) -> some View {
-        let app = Self.application(connection.process)
+        let app = ProgramName.of(connection.process)
         let subtitle = [app.name, displayNodeName(connection.exit), connection.rule, connection.network.uppercased()]
             .filter { !$0.isEmpty }.joined(separator: " · ")
         return WeaveRow(title: "\(connection.host):\(connection.port)", subtitle: subtitle, verbatim: true) {
-            if let path = app.path {
+            if let path = app.bundle {
                 Image(nsImage: NSWorkspace.shared.icon(forFile: path)).resizable()
             } else {
                 Image(systemName: "network")
@@ -206,15 +215,5 @@ private struct ConnectionsView: View {
                 Task { await model.core.closeConnection(connection.id) }
             }
         }
-    }
-
-    /// The application bundle a program belongs to, or the program's own name.
-    static func application(_ path: String) -> (name: String, path: String?) {
-        guard !path.isEmpty else { return ("", nil) }
-        if let range = path.range(of: ".app/") {
-            let bundle = String(path[..<range.upperBound].dropLast())
-            return (((bundle as NSString).lastPathComponent as NSString).deletingPathExtension, bundle)
-        }
-        return ((path as NSString).lastPathComponent, nil)
     }
 }

@@ -31,6 +31,10 @@ final class AppPreferences: ObservableObject {
         didSet { defaults.set(updateHours, forKey: "weave.macos.subscription-hours") }
     }
     static let updateChoices = [0, 6, 12, 24, 168]
+    /// Connects again when a session ends without the user asking.
+    @Published var reconnectOnFailure: Bool {
+        didSet { defaults.set(reconnectOnFailure, forKey: "weave.macos.reconnect-on-failure") }
+    }
     @Published private(set) var appLock: Bool
     @Published private(set) var locked: Bool
     @Published private(set) var loginItemMessage = ""
@@ -43,6 +47,7 @@ final class AppPreferences: ObservableObject {
         menuBar = defaults.object(forKey: "weave.macos.menu-bar") as? Bool ?? true
         connectAtLaunch = defaults.bool(forKey: "weave.macos.connect-at-launch")
         updateHours = defaults.object(forKey: "weave.macos.subscription-hours") as? Int ?? 24
+        reconnectOnFailure = defaults.bool(forKey: "weave.macos.reconnect-on-failure")
         let lock = defaults.bool(forKey: "weave.macos.app-lock")
         appLock = lock
         locked = lock

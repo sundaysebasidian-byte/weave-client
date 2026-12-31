@@ -11,6 +11,8 @@ final class MihomoController: ObservableObject {
     @Published private(set) var reading = LiveReading()
     @Published private(set) var connectedSince: Date?
     private var telemetry: Task<Void, Never>?
+    /// Where daily traffic totals are added; nil keeps none.
+    var traffic: TrafficStore?
     private var latencyRequested = false
     @Published private(set) var message = "尚未连接"
     /// What the running core carries, busiest first; only read while a page shows it.
@@ -380,11 +382,15 @@ final class MihomoController: ObservableObject {
         reading = LiveReading()
         connections = []
         connectedSince = state.isConnected ? Date() : nil
-        guard state.isConnected else { return }
+        guard state.isConnected else {
+            traffic?.sessionEnded()
+            return
+        }
         latencyRequested = true
         reading.latency = .measuring
         // One request at a time, so readings never crowd out the service's other calls.
         telemetry = Task { [weak self] in
+            var turn = 0
             while !Task.isCancelled {
                 guard let self else { return }
                 if self.latencyRequested {
@@ -395,10 +401,14 @@ final class MihomoController: ObservableObject {
                 }
                 if let sample = await self.sampleTraffic(), !Task.isCancelled {
                     self.reading.record(upload: Int(sample.upload), download: Int(sample.download))
+                    self.traffic?.record(upload: Int64(sample.upload), download: Int64(sample.download))
                 }
-                if self.watchingConnections, let list = await self.sampleConnections(),
-                   !Task.isCancelled, self.watchingConnections {
-                    self.connections = list
+                turn += 1
+                // The list is read while a page shows it, and every other turn to attribute traffic.
+                if self.watchingConnections || (self.traffic != nil && turn % 2 == 0),
+                   let list = await self.sampleConnections(), !Task.isCancelled {
+                    self.traffic?.record(list)
+                    if self.watchingConnections { self.connections = list }
                 }
                 do { try await Task.sleep(for: .seconds(1)) } catch { return }
             }

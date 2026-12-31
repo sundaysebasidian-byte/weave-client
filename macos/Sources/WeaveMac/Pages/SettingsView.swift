@@ -82,6 +82,23 @@ struct SettingsView: View {
             toggle("lock", "应用锁", subtitle: "打开时用触控 ID 或登录密码验证", isOn: preferences.appLock) { value in
                 Task { await preferences.setAppLock(value) }
             }
+            toggle("arrow.clockwise", "意外断开时自动重连", isOn: preferences.reconnectOnFailure) {
+                preferences.reconnectOnFailure = $0
+            }
+            WeaveRow(title: L("定时断开"), subtitle: model.disconnectAt.map {
+                L("到 %@ 为止", $0.formatted(date: .omitted, time: .shortened))
+            }, verbatim: true) {
+                Image(systemName: "timer")
+            } trailing: {
+                Menu(L(model.disconnectAt == nil ? "关闭" : "已设置")) {
+                    Button(L("关闭")) { model.scheduleDisconnect(minutes: 0) }
+                    Button(L("30 分钟后")) { model.scheduleDisconnect(minutes: 30) }
+                    Button(L("1 小时后")) { model.scheduleDisconnect(minutes: 60) }
+                    Button(L("2 小时后")) { model.scheduleDisconnect(minutes: 120) }
+                    Button(L("4 小时后")) { model.scheduleDisconnect(minutes: 240) }
+                }
+                .frame(maxWidth: 130)
+            }
         }
     }
 

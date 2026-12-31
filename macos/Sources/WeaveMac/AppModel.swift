@@ -59,6 +59,11 @@ final class AppModel: ObservableObject {
     @Published var accountRequest: AccountRequest?
     private var autoUpdate: Task<Void, Never>?
     private let ruleStore: RuleSetStore
+    let traffic: TrafficStore
+    /// When the running session will be ended, if the user set a timer.
+    @Published private(set) var disconnectAt: Date?
+    private var disconnectTimer: Task<Void, Never>?
+    private var recentRetries: [Date] = []
     @Published private(set) var refreshingRuleSets: Set<UUID> = []
     @Published var ruleSetMessage = ""
     /// What the last Clash import added or left out.
@@ -72,8 +77,9 @@ final class AppModel: ObservableObject {
     private var cancellables = Set<AnyCancellable>()
 
     init(vault: SubscriptionVault? = nil, core: MihomoController? = nil, defaults: UserDefaults = .standard,
-         ruleStore: RuleSetStore = RuleSetStore()) {
+         ruleStore: RuleSetStore = RuleSetStore(), traffic: TrafficStore? = nil) {
         self.ruleStore = ruleStore
+        self.traffic = traffic ?? TrafficStore()
         preferences = AppPreferences(defaults: defaults)
         updater = AppUpdater(defaults: defaults)
         let saved = defaults.data(forKey: Self.routingKey).flatMap { try? JSONDecoder().decode(RoutingSettings.self, from: $0) }
@@ -96,6 +102,15 @@ final class AppModel: ObservableObject {
         selectedNodeName = savedSelection.node(for: selectedSubscriptionID)
         self.core.objectWillChange
             .sink { [weak self] in self?.objectWillChange.send() }
+            .store(in: &cancellables)
+        self.core.traffic = self.traffic
+        // A session that was up and is now failed ended on its own.
+        self.core.$state
+            .scan((MacConnectionState.stopped, MacConnectionState.stopped)) { ($0.1, $1) }
+            .sink { [weak self] before, after in
+                guard before.isConnected, after == .failed else { return }
+                self?.retryAfterFailure()
+            }
             .store(in: &cancellables)
         preferences.objectWillChange
             .sink { [weak self] in self?.objectWillChange.send() }
@@ -167,8 +182,43 @@ final class AppModel: ObservableObject {
         defaults.set(enabled, forKey: Self.tunEnabledKey)
     }
 
+    func scheduleDisconnect(minutes: Int) {
+        disconnectTimer?.cancel()
+        disconnectTimer = nil
+        disconnectAt = nil
+        guard minutes > 0 else { return }
+        let end = Date().addingTimeInterval(Double(minutes) * 60)
+        disconnectAt = end
+        disconnectTimer = Task { [weak self] in
+            // Wall clock time, so sleeping the Mac does not postpone it.
+            while Date() < end {
+                do { try await Task.sleep(for: .seconds(min(30, max(1, end.timeIntervalSinceNow)))) } catch { return }
+            }
+            guard let self, !Task.isCancelled else { return }
+            self.disconnectAt = nil
+            self.connectTask?.cancel()
+            self.connectTask = nil
+            await self.core.stop()
+        }
+    }
+
+    private func retryAfterFailure() {
+        guard preferences.reconnectOnFailure else { return }
+        recentRetries.removeAll { Date().timeIntervalSince($0) > 600 }
+        // A core that keeps dying is left stopped for the user to look at.
+        guard recentRetries.count < 3 else { return }
+        recentRetries.append(Date())
+        Task {
+            try? await Task.sleep(for: .seconds(3))
+            guard core.state == .failed, preferences.reconnectOnFailure else { return }
+            await core.stop()
+            connect()
+        }
+    }
+
     func toggleConnection() {
         if core.hasOwnedSession || core.state == .starting || connectTask != nil {
+            scheduleDisconnect(minutes: 0)
             connectTask?.cancel()
             connectTask = nil
             Task { await core.stop() }
