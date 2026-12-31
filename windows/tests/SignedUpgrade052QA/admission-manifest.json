@@ -1,0 +1,101 @@
+{
+  "schema": "weave-windows-signed-upgrade-admission-v1",
+  "parent": "c3717dc2c94c8e0aa54465325241d1c75d21924a",
+  "productTree": "2bffe3bde17d506ea0220a59f19cb558ffe1f52e",
+  "ref": "refs/heads/windows/qa-signed-upgrade-0101-c3717dc-original-k0",
+  "draftId": 505644039,
+  "candidate": {
+    "file": "Weave-Windows-0.5.10-x64-Setup.exe",
+    "bytes": 119194144,
+    "sha256": "dfc043eac647b1bfbefbcaf0e0d14575c581cba198ba5463f8ed3b4f5cd2527b",
+    "feedFile": "candidate-stable.txt",
+    "feedBytes": 633,
+    "feedSha256": "d0c5b6dbc104e3b511e417b3ec3a676525528eee4972e5a95696d821072037b5",
+    "signerCertSha256": "77e13c17a419f0172d6799e805dbe46b07a068514c13ae296b8b57345a8c790e",
+    "signerKeySha256": "2514ea32cb049f99cfa86c2b2c00e94d36121161f87cd831a517758ab2fa5873",
+    "unsignedBuildSha256": "513f5430a088afc47d1631eb09cdc051e33f388c6e0b2c87964da54e775ced0e",
+    "ordinaryBuildRunId": "53005004121",
+    "signingReceiptSha256": "6a3fe636c88a16ae8738862509fc1b8f59a89292ad74dafe6872fc64e697fa8e",
+    "buildCommit": "c3717dc2c94c8e0aa54465325241d1c75d21924a",
+    "buildTree": "2bffe3bde17d506ea0220a59f19cb558ffe1f52e"
+  },
+  "assets": {
+    "installer": {
+      "id": 979309005,
+      "name": "Weave-Windows-0.5.10-x64-Setup.exe",
+      "bytes": 119194144,
+      "sha256": "dfc043eac647b1bfbefbcaf0e0d14575c581cba198ba5463f8ed3b4f5cd2527b"
+    },
+    "feed": {
+      "id": 979311393,
+      "name": "stable.txt",
+      "bytes": 633,
+      "sha256": "d0c5b6dbc104e3b511e417b3ec3a676525528eee4972e5a95696d821072037b5"
+    },
+    "old": {
+      "id": 977589418,
+      "name": "Weave-Windows-0.5.8-x64-Setup.exe",
+      "bytes": 106281456,
+      "sha256": "9ac245fc39c96a2675b35da5c8eacf5a2fd2c09fe3b0a4f25b5b892d46dff028"
+    }
+  },
+  "sourceFiles": {
+    "ExactPriorArtifactFunctions.ps1": {
+      "bytes": 8900,
+      "sha256": "7246dc330f89306f4be9bfb56a119510877c6a3743fde71f4abe699968074799"
+    },
+    "Prepare-SignedUpgrade.ps1": {
+      "bytes": 20738,
+      "sha256": "b90e279f33b61f44e328f8e08e1a30756eefef3b72539d976f60a65a3ba81840"
+    },
+    "Probe-ReleaseGui.ps1": {
+      "bytes": 8972,
+      "sha256": "a1e76ee515d489ebb5a9e3dc34d1bd92311e0212db359138f2bf655abb971158"
+    },
+    "Test-SignedReleaseUpgrade.ps1": {
+      "bytes": 35757,
+      "sha256": "d2b7f0e99fa701b015c167f44a30fedc1407dfaa0c654a7edb52023d319cac79"
+    },
+    "Verify-SignedReleaseInputs.ps1": {
+      "bytes": 13693,
+      "sha256": "29e7de83ac76c85007b79d4b25b8fdcc60d7e52eab0c1f11f69ac762844b97ae"
+    },
+    "deployed-K0.der": {
+      "bytes": 422,
+      "sha256": "2514ea32cb049f99cfa86c2b2c00e94d36121161f87cd831a517758ab2fa5873"
+    },
+    "old-stable.txt": {
+      "bytes": 632,
+      "sha256": "bf9f3dbb2729adef894cc4f1bb1edf10084843cfe4df13beb651eba398ef0713"
+    },
+    "prior-ordinary-manifest.json": {
+      "bytes": 122250,
+      "sha256": "013864e4c0dc4e1209be42ada6f5f71d5861bd6a5ca3518fd97eed9f2a5803b7"
+    },
+    "verify_release_feed.py": {
+      "bytes": 3454,
+      "sha256": "765f61429e6c4587e6fcd986ef68b3bb5c5763d64cd8eb3ab5719a3521254612"
+    },
+    "verify_signed_upgrade_raw.py": {
+      "bytes": 15336,
+      "sha256": "1ca51e7a82664240645936758832d5e4a4bec1b494920da9c40d30e5951e5700"
+    },
+    "signed-installer-build-provenance.json": {
+      "bytes": 933,
+      "sha256": "3baeab575cdd609bc551c761a28000792c97052f834378bcbfc2e67b667606ea"
+    }
+  },
+  "productBlobs": {
+    "windows/setup/Build-Setup.ps1": "4407d27b5c7eef0172e7a578dc1603589bac21b1",
+    "windows/setup/Weave.Setup.cpp": "113c96c386d3dbef0a60ca053eb95a6b0e978954",
+    "windows/installer.iss": "2110453c416ba2efbaa2993d6da4095ed696565c",
+    "windows/tests/Test-Installer.ps1": "192572c5bb47313732ca1f1e22856dda71dc3f10",
+    "windows/tests/Weave.UpdateProbe/Weave.UpdateProbe.csproj": "2636bea8697563c55b5bc55118d37684fc4c3f03",
+    "windows/tests/Weave.UpdateProbe/Program.cs": "95472b59c28faa45846b50ceb3c8f4170589aca4",
+    "windows/src/Weave.Windows.Core/WindowsUpdate.cs": "fd09bf1602784ed0b90aeb7b842cbc8100cf9c23",
+    "windows/src/Weave.Windows.Core/UpdateFiles.cs": "aa8a3081bf3720848535261151cb803a3bdec181",
+    "windows/src/Weave.Windows.Core/WindowsUpdatePreference.cs": "989b160f7ec9cd96ea11a3efa917cd47961a4f8a",
+    "windows/src/Weave.Windows.Core/AtomicFile.cs": "9061a52e65e8158231c3c3315e853cb192ac856e",
+    "windows/src/Weave.Windows/Assets/windows-update-key.der": "66882d48a11e740e1bba754b76ad4c70789bf85d"
+  }
+}

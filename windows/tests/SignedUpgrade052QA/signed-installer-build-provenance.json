@@ -1,0 +1,17 @@
+{
+  "officialOrdinaryRun": 53005004121,
+  "officialJob": 164120364249,
+  "shipping": "c3717dc2c94c8e0aa54465325241d1c75d21924a",
+  "event": "push",
+  "officialCheckoutSHA": "c3717dc2c94c8e0aa54465325241d1c75d21924a",
+  "exactTree": "2bffe3bde17d506ea0220a59f19cb558ffe1f52e",
+  "checkoutTree": "2bffe3bde17d506ea0220a59f19cb558ffe1f52e",
+  "ordinaryTreeExact": true,
+  "actualOrdinaryAllStepsSuccessful": true,
+  "installerArtifactId": 18345749722,
+  "installerUnsignedSHA256": "513f5430a088afc47d1631eb09cdc051e33f388c6e0b2c87964da54e775ced0e",
+  "checkoutLines": [
+    "2026-12-31T17:04:58.0874892Z [command]\"C:\\Program Files\\Git\\bin\\git.exe\" -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +c3717dc2c94c8e0aa54465325241d1c75d21924a:refs/remotes/origin/main",
+    "2026-12-31T17:12:11.5295789Z \u001b[36;1m& $compiler \"/DBuildId=$env:GITHUB_SHA\" windows/installer.iss\u001b[0m"
+  ]
+}
