@@ -4,7 +4,7 @@ import Yams
 
 /// Closed capabilities for the locked Mihomo core. The caller must check the resulting inline
 /// configuration with the actual core before starting TUN or listeners.
-enum ProviderSecurity {
+package enum ProviderSecurity {
     static func prepare(_ payload: String) throws -> PreparedProvider {
         let document = try ClashProviderDocument(payload, providerOnly: true)
         _ = try document.sanitized() // Bound the full alias expansion before replacing material.
