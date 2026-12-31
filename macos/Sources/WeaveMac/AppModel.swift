@@ -358,9 +358,7 @@ final class AppModel: ObservableObject {
         connectTask = Task {
             do {
                 let (usable, build) = try await Task.detached(priority: .userInitiated) {
-                    let usable = try values.map { value in
-                        value.id == selected ? try SubscriptionNodes.effective(value) : (try? SubscriptionNodes.effective(value)) ?? value
-                    }
+                    let usable = try SubscriptionNodes.forConnection(values, selected: selected)
                     var entries: [UUID: [String]] = [:]
                     if settings.mode == .rule {
                         for set in settings.ruleSets where set.enabled { entries[set.id] = store.load(set.id) }

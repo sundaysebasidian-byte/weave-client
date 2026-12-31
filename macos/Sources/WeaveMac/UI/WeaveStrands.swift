@@ -73,7 +73,7 @@ final class StrandMotion {
 /// At rest the stroke lies across the page with a few loose hairlines beside it. Connecting ties one loop at its middle; a short glint then travels along it. A failed
 /// attempt stops half written, and an exit that does not answer parts the line.
 struct WeaveStrands: View, Equatable {
-    static func == (lhs: Self, rhs: Self) -> Bool {
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.stage == rhs.stage && lhs.parted == rhs.parted && lhs.active == rhs.active
     }
 

@@ -62,6 +62,21 @@ struct SubscriptionImportTests {
         #expect(ClashNodeNames.parse(try SubscriptionNodes.effective(subscription).payload) == ["relay", "exit"])
     }
 
+    @Test func hiddenSecondaryProviderCannotResurfaceInAConnection() throws {
+        let active = MacSubscription(id: UUID(), name: "Test", source: "local", payload: """
+        proxies:
+        - {name: exit, type: socks5, server: example.invalid, port: 1081}
+        """, nodeCount: 1, updatedAt: Date())
+        var other = MacSubscription(id: UUID(), name: "Other", source: "local", payload: active.payload,
+                                    nodeCount: 1, updatedAt: Date())
+        var options = SubscriptionOptions()
+        options.hidden = ["exit"]
+        other.options = options
+        let values = [active, other]
+        #expect(try SubscriptionNodes.forConnection(values, selected: active.id) == [active])
+        #expect(throws: (any Error).self) { try SubscriptionNodes.forConnection(values, selected: other.id) }
+    }
+
     @Test func webPagesAndEmptyContentAreRefused() {
         for text in ["<!DOCTYPE html><html><body>login</body></html>", "", "proxies: []"] {
             #expect(throws: (any Error).self) { try converted(text) }
