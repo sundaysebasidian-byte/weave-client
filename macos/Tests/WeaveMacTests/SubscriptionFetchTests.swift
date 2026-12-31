@@ -154,6 +154,35 @@ struct SubscriptionFetchTests {
         #expect(requests.count == (path == "loop" ? 6 : 1))
     }
 
+    /// Another proxy's TUN answers every name with an address in 198.18.0.0/15.
+    @Test(arguments: [("198.18.0.20", false, true), ("198.19.255.254", false, true), ("198.17.0.1", true, true), ("198.20.0.1", true, true),
+                      ("10.0.0.1", false, false), ("127.0.0.1", false, false), ("192.168.1.1", false, false), ("8.8.8.8", true, true)])
+    func systemDNSMayAnswerAHostNameWithAFakeAddress(literal: String, without: Bool, with: Bool) throws {
+        var options = WeaveHTTPOptions()
+        let request = try #require(weave_http_create(&options))
+        defer { weave_http_destroy(request) }
+        var address = sockaddr_in()
+        address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_addr.s_addr = inet_addr(literal)
+        func check() -> Bool {
+            withUnsafePointer(to: &address) {
+                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                    weave_http_address_allowed(request, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+                }
+            }
+        }
+        #expect(check() == without)
+        weave_http_allow_fake_ip(request, true)
+        #expect(check() == with)
+    }
+
+    @Test(arguments: [("sub.example.com", true), ("1.example.com.", true), ("198.18.0.1", false),
+                      ("0xc6.0x12.0.1", false), ("3323068417", false), ("intranet", false)])
+    func onlyARealHostNameMayResolveToAFakeAddress(host: String, allowed: Bool) {
+        #expect(SubscriptionFetchOperation.isDomainName(host) == allowed)
+    }
+
     @Test func sharedAddressPolicyMatchesEveryPlatformFixture() throws {
         let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("tests/fixtures/network/public-addresses.tsv")

@@ -32,6 +32,11 @@ WeaveHTTPRequest *weave_http_create(const WeaveHTTPOptions *options);
 void weave_http_destroy(WeaveHTTPRequest *request);
 void weave_http_cancel(WeaveHTTPRequest *request);
 bool weave_http_cancelled(const WeaveHTTPRequest *request);
+// Lets the system resolver's answer for a host name be a fake address (198.18.0.0/15), which is what
+// another proxy's TUN hands out. Off by default; never for an address literal or the core's own DNS.
+void weave_http_allow_fake_ip(WeaveHTTPRequest *request, bool allow);
+// Whether this request may connect to the address.
+bool weave_http_address_allowed(const WeaveHTTPRequest *request, const struct sockaddr *address, socklen_t length);
 // Only perform and read a request on one worker at a time. Cancellation is atomic and concurrent.
 WeaveHTTPResult weave_http_perform(WeaveHTTPRequest *request, const char *url, long timeout_ms, const char *resolve_entry);
 const uint8_t *weave_http_body(const WeaveHTTPRequest *request);

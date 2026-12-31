@@ -55,8 +55,18 @@ final class SubscriptionFetchOperation: @unchecked Sendable {
         let interval: String?
     }
 
+    /// A name with at least one non-numeric label, so not an address written in any notation.
+    static func isDomainName(_ host: String) -> Bool {
+        let name = host.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
+        return name.contains(".") && !name.contains(":") && name.split(separator: ".").contains {
+            $0.wholeMatch(of: /[0-9]+|0x[0-9a-f]+/) == nil
+        }
+    }
+
     private func perform(_ url: URL, timeout: Int, resolved: String?) async throws -> Response {
-        try await withCheckedThrowingContinuation { continuation in
+        // Set for every hop: a redirect may leave a name for an address.
+        weave_http_allow_fake_ip(request, hostResolver == nil && url.host.map(Self.isDomainName) == true)
+        return try await withCheckedThrowingContinuation { continuation in
             // Blocking socket/TLS I/O must not occupy Swift's cooperative executor.
             DispatchQueue.global(qos: .userInitiated).async {
                 continuation.resume(with: Result {

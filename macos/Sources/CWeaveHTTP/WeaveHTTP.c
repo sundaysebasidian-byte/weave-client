@@ -19,7 +19,7 @@ struct WeaveHTTPRequest {
     long status;
     char *redirect, *ca_file, *resolve_entry, *user_agent;
     char usage[513], interval[33];
-    bool too_large, blocked_address;
+    bool too_large, blocked_address, allow_fake_ip;
     WeaveAddressFilter address_filter;
 };
 
@@ -66,6 +66,18 @@ bool weave_http_is_public_ip(const char *literal) {
     return false;
 }
 
+static bool fake_ip(const struct sockaddr *address, socklen_t length) {
+    if (!address || length < sizeof(struct sockaddr_in) || address->sa_family != AF_INET) return false;
+    const uint8_t *b = (const uint8_t *)&((const struct sockaddr_in *)address)->sin_addr;
+    return b[0] == 198 && (b[1] == 18 || b[1] == 19);
+}
+
+void weave_http_allow_fake_ip(WeaveHTTPRequest *request, bool allow) { request->allow_fake_ip = allow; }
+
+bool weave_http_address_allowed(const WeaveHTTPRequest *request, const struct sockaddr *address, socklen_t length) {
+    return request->address_filter(address, length) || (request->allow_fake_ip && fake_ip(address, length));
+}
+
 WeaveHTTPRequest *weave_http_create(const WeaveHTTPOptions *options) {
     WeaveHTTPRequest *request = calloc(1, sizeof(*request));
     if (!request) return NULL;
@@ -107,7 +119,7 @@ const char *weave_http_update_interval(const WeaveHTTPRequest *request) { return
 static curl_socket_t open_public_socket(void *context, curlsocktype purpose, struct curl_sockaddr *address) {
     WeaveHTTPRequest *request = context;
     if (weave_http_cancelled(request) || purpose != CURLSOCKTYPE_IPCXN || address->socktype != SOCK_STREAM) return CURL_SOCKET_BAD;
-    if (!request->address_filter(&address->addr, address->addrlen)) {
+    if (!weave_http_address_allowed(request, &address->addr, address->addrlen)) {
         request->blocked_address = true;
         return CURL_SOCKET_BAD;
     }
