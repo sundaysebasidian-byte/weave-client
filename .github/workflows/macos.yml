@@ -73,6 +73,17 @@ jobs:
             macos/build/package.*/Weave-macos-arm64.zip.sha256
             macos/build/package.*/manifest.json
           if-no-files-found: error
+      # For trying TUN on a real Mac. The signing key never leaves the runner.
+      - name: Package TUN trial build
+        run: bash macos/build-trial.sh "$RUNNER_TEMP/weave-trial"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Weave-macOS-arm64-tun-trial
+          path: |
+            ${{ runner.temp }}/weave-trial/package.*/Weave-macos-arm64.zip
+            ${{ runner.temp }}/weave-trial/package.*/Weave-macos-arm64.zip.sha256
+            ${{ runner.temp }}/weave-trial/package.*/manifest.json
+          if-no-files-found: error
   # The real root service on a real system: install, TUN, DNS takeover, crashes, uninstall.
   tun-acceptance:
     strategy:

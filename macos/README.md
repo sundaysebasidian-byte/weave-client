@@ -41,7 +41,7 @@ TUN 由 root 核心服务运行内置 Mihomo。没有 Apple 开发者账号，�
 
 TUN 开启时，各网络服务的系统 DNS 临时改为 223.5.5.5（局域网 DNS 的查询不经过隧道，核心拦不到），停止、应用退出或核心崩溃时改回原值；期间被你改过的项保持你的值。服务进程本身被强制杀掉时，DNS 停在 223.5.5.5（仍可解析），下次连接或重启时还原。默认请求 TUN，启动失败时不会自动降级。本地代理模式由用户关闭 TUN 开关后使用，仅覆盖遵循系统代理的应用。
 
-带 TUN 的构建需要一张代码签名证书（可以是自己生成的）：`WEAVE_MAC_SIGN_IDENTITY=<证书 SHA-1> bash macos/build-app.sh`。`test-tun-acceptance.sh` 在一次性 GitHub macOS 运行器上用临时证书实际安装服务、跑 TUN、杀进程、卸载。
+带 TUN 的构建需要一张代码签名证书（可以是自己生成的）：`WEAVE_MAC_SIGN_IDENTITY=<证书 SHA-1> bash macos/build-app.sh`。CI 的 `Weave-macOS-arm64-tun-trial` 产物就是这样打的试用包（`build-trial.sh`），证书用完即弃，所以换装新版本后要点一次“更新 TUN 服务”。`test-tun-acceptance.sh` 在一次性 GitHub macOS 运行器上用临时证书实际安装服务、跑 TUN、杀进程、卸载。
 
 连接检查确认属于本会话的核心进程、认证控制 API、监听端口；TUN 模式还核对 IPv4/IPv6 路由。它们不等同于外网节点可达、DNS 无泄漏或断线锁网。未连接或核心退出时，其他应用仍可能使用原网络。“网络与隐私检测”只在点按时运行，结果只说明当时的情况。休眠与网络切换验收仍在开发中。
 
