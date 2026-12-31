@@ -13,7 +13,7 @@ ARM64，Android 8.0+。v0.4.0-rc5 起改用新包名 Weave Next，可与旧版�
 
 | 版本 | 日期 | 主要变化 |
 |---|---|---|
-| [v0.8.42](docs/releases/weave-next-v0.8.42.md) | 待发布 | 设置的帮助分类新增官方更新主页入口；已验收的同一 Android 源码合并后复用真实云端验收证明 |
+| [v0.8.42](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.8.42) | 2026-12-31 | 设置的帮助分类新增官方更新主页入口；已验收的同一 Android 源码合并后复用真实云端验收证明 |
 | [v0.8.41](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.8.41) | 2026-12-31 | 节点详情、空白页、路由优先级和订阅用量换成一笔图形的版式，交换配色和 IP 协议面板小修 |
 | [v0.8.40](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/weave-next-v0.8.40) | 2026-12-31 | 改善订阅、控制、诊断与隐私边界；减少流量、线路冲突、节点目录和导入处理负担；新增十项可核验的界面信息与操作；连接按钮无障碍动作随实际状态更新 |
 | [v0.8.39](docs/releases/weave-next-v0.8.39.md) | 未发布 | 候选未通过覆盖升级时的无障碍检查，相关改进并入 v0.8.40 |
