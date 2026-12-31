@@ -219,7 +219,9 @@ public sealed class AppearancePreferenceWriterTests
         var next = new AppearanceSetting(0, AppearanceMode.Light);
         File.WriteAllText(path, original.Serialize());
         using var held = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        var firstFault = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var faults = new List<int>();
+        var releaseFaultCount = 0;
+        string? retained = null;
         var attempts = 0;
         var failures = new List<long>();
         var owner = new AppearancePreferenceWriter(setting =>
@@ -228,21 +230,32 @@ public sealed class AppearancePreferenceWriterTests
             try { AtomicFile.WriteAllBytes(path, System.Text.Encoding.UTF8.GetBytes(setting.Serialize())); }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
-                firstFault.TrySetResult(error.HResult);
+                faults.Add(error.HResult);
+                // Keep a real same-share read handle through two actual
+                // native replacement failures. Release it synchronously in
+                // the callback, not via a scheduled test continuation: a
+                // loaded runner can delay that continuation beyond the
+                // writer's intentionally bounded retry window.
+                if (faults.Count == 2)
+                {
+                    using (var reader = new StreamReader(held, leaveOpen: true)) retained = reader.ReadToEnd();
+                    held.Dispose();
+                    releaseFaultCount = faults.Count;
+                }
                 throw;
             }
         }, failures.Add);
         try
         {
             owner.Request(next);
-            Assert.Contains(await firstFault.Task.WaitAsync(TimeSpan.FromSeconds(10)), new[]
+            await owner.CloseAndDrainAsync().WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Equal(2, releaseFaultCount);
+            Assert.Equal(original.Serialize(), retained);
+            Assert.True(attempts >= 3);
+            Assert.All(faults, fault => Assert.Contains(fault, new[]
             {
                 unchecked((int)0x80070005), unchecked((int)0x80070020), unchecked((int)0x80070021)
-            });
-            using (var reader = new StreamReader(held, leaveOpen: true)) Assert.Equal(original.Serialize(), reader.ReadToEnd());
-            held.Dispose();
-            await owner.CloseAndDrainAsync().WaitAsync(TimeSpan.FromSeconds(10));
-            Assert.True(attempts >= 2);
+            }));
             Assert.Equal(next, AppearanceSetting.Parse(File.ReadAllText(path)));
             Assert.Empty(failures);
             Assert.Single(Directory.EnumerateFiles(dir));

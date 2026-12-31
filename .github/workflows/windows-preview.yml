@@ -227,9 +227,9 @@ jobs:
         env:
           WEAVE_ISOLATED_INSTALLER_TEST: '1'
         run: |
-          $released = "$env:RUNNER_TEMP/Weave-Windows-0.5.6-x64-Setup.exe"
-          Invoke-WebRequest 'https://github.com/sundaysebasidian-byte/weave-client/releases/download/windows-v0.5.6/Weave-Windows-0.5.6-x64-Setup.exe' -OutFile $released
-          if ((Get-FileHash $released -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'ef919a04ae4096cd749b90b0a6454dc7f36c10a76c443a2e3fe5f5f2c437abc6') { throw 'Released installer hash mismatch' }
+          $released = "$env:RUNNER_TEMP/Weave-Windows-0.5.7-x64-Setup.exe"
+          Invoke-WebRequest 'https://github.com/sundaysebasidian-byte/weave-client/releases/download/windows-v0.5.7/Weave-Windows-0.5.7-x64-Setup.exe' -OutFile $released
+          if ((Get-FileHash $released -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'f645893c4d04dbc15c5e93293444be74f03da5fd2a894190d8adf57c5f3150fe') { throw 'Released installer hash mismatch' }
           ./windows/tests/Test-UpgradeFromRelease.ps1 -ReleasedInstaller $released
       - name: Validate machine installer transactions
         shell: pwsh
