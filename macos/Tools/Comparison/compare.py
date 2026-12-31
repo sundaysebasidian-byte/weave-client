@@ -198,6 +198,7 @@ def pair(app,tun,iteration,seconds):
         measure(label+"-cold",ids,proxy,5,False)
         assert capture(label+"-open")
         time.sleep(10)
+        measure(label+"-home",ids,proxy,12,False)
         measure(label+"-hot",ids,proxy,seconds,True)
         key("w")
         if not capture(label+"-closed"):
@@ -207,7 +208,10 @@ def pair(app,tun,iteration,seconds):
             record(dict(label=label,windowClose=False))
         if app==new:
             key("m",True)
-            capture(label+"-mini")
+            mini=capture(label+"-mini")
+            record(dict(label=label,miniVisible=bool(mini and "328 " in mini)))
+            if mini and "328 " in mini:
+                measure(label+"-mini",ids,proxy,10,True)
         # Only this test core on this disposable runner. Exercise the application's retry path.
         assert pids(tun)["mihomo"]==ids["mihomo"]
         start=now()
@@ -228,13 +232,38 @@ def pair(app,tun,iteration,seconds):
         assert not pids(False) and not proxy_port() and device()==before
         record(dict(label=label,restored=True))
 
+
+def sweep(percent,round_id):
+    label=f"candidate-proxy-gc{percent}-{round_id}"
+    print("BEGIN",label)
+    assert not pids(False) and not proxy_port()
+    cmd("defaults","write",bundle,"weave.macos.tun-enabled","-bool","false")
+    cmd("defaults","write",bundle,"weave.macos.start-in-menu","-bool","true")
+    cli=subprocess.Popen([new/"Contents/MacOS/WeaveMac"],env=dict(os.environ,GOGC=str(percent)),
+                         stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    try:
+        ids,proxy=wait_ready(False)
+        assert ids["WeaveMac"]==cli.pid
+        time.sleep(4)
+        assert not capture(label+"-closed"),"Startup should close the main window"
+        measure(label+"-load",ids,proxy,12,True)
+        measure(label+"-idle",ids,proxy,6,False)
+    finally:
+        cmd(w/"window","quit",check=False)
+        cli.wait(timeout=25)
+        cmd("defaults","write",bundle,"weave.macos.start-in-menu","-bool","false")
+        assert not pids(False) and not proxy_port()
+
 with OriginServer(("127.0.0.1",18999),Origin) as server:
     threading.Thread(target=server.serve_forever,daemon=True).start()
     issues=[]
+    for n,variants in enumerate([[100,65,140],[140,65,100]],1):
+        for percent in variants:
+            sweep(percent,n)
     for mode in [False,True]:
-        for n,order in enumerate([[old,new]],1):
+        for n,order in enumerate([[old,new],[new,old]],1):
             for app in order:
-                try:pair(app,mode,n,6)
+                try:pair(app,mode,n,30)
                 except Exception as error:
                     print("ERROR",type(error).__name__,str(error)[:360])
                     issues.append((mode,n,app==new))
