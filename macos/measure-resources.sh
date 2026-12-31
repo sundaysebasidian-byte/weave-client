@@ -49,7 +49,7 @@ address="$(ipconfig getifaddr en0 || echo 127.0.0.1)"
 swift "$w/seed.swift" "$key" "$library/subscriptions.enc" "$address"
 security add-generic-password -A -U -s io.weave.client.macos -a subscription-master-key-v1 -X "$key" "$HOME/Library/Keychains/login.keychain-db" ||
   security add-generic-password -A -U -s io.weave.client.macos -a subscription-master-key-v1 -X "$key"
-defaults write io.weave.client.macos weave.macos.permission-guide-shown -bool true
+defaults write io.weave.client.macos weave.macos.permission-guide -bool true
 defaults write io.weave.client.macos weave.macos.tun-enabled -bool false
 
 running() { pgrep -f "$1/Contents/|com.apple.WebKit\\.(WebContent|GPU|Networking)" || true; }
