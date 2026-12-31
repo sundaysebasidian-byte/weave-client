@@ -4,8 +4,8 @@
 
 <h1 align="center">Weave</h1>
 
-<p align="center">Android 和 Windows 上的本地代理客户端</p>
-<p align="center">A local-first proxy client for Android and Windows.</p>
+<p align="center">Android、Windows 和 macOS 上的本地代理客户端</p>
+<p align="center">A local-first proxy client for Android, Windows and macOS.</p>
 
 <p align="center">
   <a href="https://sundaysebasidian-byte.github.io/weave-client/index.html">下载 / Download</a> ·
@@ -21,10 +21,11 @@
 |---|---|---|
 | [Android 正式版](https://sundaysebasidian-byte.github.io/weave-client/#get-android) | Android 8.0 及以上，ARM64 | 以 `arm64-v8a.apk` 结尾，安装后显示为 **Weave Next** |
 | [Windows 正式版](https://sundaysebasidian-byte.github.io/weave-client/#get-windows) | Windows 10 22H2 或 Windows 11，x64 | 以 `x64-Setup.exe` 结尾 |
+| [macOS 正式版](https://sundaysebasidian-byte.github.io/weave-client/#get-macos) | macOS 14 及以上，Apple Silicon | 以 `arm64.zip` 结尾，见 [安装与更新说明](macos/README.md) |
 
-[官网下载页](https://sundaysebasidian-byte.github.io/weave-client/)给出每个平台的最新正式版，点按钮直接下载；历史版本见[所有版本](https://sundaysebasidian-byte.github.io/weave-client/releases.html)。两个平台独立发版，版本号不必相同。安装前请对照 [GitHub 发布页](https://github.com/sundaysebasidian-byte/weave-client/releases)上的 SHA-256 核对安装包。
+[官网下载页](https://sundaysebasidian-byte.github.io/weave-client/)给出每个平台的最新正式版，点按钮直接下载；历史版本见[所有版本](https://sundaysebasidian-byte.github.io/weave-client/releases.html)。各平台独立发版，版本号不必相同。安装前请对照 [GitHub 发布页](https://github.com/sundaysebasidian-byte/weave-client/releases)上的 SHA-256 核对安装包。
 
-[macOS](macos/README.md) 和 [iOS](ios/README.md) 仍在开发中，尚无正式安装包。
+[iOS](ios/README.md) 仍在开发中，尚无正式安装包。
 
 ## 第一次连接
 
