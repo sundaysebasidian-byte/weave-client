@@ -35,7 +35,13 @@ struct WeaveShell<Content: View>: View {
             content()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .background(Color.weaveCanvas.ignoresSafeArea())
+        .background {
+            if let art = WeavePalette.current.art {
+                MonetBackdrop(art: art, page: destination).ignoresSafeArea()
+            } else {
+                Color.weaveCanvas.ignoresSafeArea()
+            }
+        }
     }
 
     private var rail: some View {
@@ -86,7 +92,24 @@ struct WeaveWindowChrome: NSViewRepresentable {
     final class Probe: NSView {
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
+            let center = NotificationCenter.default
+            center.removeObserver(self)
             guard let window else { return }
+            center.addObserver(self, selector: #selector(occlusionChanged), name: NSWindow.didChangeOcclusionStateNotification, object: window)
+            center.addObserver(self, selector: #selector(windowClosed), name: NSWindow.willCloseNotification, object: window)
+            WindowPresence.shared.shown(true)
+            center.addObserver(self, selector: #selector(restyle), name: NSWindow.didBecomeKeyNotification, object: window)
+            style(window)
+            // SwiftUI finishes setting the window up after its content arrived.
+            DispatchQueue.main.async { [weak self] in self?.restyle() }
+        }
+
+        @objc private func restyle() {
+            guard let window, !window.titlebarAppearsTransparent || window.titleVisibility != .hidden else { return }
+            style(window)
+        }
+
+        private func style(_ window: NSWindow) {
             window.styleMask.insert(.fullSizeContentView)
             window.titlebarAppearsTransparent = true
             window.titleVisibility = .hidden
@@ -95,6 +118,13 @@ struct WeaveWindowChrome: NSViewRepresentable {
             window.toolbarStyle = .unified
             window.titlebarSeparatorStyle = .none
         }
+
+        @objc private func occlusionChanged() {
+            WindowPresence.shared.shown(window?.occlusionState.contains(.visible) == true)
+            restyle()
+        }
+
+        @objc private func windowClosed() { WindowPresence.shared.close() }
     }
 
     func makeNSView(context: Context) -> Probe { Probe() }

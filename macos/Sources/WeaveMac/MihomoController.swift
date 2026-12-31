@@ -8,7 +8,8 @@ final class MihomoController: ObservableObject {
     @Published private(set) var state: MacConnectionState = .stopped {
         didSet { if oldValue.isConnected != state.isConnected { connectionChanged() } }
     }
-    @Published private(set) var reading = LiveReading()
+    let live = LiveMeter()
+    var reading: LiveReading { live.reading }
     @Published private(set) var connectedSince: Date?
     private var telemetry: Task<Void, Never>?
     /// Where daily traffic totals are added; nil keeps none.
@@ -18,10 +19,15 @@ final class MihomoController: ObservableObject {
     /// The service is keeping traffic off the network outside the tunnel.
     @Published private(set) var blocking = false
     /// What the running core carries, busiest first; only read while a page shows it.
-    @Published private(set) var connections: [CoreConnection] = []
+    let feed = ConnectionFeed()
+    var connections: [CoreConnection] { feed.connections }
     var watchingConnections = false {
-        didSet { if !watchingConnections { connections = [] } }
+        didSet {
+            if watchingConnections { pause?.cancel() } else { feed.show([]) }
+        }
     }
+    /// The wait before the next reading, cut short as soon as someone looks.
+    private var pause: Task<Void, Never>?
     /// How the session was started; nil while nothing runs.
     private(set) var activeBuild: RoutingBuild?
 
@@ -49,6 +55,7 @@ final class MihomoController: ObservableObject {
         self.runtimeRoot = runtimeRoot
         self.serviceManager = serviceManager ?? CoreServiceManager()
         self.brokerFactory = brokerFactory
+        live.onWatched = { [weak self] in self?.pause?.cancel() }
     }
 
     func recoverSystemProxy() async {
@@ -246,7 +253,7 @@ final class MihomoController: ObservableObject {
                     message = "双栈 TUN 路由已就绪 · 外网连通性尚未验证"
                     serviceMonitor = Task { [weak self] in
                         while !Task.isCancelled {
-                            do { try await Task.sleep(for: .seconds(2)) } catch { return }
+                            do { try await Task.sleep(for: .seconds(2), tolerance: .seconds(1)) } catch { return }
                             guard let self, self.brokerID == identity else { return }
                             await self.checkServiceConnection()
                         }
@@ -401,22 +408,24 @@ final class MihomoController: ObservableObject {
     /// Measures the exit again on the next telemetry turn.
     func measureLatency() {
         guard state.isConnected else { return }
-        reading.latency = .measuring
+        live.update { $0.latency = .measuring }
         latencyRequested = true
+        pause?.cancel()
     }
 
     private func connectionChanged() {
         telemetry?.cancel()
         telemetry = nil
-        reading = LiveReading()
-        connections = []
+        pause?.cancel()
+        live.update { $0 = LiveReading() }
+        feed.show([])
         connectedSince = state.isConnected ? Date() : nil
         guard state.isConnected else {
             traffic?.sessionEnded()
             return
         }
         latencyRequested = true
-        reading.latency = .measuring
+        live.update { $0.latency = .measuring }
         // One request at a time, so readings never crowd out the service's other calls.
         telemetry = Task { [weak self] in
             var turn = 0
@@ -426,28 +435,37 @@ final class MihomoController: ObservableObject {
                     self.latencyRequested = false
                     let value = await self.sampleLatency()
                     guard !Task.isCancelled else { return }
-                    self.reading.latency = value.map { $0 == 0 ? .failed : .milliseconds(Int($0)) } ?? .unknown
+                    self.live.update { $0.latency = value.map { $0 == 0 ? .failed : .milliseconds(Int($0)) } ?? .unknown }
                 }
                 if let sample = await self.sampleTraffic(), !Task.isCancelled {
-                    self.reading.record(upload: Int(sample.upload), download: Int(sample.download))
-                    self.traffic?.record(upload: Int64(sample.upload), download: Int64(sample.download))
+                    self.live.update { $0.record(upload: Int(sample.upload), download: Int(sample.download)) }
+                    self.traffic?.record(totalUpload: sample.totalUpload, totalDownload: sample.totalDownload)
                 }
                 turn += 1
-                // The list is read while a page shows it, and every other turn to attribute traffic.
-                if self.watchingConnections || (self.traffic != nil && turn % 2 == 0),
+                let watched = self.live.watched || self.watchingConnections
+                // The list is read while a page shows it, and now and then to attribute traffic.
+                if self.watchingConnections || (self.traffic != nil && (!watched || turn % 4 == 0)),
                    let list = await self.sampleConnections(), !Task.isCancelled {
                     self.traffic?.record(list)
-                    if self.watchingConnections { self.connections = list }
+                    if self.watchingConnections { self.feed.show(list) }
                 }
-                do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                // The totals come from the core, so nothing is lost by reading them rarely.
+                let soon = self.latencyRequested || self.live.watched || self.watchingConnections
+                await self.rest(for: soon ? .seconds(1) : .seconds(10))
             }
         }
     }
 
-    private func sampleTraffic() async -> (upload: UInt32, download: UInt32)? {
+    private func rest(for time: Duration) async {
+        let pause = Task { _ = try? await Task.sleep(for: time, tolerance: time / 5) }
+        self.pause = pause
+        await withTaskCancellationHandler { await pause.value } onCancel: { pause.cancel() }
+    }
+
+    private func sampleTraffic() async -> CoreTraffic? {
         if state == .tun, let broker {
-            guard case let .traffic(upload, download)? = try? await broker.send(.traffic) else { return nil }
-            return (upload, download)
+            guard case let .traffic(value)? = try? await broker.send(.traffic) else { return nil }
+            return value
         }
         guard state == .localProxy, let runtime, process?.isRunning == true else { return nil }
         return try? await CoreTelemetry(runtime: runtime).traffic()
@@ -478,7 +496,7 @@ final class MihomoController: ObservableObject {
         } else if state == .localProxy, let runtime, process?.isRunning == true {
             try? await CoreTelemetry(runtime: runtime).close(connection: id)
         }
-        if let list = await sampleConnections(), watchingConnections { connections = list }
+        if let list = await sampleConnections(), watchingConnections { feed.show(list) }
     }
 
     /// Delay through one node of the running session, by the name the core knows. Zero is no answer.
@@ -513,7 +531,7 @@ final class MihomoController: ObservableObject {
         } catch { message = L(message) + L(" · 会话配置清理失败，下次启动将重试") }
     }
 
-    private var executableURL: URL? {
+    var executableURL: URL? {
         let candidates = [
             providedExecutable,
             ProcessInfo.processInfo.environment["WEAVE_MIHOMO_PATH"].map(URL.init(fileURLWithPath:)),

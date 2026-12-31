@@ -133,17 +133,18 @@ extension Color {
     }
 }
 
-/// Dark mode stays flat: no shadows or hairline borders.
+/// Dark mode and the painted themes stay flat: no shadows or hairline borders.
 struct WeaveRaised: ViewModifier {
     @Environment(\.colorScheme) private var scheme
     let radius: CGFloat
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let outlined = scheme == .light && WeavePalette.current.art == nil
         content
             .background(Color.weavePaper, in: shape)
-            .overlay { if scheme == .light { shape.strokeBorder(Color.weaveStroke, lineWidth: 0.5) } }
-            .shadow(color: scheme == .light && WeavePalette.current != .paper ? Color.weavePrimary.opacity(0.10) : .clear,
+            .overlay { if outlined { shape.strokeBorder(Color.weaveStroke, lineWidth: 0.5) } }
+            .shadow(color: outlined && WeavePalette.current != .paper ? Color.weavePrimary.opacity(0.10) : .clear,
                     radius: 4, y: 2)
     }
 }

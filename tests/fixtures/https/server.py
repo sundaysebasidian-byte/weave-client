@@ -58,7 +58,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
     def do_GET(self):
-        record({'event': 'request', 'path': self.path, 'host': self.headers.get('Host')})
+        record({'event': 'request', 'path': self.path, 'host': self.headers.get('Host'),
+                'agent': self.headers.get('User-Agent', ''), 'token': self.headers.get('X-Token', '')})
         path = self.path.split('?', 1)[0]
         if path == '/hang':
             time.sleep(40)
@@ -105,5 +106,37 @@ class Handler(http.server.BaseHTTPRequestHandler):
             pass
 
 server = Server(('127.0.0.1', 0), Handler)
+
+# A CONNECT proxy that carries every host to the server above, as a proxy app would.
+proxy = socket.create_server(('127.0.0.1', 0))
+(root / 'proxy-port.txt').write_text(str(proxy.getsockname()[1]))
+def relay(source, target):
+    try:
+        while data := source.recv(65536):
+            target.sendall(data)
+    except OSError:
+        pass
+    for side in (source, target):
+        try:
+            side.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+def carry(client):
+    head = b''
+    while b'\r\n\r\n' not in head:
+        data = client.recv(4096)
+        if not data:
+            return client.close()
+        head += data
+    record({'event': 'proxy', 'line': head.split(b'\r\n', 1)[0].decode()})
+    upstream = socket.create_connection(('127.0.0.1', server.server_port))
+    client.sendall(b'HTTP/1.1 200 Connection established\r\nSubscription-Userinfo: from-the-proxy\r\n\r\n')
+    threading.Thread(target=relay, args=(client, upstream), daemon=True).start()
+    relay(upstream, client)
+def accept_proxy():
+    while True:
+        threading.Thread(target=carry, args=(proxy.accept()[0],), daemon=True).start()
+threading.Thread(target=accept_proxy, daemon=True).start()
+
 (root / 'port.txt').write_text(str(server.server_port))
 server.serve_forever()

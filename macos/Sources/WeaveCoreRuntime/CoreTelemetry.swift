@@ -14,16 +14,16 @@ package struct CoreTelemetry: Sendable {
         target = runtime.target
     }
 
-    /// Bytes moved during the last second. The core streams one line per second.
-    package func traffic() async throws -> (upload: UInt32, download: UInt32) {
-        struct Line: Decodable { let up: Int64; let down: Int64 }
-        let session = Self.session(timeout: 4)
-        defer { session.invalidateAndCancel() }
-        let (stream, response) = try await session.bytes(for: request("/traffic"))
+    /// The core streams one line per second; one is enough here.
+    package func traffic() async throws -> CoreTraffic {
+        struct Line: Decodable { let up, down, upTotal, downTotal: Int64 }
+        let (stream, response) = try await Self.session.bytes(for: request("/traffic", timeout: 4))
+        defer { stream.task.cancel() }
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw WeaveMacError.message("核心流量读数不可用") }
         for try await text in stream.lines {
             let line = try JSONDecoder().decode(Line.self, from: Data(text.utf8))
-            return (UInt32(clamping: line.up), UInt32(clamping: line.down))
+            return CoreTraffic(upload: UInt32(clamping: line.up), download: UInt32(clamping: line.down),
+                               totalUpload: UInt64(clamping: line.upTotal), totalDownload: UInt64(clamping: line.downTotal))
         }
         throw WeaveMacError.message("核心流量读数不可用")
     }
@@ -34,13 +34,11 @@ package struct CoreTelemetry: Sendable {
     /// The same request through any proxy or group of the running configuration.
     package func latency(of proxy: String) async -> UInt32 {
         struct Reply: Decodable { let delay: UInt32 }
-        let session = Self.session(timeout: 7)
-        defer { session.invalidateAndCancel() }
         let query = [URLQueryItem(name: "url", value: Self.probeURL), URLQueryItem(name: "timeout", value: "5000")]
         var name = CharacterSet.urlPathAllowed
         name.remove(charactersIn: "/")
         guard let encoded = proxy.addingPercentEncoding(withAllowedCharacters: name),
-              let (data, response) = try? await session.data(for: request(encoded: "/proxies/\(encoded)/delay", query: query)),
+              let (data, response) = try? await Self.session.data(for: request(encoded: "/proxies/\(encoded)/delay", query: query)),
               (response as? HTTPURLResponse)?.statusCode == 200,
               let reply = try? JSONDecoder().decode(Reply.self, from: data) else { return 0 }
         return reply.delay
@@ -48,9 +46,7 @@ package struct CoreTelemetry: Sendable {
 
     /// The busiest connections first, cut to what one reply can carry.
     package func connections() async throws -> [CoreConnection] {
-        let session = Self.session(timeout: 4)
-        defer { session.invalidateAndCancel() }
-        let (data, response) = try await session.data(for: request("/connections"))
+        let (data, response) = try await Self.session.data(for: request("/connections"))
         guard (response as? HTTPURLResponse)?.statusCode == 200, data.count <= 8 * 1024 * 1024 else {
             throw WeaveMacError.message("核心连接列表不可用")
         }
@@ -114,32 +110,31 @@ package struct CoreTelemetry: Sendable {
 
     /// Closes one connection, or all of them.
     package func close(connection id: String?) async throws {
-        let session = Self.session(timeout: 4)
-        defer { session.invalidateAndCancel() }
         var deletion = request(id.map { "/connections/\($0)" } ?? "/connections")
         deletion.httpMethod = "DELETE"
-        let (_, response) = try await session.data(for: deletion)
+        let (_, response) = try await Self.session.data(for: deletion)
         guard (200..<300).contains((response as? HTTPURLResponse)?.statusCode ?? 0) else {
             throw WeaveMacError.message("无法关闭连接")
         }
     }
 
-    private func request(_ path: String = "", encoded: String? = nil, query: [URLQueryItem] = []) -> URLRequest {
+    private func request(_ path: String = "", encoded: String? = nil, query: [URLQueryItem] = [], timeout: TimeInterval = 7) -> URLRequest {
         var components = URLComponents(string: "http://127.0.0.1:\(port)")!
         if let encoded { components.percentEncodedPath = encoded } else { components.path = path }
         if !query.isEmpty { components.queryItems = query }
         var request = URLRequest(url: components.url!)
+        request.timeoutInterval = timeout
         request.setValue("Bearer \(secret)", forHTTPHeaderField: "Authorization")
         return request
     }
 
-    private static func session(timeout: TimeInterval) -> URLSession {
+    /// One for every reading: a session of its own for each request costs more than the request.
+    private static let session: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.connectionProxyDictionary = ["HTTPEnable": 0, "HTTPSEnable": 0, "SOCKSEnable": 0]
-        configuration.timeoutIntervalForRequest = timeout
-        configuration.timeoutIntervalForResource = timeout
+        configuration.timeoutIntervalForResource = 8
         configuration.urlCache = nil
         configuration.httpCookieStorage = nil
         return URLSession(configuration: configuration)
-    }
+    }()
 }

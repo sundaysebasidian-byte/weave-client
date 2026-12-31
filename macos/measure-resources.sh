@@ -1,0 +1,120 @@
+#!/bin/bash
+# Memory and processor use of installed apps in the same states on a CI runner, for comparing builds.
+# It seeds a throwaway subscription library in the runner's keychain, so it runs nowhere else.
+set -euo pipefail
+[[ "${GITHUB_ACTIONS:-}" == true ]] || { echo 'Disposable CI runner only'; exit 64; }
+out="${1:?usage: measure-resources.sh OUTPUT_DIRECTORY NAME=PATH.app...}"; shift
+seconds="${MEASURE_SECONDS:-30}"
+mkdir -p "$out"
+w="$(mktemp -d)"
+library="$HOME/Library/Application Support/Weave"
+
+# A proxy that reaches the real network, so that a connection measures as connected.
+cat > "$w/proxy.py" <<'PY'
+import select, socket, socketserver
+class Handler(socketserver.StreamRequestHandler):
+    def handle(self):
+        host, port = self.rfile.readline().split()[1].decode().rsplit(':', 1)
+        while self.rfile.readline().strip(): pass
+        with socket.create_connection((host, int(port)), 10) as there:
+            self.wfile.write(b'HTTP/1.1 200 OK\r\n\r\n')
+            pair = [self.connection, there]
+            while True:
+                for source in select.select(pair, [], [])[0]:
+                    data = source.recv(65536)
+                    if not data: return
+                    pair[source is self.connection].sendall(data)
+class Server(socketserver.ThreadingTCPServer):
+    allow_reuse_address = daemon_threads = True
+Server(('0.0.0.0', 18999), Handler).serve_forever()
+PY
+python3 "$w/proxy.py" 2>/dev/null &
+proxy=$!
+trap 'kill $proxy 2>/dev/null || true; rm -rf "$w"' EXIT
+
+key="$(openssl rand -hex 32)"
+cat > "$w/seed.swift" <<'SWIFT'
+import CryptoKit
+import Foundation
+let hex = Array(CommandLine.arguments[1].utf8)
+let key = Data(stride(from: 0, to: hex.count, by: 2).map { UInt8(String(decoding: hex[$0..<$0 + 2], as: UTF8.self), radix: 16)! })
+let nodes = (1...150).map { "  - {name: 'Node \($0)', type: http, server: \(CommandLine.arguments[3]), port: 18999}" }
+let library: [[String: Any]] = [["id": UUID().uuidString, "name": "Sample", "source": "", "nodeCount": 150, "updatedAt": 0,
+                                "payload": "proxies:\n" + nodes.joined(separator: "\n") + "\n"]]
+let sealed = try AES.GCM.seal(JSONSerialization.data(withJSONObject: library), using: SymmetricKey(data: key))
+try sealed.combined!.write(to: URL(fileURLWithPath: CommandLine.arguments[2]))
+SWIFT
+mkdir -p "$library"
+address="$(ipconfig getifaddr en0 || echo 127.0.0.1)"
+swift "$w/seed.swift" "$key" "$library/subscriptions.enc" "$address"
+# A keychain of its own, so that its password is known and the apps can be allowed without a prompt.
+security create-keychain -p measure "$w/measure.keychain"
+security set-keychain-settings "$w/measure.keychain"
+security unlock-keychain -p measure "$w/measure.keychain"
+security default-keychain -d user -s "$w/measure.keychain"
+security list-keychains -d user -s "$w/measure.keychain" "$HOME/Library/Keychains/login.keychain-db"
+security add-generic-password -A -s io.weave.client.macos -a subscription-master-key-v1 -X "$key" "$w/measure.keychain"
+partitions=apple-tool:,apple:
+for item in "$@"; do
+  hash="$(codesign -dvvv "${item#*=}" 2>&1 | sed -n 's/^CDHash=//p')"
+  partitions+=",cdhash:$hash"
+done
+security set-generic-password-partition-list -S "$partitions" -s io.weave.client.macos -a subscription-master-key-v1 -k measure "$w/measure.keychain" >/dev/null
+defaults write io.weave.client.macos weave.macos.permission-guide -bool true
+defaults write io.weave.client.macos weave.macos.tun-enabled -bool false
+# Runner images turn motion off, which would hide what the animations cost.
+echo "reduceMotion: $(defaults read com.apple.universalaccess reduceMotion 2>&1 || true)"
+defaults write com.apple.universalaccess reduceMotion -bool false || sudo defaults write "$HOME/Library/Preferences/com.apple.universalaccess" reduceMotion -bool false || true
+killall cfprefsd || true
+echo "reduceMotion: $(defaults read com.apple.universalaccess reduceMotion 2>&1 || true)"
+
+running() { pgrep -f "$1/Contents/|com.apple.WebKit\\.(WebContent|GPU|Networking)" || true; }
+cputime() { { ps -o cputime= -p "$1" 2>/dev/null || true; } | awk -F: '{ s = 0; for (i = 1; i <= NF; i++) s = s * 60 + $i; if (NF) printf "%.2f", s }'; }
+measure() { # name state app
+  local pid pids windows before="$w/before" sum_cpu=0 sum_memory=0
+  pids="$(running "$3")"; windows="$(pgrep -x WindowServer)"
+  for pid in $pids $windows; do echo "$pid $(cputime "$pid")"; done > "$before"
+  sleep "$seconds"
+  for pid in $pids $windows; do
+    local start now cpu memory command
+    start="$(awk -v p="$pid" '$1 == p { print $2 }' "$before")"; now="$(cputime "$pid")"
+    [[ -n "$now" ]] || continue
+    cpu="$(awk -v a="$start" -v b="$now" -v s="$seconds" 'BEGIN { printf "%.2f", (b - a) / s * 100 }')"
+    memory="$(sudo footprint -p "$pid" 2>/dev/null | awk '/Footprint:/ { for (i = 1; i < NF; i++) if ($i == "Footprint:") { v = $(i + 1); u = $(i + 2) } } END { if (u == "KB") v /= 1024; if (u == "GB") v *= 1024; printf "%.1f", v }' || true)"
+    command="$(basename "$(ps -o comm= -p "$pid" || echo gone)")"
+    echo "$1,$2,$command,$cpu,$memory" >> "$out/processes.csv"
+    if [[ "$pid" != "$windows" ]]; then
+      sum_cpu="$(awk -v a="$sum_cpu" -v b="$cpu" 'BEGIN { print a + b }')"
+      sum_memory="$(awk -v a="$sum_memory" -v b="$memory" 'BEGIN { print a + b }')"
+    fi
+  done
+  screencapture -x "$out/$1-$2.png" || true
+  echo "$1,$2,TOTAL,$sum_cpu,$sum_memory" | tee -a "$out/processes.csv"
+}
+quit() {
+  local pid
+  for pid in $(pgrep -f "$1/Contents/MacOS/"); do kill "$pid" 2>/dev/null || true; done
+  for _ in {1..20}; do pgrep -f "$1/Contents/" >/dev/null || break; sleep 0.5; done
+  sudo pkill -9 -f "$1/Contents/" || true
+  pkill -f com.apple.WebKit || true
+  sleep 2
+}
+
+echo 'app,state,process,cpu_percent,footprint_mb' > "$out/processes.csv"
+for item in "$@"; do
+  name="${item%%=*}"; app="${item#*=}"
+  for state in ${MEASURE_STATES:-idle connected}; do
+    [[ "$state" == connected && "$name" != Weave* ]] && continue
+    defaults write io.weave.client.macos weave.macos.connect-at-launch -bool "$([[ "$state" == connected ]] && echo true || echo false)"
+    defaults write io.weave.client.macos weave.macos.palette "$([[ "$name" == *painted ]] && echo sunrise || echo system)"
+    open "$app"
+    sleep 35
+    measure "$name" "$state-window-open" "$app"
+    if [[ "$name" == Weave* ]]; then sample "$(pgrep -n -f "$app/Contents/MacOS/WeaveMac")" 5 -file "$out/$name-$state.sample.txt" >/dev/null 2>&1 || true; fi
+    osascript -e 'tell application "System Events" to keystroke "w" using command down' || echo "window of $name not closed"
+    sleep 12
+    measure "$name" "$state-window-closed" "$app"
+    quit "$app"
+  done
+done
+cat "$out/processes.csv"

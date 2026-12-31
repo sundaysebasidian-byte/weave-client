@@ -61,7 +61,7 @@ private struct MenuBarMenu: View {
         let active = core.hasOwnedSession || core.state == .starting
         Text(L(core.state.rawValue))
         if core.state.isConnected {
-            Text("↓ \(HomeDisplay.rate(core.reading.download))  ↑ \(HomeDisplay.rate(core.reading.upload))")
+            LiveRates(live: core.live)
         }
         Button(L(active ? "断开" : "连接")) { model.toggleConnection() }
             .disabled(core.state == .stopping || model.preferences.locked
@@ -84,6 +84,14 @@ private struct MenuBarMenu: View {
     }
 }
 
+private struct LiveRates: View {
+    @ObservedObject var live: LiveMeter
+
+    var body: some View {
+        Text("↓ \(HomeDisplay.rate(live.reading.download))  ↑ \(HomeDisplay.rate(live.reading.upload))")
+    }
+}
+
 @MainActor
 final class WeaveAppDelegate: NSObject, NSApplicationDelegate {
     weak var model: AppModel?
@@ -93,6 +101,13 @@ final class WeaveAppDelegate: NSObject, NSApplicationDelegate {
         for name in [NSWorkspace.screensDidSleepNotification, NSWorkspace.sessionDidResignActiveNotification] {
             NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(lock), name: name, object: nil)
         }
+        for name in [NSMenu.didBeginTrackingNotification, NSMenu.didEndTrackingNotification] {
+            NotificationCenter.default.addObserver(self, selector: #selector(menuTracking), name: name, object: nil)
+        }
+    }
+
+    @objc private func menuTracking(_ notification: Notification) {
+        model?.core.live.watch(.menu, notification.name == NSMenu.didBeginTrackingNotification)
     }
 
     func applicationDidHide(_ notification: Notification) { lock() }

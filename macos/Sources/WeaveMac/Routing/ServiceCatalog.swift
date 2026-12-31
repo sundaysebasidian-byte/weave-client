@@ -33,12 +33,12 @@ struct ServiceCatalog: Sendable {
         .flatMap(ServiceCatalog.init(text:))
 }
 
-/// Data shipped beside the app. `WEAVE_ASSETS_DIR` points `swift run` and tests at the repository copy.
+/// Data shipped beside the app. `WEAVE_ASSETS_DIR` points `swift run` and tests at the repository copies, separated by colons.
 enum WeaveResources {
     static func url(_ path: String) -> URL? {
-        let roots = [Bundle.main.resourceURL,
-                     ProcessInfo.processInfo.environment["WEAVE_ASSETS_DIR"].map { URL(fileURLWithPath: $0, isDirectory: true) }]
-        return roots.compactMap { $0?.appendingPathComponent(path) }
+        let folders = ProcessInfo.processInfo.environment["WEAVE_ASSETS_DIR"]?.split(separator: ":") ?? []
+        let roots = [Bundle.main.resourceURL].compactMap { $0 } + folders.map { URL(fileURLWithPath: String($0), isDirectory: true) }
+        return roots.map { $0.appendingPathComponent(path) }
             .first { FileManager.default.fileExists(atPath: $0.path) }
     }
 

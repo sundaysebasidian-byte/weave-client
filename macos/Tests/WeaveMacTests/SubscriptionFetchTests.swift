@@ -154,6 +154,55 @@ struct SubscriptionFetchTests {
         #expect(requests.count == (path == "loop" ? 6 : 1))
     }
 
+    @Test(arguments: [false, true]) func theSystemProxyCarriesWhatCannotBeReachedDirectly(trusted: Bool) async throws {
+        let fixture = try HTTPSFixture()
+        defer { fixture.close() }
+        let route = "http://127.0.0.1:\(try fixture.proxyPort())"
+        // The production address policy refuses the loopback answer, as it does a poisoned one.
+        let operation = try fixture.operation(trustFixture: trusted, allowFixtureLoopback: false, headers: ["X-Token": ["one"], "Host": ["other"]], proxy: { _ in route })
+        if trusted {
+            let response = try await operation.fetch(fixture.url("redirect"))
+            #expect(response.payload == "proxies: []")
+            #expect(response.usage == nil)
+        } else {
+            await #expect(throws: WeaveMacError.self) { try await operation.fetch(fixture.url("success")) }
+        }
+        let events = try fixture.events()
+        #expect(events.contains { $0["event"] == "proxy" && $0["line"]?.hasPrefix("CONNECT \(HTTPSFixture.hostname):\(fixture.port)") == true })
+        let requests = events.filter { $0["event"] == "request" }
+        #expect(requests.count == (trusted ? 2 : 0))
+        #expect(requests.allSatisfy { $0["token"] == "one" && $0["host"]?.hasPrefix(HTTPSFixture.hostname) == true })
+    }
+
+    @Test func aReachableServerIsNotSentThroughTheProxy() async throws {
+        let fixture = try HTTPSFixture()
+        defer { fixture.close() }
+        let route = "http://127.0.0.1:\(try fixture.proxyPort())"
+        await #expect(throws: WeaveMacError.self) { try await fixture.operation(proxy: { _ in route }).fetch(fixture.url("server-error")) }
+        #expect(try !fixture.events().contains { $0["event"] == "proxy" })
+    }
+
+    @Test func serversSeeThePinnedCoresOwnClient() async throws {
+        let fixture = try HTTPSFixture()
+        defer { fixture.close() }
+        _ = try await fixture.operation().fetch(fixture.url("success"))
+        let lock = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("core-lock.properties")
+        let line = try #require(String(contentsOf: lock, encoding: .utf8).split(separator: "\n").first { $0.hasPrefix("cmfa.version=") })
+        let agent = "ClashMetaForAndroid/\(line.dropFirst("cmfa.version=".count)).Meta"
+        #expect(try fixture.events().contains { $0["event"] == "request" && $0["agent"] == agent })
+    }
+
+    @Test func systemProxySettingsBecomeAddresses() {
+        func entry(_ type: CFString, _ host: String, _ port: Int) -> [String: Any] {
+            [kCFProxyTypeKey as String: type, kCFProxyHostNameKey as String: host, kCFProxyPortNumberKey as String: port]
+        }
+        #expect(SystemProxyRoute.address(entry(kCFProxyTypeHTTPS, "127.0.0.1", 7897)) == "http://127.0.0.1:7897")
+        #expect(SystemProxyRoute.address(entry(kCFProxyTypeSOCKS, "::1", 7891)) == "socks5h://[::1]:7891")
+        #expect(SystemProxyRoute.address([kCFProxyTypeKey as String: kCFProxyTypeNone]) == nil)
+        #expect(SystemProxyRoute.address(entry(kCFProxyTypeHTTPS, "127.0.0.1", 0)) == nil)
+    }
+
     @Test func sharedAddressPolicyMatchesEveryPlatformFixture() throws {
         let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("tests/fixtures/network/public-addresses.tsv")
@@ -201,17 +250,20 @@ struct SubscriptionFetchTests {
     func url(_ path: String, host: String = hostname) -> URL { URL(string: "https://\(host):\(port)/\(path)")! }
 
     func operation(trustFixture: Bool = true, allowFixtureLoopback: Bool = true, host: String = hostname,
-                   hostResolver: SubscriptionHostResolver? = nil) throws -> SubscriptionFetchOperation {
+                   headers: [String: [String]] = [:], hostResolver: SubscriptionHostResolver? = nil,
+                   proxy: (@Sendable (URL) -> String?)? = nil) throws -> SubscriptionFetchOperation {
         try fixture.appendingPathComponent("test-only-cert.pem").path.withCString { ca in
             try "\(host):\(port):127.0.0.1".withCString { resolve in
                 let options = WeaveHTTPOptions(certificate_authority_file: trustFixture ? ca : nil, resolve_entry: resolve,
                                                address_filter: allowFixtureLoopback ? fixtureLoopback : nil, user_agent: nil)
-                return try SubscriptionFetchOperation(options: options, hostResolver: hostResolver)
+                return try SubscriptionFetchOperation(options: options, headers: headers, hostResolver: hostResolver, proxy: proxy)
             }
         }
     }
 
     func dnsPort() throws -> Int { try Int(String(contentsOf: directory.appendingPathComponent("dns-port.txt"), encoding: .utf8))! }
+
+    func proxyPort() throws -> Int { try Int(String(contentsOf: directory.appendingPathComponent("proxy-port.txt"), encoding: .utf8))! }
 
     func events() throws -> [[String: String]] {
         let path = directory.appendingPathComponent("events.jsonl")

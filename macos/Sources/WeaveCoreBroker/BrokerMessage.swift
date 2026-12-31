@@ -29,12 +29,24 @@ public enum BrokerFailure: UInt8, Error, Sendable {
     case invalidRequest = 1, busy, unavailable, unauthorized, invalidProfile, startFailed, stopFailed, dnsFailed, blockFailed
 }
 
+public struct CoreTraffic: Equatable, Sendable {
+    public var upload, download: UInt32
+    public var totalUpload, totalDownload: UInt64
+
+    public init(upload: UInt32, download: UInt32, totalUpload: UInt64, totalDownload: UInt64) {
+        self.upload = upload
+        self.download = download
+        self.totalUpload = totalUpload
+        self.totalDownload = totalDownload
+    }
+}
+
 public enum BrokerReply: Equatable, Sendable {
     case state(BrokerState, mixedPort: UInt16?)
     case addresses([String])
     case failure(BrokerFailure)
-    /// Bytes during the last second.
-    case traffic(upload: UInt32, download: UInt32)
+    /// Bytes during the last second and since the core started.
+    case traffic(CoreTraffic)
     /// Zero when the exit did not answer.
     case latency(milliseconds: UInt32)
     case connections([CoreConnection])
@@ -48,7 +60,7 @@ public enum BrokerMessage {
     /// All subscriptions of one session together, plus its rules.
     public static let maxFrameBytes = maxProviderBytes + RoutingPlan.maxRuleSetBytes + 4 * 1024 * 1024
     public static let maxReplyBytes = 512 * 1024
-    private static let header = Data([0x57, 0x56, 0x42, 0x52, 4]) // WVBR, protocol version 4
+    private static let header = Data([0x57, 0x56, 0x42, 0x52, 5]) // WVBR, protocol version 5
 
     public static func encode(_ request: BrokerRequest) throws -> Data {
         var writer = Writer()
@@ -141,10 +153,12 @@ public enum BrokerMessage {
         case let .failure(error):
             writer.byte(0x83)
             writer.byte(error.rawValue)
-        case let .traffic(upload, download):
+        case let .traffic(value):
             writer.byte(0x84)
-            writer.uint32(upload)
-            writer.uint32(download)
+            writer.uint32(value.upload)
+            writer.uint32(value.download)
+            writer.uint64(value.totalUpload)
+            writer.uint64(value.totalDownload)
         case let .latency(milliseconds):
             writer.byte(0x85)
             writer.uint32(milliseconds)
@@ -200,8 +214,8 @@ public enum BrokerMessage {
             guard let failure = BrokerFailure(rawValue: try reader.byte()) else { throw BrokerFailure.invalidRequest }
             result = .failure(failure)
         case 0x84:
-            let upload = try reader.uint32()
-            result = .traffic(upload: upload, download: try reader.uint32())
+            result = .traffic(CoreTraffic(upload: try reader.uint32(), download: try reader.uint32(),
+                                          totalUpload: try reader.uint64(), totalDownload: try reader.uint64()))
         case 0x85: result = .latency(milliseconds: try reader.uint32())
         case 0x86:
             let count = Int(try reader.uint16())

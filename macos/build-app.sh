@@ -44,7 +44,7 @@ cp "$bin_root/WeaveMac" "$app_bundle/Contents/MacOS/WeaveMac"
 cp "$bin_root/WeaveCoreServiceHost" "$app_bundle/Contents/MacOS/WeaveCoreServiceHost"
 cp "$macos_root/Resources/io.weave.client.macos.core-service.plist" "$app_bundle/Contents/Library/LaunchDaemons/"
 cp "$macos_root/Resources/Weave.icns" "$app_bundle/Contents/Resources/Weave.icns"
-cp "$macos_root/Resources/WeaveImpressionTexture.webp" "$app_bundle/Contents/Resources/WeaveImpressionTexture.webp"
+cp -R "$macos_root/Resources/paintings" "$app_bundle/Contents/Resources/paintings"
 cp "$core_binary" "$app_bundle/Contents/Resources/mihomo"
 # The same routing data the Android app ships.
 mkdir -p "$app_bundle/Contents/Resources/geodata" "$app_bundle/Contents/Resources/services"

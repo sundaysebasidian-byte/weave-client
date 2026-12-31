@@ -17,9 +17,11 @@ struct WeaveHTTPRequest {
     uint8_t *body;
     size_t body_size, capacity, header_size;
     long status;
-    char *redirect, *ca_file, *resolve_entry, *user_agent;
+    char *redirect, *ca_file, *resolve_entry, *user_agent, *proxy;
+    struct curl_slist *headers;
+    long connect_timeout_ms;
     char usage[513], interval[33];
-    bool too_large, blocked_address;
+    bool too_large, blocked_address, synthetic_allowed;
     WeaveAddressFilter address_filter;
 };
 
@@ -92,7 +94,33 @@ void weave_http_destroy(WeaveHTTPRequest *request) {
     free(request->ca_file);
     free(request->resolve_entry);
     free(request->user_agent);
+    free(request->proxy);
+    curl_slist_free_all(request->headers);
     free(request);
+}
+
+const char *weave_http_default_user_agent(void) { return "ClashMetaForAndroid/2.11.38.Meta"; }
+
+bool weave_http_set_proxy(WeaveHTTPRequest *request, const char *proxy) {
+    char *copy = proxy ? strdup(proxy) : NULL;
+    if (proxy && !copy) return false;
+    free(request->proxy);
+    request->proxy = copy;
+    return true;
+}
+
+void weave_http_allow_synthetic_address(WeaveHTTPRequest *request, bool allowed) { request->synthetic_allowed = allowed; }
+void weave_http_set_connect_timeout(WeaveHTTPRequest *request, long milliseconds) { request->connect_timeout_ms = milliseconds; }
+
+void weave_http_clear_headers(WeaveHTTPRequest *request) {
+    curl_slist_free_all(request->headers);
+    request->headers = NULL;
+}
+
+bool weave_http_add_header(WeaveHTTPRequest *request, const char *line) {
+    struct curl_slist *list = curl_slist_append(request->headers, line);
+    if (list) request->headers = list;
+    return list != NULL;
 }
 
 void weave_http_cancel(WeaveHTTPRequest *request) { atomic_store(&request->cancelled, true); }
@@ -104,10 +132,20 @@ const char *weave_http_redirect(const WeaveHTTPRequest *request) { return reques
 const char *weave_http_usage(const WeaveHTTPRequest *request) { return request->usage[0] ? request->usage : NULL; }
 const char *weave_http_update_interval(const WeaveHTTPRequest *request) { return request->interval[0] ? request->interval : NULL; }
 
+// 198.18.0.0/15, which proxy apps answer DNS with and then carry to the real host themselves.
+static bool synthetic_ipv4(const struct sockaddr *address, socklen_t length) {
+    if (address->sa_family != AF_INET || length < sizeof(struct sockaddr_in)) return false;
+    const uint8_t *b = (const uint8_t *)&((const struct sockaddr_in *)address)->sin_addr;
+    return b[0] == 198 && (b[1] & 0xFE) == 18;
+}
+
 static curl_socket_t open_public_socket(void *context, curlsocktype purpose, struct curl_sockaddr *address) {
     WeaveHTTPRequest *request = context;
     if (weave_http_cancelled(request) || purpose != CURLSOCKTYPE_IPCXN || address->socktype != SOCK_STREAM) return CURL_SOCKET_BAD;
-    if (!request->address_filter(&address->addr, address->addrlen)) {
+    // A proxy is usually on this very Mac. It resolves the target itself, so there is no address to check.
+    bool allowed = request->proxy || request->address_filter(&address->addr, address->addrlen) ||
+        (request->synthetic_allowed && synthetic_ipv4(&address->addr, address->addrlen));
+    if (!allowed) {
         request->blocked_address = true;
         return CURL_SOCKET_BAD;
     }
@@ -186,18 +224,29 @@ WeaveHTTPResult weave_http_perform(WeaveHTTPRequest *request, const char *url, l
     SET(CURLOPT_REDIR_PROTOCOLS_STR, "https");
     SET(CURLOPT_FOLLOWLOCATION, 0L); // Swift validates each redirect before issuing the next request.
     SET(CURLOPT_DISALLOW_USERNAME_IN_URL, 1L);
-    SET(CURLOPT_PROXY, "");
+    SET(CURLOPT_PROXY, request->proxy ? request->proxy : "");
+    SET(CURLOPT_SUPPRESS_CONNECT_HEADERS, 1L);
     SET(CURLOPT_NETRC, (long)CURL_NETRC_IGNORED);
     SET(CURLOPT_NOSIGNAL, 1L);
-    SET(CURLOPT_CONNECTTIMEOUT_MS, timeout_ms < 10000 ? timeout_ms : 10000L);
+    long connect_ms = request->connect_timeout_ms > 0 ? request->connect_timeout_ms : 15000L;
+    SET(CURLOPT_CONNECTTIMEOUT_MS, timeout_ms < connect_ms ? timeout_ms : connect_ms);
     SET(CURLOPT_TIMEOUT_MS, timeout_ms);
     SET(CURLOPT_SSL_VERIFYPEER, 1L);
     SET(CURLOPT_SSL_VERIFYHOST, 2L);
     SET(CURLOPT_SSLVERSION, (long)CURL_SSLVERSION_TLSv1_2);
     SET(CURLOPT_HTTP_VERSION, (long)CURL_HTTP_VERSION_2TLS);
-    SET(CURLOPT_USERAGENT, request->user_agent ? request->user_agent : "Weave/0.1 (ClashMetaForAndroid compatible)");
-    headers = curl_slist_append(NULL, "Accept: application/yaml,text/yaml,text/plain;q=0.9,*/*;q=0.1");
-    if (!headers) { code = CURLE_OUT_OF_MEMORY; goto done; }
+    SET(CURLOPT_USERAGENT, request->user_agent ? request->user_agent : weave_http_default_user_agent());
+    const char *standard[] = {"Accept: application/yaml,text/yaml,application/json,text/plain;q=0.9,*/*;q=0.1", "Cache-Control: no-cache, no-transform"};
+    for (size_t index = 0; index < 2; index++) {
+        struct curl_slist *list = curl_slist_append(headers, standard[index]);
+        if (!list) { code = CURLE_OUT_OF_MEMORY; goto done; }
+        headers = list;
+    }
+    for (struct curl_slist *item = request->headers; item; item = item->next) {
+        struct curl_slist *list = curl_slist_append(headers, item->data);
+        if (!list) { code = CURLE_OUT_OF_MEMORY; goto done; }
+        headers = list;
+    }
     SET(CURLOPT_HTTPHEADER, headers);
     SET(CURLOPT_ACCEPT_ENCODING, "");
     SET(CURLOPT_MAXFILESIZE_LARGE, (curl_off_t)BODY_LIMIT);

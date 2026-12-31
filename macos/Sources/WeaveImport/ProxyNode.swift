@@ -33,6 +33,10 @@ public enum SkipReason: String, Codable, Sendable {
 public struct SkippedNode: Equatable, Sendable {
     public let name: String?
     public let reason: SkipReason
+    public init(_ name: String?, _ reason: SkipReason) {
+        self.name = name.map { String($0.prefix(80)) }
+        self.reason = reason
+    }
 }
 
 /// One entry cannot be used. Readers record it and carry on with the rest of the subscription.
@@ -274,7 +278,7 @@ struct NodeCollector {
     mutating func skip(_ name: String?, _ reason: SkipReason, _ failure: Error) {
         if firstFailure == nil { firstFailure = failure }
         let label = name.map { String(readableText($0).trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.maxLabel)) }
-        skipped.append(SkippedNode(name: label?.isEmpty == false ? label : nil, reason: reason))
+        skipped.append(SkippedNode(label?.isEmpty == false ? label : nil, reason))
     }
 
     func finish(_ emptyMessage: String) throws -> ConvertedNodes {

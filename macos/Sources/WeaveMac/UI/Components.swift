@@ -10,10 +10,10 @@ struct PageHeader<Trailing: View>: View {
         HStack(alignment: .center, spacing: 14) {
             Text(L(title))
                 .font(.custom("Songti SC", size: 34).weight(.bold))
-                .foregroundStyle(Color.weaveInk)
+                .foregroundStyle(Color.weaveCanvasInk)
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 12)
-            trailing()
+            trailing().environment(\.onPainting, WeavePalette.current.art != nil)
         }
     }
 }
@@ -34,7 +34,9 @@ struct WeavePage<Content: View>: View {
                 .padding(.horizontal, 28)
                 .padding(.top, 8)
                 .padding(.bottom, 28)
+                .modifier(MonetHeaderTracking())
         }
+        .coordinateSpace(name: MonetHeaderTracking.space)
     }
 }
 
@@ -114,6 +116,7 @@ extension WeaveRow where Leading == Image {
 
 /// The two or three way choice Android draws as one capsule.
 struct WeaveSegments<Value: Hashable>: View {
+    @Environment(\.onPainting) private var onPainting
     let values: [Value]
     let title: (Value) -> String
     let selected: Value
@@ -136,12 +139,13 @@ struct WeaveSegments<Value: Hashable>: View {
             }
         }
         .padding(3)
-        .background(Color.weaveSurfaceVariant.opacity(0.6), in: Capsule())
+        .background(onPainting ? Color.weavePaper : .weaveSurfaceVariant.opacity(0.6), in: Capsule())
         .fixedSize()
     }
 }
 
 struct WeaveIconButton: View {
+    @Environment(\.onPainting) private var onPainting
     let symbol: String
     let label: String
     var destructive = false
@@ -153,7 +157,7 @@ struct WeaveIconButton: View {
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(destructive ? Color.weaveError : Color.weaveInk)
                 .frame(width: 30, height: 30)
-                .background(Color.weaveSurfaceVariant.opacity(0.6), in: Circle())
+                .background(onPainting ? Color.weavePaper : .weaveSurfaceVariant.opacity(0.6), in: Circle())
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
