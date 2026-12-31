@@ -28,7 +28,13 @@ struct WeaveMacApp: App {
                 .task {
                     // Long enough for the window to draw before the keychain can block it.
                     try? await Task.sleep(for: .milliseconds(300))
+                    let firstLaunch = !model.launched
                     model.openLibrary()
+                    guard firstLaunch, !Task.isCancelled, model.preferences.canStartInMenu,
+                          model.vault.isLoaded, !model.vault.isReadOnly, !model.subscriptions.isEmpty,
+                          let window = WindowPresence.shared.mainWindow, window.attachedSheet == nil,
+                          !window.styleMask.contains(.fullScreen) else { return }
+                    window.performClose(nil)
                 }
         }
         .windowStyle(.titleBar)

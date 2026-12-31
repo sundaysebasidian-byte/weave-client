@@ -417,7 +417,7 @@ final class AppModel: ObservableObject {
         }
     }
 
-    private var launched = false
+    private(set) var launched = false
 
     /// Once per launch, after the subscriptions are read and an old system proxy is restored.
     func connectAtLaunchIfNeeded() {
