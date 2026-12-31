@@ -25,21 +25,27 @@ private final class Helper {
     private let output = Pipe()
     let port: UInt16
 
-    init(_ script: String) throws {
+    init(_ script: String) async throws {
         process.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
         process.arguments = ["-I", "-u", "-c", script]
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
         try process.run()
-        var line = Data()
-        while let byte = try output.fileHandleForReading.read(upToCount: 1), byte != Data([10]) { line += byte }
-        port = try #require(UInt16(String(decoding: line, as: UTF8.self)))
+        let file = output.fileHandleForReading
+        let line = await withCheckedContinuation { continuation in
+            Thread {
+                var line = Data()
+                while let byte = try? file.read(upToCount: 1), byte != Data([10]) { line += byte }
+                continuation.resume(returning: String(decoding: line, as: UTF8.self))
+            }.start()
+        }
+        port = try #require(UInt16(line))
     }
 
     /// Everything printed after the port.
     func finish() -> String {
         if process.isRunning { process.terminate() }
-        process.waitUntilExit()
+        process.waitForExit()
         return String(decoding: (try? output.fileHandleForReading.readToEnd()) ?? Data(), as: UTF8.self)
     }
 }
@@ -88,7 +94,7 @@ struct LiveChangesTests {
     private func payload(_ port: UInt16) -> String { "proxies: [{name: Fixture, type: http, server: 127.0.0.1, port: \(port)}]" }
 
     @Test func aReloadChangesNewRequestsAndKeepsOpenOnes() async throws {
-        let server = try Helper(origin)
+        let server = try await Helper(origin)
         defer { _ = server.finish() }
         let root = temporaryRoot()
         defer { try? FileManager.default.removeItem(at: root) }
@@ -167,7 +173,7 @@ struct LiveChangesTests {
     }
 
     @Test func aFixedPortIsUsedOrReportedAsTaken() async throws {
-        let server = try Helper(origin)
+        let server = try await Helper(origin)
         defer { _ = server.finish() }
         let root = temporaryRoot()
         defer { try? FileManager.default.removeItem(at: root) }
@@ -267,7 +273,7 @@ struct ExitQualityTests {
 
     /// A stand-in controller whose quicker node loses every third request.
     @Test func theGroupIsFixedOnTheNodeThatHoldsUp() async throws {
-        let controller = try Helper("""
+        let controller = try await Helper("""
         import http.server, json, socketserver, threading, time
         count = {}
         class H(http.server.BaseHTTPRequestHandler):

@@ -169,18 +169,34 @@ package enum CoreRuntime {
 
     /// The core only logs a port it cannot have, so this asks first.
     private static func requireFree(_ port: UInt16) throws {
-        do { _ = try bound(port) } catch { throw BrokerFailure.portInUse }
+        do { _ = try bound(port, reusing: true) } catch { throw BrokerFailure.portInUse }
     }
 
-    private static func unusedPort() throws -> UInt16 { try bound(0) }
+    private static let handedOut = NSLock()
+    nonisolated(unsafe) private static var recentPorts: [UInt16] = []
 
-    private static func bound(_ port: UInt16) throws -> UInt16 {
+    /// A port is chosen some time before the core listens on it. One below the range the system uses
+    /// for outgoing connections cannot be taken by one meanwhile, nor by another session starting here.
+    private static func unusedPort() throws -> UInt16 {
+        try handedOut.withLock {
+            for _ in 0..<64 {
+                let port = UInt16.random(in: 20_000...49_000)
+                guard !recentPorts.contains(port), (try? bound(port, reusing: false)) != nil else { continue }
+                recentPorts = recentPorts.suffix(255) + [port]
+                return port
+            }
+            throw WeaveMacError.message("无法分配本地代理端口")
+        }
+    }
+
+    @discardableResult
+    private static func bound(_ port: UInt16, reusing: Bool) throws -> UInt16 {
         let descriptor = socket(AF_INET, SOCK_STREAM, 0)
         guard descriptor >= 0 else { throw WeaveMacError.message("无法分配本地代理端口") }
         defer { close(descriptor) }
         // As the core does, so connections still closing from the last session do not count.
         var reuse: Int32 = 1
-        if port != 0 { setsockopt(descriptor, SOL_SOCKET, SO_REUSEADDR, &reuse, socklen_t(MemoryLayout<Int32>.size)) }
+        if reusing { setsockopt(descriptor, SOL_SOCKET, SO_REUSEADDR, &reuse, socklen_t(MemoryLayout<Int32>.size)) }
         var address = sockaddr_in()
         address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
         address.sin_family = sa_family_t(AF_INET)

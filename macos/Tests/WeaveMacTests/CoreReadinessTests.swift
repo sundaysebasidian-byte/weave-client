@@ -12,7 +12,7 @@ struct CoreReadinessTests {
         defer { fixture.close() }
         let runtime = try fixture.runtime()
         let core = try fixture.launch(runtime)
-        defer { if core.isRunning { core.terminate(); core.waitUntilExit() } }
+        defer { if core.isRunning { core.terminate(); core.waitForExit() } }
         var finished = false
         let starting = Task {
             defer { finished = true }
@@ -174,7 +174,7 @@ struct CoreReadinessTests {
         }
 
         func close() {
-            if server.isRunning { server.terminate(); server.waitUntilExit() }
+            if server.isRunning { server.terminate(); server.waitForExit() }
             try? FileManager.default.removeItem(at: root)
         }
     }

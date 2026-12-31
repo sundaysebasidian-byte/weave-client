@@ -19,7 +19,7 @@ struct RuntimeDirectoryTests {
         process.standardError = output
         try process.run()
         let diagnostics = output.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
+        process.waitForExit()
         #expect(process.terminationStatus == 0, Comment(rawValue: String(decoding: diagnostics, as: UTF8.self)))
     }
     @Test func sessionsArePrivateAndActiveLeasesCannotBeReclaimed() throws {
@@ -50,11 +50,11 @@ struct RuntimeDirectoryTests {
         child.arguments = ["5"]
         child.standardInput = directory.lease
         try child.run()
-        defer { if child.isRunning { child.terminate(); child.waitUntilExit() } }
+        defer { if child.isRunning { child.terminate(); child.waitForExit() } }
         try directory.lease.close() // Simulates loss of the parent process's lease.
         #expect(try RuntimeDirectory.reclaimOrphans(root: root) == 0)
         child.terminate()
-        child.waitUntilExit()
+        child.waitForExit()
         // Tests that start a core run in parallel. A process being spawned holds a copy of every
         // descriptor, close-on-exec ones too, until its exec finishes, so the lock can outlive the child
         // briefly. A leaked lease would keep it for good and still fail here.
