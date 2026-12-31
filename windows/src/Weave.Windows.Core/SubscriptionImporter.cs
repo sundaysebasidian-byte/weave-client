@@ -282,7 +282,8 @@ public sealed class SubscriptionImporter : IDisposable
         if (proxy is not null) direct.CancelAfter(TimeSpan.FromSeconds(10));
         HttpRequestException failure;
         try { return new(await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, direct.Token).ConfigureAwait(false), null); }
-        catch (HttpRequestException error) when (proxy is not null && !Refused(error)) { failure = error; }
+        // TLS failures stay eligible: a poisoned address or a reset on the server name shows up as one.
+        catch (HttpRequestException error) when (proxy is not null && !Refused(error) && !Answered(error)) { failure = error; }
         catch (OperationCanceledException error) when (!token.IsCancellationRequested && proxy is not null)
         { failure = new HttpRequestException(L.T("订阅下载超时"), error); }
         if (!await ProxyMayTryAsync(uri, token).ConfigureAwait(false)) throw failure;
@@ -302,6 +303,10 @@ public sealed class SubscriptionImporter : IDisposable
             if (error is RefusedAddressException) return true;
         return false;
     }
+
+    // The server was reached and replied with something unusable; another route would get the same.
+    private static bool Answered(HttpRequestException error) =>
+        error.HttpRequestError is HttpRequestError.InvalidResponse or HttpRequestError.ConfigurationLimitExceeded;
 
     // The direct attempt may have timed out before it looked the name up, so what is known here is checked again.
     private async Task<bool> ProxyMayTryAsync(Uri uri, CancellationToken token)

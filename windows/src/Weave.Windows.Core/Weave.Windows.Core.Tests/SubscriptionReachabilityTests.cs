@@ -132,7 +132,8 @@ public sealed class SubscriptionReachabilityTests
     [InlineData(null)] // local DNS will not answer
     [InlineData("93.184.216.34")] // a real or a poisoned public answer
     [InlineData("198.18.0.7")] // another app's stand-in
-    public async Task AnUnreachableHostIsAskedForThroughTheProxyByName(string? answer)
+    [InlineData("93.184.216.34", HttpRequestError.SecureConnectionError)] // wrong certificate or a reset on the name
+    public async Task AnUnreachableHostIsAskedForThroughTheProxyByName(string? answer, HttpRequestError kind = HttpRequestError.ConnectionError)
     {
         using var proxy = Listening();
         var asked = Task.Run(async () =>
@@ -144,7 +145,7 @@ public sealed class SubscriptionReachabilityTests
             await client.GetStream().WriteAsync("HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"u8.ToArray());
             return line;
         });
-        using var importer = new SubscriptionImporter(Failing(),
+        using var importer = new SubscriptionImporter(Failing(kind),
             (_, _) => answer is null ? Task.FromException<IPAddress[]>(new SocketException((int)SocketError.HostNotFound))
                 : Task.FromResult(Addresses(answer)),
             _ => Through(proxy));
@@ -152,6 +153,17 @@ public sealed class SubscriptionReachabilityTests
         var error = await Assert.ThrowsAsync<HttpRequestException>(() => importer.ImportUrlAsync("x", "https://blocked.example.com/sub"));
         Assert.Equal("unreachable", error.Message);
         Assert.StartsWith("CONNECT blocked.example.com:443", await asked.WaitAsync(TimeSpan.FromSeconds(10)));
+    }
+
+    [Theory]
+    [InlineData(HttpRequestError.InvalidResponse)]
+    [InlineData(HttpRequestError.ConfigurationLimitExceeded)]
+    public async Task AnUnusableReplyIsNotRetriedThroughTheProxy(HttpRequestError kind)
+    {
+        using var proxy = Listening();
+        using var importer = new SubscriptionImporter(Failing(kind), (_, _) => Task.FromResult(Addresses("93.184.216.34")), _ => Through(proxy));
+        await Assert.ThrowsAsync<HttpRequestException>(() => importer.ImportUrlAsync("x", "https://blocked.example.com/sub"));
+        Assert.False(proxy.Pending());
     }
 
     [Fact]
@@ -181,7 +193,8 @@ public sealed class SubscriptionReachabilityTests
 
     private static WebProxy Through(TcpListener proxy) => new($"http://127.0.0.1:{((IPEndPoint)proxy.LocalEndpoint).Port}");
 
-    private static HttpClient Failing() => new(new Fake(_ => throw new HttpRequestException("unreachable")));
+    private static HttpClient Failing(HttpRequestError kind = HttpRequestError.ConnectionError) =>
+        new(new Fake(_ => throw new HttpRequestException(kind, "unreachable")));
 
     private sealed class Fake(Func<HttpRequestMessage, string?> body) : HttpMessageHandler
     {
