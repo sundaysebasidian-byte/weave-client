@@ -35,7 +35,13 @@ struct WeaveShell<Content: View>: View {
             content()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .background(Color.weaveCanvas.ignoresSafeArea())
+        .background {
+            if let art = WeavePalette.current.art {
+                MonetBackdrop(art: art, page: destination).ignoresSafeArea()
+            } else {
+                Color.weaveCanvas.ignoresSafeArea()
+            }
+        }
     }
 
     private var rail: some View {

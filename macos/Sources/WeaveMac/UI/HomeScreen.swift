@@ -91,7 +91,13 @@ struct HomeScreen: View {
                 .onTapGesture { if display.state.isConnected { actions.measure() } }
                 .padding(.vertical, 8)
 
-            if display.state.isConnected { metrics.padding(.horizontal, 36) }
+            if display.state.isConnected {
+                if painted {
+                    metrics.padding(.horizontal, 20).padding(.vertical, 14).weaveRaised(radius: 24).padding(.horizontal, 28)
+                } else {
+                    metrics.padding(.horizontal, 36)
+                }
+            }
 
             Spacer(minLength: 12)
             capsule.frame(maxWidth: 560).padding(.horizontal, 28)
@@ -100,15 +106,17 @@ struct HomeScreen: View {
         .padding(.bottom, 20)
     }
 
+    private var painted: Bool { WeavePalette.current.art != nil }
+
     private var status: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(L(display.headline))
                 .font(.custom("Songti SC", size: 50).weight(.bold))
-                .foregroundStyle(display.unreachable ? Color.weaveError : Color.weaveInk)
+                .foregroundStyle(display.unreachable && !painted ? Color.weaveError : .weaveCanvasInk)
                 .accessibilityAddTraits(.isHeader)
             detail
                 .font(.system(size: 15))
-                .foregroundStyle(display.state == .failed ? Color.weaveError : Color.weaveMuted)
+                .foregroundStyle(painted ? Color.weaveCanvasInk : display.state == .failed ? .weaveError : .weaveMuted)
                 .lineLimit(3)
                 .frame(maxWidth: 520, alignment: .leading)
             if display.needsService, display.state == .failed {

@@ -84,7 +84,7 @@ enum DirectSubscriptionImporter {
     /// an update never replaces a subscription with half of it.
     static func read(_ fetched: FetchedSubscription, account: ProfileAccount?, core: URL?, complete: Bool, userAgent: String = "",
                      hostResolver: SubscriptionHostResolver? = nil) async throws -> ImportedSubscriptionPayload {
-        let content = try await Task.detached(priority: .userInitiated) { try content(fetched, account: account) }.value
+        let content = try await Task.detached(priority: .userInitiated) { try Self.content(fetched, account: account) }.value
         var downloads: [SubscriptionContent.Collection: SubscriptionContent.Download] = [:]
         var remaining = maxPayloadBytes
         for collection in content.collections where downloads[collection] == nil {

@@ -24,7 +24,7 @@ struct SettingsView: View {
 
     private var appearance: some View {
         WeaveGroup(title: "外观与语言") {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 92), spacing: 10)], spacing: 12) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 128), spacing: 12)], spacing: 14) {
                 ForEach(WeavePalette.allCases) { palette in
                     swatch(palette)
                 }
@@ -41,36 +41,26 @@ struct SettingsView: View {
     }
 
     private func swatch(_ palette: WeavePalette) -> some View {
-        let light = palette.colors(dark: palette == .dark)
-        let dark = palette.colors(dark: palette.appearance != .aqua)
+        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
         let selected = preferences.palette == palette
         return Button { preferences.palette = palette } label: {
             VStack(spacing: 6) {
-                HStack(spacing: 0) {
-                    half(light)
-                    half(dark)
-                }
-                .frame(width: 44, height: 44)
-                .clipShape(Circle())
-                .overlay(Circle().strokeBorder(selected ? Color.weaveInk : Color.weaveStroke, lineWidth: selected ? 2 : 1))
+                PaletteArtwork(palette: palette)
+                    .frame(height: 64)
+                    .clipShape(shape)
+                    .overlay(shape.strokeBorder(selected ? Color.weaveInk : Color.weaveStroke, lineWidth: selected ? 2 : 0.5))
                 Text(L(palette.title))
-                    .font(.system(size: 11, weight: selected ? .semibold : .regular))
+                    .font(.system(size: 12, weight: selected ? .semibold : .regular))
                     .foregroundStyle(selected ? Color.weaveInk : Color.weaveMuted)
                     .multilineTextAlignment(.center)
-                    .lineLimit(2, reservesSpace: true)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
             }
             .frame(maxWidth: .infinity)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-
-    private func half(_ colors: WeaveColors) -> some View {
-        ZStack {
-            Color(hex: colors.canvas)
-            Circle().fill(Color(hex: colors.primary)).frame(width: 12, height: 12)
-        }
     }
 
     private var general: some View {

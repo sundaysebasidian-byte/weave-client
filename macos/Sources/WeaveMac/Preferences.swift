@@ -76,6 +76,7 @@ final class AppPreferences: ObservableObject {
 
     private func applyPalette() {
         WeavePalette.current = palette
+        if palette.art == nil { MonetArt.release() }
         NSApplication.shared.appearance = palette.appearance.flatMap(NSAppearance.init(named:))
     }
 

@@ -64,6 +64,21 @@ struct HomeScreenTests {
                            to: directory.appendingPathComponent("\(name)-\(appearance == .aqua ? "light" : "dark").png"))
             }
         }
+        for palette in [WeavePalette.sunrise, .waterLilies, .poppy, .twilight] {
+            WeavePalette.current = palette
+            for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+                let mode = appearance == .aqua ? "light" : "dark"
+                try render(WeaveShell(destination: .constant(.connection)) {
+                    HomeScreen(display: appearance == .aqua ? connected : idle, active: false).padding(.top, 52)
+                }, size: NSSize(width: 1080, height: 720), appearance: appearance,
+                           to: directory.appendingPathComponent("painted-\(palette)-\(mode).png"))
+            }
+        }
+        WeavePalette.current = .sunrise
+        try render(WeaveShell(destination: .constant(.connection)) {
+            HomeScreen(display: failed, active: false).padding(.top, 52)
+        }, size: NSSize(width: 1440, height: 900), appearance: .aqua, to: directory.appendingPathComponent("painted-failed-wide.png"))
+        WeavePalette.current = .system
         defer { Localization.current = .zhHans }
         for language in [WeaveLanguage.en, .de] {
             Localization.current = language
@@ -122,6 +137,18 @@ struct HomeScreenTests {
                         to: directory.appendingPathComponent(
                             "\(destination)-\(language.rawValue)-\(appearance == .aqua ? "light" : "dark").png"))
                 }
+            }
+        }
+        Localization.current = .zhHans
+        model.preferences.language = .zhHans
+        defer { WeavePalette.current = .system }
+        for palette in [WeavePalette.sunrise, .waterLilies, .poppy, .twilight] {
+            WeavePalette.current = palette
+            for appearance in palette == .twilight ? [NSAppearance.Name.aqua, .darkAqua] : [.aqua] {
+                try render(WeaveShell(destination: .constant(.settings)) { SettingsView().padding(.top, 52) }
+                    .environment(\.weavePage, .settings).environmentObject(model).environmentObject(vault),
+                    size: NSSize(width: 1080, height: 720), appearance: appearance,
+                    to: directory.appendingPathComponent("painted-settings-\(palette)-\(appearance == .aqua ? "light" : "dark").png"))
             }
         }
     }

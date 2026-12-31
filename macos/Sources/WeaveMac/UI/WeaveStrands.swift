@@ -80,6 +80,9 @@ struct WeaveStrands: View {
         return stage == .idle ? 1.0 / 12 : 1.0 / 30
     }
 
+    private var art: MonetArt? { WeavePalette.current.art }
+    private var line: Color { art == nil ? .weavePrimary : .weaveCanvasInk }
+
     private func draw(_ context: GraphicsContext, _ size: CGSize, _ values: StrandMotion.Values, clock t: CGFloat) {
         let w = size.width, h = size.height
         let x0 = w * 0.06, x1 = w * 0.94
@@ -90,10 +93,10 @@ struct WeaveStrands: View {
         let drawn = OneStroke.visiblePoints(reveal: values.reveal, writing: writing)
         let stroke = OneStroke(x0: x0, x1: x1, base: h / 2 + 0.62 * radius, radius: radius, window: window,
                                drift: 5 * (1 - 0.8 * values.tension), driftPhase: -2 * .pi * 0.06 * t,
-                               sag: values.fray * h * 0.22, drawn: drawn, maxWidth: 2.3, minWidth: 0.25)
-        let ink = stage == .frayed ? Color.weaveMuted.opacity(0.5) : Color.weavePrimary
+                               sag: values.fray * h * 0.22, drawn: drawn, maxWidth: art == nil ? 2.3 : 3.2, minWidth: art == nil ? 0.25 : 0.5)
+        let ink = stage == .frayed ? (art == nil ? Color.weaveMuted.opacity(0.5) : .weaveCanvasInk.opacity(0.7)) : line
 
-        drawWarp(context, size)
+        if art == nil { drawWarp(context, size) }
         drawCompanions(context, stroke, x0: x0, x1: x1, window: window, amount: writing ? values.reveal : 1,
                        clock: t, limit: values.part > 0.5 ? min(drawn, OneStroke.count / 2) : drawn)
 
@@ -107,7 +110,7 @@ struct WeaveStrands: View {
             if values.part < 1 { context.fill(outline(stroke, middle + space, last), with: .color(ink.opacity(1 - values.part))) }
             var i = middle + space
             while i < last {
-                context.fill(outline(stroke, i, min(i + 2, last)), with: .color(Color.weaveError.opacity(values.part)))
+                context.fill(outline(stroke, i, min(i + 2, last)), with: .color((art == nil ? Color.weaveError : line).opacity(values.part)))
                 i += 5
             }
         }
@@ -123,7 +126,10 @@ struct WeaveStrands: View {
            let crossing = OneStroke.crossing(span: (x1 - x0) * window, radius: radius) {
             let j = Int((((0.5 - window / 2) + window * (1 - crossing)) * CGFloat(OneStroke.count - 1)).rounded())
             if j + 4 < drawn {
-                context.fill(outline(stroke, j - 2, j + 2, extra: 1.4), with: .color(Color.weaveCanvas))
+                // Cut out rather than painted over, so any background shows through the gap.
+                var cut = context
+                cut.blendMode = .destinationOut
+                cut.fill(outline(stroke, j - 2, j + 2, extra: 1.4), with: .color(.black))
                 context.fill(outline(stroke, j - 4, j + 4), with: .color(ink))
             }
         }
@@ -162,12 +168,12 @@ struct WeaveStrands: View {
                 if open { path.addLine(to: point) } else { path.move(to: point) }
                 open = true
             }
-            let color = Color.weavePrimary.opacity(alpha)
+            let color = line.opacity(art == nil ? alpha : min(1, alpha * 1.5))
             context.stroke(path, with: .linearGradient(
                 Gradient(stops: [.init(color: color.opacity(0), location: 0), .init(color: color, location: 0.18),
                                  .init(color: color, location: 0.82), .init(color: color.opacity(0), location: 1)]),
                 startPoint: CGPoint(x: x0, y: 0), endPoint: CGPoint(x: x1, y: 0)),
-                style: StrokeStyle(lineWidth: 0.6, lineCap: .round))
+                style: StrokeStyle(lineWidth: art == nil ? 0.6 : 0.85, lineCap: .round))
         }
     }
 
@@ -180,7 +186,7 @@ struct WeaveStrands: View {
             let to = min(stroke.points.count - 1, Int((centre + reach).rounded()))
             guard to > from else { continue }
             context.fill(outline(stroke, from, to, extra: 0.15 + 0.08 * CGFloat(wash)),
-                         with: .color(Color.weaveGood.opacity(0.3 * strength)))
+                         with: .color((art.map { Color(hex: $0.glint) } ?? .weaveGood).opacity(0.3 * strength)))
         }
     }
 

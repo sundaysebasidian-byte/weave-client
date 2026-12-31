@@ -173,7 +173,9 @@ private struct MainView: View {
         for item: MacDestination
     ) -> some View {
         content
-            .background(Color.weaveCanvas)
+            // The painted themes draw their picture once behind every page.
+            .background(WeavePalette.current.art == nil ? Color.weaveCanvas : .clear)
+            .environment(\.weavePage, item)
             // A tiny non-zero opacity keeps SwiftUI from deferring the first render
             // of hidden ScrollViews; the active page is opaque and covers them.
             .opacity(destination == item ? 1 : 0.001)
@@ -625,7 +627,9 @@ private struct TransferView: View {
                     .foregroundStyle(Color.weaveMuted)
             }
             .padding(28)
+            .modifier(MonetHeaderTracking())
         }
+        .coordinateSpace(name: MonetHeaderTracking.space)
     }
 }
 
