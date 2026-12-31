@@ -16,6 +16,10 @@ struct HomeDisplay: Equatable {
     var coreAvailable = true
     var needsService = false
     var mode = RoutingSettings.Mode.rule
+    var groups: [CustomGroup] = []
+    var mainGroup: UUID?
+
+    var groupName: String? { mainGroup.flatMap { id in groups.first { $0.id == id }?.name } }
 
     var subscription: MacSubscription? { subscriptions.first { $0.id == selectedSubscriptionID } }
     var unreachable: Bool { state.isConnected && reading.latency == .failed }
@@ -57,6 +61,7 @@ struct HomeActions {
     var toggle: @MainActor () -> Void = {}
     var selectSubscription: @MainActor (UUID?) -> Void = { _ in }
     var selectNode: @MainActor (String?) -> Void = { _ in }
+    var selectGroup: @MainActor (UUID) -> Void = { _ in }
     var setTun: @MainActor (Bool) -> Void = { _ in }
     var setMode: @MainActor (RoutingSettings.Mode) -> Void = { _ in }
     var measure: @MainActor () -> Void = {}
@@ -201,7 +206,7 @@ struct HomeScreen: View {
     }
 
     private var exit: some View {
-        let name = display.selectedNode.map(ClashNodeNames.display)
+        let name = display.groupName ?? display.selectedNode.map(ClashNodeNames.display)
         let monogram = name.flatMap(ExitMonogram.of)
         return HStack(spacing: 8) {
             ZStack {
@@ -221,6 +226,7 @@ struct HomeScreen: View {
                     .font(.system(size: 15, weight: .medium))
                     .foregroundStyle(Color.weaveInk)
                 Text(display.subscriptions.isEmpty ? L("链接、二维码或配置文件")
+                     : display.groupName != nil ? L("我的策略组")
                      : display.subscription.map { "\($0.name) · \(L("%@ 个节点", $0.nodeCount))" } ?? L("请选择订阅"))
                     .font(.system(size: 12))
                     .foregroundStyle(Color.weaveMuted)
@@ -324,6 +330,10 @@ private struct ExitPopover: View {
                 .background(Color.weaveCanvas, in: RoundedRectangle(cornerRadius: 10))
             ScrollView {
                 LazyVStack(spacing: 5) {
+                    if !display.groups.isEmpty {
+                        ForEach(display.groups) { group($0) }
+                        Divider().padding(.vertical, 3)
+                    }
                     option(L("自动选择"), L("按延迟自动测试"), node: nil)
                     ForEach(nodes, id: \.self) { option(ClashNodeNames.display($0), nil, node: $0) }
                 }
@@ -334,10 +344,17 @@ private struct ExitPopover: View {
         .frame(width: 340)
     }
 
+    private func group(_ value: CustomGroup) -> some View {
+        row(value.name, L(value.strategy.title), selected: display.mainGroup == value.id) { actions.selectGroup(value.id) }
+    }
+
     private func option(_ title: String, _ subtitle: String?, node: String?) -> some View {
-        let selected = display.selectedNode == node
-        return Button {
-            actions.selectNode(node)
+        row(title, subtitle, selected: display.mainGroup == nil && display.selectedNode == node) { actions.selectNode(node) }
+    }
+
+    private func row(_ title: String, _ subtitle: String?, selected: Bool, choose: @escaping () -> Void) -> some View {
+        Button {
+            choose()
             dismiss()
         } label: {
             HStack(spacing: 10) {

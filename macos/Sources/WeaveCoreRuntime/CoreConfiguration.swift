@@ -1,6 +1,7 @@
 import Darwin
 import Foundation
 import WeaveCoreBroker
+import WeaveImport
 import Yams
 
 /// Turns one session's subscriptions and routing plan into the core's configuration.
@@ -13,7 +14,8 @@ package struct CoreConfiguration {
     private(set) var target = ""
     private let plan: RoutingPlan
     private let prefix = UUID().uuidString
-    private var groups: [(name: String, members: [String], fixed: Bool)] = []
+    /// A nil strategy is the session's choice; `select` keeps the listed node.
+    private var groups: [(name: String, members: [String], kind: RoutingPlan.Group.Kind?)] = []
     private var rules: [String] = []
     private var ruleProviders: [(name: String, behavior: String, payload: [String])] = []
     /// Node names of each subscription as the user knows them, mapped to the names in the core.
@@ -55,6 +57,8 @@ package struct CoreConfiguration {
             throw WeaveMacError.message("所选节点已不存在，请重新选择")
         }
         target = try group(provider: 0, node: selectedNodeName)
+        try buildCustomGroups()
+        if let main = plan.mainGroup { target = customName(main) }
         try buildRules()
     }
 
@@ -72,8 +76,45 @@ package struct CoreConfiguration {
             name = "\(prefix).\(provider).auto"
             members = order[provider]
         }
-        if !groups.contains(where: { $0.name == name }) { groups.append((name, members, node != nil)) }
+        if !groups.contains(where: { $0.name == name }) { groups.append((name, members, node != nil ? .manual : nil)) }
         return name
+    }
+
+    private func customName(_ index: UInt8) -> String { "\(prefix).custom\(index)" }
+
+    private func coreName(_ member: RoutingPlan.Member) throws -> String {
+        guard Int(member.provider) < renamed.count, let name = renamed[Int(member.provider)][member.node] else {
+            throw WeaveMacError.message("策略组里的节点已不存在，请重新编辑策略组")
+        }
+        return name
+    }
+
+    private mutating func buildCustomGroups() throws {
+        var positions: [String: Int] = [:]
+        for (index, name) in document.names.enumerated() { positions[name] = index }
+        var taken = Set(document.names)
+        for (number, custom) in plan.groups.enumerated() {
+            var members = try custom.members.map(coreName)
+            // A copy of a node that is dialed through the previous one, as chains need their own.
+            func copy(_ name: String, through dialer: String) throws -> String {
+                guard let position = positions[name] else { throw invalid }
+                var copied = "\(name) \u{21E2}\(number + 1)"
+                while taken.contains(copied) { copied += " " }
+                taken.insert(copied)
+                var node = document.proxies[position]
+                node["name"] = Node(copied, Tag(.str))
+                node["dialer-proxy"] = Node(dialer, Tag(.str))
+                document.names.append(copied)
+                document.proxies.append(node)
+                return copied
+            }
+            if let first = custom.hops.first {
+                var dialer = try coreName(first)
+                for hop in custom.hops.dropFirst() { dialer = try copy(coreName(hop), through: dialer) }
+                members = try members.map { try copy($0, through: dialer) }
+            }
+            groups.append((customName(UInt8(number)), members, custom.kind))
+        }
     }
 
     private mutating func destination(_ exit: RoutingPlan.Exit) throws -> String {
@@ -82,6 +123,8 @@ package struct CoreConfiguration {
         case .direct: "DIRECT"
         case .reject: "REJECT"
         case let .group(provider, node): try group(provider: Int(provider), node: node)
+        case let .custom(index):
+            if Int(index) < plan.groups.count { customName(index) } else { throw invalid }
         }
     }
 
@@ -108,20 +151,16 @@ package struct CoreConfiguration {
             break
         }
         for rule in plan.rules {
-            let exit = try destination(rule.exit)
-            switch rule.matcher {
-            case .app:
-                rules.append("PROCESS-PATH-REGEX,\(try Self.appPattern(rule.value)),\(exit)")
-            case .domain:
-                rules.append("DOMAIN,\(try Self.domain(rule.value)),\(exit)")
-            case .suffix:
-                rules.append("DOMAIN-SUFFIX,\(try Self.domain(rule.value)),\(exit)")
-            case .keyword:
-                rules.append("DOMAIN-KEYWORD,\(try Self.domain(rule.value)),\(exit)")
-            case .cidr:
-                let (network, isV6) = try Self.network(rule.value)
-                rules.append("\(isV6 ? "IP-CIDR6" : "IP-CIDR"),\(network),\(exit),no-resolve")
+            rules.append(try Self.line(rule, exit: try destination(rule.exit)))
+        }
+        for (index, set) in plan.ruleSets.enumerated() {
+            guard let behavior = [RuleSets.Behavior.domain, .ipcidr, .classical].enumerated().first(where: { $0.offset == Int(set.behavior) })?.element else {
+                throw invalid
             }
+            let payload = try set.entries.map { try RuleSets.normalize($0, behavior: behavior) }
+            ruleProviders.append(("set-\(index)", behavior.rawValue, payload))
+            let exit = try destination(set.exit)
+            rules.append("RULE-SET,set-\(index),\(exit)" + (behavior == .ipcidr ? ",no-resolve" : ""))
         }
         for service in plan.services {
             guard !service.id.isEmpty, service.id.utf8.allSatisfy({ (97...122).contains($0) || $0 == 45 }),
@@ -145,6 +184,63 @@ package struct CoreConfiguration {
                       "GEOSITE,cn,DIRECT", "GEOIP,CN,DIRECT,no-resolve"]
         }
         rules.append("MATCH,\(target)")
+    }
+
+    private static func line(_ rule: RoutingPlan.Rule, exit: String) throws -> String {
+        let condition: String
+        var option = ""
+        func token(_ value: String) throws -> String {
+            guard RuleSets.validToken(value) else { throw WeaveMacError.message("分流规则无效，请检查后重试") }
+            return value
+        }
+        switch rule.matcher {
+        case .app: condition = "PROCESS-PATH-REGEX,\(try appPattern(rule.value))"
+        case .domain: condition = "DOMAIN,\(try domain(rule.value))"
+        case .suffix: condition = "DOMAIN-SUFFIX,\(try domain(rule.value))"
+        case .keyword: condition = "DOMAIN-KEYWORD,\(try domain(rule.value))"
+        case .cidr:
+            let (network, isV6) = try network(rule.value)
+            condition = "\(isV6 ? "IP-CIDR6" : "IP-CIDR"),\(network)"
+            option = ",no-resolve"
+        case .port: condition = "DST-PORT,\(try ports(rule.value))"
+        case .network: condition = "NETWORK,\(try transport(rule.value))"
+        case .process: condition = "PROCESS-NAME,\(try token(rule.value))"
+        case .geosite: condition = "GEOSITE,\(try token(rule.value))"
+        case .geoip:
+            condition = "GEOIP,\(try token(rule.value))"
+            option = ",no-resolve"
+        }
+        var extra: [String] = []
+        if !rule.port.isEmpty { extra.append("(DST-PORT,\(try ports(rule.port)))") }
+        if !rule.transport.isEmpty { extra.append("(NETWORK,\(try transport(rule.transport)))") }
+        if extra.isEmpty { return "\(condition),\(exit)\(option)" }
+        return "AND,((\(condition)\(option)),\(extra.joined(separator: ","))),\(exit)"
+    }
+
+    package static func ports(_ value: String) throws -> String {
+        guard RuleSets.validPorts(value) else { throw WeaveMacError.message("端口应为 1-65535 的数字或范围") }
+        return value
+    }
+
+    package static func transport(_ value: String) throws -> String {
+        guard ["tcp", "udp"].contains(value.lowercased()) else { throw WeaveMacError.message("网络协议只能是 tcp 或 udp") }
+        return value.uppercased()
+    }
+
+    /// A name for fixed hosts and DNS policy, optionally with a leading wildcard.
+    package static func overrideDomain(_ value: String) throws -> String {
+        let name = value.lowercased()
+        if name.hasPrefix("+.") { return "+." + (try domain(String(name.dropFirst(2)))) }
+        if name.hasPrefix("*.") { return "*." + (try domain(String(name.dropFirst(2)))) }
+        return try domain(name)
+    }
+
+    package static func address(_ value: String) throws -> String {
+        var ipv4 = in_addr(), ipv6 = in6_addr()
+        guard value.withCString({ inet_pton(AF_INET, $0, &ipv4) == 1 || inet_pton(AF_INET6, $0, &ipv6) == 1 }) else {
+            throw WeaveMacError.message("Hosts 的地址必须是 IP")
+        }
+        return value
     }
 
     private var invalid: WeaveMacError { .message("分流规则无效，请检查后重试") }
@@ -287,7 +383,24 @@ package struct CoreConfiguration {
         yaml += "  default-nameserver: ['223.5.5.5', '119.29.29.29']\n"
         yaml += "  nameserver: \(servers)\n"
         yaml += "  proxy-server-nameserver: \(china)\n"
-        if directCN { yaml += "  nameserver-policy:\n    'geosite:cn': \(china)\n" }
+        var policy: [(String, String)] = directCN ? [("geosite:cn", china)] : []
+        for item in plan.dnsPolicy {
+            policy.append((try Self.overrideDomain(item.domain), try Self.json([try Self.resolver(item.value)])))
+        }
+        if !policy.isEmpty {
+            yaml += "  nameserver-policy:\n"
+            for (name, servers) in policy { yaml += "    '\(name)': \(servers)\n" }
+        }
+        if !plan.hosts.isEmpty {
+            yaml += "  use-hosts: true\nhosts:\n"
+            var addresses: [(String, [String])] = []
+            for item in plan.hosts {
+                let name = try Self.overrideDomain(item.domain), address = try Self.address(item.value)
+                if let index = addresses.firstIndex(where: { $0.0 == name }) { addresses[index].1.append(address) }
+                else { addresses.append((name, [address])) }
+            }
+            for (name, list) in addresses { yaml += "  '\(name)': \(try Self.json(list))\n" }
+        }
         yaml += """
         sniffer:
           enable: true
@@ -309,11 +422,11 @@ package struct CoreConfiguration {
         yaml += "proxy-groups:\n"
         for group in groups {
             yaml += "  - name: '\(group.name)'\n    proxies: \(try Self.json(group.members))\n"
-            if group.fixed {
+            let strategy: RoutingPlan.Group.Kind = group.kind ?? (plan.strategy == .fastest ? .fastest : plan.strategy == .failover ? .failover : .balance)
+            switch strategy {
+            case .manual:
                 yaml += "    type: select\n"
                 continue
-            }
-            switch plan.strategy {
             case .fastest: yaml += "    type: url-test\n    tolerance: 80\n"
             case .failover: yaml += "    type: fallback\n"
             case .balance: yaml += "    type: load-balance\n    strategy: consistent-hashing\n"

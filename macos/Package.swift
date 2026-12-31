@@ -12,7 +12,7 @@ let package = Package(
         .package(url: "https://github.com/jpsim/Yams.git", exact: "6.2.2"),
     ],
     targets: [
-        .target(name: "WeaveCoreRuntime", dependencies: ["WeaveCoreBroker", .product(name: "Yams", package: "Yams")]),
+        .target(name: "WeaveCoreRuntime", dependencies: ["WeaveCoreBroker", "WeaveImport", .product(name: "Yams", package: "Yams")]),
         .target(name: "WeaveCoreBroker", linkerSettings: [.linkedFramework("Security")]),
         .testTarget(name: "WeaveCoreBrokerTests", dependencies: ["WeaveCoreBroker"]),
         .target(name: "WeaveCoreService", dependencies: ["WeaveCoreBroker", "WeaveCoreRuntime"]),

@@ -42,9 +42,9 @@ public enum BrokerReply: Equatable, Sendable {
 public enum BrokerMessage {
     public static let maxProviderBytes = 5 * 1024 * 1024
     /// All subscriptions of one session together, plus its rules.
-    public static let maxFrameBytes = maxProviderBytes + 1024 * 1024
+    public static let maxFrameBytes = maxProviderBytes + RoutingPlan.maxRuleSetBytes + 1024 * 1024
     public static let maxReplyBytes = 512 * 1024
-    private static let header = Data([0x57, 0x56, 0x42, 0x52, 2]) // WVBR, protocol version 2
+    private static let header = Data([0x57, 0x56, 0x42, 0x52, 3]) // WVBR, protocol version 3
 
     public static func encode(_ request: BrokerRequest) throws -> Data {
         var writer = Writer()
@@ -213,7 +213,10 @@ public enum BrokerMessage {
 
     private static func write(_ plan: RoutingPlan, to writer: inout Writer) throws {
         guard plan.providers.count < RoutingPlan.maxProviders, plan.rules.count <= RoutingPlan.maxRules,
-              plan.services.count <= RoutingPlan.maxServices else { throw BrokerFailure.invalidRequest }
+              plan.services.count <= RoutingPlan.maxServices, plan.groups.count <= RoutingPlan.maxGroups,
+              plan.ruleSets.count <= RoutingPlan.maxRuleSets, plan.hosts.count <= RoutingPlan.maxHosts,
+              plan.dnsPolicy.count <= RoutingPlan.maxHosts,
+              plan.mainGroup.map({ Int($0) < plan.groups.count }) ?? true else { throw BrokerFailure.invalidRequest }
         writer.byte(plan.mode.rawValue)
         writer.byte(plan.strategy.rawValue)
         writer.byte(plan.dns.rawValue)
@@ -226,6 +229,8 @@ public enum BrokerMessage {
             writer.byte(rule.matcher.rawValue)
             try writer.string(rule.value, limit: 1024, plain: true)
             try write(rule.exit, to: &writer)
+            try writer.text(rule.port, limit: 11)
+            try writer.text(rule.transport, limit: 3)
         }
         writer.byte(UInt8(plan.services.count))
         for service in plan.services {
@@ -235,6 +240,39 @@ public enum BrokerMessage {
             for list in [service.domains, service.networks] {
                 writer.uint16(UInt16(list.count))
                 for entry in list { try writer.string(entry, limit: 260, plain: true) }
+            }
+        }
+        writer.byte(UInt8(plan.groups.count))
+        for group in plan.groups {
+            guard !group.members.isEmpty, group.members.count <= RoutingPlan.maxGroupMembers,
+                  group.hops.count <= RoutingPlan.maxHops else { throw BrokerFailure.invalidRequest }
+            writer.byte(group.kind.rawValue)
+            for list in [group.members, group.hops] {
+                writer.uint16(UInt16(list.count))
+                for member in list {
+                    writer.byte(member.provider)
+                    try writer.string(member.node, limit: 320, plain: true)
+                }
+            }
+        }
+        writer.byte(plan.mainGroup ?? 255)
+        writer.byte(UInt8(plan.ruleSets.count))
+        var total = 0, bytes = 0
+        for set in plan.ruleSets {
+            total += set.entries.count
+            bytes += set.entries.reduce(0) { $0 + $1.utf8.count + 4 }
+            guard total <= RoutingPlan.maxRuleSetEntries, bytes <= RoutingPlan.maxRuleSetBytes,
+                  !set.entries.isEmpty else { throw BrokerFailure.invalidRequest }
+            writer.byte(set.behavior)
+            try write(set.exit, to: &writer)
+            writer.uint32(UInt32(set.entries.count))
+            for entry in set.entries { try writer.string(entry, limit: 300, plain: true) }
+        }
+        for list in [plan.hosts, plan.dnsPolicy] {
+            writer.byte(UInt8(list.count))
+            for item in list {
+                try writer.string(item.domain, limit: 260, plain: true)
+                try writer.string(item.value, limit: 512, plain: true)
             }
         }
     }
@@ -261,7 +299,9 @@ public enum BrokerMessage {
         for _ in 0..<rules {
             guard let matcher = RoutingPlan.Matcher(rawValue: try reader.byte()) else { throw BrokerFailure.invalidRequest }
             let value = try reader.string(limit: 1024, plain: true)
-            plan.rules.append(.init(matcher, value, try readExit(&reader)))
+            let exit = try readExit(&reader)
+            let port = try reader.text(limit: 11)
+            plan.rules.append(.init(matcher, value, exit, port: port, transport: try reader.text(limit: 3)))
         }
         let services = Int(try reader.byte())
         guard services <= RoutingPlan.maxServices else { throw BrokerFailure.invalidRequest }
@@ -280,6 +320,52 @@ public enum BrokerMessage {
             }
             plan.services.append(.init(id: id, exit: exit, domains: lists[0], networks: lists[1]))
         }
+        let groups = Int(try reader.byte())
+        guard groups <= RoutingPlan.maxGroups else { throw BrokerFailure.invalidRequest }
+        for _ in 0..<groups {
+            guard let kind = RoutingPlan.Group.Kind(rawValue: try reader.byte()) else { throw BrokerFailure.invalidRequest }
+            var lists: [[RoutingPlan.Member]] = []
+            for limit in [RoutingPlan.maxGroupMembers, RoutingPlan.maxHops] {
+                let count = Int(try reader.uint16())
+                guard count <= limit else { throw BrokerFailure.invalidRequest }
+                var list: [RoutingPlan.Member] = []
+                for _ in 0..<count {
+                    let provider = try reader.byte()
+                    list.append(.init(provider: provider, node: try reader.string(limit: 320, plain: true)))
+                }
+                lists.append(list)
+            }
+            guard !lists[0].isEmpty else { throw BrokerFailure.invalidRequest }
+            plan.groups.append(.init(kind: kind, members: lists[0], hops: lists[1]))
+        }
+        let main = try reader.byte()
+        if main != 255 {
+            guard Int(main) < plan.groups.count else { throw BrokerFailure.invalidRequest }
+            plan.mainGroup = main
+        }
+        let sets = Int(try reader.byte())
+        guard sets <= RoutingPlan.maxRuleSets else { throw BrokerFailure.invalidRequest }
+        var total = 0
+        for _ in 0..<sets {
+            let behavior = try reader.byte()
+            let exit = try readExit(&reader)
+            let count = Int(try reader.uint32())
+            guard behavior < 3, count > 0, count <= RoutingPlan.maxRuleSetEntries - total else { throw BrokerFailure.invalidRequest }
+            total += count
+            var entries: [String] = []
+            entries.reserveCapacity(min(count, 4096))
+            for _ in 0..<count { entries.append(try reader.string(limit: 300, plain: true)) }
+            plan.ruleSets.append(.init(behavior: behavior, exit: exit, entries: entries))
+        }
+        for position in 0..<2 {
+            let count = Int(try reader.byte())
+            guard count <= RoutingPlan.maxHosts else { throw BrokerFailure.invalidRequest }
+            for _ in 0..<count {
+                let domain = try reader.string(limit: 260, plain: true)
+                let item = RoutingPlan.Override(domain, try reader.string(limit: 512, plain: true))
+                if position == 0 { plan.hosts.append(item) } else { plan.dnsPolicy.append(item) }
+            }
+        }
         return plan
     }
 
@@ -292,6 +378,9 @@ public enum BrokerMessage {
             writer.byte(node == nil ? 3 : 4)
             writer.byte(provider)
             if let node { try writer.string(node, limit: 320, plain: true) }
+        case let .custom(index):
+            writer.byte(5)
+            writer.byte(index)
         }
     }
 
@@ -304,6 +393,7 @@ public enum BrokerMessage {
         case 4:
             let provider = try reader.byte()
             return .group(provider, node: try reader.string(limit: 320, plain: true))
+        case 5: return .custom(try reader.byte())
         default: throw BrokerFailure.invalidRequest
         }
     }

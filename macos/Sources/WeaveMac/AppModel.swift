@@ -58,6 +58,11 @@ final class AppModel: ObservableObject {
     /// Content that needs an OpenVPN sign-in before it can be read.
     @Published var accountRequest: AccountRequest?
     private var autoUpdate: Task<Void, Never>?
+    private let ruleStore: RuleSetStore
+    @Published private(set) var refreshingRuleSets: Set<UUID> = []
+    @Published var ruleSetMessage = ""
+    /// What the last Clash import added or left out.
+    @Published var clashImportMessage = ""
 
     private var transferServer: OneTimeTransferServer?
     private var exportStartTask: Task<Void, Never>?
@@ -66,7 +71,9 @@ final class AppModel: ObservableObject {
     private var nodeCacheTask: Task<Void, Never>?
     private var cancellables = Set<AnyCancellable>()
 
-    init(vault: SubscriptionVault? = nil, core: MihomoController? = nil, defaults: UserDefaults = .standard) {
+    init(vault: SubscriptionVault? = nil, core: MihomoController? = nil, defaults: UserDefaults = .standard,
+         ruleStore: RuleSetStore = RuleSetStore()) {
+        self.ruleStore = ruleStore
         preferences = AppPreferences(defaults: defaults)
         updater = AppUpdater(defaults: defaults)
         let saved = defaults.data(forKey: Self.routingKey).flatMap { try? JSONDecoder().decode(RoutingSettings.self, from: $0) }
@@ -133,6 +140,8 @@ final class AppModel: ObservableObject {
         savedSelection.nodeNames[selectedSubscriptionID.uuidString] = name
         selectedNodeName = name
         persistSelection()
+        // Picking a node takes over from a group used as the default exit.
+        if routing.mainGroup != nil { updateRouting { $0.mainGroup = nil } }
         noteChange()
     }
 
@@ -180,14 +189,19 @@ final class AppModel: ObservableObject {
         }
         let settings = routing, values = subscriptions, nodes = nodeCache
         let catalog = settings.services.isEmpty ? nil : ServiceCatalog.bundled
+        let store = ruleStore
         connectTask = Task {
             do {
                 let (usable, build) = try await Task.detached(priority: .userInitiated) {
                     let usable = try values.map { value in
                         value.id == selected ? try SubscriptionNodes.effective(value) : (try? SubscriptionNodes.effective(value)) ?? value
                     }
+                    var entries: [UUID: [String]] = [:]
+                    if settings.mode == .rule {
+                        for set in settings.ruleSets where set.enabled { entries[set.id] = store.load(set.id) }
+                    }
                     return (usable, try RoutingBuilder.build(settings, subscriptions: usable, selected: selected,
-                                                             nodes: nodes, catalog: catalog))
+                                                             nodes: nodes, catalog: catalog, ruleEntries: entries))
                 }.value
                 guard !Task.isCancelled else { return }
                 connectTask = nil
@@ -257,6 +271,10 @@ final class AppModel: ObservableObject {
 
     /// Rules whose exit is gone; their traffic is blocked until the user picks again.
     func exitMissing(_ choice: ExitChoice) -> Bool {
+        if case let .group(id) = choice {
+            guard let group = routing.groups.first(where: { $0.id == id }) else { return true }
+            return !nodeCacheLoading && group.resolve(nodeCache).isEmpty
+        }
         guard let id = choice.subscriptionID else { return false }
         guard subscriptions.contains(where: { $0.id == id }) else { return true }
         if case let .node(_, name) = choice, let names = nodeCache[id] { return !names.contains(name) }
@@ -264,6 +282,125 @@ final class AppModel: ObservableObject {
     }
 
     func nodes(of subscription: UUID) -> [String] { nodeCache[subscription] ?? [] }
+
+    var allNodes: [UUID: [String]] { nodeCache }
+
+    var mainGroup: CustomGroup? { routing.mainGroup.flatMap { id in routing.groups.first { $0.id == id } } }
+
+    func saveGroup(_ group: CustomGroup) {
+        updateRouting { settings in
+            if let index = settings.groups.firstIndex(where: { $0.id == group.id }) { settings.groups[index] = group }
+            else if settings.groups.count < RoutingPlan.maxGroups { settings.groups.append(group) }
+        }
+    }
+
+    func removeGroup(_ id: UUID) {
+        updateRouting { settings in
+            settings.groups.removeAll { $0.id == id }
+            if settings.mainGroup == id { settings.mainGroup = nil }
+        }
+    }
+
+    func setMainGroup(_ id: UUID?) {
+        updateRouting { $0.mainGroup = id }
+    }
+
+    /// Downloads the list and only then adds it, so a wrong address never leaves an empty entry.
+    func addRuleSet(_ set: RemoteRuleSet) async -> Bool {
+        guard routing.ruleSets.count < RoutingPlan.maxRuleSets else {
+            ruleSetMessage = L("远程规则集最多 %@ 个", RoutingPlan.maxRuleSets)
+            return false
+        }
+        refreshingRuleSets.insert(set.id)
+        defer { refreshingRuleSets.remove(set.id) }
+        do {
+            var added = set
+            added.count = try await downloadRules(set)
+            added.updatedAt = Date()
+            updateRouting { $0.ruleSets.append(added) }
+            ruleSetMessage = ""
+            return true
+        } catch {
+            ruleSetMessage = describe(error)
+            return false
+        }
+    }
+
+    func refreshRuleSet(_ id: UUID) async {
+        guard let set = routing.ruleSets.first(where: { $0.id == id }), !refreshingRuleSets.contains(id) else { return }
+        refreshingRuleSets.insert(id)
+        defer { refreshingRuleSets.remove(id) }
+        do {
+            let before = ruleStore.load(id)
+            let count = try await downloadRules(set)
+            updateRouting { settings in
+                guard let index = settings.ruleSets.firstIndex(where: { $0.id == id }) else { return }
+                settings.ruleSets[index].count = count
+                settings.ruleSets[index].updatedAt = Date()
+            }
+            if before != ruleStore.load(id) { noteChange() }
+            ruleSetMessage = ""
+        } catch {
+            ruleSetMessage = "\(set.name)：\(describe(error))"
+        }
+    }
+
+    func removeRuleSet(_ id: UUID) {
+        updateRouting { $0.ruleSets.removeAll { $0.id == id } }
+        ruleStore.remove(id)
+    }
+
+    func ruleEntries(_ id: UUID) -> [String] { ruleStore.load(id) ?? [] }
+
+    func restoreRuleEntries(_ entries: [String], for id: UUID) throws { try ruleStore.save(entries, for: id) }
+
+    private func downloadRules(_ set: RemoteRuleSet) async throws -> Int {
+        let fetched = try await DirectSubscriptionImporter.fetch(set.url, hostResolver: core.subscriptionHostResolver)
+        let store = ruleStore
+        return try await Task.detached(priority: .userInitiated) {
+            let entries = try RuleSets.parse(fetched.text, behavior: set.behavior)
+            try store.save(entries, for: set.id)
+            return entries.count
+        }.value
+    }
+
+    /// Adds the rules of a Clash configuration as local rules and remote rule sets.
+    func importClashRules(_ text: String) async {
+        do {
+            let imported = try await Task.detached(priority: .userInitiated) { try ClashRules(text) }.value
+            var added = 0, skipped = imported.skipped
+            updateRouting { settings in
+                for rule in imported.rules {
+                    let kind = LocalRule.Kind(rawValue: rule.kind) ?? .suffix
+                    guard LocalRule.problem(kind, rule.value) == nil, settings.rules.count < 1000 else {
+                        skipped += 1
+                        continue
+                    }
+                    if settings.rules.contains(where: { $0.kind == kind && $0.value == rule.value }) { continue }
+                    settings.rules.append(LocalRule(kind: kind, value: rule.value, exit: Self.exit(rule.target)))
+                    added += 1
+                }
+            }
+            var sets = 0
+            for provider in imported.providers where !routing.ruleSets.contains(where: { $0.url == provider.url }) {
+                guard let behavior = RuleSets.Behavior(rawValue: provider.behavior) else { skipped += 1; continue }
+                if await addRuleSet(RemoteRuleSet(name: provider.name, url: provider.url, behavior: behavior,
+                                                  exit: Self.exit(provider.target))) { sets += 1 }
+                else { skipped += 1 }
+            }
+            clashImportMessage = L("已导入 %@ 条规则和 %@ 个规则集，跳过 %@ 条", added, sets, skipped)
+        } catch {
+            clashImportMessage = describe(error)
+        }
+    }
+
+    private nonisolated static func exit(_ target: ClashRules.Target) -> ExitChoice {
+        switch target {
+        case .direct: .direct
+        case .reject: .reject
+        case .proxy: .main
+        }
+    }
 
     /// Whether the running session holds this subscription, so its nodes can be measured.
     func canTest(_ subscription: UUID) -> Bool {
@@ -493,8 +630,18 @@ final class AppModel: ObservableObject {
             try? await Task.sleep(for: .seconds(30))
             while !Task.isCancelled {
                 await self?.updateDueSubscriptions()
+                await self?.updateDueRuleSets()
                 try? await Task.sleep(for: .seconds(600))
             }
+        }
+    }
+
+    private func updateDueRuleSets() async {
+        let hours = preferences.updateHours
+        guard hours > 0 else { return }
+        for set in routing.ruleSets where set.enabled && Date().timeIntervalSince(set.updatedAt ?? .distantPast) >= Double(hours) * 3600 {
+            guard core.state != .starting, core.state != .stopping else { return }
+            await refreshRuleSet(set.id)
         }
     }
 

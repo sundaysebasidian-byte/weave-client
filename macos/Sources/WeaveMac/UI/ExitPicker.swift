@@ -53,12 +53,12 @@ private struct ExitList: View {
                     option(L("默认出口"), .main)
                     option(L("直连"), .direct)
                     option(L("阻止"), .reject)
+                    if !model.routing.groups.isEmpty {
+                        heading(L("我的策略组"))
+                        ForEach(model.routing.groups) { option($0.name, .group($0.id)) }
+                    }
                     ForEach(model.subscriptions) { subscription in
-                        Text(subscription.name)
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(Color.weaveMuted)
-                            .padding(.horizontal, 11)
-                            .padding(.top, 8)
+                        heading(subscription.name)
                         option(L("自动选择"), .auto(subscription.id))
                         ForEach(nodes(subscription.id), id: \.self) { name in
                             option(ClashNodeNames.display(name), .node(subscription.id, name))
@@ -77,6 +77,14 @@ private struct ExitList: View {
         let all = model.nodes(of: id)
         guard !trimmed.isEmpty else { return all }
         return all.filter { ClashNodeNames.display($0).localizedCaseInsensitiveContains(trimmed) }
+    }
+
+    private func heading(_ title: String) -> some View {
+        Text(title)
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(Color.weaveMuted)
+            .padding(.horizontal, 11)
+            .padding(.top, 8)
     }
 
     private func option(_ title: String, _ value: ExitChoice) -> some View {
@@ -105,6 +113,7 @@ extension AppModel {
         case .reject: L("阻止")
         case let .auto(id): "\(subscriptionName(id)) · \(L("自动选择"))"
         case let .node(_, name): ClashNodeNames.display(name)
+        case let .group(id): routing.groups.first { $0.id == id }?.name ?? ""
         }
     }
 }

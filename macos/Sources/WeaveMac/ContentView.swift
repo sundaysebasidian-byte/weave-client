@@ -158,10 +158,10 @@ private struct ConnectionView: View {
             nodes: model.selectedNodes, selectedNode: model.selectedNodeName, useTun: model.tunEnabled,
             canStop: canStop, canToggle: !blocked, coreAvailable: core.coreAvailable,
             needsService: model.tunEnabled && core.serviceManager.status != .enabled,
-            mode: model.routing.mode
+            mode: model.routing.mode, groups: model.routing.groups, mainGroup: model.routing.mainGroup
         ), actions: HomeActions(
             toggle: model.toggleConnection, selectSubscription: { model.selectSubscription($0) },
-            selectNode: { model.selectNode($0) }, setTun: { model.setTunEnabled($0) },
+            selectNode: { model.selectNode($0) }, selectGroup: { model.setMainGroup($0) }, setTun: { model.setTunEnabled($0) },
             setMode: { mode in model.updateRouting { $0.mode = mode } }, measure: { model.core.measureLatency() },
             addSubscription: addSubscription, open: open
         ), active: active)

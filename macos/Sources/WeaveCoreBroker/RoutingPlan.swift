@@ -6,6 +6,13 @@ public struct RoutingPlan: Equatable, Sendable {
     public static let maxRules = 1024
     public static let maxServices = 8
     public static let maxServiceEntries = 8000
+    public static let maxGroups = 32
+    public static let maxGroupMembers = 512
+    public static let maxHops = 5
+    public static let maxRuleSets = 32
+    public static let maxRuleSetEntries = 200_000
+    public static let maxRuleSetBytes = 4 * 1024 * 1024
+    public static let maxHosts = 128
 
     public enum Mode: UInt8, Sendable, CaseIterable { case rule = 0, global, direct }
     public enum Strategy: UInt8, Sendable, CaseIterable { case fastest = 0, failover, balance }
@@ -17,18 +24,69 @@ public struct RoutingPlan: Equatable, Sendable {
     public enum Exit: Equatable, Sendable {
         case main, direct, reject
         case group(UInt8, node: String?)
+        /// An index into `groups`.
+        case custom(UInt8)
     }
 
-    public enum Matcher: UInt8, Sendable, CaseIterable { case app = 0, domain, suffix, keyword, cidr }
+    public enum Matcher: UInt8, Sendable, CaseIterable { case app = 0, domain, suffix, keyword, cidr, port, network, process, geosite, geoip }
 
     public struct Rule: Equatable, Sendable {
         public var matcher: Matcher
         public var value: String
         public var exit: Exit
-        public init(_ matcher: Matcher, _ value: String, _ exit: Exit) {
+        /// Extra conditions that must also hold; empty when none. A port or a range, and `tcp` or `udp`.
+        public var port: String
+        public var transport: String
+        public init(_ matcher: Matcher, _ value: String, _ exit: Exit, port: String = "", transport: String = "") {
             self.matcher = matcher
             self.value = value
             self.exit = exit
+            self.port = port
+            self.transport = transport
+        }
+    }
+
+    public struct Member: Equatable, Sendable {
+        public var provider: UInt8
+        public var node: String
+        public init(provider: UInt8, node: String) {
+            self.provider = provider
+            self.node = node
+        }
+    }
+
+    /// The user's own exit made of chosen nodes. With `hops`, members are dialed through them in order.
+    public struct Group: Equatable, Sendable {
+        public enum Kind: UInt8, Sendable, CaseIterable { case manual = 0, fastest, failover, balance }
+        public var kind: Kind
+        public var members: [Member]
+        public var hops: [Member]
+        public init(kind: Kind, members: [Member], hops: [Member] = []) {
+            self.kind = kind
+            self.members = members
+            self.hops = hops
+        }
+    }
+
+    /// A downloaded rule list, inlined so the service never fetches anything a plan names.
+    public struct RuleSet: Equatable, Sendable {
+        public var behavior: UInt8
+        public var exit: Exit
+        public var entries: [String]
+        public init(behavior: UInt8, exit: Exit, entries: [String]) {
+            self.behavior = behavior
+            self.exit = exit
+            self.entries = entries
+        }
+    }
+
+    /// A fixed address for a name, or a DNS server used for it.
+    public struct Override: Equatable, Sendable {
+        public var domain: String
+        public var value: String
+        public init(_ domain: String, _ value: String) {
+            self.domain = domain
+            self.value = value
         }
     }
 
@@ -58,10 +116,17 @@ public struct RoutingPlan: Equatable, Sendable {
     public var providers: [String]
     public var rules: [Rule]
     public var services: [Service]
+    public var groups: [Group]
+    /// The custom group that is the default exit, instead of the selected subscription.
+    public var mainGroup: UInt8?
+    public var ruleSets: [RuleSet]
+    public var hosts: [Override]
+    public var dnsPolicy: [Override]
 
     public init(mode: Mode = .rule, strategy: Strategy = .fastest, dns: DNS = .standard, customDNS: String = "",
                 cnDirect: Bool = false, blockSTUN: Bool = true, ipv6: Bool = true,
-                providers: [String] = [], rules: [Rule] = [], services: [Service] = []) {
+                providers: [String] = [], rules: [Rule] = [], services: [Service] = [], groups: [Group] = [],
+                mainGroup: UInt8? = nil, ruleSets: [RuleSet] = [], hosts: [Override] = [], dnsPolicy: [Override] = []) {
         self.mode = mode
         self.strategy = strategy
         self.dns = dns
@@ -72,6 +137,11 @@ public struct RoutingPlan: Equatable, Sendable {
         self.providers = providers
         self.rules = rules
         self.services = services
+        self.groups = groups
+        self.mainGroup = mainGroup
+        self.ruleSets = ruleSets
+        self.hosts = hosts
+        self.dnsPolicy = dnsPolicy
     }
 }
 
