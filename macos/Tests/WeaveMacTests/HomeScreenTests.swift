@@ -16,43 +16,149 @@ struct HomeScreenTests {
         #expect(ExitMonogram.of("Jerusalem") == nil)
     }
 
-    @Test func loopIsRoundWithACoincidentHorizontalTangent() {
-        for width: CGFloat in [320, 618, 1080, 1440, 2800] {
-            for r: CGFloat in [0, 0.2, 18, 32, 42] {
-                let stroke = OneStroke(x0: 0, x1: width, base: 112, radius: r,
-                                       drift: 5, driftPhase: 1, sag: 0, drawn: OneStroke.count,
-                                       maxWidth: 2.3, minWidth: 0.25)
-                let a = OneStroke.join, b = a + OneStroke.turn
-                #expect(stroke.points[a] == stroke.points[b])
-                #expect(stroke.points[a] == CGPoint(x: width / 2, y: 112))
-                for i in a...b {
-                    let p = stroke.points[i]
-                    #expect(abs(hypot(p.x - width / 2, p.y - 112 + r) - r) < 0.00001)
-                    #expect(stroke.widths[i] == 2.3)
+    @Test func strokeMatchesAndroidCycloidAtEverySample() {
+        let stroke = OneStroke()
+        for w: CGFloat in [320, 620, 1080, 1440, 2800] {
+            for h: CGFloat in [150, 180, 300] {
+                let layout = OneStroke.layout(width: w, height: h)
+                let span = layout.x1 - layout.x0
+                for tension: CGFloat in [0, 0.4, 0.78, 1] {
+                    let radius = layout.radius * tension
+                    let base = h / 2 + 0.62 * radius
+                    let drift = 5 * (1 - 0.8 * tension)
+                    for drawn in [2, 78, OneStroke.count] {
+                        stroke.shape(x0: layout.x0, x1: layout.x1, base: base, radius: radius, window: layout.window,
+                                     drift: drift, driftPhase: 0.7, sag: 0, drawn: drawn, maxWidth: 2.3, minWidth: 0.25)
+                        #expect(stroke.drawn == drawn)
+                        // Independent direct formula from Android 0.8.42, not the cached implementation.
+                        for i in 0..<drawn {
+                            let u = CGFloat(i) / CGFloat(OneStroke.count - 1)
+                            let q = (u - (0.5 - layout.window / 2)) / layout.window
+                            let angle = q > 0 && q < 1 ? 2 * CGFloat.pi * q : 0
+                            let x = layout.x0 + span * u + radius * sin(angle)
+                            let y = base + drift * sin(2 * .pi * 0.8 * u + 0.7) * sin(.pi * u) -
+                                0.7 * radius * (1 - cos(angle))
+                            let weight = 0.25 + (2.3 - 0.25) * sqrt(max(0, sin(.pi * CGFloat(i) / CGFloat(drawn - 1))))
+                            #expect(abs(stroke.points[i].x - x) < 0.000001)
+                            #expect(abs(stroke.points[i].y - y) < 0.000001)
+                            #expect(abs(stroke.widths[i] - weight) < 0.000001)
+                            if tension == 0, i > 0 { #expect(stroke.points[i].x > stroke.points[i - 1].x) }
+                        }
+                        #expect(stroke.measure() > 0)
+                    }
                 }
-                for i in [a, b] {
-                    let p = stroke.points[i - 1], q = stroke.points[i + 1]
-                    #expect(q.x > p.x)
-                    #expect(abs(q.y - p.y) < 0.04 * (q.x - p.x))
+                let loopSpan = span * layout.window
+                let q = OneStroke.crossing(span: loopSpan, radius: layout.radius)
+                #expect(q != nil)
+                if let q {
+                    #expect(q > 0 && q < 0.49)
+                    let x: (CGFloat) -> CGFloat = { loopSpan * $0 + layout.radius * sin(2 * .pi * $0) }
+                    let y: (CGFloat) -> CGFloat = { -0.7 * layout.radius * (1 - cos(2 * .pi * $0)) }
+                    #expect(abs(x(q) - x(1 - q)) < 0.00001)
+                    #expect(abs(y(q) - y(1 - q)) < 0.00001)
+                    let angle = 2 * CGFloat.pi * q
+                    let dx = loopSpan + 2 * .pi * layout.radius * cos(angle)
+                    let dy = -0.7 * layout.radius * 2 * .pi * sin(angle)
+                    // The two tangents have opposite nonzero slopes (old tangent circle fails).
+                    #expect(abs(2 * dx * dy) > 1)
+                    #expect(OneStroke.overpassIndex(window: layout.window, crossing: q) > 80)
+                }
+                #expect(OneStroke.crossing(span: loopSpan, radius: 0) == nil)
+            }
+        }
+        #expect(OneStroke.visiblePoints(reveal: 0, writing: true) == 3)
+        #expect(OneStroke.visiblePoints(reveal: 0.3, writing: false) == OneStroke.count)
+        #expect(OneStroke.visiblePoints(reveal: OneStroke.failedReveal, writing: true) == 82)
+    }
+
+    @Test func denseKnotKeepsEveryCanonicalPointAndDoesNotDensifyTails() {
+        for width: CGFloat in [320, 620, 1080, 1440, 2800] {
+            for height: CGFloat in [150, 180, 300] {
+                let layout = OneStroke.layout(width: width, height: height)
+                let original = OneStroke(), dense = OneStroke()
+                for drawn in [3, 82, OneStroke.count] {
+                    for (stroke, smooth) in [(original, false), (dense, true)] {
+                        stroke.shape(x0: layout.x0, x1: layout.x1, base: height / 2 + 0.62 * layout.radius,
+                                     radius: layout.radius, window: layout.window, drift: 1, driftPhase: 0.7,
+                                     sag: drawn == 82 ? 12 : 0, drawn: drawn, maxWidth: 2.3, minWidth: 0.25,
+                                     smooth: smooth)
+                    }
+                    #expect(dense.canonicalDrawn == drawn)
+                    for i in 0..<drawn {
+                        let j = dense.index(forCanonical: i)
+                        #expect(hypot(dense.points[j].x - original.points[i].x,
+                                      dense.points[j].y - original.points[i].y) < 0.000001)
+                        #expect(abs(dense.widths[j] - original.widths[i]) < 0.000001)
+                    }
+                    #expect(dense.drawn == dense.index(forCanonical: drawn - 1) + 1)
+                    #expect(dense.positions.count <= OneStroke.count + 96)
+                    #expect(dense.positions.prefix(8) == original.positions.prefix(8))
+                    #expect(dense.positions.suffix(8) == original.positions.suffix(8))
+                    if drawn == OneStroke.count {
+                        let lead = 0.5 - layout.window / 2, end = 0.5 + layout.window / 2
+                        #expect(dense.positions.filter { $0 >= lead && $0 <= end }.count >= 46)
+                    }
                 }
             }
         }
-        #expect(OneStroke.visiblePoints(reveal: 0, writing: true) >= 2)
-        #expect(OneStroke.visiblePoints(reveal: 0.3, writing: false) == OneStroke.count)
     }
 
     @Test func reversalStartsAtCurrentPoseAndReduceMotionDoesNotReplayIt() {
         let m = StrandMotion()
         let start = Date()
-        _ = m.advance(to: start, stage: .idle, parted: false, animated: true)
-        _ = m.advance(to: start, stage: .weaving, parted: false, animated: true)
+        let idle = m.advance(to: start, stage: .idle, parted: false, animated: true)
+        #expect(idle.reveal == 0)
+        let startsWriting = m.advance(to: start, stage: .weaving, parted: false, animated: true)
+        #expect(startsWriting.reveal == 0)
+        #expect(OneStroke.visiblePoints(reveal: startsWriting.reveal, writing: true) < 5)
         let now = start.addingTimeInterval(0.7)
         let before = m.advance(to: now, stage: .weaving, parted: false, animated: true)
         let after = m.advance(to: now, stage: .idle, parted: false, animated: true)
         #expect(before.tension > 0 && after.tension == before.tension)
+        #expect(before.reveal > 0 && before.reveal < 1 && after.reveal == before.reveal)
         let still = m.advance(to: now, stage: .woven, parted: false, animated: false)
         #expect(still.tension == 1 && still.glint == 0)
         #expect(m.advance(to: now, stage: .woven, parted: false, animated: true).tension == 1)
+    }
+
+    @Test func sharedConnectionPresentationDistinguishesProbeAndSession() {
+        func state(_ core: MacConnectionState = .localProxy, latency: ExitLatency = .unknown,
+                   preparing: Bool = false, owns: Bool = true, busy: Bool = false, locked: Bool = false,
+                   vault: Bool = true, available: Bool = true, loading: Bool = false,
+                   subscribed: Bool = true, issue: String? = nil) -> ConnectionPresentation {
+            ConnectionPresentation(state: core, latency: latency, preparing: preparing, ownsSession: owns,
+                                   managerBusy: busy, locked: locked, vaultLoaded: vault, coreAvailable: available,
+                                   nodeCacheLoading: loading, hasSubscription: subscribed, selectionIssue: issue)
+        }
+        for transport: MacConnectionState in [.localProxy, .tun] {
+            for (latency, headline) in [(ExitLatency.unknown, "已连接 · 待验证"), (.measuring, "已连接 · 检测中"),
+                                        (.failed, "已连接 · 检测失败"), (.milliseconds(42), "已连接")] {
+                let projection = state(transport, latency: latency)
+                #expect(projection.state == transport && projection.canStop && projection.canToggle)
+                #expect(projection.headline == headline)
+                let display = HomeDisplay(state: transport, reading: LiveReading(latency: latency))
+                #expect(display.headline == projection.headline && display.connectionNote == projection.note)
+                #expect(display.unreachable == (latency == .failed))
+                if let note = projection.note {
+                    for language in WeaveLanguage.allCases where language != .zhHans {
+                        #expect(Localization.translate(headline, to: language) != headline)
+                        #expect(Localization.translate(note, to: language) != note)
+                    }
+                }
+            }
+        }
+        let cancelling = state(.stopped, preparing: true, owns: false, subscribed: false, issue: "test")
+        #expect(cancelling.state == .starting && cancelling.action == "取消连接" && cancelling.canToggle)
+        #expect(!state(.localProxy, busy: true).canToggle)
+        #expect(!state(.localProxy, locked: true).canToggle)
+        #expect(!state(.stopping).canToggle)
+        #expect(state(.localProxy, issue: "test").canToggle)
+        #expect(!state(.stopped, owns: false, vault: false).canToggle)
+        #expect(!state(.stopped, owns: false, available: false).canToggle)
+        #expect(!state(.stopped, owns: false, loading: true).canToggle)
+        #expect(!state(.stopped, owns: false, subscribed: false).canToggle)
+        #expect(state(.stopped, owns: false, issue: "test").disabledReason == "test")
+        #expect(state(.stopped, owns: false).action == "连接")
     }
 
     @Test func readingsAreShortAndReadable() {
@@ -62,39 +168,51 @@ struct HomeScreenTests {
         #expect(HomeDisplay.duration(1457) == "00:24:17")
     }
 
-    // Check the rendered ring as well as the centreline. This catches compositing seams
-    // and gaps caused by the exit-failure treatment, including at the shared tangent.
+    // Verify the real SwiftUI raster against the Android centreline on both Retina scales.
+    // Points around the crossing's intentional underpass clearance are excluded from the
+    // continuity count; the actual overpass is sampled separately at its centre.
     @Test(.enabled(if: ProcessInfo.processInfo.environment["WEAVE_UI_SNAPSHOT_DIR"] != nil))
-    func circleHasInkAtEveryAngle() throws {
+    func cycloidHasInkAlongConnectedPath() throws {
         let directory = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["WEAVE_UI_SNAPSHOT_DIR"]))
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let prior = WeavePalette.current
         defer { WeavePalette.current = prior }
         WeavePalette.current = .light
-        for scale in [1, 2] {
-            for parted in [false, true] {
-                let view = WeaveStrands(stage: .woven, parted: parted, active: false)
-                    .frame(width: 620, height: 180).background(Color.white)
-                    .environment(\.colorScheme, .light)
-                let renderer = ImageRenderer(content: view)
-                renderer.scale = CGFloat(scale)
-                let bitmap = NSBitmapImageRep(cgImage: try #require(renderer.cgImage))
-                #expect(bitmap.pixelsWide == 620 * scale && bitmap.pixelsHigh == 180 * scale)
-                let file = directory.appendingPathComponent("ring-\(parted ? "broken-exit" : "connected")-\(scale)x.png")
-                try #require(bitmap.representation(using: .png, properties: [:])).write(to: file)
-                var gaps = 0
-                for degree in 0..<360 {
-                    let angle = Double(degree) * .pi / 180
-                    let x = Int((310 + 37.8 * cos(angle)) * Double(scale))
-                    let y = Int((90 + 37.8 * sin(angle)) * Double(scale))
-                    guard let c = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else {
-                        gaps += 1
-                        continue
+        for width in [320, 620, 1080] {
+            let layout = OneStroke.layout(width: CGFloat(width), height: 180)
+            let stroke = OneStroke()
+            stroke.shape(x0: layout.x0, x1: layout.x1, base: 90 + 0.62 * layout.radius, radius: layout.radius,
+                         window: layout.window, drift: 1, driftPhase: 0, maxWidth: 2.3, minWidth: 0.25, smooth: true)
+            let q = try #require(OneStroke.crossing(span: (layout.x1 - layout.x0) * layout.window, radius: layout.radius))
+            let over = OneStroke.overpassIndex(window: layout.window, crossing: q)
+            let under = OneStroke.count - 1 - over
+            for scale in [1, 2] {
+                for parted in [false, true] {
+                    let view = WeaveStrands(stage: .woven, parted: parted, active: false)
+                        .frame(width: CGFloat(width), height: 180).background(Color.white)
+                        .environment(\.colorScheme, .light)
+                    let renderer = ImageRenderer(content: view)
+                    renderer.scale = CGFloat(scale)
+                    let bitmap = NSBitmapImageRep(cgImage: try #require(renderer.cgImage))
+                    #expect(bitmap.pixelsWide == width * scale && bitmap.pixelsHigh == 180 * scale)
+                    let file = directory.appendingPathComponent("cycloid-\(width)-\(parted ? "probe-failed" : "connected")-\(scale)x.png")
+                    try #require(bitmap.representation(using: .png, properties: [:])).write(to: file)
+                    func hasInk(at p: CGPoint) -> Bool {
+                        let x = Int((p.x * CGFloat(scale)).rounded()), y = Int((p.y * CGFloat(scale)).rounded())
+                        for dx in -scale...scale {
+                            for dy in -scale...scale where (0..<bitmap.pixelsWide).contains(x + dx) && (0..<bitmap.pixelsHigh).contains(y + dy) {
+                                if let c = bitmap.colorAt(x: x + dx, y: y + dy)?.usingColorSpace(.sRGB),
+                                   min(c.redComponent, c.greenComponent, c.blueComponent) < 0.76 { return true }
+                            }
+                        }
+                        return false
                     }
-                    if c.greenComponent > 0.83 && c.redComponent > 0.83 { gaps += 1 }
+                    let expected = (12..<(parted ? 74 : 149)).filter { abs($0 - under) > 3 }
+                    let hit = expected.filter { hasInk(at: stroke.points[stroke.index(forCanonical: $0)]) }.count
+                    print("Cycloid coverage \(file.lastPathComponent) \(hit)/\(expected.count)")
+                    #expect(hit == expected.count)
+                    if !parted { #expect(hasInk(at: stroke.points[stroke.index(forCanonical: over)])) }
                 }
-                print("Ring coverage \(file.lastPathComponent) \(360 - gaps)/360")
-                #expect(gaps == 0)
             }
         }
     }
@@ -160,6 +278,60 @@ struct HomeScreenTests {
         #expect(frames.count > (NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 2 : 20))
     }
 
+    /// A real native Canvas rendering of the exact production motion and paint
+    /// functions at deterministic instants, independent of the hosted OS's
+    /// Reduce Motion preference. The live nativeMotion test above is retained.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["WEAVE_UI_SNAPSHOT_DIR"] != nil))
+    func deterministicNativeMotionReplay() throws {
+        let directory = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["WEAVE_UI_SNAPSHOT_DIR"]))
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let prior = WeavePalette.current
+        defer { WeavePalette.current = prior }
+        WeavePalette.current = .light
+        let start = Date(timeIntervalSince1970: 1000)
+        let motion = StrandMotion()
+        motion.wake(for: 7, at: start)
+        let stages: [(WeaveStage, Bool, Int)] = [(.idle, false, 4), (.weaving, false, 35), (.woven, false, 24),
+            (.woven, true, 14), (.idle, false, 10), (.weaving, false, 8), (.frayed, false, 28)]
+        let file = directory.appendingPathComponent("native-normal-motion-replay.gif")
+        let encoder = try #require(CGImageDestinationCreateWithURL(file as CFURL, "com.compuserve.gif" as CFString,
+            stages.reduce(0) { $0 + $1.2 }, nil))
+        CGImageDestinationSetProperties(encoder, [kCGImagePropertyGIFDictionary:[kCGImagePropertyGIFLoopCount:0]] as CFDictionary)
+        var distinct = Set<SHA256.Digest>()
+        var frame = 0
+        var csv = "frame,stage,parted,reveal,tension,fray,clock,pull\n"
+        for (stage, parted, count) in stages {
+            for local in 0..<count {
+                let date = start.addingTimeInterval(Double(frame) * 0.05)
+                let values = motion.advance(to: date, stage: stage, parted: parted, animated: true, traffic: 218 * 1024)
+                if stage == .weaving && frame == 4 { #expect(values.reveal == 0) }
+                if stage == .woven && local == count - 1 { #expect(values.reveal > 0.98 && values.tension > 0.9) }
+                #expect(values.reveal.isFinite && values.tension.isFinite && motion.clock.isFinite)
+                let stroke = motion.stroke
+                let renderer = WeaveStrands(stage: stage, parted: parted, active: false)
+                let clock = motion.clock
+                let canvas = Canvas { context, size in
+                    renderer.draw(context, size, values, clock: clock, stroke: stroke)
+                }.frame(width: 620, height: 180).background(Color.white)
+                let actual = ImageRenderer(content: canvas)
+                let image = try #require(actual.cgImage)
+                let bitmap = NSBitmapImageRep(cgImage: image)
+                let bytes = try #require(bitmap.representation(using: .png, properties: [:]))
+                distinct.insert(SHA256.hash(data: bytes))
+                if [8, 20, 41, 59, 74, 90, 118].contains(frame) {
+                    try bytes.write(to: directory.appendingPathComponent("normal-replay-\(frame).png"))
+                }
+                csv += "\(frame),\(stage),\(parted),\(values.reveal),\(values.tension),\(values.fray),\(clock),\(values.pull)\n"
+                CGImageDestinationAddImage(encoder, image, [kCGImagePropertyGIFDictionary:[kCGImagePropertyGIFDelayTime:0.05]] as CFDictionary)
+                frame += 1
+            }
+        }
+        #expect(CGImageDestinationFinalize(encoder))
+        try csv.write(to: directory.appendingPathComponent("normal-motion-replay.csv"), atomically: true, encoding: .utf8)
+        print("DETERMINISTIC NORMAL MOTION frames", frame, "distinct", distinct.count)
+        #expect(distinct.count > 40)
+    }
+
     /// Writes the home screen's main states as pictures for review, when a directory is named.
     @Test(.enabled(if: ProcessInfo.processInfo.environment["WEAVE_UI_SNAPSHOT_DIR"] != nil))
     func snapshots() throws {
@@ -183,9 +355,22 @@ struct HomeScreenTests {
         failed.message = "TUN 启动失败 · 请先在设置中安装 TUN 服务"
         failed.needsService = true
         idle.useTun = true
+        var unverified = connected
+        unverified.reading.latency = .unknown
+        var probeFailed = connected
+        probeFailed.reading.latency = .failed
+        var checking = connected
+        checking.reading.latency = .measuring
+        var preparing = idle
+        preparing.canToggle = false
+        preparing.disabledReason = "正在准备节点"
         for (name, display, size) in [("connected", connected, NSSize(width: 1080, height: 720)),
                                       ("idle", idle, NSSize(width: 1080, height: 720)),
-                                      ("failed", failed, NSSize(width: 900, height: 620))] {
+                                      ("failed", failed, NSSize(width: 900, height: 620)),
+                                      ("connected-unverified", unverified, NSSize(width: 900, height: 620)),
+                                      ("connected-probe-failed", probeFailed, NSSize(width: 900, height: 620)),
+                                      ("connected-checking", checking, NSSize(width: 900, height: 620)),
+                                      ("preparing-nodes", preparing, NSSize(width: 900, height: 620))] {
             for appearance in [NSAppearance.Name.aqua, .darkAqua] {
                 try render(WeaveShell(destination: .constant(.connection)) {
                     // The window's toolbar takes this much above the page.

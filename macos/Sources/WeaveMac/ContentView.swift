@@ -228,16 +228,13 @@ private struct ConnectionView: View {
     var body: some View {
         let core = model.core
         let live = core.live
-        let canStop = model.preparingConnection || core.hasOwnedSession || core.state == .starting
-        let blocked = core.state == .stopping || manager.busy ||
-            ((!core.coreAvailable || model.selectedSubscription == nil || model.nodeCacheLoading || model.selectionIssue != nil)
-             && !core.state.isActive && !core.hasOwnedSession)
+        let presentation = model.connectionPresentation(latency: exit.latency)
         HomeScreen(display: HomeDisplay(
-            state: model.preparingConnection ? .starting : core.state, message: model.preparingConnection ? "正在连接" : core.message, since: core.connectedSince,
+            state: presentation.state, message: model.preparingConnection ? "正在连接" : core.message, since: core.connectedSince,
             reading: active && presence.visible ? LiveReading(latency: exit.latency) : live.reading,
             subscriptions: model.subscriptions, selectedSubscriptionID: model.selectedSubscriptionID,
             nodes: model.selectedNodes, selectedNode: model.selectedNodeName, useTun: model.tunEnabled,
-            canStop: canStop, canToggle: !blocked, coreAvailable: core.coreAvailable,
+            canStop: presentation.canStop, canToggle: presentation.canToggle, disabledReason: presentation.disabledReason, coreAvailable: core.coreAvailable,
             needsService: model.tunEnabled && (manager.status != .enabled || manager.blockedBySystem),
             updatingService: manager.status == .outdated,
             canInstallService: manager.identityValid && !manager.blockedBySystem && !manager.busy && !core.hasOwnedSession,
