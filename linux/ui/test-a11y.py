@@ -45,6 +45,17 @@ def match(name, role=None):
             continue
     return None
 
+def status_match(name):
+    # GTK exposes a status container and its real visible label children.
+    # Never confuse the title with an action button or a disconnected label.
+    for group in nodes():
+        if group.getRole() == pyatspi.ROLE_STATUS_BAR and showing(group):
+            for node in walk(group):
+                if (node.getRole() == pyatspi.ROLE_LABEL and node.name == name
+                        and showing(node)):
+                    return node
+    return None
+
 def dump():
     for node in nodes():
         try:
@@ -101,6 +112,7 @@ def focused():
 def main(window):
     wait_for(root_window, "native accessibility window")
     nav_current("连接")
+    wait_for(lambda: status_match("未连接"), "actual initial status text in status container")
     name = wait_for(lambda: match("选择演示项目", pyatspi.ROLE_COMBO_BOX), "named combo box")
     assert "不是实际订阅" in name.description
     expect_sensitive("模拟启动", False)
@@ -124,15 +136,15 @@ def main(window):
     f = focused()
     assert f is not None and f.name == "模拟启动", "actual Tab traversal could not reach start"
     key(window,"space")
-    wait_for(lambda: match("演示就绪，等待核验", pyatspi.ROLE_STATUS_BAR), "actual accessible ready status")
+    wait_for(lambda: status_match("演示就绪，等待核验"), "actual accessible ready status")
     expect_sensitive("模拟核验通过", True)
     activate("模拟核验失败")
-    wait_for(lambda: match("演示核验未通过", pyatspi.ROLE_STATUS_BAR), "actual accessible failure status")
+    wait_for(lambda: status_match("演示核验未通过"), "actual accessible failure status")
     activate("模拟核验通过")
-    verified = wait_for(lambda: match("演示核验通过", pyatspi.ROLE_STATUS_BAR), "actual accessible verified demo status")
+    verified = wait_for(lambda: status_match("演示核验通过"), "actual accessible verified demo status")
     print("WEAVE_ATSPI_STATE_OK", verified.getRoleName(), verified.name)
     activate("模拟停止")
-    wait_for(lambda: match("未连接", pyatspi.ROLE_STATUS_BAR), "actual accessible stopped status")
+    wait_for(lambda: status_match("未连接"), "actual accessible stopped status")
     expect_sensitive("模拟停止", False)
     key(window, "alt+4")
     nav_current("本地资料")

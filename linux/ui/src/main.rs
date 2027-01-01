@@ -210,7 +210,6 @@ struct AppState {
 fn label(text: &str, class: &str) -> gtk::Label {
     let label = match class {
         "page-title" | "section" => gtk::Label::builder().label(text).accessible_role(gtk::AccessibleRole::Heading).build(),
-        "status-title" => gtk::Label::builder().label(text).accessible_role(gtk::AccessibleRole::Status).build(),
         _ => gtk::Label::new(Some(text)),
     };
     if matches!(class,"page-title"|"section") {
@@ -343,9 +342,6 @@ fn refresh(state: &Rc<RefCell<AppState>>, home: &Home) {
         Phase::Failed => ("演示运行失败", "没有真实网络服务在运行。"),
     };
     home.status.set_text(title);
-    // GTK status roles do not automatically derive a name from Label text.
-    // Explicitly expose the same real state without duplicating its visual label.
-    home.status.update_property(&[gtk::accessible::Property::Label(title)]);
     home.description.set_text(description);
     home.start.set_sensitive(view.can_begin);
     home.stop.set_sensitive(view.can_stop);
@@ -488,9 +484,14 @@ fn build(app: &gtk::Application) {
 
     let hero = card(12);
     let status = label("未连接", "status-title");
-    hero.append(&status);
+    // GtkLabel's native LABEL role exposes its text. A status container
+    // groups these real visible labels rather than overriding the label role.
+    let status_group=gtk::Box::builder().orientation(gtk::Orientation::Vertical)
+        .spacing(12).accessible_role(gtk::AccessibleRole::Status).build();
+    status_group.append(&status);
     let description = label("仅演示界面，不创建网络连接。", "muted");
-    hero.append(&description);
+    status_group.append(&description);
+    hero.append(&status_group);
     let art = gtk::DrawingArea::builder().accessible_role(gtk::AccessibleRole::Presentation).build();
     art.set_content_height(160);
     art.set_hexpand(true);
