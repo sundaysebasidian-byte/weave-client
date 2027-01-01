@@ -1,5 +1,8 @@
 """Real AT-SPI accessibility acceptance of the private synthetic GTK app."""
 import subprocess
+import os
+import stat
+from pathlib import Path
 import sys
 import time
 
@@ -109,7 +112,65 @@ def focused():
             current.append(node)
     return current[-1] if current else None
 
-def main(window):
+def dialog_window(title):
+    result = subprocess.run(["xdotool","search","--onlyvisible","--name","^"+title+"$"],
+                            capture_output=True,text=True)
+    windows = result.stdout.splitlines()
+    return windows[0] if len(windows) == 1 else None
+
+def choose_path(button_name, title, path):
+    activate(button_name)
+    dialog = wait_for(lambda: dialog_window(title), "actual native file chooser " + title)
+    key(dialog,"ctrl+l")
+    time.sleep(0.15)
+    key(dialog,"ctrl+a")
+    subprocess.run(["xdotool","type","--clearmodifiers","--delay","1",str(path)],check=True)
+    key(dialog,"Return")
+    wait_for(lambda: dialog_window(title) is None, "native chooser accepted selected local path", 12)
+
+def file_journey(work):
+    source = work / "labels input.txt"
+    output = work / "labels output.txt"
+    invalid = work / "invalid labels.txt"
+    source.write_bytes(b"\xef\xbb\xbfWEAVE_LOCAL_LABELS_V1\r\nAlpha\r\nalpha\r\nBeta\r\n")
+    invalid.write_text("WEAVE_LOCAL_LABELS_V1\nNew\nhttps://example.invalid\n", encoding="utf-8")
+    catalog = Path(os.environ["XDG_CONFIG_HOME"])/"weave-linux-prototype"/"catalog-data"/"catalog"
+    assert not catalog.exists(), "fixture starts empty"
+    choose_path("选择标签文件", "选择本地标签文件", source)
+    wait_for(lambda: match("将新增 2 项，跳过 1 项；尚未保存。"), "file review counts")
+    for row in ("新增：Alpha","文件内重复：alpha","新增：Beta"):
+        wait_for(lambda: match(row), "actual visible review row " + row)
+    assert not catalog.exists(), "preview must not persist"
+    expect_sensitive("确认保存", True)
+    activate("确认保存")
+    wait_for(lambda: match("已完整保存本地资料"), "confirmed durable local result")
+    original=catalog.read_bytes()
+    assert original == b"WEAVE_LOCAL_CATALOG_V1\n1002\n1000\tAlpha\n1001\tBeta\n"
+    assert stat.S_IMODE(catalog.stat().st_mode)==0o600
+    choose_path("导出新文件", "保存本地标签文件", output)
+    wait_for(lambda: match("已保存本地标签文件；未覆盖原有文件。"), "actual file export confirmation")
+    assert output.read_bytes()==b"WEAVE_LOCAL_LABELS_V1\nAlpha\nBeta\n"
+    assert stat.S_IMODE(output.stat().st_mode)==0o600
+    choose_path("选择标签文件", "选择本地标签文件", output)
+    wait_for(lambda: match("将新增 0 项，跳过 2 项；尚未保存。"), "idempotent repeated import")
+    for row in ("已存在：Alpha","已存在：Beta"):
+        wait_for(lambda: match(row), "actual existing review row")
+    expect_sensitive("确认保存",False)
+    assert catalog.read_bytes()==original
+    choose_path("选择标签文件", "选择本地标签文件", invalid)
+    wait_for(lambda: match("第 3 行：名称仅允许文字、数字和常见分隔符。未保存任何资料。"),
+             "actual rejected source error with line, no private content")
+    expect_sensitive("确认保存",False)
+    assert catalog.read_bytes()==original
+    activate("选择标签文件")
+    dialog=wait_for(lambda:dialog_window("选择本地标签文件"),"actual chooser for cancel")
+    key(dialog,"Escape")
+    wait_for(lambda:dialog_window("选择本地标签文件") is None,"actual chooser cancellation")
+    wait_for(lambda:match("已取消文件选择；原资料未改变。"),"cancel feedback")
+    assert catalog.read_bytes()==original
+    print("WEAVE_ATSPI_LOCAL_FILE_OK actual-native-open-preview-confirm-export-reimport-reject-cancel private-data-and-mode")
+
+def main(window,work):
     wait_for(root_window, "native accessibility window")
     nav_current("连接")
     wait_for(lambda: status_match("未连接"), "actual initial status text in status container")
@@ -154,6 +215,7 @@ def main(window):
     editor = wait_for(lambda: match("本地标签导入文本"), "named local import editor")
     assert "预览不会保存" in editor.description
     print("WEAVE_ATSPI_IMPORT_OK", editor.getRoleName(), editor.name)
+    file_journey(work)
     key(window, "alt+5")
     nav_current("诊断")
     expect_sensitive("复制完整报告", True)
@@ -164,4 +226,4 @@ def main(window):
     print("WEAVE_ATSPI_NATIVE_JOURNEY_OK native-keyboard-and-assistive-actions real-state-and-names")
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    main(sys.argv[1],Path(sys.argv[2]))

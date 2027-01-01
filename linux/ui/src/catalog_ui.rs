@@ -1,7 +1,7 @@
 //! GTK view for the local display-label catalog. No network or secret handling.
-use gtk::prelude::*;
+use gtk::{gio, glib, prelude::*};
 use std::{cell::RefCell, path::PathBuf, rc::Rc};
-use weave_linux_foundation::local_workspace::{Catalog, LocalError, LocalStore, Snapshot};
+use weave_linux_foundation::local_workspace::{Catalog, ImportDisposition, ImportError, ImportReview, LocalError, LocalStore, Snapshot, read_label_file, export_label_file};
 
 struct State {
     path: Option<PathBuf>,
@@ -10,10 +10,12 @@ struct State {
     error: Option<LocalError>,
     pending: Option<(Snapshot, Catalog)>,
     remove_confirm: Option<u32>,
+    file_busy: bool,
+    dialog: Option<gtk::FileChooserNative>,
 }
 impl State {
     fn new(path: Option<PathBuf>) -> Self {
-        Self { path, store: None, snapshot: None, error: None, pending: None, remove_confirm: None }
+        Self { path, store: None, snapshot: None, error: None, pending: None, remove_confirm: None, file_busy: false, dialog: None }
     }
 }
 #[derive(Clone)]
@@ -36,6 +38,10 @@ struct Widgets {
     preview: gtk::Button,
     apply: gtk::Button,
     export: gtk::Button,
+    open_file: gtk::Button,
+    save_file: gtk::Button,
+    review_rows: gtk::ListBox,
+    review_scroll: gtk::ScrolledWindow,
 }
 
 #[derive(Clone)]
@@ -53,7 +59,8 @@ fn selected_id(s: &Rc<RefCell<State>>, w: &Widgets) -> Option<u32> {
 }
 
 fn sync_controls(s: &Rc<RefCell<State>>, w: &Widgets) {
-    let writable = s.borrow().snapshot.is_some();
+    let busy = s.borrow().file_busy;
+    let writable = s.borrow().snapshot.is_some() && !busy;
     let selected = selected_id(s, w).is_some();
     let pending = s.borrow().pending.is_some();
     let can_recover = matches!(s.borrow().error, Some(LocalError::Format | LocalError::Duplicate | LocalError::InvalidName | LocalError::Capacity));
@@ -64,8 +71,12 @@ fn sync_controls(s: &Rc<RefCell<State>>, w: &Widgets) {
     w.preview.set_sensitive(writable);
     w.apply.set_sensitive(writable && pending);
     w.export.set_sensitive(writable);
+    w.open_file.set_sensitive(writable);
+    w.save_file.set_sensitive(writable);
+    w.refresh.set_sensitive(!busy);
+    w.import_text.set_editable(!busy);
     w.restore.set_visible(can_recover);
-    w.restore.set_sensitive(can_recover && s.borrow().store.is_some());
+    w.restore.set_sensitive(!busy && can_recover && s.borrow().store.is_some());
 }
 
 fn render(s: &Rc<RefCell<State>>, w: &Widgets) {
@@ -98,6 +109,8 @@ fn render(s: &Rc<RefCell<State>>, w: &Widgets) {
 }
 
 fn reload(s: &Rc<RefCell<State>>, w: &Widgets) {
+    clear_review(w);
+    w.import_feedback.set_text("资料已刷新；请重新预览导入。");
     let result = s.borrow().path.clone().ok_or(LocalError::UnsafePath).and_then(LocalStore::open);
     let opened = result.and_then(|store| {
         s.borrow_mut().store = Some(store.clone());
@@ -124,6 +137,7 @@ fn reload(s: &Rc<RefCell<State>>, w: &Widgets) {
 
 fn prepare(s: &Rc<RefCell<State>>) -> Option<(LocalStore, Snapshot, Catalog)> {
     let state = s.borrow();
+    if state.file_busy {return None;}
     let expected = state.snapshot.clone()?;
     Some((state.store.clone()?, expected.clone(), expected.catalog().clone()))
 }
@@ -151,12 +165,137 @@ fn persist(s: &Rc<RefCell<State>>, w: &Widgets, store: LocalStore, expected: Sna
             }
         }
     }
+    clear_review(w);
+    w.import_feedback.set_text("资料已变化；请重新预览导入。");
     render(s, w);
 }
 
 fn text(w: &Widgets) -> String {
     let b = w.import_text.buffer();
     b.text(&b.start_iter(), &b.end_iter(), true).to_string()
+}
+
+fn clear_review(w: &Widgets) {
+    while let Some(child) = w.review_rows.first_child() { w.review_rows.remove(&child); }
+    w.review_scroll.set_visible(false);
+}
+fn failure_message(e: ImportError) -> String {
+    match e.line {
+        Some(line) => format!("第 {line} 行：{}。未保存任何资料。", e.reason.message()),
+        None => format!("{}。未保存任何资料。", e.reason.message()),
+    }
+}
+fn present_review(s: &Rc<RefCell<State>>, w: &Widgets, snapshot: Snapshot, review: ImportReview) {
+    clear_review(w);
+    let added=review.added();
+    let skipped=review.rows.len()-added;
+    for row in &review.rows {
+        let disposition=match row.disposition {
+            ImportDisposition::Add=>"新增",
+            ImportDisposition::AlreadyPresent=>"已存在",
+            ImportDisposition::RepeatedInput=>"文件内重复",
+        };
+        let item=gtk::ListBoxRow::new();
+        item.set_selectable(false);
+        item.set_activatable(false);
+        let caption=super::label(&format!("{disposition}：{}",row.name),"catalog-row");
+        caption.set_margin_start(10);
+        caption.set_margin_end(10);
+        caption.set_margin_top(5);
+        caption.set_margin_bottom(5);
+        caption.set_wrap_mode(gtk::pango::WrapMode::WordChar);
+        item.set_child(Some(&caption));
+        w.review_rows.append(&item);
+    }
+    w.review_scroll.set_visible(!review.rows.is_empty());
+    s.borrow_mut().pending=if added>0 {Some((snapshot,review.candidate))} else {None};
+    w.import_feedback.set_text(&format!("将新增 {added} 项，跳过 {skipped} 项；尚未保存。"));
+    sync_controls(s,w);
+}
+fn preview_text(s: &Rc<RefCell<State>>, w: &Widgets, input: &str, from_file: bool) {
+    s.borrow_mut().pending=None;
+    clear_review(w);
+    let Some((_,snapshot,catalog))=prepare(s) else { sync_controls(s,w);return; };
+    match catalog.review_import(input) {
+        Ok(review)=>{
+            // Never put an unrecognized or rejected file's contents in the
+            // editor. A validated file is visible for user review, not saved.
+            if from_file { w.import_text.buffer().set_text(input); }
+            present_review(s,w,snapshot,review);
+        },
+        Err(e)=>w.import_feedback.set_text(&failure_message(e)),
+    }
+    sync_controls(s,w);
+}
+fn choose_file(s: &Rc<RefCell<State>>, w: &Widgets, export: bool) {
+    if s.borrow().file_busy || s.borrow().snapshot.is_none() {return;}
+    let Some(parent)=w.open_file.root().and_then(|root|root.downcast::<gtk::Window>().ok()) else {return;};
+    let title=if export {"保存本地标签文件"} else {"选择本地标签文件"};
+    let action=if export {gtk::FileChooserAction::Save} else {gtk::FileChooserAction::Open};
+    let dialog=gtk::FileChooserNative::new(Some(title),Some(&parent),action,
+        Some(if export {"保存新文件"} else {"预览文件"}),Some("取消"));
+    dialog.set_modal(true);
+    dialog.set_select_multiple(false);
+    let filter=gtk::FileFilter::new();
+    filter.set_name(Some("本地标签文本（.txt）"));
+    filter.add_pattern("*.txt");
+    dialog.add_filter(&filter);
+    if export {dialog.set_current_name("weave-local-labels.txt");}
+    {
+        let mut state=s.borrow_mut();
+        state.file_busy=true;
+        state.dialog=Some(dialog.clone());
+    }
+    sync_controls(s,w);
+    let s=s.clone();
+    let w=w.clone();
+    dialog.connect_response(move |dialog,response|{
+        let path=if response==gtk::ResponseType::Accept {dialog.file().and_then(|f|f.path())} else {None};
+        dialog.hide();
+        s.borrow_mut().dialog=None;
+        if response!=gtk::ResponseType::Accept || path.is_none() {
+            s.borrow_mut().file_busy=false;
+            w.import_feedback.set_text(if response==gtk::ResponseType::Accept {
+                "只接受明确选择的本机普通文件。未保存任何资料。"
+            } else {"已取消文件选择；原资料未改变。"});
+            sync_controls(&s,&w);
+            return;
+        }
+        let path=path.unwrap();
+        let s=s.clone();
+        let w=w.clone();
+        if export {
+            let catalog={s.borrow().snapshot.as_ref().map(|v|v.catalog().clone())};
+            let Some(catalog)=catalog else {
+                s.borrow_mut().file_busy=false;
+                sync_controls(&s,&w);return;
+            };
+            w.import_feedback.set_text("正在保存新文件…");
+            glib::MainContext::default().spawn_local(async move {
+                let result=gio::spawn_blocking(move ||export_label_file(&path,&catalog)).await.unwrap_or(Err(LocalError::Io));
+                s.borrow_mut().file_busy=false;
+                w.import_feedback.set_text(match result {
+                    Ok(())=>"已保存本地标签文件；未覆盖原有文件。",
+                    Err(e)=>e.message(),
+                });
+                sync_controls(&s,&w);
+            });
+        } else {
+            s.borrow_mut().pending=None;
+            clear_review(&w);
+            w.import_feedback.set_text("正在读取所选文件…");
+            glib::MainContext::default().spawn_local(async move {
+                let result=gio::spawn_blocking(move ||read_label_file(&path)).await.unwrap_or(Err(LocalError::Io));
+                s.borrow_mut().file_busy=false;
+                match result {
+                    Ok(input)=>preview_text(&s,&w,&input,true),
+                    Err(e)=>w.import_feedback.set_text(&format!("{}。未保存任何资料。",e.message())),
+                }
+                sync_controls(&s,&w);
+            });
+        }
+    });
+    dialog.show();
 }
 
 pub fn build(path: Option<PathBuf>) -> (gtk::Box, Harness) {
@@ -248,6 +387,12 @@ pub fn build(path: Option<PathBuf>) -> (gtk::Box, Harness) {
     help.set_wrap_mode(gtk::pango::WrapMode::WordChar);
     help.set_max_width_chars(34);
     imports.append(&help);
+    let files=gtk::Box::new(gtk::Orientation::Horizontal,8);
+    files.set_homogeneous(true);
+    let open_file=gtk::Button::with_label("选择标签文件");
+    let save_file=gtk::Button::with_label("导出新文件");
+    files.append(&open_file);files.append(&save_file);
+    imports.append(&files);
     let import_text = gtk::TextView::new();
     import_text.update_property(&[gtk::accessible::Property::Label("本地标签导入文本"),gtk::accessible::Property::Description("仅本地名称；预览不会保存")]);
     import_text.set_wrap_mode(gtk::WrapMode::WordChar);
@@ -271,12 +416,22 @@ pub fn build(path: Option<PathBuf>) -> (gtk::Box, Harness) {
     imports.append(&import_buttons);
     let import_feedback = super::label("尚未预览导入", "muted");
     imports.append(&import_feedback);
+    let review_rows=gtk::ListBox::new();
+    review_rows.set_selection_mode(gtk::SelectionMode::None);
+    review_rows.add_css_class("catalog-list");
+    let review_scroll=gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .vscrollbar_policy(gtk::PolicyType::Automatic)
+        .min_content_height(50).max_content_height(145)
+        .propagate_natural_height(true).child(&review_rows).build();
+    review_scroll.set_visible(false);
+    imports.append(&review_scroll);
     tabs.add_named(&imports, Some("import"));
     tabs.set_visible_child_name("library");
     library_tab.add_css_class("selected");
     library_tab.update_property(&[gtk::accessible::Property::Description("当前资料页面")]);
 
-    let w = Widgets { tabs, library_tab, import_tab, list, list_scroll, import_feedback, count, name, add, rename, remove, refresh, restore, status: feedback, import_text, preview, apply, export };
+    let w = Widgets { tabs, library_tab, import_tab, list, list_scroll, import_feedback, count, name, add, rename, remove, refresh, restore, status: feedback, import_text, preview, apply, export, open_file, save_file, review_rows, review_scroll };
     {
         let s = state.clone();
         let w = w.clone();
@@ -354,7 +509,8 @@ pub fn build(path: Option<PathBuf>) -> (gtk::Box, Harness) {
         let s = state.clone();
         let w = w.clone();
         w.import_text.buffer().connect_changed(move |_| {
-            if s.borrow_mut().pending.take().is_some() {
+            if s.borrow_mut().pending.take().is_some() || w.review_scroll.is_visible() {
+                clear_review(&w);
                 w.import_feedback.set_text("导入文本已变化，请重新预览。");
             }
             sync_controls(&s, &w);
@@ -364,18 +520,7 @@ pub fn build(path: Option<PathBuf>) -> (gtk::Box, Harness) {
         let s = state.clone();
         let w = w.clone();
         w.preview.clone().connect_clicked(move |_| {
-            s.borrow_mut().pending = None;
-            if let Some((_, snapshot, c)) = prepare(&s) {
-                match c.import_preview(&text(&w)) {
-                    Ok(candidate) => {
-                        let count = candidate.entries().len() - c.entries().len();
-                        s.borrow_mut().pending = Some((snapshot, candidate));
-                        w.import_feedback.set_text(&format!("将新增 {count} 项，尚未保存。"));
-                    }
-                    Err(e) => w.import_feedback.set_text(e.message()),
-                }
-            }
-            sync_controls(&s, &w);
+            preview_text(&s,&w,&text(&w),false);
         });
     }
     {
@@ -400,6 +545,11 @@ pub fn build(path: Option<PathBuf>) -> (gtk::Box, Harness) {
                 w.import_feedback.set_text("已显示导出文本，未发送到任何位置。");
             }
         });
+    }
+    for (button,export) in [(&w.open_file,false),(&w.save_file,true)] {
+        let s=state.clone();
+        let w=w.clone();
+        button.connect_clicked(move |_|choose_file(&s,&w,export));
     }
     reload(&state, &w);
     (page, Harness { state, widgets: w })

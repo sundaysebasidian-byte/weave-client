@@ -20,7 +20,7 @@ static TEMP_NO: AtomicU64 = AtomicU64::new(0);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LocalError {
     Io, UnsafePath, Busy, Conflict, Format, TooLarge, Duplicate, Capacity,
-    InvalidName, IdExhausted, MissingEntry, NoBackup, NotCorrupt,
+    InvalidName, IdExhausted, MissingEntry, NoBackup, NotCorrupt, AlreadyExists, ExportUnconfirmed,
 }
 
 impl LocalError {
@@ -40,6 +40,8 @@ impl LocalError {
             Self::MissingEntry => "找不到该资料",
             Self::NoBackup => "没有可验证的备份",
             Self::NotCorrupt => "当前资料未损坏，不需恢复",
+            Self::AlreadyExists => "目标文件已存在，未覆盖任何内容",
+            Self::ExportUnconfirmed => "导出文件可能已创建，但完成状态未确认；未覆盖原有文件",
         }
     }
 }
@@ -76,6 +78,20 @@ fn checked_name(value: &str) -> Result<&str> {
     Ok(value)
 }
 fn key(s: &str) -> String { s.to_lowercase() }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ImportDisposition { Add, AlreadyPresent, RepeatedInput }
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ImportRow { pub name: String, pub disposition: ImportDisposition }
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ImportReview { pub candidate: Catalog, pub rows: Vec<ImportRow> }
+impl ImportReview {
+    pub fn added(&self) -> usize {
+        self.rows.iter().filter(|r| r.disposition == ImportDisposition::Add).count()
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ImportError { pub line: Option<usize>, pub reason: LocalError }
+
 impl Catalog {
     pub fn entries(&self) -> &[Entry] { &self.entries }
 
@@ -117,6 +133,36 @@ impl Catalog {
         }
         if added == 0 { return Err(LocalError::Format); }
         Ok(candidate)
+    }
+    /// Reviewed, non-destructive merge of the same label-only format. Supports
+    /// the UTF-8 BOM emitted by some Windows editors and either LF or CRLF.
+    /// Every original line is accounted for; no invalid input is partly saved.
+    pub fn review_import(&self, input: &str) -> std::result::Result<ImportReview, ImportError> {
+        let err = |line, reason| ImportError { line, reason };
+        if input.len() > MAX_BYTES { return Err(err(None, LocalError::TooLarge)); }
+        let input = input.strip_prefix('\u{feff}').unwrap_or(input);
+        let mut lines = input.lines();
+        if lines.next() != Some(IMPORT_MAGIC) { return Err(err(Some(1), LocalError::Format)); }
+        let existing: HashSet<_> = self.entries.iter().map(|e| key(&e.name)).collect();
+        let mut seen = HashSet::new();
+        let mut candidate = self.clone();
+        let mut rows = Vec::new();
+        for (index, line) in lines.enumerate() {
+            let number = index + 2;
+            if rows.len() >= MAX_ENTRIES { return Err(err(Some(number), LocalError::Capacity)); }
+            let name = checked_name(line).map_err(|e| err(Some(number), e))?;
+            let name_key = key(name);
+            let disposition = if !seen.insert(name_key.clone()) {
+                ImportDisposition::RepeatedInput
+            } else if existing.contains(&name_key) {
+                ImportDisposition::AlreadyPresent
+            } else {
+                candidate.add(name).map_err(|e| err(Some(number), e))?;
+                ImportDisposition::Add
+            };
+            rows.push(ImportRow { name: name.to_owned(), disposition });
+        }
+        Ok(ImportReview { candidate, rows })
     }
     pub fn export_labels(&self) -> String {
         let mut result = format!("{IMPORT_MAGIC}\n");
@@ -190,6 +236,64 @@ fn effective_uid() -> Result<u32> {
     }).ok_or(LocalError::Io)?.parse().map_err(|_| LocalError::Io)
 }
 fn missing(error: &std::io::Error) -> bool { error.kind() == std::io::ErrorKind::NotFound }
+
+/// A deliberately selected local regular file, never a URL, symlink, FIFO,
+/// socket, device, directory or network client. The byte cap is checked again
+/// after opening. On Linux O_NONBLOCK avoids hanging if a path is replaced
+/// with a FIFO between metadata and open; O_NOFOLLOW rejects a final symlink.
+/// Only the strict label manifest may be subsequently presented or saved.
+pub fn read_label_file(path: &Path) -> Result<String> {
+    if !path.is_absolute() || path.file_name().is_none() { return Err(LocalError::UnsafePath); }
+    let before = fs::symlink_metadata(path).map_err(|_| LocalError::Io)?;
+    if !before.is_file() { return Err(LocalError::UnsafePath); }
+    if before.len() > MAX_BYTES as u64 { return Err(LocalError::TooLarge); }
+    const O_NONBLOCK: i32 = 0o4000;
+    const O_NOFOLLOW: i32 = 0o400000;
+    let file = OpenOptions::new().read(true).custom_flags(O_NONBLOCK | O_NOFOLLOW)
+        .open(path).map_err(|_| LocalError::Io)?;
+    let opened = file.metadata().map_err(|_| LocalError::Io)?;
+    if !opened.is_file() || before.dev() != opened.dev() || before.ino() != opened.ino() {
+        return Err(LocalError::UnsafePath);
+    }
+    if opened.len() > MAX_BYTES as u64 { return Err(LocalError::TooLarge); }
+    let mut bytes = Vec::new();
+    file.take((MAX_BYTES + 1) as u64).read_to_end(&mut bytes).map_err(|_| LocalError::Io)?;
+    if bytes.len() > MAX_BYTES { return Err(LocalError::TooLarge); }
+    String::from_utf8(bytes).map_err(|_| LocalError::Format)
+}
+
+/// Same-directory, owner-only temporary followed by atomic no-clobber link.
+/// A filesystem without hard-link support returns an error rather than
+/// silently replacing data. This never overwrites an existing destination.
+pub fn export_label_file(path: &Path, catalog: &Catalog) -> Result<()> {
+    if !path.is_absolute() || path.file_name().is_none() { return Err(LocalError::UnsafePath); }
+    let parent = path.parent().ok_or(LocalError::UnsafePath)?;
+    let directory=fs::symlink_metadata(parent).map_err(|_| LocalError::Io)?;
+    if !directory.is_dir() || directory.uid()!=effective_uid()? || directory.mode()&0o022!=0 {
+        return Err(LocalError::UnsafePath);
+    }
+    match fs::symlink_metadata(path) {
+        Ok(_) => return Err(LocalError::AlreadyExists),
+        Err(e) if missing(&e) => {},
+        Err(_) => return Err(LocalError::Io),
+    }
+    let temp = parent.join(format!(".weave-labels-{}-{}", std::process::id(), TEMP_NO.fetch_add(1, Ordering::Relaxed)));
+    let mut file = OpenOptions::new().write(true).create_new(true).mode(0o600)
+        .open(&temp).map_err(|_| LocalError::Io)?;
+    let result = file.write_all(catalog.export_labels().as_bytes()).and_then(|_| file.sync_all())
+        .and_then(|_| fs::hard_link(&temp, path));
+    drop(file);
+    let cleanup = fs::remove_file(&temp);
+    match result {
+        Ok(()) => {
+            cleanup.map_err(|_| LocalError::ExportUnconfirmed)?;
+            File::open(parent).and_then(|directory| directory.sync_all()).map_err(|_| LocalError::ExportUnconfirmed)
+        },
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(LocalError::AlreadyExists),
+        Err(_) => Err(LocalError::Io),
+    }
+}
+
 
 impl LocalStore {
     pub fn open(directory: PathBuf) -> Result<Self> {
@@ -379,6 +483,50 @@ mod tests {
         let fresh = Catalog::default().import_preview(&c.export_labels()).unwrap();
         assert_eq!(fresh, c);
         assert_eq!(Catalog::default().import_preview(&"x".repeat(MAX_BYTES + 1)), Err(LocalError::TooLarge));
+    }
+    #[test]
+    fn reviewed_import_accounts_for_every_line_and_never_replaces() {
+        let mut c = Catalog::default();
+        let original = c.add("Existing").unwrap();
+        let review = c.review_import("\u{feff}WEAVE_LOCAL_LABELS_V1\r\nexisting\r\nNew Label\r\nnew label\r\nExisting\r\n").unwrap();
+        assert_eq!(review.added(), 1);
+        assert_eq!(review.rows.iter().map(|r|r.disposition).collect::<Vec<_>>(), [
+            ImportDisposition::AlreadyPresent, ImportDisposition::Add,
+            ImportDisposition::RepeatedInput, ImportDisposition::RepeatedInput]);
+        assert_eq!(review.candidate.entries()[0].id(), original);
+        assert_eq!(c.entries().len(), 1);
+        assert_eq!(review.candidate.entries()[1].name(), "New Label");
+        assert_eq!(c.review_import("WEAVE_LOCAL_LABELS_V1\nNew\nhttps://example.invalid"), Err(ImportError {
+            line: Some(3), reason: LocalError::InvalidName }));
+        assert_eq!(c.entries().len(), 1);
+        assert_eq!(c.review_import("WEAVE_LOCAL_LABELS_V1\n").unwrap().added(), 0);
+        assert_eq!(c.review_import(&format!("WEAVE_LOCAL_LABELS_V1\n{}", "Existing\n".repeat(MAX_ENTRIES+1))),
+            Err(ImportError{line:Some(MAX_ENTRIES+2),reason:LocalError::Capacity}));
+    }
+    #[test]
+    fn selected_local_files_round_trip_and_refuse_unsafe_or_existing_targets() {
+        let dir = TestDir::new();
+        let mut c = Catalog::default();
+        c.add("文件 样例").unwrap();
+        let output = dir.0.join("label file.txt");
+        export_label_file(&output, &c).unwrap();
+        let bytes = fs::read(&output).unwrap();
+        assert_eq!(fs::metadata(&output).unwrap().mode() & 0o777, 0o600);
+        assert_eq!(Catalog::default().review_import(&read_label_file(&output).unwrap()).unwrap().candidate, c);
+        assert_eq!(export_label_file(&output, &Catalog::default()), Err(LocalError::AlreadyExists));
+        assert_eq!(fs::read(&output).unwrap(), bytes);
+        let link=dir.0.join("link");
+        symlink(&output,&link).unwrap();
+        assert_eq!(read_label_file(&link), Err(LocalError::UnsafePath));
+        assert_eq!(export_label_file(&link, &c), Err(LocalError::AlreadyExists));
+        assert_eq!(read_label_file(&dir.0), Err(LocalError::UnsafePath));
+        let large=dir.0.join("large");
+        fs::write(&large, vec![b'a'; MAX_BYTES+1]).unwrap();
+        assert_eq!(read_label_file(&large), Err(LocalError::TooLarge));
+        let invalid=dir.0.join("invalid");
+        fs::write(&invalid, [0xff]).unwrap();
+        assert_eq!(read_label_file(&invalid), Err(LocalError::Format));
+        assert!(fs::read_dir(&dir.0).unwrap().all(|e|!e.unwrap().file_name().to_string_lossy().starts_with(".weave-labels-")));
     }
     #[test]
     fn malformed_storage_is_rejected() {
