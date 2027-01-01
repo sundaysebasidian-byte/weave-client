@@ -1,0 +1,77 @@
+name: macOS 0.4.4 public previous-client update
+on:
+  push:
+    branches: [qa/macos-public-ota-044-m26-0101]
+    paths: ['.github/workflows/macos-public-ota-044.yml']
+permissions:
+  contents: read
+env:
+  RELEASE_SHA: 'ca2e6e1a7383efc15070473a82c07bb0d3e9793e3eca5b3bf3995b1f8a1191ff'
+  SIGNED_HEAD: '4c654203ae381f24d4ba00e9b9d0354bb470c712'
+  REPO: 'sundaysebasidian-byte/weave-client'
+jobs:
+  previous-client:
+    if: github.repository_id == '1335945585' && github.repository_owner_id == '292981763' && github.actor_id == '292981763' && github.event.before == 'f5142206524f3098fa5282d89a41b55ed44a287a' && !github.event.created && !github.event.deleted && !github.event.forced && github.run_attempt == 1
+    runs-on: macos-26
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.13'
+      - name: Admit exact public static pointer used by the previous 0.4.3 client
+        run: |
+          set -euo pipefail
+          python3 - <<'PYCODE'
+          import urllib.request,json
+          url="https://sundaysebasidian-byte.github.io/weave-client/macos-stable.json"
+          request=urllib.request.Request(url,headers={"User-Agent":"Weave-Update","Accept":"application/json"})
+          with urllib.request.urlopen(request,timeout=20) as r:
+              assert r.status==200 and r.geturl()==url
+              data=r.read(4097)
+          assert len(data)<=4096
+          assert json.loads(data)=={"schema":1,"version":"0.4.4","size":25554456,"sha256":"ca2e6e1a7383efc15070473a82c07bb0d3e9793e3eca5b3bf3995b1f8a1191ff"}
+          print("ACTUAL_PUBLIC_STATIC_POINTER",data.decode("utf-8"))
+          PYCODE
+      - name: Verify both actual public original-signed bundles
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          cd "$RUNNER_TEMP"
+          mkdir -p receipt
+          for target in old new; do
+            if test "$target" = old; then
+              version=0.4.3
+              digest=c84703c31b21821f6833e96be2a62c34ab156981a85d6726a288543ef0d5015f
+              size=25487376
+            else
+              version=0.4.4
+              digest="$RELEASE_SHA"
+              size=25554456
+            fi
+            curl -fsSL --retry 1 --max-time 120 -o "$target.zip" "https://github.com/$REPO/releases/download/macos-v$version/Weave-macOS-$version-arm64.zip"
+            test "$(stat -f %z "$target.zip")" = "$size"
+            echo "$digest  $target.zip" | shasum -a 256 -c -
+            ditto -x -k "$target.zip" "$target"
+            codesign --verify --deep --strict -R '=identifier "io.weave.client.macos" and certificate leaf = H"B084291FCB0CB32612587DAE7C7F4E21B7AEF099"' "$target/Weave.app"
+            test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$target/Weave.app/Contents/Info.plist")" = "$version"
+            codesign -dv "$target/Weave.app" 2>&1 | grep -E '^Identifier|^TeamIdentifier|^Signature'
+          done
+          curl -fsSL --max-time 20 -o new.sha256 "https://github.com/$REPO/releases/download/macos-v0.4.4/Weave-macOS-0.4.4-arm64.zip.sha256"
+          test "$(stat -f %z new.sha256)" = 94
+          echo "ce49eb20659b5e70a1adb40f9943d2b218e90a3a50031dea6cc97e6be166f270  new.sha256" | shasum -a 256 -c -
+          test "$(awk '{print $1}' new.sha256)" = "$RELEASE_SHA"
+      - name: Actual previous-client update and ordinary rollback
+        run: |
+          set -euo pipefail
+          bash macos/Tools/Delivery/run.sh "$RUNNER_TEMP/receipt" "$RUNNER_TEMP/old/Weave.app" "$RUNNER_TEMP/new/Weave.app"
+          python3 macos/Tools/Delivery/verify-actual-ota.py "$RUNNER_TEMP/receipt" "$RELEASE_SHA" | tee "$RUNNER_TEMP/receipt/verified.json"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Weave-macOS-044-actual-public-OTA
+          path: ${{ runner.temp }}/receipt
+          retention-days: 7
+          if-no-files-found: ignore
