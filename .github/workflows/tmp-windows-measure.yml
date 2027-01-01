@@ -1,0 +1,58 @@
+# Temporary measurement, removed before the pull request.
+name: tmp Windows measure
+on:
+  push:
+    branches: [claude/project-thread-33k3z8]
+    paths: ['.github/workflows/tmp-windows-measure.yml']
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Measure the released 0.5.15
+        shell: pwsh
+        timeout-minutes: 35
+        run: |
+          $setup = "$env:RUNNER_TEMP/Weave-Windows-0.5.15-x64-Setup.exe"
+          Invoke-WebRequest 'https://github.com/sundaysebasidian-byte/weave-client/releases/download/windows-v0.5.15/Weave-Windows-0.5.15-x64-Setup.exe' -OutFile $setup
+          if ((Get-FileHash $setup -Algorithm SHA256).Hash.ToLowerInvariant() -ne (Get-Content windows/releases/stable.txt)[5]) { throw 'hash' }
+          $p = Start-Process $setup -PassThru -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-'
+          $null = $p.Handle; if (-not $p.WaitForExit(240000) -or $p.ExitCode -ne 0) { throw 'setup failed' }
+          $image = (Get-CimInstance Win32_Service -Filter "Name='WeaveCore'").PathName.Trim('"')
+          $app = Split-Path (Split-Path $image -Parent) -Parent
+          $seedDir = "$env:RUNNER_TEMP/seed"
+          dotnet publish windows/tests/Weave.MeasureSeed/Weave.MeasureSeed.csproj -c Release -r win-x64 --self-contained false -o $seedDir
+          if ($LASTEXITCODE -ne 0) { throw 'seeder' }
+          $out = "$env:RUNNER_TEMP/measure"; New-Item -ItemType Directory -Force $out | Out-Null
+          # Time from process start to a window handle, cold-ish then warm.
+          $data = "$env:RUNNER_TEMP/startup"; & "$seedDir/Weave.MeasureSeed.exe" $data 17890 0 proxy idle
+          foreach ($i in 1..6) {
+            $env:WEAVE_DATA_ROOT = $data
+            $clock = [Diagnostics.Stopwatch]::StartNew()
+            $g = Start-Process "$app/Weave.Windows.exe" -WorkingDirectory $app -PassThru
+            do { Start-Sleep -Milliseconds 20; $g.Refresh() } while ($g.MainWindowHandle -eq 0 -and $clock.ElapsedMilliseconds -lt 30000)
+            $shown = $clock.ElapsedMilliseconds
+            Start-Sleep -Seconds 6; $g.Refresh()
+            "start $i window_ms=$shown cpu_ms=$([int]$g.TotalProcessorTime.TotalMilliseconds)" | Tee-Object -Append "$out/startup.txt"
+            $g.Kill($true); $g.WaitForExit(10000) | Out-Null
+            Start-Sleep -Seconds 3
+          }
+          $env:WEAVE_DATA_ROOT = $null
+          foreach ($v in @(
+              @{ n = 'base'; s = @{} },
+              @{ n = 'nonconcurrent'; s = @{ DOTNET_gcConcurrent = '0' } },
+              @{ n = 'conserve'; s = @{ DOTNET_gcConcurrent = '0'; DOTNET_GCConserveMemory = '9'; DOTNET_TieredCompilation = '1'; DOTNET_TC_QuickJitEnabled = '1' } })) {
+            & windows/tests/Measure-Resources.ps1 -AppDirectory $app -Seeder "$seedDir/Weave.MeasureSeed.exe" -Label $v.n -OutputDirectory $out -Takeover proxy -RuntimeSettings $v.s -Quick
+          }
+          Get-ChildItem $out -Filter *.csv | ForEach-Object { $_.Name; Get-Content $_.FullName }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: measure
+          path: ${{ runner.temp }}/measure/
