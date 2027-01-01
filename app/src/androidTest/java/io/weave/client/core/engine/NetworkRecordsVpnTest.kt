@@ -1,5 +1,7 @@
 package io.weave.client.core.engine
 
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.VpnService
 import android.os.Build
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -11,6 +13,9 @@ import io.weave.client.core.diagnostics.DiagnosisTarget
 import io.weave.client.core.diagnostics.NetworkRecord
 import io.weave.client.core.diagnostics.RecordedRequest
 import io.weave.client.core.ipc.CoreClient
+import io.weave.client.core.vpn.ConnectionGuard
+import io.weave.client.core.vpn.UpdateInstallPermit
+import io.weave.client.core.vpn.UpdatePausePhase
 import io.weave.client.core.vpn.VpnRuntimeState
 import io.weave.client.core.vpn.WeaveVpnService
 import io.weave.client.data.RuntimeSettingsStore
@@ -27,7 +32,9 @@ import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.Executors
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -110,6 +117,85 @@ class NetworkRecordsVpnTest {
             settings.setRoutingMode(previousMode)
             previousTarget?.let(settings::setDefaultRouteTarget) ?: settings.clearDefaultRouteTarget()
             fixtureId?.let(store::delete)
+            upstream.close()
+            pool.shutdownNow()
+            instrumentation.runOnMainSync { CoreClient.detach() }
+        }
+    }
+
+    @Test fun updateCancellationResumesOnlyTheRetiredAppTunnel() = runBlocking<Unit> {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        // The test must execute in the existing disposable ARM64 VPN phase.
+        assertTrue(InstrumentationRegistry.getArguments().getString("isolatedVpnTest") == "true")
+        assertTrue(onEmulator())
+        assertTrue("Grant VPN permission on the disposable guest", VpnService.prepare(context) == null)
+        val settings = RuntimeSettingsStore(context)
+        val mode = settings.routingMode()
+        val target = settings.defaultRouteTarget()
+        val store = SubscriptionSecretStore(context)
+        val pool = Executors.newCachedThreadPool()
+        val upstream = ServerSocket(0, 16, InetAddress.getByName("127.0.0.1"))
+        pool.submit { serve(upstream, pool::submit) }
+        val cm = checkNotNull(context.getSystemService(ConnectivityManager::class.java))
+        fun route() = cm.activeNetwork?.takeIf {
+            cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+        }
+        var fixture: String? = null
+        instrumentation.runOnMainSync { CoreClient.attach(context) }
+        try {
+            assertTrue(CoreClient.awaitConnected(watchdogMillis(local = 5_000, hosted = 60_000)))
+            assertTrue("start disconnected", route() == null)
+            val payload = "proxies: [{name: 'Update fixture', type: http, server: 127.0.0.1, port: " +
+                upstream.localPort + "}]"
+            val saved = store.save("Update fixture", "inline://fixture", payload, SubscriptionPayloadParser().parse(payload))
+            fixture = saved.id
+            settings.setRoutingMode(RoutingMode.GLOBAL)
+            settings.setDefaultRouteTarget(RouteTarget(RouteKind.FIXED, "fixture", saved.id, saved.nodes.single().id))
+            connect()
+            val old = checkNotNull(route())
+            assertEquals("weave-tun-response", talk("198.51.100.23"))
+
+            // Synthetic installer identifiers hit the actual IPC/guard and real TUN.
+            // The separate original-signed overlay checks OS package replacement.
+            val session = 211_001
+            assertEquals(UpdateInstallPermit.TUN_CLOSED, withContext(Dispatchers.Main) {
+                WeaveVpnService.pauseForUpdate(context, session)
+            })
+            assertTrue("installer acknowledgement still exposes the old VPN route", route() == null)
+            val guard = ConnectionGuard(context)
+            assertEquals(UpdatePausePhase.PAUSED, guard.updatePausePhase(session))
+            WeaveVpnService.resumeAfterFailedUpdate(context, session + 45)
+            assertEquals("stale failure consumed a different session",
+                UpdatePausePhase.PAUSED, guard.updatePausePhase(session))
+            assertTrue(route() == null)
+
+            WeaveVpnService.resumeAfterFailedUpdate(context, session)
+            val newer = withTimeout(watchdogMillis(local = 30_000, hosted = 90_000)) {
+                var next = route()
+                while (next == null || next == old) { delay(150); next = route() }
+                checkNotNull(next)
+            }
+            assertEquals("weave-tun-response", talk("198.51.100.23"))
+            WeaveVpnService.resumeAfterFailedUpdate(context, session)
+            assertEquals("late duplicate replaced the new tunnel", newer, route())
+
+            val second = session + 1
+            assertEquals(UpdateInstallPermit.TUN_CLOSED, withContext(Dispatchers.Main) {
+                WeaveVpnService.pauseForUpdate(context, second)
+            })
+            assertTrue(route() == null)
+            WeaveVpnService.stop(context)
+            withTimeout(8_000) {
+                while (settings.hasResumableConnection() || guard.updatePausePhase(second) != null) delay(100)
+            }
+            WeaveVpnService.resumeAfterFailedUpdate(context, second)
+            assertFalse(guard.canRecoverUpdatePause(second))
+            assertTrue(route() == null)
+        } finally {
+            if (route() != null || VpnRuntimeState.snapshot.value.state != ConnectionState.DISCONNECTED) disconnect()
+            settings.setRoutingMode(mode)
+            target?.let(settings::setDefaultRouteTarget) ?: settings.clearDefaultRouteTarget()
+            fixture?.let(store::delete)
             upstream.close()
             pool.shutdownNow()
             instrumentation.runOnMainSync { CoreClient.detach() }

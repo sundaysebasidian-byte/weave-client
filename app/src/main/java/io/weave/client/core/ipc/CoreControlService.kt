@@ -210,6 +210,14 @@ class CoreControlService : Service() {
             CoreIpc.MSG_METERED -> reply(replyTo, requestId) {
                 Bundle().apply { putBoolean("metered", io.weave.client.core.vpn.WeaveVpnService.metered()) }
             }
+            CoreIpc.MSG_QUERY_UPDATE_ROUTE -> reply(replyTo, requestId) {
+                withContext(Dispatchers.Main.immediate) {
+                    check(isRegistered(replyTo))
+                    Bundle().apply {
+                        putString("route", WeaveVpnService.updateRoute(this@CoreControlService).name)
+                    }
+                }
+            }
             CoreIpc.MSG_QUERY_RUNTIME -> reply(replyTo, requestId) {
                 // A still-bound dashboard can outlive screen-off. Do not sample the native
                 // group, speed and totals for a frame the user cannot see.
