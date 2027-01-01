@@ -25,6 +25,7 @@ jobs:
           bash -n linux/ui/test-native.sh
           bash -n linux/ui/test-install.sh
           bash -n linux/ui/test-wayland.sh
+          bash -n linux/ui/test-motion.sh
           python3 -c 'import ast; ast.parse(open("linux/ui/install-local.py").read())'
       - name: Install official Ubuntu native dependencies
         run: |
@@ -40,6 +41,8 @@ jobs:
           cargo test --locked --offline --manifest-path linux/Cargo.toml -- --nocapture
       - name: Exercise real GTK widgets and capture native display
         run: dbus-run-session -- xvfb-run -a -s '-screen 0 1280x900x24' bash linux/ui/test-native.sh
+      - name: Actual finite brand transition, reversal and reduced-motion frames
+        run: dbus-run-session -- xvfb-run -a -s '-screen 0 1280x900x24' bash linux/ui/test-motion.sh
       - name: Native Wayland compositor and application journey
         run: dbus-run-session -- bash linux/ui/test-wayland.sh
       - name: Build an actual independently accepted previous prototype

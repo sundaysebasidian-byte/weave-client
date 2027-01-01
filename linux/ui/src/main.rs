@@ -6,6 +6,7 @@ use weave_linux_foundation::{DesktopState, Effect, Event, Phase, ProfileId, Requ
 mod catalog_ui;
 mod diagnostics_ui;
 mod tray_ui;
+mod motion_ui;
 use weave_linux_foundation::diagnostics::{DiagnosticEvent, DisplayKind, PreferenceHealth};
 #[cfg(feature = "isolated-core-fixture")]
 mod core_fixture_ui;
@@ -235,11 +236,11 @@ fn apply_prefs(root: &gtk::Box, prefs: Preferences) {
 /// A static rendering of the Android prolate cycloid centrepiece. Dimensions
 /// follow WeaveStrandGeometry.kt and HomeWeaveField.kt in the parent project.
 /// The exact connected geometry is rendered only for the explicit demo state.
-fn strand(area: &gtk::DrawingArea, state: Rc<RefCell<AppState>>) {
+fn strand(area: &gtk::DrawingArea, state: Rc<RefCell<AppState>>, motion: motion_ui::NativeMotion) {
     area.set_draw_func(move |_, cr, width, height| {
         let model = state.borrow();
         let dark = model.preferences.dark;
-        let phase = model.desktop.presentation().phase;
+        let progress = motion.value_for_draw();
         let (ink, paper) = if dark {
             ((0.925, 0.933, 0.945), (0.098, 0.106, 0.122))
         } else {
@@ -249,7 +250,7 @@ fn strand(area: &gtk::DrawingArea, state: Rc<RefCell<AppState>>) {
         let h = f64::from(height);
         let x0 = 0.06 * w;
         let x1 = 0.94 * w;
-        let radius = if phase == Phase::Verified { (h * 0.24).min(54.0) } else { 0.0 };
+        let radius = (h * 0.24).min(54.0) * progress;
         let window = (0.3_f64).min(2.0 * radius / (x1 - x0).max(1.0));
         let lead = 0.5 - window / 2.0;
         let base = h / 2.0 + 0.62 * radius;
@@ -275,7 +276,7 @@ fn strand(area: &gtk::DrawingArea, state: Rc<RefCell<AppState>>) {
             let _ = cr.stroke();
         }
         // The second segment crosses over the first, with a thin paper gap.
-        if radius > 0.0 {
+        if radius >= 8.0 {
             let span = (x1 - x0) * window;
             let f = |q: f64| 2.0 * span * q + 2.0 * radius * (std::f64::consts::TAU * q).sin() - span;
             let (mut lo, mut hi) = (0.0, 0.25);
@@ -293,7 +294,7 @@ fn strand(area: &gtk::DrawingArea, state: Rc<RefCell<AppState>>) {
                 for (color, line, half_pixels) in [(paper, 5.5, 3.5), (ink, 2.7, 8.0)] {
                     cr.set_source_rgb(color.0, color.1, color.2);
                     cr.set_line_width(line);
-                    let d = half_pixels / speed;
+                    let d = half_pixels * (radius / 16.0).min(1.0) / speed;
                     let (x,y) = point((u - d).max(0.0));
                     cr.move_to(x,y);
                     for n in 1..=32 {
@@ -316,6 +317,7 @@ struct Home {
     check: gtk::Button,
     fail: gtk::Button,
     strand: gtk::DrawingArea,
+    motion: motion_ui::NativeMotion,
     picked: gtk::ComboBoxText,
 }
 
@@ -339,7 +341,8 @@ fn refresh(state: &Rc<RefCell<AppState>>, home: &Home) {
     home.stop.set_sensitive(view.can_stop);
     home.check.set_sensitive(view.can_check);
     home.fail.set_sensitive(view.can_check);
-    home.strand.queue_draw();
+    let reduced=state.borrow().preferences.reduced_motion;
+    home.motion.retarget(&home.strand, view.phase==Phase::Verified, reduced);
 }
 
 fn selected_profile(selected: Option<glib::GString>) -> Option<ProfileId> {
@@ -476,7 +479,8 @@ fn build(app: &gtk::Application) {
     let art = gtk::DrawingArea::new();
     art.set_content_height(160);
     art.set_hexpand(true);
-    strand(&art, state.clone());
+    let brand_motion=motion_ui::NativeMotion::new(smoke.as_deref().is_some_and(|s| s.starts_with("motion-")));
+    strand(&art, state.clone(),brand_motion.clone());
     hero.append(&art);
     let picked = gtk::ComboBoxText::new();
     picked.append(Some("none"), "未选择演示项目");
@@ -508,7 +512,7 @@ fn build(app: &gtk::Application) {
     content.append(&checks);
     stack.add_named(&page(&content), Some("home"));
 
-    let home = Home { status, description, start, stop, check, fail, strand: art, picked };
+    let home = Home { status, description, start, stop, check, fail, strand: art, motion: brand_motion, picked };
     {
         let state = state.clone();
         let home = home.clone();
@@ -601,7 +605,7 @@ fn build(app: &gtk::Application) {
     settings.append(&label("设置", "page-title"));
     let appearance = card(12);
     appearance.append(&section_title("外观"));
-    appearance.append(&label("设置保存在本机，当前原型无持续动画。", "muted"));
+    appearance.append(&label("设置保存在本机。一笔画仅在演示状态变化时转场。", "muted"));
     let theme = gtk::ComboBoxText::new();
     theme.append(Some("paper"), "素纸");
     theme.append(Some("dark"), "深色");
@@ -609,7 +613,7 @@ fn build(app: &gtk::Application) {
     appearance.append(&theme);
     let motion = gtk::ToggleButton::with_label(if prefs.reduced_motion { "减弱动效偏好：开" } else { "减弱动效偏好：关" });
     motion.add_css_class("preference");
-    motion.set_tooltip_text(Some("当前原型无持续动效；此设置保存为后续原生动效的本地偏好"));
+    motion.set_tooltip_text(Some("减弱品牌转场。系统关闭动画时也直接显示最终状态。"));
     motion.set_active(prefs.reduced_motion);
     appearance.append(&motion);
     let renderer_choice = gtk::ToggleButton::with_label(if prefs.low_resource_renderer { "低资源渲染（重启生效）：开" } else { "低资源渲染（重启生效）：关" });
@@ -691,10 +695,12 @@ fn build(app: &gtk::Application) {
         let saved = saved.clone();
         let diagnostics = diagnostics.clone();
         let repair_panel = repair_panel.clone();
+        let home=home.clone();
         motion.connect_toggled(move |control| {
             control.set_label(if control.is_active() { "减弱动效偏好：开" } else { "减弱动效偏好：关" });
             s.borrow_mut().preferences.reduced_motion = control.is_active();
             save_preferences(&s, &root, &saved, &diagnostics, &repair_panel);
+            refresh(&s,&home);
         });
     }
 
@@ -734,6 +740,62 @@ fn build(app: &gtk::Application) {
     if matches!(smoke.as_deref(),Some("tray-host"|"tray-no-host")) {
         nav_settings.emit_clicked();
         tray.smoke(smoke.as_deref()==Some("tray-host"));
+        return;
+    }
+    if let Some(mode)=smoke.as_deref().filter(|s| s.starts_with("motion-")) {
+        nav_home.emit_clicked();
+        let settings=gtk::Settings::default().expect("GTK test settings");
+        settings.set_gtk_enable_animations(mode!="motion-system-reduced");
+        motion.set_active(mode=="motion-app-reduced");
+        assert_eq!(settings.is_gtk_enable_animations(),mode!="motion-system-reduced");
+        let h=home.clone();
+        let mode=mode.to_owned();
+        glib::MainContext::default().spawn_local(async move {
+            // Give the actual mapped drawing area an initial frame.
+            glib::timeout_future(std::time::Duration::from_millis(150)).await;
+            h.picked.set_active_id(Some("demo-a"));
+            h.start.emit_clicked();
+            if mode=="motion-normal" {
+                h.motion.reset_observations();
+                h.check.emit_clicked();
+                let begin=std::time::Instant::now();
+                loop {
+                    let last=h.motion.observations().last;
+                    if last>0.25 && last<0.9 {break;}
+                    assert!(begin.elapsed()<std::time::Duration::from_secs(3),"actual intermediate frame not drawn");
+                    glib::timeout_future(std::time::Duration::from_millis(20)).await;
+                }
+                h.motion.reset_observations();
+                h.stop.emit_clicked();
+                let collapse=wait_motion_frame(&h.motion,0.0).await;
+                assert!(collapse.intermediate>0 && collapse.ticks>0);
+                h.start.emit_clicked();
+                h.motion.reset_observations();
+                h.check.emit_clicked();
+                let open=wait_motion_frame(&h.motion,1.0).await;
+                assert!(open.intermediate>0 && open.ticks>0);
+                glib::timeout_future(std::time::Duration::from_millis(350)).await;
+                assert_eq!(h.motion.observations().ticks,open.ticks);
+                assert!(!h.motion.active());
+                eprintln!("WEAVE_NATIVE_MOTION_OK mode=normal open_draws={} open_intermediate={} collapse_intermediate={} ticks={} callback-removed",open.draws,open.intermediate,collapse.intermediate,open.ticks);
+            } else {
+                h.motion.reset_observations();
+                h.check.emit_clicked();
+                let open=wait_motion_frame(&h.motion,1.0).await;
+                assert_eq!(open.intermediate,0);
+                assert_eq!(open.ticks,0);
+                h.motion.reset_observations();
+                h.stop.emit_clicked();
+                let close=wait_motion_frame(&h.motion,0.0).await;
+                assert_eq!(close.intermediate,0);
+                assert_eq!(close.ticks,0);
+                h.start.emit_clicked();
+                h.check.emit_clicked();
+                wait_motion_frame(&h.motion,1.0).await;
+                assert!(!h.motion.active());
+                eprintln!("WEAVE_NATIVE_MOTION_OK mode={} intermediate=0 ticks=0 final-state-drawn",mode);
+            }
+        });
         return;
     }
     // Explicit CI-only native widget signal/observation journey.
@@ -850,6 +912,18 @@ fn build(app: &gtk::Application) {
     }
 }
 
+async fn wait_motion_frame(motion:&motion_ui::NativeMotion,target:f64)->motion_ui::FrameStats{
+    let start=std::time::Instant::now();
+    loop {
+        let stats=motion.observations();
+        if !motion.active() && (stats.last-target).abs()<1e-9 {
+            assert!(stats.draws>0);
+            return stats;
+        }
+        assert!(start.elapsed()<std::time::Duration::from_secs(4),"native final frame not drawn");
+        glib::timeout_future(std::time::Duration::from_millis(20)).await;
+    }
+}
 fn main() -> glib::ExitCode {
     if (std::env::var_os("WEAVE_UI_CORE_FIXTURE").is_some() || std::env::var("WEAVE_UI_SMOKE").ok().as_deref() == Some("core-ui"))
         && (!cfg!(feature = "isolated-core-fixture")

@@ -12,7 +12,7 @@ The CI job tests the preferences, existing state model, native GTK widget signal
 
 ## Design source and attribution
 
-Derived from this project's own Android `WeaveStrandGeometry.kt` and `HomeWeaveField.kt` (static prolate cycloid and crossing), Android UI spacing and macOS `WeaveTheme.swift` paper/dark palette. The prototype deliberately does not implement continuous animation or claim parity with the complete Android interaction. GTK4 Rust bindings are MIT licensed; the prototype follows GPL-3.0-or-later. 
+Derived from this project's own Android `WeaveStrandGeometry.kt` and `HomeWeaveField.kt` (static prolate cycloid and crossing), Android UI spacing and macOS `WeaveTheme.swift` paper/dark palette. The prototype mirrors the original finite knot transition without continuous idle animation; it does not claim parity with the complete Android interaction. GTK4 Rust bindings are MIT licensed; the prototype follows GPL-3.0-or-later. 
 
 The native check also exercises real X11 keyboard and pointing input and compares GTK's default renderer with its documented Cairo renderer under the same virtual display. Renderer selection for real machines remains a later hardware-specific decision; the prototype does not force a global renderer.
 
@@ -45,3 +45,9 @@ The Diagnostics page and Alt+5 display the actual GTK display backend and render
 Native X11 acceptance checks both screen sizes, actual keyboard navigation, exact clipboard retrieval and clearing, and preserves bytes of an intentionally malformed synthetic preferences file while showing failure. The actual Weston Wayland journey independently checks its detected backend and diagnostic report. Clipboard exchange with a physical compositor and actual tray-host integration remain separate checks.
 
 Explicit appearance repair is offered only after a readable-setting check fails. It requires a separate confirmation. The existing bounded owner-only regular file is archived byte-for-byte as a new private local file before an atomic replacement with the current appearance preferences, followed by a re-read check. A shared app-local writer lock prevents overlapping writes/repairs; valid, linked, oversized, foreign or concurrently locked files are not overwritten. The diagnostic report contains only the outcome, never the archive path or contents. Native tests confirm cancellation leaves bytes unchanged, confirmation retains the private archive, and preferences reopen successfully.
+
+## Finite native brand motion
+
+The static Android-derived strand geometry now transitions only when the explicitly synthetic verification state changes. Full expansion uses the original Android HomeWeaveField easing and 1700 ms duration; full collapse uses its 900 ms easing. An interrupted gesture starts from the current stroke geometry and scales by remaining distance. Native GTK frame callbacks are removed at completion, and the application reduce-motion preference or native GtkSettings animation disable immediately shows the final state instead. There are no perpetual timers or actual network observations in this presentation. The verified full knot geometry remains the same as the previous accepted prototype.
+
+The X11 smoke journey checks real intermediate drawing callbacks, mid-transition reversal, final drawing, callback removal and zero additional scheduled frame callbacks when idle. It separately checks GL/default and Cairo finite motion, app-level reduced motion and the native GTK animation-disabled setting. Actual final window captures and process CPU ticks over two seconds are recorded. These are virtual display observations, not physical hardware or production VPN claims.
