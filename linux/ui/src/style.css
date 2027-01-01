@@ -13,7 +13,7 @@
 .weave button:focus-visible { outline: 2px solid #353535; outline-offset: 1px; }
 .weave button:disabled { opacity: 0.5; }
 .weave button.primary { background-color: #171717; color: #ffffff; }
-.weave button.nav { background-color: transparent; text-align: left; }
+.weave button.nav { background-color: transparent; }
 .weave button.nav:hover { background-color: #ececec; }
 .weave.dark { background-color: #0c0d10; color: #eceef1; }
 .weave.dark .sidebar, .weave.dark .card { background-color: #191b1f; border-color: #2b2d33; }

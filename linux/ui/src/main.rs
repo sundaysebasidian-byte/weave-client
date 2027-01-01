@@ -1,7 +1,7 @@
 //! Native Linux design and workflow prototype. All runtime observations are
 //! explicit synthetic demonstrations. This program never creates a connection.
 use gtk::{gdk, gio, glib, prelude::*};
-use std::{cell::RefCell, fs, io::{self, Write}, path::{Path, PathBuf}, rc::Rc};
+use std::{cell::RefCell, fs, io::{self, Read, Write}, path::{Path, PathBuf}, rc::Rc};
 use weave_linux_foundation::{DesktopState, Effect, Event, Phase, ProfileId, Request};
 
 const CSS: &str = include_str!("style.css");
@@ -14,7 +14,9 @@ struct Preferences {
 
 impl Preferences {
     fn read(path: &Path) -> Self {
-        let raw = fs::read_to_string(path).unwrap_or_default();
+        let mut raw = String::new();
+        let read = fs::File::open(path).and_then(|f| f.take(1025).read_to_string(&mut raw));
+        if read.is_err() || raw.len() > 1024 { return Self::default(); }
         Self {
             dark: raw.lines().any(|line| line == "dark=true"),
             reduced_motion: raw.lines().any(|line| line == "reduced_motion=true"),
@@ -341,6 +343,7 @@ fn build(app: &gtk::Application) {
     profiles.append(&label("演示项目", "page-title"));
     profiles.append(&label("以下为合成标识，不含节点、地址、订阅或密钥。", "muted"));
     let library = card(12);
+    let mut profile_choices = Vec::new();
     for (id, title, caption) in [("demo-a", "本地演示 A", "体验就绪、核验和停止"), ("demo-b", "本地演示 B", "体验更改选择和重新开始")] {
         let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
         let labels = gtk::Box::new(gtk::Orientation::Vertical, 4);
@@ -355,6 +358,7 @@ fn build(app: &gtk::Application) {
             picker.set_active_id(Some(id));
             stack.set_visible_child_name("home");
         });
+        profile_choices.push(choose.clone());
         row.append(&choose);
         library.append(&row);
     }
@@ -423,8 +427,8 @@ fn build(app: &gtk::Application) {
             assert!(!home.start.is_sensitive());
             nav_profiles.emit_clicked();
             assert_eq!(stack.visible_child_name().as_deref(), Some("profiles"));
-            home.picked.set_active_id(Some("demo-a"));
-            nav_home.emit_clicked();
+            profile_choices[0].emit_clicked();
+            assert_eq!(stack.visible_child_name().as_deref(), Some("home"));
             assert!(home.start.is_sensitive());
             home.start.emit_clicked();
             assert_eq!(state.borrow().desktop.presentation().phase, Phase::ReadyUnverified);
@@ -463,4 +467,28 @@ fn main() -> glib::ExitCode {
         .build();
     app.connect_activate(build);
     app.run()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+    #[test]
+    fn preferences_round_trip_and_replace() {
+        let dir = std::env::temp_dir().join(format!("weave-linux-pref-test-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        fs::create_dir(&dir).unwrap();
+        let path = dir.join("preferences");
+        assert_eq!(Preferences::read(&path), Preferences::default());
+        let first = Preferences { dark: true, reduced_motion: false };
+        first.save(&path).unwrap();
+        assert_eq!(Preferences::read(&path), first);
+        let second = Preferences { dark: false, reduced_motion: true };
+        second.save(&path).unwrap();
+        assert_eq!(Preferences::read(&path), second);
+        assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        fs::write(&path, vec![b'a'; 2048]).unwrap();
+        assert_eq!(Preferences::read(&path), Preferences::default());
+        fs::remove_file(path).unwrap();
+        fs::remove_dir(dir).unwrap();
+    }
 }
