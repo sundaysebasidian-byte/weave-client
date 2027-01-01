@@ -3,9 +3,9 @@ name: Linux real desktop host preflight
 on:
   push:
     branches: ['feat/linux-foundation-20270101']
-    paths: ['linux/desktop-host/**', '.github/workflows/linux-desktop-host.yml']
+    paths: ['linux/desktop-host/**', 'linux/ui/src/**', 'linux/ui/Cargo.toml', 'linux/ui/Cargo.lock', 'linux/src/**', '.github/workflows/linux-desktop-host.yml']
   pull_request:
-    paths: ['linux/desktop-host/**', '.github/workflows/linux-desktop-host.yml']
+    paths: ['linux/desktop-host/**', 'linux/ui/src/**', 'linux/ui/Cargo.toml', 'linux/ui/Cargo.lock', 'linux/src/**', '.github/workflows/linux-desktop-host.yml']
 
 permissions:
   contents: read
@@ -13,13 +13,17 @@ permissions:
 jobs:
   xfce-real-host:
     runs-on: ubuntu-22.04
-    timeout-minutes: 8
+    timeout-minutes: 15
+    env:
+      CARGO_BUILD_JOBS: 2
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
       - name: Validate harness before host setup
-        run: bash -n linux/desktop-host/run-host.sh
+        run: |
+          bash -n linux/desktop-host/run-host.sh
+          bash -n linux/desktop-host/run-tray.sh
       - name: Build fixed official Debian desktop fixture
         run: docker build -t weave-xfce-host-local linux/desktop-host
       - name: Observe installed Xfce host appearing and disappearing in isolated X11 session
@@ -29,3 +33,23 @@ jobs:
             --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=128m \
             --mount "type=bind,source=$GITHUB_WORKSPACE/linux/desktop-host/run-host.sh,target=/fixture/run-host.sh,readonly" \
             weave-xfce-host-local bash /fixture/run-host.sh
+      - name: Install official GTK4 build dependency
+        run: |
+          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=25 -o Acquire::https::Timeout=25 update
+          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=25 -o Acquire::https::Timeout=25 install --no-install-recommends -y libgtk-4-dev
+      - name: Build and test pinned GTK tray UI
+        run: |
+          cargo build --locked --manifest-path linux/ui/Cargo.toml
+          cargo test --locked --manifest-path linux/ui/Cargo.toml
+      - name: Prepare exact native candidate and tray journey script
+        run: |
+          mkdir -m 755 "$RUNNER_TEMP/weave-tray"
+          install -m 755 linux/ui/target/debug/weave-linux-desktop "$RUNNER_TEMP/weave-tray/weave-linux-desktop"
+          install -m 755 linux/desktop-host/run-tray.sh "$RUNNER_TEMP/weave-tray/run-tray.sh"
+      - name: Native tray registration, activation, host loss and close
+        run: |
+          docker run --rm --network none --read-only --cap-drop ALL \
+            --security-opt=no-new-privileges --user 10001:10001 --pids-limit 128 --memory 768m \
+            --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=192m \
+            --mount "type=bind,source=$RUNNER_TEMP/weave-tray,target=/fixture,readonly" \
+            weave-xfce-host-local bash /fixture/run-tray.sh

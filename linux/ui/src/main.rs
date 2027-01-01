@@ -5,6 +5,7 @@ use std::{cell::RefCell, fs, io::{self, Read, Write}, path::{Path, PathBuf}, rc:
 use weave_linux_foundation::{DesktopState, Effect, Event, Phase, ProfileId, Request};
 mod catalog_ui;
 mod diagnostics_ui;
+mod tray_ui;
 use weave_linux_foundation::diagnostics::{DiagnosticEvent, DisplayKind, PreferenceHealth};
 #[cfg(feature = "isolated-core-fixture")]
 mod core_fixture_ui;
@@ -664,6 +665,8 @@ fn build(app: &gtk::Application) {
         });
     }
     settings.append(&appearance);
+    let (tray_card,tray) = tray_ui::Tray::build();
+    settings.append(&tray_card);
     let about = card(8);
     about.append(&section_title("关于此原型"));
     about.append(&label("没有安装核心、没有真实连接、没有系统代理改动。此界面只用于本地可用性交互验证。", "muted"));
@@ -727,6 +730,12 @@ fn build(app: &gtk::Application) {
         return;
     }
 
+    tray.attach(&window,app);
+    if matches!(smoke.as_deref(),Some("tray-host"|"tray-no-host")) {
+        nav_settings.emit_clicked();
+        tray.smoke(smoke.as_deref()==Some("tray-host"));
+        return;
+    }
     // Explicit CI-only native widget signal/observation journey.
     // No hidden runtime or real network activity is available.
     if let Some(target) = smoke {

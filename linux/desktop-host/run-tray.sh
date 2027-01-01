@@ -1,0 +1,164 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ "${1:-}" != inside ]]; then
+  work="$(mktemp -d /tmp/weave-linux-smoke.XXXXXXXX)"
+  trap 'rm -rf -- "$work"' EXIT
+  export WEAVE_SMOKE_ROOT="$work"
+  export HOME="$work/home" XDG_CONFIG_HOME="$work/config" XDG_CACHE_HOME="$work/cache" XDG_DATA_HOME="$work/data" XDG_RUNTIME_DIR="$work/runtime"
+  export GDK_BACKEND=x11 GSK_RENDERER=cairo
+  mkdir -m 700 "$HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$XDG_DATA_HOME" "$XDG_RUNTIME_DIR"
+  (umask 077; printf '%s\n' WEAVE_LINUX_SYNTHETIC_TEST_ONLY >"$work/test-only")
+  dbus-run-session -- xvfb-run -a -s '-screen 0 1280x900x24' bash "$0" inside
+  exit
+fi
+work="${WEAVE_SMOKE_ROOT:?private fixture root required}"
+test "$(cat "$work/test-only")" = WEAVE_LINUX_SYNTHETIC_TEST_ONLY
+test "$XDG_CONFIG_HOME" = "$work/config"
+test "$HOME" = "$work/home"
+test "$(id -u)" = 10001
+test "$(stat -c %a "$work")" = 700
+test -n "${DBUS_SESSION_BUS_ADDRESS:-}"
+app=''
+panel=''
+cleanup() {
+  for pid in "$app" "$panel"; do
+    if [[ -n "$pid" ]]; then kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; fi
+  done
+}
+trap cleanup EXIT
+owner() {
+  gdbus call --session --timeout 2 --dest org.freedesktop.DBus --object-path /org/freedesktop/DBus \
+    --method org.freedesktop.DBus.NameHasOwner org.kde.StatusNotifierWatcher
+}
+prop() {
+  gdbus call --session --timeout 2 --dest org.kde.StatusNotifierWatcher --object-path /StatusNotifierWatcher \
+    --method org.freedesktop.DBus.Properties.Get org.kde.StatusNotifierWatcher "$1"
+}
+wait_marker() {
+  local token="$1" count="${2:-1}" n
+  for _ in $(seq 1 150); do
+    n="$(grep -Fc "$token" "$work/ui.log" || true)"
+    if [[ "$n" -ge "$count" ]]; then return 0; fi
+    if ! kill -0 "$app" 2>/dev/null; then break; fi
+    sleep 0.1
+  done
+  cat "$work/ui.log"
+  return 1
+}
+visible_window() {
+  xdotool search --onlyvisible --name '^Weave Linux$'
+}
+wait_visible() {
+  local windows
+  for _ in $(seq 1 100); do
+    windows="$(visible_window 2>/dev/null || true)"
+    if [[ -n "$windows" && "$windows" != *$'\n'* ]]; then printf '%s\n' "$windows"; return 0; fi
+    sleep 0.1
+  done
+  return 1
+}
+wait_hidden() {
+  for _ in $(seq 1 100); do
+    if ! visible_window >/dev/null 2>&1; then return 0; fi
+    sleep 0.1
+  done
+  return 1
+}
+close_app() {
+  local window
+  window="$(wait_visible)"
+  xdotool windowfocus "$window"
+  xdotool key --clearmodifiers ctrl+q
+  for _ in $(seq 1 100); do
+    if ! kill -0 "$app" 2>/dev/null; then wait "$app"; app=''; return 0; fi
+    sleep 0.1
+  done
+  return 1
+}
+start_panel() {
+  local cfg ready=0
+  cfg="$XDG_CONFIG_HOME/xfce4/xfconf/xfce-perchannel-xml"
+  mkdir -p "$cfg"
+  cp -- /etc/xdg/xfce4/panel/default.xml "$cfg/xfce4-panel.xml"
+  xfce4-panel --disable-wm-check --sm-client-disable >"$work/panel.log" 2>&1 &
+  panel=$!
+  for _ in $(seq 1 100); do
+    if [[ "$(owner 2>/dev/null || true)" == '(true,)' && "$(prop IsStatusNotifierHostRegistered 2>/dev/null || true)" == '(<true>,)' ]]; then ready=1; break; fi
+    if ! kill -0 "$panel" 2>/dev/null; then break; fi
+    sleep 0.1
+  done
+  test "$ready" = 1 || { cat "$work/panel.log"; return 1; }
+}
+stop_panel() {
+  xfce4-panel --quit
+  wait "$panel"
+  panel=''
+  for _ in $(seq 1 100); do
+    if [[ "$(owner 2>/dev/null || true)" == '(false,)' ]]; then return 0; fi
+    sleep 0.1
+  done
+  return 1
+}
+item_name() {
+  local found
+  found="$(prop RegisteredStatusNotifierItems | grep -oE ':[0-9]+\.[0-9]+/StatusNotifierItem' | sort -u)"
+  test -n "$found" && [[ "$found" != *$'\n'* ]]
+  printf '%s\n' "${found%/StatusNotifierItem}"
+}
+test "$(owner)" = '(false,)'
+WEAVE_UI_SMOKE=tray-no-host /fixture/weave-linux-desktop >"$work/ui.log" 2>&1 &
+app=$!
+wait_marker WEAVE_TRAY_NO_HOST_VISIBLE_OK
+wait_visible >/dev/null
+cat "$work/ui.log"
+close_app
+echo WEAVE_TRAY_NATIVE_NO_HOST_CLOSE_OK
+start_panel
+WEAVE_UI_SMOKE=tray-host /fixture/weave-linux-desktop >"$work/ui.log" 2>&1 &
+app=$!
+wait_marker WEAVE_TRAY_SMOKE_READY_HIDDEN
+wait_hidden
+item="$(item_name)"
+gdbus call --session --timeout 2 --dest "$item" --object-path /StatusNotifierItem \
+  --method org.freedesktop.DBus.Properties.Get org.kde.StatusNotifierItem Id | grep -F 'weave-linux-prototype'
+gdbus call --session --timeout 2 --dest "$item" --object-path /StatusNotifierItem \
+  --method org.freedesktop.DBus.Properties.Get org.kde.StatusNotifierItem IconPixmap >"$work/icon.txt"
+grep -q '32, 32' "$work/icon.txt"
+sleep 0.5
+import -window root "$work/panel-with-item.png"
+convert "$work/panel-with-item.png" -strip -quality 78 "$work/panel-with-item.jpg"
+sha256sum "$work/panel-with-item.jpg"
+echo WEAVE_TRAY_SCREEN_BEGIN
+base64 -w 120 "$work/panel-with-item.jpg"
+echo WEAVE_TRAY_SCREEN_END
+# The actual installed watcher registered the item; invoke its real exposed
+# activation method, then independently observe the native GTK window.
+gdbus call --session --timeout 2 --dest "$item" --object-path /StatusNotifierItem --method org.kde.StatusNotifierItem.Activate 0 0
+wait_marker WEAVE_TRAY_WINDOW_PRESENTED
+window="$(wait_visible)"
+echo WEAVE_TRAY_NATIVE_ACTIVATE_OK registered-host-local-method-real-window
+xdotool windowfocus "$window"
+xdotool key --clearmodifiers alt+h
+wait_marker WEAVE_TRAY_WINDOW_HIDDEN 2
+wait_hidden
+stop_panel
+wait_marker WEAVE_TRAY_HOST_LOST_RESTORED
+window="$(wait_visible)"
+echo WEAVE_TRAY_NATIVE_HOST_LOSS_OK actual-window-restored
+start_panel
+xdotool windowfocus "$window"
+xdotool key --clearmodifiers alt+t
+wait_marker WEAVE_TRAY_REGISTERED_REAL_HOST 2
+item2="$(item_name)"
+test "$item2" != "$item"
+cat "$work/ui.log"
+close_app
+gone=0
+for _ in $(seq 1 100); do
+  if items="$(prop RegisteredStatusNotifierItems)" && [[ "$items" != *"$item2/StatusNotifierItem"* ]] && [[ "$(prop IsStatusNotifierHostRegistered)" == '(<true>,)' ]]; then gone=1; break; fi
+  sleep 0.1
+done
+test "$gone" = 1
+echo WEAVE_TRAY_NATIVE_CLOSE_OK actual-watcher-item-removed
+stop_panel
