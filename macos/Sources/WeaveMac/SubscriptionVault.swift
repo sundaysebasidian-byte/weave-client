@@ -14,12 +14,20 @@ final class SubscriptionVault: ObservableObject {
     private let fileURL: URL
     private let keyStore: any SubscriptionKeyStore
     private var key: SymmetricKey?
+    private let productionBackgroundLoad: Bool
+    private struct Loaded: Sendable {
+        let subscriptions: [MacSubscription]
+        let key: SymmetricKey
+    }
+    private var backgroundLoad: Task<Result<Loaded, Error>, Never>?
+
 
     /// `loadNow` is false in the app: after an update macOS asks for the keychain password before
     /// the key can be read, and a window has to be up to say so.
     init(directory: URL? = nil, keyStore: any SubscriptionKeyStore = KeychainSubscriptionKeyStore(),
-         loadNow: Bool = true) {
+         loadNow: Bool = true, productionBackgroundLoad: Bool = false) {
         self.keyStore = keyStore
+        self.productionBackgroundLoad = productionBackgroundLoad
         let support = directory ?? FileManager.default.urls(
             for: .applicationSupportDirectory,
             in: .userDomainMask
@@ -28,27 +36,61 @@ final class SubscriptionVault: ObservableObject {
         if loadNow { load() }
     }
 
-    func load() {
+    // The file, authenticated decryption and Keychain operation are exactly
+    // the same for direct construction and the real presentation launch.
+    private nonisolated static func read(_ fileURL: URL, keyStore: any SubscriptionKeyStore) throws -> Loaded {
+        try FileManager.default.createDirectory(
+            at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true,
+            attributes: [.posixPermissions: 0o700]
+        )
+        let encrypted: Data?
+        do { encrypted = try Data(contentsOf: fileURL) }
+        catch CocoaError.fileReadNoSuchFile { encrypted = nil }
+        let loadedKey = try keyStore.loadKey(createIfMissing: encrypted == nil)
+        let values: [MacSubscription]
+        if let encrypted {
+            let box = try AES.GCM.SealedBox(combined: encrypted)
+            let plaintext = try AES.GCM.open(box, using: loadedKey)
+            values = try JSONDecoder().decode([MacSubscription].self, from: plaintext)
+        } else { values = [] }
+        return Loaded(subscriptions: values, key: loadedKey)
+    }
+
+    private func publish(_ result: Result<Loaded, Error>) {
         guard !isLoaded else { return }
         defer { isLoaded = true }
-        do {
-            try FileManager.default.createDirectory(
-                at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700]
-            )
-            let encrypted: Data?
-            do { encrypted = try Data(contentsOf: fileURL) }
-            catch CocoaError.fileReadNoSuchFile { encrypted = nil }
-            let loadedKey = try keyStore.loadKey(createIfMissing: encrypted == nil)
-            if let encrypted {
-                let box = try AES.GCM.SealedBox(combined: encrypted)
-                let plaintext = try AES.GCM.open(box, using: loadedKey)
-                subscriptions = try JSONDecoder().decode([MacSubscription].self, from: plaintext)
-            }
-            key = loadedKey
+        switch result {
+        case .success(let value):
+            subscriptions = value.subscriptions
+            key = value.key
             isReadOnly = false
-        } catch {
+        case .failure(let error):
             lastError = L("无法打开本机订阅库，已禁止写入；原文件保持不变。%@", describe(error))
         }
+    }
+
+    func load() {
+        guard !isLoaded, backgroundLoad == nil else { return }
+        publish(Result { try Self.read(fileURL, keyStore: keyStore) })
+    }
+
+    /// Only default production construction opts in. Do not cross the actor
+    /// with injected test key-store instances or change their contract.
+    func loadForPresentation() async {
+        guard !isLoaded else { return }
+        guard productionBackgroundLoad else { load(); return }
+        let task: Task<Result<Loaded, Error>, Never>
+        if let backgroundLoad { task = backgroundLoad }
+        else {
+            let url = fileURL
+            task = Task.detached(priority: .userInitiated) {
+                Result { try Self.read(url, keyStore: KeychainSubscriptionKeyStore()) }
+            }
+            backgroundLoad = task
+        }
+        let result = await task.value
+        backgroundLoad = nil
+        publish(result)
     }
 
     func importTransfer(_ items: [TransferSubscription]) async throws {

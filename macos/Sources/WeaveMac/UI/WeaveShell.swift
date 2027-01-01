@@ -10,6 +10,16 @@ enum MacDestination: String, CaseIterable, Identifiable {
     case settings = "设置"
 
     var id: String { rawValue }
+    var accessibilityID: String {
+        switch self {
+        case .connection: "connection"
+        case .routes: "routes"
+        case .subscriptions: "subscriptions"
+        case .transfer: "transfer"
+        case .diagnostics: "diagnostics"
+        case .settings: "settings"
+        }
+    }
     var icon: WeaveIcon {
         switch self {
         case .connection: .home
@@ -25,6 +35,7 @@ enum MacDestination: String, CaseIterable, Identifiable {
 /// The window: Android's navigation turned into a rail on the left, the page beside it.
 struct WeaveShell<Content: View>: View {
     @Binding var destination: MacDestination
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ViewBuilder let content: () -> Content
 
     var body: some View {
@@ -58,7 +69,9 @@ struct WeaveShell<Content: View>: View {
             .padding(.bottom, 22)
             ForEach(MacDestination.allCases) { item in
                 let selected = destination == item
-                Button { destination = item } label: {
+                Button {
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { destination = item }
+                } label: {
                     HStack(spacing: 14) {
                         WeaveIconView(icon: item.icon)
                         // Long words in some languages shrink instead of breaking.
@@ -75,8 +88,10 @@ struct WeaveShell<Content: View>: View {
                                 in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(WeaveTapFeedback())
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: selected)
                 .accessibilityAddTraits(selected ? .isSelected : [])
+                .accessibilityIdentifier("weave.navigation." + item.accessibilityID)
             }
             Spacer(minLength: 0)
         }
