@@ -42,3 +42,8 @@
 .weave.dark entry { background-color: #24272c; color: #eceef1; border-color: #3c414a; }
 .weave entry:focus { outline: 1px solid #606060; }
 .weave.dark entry:focus { outline-color: #a3a9b3; }
+
+.weave button.local-tab { background-color: #fafafa; border: 1px solid #e2e2e2; }
+.weave button.local-tab.selected { background-color: #171717; color: #ffffff; border-color: #171717; }
+.weave.dark button.local-tab { background-color: #191b1f; border: 1px solid #2b2d33; }
+.weave.dark button.local-tab.selected { background-color: #e4e8ed; color: #0c0d10; border-color: #e4e8ed; }

@@ -18,6 +18,9 @@ impl State {
 }
 #[derive(Clone)]
 struct Widgets {
+    tabs: gtk::Stack,
+    library_tab: gtk::Button,
+    import_tab: gtk::Button,
     list: gtk::ListBox,
     list_scroll: gtk::ScrolledWindow,
     import_feedback: gtk::Label,
@@ -161,6 +164,37 @@ pub fn build(path: Option<PathBuf>) -> (gtk::Box, Harness) {
     page.add_css_class("content");
     page.append(&super::label("本地资料", "page-title"));
     page.append(&super::label("只管理展示名称。不导入真实订阅、地址、节点或密钥。", "muted"));
+    let tab_bar = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let library_tab = gtk::Button::with_label("资料列表");
+    let import_tab = gtk::Button::with_label("导入与导出");
+    library_tab.add_css_class("local-tab");
+    import_tab.add_css_class("local-tab");
+    tab_bar.append(&library_tab);
+    tab_bar.append(&import_tab);
+    page.append(&tab_bar);
+    let tabs = gtk::Stack::new();
+    tabs.set_hhomogeneous(true);
+    tabs.set_vhomogeneous(false);
+    page.append(&tabs);
+    {
+        let tabs = tabs.clone();
+        library_tab.connect_clicked(move |_| tabs.set_visible_child_name("library"));
+    }
+    {
+        let tabs = tabs.clone();
+        import_tab.connect_clicked(move |_| tabs.set_visible_child_name("import"));
+    }
+    {
+        let library_tab = library_tab.clone();
+        let import_tab = import_tab.clone();
+        tabs.connect_visible_child_name_notify(move |tabs| {
+            let current = tabs.visible_child_name();
+            for (button, name) in [(&library_tab, "library"), (&import_tab, "import")] {
+                if current.as_deref() == Some(name) { button.add_css_class("selected"); }
+                else { button.remove_css_class("selected"); }
+            }
+        });
+    }
     let state = Rc::new(RefCell::new(State::new(path)));
     let library = super::card(12);
     library.append(&super::section_title("资料列表"));
@@ -200,7 +234,7 @@ pub fn build(path: Option<PathBuf>) -> (gtk::Box, Harness) {
     actions.append(&refresh);
     actions.append(&restore);
     library.append(&actions);
-    page.append(&library);
+    tabs.add_named(&library, Some("library"));
 
     let imports = super::card(10);
     imports.append(&super::section_title("导入与导出"));
@@ -227,9 +261,11 @@ pub fn build(path: Option<PathBuf>) -> (gtk::Box, Harness) {
     imports.append(&import_buttons);
     let import_feedback = super::label("尚未预览导入", "muted");
     imports.append(&import_feedback);
-    page.append(&imports);
+    tabs.add_named(&imports, Some("import"));
+    tabs.set_visible_child_name("library");
+    library_tab.add_css_class("selected");
 
-    let w = Widgets { list, list_scroll, import_feedback, count, name, add, rename, remove, refresh, restore, status: feedback, import_text, preview, apply, export };
+    let w = Widgets { tabs, library_tab, import_tab, list, list_scroll, import_feedback, count, name, add, rename, remove, refresh, restore, status: feedback, import_text, preview, apply, export };
     {
         let s = state.clone();
         let w = w.clone();
@@ -379,6 +415,8 @@ impl Harness {
                 w.name.set_text("本地甲 更新");
                 w.rename.emit_clicked();
                 assert_eq!(self.names(), ["本地甲 更新"]);
+                w.import_tab.emit_clicked();
+                assert_eq!(w.tabs.visible_child_name().as_deref(), Some("import"));
                 w.import_text.buffer().set_text("WEAVE_LOCAL_LABELS_V1\n本地乙\n本地丙\n");
                 w.preview.emit_clicked();
                 assert!(w.apply.is_sensitive());
@@ -392,11 +430,14 @@ impl Harness {
                 w.preview.emit_clicked();
                 w.apply.emit_clicked();
                 assert_eq!(self.names(), ["本地甲 更新", "本地乙", "本地丙"]);
+                w.library_tab.emit_clicked();
+                assert_eq!(w.tabs.visible_child_name().as_deref(), Some("library"));
                 w.list.select_row(w.list.row_at_index(1).as_ref());
                 w.remove.emit_clicked();
                 assert_eq!(self.names().len(), 3);
                 w.remove.emit_clicked();
                 assert_eq!(self.names(), ["本地甲 更新", "本地丙"]);
+                w.import_tab.emit_clicked();
                 w.export.emit_clicked();
                 assert_eq!(text(w), "WEAVE_LOCAL_LABELS_V1\n本地甲 更新\n本地丙\n");
                 eprintln!("WEAVE_CATALOG_NATIVE_OK create rename preview invalidate reject atomic-import confirm-remove export");
@@ -410,6 +451,14 @@ impl Harness {
             }
             _ => {
                 assert_eq!(self.names(), ["本地甲 更新", "本地乙", "本地丙"]);
+                if target == "catalog-import" {
+                    w.import_tab.emit_clicked();
+                    assert_eq!(w.tabs.visible_child_name().as_deref(), Some("import"));
+                    w.import_text.buffer().set_text("WEAVE_LOCAL_LABELS_V1\n额外展示名称\n");
+                    w.preview.emit_clicked();
+                    assert!(w.apply.is_sensitive());
+                    assert_eq!(self.names().len(), 3);
+                }
                 eprintln!("WEAVE_CATALOG_REOPEN_OK");
             }
         }

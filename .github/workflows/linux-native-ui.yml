@@ -60,3 +60,16 @@ jobs:
         run: cargo build --locked --manifest-path linux/ui/Cargo.toml
       - name: Validate user-local installation and actual launcher
         run: dbus-run-session -- xvfb-run -a -s '-screen 0 1280x900x24' bash linux/ui/test-install.sh
+      - name: Debian 12 isolated installation and launch compatibility
+        run: |
+          docker pull debian:bookworm-20261123-slim
+          docker image inspect debian:bookworm-20261123-slim --format '{{index .RepoDigests 0}}'
+          docker run --rm --mount "type=bind,source=$GITHUB_WORKSPACE,target=/source,readonly" debian:bookworm-20261123-slim bash -eu -c '
+            apt-get update
+            apt-get install --no-install-recommends -y libgtk-4-1 libglib2.0-bin xvfb xauth xdotool dbus-x11 at-spi2-core fonts-noto-cjk desktop-file-utils python3 passwd util-linux
+            cat /etc/os-release
+            dpkg-query -W libgtk-4-1
+            useradd -m -u 10001 weave-test
+            cd /source
+            runuser -u weave-test -- env HOME=/home/weave-test dbus-run-session -- xvfb-run -a -s "-screen 0 1280x900x24" bash linux/ui/test-install.sh
+          '

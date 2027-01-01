@@ -456,8 +456,8 @@ fn build(app: &gtk::Application) {
     let window = gtk::ApplicationWindow::builder()
         .application(app)
         .title("Weave Linux")
-        .default_width(if matches!(smoke.as_deref(), Some("narrow" | "catalog-narrow")) { 720 } else { 1120 })
-        .default_height(if matches!(smoke.as_deref(), Some("narrow" | "catalog-narrow")) { 600 } else { 760 })
+        .default_width(if matches!(smoke.as_deref(), Some("narrow" | "catalog-narrow" | "catalog-import")) { 720 } else { 1120 })
+        .default_height(if matches!(smoke.as_deref(), Some("narrow" | "catalog-narrow" | "catalog-import")) { 600 } else { 760 })
         .child(&root)
         .build();
     window.present();
@@ -496,7 +496,7 @@ fn build(app: &gtk::Application) {
             assert!(root.has_css_class("dark"));
             let path = preferences_path().expect("isolated preferences");
             assert_eq!(Preferences::read(&path), Preferences { dark: true, reduced_motion: true });
-            if target == "catalog" || target == "catalog-narrow" {
+            if target == "catalog" || target == "catalog-narrow" || target == "catalog-import" {
                 nav_catalog.emit_clicked();
             } else if target == "paper" {
                 theme.set_active_id(Some("paper"));

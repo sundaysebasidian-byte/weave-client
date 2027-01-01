@@ -54,6 +54,11 @@ test -x "$installed"
 grep -Fq 'synthetic edit' "$desktop"
 if python3 "$installer" install "$binary"; then echo "must refuse changed launcher on install" >&2; exit 1; fi
 cp -- "$work/original.desktop" "$desktop"
+cp -- "$installed" "$work/original-elf"
+printf '%s' 'synthetic changed binary' >>"$installed"
+if python3 "$installer" uninstall; then echo "must refuse modified binary" >&2; exit 1; fi
+if python3 "$installer" install "$binary"; then echo "must refuse overwriting modified binary" >&2; exit 1; fi
+cp -- "$work/original-elf" "$installed"
 python3 "$installer" uninstall
 test ! -e "$desktop"
 test ! -e "$installed"
@@ -62,4 +67,9 @@ python3 "$installer" status | grep -Fx 'Not installed'
 python3 "$installer" install "$binary"
 cmp "$binary" "$installed"
 python3 "$installer" uninstall
-echo "WEAVE_LOCAL_INSTALL_OK install reinstall launch preserve-changed refuse-overwrite uninstall keep-config"
+mkdir -m 700 "$work/unrelated"
+printf '%s' 'unrelated fixture' >"$work/unrelated/sentinel"
+ln -s "$work/unrelated" "$work/linked-data"
+if XDG_DATA_HOME="$work/linked-data" python3 "$installer" install "$binary"; then echo "must refuse symbolic data root" >&2; exit 1; fi
+test "$(cat "$work/unrelated/sentinel")" = 'unrelated fixture'
+echo "WEAVE_LOCAL_INSTALL_OK install reinstall launch preserve-changed refuse-overwrite uninstall keep-config refuse-symlink"
