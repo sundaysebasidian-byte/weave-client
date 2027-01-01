@@ -133,6 +133,12 @@ public static class WeaveThemeOwnedInput {
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
     [DllImport("user32.dll")] public static extern bool GetCursorPos(out Point p);
     [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+    // Windows cascades a new window; on the 768 px runner screen its lower edge, and the rail's switch, can start off screen.
+    public static void MoveToOrigin(IntPtr owner) {
+        if (!SetWindowPos(owner,IntPtr.Zero,0,0,0,0,0x0015)) throw new InvalidOperationException("Physical test window could not be moved on screen.");
+        Thread.Sleep(300);
+    }
     [DllImport("user32.dll")] static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr extra);
     public static void Click(IntPtr owner, uint pid, Point point) {
         if (GetWindowThreadProcessId(owner, out uint ownerPid)==0 || ownerPid!=pid)
@@ -140,7 +146,9 @@ public static class WeaveThemeOwnedInput {
         if (GetForegroundWindow()!=owner) SetForegroundWindow(owner);
         if (GetForegroundWindow()!=owner || GetWindowThreadProcessId(WindowFromPoint(point), out uint hitPid)==0 || hitPid!=pid)
             throw new InvalidOperationException("Physical test foreground/hit is not the exact owned process.");
-        if (!SetCursorPos(point.X,point.Y) || GetForegroundWindow()!=owner) throw new InvalidOperationException("Physical test pointer placement failed.");
+        // An off-screen target is silently clamped to the screen edge, and the click then lands elsewhere.
+        if (!SetCursorPos(point.X,point.Y) || !GetCursorPos(out Point placed) || placed.X!=point.X || placed.Y!=point.Y || GetForegroundWindow()!=owner)
+            throw new InvalidOperationException("Physical test pointer placement failed.");
         mouse_event(2,0,0,0,UIntPtr.Zero);
         Thread.Sleep(35);
         mouse_event(4,0,0,0,UIntPtr.Zero);
@@ -148,6 +156,7 @@ public static class WeaveThemeOwnedInput {
 }
 '@
     }
+    if ($physical) { [WeaveThemeOwnedInput]::MoveToOrigin($process.MainWindowHandle) }
     $rows = [Collections.Generic.List[object]]::new()
     $count = if ($physical) { 36 } else { 32 }
     $rowsPath=Join-Path $OutputDirectory 'actual-theme-toggle-input.json'

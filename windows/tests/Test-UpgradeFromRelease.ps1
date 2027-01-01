@@ -46,7 +46,7 @@ $data = Join-Path $results ('upgrade-from-release-user-' + [Guid]::NewGuid().ToS
 try {
     Invoke-Setup $released 'previous'
     $previous = Service-Image
-    if($MeasureResources){Measure-Installed '0.5.15' $previous}
+    if($MeasureResources){Measure-Installed '0.5.16' $previous}
     $executable = Join-Path (Split-Path (Split-Path $previous.Trim('"') -Parent) -Parent) 'Weave.Windows.exe'
     New-Item -ItemType Directory $data | Out-Null
     $env:WEAVE_DATA_ROOT = $data
@@ -70,9 +70,9 @@ try {
     $newImage=Service-Image
     if ($newImage -eq $previous) { throw 'The upgrade did not activate the new version.' }
     if($MeasureResources) {
-        Measure-Installed '0.5.16' $newImage
-        $older=@(Import-Csv (Join-Path $measureDir '0.5.15-proxy.csv'))
-        $newer=@(Import-Csv (Join-Path $measureDir '0.5.16-proxy.csv'))
+        Measure-Installed '0.5.17' $newImage
+        $older=@(Import-Csv (Join-Path $measureDir '0.5.16-proxy.csv'))
+        $newer=@(Import-Csv (Join-Path $measureDir '0.5.17-proxy.csv'))
         $states=@('idle-home','idle-nodes','idle-home-after-all-pages','idle-tray','idle-reopened','connected-home','connected-nodes','connected-home-after-all-pages','connected-tray','connected-reopened')
         if($older.Count -ne 10 -or $newer.Count -ne 10){throw 'Paired measurement row count incomplete.'}
         $comparison=foreach($state in $states) {

@@ -188,6 +188,7 @@ public sealed partial class MainWindow
         // The thread has an independent initial visibility flag, so reconcile it
         // even if the traffic presentation's state has not changed.
         Strand?.SetPresentationVisible(visible);
+        EvidenceStrand?.SetPresentationVisible(_initialized && !_closed && !_hiddenToTray && !_minimized && _page == "4");
         UpdatePainting();
         TrackHiddenMemory();
         if (_dashboardTelemetryVisible == visible) return;
@@ -1366,7 +1367,7 @@ public sealed partial class MainWindow
         {
             var at = button.TransformToVisual(RootGrid).TransformPoint(origin);
             var railWidth = RootGrid.ActualWidth < IconRailThreshold ? 46 : 172;
-            if (Math.Abs(button.ActualWidth - railWidth) > 1 || Math.Abs(button.ActualHeight - 46) > 1)
+            if (Math.Abs(button.ActualWidth - railWidth) > 1 || Math.Abs(button.ActualHeight - 40) > 1)
                 throw new InvalidOperationException($"Navigation item has the wrong size: {button.Name} {button.ActualWidth:F1}x{button.ActualHeight:F1}");
             if (at.X < 0 || at.X + button.ActualWidth > SidebarSurface.ActualWidth + 1)
                 throw new InvalidOperationException("Navigation item is clipped: " + button.Name);

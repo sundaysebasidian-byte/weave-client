@@ -90,36 +90,40 @@
         <Rectangle x:Name="PaintingFade"/>
     </Canvas>
 
-    <!-- Rail: a floating card, as Android's navigation. -->
-    <Grid x:Name="SidebarSurface" Width="196" Margin="8,8,0,8">
-        <Border x:Name="SidebarCard" CornerRadius="20" Background="{ThemeResource WeaveCardBrush}" BorderBrush="{ThemeResource WeaveCardStrokeBrush}" BorderThickness="1"/>
+    <!-- Rail: a flat tinted panel as on macOS; over a painting, a floating card (UpdateRailShape). -->
+    <Grid x:Name="SidebarSurface" Width="196">
+        <Border x:Name="SidebarPanel" Background="{ThemeResource WeaveRailBrush}" BorderBrush="{ThemeResource WeaveLineBrush}" BorderThickness="0,0,1,0"/>
+        <Border x:Name="SidebarCard" Visibility="Collapsed" CornerRadius="18" Background="{ThemeResource WeaveCardBrush}" BorderBrush="{ThemeResource WeaveCardStrokeBrush}" BorderThickness="1"/>
         <Grid x:Name="RailContent" Padding="12,0">
             <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-            <StackPanel Orientation="Horizontal" Spacing="9" Margin="10,22,0,22" Height="28" IsHitTestVisible="False">
+            <StackPanel Orientation="Horizontal" Spacing="9" Margin="10,30,0,18" Height="28" IsHitTestVisible="False">
                 <FontIcon Style="{StaticResource LineIcon}" Glyph="&#xE007;" FontSize="26" Foreground="{ThemeResource WeaveInkBrush}" AutomationProperties.AccessibilityView="Raw"/>
                 <TextBlock x:Name="BrandName" Text="Weave" FontFamily="{StaticResource WeaveNumberFont}" FontSize="20" LineHeight="28" FontWeight="SemiBold" CharacterSpacing="-10" VerticalAlignment="Center"/>
             </StackPanel>
             <ScrollViewer x:Name="SidebarNavigationScroll" Grid.Row="1" VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled" IsTabStop="False">
-                <StackPanel x:Name="NavigationItems" Spacing="4">
+                <Grid>
+                <Border x:Name="NavPill" Height="40" CornerRadius="10" VerticalAlignment="Top" IsHitTestVisible="False" Background="{ThemeResource WeaveSelectionBrush}" AutomationProperties.AccessibilityView="Raw"/>
+                <StackPanel x:Name="NavigationItems" Spacing="3">
                     <RadioButton x:Name="Nav0" GroupName="Navigation" Tag="0" Style="{StaticResource WeaveNavItem}" IsChecked="True" Checked="Navigate_Checked" AccessKey="1" ToolTipService.ToolTip="{Binding NavOverviewShortcut, Source={StaticResource UiText}}" AutomationProperties.AcceleratorKey="Ctrl+1" AutomationProperties.Name="{Binding NavOverview, Source={StaticResource UiText}}">
-                        <StackPanel Orientation="Horizontal" Spacing="14"><FontIcon Style="{StaticResource LineIcon}" Glyph="&#xE001;" FontSize="20"/><TextBlock x:Name="NavLabel0" Style="{StaticResource ButtonLabel}" VerticalAlignment="Center" Text="{Binding NavOverview, Source={StaticResource UiText}}"/></StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="14"><FontIcon Style="{StaticResource LineIcon}" Glyph="&#xE001;" FontSize="20"/><TextBlock x:Name="NavLabel0" Style="{StaticResource ButtonLabel}" Foreground="{ThemeResource WeaveInkBrush}" VerticalAlignment="Center" Text="{Binding NavOverview, Source={StaticResource UiText}}"/></StackPanel>
                     </RadioButton>
                     <RadioButton x:Name="Nav2" GroupName="Navigation" Tag="2" Style="{StaticResource WeaveNavItem}" Checked="Navigate_Checked" AccessKey="2" ToolTipService.ToolTip="{Binding RoutingShortcut, Source={StaticResource UiText}}" AutomationProperties.AcceleratorKey="Ctrl+2" AutomationProperties.Name="{Binding NavRoutes, Source={StaticResource UiText}}">
-                        <StackPanel Orientation="Horizontal" Spacing="14"><FontIcon Style="{StaticResource LineIcon}" Glyph="&#xE002;" FontSize="20"/><TextBlock x:Name="NavLabel2" Style="{StaticResource ButtonLabel}" VerticalAlignment="Center" Text="{Binding NavRoutes, Source={StaticResource UiText}}"/></StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="14"><FontIcon Style="{StaticResource LineIcon}" Glyph="&#xE002;" FontSize="20"/><TextBlock x:Name="NavLabel2" Style="{StaticResource ButtonLabel}" Foreground="{ThemeResource WeaveInkBrush}" VerticalAlignment="Center" Text="{Binding NavRoutes, Source={StaticResource UiText}}"/></StackPanel>
                     </RadioButton>
                     <RadioButton x:Name="Nav1" GroupName="Navigation" Tag="1" Style="{StaticResource WeaveNavItem}" Checked="Navigate_Checked" AccessKey="3" ToolTipService.ToolTip="{Binding SubscriptionsShortcut, Source={StaticResource UiText}}" AutomationProperties.AcceleratorKey="Ctrl+3" AutomationProperties.Name="{Binding Subscriptions, Source={StaticResource UiText}}">
-                        <StackPanel Orientation="Horizontal" Spacing="14"><FontIcon Style="{StaticResource LineIcon}" Glyph="&#xE003;" FontSize="20"/><TextBlock x:Name="NavLabel1" Style="{StaticResource ButtonLabel}" VerticalAlignment="Center" Text="{Binding Subscriptions, Source={StaticResource UiText}}"/></StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="14"><FontIcon Style="{StaticResource LineIcon}" Glyph="&#xE003;" FontSize="20"/><TextBlock x:Name="NavLabel1" Style="{StaticResource ButtonLabel}" Foreground="{ThemeResource WeaveInkBrush}" VerticalAlignment="Center" Text="{Binding Subscriptions, Source={StaticResource UiText}}"/></StackPanel>
                     </RadioButton>
                     <RadioButton x:Name="Nav5" GroupName="Navigation" Tag="5" Style="{StaticResource WeaveNavItem}" Checked="Navigate_Checked" AccessKey="4" ToolTipService.ToolTip="{Binding DeviceSyncShortcut, Source={StaticResource UiText}}" AutomationProperties.AcceleratorKey="Ctrl+4" AutomationProperties.Name="{Binding DeviceSync, Source={StaticResource UiText}}">
-                        <StackPanel Orientation="Horizontal" Spacing="14"><FontIcon Style="{StaticResource LineIcon}" Glyph="&#xE006;" FontSize="20"/><TextBlock x:Name="NavLabel5" Style="{StaticResource ButtonLabel}" VerticalAlignment="Center" Text="{Binding NavSync, Source={StaticResource UiText}}"/></StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="14"><FontIcon Style="{StaticResource LineIcon}" Glyph="&#xE006;" FontSize="20"/><TextBlock x:Name="NavLabel5" Style="{StaticResource ButtonLabel}" Foreground="{ThemeResource WeaveInkBrush}" VerticalAlignment="Center" Text="{Binding NavSync, Source={StaticResource UiText}}"/></StackPanel>
                     </RadioButton>
                     <RadioButton x:Name="Nav4" GroupName="Navigation" Tag="4" Style="{StaticResource WeaveNavItem}" Checked="Navigate_Checked" AccessKey="5" ToolTipService.ToolTip="{Binding NetworkPrivacyShortcut, Source={StaticResource UiText}}" AutomationProperties.AcceleratorKey="Ctrl+5" AutomationProperties.Name="{Binding NetworkPrivacy, Source={StaticResource UiText}}">
-                        <StackPanel Orientation="Horizontal" Spacing="14"><FontIcon Style="{StaticResource LineIcon}" Glyph="&#xE005;" FontSize="20"/><TextBlock x:Name="NavLabel4" Style="{StaticResource ButtonLabel}" VerticalAlignment="Center" Text="{Binding NavPrivacy, Source={StaticResource UiText}}"/></StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="14"><FontIcon Style="{StaticResource LineIcon}" Glyph="&#xE005;" FontSize="20"/><TextBlock x:Name="NavLabel4" Style="{StaticResource ButtonLabel}" Foreground="{ThemeResource WeaveInkBrush}" VerticalAlignment="Center" Text="{Binding NavPrivacy, Source={StaticResource UiText}}"/></StackPanel>
                     </RadioButton>
                     <RadioButton x:Name="Nav3" GroupName="Navigation" Tag="3" Style="{StaticResource WeaveNavItem}" Checked="Navigate_Checked" AccessKey="6" ToolTipService.ToolTip="{Binding SettingsShortcut, Source={StaticResource UiText}}" AutomationProperties.AcceleratorKey="Ctrl+6" AutomationProperties.Name="{Binding Settings, Source={StaticResource UiText}}">
-                        <StackPanel Orientation="Horizontal" Spacing="14"><FontIcon Style="{StaticResource LineIcon}" Glyph="&#xE004;" FontSize="20"/><TextBlock x:Name="NavLabel3" Style="{StaticResource ButtonLabel}" VerticalAlignment="Center" Text="{Binding Settings, Source={StaticResource UiText}}"/></StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="14"><FontIcon Style="{StaticResource LineIcon}" Glyph="&#xE004;" FontSize="20"/><TextBlock x:Name="NavLabel3" Style="{StaticResource ButtonLabel}" Foreground="{ThemeResource WeaveInkBrush}" VerticalAlignment="Center" Text="{Binding Settings, Source={StaticResource UiText}}"/></StackPanel>
                     </RadioButton>
                 </StackPanel>
+                </Grid>
             </ScrollViewer>
             <StackPanel Grid.Row="2" Spacing="4" Margin="0,4,0,8">
                 <!-- Exact current generic operation only; no idle layout change. -->
@@ -670,16 +674,14 @@
 
                 <!-- ============ Network and privacy ============ -->
                 <local:ResponsiveGrid x:Name="DiagnosticsPanel" ColumnSpacing="20" RowSpacing="16" MinColumnWidth="280" Visibility="Collapsed">
-                    <ContentControl x:Name="EvidenceCard" Style="{StaticResource Card}" Padding="24,28,24,22" local:ResponsiveGrid.Weight="1" VerticalAlignment="Top">
+                    <ContentControl x:Name="EvidenceCard" Style="{StaticResource Bare}" Padding="4,0,4,0" local:ResponsiveGrid.Weight="1" VerticalAlignment="Top">
                         <StackPanel Spacing="14">
-                            <Grid HorizontalAlignment="Center" Margin="0,0,0,8">
-                                <local:RingSegments x:Name="EvidenceRing"/>
-                                <FontIcon x:Name="EvidenceIdle" Style="{StaticResource LineIcon}" Glyph="&#xE005;" FontSize="52" Foreground="{ThemeResource WeaveFaintBrush}" AutomationProperties.AccessibilityView="Raw"/>
-                                <StackPanel x:Name="EvidenceSummary" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                    <TextBlock x:Name="EvidenceCount" Style="{StaticResource NumberText}" FontSize="40" LineHeight="48" HorizontalAlignment="Center"/>
-                                    <TextBlock Style="{StaticResource CaptionText}" HorizontalAlignment="Center" Text="{Binding Confirmed, Source={StaticResource UiText}}"/>
-                                </StackPanel>
-                            </Grid>
+                            <!-- What the last run amounts to, over the same thread as the home page. -->
+                            <StackPanel Spacing="4">
+                                <TextBlock x:Name="EvidenceHeadline" Style="{StaticResource TitleText}" FontSize="28" LineHeight="38" TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level2" AutomationProperties.LiveSetting="Polite"/>
+                                <TextBlock x:Name="EvidenceCount" Style="{StaticResource SecondaryText}" Visibility="Collapsed"/>
+                                <local:StrandView x:Name="EvidenceStrand" Height="92" Margin="0,2,0,0"/>
+                            </StackPanel>
                             <TextBlock x:Name="DiagnosticProgress" Visibility="Collapsed" Style="{StaticResource SecondaryText}" TextWrapping="Wrap" TextAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
                             <TextBlock x:Name="DiagnosticEvidenceText" Visibility="Collapsed" Style="{StaticResource CaptionText}" TextWrapping="Wrap" TextAlignment="Center"/>
                             <Button x:Name="RunDiagnosticsButton" Style="{StaticResource PillButton}" HorizontalAlignment="Stretch" Click="RunDiagnostics_Click"><StackPanel Orientation="Horizontal" Spacing="9"><FontIcon Style="{StaticResource LineIcon}" Glyph="&#xE027;" FontSize="17"/><TextBlock Style="{StaticResource ButtonLabel}" Text="{Binding RunTests, Source={StaticResource UiText}}"/></StackPanel></Button>
@@ -692,19 +694,21 @@
                         </StackPanel>
                     </ContentControl>
                     <StackPanel local:ResponsiveGrid.Weight="1.57" Spacing="8">
-                        <ListView x:Name="DiagnosticResults" Visibility="Collapsed" MaxHeight="600" SelectionMode="None" Margin="0,0,0,8">
-                            <ListView.ItemContainerStyle><Style TargetType="ListViewItem" BasedOn="{StaticResource WeaveCardRow}"><Setter Property="CornerRadius" Value="18"/><Setter Property="IsTabStop" Value="False"/></Style></ListView.ItemContainerStyle>
-                            <ListView.ItemTemplate>
-                                <DataTemplate x:DataType="core:ProbeResult">
-                                    <Grid MinHeight="64" Padding="16,8" ColumnSpacing="14">
-                                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                        <FontIcon Style="{StaticResource LineIcon}" Glyph="{x:Bind Icon}" Foreground="{ThemeResource WeaveMutedBrush}"/>
-                                        <StackPanel Grid.Column="1" VerticalAlignment="Center"><TextBlock Text="{x:Bind DisplayTitle, Mode=OneWay}" FontWeight="Medium"/><TextBlock Text="{x:Bind Details, Mode=OneWay}" Style="{StaticResource CaptionText}" TextWrapping="Wrap"/></StackPanel>
-                                        <local:EvidencePill Grid.Column="2" Tone="{x:Bind Evidence}" Text="{x:Bind EvidenceShort, Mode=OneWay}"/>
-                                    </Grid>
-                                </DataTemplate>
-                            </ListView.ItemTemplate>
-                        </ListView>
+                        <ContentControl Style="{StaticResource Card}" Padding="0,4" Margin="0,0,0,8" Visibility="{Binding Visibility, ElementName=DiagnosticResults}">
+                            <ListView x:Name="DiagnosticResults" Visibility="Collapsed" MaxHeight="600" SelectionMode="None">
+                                <ListView.ItemContainerStyle><Style TargetType="ListViewItem" BasedOn="{StaticResource WeavePlainRow}"><Setter Property="IsTabStop" Value="False"/></Style></ListView.ItemContainerStyle>
+                                <ListView.ItemTemplate>
+                                    <DataTemplate x:DataType="core:ProbeResult">
+                                        <Grid MinHeight="56" Padding="16,6" ColumnSpacing="14">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                            <FontIcon Style="{StaticResource LineIcon}" Glyph="{x:Bind Icon}" Foreground="{ThemeResource WeaveMutedBrush}"/>
+                                            <StackPanel Grid.Column="1" VerticalAlignment="Center"><TextBlock Text="{x:Bind DisplayTitle, Mode=OneWay}" FontWeight="Medium"/><TextBlock Text="{x:Bind Details, Mode=OneWay}" Style="{StaticResource CaptionText}" TextWrapping="Wrap"/></StackPanel>
+                                            <local:EvidencePill Grid.Column="2" Tone="{x:Bind Evidence}" Text="{x:Bind EvidenceShort, Mode=OneWay}"/>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ListView.ItemTemplate>
+                            </ListView>
+                        </ContentControl>
                         <TextBlock Style="{StaticResource SectionTitle}" Text="{Binding MoreChecks, Source={StaticResource UiText}}" Margin="4,0,0,2" AutomationProperties.HeadingLevel="Level2"/>
                         <local:TwoColumnPanel Spacing="8" MinColumnWidth="210">
                             <local:LinkRow Icon="&#xE027;" Content="{Binding SpeedTestLabel, Source={StaticResource UiText}}" Click="SpeedTest_Click"/>
