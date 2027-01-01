@@ -142,7 +142,7 @@ import Testing
     }
 
     @Test func noInteractionContextAndExactSecretStatusContract() {
-        let identity = [kSecClass as String: kSecClassGenericPassword, kSecAttrAccount as String: "synthetic-fixture"]
+        let identity: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrAccount as String: "synthetic-fixture"]
         var calls = 0
         let (status, _) = ColdKeychainRead.copy(identity) { query in
             calls += 1
@@ -162,10 +162,11 @@ import Testing
         #expect(secrets.readForColdStartup("config", reader: { _ in (errSecSuccess, nil) }) == nil)
         #expect(secrets.readForColdStartup("config", reader: { _ in (errSecSuccess, Data()) }) == nil)
         #expect(secrets.readForColdStartup("config", reader: { _ in (errSecSuccess, Data([0xff, 0xfe])) }) == nil)
-        #expect(secrets.readForColdStartup("config", reader: { query in
+        let readFixture = secrets.readForColdStartup("config", reader: { query in
             #expect(query[kSecAttrService as String] as? String == "synthetic.cold-admission")
             #expect(query[kSecAttrAccount as String] as? String == "config")
             return (errSecSuccess, Data("fixture".utf8))
-        }) == "fixture")
+        })
+        #expect(readFixture == "fixture")
     }
 }
