@@ -43,7 +43,12 @@ actor SystemProxyManager {
             self.auto = auto
             self.bypassDomains = bypassDomains
             self.ownedPort = ownedPort
-            pending = Set(Field.allCases)
+            // Only claim fields this session needs to change. In particular,
+            // an absent/disabled automatic proxy and an empty bypass list must
+            // not become explicit serialized values from redundant writes.
+            pending = [.web, .secure, .socks]
+            if auto.enabled { pending.insert(.auto) }
+            if !bypassDomains.isEmpty { pending.insert(.bypass) }
             restoring = []
         }
 
@@ -162,10 +167,10 @@ actor SystemProxyManager {
             try setProxy(service: service, secure: false, server: "127.0.0.1", port: port)
             try setProxy(service: service, secure: true, server: "127.0.0.1", port: port)
             try setSocksProxy(service: service, server: "127.0.0.1", port: port)
-            try setAutoProxyState(service: service, enabled: false)
-            // Existing bypass entries silently circumvent the local proxy. Clear them for the
-            // session; the exact list is restored when the proxy is stopped.
-            try setBypassDomains(service: service, domains: [])
+            if snapshot.auto.enabled { try setAutoProxyState(service: service, enabled: false) }
+            // Existing bypass entries silently circumvent the local proxy. Clear only
+            // a nonempty list; no-op writes can introduce new inactive preference keys.
+            if !snapshot.bypassDomains.isEmpty { try setBypassDomains(service: service, domains: []) }
         } catch {
             restore()
             throw error
@@ -238,8 +243,15 @@ actor SystemProxyManager {
         case .web: try setProxy(service: snapshot.service, secure: false, state: snapshot.web)
         case .secure: try setProxy(service: snapshot.service, secure: true, state: snapshot.secure)
         case .socks: try setSocksProxy(service: snapshot.service, state: snapshot.socks)
-        case .auto: try setAutoProxy(service: snapshot.service, state: snapshot.auto)
-        case .bypass: try setBypassDomains(service: snapshot.service, domains: snapshot.bypassDomains)
+        case .auto:
+            // We changed only the enabled bit. stillOwned has verified that
+            // the URL is untouched, so never rewrite it (networksetup may
+            // print a literal "(null)" for an originally absent URL).
+            if snapshot.auto.enabled { try setAutoProxyState(service: snapshot.service, enabled: true) }
+        case .bypass:
+            if !snapshot.bypassDomains.isEmpty {
+                try setBypassDomains(service: snapshot.service, domains: snapshot.bypassDomains)
+            }
         }
     }
 
@@ -415,16 +427,6 @@ actor SystemProxyManager {
             executable: "/usr/sbin/networksetup",
             arguments: ["-setautoproxystate", service, enabled ? "on" : "off"],
         )
-    }
-
-    private func setAutoProxy(service: String, state: AutoProxyState) throws {
-        if !state.url.isEmpty {
-            try _ = command(
-                executable: "/usr/sbin/networksetup",
-                arguments: ["-setautoproxyurl", service, state.url],
-            )
-        }
-        try setAutoProxyState(service: service, enabled: state.enabled)
     }
 
     private func setBypassDomains(service: String, domains: [String]) throws {

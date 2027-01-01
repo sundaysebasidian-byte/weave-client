@@ -2,7 +2,7 @@
 # Disposable public-repository QA runner only. Exact admitted old and candidate
 # bundles, original user signing identity untouched, synthetic data/keychain only.
 set -euo pipefail
-[[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted && "$(uname -m)" == arm64 && "${GITHUB_REPOSITORY_ID:-}" == 1335945585 && "${GITHUB_REF:-}" == refs/heads/qa/macos-044-resource-r1-0101 ]] || exit 64
+[[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted && "$(uname -m)" == arm64 && "${GITHUB_REPOSITORY_ID:-}" == 1335945585 && "${GITHUB_REF:-}" == refs/heads/qa/macos-044-combined-r5-0101 ]] || exit 64
 out="$1"; old="$2"; new="$3"
 test "$old" = "$RUNNER_TEMP/old/Weave.app"
 test "$new" = "$RUNNER_TEMP/new/Weave.app"
@@ -17,22 +17,26 @@ clang -Wall -Werror -O2 "$tools/bound-option.c" -o "$w/bound-option"
 swiftc "$tools/owned-ui.swift" -o "$w/owned-ui"
 swiftc "$tools/network-state.swift" -o "$w/network-state"
 swiftc -parse-as-library "$tools/analyze-frames.swift" -o "$w/analyze-frames"
+swiftc -parse-as-library "$tools/public-native.swift" -o "$w/public-native"
 export QA_IP_BOUND_IF="$("$w/bound-option")"
 test "$QA_IP_BOUND_IF" -gt 0
 export QA_PRIMARY_IFACE="$(route -n get 203.0.113.77 | awk '/interface:/{print $2}')"
 [[ -n "$QA_PRIMARY_IFACE" && "$QA_PRIMARY_IFACE" != utun* ]]
 # Fixed public DNS identity before any proxy/TUN capture; do not permit arbitrary egress.
-read -r QA_PUBLIC_IP QA_GSTATIC_IP < <(python3 - <<'PY'
-import socket,ipaddress
+# macOS /bin/bash 3.2 cannot parse this heredoc inside process
+# substitution. Use an ordinary owned file, then read the two exact values.
+python3 - "$w/public-pins" <<'PY'
+import socket,ipaddress,sys
+from pathlib import Path
 def clean(name):
  a=sorted({v[4][0] for v in socket.getaddrinfo(name,443,socket.AF_INET) if ipaddress.ip_address(v[4][0]).is_global})
  assert a
  return a[0]
 p,g=clean("example.com"),clean("www.gstatic.com")
 assert p!=g
-print(p,g)
+Path(sys.argv[1]).write_text(p+" "+g+"\n")
 PY
-)
+read -r QA_PUBLIC_IP QA_GSTATIC_IP < "$w/public-pins"
 export QA_PUBLIC_IP QA_GSTATIC_IP
 codesign --verify --deep --strict -R '=identifier "io.weave.client.macos" and certificate leaf = H"B084291FCB0CB32612587DAE7C7F4E21B7AEF099"' "$old"
 codesign --verify --deep --strict "$new"

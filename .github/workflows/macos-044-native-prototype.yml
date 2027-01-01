@@ -1,15 +1,15 @@
-name: macOS 0.4.4 native presentation prototype
+name: macOS 0.4.4 combined native quality and resource
 on:
   push:
-    branches: [qa/macos-044-native-shell-r4-0101]
+    branches: [qa/macos-044-combined-r5-0101]
     paths: ['.github/workflows/macos-044-native-prototype.yml']
 permissions:
   contents: read
 jobs:
   native:
-    if: github.repository_id == '1335945585' && github.repository_owner_id == '292981763' && github.actor_id == '292981763' && github.event.before == '9c6963267398472ae2667cf5f0da1401b83c1258' && !github.event.created && !github.event.deleted && !github.event.forced && github.run_attempt == 1
+    if: github.repository_id == '1335945585' && github.repository_owner_id == '292981763' && github.actor_id == '292981763' && github.event.before == 'df1e8c762e5c64ce6df16af9889d4d360e1a787a' && !github.event.created && !github.event.deleted && !github.event.forced && github.run_attempt == 1
     runs-on: macos-26
-    timeout-minutes: 20
+    timeout-minutes: 65
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -22,52 +22,103 @@ jobs:
         run: |
           set -euo pipefail
           test "$(uname -m)" = arm64
-          test "$(git rev-parse HEAD^)" = 9c6963267398472ae2667cf5f0da1401b83c1258
+          test "$(git rev-parse HEAD^)" = df1e8c762e5c64ce6df16af9889d4d360e1a787a
           test "$(cat macos/RELEASE)" = 0.4.4
           test "$(shasum -a 256 macos/Resources/mihomo | cut -d' ' -f1)" = "$(sed -n 's/^mihomo.darwin-arm64.sha256=//p' core-lock.properties)"
           git diff --name-only HEAD^ HEAD -- '*.swift' | while IFS= read -r file; do
             swiftc -frontend -parse "$file"
           done
-      - name: Actual native presentation, encrypted library and representative visual regressions
+          mkdir -p "$RUNNER_TEMP/native-proof"
+          python macos/Tools/PresentationQA/navigation_receipt.py | tee "$RUNNER_TEMP/native-proof/nav-offline-controls.log"
+          python macos/Tools/PresentationQA/verify-resource.py --selftest | tee "$RUNNER_TEMP/native-proof/resource-offline-controls.log"
+          bash -n macos/Tools/PresentationQA/run.sh
+      - name: Actual scoped native menu, allocator, telemetry, proxy ownership and retained UI regressions
         run: |
           set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/presentation-proof"
-          WEAVE_UI_SNAPSHOT_DIR="$RUNNER_TEMP/presentation-proof" bash macos/test.sh --filter 'PresentationLifetimeTests|PreferencesTests|HomeScreenTests|RoutesPageTests' 2>&1 | tee "$RUNNER_TEMP/presentation-proof/native.log"
+          bash macos/test.sh --filter 'PresentationLifetimeTests|PreferencesTests|HomeScreenTests|RoutesPageTests|SystemProxyManagerTests|ConnectionSnapshotSelectionTests' 2>&1 | tee "$RUNNER_TEMP/native-proof/native.log"
+      - name: Native exact parser comparison on synthetic data without network
+        run: |
+          set -euo pipefail
+          w="$RUNNER_TEMP/parser-exact"
+          mkdir -p "$w/before/macos/Sources/WeaveCoreRuntime" "$w/after/macos/Sources/WeaveCoreRuntime" "$w/oracle"
+          git show HEAD^:macos/Sources/WeaveCoreRuntime/CoreTelemetry.swift > "$w/before/macos/Sources/WeaveCoreRuntime/CoreTelemetry.swift"
+          cp macos/Sources/WeaveCoreRuntime/CoreTelemetry.swift "$w/after/macos/Sources/WeaveCoreRuntime/CoreTelemetry.swift"
+          cp macos/Sources/WeaveCoreBroker/RoutingPlan.swift "$w/oracle/RoutingPlan.swift"
+          cp macos/Tools/PresentationQA/telemetry-compare.py "$w/"
+          clang -Wall -Werror -O2 macos/Tools/PresentationQA/usage.c -o "$w/usage"
+          python "$w/telemetry-compare.py" "$RUNNER_TEMP/parser-results" "$w/usage" | tee "$RUNNER_TEMP/native-proof/parser-summary.json"
       - name: Exact disposable trial package without original signer
         run: bash macos/build-trial.sh "$RUNNER_TEMP/weave-trial"
-      - name: Real packaged app ordinary startup on disposable host
-        run: |
-          apps=("$RUNNER_TEMP"/weave-trial/package.*/Weave.app)
-          test "${#apps[@]}" = 1
-          bash macos/test-launch.sh "${apps[0]}" "$RUNNER_TEMP/weave-launch"
-      - if: always()
+      - name: Preserve exact newly built trial before real resource QA
+        id: trial
         uses: actions/upload-artifact@v4
         with:
-          name: Weave-macOS-044-R4-presentation-proof
-          path: |
-            ${{ runner.temp }}/presentation-proof
-            ${{ runner.temp }}/weave-launch
-          if-no-files-found: warn
-          retention-days: 7
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Weave-macOS-044-R4-exact-disposable-trial
+          name: Weave-macOS-044-R5-exact-disposable-trial
           path: |
             ${{ runner.temp }}/weave-trial/package.*/Weave-macos-arm64.zip
             ${{ runner.temp }}/weave-trial/package.*/Weave-macos-arm64.zip.sha256
             ${{ runner.temp }}/weave-trial/package.*/manifest.json
           if-no-files-found: error
           retention-days: 7
-      - name: Native compile of independent disposable resource QA helpers (no device state changes)
+      - name: Verify newly built trial and exact original public baseline
+        env:
+          QA_TRIAL_ARTIFACT_ID: ${{ steps.trial.outputs.artifact-id }}
+          QA_TRIAL_OUTER_DIGEST: ${{ steps.trial.outputs.artifact-digest }}
         run: |
           set -euo pipefail
-          tools=macos/Tools/PresentationQA
-          scratch="$(mktemp -d "$RUNNER_TEMP/presentation-helper.XXXXXX")"
-          clang -Wall -Werror -O2 "$tools/usage.c" -o "$scratch/usage"
-          clang -Wall -Werror -O2 "$tools/bound-option.c" -o "$scratch/bound-option"
-          swiftc "$tools/owned-ui.swift" -o "$scratch/owned-ui"
-          swiftc "$tools/network-state.swift" -o "$scratch/network-state"
-          swiftc -parse-as-library "$tools/analyze-frames.swift" -o "$scratch/analyze-frames"
-          python -m py_compile "$tools/profile.py" "$tools/verify-resource.py" "$tools/verify-interactions.py"
-          python "$tools/verify-resource.py" --selftest
-          bash -n "$tools/run.sh"
+          mkdir -p "$RUNNER_TEMP/old" "$RUNNER_TEMP/new" "$RUNNER_TEMP/resource-proof"
+          curl --fail --silent --show-error --location --max-time 120 \
+            'https://github.com/sundaysebasidian-byte/weave-client/releases/download/macos-v0.4.3/Weave-macOS-0.4.3-arm64.zip' \
+            --output "$RUNNER_TEMP/old.zip"
+          python - "$RUNNER_TEMP" <<'PY'
+          import hashlib,json,os,re,sys,zipfile
+          from pathlib import Path
+          root=Path(sys.argv[1]); proof=root/'resource-proof'
+          trial=root/'weave-trial'
+          matches=[p for p in trial.glob('package.*/Weave-macos-arm64.zip') if p.is_file()]
+          assert len(matches)==1
+          new=matches[0]; companion=new.with_name(new.name+'.sha256'); manifest_path=new.with_name('manifest.json')
+          old=root/'old.zip'
+          def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
+          assert old.stat().st_size==25487376 and sha(old)=='c84703c31b21821f6833e96be2a62c34ab156981a85d6726a288543ef0d5015f'
+          assert new.stat().st_size>1000000 and companion.read_text().split()==[sha(new),'Weave-macos-arm64.zip']
+          manifest=json.loads(manifest_path.read_text())
+          assert manifest['source_commit']==os.environ['GITHUB_SHA'] and manifest['source_dirty'] is False and manifest['version']=='0.4.4'
+          assert manifest['architecture']=='arm64' and manifest['signing']=='identity-signed' and manifest['notarized'] is False
+          assert manifest['source_core_sha256']=='f19ac0b9061159b8101317f3a93ecb0da8326882ad6e97ff6b210d6b4a942e72'
+          artifact=int(os.environ['QA_TRIAL_ARTIFACT_ID']); digest=os.environ['QA_TRIAL_OUTER_DIGEST'].removeprefix('sha256:')
+          assert artifact>0 and re.fullmatch(r'[0-9a-f]{64}',digest)
+          for archive in [old,new]:
+            with zipfile.ZipFile(archive) as z:
+              assert z.testzip() is None
+              assert len(z.namelist())==len(set(z.namelist()))
+              for entry in z.infolist():
+                p=Path(entry.filename)
+                assert not p.is_absolute() and '..' not in p.parts and p.parts[0] in {'Weave.app','__MACOSX'}
+          (root/'trial-archive-path').write_text(str(new)+'\n')
+          (proof/'exact-inputs.json').write_text(json.dumps({'baselineReleaseId':506321248,'baselineArchiveSHA256':sha(old),
+            'trialRun':int(os.environ['GITHUB_RUN_ID']),'trialArtifact':artifact,'officialOuterSHA256':digest,
+            'trialArchiveSHA256':sha(new),'trialArchiveSize':new.stat().st_size,'trialManifest':manifest},sort_keys=True)+'\n')
+          PY
+          ditto -x -k "$RUNNER_TEMP/old.zip" "$RUNNER_TEMP/old"
+          ditto -x -k "$(cat "$RUNNER_TEMP/trial-archive-path")" "$RUNNER_TEMP/new"
+          test -d "$RUNNER_TEMP/old/Weave.app"
+          test -d "$RUNNER_TEMP/new/Weave.app"
+          codesign --verify --deep --strict "$RUNNER_TEMP/old/Weave.app"
+          codesign --verify --deep --strict "$RUNNER_TEMP/new/Weave.app"
+      - name: Actual paired TUN and five-minute normal and compact resource, UI and public network
+        run: bash macos/Tools/PresentationQA/run.sh "$RUNNER_TEMP/resource-proof" "$RUNNER_TEMP/old/Weave.app" "$RUNNER_TEMP/new/Weave.app"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Weave-macOS-044-R5-actual-native-and-resource
+          path: |
+            ${{ runner.temp }}/native-proof
+            ${{ runner.temp }}/parser-results/input-pins.json
+            ${{ runner.temp }}/parser-results/actual-raw.jsonl
+            ${{ runner.temp }}/parser-results/*-compile.txt
+            ${{ runner.temp }}/parser-results/*.stdout
+            ${{ runner.temp }}/parser-results/*.stderr
+            ${{ runner.temp }}/resource-proof
+          if-no-files-found: warn
+          retention-days: 7

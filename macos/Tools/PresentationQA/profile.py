@@ -5,6 +5,7 @@ from time import monotonic as now
 
 assert os.environ.get("GITHUB_ACTIONS")=="true" and os.environ.get("RUNNER_ENVIRONMENT")=="github-hosted"
 assert os.environ.get("GITHUB_REPOSITORY_ID")=="1335945585" and os.getuid()!=0
+assert os.environ.get("GITHUB_REF")=="refs/heads/qa/macos-044-combined-r5-0101"
 out,w,old,new,probe=map(Path,sys.argv[1:])
 assert old.resolve()==(Path(os.environ["RUNNER_TEMP"])/"old/Weave.app").resolve()
 assert new.resolve()==(Path(os.environ["RUNNER_TEMP"])/"new/Weave.app").resolve()
@@ -30,7 +31,11 @@ def write(name,row):
 def cmd(*args,timeout=45,check=True,data=None):
     process=subprocess.run(list(map(str,args)),input=data,text=True,capture_output=True,timeout=timeout,check=False)
     if check and process.returncode:
-        raise RuntimeError(("command",Path(str(args[0])).name,process.returncode,process.stderr[-600:]))
+        # The native UI helper prints a bounded, synthetic observation row
+        # before exiting. Keep its actual error and semantic state, not just
+        # the empty stderr. Never print stdout from any other command.
+        detail=process.stdout[-1400:] if Path(str(args[0])).name=="owned-ui" else ""
+        raise RuntimeError(("command",Path(str(args[0])).name,process.returncode,detail,process.stderr[-600:]))
     return process.stdout.strip()
 def snap_counter(): 
     with lock:return dict(counters)
@@ -50,7 +55,14 @@ class Origin(socketserver.StreamRequestHandler):
         address=line[1].decode("ascii")
         if address==target:
             self.wfile.write(b"HTTP/1.1 200 OK\r\n\r\n")
-            if self.rfile.readline(80)==b"weave-compare\n":self.wfile.write(body)
+            action=self.rfile.readline(80)
+            if action==b"weave-compare\n":self.wfile.write(body)
+            elif action==b"weave-hold\n":
+                self.wfile.write(b"owned-hold-ready\n")
+                # A long-lived owned local tunnel with a bounded read and no
+                # upstream, to exercise actual active-connection snapshots.
+                self.connection.settimeout(35)
+                while self.rfile.readline(80)==b"tick\n":self.wfile.write(b"weave-held-"+b"x"*4096+b"\n")
             return
         name=None
         if address.endswith(":443"):
@@ -94,6 +106,30 @@ def transfer(proxy):
             s.sendall(b"weave-compare\n")
             assert reader.read(len(body))==body
             return (now()-began)*1000
+def hold_cohort(app,ids,proxy,label,tun):
+    from contextlib import ExitStack
+    held=32
+    with ExitStack() as stack:
+        channels=[]
+        for _ in range(held):
+            sock=stack.enter_context(socket.create_connection(("127.0.0.1",proxy) if proxy else (host,port),3))
+            sock.settimeout(3);reader=stack.enter_context(sock.makefile("rb"))
+            if proxy:
+                sock.sendall(f"CONNECT {target} HTTP/1.1\r\nHost: {target}\r\n\r\n".encode())
+                assert b" 200 " in headers(reader)
+            sock.sendall(b"weave-hold\n")
+            assert reader.readline(80)==b"owned-hold-ready\n"
+            channels.append((sock,reader))
+        def pulse():
+            for sock,reader in channels:
+                sock.sendall(b"tick\n")
+                assert reader.readline(8192)==b"weave-held-"+b"x"*4096+b"\n"
+        pulse()
+        measure(app,ids,proxy,label+"-32-active-connections",tun,True,True,False,20)
+        pulse()
+        write("lifecycle.jsonl",{"label":label+"-32-active-connections","ownedLocalConnections":held,
+              "beforeAndAfterVerifiedResponses":held*2,"sameOwners":pids()==ids,
+              "boundary":"32 simultaneous active owned tunnels, not 32 public peers"})
 def pids():
     table={}
     for line in cmd("ps","-axo","pid=,ppid=,comm=").splitlines():
@@ -130,7 +166,7 @@ def check_restoration(label):
     actual=state();diff=typed_diff(baseline["typed"],actual["typed"])
     write("network-readback.jsonl",{"label":label,"typedRestored":not diff,"rawScutilByteDigestEqual":actual["scutilSHA256"]==baseline["scutilSHA256"],"actual":actual,"diff":diff})
     if diff:raise RuntimeError(("Observed network restoration difference",label,[x["path"] for x in diff]))
-    if actual["scutilSHA256"]!=baseline["scutilSHA256"]:failures.append(label+" raw scutil representation changed")
+    if actual["scutilSHA256"]!=baseline["scutilSHA256"]:raise RuntimeError((label,"raw scutil representation changed"))
 def ledger_state():
     if not ledger.exists():return {"totalUp":0,"totalDown":0,"sha256":None}
     b=ledger.read_bytes();days=json.loads(b)["days"]
@@ -149,6 +185,28 @@ def ready(tun,connected=True,limit=45):
                 except (OSError,AssertionError):pass
         time.sleep(.25)
     raise RuntimeError(("not ready",tun,connected,pids(),device(),proxy_port()))
+def stable_owners(initial,label):
+    # An actual short-lived networksetup child was observed during .43 startup.
+    # Include every persistent descendant in the steady-state measurement, but
+    # explicitly separate the real startup phase from a settled resource window.
+    fixed={k:v for k,v in initial.items() if not k.startswith("child:")}
+    latest=initial
+    seen=[initial]
+    stable=1
+    deadline=now()+8
+    while now()<deadline:
+        time.sleep(.30)
+        current=pids()
+        assert {k:v for k,v in current.items() if not k.startswith("child:")}==fixed,("primary owner changed at settle",fixed,current)
+        if current==latest:stable+=1
+        else:seen.append(current);latest=current;stable=1
+        if stable>=4:
+            all_children={k:v for row in seen for k,v in row.items() if k.startswith("child:")}
+            write("lifecycle.jsonl",{"label":label+"-owner-settle","stableSamples":stable,"actualStartupTransitions":seen,
+                  "steadyOwners":latest,"transientChildrenRetired":{k:v for k,v in all_children.items() if latest.get(k)!=v},
+                  "persistentChildrenIncluded":{k:v for k,v in latest.items() if k.startswith("child:")}})
+            return latest
+    raise RuntimeError(("owned process set never settled",label,seen))
 def ui(app,ids,action,*args):
     return json.loads(cmd(w/"owned-ui",ids["WeaveMac"],app,action,*args))
 def visible(app,ids,expect,deadline=7,strict_compact=False):
@@ -255,14 +313,17 @@ def measure(app,ids,proxy,label,tun,connected,main,compact,seconds,load=False,in
       "rssMB":round(statistics.mean(sum(x[1] for x in p["procs"].values()) for p in points)/1e6,3),
       "bytesPerSecond":round(len(times)*len(body)/elapsed,2),"windowProof":z})
     assert not errors and (not load or len(times)>=seconds*7)
-    if ("-proxy-1-home" in label or "-proxy-1-all-pages-home" in label or
-        "-proxy-1-idle-closed" in label or "-compact-" in label or label.endswith("-large-all-pages-5min")):
+    if ("-tun-1-home" in label or "-tun-1-all-pages-home" in label or
+        "-tun-1-idle-closed" in label or "-compact-" in label or label.endswith("-large-all-pages-5min")):
         try:vm_regions(app,ids,label)
         except (OSError,subprocess.TimeoutExpired) as error:
             write("vm-regions.jsonl",{"label":label,"available":False,"diagnostic":type(error).__name__})
 def setpref(key,value,kind="-bool"):cmd("defaults","write",bundle,"weave.macos."+key,kind,str(value))
 def launch(app,tun,connected=True,compact=False,paused=False,keep_window=True):
+    # This separate resource run never starts connected system-proxy mode.
+    assert tun or not connected
     assert not pids() and proxy_port() is None and not device().startswith("utun")
+    check_restoration("before-launch")
     setpref("tun-enabled",str(tun).lower());setpref("connect-at-launch",str(connected).lower())
     setpref("start-in-menu",str(not keep_window).lower())
     if compact is None:
@@ -279,6 +340,7 @@ def launch(app,tun,connected=True,compact=False,paused=False,keep_window=True):
     opened=now()
     cmd("open","-n",app);ids,proxy=ready(tun,connected)
     data_ms=round((now()-opened)*1000,2)
+    ids=stable_owners(ids,("candidate" if app==new else "old")+"-"+("tun" if tun else "proxy")+"-startup")
     write("lifecycle.jsonl",{"label":"start","app":"candidate" if app==new else "old","mode":"tun" if tun else "proxy",
       "connected":connected,"coldCompactPersisted":compact is None,"openToDataMs":data_ms,"pid":ids["WeaveMac"],"core":ids.get("mihomo")})
     assert hashlib.sha256(vault.read_bytes()).hexdigest()==vault_pin
@@ -295,12 +357,17 @@ def retire(app,ids,tun,label):
     while now()<end and pids():time.sleep(.25)
     assert not pids() and proxy_port() is None and hashlib.sha256(vault.read_bytes()).hexdigest()==vault_pin
     check_restoration(label)
+def observed_dispatch(row):
+    return type(row.get("axResult")) is int and row["axResult"] in (0,-25204)
 def nav(app,ids,label,page):
     began=now();row=ui(app,ids,"rail",page)
-    assert row['semanticObserved'] and row['page']==page
+    assert observed_dispatch(row) and row['semanticObserved'] is True and row['page']==page
+    assert row['beforeTargetVisible'] is False and row['singleDispatch'] is True
     picture=capture(app,ids,label+"-"+page)
-    write("interactions.jsonl",dict(label=label,page=page,**row,**picture,observedPostActionCaptureUpperBoundMs=round((now()-began)*1000,3),
-          opticalMetricBoundary="actual own-window completed capture upper bound; AX semantic acknowledgement separate"))
+    # AX owns the page field. Merging it a second time with dict(page=...,
+    # **row) raised TypeError after the real click/capture in six R3 legs.
+    from navigation_receipt import combine
+    write("interactions.jsonl",combine(label,page,row,picture,round((now()-began)*1000,3)))
 def movie_feedback(app,ids,label):
     a=visible(app,ids,True)
     if not a.get("captureAccess"):
@@ -315,7 +382,7 @@ def movie_feedback(app,ids,label):
     try:
         for page in ("routes","settings","connection"):
             row=ui(app,ids,"rail",page)
-            assert row["semanticObserved"]
+            assert observed_dispatch(row) and row["semanticObserved"] is True and row["beforeTargetVisible"] is False and row["singleDispatch"] is True
             write("motion-actions.jsonl",{"label":label,**row})
             time.sleep(.5)
     finally:
@@ -344,6 +411,17 @@ def public(app,ids,proxy,tun,label):
     ok=result.returncode==0 and len(fields)==3 and fields[:2]==["200","0"] and n==int(float(fields[2])) and n>=128 and delta["example_started"]==1 and delta["example_connected"]==1 and delta["example_bytes_in"]>0 and delta["example_bytes_out"]>0 and pids()==ids
     write("public-tls.jsonl",{"label":label,"mode":"tun" if tun else "proxy","passed":ok,"curlExit":result.returncode,"http":fields[0] if fields else None,"verify":fields[1] if len(fields)>1 else None,"bytes":n,"sha256":hashlib.sha256(path.read_bytes()).hexdigest() if path.exists() else None,"actualRelay":delta,"error":result.stderr[-250:],"sameOwners":pids()==ids})
     if not ok:failures.append(label+" public TLS")
+def public_default_transport(app,ids,tun,label):
+    before=snap_counter()
+    result=subprocess.run([str(w/"public-native")],capture_output=True,text=True,timeout=20)
+    after=snap_counter();delta={k:after[k]-before[k] for k in after}
+    try:data=json.loads(result.stdout)
+    except json.JSONDecodeError:data={}
+    ok=result.returncode==0 and data.get("status")==200 and data.get("bytes",0)>=128 and data.get("defaultTLSValidation") is True and data.get("defaultSystemTransport") is True and delta["example_started"]==1 and delta["example_connected"]==1 and delta["example_bytes_in"]>0 and delta["example_bytes_out"]>0 and pids()==ids
+    write("public-native-tls.jsonl",{"label":label,"mode":"tun" if tun else "proxy","passed":ok,
+          "exit":result.returncode,"result":data,"actualRelay":delta,"sameOwners":pids()==ids,
+          "boundary":"native CFNetwork default system transport and TLS, no explicit proxy/resolver"})
+    if not ok:failures.append(label+" native default-system TLS")
 def normal(app,tun,label):
     ids={}
     try:
@@ -361,7 +439,7 @@ def normal(app,tun,label):
         for cycle in range(2):
             for page in ("routes","subscriptions","transfer","diagnostics","settings","connection"):
                 nav(app,ids,label+f"-pass{cycle+1}",page)
-                if page=="settings" and not tun and label.endswith("-1"):
+                if page=="settings" and tun and label.endswith("-1"):
                     state=ui(app,ids,"settings-scroll-set" if cycle==0 else "settings-scroll-read")
                     if cycle==0:scroll_initial=state
                     else:
@@ -370,8 +448,11 @@ def normal(app,tun,label):
                               "initial":scroll_initial,"revisited":state,"normalizedScrollDelta":delta,
                               "observedPositionRetained":None if delta is None else delta<=.08})
         measure(app,ids,proxy,label+"-all-pages-home",tun,True,True,False,20)
-        if not tun and label.endswith("-1"):movie_feedback(app,ids,label)
+        if tun and label.endswith("-1"):movie_feedback(app,ids,label)
         public(app,ids,proxy,tun,label)
+        if label.endswith("-1"):
+            public_default_transport(app,ids,tun,label)
+            hold_cohort(app,ids,proxy,label,tun)
         measure(app,ids,proxy,label+"-capacity",tun,True,True,False,12,True,0)
         write("lifecycle.jsonl",dict(label=label+"-close",native=ui(app,ids,"close")))
         visible(app,ids,False);assert pids()==ids
@@ -394,7 +475,7 @@ def compact_menu_journey(ids,proxy,tun,label):
     # TUN and proxy both reuse the same synthetic endpoints and original cert.
     before=selected_fixture_node()
     if before!="Node 2":
-        a=ui(new,ids,"menu-node2");assert a["axResult"]==0
+        a=ui(new,ids,"menu-node2");assert observed_dispatch(a) and a["singleDispatch"]
         deadline=now()+6
         while now()<deadline and selected_fixture_node()!="Node 2":time.sleep(.2)
         assert selected_fixture_node()=="Node 2"
@@ -402,21 +483,23 @@ def compact_menu_journey(ids,proxy,tun,label):
     assert ids["WeaveMac"]==pids()["WeaveMac"]
     parent=ids["WeaveMac"]
     previous=pids()["mihomo"]
-    b=ui(new,pids(),"menu-reconnect");assert b["axResult"]==0
+    b=ui(new,pids(),"menu-reconnect");assert observed_dispatch(b) and b["singleDispatch"]
     deadline=now()+45
     while now()<deadline and pids().get("mihomo") in (None,previous):time.sleep(.25)
     newids,newproxy=ready(tun)
+    newids=stable_owners(newids,label+"-menu-reconnect")
     assert newids["WeaveMac"]==parent and newids["mihomo"]!=previous
     visible(new,newids,False,strict_compact=True)
     assert selected_fixture_node()=="Node 2"
     public(new,newids,newproxy,tun,label+"-after-node-reconnect")
-    c=ui(new,newids,"menu-disconnect");assert c["axResult"]==0
+    c=ui(new,newids,"menu-disconnect");assert observed_dispatch(c) and c["singleDispatch"]
     deadline=now()+35
     while now()<deadline and "mihomo" in pids():time.sleep(.25)
     assert "mihomo" not in pids() and pids().get("WeaveMac")==parent
     visible(new,pids(),False,strict_compact=True)
-    d=ui(new,pids(),"menu-connect");assert d["axResult"]==0
+    d=ui(new,pids(),"menu-connect");assert observed_dispatch(d) and d["singleDispatch"]
     final,finalproxy=ready(tun)
+    final=stable_owners(final,label+"-menu-recovered")
     assert final["WeaveMac"]==parent and final["mihomo"]!=previous
     visible(new,final,False,strict_compact=True)
     public(new,final,finalproxy,tun,label+"-after-recovery")
@@ -425,7 +508,7 @@ def compact_menu_journey(ids,proxy,tun,label):
           "sameAppOwner":True,"oldCore":previous,"reconnectedCore":newids["mihomo"],"recoveredCore":final["mihomo"],
           "stillNoMainOrMini":True,"actualLocalFlow":True})
     return final,finalproxy
-def compact(tun,label):
+def compact_hot(tun,label):
     ids={}
     try:
         ids,proxy=launch(new,tun)
@@ -443,11 +526,12 @@ def compact(tun,label):
         visible(new,ids,False,strict_compact=True);assert pids()==ids
     finally:
         if ids:retire(new,ids,tun,label+"-retired-live")
+def compact_cold(tun,label):
     ids={}
     try:
         ids,proxy=launch(new,tun,compact=None)
         visible(new,ids,False,strict_compact=True)
-        measure(new,ids,proxy,label+"-compact-cold",tun,True,False,True,32)
+        measure(new,ids,proxy,label+"-compact-cold",tun,True,False,True,60)
         write("lifecycle.jsonl",dict(label=label+"-cold-restore",native=ui(new,ids,"open-full")))
         visible(new,ids,True);assert pids()==ids
         capture(new,ids,label+"-cold-restored")
@@ -474,23 +558,23 @@ def paused_tun(app,label):
 def stress_leg(app,label):
     ids={}
     try:
-        ids,proxy=launch(app,False)
+        ids,proxy=launch(app,True)
         visible(app,ids,True)
-        measure(app,ids,proxy,label+"-large-home",False,True,True,False,18)
+        measure(app,ids,proxy,label+"-large-home",True,True,True,False,18)
         for page in ("routes","subscriptions","transfer","diagnostics","settings","connection"):
             nav(app,ids,label+"-large-nav",page)
-        measure(app,ids,proxy,label+"-large-all-pages-5min",False,True,True,False,300)
+        measure(app,ids,proxy,label+"-large-all-pages-5min",True,True,True,False,300)
         if app==new:
             nav(app,ids,label+"-large-mode","settings")
             write("lifecycle.jsonl",dict(label=label+"-large-compact",native=ui(app,ids,"compact")))
             visible(app,ids,False,strict_compact=True);assert pids()==ids
-            measure(app,ids,proxy,label+"-large-compact-idle",False,True,False,True,22)
+            measure(app,ids,proxy,label+"-large-compact-idle",True,True,False,True,300)
         else:
             write("lifecycle.jsonl",dict(label=label+"-large-close",native=ui(app,ids,"close")))
             visible(app,ids,False)
-            measure(app,ids,proxy,label+"-large-background",False,True,False,False,22)
+            measure(app,ids,proxy,label+"-large-background",True,True,False,False,300)
     finally:
-        if ids:retire(app,ids,False,label)
+        if ids:retire(app,ids,True,label)
 def install_stress_fixture():
     global vault_pin
     assert not pids() and hashlib.sha256(vault.read_bytes()).hexdigest()==vault_pin
@@ -516,14 +600,13 @@ def guarded_leg(label,action,*args):
         check_restoration(label+"-failed-leg")
 with OriginServer(("127.0.0.1",18999),Origin) as server:
     threading.Thread(target=server.serve_forever,daemon=True).start()
-    for i,order in enumerate(((old,new),(new,old)),1):
-        for app in order:
-            tag=("old" if app==old else "candidate")+f"-proxy-{i}"
-            guarded_leg(tag,normal,app,False,tag)
+    # Each leg has its own exact cleanup gate. Retain independent warm/cold
+    # resource evidence even if a real native menu interaction fails.
     for app in (old,new):
         tag="old" if app==old else "candidate"
         guarded_leg(tag+"-disconnected",disconnected,app,tag)
-    guarded_leg("candidate-proxy-compact",compact,False,"candidate-proxy")
+    guarded_leg("candidate-tun-compact-live",compact_hot,True,"candidate-tun")
+    guarded_leg("candidate-tun-compact-cold",compact_cold,True,"candidate-tun")
     for i,order in enumerate(((old,new),(new,old)),1):
         for app in order:
             tag=("old" if app==old else "candidate")+f"-tun-{i}"
@@ -531,11 +614,10 @@ with OriginServer(("127.0.0.1",18999),Origin) as server:
     for app in (old,new):
         tag="old" if app==old else "candidate"
         guarded_leg(tag+"-paused-tun",paused_tun,app,tag)
-    guarded_leg("candidate-tun-compact",compact,True,"candidate-tun")
     install_stress_fixture()
     for app in (old,new):
         tag="old" if app==old else "candidate"
         guarded_leg(tag+"-large",stress_leg,app,tag)
 write("terminal.jsonl",{"failures":failures,"vaultExact":hashlib.sha256(vault.read_bytes()).hexdigest()==vault_pin,
-                      "scope":"actual hosted synthetic benchmark; public relay fixed target; no personal network"})
+                      "scope":"actual hosted TUN-only and disconnected synthetic benchmark; public relay fixed target; no personal network; no system-proxy restoration claim"})
 assert not failures

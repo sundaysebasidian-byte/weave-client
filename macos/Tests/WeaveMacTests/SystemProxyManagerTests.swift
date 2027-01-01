@@ -101,6 +101,57 @@ struct SystemProxyManagerTests {
         #expect(!fixture.network.commands.contains { $0[0].hasPrefix("-set") })
     }
 
+    @Test func inactivePACAndEmptyBypassAreNeverWrittenOrClaimed() async throws {
+        let fixture = try Fixture()
+        defer { fixture.close() }
+        fixture.network.autoEnabled = false
+        fixture.network.autoURL = "(null)"
+        fixture.network.bypass = []
+        let manager = fixture.manager()
+        try await manager.enable(port: 17890)
+        let journalData = try Data(contentsOf: fixture.journal)
+        let object = try JSONSerialization.jsonObject(with: journalData)
+        let journal = try #require(object as? [String: Any])
+        let pending = try #require(journal["pending"] as? [String])
+        #expect(Set(pending) == Set(["web", "secure", "socks"]))
+        #expect(await manager.restore() == .restored)
+        #expect(!fixture.network.commands.contains { ["-setautoproxyurl", "-setautoproxystate", "-setproxybypassdomains"].contains($0[0]) })
+        #expect(fixture.network.autoURL == "(null)" && !fixture.network.autoEnabled && fixture.network.bypass.isEmpty)
+    }
+
+    @Test func activePACOnlyRestoresItsOwnedEnabledBit() async throws {
+        let fixture = try Fixture()
+        defer { fixture.close() }
+        let originalURL = fixture.network.autoURL
+        let manager = fixture.manager()
+        try await manager.enable(port: 17890)
+        #expect(!fixture.network.autoEnabled)
+        #expect(await manager.restore() == .restored)
+        #expect(fixture.network.autoURL == originalURL && fixture.network.autoEnabled)
+        #expect(!fixture.network.commands.contains { $0[0] == "-setautoproxyurl" })
+        #expect(fixture.network.commands.filter { $0[0] == "-setautoproxystate" }.map { $0[2] } == ["off","on"])
+        #expect(fixture.network.bypass == ["old.internal"])
+    }
+
+    @Test func legacyInactivePACAndEmptyBypassDoNotWriteAgainOnRecovery() async throws {
+        let fixture = try Fixture()
+        defer { fixture.close() }
+        // A previous release may have persisted ownership for an already
+        // disabled URL and empty list. Recovery must not add another no-op write.
+        fixture.network.autoEnabled = false
+        fixture.network.autoURL = "(null)"
+        fixture.network.bypass = []
+        let proxy: [String:Any] = ["enabled":false,"server":"old.proxy","port":8080,"authenticated":false]
+        let journal: [String:Any] = ["service":"Wi-Fi","web":proxy,"secure":proxy,"socks":proxy,
+            "auto":["enabled":false,"url":"(null)"],"bypassDomains":[],"ownedPort":17890,
+            "pending":["auto","bypass"],"restoring":[]]
+        try JSONSerialization.data(withJSONObject: journal).write(to: fixture.journal)
+        let manager = fixture.manager()
+        #expect(await manager.restore() == .restored)
+        #expect(!fixture.network.commands.contains { $0[0].hasPrefix("-set") })
+        #expect(!FileManager.default.fileExists(atPath: fixture.journal.path))
+    }
+
     private struct Fixture {
         let directory: URL
         let network = FakeNetwork()

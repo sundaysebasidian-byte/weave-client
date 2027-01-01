@@ -99,6 +99,89 @@ struct PresentationLifetimeTests {
         #expect(loaded.count == 35 && cache.count == 1)
     }
 
+    @Test func trackingNativeStatusMenuReflectsCurrentConnectionAndDisabledReason() {
+        let action = NSMenuItem(), note = NSMenuItem(), reason = NSMenuItem()
+        func check(_ core: MacConnectionState, _ latency: ExitLatency, _ expected: String,
+                   _ enabled: Bool, _ expectedNote: Bool, _ expectedReason: Bool) {
+            let result = ConnectionPresentation(state: core, latency: latency, preparing: false,
+                ownsSession: core.isConnected || core == .starting, managerBusy: false,
+                locked: false, vaultLoaded: true, coreAvailable: true, nodeCacheLoading: false,
+                hasSubscription: true, selectionIssue: nil)
+            PresentationLifetime.updateMenuPresentation(result, power: action, note: note, reason: reason)
+            #expect(action.title == L(expected) && action.isEnabled == enabled)
+            #expect(note.isHidden == !expectedNote && reason.isHidden == !expectedReason)
+        }
+        check(.starting, .unknown, "取消连接", true, false, false)
+        check(.localProxy, .failed, "断开", true, true, false)
+        check(.tun, .milliseconds(34), "断开", true, false, false)
+        check(.stopping, .unknown, "连接", false, false, true)
+        check(.stopped, .unknown, "连接", true, false, false)
+    }
+
+    @Test func statusTrackingRemovesStaleTrafficAndShowsBlockAndUpdateOutcome() {
+        let rate = NSMenuItem(), exit = NSMenuItem(), latency = NSMenuItem(), reconnect = NSMenuItem()
+        let timer = NSMenuItem(), date = NSMenuItem(), changed = NSMenuItem(), block = NSMenuItem(), unblock = NSMenuItem()
+        func render(connected: Bool, needs: Bool, allowed: Bool, blocking: Bool) {
+            PresentationLifetime.updateConnectedRows(connected: connected, reconnectNeeded: needs,
+                canReconnect: allowed, rate: "owned-rate", exit: "owned-exit", scheduled: "18:00", blocking: blocking,
+                rateRow: rate, exitRow: exit, latencyRow: latency, reconnectRow: reconnect,
+                timerRow: timer, timerDateRow: date, changedRow: changed, blockRow: block, unblockRow: unblock)
+        }
+        render(connected: true, needs: false, allowed: true, blocking: false)
+        #expect(rate.title == "owned-rate" && exit.title == "owned-exit")
+        #expect(!rate.isHidden && !exit.isHidden && !latency.isHidden && reconnect.isEnabled && !timer.isHidden)
+        #expect(changed.isHidden && block.isHidden && unblock.isHidden)
+        render(connected: true, needs: true, allowed: false, blocking: false)
+        #expect(exit.isHidden && exit.title.isEmpty && !reconnect.isEnabled && !changed.isHidden)
+        render(connected: false, needs: true, allowed: false, blocking: true)
+        #expect(rate.isHidden && rate.title.isEmpty && latency.isHidden && !latency.isEnabled)
+        #expect(reconnect.isHidden && timer.isHidden && date.isHidden && changed.isHidden)
+        #expect(!block.isHidden && !unblock.isHidden && unblock.isEnabled)
+        render(connected: true, needs: false, allowed: true, blocking: false)
+        #expect(block.isHidden && unblock.isHidden && !unblock.isEnabled && reconnect.isEnabled)
+        let action = NSMenuItem(), detail = NSMenuItem()
+        PresentationLifetime.updateVersionRows(.checking, action: action, detail: detail)
+        #expect(!action.isEnabled && detail.isHidden)
+        PresentationLifetime.updateVersionRows(.upToDate, action: action, detail: detail)
+        #expect(action.isEnabled && detail.title == L("已是最新版本") && !detail.isHidden)
+        let reason = String(repeating: "x", count: 120) + "\nfull"
+        PresentationLifetime.updateVersionRows(.failed(reason), action: action, detail: detail)
+        #expect(action.isEnabled && detail.title.count == 101 && detail.toolTip == reason)
+        PresentationLifetime.updateVersionRows(.ready("0.4.5"), action: action, detail: detail)
+        #expect(action.isEnabled && action.title.hasSuffix("0.4.5") && detail.isHidden && detail.toolTip == nil)
+    }
+
+    private final class ReliefProbe: @unchecked Sendable {
+        private let lock = NSLock()
+        private var calls = 0
+        private var mainThreadCalls = 0
+        func record() {
+            lock.withLock {
+                calls += 1
+                if Thread.isMainThread { mainThreadCalls += 1 }
+            }
+        }
+        func snapshot() -> (Int, Int) { lock.withLock { (calls, mainThreadCalls) } }
+    }
+
+    @Test func coldPresenceHasNoWindowAndReliefIsCoalescedOffTheUIActor() async {
+        let presence = WindowPresence()
+        presence.startWithoutWindow()
+        #expect(presence.closed && !presence.visible && presence.mainWindow == nil)
+        presence.shown(true)
+        #expect(!presence.closed && presence.visible)
+
+        let probe = ReliefProbe()
+        let relief = DeferredMemoryRelief(delay: .milliseconds(1), perform: { probe.record() })
+        for _ in 0..<20 { relief.schedule() }
+        #expect(probe.snapshot().0 == 0)
+        await relief.waitForCurrent()
+        #expect(probe.snapshot().0 == 1 && probe.snapshot().1 == 0)
+        relief.schedule()
+        await relief.waitForCurrent()
+        #expect(probe.snapshot().0 == 2 && probe.snapshot().1 == 0)
+    }
+
     private struct FixtureKey: SubscriptionKeyStore {
         let key = SymmetricKey(size: .bits256)
         nonisolated func loadKey(createIfMissing: Bool) throws -> SymmetricKey { key }
@@ -122,7 +205,7 @@ struct PresentationLifetimeTests {
     }
 
     @Test func presentationLabelsAreAvailableInEveryExistingLanguage() {
-        let labels = ["精简模式","进入精简模式","释放主界面，保持连接；请先保存正在编辑的内容"]
+        let labels = ["精简模式","进入精简模式","释放主界面，保持连接；请先保存正在编辑的内容","请结束编辑或退出全屏，再进入精简模式。"]
         for label in labels {
             for language in WeaveLanguage.allCases where language != .zhHans {
                 #expect(Localization.translate(label, to: language) != label)

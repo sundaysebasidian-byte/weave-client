@@ -140,7 +140,7 @@ enum WeaveColorRole: String, CaseIterable, Sendable {
 enum WeaveDynamicColors {
     // NSColor is immutable and thread-safe. The complete bounded table is
     // initialized once on first presentation (not during a native menu-only start).
-    nonisolated(unsafe) private static let table: [WeavePalette: [WeaveColorRole: NSColor]] =
+    private static let table: [WeavePalette: [WeaveColorRole: NSColor]] =
         Dictionary(uniqueKeysWithValues: WeavePalette.allCases.map { palette in
             let light = palette.colors(dark: false)
             let dark = palette.colors(dark: true)

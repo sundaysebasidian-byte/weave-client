@@ -23,7 +23,7 @@ final class AppModel: ObservableObject {
     let vault: SubscriptionVault
     let core: MihomoController
     // Single presentation host owns this request; never a routing operation.
-    var requestCompactMode: (@MainActor (Bool) -> Void)?
+    var requestCompactMode: (@MainActor (Bool) -> Bool)?
     private let defaults: UserDefaults
     private var savedSelection: SavedConnectionSelection
 
@@ -790,7 +790,7 @@ final class AppModel: ObservableObject {
             nodeCachePayloads = keys
             selectedNodes = selectedSubscriptionID.flatMap { parsed[$0] } ?? []
             nodeCacheLoading = false
-            WindowPresence.returnFreedMemory()
+            WindowPresence.requestFreedMemory()
         }
     }
 

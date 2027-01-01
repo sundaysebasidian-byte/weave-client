@@ -18,6 +18,73 @@ struct PresentationLifetime: Equatable {
         libraryReady && !mainBusy && !miniBusy
     }
 
+    /// The native menu stays correct while it is tracking; a state change must
+    /// not leave an enabled stale "取消连接" or an obsolete failure explanation.
+    @MainActor static func updateMenuPresentation(_ state: ConnectionPresentation, power: NSMenuItem?,
+                                                  note: NSMenuItem?, reason: NSMenuItem?) {
+        menuRow(power, title: L(state.action), enabled: state.canToggle)
+        menuRow(note, title: state.note.map { L($0) }, enabled: false)
+        menuRow(reason, title: state.disabledReason.map { L($0) }, enabled: false)
+    }
+
+    /// In native menu tracking, only update existing rows rather than rebuilding
+    /// the menu under the pointer. Do not leave stale speed, exit, or controls
+    /// enabled when the real connection changed while the user was reading it.
+    @MainActor static func menuRow(_ item: NSMenuItem?, title: String?, enabled: Bool? = nil,
+                                  tooltip: String? = nil) {
+        guard let item else { return }
+        let titleValue = title ?? ""
+        if item.title != titleValue { item.title = titleValue }
+        if item.isHidden != (title == nil) { item.isHidden = title == nil }
+        if let enabled, item.isEnabled != enabled { item.isEnabled = enabled }
+        if item.toolTip != tooltip { item.toolTip = tooltip }
+    }
+
+    @MainActor static func updateConnectedRows(connected: Bool, reconnectNeeded: Bool, canReconnect: Bool,
+                                              rate: String, exit: String, scheduled: String?, blocking: Bool,
+                                              rateRow: NSMenuItem?, exitRow: NSMenuItem?,
+                                              latencyRow: NSMenuItem?, reconnectRow: NSMenuItem?,
+                                              timerRow: NSMenuItem?, timerDateRow: NSMenuItem?,
+                                              changedRow: NSMenuItem?, blockRow: NSMenuItem?, unblockRow: NSMenuItem?) {
+        menuRow(rateRow, title: connected ? rate : nil, enabled: false)
+        menuRow(exitRow, title: connected && !reconnectNeeded ? exit : nil, enabled: false)
+        menuRow(latencyRow, title: connected ? L("重新检测延迟") : nil, enabled: connected)
+        menuRow(reconnectRow, title: connected ? L("重新连接") : nil, enabled: connected && canReconnect)
+        menuRow(timerRow, title: connected ? L("定时断开") : nil, enabled: connected)
+        menuRow(timerDateRow, title: connected ? scheduled : nil, enabled: false)
+        menuRow(changedRow, title: connected && reconnectNeeded ? L("设置已改动，重新连接后生效") : nil, enabled: false)
+        menuRow(blockRow, title: blocking && !connected ? L("断网保护生效中：除本地网络外已暂停联网") : nil, enabled: false)
+        menuRow(unblockRow, title: blocking && !connected ? L("解除") : nil, enabled: blocking && !connected)
+    }
+
+    @MainActor static func updateVersionRows(_ state: AppUpdater.State, action: NSMenuItem?, detail: NSMenuItem?) {
+        switch state {
+        case .ready(let version):
+            menuRow(action, title: L("重启并安装") + " " + version, enabled: true)
+            menuRow(detail, title: nil, enabled: false)
+        case .available:
+            menuRow(action, title: L("打开下载页"), enabled: true)
+            menuRow(detail, title: nil, enabled: false)
+        case .downloading(let version):
+            menuRow(action, title: L("正在下载 %@", version), enabled: false)
+            menuRow(detail, title: nil, enabled: false)
+        case .checking:
+            menuRow(action, title: L("正在检查"), enabled: false)
+            menuRow(detail, title: nil, enabled: false)
+        case .upToDate:
+            menuRow(action, title: L("检查更新"), enabled: true)
+            menuRow(detail, title: L("已是最新版本"), enabled: false)
+        case .failed(let reason):
+            menuRow(action, title: L("检查更新"), enabled: true)
+            let oneLine = reason.split(whereSeparator: \.isNewline).joined(separator: " ")
+            let shown = String(oneLine.prefix(100)) + (oneLine.count > 100 ? "…" : "")
+            menuRow(detail, title: shown.isEmpty ? L("检查更新") : shown, enabled: false, tooltip: reason)
+        case .idle:
+            menuRow(action, title: L("检查更新"), enabled: true)
+            menuRow(detail, title: nil, enabled: false)
+        }
+    }
+
     @MainActor static func retireWindowContents(_ window: NSWindow) {
         window.contentViewController = nil
         window.contentView = nil
@@ -49,6 +116,19 @@ final class WeaveAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
     private var statusMenu: NSMenu?
     private var headlineRow: NSMenuItem?
     private var rateRow: NSMenuItem?
+    private var powerRow: NSMenuItem?
+    private var noteRow: NSMenuItem?
+    private var reasonRow: NSMenuItem?
+    private var exitRow: NSMenuItem?
+    private var latencyRow: NSMenuItem?
+    private var reconnectRow: NSMenuItem?
+    private var timerRow: NSMenuItem?
+    private var timerDateRow: NSMenuItem?
+    private var changedRow: NSMenuItem?
+    private var blockRow: NSMenuItem?
+    private var unblockRow: NSMenuItem?
+    private var statusUpdateRow: NSMenuItem?
+    private var statusUpdateDetailRow: NSMenuItem?
     private var shownSymbol = ""
     private var shownAccessibility = ""
     private var menuLanguage: WeaveLanguage?
@@ -64,7 +144,7 @@ final class WeaveAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         started = true
         let model = AppModel()
         self.model = model
-        model.requestCompactMode = { [weak self] enabled in self?.setCompactMode(enabled) }
+        model.requestCompactMode = { [weak self] enabled in self?.setCompactMode(enabled) ?? false }
         model.preferences.apply()
         let preferences = model.preferences
         let startup = PresentationLifetime.startup(compact: preferences.compactMode,
@@ -76,7 +156,7 @@ final class WeaveAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         refreshStatusItem()
         NSApp.setActivationPolicy(startup == .compact ? .accessory : .regular)
         if startup == .full { showMain() }
-        else { WindowPresence.shared.close() }
+        else { WindowPresence.shared.startWithoutWindow() }
         model.startAutomaticUpdates()
         model.objectWillChange.sink { [weak self] in self?.scheduleRefresh() }.store(in: &cancellables)
         model.core.live.exit.objectWillChange.sink { [weak self] in self?.scheduleRefresh() }.store(in: &cancellables)
@@ -113,10 +193,12 @@ final class WeaveAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
                     libraryReady: model.vault.isLoaded && !model.vault.isReadOnly)
     }
 
-    private func setCompactMode(_ enabled: Bool) {
-        guard let model, enabled != model.preferences.compactMode else { return }
+    @discardableResult
+    private func setCompactMode(_ enabled: Bool) -> Bool {
+        guard let model, !terminating else { return false }
+        if enabled == model.preferences.compactMode { return true }
         if enabled {
-            guard canEnterCompact else { return }
+            guard canEnterCompact else { return false }
             // Set the persisted mode before close callbacks, keeping the native
             // status entry reachable even when the ordinary menu preference is off.
             model.preferences.setCompactMode(true)
@@ -133,6 +215,7 @@ final class WeaveAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
             showMain()
             refreshStatusItem()
         }
+        return true
     }
 
     private func showMain() {
@@ -223,9 +306,12 @@ final class WeaveAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         guard let model else { return }
         let preferences = model.preferences
         if !PresentationLifetime.hasStatusItem(compact: preferences.compactMode, preference: preferences.menuBar) {
+            statusMenu?.cancelTracking()
             if let item = statusItem { NSStatusBar.system.removeStatusItem(item) }
             statusItem = nil
             statusMenu = nil
+            menuTracking = false
+            clearStatusRows()
             shownSymbol = ""
             shownAccessibility = ""
             model.core.live.watch(.menu, false)
@@ -258,7 +344,7 @@ final class WeaveAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
 
     private enum Action {
         case open, mini, compact, quit, lock, toggle, reconnect, latency, unblock
-        case update, install, download
+        case update
         case disconnect(Int), mode(RoutingSettings.Mode)
         case subscription(UUID), node(UUID, String?), group(UUID?)
     }
@@ -290,33 +376,25 @@ final class WeaveAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
     func menuNeedsUpdate(_ menu: NSMenu) {
         guard menu === statusMenu, let model else { return }
         menu.removeAllItems()
-        headlineRow = nil
-        rateRow = nil
+        clearStatusRows()
         let locked = model.preferences.locked
         let state = model.connectionPresentation(latency: model.core.live.exit.latency)
         headlineRow = add(menu, "Weave · " + L(locked ? "Weave 已上锁" : state.headline))
         if !locked {
-            if model.core.state.isConnected {
-                rateRow = add(menu, Self.rates(model.core.live.reading))
-                if !model.reconnectNeeded { _ = add(menu, model.compactExit) }
-            }
-            if let note = state.note { _ = add(menu, L(note)) }
-            if let reason = state.disabledReason { _ = add(menu, L(reason)) }
-            if model.core.blocking && !model.core.state.isConnected {
-                _ = add(menu, L("断网保护生效中：除本地网络外已暂停联网"))
-                _ = add(menu, L("解除"), .unblock)
-            }
-            _ = add(menu, L(state.action), .toggle, enabled: state.canToggle)
-            if model.core.state.isConnected {
-                _ = add(menu, L("重新检测延迟"), .latency)
-                _ = add(menu, L("重新连接"), .reconnect, enabled: canReconnect(model))
-                let timer = submenu(menu, L("定时断开"))
-                if let date = model.disconnectAt {
-                    _ = add(timer, date.formatted(date: .omitted, time: .shortened))
-                }
-                for (minutes, title) in [(0,"不定时"),(30,"30 分钟后"),(60,"1 小时后"),(120,"2 小时后"),(240,"4 小时后")] {
-                    _ = add(timer, L(title), .disconnect(minutes))
-                }
+            rateRow = add(menu, "")
+            exitRow = add(menu, "")
+            noteRow = add(menu, "")
+            reasonRow = add(menu, "")
+            blockRow = add(menu, "")
+            unblockRow = add(menu, L("解除"), .unblock)
+            powerRow = add(menu, L(state.action), .toggle, enabled: state.canToggle)
+            latencyRow = add(menu, L("重新检测延迟"), .latency)
+            reconnectRow = add(menu, L("重新连接"), .reconnect)
+            let timer = submenu(menu, L("定时断开"))
+            timerRow = menu.items.last
+            timerDateRow = add(timer, "")
+            for (minutes, title) in [(0,"不定时"),(30,"30 分钟后"),(60,"1 小时后"),(120,"2 小时后"),(240,"4 小时后")] {
+                _ = add(timer, L(title), .disconnect(minutes))
             }
             menu.addItem(.separator())
             let modes = submenu(menu, L("分流模式"))
@@ -348,17 +426,13 @@ final class WeaveAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
                     if model.routing.groups.count > 24 { _ = add(groups, L("打开 Weave"), .open) }
                 }
             }
-            if model.reconnectNeeded && model.core.state.isConnected {
-                _ = add(menu, L("设置已改动，重新连接后生效"))
-            }
+            changedRow = add(menu, "")
             menu.addItem(.separator())
-            switch model.updater.state {
-            case .ready(let version): _ = add(menu, L("重启并安装") + " " + version, .install)
-            case .available: _ = add(menu, L("打开下载页"), .download)
-            case .downloading(let version): _ = add(menu, L("正在下载 %@", version))
-            case .checking: _ = add(menu, L("正在检查"))
-            default: _ = add(menu, L("检查更新"), .update)
-            }
+            statusUpdateDetailRow = add(menu, "")
+            // One existing action dispatches against the current updater state
+            // even if the check completes while the native menu is tracking.
+            statusUpdateRow = add(menu, L("检查更新"), .update)
+            refreshVisibleMenuRows()
             if !model.preferences.compactMode {
                 _ = add(menu, L("迷你窗口"), .mini)
                 _ = add(menu, L("进入精简模式"), .compact, enabled: canEnterCompact)
@@ -375,8 +449,34 @@ final class WeaveAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
     private func refreshVisibleMenuRows() {
         guard let model, !model.preferences.locked else { return }
         let state = model.connectionPresentation(latency: model.core.live.exit.latency)
-        headlineRow?.title = "Weave · " + L(state.headline)
-        rateRow?.title = Self.rates(model.core.live.reading)
+        PresentationLifetime.menuRow(headlineRow, title: "Weave · " + L(state.headline), enabled: false)
+        PresentationLifetime.updateMenuPresentation(state, power: powerRow, note: noteRow, reason: reasonRow)
+        PresentationLifetime.updateConnectedRows(connected: model.core.state.isConnected,
+            reconnectNeeded: model.reconnectNeeded, canReconnect: canReconnect(model),
+            rate: Self.rates(model.core.live.reading), exit: model.compactExit,
+            scheduled: model.disconnectAt?.formatted(date: .omitted, time: .shortened), blocking: model.core.blocking,
+            rateRow: rateRow, exitRow: exitRow, latencyRow: latencyRow, reconnectRow: reconnectRow,
+            timerRow: timerRow, timerDateRow: timerDateRow, changedRow: changedRow,
+            blockRow: blockRow, unblockRow: unblockRow)
+        PresentationLifetime.updateVersionRows(model.updater.state, action: statusUpdateRow, detail: statusUpdateDetailRow)
+    }
+
+    private func clearStatusRows() {
+        headlineRow = nil
+        rateRow = nil
+        powerRow = nil
+        noteRow = nil
+        reasonRow = nil
+        exitRow = nil
+        latencyRow = nil
+        reconnectRow = nil
+        timerRow = nil
+        timerDateRow = nil
+        changedRow = nil
+        blockRow = nil
+        unblockRow = nil
+        statusUpdateRow = nil
+        statusUpdateDetailRow = nil
     }
 
     func menuWillOpen(_ menu: NSMenu) {
@@ -389,8 +489,7 @@ final class WeaveAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         guard menu === statusMenu else { return }
         menuTracking = false
         model?.core.live.watch(.menu, false)
-        headlineRow = nil
-        rateRow = nil
+        clearStatusRows()
     }
 
     private func canReconnect(_ model: AppModel) -> Bool {
@@ -422,8 +521,6 @@ final class WeaveAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
             case .checking, .downloading: break
             default: Task { await model.updater.check() }
             }
-        case .install: if case .ready = model.updater.state { model.updater.installAndRestart() }
-        case .download: model.updater.openReleasePage()
         case .disconnect(let minutes):
             if model.core.state.isConnected { model.scheduleDisconnect(minutes: minutes) }
         case .mode(let mode): model.updateRouting { $0.mode = mode }

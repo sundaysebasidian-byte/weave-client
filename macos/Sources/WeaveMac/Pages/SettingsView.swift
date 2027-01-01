@@ -6,6 +6,7 @@ import WeaveCoreRuntime
 struct SettingsView: View {
     @EnvironmentObject private var model: AppModel
     var active = true
+    @State private var compactRejected = false
 
     var body: some View {
         WeavePage {
@@ -71,6 +72,17 @@ struct SettingsView: View {
 
     private var general: some View {
         WeaveGroup(title: "通用") {
+            WeaveRow("bolt.horizontal.circle", "精简模式", subtitle: "释放主界面，保持连接；请先保存正在编辑的内容") {
+                Button(L("进入精简模式")) { compactRejected = model.requestCompactMode?(true) != true }
+                    .accessibilityIdentifier("weave.presentation.compact")
+                    .disabled(!model.vault.isLoaded || model.vault.isReadOnly || model.requestCompactMode == nil)
+            }
+            if compactRejected {
+                Text(L("请结束编辑或退出全屏，再进入精简模式。"))
+                    .font(.system(size: 12))
+                    .foregroundStyle(Color.weaveMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             toggle("power", "开机启动", isOn: preferences.opensAtLogin) { preferences.setOpensAtLogin($0) }
             if !preferences.loginItemMessage.isEmpty {
                 Text(L(preferences.loginItemMessage)).font(.system(size: 12)).foregroundStyle(Color.weaveError)
@@ -81,11 +93,6 @@ struct SettingsView: View {
                    isOn: preferences.menuBar) { preferences.setMenuBar($0) }
             if preferences.menuBar {
                 toggle("macwindow", "启动后收起到菜单栏", isOn: preferences.startInMenu) { preferences.startInMenu = $0 }
-            }
-            WeaveRow("bolt.horizontal.circle", "精简模式", subtitle: "释放主界面，保持连接；请先保存正在编辑的内容") {
-                Button(L("进入精简模式")) { model.requestCompactMode?(true) }
-                    .accessibilityIdentifier("weave.presentation.compact")
-                    .disabled(!model.vault.isLoaded || model.vault.isReadOnly || model.requestCompactMode == nil)
             }
             toggle("lock", "应用锁", subtitle: "打开时用触控 ID 或登录密码验证", isOn: preferences.appLock) { value in
                 Task { await preferences.setAppLock(value) }

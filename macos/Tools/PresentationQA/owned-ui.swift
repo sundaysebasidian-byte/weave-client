@@ -7,6 +7,7 @@ import Darwin
 guard ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true",
       ProcessInfo.processInfo.environment["RUNNER_ENVIRONMENT"] == "github-hosted",
       ProcessInfo.processInfo.environment["GITHUB_REPOSITORY_ID"] == "1335945585",
+      ProcessInfo.processInfo.environment["GITHUB_REF"] == "refs/heads/qa/macos-044-combined-r5-0101",
       CommandLine.arguments.count >= 4,
       let pid = Int32(CommandLine.arguments[1]), pid > 1 else { exit(64) }
 let appPath = URL(fileURLWithPath: CommandLine.arguments[2], isDirectory: true).resolvingSymlinksInPath()
@@ -105,30 +106,39 @@ if action=="rail" {
     guard CommandLine.arguments.count==5,let wanted=origins[CommandLine.arguments[4]],windows().count==1,let main=windows().first,
           let origin=point(main,kAXPositionAttribute) else{exit(67)}
     let page=CommandLine.arguments[4]
-    let candidates=pick(all(windows()),"weave.navigation."+page,wanted).filter { e in
+    let initial=all(windows())
+    func pageVisible(_ elements:[AXUIElement])->Bool {
+        if page=="connection" {
+            return elements.contains { e in button(e) && (string(e,"AXIdentifier")=="weave.connection.power" ||
+                labels(e).contains(where:{["连接","断开","取消连接"].contains($0)}) &&
+                (point(e,kAXPositionAttribute)?.x ?? 0)>origin.x+220) }
+        }
+        guard let title=titles[page] else { return false }
+        return elements.contains{e in role(e) != kAXButtonRole && labels(e).contains(title) &&
+            (point(e,kAXPositionAttribute)?.x ?? 0)>origin.x+185}
+    }
+    guard !pageVisible(initial) else{output(["page":page,"beforeTargetVisible":true,"singleDispatch":false]);exit(68)}
+    let candidates=pick(initial,"weave.navigation."+page,wanted).filter { e in
         guard let p=point(e,kAXPositionAttribute) else{return false}
         return p.x>=origin.x-5 && p.x<origin.x+220
     }
     guard candidates.count==1 else { output(["railMatches":candidates.count,"page":page]);exit(68) }
     let start=DispatchTime.now().uptimeNanoseconds
     let result=press(candidates[0]);let returnMs=millis(start)
-    guard result == .success else {output(["page":page,"axResult":result.rawValue,"dispatchMs":returnMs]);exit(69)}
+    // A real previous hosted AX call returned exit 69 after one requested
+    // click. Observe the independent new page only for success or the
+    // documented cannotComplete result; never send a second click.
+    let canObserve=result == .success || result == .cannotComplete
     var semantic=false
-    while millis(start)<2500 {
-        let now=all(windows())
-        if page=="connection" {
-            semantic=now.contains { e in button(e) && (string(e,"AXIdentifier")=="weave.connection.power" ||
-                labels(e).contains(where:{["连接","断开","取消连接"].contains($0)}) &&
-                (point(e,kAXPositionAttribute)?.x ?? 0)>origin.x+220) }
-        } else if let title=titles[page] {
-            semantic=now.contains{e in role(e) != kAXButtonRole && labels(e).contains(title) &&
-                (point(e,kAXPositionAttribute)?.x ?? 0)>origin.x+185}
+    if canObserve {
+        while millis(start)<6000 {
+            if pageVisible(all(windows())) { semantic=millis(start)<=6000; break }
+            Thread.sleep(forTimeInterval:0.025)
         }
-        if semantic{break}
-        Thread.sleep(forTimeInterval:0.012)
     }
-    output(["page":page,"dispatchMs":returnMs,"semanticMs":millis(start),"semanticObserved":semantic,"axResult":result.rawValue])
-    exit(semantic ? 0 : 70)
+    output(["page":page,"dispatchMs":returnMs,"semanticMs":millis(start),"semanticObserved":semantic,
+            "axResult":result.rawValue,"singleDispatch":true,"beforeTargetVisible":false])
+    exit(canObserve && semantic ? 0 : canObserve ? 70 : 69)
 }
 if action=="settings-scroll-set" || action=="settings-scroll-read" {
     guard windows().count==1,let win=windows().first,let origin=point(win,kAXPositionAttribute) else {
@@ -152,17 +162,53 @@ if action=="settings-scroll-set" || action=="settings-scroll-read" {
     output(["available":true,"position":position.doubleValue,"action":action]);exit(0)
 }
 if action=="compact" {
-    let candidates=pick(all(windows()),"weave.presentation.compact","进入精简模式")
-    guard candidates.count==1 else {output(["compactMatches":candidates.count]);exit(68)}
-    let start=DispatchTime.now().uptimeNanoseconds;let result=press(candidates[0])
-    output(["compactDispatchMs":millis(start),"axResult":result.rawValue,"singleDispatch":true])
-    exit(0) // Actual closed windows/PID/flow must be verified independently.
+    guard windows().count==1,let win=windows().first,
+          let origin=point(win,kAXPositionAttribute),let extent=size(win) else{exit(68)}
+    let frame=CGRect(origin:origin,size:extent).insetBy(dx:8,dy:16)
+    func matching()->[AXUIElement] {
+        pick(all(windows()),"weave.presentation.compact","进入精简模式")
+    }
+    func visibleButton(_ matches:[AXUIElement])->AXUIElement? {
+        guard matches.count==1,let p=point(matches[0],kAXPositionAttribute),
+              let sz=size(matches[0]),sz.width>0,sz.height>0,
+              frame.contains(CGPoint(x:p.x+sz.width/2,y:p.y+sz.height/2)) else{return nil}
+        return matches[0]
+    }
+    var candidates=matching(), scrollSteps:[Double]=[]
+    if visibleButton(candidates)==nil {
+        // Scroll only the unique task-owned settings viewport using its
+        // advertised AX scrollbar. Do not press an offscreen guessed control.
+        let scroll=all(windows()).filter { e in
+            role(e)==kAXScrollAreaRole && (point(e,kAXPositionAttribute)?.x ?? 0)>origin.x+180 &&
+            (size(e)?.width ?? 0)>380 && (size(e)?.height ?? 0)>220 && value(e,kAXVerticalScrollBarAttribute) != nil
+        }
+        guard scroll.count==1,let raw=value(scroll[0],kAXVerticalScrollBarAttribute),CFGetTypeID(raw)==AXUIElementGetTypeID() else{
+            output(["compactMatches":candidates.count,"scrollMatches":scroll.count]);exit(68)
+        }
+        let bar=unsafeBitCast(raw,to:AXUIElement.self)
+        guard own(bar) else{exit(68)}
+        for position in [0.0,0.2,0.4,0.6,0.8,1.0] {
+            let scrolled=AXUIElementSetAttributeValue(bar,kAXValueAttribute as CFString,NSNumber(value:position))
+            guard scrolled == .success else{output(["compactScrollAXResult":scrolled.rawValue]);exit(69)}
+            scrollSteps.append(position)
+            Thread.sleep(forTimeInterval:0.18)
+            candidates=matching()
+            if visibleButton(candidates) != nil { break }
+        }
+    }
+    guard let button=visibleButton(candidates) else {
+        output(["compactMatches":candidates.count,"compactVisible":false,"scrollSteps":scrollSteps]);exit(68)
+    }
+    let start=DispatchTime.now().uptimeNanoseconds;let result=press(button)
+    output(["compactDispatchMs":millis(start),"axResult":result.rawValue,"singleDispatch":true,
+            "compactVisibleBefore":true,"scrollSteps":scrollSteps])
+    exit(result == .success || result == .cannotComplete ? 0 : 69) // Actual closed windows/PID/flow must be verified independently.
 }
 if action=="close" {
     guard windows().count==1,let main=windows().first,let item=value(main,kAXCloseButtonAttribute),CFGetTypeID(item)==AXUIElementGetTypeID() else{exit(68)}
     let target=unsafeBitCast(item,to:AXUIElement.self)
     guard own(target) else{exit(68)}
-    let result=press(target);output(["closeAXResult":result.rawValue,"singleDispatch":true]);exit(0)
+    let result=press(target);output(["closeAXResult":result.rawValue,"singleDispatch":true]);exit(result == .success || result == .cannotComplete ? 0 : 69)
 }
 if ["open-full","menu-node2","menu-reconnect","menu-connect","menu-disconnect"].contains(action) {
     guard let extra=value(root,"AXExtrasMenuBar"),CFGetTypeID(extra)==AXUIElementGetTypeID() else{output(["extrasAvailable":false]);exit(68)}
@@ -170,7 +216,7 @@ if ["open-full","menu-node2","menu-reconnect","menu-connect","menu-disconnect"].
     guard own(bar) else{exit(68)}
     let entries=all([bar]).filter{role($0)==kAXMenuBarItemRole && labels($0).contains(where:{$0=="Weave"||$0.hasPrefix("Weave ·")})}
     guard entries.count==1 else{output(["entryMatches":entries.count]);exit(68)}
-    let first=press(entries[0]);guard first == .success else{output(["menuAXResult":first.rawValue]);exit(69)}
+    let first=press(entries[0]);guard first == .success || first == .cannotComplete else{output(["menuAXResult":first.rawValue]);exit(69)}
     func find(_ text:String)->[AXUIElement] {
         let start=DispatchTime.now().uptimeNanoseconds
         var candidates:[AXUIElement]=[]
@@ -182,6 +228,7 @@ if ["open-full","menu-node2","menu-reconnect","menu-connect","menu-disconnect"].
         return candidates
     }
     var target="打开 Weave"
+    var submenuResult: Int32?
     switch action {
     case "menu-node2":
         let parents=find("选择节点")
@@ -195,7 +242,8 @@ if ["open-full","menu-node2","menu-reconnect","menu-connect","menu-disconnect"].
             let selected=names.contains(kAXShowMenuAction) ? kAXShowMenuAction : kAXPressAction
             guard names.contains(selected),own(parents[0]) else{exit(68)}
             let result=AXUIElementPerformAction(parents[0],selected as CFString)
-            guard result == .success else{output(["submenuAXResult":result.rawValue]);exit(69)}
+            submenuResult=result.rawValue
+            guard result == .success || result == .cannotComplete else{output(["submenuAXResult":result.rawValue]);exit(69)}
         }
         target="Node 2"
     case "menu-reconnect":target="重新连接"
@@ -205,7 +253,10 @@ if ["open-full","menu-node2","menu-reconnect","menu-connect","menu-disconnect"].
     }
     let candidates=find(target)
     guard candidates.count==1 else{output(["menuMatches":candidates.count,"target":target]);exit(68)}
-    let result=press(candidates[0]);output(["menuAction":action,"menuTarget":target,"axResult":result.rawValue,"singleDispatch":true])
-    exit(0) // Verify the resulting real state/traffic independently.
+    let result=press(candidates[0])
+    var receipt:[String:Any]=["menuAction":action,"menuTarget":target,"axResult":result.rawValue,"entryAXResult":first.rawValue,"singleDispatch":true]
+    if let submenuResult { receipt["submenuAXResult"]=submenuResult }
+    output(receipt)
+    exit(result == .success || result == .cannotComplete ? 0 : 69) // Independently verify resulting state/traffic.
 }
 exit(64)
