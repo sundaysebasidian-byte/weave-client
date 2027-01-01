@@ -9,7 +9,10 @@ namespace Weave.Windows.Core;
 /// <summary>The signed wire format deliberately has no remote-controlled paths, URLs or launch arguments.</summary>
 public sealed class WindowsUpdate
 {
-    public static readonly Uri Feed = new("https://raw.githubusercontent.com/sundaysebasidian-byte/weave-client/main/windows/releases/stable.txt");
+    // Builds up to 0.5.15 read main's windows/releases/stable.txt, signed by a key that cannot leave one PC. That file stays
+    // frozen at the first build that reads this feed, so any older build can still update to it and then move on.
+    // This feed has its own branch because the release workflow may not push to the protected main.
+    public static readonly Uri Feed = new("https://raw.githubusercontent.com/sundaysebasidian-byte/weave-client/windows-feed/stable-v2.txt");
     public const int MaxFeedBytes = 4096;
     const int MaxRedirects = 3;
     public const long MaxPackageBytes = 512L * 1024 * 1024;

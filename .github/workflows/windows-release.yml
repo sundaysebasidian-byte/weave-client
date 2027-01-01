@@ -1,0 +1,135 @@
+# Signs and publishes the Windows installer when windows/RELEASE names a version that has no release yet.
+# It takes the installer that "Windows preview" built and tested for that same commit on main.
+# The signing key lives only in the windows-release environment, which accepts main alone.
+name: Windows release
+on:
+  workflow_run:
+    workflows: ['Windows preview']
+    types: [completed]
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: windows-release
+  cancel-in-progress: false
+jobs:
+  release:
+    # Only the owner's own push to main: never a pull request's build, another collaborator's or a bot's.
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.actor.login == github.repository_owner &&
+      github.event.workflow_run.triggering_actor.login == github.repository_owner &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: windows-2022
+    timeout-minutes: 20
+    environment: windows-release
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SOURCE: ${{ github.event.workflow_run.head_sha }}
+      SIGNER: 665FADFFF09C5CAD937F63CCFB3079B5F63D2A41
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+      - name: Read the version
+        id: version
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (-not (Test-Path windows/RELEASE)) { 'publish=false' >> $env:GITHUB_OUTPUT; return }
+          $version = (Get-Content windows/RELEASE -Raw).Trim()
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'windows/RELEASE must hold X.Y.Z' }
+          gh release view "windows-v$version" *> $null
+          if ($LASTEXITCODE -eq 0) { Write-Host "windows-v$version already exists"; 'publish=false' >> $env:GITHUB_OUTPUT; exit 0 }
+          [xml]$project = Get-Content windows/src/Weave.Windows/Weave.Windows.csproj
+          if (@($project.Project.PropertyGroup.Version | Where-Object { $_ })[0] -ne $version) { throw 'Project version disagrees with windows/RELEASE' }
+          if (-not (Select-String -Path windows/installer.iss -SimpleMatch "OutputBaseFilename=Weave-Windows-$version-x64-Setup")) { throw 'Installer version disagrees with windows/RELEASE' }
+          if (-not (Test-Path "windows/release-notes/$version.md")) { throw 'Missing release notes' }
+          'publish=true' >> $env:GITHUB_OUTPUT
+          "version=$version" >> $env:GITHUB_OUTPUT
+          exit 0
+      - uses: actions/download-artifact@v4
+        if: steps.version.outputs.publish == 'true'
+        with:
+          name: Weave-Windows-v3-Setup-x64
+          path: ${{ runner.temp }}/release
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+      - uses: actions/setup-dotnet@v4
+        if: steps.version.outputs.publish == 'true'
+        with:
+          dotnet-version: '10.0.x'
+      - name: Sign the installer and the update feed
+        if: steps.version.outputs.publish == 'true'
+        shell: pwsh
+        env:
+          PFX: ${{ secrets.WINDOWS_SIGNING_PFX }}
+          PFX_PASSWORD: ${{ secrets.WINDOWS_SIGNING_PFX_PASSWORD }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $installer = "$env:RUNNER_TEMP/release/Weave-Windows-$env:VERSION-x64-Setup.exe"
+          if (-not (Test-Path $installer)) { throw 'The tested installer is missing' }
+          $file = "$env:RUNNER_TEMP/signing.pfx"
+          try {
+            [IO.File]::WriteAllBytes($file, [Convert]::FromBase64String($env:PFX))
+            $cert = Import-PfxCertificate -FilePath $file -CertStoreLocation Cert:\CurrentUser\My `
+              -Password (ConvertTo-SecureString $env:PFX_PASSWORD -AsPlainText -Force)
+          } finally { Remove-Item $file -Force -ErrorAction SilentlyContinue }
+          try {
+            if ($cert.Thumbprint -ne $env:SIGNER) { throw 'Unexpected signing certificate' }
+            $null = Set-AuthenticodeSignature -LiteralPath $installer -Certificate $cert -HashAlgorithm SHA256
+            ./windows/releases/New-WindowsUpdateFeed.ps1 -Installer $installer -Version $env:VERSION `
+              -Thumbprint $cert.Thumbprint -Output "$env:RUNNER_TEMP/release/stable-v2.txt"
+          } finally { Remove-Item "Cert:\CurrentUser\My\$($cert.Thumbprint)" -Force -DeleteKey -ErrorAction SilentlyContinue }
+          dotnet run --project windows/tests/Weave.UpdateProbe -c Release -- --verify "$env:RUNNER_TEMP/release/stable-v2.txt" $installer windows/src/Weave.Windows/Assets/windows-update-key-v2.der
+          if ($LASTEXITCODE -ne 0) { throw 'The signed feed does not verify' }
+      # Android's update check and older links rely on "latest", so this one never takes it.
+      - name: Publish and read back
+        if: steps.version.outputs.publish == 'true'
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $name = "Weave-Windows-$env:VERSION-x64-Setup.exe"
+          $installer = "$env:RUNNER_TEMP/release/$name"
+          $hash = (Get-FileHash $installer -Algorithm SHA256).Hash.ToLowerInvariant()
+          $notes = "$env:RUNNER_TEMP/release/notes.md"
+          Set-Content $notes ((Get-Content "windows/release-notes/$env:VERSION.md" -Raw) + "`nSHA-256 ($name): ``$hash```n")
+          gh release create "windows-v$env:VERSION" --draft --target $env:SOURCE --latest=false `
+            --title "Weave for Windows v$env:VERSION" --notes-file $notes $installer "$env:RUNNER_TEMP/release/stable-v2.txt"
+          if ($LASTEXITCODE -ne 0) { throw 'Could not create the draft release' }
+          gh release download "windows-v$env:VERSION" --pattern $name --dir "$env:RUNNER_TEMP/readback"
+          if ($LASTEXITCODE -ne 0) { throw 'Could not read the asset back' }
+          if ((Get-FileHash "$env:RUNNER_TEMP/readback/$name" -Algorithm SHA256).Hash.ToLowerInvariant() -ne $hash) { throw 'Uploaded installer differs' }
+          gh release edit "windows-v$env:VERSION" --draft=false --latest=false
+          if ($LASTEXITCODE -ne 0) { throw 'Could not publish the release' }
+      # Installed apps learn of the version only now, after its download exists. The feed is signed, so its
+      # branch needs no protection; main stays closed to this workflow.
+      - name: Publish the update feed
+        if: steps.version.outputs.publish == 'true'
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $branch = 'windows-feed'
+          $path = 'stable-v2.txt'
+          gh api "repos/$env:GH_REPO/git/ref/heads/$branch" *> $null
+          if ($LASTEXITCODE -ne 0) {
+            gh api -X POST "repos/$env:GH_REPO/git/refs" -f "ref=refs/heads/$branch" -f "sha=$env:SOURCE" --jq .ref
+            if ($LASTEXITCODE -ne 0) { throw 'Could not create the feed branch' }
+          }
+          $content = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$env:RUNNER_TEMP/release/stable-v2.txt"))
+          $fields = @('-f', "message=release(windows): publish $env:VERSION update feed", '-f', "content=$content", '-f', "branch=$branch")
+          $current = gh api "repos/$env:GH_REPO/contents/${path}?ref=$branch" --jq .sha 2>$null
+          if ($LASTEXITCODE -eq 0) { $fields += @('-f', "sha=$current") }
+          gh api -X PUT "repos/$env:GH_REPO/contents/$path" @fields --jq .commit.sha
+          if ($LASTEXITCODE -ne 0) { throw 'Could not publish the update feed' }

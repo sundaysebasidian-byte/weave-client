@@ -7,7 +7,7 @@ Weave 各平台共用一个仓库，独立编号和发布。用户看到的版�
 | 平台 | 标签 | 发布标题 | 安装包文件名 | GitHub「Latest」 | 应用内更新如何找到它 |
 |---|---|---|---|---|---|
 | Android（Weave Next） | `weave-next-vX.Y.Z` | `Weave Next for Android vX.Y.Z` | `Weave-Next-X.Y.Z-buildN-arm64-v8a.apk` | 是 | 读取发布列表，只接受 `weave-next-v` 前缀、带 ARM64 APK 的公开发布（`NextRelease.PREFIX`） |
-| Windows | `windows-vX.Y.Z` | `Weave for Windows vX.Y.Z` | `Weave-Windows-X.Y.Z-x64-Setup.exe` | 否 | 读取 main 上已签名的 `windows/releases/stable.txt`，再按固定地址下载该标签的安装包（`WindowsUpdate.cs`） |
+| Windows | `windows-vX.Y.Z` | `Weave for Windows vX.Y.Z` | `Weave-Windows-X.Y.Z-x64-Setup.exe` | 否 | 0.5.16 起读取 `windows-feed` 分支上已签名的 `stable-v2.txt`（更早版本读 main 上冻结在 0.5.16 的 `windows/releases/stable.txt`），再按固定地址下载该标签的安装包（`WindowsUpdate.cs`） |
 | macOS | `macos-vX.Y.Z` | `Weave for macOS vX.Y.Z` | `Weave-macOS-X.Y.Z-arm64.zip`（附 `.sha256`） | 否 | 读取发布列表，只接受 `macos-v` 前缀的正式发布，下载后核对大小、SHA-256 和签名证书（`AppUpdater`） |
 | iOS | 预留 `ios-vX.Y.Z` | `Weave for iOS vX.Y.Z` | 待定 | 否 | 尚未发布 |
 
@@ -24,7 +24,7 @@ Weave 各平台共用一个仓库，独立编号和发布。用户看到的版�
 - 每个平台独立使用 `主版本.次版本.修订号`。修复与小改进加修订号，较大的功能或存储格式变化加次版本号。v1.0.0 之前允许不兼容变更，但必须在说明里写明迁移方式。
 - 发布标题、更新说明和版本索引使用带 `v` 的版本号，不附加构建号。标签、安装包文件名和签名更新源仍按各平台的格式生成。
 - Android 的 `versionCode` 必须递增，保留在 APK 文件名中供更新检查使用。`versionName` 是去掉 `weave-next-v` 前缀的版本号（如 `0.5.2`）。两者都在 `app/build.gradle.kts`。
-- Windows 的版本在 `windows/src/Weave.Windows/Weave.Windows.csproj`、安装器脚本和 `stable.txt` 中必须一致。
+- Windows 的版本在 `windows/src/Weave.Windows/Weave.Windows.csproj`、安装器脚本、`windows/RELEASE` 和更新清单中必须一致。
 
 ## 发布说明模板
 
@@ -96,9 +96,9 @@ GitHub 的 `storage-on-disposable-emulator` 不阻塞合并和发布，只作事
 
 签名、生成更新源和端到端验证的细节见 [windows/releases/README.md](../windows/releases/README.md)。与渠道有关的要点：
 
-1. 标签用 `windows-vX.Y.Z`，安装包文件名必须是 `Weave-Windows-X.Y.Z-x64-Setup.exe`（客户端按此拼下载地址）。
-2. 创建发布时关闭 Latest：`gh release create windows-vX.Y.Z --title "Weave for Windows vX.Y.Z" --latest=false …`，或在网页上取消勾选「Set as the latest release」。
-3. 读回并核对公开资产的哈希之后，才把新的 `windows/releases/stable.txt` 合并到 main。
+1. 版本号、`windows/release-notes/X.Y.Z.md` 和 `windows/RELEASE` 在同一个 PR 里更新。合并后由 `windows-release.yml` 在「Windows preview」通过后签名并发布，只认仓库所有者推到 main 的提交。
+2. 工作流以 `--latest=false` 发布 `windows-vX.Y.Z`，安装包文件名固定为 `Weave-Windows-X.Y.Z-x64-Setup.exe`（客户端按此拼下载地址）。
+3. 工作流读回并核对公开资产的哈希之后，才把 `stable-v2.txt` 写到 `windows-feed` 分支。
 4. 在 `quality-log.html` 新增一条 `data-tab="windows"` 的条目，运行 `tools/pages/update-site.sh <gh-pages 检出目录>` 重新生成下载页，并确认 [Windows 安装说明](../windows/README.md) 的发布列表入口仍可用。
 
 ## 更新记录页
