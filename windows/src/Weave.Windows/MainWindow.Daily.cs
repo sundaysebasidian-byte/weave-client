@@ -75,11 +75,14 @@ public sealed partial class MainWindow
 
     private bool RetryPending => _retryWait is not null;
 
+    private bool HasExitSelection => ConnectionInputPreflight.HasExitSelection((RoutingMode)RoutingSelector.SelectedIndex,
+        SubscriptionComboBox.SelectedItem as SubscriptionRecord, _namedDefaultId);
+
     private void ConnectOnOpen()
     {
         if (!_autoConnect || _model.IsPreviewSession || _model.IsConnected) return;
         // Nothing to connect to yet: opening Weave is then the way to import something.
-        if (RoutingSelector.SelectedIndex != (int)RoutingMode.Direct && SubscriptionComboBox.SelectedItem is null) return;
+        if (!HasExitSelection) return;
         _retry.Reset();
         _ = RetryAsync(TimeSpan.Zero);
     }

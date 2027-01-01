@@ -6,6 +6,12 @@ namespace Weave.Windows.Core;
 // startup; this method neither creates runtime files nor touches the network.
 internal static class ConnectionInputPreflight
 {
+    // Startup and tray actions share this presence check. Validate still resolves
+    // the exact group and rejects missing members before a connection can start.
+    internal static bool HasExitSelection(RoutingMode mode, SubscriptionRecord? subscription, string? namedDefault) =>
+        mode == RoutingMode.Direct || mode is RoutingMode.Rule or RoutingMode.Global &&
+        (subscription is not null || namedDefault is not null);
+
     internal static void Validate(IReadOnlyList<SubscriptionRecord> library, IReadOnlyList<WindowsAppRoute> routes,
         SubscriptionRecord? exit, ProxyNode? exitNode, SubscriptionRecord? entry, ProxyNode? entryNode,
         bool chainRequested, WindowsNetworkOptions options, string? namedDefault = null)

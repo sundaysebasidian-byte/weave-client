@@ -896,7 +896,7 @@ public sealed partial class MainWindow : Window
             return;
         }
         // Without a usable selection the connect attempt could only fail with a message nobody would see: show the window instead.
-        if (RoutingSelector.SelectedIndex != 2 && SubscriptionComboBox.SelectedItem is null && _namedDefaultId is null)
+        if (!HasExitSelection)
         {
             ShowFromTray();
             return;

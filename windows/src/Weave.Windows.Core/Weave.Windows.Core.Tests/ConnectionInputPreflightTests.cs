@@ -17,6 +17,20 @@ public sealed class ConnectionInputPreflightTests
         bool chain=false,WindowsNetworkOptions? options=null)=>
         ConnectionInputPreflight.Validate(library,routes,exit,node,entry,entryNode,chain,options??Options());
 
+    [Theory]
+    [InlineData(RoutingMode.Rule)]
+    [InlineData(RoutingMode.Global)]
+    public void StartupAndTrayRecognizeNamedDefaultsWithoutBypassingValidation(RoutingMode mode)
+    {
+        var id = NamedExitGroupGraph.NewId();
+        Assert.True(ConnectionInputPreflight.HasExitSelection(mode, null, id));
+        Assert.True(ConnectionInputPreflight.HasExitSelection(mode, Import("alpha"), null));
+        Assert.False(ConnectionInputPreflight.HasExitSelection(mode, null, null));
+        Assert.True(ConnectionInputPreflight.HasExitSelection(RoutingMode.Direct, null, null));
+        Assert.Throws<InvalidDataException>(() =>
+            ConnectionInputPreflight.Validate([], [], null, null, null, null, false, Options(mode), id));
+    }
+
     [Fact] public void ValidFixedAutomaticAndIndependentChainPreserveSameStableNodeIds()
     {
         var a=Import("alpha");var b=Import("beta");Assert.Equal(a.Nodes[0].Id,b.Nodes[0].Id);
