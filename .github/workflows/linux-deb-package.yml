@@ -1,0 +1,73 @@
+name: Linux development Debian package integrity
+
+on:
+  push:
+    branches: ['feat/linux-foundation-20270101']
+    paths: ['linux/deb/**', 'linux/ui/Cargo.toml', 'linux/ui/Cargo.lock', 'linux/ui/src/**', 'linux/ui/prototype-icon.svg', 'linux/src/**', '.github/workflows/linux-deb-package.yml']
+  pull_request:
+    paths: ['linux/deb/**', 'linux/ui/Cargo.toml', 'linux/ui/Cargo.lock', 'linux/ui/src/**', 'linux/ui/prototype-icon.svg', 'linux/src/**', '.github/workflows/linux-deb-package.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  dev-deb:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-22.04, ubuntu-22.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    env:
+      CARGO_BUILD_JOBS: 2
+      CARGO_PROFILE_RELEASE_STRIP: symbols
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Validate CI-only packaging harness
+        run: |
+          bash -n linux/deb/build-deb.sh
+          bash -n linux/deb/run-package.sh
+      - name: Install official native packaging and build dependencies
+        run: |
+          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=25 -o Acquire::https::Timeout=25 update
+          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=25 -o Acquire::https::Timeout=25 install --no-install-recommends -y libgtk-4-dev dpkg-dev desktop-file-utils
+      - name: Build exact stripped release candidates (no fixture core feature)
+        run: |
+          mkdir -m 755 "$RUNNER_TEMP/weave-package"
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/weave-release-target"
+          cargo tree --locked --no-default-features --manifest-path linux/ui/Cargo.toml >"$RUNNER_TEMP/weave-package/dependency-tree"
+          if grep -Fq 'weave-linux-core-runtime-check' "$RUNNER_TEMP/weave-package/dependency-tree"; then exit 1; fi
+          t="$(date +%s)"
+          cargo build --release --locked --no-default-features --manifest-path linux/ui/Cargo.toml
+          echo "WEAVE_RELEASE_BUILD current_seconds=$(($(date +%s)-t))"
+          install -m 755 "$CARGO_TARGET_DIR/release/weave-linux-desktop" "$RUNNER_TEMP/weave-package/current"
+          base=d7530010142a66e29dab81921f9aba500298d256
+          git fetch --no-tags --depth 1 origin "$base"
+          test "$(git rev-parse FETCH_HEAD)" = "$base"
+          prior="$RUNNER_TEMP/weave-prior-release"
+          mkdir -p "$prior"
+          git archive FETCH_HEAD linux LICENSE | tar -x -C "$prior"
+          t="$(date +%s)"
+          cargo build --release --locked --no-default-features --manifest-path "$prior/linux/ui/Cargo.toml"
+          echo "WEAVE_RELEASE_BUILD previous_seconds=$(($(date +%s)-t))"
+          install -m 755 "$CARGO_TARGET_DIR/release/weave-linux-desktop" "$RUNNER_TEMP/weave-package/previous"
+          if cmp -s "$RUNNER_TEMP/weave-package/current" "$RUNNER_TEMP/weave-package/previous"; then exit 1; fi
+          file "$RUNNER_TEMP/weave-package/current" "$RUNNER_TEMP/weave-package/previous"
+      - name: Construct two ephemeral development packages from actual ELF dependency metadata
+        run: |
+          base=d7530010142a66e29dab81921f9aba500298d256
+          SOURCE_DATE_EPOCH="$(git show -s --format=%ct "$base")" bash linux/deb/build-deb.sh "$RUNNER_TEMP/weave-package/previous" "$RUNNER_TEMP/weave-prior-release" "$base" ci1 "$RUNNER_TEMP/weave-package/previous.deb"
+          SOURCE_DATE_EPOCH="$(git show -s --format=%ct HEAD)" bash linux/deb/build-deb.sh "$RUNNER_TEMP/weave-package/current" "$GITHUB_WORKSPACE" "$(git rev-parse HEAD)" ci2 "$RUNNER_TEMP/weave-package/current.deb"
+          install -m 755 linux/deb/run-package.sh "$RUNNER_TEMP/weave-package/run-package.sh"
+      - name: Prepare pinned official Debian runtime
+        run: docker build -t weave-deb-test-local linux/deb
+      - name: Actual package manager install, rootless desktop launch, distinct upgrade, uninstall
+        run: |
+          docker run --rm --network none --cap-drop ALL \
+            --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add FOWNER --cap-add SETUID --cap-add SETGID \
+            --security-opt=no-new-privileges --pids-limit 128 --memory 1024m \
+            --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=256m \
+            --mount "type=bind,source=$RUNNER_TEMP/weave-package,target=/fixture,readonly" \
+            weave-deb-test-local bash /fixture/run-package.sh

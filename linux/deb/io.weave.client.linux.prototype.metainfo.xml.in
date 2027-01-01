@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.weave.client.linux.prototype</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>Weave Linux Prototype</name>
+  <name xml:lang="zh_CN">Weave Linux（开发原型）</name>
+  <summary>Native Linux desktop presentation preview</summary>
+  <summary xml:lang="zh_CN">原生 Linux 桌面交互预览</summary>
+  <description>
+    <p>Weave Linux Prototype demonstrates a native desktop interface, local display-label catalog, appearance preferences and diagnostic recovery.</p>
+    <p>This is a development preview for synthetic local testing. It does not provide real proxy or VPN connections, consume subscriptions, or change system network settings.</p>
+    <p xml:lang="zh_CN">Weave Linux 开发原型提供原生桌面界面、本地显示标签、外观设置和诊断恢复。</p>
+    <p xml:lang="zh_CN">此版本仅供本地合成测试使用，不提供真实代理或 VPN 连接，不读取订阅，不修改系统网络设置。</p>
+  </description>
+  <launchable type="desktop-id">io.weave.client.linux.prototype.desktop</launchable>
+  <icon type="stock">io.weave.client.linux.prototype</icon>
+  <categories><category>Utility</category></categories>
+  <provides><binary>weave-linux-desktop</binary></provides>
+  <developer_name>Weave project contributors</developer_name>
+  <url type="homepage">https://github.com/sundaysebasidian-byte/weave-client</url>
+  <url type="bugtracker">https://github.com/sundaysebasidian-byte/weave-client/issues</url>
+  <content_rating type="oars-1.1"/>
+  <releases><release type="development" version="@VERSION@" date="@DATE@"/></releases>
+</component>

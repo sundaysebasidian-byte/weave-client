@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Weave Linux Prototype
+Name[zh_CN]=Weave Linux（开发原型）
+Comment=Local desktop presentation preview; no external network connection
+Comment[zh_CN]=本地桌面交互原型，不连接外部网络
+Exec=/usr/bin/weave-linux-desktop
+Icon=io.weave.client.linux.prototype
+Terminal=false
+Categories=Utility;
+StartupNotify=true
