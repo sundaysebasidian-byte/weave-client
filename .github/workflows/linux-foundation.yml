@@ -1,0 +1,26 @@
+name: Linux foundation integrity
+
+on:
+  push:
+    branches: ['feat/linux-foundation-20270101']
+    paths: ['linux/**', '.github/workflows/linux-foundation.yml']
+  pull_request:
+    paths: ['linux/**', '.github/workflows/linux-foundation.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  foundation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Report runner toolchain
+        run: |
+          rustc --version
+          cargo --version
+      - name: Dependency-free state regression
+        run: cargo test --offline --locked --manifest-path linux/Cargo.toml -- --nocapture
