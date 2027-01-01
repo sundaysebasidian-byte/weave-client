@@ -273,9 +273,9 @@ jobs:
           WEAVE_ISOLATED_INSTALLER_TEST: '1'
           WEAVE_COMPARE_RESOURCES: ${{ inputs.resource_compare && '1' || '0' }}
         run: |
-          $released = "$env:RUNNER_TEMP/Weave-Windows-0.5.12-x64-Setup.exe"
-          Invoke-WebRequest 'https://github.com/sundaysebasidian-byte/weave-client/releases/download/windows-v0.5.12/Weave-Windows-0.5.12-x64-Setup.exe' -OutFile $released
-          if ((Get-FileHash $released -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'dd2ce728e667bcc0566fd9c571695a0ce85dd7f9a897b89d5ed170a67dcb1686') { throw 'Released installer hash mismatch' }
+          $released = "$env:RUNNER_TEMP/Weave-Windows-0.5.13-x64-Setup.exe"
+          Invoke-WebRequest 'https://github.com/sundaysebasidian-byte/weave-client/releases/download/windows-v0.5.13/Weave-Windows-0.5.13-x64-Setup.exe' -OutFile $released
+          if ((Get-FileHash $released -Algorithm SHA256).Hash.ToLowerInvariant() -ne '9e3f196a303dd7b7f90bbde735152d246307c01a5a00c0c67f2bf82d77da790f') { throw 'Released installer hash mismatch' }
           ./windows/tests/Test-UpgradeFromRelease.ps1 -ReleasedInstaller $released -MeasureResources:($env:WEAVE_COMPARE_RESOURCES -eq '1')
       - name: Validate machine installer transactions
         shell: pwsh

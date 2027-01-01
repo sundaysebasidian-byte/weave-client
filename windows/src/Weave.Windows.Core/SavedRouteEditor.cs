@@ -52,6 +52,22 @@ internal static class SavedRouteEditor
     internal static IReadOnlyList<Choice<ProxyNode>> NodeChoices(IEnumerable<ProxyNode> items) =>
         Choices(items, item => item.Id, item => item.DisplayName);
 
+    internal sealed record GroupProfile(string Id, Lazy<Dictionary<string, string>> Nodes);
+
+    internal static GroupProfile[] GroupNodeLabels(IEnumerable<SubscriptionRecord> subscriptions)
+    {
+        var profiles = SubscriptionChoices(subscriptions);
+        // If a profile contains the separator, distinct profile/node pairs can read identically.
+        bool numberProfiles = profiles.Any(p => p.Label.Contains(" / ", StringComparison.Ordinal));
+        return profiles.Select((profile, index) =>
+        {
+            var label = numberProfiles ? $"{index + 1}. {profile.Label}" : profile.Label;
+            // The editor shows at most 300 candidates. Index a subscription only when first needed.
+            return new GroupProfile(profile.Value.Id, new(() => NodeChoices(profile.Value.Nodes)
+                .ToDictionary(n => n.Value.Id, n => $"{label} / {n.Label}", StringComparer.Ordinal)));
+        }).ToArray();
+    }
+
     internal static IReadOnlyList<Choice<NamedExitGroup>> GroupChoices(IEnumerable<NamedExitGroup> groups) =>
         Choices(groups, group => group.Id, group => group.Name);
 
