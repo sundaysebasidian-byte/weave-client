@@ -1,0 +1,35 @@
+name: Windows 0.5.14 baseline focused native verification
+on:
+  push:
+    branches: [windows/qa-0515-before]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Reuse unchanged application from verified build
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $zip="$env:RUNNER_TEMP/portable.zip"
+          gh api repos/sundaysebasidian-byte/weave-client/actions/artifacts/18408633372/zip > $zip
+          if ($LASTEXITCODE -or (Get-FileHash $zip).Hash -ne 'f5607ee221d2c2c5252d80ff516e7cd38306e6f16cea64396247d67021c6837a') {throw 'Wrong application'}
+          Expand-Archive $zip windows/artifacts/x64
+      - name: Reproduce and verify native group and rule workflows
+        shell: pwsh
+        run: ./windows/tests/Test-NamedGroupJourney.ps1 -AppPath windows/artifacts/x64/Weave.Windows.exe -OutputDirectory windows/artifacts/named-group-journey
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: native-0514
+          path: |
+            windows/artifacts/named-group-journey/*.png
+            windows/artifacts/named-group-journey/*.json
+            windows/artifacts/browser/browser-path.json

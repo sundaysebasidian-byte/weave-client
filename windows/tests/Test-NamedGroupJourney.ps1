@@ -389,6 +389,15 @@ try{
  InvokePeer (WaitElement Id 'NamedGroupUp' $ButtonType)
  SelectItem (ExactRow 'NamedGroupMembers' 'QA Provider B / Node B')
  InvokePeer (WaitElement Id 'NamedGroupSelect' $ButtonType)
+ $initial=VerifyOrder
+ ChooseCombo 'NamedGroupStrategy' 'Failover'
+ ChooseCombo 'NamedGroupStrategy' 'Manual'
+ $save=WaitElement Name 'Save' $ButtonType 6000 $false
+ $null=ExactRow 'NamedGroupMembers' 'QA Provider B / Node B'
+ Need (!$save.Current.IsEnabled) 'Expected 0.5.14 to lose manual selection'
+ Mark 'manual-selection-lost' @{saveEnabled=$save.Current.IsEnabled;frame=Frame 'selection-lost'}
+ SelectItem (ExactRow 'NamedGroupMembers' 'QA Provider B / Node B')
+ InvokePeer (WaitElement Id 'NamedGroupSelect' $ButtonType)
  $order=VerifyOrder
  $order.settingsRowEnabledAfterImports=$settingsRowEnabled
  $order.frame=Frame 'manual-group'
