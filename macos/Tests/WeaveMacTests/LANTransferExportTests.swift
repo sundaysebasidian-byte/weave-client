@@ -12,19 +12,36 @@ struct LANTransferExportTests {
         let model = fixture.model
         defer { fixture.close() }
 
-        // On a busy machine the share can come and go between two looks at it.
+        // Listener expiry starts on a Network queue, not on the MainActor.
+        // The failed hosted test lasted eleven seconds with a two-second polling limit.
+        // Keep a realistic live window in this positive presentation fixture;
+        // the zero-lifetime negative below separately exercises early expiry.
         var shown: TransferLink?
         let watch = model.$exportLink.sink { if let link = $0 { shown = link } }
         defer { watch.cancel() }
-        model.startExport(host: "127.0.0.1", expirySeconds: 0.5)
-        let published = try await waitUntil { shown != nil }
+        model.startExport(host: "127.0.0.1", expirySeconds: 20)
+        let published = try await waitUntil(timeout: .seconds(25)) { shown != nil }
         try #require(published)
         let link = try #require(shown)
         #expect(link.confirmationCode.count == 6)
 
-        let cleared = try await waitUntil { model.exportLink == nil }
+        let cleared = try await waitUntil(timeout: .seconds(25)) {
+            model.exportLink == nil && model.exportMessage.contains("已过期")
+        }
         #expect(cleared, "An expired share must disappear from the export card")
         #expect(model.exportMessage.contains("已过期"))
+    }
+
+    @Test func anExpiredListenerCannotOfferAnUnpublishedLink() async throws {
+        // Real loopback listener and actual completion stream; no injected clock.
+        let server = OneTimeTransferServer(packet: Data([1, 2, 3]), token: String(repeating: "0", count: 32))
+        defer { server.stop() }
+        _ = try await server.start(host: "127.0.0.1", expirySeconds: 0)
+        var events = server.completion.makeAsyncIterator()
+        let end = await events.next()
+        if case .expired? = end {} else { Issue.record("Expected listener expiry") }
+        // This is the same gate used before AppModel publishes the link.
+        #expect(!server.canShare)
     }
 
     @Test func actualReceiverConsumesTheShareAndClosesItsExportCard() async throws {
@@ -32,8 +49,8 @@ struct LANTransferExportTests {
         let model = fixture.model
         defer { fixture.close() }
 
-        model.startExport(host: "127.0.0.1", expirySeconds: 10)
-        let published = try await waitUntil { model.exportLink != nil }
+        model.startExport(host: "127.0.0.1", expirySeconds: 30)
+        let published = try await waitUntil(timeout: .seconds(25)) { model.exportLink != nil }
         try #require(published)
         let link = try #require(model.exportLink)
         let packet = try await LANTransferClient.fetch(link, timeout: .seconds(3))
@@ -51,16 +68,16 @@ struct LANTransferExportTests {
         let model = fixture.model
         defer { fixture.close() }
 
-        model.startExport(host: "127.0.0.1", expirySeconds: 0.5)
-        let published = try await waitUntil { model.exportLink != nil }
+        model.startExport(host: "127.0.0.1", expirySeconds: 20)
+        let published = try await waitUntil(timeout: .seconds(25)) { model.exportLink != nil }
         try #require(published)
         let original = try #require(model.exportLink)
         model.stopExport()
         #expect(model.exportLink == nil)
         #expect(model.exportMessage.contains("已停止"))
 
-        model.startExport(host: "127.0.0.1", expirySeconds: 10)
-        let replaced = try await waitUntil { model.exportLink != nil }
+        model.startExport(host: "127.0.0.1", expirySeconds: 30)
+        let replaced = try await waitUntil(timeout: .seconds(25)) { model.exportLink != nil }
         try #require(replaced)
         let replacement = try #require(model.exportLink)
         #expect(replacement != original)
@@ -74,14 +91,14 @@ struct LANTransferExportTests {
         let model = fixture.model
         defer { fixture.close() }
 
-        model.startExport(host: "127.0.0.1", expirySeconds: 10)
+        model.startExport(host: "127.0.0.1", expirySeconds: 30)
         model.stopExport()
         let stopped = try await waitUntil { !model.transferBusy }
         #expect(stopped)
         #expect(model.exportLink == nil)
         #expect(model.exportMessage.contains("已停止"))
 
-        model.startExport(host: "127.0.0.1", expirySeconds: 10)
+        model.startExport(host: "127.0.0.1", expirySeconds: 30)
         let published = try await waitUntil { model.exportLink != nil }
         #expect(published)
     }
@@ -98,8 +115,8 @@ struct LANTransferExportTests {
         #expect(model.exportMessage.contains("局域网 IPv4 地址"))
     }
 
-    private func waitUntil(_ condition: () -> Bool) async throws -> Bool {
-        let deadline = ContinuousClock.now + .seconds(2)
+    private func waitUntil(timeout: Duration = .seconds(25), _ condition: () -> Bool) async throws -> Bool {
+        let deadline = ContinuousClock.now + timeout
         while !condition(), ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(10))
         }
