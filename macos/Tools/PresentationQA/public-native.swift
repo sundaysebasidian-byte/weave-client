@@ -8,7 +8,7 @@ struct PublicNative {
         guard environment["GITHUB_ACTIONS"] == "true",
               environment["RUNNER_ENVIRONMENT"] == "github-hosted",
               environment["GITHUB_REPOSITORY_ID"] == "1335945585",
-              environment["GITHUB_REF"] == "refs/heads/qa/macos-044-combined-r5-0101" else { exit(64) }
+              environment["GITHUB_REF"] == "refs/heads/qa/macos-044-resource-r6-0101" else { exit(64) }
         do {
             let configuration = URLSessionConfiguration.ephemeral
             configuration.timeoutIntervalForRequest = 12

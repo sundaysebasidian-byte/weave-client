@@ -7,7 +7,7 @@ import Darwin
 guard ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true",
       ProcessInfo.processInfo.environment["RUNNER_ENVIRONMENT"] == "github-hosted",
       ProcessInfo.processInfo.environment["GITHUB_REPOSITORY_ID"] == "1335945585",
-      ProcessInfo.processInfo.environment["GITHUB_REF"] == "refs/heads/qa/macos-044-combined-r5-0101",
+      ProcessInfo.processInfo.environment["GITHUB_REF"] == "refs/heads/qa/macos-044-resource-r6-0101",
       CommandLine.arguments.count >= 4,
       let pid = Int32(CommandLine.arguments[1]), pid > 1 else { exit(64) }
 let appPath = URL(fileURLWithPath: CommandLine.arguments[2], isDirectory: true).resolvingSymlinksInPath()
@@ -210,18 +210,79 @@ if action=="close" {
     guard own(target) else{exit(68)}
     let result=press(target);output(["closeAXResult":result.rawValue,"singleDispatch":true]);exit(result == .success || result == .cannotComplete ? 0 : 69)
 }
-if ["open-full","menu-node2","menu-reconnect","menu-connect","menu-disconnect"].contains(action) {
+if ["open-full","menu-node2","menu-reconnect","menu-connect","menu-disconnect","menu-quit","menu-dismiss"].contains(action) {
     guard let extra=value(root,"AXExtrasMenuBar"),CFGetTypeID(extra)==AXUIElementGetTypeID() else{output(["extrasAvailable":false]);exit(68)}
     let bar=unsafeBitCast(extra,to:AXUIElement.self)
     guard own(bar) else{exit(68)}
     let entries=all([bar]).filter{role($0)==kAXMenuBarItemRole && labels($0).contains(where:{$0=="Weave"||$0.hasPrefix("Weave ·")})}
     guard entries.count==1 else{output(["entryMatches":entries.count]);exit(68)}
-    let first=press(entries[0]);guard first == .success || first == .cannotComplete else{output(["menuAXResult":first.rawValue]);exit(69)}
-    func find(_ text:String)->[AXUIElement] {
+    let entry=entries[0]
+    func parent(_ e:AXUIElement)->AXUIElement? {
+        guard let raw=value(e,kAXParentAttribute),CFGetTypeID(raw)==AXUIElementGetTypeID() else{return nil}
+        let p=unsafeBitCast(raw,to:AXUIElement.self); return own(p) ? p : nil
+    }
+    func children(_ e:AXUIElement,_ kind:String)->[AXUIElement] {
+        var found:[AXUIElement]=[]
+        for k in [kAXChildrenAttribute,"AXVisibleChildren"] {
+            for item in value(e,k) as? [AXUIElement] ?? [] {
+                // Neither another owner's accessibility element nor an item
+                // flattened from a descendant menu is a direct child.
+                guard own(item),role(item)==kind,let p=parent(item),CFEqual(p,e),
+                      value(item,"AXHidden") as? Bool != true,
+                      !found.contains(where:{CFEqual($0,item)}) else{continue}
+                found.append(item)
+            }
+        }
+        return found
+    }
+    func rootMenu()->AXUIElement? {
+        let menus=children(entry,kAXMenuRole)
+        return menus.count==1 ? menus[0] : nil
+    }
+    func actions(_ e:AXUIElement)->[String] {
+        var names:CFArray?
+        return AXUIElementCopyActionNames(e,&names) == .success ? names as? [String] ?? [] : []
+    }
+    func visibleMenu(_ e:AXUIElement)->Bool {
+        // Visibility is needed only to avoid re-opening an already tracking
+        // menu during retirement; target identity still uses exact hierarchy.
+        guard let extent=size(e),extent.width>0,extent.height>0,
+              let p=point(e,kAXPositionAttribute),p.x.isFinite,p.y.isFinite else{return false}
+        return !(value(e,"AXVisibleChildren") as? [AXUIElement] ?? []).isEmpty
+    }
+    func cancelOwnedMenu()->Int32? {
+        guard let menu=rootMenu(),own(menu),visibleMenu(menu),actions(menu).contains("AXCancel") else{return nil}
+        return AXUIElementPerformAction(menu,"AXCancel" as CFString).rawValue
+    }
+    if action=="menu-dismiss" {
+        let result=cancelOwnedMenu()
+        output(["menuDismissRequested":result != nil,"axResult":result ?? -1])
+        exit(result == 0 || result == -25204 ? 0 : 68)
+    }
+    func fail(_ fields:[String:Any],_ code:Int32)->Never {
+        var row=fields
+        row["entryRole"]=role(entry)
+        row["directRootMenuCount"]=children(entry,kAXMenuRole).count
+        if let root=rootMenu() {
+            row["directMenuItemCount"]=children(root,kAXMenuItemRole).count
+            row["directRoles"] = children(root,kAXMenuItemRole).map(role)
+        }
+        if let dismissed=cancelOwnedMenu(){row["ownMenuCancelAXResult"]=dismissed}
+        output(row);exit(code)
+    }
+    var first:AXError = .success
+    var openingDispatched=false
+    // A menu left tracking by a failed previous action must not be blindly
+    // toggled closed. Use the actual exposed root when visible.
+    if !(rootMenu().map(visibleMenu) ?? false) {
+        first=press(entry);openingDispatched=true
+        guard first == .success || first == .cannotComplete else{fail(["menuAXResult":first.rawValue],69)}
+    }
+    func find(_ menu:()->AXUIElement?,_ text:String)->[AXUIElement] {
         let start=DispatchTime.now().uptimeNanoseconds
         var candidates:[AXUIElement]=[]
         while millis(start)<2500 {
-            candidates=all([bar]).filter{role($0)==kAXMenuItemRole && labels($0).contains(text)}
+            if let owner=menu(){candidates=children(owner,kAXMenuItemRole).filter{labels($0).contains(text)}}
             if !candidates.isEmpty{break}
             Thread.sleep(forTimeInterval:0.025)
         }
@@ -229,34 +290,45 @@ if ["open-full","menu-node2","menu-reconnect","menu-connect","menu-disconnect"].
     }
     var target="打开 Weave"
     var submenuResult: Int32?
+    var searchMenu:()->AXUIElement? = rootMenu
+    var depth=0
     switch action {
     case "menu-node2":
-        let parents=find("选择节点")
-        guard parents.count==1 else{output(["submenuMatches":parents.count]);exit(68)}
-        // On some AppKit versions the child AXMenu is exposed before the
-        // submenu is opened. Otherwise request only an advertised user action.
-        if find("Node 2").isEmpty {
-            var actions:CFArray?
-            guard AXUIElementCopyActionNames(parents[0],&actions) == .success else {exit(68)}
-            let names=actions as? [String] ?? []
+        let parents=find(rootMenu,"选择节点")
+        guard parents.count==1 else{fail(["submenuMatches":parents.count],68)}
+        let owner=parents[0]
+        func submenu()->AXUIElement? {
+            let menus=children(owner,kAXMenuRole)
+            return menus.count==1 ? menus[0] : nil
+        }
+        searchMenu=submenu;depth=1
+        if find(submenu,"Node 2").isEmpty {
+            let names=actions(owner)
             let selected=names.contains(kAXShowMenuAction) ? kAXShowMenuAction : kAXPressAction
-            guard names.contains(selected),own(parents[0]) else{exit(68)}
-            let result=AXUIElementPerformAction(parents[0],selected as CFString)
+            guard names.contains(selected),own(owner) else{fail(["submenuUnavailable":true],68)}
+            let result=AXUIElementPerformAction(owner,selected as CFString)
             submenuResult=result.rawValue
-            guard result == .success || result == .cannotComplete else{output(["submenuAXResult":result.rawValue]);exit(69)}
+            guard result == .success || result == .cannotComplete else{fail(["submenuAXResult":result.rawValue],69)}
         }
         target="Node 2"
     case "menu-reconnect":target="重新连接"
     case "menu-connect":target="连接"
     case "menu-disconnect":target="断开"
+    case "menu-quit":target="退出 Weave"
     default:break
     }
-    let candidates=find(target)
-    guard candidates.count==1 else{output(["menuMatches":candidates.count,"target":target]);exit(68)}
-    let result=press(candidates[0])
-    var receipt:[String:Any]=["menuAction":action,"menuTarget":target,"axResult":result.rawValue,"entryAXResult":first.rawValue,"singleDispatch":true]
+    let candidates=find(searchMenu,target)
+    guard candidates.count==1 else{fail(["menuMatches":candidates.count,"target":target,"depth":depth],68)}
+    let item=candidates[0]
+    guard let menu=searchMenu(),let actualParent=parent(item),CFEqual(menu,actualParent),
+          own(item),actions(item).contains(kAXPressAction) else{fail(["targetParentMismatch":true,"target":target],68)}
+    let result=press(item)
+    var receipt:[String:Any]=["menuAction":action,"menuTarget":target,"axResult":result.rawValue,"entryAXResult":first.rawValue,
+                              "entryDispatched":openingDispatched,"singleDispatch":true,"verifiedMenuDepth":depth,
+                              "verifiedOwnerChain":[role(entry),kAXMenuRole]+(depth==1 ? [kAXMenuItemRole,kAXMenuRole] : [])+[role(item)]]
     if let submenuResult { receipt["submenuAXResult"]=submenuResult }
-    output(receipt)
-    exit(result == .success || result == .cannotComplete ? 0 : 69) // Independently verify resulting state/traffic.
+    guard result == .success || result == .cannotComplete else{fail(receipt,69)}
+    output(receipt);exit(0) // A separate observer must prove the resulting state.
 }
+
 exit(64)

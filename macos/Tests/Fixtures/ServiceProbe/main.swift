@@ -29,12 +29,12 @@ func run() async throws {
     case "comparison-remove":
         guard ProcessInfo.processInfo.environment["RUNNER_ENVIRONMENT"] == "github-hosted" && ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true" &&
               ProcessInfo.processInfo.environment["GITHUB_REPOSITORY_ID"] == "1335945585" &&
-              ProcessInfo.processInfo.environment["GITHUB_REF"] == "refs/heads/qa/macos-044-combined-r5-0101" else { exit(64) }
+              ProcessInfo.processInfo.environment["GITHUB_REF"] == "refs/heads/qa/macos-044-resource-r6-0101" else { exit(64) }
         print(CoreServiceInstallation.uninstallScript())
     case "comparison-install":
         guard ProcessInfo.processInfo.environment["RUNNER_ENVIRONMENT"] == "github-hosted" && ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true" &&
               ProcessInfo.processInfo.environment["GITHUB_REPOSITORY_ID"] == "1335945585" &&
-              ProcessInfo.processInfo.environment["GITHUB_REF"] == "refs/heads/qa/macos-044-combined-r5-0101", arguments.count == 3,
+              ProcessInfo.processInfo.environment["GITHUB_REF"] == "refs/heads/qa/macos-044-resource-r6-0101", arguments.count == 3,
               arguments[2].count == 40, arguments[2].allSatisfy({ $0.isHexDigit }),
               let runnerTemp = ProcessInfo.processInfo.environment["RUNNER_TEMP"],
               [runnerTemp + "/old/Weave.app", runnerTemp + "/new/Weave.app"].contains(arguments[1]) else { exit(64) }

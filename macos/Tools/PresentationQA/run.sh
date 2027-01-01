@@ -2,7 +2,7 @@
 # Disposable public-repository QA runner only. Exact admitted old and candidate
 # bundles, original user signing identity untouched, synthetic data/keychain only.
 set -euo pipefail
-[[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted && "$(uname -m)" == arm64 && "${GITHUB_REPOSITORY_ID:-}" == 1335945585 && "${GITHUB_REF:-}" == refs/heads/qa/macos-044-combined-r5-0101 ]] || exit 64
+[[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted && "$(uname -m)" == arm64 && "${GITHUB_REPOSITORY_ID:-}" == 1335945585 && "${GITHUB_REF:-}" == refs/heads/qa/macos-044-resource-r6-0101 ]] || exit 64
 out="$1"; old="$2"; new="$3"
 test "$old" = "$RUNNER_TEMP/old/Weave.app"
 test "$new" = "$RUNNER_TEMP/new/Weave.app"
@@ -72,8 +72,14 @@ cleanup() {
   set +e
   pid="$(pgrep -x WeaveMac || true)"
   if [[ -n "$pid" && "$pid" != *$'\n'* ]]; then
+    # Exact existing native helper checks bundle path and single PID. Only
+    # the same task-owned process is eligible; never use kill or user input.
     "$w/owned-ui" "$pid" "$old" quit || "$w/owned-ui" "$pid" "$new" quit
-    sleep 1
+    for i in $(seq 1 20); do kill -0 "$pid" 2>/dev/null || break; sleep .5; done
+    if kill -0 "$pid" 2>/dev/null; then
+      "$w/owned-ui" "$pid" "$old" menu-quit || "$w/owned-ui" "$pid" "$new" menu-quit
+      for i in $(seq 1 60); do kill -0 "$pid" 2>/dev/null || break; sleep .5; done
+    fi
   fi
   service=true
   if [[ -f "$w/installed" ]]; then "$probe" comparison-remove | sudo /bin/sh || service=false; fi

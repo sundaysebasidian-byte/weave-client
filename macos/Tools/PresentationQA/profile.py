@@ -5,7 +5,7 @@ from time import monotonic as now
 
 assert os.environ.get("GITHUB_ACTIONS")=="true" and os.environ.get("RUNNER_ENVIRONMENT")=="github-hosted"
 assert os.environ.get("GITHUB_REPOSITORY_ID")=="1335945585" and os.getuid()!=0
-assert os.environ.get("GITHUB_REF")=="refs/heads/qa/macos-044-combined-r5-0101"
+assert os.environ.get("GITHUB_REF")=="refs/heads/qa/macos-044-resource-r6-0101"
 out,w,old,new,probe=map(Path,sys.argv[1:])
 assert old.resolve()==(Path(os.environ["RUNNER_TEMP"])/"old/Weave.app").resolve()
 assert new.resolve()==(Path(os.environ["RUNNER_TEMP"])/"new/Weave.app").resolve()
@@ -346,10 +346,25 @@ def launch(app,tun,connected=True,compact=False,paused=False,keep_window=True):
     assert hashlib.sha256(vault.read_bytes()).hexdigest()==vault_pin
     return ids,proxy
 def retire(app,ids,tun,label):
-    if ids.get("WeaveMac") and pids().get("WeaveMac")==ids["WeaveMac"]:
-        qr=ui(app,ids,"quit");assert qr["normalQuitRequested"]
-    end=now()+30
-    while now()<end and ("WeaveMac" in pids() or "mihomo" in pids()):time.sleep(.25)
+    # Retire only the same verified owner, not a foreign/stale process. A
+    # normal quit may be deferred by native status-menu tracking. Preserve
+    # that observation and allow one ordinary owned menu Quit, never force.
+    pid=ids.get("WeaveMac")
+    if pid and pids().get("WeaveMac")==pid:
+        q={"label":label+"-quit","pid":pid,"fallback":False}
+        try:
+            qr=ui(app,ids,"quit");q["normalQuitRequested"]=qr["normalQuitRequested"]
+        except Exception as error:q["normalQuitError"]=str(error)[:1000]
+        end=now()+10
+        while now()<end and ("WeaveMac" in pids() or "mihomo" in pids()):time.sleep(.25)
+        if pids().get("WeaveMac")==pid:
+            q["fallback"]=True
+            try:q["nativeMenuQuit"]=ui(app,pids(),"menu-quit")
+            except Exception as error:q["nativeMenuQuitError"]=str(error)[:1000]
+        end=now()+30
+        while now()<end and ("WeaveMac" in pids() or "mihomo" in pids()):time.sleep(.25)
+        q["appAndCoreRetired"]="WeaveMac" not in pids() and "mihomo" not in pids()
+        write("lifecycle.jsonl",q)
     assert "WeaveMac" not in pids() and "mihomo" not in pids()
     if tun and (w/"installed").exists():
         cmd("sudo","/bin/sh",data=cmd(probe,"comparison-remove"));(w/"installed").unlink()
@@ -524,6 +539,9 @@ def compact_hot(tun,label):
         nav(new,ids,label+"-again","settings")
         write("lifecycle.jsonl",dict(label=label+"-enter-again",native=ui(new,ids,"compact")))
         visible(new,ids,False,strict_compact=True);assert pids()==ids
+    except Exception as error:
+        write("lifecycle.jsonl",{"label":label+"-compact-action-error","detail":str(error)[:1400],"type":type(error).__name__})
+        raise
     finally:
         if ids:retire(new,ids,tun,label+"-retired-live")
 def compact_cold(tun,label):
@@ -535,6 +553,9 @@ def compact_cold(tun,label):
         write("lifecycle.jsonl",dict(label=label+"-cold-restore",native=ui(new,ids,"open-full")))
         visible(new,ids,True);assert pids()==ids
         capture(new,ids,label+"-cold-restored")
+    except Exception as error:
+        write("lifecycle.jsonl",{"label":label+"-compact-action-error","detail":str(error)[:1400],"type":type(error).__name__})
+        raise
     finally:
         if ids:retire(new,ids,tun,label+"-retired-cold")
 def disconnected(app,label):
@@ -605,8 +626,6 @@ with OriginServer(("127.0.0.1",18999),Origin) as server:
     for app in (old,new):
         tag="old" if app==old else "candidate"
         guarded_leg(tag+"-disconnected",disconnected,app,tag)
-    guarded_leg("candidate-tun-compact-live",compact_hot,True,"candidate-tun")
-    guarded_leg("candidate-tun-compact-cold",compact_cold,True,"candidate-tun")
     for i,order in enumerate(((old,new),(new,old)),1):
         for app in order:
             tag=("old" if app==old else "candidate")+f"-tun-{i}"
@@ -614,6 +633,8 @@ with OriginServer(("127.0.0.1",18999),Origin) as server:
     for app in (old,new):
         tag="old" if app==old else "candidate"
         guarded_leg(tag+"-paused-tun",paused_tun,app,tag)
+    guarded_leg("candidate-tun-compact-live",compact_hot,True,"candidate-tun")
+    guarded_leg("candidate-tun-compact-cold",compact_cold,True,"candidate-tun")
     install_stress_fixture()
     for app in (old,new):
         tag="old" if app==old else "candidate"
