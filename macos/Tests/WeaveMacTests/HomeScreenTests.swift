@@ -71,6 +71,38 @@ struct HomeScreenTests {
         #expect(OneStroke.visiblePoints(reveal: OneStroke.failedReveal, writing: true) == 82)
     }
 
+    @Test func denseKnotKeepsEveryCanonicalPointAndDoesNotDensifyTails() {
+        for width: CGFloat in [320, 620, 1080, 1440, 2800] {
+            for height: CGFloat in [150, 180, 300] {
+                let layout = OneStroke.layout(width: width, height: height)
+                let original = OneStroke(), dense = OneStroke()
+                for drawn in [3, 82, OneStroke.count] {
+                    for (stroke, smooth) in [(original, false), (dense, true)] {
+                        stroke.shape(x0: layout.x0, x1: layout.x1, base: height / 2 + 0.62 * layout.radius,
+                                     radius: layout.radius, window: layout.window, drift: 1, driftPhase: 0.7,
+                                     sag: drawn == 82 ? 12 : 0, drawn: drawn, maxWidth: 2.3, minWidth: 0.25,
+                                     smooth: smooth)
+                    }
+                    #expect(dense.canonicalDrawn == drawn)
+                    for i in 0..<drawn {
+                        let j = dense.index(forCanonical: i)
+                        #expect(hypot(dense.points[j].x - original.points[i].x,
+                                      dense.points[j].y - original.points[i].y) < 0.000001)
+                        #expect(abs(dense.widths[j] - original.widths[i]) < 0.000001)
+                    }
+                    #expect(dense.drawn == dense.index(forCanonical: drawn - 1) + 1)
+                    #expect(dense.positions.count <= OneStroke.count + 96)
+                    #expect(dense.positions.prefix(8) == original.positions.prefix(8))
+                    #expect(dense.positions.suffix(8) == original.positions.suffix(8))
+                    if drawn == OneStroke.count {
+                        let lead = 0.5 - layout.window / 2, end = 0.5 + layout.window / 2
+                        #expect(dense.positions.filter { $0 >= lead && $0 <= end }.count >= 46)
+                    }
+                }
+            }
+        }
+    }
+
     @Test func reversalStartsAtCurrentPoseAndReduceMotionDoesNotReplayIt() {
         let m = StrandMotion()
         let start = Date()
@@ -150,7 +182,7 @@ struct HomeScreenTests {
             let layout = OneStroke.layout(width: CGFloat(width), height: 180)
             let stroke = OneStroke()
             stroke.shape(x0: layout.x0, x1: layout.x1, base: 90 + 0.62 * layout.radius, radius: layout.radius,
-                         window: layout.window, drift: 1, driftPhase: 0, maxWidth: 2.3, minWidth: 0.25)
+                         window: layout.window, drift: 1, driftPhase: 0, maxWidth: 2.3, minWidth: 0.25, smooth: true)
             let q = try #require(OneStroke.crossing(span: (layout.x1 - layout.x0) * layout.window, radius: layout.radius))
             let over = OneStroke.overpassIndex(window: layout.window, crossing: q)
             let under = OneStroke.count - 1 - over
@@ -176,10 +208,10 @@ struct HomeScreenTests {
                         return false
                     }
                     let expected = (12..<(parted ? 74 : 149)).filter { abs($0 - under) > 3 }
-                    let hit = expected.filter { hasInk(at: stroke.points[$0]) }.count
+                    let hit = expected.filter { hasInk(at: stroke.points[stroke.index(forCanonical: $0)]) }.count
                     print("Cycloid coverage \(file.lastPathComponent) \(hit)/\(expected.count)")
                     #expect(hit == expected.count)
-                    if !parted { #expect(hasInk(at: stroke.points[over])) }
+                    if !parted { #expect(hasInk(at: stroke.points[stroke.index(forCanonical: over)])) }
                 }
             }
         }
@@ -244,6 +276,60 @@ struct HomeScreenTests {
         print("DISTINCT frames", frames.count, "reduce-motion", NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
         // A reduce-motion host may draw one static frame per state.
         #expect(frames.count > (NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 2 : 20))
+    }
+
+    /// A real native Canvas rendering of the exact production motion and paint
+    /// functions at deterministic instants, independent of the hosted OS's
+    /// Reduce Motion preference. The live nativeMotion test above is retained.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["WEAVE_UI_SNAPSHOT_DIR"] != nil))
+    func deterministicNativeMotionReplay() throws {
+        let directory = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["WEAVE_UI_SNAPSHOT_DIR"]))
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let prior = WeavePalette.current
+        defer { WeavePalette.current = prior }
+        WeavePalette.current = .light
+        let start = Date(timeIntervalSince1970: 1000)
+        let motion = StrandMotion()
+        motion.wake(for: 7, at: start)
+        let stages: [(WeaveStage, Bool, Int)] = [(.idle, false, 4), (.weaving, false, 35), (.woven, false, 24),
+            (.woven, true, 14), (.idle, false, 10), (.weaving, false, 8), (.frayed, false, 28)]
+        let file = directory.appendingPathComponent("native-normal-motion-replay.gif")
+        let encoder = try #require(CGImageDestinationCreateWithURL(file as CFURL, "com.compuserve.gif" as CFString,
+            stages.reduce(0) { $0 + $1.2 }, nil))
+        CGImageDestinationSetProperties(encoder, [kCGImagePropertyGIFDictionary:[kCGImagePropertyGIFLoopCount:0]] as CFDictionary)
+        var distinct = Set<SHA256.Digest>()
+        var frame = 0
+        var csv = "frame,stage,parted,reveal,tension,fray,clock,pull\n"
+        for (stage, parted, count) in stages {
+            for local in 0..<count {
+                let date = start.addingTimeInterval(Double(frame) * 0.05)
+                let values = motion.advance(to: date, stage: stage, parted: parted, animated: true, traffic: 218 * 1024)
+                if stage == .weaving && frame == 4 { #expect(values.reveal == 0) }
+                if stage == .woven && local == count - 1 { #expect(values.reveal > 0.98 && values.tension > 0.9) }
+                #expect(values.reveal.isFinite && values.tension.isFinite && motion.clock.isFinite)
+                let stroke = motion.stroke
+                let renderer = WeaveStrands(stage: stage, parted: parted, active: false)
+                let clock = motion.clock
+                let canvas = Canvas { context, size in
+                    renderer.draw(context, size, values, clock: clock, stroke: stroke)
+                }.frame(width: 620, height: 180).background(Color.white)
+                let actual = ImageRenderer(content: canvas)
+                let image = try #require(actual.cgImage)
+                let bitmap = NSBitmapImageRep(cgImage: image)
+                let bytes = try #require(bitmap.representation(using: .png, properties: [:]))
+                distinct.insert(SHA256.hash(data: bytes))
+                if [8, 20, 41, 59, 74, 90, 118].contains(frame) {
+                    try bytes.write(to: directory.appendingPathComponent("normal-replay-\(frame).png"))
+                }
+                csv += "\(frame),\(stage),\(parted),\(values.reveal),\(values.tension),\(values.fray),\(clock),\(values.pull)\n"
+                CGImageDestinationAddImage(encoder, image, [kCGImagePropertyGIFDictionary:[kCGImagePropertyGIFDelayTime:0.05]] as CFDictionary)
+                frame += 1
+            }
+        }
+        #expect(CGImageDestinationFinalize(encoder))
+        try csv.write(to: directory.appendingPathComponent("normal-motion-replay.csv"), atomically: true, encoding: .utf8)
+        print("DETERMINISTIC NORMAL MOTION frames", frame, "distinct", distinct.count)
+        #expect(distinct.count > 40)
     }
 
     /// Writes the home screen's main states as pictures for review, when a directory is named.

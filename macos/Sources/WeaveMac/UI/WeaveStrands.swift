@@ -52,8 +52,8 @@ final class StrandMotion {
     }
 
     /// Lets the stroke move for a while; it slows down before it stops.
-    func wake(for seconds: Double) {
-        woken = Date()
+    func wake(for seconds: Double, at date: Date = Date()) {
+        woken = date
         length = seconds
     }
 
@@ -142,7 +142,7 @@ struct WeaveStrands: View, Equatable {
         TimelineView(.animation(minimumInterval: frameInterval, paused: !active || reduceMotion || resting)) { timeline in
             Canvas { context, size in
                 let values = motion.advance(to: timeline.date, stage: stage, parted: parted, animated: !reduceMotion, traffic: traffic())
-                draw(context, size, values, clock: motion.clock)
+                draw(context, size, values, clock: motion.clock, stroke: motion.stroke)
             }
         }
         .accessibilityHidden(true)
@@ -165,25 +165,26 @@ struct WeaveStrands: View, Equatable {
     private var art: MonetArt? { WeavePalette.current.art }
     private var line: Color { art == nil ? .weavePrimary : .weaveCanvasInk }
 
-    private func draw(_ context: GraphicsContext, _ size: CGSize, _ values: StrandMotion.Values, clock t: CGFloat) {
+    /// Also exercised by the deterministic native-render replay (without changing system motion preferences).
+    func draw(_ context: GraphicsContext, _ size: CGSize, _ values: StrandMotion.Values, clock t: CGFloat,
+              stroke: OneStroke) {
         guard size.width > 0, size.height > 0 else { return }
         let h = size.height
         let layout = OneStroke.layout(width: size.width, height: h)
         let radius = layout.radius * values.tension * (1 + 0.025 * sin(2 * .pi * t / 10)) * (1 - 0.2 * values.pull)
         let writing = stage != .idle && values.reveal < 0.995
         let drawn = OneStroke.visiblePoints(reveal: values.reveal, writing: writing)
-        let stroke = motion.stroke
         let weight: CGFloat = art == nil ? 1 : 1.4
         stroke.shape(x0: layout.x0, x1: layout.x1, base: h / 2 + 0.62 * radius, radius: radius, window: layout.window,
                      drift: 5 * (1 - 0.8 * values.tension), driftPhase: -2 * .pi * 0.06 * t,
-                     sag: values.fray * h * 0.22, drawn: drawn, maxWidth: 2.3 * weight, minWidth: 0.25 * weight)
+                     sag: values.fray * h * 0.22, drawn: drawn, maxWidth: 2.3 * weight, minWidth: 0.25 * weight, smooth: true)
         let ink = stage == .frayed ? (art == nil ? Color.weaveMuted.opacity(0.5) : .weaveCanvasInk.opacity(0.7)) : line
 
         if art == nil {
             drawWarp(context, size)
             drawCompanions(context, stroke, x0: layout.x0, x1: layout.x1, window: layout.window,
                            amount: writing ? values.reveal : 1, clock: t,
-                           limit: values.part > 0.5 ? min(drawn, OneStroke.count / 2) : drawn)
+                           limit: values.part > 0.5 ? min(stroke.drawn, stroke.index(forCanonical: OneStroke.count / 2)) : stroke.drawn)
         }
 
         // Avoid an offscreen layer altogether when there is no visible crossing.
@@ -195,17 +196,18 @@ struct WeaveStrands: View, Equatable {
             return j >= 4 && j + 4 < drawn ? j : nil
         }()
         func paint(_ layer: GraphicsContext) {
-            let last = drawn - 1
+            let last = stroke.drawn - 1
             if values.part == 0 || drawn < OneStroke.count {
                 layer.fill(outline(stroke, 0, last), with: .color(ink))
             } else {
                 let middle = (OneStroke.count - 1) / 2
                 let space = Int((5 * values.part).rounded())
-                layer.fill(outline(stroke, 0, middle - space), with: .color(ink))
-                if values.part < 1 { layer.fill(outline(stroke, middle + space, last), with: .color(ink.opacity(1 - values.part))) }
+                layer.fill(outline(stroke, 0, stroke.index(forCanonical: middle - space)), with: .color(ink))
+                if values.part < 1 { layer.fill(outline(stroke, stroke.index(forCanonical: middle + space), last), with: .color(ink.opacity(1 - values.part))) }
                 var i = middle + space
-                while i < last {
-                    layer.fill(outline(stroke, i, min(i + 2, last)), with: .color((art == nil ? Color.weaveError : line).opacity(values.part)))
+                while i < drawn - 1 {
+                    layer.fill(outline(stroke, stroke.index(forCanonical: i),
+                                       stroke.index(forCanonical: min(i + 2, drawn - 1))), with: .color((art == nil ? Color.weaveError : line).opacity(values.part)))
                     i += 5
                 }
             }
@@ -213,13 +215,13 @@ struct WeaveStrands: View, Equatable {
             let total = !writing && art == nil && values.part == 0 && values.glint > 0.01 &&
                 position > -0.09 && position < 1.09 ? stroke.measure() : 0
             let centre = position * total
-            let under = total > 0 && centre < stroke.lengths[(OneStroke.count - 1) / 2]
+            let under = total > 0 && centre < stroke.lengths[stroke.index(forCanonical: (OneStroke.count - 1) / 2)]
             if under { drawGlint(layer, stroke, centre: centre, total: total, strength: values.glint) }
             if let j = overpass {
                 var erase = layer
                 erase.blendMode = .destinationOut
-                erase.fill(outline(stroke, j - 2, j + 2, extra: 1.4), with: .color(.white))
-                layer.fill(outline(stroke, j - 4, j + 4), with: .color(ink))
+                erase.fill(outline(stroke, stroke.index(forCanonical: j - 2), stroke.index(forCanonical: j + 2), extra: 1.4), with: .color(.white))
+                layer.fill(outline(stroke, stroke.index(forCanonical: j - 4), stroke.index(forCanonical: j + 4)), with: .color(ink))
             }
             if total > 0, !under { drawGlint(layer, stroke, centre: centre, total: total, strength: values.glint) }
         }
@@ -250,7 +252,7 @@ struct WeaveStrands: View, Equatable {
             let shift = 2 * CGFloat.pi * 0.07 * clock + phase
             let phaseSine = sin(shift), phaseCosine = cos(shift)
             for i in 0..<limit {
-                let u = CGFloat(i) / CGFloat(OneStroke.count - 1)
+                let u = stroke.positions[i]
                 let edge = abs(u - 0.5) - window / 2
                 guard edge >= 0 else { open = false; continue }
                 let ease = min(1, edge / 0.25)

@@ -121,14 +121,14 @@ struct HomeScreen: View {
         VStack(alignment: .leading, spacing: 10) {
             Text(L(display.headline))
                 .font(.custom("Songti SC", size: 50).weight(.bold))
-                .foregroundStyle(display.unreachable && !painted ? Color.weaveError : .weaveCanvasInk)
+                .foregroundStyle(display.state == .failed && !painted ? Color.weaveError : .weaveCanvasInk)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityValue(L(display.connectionNote ?? display.state.rawValue))
                 .lineLimit(2)
                 .minimumScaleFactor(0.78)
             detail
                 .font(.system(size: 15))
-                .foregroundStyle(painted ? Color.weaveCanvasInk : display.state == .failed ? .weaveError : .weaveMuted)
+                .foregroundStyle(painted ? Color.weaveCanvasInk : (display.state == .failed || display.unreachable) ? .weaveError : .weaveMuted)
                 .lineLimit(3)
                 .help(L(display.connectionNote ?? display.disabledReason ?? display.message))
                 .frame(maxWidth: 520, alignment: .leading)

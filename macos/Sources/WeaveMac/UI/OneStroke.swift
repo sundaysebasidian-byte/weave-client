@@ -14,13 +14,18 @@ final class OneStroke {
     private(set) var widths = [CGFloat](repeating: 0, count: OneStroke.count)
     private(set) var lengths = [CGFloat](repeating: 0, count: OneStroke.count)
     private(set) var drawn = OneStroke.count
-    private let envelope = (0..<OneStroke.count).map { sin(.pi * CGFloat($0) / CGFloat(OneStroke.count - 1)) }
-    private let waveSin = (0..<OneStroke.count).map { sin(OneStroke.tau * 0.8 * CGFloat($0) / CGFloat(OneStroke.count - 1)) }
-    private let waveCos = (0..<OneStroke.count).map { cos(OneStroke.tau * 0.8 * CGFloat($0) / CGFloat(OneStroke.count - 1)) }
-    private let companionSines = (0..<OneStroke.count).map { sin(OneStroke.tau * 1.3 * CGFloat($0) / CGFloat(OneStroke.count - 1)) }
-    private let companionCosines = (0..<OneStroke.count).map { cos(OneStroke.tau * 1.3 * CGFloat($0) / CGFloat(OneStroke.count - 1)) }
-    private var loopX = [CGFloat](repeating: 0, count: OneStroke.count)
-    private var loopY = [CGFloat](repeating: 0, count: OneStroke.count)
+    private(set) var canonicalDrawn = OneStroke.count
+    private(set) var positions = (0..<OneStroke.count).map { CGFloat($0) / CGFloat(OneStroke.count - 1) }
+    private var canonicalIndices = Array(0..<OneStroke.count)
+    private var envelope: [CGFloat] = []
+    private var waveSin: [CGFloat] = []
+    private var waveCos: [CGFloat] = []
+    private var companionSines: [CGFloat] = []
+    private var companionCosines: [CGFloat] = []
+    private var loopX: [CGFloat] = []
+    private var loopY: [CGFloat] = []
+    private var gridWindow: CGFloat = -1
+    private var gridSmooth = false
     private var cachedWindow: CGFloat = -1
     private var tapered = 0
     private var previousMax: CGFloat = -1
@@ -37,12 +42,55 @@ final class OneStroke {
         return (x0, x1, radius, min(maximumWindow, 2 * radius / max(1, x1 - x0)))
     }
 
+    /// Preserve all 161 Android parameters, adding subdivisions only around
+    /// the knot on wider displays. The original Android maximum window has
+    /// 48 intervals; target the same local density without densifying the tails.
+    private func prepareGrid(window: CGFloat, smooth: Bool) {
+        guard window != gridWindow || smooth != gridSmooth else { return }
+        gridWindow = window
+        gridSmooth = smooth
+        positions.removeAll(keepingCapacity: true)
+        canonicalIndices.removeAll(keepingCapacity: true)
+        let intervals = Self.count - 1
+        let lead = 0.5 - window / 2, end = 0.5 + window / 2
+        let inside = max(CGFloat(1), window * CGFloat(intervals))
+        let subdivisions = smooth && window > 0 ? Int(ceil(48 / inside)) : 1
+        for i in 0..<intervals {
+            let left = CGFloat(i) / CGFloat(intervals), right = CGFloat(i + 1) / CGFloat(intervals)
+            canonicalIndices.append(positions.count)
+            positions.append(left)
+            if smooth && subdivisions > 1 && left < end && right > lead {
+                for d in 1..<subdivisions {
+                    positions.append(left + (right - left) * CGFloat(d) / CGFloat(subdivisions))
+                }
+            }
+        }
+        canonicalIndices.append(positions.count)
+        positions.append(1)
+        envelope = positions.map { sin(.pi * $0) }
+        waveSin = positions.map { sin(Self.tau * 0.8 * $0) }
+        waveCos = positions.map { cos(Self.tau * 0.8 * $0) }
+        companionSines = positions.map { sin(Self.tau * 1.3 * $0) }
+        companionCosines = positions.map { cos(Self.tau * 1.3 * $0) }
+        points = [CGPoint](repeating: .zero, count: positions.count)
+        widths = [CGFloat](repeating: 0, count: positions.count)
+        lengths = [CGFloat](repeating: 0, count: positions.count)
+        loopX = [CGFloat](repeating: 0, count: positions.count)
+        loopY = [CGFloat](repeating: 0, count: positions.count)
+        cachedWindow = -1
+        tapered = 0
+    }
+
+    func index(forCanonical i: Int) -> Int {
+        canonicalIndices[min(Self.count - 1, max(0, i))]
+    }
+
     private func prepareLoop(_ window: CGFloat) {
         guard window > 0, window != cachedWindow else { return }
         cachedWindow = window
         let lead = 0.5 - window / 2
-        for i in 0..<Self.count {
-            let q = (CGFloat(i) / CGFloat(Self.count - 1) - lead) / window
+        for i in positions.indices {
+            let q = (positions[i] - lead) / window
             let phi = q > 0 && q < 1 ? Self.tau * q : 0
             loopX[i] = sin(phi)
             loopY[i] = 1 - cos(phi)
@@ -51,12 +99,15 @@ final class OneStroke {
 
     func shape(x0: CGFloat, x1: CGFloat, base: CGFloat, radius: CGFloat, window: CGFloat,
                drift: CGFloat, driftPhase: CGFloat, sag: CGFloat = 0, drawn requested: Int = OneStroke.count,
-               maxWidth: CGFloat, minWidth: CGFloat) {
-        drawn = min(Self.count, max(2, requested))
+               maxWidth: CGFloat, minWidth: CGFloat, smooth: Bool = false) {
+        prepareGrid(window: window, smooth: smooth)
+        canonicalDrawn = min(Self.count, max(2, requested))
+        drawn = index(forCanonical: canonicalDrawn - 1) + 1
+        let lastVisible = positions[drawn - 1]
         if radius > 0 { prepareLoop(window) }
         let phaseSine = sin(driftPhase), phaseCosine = cos(driftPhase)
         for i in 0..<drawn {
-            let u = CGFloat(i) / CGFloat(Self.count - 1)
+            let u = positions[i]
             var x = x0 + (x1 - x0) * u
             let wave = waveSin[i] * phaseCosine + waveCos[i] * phaseSine
             var y = base + drift * wave * envelope[i]
@@ -65,7 +116,7 @@ final class OneStroke {
                 y -= radius * loopY[i] * 0.7
             }
             if sag > 0 {
-                let visible = CGFloat(i) / CGFloat(drawn - 1)
+                let visible = u / lastVisible
                 let d = min(1, max(0, (visible - 0.84) / 0.16))
                 y += sag * d * d
             }
@@ -77,7 +128,7 @@ final class OneStroke {
             previousMin = minWidth
             for i in 0..<drawn {
                 widths[i] = minWidth + (maxWidth - minWidth) *
-                    sqrt(max(0, sin(.pi * CGFloat(i) / CGFloat(drawn - 1))))
+                    sqrt(max(0, sin(.pi * positions[i] / lastVisible)))
             }
         }
     }
