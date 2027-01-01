@@ -46,6 +46,11 @@ public sealed partial class MainWindow
         var choices = ReadChoices();
         var impact = diff.Impact(_model.RoutesInUse, choices.ExitProfile, choices.ExitNode, choices.EntryProfile, choices.EntryNode);
         var text = WithSkipped(diff.Describe(impact, L.Language), after);
+        var namedSnapshot = _model.NamedGroups;
+        var namedImpact=NamedGroupProfileImpact.Inspect(namedSnapshot?.Groups,diff);
+        if(!namedImpact.Verified) text+="\n\n"+L.T("策略组引用无法确认；更新后请核对策略组。");
+        if(namedImpact.Removed>0) text+="\n\n"+L.F($"此更新将移除策略组的 {namedImpact.Removed} 个节点；重连前需重新选择，不会自动扩大出口。");
+        if(namedImpact.Modified>0) text+="\n"+L.F($"此更新将修改策略组的 {namedImpact.Modified} 个节点配置。");
         var groupSnapshot = _defaultNodeGroups;
         string[] group;
         try { group = DefaultNodeSubset.ForProfile(groupSnapshot, before.Id); }
@@ -61,7 +66,7 @@ public sealed partial class MainWindow
         };
         var approved = await ConfirmCancellableOperationAsync(dialog, token);
         token.ThrowIfCancellationRequested();
-        if (approved && (!StillReviewed() || ReadChoices() != choices || groupSnapshot != _defaultNodeGroups ||
+        if (approved && (!StillReviewed() || ReadChoices() != choices || groupSnapshot != _defaultNodeGroups || !ReferenceEquals(namedSnapshot,_model.NamedGroups) ||
             !routes.SequenceEqual(_model.AppRoutes, ReferenceEqualityComparer.Instance)))
             throw new InvalidOperationException(L.T("订阅在预览期间已变化，请重新读取"));
         return approved;

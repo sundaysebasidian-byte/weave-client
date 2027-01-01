@@ -73,6 +73,11 @@ jobs:
           name: Weave-Windows-core-test-results
           path: windows/artifacts/test-results/
           if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Weave-Windows-x64-test
+          path: windows/artifacts/x64/
+          if-no-files-found: error
       - name: Check packaged app starts
         shell: pwsh
         env:
@@ -208,6 +213,19 @@ jobs:
             throw 'Live language switching failed'
           }
           Stop-Process -Id $app.Id
+      - name: Validate actual authored policy group journey
+        shell: pwsh
+        run: ./windows/tests/Test-NamedGroupJourney.ps1 -AppPath windows/artifacts/x64/Weave.Windows.exe -OutputDirectory windows/artifacts/named-group-journey
+      - name: Preserve actual authored group evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Weave-Windows-named-group-journey
+          path: |
+            windows/artifacts/named-group-journey/*.json
+            windows/artifacts/named-group-journey/*.png
+            windows/artifacts/named-group-journey/*.txt
+          if-no-files-found: warn
       - name: Validate desktop interactions and close preference
         shell: pwsh
         run: ./windows/tests/Test-DesktopInteraction.ps1 -AppPath windows/artifacts/x64/Weave.Windows.exe -OutputDirectory windows/artifacts/desktop-interaction
@@ -255,9 +273,9 @@ jobs:
           WEAVE_ISOLATED_INSTALLER_TEST: '1'
           WEAVE_COMPARE_RESOURCES: ${{ inputs.resource_compare && '1' || '0' }}
         run: |
-          $released = "$env:RUNNER_TEMP/Weave-Windows-0.5.11-x64-Setup.exe"
-          Invoke-WebRequest 'https://github.com/sundaysebasidian-byte/weave-client/releases/download/windows-v0.5.11/Weave-Windows-0.5.11-x64-Setup.exe' -OutFile $released
-          if ((Get-FileHash $released -Algorithm SHA256).Hash.ToLowerInvariant() -ne '0404fee18469c3b58b79940fe65148bb907bee83746fc3928b31b1bd3f7f1852') { throw 'Released installer hash mismatch' }
+          $released = "$env:RUNNER_TEMP/Weave-Windows-0.5.12-x64-Setup.exe"
+          Invoke-WebRequest 'https://github.com/sundaysebasidian-byte/weave-client/releases/download/windows-v0.5.12/Weave-Windows-0.5.12-x64-Setup.exe' -OutFile $released
+          if ((Get-FileHash $released -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'dd2ce728e667bcc0566fd9c571695a0ce85dd7f9a897b89d5ed170a67dcb1686') { throw 'Released installer hash mismatch' }
           ./windows/tests/Test-UpgradeFromRelease.ps1 -ReleasedInstaller $released -MeasureResources:($env:WEAVE_COMPARE_RESOURCES -eq '1')
       - name: Validate machine installer transactions
         shell: pwsh
@@ -283,9 +301,4 @@ jobs:
           path: |
             ${{ runner.temp }}/weave-desktop*.png
             ${{ runner.temp }}/weave-startup.txt
-          if-no-files-found: error
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Weave-Windows-x64-test
-          path: windows/artifacts/x64/
           if-no-files-found: error

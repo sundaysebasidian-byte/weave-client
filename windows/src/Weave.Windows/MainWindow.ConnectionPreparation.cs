@@ -4,7 +4,7 @@ namespace Weave.Windows;
 
 public sealed partial class MainWindow
 {
-    private sealed record PreparedConnection(SubscriptionRecord? Subscription, ProxyNode? Node,
+    private sealed record PreparedConnection(SubscriptionRecord? Subscription, ProxyNode? Node, string? NamedGroupId, NamedExitGroupSnapshot? NamedSnapshot,
         SubscriptionRecord? EntrySubscription, ProxyNode? EntryNode, WindowsNetworkOptions Options,
         Preferences Preference, string DomainDraft, SubscriptionRecord[] Library, WindowsAppRoute[] Routes, IReadOnlyList<ServiceRoute> Services);
 
@@ -30,11 +30,14 @@ public sealed partial class MainWindow
         if (mode == RoutingMode.Rule && _domainDraft.Differs(DomainRulesBox.Text))
             return RejectUnsavedDomainRules();
 
-        var subscription = SubscriptionComboBox.SelectedItem as SubscriptionRecord;
-        var node = NodeComboBox.SelectedItem as ProxyNode;
-        if (mode != RoutingMode.Direct && _missingFixedNodeId is not null)
+        var namedId=mode==RoutingMode.Direct ? null : _namedDefaultId;
+        var namedSnapshot=_model.NamedGroups;
+        if(namedId is not null && namedSnapshot is null) return RejectConnectionInput("策略组存储无法验证，未覆盖原数据。");
+        var subscription = namedId is null ? SubscriptionComboBox.SelectedItem as SubscriptionRecord : null;
+        var node = namedId is null ? NodeComboBox.SelectedItem as ProxyNode : null;
+        if (mode != RoutingMode.Direct && _namedDefaultId is null && _missingFixedNodeId is not null)
             return RejectConnectionInput("原固定节点已移除，请重新选择；不会自动切换出口");
-        if (mode != RoutingMode.Direct && subscription is null)
+        if (mode != RoutingMode.Direct && namedId is null && subscription is null)
         {
             if (_hiddenToTray) ShowFromTray();
             NavigateTo("1"); SetImportOpen(true);
@@ -71,10 +74,11 @@ public sealed partial class MainWindow
                 RoutingMode = mode, BlockUdpStun = preferences.Stun, CustomDnsEndpoint = preferences.CustomDns,
                 DnsProfile = (DnsProfile)Math.Max(0, preferences.Dns), AutomaticStrategy = (AutomaticStrategy)preferences.Strategy,
                 DnsBootstrap = preferences.Bootstrap, CustomBootstrapDns = preferences.Bootstrap == DnsBootstrapProfile.Custom ? preferences.BootstrapEndpoint : null,
-                DefaultGroupNodeIds = !chain && mode != RoutingMode.Direct && node is null
+                NamedGroups = namedSnapshot?.Groups ?? [],
+                DefaultGroupNodeIds = !chain && mode != RoutingMode.Direct && node is null && namedId is null
                     ? DefaultNodeSubset.ForProfile(preferences.DefaultNodeGroups, subscription?.Id) : [],
             };
-            ConnectionInputPreflight.Validate(library, routes, subscription, node, entry, entryNode, chain, options);
+            ConnectionInputPreflight.Validate(library, routes, subscription, node, entry, entryNode, chain, options,namedId);
         }
         catch (InvalidDataException error)
         {
@@ -92,13 +96,14 @@ public sealed partial class MainWindow
             if (_hiddenToTray) ShowFromTray();
             return false;
         }
-        prepared = new(subscription, node, entry, entryNode, options, preferences, DomainRulesBox.Text, library, routes, _model.Services);
+        prepared = new(subscription, node, namedId,namedSnapshot,entry, entryNode, options, preferences, DomainRulesBox.Text, library, routes, _model.Services);
         return true;
     }
 
     private bool PreparedStillCurrent(PreparedConnection plan) =>
         !_closed && _dataLoaded && _model.LibraryViewUsable &&
         plan.Preference == ReadPreferenceControls() && plan.DomainDraft == DomainRulesBox.Text &&
+        ReferenceEquals(plan.NamedSnapshot,_model.NamedGroups) &&
         ReferenceEquals(plan.Subscription, SubscriptionComboBox.SelectedItem) &&
         ReferenceEquals(plan.Node, NodeComboBox.SelectedItem) &&
         ReferenceEquals(plan.EntrySubscription, ChainSubscription.SelectedItem) &&
@@ -175,15 +180,17 @@ public sealed partial class MainWindow
         if (!_retryAttempt) { CancelRetry(); _retry.Reset(); }
         _connectFailure = null;
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
-        _pendingDashboardExit = DashboardExitSelection.Capture(plan.Options.RoutingMode, plan.Options.EnableTun,
-            plan.Library, plan.Subscription?.Id, plan.Node?.Id) with { UsesSystemProxy = plan.Options.UseSystemProxy, SubsetMemberIds = plan.Options.DefaultGroupNodeIds.ToArray() };
+        _pendingDashboardExit = plan.NamedGroupId is { } groupId
+            ? DashboardExitSelection.Named(plan.Options.EnableTun,plan.Options.UseSystemProxy,groupId,plan.Options.NamedGroups,plan.Library)
+            : DashboardExitSelection.Capture(plan.Options.RoutingMode, plan.Options.EnableTun,
+                plan.Library, plan.Subscription?.Id, plan.Node?.Id) with { UsesSystemProxy = plan.Options.UseSystemProxy, SubsetMemberIds = plan.Options.DefaultGroupNodeIds.ToArray() };
         _connectCancellation = connection;
         ConnectButton.IsEnabled = true;
         UpdateStatus();
         try
         {
             _model.NetworkOptions = plan.Options;
-            await _model.ConnectAsync(plan.Options.RoutingMode == RoutingMode.Direct ? "" : plan.Subscription?.Id ?? "",
+            await _model.ConnectAsync(plan.Options.RoutingMode == RoutingMode.Direct ? "" : plan.NamedGroupId is { } id ? NamedExitGroupGraph.SelectionId(id) : plan.Subscription?.Id ?? "",
                 plan.Options.RoutingMode == RoutingMode.Direct ? null : plan.Node?.Id, connection.Token);
             if (_closed) return;
             // The successful session used this plan. A newer visible draft is

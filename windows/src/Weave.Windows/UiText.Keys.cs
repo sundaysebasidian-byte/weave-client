@@ -17,6 +17,7 @@ public sealed partial class UiText
     public string NameResolution => L.T("域名解析");
     public string NodeBootstrapDns => L.T("节点解析");
     public string DefaultAutomaticGroup => L.T("默认自动节点组");
+    public string NamedGroups => L.T("自定义策略组");
     public string AutomaticWindowsUpdates => L.T("自动检查更新");
     public string CheckWindowsUpdates => L.T("检查更新");
     public string NavOverview => L.T("连接");

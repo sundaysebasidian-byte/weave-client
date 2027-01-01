@@ -75,6 +75,7 @@ public sealed partial class MainWindow
         var (name, source, glyph) = selection.Kind switch
         {
             DashboardExitKind.Fixed when selection.Node is { } node => (node.DisplayName, ProfileLine(selection), ""),
+            DashboardExitKind.NamedGroup => (selection.ProfileName, L.F($"策略组 · {selection.NodeCount} 个节点"), "\uE00F"),
             DashboardExitKind.Automatic => (selection.SubsetMemberIds.Count>0 ? L.F($"自动组 · {selection.SubsetMemberIds.Count}") : L.T("自动选择"), ProfileLine(selection), "\uE00F"),
             DashboardExitKind.Empty => (L.T("导入订阅"), L.T("拖入链接、文件或二维码图片"), "\uE009"),
             DashboardExitKind.Direct => (exit.Title, "", "\uE013"),
@@ -223,8 +224,10 @@ public sealed partial class MainWindow
     private void ExitSubscriptions_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_syncingQuick || !CanChooseExit || ExitSubscriptions.SelectedItem is not SubscriptionRecord record ||
-            !_model.IsCurrentProfileReference(record) || ReferenceEquals(SubscriptionComboBox.SelectedItem, record)) return;
-        SubscriptionComboBox.SelectedItem = record;
+            !_model.IsCurrentProfileReference(record)) return;
+        ClearNamedDefaultForExplicitChoice();
+        if(!ReferenceEquals(SubscriptionComboBox.SelectedItem,record))SubscriptionComboBox.SelectedItem=record;
+        else {UpdateDashboard();MarkSettingsDirty();}
     }
 
     private void RefreshQuickNodes()
@@ -315,7 +318,7 @@ public sealed partial class MainWindow
         Strands.Height = beside ? 58 : 14;
         Strands.Opacity = beside ? 1 : 0;
         int Count(params RouteKind[] kinds) => _model.AppRoutes.Count(route => kinds.Contains(route.Target.Kind));
-        Strands.Show((Count(RouteKind.Automatic, RouteKind.FixedNode), ThemeBrush("WeaveAccentBrush")),
+        Strands.Show((Count(RouteKind.Automatic, RouteKind.FixedNode, RouteKind.NamedGroup), ThemeBrush("WeaveAccentBrush")),
             (Count(RouteKind.Direct), ThemeBrush("WeaveSuccessBrush")), (Count(RouteKind.Block), ThemeBrush("WeaveDangerBrush")));
     }
 

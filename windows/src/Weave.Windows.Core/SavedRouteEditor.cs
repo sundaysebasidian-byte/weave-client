@@ -6,7 +6,7 @@ namespace Weave.Windows.Core;
 // are driven by stable IDs, never display names or index fallbacks.
 internal static class SavedRouteEditor
 {
-    internal sealed record InitialChoice(int Mode, SubscriptionRecord? Subscription, ProxyNode? Node);
+    internal sealed record InitialChoice(int Mode, SubscriptionRecord? Subscription, ProxyNode? Node, NamedExitGroup? Named = null);
     internal sealed record Choice<T>(T Value, string Label);
 
     internal static bool HasEditableName(WindowsAppRoute route) =>
@@ -26,12 +26,20 @@ internal static class SavedRouteEditor
         return matches.Length == 1 ? matches[0] : null;
     }
 
-    internal static InitialChoice Initial(WindowsAppRoute route, IEnumerable<SubscriptionRecord> subscriptions)
+    internal static InitialChoice Initial(WindowsAppRoute route, IEnumerable<SubscriptionRecord> subscriptions, IReadOnlyList<NamedExitGroup>? groups = null)
     {
         var mode = route.Target.Kind switch
         {
-            RouteKind.Automatic => 0, RouteKind.FixedNode => 1, RouteKind.Direct => 2, RouteKind.Block => 3, _ => -1,
+            RouteKind.Automatic => 0, RouteKind.FixedNode => 1, RouteKind.Direct => 2, RouteKind.Block => 3, RouteKind.NamedGroup => 4, _ => -1,
         };
+        if (mode == 4)
+        {
+            try
+            {
+                return new(mode, null, null, Unique(groups ?? [], NamedExitGroupGraph.RouteGroup(route.Target), g => g.Id));
+            }
+            catch (InvalidDataException) { return new(mode, null, null); }
+        }
         if (mode is not (0 or 1)) return new(mode, null, null);
         var subscription = Unique(subscriptions, route.Target.SubscriptionId, item => item.Id);
         var node = mode == 1 && subscription is not null
@@ -43,6 +51,9 @@ internal static class SavedRouteEditor
         Choices(items, item => item.Id, item => item.Name);
     internal static IReadOnlyList<Choice<ProxyNode>> NodeChoices(IEnumerable<ProxyNode> items) =>
         Choices(items, item => item.Id, item => item.DisplayName);
+
+    internal static IReadOnlyList<Choice<NamedExitGroup>> GroupChoices(IEnumerable<NamedExitGroup> groups) =>
+        Choices(groups, group => group.Id, group => group.Name);
 
     private static IReadOnlyList<Choice<T>> Choices<T>(IEnumerable<T> items, Func<T, string> key,
         Func<T, string> label)
@@ -66,11 +77,24 @@ internal static class SavedRouteEditor
     }
 
     internal static bool TryTarget(int mode, SubscriptionRecord? selected, ProxyNode? node,
-        IEnumerable<SubscriptionRecord> current, [NotNullWhen(true)] out RouteTarget? target)
+        IEnumerable<SubscriptionRecord> current, [NotNullWhen(true)] out RouteTarget? target,
+        NamedExitGroup? named = null, IReadOnlyList<NamedExitGroup>? groups = null)
     {
         target = null;
         if (mode == 2) { target = RouteTarget.Direct(); return true; }
         if (mode == 3) { target = RouteTarget.Block(); return true; }
+        if (mode == 4)
+        {
+            if (named is null || groups is null ||
+                !ReferenceEquals(Unique(groups, named.Id, g => g.Id), named)) return false;
+            try
+            {
+                _ = NamedExitGroupGraph.Resolve(groups, [named.Id], current.ToArray());
+                target = RouteTarget.NamedGroup(named.Id);
+                return true;
+            }
+            catch (InvalidDataException) { return false; }
+        }
         if (mode is not (0 or 1) || selected is null ||
             !ReferenceEquals(Unique(current, selected.Id, item => item.Id), selected) || selected.Nodes.Count == 0)
             return false;
@@ -84,7 +108,7 @@ internal static class SavedRouteEditor
         first.Kind == second.Kind && (first.Kind switch
         {
             RouteKind.Direct or RouteKind.Block => true,
-            RouteKind.Automatic => string.Equals(first.SubscriptionId, second.SubscriptionId, StringComparison.Ordinal),
+            RouteKind.Automatic or RouteKind.NamedGroup => string.Equals(first.SubscriptionId, second.SubscriptionId, StringComparison.Ordinal),
             RouteKind.FixedNode => string.Equals(first.SubscriptionId, second.SubscriptionId, StringComparison.Ordinal) &&
                 string.Equals(first.NodeId, second.NodeId, StringComparison.Ordinal),
             _ => false,
@@ -92,11 +116,11 @@ internal static class SavedRouteEditor
 
     internal static bool TryReplacement(WindowsAppRoute original, IEnumerable<WindowsAppRoute> rules,
         int mode, SubscriptionRecord? subscription, ProxyNode? node, IEnumerable<SubscriptionRecord> subscriptions,
-        [NotNullWhen(true)] out WindowsAppRoute? replacement)
+        [NotNullWhen(true)] out WindowsAppRoute? replacement, NamedExitGroup? named = null, IReadOnlyList<NamedExitGroup>? groups = null)
     {
         replacement = null;
         if (!IsCurrent(original, rules) || !HasEditableName(original) ||
-            !TryTarget(mode, subscription, node, subscriptions, out var target) ||
+            !TryTarget(mode, subscription, node, subscriptions, out var target, named, groups) ||
             SameTarget(original.Target, target)) return false;
         replacement = new WindowsAppRoute
         {

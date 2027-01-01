@@ -345,7 +345,8 @@ public sealed partial class MainWindow
         var (old, next) = (ProfileReviewInput.Capture(before), ProfileReviewInput.Capture(after));
         var diff = await Task.Run(() => ProfileReviewDiff.Compare(old, next, token), token);
         var chain = ChainToggle.IsOn;
-        return old.Matches(before) && next.Matches(after) && diff.AppliesByItself(diff.Impact(_model.RoutesInUse,
+        var namedImpact=NamedGroupProfileImpact.Inspect(_model.NamedGroups?.Groups,diff);
+        return namedImpact.SafeUnattended && old.Matches(before) && next.Matches(after) && diff.AppliesByItself(diff.Impact(_model.RoutesInUse,
             (SubscriptionComboBox.SelectedItem as SubscriptionRecord)?.Id, (NodeComboBox.SelectedItem as ProxyNode)?.Id ?? _missingFixedNodeId,
             chain ? (ChainSubscription.SelectedItem as SubscriptionRecord)?.Id : null, chain ? (ChainNode.SelectedItem as ProxyNode)?.Id : null));
     }

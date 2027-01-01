@@ -32,18 +32,22 @@ public sealed partial class MainWindow
             if (!OwnsVisit() || RejectUnavailableLibrary() ||
                 !CanActOnSavedRoute(original)) return;
             var snapshot = _model.Subscriptions.ToArray();
-            var initial = SavedRouteEditor.Initial(original, snapshot);
+            var groupSnapshot = _model.NamedGroups?.Groups;
+            var initial = SavedRouteEditor.Initial(original, snapshot, groupSnapshot);
 
             var process = new TextBlock { Text = original.ProcessName, TextWrapping = TextWrapping.Wrap, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold };
             AutomationProperties.SetAutomationId(process, "SavedRouteProcess");
             var mode = new ComboBox { Header = L.T("出口类型"), HorizontalAlignment = HorizontalAlignment.Stretch,
-                ItemsSource = new[] { L.T("自动测速"), L.T("固定节点"), L.T("直连"), L.T("阻止") }, SelectedIndex = initial.Mode };
+                ItemsSource = new[] { L.T("自动测速"), L.T("固定节点"), L.T("直连"), L.T("阻止"), L.T("策略组") }, SelectedIndex = initial.Mode };
             var subscription = new ComboBox { Header = L.T("订阅"), PlaceholderText = L.T("请选择订阅"),
                 HorizontalAlignment = HorizontalAlignment.Stretch };
             var node = new ComboBox { Header = L.T("固定节点（仅固定节点时使用）"), HorizontalAlignment = HorizontalAlignment.Stretch };
             AutomationProperties.SetAutomationId(mode, "SavedRouteMode");
             AutomationProperties.SetAutomationId(subscription, "SavedRouteSubscription");
             AutomationProperties.SetAutomationId(node, "SavedRouteNode");
+            var group = new ComboBox { Header = L.T("策略组"), HorizontalAlignment = HorizontalAlignment.Stretch };
+            AutomationProperties.SetAutomationId(group, "SavedRouteNamedGroup");
+            AutomationProperties.SetName(group, L.T("策略组"));
             AutomationProperties.SetName(mode, L.T("出口类型"));
             AutomationProperties.SetName(subscription, L.T("订阅"));
             AutomationProperties.SetName(node, L.T("固定节点（仅固定节点时使用）"));
@@ -69,6 +73,8 @@ public sealed partial class MainWindow
             ProxyNode? SelectedNode() => (node.SelectedItem as ComboBoxItem)?.Tag as ProxyNode;
             Fill(subscription, SavedRouteEditor.SubscriptionChoices(snapshot), initial.Subscription);
             Fill(node, SavedRouteEditor.NodeChoices(SelectedSubscription()?.Nodes ?? []), initial.Node);
+            Fill(group, SavedRouteEditor.GroupChoices(groupSnapshot ?? []), initial.Named);
+            NamedExitGroup? SelectedGroup() => (group.SelectedItem as ComboBoxItem)?.Tag as NamedExitGroup;
 
             var status = new TextBlock { TextWrapping = TextWrapping.Wrap };
             AutomationProperties.SetAutomationId(status, "SavedRouteStatus");
@@ -78,6 +84,7 @@ public sealed partial class MainWindow
             body.Children.Add(mode);
             body.Children.Add(subscription);
             body.Children.Add(node);
+            body.Children.Add(group);
             body.Children.Add(status);
             var dialog = new ContentDialog
             {
@@ -94,11 +101,12 @@ public sealed partial class MainWindow
                 if (rebuilding) return;
                 subscription.IsEnabled = mode.SelectedIndex is 0 or 1;
                 node.IsEnabled = mode.SelectedIndex == 1;
+                group.Visibility = mode.SelectedIndex == 4 ? Visibility.Visible : Visibility.Collapsed;
                 dialog.IsPrimaryButtonEnabled = false;
                 if (!SavedRouteEditor.IsCurrent(original, _model.AppRoutes))
                     status.Text = L.T("当前规则已变化，未保存。请重新打开编辑。");
                 else if (!SavedRouteEditor.TryTarget(mode.SelectedIndex, SelectedSubscription(), SelectedNode(),
-                    _model.Subscriptions, out var selectedTarget))
+                    _model.Subscriptions, out var selectedTarget, SelectedGroup(), _model.NamedGroups?.Groups))
                     status.Text = L.T("选择有效的出口后才能保存。现有规则保持不变。");
                 else if (SavedRouteEditor.SameTarget(original.Target, selectedTarget))
                     status.Text = L.T("当前规则未改动。选择新出口即可保存。");
@@ -121,12 +129,14 @@ public sealed partial class MainWindow
                 Refresh();
             };
             node.SelectionChanged += (_, _) => Refresh();
+            group.SelectionChanged += (_, _) => Refresh();
             dialog.Opened += (_, _) =>
             {
                 if (mode.SelectedIndex is 0 or 1 && SelectedSubscription() is null)
                     subscription.Focus(FocusState.Programmatic);
                 else if (mode.SelectedIndex == 1 && SelectedNode() is null)
                     node.Focus(FocusState.Programmatic);
+                else if (mode.SelectedIndex == 4 && SelectedGroup() is null) group.Focus(FocusState.Programmatic);
                 else mode.Focus(FocusState.Programmatic);
             };
             Refresh();
@@ -139,8 +149,8 @@ public sealed partial class MainWindow
             var selectedSubscription = SelectedSubscription();
             var selectedNode = SelectedNode();
             if (!SavedRouteEditor.TryReplacement(original, _model.AppRoutes, selectedMode,
-                selectedSubscription, selectedNode, _model.Subscriptions, out var changed) ||
-                !await _model.ReplaceExactSavedRouteAsync(original, selectedMode, selectedSubscription, selectedNode))
+                selectedSubscription, selectedNode, _model.Subscriptions, out var changed, SelectedGroup(), _model.NamedGroups?.Groups) ||
+                !await _model.ReplaceExactSavedRouteAsync(original, selectedMode, selectedSubscription, selectedNode, SelectedGroup()))
             {
                 Toast(L.T("当前规则已变化，未保存。请重新打开编辑。"), MessageKind.Warning);
                 return;

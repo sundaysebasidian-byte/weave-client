@@ -1,6 +1,6 @@
 namespace Weave.Windows.Core;
 
-internal enum DashboardExitKind { Unknown, Direct, Fixed, Automatic, MissingFixed, Empty, Unselected }
+internal enum DashboardExitKind { Unknown, Direct, Fixed, Automatic, MissingFixed, Empty, Unselected, NamedGroup, MissingNamedGroup }
 internal enum DashboardExitSource { Draft, Starting, Applied, Unknown }
 
 // Presentation of the configured default exit, not an observation of the
@@ -10,6 +10,33 @@ internal sealed record DashboardExitSelection(DashboardExitKind Kind, bool? Uses
     SubscriptionRecord? Profile = null, ProxyNode? Node = null, string ProfileName = "", int NodeCount = 0)
 {
     internal bool? UsesSystemProxy { get; init; } = true;
+    internal string? NamedGroupId { get; init; }
+    internal NamedExitStrategy? GroupStrategy { get; init; }
+    internal IReadOnlyDictionary<string,int> NamedProviderCounts { get; init; } = new Dictionary<string,int>(StringComparer.Ordinal);
+
+    // Freeze a named group's display from the same source snapshot as the
+    // actual builder. Resolve exact members and required provider identities.
+    // Missing member/group is not another automatic/default exit.
+    internal static DashboardExitSelection Named(bool tun, bool systemProxy, string id,
+        IReadOnlyCollection<NamedExitGroup> groups, IReadOnlyList<SubscriptionRecord> library)
+    {
+        try
+        {
+            var all=NamedExitGroupGraph.Validate(groups);
+            if (!all.TryGetValue(id,out var group)) return MissingNamed(tun,systemProxy,id);
+            var plan=NamedExitGroupGraph.Resolve(groups,[id],library);
+            var providers=plan.RequiredSubscriptions.ToDictionary(
+                p=>"provider-"+p,p=>library.Single(record=>record.Id==p).Nodes.Count,StringComparer.Ordinal);
+            if (plan.Leaves.Length==0 || providers.Count==0) return MissingNamed(tun,systemProxy,id);
+            return new(DashboardExitKind.NamedGroup,tun,ProfileName:group.Name,NodeCount:plan.Leaves.Length)
+            { UsesSystemProxy=systemProxy, NamedGroupId=id, GroupStrategy=group.Strategy,
+              NamedProviderCounts=providers };
+        }
+        catch (InvalidDataException) { return MissingNamed(tun,systemProxy,id); }
+    }
+
+    private static DashboardExitSelection MissingNamed(bool tun,bool systemProxy,string id) =>
+        new(DashboardExitKind.MissingNamedGroup,tun) { UsesSystemProxy=systemProxy, NamedGroupId=id };
     internal IReadOnlyList<string> SubsetMemberIds { get; init; } = Array.Empty<string>();
     internal ConnectionCapture? CaptureScope => UsesTun is { } tun && UsesSystemProxy is { } proxy ? new(tun, proxy) : null;
     internal static DashboardExitSelection Unknown(bool? tun, bool? systemProxy = null) =>
@@ -81,6 +108,22 @@ internal readonly record struct DashboardExitView(DashboardExitSelection Selecti
                 var detail = Selection.ProfileName + " / " + node.DisplayName + " · " + mode;
                 return new(NodeRegion.Title(node.Name, code, language == "en"), eyebrow, protocol, last, mode,
                     AppliedHelp(detail), latencyHelp);
+            case DashboardExitKind.NamedGroup:
+                var strategy = Selection.GroupStrategy switch
+                {
+                    NamedExitStrategy.Select => T("手动选择"),
+                    NamedExitStrategy.Latency => T("最低延迟"),
+                    NamedExitStrategy.Failover => T("故障转移"),
+                    NamedExitStrategy.LoadBalance => T("负载均衡"),
+                    _ => ""
+                };
+                var groupDetail = Selection.ProfileName + " · " + strategy + " · " +
+                    L.Format($"限定 {Selection.NodeCount} 个节点",language);
+                // The title does not imply a particular active leaf; the
+                // complete authored name remains in the configured exit text.
+                return new(T("策略组"),prefix+groupDetail,"",null,mode,AppliedHelp(groupDetail+" · "+mode),null);
+            case DashboardExitKind.MissingNamedGroup:
+                return new(T("策略组不可用"),T("请重新选择策略组或修复成员"),"",null,mode,null,null);
             case DashboardExitKind.Automatic:
                 return new(T("自动"), prefix + "AUTO · " + Selection.ProfileName, "", last, mode,
                     AppliedHelp(T("自动") + " · " + Selection.ProfileName + " · " + mode +
@@ -125,6 +168,9 @@ internal sealed class SessionDashboardExit
         var matching = selection.UsesTun == endpoint.RequiresTun && selection.UsesSystemProxy == endpoint.UseSystemProxy &&
             (selection.Kind == DashboardExitKind.Direct
                 ? endpoint.ProviderNodeCounts.Count == 0
+                : selection.Kind == DashboardExitKind.NamedGroup
+                    ? selection.NodeCount>0 && selection.NamedGroupId is not null && selection.NamedProviderCounts.Count>0 &&
+                        selection.NamedProviderCounts.All(p=>endpoint.ProviderNodeCounts.TryGetValue(p.Key,out var namedCount)&&namedCount==p.Value)
                 : selection.Kind is DashboardExitKind.Fixed or DashboardExitKind.Automatic &&
                     selection.Profile is { } profile &&
                     endpoint.ProviderNodeCounts.TryGetValue("provider-" + profile.Id, out var count) && count == selection.NodeCount);
