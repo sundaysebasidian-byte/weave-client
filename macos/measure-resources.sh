@@ -132,7 +132,8 @@ on run {firstRow, rowStep}
   end tell
 end run
 APPLE
-      sleep 10
+      # Longer than pages are kept.
+      sleep 55
       measure "$name" "$state-toured" "$app"
     fi
     osascript -e 'tell application "System Events" to keystroke "w" using command down' || echo "window of $name not closed"

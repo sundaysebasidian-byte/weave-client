@@ -6,6 +6,7 @@ on:
     paths: ['.github/workflows/macos-measure.yml']
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: macos-measure
   cancel-in-progress: true
@@ -17,17 +18,18 @@ jobs:
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Released apps
+      - name: Apps
         run: |
-          for v in 0.3.0 0.4.4; do
-            mkdir "$RUNNER_TEMP/$v"
-            gh release download "macos-v$v" -p '*.zip' -D "$RUNNER_TEMP/$v"
-            ditto -x -k "$RUNNER_TEMP/$v"/*.zip "$RUNNER_TEMP/$v"
-          done
+          mkdir "$RUNNER_TEMP/0.4.4" "$RUNNER_TEMP/new"
+          gh release download macos-v0.4.4 -p '*.zip' -D "$RUNNER_TEMP/0.4.4"
+          ditto -x -k "$RUNNER_TEMP/0.4.4"/*.zip "$RUNNER_TEMP/0.4.4"
+          gh run download 53159657686 -n Weave-macOS-arm64-preview -D "$RUNNER_TEMP/new"
+          ditto -x -k "$(find "$RUNNER_TEMP/new" -name '*.zip')" "$RUNNER_TEMP/new"
       - name: Measure
         run: |
           MEASURE_TOUR=1 MEASURE_STATES=connected MEASURE_SECONDS=20 bash macos/measure-resources.sh "$RUNNER_TEMP/measured" \
-            "Weave-0.4.4=$RUNNER_TEMP/0.4.4/Weave.app" "Weave-0.4.4-painted=$RUNNER_TEMP/0.4.4/Weave.app" "Weave-0.3.0=$RUNNER_TEMP/0.3.0/Weave.app"
+            "Weave-0.4.4=$RUNNER_TEMP/0.4.4/Weave.app" "Weave-new=$RUNNER_TEMP/new/Weave.app" \
+            "Weave-0.4.4-painted=$RUNNER_TEMP/0.4.4/Weave.app" "Weave-new-painted=$RUNNER_TEMP/new/Weave.app"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
