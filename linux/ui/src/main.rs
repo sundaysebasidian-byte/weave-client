@@ -4,6 +4,8 @@ use gtk::{gdk, gio, glib, prelude::*};
 use std::{cell::RefCell, fs, io::{self, Read, Write}, path::{Path, PathBuf}, rc::Rc};
 use weave_linux_foundation::{DesktopState, Effect, Event, Phase, ProfileId, Request};
 mod catalog_ui;
+mod diagnostics_ui;
+use weave_linux_foundation::diagnostics::{DiagnosticEvent, DisplayKind, PreferenceHealth};
 #[cfg(feature = "isolated-core-fixture")]
 mod core_fixture_ui;
 
@@ -268,15 +270,15 @@ fn selected_profile(selected: Option<glib::GString>) -> Option<ProfileId> {
     }
 }
 
-fn save_preferences(state: &Rc<RefCell<AppState>>, root: &gtk::Box, status: &gtk::Label) {
+fn save_preferences(state: &Rc<RefCell<AppState>>, root: &gtk::Box, status: &gtk::Label, diagnostics: &diagnostics_ui::Diagnostics) {
     let prefs = state.borrow().preferences;
     apply_prefs(root, prefs);
     match preferences_path().map_or_else(
         || Err(io::Error::new(io::ErrorKind::NotFound, "configuration directory unavailable")),
         |path| prefs.save(&path),
     ) {
-        Ok(()) => status.set_text("已保存本地外观设置"),
-        Err(_) => status.set_text("保存未确认：请检查本地设置文件。当前界面暂时保留选择。"),
+        Ok(()) => { status.set_text("已保存本地外观设置"); diagnostics.preference_result(true); }
+        Err(_) => { status.set_text("保存未确认：请检查本地设置文件。当前界面暂时保留选择。"); diagnostics.preference_result(false); }
     }
 }
 
@@ -294,7 +296,12 @@ fn build(app: &gtk::Application) {
     let smoke = std::env::var("WEAVE_UI_SMOKE").ok();
     #[cfg(feature = "isolated-core-fixture")]
     let core_mode = smoke.as_deref() == Some("core-ui") && std::env::var_os("WEAVE_UI_CORE_FIXTURE").is_some();
-    let prefs = preferences_path().as_deref().map(Preferences::read).unwrap_or_default();
+    let (prefs, pref_health) = match preferences_path().as_deref().map(Preferences::read_checked) {
+        Some(Ok(Some(value))) => (value, PreferenceHealth::Readable),
+        Some(Ok(None)) => (Preferences::default(), PreferenceHealth::Unconfigured),
+        _ => (Preferences::default(), PreferenceHealth::Invalid),
+    };
+    let (diagnostic_page, diagnostics) = diagnostics_ui::Diagnostics::build(pref_health);
     let state = Rc::new(RefCell::new(AppState { desktop: DesktopState::new(), preferences: prefs }));
     let root = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     root.add_css_class("weave");
@@ -316,7 +323,8 @@ fn build(app: &gtk::Application) {
     let nav_profiles = gtk::Button::with_label("演示项目");
     let nav_settings = gtk::Button::with_label("设置");
     let nav_catalog = gtk::Button::with_label("本地资料");
-    for (nav, name) in [(&nav_home, "home"), (&nav_profiles, "profiles"), (&nav_catalog, "catalog"), (&nav_settings, "settings")] {
+    let nav_diagnostics = gtk::Button::with_label("诊断");
+    for (nav, name) in [(&nav_home, "home"), (&nav_profiles, "profiles"), (&nav_catalog, "catalog"), (&nav_diagnostics, "diagnostics"), (&nav_settings, "settings")] {
         nav.add_css_class("nav");
         if let Some(child) = nav.child() {
             if let Ok(text) = child.downcast::<gtk::Label>() { text.set_xalign(0.0); }
@@ -326,7 +334,7 @@ fn build(app: &gtk::Application) {
         nav.connect_clicked(move |_| stack.set_visible_child_name(name));
     }
     // Keep selection visible on all navigation paths, including keyboard.
-    let nav_items = [(nav_home.clone(), "home"), (nav_profiles.clone(), "profiles"), (nav_catalog.clone(), "catalog"), (nav_settings.clone(), "settings")];
+    let nav_items = [(nav_home.clone(), "home"), (nav_profiles.clone(), "profiles"), (nav_catalog.clone(), "catalog"), (nav_diagnostics.clone(), "diagnostics"), (nav_settings.clone(), "settings")];
     let smoke_nav = smoke.is_some();
     stack.connect_visible_child_name_notify(move |stack| {
         let current = stack.visible_child_name();
@@ -341,7 +349,7 @@ fn build(app: &gtk::Application) {
             eprintln!("WEAVE_NATIVE_NAV {}", current.unwrap_or_default());
         }
     });
-    for (action_name, shortcut, page) in [("home", "<Alt>1", "home"), ("profiles", "<Alt>2", "profiles"), ("settings", "<Alt>3", "settings"), ("catalog", "<Alt>4", "catalog")] {
+    for (action_name, shortcut, page) in [("home", "<Alt>1", "home"), ("profiles", "<Alt>2", "profiles"), ("settings", "<Alt>3", "settings"), ("catalog", "<Alt>4", "catalog"), ("diagnostics", "<Alt>5", "diagnostics")] {
         let action = gio::SimpleAction::new(action_name, None);
         let stack = stack.clone();
         action.connect_activate(move |_, _| stack.set_visible_child_name(page));
@@ -372,6 +380,7 @@ fn build(app: &gtk::Application) {
     } else { None };
     root.append(&sidebar);
     root.append(&stack);
+    stack.add_named(&page(&diagnostic_page), Some("diagnostics"));
 
     let content = gtk::Box::new(gtk::Orientation::Vertical, 16);
     content.add_css_class("content");
@@ -423,10 +432,16 @@ fn build(app: &gtk::Application) {
     {
         let state = state.clone();
         let home = home.clone();
+        let diagnostics = diagnostics.clone();
         home.picked.clone().connect_changed(move |combo| {
-            let effect = state.borrow_mut().desktop.request(Request::Select(selected_profile(combo.active_id())));
+            let choice = selected_profile(combo.active_id());
+            if state.borrow().desktop.presentation().selected != choice {
+                diagnostics.record(DiagnosticEvent::SelectionChanged);
+            }
+            let effect = state.borrow_mut().desktop.request(Request::Select(choice));
             if let Effect::Stop(attempt) = effect {
                 state.borrow_mut().desktop.observe(Event::RuntimeEnded(attempt));
+                diagnostics.record(DiagnosticEvent::DemoStopped);
             }
             refresh(&state, &home);
         });
@@ -434,10 +449,12 @@ fn build(app: &gtk::Application) {
     {
         let state = state.clone();
         let home = home.clone();
+        let diagnostics = diagnostics.clone();
         home.start.clone().connect_clicked(move |_| {
             let effect = state.borrow_mut().desktop.request(Request::Begin);
             if let Effect::Begin(attempt) = effect {
                 state.borrow_mut().desktop.observe(Event::RuntimeReady(attempt));
+                diagnostics.record(DiagnosticEvent::DemoReady);
             }
             refresh(&state, &home);
         });
@@ -445,10 +462,12 @@ fn build(app: &gtk::Application) {
     {
         let state = state.clone();
         let home = home.clone();
+        let diagnostics = diagnostics.clone();
         home.stop.clone().connect_clicked(move |_| {
             let effect = state.borrow_mut().desktop.request(Request::Stop);
             if let Effect::Stop(attempt) = effect {
                 state.borrow_mut().desktop.observe(Event::RuntimeEnded(attempt));
+                diagnostics.record(DiagnosticEvent::DemoStopped);
             }
             refresh(&state, &home);
         });
@@ -456,10 +475,12 @@ fn build(app: &gtk::Application) {
     for (button, success) in [(&home.check, true), (&home.fail, false)] {
         let state = state.clone();
         let home = home.clone();
+        let diagnostics = diagnostics.clone();
         button.connect_clicked(move |_| {
             let effect = state.borrow_mut().desktop.request(Request::Check);
             if let Effect::Check(probe) = effect {
                 state.borrow_mut().desktop.observe(Event::CheckFinished(probe, success));
+                diagnostics.record(if success { DiagnosticEvent::DemoCheckPassed } else { DiagnosticEvent::DemoCheckFailed });
             }
             refresh(&state, &home);
         });
@@ -529,9 +550,10 @@ fn build(app: &gtk::Application) {
         let root = root.clone();
         let saved = saved.clone();
         let art = home.strand.clone();
+        let diagnostics = diagnostics.clone();
         theme.connect_changed(move |combo| {
             s.borrow_mut().preferences.dark = combo.active_id().as_deref() == Some("dark");
-            save_preferences(&s, &root, &saved);
+            save_preferences(&s, &root, &saved, &diagnostics);
             art.queue_draw();
         });
     }
@@ -539,10 +561,11 @@ fn build(app: &gtk::Application) {
         let s = state.clone();
         let root = root.clone();
         let saved = saved.clone();
+        let diagnostics = diagnostics.clone();
         motion.connect_toggled(move |control| {
             control.set_label(if control.is_active() { "减弱动效偏好：开" } else { "减弱动效偏好：关" });
             s.borrow_mut().preferences.reduced_motion = control.is_active();
-            save_preferences(&s, &root, &saved);
+            save_preferences(&s, &root, &saved, &diagnostics);
         });
     }
 
@@ -550,10 +573,11 @@ fn build(app: &gtk::Application) {
         let s = state.clone();
         let root = root.clone();
         let saved = saved.clone();
+        let diagnostics = diagnostics.clone();
         renderer_choice.connect_toggled(move |control| {
             control.set_label(if control.is_active() { "低资源渲染（重启生效）：开" } else { "低资源渲染（重启生效）：关" });
             s.borrow_mut().preferences.low_resource_renderer = control.is_active();
-            save_preferences(&s, &root, &saved);
+            save_preferences(&s, &root, &saved, &diagnostics);
         });
     }
 
@@ -562,11 +586,12 @@ fn build(app: &gtk::Application) {
     let window = gtk::ApplicationWindow::builder()
         .application(app)
         .title("Weave Linux")
-        .default_width(if matches!(smoke.as_deref(), Some("narrow" | "catalog-narrow" | "catalog-import" | "renderer-enable")) { 720 } else { 1120 })
-        .default_height(if matches!(smoke.as_deref(), Some("narrow" | "catalog-narrow" | "catalog-import" | "renderer-enable")) { 600 } else { 760 })
+        .default_width(if matches!(smoke.as_deref(), Some("narrow" | "catalog-narrow" | "catalog-import" | "renderer-enable" | "diagnostics-narrow")) { 720 } else { 1120 })
+        .default_height(if matches!(smoke.as_deref(), Some("narrow" | "catalog-narrow" | "catalog-import" | "renderer-enable" | "diagnostics-narrow")) { 600 } else { 760 })
         .child(&root)
         .build();
     window.present();
+    diagnostics.set_native_environment(&window);
     #[cfg(feature = "isolated-core-fixture")]
     if let Some(harness) = core_harness {
         stack.set_visible_child_name("core-fixture");
@@ -582,6 +607,24 @@ fn build(app: &gtk::Application) {
             assert!(window.is_visible());
             let actual_renderer = window.renderer().map(|r| r.type_().name().to_owned()).unwrap_or_default();
             eprintln!("WEAVE_GSK_RENDERER {actual_renderer}");
+            if target == "diagnostics-invalid" {
+                diagnostics.set_native_environment(&window);
+                assert_eq!(pref_health, PreferenceHealth::Invalid);
+                let path = preferences_path().expect("isolated preferences");
+                let before = fs::read(&path).expect("synthetic corrupt file");
+                assert_eq!(before, b"broken synthetic preferences");
+                theme.set_active_id(Some("dark"));
+                let after = fs::read(&path).expect("preserved synthetic corrupt file");
+                assert_eq!(before, after);
+                nav_diagnostics.emit_clicked();
+                let report = diagnostics.report();
+                assert!(report.contains("本地设置不可读取；保留原文件"));
+                assert!(report.contains("设置保存未确认"));
+                assert!(report.contains("不可读取；未自动覆盖"));
+                eprintln!("WEAVE_DIAGNOSTIC_INVALID_PREFERENCES_OK preserved-bytes save-failure-visible");
+                eprintln!("WEAVE_UI_SMOKE_OK page=diagnostics width={} height={}", window.width(), window.height());
+                return;
+            }
             nav_catalog.emit_clicked();
             assert_eq!(stack.visible_child_name().as_deref(), Some("catalog"));
             catalog_harness.verify(&target);
@@ -613,7 +656,15 @@ fn build(app: &gtk::Application) {
             let stored = Preferences::read(&path);
             assert!(stored.dark && stored.reduced_motion);
             assert_eq!(stored.low_resource_renderer, target == "renderer-active");
-            if target == "renderer-enable" {
+            diagnostics.set_native_environment(&window);
+            if target == "diagnostics" || target == "diagnostics-narrow" || target == "diagnostics-clipboard" || target == "diagnostics-wayland" {
+                theme.set_active_id(Some("paper"));
+                theme.set_active_id(Some("dark"));
+                nav_diagnostics.emit_clicked();
+                assert_eq!(stack.visible_child_name().as_deref(), Some("diagnostics"));
+                diagnostics.validate_before_clear(if target == "diagnostics-wayland" { DisplayKind::Wayland } else { DisplayKind::X11 });
+                if target == "diagnostics-clipboard" { diagnostics.verify_clipboard_and_clear(); }
+            } else if target == "renderer-enable" {
                 renderer_choice.set_active(true);
                 assert!(Preferences::read(&path).low_resource_renderer);
                 eprintln!("WEAVE_RENDERER_PREFERENCE_SAVED");

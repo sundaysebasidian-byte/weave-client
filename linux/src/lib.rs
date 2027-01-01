@@ -415,3 +415,4 @@ mod tests {
 
 
 pub mod local_workspace;
+pub mod diagnostics;

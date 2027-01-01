@@ -20,9 +20,14 @@ export WEAVE_SMOKE_ROOT="$work"
 (umask 077; printf '%s\n' 'WEAVE_LINUX_SYNTHETIC_TEST_ONLY' >"$work/test-only")
 echo "WEAVE_SMOKE_ROOT_GUARD_OK"
 
-for mode in wide narrow wide-cairo paper catalog catalog-narrow catalog-import renderer-enable renderer-active; do
+for mode in wide narrow wide-cairo paper catalog catalog-narrow catalog-import diagnostics diagnostics-narrow diagnostics-clipboard diagnostics-invalid renderer-enable renderer-active; do
   renderer=()
   if [[ "$mode" == wide-cairo ]]; then renderer=(GSK_RENDERER=cairo); fi
+  if [[ "$mode" == diagnostics-invalid ]]; then
+    prefs="$XDG_CONFIG_HOME/weave-linux-prototype/preferences"
+    cp "$prefs" "$work/prior-preferences"
+    printf '%s' 'broken synthetic preferences' >"$prefs"
+  fi
   env -u GSK_RENDERER "${renderer[@]}" WEAVE_UI_SMOKE="$mode" "$binary" >"$work/$mode.log" 2>&1 &
   pid=$!
   ready=0
@@ -31,8 +36,25 @@ for mode in wide narrow wide-cairo paper catalog catalog-narrow catalog-import r
     if ! kill -0 "$pid" 2>/dev/null; then break; fi
     sleep 0.1
   done
+  if [[ "$mode" == diagnostics-clipboard ]]; then
+    clip_ready=0
+    for _ in $(seq 1 100); do
+      if grep -Fq 'WEAVE_DIAGNOSTIC_CLIPBOARD_CLEAR_OK' "$work/$mode.log"; then clip_ready=1; break; fi
+      if ! kill -0 "$pid" 2>/dev/null; then break; fi
+      sleep 0.1
+    done
+    test "$clip_ready" = 1
+  fi
   cat "$work/$mode.log"
   test "$ready" = 1
+  if [[ "$mode" == diagnostics-clipboard ]]; then
+    kill "$pid"
+    wait "$pid" 2>/dev/null || true
+    pid=''
+    continue
+  fi
+  if [[ "$mode" == diagnostics-invalid ]]; then grep -Fq 'WEAVE_DIAGNOSTIC_INVALID_PREFERENCES_OK' "$work/$mode.log"; fi
+  if [[ "$mode" == diagnostics || "$mode" == diagnostics-narrow ]]; then grep -Fq 'WEAVE_DIAGNOSTIC_REPORT_OK display=X11' "$work/$mode.log"; fi
   if [[ "$mode" == renderer-active ]]; then grep -Fq "WEAVE_RENDERER_PREFERENCE_ACTIVE actual=GskCairoRenderer" "$work/$mode.log"; fi
   mapfile -t windows < <(xdotool search --onlyvisible --name '^Weave Linux$')
   test "${#windows[@]}" = 1
@@ -41,7 +63,7 @@ for mode in wide narrow wide-cairo paper catalog catalog-narrow catalog-import r
   import -window "$window" "$work/$mode.png"
   dimensions="$(identify -format '%wx%h' "$work/$mode.png")"
   echo "WEAVE_NATIVE_SCREEN $mode $dimensions"
-  if [[ "$mode" == narrow || "$mode" == catalog-narrow || "$mode" == catalog-import || "$mode" == renderer-enable ]]; then test "$dimensions" = 720x600; else test "$dimensions" = 1120x760; fi
+  if [[ "$mode" == narrow || "$mode" == catalog-narrow || "$mode" == catalog-import || "$mode" == renderer-enable || "$mode" == diagnostics-narrow ]]; then test "$dimensions" = 720x600; else test "$dimensions" = 1120x760; fi
   awk '/^(Pss|Rss):/{print}' "/proc/$pid/smaps_rollup"
   a="$(awk '{print $14+$15}' "/proc/$pid/stat")"
   sleep 2
@@ -54,6 +76,12 @@ for mode in wide narrow wide-cairo paper catalog catalog-narrow catalog-import r
   echo "WEAVE_SCREEN_${mode}_END"
   if [[ "$mode" == wide ]]; then
     xdotool windowfocus "$window"
+    previous="$(grep -c '^WEAVE_NATIVE_NAV diagnostics$' "$work/$mode.log" || true)"
+    xdotool key --clearmodifiers alt+5
+    sleep 0.35
+    current="$(grep -c '^WEAVE_NATIVE_NAV diagnostics$' "$work/$mode.log" || true)"
+    test "$current" -gt "$previous"
+    echo "WEAVE_NATIVE_DIAGNOSTIC_KEYBOARD_OK Alt+5"
     previous="$(grep -c '^WEAVE_NATIVE_NAV settings$' "$work/$mode.log" || true)"
     xdotool key --clearmodifiers alt+3
     sleep 0.35
@@ -73,6 +101,9 @@ for mode in wide narrow wide-cairo paper catalog catalog-narrow catalog-import r
     catalog="$XDG_CONFIG_HOME/weave-linux-prototype/catalog-data/catalog"
     test -f "$catalog"
     printf '%s' 'broken synthetic fixture' >"$catalog"
+  elif [[ "$mode" == diagnostics-invalid ]]; then
+    test "$(cat "$prefs")" = 'broken synthetic preferences'
+    cp "$work/prior-preferences" "$prefs"
   elif [[ "$mode" == narrow ]]; then
     test "$(find "$XDG_CONFIG_HOME/weave-linux-prototype/catalog-data" -maxdepth 1 -type f -name 'catalog.corrupt-*' | wc -l)" -eq 1
   fi

@@ -1,0 +1,159 @@
+//! Native local diagnostic panel. Reports are generated from fixed enums only.
+use gtk::{gdk, glib, prelude::*};
+use std::{cell::RefCell, rc::Rc};
+use weave_linux_foundation::diagnostics::{DiagnosticEvent, DisplayKind, Journal, PreferenceHealth, RendererKind};
+
+#[derive(Clone)]
+pub struct Diagnostics {
+    data: Rc<RefCell<Data>>,
+    environment: gtk::Label,
+    recent: gtk::Label,
+    feedback: gtk::Label,
+    copy: gtk::Button,
+    clear: gtk::Button,
+}
+struct Data {
+    journal: Journal,
+    display: DisplayKind,
+    renderer: RendererKind,
+    prefs: PreferenceHealth,
+}
+impl Diagnostics {
+    pub fn build(prefs: PreferenceHealth) -> (gtk::Box, Self) {
+        let mut journal = Journal::default();
+        journal.record(DiagnosticEvent::SessionOpened);
+        match prefs {
+            PreferenceHealth::Readable => journal.record(DiagnosticEvent::PreferencesLoaded),
+            PreferenceHealth::Invalid => journal.record(DiagnosticEvent::PreferencesInvalid),
+            PreferenceHealth::Unconfigured => {}
+        }
+        let data = Rc::new(RefCell::new(Data {
+            journal, display: DisplayKind::Other, renderer: RendererKind::Other, prefs,
+        }));
+        let page = gtk::Box::new(gtk::Orientation::Vertical, 16);
+        page.add_css_class("content");
+        page.append(&super::label("诊断", "page-title"));
+        page.append(&super::label("了解本地界面状态。没有网络检测，不会上传任何数据。", "muted"));
+        let overview = super::card(10);
+        overview.append(&super::section_title("当前环境"));
+        let environment = super::label("", "muted");
+        overview.append(&environment);
+        page.append(&overview);
+        let history = super::card(10);
+        history.append(&super::section_title("本次操作记录"));
+        history.append(&super::label("最近 6 条。仅当前会话，最多保留 16 条固定类型事件。", "muted"));
+        let recent = super::label("", "diagnostic-history");
+        recent.set_selectable(true);
+        history.append(&recent);
+        let privacy = super::label("复制报告仅包含固定状态，不含路径、账号、订阅、节点、日志原文或用户输入。", "muted");
+        history.append(&privacy);
+        let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        row.set_homogeneous(true);
+        let copy = gtk::Button::with_label("复制完整报告");
+        let clear = gtk::Button::with_label("清空本次记录");
+        row.append(&copy);
+        row.append(&clear);
+        history.append(&row);
+        let feedback = super::label("报告仅复制到剪贴板，由你决定是否分享。", "muted");
+        history.append(&feedback);
+        page.append(&history);
+        let handle = Self { data, environment, recent, feedback, copy, clear };
+        {
+            let h = handle.clone();
+            handle.copy.connect_clicked(move |_| {
+                // The clipboard is only changed by this explicit user action.
+                if let Some(display) = gdk::Display::default() {
+                    display.clipboard().set_text(&h.report());
+                    h.feedback.set_text("完整报告已复制。未上传或发送。");
+                } else {
+                    h.feedback.set_text("无法访问当前剪贴板。没有发送报告。");
+                }
+            });
+        }
+        {
+            let h = handle.clone();
+            handle.clear.connect_clicked(move |_| {
+                h.data.borrow_mut().journal.clear();
+                h.refresh();
+                h.feedback.set_text("本次操作记录已清空；当前环境仍可查看。");
+            });
+        }
+        handle.refresh();
+        (page, handle)
+    }
+    pub fn report(&self) -> String {
+        let s = self.data.borrow();
+        s.journal.report(s.display, s.renderer, s.prefs)
+    }
+    fn refresh(&self) {
+        let s = self.data.borrow();
+        self.environment.set_text(&format!("桌面显示：{}\n实际渲染：{}\n本地设置：{}", s.display.text(), s.renderer.text(), s.prefs.text()));
+        let mut tail: Vec<_> = s.journal.events().rev().take(6).collect();
+        tail.reverse();
+        self.recent.set_text(&if tail.is_empty() {
+            "暂无本次记录".into()
+        } else {
+            tail.into_iter().map(DiagnosticEvent::text).collect::<Vec<_>>().join("\n")
+        });
+        self.clear.set_sensitive(s.journal.events().next().is_some());
+    }
+    pub fn record(&self, event: DiagnosticEvent) {
+        self.data.borrow_mut().journal.record(event);
+        self.refresh();
+    }
+    pub fn preference_result(&self, success: bool) {
+        let mut s = self.data.borrow_mut();
+        s.prefs = if success { PreferenceHealth::Readable } else { PreferenceHealth::Invalid };
+        s.journal.record(if success { DiagnosticEvent::PreferencesSaved } else { DiagnosticEvent::PreferencesSaveFailed });
+        drop(s);
+        self.refresh();
+    }
+    pub fn set_native_environment(&self, window: &gtk::ApplicationWindow) {
+        let display = window.display().type_().name().to_owned();
+        let renderer = window.renderer().map(|r| r.type_().name().to_owned()).unwrap_or_default();
+        let mut s = self.data.borrow_mut();
+        s.display = match display.as_str() {
+            "GdkX11Display" => DisplayKind::X11,
+            "GdkWaylandDisplay" => DisplayKind::Wayland,
+            _ => DisplayKind::Other,
+        };
+        s.renderer = match renderer.as_str() {
+            "GskCairoRenderer" => RendererKind::Cairo,
+            "GskGLRenderer" | "GskNglRenderer" | "GskGlRenderer" => RendererKind::Gl,
+            "GskVulkanRenderer" => RendererKind::Vulkan,
+            _ => RendererKind::Other,
+        };
+        drop(s);
+        self.refresh();
+    }
+    pub fn validate_before_clear(&self, expect_display: DisplayKind) {
+        let report = self.report();
+        assert!(report.contains("仅本地演示，不检测真实网络"));
+        assert!(report.contains("模拟核验未通过"));
+        assert!(report.contains("模拟核验通过"));
+        assert!(report.find("模拟核验未通过") < report.find("模拟核验通过"));
+        assert!(report.contains(&format!("桌面显示：{}", expect_display.text())));
+        assert!(report.contains("外观设置保存成功"));
+        assert!(report.contains("演示已停止"));
+        for forbidden in ["/home/", "/tmp/", "https://", "demo-a", "demo-b", "@", "token"] {
+            assert!(!report.contains(forbidden));
+        }
+        eprintln!("WEAVE_DIAGNOSTIC_REPORT_OK display={} bounded-typed-no-user-data failure-and-recovery", expect_display.text());
+    }
+    // A real X11 clipboard retrieval is performed after the GTK clicked signal.
+    pub fn verify_clipboard_and_clear(&self) {
+        let expected = self.report();
+        self.copy.emit_clicked();
+        let h = self.clone();
+        glib::MainContext::default().spawn_local(async move {
+            let clipboard = gdk::Display::default().expect("native display").clipboard();
+            let actual = clipboard.read_text_future().await.expect("clipboard retrieval").expect("clipboard text");
+            assert_eq!(actual.as_str(), expected.as_str());
+            h.clear.emit_clicked();
+            assert!(h.report().contains("暂无本次记录"));
+            assert!(!h.report().contains("模拟核验通过"));
+            assert!(!h.clear.is_sensitive());
+            eprintln!("WEAVE_DIAGNOSTIC_CLIPBOARD_CLEAR_OK exact-native-report cleared");
+        });
+    }
+}

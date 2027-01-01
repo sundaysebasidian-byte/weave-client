@@ -28,7 +28,7 @@ for _ in $(seq 1 100); do
 done
 cat "$work/weston.log" || true
 test "$ready" = 1
-WEAVE_UI_SMOKE=wide linux/ui/target/debug/weave-linux-desktop >"$work/app.log" 2>&1 &
+WEAVE_UI_SMOKE=diagnostics-wayland linux/ui/target/debug/weave-linux-desktop >"$work/app.log" 2>&1 &
 app_pid=$!
 ready=0
 for _ in $(seq 1 150); do
@@ -38,6 +38,7 @@ for _ in $(seq 1 150); do
 done
 cat "$work/app.log"
 test "$ready" = 1
+grep -Fq "WEAVE_DIAGNOSTIC_REPORT_OK display=Wayland" "$work/app.log"
 test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY"
 kill -0 "$app_pid"
 echo "WEAVE_WAYLAND_NATIVE_OK headless-Weston GTK-user-journey forced-Wayland"

@@ -37,3 +37,9 @@ The 24.04 acceptance job separately builds the exact earlier accepted prototype 
 The optional low-resource renderer preference selects Cairo only on the next launch of this process, unless an explicit GSK_RENDERER environment value already exists. It never changes the system or the login session. The default remains the platform renderer; actual GPU compatibility and resource behavior must be assessed on the target hardware. The test records the real native renderer type and reopens after changing the preference.
 
 Compatibility acceptance additionally exercises a headless official Weston Wayland compositor (synthetic application journey, not a physical display or accessibility certification) and a standard ARM64 Ubuntu runner for a native build and user-local launch.
+
+## Local diagnostics and recovery feedback
+
+The Diagnostics page and Alt+5 display the actual GTK display backend and renderer using a bounded set of labels. It retains at most 16 fixed event types for the current process only, including synthetic lifecycle transitions, configuration readability and preference-save results. It never records paths, account names, user-entered values, subscriptions, endpoints, system/network logs or timestamps. The visible list shows the latest six events. Copying the complete report is an explicit clipboard action, never an upload; clearing removes only this in-memory history. An unreadable preferences file remains unchanged and the UI tells the user that a new preference save was not confirmed.
+
+Native X11 acceptance checks both screen sizes, actual keyboard navigation, exact clipboard retrieval and clearing, and preserves bytes of an intentionally malformed synthetic preferences file while showing failure. The actual Weston Wayland journey independently checks its detected backend and diagnostic report. Clipboard exchange with a physical compositor and actual tray-host integration remain separate checks.
