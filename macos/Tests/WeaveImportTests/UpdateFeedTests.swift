@@ -49,7 +49,8 @@ private func listFixture() -> Data {
 
 @Test func stableMetadataUsesOnlyCanonicalOriginalReleaseAndRejectsMalformedInputs() throws {
     let old = AppVersion("0.4.2")!
-    let found = try #require(UpdateFeed.stable(in: stableFixture(), above: old))
+    let eligible = try UpdateFeed.stable(in: stableFixture(), above: old)
+    let found = try #require(eligible)
     #expect(found.version == "0.4.3" && found.size == 100)
     #expect(found.url.absoluteString == "https://github.com/sundaysebasidian-byte/weave-client/releases/download/macos-v0.4.3/Weave-macOS-0.4.3-arm64.zip")
     #expect(found.page.absoluteString == "https://github.com/sundaysebasidian-byte/weave-client/releases/tag/macos-v0.4.3")
@@ -70,7 +71,8 @@ private func listFixture() -> Data {
         let result = try await UpdateFeed.latest(above:current, fetch:{ await probe.get($0) })
         #expect(result.source == .stable)
         #expect((result.release != nil) == (current < AppVersion("0.4.3")!))
-        #expect(await probe.requests() == [UpdateFeed.stableURL])
+        let actualRequests = await probe.requests()
+        #expect(actualRequests == [UpdateFeed.stableURL])
     }
 }
 
@@ -82,7 +84,8 @@ private func listFixture() -> Data {
         let probe = UpdateSourceProbe(metadata:bad,list:api)
         let found = try await UpdateFeed.latest(above:AppVersion("0.4.2")!,fetch:{ await probe.get($0) })
         #expect(found.source == .githubAPI && found.release?.sha256 == String(repeating:"b",count:64))
-        #expect(await probe.requests() == [UpdateFeed.stableURL, UpdateFeed.releaseListURL])
+        let actualRequests = await probe.requests()
+        #expect(actualRequests == [UpdateFeed.stableURL, UpdateFeed.releaseListURL])
     }
 }
 
@@ -92,5 +95,6 @@ private func listFixture() -> Data {
     await #expect(throws: (any Error).self) {
         try await UpdateFeed.latest(above:AppVersion("0.4.2")!,fetch:{ await probe.get($0) })
     }
-    #expect(await probe.requests() == [UpdateFeed.stableURL, UpdateFeed.releaseListURL])
+    let actualRequests = await probe.requests()
+    #expect(actualRequests == [UpdateFeed.stableURL, UpdateFeed.releaseListURL])
 }
