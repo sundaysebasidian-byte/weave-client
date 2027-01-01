@@ -1,0 +1,105 @@
+name: macOS exact proxy dictionary ownership and core resource probe
+on:
+  push:
+    branches: [qa/macos-044-proxy-ownership-probe-0101]
+    paths: ['.github/workflows/macos-044-proxy-ownership-probe.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  probe:
+    if: github.repository_id == '1335945585' && github.repository_owner_id == '292981763' && github.actor_id == '292981763' && github.event.before == 'df1e8c762e5c64ce6df16af9889d4d360e1a787a' && !github.event.created && !github.event.deleted && !github.event.forced && github.run_attempt == 1
+    runs-on: macos-26
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.13'
+      - name: Guard exact parent and disposable host
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          test "$(git rev-parse HEAD^)" = df1e8c762e5c64ce6df16af9889d4d360e1a787a
+          test "$(git diff --name-only HEAD^ HEAD -- macos/Sources macos/Resources core-lock.properties)" = ''
+          test -z "$(pgrep -x WeaveMac || true)"
+          test -z "$(pgrep -x mihomo || true)"
+          test -z "$(pgrep -x WeaveCoreServiceHost || true)"
+          mkdir -p "$RUNNER_TEMP/resource-proof" "$RUNNER_TEMP/new"
+      - name: Reuse proven trial binary for independent core-only screen
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          artifact-ids: '18397716666'
+          run-id: '53128692595'
+          repository: 'sundaysebasidian-byte/weave-client'
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/verified-trial
+      - name: Exact binary admission
+        run: |
+          set -euo pipefail
+          python - "$RUNNER_TEMP" <<'PY'
+          from pathlib import Path
+          import sys,hashlib,json,zipfile
+          root=Path(sys.argv[1]); trial=root/'verified-trial'
+          a=[p for p in trial.rglob('Weave-macos-arm64.zip') if p.is_file()]
+          assert len(a)==1
+          a=a[0];assert a.stat().st_size==25182900 and hashlib.sha256(a.read_bytes()).hexdigest()=='fb9d1c178e36de36619215d2a0a7e7f246ea20489bf354f57714a50f4ef1f412'
+          m=json.loads(a.with_name('manifest.json').read_text())
+          assert m['source_commit']=='df1e8c762e5c64ce6df16af9889d4d360e1a787a' and m['source_dirty'] is False
+          with zipfile.ZipFile(a) as z: assert z.testzip() is None
+          (root/'trial-path').write_text(str(a)+'\n')
+          PY
+          ditto -x -k "$(cat "$RUNNER_TEMP/trial-path")" "$RUNNER_TEMP/new"
+          codesign --verify --deep --strict "$RUNNER_TEMP/new/Weave.app"
+      - name: Actual user-level native dictionary insertion/restore, no live proxy enabled
+        run: |
+          set -euo pipefail
+          tools=macos/Tools/PresentationQA
+          swiftc "$tools/network-state.swift" -o "$RUNNER_TEMP/network-state"
+          swiftc "$tools/proxy-ownership-probe.swift" -o "$RUNNER_TEMP/proxy-ownership-probe"
+          python - "$RUNNER_TEMP" <<'PY'
+          from pathlib import Path
+          import sys,json,hashlib,subprocess
+          root=Path(sys.argv[1]);out=root/'resource-proof'
+          def state():
+            def digest(*args):return hashlib.sha256(subprocess.check_output(args)).hexdigest()
+            return {'typed':json.loads(subprocess.check_output([root/'network-state'],text=True)),
+             'scutil':digest('scutil','--proxy'),'defaultKeychain':digest('security','default-keychain','-d','user'),
+             'keychainList':digest('security','list-keychains','-d','user')}
+          before=state()
+          try:
+            p=subprocess.run([root/'proxy-ownership-probe'],timeout=45,capture_output=True,text=True)
+            try:result=json.loads(p.stdout)
+            except ValueError:result={'output':p.stdout[-600:],'stderr':p.stderr[-350:]}
+            exitcode=p.returncode
+          except subprocess.TimeoutExpired:
+            result={'timeout':True};exitcode=124
+          after=state()
+          retired=all(subprocess.run(['pgrep','-x',name],capture_output=True).returncode==1
+                      for name in ('WeaveMac','mihomo','WeaveCoreServiceHost'))
+          cleanup={'serviceRetired':retired,'fixtureKeychainRestored':before['defaultKeychain']==after['defaultKeychain'] and before['keychainList']==after['keychainList'],
+                   'ownedAppsRetired':retired,'networkTypedRestored':before['typed']==after['typed'],
+                   'rawScutilDigestEqual':before['scutil']==after['scutil'],'scope':'no app, service, keychain or user device mutation'}
+          (out/'cleanup.json').write_text(json.dumps(cleanup,sort_keys=True)+'\n')
+          receipt={'nativeExit':exitcode,'nativeResult':result,'cleanup':cleanup}
+          (out/'proxy-native-probe.json').write_text(json.dumps(receipt,sort_keys=True)+'\n')
+          print(json.dumps(receipt,sort_keys=True))
+          assert all(cleanup[k] for k in ('serviceRetired','fixtureKeychainRestored','ownedAppsRetired','networkTypedRestored','rawScutilDigestEqual'))
+          assert exitcode==0 and result.get('successful') is True and result.get('finalDictionaryExact') is True
+          PY
+      - name: Independent core-only fixed tuning A/B even if native API denied cleanly
+        if: always()
+        run: |
+          set -euo pipefail
+          test -s "$RUNNER_TEMP/resource-proof/cleanup.json"
+          python macos/Tools/PresentationQA/core-micro.py "$RUNNER_TEMP/resource-proof"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Weave-macOS-044-exact-proxy-api-and-core-probe
+          path: ${{ runner.temp }}/resource-proof
+          retention-days: 7
+          if-no-files-found: warn
