@@ -466,11 +466,15 @@
                                     </Grid>
                                     <ComboBox x:Name="RouteTargetModeComboBox" Header="{Binding ExitType, Source={StaticResource UiText}}" SelectionChanged="RouteTargetModeComboBox_SelectionChanged"/>
                                 </local:ResponsiveGrid>
-                                <local:ResponsiveGrid ColumnSpacing="14" RowSpacing="14" MinColumnWidth="220">
-                                    <ComboBox x:Name="RouteSubscriptionComboBox" Header="{Binding Subscriptions, Source={StaticResource UiText}}" PlaceholderText="{Binding SelectASubscription, Source={StaticResource UiText}}" DisplayMemberPath="Name" SelectionChanged="RouteSubscriptionComboBox_SelectionChanged"/>
-                                    <ComboBox x:Name="RouteNodeComboBox" Header="{Binding NodeSpecificNodeRoutingOnly, Source={StaticResource UiText}}" DisplayMemberPath="DisplayName"/>
-                                    <ComboBox x:Name="RouteNamedGroupComboBox" DisplayMemberPath="Label" Visibility="Collapsed" AutomationProperties.AutomationId="RouteNamedGroupComboBox"/>
-                                </local:ResponsiveGrid>
+                                <!-- The active route picker has a stable standard Grid slot. Do not insert a
+                                     formerly collapsed third child into ResponsiveGrid's measured roster. -->
+                                <Grid x:Name="RouteTargetDetails">
+                                    <local:ResponsiveGrid x:Name="RouteNodeOptionsGrid" ColumnSpacing="14" RowSpacing="14" MinColumnWidth="220">
+                                        <ComboBox x:Name="RouteSubscriptionComboBox" Header="{Binding Subscriptions, Source={StaticResource UiText}}" PlaceholderText="{Binding SelectASubscription, Source={StaticResource UiText}}" DisplayMemberPath="Name" SelectionChanged="RouteSubscriptionComboBox_SelectionChanged"/>
+                                        <ComboBox x:Name="RouteNodeComboBox" Header="{Binding NodeSpecificNodeRoutingOnly, Source={StaticResource UiText}}" DisplayMemberPath="DisplayName"/>
+                                    </local:ResponsiveGrid>
+                                    <ComboBox x:Name="RouteNamedGroupComboBox" DisplayMemberPath="Label" HorizontalAlignment="Stretch" Visibility="Collapsed" AutomationProperties.AutomationId="RouteNamedGroupComboBox"/>
+                                </Grid>
                                 <Button x:Name="RouteSaveButton" IsEnabled="False" Style="{StaticResource SmallPillButton}" Click="AddRouteButton_Click" HorizontalAlignment="Right"><TextBlock Style="{StaticResource ButtonLabel}" FontSize="13" Text="{Binding SaveRule, Source={StaticResource UiText}}"/></Button>
                             </StackPanel>
                         </local:CollapsibleSection>

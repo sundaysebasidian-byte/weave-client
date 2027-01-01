@@ -330,9 +330,21 @@ public sealed partial class MainWindow : Window
     private void RouteTargetModeComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (!_initialized) return;
-        RouteNodeComboBox.IsEnabled = RouteTargetModeComboBox.SelectedIndex == 1;
-        RouteSubscriptionComboBox.IsEnabled = RouteTargetModeComboBox.SelectedIndex is 0 or 1;
-        RouteNamedGroupComboBox.Visibility = RouteTargetModeComboBox.SelectedIndex == 4 ? Visibility.Visible : Visibility.Collapsed;
+        var mode = RouteTargetModeComboBox.SelectedIndex;
+        RouteNodeComboBox.IsEnabled = mode == 1;
+        RouteSubscriptionComboBox.IsEnabled = mode is 0 or 1;
+        var named = mode == 4;
+        var nodeVisibility = named ? Visibility.Collapsed : Visibility.Visible;
+        var groupVisibility = named ? Visibility.Visible : Visibility.Collapsed;
+        if (RouteNodeOptionsGrid.Visibility != nodeVisibility || RouteNamedGroupComboBox.Visibility != groupVisibility)
+        {
+            // Swap two stable children of a standard Grid rather than changing the
+            // ResponsiveGrid child roster during a real native ComboBox selection.
+            RouteNodeOptionsGrid.Visibility = nodeVisibility;
+            RouteNamedGroupComboBox.Visibility = groupVisibility;
+            RouteTargetDetails.InvalidateMeasure();
+            RouteEditor.InvalidateMeasure();
+        }
         RefreshRouteNamedGroupChoices();
         if (RouteTargetModeComboBox.SelectedIndex != 1)
         {
