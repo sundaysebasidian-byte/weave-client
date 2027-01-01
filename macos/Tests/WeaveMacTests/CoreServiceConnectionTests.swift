@@ -81,6 +81,36 @@ struct CoreServiceConnectionTests {
         #expect(fixture.channel.requests.last == .stop)
     }
 
+    @Test func pausedHistoryKeepsLinkAndWatcherLiveWithoutRetainingCounters() async throws {
+        let fixture = Fixture()
+        let name = "WeavePausedController.\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(name)
+        defer {
+            defaults.removePersistentDomain(forName: name)
+            try? FileManager.default.removeItem(at: folder)
+        }
+        let store = TrafficStore(directory: folder, defaults: defaults)
+        store.setRetention(.paused)
+        fixture.controller.traffic = store
+        fixture.start()
+        try await wait { fixture.controller.reading.latency == .milliseconds(46) }
+        #expect(fixture.controller.state == .tun)
+        #expect(!fixture.channel.requests.contains(.traffic))
+        #expect(!fixture.channel.requests.contains(.snapshot))
+        #expect(!fixture.channel.requests.contains(.connections))
+        fixture.controller.watchingConnections = true
+        try await wait { fixture.channel.requests.contains(.connections) }
+        #expect(fixture.channel.requests.contains(.traffic))
+        #expect(store.ledger.days.isEmpty)
+        fixture.controller.watchingConnections = false
+        let finalSnapshots = fixture.channel.requests.filter { $0 == .snapshot }.count
+        await fixture.controller.stop()
+        #expect(fixture.controller.state == .stopped)
+        #expect(fixture.channel.requests.filter { $0 == .snapshot }.count == finalSnapshots)
+        #expect(store.ledger.days.isEmpty)
+    }
+
     @Test func filteredCloseRejectsMalformedIDsAndStaleSessionsBeforeRPC() async throws {
         let fixture = Fixture()
         fixture.start()

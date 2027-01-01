@@ -79,10 +79,25 @@ struct TrafficArchiveTests {
         #expect(store.policyEpoch != resumed)
         store.recordSnapshot(totalUpload: 9, totalDownload: 600, connections: [connection("A",600)], epoch: resumed)
         #expect(store.ledger.days.isEmpty)
-        store.recordSnapshot(totalUpload: 9, totalDownload: 600, connections: [connection("A",600)], epoch: store.policyEpoch)
+        store.recordSnapshot(totalUpload: 9, totalDownload: 600, connections: [connection("A",600), connection("unknown",4000)], epoch: store.policyEpoch)
+        #expect(attributed(store) == 80)
+        #expect(store.ledger.days[TrafficStore.day(fixture.date)]?.download == 80)
+        store.recordSnapshot(totalUpload: 10, totalDownload: 610, connections: [connection("A",610), connection("unknown",4005)], epoch: store.policyEpoch)
+        #expect(attributed(store) == 95)
+        #expect(store.ledger.days[TrafficStore.day(fixture.date)]?.download == 90)
+    }
+
+    @Test func clearBeforeFirstActualTotalBaselinesUnknownHistory() throws {
+        let fixture = try Fixture()
+        defer { fixture.close() }
+        let store = fixture.store()
+        store.clear()
+        let epoch = store.policyEpoch
+        store.recordSnapshot(totalUpload: 10, totalDownload: 4000, connections: [connection("unknown",4000)], epoch: epoch)
         #expect(store.ledger.days.isEmpty)
-        store.recordSnapshot(totalUpload: 10, totalDownload: 610, connections: [connection("A",610)], epoch: store.policyEpoch)
-        #expect(attributed(store) == 10)
+        store.recordSnapshot(totalUpload: 10, totalDownload: 4005, connections: [connection("unknown",4005)], epoch: epoch)
+        #expect(attributed(store) == 5)
+        #expect(store.ledger.days[TrafficStore.day(fixture.date)]?.download == 5)
     }
 
     @Test func retentionUsesCalendarDaysAndPauseKeepsExistingArchiveAcrossRestart() throws {

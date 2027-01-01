@@ -96,6 +96,7 @@ private let connectionPresentationTranslations = """
 
 // Routing safety and traffic privacy, same eleven language columns.
 private let archiveAndRoutingTranslations = """
+确定	確定	OK	OK	OK	OK	확인	ОК	Aceptar	موافق	ठीक है
 策略组仍被引用，请先更换出口	策略組仍被引用，請先更換出口	Group is still referenced. Change its exits first.	グループは使用中です。先に経路を変更してください。	Le groupe est encore utilisé. Changez d’abord ses sorties.	Gruppe wird verwendet. Zuerst Ausgänge ändern.	그룹을 사용 중입니다. 먼저 출구를 변경하세요.	Группа ещё используется. Сначала измените выходы.	El grupo sigue en uso. Cambia primero sus salidas.	المجموعة قيد الاستخدام. غيّر المخارج أولاً.	समूह अभी उपयोग में है। पहले निकास बदलें।
 不可用：%@	不可用：%@	Unavailable: %@	利用不可：%@	Indisponible : %@	Nicht verfügbar: %@	사용할 수 없음: %@	Недоступно: %@	No disponible: %@	غير متاح: %@	अनुपलब्ध: %@
 固定节点不可用；选择新节点或第一个可用节点。	固定節點不可用；選擇新節點或第一個可用節點。	Pinned node is unavailable. Select another or the first available.	固定ノードは利用できません。別のノードまたは最初の利用可能なノードを選択してください。	Nœud fixé indisponible. Choisissez-en un autre ou le premier disponible.	Fester Knoten nicht verfügbar. Anderen oder ersten verfügbaren wählen.	고정 노드를 사용할 수 없습니다. 다른 노드 또는 첫 가용 노드를 선택하세요.	Закреплённый узел недоступен. Выберите другой или первый доступный.	Nodo fijado no disponible. Elige otro o el primero disponible.	العقدة المثبتة غير متاحة. اختر أخرى أو أول عقدة متاحة.	पिन किया गया नोड अनुपलब्ध है। दूसरा या पहला उपलब्ध नोड चुनें।

@@ -520,7 +520,7 @@ final class MihomoController: ObservableObject {
                 let epoch = self.traffic?.policyEpoch
                 // Paused archive + no interested window means no traffic or
                 // connection polls. Latency requests and link ownership remain live.
-                if !archive && !self.live.watched && !self.watchingConnections {
+                if self.traffic?.recording == false && !self.live.watched && !self.watchingConnections {
                     intervalRates = TrafficInterval()
                     await self.rest(for: .seconds(10))
                     continue

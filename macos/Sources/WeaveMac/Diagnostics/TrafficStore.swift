@@ -54,6 +54,7 @@ final class TrafficStore: ObservableObject {
     private var seen: UInt64 = 0
     private var completeHistory = true
     private var skipTotalsOnce = false
+    private var hasObservedTotals = false
     private var totals: (upload: UInt64, download: UInt64) = (0, 0)
     private var saved = Date.distantPast
     private var changed = false
@@ -159,6 +160,7 @@ final class TrafficStore: ObservableObject {
         var countedBytes = false
         let before = totals
         totals = (totalUpload, totalDownload)
+        hasObservedTotals = true
         if skipTotalsOnce {
             skipTotalsOnce = false
         } else {
@@ -216,6 +218,7 @@ final class TrafficStore: ObservableObject {
         seen = 0
         completeHistory = true
         skipTotalsOnce = false
+        hasObservedTotals = false
         totals = (0, 0)
     }
 
@@ -225,12 +228,12 @@ final class TrafficStore: ObservableObject {
     }
 
     func clear() {
-        // The interval before the next real sample is ambiguous at clear.
-        // Do not reintroduce any pre-clear cumulative or returning connection bytes.
+        // Retire stale in-flight polls. Keep the last known cumulative and per-ID
+        // baselines: known connections may keep growing after clear, but an unknown
+        // ID may predate it. When no actual total was observed, baseline the next one.
         policyEpoch &+= 1
         if recording {
-            skipTotalsOnce = true
-            counted.removeAll(keepingCapacity: true)
+            if !hasObservedTotals { skipTotalsOnce = true }
             completeHistory = false
         }
         ledger = TrafficLedger()
