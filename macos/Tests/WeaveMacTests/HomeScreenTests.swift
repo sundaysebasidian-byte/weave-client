@@ -4,6 +4,8 @@ import ImageIO
 import SwiftUI
 import Testing
 import WeaveCoreRuntime
+import WeaveCoreBroker
+import WeaveImport
 @testable import WeaveMac
 
 @Suite("Home screen", .serialized) @MainActor
@@ -485,6 +487,51 @@ struct HomeScreenTests {
                     to: directory.appendingPathComponent("painted-settings-\(palette)-\(appearance == .aqua ? "light" : "dark").png"))
             }
         }
+    }
+
+    /// Actual native view of the same archive used by the controller;
+    /// no fixture-only copy of its controls or history chart.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["WEAVE_UI_SNAPSHOT_DIR"] != nil))
+    func trafficArchivePrivacySnapshots() throws {
+        let directory = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["WEAVE_UI_SNAPSHOT_DIR"]))
+        let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("WeaveTrafficPictures-\(UUID())")
+        let suite = "WeaveTrafficPictures.\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: scratch)
+            Localization.current = .zhHans
+        }
+        let store = TrafficStore(directory: scratch, defaults: defaults)
+        let c = CoreConnection(id: "sample", host: "example.invalid", port: 443, network: "tcp",
+            process: "/Applications/Safari.app/Contents/MacOS/Safari", exit: "香港 01",
+            rule: "", upload: 2_000_000, download: 28_000_000, started: 1)
+        store.recordSnapshot(totalUpload: 2_000_000, totalDownload: 28_000_000, connections: [c])
+        #expect(!store.ledger.days.isEmpty)
+        for (name, retention, language, appearance) in [
+            ("active", TrafficRetention.days30, WeaveLanguage.zhHans, NSAppearance.Name.aqua),
+            ("paused", .paused, .en, .darkAqua)
+        ] {
+            store.setRetention(retention)
+            Localization.current = language
+            try render(WeaveShell(destination: .constant(.diagnostics)) {
+                WeavePage { TrafficView(store: store) }.padding(.top, 52)
+            }, size: NSSize(width: 1080, height: 940), appearance: appearance,
+            to: directory.appendingPathComponent("traffic-privacy-\(name).png"))
+        }
+        #expect(!store.recording)
+        #expect(!store.ledger.days.isEmpty)
+    }
+
+    /// A real public metadata read via the production lookup on a hosted Mac.
+    /// The actual previous-client/native original signature gates remain separate.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["WEAVE_UI_SNAPSHOT_DIR"] != nil))
+    func publicStaticMacFeedDoesNotRequireReleaseListAPI() async throws {
+        let lookup = try await UpdateFeed.latest(above: AppVersion("0.0.0")!)
+        #expect(lookup.source == .stable)
+        let found = try #require(lookup.release)
+        #expect(found.sha256.utf8.count == 64 && found.size > 0)
+        print("ACTUAL_PUBLIC_MAC_STABLE", found.version, found.size, found.sha256)
     }
 
     private struct MemoryKey: SubscriptionKeyStore {

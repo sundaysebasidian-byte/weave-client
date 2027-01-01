@@ -135,16 +135,9 @@ final class AppUpdater: ObservableObject {
         }
         state = .checking
         do {
-            var request = URLRequest(url: URL(string: "https://api.github.com/repos/\(UpdateFeed.repository)/releases?per_page=50")!,
-                                     cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
-            request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-            request.setValue("Weave-Update", forHTTPHeaderField: "User-Agent")
-            let (data, response) = try await URLSession.shared.data(for: request)
-            guard (response as? HTTPURLResponse)?.statusCode == 200, data.count <= 4 * 1024 * 1024 else {
-                throw WeaveMacError.message("暂时无法读取更新列表，请稍后再试")
-            }
             guard let current = AppVersion(Self.currentVersion) else { throw WeaveMacError.message("更新列表格式无效") }
-            guard let found = try UpdateFeed.newest(in: data, above: current) else {
+            let lookup = try await UpdateFeed.latest(above: current)
+            guard let found = lookup.release else {
                 checked()
                 state = .upToDate
                 return

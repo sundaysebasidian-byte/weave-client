@@ -119,7 +119,7 @@ final class AppModel: ObservableObject {
         self.ruleStore = ruleStore
         self.overrideStore = overrideStore
         self.policyStore = policyStore
-        self.traffic = traffic ?? TrafficStore()
+        self.traffic = traffic ?? TrafficStore(defaults: defaults)
         preferences = AppPreferences(defaults: defaults)
         updater = AppUpdater(defaults: defaults)
         let saved = defaults.data(forKey: Self.routingKey).flatMap { try? JSONDecoder().decode(RoutingSettings.self, from: $0) }
@@ -231,6 +231,9 @@ final class AppModel: ObservableObject {
     }
 
     var selectionIssue: String? {
+        if routing.mode != .direct, let id = routing.mainGroup, exitMissing(.group(id)) {
+            return L("默认出口的策略组没有可用节点，请重新选择")
+        }
         if selectedSubscriptionID != nil && selectedSubscription == nil { return "上次选择的订阅已不存在，请重新选择" }
         if !nodeCacheLoading, let selectedNodeName, !selectedNodes.contains(selectedNodeName) {
             return L("固定节点“%@”已不存在，请选择新节点或明确选择自动模式", ClashNodeNames.display(selectedNodeName))
@@ -582,7 +585,7 @@ final class AppModel: ObservableObject {
     func exitMissing(_ choice: ExitChoice) -> Bool {
         if case let .group(id) = choice {
             guard let group = routing.groups.first(where: { $0.id == id }) else { return true }
-            return !nodeCacheLoading && group.resolve(nodeCache).isEmpty
+            return !nodeCacheLoading && !group.usable(nodeCache)
         }
         guard let id = choice.subscriptionID else { return false }
         guard subscriptions.contains(where: { $0.id == id }) else { return true }
@@ -606,9 +609,9 @@ final class AppModel: ObservableObject {
     }
 
     func removeGroup(_ id: UUID) {
+        guard !routing.groupInUse(id) else { return }
         updateRouting { settings in
             settings.groups.removeAll { $0.id == id }
-            if settings.mainGroup == id { settings.mainGroup = nil }
         }
     }
 
@@ -1031,7 +1034,7 @@ final class AppModel: ObservableObject {
         let routes = routing.apps.map(\.exit) + routing.rules.map(\.exit) + Array(routing.services.values) + routing.ruleSets.map(\.exit)
         for case let .node(subscription, name) in routes where subscription == id { result.insert(name) }
         for group in routing.groups {
-            for node in group.members + group.hops where node.subscription == id { result.insert(node.node) }
+            for node in group.pinnedNodes where node.subscription == id { result.insert(node.node) }
         }
         return result
     }
@@ -1050,7 +1053,7 @@ final class AppModel: ObservableObject {
             return "分流规则指定的节点已不存在，请在分流页重新选择"
         }
         for group in routing.groups {
-            for node in group.members + group.hops where node.subscription == value.id && !names.contains(node.node) {
+            for node in group.pinnedNodes where node.subscription == value.id && !names.contains(node.node) {
                 return "策略组里的节点已不存在，请重新编辑策略组"
             }
         }

@@ -78,7 +78,7 @@ public struct TrafficLedger: Codable, Equatable, Sendable {
         public var download: Int64 = 0
         public var apps: [String: Int64] = [:]
         public var exits: [String: Int64] = [:]
-        public var total: Int64 { upload + download }
+        public var total: Int64 { TrafficLedger.saturatingSum(upload, download) }
         public init() {}
     }
 
@@ -89,18 +89,46 @@ public struct TrafficLedger: Codable, Equatable, Sendable {
 
     public init() {}
 
-    public mutating func add(day: String, upload: Int64, download: Int64) {
-        days[day, default: Day()].upload += max(0, upload)
-        days[day, default: Day()].download += max(0, download)
-        while days.count > Self.keptDays, let oldest = days.keys.min() { days[oldest] = nil }
+    public static func saturatingSum(_ a: Int64, _ b: Int64) -> Int64 {
+        let sum = max(0, a).addingReportingOverflow(max(0, b))
+        return sum.overflow ? Int64.max : sum.partialValue
+    }
+
+    public mutating func add(day: String, upload: Int64, download: Int64, limit: Int? = TrafficLedger.keptDays) {
+        var value = days[day, default: Day()]
+        value.upload = Self.saturatingSum(value.upload, upload)
+        value.download = Self.saturatingSum(value.download, download)
+        days[day] = value
+        prune(before: nil, limit: limit)
+    }
+
+    /// Retention is chosen by the caller. Nil retains all recorded dates.
+    @discardableResult public mutating func prune(before cutoff: String?, limit: Int? = nil) -> Bool {
+        let count = days.count
+        if let cutoff {
+            let expired = days.keys.filter { $0 < cutoff }
+            for day in expired { days[day] = nil }
+        }
+        if let limit, days.count > max(0, limit) {
+            let expired = days.keys.sorted().prefix(days.count - max(0, limit))
+            for day in expired { days[day] = nil }
+        }
+        return days.count != count
     }
 
     public mutating func attribute(day: String, app: String, exit: String, bytes: Int64) {
-        guard bytes > 0 else { return }
+        attribute(day: day, samples: [(app, exit, bytes)])
+    }
+
+    /// A complete snapshot changes the day's dictionaries in one pass.
+    public mutating func attribute(day: String, samples: [(app: String, exit: String, bytes: Int64)]) {
+        guard !samples.isEmpty else { return }
         var value = days[day, default: Day()]
-        for (name, path) in [(app, \Day.apps), (exit, \Day.exits)] where !name.isEmpty {
-            let key = value[keyPath: path][name] != nil || value[keyPath: path].count < Self.maxNames ? name : "…"
-            value[keyPath: path][key, default: 0] += bytes
+        for sample in samples where sample.bytes > 0 {
+            for (name, path) in [(sample.app, \Day.apps), (sample.exit, \Day.exits)] where !name.isEmpty {
+                let key = value[keyPath: path][name] != nil || value[keyPath: path].count < Self.maxNames ? name : "…"
+                value[keyPath: path][key] = Self.saturatingSum(value[keyPath: path][key] ?? 0, sample.bytes)
+            }
         }
         days[day] = value
     }
@@ -110,7 +138,7 @@ public struct TrafficLedger: Codable, Equatable, Sendable {
         guard let now = days[today], now.total >= 1 << 30 else { return false }
         let before = days.keys.filter { $0 < today }.sorted().suffix(7).map { days[$0]!.total }
         guard before.count >= 3 else { return false }
-        return now.total > 3 * before.reduce(0, +) / Int64(before.count)
+        return Double(now.total) > 3 * before.map { Double($0) }.reduce(0, +) / Double(before.count)
     }
 
     public func csv() -> String {

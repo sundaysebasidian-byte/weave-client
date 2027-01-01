@@ -29,6 +29,30 @@ public enum UpdateFeed {
     public static let tagPrefix = "macos-v"
     public static let repository = "sundaysebasidian-byte/weave-client"
     public static let maxPackageBytes = 300 * 1024 * 1024
+    public static let stableURL = URL(string: "https://sundaysebasidian-byte.github.io/weave-client/macos-stable.json")!
+    public static let releaseListURL = URL(string: "https://api.github.com/repos/\(repository)/releases?per_page=50")!
+    public static let maxStableBytes = 4096
+    public static let maxListBytes = 4 * 1024 * 1024
+
+    public enum Source: String, Sendable, Equatable { case stable, githubAPI }
+    public struct Lookup: Sendable {
+        public let release: Release?
+        public let source: Source
+    }
+    public struct Response: Sendable {
+        public let data: Data
+        public let status: Int
+        public let finalURL: URL?
+        public init(data: Data, status: Int, finalURL: URL?) {
+            self.data = data; self.status = status; self.finalURL = finalURL
+        }
+    }
+    private struct Stable: Decodable {
+        let schema: Int
+        let version: String
+        let size: Int
+        let sha256: String
+    }
 
     public struct Release: Equatable, Sendable {
         public let version: String
@@ -39,6 +63,63 @@ public enum UpdateFeed {
     }
 
     public static func assetName(_ version: String) -> String { "Weave-macOS-\(version)-arm64.zip" }
+
+    /// The static publication pointer is bounded metadata, not authority to
+    /// bypass package trust. Canonical URLs are rebuilt locally; the updater
+    /// still checks the exact byte count, SHA-256, version and original signer.
+    public static func stable(in data: Data, above current: AppVersion) throws -> Release? {
+        guard !data.isEmpty, data.count <= maxStableBytes else {
+            throw ImportFailure("更新列表格式无效")
+        }
+        let entry = try JSONDecoder().decode(Stable.self, from: data)
+        let digest = entry.sha256.lowercased()
+        guard entry.schema == 1, let version = AppVersion(entry.version),
+              version.pre.isEmpty, version.description == entry.version,
+              entry.size > 0, entry.size <= maxPackageBytes,
+              digest.utf8.count == 64,
+              digest.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else {
+            throw ImportFailure("更新列表格式无效")
+        }
+        guard version > current else { return nil }
+        let tag = tagPrefix + entry.version
+        let name = assetName(entry.version)
+        let url = URL(string: "https://github.com/\(repository)/releases/download/\(tag)/\(name)")!
+        let page = URL(string: "https://github.com/\(repository)/releases/tag/\(tag)")!
+        return Release(version: entry.version, url: url, sha256: digest, size: entry.size, page: page)
+    }
+
+    /// The regular public static pointer is authoritative, even if it names
+    /// the installed version. If it is unavailable or invalid, retain the
+    /// original public release-list path. No tokens, retries or alternate hosts.
+    public static func latest(above current: AppVersion) async throws -> Lookup {
+        try await latest(above: current, fetch: { url in
+            var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
+            request.setValue(url == stableURL ? "application/json" : "application/vnd.github+json", forHTTPHeaderField: "Accept")
+            request.setValue("Weave-Update", forHTTPHeaderField: "User-Agent")
+            let (data, response) = try await URLSession.shared.data(for: request)
+            return Response(data: data, status: (response as? HTTPURLResponse)?.statusCode ?? 0, finalURL: response.url)
+        })
+    }
+
+    public static func latest(above current: AppVersion,
+                              fetch: @Sendable (URL) async throws -> Response) async throws -> Lookup {
+        do {
+            let response = try await fetch(stableURL)
+            try Task.checkCancellation()
+            guard response.status == 200, response.finalURL == stableURL else {
+                throw ImportFailure("暂时无法读取更新列表，请稍后再试")
+            }
+            return Lookup(release: try stable(in: response.data, above: current), source: .stable)
+        } catch {
+            try Task.checkCancellation()
+        }
+        let response = try await fetch(releaseListURL)
+        try Task.checkCancellation()
+        guard response.status == 200, response.data.count <= maxListBytes else {
+            throw ImportFailure("暂时无法读取更新列表，请稍后再试")
+        }
+        return Lookup(release: try newest(in: response.data, above: current), source: .githubAPI)
+    }
 
     /// The newest release above `current`, ignoring drafts, pre-releases and anything not shaped as expected.
     public static func newest(in data: Data, above current: AppVersion) throws -> Release? {

@@ -46,7 +46,7 @@ enum Localization {
 
     static let table: [String: [String]] = {
         var result: [String: [String]] = [:]
-        for line in (translations + "\n" + connectionPresentationTranslations).split(separator: "\n") {
+        for line in (translations + "\n" + connectionPresentationTranslations + "\n" + archiveAndRoutingTranslations).split(separator: "\n") {
             let fields = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
             if fields.count == columns.count + 1 { result[fields[0]] = Array(fields.dropFirst()) }
         }
@@ -92,4 +92,23 @@ private let connectionPresentationTranslations = """
 正在处理 TUN 服务	正在處理 TUN 服務	Working on the TUN service	TUN サービスを処理中	Traitement du service TUN	TUN-Dienst wird bearbeitet	TUN 서비스 처리 중	Обработка службы TUN	Procesando servicio TUN	جارٍ معالجة خدمة TUN	TUN सेवा पर काम हो रहा है
 正在准备订阅	正在準備訂閱	Preparing subscriptions	購読を準備中	Préparation des abonnements	Abonnements werden vorbereitet	구독 준비 중	Подготовка подписок	Preparando suscripciones	جارٍ إعداد الاشتراكات	सदस्यताएं तैयार हो रही हैं
 正在准备节点	正在準備節點	Preparing nodes	ノードを準備中	Préparation des nœuds	Knoten werden vorbereitet	노드 준비 중	Подготовка узлов	Preparando nodos	جارٍ إعداد العقد	नोड तैयार हो रहे हैं
+"""
+
+// Routing safety and traffic privacy, same eleven language columns.
+private let archiveAndRoutingTranslations = """
+策略组仍被引用，请先更换出口	策略組仍被引用，請先更換出口	Group is still referenced. Change its exits first.	グループは使用中です。先に経路を変更してください。	Le groupe est encore utilisé. Changez d’abord ses sorties.	Gruppe wird verwendet. Zuerst Ausgänge ändern.	그룹을 사용 중입니다. 먼저 출구를 변경하세요.	Группа ещё используется. Сначала измените выходы.	El grupo sigue en uso. Cambia primero sus salidas.	المجموعة قيد الاستخدام. غيّر المخارج أولاً.	समूह अभी उपयोग में है। पहले निकास बदलें।
+不可用：%@	不可用：%@	Unavailable: %@	利用不可：%@	Indisponible : %@	Nicht verfügbar: %@	사용할 수 없음: %@	Недоступно: %@	No disponible: %@	غير متاح: %@	अनुपलब्ध: %@
+固定节点不可用；选择新节点或第一个可用节点。	固定節點不可用；選擇新節點或第一個可用節點。	Pinned node is unavailable. Select another or the first available.	固定ノードは利用できません。別のノードまたは最初の利用可能なノードを選択してください。	Nœud fixé indisponible. Choisissez-en un autre ou le premier disponible.	Fester Knoten nicht verfügbar. Anderen oder ersten verfügbaren wählen.	고정 노드를 사용할 수 없습니다. 다른 노드 또는 첫 가용 노드를 선택하세요.	Закреплённый узел недоступен. Выберите другой или первый доступный.	Nodo fijado no disponible. Elige otro o el primero disponible.	العقدة المثبتة غير متاحة. اختر أخرى أو أول عقدة متاحة.	पिन किया गया नोड अनुपलब्ध है। दूसरा या पहला उपलब्ध नोड चुनें।
+最近 90 个记录日	最近 90 個記錄日	Last 90 recorded days	直近90記録日	90 derniers jours enregistrés	Letzte 90 erfasste Tage	최근 90개 기록일	Последние 90 дней с записями	Últimos 90 días registrados	آخر 90 يوم تسجيل	अंतिम 90 रिकॉर्ड किए गए दिन
+最近 7 天	最近 7 天	Last 7 days	直近7日間	7 derniers jours	Letzte 7 Tage	최근 7일	Последние 7 дней	Últimos 7 días	آخر 7 أيام	पिछले 7 दिन
+最近 90 天	最近 90 天	Last 90 days	直近90日間	90 derniers jours	Letzte 90 Tage	최근 90일	Последние 90 дней	Últimos 90 días	آخر 90 يوماً	पिछले 90 दिन
+最近 366 天	最近 366 天	Last 366 days	直近366日間	366 derniers jours	Letzte 366 Tage	최근 366일	Последние 366 дней	Últimos 366 días	آخر 366 يوماً	पिछले 366 दिन
+暂停流量记录	暫停流量記錄	Pause traffic history	通信履歴を一時停止	Mettre l’historique en pause	Verkehrsverlauf pausieren	트래픽 기록 일시정지	Приостановить историю трафика	Pausar el historial de tráfico	إيقاف سجل حركة المرور مؤقتاً	ट्रैफ़िक इतिहास रोकें
+记录与隐私	記錄與隱私	History and privacy	履歴とプライバシー	Historique et confidentialité	Verlauf und Datenschutz	기록 및 개인정보 보호	История и конфиденциальность	Historial y privacidad	السجل والخصوصية	इतिहास और गोपनीयता
+流量记录保留期限	流量記錄保留期限	Traffic history retention	通信履歴の保存期間	Durée de conservation du trafic	Speicherdauer des Verkehrsverlaufs	트래픽 기록 보존 기간	Срок хранения истории трафика	Retención del historial de tráfico	مدة الاحتفاظ بسجل حركة المرور	ट्रैफ़िक इतिहास रखने की अवधि
+仅保存在本机；应用和出口排行是采样估计。	僅保存在本機；應用和出口排行是採樣估計。	Stored only on this Mac. App and exit rankings are sampled estimates.	このMacにのみ保存します。アプリと出口の順位はサンプルによる推定です。	Stocké uniquement sur ce Mac. Les classements sont estimés par échantillonnage.	Nur auf diesem Mac gespeichert. App- und Ausgangsrangfolgen sind Stichprobenschätzungen.	이 Mac에만 저장됩니다. 앱 및 출구 순위는 표본 추정치입니다.	Хранится только на этом Mac. Рейтинги приложений и выходов приблизительны.	Solo en este Mac. Las clasificaciones son estimaciones por muestreo.	يُحفظ على هذا Mac فقط. ترتيبات التطبيقات والمخارج تقديرات بالعينة.	केवल इस Mac पर संग्रहीत। ऐप और निकास रैंकिंग नमूना अनुमान हैं।
+已暂停新记录；原记录保留，不影响连接。	已暫停新記錄；原記錄保留，不影響連線。	New history is paused. Existing data stays; connections are unaffected.	新しい履歴を停止しました。既存の記録と接続には影響しません。	Nouvel historique suspendu. Les données restent, la connexion continue.	Neue Aufzeichnung pausiert. Bestehende Daten und Verbindung bleiben erhalten.	새 기록을 일시정지했습니다. 기존 기록과 연결은 유지됩니다.	Новые записи приостановлены. История и соединение сохраняются.	Nuevos registros pausados. Se mantienen los datos y la conexión.	تم إيقاف السجل الجديد. البيانات السابقة والاتصال دون تغيير.	नया इतिहास रुका है। पुराने डेटा और कनेक्शन सुरक्षित हैं।
+缩短保留期限将删除更早记录。	縮短保留期限將刪除更早記錄。	A shorter retention window will delete older records.	保存期間を短縮すると古い履歴が削除されます。	Une conservation plus courte supprimera les anciennes données.	Ein kürzerer Zeitraum löscht ältere Aufzeichnungen.	보존 기간을 줄이면 오래된 기록이 삭제됩니다.	Сокращение срока хранения удалит старые записи.	Un plazo menor eliminará los registros antiguos.	تقليل مدة الاحتفاظ سيحذف السجلات الأقدم.	कम अवधारण अवधि पुराने रिकॉर्ड मिटा देगी।
+导出失败	匯出失敗	Export failed	エクスポートに失敗しました	Échec de l’exportation	Export fehlgeschlagen	내보내기 실패	Сбой экспорта	Error de exportación	فشل التصدير	निर्यात विफल
+最近 30 天没有记录	最近 30 天沒有記錄	No history in the last 30 days	直近30日間の履歴はありません	Aucun historique ces 30 derniers jours	Kein Verlauf der letzten 30 Tage	최근 30일간의 기록 없음	Нет записей за последние 30 дней	Sin historial en los últimos 30 días	لا سجل في آخر 30 يوماً	पिछले 30 दिनों में कोई इतिहास नहीं
 """
