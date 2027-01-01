@@ -1,3 +1,4 @@
+# Temporary, not for main.
 name: macOS resource use
 on:
   push:
