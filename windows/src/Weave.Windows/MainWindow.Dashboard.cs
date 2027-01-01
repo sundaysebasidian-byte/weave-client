@@ -188,6 +188,7 @@ public sealed partial class MainWindow
         // The thread has an independent initial visibility flag, so reconcile it
         // even if the traffic presentation's state has not changed.
         Strand?.SetPresentationVisible(visible);
+        EvidenceStrand?.SetPresentationVisible(_initialized && !_closed && !_hiddenToTray && !_minimized && _page == "4");
         UpdatePainting();
         TrackHiddenMemory();
         if (_dashboardTelemetryVisible == visible) return;

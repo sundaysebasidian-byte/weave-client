@@ -208,7 +208,7 @@ public sealed partial class MainWindow
     {
         ApplyStrandColors();
         UpdateRouteStrands();
-        UpdateEvidenceRing();
+        UpdateEvidence();
     }
 
     // Names what a press leads to, as Android does: moon and "dark" in the light, sun and "light" in the dark.

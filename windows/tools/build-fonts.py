@@ -22,7 +22,7 @@ from shapely.geometry import LineString, Point
 from shapely.ops import unary_union
 
 ASSETS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src", "Weave.Windows", "Assets")
-TITLES = ("已连接未连接正在连接正在断开网络待确认首页分流订阅设置网络与隐私设备同步连接"
+TITLES = ("已连接未连接正在连接正在断开网络待确认首页分流订阅设置网络与隐私设备同步连接检测互传尚未通过需要复核"
           + "".join(chr(c) for c in range(0x20, 0x7F)))
 
 # Code point, line width on the 24 px grid, strokes.

@@ -670,16 +670,14 @@
 
                 <!-- ============ Network and privacy ============ -->
                 <local:ResponsiveGrid x:Name="DiagnosticsPanel" ColumnSpacing="20" RowSpacing="16" MinColumnWidth="280" Visibility="Collapsed">
-                    <ContentControl x:Name="EvidenceCard" Style="{StaticResource Card}" Padding="24,28,24,22" local:ResponsiveGrid.Weight="1" VerticalAlignment="Top">
+                    <ContentControl x:Name="EvidenceCard" Style="{StaticResource Bare}" Padding="4,0,4,0" local:ResponsiveGrid.Weight="1" VerticalAlignment="Top">
                         <StackPanel Spacing="14">
-                            <Grid HorizontalAlignment="Center" Margin="0,0,0,8">
-                                <local:RingSegments x:Name="EvidenceRing"/>
-                                <FontIcon x:Name="EvidenceIdle" Style="{StaticResource LineIcon}" Glyph="&#xE005;" FontSize="52" Foreground="{ThemeResource WeaveFaintBrush}" AutomationProperties.AccessibilityView="Raw"/>
-                                <StackPanel x:Name="EvidenceSummary" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                    <TextBlock x:Name="EvidenceCount" Style="{StaticResource NumberText}" FontSize="40" LineHeight="48" HorizontalAlignment="Center"/>
-                                    <TextBlock Style="{StaticResource CaptionText}" HorizontalAlignment="Center" Text="{Binding Confirmed, Source={StaticResource UiText}}"/>
-                                </StackPanel>
-                            </Grid>
+                            <!-- What the last run amounts to, over the same thread as the home page. -->
+                            <StackPanel Spacing="4">
+                                <TextBlock x:Name="EvidenceHeadline" Style="{StaticResource TitleText}" FontSize="28" LineHeight="38" TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level2" AutomationProperties.LiveSetting="Polite"/>
+                                <TextBlock x:Name="EvidenceCount" Style="{StaticResource SecondaryText}" Visibility="Collapsed"/>
+                                <local:StrandView x:Name="EvidenceStrand" Height="92" Margin="0,2,0,0"/>
+                            </StackPanel>
                             <TextBlock x:Name="DiagnosticProgress" Visibility="Collapsed" Style="{StaticResource SecondaryText}" TextWrapping="Wrap" TextAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
                             <TextBlock x:Name="DiagnosticEvidenceText" Visibility="Collapsed" Style="{StaticResource CaptionText}" TextWrapping="Wrap" TextAlignment="Center"/>
                             <Button x:Name="RunDiagnosticsButton" Style="{StaticResource PillButton}" HorizontalAlignment="Stretch" Click="RunDiagnostics_Click"><StackPanel Orientation="Horizontal" Spacing="9"><FontIcon Style="{StaticResource LineIcon}" Glyph="&#xE027;" FontSize="17"/><TextBlock Style="{StaticResource ButtonLabel}" Text="{Binding RunTests, Source={StaticResource UiText}}"/></StackPanel></Button>
@@ -692,19 +690,21 @@
                         </StackPanel>
                     </ContentControl>
                     <StackPanel local:ResponsiveGrid.Weight="1.57" Spacing="8">
-                        <ListView x:Name="DiagnosticResults" Visibility="Collapsed" MaxHeight="600" SelectionMode="None" Margin="0,0,0,8">
-                            <ListView.ItemContainerStyle><Style TargetType="ListViewItem" BasedOn="{StaticResource WeaveCardRow}"><Setter Property="CornerRadius" Value="18"/><Setter Property="IsTabStop" Value="False"/></Style></ListView.ItemContainerStyle>
-                            <ListView.ItemTemplate>
-                                <DataTemplate x:DataType="core:ProbeResult">
-                                    <Grid MinHeight="64" Padding="16,8" ColumnSpacing="14">
-                                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                        <FontIcon Style="{StaticResource LineIcon}" Glyph="{x:Bind Icon}" Foreground="{ThemeResource WeaveMutedBrush}"/>
-                                        <StackPanel Grid.Column="1" VerticalAlignment="Center"><TextBlock Text="{x:Bind DisplayTitle, Mode=OneWay}" FontWeight="Medium"/><TextBlock Text="{x:Bind Details, Mode=OneWay}" Style="{StaticResource CaptionText}" TextWrapping="Wrap"/></StackPanel>
-                                        <local:EvidencePill Grid.Column="2" Tone="{x:Bind Evidence}" Text="{x:Bind EvidenceShort, Mode=OneWay}"/>
-                                    </Grid>
-                                </DataTemplate>
-                            </ListView.ItemTemplate>
-                        </ListView>
+                        <ContentControl Style="{StaticResource Card}" Padding="0,4" Margin="0,0,0,8" Visibility="{Binding Visibility, ElementName=DiagnosticResults}">
+                            <ListView x:Name="DiagnosticResults" Visibility="Collapsed" MaxHeight="600" SelectionMode="None">
+                                <ListView.ItemContainerStyle><Style TargetType="ListViewItem" BasedOn="{StaticResource WeavePlainRow}"><Setter Property="IsTabStop" Value="False"/></Style></ListView.ItemContainerStyle>
+                                <ListView.ItemTemplate>
+                                    <DataTemplate x:DataType="core:ProbeResult">
+                                        <Grid MinHeight="56" Padding="16,6" ColumnSpacing="14">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                            <FontIcon Style="{StaticResource LineIcon}" Glyph="{x:Bind Icon}" Foreground="{ThemeResource WeaveMutedBrush}"/>
+                                            <StackPanel Grid.Column="1" VerticalAlignment="Center"><TextBlock Text="{x:Bind DisplayTitle, Mode=OneWay}" FontWeight="Medium"/><TextBlock Text="{x:Bind Details, Mode=OneWay}" Style="{StaticResource CaptionText}" TextWrapping="Wrap"/></StackPanel>
+                                            <local:EvidencePill Grid.Column="2" Tone="{x:Bind Evidence}" Text="{x:Bind EvidenceShort, Mode=OneWay}"/>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ListView.ItemTemplate>
+                            </ListView>
+                        </ContentControl>
                         <TextBlock Style="{StaticResource SectionTitle}" Text="{Binding MoreChecks, Source={StaticResource UiText}}" Margin="4,0,0,2" AutomationProperties.HeadingLevel="Level2"/>
                         <local:TwoColumnPanel Spacing="8" MinColumnWidth="210">
                             <local:LinkRow Icon="&#xE027;" Content="{Binding SpeedTestLabel, Source={StaticResource UiText}}" Click="SpeedTest_Click"/>
