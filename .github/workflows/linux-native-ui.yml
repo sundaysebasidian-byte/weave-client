@@ -1,0 +1,21 @@
+name: Linux native UI lock resolution
+on:
+  push:
+    branches: ['feat/linux-foundation-20270101']
+    paths: ['linux/ui/**', '.github/workflows/linux-native-ui.yml']
+permissions:
+  contents: read
+jobs:
+  lock:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Resolve exact GTK dependency graph
+        run: |
+          cargo generate-lockfile --manifest-path linux/ui/Cargo.toml
+          echo 'WEAVE_LOCK_BEGIN'
+          cat linux/ui/Cargo.lock
+          echo 'WEAVE_LOCK_END'

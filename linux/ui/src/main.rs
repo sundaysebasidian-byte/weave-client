@@ -1,0 +1,466 @@
+//! Native Linux design and workflow prototype. All runtime observations are
+//! explicit synthetic demonstrations. This program never creates a connection.
+use gtk::{gdk, gio, glib, prelude::*};
+use std::{cell::RefCell, fs, io::{self, Write}, path::{Path, PathBuf}, rc::Rc};
+use weave_linux_foundation::{DesktopState, Effect, Event, Phase, ProfileId, Request};
+
+const CSS: &str = include_str!("style.css");
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+struct Preferences {
+    dark: bool,
+    reduced_motion: bool,
+}
+
+impl Preferences {
+    fn read(path: &Path) -> Self {
+        let raw = fs::read_to_string(path).unwrap_or_default();
+        Self {
+            dark: raw.lines().any(|line| line == "dark=true"),
+            reduced_motion: raw.lines().any(|line| line == "reduced_motion=true"),
+        }
+    }
+
+    fn save(self, path: &Path) -> io::Result<()> {
+        let parent = path.parent().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "preferences path"))?;
+        fs::create_dir_all(parent)?;
+        let temp = parent.join(format!(".preferences-{}.tmp", std::process::id()));
+        use std::os::unix::fs::OpenOptionsExt;
+        let mut file = fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&temp)?;
+        let result = (|| {
+            writeln!(file, "dark={}\nreduced_motion={}", self.dark, self.reduced_motion)?;
+            file.sync_all()?;
+            fs::rename(&temp, path)
+        })();
+        if result.is_err() {
+            let _ = fs::remove_file(temp);
+        }
+        result
+    }
+}
+
+fn preferences_path() -> Option<PathBuf> {
+    let base = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .or_else(|| std::env::var_os("HOME").map(PathBuf::from).filter(|p| p.is_absolute()).map(|p| p.join(".config")))?;
+    Some(base.join("weave-linux-prototype").join("preferences"))
+}
+
+struct AppState {
+    desktop: DesktopState,
+    preferences: Preferences,
+}
+
+fn label(text: &str, class: &str) -> gtk::Label {
+    let label = gtk::Label::new(Some(text));
+    label.set_xalign(0.0);
+    label.set_wrap(true);
+    label.add_css_class(class);
+    label
+}
+
+fn section_title(text: &str) -> gtk::Label {
+    label(text, "section")
+}
+
+fn card(spacing: i32) -> gtk::Box {
+    let b = gtk::Box::new(gtk::Orientation::Vertical, spacing);
+    b.add_css_class("card");
+    b
+}
+
+fn apply_prefs(root: &gtk::Box, prefs: Preferences) {
+    if prefs.dark {
+        root.add_css_class("dark");
+    } else {
+        root.remove_css_class("dark");
+    }
+}
+
+/// A static rendering of the Android prolate cycloid centrepiece. Dimensions
+/// follow WeaveStrandGeometry.kt and HomeWeaveField.kt in the parent project.
+/// The exact connected geometry is rendered only for the explicit demo state.
+fn strand(area: &gtk::DrawingArea, state: Rc<RefCell<AppState>>) {
+    area.set_draw_func(move |_, cr, width, height| {
+        let model = state.borrow();
+        let dark = model.preferences.dark;
+        let phase = model.desktop.presentation().phase;
+        let (ink, paper) = if dark {
+            ((0.925, 0.933, 0.945), (0.098, 0.106, 0.122))
+        } else {
+            ((0.09, 0.09, 0.09), (0.98, 0.98, 0.98))
+        };
+        let w = f64::from(width);
+        let h = f64::from(height);
+        let x0 = 0.06 * w;
+        let x1 = 0.94 * w;
+        let radius = if phase == Phase::Verified { (h * 0.24).min(54.0) } else { 0.0 };
+        let window = (0.3_f64).min(2.0 * radius / (x1 - x0).max(1.0));
+        let lead = 0.5 - window / 2.0;
+        let base = h / 2.0 + 0.62 * radius;
+        let point = |u: f64| {
+            let q = if window > 0.0 { (u - lead) / window } else { 0.0 };
+            let phi = if q > 0.0 && q < 1.0 { std::f64::consts::TAU * q } else { 0.0 };
+            (x0 + (x1 - x0) * u + radius * phi.sin(), base - radius * (1.0 - phi.cos()) * 0.7)
+        };
+        cr.set_line_cap(gtk::cairo::LineCap::Round);
+        cr.set_line_join(gtk::cairo::LineJoin::Round);
+        cr.set_source_rgb(ink.0, ink.1, ink.2);
+        for i in 0..160 {
+            let u = i as f64 / 160.0;
+            let v = (i + 1) as f64 / 160.0;
+            let (x, y) = point(u);
+            let (xx, yy) = point(v);
+            cr.set_line_width(0.7 + 2.0 * (std::f64::consts::PI * (u + v) * 0.5).sin().max(0.0).sqrt());
+            cr.move_to(x, y);
+            cr.line_to(xx, yy);
+            let _ = cr.stroke();
+        }
+        // The second segment crosses over the first, with a thin paper gap.
+        if radius > 0.0 {
+            let span = (x1 - x0) * window;
+            let f = |q: f64| 2.0 * span * q + 2.0 * radius * (std::f64::consts::TAU * q).sin() - span;
+            let (mut lo, mut hi) = (0.0, 0.25);
+            if f(hi) > 0.0 {
+                for _ in 0..32 {
+                    let mid = (lo + hi) * 0.5;
+                    if f(mid) < 0.0 { lo = mid; } else { hi = mid; }
+                }
+                let u = lead + window * (1.0 - (lo + hi) * 0.5);
+                for (color, line) in [(paper, 6.0), (ink, 2.7)] {
+                    cr.set_source_rgb(color.0, color.1, color.2);
+                    cr.set_line_width(line);
+                    let (x,y) = point((u - 0.011).max(0.0));
+                    cr.move_to(x,y);
+                    for n in 1..=12 {
+                        let (x,y) = point((u - 0.011 + 0.022 * n as f64 / 12.0).min(1.0));
+                        cr.line_to(x,y);
+                    }
+                    let _ = cr.stroke();
+                }
+            }
+        }
+    });
+}
+
+#[derive(Clone)]
+struct Home {
+    status: gtk::Label,
+    description: gtk::Label,
+    start: gtk::Button,
+    stop: gtk::Button,
+    check: gtk::Button,
+    fail: gtk::Button,
+    strand: gtk::DrawingArea,
+    picked: gtk::ComboBoxText,
+}
+
+fn refresh(state: &Rc<RefCell<AppState>>, home: &Home) {
+    let view = state.borrow().desktop.presentation();
+    let (title, description) = match view.phase {
+        Phase::Idle => ("未连接", "仅演示界面，不创建网络连接。"),
+        Phase::Starting => ("演示准备中", "正在模拟生命周期事件，并未启动网络服务。"),
+        Phase::ReadyUnverified => if view.failure.is_some() {
+            ("演示核验未通过", "模拟失败；实际网络未检测。")
+        } else {
+            ("演示就绪，等待核验", "模拟运行时已就绪；实际网络未检测。")
+        },
+        Phase::Verified => ("演示核验通过", "合成事件通过；不是实际连接或隐私证明。"),
+        Phase::Stopping => ("演示停止中", "等待模拟运行时停止。"),
+        Phase::Failed => ("演示运行失败", "没有真实网络服务在运行。"),
+    };
+    home.status.set_text(title);
+    home.description.set_text(description);
+    home.start.set_sensitive(view.can_begin);
+    home.stop.set_sensitive(view.can_stop);
+    home.check.set_sensitive(view.can_check);
+    home.fail.set_sensitive(view.can_check);
+    home.strand.queue_draw();
+}
+
+fn selected_profile(selected: Option<glib::GString>) -> Option<ProfileId> {
+    match selected.as_deref() {
+        Some("demo-a") => Some(ProfileId(1)),
+        Some("demo-b") => Some(ProfileId(2)),
+        _ => None,
+    }
+}
+
+fn save_preferences(state: &Rc<RefCell<AppState>>, root: &gtk::Box, status: &gtk::Label) {
+    let prefs = state.borrow().preferences;
+    apply_prefs(root, prefs);
+    match preferences_path().map_or_else(
+        || Err(io::Error::new(io::ErrorKind::NotFound, "configuration directory unavailable")),
+        |path| prefs.save(&path),
+    ) {
+        Ok(()) => status.set_text("已保存本地外观设置"),
+        Err(_) => status.set_text("未保存：无法写入外观设置。界面暂时使用当前选择。"),
+    }
+}
+
+fn page(content: &gtk::Box) -> gtk::ScrolledWindow {
+    gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .vscrollbar_policy(gtk::PolicyType::Automatic)
+        .child(content)
+        .hexpand(true)
+        .vexpand(true)
+        .build()
+}
+
+fn build(app: &gtk::Application) {
+    let smoke = std::env::var("WEAVE_UI_SMOKE").ok();
+    let prefs = preferences_path().as_deref().map(Preferences::read).unwrap_or_default();
+    let state = Rc::new(RefCell::new(AppState { desktop: DesktopState::new(), preferences: prefs }));
+    let root = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    root.add_css_class("weave");
+    apply_prefs(&root, prefs);
+    let provider = gtk::CssProvider::new();
+    provider.load_from_data(CSS);
+    gtk::style_context_add_provider_for_display(&gdk::Display::default().expect("GTK display"), &provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
+    let sidebar = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    sidebar.add_css_class("sidebar");
+    let brand = label("Weave", "brand");
+    sidebar.append(&brand);
+    let sub = label("Linux · 开发原型", "muted");
+    sidebar.append(&sub);
+    let stack = gtk::Stack::new();
+    stack.set_hexpand(true);
+    stack.set_vexpand(true);
+    let nav_home = gtk::Button::with_label("连接");
+    let nav_profiles = gtk::Button::with_label("演示项目");
+    let nav_settings = gtk::Button::with_label("设置");
+    for (nav, name) in [(&nav_home, "home"), (&nav_profiles, "profiles"), (&nav_settings, "settings")] {
+        nav.add_css_class("nav");
+        sidebar.append(nav);
+        let stack = stack.clone();
+        nav.connect_clicked(move |_| stack.set_visible_child_name(name));
+    }
+    let spacer = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    spacer.set_vexpand(true);
+    sidebar.append(&spacer);
+    sidebar.append(&label("本地体验 · 无网络操作", "muted"));
+    root.append(&sidebar);
+    root.append(&stack);
+
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 16);
+    content.add_css_class("content");
+    content.append(&label("连接", "page-title"));
+    let intro = label("连接体验预览", "muted");
+    content.append(&intro);
+
+    let hero = card(12);
+    let status = label("未连接", "status-title");
+    hero.append(&status);
+    let description = label("仅演示界面，不创建网络连接。", "muted");
+    hero.append(&description);
+    let art = gtk::DrawingArea::new();
+    art.set_content_height(160);
+    art.set_hexpand(true);
+    strand(&art, state.clone());
+    hero.append(&art);
+    let picked = gtk::ComboBoxText::new();
+    picked.append(Some("none"), "未选择演示项目");
+    picked.append(Some("demo-a"), "本地演示 A");
+    picked.append(Some("demo-b"), "本地演示 B");
+    picked.set_active_id(Some("none"));
+    picked.set_tooltip_text(Some("仅选择合成演示标识，不是实际订阅"));
+    hero.append(&picked);
+    let action = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    action.set_homogeneous(true);
+    let start = gtk::Button::with_label("模拟启动");
+    start.add_css_class("primary");
+    let stop = gtk::Button::with_label("模拟停止");
+    action.append(&start);
+    action.append(&stop);
+    hero.append(&action);
+    content.append(&hero);
+
+    let checks = card(10);
+    checks.append(&section_title("演示核验"));
+    checks.append(&label("用明确标记的合成事件体验等待、成功和失败。", "muted"));
+    let check = gtk::Button::with_label("模拟核验通过");
+    let fail = gtk::Button::with_label("模拟核验失败");
+    let controls = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    controls.set_homogeneous(true);
+    controls.append(&check);
+    controls.append(&fail);
+    checks.append(&controls);
+    content.append(&checks);
+    stack.add_named(&page(&content), Some("home"));
+
+    let home = Home { status, description, start, stop, check, fail, strand: art, picked };
+    {
+        let state = state.clone();
+        let home = home.clone();
+        home.picked.clone().connect_changed(move |combo| {
+            let effect = state.borrow_mut().desktop.request(Request::Select(selected_profile(combo.active_id())));
+            if let Effect::Stop(attempt) = effect {
+                state.borrow_mut().desktop.observe(Event::RuntimeEnded(attempt));
+            }
+            refresh(&state, &home);
+        });
+    }
+    {
+        let state = state.clone();
+        let home = home.clone();
+        home.start.clone().connect_clicked(move |_| {
+            let effect = state.borrow_mut().desktop.request(Request::Begin);
+            if let Effect::Begin(attempt) = effect {
+                state.borrow_mut().desktop.observe(Event::RuntimeReady(attempt));
+            }
+            refresh(&state, &home);
+        });
+    }
+    {
+        let state = state.clone();
+        let home = home.clone();
+        home.stop.clone().connect_clicked(move |_| {
+            let effect = state.borrow_mut().desktop.request(Request::Stop);
+            if let Effect::Stop(attempt) = effect {
+                state.borrow_mut().desktop.observe(Event::RuntimeEnded(attempt));
+            }
+            refresh(&state, &home);
+        });
+    }
+    for (button, success) in [(&home.check, true), (&home.fail, false)] {
+        let state = state.clone();
+        let home = home.clone();
+        button.connect_clicked(move |_| {
+            let effect = state.borrow_mut().desktop.request(Request::Check);
+            if let Effect::Check(probe) = effect {
+                state.borrow_mut().desktop.observe(Event::CheckFinished(probe, success));
+            }
+            refresh(&state, &home);
+        });
+    }
+
+    let profiles = gtk::Box::new(gtk::Orientation::Vertical, 16);
+    profiles.add_css_class("content");
+    profiles.append(&label("演示项目", "page-title"));
+    profiles.append(&label("以下为合成标识，不含节点、地址、订阅或密钥。", "muted"));
+    let library = card(12);
+    for (id, title, caption) in [("demo-a", "本地演示 A", "体验就绪、核验和停止"), ("demo-b", "本地演示 B", "体验更改选择和重新开始")] {
+        let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+        let labels = gtk::Box::new(gtk::Orientation::Vertical, 4);
+        labels.set_hexpand(true);
+        labels.append(&section_title(title));
+        labels.append(&label(caption, "muted"));
+        row.append(&labels);
+        let choose = gtk::Button::with_label("选择");
+        let stack = stack.clone();
+        let picker = home.picked.clone();
+        choose.connect_clicked(move |_| {
+            picker.set_active_id(Some(id));
+            stack.set_visible_child_name("home");
+        });
+        row.append(&choose);
+        library.append(&row);
+    }
+    profiles.append(&library);
+    stack.add_named(&page(&profiles), Some("profiles"));
+
+    let settings = gtk::Box::new(gtk::Orientation::Vertical, 16);
+    settings.add_css_class("content");
+    settings.append(&label("设置", "page-title"));
+    let appearance = card(12);
+    appearance.append(&section_title("外观"));
+    appearance.append(&label("设置保存在本机，当前原型无持续动画。", "muted"));
+    let theme = gtk::ComboBoxText::new();
+    theme.append(Some("paper"), "素纸");
+    theme.append(Some("dark"), "深色");
+    theme.set_active_id(Some(if prefs.dark { "dark" } else { "paper" }));
+    appearance.append(&theme);
+    let motion = gtk::CheckButton::with_label("减弱动效偏好");
+    motion.set_active(prefs.reduced_motion);
+    appearance.append(&motion);
+    let saved = label("仅保存非敏感外观设置", "muted");
+    appearance.append(&saved);
+    settings.append(&appearance);
+    let about = card(8);
+    about.append(&section_title("关于此原型"));
+    about.append(&label("没有安装核心、没有真实连接、没有系统代理改动。此界面只用于本地可用性交互验证。", "muted"));
+    settings.append(&about);
+    stack.add_named(&page(&settings), Some("settings"));
+    {
+        let s = state.clone();
+        let root = root.clone();
+        let saved = saved.clone();
+        let art = home.strand.clone();
+        theme.connect_changed(move |combo| {
+            s.borrow_mut().preferences.dark = combo.active_id().as_deref() == Some("dark");
+            save_preferences(&s, &root, &saved);
+            art.queue_draw();
+        });
+    }
+    {
+        let s = state.clone();
+        let root = root.clone();
+        let saved = saved.clone();
+        motion.connect_toggled(move |control| {
+            s.borrow_mut().preferences.reduced_motion = control.is_active();
+            save_preferences(&s, &root, &saved);
+        });
+    }
+
+    refresh(&state, &home);
+    stack.set_visible_child_name("home");
+    let window = gtk::ApplicationWindow::builder()
+        .application(app)
+        .title("Weave Linux")
+        .default_width(if smoke.as_deref() == Some("narrow") { 720 } else { 1120 })
+        .default_height(if smoke.as_deref() == Some("narrow") { 600 } else { 760 })
+        .child(&root)
+        .build();
+    window.present();
+
+    // Explicit CI-only native widget signal/observation journey.
+    // No hidden runtime or real network activity is available.
+    if let Some(target) = smoke {
+        glib::timeout_add_local_once(std::time::Duration::from_millis(600), move || {
+            assert!(window.is_visible());
+            assert!(!home.start.is_sensitive());
+            nav_profiles.emit_clicked();
+            assert_eq!(stack.visible_child_name().as_deref(), Some("profiles"));
+            home.picked.set_active_id(Some("demo-a"));
+            nav_home.emit_clicked();
+            assert!(home.start.is_sensitive());
+            home.start.emit_clicked();
+            assert_eq!(state.borrow().desktop.presentation().phase, Phase::ReadyUnverified);
+            home.fail.emit_clicked();
+            assert!(state.borrow().desktop.presentation().failure.is_some());
+            home.check.emit_clicked();
+            assert_eq!(state.borrow().desktop.presentation().phase, Phase::Verified);
+            assert!(state.borrow().desktop.presentation().failure.is_none());
+            home.picked.set_active_id(Some("demo-b"));
+            assert_eq!(state.borrow().desktop.presentation().phase, Phase::Idle);
+            home.start.emit_clicked();
+            home.stop.emit_clicked();
+            assert_eq!(state.borrow().desktop.presentation().phase, Phase::Idle);
+            nav_settings.emit_clicked();
+            assert_eq!(stack.visible_child_name().as_deref(), Some("settings"));
+            theme.set_active_id(Some("dark"));
+            motion.set_active(true);
+            assert!(root.has_css_class("dark"));
+            let path = preferences_path().expect("isolated preferences");
+            assert_eq!(Preferences::read(&path), Preferences { dark: true, reduced_motion: true });
+            if target != "narrow" {
+                nav_home.emit_clicked();
+                home.start.emit_clicked();
+                home.check.emit_clicked();
+                assert_eq!(state.borrow().desktop.presentation().phase, Phase::Verified);
+            }
+            eprintln!("WEAVE_UI_SMOKE_OK page={} width={} height={}", stack.visible_child_name().unwrap_or_default(), window.width(), window.height());
+        });
+    }
+}
+
+fn main() -> glib::ExitCode {
+    let app = gtk::Application::builder()
+        .application_id("io.weave.client.linux.prototype")
+        .flags(gio::ApplicationFlags::NON_UNIQUE)
+        .build();
+    app.connect_activate(build);
+    app.run()
+}

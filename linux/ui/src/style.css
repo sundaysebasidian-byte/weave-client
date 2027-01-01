@@ -1,0 +1,25 @@
+.weave { background-color: #ffffff; color: #171717; font-family: "Noto Sans CJK SC", "Noto Sans", sans-serif; font-size: 15px; }
+.weave .sidebar { background-color: #fafafa; border-right: 1px solid #e2e2e2; padding: 24px 12px; min-width: 150px; }
+.weave .brand { font-size: 27px; font-weight: 700; margin: 0 9px; }
+.weave .sidebar .muted { font-size: 13px; margin: 0 9px 16px; }
+.weave .content { padding: 24px 28px; }
+.weave .card { padding: 20px; background-color: #fafafa; border-radius: 16px; }
+.weave .page-title { font-size: 30px; font-weight: 700; }
+.weave .status-title { font-size: 26px; font-weight: 700; }
+.weave .section { font-size: 17px; font-weight: 600; }
+.weave .muted { color: #606060; }
+.weave button { border-radius: 12px; min-height: 34px; padding: 4px 10px; background-image: none; background-color: #ececec; color: #171717; border: 0; box-shadow: none; }
+.weave button:hover { background-color: #e2e2e2; }
+.weave button:focus-visible { outline: 2px solid #353535; outline-offset: 1px; }
+.weave button:disabled { opacity: 0.5; }
+.weave button.primary { background-color: #171717; color: #ffffff; }
+.weave button.nav { background-color: transparent; text-align: left; }
+.weave button.nav:hover { background-color: #ececec; }
+.weave.dark { background-color: #0c0d10; color: #eceef1; }
+.weave.dark .sidebar, .weave.dark .card { background-color: #191b1f; border-color: #2b2d33; }
+.weave.dark .muted { color: #a3a9b3; }
+.weave.dark button { background-color: #2c3037; color: #eceef1; }
+.weave.dark button:hover, .weave.dark button.nav:hover { background-color: #3c414a; }
+.weave.dark button.primary { background-color: #e4e8ed; color: #0c0d10; }
+.weave.dark button.nav { background-color: transparent; }
+.weave.dark button:focus-visible { outline-color: #e4e8ed; }
