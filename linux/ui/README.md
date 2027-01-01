@@ -33,3 +33,7 @@ The catalog has separate visible List and Import tabs for narrow windows. The in
 The native smoke mutation mode additionally refuses to start unless the test harness owns a dedicated private temporary directory with an explicit test-only marker and matching isolated XDG configuration path. The ordinary application does not use that mode. Existing unrecognized, oversized, or non-private appearance files are not overwritten.
 
 The 24.04 acceptance job separately builds the exact earlier accepted prototype commit and verifies an explicit local upgrade from that distinct binary to the current candidate while preserving prior appearance settings. This is evidence of a development-candidate replacement, not production signing or a published auto-update system.
+
+The optional low-resource renderer preference selects Cairo only on the next launch of this process, unless an explicit GSK_RENDERER environment value already exists. It never changes the system or the login session. The default remains the platform renderer; actual GPU compatibility and resource behavior must be assessed on the target hardware. The test records the real native renderer type and reopens after changing the preference.
+
+Compatibility acceptance additionally exercises a headless official Weston Wayland compositor (synthetic application journey, not a physical display or accessibility certification) and a standard ARM64 Ubuntu runner for a native build and user-local launch.

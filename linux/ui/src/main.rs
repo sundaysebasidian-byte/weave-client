@@ -11,6 +11,7 @@ const CSS: &str = include_str!("style.css");
 struct Preferences {
     dark: bool,
     reduced_motion: bool,
+    low_resource_renderer: bool,
 }
 
 fn uid() -> io::Result<u32> {
@@ -40,17 +41,20 @@ impl Preferences {
         if raw.len() > 1024 { return Err(io::Error::new(io::ErrorKind::InvalidData, "preferences too large")); }
         let mut dark = None;
         let mut motion = None;
+        let mut low_resource = None;
         for line in raw.lines() {
             match line {
                 "dark=true" if dark.is_none() => dark = Some(true),
                 "dark=false" if dark.is_none() => dark = Some(false),
                 "reduced_motion=true" if motion.is_none() => motion = Some(true),
                 "reduced_motion=false" if motion.is_none() => motion = Some(false),
+                "low_resource_renderer=true" if low_resource.is_none() => low_resource = Some(true),
+                "low_resource_renderer=false" if low_resource.is_none() => low_resource = Some(false),
                 _ => return Err(io::Error::new(io::ErrorKind::InvalidData, "unrecognized preferences")),
             }
         }
         match (dark, motion) {
-            (Some(dark), Some(reduced_motion)) => Ok(Some(Self { dark, reduced_motion })),
+            (Some(dark), Some(reduced_motion)) => Ok(Some(Self { dark, reduced_motion, low_resource_renderer: low_resource.unwrap_or(false) })),
             _ => Err(io::Error::new(io::ErrorKind::InvalidData, "incomplete preferences")),
         }
     }
@@ -72,7 +76,7 @@ impl Preferences {
         let temp = parent.join(format!(".preferences-{}-{unique}.tmp", std::process::id()));
         let mut file = fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&temp)?;
         let result = (|| {
-            writeln!(file, "dark={}\nreduced_motion={}", self.dark, self.reduced_motion)?;
+            writeln!(file, "dark={}\nreduced_motion={}\nlow_resource_renderer={}", self.dark, self.reduced_motion, self.low_resource_renderer)?;
             file.sync_all()?;
             fs::rename(&temp, path)?;
             fs::File::open(parent)?.sync_all()
@@ -270,7 +274,7 @@ fn save_preferences(state: &Rc<RefCell<AppState>>, root: &gtk::Box, status: &gtk
         |path| prefs.save(&path),
     ) {
         Ok(()) => status.set_text("已保存本地外观设置"),
-        Err(_) => status.set_text("未保存：无法写入外观设置。界面暂时使用当前选择。"),
+        Err(_) => status.set_text("保存未确认：请检查本地设置文件。当前界面暂时保留选择。"),
     }
 }
 
@@ -485,6 +489,11 @@ fn build(app: &gtk::Application) {
     motion.set_tooltip_text(Some("当前原型无持续动效；此设置保存为后续原生动效的本地偏好"));
     motion.set_active(prefs.reduced_motion);
     appearance.append(&motion);
+    let renderer_choice = gtk::ToggleButton::with_label(if prefs.low_resource_renderer { "低资源渲染（重启生效）：开" } else { "低资源渲染（重启生效）：关" });
+    renderer_choice.add_css_class("preference");
+    renderer_choice.set_active(prefs.low_resource_renderer);
+    renderer_choice.set_tooltip_text(Some("仅选择本应用的 Cairo 渲染器；默认系统渲染更适合多数硬件加速环境"));
+    appearance.append(&renderer_choice);
     let saved = label("仅保存非敏感外观设置", "muted");
     appearance.append(&saved);
     settings.append(&appearance);
@@ -515,13 +524,24 @@ fn build(app: &gtk::Application) {
         });
     }
 
+    {
+        let s = state.clone();
+        let root = root.clone();
+        let saved = saved.clone();
+        renderer_choice.connect_toggled(move |control| {
+            control.set_label(if control.is_active() { "低资源渲染（重启生效）：开" } else { "低资源渲染（重启生效）：关" });
+            s.borrow_mut().preferences.low_resource_renderer = control.is_active();
+            save_preferences(&s, &root, &saved);
+        });
+    }
+
     refresh(&state, &home);
     stack.set_visible_child_name("home");
     let window = gtk::ApplicationWindow::builder()
         .application(app)
         .title("Weave Linux")
-        .default_width(if matches!(smoke.as_deref(), Some("narrow" | "catalog-narrow" | "catalog-import")) { 720 } else { 1120 })
-        .default_height(if matches!(smoke.as_deref(), Some("narrow" | "catalog-narrow" | "catalog-import")) { 600 } else { 760 })
+        .default_width(if matches!(smoke.as_deref(), Some("narrow" | "catalog-narrow" | "catalog-import" | "renderer-enable")) { 720 } else { 1120 })
+        .default_height(if matches!(smoke.as_deref(), Some("narrow" | "catalog-narrow" | "catalog-import" | "renderer-enable")) { 600 } else { 760 })
         .child(&root)
         .build();
     window.present();
@@ -531,6 +551,8 @@ fn build(app: &gtk::Application) {
     if let Some(target) = smoke {
         glib::timeout_add_local_once(std::time::Duration::from_millis(600), move || {
             assert!(window.is_visible());
+            let actual_renderer = window.renderer().map(|r| r.type_().name().to_owned()).unwrap_or_default();
+            eprintln!("WEAVE_GSK_RENDERER {actual_renderer}");
             nav_catalog.emit_clicked();
             assert_eq!(stack.visible_child_name().as_deref(), Some("catalog"));
             catalog_harness.verify(&target);
@@ -559,19 +581,30 @@ fn build(app: &gtk::Application) {
             motion.set_active(true);
             assert!(root.has_css_class("dark"));
             let path = preferences_path().expect("isolated preferences");
-            assert_eq!(Preferences::read(&path), Preferences { dark: true, reduced_motion: true });
-            if target == "catalog" || target == "catalog-narrow" || target == "catalog-import" {
+            let stored = Preferences::read(&path);
+            assert!(stored.dark && stored.reduced_motion);
+            assert_eq!(stored.low_resource_renderer, target == "renderer-active");
+            if target == "renderer-enable" {
+                renderer_choice.set_active(true);
+                assert!(Preferences::read(&path).low_resource_renderer);
+                eprintln!("WEAVE_RENDERER_PREFERENCE_SAVED");
+            } else if target == "catalog" || target == "catalog-narrow" || target == "catalog-import" {
                 nav_catalog.emit_clicked();
             } else if target == "paper" {
                 theme.set_active_id(Some("paper"));
                 assert!(!root.has_css_class("dark"));
-                assert_eq!(Preferences::read(&path), Preferences { dark: false, reduced_motion: true });
+                let stored = Preferences::read(&path);
+                assert!(!stored.dark && stored.reduced_motion && !stored.low_resource_renderer);
                 nav_profiles.emit_clicked();
             } else if target != "narrow" {
                 nav_home.emit_clicked();
                 home.start.emit_clicked();
                 home.check.emit_clicked();
                 assert_eq!(state.borrow().desktop.presentation().phase, Phase::Verified);
+            }
+            if target == "renderer-active" {
+                assert!(actual_renderer.contains("Cairo"));
+                eprintln!("WEAVE_RENDERER_PREFERENCE_ACTIVE actual={actual_renderer}");
             }
             eprintln!("WEAVE_UI_SMOKE_OK page={} width={} height={}", stack.visible_child_name().unwrap_or_default(), window.width(), window.height());
         });
@@ -582,6 +615,13 @@ fn main() -> glib::ExitCode {
     if std::env::var_os("WEAVE_UI_SMOKE").is_some() && !smoke_root_valid() {
         eprintln!("Smoke mode requires the dedicated synthetic test directory.");
         return glib::ExitCode::FAILURE;
+    }
+    // This per-user preference affects only this process, before GTK starts.
+    // Explicit external GSK_RENDERER values always take precedence.
+    if preferences_path().as_deref().map(Preferences::read).unwrap_or_default().low_resource_renderer
+        && std::env::var_os("GSK_RENDERER").is_none()
+    {
+        std::env::set_var("GSK_RENDERER", "cairo");
     }
     let app = gtk::Application::builder()
         .application_id("io.weave.client.linux.prototype")
@@ -601,10 +641,10 @@ mod tests {
         fs::create_dir(&dir).unwrap();
         let path = dir.join("preferences");
         assert_eq!(Preferences::read(&path), Preferences::default());
-        let first = Preferences { dark: true, reduced_motion: false };
+        let first = Preferences { dark: true, reduced_motion: false, low_resource_renderer: false };
         first.save(&path).unwrap();
         assert_eq!(Preferences::read(&path), first);
-        let second = Preferences { dark: false, reduced_motion: true };
+        let second = Preferences { dark: false, reduced_motion: true, low_resource_renderer: true };
         second.save(&path).unwrap();
         assert_eq!(Preferences::read(&path), second);
         assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);

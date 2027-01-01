@@ -24,11 +24,12 @@ jobs:
         run: |
           bash -n linux/ui/test-native.sh
           bash -n linux/ui/test-install.sh
+          bash -n linux/ui/test-wayland.sh
           python3 -c 'import ast; ast.parse(open("linux/ui/install-local.py").read())'
       - name: Install official Ubuntu native dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install --no-install-recommends -y libgtk-4-dev xvfb xauth xdotool imagemagick dbus-x11 at-spi2-core fonts-noto-cjk desktop-file-utils libglib2.0-bin
+          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=25 -o Acquire::https::Timeout=25 update
+          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=25 -o Acquire::https::Timeout=25 install --no-install-recommends -y libgtk-4-dev xvfb xauth xdotool imagemagick dbus-x11 at-spi2-core fonts-noto-cjk desktop-file-utils libglib2.0-bin weston
           pkg-config --modversion gtk4
           fc-match 'Noto Sans CJK SC'
       - name: Compile pinned desktop prototype
@@ -39,6 +40,8 @@ jobs:
           cargo test --locked --offline --manifest-path linux/Cargo.toml -- --nocapture
       - name: Exercise real GTK widgets and capture native display
         run: dbus-run-session -- xvfb-run -a -s '-screen 0 1280x900x24' bash linux/ui/test-native.sh
+      - name: Native Wayland compositor and application journey
+        run: dbus-run-session -- bash linux/ui/test-wayland.sh
       - name: Build an actual independently accepted previous prototype
         run: |
           baseline=84ebfcc78f17097224c9b18edbceadd0df0048bc
@@ -72,8 +75,8 @@ jobs:
           persist-credentials: false
       - name: Install official Ubuntu 22.04 native dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install --no-install-recommends -y libgtk-4-dev xvfb xauth xdotool dbus-x11 at-spi2-core fonts-noto-cjk desktop-file-utils libglib2.0-bin
+          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=25 -o Acquire::https::Timeout=25 update
+          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=25 -o Acquire::https::Timeout=25 install --no-install-recommends -y libgtk-4-dev xvfb xauth xdotool dbus-x11 at-spi2-core fonts-noto-cjk desktop-file-utils libglib2.0-bin
           pkg-config --modversion gtk4
       - name: Build on older supported GTK
         run: cargo build --locked --manifest-path linux/ui/Cargo.toml
@@ -92,3 +95,26 @@ jobs:
             cd /source
             runuser -u weave-test -- env HOME=/home/weave-test dbus-run-session -- xvfb-run -a -s "-screen 0 1280x900x24" bash linux/ui/test-install.sh
           '
+
+  arm64:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    env:
+      CARGO_BUILD_JOBS: 2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify native ARM64 and install official build dependencies
+        run: |
+          test "$(uname -m)" = aarch64
+          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=25 -o Acquire::https::Timeout=25 update
+          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=25 -o Acquire::https::Timeout=25 install --no-install-recommends -y libgtk-4-dev xvfb xauth xdotool dbus-x11 at-spi2-core fonts-noto-cjk desktop-file-utils libglib2.0-bin
+          pkg-config --modversion gtk4
+      - name: Build and test native ARM64
+        run: |
+          cargo build --locked --manifest-path linux/ui/Cargo.toml
+          cargo test --locked --manifest-path linux/ui/Cargo.toml
+          cargo test --locked --offline --manifest-path linux/Cargo.toml
+      - name: Native ARM64 user-local install and launcher
+        run: dbus-run-session -- xvfb-run -a -s '-screen 0 1280x900x24' bash linux/ui/test-install.sh
