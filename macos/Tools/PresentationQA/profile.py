@@ -50,7 +50,14 @@ class Origin(socketserver.StreamRequestHandler):
         address=line[1].decode("ascii")
         if address==target:
             self.wfile.write(b"HTTP/1.1 200 OK\r\n\r\n")
-            if self.rfile.readline(80)==b"weave-compare\n":self.wfile.write(body)
+            action=self.rfile.readline(80)
+            if action==b"weave-compare\n":self.wfile.write(body)
+            elif action==b"weave-hold\n":
+                self.wfile.write(b"owned-hold-ready\n")
+                # A long-lived owned local tunnel with a bounded read and no
+                # upstream, to exercise actual active-connection snapshots.
+                self.connection.settimeout(35)
+                while self.rfile.readline(80)==b"tick\n":self.wfile.write(b"weave-held-"+b"x"*4096+b"\n")
             return
         name=None
         if address.endswith(":443"):
@@ -94,6 +101,30 @@ def transfer(proxy):
             s.sendall(b"weave-compare\n")
             assert reader.read(len(body))==body
             return (now()-began)*1000
+def hold_cohort(app,ids,proxy,label,tun):
+    from contextlib import ExitStack
+    held=32
+    with ExitStack() as stack:
+        channels=[]
+        for _ in range(held):
+            sock=stack.enter_context(socket.create_connection(("127.0.0.1",proxy) if proxy else (host,port),3))
+            sock.settimeout(3);reader=stack.enter_context(sock.makefile("rb"))
+            if proxy:
+                sock.sendall(f"CONNECT {target} HTTP/1.1\r\nHost: {target}\r\n\r\n".encode())
+                assert b" 200 " in headers(reader)
+            sock.sendall(b"weave-hold\n")
+            assert reader.readline(80)==b"owned-hold-ready\n"
+            channels.append((sock,reader))
+        def pulse():
+            for sock,reader in channels:
+                sock.sendall(b"tick\n")
+                assert reader.readline(8192)==b"weave-held-"+b"x"*4096+b"\n"
+        pulse()
+        measure(app,ids,proxy,label+"-32-active-connections",tun,True,True,False,20)
+        pulse()
+        write("lifecycle.jsonl",{"label":label+"-32-active-connections","ownedLocalConnections":held,
+              "beforeAndAfterVerifiedResponses":held*2,"sameOwners":pids()==ids,
+              "boundary":"32 simultaneous active owned tunnels, not 32 public peers"})
 def pids():
     table={}
     for line in cmd("ps","-axo","pid=,ppid=,comm=").splitlines():
@@ -344,6 +375,17 @@ def public(app,ids,proxy,tun,label):
     ok=result.returncode==0 and len(fields)==3 and fields[:2]==["200","0"] and n==int(float(fields[2])) and n>=128 and delta["example_started"]==1 and delta["example_connected"]==1 and delta["example_bytes_in"]>0 and delta["example_bytes_out"]>0 and pids()==ids
     write("public-tls.jsonl",{"label":label,"mode":"tun" if tun else "proxy","passed":ok,"curlExit":result.returncode,"http":fields[0] if fields else None,"verify":fields[1] if len(fields)>1 else None,"bytes":n,"sha256":hashlib.sha256(path.read_bytes()).hexdigest() if path.exists() else None,"actualRelay":delta,"error":result.stderr[-250:],"sameOwners":pids()==ids})
     if not ok:failures.append(label+" public TLS")
+def public_default_transport(app,ids,tun,label):
+    before=snap_counter()
+    result=subprocess.run([str(w/"public-native")],capture_output=True,text=True,timeout=20)
+    after=snap_counter();delta={k:after[k]-before[k] for k in after}
+    try:data=json.loads(result.stdout)
+    except json.JSONDecodeError:data={}
+    ok=result.returncode==0 and data.get("status")==200 and data.get("bytes",0)>=128 and data.get("defaultTLSValidation") is True and data.get("defaultSystemTransport") is True and delta["example_started"]==1 and delta["example_connected"]==1 and delta["example_bytes_in"]>0 and delta["example_bytes_out"]>0 and pids()==ids
+    write("public-native-tls.jsonl",{"label":label,"mode":"tun" if tun else "proxy","passed":ok,
+          "exit":result.returncode,"result":data,"actualRelay":delta,"sameOwners":pids()==ids,
+          "boundary":"native CFNetwork default system transport and TLS, no explicit proxy/resolver"})
+    if not ok:failures.append(label+" native default-system TLS")
 def normal(app,tun,label):
     ids={}
     try:
@@ -372,6 +414,9 @@ def normal(app,tun,label):
         measure(app,ids,proxy,label+"-all-pages-home",tun,True,True,False,20)
         if not tun and label.endswith("-1"):movie_feedback(app,ids,label)
         public(app,ids,proxy,tun,label)
+        if label.endswith("-1"):
+            public_default_transport(app,ids,tun,label)
+            hold_cohort(app,ids,proxy,label,tun)
         measure(app,ids,proxy,label+"-capacity",tun,True,True,False,12,True,0)
         write("lifecycle.jsonl",dict(label=label+"-close",native=ui(app,ids,"close")))
         visible(app,ids,False);assert pids()==ids
