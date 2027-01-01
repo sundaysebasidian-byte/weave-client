@@ -5,7 +5,7 @@ $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
 function Need([bool]$ok,[string]$why){if(!$ok){throw $why}}
 Need ($env:GITHUB_ACTIONS-ceq'true'-and$env:RUNNER_OS-ceq'Windows'-and$env:GITHUB_REPOSITORY-ceq'sundaysebasidian-byte/weave-client') 'Only exact disposable hosted Windows repo'
 $exe=(Get-Item -LiteralPath $AppPath).FullName
-Need ((Get-Item -LiteralPath $exe).VersionInfo.ProductVersion.Split('+')[0] -in @('0.5.14','0.5.14.0')) 'Exact new portable product GUI'
+Need ((Get-Item -LiteralPath $exe).VersionInfo.ProductVersion.Split('+')[0] -in @('0.5.15','0.5.15.0')) 'Exact new portable product GUI'
 $install=Split-Path $exe -Parent;$workspace=[IO.Path]::GetFullPath($env:GITHUB_WORKSPACE)
 Need ($install-ieq(Join-Path $workspace 'windows\artifacts\x64')) 'Exact hosted portable binary'
 $out=[IO.Path]::GetFullPath($OutputDirectory)
@@ -372,6 +372,17 @@ try{
  InvokePeer (WaitElement Id 'CloseImportButton' $ButtonType)
  Need ($v1-cne$v2) 'Two actual distinct persisted synthetic provider imports'
  Mark 'two-imports' @{firstVaultSHA256=$v1;secondVaultSHA256=$v2}
+ $stage='home-quick-search'
+ Navigate 'Nav0'
+ InvokePeer (WaitElement Id 'ExitButton' $ButtonType)
+ SelectItem (ExactRow 'ExitSubscriptions' 'QA Provider B')
+ ValuePeer 'ExitSearchBox' 'missing-node-xyz'
+ $null=WaitElement Id 'ExitSearchEmpty' $Type::Text
+ ValuePeer 'ExitSearchBox' 'Node B'
+ $result=ExactRow 'QuickNodes' 'Node B'
+ Mark 'quick-search' @{frame=Frame 'node-search'}
+ SelectItem $result
+
  $stage='actual-native-group-create'
  Navigate 'Nav3'
  $row=WaitElement Id 'NamedGroupsRow' $ButtonType
@@ -389,7 +400,13 @@ try{
  InvokePeer (WaitElement Id 'NamedGroupUp' $ButtonType)
  SelectItem (ExactRow 'NamedGroupMembers' 'QA Provider B / Node B')
  InvokePeer (WaitElement Id 'NamedGroupSelect' $ButtonType)
+ $null=VerifyOrder
+ ChooseCombo 'NamedGroupStrategy' 'Failover'
+ ChooseCombo 'NamedGroupStrategy' 'Manual'
+
  $order=VerifyOrder
+ $order.manualRoundTrip=(WaitElement Name 'Save' $ButtonType).Current.IsEnabled
+ Need $order.manualRoundTrip 'Manual strategy restores the chosen member and allows saving'
  $order.settingsRowEnabledAfterImports=$settingsRowEnabled
  $order.frame=Frame 'manual-group'
  Need $order.frame.observed 'Actual normal native group edit screenshot'

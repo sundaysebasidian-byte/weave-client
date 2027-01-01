@@ -190,28 +190,42 @@ public sealed partial class MainWindow
         AutomationProperties.SetAutomationId(scroll,"NamedGroupEditorScroll");
         var dialog=new ContentDialog{Title=L.T("编辑策略组"),Content=scroll,PrimaryButtonText=L.T("保存"),
             CloseButtonText=L.T("取消"),XamlRoot=RootGrid.XamlRoot,RequestedTheme=RootGrid.ActualTheme};
-        void Update()
+        NamedExitMember? ActiveSelection() => strategy.SelectedIndex==(int)NamedExitStrategy.Select ? selection : null;
+        void RefreshCandidates()
         {
-            validation.Visibility=Visibility.Collapsed;
             kind.IsEnabled=members.Count==0;
             var nested=kind.SelectedIndex==1;var text=query.Text.Trim();
-            // Search is bounded. Existing selected identities are kept even
-            // when filtered out, and incomplete candidate lists say so.
             IEnumerable<MemberRow> source=nested
-                ? groups.Where(g=>g.Id!=original?.Id).Select(g=>new MemberRow(NamedExitMember.Group(g.Id),g.Name))
-                : profiles.SelectMany(p=>p.Nodes.Value.Select(n=>new MemberRow(NamedExitMember.Node(p.Id,n.Key),n.Value)));
-            var available=source.Where(x=>!members.Contains(x.Member)&&(text.Length==0||x.Label.Contains(text,StringComparison.OrdinalIgnoreCase))).Take(301).ToArray();
+                ? groups.Where(g=>g.Id!=original?.Id&&g.Name.Contains(text,StringComparison.OrdinalIgnoreCase))
+                    .Select(g=>new MemberRow(NamedExitMember.Group(g.Id),g.Name)).Where(row=>!members.Contains(row.Member))
+                : SavedRouteEditor.GroupNodeCandidates(profiles,members,text).Select(n=>new MemberRow(n.Member,n.Label));
+            var available=source.Take(301).ToArray();
             var priorCandidate=(candidates.SelectedItem as MemberRow)?.Member;
             candidates.ItemsSource=available.Take(300).ToArray();
             if(priorCandidate is not null)candidates.SelectedItem=((MemberRow[])candidates.ItemsSource).FirstOrDefault(r=>r.Member==priorCandidate);
-            var selected=chosen.SelectedItem as MemberRow;
-            chosen.ItemsSource=members.Select(m=>new MemberRow(m,(m==selection?"✓ ":"")+MemberName(m))).ToArray();
-            if(selected is not null)chosen.SelectedItem=((MemberRow[])chosen.ItemsSource).FirstOrDefault(r=>r.Member==selected.Member);
             var max=nested?NamedExitGroupGraph.MaxChildren:NamedExitGroupGraph.MaxMembers;
             preview.Text=L.F($"{members.Count} / {max} 个成员")+(available.Length>300?" · "+L.T("请输入筛选词查看更多成员"):"");
+            RefreshButtons();
+        }
+        void RefreshSave()
+        {
+            validation.Visibility=Visibility.Collapsed;
             dialog.IsPrimaryButtonEnabled=name.Text.Trim().Length>0&&members.Count>0&&strategy.SelectedIndex is >=0 and <4&&
                 (strategy.SelectedIndex!=(int)NamedExitStrategy.Select||selection is not null&&members.Contains(selection));
+        }
+        void RefreshMembers()
+        {
+            var selected=chosen.SelectedItem as MemberRow;
+            var active=ActiveSelection();
+            chosen.ItemsSource=members.Select(m=>new MemberRow(m,(m==active?"✓ ":"")+MemberName(m))).ToArray();
+            if(selected is not null)chosen.SelectedItem=((MemberRow[])chosen.ItemsSource).FirstOrDefault(r=>r.Member==selected.Member);
+            RefreshSave();
             RefreshButtons();
+        }
+        void Update()
+        {
+            RefreshCandidates();
+            RefreshMembers();
         }
         void RefreshButtons()
         {
@@ -227,19 +241,19 @@ public sealed partial class MainWindow
         // User must remove existing members before changing the source kind;
         // changing the drop-down must never silently discard chosen identities.
         kind.SelectionChanged+=(_,_)=>{if(members.Count>0){var expected=members[0].Kind==NamedExitMemberKind.Group?1:0;if(kind.SelectedIndex!=expected){kind.SelectedIndex=expected;return;}}Update();};
-        query.TextChanged+=(_,_)=>Update();name.TextChanged+=(_,_)=>Update();
+        query.TextChanged+=(_,_)=>RefreshCandidates();name.TextChanged+=(_,_)=>RefreshSave();
         candidates.SelectionChanged+=(_,_)=>RefreshButtons();chosen.SelectionChanged+=(_,_)=>RefreshButtons();
-        strategy.SelectionChanged+=(_,_)=>{if(strategy.SelectedIndex!=(int)NamedExitStrategy.Select)selection=null;Update();};
+        strategy.SelectionChanged+=(_,_)=>RefreshMembers();
         add.Click+=(_,_)=>{if(candidates.SelectedItem is MemberRow row&&!members.Contains(row.Member)&&members.Count<(kind.SelectedIndex==1?NamedExitGroupGraph.MaxChildren:NamedExitGroupGraph.MaxMembers)){members.Add(row.Member);Update();}};
         remove.Click+=(_,_)=>{if(chosen.SelectedItem is MemberRow row){members.Remove(row.Member);if(selection==row.Member)selection=null;Update();}};
-        void Move(int direction){if(chosen.SelectedItem is not MemberRow row)return;var i=members.IndexOf(row.Member);var j=i+direction;if(i<0||j<0||j>=members.Count)return;(members[i],members[j])=(members[j],members[i]);Update();}
+        void Move(int direction){if(chosen.SelectedItem is not MemberRow row)return;var i=members.IndexOf(row.Member);var j=i+direction;if(i<0||j<0||j>=members.Count)return;(members[i],members[j])=(members[j],members[i]);RefreshMembers();}
         up.Click+=(_,_)=>Move(-1);down.Click+=(_,_)=>Move(1);
-        select.Click+=(_,_)=>{if(chosen.SelectedItem is MemberRow row){selection=row.Member;Update();}};
+        select.Click+=(_,_)=>{if(chosen.SelectedItem is MemberRow row){selection=row.Member;RefreshMembers();}};
         NamedExitGroup? draft=null;
         dialog.PrimaryButtonClick+=(sender,args)=>
         {
             var group=new NamedExitGroup(original?.Id??NamedExitGroupGraph.NewId(),name.Text.Trim(),
-                (NamedExitStrategy)strategy.SelectedIndex,members.ToArray(),selection);
+                (NamedExitStrategy)strategy.SelectedIndex,members.ToArray(),ActiveSelection());
             NamedExitGroup[] desired=original is null?[..groups,group]:groups.Select(x=>x.Id==group.Id?group:x).ToArray();
             try
             {

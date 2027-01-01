@@ -94,7 +94,8 @@ public sealed partial class MainWindow
             UpdateNameRulesDetail();
             TrySavePreferences();
         }
-        if (SubscriptionComboBox.SelectedItem is null) SubscriptionComboBox.SelectedIndex = _model.Subscriptions.Count > 0 ? 0 : -1;
+        if (CanSelectImportedExit && SubscriptionComboBox.SelectedItem is null && _model.Subscriptions.Count > 0)
+            SubscriptionComboBox.SelectedIndex = 0;
         RefreshServices();
         RefreshHealthRings();
         RefreshQuickNodes();

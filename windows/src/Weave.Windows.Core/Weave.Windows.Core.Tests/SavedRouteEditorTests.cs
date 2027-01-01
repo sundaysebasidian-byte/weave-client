@@ -39,6 +39,38 @@ public sealed class SavedRouteEditorTests
     }
 
     [Fact]
+    public void CandidateSearchSkipsChosenPairsAndStopsBeforeTheNextProvider()
+    {
+        var labels = SavedRouteEditor.GroupNodeLabels([
+            Profile("a", "A", Enumerable.Range(0, 302).Select(i => Node(i.ToString(), $"Node {i}")).ToArray()),
+            Profile("b", "B", Node("0", "Node 0"), Node("bad"), Node("bad"))]);
+        var excluded = new[] { NamedExitMember.Node("a", "0") };
+        var first = SavedRouteEditor.GroupNodeCandidates(labels, excluded, "").Take(301).ToArray();
+        Assert.Equal(301, first.Length);
+        Assert.Equal(NamedExitMember.Node("a", "1"), first[0].Member);
+        Assert.False(labels[1].Nodes.IsValueCreated);
+        var match = Assert.Single(SavedRouteEditor.GroupNodeCandidates(labels, excluded, "nODE 0"));
+        Assert.Equal(NamedExitMember.Node("b", "0"), match.Member);
+        Assert.Empty(SavedRouteEditor.GroupNodeCandidates(labels, excluded, "missing"));
+    }
+
+    [Fact]
+    public void AutomaticRulesRejectChangedProvidersAfterDownload()
+    {
+        var a = Profile("a", "A", Node("n"));
+        var replacement = Profile("a", "A", Node("n"));
+        var b = Profile("b", "B", Node("other"));
+        var all = Profile(RouteTarget.AllSubscriptions, "All");
+        var choices = SavedRouteEditor.SubscriptionChoices([a]);
+        Assert.True(SavedRouteEditor.IsCurrentAutomaticChoice(all, choices, [a]));
+        Assert.True(SavedRouteEditor.IsCurrentAutomaticChoice(a, choices, [a, b]));
+        Assert.False(SavedRouteEditor.IsCurrentAutomaticChoice(a, choices, [replacement]));
+        Assert.False(SavedRouteEditor.IsCurrentAutomaticChoice(all, choices, [replacement]));
+        Assert.False(SavedRouteEditor.IsCurrentAutomaticChoice(all, choices, [a, b]));
+        Assert.False(SavedRouteEditor.IsCurrentAutomaticChoice(all, choices, []));
+    }
+
+    [Fact]
     public void GroupMembersRemainDistinctWhenNamesContainTheSeparator()
     {
         var labels = SavedRouteEditor.GroupNodeLabels([
