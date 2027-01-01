@@ -13,6 +13,7 @@ struct HomeDisplay: Equatable {
     var useTun = true
     var canStop = false
     var canToggle = false
+    var disabledReason: String? = nil
     var coreAvailable = true
     var needsService = false
     var updatingService = false
@@ -26,15 +27,8 @@ struct HomeDisplay: Equatable {
     var subscription: MacSubscription? { subscriptions.first { $0.id == selectedSubscriptionID } }
     var unreachable: Bool { state.isConnected && reading.latency == .failed }
 
-    var headline: String {
-        switch state {
-        case .tun, .localProxy: unreachable ? "节点不通" : "已连接"
-        case .starting: "正在连接"
-        case .stopping: "正在断开"
-        case .failed: "连接未建立"
-        case .stopped: "未连接"
-        }
-    }
+    var headline: String { ConnectionPresentation.headline(state: state, latency: reading.latency) }
+    var connectionNote: String? { ConnectionPresentation.note(state: state, latency: reading.latency) }
 
     var stage: WeaveStage {
         switch state {
@@ -89,12 +83,22 @@ struct HomeScreen: View {
             .padding(.leading, 36)
             .padding(.trailing, 20)
 
-            WeaveStrands(stage: display.stage, parted: display.unreachable, active: active)
+            Button(action: actions.measure) {
+                WeaveStrands(stage: display.stage, parted: display.unreachable, active: active, traffic: {
+                    let reading = live?.reading ?? display.reading
+                    return min(10_485_760, max(0, reading.upload)) + min(10_485_760, max(0, reading.download))
+                })
                 .equatable()
                 .frame(maxWidth: .infinity, minHeight: 150, maxHeight: 300)
                 .contentShape(Rectangle())
-                .onTapGesture { if display.state.isConnected { actions.measure() } }
-                .padding(.vertical, 8)
+            }
+            .buttonStyle(.plain)
+            .disabled(!display.state.isConnected)
+            .accessibilityLabel(L("重新检测延迟"))
+            .accessibilityValue(L(display.headline))
+            .accessibilityHidden(!display.state.isConnected)
+            .help(L("重新检测延迟"))
+            .padding(.vertical, 8)
 
             if display.state.isConnected {
                 if painted {
@@ -119,13 +123,14 @@ struct HomeScreen: View {
                 .font(.custom("Songti SC", size: 50).weight(.bold))
                 .foregroundStyle(display.unreachable && !painted ? Color.weaveError : .weaveCanvasInk)
                 .accessibilityAddTraits(.isHeader)
-                .accessibilityValue(L(display.state.rawValue))
+                .accessibilityValue(L(display.connectionNote ?? display.state.rawValue))
                 .lineLimit(2)
                 .minimumScaleFactor(0.78)
             detail
                 .font(.system(size: 15))
                 .foregroundStyle(painted ? Color.weaveCanvasInk : display.state == .failed ? .weaveError : .weaveMuted)
                 .lineLimit(3)
+                .help(L(display.connectionNote ?? display.disabledReason ?? display.message))
                 .frame(maxWidth: 520, alignment: .leading)
             if display.needsService, display.state == .failed {
                 if display.canInstallService {
@@ -139,16 +144,18 @@ struct HomeScreen: View {
     }
 
     @ViewBuilder private var detail: some View {
-        if display.state.isConnected, let since = display.since {
-            if display.unreachable {
-                Text(L("换一个节点，或点曲线重新检测"))
-            } else if !active {
+        if let note = display.connectionNote {
+            Text(L(note))
+        } else if display.state.isConnected, let since = display.since {
+            if !active {
                 Text(HomeDisplay.duration(Date().timeIntervalSince(since))).monospacedDigit()
             } else {
                 TimelineView(.periodic(from: since, by: 1)) { timeline in
                     Text(HomeDisplay.duration(timeline.date.timeIntervalSince(since))).monospacedDigit()
                 }
             }
+        } else if display.state == .stopped, let reason = display.disabledReason {
+            Text(L(reason))
         } else if display.state == .stopped, display.message == "尚未连接" {
             Text(L(!display.coreAvailable ? "内核不可用" : display.subscriptions.isEmpty ? "还没有订阅" : "准备就绪"))
         } else {
@@ -283,6 +290,8 @@ struct HomeScreen: View {
         .opacity(display.canToggle ? 1 : 0.4)
         .keyboardShortcut(.return, modifiers: .command)
         .accessibilityLabel(L(display.state == .starting ? "取消连接" : display.canStop ? "断开" : "连接"))
+        .accessibilityHint(L(display.disabledReason ?? ""))
+        .help(L(display.disabledReason ?? (display.state == .starting ? "取消连接" : display.canStop ? "断开" : "连接")))
     }
 }
 

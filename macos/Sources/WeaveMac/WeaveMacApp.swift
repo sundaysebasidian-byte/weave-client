@@ -63,29 +63,54 @@ struct WeaveMacApp: App {
                                          set: { model.preferences.setMenuBar($0) })) {
             MenuBarMenu(model: model)
         } label: {
-            Image(systemName: model.core.state.isConnected ? "point.3.filled.connected.trianglepath.dotted"
-                  : "point.3.connected.trianglepath.dotted")
-                .accessibilityLabel(model.preferences.locked ? "Weave" : "Weave · " + L(model.core.state.rawValue))
+            MenuBarStatusLabel(model: model, exit: model.core.live.exit)
         }
+    }
+}
+
+private struct MenuBarStatusLabel: View {
+    @ObservedObject var model: AppModel
+    @ObservedObject var exit: LiveMeter.ExitStatus
+
+    var body: some View {
+        let state = model.connectionPresentation(latency: exit.latency)
+        let locked = model.preferences.locked
+        Image(systemName: locked ? "lock.fill" : state.state.isConnected
+              ? "point.3.filled.connected.trianglepath.dotted" : "point.3.connected.trianglepath.dotted")
+            .accessibilityLabel(locked ? "Weave" : "Weave · " + L(state.headline))
     }
 }
 
 private struct MenuBarMenu: View {
     @ObservedObject var model: AppModel
+    @ObservedObject var exit: LiveMeter.ExitStatus
+    @ObservedObject var manager: CoreServiceManager
     @Environment(\.openWindow) private var openWindow
+
+    init(model: AppModel) {
+        _model = ObservedObject(wrappedValue: model)
+        _exit = ObservedObject(wrappedValue: model.core.live.exit)
+        _manager = ObservedObject(wrappedValue: model.core.serviceManager)
+    }
 
     var body: some View {
         let core = model.core
-        Text("Weave · " + L(model.preferences.locked ? "Weave 已上锁" : model.compactState.rawValue))
+        let presentation = model.connectionPresentation(latency: exit.latency)
+        Text("Weave · " + L(model.preferences.locked ? "Weave 已上锁" : presentation.headline))
         if !model.preferences.locked {
             if core.state.isConnected {
                 LiveRates(live: core.live)
                 if !model.reconnectNeeded { Text(model.compactExit) }
             }
-            CompactPower(model: model)
+            if let note = presentation.note { Text(L(note)) }
+            if let reason = presentation.disabledReason { Text(L(reason)) }
+            if core.blocking && !core.state.isConnected {
+                Text(L("断网保护生效中：除本地网络外已暂停联网"))
+            }
+            CompactPower(model: model, presentation: presentation)
             if core.state.isConnected {
                 Button(L("重新检测延迟")) { core.measureLatency() }
-                Button(L("重新连接")) { model.reconnect() }.disabled(model.nodeCacheLoading || model.selectionIssue != nil)
+                Button(L("重新连接")) { model.reconnect() }.disabled(manager.busy || model.nodeCacheLoading || model.selectionIssue != nil)
                 Menu(L("定时断开")) {
                     if let date = model.disconnectAt { Text(date, style: .time) }
                     Button(L("不定时")) { model.scheduleDisconnect(minutes: 0) }
@@ -141,7 +166,6 @@ private struct UpdateAction: View {
 }
 
 private extension AppModel {
-    var compactState: MacConnectionState { preparingConnection ? .starting : core.state }
     var compactExit: String {
         if let id = routing.mainGroup, let group = routing.groups.first(where: { $0.id == id }) { return group.name }
         guard let node = selectedNodeName else { return L("自动选择") }
@@ -151,14 +175,13 @@ private extension AppModel {
 
 private struct CompactPower: View {
     @ObservedObject var model: AppModel
+    let presentation: ConnectionPresentation
 
     var body: some View {
-        let state = model.compactState
-        let active = model.core.hasOwnedSession || state == .starting
-        Button(L(state == .starting ? "取消连接" : active ? "断开" : "连接")) { model.toggleConnection() }
-            .disabled(state == .stopping || model.preferences.locked || !model.vault.isLoaded ||
-                      (!active && (!model.core.coreAvailable || model.nodeCacheLoading ||
-                                   model.selectedSubscription == nil || model.selectionIssue != nil)))
+        Button(L(presentation.action)) { model.toggleConnection() }
+            .disabled(!presentation.canToggle)
+            .accessibilityHint(L(presentation.disabledReason ?? ""))
+            .help(L(presentation.disabledReason ?? presentation.action))
     }
 }
 
@@ -166,18 +189,29 @@ private struct CompactPower: View {
 /// floating utility window, with no shared container or extension entitlement.
 struct MiniStatus: View {
     @ObservedObject var model: AppModel
+    @ObservedObject var exit: LiveMeter.ExitStatus
+    @ObservedObject var manager: CoreServiceManager
     @Environment(\.openWindow) private var openWindow
 
+    init(model: AppModel) {
+        _model = ObservedObject(wrappedValue: model)
+        _exit = ObservedObject(wrappedValue: model.core.live.exit)
+        _manager = ObservedObject(wrappedValue: model.core.serviceManager)
+    }
+
     var body: some View {
+        let presentation = model.connectionPresentation(latency: exit.latency)
         VStack(alignment: .leading, spacing: 12) {
             if model.preferences.locked {
                 Label(L("Weave 已上锁"), systemImage: "lock")
             } else {
                 HStack {
-                    Text(L(model.compactState.rawValue)).font(.headline)
+                    Text(L(presentation.headline)).font(.headline).lineLimit(2)
                     Spacer()
-                    CompactPower(model: model).buttonStyle(.borderedProminent)
+                    CompactPower(model: model, presentation: presentation).buttonStyle(.borderedProminent)
                 }
+                if let note = presentation.note { Text(L(note)).font(.callout).fixedSize(horizontal: false, vertical: true) }
+                if let reason = presentation.disabledReason { Text(L(reason)).font(.callout) }
                 if model.core.state.isConnected {
                     Text(model.reconnectNeeded ? L("设置已改动，重新连接后生效") : model.compactExit)
                         .lineLimit(2).truncationMode(.middle)
@@ -185,12 +219,10 @@ struct MiniStatus: View {
                         .background(MiniVisibility(live: model.core.live))
                     if model.reconnectNeeded {
                         Button(L("重新连接")) { model.reconnect() }
-                            .disabled(model.nodeCacheLoading || model.selectionIssue != nil)
+                            .disabled(manager.busy || model.nodeCacheLoading || model.selectionIssue != nil)
                     }
-                } else if let issue = model.selectionIssue {
-                    Text(L(issue)).lineLimit(3)
                 } else if model.core.state == .failed {
-                    Text(L(model.core.message)).lineLimit(3)
+                    Text(L(model.core.message)).lineLimit(3).help(L(model.core.message))
                 }
                 if model.core.blocking && !model.core.state.isConnected {
                     Text(L("断网保护生效中：除本地网络外已暂停联网"))
