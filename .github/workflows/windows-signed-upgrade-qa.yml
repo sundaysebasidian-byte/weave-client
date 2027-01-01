@@ -1,0 +1,70 @@
+name: Windows 0.5.15 original signed upgrade
+on:
+  push:
+    branches: [windows/qa-0515-signed]
+permissions: {}
+jobs:
+  signed:
+    if: ${{ github.repository == 'sundaysebasidian-byte/weave-client' && github.event.before == 'a32a36a59687144e5fd9e03a3ea6d6d19ec04a2a' && github.event.after == github.sha && github.run_attempt == 1 && !github.event.forced && !github.event.created }}
+    runs-on: windows-2022
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.405'
+      - name: Acquire only the verified draft
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference='Stop'
+          if ((git rev-parse HEAD^) -cne 'a32a36a59687144e5fd9e03a3ea6d6d19ec04a2a') { throw 'Unexpected parent' }
+          $draft=gh api repos/sundaysebasidian-byte/weave-client/releases/506684182 | ConvertFrom-Json
+          if (!$draft.draft -or $draft.prerelease -or $draft.tag_name -cne 'windows-v0.5.15' -or $draft.target_commitish -cne 'a32a36a59687144e5fd9e03a3ea6d6d19ec04a2a' -or $draft.assets.Count -ne 2) { throw 'Wrong draft' }
+          $null=New-Item -ItemType Directory windows/artifacts/installer
+          gh release download windows-v0.5.15 -D windows/artifacts/installer -p 'Weave-Windows-0.5.15-x64-Setup.exe' -p 'stable.txt'
+          if ($LASTEXITCODE) { throw 'Could not acquire exact draft' }
+      - name: Check both original signatures and run deployed update probe
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $old="$env:RUNNER_TEMP/Weave-Windows-0.5.14-x64-Setup.exe"
+          Invoke-WebRequest 'https://github.com/sundaysebasidian-byte/weave-client/releases/download/windows-v0.5.14/Weave-Windows-0.5.14-x64-Setup.exe' -OutFile $old
+          $new='windows/artifacts/installer/Weave-Windows-0.5.15-x64-Setup.exe'
+          $feed='windows/artifacts/installer/stable.txt'
+          if ((Get-FileHash $old).Hash -ne '6e45dc4c2e48e5520b548ccf5ad6c9200cd62a6b9c797e10602db3e3a41d0ef4' -or (Get-FileHash $new).Hash -ne '9ace7fc563166db4287a7419405e87116409352305df0c5918cd01c65e67d45f' -or (Get-FileHash $feed).Hash -ne '0b78fcb83875dc3595612f68195f3d5bf0b4953596e37fbd4ef9c21cec466e97') {throw 'Wrong release input'}
+          foreach ($exe in @($old,$new)) {
+            $sig=Get-AuthenticodeSignature -LiteralPath $exe
+            if ($sig.SignatureType -ne 'Authenticode' -or $sig.SignerCertificate.Thumbprint -ne '78081F80CC6697498CE5B5D4F7D7AB18A4B6181F') {throw 'Wrong publisher'}
+          }
+          dotnet run --project windows/tests/Weave.UpdateProbe -c Release -- --verify $feed $new windows/src/Weave.Windows/Assets/windows-update-key.der
+          if ($LASTEXITCODE) { throw 'Wrong signed feed' }
+      - name: Upgrade the previous tray app and verify the installed GUI as a standard user
+        shell: pwsh
+        env:
+          WEAVE_ISOLATED_INSTALLER_TEST: '1'
+        run: |
+          ./windows/tests/Test-UpgradeFromRelease.ps1 -ReleasedInstaller "$env:RUNNER_TEMP/Weave-Windows-0.5.14-x64-Setup.exe"
+          if (Get-Service WeaveCore -ErrorAction SilentlyContinue) { throw 'Service still installed' }
+          python windows/tests/SignedUpgrade052QA/verify-dogfood013.py windows/artifacts/signed-upgrade-dogfood --shipping a32a36a59687144e5fd9e03a3ea6d6d19ec04a2a > windows/artifacts/strict-result.json
+          if ($LASTEXITCODE) {throw 'Native evidence incomplete'}
+      - name: Retain synthetic evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Windows-0515-signed-evidence
+          path: |
+            windows/artifacts/strict-result.json
+            windows/artifacts/browser-acceptance/browser-path.json
+            windows/artifacts/signed-install.json
+            windows/artifacts/installer-tests/upgrade-from-release.txt
+            windows/artifacts/signed-upgrade-dogfood/**/*.json
+            windows/artifacts/signed-upgrade-dogfood/**/*.png
+            windows/artifacts/signed-upgrade-dogfood/**/*.txt
+          if-no-files-found: warn
