@@ -340,14 +340,14 @@ function WaitChanged($file,$old){
  do{$v=FileDigest $file;if($v-and$v-cne$old){return $v};Start-Sleep -Milliseconds 100}while([DateTime]::UtcNow-lt$d)
  throw ('Expected actual DPAPI persistence: '+(Split-Path $file -Leaf))
 }
-function ImportOne([string]$name,[string]$node,[int]$port,[bool]$first){
+function ImportOne([string]$name,[string]$node,[int]$port,[bool]$first,[bool]$formOpen=$true){
  if($first){InvokePeer (WaitElement Id 'ConnectButton' $ButtonType)}
  else{
   Navigate 'Nav1'
   # ImportText deliberately keeps the existing form open and retains its
   # draft. The header AddSubscriptionButton is intentionally hidden while
   # open. Perform the actual close/reopen workflow before the next import.
-  InvokePeer (WaitElement Id 'CloseImportButton' $ButtonType)
+  if($formOpen){InvokePeer (WaitElement Id 'CloseImportButton' $ButtonType)}
   InvokePeer (WaitElement Id 'AddSubscriptionButton' $ButtonType)
  }
  $exp=WaitElement Id 'PasteConfigurationExpander';$ep=Pattern $exp ([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
@@ -475,10 +475,36 @@ try{
  $restored.frame=Frame 'reopened-group'
  Need $restored.frame.observed 'Actual normal native reopened group screenshot'
  Mark 'actual-restored-group' $restored
+ $stage='manual-removal'
+ ValuePeer 'NamedGroupMemberSearch' 'nothing-here'
+ ValuePeer 'NamedGroupName' 'Rename draft only'
+ $null=VerifyOrder
+ SelectItem (ExactRow 'NamedGroupMembers' '✓ QA Provider B / Node B')
+ InvokePeer (WaitElement Id 'NamedGroupRemove' $ButtonType)
+ ChooseCombo 'NamedGroupStrategy' 'Failover'
+ $null=WaitElement Name 'Save' $ButtonType
+ ChooseCombo 'NamedGroupStrategy' 'Manual'
+ $save=WaitElement Name 'Save' $ButtonType 6000 $false
+ Need (!$save.Current.IsEnabled) 'Removing the selected member disables manual save'
+ $null=ExactRow 'NamedGroupMembers' 'QA Provider A / Node A'
+ Mark 'removed' @{frame=Frame 'selection-removed'}
  InvokePeer (WaitElement Name 'Cancel' $ButtonType)
  $null=WaitElement Id 'NamedGroupCatalogList'
  InvokePeer (WaitElement Name 'Cancel' $ButtonType)
  Navigate 'Nav2';VerifyRoute
+ $stage='additional-import-after-group'
+ $v3=ImportOne 'QA Provider C' 'Node C' 3 $false $false
+ InvokePeer (WaitElement Id 'CloseImportButton' $ButtonType)
+ Navigate 'Nav0'
+ $button=WaitHome
+ InvokePeer $button
+ $third=ExactRow 'ExitSubscriptions' 'QA Provider C'
+ $picked=(Pattern $third ([System.Windows.Automation.SelectionItemPattern]::Pattern)).Current.IsSelected
+ Need (!$picked) 'Import did not select C behind the active policy group'
+ Need ((FileDigest $store)-ceq$groupSHA) 'Discarded changes did not overwrite the saved group'
+ Mark 'group-still-selected' @{frame=Frame 'group-after-import';unselectedNewProvider=(!$picked)}
+ SelectItem $third
+ SelectItem (ExactRow 'QuickNodes' 'Node C')
  Quit;Mark 'normal-exit' @{exitCode=0}
  $success=$true;$stage='complete'
 }catch{
@@ -512,6 +538,6 @@ try{
   Remove-Item -LiteralPath $root -Recurse -Force
   $cleanup=!(Test-Path -LiteralPath $root)
  }
- [ordered]@{scope='Actual hosted portable named group UI journey, only two synthetic imports; no product network connection';allPassed=($success-and$retired-and!$forced-and$cleanup);stage=$stage;steps=$results.Count;ownedProcessesRetired=$retired;forcedRetirement=$forced;syntheticRootRemoved=$cleanup;syntheticOnly=$true}|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $out 'named-group-terminal.json')
+ [ordered]@{scope='Actual hosted portable named group UI journey, three synthetic imports; no product network connection';allPassed=($success-and$retired-and!$forced-and$cleanup);stage=$stage;steps=$results.Count;ownedProcessesRetired=$retired;forcedRetirement=$forced;syntheticRootRemoved=$cleanup;syntheticOnly=$true}|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $out 'named-group-terminal.json')
 }
 Need ($success-and$retired-and!$forced-and$cleanup) 'Actual named group journey HOLD'

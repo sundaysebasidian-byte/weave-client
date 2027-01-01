@@ -1,0 +1,35 @@
+name: Windows 0.5.15 additional editor verification
+on:
+  push:
+    branches: [windows/qa-0515-editor]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Reuse unchanged application from verified build
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $zip="$env:RUNNER_TEMP/portable.zip"
+          gh api repos/sundaysebasidian-byte/weave-client/actions/artifacts/18412003395/zip > $zip
+          if ($LASTEXITCODE -or (Get-FileHash $zip).Hash -ne '1c518dd23b39b58371b2bd65db87b4749dd1c80cbbaf0ec0b51caaf328755b95') {throw 'Wrong application'}
+          Expand-Archive $zip windows/artifacts/x64
+      - name: Reproduce and verify native group and rule workflows
+        shell: pwsh
+        run: ./windows/tests/Test-NamedGroupJourney.ps1 -AppPath windows/artifacts/x64/Weave.Windows.exe -OutputDirectory windows/artifacts/named-group-journey
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: native-0515-edges
+          path: |
+            windows/artifacts/named-group-journey/*.png
+            windows/artifacts/named-group-journey/*.json
+            windows/artifacts/browser/browser-path.json
