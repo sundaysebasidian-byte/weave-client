@@ -1,0 +1,34 @@
+name: macOS resource use
+on:
+  push:
+    branches: [claude/project-thread-evo1ug]
+    paths: ['.github/workflows/macos-measure.yml']
+permissions:
+  contents: read
+concurrency:
+  group: macos-measure
+  cancel-in-progress: true
+jobs:
+  measure:
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Released apps
+        run: |
+          for v in 0.3.0 0.4.4; do
+            mkdir "$RUNNER_TEMP/$v"
+            gh release download "macos-v$v" -p '*.zip' -D "$RUNNER_TEMP/$v"
+            ditto -x -k "$RUNNER_TEMP/$v"/*.zip "$RUNNER_TEMP/$v"
+          done
+      - name: Measure
+        run: |
+          MEASURE_TOUR=1 MEASURE_STATES=connected MEASURE_SECONDS=20 bash macos/measure-resources.sh "$RUNNER_TEMP/measured" \
+            "Weave-0.4.4=$RUNNER_TEMP/0.4.4/Weave.app" "Weave-0.4.4-painted=$RUNNER_TEMP/0.4.4/Weave.app" "Weave-0.3.0=$RUNNER_TEMP/0.3.0/Weave.app"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Weave-macOS-resource-use
+          path: ${{ runner.temp }}/measured

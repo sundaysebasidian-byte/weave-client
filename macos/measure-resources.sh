@@ -88,6 +88,11 @@ measure() { # name state app
       sum_memory="$(awk -v a="$sum_memory" -v b="$memory" 'BEGIN { print a + b }')"
     fi
   done
+  # Where the memory sits, to find what is worth reducing.
+  for pid in $pids; do
+    command="$(basename "$(ps -o comm= -p "$pid" || echo gone)")"
+    { sudo footprint -p "$pid"; sudo vmmap -summary "$pid"; } > "$out/$1-$2-$command.memory.txt" 2>&1 || true
+  done
   screencapture -x "$out/$1-$2.png" || true
   echo "$1,$2,TOTAL,$sum_cpu,$sum_memory" | tee -a "$out/processes.csv"
 }
@@ -111,6 +116,20 @@ for item in "$@"; do
     sleep 35
     measure "$name" "$state-window-open" "$app"
     if [[ "$name" == Weave* ]]; then sample "$(pgrep -n -f "$app/Contents/MacOS/WeaveMac")" 5 -file "$out/$name-$state.sample.txt" >/dev/null 2>&1 || true; fi
+    if [[ -n "${MEASURE_TOUR:-}" && "$name" == Weave* ]]; then
+      # Every page once, then home again: what a person's ordinary visit leaves behind.
+      osascript - <<'APPLE' || echo "pages of $name not visited"
+tell application "System Events" to tell process "WeaveMac"
+  set {x, y} to position of window 1
+  repeat with row in {1, 2, 3, 4, 5, 0}
+    click at {x + 100, y + 128 + 52 * row}
+    delay 3
+  end repeat
+end tell
+APPLE
+      sleep 10
+      measure "$name" "$state-toured" "$app"
+    fi
     osascript -e 'tell application "System Events" to keystroke "w" using command down' || echo "window of $name not closed"
     sleep 12
     measure "$name" "$state-window-closed" "$app"
