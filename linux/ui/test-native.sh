@@ -20,10 +20,10 @@ export WEAVE_SMOKE_ROOT="$work"
 (umask 077; printf '%s\n' 'WEAVE_LINUX_SYNTHETIC_TEST_ONLY' >"$work/test-only")
 echo "WEAVE_SMOKE_ROOT_GUARD_OK"
 
-for mode in wide narrow wide-cairo paper catalog catalog-narrow catalog-import diagnostics diagnostics-narrow diagnostics-clipboard diagnostics-invalid renderer-enable renderer-active; do
+for mode in wide narrow wide-cairo paper catalog catalog-narrow catalog-import diagnostics diagnostics-narrow diagnostics-clipboard diagnostics-invalid diagnostics-repair renderer-enable renderer-active; do
   renderer=()
   if [[ "$mode" == wide-cairo ]]; then renderer=(GSK_RENDERER=cairo); fi
-  if [[ "$mode" == diagnostics-invalid ]]; then
+  if [[ "$mode" == diagnostics-invalid || "$mode" == diagnostics-repair ]]; then
     prefs="$XDG_CONFIG_HOME/weave-linux-prototype/preferences"
     cp "$prefs" "$work/prior-preferences"
     printf '%s' 'broken synthetic preferences' >"$prefs"
@@ -53,7 +53,8 @@ for mode in wide narrow wide-cairo paper catalog catalog-narrow catalog-import d
     pid=''
     continue
   fi
-  if [[ "$mode" == diagnostics-invalid ]]; then grep -Fq 'WEAVE_DIAGNOSTIC_INVALID_PREFERENCES_OK' "$work/$mode.log"; fi
+  if [[ "$mode" == diagnostics-repair ]]; then grep -Fq 'WEAVE_DIAGNOSTIC_PREFERENCES_REPAIR_OK' "$work/$mode.log"; fi
+  if [[ "$mode" == diagnostics-invalid || "$mode" == diagnostics-repair ]]; then grep -Fq 'WEAVE_DIAGNOSTIC_INVALID_PREFERENCES_OK' "$work/$mode.log"; fi
   if [[ "$mode" == diagnostics || "$mode" == diagnostics-narrow ]]; then grep -Fq 'WEAVE_DIAGNOSTIC_REPORT_OK display=X11' "$work/$mode.log"; fi
   if [[ "$mode" == renderer-active ]]; then grep -Fq "WEAVE_RENDERER_PREFERENCE_ACTIVE actual=GskCairoRenderer" "$work/$mode.log"; fi
   mapfile -t windows < <(xdotool search --onlyvisible --name '^Weave Linux$')
@@ -101,6 +102,12 @@ for mode in wide narrow wide-cairo paper catalog catalog-narrow catalog-import d
     catalog="$XDG_CONFIG_HOME/weave-linux-prototype/catalog-data/catalog"
     test -f "$catalog"
     printf '%s' 'broken synthetic fixture' >"$catalog"
+  elif [[ "$mode" == diagnostics-repair ]]; then
+    mapfile -t archived < <(find "$(dirname "$prefs")" -maxdepth 1 -type f -name 'preferences.corrupt-*')
+    test "${#archived[@]}" = 1
+    test "$(cat "${archived[0]}")" = 'broken synthetic preferences'
+    test "$(stat -c %a "${archived[0]}")" = 600
+    cp "$work/prior-preferences" "$prefs"
   elif [[ "$mode" == diagnostics-invalid ]]; then
     test "$(cat "$prefs")" = 'broken synthetic preferences'
     cp "$work/prior-preferences" "$prefs"

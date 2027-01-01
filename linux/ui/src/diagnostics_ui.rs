@@ -101,10 +101,17 @@ impl Diagnostics {
         self.data.borrow_mut().journal.record(event);
         self.refresh();
     }
-    pub fn preference_result(&self, success: bool) {
+    pub fn preference_result(&self, success: bool, health: PreferenceHealth) {
         let mut s = self.data.borrow_mut();
-        s.prefs = if success { PreferenceHealth::Readable } else { PreferenceHealth::Invalid };
+        s.prefs = health;
         s.journal.record(if success { DiagnosticEvent::PreferencesSaved } else { DiagnosticEvent::PreferencesSaveFailed });
+        drop(s);
+        self.refresh();
+    }
+    pub fn preference_recovered(&self) {
+        let mut s = self.data.borrow_mut();
+        s.prefs = PreferenceHealth::Readable;
+        s.journal.record(DiagnosticEvent::PreferencesRecovered);
         drop(s);
         self.refresh();
     }

@@ -16,6 +16,7 @@ pub enum DiagnosticEvent {
     PreferencesSaveFailed,
     PreferencesLoaded,
     PreferencesInvalid,
+    PreferencesRecovered,
 }
 impl DiagnosticEvent {
     pub const fn text(self) -> &'static str {
@@ -30,6 +31,7 @@ impl DiagnosticEvent {
             Self::PreferencesSaveFailed => "设置保存未确认；请检查本地设置",
             Self::PreferencesLoaded => "已载入本地外观设置",
             Self::PreferencesInvalid => "本地设置不可读取；保留原文件",
+            Self::PreferencesRecovered => "已保留损坏旧设置并修复",
         }
     }
 }

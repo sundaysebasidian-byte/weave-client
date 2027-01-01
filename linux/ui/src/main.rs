@@ -32,7 +32,7 @@ fn private_regular(info: &fs::Metadata) -> io::Result<()> {
     Ok(())
 }
 impl Preferences {
-    fn read_checked(path: &Path) -> io::Result<Option<Self>> {
+    fn read_private_bytes(path: &Path) -> io::Result<Option<Vec<u8>>> {
         match fs::symlink_metadata(path) {
             Ok(info) => private_regular(&info)?,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
@@ -40,9 +40,16 @@ impl Preferences {
         }
         let file = fs::File::open(path)?;
         private_regular(&file.metadata()?)?;
-        let mut raw = String::new();
-        file.take(1025).read_to_string(&mut raw)?;
+        let mut raw = Vec::new();
+        file.take(1025).read_to_end(&mut raw)?;
         if raw.len() > 1024 { return Err(io::Error::new(io::ErrorKind::InvalidData, "preferences too large")); }
+        Ok(Some(raw))
+    }
+    fn read_checked(path: &Path) -> io::Result<Option<Self>> {
+        Self::read_private_bytes(path)?.map(|raw| Self::parse(&raw)).transpose()
+    }
+    fn parse(raw: &[u8]) -> io::Result<Self> {
+        let raw = std::str::from_utf8(raw).map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "invalid preferences encoding"))?;
         let mut dark = None;
         let mut motion = None;
         let mut low_resource = None;
@@ -58,35 +65,100 @@ impl Preferences {
             }
         }
         match (dark, motion) {
-            (Some(dark), Some(reduced_motion)) => Ok(Some(Self { dark, reduced_motion, low_resource_renderer: low_resource.unwrap_or(false) })),
+            (Some(dark), Some(reduced_motion)) => Ok(Self { dark, reduced_motion, low_resource_renderer: low_resource.unwrap_or(false) }),
             _ => Err(io::Error::new(io::ErrorKind::InvalidData, "incomplete preferences")),
         }
     }
     fn read(path: &Path) -> Self {
         Self::read_checked(path).ok().flatten().unwrap_or_default()
     }
-    fn save(self, path: &Path) -> io::Result<()> {
-        use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+    fn prepare_parent(path: &Path) -> io::Result<&Path> {
+        use std::os::unix::fs::{DirBuilderExt, MetadataExt};
         let parent = path.parent().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "preferences path"))?;
-        fs::create_dir_all(parent)?;
+        let grandparent = parent.parent().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "preferences directory"))?;
+        if !parent.exists() {
+            fs::create_dir_all(grandparent)?;
+            match fs::DirBuilder::new().mode(0o700).create(parent) {
+                Ok(()) => {}
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+                Err(e) => return Err(e),
+            }
+        }
         let info = fs::symlink_metadata(parent)?;
         if !info.is_dir() || info.uid() != uid()? || info.mode() & 0o022 != 0 {
             return Err(io::Error::new(io::ErrorKind::PermissionDenied, "unsafe preferences directory"));
         }
-        // Unknown or corrupt existing data is not silently replaced.
-        Self::read_checked(path)?;
-        let unique = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
-            .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "time"))?.as_nanos();
-        let temp = parent.join(format!(".preferences-{}-{unique}.tmp", std::process::id()));
-        let mut file = fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&temp)?;
-        let result = (|| {
-            writeln!(file, "dark={}\nreduced_motion={}\nlow_resource_renderer={}", self.dark, self.reduced_motion, self.low_resource_renderer)?;
-            file.sync_all()?;
-            fs::rename(&temp, path)?;
-            fs::File::open(parent)?.sync_all()
-        })();
+        Ok(parent)
+    }
+    fn acquire_lock(parent: &Path) -> io::Result<fs::File> {
+        use std::os::unix::fs::OpenOptionsExt;
+        let path = parent.join(".preferences-write.lock");
+        match fs::OpenOptions::new().read(true).write(true).create_new(true).mode(0o600).open(&path) {
+            Ok(_) => {}
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e),
+        }
+        private_regular(&fs::symlink_metadata(&path)?)?;
+        let file = fs::OpenOptions::new().read(true).write(true).open(path)?;
+        private_regular(&file.metadata()?)?;
+        file.try_lock().map_err(|e| match e {
+            fs::TryLockError::WouldBlock => io::Error::new(io::ErrorKind::WouldBlock, "preferences are in use"),
+            _ => io::Error::new(io::ErrorKind::Other, "preferences lock unavailable"),
+        })?;
+        Ok(file)
+    }
+    fn unique() -> io::Result<u128> {
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos()).map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "time"))
+    }
+    fn write_new(path: &Path, bytes: &[u8]) -> io::Result<()> {
+        use std::os::unix::fs::OpenOptionsExt;
+        let mut file = fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(path)?;
+        let result = file.write_all(bytes).and_then(|_| file.sync_all());
+        if result.is_err() { let _ = fs::remove_file(path); }
+        result
+    }
+    fn write_locked(self, path: &Path, parent: &Path) -> io::Result<()> {
+        match fs::symlink_metadata(path) {
+            Ok(info) => private_regular(&info)?,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+        }
+        let temp = parent.join(format!(".preferences-{}-{}.tmp", std::process::id(), Self::unique()?));
+        let data = format!("dark={}\nreduced_motion={}\nlow_resource_renderer={}\n", self.dark, self.reduced_motion, self.low_resource_renderer);
+        Self::write_new(&temp, data.as_bytes())?;
+        let result = fs::rename(&temp, path).and_then(|_| fs::File::open(parent)?.sync_all());
         if result.is_err() { let _ = fs::remove_file(temp); }
         result
+    }
+    fn save(self, path: &Path) -> io::Result<()> {
+        let parent = Self::prepare_parent(path)?;
+        let _lock = Self::acquire_lock(parent)?;
+        // Unknown or corrupt existing data is not silently replaced.
+        Self::read_checked(path)?;
+        self.write_locked(path, parent)
+    }
+    /// Explicit local repair only. Preserve the exact bytes under a private
+    /// unique name before replacing a bounded corrupt, owner-only regular file.
+    /// No symlinks, foreign data, oversized files or valid preferences are repaired.
+    fn repair_corrupt(self, path: &Path) -> io::Result<()> {
+        let parent = Self::prepare_parent(path)?;
+        let _lock = Self::acquire_lock(parent)?;
+        let raw = Self::read_private_bytes(path)?.ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "no corrupt preferences"))?;
+        if Self::parse(&raw).is_ok() {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "preferences are valid"));
+        }
+        let archive = parent.join(format!("preferences.corrupt-{}-{}", std::process::id(), Self::unique()?));
+        Self::write_new(&archive, &raw)?;
+        fs::File::open(parent)?.sync_all()?;
+        if Self::read_private_bytes(path)?.as_deref() != Some(raw.as_slice()) {
+            return Err(io::Error::new(io::ErrorKind::WouldBlock, "preferences changed during repair"));
+        }
+        self.write_locked(path, parent)?;
+        if Self::read_checked(path)? != Some(self) {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "repair not confirmed"));
+        }
+        Ok(())
     }
 }
 
@@ -113,6 +185,13 @@ fn smoke_root_valid() -> bool {
         && content == "WEAVE_LINUX_SYNTHETIC_TEST_ONLY\n"
 }
 
+fn preferences_health() -> PreferenceHealth {
+    match preferences_path().as_deref().map(Preferences::read_checked) {
+        Some(Ok(Some(_))) => PreferenceHealth::Readable,
+        Some(Ok(None)) => PreferenceHealth::Unconfigured,
+        _ => PreferenceHealth::Invalid,
+    }
+}
 fn preferences_path() -> Option<PathBuf> {
     let base = std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
@@ -270,15 +349,15 @@ fn selected_profile(selected: Option<glib::GString>) -> Option<ProfileId> {
     }
 }
 
-fn save_preferences(state: &Rc<RefCell<AppState>>, root: &gtk::Box, status: &gtk::Label, diagnostics: &diagnostics_ui::Diagnostics) {
+fn save_preferences(state: &Rc<RefCell<AppState>>, root: &gtk::Box, status: &gtk::Label, diagnostics: &diagnostics_ui::Diagnostics, repair: &gtk::Box) {
     let prefs = state.borrow().preferences;
     apply_prefs(root, prefs);
     match preferences_path().map_or_else(
         || Err(io::Error::new(io::ErrorKind::NotFound, "configuration directory unavailable")),
         |path| prefs.save(&path),
     ) {
-        Ok(()) => { status.set_text("已保存本地外观设置"); diagnostics.preference_result(true); }
-        Err(_) => { status.set_text("保存未确认：请检查本地设置文件。当前界面暂时保留选择。"); diagnostics.preference_result(false); }
+        Ok(()) => { status.set_text("已保存本地外观设置"); diagnostics.preference_result(true, PreferenceHealth::Readable); repair.set_visible(false); }
+        Err(_) => { status.set_text("保存未确认：请检查本地设置文件。当前界面暂时保留选择。"); let health = preferences_health(); diagnostics.preference_result(false, health); repair.set_visible(health == PreferenceHealth::Invalid); }
     }
 }
 
@@ -539,6 +618,51 @@ fn build(app: &gtk::Application) {
     appearance.append(&renderer_choice);
     let saved = label("仅保存非敏感外观设置", "muted");
     appearance.append(&saved);
+    let repair_panel = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    repair_panel.append(&label("如果设置文件已损坏，可以保留原文件并保存当前外观。仅处理本应用的小型私有设置文件。", "muted"));
+    let repair_begin = gtk::Button::with_label("修复不可读的设置");
+    let repair_confirm = gtk::Button::with_label("确认：保留旧文件并修复");
+    repair_confirm.set_visible(false);
+    repair_panel.append(&repair_begin);
+    repair_panel.append(&repair_confirm);
+    repair_panel.set_visible(pref_health == PreferenceHealth::Invalid);
+    appearance.append(&repair_panel);
+    {
+        let confirm = repair_confirm.clone();
+        repair_begin.connect_clicked(move |button| {
+            let show = !confirm.is_visible();
+            confirm.set_visible(show);
+            button.set_label(if show { "取消修复" } else { "修复不可读的设置" });
+        });
+    }
+    {
+        let s = state.clone();
+        let msg = saved.clone();
+        let diagnostics = diagnostics.clone();
+        let panel = repair_panel.clone();
+        let begin = repair_begin.clone();
+        repair_confirm.connect_clicked(move |confirm| {
+            if !confirm.is_visible() || !panel.is_visible() { return; }
+            let prefs = s.borrow().preferences;
+            let result = preferences_path().ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "configuration directory unavailable"))
+                .and_then(|path| prefs.repair_corrupt(&path));
+            confirm.set_visible(false);
+            begin.set_label("修复不可读的设置");
+            match result {
+                Ok(()) => {
+                    diagnostics.preference_recovered();
+                    msg.set_text("已保留损坏的旧设置，并核实当前外观设置可读取。");
+                    panel.set_visible(false);
+                }
+                Err(_) => {
+                    let health = preferences_health();
+                    diagnostics.preference_result(false, health);
+                    panel.set_visible(health == PreferenceHealth::Invalid);
+                    msg.set_text("修复未确认。正常文件、非私有文件、链接、过大文件或正在使用的文件不会被覆盖。");
+                }
+            }
+        });
+    }
     settings.append(&appearance);
     let about = card(8);
     about.append(&section_title("关于此原型"));
@@ -551,9 +675,10 @@ fn build(app: &gtk::Application) {
         let saved = saved.clone();
         let art = home.strand.clone();
         let diagnostics = diagnostics.clone();
+        let repair_panel = repair_panel.clone();
         theme.connect_changed(move |combo| {
             s.borrow_mut().preferences.dark = combo.active_id().as_deref() == Some("dark");
-            save_preferences(&s, &root, &saved, &diagnostics);
+            save_preferences(&s, &root, &saved, &diagnostics, &repair_panel);
             art.queue_draw();
         });
     }
@@ -562,10 +687,11 @@ fn build(app: &gtk::Application) {
         let root = root.clone();
         let saved = saved.clone();
         let diagnostics = diagnostics.clone();
+        let repair_panel = repair_panel.clone();
         motion.connect_toggled(move |control| {
             control.set_label(if control.is_active() { "减弱动效偏好：开" } else { "减弱动效偏好：关" });
             s.borrow_mut().preferences.reduced_motion = control.is_active();
-            save_preferences(&s, &root, &saved, &diagnostics);
+            save_preferences(&s, &root, &saved, &diagnostics, &repair_panel);
         });
     }
 
@@ -574,10 +700,11 @@ fn build(app: &gtk::Application) {
         let root = root.clone();
         let saved = saved.clone();
         let diagnostics = diagnostics.clone();
+        let repair_panel = repair_panel.clone();
         renderer_choice.connect_toggled(move |control| {
             control.set_label(if control.is_active() { "低资源渲染（重启生效）：开" } else { "低资源渲染（重启生效）：关" });
             s.borrow_mut().preferences.low_resource_renderer = control.is_active();
-            save_preferences(&s, &root, &saved, &diagnostics);
+            save_preferences(&s, &root, &saved, &diagnostics, &repair_panel);
         });
     }
 
@@ -607,7 +734,7 @@ fn build(app: &gtk::Application) {
             assert!(window.is_visible());
             let actual_renderer = window.renderer().map(|r| r.type_().name().to_owned()).unwrap_or_default();
             eprintln!("WEAVE_GSK_RENDERER {actual_renderer}");
-            if target == "diagnostics-invalid" {
+            if target == "diagnostics-invalid" || target == "diagnostics-repair" {
                 diagnostics.set_native_environment(&window);
                 assert_eq!(pref_health, PreferenceHealth::Invalid);
                 let path = preferences_path().expect("isolated preferences");
@@ -622,6 +749,29 @@ fn build(app: &gtk::Application) {
                 assert!(report.contains("设置保存未确认"));
                 assert!(report.contains("不可读取；未自动覆盖"));
                 eprintln!("WEAVE_DIAGNOSTIC_INVALID_PREFERENCES_OK preserved-bytes save-failure-visible");
+                if target == "diagnostics-repair" {
+                    nav_settings.emit_clicked();
+                    assert!(repair_panel.is_visible() && !repair_confirm.is_visible());
+                    repair_begin.emit_clicked();
+                    assert!(repair_confirm.is_visible());
+                    repair_begin.emit_clicked();
+                    assert!(!repair_confirm.is_visible());
+                    assert_eq!(fs::read(&path).unwrap(), before);
+                    repair_begin.emit_clicked();
+                    repair_confirm.emit_clicked();
+                    assert!(!repair_panel.is_visible());
+                    assert_eq!(Preferences::read(&path), state.borrow().preferences);
+                    let archives: Vec<_> = fs::read_dir(path.parent().unwrap()).unwrap().filter_map(Result::ok)
+                        .filter(|e| e.file_name().to_string_lossy().starts_with("preferences.corrupt-")).collect();
+                    assert_eq!(archives.len(), 1);
+                    assert_eq!(fs::read(archives[0].path()).unwrap(), before);
+                    private_regular(&fs::symlink_metadata(archives[0].path()).unwrap()).unwrap();
+                    nav_diagnostics.emit_clicked();
+                    let recovered = diagnostics.report();
+                    assert!(recovered.contains("已保留损坏旧设置并修复"));
+                    assert!(recovered.contains("本地设置：可读取"));
+                    eprintln!("WEAVE_DIAGNOSTIC_PREFERENCES_REPAIR_OK cancel-no-change confirmed-private-archive exact-reopen");
+                }
                 eprintln!("WEAVE_UI_SMOKE_OK page=diagnostics width={} height={}", window.width(), window.height());
                 return;
             }
@@ -749,6 +899,39 @@ mod tests {
         assert_eq!(fs::read(&target).unwrap(), b"synthetic protected fixture");
         fs::remove_file(path).unwrap();
         fs::remove_file(target).unwrap();
+        fs::remove_file(dir.join(".preferences-write.lock")).unwrap();
         fs::remove_dir(dir).unwrap();
+    }
+    #[test]
+    fn explicit_preference_repair_preserves_private_corruption_and_refuses_unsafe_inputs() {
+        let dir = std::env::temp_dir().join(format!("weave-pref-repair-{}-{}", std::process::id(), Preferences::unique().unwrap()));
+        fs::create_dir(&dir).unwrap();
+        let path = dir.join("preferences");
+        let prefs = Preferences { dark: true, reduced_motion: true, low_resource_renderer: false };
+        prefs.save(&path).unwrap();
+        assert!(prefs.repair_corrupt(&path).is_err());
+        let damaged = b"broken synthetic\xff";
+        fs::write(&path, damaged).unwrap();
+        let lock = Preferences::acquire_lock(&dir).unwrap();
+        assert!(prefs.repair_corrupt(&path).is_err());
+        assert_eq!(fs::read(&path).unwrap().as_slice(), damaged);
+        drop(lock);
+        prefs.repair_corrupt(&path).unwrap();
+        assert_eq!(Preferences::read_checked(&path).unwrap(), Some(prefs));
+        let archives: Vec<_> = fs::read_dir(&dir).unwrap().filter_map(Result::ok)
+            .filter(|e| e.file_name().to_string_lossy().starts_with("preferences.corrupt-")).collect();
+        assert_eq!(archives.len(), 1);
+        assert_eq!(fs::read(archives[0].path()).unwrap().as_slice(), damaged);
+        private_regular(&fs::symlink_metadata(archives[0].path()).unwrap()).unwrap();
+        fs::write(&path, vec![b'x'; 1025]).unwrap();
+        assert!(prefs.repair_corrupt(&path).is_err());
+        assert_eq!(fs::metadata(&path).unwrap().len(), 1025);
+        fs::remove_file(&path).unwrap();
+        let protected = dir.join("protected");
+        fs::write(&protected, b"synthetic protected").unwrap();
+        std::os::unix::fs::symlink(&protected, &path).unwrap();
+        assert!(prefs.repair_corrupt(&path).is_err());
+        assert_eq!(fs::read(&protected).unwrap(), b"synthetic protected");
+        fs::remove_dir_all(dir).unwrap();
     }
 }
