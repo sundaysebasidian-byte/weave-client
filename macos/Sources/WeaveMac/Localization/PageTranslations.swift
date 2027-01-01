@@ -39,5 +39,9 @@ extension Localization {
 没有取得出口地址	沒有取得出口位址	Exit address not found	出口アドレスを取得できませんでした	Adresse de sortie introuvable	Ausgangsadresse nicht ermittelt	출구 주소를 확인하지 못했습니다	Адрес выхода не получен	No se obtuvo la dirección de salida	تعذّر الحصول على عنوان المخرج	निकास पता नहीं मिला
 还没有连接	還沒有連線	Not connected yet	まだ接続していません	Pas encore connecté	Noch nicht verbunden	아직 연결되지 않음	Ещё не подключено	Aún sin conexión	لا يوجد اتصال بعد	अभी कनेक्ट नहीं है
 还没有流量	還沒有流量	No traffic yet	まだ通信量はありません	Pas encore de trafic	Noch kein Datenverkehr	아직 트래픽이 없음	Трафика пока нет	Aún no hay tráfico	لا توجد حركة بيانات بعد	अभी कोई ट्रैफ़िक नहीं
+下次启动使用精简模式	下次啟動使用精簡模式	Lightweight mode on next launch	次回起動時に軽量モード	Mode léger au prochain lancement	Leichtmodus beim nächsten Start	다음 실행 시 경량 모드	Облегчённый режим при следующем запуске	Modo ligero en el próximo inicio	الوضع الخفيف عند التشغيل التالي	अगली बार हल्का मोड
+仅菜单栏启动；打开 Weave 即恢复完整界面	僅選單列啟動；打開 Weave 即恢復完整介面	Start in the menu bar only; open Weave to restore the full interface.	メニューバーのみで起動。Weave を開くと通常の画面に戻ります。	Démarre uniquement dans la barre des menus ; ouvrez Weave pour retrouver l’application.	Nur in der Menüleiste starten; Weave öffnen für die vollständige Oberfläche.	메뉴 막대에서만 시작합니다. Weave를 열면 전체 화면을 사용할 수 있습니다.	Запуск только в строке меню; откройте Weave для полного интерфейса.	Inicia solo en la barra de menús; abre Weave para recuperar la interfaz completa.	التشغيل من شريط القوائم فقط؛ افتح Weave لاستعادة الواجهة الكاملة.	केवल मेनू बार में शुरू करें; पूरा इंटरफ़ेस पाने के लिए Weave खोलें।
+精简模式	精簡模式	Lightweight mode	軽量モード	Mode léger	Leichtmodus	경량 모드	Облегчённый режим	Modo ligero	الوضع الخفيف	हल्का मोड
+有订阅更新待确认	有訂閱更新待確認	Subscription update awaits confirmation	購読の更新を確認してください	Mise à jour d’abonnement à confirmer	Abo-Aktualisierung wartet auf Bestätigung	구독 업데이트 확인 필요	Обновление подписки требует подтверждения	Actualización de suscripción por confirmar	تحديث الاشتراك بانتظار التأكيد	सदस्यता अपडेट की पुष्टि बाकी है
 """#
 }

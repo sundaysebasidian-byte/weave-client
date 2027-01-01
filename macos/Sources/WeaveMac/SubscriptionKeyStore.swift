@@ -1,13 +1,41 @@
 import WeaveCoreRuntime
 import CryptoKit
 import Foundation
+import LocalAuthentication
 import Security
 
 protocol SubscriptionKeyStore {
     func loadKey(createIfMissing: Bool) throws -> SymmetricKey
 }
 
+/// A fresh noninteracting authentication context is scoped to one read. It does
+/// not grant access or alter the stored ACL. Unsupported/denied reads are failures,
+/// never retried here with interactive authentication.
+enum ColdKeychainRead {
+    static func copy(_ identity: [String: Any], perform: ([String: Any]) -> (OSStatus, Data?) = { query in
+        var item: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &item)
+        return (status, item as? Data)
+    }) -> (OSStatus, Data?) {
+        var query = identity
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        let context = LAContext()
+        context.interactionNotAllowed = true
+        query[kSecUseAuthenticationContext as String] = context
+        // Also explicitly disallow authentication UI for the older file-based
+        // login-keychain shim. Neither option grants permission. An unsupported
+        // combination fails ordinary admission; no second read or global toggle.
+        query[kSecUseAuthenticationUI as String] = kSecUseAuthenticationUIFail
+        return perform(query)
+    }
+}
+
 struct KeychainSubscriptionKeyStore: SubscriptionKeyStore {
+    static func coldReadOnly() -> Self {
+        Self(read: { ColdKeychainRead.copy(identity) }, insert: { _ in errSecInteractionNotAllowed })
+    }
+
     var read: () -> (OSStatus, Data?) = {
         var query = identity
         query[kSecReturnData as String] = true

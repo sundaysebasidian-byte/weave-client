@@ -8,6 +8,27 @@ evidence="${2:-$(mktemp -d)}"
 reports="$HOME/Library/Logs/DiagnosticReports"
 mkdir -p "$evidence"
 
+# Reuse the two already built, non-production packages in the existing
+# integrity job. Never run this fixture in the production release job.
+lightweight_status=0
+if [[ "${GITHUB_WORKFLOW:-}" == "macOS integrity" ]]; then
+  macos_root="$(cd "$(dirname "$0")" && pwd)"
+  previews=("$macos_root"/build/package.*/Weave.app)
+  [[ "${#previews[@]}" == 1 && -d "${previews[0]}" ]] || { echo 'Expected one prior preview'; exit 1; }
+  python3 "$macos_root/Tools/LightweightQA/journey.py" "${previews[0]}" "$app" "$evidence/lightweight" || lightweight_status=$?
+  if [[ "$lightweight_status" != 0 ]]; then
+    # Preserve the two original smoke rounds only if the real isolated
+    # fixture cleanup was established. The lightweight gate stays failed.
+    python3 - "$evidence/lightweight/journey.json" <<'PY_CHECK'
+import json, sys
+from pathlib import Path
+r = json.loads(Path(sys.argv[1]).read_text())["cleanup"]
+assert set(r) == {"ownedProcessRetired","preferencesRestored","keychainRestored",
+                  "fixtureFilesRetired","proxyBaselineUnchanged"} and all(v is True for v in r.values())
+PY_CHECK
+  fi
+fi
+
 for round in first second; do
   open -n --stdout "$evidence/$round.out" --stderr "$evidence/$round.err" "$app"
   sleep 25
@@ -27,3 +48,4 @@ for round in first second; do
   kill -9 "$pid" 2>/dev/null || true
 done
 echo 'Weave opened and stayed open twice'
+exit "$lightweight_status"

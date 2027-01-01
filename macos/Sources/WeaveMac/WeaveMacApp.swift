@@ -2,6 +2,22 @@ import AppKit
 import SwiftUI
 
 @main
+enum WeaveEntryPoint {
+    @MainActor static func main() {
+        // App.main() owns the normal SwiftUI lifecycle. Select exactly one App before
+        // any Scene is constructed; macOS 14 and all existing installs keep the old path.
+        if #available(macOS 15, *) { _ = LightweightLaunchPolicy.currentBinaryIdentity() }
+        if #available(macOS 15, *),
+           LightweightLaunchPolicy.useColdStartup(defaults: .standard, supported: true),
+           let prepared = LightweightPreparedStartup.prepare() {
+            LightweightAppDelegate.installPreparedStartup(prepared)
+            LightweightMacApp.main()
+        } else {
+            WeaveMacApp.main()
+        }
+    }
+}
+
 struct WeaveMacApp: App {
     @NSApplicationDelegateAdaptor(WeaveAppDelegate.self) private var appDelegate
     @StateObject private var model: AppModel
@@ -23,13 +39,30 @@ struct WeaveMacApp: App {
                 .onAppear {
                     appDelegate.model = model
                     model.preferences.apply()
-                    model.startAutomaticUpdates()
+                    // An explicitly opted-in cold launch that failed admission
+                    // or has a different binary uses the ordinary visible path.
+                    if #available(macOS 15, *), model.preferences.lightweightStartup, !model.launched {
+                        // Start the original periodic work after the visible witness below.
+                    } else { model.startAutomaticUpdates() }
                 }
                 .task {
                     // Long enough for the window to draw before the keychain can block it.
                     try? await Task.sleep(for: .milliseconds(300))
+                    if #available(macOS 15, *), model.preferences.lightweightStartup, !model.launched {
+                        // A new binary or failed read may need real Keychain consent.
+                        // Do not begin that interactive read in a hidden/covered window.
+                        while !LightweightMainVisibility.isVisible {
+                            do { try await Task.sleep(for: .milliseconds(50)) } catch { return }
+                        }
+                        guard !Task.isCancelled else { return }
+                        model.startAutomaticUpdates()
+                    }
                     let firstLaunch = !model.launched
                     model.openLibrary()
+                    if !Task.isCancelled {
+                        model.preferences.qualifyLightweightStartup(healthyLibrary: model.vault.isLoaded
+                            && !model.vault.isReadOnly && !model.subscriptions.isEmpty)
+                    }
                     guard firstLaunch, !Task.isCancelled, model.preferences.canStartInMenu,
                           model.vault.isLoaded, !model.vault.isReadOnly, !model.subscriptions.isEmpty,
                           let window = WindowPresence.shared.mainWindow, window.attachedSheet == nil,
@@ -68,7 +101,7 @@ struct WeaveMacApp: App {
     }
 }
 
-private struct MenuBarStatusLabel: View {
+struct MenuBarStatusLabel: View {
     @ObservedObject var model: AppModel
     @ObservedObject var exit: LiveMeter.ExitStatus
 
@@ -81,16 +114,20 @@ private struct MenuBarStatusLabel: View {
     }
 }
 
-private struct MenuBarMenu: View {
+struct MenuBarMenu: View {
     @ObservedObject var model: AppModel
     @ObservedObject var exit: LiveMeter.ExitStatus
     @ObservedObject var manager: CoreServiceManager
     @Environment(\.openWindow) private var openWindow
+    var lightweight: Bool
+    var prepareMain: () -> Void
 
-    init(model: AppModel) {
+    init(model: AppModel, lightweight: Bool = false, prepareMain: @escaping () -> Void = {}) {
         _model = ObservedObject(wrappedValue: model)
         _exit = ObservedObject(wrappedValue: model.core.live.exit)
         _manager = ObservedObject(wrappedValue: model.core.serviceManager)
+        self.lightweight = lightweight
+        self.prepareMain = prepareMain
     }
 
     var body: some View {
@@ -98,6 +135,10 @@ private struct MenuBarMenu: View {
         let presentation = model.connectionPresentation(latency: exit.latency)
         Text("Weave · " + L(model.preferences.locked ? "Weave 已上锁" : presentation.headline))
         if !model.preferences.locked {
+            if lightweight {
+                Text(L("精简模式"))
+                if model.pendingSubscriptionUpdate != nil { Text(L("有订阅更新待确认")) }
+            }
             if core.state.isConnected {
                 LiveRates(live: core.live)
                 if !model.reconnectNeeded { Text(model.compactExit) }
@@ -128,12 +169,15 @@ private struct MenuBarMenu: View {
             if model.reconnectNeeded, core.state.isConnected { Text(L("设置已改动，重新连接后生效")) }
             Divider()
             UpdateAction(model: model)
-            Button(L("迷你窗口")) {
-                openWindow(id: "mini")
-                NSApp.activate(ignoringOtherApps: true)
+            if !lightweight {
+                Button(L("迷你窗口")) {
+                    openWindow(id: "mini")
+                    NSApp.activate(ignoringOtherApps: true)
+                }
             }
         }
         Button(L("打开 Weave")) {
+            prepareMain()
             openWindow(id: "main")
             NSApplication.shared.activate(ignoringOtherApps: true)
         }
@@ -141,7 +185,7 @@ private struct MenuBarMenu: View {
     }
 }
 
-private struct UpdateAction: View {
+struct UpdateAction: View {
     @ObservedObject var model: AppModel
 
     var body: some View {
@@ -323,7 +367,7 @@ private struct LiveRates: View {
 }
 
 @MainActor
-final class WeaveAppDelegate: NSObject, NSApplicationDelegate {
+class WeaveAppDelegate: NSObject, NSApplicationDelegate {
     weak var model: AppModel?
     private var terminating = false
     private weak var statusMenu: NSMenu?
