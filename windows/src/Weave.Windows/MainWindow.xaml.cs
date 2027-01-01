@@ -482,6 +482,7 @@ public sealed partial class MainWindow : Window
         if (_closed) return;
         if (_busy) { Toast(L.T("操作正在进行，请稍候或按 Esc 取消。"), MessageKind.Warning); return; }
         _busy = true;
+        SyncNamedGroupAvailability();
         BusyBar.Visibility = Visibility.Visible;
         ConnectButton.IsEnabled = ShareStartButton.IsEnabled = false;
         ImportPanel.IsEnabled = false;
@@ -592,6 +593,8 @@ public sealed partial class MainWindow : Window
         UpdateSampling();
         UpdateReceiveActions();
         UpdateLibraryViewHold();
+        // Cheap state-only refresh: do not rebuild group catalogs on status ticks.
+        SyncNamedGroupAvailability();
         _tray?.SetTip("Weave · " + (ReconnectStopStatus ?? _model.Status));
     }
 

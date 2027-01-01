@@ -268,7 +268,11 @@ try{
  Need ($v1-cne$v2) 'Two actual distinct persisted synthetic provider imports'
  Mark 'two-imports' @{firstVaultSHA256=$v1;secondVaultSHA256=$v2}
  $stage='actual-native-group-create'
- Navigate 'Nav3';InvokePeer (WaitElement Id 'NamedGroupsRow' $ButtonType)
+ Navigate 'Nav3'
+ $row=WaitElement Id 'NamedGroupsRow' $ButtonType
+ Need $row.Current.IsEnabled 'Real settings group row re-enabled after both imports'
+ $settingsRowEnabled=$row.Current.IsEnabled
+ InvokePeer $row
  InvokePeer (WaitElement Id 'NamedGroupCreate' $ButtonType)
  ValuePeer 'NamedGroupName' 'QA cross policy'
  ChooseCombo 'NamedGroupStrategy' 'Manual'
@@ -281,6 +285,7 @@ try{
  SelectItem (ExactRow 'NamedGroupMembers' 'QA Provider B / Node B')
  InvokePeer (WaitElement Id 'NamedGroupSelect' $ButtonType)
  $order=VerifyOrder
+ $order.settingsRowEnabledAfterImports=$settingsRowEnabled
  $order.frame=Frame 'manual-group'
  Need $order.frame.observed 'Actual normal native group edit screenshot'
  Mark 'actual-group-edit' $order

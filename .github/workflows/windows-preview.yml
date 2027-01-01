@@ -73,6 +73,11 @@ jobs:
           name: Weave-Windows-core-test-results
           path: windows/artifacts/test-results/
           if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Weave-Windows-x64-test
+          path: windows/artifacts/x64/
+          if-no-files-found: error
       - name: Check packaged app starts
         shell: pwsh
         env:
@@ -208,6 +213,19 @@ jobs:
             throw 'Live language switching failed'
           }
           Stop-Process -Id $app.Id
+      - name: Validate actual authored policy group journey
+        shell: pwsh
+        run: ./windows/tests/Test-NamedGroupJourney.ps1 -AppPath windows/artifacts/x64/Weave.Windows.exe -OutputDirectory windows/artifacts/named-group-journey
+      - name: Preserve actual authored group evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Weave-Windows-named-group-journey
+          path: |
+            windows/artifacts/named-group-journey/*.json
+            windows/artifacts/named-group-journey/*.png
+            windows/artifacts/named-group-journey/*.txt
+          if-no-files-found: warn
       - name: Validate desktop interactions and close preference
         shell: pwsh
         run: ./windows/tests/Test-DesktopInteraction.ps1 -AppPath windows/artifacts/x64/Weave.Windows.exe -OutputDirectory windows/artifacts/desktop-interaction
@@ -284,21 +302,3 @@ jobs:
             ${{ runner.temp }}/weave-desktop*.png
             ${{ runner.temp }}/weave-startup.txt
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Weave-Windows-x64-test
-          path: windows/artifacts/x64/
-          if-no-files-found: error
-      - name: Validate actual authored policy group journey
-        shell: pwsh
-        run: ./windows/tests/Test-NamedGroupJourney.ps1 -AppPath windows/artifacts/x64/Weave.Windows.exe -OutputDirectory windows/artifacts/named-group-journey
-      - name: Preserve actual authored group evidence
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: Weave-Windows-named-group-journey
-          path: |
-            windows/artifacts/named-group-journey/*.json
-            windows/artifacts/named-group-journey/*.png
-            windows/artifacts/named-group-journey/*.txt
-          if-no-files-found: warn

@@ -52,13 +52,22 @@ public sealed partial class MainWindow
         if (_dataLoaded) RefreshServices();
     }
 
+    // Availability belongs to the current UI action state, not the last
+    // subscription selection notification. Imports publish their new library
+    // while busy; clearing that busy state must re-enable this real row.
+    private void SyncNamedGroupAvailability()
+    {
+        if(!_initialized||_closed||NamedGroupsRow is null)return;
+        var available=CanChooseExit&&!_busy&&!_namedGroupsDialogOpen;
+        if(NamedGroupsRow.IsEnabled!=available)NamedGroupsRow.IsEnabled=available;
+    }
     private void UpdateNamedGroupDetail()
     {
         if(!_initialized||_closed||NamedGroupsRow is null)return;
+        SyncNamedGroupAvailability();
         RefreshRouteNamedGroupChoices();
         var snapshot=_model.NamedGroups;
         NamedGroupsRow.Detail=snapshot is null?L.T("待检查"):L.F($"{snapshot.Groups.Length} 个策略组");
-        NamedGroupsRow.IsEnabled=_dataLoaded&&!_busy&&_model.LibraryViewUsable;
     }
 
     private async void OpenNamedGroups_Click(object sender,RoutedEventArgs e)=>await ManageNamedGroupsAsync();
@@ -72,6 +81,7 @@ public sealed partial class MainWindow
     {
         if(!CanChooseExit||_namedGroupsDialogOpen||_busy||RootGrid.XamlRoot is null)return;
         _namedGroupsDialogOpen=true;
+        SyncNamedGroupAvailability();
         try
         {
             if(_model.NamedGroups is null)
