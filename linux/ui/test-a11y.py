@@ -132,21 +132,13 @@ def dialog_dump(title):
             if showing(node):
                 value=""
                 if state(node,pyatspi.STATE_EDITABLE):
-                    value=node.queryText().getText(0,-1)
+                    text_interface=node.queryText()
+                    value=text_interface.getText(0,text_interface.characterCount)
                 print("CHOOSER",node.getRoleName(),repr(node.name),
                       "focused=",state(node,pyatspi.STATE_FOCUSED),
                       "sensitive=",state(node,pyatspi.STATE_SENSITIVE),"editable=",repr(value))
         except Exception:
             pass
-
-def dialog_entry(title):
-    edits=[]
-    for node in dialog_nodes(title):
-        if showing(node) and state(node,pyatspi.STATE_EDITABLE) and state(node,pyatspi.STATE_SENSITIVE):
-            if state(node,pyatspi.STATE_FOCUSED):
-                return node
-            edits.append(node)
-    return edits[0] if len(edits)==1 else None
 
 def chooser_button(title, label):
     for node in dialog_nodes(title):
@@ -154,36 +146,54 @@ def chooser_button(title, label):
             return node
     return None
 
+def native_click(node):
+    x,y,width,height=node.queryComponent().getExtents(pyatspi.DESKTOP_COORDS)
+    assert width>0 and height>0 and x>=0 and y>=0 and x+width<=1280 and y+height<=900
+    subprocess.run(["xdotool","mousemove",str(x+width//2),str(y+height//2),"click","1"],check=True)
+
+def native_named(title, name, prefix=False):
+    for node in dialog_nodes(title):
+        actual=node.name or ""
+        if showing(node) and (actual==name or (prefix and actual.startswith(name+" "))):
+            try:
+                x,y,w,h=node.queryComponent().getExtents(pyatspi.DESKTOP_COORDS)
+                if x>=0 and y>=0 and w>0 and h>0:
+                    return node
+            except Exception:
+                pass
+    return None
+
 def choose_path(button_name, title, path):
+    # The isolated HOME is the only fixture directory. Use the actual
+    # observed native Home sidebar and actual file row; do not synthesize
+    # chooser callbacks or assume the GTK location-entry activation behavior.
+    assert path.parent == Path(os.environ["HOME"])
     activate(button_name)
-    dialog = wait_for(lambda: dialog_window(title), "actual native file chooser " + title)
+    dialog=wait_for(lambda:dialog_window(title),"actual native file chooser "+title)
     try:
-        key(dialog,"ctrl+l")
-        # Use the actual focused native location/name field via AT-SPI,
-        # verify that the path reached this widget before accepting it.
-        entry=wait_for(lambda:dialog_entry(title),"actual chooser editable location")
-        entry.queryEditableText().setTextContents(str(path))
-        wait_for(lambda: entry.queryText().getText(0,-1)==str(path),"actual chooser path text round trip")
-        print("WEAVE_ATSPI_CHOOSER_PATH_OK",title,entry.getRoleName())
-        key(dialog,"Return")
-        time.sleep(0.7)
-        if dialog_window(title) is not None:
-            # GTK may first resolve the location and then require its actual
-            # accept button. This is a real assistive action, not a callback.
-            label="保存新文件" if title=="保存本地标签文件" else "预览文件"
-            accept=wait_for(lambda:chooser_button(title,label),"actual native chooser accept button")
-            action=accept.queryAction()
-            assert action.nActions>0
-            assert action.doAction(0)
-        wait_for(lambda: dialog_window(title) is None, "native chooser accepted selected local path", 12)
+        home=wait_for(lambda:native_named(title,"Open your personal folder"),"actual chooser Home row")
+        native_click(home)
+        if title=="选择本地标签文件":
+            item=wait_for(lambda:native_named(title,path.name,True),"actual selected local file row")
+            native_click(item)
+            print("WEAVE_ATSPI_CHOOSER_ROW_OK",title,item.getRoleName())
+            label="预览文件"
+        else:
+            assert path.name=="weave-local-labels.txt", "expected displayed default fresh file name"
+            label="保存新文件"
+        accept=wait_for(lambda:chooser_button(title,label),"actual native chooser accept button")
+        native_click(accept)
+        wait_for(lambda:dialog_window(title) is None,"native chooser accepted selected local file",12)
     except Exception:
         dialog_dump(title)
         raise
 
 def file_journey(work):
-    source = work / "labels input.txt"
-    output = work / "labels output.txt"
-    invalid = work / "invalid labels.txt"
+    home=Path(os.environ["HOME"])
+    assert home.parent==work and home.name=="home"
+    source=home/"labels input.txt"
+    output=home/"weave-local-labels.txt"
+    invalid=home/"invalid labels.txt"
     source.write_bytes(b"\xef\xbb\xbfWEAVE_LOCAL_LABELS_V1\r\nAlpha\r\nalpha\r\nBeta\r\n")
     invalid.write_text("WEAVE_LOCAL_LABELS_V1\nNew\nhttps://example.invalid\n", encoding="utf-8")
     catalog = Path(os.environ["XDG_CONFIG_HOME"])/"weave-linux-prototype"/"catalog-data"/"catalog"
