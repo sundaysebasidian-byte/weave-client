@@ -9,10 +9,10 @@ struct SettingsView: View {
     @State private var compactRejected = false
 
     var body: some View {
-        WeavePage {
+        WeavePage(lazyContent: true) {
             PageHeader(title: "设置")
-            appearance
             general
+            appearance
             connection
             WeaveGroup(title: "系统权限") {
                 PermissionRows(core: model.core, manager: model.core.serviceManager)
@@ -22,6 +22,7 @@ struct SettingsView: View {
             UpdateSettings(updater: model.updater)
             about
         }
+        .onDisappear { MonetArt.releasePreviews() }
     }
 
     private var preferences: AppPreferences { model.preferences }
@@ -47,7 +48,11 @@ struct SettingsView: View {
     private func swatch(_ palette: WeavePalette) -> some View {
         let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
         let selected = preferences.palette == palette
-        return Button { preferences.palette = palette } label: {
+        return Button {
+            guard preferences.palette != palette else { return }
+            palette.art?.seedVisiblePreview()
+            preferences.palette = palette
+        } label: {
             VStack(spacing: 6) {
                 Group {
                     if active { PaletteArtwork(palette: palette) }
@@ -68,6 +73,7 @@ struct SettingsView: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier("weave.palette."+palette.rawValue)
     }
 
     private var general: some View {

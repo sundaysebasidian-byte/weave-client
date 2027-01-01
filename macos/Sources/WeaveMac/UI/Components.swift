@@ -25,11 +25,15 @@ extension PageHeader where Trailing == EmptyView {
 
 /// A page that scrolls, at most as wide as is comfortable to scan.
 struct WeavePage<Content: View>: View {
+    var lazyContent = false
     @ViewBuilder var content: () -> Content
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) { content() }
+            Group {
+                if lazyContent { LazyVStack(alignment: .leading, spacing: 18) { content() } }
+                else { VStack(alignment: .leading, spacing: 18) { content() } }
+            }
                 .frame(maxWidth: 780, alignment: .leading)
                 .frame(maxWidth: .infinity)
                 .padding(.horizontal, 28)

@@ -337,7 +337,7 @@ struct HomeScreenTests {
 
     /// Writes the home screen's main states as pictures for review, when a directory is named.
     @Test(.enabled(if: ProcessInfo.processInfo.environment["WEAVE_UI_SNAPSHOT_DIR"] != nil))
-    func snapshots() throws {
+    func snapshots() async throws {
         let directory = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["WEAVE_UI_SNAPSHOT_DIR"]))
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let subscription = MacSubscription(id: UUID(), name: "示例订阅", source: "", payload: "", nodeCount: 12,
@@ -375,7 +375,7 @@ struct HomeScreenTests {
                                       ("connected-checking", checking, NSSize(width: 900, height: 620)),
                                       ("preparing-nodes", preparing, NSSize(width: 900, height: 620))] {
             for appearance in [NSAppearance.Name.aqua, .darkAqua] {
-                try render(WeaveShell(destination: .constant(.connection)) {
+                try await render(WeaveShell(destination: .constant(.connection)) {
                     // The window's toolbar takes this much above the page.
                     HomeScreen(display: display, active: false).padding(.top, 52)
                 },
@@ -387,21 +387,21 @@ struct HomeScreenTests {
             WeavePalette.current = palette
             for appearance in [NSAppearance.Name.aqua, .darkAqua] {
                 let mode = appearance == .aqua ? "light" : "dark"
-                try render(WeaveShell(destination: .constant(.connection)) {
+                try await render(WeaveShell(destination: .constant(.connection)) {
                     HomeScreen(display: appearance == .aqua ? connected : idle, active: false).padding(.top, 52)
                 }, size: NSSize(width: 1080, height: 720), appearance: appearance,
                            to: directory.appendingPathComponent("painted-\(palette)-\(mode).png"))
             }
         }
         WeavePalette.current = .sunrise
-        try render(WeaveShell(destination: .constant(.connection)) {
+        try await render(WeaveShell(destination: .constant(.connection)) {
             HomeScreen(display: failed, active: false).padding(.top, 52)
         }, size: NSSize(width: 1440, height: 900), appearance: .aqua, to: directory.appendingPathComponent("painted-failed-wide.png"))
         WeavePalette.current = .system
         defer { Localization.current = .zhHans }
         for palette in [WeavePalette.light, .dark, .whiteGreen, .paper] {
             WeavePalette.current = palette
-            try render(WeaveShell(destination: .constant(.connection)) {
+            try await render(WeaveShell(destination: .constant(.connection)) {
                 HomeScreen(display: connected, active: false).padding(.top, 52)
             }, size: NSSize(width: 900, height: 620), appearance: palette.appearance ?? .aqua,
                        to: directory.appendingPathComponent("solid-\(palette).png"))
@@ -409,7 +409,7 @@ struct HomeScreenTests {
         WeavePalette.current = .system
         for language in WeaveLanguage.allCases {
             Localization.current = language
-            try render(WeaveShell(destination: .constant(.connection)) {
+            try await render(WeaveShell(destination: .constant(.connection)) {
                 HomeScreen(display: connected, active: false).padding(.top, 52)
                     .environment(\.dynamicTypeSize, .xxLarge)
                     .environment(\.layoutDirection, language == .ar ? .rightToLeft : .leftToRight)
@@ -440,12 +440,12 @@ struct HomeScreenTests {
             throw WeaveMacError.message("No system commands expected")
         })
         let model = AppModel(vault: vault, core: MihomoController(systemProxy: proxy), defaults: defaults)
-        try render(MiniStatus(model: model), size: NSSize(width: 328, height: 136), appearance: .aqua,
+        try await render(MiniStatus(model: model), size: NSSize(width: 328, height: 136), appearance: .aqua,
                    to: directory.appendingPathComponent("mini.png"))
         defaults.set(true, forKey: "weave.macos.app-lock")
         let locked = AppModel(vault: vault, core: MihomoController(systemProxy: proxy), defaults: defaults)
         #expect(locked.preferences.locked)
-        try render(MiniStatus(model: locked), size: NSSize(width: 328, height: 136), appearance: .darkAqua,
+        try await render(MiniStatus(model: locked), size: NSSize(width: 328, height: 136), appearance: .darkAqua,
                    to: directory.appendingPathComponent("mini-locked.png"))
         defaults.set(false, forKey: "weave.macos.app-lock")
         let first = vault.subscriptions[0].id, second = vault.subscriptions[1].id
@@ -467,7 +467,7 @@ struct HomeScreenTests {
             for (destination, page) in pages {
                 for appearance in language == .zhHans ? [NSAppearance.Name.aqua, .darkAqua] : [.aqua] {
                     let height: CGFloat = destination == .settings || destination == .routes ? 1900 : 720
-                    try render(WeaveShell(destination: .constant(destination)) { page.padding(.top, 52) }
+                    try await render(WeaveShell(destination: .constant(destination)) { page.padding(.top, 52) }
                         .environment(\.layoutDirection, language == .ar ? .rightToLeft : .leftToRight)
                         .environmentObject(model).environmentObject(vault),
                         size: NSSize(width: 1080, height: height), appearance: appearance,
@@ -482,7 +482,7 @@ struct HomeScreenTests {
         for palette in [WeavePalette.sunrise, .waterLilies, .poppy, .twilight] {
             WeavePalette.current = palette
             for appearance in palette == .twilight ? [NSAppearance.Name.aqua, .darkAqua] : [.aqua] {
-                try render(WeaveShell(destination: .constant(.settings)) { SettingsView().padding(.top, 52) }
+                try await render(WeaveShell(destination: .constant(.settings)) { SettingsView().padding(.top, 52) }
                     .environment(\.weavePage, .settings).environmentObject(model).environmentObject(vault),
                     size: NSSize(width: 1080, height: 720), appearance: appearance,
                     to: directory.appendingPathComponent("painted-settings-\(palette)-\(appearance == .aqua ? "light" : "dark").png"))
@@ -493,7 +493,7 @@ struct HomeScreenTests {
     /// Actual native view of the same archive used by the controller;
     /// no fixture-only copy of its controls or history chart.
     @Test(.enabled(if: ProcessInfo.processInfo.environment["WEAVE_UI_SNAPSHOT_DIR"] != nil))
-    func trafficArchivePrivacySnapshots() throws {
+    func trafficArchivePrivacySnapshots() async throws {
         let directory = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["WEAVE_UI_SNAPSHOT_DIR"]))
         let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("WeaveTrafficPictures-\(UUID())")
         let suite = "WeaveTrafficPictures.\(UUID())"
@@ -515,7 +515,7 @@ struct HomeScreenTests {
         ] {
             store.setRetention(retention)
             Localization.current = language
-            try render(WeaveShell(destination: .constant(.diagnostics)) {
+            try await render(WeaveShell(destination: .constant(.diagnostics)) {
                 WeavePage { TrafficView(store: store) }.padding(.top, 52)
             }, size: NSSize(width: 1080, height: 940), appearance: appearance,
             to: directory.appendingPathComponent("traffic-privacy-\(name).png"))
@@ -539,16 +539,35 @@ struct HomeScreenTests {
         func loadKey(createIfMissing: Bool) throws -> SymmetricKey { SymmetricKey(size: .bits256) }
     }
 
-    private func render(_ view: some View, size: NSSize, appearance: NSAppearance.Name, to url: URL) throws {
+    private func render(_ view: some View, size: NSSize, appearance: NSAppearance.Name, to url: URL) async throws {
         _ = NSApplication.shared
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless],
                               backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.contentView = nil; window.close(); MonetArt.release() }
         window.appearance = NSAppearance(named: appearance)
+        // A static offscreen optical fixture explicitly awaits the real
+        // production decoder; no screenshot of a temporary placeholder can
+        // enter the visual baseline. Real interactive latency is measured
+        // separately in the native app.
+        if let art = WeavePalette.current.art {
+            let width = MonetArt.decodeWidth(size: size, scale: window.backingScaleFactor)
+            let decoded = await art.presentationImage(width: width)
+            let image = try #require(decoded)
+            #expect(CGFloat(image.width) >= width)
+        }
+        if url.lastPathComponent.contains("settings") {
+            for art in MonetArt.allCases {
+                let thumbnail = await art.previewImage()
+                _ = try #require(thumbnail)
+            }
+        }
         let host = NSHostingView(rootView: view.frame(width: size.width, height: size.height))
         host.frame = NSRect(origin: .zero, size: size)
         window.contentView = host
         host.layoutSubtreeIfNeeded()
-        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.5))
+        try await Task.sleep(for: .milliseconds(500))
+        host.layoutSubtreeIfNeeded()
         let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
         host.cacheDisplay(in: host.bounds, to: bitmap)
         try #require(bitmap.representation(using: .png, properties: [:])).write(to: url)

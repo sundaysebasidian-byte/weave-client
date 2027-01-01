@@ -152,7 +152,7 @@ final class WeaveAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
                                                     startInMenu: preferences.canStartInMenu)
         // First launch must retain the existing visible permission/keychain guide.
         if startup == .full, preferences.compactMode { preferences.setCompactMode(false) }
-        installAppMenu()
+        if startup != .compact { installAppMenu() }
         refreshStatusItem()
         NSApp.setActivationPolicy(startup == .compact ? .accessory : .regular)
         if startup == .full { showMain() }
@@ -208,6 +208,7 @@ final class WeaveAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
             if !WindowPresence.shared.closed { WindowPresence.shared.close() }
             MonetArt.release()
             NSApp.setActivationPolicy(.accessory)
+            releaseOrdinaryAppMenu()
             if model.preferences.appLock { lock() }
         } else {
             model.preferences.setCompactMode(false)
@@ -225,6 +226,7 @@ final class WeaveAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
             return
         }
         NSApp.setActivationPolicy(.regular)
+        if menuLanguage == nil { installAppMenu() }
         if let window = mainWindow {
             window.makeKeyAndOrderFront(nil)
         } else {
@@ -296,6 +298,7 @@ final class WeaveAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.refreshScheduled = false
+            guard !self.terminating else { return }
             self.refreshStatusItem()
             self.refreshAppMenu()
             if self.menuTracking { self.refreshVisibleMenuRows() }
@@ -595,16 +598,26 @@ final class WeaveAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         refreshAppMenu()
     }
 
+    private func releaseOrdinaryAppMenu() {
+        guard menuLanguage != nil else { return }
+        NSApp.windowsMenu = nil
+        NSApp.mainMenu = nil
+        menuLanguage = nil
+        updateMenuItem = nil
+    }
+
     private func refreshAppMenu() {
-        guard let model else { return }
+        guard let model, !model.preferences.compactMode else { return }
         if menuLanguage != model.preferences.language { installAppMenu(); return }
+        let title: String
         switch model.updater.state {
-        case .ready(let version): updateMenuItem?.title = L("重启并安装") + " " + version
-        case .available: updateMenuItem?.title = L("打开下载页")
-        case .checking: updateMenuItem?.title = L("正在检查")
-        case .downloading(let version): updateMenuItem?.title = L("正在下载 %@", version)
-        default: updateMenuItem?.title = L("检查更新")
+        case .ready(let version): title = L("重启并安装") + " " + version
+        case .available: title = L("打开下载页")
+        case .checking: title = L("正在检查")
+        case .downloading(let version): title = L("正在下载 %@", version)
+        default: title = L("检查更新")
         }
+        if updateMenuItem?.title != title { updateMenuItem?.title = title }
     }
 
     @objc private func didWake() { model?.wokeUp() }
@@ -628,6 +641,12 @@ final class WeaveAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         guard let model else { return .terminateNow }
         guard !terminating else { return .terminateLater }
         terminating = true
+        // Native menu tracking runs a modal event loop. Retire only this
+        // app's own menu and watcher before awaiting ordinary shutdown.
+        statusMenu?.cancelTracking()
+        menuTracking = false
+        model.core.live.watch(.menu, false)
+        clearStatusRows()
         Task {
             await model.shutdown()
             sender.reply(toApplicationShouldTerminate: true)

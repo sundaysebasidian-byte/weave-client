@@ -7,7 +7,7 @@ import Darwin
 guard ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true",
       ProcessInfo.processInfo.environment["RUNNER_ENVIRONMENT"] == "github-hosted",
       ProcessInfo.processInfo.environment["GITHUB_REPOSITORY_ID"] == "1335945585",
-      ProcessInfo.processInfo.environment["GITHUB_REF"] == "refs/heads/qa/macos-044-combined-r5-0101",
+      ProcessInfo.processInfo.environment["GITHUB_REF"] == "refs/heads/qa/macos-044-next-architecture-0101",
       CommandLine.arguments.count >= 4,
       let pid = Int32(CommandLine.arguments[1]), pid > 1 else { exit(64) }
 let appPath = URL(fileURLWithPath: CommandLine.arguments[2], isDirectory: true).resolvingSymlinksInPath()
@@ -77,7 +77,13 @@ func census()->[String:Any] {
     let headline = all(ax).filter { role($0) != kAXButtonRole }.flatMap(labels).first { text in
         allowed.contains { text == $0 || text.hasPrefix($0 + " ·") }
     } ?? ""
+    var ownOrdinaryMenuBarItems=0
+    if let raw=value(root,kAXMenuBarAttribute),CFGetTypeID(raw)==AXUIElementGetTypeID() {
+        let bar=unsafeBitCast(raw,to:AXUIElement.self)
+        if own(bar) { ownOrdinaryMenuBarItems=all([bar]).filter{role($0)==kAXMenuBarItemRole && own($0)}.count }
+    }
     return ["pid":pid,"trusted":true,"headline":headline,"captureAccess":CGPreflightScreenCaptureAccess(),"axWindowCount":ax.count,"windowOwnerCount":w.count,
+            "ownOrdinaryMenuBarItems":ownOrdinaryMenuBarItems,
             "mainWindowCount":main.count,"miniWindowCount":mini.count,"cgMainMiniCount":main.count+mini.count,
             "onscreenMainCount":main.filter{($0["onscreen"] as? Bool)==true}.count,
             "onscreenMiniCount":mini.filter{($0["onscreen"] as? Bool)==true}.count,
@@ -161,6 +167,39 @@ if action=="settings-scroll-set" || action=="settings-scroll-read" {
     guard let position=value(bar,kAXValueAttribute) as? NSNumber else{output(["available":false]);exit(0)}
     output(["available":true,"position":position.doubleValue,"action":action]);exit(0)
 }
+if action=="palette" {
+    let choices=["sunrise":"日出·印象","twilight":"暮色花园","system":"跟随系统外观"]
+    guard CommandLine.arguments.count==5,let text=choices[CommandLine.arguments[4]],
+          windows().count==1,let win=windows().first,let origin=point(win,kAXPositionAttribute),
+          let extent=size(win) else{exit(68)}
+    let name=CommandLine.arguments[4],frame=CGRect(origin:origin,size:extent).insetBy(dx:8,dy:16)
+    func matching()->[AXUIElement] { pick(all(windows()),"weave.palette."+name,text) }
+    func visibleButton(_ matches:[AXUIElement])->AXUIElement? {
+        guard matches.count==1,let p=point(matches[0],kAXPositionAttribute),let sz=size(matches[0]),sz.width>0,sz.height>0,
+              frame.contains(CGPoint(x:p.x+sz.width/2,y:p.y+sz.height/2)) else{return nil}
+        return matches[0]
+    }
+    var candidates=matching(),steps:[Double]=[]
+    if visibleButton(candidates)==nil {
+        let areas=all(windows()).filter { e in
+            role(e)==kAXScrollAreaRole && (point(e,kAXPositionAttribute)?.x ?? 0)>origin.x+180 &&
+            (size(e)?.width ?? 0)>380 && (size(e)?.height ?? 0)>220 && value(e,kAXVerticalScrollBarAttribute) != nil
+        }
+        guard areas.count==1,let raw=value(areas[0],kAXVerticalScrollBarAttribute),
+              CFGetTypeID(raw)==AXUIElementGetTypeID() else{output(["palette":name,"scrollMatches":areas.count]);exit(68)}
+        let bar=unsafeBitCast(raw,to:AXUIElement.self);guard own(bar) else{exit(68)}
+        for position in [0.0,0.20,0.40,0.60,0.80,1.0] {
+            guard AXUIElementSetAttributeValue(bar,kAXValueAttribute as CFString,NSNumber(value:position)) == .success else{exit(69)}
+            steps.append(position);Thread.sleep(forTimeInterval:0.20);candidates=matching()
+            if visibleButton(candidates) != nil { break }
+        }
+    }
+    guard let button=visibleButton(candidates) else{output(["palette":name,"matches":candidates.count,"steps":steps]);exit(68)}
+    let began=DispatchTime.now().uptimeNanoseconds;let result=press(button)
+    output(["palette":name,"axResult":result.rawValue,"dispatchMs":millis(began),"singleDispatch":true,
+            "targetWasVisible":true,"scrollSteps":steps])
+    exit(result == .success || result == .cannotComplete ? 0 : 69)
+}
 if action=="compact" {
     guard windows().count==1,let win=windows().first,
           let origin=point(win,kAXPositionAttribute),let extent=size(win) else{exit(68)}
@@ -210,53 +249,65 @@ if action=="close" {
     guard own(target) else{exit(68)}
     let result=press(target);output(["closeAXResult":result.rawValue,"singleDispatch":true]);exit(result == .success || result == .cannotComplete ? 0 : 69)
 }
-if ["open-full","menu-node2","menu-reconnect","menu-connect","menu-disconnect"].contains(action) {
+if ["menu-open-only","menu-quit"].contains(action) {
     guard let extra=value(root,"AXExtrasMenuBar"),CFGetTypeID(extra)==AXUIElementGetTypeID() else{output(["extrasAvailable":false]);exit(68)}
     let bar=unsafeBitCast(extra,to:AXUIElement.self)
     guard own(bar) else{exit(68)}
     let entries=all([bar]).filter{role($0)==kAXMenuBarItemRole && labels($0).contains(where:{$0=="Weave"||$0.hasPrefix("Weave ·")})}
     guard entries.count==1 else{output(["entryMatches":entries.count]);exit(68)}
-    let first=press(entries[0]);guard first == .success || first == .cannotComplete else{output(["menuAXResult":first.rawValue]);exit(69)}
-    func find(_ text:String)->[AXUIElement] {
-        let start=DispatchTime.now().uptimeNanoseconds
-        var candidates:[AXUIElement]=[]
-        while millis(start)<2500 {
-            candidates=all([bar]).filter{role($0)==kAXMenuItemRole && labels($0).contains(text)}
-            if !candidates.isEmpty{break}
-            Thread.sleep(forTimeInterval:0.025)
-        }
-        return candidates
-    }
-    var target="打开 Weave"
-    var submenuResult: Int32?
-    switch action {
-    case "menu-node2":
-        let parents=find("选择节点")
-        guard parents.count==1 else{output(["submenuMatches":parents.count]);exit(68)}
-        // On some AppKit versions the child AXMenu is exposed before the
-        // submenu is opened. Otherwise request only an advertised user action.
-        if find("Node 2").isEmpty {
+    let entry=entries[0]
+    // R6 actual proved our presumed direct AXMenu child/AXParent was not
+    // exposed. This diagnostic observes only this app's real status-bar
+    // accessibility scope; it does not infer a parent or choose a duplicate.
+    func visibleQuit()->[AXUIElement] {
+        let values=all([bar])
+        let menus=values.filter{role($0)==kAXMenuRole && own($0)}
+        let visible=menus.flatMap { value($0,"AXVisibleChildren") as? [AXUIElement] ?? [] }.filter(own)
+        return values.filter { e in
+            guard role(e)==kAXMenuItemRole,own(e),labels(e).contains("退出 Weave"),
+                  let p=point(e,kAXPositionAttribute),let sz=size(e),
+                  p.x.isFinite,p.y.isFinite,sz.width>0,sz.height>0,
+                  visible.contains(where:{CFEqual($0,e)}) else{return false}
             var actions:CFArray?
-            guard AXUIElementCopyActionNames(parents[0],&actions) == .success else {exit(68)}
-            let names=actions as? [String] ?? []
-            let selected=names.contains(kAXShowMenuAction) ? kAXShowMenuAction : kAXPressAction
-            guard names.contains(selected),own(parents[0]) else{exit(68)}
-            let result=AXUIElementPerformAction(parents[0],selected as CFString)
-            submenuResult=result.rawValue
-            guard result == .success || result == .cannotComplete else{output(["submenuAXResult":result.rawValue]);exit(69)}
+            return AXUIElementCopyActionNames(e,&actions) == .success && (actions as? [String] ?? []).contains(kAXPressAction)
         }
-        target="Node 2"
-    case "menu-reconnect":target="重新连接"
-    case "menu-connect":target="连接"
-    case "menu-disconnect":target="断开"
-    default:break
     }
-    let candidates=find(target)
-    guard candidates.count==1 else{output(["menuMatches":candidates.count,"target":target]);exit(68)}
-    let result=press(candidates[0])
-    var receipt:[String:Any]=["menuAction":action,"menuTarget":target,"axResult":result.rawValue,"entryAXResult":first.rawValue,"singleDispatch":true]
-    if let submenuResult { receipt["submenuAXResult"]=submenuResult }
-    output(receipt)
-    exit(result == .success || result == .cannotComplete ? 0 : 69) // Independently verify resulting state/traffic.
+    let before=visibleQuit()
+    var first:AXError = .success
+    var dispatched=false
+    // For the ordinary external-quit regression, the observed menu has
+    // to change from not-visible to actually visible after one native press.
+    if action=="menu-open-only" && !before.isEmpty {
+        output(["preexistingVisibleQuit":before.count,"menuTrackingProven":false]);exit(68)
+    }
+    if before.isEmpty {
+        first=press(entry);dispatched=true
+        guard first == .success || first == .cannotComplete else{output(["entryAXResult":first.rawValue]);exit(69)}
+    }
+    let began=DispatchTime.now().uptimeNanoseconds
+    var items:[AXUIElement]=[]
+    while millis(began)<2500 {
+        items=visibleQuit()
+        if !items.isEmpty {break}
+        Thread.sleep(forTimeInterval:0.025)
+    }
+    guard items.count==1 else {
+        let scoped = all([bar])
+        output(["ownedRootMenuVisible":false,"visibleQuitMatches":items.count,
+                "observedMenuRoles":scoped.filter{role($0)==kAXMenuRole}.count,
+                "allExactQuitLabels":scoped.filter{role($0)==kAXMenuItemRole && labels($0).contains("退出 Weave")}.count,
+                "entryDispatched":dispatched,"entryAXResult":first.rawValue]);exit(68)
+    }
+    if action=="menu-open-only" {
+        output(["ownedRootMenuVisible":true,"beforeVisibleQuit":before.count,"afterVisibleQuit":items.count,
+                "entryDispatched":dispatched,"entryAXResult":first.rawValue,"pid":pid]);exit(0)
+    }
+    // Quit, not Open Weave or a node, is the only supported fallback and has
+    // exactly one verified visible action in this app's status scope.
+    let result=press(items[0])
+    output(["menuAction":"menu-quit","menuTarget":"退出 Weave","axResult":result.rawValue,
+            "singleDispatch":true,"entryDispatched":dispatched,"visibleQuitMatches":items.count])
+    exit(result == .success || result == .cannotComplete ? 0 : 69)
 }
+
 exit(64)
