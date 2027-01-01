@@ -125,6 +125,8 @@ struct WeaveStrands: View, Equatable {
     let stage: WeaveStage
     var parted = false
     var active = true
+    /// The home page: a warp behind the stroke, or the painting. Elsewhere it lies on plain paper.
+    var home = true
     var traffic: @MainActor () -> Int = { 0 }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.controlActiveState) private var controlState
@@ -162,7 +164,8 @@ struct WeaveStrands: View, Equatable {
     /// The stroke drifts slowly at rest, so it needs fewer frames.
     private var frameInterval: Double { stage == .idle ? 1.0 / 12 : 1.0 / 30 }
 
-    private var art: MonetArt? { WeavePalette.current.art }
+    /// Only the home page lets the stroke lie on the painting.
+    private var art: MonetArt? { home ? WeavePalette.current.art : nil }
     private var line: Color { art == nil ? .weavePrimary : .weaveCanvasInk }
 
     /// Also exercised by the deterministic native-render replay (without changing system motion preferences).
@@ -181,7 +184,7 @@ struct WeaveStrands: View, Equatable {
         let ink = stage == .frayed ? (art == nil ? Color.weaveMuted.opacity(0.5) : .weaveCanvasInk.opacity(0.7)) : line
 
         if art == nil {
-            drawWarp(context, size)
+            if home { drawWarp(context, size) }
             drawCompanions(context, stroke, x0: layout.x0, x1: layout.x1, window: layout.window,
                            amount: writing ? values.reveal : 1, clock: t,
                            limit: values.part > 0.5 ? min(stroke.drawn, stroke.index(forCanonical: OneStroke.count / 2)) : stroke.drawn)

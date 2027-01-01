@@ -12,33 +12,31 @@ struct SubscriptionsView: View {
 
     var body: some View {
         WeavePage {
-            PageHeader(title: "订阅") {
-                Button(action: addSubscription) { Label(L("添加订阅"), systemImage: "plus") }
-                    .buttonStyle(.weavePrimary)
-            }
-            if model.subscriptions.contains(where: \.isRemote) {
-                HStack(spacing: 8) {
-                    Image(systemName: "clock.arrow.circlepath").foregroundStyle(Color.weaveMuted)
-                    Text(L("自动更新订阅")).font(.system(size: 13)).foregroundStyle(Color.weaveInk)
-                    Spacer()
-                    Picker("", selection: Binding(get: { model.preferences.updateHours },
-                                                  set: { model.preferences.updateHours = $0 })) {
-                        ForEach(AppPreferences.updateChoices, id: \.self) { Text(cadence($0)).tag($0) }
+            if model.subscriptions.isEmpty {
+                PageHeader(title: "订阅")
+                WeaveMoment(stage: .idle, title: L("还没有订阅"), detail: L("链接、二维码或配置文件都可以")) {
+                    Button(L("添加订阅"), action: addSubscription).buttonStyle(.weaveLarge)
+                }
+                .modifier(OnPaper())
+                .padding(.top, 24)
+            } else {
+                PageHeader(title: "订阅") {
+                    Button(action: addSubscription) { Label(L("添加"), systemImage: "plus") }
+                        .buttonStyle(.weavePrimary)
+                }
+                LazyVStack(spacing: 12) {
+                    ForEach(model.subscriptions) { card($0) }
+                }
+                if model.subscriptions.contains(where: \.isRemote) {
+                    WeaveGroup {
+                        WeaveRow("clock.arrow.circlepath", "自动更新") {
+                            WeaveMenu(label: "自动更新订阅", values: AppPreferences.updateChoices, selected: model.preferences.updateHours,
+                                      title: cadence) { model.preferences.updateHours = $0 }
+                        }
                     }
-                    .labelsHidden()
-                    .fixedSize()
-                }
-                .padding(.horizontal, 4)
-            }
-            WeaveGroup {
-                if model.subscriptions.isEmpty { WeaveEmpty(text: "可从链接、二维码图片或配置文件直接导入") }
-                ForEach(model.subscriptions) { subscription in
-                    row(subscription)
                 }
             }
-            if !model.directImportMessage.isEmpty {
-                Text(L(model.directImportMessage)).font(.system(size: 12)).foregroundStyle(Color.weaveMuted)
-            }
+            if !model.directImportMessage.isEmpty { SheetNote(text: L(model.directImportMessage)) }
         }
         .sheet(item: $editing) { SubscriptionEditorSheet(subscription: $0).environmentObject(model) }
         .sheet(item: $browsing) { NodeSheet(subscription: $0).environmentObject(model) }
@@ -51,31 +49,51 @@ struct SubscriptionsView: View {
         }
     }
 
-    private func row(_ subscription: MacSubscription) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            WeaveRow(title: subscription.name, subtitle: summary(subscription), verbatim: true) {
-                Image(systemName: model.selectedSubscriptionID == subscription.id ? "checkmark.circle.fill" : "square.stack.3d.up")
-            } trailing: {
-                WeaveIconButton(symbol: "list.bullet", label: "节点") { browsing = subscription }
-                if model.refreshingSubscriptionID == subscription.id {
-                    ProgressView().controlSize(.small).frame(width: 30, height: 30)
-                } else if subscription.isRemote {
-                    WeaveIconButton(symbol: "arrow.clockwise", label: "刷新 HTTPS 订阅") { model.refreshSubscription(subscription) }
-                        .disabled(model.refreshingSubscriptionID != nil)
+    private func card(_ subscription: MacSubscription) -> some View {
+        let chosen = model.selectedSubscriptionID == subscription.id
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 14) {
+                Button { model.selectSubscription(subscription.id) } label: {
+                    Image(systemName: chosen ? "checkmark" : "square.stack.3d.up")
+                        .contentTransition(.symbolEffect(.replace))
+                        .font(.system(size: 15, weight: chosen ? .semibold : .regular))
+                        .foregroundStyle(chosen ? Color.weaveAccent : .weaveMuted)
+                        .frame(width: 38, height: 38)
+                        .weaveHover(radius: 11, resting: chosen ? .weaveSelection : .weaveHover)
                 }
-                WeaveIconButton(symbol: "slider.horizontal.3", label: "订阅设置") { configuring = subscription }
-                WeaveIconButton(symbol: "pencil", label: "编辑订阅") { editing = subscription }
-                WeaveIconButton(symbol: "trash", label: "永久删除订阅", destructive: true) { removing = subscription }
+                .buttonStyle(WeaveTapFeedback())
+                .help(L("使用这个订阅"))
+                .accessibilityLabel(L("使用这个订阅"))
+                .accessibilityAddTraits(chosen ? .isSelected : [])
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(subscription.name).font(.system(size: 15, weight: .semibold)).foregroundStyle(Color.weaveInk)
+                    Text(summary(subscription)).font(.system(size: 12)).foregroundStyle(Color.weaveMuted)
+                }
+                .lineLimit(1)
+                Spacer(minLength: 8)
+                HStack(spacing: 2) {
+                    WeaveIconButton(symbol: "list.bullet", label: "节点") { browsing = subscription }
+                    if model.refreshingSubscriptionID == subscription.id {
+                        ProgressView().controlSize(.small).frame(width: 30, height: 30)
+                    } else if subscription.isRemote {
+                        WeaveIconButton(symbol: "arrow.clockwise", label: "刷新 HTTPS 订阅") { model.refreshSubscription(subscription) }
+                            .disabled(model.refreshingSubscriptionID != nil)
+                    }
+                    WeaveIconMenu(symbol: "ellipsis", label: "更多") {
+                        Button(L("订阅设置")) { configuring = subscription }
+                        Button(L("编辑订阅")) { editing = subscription }
+                        Divider()
+                        Button(L("永久删除订阅"), role: .destructive) { removing = subscription }
+                    }
+                }
             }
             if let usage = subscription.usage { usageLine(usage) }
-            if let note = subscription.updateNote {
-                Label(L(note), systemImage: "exclamationmark.triangle")
-                    .font(.system(size: 11)).foregroundStyle(Color.weaveError)
-                    .padding(.leading, 39)
-            }
+            if let note = subscription.updateNote { SheetNote(text: L(note), failed: true) }
         }
+        .padding(16)
         .contentShape(Rectangle())
         .onTapGesture { browsing = subscription }
+        .weaveRaised(radius: 16)
     }
 
     private var locale: Locale { Locale(identifier: Localization.current.rawValue) }
@@ -86,31 +104,31 @@ struct SubscriptionsView: View {
     }
 
     private func usageLine(_ usage: SubscriptionUsage) -> some View {
-        var parts: [String] = []
+        var used = ""
         if usage.total > 0 {
-            parts.append(L("已用 %@ / %@", Bytes.text(UInt64(max(0, usage.used))), Bytes.text(UInt64(max(0, usage.total)))))
+            used = L("已用 %@ / %@", Bytes.text(UInt64(max(0, usage.used))), Bytes.text(UInt64(max(0, usage.total))))
         } else if usage.used > 0 {
-            parts.append(L("已用 %@", Bytes.text(UInt64(max(0, usage.used)))))
+            used = L("已用 %@", Bytes.text(UInt64(max(0, usage.used))))
         }
-        var soon = false
+        var expires = "", soon = false
         if let expire = usage.expire {
             let date = Date(timeIntervalSince1970: TimeInterval(expire))
-            parts.append(L("到期 %@", date.formatted(Date.FormatStyle(date: .abbreviated, time: .omitted, locale: locale))))
+            expires = L("到期 %@", date.formatted(Date.FormatStyle(date: .abbreviated, time: .omitted, locale: locale)))
             soon = date.timeIntervalSinceNow < 7 * 86400
         }
         let full = usage.total > 0 && usage.used >= usage.total / 10 * 9
-        return HStack(spacing: 8) {
+        return VStack(spacing: 7) {
             if usage.total > 0 {
-                ProgressView(value: min(1, Double(usage.used) / Double(usage.total)))
-                    .frame(width: 90)
-                    .tint(full ? Color.weaveError : Color.weaveTeal)
+                WeaveBar(fraction: Double(usage.used) / Double(usage.total), color: full ? .weaveError : .weaveAccent)
             }
-            Text(parts.joined(separator: " · "))
-                .font(.system(size: 11))
-                .foregroundStyle(soon || full ? Color.weaveError : Color.weaveMuted)
+            HStack {
+                Text(used).foregroundStyle(full ? Color.weaveError : .weaveMuted)
+                Spacer()
+                Text(expires).foregroundStyle(soon ? Color.weaveError : .weaveMuted)
+            }
+            .font(.system(size: 11))
+            .monospacedDigit()
         }
-        .padding(.leading, 39)
-        .padding(.bottom, 4)
     }
 
     private func cadence(_ hours: Int) -> String {
@@ -137,25 +155,23 @@ struct SubscriptionOptionsSheet: View {
     private var current: MacSubscription { model.subscriptions.first { $0.id == subscription.id } ?? subscription }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Text(subscription.name).font(.system(size: 18, weight: .semibold)).foregroundStyle(Color.weaveInk)
-                Spacer()
-                WeaveIconButton(symbol: "xmark", label: "关闭") { dismiss() }
-            }
+        SheetFrame(title: subscription.name, verbatim: true, width: 440) {
             if current.isRemote {
-                Picker(L("自动更新"), selection: $hours) {
-                    Text(L("跟随全局设置")).tag(-1)
-                    Text(L("从不")).tag(0)
-                    Text(L("每 %@ 小时", 6)).tag(6)
-                    Text(L("每 %@ 小时", 24)).tag(24)
-                    Text(L("每 7 天")).tag(168)
+                SheetChoice(title: "自动更新") {
+                    WeaveMenu(label: "自动更新", values: [-1, 0, 6, 24, 168], selected: hours, title: { hours in
+                        switch hours {
+                        case -1: L("跟随全局设置")
+                        case 0: L("从不")
+                        case 168: L("每 7 天")
+                        default: L("每 %@ 小时", hours)
+                        }
+                    }) { hours = $0 }
                 }
                 field("User-Agent（留空用默认）", $userAgent)
             }
             field("隐藏名称含这些词的节点（逗号分隔）", $words)
             field("隐藏倍率高于此值的节点（留空不限）", $limit)
-            Toggle(L("合并配置完全相同的节点"), isOn: $merge)
+            SheetChoice(title: "合并配置完全相同的节点") { Toggle(L("合并配置完全相同的节点"), isOn: $merge).labelsHidden() }
             if !current.settings.hidden.isEmpty {
                 Button(L("恢复 %@ 个手动隐藏的节点", current.settings.hidden.count)) {
                     save { $0.hidden = [] }
@@ -175,10 +191,6 @@ struct SubscriptionOptionsSheet: View {
                 Button(L("保存"), action: apply).buttonStyle(.weavePrimary).keyboardShortcut(.defaultAction)
             }
         }
-        .toggleStyle(.switch)
-        .padding(20)
-        .frame(width: 440)
-        .background(Color.weavePaper)
         .onAppear {
             let options = current.settings
             hours = options.updateHours ?? -1
@@ -192,11 +204,7 @@ struct SubscriptionOptionsSheet: View {
     private func field(_ title: String, _ text: Binding<String>) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             Text(L(title)).font(.system(size: 12)).foregroundStyle(Color.weaveMuted)
-            TextField("", text: text)
-                .textFieldStyle(.plain)
-                .padding(.horizontal, 11)
-                .frame(height: 32)
-                .background(Color.weaveCanvas, in: RoundedRectangle(cornerRadius: 10))
+            TextField("", text: text).accessibilityLabel(L(title)).modifier(WeaveFieldStyle(height: 34))
         }
     }
 
@@ -246,16 +254,12 @@ struct ProfileAccountSheet: View {
     @State private var password = ""
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(L("这份 OpenVPN 配置需要用户名和密码")).font(.system(size: 15, weight: .semibold))
-            TextField(L("用户名"), text: $user)
-            SecureField(L("密码"), text: $password)
+        SheetFrame(title: "登录信息", width: 380) {
+            SheetNote(text: L("这份 OpenVPN 配置需要用户名和密码"))
+            SheetField(prompt: L("用户名"), text: $user)
+            SecureField(L("密码"), text: $password).modifier(WeaveFieldStyle())
             HStack {
                 Spacer()
-                Button(L("取消")) {
-                    model.accountRequest = nil
-                    dismiss()
-                }
                 Button(L("导入")) {
                     model.submitAccount(user: user, password: password)
                     dismiss()
@@ -265,10 +269,6 @@ struct ProfileAccountSheet: View {
                 .disabled(user.isEmpty)
             }
         }
-        .textFieldStyle(.roundedBorder)
-        .padding(20)
-        .frame(width: 360)
-        .background(Color.weavePaper)
     }
 }
 
@@ -306,14 +306,8 @@ struct NodeSheet: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(subscription.name).font(.system(size: 18, weight: .semibold)).foregroundStyle(Color.weaveInk)
-                    Text(L("%@ 个节点", model.nodeCount(of: subscription)))
-                        .font(.system(size: 12)).foregroundStyle(Color.weaveMuted)
-                }
-                Spacer()
+        SheetFrame(title: subscription.name, verbatim: true, width: 500, accessory: {
+            HStack(spacing: 8) {
                 if model.testingNodes, model.testedSubscriptionID == subscription.id {
                     ProgressView().controlSize(.small)
                     Button(L("停止")) { model.cancelNodeTest() }
@@ -329,16 +323,12 @@ struct NodeSheet: View {
                     .buttonStyle(.weavePrimary)
                     .disabled(!model.canTest(subscription.id) || model.testingNodes)
                 }
-                WeaveIconButton(symbol: "xmark", label: "关闭") { dismiss() }
             }
+        }, content: {
             if !model.canTest(subscription.id) {
                 Text(L("连接并使用这个订阅后可以测速")).font(.system(size: 12)).foregroundStyle(Color.weaveMuted)
             }
-            TextField(L("搜索节点"), text: $query)
-                .textFieldStyle(.plain)
-                .padding(.horizontal, 11)
-                .frame(height: 34)
-                .background(Color.weaveCanvas, in: RoundedRectangle(cornerRadius: 10))
+            SheetField(prompt: L("搜索节点"), text: $query)
             ScrollView {
                 LazyVStack(spacing: 3) {
                     node(nil)
@@ -347,10 +337,8 @@ struct NodeSheet: View {
                     ForEach(matches, id: \.self) { node($0) }
                 }
             }
-        }
-        .padding(20)
-        .frame(width: 480, height: 560)
-        .background(Color.weavePaper)
+            .frame(height: 400)
+        })
         .alert(L("重命名"), isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
             TextField(L("节点名称"), text: $alias)
             Button(L("保存")) {
@@ -370,8 +358,7 @@ struct NodeSheet: View {
             model.selectNode(name)
         } label: {
             HStack(spacing: 10) {
-                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                    .foregroundStyle(selected ? Color.weaveInk : Color.weaveStroke)
+                NodeMark(code: name.flatMap { ExitMonogram.of(label($0)) }, automatic: name == nil)
                 Text(name.map(label) ?? L("自动选择"))
                     .font(.system(size: 13))
                     .lineLimit(1)
@@ -386,11 +373,12 @@ struct NodeSheet: View {
             }
             .foregroundStyle(Color.weaveInk)
             .padding(.horizontal, 10)
-            .frame(minHeight: 32)
-            .background(selected ? Color.weavePrimaryContainer : .clear, in: RoundedRectangle(cornerRadius: 9))
+            .frame(minHeight: 38)
+            .weaveHover(radius: 10, resting: selected ? .weaveSelection : .clear)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(WeaveTapFeedback())
+        .accessibilityAddTraits(selected ? .isSelected : [])
         .contextMenu {
             if let name {
                 Button(L("重命名")) {
@@ -417,5 +405,23 @@ struct NodeSheet: View {
             edit(&options)
             value.options = options == SubscriptionOptions() ? nil : options
         }
+    }
+}
+
+/// The region a node's name gives, or a dot when it names none.
+private struct NodeMark: View {
+    let code: String?
+    let automatic: Bool
+
+    var body: some View {
+        Group {
+            if automatic { Image(systemName: "sparkles").font(.system(size: 11)) }
+            else if let code { Text(code).font(.system(size: 10, weight: .semibold)) }
+            else { Circle().frame(width: 4, height: 4) }
+        }
+        .foregroundStyle(Color.weaveMuted)
+        .frame(width: 26, height: 26)
+        .background(Color.weaveHover, in: Circle())
+        .accessibilityHidden(true)
     }
 }

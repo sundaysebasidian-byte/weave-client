@@ -29,50 +29,38 @@ struct WeavePage<Content: View>: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) { content() }
+            VStack(alignment: .leading, spacing: 20) { content() }
                 .frame(maxWidth: 780, alignment: .leading)
                 .frame(maxWidth: .infinity)
-                .padding(.horizontal, 28)
+                .padding(.horizontal, 36)
                 .padding(.top, 8)
                 .padding(.bottom, 28)
                 .modifier(MonetHeaderTracking())
         }
         .coordinateSpace(name: MonetHeaderTracking.space)
+        .buttonStyle(.weaveSoft)
     }
 }
 
 /// A raised card holding rows.
 struct WeaveGroup<Content: View>: View {
     var title: String?
-    var action: (title: String, run: () -> Void)?
     /// For lists the user grows: only the rows near the window are built.
     var growing = false
     @ViewBuilder var content: () -> Content
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if title != nil || action != nil {
-                HStack {
-                    if let title {
-                        Text(L(title)).font(.system(size: 16, weight: .semibold)).foregroundStyle(Color.weaveInk)
-                    }
-                    Spacer()
-                    if let action {
-                        Button(action: action.run) {
-                            Label(L(action.title), systemImage: "plus").font(.system(size: 13, weight: .medium))
-                        }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(Color.weaveInk)
-                    }
-                }
-                .padding(.horizontal, 4)
+            if let title {
+                Text(L(title)).font(.system(size: 14, weight: .semibold)).foregroundStyle(Color.weaveInk)
+                    .padding(.horizontal, 4)
             }
             Group {
                 if growing { LazyVStack(spacing: 0) { content() } } else { VStack(spacing: 0) { content() } }
             }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 6)
-                .weaveRaised(radius: 20)
+                .weaveRaised(radius: 16)
         }
     }
 }
@@ -82,6 +70,10 @@ struct WeaveRow<Leading: View, Trailing: View>: View {
     var subtitle: String?
     /// User data is shown as written; app copy is translated.
     var verbatim = false
+    /// Draws the thread that ties a row to an exit of its own.
+    var threaded = false
+    /// Belongs to the row above it.
+    var nested = false
     @ViewBuilder var leading: () -> Leading
     @ViewBuilder var trailing: () -> Trailing
 
@@ -104,25 +96,43 @@ struct WeaveRow<Leading: View, Trailing: View>: View {
                         .fixedSize(horizontal: false, vertical: !verbatim)
                 }
             }
-            Spacer(minLength: 10)
+            if threaded { WeaveThread().frame(minWidth: 16) } else { Spacer(minLength: 10) }
             trailing()
         }
         .frame(minHeight: 46)
         .padding(.vertical, 3)
+        .padding(.leading, nested ? 39 : 0)
     }
 }
 
 extension WeaveRow where Leading == Image {
-    init(_ symbol: String, _ title: String, subtitle: String? = nil, verbatim: Bool = false,
+    init(_ symbol: String, _ title: String, subtitle: String? = nil, verbatim: Bool = false, threaded: Bool = false,
          @ViewBuilder trailing: @escaping () -> Trailing) {
-        self.init(title: title, subtitle: subtitle, verbatim: verbatim, leading: { Image(systemName: symbol) }, trailing: trailing)
+        self.init(title: title, subtitle: subtitle, verbatim: verbatim, threaded: threaded, leading: { Image(systemName: symbol) }, trailing: trailing)
     }
 }
 
-/// The two or three way choice Android draws as one capsule.
+/// Drawn from the row towards its exit when the exit is chosen.
+struct WeaveThread: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.layoutDirection) private var direction
+    @State private var drawn = false
+
+    var body: some View {
+        Capsule()
+            .fill(Color.weaveAccent.opacity(0.45))
+            .frame(height: 1.4)
+            .scaleEffect(x: drawn || reduceMotion ? 1 : 0, anchor: direction == .rightToLeft ? .trailing : .leading)
+            .onAppear { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.35)) { drawn = true } }
+            .accessibilityHidden(true)
+    }
+}
+
+/// The two or three way choice Android draws as one capsule. The chosen tile slides.
 struct WeaveSegments<Value: Hashable>: View {
     @Environment(\.onPainting) private var onPainting
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var tiles
     let values: [Value]
     let title: (Value) -> String
     let selected: Value
@@ -133,43 +143,135 @@ struct WeaveSegments<Value: Hashable>: View {
             ForEach(values, id: \.self) { value in
                 Button { select(value) } label: {
                     Text(L(title(value)))
-                        .font(.system(size: 13, weight: value == selected ? .semibold : .regular))
+                        .font(.system(size: 13, weight: .medium))
+                        .lineLimit(1)
                         .foregroundStyle(value == selected ? Color.weaveInk : Color.weaveMuted)
                         .padding(.horizontal, 14)
-                        .frame(height: 30)
-                        .background(value == selected ? Color.weavePrimaryContainer : .clear, in: Capsule())
-                        .contentShape(Capsule())
+                        .frame(height: 28)
+                        .background {
+                            if value == selected {
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .fill(onPainting ? Color.weaveSelection : .weavePaper)
+                                    .matchedGeometryEffect(id: "chosen", in: tiles)
+                            }
+                        }
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(WeaveTapFeedback())
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: selected)
                 .accessibilityAddTraits(value == selected ? .isSelected : [])
             }
         }
+        .animation(reduceMotion ? nil : .snappy(duration: 0.22), value: selected)
         .padding(3)
-        .background(onPainting ? Color.weavePaper : .weaveSurfaceVariant.opacity(0.6), in: Capsule())
+        .background(onPainting ? Color.weavePaper : .weaveHover, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
         .fixedSize()
     }
 }
 
+/// A choice from a short list, shown as the chip the exits use.
+struct WeaveMenu<Value: Hashable>: View {
+    let label: String
+    let values: [Value]
+    let selected: Value
+    /// Already in the user's language.
+    let title: (Value) -> String
+    let select: (Value) -> Void
+
+    var body: some View {
+        Menu {
+            ForEach(values, id: \.self) { value in
+                Toggle(title(value), isOn: Binding(get: { value == selected }, set: { _ in select(value) }))
+            }
+        } label: {
+            WeaveChip(text: title(selected))
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .accessibilityLabel(L(label))
+        .accessibilityValue(title(selected))
+    }
+}
+
+struct WeaveChip: View {
+    let text: String
+    var chosen = false
+    var missing = false
+
+    var body: some View {
+        HStack(spacing: 6) {
+            if missing { Image(systemName: "exclamationmark.triangle") }
+            Text(text).lineLimit(1).truncationMode(.middle)
+            Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(Color.weaveMuted)
+        }
+        .font(.system(size: 13, weight: .medium))
+        .foregroundStyle(missing ? Color.weaveError : Color.weaveInk)
+        .padding(.horizontal, 12)
+        .frame(height: 30)
+        .weaveHover(radius: 9, resting: chosen ? .weaveSelection : .weaveHover)
+        .contentShape(Rectangle())
+    }
+}
+
+/// Answers the pointer with a wash, on top of whatever the control rests on.
+private struct HoverWash: ViewModifier {
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let radius: CGFloat
+    let resting: Color
+    @State private var hovering = false
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        content
+            .background {
+                shape.fill(resting)
+                    .overlay(shape.fill(Color.weaveInk.opacity(hovering && enabled ? 0.06 : 0)))
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovering)
+            }
+            .onHover { hovering = $0 }
+    }
+}
+
+extension View {
+    func weaveHover(radius: CGFloat, resting: Color = .clear) -> some View { modifier(HoverWash(radius: radius, resting: resting)) }
+}
+
 struct WeaveIconButton: View {
     @Environment(\.onPainting) private var onPainting
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let symbol: String
     let label: String
     var destructive = false
+    /// Shows a tick for a moment, where nothing else on screen changes.
+    var confirms = false
     let action: () -> Void
+    @State private var done = 0
+    @State private var ticked = false
 
     var body: some View {
-        Button(action: action) {
-            Image(systemName: symbol)
+        Button {
+            action()
+            if confirms { done += 1 }
+        } label: {
+            Image(systemName: ticked ? "checkmark" : symbol)
+                .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
                 .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(destructive ? Color.weaveError : Color.weaveInk)
+                .foregroundStyle(ticked ? Color.weaveGood : destructive ? .weaveError : .weaveMuted)
                 .frame(width: 30, height: 30)
-                .background(onPainting ? Color.weavePaper : .weaveSurfaceVariant.opacity(0.6), in: Circle())
-                .contentShape(Circle())
+                .weaveHover(radius: 9, resting: onPainting ? .weavePaper : .clear)
+                .contentShape(Rectangle())
         }
         .buttonStyle(WeaveTapFeedback())
         .help(L(label))
         .accessibilityLabel(L(label))
+        .task(id: done) {
+            guard done > 0 else { return }
+            ticked = true
+            try? await Task.sleep(for: .seconds(1.4))
+            if !Task.isCancelled { ticked = false }
+        }
     }
 }
 
@@ -181,31 +283,103 @@ struct WeaveTapFeedback: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .opacity(enabled && configuration.isPressed ? 0.82 : 1)
-            .scaleEffect(enabled && configuration.isPressed && !reduceMotion ? 0.985 : 1)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.10), value: configuration.isPressed)
+            .opacity(!enabled ? 0.4 : configuration.isPressed ? 0.75 : 1)
+            .scaleEffect(enabled && configuration.isPressed && !reduceMotion ? 0.97 : 1)
+            .animation(reduceMotion ? nil : .snappy(duration: 0.16), value: configuration.isPressed)
     }
 }
 
 struct WeavePrimaryButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var height: CGFloat = 34
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 13, weight: .semibold))
             .foregroundStyle(Color.weaveOnPrimary)
-            .padding(.horizontal, 18)
-            .frame(height: 34)
+            .padding(.horizontal, height / 2)
+            .frame(height: height)
             .background(Color.weavePrimary, in: Capsule())
+            .overlay { HoverVeil() }
             .opacity(!enabled ? 0.4 : configuration.isPressed ? 0.8 : 1)
-            .scaleEffect(enabled && configuration.isPressed && !reduceMotion ? 0.985 : 1)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.10), value: configuration.isPressed)
+            .scaleEffect(enabled && configuration.isPressed && !reduceMotion ? 0.97 : 1)
+            .animation(reduceMotion ? nil : .snappy(duration: 0.16), value: configuration.isPressed)
+    }
+
+    /// A filled button lightens instead of darkening.
+    private struct HoverVeil: View {
+        @Environment(\.isEnabled) private var enabled
+        @State private var hovering = false
+
+        var body: some View {
+            Capsule().fill(Color.weaveOnPrimary.opacity(hovering && enabled ? 0.1 : 0.0001))
+                .onHover { hovering = $0 }
+        }
+    }
+}
+
+/// Every other button of a page or sheet.
+struct WeaveSoftButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 13, weight: .medium))
+            .lineLimit(1)
+            .foregroundStyle(configuration.role == .destructive ? Color.weaveError : .weaveInk)
+            .padding(.horizontal, 14)
+            .frame(height: 30)
+            .weaveHover(radius: 15, resting: .weaveHover)
+            .contentShape(Capsule())
+            .opacity(!enabled ? 0.4 : configuration.isPressed ? 0.75 : 1)
+            .scaleEffect(enabled && configuration.isPressed && !reduceMotion ? 0.97 : 1)
+            .animation(reduceMotion ? nil : .snappy(duration: 0.16), value: configuration.isPressed)
     }
 }
 
 extension ButtonStyle where Self == WeavePrimaryButtonStyle {
     static var weavePrimary: WeavePrimaryButtonStyle { WeavePrimaryButtonStyle() }
+    /// The one action of an empty page or a sheet about one thing.
+    static var weaveLarge: WeavePrimaryButtonStyle { WeavePrimaryButtonStyle(height: 40) }
+}
+
+extension ButtonStyle where Self == WeaveSoftButtonStyle {
+    static var weaveSoft: WeaveSoftButtonStyle { WeaveSoftButtonStyle() }
+}
+
+/// One stroke as the state, one headline, one line and one button, like Android's update page.
+struct WeaveMoment<Actions: View>: View {
+    let stage: WeaveStage
+    let title: String
+    var detail: String?
+    var height: CGFloat = 190
+    @ViewBuilder var actions: () -> Actions
+
+    var body: some View {
+        VStack(spacing: 0) {
+            WeaveStrands(stage: stage, home: false)
+                .frame(maxWidth: 560)
+                .frame(height: height)
+            Text(title)
+                .font(.custom("Songti SC", size: 28).weight(.bold))
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            if let detail {
+                Text(detail)
+                    .font(.system(size: 14))
+                    .foregroundStyle(Color.weaveMuted)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 8)
+            }
+            HStack(spacing: 10) { actions() }.padding(.top, 22)
+        }
+        .foregroundStyle(Color.weaveInk)
+        .frame(maxWidth: .infinity)
+    }
 }
 
 /// An empty card that says what to do.
@@ -236,4 +410,199 @@ func displayNodeName(_ core: String) -> String {
     let parts = core.split(separator: "\u{203A}", maxSplits: 1, omittingEmptySubsequences: false)
     if parts.count == 2, Int(parts[0]) != nil { return ClashNodeNames.display(String(parts[1]).trimmingCharacters(in: .whitespaces)) }
     return ClashNodeNames.display(core)
+}
+
+/// The field of a sheet or card. The line around it says where typing goes.
+struct WeaveFieldStyle: ViewModifier {
+    var height: CGFloat = 36
+    @FocusState private var focused: Bool
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        content
+            .textFieldStyle(.plain)
+            .focused($focused)
+            .padding(.horizontal, 12)
+            .frame(height: height)
+            .background(Color.weaveHover, in: shape)
+            .overlay(shape.strokeBorder(Color.weaveAccent.opacity(focused ? 0.55 : 0), lineWidth: 1.2))
+            .animation(.easeOut(duration: 0.12), value: focused)
+    }
+}
+
+struct SheetField: View {
+    let prompt: String
+    @Binding var text: String
+    var monospaced = false
+
+    var body: some View {
+        TextField(prompt, text: $text)
+            .font(.system(size: 13, design: monospaced ? .monospaced : .default))
+            .modifier(WeaveFieldStyle())
+    }
+}
+
+struct SheetNote: View {
+    let text: String
+    var failed = false
+    var done = false
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            if failed { Image(systemName: "exclamationmark.triangle") }
+            if done { Image(systemName: "checkmark") }
+            Text(text).fixedSize(horizontal: false, vertical: true)
+        }
+        .font(.system(size: 12))
+        .foregroundStyle(failed ? Color.weaveError : done ? .weaveGood : .weaveMuted)
+    }
+}
+
+/// A label with its control at the other end.
+struct SheetChoice<Trailing: View>: View {
+    let title: String
+    @ViewBuilder var trailing: () -> Trailing
+
+    var body: some View {
+        HStack {
+            Text(L(title)).font(.system(size: 13)).foregroundStyle(Color.weaveInk)
+            Spacer(minLength: 12)
+            trailing()
+        }
+        .frame(minHeight: 30)
+    }
+}
+
+/// Every sheet: the page title's face, one way out, and room for the one action at the bottom.
+struct SheetFrame<Accessory: View, Content: View>: View {
+    @Environment(\.dismiss) private var dismiss
+    let title: String
+    /// User data is shown as written; app copy is translated.
+    var verbatim = false
+    var width: CGFloat = 480
+    /// Keeps the sheet open while something must finish.
+    var busy = false
+    @ViewBuilder var accessory: () -> Accessory
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 10) {
+                Text(verbatim ? title : L(title))
+                    .font(.custom("Songti SC", size: 24).weight(.bold))
+                    .foregroundStyle(Color.weaveInk)
+                    .lineLimit(1)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 12)
+                accessory()
+                WeaveIconButton(symbol: "xmark", label: "关闭") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                    .disabled(busy)
+            }
+            .padding(.bottom, 2)
+            content()
+        }
+        .padding(24)
+        .frame(width: width)
+        .background(Color.weavePaper)
+        .buttonStyle(.weaveSoft)
+        .toggleStyle(.switch)
+        .tint(.weaveAccent)
+    }
+}
+
+extension SheetFrame where Accessory == EmptyView {
+    init(title: String, verbatim: Bool = false, width: CGFloat = 480, busy: Bool = false,
+         @ViewBuilder content: @escaping () -> Content) {
+        self.init(title: title, verbatim: verbatim, width: width, busy: busy, accessory: { EmptyView() }, content: content)
+    }
+}
+
+/// A group heading with its own controls.
+struct WeaveHeading<Trailing: View>: View {
+    let title: String
+    @ViewBuilder var trailing: () -> Trailing
+
+    var body: some View {
+        HStack {
+            Text(L(title)).font(.system(size: 14, weight: .semibold)).foregroundStyle(Color.weaveInk)
+            Spacer()
+            trailing()
+        }
+        .padding(.leading, 4)
+        .padding(.trailing, 12)
+    }
+}
+
+/// A share of a whole, or a delay, as one thin thread.
+struct WeaveBar: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.layoutDirection) private var direction
+    let fraction: Double
+    var color = Color.weaveAccent
+    @State private var drawn = false
+
+    var body: some View {
+        Rectangle().fill(color)
+            .scaleEffect(x: drawn || reduceMotion ? min(1, max(0.015, fraction)) : 0,
+                         anchor: direction == .rightToLeft ? .trailing : .leading)
+            .background(Color.weaveHover)
+            .clipShape(Capsule())
+            .frame(height: 3)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.45), value: fraction)
+            .onAppear { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.45)) { drawn = true } }
+            .accessibilityHidden(true)
+    }
+}
+
+/// A quiet symbol that opens choices.
+struct WeaveIconMenu<Items: View>: View {
+    let symbol: String
+    let label: String
+    @ViewBuilder var items: () -> Items
+
+    var body: some View {
+        Menu(content: items) {
+            Image(systemName: symbol)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(Color.weaveMuted)
+                .frame(width: 30, height: 30)
+                .weaveHover(radius: 9)
+                .contentShape(Rectangle())
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help(L(label))
+        .accessibilityLabel(L(label))
+    }
+}
+
+/// Says that the copy happened, where nothing else on screen changes.
+struct CopyButton: View {
+    let title: String
+    let copy: () -> Void
+    @State private var copies = 0
+    @State private var copied = false
+
+    var body: some View {
+        Button {
+            copy()
+            copies += 1
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                    .contentTransition(.symbolEffect(.replace))
+                    .foregroundStyle(copied ? Color.weaveGood : .weaveMuted)
+                Text(L(title))
+            }
+        }
+        .task(id: copies) {
+            guard copies > 0 else { return }
+            copied = true
+            try? await Task.sleep(for: .seconds(1.4))
+            if !Task.isCancelled { copied = false }
+        }
+    }
 }

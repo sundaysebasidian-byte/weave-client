@@ -168,12 +168,10 @@ struct TrafficView: View {
             HStack {
                 Text(L("流量记录保留期限"))
                 Spacer()
-                Picker(L("流量记录保留期限"), selection: Binding(get: { store.retention }, set: { choice in
+                WeaveMenu(label: "流量记录保留期限", values: TrafficRetention.allCases, selected: store.retention, title: { L($0.title) }) { choice in
                     if store.wouldPrune(choice) { pendingRetention = choice; confirmRetention = true }
                     else { store.setRetention(choice) }
-                })) {
-                    ForEach(TrafficRetention.allCases, id: \.self) { choice in Text(L(choice.title)).tag(choice) }
-                }.labelsHidden().frame(maxWidth: 220)
+                }
             }
             Text(L(store.recording ? "仅保存在本机；应用和出口排行是采样估计。" : "已暂停新记录；原记录保留，不影响连接。"))
                 .font(.system(size: 12)).foregroundStyle(Color.weaveMuted)
@@ -187,7 +185,9 @@ struct TrafficView: View {
             Button(L("取消"), role: .cancel) { pendingRetention = nil }
         }
         if store.ledger.days.isEmpty {
-            WeaveGroup { WeaveEmpty(text: store.recording ? "连接后在这里统计每天的流量" : "暂停流量记录") }
+            WeaveMoment(stage: .idle, title: L(store.recording ? "还没有流量" : "暂停流量记录"),
+                        detail: store.recording ? L("连接后在这里统计每天的流量") : nil) { EmptyView() }
+                .modifier(OnPaper())
         } else {
             if store.ledger.unusual(today: TrafficStore.day()) {
                 WeaveGroup {
@@ -200,7 +200,8 @@ struct TrafficView: View {
                 } else {
                     Chart(window.recorded, id: \.day) { item in
                         BarMark(x: .value(L("日期"), String(item.day.suffix(5))), y: .value("MB", Double(item.value.total) / 1_048_576))
-                            .foregroundStyle(Color.weaveInk.opacity(0.75))
+                            .foregroundStyle(Color.weaveAccent)
+                            .cornerRadius(3)
                     }
                     .chartXScale(domain: labels)
                     .chartXAxis {
@@ -254,13 +255,16 @@ struct TrafficView: View {
         if !entries.isEmpty {
             WeaveGroup(title: title) {
                 ForEach(entries, id: \.name) { entry in
-                    HStack {
-                        Text(entry.name).font(.system(size: 13)).lineLimit(1)
-                        Spacer()
-                        Text(size(entry.bytes)).font(.system(size: 13)).monospacedDigit().foregroundStyle(Color.weaveMuted)
+                    VStack(spacing: 6) {
+                        HStack {
+                            Text(entry.name).font(.system(size: 13)).lineLimit(1)
+                            Spacer()
+                            Text(size(entry.bytes)).font(.system(size: 13)).monospacedDigit().foregroundStyle(Color.weaveMuted)
+                        }
+                        WeaveBar(fraction: Double(entry.bytes) / Double(max(1, entries[0].bytes)))
                     }
                     .foregroundStyle(Color.weaveInk)
-                    .frame(minHeight: 30)
+                    .padding(.vertical, 8)
                 }
             }
         }

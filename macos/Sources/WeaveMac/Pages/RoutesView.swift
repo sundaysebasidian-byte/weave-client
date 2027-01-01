@@ -26,28 +26,39 @@ struct RoutesView: View {
             }
             Group {
                 RouteTestSection()
-                GroupsSection()
-                apps
                 services
                 rules
-                RuleSetsSection()
-                HostsSection()
             }
-            .opacity(model.routing.mode == .rule ? 1 : 0.5)
-            // The rest applies in every mode, apart from the first row.
+            .opacity(ruled ? 1 : 0.5)
             builtIn
-            PolicyPackSection()
-            ConfigOverrideSection()
+            advanced
         }
         .sheet(isPresented: $addingRule) { LocalRuleSheet().environmentObject(model) }
         .onChange(of: active) { _, visible in if !visible { appIcons.clear() } }
         .onDisappear { appIcons.clear() }
     }
 
+    private var ruled: Bool { model.routing.mode == .rule }
+
+    /// Each part is one row until the user adds something to it.
+    private var advanced: some View {
+        WeaveGroup(title: "进阶", growing: true) {
+            Group {
+                GroupsSection()
+                RuleSetsSection()
+                HostsSection()
+            }
+            .opacity(ruled ? 1 : 0.5)
+            // These apply in every mode.
+            PolicyPackSection()
+            ConfigOverrideSection()
+        }
+    }
+
     private var builtIn: some View {
         WeaveGroup(title: "内置策略") {
             policy("globe.asia.australia", "国内智能直连", "国内域名和 IP 不经过代理", \.cnDirect)
-                .opacity(model.routing.mode == .rule ? 1 : 0.5)
+                .opacity(ruled ? 1 : 0.5)
             policy("eye.slash", "屏蔽成人网站", nil, \.blockAdult)
             policy("hand.raised", "屏蔽广告和跟踪", nil, \.blockAds)
         }
@@ -63,35 +74,12 @@ struct RoutesView: View {
         }
     }
 
-    private var apps: some View {
-        WeaveGroup(title: "应用", action: ("添加应用", addApps), growing: true) {
-            if model.routing.apps.isEmpty { WeaveEmpty(text: "给某个应用单独指定出口，例如让浏览器走指定节点") }
-            ForEach(model.routing.apps) { rule in
-                WeaveRow(title: rule.name, verbatim: true) {
-                    // A hidden retained page must neither resolve icons again nor
-                    // retain the cached images when somebody is viewing another page.
-                    if active { Image(nsImage: appIcons.image(for: rule.path)).resizable() }
-                    else { Color.clear }
-                } trailing: {
-                    ExitPicker(choice: rule.exit) { exit in
-                        model.updateRouting { settings in
-                            guard let index = settings.apps.firstIndex(where: { $0.path == rule.path }) else { return }
-                            settings.apps[index].exit = exit
-                        }
-                    }
-                    WeaveIconButton(symbol: "trash", label: "删除", destructive: true) {
-                        model.updateRouting { $0.apps.removeAll { $0.path == rule.path } }
-                    }
-                }
-            }
-        }
-    }
-
     private var services: some View {
-        WeaveGroup(title: "海外服务") {
+        WeaveGroup(title: "服务") {
             ForEach(ServiceKind.allCases) { kind in
-                WeaveRow(kind.symbol, kind.title) {
-                    ExitPicker(choice: model.routing.services[kind.rawValue] ?? .main) { exit in
+                let choice = model.routing.services[kind.rawValue] ?? .main
+                WeaveRow(kind.symbol, kind.title, threaded: choice != .main) {
+                    ExitPicker(choice: choice) { exit in
                         model.updateRouting { $0.services[kind.rawValue] = exit == .main ? nil : exit }
                     }
                 }
@@ -100,21 +88,53 @@ struct RoutesView: View {
     }
 
     private var rules: some View {
-        WeaveGroup(title: "本地域名 / IP", action: ("添加规则", { addingRule = true }), growing: true) {
-            if model.routing.rules.isEmpty { WeaveEmpty(text: "按域名或 IP 网段指定出口，优先于服务分类和国内直连") }
-            ForEach(model.routing.rules) { rule in
-                WeaveRow(title: rule.value, subtitle: summary(rule), verbatim: true) {
-                    Image(systemName: rule.expires != nil ? "clock" : rule.kind == .cidr ? "number" : "link")
-                } trailing: {
-                    ExitPicker(choice: rule.exit) { exit in update(rule) { $0.exit = exit } }
-                    Toggle("", isOn: Binding(get: { rule.enabled }, set: { value in update(rule) { $0.enabled = value } }))
-                        .toggleStyle(.switch)
-                        .controlSize(.mini)
-                        .labelsHidden()
-                    WeaveIconButton(symbol: "trash", label: "删除", destructive: true) {
-                        model.updateRouting { $0.rules.removeAll { $0.id == rule.id } }
-                    }
+        VStack(alignment: .leading, spacing: 8) {
+            WeaveHeading(title: "我的规则") {
+                WeaveIconMenu(symbol: "plus", label: "添加规则") {
+                    Button(L("应用"), systemImage: "app", action: addApps)
+                    Button(L("域名 / IP"), systemImage: "link") { addingRule = true }
                 }
+            }
+            WeaveGroup(growing: true) {
+                if model.routing.apps.isEmpty, model.routing.rules.isEmpty {
+                    WeaveEmpty(text: "给某个应用、域名或 IP 单独指定出口")
+                }
+                ForEach(model.routing.apps) { appRow($0) }
+                ForEach(model.routing.rules) { ruleRow($0) }
+            }
+        }
+    }
+
+    private func appRow(_ rule: AppRule) -> some View {
+        WeaveRow(title: rule.name, verbatim: true, threaded: rule.exit != .main) {
+            // A hidden retained page must neither resolve icons again nor
+            // retain the cached images when somebody is viewing another page.
+            if active { Image(nsImage: appIcons.image(for: rule.path)).resizable() }
+            else { Color.clear }
+        } trailing: {
+            ExitPicker(choice: rule.exit) { exit in
+                model.updateRouting { settings in
+                    guard let index = settings.apps.firstIndex(where: { $0.path == rule.path }) else { return }
+                    settings.apps[index].exit = exit
+                }
+            }
+            WeaveIconButton(symbol: "trash", label: "删除", destructive: true) {
+                model.updateRouting { $0.apps.removeAll { $0.path == rule.path } }
+            }
+        }
+    }
+
+    private func ruleRow(_ rule: LocalRule) -> some View {
+        WeaveRow(title: rule.value, subtitle: summary(rule), verbatim: true, threaded: rule.exit != .main && rule.enabled) {
+            Image(systemName: rule.expires != nil ? "clock" : rule.kind == .cidr ? "number" : "link")
+        } trailing: {
+            ExitPicker(choice: rule.exit) { exit in update(rule) { $0.exit = exit } }
+            Toggle("", isOn: Binding(get: { rule.enabled }, set: { value in update(rule) { $0.enabled = value } }))
+                .toggleStyle(.switch)
+                .controlSize(.mini)
+                .labelsHidden()
+            WeaveIconButton(symbol: "trash", label: "删除", destructive: true) {
+                model.updateRouting { $0.rules.removeAll { $0.id == rule.id } }
             }
         }
     }
@@ -220,8 +240,11 @@ private struct LocalRuleSheet: View {
 
     var body: some View {
         SheetFrame(title: "添加规则", width: 460) {
-            Picker(L("类型"), selection: Binding(get: { kind }, set: { kind = $0; problem = nil })) {
-                ForEach(LocalRule.Kind.allCases, id: \.self) { Text(L($0.title)).tag($0) }
+            SheetChoice(title: "类型") {
+                WeaveMenu(label: "类型", values: LocalRule.Kind.allCases, selected: kind, title: { L($0.title) }) {
+                    kind = $0
+                    problem = nil
+                }
             }
             SheetField(prompt: example, text: $value, monospaced: true)
                 .onSubmit(save)
@@ -233,31 +256,20 @@ private struct LocalRuleSheet: View {
             if takesQualifiers {
                 HStack(spacing: 10) {
                     SheetField(prompt: L("仅限端口（可选）"), text: $port, monospaced: true)
-                    Picker("", selection: $transport) {
-                        Text("TCP + UDP").tag("")
-                        Text("TCP").tag("tcp")
-                        Text("UDP").tag("udp")
-                    }
-                    .labelsHidden()
-                    .frame(width: 130)
+                    WeaveMenu(label: "协议", values: ["", "tcp", "udp"], selected: transport,
+                              title: { $0.isEmpty ? "TCP + UDP" : $0.uppercased() }) { transport = $0 }
                 }
             }
-            Picker(L("有效期"), selection: $lifetime) {
-                Text(L("一直")).tag(0)
-                Text(L("1 小时")).tag(60)
-                Text(L("1 天")).tag(1440)
+            SheetChoice(title: "有效期") {
+                WeaveMenu(label: "有效期", values: [0, 60, 1440], selected: lifetime,
+                          title: { L($0 == 0 ? "一直" : $0 == 60 ? "1 小时" : "1 天") }) { lifetime = $0 }
             }
-            HStack {
-                Text(L("出口")).font(.system(size: 14)).foregroundStyle(Color.weaveInk)
-                Spacer()
-                ExitPicker(choice: exit) { exit = $0 }
-            }
+            SheetChoice(title: "出口") { ExitPicker(choice: exit) { exit = $0 } }
             if let problem {
                 Text(problem).font(.system(size: 12)).foregroundStyle(Color.weaveError)
             }
             HStack {
                 Spacer()
-                Button(L("取消")) { dismiss() }.keyboardShortcut(.cancelAction)
                 Button(L("添加"), action: save)
                     .buttonStyle(.weavePrimary)
                     .disabled(value.trimmingCharacters(in: .whitespaces).isEmpty)
@@ -294,30 +306,28 @@ struct HostsSection: View {
     @State private var adding = false
 
     var body: some View {
-        WeaveGroup(title: "Hosts 与域名 DNS", action: ("添加", { adding = true }), growing: true) {
-            if model.routing.hosts.isEmpty && model.routing.dnsRules.isEmpty {
-                WeaveEmpty(text: "给域名固定地址，或指定解析它的 DNS 服务器")
-            }
-            ForEach(model.routing.hosts) { item in
-                WeaveRow(title: item.domain, subtitle: item.value, verbatim: true) {
-                    Image(systemName: "pin")
-                } trailing: {
-                    WeaveIconButton(symbol: "trash", label: "删除", destructive: true) {
-                        model.updateRouting { $0.hosts.removeAll { $0.id == item.id } }
-                    }
-                }
-            }
-            ForEach(model.routing.dnsRules) { item in
-                WeaveRow(title: item.domain, subtitle: "DNS · " + item.value, verbatim: true) {
-                    Image(systemName: "magnifyingglass")
-                } trailing: {
-                    WeaveIconButton(symbol: "trash", label: "删除", destructive: true) {
-                        model.updateRouting { $0.dnsRules.removeAll { $0.id == item.id } }
-                    }
+        WeaveRow("pin", "Hosts 与域名 DNS", subtitle: "给域名固定地址，或指定解析它的 DNS 服务器") {
+            WeaveIconButton(symbol: "plus", label: "添加") { adding = true }
+        }
+        .sheet(isPresented: $adding) { OverrideSheet().environmentObject(model) }
+        ForEach(model.routing.hosts) { item in
+            WeaveRow(title: item.domain, subtitle: item.value, verbatim: true, nested: true) {
+                Image(systemName: "pin")
+            } trailing: {
+                WeaveIconButton(symbol: "trash", label: "删除", destructive: true) {
+                    model.updateRouting { $0.hosts.removeAll { $0.id == item.id } }
                 }
             }
         }
-        .sheet(isPresented: $adding) { OverrideSheet().environmentObject(model) }
+        ForEach(model.routing.dnsRules) { item in
+            WeaveRow(title: item.domain, subtitle: "DNS · " + item.value, verbatim: true, nested: true) {
+                Image(systemName: "magnifyingglass")
+            } trailing: {
+                WeaveIconButton(symbol: "trash", label: "删除", destructive: true) {
+                    model.updateRouting { $0.dnsRules.removeAll { $0.id == item.id } }
+                }
+            }
+        }
     }
 }
 
@@ -341,7 +351,6 @@ private struct OverrideSheet: View {
             if let problem { Text(problem).font(.system(size: 12)).foregroundStyle(Color.weaveError) }
             HStack {
                 Spacer()
-                Button(L("取消")) { dismiss() }.keyboardShortcut(.cancelAction)
                 Button(L("添加"), action: save)
                     .buttonStyle(.weavePrimary)
                     .disabled(domain.isEmpty || value.isEmpty)
@@ -377,21 +386,25 @@ struct RouteTestSection: View {
     @State private var result: RouteExplanation?
 
     var body: some View {
-        WeaveGroup(title: "分流测试") {
+        WeaveGroup {
             HStack(spacing: 10) {
-                SheetField(prompt: L("输入域名或 IP，看它走哪个出口"), text: $query, monospaced: true)
+                Image(systemName: "magnifyingglass").foregroundStyle(Color.weaveMuted).frame(width: 26)
+                TextField(L("输入域名或 IP，看它走哪个出口"), text: $query)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 13))
+                    .frame(height: 40)
                     .onSubmit(run)
                 Button(L("测试"), action: run).disabled(query.trimmingCharacters(in: .whitespaces).isEmpty)
             }
             if let result {
-                HStack(spacing: 8) {
-                    Image(systemName: "arrow.turn.down.right").foregroundStyle(Color.weaveMuted)
-                    Text(result.reason).foregroundStyle(Color.weaveMuted)
-                    Spacer(minLength: 8)
+                HStack(spacing: 13) {
+                    Text(result.reason).foregroundStyle(Color.weaveMuted).padding(.leading, 39)
+                    WeaveThread().frame(minWidth: 16)
                     Text(result.exitName ?? result.exit.map(model.exitTitle) ?? L("按地理库判断")).fontWeight(.medium)
                 }
                 .font(.system(size: 13))
                 .foregroundStyle(Color.weaveInk)
+                .frame(minHeight: 34)
             }
         }
         .onChange(of: model.routing) { result = nil }

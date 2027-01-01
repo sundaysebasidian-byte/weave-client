@@ -94,10 +94,7 @@ private struct PassphraseField: View {
 
     var body: some View {
         SecureField(prompt, text: $text)
-            .textFieldStyle(.plain)
-            .padding(.horizontal, 12)
-            .frame(height: 38)
-            .background(Color.weaveCanvas, in: RoundedRectangle(cornerRadius: 12))
+            .modifier(WeaveFieldStyle())
     }
 }
 
@@ -119,7 +116,6 @@ private struct ExportSheet: View {
             HStack {
                 if busy { ProgressView().controlSize(.small) }
                 Spacer()
-                Button(L("取消")) { dismiss() }.keyboardShortcut(.cancelAction)
                 Button(L("导出"), action: export)
                     .buttonStyle(.weavePrimary)
                     .disabled(busy || passphrase.count < BackupCodec.minimumPassphrase)
@@ -193,7 +189,6 @@ private struct RestoreSheet: View {
         HStack {
             if busy { ProgressView().controlSize(.small) }
             Spacer()
-            Button(L("取消")) { dismiss() }.keyboardShortcut(.cancelAction)
             if content == nil {
                 Button(L("继续"), action: open)
                     .buttonStyle(.weavePrimary)
@@ -241,16 +236,15 @@ private struct WebDAVSheet: View {
             SheetField(prompt: L("账号"), text: $settings.user)
             PassphraseField(prompt: L("密码"), text: $password)
             PassphraseField(prompt: L("备份密码（至少 8 个字符）"), text: $passphrase)
-            Toggle(L("自动备份（有改动时，最多每 6 小时一次）"), isOn: $settings.automatic)
-                .toggleStyle(.switch)
-                .controlSize(.small)
+            SheetChoice(title: "自动备份（有改动时，最多每 6 小时一次）") {
+                Toggle(L("自动备份已开启"), isOn: $settings.automatic).labelsHidden().controlSize(.small)
+            }
             if let problem { Text(problem).font(.system(size: 12)).foregroundStyle(Color.weaveError) }
             HStack {
                 if !model.webDAVSettings.address.isEmpty {
                     Button(L("停用")) { remove() }
                 }
                 Spacer()
-                Button(L("取消")) { dismiss() }.keyboardShortcut(.cancelAction)
                 Button(L("保存"), action: save)
                     .buttonStyle(.weavePrimary)
                     .disabled(settings.address.isEmpty)
@@ -304,10 +298,12 @@ private struct RemoteBackupSheet: View {
                                     Image(systemName: "chevron.right").font(.system(size: 11))
                                 }
                                 .foregroundStyle(Color.weaveInk)
-                                .frame(height: 30)
+                                .padding(.horizontal, 10)
+                                .frame(height: 32)
+                                .weaveHover(radius: 8)
                                 .contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(WeaveTapFeedback())
                             .disabled(busy)
                         }
                     }
@@ -315,11 +311,7 @@ private struct RemoteBackupSheet: View {
                 .frame(height: names.isEmpty ? 0 : 220)
             }
             if let problem { Text(problem).font(.system(size: 12)).foregroundStyle(Color.weaveError) }
-            HStack {
-                if busy || (names == nil && problem == nil) { ProgressView().controlSize(.small) }
-                Spacer()
-                Button(L("关闭")) { dismiss() }.keyboardShortcut(.cancelAction)
-            }
+            if busy || (names == nil && problem == nil) { ProgressView().controlSize(.small) }
         }
         .task {
             do { names = try await model.webDAVClient().list() }

@@ -6,20 +6,41 @@ import WeaveCoreRuntime
 struct SettingsView: View {
     @EnvironmentObject private var model: AppModel
     var active = true
+    var tab: Binding<Tab> = .constant(.general)
+
+    enum Tab: CaseIterable {
+        case general, connection, network, about
+        var title: String {
+            switch self {
+            case .general: "通用"
+            case .connection: "连接"
+            case .network: "网络"
+            case .about: "关于"
+            }
+        }
+    }
 
     var body: some View {
         WeavePage {
-            PageHeader(title: "设置")
-            appearance
-            general
-            connection
-            WeaveGroup(title: "系统权限") {
-                PermissionRows(core: model.core, manager: model.core.serviceManager)
+            PageHeader(title: "设置") {
+                WeaveSegments(values: Tab.allCases, title: \.title, selected: tab.wrappedValue) { tab.wrappedValue = $0 }
             }
-            network
-            BackupSection()
-            UpdateSettings(updater: model.updater)
-            about
+            switch tab.wrappedValue {
+            case .general:
+                appearance
+                general
+            case .connection:
+                connection
+                WeaveGroup(title: "系统权限") {
+                    PermissionRows(core: model.core, manager: model.core.serviceManager)
+                }
+            case .network:
+                network
+            case .about:
+                UpdateSettings(updater: model.updater)
+                BackupSection()
+                about
+            }
         }
         .onChange(of: active) { _, visible in if !visible { MonetArt.releasePreviews() } }
         .onDisappear { MonetArt.releasePreviews() }
@@ -36,11 +57,9 @@ struct SettingsView: View {
             }
             .padding(.vertical, 10)
             WeaveRow("character.bubble", "语言") {
-                Picker("", selection: Binding(get: { preferences.language }, set: { preferences.language = $0 })) {
-                    ForEach(WeaveLanguage.allCases) { Text($0.nativeName).tag($0) }
+                WeaveMenu(label: "语言", values: WeaveLanguage.allCases, selected: preferences.language, title: \.nativeName) {
+                    preferences.language = $0
                 }
-                .labelsHidden()
-                .fixedSize()
             }
         }
     }
@@ -60,9 +79,9 @@ struct SettingsView: View {
                 }
                     .frame(height: 64)
                     .clipShape(shape)
-                    .overlay(shape.strokeBorder(selected ? Color.weaveInk : Color.weaveStroke, lineWidth: selected ? 2 : 0.5))
+                    .overlay(shape.strokeBorder(selected ? Color.weaveAccent : Color.weaveStroke, lineWidth: selected ? 2 : 0.5))
                 Text(L(palette.title))
-                    .font(.system(size: 12, weight: selected ? .semibold : .regular))
+                    .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(selected ? Color.weaveInk : Color.weaveMuted)
                     .multilineTextAlignment(.center)
                     .lineLimit(1)
@@ -71,13 +90,13 @@ struct SettingsView: View {
             .frame(maxWidth: .infinity)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(WeaveTapFeedback())
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("weave.palette."+palette.rawValue)
     }
 
     private var general: some View {
-        WeaveGroup(title: "通用") {
+        WeaveGroup(title: "启动与后台") {
             toggle("power", "开机启动", isOn: preferences.opensAtLogin) { preferences.setOpensAtLogin($0) }
             if !preferences.loginItemMessage.isEmpty {
                 Text(L(preferences.loginItemMessage)).font(.system(size: 12)).foregroundStyle(Color.weaveError)
@@ -100,13 +119,18 @@ struct SettingsView: View {
             }, verbatim: true) {
                 Image(systemName: "timer")
             } trailing: {
-                Menu(L(model.disconnectAt == nil ? "不定时" : "已设置")) {
+                Menu {
                     Button(L("不定时")) { model.scheduleDisconnect(minutes: 0) }
                     Button(L("30 分钟后")) { model.scheduleDisconnect(minutes: 30) }
                     Button(L("1 小时后")) { model.scheduleDisconnect(minutes: 60) }
                     Button(L("2 小时后")) { model.scheduleDisconnect(minutes: 120) }
                     Button(L("4 小时后")) { model.scheduleDisconnect(minutes: 240) }
+                } label: {
+                    WeaveChip(text: L(model.disconnectAt == nil ? "不定时" : "已设置"), chosen: model.disconnectAt != nil)
                 }
+                .menuStyle(.button)
+                .buttonStyle(.plain)
+                .menuIndicator(.hidden)
                 .fixedSize()
             }
         }
@@ -125,20 +149,15 @@ struct SettingsView: View {
             toggle("shield", "断网保护", subtitle: "核心意外停止时，阻止流量绕过代理；仅 TUN 模式",
                    isOn: preferences.killSwitch) { model.setKillSwitch($0) }
                 .disabled(!model.tunEnabled)
-            CoreServiceSettingsView(core: model.core, manager: model.core.serviceManager)
-                .padding(.vertical, 8)
         }
     }
 
     private var network: some View {
         WeaveGroup(title: "DNS 与连接") {
             WeaveRow("server.rack", "DNS") {
-                Picker("", selection: Binding(get: { model.routing.dns },
-                                              set: { value in model.updateRouting { $0.dns = value } })) {
-                    ForEach(RoutingSettings.DNS.allCases, id: \.self) { Text(L($0.title)).tag($0) }
+                WeaveMenu(label: "DNS", values: RoutingSettings.DNS.allCases, selected: model.routing.dns, title: { L($0.title) }) { value in
+                    model.updateRouting { $0.dns = value }
                 }
-                .labelsHidden()
-                .fixedSize()
             }
             if model.routing.dns == .custom {
                 CustomDNSField(model: model)
@@ -156,12 +175,10 @@ struct SettingsView: View {
             }
             routing("bolt.slash", "阻止经过代理的 QUIC", "网页改走 TCP；视频卡顿或节点不支持 UDP 时可开启", \.blockQUIC)
             WeaveRow("arrow.triangle.branch", "自动节点策略") {
-                Picker("", selection: Binding(get: { model.routing.strategy },
-                                              set: { value in model.updateRouting { $0.strategy = value } })) {
-                    ForEach(RoutingSettings.Strategy.allCases, id: \.self) { Text(L($0.title)).tag($0) }
+                WeaveMenu(label: "自动节点策略", values: RoutingSettings.Strategy.allCases, selected: model.routing.strategy,
+                          title: { L($0.title) }) { value in
+                    model.updateRouting { $0.strategy = value }
                 }
-                .labelsHidden()
-                .fixedSize()
             }
             PortField(model: model, core: model.core)
             ExclusionsField(model: model)
@@ -253,12 +270,7 @@ private struct CustomDNSField: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            TextField("https://dns.example.com/dns-query", text: $value)
-                .textFieldStyle(.plain)
-                .font(.system(size: 12, design: .monospaced))
-                .padding(.horizontal, 11)
-                .frame(height: 32)
-                .background(Color.weaveCanvas, in: RoundedRectangle(cornerRadius: 10))
+            SheetField(prompt: "https://dns.example.com/dns-query", text: $value, monospaced: true)
                 .onSubmit(save)
             Button(L("保存"), action: save)
         }
@@ -286,7 +298,7 @@ private struct PortField: View {
     var body: some View {
         WeaveRow("number", "固定本地端口", subtitle: "终端和开发工具可以一直用同一个地址；留空为自动") {
             if let port = core.localPort {
-                WeaveIconButton(symbol: "terminal", label: "复制终端代理命令") {
+                WeaveIconButton(symbol: "terminal", label: "复制终端代理命令", confirms: true) {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(Self.command(port), forType: .string)
                 }
@@ -351,31 +363,5 @@ extension Color {
     init(hex: UInt32) {
         self.init(.sRGB, red: Double(hex >> 16 & 0xFF) / 255, green: Double(hex >> 8 & 0xFF) / 255,
                   blue: Double(hex & 0xFF) / 255)
-    }
-}
-
-struct CoreServiceSettingsView: View {
-    @ObservedObject var core: MihomoController
-    @ObservedObject var manager: CoreServiceManager
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(L(manager.message)).font(.system(size: 12)).foregroundStyle(Color.weaveMuted)
-            HStack {
-                if manager.status != .enabled {
-                    Button(L(manager.status == .outdated ? "更新 TUN 服务" : "安装 TUN 服务")) { Task { await manager.enable() } }
-                        .disabled(!manager.identityValid || manager.busy || core.state.isActive)
-                }
-                if manager.status != .notInstalled {
-                    Button(L("卸载 TUN 服务")) { Task { await core.disableService() } }
-                        .disabled(manager.busy || core.state == .starting || core.state == .stopping)
-                }
-                Button(L("刷新状态")) { manager.refresh() }.disabled(manager.busy)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            manager.refresh()
-        }
     }
 }

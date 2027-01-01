@@ -518,8 +518,9 @@ struct RoutingBuilderTests {
         keys.formUnion(LocalRule.Kind.allCases.map(\.title))
         keys.formUnion(ServiceKind.allCases.map(\.title).filter { $0 != "AI" })
         keys.formUnion(WeavePalette.allCases.map(\.title))
-        #expect(keys.filter { Localization.table[$0] == nil }.sorted() == [])
-        for (key, row) in Localization.table {
+        let rows = Localization.rows()
+        #expect(keys.filter { rows[$0] == nil }.sorted() == [])
+        for (key, row) in rows {
             let placeholders = key.components(separatedBy: "%@").count
             #expect(row.count == Localization.columns.count)
             #expect(row.allSatisfy { !$0.isEmpty && $0.components(separatedBy: "%@").count == placeholders }, "\(key)")
