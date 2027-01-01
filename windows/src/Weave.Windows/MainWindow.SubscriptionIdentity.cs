@@ -53,6 +53,8 @@ public sealed partial class MainWindow
 
     // Select only a genuinely new provider, and never override a newer
     // deliberate home selection made while the file/network operation waited.
+    private bool CanSelectImportedExit => _namedDefaultId is null && _missingSubscriptionId is null && _missingFixedNodeId is null;
+
     private async Task ImportAndSelectNewAsync(Func<Task<ProfileImportReceipt>> import,
         bool updateGlobalDetails = false, bool anonymous = false, bool selectAsExit = true)
     {
@@ -97,7 +99,7 @@ public sealed partial class MainWindow
         {
             if (!_model.IsCurrentProfileReference(record))
                 throw new InvalidOperationException(L.T(ArchiveLibraryPublication.ReopenMessage));
-            var selectionUnchanged = ReferenceEquals(selectedBefore, SubscriptionComboBox.SelectedItem);
+            var selectionUnchanged = CanSelectImportedExit && ReferenceEquals(selectedBefore, SubscriptionComboBox.SelectedItem);
             if (selectAsExit && selectionUnchanged) SubscriptionComboBox.SelectedItem = record;
             if (updateGlobalDetails)
             {
