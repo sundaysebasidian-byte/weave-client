@@ -252,7 +252,7 @@ async fn register(weak: Weak<Inner>, generation: u64) {
         move |_| lost_if_current(&host_weak,generation));
     // gio 0.21 exposes two different WatcherId types; keep the actual
     // inferred watcher token in a one-shot cleanup closure.
-    let cleanup=Box::new(move || { gio::bus_unwatch_name(watcher); drop(subscription); });
+    let cleanup: Box<dyn FnOnce()>=Box::new(move || { gio::bus_unwatch_name(watcher); drop(subscription); });
     // One final owner check closes the subscription-registration race.
     if watcher_owner(&c).await.as_deref()!=Some(owner.as_str()) || !host_present(&c,&owner).await {
         cleanup();
