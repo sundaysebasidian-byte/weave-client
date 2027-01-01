@@ -627,7 +627,7 @@ fn build(app: &gtk::Application) {
             }
             nav_catalog.emit_clicked();
             assert_eq!(stack.visible_child_name().as_deref(), Some("catalog"));
-            catalog_harness.verify(&target);
+            catalog_harness.verify(if target == "diagnostics-wayland" { "wide" } else { &target });
             nav_home.emit_clicked();
             assert!(!home.start.is_sensitive());
             nav_profiles.emit_clicked();

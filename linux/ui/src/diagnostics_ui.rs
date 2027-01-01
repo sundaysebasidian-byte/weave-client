@@ -44,9 +44,7 @@ impl Diagnostics {
         history.append(&super::label("最近 6 条。仅当前会话，最多保留 16 条固定类型事件。", "muted"));
         let recent = super::label("", "diagnostic-history");
         recent.set_selectable(true);
-        history.append(&recent);
         let privacy = super::label("复制报告仅包含固定状态，不含路径、账号、订阅、节点、日志原文或用户输入。", "muted");
-        history.append(&privacy);
         let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         row.set_homogeneous(true);
         let copy = gtk::Button::with_label("复制完整报告");
@@ -54,6 +52,8 @@ impl Diagnostics {
         row.append(&copy);
         row.append(&clear);
         history.append(&row);
+        history.append(&privacy);
+        history.append(&recent);
         let feedback = super::label("报告仅复制到剪贴板，由你决定是否分享。", "muted");
         history.append(&feedback);
         page.append(&history);
