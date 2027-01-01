@@ -59,9 +59,14 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.weave.client.BuildConfig
 import io.weave.client.R
+import io.weave.client.core.vpn.WeaveVpnService
 import io.weave.client.domain.TrafficFormat
 import io.weave.client.ui.update.NextApkAction
 import io.weave.client.ui.update.NextUpdateController
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 
 private const val APK_MIME = "application/vnd.android.package-archive"
 
@@ -77,7 +82,8 @@ internal fun NextUpdateUi(
     val language = LocalWeaveLanguage.current
     val latestPackaged by rememberUpdatedState(LocalReleasedAppCopy.current)
     val notice = controller.notice
-    val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val lifecycleState by lifecycle.currentStateFlow.collectAsState()
     val showNotice = canShowNotice && lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
     // A foreground check never interrupts navigation or takes the user to an installer.
     LaunchedEffect(notice, showNotice, language, snackbar) {
@@ -113,10 +119,29 @@ internal fun NextUpdateUi(
             val launchIntent = android.content.Intent(confirmIntent).apply {
                 if (context !is android.app.Activity) addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            runCatching { io.weave.client.core.vpn.WeaveVpnService.pauseForUpdate(context) }
-            val launched = runCatching { context.startActivity(launchIntent) }.isSuccess
-            if (!launched) runCatching { io.weave.client.core.vpn.WeaveVpnService.resumeAfterFailedUpdate(context) }
-            controller.consumePendingConfirm(sessionId, launched)
+            var launched = false
+            try {
+                val permit = WeaveVpnService.pauseForUpdate(context, sessionId)
+                // Suspension may have moved the Activity or replaced the current installation.
+                if (permit != null && WeaveVpnService.canLaunchInstaller(context, sessionId, permit) &&
+                    lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+                    controller.installSessionId == sessionId && controller.pendingConfirm?.first == sessionId
+                ) {
+                    context.startActivity(launchIntent)
+                    launched = true
+                }
+                controller.consumePendingConfirm(sessionId, launched)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: RuntimeException) {
+                controller.consumePendingConfirm(sessionId, launched = false)
+            } finally {
+                // Leaving RESUMED after a successful launch belongs to the installer. Before a
+                // launch (including coroutine cancellation), only retire this exact handoff.
+                if (!launched) withContext(NonCancellable + Dispatchers.IO) {
+                    runCatching { WeaveVpnService.resumeAfterFailedUpdate(context.applicationContext, sessionId) }
+                }
+            }
         }
     }
     // A recreated Activity may receive the permission result while the dialog is closed.
