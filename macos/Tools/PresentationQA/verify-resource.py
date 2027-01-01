@@ -10,7 +10,7 @@ def verify(rows):
         label=row['label'];assert label not in results
         points=row['samples'];assert len(points)>=3
         expected=set(row['owners']);assert 'WeaveMac' in expected
-        if row['connected']:assert 'mihomo' in expected
+        if row['connected']:assert 'mihomo' in expected and row['tun'] and row['mode']=='tun'
         if row['tun'] and row['connected']:assert 'WeaveCoreServiceHost' in expected
         if not row['connected']:assert 'mihomo' not in expected and 'WeaveCoreServiceHost' not in expected
         pids=list(row['owners'].values());assert len(pids)==len(set(pids)) and all(isinstance(pid,int) and pid>1 for pid in pids)
@@ -51,12 +51,13 @@ def verify(rows):
 def summarize(results):
     labels=set()
     for variant in ("old","candidate"):
-      labels.update(variant+"-"+mode+"-"+str(order)+"-"+phase for mode in ("proxy","tun") for order in (1,2)
+      labels.update(variant+"-"+mode+"-"+str(order)+"-"+phase for mode in ("tun",) for order in (1,2)
                     for phase in ("home","all-pages-home","capacity","background-capacity","idle-closed"))
+      labels.update(variant+"-"+mode+"-1-32-active-connections" for mode in ("tun",))
       labels.update([variant+"-disconnected",variant+"-paused-tun",variant+"-paused-idle",
                      variant+"-large-home",variant+"-large-all-pages-5min",
                      variant+("-large-compact-idle" if variant=="candidate" else "-large-background")])
-    labels.update("candidate-"+mode+"-"+phase for mode in ("proxy","tun") for phase in ("compact-live","compact-cold"))
+    labels.update("candidate-"+mode+"-"+phase for mode in ("tun",) for phase in ("compact-live","compact-cold"))
     missing=sorted(labels-results.keys());unexpected=sorted(results.keys()-labels)
     pairs={}
     keys=("footprintMB","rssMB","footprintP95MB","rssP95MB","footprintPeakMB","rssPeakMB","cpuPct","idleWakePerSec")
@@ -79,14 +80,16 @@ def summarize(results):
             "pairedObservedTotals":pairs,"declaredTargetNotAdmissionGate":goals,"measurements":results}
 def selftest():
     import copy
-    row=dict(label="fixture",seconds=2.0,tick_ns=1.0,owners={"WeaveMac":2,"mihomo":3},connected=True,tun=False,compact=True,
+    row=dict(label="fixture",seconds=2.0,tick_ns=1.0,owners={"WeaveMac":2,"mihomo":3,"WeaveCoreServiceHost":4},connected=True,tun=True,compact=True,
              mainVisible=False,mainWindowCount=0,miniWindowCount=0,windowOwnerCount=0,axWindowCount=0,cgMainMiniCount=0,onscreenMainCount=0,onscreenMiniCount=0,
-             probeBefore=True,probeAfter=True,transferErrors=0,requests=0,transferMs=[],ledgerDelta={"upload":0,"download":0},mode="proxy",
-             samples=[{"t":float(i),"procs":{"WeaveMac":[20_000_000,80_000_000,i*7,2*i,i,0],"mihomo":[15_000_000,40_000_000,i*5,4*i,2*i,0]}} for i in range(3)])
-    a=verify([row])["fixture"]["processes"]["all"];assert a["footprintMB"]==35 and a["rssMB"]==120
+             probeBefore=True,probeAfter=True,transferErrors=0,requests=0,transferMs=[],ledgerDelta={"upload":0,"download":0},mode="tun",
+             samples=[{"t":float(i),"procs":{"WeaveMac":[20_000_000,80_000_000,i*7,2*i,i,0],"mihomo":[15_000_000,40_000_000,i*5,4*i,2*i,0],"WeaveCoreServiceHost":[1_000_000,2_000_000,0,0,0,0]}} for i in range(3)])
+    a=verify([row])["fixture"]["processes"]["all"];assert a["footprintMB"]==36 and a["rssMB"]==122
     controls=[]
     for name,change in [
       ('missing core',lambda r:r['samples'][0]['procs'].pop('mihomo')),
+      ('connected system proxy out of scope',lambda r:r.update(tun=False,mode='proxy')),
+      ('missing TUN service',lambda r:r['owners'].pop('WeaveCoreServiceHost')),
       ('unknown helper',lambda r:r['samples'][0]['procs'].update(helper=[1,1,0,0,0,0])),
       ('duplicate PIDs',lambda r:r['owners'].update(mihomo=2)),
       ('fake zero',lambda r:r['samples'][1]['procs']['WeaveMac'].__setitem__(0,0)),
@@ -97,9 +100,9 @@ def selftest():
         try:verify([v])
         except (AssertionError,KeyError,ValueError,TypeError):controls.append(name);continue
         raise AssertionError(name)
-    reduced=summarize({"candidate-proxy-1-home":verify([row])["fixture"]})
-    assert not reduced["coverageComplete"] and reduced["actualExpectedLabels"]==56 and reduced["actualObservedLabels"]==1
-    assert not reduced["declaredTargetNotAdmissionGate"]["candidate-proxy-1-home"]["total"]["rssMB"]
+    reduced=summarize({"candidate-tun-1-home":verify([row])["fixture"]})
+    assert not reduced["coverageComplete"] and reduced["actualExpectedLabels"]==36 and reduced["actualObservedLabels"]==1
+    assert not reduced["declaredTargetNotAdmissionGate"]["candidate-tun-1-home"]["total"]["rssMB"]
     return {"arithmeticOnly":True,"passed":True,"adverse":controls+["incomplete roster is not complete","footprint target does not imply RSS target"]}
 if __name__=='__main__':
     import sys

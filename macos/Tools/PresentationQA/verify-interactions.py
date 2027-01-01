@@ -13,7 +13,7 @@ for r in rows:
  assert r["dispatchMs"]>=0 and r["semanticMs"]>=r["dispatchMs"] and r["observedPostActionCaptureUpperBoundMs"]>=r["semanticMs"]
  b=(out/r["image"]).read_bytes();assert len(b)>2000 and b[:8]==b"\x89PNG\r\n\x1a\n" and hashlib.sha256(b).hexdigest()==r["sha256"]
  key='candidate' if r['label'].startswith('candidate-') else 'old'
- mode='tun' if '-tun-' in r['label'] else 'proxy'
+ mode='tun' # All interaction rows belong to the actual connected TUN-only legs.
  groups[key+'-'+mode].append(r)
 result={}
 for key,rs in groups.items():
