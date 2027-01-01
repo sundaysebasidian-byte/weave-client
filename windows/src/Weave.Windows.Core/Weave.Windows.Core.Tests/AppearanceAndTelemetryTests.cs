@@ -12,7 +12,7 @@ public class AppearanceTests
                 var label = $"{theme.Name} {(dark ? "dark" : "light")}";
                 var on = c.Surfaces(dark);
                 foreach (var hex in new[] { c.Base, c.Card, c.Ink, c.Muted, c.Faint, c.Accent, c.Accent2, c.OnAccent, c.Success, c.Caution, c.Danger,
-                    on.Sunk, on.Line, on.Stroke, on.Container, on.Track, on.Segment, on.SuccessFill, on.CautionFill, on.DangerFill })
+                    on.Sunk, on.Line, on.Stroke, on.Container, on.Track, on.Segment, on.SuccessFill, on.CautionFill, on.DangerFill, on.Rail, on.Selection, on.RailAccent })
                     Assert.Matches("^[0-9A-Fa-f]{6}$", hex);
                 Assert.True(Appearance.Luminance(c.Base) > 0.5 == !dark, label + ": light themes sit on a light base, dark on a dark one");
             }
@@ -27,12 +27,13 @@ public class AppearanceTests
                 var c = theme.For(dark);
                 var label = $"{theme.Name} {(dark ? "dark" : "light")}";
                 var on = c.Surfaces(dark);
-                foreach (var ground in new[] { c.Base, c.Card, on.Sunk, on.Container })
+                foreach (var ground in new[] { c.Base, c.Card, on.Sunk, on.Container, on.Rail, on.Selection })
                 {
                     Assert.True(Appearance.Contrast(c.Ink, ground) >= 7, label + " ink on " + ground);
                     Assert.True(Appearance.Contrast(c.Muted, ground) >= 4, label + " muted on " + ground);
                 }
                 Assert.True(Appearance.Contrast(c.Muted, c.Base) >= 4.5 && Appearance.Contrast(c.Muted, c.Card) >= 4.5, label + " muted");
+                Assert.True(Appearance.Contrast(on.RailAccent, on.Selection) >= 3, label + " chosen page icon");
                 Assert.True(Appearance.Contrast(c.OnAccent, c.Accent) >= 4.5, label + " label on button");
                 Assert.True(Appearance.Contrast(c.OnAccent, c.Accent2) >= 4.5, label + " label on pressed button");
                 foreach (var (status, fill) in new[] { (c.Success, on.SuccessFill), (c.Caution, on.CautionFill), (c.Danger, on.DangerFill) })

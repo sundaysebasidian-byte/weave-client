@@ -368,23 +368,27 @@ public sealed partial class MainWindow
         if (_evidenceRows is not null) _evidenceRows.CollectionChanged -= EvidenceRowsChanged;
         _evidenceRows = DiagnosticResults.ItemsSource as INotifyCollectionChanged;
         if (_evidenceRows is not null) _evidenceRows.CollectionChanged += EvidenceRowsChanged;
-        UpdateEvidenceRing();
+        UpdateEvidence();
     });
 
-    private void EvidenceRowsChanged(object? sender, NotifyCollectionChangedEventArgs e) => UpdateEvidenceRing();
+    private void EvidenceRowsChanged(object? sender, NotifyCollectionChangedEventArgs e) => UpdateEvidence();
 
-    private void UpdateEvidenceRing()
+    private void UpdateEvidence()
     {
         var rows = (DiagnosticResults.ItemsSource as IEnumerable<ProbeResult>)?.ToArray() ?? Array.Empty<ProbeResult>();
-        var rest = ThemeBrush("WeaveTrackBrush");
-        EvidenceRing.Show(rows.Select(row => ThemeBrush(row.Evidence switch
+        var verified = rows.Count(row => row.Evidence == ProbeEvidence.Verified);
+        // A stopped run leaves rows pending for good, so only a running one keeps the thread moving.
+        var state = rows.Length == 0 ? StrandState.Idle
+            : _diagnosticsCancellation is not null && rows.Any(row => row.Pending) ? StrandState.Weaving
+            : verified == rows.Length ? StrandState.Connected : StrandState.Unconfirmed;
+        EvidenceHeadline.Text = L.T(state switch
         {
-            ProbeEvidence.Verified => "WeaveSuccessBrush", ProbeEvidence.Review => "WeaveCautionBrush",
-            ProbeEvidence.Failed => "WeaveDangerBrush", _ => "WeaveTrackBrush",
-        })).ToArray(), rest);
-        var any = rows.Length > 0;
-        EvidenceCount.Text = $"{rows.Count(row => row.Evidence == ProbeEvidence.Verified)}/{rows.Length}";
-        EvidenceSummary.Visibility = DiagnosticResults.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
-        EvidenceIdle.Visibility = any ? Visibility.Collapsed : Visibility.Visible;
+            StrandState.Idle => "尚未检测", StrandState.Weaving => "正在检测", StrandState.Connected => "检测通过", _ => "需要复核",
+        });
+        EvidenceCount.Text = L.F($"已确认 {verified} / {rows.Length} 项");
+        EvidenceCount.Visibility = DiagnosticResults.Visibility = rows.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (state != _evidenceState) EvidenceStrand.Show(_evidenceState = state, animate: rows.Length > 0);
     }
+
+    private StrandState _evidenceState = StrandState.Idle;
 }

@@ -685,6 +685,7 @@ public sealed partial class MainWindow : Window
     }
     private void Navigate_Checked(object sender, RoutedEventArgs e)
     {
+        MoveNavPill(sender);
         if (sender is RadioButton { Tag: string page }) NavigateTo(page);
     }
     private void NavAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
@@ -1178,6 +1179,7 @@ public sealed partial class MainWindow : Window
         UpdateFilteredProbeButton();
         StopDiagnosticsButton.IsEnabled = _diagnosticsCancellation is { IsCancellationRequested: false };
         StopNodeTestButton.IsEnabled = _nodeProbeCancellation is { IsCancellationRequested: false };
+        UpdateEvidence(); // a run that ended or stopped no longer animates
         // Stop takes the place of Start instead of standing beside it.
         StopDiagnosticsButton.Visibility = _diagnosticsCancellation is null ? Visibility.Collapsed : Visibility.Visible;
         RunDiagnosticsButton.Visibility = _diagnosticsCancellation is null ? Visibility.Visible : Visibility.Collapsed;

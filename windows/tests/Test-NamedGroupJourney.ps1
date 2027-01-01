@@ -5,7 +5,7 @@ $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
 function Need([bool]$ok,[string]$why){if(!$ok){throw $why}}
 Need ($env:GITHUB_ACTIONS-ceq'true'-and$env:RUNNER_OS-ceq'Windows'-and$env:GITHUB_REPOSITORY-ceq'sundaysebasidian-byte/weave-client') 'Only exact disposable hosted Windows repo'
 $exe=(Get-Item -LiteralPath $AppPath).FullName
-Need ((Get-Item -LiteralPath $exe).VersionInfo.ProductVersion.Split('+')[0] -in @('0.5.15','0.5.15.0')) 'Exact new portable product GUI'
+Need ((Get-Item -LiteralPath $exe).VersionInfo.ProductVersion.Split('+')[0] -in @('0.5.17','0.5.17.0')) 'Exact new portable product GUI'
 $install=Split-Path $exe -Parent;$workspace=[IO.Path]::GetFullPath($env:GITHUB_WORKSPACE)
 Need ($install-ieq(Join-Path $workspace 'windows\artifacts\x64')) 'Exact hosted portable binary'
 $out=[IO.Path]::GetFullPath($OutputDirectory)

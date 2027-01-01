@@ -131,5 +131,6 @@ public sealed partial class MainWindow
             Strand.SetColors(new(ink, ink, WinColor.FromArgb(0, 0, 0, 0), Rgb(art.Glint), Rgb(c.Caution)));
         }
         else Strand.SetColors(new(Rgb(c.Accent), Rgb(c.Ink), Rgb(c.Base), Rgb(c.Success), Rgb(c.Caution)));
+        EvidenceStrand.SetColors(new(Rgb(c.Accent), Rgb(c.Ink), Rgb(c.Base), Rgb(c.Success), Rgb(c.Caution)));
     }
 }
