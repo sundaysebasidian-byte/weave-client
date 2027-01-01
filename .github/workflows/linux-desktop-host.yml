@@ -1,0 +1,31 @@
+name: Linux real desktop host preflight
+
+on:
+  push:
+    branches: ['feat/linux-foundation-20270101']
+    paths: ['linux/desktop-host/**', '.github/workflows/linux-desktop-host.yml']
+  pull_request:
+    paths: ['linux/desktop-host/**', '.github/workflows/linux-desktop-host.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  xfce-real-host:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Validate harness before host setup
+        run: bash -n linux/desktop-host/run-host.sh
+      - name: Build fixed official Debian desktop fixture
+        run: docker build -t weave-xfce-host-local linux/desktop-host
+      - name: Observe installed Xfce host appearing and disappearing in isolated X11 session
+        run: |
+          docker run --rm --network none --read-only --cap-drop ALL \
+            --security-opt=no-new-privileges --user 10001:10001 --pids-limit 96 --memory 768m \
+            --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=128m \
+            --mount "type=bind,source=$GITHUB_WORKSPACE/linux/desktop-host/run-host.sh,target=/fixture/run-host.sh,readonly" \
+            weave-xfce-host-local bash /fixture/run-host.sh
