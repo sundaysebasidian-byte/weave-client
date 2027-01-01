@@ -1,0 +1,41 @@
+name: Windows 0.5.14 focused native verification
+on:
+  push:
+    branches: [windows/qa-0514-gui]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Reuse unchanged application from verified build
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $zip="$env:RUNNER_TEMP/portable.zip"
+          gh api repos/sundaysebasidian-byte/weave-client/actions/artifacts/18407968769/zip > $zip
+          if ($LASTEXITCODE -or (Get-FileHash $zip).Hash -ne 'a07fe3ff5a4c5b3a4cbea006499763e4e3aac156e0ea67f62ac6a5900cf0064e') {throw 'Wrong application'}
+          Expand-Archive $zip windows/artifacts/x64
+      - name: Reproduce and verify native group and rule workflows
+        shell: pwsh
+        run: ./windows/tests/Test-NamedGroupJourney.ps1 -AppPath windows/artifacts/x64/Weave.Windows.exe -OutputDirectory windows/artifacts/named-group-journey
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.405'
+      - name: Check isolated browser path
+        shell: pwsh
+        run: dotnet run --project windows/tests/Weave.BrowserPathProbe -c Release -- windows/artifacts/x64/runtime/mihomo.exe windows/artifacts/browser
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: native-0514
+          path: |
+            windows/artifacts/named-group-journey/*.png
+            windows/artifacts/named-group-journey/*.json
+            windows/artifacts/browser/browser-path.json
