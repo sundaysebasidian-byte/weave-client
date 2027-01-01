@@ -40,13 +40,20 @@ internal object NetworkRecoveryPolicy {
     // The service serializes handovers. Keep one descriptor through native restarts and
     // release it only once Android installs a successor or the session ends.
     class Handover<T : java.io.Closeable> : java.io.Closeable {
-        private var held: T? = null
+        @Volatile private var held: T? = null
+        val hasRoute: Boolean get() = held != null
         suspend fun <R> takeOver(next: T, retireCore: suspend () -> Unit, duplicate: (T) -> R): R {
             val old = held
             held = next
             old?.let { runCatching { it.close() } }
             retireCore()
             return duplicate(next)
+        }
+        /** A failed descriptor close is not an installer acknowledgement. */
+        @Throws(java.io.IOException::class)
+        fun closeForUpdate() {
+            held?.close()
+            held = null
         }
         override fun close() {
             held?.let { runCatching { it.close() } }

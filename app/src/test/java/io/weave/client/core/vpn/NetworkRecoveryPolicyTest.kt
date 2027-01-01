@@ -8,6 +8,21 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NetworkRecoveryPolicyTest {
+    @org.junit.Test fun updateAcknowledgementRequiresTheRealDescriptorClose() = kotlinx.coroutines.runBlocking {
+        var attempts = 0
+        val descriptor = java.io.Closeable {
+            if (++attempts == 1) throw java.io.IOException("synthetic descriptor close failure")
+        }
+        val route = NetworkRecoveryPolicy.Handover<java.io.Closeable>()
+        route.takeOver(descriptor, retireCore = {}, duplicate = { Unit })
+        org.junit.Assert.assertTrue(route.hasRoute)
+        org.junit.Assert.assertThrows(java.io.IOException::class.java) { route.closeForUpdate() }
+        org.junit.Assert.assertTrue(route.hasRoute)
+        route.closeForUpdate()
+        org.junit.Assert.assertFalse(route.hasRoute)
+        org.junit.Assert.assertEquals(2, attempts)
+    }
+
     @Test
     fun `backoff is bounded and increases between attempts`() {
         val delays = NetworkRecoveryPolicy.retryDelays()
