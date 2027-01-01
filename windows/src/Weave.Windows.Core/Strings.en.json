@@ -1203,6 +1203,7 @@
   "请重新选择策略组或修复成员": "Select a group again or repair missing members",
   "自定义策略组不能同时选择固定节点、链式代理或默认自动子集。": "A policy group cannot be combined with a fixed node, proxy chain or automatic default subset.",
   "策略组已变化，请重新打开后再连接。": "Policy groups changed. Open the group editor again before connecting.",
+  "策略组名称已存在，请换一个名称。": "A policy group already has this name. Choose a different name.",
   "策略组已变化，请重新打开后再保存。": "Policy groups changed. Reopen the editor before saving.",
   "策略组存储无法验证，未覆盖原数据。": "Policy group storage could not be verified; the existing data was preserved.",
   "策略组仍被默认出口或分流规则使用，请先更改引用。": "The group is still referenced by the default exit or a routing rule. Change those references first.",

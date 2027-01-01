@@ -42,10 +42,13 @@ internal static class SavedRouteEditor
         }
         if (mode is not (0 or 1)) return new(mode, null, null);
         var subscription = Unique(subscriptions, route.Target.SubscriptionId, item => item.Id);
-        var node = mode == 1 && subscription is not null
-            ? Unique(subscription.Nodes, route.Target.NodeId, item => item.Id) : null;
-        return new(mode, subscription, node);
+        return new(mode, subscription, InitialFixedNode(route.Target, subscription));
     }
+
+    internal static ProxyNode? InitialFixedNode(RouteTarget? target, SubscriptionRecord? profile) =>
+        target?.Kind == RouteKind.FixedNode && profile is not null &&
+        string.Equals(target.SubscriptionId, profile.Id, StringComparison.Ordinal)
+            ? Unique(profile.Nodes, target.NodeId, item => item.Id) : null;
 
     internal static IReadOnlyList<Choice<SubscriptionRecord>> SubscriptionChoices(IEnumerable<SubscriptionRecord> items) =>
         Choices(items, item => item.Id, item => item.Name);

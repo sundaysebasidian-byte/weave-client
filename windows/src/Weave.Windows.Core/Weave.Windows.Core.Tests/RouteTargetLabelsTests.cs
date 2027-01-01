@@ -13,6 +13,17 @@ public sealed class RouteTargetLabelsTests
     };
     private static WindowsAppRoute Rule(string process,RouteTarget target)=>new(){ProcessName=process,DisplayName=process,Target=target};
 
+    [Theory]
+    [InlineData(null, "Lowest latency: All subscriptions", "自动测速：全部订阅")]
+    [InlineData("HK", "Lowest latency: HK / All subscriptions", "自动测速：HK / 全部订阅")]
+    public void SharedLabelFollowsLanguageChangesWithoutRebuildingTheCatalog(string? words, string en, string zh)
+    {
+        var label = new RouteTargetLabelCatalog([]).Resolve(RouteTarget.Automatic(RouteTarget.AllSubscriptions, words));
+        Assert.Equal(en, label.Label("en"));
+        Assert.Equal(zh, label.Label("zh-CN"));
+        Assert.Equal(en, label.Label("en"));
+    }
+
     [Fact]
     public void FixedAndAutomaticDisplayExactStableTargetsAndLocalizeOnlyOwnedWords()
     {

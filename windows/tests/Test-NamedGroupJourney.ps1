@@ -386,7 +386,8 @@ try{
  SelectItem (ExactRow 'NamedGroupCandidates' 'QA Provider A / Node A')
  InvokePeer (WaitElement Id 'NamedGroupAdd' $ButtonType)
  InvokePeer (WaitElement Name 'Save' $ButtonType)
- $null=WaitElement Id 'NamedGroupValidation' $Type::Text
+ $warning=WaitElement Id 'NamedGroupValidation' $Type::Text
+ Need ($warning.Current.Name-ceq'A policy group already has this name. Choose a different name.') 'Exact actionable duplicate warning'
  $null=ExactRow 'NamedGroupMembers' 'QA Provider A / Node A'
  Need ((FileDigest $store)-ceq$groupSHA) 'Duplicate draft must stay open without persisting'
  Mark 'duplicate-draft-retained' @{frame=Frame 'duplicate-draft'}
@@ -401,6 +402,19 @@ try{
  ValuePeer 'ProcessNameBox' 'synthetic-qa.exe'
  ChooseCombo 'RouteTargetModeComboBox' 'Specific node'
  VerifyRouteMode $false 'fixed-before'
+ ChooseCombo 'RouteSubscriptionComboBox' 'QA Provider A'
+ ChooseCombo 'RouteNodeComboBox' 'Node A'
+ foreach($modeName in @('Direct','Block','Lowest latency')){
+   ChooseCombo 'RouteTargetModeComboBox' $modeName
+   $expectedProfile=$modeName-ceq'Lowest latency'
+   $until=[DateTime]::UtcNow.AddSeconds(6)
+   do{
+     $correct=((IsVisibleOwned 'RouteSubscriptionComboBox')-eq$expectedProfile)-and!(IsVisibleOwned 'RouteNodeComboBox')-and!(IsVisibleOwned 'RouteNamedGroupComboBox')
+     if(!$correct){Start-Sleep -Milliseconds 120}
+   }while(!$correct-and[DateTime]::UtcNow-lt$until)
+   Need $correct ("Only relevant selectors in "+$modeName)
+ }
+ Mark 'route-mode-fields' @{direct=$true;block=$true;automatic=$true;frame=Frame 'automatic-fields'}
  ChooseCombo 'RouteTargetModeComboBox' 'Policy group'
  VerifyRouteMode $true 'named-first'
  ChooseCombo 'RouteTargetModeComboBox' 'Specific node'

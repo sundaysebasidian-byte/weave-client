@@ -9,7 +9,7 @@ namespace Weave.Windows.Core;
 internal enum RouteLabelState
 {
     Direct, Block, Invalid, Unverified, MissingSubscription, EmptySubscription,
-    MissingNode, Automatic, Fixed, NamedGroup, MissingGroup,
+    MissingNode, Automatic, Fixed, NamedGroup, MissingGroup, SharedAutomatic,
 }
 internal sealed record RouteTargetPresentation(RouteKind? Kind, RouteLabelState State,
     string? Subscription = null, string? Node = null)
@@ -33,6 +33,7 @@ internal sealed record RouteTargetPresentation(RouteKind? Kind, RouteLabelState 
         var detail = State switch
         {
             RouteLabelState.Automatic or RouteLabelState.NamedGroup => Subscription!,
+            RouteLabelState.SharedAutomatic => (Subscription is null ? "" : Subscription + " / ") + L.Translate("全部订阅", language),
             RouteLabelState.MissingGroup => L.Translate("策略组不可用",language),
             // Node first: the actual chosen node remains useful at compact widths.
             RouteLabelState.Fixed => $"{Node} / {Subscription}",
@@ -79,7 +80,7 @@ internal sealed class RouteTargetLabelCatalog
             }
             catch(InvalidDataException){return new(kind,RouteLabelState.MissingGroup);}
         }
-        if (target.IsShared) return new(kind, RouteLabelState.Automatic, (target.Words is null ? "" : target.Words + " / ") + L.T("全部订阅"));
+        if (target.IsShared) return new(kind, RouteLabelState.SharedAutomatic, target.Words);
         if (target.SubscriptionId is not { Length: > 0 } id || !_profiles.TryGetValue(id, out var choice))
             return new(kind, RouteLabelState.MissingSubscription);
         if (choice.Value.Nodes is not { Count: > 0 }) return new(kind, RouteLabelState.EmptySubscription, choice.Label);
