@@ -1,0 +1,17 @@
+{
+  "officialOrdinaryRun": 53064398231,
+  "officialJob": 164316806038,
+  "shipping": "ab7c1bee2f9ea065c6e3b1b8f7d7e8c6b402640f",
+  "event": "workflow_dispatch",
+  "officialCheckoutSHA": "ab7c1bee2f9ea065c6e3b1b8f7d7e8c6b402640f",
+  "exactTree": "8fcca63f961482c84c32a3dcc20cb3c31aee066c",
+  "checkoutTree": "8fcca63f961482c84c32a3dcc20cb3c31aee066c",
+  "ordinaryTreeExact": true,
+  "actualOrdinaryAllStepsSuccessful": true,
+  "installerArtifactId": 18372450236,
+  "installerUnsignedSHA256": "29ce55a707dd99fccf6454d002687ce449bf5fce1536deaa9ec84c181a5e7ab1",
+  "checkoutLines": [
+    "2027-01-01T00:46:27.3149586Z [command]\"C:\\Program Files\\Git\\bin\\git.exe\" -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +ab7c1bee2f9ea065c6e3b1b8f7d7e8c6b402640f:refs/remotes/origin/windows/named-policy-013-0101",
+    "2027-01-01T00:55:30.5978038Z \u001b[36;1m& $compiler \"/DBuildId=$env:GITHUB_SHA\" windows/installer.iss\u001b[0m"
+  ]
+}
