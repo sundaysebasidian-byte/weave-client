@@ -81,6 +81,25 @@ class SitePagesTest(unittest.TestCase):
         self.assertNotIn('Notices.zip', rel)                # 只列安装包
         self.assertLess(rel.index('v1.1.0-rc2'), rel.index('v1.0.0'))  # 新版本在前
 
+    def test_retired_harmonyos_tab_is_not_regenerated(self):
+        _, _, read = self.build()
+        rel = read('releases.html')
+        self.assertNotIn('id="tab-harmonyos"', rel)
+        self.assertNotIn('id="panel-harmonyos"', rel)
+        for platform in ('android', 'windows', 'macos', 'ios', 'linux'):
+            self.assertIn(f'id="tab-{platform}"', rel)
+        site, _, read = self.build()
+        old = read('quality-log.html').replace('</body>',
+            '<button id="tab-harmonyos" role="tab">鸿蒙</button>'
+            '<section role="tabpanel" aria-labelledby="tab-harmonyos" id="panel-harmonyos">暂无发布</section>'
+            '<article id="historical" class="entry">Weave Share 鸿蒙</article></body>')
+        (site / 'quality-log.html').write_text(old, encoding='utf-8')
+        with contextlib.redirect_stdout(io.StringIO()):
+            pages.main(site, site / 'releases.json')
+        self.assertNotIn('id="tab-harmonyos"', read('quality-log.html'))
+        self.assertNotIn('id="panel-harmonyos"', read('quality-log.html'))
+        self.assertIn('<article id="historical" class="entry">Weave Share 鸿蒙</article>', read('quality-log.html'))
+
     def test_navigation_is_shared_and_rebuild_is_stable(self):
         site, _, read = self.build()
         for name in ('features.html', 'index.html', 'releases.html', 'quality-log.html'):

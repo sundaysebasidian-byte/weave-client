@@ -43,7 +43,7 @@ PLATFORMS = {
     'macos': {'name': 'macOS', 'min_os': 'macOS 14+'},
 }
 # 还没有发布的平台：标签里显示为灰色
-UPCOMING = [('harmonyos', '鸿蒙', 'HarmonyOS'), ('ios', 'iOS', 'iOS'), ('linux', 'Linux', 'Linux')]
+UPCOMING = [('ios', 'iOS', 'iOS'), ('linux', 'Linux', 'Linux')]
 
 # 额外的图标，加进更新记录页的 <defs>（线条图标沿用全站的描边样式）
 SYMBOLS = {
@@ -144,6 +144,10 @@ def parse_releases(text):
 
 def load(site_dir, releases_json):
     changelog = (site_dir / 'quality-log.html').read_text(encoding='utf-8')
+    # HarmonyOS is not a planned client. Remove only its retired tab and empty panel;
+    # keep historical release entries (including Weave Share instructions) intact.
+    changelog = re.sub(r'<button id="tab-harmonyos"[^>]*>.*?</button>', '', changelog, flags=re.S)
+    changelog = re.sub(r'<section role="tabpanel" aria-labelledby="tab-harmonyos" id="panel-harmonyos"[^>]*>.*?</section>\n?', '', changelog, flags=re.S)
     releases = [r for r in parse_releases(Path(releases_json).read_text(encoding='utf-8')) if not r['draft']]
     by_plat = {k: sorted((r for r in releases if platform_of(r['tag_name']) == k), key=lambda r: r['published_at'], reverse=True)
                for k in PLATFORMS}
