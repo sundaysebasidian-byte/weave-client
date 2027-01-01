@@ -19,6 +19,8 @@ impl State {
 #[derive(Clone)]
 struct Widgets {
     list: gtk::ListBox,
+    list_scroll: gtk::ScrolledWindow,
+    import_feedback: gtk::Label,
     count: gtk::Label,
     name: gtk::Entry,
     add: gtk::Button,
@@ -69,6 +71,7 @@ fn render(s: &Rc<RefCell<State>>, w: &Widgets) {
         w.list.remove(&child);
     }
     if let Some(entries) = entries {
+        w.list_scroll.set_min_content_height((entries.len() as i32 * 48).clamp(80, 188));
         w.count.set_text(&format!("共 {} 项本地展示名称", entries.len()));
         if entries.is_empty() {
             w.count.set_text("暂无本地资料。可添加名称或预览导入。");
@@ -84,6 +87,7 @@ fn render(s: &Rc<RefCell<State>>, w: &Widgets) {
             w.list.append(&row);
         }
     } else {
+        w.list_scroll.set_min_content_height(80);
         w.count.set_text("资料已暂停读写，原文件保持不变。");
     }
     w.remove.set_label("移除选中");
@@ -221,9 +225,11 @@ pub fn build(path: Option<PathBuf>) -> (gtk::Box, Harness) {
     import_buttons.append(&apply);
     import_buttons.append(&export);
     imports.append(&import_buttons);
+    let import_feedback = super::label("尚未预览导入", "muted");
+    imports.append(&import_feedback);
     page.append(&imports);
 
-    let w = Widgets { list, count, name, add, rename, remove, refresh, restore, status: feedback, import_text, preview, apply, export };
+    let w = Widgets { list, list_scroll, import_feedback, count, name, add, rename, remove, refresh, restore, status: feedback, import_text, preview, apply, export };
     {
         let s = state.clone();
         let w = w.clone();
@@ -302,7 +308,7 @@ pub fn build(path: Option<PathBuf>) -> (gtk::Box, Harness) {
         let w = w.clone();
         w.import_text.buffer().connect_changed(move |_| {
             if s.borrow_mut().pending.take().is_some() {
-                status(&w, "导入文本已变化，请重新预览。");
+                w.import_feedback.set_text("导入文本已变化，请重新预览。");
             }
             sync_controls(&s, &w);
         });
@@ -317,9 +323,9 @@ pub fn build(path: Option<PathBuf>) -> (gtk::Box, Harness) {
                     Ok(candidate) => {
                         let count = candidate.entries().len() - c.entries().len();
                         s.borrow_mut().pending = Some((snapshot, candidate));
-                        status(&w, &format!("将新增 {count} 项，尚未保存。"));
+                        w.import_feedback.set_text(&format!("将新增 {count} 项，尚未保存。"));
                     }
-                    Err(e) => status(&w, e.message()),
+                    Err(e) => w.import_feedback.set_text(e.message()),
                 }
             }
             sync_controls(&s, &w);
@@ -333,6 +339,7 @@ pub fn build(path: Option<PathBuf>) -> (gtk::Box, Harness) {
             let store = s.borrow().store.clone();
             if let (Some((snapshot, candidate)), Some(store)) = (pending, store) {
                 persist(&s, &w, store, snapshot, candidate, "已完整保存本地资料");
+                w.import_feedback.set_text(w.status.text().as_str());
             }
         });
     }
@@ -343,7 +350,7 @@ pub fn build(path: Option<PathBuf>) -> (gtk::Box, Harness) {
             let exported = s.borrow().snapshot.as_ref().map(|snapshot| snapshot.catalog().export_labels());
             if let Some(exported) = exported {
                 w.import_text.buffer().set_text(&exported);
-                status(&w, "已显示导出文本，未发送到任何位置。");
+                w.import_feedback.set_text("已显示导出文本，未发送到任何位置。");
             }
         });
     }

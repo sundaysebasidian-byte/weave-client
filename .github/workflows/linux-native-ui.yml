@@ -21,11 +21,14 @@ jobs:
         with:
           persist-credentials: false
       - name: Validate native acceptance script syntax
-        run: bash -n linux/ui/test-native.sh
+        run: |
+          bash -n linux/ui/test-native.sh
+          bash -n linux/ui/test-install.sh
+          python3 -c 'import ast; ast.parse(open("linux/ui/install-local.py").read())'
       - name: Install official Ubuntu native dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install --no-install-recommends -y libgtk-4-dev xvfb xauth xdotool imagemagick dbus-x11 at-spi2-core fonts-noto-cjk
+          sudo apt-get install --no-install-recommends -y libgtk-4-dev xvfb xauth xdotool imagemagick dbus-x11 at-spi2-core fonts-noto-cjk desktop-file-utils libglib2.0-bin
           pkg-config --modversion gtk4
           fc-match 'Noto Sans CJK SC'
       - name: Compile pinned desktop prototype
@@ -36,3 +39,24 @@ jobs:
           cargo test --locked --offline --manifest-path linux/Cargo.toml -- --nocapture
       - name: Exercise real GTK widgets and capture native display
         run: dbus-run-session -- xvfb-run -a -s '-screen 0 1280x900x24' bash linux/ui/test-native.sh
+      - name: User-local install and real freedesktop launch
+        run: dbus-run-session -- xvfb-run -a -s '-screen 0 1280x900x24' bash linux/ui/test-install.sh
+
+  compatibility:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    env:
+      CARGO_BUILD_JOBS: 2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install official Ubuntu 22.04 native dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y libgtk-4-dev xvfb xauth xdotool dbus-x11 at-spi2-core fonts-noto-cjk desktop-file-utils libglib2.0-bin
+          pkg-config --modversion gtk4
+      - name: Build on older supported GTK
+        run: cargo build --locked --manifest-path linux/ui/Cargo.toml
+      - name: Validate user-local installation and actual launcher
+        run: dbus-run-session -- xvfb-run -a -s '-screen 0 1280x900x24' bash linux/ui/test-install.sh

@@ -36,3 +36,9 @@
 .weave.dark .catalog-list { background-color: #24272c; color: #eceef1; }
 .weave.dark .catalog-list row:selected { background-color: #3c414a; color: #eceef1; }
 .weave.dark .catalog-editor textview, .weave.dark .catalog-editor text { background-color: #24272c; color: #eceef1; }
+
+.weave .catalog-list row:selected { border-radius: 6px; }
+.weave entry { background-image: none; background-color: #ffffff; color: #171717; border: 1px solid #e2e2e2; border-radius: 9px; padding: 7px 10px; box-shadow: none; }
+.weave.dark entry { background-color: #24272c; color: #eceef1; border-color: #3c414a; }
+.weave entry:focus { outline: 1px solid #606060; }
+.weave.dark entry:focus { outline-color: #a3a9b3; }
