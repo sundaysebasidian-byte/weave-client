@@ -96,7 +96,10 @@ public enum UpdateFeed {
             var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
             request.setValue(url == stableURL ? "application/json" : "application/vnd.github+json", forHTTPHeaderField: "Accept")
             request.setValue("Weave-Update", forHTTPHeaderField: "User-Agent")
-            let (data, response) = try await URLSession.shared.data(for: request)
+            // The shared session keeps its cache databases open for the life of the process.
+            let session = URLSession(configuration: .ephemeral)
+            defer { session.finishTasksAndInvalidate() }
+            let (data, response) = try await session.data(for: request)
             return Response(data: data, status: (response as? HTTPURLResponse)?.statusCode ?? 0, finalURL: response.url)
         })
     }

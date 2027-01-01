@@ -145,7 +145,7 @@ struct CoreInstallationTests {
         try CoreHostBundle.validate(URL(fileURLWithPath: path))
         try CoreInstallation.validateSignature(URL(fileURLWithPath: path).appendingPathComponent(CoreHostBundle.program),
                                                requirement: "identifier \"\(BrokerIdentity.serviceName)\"")
-        #expect(manifest.sourceCoreSHA256 == "f19ac0b9061159b8101317f3a93ecb0da8326882ad6e97ff6b210d6b4a942e72")
+        #expect(manifest.sourceCoreSHA256 == "0f7c51900e138ded9a929a1a70cff6b2c6a2d2b8db3f6caedfe4a014f5c53b9f")
         let version = try BoundedCommand.run(executable: path + "/Contents/Resources/mihomo", arguments: ["-v"])
         #expect(version.contains("Mihomo"))
         try withDirectory { root in

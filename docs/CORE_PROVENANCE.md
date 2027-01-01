@@ -19,7 +19,7 @@ Weave 0.3 已携带由锁定源码本地复现的原生内核；`core-lock.prope
 | build tags | `foss,with_gvisor,cmfa,no_easytier,no_zerotier` |
 | 预期 native artifacts | `libclash.so`, `libbridge.so` |
 | macOS arm64 Mihomo（`v1.19.35`，Go 1.26.12） | `af0c8cd6fe314e01cad8bb6bfbe3df717262a1a0` |
-| macOS arm64 Mihomo SHA-256 | `f19ac0b9061159b8101317f3a93ecb0da8326882ad6e97ff6b210d6b4a942e72` |
+| macOS arm64 Mihomo SHA-256 | `0f7c51900e138ded9a929a1a70cff6b2c6a2d2b8db3f6caedfe4a014f5c53b9f` |
 
 这些值来自 2026-12-22 对 CMFA 上游源码、submodule tree 和构建插件字节码的核对。Weave
 补丁包括：把 Android 已查询到的连接所有者 UID 写入 Mihomo `Metadata.Uid`；
@@ -37,11 +37,16 @@ macOS 内核与 Android 使用同一个 Mihomo commit，单独记录在 `mihomo.
 `github.com/metacubex/mihomo@v1.19.35`（其 `.info` 给出上述 commit），在模块目录内执行：
 
 ```bash
-GOTOOLCHAIN=go1.26.12 CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 GOFLAGS=-mod=readonly \
-  go build -trimpath -tags with_gvisor,no_easytier,no_zerotier \
-  -ldflags '-s -w -buildid= -X github.com/metacubex/mihomo/constant.Version=v1.19.35 -X "github.com/metacubex/mihomo/constant.BuildTime=2026-12-11T16:35:00Z"' \
+export GOTOOLCHAIN=go1.26.12 CGO_ENABLED=1 GOOS=darwin GOARCH=arm64 GOFLAGS=-mod=readonly
+export MACOSX_DEPLOYMENT_TARGET=14.0 CGO_CFLAGS='-O2 -mmacosx-version-min=14.0' CGO_LDFLAGS='-mmacosx-version-min=14.0'
+go build -trimpath -tags with_gvisor,no_easytier,no_zerotier \
+  -ldflags '-s -w -buildid= -linkmode=external -X github.com/metacubex/mihomo/constant.Version=v1.19.35 -X "github.com/metacubex/mihomo/constant.BuildTime=2026-12-11T16:35:00Z"' \
   -o mihomo .
 ```
+
+需要在 Apple 芯片的 Mac 上执行，当前文件用 Xcode 16.4（ld 1167.5）构建，两次独立构建的 SHA-256 相同；换 Xcode 版本后哈希可能不同。
+自 macOS 0.5.0 起改用系统链接器：Go 自带的链接器不写 chained fixups，`__DATA_CONST` 在启动时就全部变成进程私有内存，
+改用系统链接器后这约 5 MB 保持为可回收的文件页。
 
 ## 本地复现
 

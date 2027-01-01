@@ -13,26 +13,23 @@ concurrency:
 jobs:
   measure:
     runs-on: macos-15
-    timeout-minutes: 30
+    timeout-minutes: 55
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Core
+      - name: Apps
         run: |
-          mkdir "$RUNNER_TEMP/measured"; cd "$RUNNER_TEMP"
-          command -v go || brew install -q go
-          export GOTOOLCHAIN=go1.26.12 GOFLAGS=-mod=readonly GOOS=darwin GOARCH=arm64 CGO_ENABLED=1 MACOSX_DEPLOYMENT_TARGET=14.0
-          export CGO_CFLAGS='-O2 -mmacosx-version-min=14.0' CGO_LDFLAGS='-mmacosx-version-min=14.0'
-          { xcodebuild -version; go version; xcrun ld -version_details; sw_vers; } > measured/toolchain.txt 2>&1
-          src="$(go mod download -json github.com/metacubex/mihomo@v1.19.35 | python3 -c 'import json,sys; print(json.load(sys.stdin)["Dir"])')"
-          flags='-s -w -buildid= -linkmode=external -X github.com/metacubex/mihomo/constant.Version=v1.19.35 -X "github.com/metacubex/mihomo/constant.BuildTime=2026-12-11T16:35:00Z"'
-          for n in 1 2; do
-            GOCACHE="$RUNNER_TEMP/cache-$n"; export GOCACHE
-            (cd "$src" && go build -trimpath -tags with_gvisor,no_easytier,no_zerotier -ldflags "$flags" -o "$RUNNER_TEMP/measured/mihomo-$n" .)
-          done
-          shasum -a 256 measured/mihomo-*; xcrun vtool -show-build measured/mihomo-1; measured/mihomo-1 -v
-          strings measured/mihomo-1 | grep -c "$HOME" || true
+          mkdir "$RUNNER_TEMP/0.4.4"
+          gh release download macos-v0.4.4 -p '*.zip' -D "$RUNNER_TEMP/0.4.4"
+          ditto -x -k "$RUNNER_TEMP/0.4.4"/*.zip "$RUNNER_TEMP/0.4.4"
+          bash macos/build-app.sh | tail -3
+          find macos .build -name Weave.app -maxdepth 6 2>/dev/null || true
+      - name: Measure
+        run: |
+          old="$RUNNER_TEMP/0.4.4/Weave.app"; new="$(find "$PWD" -name Weave.app -type d | head -1)"
+          MEASURE_TOUR=1 MEASURE_DOWNLOADS=1000 MEASURE_STATES=connected MEASURE_SECONDS=20 bash macos/measure-resources.sh "$RUNNER_TEMP/measured" \
+            "Weave-0.4.4=$old" "Weave-new=$new" "Weave-new-b=$new" "Weave-0.4.4-b=$old" "Weave-0.4.4-painted=$old" "Weave-new-painted=$new"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
