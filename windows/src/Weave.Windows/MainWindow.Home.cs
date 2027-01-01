@@ -174,7 +174,7 @@ public sealed partial class MainWindow
 
     private bool _exitChooserOpen;
     private string _exitQuery = "";
-    private Dictionary<ProxyNode, NodeRow> _quickRows = new(ReferenceEqualityComparer.Instance);
+    private NodeRow[] _quickRows = [], _rankedQuickRows = [];
 
     private void ExitButton_Click(object sender, RoutedEventArgs e)
     {
@@ -193,8 +193,8 @@ public sealed partial class MainWindow
 
     private void ExitFlyout_Opening(object sender, object e)
     {
-        _exitChooserOpen = true;
         _exitQuery = ExitSearchBox.Text = "";
+        _exitChooserOpen = true;
         RefreshQuickNodes();
         DispatcherQueue.TryEnqueue(() =>
         {
@@ -206,7 +206,7 @@ public sealed partial class MainWindow
     {
         // Rows and their ranking belong to one opening; a closed chooser costs nothing while nodes are being tested.
         _exitChooserOpen = false;
-        _quickRows = new(ReferenceEqualityComparer.Instance);
+        _quickRows = _rankedQuickRows = [];
         _quickRowsProfile = null;
         var previous = _syncingQuick;
         _syncingQuick = true;
@@ -217,8 +217,10 @@ public sealed partial class MainWindow
     private void ExitSearchBox_TextChanged(object sender, TextChangedEventArgs e)
     {
         if (!_exitChooserOpen) return;
-        _exitQuery = ExitSearchBox.Text.Trim();
-        RefreshQuickNodes();
+        var query = ExitSearchBox.Text.Trim();
+        if (query == _exitQuery) return;
+        _exitQuery = query;
+        RefreshQuickNodes(filterOnly: true);
     }
 
     private void ExitSubscriptions_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -230,7 +232,7 @@ public sealed partial class MainWindow
         else {UpdateDashboard();MarkSettingsDirty();}
     }
 
-    private void RefreshQuickNodes()
+    private void RefreshQuickNodes(bool filterOnly = false)
     {
         if (!_initialized || !_exitChooserOpen) return;
         var previous = _syncingQuick;
@@ -241,24 +243,34 @@ public sealed partial class MainWindow
             if (!ReferenceEquals(ExitSubscriptions.SelectedItem, record)) ExitSubscriptions.SelectedItem = record;
             if (record is null)
             {
+                _quickRows = _rankedQuickRows = [];
                 _quickRowsProfile = null;
                 QuickNodes.ItemsSource = null;
                 ExitSearchEmpty.Visibility = Visibility.Collapsed;
                 return;
             }
-            var history = _history.For(record);
-            var known = ReferenceEquals(_quickRowsProfile, record) ? _quickRows : new(ReferenceEqualityComparer.Instance);
-            var rows = new NodeRow[record.Nodes.Count];
-            var next = new Dictionary<ProxyNode, NodeRow>(rows.Length, ReferenceEqualityComparer.Instance);
-            for (var i = 0; i < rows.Length; i++)
-                next[record.Nodes[i]] = rows[i] = RowFor(record.Nodes[i], history, known.GetValueOrDefault(record.Nodes[i]));
-            _quickRows = next;
-            _quickRowsProfile = record;
-            if (_exitQuery.Length > 0) rows = rows.Where(row => NodeProbePlan.MatchesFilter(row.Node!, row.Region, "*", _exitQuery)).ToArray();
-            var ranked = NodeTableOrdering.Rank(rows, NodeTableOrder.Latency, row => row.Node!, row => row.Tested, row => row.Delay);
-            var list = new List<NodeRow>(ranked.Length + 1);
-            if (_exitQuery.Length == 0) list.Add(QuickNodes.ItemsSource is List<NodeRow> { Count: > 0 } old && old[0].IsAuto ? old[0] : new NodeRow(null, isAuto: true));
-            list.AddRange(ranked);
+            if (!filterOnly || !ReferenceEquals(_quickRowsProfile, record))
+            {
+                var history = _history.For(record);
+                var rows = new NodeRow[record.Nodes.Count];
+                for (var i = 0; i < rows.Length; i++)
+                    rows[i] = RowFor(record.Nodes[i], history, i < _quickRows.Length ? _quickRows[i] : null);
+                _quickRows = rows;
+                _quickRowsProfile = record;
+                _rankedQuickRows = NodeTableOrdering.Rank(rows, NodeTableOrder.Latency, row => row.Node!, row => row.Tested, row => row.Delay);
+            }
+            var list = new List<NodeRow>();
+            if (_exitQuery.Length == 0)
+            {
+                list.EnsureCapacity(_rankedQuickRows.Length + 1);
+                list.Add(QuickNodes.ItemsSource is List<NodeRow> { Count: > 0 } old && old[0].IsAuto ? old[0] : new NodeRow(null, isAuto: true));
+                list.AddRange(_rankedQuickRows);
+            }
+            else
+            {
+                foreach (var row in _rankedQuickRows)
+                    if (NodeProbePlan.MatchesFilter(row.Node!, row.Region, "*", _exitQuery)) list.Add(row);
+            }
             if (QuickNodes.ItemsSource is not List<NodeRow> shown || !list.SequenceEqual(shown)) QuickNodes.ItemsSource = list;
             ExitSearchEmpty.Visibility = list.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         }

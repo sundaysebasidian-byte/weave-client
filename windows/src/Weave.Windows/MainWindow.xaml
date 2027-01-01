@@ -470,8 +470,8 @@
                                      formerly collapsed third child into ResponsiveGrid's measured roster. -->
                                 <Grid x:Name="RouteTargetDetails">
                                     <local:ResponsiveGrid x:Name="RouteNodeOptionsGrid" ColumnSpacing="14" RowSpacing="14" MinColumnWidth="220">
-                                        <ComboBox x:Name="RouteSubscriptionComboBox" Header="{Binding Subscriptions, Source={StaticResource UiText}}" PlaceholderText="{Binding SelectASubscription, Source={StaticResource UiText}}" DisplayMemberPath="Name" SelectionChanged="RouteSubscriptionComboBox_SelectionChanged"/>
-                                        <ComboBox x:Name="RouteNodeComboBox" Header="{Binding NodeSpecificNodeRoutingOnly, Source={StaticResource UiText}}" DisplayMemberPath="DisplayName"/>
+                                        <ComboBox x:Name="RouteSubscriptionComboBox" Header="{Binding Subscriptions, Source={StaticResource UiText}}" PlaceholderText="{Binding SelectASubscription, Source={StaticResource UiText}}" DisplayMemberPath="Label" SelectionChanged="RouteSubscriptionComboBox_SelectionChanged"/>
+                                        <ComboBox x:Name="RouteNodeComboBox" Header="{Binding NodeSpecificNodeRoutingOnly, Source={StaticResource UiText}}" DisplayMemberPath="Label"/>
                                     </local:ResponsiveGrid>
                                     <ComboBox x:Name="RouteNamedGroupComboBox" DisplayMemberPath="Label" HorizontalAlignment="Stretch" Visibility="Collapsed" AutomationProperties.AutomationId="RouteNamedGroupComboBox"/>
                                 </Grid>

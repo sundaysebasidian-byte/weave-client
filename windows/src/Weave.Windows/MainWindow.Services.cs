@@ -60,7 +60,7 @@ public sealed partial class MainWindow
         var profiles = SavedRouteEditor.SubscriptionChoices(_model.Subscriptions.Where(record => record.Nodes.Count > 0));
         // An automatic exit may also pick among the nodes of every subscription.
         var shared = new SavedRouteEditor.Choice<SubscriptionRecord>(new() { Id = RouteTarget.AllSubscriptions, Name = "", Source = "", Payload = "", ProviderYaml = "",
-            Nodes = profiles.SelectMany(choice => choice.Value.Nodes).ToList() }, L.T("全部订阅"));
+            Nodes = [] }, L.T("全部订阅"));
         var name = new TextBox { Header = L.T("名称"), Text = route?.Name ?? "", MaxLength = 48 };
         var address = new TextBox { Header = L.T("列表链接"), Text = route?.Source ?? "", PlaceholderText = "https://", MaxLength = 8192 };
         var update = new Button { Content = L.T("更新列表"), Style = (Style)Application.Current.Resources["ChipButton"] };
@@ -98,12 +98,17 @@ public sealed partial class MainWindow
         {
             var limit = SubscriptionOptions.NormalizeWords(words.Text) ?? throw new InvalidDataException(L.T("词太多或太长。"));
             if (limit.Length == 0) return null;
-            return chosen.Nodes.Any(RouteTarget.Automatic(chosen.Id, limit).Accepts) ? limit : throw new InvalidDataException(L.T("这份订阅里没有名称包含这些词的节点。"));
+            IEnumerable<ProxyNode> nodes = ReferenceEquals(chosen, shared.Value)
+                ? profiles.SelectMany(choice => choice.Value.Nodes) : chosen.Nodes;
+            return nodes.Any(RouteTarget.Automatic(chosen.Id, limit).Accepts) ? limit : throw new InvalidDataException(L.T("这份订阅里没有名称包含这些词的节点。"));
         }
         RouteKind? Kind() => mode.SelectedIndex < shift ? null : kinds[mode.SelectedIndex - shift];
+        var automaticProfiles = profiles.Count > 1 || profiles.Count == 1 && route?.Target.IsShared == true
+            ? profiles.Append(shared).ToArray() : profiles;
+        SubscriptionRecord? nodeProfile = null;
         void ShowFields()
         {
-            var choices = Kind() is RouteKind.Automatic && profiles.Count > 1 ? profiles.Append(shared).ToArray() : profiles;
+            var choices = Kind() is RouteKind.Automatic ? automaticProfiles : profiles;
             if (profile.ItemsSource is not IReadOnlyList<SavedRouteEditor.Choice<SubscriptionRecord>> before || before.Count != choices.Count)
             {
                 if (profile.SelectedItem is SavedRouteEditor.Choice<SubscriptionRecord> kept) wanted = kept.Value.Id;
@@ -117,13 +122,18 @@ public sealed partial class MainWindow
         }
         void ShowNodeChoices()
         {
-            var choices = SavedRouteEditor.NodeChoices((profile.SelectedItem as SavedRouteEditor.Choice<SubscriptionRecord>)?.Value.Nodes ?? []);
+            if (Kind() != RouteKind.FixedNode) return;
+            var selected = (profile.SelectedItem as SavedRouteEditor.Choice<SubscriptionRecord>)?.Value;
+            if (ReferenceEquals(nodeProfile, selected)) return;
+            nodeProfile = selected;
+            var choices = SavedRouteEditor.NodeChoices(selected?.Nodes ?? []);
+            var initial = SavedRouteEditor.InitialFixedNode(route?.Target, selected);
             node.ItemsSource = choices;
-            node.SelectedItem = choices.FirstOrDefault(choice => choice.Value.Id == route?.Target.NodeId);
+            node.SelectedItem = choices.FirstOrDefault(choice => ReferenceEquals(choice.Value, initial));
         }
         ShowFields();
         ShowNodeChoices();
-        mode.SelectionChanged += (_, _) => ShowFields();
+        mode.SelectionChanged += (_, _) => { ShowFields(); ShowNodeChoices(); };
         profile.SelectionChanged += (_, _) => ShowNodeChoices();
 
         var panel = new StackPanel { Spacing = 14, MinWidth = 320 };
@@ -131,8 +141,9 @@ public sealed partial class MainWindow
         if (fromList) { panel.Children.Add(address); panel.Children.Add(listRow); }
         else if (!builtIn) panel.Children.Add(entries);
         foreach (var field in new FrameworkElement[] { mode, profile, node, words, groups, problem }) panel.Children.Add(field);
+        var editor = new ScrollViewer { Content = panel, MaxHeight = 480 };
         var dialog = new ContentDialog { Title = builtIn ? ServiceCatalog.Name(id) : fromList ? L.T(route is null ? "添加规则列表" : "编辑规则列表") : L.T(route is null ? "添加网站分组" : "编辑网站分组"),
-            Content = new ScrollViewer { Content = panel, MaxHeight = 480 }, PrimaryButtonText = L.T("保存"), CloseButtonText = L.T("取消"),
+            Content = editor, PrimaryButtonText = L.T("保存"), CloseButtonText = L.T("取消"),
             SecondaryButtonText = !builtIn && route is not null ? L.T("删除") : "", DefaultButton = ContentDialogButton.Primary, XamlRoot = root, RequestedTheme = RootGrid.ActualTheme };
         ServiceRoute? next = null;
         using var stop = new CancellationTokenSource();
@@ -193,7 +204,12 @@ public sealed partial class MainWindow
                 if (!builtIn && label.Length == 0) throw new InvalidDataException(L.T("请填写名称"));
                 if (fromList)
                 {
-                    if (downloaded.Entries.Length == 0 || address.Text.Trim() != downloaded.Source) await DownloadAsync();
+                    if (downloaded.Entries.Length == 0 || address.Text.Trim() != downloaded.Source)
+                    {
+                        editor.IsEnabled = false;
+                        try { await DownloadAsync(); }
+                        finally { editor.IsEnabled = true; }
+                    }
                     next = new(id, label, downloaded.Entries, target, downloaded.Source, downloaded.Updated);
                 }
                 else next = new(id, builtIn ? "" : label, builtIn ? "" : ServiceRoutes.NormalizeEntries(entries.Text), target);
@@ -213,10 +229,20 @@ public sealed partial class MainWindow
         {
             if (result == ContentDialogResult.Primary && next is not null)
             {
-                if (next.Target.Kind == RouteKind.NamedGroup &&
-                    !SavedRouteEditor.TryTarget(4, null, null, _model.Subscriptions, out var currentTarget,
-                        (groups.SelectedItem as SavedRouteEditor.Choice<NamedExitGroup>)?.Value, _model.NamedGroups?.Groups))
-                    throw new InvalidDataException(L.T("策略组已变化，请重新打开后再保存。"));
+                // A list download can outlive the selected subscription or group.
+                if (Kind() != next.Target.Kind ||
+                    next.Target.Kind == RouteKind.Automatic &&
+                    (profile.SelectedItem is not SavedRouteEditor.Choice<SubscriptionRecord> automatic ||
+                     automatic.Value.Id != next.Target.SubscriptionId ||
+                     !SavedRouteEditor.IsCurrentAutomaticChoice(automatic.Value, profiles, _model.Subscriptions) ||
+                     Words(automatic.Value) != next.Target.Words) ||
+                    next.Target.Kind is RouteKind.FixedNode or RouteKind.NamedGroup &&
+                    (!SavedRouteEditor.TryTarget(next.Target.Kind == RouteKind.NamedGroup ? 4 : 1,
+                        (profile.SelectedItem as SavedRouteEditor.Choice<SubscriptionRecord>)?.Value,
+                        (node.SelectedItem as SavedRouteEditor.Choice<ProxyNode>)?.Value, _model.Subscriptions, out var currentTarget,
+                        (groups.SelectedItem as SavedRouteEditor.Choice<NamedExitGroup>)?.Value, _model.NamedGroups?.Groups) ||
+                     !SavedRouteEditor.SameTarget(next.Target, currentTarget)))
+                    throw new InvalidDataException(L.T("当前规则已变化，未保存。请重新打开编辑。"));
                 await _model.SaveServiceAsync(next);
             }
             else if (route is not null) await _model.RemoveServiceAsync(id);

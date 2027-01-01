@@ -99,8 +99,8 @@ public sealed partial class MainWindow
             void Refresh()
             {
                 if (rebuilding) return;
-                subscription.IsEnabled = mode.SelectedIndex is 0 or 1;
-                node.IsEnabled = mode.SelectedIndex == 1;
+                subscription.Visibility = mode.SelectedIndex is 0 or 1 ? Visibility.Visible : Visibility.Collapsed;
+                node.Visibility = mode.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
                 group.Visibility = mode.SelectedIndex == 4 ? Visibility.Visible : Visibility.Collapsed;
                 dialog.IsPrimaryButtonEnabled = false;
                 if (!SavedRouteEditor.IsCurrent(original, _model.AppRoutes))

@@ -83,7 +83,16 @@ internal static class PublicPathFixture
             {
                 while (true)
                 {
-                    var peer = await listener.AcceptTcpClientAsync(stop.Token);
+                    TcpClient peer;
+                    try { peer = await listener.AcceptTcpClientAsync(stop.Token); }
+                    catch (SocketException error) when (error.SocketErrorCode == SocketError.ConnectionReset)
+                    {
+                        // A queued peer can reset before Windows completes Accept.
+                        // Keep listening without counting it as an accepted request.
+                        Console.WriteLine("PEER_RESET_BEFORE_ACCEPT");
+                        if (stop.IsCancellationRequested) break;
+                        continue;
+                    }
                     Console.WriteLine("PEER_ACCEPTED");
                     tasks.RemoveAll(task => task.IsCompleted);
                     if (tasks.Count >= 8) { peer.Dispose(); continue; }

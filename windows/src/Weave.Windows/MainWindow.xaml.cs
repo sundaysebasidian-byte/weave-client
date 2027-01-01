@@ -137,7 +137,7 @@ public sealed partial class MainWindow : Window
         _model.SubscriptionReplacing += CaptureReplacementChoices;
         _model.SubscriptionReplaced += RestoreReplacementChoices;
         _model.Subscriptions.CollectionChanged += (_, _) => { UpdateEmptyStates(); ScheduleFailedRefreshSurface(); };
-        _model.Subscriptions.CollectionChanged += (_, _) => DispatcherQueue.TryEnqueue(RefreshServices);
+        _model.Subscriptions.CollectionChanged += (_, _) => ScheduleRouteCatalogRefresh();
         _model.AppRoutes.CollectionChanged += (_, _) => UpdateEmptyStates();
         InitializeAppearanceControls();
         LanguageSelector.SelectedIndex = L.Language == "en" ? 1 : 0;
@@ -150,7 +150,6 @@ public sealed partial class MainWindow : Window
         StrategySelector.SelectedIndex = 0;
         SubscriptionComboBox.ItemsSource = _model.Subscriptions;
         SubscriptionListView.ItemsSource = _model.Subscriptions;
-        RouteSubscriptionComboBox.ItemsSource = _model.Subscriptions;
         ChainSubscription.ItemsSource = _model.Subscriptions;
         ExitSubscriptions.ItemsSource = _model.Subscriptions;
         ShareSubscriptions.ItemsSource = _model.Subscriptions;
@@ -235,6 +234,7 @@ public sealed partial class MainWindow : Window
             if (_model.Subscriptions.Count > 0)
             {
                 SubscriptionComboBox.SelectedIndex = 0;
+                RefreshRouteSubscriptions();
                 RouteSubscriptionComboBox.SelectedIndex = 0;
                 SubscriptionListView.SelectedItem = _model.Subscriptions[0]; // also fills the node table
             }
@@ -320,11 +320,51 @@ public sealed partial class MainWindow : Window
         UpdateSubscriptionSearchLabels();
     }
 
+    private bool _routeCatalogRefreshQueued;
+
+    private void ScheduleRouteCatalogRefresh()
+    {
+        if (_closed || _routeCatalogRefreshQueued) return;
+        _routeCatalogRefreshQueued = DispatcherQueue.TryEnqueue(() =>
+        {
+            _routeCatalogRefreshQueued = false;
+            if (_closed || !_dataLoaded) return;
+            RefreshRouteSubscriptions();
+            RefreshServices();
+        });
+    }
+
+    private SubscriptionRecord? RouteProfile =>
+        (RouteSubscriptionComboBox.SelectedItem as SavedRouteEditor.Choice<SubscriptionRecord>)?.Value;
+    private ProxyNode? RouteNode =>
+        (RouteNodeComboBox.SelectedItem as SavedRouteEditor.Choice<ProxyNode>)?.Value;
+
+    private void RefreshRouteSubscriptions()
+    {
+        var profile = RouteProfile;
+        var node = RouteNode;
+        var choices = SavedRouteEditor.SubscriptionChoices(_model.Subscriptions);
+        RouteSubscriptionComboBox.ItemsSource = choices;
+        RouteSubscriptionComboBox.SelectedItem = choices.FirstOrDefault(c => ReferenceEquals(c.Value, profile));
+        FillRouteNodes(ReferenceEquals(RouteProfile, profile) ? node : null);
+    }
+
+    private void FillRouteNodes(ProxyNode? selected)
+    {
+        if (RouteTargetModeComboBox.SelectedIndex != 1)
+        {
+            RouteNodeComboBox.ItemsSource = null;
+            return;
+        }
+        var choices = SavedRouteEditor.NodeChoices(RouteProfile?.Nodes ?? []);
+        RouteNodeComboBox.ItemsSource = choices;
+        RouteNodeComboBox.SelectedItem = choices.FirstOrDefault(c => ReferenceEquals(c.Value, selected));
+    }
+
     private void RouteSubscriptionComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (!_initialized) return;
-        RouteNodeComboBox.ItemsSource = (RouteSubscriptionComboBox.SelectedItem as SubscriptionRecord)?.Nodes;
-        RouteNodeComboBox.SelectedItem = null;
+        FillRouteNodes(null);
     }
 
     private void RouteTargetModeComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -334,22 +374,21 @@ public sealed partial class MainWindow : Window
         RouteNodeComboBox.IsEnabled = mode == 1;
         RouteSubscriptionComboBox.IsEnabled = mode is 0 or 1;
         var named = mode == 4;
-        var nodeVisibility = named ? Visibility.Collapsed : Visibility.Visible;
+        RouteTargetDetails.Visibility = mode is 0 or 1 or 4 ? Visibility.Visible : Visibility.Collapsed;
+        RouteNodeComboBox.Visibility = mode == 1 ? Visibility.Visible : Visibility.Collapsed;
+        RouteNodeOptionsGrid.InvalidateMeasure();
+        var nodeVisibility = mode is 0 or 1 ? Visibility.Visible : Visibility.Collapsed;
         var groupVisibility = named ? Visibility.Visible : Visibility.Collapsed;
         if (RouteNodeOptionsGrid.Visibility != nodeVisibility || RouteNamedGroupComboBox.Visibility != groupVisibility)
         {
-            // Swap two stable children of a standard Grid rather than changing the
-            // ResponsiveGrid child roster during a real native ComboBox selection.
+            // Keep the policy group selector in its own stable Grid slot.
             RouteNodeOptionsGrid.Visibility = nodeVisibility;
             RouteNamedGroupComboBox.Visibility = groupVisibility;
             RouteTargetDetails.InvalidateMeasure();
             RouteEditor.InvalidateMeasure();
         }
         RefreshRouteNamedGroupChoices();
-        if (RouteTargetModeComboBox.SelectedIndex != 1)
-        {
-            RouteNodeComboBox.SelectedItem = null;
-        }
+        FillRouteNodes(null);
     }
 
     private async void AddRouteButton_Click(object sender, RoutedEventArgs e)
@@ -362,19 +401,9 @@ public sealed partial class MainWindow : Window
         await RunActionAsync(async () =>
         {
             var mode = RouteTargetModeComboBox.SelectedIndex;
-            var subscription = RouteSubscriptionComboBox.SelectedItem as SubscriptionRecord;
-            var target = mode switch
-            {
-                2 => RouteTarget.Direct(),
-                3 => RouteTarget.Block(),
-                4 when SavedRouteEditor.TryTarget(4, null, null, _model.Subscriptions,
-                    out var namedTarget, (RouteNamedGroupComboBox.SelectedItem as SavedRouteEditor.Choice<NamedExitGroup>)?.Value, _model.NamedGroups?.Groups) => namedTarget,
-                4 => throw new InvalidDataException(L.T("请选择有效的策略组")),
-                1 when subscription is not null && RouteNodeComboBox.SelectedItem is ProxyNode node =>
-                    RouteTarget.Fixed(subscription.Id, node.Id),
-                0 when subscription is not null => RouteTarget.Automatic(subscription.Id),
-                _ => throw new InvalidDataException(L.T("自动或固定节点分流需要先选择订阅；固定节点还需要选择节点")),
-            };
+            if (!SavedRouteEditor.TryTarget(mode, RouteProfile, RouteNode, _model.Subscriptions, out var target,
+                (RouteNamedGroupComboBox.SelectedItem as SavedRouteEditor.Choice<NamedExitGroup>)?.Value, _model.NamedGroups?.Groups))
+                throw new InvalidDataException(L.T(mode == 4 ? "请选择有效的策略组" : "自动或固定节点分流需要先选择订阅；固定节点还需要选择节点"));
             var processName = ProcessNameBox.Text.Trim();
             await _model.AddOrReplaceRouteAsync(new WindowsAppRoute
             {
@@ -867,7 +896,7 @@ public sealed partial class MainWindow : Window
             return;
         }
         // Without a usable selection the connect attempt could only fail with a message nobody would see: show the window instead.
-        if (RoutingSelector.SelectedIndex != 2 && SubscriptionComboBox.SelectedItem is null && _namedDefaultId is null)
+        if (!HasExitSelection)
         {
             ShowFromTray();
             return;

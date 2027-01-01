@@ -65,9 +65,10 @@ internal static class NamedExitGroupGraph
         {
             if (g is null || !ValidId(g.Id) || !Enum.IsDefined(g.Strategy) ||
                 g.Name is not { Length: > 0 and <= 40 } || g.Name != g.Name.Trim() ||
-                !ValidName(g.Name) ||
-                !names.Add(g.Name.Normalize(NormalizationForm.FormC)) || !ids.TryAdd(g.Id, g) ||
+                !ValidName(g.Name) || !ids.TryAdd(g.Id, g) ||
                 g.Members is not { Length: >= 1 and <= MaxMembers }) throw Invalid();
+            if (!names.Add(g.Name.Normalize(NormalizationForm.FormC)))
+                throw new InvalidDataException(L.T("策略组名称已存在，请换一个名称。"));
             var seen = new HashSet<NamedExitMember>();
             foreach (var m in g.Members)
             {

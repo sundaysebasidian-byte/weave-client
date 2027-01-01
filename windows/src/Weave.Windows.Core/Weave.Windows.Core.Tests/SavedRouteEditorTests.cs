@@ -12,6 +12,19 @@ public sealed class SavedRouteEditorTests
         new() { ProcessName = name, DisplayName = "Original display name", Target = target };
 
     [Fact]
+    public void SwitchingServiceProfileCannotPreselectAnotherProvidersNodeWithTheSameId()
+    {
+        var first = Profile("a", "Same", Node("n"));
+        var other = Profile("b", "Same", Node("n"));
+        var target = RouteTarget.Fixed(first.Id, "n");
+        Assert.Same(first.Nodes[0], SavedRouteEditor.InitialFixedNode(target, first));
+        Assert.Null(SavedRouteEditor.InitialFixedNode(target, other));
+        Assert.Null(SavedRouteEditor.InitialFixedNode(target, Profile("a", "Same", Node("n"), Node("n"))));
+        Assert.Null(SavedRouteEditor.InitialFixedNode(RouteTarget.Automatic("a"), first));
+        Assert.Null(SavedRouteEditor.InitialFixedNode(null, first));
+    }
+
+    [Fact]
     public void GroupMembersDisambiguateNamesAndExcludeAmbiguousIds()
     {
         var first = Profile("s1", "Same", Node("n1"), Node("n2"));
@@ -23,6 +36,38 @@ public sealed class SavedRouteEditorTests
         Assert.Equal("[s1] Same / [n2] Same node", labels[0].Nodes.Value["n2"]);
         Assert.Equal("[s2] Same / Same node", labels[1].Nodes.Value["n1"]);
         Assert.Single(labels[1].Nodes.Value);
+    }
+
+    [Fact]
+    public void CandidateSearchSkipsChosenPairsAndStopsBeforeTheNextProvider()
+    {
+        var labels = SavedRouteEditor.GroupNodeLabels([
+            Profile("a", "A", Enumerable.Range(0, 302).Select(i => Node(i.ToString(), $"Node {i}")).ToArray()),
+            Profile("b", "B", Node("0", "Node 0"), Node("bad"), Node("bad"))]);
+        var excluded = new[] { NamedExitMember.Node("a", "0") };
+        var first = SavedRouteEditor.GroupNodeCandidates(labels, excluded, "").Take(301).ToArray();
+        Assert.Equal(301, first.Length);
+        Assert.Equal(NamedExitMember.Node("a", "1"), first[0].Member);
+        Assert.False(labels[1].Nodes.IsValueCreated);
+        var match = Assert.Single(SavedRouteEditor.GroupNodeCandidates(labels, excluded, "nODE 0"));
+        Assert.Equal(NamedExitMember.Node("b", "0"), match.Member);
+        Assert.Empty(SavedRouteEditor.GroupNodeCandidates(labels, excluded, "missing"));
+    }
+
+    [Fact]
+    public void AutomaticRulesRejectChangedProvidersAfterDownload()
+    {
+        var a = Profile("a", "A", Node("n"));
+        var replacement = Profile("a", "A", Node("n"));
+        var b = Profile("b", "B", Node("other"));
+        var all = Profile(RouteTarget.AllSubscriptions, "All");
+        var choices = SavedRouteEditor.SubscriptionChoices([a]);
+        Assert.True(SavedRouteEditor.IsCurrentAutomaticChoice(all, choices, [a]));
+        Assert.True(SavedRouteEditor.IsCurrentAutomaticChoice(a, choices, [a, b]));
+        Assert.False(SavedRouteEditor.IsCurrentAutomaticChoice(a, choices, [replacement]));
+        Assert.False(SavedRouteEditor.IsCurrentAutomaticChoice(all, choices, [replacement]));
+        Assert.False(SavedRouteEditor.IsCurrentAutomaticChoice(all, choices, [a, b]));
+        Assert.False(SavedRouteEditor.IsCurrentAutomaticChoice(all, choices, []));
     }
 
     [Fact]

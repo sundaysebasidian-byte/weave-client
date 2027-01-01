@@ -5,7 +5,7 @@ $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
 function Need([bool]$ok,[string]$why){if(!$ok){throw $why}}
 Need ($env:GITHUB_ACTIONS-ceq'true'-and$env:RUNNER_OS-ceq'Windows'-and$env:GITHUB_REPOSITORY-ceq'sundaysebasidian-byte/weave-client') 'Only exact disposable hosted Windows repo'
 $exe=(Get-Item -LiteralPath $AppPath).FullName
-Need ((Get-Item -LiteralPath $exe).VersionInfo.ProductVersion.Split('+')[0] -in @('0.5.14','0.5.14.0')) 'Exact new portable product GUI'
+Need ((Get-Item -LiteralPath $exe).VersionInfo.ProductVersion.Split('+')[0] -in @('0.5.15','0.5.15.0')) 'Exact new portable product GUI'
 $install=Split-Path $exe -Parent;$workspace=[IO.Path]::GetFullPath($env:GITHUB_WORKSPACE)
 Need ($install-ieq(Join-Path $workspace 'windows\artifacts\x64')) 'Exact hosted portable binary'
 $out=[IO.Path]::GetFullPath($OutputDirectory)
@@ -201,7 +201,22 @@ $comboEvidence=[Collections.Generic.List[object]]::new()
 function ChooseCombo([string]$id,[string]$option){
  $e=WaitElement Id $id;$p=Pattern $e ([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
  if($p.Current.ExpandCollapseState-ne[System.Windows.Automation.ExpandCollapseState]::Expanded){$p.Expand()}
- SelectItem (WaitElement Name $option $ListItemType)
+ # Direct also exists in the page-level routing control. Match only the
+ # expanded route picker and retain the same ownership and alias checks.
+ if($id-ceq'RouteTargetModeComboBox'){
+  $deadline=[DateTime]::UtcNow.AddSeconds(8)
+  $condition=[System.Windows.Automation.PropertyCondition]::new($U::NameProperty,$option)
+  do{
+   $owner=WaitElement Id $id $Type::ComboBox 1500
+   $rows=@($owner.FindAll([System.Windows.Automation.TreeScope]::Descendants,$condition) | Where-Object {
+    $_.Current.ProcessId-eq$gui.Id-and$_.Current.ControlType-eq$ListItemType-and$_.Current.IsEnabled-and!$_.Current.IsOffscreen
+   })
+   if($rows.Count){break}
+   Start-Sleep -Milliseconds 80
+  }while([DateTime]::UtcNow-lt$deadline)
+  Need ($rows.Count-gt0) ('Missing option in expanded exit picker: '+$option)
+  SelectItem (ResolvePeer $rows $option)
+ }else{SelectItem (WaitElement Name $option $ListItemType)}
  $until=[DateTime]::UtcNow.AddSeconds(6);$actual='';$matched=$false
  do{
   try{
@@ -357,6 +372,17 @@ try{
  InvokePeer (WaitElement Id 'CloseImportButton' $ButtonType)
  Need ($v1-cne$v2) 'Two actual distinct persisted synthetic provider imports'
  Mark 'two-imports' @{firstVaultSHA256=$v1;secondVaultSHA256=$v2}
+ $stage='home-quick-search'
+ Navigate 'Nav0'
+ InvokePeer (WaitElement Id 'ExitButton' $ButtonType)
+ SelectItem (ExactRow 'ExitSubscriptions' 'QA Provider B')
+ ValuePeer 'ExitSearchBox' 'missing-node-xyz'
+ $null=WaitElement Id 'ExitSearchEmpty' $Type::Text
+ ValuePeer 'ExitSearchBox' 'Node B'
+ $result=ExactRow 'QuickNodes' 'Node B'
+ Mark 'quick-search' @{frame=Frame 'node-search'}
+ SelectItem $result
+
  $stage='actual-native-group-create'
  Navigate 'Nav3'
  $row=WaitElement Id 'NamedGroupsRow' $ButtonType
@@ -374,7 +400,13 @@ try{
  InvokePeer (WaitElement Id 'NamedGroupUp' $ButtonType)
  SelectItem (ExactRow 'NamedGroupMembers' 'QA Provider B / Node B')
  InvokePeer (WaitElement Id 'NamedGroupSelect' $ButtonType)
+ $null=VerifyOrder
+ ChooseCombo 'NamedGroupStrategy' 'Failover'
+ ChooseCombo 'NamedGroupStrategy' 'Manual'
+
  $order=VerifyOrder
+ $order.manualRoundTrip=(WaitElement Name 'Save' $ButtonType).Current.IsEnabled
+ Need $order.manualRoundTrip 'Manual strategy restores the chosen member and allows saving'
  $order.settingsRowEnabledAfterImports=$settingsRowEnabled
  $order.frame=Frame 'manual-group'
  Need $order.frame.observed 'Actual normal native group edit screenshot'
@@ -386,7 +418,8 @@ try{
  SelectItem (ExactRow 'NamedGroupCandidates' 'QA Provider A / Node A')
  InvokePeer (WaitElement Id 'NamedGroupAdd' $ButtonType)
  InvokePeer (WaitElement Name 'Save' $ButtonType)
- $null=WaitElement Id 'NamedGroupValidation' $Type::Text
+ $warning=WaitElement Id 'NamedGroupValidation' $Type::Text
+ Need ($warning.Current.Name-ceq'A policy group already has this name. Choose a different name.') 'Exact actionable duplicate warning'
  $null=ExactRow 'NamedGroupMembers' 'QA Provider A / Node A'
  Need ((FileDigest $store)-ceq$groupSHA) 'Duplicate draft must stay open without persisting'
  Mark 'duplicate-draft-retained' @{frame=Frame 'duplicate-draft'}
@@ -401,6 +434,19 @@ try{
  ValuePeer 'ProcessNameBox' 'synthetic-qa.exe'
  ChooseCombo 'RouteTargetModeComboBox' 'Specific node'
  VerifyRouteMode $false 'fixed-before'
+ ChooseCombo 'RouteSubscriptionComboBox' 'QA Provider A'
+ ChooseCombo 'RouteNodeComboBox' 'Node A'
+ foreach($modeName in @('Direct','Block','Lowest latency')){
+   ChooseCombo 'RouteTargetModeComboBox' $modeName
+   $expectedProfile=$modeName-ceq'Lowest latency'
+   $until=[DateTime]::UtcNow.AddSeconds(6)
+   do{
+     $correct=((IsVisibleOwned 'RouteSubscriptionComboBox')-eq$expectedProfile)-and!(IsVisibleOwned 'RouteNodeComboBox')-and!(IsVisibleOwned 'RouteNamedGroupComboBox')
+     if(!$correct){Start-Sleep -Milliseconds 120}
+   }while(!$correct-and[DateTime]::UtcNow-lt$until)
+   Need $correct ("Only relevant selectors in "+$modeName)
+ }
+ Mark 'route-mode-fields' @{direct=$true;block=$true;automatic=$true;frame=Frame 'automatic-fields'}
  ChooseCombo 'RouteTargetModeComboBox' 'Policy group'
  VerifyRouteMode $true 'named-first'
  ChooseCombo 'RouteTargetModeComboBox' 'Specific node'

@@ -125,6 +125,8 @@ x64，Windows 10 22H2 / 11。v0.5.0 系列的候选版为未签名预览版，v0
 
 | 版本 | 日期 | 主要变化 |
 |---|---|---|
+| [v0.5.15](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/windows-v0.5.15) | 2027-01-01 | 修复策略组启动自动连接、切换后丢失手动出口、导入影响默认选择和网站规则范围问题。减少首页和策略组搜索时的重复排序与分配。[分项说明](https://sundaysebasidian-byte.github.io/weave-client/quality-log.html#win-v0-5-15-notes) |
+| [v0.5.14](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/windows-v0.5.14) | 2027-01-01 | 策略组校验失败后保留草稿，区分同名成员。修复网站规则跨订阅误选节点、分流标签和语言刷新，优化紧凑规则卡片。[分项说明](https://sundaysebasidian-byte.github.io/weave-client/quality-log.html#win-v0-5-14-notes) |
 | [v0.5.13](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/windows-v0.5.13) | 2027-01-01 | 新增跨订阅自定义策略组、程序/网站命名组分流、订阅引用保护、兼容加密备份，修复实际策略组入口及规则出口选择器。[分项说明](https://sundaysebasidian-byte.github.io/weave-client/quality-log.html#win-v0-5-13-notes) |
 | [v0.5.12](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/windows-v0.5.12) | 2027-01-01 | 增加签名官方清单备用联网验证，明确待确认状态，改善窄窗、接管菜单和连接事件交互。[分项说明](https://sundaysebasidian-byte.github.io/weave-client/quality-log.html#win-v0-5-12-notes) |
 | [v0.5.11](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/windows-v0.5.11) | 2027-01-01 | 修复普通账户连接初始化与故障诊断；新增四种网络接管模式、订阅默认出口成员、订阅更新回退、托盘重连和流量留存。[分项说明](https://sundaysebasidian-byte.github.io/weave-client/quality-log.html#win-v0-5-11-notes) |
