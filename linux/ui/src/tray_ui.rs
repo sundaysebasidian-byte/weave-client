@@ -278,10 +278,13 @@ impl Tray {
         let status=super::label("未启用托盘。正常关闭窗口将退出。","muted");
         card.append(&status);
         let enable=gtk::Button::with_label("启用本次托盘");
+        enable.update_property(&[gtk::accessible::Property::KeyShortcuts("Alt+T")]);
         let controls=gtk::Box::new(gtk::Orientation::Horizontal,8);
         controls.set_homogeneous(true);
         let hide=gtk::Button::with_label("收起到托盘");
         let disable=gtk::Button::with_label("关闭托盘");
+        hide.update_property(&[gtk::accessible::Property::KeyShortcuts("Alt+H")]);
+        disable.update_property(&[gtk::accessible::Property::KeyShortcuts("Alt+D")]);
         controls.append(&hide); controls.append(&disable);
         card.append(&enable); card.append(&controls);
         let rc=Rc::new(Inner { state:RefCell::new(State{connection:None,watcher_cleanup:None,pending:false,hidden:false,generation:0,window:glib::WeakRef::new()}),status,enable,hide,disable });

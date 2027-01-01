@@ -190,8 +190,13 @@ pub fn build(path: Option<PathBuf>) -> (gtk::Box, Harness) {
         tabs.connect_visible_child_name_notify(move |tabs| {
             let current = tabs.visible_child_name();
             for (button, name) in [(&library_tab, "library"), (&import_tab, "import")] {
-                if current.as_deref() == Some(name) { button.add_css_class("selected"); }
-                else { button.remove_css_class("selected"); }
+                if current.as_deref() == Some(name) {
+                    button.add_css_class("selected");
+                    button.update_property(&[gtk::accessible::Property::Description("当前资料页面")]);
+                } else {
+                    button.remove_css_class("selected");
+                    button.update_property(&[gtk::accessible::Property::Description("打开此资料页面")]);
+                }
             }
         });
     }
@@ -214,6 +219,7 @@ pub fn build(path: Option<PathBuf>) -> (gtk::Box, Harness) {
     library.append(&list_scroll);
     let name = gtk::Entry::new();
     name.set_placeholder_text(Some("输入或修改展示名称"));
+    name.update_property(&[gtk::accessible::Property::Label("本地展示名称"),gtk::accessible::Property::Description("只输入非敏感展示名称")]);
     name.set_max_length(48);
     library.append(&name);
     let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 8);
@@ -243,6 +249,7 @@ pub fn build(path: Option<PathBuf>) -> (gtk::Box, Harness) {
     help.set_max_width_chars(34);
     imports.append(&help);
     let import_text = gtk::TextView::new();
+    import_text.update_property(&[gtk::accessible::Property::Label("本地标签导入文本"),gtk::accessible::Property::Description("仅本地名称；预览不会保存")]);
     import_text.set_wrap_mode(gtk::WrapMode::WordChar);
     let editor = gtk::ScrolledWindow::builder()
         .hscrollbar_policy(gtk::PolicyType::Never)
@@ -267,6 +274,7 @@ pub fn build(path: Option<PathBuf>) -> (gtk::Box, Harness) {
     tabs.add_named(&imports, Some("import"));
     tabs.set_visible_child_name("library");
     library_tab.add_css_class("selected");
+    library_tab.update_property(&[gtk::accessible::Property::Description("当前资料页面")]);
 
     let w = Widgets { tabs, library_tab, import_tab, list, list_scroll, import_feedback, count, name, add, rename, remove, refresh, restore, status: feedback, import_text, preview, apply, export };
     {

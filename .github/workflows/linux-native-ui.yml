@@ -26,11 +26,13 @@ jobs:
           bash -n linux/ui/test-install.sh
           bash -n linux/ui/test-wayland.sh
           bash -n linux/ui/test-motion.sh
+          bash -n linux/ui/test-a11y.sh
+          python3 -c 'import ast; ast.parse(open("linux/ui/test-a11y.py").read())'
           python3 -c 'import ast; ast.parse(open("linux/ui/install-local.py").read())'
       - name: Install official Ubuntu native dependencies
         run: |
           sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=25 -o Acquire::https::Timeout=25 update
-          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=25 -o Acquire::https::Timeout=25 install --no-install-recommends -y libgtk-4-dev xvfb xauth xdotool imagemagick dbus-x11 at-spi2-core fonts-noto-cjk desktop-file-utils libglib2.0-bin weston
+          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=25 -o Acquire::https::Timeout=25 install --no-install-recommends -y libgtk-4-dev xvfb xauth xdotool imagemagick dbus-x11 at-spi2-core fonts-noto-cjk desktop-file-utils libglib2.0-bin weston python3-pyatspi
           pkg-config --modversion gtk4
           fc-match 'Noto Sans CJK SC'
       - name: Compile pinned desktop prototype
@@ -43,6 +45,8 @@ jobs:
         run: dbus-run-session -- xvfb-run -a -s '-screen 0 1280x900x24' bash linux/ui/test-native.sh
       - name: Actual finite brand transition, reversal and reduced-motion frames
         run: dbus-run-session -- xvfb-run -a -s '-screen 0 1280x900x24' bash linux/ui/test-motion.sh
+      - name: Actual AT-SPI accessibility and keyboard user journey
+        run: dbus-run-session -- xvfb-run -a -s '-screen 0 1280x900x24' bash linux/ui/test-a11y.sh
       - name: Native Wayland compositor and application journey
         run: dbus-run-session -- bash linux/ui/test-wayland.sh
       - name: Build an actual independently accepted previous prototype

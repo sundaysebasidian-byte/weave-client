@@ -208,7 +208,14 @@ struct AppState {
 }
 
 fn label(text: &str, class: &str) -> gtk::Label {
-    let label = gtk::Label::new(Some(text));
+    let label = match class {
+        "page-title" | "section" => gtk::Label::builder().label(text).accessible_role(gtk::AccessibleRole::Heading).build(),
+        "status-title" => gtk::Label::builder().label(text).accessible_role(gtk::AccessibleRole::Status).build(),
+        _ => gtk::Label::new(Some(text)),
+    };
+    if matches!(class,"page-title"|"section") {
+        label.update_property(&[gtk::accessible::Property::Level(if class=="page-title"{1}else{2})]);
+    }
     label.set_xalign(0.0);
     label.set_wrap(true);
     label.add_css_class(class);
@@ -407,6 +414,9 @@ fn build(app: &gtk::Application) {
     let nav_settings = gtk::Button::with_label("设置");
     let nav_catalog = gtk::Button::with_label("本地资料");
     let nav_diagnostics = gtk::Button::with_label("诊断");
+    for (nav,key) in [(&nav_home,"Alt+1"),(&nav_profiles,"Alt+2"),(&nav_settings,"Alt+3"),(&nav_catalog,"Alt+4"),(&nav_diagnostics,"Alt+5")] {
+        nav.update_property(&[gtk::accessible::Property::KeyShortcuts(key)]);
+    }
     for (nav, name) in [(&nav_home, "home"), (&nav_profiles, "profiles"), (&nav_catalog, "catalog"), (&nav_diagnostics, "diagnostics"), (&nav_settings, "settings")] {
         nav.add_css_class("nav");
         if let Some(child) = nav.child() {
@@ -424,8 +434,10 @@ fn build(app: &gtk::Application) {
         for (button, name) in &nav_items {
             if current.as_deref() == Some(*name) {
                 button.add_css_class("selected");
+                button.update_property(&[gtk::accessible::Property::Description("当前页面")]);
             } else {
                 button.remove_css_class("selected");
+                button.update_property(&[gtk::accessible::Property::Description("打开此页面")]);
             }
         }
         if smoke_nav {
@@ -476,7 +488,7 @@ fn build(app: &gtk::Application) {
     hero.append(&status);
     let description = label("仅演示界面，不创建网络连接。", "muted");
     hero.append(&description);
-    let art = gtk::DrawingArea::new();
+    let art = gtk::DrawingArea::builder().accessible_role(gtk::AccessibleRole::Presentation).build();
     art.set_content_height(160);
     art.set_hexpand(true);
     let brand_motion=motion_ui::NativeMotion::new(smoke.as_deref().is_some_and(|s| s.starts_with("motion-")));
@@ -488,6 +500,7 @@ fn build(app: &gtk::Application) {
     picked.append(Some("demo-b"), "本地演示 B");
     picked.set_active_id(Some("none"));
     picked.set_tooltip_text(Some("仅选择合成演示标识，不是实际订阅"));
+    picked.update_property(&[gtk::accessible::Property::Label("选择演示项目"),gtk::accessible::Property::Description("仅合成演示标识，不是实际订阅")]);
     hero.append(&picked);
     let action = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     action.set_homogeneous(true);
@@ -607,6 +620,7 @@ fn build(app: &gtk::Application) {
     appearance.append(&section_title("外观"));
     appearance.append(&label("设置保存在本机。一笔画仅在演示状态变化时转场。", "muted"));
     let theme = gtk::ComboBoxText::new();
+    theme.update_property(&[gtk::accessible::Property::Label("外观主题")]);
     theme.append(Some("paper"), "素纸");
     theme.append(Some("dark"), "深色");
     theme.set_active_id(Some(if prefs.dark { "dark" } else { "paper" }));
