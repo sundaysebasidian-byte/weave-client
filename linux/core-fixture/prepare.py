@@ -42,8 +42,11 @@ def main():
     ], check=True)
     if archive.stat().st_size != asset["size"]:
         raise SystemExit("Pinned archive size mismatch.")
+    archive_hasher = hashlib.sha256()
     with archive.open("rb") as file:
-        archive_digest = hashlib.file_digest(file, "sha256").hexdigest()
+        for chunk in iter(lambda: file.read(1024 * 1024), b""):
+            archive_hasher.update(chunk)
+    archive_digest = archive_hasher.hexdigest()
     if archive_digest != asset["sha256"]:
         raise SystemExit("Pinned archive digest mismatch.")
     binary = output / "mihomo"

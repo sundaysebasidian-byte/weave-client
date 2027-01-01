@@ -1,24 +1,89 @@
-name: Resolve Linux core-runtime fixture lock
+name: Linux isolated Rust core-runtime integrity
 
 on:
   push:
     branches: ['feat/linux-foundation-20270101']
+    paths: ['linux/core-runtime/**', '.github/workflows/linux-core-runtime.yml']
+  pull_request:
     paths: ['linux/core-runtime/**', '.github/workflows/linux-core-runtime.yml']
 
 permissions:
   contents: read
 
 jobs:
-  lock:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
+  runtime:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-22.04, ubuntu-22.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 12
+    env:
+      CARGO_BUILD_JOBS: 2
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Resolve pinned Rust fixture dependencies
+      - name: Verify pinned native toolchain and source lock consistency
         run: |
-          cargo generate-lockfile --manifest-path linux/core-runtime/Cargo.toml
-          echo WEAVE_RUNTIME_LOCK_BEGIN
-          cat linux/core-runtime/Cargo.lock
-          echo WEAVE_RUNTIME_LOCK_END
+          rustc --version
+          uname -m
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          lock = json.loads(Path("linux/core-fixture/upstream-lock.json").read_text())
+          source = Path("linux/core-runtime/src/main.rs").read_text()
+          for item in lock["archives"].values():
+              assert item["binary_sha256"] in source
+              assert str(item["binary_size"]) in source
+          PY
+      - name: Compile and test pinned Rust runtime fixture
+        run: |
+          cargo build --locked --manifest-path linux/core-runtime/Cargo.toml
+          cargo test --locked --manifest-path linux/core-runtime/Cargo.toml -- --nocapture
+      - name: Refuse non-isolated runner execution
+        run: |
+          if output="$(linux/core-runtime/target/debug/weave-linux-core-runtime-check 2>&1)"; then
+            echo "must refuse non-isolated execution" >&2
+            exit 1
+          fi
+          echo "$output"
+          grep -F "network-none loopback-only namespace required" <<<"$output"
+      - name: Download and verify fixed upstream core archive and extracted ELF
+        run: |
+          mkdir -m 755 "$RUNNER_TEMP/weave-native-runtime"
+          python3 linux/core-fixture/prepare.py "$RUNNER_TEMP/weave-native-runtime"
+          install -m 755 linux/core-runtime/target/debug/weave-linux-core-runtime-check "$RUNNER_TEMP/weave-native-runtime/weave-linux-core-runtime-check"
+      - name: Prepare ephemeral pinned Debian image
+        run: docker build --tag weave-core-runtime-local linux/core-fixture
+      - name: Actual Rust lifecycle and synthetic local response
+        run: |
+          docker run --rm --network none --read-only --cap-drop ALL \
+            --security-opt=no-new-privileges --user 10001:10001 --pids-limit 64 --memory 512m \
+            --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=128m \
+            --mount "type=bind,source=$RUNNER_TEMP/weave-native-runtime,target=/fixture,readonly" \
+            weave-core-runtime-local /fixture/weave-linux-core-runtime-check
+      - name: Refuse a same-size corrupted copy before execution
+        run: |
+          mkdir -m 755 "$RUNNER_TEMP/weave-native-corrupt"
+          cp "$RUNNER_TEMP/weave-native-runtime/mihomo" "$RUNNER_TEMP/weave-native-corrupt/mihomo"
+          cp "$RUNNER_TEMP/weave-native-runtime/weave-linux-core-runtime-check" "$RUNNER_TEMP/weave-native-corrupt/weave-linux-core-runtime-check"
+          python3 - "$RUNNER_TEMP/weave-native-corrupt/mihomo" <<'PY'
+          import sys
+          with open(sys.argv[1], "r+b") as file:
+              file.seek(-1, 2)
+              last = file.read(1)
+              file.seek(-1, 2)
+              file.write(bytes([last[0] ^ 1]))
+          PY
+          if output="$(docker run --rm --network none --read-only --cap-drop ALL \
+            --security-opt=no-new-privileges --user 10001:10001 --pids-limit 64 --memory 512m \
+            --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=128m \
+            --mount "type=bind,source=$RUNNER_TEMP/weave-native-corrupt,target=/fixture,readonly" \
+            weave-core-runtime-local /fixture/weave-linux-core-runtime-check 2>&1)"; then
+            echo "must refuse corrupted fixture" >&2
+            exit 1
+          fi
+          echo "$output"
+          grep -F "upstream binary digest mismatch" <<<"$output"
+          echo "WEAVE_RUST_CORE_CORRUPT_REFUSED"
