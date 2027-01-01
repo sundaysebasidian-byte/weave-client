@@ -157,7 +157,7 @@ public static class WeaveThemeOwnedInput {
             $want = if ($pre -ceq 'Off') { 'On' } else { 'Off' }
             $expected = if ($want -ceq 'On') { 'v3:0:dark' } else { 'v3:0:light' }
             $inputKind = if ($i -lt 32) { 'UIA.Toggle' } else { 'physical-owned-click' }
-            $row = [ordered]@{ index=$i; owner=$process.Id; input=$inputKind; pre=$null; expectedState=$want; expected=$expected; observedState=$null; actual=$null; preActionReadyMs=$null; preActionProbeErrors=0; preActionLastReason=$null; dispatchMs=$null; observedMs=$null; persistedMs=$null; peerProbeErrors=0; passed=$false }
+            $row = [ordered]@{ index=$i; owner=$process.Id; input=$inputKind; pre=$null; expectedState=$want; expected=$expected; observedState=$null; actual=$null; preActionReadyMs=$null; preActionProbeErrors=0; preActionLastReason=$null; target=$null; dispatchMs=$null; observedMs=$null; persistedMs=$null; peerProbeErrors=0; passed=$false }
             $rows.Add($row)
             $peer = Wait-ThemePeerBeforeInput $row
             $row.pre=$peer.state
@@ -176,6 +176,17 @@ public static class WeaveThemeOwnedInput {
                     if ($rect.IsEmpty -or $rect.Width -le 0 -or $rect.Height -le 0) { throw 'Physical theme button bounds invalid' }
                     $target=[WeaveThemeOwnedInput+Point]::new();$target.X=[int][Math]::Round($rect.X+$rect.Width/2);$target.Y=[int][Math]::Round($rect.Y+$rect.Height/2)
                     $moved=$true
+                    if ($i -eq 32) {
+                        # Where the real click goes, and what is on screen there, for a failed run's artifact.
+                        Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+                        $screen=[System.Windows.Forms.Screen]::PrimaryScreen
+                        $row.target="$($target.X),$($target.Y) in $rect; window $($window.Current.BoundingRectangle); screen $($screen.Bounds) work $($screen.WorkingArea)"
+                        $bitmap=[System.Drawing.Bitmap]::new($screen.Bounds.Width,$screen.Bounds.Height)
+                        $graphics=[System.Drawing.Graphics]::FromImage($bitmap)
+                        try { $graphics.CopyFromScreen(0,0,0,0,$bitmap.Size); $bitmap.Save((Join-Path $OutputDirectory 'before-physical-click.png')) }
+                        catch { Write-Host "Screen copy unavailable: $($_.Exception.Message)" }
+                        finally { $graphics.Dispose(); $bitmap.Dispose() }
+                    }
                     [WeaveThemeOwnedInput]::Click($process.MainWindowHandle,[uint32]$process.Id,$target)
                 }
                 $row.dispatchMs=$watch.Elapsed.TotalMilliseconds
