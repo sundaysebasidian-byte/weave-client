@@ -173,7 +173,7 @@ pub fn build(path: Option<PathBuf>) -> (gtk::Box, Harness) {
     tab_bar.append(&import_tab);
     page.append(&tab_bar);
     let tabs = gtk::Stack::new();
-    tabs.set_hhomogeneous(true);
+    tabs.set_hhomogeneous(false);
     tabs.set_vhomogeneous(false);
     page.append(&tabs);
     {
@@ -238,7 +238,10 @@ pub fn build(path: Option<PathBuf>) -> (gtk::Box, Harness) {
 
     let imports = super::card(10);
     imports.append(&super::section_title("导入与导出"));
-    imports.append(&super::label("粘贴纯文本：第一行为 WEAVE_LOCAL_LABELS_V1，随后每行一个名称。预览不会保存。", "muted"));
+    let help = super::label("第一行：WEAVE_LOCAL_LABELS_V1\n随后每行一个名称；预览不会保存。", "muted");
+    help.set_wrap_mode(gtk::pango::WrapMode::WordChar);
+    help.set_max_width_chars(34);
+    imports.append(&help);
     let import_text = gtk::TextView::new();
     import_text.set_wrap_mode(gtk::WrapMode::WordChar);
     let editor = gtk::ScrolledWindow::builder()

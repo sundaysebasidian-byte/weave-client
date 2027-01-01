@@ -22,7 +22,19 @@ installed="$XDG_DATA_HOME/weave-linux-prototype/weave-linux-desktop"
 
 python3 "$installer" status | grep -Fx 'Not installed'
 test ! -e "$XDG_DATA_HOME"
+mkdir -m 700 "$XDG_CONFIG_HOME/weave-linux-prototype"
+(umask 077; printf '%s\n' 'dark=true' 'reduced_motion=true' >"$XDG_CONFIG_HOME/weave-linux-prototype/preferences")
+cp -- "$XDG_CONFIG_HOME/weave-linux-prototype/preferences" "$work/preferences.before"
+if [[ -n "${WEAVE_PREVIOUS_BINARY:-}" ]]; then
+  test -x "$WEAVE_PREVIOUS_BINARY"
+  if cmp -s "$WEAVE_PREVIOUS_BINARY" "$binary"; then echo "previous and current must be distinct builds" >&2; exit 1; fi
+  python3 "$installer" install "$WEAVE_PREVIOUS_BINARY"
+  cmp "$WEAVE_PREVIOUS_BINARY" "$installed"
+  desktop-file-validate "$desktop"
+fi
 python3 "$installer" install "$binary"
+cmp "$work/preferences.before" "$XDG_CONFIG_HOME/weave-linux-prototype/preferences"
+if [[ -n "${WEAVE_PREVIOUS_BINARY:-}" ]]; then echo "WEAVE_DEVELOPMENT_UPGRADE_OK distinct-prior-current retained-appearance"; fi
 test -x "$installed"
 cmp "$binary" "$installed"
 desktop-file-validate "$desktop"
@@ -63,6 +75,7 @@ python3 "$installer" uninstall
 test ! -e "$desktop"
 test ! -e "$installed"
 test "$(cat "$XDG_CONFIG_HOME/fixture")" = 'synthetic config retained'
+cmp "$work/preferences.before" "$XDG_CONFIG_HOME/weave-linux-prototype/preferences"
 python3 "$installer" status | grep -Fx 'Not installed'
 python3 "$installer" install "$binary"
 cmp "$binary" "$installed"

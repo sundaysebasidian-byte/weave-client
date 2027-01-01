@@ -39,7 +39,26 @@ jobs:
           cargo test --locked --offline --manifest-path linux/Cargo.toml -- --nocapture
       - name: Exercise real GTK widgets and capture native display
         run: dbus-run-session -- xvfb-run -a -s '-screen 0 1280x900x24' bash linux/ui/test-native.sh
-      - name: User-local install and real freedesktop launch
+      - name: Build an actual independently accepted previous prototype
+        run: |
+          baseline=84ebfcc78f17097224c9b18edbceadd0df0048bc
+          git fetch --no-tags --depth 1 origin "$baseline"
+          test "$(git rev-parse FETCH_HEAD)" = "$baseline"
+          prior="$RUNNER_TEMP/weave-prior-source"
+          mkdir -p "$prior"
+          git archive FETCH_HEAD linux | tar -x -C "$prior"
+          current="$RUNNER_TEMP/weave-current-binary"
+          cp linux/ui/target/debug/weave-linux-desktop "$current"
+          CARGO_TARGET_DIR="$GITHUB_WORKSPACE/linux/ui/target" cargo build --locked --manifest-path "$prior/linux/ui/Cargo.toml"
+          cp linux/ui/target/debug/weave-linux-desktop "$RUNNER_TEMP/weave-previous-binary"
+          cp "$current" linux/ui/target/debug/weave-linux-desktop
+          if cmp -s "$RUNNER_TEMP/weave-previous-binary" linux/ui/target/debug/weave-linux-desktop; then
+            echo "previous and current builds must differ" >&2
+            exit 1
+          fi
+      - name: User-local install, distinct candidate upgrade and real freedesktop launch
+        env:
+          WEAVE_PREVIOUS_BINARY: ${{ runner.temp }}/weave-previous-binary
         run: dbus-run-session -- xvfb-run -a -s '-screen 0 1280x900x24' bash linux/ui/test-install.sh
 
   compatibility:
@@ -62,9 +81,9 @@ jobs:
         run: dbus-run-session -- xvfb-run -a -s '-screen 0 1280x900x24' bash linux/ui/test-install.sh
       - name: Debian 12 isolated installation and launch compatibility
         run: |
-          docker pull debian:bookworm-20261123-slim
-          docker image inspect debian:bookworm-20261123-slim --format '{{index .RepoDigests 0}}'
-          docker run --rm --mount "type=bind,source=$GITHUB_WORKSPACE,target=/source,readonly" debian:bookworm-20261123-slim bash -eu -c '
+          docker pull debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
+          docker image inspect debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e --format '{{index .RepoDigests 0}}'
+          docker run --rm --mount "type=bind,source=$GITHUB_WORKSPACE,target=/source,readonly" debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e bash -eu -c '
             apt-get update
             apt-get install --no-install-recommends -y libgtk-4-1 libglib2.0-bin xvfb xauth xdotool dbus-x11 at-spi2-core fonts-noto-cjk desktop-file-utils python3 passwd util-linux
             cat /etc/os-release

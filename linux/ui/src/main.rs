@@ -13,33 +13,96 @@ struct Preferences {
     reduced_motion: bool,
 }
 
+fn uid() -> io::Result<u32> {
+    let status = fs::read_to_string("/proc/self/status")?;
+    status.lines().find_map(|line| line.strip_prefix("Uid:").and_then(|line| line.split_whitespace().nth(1)))
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "uid"))?
+        .parse().map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "uid"))
+}
+fn private_regular(info: &fs::Metadata) -> io::Result<()> {
+    use std::os::unix::fs::MetadataExt;
+    if !info.is_file() || info.uid() != uid()? || info.mode() & 0o077 != 0 || info.nlink() != 1 {
+        return Err(io::Error::new(io::ErrorKind::PermissionDenied, "unsafe local file"));
+    }
+    Ok(())
+}
 impl Preferences {
-    fn read(path: &Path) -> Self {
+    fn read_checked(path: &Path) -> io::Result<Option<Self>> {
+        match fs::symlink_metadata(path) {
+            Ok(info) => private_regular(&info)?,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(e),
+        }
+        let file = fs::File::open(path)?;
+        private_regular(&file.metadata()?)?;
         let mut raw = String::new();
-        let read = fs::File::open(path).and_then(|f| f.take(1025).read_to_string(&mut raw));
-        if read.is_err() || raw.len() > 1024 { return Self::default(); }
-        Self {
-            dark: raw.lines().any(|line| line == "dark=true"),
-            reduced_motion: raw.lines().any(|line| line == "reduced_motion=true"),
+        file.take(1025).read_to_string(&mut raw)?;
+        if raw.len() > 1024 { return Err(io::Error::new(io::ErrorKind::InvalidData, "preferences too large")); }
+        let mut dark = None;
+        let mut motion = None;
+        for line in raw.lines() {
+            match line {
+                "dark=true" if dark.is_none() => dark = Some(true),
+                "dark=false" if dark.is_none() => dark = Some(false),
+                "reduced_motion=true" if motion.is_none() => motion = Some(true),
+                "reduced_motion=false" if motion.is_none() => motion = Some(false),
+                _ => return Err(io::Error::new(io::ErrorKind::InvalidData, "unrecognized preferences")),
+            }
+        }
+        match (dark, motion) {
+            (Some(dark), Some(reduced_motion)) => Ok(Some(Self { dark, reduced_motion })),
+            _ => Err(io::Error::new(io::ErrorKind::InvalidData, "incomplete preferences")),
         }
     }
-
+    fn read(path: &Path) -> Self {
+        Self::read_checked(path).ok().flatten().unwrap_or_default()
+    }
     fn save(self, path: &Path) -> io::Result<()> {
+        use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
         let parent = path.parent().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "preferences path"))?;
         fs::create_dir_all(parent)?;
-        let temp = parent.join(format!(".preferences-{}.tmp", std::process::id()));
-        use std::os::unix::fs::OpenOptionsExt;
+        let info = fs::symlink_metadata(parent)?;
+        if !info.is_dir() || info.uid() != uid()? || info.mode() & 0o022 != 0 {
+            return Err(io::Error::new(io::ErrorKind::PermissionDenied, "unsafe preferences directory"));
+        }
+        // Unknown or corrupt existing data is not silently replaced.
+        Self::read_checked(path)?;
+        let unique = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+            .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "time"))?.as_nanos();
+        let temp = parent.join(format!(".preferences-{}-{unique}.tmp", std::process::id()));
         let mut file = fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&temp)?;
         let result = (|| {
             writeln!(file, "dark={}\nreduced_motion={}", self.dark, self.reduced_motion)?;
             file.sync_all()?;
-            fs::rename(&temp, path)
+            fs::rename(&temp, path)?;
+            fs::File::open(parent)?.sync_all()
         })();
-        if result.is_err() {
-            let _ = fs::remove_file(temp);
-        }
+        if result.is_err() { let _ = fs::remove_file(temp); }
         result
     }
+}
+
+/// Automated widget mutations are allowed only inside the explicitly marked,
+/// private throwaway directory created by the test harness. Do not run them
+/// against a user's ordinary XDG configuration even if the smoke flag leaks.
+fn smoke_root_valid() -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let Some(root) = std::env::var_os("WEAVE_SMOKE_ROOT").map(PathBuf::from) else { return false; };
+    let Some(config) = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from) else { return false; };
+    if root.parent() != Some(std::env::temp_dir().as_path())
+        || !root.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("weave-linux-smoke."))
+        || config != root.join("config")
+    {
+        return false;
+    }
+    let Ok(info) = fs::symlink_metadata(&root) else { return false; };
+    if !info.is_dir() || info.mode() & 0o077 != 0 || uid().ok() != Some(info.uid()) { return false; }
+    let marker = root.join("test-only");
+    let Ok(info) = fs::symlink_metadata(&marker) else { return false; };
+    if private_regular(&info).is_err() { return false; }
+    let mut content = String::new();
+    fs::File::open(marker).and_then(|file| file.take(64).read_to_string(&mut content)).is_ok()
+        && content == "WEAVE_LINUX_SYNTHETIC_TEST_ONLY\n"
 }
 
 fn preferences_path() -> Option<PathBuf> {
@@ -238,6 +301,7 @@ fn build(app: &gtk::Application) {
     let sub = label("Linux · 开发原型", "muted");
     sidebar.append(&sub);
     let stack = gtk::Stack::new();
+    stack.set_hhomogeneous(false);
     stack.set_hexpand(true);
     stack.set_vexpand(true);
     let nav_home = gtk::Button::with_label("连接");
@@ -515,6 +579,10 @@ fn build(app: &gtk::Application) {
 }
 
 fn main() -> glib::ExitCode {
+    if std::env::var_os("WEAVE_UI_SMOKE").is_some() && !smoke_root_valid() {
+        eprintln!("Smoke mode requires the dedicated synthetic test directory.");
+        return glib::ExitCode::FAILURE;
+    }
     let app = gtk::Application::builder()
         .application_id("io.weave.client.linux.prototype")
         .flags(gio::ApplicationFlags::NON_UNIQUE)
@@ -542,7 +610,16 @@ mod tests {
         assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
         fs::write(&path, vec![b'a'; 2048]).unwrap();
         assert_eq!(Preferences::read(&path), Preferences::default());
+        assert!(first.save(&path).is_err());
+        assert_eq!(fs::metadata(&path).unwrap().len(), 2048);
+        fs::remove_file(&path).unwrap();
+        let target = dir.join("protected");
+        fs::write(&target, b"synthetic protected fixture").unwrap();
+        std::os::unix::fs::symlink(&target, &path).unwrap();
+        assert!(first.save(&path).is_err());
+        assert_eq!(fs::read(&target).unwrap(), b"synthetic protected fixture");
         fs::remove_file(path).unwrap();
+        fs::remove_file(target).unwrap();
         fs::remove_dir(dir).unwrap();
     }
 }

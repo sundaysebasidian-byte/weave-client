@@ -2,7 +2,7 @@
 set -euo pipefail
 
 binary="$(realpath linux/ui/target/debug/weave-linux-desktop)"
-work="$(mktemp -d)"
+work="$(mktemp -d "${TMPDIR:-/tmp}/weave-linux-smoke.XXXXXXXX")"
 pid=''
 cleanup() {
   if [[ -n "$pid" ]]; then kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; fi
@@ -11,6 +11,14 @@ cleanup() {
 trap cleanup EXIT
 export XDG_CONFIG_HOME="$work/config"
 export GDK_BACKEND=x11
+if WEAVE_UI_SMOKE=wide timeout 5s env -u WEAVE_SMOKE_ROOT "$binary"; then
+  echo "must refuse smoke mode without an isolated test root" >&2
+  exit 1
+fi
+test ! -e "$XDG_CONFIG_HOME"
+export WEAVE_SMOKE_ROOT="$work"
+(umask 077; printf '%s\n' 'WEAVE_LINUX_SYNTHETIC_TEST_ONLY' >"$work/test-only")
+echo "WEAVE_SMOKE_ROOT_GUARD_OK"
 
 for mode in wide narrow wide-cairo paper catalog catalog-narrow catalog-import; do
   renderer=()
