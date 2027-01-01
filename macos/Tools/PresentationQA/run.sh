@@ -17,6 +17,7 @@ clang -Wall -Werror -O2 "$tools/bound-option.c" -o "$w/bound-option"
 swiftc "$tools/owned-ui.swift" -o "$w/owned-ui"
 swiftc "$tools/network-state.swift" -o "$w/network-state"
 swiftc -parse-as-library "$tools/analyze-frames.swift" -o "$w/analyze-frames"
+swiftc -parse-as-library "$tools/public-native.swift" -o "$w/public-native"
 export QA_IP_BOUND_IF="$("$w/bound-option")"
 test "$QA_IP_BOUND_IF" -gt 0
 export QA_PRIMARY_IFACE="$(route -n get 203.0.113.77 | awk '/interface:/{print $2}')"

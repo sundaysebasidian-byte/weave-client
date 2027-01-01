@@ -26,6 +26,28 @@ func unchecked() async -> Bool {
 
 func run() async throws {
     switch arguments.first {
+    case "comparison-remove":
+        guard ProcessInfo.processInfo.environment["RUNNER_ENVIRONMENT"] == "github-hosted" && ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true" &&
+              ProcessInfo.processInfo.environment["GITHUB_REPOSITORY_ID"] == "1335945585" &&
+              ProcessInfo.processInfo.environment["GITHUB_REF"] == "refs/heads/qa/macos-044-resource-r1-0101" else { exit(64) }
+        print(CoreServiceInstallation.uninstallScript())
+    case "comparison-install":
+        guard ProcessInfo.processInfo.environment["RUNNER_ENVIRONMENT"] == "github-hosted" && ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true" &&
+              ProcessInfo.processInfo.environment["GITHUB_REPOSITORY_ID"] == "1335945585" &&
+              ProcessInfo.processInfo.environment["GITHUB_REF"] == "refs/heads/qa/macos-044-resource-r1-0101", arguments.count == 3,
+              arguments[2].count == 40, arguments[2].allSatisfy({ $0.isHexDigit }),
+              let runnerTemp = ProcessInfo.processInfo.environment["RUNNER_TEMP"],
+              [runnerTemp + "/old/Weave.app", runnerTemp + "/new/Weave.app"].contains(arguments[1]) else { exit(64) }
+        let oldPath = runnerTemp + "/old/Weave.app"
+        let expected = arguments[1] == oldPath ? "b084291fcb0cb32612587dae7c7f4e21b7aef099"
+            : ProcessInfo.processInfo.environment["QA_TRIAL_LEAF"]
+        guard let expected, arguments[2].lowercased() == expected.lowercased(),
+              expected.count == 40, expected.allSatisfy({ $0.isHexDigit }) else { exit(64) }
+        func pin(_ identifier: String) -> String {
+            "certificate leaf = H\"\(arguments[2])\" and identifier \"\(identifier)\" and ! entitlement[\"com.apple.security.get-task-allow\"] exists"
+        }
+        print(CoreServiceInstallation.installScript(sourceBundle: arguments[1],
+            appRequirement: pin(BrokerIdentity.appIdentifier), hostRequirement: pin(BrokerIdentity.serviceName)))
     case "install-script":
         // Printed as an AppleScript literal: the test runs it the way the app does.
         print(CoreServiceInstallation.appleScriptLiteral(CoreServiceInstallation.installScript(

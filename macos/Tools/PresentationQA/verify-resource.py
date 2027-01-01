@@ -53,6 +53,7 @@ def summarize(results):
     for variant in ("old","candidate"):
       labels.update(variant+"-"+mode+"-"+str(order)+"-"+phase for mode in ("proxy","tun") for order in (1,2)
                     for phase in ("home","all-pages-home","capacity","background-capacity","idle-closed"))
+      labels.update(variant+"-"+mode+"-1-32-active-connections" for mode in ("proxy","tun"))
       labels.update([variant+"-disconnected",variant+"-paused-tun",variant+"-paused-idle",
                      variant+"-large-home",variant+"-large-all-pages-5min",
                      variant+("-large-compact-idle" if variant=="candidate" else "-large-background")])
@@ -98,7 +99,7 @@ def selftest():
         except (AssertionError,KeyError,ValueError,TypeError):controls.append(name);continue
         raise AssertionError(name)
     reduced=summarize({"candidate-proxy-1-home":verify([row])["fixture"]})
-    assert not reduced["coverageComplete"] and reduced["actualExpectedLabels"]==56 and reduced["actualObservedLabels"]==1
+    assert not reduced["coverageComplete"] and reduced["actualExpectedLabels"]==60 and reduced["actualObservedLabels"]==1
     assert not reduced["declaredTargetNotAdmissionGate"]["candidate-proxy-1-home"]["total"]["rssMB"]
     return {"arithmeticOnly":True,"passed":True,"adverse":controls+["incomplete roster is not complete","footprint target does not imply RSS target"]}
 if __name__=='__main__':
