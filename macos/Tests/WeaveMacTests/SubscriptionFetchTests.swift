@@ -11,12 +11,34 @@ struct SubscriptionFetchTests {
         let fixture = try HTTPSFixture()
         defer { fixture.close() }
         let operation = try fixture.operation()
-        let task = Task { try await operation.fetch(fixture.url("hang")) }
-        try await Task.sleep(for: .milliseconds(100))
+        let url = fixture.url("hang")
+        // Measure actual transport completion, not when the shared MainActor later
+        // resumes this test. Require the real local HTTPS request before cancelling.
+        let task = Task.detached {
+            do {
+                _ = try await operation.fetch(url)
+                return (false, ContinuousClock.now)
+            } catch {
+                return (error is CancellationError, ContinuousClock.now)
+            }
+        }
+        defer { task.cancel() }
+        let deadline = ContinuousClock.now.advanced(by: .seconds(10))
+        var receivedRequest = false
+        while ContinuousClock.now < deadline {
+            if (try? fixture.events().contains(where: { $0["event"] == "request" && $0["path"] == "/hang" })) == true {
+                receivedRequest = true
+                break
+            }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        try #require(receivedRequest)
         let cancelled = ContinuousClock.now
         task.cancel()
-        await #expect(throws: CancellationError.self) { try await task.value }
-        #expect(cancelled.duration(to: .now) < .seconds(3))
+        let (wasCancelled, finished) = await task.value
+        #expect(wasCancelled)
+        #expect(finished >= cancelled)
+        #expect(cancelled.duration(to: finished) < .seconds(3))
     }
 
     @Test func alreadyCancelledFetchDoesNotOpenSocket() async throws {

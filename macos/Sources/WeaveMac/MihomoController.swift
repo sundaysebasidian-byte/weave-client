@@ -16,7 +16,13 @@ final class MihomoController: ObservableObject {
     @Published private(set) var connectedSince: Date?
     private var telemetry: Task<Void, Never>?
     /// Where daily traffic totals are added; nil keeps none.
-    var traffic: TrafficStore?
+    var traffic: TrafficStore? {
+        didSet {
+            oldValue?.onPolicyChanged = {}
+            traffic?.onPolicyChanged = { [weak self] in self?.pause?.cancel() }
+            pause?.cancel()
+        }
+    }
     private var latencyRequested = false
     @Published private(set) var message = "尚未连接"
     /// The service is keeping traffic off the network outside the tunnel.
@@ -383,19 +389,20 @@ final class MihomoController: ObservableObject {
             let shutdown = Task {
                 // A closed window may not have polled for ten seconds. Read the
                 // last cumulative totals before tearing down the owned session.
-                if previous.isConnected, let traffic {
+                if previous.isConnected, let traffic, traffic.recording {
+                    let epoch = traffic.policyEpoch
                     let sample = Task { await self.sampleSnapshot(for: previous) }
                     let deadline = Task {
                         do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
                         sample.cancel()
                     }
                     if let final = await sample.value {
-                        traffic.record(totalUpload: final.upload, totalDownload: final.download)
-                        traffic.record(final.connections)
+                        traffic.recordSnapshot(totalUpload: final.upload, totalDownload: final.download,
+                                               connections: final.connections, epoch: epoch)
                     }
                     deadline.cancel()
-                    traffic.sessionEnded()
                 }
+                self.traffic?.sessionEnded()
                 // It may still be writing into the session's directory.
                 _ = await pendingReload?.value
                 await terminateCurrentProcess()
@@ -491,6 +498,7 @@ final class MihomoController: ObservableObject {
             if state != .stopping || !hasOwnedSession { traffic?.sessionEnded() }
             return
         }
+        traffic?.sessionStarted()
         latencyRequested = true
         live.update { $0.latency = .measuring }
         // One request at a time, so readings never crowd out the service's other calls.
@@ -508,16 +516,27 @@ final class MihomoController: ObservableObject {
                 // /traffic waits a second for its first line. Hidden windows and
                 // diagnostics need both counters and attribution, available in one
                 // immediate /connections reply. Keep the original path as fallback.
+                let archive = self.traffic?.recording == true
+                let epoch = self.traffic?.policyEpoch
+                // Paused archive + no interested window means no traffic or
+                // connection polls. Latency requests and link ownership remain live.
+                if self.traffic?.recording == false && !self.live.watched && !self.watchingConnections {
+                    intervalRates = TrafficInterval()
+                    await self.rest(for: .seconds(10))
+                    continue
+                }
                 let started = ContinuousClock.now
-                let background = !self.live.watched && self.traffic != nil && turn > 0
+                let background = !self.live.watched && (archive || self.watchingConnections) && turn > 0
                 var usedSnapshot = false
                 if background, let sample = await self.sampleSnapshot(for: self.state) {
                     guard !Task.isCancelled else { return }
                     if let rates = intervalRates.observe(upload: sample.upload, download: sample.download) {
                         self.live.update { $0.record(upload: rates.upload, download: rates.download) }
                     }
-                    self.traffic?.record(totalUpload: sample.upload, totalDownload: sample.download)
-                    self.traffic?.record(sample.connections)
+                    if archive {
+                        self.traffic?.recordSnapshot(totalUpload: sample.upload, totalDownload: sample.download,
+                                                     connections: sample.connections, epoch: epoch)
+                    }
                     if self.watchingConnections { self.feed.show(sample.connections) }
                     usedSnapshot = true
                 }
@@ -525,12 +544,14 @@ final class MihomoController: ObservableObject {
                     if let sample = await self.sampleTraffic(), !Task.isCancelled {
                         intervalRates.observe(upload: sample.totalUpload, download: sample.totalDownload)
                         self.live.update { $0.record(upload: Int(sample.upload), download: Int(sample.download)) }
-                        self.traffic?.record(totalUpload: sample.totalUpload, totalDownload: sample.totalDownload)
+                        if archive {
+                            self.traffic?.record(totalUpload: sample.totalUpload, totalDownload: sample.totalDownload, epoch: epoch)
+                        }
                     }
                     guard !Task.isCancelled else { return }
-                    if self.watchingConnections || (self.traffic != nil && (background || turn % 4 == 0)),
+                    if self.watchingConnections || (archive && (background || turn % 4 == 0)),
                        let list = await self.sampleConnections(), !Task.isCancelled {
-                        self.traffic?.record(list)
+                        if archive { self.traffic?.record(list, epoch: epoch) }
                         if self.watchingConnections { self.feed.show(list) }
                     }
                 }

@@ -331,6 +331,76 @@ struct RoutingBuilderTests {
         }
     }
 
+    @Test func fixedManualGroupNeverRetargetsWhenItsChoiceDisappears() throws {
+        let a = subscription("A"), b = subscription("B")
+        let chosen = NodeRef(subscription: a.id, node: "A")
+        let other = NodeRef(subscription: b.id, node: "B")
+        let all = [a.id: ["A"], b.id: ["B"]]
+        let missing = [a.id: [], b.id: ["B"]]
+        var group = CustomGroup(name: "Manual", strategy: .manual, members: [other, chosen], selected: chosen)
+        #expect(group.resolve(all) == [chosen, other])
+        #expect(group.availableMembers(missing) == [other])
+        #expect(group.resolve(missing).isEmpty)
+        #expect(!group.usable(missing))
+        var settings = RoutingSettings()
+        settings.groups = [group]
+        settings.rules = [LocalRule(kind: .domain, value: "example.com", exit: .group(group.id))]
+        let blocked = try RoutingBuilder.build(settings, subscriptions: [a,b], selected: a.id,
+            nodes: missing, catalog: nil)
+        #expect(blocked.plan.rules.map(\.exit) == [.reject])
+        settings.mainGroup = group.id
+        #expect(throws: (any Error).self) {
+            try RoutingBuilder.build(settings, subscriptions: [a,b], selected: a.id,
+                nodes: missing, catalog: nil)
+        }
+        // Explicit first-available remains a user-authorized choice.
+        group.selected = nil
+        settings.groups = [group]
+        let fallback = try RoutingBuilder.build(settings, subscriptions: [a,b], selected: a.id,
+            nodes: missing, catalog: nil)
+        #expect(fallback.plan.mainGroup == 0)
+        #expect(fallback.plan.groups[0].members == [.init(provider: 1, node: "B")])
+        group.selected = chosen
+        group.entry = chosen
+        #expect(group.resolve(all).isEmpty)
+    }
+
+    @Test func filteredManualGroupPinsItsActualChoiceAndRejectsFilterExclusion() {
+        let id = UUID()
+        let selected = NodeRef(subscription: id, node: "Beta")
+        var group = CustomGroup(name: "Filter", strategy: .manual, filter: .init(subscription: id), selected: selected)
+        #expect(group.pinnedNodes == [selected])
+        #expect(group.resolve([id: ["Alpha", "Beta"]]).first == selected)
+        group.filter?.exclude = "beta"
+        #expect(group.availableMembers([id: ["Alpha", "Beta"]]).map(\.node) == ["Alpha"])
+        #expect(group.resolve([id: ["Alpha", "Beta"]]).isEmpty)
+        group.selected = nil
+        #expect(group.resolve([id: ["Alpha", "Beta"]]).map(\.node) == ["Alpha"])
+    }
+
+    @Test func allSavedGroupReferencesAreProtectedEvenWhenDisabled() {
+        let group = CustomGroup(name: "G")
+        let exit = ExitChoice.group(group.id)
+        var settings = RoutingSettings()
+        #expect(!settings.groupInUse(group.id))
+        settings.mainGroup = group.id
+        #expect(settings.groupInUse(group.id))
+        settings.mainGroup = nil
+        settings.apps = [AppRule(path: "/Applications/A.app", name: "A", exit: exit)]
+        #expect(settings.groupInUse(group.id))
+        settings.apps = []
+        settings.rules = [LocalRule(kind: .domain, value: "example.com", exit: exit, enabled: false)]
+        #expect(settings.groupInUse(group.id))
+        settings.rules = []
+        settings.services["ai"] = exit
+        #expect(settings.groupInUse(group.id))
+        settings.services = [:]
+        settings.ruleSets = [RemoteRuleSet(name: "Saved", url: "https://example.com/rules", behavior: .domain, exit: exit, enabled: false)]
+        #expect(settings.groupInUse(group.id))
+        settings.ruleSets = []
+        #expect(!settings.groupInUse(group.id))
+    }
+
     @Test func clashRulesAndTheRouteCheckAgreeOnOrder() throws {
         let imported = try ClashRules("""
         rules:

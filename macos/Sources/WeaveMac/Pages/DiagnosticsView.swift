@@ -29,7 +29,8 @@ struct DiagnosticsView: View {
             case .check: NetworkCheckView()
             case .tools: LineToolsView()
             case .connections: ConnectionsView(feed: model.core.feed)
-            case .traffic: TrafficView(store: model.traffic)
+            case .traffic:
+                if active && presence.visible { TrafficView(store: model.traffic) }
             }
         }
         .onChange(of: active && presence.visible && tab == .connections, initial: true) { _, watching in

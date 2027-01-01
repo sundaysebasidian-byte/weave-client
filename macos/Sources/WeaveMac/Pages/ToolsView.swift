@@ -152,17 +152,42 @@ struct LineToolsView: View {
 
 /// Daily totals, what used them, and the export Android offers.
 struct TrafficView: View {
-    @EnvironmentObject private var model: AppModel
     @ObservedObject var store: TrafficStore
     @State private var confirming = false
-
-    private var recent: [(day: String, value: TrafficLedger.Day)] {
-        store.ledger.days.keys.sorted().suffix(30).map { ($0, store.ledger.days[$0]!) }
-    }
+    @State private var exportError: String?
+    @State private var pendingRetention: TrafficRetention?
+    @State private var confirmRetention = false
 
     var body: some View {
+        let window = TrafficStore.chartWindow(store.ledger)
+        let labels = window.days.map { String($0.suffix(5)) }
+        let ticks = labels.enumerated().compactMap { index, label in
+            index % 7 == 0 || index == labels.count - 1 ? label : nil
+        }
+        WeaveGroup(title: "记录与隐私") {
+            HStack {
+                Text(L("流量记录保留期限"))
+                Spacer()
+                Picker(L("流量记录保留期限"), selection: Binding(get: { store.retention }, set: { choice in
+                    if store.wouldPrune(choice) { pendingRetention = choice; confirmRetention = true }
+                    else { store.setRetention(choice) }
+                })) {
+                    ForEach(TrafficRetention.allCases, id: \.self) { choice in Text(L(choice.title)).tag(choice) }
+                }.labelsHidden().frame(maxWidth: 220)
+            }
+            Text(L(store.recording ? "仅保存在本机；应用和出口排行是采样估计。" : "已暂停新记录；原记录保留，不影响连接。"))
+                .font(.system(size: 12)).foregroundStyle(Color.weaveMuted)
+        }
+        .confirmationDialog(L("缩短保留期限将删除更早记录。"),
+                            isPresented: $confirmRetention, presenting: pendingRetention) { choice in
+            Button(L("确定"), role: .destructive) {
+                store.setRetention(choice)
+                pendingRetention = nil
+            }
+            Button(L("取消"), role: .cancel) { pendingRetention = nil }
+        }
         if store.ledger.days.isEmpty {
-            WeaveGroup { WeaveEmpty(text: "连接后在这里统计每天的流量") }
+            WeaveGroup { WeaveEmpty(text: store.recording ? "连接后在这里统计每天的流量" : "暂停流量记录") }
         } else {
             if store.ledger.unusual(today: TrafficStore.day()) {
                 WeaveGroup {
@@ -170,27 +195,44 @@ struct TrafficView: View {
                 }
             }
             WeaveGroup(title: "最近 30 天") {
-                Chart(recent, id: \.day) { item in
-                    BarMark(x: .value(L("日期"), String(item.day.suffix(5))), y: .value("MB", Double(item.value.total) / 1_048_576))
-                        .foregroundStyle(Color.weaveInk.opacity(0.75))
+                if window.recorded.isEmpty {
+                    WeaveEmpty(text: "最近 30 天没有记录")
+                } else {
+                    Chart(window.recorded, id: \.day) { item in
+                        BarMark(x: .value(L("日期"), String(item.day.suffix(5))), y: .value("MB", Double(item.value.total) / 1_048_576))
+                            .foregroundStyle(Color.weaveInk.opacity(0.75))
+                    }
+                    .chartXScale(domain: labels)
+                    .chartXAxis {
+                        AxisMarks(values: ticks) { _ in
+                            AxisGridLine()
+                            AxisTick()
+                            AxisValueLabel()
+                        }
+                    }
+                    .chartYAxisLabel("MB")
+                    .frame(height: 170)
+                    .padding(.vertical, 8)
+                    Text(L("空白日期没有记录，不代表零流量。"))
+                        .font(.system(size: 12)).foregroundStyle(Color.weaveMuted)
                 }
-                .chartYAxisLabel("MB")
-                .frame(height: 170)
-                .padding(.vertical, 8)
-                if let today = store.ledger.days[TrafficStore.day()] {
+                if let day = window.days.last, let today = store.ledger.days[day] {
                     WeaveRow(title: L("今天 ↓ %@ · ↑ %@", size(today.download), size(today.upload)),
                              subtitle: L("按正在进行的连接估算"), verbatim: true) {
                         Image(systemName: "calendar")
                     } trailing: { EmptyView() }
                 }
             }
-            ranking("应用排行", \.apps)
-            ranking("出口排行", \.exits)
+            ranking("应用排行", \.apps, records: window.recorded)
+            ranking("出口排行", \.exits, records: window.recorded)
             HStack {
                 Spacer()
                 Button(L("导出 CSV"), action: export)
                 Button(L("清除记录")) { confirming = true }
             }
+            .alert(L("导出失败"), isPresented: Binding(get: { exportError != nil }, set: { if !$0 { exportError = nil } })) {
+                Button(L("确定")) { exportError = nil }
+            } message: { Text(exportError ?? "") }
             .confirmationDialog(L("清除所有流量记录？"), isPresented: $confirming) {
                 Button(L("清除记录"), role: .destructive) { store.clear() }
             }
@@ -201,14 +243,14 @@ struct TrafficView: View {
         Bytes.text(UInt64(max(0, bytes)))
     }
 
-    private func top(_ path: KeyPath<TrafficLedger.Day, [String: Int64]>) -> [(name: String, bytes: Int64)] {
+    private func top(_ path: KeyPath<TrafficLedger.Day, [String: Int64]>, records: [(day: String, value: TrafficLedger.Day)]) -> [(name: String, bytes: Int64)] {
         var totals: [String: Int64] = [:]
-        for item in recent { for (name, bytes) in item.value[keyPath: path] { totals[name, default: 0] += bytes } }
+        for item in records { for (name, bytes) in item.value[keyPath: path] { totals[name] = TrafficLedger.saturatingSum(totals[name] ?? 0, bytes) } }
         return totals.sorted { $0.value > $1.value }.prefix(8).map { ($0.key, $0.value) }
     }
 
-    @ViewBuilder private func ranking(_ title: String, _ path: KeyPath<TrafficLedger.Day, [String: Int64]>) -> some View {
-        let entries = top(path)
+    @ViewBuilder private func ranking(_ title: String, _ path: KeyPath<TrafficLedger.Day, [String: Int64]>, records: [(day: String, value: TrafficLedger.Day)]) -> some View {
+        let entries = top(path, records: records)
         if !entries.isEmpty {
             WeaveGroup(title: title) {
                 ForEach(entries, id: \.name) { entry in
@@ -229,6 +271,7 @@ struct TrafficView: View {
         panel.allowedContentTypes = [.commaSeparatedText]
         panel.nameFieldStringValue = "weave-traffic-\(TrafficStore.day()).csv"
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        try? Data(store.ledger.csv().utf8).write(to: url, options: .atomic)
+        do { try Data(store.ledger.csv().utf8).write(to: url, options: .atomic) }
+        catch { exportError = error.localizedDescription }
     }
 }

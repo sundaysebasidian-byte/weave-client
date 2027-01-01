@@ -67,8 +67,8 @@ struct CustomGroup: Codable, Hashable, Identifiable, Sendable {
 
     var hops: [NodeRef] { entry.map { [$0] + via } ?? [] }
 
-    /// The members that exist now, in the order the group uses them.
-    func resolve(_ nodes: [UUID: [String]]) -> [NodeRef] {
+    /// Candidates from the authored roster or filter, independent of a fixed manual choice.
+    func availableMembers(_ nodes: [UUID: [String]]) -> [NodeRef] {
         var found: [NodeRef]
         if let filter {
             let include = NodeFilter.words(filter.include) ?? [], exclude = NodeFilter.words(filter.exclude) ?? []
@@ -82,10 +82,27 @@ struct CustomGroup: Codable, Hashable, Identifiable, Sendable {
             found = members.filter { nodes[$0.subscription]?.contains($0.node) == true }
         }
         found.removeAll { hops.contains($0) }
-        if strategy == .manual, let selected, let index = found.firstIndex(of: selected) {
+        return found
+    }
+
+    /// The members the group can actually use. A fixed selection must never silently retarget.
+    /// Nil is the explicit "first available" policy selected in the editor.
+    func resolve(_ nodes: [UUID: [String]]) -> [NodeRef] {
+        var found = availableMembers(nodes)
+        if strategy == .manual, let selected {
+            guard let index = found.firstIndex(of: selected) else { return [] }
             found.insert(found.remove(at: index), at: 0)
         }
         return Array(found.prefix(RoutingPlan.maxGroupMembers))
+    }
+
+    /// Include a fixed filtered node in refresh protection, even though it is not in members.
+    var pinnedNodes: [NodeRef] {
+        members + hops + (strategy == .manual ? selected.map { [$0] } ?? [] : [])
+    }
+
+    func usable(_ nodes: [UUID: [String]]) -> Bool {
+        !resolve(nodes).isEmpty && hops.allSatisfy { nodes[$0.subscription]?.contains($0.node) == true }
     }
 }
 
@@ -280,6 +297,15 @@ struct RoutingSettings: Codable, Equatable, Sendable {
     var ruleSets: [RemoteRuleSet] = []
     var hosts: [DomainOverride] = []
     var dnsRules: [DomainOverride] = []
+
+    /// A disabled rule still owns its saved exit reference. Explicitly edit all references
+    /// before removing a group, instead of silently falling back to the subscription.
+    func groupInUse(_ id: UUID) -> Bool {
+        let exit = ExitChoice.group(id)
+        return mainGroup == id || apps.contains { $0.exit == exit } ||
+            rules.contains { $0.exit == exit } || services.values.contains(exit) ||
+            ruleSets.contains { $0.exit == exit }
+    }
 
     init() {}
 

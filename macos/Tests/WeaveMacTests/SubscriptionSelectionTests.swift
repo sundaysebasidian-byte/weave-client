@@ -62,6 +62,41 @@ struct SubscriptionSelectionTests {
         #expect(!model.preparingConnection)
     }
 
+    @Test func manualFilteredSelectionRemainsProtectedAndGroupDeletionCannotRetargetDefault() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.close() }
+        let model = fixture.model()
+        try await settle(model)
+        let alpha = fixture.vault.subscriptions[0]
+        let beta = fixture.vault.subscriptions[1]
+        let fixed = NodeRef(subscription: beta.id, node: "Beta")
+        let group = CustomGroup(name: "Fixed", strategy: .manual,
+            filter: .init(subscription: beta.id), selected: fixed)
+        model.selectSubscription(alpha.id)
+        model.selectNode(nil)
+        model.saveGroup(group)
+        model.setMainGroup(group.id)
+        #expect(model.selectionIssue == nil)
+        #expect(model.reviewReason(for: beta, source: beta.source, rawCount: 1, offered: ["Other"]) != nil)
+        #expect(model.reviewReason(for: beta, source: beta.source, rawCount: 1, offered: ["Beta"]) == nil)
+        model.removeGroup(group.id)
+        #expect(model.routing.mainGroup == group.id)
+        #expect(model.routing.groups.contains { $0.id == group.id })
+        var gone = group
+        gone.selected = NodeRef(subscription: beta.id, node: "Missing")
+        model.saveGroup(gone)
+        #expect(model.exitMissing(.group(group.id)))
+        #expect(model.selectionIssue != nil)
+        model.setMainGroup(nil)
+        model.updateRouting { $0.rules = [LocalRule(kind: .domain, value: "example.com", exit: .group(group.id))] }
+        model.removeGroup(group.id)
+        #expect(model.routing.groups.contains { $0.id == group.id })
+        model.updateRouting { $0.rules = [] }
+        model.removeGroup(group.id)
+        #expect(!model.routing.groups.contains { $0.id == group.id })
+        await model.shutdown()
+    }
+
     @Test func selectedSubscriptionAndFixedNodeSurviveRestart() async throws {
         let fixture = try await Fixture()
         defer { fixture.close() }

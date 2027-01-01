@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 import WeaveCoreRuntime
+import WeaveCoreBroker
 import WeaveImport
 
 /// The field style every routing sheet shares.
@@ -59,6 +60,8 @@ struct GroupsSection: View {
                         .background(main ? Color.weavePrimaryContainer : .clear, in: Capsule())
                     WeaveIconButton(symbol: "slider.horizontal.3", label: "编辑") { editing = group }
                     WeaveIconButton(symbol: "trash", label: "删除", destructive: true) { model.removeGroup(group.id) }
+                        .disabled(model.routing.groupInUse(group.id))
+                        .help(L(model.routing.groupInUse(group.id) ? "策略组仍被引用，请先更换出口" : "删除"))
                 }
             }
         }
@@ -69,6 +72,7 @@ struct GroupsSection: View {
         let count = group.resolve(model.allNodes).count
         var parts = [L(group.strategy.title), L("%@ 个节点", count)]
         if group.entry != nil { parts.append(L("链式 %@ 跳", group.hops.count + 1)) }
+        if !model.nodeCacheLoading, !group.usable(model.allNodes) { parts.append(L("策略组里还没有可用节点")) }
         return parts.joined(separator: " · ")
     }
 }
@@ -165,7 +169,7 @@ private struct GroupSheet: View {
                 get: { group.filter?.include ?? "" }, set: { group.filter?.include = $0 }))
             SheetField(prompt: L("排除（用逗号分隔）"), text: Binding(
                 get: { group.filter?.exclude ?? "" }, set: { group.filter?.exclude = $0 }))
-            Text(L("当前匹配 %@ 个节点，订阅更新后自动跟随", group.resolve(model.allNodes).count))
+            Text(L("当前匹配 %@ 个节点，订阅更新后自动跟随", min(group.availableMembers(model.allNodes).count, RoutingPlan.maxGroupMembers)))
                 .font(.system(size: 12)).foregroundStyle(Color.weaveMuted)
         }
     }
@@ -173,10 +177,26 @@ private struct GroupSheet: View {
     private var manual: some View {
         var candidate = group
         if !filtering { candidate.filter = nil }
-        let found = candidate.resolve(model.allNodes)
-        return Picker(L("使用的节点"), selection: $group.selected) {
-            Text(L("第一个可用节点")).tag(NodeRef?.none)
-            ForEach(found, id: \.self) { Text(ClashNodeNames.display($0.node)).tag(Optional($0)) }
+        let available = candidate.availableMembers(model.allNodes)
+        var found = Array(available.prefix(RoutingPlan.maxGroupMembers))
+        if let selected = group.selected, available.contains(selected), !found.contains(selected) {
+            if found.count == RoutingPlan.maxGroupMembers { found.removeLast() }
+            found.insert(selected, at: 0)
+        }
+        let missing = group.selected.map { !available.contains($0) } ?? false
+        return VStack(alignment: .leading, spacing: 6) {
+            Picker(L("使用的节点"), selection: $group.selected) {
+                Text(L("第一个可用节点")).tag(NodeRef?.none)
+                if missing, let selected = group.selected {
+                    Text(L("不可用：%@", ClashNodeNames.display(selected.node)))
+                        .tag(Optional(selected))
+                }
+                ForEach(found, id: \.self) { Text(ClashNodeNames.display($0.node)).tag(Optional($0)) }
+            }
+            if missing {
+                Text(L("固定节点不可用；选择新节点或第一个可用节点。"))
+                    .font(.system(size: 12)).foregroundStyle(Color.weaveError)
+            }
         }
     }
 
@@ -236,7 +256,12 @@ private struct GroupSheet: View {
             problem = L("请填写名称")
             return
         }
-        guard !saved.resolve(model.allNodes).isEmpty else {
+        if saved.strategy == .manual, let fixed = saved.selected,
+           !saved.availableMembers(model.allNodes).contains(fixed) {
+            problem = L("固定节点不可用；选择新节点或第一个可用节点。")
+            return
+        }
+        guard saved.usable(model.allNodes) else {
             problem = L("策略组里还没有可用节点")
             return
         }
