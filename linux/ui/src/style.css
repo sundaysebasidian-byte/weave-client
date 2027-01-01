@@ -28,3 +28,11 @@
 .weave.dark button.nav.selected { background-color: #2c3037; }
 .weave button.preference:checked { background-color: #171717; color: #ffffff; }
 .weave.dark button.preference:checked { background-color: #e4e8ed; color: #0c0d10; }
+
+.weave .catalog-list { background-color: #ffffff; border-radius: 8px; color: #171717; }
+.weave .catalog-list row:selected { background-color: #ececec; color: #171717; }
+.weave .catalog-editor { border-radius: 8px; background-color: #ffffff; }
+.weave .catalog-editor textview, .weave .catalog-editor text { background-color: #ffffff; color: #171717; }
+.weave.dark .catalog-list { background-color: #24272c; color: #eceef1; }
+.weave.dark .catalog-list row:selected { background-color: #3c414a; color: #eceef1; }
+.weave.dark .catalog-editor textview, .weave.dark .catalog-editor text { background-color: #24272c; color: #eceef1; }

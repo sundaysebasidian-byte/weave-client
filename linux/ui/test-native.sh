@@ -12,7 +12,7 @@ trap cleanup EXIT
 export XDG_CONFIG_HOME="$work/config"
 export GDK_BACKEND=x11
 
-for mode in wide narrow wide-cairo paper; do
+for mode in wide narrow wide-cairo paper catalog; do
   renderer=()
   if [[ "$mode" == wide-cairo ]]; then renderer=(GSK_RENDERER=cairo); fi
   env "${renderer[@]}" WEAVE_UI_SMOKE="$mode" "$binary" >"$work/$mode.log" 2>&1 &
@@ -60,4 +60,11 @@ for mode in wide narrow wide-cairo paper; do
   kill "$pid"
   wait "$pid" 2>/dev/null || true
   pid=''
+  if [[ "$mode" == wide ]]; then
+    catalog="$XDG_CONFIG_HOME/weave-linux-prototype/catalog-data/catalog"
+    test -f "$catalog"
+    printf '%s' 'broken synthetic fixture' >"$catalog"
+  elif [[ "$mode" == narrow ]]; then
+    test "$(find "$XDG_CONFIG_HOME/weave-linux-prototype/catalog-data" -maxdepth 1 -type f -name 'catalog.corrupt-*' | wc -l)" -eq 1
+  fi
 done

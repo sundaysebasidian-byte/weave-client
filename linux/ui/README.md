@@ -15,3 +15,9 @@ The CI job tests the preferences, existing state model, native GTK widget signal
 Derived from this project's own Android `WeaveStrandGeometry.kt` and `HomeWeaveField.kt` (static prolate cycloid and crossing), Android UI spacing and macOS `WeaveTheme.swift` paper/dark palette. The prototype deliberately does not implement continuous animation or claim parity with the complete Android interaction. GTK4 Rust bindings are MIT licensed; the prototype follows GPL-3.0-or-later. 
 
 The native check also exercises real X11 keyboard and pointing input and compares GTK's default renderer with its documented Cairo renderer under the same virtual display. Renderer selection for real machines remains a later hardware-specific decision; the prototype does not force a global renderer.
+
+## Local display-label catalog
+
+The native Local data page lets you add, rename and remove local display labels; import a bounded text list only with the explicit `WEAVE_LOCAL_LABELS_V1` header; preview and confirm transactionally; and display a label-only export. It rejects network-style configuration syntax and is not a real subscription manager. Do not enter credentials or confidential data. The store uses a dedicated private XDG directory (0700), regular files (0600), exclusive writer locking, expected-snapshot conflict checks and atomic replacement. A validated prior version is retained. Corrupt current metadata can be explicitly recovered from the previous valid version while preserving the original. Unsafe files and permissions are left untouched. This models ordinary local filesystem privacy, not encryption or defense against another process operating as the same user.
+
+Native CI additionally exercises local labels, preview invalidation, rejection, confirmed removal, export, re-open and explicit corrupt-fixture recovery, exclusively in an isolated temporary XDG directory. No external data leaves the application.

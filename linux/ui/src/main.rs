@@ -3,6 +3,7 @@
 use gtk::{gdk, gio, glib, prelude::*};
 use std::{cell::RefCell, fs, io::{self, Read, Write}, path::{Path, PathBuf}, rc::Rc};
 use weave_linux_foundation::{DesktopState, Effect, Event, Phase, ProfileId, Request};
+mod catalog_ui;
 
 const CSS: &str = include_str!("style.css");
 
@@ -242,7 +243,8 @@ fn build(app: &gtk::Application) {
     let nav_home = gtk::Button::with_label("连接");
     let nav_profiles = gtk::Button::with_label("演示项目");
     let nav_settings = gtk::Button::with_label("设置");
-    for (nav, name) in [(&nav_home, "home"), (&nav_profiles, "profiles"), (&nav_settings, "settings")] {
+    let nav_catalog = gtk::Button::with_label("本地资料");
+    for (nav, name) in [(&nav_home, "home"), (&nav_profiles, "profiles"), (&nav_catalog, "catalog"), (&nav_settings, "settings")] {
         nav.add_css_class("nav");
         if let Some(child) = nav.child() {
             if let Ok(text) = child.downcast::<gtk::Label>() { text.set_xalign(0.0); }
@@ -252,7 +254,7 @@ fn build(app: &gtk::Application) {
         nav.connect_clicked(move |_| stack.set_visible_child_name(name));
     }
     // Keep selection visible on all navigation paths, including keyboard.
-    let nav_items = [(nav_home.clone(), "home"), (nav_profiles.clone(), "profiles"), (nav_settings.clone(), "settings")];
+    let nav_items = [(nav_home.clone(), "home"), (nav_profiles.clone(), "profiles"), (nav_catalog.clone(), "catalog"), (nav_settings.clone(), "settings")];
     let smoke_nav = smoke.is_some();
     stack.connect_visible_child_name_notify(move |stack| {
         let current = stack.visible_child_name();
@@ -267,7 +269,7 @@ fn build(app: &gtk::Application) {
             eprintln!("WEAVE_NATIVE_NAV {}", current.unwrap_or_default());
         }
     });
-    for (action_name, shortcut, page) in [("home", "<Alt>1", "home"), ("profiles", "<Alt>2", "profiles"), ("settings", "<Alt>3", "settings")] {
+    for (action_name, shortcut, page) in [("home", "<Alt>1", "home"), ("profiles", "<Alt>2", "profiles"), ("settings", "<Alt>3", "settings"), ("catalog", "<Alt>4", "catalog")] {
         let action = gio::SimpleAction::new(action_name, None);
         let stack = stack.clone();
         action.connect_activate(move |_, _| stack.set_visible_child_name(page));
@@ -399,6 +401,9 @@ fn build(app: &gtk::Application) {
     }
     profiles.append(&library);
     stack.add_named(&page(&profiles), Some("profiles"));
+    let catalog_path = preferences_path().and_then(|p| p.parent().map(|p| p.join("catalog-data")));
+    let (catalog, catalog_harness) = catalog_ui::build(catalog_path);
+    stack.add_named(&page(&catalog), Some("catalog"));
 
     let settings = gtk::Box::new(gtk::Orientation::Vertical, 16);
     settings.add_css_class("content");
@@ -462,6 +467,10 @@ fn build(app: &gtk::Application) {
     if let Some(target) = smoke {
         glib::timeout_add_local_once(std::time::Duration::from_millis(600), move || {
             assert!(window.is_visible());
+            nav_catalog.emit_clicked();
+            assert_eq!(stack.visible_child_name().as_deref(), Some("catalog"));
+            catalog_harness.verify(&target);
+            nav_home.emit_clicked();
             assert!(!home.start.is_sensitive());
             nav_profiles.emit_clicked();
             assert_eq!(stack.visible_child_name().as_deref(), Some("profiles"));
@@ -487,7 +496,9 @@ fn build(app: &gtk::Application) {
             assert!(root.has_css_class("dark"));
             let path = preferences_path().expect("isolated preferences");
             assert_eq!(Preferences::read(&path), Preferences { dark: true, reduced_motion: true });
-            if target == "paper" {
+            if target == "catalog" {
+                nav_catalog.emit_clicked();
+            } else if target == "paper" {
                 theme.set_active_id(Some("paper"));
                 assert!(!root.has_css_class("dark"));
                 assert_eq!(Preferences::read(&path), Preferences { dark: false, reduced_motion: true });
