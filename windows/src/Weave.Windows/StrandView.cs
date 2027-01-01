@@ -30,7 +30,8 @@ public sealed class StrandView : UserControl
     private DispatcherQueueTimer? _timer;
     private StrandState _state = StrandState.Idle;
     private double _tension, _fromTension, _reveal = 1;
-    private bool _visible = true;
+    private bool _visible = true, _drawnSettled;
+    private const double WrittenAfter = 1.8; // tension and reveal have both reached their targets
 
     public StrandView()
     {
@@ -78,6 +79,7 @@ public sealed class StrandView : UserControl
         _reveal = writing ? 0 : 1;
         if (!animate || !_visible || !PageMotion.AnimationsAllowed || ActualWidth <= 0) { Settle(); return; }
         _clock.Restart();
+        _drawnSettled = false;
         StartMotion();
     }
 
@@ -87,7 +89,7 @@ public sealed class StrandView : UserControl
         _visible = visible;
         if (!visible) { Settle(); return; }
         Draw();
-        if (_state == StrandState.Weaving && PageMotion.AnimationsAllowed) { _clock.Restart(); StartMotion(); }
+        if (_state == StrandState.Weaving && PageMotion.AnimationsAllowed) { _clock.Restart(); _drawnSettled = false; StartMotion(); }
     }
 
     internal void Settle()
@@ -122,7 +124,10 @@ public sealed class StrandView : UserControl
         if (_state == StrandState.Weaving) _reveal = Math.Max(_reveal, Ease(seconds, 1.7));
         // Connecting keeps a light running along the thread; every other state comes to rest.
         if (_state != StrandState.Weaving && seconds >= 2.4) { Settle(); return; }
-        Draw();
+        // Once written and drawn tight, only the running light moves: rebuilding the thread itself on every
+        // frame of a slow connection was most of the UI thread's work.
+        if (_state == StrandState.Weaving && seconds > WrittenAfter && _drawnSettled) DrawLight(Geometry());
+        else { Draw(); _drawnSettled = seconds > WrittenAfter; }
     }
 
     private double? LightCentre()
@@ -137,11 +142,12 @@ public sealed class StrandView : UserControl
         };
     }
 
+    private StrandGeometry? Geometry() =>
+        ActualWidth > 0 && ActualHeight > 0 ? new StrandGeometry(ActualWidth, ActualHeight, _tension, _reveal) : null;
+
     private void Draw()
     {
-        double width = ActualWidth, height = ActualHeight;
-        if (width <= 0 || height <= 0) return;
-        var geometry = new StrandGeometry(width, height, _tension, _reveal);
+        if (Geometry() is not { } geometry) return;
         for (var i = 0; i < _companions.Length; i++)
         {
             var (before, after) = geometry.Companion(Companions[i].Side, Companions[i].Phase);
@@ -154,6 +160,12 @@ public sealed class StrandView : UserControl
             _over.Data = Shape(true, geometry.Outline(crossing - 0.024, crossing + 0.024));
         }
         else _gap.Data = _over.Data = null;
+        DrawLight(geometry);
+    }
+
+    private void DrawLight(StrandGeometry? drawn)
+    {
+        if (drawn is not { } geometry) return;
         if (_state == StrandState.Unconfirmed)
         {
             _light.Fill = _caution;

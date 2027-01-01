@@ -5,7 +5,11 @@ param(
     [Parameter(Mandatory)][string]$Installer,
     [Parameter(Mandatory)][string]$Version,
     [Parameter(Mandatory)][ValidatePattern('^[a-fA-F0-9]{40}$')][string]$Thumbprint,
-    [Parameter(Mandatory)][string]$Output
+    [Parameter(Mandatory)][string]$Output,
+    # The key installed builds verify with. The legacy stable.txt needs ../src/Weave.Windows/Assets/windows-update-key.der.
+    [string]$PublicKey = (Join-Path $PSScriptRoot '../src/Weave.Windows/Assets/windows-update-key-v2.der'),
+    # Authenticode publisher of the installer, when it is not the feed signer (the one release that moves between keys).
+    [ValidatePattern('^[a-fA-F0-9]{40}$')][string]$InstallerThumbprint = $Thumbprint
 )
 $ErrorActionPreference = 'Stop'
 $installerFile = Get-Item -LiteralPath $Installer
@@ -64,7 +68,7 @@ $inputLease = $null
 $tmpPath = $null
 try {
     if (-not $cert.HasPrivateKey -or $cert.NotAfter -le (Get-Date) -or $cert.NotBefore -gt (Get-Date)) { throw 'Unavailable or expired signer' }
-    $pin = [IO.File]::ReadAllBytes((Join-Path $PSScriptRoot '../src/Weave.Windows/Assets/windows-update-key.der'))
+    $pin = [IO.File]::ReadAllBytes((Resolve-Path -LiteralPath $PublicKey).ProviderPath)
     $pub = [Security.Cryptography.X509Certificates.RSACertificateExtensions]::GetRSAPublicKey($cert)
     if (-not $pub -or $pub.KeySize -lt 2048 -or [Convert]::ToBase64String($pub.ExportSubjectPublicKeyInfo()) -cne [Convert]::ToBase64String($pin)) { throw 'Signer does not match deployed Windows update key' }
 
@@ -75,9 +79,9 @@ try {
     $productVersion = [Diagnostics.FileVersionInfo]::GetVersionInfo($installerFile.FullName).ProductVersion
     if ($null -eq $productVersion -or -not [string]::Equals($productVersion.TrimEnd([char]0x20), $Version, [StringComparison]::Ordinal)) { throw 'Installer version resource disagrees with feed' }
     $signature = Get-AuthenticodeSignature -LiteralPath $installerFile.FullName
-    if ($signature.SignatureType -ne 'Authenticode' -or $signature.SignerCertificate.Thumbprint -ne $cert.Thumbprint) { throw 'Expected installer already Authenticode-signed by the enrolled publisher' }
+    if ($signature.SignatureType -ne 'Authenticode' -or $signature.SignerCertificate.Thumbprint -ne $InstallerThumbprint) { throw 'Expected installer already Authenticode-signed by the enrolled publisher' }
     $status = [WeaveRelease.PeTrust]::Verify($installerFile.FullName,$inputLease.SafeFileHandle.DangerousGetHandle())
-    if ($status -ne 0 -and ($status -ne 2148204809 -or $cert.Subject -cne $cert.Issuer)) {
+    if ($status -ne 0 -and ($status -ne 2148204809 -or $signature.SignerCertificate.Subject -cne $signature.SignerCertificate.Issuer)) {
         throw ('Windows rejected the installer signature (0x{0:X8})' -f $status)
     }
     $inputLease.Position = 0
