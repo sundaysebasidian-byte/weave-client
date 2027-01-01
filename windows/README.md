@@ -4,7 +4,7 @@
 
 支持 Windows 10 22H2 和 Windows 11 的 Intel/AMD x64 设备。在[官网下载页](https://sundaysebasidian-byte.github.io/weave-client/#get-windows)下载最新正式版的安装包（以 `x64-Setup.exe` 结尾），再对照 [Windows 发布列表](https://github.com/sundaysebasidian-byte/weave-client/releases?q=windows-v&expanded=true)里同一版本发布页上的 SHA-256 核对。安装包使用项目签名，Windows 可能提示未知发布者。
 
-最新正式安装版请以官网下载页与签名更新清单为准。正式版 [v0.5.14](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/windows-v0.5.14) 在策略组校验失败时保留草稿，区分同名成员，修复网站规则切换订阅时的节点误选。程序规则按出口类型显示选项，长名称可悬停查看。[完整更新记录](https://sundaysebasidian-byte.github.io/weave-client/quality-log.html#win-v0-5-14-notes)
+最新正式安装版请以官网下载页与签名更新清单为准。正式版 [v0.5.15](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/windows-v0.5.15) 修复默认策略组启动自动连接并保留手动出口选择，修复导入订阅和网站规则编辑时的默认选择问题。首页搜索复用排序结果，策略组改名不再扫描全部节点。[完整更新记录](https://sundaysebasidian-byte.github.io/weave-client/quality-log.html#win-v0-5-15-notes)
 
 从 v0.5.0-rc2.1 升级时，请手动运行正式版安装包。之后可在「设置」中检查更新、关闭自动检查，或在提示时确认下载和安装。安装和升级会请求 Windows 管理员授权，以便配置 TUN 所需的系统服务。[更新机制](releases/README.md)
 
