@@ -12,6 +12,28 @@ public sealed class SavedRouteEditorTests
         new() { ProcessName = name, DisplayName = "Original display name", Target = target };
 
     [Fact]
+    public void GroupMembersDisambiguateNamesAndExcludeAmbiguousIds()
+    {
+        var first = Profile("s1", "Same", Node("n1"), Node("n2"));
+        var second = Profile("s2", "Same", Node("n1"), Node("bad"), Node("bad"));
+        var duplicate = Profile("bad", "Other", Node("n3"));
+        var labels = SavedRouteEditor.GroupNodeLabels([first, second, duplicate, duplicate]);
+        Assert.Equal(2, labels.Length);
+        Assert.False(labels[1].Nodes.IsValueCreated);
+        Assert.Equal("[s1] Same / [n2] Same node", labels[0].Nodes.Value["n2"]);
+        Assert.Equal("[s2] Same / Same node", labels[1].Nodes.Value["n1"]);
+        Assert.Single(labels[1].Nodes.Value);
+    }
+
+    [Fact]
+    public void GroupMembersRemainDistinctWhenNamesContainTheSeparator()
+    {
+        var labels = SavedRouteEditor.GroupNodeLabels([
+            Profile("a", "A / B", Node("n", "C")), Profile("b", "A", Node("n", "B / C"))]);
+        Assert.Equal(2, labels.SelectMany(p => p.Nodes.Value.Values).Distinct(StringComparer.OrdinalIgnoreCase).Count());
+    }
+
+    [Fact]
     public void InitialFixedSelectionUsesStableIdsNotIdenticalLabelsOrFirstItems()
     {
         var wrong = Profile("s1", "Same", Node("n1"), Node("n2"));

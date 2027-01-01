@@ -10,14 +10,14 @@
     <Grid.Resources>
         <!-- One program in its column. Edit and delete appear under the pointer, with keyboard focus, and stay after a touch. -->
         <DataTemplate x:Key="RouteRow" x:DataType="core:WindowsAppRoute">
-            <local:RevealPanel Height="56" Padding="10,0,4,0" ColumnSpacing="12" Background="Transparent">
+            <local:RevealPanel MinHeight="56" Padding="10,6,4,6" ColumnSpacing="12" Background="Transparent">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                 <Border Width="34" Height="34" CornerRadius="10" Background="{ThemeResource WeaveSunkBrush}" VerticalAlignment="Center" IsHitTestVisible="False">
                     <TextBlock Text="{x:Bind AppMark}" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw"/>
                 </Border>
                 <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                    <TextBlock Text="{x:Bind ProcessName}" FontWeight="Medium" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
-                    <TextBlock Text="{x:Bind TargetLabel, Mode=OneWay}" Visibility="{x:Bind UsesProxy}" Style="{StaticResource CaptionText}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind TargetLabel, Mode=OneWay}"/>
+                    <TextBlock Text="{x:Bind ProcessName}" ToolTipService.ToolTip="{x:Bind ProcessName}" FontWeight="Medium" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock Text="{x:Bind TargetLabel, Mode=OneWay}" Visibility="{x:Bind UsesProxy}" Style="{StaticResource CaptionText}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind TargetLabel, Mode=OneWay}"/>
                 </StackPanel>
                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
                     <Button Style="{StaticResource IconButton}" Width="30" MinWidth="30" Tag="{x:Bind}" Click="EditSavedRoute_Click" ToolTipService.ToolTip="{x:Bind EditLabel, Mode=OneWay}" AutomationProperties.Name="{x:Bind EditLabel, Mode=OneWay}"><FontIcon Style="{StaticResource LineIcon}" Glyph="&#xE026;" FontSize="16"/></Button>

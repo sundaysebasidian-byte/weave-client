@@ -5,7 +5,7 @@ $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
 function Need([bool]$ok,[string]$why){if(!$ok){throw $why}}
 Need ($env:GITHUB_ACTIONS-ceq'true'-and$env:RUNNER_OS-ceq'Windows'-and$env:GITHUB_REPOSITORY-ceq'sundaysebasidian-byte/weave-client') 'Only exact disposable hosted Windows repo'
 $exe=(Get-Item -LiteralPath $AppPath).FullName
-Need ((Get-Item -LiteralPath $exe).VersionInfo.ProductVersion.Split('+')[0] -in @('0.5.13','0.5.13.0')) 'Exact new portable product GUI'
+Need ((Get-Item -LiteralPath $exe).VersionInfo.ProductVersion.Split('+')[0] -in @('0.5.14','0.5.14.0')) 'Exact new portable product GUI'
 $install=Split-Path $exe -Parent;$workspace=[IO.Path]::GetFullPath($env:GITHUB_WORKSPACE)
 Need ($install-ieq(Join-Path $workspace 'windows\artifacts\x64')) 'Exact hosted portable binary'
 $out=[IO.Path]::GetFullPath($OutputDirectory)
@@ -381,6 +381,16 @@ try{
  Mark 'actual-group-edit' $order
  InvokePeer (WaitElement Name 'Save' $ButtonType)
  $groupSHA=WaitChanged $store ''
+ InvokePeer (WaitElement Id 'NamedGroupCreate' $ButtonType)
+ ValuePeer 'NamedGroupName' 'QA CROSS POLICY'
+ SelectItem (ExactRow 'NamedGroupCandidates' 'QA Provider A / Node A')
+ InvokePeer (WaitElement Id 'NamedGroupAdd' $ButtonType)
+ InvokePeer (WaitElement Name 'Save' $ButtonType)
+ $null=WaitElement Id 'NamedGroupValidation' $Type::Text
+ $null=ExactRow 'NamedGroupMembers' 'QA Provider A / Node A'
+ Need ((FileDigest $store)-ceq$groupSHA) 'Duplicate draft must stay open without persisting'
+ Mark 'duplicate-draft-retained' @{frame=Frame 'duplicate-draft'}
+ InvokePeer (WaitElement Name 'Cancel' $ButtonType)
  SelectItem (ExactRow 'NamedGroupCatalogList' 'QA cross policy' $true)
  InvokePeer (WaitElement Name 'Use selected group' $ButtonType)
  Navigate 'Nav0'

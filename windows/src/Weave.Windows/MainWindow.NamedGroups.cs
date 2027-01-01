@@ -31,14 +31,6 @@ public sealed partial class MainWindow
         NamedExitStrategy.Failover=>"故障转移",
         _=>"负载均衡"
     });
-    private string MemberName(NamedExitMember member,IReadOnlyList<NamedExitGroup> groups)
-    {
-        if(member.Kind==NamedExitMemberKind.Group)
-            return groups.FirstOrDefault(g=>g.Id==member.GroupId)?.Name ?? L.T("成员不可用");
-        var p=_model.Subscriptions.FirstOrDefault(x=>x.Id==member.SubscriptionId);
-        var node=p?.Nodes.FirstOrDefault(x=>x.Id==member.NodeId);
-        return p is null||node is null ? L.T("成员不可用") : p.Name+" / "+node.DisplayName;
-    }
     private IReadOnlyList<NamedExitGroup>? _routeGroupChoicesSource;
     private void RefreshRouteNamedGroupChoices()
     {
@@ -171,6 +163,11 @@ public sealed partial class MainWindow
         var chosen=new ListView{SelectionMode=ListViewSelectionMode.Single,DisplayMemberPath="Label",MaxHeight=148};
         AutomationProperties.SetName(chosen,L.T("已选成员与顺序"));
         AutomationProperties.SetAutomationId(chosen,"NamedGroupMembers");
+        var profiles=SavedRouteEditor.GroupNodeLabels(_model.Subscriptions);
+        var nodeLabels=profiles.ToDictionary(p=>p.Id,p=>p.Nodes,StringComparer.Ordinal);
+        string MemberName(NamedExitMember member) => member.Kind==NamedExitMemberKind.Group
+            ? groups.FirstOrDefault(g=>g.Id==member.GroupId)?.Name ?? L.T("成员不可用")
+            : nodeLabels.GetValueOrDefault(member.SubscriptionId!)?.Value.GetValueOrDefault(member.NodeId!) ?? L.T("成员不可用");
         var members=original?.Members.ToList()??new List<NamedExitMember>();
         var selection=original?.Selection;
         var add=GroupButton(L.T("添加成员"));var up=GroupButton(L.T("上移"));var down=GroupButton(L.T("下移"));var remove=GroupButton(L.T("移除成员"));var select=GroupButton(L.T("设为手动出口"));
@@ -185,25 +182,30 @@ public sealed partial class MainWindow
         var row1=new StackPanel{Orientation=Orientation.Horizontal,Spacing=8};row1.Children.Add(add);
         var row2=new FlowPanel();foreach(var child in new[]{up,down,remove,select})row2.Children.Add(child);
         var preview=GroupHint("");
-        var body=new StackPanel{Spacing=8};foreach(var child in new FrameworkElement[]{name,strategy,kind,query,candidates,row1,chosen,row2,preview})body.Children.Add(child);
+        var validation=GroupHint("");
+        validation.Visibility=Visibility.Collapsed;
+        AutomationProperties.SetAutomationId(validation,"NamedGroupValidation");
+        var body=new StackPanel{Spacing=8};foreach(var child in new FrameworkElement[]{validation,name,strategy,kind,query,candidates,row1,chosen,row2,preview})body.Children.Add(child);
         var scroll=new ScrollViewer{Content=body,MaxHeight=520,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
         AutomationProperties.SetAutomationId(scroll,"NamedGroupEditorScroll");
         var dialog=new ContentDialog{Title=L.T("编辑策略组"),Content=scroll,PrimaryButtonText=L.T("保存"),
             CloseButtonText=L.T("取消"),XamlRoot=RootGrid.XamlRoot,RequestedTheme=RootGrid.ActualTheme};
         void Update()
         {
+            validation.Visibility=Visibility.Collapsed;
+            kind.IsEnabled=members.Count==0;
             var nested=kind.SelectedIndex==1;var text=query.Text.Trim();
             // Search is bounded. Existing selected identities are kept even
             // when filtered out, and incomplete candidate lists say so.
             IEnumerable<MemberRow> source=nested
                 ? groups.Where(g=>g.Id!=original?.Id).Select(g=>new MemberRow(NamedExitMember.Group(g.Id),g.Name))
-                : _model.Subscriptions.SelectMany(p=>p.Nodes.Select(n=>new MemberRow(NamedExitMember.Node(p.Id,n.Id),p.Name+" / "+n.DisplayName)));
+                : profiles.SelectMany(p=>p.Nodes.Value.Select(n=>new MemberRow(NamedExitMember.Node(p.Id,n.Key),n.Value)));
             var available=source.Where(x=>!members.Contains(x.Member)&&(text.Length==0||x.Label.Contains(text,StringComparison.OrdinalIgnoreCase))).Take(301).ToArray();
             var priorCandidate=(candidates.SelectedItem as MemberRow)?.Member;
             candidates.ItemsSource=available.Take(300).ToArray();
             if(priorCandidate is not null)candidates.SelectedItem=((MemberRow[])candidates.ItemsSource).FirstOrDefault(r=>r.Member==priorCandidate);
             var selected=chosen.SelectedItem as MemberRow;
-            chosen.ItemsSource=members.Select(m=>new MemberRow(m,(m==selection?"✓ ":"")+MemberName(m,groups))).ToArray();
+            chosen.ItemsSource=members.Select(m=>new MemberRow(m,(m==selection?"✓ ":"")+MemberName(m))).ToArray();
             if(selected is not null)chosen.SelectedItem=((MemberRow[])chosen.ItemsSource).FirstOrDefault(r=>r.Member==selected.Member);
             var max=nested?NamedExitGroupGraph.MaxChildren:NamedExitGroupGraph.MaxMembers;
             preview.Text=L.F($"{members.Count} / {max} 个成员")+(available.Length>300?" · "+L.T("请输入筛选词查看更多成员"):"");
@@ -233,12 +235,28 @@ public sealed partial class MainWindow
         void Move(int direction){if(chosen.SelectedItem is not MemberRow row)return;var i=members.IndexOf(row.Member);var j=i+direction;if(i<0||j<0||j>=members.Count)return;(members[i],members[j])=(members[j],members[i]);Update();}
         up.Click+=(_,_)=>Move(-1);down.Click+=(_,_)=>Move(1);
         select.Click+=(_,_)=>{if(chosen.SelectedItem is MemberRow row){selection=row.Member;Update();}};
+        NamedExitGroup? draft=null;
+        dialog.PrimaryButtonClick+=(sender,args)=>
+        {
+            var group=new NamedExitGroup(original?.Id??NamedExitGroupGraph.NewId(),name.Text.Trim(),
+                (NamedExitStrategy)strategy.SelectedIndex,members.ToArray(),selection);
+            NamedExitGroup[] desired=original is null?[..groups,group]:groups.Select(x=>x.Id==group.Id?group:x).ToArray();
+            try
+            {
+                _=NamedExitGroupGraph.Resolve(desired,[group.Id],_model.Subscriptions.ToArray());
+                draft=group;
+            }
+            catch(InvalidDataException error)
+            {
+                args.Cancel=true;
+                validation.Text=error.Message;
+                validation.Visibility=Visibility.Visible;
+                scroll.ChangeView(null,0,null,true);
+            }
+        };
         Update();
         if(await dialog.ShowAsync()!=ContentDialogResult.Primary)return null;
         if(!ReferenceEquals(snapshot,_model.NamedGroups))throw new IOException(L.T("策略组已变化，请重新打开后再保存。"));
-        var g=new NamedExitGroup(original?.Id??NamedExitGroupGraph.NewId(),name.Text.Trim(),(NamedExitStrategy)strategy.SelectedIndex,members.ToArray(),selection);
-        NamedExitGroup[] desired=original is null?[..groups,g]:groups.Select(x=>x.Id==g.Id?g:x).ToArray();
-        _=NamedExitGroupGraph.Validate(desired);
-        return g;
+        return draft;
     }
 }
