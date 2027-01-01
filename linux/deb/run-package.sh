@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-set -euo pipefail
+set -Eeuo pipefail
+trap 'printf "WEAVE_DEB_ASSERT_FAILED line=%s command=%s\\n" "$LINENO" "$BASH_COMMAND" >&2' ERR
 
 if [[ "${1:-}" == user ]]; then
   phase="${2:?}"
@@ -134,7 +135,14 @@ done
 version() { dpkg-query -W -f '${Version}' "$pkg"; }
 verify_package() {
   test -x /usr/bin/weave-linux-desktop
-  test -z "$(dpkg --verify "$pkg")"
+  echo "WEAVE_DEB_VERIFY version=$(version) executable=$(stat -c '%a %s' /usr/bin/weave-linux-desktop)"
+  (cd /; md5sum --check "/var/lib/dpkg/info/$pkg.md5sums")
+  if ! verification="$(dpkg --verify "$pkg")"; then
+    printf 'WEAVE_DEB_DPKG_VERIFY_FAILED %s\n' "$verification" >&2
+    return 1
+  fi
+  printf 'WEAVE_DEB_DPKG_VERIFY [%s]\n' "$verification"
+  test -z "$verification"
   desktop-file-validate "/usr/share/applications/$app_id.desktop"
   appstreamcli validate --no-net "/usr/share/metainfo/$app_id.metainfo.xml"
   test -f "/usr/share/icons/hicolor/scalable/apps/$app_id.svg"
@@ -149,6 +157,7 @@ run_user() {
     dbus-run-session -- xvfb-run -a -s '-screen 0 1280x900x24' bash /fixture/run-package.sh user "$1"
 }
 dpkg -i /fixture/previous.deb
+echo "WEAVE_DEB_INSTALLED_OLD version=$(version)"
 test "$(version)" = '0.1.0~ci1'
 verify_package
 old_sha="$(sha256sum /usr/bin/weave-linux-desktop | awk '{print $1}')"
@@ -158,6 +167,7 @@ catalog="$work/config/weave-linux-prototype/catalog-data/catalog"
 test -f "$prefs" && test -f "$catalog"
 sha256sum "$prefs" "$catalog" >"$work/private-before.sha256"
 dpkg -i /fixture/current.deb
+echo "WEAVE_DEB_INSTALLED_NEW version=$(version)"
 test "$(version)" = '0.1.0~ci2'
 verify_package
 new_sha="$(sha256sum /usr/bin/weave-linux-desktop | awk '{print $1}')"
