@@ -158,12 +158,12 @@ struct TrafficView: View {
     @State private var pendingRetention: TrafficRetention?
     @State private var confirmRetention = false
 
-    private var recent: [(day: String, value: TrafficLedger.Day)] {
-        let cutoff = TrafficStore.cutoff(days: 30)
-        return store.ledger.days.keys.filter { $0 >= cutoff }.sorted().map { ($0, store.ledger.days[$0]!) }
-    }
-
     var body: some View {
+        let window = TrafficStore.chartWindow(store.ledger)
+        let labels = window.days.map { String($0.suffix(5)) }
+        let ticks = labels.enumerated().compactMap { index, label in
+            index % 7 == 0 || index == labels.count - 1 ? label : nil
+        }
         WeaveGroup(title: "记录与隐私") {
             HStack {
                 Text(L("流量记录保留期限"))
@@ -195,18 +195,28 @@ struct TrafficView: View {
                 }
             }
             WeaveGroup(title: "最近 30 天") {
-                if recent.isEmpty {
+                if window.recorded.isEmpty {
                     WeaveEmpty(text: "最近 30 天没有记录")
                 } else {
-                    Chart(recent, id: \.day) { item in
+                    Chart(window.recorded, id: \.day) { item in
                         BarMark(x: .value(L("日期"), String(item.day.suffix(5))), y: .value("MB", Double(item.value.total) / 1_048_576))
                             .foregroundStyle(Color.weaveInk.opacity(0.75))
+                    }
+                    .chartXScale(domain: labels)
+                    .chartXAxis {
+                        AxisMarks(values: ticks) { _ in
+                            AxisGridLine()
+                            AxisTick()
+                            AxisValueLabel()
+                        }
                     }
                     .chartYAxisLabel("MB")
                     .frame(height: 170)
                     .padding(.vertical, 8)
+                    Text(L("空白日期没有记录，不代表零流量。"))
+                        .font(.system(size: 12)).foregroundStyle(Color.weaveMuted)
                 }
-                if let today = store.ledger.days[TrafficStore.day()] {
+                if let day = window.days.last, let today = store.ledger.days[day] {
                     WeaveRow(title: L("今天 ↓ %@ · ↑ %@", size(today.download), size(today.upload)),
                              subtitle: L("按正在进行的连接估算"), verbatim: true) {
                         Image(systemName: "calendar")

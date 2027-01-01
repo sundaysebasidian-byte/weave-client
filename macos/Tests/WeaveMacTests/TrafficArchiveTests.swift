@@ -124,6 +124,22 @@ struct TrafficArchiveTests {
         #expect(fixture.store().retention == .days7)
     }
 
+    @Test func chartWindowKeepsTheThirtyCalendarSlotsAndDoesNotInventMissingDays() throws {
+        let date = try #require(Calendar.current.date(from: DateComponents(year: 2027, month: 1, day: 15, hour: 12)))
+        var ledger = TrafficLedger()
+        for key in ["2026-12-16", "2026-12-17", "2027-01-12", "2027-01-15", "2027-01-16"] {
+            ledger.add(day: key, upload: 1, download: 2, limit: nil)
+        }
+        let window = TrafficStore.chartWindow(ledger, at: date)
+        #expect(window.days.count == 30)
+        #expect(Set(window.days).count == 30)
+        #expect(window.days.first == "2026-12-17")
+        #expect(window.days.last == "2027-01-15")
+        #expect(window.days.contains("2027-01-14"))
+        #expect(window.recorded.map(\.day) == ["2026-12-17", "2027-01-12", "2027-01-15"])
+        #expect(window.recorded.allSatisfy { $0.value.total == 3 })
+    }
+
     @Test func aCombinedSnapshotUsesOneCalendarDayAndAResetRebindsBothCounters() throws {
         let fixture = try Fixture()
         defer { fixture.close() }

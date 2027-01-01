@@ -90,6 +90,17 @@ final class TrafficStore: ObservableObject {
         day(Calendar.current.date(byAdding: .day, value: 1 - days, to: date) ?? date)
     }
 
+    /// The chart has a fixed calendar domain, not an evenly spaced list of
+    /// days that happened to contain a sample. Missing days remain unknown.
+    static func chartWindow(_ ledger: TrafficLedger, at date: Date = Date())
+        -> (days: [String], recorded: [(day: String, value: TrafficLedger.Day)]) {
+        let calendar = Calendar.current
+        let days = (0..<30).reversed().compactMap { offset in
+            calendar.date(byAdding: .day, value: -offset, to: date).map { day($0) }
+        }
+        return (days, days.compactMap { key in ledger.days[key].map { (key, $0) } })
+    }
+
     func wouldPrune(_ selected: TrafficRetention) -> Bool {
         if let days = selected.days {
             let cutoff = Self.cutoff(days: days, at: now())

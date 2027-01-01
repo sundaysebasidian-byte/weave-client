@@ -96,6 +96,7 @@ private let connectionPresentationTranslations = """
 
 // Routing safety and traffic privacy, same eleven language columns.
 private let archiveAndRoutingTranslations = """
+空白日期没有记录，不代表零流量。	空白日期沒有記錄，不代表零流量。	Blank days have no records, not zero traffic.	空白の日は記録がなく、通信量がゼロという意味ではありません。	Les jours vides sont sans relevé, pas sans trafic.	Leere Tage sind nicht erfasst, nicht ohne Datenverkehr.	빈 날짜에는 기록이 없으며 트래픽이 0이라는 뜻은 아닙니다.	Пустой день означает отсутствие записи, а не трафика.	Los días vacíos no tienen registros, no tráfico cero.	الأيام الفارغة بلا سجلات، ولا تعني انعدام حركة المرور.	खाली दिनों में रिकॉर्ड नहीं हैं, इसका अर्थ शून्य ट्रैफ़िक नहीं है।
 确定	確定	OK	OK	OK	OK	확인	ОК	Aceptar	موافق	ठीक है
 策略组仍被引用，请先更换出口	策略組仍被引用，請先更換出口	Group is still referenced. Change its exits first.	グループは使用中です。先に経路を変更してください。	Le groupe est encore utilisé. Changez d’abord ses sorties.	Gruppe wird verwendet. Zuerst Ausgänge ändern.	그룹을 사용 중입니다. 먼저 출구를 변경하세요.	Группа ещё используется. Сначала измените выходы.	El grupo sigue en uso. Cambia primero sus salidas.	المجموعة قيد الاستخدام. غيّر المخارج أولاً.	समूह अभी उपयोग में है। पहले निकास बदलें।
 不可用：%@	不可用：%@	Unavailable: %@	利用不可：%@	Indisponible : %@	Nicht verfügbar: %@	사용할 수 없음: %@	Недоступно: %@	No disponible: %@	غير متاح: %@	अनुपलब्ध: %@
