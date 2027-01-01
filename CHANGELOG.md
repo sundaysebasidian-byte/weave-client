@@ -125,6 +125,8 @@ x64，Windows 10 22H2 / 11。v0.5.0 系列的候选版为未签名预览版，v0
 
 | 版本 | 日期 | 主要变化 |
 |---|---|---|
+| [v0.5.17](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/windows-v0.5.17) | 2027-01-01 | 导航栏改为整列浅色底，选中底色随切换滑动，按钮有按压反馈；检测页改为一句结论加结果列表，补齐标题字体。首个在云端构建、签名和发布的版本。[分项说明](https://sundaysebasidian-byte.github.io/weave-client/quality-log.html#win-v0-5-17-notes) |
+| [v0.5.16](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/windows-v0.5.16) | 2027-01-01 | 更新清单换用新密钥和新地址，旧版可照常在应用内升级；连接等待较久时首页动画只重绘移动的光点。[分项说明](https://sundaysebasidian-byte.github.io/weave-client/quality-log.html#win-v0-5-16-notes) |
 | [v0.5.15](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/windows-v0.5.15) | 2027-01-01 | 修复策略组启动自动连接、切换后丢失手动出口、导入影响默认选择和网站规则范围问题。减少首页和策略组搜索时的重复排序与分配。[分项说明](https://sundaysebasidian-byte.github.io/weave-client/quality-log.html#win-v0-5-15-notes) |
 | [v0.5.14](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/windows-v0.5.14) | 2027-01-01 | 策略组校验失败后保留草稿，区分同名成员。修复网站规则跨订阅误选节点、分流标签和语言刷新，优化紧凑规则卡片。[分项说明](https://sundaysebasidian-byte.github.io/weave-client/quality-log.html#win-v0-5-14-notes) |
 | [v0.5.13](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/windows-v0.5.13) | 2027-01-01 | 新增跨订阅自定义策略组、程序/网站命名组分流、订阅引用保护、兼容加密备份，修复实际策略组入口及规则出口选择器。[分项说明](https://sundaysebasidian-byte.github.io/weave-client/quality-log.html#win-v0-5-13-notes) |
