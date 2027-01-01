@@ -1,0 +1,8 @@
+# Windows release network checks
+
+Use disposable Windows runners and synthetic subscriptions. Keep desktop interaction, traffic and installer evidence separate. A successful build alone does not verify a user traffic path.
+
+1. Run [Windows preview](../../.github/workflows/windows-preview.yml) at the reviewed candidate with `public_network=true`. Check the Core results, the named group and desktop journeys, and the installer transaction report. In the service artifacts check `acceptance.txt` and `public-path.out.txt` for both proxy and TUN. Confirm switching, rejection without fallback, recovery, and service cleanup.
+2. Run [Weave.BrowserPathProbe](../../windows/tests/Weave.BrowserPathProbe/Program.cs) on Windows with Chrome, the pinned Mihomo executable and a fresh results directory. Check `browser-path.json` for IPv4 and IPv6 success, rejection and recovery. This uses a per-process proxy and loopback origins. Public HTTPS and system proxy inheritance need the separate service tests.
+3. Follow the [signing and publication procedure](../../windows/releases/README.md). Verify the exact signed installer and feed using Weave.UpdateProbe. Upgrade from the preceding signed release with its tray app running, check the installed service and GUI under an ordinary user, then verify uninstall. Distinguish the synthetic rollback fixture from the production installer.
+4. After public asset readback and feed publication, verify the preceding client can defer and later accept the update. Check the downloaded bytes, interactive installer, active service version and retained previous payload. Keep test data and signing material out of public logs.
