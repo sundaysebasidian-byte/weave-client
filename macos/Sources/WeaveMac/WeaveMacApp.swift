@@ -201,45 +201,80 @@ struct MiniStatus: View {
 
     var body: some View {
         let presentation = model.connectionPresentation(latency: exit.latency)
-        VStack(alignment: .leading, spacing: 12) {
+        let connected = model.core.state.isConnected
+        VStack(alignment: .leading, spacing: 10) {
             if model.preferences.locked {
-                Label(L("Weave 已上锁"), systemImage: "lock")
-            } else {
                 HStack {
-                    Text(L(presentation.headline)).font(.headline).lineLimit(2)
+                    Text(L("Weave 已上锁")).font(.custom("Songti SC", size: 22).weight(.bold))
                     Spacer()
-                    CompactPower(model: model, presentation: presentation).buttonStyle(.borderedProminent)
+                    openButton
                 }
-                if let note = presentation.note { Text(L(note)).font(.callout).fixedSize(horizontal: false, vertical: true) }
-                if let reason = presentation.disabledReason { Text(L(reason)).font(.callout) }
-                if model.core.state.isConnected {
-                    Text(model.reconnectNeeded ? L("设置已改动，重新连接后生效") : model.compactExit)
-                        .lineLimit(2).truncationMode(.middle)
-                    LiveRates(live: model.core.live).monospacedDigit()
-                        .background(MiniVisibility(live: model.core.live))
-                    if model.reconnectNeeded {
+            } else {
+                HStack(alignment: .top, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(L(presentation.headline)).font(.custom("Songti SC", size: 22).weight(.bold)).lineLimit(2)
+                        Text(detail(presentation))
+                            .font(.system(size: 12)).foregroundStyle(Color.weaveMuted)
+                            .lineLimit(2).truncationMode(.middle)
+                            .help(model.core.state == .failed ? L(model.core.message) : "")
+                    }
+                    Spacer(minLength: 0)
+                    Button { model.toggleConnection() } label: {
+                        Image(systemName: presentation.canStop ? "stop.fill" : "power")
+                            .contentTransition(.symbolEffect(.replace))
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(Color.weaveOnPrimary)
+                            .frame(width: 38, height: 38)
+                            .background(Color.weavePrimary, in: Circle())
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(WeaveTapFeedback())
+                    .disabled(!presentation.canToggle)
+                    .help(L(presentation.disabledReason ?? presentation.action))
+                    .accessibilityLabel(L(presentation.action))
+                }
+                WeaveStrands(stage: HomeDisplay(state: presentation.state).stage, parted: exit.latency == .failed, home: false)
+                    .frame(height: 62)
+                if let note = presentation.note { SheetNote(text: L(note)) }
+                if model.core.blocking && !connected { SheetNote(text: L("断网保护生效中：除本地网络外已暂停联网")) }
+                HStack(spacing: 8) {
+                    if connected {
+                        LiveRates(live: model.core.live).monospacedDigit()
+                            .font(.system(size: 12)).foregroundStyle(Color.weaveMuted)
+                            .background(MiniVisibility(live: model.core.live))
+                    }
+                    Spacer(minLength: 0)
+                    if connected, model.reconnectNeeded {
                         Button(L("重新连接")) { model.reconnect() }
                             .disabled(manager.busy || model.nodeCacheLoading || model.selectionIssue != nil)
+                    } else if case .ready = model.updater.state {
+                        UpdateAction(model: model)
                     }
-                } else if model.core.state == .failed {
-                    Text(L(model.core.message)).lineLimit(3).help(L(model.core.message))
+                    openButton
                 }
-                if model.core.blocking && !model.core.state.isConnected {
-                    Text(L("断网保护生效中：除本地网络外已暂停联网"))
-                }
-            }
-            HStack {
-                Button(L("打开 Weave")) {
-                    openWindow(id: "main")
-                    NSApp.activate(ignoringOtherApps: true)
-                }
-                Spacer()
-                if !model.preferences.locked, case .ready = model.updater.state { UpdateAction(model: model) }
             }
         }
+        .buttonStyle(.weaveSoft)
+        .foregroundStyle(Color.weaveInk)
         .padding(16)
         .frame(width: 328, alignment: .leading)
+        .background(Color.weavePaper)
         .background(FloatingWindow())
+    }
+
+    private func detail(_ presentation: ConnectionPresentation) -> String {
+        if model.core.state.isConnected {
+            return model.reconnectNeeded ? L("设置已改动，重新连接后生效") : model.compactExit
+        }
+        if model.core.state == .failed { return L(model.core.message) }
+        return L(presentation.disabledReason ?? "准备就绪")
+    }
+
+    private var openButton: some View {
+        WeaveIconButton(symbol: "macwindow", label: "打开 Weave") {
+            openWindow(id: "main")
+            NSApp.activate(ignoringOtherApps: true)
+        }
     }
 
     private struct FloatingWindow: NSViewRepresentable {

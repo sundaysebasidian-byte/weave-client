@@ -162,21 +162,21 @@ struct TrafficView: View {
         let window = TrafficStore.chartWindow(store.ledger)
         let labels = window.days.map { String($0.suffix(5)) }
         let ticks = labels.enumerated().compactMap { index, label in
-            index % 7 == 0 || index == labels.count - 1 ? label : nil
+            (labels.count - 1 - index) % 7 == 0 ? label : nil
         }
         WeaveGroup(title: "记录与隐私") {
             HStack {
                 Text(L("流量记录保留期限"))
                 Spacer()
-                Picker(L("流量记录保留期限"), selection: Binding(get: { store.retention }, set: { choice in
+                WeaveMenu(label: "流量记录保留期限", values: TrafficRetention.allCases, selected: store.retention, title: { L($0.title) }) { choice in
                     if store.wouldPrune(choice) { pendingRetention = choice; confirmRetention = true }
                     else { store.setRetention(choice) }
-                })) {
-                    ForEach(TrafficRetention.allCases, id: \.self) { choice in Text(L(choice.title)).tag(choice) }
-                }.labelsHidden().frame(maxWidth: 220)
+                }
             }
             Text(L(store.recording ? "仅保存在本机；应用和出口排行是采样估计。" : "已暂停新记录；原记录保留，不影响连接。"))
                 .font(.system(size: 12)).foregroundStyle(Color.weaveMuted)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.bottom, 6)
         }
         .confirmationDialog(L("缩短保留期限将删除更早记录。"),
                             isPresented: $confirmRetention, presenting: pendingRetention) { choice in
@@ -187,7 +187,9 @@ struct TrafficView: View {
             Button(L("取消"), role: .cancel) { pendingRetention = nil }
         }
         if store.ledger.days.isEmpty {
-            WeaveGroup { WeaveEmpty(text: store.recording ? "连接后在这里统计每天的流量" : "暂停流量记录") }
+            WeaveMoment(stage: .idle, title: L(store.recording ? "还没有流量" : "暂停流量记录"),
+                        detail: store.recording ? L("连接后在这里统计每天的流量") : nil) { EmptyView() }
+                .modifier(OnPaper())
         } else {
             if store.ledger.unusual(today: TrafficStore.day()) {
                 WeaveGroup {
@@ -200,14 +202,15 @@ struct TrafficView: View {
                 } else {
                     Chart(window.recorded, id: \.day) { item in
                         BarMark(x: .value(L("日期"), String(item.day.suffix(5))), y: .value("MB", Double(item.value.total) / 1_048_576))
-                            .foregroundStyle(Color.weaveInk.opacity(0.75))
+                            .foregroundStyle(Color.weaveAccent)
+                            .cornerRadius(3)
                     }
                     .chartXScale(domain: labels)
                     .chartXAxis {
-                        AxisMarks(values: ticks) { _ in
-                            AxisGridLine()
-                            AxisTick()
-                            AxisValueLabel()
+                        AxisMarks(values: ticks) { tick in
+                            AxisGridLine().foregroundStyle(Color.weaveStroke.opacity(0.6))
+                            // A day's own slot is narrower than its date.
+                            AxisValueLabel { Text(tick.as(String.self) ?? "").fixedSize() }
                         }
                     }
                     .chartYAxisLabel("MB")
@@ -215,6 +218,7 @@ struct TrafficView: View {
                     .padding(.vertical, 8)
                     Text(L("空白日期没有记录，不代表零流量。"))
                         .font(.system(size: 12)).foregroundStyle(Color.weaveMuted)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 if let day = window.days.last, let today = store.ledger.days[day] {
                     WeaveRow(title: L("今天 ↓ %@ · ↑ %@", size(today.download), size(today.upload)),
@@ -230,6 +234,7 @@ struct TrafficView: View {
                 Button(L("导出 CSV"), action: export)
                 Button(L("清除记录")) { confirming = true }
             }
+            .environment(\.onPainting, true)
             .alert(L("导出失败"), isPresented: Binding(get: { exportError != nil }, set: { if !$0 { exportError = nil } })) {
                 Button(L("确定")) { exportError = nil }
             } message: { Text(exportError ?? "") }
@@ -254,13 +259,16 @@ struct TrafficView: View {
         if !entries.isEmpty {
             WeaveGroup(title: title) {
                 ForEach(entries, id: \.name) { entry in
-                    HStack {
-                        Text(entry.name).font(.system(size: 13)).lineLimit(1)
-                        Spacer()
-                        Text(size(entry.bytes)).font(.system(size: 13)).monospacedDigit().foregroundStyle(Color.weaveMuted)
+                    VStack(spacing: 6) {
+                        HStack {
+                            Text(entry.name).font(.system(size: 13)).lineLimit(1)
+                            Spacer()
+                            Text(size(entry.bytes)).font(.system(size: 13)).monospacedDigit().foregroundStyle(Color.weaveMuted)
+                        }
+                        WeaveBar(fraction: Double(entry.bytes) / Double(max(1, entries[0].bytes)))
                     }
                     .foregroundStyle(Color.weaveInk)
-                    .frame(minHeight: 30)
+                    .padding(.vertical, 8)
                 }
             }
         }

@@ -37,7 +37,7 @@ struct PermissionRows: View {
                 }
             }
             if showService {
-                WeaveRow("shield.lefthalf.filled", "TUN 服务", subtitle: serviceState) { serviceAction }
+                WeaveRow("shield.lefthalf.filled", "TUN 服务", subtitle: manager.message) { serviceAction }
             }
             WeaveRow("wifi", "本地网络", subtitle: "仅局域网互传或本地 WebDAV 需要") {
                 Button(L("打开设置")) { SystemSettingsPane.localNetwork.open() }
@@ -59,25 +59,23 @@ struct PermissionRows: View {
             && !path.hasPrefix(NSHomeDirectory() + "/Applications/")
     }
 
-    private var serviceState: String {
-        if !manager.identityValid { return "应用没有用证书签名，TUN 服务不可用；本地系统代理仍可使用" }
-        if manager.blockedBySystem { return "被系统关闭了：请在“登录项与扩展”里允许 Weave 在后台运行" }
-        return switch manager.status {
-        case .notInstalled: "安装时输入一次管理员密码"
-        case .enabled: "TUN 服务已安装"
-        case .outdated: "TUN 服务与当前应用版本不一致，请更新"
-        }
-    }
-
     @ViewBuilder private var serviceAction: some View {
         if manager.blockedBySystem {
             Button(L("打开设置")) { SystemSettingsPane.loginItems.open() }.buttonStyle(.weavePrimary)
         } else if manager.status == .enabled {
-            Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.weaveTeal)
+            Image(systemName: "checkmark").font(.system(size: 13, weight: .semibold)).foregroundStyle(Color.weaveGood)
         } else {
             Button(L(manager.status == .outdated ? "更新 TUN 服务" : "安装 TUN 服务")) { Task { await manager.enable() } }
                 .buttonStyle(.weavePrimary)
                 .disabled(!manager.identityValid || manager.busy || core.state.isActive)
+        }
+        if manager.busy { ProgressView().controlSize(.small) }
+        WeaveIconMenu(symbol: "ellipsis", label: "更多") {
+            Button(L("刷新状态")) { manager.refresh() }.disabled(manager.busy)
+            if manager.status != .notInstalled {
+                Button(L("卸载 TUN 服务"), role: .destructive) { Task { await core.disableService() } }
+                    .disabled(manager.busy || core.state == .starting || core.state == .stopping)
+            }
         }
     }
 }
@@ -93,11 +91,9 @@ struct PermissionGuide: View {
                 .font(.system(size: 13))
                 .foregroundStyle(Color.weaveMuted)
                 .fixedSize(horizontal: false, vertical: true)
-            Picker(L("接管方式"), selection: Binding(get: { model.tunEnabled }, set: { model.setTunEnabled($0) })) {
-                Text(L("全设备 TUN")).tag(true)
-                Text(L("系统代理")).tag(false)
+            WeaveSegments(values: [true, false], title: { $0 ? "全设备 TUN" : "系统代理" }, selected: model.tunEnabled) {
+                model.setTunEnabled($0)
             }
-            .pickerStyle(.segmented)
             .disabled(model.core.state.isActive || model.core.hasOwnedSession)
             Text(L(model.tunEnabled ? "安装时输入一次管理员密码" : "仅接管遵循系统代理设置的应用，无需安装 TUN 服务"))
                 .font(.system(size: 13))
@@ -106,7 +102,7 @@ struct PermissionGuide: View {
             PermissionRows(core: model.core, manager: model.core.serviceManager, showService: model.tunEnabled)
             HStack {
                 Spacer()
-                Button(L("完成")) { dismiss() }.keyboardShortcut(.defaultAction)
+                Button(L("完成")) { dismiss() }.buttonStyle(.weavePrimary).keyboardShortcut(.defaultAction)
             }
         }
     }
@@ -114,23 +110,18 @@ struct PermissionGuide: View {
 
 /// The background service switched off in System Settings would otherwise look like a broken connection.
 struct ServiceBlockedNotice: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var manager: CoreServiceManager
 
     var body: some View {
         Group {
             if manager.blockedBySystem {
-                HStack(spacing: 12) {
-                    Text(L("系统关闭了 Weave 的后台服务，TUN 暂时无法使用")).font(.callout)
+                NoticeBar(symbol: "shield", text: L("系统关闭了 Weave 的后台服务，TUN 暂时无法使用")) {
                     Button(L("打开设置")) { SystemSettingsPane.loginItems.open() }.buttonStyle(.weavePrimary)
                 }
-                .foregroundStyle(Color.weaveInk)
-                .padding(.vertical, 8)
-                .padding(.horizontal, 16)
-                .weaveRaised(radius: 24)
-                .padding(.top, 8)
-                .frame(maxWidth: .infinity)
             }
         }
+        .animation(reduceMotion ? nil : .snappy(duration: 0.28), value: manager.blockedBySystem)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             manager.refresh()
         }

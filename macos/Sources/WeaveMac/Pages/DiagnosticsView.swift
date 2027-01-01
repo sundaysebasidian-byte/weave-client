@@ -12,9 +12,9 @@ struct DiagnosticsView: View {
         case check, tools, connections, traffic
         var title: String {
             switch self {
-            case .check: "网络与隐私"
-            case .tools: "测速与线路"
-            case .connections: "实时连接"
+            case .check: "网络"
+            case .tools: "线路"
+            case .connections: "连接"
             case .traffic: "流量"
             }
         }
@@ -40,27 +40,39 @@ struct DiagnosticsView: View {
     }
 }
 
-private struct NetworkCheckView: View {
+struct NetworkCheckView: View {
     @EnvironmentObject private var model: AppModel
     @State private var running = false
-    @State private var exit: NetworkCheck.Exit?
-    @State private var names: Bool?
-    @State private var sites: [String: NetworkCheck.SiteResult] = [:]
+    @State var exit: NetworkCheck.Exit?
+    @State var names: Bool?
+    @State var sites: [String: NetworkCheck.SiteResult] = [:]
     @State private var task: Task<Void, Never>?
     /// The route the shown results were measured on.
     @State private var measured = MacConnectionState.stopped
 
     var body: some View {
-        HStack {
-            Text(L(model.core.state.isConnected ? "检测经过当前连接" : "未连接，检测的是本机直接出网"))
-                .font(.system(size: 13))
-                .foregroundStyle(Color.weaveMuted)
-            Spacer()
-            if running {
-                ProgressView().controlSize(.small)
-                Button(L("停止")) { cancel() }
+        VStack(alignment: .leading, spacing: 20) {
+            if let exit {
+                verdict(exit)
+                HStack(alignment: .top, spacing: 16) {
+                    addresses(exit)
+                    services
+                }
+                HStack(spacing: 12) {
+                    Button(L(running ? "停止" : "重新检测")) { if running { cancel() } else { run() } }
+                        .environment(\.onPainting, true)
+                    Text(L("只代表入口有响应，不代表账号或内容可用。"))
+                        .font(.system(size: 12))
+                        .foregroundStyle(Color.weaveMuted)
+                }
             } else {
-                Button(L("运行检测"), action: run).buttonStyle(.weavePrimary)
+                WeaveMoment(stage: running ? .weaving : .idle, title: L(running ? "正在检测" : "看看你从哪里出网"),
+                            detail: L(model.core.state.isConnected ? "检测经过当前连接" : "未连接，检测的是本机直接出网")) {
+                    if running { Button(L("停止")) { cancel() } }
+                    else { Button(L("开始检测"), action: run).buttonStyle(.weaveLarge) }
+                }
+                .modifier(OnPaper())
+                .padding(.top, 24)
             }
         }
         .onChange(of: model.core.state) { _, state in
@@ -70,31 +82,55 @@ private struct NetworkCheckView: View {
             names = nil
             sites = [:]
         }
-        if let exit {
-            WeaveGroup(title: "出口") {
-                value("globe", "IPv4", exit.ipv4)
-                value("globe.badge.chevron.backward", "IPv6", exit.ipv6, missing: "未取得")
-                value("mappin.and.ellipse", "位置", [exit.country, exit.city].compactMap { $0 }.joined(separator: " · "))
-                value("building.2", "网络运营方", exit.network)
-                WeaveRow("lock.shield", "DNS", subtitle: dnsDetail) {
-                    Image(systemName: names == true ? "checkmark.circle.fill" : "exclamationmark.circle")
-                        .foregroundStyle(names == true ? Color.weaveGood : Color.weaveMuted)
-                }
+    }
+
+    private func verdict(_ exit: NetworkCheck.Exit) -> some View {
+        let place = exit.country ?? exit.ipv4 ?? exit.ipv6
+        return HStack(spacing: 24) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(place.map { L("出口在 %@", $0) } ?? L("没有取得出口地址"))
+                    .font(.custom("Songti SC", size: 28).weight(.bold))
+                    .foregroundStyle(Color.weaveInk)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.7)
+                Text(L(dnsDetail)).font(.system(size: 13)).foregroundStyle(Color.weaveMuted)
+            }
+            Spacer(minLength: 0)
+            WeaveStrands(stage: running ? .weaving : place == nil ? .frayed : .woven, home: false)
+                .frame(maxWidth: 260)
+                .frame(height: 92)
+        }
+        .padding(.horizontal, 4)
+        .modifier(OnPaper())
+    }
+
+    private func addresses(_ exit: NetworkCheck.Exit) -> some View {
+        WeaveGroup(title: "出口") {
+            value("globe", "IPv4", exit.ipv4, missing: "未取得")
+            value("globe.badge.chevron.backward", "IPv6", exit.ipv6, missing: "未取得")
+            value("mappin.and.ellipse", "位置", [exit.country, exit.city].compactMap { $0 }.joined(separator: " · "))
+            value("building.2", "网络运营方", exit.network)
+            WeaveRow("lock.shield", "DNS") {
+                Image(systemName: names == true ? "checkmark" : "exclamationmark.circle")
+                    .foregroundStyle(names == true ? Color.weaveGood : Color.weaveMuted)
+                    .help(L(dnsDetail))
+                    .accessibilityLabel(L(dnsDetail))
             }
         }
-        if !sites.isEmpty || running {
-            WeaveGroup(title: "常用服务") {
-                ForEach(NetworkCheck.sites) { site in
-                    WeaveRow(title: site.name, verbatim: true) {
-                        Image(systemName: "link")
-                    } trailing: {
-                        result(sites[site.id])
-                    }
+    }
+
+    private var services: some View {
+        WeaveGroup(title: "常用服务") {
+            ForEach(NetworkCheck.sites) { site in
+                HStack(spacing: 12) {
+                    Text(site.name).font(.system(size: 14, weight: .medium)).foregroundStyle(Color.weaveInk)
+                        .lineLimit(1)
+                        .frame(width: 84, alignment: .leading)
+                    result(sites[site.id])
                 }
+                .frame(minHeight: 46)
+                .padding(.vertical, 3)
             }
-            Text(L("只代表入口有响应，不代表账号或内容可用。"))
-                .font(.system(size: 12))
-                .foregroundStyle(Color.weaveMuted)
         }
     }
 
@@ -107,11 +143,15 @@ private struct NetworkCheckView: View {
     }
 
     private func value(_ symbol: String, _ title: String, _ text: String?, missing: String = "未知") -> some View {
-        WeaveRow(symbol, title) {
-            Text(text.flatMap { $0.isEmpty ? nil : $0 } ?? L(missing))
+        let shown = text.flatMap { $0.isEmpty ? nil : $0 } ?? L(missing)
+        return WeaveRow(symbol, title) {
+            Text(shown)
                 .font(.system(size: 13))
                 .monospacedDigit()
                 .foregroundStyle(Color.weaveMuted)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .help(shown)
                 .textSelection(.enabled)
         }
     }
@@ -119,14 +159,19 @@ private struct NetworkCheckView: View {
     @ViewBuilder private func result(_ result: NetworkCheck.SiteResult?) -> some View {
         switch result {
         case let .reachable(milliseconds, country)?:
+            // A second is the far end of the line: slower than that is simply full.
+            WeaveBar(fraction: Double(milliseconds) / 1000, color: .weaveGood)
             Text([country, "\(milliseconds) ms"].compactMap { $0 }.joined(separator: " · "))
-                .font(.system(size: 13)).monospacedDigit().foregroundStyle(Color.weaveGood)
+                .font(.system(size: 12)).monospacedDigit().foregroundStyle(Color.weaveMuted).fixedSize()
         case let .limited(status)?:
-            Text("\(L("受限")) · \(status)").font(.system(size: 13)).foregroundStyle(Color.weaveMuted)
+            Spacer(minLength: 0)
+            Text("\(L("受限")) · \(status)").font(.system(size: 12)).foregroundStyle(Color.weaveMuted)
         case .unreachable?:
-            Text(L("无响应")).font(.system(size: 13)).foregroundStyle(Color.weaveError)
+            Spacer(minLength: 0)
+            Text(L("无响应")).font(.system(size: 12)).foregroundStyle(Color.weaveError)
         case nil:
-            Text("…").foregroundStyle(Color.weaveMuted)
+            Spacer(minLength: 0)
+            Text(running ? "…" : "—").foregroundStyle(Color.weaveMuted)
         }
     }
 
@@ -196,7 +241,9 @@ private struct ConnectionsView: View {
         let filtered = !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let action = filtered ? L("关闭匹配项") + " (\(shown.count))" : L("全部关闭")
         if !model.core.state.isConnected {
-            WeaveGroup { WeaveEmpty(text: "连接后在这里查看正在进行的连接") }
+            WeaveMoment(stage: .idle, title: L("还没有连接"), detail: L("连接后在这里查看正在进行的连接")) { EmptyView() }
+                .modifier(OnPaper())
+                .padding(.top, 24)
         } else {
             HStack(spacing: 12) {
                 TextField(L("搜索域名、应用或节点"), text: $query)

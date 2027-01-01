@@ -64,6 +64,7 @@ struct HomeActions {
     var installService: @MainActor () -> Void = {}
     var addSubscription: @MainActor () -> Void = {}
     var open: @MainActor (MacDestination) -> Void = { _ in }
+    var openConnectionSettings: @MainActor () -> Void = {}
 }
 
 struct HomeScreen: View {
@@ -72,6 +73,7 @@ struct HomeScreen: View {
     var active = true
     var live: LiveMeter?
     @State private var choosingExit = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(spacing: 0) {
@@ -80,8 +82,8 @@ struct HomeScreen: View {
                 Spacer(minLength: 16)
                 more
             }
-            .padding(.leading, 36)
-            .padding(.trailing, 20)
+            .padding(.leading, 40)
+            .padding(.trailing, 24)
 
             Button(action: actions.measure) {
                 WeaveStrands(stage: display.stage, parted: display.unreachable, active: active, traffic: {
@@ -89,7 +91,7 @@ struct HomeScreen: View {
                     return min(10_485_760, max(0, reading.upload)) + min(10_485_760, max(0, reading.download))
                 })
                 .equatable()
-                .frame(maxWidth: .infinity, minHeight: 150, maxHeight: 300)
+                .frame(maxWidth: .infinity, minHeight: 150, maxHeight: 280)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -98,21 +100,22 @@ struct HomeScreen: View {
             .accessibilityValue(L(display.headline))
             .accessibilityHidden(!display.state.isConnected)
             .help(L("重新检测延迟"))
-            .padding(.vertical, 8)
+            .padding(.top, 8)
+            // The stroke leaves the lower part of its frame empty, where its readings belong.
+            .padding(.bottom, display.state.isConnected ? -44 : 8)
 
+            // The readings hang from the stroke: what comes in, the knot, what goes out.
             if display.state.isConnected {
-                if painted {
-                    metrics.padding(.horizontal, 20).padding(.vertical, 14).weaveRaised(radius: 24).padding(.horizontal, 28)
-                } else {
-                    metrics.padding(.horizontal, 36)
-                }
+                metrics.padding(.horizontal, 52)
+                    .transition(.opacity)
             }
 
             Spacer(minLength: 12)
-            capsule.frame(maxWidth: 560).padding(.horizontal, 28)
+            capsule.frame(maxWidth: 600).padding(.horizontal, 28)
         }
         .padding(.top, 4)
-        .padding(.bottom, 20)
+        .padding(.bottom, 24)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.3), value: display.state)
     }
 
     private var painted: Bool { WeavePalette.current.art != nil }
@@ -120,7 +123,8 @@ struct HomeScreen: View {
     private var status: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(L(display.headline))
-                .font(.custom("Songti SC", size: 50).weight(.bold))
+                .font(.custom("Songti SC", size: 46).weight(.bold))
+                .contentTransition(.opacity)
                 .foregroundStyle(display.state == .failed && !painted ? Color.weaveError : .weaveCanvasInk)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityValue(L(display.connectionNote ?? display.state.rawValue))
@@ -137,7 +141,7 @@ struct HomeScreen: View {
                     Button(L(display.updatingService ? "更新 TUN 服务" : "安装 TUN 服务"), action: actions.installService)
                         .buttonStyle(.weavePrimary)
                 } else {
-                    Button(L("设置")) { actions.open(.settings) }
+                    Button(L("设置"), action: actions.openConnectionSettings).buttonStyle(.weaveSoft).environment(\.onPainting, true)
                 }
             }
         }
@@ -171,14 +175,16 @@ struct HomeScreen: View {
             Button(L("网络与隐私检测")) { actions.open(.diagnostics) }
             Button(L("设置")) { actions.open(.settings) }
         } label: {
-            Image(systemName: "ellipsis").font(.system(size: 16, weight: .bold))
+            Image(systemName: "ellipsis").font(.system(size: 14, weight: .bold))
+                .frame(width: 34, height: 34)
+                .weaveHover(radius: 10, resting: .weavePaper)
+                .contentShape(Rectangle())
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .foregroundStyle(Color.weaveInk)
-        .frame(width: 42, height: 42)
-        .weaveRaised(radius: 21)
+        .fixedSize()
         .accessibilityLabel(L("连接操作"))
     }
 
@@ -195,7 +201,7 @@ struct HomeScreen: View {
             Button {
                 if display.subscriptions.isEmpty { actions.addSubscription() } else { choosingExit = true }
             } label: { exit }
-            .buttonStyle(.plain)
+            .buttonStyle(WeaveTapFeedback())
             .popover(isPresented: $choosingExit, arrowEdge: .top) {
                 ExitPopover(display: display, actions: actions)
             }
@@ -203,8 +209,8 @@ struct HomeScreen: View {
             mode
             power
         }
-        .padding(8)
-        .weaveRaised(radius: 32)
+        .padding(6)
+        .weaveRaised(radius: 38)
     }
 
     private var exit: some View {
@@ -222,7 +228,7 @@ struct HomeScreen: View {
                 }
             }
             .foregroundStyle(Color.weaveInk)
-            .frame(width: 48, height: 48)
+            .frame(width: 46, height: 46)
             VStack(alignment: .leading, spacing: 1) {
                 Text(display.subscriptions.isEmpty ? L("添加订阅") : name ?? L("自动选择"))
                     .font(.system(size: 15, weight: .medium))
@@ -234,8 +240,12 @@ struct HomeScreen: View {
                     .foregroundStyle(Color.weaveMuted)
             }
             .lineLimit(1)
+            .contentTransition(.opacity)
             Spacer(minLength: 0)
         }
+        .padding(.leading, 9)
+        .padding(.vertical, 9)
+        .weaveHover(radius: 32)
         .contentShape(Rectangle())
         .accessibilityLabel(L(display.subscriptions.isEmpty ? "添加订阅" : "选择节点"))
         .accessibilityValue(name ?? display.subscription.map { $0.name } ?? "")
@@ -248,14 +258,16 @@ struct HomeScreen: View {
             }
         } label: {
             Text(L(display.mode.title)).font(.system(size: 13, weight: .medium))
+                .padding(.horizontal, 13)
+                .frame(height: 34)
+                .weaveHover(radius: 17, resting: .weaveSurfaceVariant)
+                .contentShape(Capsule())
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
         .foregroundStyle(Color.weaveInk)
+        .menuIndicator(.hidden)
         .fixedSize()
-        .padding(.horizontal, 12)
-        .frame(height: 36)
-        .background(Color.weaveSurfaceVariant, in: Capsule())
         .help(L("分流模式"))
     }
 
@@ -265,14 +277,16 @@ struct HomeScreen: View {
             Toggle(L("系统代理"), isOn: Binding(get: { !display.useTun }, set: { _ in actions.setTun(false) }))
         } label: {
             Text(display.useTun ? "TUN" : L("系统代理")).font(.system(size: 13, weight: .medium))
+                .padding(.horizontal, 13)
+                .frame(height: 34)
+                .weaveHover(radius: 17, resting: .weaveSurfaceVariant)
+                .contentShape(Capsule())
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
         .foregroundStyle(Color.weaveInk)
+        .menuIndicator(.hidden)
         .fixedSize()
-        .padding(.horizontal, 12)
-        .frame(height: 36)
-        .background(Color.weaveSurfaceVariant, in: Capsule())
         .disabled(display.state.isActive)
         .help(L(display.state.isActive ? "断开后可切换" : "接管方式"))
     }
@@ -280,18 +294,54 @@ struct HomeScreen: View {
     private var power: some View {
         Button(action: actions.toggle) {
             Image(systemName: display.state == .starting ? "xmark" : display.canStop ? "stop.fill" : "power")
-                .font(.system(size: 19, weight: .semibold))
+                .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+                .font(.system(size: 18, weight: .semibold))
                 .foregroundStyle(Color.weaveOnPrimary)
-                .frame(width: 48, height: 48)
+                .frame(width: 50, height: 50)
                 .background(Color.weavePrimary, in: Circle())
+                .frame(width: 64, height: 64)
+                .background { PowerThread(stage: display.stage) }
+                .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(WeaveTapFeedback())
         .disabled(!display.canToggle)
-        .opacity(display.canToggle ? 1 : 0.4)
         .keyboardShortcut(.return, modifiers: .command)
         .accessibilityLabel(L(display.state == .starting ? "取消连接" : display.canStop ? "断开" : "连接"))
         .accessibilityHint(L(display.disabledReason ?? ""))
         .help(L(display.disabledReason ?? (display.state == .starting ? "取消连接" : display.canStop ? "断开" : "连接")))
+    }
+}
+
+/// The thread around the button: it runs while connecting and closes into a knot once connected.
+private struct PowerThread: View {
+    let stage: WeaveStage
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var turning = false
+
+    private var length: CGFloat {
+        switch stage {
+        case .idle, .frayed: 0
+        case .weaving: 0.28
+        case .woven: 0.82
+        }
+    }
+
+    var body: some View {
+        Circle()
+            .trim(from: 0, to: length)
+            .stroke(Color.weavePrimary, style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
+            .opacity(length == 0 ? 0 : 0.9)
+            .padding(2)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.6), value: stage)
+            .rotationEffect(.degrees(turning ? 300 : -60))
+            .onChange(of: stage == .weaving && !reduceMotion, initial: true) { _, spin in
+                if spin {
+                    withAnimation(.linear(duration: 1.5).repeatForever(autoreverses: false)) { turning = true }
+                } else if turning {
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.5)) { turning = false }
+                }
+            }
+            .accessibilityHidden(true)
     }
 }
 
@@ -305,21 +355,27 @@ private struct LiveHomeMetrics: View {
 private struct HomeMetrics: View {
     let reading: LiveReading
     let measure: @MainActor () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var painted: Bool { WeavePalette.current.art != nil }
 
     var body: some View {
-        VStack(spacing: 8) {
-            HStack(spacing: 0) {
-                metric("下载", HomeDisplay.rate(reading.download))
-                Divider().frame(height: 44).padding(.trailing, 16)
-                metric("上传", HomeDisplay.rate(reading.upload))
-                Divider().frame(height: 44).padding(.trailing, 16)
-                Button(action: measure) { metric("延迟", latency) }
-                    .buttonStyle(.plain)
-                    .help(L("重新检测延迟"))
+        VStack(spacing: 14) {
+            HStack(alignment: .top, spacing: 0) {
+                metric("下载", HomeDisplay.rate(reading.download), .leading)
+                Button(action: measure) {
+                    metric("延迟", latency, .center)
+                        .contentTransition(.opacity)
+                        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: reading.latency)
+                }
+                .buttonStyle(WeaveTapFeedback())
+                .help(L("重新检测延迟"))
+                metric("上传", HomeDisplay.rate(reading.upload), .trailing)
             }
             Sparkline(values: reading.history)
-                .stroke(Color.weaveGood, style: StrokeStyle(lineWidth: 1.2, lineCap: .round, lineJoin: .round))
-                .frame(height: 14)
+                .stroke(painted ? Color.weaveCanvasInk : .weaveGood, style: StrokeStyle(lineWidth: 1.2, lineCap: .round, lineJoin: .round))
+                .frame(height: 22)
+                .opacity(0.8)
                 .accessibilityHidden(true)
         }
     }
@@ -333,12 +389,13 @@ private struct HomeMetrics: View {
         }
     }
 
-    private func metric(_ title: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(L(title)).font(.system(size: 14)).foregroundStyle(Color.weaveMuted)
-            Text(value).font(.system(size: 24)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.78).foregroundStyle(Color.weaveInk)
+    private func metric(_ title: String, _ value: String, _ alignment: HorizontalAlignment) -> some View {
+        VStack(alignment: alignment, spacing: 3) {
+            Text(value).font(.system(size: 23, weight: .medium)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.78)
+            Text(L(title)).font(.system(size: 13)).foregroundStyle(painted ? Color.weaveCanvasInk : .weaveMuted)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .foregroundStyle(Color.weaveCanvasInk)
+        .frame(maxWidth: .infinity, alignment: Alignment(horizontal: alignment, vertical: .center))
         .contentShape(Rectangle())
     }
 }
@@ -428,9 +485,9 @@ private struct ExitPopover: View {
             .foregroundStyle(Color.weaveInk)
             .padding(.horizontal, 11)
             .frame(minHeight: 38)
-            .background(selected ? Color.weavePrimaryContainer : .clear, in: RoundedRectangle(cornerRadius: 10))
+            .weaveHover(radius: 10, resting: selected ? .weaveSelection : .clear)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(WeaveTapFeedback())
     }
 }

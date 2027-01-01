@@ -28,9 +28,12 @@ struct ServiceCatalog: Sendable {
         if categories.isEmpty { return nil }
     }
 
-    static let bundled: ServiceCatalog? = WeaveResources.url("services/catalog.txt")
-        .flatMap { try? String(contentsOf: $0, encoding: .utf8) }
-        .flatMap(ServiceCatalog.init(text:))
+    /// Read when a plan is built and then let go: it is needed for a moment, not for the whole session.
+    static var bundled: ServiceCatalog? {
+        WeaveResources.url("services/catalog.txt")
+            .flatMap { try? String(contentsOf: $0, encoding: .utf8) }
+            .flatMap(ServiceCatalog.init(text:))
+    }
 }
 
 /// Domain lists behind the built-in policies, made by tools/build-mac-policy-lists.py.
@@ -57,9 +60,12 @@ struct PolicyLists: Sendable {
         if ads.isEmpty || adult.isEmpty || mainland.isEmpty { return nil }
     }
 
-    static let bundled: PolicyLists? = WeaveResources.url("policies/lists.txt")
-        .flatMap { try? String(contentsOf: $0, encoding: .utf8) }
-        .flatMap(PolicyLists.init(text:))
+    /// Read when a plan is built and then let go: it is needed for a moment, not for the whole session.
+    static var bundled: PolicyLists? {
+        WeaveResources.url("policies/lists.txt")
+            .flatMap { try? String(contentsOf: $0, encoding: .utf8) }
+            .flatMap(PolicyLists.init(text:))
+    }
 }
 
 /// Data shipped beside the app. `WEAVE_ASSETS_DIR` points `swift run` and tests at the repository copies, separated by colons.

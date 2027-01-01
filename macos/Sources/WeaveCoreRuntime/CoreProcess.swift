@@ -22,10 +22,12 @@ package final class CoreProcess: @unchecked Sendable {
             ["-d", runtime.directory.url.path, "-f", runtime.directory.url.appendingPathComponent("config.yaml").path]
         // Without the last one the core leaves IPv6 out of TUN on a Mac that has no public IPv6
         // address yet, and traffic would bypass it as soon as a network provides one.
-        let values = environment == .isolated
+        var values = environment == .isolated
             ? ["PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "HOME": runtime.directory.url.path, "TMPDIR": runtime.directory.url.path + "/",
                "SKIP_SYSTEM_IPV6_CHECK": "1"]
             : ProcessInfo.processInfo.environment
+        // The core collects its garbage at one and a half times the live heap instead of twice.
+        if values["GOGC"] == nil { values["GOGC"] = "50" }
         processIdentifier = try Self.spawn(arguments: arguments, environment: values, runtime: runtime)
         exitSource = DispatchSource.makeProcessSource(identifier: processIdentifier, eventMask: .exit, queue: .global(qos: .utility))
         exitSource.setEventHandler { [self] in

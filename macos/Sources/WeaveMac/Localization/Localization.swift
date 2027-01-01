@@ -44,22 +44,44 @@ enum Localization {
     /// The column order of `translations`.
     static let columns: [WeaveLanguage] = [.zhHant, .en, .ja, .fr, .de, .ko, .ru, .es, .ar, .hi]
 
-    static let table: [String: [String]] = {
+    /// Every language, for checking that none is missing. The app itself keeps one column.
+    static func rows() -> [String: [String]] {
         var result: [String: [String]] = [:]
-        for line in (translations + "\n" + connectionPresentationTranslations + "\n" + archiveAndRoutingTranslations).split(separator: "\n") {
-            let fields = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
-            if fields.count == columns.count + 1 { result[fields[0]] = Array(fields.dropFirst()) }
-        }
+        eachRow { fields in result[String(fields[0])] = fields.dropFirst().map(String.init) }
         return result
-    }()
+    }
+
+    private static func eachRow(_ use: ([Substring]) -> Void) {
+        for source in [translations, connectionPresentationTranslations, archiveAndRoutingTranslations, pageTranslations] {
+            for line in source.split(separator: "\n") {
+                let fields = line.split(separator: "\t", omittingEmptySubsequences: false)
+                if fields.count == columns.count + 1 { use(fields) }
+            }
+        }
+    }
+
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var loaded: (language: WeaveLanguage, texts: [String: String])?
+
+    /// Only the language on screen is held.
+    private static func load(_ language: WeaveLanguage, column: Int) -> [String: String] {
+        lock.withLock {
+            if let loaded, loaded.language == language { return loaded.texts }
+            var texts: [String: String] = [:]
+            eachRow { fields in texts[String(fields[0])] = String(fields[column + 1]) }
+            loaded = (language, texts)
+            return texts
+        }
+    }
 
     /// Copy without a translation, such as a message with details from the system, is shown as written.
     static func translate(_ key: String, to language: WeaveLanguage) -> String {
         guard language != .zhHans, let column = columns.firstIndex(of: language) else { return key }
-        if let row = table[key] { return row[column] }
+        let texts = load(language, column: column)
+        if let text = texts[key] { return text }
         // A message with a value after a colon, such as one naming the rejected entry.
-        if let colon = key.firstIndex(of: "："), let row = table[String(key[...colon]) + "%@"] {
-            return row[column].replacingOccurrences(of: "%@", with: String(key[key.index(after: colon)...]))
+        if let colon = key.firstIndex(of: "："), let text = texts[String(key[...colon]) + "%@"] {
+            return text.replacingOccurrences(of: "%@", with: String(key[key.index(after: colon)...]))
         }
         return key
     }

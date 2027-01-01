@@ -30,7 +30,14 @@ Server(('0.0.0.0', 18999), Handler).serve_forever()
 PY
 python3 "$w/proxy.py" 2>/dev/null &
 proxy=$!
-trap 'kill $proxy 2>/dev/null || true; rm -rf "$w"' EXIT
+mkdir "$w/files" && head -c 1048576 /dev/urandom > "$w/files/blob"
+python3 - "$w/files" <<'PY' >/dev/null 2>&1 &
+import functools, http.server, sys
+handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=sys.argv[1])
+http.server.ThreadingHTTPServer(('0.0.0.0', 18998), handler).serve_forever()
+PY
+files=$!
+trap 'kill $proxy $files 2>/dev/null || true; rm -rf "$w"' EXIT
 
 key="$(openssl rand -hex 32)"
 cat > "$w/seed.swift" <<'SWIFT'
@@ -88,6 +95,11 @@ measure() { # name state app
       sum_memory="$(awk -v a="$sum_memory" -v b="$memory" 'BEGIN { print a + b }')"
     fi
   done
+  # Where the memory sits, to find what is worth reducing.
+  for pid in $pids; do
+    command="$(basename "$(ps -o comm= -p "$pid" || echo gone)")"
+    { sudo footprint -p "$pid"; sudo vmmap -summary "$pid"; } > "$out/$1-$2-$command.memory.txt" 2>&1 || true
+  done
   screencapture -x "$out/$1-$2.png" || true
   echo "$1,$2,TOTAL,$sum_cpu,$sum_memory" | tee -a "$out/processes.csv"
 }
@@ -111,9 +123,35 @@ for item in "$@"; do
     sleep 35
     measure "$name" "$state-window-open" "$app"
     if [[ "$name" == Weave* ]]; then sample "$(pgrep -n -f "$app/Contents/MacOS/WeaveMac")" 5 -file "$out/$name-$state.sample.txt" >/dev/null 2>&1 || true; fi
+    if [[ -n "${MEASURE_TOUR:-}" && "$name" == Weave* ]]; then
+      # Every page once, then home again: what a person's ordinary visit leaves behind.
+      # The rail's first row and the distance between rows changed with 0.5.0.
+      first=115; step=39
+      [[ "$name" == Weave-0.[1-4].* ]] && { first=128; step=52; }
+      osascript - "$first" "$step" <<'APPLE' || echo "pages of $name not visited"
+on run {firstRow, rowStep}
+  tell application "System Events" to tell process "WeaveMac"
+    set {x, y} to position of window 1
+    repeat with visit in {1, 2, 3, 4, 5, 0}
+      click at {x + 100, y + firstRow + rowStep * visit}
+      delay 3
+    end repeat
+  end tell
+end run
+APPLE
+      # Longer than pages are kept.
+      sleep 55
+      measure "$name" "$state-toured" "$app"
+    fi
     osascript -e 'tell application "System Events" to keystroke "w" using command down' || echo "window of $name not closed"
     sleep 12
     measure "$name" "$state-window-closed" "$app"
+    port="$(scutil --proxy | awk '/HTTPPort/ { print $3 }')"
+    if [[ -n "${MEASURE_DOWNLOADS:-}" && -n "$port" ]]; then
+      curl -s --parallel --parallel-max 50 -x "http://127.0.0.1:$port" -o /dev/null -w '%{http_code}\n' "http://$address:18998/blob?[1-$MEASURE_DOWNLOADS]" | sort | uniq -c
+      sleep 20
+      measure "$name" "$state-after-downloads" "$app"
+    fi
     quit "$app"
   done
 done

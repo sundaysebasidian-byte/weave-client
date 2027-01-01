@@ -10,22 +10,9 @@ struct ExitPicker: View {
     var body: some View {
         let missing = model.exitMissing(choice)
         Button { choosing = true } label: {
-            HStack(spacing: 6) {
-                if missing { Image(systemName: "exclamationmark.triangle") }
-                Text(missing ? L("出口已失效，已阻止") : model.exitTitle(choice))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold))
-            }
-            .font(.system(size: 13, weight: .medium))
-            .foregroundStyle(missing ? Color.weaveError : Color.weaveInk)
-            .padding(.horizontal, 12)
-            .frame(height: 30)
-            .background(Color.weaveSurfaceVariant.opacity(0.6), in: Capsule())
-            .contentShape(Capsule())
+            AtMost(width: 240) { WeaveChip(text: missing ? L("出口已失效，已阻止") : model.exitTitle(choice), chosen: choice != .main, missing: missing) }
         }
-        .buttonStyle(.plain)
-        .frame(maxWidth: 260, alignment: .trailing)
+        .buttonStyle(WeaveTapFeedback())
         .popover(isPresented: $choosing, arrowEdge: .bottom) {
             ExitList(model: model, choice: choice) { value in
                 select(value)
@@ -47,7 +34,7 @@ private struct ExitList: View {
                 .textFieldStyle(.plain)
                 .padding(.horizontal, 11)
                 .frame(height: 34)
-                .background(Color.weaveCanvas, in: RoundedRectangle(cornerRadius: 10))
+                .background(Color.weaveHover, in: RoundedRectangle(cornerRadius: 10))
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 3) {
                     option(L("默认出口"), .main)
@@ -97,10 +84,10 @@ private struct ExitList: View {
             .foregroundStyle(Color.weaveInk)
             .padding(.horizontal, 11)
             .frame(minHeight: 30)
-            .background(value == choice ? Color.weavePrimaryContainer : .clear, in: RoundedRectangle(cornerRadius: 8))
+            .weaveHover(radius: 8, resting: value == choice ? .weaveSelection : .clear)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(WeaveTapFeedback())
     }
 }
 

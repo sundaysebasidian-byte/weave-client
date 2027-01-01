@@ -225,7 +225,9 @@ final class AppUpdater: ObservableObject {
         let root = Self.root
         if FileManager.default.fileExists(atPath: root.path) { try FileManager.default.removeItem(at: root) }
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        let (temporary, response) = try await URLSession.shared.download(from: release.url)
+        let session = URLSession(configuration: .ephemeral)
+        defer { session.finishTasksAndInvalidate() }
+        let (temporary, response) = try await session.download(from: release.url)
         guard (response as? HTTPURLResponse)?.statusCode == 200 else {
             throw WeaveMacError.message("下载更新失败，请稍后再试")
         }

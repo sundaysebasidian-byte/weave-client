@@ -440,12 +440,12 @@ struct HomeScreenTests {
             throw WeaveMacError.message("No system commands expected")
         })
         let model = AppModel(vault: vault, core: MihomoController(systemProxy: proxy), defaults: defaults)
-        try await render(MiniStatus(model: model), size: NSSize(width: 328, height: 136), appearance: .aqua,
+        try await render(MiniStatus(model: model), size: NSSize(width: 328, height: 190), appearance: .aqua,
                    to: directory.appendingPathComponent("mini.png"))
         defaults.set(true, forKey: "weave.macos.app-lock")
         let locked = AppModel(vault: vault, core: MihomoController(systemProxy: proxy), defaults: defaults)
         #expect(locked.preferences.locked)
-        try await render(MiniStatus(model: locked), size: NSSize(width: 328, height: 136), appearance: .darkAqua,
+        try await render(MiniStatus(model: locked), size: NSSize(width: 328, height: 190), appearance: .darkAqua,
                    to: directory.appendingPathComponent("mini-locked.png"))
         defaults.set(false, forKey: "weave.macos.app-lock")
         let first = vault.subscriptions[0].id, second = vault.subscriptions[1].id
@@ -462,11 +462,12 @@ struct HomeScreenTests {
                 (.routes, AnyView(RoutesView())),
                 (.subscriptions, AnyView(SubscriptionsView(addSubscription: {}))),
                 (.diagnostics, AnyView(DiagnosticsView(active: false))),
+                (.transfer, AnyView(TransferView())),
                 (.settings, AnyView(SettingsView())),
             ]
             for (destination, page) in pages {
                 for appearance in language == .zhHans ? [NSAppearance.Name.aqua, .darkAqua] : [.aqua] {
-                    let height: CGFloat = destination == .settings || destination == .routes ? 1900 : 720
+                    let height: CGFloat = destination == .routes ? 1500 : destination == .settings ? 1000 : 720
                     try await render(WeaveShell(destination: .constant(destination)) { page.padding(.top, 52) }
                         .environment(\.layoutDirection, language == .ar ? .rightToLeft : .leftToRight)
                         .environmentObject(model).environmentObject(vault),
@@ -479,6 +480,52 @@ struct HomeScreenTests {
         Localization.current = .zhHans
         model.preferences.language = .zhHans
         defer { WeavePalette.current = .system }
+        for (name, tab) in [("connection", SettingsView.Tab.connection), ("network", .network), ("about", .about)] {
+            try await render(WeaveShell(destination: .constant(.settings), showUpdate: {}) {
+                SettingsView(tab: .constant(tab)).padding(.top, 52)
+            }.environmentObject(model).environmentObject(vault),
+                size: NSSize(width: 1080, height: 860), appearance: .aqua,
+                to: directory.appendingPathComponent("tab-\(name).png"))
+        }
+        let found = NetworkCheck.Exit(ipv4: "203.0.113.24", ipv6: nil, country: "新加坡", city: "Singapore", network: "Example Networks")
+        var answers: [String: NetworkCheck.SiteResult] = [:]
+        for (index, site) in NetworkCheck.sites.enumerated() {
+            answers[site.id] = index == 3 ? .limited(status: 403) : index == 4 ? .unreachable : .reachable(milliseconds: 86 + index * 90, country: nil)
+        }
+        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+            try await render(WeaveShell(destination: .constant(.diagnostics)) {
+                WeavePage {
+                    PageHeader(title: "检测")
+                    NetworkCheckView(exit: found, names: true, sites: answers)
+                }.padding(.top, 52)
+            }.environmentObject(model), size: NSSize(width: 1080, height: 720), appearance: appearance,
+                to: directory.appendingPathComponent("checked-\(appearance == .aqua ? "light" : "dark").png"))
+        }
+        let sheets: [(String, CGFloat, AnyView)] = [
+            ("add", 480, AnyView(DirectSubscriptionImportSheet())),
+            ("edit", 680, AnyView(SubscriptionEditorSheet(subscription: vault.subscriptions[0]))),
+            ("options", 440, AnyView(SubscriptionOptionsSheet(subscription: vault.subscriptions[0]))),
+            ("nodes", 500, AnyView(NodeSheet(subscription: vault.subscriptions[0]))),
+            ("account", 380, AnyView(ProfileAccountSheet())),
+            ("guide", 520, AnyView(PermissionGuide())),
+            ("update", 440, AnyView(UpdateSheet(version: "0.5.0") {})),
+        ]
+        for (name, width, sheet) in sheets {
+            for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+                try await render(sheet.frame(maxHeight: .infinity, alignment: .top).environmentObject(model).environmentObject(vault),
+                                 size: NSSize(width: width, height: 560), appearance: appearance,
+                                 to: directory.appendingPathComponent("sheet-\(name)-\(appearance == .aqua ? "light" : "dark").png"))
+            }
+        }
+        let blank = AppModel(vault: SubscriptionVault(directory: scratch.appendingPathComponent("empty"), keyStore: MemoryKey()),
+                             core: MihomoController(systemProxy: proxy), defaults: defaults)
+        for (name, destination, page) in [("subscriptions", MacDestination.subscriptions, AnyView(SubscriptionsView(addSubscription: {}))),
+                                          ("routes", .routes, AnyView(RoutesView()))] {
+            try await render(WeaveShell(destination: .constant(destination)) { page.padding(.top, 52) }
+                .environmentObject(blank).environmentObject(blank.vault),
+                size: NSSize(width: 1080, height: 720), appearance: .aqua,
+                to: directory.appendingPathComponent("empty-\(name).png"))
+        }
         for palette in [WeavePalette.sunrise, .waterLilies, .poppy, .twilight] {
             WeavePalette.current = palette
             for appearance in palette == .twilight ? [NSAppearance.Name.aqua, .darkAqua] : [.aqua] {
@@ -487,6 +534,10 @@ struct HomeScreenTests {
                     size: NSSize(width: 1080, height: 720), appearance: appearance,
                     to: directory.appendingPathComponent("painted-settings-\(palette)-\(appearance == .aqua ? "light" : "dark").png"))
             }
+            try await render(WeaveShell(destination: .constant(.transfer)) { TransferView().padding(.top, 52) }
+                .environment(\.weavePage, .transfer).environmentObject(model).environmentObject(vault),
+                size: NSSize(width: 1080, height: 720), appearance: .aqua,
+                to: directory.appendingPathComponent("painted-transfer-\(palette).png"))
         }
     }
 

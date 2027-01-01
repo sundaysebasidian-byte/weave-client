@@ -82,16 +82,41 @@ struct WeaveColors: Equatable {
         secondaryContainer: 0x24272C, surfaceVariant: 0x24272C, teal: 0x6FD3A8, canvas: 0x0C0D10,
         paper: 0x191B1F, muted: 0xA3A9B3, stroke: 0x2B2D33, good: 0x6FD3A8, error: 0xFFB4AB)
 
+    private static func mix(_ first: UInt32, _ second: UInt32, _ weight: Double) -> UInt32 {
+        var result: UInt32 = 0
+        for shift in [16, 8, 0] as [UInt32] {
+            let value = Double(first >> shift & 0xFF) * (1 - weight) + Double(second >> shift & 0xFF) * weight
+            result |= UInt32(value.rounded()) << shift
+        }
+        return result
+    }
+
+    private var isDark: Bool { (canvas >> 16 & 0xFF) + (canvas >> 8 & 0xFF) + (canvas & 0xFF) < 3 * 0x80 }
+
+    // Derived from Android's colours for the parts only the Mac has: the rail and the pointer.
+    /// The rail sits one quiet step away from the page.
+    var rail: UInt32 { isDark ? Self.mix(canvas, 0xFFFFFF, 0.06) : Self.mix(canvas, primary, 0.045) }
+    /// Icons, switches and threads that carry a choice.
+    var accent: UInt32 {
+        switch self {
+        case .minimalLight: 0x2E5871
+        case .minimalDark: 0x9CC4DA
+        default: primary
+        }
+    }
+    /// Behind the chosen row.
+    var selection: UInt32 {
+        switch self {
+        case .minimalLight: 0xC1D3DF
+        case .minimalDark: 0x2F3E47
+        default: primaryContainer
+        }
+    }
+    /// A wash under the pointer and inside fields, over any surface.
+    var hover: UInt32 { Self.mix(paper, ink, isDark ? 0.07 : 0.055) }
+
     static func art(ink: UInt32, accent: UInt32, lavender: UInt32, canvas: UInt32, paper: UInt32,
                     muted: UInt32, good: UInt32, dark: Bool) -> WeaveColors {
-        func mix(_ first: UInt32, _ second: UInt32, _ weight: Double) -> UInt32 {
-            var result: UInt32 = 0
-            for shift in [16, 8, 0] as [UInt32] {
-                let value = Double(first >> shift & 0xFF) * (1 - weight) + Double(second >> shift & 0xFF) * weight
-                result |= UInt32(value.rounded()) << shift
-            }
-            return result
-        }
         return WeaveColors(
             ink: ink, primary: dark ? accent : ink, onPrimary: dark ? canvas : paper,
             primaryContainer: dark ? mix(accent, canvas, 0.6) : mix(accent, paper, 0.45),
@@ -117,6 +142,10 @@ enum WeaveColorRole: String, CaseIterable, Sendable {
     case stroke = "Stroke"
     case good = "Good"
     case error = "Error"
+    case rail = "Rail"
+    case accent = "Accent"
+    case selection = "Selection"
+    case hover = "Hover"
 
     var key: KeyPath<WeaveColors, UInt32> {
         switch self {
@@ -133,6 +162,10 @@ enum WeaveColorRole: String, CaseIterable, Sendable {
         case .stroke: \.stroke
         case .good: \.good
         case .error: \.error
+        case .rail: \.rail
+        case .accent: \.accent
+        case .selection: \.selection
+        case .hover: \.hover
         }
     }
 }
@@ -179,26 +212,26 @@ extension Color {
     static var weaveStroke: Color { weave(.stroke) }
     static var weaveGood: Color { weave(.good) }
     static var weaveError: Color { weave(.error) }
-    static var weaveAcid: Color { weavePrimaryContainer }
+    static var weaveRail: Color { weave(.rail) }
+    static var weaveAccent: Color { weave(.accent) }
+    static var weaveSelection: Color { weave(.selection) }
+    static var weaveHover: Color { weave(.hover) }
 
     private static func weave(_ role: WeaveColorRole) -> Color {
         Color(nsColor: WeaveDynamicColors.color(for: WeavePalette.current, role: role))
     }
 }
 
-/// Dark mode and the painted themes stay flat: no shadows or hairline borders.
+/// Every theme is flat. The two whose page is as white as the card get a hairline instead.
 struct WeaveRaised: ViewModifier {
-    @Environment(\.colorScheme) private var scheme
     let radius: CGFloat
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        let outlined = scheme == .light && WeavePalette.current.art == nil
+        let palette = WeavePalette.current
         content
             .background(Color.weavePaper, in: shape)
-            .overlay { if outlined { shape.strokeBorder(Color.weaveStroke, lineWidth: 0.5) } }
-            .shadow(color: outlined && WeavePalette.current != .paper ? Color.weavePrimary.opacity(0.10) : .clear,
-                    radius: 4, y: 2)
+            .overlay { if palette == .paper || palette == .whiteGreen { shape.strokeBorder(Color.weaveStroke, lineWidth: 0.5) } }
     }
 }
 

@@ -5,38 +5,6 @@ import WeaveCoreRuntime
 import WeaveCoreBroker
 import WeaveImport
 
-/// The field style every routing sheet shares.
-struct SheetField: View {
-    let prompt: String
-    @Binding var text: String
-    var monospaced = false
-
-    var body: some View {
-        TextField(prompt, text: $text)
-            .textFieldStyle(.plain)
-            .font(.system(size: 13, design: monospaced ? .monospaced : .default))
-            .padding(.horizontal, 12)
-            .frame(height: 38)
-            .background(Color.weaveCanvas, in: RoundedRectangle(cornerRadius: 12))
-    }
-}
-
-struct SheetFrame<Content: View>: View {
-    let title: String
-    var width: CGFloat = 480
-    @ViewBuilder var content: () -> Content
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text(L(title)).font(.system(size: 21, weight: .semibold)).foregroundStyle(Color.weaveInk)
-            content()
-        }
-        .padding(22)
-        .frame(width: width)
-        .background(Color.weavePaper)
-    }
-}
-
 // MARK: Policy groups
 
 struct GroupsSection: View {
@@ -44,28 +12,30 @@ struct GroupsSection: View {
     @State private var editing: CustomGroup?
 
     var body: some View {
-        WeaveGroup(title: "我的策略组", action: ("新建策略组", { editing = CustomGroup(name: "") }), growing: true) {
-            if model.routing.groups.isEmpty { WeaveEmpty(text: "把任意订阅的节点编成一组当作出口，也可以设置链式代理") }
-            ForEach(model.routing.groups) { group in
-                WeaveRow(title: group.name, subtitle: summary(group), verbatim: true) {
-                    Image(systemName: group.entry == nil ? "square.stack.3d.up" : "link")
-                } trailing: {
-                    let main = model.routing.mainGroup == group.id
-                    Button(L(main ? "默认出口" : "设为默认")) { model.setMainGroup(main ? nil : group.id) }
-                        .buttonStyle(.plain)
-                        .font(.system(size: 12, weight: main ? .semibold : .regular))
+        WeaveRow("point.3.connected.trianglepath.dotted", "策略组", subtitle: "把任意订阅的节点编成一组当作出口，也可以设置链式代理") {
+            WeaveIconButton(symbol: "plus", label: "新建策略组") { editing = CustomGroup(name: "") }
+        }
+        .sheet(item: $editing) { GroupSheet(group: $0).environmentObject(model) }
+        ForEach(model.routing.groups) { group in
+            WeaveRow(title: group.name, subtitle: summary(group), verbatim: true, nested: true) {
+                Image(systemName: group.entry == nil ? "square.stack.3d.up" : "link")
+            } trailing: {
+                let main = model.routing.mainGroup == group.id
+                Button { model.setMainGroup(main ? nil : group.id) } label: {
+                    Text(L(main ? "默认出口" : "设为默认"))
+                        .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(main ? Color.weaveInk : Color.weaveMuted)
                         .padding(.horizontal, 10)
                         .frame(height: 28)
-                        .background(main ? Color.weavePrimaryContainer : .clear, in: Capsule())
-                    WeaveIconButton(symbol: "slider.horizontal.3", label: "编辑") { editing = group }
-                    WeaveIconButton(symbol: "trash", label: "删除", destructive: true) { model.removeGroup(group.id) }
-                        .disabled(model.routing.groupInUse(group.id))
-                        .help(L(model.routing.groupInUse(group.id) ? "策略组仍被引用，请先更换出口" : "删除"))
+                        .weaveHover(radius: 9, resting: main ? .weaveSelection : .clear)
                 }
+                .buttonStyle(WeaveTapFeedback())
+                WeaveIconButton(symbol: "slider.horizontal.3", label: "编辑") { editing = group }
+                WeaveIconButton(symbol: "trash", label: "删除", destructive: true) { model.removeGroup(group.id) }
+                    .disabled(model.routing.groupInUse(group.id))
+                    .help(L(model.routing.groupInUse(group.id) ? "策略组仍被引用，请先更换出口" : "删除"))
             }
         }
-        .sheet(item: $editing) { GroupSheet(group: $0).environmentObject(model) }
     }
 
     private func summary(_ group: CustomGroup) -> String {
@@ -103,7 +73,6 @@ private struct GroupSheet: View {
             if let problem { Text(problem).font(.system(size: 12)).foregroundStyle(Color.weaveError) }
             HStack {
                 Spacer()
-                Button(L("取消")) { dismiss() }.keyboardShortcut(.cancelAction)
                 Button(L("保存"), action: save)
                     .buttonStyle(.weavePrimary)
                     .keyboardShortcut(.defaultAction)
@@ -147,7 +116,7 @@ private struct GroupSheet: View {
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: chosen ? "checkmark.circle.fill" : "circle")
-                    .foregroundStyle(chosen ? Color.weaveInk : Color.weaveMuted)
+                    .foregroundStyle(chosen ? Color.weaveAccent : Color.weaveMuted)
                 Text(ClashNodeNames.display(reference.node)).font(.system(size: 13)).lineLimit(1)
                 Spacer()
             }
@@ -160,10 +129,9 @@ private struct GroupSheet: View {
 
     private var filter: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Picker(L("订阅"), selection: Binding(get: { group.filter?.subscription }, set: { id in
-                if let id { group.filter?.subscription = id }
-            })) {
-                ForEach(model.subscriptions) { Text($0.name).tag(Optional($0.id)) }
+            SheetChoice(title: "订阅") {
+                WeaveMenu(label: "订阅", values: model.subscriptions.map(\.id), selected: group.filter?.subscription ?? UUID(),
+                          title: { id in model.subscriptions.first { $0.id == id }?.name ?? L("请选择") }) { group.filter?.subscription = $0 }
             }
             SheetField(prompt: L("包含（用逗号分隔，留空为全部）"), text: Binding(
                 get: { group.filter?.include ?? "" }, set: { group.filter?.include = $0 }))
@@ -185,13 +153,12 @@ private struct GroupSheet: View {
         }
         let missing = group.selected.map { !available.contains($0) } ?? false
         return VStack(alignment: .leading, spacing: 6) {
-            Picker(L("使用的节点"), selection: $group.selected) {
-                Text(L("第一个可用节点")).tag(NodeRef?.none)
-                if missing, let selected = group.selected {
-                    Text(L("不可用：%@", ClashNodeNames.display(selected.node)))
-                        .tag(Optional(selected))
-                }
-                ForEach(found, id: \.self) { Text(ClashNodeNames.display($0.node)).tag(Optional($0)) }
+            SheetChoice(title: "使用的节点") {
+                WeaveMenu(label: "使用的节点", values: [nil] + found.map(Optional.some), selected: group.selected, title: { node in
+                    guard let node else { return L("第一个可用节点") }
+                    let name = ClashNodeNames.display(node.node)
+                    return missing && node == group.selected ? L("不可用：%@", name) : name
+                }) { group.selected = $0 }
             }
             if missing {
                 Text(L("固定节点不可用；选择新节点或第一个可用节点。"))
@@ -235,7 +202,7 @@ private struct GroupSheet: View {
     }
 
     private func nodeMenu(_ title: String, none: Bool, pick: @escaping (NodeRef?) -> Void) -> some View {
-        Menu(title) {
+        Menu {
             if none { Button(L("不使用")) { pick(nil) } }
             ForEach(model.subscriptions) { subscription in
                 Menu(subscription.name) {
@@ -244,8 +211,13 @@ private struct GroupSheet: View {
                     }
                 }
             }
+        } label: {
+            AtMost(width: 260) { WeaveChip(text: title) }
         }
-        .frame(maxWidth: 260, alignment: .trailing)
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
     }
 
     private func save() {
@@ -278,37 +250,36 @@ struct RuleSetsSection: View {
     @State private var importing = false
 
     var body: some View {
-        WeaveGroup(title: "远程规则集", action: ("添加规则集", { adding = true }), growing: true) {
-            if model.routing.ruleSets.isEmpty { WeaveEmpty(text: "订阅一个 HTTPS 规则列表，优先级在本地规则之后") }
-            ForEach(model.routing.ruleSets) { set in
-                WeaveRow(title: set.name, subtitle: summary(set), verbatim: true) {
-                    Image(systemName: "list.bullet.rectangle")
-                } trailing: {
-                    ExitPicker(choice: set.exit) { exit in update(set) { $0.exit = exit } }
-                    Toggle("", isOn: Binding(get: { set.enabled }, set: { value in update(set) { $0.enabled = value } }))
-                        .toggleStyle(.switch)
-                        .controlSize(.mini)
-                        .labelsHidden()
-                    if model.refreshingRuleSets.contains(set.id) {
-                        ProgressView().controlSize(.small).frame(width: 30, height: 30)
-                    } else {
-                        WeaveIconButton(symbol: "arrow.clockwise", label: "更新") {
-                            Task { await model.refreshRuleSet(set.id) }
-                        }
-                    }
-                    WeaveIconButton(symbol: "trash", label: "删除", destructive: true) { model.removeRuleSet(set.id) }
-                }
-            }
-            if !model.ruleSetMessage.isEmpty, !adding {
-                Text(model.ruleSetMessage).font(.system(size: 12)).foregroundStyle(Color.weaveError)
-            }
-            WeaveRow("square.and.arrow.down", "从 Clash 配置导入规则",
-                     subtitle: "读取配置里的 rules 和 rule-providers") {
-                Button(L("导入")) { importing = true }
+        WeaveRow("list.bullet.rectangle", "远程规则集", subtitle: "订阅一个 HTTPS 规则列表，优先级在本地规则之后") {
+            WeaveIconMenu(symbol: "plus", label: "添加规则集") {
+                Button(L("添加规则集"), systemImage: "link") { adding = true }
+                Button(L("从 Clash 配置导入规则"), systemImage: "square.and.arrow.down") { importing = true }
             }
         }
         .sheet(isPresented: $adding) { RuleSetSheet().environmentObject(model) }
         .sheet(isPresented: $importing) { ClashImportSheet().environmentObject(model) }
+        ForEach(model.routing.ruleSets) { set in
+            WeaveRow(title: set.name, subtitle: summary(set), verbatim: true, nested: true) {
+                Image(systemName: "list.bullet.rectangle")
+            } trailing: {
+                ExitPicker(choice: set.exit) { exit in update(set) { $0.exit = exit } }
+                Toggle("", isOn: Binding(get: { set.enabled }, set: { value in update(set) { $0.enabled = value } }))
+                    .toggleStyle(.switch)
+                    .controlSize(.mini)
+                    .labelsHidden()
+                if model.refreshingRuleSets.contains(set.id) {
+                    ProgressView().controlSize(.small).frame(width: 30, height: 30)
+                } else {
+                    WeaveIconButton(symbol: "arrow.clockwise", label: "更新") {
+                        Task { await model.refreshRuleSet(set.id) }
+                    }
+                }
+                WeaveIconButton(symbol: "trash", label: "删除", destructive: true) { model.removeRuleSet(set.id) }
+            }
+        }
+        if !model.ruleSetMessage.isEmpty, !adding {
+            Text(model.ruleSetMessage).font(.system(size: 12)).foregroundStyle(Color.weaveError)
+        }
     }
 
     private func summary(_ set: RemoteRuleSet) -> String {
@@ -339,18 +310,13 @@ private struct RuleSetSheet: View {
             SheetField(prompt: L("名称"), text: $name)
             SheetField(prompt: "https://", text: $url, monospaced: true)
             WeaveSegments(values: RuleSets.Behavior.allCases, title: { RemoteRuleSet.title($0) }, selected: behavior) { behavior = $0 }
-            HStack {
-                Text(L("出口")).font(.system(size: 14)).foregroundStyle(Color.weaveInk)
-                Spacer()
-                ExitPicker(choice: exit) { exit = $0 }
-            }
+            SheetChoice(title: "出口") { ExitPicker(choice: exit) { exit = $0 } }
             if !model.ruleSetMessage.isEmpty {
                 Text(model.ruleSetMessage).font(.system(size: 12)).foregroundStyle(Color.weaveError)
             }
             HStack {
                 if busy { ProgressView().controlSize(.small) }
                 Spacer()
-                Button(L("取消")) { dismiss() }.keyboardShortcut(.cancelAction)
                 Button(L("添加"), action: add)
                     .buttonStyle(.weavePrimary)
                     .disabled(busy || url.trimmingCharacters(in: .whitespaces).isEmpty)
@@ -393,7 +359,6 @@ private struct ClashImportSheet: View {
                 Button(L("选择文件"), action: chooseFile).disabled(busy)
                 if busy { ProgressView().controlSize(.small) }
                 Spacer()
-                Button(L("关闭")) { dismiss() }.keyboardShortcut(.cancelAction)
                 Button(L("导入"), action: download)
                     .buttonStyle(.weavePrimary)
                     .disabled(busy || url.trimmingCharacters(in: .whitespaces).isEmpty)

@@ -125,9 +125,12 @@ struct WeaveStrands: View, Equatable {
     let stage: WeaveStage
     var parted = false
     var active = true
+    /// The home page: a warp behind the stroke, or the painting. Elsewhere it lies on plain paper.
+    var home = true
     var traffic: @MainActor () -> Int = { 0 }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.controlActiveState) private var controlState
+    @Environment(\.pageShown) private var pageShown
     @State private var motion = StrandMotion()
     @State private var resting = false
     @State private var visits = 0
@@ -139,7 +142,7 @@ struct WeaveStrands: View, Equatable {
     }
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: frameInterval, paused: !active || reduceMotion || resting)) { timeline in
+        TimelineView(.animation(minimumInterval: frameInterval, paused: !active || !pageShown || reduceMotion || resting)) { timeline in
             Canvas { context, size in
                 let values = motion.advance(to: timeline.date, stage: stage, parted: parted, animated: !reduceMotion, traffic: traffic())
                 draw(context, size, values, clock: motion.clock, stroke: motion.stroke)
@@ -149,8 +152,8 @@ struct WeaveStrands: View, Equatable {
         .onHover { if $0 { visits += 1 } }
         // Every frame wakes the processor, so the stroke moves when something happens, when the window
         // comes forward or when the pointer visits it, and then lies still.
-        .task(id: Wake(stage: stage, parted: parted, active: active, focused: controlState != .inactive, reduced: reduceMotion, visits: visits)) {
-            guard active, !reduceMotion else { return }
+        .task(id: Wake(stage: stage, parted: parted, active: active && pageShown, focused: controlState != .inactive, reduced: reduceMotion, visits: visits)) {
+            guard active, pageShown, !reduceMotion else { return }
             let seconds = stage == .frayed ? 1.9 : (controlState == .inactive || ProcessInfo.processInfo.isLowPowerModeEnabled ? 3.0 : 7)
             motion.wake(for: seconds)
             resting = false
@@ -162,7 +165,8 @@ struct WeaveStrands: View, Equatable {
     /// The stroke drifts slowly at rest, so it needs fewer frames.
     private var frameInterval: Double { stage == .idle ? 1.0 / 12 : 1.0 / 30 }
 
-    private var art: MonetArt? { WeavePalette.current.art }
+    /// Only the home page lets the stroke lie on the painting.
+    private var art: MonetArt? { home ? WeavePalette.current.art : nil }
     private var line: Color { art == nil ? .weavePrimary : .weaveCanvasInk }
 
     /// Also exercised by the deterministic native-render replay (without changing system motion preferences).
@@ -181,10 +185,13 @@ struct WeaveStrands: View, Equatable {
         let ink = stage == .frayed ? (art == nil ? Color.weaveMuted.opacity(0.5) : .weaveCanvasInk.opacity(0.7)) : line
 
         if art == nil {
-            drawWarp(context, size)
-            drawCompanions(context, stroke, x0: layout.x0, x1: layout.x1, window: layout.window,
-                           amount: writing ? values.reveal : 1, clock: t,
-                           limit: values.part > 0.5 ? min(stroke.drawn, stroke.index(forCanonical: OneStroke.count / 2)) : stroke.drawn)
+            if home { drawWarp(context, size) }
+            // In a small mark the loose threads would only blur the stroke.
+            if h >= 50 {
+                drawCompanions(context, stroke, x0: layout.x0, x1: layout.x1, window: layout.window,
+                               amount: writing ? values.reveal : 1, clock: t,
+                               limit: values.part > 0.5 ? min(stroke.drawn, stroke.index(forCanonical: OneStroke.count / 2)) : stroke.drawn)
+            }
         }
 
         // Avoid an offscreen layer altogether when there is no visible crossing.

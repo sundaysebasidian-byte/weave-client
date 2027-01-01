@@ -29,7 +29,7 @@ struct ContentView: View {
         // Otherwise SwiftUI draws the toolbar's own material over the rail and the paintings.
         .toolbarBackground(.hidden, for: .windowToolbar)
         .modifier(NoWindowTitle())
-        .tint(.weaveTeal)
+        .tint(.weaveAccent)
         .frame(minWidth: 900, minHeight: 620)
     }
 }
@@ -81,25 +81,40 @@ private struct LockView: View {
 private struct MainView: View {
     @EnvironmentObject private var vault: SubscriptionVault
     @EnvironmentObject private var model: AppModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var destination: MacDestination
+    @State private var settingsTab = SettingsView.Tab.general
     @State private var showImporter = false
     @State private var showGuide = false
-    /// Pages are built when first opened and then keep their place.
+    @State private var showUpdate = false
+    /// Pages are built when first opened and keep their place for a while.
     @State private var opened: Set<MacDestination> = []
 
     var body: some View {
-        WeaveShell(destination: $destination) {
+        WeaveShell(destination: $destination, showUpdate: readyVersion == nil ? nil : { showUpdate = true }) {
             ZStack {
                 retainedPage(ConnectionView(exit: model.core.live.exit, manager: model.core.serviceManager, active: destination == .connection, addSubscription: add,
-                                            open: { destination = $0 }), for: .connection)
+                                            open: { destination = $0 }, openConnectionSettings: {
+                                                settingsTab = .connection
+                                                destination = .settings
+                                            }), for: .connection)
                 retainedPage(RoutesView(active: destination == .routes), for: .routes)
                 retainedPage(SubscriptionsView(addSubscription: add), for: .subscriptions)
                 retainedPage(TransferView(), for: .transfer)
                 retainedPage(DiagnosticsView(active: destination == .diagnostics), for: .diagnostics)
-                retainedPage(SettingsView(active: destination == .settings), for: .settings)
+                retainedPage(SettingsView(active: destination == .settings, tab: $settingsTab), for: .settings)
             }
         }
-        .onChange(of: destination, initial: true) { _, page in opened.insert(page) }
+        .task(id: destination) {
+            opened.insert(destination)
+            // A page left alone gives its memory back. Diagnostics stays, as it holds results.
+            guard (try? await Task.sleep(for: .seconds(45))) != nil else { return }
+            let kept = opened.intersection([destination, .connection, .diagnostics])
+            guard kept != opened else { return }
+            opened = kept
+            try? await Task.sleep(for: .seconds(1))
+            WindowPresence.returnFreedMemory()
+        }
         .safeAreaInset(edge: .top, spacing: 0) { notices }
         .sheet(isPresented: $showGuide) {
             PermissionGuide().environmentObject(model)
@@ -118,10 +133,13 @@ private struct MainView: View {
         .sheet(item: Binding(get: { showImporter ? nil : model.accountRequest }, set: { model.accountRequest = $0 })) { _ in
             ProfileAccountSheet().environmentObject(model)
         }
-        .transaction { transaction in
-            transaction.animation = nil
-            transaction.disablesAnimations = true
+        .sheet(isPresented: $showUpdate) {
+            UpdateSheet(version: readyVersion ?? "") { model.updater.installAndRestart() }
         }
+    }
+
+    private var readyVersion: String? {
+        if case let .ready(version) = model.updater.state { version } else { nil }
     }
 
     private func add() {
@@ -129,73 +147,39 @@ private struct MainView: View {
         showImporter = true
     }
 
-    @ViewBuilder private var notices: some View {
-        if let error = vault.lastError {
-            Label(L(error), systemImage: "exclamationmark.lock.fill")
-                .font(.callout)
-                .foregroundStyle(.red)
-                .padding()
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.weaveCanvas)
-        }
-        if let notice = model.selectionIssue ?? model.selectionNotice {
-            Label(L(notice), systemImage: "exclamationmark.triangle")
-                .font(.callout)
-                .padding(12)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.weaveCanvas)
-        }
-        if let issue = model.updater.installationIssue {
-            HStack(spacing: 12) {
-                Text(issue).font(.callout).fixedSize(horizontal: false, vertical: true)
-                Spacer()
-                Button(L("检查更新")) { Task { await model.updater.check() } }
-                WeaveIconButton(symbol: "xmark", label: "关闭") { model.updater.dismissInstallationIssue() }
+    private var blocked: Bool { model.core.blocking && (model.core.state == .stopped || model.core.state == .failed) }
+    private var stale: Bool { model.reconnectNeeded && model.core.state.isConnected }
+
+    private var notices: some View {
+        VStack(spacing: 0) {
+            if let error = vault.lastError {
+                NoticeBar(symbol: "exclamationmark.lock", text: L(error), failed: true) { EmptyView() }
             }
-            .foregroundStyle(Color.weaveInk)
-            .padding(.vertical, 8)
-            .padding(.horizontal, 16)
-            .weaveRaised(radius: 18)
-            .padding(.top, 8)
-        }
-        if case let .ready(version) = model.updater.state {
-            HStack(spacing: 12) {
-                Text(L("%@ 已下载，重启后生效", version)).font(.callout)
-                Button(L("重启并安装")) { model.updater.installAndRestart() }.buttonStyle(.weavePrimary)
+            if let notice = model.selectionIssue ?? model.selectionNotice {
+                NoticeBar(symbol: "exclamationmark.triangle", text: L(notice)) { EmptyView() }
             }
-            .foregroundStyle(Color.weaveInk)
-            .padding(.vertical, 8)
-            .padding(.horizontal, 16)
-            .weaveRaised(radius: 24)
-            .padding(.top, 8)
-            .frame(maxWidth: .infinity)
-        }
-        if model.tunEnabled { ServiceBlockedNotice(manager: model.core.serviceManager) }
-        if model.core.blocking, model.core.state == .stopped || model.core.state == .failed {
-            HStack(spacing: 12) {
-                Text(L("断网保护生效中：除本地网络外已暂停联网")).font(.callout)
-                Button(L("解除")) { model.releaseBlock() }.buttonStyle(.weavePrimary)
+            if let issue = model.updater.installationIssue {
+                NoticeBar(symbol: "arrow.triangle.2.circlepath", text: issue) {
+                    Button(L("检查更新")) { Task { await model.updater.check() } }
+                    WeaveIconButton(symbol: "xmark", label: "关闭") { model.updater.dismissInstallationIssue() }
+                }
             }
-            .foregroundStyle(Color.weaveInk)
-            .padding(.vertical, 8)
-            .padding(.horizontal, 16)
-            .weaveRaised(radius: 24)
-            .padding(.top, 8)
-            .frame(maxWidth: .infinity)
-        }
-        if model.reconnectNeeded, model.core.state.isConnected {
-            HStack(spacing: 12) {
-                Text(L("设置已改动，重新连接后生效")).font(.callout)
-                Button(L("重新连接")) { model.reconnect() }.buttonStyle(.weavePrimary)
-                    .disabled(model.nodeCacheLoading || model.selectionIssue != nil)
+            if model.tunEnabled { ServiceBlockedNotice(manager: model.core.serviceManager) }
+            if blocked {
+                NoticeBar(symbol: "shield", text: L("断网保护生效中：除本地网络外已暂停联网")) {
+                    Button(L("解除")) { model.releaseBlock() }.buttonStyle(.weavePrimary)
+                }
             }
-            .foregroundStyle(Color.weaveInk)
-            .padding(.vertical, 8)
-            .padding(.horizontal, 16)
-            .weaveRaised(radius: 24)
-            .padding(.top, 8)
-            .frame(maxWidth: .infinity)
+            if stale {
+                NoticeBar(symbol: "arrow.clockwise", text: L("设置已改动，重新连接后生效")) {
+                    Button(L("重新连接")) { model.reconnect() }.buttonStyle(.weavePrimary)
+                        .disabled(model.nodeCacheLoading || model.selectionIssue != nil)
+                }
+            }
         }
+        .animation(reduceMotion ? nil : .snappy(duration: 0.28),
+                   value: [vault.lastError != nil, (model.selectionIssue ?? model.selectionNotice) != nil,
+                           model.updater.installationIssue != nil, blocked, stale])
     }
 
     @ViewBuilder private func retainedPage<Content: View>(
@@ -207,12 +191,40 @@ private struct MainView: View {
                 // The painted themes draw their picture once behind every page.
                 .background(WeavePalette.current.art == nil ? Color.weaveCanvas : .clear)
                 .environment(\.weavePage, item)
-                .opacity(destination == item ? 1 : 0)
+                .environment(\.pageShown, destination == item)
+                // Only the opacity moves, so a page never slides or resizes into place.
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.16)) { $0.opacity(destination == item ? 1 : 0) }
                 .allowsHitTesting(destination == item)
                 .disabled(destination != item)
                 .accessibilityHidden(destination != item)
                 .zIndex(destination == item ? 1 : 0)
         }
+    }
+}
+
+/// Something that needs attention, above every page.
+struct NoticeBar<Actions: View>: View {
+    let symbol: String
+    let text: String
+    var failed = false
+    @ViewBuilder var actions: () -> Actions
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: symbol).foregroundStyle(failed ? Color.weaveError : .weaveAccent)
+            Text(text).font(.system(size: 13)).fixedSize(horizontal: false, vertical: true)
+            actions()
+        }
+        .foregroundStyle(Color.weaveInk)
+        .buttonStyle(.weaveSoft)
+        .frame(minHeight: 34)
+        .padding(.vertical, 6)
+        .padding(.horizontal, 16)
+        .weaveRaised(radius: 23)
+        .padding(.top, 8)
+        .padding(.horizontal, 24)
+        .frame(maxWidth: .infinity)
+        .transition(.move(edge: .top).combined(with: .opacity))
     }
 }
 
@@ -224,6 +236,7 @@ private struct ConnectionView: View {
     let active: Bool
     let addSubscription: @MainActor () -> Void
     let open: @MainActor (MacDestination) -> Void
+    let openConnectionSettings: @MainActor () -> Void
 
     var body: some View {
         let core = model.core
@@ -244,43 +257,74 @@ private struct ConnectionView: View {
             selectNode: { model.selectNode($0) }, selectGroup: { model.setMainGroup($0) }, setTun: { model.setTunEnabled($0) },
             setMode: { mode in model.updateRouting { $0.mode = mode } }, measure: { model.core.measureLatency() },
             installService: { Task { await model.installTunAndRetry() } },
-            addSubscription: addSubscription, open: open
+            addSubscription: addSubscription, open: open, openConnectionSettings: openConnectionSettings
         ), active: active && presence.visible, live: active && presence.visible ? live : nil)
         .onChange(of: active && presence.visible, initial: true) { _, watching in live.watch(.home, watching) }
         .onDisappear { live.watch(.home, false) }
     }
 }
 
+/// The downloaded version, and the one step left.
+struct UpdateSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let version: String
+    let install: () -> Void
+
+    var body: some View {
+        VStack(spacing: 12) {
+            WeaveMoment(stage: .woven, title: L("新版已备好"), detail: L("%@，签名已校验", version), height: 170) {
+                Button(L("重启并更新"), action: install).buttonStyle(.weaveLarge).keyboardShortcut(.defaultAction)
+            }
+            Button(L("以后再说")) { dismiss() }.buttonStyle(.weaveSoft).keyboardShortcut(.cancelAction)
+        }
+        .padding(28)
+        .frame(width: 440)
+        .background(Color.weavePaper)
+    }
+}
+
 private struct SubscriptionUpdatePreview: View {
     @EnvironmentObject private var model: AppModel
-    @Environment(\.dismiss) private var dismiss
     let pending: PendingSubscriptionUpdate
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text(L("检查订阅更新")).font(.title2.bold())
-            Text(pending.original.name).font(.headline)
-            Text(L("%@ → %@ 个节点 · 新增 %@ · 移除 %@", pending.original.nodeCount, pending.nodes.count, pending.added.count, pending.removed.count))
+        SheetFrame(title: "检查订阅更新", width: 520) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(pending.original.name).font(.system(size: 15, weight: .semibold))
+                Text(L("%@ → %@ 个节点 · 新增 %@ · 移除 %@", pending.original.nodeCount, pending.nodes.count, pending.added.count, pending.removed.count))
+                    .font(.system(size: 13)).foregroundStyle(Color.weaveMuted)
+            }
             if let fixed = model.selectedNodeName, model.selectedSubscriptionID == pending.id, !pending.nodes.contains(fixed) {
-                Label(L("固定节点“%@”将不可用，保存后需要重新选择出口。", ClashNodeNames.display(fixed)), systemImage: "exclamationmark.triangle")
-                    .foregroundStyle(.orange)
+                SheetNote(text: L("固定节点“%@”将不可用，保存后需要重新选择出口。", ClashNodeNames.display(fixed)), failed: true)
             }
             ScrollView {
-                VStack(alignment: .leading, spacing: 6) {
-                    ForEach(pending.added, id: \.self) { Text("＋ \(ClashNodeNames.display($0))") }
-                    ForEach(pending.removed, id: \.self) { Text("－ \(ClashNodeNames.display($0))") }
+                LazyVStack(alignment: .leading, spacing: 6) {
+                    ForEach(pending.added, id: \.self) { change("plus", $0, .weaveGood) }
+                    ForEach(pending.removed, id: \.self) { change("minus", $0, .weaveError) }
                     if pending.added.isEmpty && pending.removed.isEmpty { Text(L("节点名称未变，连接参数可能更新。")) }
-                }.frame(maxWidth: .infinity, alignment: .leading)
-            }.frame(maxHeight: 220)
-            Text(L("保存后新连接会使用新内容；当前连接保持不变。")).font(.callout).foregroundStyle(.secondary)
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(maxHeight: 220)
+            .background(Color.weaveHover, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             HStack {
+                SheetNote(text: L("保存后新连接会使用新内容；当前连接保持不变。"))
                 Spacer()
-                Button(L("取消")) { dismiss() }.keyboardShortcut(.cancelAction)
                 Button(L("保存更新")) { Task { await model.applyPendingSubscriptionUpdate() } }
+                    .buttonStyle(.weavePrimary)
                     .disabled(model.directImportBusy)
                     .keyboardShortcut(.defaultAction)
             }
-        }.padding(24).frame(width: 520)
+        }
+        .foregroundStyle(Color.weaveInk)
+    }
+
+    private func change(_ symbol: String, _ name: String, _ color: Color) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: symbol).font(.system(size: 10, weight: .bold)).foregroundStyle(color)
+            Text(ClashNodeNames.display(name)).font(.system(size: 13)).lineLimit(1)
+        }
     }
 }
 
@@ -301,27 +345,18 @@ struct SubscriptionEditorSheet: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack {
-                PageHeader(title: "编辑订阅")
-                Spacer()
-                Button(L("关闭")) { dismiss() }
-                    .buttonStyle(.plain)
-            }
-            TextField(L("订阅名称"), text: $name)
-                .textFieldStyle(.roundedBorder)
-            TextField(L("HTTPS 来源（可选）"), text: $source)
-                .textFieldStyle(.roundedBorder)
-                .font(.system(size: 12, design: .monospaced))
+        SheetFrame(title: "编辑订阅", width: 680) {
+            SheetField(prompt: L("订阅名称"), text: $name)
+            SheetField(prompt: L("HTTPS 来源（可选）"), text: $source, monospaced: true)
             TextEditor(text: $payload)
                 .font(.system(size: 12, design: .monospaced))
-                .frame(minHeight: 330)
+                .scrollContentBackground(.hidden)
                 .padding(8)
-                .background(Color.weaveCanvas, in: RoundedRectangle(cornerRadius: 14))
+                .frame(height: 320)
+                .background(Color.weaveHover, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             HStack {
-                Text(L("保存前会再次剥离 Clash 控制面字段并校验节点"))
-                    .font(.caption)
-                    .foregroundStyle(Color.weaveMuted)
+                SheetNote(text: L(message.isEmpty ? "保存前会再次剥离 Clash 控制面字段并校验节点" : message),
+                          failed: !message.isEmpty && message != "订阅已更新")
                 Spacer()
                 Button(L("保存")) {
                     Task {
@@ -331,411 +366,76 @@ struct SubscriptionEditorSheet: View {
                         if saved { dismiss() }
                     }
                 }
+                .buttonStyle(.weavePrimary)
                 .disabled(model.directImportBusy)
-                .weavePrimaryButton()
-                .frame(width: 120)
-            }
-            if !message.isEmpty {
-                Text(L(message))
-                    .font(.caption)
-                    .foregroundStyle(message == "订阅已更新" ? Color.weaveGood : Color.weaveError)
             }
         }
-        .padding(24)
-        .frame(width: 720, height: 560)
-        .background(Color.weavePaper)
     }
 }
 
-private struct DirectSubscriptionImportSheet: View {
-    @Environment(\.dismiss) private var dismiss
+struct DirectSubscriptionImportSheet: View {
     @EnvironmentObject private var model: AppModel
     @State private var subscriptionName = ""
     @State private var subscriptionLink = ""
     @State private var userAgent = ""
+    @State private var namesAgent = false
 
     private var trimmedLink: String {
         subscriptionLink.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private var importSucceeded: Bool {
-        model.directImportSucceeded
-    }
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            HStack(alignment: .top, spacing: 16) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 15)
-                        .fill(Color.weaveAcid)
-                    Image(systemName: "square.and.arrow.down")
-                        .font(.system(size: 19, weight: .bold))
-                        .foregroundStyle(Color.weaveInk)
-                }
-                .frame(width: 48, height: 48)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(L("添加订阅"))
-                        .font(.system(size: 23, weight: .black, design: .rounded))
-                        .foregroundStyle(Color.weaveInk)
-                    Text(L("导入前会校验格式和 Mihomo 节点"))
-                        .font(.caption)
-                        .foregroundStyle(Color.weaveMuted)
-                }
-                Spacer()
-                Button {
-                    dismiss()
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(Color.weaveMuted)
-                        .frame(width: 30, height: 30)
-                        .background(Color.weaveCanvas, in: Circle())
-                }
-                .buttonStyle(.plain)
-                .disabled(model.directImportBusy)
-            }
-
-            VStack(alignment: .leading, spacing: 12) {
-                WeaveSectionLabel(L("名称（可选）"))
-                TextField(L("留空则使用订阅名称"), text: $subscriptionName)
-                    .textFieldStyle(.plain)
-                    .padding(.horizontal, 14)
-                    .frame(height: 44)
-                    .background(Color.weaveCanvas, in: RoundedRectangle(cornerRadius: 13))
-
-                WeaveSectionLabel(L("订阅链接"))
-                    .padding(.top, 4)
-                TextField(L("HTTPS、分享链接、配置内容或 weave://lan/…"), text: $subscriptionLink)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 12, design: .monospaced))
-                    .padding(.horizontal, 14)
-                    .frame(height: 44)
-                    .background(Color.weaveCanvas, in: RoundedRectangle(cornerRadius: 13))
-
-                TextField(L("User-Agent（可选，仅链接订阅）"), text: $userAgent)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 12))
-                    .padding(.horizontal, 14)
-                    .frame(height: 34)
-                    .background(Color.weaveCanvas, in: RoundedRectangle(cornerRadius: 11))
-
-                Button {
-                    model.importSubscriptionURL(
-                        name: subscriptionName,
-                        rawURL: subscriptionLink,
-                        userAgent: userAgent.trimmingCharacters(in: .whitespaces)
-                    )
-                } label: {
-                    HStack {
-                        Text(L("从链接导入"))
-                        Spacer()
-                        Image(systemName: "arrow.down")
-                    }
-                    .weavePrimaryButton()
-                }
-                .buttonStyle(.plain)
-                .disabled(trimmedLink.isEmpty || model.directImportBusy)
-                .opacity(trimmedLink.isEmpty || model.directImportBusy ? 0.46 : 1)
-            }
-            .padding(17)
-            .weaveCard()
-
+        SheetFrame(title: "添加订阅", width: 480, busy: model.directImportBusy) {
+            SheetField(prompt: L("粘贴链接或配置内容"), text: $subscriptionLink, monospaced: !subscriptionLink.isEmpty)
+                .onSubmit(load)
+            SheetField(prompt: L("名称，可留空"), text: $subscriptionName)
             HStack(spacing: 12) {
-                DirectImportOption(
-                    icon: "qrcode.viewfinder",
-                    title: L("识别二维码图片"),
-                    subtitle: L("链接或配置内容")
-                ) {
-                    model.importSubscriptionQRCode(name: subscriptionName)
-                }
-                DirectImportOption(
-                    icon: "doc.badge.plus",
-                    title: L("选择配置文件"),
-                    subtitle: "Clash · sing-box · Xray · WireGuard · OpenVPN"
-                ) {
-                    model.importSubscriptionFile(name: subscriptionName)
-                }
+                option("qrcode.viewfinder", "二维码图片") { model.importSubscriptionQRCode(name: subscriptionName) }
+                option("doc.badge.plus", "配置文件") { model.importSubscriptionFile(name: subscriptionName) }
+                    .help("Clash · sing-box · Xray · WireGuard · OpenVPN")
             }
             .disabled(model.directImportBusy)
-            .opacity(model.directImportBusy ? 0.56 : 1)
-
-            if model.directImportBusy || !model.directImportMessage.isEmpty {
-                HStack(spacing: 10) {
-                    if model.directImportBusy {
-                        ProgressView()
-                            .controlSize(.small)
-                    } else {
-                        Image(
-                            systemName: importSucceeded
-                                ? "checkmark.shield.fill"
-                                : "exclamationmark.triangle.fill"
-                        )
-                    }
-                    Text(L(model.directImportMessage))
-                        .lineLimit(8)
+            if namesAgent {
+                SheetField(prompt: L("User-Agent（可选，仅链接订阅）"), text: $userAgent)
+            }
+            HStack(alignment: .center, spacing: 10) {
+                if model.directImportBusy { ProgressView().controlSize(.small) }
+                if model.directImportMessage.isEmpty {
+                    SheetNote(text: L("导入前会校验节点"))
+                } else {
+                    SheetNote(text: L(model.directImportMessage), failed: !model.directImportBusy && !model.directImportSucceeded,
+                              done: model.directImportSucceeded)
                 }
-                .font(.caption)
-                .foregroundStyle(importSucceeded ? Color.weaveGood : Color.weaveInk)
-                .padding(14)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(
-                    (importSucceeded ? Color.weaveGood : Color.weaveAcid).opacity(0.12),
-                    in: RoundedRectangle(cornerRadius: 14)
-                )
+                Spacer(minLength: 8)
+                if !namesAgent { Button("User-Agent") { namesAgent = true } }
+                Button(L("导入"), action: load)
+                    .buttonStyle(.weavePrimary)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(trimmedLink.isEmpty || model.directImportBusy)
             }
         }
-        .padding(24)
-        .frame(width: 580)
-        .background(Color.weavePaper)
         .sheet(item: $model.accountRequest) { _ in
             ProfileAccountSheet().environmentObject(model)
         }
     }
-}
 
-private struct DirectImportOption: View {
-    let icon: String
-    let title: String
-    let subtitle: String
-    let action: () -> Void
+    private func load() {
+        guard !trimmedLink.isEmpty, !model.directImportBusy else { return }
+        model.importSubscriptionURL(name: subscriptionName, rawURL: subscriptionLink,
+                                    userAgent: userAgent.trimmingCharacters(in: .whitespaces))
+    }
 
-    var body: some View {
+    private func option(_ symbol: String, _ title: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: 12) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 12)
-                        .fill(Color.weaveAcid.opacity(0.72))
-                    Image(systemName: icon)
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundStyle(Color.weaveInk)
-                }
-                .frame(width: 40, height: 40)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                        .font(.system(size: 13, weight: .bold))
-                    Text(subtitle)
-                        .font(.caption2)
-                        .foregroundStyle(Color.weaveMuted)
-                }
-                Spacer(minLength: 6)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(Color.weaveMuted)
+            HStack(spacing: 10) {
+                Image(systemName: symbol).font(.system(size: 17, weight: .light)).foregroundStyle(Color.weaveAccent)
+                Text(L(title)).font(.system(size: 13, weight: .medium)).foregroundStyle(Color.weaveInk)
             }
-            .foregroundStyle(Color.weaveInk)
-            .padding(14)
             .frame(maxWidth: .infinity)
-            .background(Color.weavePaper, in: RoundedRectangle(cornerRadius: 17))
-            .overlay {
-                RoundedRectangle(cornerRadius: 17)
-                    .stroke(Color.weaveStroke, lineWidth: 1)
-            }
+            .frame(height: 58)
+            .weaveHover(radius: 12, resting: .weaveHover)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-    }
-}
-
-private struct TransferView: View {
-    @EnvironmentObject private var model: AppModel
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                PageHeader(title: "局域网互传")
-
-                HStack(alignment: .top, spacing: 18) {
-                    VStack(alignment: .leading, spacing: 16) {
-                        WeaveCardTitle(
-                            icon: "qrcode",
-                            title: L("从这台 Mac 导出"),
-                            subtitle: L("一次性二维码或链接")
-                        )
-                        Text(L("传输 %@ 个订阅。密钥只存在于二维码和链接中。", model.subscriptions.count))
-                            .font(.caption)
-                            .foregroundStyle(Color.weaveMuted)
-
-                        if let exportLink = model.exportLink {
-                            let url = exportLink.string
-                            QRCodeView(value: url)
-                                .frame(width: 210, height: 210)
-                                .padding(12)
-                                .background(.white, in: RoundedRectangle(cornerRadius: 18))
-                                .frame(maxWidth: .infinity)
-                            Text(url)
-                                .font(.caption2.monospaced())
-                                .foregroundStyle(Color.weaveMuted)
-                                .lineLimit(2)
-                                .textSelection(.enabled)
-                            Text(L("确认短码：%@", exportLink.confirmationCode))
-                                .font(.system(size: 16, weight: .bold, design: .monospaced))
-                                .foregroundStyle(Color.weaveTeal)
-                            HStack {
-                                Button(L("复制链接")) { model.copyTransferLink() }
-                                Button(L("立即失效"), role: .destructive) { model.stopExport() }
-                            }
-                        } else {
-                            Button {
-                                model.startExport()
-                            } label: {
-                                HStack {
-                                    Text(L("生成传输码"))
-                                    Spacer()
-                                    Image(systemName: "arrow.up.right")
-                                }
-                                .weavePrimaryButton()
-                            }
-                            .buttonStyle(.plain)
-                            .disabled(model.subscriptions.isEmpty || model.transferBusy)
-                        }
-                        if !model.exportMessage.isEmpty {
-                            Text(L(model.exportMessage))
-                                .font(.caption)
-                                .foregroundStyle(Color.weaveMuted)
-                        }
-                    }
-                    .padding(20)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .weaveCard()
-
-                    VStack(alignment: .leading, spacing: 16) {
-                        WeaveCardTitle(
-                            icon: "square.and.arrow.down",
-                            title: L("导入到这台 Mac"),
-                            subtitle: L("链接或二维码图片")
-                        )
-                        TextField("weave://lan/…", text: $model.importLink)
-                            .textFieldStyle(.plain)
-                            .font(.system(size: 12, design: .monospaced))
-                            .padding(.horizontal, 14)
-                            .frame(height: 46)
-                            .background(Color.weaveCanvas, in: RoundedRectangle(cornerRadius: 14))
-                        TextField(L("发送设备显示的 6 位短码"), text: $model.importConfirmationCode)
-                            .textFieldStyle(.plain)
-                            .font(.system(size: 12, design: .monospaced))
-                            .padding(.horizontal, 14)
-                            .frame(height: 46)
-                            .background(Color.weaveCanvas, in: RoundedRectangle(cornerRadius: 14))
-                        Button {
-                            model.importFromCurrentLink()
-                        } label: {
-                            HStack {
-                                Text(L("从链接导入"))
-                                Spacer()
-                                Image(systemName: "arrow.down")
-                            }
-                            .weavePrimaryButton()
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(model.importLink.isEmpty || model.importConfirmationCode.count != 6 || model.transferBusy)
-
-                        Button {
-                            model.importQRCodeImage()
-                        } label: {
-                            HStack {
-                                Image(systemName: "photo")
-                                Text(L("识别二维码图片"))
-                            }
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(Color.weaveInk)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 44)
-                            .background(Color.weaveCanvas, in: RoundedRectangle(cornerRadius: 14))
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    .padding(20)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .weaveCard()
-                }
-
-                if !model.transferMessage.isEmpty {
-                    HStack(spacing: 10) {
-                        Image(systemName: "checkmark.shield.fill")
-                        Text(L(model.transferMessage))
-                    }
-                    .font(.caption)
-                    .foregroundStyle(Color.weaveGood)
-                    .padding(15)
-                    .background(Color.weaveGood.opacity(0.1), in: RoundedRectangle(cornerRadius: 15))
-                }
-
-                Text(L("仅接受私有局域网地址 · 传输一次或 5 分钟后失效 · HTTP 不承载明文"))
-                    .font(.caption2)
-                    .foregroundStyle(Color.weaveMuted)
-            }
-            .padding(28)
-            .modifier(MonetHeaderTracking())
-        }
-        .coordinateSpace(name: MonetHeaderTracking.space)
-    }
-}
-
-private struct WeaveSectionLabel: View {
-    let value: String
-
-    init(_ value: String) {
-        self.value = value
-    }
-
-    var body: some View {
-        Text(value)
-            .font(.system(size: 11, weight: .bold))
-            .tracking(0.8)
-            .foregroundStyle(Color.weaveMuted)
-    }
-}
-
-private struct WeaveCardTitle: View {
-    let icon: String
-    let title: String
-    let subtitle: String
-
-    var body: some View {
-        HStack(spacing: 12) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 13).fill(Color.weaveAcid)
-                Image(systemName: icon)
-                    .foregroundStyle(Color.weaveInk)
-                    .font(.system(size: 16, weight: .bold))
-            }
-            .frame(width: 42, height: 42)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 15, weight: .bold))
-                Text(subtitle).font(.caption2).foregroundStyle(Color.weaveMuted)
-            }
-        }
-    }
-}
-
-private struct WeaveCardModifier: ViewModifier {
-    let radius: CGFloat
-
-    func body(content: Content) -> some View {
-        content
-            .background(Color.weavePaper, in: RoundedRectangle(cornerRadius: radius))
-            .overlay {
-                RoundedRectangle(cornerRadius: radius)
-                    .stroke(Color.weaveStroke, lineWidth: 1)
-            }
-    }
-}
-
-private extension View {
-    func weaveCard() -> some View {
-        modifier(WeaveCardModifier(radius: 20))
-    }
-
-    func weaveCard(radius: CGFloat) -> some View {
-        modifier(WeaveCardModifier(radius: radius))
-    }
-
-    func weavePrimaryButton() -> some View {
-        font(.system(size: 14, weight: .bold))
-            .foregroundStyle(Color.weaveOnPrimary)
-            .padding(.horizontal, 17)
-            .frame(maxWidth: .infinity)
-            .frame(height: 46)
-            .background(Color.weavePrimary, in: RoundedRectangle(cornerRadius: 14))
+        .buttonStyle(WeaveTapFeedback())
     }
 }

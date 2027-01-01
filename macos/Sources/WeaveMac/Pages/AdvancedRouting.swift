@@ -18,22 +18,8 @@ struct PolicyPackSection: View {
     }
 
     var body: some View {
-        WeaveGroup(title: "离线策略包", action: ("导入 .weave-policy JSON", choose)) {
-            if model.policyPacks.isEmpty { WeaveEmpty(text: "还没有策略包") }
-            ForEach(model.policyPacks.sorted { $0.id < $1.id }) { pack in
-                WeaveRow(title: pack.name, subtitle: summary(pack), verbatim: true) {
-                    Image(systemName: pack.signature == nil ? "doc.text" : "checkmark.seal")
-                } trailing: {
-                    Toggle(pack.name, isOn: Binding(get: { pack.active }, set: { set(pack.id, active: $0) }))
-                        .toggleStyle(.switch)
-                        .controlSize(.mini)
-                        .labelsHidden()
-                    WeaveIconButton(symbol: "trash", label: "删除", destructive: true) { removing = pack }
-                }
-            }
-            if !problem.isEmpty {
-                Text(problem).font(.system(size: 12)).foregroundStyle(Color.weaveError)
-            }
+        WeaveRow("shippingbox", "离线策略包", subtitle: "导入 .weave-policy JSON") {
+            WeaveIconButton(symbol: "plus", label: "导入 .weave-policy JSON", action: choose)
         }
         .sheet(item: $reviewing) { item in PolicyReviewSheet(review: item.review).environmentObject(model) }
         .confirmationDialog(L("删除策略包"), isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
@@ -41,6 +27,20 @@ struct PolicyPackSection: View {
             Button(L("删除"), role: .destructive) { save(model.policyPacks.filter { $0.id != pack.id }) }
         } message: { pack in
             Text(pack.name)
+        }
+        ForEach(model.policyPacks.sorted { $0.id < $1.id }) { pack in
+            WeaveRow(title: pack.name, subtitle: summary(pack), verbatim: true, nested: true) {
+                Image(systemName: pack.signature == nil ? "doc.text" : "checkmark.seal")
+            } trailing: {
+                Toggle(pack.name, isOn: Binding(get: { pack.active }, set: { set(pack.id, active: $0) }))
+                    .toggleStyle(.switch)
+                    .controlSize(.mini)
+                    .labelsHidden()
+                WeaveIconButton(symbol: "trash", label: "删除", destructive: true) { removing = pack }
+            }
+        }
+        if !problem.isEmpty {
+            Text(problem).font(.system(size: 12)).foregroundStyle(Color.weaveError)
         }
     }
 
@@ -125,7 +125,6 @@ private struct PolicyReviewSheet: View {
             if !problem.isEmpty { Text(problem).font(.system(size: 12)).foregroundStyle(Color.weaveError) }
             HStack {
                 Spacer()
-                Button(L("取消")) { dismiss() }.keyboardShortcut(.cancelAction)
                 Button(L("安装")) {
                     do {
                         try model.installPolicy(review)
@@ -177,10 +176,8 @@ struct ConfigOverrideSection: View {
     @State private var editing = false
 
     var body: some View {
-        WeaveGroup {
-            WeaveRow("curlybraces", "配置覆写", subtitle: summary) {
-                Button(L("编辑")) { editing = true }
-            }
+        WeaveRow("curlybraces", "配置覆写", subtitle: summary) {
+            Button(L("编辑")) { editing = true }
         }
         .sheet(isPresented: $editing) { ConfigOverrideSheet(value: model.configOverride).environmentObject(model) }
     }
@@ -201,14 +198,14 @@ private struct ConfigOverrideSheet: View {
 
     var body: some View {
         SheetFrame(title: "配置覆写", width: 600) {
-            Toggle(L("启用"), isOn: $value.enabled).toggleStyle(.switch)
+            SheetChoice(title: "启用") { Toggle(L("启用"), isOn: $value.enabled).labelsHidden() }
             TextEditor(text: $value.text)
                 .font(.system(size: 12, design: .monospaced))
                 .scrollContentBackground(.hidden)
                 .autocorrectionDisabled()
                 .padding(8)
                 .frame(height: 320)
-                .background(Color.weaveCanvas, in: RoundedRectangle(cornerRadius: 12))
+                .background(Color.weaveHover, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             if !problem.isEmpty {
                 Text(problem).font(.system(size: 12)).foregroundStyle(Color.weaveError)
             } else if let parsed {
@@ -223,7 +220,6 @@ private struct ConfigOverrideSheet: View {
             }
             HStack {
                 Spacer()
-                Button(L("取消")) { dismiss() }.keyboardShortcut(.cancelAction)
                 Button(L("保存"), action: save)
                     .buttonStyle(.weavePrimary)
                     .disabled(value.enabled && !problem.isEmpty)
@@ -292,7 +288,7 @@ struct NodeShareSheet: View {
                         .foregroundStyle(Color.weaveMuted)
                         .lineLimit(3)
                         .textSelection(.enabled)
-                    Button(L("复制链接")) {
+                    CopyButton(title: "复制链接") {
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.setString(link, forType: .string)
                     }
@@ -304,10 +300,6 @@ struct NodeShareSheet: View {
             } else {
                 Text(L("这个节点有链接无法表达的设置，分享出去会走样，所以不提供链接"))
                     .font(.system(size: 13)).foregroundStyle(Color.weaveMuted)
-            }
-            HStack {
-                Spacer()
-                Button(L("关闭")) { dismiss() }.keyboardShortcut(.cancelAction)
             }
         }
     }
