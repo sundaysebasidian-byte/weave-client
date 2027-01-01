@@ -1,0 +1,63 @@
+name: macOS 0.4.2 public previous-client update
+on:
+  push:
+    branches: [qa/macos-public-ota-042-0101]
+    paths: ['.github/workflows/macos-public-ota-042.yml']
+permissions:
+  contents: read
+env:
+  RELEASE_SHA: '456bc38a50bfb9fb63fb0c069795fbb27dff252af90542e00e25d997b2e1723b'
+  SIGNED_HEAD: 'dd7a4d0b7164d7c277de416150fcbc62b38bfab8'
+  REPO: 'sundaysebasidian-byte/weave-client'
+jobs:
+  previous-client:
+    if: github.repository_id == '1335945585' && github.repository_owner_id == '292981763' && github.event.before == 'dd7a4d0b7164d7c277de416150fcbc62b38bfab8' && !github.event.created && !github.event.deleted && !github.event.forced && github.run_attempt == 1
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.13'
+      - name: Verify both actual public original-signed bundles
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          cd "$RUNNER_TEMP"
+          mkdir -p receipt
+          for target in old new; do
+            if test "$target" = old; then
+              version=0.4.1
+              digest=11d7d269edfff6e2b1d2b6a364f57d37003d30e6933300007f20d5a12797b74f
+              size=25393195
+            else
+              version=0.4.2
+              digest="$RELEASE_SHA"
+              size=25415209
+            fi
+            curl -fsSL --retry 1 --max-time 120 -o "$target.zip" "https://github.com/$REPO/releases/download/macos-v$version/Weave-macOS-$version-arm64.zip"
+            test "$(stat -f %z "$target.zip")" = "$size"
+            echo "$digest  $target.zip" | shasum -a 256 -c -
+            ditto -x -k "$target.zip" "$target"
+            codesign --verify --deep --strict -R '=identifier "io.weave.client.macos" and certificate leaf = H"B084291FCB0CB32612587DAE7C7F4E21B7AEF099"' "$target/Weave.app"
+            test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$target/Weave.app/Contents/Info.plist")" = "$version"
+            codesign -dv "$target/Weave.app" 2>&1 | grep -E '^Identifier|^TeamIdentifier|^Signature'
+          done
+          curl -fsSL --max-time 20 -o new.sha256 "https://github.com/$REPO/releases/download/macos-v0.4.2/Weave-macOS-0.4.2-arm64.zip.sha256"
+          test "$(stat -f %z new.sha256)" = 94
+          echo "43ce4c00b611512683d114800148b47c1eb45f66856b84ae012ebc61fa627e59  new.sha256" | shasum -a 256 -c -
+          test "$(awk '{print $1}' new.sha256)" = "$RELEASE_SHA"
+      - name: Actual previous-client update and ordinary rollback
+        run: |
+          set -euo pipefail
+          bash macos/Tools/Delivery/run.sh "$RUNNER_TEMP/receipt" "$RUNNER_TEMP/old/Weave.app" "$RUNNER_TEMP/new/Weave.app"
+          python3 macos/Tools/Delivery/verify-actual-ota.py "$RUNNER_TEMP/receipt" "$RELEASE_SHA" | tee "$RUNNER_TEMP/receipt/verified.json"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Weave-macOS-042-actual-public-OTA
+          path: ${{ runner.temp }}/receipt
+          retention-days: 7
+          if-no-files-found: ignore
