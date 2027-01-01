@@ -1,0 +1,322 @@
+//! GTK integration with the actual constrained Rust fixture. This module is
+//! compiled only with isolated-core-fixture and shown only in guarded CI mode.
+use gtk::{glib, prelude::*};
+use futures_util::StreamExt;
+use std::{cell::RefCell, rc::Rc, sync::mpsc, thread, time::{Duration, Instant}};
+use weave_linux_core_runtime_check::{FixtureSession, FixtureResult};
+use weave_linux_foundation::{Phase, Presentation};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Action { Start, Verify, Reject, Crash, Stop, Shutdown }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind { Initial, Started, Verified, Rejected, Failed, Stopped, Error, Closed }
+
+struct Notice {
+    kind: Kind,
+    view: Option<Presentation>,
+    text: &'static str,
+    graceful: Option<bool>,
+}
+fn send_notice(tx: &futures_channel::mpsc::UnboundedSender<Notice>, session: &FixtureSession,
+               kind: Kind, text: &'static str, graceful: Option<bool>) -> bool {
+    tx.unbounded_send(Notice { kind, view: Some(session.presentation()), text, graceful }).is_ok()
+}
+
+fn worker(commands: mpsc::Receiver<Action>, notices: futures_channel::mpsc::UnboundedSender<Notice>) {
+    let mut session = match FixtureSession::new() {
+        Ok(session) => session,
+        Err(_) => {
+            let _ = notices.unbounded_send(Notice { kind: Kind::Error, view: None,
+                text: "隔离环境或固定核心校验未通过；没有启动核心。", graceful: None });
+            let _ = notices.unbounded_send(Notice { kind: Kind::Closed, view: None,
+                text: "隔离验证未运行", graceful: None });
+            return;
+        }
+    };
+    if !send_notice(&notices, &session, Kind::Initial, "固定官方组件已校验；仅允许本机合成请求。", None) {
+        return;
+    }
+    loop {
+        let action = if session.presentation().active.is_some() {
+            match commands.recv_timeout(Duration::from_millis(140)) {
+                Ok(action) => action,
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    match session.poll_exit() {
+                        Ok(true) => { if !send_notice(&notices, &session, Kind::Failed, "真实拥有的本地核心已退出。", None) { break; } }
+                        Ok(false) => {}
+                        Err(_) => { if !send_notice(&notices, &session, Kind::Error, "无法确认拥有的核心退出状态。", None) { break; } }
+                    }
+                    continue;
+                }
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            }
+        } else {
+            match commands.recv() { Ok(action) => action, Err(_) => break }
+        };
+        let result: FixtureResult<(Kind, &'static str, Option<bool>)> = match action {
+            Action::Start => session.start().map(|_| (Kind::Started, "真实核心就绪；仍须独立核验本机响应。", None)),
+            Action::Verify => session.verify().map(|_| (Kind::Verified, "实际本机合成响应匹配。未检测真实外部网络。", None)),
+            Action::Reject => session.reject_invalid_candidate().map(|_| (Kind::Rejected, "无效配置已拒绝，旧本地会话仍验证通过。", None)),
+            Action::Crash => session.crash_acceptance_child().map(|_| (Kind::Failed, "受控故障演练中，真实拥有的子进程退出。可重新启动。", None)),
+            Action::Stop => session.stop().map(|graceful| (Kind::Stopped, "已确认拥有的核心子进程退出，监听已关闭。", Some(graceful))),
+            Action::Shutdown => {
+                let graceful = if session.presentation().active.is_some() {
+                    match session.stop() {
+                        Ok(value) => Some(value),
+                        Err(_) => {
+                            // Drop still stops the owned child. Never signal an unrelated process.
+                            let _ = send_notice(&notices, &session, Kind::Error, "关闭时无法确认常规停止；执行本进程的拥有子进程清理。", None);
+                            None
+                        }
+                    }
+                } else { Some(true) };
+                drop(session);
+                let _ = notices.unbounded_send(Notice { kind: Kind::Closed, view: None,
+                    text: "隔离验证已关闭", graceful });
+                return;
+            }
+        };
+        let keep = match result {
+            Ok((kind, text, graceful)) => send_notice(&notices, &session, kind, text, graceful),
+            Err(_) => send_notice(&notices, &session, Kind::Error, "受控操作未确认完成；不会显示真实连接成功。", None),
+        };
+        if !keep { break; }
+    }
+    // Session owns the direct child and its private fixture. Drop stops it.
+}
+
+#[derive(Clone)]
+struct Controls {
+    title: gtk::Label,
+    summary: gtk::Label,
+    start: gtk::Button,
+    verify: gtk::Button,
+    invalid: gtk::Button,
+    crash: gtk::Button,
+    stop: gtk::Button,
+}
+struct State {
+    view: Option<Presentation>,
+    busy: bool,
+    last: Option<Kind>,
+    closed: bool,
+    close_requested: bool,
+    window: glib::WeakRef<gtk::ApplicationWindow>,
+}
+
+#[derive(Clone)]
+pub struct Harness {
+    state: Rc<RefCell<State>>,
+    controls: Controls,
+    commands: mpsc::Sender<Action>,
+}
+
+fn display(state: &Rc<RefCell<State>>, controls: &Controls) {
+    let state = state.borrow();
+    let (mut start, mut verify, mut stop, mut active) = (false, false, false, false);
+    if let Some(view) = state.view {
+        let title = match view.phase {
+            Phase::Idle => "隔离核心未运行",
+            Phase::Starting => "真实核心启动中",
+            Phase::ReadyUnverified => "核心就绪，尚未核实",
+            Phase::Verified => "真实本机响应已验证",
+            Phase::Stopping => "等待拥有的核心停止",
+            Phase::Failed => "隔离核心已退出或失败",
+        };
+        if !state.busy { controls.title.set_text(title); }
+        start = view.can_begin;
+        verify = view.can_check;
+        stop = view.can_stop;
+        active = view.phase == Phase::Verified;
+    } else if !state.busy {
+        controls.title.set_text("隔离环境未就绪");
+    }
+    let enabled = !state.busy && !state.closed && !state.close_requested;
+    controls.start.set_sensitive(enabled && start);
+    controls.verify.set_sensitive(enabled && verify);
+    controls.stop.set_sensitive(enabled && stop);
+    controls.invalid.set_sensitive(enabled && active);
+    controls.crash.set_sensitive(enabled && active);
+}
+
+fn submit(state: &Rc<RefCell<State>>, controls: &Controls, commands: &mpsc::Sender<Action>, action: Action) {
+    {
+        let mut state = state.borrow_mut();
+        if state.closed || state.busy || state.close_requested { return; }
+        state.busy = true;
+        state.last = None;
+    }
+    controls.title.set_text(match action {
+        Action::Start => "正在启动拥有的本地核心…",
+        Action::Verify => "正在核验真实本机响应…",
+        Action::Reject => "正在验证无效候选…",
+        Action::Crash => "正在执行受控退出演练…",
+        Action::Stop => "正在停止拥有的核心…",
+        Action::Shutdown => "正在关闭隔离验证…",
+    });
+    if commands.send(action).is_err() {
+        let mut state = state.borrow_mut();
+        state.busy = false;
+        state.closed = true;
+        controls.summary.set_text("隔离工作进程已关闭。");
+    }
+    display(state, controls);
+}
+
+pub fn build() -> (gtk::Box, Harness) {
+    let page = gtk::Box::new(gtk::Orientation::Vertical, 16);
+    page.add_css_class("content");
+    page.append(&super::label("隔离核心实测", "page-title"));
+    page.append(&super::label("仅在专用无外网测试环境运行。没有用户订阅、系统代理、TUN 或真实外部连接。", "muted"));
+    let card = super::card(12);
+    let title = super::label("正在校验隔离环境…", "status-title");
+    card.append(&title);
+    let summary = super::label("验证固定官方组件和本机合成环境", "muted");
+    card.append(&summary);
+    let primary = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    primary.set_homogeneous(true);
+    let start = gtk::Button::with_label("启动本地核心");
+    start.add_css_class("primary");
+    let verify = gtk::Button::with_label("核验本机响应");
+    let stop = gtk::Button::with_label("停止核心");
+    primary.append(&start);
+    primary.append(&verify);
+    primary.append(&stop);
+    card.append(&primary);
+    page.append(&card);
+    let recovery = super::card(10);
+    recovery.append(&super::section_title("受控失败与恢复"));
+    recovery.append(&super::label("验证错误候选不接管现有会话，以及拥有的实际子进程退出时的状态。", "muted"));
+    let negative = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    negative.set_homogeneous(true);
+    let invalid = gtk::Button::with_label("验证无效候选");
+    let crash = gtk::Button::with_label("受控退出演练");
+    negative.append(&invalid);
+    negative.append(&crash);
+    recovery.append(&negative);
+    page.append(&recovery);
+
+    let controls = Controls { title, summary, start, verify, invalid, crash, stop };
+    let state = Rc::new(RefCell::new(State { view: None, busy: true, last: None,
+        closed: false, close_requested: false, window: glib::WeakRef::new() }));
+    let (commands, requests) = mpsc::channel();
+    let (notices_tx, mut notices_rx) = futures_channel::mpsc::unbounded();
+    thread::spawn(move || worker(requests, notices_tx));
+
+    for (button, action) in [(&controls.start, Action::Start), (&controls.verify, Action::Verify),
+        (&controls.invalid, Action::Reject), (&controls.crash, Action::Crash), (&controls.stop, Action::Stop)] {
+        let state = state.clone();
+        let controls = controls.clone();
+        let commands = commands.clone();
+        button.connect_clicked(move |_| submit(&state, &controls, &commands, action));
+    }
+    {
+        let state = state.clone();
+        let controls = controls.clone();
+        glib::MainContext::default().spawn_local(async move {
+            while let Some(notice) = notices_rx.next().await {
+                let (should_close, window) = {
+                    let mut state = state.borrow_mut();
+                    state.view = notice.view;
+                    state.last = Some(notice.kind);
+                    state.busy = false;
+                    if notice.kind == Kind::Closed { state.closed = true; }
+                    (state.closed && state.close_requested, state.window.upgrade())
+                };
+                controls.summary.set_text(notice.text);
+                eprintln!("WEAVE_CORE_UI_EVENT {:?} graceful={:?}", notice.kind, notice.graceful);
+                if notice.kind == Kind::Stopped {
+                    eprintln!("WEAVE_CORE_UI_STOP_OK graceful={}", notice.graceful == Some(true));
+                }
+                if notice.kind == Kind::Closed {
+                    eprintln!("WEAVE_CORE_UI_CLOSED graceful={}", notice.graceful == Some(true));
+                }
+                display(&state, &controls);
+                if should_close {
+                    if let Some(window) = window { window.close(); }
+                }
+            }
+        });
+    }
+    display(&state, &controls);
+    (page, Harness { state, controls, commands })
+}
+
+impl Harness {
+    pub fn attach(&self, window: &gtk::ApplicationWindow, app: &gtk::Application) {
+        self.state.borrow().window.set(Some(window));
+        for (name, shortcut, button) in [("fixture-start", "<Alt>b", self.controls.start.clone()),
+                                        ("fixture-stop", "<Alt>s", self.controls.stop.clone())] {
+            let action = gtk::gio::SimpleAction::new(name, None);
+            action.connect_activate(move |_, _| {
+                if button.is_sensitive() { button.emit_clicked(); }
+            });
+            app.add_action(&action);
+            app.set_accels_for_action(&format!("app.{name}"), &[shortcut]);
+        }
+        let quit = gtk::gio::SimpleAction::new("fixture-close", None);
+        let weak = window.downgrade();
+        quit.connect_activate(move |_, _| {
+            if let Some(window) = weak.upgrade() { window.close(); }
+        });
+        app.add_action(&quit);
+        app.set_accels_for_action("app.fixture-close", &["<Alt>q"]);
+        let state = self.state.clone();
+        let commands = self.commands.clone();
+        let controls = self.controls.clone();
+        window.connect_close_request(move |_| {
+            let mut s = state.borrow_mut();
+            if s.closed { return glib::Propagation::Proceed; }
+            if !s.close_requested {
+                s.close_requested = true;
+                s.busy = true;
+                controls.title.set_text("正在确认拥有的核心已停止…");
+                if commands.send(Action::Shutdown).is_err() {
+                    s.closed = true;
+                    return glib::Propagation::Proceed;
+                }
+            }
+            drop(s);
+            display(&state, &controls);
+            glib::Propagation::Stop
+        });
+    }
+
+    async fn wait_kind(&self, expected: Kind, phase: Phase) {
+        let start = Instant::now();
+        loop {
+            {
+                let state = self.state.borrow();
+                if state.last == Some(expected) && !state.busy
+                    && state.view.is_some_and(|view| view.phase == phase)
+                { return; }
+                if state.last == Some(Kind::Error) || state.closed {
+                    panic!("isolated GTK fixture returned an unexpected error");
+                }
+            }
+            assert!(start.elapsed() < Duration::from_secs(14), "isolated GTK fixture timed out");
+            glib::timeout_future(Duration::from_millis(30)).await;
+        }
+    }
+
+    pub fn run_smoke(&self) {
+        let h = self.clone();
+        glib::MainContext::default().spawn_local(async move {
+            h.wait_kind(Kind::Initial, Phase::Idle).await;
+            h.controls.start.emit_clicked();
+            assert!(h.state.borrow().busy);
+            h.wait_kind(Kind::Started, Phase::ReadyUnverified).await;
+            h.controls.verify.emit_clicked();
+            h.wait_kind(Kind::Verified, Phase::Verified).await;
+            h.controls.invalid.emit_clicked();
+            h.wait_kind(Kind::Rejected, Phase::Verified).await;
+            h.controls.crash.emit_clicked();
+            h.wait_kind(Kind::Failed, Phase::Failed).await;
+            h.controls.start.emit_clicked();
+            h.wait_kind(Kind::Started, Phase::ReadyUnverified).await;
+            h.controls.verify.emit_clicked();
+            h.wait_kind(Kind::Verified, Phase::Verified).await;
+            eprintln!("WEAVE_CORE_UI_READY_FOR_CAPTURE actual-local-verified invalid-preserved real-child-exit recovered");
+        });
+    }
+}

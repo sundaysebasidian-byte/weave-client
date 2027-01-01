@@ -4,6 +4,8 @@ use gtk::{gdk, gio, glib, prelude::*};
 use std::{cell::RefCell, fs, io::{self, Read, Write}, path::{Path, PathBuf}, rc::Rc};
 use weave_linux_foundation::{DesktopState, Effect, Event, Phase, ProfileId, Request};
 mod catalog_ui;
+#[cfg(feature = "isolated-core-fixture")]
+mod core_fixture_ui;
 
 const CSS: &str = include_str!("style.css");
 
@@ -290,6 +292,8 @@ fn page(content: &gtk::Box) -> gtk::ScrolledWindow {
 
 fn build(app: &gtk::Application) {
     let smoke = std::env::var("WEAVE_UI_SMOKE").ok();
+    #[cfg(feature = "isolated-core-fixture")]
+    let core_mode = smoke.as_deref() == Some("core-ui") && std::env::var_os("WEAVE_UI_CORE_FIXTURE").is_some();
     let prefs = preferences_path().as_deref().map(Preferences::read).unwrap_or_default();
     let state = Rc::new(RefCell::new(AppState { desktop: DesktopState::new(), preferences: prefs }));
     let root = gtk::Box::new(gtk::Orientation::Horizontal, 0);
@@ -348,6 +352,24 @@ fn build(app: &gtk::Application) {
     spacer.set_vexpand(true);
     sidebar.append(&spacer);
     sidebar.append(&label("仅本地演示", "muted"));
+    #[cfg(feature = "isolated-core-fixture")]
+    let core_harness = if core_mode {
+        let (fixture_page, harness) = core_fixture_ui::build();
+        stack.add_named(&page(&fixture_page), Some("core-fixture"));
+        let nav = gtk::Button::with_label("隔离核心实测");
+        nav.add_css_class("nav");
+        nav.add_css_class("selected");
+        let destination = stack.clone();
+        nav.connect_clicked(move |_| destination.set_visible_child_name("core-fixture"));
+        sidebar.insert_child_after(&nav, Some(&nav_settings));
+        let selected = nav.clone();
+        stack.connect_visible_child_name_notify(move |stack| {
+            if stack.visible_child_name().as_deref() == Some("core-fixture") {
+                selected.add_css_class("selected");
+            } else { selected.remove_css_class("selected"); }
+        });
+        Some(harness)
+    } else { None };
     root.append(&sidebar);
     root.append(&stack);
 
@@ -545,6 +567,13 @@ fn build(app: &gtk::Application) {
         .child(&root)
         .build();
     window.present();
+    #[cfg(feature = "isolated-core-fixture")]
+    if let Some(harness) = core_harness {
+        stack.set_visible_child_name("core-fixture");
+        harness.attach(&window, app);
+        harness.run_smoke();
+        return;
+    }
 
     // Explicit CI-only native widget signal/observation journey.
     // No hidden runtime or real network activity is available.
@@ -612,6 +641,15 @@ fn build(app: &gtk::Application) {
 }
 
 fn main() -> glib::ExitCode {
+    if (std::env::var_os("WEAVE_UI_CORE_FIXTURE").is_some() || std::env::var("WEAVE_UI_SMOKE").ok().as_deref() == Some("core-ui"))
+        && (!cfg!(feature = "isolated-core-fixture")
+            || std::env::var_os("WEAVE_UI_CORE_FIXTURE").is_none()
+            || std::env::var("WEAVE_UI_SMOKE").ok().as_deref() != Some("core-ui")
+            || !smoke_root_valid())
+    {
+        eprintln!("Isolated core UI acceptance requires the compiled test feature and private fixture root.");
+        return glib::ExitCode::FAILURE;
+    }
     if std::env::var_os("WEAVE_UI_SMOKE").is_some() && !smoke_root_valid() {
         eprintln!("Smoke mode requires the dedicated synthetic test directory.");
         return glib::ExitCode::FAILURE;

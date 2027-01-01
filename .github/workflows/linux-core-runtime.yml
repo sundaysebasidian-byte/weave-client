@@ -32,7 +32,7 @@ jobs:
           import json
           from pathlib import Path
           lock = json.loads(Path("linux/core-fixture/upstream-lock.json").read_text())
-          source = Path("linux/core-runtime/src/main.rs").read_text()
+          source = Path("linux/core-runtime/src/lib.rs").read_text()
           for item in lock["archives"].values():
               assert item["binary_sha256"] in source
               assert str(item["binary_size"]) in source

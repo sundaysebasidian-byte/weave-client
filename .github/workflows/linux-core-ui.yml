@@ -1,46 +1,57 @@
-name: Resolve Linux isolated native UI dependency graph
+name: Linux isolated native core UI integrity
 
 on:
   push:
     branches: ['feat/linux-foundation-20270101']
-    paths: ['linux/core-runtime/**', '.github/workflows/linux-core-ui.yml']
+    paths: ['linux/core-runtime/**', 'linux/core-fixture/**', 'linux/core-ui/**', 'linux/ui/Cargo.toml', 'linux/ui/Cargo.lock', 'linux/ui/src/main.rs', 'linux/ui/src/core_fixture_ui.rs', '.github/workflows/linux-core-ui.yml']
+  pull_request:
+    paths: ['linux/core-runtime/**', 'linux/core-fixture/**', 'linux/core-ui/**', 'linux/ui/Cargo.toml', 'linux/ui/Cargo.lock', 'linux/ui/src/main.rs', 'linux/ui/src/core_fixture_ui.rs', '.github/workflows/linux-core-ui.yml']
 
 permissions:
   contents: read
 
 jobs:
-  lock:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
+  native-isolated:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-22.04, ubuntu-22.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    env:
+      CARGO_BUILD_JOBS: 2
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Resolve optional native fixture dependencies without altering the desktop lock
+      - name: Validate acceptance harness before native setup
+        run: bash -n linux/core-ui/run-ui.sh
+      - name: Install official native build dependency
         run: |
-          export WEAVE_LOCK_DIR="$RUNNER_TEMP/weave-core-ui-lock"
-          mkdir -p "$WEAVE_LOCK_DIR/src"
-          cp linux/ui/Cargo.lock "$WEAVE_LOCK_DIR/Cargo.lock"
-          printf 'fn main() {}\n' > "$WEAVE_LOCK_DIR/src/main.rs"
-          python3 - <<'PY'
-          import os
-          from pathlib import Path
-          root = Path(os.environ["GITHUB_WORKSPACE"]).resolve()
-          out = Path(os.environ["WEAVE_LOCK_DIR"])
-          manifest = (root / "linux/ui/Cargo.toml").read_text()
-          manifest = manifest.replace('path = ".."', f'path = "{root / "linux"}"')
-          manifest = manifest.replace("[profile.dev]", f'''
-          weave-linux-core-runtime-check = {{ path = "{root / "linux/core-runtime"}", optional = true }}
-          futures-channel = {{ version = "=0.3.34", optional = true }}
-          futures-util = {{ version = "=0.3.34", optional = true }}
-
-          [features]
-          isolated-core-fixture = ["dep:weave-linux-core-runtime-check", "dep:futures-channel", "dep:futures-util"]
-
-          [profile.dev]'''.replace("\n          ", "\n"))
-          (out / "Cargo.toml").write_text(manifest)
-          PY
-          cargo fetch --manifest-path "$WEAVE_LOCK_DIR/Cargo.toml"
-          echo WEAVE_CORE_UI_LOCK_BEGIN
-          cat "$WEAVE_LOCK_DIR/Cargo.lock"
-          echo WEAVE_CORE_UI_LOCK_END
+          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=25 -o Acquire::https::Timeout=25 update
+          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=25 -o Acquire::https::Timeout=25 install --no-install-recommends -y libgtk-4-dev
+      - name: Build pinned optional isolated UI feature
+        run: cargo build --locked --features isolated-core-fixture --manifest-path linux/ui/Cargo.toml
+      - name: Refuse explicit core UI mode without private guard
+        run: |
+          if output="$(WEAVE_UI_CORE_FIXTURE=1 WEAVE_UI_SMOKE=core-ui linux/ui/target/debug/weave-linux-desktop 2>&1)"; then
+            echo "must refuse unguarded isolated UI" >&2
+            exit 1
+          fi
+          echo "$output"
+          grep -F "private fixture root" <<<"$output"
+      - name: Prepare only official fixed core and the compiled GTK fixture
+        run: |
+          mkdir -m 755 "$RUNNER_TEMP/weave-core-ui"
+          python3 linux/core-fixture/prepare.py "$RUNNER_TEMP/weave-core-ui"
+          install -m 755 linux/ui/target/debug/weave-linux-desktop "$RUNNER_TEMP/weave-core-ui/weave-linux-desktop"
+          install -m 755 linux/core-ui/run-ui.sh "$RUNNER_TEMP/weave-core-ui/run-ui.sh"
+      - name: Prepare disposable pinned Debian native test runtime
+        run: docker build -t weave-core-ui-local linux/core-ui
+      - name: Actual GTK buttons and local upstream core within network-none container
+        run: |
+          docker run --rm --network none --read-only --cap-drop ALL \
+            --security-opt=no-new-privileges --user 10001:10001 --pids-limit 96 --memory 768m \
+            --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=256m \
+            --mount "type=bind,source=$RUNNER_TEMP/weave-core-ui,target=/fixture,readonly" \
+            weave-core-ui-local dbus-run-session -- xvfb-run -a -s '-screen 0 1280x900x24' bash /fixture/run-ui.sh

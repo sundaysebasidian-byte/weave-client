@@ -8,6 +8,12 @@ publish = false
 [dependencies]
 gtk = { package = "gtk4", version = "=0.10.3" }
 weave-linux-foundation = { path = ".." }
+weave-linux-core-runtime-check = { path = "../core-runtime", optional = true }
+futures-channel = { version = "=0.3.34", optional = true }
+futures-util = { version = "=0.3.34", optional = true }
+
+[features]
+isolated-core-fixture = ["dep:weave-linux-core-runtime-check", "dep:futures-channel", "dep:futures-util"]
 
 [profile.dev]
 debug = 0
