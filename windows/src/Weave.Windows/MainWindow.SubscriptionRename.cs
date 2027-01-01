@@ -62,6 +62,8 @@ public sealed partial class MainWindow
                 try
                 {
                     _routeLabels?.RefreshProfileLabels();
+                    RefreshRouteSubscriptions();
+                    RefreshServices();
                     ApplySubscriptionSearch();
                     UpdateListHeights();
                     UpdateDashboard(); // saved selection only; applied session remains its captured snapshot

@@ -12,6 +12,19 @@ public sealed class SavedRouteEditorTests
         new() { ProcessName = name, DisplayName = "Original display name", Target = target };
 
     [Fact]
+    public void SwitchingServiceProfileCannotPreselectAnotherProvidersNodeWithTheSameId()
+    {
+        var first = Profile("a", "Same", Node("n"));
+        var other = Profile("b", "Same", Node("n"));
+        var target = RouteTarget.Fixed(first.Id, "n");
+        Assert.Same(first.Nodes[0], SavedRouteEditor.InitialFixedNode(target, first));
+        Assert.Null(SavedRouteEditor.InitialFixedNode(target, other));
+        Assert.Null(SavedRouteEditor.InitialFixedNode(target, Profile("a", "Same", Node("n"), Node("n"))));
+        Assert.Null(SavedRouteEditor.InitialFixedNode(RouteTarget.Automatic("a"), first));
+        Assert.Null(SavedRouteEditor.InitialFixedNode(null, first));
+    }
+
+    [Fact]
     public void GroupMembersDisambiguateNamesAndExcludeAmbiguousIds()
     {
         var first = Profile("s1", "Same", Node("n1"), Node("n2"));

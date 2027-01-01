@@ -117,9 +117,11 @@ public sealed partial class MainWindow
         }
         void ShowNodeChoices()
         {
-            var choices = SavedRouteEditor.NodeChoices((profile.SelectedItem as SavedRouteEditor.Choice<SubscriptionRecord>)?.Value.Nodes ?? []);
+            var selected = (profile.SelectedItem as SavedRouteEditor.Choice<SubscriptionRecord>)?.Value;
+            var choices = SavedRouteEditor.NodeChoices(selected?.Nodes ?? []);
+            var initial = SavedRouteEditor.InitialFixedNode(route?.Target, selected);
             node.ItemsSource = choices;
-            node.SelectedItem = choices.FirstOrDefault(choice => choice.Value.Id == route?.Target.NodeId);
+            node.SelectedItem = choices.FirstOrDefault(choice => ReferenceEquals(choice.Value, initial));
         }
         ShowFields();
         ShowNodeChoices();
@@ -213,10 +215,14 @@ public sealed partial class MainWindow
         {
             if (result == ContentDialogResult.Primary && next is not null)
             {
-                if (next.Target.Kind == RouteKind.NamedGroup &&
-                    !SavedRouteEditor.TryTarget(4, null, null, _model.Subscriptions, out var currentTarget,
-                        (groups.SelectedItem as SavedRouteEditor.Choice<NamedExitGroup>)?.Value, _model.NamedGroups?.Groups))
-                    throw new InvalidDataException(L.T("策略组已变化，请重新打开后再保存。"));
+                // A list download can outlive the selected subscription or group.
+                if (Kind() != next.Target.Kind || next.Target.Kind is RouteKind.FixedNode or RouteKind.NamedGroup &&
+                    (!SavedRouteEditor.TryTarget(next.Target.Kind == RouteKind.NamedGroup ? 4 : 1,
+                        (profile.SelectedItem as SavedRouteEditor.Choice<SubscriptionRecord>)?.Value,
+                        (node.SelectedItem as SavedRouteEditor.Choice<ProxyNode>)?.Value, _model.Subscriptions, out var currentTarget,
+                        (groups.SelectedItem as SavedRouteEditor.Choice<NamedExitGroup>)?.Value, _model.NamedGroups?.Groups) ||
+                     !SavedRouteEditor.SameTarget(next.Target, currentTarget)))
+                    throw new InvalidDataException(L.T("当前规则已变化，未保存。请重新打开编辑。"));
                 await _model.SaveServiceAsync(next);
             }
             else if (route is not null) await _model.RemoveServiceAsync(id);
