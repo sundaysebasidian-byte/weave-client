@@ -343,6 +343,9 @@ fn refresh(state: &Rc<RefCell<AppState>>, home: &Home) {
         Phase::Failed => ("演示运行失败", "没有真实网络服务在运行。"),
     };
     home.status.set_text(title);
+    // GTK status roles do not automatically derive a name from Label text.
+    // Explicitly expose the same real state without duplicating its visual label.
+    home.status.update_property(&[gtk::accessible::Property::Label(title)]);
     home.description.set_text(description);
     home.start.set_sensitive(view.can_begin);
     home.stop.set_sensitive(view.can_stop);
@@ -959,11 +962,21 @@ fn main() -> glib::ExitCode {
     {
         std::env::set_var("GSK_RENDERER", "cairo");
     }
-    let app = gtk::Application::builder()
-        .application_id("io.weave.client.linux.prototype")
-        .flags(gio::ApplicationFlags::NON_UNIQUE)
-        .build();
-    app.connect_activate(build);
+    let builder=gtk::Application::builder().application_id("io.weave.client.linux.prototype");
+    // Normal desktop activation is unique within the existing user session.
+    // Explicit guarded smoke runs remain separate so tests never activate a
+    // regular application or mutate its data.
+    let app=if std::env::var_os("WEAVE_UI_SMOKE").is_some() {
+        builder.flags(gio::ApplicationFlags::NON_UNIQUE).build()
+    } else {builder.build()};
+    app.connect_activate(|app| {
+        if let Some(window)=app.windows().into_iter().next() {
+            if let Some(show)=app.lookup_action("tray-show") { show.activate(None); }
+            else { window.present(); }
+            return;
+        }
+        build(app);
+    });
     app.run()
 }
 

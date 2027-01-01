@@ -177,4 +177,50 @@ for _ in $(seq 1 100); do
 done
 test "$gone" = 1
 echo WEAVE_TRAY_NATIVE_CLOSE_OK actual-watcher-item-removed
+# Normal user-session application launch is deliberately not in smoke mode.
+# A second launch must activate the original process/window, not create
+# another tray item, local state writer, or hidden desktop monitor.
+unset WEAVE_UI_SMOKE
+/fixture/weave-linux-desktop >"$work/normal.log" 2>&1 &
+app=$!
+window="$(wait_visible)"
+test "$(xdotool getwindowpid "$window")" = "$app"
+session_app=io.weave.client.linux.prototype
+gdbus call --session --timeout 2 --dest org.freedesktop.DBus --object-path /org/freedesktop/DBus \
+    --method org.freedesktop.DBus.NameHasOwner "$session_app" | grep -Fx '(true,)'
+timeout 8 /fixture/weave-linux-desktop
+test "$(wait_visible)" = "$window"
+test "$(xdotool getwindowpid "$window")" = "$app"
+echo WEAVE_TRAY_SINGLE_VISIBLE_OK same-window-same-process
+xdotool windowfocus "$window"
+xdotool key --clearmodifiers alt+t
+normal_item=''
+for _ in $(seq 1 100); do
+  normal_item="$(item_name 2>/dev/null || true)"
+  if [[ -n "$normal_item" ]]; then break; fi
+  sleep 0.1
+done
+test -n "$normal_item"
+# Repeat hidden activation twice to exercise stale-watchdog invalidation.
+for i in 1 2 3; do
+  xdotool windowfocus "$window"
+  xdotool key --clearmodifiers alt+h
+  wait_hidden
+  timeout 8 /fixture/weave-linux-desktop
+  test "$(wait_visible)" = "$window"
+  test "$(xdotool getwindowpid "$window")" = "$app"
+  test "$(item_name)" = "$normal_item"
+  echo "WEAVE_TRAY_SINGLE_REOPEN_OK cycle=$i same-window-same-process-same-item"
+done
+sleep 4
+test "$(wait_visible)" = "$window"
+test "$(item_name)" = "$normal_item"
+close_app
+gone=0
+for _ in $(seq 1 100); do
+  if items="$(prop RegisteredStatusNotifierItems)" && [[ "$items" != *"$normal_item/StatusNotifierItem"* ]]; then gone=1; break; fi
+  sleep 0.1
+done
+test "$gone" = 1
+echo WEAVE_TRAY_SINGLE_CLOSE_OK actual-watcher-item-removed
 stop_panel

@@ -83,6 +83,7 @@ struct State {
     pending: bool,
     hidden: bool,
     generation: u64,
+    hide_epoch: u64,
     window: glib::WeakRef<gtk::ApplicationWindow>,
 }
 struct Inner {
@@ -111,6 +112,8 @@ impl Inner {
         let window = {
             let mut s=self.state.borrow_mut();
             s.hidden=false;
+            s.hide_epoch=s.hide_epoch.wrapping_add(1);
+            if s.connection.is_some() && s.pending {s.pending=false;}
             s.window.upgrade()
         };
         if let Some(window)=window { window.present(); }
@@ -138,6 +141,7 @@ impl Inner {
             let mut s=self.state.borrow_mut();
             if s.connection.is_none() || s.pending { return; }
             s.hidden=true;
+            s.hide_epoch=s.hide_epoch.wrapping_add(1);
             s.window.upgrade()
         };
         if let Some(window)=window { window.set_visible(false); }
@@ -287,7 +291,7 @@ impl Tray {
         disable.update_property(&[gtk::accessible::Property::KeyShortcuts("Alt+D")]);
         controls.append(&hide); controls.append(&disable);
         card.append(&enable); card.append(&controls);
-        let rc=Rc::new(Inner { state:RefCell::new(State{connection:None,watcher_cleanup:None,pending:false,hidden:false,generation:0,window:glib::WeakRef::new()}),status,enable,hide,disable });
+        let rc=Rc::new(Inner { state:RefCell::new(State{connection:None,watcher_cleanup:None,pending:false,hidden:false,generation:0,hide_epoch:0,window:glib::WeakRef::new()}),status,enable,hide,disable });
         let w=Rc::downgrade(&rc);
         rc.enable.connect_clicked(move |_| {
             let Some(i)=w.upgrade() else { return; };
@@ -303,12 +307,13 @@ impl Tray {
         let w=Rc::downgrade(&rc);
         rc.hide.connect_clicked(move |_| {
             let Some(i)=w.upgrade() else { return; };
-            let (connection,generation)={
+            let (connection,generation,requested)={
                 let mut s=i.state.borrow_mut();
                 if s.hidden||s.pending{return;}
                 let Some(connection)=s.connection.clone() else{return;};
                 s.pending=true;
-                (connection,s.generation)
+                s.hide_epoch=s.hide_epoch.wrapping_add(1);
+                (connection,s.generation,s.hide_epoch)
             };
             i.buttons();
             let weak=Rc::downgrade(&i);
@@ -317,10 +322,14 @@ impl Tray {
                     host_present(&connection,&owner).await && item_present(&connection,&owner).await
                 } else {false};
                 let Some(i)=weak.upgrade() else{return;};
-                if i.state.borrow().generation!=generation{return;}
+                {
+                    let s=i.state.borrow();
+                    if s.generation!=generation||s.hide_epoch!=requested{return;}
+                }
                 if !valid { lost_if_current(&weak,generation); return; }
                 i.state.borrow_mut().pending=false;
                 i.hide();
+                let cycle=i.state.borrow().hide_epoch;
                 drop(i);
                 // Safety backstop only while deliberately hidden. Normally D-Bus
                 // watcher/host change notifications restore the window immediately.
@@ -329,13 +338,18 @@ impl Tray {
                     let Some(i)=weak.upgrade() else{return;};
                     let current={
                         let s=i.state.borrow();
-                        s.hidden&&s.generation==generation
+                        s.hidden&&s.generation==generation&&s.hide_epoch==cycle
                     };
                     if !current{return;}
                     drop(i);
                     let valid=if let Some(owner)=watcher_owner(&connection).await {
                         host_present(&connection,&owner).await && item_present(&connection,&owner).await
                     } else {false};
+                    let still_hidden=weak.upgrade().is_some_and(|i|{
+                        let s=i.state.borrow();
+                        s.hidden&&s.generation==generation&&s.hide_epoch==cycle
+                    });
+                    if !still_hidden{return;}
                     if !valid { lost_if_current(&weak,generation); return; }
                 }
             });
@@ -347,6 +361,27 @@ impl Tray {
     }
     pub fn attach(&self,window:&gtk::ApplicationWindow,app:&gtk::Application) {
         self.0.state.borrow().window.set(Some(window));
+        // A normal second application activation presents the same hidden
+        // window, so synchronize the tray state rather than leaving a hidden
+        // monitor or disabled hide button behind.
+        let visible_weak=Rc::downgrade(&self.0);
+        window.connect_visible_notify(move |window| {
+            if !window.is_visible(){return;}
+            if let Some(inner)=visible_weak.upgrade() {
+                let was_hidden={
+                    let mut s=inner.state.borrow_mut();
+                    let value=s.hidden;
+                    s.hidden=false;
+                    if value {s.hide_epoch=s.hide_epoch.wrapping_add(1);}
+                    value
+                };
+                if was_hidden {inner.buttons();}
+            }
+        });
+        let show_weak=Rc::downgrade(&self.0);
+        let show=gio::SimpleAction::new("tray-show",None);
+        show.connect_activate(move |_,_|{if let Some(inner)=show_weak.upgrade(){inner.show();}});
+        app.add_action(&show);
         let keep=self.clone();
         window.connect_close_request(move |_| { keep.0.disconnect("窗口关闭，托盘退出。",false); glib::Propagation::Proceed });
         let weak=window.downgrade();
