@@ -83,6 +83,16 @@ try {
         $comparison | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $measureDir 'comparison.json')
     }
 
+    $appDir=Split-Path (Split-Path $newImage.Trim('"') -Parent) -Parent
+    $exe=Join-Path $appDir 'Weave.Windows.exe'
+    $shipping=(git rev-parse HEAD^)
+    if ((Split-Path $appDir -Leaf) -cnotmatch ('^'+$shipping+'-[0-9a-f]{16}$') -or (Get-Service WeaveCore).Status -ne 'Running') {throw 'Wrong installed build or service'}
+    $guiSHA=(Get-FileHash -LiteralPath $exe).Hash.ToLowerInvariant()
+    Write-Host "Installed GUI SHA256 $guiSHA"
+    [ordered]@{product=$shipping;guiSHA256=$guiSHA;service='Running'} | ConvertTo-Json | Set-Content (Join-Path $root 'artifacts/signed-install.json')
+    & (Join-Path $PSScriptRoot 'SignedUpgrade052QA/Invoke-FirstLaunchDogfood013.ps1') -AppDirectory $appDir -OutputDirectory (Join-Path $root 'artifacts/signed-upgrade-dogfood') -ExpectedShipping $shipping
+    dotnet run --project windows/tests/Weave.BrowserPathProbe -c Release -- (Join-Path $appDir 'runtime/mihomo.exe') (Join-Path $root 'artifacts/browser-acceptance')
+    if ($LASTEXITCODE) { throw 'Installed core browser check failed' }
     Invoke-Setup (Join-Path $install 'unins000.exe') 'uninstall'
     # Retained versions belong to this test; the following acceptance needs an unused folder.
     Move-Item $install (Join-Path $env:ProgramFiles ('Weave-upgraded-' + [Guid]::NewGuid().ToString('N')))
