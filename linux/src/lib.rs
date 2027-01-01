@@ -412,3 +412,6 @@ mod tests {
         eprintln!("checked {transitions} transitions; {} final states", frontier.len());
     }
 }
+
+
+pub mod local_workspace;
