@@ -42,7 +42,8 @@ def main():
     ], check=True)
     if archive.stat().st_size != asset["size"]:
         raise SystemExit("Pinned archive size mismatch.")
-    archive_digest = hashlib.file_digest(archive.open("rb"), "sha256").hexdigest()
+    with archive.open("rb") as file:
+        archive_digest = hashlib.file_digest(file, "sha256").hexdigest()
     if archive_digest != asset["sha256"]:
         raise SystemExit("Pinned archive digest mismatch.")
     binary = output / "mihomo"
@@ -58,6 +59,8 @@ def main():
     with binary.open("rb") as file:
         if file.read(4) != b"\x7fELF":
             raise SystemExit("Extracted file is not an ELF binary.")
+    if count != asset["binary_size"] or digest.hexdigest() != asset["binary_sha256"]:
+        raise SystemExit("Pinned extracted binary size or digest mismatch.")
     binary.chmod(0o755)
     shutil.copyfile(HERE / "isolated_test.py", output / "isolated_test.py")
     print(f"WEAVE_CORE_ARCHIVE_OK arch={arch} bytes={asset['size']} sha256={archive_digest}")

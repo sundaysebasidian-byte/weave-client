@@ -1,0 +1,5 @@
+# Native core runtime fixture
+
+This crate is an internal, deliberately constrained native runtime acceptance step, not the actual Linux desktop client. It accepts no arbitrary executable, command, endpoint or configuration parameter. It refuses root and any network namespace other than loopback-only, and uses only the immutable official upstream binary mounted inside the isolated test container with its actual independently measured extracted SHA-256 pinned.
+
+It uses the existing Rust desktop model to distinguish process startup, locally observable readiness, actual expected synthetic response, rejection of a malformed candidate, verified stop and listener closure, verified restart and actual owned-process exit. Signals are issued only against the unreaped direct owned child. No user/prod traffic is involved. The local fixture is not a generic proxy API and is never invoked by the public desktop prototype. RustCrypto sha2 performs binary verification and Nix supplies safe signal bindings. A production runtime will require separately validated executable custody, secret handling, configuration input, system integration and supported environments.

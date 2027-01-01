@@ -1,0 +1,24 @@
+name: Resolve Linux core-runtime fixture lock
+
+on:
+  push:
+    branches: ['feat/linux-foundation-20270101']
+    paths: ['linux/core-runtime/**', '.github/workflows/linux-core-runtime.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  lock:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Resolve pinned Rust fixture dependencies
+        run: |
+          cargo generate-lockfile --manifest-path linux/core-runtime/Cargo.toml
+          echo WEAVE_RUNTIME_LOCK_BEGIN
+          cat linux/core-runtime/Cargo.lock
+          echo WEAVE_RUNTIME_LOCK_END

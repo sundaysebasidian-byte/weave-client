@@ -7,12 +7,16 @@
     "x86_64": {
       "name": "mihomo-linux-amd64-v1-v1.19.35.gz",
       "size": 22782307,
-      "sha256": "9380a643f794c115f4ac25ee6a78267e88992290222dea2b3e3523ae5e622ccb"
+      "sha256": "9380a643f794c115f4ac25ee6a78267e88992290222dea2b3e3523ae5e622ccb",
+      "binary_size": 61997182,
+      "binary_sha256": "183f7f842cd7cd5d545e663c83dfa40af50dd82ed1984670157297ad1f3aa6d4"
     },
     "aarch64": {
       "name": "mihomo-linux-arm64-v1.19.35.gz",
       "size": 20698645,
-      "sha256": "c905e5b269be631c0b0335ea23e26693d168f01ffc6bedcd818f6e7fa86fcf94"
+      "sha256": "c905e5b269be631c0b0335ea23e26693d168f01ffc6bedcd818f6e7fa86fcf94",
+      "binary_size": 57344126,
+      "binary_sha256": "482a2c247334e892356598d956d492067d100cc7cc874145b0e0c96e4529db13"
     }
   }
 }
