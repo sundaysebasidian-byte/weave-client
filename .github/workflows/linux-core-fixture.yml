@@ -1,0 +1,40 @@
+name: Linux isolated upstream core fixture
+
+on:
+  push:
+    branches: ['feat/linux-foundation-20270101']
+    paths: ['linux/core-fixture/**', '.github/workflows/linux-core-fixture.yml']
+  pull_request:
+    paths: ['linux/core-fixture/**', '.github/workflows/linux-core-fixture.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  fixture:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Validate isolated fixture sources
+        run: |
+          python3 -c 'import ast; ast.parse(open("linux/core-fixture/prepare.py").read()); ast.parse(open("linux/core-fixture/isolated_test.py").read())'
+      - name: Download only the fixed official Linux release and verify before extraction
+        run: |
+          mkdir -m 755 "$RUNNER_TEMP/weave-core-fixture"
+          python3 linux/core-fixture/prepare.py "$RUNNER_TEMP/weave-core-fixture"
+      - name: Prepare ephemeral pinned Debian Python fixture image
+        run: docker build --tag weave-core-fixture-local linux/core-fixture
+      - name: Actual version, config validation and loopback in network-none container
+        run: |
+          docker run --rm --network none --read-only --cap-drop ALL \
+            --security-opt=no-new-privileges --user 10001:10001 --pids-limit 64 --memory 512m \
+            --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=128m \
+            --mount "type=bind,source=$RUNNER_TEMP/weave-core-fixture,target=/fixture,readonly" \
+            weave-core-fixture-local python3 /fixture/isolated_test.py

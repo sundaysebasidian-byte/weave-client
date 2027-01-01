@@ -1,0 +1,18 @@
+{
+  "version": "v1.19.35",
+  "source_commit": "af0c8cd6fe314e01cad8bb6bfbe3df717262a1a0",
+  "license": "GPL-3.0",
+  "release": "https://github.com/MetaCubeX/mihomo/releases/tag/v1.19.35",
+  "archives": {
+    "x86_64": {
+      "name": "mihomo-linux-amd64-v1-v1.19.35.gz",
+      "size": 22782307,
+      "sha256": "9380a643f794c115f4ac25ee6a78267e88992290222dea2b3e3523ae5e622ccb"
+    },
+    "aarch64": {
+      "name": "mihomo-linux-arm64-v1.19.35.gz",
+      "size": 20698645,
+      "sha256": "c905e5b269be631c0b0335ea23e26693d168f01ffc6bedcd818f6e7fa86fcf94"
+    }
+  }
+}
