@@ -79,7 +79,7 @@ fn icon(size: i32) -> (i32, i32, Vec<u8>) {
 
 struct State {
     connection: Option<gio::DBusConnection>,
-    watcher: Option<gio::WatcherId>,
+    watcher_cleanup: Option<Box<dyn FnOnce()>>,
     pending: bool,
     hidden: bool,
     generation: u64,
@@ -123,9 +123,9 @@ impl Inner {
             s.generation=s.generation.wrapping_add(1);
             s.pending=false;
             s.hidden=false;
-            (s.connection.take(),s.watcher.take())
+            (s.connection.take(),s.watcher_cleanup.take())
         };
-        if let Some(id)=watcher { gio::bus_unwatch_name(id); }
+        if let Some(cleanup)=watcher { cleanup(); }
         if restore { self.show(); }
         self.status.set_text(reason);
         self.buttons();
@@ -247,20 +247,23 @@ async fn register(weak: Weak<Inner>, generation: u64) {
         move |_,_,new_owner| { if new_owner!=old_owner { lost_if_current(&appear_weak,generation); } },
         move |_,_| lost_if_current(&vanish_weak,generation));
     let host_weak=weak.clone();
-    c.signal_subscribe(Some(&owner),Some(WATCHER),Some("StatusNotifierHostUnregistered"),
+    let subscription=c.subscribe_to_signal(Some(&owner),Some(WATCHER),Some("StatusNotifierHostUnregistered"),
         Some(WATCHER_PATH),None,gio::DBusSignalFlags::NONE,
-        move |_,_,_,_,_,_| lost_if_current(&host_weak,generation));
+        move |_| lost_if_current(&host_weak,generation));
+    // gio 0.21 exposes two different WatcherId types; keep the actual
+    // inferred watcher token in a one-shot cleanup closure.
+    let cleanup=Box::new(move || { gio::bus_unwatch_name(watcher); drop(subscription); });
     // One final owner check closes the subscription-registration race.
     if watcher_owner(&c).await.as_deref()!=Some(owner.as_str()) || !host_present(&c,&owner).await {
-        gio::bus_unwatch_name(watcher);
+        cleanup();
         let _=c.close_future().await;
         fail_if_current(&inner,generation,"托盘宿主已离开。窗口保持可见。"); return;
     }
     {
         let mut s=inner.state.borrow_mut();
-        if s.generation!=generation { drop(s); gio::bus_unwatch_name(watcher); let _=c.close_future().await; return; }
+        if s.generation!=generation { drop(s); cleanup(); let _=c.close_future().await; return; }
         s.connection=Some(c);
-        s.watcher=Some(watcher);
+        s.watcher_cleanup=Some(cleanup);
         s.pending=false;
     }
     inner.status.set_text("已确认桌面托盘图标。可以主动收起到托盘；正常关闭仍退出。");
@@ -281,7 +284,7 @@ impl Tray {
         let disable=gtk::Button::with_label("关闭托盘");
         controls.append(&hide); controls.append(&disable);
         card.append(&enable); card.append(&controls);
-        let rc=Rc::new(Inner { state:RefCell::new(State{connection:None,watcher:None,pending:false,hidden:false,generation:0,window:glib::WeakRef::new()}),status,enable,hide,disable });
+        let rc=Rc::new(Inner { state:RefCell::new(State{connection:None,watcher_cleanup:None,pending:false,hidden:false,generation:0,window:glib::WeakRef::new()}),status,enable,hide,disable });
         let w=Rc::downgrade(&rc);
         rc.enable.connect_clicked(move |_| {
             let Some(i)=w.upgrade() else { return; };
