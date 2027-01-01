@@ -213,9 +213,7 @@ struct MiniStatus: View {
                 HStack(alignment: .top, spacing: 12) {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(L(presentation.headline)).font(.custom("Songti SC", size: 22).weight(.bold)).lineLimit(2)
-                        Text(connected && model.reconnectNeeded ? L("设置已改动，重新连接后生效")
-                             : connected ? model.compactExit
-                             : model.core.state == .failed ? L(model.core.message) : L(presentation.disabledReason ?? "准备就绪"))
+                        Text(detail(presentation))
                             .font(.system(size: 12)).foregroundStyle(Color.weaveMuted)
                             .lineLimit(2).truncationMode(.middle)
                             .help(model.core.state == .failed ? L(model.core.message) : "")
@@ -262,6 +260,14 @@ struct MiniStatus: View {
         .frame(width: 328, alignment: .leading)
         .background(Color.weavePaper)
         .background(FloatingWindow())
+    }
+
+    private func detail(_ presentation: ConnectionPresentation) -> String {
+        if model.core.state.isConnected {
+            return model.reconnectNeeded ? L("设置已改动，重新连接后生效") : model.compactExit
+        }
+        if model.core.state == .failed { return L(model.core.message) }
+        return L(presentation.disabledReason ?? "准备就绪")
     }
 
     private var openButton: some View {

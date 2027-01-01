@@ -51,7 +51,7 @@ private struct NetworkCheckView: View {
     @State private var measured = MacConnectionState.stopped
 
     var body: some View {
-        Group {
+        VStack(alignment: .leading, spacing: 20) {
             if let exit {
                 verdict(exit)
                 HStack(alignment: .top, spacing: 16) {
