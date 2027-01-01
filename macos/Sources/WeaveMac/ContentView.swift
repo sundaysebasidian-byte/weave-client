@@ -82,6 +82,7 @@ private struct MainView: View {
     @EnvironmentObject private var vault: SubscriptionVault
     @EnvironmentObject private var model: AppModel
     @Binding var destination: MacDestination
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showImporter = false
     @State private var showGuide = false
     /// Pages are built when first opened and then keep their place.
@@ -91,15 +92,17 @@ private struct MainView: View {
         WeaveShell(destination: $destination) {
             ZStack {
                 retainedPage(ConnectionView(exit: model.core.live.exit, manager: model.core.serviceManager, active: destination == .connection, addSubscription: add,
-                                            open: { destination = $0 }), for: .connection)
-                retainedPage(RoutesView(), for: .routes)
+                                            open: navigate), for: .connection)
+                retainedPage(RoutesView(active: destination == .routes), for: .routes)
                 retainedPage(SubscriptionsView(addSubscription: add), for: .subscriptions)
                 retainedPage(TransferView(), for: .transfer)
                 retainedPage(DiagnosticsView(active: destination == .diagnostics), for: .diagnostics)
-                retainedPage(SettingsView(), for: .settings)
+                retainedPage(SettingsView(active: destination == .settings), for: .settings)
             }
         }
-        .onChange(of: destination, initial: true) { _, page in opened.insert(page) }
+        .onChange(of: destination, initial: true) { _, page in
+            if keepsDrafts(page) { opened.insert(page) }
+        }
         .safeAreaInset(edge: .top, spacing: 0) { notices }
         .sheet(isPresented: $showGuide) {
             PermissionGuide().environmentObject(model)
@@ -118,10 +121,11 @@ private struct MainView: View {
         .sheet(item: Binding(get: { showImporter ? nil : model.accountRequest }, set: { model.accountRequest = $0 })) { _ in
             ProfileAccountSheet().environmentObject(model)
         }
-        .transaction { transaction in
-            transaction.animation = nil
-            transaction.disablesAnimations = true
-        }
+
+    }
+
+    private func navigate(_ page: MacDestination) {
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { destination = page }
     }
 
     private func add() {
@@ -198,6 +202,15 @@ private struct MainView: View {
         }
     }
 
+    // A route editor, pending diagnosis, or a nonmodal settings draft must
+    // survive ordinary page navigation; purely display pages have no such draft.
+    private func keepsDrafts(_ page: MacDestination) -> Bool {
+        switch page {
+        case .routes, .settings, .diagnostics, .subscriptions: true
+        case .connection, .transfer: false
+        }
+    }
+
     @ViewBuilder private func retainedPage<Content: View>(
         _ content: @autoclosure () -> Content,
         for item: MacDestination
@@ -212,6 +225,8 @@ private struct MainView: View {
                 .disabled(destination != item)
                 .accessibilityHidden(destination != item)
                 .zIndex(destination == item ? 1 : 0)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: destination)
+                .transition(reduceMotion ? .identity : .opacity)
         }
     }
 }

@@ -285,10 +285,11 @@ struct HomeScreen: View {
                 .frame(width: 48, height: 48)
                 .background(Color.weavePrimary, in: Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(WeaveTapFeedback())
         .disabled(!display.canToggle)
         .opacity(display.canToggle ? 1 : 0.4)
         .keyboardShortcut(.return, modifiers: .command)
+        .accessibilityIdentifier("weave.connection.power")
         .accessibilityLabel(L(display.state == .starting ? "取消连接" : display.canStop ? "断开" : "连接"))
         .accessibilityHint(L(display.disabledReason ?? ""))
         .help(L(display.disabledReason ?? (display.state == .starting ? "取消连接" : display.canStop ? "断开" : "连接")))

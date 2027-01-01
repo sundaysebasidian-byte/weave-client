@@ -1,0 +1,73 @@
+name: macOS 0.4.4 native presentation prototype
+on:
+  push:
+    branches: [qa/macos-044-native-shell-r4-0101]
+    paths: ['.github/workflows/macos-044-native-prototype.yml']
+permissions:
+  contents: read
+jobs:
+  native:
+    if: github.repository_id == '1335945585' && github.repository_owner_id == '292981763' && github.actor_id == '292981763' && github.event.before == '9c6963267398472ae2667cf5f0da1401b83c1258' && !github.event.created && !github.event.deleted && !github.event.forced && github.run_attempt == 1
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.13'
+      - name: Verify exact source and native parse
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          test "$(git rev-parse HEAD^)" = 9c6963267398472ae2667cf5f0da1401b83c1258
+          test "$(cat macos/RELEASE)" = 0.4.4
+          test "$(shasum -a 256 macos/Resources/mihomo | cut -d' ' -f1)" = "$(sed -n 's/^mihomo.darwin-arm64.sha256=//p' core-lock.properties)"
+          git diff --name-only HEAD^ HEAD -- '*.swift' | while IFS= read -r file; do
+            swiftc -frontend -parse "$file"
+          done
+      - name: Actual native presentation, encrypted library and representative visual regressions
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/presentation-proof"
+          WEAVE_UI_SNAPSHOT_DIR="$RUNNER_TEMP/presentation-proof" bash macos/test.sh --filter 'PresentationLifetimeTests|PreferencesTests|HomeScreenTests|RoutesPageTests' 2>&1 | tee "$RUNNER_TEMP/presentation-proof/native.log"
+      - name: Exact disposable trial package without original signer
+        run: bash macos/build-trial.sh "$RUNNER_TEMP/weave-trial"
+      - name: Real packaged app ordinary startup on disposable host
+        run: |
+          apps=("$RUNNER_TEMP"/weave-trial/package.*/Weave.app)
+          test "${#apps[@]}" = 1
+          bash macos/test-launch.sh "${apps[0]}" "$RUNNER_TEMP/weave-launch"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Weave-macOS-044-R4-presentation-proof
+          path: |
+            ${{ runner.temp }}/presentation-proof
+            ${{ runner.temp }}/weave-launch
+          if-no-files-found: warn
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Weave-macOS-044-R4-exact-disposable-trial
+          path: |
+            ${{ runner.temp }}/weave-trial/package.*/Weave-macos-arm64.zip
+            ${{ runner.temp }}/weave-trial/package.*/Weave-macos-arm64.zip.sha256
+            ${{ runner.temp }}/weave-trial/package.*/manifest.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Native compile of independent disposable resource QA helpers (no device state changes)
+        run: |
+          set -euo pipefail
+          tools=macos/Tools/PresentationQA
+          scratch="$(mktemp -d "$RUNNER_TEMP/presentation-helper.XXXXXX")"
+          clang -Wall -Werror -O2 "$tools/usage.c" -o "$scratch/usage"
+          clang -Wall -Werror -O2 "$tools/bound-option.c" -o "$scratch/bound-option"
+          swiftc "$tools/owned-ui.swift" -o "$scratch/owned-ui"
+          swiftc "$tools/network-state.swift" -o "$scratch/network-state"
+          swiftc -parse-as-library "$tools/analyze-frames.swift" -o "$scratch/analyze-frames"
+          python -m py_compile "$tools/profile.py" "$tools/verify-resource.py" "$tools/verify-interactions.py"
+          python "$tools/verify-resource.py" --selftest
+          bash -n "$tools/run.sh"

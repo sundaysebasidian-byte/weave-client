@@ -31,6 +31,17 @@ final class AppPreferences: ObservableObject {
         if !value && startInMenu { startInMenu = false }
         menuBar = value
     }
+    @Published private(set) var compactMode: Bool {
+        didSet { defaults.set(compactMode, forKey: "weave.macos.compact-mode") }
+    }
+
+    /// Pure presentation preference. Switching does not alter the selected
+    /// subscription, routing, automatic connection, or menu-bar preference.
+    func setCompactMode(_ value: Bool) {
+        guard value != compactMode else { return }
+        compactMode = value
+    }
+
     @Published var startInMenu: Bool {
         didSet { defaults.set(startInMenu, forKey: "weave.macos.start-in-menu") }
     }
@@ -67,6 +78,7 @@ final class AppPreferences: ObservableObject {
             ?? WeaveLanguage.system(Locale.preferredLanguages)
         palette = defaults.string(forKey: "weave.macos.palette").flatMap(WeavePalette.init(rawValue:)) ?? .system
         menuBar = defaults.object(forKey: "weave.macos.menu-bar") as? Bool ?? true
+        compactMode = defaults.bool(forKey: "weave.macos.compact-mode")
         startInMenu = defaults.bool(forKey: "weave.macos.start-in-menu")
         connectAtLaunch = defaults.bool(forKey: "weave.macos.connect-at-launch")
         updateHours = defaults.object(forKey: "weave.macos.subscription-hours") as? Int ?? 24

@@ -22,6 +22,8 @@ final class AppModel: ObservableObject {
 
     let vault: SubscriptionVault
     let core: MihomoController
+    // Single presentation host owns this request; never a routing operation.
+    var requestCompactMode: (@MainActor (Bool) -> Void)?
     private let defaults: UserDefaults
     private var savedSelection: SavedConnectionSelection
 
@@ -124,7 +126,7 @@ final class AppModel: ObservableObject {
         updater = AppUpdater(defaults: defaults)
         let saved = defaults.data(forKey: Self.routingKey).flatMap { try? JSONDecoder().decode(RoutingSettings.self, from: $0) }
         _routing = Published(initialValue: saved ?? RoutingSettings())
-        self.vault = vault ?? SubscriptionVault(loadNow: false)
+        self.vault = vault ?? SubscriptionVault(loadNow: false, productionBackgroundLoad: true)
         self.core = core ?? MihomoController()
         self.defaults = defaults
         tunEnabled = defaults.object(forKey: Self.tunEnabledKey) as? Bool ?? true
@@ -193,6 +195,15 @@ final class AppModel: ObservableObject {
     func openLibrary() {
         if !vault.isLoaded {
             vault.load()
+            readOverride()
+        }
+        connectAtLaunchIfNeeded()
+    }
+
+    func openLibraryForPresentation() async {
+        if !vault.isLoaded {
+            await vault.loadForPresentation()
+            guard !shuttingDown else { return }
             readOverride()
         }
         connectAtLaunchIfNeeded()

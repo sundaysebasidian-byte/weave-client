@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 /// Android's appearances (app/.../ui/theme/Theme.kt).
-enum WeavePalette: String, CaseIterable, Identifiable {
+enum WeavePalette: String, CaseIterable, Identifiable, Sendable {
     case system, light, whiteGreen, dark, paper, sunrise, waterLilies, poppy, twilight
 
     var id: String { rawValue }
@@ -102,34 +102,87 @@ struct WeaveColors: Equatable {
     }
 }
 
-extension Color {
-    static var weaveInk: Color { weave("Ink", \.ink) }
-    static var weavePrimary: Color { weave("Primary", \.primary) }
-    static var weaveOnPrimary: Color { weave("OnPrimary", \.onPrimary) }
-    static var weavePrimaryContainer: Color { weave("PrimaryContainer", \.primaryContainer) }
-    static var weaveSecondaryContainer: Color { weave("SecondaryContainer", \.secondaryContainer) }
-    static var weaveSurfaceVariant: Color { weave("SurfaceVariant", \.surfaceVariant) }
-    static var weaveAcid: Color { weavePrimaryContainer }
-    static var weaveTeal: Color { weave("Teal", \.teal) }
-    static var weaveCanvas: Color { weave("Canvas", \.canvas) }
-    static var weavePaper: Color { weave("Paper", \.paper) }
-    static var weaveMuted: Color { weave("Muted", \.muted) }
-    static var weaveStroke: Color { weave("Stroke", \.stroke) }
-    static var weaveGood: Color { weave("Good", \.good) }
-    static var weaveError: Color { weave("Error", \.error) }
+/// Immutable named catalog entries, one provider per palette/semantic role.
+enum WeaveColorRole: String, CaseIterable, Sendable {
+    case ink = "Ink"
+    case primary = "Primary"
+    case onPrimary = "OnPrimary"
+    case primaryContainer = "PrimaryContainer"
+    case secondaryContainer = "SecondaryContainer"
+    case surfaceVariant = "SurfaceVariant"
+    case teal = "Teal"
+    case canvas = "Canvas"
+    case paper = "Paper"
+    case muted = "Muted"
+    case stroke = "Stroke"
+    case good = "Good"
+    case error = "Error"
 
-    private static func weave(_ name: String, _ key: KeyPath<WeaveColors, UInt32>) -> Color {
-        let palette = WeavePalette.current
-        let light = palette.colors(dark: false)[keyPath: key]
-        let dark = palette.colors(dark: true)[keyPath: key]
-        return Color(nsColor: NSColor(name: "Weave" + name + palette.rawValue) { appearance in
-            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? rgb(dark) : rgb(light)
+    var key: KeyPath<WeaveColors, UInt32> {
+        switch self {
+        case .ink: \.ink
+        case .primary: \.primary
+        case .onPrimary: \.onPrimary
+        case .primaryContainer: \.primaryContainer
+        case .secondaryContainer: \.secondaryContainer
+        case .surfaceVariant: \.surfaceVariant
+        case .teal: \.teal
+        case .canvas: \.canvas
+        case .paper: \.paper
+        case .muted: \.muted
+        case .stroke: \.stroke
+        case .good: \.good
+        case .error: \.error
+        }
+    }
+}
+
+enum WeaveDynamicColors {
+    // NSColor is immutable and thread-safe. The complete bounded table is
+    // initialized once on first presentation (not during a native menu-only start).
+    nonisolated(unsafe) private static let table: [WeavePalette: [WeaveColorRole: NSColor]] =
+        Dictionary(uniqueKeysWithValues: WeavePalette.allCases.map { palette in
+            let light = palette.colors(dark: false)
+            let dark = palette.colors(dark: true)
+            let roles = Dictionary(uniqueKeysWithValues: WeaveColorRole.allCases.map { role in
+                let lightColor = rgb(light[keyPath: role.key])
+                let darkColor = rgb(dark[keyPath: role.key])
+                let color = NSColor(name: "Weave" + role.rawValue + palette.rawValue) { appearance in
+                    appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? darkColor : lightColor
+                }
+                return (role, color)
+            })
+            return (palette, roles)
         })
+
+    static func color(for palette: WeavePalette, role: WeaveColorRole) -> NSColor {
+        table[palette]![role]!
     }
 
     private static func rgb(_ value: UInt32) -> NSColor {
         NSColor(srgbRed: CGFloat(value >> 16 & 0xFF) / 255, green: CGFloat(value >> 8 & 0xFF) / 255,
                 blue: CGFloat(value & 0xFF) / 255, alpha: 1)
+    }
+}
+
+extension Color {
+    static var weaveInk: Color { weave(.ink) }
+    static var weavePrimary: Color { weave(.primary) }
+    static var weaveOnPrimary: Color { weave(.onPrimary) }
+    static var weavePrimaryContainer: Color { weave(.primaryContainer) }
+    static var weaveSecondaryContainer: Color { weave(.secondaryContainer) }
+    static var weaveSurfaceVariant: Color { weave(.surfaceVariant) }
+    static var weaveTeal: Color { weave(.teal) }
+    static var weaveCanvas: Color { weave(.canvas) }
+    static var weavePaper: Color { weave(.paper) }
+    static var weaveMuted: Color { weave(.muted) }
+    static var weaveStroke: Color { weave(.stroke) }
+    static var weaveGood: Color { weave(.good) }
+    static var weaveError: Color { weave(.error) }
+    static var weaveAcid: Color { weavePrimaryContainer }
+
+    private static func weave(_ role: WeaveColorRole) -> Color {
+        Color(nsColor: WeaveDynamicColors.color(for: WeavePalette.current, role: role))
     }
 }
 

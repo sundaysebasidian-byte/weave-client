@@ -40,7 +40,8 @@ struct HomeScreenTests {
                             let x = layout.x0 + span * u + radius * sin(angle)
                             let y = base + drift * sin(2 * .pi * 0.8 * u + 0.7) * sin(.pi * u) -
                                 0.7 * radius * (1 - cos(angle))
-                            let weight = 0.25 + (2.3 - 0.25) * sqrt(max(0, sin(.pi * CGFloat(i) / CGFloat(drawn - 1))))
+                            let envelope: CGFloat = sin(CGFloat.pi * CGFloat(i) / CGFloat(drawn - 1))
+                            let weight: CGFloat = 0.25 + (2.3 - 0.25) * sqrt(max(CGFloat.zero, envelope))
                             #expect(abs(stroke.points[i].x - x) < 0.000001)
                             #expect(abs(stroke.points[i].y - y) < 0.000001)
                             #expect(abs(stroke.widths[i] - weight) < 0.000001)
