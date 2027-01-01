@@ -39,11 +39,35 @@ struct CoreServiceTests {
                 try Data("retain".utf8).write(to: unknown)
                 #expect(await owner.handle(.stop) == .failure(.stopFailed))
                 #expect(await contender.handle(.start(provider: provider, node: "fixture")) == .failure(.busy))
+                // A child or concurrent pre-exec descriptor can keep the machine
+                // inode locked even after the parent has confirmed cleanup. Make
+                // that valid independent-holder case deterministic in this fixture.
+                let descriptor = try #require(heldRuntime.additionalInheritedLeases.first?.fileDescriptor)
+                let copy = fcntl(descriptor, F_DUPFD_CLOEXEC, 3)
+                try #require(copy >= 0)
+                let inherited = FileHandle(fileDescriptor: copy, closeOnDealloc: true)
+                defer { try? inherited.close() }
                 try FileManager.default.removeItem(at: unknown)
-                #expect(await owner.handle(.stop) == .state(.stopped, mixedPort: nil))
-                // Holding an old runtime value must not keep the parent's lease open.
-                let restarted = await contender.handle(.start(provider: provider, node: "fixture"))
-                if case .state(.running, _) = restarted {} else { Issue.record("Independent service could not acquire the released lease: \(restarted)") }
+                let stopped = await owner.handle(.stop)
+                try #require(stopped == .state(.stopped, mixedPort: nil))
+                try #require(!FileManager.default.fileExists(atPath: heldRuntime.directory.url.path))
+                let stillLocked = await contender.handle(.start(provider: provider, node: "fixture"))
+                try #require(stillLocked == .failure(.busy))
+                try inherited.close()
+                // Holding an old runtime value must not keep the parent's lease
+                // open. Only after the confirmed stop and explicit fixture close,
+                // allow the same bounded 500ms transient handoff window as the
+                // local owner. Each attempt acquires the real independent flock;
+                // no other error, retained lock, or fake running reply qualifies.
+                let deadline = ContinuousClock.now + .milliseconds(500)
+                var restarted = await contender.handle(.start(provider: provider, node: "fixture"))
+                while restarted == .failure(.busy), ContinuousClock.now < deadline {
+                    try await Task.sleep(for: .milliseconds(20))
+                    guard ContinuousClock.now < deadline else { break }
+                    restarted = await contender.handle(.start(provider: provider, node: "fixture"))
+                }
+                if case .state(.running, let port) = restarted { #expect(port != nil) }
+                else { Issue.record("Independent service could not acquire the released lease: \(restarted)") }
                 #expect(!FileManager.default.fileExists(atPath: heldRuntime.directory.url.path))
             } catch { _ = await second.shutdown(); throw error }
             #expect(await second.shutdown())
