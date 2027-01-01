@@ -118,15 +118,67 @@ def dialog_window(title):
     windows = result.stdout.splitlines()
     return windows[0] if len(windows) == 1 else None
 
+def dialog_nodes(title):
+    desktop=pyatspi.Registry.getDesktop(0)
+    for app in desktop:
+        for node in walk(app):
+            if node.name==title and node.getRole() in (pyatspi.ROLE_FRAME,pyatspi.ROLE_DIALOG,pyatspi.ROLE_WINDOW):
+                return list(walk(node))
+    return []
+
+def dialog_dump(title):
+    for node in dialog_nodes(title):
+        try:
+            if showing(node):
+                value=""
+                if state(node,pyatspi.STATE_EDITABLE):
+                    value=node.queryText().getText(0,-1)
+                print("CHOOSER",node.getRoleName(),repr(node.name),
+                      "focused=",state(node,pyatspi.STATE_FOCUSED),
+                      "sensitive=",state(node,pyatspi.STATE_SENSITIVE),"editable=",repr(value))
+        except Exception:
+            pass
+
+def dialog_entry(title):
+    edits=[]
+    for node in dialog_nodes(title):
+        if showing(node) and state(node,pyatspi.STATE_EDITABLE) and state(node,pyatspi.STATE_SENSITIVE):
+            if state(node,pyatspi.STATE_FOCUSED):
+                return node
+            edits.append(node)
+    return edits[0] if len(edits)==1 else None
+
+def chooser_button(title, label):
+    for node in dialog_nodes(title):
+        if (node.name or "").replace("_","")==label and showing(node) and state(node,pyatspi.STATE_SENSITIVE) and node.getRole()==pyatspi.ROLE_PUSH_BUTTON:
+            return node
+    return None
+
 def choose_path(button_name, title, path):
     activate(button_name)
     dialog = wait_for(lambda: dialog_window(title), "actual native file chooser " + title)
-    key(dialog,"ctrl+l")
-    time.sleep(0.15)
-    key(dialog,"ctrl+a")
-    subprocess.run(["xdotool","type","--clearmodifiers","--delay","1",str(path)],check=True)
-    key(dialog,"Return")
-    wait_for(lambda: dialog_window(title) is None, "native chooser accepted selected local path", 12)
+    try:
+        key(dialog,"ctrl+l")
+        # Use the actual focused native location/name field via AT-SPI,
+        # verify that the path reached this widget before accepting it.
+        entry=wait_for(lambda:dialog_entry(title),"actual chooser editable location")
+        entry.queryEditableText().setTextContents(str(path))
+        wait_for(lambda: entry.queryText().getText(0,-1)==str(path),"actual chooser path text round trip")
+        print("WEAVE_ATSPI_CHOOSER_PATH_OK",title,entry.getRoleName())
+        key(dialog,"Return")
+        time.sleep(0.7)
+        if dialog_window(title) is not None:
+            # GTK may first resolve the location and then require its actual
+            # accept button. This is a real assistive action, not a callback.
+            label="保存新文件" if title=="保存本地标签文件" else "预览文件"
+            accept=wait_for(lambda:chooser_button(title,label),"actual native chooser accept button")
+            action=accept.queryAction()
+            assert action.nActions>0
+            assert action.doAction(0)
+        wait_for(lambda: dialog_window(title) is None, "native chooser accepted selected local path", 12)
+    except Exception:
+        dialog_dump(title)
+        raise
 
 def file_journey(work):
     source = work / "labels input.txt"
@@ -165,6 +217,10 @@ def file_journey(work):
     activate("选择标签文件")
     dialog=wait_for(lambda:dialog_window("选择本地标签文件"),"actual chooser for cancel")
     key(dialog,"Escape")
+    time.sleep(0.3)
+    if dialog_window("选择本地标签文件") is not None:
+        cancel=wait_for(lambda:chooser_button("选择本地标签文件","取消"),"actual native cancel button")
+        assert cancel.queryAction().doAction(0)
     wait_for(lambda:dialog_window("选择本地标签文件") is None,"actual chooser cancellation")
     wait_for(lambda:match("已取消文件选择；原资料未改变。"),"cancel feedback")
     assert catalog.read_bytes()==original
