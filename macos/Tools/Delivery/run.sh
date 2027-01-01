@@ -1,0 +1,86 @@
+#!/bin/bash
+set -euo pipefail
+[[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted && "$(uname -m)" == arm64 && "${GITHUB_REPOSITORY_ID:-}" == 1335945585 ]] || exit 64
+test "$#" = 3
+out="$1"; old="$2"; new="$3"
+test "$old" = "$RUNNER_TEMP/old/Weave.app"
+test "$new" = "$RUNNER_TEMP/new/Weave.app"
+test -d "$old"; test -d "$new"
+test -n "${RELEASE_SHA:-}"
+test -z "$(pgrep -x WeaveMac || true)"
+w="$(mktemp -d "$RUNNER_TEMP/weave-ota-044.XXXXXX")"
+tools="$PWD/macos/Tools/Delivery"
+export WEAVE_QA_OWNED_APP="$old"
+swiftc "$tools/window.swift" -o "$w/window"
+swiftc "$tools/owned-ax.swift" -o "$w/owned-ax"
+security default-keychain -d user > "$w/default"
+security list-keychains -d user > "$w/keychains"
+previous=()
+while IFS= read -r line; do line="${line#*\"}"; previous+=("${line%\"*}"); done < "$w/keychains"
+cleanup() {
+  status=$?
+  trap - EXIT
+  set +e
+  "$w/window" quit >/dev/null 2>&1
+  sleep 1
+  ok=true
+  security default-keychain -d user -s "$(tr -d ' "' < "$w/default")" || ok=false
+  security list-keychains -d user -s "${previous[@]}" || ok=false
+  security delete-keychain "$w/measure.keychain" || ok=false
+  [[ "$(security default-keychain -d user)" == "$(cat "$w/default")" ]] || ok=false
+  [[ "$(security list-keychains -d user)" == "$(cat "$w/keychains")" ]] || ok=false
+  [[ ! -e "$w/measure.keychain" && ! -e "$w/measure.keychain-db" ]] || ok=false
+  retired=false
+  [[ -z "$(pgrep -x WeaveMac || true)" ]] && retired=true
+  printf '{"fixtureKeychainRestored":%s,"ownedAppsRetired":%s}\n' "$ok" "$retired" > "$out/cleanup.json"
+  [[ "$ok" == true && "$retired" == true ]] || exit 1
+  exit "$status"
+}
+trap cleanup EXIT
+library="$HOME/Library/Application Support/Weave"
+mkdir -p "$library"
+test ! -f "$library/subscriptions.enc"
+key="$(openssl rand -hex 32)"
+cat > "$w/seed.swift" <<'SWIFT'
+import CryptoKit
+import Foundation
+let hex = Array(CommandLine.arguments[1].utf8)
+let key = Data(stride(from: 0, to: hex.count, by: 2).map { UInt8(String(decoding: hex[$0..<$0 + 2], as: UTF8.self), radix: 16)! })
+let nodes = (1...150).map { "  - {name: 'Node \($0)', type: http, server: 127.0.0.1, port: 18999}" }
+let id = UUID().uuidString
+let library: [[String: Any]] = [["id": id, "name": "Sample", "source": "", "nodeCount": 150, "updatedAt": 0,
+                                "payload": "proxies:\n" + nodes.joined(separator: "\n") + "\n"]]
+let sealed = try AES.GCM.seal(JSONSerialization.data(withJSONObject: library), using: SymmetricKey(data: key))
+try sealed.combined!.write(to: URL(fileURLWithPath: CommandLine.arguments[2]))
+func rule(_ kind: String, _ value: String, _ exit: String) -> [String: Any] {
+    ["id":UUID().uuidString, "kind":kind, "value":value, "exit":[exit: [String:String]()], "enabled":true]
+}
+let defaults = UserDefaults(suiteName: "io.weave.client.macos")!
+let rules = [rule("cidr","203.0.113.77/32","main"), rule("network","tcp","direct"), rule("network","udp","direct")]
+defaults.set(try JSONSerialization.data(withJSONObject:["rules":rules]), forKey:"weave.macos.routing.v1")
+defaults.set(try JSONSerialization.data(withJSONObject:["subscriptionID":id,"nodeNames":[id:"Node 1"]]), forKey:"weave.macos.connection-selection.v1")
+defaults.synchronize()
+SWIFT
+swift "$w/seed.swift" "$key" "$library/subscriptions.enc"
+security create-keychain -p measure "$w/measure.keychain"
+security set-keychain-settings "$w/measure.keychain"
+security unlock-keychain -p measure "$w/measure.keychain"
+security default-keychain -d user -s "$w/measure.keychain"
+security list-keychains -d user -s "$w/measure.keychain" "$HOME/Library/Keychains/login.keychain-db"
+security add-generic-password -A -s io.weave.client.macos -a subscription-master-key-v1 -X "$key" "$w/measure.keychain"
+partitions=apple-tool:,apple:
+for item in "$old" "$new"; do
+  hash="$(codesign -dvvv "${item#*=}" 2>&1 | sed -n 's/^CDHash=//p')"
+  partitions+=",cdhash:$hash"
+done
+security set-generic-password-partition-list -S "$partitions" -s io.weave.client.macos -a subscription-master-key-v1 -k measure "$w/measure.keychain" >/dev/null
+defaults write io.weave.client.macos weave.macos.permission-guide -bool true
+defaults write io.weave.client.macos weave.macos.connect-at-launch -bool true
+defaults write io.weave.client.macos weave.macos.auto-update-app -bool false
+defaults write io.weave.client.macos weave.macos.reconnect-on-failure -bool true
+defaults write io.weave.client.macos weave.macos.language -string zh-CN
+defaults write io.weave.client.macos weave.macos.menu-bar -bool true
+sw_vers
+sysctl -n hw.model hw.memsize hw.logicalcpu
+"$w/window" environment
+python3 -u "$tools/ota.py" "$out" "$w" "$old" "$new"
