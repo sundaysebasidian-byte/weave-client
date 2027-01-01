@@ -1,0 +1,146 @@
+name: Windows named policy 013 continuation
+on:
+  push:
+    branches: [windows/named-policy-013-r5-continuation-0101]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  continue_native:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify and reuse exact original R5 portable bytes
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: ./windows/tests/NamedGroup013ContinuationQA/Prepare.ps1
+      - name: Preserve continuation exact original payload receipt
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Weave-Windows-013-continuation-intake
+          path: windows/artifacts/r5-continuation-intake/
+          if-no-files-found: error
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: microsoft/setup-msbuild@v2
+      - name: Enable hosted native client animations
+        shell: pwsh
+        run: |
+          Add-Type @'
+          using System;
+          using System.ComponentModel;
+          using System.Runtime.InteropServices;
+          public static class StartupAnimations {
+              [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW", SetLastError = true)]
+              static extern bool Set(uint action, uint parameter, IntPtr value, uint flags);
+              [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW", SetLastError = true)]
+              static extern bool Get(uint action, uint parameter, out int value, uint flags);
+              public static void Enable() {
+                  if (!Set(0x1043, 0, new IntPtr(1), 0) || !Get(0x1042, 0, out int enabled, 0) || enabled == 0)
+                      throw new Win32Exception(Marshal.GetLastWin32Error(), "Client animations must be enabled for startup acceptance.");
+              }
+          }
+          '@
+          [StartupAnimations]::Enable()
+      - name: Validate actual authored policy group journey
+        shell: pwsh
+        run: ./windows/tests/Test-NamedGroupJourney.ps1 -AppPath windows/artifacts/x64/Weave.Windows.exe -OutputDirectory windows/artifacts/named-group-journey
+      - name: Preserve actual authored group evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Weave-Windows-named-group-journey
+          path: |
+            windows/artifacts/named-group-journey/*.json
+            windows/artifacts/named-group-journey/*.png
+            windows/artifacts/named-group-journey/*.txt
+          if-no-files-found: warn
+      - name: Validate desktop interactions and close preference
+        shell: pwsh
+        run: ./windows/tests/Test-DesktopInteraction.ps1 -AppPath windows/artifacts/x64/Weave.Windows.exe -OutputDirectory windows/artifacts/desktop-interaction
+      - name: Preserve desktop interaction evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Weave-Windows-desktop-interaction
+          path: windows/artifacts/desktop-interaction/
+          if-no-files-found: warn
+      - name: Validate isolated Windows core service
+        id: service
+        shell: pwsh
+        env:
+          WEAVE_ISOLATED_SERVICE_TEST: '1'
+          WEAVE_TEST_TUN: '1'
+          WEAVE_TEST_PUBLIC_NETWORK: '1'
+        run: ./windows/tests/Test-Service.ps1
+      - name: Capture isolated service failure reproduction
+        if: failure() && steps.service.outcome == 'failure' && !(hashFiles('windows/artifacts/service-tests/public-path-failed.txt') != '' && hashFiles('windows/artifacts/service-tests/acceptance.txt') != '')
+        shell: pwsh
+        env:
+          WEAVE_ISOLATED_SERVICE_TEST: '1'
+          WEAVE_TEST_TUN: '1'
+        run: ./windows/tests/Test-Service.ps1 -SyntheticDiagnostics
+      - name: Preserve service acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Weave-Windows-service-tests
+          path: windows/artifacts/service-tests/
+          if-no-files-found: warn
+      - name: Build and verify exact native installer helper
+        shell: pwsh
+        env:
+          WEAVE_ISOLATED_INSTALLER_TEST: '1'
+        run: |
+          ./windows/setup/Build-Setup.ps1 -TestGuiProcesses
+          ./windows/tests/Test-SetupBoundary.ps1
+      - name: Preserve continuation installer helper evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Weave-Windows-setup-boundary-tests
+          path: windows/artifacts/setup-boundary-tests/
+          if-no-files-found: warn
+      - name: Package Windows installer
+        shell: pwsh
+        run: |
+          $compiler = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $compiler)) { choco install innosetup --no-progress -y }
+          if (-not (Test-Path $compiler)) { throw 'Inno Setup unavailable' }
+          & $compiler "/DBuildId=d3779579fe2a6b5a0b1008c8c0775657d1c57649" windows/installer.iss
+          if ($LASTEXITCODE -ne 0) { throw 'Installer build failed' }
+          Get-FileHash windows/artifacts/installer/*.exe -Algorithm SHA256 | Format-List
+      - name: Upgrade the released tray app
+        shell: pwsh
+        env:
+          WEAVE_ISOLATED_INSTALLER_TEST: '1'
+          WEAVE_COMPARE_RESOURCES: '1'
+        run: |
+          $released = "$env:RUNNER_TEMP/Weave-Windows-0.5.12-x64-Setup.exe"
+          Invoke-WebRequest 'https://github.com/sundaysebasidian-byte/weave-client/releases/download/windows-v0.5.12/Weave-Windows-0.5.12-x64-Setup.exe' -OutFile $released
+          if ((Get-FileHash $released -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'dd2ce728e667bcc0566fd9c571695a0ce85dd7f9a897b89d5ed170a67dcb1686') { throw 'Released installer hash mismatch' }
+          ./windows/tests/Test-UpgradeFromRelease.ps1 -ReleasedInstaller $released -MeasureResources:($env:WEAVE_COMPARE_RESOURCES -eq '1')
+      - name: Validate machine installer transactions
+        shell: pwsh
+        env:
+          WEAVE_ISOLATED_INSTALLER_TEST: '1'
+        run: ./windows/tests/Test-Installer.ps1 -Compiler "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" -BuildId d3779579fe2a6b5a0b1008c8c0775657d1c57649
+      - name: Preserve installer acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Weave-Windows-installer-tests
+          path: windows/artifacts/installer-tests/
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Weave-Windows-v3-Setup-x64
+          path: windows/artifacts/installer/*-Setup.exe
+          if-no-files-found: error
