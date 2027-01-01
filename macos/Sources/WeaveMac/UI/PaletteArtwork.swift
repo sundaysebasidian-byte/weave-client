@@ -12,7 +12,7 @@ struct PaletteArtwork: View {
             GeometryReader { geometry in
                 ZStack {
                     Color(hex: palette.colors(dark: scheme == .dark).paper)
-                    if let painting {
+                    if let painting = painting ?? art.currentPreviewImage() {
                         let height = geometry.size.width / MonetArt.canvas.width * MonetArt.canvas.height
                         let top = min(max(0, height * art.previewCentre - geometry.size.height / 2), max(0, height - geometry.size.height))
                         Image(decorative: painting, scale: 1)
@@ -25,7 +25,12 @@ struct PaletteArtwork: View {
                 }
                 .clipped()
             }
-            .onAppear { if painting == nil { painting = art.decode(width: 480) } }
+            .task(id: art) {
+                if painting == nil, let image = await art.previewImage(), !Task.isCancelled {
+                    painting = image
+                }
+            }
+            .onDisappear { painting = nil }
         } else if palette == .system {
             // Both halves, as this one follows the Mac.
             ZStack {

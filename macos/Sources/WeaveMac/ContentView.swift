@@ -92,11 +92,11 @@ private struct MainView: View {
             ZStack {
                 retainedPage(ConnectionView(exit: model.core.live.exit, manager: model.core.serviceManager, active: destination == .connection, addSubscription: add,
                                             open: { destination = $0 }), for: .connection)
-                retainedPage(RoutesView(), for: .routes)
+                retainedPage(RoutesView(active: destination == .routes), for: .routes)
                 retainedPage(SubscriptionsView(addSubscription: add), for: .subscriptions)
                 retainedPage(TransferView(), for: .transfer)
                 retainedPage(DiagnosticsView(active: destination == .diagnostics), for: .diagnostics)
-                retainedPage(SettingsView(), for: .settings)
+                retainedPage(SettingsView(active: destination == .settings), for: .settings)
             }
         }
         .onChange(of: destination, initial: true) { _, page in opened.insert(page) }

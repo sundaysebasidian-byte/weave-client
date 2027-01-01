@@ -41,6 +41,79 @@ struct MonetArtTests {
         MonetArt.release()
     }
 
+    @Test func nativeDecoderProducesSamePixelsOffMainAndRejectsInvalidSizes() async throws {
+        let reference = try #require(MonetArt.lilies.decode(width: 480))
+        let decoder = MonetImageDecoder { request in
+            #expect(!Thread.isMainThread)
+            return request.art.decode(width: request.width)
+        }
+        let decoded = await decoder.decode(.init(art: .lilies, width: 480))
+        let actual = try #require(decoded)
+        #expect(actual.width == reference.width && actual.height == reference.height)
+        #expect(actual.bytesPerRow == reference.bytesPerRow)
+        let expectedPixels = try #require(reference.dataProvider?.data)
+        let actualPixels = try #require(actual.dataProvider?.data)
+        #expect((expectedPixels as Data) == (actualPixels as Data))
+        let invalid: [CGFloat] = [0, -1, 2049, .infinity, .nan]
+        for width in invalid {
+            let invalidImage = await decoder.decode(.init(art: .lilies, width: width))
+            #expect(invalidImage == nil)
+        }
+    }
+
+    @Test func previewNeverMasqueradesAsFullAndReleaseCannotResurrectImage() async throws {
+        let cache = MonetPresentationCache()
+        let preview = try #require(MonetArt.sunrise.decode(width: 480))
+        let request = MonetImageRequest(art: .sunrise, width: 1024)
+        cache.seed(art: .sunrise, image: preview)
+        #expect(cache.any(for: .sunrise) === preview)
+        #expect(cache.exact(request) == nil)
+        #expect(cache.any(for: .twilight) == nil)
+        let generation = cache.generation
+        let work = Task {
+            await cache.resolve(request) { value in
+                try? await Task.sleep(for: .milliseconds(120))
+                return await MonetImageDecoder.shared.decode(value)
+            }
+        }
+        // Bounded scheduling observation, independent of decode timing.
+        for _ in 0..<100 {
+            if cache.generation != generation { break }
+            try? await Task.sleep(for: .milliseconds(2))
+        }
+        #expect(cache.generation != generation)
+        cache.release()
+        let staleResult = await work.value
+        #expect(staleResult == nil)
+        #expect(cache.any(for: .sunrise) == nil)
+    }
+
+    @Test func rapidThemeSwitchRejectsOlderImageAndPreservesNewestPixels() async throws {
+        let cache = MonetPresentationCache()
+        let stale = MonetImageRequest(art: .sunrise, width: 1024)
+        let newest = MonetImageRequest(art: .twilight, width: 1024)
+        let beginning = cache.generation
+        let first = Task {
+            await cache.resolve(stale) { value in
+                try? await Task.sleep(for: .milliseconds(150))
+                return await MonetImageDecoder.shared.decode(value)
+            }
+        }
+        for _ in 0..<100 {
+            if cache.generation != beginning { break }
+            try? await Task.sleep(for: .milliseconds(2))
+        }
+        #expect(cache.generation != beginning)
+        let loaded = await cache.resolve(newest)
+        let current = try #require(loaded)
+        let staleResult = await first.value
+        #expect(staleResult == nil)
+        #expect(cache.exact(newest) === current)
+        #expect(cache.any(for: .sunrise) == nil)
+        cache.release()
+        #expect(cache.any(for: newest.art) == nil)
+    }
+
     private func contrast(_ image: CGImage, rows: Range<Int>, columns: Range<Int>, ink: UInt32, art: MonetArt,
                           dark: Bool, home: Bool) throws -> Double {
         var pixels = [UInt8](repeating: 0, count: image.width * image.height * 4)

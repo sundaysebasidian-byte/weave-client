@@ -12,6 +12,7 @@ struct PageHeader<Trailing: View>: View {
                 .font(.custom("Songti SC", size: 34).weight(.bold))
                 .foregroundStyle(Color.weaveCanvasInk)
                 .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("weave.page.header")
             Spacer(minLength: 12)
             trailing().environment(\.onPainting, WeavePalette.current.art != nil)
         }
@@ -121,6 +122,7 @@ extension WeaveRow where Leading == Image {
 /// The two or three way choice Android draws as one capsule.
 struct WeaveSegments<Value: Hashable>: View {
     @Environment(\.onPainting) private var onPainting
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let values: [Value]
     let title: (Value) -> String
     let selected: Value
@@ -138,7 +140,8 @@ struct WeaveSegments<Value: Hashable>: View {
                         .background(value == selected ? Color.weavePrimaryContainer : .clear, in: Capsule())
                         .contentShape(Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(WeaveTapFeedback())
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: selected)
                 .accessibilityAddTraits(value == selected ? .isSelected : [])
             }
         }
@@ -164,14 +167,29 @@ struct WeaveIconButton: View {
                 .background(onPainting ? Color.weavePaper : .weaveSurfaceVariant.opacity(0.6), in: Circle())
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(WeaveTapFeedback())
         .help(L(label))
         .accessibilityLabel(L(label))
     }
 }
 
+/// Local press feedback: no global animation transaction, no timer and no
+/// change to frame/hit geometry. Respect the system's Reduce Motion choice.
+struct WeaveTapFeedback: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .opacity(enabled && configuration.isPressed ? 0.82 : 1)
+            .scaleEffect(enabled && configuration.isPressed && !reduceMotion ? 0.985 : 1)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.10), value: configuration.isPressed)
+    }
+}
+
 struct WeavePrimaryButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -181,6 +199,8 @@ struct WeavePrimaryButtonStyle: ButtonStyle {
             .frame(height: 34)
             .background(Color.weavePrimary, in: Capsule())
             .opacity(!enabled ? 0.4 : configuration.isPressed ? 0.8 : 1)
+            .scaleEffect(enabled && configuration.isPressed && !reduceMotion ? 0.985 : 1)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.10), value: configuration.isPressed)
     }
 }
 
