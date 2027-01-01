@@ -18,18 +18,51 @@ jobs:
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Apps
+      - name: App
         run: |
-          mkdir "$RUNNER_TEMP/0.4.4" "$RUNNER_TEMP/new"
-          gh release download macos-v0.4.4 -p '*.zip' -D "$RUNNER_TEMP/0.4.4"
-          ditto -x -k "$RUNNER_TEMP/0.4.4"/*.zip "$RUNNER_TEMP/0.4.4"
+          mkdir "$RUNNER_TEMP/new" "$RUNNER_TEMP/measured"
           gh run download 53159657686 -n Weave-macOS-arm64-preview -D "$RUNNER_TEMP/new"
           ditto -x -k "$(find "$RUNNER_TEMP/new" -name '*.zip')" "$RUNNER_TEMP/new"
-      - name: Measure
+      - name: Core links
         run: |
-          MEASURE_TOUR=1 MEASURE_STATES=connected MEASURE_SECONDS=20 bash macos/measure-resources.sh "$RUNNER_TEMP/measured" \
-            "Weave-0.4.4=$RUNNER_TEMP/0.4.4/Weave.app" "Weave-new=$RUNNER_TEMP/new/Weave.app" \
-            "Weave-0.4.4-painted=$RUNNER_TEMP/0.4.4/Weave.app" "Weave-new-painted=$RUNNER_TEMP/new/Weave.app"
+          out="$RUNNER_TEMP/measured"; cd "$RUNNER_TEMP"
+          export GOTOOLCHAIN=go1.26.12 GOFLAGS=-mod=readonly GOOS=darwin GOARCH=arm64
+          src="$(go mod download -json github.com/metacubex/mihomo@v1.19.35 | python3 -c 'import json,sys; print(json.load(sys.stdin)["Dir"])')"
+          flags='-s -w -buildid= -X github.com/metacubex/mihomo/constant.Version=v1.19.35 -X "github.com/metacubex/mihomo/constant.BuildTime=2026-12-11T16:35:00Z"'
+          (cd "$src" && CGO_ENABLED=1 go build -trimpath -tags with_gvisor,no_easytier,no_zerotier -ldflags "$flags -linkmode=external" -o "$RUNNER_TEMP/core-external" .)
+          cp "$GITHUB_WORKSPACE/macos/Resources/mihomo" core-internal
+          ls -l core-*; file core-external; otool -L core-external; xcrun vtool -show-build core-external; cp core-external "$out/"
+          cd "$GITHUB_WORKSPACE"; python3 macos/measure-config.py 150 "$RUNNER_TEMP/d"
+          for core in internal external internal external; do
+            for gogc in 50; do
+              GOGC=$gogc "$RUNNER_TEMP/core-$core" -d "$RUNNER_TEMP/d" -f "$RUNNER_TEMP/d/config.yaml" > "$out/core-$core.log" 2>&1 & p=$!
+              sleep 15; sudo footprint -p $p > "$out/core-$core-$gogc.txt"; echo "$core $gogc $(grep -m1 Footprint: "$out/core-$core-$gogc.txt")"; kill $p; sleep 1
+            done
+          done
+      - name: An empty app for scale
+        run: |
+          cd "$RUNNER_TEMP"; mkdir -p Empty.app/Contents/MacOS
+          cat > empty.swift <<'SWIFT'
+          import SwiftUI
+          @main struct Empty: App {
+              var body: some Scene {
+                  Window("Empty", id: "main") { Text("Hello").frame(width: 900, height: 640) }
+                  MenuBarExtra("Empty", systemImage: "circle") { Text("Hello") }.menuBarExtraStyle(.window)
+              }
+          }
+          SWIFT
+          swiftc -O -parse-as-library empty.swift -o Empty.app/Contents/MacOS/Empty
+          printf '<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>io.weave.empty</string><key>CFBundleExecutable</key><string>Empty</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>' > Empty.app/Contents/Info.plist
+          open Empty.app; sleep 15; p="$(pgrep -x Empty)"
+          { sudo footprint -p $p; sudo vmmap -summary $p; sudo heap -s $p; } > measured/empty-open.txt 2>&1; grep -m1 Footprint: measured/empty-open.txt
+          osascript -e 'tell application "System Events" to keystroke "w" using command down' || true; sleep 8
+          { sudo footprint -p $p; sudo vmmap -summary $p; } > measured/empty-closed.txt 2>&1; grep -m1 Footprint: measured/empty-closed.txt; kill $p
+      - name: What the app holds
+        run: |
+          sed -e 's|open "$app"|open --env MallocStackLogging=lite "$app"|' \
+              -e 's|sudo vmmap -summary "$pid"; }|sudo vmmap -summary "$pid"; sudo heap -s "$pid"; sudo malloc_history "$pid" -allBySize -q \| head -c 3000000; }|' \
+              macos/measure-resources.sh > "$RUNNER_TEMP/diagnose.sh"
+          MEASURE_TOUR=1 MEASURE_STATES=connected MEASURE_SECONDS=5 bash "$RUNNER_TEMP/diagnose.sh" "$RUNNER_TEMP/measured" "Weave-new=$RUNNER_TEMP/new/Weave.app"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
