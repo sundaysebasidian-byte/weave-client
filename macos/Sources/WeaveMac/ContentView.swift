@@ -191,6 +191,7 @@ private struct MainView: View {
                 // The painted themes draw their picture once behind every page.
                 .background(WeavePalette.current.art == nil ? Color.weaveCanvas : .clear)
                 .environment(\.weavePage, item)
+                .environment(\.pageShown, destination == item)
                 // Only the opacity moves, so a page never slides or resizes into place.
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.16)) { $0.opacity(destination == item ? 1 : 0) }
                 .allowsHitTesting(destination == item)

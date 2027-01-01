@@ -10,10 +10,9 @@ struct ExitPicker: View {
     var body: some View {
         let missing = model.exitMissing(choice)
         Button { choosing = true } label: {
-            WeaveChip(text: missing ? L("出口已失效，已阻止") : model.exitTitle(choice), chosen: choice != .main, missing: missing)
+            AtMost(width: 240) { WeaveChip(text: missing ? L("出口已失效，已阻止") : model.exitTitle(choice), chosen: choice != .main, missing: missing) }
         }
         .buttonStyle(WeaveTapFeedback())
-        .frame(maxWidth: 260, alignment: .trailing)
         .popover(isPresented: $choosing, arrowEdge: .bottom) {
             ExitList(model: model, choice: choice) { value in
                 select(value)

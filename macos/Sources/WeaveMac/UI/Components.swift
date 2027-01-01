@@ -132,6 +132,7 @@ struct WeaveThread: View {
 struct WeaveSegments<Value: Hashable>: View {
     @Environment(\.onPainting) private var onPainting
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var scheme
     @Namespace private var tiles
     let values: [Value]
     let title: (Value) -> String
@@ -151,7 +152,7 @@ struct WeaveSegments<Value: Hashable>: View {
                         .background {
                             if value == selected {
                                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .fill(onPainting ? Color.weaveSelection : .weavePaper)
+                                    .fill(onPainting ? Color.weaveSelection : scheme == .dark ? .weavePrimaryContainer : .weavePaper)
                                     .matchedGeometryEffect(id: "chosen", in: tiles)
                             }
                         }
@@ -163,7 +164,7 @@ struct WeaveSegments<Value: Hashable>: View {
         }
         .animation(reduceMotion ? nil : .snappy(duration: 0.22), value: selected)
         .padding(3)
-        .background(onPainting ? Color.weavePaper : .weaveHover, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+        .background(onPainting ? Color.weavePaper : .weaveInk.opacity(0.06), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
         .fixedSize()
     }
 }
@@ -183,7 +184,7 @@ struct WeaveMenu<Value: Hashable>: View {
                 Toggle(title(value), isOn: Binding(get: { value == selected }, set: { _ in select(value) }))
             }
         } label: {
-            WeaveChip(text: title(selected))
+            AtMost(width: 260) { WeaveChip(text: title(selected)) }
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
@@ -191,6 +192,19 @@ struct WeaveMenu<Value: Hashable>: View {
         .fixedSize()
         .accessibilityLabel(L(label))
         .accessibilityValue(title(selected))
+    }
+}
+
+/// Takes the width its content wants, up to a limit, where `frame(maxWidth:)` would fill it.
+struct AtMost: Layout {
+    let width: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        subviews.first?.sizeThatFits(ProposedViewSize(width: min(proposal.width ?? width, width), height: proposal.height)) ?? .zero
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
     }
 }
 
@@ -249,6 +263,7 @@ struct WeaveIconButton: View {
     let action: () -> Void
     @State private var done = 0
     @State private var ticked = false
+    @State private var hovering = false
 
     var body: some View {
         Button {
@@ -258,12 +273,13 @@ struct WeaveIconButton: View {
             Image(systemName: ticked ? "checkmark" : symbol)
                 .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
                 .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(ticked ? Color.weaveGood : destructive ? .weaveError : .weaveMuted)
+                .foregroundStyle(ticked ? Color.weaveGood : destructive && hovering ? .weaveError : .weaveMuted)
                 .frame(width: 30, height: 30)
                 .weaveHover(radius: 9, resting: onPainting ? .weavePaper : .clear)
                 .contentShape(Rectangle())
         }
         .buttonStyle(WeaveTapFeedback())
+        .onHover { hovering = $0 }
         .help(L(label))
         .accessibilityLabel(L(label))
         .task(id: done) {
@@ -323,6 +339,7 @@ struct WeavePrimaryButtonStyle: ButtonStyle {
 struct WeaveSoftButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.onPainting) private var onPainting
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -331,7 +348,7 @@ struct WeaveSoftButtonStyle: ButtonStyle {
             .foregroundStyle(configuration.role == .destructive ? Color.weaveError : .weaveInk)
             .padding(.horizontal, 14)
             .frame(height: 30)
-            .weaveHover(radius: 15, resting: .weaveHover)
+            .weaveHover(radius: 15, resting: onPainting ? .weavePaper : .weaveHover)
             .contentShape(Capsule())
             .opacity(!enabled ? 0.4 : configuration.isPressed ? 0.75 : 1)
             .scaleEffect(enabled && configuration.isPressed && !reduceMotion ? 0.97 : 1)

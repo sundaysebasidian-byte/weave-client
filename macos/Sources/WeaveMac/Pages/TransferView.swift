@@ -38,7 +38,7 @@ struct TransferView: View {
                 .font(.system(size: 24, weight: .light))
                 .foregroundStyle(Color.weaveAccent)
                 .frame(width: 56, height: 56)
-                .background(Color.weaveHover, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .background(WeavePalette.current.art == nil ? Color.weavePaper : .weaveHover, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             Text(L(title)).font(.system(size: 12, weight: .medium)).foregroundStyle(Color.weaveInk)
                 .lineLimit(1)
                 .fixedSize()

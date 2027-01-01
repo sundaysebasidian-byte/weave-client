@@ -487,6 +487,20 @@ struct HomeScreenTests {
                 size: NSSize(width: 1080, height: 860), appearance: .aqua,
                 to: directory.appendingPathComponent("tab-\(name).png"))
         }
+        let found = NetworkCheck.Exit(ipv4: "203.0.113.24", ipv6: nil, country: "新加坡", city: "Singapore", network: "Example Networks")
+        var answers: [String: NetworkCheck.SiteResult] = [:]
+        for (index, site) in NetworkCheck.sites.enumerated() {
+            answers[site.id] = index == 3 ? .limited(403) : index == 4 ? .unreachable : .reachable(milliseconds: 86 + index * 90, country: nil)
+        }
+        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+            try await render(WeaveShell(destination: .constant(.diagnostics)) {
+                WeavePage {
+                    PageHeader(title: "检测")
+                    NetworkCheckView(exit: found, names: true, sites: answers)
+                }.padding(.top, 52)
+            }.environmentObject(model), size: NSSize(width: 1080, height: 720), appearance: appearance,
+                to: directory.appendingPathComponent("checked-\(appearance == .aqua ? "light" : "dark").png"))
+        }
         let sheets: [(String, CGFloat, AnyView)] = [
             ("add", 480, AnyView(DirectSubscriptionImportSheet())),
             ("edit", 680, AnyView(SubscriptionEditorSheet(subscription: vault.subscriptions[0]))),

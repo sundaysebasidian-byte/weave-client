@@ -40,12 +40,12 @@ struct DiagnosticsView: View {
     }
 }
 
-private struct NetworkCheckView: View {
+struct NetworkCheckView: View {
     @EnvironmentObject private var model: AppModel
     @State private var running = false
-    @State private var exit: NetworkCheck.Exit?
-    @State private var names: Bool?
-    @State private var sites: [String: NetworkCheck.SiteResult] = [:]
+    @State var exit: NetworkCheck.Exit?
+    @State var names: Bool?
+    @State var sites: [String: NetworkCheck.SiteResult] = [:]
     @State private var task: Task<Void, Never>?
     /// The route the shown results were measured on.
     @State private var measured = MacConnectionState.stopped
@@ -59,8 +59,8 @@ private struct NetworkCheckView: View {
                     services
                 }
                 HStack(spacing: 12) {
-                    if running { Button(L("停止")) { cancel() } }
-                    else { Button(L("重新检测"), action: run) }
+                    Button(L(running ? "停止" : "重新检测")) { if running { cancel() } else { run() } }
+                        .environment(\.onPainting, true)
                     Text(L("只代表入口有响应，不代表账号或内容可用。"))
                         .font(.system(size: 12))
                         .foregroundStyle(Color.weaveMuted)

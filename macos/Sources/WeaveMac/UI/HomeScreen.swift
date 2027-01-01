@@ -91,7 +91,7 @@ struct HomeScreen: View {
                     return min(10_485_760, max(0, reading.upload)) + min(10_485_760, max(0, reading.download))
                 })
                 .equatable()
-                .frame(maxWidth: .infinity, minHeight: 150, maxHeight: 300)
+                .frame(maxWidth: .infinity, minHeight: 150, maxHeight: 280)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -100,11 +100,13 @@ struct HomeScreen: View {
             .accessibilityValue(L(display.headline))
             .accessibilityHidden(!display.state.isConnected)
             .help(L("重新检测延迟"))
-            .padding(.vertical, 8)
+            .padding(.top, 8)
+            // The stroke leaves the lower part of its frame empty, where its readings belong.
+            .padding(.bottom, display.state.isConnected ? -44 : 8)
 
             // The readings hang from the stroke: what comes in, the knot, what goes out.
             if display.state.isConnected {
-                metrics.containerRelativeFrame(.horizontal) { width, _ in width * 0.88 }
+                metrics.padding(.horizontal, 52)
                     .transition(.opacity)
             }
 
@@ -139,7 +141,7 @@ struct HomeScreen: View {
                     Button(L(display.updatingService ? "更新 TUN 服务" : "安装 TUN 服务"), action: actions.installService)
                         .buttonStyle(.weavePrimary)
                 } else {
-                    Button(L("设置"), action: actions.openConnectionSettings).buttonStyle(.weaveSoft)
+                    Button(L("设置"), action: actions.openConnectionSettings).buttonStyle(.weaveSoft).environment(\.onPainting, true)
                 }
             }
         }

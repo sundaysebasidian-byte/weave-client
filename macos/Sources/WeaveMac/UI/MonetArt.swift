@@ -361,10 +361,17 @@ private struct ScrollKey: PreferenceKey {
 }
 
 private struct OnPaintingKey: EnvironmentKey { static let defaultValue = false }
+private struct PageShownKey: EnvironmentKey { static let defaultValue = true }
 private struct WeavePageKey: EnvironmentKey { static let defaultValue: MacDestination? = nil }
 
 extension EnvironmentValues {
-    /// Controls resting directly on a painting need an opaque background.
+    /// False for a page kept behind another one, or in a window nobody can see.
+    var pageShown: Bool {
+        get { self[PageShownKey.self] }
+        set { self[PageShownKey.self] = newValue }
+    }
+
+    /// Controls resting directly on a painting or the page, not on a card, need a background of paper.
     var onPainting: Bool {
         get { self[OnPaintingKey.self] }
         set { self[OnPaintingKey.self] = newValue }

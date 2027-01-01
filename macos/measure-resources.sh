@@ -118,14 +118,19 @@ for item in "$@"; do
     if [[ "$name" == Weave* ]]; then sample "$(pgrep -n -f "$app/Contents/MacOS/WeaveMac")" 5 -file "$out/$name-$state.sample.txt" >/dev/null 2>&1 || true; fi
     if [[ -n "${MEASURE_TOUR:-}" && "$name" == Weave* ]]; then
       # Every page once, then home again: what a person's ordinary visit leaves behind.
-      osascript - <<'APPLE' || echo "pages of $name not visited"
-tell application "System Events" to tell process "WeaveMac"
-  set {x, y} to position of window 1
-  repeat with row in {1, 2, 3, 4, 5, 0}
-    click at {x + 100, y + 128 + 52 * row}
-    delay 3
-  end repeat
-end tell
+      # The rail's first row and the distance between rows changed with 0.5.0.
+      first=115; step=39
+      [[ "$name" == Weave-0.[1-4].* ]] && { first=128; step=52; }
+      osascript - "$first" "$step" <<'APPLE' || echo "pages of $name not visited"
+on run {firstRow, rowStep}
+  tell application "System Events" to tell process "WeaveMac"
+    set {x, y} to position of window 1
+    repeat with row in {1, 2, 3, 4, 5, 0}
+      click at {x + 100, y + firstRow + rowStep * row}
+      delay 3
+    end repeat
+  end tell
+end run
 APPLE
       sleep 10
       measure "$name" "$state-toured" "$app"

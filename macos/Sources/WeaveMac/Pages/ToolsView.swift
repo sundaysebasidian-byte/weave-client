@@ -162,7 +162,7 @@ struct TrafficView: View {
         let window = TrafficStore.chartWindow(store.ledger)
         let labels = window.days.map { String($0.suffix(5)) }
         let ticks = labels.enumerated().compactMap { index, label in
-            index % 7 == 0 || index == labels.count - 1 ? label : nil
+            (labels.count - 1 - index) % 7 == 0 ? label : nil
         }
         WeaveGroup(title: "记录与隐私") {
             HStack {
@@ -175,6 +175,8 @@ struct TrafficView: View {
             }
             Text(L(store.recording ? "仅保存在本机；应用和出口排行是采样估计。" : "已暂停新记录；原记录保留，不影响连接。"))
                 .font(.system(size: 12)).foregroundStyle(Color.weaveMuted)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.bottom, 6)
         }
         .confirmationDialog(L("缩短保留期限将删除更早记录。"),
                             isPresented: $confirmRetention, presenting: pendingRetention) { choice in
@@ -205,10 +207,10 @@ struct TrafficView: View {
                     }
                     .chartXScale(domain: labels)
                     .chartXAxis {
-                        AxisMarks(values: ticks) { _ in
-                            AxisGridLine()
-                            AxisTick()
-                            AxisValueLabel()
+                        AxisMarks(values: ticks) { tick in
+                            AxisGridLine().foregroundStyle(Color.weaveStroke.opacity(0.6))
+                            // A day's own slot is narrower than its date.
+                            AxisValueLabel { Text(tick.as(String.self) ?? "").fixedSize() }
                         }
                     }
                     .chartYAxisLabel("MB")
@@ -216,6 +218,7 @@ struct TrafficView: View {
                     .padding(.vertical, 8)
                     Text(L("空白日期没有记录，不代表零流量。"))
                         .font(.system(size: 12)).foregroundStyle(Color.weaveMuted)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 if let day = window.days.last, let today = store.ledger.days[day] {
                     WeaveRow(title: L("今天 ↓ %@ · ↑ %@", size(today.download), size(today.upload)),
@@ -231,6 +234,7 @@ struct TrafficView: View {
                 Button(L("导出 CSV"), action: export)
                 Button(L("清除记录")) { confirming = true }
             }
+            .environment(\.onPainting, true)
             .alert(L("导出失败"), isPresented: Binding(get: { exportError != nil }, set: { if !$0 { exportError = nil } })) {
                 Button(L("确定")) { exportError = nil }
             } message: { Text(exportError ?? "") }

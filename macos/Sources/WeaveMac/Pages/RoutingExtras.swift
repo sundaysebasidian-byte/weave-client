@@ -212,12 +212,12 @@ private struct GroupSheet: View {
                 }
             }
         } label: {
-            WeaveChip(text: title)
+            AtMost(width: 260) { WeaveChip(text: title) }
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
-        .frame(maxWidth: 260, alignment: .trailing)
+        .fixedSize()
     }
 
     private func save() {
