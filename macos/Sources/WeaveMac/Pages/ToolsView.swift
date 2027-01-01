@@ -223,8 +223,8 @@ struct TrafficView: View {
                     } trailing: { EmptyView() }
                 }
             }
-            ranking("应用排行", \.apps)
-            ranking("出口排行", \.exits)
+            ranking("应用排行", \.apps, records: window.recorded)
+            ranking("出口排行", \.exits, records: window.recorded)
             HStack {
                 Spacer()
                 Button(L("导出 CSV"), action: export)
@@ -243,14 +243,14 @@ struct TrafficView: View {
         Bytes.text(UInt64(max(0, bytes)))
     }
 
-    private func top(_ path: KeyPath<TrafficLedger.Day, [String: Int64]>) -> [(name: String, bytes: Int64)] {
+    private func top(_ path: KeyPath<TrafficLedger.Day, [String: Int64]>, records: [(day: String, value: TrafficLedger.Day)]) -> [(name: String, bytes: Int64)] {
         var totals: [String: Int64] = [:]
-        for item in recent { for (name, bytes) in item.value[keyPath: path] { totals[name] = TrafficLedger.saturatingSum(totals[name] ?? 0, bytes) } }
+        for item in records { for (name, bytes) in item.value[keyPath: path] { totals[name] = TrafficLedger.saturatingSum(totals[name] ?? 0, bytes) } }
         return totals.sorted { $0.value > $1.value }.prefix(8).map { ($0.key, $0.value) }
     }
 
-    @ViewBuilder private func ranking(_ title: String, _ path: KeyPath<TrafficLedger.Day, [String: Int64]>) -> some View {
-        let entries = top(path)
+    @ViewBuilder private func ranking(_ title: String, _ path: KeyPath<TrafficLedger.Day, [String: Int64]>, records: [(day: String, value: TrafficLedger.Day)]) -> some View {
+        let entries = top(path, records: records)
         if !entries.isEmpty {
             WeaveGroup(title: title) {
                 ForEach(entries, id: \.name) { entry in
