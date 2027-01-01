@@ -1,0 +1,42 @@
+name: macOS 0.4.4 anonymous public asset readback
+on:
+  push:
+    branches: [qa/macos-public-readback-044-0101]
+    paths: ['.github/workflows/macos-public-readback-044.yml']
+permissions: {}
+jobs:
+  readback:
+    if: github.repository_id == '1335945585' && github.repository_owner_id == '292981763' && github.actor_id == '292981763' && github.event.before == '4c654203ae381f24d4ba00e9b9d0354bb470c712' && !github.event.created && !github.event.deleted && !github.event.forced && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - name: Anonymous fixed public GitHub release download
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/public-receipt"
+          cd "$RUNNER_TEMP"
+          name=Weave-macOS-0.4.4-arm64.zip
+          base=https://github.com/sundaysebasidian-byte/weave-client/releases/download/macos-v0.4.4
+          curl --proto '=https' -fLsS --connect-timeout 15 --max-time 100 -w 'archive http=%{http_code} bytes=%{size_download}\n' -o "$name" "$base/$name" | tee public-receipt/http.txt
+          curl --proto '=https' -fLsS --connect-timeout 15 --max-time 30 -w 'companion http=%{http_code} bytes=%{size_download}\n' -o "$name.sha256" "$base/$name.sha256" | tee -a public-receipt/http.txt
+          test "$(stat -c %s "$name")" = 25554456
+          test "$(stat -c %s "$name.sha256")" = 94
+          printf '%s  %s\n' ca2e6e1a7383efc15070473a82c07bb0d3e9793e3eca5b3bf3995b1f8a1191ff "$name" ce49eb20659b5e70a1adb40f9943d2b218e90a3a50031dea6cc97e6be166f270 "$name.sha256" | sha256sum -c - | tee public-receipt/hash.txt
+          sha256sum "$name" "$name.sha256" | tee public-receipt/raw-sha.txt
+          sha256sum -c "$name.sha256"
+          cp "$name.sha256" public-receipt/
+          python3 - <<'PY'
+          import zipfile,plistlib,json
+          z=zipfile.ZipFile('Weave-macOS-0.4.4-arm64.zip')
+          assert z.testzip() is None
+          p=plistlib.loads(z.read('Weave.app/Contents/Info.plist'))
+          assert p['CFBundleShortVersionString']=='0.4.4' and p['CFBundleIdentifier']=='io.weave.client.macos'
+          with open('public-receipt/bundle.json','w') as f:json.dump({'entries':len(z.infolist()),'version':p['CFBundleShortVersionString'],'bundle':p['CFBundleIdentifier'],'crc':True},f)
+          PY
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Weave-macOS-044-anonymous-public-readback
+          path: ${{ runner.temp }}/public-receipt
+          retention-days: 7
+          if-no-files-found: error
