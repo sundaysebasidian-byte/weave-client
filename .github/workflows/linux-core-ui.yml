@@ -3,9 +3,9 @@ name: Linux isolated native core UI integrity
 on:
   push:
     branches: ['feat/linux-foundation-20270101']
-    paths: ['linux/core-runtime/**', 'linux/core-fixture/**', 'linux/core-ui/**', 'linux/ui/Cargo.toml', 'linux/ui/Cargo.lock', 'linux/ui/src/main.rs', 'linux/ui/src/core_fixture_ui.rs', '.github/workflows/linux-core-ui.yml']
+    paths: ['linux/core-runtime/**', 'linux/core-fixture/**', 'linux/core-ui/**', 'linux/ui/Cargo.toml', 'linux/ui/Cargo.lock', 'linux/ui/src/**', 'linux/src/**', '.github/workflows/linux-core-ui.yml']
   pull_request:
-    paths: ['linux/core-runtime/**', 'linux/core-fixture/**', 'linux/core-ui/**', 'linux/ui/Cargo.toml', 'linux/ui/Cargo.lock', 'linux/ui/src/main.rs', 'linux/ui/src/core_fixture_ui.rs', '.github/workflows/linux-core-ui.yml']
+    paths: ['linux/core-runtime/**', 'linux/core-fixture/**', 'linux/core-ui/**', 'linux/ui/Cargo.toml', 'linux/ui/Cargo.lock', 'linux/ui/src/**', 'linux/src/**', '.github/workflows/linux-core-ui.yml']
 
 permissions:
   contents: read

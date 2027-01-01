@@ -109,7 +109,7 @@ impl Diagnostics {
         self.refresh();
     }
     pub fn set_native_environment(&self, window: &gtk::ApplicationWindow) {
-        let display = window.display().type_().name().to_owned();
+        let display = gtk::prelude::WidgetExt::display(window).type_().name().to_owned();
         let renderer = window.renderer().map(|r| r.type_().name().to_owned()).unwrap_or_default();
         let mut s = self.data.borrow_mut();
         s.display = match display.as_str() {
