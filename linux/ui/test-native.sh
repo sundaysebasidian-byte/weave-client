@@ -45,31 +45,15 @@ for mode in wide narrow wide-cairo; do
   echo "WEAVE_SCREEN_${mode}_END"
   if [[ "$mode" == wide ]]; then
     xdotool windowfocus "$window"
-    previous="$(grep -c '^WEAVE_NATIVE_NAV settings
-  wait "$pid" 2>/dev/null || true
-  pid=''
-done
- "$work/$mode.log" || true)"
+    previous="$(grep -c '^WEAVE_NATIVE_NAV settings$' "$work/$mode.log" || true)"
     xdotool key --clearmodifiers alt+3
     sleep 0.35
-    current="$(grep -c '^WEAVE_NATIVE_NAV settings
-  wait "$pid" 2>/dev/null || true
-  pid=''
-done
- "$work/$mode.log" || true)"
+    current="$(grep -c '^WEAVE_NATIVE_NAV settings$' "$work/$mode.log" || true)"
     test "$current" -gt "$previous"
-    previous="$(grep -c '^WEAVE_NATIVE_NAV home
-  wait "$pid" 2>/dev/null || true
-  pid=''
-done
- "$work/$mode.log" || true)"
+    previous="$(grep -c '^WEAVE_NATIVE_NAV home$' "$work/$mode.log" || true)"
     xdotool mousemove --window "$window" 75 137 click 1
     sleep 0.35
-    current="$(grep -c '^WEAVE_NATIVE_NAV home
-  wait "$pid" 2>/dev/null || true
-  pid=''
-done
- "$work/$mode.log" || true)"
+    current="$(grep -c '^WEAVE_NATIVE_NAV home$' "$work/$mode.log" || true)"
     test "$current" -gt "$previous"
     echo "WEAVE_NATIVE_OS_INPUT_OK keyboard=Alt+3 pointer=home"
   fi

@@ -20,6 +20,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - name: Validate native acceptance script syntax
+        run: bash -n linux/ui/test-native.sh
       - name: Install official Ubuntu native dependencies
         run: |
           sudo apt-get update
