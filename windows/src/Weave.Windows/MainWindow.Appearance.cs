@@ -244,7 +244,7 @@ public sealed partial class MainWindow
     private void UpdateShadows()
     {
         foreach (var card in new UIElement[] { SidebarCard, ExitCapsuleCard, DefaultExitCard, NodesPanel, ProxyRoutes, DirectRoutes, BlockedRoutes,
-            AppearanceCard, EvidenceCard, ReceiveSection, SendSection })
+            AppearanceCard, ReceiveSection, SendSection })
         {
             card.Shadow = _appearanceDark ? null : new ThemeShadow();
             card.Translation = new System.Numerics.Vector3(0, 0, _appearanceDark ? 0 : 5);
