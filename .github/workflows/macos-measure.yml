@@ -21,11 +21,13 @@ jobs:
       - name: App
         run: |
           mkdir "$RUNNER_TEMP/new" "$RUNNER_TEMP/measured"
-          gh run download 53159657686 -n Weave-macOS-arm64-preview -D "$RUNNER_TEMP/new"
+          gh run download 53166123965 -n Weave-macOS-arm64-preview -D "$RUNNER_TEMP/new"
           ditto -x -k "$(find "$RUNNER_TEMP/new" -name '*.zip')" "$RUNNER_TEMP/new"
       - name: Core links
+        continue-on-error: true
         run: |
           out="$RUNNER_TEMP/measured"; cd "$RUNNER_TEMP"
+          command -v go || brew install -q go
           export GOTOOLCHAIN=go1.26.12 GOFLAGS=-mod=readonly GOOS=darwin GOARCH=arm64
           src="$(go mod download -json github.com/metacubex/mihomo@v1.19.35 | python3 -c 'import json,sys; print(json.load(sys.stdin)["Dir"])')"
           flags='-s -w -buildid= -X github.com/metacubex/mihomo/constant.Version=v1.19.35 -X "github.com/metacubex/mihomo/constant.BuildTime=2026-12-11T16:35:00Z"'
@@ -40,6 +42,7 @@ jobs:
             done
           done
       - name: An empty app for scale
+        continue-on-error: true
         run: |
           cd "$RUNNER_TEMP"; mkdir -p Empty.app/Contents/MacOS
           cat > empty.swift <<'SWIFT'
