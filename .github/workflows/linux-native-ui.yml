@@ -23,7 +23,7 @@ jobs:
       - name: Install official Ubuntu native dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install --no-install-recommends -y libgtk-4-dev xvfb xauth xdotool imagemagick dbus-x11 fonts-noto-cjk
+          sudo apt-get install --no-install-recommends -y libgtk-4-dev xvfb xauth xdotool imagemagick dbus-x11 at-spi2-core fonts-noto-cjk
           pkg-config --modversion gtk4
           fc-match 'Noto Sans CJK SC'
       - name: Compile pinned desktop prototype

@@ -12,8 +12,10 @@ trap cleanup EXIT
 export XDG_CONFIG_HOME="$work/config"
 export GDK_BACKEND=x11
 
-for mode in wide narrow; do
-  WEAVE_UI_SMOKE="$mode" "$binary" >"$work/$mode.log" 2>&1 &
+for mode in wide narrow wide-cairo; do
+  renderer=()
+  if [[ "$mode" == wide-cairo ]]; then renderer=(GSK_RENDERER=cairo); fi
+  env "${renderer[@]}" WEAVE_UI_SMOKE="$mode" "$binary" >"$work/$mode.log" 2>&1 &
   pid=$!
   ready=0
   for _ in $(seq 1 100); do
@@ -30,7 +32,7 @@ for mode in wide narrow; do
   import -window "$window" "$work/$mode.png"
   dimensions="$(identify -format '%wx%h' "$work/$mode.png")"
   echo "WEAVE_NATIVE_SCREEN $mode $dimensions"
-  if [[ "$mode" == wide ]]; then test "$dimensions" = 1120x760; else test "$dimensions" = 720x600; fi
+  if [[ "$mode" == narrow ]]; then test "$dimensions" = 720x600; else test "$dimensions" = 1120x760; fi
   awk '/^(Pss|Rss):/{print}' "/proc/$pid/smaps_rollup"
   a="$(awk '{print $14+$15}' "/proc/$pid/stat")"
   sleep 2
@@ -41,6 +43,36 @@ for mode in wide narrow; do
   echo "WEAVE_SCREEN_${mode}_BEGIN"
   base64 -w 120 "$work/$mode.jpg"
   echo "WEAVE_SCREEN_${mode}_END"
+  if [[ "$mode" == wide ]]; then
+    xdotool windowfocus "$window"
+    previous="$(grep -c '^WEAVE_NATIVE_NAV settings
+  wait "$pid" 2>/dev/null || true
+  pid=''
+done
+ "$work/$mode.log" || true)"
+    xdotool key --clearmodifiers alt+3
+    sleep 0.35
+    current="$(grep -c '^WEAVE_NATIVE_NAV settings
+  wait "$pid" 2>/dev/null || true
+  pid=''
+done
+ "$work/$mode.log" || true)"
+    test "$current" -gt "$previous"
+    previous="$(grep -c '^WEAVE_NATIVE_NAV home
+  wait "$pid" 2>/dev/null || true
+  pid=''
+done
+ "$work/$mode.log" || true)"
+    xdotool mousemove --window "$window" 75 137 click 1
+    sleep 0.35
+    current="$(grep -c '^WEAVE_NATIVE_NAV home
+  wait "$pid" 2>/dev/null || true
+  pid=''
+done
+ "$work/$mode.log" || true)"
+    test "$current" -gt "$previous"
+    echo "WEAVE_NATIVE_OS_INPUT_OK keyboard=Alt+3 pointer=home"
+  fi
   kill "$pid"
   wait "$pid" 2>/dev/null || true
   pid=''

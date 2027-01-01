@@ -109,9 +109,12 @@ fn strand(area: &gtk::DrawingArea, state: Rc<RefCell<AppState>>) {
         cr.set_line_cap(gtk::cairo::LineCap::Round);
         cr.set_line_join(gtk::cairo::LineJoin::Round);
         cr.set_source_rgb(ink.0, ink.1, ink.2);
-        for i in 0..160 {
-            let u = i as f64 / 160.0;
-            let v = (i + 1) as f64 / 160.0;
+        // A wide desktop needs enough actual samples across the small central
+        // loop. The mobile sample count alone produces polygonal corners.
+        let samples = (w * 1.5).round().clamp(320.0, 2048.0) as usize;
+        for i in 0..samples {
+            let u = i as f64 / samples as f64;
+            let v = (i + 1) as f64 / samples as f64;
             let (x, y) = point(u);
             let (xx, yy) = point(v);
             cr.set_line_width(0.7 + 2.0 * (std::f64::consts::PI * (u + v) * 0.5).sin().max(0.0).sqrt());
@@ -130,13 +133,19 @@ fn strand(area: &gtk::DrawingArea, state: Rc<RefCell<AppState>>) {
                     if f(mid) < 0.0 { lo = mid; } else { hi = mid; }
                 }
                 let u = lead + window * (1.0 - (lo + hi) * 0.5);
-                for (color, line) in [(paper, 6.0), (ink, 2.7)] {
+                let (ax,ay) = point(u - 0.0001);
+                let (bx,by) = point(u + 0.0001);
+                let speed = ((bx-ax).hypot(by-ay) / 0.0002).max(1.0);
+                // Match Android's overlapping ink/ground principle. The ink
+                // pass is longer than the tiny separator, avoiding a seam.
+                for (color, line, half_pixels) in [(paper, 5.5, 3.5), (ink, 2.7, 8.0)] {
                     cr.set_source_rgb(color.0, color.1, color.2);
                     cr.set_line_width(line);
-                    let (x,y) = point((u - 0.011).max(0.0));
+                    let d = half_pixels / speed;
+                    let (x,y) = point((u - d).max(0.0));
                     cr.move_to(x,y);
-                    for n in 1..=12 {
-                        let (x,y) = point((u - 0.011 + 0.022 * n as f64 / 12.0).min(1.0));
+                    for n in 1..=32 {
+                        let (x,y) = point((u - d + 2.0 * d * n as f64 / 32.0).min(1.0));
                         cr.line_to(x,y);
                     }
                     let _ = cr.stroke();
@@ -235,14 +244,40 @@ fn build(app: &gtk::Application) {
     let nav_settings = gtk::Button::with_label("设置");
     for (nav, name) in [(&nav_home, "home"), (&nav_profiles, "profiles"), (&nav_settings, "settings")] {
         nav.add_css_class("nav");
+        if let Some(child) = nav.child() {
+            if let Ok(text) = child.downcast::<gtk::Label>() { text.set_xalign(0.0); }
+        }
         sidebar.append(nav);
         let stack = stack.clone();
         nav.connect_clicked(move |_| stack.set_visible_child_name(name));
     }
+    // Keep selection visible on all navigation paths, including keyboard.
+    let nav_items = [(nav_home.clone(), "home"), (nav_profiles.clone(), "profiles"), (nav_settings.clone(), "settings")];
+    let smoke_nav = smoke.is_some();
+    stack.connect_visible_child_name_notify(move |stack| {
+        let current = stack.visible_child_name();
+        for (button, name) in &nav_items {
+            if current.as_deref() == Some(*name) {
+                button.add_css_class("selected");
+            } else {
+                button.remove_css_class("selected");
+            }
+        }
+        if smoke_nav {
+            eprintln!("WEAVE_NATIVE_NAV {}", current.unwrap_or_default());
+        }
+    });
+    for (action_name, shortcut, page) in [("home", "<Alt>1", "home"), ("profiles", "<Alt>2", "profiles"), ("settings", "<Alt>3", "settings")] {
+        let action = gio::SimpleAction::new(action_name, None);
+        let stack = stack.clone();
+        action.connect_activate(move |_, _| stack.set_visible_child_name(page));
+        app.add_action(&action);
+        app.set_accels_for_action(&format!("app.{action_name}"), &[shortcut]);
+    }
     let spacer = gtk::Box::new(gtk::Orientation::Vertical, 0);
     spacer.set_vexpand(true);
     sidebar.append(&spacer);
-    sidebar.append(&label("本地体验 · 无网络操作", "muted"));
+    sidebar.append(&label("仅本地演示", "muted"));
     root.append(&sidebar);
     root.append(&stack);
 
@@ -351,7 +386,7 @@ fn build(app: &gtk::Application) {
         labels.append(&section_title(title));
         labels.append(&label(caption, "muted"));
         row.append(&labels);
-        let choose = gtk::Button::with_label("选择");
+        let choose = gtk::Button::with_label(&format!("选择 {}", title));
         let stack = stack.clone();
         let picker = home.picked.clone();
         choose.connect_clicked(move |_| {
