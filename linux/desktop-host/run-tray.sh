@@ -142,6 +142,22 @@ xdotool windowfocus "$window"
 xdotool key --clearmodifiers alt+h
 wait_marker WEAVE_TRAY_WINDOW_HIDDEN 2
 wait_hidden
+# Actual stock-panel fixture screenshot previously located the fixed Weave
+# icon at this position; validate the visible black/white glyph region first.
+import -window root "$work/pointer-panel.png"
+test "$(identify -format '%wx%h' "$work/pointer-panel.png")" = 1280x900
+dark="$(convert "$work/pointer-panel.png" -crop 24x24+1078+1 +repage -colorspace Gray -threshold 12% -format '%[fx:1-mean]' info:)"
+bright="$(convert "$work/pointer-panel.png" -crop 24x24+1078+1 +repage -colorspace Gray -threshold 45% -format '%[fx:mean]' info:)"
+awk -v d="$dark" -v b="$bright" 'BEGIN {exit !(d>0.07 && b>0.005)}'
+echo "WEAVE_TRAY_POINTER_TARGET dark=$dark bright=$bright x=1090 y=13"
+xdotool mousemove 1090 13 click 1
+wait_marker WEAVE_TRAY_WINDOW_PRESENTED 2
+window="$(wait_visible)"
+echo WEAVE_TRAY_NATIVE_POINTER_OK official-panel-click-real-window
+xdotool windowfocus "$window"
+xdotool key --clearmodifiers alt+h
+wait_marker WEAVE_TRAY_WINDOW_HIDDEN 3
+wait_hidden
 stop_panel
 wait_marker WEAVE_TRAY_HOST_LOST_RESTORED
 window="$(wait_visible)"
