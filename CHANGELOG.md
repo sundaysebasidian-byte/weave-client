@@ -147,6 +147,7 @@ Apple 芯片，macOS 14+。标签 `macos-vX.Y.Z`。
 
 | 版本 | 日期 | 主要变化 |
 |---|---|---|
+| [v0.4.2](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/macos-v0.4.2) | 2027-01-01 | 与安卓版一致的交织一笔画和细腻动效，主窗/菜单栏/迷你窗统一连接与检测状态、开关可用性和辅助功能。[分项说明](https://sundaysebasidian-byte.github.io/weave-client/quality-log.html#mac-v0-4-2-notes) |
 | [v0.4.1](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/macos-v0.4.1) | 2027-01-01 | 连接中切换节点和规则不断线、按延迟、抖动和丢包选出口、固定端口、TUN 排除网段、内置拦截策略、降低分流页内存占用 |
 | [v0.4.0](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/macos-v0.4.0) | 2027-01-01 | 首页中环闭合、菜单栏和迷你窗口、订阅与流量校验、连接及更新恢复。[分项说明](https://sundaysebasidian-byte.github.io/weave-client/quality-log.html#mac-v0-4-0-notes) |
 | [v0.3.0](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/macos-v0.3.0) | 2026-12-31 | 修复订阅导入、四幅莫奈画作、降低 CPU 与内存占用 |
