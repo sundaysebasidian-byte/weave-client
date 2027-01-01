@@ -15,8 +15,8 @@ Need (!(Test-Path -LiteralPath $root)) 'Fresh synthetic local data root'
 New-Item -ItemType Directory -Path $out,$root|Out-Null
 [IO.File]::WriteAllText((Join-Path $root 'close-behavior.txt'),'exit')
 [IO.File]::WriteAllText((Join-Path $root 'windows-update-preference'),'0')
-Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes,System.Windows.Forms,System.Drawing
-$U=[System.Windows.Automation.AutomationElement];$T=[System.Windows.Automation.TreeScope];$Type=[System.Windows.Automation.ControlType]
+Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes,WindowsBase,System.Windows.Forms,System.Drawing
+$U=[System.Windows.Automation.AutomationElement];$Type=[System.Windows.Automation.ControlType]
 $ButtonType=$Type::Button;$EditType=$Type::Edit;$ListItemType=$Type::ListItem
 Add-Type -Namespace WeaveDogfood -Name Native -MemberDefinition @'
 [System.Runtime.InteropServices.DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr hwnd,out uint pid);
@@ -39,6 +39,42 @@ function ReadWindow{
  Need ($null-ne $w -and $w.Current.ProcessId-eq $gui.Id) 'Exact owned native GUI window'
  $w
 }
+function PeerSignature($e){
+ $r=$e.Current.BoundingRectangle
+ return [ordered]@{pid=$e.Current.ProcessId;id=[string]$e.Current.AutomationId;name=[string]$e.Current.Name;type=$e.Current.ControlType.ProgrammaticName;enabled=$e.Current.IsEnabled;offscreen=$e.Current.IsOffscreen;x=$r.X;y=$r.Y;w=$r.Width;h=$r.Height}
+}
+function SamePeerShape($a,$b){
+ foreach($k in @('pid','id','name','type','enabled','offscreen','x','y','w','h')){if($a[$k]-cne$b[$k]){return $false}}
+ return $true
+}
+$peerEvidence=[Collections.Generic.List[object]]::new()
+function ResolvePeer($peers,[string]$label){
+ $rows=@($peers);Need ($rows.Count-gt0) 'Actual native peer resolution requires candidates'
+ $first=$rows[0];$sig=PeerSignature $first
+ Need ($sig.pid-eq$gui.Id-and!$sig.offscreen) 'Actual owned visible native peer'
+ if($rows.Count-eq1){return $first}
+ # WinUI may project the same popup descendants twice in Raw UIA. Do not
+ # infer identity from a matching label alone. Only an exact owned runtime
+ # identity or one physically coincident same-semantic screen hit may pass.
+ $sameIdentity=$true
+ foreach($e in $rows){$s=PeerSignature $e;Need (SamePeerShape $sig $s) ('Ambiguous distinct live native peers: '+$label);if(![System.Windows.Automation.Automation]::Compare($first,$e)){$sameIdentity=$false}}
+ $mode='same-runtime-identity';$chosen=$first
+ if(!$sameIdentity){
+  Need ($sig.w-gt0-and$sig.h-gt0) ('Ambiguous native geometry: '+$label)
+  $p=[Windows.Point]::new($sig.x+$sig.w/2,$sig.y+$sig.h/2)
+  $hit=$U::FromPoint($p);$walk=[System.Windows.Automation.TreeWalker]::RawViewWalker;$chosen=$null
+  for($i=0;$i-lt32-and$null-ne$hit;$i++){
+   if($hit.Current.ProcessId-ne$gui.Id){break}
+   if(SamePeerShape $sig (PeerSignature $hit)){$chosen=$hit;break}
+   $hit=$walk.GetParent($hit)
+  }
+  Need ($null-ne$chosen) ('No unique owned physical native hit: '+$label)
+  $mode='coincident-owned-physical-hit'
+ }
+ $peerEvidence.Add([ordered]@{label=$label;candidateCount=$rows.Count;mode=$mode;shape=$sig})
+ [IO.File]::WriteAllText((Join-Path $out 'named-group-peer-readbacks.json'),(ConvertTo-Json -InputObject @($peerEvidence.ToArray()) -Depth 8),[Text.UTF8Encoding]::new($false))
+ return $chosen
+}
 function WaitElement([string]$property,[string]$value,$control=$null,[int]$ms=10000,[bool]$enabled=$true){
  $deadline=[DateTime]::UtcNow.AddMilliseconds($ms)
  do{
@@ -46,18 +82,17 @@ function WaitElement([string]$property,[string]$value,$control=$null,[int]$ms=10
    $rootElement=ReadWindow
    $prop=if($property-ceq'Id'){$U::AutomationIdProperty}else{$U::NameProperty}
    $condition=[System.Windows.Automation.PropertyCondition]::new($prop,$value)
-   $rows=@($rootElement.FindAll($T::Descendants,$condition))
+   $rows=@($rootElement.FindAll([System.Windows.Automation.TreeScope]::Descendants,$condition))
    if(!$rows.Count){
     # Popup menus/dialogs can have separate native roots. Enumerate only
     # this installed process's top-level UIA owners, never unrelated apps.
     $owned=[System.Windows.Automation.PropertyCondition]::new($U::ProcessIdProperty,$gui.Id)
-    $tops=$U::RootElement.FindAll($T::Children,$owned)
-    $rows=@(foreach($top in $tops){$top.FindAll($T::Descendants,$condition)|ForEach-Object{$_}})
+    $tops=$U::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children,$owned)
+    $rows=@(foreach($top in $tops){$top.FindAll([System.Windows.Automation.TreeScope]::Descendants,$condition)|ForEach-Object{$_}})
    }
    $matches=@($rows| Where-Object { $_.Current.ProcessId -eq $gui.Id -and (!$enabled -or $_.Current.IsEnabled) -and ($null-eq$control -or $_.Current.ControlType -eq $control) })
    $visible=@($matches|Where-Object {-not $_.Current.IsOffscreen})
-   if($visible.Count-gt 1){throw ('Ambiguous live native peer: '+$value)}
-   if($visible.Count-eq 1){return $visible[0]}
+   if($visible.Count-gt0){return (ResolvePeer $visible $value)}
    if($matches.Count-eq 1){
     $scroll=$null
     if($matches[0].TryGetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern,[ref]$scroll)){$scroll.ScrollIntoView()}
@@ -162,24 +197,53 @@ function NewGui{
  if(!$p.HasExited){$p.Kill($true);$null=$p.WaitForExit(10000)};throw 'Actual GUI not ready'
 }
 function SelectItem($e){(Pattern $e ([System.Windows.Automation.SelectionItemPattern]::Pattern)).Select()}
+$comboEvidence=[Collections.Generic.List[object]]::new()
 function ChooseCombo([string]$id,[string]$option){
  $e=WaitElement Id $id;$p=Pattern $e ([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
  if($p.Current.ExpandCollapseState-ne[System.Windows.Automation.ExpandCollapseState]::Expanded){$p.Expand()}
  SelectItem (WaitElement Name $option $ListItemType)
+ $until=[DateTime]::UtcNow.AddSeconds(6);$actual='';$matched=$false
+ do{
+  try{
+   $fresh=WaitElement Id $id $Type::ComboBox 1000
+   $selection=Pattern $fresh ([System.Windows.Automation.SelectionPattern]::Pattern)
+   $selected=@($selection.Current.GetSelection())
+   if($selected.Count-eq1-and$selected[0].Current.ProcessId-eq$gui.Id){$actual=[string]$selected[0].Current.Name;if($actual-ceq$option){$matched=$true;break}}
+  }catch [System.Windows.Automation.ElementNotAvailableException]{}
+  Start-Sleep -Milliseconds 60
+ }while([DateTime]::UtcNow-lt$until)
+ $comboEvidence.Add([ordered]@{field=$id;expected=$option;observed=$actual;matched=$matched})
+ [IO.File]::WriteAllText((Join-Path $out 'named-group-combo-readbacks.json'),(ConvertTo-Json -InputObject @($comboEvidence.ToArray()) -Depth 5),[Text.UTF8Encoding]::new($false))
+ Need $matched ('Actual native selected option readback mismatch: '+$id)
+ # SelectionItem may select without closing the actual popup; ensure the
+ # owned control is collapsed before another list/click and re-observe state.
+ $fresh=WaitElement Id $id $Type::ComboBox
+ $expand=Pattern $fresh ([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
+ if($expand.Current.ExpandCollapseState-eq[System.Windows.Automation.ExpandCollapseState]::Expanded){$expand.Collapse()}
+ $deadline=[DateTime]::UtcNow.AddSeconds(5)
+ do{
+  $fresh=WaitElement Id $id $Type::ComboBox 1000
+  $expand=Pattern $fresh ([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
+  if($expand.Current.ExpandCollapseState-eq[System.Windows.Automation.ExpandCollapseState]::Collapsed){return}
+  Start-Sleep -Milliseconds 60
+ }while([DateTime]::UtcNow-lt$deadline)
+ throw ('Actual native dropdown did not close: '+$id)
 }
 function ExactRow([string]$list,[string]$label,[bool]$prefix=$false){
  $deadline=[DateTime]::UtcNow.AddSeconds(10)
  do{
   try{
    $parent=WaitElement Id $list;$condition=[System.Windows.Automation.PropertyCondition]::new($U::ControlTypeProperty,$ListItemType)
-   $rows=@($parent.FindAll($T::Descendants,$condition)|Where-Object{$_.Current.ProcessId-eq$gui.Id})
+   $rows=@($parent.FindAll([System.Windows.Automation.TreeScope]::Descendants,$condition)|Where-Object{$_.Current.ProcessId-eq$gui.Id})
    $matches=@(foreach($r in $rows){
     $names=@($r.Current.Name)
-    $texts=$r.FindAll($T::Descendants,[System.Windows.Automation.PropertyCondition]::new($U::ControlTypeProperty,$Type::Text))
-    foreach($t in $texts){if($t.Current.ProcessId-eq$gui.Id){$names+=@($t.Current.Name)}}
+    $texts=$r.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.PropertyCondition]::new($U::ControlTypeProperty,$Type::Text))
+    foreach($textPeer in $texts){if($textPeer.Current.ProcessId-eq$gui.Id){$names+=@($textPeer.Current.Name)}}
     if(@($names|Where-Object{if($prefix){!([string]::IsNullOrEmpty($_))-and$_.StartsWith($label,[StringComparison]::Ordinal)}else{$_-ceq$label}}).Count){$r}
    })
-   Need ($matches.Count-le1) 'Exact named group list item ambiguity'
+   $visibleRows=@($matches|Where-Object {-not $_.Current.IsOffscreen})
+   if($visibleRows.Count-gt0){return (ResolvePeer $visibleRows ($list+' / '+$label))}
+   Need ($matches.Count-le1) 'Exact offscreen named group list item ambiguity'
    if($matches.Count-eq1){
     $row=$matches[0]
     if($row.Current.IsOffscreen){
@@ -189,7 +253,7 @@ function ExactRow([string]$list,[string]$label,[bool]$prefix=$false){
      # editor. On the exact own editor, use its viewport direction too.
      $outer=$null
      $c=[System.Windows.Automation.PropertyCondition]::new($U::AutomationIdProperty,'NamedGroupEditorScroll')
-     $outer=(ReadWindow).FindFirst($T::Descendants,$c)
+     $outer=(ReadWindow).FindFirst([System.Windows.Automation.TreeScope]::Descendants,$c)
      if($outer-and$outer.Current.ProcessId-eq$gui.Id-and$outer.TryGetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern,[ref]$scroll)-and$scroll.Current.VerticallyScrollable){
       $r=$row.Current.BoundingRectangle;$v=$outer.Current.BoundingRectangle
       $delta=if(($r.Height-gt0-and$r.Bottom-le$v.Top)-or($r.Height-le0-and$scroll.Current.VerticalScrollPercent-ge99)){[System.Windows.Automation.ScrollAmount]::SmallDecrement}else{[System.Windows.Automation.ScrollAmount]::SmallIncrement}
@@ -331,24 +395,24 @@ try{
 }catch{
  # Failure is not hidden: capture only the exact owned synthetic application's
  # current visible native peers (never another process, user data or registry).
- $why=$_.Exception.Message
+ $why=$_.Exception.Message;$sourceLine=[int]$_.InvocationInfo.ScriptLineNumber
  $diag=[Collections.Generic.List[object]]::new()
  try{
   if($gui-and!$gui.HasExited){
    $cond=[System.Windows.Automation.PropertyCondition]::new($U::ProcessIdProperty,$gui.Id)
-   foreach($e in (ReadWindow).FindAll($T::Descendants,$cond)){
+   foreach($e in (ReadWindow).FindAll([System.Windows.Automation.TreeScope]::Descendants,$cond)){
     if($diag.Count-ge220){break}
     try{
      if($e.Current.IsOffscreen-or$e.Current.ProcessId-ne$gui.Id){continue}
      $name=[string]$e.Current.Name;if($name.Length-gt120){$name=$name.Substring(0,120)}
      $r=$e.Current.BoundingRectangle
-     $diag.Add([ordered]@{id=$e.Current.AutomationId;name=$name;type=$e.Current.ControlType.ProgrammaticName;enabled=$e.Current.IsEnabled;x=$r.X;y=$r.Y;width=$r.Width;height=$r.Height})
+     $diag.Add([ordered]@{id=$e.Current.AutomationId;name=$name;type=$e.Current.ControlType.ProgrammaticName;enabled=$e.Current.IsEnabled;x=$r.X;y=$r.Y;width=$r.Width;height=$r.Height;runtimeId=@($e.GetRuntimeId())})
     }catch [System.Windows.Automation.ElementNotAvailableException]{}
    }
    $failureFrame=Frame 'failure'
   }else{$failureFrame=@{observed=$false;reason='owned-process-absent'}}
  }catch{$failureFrame=@{observed=$false;reason='owned-native-diagnostic-unavailable'}}
- [ordered]@{stage=$stage;actualError=$why;peerCount=$diag.Count;peers=@($diag.ToArray());frame=$failureFrame}|ConvertTo-Json -Depth 5|Set-Content -LiteralPath (Join-Path $out 'named-group-failure.json')
+ [ordered]@{stage=$stage;actualError=$why;sourceLine=$sourceLine;peerCount=$diag.Count;peers=@($diag.ToArray());frame=$failureFrame}|ConvertTo-Json -Depth 5|Set-Content -LiteralPath (Join-Path $out 'named-group-failure.json')
  throw
 }finally{
  $retired=$true;$forced=$false;$cleanup=$false
