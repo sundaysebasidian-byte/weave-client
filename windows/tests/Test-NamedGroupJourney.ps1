@@ -201,7 +201,22 @@ $comboEvidence=[Collections.Generic.List[object]]::new()
 function ChooseCombo([string]$id,[string]$option){
  $e=WaitElement Id $id;$p=Pattern $e ([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
  if($p.Current.ExpandCollapseState-ne[System.Windows.Automation.ExpandCollapseState]::Expanded){$p.Expand()}
- SelectItem (WaitElement Name $option $ListItemType)
+ # Direct also exists in the page-level routing control. Match only the
+ # expanded route picker and retain the same ownership and alias checks.
+ if($id-ceq'RouteTargetModeComboBox'){
+  $deadline=[DateTime]::UtcNow.AddSeconds(8)
+  $condition=[System.Windows.Automation.PropertyCondition]::new($U::NameProperty,$option)
+  do{
+   $owner=WaitElement Id $id $Type::ComboBox 1500
+   $rows=@($owner.FindAll([System.Windows.Automation.TreeScope]::Descendants,$condition) | Where-Object {
+    $_.Current.ProcessId-eq$gui.Id-and$_.Current.ControlType-eq$ListItemType-and$_.Current.IsEnabled-and!$_.Current.IsOffscreen
+   })
+   if($rows.Count){break}
+   Start-Sleep -Milliseconds 80
+  }while([DateTime]::UtcNow-lt$deadline)
+  Need ($rows.Count-gt0) ('Missing option in expanded exit picker: '+$option)
+  SelectItem (ResolvePeer $rows $option)
+ }else{SelectItem (WaitElement Name $option $ListItemType)}
  $until=[DateTime]::UtcNow.AddSeconds(6);$actual='';$matched=$false
  do{
   try{
