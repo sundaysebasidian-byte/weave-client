@@ -1,0 +1,93 @@
+name: macOS 0.4.4 incremental ordinary native comparison
+on:
+  push:
+    branches: [qa/macos-044-incremental-native-0101]
+    paths: ['.github/workflows/macos-044-incremental-native.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  ordinary-native:
+    if: github.repository_id == '1335945585' && github.repository_owner_id == '292981763' && github.actor_id == '292981763' && github.event.before == '38de55d9cfe7281e5634bacfaed2bdbbc5484171' && !github.event.created && !github.event.deleted && !github.event.forced && github.run_attempt == 1
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.13'
+      - name: Verify exact parent and isolated resource-only source
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          test "$(git rev-parse HEAD^)" = 38de55d9cfe7281e5634bacfaed2bdbbc5484171
+          test "$(cat macos/RELEASE)" = 0.4.4
+          git diff --name-only HEAD^ HEAD -- macos/Sources macos/Resources core-lock.properties | tee "$RUNNER_TEMP/production-delta"
+          test ! -s "$RUNNER_TEMP/production-delta"
+          git diff --name-only HEAD^ HEAD | sort > "$RUNNER_TEMP/qa-delta"
+          printf '%s\n' '.github/workflows/macos-044-incremental-native.yml' 'macos/Tools/PresentationQA/art-run.sh' 'macos/Tools/PresentationQA/art-journey.py' 'macos/Tools/PresentationQA/owned-ui.swift' 'macos/Tools/PresentationQA/network-state.swift' 'macos/Tools/PresentationQA/usage.c' | sort > "$RUNNER_TEMP/qa-expected"
+          cmp "$RUNNER_TEMP/qa-delta" "$RUNNER_TEMP/qa-expected"
+      - name: Download exact admitted disposable artifact, no product rebuilding
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          artifact-ids: '18401569410'
+          run-id: '53140929971'
+          repository: 'sundaysebasidian-byte/weave-client'
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/verified-trial
+      - name: Verify byte-exact trial and original public baseline
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/old" "$RUNNER_TEMP/new" "$RUNNER_TEMP/art-proof"
+          curl --fail --silent --show-error --location --max-time 120 \
+            'https://github.com/sundaysebasidian-byte/weave-client/releases/download/macos-v0.4.3/Weave-macOS-0.4.3-arm64.zip' \
+            --output "$RUNNER_TEMP/old.zip"
+          python - "$RUNNER_TEMP" <<'PY'
+          import hashlib,json,sys,zipfile
+          from pathlib import Path
+          root=Path(sys.argv[1]); proof=root/'art-proof'
+          trial=root/'verified-trial'
+          matches=[p for p in trial.rglob('Weave-macos-arm64.zip') if p.is_file()]
+          assert len(matches)==1
+          new=matches[0]; companion=new.with_name(new.name+'.sha256'); manifest_path=new.with_name('manifest.json')
+          assert {x.resolve() for x in trial.rglob('*') if x.is_file()}=={new.resolve(),companion.resolve(),manifest_path.resolve()}
+          old=root/'old.zip'
+          def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
+          assert old.stat().st_size==25487376 and sha(old)=='c84703c31b21821f6833e96be2a62c34ab156981a85d6726a288543ef0d5015f'
+          assert new.stat().st_size==25553310 and sha(new)=='2b371b8409213b936783e6d6635f26fb1c1c57f0748211ac96a13da4b6cfc019'
+          assert companion.read_text().split()==['2b371b8409213b936783e6d6635f26fb1c1c57f0748211ac96a13da4b6cfc019','Weave-macos-arm64.zip']
+          manifest=json.loads(manifest_path.read_text())
+          assert sha(manifest_path)=='832f82a76356d675d5f6690139be428ba98a459b66b10861104c67ec40e082a4' and manifest['source_commit']=='4d31afce922378a8c139eede29abf3913f628efc' and manifest['source_dirty'] is False and manifest['version']=='0.4.4'
+          assert manifest['architecture']=='arm64' and manifest['signing']=='identity-signed' and manifest['notarized'] is False
+          assert manifest['source_core_sha256']=='f19ac0b9061159b8101317f3a93ecb0da8326882ad6e97ff6b210d6b4a942e72'
+          for archive in [old,new]:
+            with zipfile.ZipFile(archive) as z:
+              assert z.testzip() is None
+              assert len(z.namelist())==len(set(z.namelist()))
+              for entry in z.infolist():
+                p=Path(entry.filename)
+                assert not p.is_absolute() and '..' not in p.parts
+                assert p.parts[0] in {'Weave.app','__MACOSX'}
+          (root/'trial-archive-path').write_text(str(new)+'\n')
+          (proof/'exact-inputs.json').write_text(json.dumps({'baselineReleaseId':506321248,'baselineArchiveSHA256':sha(old),
+            'trialRun':53140929971,'trialArtifact':18401569410,'officialOuterSHA256':'ced16b64f2a5cfb5338b6064c5d672aff40749d2973244d22b1713a17a37a95f',
+            'trialArchiveSHA256':sha(new),'trialArchiveSize':new.stat().st_size,'trialManifest':manifest},sort_keys=True)+'\n')
+          PY
+          ditto -x -k "$RUNNER_TEMP/old.zip" "$RUNNER_TEMP/old"
+          ditto -x -k "$(cat "$RUNNER_TEMP/trial-archive-path")" "$RUNNER_TEMP/new"
+          test -d "$RUNNER_TEMP/old/Weave.app"
+          test -d "$RUNNER_TEMP/new/Weave.app"
+          codesign --verify --deep --strict "$RUNNER_TEMP/old/Weave.app"
+          codesign --verify --deep --strict "$RUNNER_TEMP/new/Weave.app"
+      - name: Actual ordinary disconnected old/new theme, navigation and clean retirement
+        run: bash macos/Tools/PresentationQA/art-run.sh "$RUNNER_TEMP/art-proof" "$RUNNER_TEMP/old/Weave.app" "$RUNNER_TEMP/new/Weave.app"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Weave-macOS-044-incremental-ordinary-actual
+          path: ${{ runner.temp }}/art-proof
+          if-no-files-found: warn
+          retention-days: 7
