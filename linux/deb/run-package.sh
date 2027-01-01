@@ -113,11 +113,14 @@ fi
 # Root is confined to this ephemeral, network-none package manager container.
 test "$(id -u)" = 0
 test "$(ls -1 /sys/class/net)" = lo
+printf "%s\n" WEAVE_DEB_RUNTIME_DOC_POLICY
+grep -hE "^path-(exclude|include)[= ]/usr/share/doc/" /etc/dpkg/dpkg.cfg.d/* || true
 test -f /fixture/previous.deb && test -f /fixture/current.deb
 test ! -e /usr/bin/weave-linux-desktop
 pkg=weave-linux-prototype
 app_id=io.weave.client.linux.prototype
 doc="/usr/share/doc/$pkg"
+identity="/usr/share/$pkg/BUILD-ID"
 work="$(mktemp -d /tmp/weave-linux-smoke.XXXXXXXX)"
 trap 'rm -rf -- "$work"' EXIT
 mkdir -m 700 "$work/home" "$work/config" "$work/cache" "$work/data" "$work/runtime"
@@ -146,10 +149,11 @@ verify_package() {
   desktop-file-validate "/usr/share/applications/$app_id.desktop"
   appstreamcli validate --no-net "/usr/share/metainfo/$app_id.metainfo.xml"
   test -f "/usr/share/icons/hicolor/scalable/apps/$app_id.svg"
-  test -f "$doc/COPYING"
-  expected="$(sed -n 's/^binary_sha256=//p' "$doc/BUILD-ID")"
+  test -f "$doc/copyright"
+  grep -Fq "GNU GENERAL PUBLIC LICENSE" "$doc/copyright"
+  expected="$(sed -n 's/^binary_sha256=//p' "$identity")"
   test "$(sha256sum /usr/bin/weave-linux-desktop | awk '{print $1}')" = "$expected"
-  cat "$doc/BUILD-ID"
+  cat "$identity"
 }
 run_user() {
   setpriv --reuid=10001 --regid=10001 --clear-groups --no-new-privs \
@@ -182,6 +186,6 @@ test ! -e /usr/bin/weave-linux-desktop
 test ! -e "/usr/share/applications/$app_id.desktop"
 test ! -e "/usr/share/icons/hicolor/scalable/apps/$app_id.svg"
 test ! -e "/usr/share/metainfo/$app_id.metainfo.xml"
-test ! -e "$doc/BUILD-ID"
+test ! -e "$identity"
 sha256sum --check "$work/private-before.sha256"
 echo WEAVE_DEB_UNINSTALL_OK package-owned-files-removed local-data-preserved

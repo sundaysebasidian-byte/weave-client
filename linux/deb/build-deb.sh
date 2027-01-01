@@ -25,24 +25,25 @@ work="$(mktemp -d)"
 trap 'rm -rf -- "$work"' EXIT
 root="$work/debian/weave-linux-prototype"
 mkdir -p "$root/DEBIAN" "$root/usr/bin" "$root/usr/share/applications" \
-  "$root/usr/share/icons/hicolor/scalable/apps" "$root/usr/share/metainfo" "$root/usr/share/doc/weave-linux-prototype"
+  "$root/usr/share/icons/hicolor/scalable/apps" "$root/usr/share/metainfo" "$root/usr/share/doc/weave-linux-prototype" "$root/usr/share/weave-linux-prototype"
 install -m 755 "$binary" "$root/usr/bin/weave-linux-desktop"
 install -m 644 "$source/linux/ui/prototype-icon.svg" "$root/usr/share/icons/hicolor/scalable/apps/io.weave.client.linux.prototype.svg"
 install -m 644 "$here/io.weave.client.linux.prototype.desktop" "$root/usr/share/applications/io.weave.client.linux.prototype.desktop"
 date_utc="$(date -u -d "@$epoch" +%F)"
 sed -e "s/@VERSION@/0.1.0-$stage/g" -e "s/@DATE@/$date_utc/g" \
   "$here/io.weave.client.linux.prototype.metainfo.xml.in" >"$root/usr/share/metainfo/io.weave.client.linux.prototype.metainfo.xml"
-install -m 644 "$source/LICENSE" "$root/usr/share/doc/weave-linux-prototype/COPYING"
 cat >"$root/usr/share/doc/weave-linux-prototype/copyright" <<'COPY'
 Source: https://github.com/sundaysebasidian-byte/weave-client
 Project: Weave Linux development prototype
 License: GPL-3.0-or-later
-The complete project license is included in COPYING. The newly authored factual
+The complete project license follows below. The newly authored factual
 AppStream metadata is CC0-1.0; this does not change the project code license.
 This ephemeral CI package is not a formal release or a distribution submission.
 COPY
+printf '\n' >>"$root/usr/share/doc/weave-linux-prototype/copyright"
+cat "$source/LICENSE" >>"$root/usr/share/doc/weave-linux-prototype/copyright"
 sha="$(sha256sum "$root/usr/bin/weave-linux-desktop" | awk '{print $1}')"
-printf 'source=%s\nversion=%s\narchitecture=%s\nbinary_sha256=%s\n' "$commit" "$version" "$arch" "$sha" >"$root/usr/share/doc/weave-linux-prototype/BUILD-ID"
+printf 'source=%s\nversion=%s\narchitecture=%s\nbinary_sha256=%s\n' "$commit" "$version" "$arch" "$sha" >"$root/usr/share/weave-linux-prototype/BUILD-ID"
 # dpkg-shlibdeps uses the installed official shared-library symbols metadata.
 cat >"$work/debian/control" <<'SRC'
 Source: weave-linux-prototype
