@@ -13,3 +13,5 @@ The CI job tests the preferences, existing state model, native GTK widget signal
 ## Design source and attribution
 
 Derived from this project's own Android `WeaveStrandGeometry.kt` and `HomeWeaveField.kt` (static prolate cycloid and crossing), Android UI spacing and macOS `WeaveTheme.swift` paper/dark palette. The prototype deliberately does not implement continuous animation or claim parity with the complete Android interaction. GTK4 Rust bindings are MIT licensed; the prototype follows GPL-3.0-or-later. 
+
+The native check also exercises real X11 keyboard and pointing input and compares GTK's default renderer with its documented Cairo renderer under the same virtual display. Renderer selection for real machines remains a later hardware-specific decision; the prototype does not force a global renderer.

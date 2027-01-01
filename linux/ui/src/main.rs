@@ -411,7 +411,9 @@ fn build(app: &gtk::Application) {
     theme.append(Some("dark"), "深色");
     theme.set_active_id(Some(if prefs.dark { "dark" } else { "paper" }));
     appearance.append(&theme);
-    let motion = gtk::CheckButton::with_label("减弱动效偏好");
+    let motion = gtk::ToggleButton::with_label(if prefs.reduced_motion { "减弱动效偏好：开" } else { "减弱动效偏好：关" });
+    motion.add_css_class("preference");
+    motion.set_tooltip_text(Some("当前原型无持续动效；此设置保存为后续原生动效的本地偏好"));
     motion.set_active(prefs.reduced_motion);
     appearance.append(&motion);
     let saved = label("仅保存非敏感外观设置", "muted");
@@ -438,6 +440,7 @@ fn build(app: &gtk::Application) {
         let root = root.clone();
         let saved = saved.clone();
         motion.connect_toggled(move |control| {
+            control.set_label(if control.is_active() { "减弱动效偏好：开" } else { "减弱动效偏好：关" });
             s.borrow_mut().preferences.reduced_motion = control.is_active();
             save_preferences(&s, &root, &saved);
         });
@@ -484,7 +487,12 @@ fn build(app: &gtk::Application) {
             assert!(root.has_css_class("dark"));
             let path = preferences_path().expect("isolated preferences");
             assert_eq!(Preferences::read(&path), Preferences { dark: true, reduced_motion: true });
-            if target != "narrow" {
+            if target == "paper" {
+                theme.set_active_id(Some("paper"));
+                assert!(!root.has_css_class("dark"));
+                assert_eq!(Preferences::read(&path), Preferences { dark: false, reduced_motion: true });
+                nav_profiles.emit_clicked();
+            } else if target != "narrow" {
                 nav_home.emit_clicked();
                 home.start.emit_clicked();
                 home.check.emit_clicked();

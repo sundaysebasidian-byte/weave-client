@@ -12,7 +12,7 @@ trap cleanup EXIT
 export XDG_CONFIG_HOME="$work/config"
 export GDK_BACKEND=x11
 
-for mode in wide narrow wide-cairo; do
+for mode in wide narrow wide-cairo paper; do
   renderer=()
   if [[ "$mode" == wide-cairo ]]; then renderer=(GSK_RENDERER=cairo); fi
   env "${renderer[@]}" WEAVE_UI_SMOKE="$mode" "$binary" >"$work/$mode.log" 2>&1 &

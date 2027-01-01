@@ -26,5 +26,5 @@
 
 .weave button.nav.selected { background-color: #ececec; font-weight: 600; }
 .weave.dark button.nav.selected { background-color: #2c3037; }
-.weave checkbutton check:checked { background-color: #171717; color: #ffffff; border-color: #171717; }
-.weave.dark checkbutton check:checked { background-color: #e4e8ed; color: #0c0d10; border-color: #e4e8ed; }
+.weave button.preference:checked { background-color: #171717; color: #ffffff; }
+.weave.dark button.preference:checked { background-color: #e4e8ed; color: #0c0d10; }
