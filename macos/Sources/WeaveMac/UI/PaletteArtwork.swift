@@ -26,6 +26,7 @@ struct PaletteArtwork: View {
                 .clipped()
             }
             .onAppear { if painting == nil { painting = art.decode(width: 480) } }
+            .onDisappear { painting = nil }
         } else if palette == .system {
             // Both halves, as this one follows the Mac.
             ZStack {

@@ -46,7 +46,7 @@ enum Localization {
 
     static let table: [String: [String]] = {
         var result: [String: [String]] = [:]
-        for line in (translations + "\n" + connectionPresentationTranslations + "\n" + archiveAndRoutingTranslations).split(separator: "\n") {
+        for line in (translations + "\n" + connectionPresentationTranslations + "\n" + archiveAndRoutingTranslations + "\n" + presentationLifetimeTranslations).split(separator: "\n") {
             let fields = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
             if fields.count == columns.count + 1 { result[fields[0]] = Array(fields.dropFirst()) }
         }
@@ -113,4 +113,21 @@ private let archiveAndRoutingTranslations = """
 缩短保留期限将删除更早记录。	縮短保留期限將刪除更早記錄。	A shorter retention window will delete older records.	保存期間を短縮すると古い履歴が削除されます。	Une conservation plus courte supprimera les anciennes données.	Ein kürzerer Zeitraum löscht ältere Aufzeichnungen.	보존 기간을 줄이면 오래된 기록이 삭제됩니다.	Сокращение срока хранения удалит старые записи.	Un plazo menor eliminará los registros antiguos.	تقليل مدة الاحتفاظ سيحذف السجلات الأقدم.	कम अवधारण अवधि पुराने रिकॉर्ड मिटा देगी।
 导出失败	匯出失敗	Export failed	エクスポートに失敗しました	Échec de l’exportation	Export fehlgeschlagen	내보내기 실패	Сбой экспорта	Error de exportación	فشل التصدير	निर्यात विफल
 最近 30 天没有记录	最近 30 天沒有記錄	No history in the last 30 days	直近30日間の履歴はありません	Aucun historique ces 30 derniers jours	Kein Verlauf der letzten 30 Tage	최근 30일간의 기록 없음	Нет записей за последние 30 дней	Sin historial en los últimos 30 días	لا سجل في آخر 30 يوماً	पिछले 30 दिनों में कोई इतिहास नहीं
+"""
+
+private let presentationLifetimeTranslations = """
+精简模式	精簡模式	Compact mode	コンパクトモード	Mode compact	Kompaktmodus	간소화 모드	Компактный режим	Modo compacto	الوضع المدمج	संक्षिप्त मोड
+进入精简模式	進入精簡模式	Enter compact mode	コンパクトモードに切替	Activer le mode compact	Kompaktmodus aktivieren	간소화 모드로 전환	Включить компактный режим	Activar modo compacto	تفعيل الوضع المدمج	संक्षिप्त मोड चालू करें
+释放主界面，保持连接；请先保存正在编辑的内容	釋放主介面，保持連線；請先儲存正在編輯的內容	Release the main interface and keep the connection. Save any edits first.	メイン画面を解放し、接続は維持します。編集内容を先に保存してください。	Libérer l’interface principale et maintenir la connexion. Enregistrez d’abord vos modifications.	Hauptoberfläche freigeben, Verbindung beibehalten. Änderungen zuerst speichern.	메인 화면을 해제하고 연결을 유지합니다. 변경 사항을 먼저 저장하세요.	Закрыть основной интерфейс, сохранив соединение. Сначала сохраните изменения.	Liberar la interfaz principal sin desconectar. Guarda primero los cambios.	تحرير الواجهة الرئيسية مع إبقاء الاتصال. احفظ تعديلاتك أولاً.	मुख्य इंटरफ़ेस मुक्त करें, कनेक्शन बनाए रखें। पहले बदलाव सहेजें।
+窗口	視窗	Window	ウインドウ	Fenêtre	Fenster	윈도우	Окно	Ventana	نافذة	विंडो
+撤销	還原	Undo	取り消す	Annuler	Widerrufen	실행 취소	Отменить	Deshacer	تراجع	पूर्ववत करें
+重做	重做	Redo	やり直す	Rétablir	Wiederholen	다시 실행	Повторить	Rehacer	إعادة	फिर से करें
+剪切	剪下	Cut	カット	Couper	Ausschneiden	잘라내기	Вырезать	Cortar	قص	काटें
+复制	複製	Copy	コピー	Copier	Kopieren	복사	Копировать	Copiar	نسخ	कॉपी करें
+粘贴	貼上	Paste	ペースト	Coller	Einsetzen	붙여넣기	Вставить	Pegar	لصق	चिपकाएँ
+全选	全選	Select All	すべてを選択	Tout sélectionner	Alles auswählen	모두 선택	Выбрать всё	Seleccionar todo	تحديد الكل	सभी चुनें
+隐藏	隱藏	Hide	隠す	Masquer	Ausblenden	가리기	Скрыть	Ocultar	إخفاء	छिपाएँ
+隐藏其他应用	隱藏其他應用程式	Hide Others	ほかを隠す	Masquer les autres	Andere ausblenden	기타 가리기	Скрыть остальные	Ocultar otras	إخفاء الأخرى	अन्य छिपाएँ
+显示全部	顯示全部	Show All	すべてを表示	Tout afficher	Alle einblenden	모두 보기	Показать все	Mostrar todo	إظهار الكل	सभी दिखाएँ
+最小化	最小化	Minimize	しまう	Réduire	Minimieren	최소화	Свернуть	Minimizar	تصغير	छोटा करें
 """

@@ -66,6 +66,7 @@ final class WindowPresence: ObservableObject {
     }
 
     func close() {
+        guard !closed || visible else { return }
         visible = false
         closed = true
         MonetArt.release()
