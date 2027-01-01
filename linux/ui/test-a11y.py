@@ -1,5 +1,6 @@
 """Real AT-SPI accessibility acceptance of the private synthetic GTK app."""
 import subprocess
+import base64
 import os
 import stat
 from pathlib import Path
@@ -127,6 +128,13 @@ def dialog_nodes(title):
     return []
 
 def dialog_dump(title):
+    window=dialog_window(title)
+    if window is not None:
+        capture=subprocess.run(["import","-window",window,"-resize","900x700","-strip","-quality","78","jpeg:-"],capture_output=True)
+        if capture.returncode==0 and capture.stdout:
+            print("WEAVE_CHOOSER_FAILURE_SCREEN_BEGIN")
+            print(base64.b64encode(capture.stdout).decode("ascii"))
+            print("WEAVE_CHOOSER_FAILURE_SCREEN_END")
     for node in dialog_nodes(title):
         try:
             if showing(node):
@@ -152,7 +160,19 @@ def native_click(node):
     subprocess.run(["xdotool","mousemove",str(x+width//2),str(y+height//2),"click","1"],check=True)
 
 def native_named(title, name, prefix=False):
-    for node in dialog_nodes(title):
+    candidates=dialog_nodes(title)
+    # Some GTK file chooser table rows are virtualized in the tree. Ask the
+    # actual AT-SPI table for its visible native cells as well.
+    for node in list(candidates):
+        try:
+            table=node.queryTable()
+            for row in range(min(table.nRows,64)):
+                cell=table.getAccessibleAt(row,0)
+                if cell is not None:
+                    candidates.extend(walk(cell))
+        except Exception:
+            pass
+    for node in candidates:
         actual=node.name or ""
         if showing(node) and (actual==name or (prefix and actual.startswith(name+" "))):
             try:
@@ -165,14 +185,12 @@ def native_named(title, name, prefix=False):
 
 def choose_path(button_name, title, path):
     # The isolated HOME is the only fixture directory. Use the actual
-    # observed native Home sidebar and actual file row; do not synthesize
-    # chooser callbacks or assume the GTK location-entry activation behavior.
+    # file row in the initial local directory. No synthetic chooser
+    # callback or assumption about the location-entry activation behavior.
     assert path.parent == Path(os.environ["HOME"])
     activate(button_name)
     dialog=wait_for(lambda:dialog_window(title),"actual native file chooser "+title)
     try:
-        home=wait_for(lambda:native_named(title,"Open your personal folder"),"actual chooser Home row")
-        native_click(home)
         if title=="选择本地标签文件":
             item=wait_for(lambda:native_named(title,path.name,True),"actual selected local file row")
             native_click(item)

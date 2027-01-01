@@ -12,10 +12,11 @@ struct State {
     remove_confirm: Option<u32>,
     file_busy: bool,
     dialog: Option<gtk::FileChooserNative>,
+    file_folder: Option<PathBuf>,
 }
 impl State {
     fn new(path: Option<PathBuf>) -> Self {
-        Self { path, store: None, snapshot: None, error: None, pending: None, remove_confirm: None, file_busy: false, dialog: None }
+        Self { path, store: None, snapshot: None, error: None, pending: None, remove_confirm: None, file_busy: false, dialog: None, file_folder: None }
     }
 }
 #[derive(Clone)]
@@ -240,6 +241,14 @@ fn choose_file(s: &Rc<RefCell<State>>, w: &Widgets, export: bool) {
     filter.set_name(Some("本地标签文本（.txt）"));
     filter.add_pattern("*.txt");
     dialog.add_filter(&filter);
+    // Start in the last explicitly selected local folder for this process;
+    // otherwise prefer the actual local home directory. No persisted recent
+    // paths or guesses about external locations.
+    let folder=s.borrow().file_folder.clone().or_else(||std::env::var_os("HOME").map(PathBuf::from))
+        .filter(|folder|folder.is_absolute());
+    if let Some(folder)=folder {
+        let _=dialog.set_current_folder(Some(&gio::File::for_path(folder)));
+    }
     if export {dialog.set_current_name("weave-local-labels.txt");}
     {
         let mut state=s.borrow_mut();
@@ -262,6 +271,7 @@ fn choose_file(s: &Rc<RefCell<State>>, w: &Widgets, export: bool) {
             return;
         }
         let path=path.unwrap();
+        s.borrow_mut().file_folder=path.parent().map(|p|p.to_path_buf());
         let s=s.clone();
         let w=w.clone();
         if export {

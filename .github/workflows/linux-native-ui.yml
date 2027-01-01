@@ -41,12 +41,12 @@ jobs:
         run: |
           cargo test --locked --manifest-path linux/ui/Cargo.toml -- --nocapture
           cargo test --locked --offline --manifest-path linux/Cargo.toml -- --nocapture
+      - name: Actual AT-SPI accessibility and keyboard user journey
+        run: dbus-run-session -- xvfb-run -a -s '-screen 0 1280x900x24' bash linux/ui/test-a11y.sh
       - name: Exercise real GTK widgets and capture native display
         run: dbus-run-session -- xvfb-run -a -s '-screen 0 1280x900x24' bash linux/ui/test-native.sh
       - name: Actual finite brand transition, reversal and reduced-motion frames
         run: dbus-run-session -- xvfb-run -a -s '-screen 0 1280x900x24' bash linux/ui/test-motion.sh
-      - name: Actual AT-SPI accessibility and keyboard user journey
-        run: dbus-run-session -- xvfb-run -a -s '-screen 0 1280x900x24' bash linux/ui/test-a11y.sh
       - name: Native Wayland compositor and application journey
         run: dbus-run-session -- bash linux/ui/test-wayland.sh
       - name: Build an actual independently accepted previous prototype
