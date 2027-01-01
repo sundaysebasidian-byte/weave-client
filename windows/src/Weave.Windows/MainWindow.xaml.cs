@@ -685,6 +685,7 @@ public sealed partial class MainWindow : Window
     }
     private void Navigate_Checked(object sender, RoutedEventArgs e)
     {
+        MoveNavPill(sender);
         if (sender is RadioButton { Tag: string page }) NavigateTo(page);
     }
     private void NavAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)

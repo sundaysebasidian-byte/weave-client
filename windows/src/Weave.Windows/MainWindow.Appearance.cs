@@ -135,6 +135,7 @@ public sealed partial class MainWindow
             ModeSelector.SelectedIndex = (int)_appearance.Mode;
             ThemeToggleButton.IsChecked = _appearanceDark;
             UpdateThemeToggle();
+            UpdateRailShape();
             UpdateShadows();
             UpdateStrandColors();
             _paintingShown = null;
@@ -184,6 +185,7 @@ public sealed partial class MainWindow
             ("Success", c.Success), ("Caution", c.Caution), ("Danger", c.Danger),
             ("Sunk", on.Sunk), ("Container", on.Container), ("Segment", on.Segment), ("Track", on.Track), ("Line", on.Line), ("Stroke", on.Stroke),
             ("SuccessFill", on.SuccessFill), ("CautionFill", on.CautionFill), ("DangerFill", on.DangerFill),
+            ("Rail", on.Rail), ("Selection", on.Selection), ("RailAccent", on.RailAccent),
         }) Solid(name, Rgb(hex));
         // Cards are parted from the canvas by a hairline in light mode and by their own shade in dark mode.
         Solid("CardStroke", Rgb(dark ? on.Stroke : Appearance.Mix(c.Card, c.Ink, 0.07), dark ? 0 : 1));
@@ -216,6 +218,27 @@ public sealed partial class MainWindow
     {
         ThemeToggleGlyph.Glyph = _appearanceDark ? "\uE024" : "\uE023";
         ThemeToggleLabel.Text = L.T(_appearanceDark ? "浅色" : "深色");
+    }
+
+    // As on macOS: the rail is a flat tinted panel, except over a painting, which runs behind the whole window and
+    // turns the rail into a sheet lying on it.
+    private void UpdateRailShape()
+    {
+        var painted = Painting is not null;
+        SidebarCard.Visibility = painted ? Visibility.Visible : Visibility.Collapsed;
+        SidebarPanel.Visibility = painted ? Visibility.Collapsed : Visibility.Visible;
+        SidebarSurface.Margin = painted ? new Thickness(8, 8, 0, 8) : new Thickness(0);
+    }
+
+    private void MoveNavPill(object selected)
+    {
+        // Rows have one height, so the place follows from the order alone, whatever the window size or language.
+        if (NavPill is null || NavigationItems is null || selected is not FrameworkElement row) return;
+        var index = NavigationItems.Children.IndexOf(row);
+        if (index < 0) return;
+        NavPill.TranslationTransition = _initialized && PageMotion.AnimationsAllowed
+            ? new Vector3Transition { Duration = TimeSpan.FromMilliseconds(260) } : null;
+        NavPill.Translation = new System.Numerics.Vector3(0, (float)(index * (row.Height + NavigationItems.Spacing)), 0);
     }
 
     private void UpdateShadows()

@@ -14,10 +14,12 @@ public sealed record ThemeColors(string Base, string Card, string Ink, string Mu
     public ThemeSurfaces Surfaces(bool dark) => Exact ?? (dark
         ? new(Sunk: Mix(Card, Ink, 0.05), Line: Mix(Card, Ink, 0.07), Stroke: Mix(Card, Ink, 0.09), Container: Mix(Card, Accent, 0.10),
             Track: Mix(Card, Ink, 0.10), Segment: Mix(Card, Ink, 0.15),
-            SuccessFill: Mix(Card, Success, 0.15), CautionFill: Mix(Card, Caution, 0.15), DangerFill: Mix(Card, Danger, 0.15))
+            SuccessFill: Mix(Card, Success, 0.15), CautionFill: Mix(Card, Caution, 0.15), DangerFill: Mix(Card, Danger, 0.15),
+            Rail: Mix(Base, "FFFFFF", 0.06), Selection: Mix(Card, Accent, 0.10), RailAccent: Accent)
         : new(Sunk: Mix(Base, Ink, 0.03), Line: Mix(Card, Ink, 0.11), Stroke: Mix(Card, Ink, 0.19), Container: Mix(Card, Accent, 0.12),
             Track: Mix(Card, Ink, 0.15), Segment: Card,
-            SuccessFill: Mix(Card, Success, 0.10), CautionFill: Mix(Card, Caution, 0.10), DangerFill: Mix(Card, Danger, 0.10)));
+            SuccessFill: Mix(Card, Success, 0.10), CautionFill: Mix(Card, Caution, 0.10), DangerFill: Mix(Card, Danger, 0.10),
+            Rail: Mix(Base, Accent, 0.045), Selection: Mix(Card, Accent, 0.12), RailAccent: Accent));
 
     private static string Mix(string from, string to, double amount) => Appearance.Mix(from, to, amount);
 }
@@ -27,8 +29,12 @@ public sealed record ThemeColors(string Base, string Card, string Ink, string Mu
 /// <param name="Stroke">The hairline around a raised card, drawn in light mode only.</param>
 /// <param name="Container">The current item: the page in the rail, the chosen node, a chosen chip.</param>
 /// <param name="Segment">The chosen part of a segmented control.</param>
+/// <param name="Rail">The navigation panel, one quiet step away from the canvas, as on macOS.</param>
+/// <param name="Selection">Behind the chosen page in the rail.</param>
+/// <param name="RailAccent">The chosen page's icon.</param>
 public sealed record ThemeSurfaces(string Sunk, string Line, string Stroke, string Container, string Track, string Segment,
-    string SuccessFill, string CautionFill, string DangerFill);
+    string SuccessFill, string CautionFill, string DangerFill,
+    string Rail, string Selection, string RailAccent);
 
 public sealed record AppearanceTheme(string Name, ThemeColors Light, ThemeColors Dark, MonetArt? Art = null)
 {
@@ -110,9 +116,11 @@ public static class Appearance
         // The same values as Android's and macOS's minimal light and graphite dark (Theme.kt, WeaveTheme.swift).
         new AppearanceTheme("极简",
             new("EDF0F3", "FFFFFF", "17222C", "55636F", "A9B2BB", "21394B", "182B39", "FFFFFF", "137A55", "9A5B00", "C0282D",
-                Exact: new("E3E8ED", "E2E7EB", "D1D8DE", "D9E5EE", "DCE2E8", "FFFFFF", "D8F0E5", "FCEBCB", "FBE0DE")),
+                Exact: new("E3E8ED", "E2E7EB", "D1D8DE", "D9E5EE", "DCE2E8", "FFFFFF", "D8F0E5", "FCEBCB", "FBE0DE",
+                    Rail: "E4E8EB", Selection: "C1D3DF", RailAccent: "2E5871")),
             new("0C0D10", "191B1F", "ECEEF1", "A3A9B3", "5C6168", "E4E8ED", "C9CFD6", "0C0D10", "6FD3A8", "F2BE62", "FF8A80",
-                Exact: new("24272C", "282B31", "2B2D33", "2C3037", "2E3238", "383C44", "173328", "3A2C12", "3E1E1D"))),
+                Exact: new("24272C", "282B31", "2B2D33", "2C3037", "2E3238", "383C44", "173328", "3A2C12", "3E1E1D",
+                    Rail: "1B1C1E", Selection: "2F3E47", RailAccent: "9CC4DA"))),
         new AppearanceTheme("印象日出",
             new("F3EDE3", "FFFBF4", "27324F", "5E657F", "A3A7B8", "2F3A64", "232C50", "FFFFFF", "0F7B0F", "9D5D00", "C42B1C"),
             new("14161D", "23252E", "EFE8DE", "A2A5B4", "5B5F70", "E3A47E", "D38E66", "2A1710", "6CCB5F", "FCE100", "FF99A4"),

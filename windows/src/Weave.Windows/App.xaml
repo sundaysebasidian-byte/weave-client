@@ -20,6 +20,9 @@
                         <SolidColorBrush x:Key="WeavePopBrush" Color="#FFFFFF"/>
                         <SolidColorBrush x:Key="WeaveSunkBrush" Color="#E3E8ED"/>
                         <SolidColorBrush x:Key="WeaveContainerBrush" Color="#D9E5EE"/>
+                        <SolidColorBrush x:Key="WeaveRailBrush" Color="#E4E8EB"/>
+                        <SolidColorBrush x:Key="WeaveSelectionBrush" Color="#C1D3DF"/>
+                        <SolidColorBrush x:Key="WeaveRailAccentBrush" Color="#2E5871"/>
                         <SolidColorBrush x:Key="WeaveSegmentBrush" Color="#FFFFFF"/>
                         <SolidColorBrush x:Key="WeaveTrackBrush" Color="#DCE2E8"/>
                         <SolidColorBrush x:Key="WeaveLineBrush" Color="#E2E7EB"/>
@@ -101,6 +104,9 @@
                         <SolidColorBrush x:Key="WeavePopBrush" Color="#191B1F"/>
                         <SolidColorBrush x:Key="WeaveSunkBrush" Color="#24272C"/>
                         <SolidColorBrush x:Key="WeaveContainerBrush" Color="#2C3037"/>
+                        <SolidColorBrush x:Key="WeaveRailBrush" Color="#1B1C1E"/>
+                        <SolidColorBrush x:Key="WeaveSelectionBrush" Color="#2F3E47"/>
+                        <SolidColorBrush x:Key="WeaveRailAccentBrush" Color="#9CC4DA"/>
                         <SolidColorBrush x:Key="WeaveSegmentBrush" Color="#383C44"/>
                         <SolidColorBrush x:Key="WeaveTrackBrush" Color="#2E3238"/>
                         <SolidColorBrush x:Key="WeaveLineBrush" Color="#282B31"/>
@@ -207,7 +213,7 @@
 
             <!-- BasedOn keeps the themed WinUI templates; without it these implicit styles would replace them and bypass the
                  accent overrides above (the toggle fell back to the Windows accent colour). -->
-            <Style TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}"><Setter Property="CornerRadius" Value="{StaticResource WeaveControlRadius}"/><Setter Property="Padding" Value="16,6"/><Setter Property="MinHeight" Value="34"/><Setter Property="FontSize" Value="14"/></Style>
+            <Style TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}"><Setter Property="CornerRadius" Value="{StaticResource WeaveControlRadius}"/><Setter Property="Padding" Value="16,6"/><Setter Property="MinHeight" Value="34"/><Setter Property="FontSize" Value="14"/><Setter Property="local:PressFeedback.IsEnabled" Value="True"/></Style>
             <!-- Drop-down: a quiet filled field with a line chevron. Part names match the stock template so selection, placeholder, header, keyboard
                  navigation and popup placement keep working. BasedOn keeps the stock items panel and scrolling setters. -->
             <Style TargetType="ComboBox" BasedOn="{StaticResource DefaultComboBoxStyle}">
@@ -290,6 +296,7 @@
             <Style x:Key="InfoButton" TargetType="Button" BasedOn="{StaticResource IconButton}"><Setter Property="Width" Value="28"/><Setter Property="Height" Value="28"/><Setter Property="MinWidth" Value="28"/><Setter Property="MinHeight" Value="28"/><Setter Property="Padding" Value="0"/><Setter Property="CornerRadius" Value="14"/></Style>
             <!-- Round button on the canvas beside a page title, raised like a card. -->
             <Style x:Key="RoundButton" TargetType="Button">
+                <Setter Property="local:PressFeedback.IsEnabled" Value="True"/>
                 <Setter Property="Width" Value="40"/><Setter Property="Height" Value="40"/><Setter Property="MinWidth" Value="40"/><Setter Property="MinHeight" Value="40"/><Setter Property="Padding" Value="0"/><Setter Property="CornerRadius" Value="20"/>
                 <Setter Property="Background" Value="{ThemeResource WeaveCardBrush}"/><Setter Property="Foreground" Value="{ThemeResource WeaveInkBrush}"/><Setter Property="FontSize" Value="14"/><Setter Property="VerticalAlignment" Value="Center"/><Setter Property="UseSystemFocusVisuals" Value="True"/>
                 <Setter Property="HorizontalContentAlignment" Value="Center"/><Setter Property="VerticalContentAlignment" Value="Center"/><Setter Property="BorderThickness" Value="1"/><Setter Property="BorderBrush" Value="{ThemeResource WeaveCardStrokeBrush}"/>
@@ -313,6 +320,7 @@
             <Style x:Key="PowerButton" TargetType="Button" BasedOn="{StaticResource RoundPrimaryButton}"><Setter Property="Width" Value="48"/><Setter Property="Height" Value="48"/><Setter Property="MinWidth" Value="48"/><Setter Property="MinHeight" Value="48"/><Setter Property="Padding" Value="0"/><Setter Property="CornerRadius" Value="24"/></Style>
             <!-- The main action of a card. -->
             <Style x:Key="PillButton" TargetType="Button">
+                <Setter Property="local:PressFeedback.IsEnabled" Value="True"/>
                 <Setter Property="MinHeight" Value="44"/><Setter Property="Padding" Value="22,0"/><Setter Property="CornerRadius" Value="22"/><Setter Property="FontWeight" Value="SemiBold"/>
                 <Setter Property="Background" Value="{ThemeResource WeaveAccentBrush}"/><Setter Property="Foreground" Value="{ThemeResource WeaveOnAccentBrush}"/><Setter Property="FontSize" Value="14"/><Setter Property="VerticalAlignment" Value="Center"/><Setter Property="UseSystemFocusVisuals" Value="True"/>
                 <Setter Property="HorizontalContentAlignment" Value="Center"/><Setter Property="VerticalContentAlignment" Value="Center"/><Setter Property="BorderThickness" Value="1"/><Setter Property="BorderBrush" Value="Transparent"/>
@@ -459,7 +467,8 @@
             <!-- Rail entry, as in Android's navigation: line icon and label, the current page in a filled pill. The width follows the
                  rail, which keeps only the icons in a narrow window. -->
             <Style x:Key="WeaveNavItem" TargetType="RadioButton">
-                <Setter Property="Height" Value="46"/><Setter Property="MinWidth" Value="0"/><Setter Property="MinHeight" Value="0"/><Setter Property="Padding" Value="13,0"/><Setter Property="CornerRadius" Value="15"/>
+                <Setter Property="local:PressFeedback.IsEnabled" Value="True"/>
+                <Setter Property="Height" Value="40"/><Setter Property="MinWidth" Value="0"/><Setter Property="MinHeight" Value="0"/><Setter Property="Padding" Value="13,0"/><Setter Property="CornerRadius" Value="10"/>
                 <Setter Property="HorizontalAlignment" Value="Stretch"/><Setter Property="HorizontalContentAlignment" Value="Left"/><Setter Property="VerticalContentAlignment" Value="Center"/>
                 <Setter Property="Foreground" Value="{ThemeResource WeaveMutedBrush}"/><Setter Property="UseSystemFocusVisuals" Value="True"/>
                 <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RadioButton">
@@ -474,10 +483,10 @@
                             <VisualStateGroup x:Name="CheckStates">
                                 <VisualState x:Name="Unchecked"/>
                                 <VisualState x:Name="Indeterminate"/>
-                                <VisualState x:Name="Checked"><VisualState.Setters><Setter Target="Surface.Background" Value="{ThemeResource WeaveContainerBrush}"/><Setter Target="Presenter.Foreground" Value="{ThemeResource WeaveInkBrush}"/><Setter Target="Presenter.FontWeight" Value="SemiBold"/></VisualState.Setters></VisualState>
+                                <!-- The pill behind the rows (NavPill) marks the chosen page; only the icon changes colour here. -->
+                                <VisualState x:Name="Checked"><VisualState.Setters><Setter Target="Presenter.Foreground" Value="{ThemeResource WeaveRailAccentBrush}"/></VisualState.Setters></VisualState>
                             </VisualStateGroup>
                         </VisualStateManager.VisualStateGroups>
-                        <Border x:Name="Surface" CornerRadius="{TemplateBinding CornerRadius}" Background="Transparent"/>
                         <Border x:Name="Hover" CornerRadius="{TemplateBinding CornerRadius}" Background="Transparent"/>
                         <ContentPresenter x:Name="Presenter" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" Padding="{TemplateBinding Padding}" Foreground="{TemplateBinding Foreground}" HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"/>
                     </Grid>
@@ -485,7 +494,7 @@
             </Style>
             <!-- Light and dark: a persistent two-state switch that looks like a rail entry. -->
             <Style x:Key="ThemeModeToggle" TargetType="ToggleButton">
-                <Setter Property="Height" Value="46"/><Setter Property="MinWidth" Value="0"/><Setter Property="MinHeight" Value="0"/><Setter Property="Padding" Value="13,0"/><Setter Property="CornerRadius" Value="15"/><Setter Property="HorizontalAlignment" Value="Stretch"/>
+                <Setter Property="Height" Value="40"/><Setter Property="MinWidth" Value="0"/><Setter Property="MinHeight" Value="0"/><Setter Property="Padding" Value="13,0"/><Setter Property="CornerRadius" Value="10"/><Setter Property="HorizontalAlignment" Value="Stretch"/>
                 <Setter Property="Background" Value="Transparent"/><Setter Property="Foreground" Value="{ThemeResource WeaveMutedBrush}"/><Setter Property="FontSize" Value="14"/><Setter Property="VerticalAlignment" Value="Center"/><Setter Property="UseSystemFocusVisuals" Value="True"/>
                 <Setter Property="HorizontalContentAlignment" Value="Left"/><Setter Property="VerticalContentAlignment" Value="Center"/><Setter Property="BorderThickness" Value="1"/><Setter Property="BorderBrush" Value="Transparent"/>
                 <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ToggleButton">
