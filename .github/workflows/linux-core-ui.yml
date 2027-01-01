@@ -1,0 +1,46 @@
+name: Resolve Linux isolated native UI dependency graph
+
+on:
+  push:
+    branches: ['feat/linux-foundation-20270101']
+    paths: ['linux/core-runtime/**', '.github/workflows/linux-core-ui.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  lock:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Resolve optional native fixture dependencies without altering the desktop lock
+        run: |
+          export WEAVE_LOCK_DIR="$RUNNER_TEMP/weave-core-ui-lock"
+          mkdir -p "$WEAVE_LOCK_DIR/src"
+          cp linux/ui/Cargo.lock "$WEAVE_LOCK_DIR/Cargo.lock"
+          printf 'fn main() {}\n' > "$WEAVE_LOCK_DIR/src/main.rs"
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          root = Path(os.environ["GITHUB_WORKSPACE"]).resolve()
+          out = Path(os.environ["WEAVE_LOCK_DIR"])
+          manifest = (root / "linux/ui/Cargo.toml").read_text()
+          manifest = manifest.replace('path = ".."', f'path = "{root / "linux"}"')
+          manifest = manifest.replace("[profile.dev]", f'''
+          weave-linux-core-runtime-check = {{ path = "{root / "linux/core-runtime"}", optional = true }}
+          futures-channel = {{ version = "=0.3.34", optional = true }}
+          futures-util = {{ version = "=0.3.34", optional = true }}
+
+          [features]
+          isolated-core-fixture = ["dep:weave-linux-core-runtime-check", "dep:futures-channel", "dep:futures-util"]
+
+          [profile.dev]'''.replace("\n          ", "\n"))
+          (out / "Cargo.toml").write_text(manifest)
+          PY
+          cargo fetch --manifest-path "$WEAVE_LOCK_DIR/Cargo.toml"
+          echo WEAVE_CORE_UI_LOCK_BEGIN
+          cat "$WEAVE_LOCK_DIR/Cargo.lock"
+          echo WEAVE_CORE_UI_LOCK_END
