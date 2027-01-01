@@ -3,7 +3,7 @@ import SwiftUI
 
 /// The four painted appearances (Android's MonetArt.kt), with canvases painted for a wide window.
 /// Ink and glaze belong to the painting only; paper surfaces keep the palette's colours.
-enum MonetArt: String {
+enum MonetArt: String, CaseIterable, Hashable, Sendable {
     case sunrise, lilies, poppy, twilight
 
     var ink: UInt32 {
@@ -73,7 +73,9 @@ enum MonetArt: String {
     }
 
     static let canvas = CGSize(width: 2048, height: 1280)
-    @MainActor private static var shown: (art: MonetArt, image: CGImage)?
+    @MainActor private static let presentation = MonetPresentationCache()
+    @MainActor private static var previews: [MonetArt: CGImage] = [:]
+    @MainActor private static var previewGeneration: UInt64 = 0
 
     // Cover the actual backing pixels (including a tall window's side crop).
     // Bucket the target so live resize does not re-decode for every point.
@@ -82,17 +84,49 @@ enum MonetArt: String {
         return min(canvas.width, max(1024, (required / 128).rounded(.up) * 128))
     }
 
-    /// Keep one image. A single spare size step avoids thrashing around a boundary.
+    /// The synchronous entry is retained for exact bitmap/contrast testing.
+    /// Interactive views never invoke it while laying out a frame.
     @MainActor func image(width: CGFloat = MonetArt.canvas.width) -> CGImage? {
-        if let shown = Self.shown, shown.art == self,
-           CGFloat(shown.image.width) >= width, CGFloat(shown.image.width) <= width + 128 { return shown.image }
-        Self.shown = nil
+        let request = MonetImageRequest(art: self, width: width)
+        if let existing = Self.presentation.exact(request) { return existing }
         guard let image = decode(width: width) else { return nil }
-        Self.shown = (self, image)
+        Self.presentation.seed(art: self, image: image)
         return image
     }
 
-    @MainActor static func release() { shown = nil }
+    @MainActor func currentPresentationImage() -> CGImage? { Self.presentation.any(for: self) }
+
+    @MainActor func presentationImage(width: CGFloat) async -> CGImage? {
+        await Self.presentation.resolve(.init(art: self, width: width))
+    }
+
+    @MainActor func currentPreviewImage() -> CGImage? { Self.previews[self] }
+
+    @MainActor func previewImage() async -> CGImage? {
+        if let existing = currentPreviewImage() { return existing }
+        let generation = Self.previewGeneration
+        let request = MonetImageRequest(art: self, width: 480)
+        guard let value = await MonetImageDecoder.shared.decode(request),
+              !Task.isCancelled, generation == Self.previewGeneration else { return nil }
+        Self.previews[self] = value
+        return value
+    }
+
+    /// On selecting an already visible card, paint the same low-res art
+    /// immediately while the full-resolution image is decoded off the UI actor.
+    @MainActor func seedVisiblePreview() {
+        if let image = Self.previews[self] { Self.presentation.seed(art: self, image: image) }
+    }
+
+    @MainActor static func releasePreviews() {
+        previewGeneration &+= 1
+        previews.removeAll(keepingCapacity: false)
+    }
+
+    @MainActor static func release() {
+        presentation.release()
+        releasePreviews()
+    }
 
     func decode(width: CGFloat) -> CGImage? {
         guard let url = WeaveResources.url("paintings/\(rawValue).webp"),
@@ -102,6 +136,80 @@ enum MonetArt: String {
             kCGImageSourceShouldCacheImmediately: true,
         ] as [CFString: Any] as CFDictionary)
     }
+}
+
+/// CoreGraphics images are immutable Sendable values. Requests are bounded to
+/// the original backing-pixel sizes and decoded one at a time off the UI actor.
+struct MonetImageRequest: Hashable, Sendable {
+    let art: MonetArt
+    let width: CGFloat
+}
+
+actor MonetImageDecoder {
+    static let shared = MonetImageDecoder()
+    private let decodePixels: @Sendable (MonetImageRequest) -> CGImage?
+
+    init(decodePixels: @escaping @Sendable (MonetImageRequest) -> CGImage? = { $0.art.decode(width: $0.width) }) {
+        self.decodePixels = decodePixels
+    }
+
+    func decode(_ request: MonetImageRequest) -> CGImage? {
+        guard !Task.isCancelled, request.width.isFinite, (1...MonetArt.canvas.width).contains(request.width) else { return nil }
+        return autoreleasepool { decodePixels(request) }
+    }
+}
+
+@MainActor
+final class MonetPresentationCache {
+    private var shown: (art: MonetArt, image: CGImage)?
+    private(set) var generation: UInt64 = 0
+
+    func any(for art: MonetArt) -> CGImage? {
+        guard shown?.art == art else { return nil }
+        return shown?.image
+    }
+
+    func exact(_ request: MonetImageRequest) -> CGImage? {
+        guard let image = any(for: request.art),
+              CGFloat(image.width) >= request.width, CGFloat(image.width) <= request.width + 128 else { return nil }
+        return image
+    }
+
+    func seed(art: MonetArt, image: CGImage) {
+        generation &+= 1
+        shown = (art, image)
+    }
+
+    func release() {
+        generation &+= 1
+        shown = nil
+    }
+
+    func resolve(_ request: MonetImageRequest,
+                 load: @Sendable (MonetImageRequest) async -> CGImage? = { await MonetImageDecoder.shared.decode($0) }) async -> CGImage? {
+        generation &+= 1
+        let owner = generation
+        if let existing = exact(request) { return existing }
+        // Do not keep the previous palette's full image alive while decoding
+        // a new one. A preview of the current palette can remain visible.
+        if shown?.art != request.art { shown = nil }
+        guard let image = await load(request), !Task.isCancelled, owner == generation else { return nil }
+        shown = (request.art, image)
+        return image
+    }
+}
+
+private enum MonetCanvasInk {
+    static let colors: [MonetArt: NSColor] = Dictionary(uniqueKeysWithValues: MonetArt.allCases.map { art in
+        let light = NSColor(srgbRed: CGFloat(art.ink >> 16 & 255) / 255, green: CGFloat(art.ink >> 8 & 255) / 255,
+                            blue: CGFloat(art.ink & 255) / 255, alpha: 1)
+        let night = MonetArt.nightInk
+        let dark = NSColor(srgbRed: CGFloat(night >> 16 & 255) / 255, green: CGFloat(night >> 8 & 255) / 255,
+                           blue: CGFloat(night & 255) / 255, alpha: 1)
+        return (art, NSColor(name: "WeaveCanvasInk" + art.rawValue) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
+        })
+    })
 }
 
 extension WeavePalette {
@@ -120,10 +228,7 @@ extension Color {
     /// Text and lines that sit directly on a painting, or the usual ink without one.
     static var weaveCanvasInk: Color {
         guard let art = WeavePalette.current.art else { return .weaveInk }
-        return Color(nsColor: NSColor(name: "WeaveCanvasInk" + art.rawValue) { appearance in
-            let dark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            return NSColor(Color(hex: dark ? MonetArt.nightInk : art.ink))
-        })
+        return Color(nsColor: MonetCanvasInk.colors[art]!)
     }
 }
 
@@ -151,22 +256,41 @@ struct MonetBackdrop: View {
     @Environment(\.layoutDirection) private var direction
     @Environment(\.displayScale) private var displayScale
     @ObservedObject private var header = MonetHeader.shared
+    @State private var loaded: (art: MonetArt, image: CGImage)?
 
     var body: some View {
         GeometryReader { geometry in
+            let request = MonetImageRequest(art: art, width: MonetArt.decodeWidth(size: geometry.size, scale: displayScale))
+            let image = loaded?.art == art ? loaded?.image : art.currentPresentationImage()
             ZStack(alignment: .top) {
                 Color.weaveCanvas
-                if let image = art.image(width: MonetArt.decodeWidth(size: geometry.size, scale: displayScale)) {
+                if let image {
                     if page == .connection {
                         painting(image, size: geometry.size)
                     } else if header.offset(page) < MonetHeader.height {
                         strip(image, width: geometry.size.width).offset(y: -header.offset(page))
                     }
+                } else if page == .connection {
+                    // First cold painted launch must retain contrast during the
+                    // short asynchronous decode, not display a pale background
+                    // behind white artwork ink.
+                    Color(hex: art.glaze(dark: dark))
+                } else if header.offset(page) < MonetHeader.height {
+                    Color(hex: art.glaze(dark: dark))
+                        .frame(height: MonetHeader.height)
+                        .offset(y: -header.offset(page))
                 }
             }
             .frame(width: geometry.size.width, height: geometry.size.height, alignment: .top)
             .clipped()
+            .task(id: request) {
+                if loaded?.art != art { loaded = nil }
+                if let next = await art.presentationImage(width: request.width), !Task.isCancelled {
+                    loaded = (art, next)
+                }
+            }
         }
+        .onDisappear { loaded = nil }
         .accessibilityHidden(true)
         .allowsHitTesting(false)
     }

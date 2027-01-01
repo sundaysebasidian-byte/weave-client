@@ -8,6 +8,8 @@ import WeaveImport
 struct RoutesView: View {
     @EnvironmentObject private var model: AppModel
     @State private var addingRule = false
+    @StateObject private var appIcons = ApplicationRuleIconCache()
+    var active = true
 
     var body: some View {
         WeavePage {
@@ -38,6 +40,8 @@ struct RoutesView: View {
             ConfigOverrideSection()
         }
         .sheet(isPresented: $addingRule) { LocalRuleSheet().environmentObject(model) }
+        .onChange(of: active) { _, visible in if !visible { appIcons.clear() } }
+        .onDisappear { appIcons.clear() }
     }
 
     private var builtIn: some View {
@@ -64,7 +68,10 @@ struct RoutesView: View {
             if model.routing.apps.isEmpty { WeaveEmpty(text: "给某个应用单独指定出口，例如让浏览器走指定节点") }
             ForEach(model.routing.apps) { rule in
                 WeaveRow(title: rule.name, verbatim: true) {
-                    Image(nsImage: NSWorkspace.shared.icon(forFile: rule.path)).resizable()
+                    // A hidden retained page must neither resolve icons again nor
+                    // retain the cached images when somebody is viewing another page.
+                    if active { Image(nsImage: appIcons.image(for: rule.path)).resizable() }
+                    else { Color.clear }
                 } trailing: {
                     ExitPicker(choice: rule.exit) { exit in
                         model.updateRouting { settings in
@@ -146,6 +153,42 @@ struct RoutesView: View {
                 settings.apps.append(AppRule(path: path, name: name, exit: .main))
             }
         }
+    }
+}
+
+/// A small page-owned cache. Never persist filesystem paths/images; discard
+/// all entries when the route page is hidden or the main window is retired.
+@MainActor
+final class ApplicationRuleIconCache: ObservableObject {
+    private static let capacity = 32
+    private let load: @MainActor (String) -> NSImage
+    private var images: [String: NSImage] = [:]
+    private var recency: [String] = []
+
+    init(load: @escaping @MainActor (String) -> NSImage = { NSWorkspace.shared.icon(forFile: $0) }) {
+        self.load = load
+    }
+
+    var count: Int { images.count }
+
+    func image(for path: String) -> NSImage {
+        if let image = images[path] {
+            recency.removeAll { $0 == path }
+            recency.append(path)
+            return image
+        }
+        if recency.count == Self.capacity {
+            images.removeValue(forKey: recency.removeFirst())
+        }
+        let image = load(path)
+        images[path] = image
+        recency.append(path)
+        return image
+    }
+
+    func clear() {
+        images.removeAll(keepingCapacity: false)
+        recency.removeAll(keepingCapacity: false)
     }
 }
 

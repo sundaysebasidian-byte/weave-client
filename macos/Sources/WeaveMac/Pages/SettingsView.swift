@@ -5,6 +5,7 @@ import WeaveCoreRuntime
 
 struct SettingsView: View {
     @EnvironmentObject private var model: AppModel
+    var active = true
 
     var body: some View {
         WeavePage {
@@ -20,6 +21,8 @@ struct SettingsView: View {
             UpdateSettings(updater: model.updater)
             about
         }
+        .onChange(of: active) { _, visible in if !visible { MonetArt.releasePreviews() } }
+        .onDisappear { MonetArt.releasePreviews() }
     }
 
     private var preferences: AppPreferences { model.preferences }
@@ -45,9 +48,16 @@ struct SettingsView: View {
     private func swatch(_ palette: WeavePalette) -> some View {
         let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
         let selected = preferences.palette == palette
-        return Button { preferences.palette = palette } label: {
+        return Button {
+            guard preferences.palette != palette else { return }
+            palette.art?.seedVisiblePreview()
+            preferences.palette = palette
+        } label: {
             VStack(spacing: 6) {
-                PaletteArtwork(palette: palette)
+                Group {
+                    if active { PaletteArtwork(palette: palette) }
+                    else { Color.clear }
+                }
                     .frame(height: 64)
                     .clipShape(shape)
                     .overlay(shape.strokeBorder(selected ? Color.weaveInk : Color.weaveStroke, lineWidth: selected ? 2 : 0.5))
@@ -63,6 +73,7 @@ struct SettingsView: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier("weave.palette."+palette.rawValue)
     }
 
     private var general: some View {

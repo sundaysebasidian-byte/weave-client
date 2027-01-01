@@ -120,20 +120,69 @@ package struct CoreTelemetry: Sendable {
                 let rule: String?
                 let rulePayload: String?
             }
-            let connections: [Connection]?
+            /// Decode and validate every item, but retain only the same stable
+            /// top-K winners as the original full-array sort. This bounds native
+            /// Swift connection objects even when the core returns thousands.
+            struct Busiest: Decodable {
+                struct Ranked {
+                    let value: Connection
+                    let bytes: UInt64
+                    let position: Int
+
+                    /// Total order: old stable sort kept incoming order for ties.
+                    func better(than other: Ranked) -> Bool {
+                        bytes > other.bytes || (bytes == other.bytes && position < other.position)
+                    }
+                }
+                let entries: [Ranked]
+                init(from decoder: any Decoder) throws {
+                    var items = try decoder.unkeyedContainer()
+                    var heap: [Ranked] = []
+                    let limit = CoreConnection.maxCount
+                    heap.reserveCapacity(limit)
+                    var position = 0
+                    while !items.isAtEnd {
+                        // Do not skip invalid lower-ranked entries. Their decode
+                        // must still fail just as it did in the full-array parser.
+                        let item = try items.decode(Connection.self)
+                        let sum = (item.upload ?? 0).addingReportingOverflow(item.download ?? 0)
+                        let next = Ranked(value: item, bytes: sum.overflow ? UInt64.max : sum.partialValue, position: position)
+                        position += 1
+                        if heap.count < limit {
+                            heap.append(next)
+                            var child = heap.count - 1
+                            while child > 0 {
+                                let parent = (child - 1) / 2
+                                guard heap[parent].better(than: heap[child]) else { break }
+                                heap.swapAt(parent, child)
+                                child = parent
+                            }
+                        } else if let worst = heap.first, next.better(than: worst) {
+                            heap[0] = next
+                            var parent = 0
+                            while parent * 2 + 1 < heap.count {
+                                let left = parent * 2 + 1
+                                let right = left + 1
+                                let worse = right < heap.count && heap[left].better(than: heap[right]) ? right : left
+                                guard heap[parent].better(than: heap[worse]) else { break }
+                                heap.swapAt(parent, worse)
+                                parent = worse
+                            }
+                        }
+                    }
+                    entries = heap.sorted { $0.better(than: $1) }
+                }
+            }
+            let connections: Busiest?
             let uploadTotal, downloadTotal: UInt64?
         }
         let reply = try JSONDecoder().decode(Reply.self, from: data)
-        guard let items = reply.connections, !items.isEmpty else { return ([], reply.uploadTotal, reply.downloadTotal) }
-        // Order indices, then format at most the 200 entries the UI and broker can show.
-        let bytes: [UInt64] = items.map {
-            let sum = ($0.upload ?? 0).addingReportingOverflow($0.download ?? 0)
-            return sum.overflow ? UInt64.max : sum.partialValue
+        guard let entries = reply.connections?.entries, !entries.isEmpty else {
+            return ([], reply.uploadTotal, reply.downloadTotal)
         }
-        let indices = items.indices.sorted { bytes[$0] > bytes[$1] }.prefix(CoreConnection.maxCount)
         let formatter = ISO8601DateFormatter()
-        let busiest: [CoreConnection] = indices.map { index in
-            let item = items[index]
+        let busiest: [CoreConnection] = entries.map { ranked in
+            let item = ranked.value
             let upload: UInt64 = item.upload ?? 0
             let download: UInt64 = item.download ?? 0
             let name: String = item.metadata.host ?? ""
