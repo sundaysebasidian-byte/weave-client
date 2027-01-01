@@ -154,34 +154,51 @@ def chooser_button(title, label):
             return node
     return None
 
-def native_click(node):
-    x,y,width,height=node.queryComponent().getExtents(pyatspi.DESKTOP_COORDS)
-    assert width>0 and height>0 and x>=0 and y>=0 and x+width<=1280 and y+height<=900
-    subprocess.run(["xdotool","mousemove",str(x+width//2),str(y+height//2),"click","1"],check=True)
-
-def native_named(title, name, prefix=False):
-    candidates=dialog_nodes(title)
-    # Some GTK file chooser table rows are virtualized in the tree. Ask the
-    # actual AT-SPI table for its visible native cells as well.
-    for node in list(candidates):
-        try:
-            table=node.queryTable()
-            for row in range(min(table.nRows,64)):
-                cell=table.getAccessibleAt(row,0)
-                if cell is not None:
-                    candidates.extend(walk(cell))
-        except Exception:
-            pass
-    for node in candidates:
+def file_row(title,name):
+    # Real native table row, not a coordinate derived from a nested cell.
+    for node in dialog_nodes(title):
         actual=node.name or ""
-        if showing(node) and (actual==name or (prefix and actual.startswith(name+" "))):
-            try:
-                x,y,w,h=node.queryComponent().getExtents(pyatspi.DESKTOP_COORDS)
-                if x>=0 and y>=0 and w>0 and h>0:
-                    return node
-            except Exception:
-                pass
+        if node.getRole()==pyatspi.ROLE_TABLE_ROW and showing(node) and actual.startswith(name+" "):
+            return node
     return None
+
+def selected_row(title,name):
+    row=file_row(title,name)
+    if row is None:
+        return None
+    if state(row,pyatspi.STATE_SELECTED):
+        return row
+    try:
+        selection=row.parent.querySelection()
+        for i in range(selection.nSelectedChildren):
+            selected=selection.getSelectedChild(i)
+            if selected is not None and (selected.name or "").startswith(name+" "):
+                return row
+    except Exception:
+        pass
+    return None
+
+def select_actual_row(title,name,dialog):
+    row=wait_for(lambda:file_row(title,name),"actual named local file row")
+    # GTK's actual selection interface if provided, otherwise native focused
+    # file-list keyboard navigation. Require actual accessible selection of
+    # the exact target before invoking the real acceptance action.
+    try:
+        row.parent.querySelection().selectChild(row.getIndexInParent())
+    except Exception:
+        pass
+    time.sleep(0.15)
+    if selected_row(title,name) is None:
+        key(dialog,"Home")
+        time.sleep(0.15)
+        for _ in range(12):
+            if selected_row(title,name) is not None:
+                break
+            key(dialog,"Down")
+            time.sleep(0.12)
+    selected=wait_for(lambda:selected_row(title,name),"actual exact file row selected")
+    print("WEAVE_ATSPI_CHOOSER_ROW_OK",title,selected.getRoleName())
+    return selected
 
 def choose_path(button_name, title, path):
     # The isolated HOME is the only fixture directory. Use the actual
@@ -192,15 +209,14 @@ def choose_path(button_name, title, path):
     dialog=wait_for(lambda:dialog_window(title),"actual native file chooser "+title)
     try:
         if title=="选择本地标签文件":
-            item=wait_for(lambda:native_named(title,path.name,True),"actual selected local file row")
-            native_click(item)
-            print("WEAVE_ATSPI_CHOOSER_ROW_OK",title,item.getRoleName())
+            select_actual_row(title,path.name,dialog)
             label="预览文件"
         else:
             assert path.name=="weave-local-labels.txt", "expected displayed default fresh file name"
             label="保存新文件"
         accept=wait_for(lambda:chooser_button(title,label),"actual native chooser accept button")
-        native_click(accept)
+        action=accept.queryAction()
+        assert action.nActions>0 and action.doAction(0)
         wait_for(lambda:dialog_window(title) is None,"native chooser accepted selected local file",12)
     except Exception:
         dialog_dump(title)
