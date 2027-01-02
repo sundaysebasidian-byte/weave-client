@@ -13,11 +13,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+          fetch-depth: 3
       - name: Verify exact independent source and standard native toolchain
         run: |
-          test "$(git rev-parse HEAD^)" = "cddd47efd9a431fff8903a404ed8e26ab81e037d"
-          git diff --name-only HEAD^ HEAD | grep -Fx '.github/workflows/macos-group-usability-qa.yml'
-          test "$(git diff --name-only HEAD^ HEAD | wc -l | tr -d ' ')" = 1
+          source="cddd47efd9a431fff8903a404ed8e26ab81e037d"
+          test "$(git rev-parse "$source^{tree}")" = "af2ae2a4d6ee1d8965774ac60960bc8bcd1a43f2"
+          git merge-base --is-ancestor "$source" HEAD
+          git diff --name-only "$source" HEAD | grep -Fx '.github/workflows/macos-group-usability-qa.yml'
+          test "$(git diff --name-only "$source" HEAD | wc -l | tr -d ' ')" = 1
           swift --version
       - name: Native routing choice tests only (no product session or signing)
         run: bash macos/test.sh --filter RoutingBuilderTests
