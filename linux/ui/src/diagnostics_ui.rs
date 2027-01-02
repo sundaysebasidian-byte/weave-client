@@ -29,7 +29,7 @@ struct Data {
     prefs: PreferenceHealth,
 }
 impl Diagnostics {
-    pub fn build(prefs: PreferenceHealth, template_directory: Option<std::path::PathBuf>) -> (gtk::Box, gtk::Box, Self) {
+    pub fn build(prefs: PreferenceHealth, template_directory: Option<std::path::PathBuf>) -> (gtk::Box, gtk::Box, gtk::Box, Self) {
         let mut journal = Journal::default();
         journal.record(DiagnosticEvent::SessionOpened);
         match prefs {
@@ -78,7 +78,7 @@ impl Diagnostics {
         preview_actions.append(&file_button);
         preview.append(&preview_actions);
         preview.append(&preview_status);
-        let (template_controls,templates)=template_ui::Templates::build(template_directory,{
+        let (template_controls,home_configuration,templates)=template_ui::Templates::build(template_directory,{
             let status=preview_status.clone();let builtin=preview_button.clone();let file=file_button.clone();
             move |state| {
                 use template_ui::SavedPreview;
@@ -167,7 +167,7 @@ impl Diagnostics {
             });
         }
         handle.refresh();
-        (page, configuration, handle)
+        (page, configuration, home_configuration, handle)
     }
     pub fn connect_configuration_navigation(&self,action:impl Fn()+'static){
         self.open_configuration.connect_clicked(move |_|action());
@@ -181,6 +181,7 @@ impl Diagnostics {
     fn check_core(&self) {
         if !self.core_check.is_sensitive() {return;}
         self.templates.clear_preflight();
+        self.templates.invalidate_home_readiness();
         self.core_state.set(None);
         self.core_status.set_text("正在校验固定本机核心…");
         self.core_check.set_sensitive(false);
@@ -194,7 +195,7 @@ impl Diagnostics {
         });
     }
     /// Guarded native smoke, exercising the same visible default GTK action.
-    pub fn verify_custody(&self, expected: core_custody::State, show_configuration:impl FnOnce(), show_diagnostics:impl FnOnce()) {
+    pub fn verify_custody(&self, expected: core_custody::State, show_configuration:impl Fn(),show_home:impl FnOnce(), show_diagnostics:impl FnOnce()) {
         self.core_check.emit_clicked();
         assert!(!self.core_check.is_sensitive());
         let end=std::time::Instant::now()+std::time::Duration::from_secs(8);
@@ -207,7 +208,7 @@ impl Diagnostics {
         assert_eq!(self.core_status.text().as_str(),expected.text());
         assert!(self.report().contains(expected.text()));
         show_configuration();
-        self.templates.verify_readiness(expected);
+        self.templates.verify_readiness(expected,show_home,show_configuration);
         show_diagnostics();
         eprintln!("WEAVE_CORE_CUSTODY_NATIVE_UI_OK {:?} read-only-no-execution",expected);
     }
@@ -243,6 +244,7 @@ impl Diagnostics {
     pub fn activate_template_delete(&self){self.templates.activate_delete();}
     pub fn activate_template_apply(&self){self.templates.activate_apply();}
     pub fn activate_template_export(&self){self.templates.activate_export();}
+    pub fn activate_home_template_check(&self){self.templates.activate_home_check();}
     pub fn focus_template_manual(&self){self.templates.focus_manual();}
     pub fn review_template_create(&self){self.templates.activate_manual_create();}
     pub fn review_template_replace(&self){self.templates.activate_manual_replace();}

@@ -288,6 +288,15 @@ if command -v import >/dev/null && command -v convert >/dev/null; then
     echo WEAVE_TEMPLATE_LIST_SCREEN_END
   fi
 fi
+# Actual selected template appears on the normal Connection page. Recheck
+# the exact saved snapshot and fixed installed-custody status without launch.
+home_before="$(app_state)"
+navigate alt+1 home
+xdotool windowfocus "$window"
+xdotool key --clearmodifiers alt+j
+wait_marker 'WEAVE_HOME_TEMPLATE_READY port=42424 core=Missing read-only-no-execution'
+test "$(app_state)" = "$home_before"
+navigate alt+6 configuration
 xdotool windowfocus "$window"
 xdotool key --clearmodifiers alt+d
 wait_marker WEAVE_TEMPLATE_DELETE_KEY_CAPTURED
@@ -304,7 +313,14 @@ wait_marker WEAVE_TEMPLATE_DELETE_DISPATCH
 wait_marker 'WEAVE_TEMPLATE_DELETE_OK count=0'
 wait_marker WEAVE_TEMPLATE_APPLY_RENDER_CLEARED
 wait_marker WEAVE_TEMPLATE_APPLY_CLEARED
+wait_marker WEAVE_HOME_TEMPLATE_CLEARED
 cmp <(printf 'WEAVE_LOCAL_TEMPLATES_V1\n') "$template_file"
+navigate alt+1 home
+previous="$(grep -c '^WEAVE_HOME_TEMPLATE_READY ' "$work/preview.log")"
+xdotool key --clearmodifiers alt+j
+sleep .25
+test "$(grep -c '^WEAVE_HOME_TEMPLATE_READY ' "$work/preview.log")" = "$previous"
+echo WEAVE_HOME_TEMPLATE_NATIVE_GREEN actual-saved-selection home-readiness unchanged-state delete-clears no-execution
 close_app
 restart_app deleted
 xdotool key --clearmodifiers alt+m

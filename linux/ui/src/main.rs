@@ -481,7 +481,7 @@ fn build(app: &gtk::Application) {
         _ => (Preferences::default(), PreferenceHealth::Invalid),
     };
     let template_directory=preferences_path().and_then(|p|p.parent().map(|p|p.join("template-data")));
-    let (diagnostic_page, configuration_page, diagnostics) = diagnostics_ui::Diagnostics::build(pref_health,template_directory);
+    let (diagnostic_page, configuration_page,home_configuration, diagnostics) = diagnostics_ui::Diagnostics::build(pref_health,template_directory);
     let state = Rc::new(RefCell::new(AppState { desktop: DesktopState::new(), preferences: prefs }));
     let root = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     root.add_css_class("weave");
@@ -572,6 +572,14 @@ fn build(app: &gtk::Application) {
         });
         app.add_action(&command);app.set_accels_for_action(&format!("app.{name}"),&[shortcut]);
     }
+    let home_check=gio::SimpleAction::new("home-template-check",None);
+    {
+        let stack=stack.clone();let diagnostics=diagnostics.clone();
+        home_check.connect_activate(move |_,_|{
+            if stack.visible_child_name().as_deref()==Some("home"){diagnostics.activate_home_template_check();}
+        });
+    }
+    app.add_action(&home_check);app.set_accels_for_action("app.home-template-check",&["<Alt>j"]);
     let spacer = gtk::Box::new(gtk::Orientation::Vertical, 0);
     spacer.set_vexpand(true);
     sidebar.append(&spacer);
@@ -611,6 +619,7 @@ fn build(app: &gtk::Application) {
     let configure=gtk::Button::with_label("打开本地配置 (Alt+6)");
     {let stack=stack.clone();configure.connect_clicked(move |_|stack.set_visible_child_name("configuration"));}
     intro_row.append(&intro);intro_row.append(&configure);content.append(&intro_row);
+    content.append(&home_configuration);
 
     let hero = card(12);
     let status = label("未连接", "status-title");
@@ -980,7 +989,7 @@ fn build(app: &gtk::Application) {
                     _=>panic!("unknown fixed custody smoke case"),
                 };
                 nav_diagnostics.emit_clicked();
-                diagnostics.verify_custody(expected,||nav_configuration.emit_clicked(),||nav_diagnostics.emit_clicked());
+                diagnostics.verify_custody(expected,||nav_configuration.emit_clicked(),||nav_home.emit_clicked(),||nav_diagnostics.emit_clicked());
                 return;
             }
             if target == "diagnostics-invalid" || target == "diagnostics-repair" {

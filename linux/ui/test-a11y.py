@@ -276,6 +276,7 @@ def main(window,work):
     wait_for(lambda: status_match("未连接"), "actual initial status text in status container")
     name = wait_for(lambda: match("选择演示项目", pyatspi.ROLE_COMBO_BOX), "named combo box")
     assert "不是实际订阅" in name.description
+    expect_sensitive("核验选用模板 (Alt+J)",False)
     expect_sensitive("模拟启动", False)
     expect_sensitive("模拟停止", False)
     expect_sensitive("模拟核验通过", False)
@@ -328,6 +329,7 @@ def main(window,work):
     key(window, "alt+1")
     nav_current("连接")
     wait_for(lambda:status_match("未连接"),"demo state preserved across configuration navigation")
+    expect_sensitive("核验选用模板 (Alt+J)",False)
     activate("打开本地配置 (Alt+6)")
     nav_current("本地配置")
     expect_sensitive("选择本地配置 (Alt+O)",True)

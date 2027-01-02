@@ -14,6 +14,10 @@ pub struct Templates {
     preview:Rc<Cell<Option<FixtureConfig>>>,
     external_preview_busy:Rc<Cell<bool>>,
     applied_port:Rc<Cell<Option<u16>>>,
+    applied_review:Rc<RefCell<Option<(TemplateSnapshot,u16)>>>,
+    home_generation:Rc<Cell<u64>>,
+    home_status:gtk::Label,
+    home_check:gtk::Button,
     on_preview:Rc<dyn Fn(SavedPreview)>,
     busy:Rc<Cell<bool>>,
     writing:Rc<Cell<bool>>,
@@ -43,8 +47,17 @@ pub struct Templates {
     status:gtk::Label,
 }
 impl Templates {
-    pub fn build(directory:Option<PathBuf>,on_preview:impl Fn(SavedPreview)+'static)->(gtk::Box,Self) {
+    pub fn build(directory:Option<PathBuf>,on_preview:impl Fn(SavedPreview)+'static)->(gtk::Box,gtk::Box,Self) {
         let store=directory.and_then(|p|TemplateStore::new(p).ok());
+        let home=super::card(10);
+        home.append(&super::section_title("本地配置准备"));
+        let home_status=super::label("尚未选用已保存的直连模板。","muted");
+        home_status.set_selectable(true);
+        let home_check=gtk::Button::with_label("核验选用模板 (Alt+J)");
+        let home_row=gtk::Box::new(gtk::Orientation::Horizontal,10);
+        home_status.set_hexpand(true);
+        home_row.append(&home_status);home_row.append(&home_check);home.append(&home_row);
+        home.append(&super::label("仅检查本地保存的格式和固定本机核心，不运行核心或连接网络。","muted"));
         let body=gtk::Box::new(gtk::Orientation::Vertical,8);
         body.append(&super::label("仅可明确保存已核验的本地直连模板端口。不会保存源文件、路径或启用连接。","muted"));
         let row=gtk::Box::new(gtk::Orientation::Horizontal,8);
@@ -89,9 +102,12 @@ impl Templates {
         let status=super::label("尚未保存；查看列表不会创建资料。","muted");
         body.append(&status);
         let h=Self{store,preview:Rc::new(Cell::new(None)),external_preview_busy:Rc::new(Cell::new(false)),
-            applied_port:Rc::new(Cell::new(None)),on_preview:Rc::new(on_preview),busy:Rc::new(Cell::new(false)),
+            applied_port:Rc::new(Cell::new(None)),applied_review:Rc::new(RefCell::new(None)),home_generation:Rc::new(Cell::new(0)),home_status,home_check,on_preview:Rc::new(on_preview),busy:Rc::new(Cell::new(false)),
             writing:Rc::new(Cell::new(false)),close_after:Rc::new(Cell::new(false)),window:Rc::new(glib::WeakRef::new()),
             snapshot:Rc::new(RefCell::new(None)),delete_review:Rc::new(Cell::new(None)),save,manage,panel,list,delete,apply,export,export_status,export_dialog:Rc::new(RefCell::new(None)),preflight,preflight_status,manual_panel,manual_input,manual_create,manual_replace,manual_confirm,manual_status,manual_review:Rc::new(RefCell::new(None)),preflight_generation:Rc::new(Cell::new(0)),status};
+        {
+            let this=h.clone();h.home_check.connect_clicked(move |_|this.check_home());
+        }
         {
             let this=h.clone();h.save.connect_clicked(move |_|this.save());
         }
@@ -136,7 +152,7 @@ impl Templates {
             });
         }
         h.controls();
-        (body,h)
+        (body,home,h)
     }
     fn smoke()->bool { std::env::var("WEAVE_UI_SMOKE").ok().as_deref()==Some("config-preview") }
     fn focus_in_subtree(widget:&impl IsA<gtk::Widget>)->bool{
@@ -150,6 +166,7 @@ impl Templates {
     }
     fn controls(&self) {
         let ready=!self.busy.get() && self.store.is_some();
+        self.home_check.set_sensitive(ready&&!self.external_preview_busy.get()&&self.applied_review.borrow().is_some());
         self.save.set_sensitive(ready&&self.preview.get().is_some());
         self.manage.set_sensitive(ready);
         self.delete.set_sensitive(ready&&self.panel.is_visible()&&self.selected().is_some());
@@ -170,6 +187,7 @@ impl Templates {
         self.clear_preflight();
         self.preview.set(value);
         self.applied_port.set(None);
+        self.clear_home();
         self.controls();
     }
     pub fn activate_save(&self){ self.save.emit_clicked(); }
@@ -183,6 +201,7 @@ impl Templates {
     }
     pub fn activate_apply(&self){ self.apply.emit_clicked(); }
     pub fn activate_export(&self){ self.export.emit_clicked(); }
+    pub fn activate_home_check(&self){self.home_check.emit_clicked();}
     pub fn focus_manual(&self){
         if !self.manual_panel.is_sensitive(){return;}
         self.manual_panel.set_expanded(true);
@@ -212,6 +231,7 @@ impl Templates {
     pub fn activate_manual_replace(&self){self.manual_replace.emit_clicked();}
     pub fn set_external_preview_busy(&self,busy:bool){self.external_preview_busy.set(busy);self.controls();}
     fn clear_applied(&self){
+        self.clear_home();
         if self.applied_port.take().is_some(){
             (self.on_preview)(SavedPreview::Cleared);
             if Self::smoke(){eprintln!("WEAVE_TEMPLATE_APPLY_CLEARED");}
@@ -221,7 +241,8 @@ impl Templates {
         self.clear_manual();
         self.clear_preflight();
         let ports=snapshot.ports().to_vec();
-        if self.applied_port.get().is_some_and(|port|!ports.contains(&port)){self.clear_applied();}
+        let changed=self.applied_review.borrow().as_ref().is_some_and(|(expected,_)|expected!=&snapshot);
+        if changed||self.applied_port.get().is_some_and(|port|!ports.contains(&port)){self.clear_applied();}
         *self.snapshot.borrow_mut()=Some(snapshot);
         self.list.remove_all();
         for port in &ports {
@@ -302,6 +323,7 @@ impl Templates {
         let Some(expected)=self.snapshot.borrow().clone() else{return;};
         self.preview.set(None);
         self.applied_port.set(None);
+        self.clear_home();
         self.delete_review.set(None);
         self.delete.set_label("删除选中模板 (Alt+D)");
         self.busy.set(true);
@@ -310,12 +332,16 @@ impl Templates {
         self.status.set_text("正在重新核验选中的本地模板…");
         let h=self.clone();
         glib::MainContext::default().spawn_local(async move {
-            let result=gio::spawn_blocking(move ||store.reviewed_template(&expected,port)).await
+            let exact=expected.clone();
+            let result=gio::spawn_blocking(move ||store.reviewed_template(&exact,port)).await
                 .unwrap_or(Err(LocalError::Io));
             h.busy.set(false);
             let applied=match result {
                 Ok(config)=>{
                     h.applied_port.set(Some(config.port()));
+                    *h.applied_review.borrow_mut()=Some((expected,config.port()));
+                    h.invalidate_home_readiness();
+                    if Self::smoke(){eprintln!("WEAVE_HOME_TEMPLATE_SELECTED port={}",config.port());}
                     (h.on_preview)(SavedPreview::Applied(config));
                     h.status.set_text("所选模板已用于离线预览；没有启用连接。");
                     Some(config.port())
@@ -343,6 +369,52 @@ impl Templates {
             }
         });
     }
+    fn clear_home(&self){
+        let existed=self.applied_review.borrow_mut().take().is_some();
+        self.invalidate_home_readiness();
+        if existed&&Self::smoke(){eprintln!("WEAVE_HOME_TEMPLATE_CLEARED");}
+    }
+    pub fn invalidate_home_readiness(&self){
+        self.home_generation.set(self.home_generation.get().wrapping_add(1));
+        let port=self.applied_review.borrow().as_ref().map(|(_,port)|*port);
+        if let Some(port)=port{
+            self.home_status.set_text(&format!("已选用保存的直连模板 {port}；尚未核验本次准备状态。未启用连接。"));
+        }else{
+            self.home_status.set_text("尚未选用已保存的直连模板。");
+        }
+    }
+    fn check_exact_template(store:&TemplateStore,expected:&TemplateSnapshot,port:u16)->Result<crate::core_custody::State,LocalError>{
+        let template=store.reviewed_template(expected,port)?;
+        let state=crate::core_custody::check_installed();
+        if store.reviewed_template(expected,port)?!=template{return Err(LocalError::Io);}
+        Ok(state)
+    }
+    fn check_home(&self){
+        if self.busy.get()||self.external_preview_busy.get()||!self.home_check.is_sensitive(){return;}
+        let Some(store)=self.store.clone() else{return;};
+        let Some((expected,port))=self.applied_review.borrow().clone() else{return;};
+        self.busy.set(true);self.controls();
+        self.home_status.set_text("正在核验选用的保存模板与固定本机核心…");
+        let generation=self.home_generation.get();
+        let h=self.clone();
+        glib::MainContext::default().spawn_local(async move{
+            let result=gio::spawn_blocking(move ||Self::check_exact_template(&store,&expected,port)).await.unwrap_or(Err(LocalError::Io));
+            h.busy.set(false);
+            if h.home_generation.get()!=generation{h.controls();return;}
+            match result{
+                Ok(state)=>{
+                    h.home_status.set_text(&format!("本次检查：选用的直连模板 {port} 格式已核验。\n本机核心：{}\n未运行核心，未验证实际连接。",state.text()));
+                    if Self::smoke(){eprintln!("WEAVE_HOME_TEMPLATE_READY port={port} core={state:?} read-only-no-execution");}
+                }
+                Err(_)=>{
+                    h.invalidate_list();h.clear_applied();
+                    h.home_status.set_text("选用的保存模板已变化或不可读；请到本地配置重新选用。");
+                    if Self::smoke(){eprintln!("WEAVE_HOME_TEMPLATE_STALE_REFUSED");}
+                }
+            }
+            h.controls();
+        });
+    }
     pub fn clear_preflight(&self){
         self.preflight_generation.set(self.preflight_generation.get().wrapping_add(1));
         self.preflight_status.set_text("尚未联合检查。");
@@ -358,14 +430,7 @@ impl Templates {
         let generation=self.preflight_generation.get();
         let h=self.clone();
         glib::MainContext::default().spawn_local(async move {
-            let result=gio::spawn_blocking(move ||{
-                let template=store.reviewed_template(&expected,port)?;
-                let state=crate::core_custody::check_installed();
-                // Recheck the identical saved snapshot after the custody read;
-                // this is a point-in-time report, never a launch grant.
-                if store.reviewed_template(&expected,port)?!=template{return Err(LocalError::Io);}
-                Ok::<_,LocalError>(state)
-            }).await.unwrap_or(Err(LocalError::Io));
+            let result=gio::spawn_blocking(move ||Self::check_exact_template(&store,&expected,port)).await.unwrap_or(Err(LocalError::Io));
             h.busy.set(false);
             if h.preflight_generation.get()!=generation {
                 h.controls();return;
@@ -385,7 +450,7 @@ impl Templates {
     }
     // Guarded package smoke uses the same visible manager actions. The
     // caller has already established a private, synthetic smoke root.
-    pub fn verify_readiness(&self,expected_core:crate::core_custody::State){
+    pub fn verify_readiness(&self,expected_core:crate::core_custody::State,show_home:impl FnOnce(),show_configuration:impl FnOnce()){
         let store=self.store.clone().expect("isolated template store");
         let empty=store.load().expect("isolated template snapshot");
         assert!(empty.ports().is_empty());
@@ -409,13 +474,35 @@ impl Templates {
         assert!(status.contains("未运行核心"));
         assert_eq!(store.load().unwrap(),saved);
         eprintln!("WEAVE_SAVED_READINESS_NATIVE_OK {:?} exact-template read-only-no-execution",expected_core);
+        self.apply.emit_clicked();settle(self);
+        show_home();
+        let mapped_deadline=std::time::Instant::now()+std::time::Duration::from_secs(2);
+        while !self.home_check.is_mapped()&&std::time::Instant::now()<mapped_deadline{
+            glib::MainContext::default().iteration(false);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(self.home_check.is_mapped()&&self.home_check.is_sensitive());
+        self.home_check.emit_clicked();settle(self);
+        assert!(self.home_status.text().contains("选用的直连模板 42424 格式已核验"));
+        assert!(self.home_status.text().contains(expected_core.text()));
+        assert!(self.home_status.text().contains("未运行核心"));
+        assert_eq!(store.load().unwrap(),saved);
+        eprintln!("WEAVE_HOME_TEMPLATE_NATIVE_CUSTODY_OK {:?} visible-home actual-saved-template read-only-no-execution",expected_core);
+        let additional=FixtureConfig::from_port(42425).unwrap();
+        let outside=store.mutate(&saved,TemplateMutation::Save(additional)).unwrap();
+        self.home_check.emit_clicked();settle(self);
+        assert!(self.home_status.text().contains("已变化或不可读"));
+        assert!(self.applied_review.borrow().is_none()&&!self.home_check.is_sensitive());
+        assert_eq!(store.load().unwrap(),outside);
+        eprintln!("WEAVE_HOME_TEMPLATE_NATIVE_STALE_OK exact-outside-change no-write reapply-required");
+        show_configuration();
         self.manage.emit_clicked();settle(self);
         assert_eq!(self.preflight_status.text().as_str(),"尚未联合检查。");
-        let additional=FixtureConfig::from_port(42425).unwrap();
-        let changed=store.mutate(&saved,TemplateMutation::Save(additional)).unwrap();
+        let changed=store.mutate(&outside,TemplateMutation::Save(FixtureConfig::from_port(42426).unwrap())).unwrap();
         self.preflight.emit_clicked();settle(self);
         assert!(self.preflight_status.text().contains("所选模板无法确认"));
         assert!(!self.preflight.is_sensitive());
+        assert!(self.applied_review.borrow().is_none()&&!self.home_check.is_sensitive());
         assert_eq!(store.load().unwrap(),changed);
         self.manage.emit_clicked();settle(self);
         self.preflight.emit_clicked();settle(self);
@@ -429,7 +516,8 @@ impl Templates {
         settle(self);
         assert_eq!(self.preflight_status.text().as_str(),"尚未联合检查。");
         assert_eq!(store.load().unwrap(),changed);
-        let remaining=store.mutate(&changed,TemplateMutation::Delete(42425)).unwrap();
+        let remaining=store.mutate(&changed,TemplateMutation::Delete(42426)).unwrap();
+        let remaining=store.mutate(&remaining,TemplateMutation::Delete(42425)).unwrap();
         let empty=store.mutate(&remaining,TemplateMutation::Delete(42424)).unwrap();
         assert!(empty.ports().is_empty());
         self.manage.emit_clicked();settle(self);
@@ -604,6 +692,7 @@ impl Templates {
         });
     }
     fn begin_write(&self){
+        self.invalidate_home_readiness();
         self.clear_manual();
         self.clear_preflight();
         self.busy.set(true);self.writing.set(true);

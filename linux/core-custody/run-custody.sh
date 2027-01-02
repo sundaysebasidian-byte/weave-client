@@ -39,6 +39,8 @@ if [[ "${1:-}" == user ]]; then
   grep -Fxq "WEAVE_CORE_CUSTODY_NATIVE_UI_OK $expected read-only-no-execution" "$log"
   grep -Fxq "WEAVE_SAVED_READINESS_NATIVE_OK $expected exact-template read-only-no-execution" "$log"
   grep -Fxq "WEAVE_SAVED_READINESS_STALE_CLEARED exact-snapshot unchanged-by-check" "$log"
+  grep -Fxq "WEAVE_HOME_TEMPLATE_NATIVE_CUSTODY_OK $expected visible-home actual-saved-template read-only-no-execution" "$log"
+  grep -Fxq "WEAVE_HOME_TEMPLATE_NATIVE_STALE_OK exact-outside-change no-write reapply-required" "$log"
   mapfile -t windows < <(xdotool search --onlyvisible --name '^Weave Linux$')
   test "${#windows[@]}" = 1
   window="${windows[0]}"
