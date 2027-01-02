@@ -1,4 +1,5 @@
 import Darwin
+import Dispatch
 
 func apply(_ text: String) -> Int32 {
     Array(text.utf8).withUnsafeBufferPointer {
@@ -41,5 +42,9 @@ close(fd)
 precondition(weave_lab_stop() == 0)
 print("BRIDGE Swift OK")
 if CommandLine.arguments.count == 3 {
-    try probeTLS(UInt16(CommandLine.arguments[1])!, ca: CommandLine.arguments[2])
+    DispatchQueue.global().async {
+        try! probeTLS(UInt16(CommandLine.arguments[1])!, ca: CommandLine.arguments[2])
+        exit(0)
+    }
+    dispatchMain()
 }

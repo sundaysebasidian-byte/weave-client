@@ -181,6 +181,9 @@ fn start_proxy(
         if label == "scale" {
             cmd.args(["4", "512"]);
         }
+        if let Some(n) = label.strip_prefix("workers-") {
+            cmd.arg(n);
+        }
         if label == "eight" {
             cmd.arg("8");
         }
@@ -376,6 +379,33 @@ fn rules() -> String {
     lines
 }
 
+fn sweep(args: &[String]) {
+    let dir = Path::new(&args[4]);
+    fs::create_dir(dir).unwrap();
+    let dest = echo();
+    let configs = [
+        "workers-1",
+        "workers-2",
+        "workers-3",
+        "workers-4",
+        "workers-8",
+        "mihomo",
+    ];
+    // Six rounds balance both placement and immediate predecessors.
+    for round in 1..=configs.len() {
+        for i in [0, 1, 5, 2, 4, 3] {
+            let label = configs[(round + i - 1) % configs.len()];
+            let program = if label == "mihomo" {
+                &args[3]
+            } else {
+                &args[2]
+            };
+            let (child, addr) = start_proxy(program, dir, label, &rules(), "");
+            capacity(addr, dest, child.0.id(), round, label);
+        }
+    }
+}
+
 fn scale(args: &[String]) {
     let dir = Path::new(&args[4]);
     fs::create_dir(dir).unwrap();
@@ -482,6 +512,10 @@ mod soak;
 fn main() {
     let args: Vec<_> = env::args().collect();
     if let [_, flag, program, directory, seconds] = args.as_slice() {
+        if flag == "--sweep" {
+            sweep(&args);
+            return;
+        }
         if flag == "--scale" {
             scale(&args);
             return;

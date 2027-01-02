@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: weave-core-lab-${{ github.ref }}-${{ contains(github.event.head_commit.message, '[soak]') }}
+  group: weave-core-lab-${{ github.ref }}-${{ contains(github.event.head_commit.message, '[soak]') }}-${{ contains(github.event.head_commit.message, '[sweep]') }}
   cancel-in-progress: true
 defaults:
   run:
@@ -39,6 +39,19 @@ jobs:
             cargo build --offline --locked --release --example compare --bin weave-core
             target/release/examples/compare --soak target/release/weave-core target/soak 1800
           fi
+  sweep:
+    if: contains(github.event.head_commit.message, '[sweep]')
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: native/weave-core
+      - name: Compare relay counts against Mihomo at 128 tunnels
+        run: |
+          cargo build --offline --locked --release --bin weave-core --example compare
+          python validation/compare.py --sweep
   scale:
     runs-on: windows-2025
     timeout-minutes: 12

@@ -41,17 +41,32 @@ private func openTLS(_ ip: UnsafePointer<CChar>?, _ port: UInt16, _ name: Unsafe
                 return
             }
         }
-        complete(SecTrustEvaluateWithError(trust, nil))
+        var error: CFError?
+        let valid = SecTrustEvaluateWithError(trust, &error)
+        if !valid && root != nil {
+            fputs("TLS fixture trust failure for \(host) \(String(describing: error))\n", stderr)
+        }
+        complete(valid)
     }, queue)
     let connection = NWConnection(host: NWEndpoint.Host(String(cString: ip!)),
                                   port: NWEndpoint.Port(rawValue: port)!,
                                   using: NWParameters(tls: tls, tcp: NWProtocolTCP.Options()))
     let sent = Signal<Bool>()
+    if root != nil {
+        connection.stateUpdateHandler = { state in
+            switch state {
+            case .waiting(let error), .failed(let error):
+                fputs("TLS fixture network failure for \(host) \(error)\n", stderr)
+            default: break
+            }
+        }
+    }
     connection.start(queue: queue)
     connection.send(content: Data(bytes: bytes!, count: Int(length)), completion: .contentProcessed { error in
         sent.finish(error == nil)
     })
     guard sent.wait(until: deadline) == true else {
+        if root != nil { fputs("TLS fixture send failed for \(host)\n", stderr) }
         connection.cancel()
         return nil
     }

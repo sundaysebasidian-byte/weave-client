@@ -62,11 +62,15 @@ class Handler(socketserver.BaseRequestHandler):
                 self.server.count(getattr(stream, "requested", "missing"))
                 return
             with stream.makefile("rb") as src:
-                first = src.read(2)
                 if stream.requested in ("wrong.test", "untrusted.test"):
-                    assert not first, "request disclosed after invalid certificate"
+                    # A TLS 1.3 client can report certificate rejection on the first read.
+                    try:
+                        assert not src.read(1), "request disclosed after invalid certificate"
+                    except (ssl.SSLError, ConnectionResetError):
+                        pass
                     self.server.count(stream.requested)
                     return
+                first = src.read(2)
                 http = first == b"PO"
                 if http:
                     assert src.readline() == b"ST /dns-query HTTP/1.1\r\n"
@@ -191,8 +195,10 @@ def run(directory, server):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp, Server(Path(tmp)) as server:
         threading.Thread(target=server.serve_forever, daemon=True).start()
-        run(Path(tmp), server)
-        server.shutdown()
-        print("TLS_FIXTURE", dict(server.counts), flush=True)
+        try:
+            run(Path(tmp), server)
+        finally:
+            server.shutdown()
+            print("TLS_FIXTURE", dict(server.counts), flush=True)
         assert server.counts == {"DoH1": 9, "DoH28": 9, "DoT1": 9, "DoT28": 9,
                                  "wrong.test": 2, "untrusted.test": 2, "stall.test": 2}

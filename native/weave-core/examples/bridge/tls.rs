@@ -103,9 +103,17 @@ fn connect(port: u16, dest: u16, host: &str, success: bool) {
     } else {
         "HTTP/1.1 502 Bad Gateway\r\n\r\n"
     };
-    let mut data = vec![0; status.len()];
-    socket.read_exact(&mut data).unwrap();
-    assert_eq!(data, status.as_bytes(), "{host}");
+    let mut data = String::new();
+    let mut stream = io::BufReader::new(socket);
+    io::BufRead::read_line(&mut stream, &mut data).unwrap();
+    assert_eq!(
+        data,
+        status.lines().next().unwrap().to_owned() + "\r\n",
+        "{host}"
+    );
+    data.clear();
+    io::BufRead::read_line(&mut stream, &mut data).unwrap();
+    assert_eq!(data, "\r\n");
 }
 
 fn datagram(port: u16) {
