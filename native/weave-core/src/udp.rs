@@ -31,6 +31,8 @@ pub(crate) struct Path {
     used: Instant,
     data_index: usize,
     control_index: Option<usize>,
+    #[cfg(windows)]
+    registered: bool,
 }
 
 fn decode(packet: &[u8]) -> Option<(Target, &[u8])> {
@@ -82,6 +84,10 @@ impl Path {
             // Preserve the local port and outstanding replies if the IP is unchanged.
             if self.socket.peer_addr()? != remote {
                 self.socket = connected(remote, policy)?;
+                #[cfg(windows)]
+                {
+                    self.registered = false;
+                }
                 header.truncate(3);
                 wire::encode(header, &Host::Ip(remote.ip()), *port);
             }
@@ -186,14 +192,25 @@ impl Path {
             used: Instant::now(),
             data_index: 0,
             control_index: None,
+            #[cfg(windows)]
+            registered: false,
         })
     }
 
-    pub(crate) fn watch(&mut self, ready: &mut Ready) {
+    pub(crate) fn watch(&mut self, ready: &mut Ready) -> io::Result<()> {
+        #[cfg(windows)]
+        if !self.registered {
+            let control = match &self.via {
+                Via::Socks { control, .. } => Some(control.as_ref()),
+                Via::Direct { .. } => None,
+            };
+            self.registered = ready.watch_path(&self.socket, control)?;
+        }
         self.data_index = ready.watch(&self.socket);
         if let Via::Socks { control, .. } = &self.via {
             self.control_index = Some(ready.watch(control.as_ref()));
         }
+        Ok(())
     }
 
     pub(crate) fn signaled(&self, ready: &Ready) -> io::Result<bool> {
@@ -341,7 +358,7 @@ impl Association<'_> {
             let client_control = ready.watch(self.control);
             let inbound = ready.watch(&self.relay);
             for path in &mut self.paths {
-                path.watch(&mut ready);
+                path.watch(&mut ready)?;
             }
             let timeout = if cfg!(windows) {
                 1000

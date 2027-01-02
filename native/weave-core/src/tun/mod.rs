@@ -21,6 +21,8 @@ use std::collections::HashMap;
 use std::io::{self, ErrorKind};
 #[cfg(unix)]
 use std::os::fd::BorrowedFd;
+#[cfg(windows)]
+use std::os::windows::io::BorrowedHandle;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -327,7 +329,6 @@ impl Tun {
     pub fn poll(&mut self, wait: Duration, mut emit: impl FnMut(&[u8])) -> io::Result<()> {
         self.engine.poll(
             wait,
-            #[cfg(unix)]
             None,
             &mut Output {
                 frame: &mut self.frame,
@@ -356,6 +357,26 @@ impl Tun {
             SYSPROTO_CONTROL,
             UTUN_OPT_MAX_PENDING_PACKETS,
             pending,
+        )
+    }
+
+    /// Wait on the borrowed Wintun read event and outbound sockets on the
+    /// packet owner. The host keeps the session alive and drains its ring.
+    #[cfg(windows)]
+    pub fn poll_event(
+        &mut self,
+        event: BorrowedHandle<'_>,
+        wait: Duration,
+        mut emit: impl FnMut(&[u8]),
+    ) -> io::Result<()> {
+        self.engine.poll(
+            wait,
+            Some(event),
+            &mut Output {
+                frame: &mut self.frame,
+                stats: &mut self.stats,
+                emit: &mut emit,
+            },
         )
     }
 
@@ -653,6 +674,7 @@ impl Engine {
         &mut self,
         wait: Duration,
         #[cfg(unix)] device: Option<BorrowedFd<'_>>,
+        #[cfg(windows)] device: Option<BorrowedHandle<'_>>,
         out: &mut Output<'_>,
     ) -> io::Result<()> {
         let ready = &mut self.ready;
@@ -660,6 +682,10 @@ impl Engine {
         #[cfg(unix)]
         if let Some(fd) = device {
             ready.watch(&fd);
+        }
+        #[cfg(windows)]
+        if device.is_some() {
+            ready.start_network(&self.dialers.signal)?;
         }
         let signal = ready.watch(&self.dialers.signal);
         let start = Instant::now();
@@ -671,7 +697,7 @@ impl Engine {
             end = end.min(pending.until);
         }
         for udp in self.udp.values_mut() {
-            udp.path.watch(ready);
+            udp.path.watch(ready)?;
             end = end.min(udp.until);
         }
         #[cfg(any(target_os = "linux", target_os = "android", target_os = "macos"))]
@@ -681,7 +707,14 @@ impl Engine {
         }
         let left = end.saturating_duration_since(Instant::now());
         let millis = left.as_nanos().div_ceil(1_000_000);
+        #[cfg(unix)]
         ready.wait(millis as i32)?;
+        #[cfg(windows)]
+        if let Some(event) = device {
+            ready.wait_event(&self.dialers.signal, event, millis as u32)?;
+        } else {
+            ready.wait(millis as i32)?;
+        }
         let now = Instant::now();
         if ready.signaled(signal) {
             self.dialers.drain_signal()?;

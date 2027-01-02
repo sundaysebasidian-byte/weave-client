@@ -1,6 +1,6 @@
 //! Only the disposable test runner supplies the pinned Wintun 0.14.1 library.
 use super::*;
-use std::{ffi::c_void, ptr, sync::mpsc};
+use std::{ffi::c_void, os::windows::io::BorrowedHandle, ptr};
 
 type Handle = *mut c_void;
 #[link(name = "wintun", kind = "raw-dylib")]
@@ -15,11 +15,6 @@ unsafe extern "system" {
     fn WintunEndSession(session: Handle);
     fn WintunCloseAdapter(adapter: Handle);
 }
-#[link(name = "kernel32")]
-unsafe extern "system" {
-    fn WaitForSingleObject(handle: Handle, millis: u32) -> u32;
-}
-
 struct Adapter(Handle);
 impl Drop for Adapter {
     fn drop(&mut self) {
@@ -30,7 +25,7 @@ impl Drop for Adapter {
 struct Ring(Handle);
 impl Drop for Ring {
     fn drop(&mut self) {
-        // SAFETY: no packet or waiting thread survives the scoped loop.
+        // SAFETY: no packet or event borrow survives the packet loop.
         unsafe { WintunEndSession(self.0) }
     }
 }
@@ -124,94 +119,71 @@ pub(super) fn run(tun: &mut Tun, stop: &AtomicBool) -> io::Result<()> {
     let ring = Ring(checked(unsafe {
         WintunStartSession(adapter.0, 2 * 1024 * 1024)
     })?);
-    let event = checked(unsafe { WintunGetReadWaitEvent(ring.0) })? as usize;
+    let handle = checked(unsafe { WintunGetReadWaitEvent(ring.0) })?;
+    // SAFETY: Wintun owns the event for the lifetime of this ring.
+    let event = unsafe { BorrowedHandle::borrow_raw(handle) };
     let mut stalled = 0;
-    let wake = tun.waker();
-    let (tx, rx) = mpsc::sync_channel(1);
-    std::thread::scope(|scope| {
-        let finished = Arc::new(AtomicBool::new(false));
-        let done = finished.clone();
-        let waiter = scope.spawn(move || -> io::Result<()> {
-            while !done.load(Ordering::Relaxed) {
-                // SAFETY: the ring outlives this thread, which never closes the event.
-                match unsafe { WaitForSingleObject(event as Handle, 100) } {
-                    0 => {
-                        wake.wake()?;
-                        if rx.recv().is_err() {
-                            break;
-                        }
+    #[cfg(feature = "device-test")]
+    let mut other = std::collections::BTreeMap::new();
+    println!("DEVICE_READY");
+    let result = (|| -> io::Result<()> {
+        while !stop.load(Ordering::Relaxed) {
+            let mut drained = false;
+            for _ in 0..128 {
+                let mut n = 0;
+                // SAFETY: borrowed packet remains live through input, then
+                // is returned exactly once, including on an I/O error.
+                let packet = unsafe { WintunReceivePacket(ring.0, &mut n) };
+                if packet.is_null() {
+                    let e = io::Error::last_os_error();
+                    if e.raw_os_error() != Some(259) {
+                        return Err(e);
                     }
-                    258 => (),
-                    _ => return Err(io::Error::last_os_error()),
+                    drained = true;
+                    break;
                 }
-            }
-            Ok(())
-        });
-        #[cfg(feature = "device-test")]
-        let mut other = std::collections::BTreeMap::new();
-        println!("DEVICE_READY");
-        let result = (|| -> io::Result<()> {
-            while !stop.load(Ordering::Relaxed) && !waiter.is_finished() {
-                let mut drained = false;
-                for _ in 0..128 {
-                    let mut n = 0;
-                    // SAFETY: borrowed packet remains live through input, then
-                    // is returned exactly once, including on an I/O error.
-                    let packet = unsafe { WintunReceivePacket(ring.0, &mut n) };
-                    if packet.is_null() {
-                        let e = io::Error::last_os_error();
-                        if e.raw_os_error() != Some(259) {
-                            return Err(e);
-                        }
-                        let _ = tx.try_send(());
-                        drained = true;
-                        break;
-                    }
-                    let frame = unsafe { std::slice::from_raw_parts(packet, n as usize) };
-                    #[cfg(feature = "device-test")]
-                    let before = tun.stats();
-                    let mut sent = Ok(());
-                    let result = tun.input(frame, |packet| {
-                        if sent.is_ok() {
-                            sent = ring.send(packet, &mut stalled);
-                        }
-                    });
-                    #[cfg(feature = "device-test")]
-                    {
-                        let after = tun.stats();
-                        if before.invalid != after.invalid || before.rejected != after.rejected {
-                            *other
-                                .entry((category(frame), after.invalid > before.invalid))
-                                .or_insert(0u64) += 1;
-                        }
-                    }
-                    unsafe { WintunReleaseReceivePacket(ring.0, packet) };
-                    result?;
-                    sent?;
-                }
+                let frame = unsafe { std::slice::from_raw_parts(packet, n as usize) };
+                #[cfg(feature = "device-test")]
+                let before = tun.stats();
                 let mut sent = Ok(());
-                tun.poll(
-                    if drained {
-                        Duration::from_millis(250)
-                    } else {
-                        Duration::ZERO
-                    },
-                    |packet| {
-                        if sent.is_ok() {
-                            sent = ring.send(packet, &mut stalled);
-                        }
-                    },
-                )?;
+                let result = tun.input(frame, |packet| {
+                    if sent.is_ok() {
+                        sent = ring.send(packet, &mut stalled);
+                    }
+                });
+                #[cfg(feature = "device-test")]
+                {
+                    let after = tun.stats();
+                    if before.invalid != after.invalid || before.rejected != after.rejected {
+                        *other
+                            .entry((category(frame), after.invalid > before.invalid))
+                            .or_insert(0u64) += 1;
+                    }
+                }
+                unsafe { WintunReleaseReceivePacket(ring.0, packet) };
+                result?;
                 sent?;
             }
-            Ok(())
-        })();
-        #[cfg(feature = "device-test")]
-        println!("LIVE_OTHER version/proto/service/destination/invalid {other:?}");
-        println!("DEVICE_RING backpressure={stalled} result={result:?}");
-        finished.store(true, Ordering::Relaxed);
-        drop(tx);
-        waiter.join().unwrap()?;
-        result
-    })
+            let mut sent = Ok(());
+            tun.poll_event(
+                event,
+                if drained {
+                    Duration::from_millis(250)
+                } else {
+                    Duration::ZERO
+                },
+                |packet| {
+                    if sent.is_ok() {
+                        sent = ring.send(packet, &mut stalled);
+                    }
+                },
+            )?;
+            sent?;
+        }
+        Ok(())
+    })();
+    #[cfg(feature = "device-test")]
+    println!("LIVE_OTHER version/proto/service/destination/invalid {other:?}");
+    println!("DEVICE_RING backpressure={stalled} result={result:?}");
+    result
 }

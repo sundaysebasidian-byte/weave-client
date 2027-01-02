@@ -72,6 +72,9 @@ int32_t weave_lab_tun_prepare_utun(weave_tun *, int fd);
 #ifndef _WIN32
 // Poll the adapter descriptor and network sockets together. The caller owns fd.
 int32_t weave_lab_tun_wait_fd(weave_tun *, int fd, uint32_t, weave_tun_writer, void *);
+#else
+// Pass WintunGetReadWaitEvent(session). The event remains owned by the session.
+int32_t weave_lab_tun_wait_event(weave_tun *, void *event, uint32_t, weave_tun_writer, void *);
 #endif
 // A separate event reader may wake the owner while it is in step(). Stop that
 // reader and release the waker before closing the tunnel.

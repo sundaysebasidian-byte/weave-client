@@ -1,4 +1,7 @@
 //! Socket readiness for TCP relays and UDP associations. No callbacks or borrowed buffers escape poll.
+#[cfg(windows)]
+#[path = "win_event.rs"]
+mod win_event;
 use std::io;
 use std::net::TcpStream;
 #[cfg(unix)]
@@ -39,6 +42,8 @@ pub(super) struct Ready {
     entries: Vec<Entry>,
     #[cfg(any(target_os = "linux", target_os = "android", target_os = "macos"))]
     streams: Option<Streams>,
+    #[cfg(windows)]
+    network: Option<win_event::Network>,
 }
 
 #[cfg(any(target_os = "linux", target_os = "android", target_os = "macos"))]
@@ -50,7 +55,12 @@ struct Streams {
 #[derive(Default)]
 pub(super) struct Interest {
     index: Option<usize>,
-    #[cfg(any(target_os = "linux", target_os = "android", target_os = "macos"))]
+    #[cfg(any(
+        windows,
+        target_os = "linux",
+        target_os = "android",
+        target_os = "macos"
+    ))]
     mask: u8,
 }
 
@@ -72,6 +82,43 @@ impl Ready {
         Ok(())
     }
 
+    #[cfg(windows)]
+    pub fn start_network(&mut self, signal: &std::net::UdpSocket) -> io::Result<()> {
+        if self.network.is_none() {
+            self.network = Some(win_event::Network::new(signal)?);
+        }
+        Ok(())
+    }
+
+    #[cfg(windows)]
+    pub fn watch_path(
+        &mut self,
+        data: &std::net::UdpSocket,
+        control: Option<&TcpStream>,
+    ) -> io::Result<bool> {
+        let Some(net) = &mut self.network else {
+            return Ok(false);
+        };
+        net.register(data, false)?;
+        if let Some(socket) = control {
+            net.register(socket, false)?;
+        }
+        Ok(true)
+    }
+
+    #[cfg(windows)]
+    pub fn wait_event(
+        &mut self,
+        signal: &std::net::UdpSocket,
+        device: std::os::windows::io::BorrowedHandle<'_>,
+        ms: u32,
+    ) -> io::Result<()> {
+        if self.network.as_mut().unwrap().wait(signal, device, ms)? {
+            self.wait(0)?;
+        }
+        Ok(())
+    }
+
     pub fn stream(
         &mut self,
         socket: &TcpStream,
@@ -88,6 +135,17 @@ impl Ready {
             }
             state.index = (mask != 0).then_some(socket.as_raw_fd() as usize);
             return Ok(());
+        }
+        #[cfg(windows)]
+        if let Some(net) = &mut self.network {
+            // A window update can re-enable reading bytes already queued.
+            // A batched upload may also be ready before the first FD_WRITE.
+            let mask = 8 | u8::from(read) | (u8::from(write) * 4);
+            if state.mask == 0 {
+                net.register(socket, true)?;
+            }
+            net.probe |= mask & !state.mask != 0;
+            state.mask = mask;
         }
         state.index = self.interest(socket, read, write);
         Ok(())

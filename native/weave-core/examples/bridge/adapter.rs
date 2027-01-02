@@ -238,6 +238,37 @@ pub unsafe extern "C" fn weave_lab_tun_wait_fd(
 }
 
 /// # Safety
+/// The same ownership rules as step. The Wintun read event must stay valid through return.
+#[cfg(windows)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn weave_lab_tun_wait_event(
+    handle: *mut Tun,
+    event: *mut c_void,
+    ms: u32,
+    write: Option<Writer>,
+    context: *mut c_void,
+) -> i32 {
+    use std::os::windows::io::BorrowedHandle;
+    let (Some(tun), Some(write)) = (unsafe { handle.as_mut() }, write) else {
+        return -1;
+    };
+    if event.is_null() || event as usize == usize::MAX {
+        return -1;
+    }
+    let device = unsafe { BorrowedHandle::borrow_raw(event) };
+    let mut rc = 0;
+    let result = tun.poll_event(device, Duration::from_millis(ms.into()), |frame| {
+        if rc == 0 && unsafe { write(context, frame.as_ptr(), frame.len()) } != 0 {
+            rc = -3;
+        }
+    });
+    if result.is_err() {
+        return -2;
+    }
+    rc
+}
+
+/// # Safety
 /// Obtain a waker before starting the event and packet threads.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weave_lab_tun_waker(handle: *mut Tun) -> *mut TunWaker {

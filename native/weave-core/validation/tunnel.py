@@ -48,11 +48,8 @@ class Engine:
         lib.weave_lab_tun_step.argtypes = [PTR, PTR, SIZE, U32, WRITE, PTR]
         if platform.system() != "Windows":
             lib.weave_lab_tun_wait_fd.argtypes = [PTR, c.c_int, U32, WRITE, PTR]
-        lib.weave_lab_tun_waker.argtypes = [PTR]
-        lib.weave_lab_tun_waker.restype = PTR
-        lib.weave_lab_tun_wake.argtypes = [PTR]
-        lib.weave_lab_tun_waker_close.argtypes = [PTR]
-        lib.weave_lab_tun_waker_close.restype = None
+        else:
+            lib.weave_lab_tun_wait_event.argtypes = [PTR, PTR, U32, WRITE, PTR]
         lib.weave_lab_tun_stats_v1.argtypes = [PTR, c.POINTER(Stats), SIZE]
         lib.weave_lab_tun_close.argtypes = [PTR]
         lib.weave_lab_tun_close.restype = None
@@ -262,17 +259,7 @@ def windows(app=False):
         event = api("GetReadWaitEvent", PTR, PTR)(session)
         if not event:
             raise c.WinError(c.get_last_error())
-        wait = c.WinDLL("kernel32", use_last_error=True).WaitForSingleObject
-        wait.argtypes = [PTR, U32]
-        wait.restype = U32
-
-        def readable():
-            result = wait(event, 100)
-            if result not in (0, 258):
-                raise c.WinError(c.get_last_error())
-            return result == 0
-
-        yield read, write, readable
+        yield read, write, event
 
 
 @contextmanager
@@ -280,24 +267,10 @@ def pump(engine, adapter):
     stop = threading.Event()
     errors = []
     read, write, source = adapter
-    drained = threading.Event()
     if platform.system() == "Darwin":
         engine.lib.weave_lab_tun_prepare_utun.argtypes = [PTR, c.c_int]
         assert engine.lib.weave_lab_tun_prepare_utun(engine.handle, source) == 0
-    event_reader = callable(source)
-    waker = engine.lib.weave_lab_tun_waker(engine.handle) if event_reader else None
-
-    def notify():
-        try:
-            while not stop.is_set():
-                if source():
-                    drained.clear()
-                    if stop.is_set():
-                        return
-                    assert engine.lib.weave_lab_tun_wake(waker) == 0
-                    drained.wait()
-        except Exception as error:
-            errors.append(error)
+    wait = engine.lib.weave_lab_tun_wait_event if platform.system() == "Windows" else engine.lib.weave_lab_tun_wait_fd
     ignored = Counter()
     sent = set()
     repeats = Counter()
@@ -347,29 +320,18 @@ def pump(engine, adapter):
                             service = port if port in (53, 67, 68, 137, 138, 546, 547, 1900, 5353, 5355) else -1
                         ignored[(v, proto, ip.is_multicast, service, after.rejected > before.rejected)] += 1
                     count += 1
-                if event_reader:
-                    drained.set()
-                    engine.step(None, 0 if count else 50, send)
-                else:
-                    status = engine.lib.weave_lab_tun_wait_fd(engine.handle, source, 0 if count else 50, send, None)
-                    assert status == 0, f"TUN wait failed {status}"
+                status = wait(engine.handle, source, 0 if count else 50, send, None)
+                assert status == 0, f"TUN wait failed {status}"
         except Exception as error:
             errors.append(error)
 
-    if event_reader:
-        notifier = threading.Thread(target=notify)
-        notifier.start()
     worker = threading.Thread(target=run)
     worker.start()
     try:
         yield
     finally:
         stop.set()
-        drained.set()
         worker.join()
-        if event_reader:
-            notifier.join()
-            engine.lib.weave_lab_tun_waker_close(waker)
         if repeats:
             print("TUN_REPEATS version/flags/length", dict(repeats), flush=True)
         if ignored:
