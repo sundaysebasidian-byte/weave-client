@@ -557,6 +557,18 @@ impl Session {
                         read = n;
                         out.stats.tcp_downloaded += n as u64;
                         self.idle = now + if self.input_fin { CLOSING } else { IDLE };
+                        // Winsock can coalesce the last FD_READ and FD_CLOSE.
+                        // A consumed close notification will not be raised again.
+                        #[cfg(windows)]
+                        match self.remote.as_ref().unwrap().peek(&mut [0]) {
+                            Ok(0) => {
+                                self.eof = true;
+                                self.idle = now + CLOSING;
+                            }
+                            Ok(_) => (),
+                            Err(e) if e.kind() == ErrorKind::WouldBlock => (),
+                            Err(e) => return Err(e),
+                        }
                     }
                     Err(e) if e.kind() == ErrorKind::WouldBlock => (),
                     Err(e) => return Err(e),

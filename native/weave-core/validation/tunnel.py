@@ -26,7 +26,7 @@ APP_POOL = ipaddress.ip_network("198.18.0.0/16" if platform.system() == "Darwin"
 LOCAL = ("127.0.0.1", 0)
 LIMIT = 8
 SAMPLES = 128
-BURSTS = 8 if platform.system() == "Darwin" else 1
+BURSTS = {"Darwin": 8, "Windows": 16}.get(platform.system(), 1)
 
 
 class Stats(c.Structure):
