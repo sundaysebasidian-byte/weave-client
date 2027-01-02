@@ -841,10 +841,89 @@ sleep .2
 if grep -q '^WEAVE_HOME_TEMPLATE_READY ' "$work/preview.log"; then exit 1; fi
 cmp "$template_previous" "$template_file"
 close_app
-for log in "$work/recovery-missing-prior.log" "$work/recovery-corrupt-prior.log" "$work/preview.log"; do
+for log in "$work/recovery-missing-prior.log" "$work/recovery-corrupt-prior.log" "$work/recovery-restart-prior.log" "$work/preview.log"; do
   grep -E '^WEAVE_(TEMPLATE_RECOVERY_|HOME_REMEMBER_)' "$log" || true
 done
 echo WEAVE_TEMPLATE_RECOVERY_NATIVE_GREEN actual-prior missing-cancel stale-prior-refused exact-recovery remembered-forgotten corrupt-archived restart-no-auto-use
+# R40: valid previous rollback after a real accidental-delete journey and
+# normal app close/restart, not the damage-recovery path.
+restart_app previous-equal
+xdotool key --clearmodifiers alt+m
+wait_marker 'WEAVE_TEMPLATE_LIST_READY count=2'
+same_before="$(app_state)"
+xdotool key --clearmodifiers alt+shift+r
+wait_marker 'WEAVE_TEMPLATE_PREVIOUS_REFUSED NoPreviousChange'
+test "$(app_state)" = "$same_before"
+xdotool key --clearmodifiers alt+u
+wait_marker 'WEAVE_TEMPLATE_APPLY_OK port=42434'
+navigate alt+1 home
+xdotool key --clearmodifiers alt+y
+wait_marker 'WEAVE_HOME_REMEMBER_COMMITTED port=42434 preview-only'
+navigate alt+6 configuration
+xdotool key --clearmodifiers alt+d
+wait_marker WEAVE_TEMPLATE_DELETE_REVIEW_OK
+xdotool key --clearmodifiers space
+wait_marker 'WEAVE_TEMPLATE_DELETE_OK count=1'
+cmp <(printf 'WEAVE_LOCAL_TEMPLATES_V1\n42435\n') "$template_file"
+cmp <(printf 'WEAVE_LOCAL_TEMPLATES_V1\n42434\n42435\n') "$template_previous"
+close_app
+restart_app previous-deleted
+wait_marker 'WEAVE_HOME_REMEMBER_STALE no-restore'
+xdotool key --clearmodifiers alt+m
+wait_marker 'WEAVE_TEMPLATE_LIST_READY count=1'
+previous_state="$(app_state)"
+marker='WEAVE_TEMPLATE_PREVIOUS_REVIEW count=2 added=1 removed=0'
+xdotool key --clearmodifiers alt+shift+r
+wait_marker "$marker"
+test "$(app_state)" = "$previous_state"
+xdotool key --clearmodifiers shift+Tab
+xdotool key --clearmodifiers space
+wait_marker WEAVE_TEMPLATE_PREVIOUS_CANCELLED
+test "$(app_state)" = "$previous_state"
+previous="$(grep -Fxc "$marker" "$work/preview.log")"
+xdotool key --clearmodifiers alt+shift+r
+wait_new_marker "$marker" "$previous"
+(umask 077; printf 'WEAVE_LOCAL_TEMPLATES_V1\n42436\n' >"$template_dir/.r40-external")
+mv -T -- "$template_dir/.r40-external" "$template_file"
+outside_previous="$(app_state)"
+xdotool key --clearmodifiers space
+wait_marker 'WEAVE_TEMPLATE_PREVIOUS_REJECTED Conflict'
+test "$(app_state)" = "$outside_previous"
+(umask 077; printf 'WEAVE_LOCAL_TEMPLATES_V1\n42435\n' >"$template_dir/.r40-external")
+mv -T -- "$template_dir/.r40-external" "$template_file"
+list_before="$(grep -Fxc 'WEAVE_TEMPLATE_LIST_READY count=1' "$work/preview.log")"
+xdotool key --clearmodifiers alt+m
+wait_new_marker 'WEAVE_TEMPLATE_LIST_READY count=1' "$list_before"
+previous="$(grep -Fxc "$marker" "$work/preview.log")"
+xdotool key --clearmodifiers alt+shift+r
+wait_new_marker "$marker" "$previous"
+xdotool key --clearmodifiers space
+wait_marker 'WEAVE_TEMPLATE_PREVIOUS_COMMITTED count=2'
+cmp <(printf 'WEAVE_LOCAL_TEMPLATES_V1\n42434\n42435\n') "$template_file"
+cmp <(printf 'WEAVE_LOCAL_TEMPLATES_V1\n42435\n') "$template_previous"
+cmp <(printf 'WEAVE_LOCAL_REMEMBERED_SELECTION_V1\n') "$remembered"
+if grep -q '^WEAVE_HOME_REMEMBER_RESTORED ' "$work/preview.log"; then exit 1; fi
+close_app
+restart_app previous-restored template-remembered
+wait_marker WEAVE_HOME_REMEMBER_ABSENT
+xdotool key --clearmodifiers alt+j
+sleep .2
+if grep -q '^WEAVE_HOME_TEMPLATE_READY ' "$work/preview.log"; then exit 1; fi
+navigate alt+6 configuration
+xdotool key --clearmodifiers alt+m
+wait_marker 'WEAVE_TEMPLATE_LIST_READY count=2'
+xdotool key --clearmodifiers alt+shift+r
+wait_marker 'WEAVE_TEMPLATE_PREVIOUS_REVIEW count=1 added=0 removed=1'
+xdotool key --clearmodifiers space
+wait_marker 'WEAVE_TEMPLATE_PREVIOUS_COMMITTED count=1'
+cmp <(printf 'WEAVE_LOCAL_TEMPLATES_V1\n42435\n') "$template_file"
+cmp <(printf 'WEAVE_LOCAL_TEMPLATES_V1\n42434\n42435\n') "$template_previous"
+cmp <(printf 'WEAVE_LOCAL_REMEMBERED_SELECTION_V1\n') "$remembered"
+close_app
+for log in "$work/previous-equal-prior.log" "$work/previous-deleted-prior.log" "$work/previous-restored-prior.log" "$work/preview.log"; do
+  grep -E '^WEAVE_(TEMPLATE_PREVIOUS_|HOME_REMEMBER_|TEMPLATE_RECOVERY_)' "$log" || true
+done
+echo WEAVE_TEMPLATE_PREVIOUS_NATIVE_GREEN actual-delete-restart review-diff cancel stale-refused restored reversible retained-prior forgotten no-auto-use
 echo WEAVE_TEMPLATE_BACKUP_NATIVE_GREEN actual-new-portable-file preview-cancel merge-missing-only duplicate-invalid-stale-refused restart-no-auto-use
 echo 'WEAVE_TEMPLATE_EXPORT_ROUNDTRIP_NATIVE_GREEN explicit-local-save cancel no-overwrite exact-canonical-private-file reimport-save-restart-apply-delete'
 echo 'WEAVE_TEMPLATE_MANUAL_NATIVE_GREEN actual-entry invalid-duplicate explicit-review-create-restart-apply replace-restart-apply-delete unchanged-v1'

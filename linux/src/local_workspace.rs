@@ -729,6 +729,29 @@ impl TemplateRecoveryReview {
     pub fn kind(&self)->RecoveryKind {if self.current.is_none(){RecoveryKind::Missing}else{RecoveryKind::Corrupt}}
     pub fn ports(&self)->&[u16] {self.candidate.ports()}
 }
+/// Review of a deliberately restored *valid* previous version, distinct
+/// from damage recovery. The actual current becomes the new previous.
+#[derive(Clone,PartialEq,Eq)]
+pub struct TemplatePreviousReview {
+    directory:PathBuf,
+    identity:(u64,u64),
+    expected:TemplateSnapshot,
+    candidate:TemplateSnapshot,
+    remembered:RememberedTemplate,
+    added:Vec<u16>,
+    removed:Vec<u16>,
+}
+impl std::fmt::Debug for TemplatePreviousReview{
+    fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{
+        f.debug_struct("TemplatePreviousReview").field("added",&self.added.len())
+            .field("removed",&self.removed.len()).finish_non_exhaustive()
+    }
+}
+impl TemplatePreviousReview{
+    pub fn added(&self)->&[u16]{&self.added}
+    pub fn removed(&self)->&[u16]{&self.removed}
+    pub fn ports(&self)->&[u16]{self.candidate.ports()}
+}
 /// Portable canonical direct-port backup; retains only validated typed values.
 #[derive(Clone,Debug,PartialEq,Eq)]
 pub struct TemplateBackup{ports:Vec<u16>}
@@ -892,13 +915,7 @@ impl TemplateStore {
             store.new_private(&archive,raw)?;
             store.sync_directory()?;
         }
-        let remembered=if remembered.port().is_some(){
-            let forgotten=RememberedTemplate::forgotten()?;
-            store.write_atomic("remembered-selection",forgotten.bytes.as_deref().ok_or(LocalError::Format)?)?;
-            let saved=Self::read_remembered(&store)?;
-            if saved!=forgotten{return Err(LocalError::Conflict);}
-            saved
-        }else{remembered};
+        let remembered=Self::forget_for_restore(&store,remembered)?;
         if store.recovery_identity()?!=review.identity
             ||Self::read_exact_private(&store,"templates",TEMPLATE_BYTES)?!=current
             ||Self::read_exact_private(&store,"templates.previous",TEMPLATE_BYTES)?.as_deref()!=Some(previous.as_slice())
@@ -906,6 +923,53 @@ impl TemplateStore {
         store.write_atomic("templates",&previous)?;
         let saved=Self::read_snapshot(&store)?;
         if saved!=candidate||Self::read_remembered(&store)?!=remembered{return Err(LocalError::Conflict);}
+        Ok((saved,remembered))
+    }
+    fn forget_for_restore(store:&LocalStore,remembered:RememberedTemplate)->Result<RememberedTemplate>{
+        if Self::read_remembered(store)?!=remembered{return Err(LocalError::Conflict);}
+        if remembered.port().is_none(){return Ok(remembered);}
+        let forgotten=RememberedTemplate::forgotten()?;
+        store.write_atomic("remembered-selection",forgotten.bytes.as_deref().ok_or(LocalError::Format)?)?;
+        let saved=Self::read_remembered(store)?;
+        if saved!=forgotten{return Err(LocalError::Conflict);}
+        Ok(saved)
+    }
+    fn previous_review_locked(&self,store:&LocalStore,expected:&TemplateSnapshot)->Result<TemplatePreviousReview>{
+        let identity=store.recovery_identity()?;
+        let current=Self::read_snapshot(store)?;
+        if &current!=expected{return Err(LocalError::Conflict);}
+        let previous=Self::read_exact_private(store,"templates.previous",TEMPLATE_BYTES)?.ok_or(LocalError::NoBackup)?;
+        let candidate=TemplateSnapshot::from_bytes(Some(previous)).map_err(|_|LocalError::NoBackup)?;
+        if candidate==current{return Err(LocalError::NoPreviousChange);}
+        let remembered=Self::read_remembered(store)?;
+        let added=candidate.ports.iter().copied().filter(|p|!current.ports.contains(p)).collect();
+        let removed=current.ports.iter().copied().filter(|p|!candidate.ports.contains(p)).collect();
+        if store.recovery_identity()?!=identity{return Err(LocalError::Conflict);}
+        Ok(TemplatePreviousReview{directory:self.directory.clone(),identity,expected:current,candidate,remembered,added,removed})
+    }
+    /// Review a durable rollback of a still-valid list. No mutation, no
+    /// automatic selection, and no rollback if current/prior are equal.
+    pub fn review_previous(&self,expected:&TemplateSnapshot)->Result<TemplatePreviousReview>{
+        let store=self.existing()?.ok_or(LocalError::NoBackup)?;
+        let _lock=Self::acquire(&store)?;
+        self.previous_review_locked(&store,expected)
+    }
+    pub fn restore_previous(&self,review:&TemplatePreviousReview)->Result<(TemplateSnapshot,RememberedTemplate)>{
+        let store=self.existing()?.ok_or(LocalError::Conflict)?;
+        let _lock=Self::acquire(&store)?;
+        if review.directory!=self.directory||store.recovery_identity()?!=review.identity{return Err(LocalError::Conflict);}
+        let exact=self.previous_review_locked(&store,&review.expected)?;
+        if exact!=*review{return Err(LocalError::Conflict);}
+        // Clear the prior binding before restoring a potentially matching
+        // old list. Interrupted restore may forget but never auto-selects.
+        let remembered=Self::forget_for_restore(&store,exact.remembered)?;
+        let prior=Self::read_exact_private(&store,"templates.previous",TEMPLATE_BYTES)?;
+        if prior!=exact.candidate.bytes||store.recovery_identity()?!=review.identity||
+            Self::read_snapshot(&store)?!=exact.expected||Self::read_remembered(&store)?!=remembered{
+            return Err(LocalError::Conflict);
+        }
+        let saved=Self::commit_snapshot(&store,&exact.expected,&exact.candidate)?;
+        if Self::read_remembered(&store)?!=remembered{return Err(LocalError::Conflict);}
         Ok((saved,remembered))
     }
     fn read_remembered(store:&LocalStore)->Result<RememberedTemplate>{
@@ -1158,6 +1222,50 @@ mod tests {
     }
     impl Drop for TestDir {
         fn drop(&mut self) { let _ = fs::remove_dir_all(&self.0); }
+    }
+
+    #[test]
+    fn typed_valid_previous_rollback_is_reviewed_reversible_and_never_reselects(){
+        use crate::fixture_config::FixtureConfig;
+        let root=TestDir::new();
+        let dir=root.0.join("typed");
+        let store=TemplateStore::new(dir.clone()).unwrap();
+        let empty=store.load().unwrap();
+        assert_eq!(store.review_previous(&empty),Err(LocalError::NoBackup));
+        let first=store.mutate(&empty,TemplateMutation::Save(FixtureConfig::from_port(42431).unwrap())).unwrap();
+        let record=store.remember_template(&store.load_remembered().unwrap(),&first,42431).unwrap();
+        let second=store.mutate(&first,TemplateMutation::Replace{old:42431,new:FixtureConfig::from_port(42432).unwrap()}).unwrap();
+        let restarted=TemplateStore::new(dir.clone()).unwrap();
+        let review=restarted.review_previous(&second).unwrap();
+        assert_eq!(review.added(),&[42431]);
+        assert_eq!(review.removed(),&[42432]);
+        assert_eq!(review.ports(),&[42431]);
+        assert_eq!(restarted.load().unwrap(),second);
+        assert_eq!(restarted.load_remembered().unwrap(),record);
+        let previous=fs::read(dir.join("templates.previous")).unwrap();
+        fs::write(dir.join("templates.previous"),b"WEAVE_LOCAL_TEMPLATES_V1\n42430\n").unwrap();
+        assert_eq!(restarted.restore_previous(&review),Err(LocalError::Conflict));
+        assert_eq!(restarted.load_remembered().unwrap(),record);
+        assert_eq!(restarted.load().unwrap(),second);
+        fs::write(dir.join("templates.previous"),previous).unwrap();
+        // Changed current prevents any write including remembered retirement.
+        let other=restarted.mutate(&second,TemplateMutation::Save(FixtureConfig::from_port(42433).unwrap())).unwrap();
+        assert_eq!(restarted.restore_previous(&review),Err(LocalError::Conflict));
+        assert_eq!(restarted.load().unwrap(),other);
+        assert_eq!(restarted.load_remembered().unwrap(),record);
+        let review=restarted.review_previous(&other).unwrap();
+        assert_eq!(review.removed(),&[42433]);
+        let (restored,forgotten)=restarted.restore_previous(&review).unwrap();
+        assert_eq!(restored,second);
+        assert_eq!(forgotten.port(),None);
+        assert_eq!(restarted.restore_remembered(&forgotten),Ok(None));
+        let reverse=restarted.review_previous(&restored).unwrap();
+        assert_eq!(reverse.added(),&[42433]);
+        let (back,selection)=restarted.restore_previous(&reverse).unwrap();
+        assert_eq!(back,other);
+        assert_eq!(selection,forgotten);
+        fs::write(dir.join("templates.previous"),fs::read(dir.join("templates")).unwrap()).unwrap();
+        assert_eq!(restarted.review_previous(&back),Err(LocalError::NoPreviousChange));
     }
 
     #[test]
