@@ -106,6 +106,10 @@ def memory(pid):
     return int(subprocess.check_output(["ps", "-o", "rss=", "-p", str(pid)]))
 
 
+class ClientFailure(RuntimeError):
+    pass
+
+
 def measure(engine, tag, version, scale=False):
     verified = False
     count = 512 if FULL else 128
@@ -144,7 +148,7 @@ def measure(engine, tag, version, scale=False):
                     verified = f"verified={8+trials+2048}" in row.split()
                 print(f"{key} {tag} {row}", flush=True)
             else:
-                raise RuntimeError(f"client exited early: {client.wait()}")
+                raise ClientFailure(f"{tag} ip={version} mode={mode} exit={client.wait()}")
             output, _ = client.communicate("\n", timeout=30)
             if FULL and scale:
                 assert output.strip() == f"TUN_RESUME ip={version} verified=512", output
@@ -334,9 +338,16 @@ def main(directory):
                 for index in range(1, 4):
                     for mode in engines:
                         batch = 64 if SYSTEM == "Darwin" and mode == "weave" else None
-                        losses.extend(run_engine(directory, reference, weave, int(number), mode, index, batch=batch))
+                        # Each process gets its own adapter. A client timeout must fail
+                        # the comparison without suppressing other engines' trials.
+                        try:
+                            losses.extend(run_engine(directory, reference, weave, int(number), mode, index, batch=batch))
+                        except ClientFailure as failure:
+                            print("TUN_CLIENT_FAILED", failure, flush=True)
+                            losses.append(str(failure))
                     engines = engines[1:] + engines[:1]
-            assert not losses, f"UDP timeouts in {losses}"
+            if losses:
+                raise RuntimeError(f"Incomplete TUN measurements {losses}")
         finally:
             echo.terminate()
             echo.wait(timeout=8)

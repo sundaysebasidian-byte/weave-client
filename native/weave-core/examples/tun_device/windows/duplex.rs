@@ -127,7 +127,7 @@ fn run_sized<const N: usize>(tun: &mut Tun, control: &Control, name: &[u16]) -> 
     let _adapter = Adapter(checked(unsafe {
         WintunCreateAdapter(name.as_ptr(), name.as_ptr(), (&raw const id).cast())
     })?);
-    let mut input = memory::Ring::<{ memory::NORMAL }>::new();
+    let mut input = memory::Ring::<N>::new();
     let mut output = memory::Ring::<N>::new();
     let read = event()?;
     let wake = event()?;
@@ -136,7 +136,7 @@ fn run_sized<const N: usize>(tun: &mut Tun, control: &Control, name: &[u16]) -> 
     let device = OpenOptions::new().read(true).write(true).open(link(&id)?)?;
     let descriptors = [
         Descriptor {
-            size: memory::Ring::<{ memory::NORMAL }>::SIZE,
+            size: memory::Ring::<N>::SIZE,
             region: input.address(),
             moved: read.as_raw_handle(),
         },

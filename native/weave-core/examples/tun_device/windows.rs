@@ -41,13 +41,13 @@ impl Drop for Ring {
         unsafe { WintunEndSession(self.0) }
     }
 }
-enum Input<'a> {
+enum Input<'a, const N: usize> {
     Native(&'a Ring),
     #[cfg(feature = "device-test")]
-    Owned(&'a mut memory::Ring),
+    Owned(&'a mut memory::Ring<N>),
 }
 
-impl Input<'_> {
+impl<const N: usize> Input<'_, N> {
     fn receive(&mut self, consume: impl FnOnce(&[u8]) -> io::Result<()>) -> io::Result<bool> {
         let ring = match self {
             Self::Native(ring) => ring,
@@ -183,16 +183,16 @@ pub(super) fn run(tun: &mut Tun, control: &Control) -> io::Result<()> {
     let handle = checked(unsafe { WintunGetReadWaitEvent(ring.0) })?;
     // SAFETY: Wintun owns the event for the lifetime of this ring.
     let event = unsafe { BorrowedHandle::borrow_raw(handle) };
-    drive(tun, control, event, Input::Native(&ring), |packet| {
+    drive(tun, control, event, Input::<0>::Native(&ring), |packet| {
         ring.send(packet)
     })
 }
 
-fn drive(
+fn drive<const N: usize>(
     tun: &mut Tun,
     control: &Control,
     event: BorrowedHandle<'_>,
-    mut input: Input<'_>,
+    mut input: Input<'_, N>,
     mut submit: impl FnMut(&[u8]) -> io::Result<()>,
 ) -> io::Result<()> {
     let mut pressure = Pressure::default();
@@ -253,6 +253,13 @@ fn drive(
     timing::progress();
     #[cfg(feature = "device-test")]
     println!("LIVE_OTHER version/proto/service/destination/invalid {other:?}");
+    if result.is_err() {
+        println!(
+            "DEVICE_STOP stats={:?} bytes={}",
+            tun.stats(),
+            tun.tcp_buffer_bytes()
+        );
+    }
     println!(
         "DEVICE_RING backpressure={} max_us={} total_us={} result={result:?}",
         pressure.stalls,
