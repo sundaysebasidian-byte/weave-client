@@ -378,6 +378,107 @@ struct RoutingBuilderTests {
         #expect(group.resolve([id: ["Alpha", "Beta"]]).map(\.node) == ["Alpha"])
     }
 
+    @Test func groupUsabilityIsIdenticalToResolvedMemberExistence() {
+        let a = UUID(), b = UUID()
+        let alpha = NodeRef(subscription: a, node: "🇯🇵 Alpha")
+        let beta = NodeRef(subscription: a, node: "Beta")
+        let other = NodeRef(subscription: b, node: "Other")
+        let missing = NodeRef(subscription: a, node: "Missing")
+        let filters: [CustomGroup.Filter?] = [
+            nil, .init(subscription: a),
+            .init(subscription: a, include: "alpha", exclude: ""),
+            .init(subscription: a, include: "", exclude: "beta"),
+            .init(subscription: a, include: "beta", exclude: "beta"),
+            .init(subscription: a, include: String(repeating: "x", count: 49), exclude: ""),
+            .init(subscription: b, include: "other", exclude: ""),
+            .init(subscription: UUID(), include: "", exclude: "")
+        ]
+        let rosters: [[NodeRef]] = [[], [alpha], [beta, alpha], [alpha, alpha, beta], [other, missing], [missing]]
+        let sources: [[UUID: [String]]] = [
+            [:], [a: []], [a: [alpha.node]], [b: [other.node]],
+            [a: [alpha.node, beta.node], b: [other.node]],
+            [a: [beta.node, alpha.node, alpha.node], b: [other.node]]
+        ]
+        let fixedChoices: [NodeRef?] = [nil, alpha, beta, other, missing]
+        let chains: [(NodeRef?, [NodeRef])] = [
+            (nil, []), (alpha, []), (alpha, [other]), (other, [other]), (missing, []), (nil, [missing])
+        ]
+        var checked = 0
+        for strategy in CustomGroup.Strategy.allCases {
+            for filter in filters {
+                for roster in rosters {
+                    for (entry, via) in chains {
+                        for selected in fixedChoices {
+                            let group = CustomGroup(name: "Fixture", strategy: strategy, members: roster,
+                                                    filter: filter, entry: entry, via: via, selected: selected)
+                            for nodes in sources {
+                                let previous = !group.resolve(nodes).isEmpty &&
+                                    group.hops.allSatisfy { nodes[$0.subscription]?.contains($0.node) == true }
+                                #expect(group.usable(nodes) == previous)
+                                checked += 1
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        #expect(checked == 34_560)
+        print("WEAVE_GROUP_USABILITY_EQUIVALENT cases=\(checked) exact-resolve-oracle")
+    }
+
+    @Test func groupUsabilityStopsLabelWorkAtTheFirstMatchWithoutRetargetingManualChoice() {
+        let id = UUID(), nameCount = 600
+        let names = (0..<nameCount).map { "🇯🇵 Synthetic node \($0)" }
+        let nodes = [id: names]
+        let last = NodeRef(subscription: id, node: names[nameCount - 1])
+        var group = CustomGroup(name: "Fixture", filter: .init(subscription: id, include: "synthetic", exclude: ""))
+        var calls = 0
+        func label(_ name: String) -> String {
+            calls += 1
+            return ClashNodeNames.display(name)
+        }
+        // Old resolve normalizes all 600 labels before capping at 512.
+        #expect(group.resolve(nodes).count == RoutingPlan.maxGroupMembers)
+        #expect(group.usable(nodes, displayLabel: label))
+        #expect(calls == 1)
+        let first = calls
+        group.strategy = .manual
+        group.selected = last
+        calls = 0
+        // The manual choice is beyond the original cap but resolve moves it
+        // first; the existence check must retain that exact identity.
+        #expect(group.resolve(nodes).first == last)
+        #expect(group.usable(nodes, displayLabel: label))
+        #expect(calls == 1)
+        let manual = calls
+        group.filter?.exclude = "synthetic"
+        calls = 0
+        #expect(!group.usable(nodes, displayLabel: label))
+        #expect(group.resolve(nodes).isEmpty)
+        #expect(calls == 1)
+        let rejectedFixed = calls
+        group.selected = nil
+        calls = 0
+        #expect(!group.usable(nodes, displayLabel: label))
+        #expect(calls == nameCount)
+        let none = calls
+        group.filter = .init(subscription: id)
+        calls = 0
+        #expect(group.usable(nodes, displayLabel: label))
+        #expect(calls == 0)
+        let noWords = calls
+        group.entry = NodeRef(subscription: id, node: "Missing")
+        calls = 0
+        #expect(!group.usable(nodes, displayLabel: label))
+        #expect(calls == 0)
+        let invalidHop = calls
+        group.entry = last
+        group.selected = last
+        #expect(!group.usable(nodes))
+        #expect(group.resolve(nodes).isEmpty)
+        print("WEAVE_GROUP_USABILITY_LABEL_WORK names=\(nameCount) first=\(first) fixed=\(manual) rejectedFixed=\(rejectedFixed) noMatch=\(none) noWords=\(noWords) invalidHop=\(invalidHop)")
+    }
+
     @Test func allSavedGroupReferencesAreProtectedEvenWhenDisabled() {
         let group = CustomGroup(name: "G")
         let exit = ExitChoice.group(group.id)
