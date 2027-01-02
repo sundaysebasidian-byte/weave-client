@@ -179,6 +179,30 @@ enum ConfigInput<'a>{
     #[cfg(feature="installed-validation")]
     Sealed(&'a SealedConfig),
 }
+/// Contain only the child that this owned fixture is about to exec. A
+/// normal close still uses the existing graceful protocol; abrupt loss
+/// of the spawning parent/thread must not leave a live listener behind.
+/// No allocation/locking/logging in the post-fork pre-exec closure.
+fn contain_owned_child(command:&mut Command){
+    configure_parent_death(command,std::process::id() as nix::libc::pid_t);
+}
+fn configure_parent_death(command:&mut Command,expected:nix::libc::pid_t){
+    use std::os::unix::process::CommandExt;
+    use nix::libc;
+    // SAFETY: after fork the closure invokes only direct kernel/libc
+    // process calls and constructs numeric I/O errors. The PID check
+    // closes the race where the process parent died before prctl.
+    unsafe {
+        command.pre_exec(move ||{
+            if libc::prctl(libc::PR_SET_PDEATHSIG,libc::SIGKILL as libc::c_ulong,
+                0 as libc::c_ulong,0 as libc::c_ulong,0 as libc::c_ulong)!=0{
+                return Err(std::io::Error::last_os_error());
+            }
+            if libc::getppid()!=expected{return Err(std::io::Error::from_raw_os_error(libc::ECHILD));}
+            Ok(())
+        });
+    }
+}
 struct VerifiedCore {
     _isolation: Isolation,
     #[cfg(feature="installed-validation")]
@@ -241,6 +265,7 @@ impl VerifiedCore {
             .current_dir(workspace).arg("-d").arg(workspace).arg("-f").arg(configuration)
             .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
         if test{cmd.arg("-t");}
+        contain_owned_child(&mut cmd);
         Ok(cmd)
     }
 
@@ -704,9 +729,12 @@ impl FixtureSession {
     }
     #[cfg(feature="installed-validation")]
     fn new_installed()->Result<(Self,weave_linux_foundation::local_workspace::TemplateStore,weave_linux_foundation::local_workspace::TemplateSnapshot)>{
+        Self::new_installed_in(Workspace::create()?)
+    }
+    #[cfg(feature="installed-validation")]
+    fn new_installed_in(workspace:Workspace)->Result<(Self,weave_linux_foundation::local_workspace::TemplateStore,weave_linux_foundation::local_workspace::TemplateSnapshot)>{
         use weave_linux_foundation::{fixture_config::FixtureConfig,local_workspace::{TemplateMutation,TemplateStore}};
         let core=VerifiedCore::open_installed(Isolation::verify()?)?;
-        let workspace=Workspace::create()?;
         let store=TemplateStore::new(workspace.0.join("template-data")).map_err(fail)?;
         let empty=store.load().map_err(fail)?;
         let a=FixtureConfig::from_port(42424).map_err(fail)?;
@@ -1140,6 +1168,7 @@ fn validate_installed_descriptor(handle:&weave_linux_custody_check::VerifiedInst
     command.env_clear().env("HOME",workspace).env("PATH","/usr/bin:/bin")
         .current_dir(workspace).arg("-d").arg(workspace).arg("-f").arg(configuration).arg("-t")
         .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    contain_owned_child(&mut command);
     // The checked descriptor remains live in handle throughout spawn/wait.
     // No fallback execution by installed pathname is permitted.
     let child=command.spawn().map_err(|_|"verified descriptor execution refused")?;
@@ -1149,6 +1178,140 @@ fn validate_installed_descriptor(handle:&weave_linux_custody_check::VerifiedInst
     Ok(status.success())
 }
 #[cfg(feature="installed-validation")]
+fn private_death_file(path:&Path)->Result<String>{
+    use std::os::unix::fs::{MetadataExt,OpenOptionsExt};
+    let before=fs::symlink_metadata(path).map_err(fail)?;
+    if !before.is_file()||before.uid()!=10001||before.mode()&0o077!=0||before.nlink()!=1||before.len()>64{
+        return Err("parent-death receipt custody unconfirmed");
+    }
+    let file=fs::OpenOptions::new().read(true)
+        .custom_flags(nix::libc::O_NOFOLLOW|nix::libc::O_NONBLOCK|nix::libc::O_CLOEXEC)
+        .open(path).map_err(fail)?;
+    let opened=file.metadata().map_err(fail)?;
+    let same=|a:&fs::Metadata,b:&fs::Metadata|a.dev()==b.dev()&&a.ino()==b.ino()
+        &&a.mode()==b.mode()&&a.uid()==b.uid()&&a.nlink()==b.nlink()&&a.len()==b.len()
+        &&a.mtime()==b.mtime()&&a.mtime_nsec()==b.mtime_nsec()&&a.ctime()==b.ctime()&&a.ctime_nsec()==b.ctime_nsec();
+    if !same(&before,&opened){return Err("parent-death receipt descriptor changed");}
+    let mut content=String::new();(&file).take(65).read_to_string(&mut content).map_err(fail)?;
+    let after=file.metadata().map_err(fail)?;
+    let path_after=fs::symlink_metadata(path).map_err(fail)?;
+    if !same(&opened,&after)||!same(&after,&path_after)||content.len() as u64!=after.len(){
+        return Err("parent-death receipt changed during read");
+    }
+    Ok(content)
+}
+#[cfg(feature="installed-validation")]
+fn parent_death_held(root:&Path)->Result<()>{
+    let permit=private_death_file(&root.join("installed-parent-death-permit"))?;
+    if permit!=format!("{}\n",nix::unistd::getppid().as_raw()){
+        return Err("parent-death supervisor identity unconfirmed");
+    }
+    let workspace=root.join("installed-parent-death-workspace");
+    fs::DirBuilder::new().mode(0o700).create(&workspace).map_err(fail)?;
+    let (mut session,_,_)=FixtureSession::new_installed_in(Workspace(workspace))?;
+    session.start()?;session.verify()?;
+    let child=session.child.as_ref().ok_or("parent-death held owned core absent")?.1.child.id();
+    installed_private_write(&root.join("installed-parent-death-receipt"),
+        format!("{} {}\n",std::process::id(),child).as_bytes())?;
+    eprintln!("WEAVE_INSTALLED_PARENT_DEATH_HELD actual-verified-own-child");
+    let started=Instant::now();
+    while started.elapsed()<Duration::from_secs(20){
+        if session.poll_exit()?{return Err("held owned core exited before parent loss");}
+        thread::sleep(Duration::from_millis(50));
+    }
+    session.stop()?;
+    Err("parent-death supervisor failed to retire its held parent")
+}
+#[cfg(feature="installed-validation")]
+fn parent_death_acceptance(root:&Path)->Result<()>{
+    use nix::sys::{prctl::{set_child_subreaper,get_child_subreaper},wait::{waitpid,WaitPidFlag,WaitStatus}};
+    use std::os::unix::{fs::MetadataExt,process::ExitStatusExt};
+    if std::env::current_exe().map_err(fail)?!=Path::new("/fixture/installed-validation-check"){
+        return Err("parent-death supervisor executable not admitted");
+    }
+    set_child_subreaper(true).map_err(|_|"private subreaper not available")?;
+    if !get_child_subreaper().map_err(fail)?{return Err("private subreaper unconfirmed");}
+    let permit=root.join("installed-parent-death-permit");
+    let receipt=root.join("installed-parent-death-receipt");
+    let workspace=root.join("installed-parent-death-workspace");
+    if fs::symlink_metadata(&receipt).is_ok()||fs::symlink_metadata(&workspace).is_ok(){
+        return Err("parent-death fixture paths already present");
+    }
+    // Real negative control for the post-fork identity guard. This is
+    // deliberately not an attempt to claim the exact death interleaving:
+    // the impossible expected parent must refuse before any exec.
+    let mut impossible=Command::new("/fixture/installed-validation-check");
+    impossible.env_clear().arg("parent-death-held")
+        .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    configure_parent_death(&mut impossible,0);
+    match impossible.spawn(){
+        Err(error) if error.raw_os_error()==Some(nix::libc::ECHILD)=>{},
+        Ok(child)=>{let mut child=OwnedProcess::new(child);child.stop()?;return Err("wrong-parent pre-exec guard failed");}
+        Err(_)=>return Err("wrong-parent pre-exec guard result unconfirmed"),
+    }
+    println!("WEAVE_INSTALLED_PARENT_DEATH_PREEXEC_GUARD_OK wrong-parent-refused-before-exec");
+    installed_private_write(&permit,format!("{}\n",std::process::id()).as_bytes())?;
+    let mut command=Command::new("/fixture/installed-validation-check");
+    command.env_clear().env("HOME",root.join("home")).env("XDG_CONFIG_HOME",root.join("config"))
+        .env("WEAVE_SMOKE_ROOT",root).env("PATH","/usr/bin:/bin")
+        .current_dir(root).arg("parent-death-held")
+        .stdin(Stdio::null()).stdout(Stdio::inherit()).stderr(Stdio::inherit());
+    contain_owned_child(&mut command);
+    let mut parent=OwnedProcess::new(command.spawn().map_err(fail)?);
+    let expected=parent.child.id();
+    let started=Instant::now();
+    let raw=loop{
+        if parent.poll()?.is_some(){return Err("owned held parent exited before receipt");}
+        if fs::symlink_metadata(&receipt).is_ok(){
+            if let Ok(value)=private_death_file(&receipt){
+                if value.ends_with('\n'){break value;}
+            }
+        }
+        if started.elapsed()>=TIMEOUT{return Err("owned held parent readiness deadline expired");}
+        thread::sleep(Duration::from_millis(25));
+    };
+    let fields=raw.trim_end().split(' ').collect::<Vec<_>>();
+    if fields.len()!=2||fields[0].parse::<u32>().ok()!=Some(expected){
+        return Err("owned held parent receipt identity unconfirmed");
+    }
+    let child=fields[1].parse::<i32>().map_err(fail)?;
+    if child<=1||child as u32==expected{return Err("held core PID invalid");}
+    let status=fs::read_to_string(format!("/proc/{child}/status")).map_err(fail)?;
+    if status.lines().find_map(|line|line.strip_prefix("PPid:").and_then(|v|v.trim().parse::<u32>().ok()))!=Some(expected){
+        return Err("held core not direct child of exact owned parent");
+    }
+    // Only the original Child handle is killed. The adopted core must
+    // receive its own kernel parent-death signal, not one from this test.
+    parent.crash_fixture()?;
+    if parent.exited.and_then(|status|status.signal())!=Some(nix::libc::SIGKILL){
+        return Err("owned parent abrupt signal unconfirmed");
+    }
+    let descendant=Pid::from_raw(child);
+    let started=Instant::now();
+    loop{
+        match waitpid(descendant,Some(WaitPidFlag::WNOHANG)).map_err(fail)?{
+            WaitStatus::Signaled(id,Signal::SIGKILL,_) if id==descendant=>break,
+            WaitStatus::StillAlive if started.elapsed()<TIMEOUT=>thread::sleep(Duration::from_millis(25)),
+            WaitStatus::StillAlive=>{
+                // Failure cleanup only: waitpid proved this is our still
+                // unreaped adopted descendant, so its PID cannot be reused.
+                kill(descendant,Signal::SIGKILL).map_err(fail)?;
+                let _=waitpid(descendant,None).map_err(fail)?;
+                return Err("kernel parent-death child retirement deadline expired");
+            }
+            _=>return Err("owned orphan did not report expected parent-death signal"),
+        }
+    }
+    require_port_free(42424)?;require_port_free(42425)?;
+    if !listener_closed(42424)||!listener_closed(42425){return Err("orphan listener remained");}
+    let info=fs::symlink_metadata(&workspace).map_err(fail)?;
+    if !info.is_dir()||info.uid()!=10001||info.mode()&0o077!=0{return Err("crash workspace custody unconfirmed");}
+    fs::remove_dir_all(&workspace).map_err(fail)?;
+    fs::remove_file(&receipt).map_err(fail)?;fs::remove_file(&permit).map_err(fail)?;
+    println!("WEAVE_INSTALLED_PARENT_DEATH_NATIVE_GREEN exact-parent-sigkill kernel-child-sigkill subreaper-reaped both-ports-free fixture-workspace-cleaned");
+    Ok(())
+}
+#[cfg(feature="installed-validation")]
 pub fn run_installed_validation_acceptance(mode:&str)->FixtureResult<()> {
     use weave_linux_custody_check::{State,verify_installed};
     use weave_linux_foundation::{fixture_config::FixtureConfig,local_workspace::{TemplateStore,TemplateMutation}};
@@ -1156,6 +1319,8 @@ pub fn run_installed_validation_acceptance(mode:&str)->FixtureResult<()> {
     let _isolation=Isolation::verify()?;
     let root=installed_test_root()?;
     if mode=="relay"{return relay_acceptance::run();}
+    if mode=="parent-death"{return parent_death_acceptance(&root);}
+    if mode=="parent-death-held"{return parent_death_held(&root);}
     if mode=="lifecycle"{
         let (mut session,store,saved)=FixtureSession::new_installed()?;
         println!("WEAVE_INSTALLED_LIFECYCLE_SOURCE_OK exact-saved-two-typed-profiles descriptor-custody");

@@ -30,3 +30,26 @@ shrink and reseal refusal, mutable direct-profile pathname refusal, source drift
 refusal before spawn, restored normal actual validation and startup, and closed
 anonymous descriptors on session retirement. These are acceptance gates, not a
 claim about arbitrary same-user adversaries or production configuration safety.
+
+### Abrupt owner-loss containment (private candidate)
+
+Every existing fixture-owned core spawn arms the ordinary Linux parent-death
+signal in the child before exec and checks that its process parent has not
+already changed. Abrupt owner loss uses SIGKILL; normal requested stop still
+uses the existing graceful direct-child retirement. No arbitrary process/PID
+interface, privilege increase, system service, production route or default
+application execution is added. Linux parent-death semantics refer to the
+spawning thread, and set-ID/capability transitions can clear the setting; the
+fixed nonprivileged installed artifact and actual acceptance are the present
+scope, not a universal process-supervision guarantee.
+
+The isolated installed checker acts as a private child subreaper solely for a
+crash case. It admits one exact owned held parent that starts and verifies its
+own known local core; verifies the direct relationship, kills that parent via
+its unreaped Child handle, and requires the kernel to kill the orphaned exact
+core without a test signal. It reaps that adopted child, confirms both known
+loopback ports free, and removes only its private crash workspace and receipt.
+The intentional path does not claim automatic production disk recovery.
+
+References: https://man7.org/linux/man-pages/man2/PR_SET_PDEATHSIG.2const.html
+and https://man7.org/linux/man-pages/man2/PR_SET_CHILD_SUBREAPER.2const.html .
