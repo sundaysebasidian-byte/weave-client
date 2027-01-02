@@ -12,7 +12,8 @@ javac --release 8 -classpath "$sdk" -d "$dst/classes" validation/vpn/VpnProbe.ja
     "$dst"/classes/io/weave/lab/*.class
 "$tools/aapt2" link --manifest validation/vpn/AndroidManifest.xml -I "$sdk" -o "$dst/base.apk"
 cp target/x86_64-linux-android/release/examples/{libprobe.so,libweave_lab.so} "$dst/lib/x86_64/"
-timeout=60
+duration=${WEAVE_DEVICE_SECONDS:-0}
+timeout=$((60 + duration))
 if [[ "${1:-}" == --compare ]]; then
     timeout=240
     python3 validation/tun_compare.py --android-prepare
@@ -39,7 +40,7 @@ if [[ "${1:-}" == --compare ]]; then
     done
 else
     mkdir -p "$dst/assets"
-    printf '%s\n' "$1" > "$dst/assets/tls-port"
+    printf '%s\n%s\n' "$1" "$duration" > "$dst/assets/tls-port"
     cp "$2" "$dst/assets/lab.der"
 fi
 (
@@ -55,15 +56,15 @@ adb install --no-incremental -t "$dst/probe.apk"
 adb shell appops set io.weave.lab ACTIVATE_VPN allow
 adb shell appops get io.weave.lab ACTIVATE_VPN | tee "$dst/vpn-approval.log"
 grep -q 'ACTIVATE_VPN: allow' "$dst/vpn-approval.log"
+adb logcat -s WeaveTunTest:I AndroidRuntime:E System.out:I > "$dst/output.log" &
+logger=$!
+trap 'if kill -0 "$logger" 2>/dev/null; then kill "$logger"; fi' EXIT
 adb shell am start -W -n io.weave.lab/.VpnProbe
-for ((tick=0; tick<timeout; tick++)); do
-    adb logcat -d -s WeaveTunTest:I AndroidRuntime:E > "$dst/output.log"
+deadline=$((SECONDS + timeout))
+while ((SECONDS < deadline)); do
     if grep -Eq 'TUN_DEVICE_OK|TUN_FAILED|Process: io.weave.lab' "$dst/output.log"; then break; fi
-    sleep 1
+    if ((duration > 60)); then sleep 10; else sleep 1; fi
 done
-cat "$dst/output.log"
-if [[ "${1:-}" != --compare ]]; then
-    adb logcat -d -s System.out:I | grep TUN_HANDSHAKE
-fi
+grep -E 'WeaveTunTest|AndroidRuntime|TUN_HANDSHAKE' "$dst/output.log"
 grep -q 'TUN_DEVICE_OK Android' "$dst/output.log"
 adb shell am force-stop io.weave.lab

@@ -72,3 +72,17 @@ jobs:
           else
             python validation/steady.py
           fi
+  live-android:
+    if: contains(github.event.head_commit.message, '[live-android]') || contains(github.event.head_commit.message, '[live-test]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    env:
+      WEAVE_DEVICE_SECONDS: ${{ contains(github.event.head_commit.message, '[live-test]') && '17280' || '70' }}
+    steps:
+      - *checkout
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: platform-tools
+          cmdline-tools-version: '15859902'
+      - name: Drive VpnService, protected sockets and authenticated split DNS
+        run: bash validation/android.sh --vpn

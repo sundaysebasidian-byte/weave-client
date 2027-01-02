@@ -134,10 +134,11 @@ public final class VpnProbe extends Activity {
                         .addAddress("fdfe:dcba:9876:1::1", 112).addRoute("fdfe:dcba:9876:1::", 112)
                         .establish()) {
                         require(device != null, "VPN not established");
-                        int port;
+                        int port, seconds;
                         try (BufferedReader in = new BufferedReader(new InputStreamReader(getAssets().open("tls-port"), StandardCharsets.US_ASCII));
                              InputStream root = getAssets().open("lab.der")) {
                             port = Integer.parseInt(in.readLine());
+                            seconds = Integer.parseInt(in.readLine());
                             DnsTls.testRoot(root);
                         }
                         AtomicInteger approved = new AtomicInteger();
@@ -156,13 +157,19 @@ public final class VpnProbe extends Activity {
                             return true;
                         });
                         try {
-                            test(device.getFd(), waitForAdapter(), port);
+                            test(device.getFd(), waitForAdapter(), port, seconds);
                         } finally {
                             DnsTls.protection(null, null);
                             Log.i(TAG, "TUN_PROTECTED sockets=" + approved.get() + " tls=" + secure.get());
                         }
                         require(secure.get() == 2, "expected one protected socket per encrypted upstream");
-                        require(approved.get() == 6, "TCP, UDP and DNS protection");
+                        if (seconds == 0) {
+                            require(approved.get() == 6, "TCP, UDP and DNS protection");
+                        } else {
+                            require(approved.get() >= 9 + seconds, "live socket protection");
+                            Log.i(TAG, "DEVICE_LOAD_OK platform=Android seconds=" + seconds
+                                + " authenticated=2 messages=" + 4 * seconds);
+                        }
                     }
                     Log.i(TAG, "TUN_DEVICE_OK Android ipv4 ipv6 dns tcp udp VpnService");
                 } catch (Throwable failure) {
@@ -193,7 +200,7 @@ public final class VpnProbe extends Activity {
         return Arrays.copyOf(reply.getData(), reply.getLength());
     }
 
-    private static void traffic(Network net, boolean v6, int tcp, int udp) throws IOException {
+    private static InetAddress traffic(Network net, boolean v6, int tcp, int udp) throws IOException {
         InetAddress dns = InetAddress.getByName(v6 ? "fdfe:dcba:9876:1::2" : "198.18.0.2");
         byte[] q = {1,2,1,0,0,1,0,0,0,0,0,0,4,'i','t','e','m',4,'t','e','s','t',0,0,1,0,1};
         if (v6) q[24] = 28;
@@ -252,6 +259,7 @@ public final class VpnProbe extends Activity {
             require(in.read() == 99 && in.read() == -1, "TCP half close");
         }
         Log.i(TAG, "TUN_TRAFFIC v" + (v6 ? 6 : 4) + " tcp_bytes=" + SIZE + " udp=7 max_udp=6153 half_close=ok");
+        return mapped;
     }
 
     private static void checkAnswer(byte[] q, byte[] reply, byte[] address) {
@@ -263,62 +271,167 @@ public final class VpnProbe extends Activity {
             "TLS answer length=" + reply.length + " rcode=" + (reply[3] & 15));
     }
 
-    private static long encrypted(Network net, boolean http) throws IOException {
-        InetAddress dns = InetAddress.getByName(http ? "198.18.0.2" : "fdfe:dcba:9876:1::2");
-        long[] times = new long[DOMAINS];
-        byte[] v4 = {127,0,0,1};
-        byte[] v6 = new byte[16];
-        v6[15] = 1;
-        long sent = 0;
-        try (DatagramSocket udp = new DatagramSocket(); Socket tcp = connect(net, dns, 53)) {
-            net.bindSocket(udp);
-            udp.setSoTimeout(WAIT);
-            udp.connect(dns, 53);
+    private static DatagramSocket datagram(Network net, InetAddress host, int port) throws IOException {
+        DatagramSocket socket = new DatagramSocket();
+        net.bindSocket(socket);
+        socket.setSoTimeout(WAIT);
+        socket.connect(host, port);
+        return socket;
+    }
+
+    private static final class Encrypted implements AutoCloseable {
+        final boolean http;
+        final DatagramSocket udp;
+        final Socket tcp;
+        final DataInputStream in;
+        final OutputStream out;
+        long sent;
+
+        Encrypted(Network net, boolean http) throws IOException {
+            this.http = http;
+            InetAddress gateway = InetAddress.getByName(http ? "198.18.0.2" : "fdfe:dcba:9876:1::2");
+            udp = datagram(net, gateway, 53);
+            tcp = connect(net, gateway, 53);
             tcp.setTcpNoDelay(true);
-            OutputStream out = tcp.getOutputStream();
-            DataInputStream in = new DataInputStream(tcp.getInputStream());
-            for (int i = 0; i < DOMAINS; i++) {
-                byte[] q = {1,(byte)i,1,0,0,1,0,0,0,0,0,0,4,'n','a','a',(byte)('a' + i%26),
-                    3,'d','o',(byte)(http ? 'h' : 't'),4,'t','e','s','t',0,0,1,0,1};
-                q[15] = (byte)('a' + i/26);
-                long start = System.nanoTime();
-                checkAnswer(q, exchange(udp, q), v4);
-                times[i] = (System.nanoTime() - start) / 1000;
-                // The second family was resolved on the same TLS stream. Query
-                // through the other downstream transport to exercise cache sharing.
-                q[0] = 2;
-                q[q.length-3] = 28;
-                byte[] frame = new byte[q.length+2];
-                frame[1] = (byte)q.length;
-                System.arraycopy(q, 0, frame, 2, q.length);
-                out.write(frame);
-                sent += frame.length;
-                byte[] response = new byte[in.readUnsignedShort()];
-                in.readFully(response);
-                checkAnswer(q, response, v6);
-            }
+            out = tcp.getOutputStream();
+            in = new DataInputStream(tcp.getInputStream());
+        }
+
+        long query(int i) throws IOException {
+            byte[] q = {1,(byte)i,1,0,0,1,0,0,0,0,0,0,4,'n',(byte)('a'+i/676),
+                (byte)('a'+i/26%26),(byte)('a'+i%26),3,'d','o',(byte)(http ? 'h' : 't'),
+                4,'t','e','s','t',0,0,1,0,1};
+            long start = System.nanoTime();
+            checkAnswer(q, exchange(udp, q), new byte[]{127,0,0,1});
+            long elapsed = (System.nanoTime() - start) / 1000;
+            // Request the other family through the other downstream transport.
+            q[0] = 2;
+            q[q.length-3] = 28;
+            byte[] frame = new byte[q.length+2];
+            frame[1] = (byte)q.length;
+            System.arraycopy(q, 0, frame, 2, q.length);
+            out.write(frame);
+            sent += frame.length;
+            byte[] response = new byte[in.readUnsignedShort()];
+            in.readFully(response);
+            byte[] v6 = new byte[16];
+            v6[15] = 1;
+            checkAnswer(q, response, v6);
+            return elapsed;
+        }
+
+        void latency() throws IOException {
+            long[] times = new long[DOMAINS];
+            for (int i = 0; i < DOMAINS; i++) times[i] = query(i);
+            Arrays.sort(times, 1, DOMAINS);
+            Log.i(TAG, "TUN_ENCRYPTED " + (http ? "DoH" : "DoT") + " domains=" + DOMAINS
+                + " first_us=" + times[0] + " warm_p50_us=" + times[16] + " warm_p95_us=" + times[31]);
+        }
+
+        void finishQueries() throws IOException {
             tcp.shutdownOutput();
             require(in.read() == -1, "encrypted TCP DNS EOF");
         }
-        Arrays.sort(times, 1, DOMAINS);
-        Log.i(TAG, "TUN_ENCRYPTED " + (http ? "DoH" : "DoT") + " domains=" + DOMAINS
-            + " first_us=" + times[0] + " warm_p50_us=" + times[16] + " warm_p95_us=" + times[31]);
-        return sent;
+
+        public void close() throws IOException {
+            udp.close();
+            tcp.close();
+        }
     }
 
-    private static void test(int fd, Network net, int port) throws Exception {
-        ExecutorService tasks = Executors.newFixedThreadPool(4);
+    private static void echo(Socket peer) throws IOException {
+        try (Socket socket = peer) {
+            socket.setSoTimeout(WAIT);
+            InputStream in = socket.getInputStream();
+            OutputStream out = socket.getOutputStream();
+            byte[] data = new byte[32768];
+            int n;
+            while ((n = in.read(data)) != -1) out.write(data, 0, n);
+            out.write(99);
+        }
+    }
+
+    private static void streamRound(Socket socket, byte[] data, boolean finish) throws IOException {
+        socket.getOutputStream().write(data);
+        if (finish) socket.shutdownOutput();
+        byte[] reply = new byte[data.length];
+        DataInputStream in = new DataInputStream(socket.getInputStream());
+        in.readFully(reply);
+        require(Arrays.equals(data, reply), "live TCP content");
+        if (finish) require(in.read() == 99 && in.read() == -1, "live TCP EOF");
+    }
+
+    private static String usage() throws IOException {
+        try (BufferedReader reader = new BufferedReader(new FileReader("/proc/self/status"))) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                if (line.startsWith("VmRSS:")) return "rss_kib=" + line.trim().split("\\s+")[1]
+                    + " fds=" + new File("/proc/self/fd").list().length;
+            }
+        }
+        throw new IOException("missing process memory sample");
+    }
+
+    private static void live(Network net, int seconds, InetAddress v4, InetAddress v6,
+                             int tcp, int udp, Encrypted dot, Encrypted doh) throws Exception {
+        byte[] data = new byte[6279];
+        for (int i = 0; i < data.length; ++i) data[i] = (byte)(i % 251);
+        try (Socket persistent = connect(net, v4, tcp);
+             DatagramSocket a = datagram(net, v4, udp);
+             DatagramSocket b = datagram(net, v6, udp)) {
+            long origin = System.nanoTime();
+            long[] samples = new long[120];
+            int n = 0;
+            for (int i = 0; i < seconds; i++) {
+                samples[n++] = dot.query(i);
+                samples[n++] = doh.query(i);
+                data[0] = (byte)i;
+                data[1] = (byte)(i >> 8);
+                byte[] small = Arrays.copyOf(data, 1280);
+                byte[] large = Arrays.copyOf(data, 6153);
+                byte[] first = (i & 1) == 0 ? small : large;
+                byte[] second = (i & 1) == 0 ? large : small;
+                require(Arrays.equals(first, exchange(a, first)), "live UDP v4");
+                require(Arrays.equals(second, exchange(b, second)), "live UDP v6");
+                streamRound(persistent, data, false);
+                try (Socket socket = connect(net, v6, tcp)) {
+                    streamRound(socket, data, true);
+                }
+                int done = i + 1;
+                if (done == 1 || done % 60 == 0 || done == seconds) {
+                    Arrays.sort(samples, 0, n);
+                    Log.i(TAG, "DEVICE_TICK seconds=" + done + " " + usage() + " tcp=" + done * 2
+                        + " udp=" + done * 2 + " dns=" + done * 4 + " miss_p50_us=" + samples[(n-1)/2]
+                        + " miss_p95_us=" + samples[(95*n-1)/100] + " miss_max_us=" + samples[n-1]);
+                    n = 0;
+                }
+                TimeUnit.NANOSECONDS.sleep(origin + TimeUnit.SECONDS.toNanos(done) - System.nanoTime());
+            }
+            persistent.shutdownOutput();
+            InputStream tail = persistent.getInputStream();
+            require(tail.read() == 99 && tail.read() == -1, "live persistent EOF");
+            long ms = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - origin);
+            require(ms >= seconds * 1000L, "short device run");
+            Log.i(TAG, "DEVICE_LOAD_ELAPSED millis=" + ms);
+        }
+    }
+
+    private static void test(int fd, Network net, int port, int seconds) throws Exception {
+        ExecutorService tasks = Executors.newFixedThreadPool(5);
         InetAddress local = InetAddress.getByName("127.0.0.1");
         try (DatagramSocket dns = new DatagramSocket(0, local);
              ServerSocket tcp = new ServerSocket(0, 8, local);
              DatagramSocket udp = new DatagramSocket(0, local)) {
-            dns.setSoTimeout(WAIT);
+            dns.setSoTimeout(seconds == 0 ? WAIT : 75000);
             tcp.setSoTimeout(WAIT);
             udp.setSoTimeout(WAIT);
             Future<?> resolve = tasks.submit(() -> {
-                for (int i = 0; i < 2; i++) {
+                int total = 0;
+                for (;;) {
                     DatagramPacket query = new DatagramPacket(new byte[512], 512);
                     dns.receive(query);
+                    if (query.getLength() == 1 && query.getSocketAddress().equals(udp.getLocalSocketAddress())) break;
+                    total++;
                     require(query.getLength() == 27 && query.getData()[24] == 1, "A question");
                     byte[] answer = Arrays.copyOf(query.getData(), 43);
                     answer[2] = (byte)129;
@@ -328,10 +441,12 @@ public final class VpnProbe extends Activity {
                     System.arraycopy(rr, 0, answer, 27, rr.length);
                     dns.send(new DatagramPacket(answer, answer.length, query.getSocketAddress()));
                 }
+                require(seconds == 0 ? total == 2 : total >= 2, "plain DNS query count");
+                Log.i(TAG, "TUN_PLAIN_DNS requests=" + total);
                 return null;
             });
             Future<?> datagrams = tasks.submit(() -> {
-                for (int i = 0; i < 14; ++i) {
+                for (int i = 0; i < 14 + seconds * 2; ++i) {
                     DatagramPacket packet = new DatagramPacket(new byte[8192], 8192);
                     udp.receive(packet);
                     udp.send(packet);
@@ -339,16 +454,13 @@ public final class VpnProbe extends Activity {
                 return null;
             });
             Future<?> streams = tasks.submit(() -> {
-                for (int i = 0; i < 2; ++i) {
-                    try (Socket socket = tcp.accept()) {
-                        socket.setSoTimeout(WAIT);
-                        InputStream in = socket.getInputStream();
-                        OutputStream out = socket.getOutputStream();
-                        byte[] data = new byte[32768];
-                        int n;
-                        while ((n = in.read(data)) != -1) out.write(data, 0, n);
-                        out.write(99);
-                    }
+                echo(tcp.accept());
+                echo(tcp.accept());
+                if (seconds > 0) {
+                    Socket first = tcp.accept();
+                    Future<?> persistent = tasks.submit(() -> { echo(first); return null; });
+                    for (int i = 0; i < seconds; i++) echo(tcp.accept());
+                    persistent.get();
                 }
                 return null;
             });
@@ -369,12 +481,23 @@ public final class VpnProbe extends Activity {
             long[] stats;
             long tcpDns;
             try {
-                traffic(net, false, tcp.getLocalPort(), udp.getLocalPort());
-                traffic(net, true, tcp.getLocalPort(), udp.getLocalPort());
-                resolve.get();
+                InetAddress v4 = traffic(net, false, tcp.getLocalPort(), udp.getLocalPort());
+                InetAddress v6 = traffic(net, true, tcp.getLocalPort(), udp.getLocalPort());
+                try (Encrypted dot = new Encrypted(net, false); Encrypted doh = new Encrypted(net, true)) {
+                    if (seconds == 0) {
+                        dot.latency();
+                        doh.latency();
+                    } else {
+                        live(net, seconds, v4, v6, tcp.getLocalPort(), udp.getLocalPort(), dot, doh);
+                    }
+                    dot.finishQueries();
+                    doh.finishQueries();
+                    tcpDns = dot.sent + doh.sent;
+                }
                 datagrams.get();
                 streams.get();
-                tcpDns = encrypted(net, false) + encrypted(net, true);
+                udp.send(new DatagramPacket(new byte[1], 1, dns.getLocalSocketAddress()));
+                resolve.get();
                 Thread.sleep(150);
             } finally {
                 stop.set(true);
@@ -384,7 +507,11 @@ public final class VpnProbe extends Activity {
                     Log.i(TAG, "TUN_STATS " + Arrays.toString(stats));
                 }
             }
-            long[] expected = {0, 0, 0, 0, 2L * SIZE + 116 + tcpDns, 2L * SIZE + 2, 14, 14, 0, 8 + DOMAINS * 4};
+            long sent = 2L * SIZE + 2L * 6279 * seconds;
+            int packets = 14 + seconds * 2;
+            int queries = 8 + 4 * (seconds == 0 ? DOMAINS : seconds);
+            long[] expected = {0, 0, 0, 0, sent + 116 + tcpDns, sent + 2 + (seconds > 0 ? seconds + 1 : 0),
+                packets, packets, 0, queries};
             require(Arrays.equals(Arrays.copyOf(stats, expected.length), expected), "counts");
         } finally {
             tasks.shutdownNow();

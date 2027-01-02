@@ -15,6 +15,8 @@ import threading
 import time
 
 
+DEVICE = int(os.environ.get("WEAVE_DEVICE_SECONDS", "0"))
+assert 0 <= DEVICE <= 17280
 CYCLES = int(os.environ.get("WEAVE_TLS_CYCLES", "0"))
 assert 0 <= CYCLES <= 17280 and CYCLES % 2 == 0
 
@@ -232,7 +234,7 @@ def run(directory, server):
     else:
         linux(port, directory / "lab.ca")
         return
-    subprocess.run(command, check=True, timeout=90 + CYCLES*1.2)
+    subprocess.run(command, check=True, timeout=150 + (DEVICE if sys.argv[1:] == ["vpn"] else CYCLES)*1.2)
 
 
 if __name__ == "__main__":
@@ -244,7 +246,8 @@ if __name__ == "__main__":
             server.shutdown()
             print("TLS_FIXTURE", dict(server.counts), flush=True)
         if sys.argv[1:] == ["vpn"]:
-            assert server.counts == {"authenticated": 2, "DoH1": 33, "DoH28": 33, "DoT1": 33, "DoT28": 33}
+            n = DEVICE or 33
+            assert server.counts == {"authenticated": 2, "DoH1": n, "DoH28": n, "DoT1": n, "DoT28": n}
             sys.exit(0)
         expected = 9 + 14 + 66 + CYCLES
         handshakes = server.counts.pop("authenticated")
