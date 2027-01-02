@@ -564,7 +564,14 @@ fn detached_checked_manual_selection_snapshot() {
                 for (group, member) in batch {
                     changed |= sequential.select(group, member).unwrap();
                 }
-                for order in [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]] {
+                for order in [
+                    [0, 1, 2],
+                    [0, 2, 1],
+                    [1, 0, 2],
+                    [1, 2, 0],
+                    [2, 0, 1],
+                    [2, 1, 0],
+                ] {
                     let ordered = order.map(|i| batch[i]);
                     let result = original.with_checked_selections(&ordered).unwrap();
                     assert_eq!(result.is_some(), changed);
@@ -594,20 +601,31 @@ fn detached_checked_manual_selection_snapshot() {
 #[test]
 fn detached_checked_manual_selection_refusals_are_atomic() {
     use weave_core::{InvalidSelection, SelectionBatchError, MAX_SELECTION_BATCH};
-    let original = Policy::compile("SELECT,main,child,REJECT\nSELECT,child,REJECT,DIRECT\nMATCH,main").unwrap();
+    let original =
+        Policy::compile("SELECT,main,child,REJECT\nSELECT,child,REJECT,DIRECT\nMATCH,main")
+            .unwrap();
     let assert_error = |batch: &[(&str, &str)], expected| {
-        assert_eq!(original.with_checked_selections(batch).err(), Some(expected));
+        assert_eq!(
+            original.with_checked_selections(batch).err(),
+            Some(expected)
+        );
         assert_eq!(original.selected("main"), Some("child"));
         assert_eq!(original.selected("child"), Some("REJECT"));
         assert_eq!(original.route("fixed.test", 443), Some("REJECT"));
     };
     assert_error(
         &[("child", "DIRECT"), ("missing", "DIRECT")],
-        SelectionBatchError::Invalid { index: 2, reason: InvalidSelection::Group },
+        SelectionBatchError::Invalid {
+            index: 2,
+            reason: InvalidSelection::Group,
+        },
     );
     assert_error(
         &[("child", "DIRECT"), ("main", "DIRECT")],
-        SelectionBatchError::Invalid { index: 2, reason: InvalidSelection::Member },
+        SelectionBatchError::Invalid {
+            index: 2,
+            reason: InvalidSelection::Member,
+        },
     );
     assert_error(
         &[("child", "DIRECT"), ("child", "DIRECT")],
@@ -635,6 +653,10 @@ fn detached_checked_manual_selection_refusals_are_atomic() {
     let original = Policy::compile(&config).unwrap();
     let batch: Vec<_> = names.iter().map(|name| (name.as_str(), "DIRECT")).collect();
     let staged = original.with_checked_selections(&batch).unwrap().unwrap();
-    assert!(names.iter().all(|name| staged.selected(name) == Some("DIRECT")));
-    assert!(names.iter().all(|name| original.selected(name) == Some("REJECT")));
+    assert!(names
+        .iter()
+        .all(|name| staged.selected(name) == Some("DIRECT")));
+    assert!(names
+        .iter()
+        .all(|name| original.selected(name) == Some("REJECT")));
 }

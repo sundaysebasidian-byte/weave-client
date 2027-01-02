@@ -150,11 +150,7 @@ impl Policy {
         Some(self.rules.name(self.choices[index].member))
     }
 
-    fn selection(
-        &self,
-        group: &str,
-        member: &str,
-    ) -> Result<(usize, usize), InvalidSelection> {
+    fn selection(&self, group: &str, member: &str) -> Result<(usize, usize), InvalidSelection> {
         let index = self
             .rules
             .groups
@@ -196,12 +192,12 @@ impl Policy {
             if group.len() > 2048 || member.len() > 2048 {
                 return Err(SelectionBatchError::TooLong(position));
             }
-            let (index, id) = self
-                .selection(group, member)
-                .map_err(|reason| SelectionBatchError::Invalid {
-                    index: position,
-                    reason,
-                })?;
+            let (index, id) =
+                self.selection(group, member)
+                    .map_err(|reason| SelectionBatchError::Invalid {
+                        index: position,
+                        reason,
+                    })?;
             if validated.iter().any(|&(old, _)| old == index) {
                 return Err(SelectionBatchError::Duplicate(position));
             }
