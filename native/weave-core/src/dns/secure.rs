@@ -220,26 +220,27 @@ impl Secure {
         let mut session = self.start(server, &request, deadline)?;
         // RFC 7858 §3.3: replies can arrive in either order. Decode verifies
         // each question's name, type and class as well as its distinct ID.
-        let first = read_dot(&mut session.reader)?;
-        let reverse = first[..2] == id6;
-        let (id, kind) = if reverse {
-            (id6, packet::AAAA)
-        } else {
-            (id4, packet::A)
-        };
-        let one = packet::decode(&first, id, name, kind)?;
+        let (one, reverse) = read_dot(&mut session.reader, |first| {
+            let reverse = first[..2] == id6;
+            let (id, kind) = if reverse {
+                (id6, packet::AAAA)
+            } else {
+                (id4, packet::A)
+            };
+            Ok((packet::decode(first, id, name, kind)?, reverse))
+        })?;
         if matches!(one, Reply::Truncated) {
             return Err(invalid());
         }
-        drop(first);
         remaining(deadline)?;
-        let second = read_dot(&mut session.reader)?;
         let (id, kind) = if reverse {
             (id4, packet::A)
         } else {
             (id6, packet::AAAA)
         };
-        let two = packet::decode(&second, id, name, kind)?;
+        let two = read_dot(&mut session.reader, |data| {
+            packet::decode(data, id, name, kind)
+        })?;
         if matches!(two, Reply::Truncated) {
             return Err(invalid());
         }
@@ -320,7 +321,9 @@ impl Secure {
         let (reply, keep) = if self.path.is_some() {
             http_answer(&mut session, name, kind)?
         } else {
-            let reply = packet::decode(&read_dot(&mut session.reader)?, id, name, kind)?;
+            let reply = read_dot(&mut session.reader, |data| {
+                packet::decode(data, id, name, kind)
+            })?;
             if matches!(reply, Reply::Truncated) {
                 return Err(invalid());
             }
@@ -346,28 +349,47 @@ impl Secure {
     }
 }
 
-fn read_dot(stream: &mut impl Read) -> io::Result<Vec<u8>> {
+fn read_dot<T>(
+    stream: &mut impl BufRead,
+    decode: impl FnOnce(&[u8]) -> io::Result<T>,
+) -> io::Result<T> {
     let mut size = [0; 2];
     stream.read_exact(&mut size)?;
-    read_body(stream, u16::from_be_bytes(size) as usize)
+    read_body(stream, u16::from_be_bytes(size) as usize, decode)
 }
 
 fn invalid() -> io::Error {
     ErrorKind::InvalidData.into()
 }
 
-fn read_body(reader: &mut impl Read, n: usize) -> io::Result<Vec<u8>> {
+fn read_body<T>(
+    reader: &mut impl BufRead,
+    n: usize,
+    decode: impl FnOnce(&[u8]) -> io::Result<T>,
+) -> io::Result<T> {
     if !(12..=65535).contains(&n) {
         return Err(invalid());
     }
+    // One TLS read often contains the complete response and part of the
+    // next one. Borrow only this message and leave the next frame intact.
+    let bytes = reader.fill_buf()?;
+    if bytes.len() >= n {
+        let value = decode(&bytes[..n])?;
+        reader.consume(n);
+        return Ok(value);
+    }
     let mut data = vec![0; n];
     reader.read_exact(&mut data)?;
-    Ok(data)
+    decode(&data)
 }
 
-fn line(reader: &mut impl BufRead, budget: &mut usize) -> io::Result<String> {
-    let mut line = String::new();
-    *budget -= reader.take(*budget as u64).read_line(&mut line)?;
+fn line<'a>(
+    reader: &mut impl BufRead,
+    budget: &mut usize,
+    line: &'a mut String,
+) -> io::Result<&'a mut str> {
+    line.clear();
+    *budget -= reader.take(*budget as u64).read_line(line)?;
     if !line.ends_with("\r\n") {
         return Err(invalid());
     }
@@ -381,8 +403,7 @@ struct Freshness {
 }
 
 fn http_answer(session: &mut Session, name: &str, kind: u16) -> io::Result<(Reply, bool)> {
-    let (body, fresh, keep) = response(&mut session.reader)?;
-    let mut reply = packet::decode(&body, [0; 2], name, kind)?;
+    let (mut reply, fresh, keep) = response(&mut session.reader, name, kind)?;
     match &mut reply {
         Reply::Answer(_, ttl) | Reply::Negative(ttl, _) | Reply::Alias(_, ttl) => {
             *ttl = (*ttl).min(fresh.max_age).saturating_sub(fresh.age)
@@ -393,9 +414,15 @@ fn http_answer(session: &mut Session, name: &str, kind: u16) -> io::Result<(Repl
     Ok((reply, keep))
 }
 
-fn response(mut reader: impl BufRead) -> io::Result<(Vec<u8>, Freshness, bool)> {
+fn response(
+    mut reader: impl BufRead,
+    name: &str,
+    kind: u16,
+) -> io::Result<(Reply, Freshness, bool)> {
+    let decode = |body: &[u8]| packet::decode(body, [0; 2], name, kind);
+    let mut buf = String::with_capacity(64);
     let mut budget = 16384;
-    let status = line(&mut reader, &mut budget)?;
+    let status = line(&mut reader, &mut budget, &mut buf)?;
     if !status.starts_with("HTTP/1.1 200 ") {
         return Err(invalid());
     }
@@ -406,35 +433,29 @@ fn response(mut reader: impl BufRead) -> io::Result<(Vec<u8>, Freshness, bool)> 
     let mut age = None;
     let mut max_age = u32::MAX;
     loop {
-        let header = line(&mut reader, &mut budget)?;
+        let header = line(&mut reader, &mut budget, &mut buf)?;
         if header.is_empty() {
             break;
         }
+        // All fields and directives consumed here are ASCII case insensitive.
+        header.make_ascii_lowercase();
         let (key, value) = header.split_once(':').ok_or_else(invalid)?;
         if !key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') || key.is_empty() {
             return Err(invalid());
         }
         let value = value.trim_matches([' ', '\t']);
-        match key.to_ascii_lowercase().as_str() {
-            "content-type" if !dns && value.eq_ignore_ascii_case("application/dns-message") => {
-                dns = true
-            }
+        match key {
+            "content-type" if !dns && value == "application/dns-message" => dns = true,
             "content-length" if length.is_none() && value.bytes().all(|b| b.is_ascii_digit()) => {
                 length = Some(value.parse().map_err(|_| invalid())?)
             }
-            "transfer-encoding" if !chunked && value.eq_ignore_ascii_case("chunked") => {
-                chunked = true
-            }
+            "transfer-encoding" if !chunked && value == "chunked" => chunked = true,
             "age" if age.is_none() => age = Some(value.parse::<u32>().map_err(|_| invalid())?),
-            "connection" => {
-                keep &= !value
-                    .split(',')
-                    .any(|k| k.trim().eq_ignore_ascii_case("close"))
-            }
+            "connection" => keep &= !value.split(',').any(|k| k.trim() == "close"),
             "cache-control" => {
                 for directive in value.split(',') {
-                    let directive = directive.trim().to_ascii_lowercase();
-                    let (key, value) = directive.split_once('=').unwrap_or((&directive, ""));
+                    let directive = directive.trim();
+                    let (key, value) = directive.split_once('=').unwrap_or((directive, ""));
                     match key.trim_end() {
                         "no-cache" | "no-store" => max_age = 0,
                         "max-age" => {
@@ -462,20 +483,20 @@ fn response(mut reader: impl BufRead) -> io::Result<(Vec<u8>, Freshness, bool)> 
         max_age,
     };
     if let Some(n) = length {
-        return Ok((read_body(&mut reader, n)?, fresh, keep));
+        return Ok((read_body(&mut reader, n, decode)?, fresh, keep));
     }
     let mut body = Vec::new();
     loop {
-        let size = line(&mut reader, &mut budget)?;
+        let size = line(&mut reader, &mut budget, &mut buf)?;
         if !size.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err(invalid());
         }
-        let n = u16::from_str_radix(&size, 16).map_err(|_| invalid())? as usize;
+        let n = u16::from_str_radix(size, 16).map_err(|_| invalid())? as usize;
         if n == 0 {
-            if body.len() < 12 || !line(&mut reader, &mut budget)?.is_empty() {
+            if body.len() < 12 || !line(&mut reader, &mut budget, &mut buf)?.is_empty() {
                 return Err(invalid());
             }
-            return Ok((body, fresh, keep));
+            return Ok((decode(&body)?, fresh, keep));
         }
         let start = body.len();
         if start + n > 65535 {
@@ -483,7 +504,7 @@ fn response(mut reader: impl BufRead) -> io::Result<(Vec<u8>, Freshness, bool)> 
         }
         body.resize(start + n, 0);
         reader.read_exact(&mut body[start..])?;
-        if !line(&mut reader, &mut budget)?.is_empty() {
+        if !line(&mut reader, &mut budget, &mut buf)?.is_empty() {
             return Err(invalid());
         }
     }
