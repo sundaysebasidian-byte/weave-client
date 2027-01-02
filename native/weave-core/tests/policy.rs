@@ -221,3 +221,84 @@ fn generated_port_transport_conjunction_matches_existing_order() {
         );
     }
 }
+
+#[test]
+fn generated_domain_conjunctions_keep_first_match_and_name_boundaries() {
+    use weave_core::Network::{Tcp, Udp};
+    let policy = Policy::compile(
+        "DOMAIN,first.test,DIRECT
+        AND,((DOMAIN,first.test),(NETWORK,UDP)),REJECT
+        AND,((DOMAIN,Exact.Test.),(DST-PORT,443),(NETWORK,TCP)),REJECT
+        AND,((DOMAIN-SUFFIX,local.test),(NETWORK,UDP)),REJECT
+        AND,((DOMAIN-KEYWORD,frag),(DST-PORT,1000-1003/65535)),REJECT
+        DOMAIN,exact.test,DIRECT
+        DST-PORT,8000,REJECT
+        AND,((DOMAIN,late.test),(DST-PORT,8000)),DIRECT
+        MATCH,DIRECT",
+    )
+    .unwrap();
+    for (host, port, protocol, expected) in [
+        ("first.test", 53, Udp, "DIRECT"),
+        ("EXACT.test.", 443, Tcp, "REJECT"),
+        ("exact.test", 443, Udp, "DIRECT"),
+        ("exact.test", 444, Tcp, "DIRECT"),
+        ("local.test", 53, Udp, "REJECT"),
+        ("a.local.test", 53, Udp, "REJECT"),
+        ("notlocal.test", 53, Udp, "DIRECT"),
+        ("local.test", 53, Tcp, "DIRECT"),
+        ("bigFRAG.test", 1000, Tcp, "REJECT"),
+        ("bigfrag.test", 1003, Udp, "REJECT"),
+        ("bigfrag.test", 65535, Udp, "REJECT"),
+        ("bigfrag.test", 999, Tcp, "DIRECT"),
+        ("bigfrag.test", 1004, Tcp, "DIRECT"),
+        ("late.test", 8000, Tcp, "REJECT"),
+        ("127.0.0.1", 443, Tcp, "DIRECT"),
+        ("::1", 443, Tcp, "DIRECT"),
+    ] {
+        assert_eq!(
+            policy.route_network(host, port, protocol),
+            Some(expected),
+            "{host}:{port} {protocol:?}"
+        );
+    }
+    let opposite = Policy::compile(
+        "AND,((DOMAIN,example.test),(NETWORK,TCP),(DST-PORT,443)),REJECT\nMATCH,DIRECT",
+    )
+    .unwrap();
+    assert_eq!(
+        opposite.route_network("example.test", 443, Tcp),
+        Some("REJECT")
+    );
+    assert_eq!(
+        opposite.route_network("example.test", 443, Udp),
+        Some("DIRECT")
+    );
+}
+
+#[test]
+fn unsupported_or_ambiguous_domain_conjunctions_fail_closed() {
+    for line in [
+        "AND,((DOMAIN,foo.test),(NETWORK,TCP),(NETWORK,UDP)),REJECT",
+        "AND,((DOMAIN,foo.test),(DST-PORT,443),(DST-PORT,80)),REJECT",
+        "AND,((DOMAIN,foo.test),(NETWORK,TCP),REJECT",
+        "AND,((DOMAIN,foo.test),(NETWORK,TCP))),REJECT",
+        "AND,((DOMAIN,foo.test),(NETWORK,TCP),(DST-PORT,443),(NETWORK,UDP)),REJECT",
+        "AND,((DOMAIN,foo.test),(UID,100)),REJECT",
+        "AND,((DOMAIN,foo.test),(PROCESS-NAME,app)),REJECT",
+        "AND,((DOMAIN,foo.test),(DST-PORT,0)),REJECT",
+        "AND,((DOMAIN,foo.test),(DST-PORT,65536)),REJECT",
+        "AND,((DOMAIN,foo.test),(DST-PORT,443-80)),REJECT",
+        "AND,((DOMAIN,foo.test),(NETWORK,SCTP)),REJECT",
+        "AND,((DOMAIN,foo.test),(NETWORK,TCP)),unknown",
+        "AND,((DOMAIN,),(NETWORK,TCP)),REJECT",
+        "AND,((DOMAIN-KEYWORD,fo(o),(NETWORK,TCP)),REJECT",
+        "OR,((DOMAIN,foo.test),(NETWORK,TCP)),REJECT",
+        "AND,((IP-CIDR,127.0.0.0/8,no-resolve),(NETWORK,TCP)),REJECT",
+    ] {
+        assert_eq!(
+            Policy::compile(&format!("{line}\nMATCH,DIRECT")).err(),
+            Some(InvalidLine(1)),
+            "{line}"
+        );
+    }
+}

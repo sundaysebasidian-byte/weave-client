@@ -1,3 +1,4 @@
+mod conjunction;
 mod groups;
 pub use groups::InvalidSelection;
 use groups::{Choice, Definition, Groups};
@@ -102,6 +103,7 @@ pub(crate) struct Rules {
     exact: HashMap<String, Hit>,
     suffix: HashMap<String, Hit>,
     keywords: Vec<(String, Hit)>,
+    conjunctions: Vec<conjunction::DomainConjunction>,
     v4: Networks,
     v6: Networks,
     ports: Vec<PortRule>,
@@ -195,6 +197,7 @@ impl Policy {
             exact: HashMap::new(),
             suffix: HashMap::new(),
             keywords: Vec::new(),
+            conjunctions: Vec::new(),
             v4: Networks::default(),
             v6: Networks::default(),
             ports: Vec::new(),
@@ -290,6 +293,19 @@ impl Policy {
             if !in_rules {
                 policy.groups = Groups::compile(std::mem::take(&mut definitions), &mut labels)?;
                 in_rules = true;
+            }
+            if matches!(
+                parts.get(1).copied(),
+                Some("((DOMAIN" | "((DOMAIN-SUFFIX" | "((DOMAIN-KEYWORD")
+            ) && parts[0] == "AND"
+            {
+                let hit = Hit {
+                    line: i,
+                    exit: *labels.get(parts.last().ok_or(bad)?).ok_or(bad)?,
+                };
+                let rule = conjunction::DomainConjunction::compile(&parts, hit).ok_or(bad)?;
+                policy.conjunctions.push(rule);
+                continue;
             }
             let mut network = None;
             let (kind, value, label) = match parts.as_slice() {
@@ -395,6 +411,15 @@ impl Policy {
                     }
                     if name.contains(keyword) {
                         best = *hit;
+                        break;
+                    }
+                }
+                for rule in &self.rules.conjunctions {
+                    if rule.hit.line >= best.line {
+                        break;
+                    }
+                    if rule.matches(name, port, protocol) {
+                        best = rule.hit;
                         break;
                     }
                 }
