@@ -1,4 +1,4 @@
-use super::{domain, network_key, numeric, Hit, Host, Network};
+use super::{domain, network_key, numeric, port_ranges, Hit, Host, Network};
 use std::collections::{hash_map::Entry, HashMap};
 use std::hash::Hash;
 use std::net::IpAddr;
@@ -79,15 +79,7 @@ impl Conjunction {
             };
             match pair[0] {
                 "(DST-PORT" if ranges.is_empty() => {
-                    for range in value.split('/') {
-                        let (first, last) = range.split_once('-').unwrap_or((range, range));
-                        let first = first.parse().ok()?;
-                        let last = last.parse().ok()?;
-                        if first == 0 || first > last {
-                            return None;
-                        }
-                        ranges.push((first, last));
-                    }
+                    ranges = port_ranges(value)?;
                 }
                 "(NETWORK" if protocol.is_none() => protocol = Some(Network::parse(value)?),
                 _ => return None,
@@ -297,5 +289,35 @@ impl Indexed {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod range_tests {
+    use super::*;
+
+    #[test]
+    fn conjunction_uses_the_same_compact_port_union() {
+        let repeated = std::iter::repeat_n("443", 400)
+            .collect::<Vec<_>>()
+            .join("/");
+        let ports = format!("{repeated}/442/444))");
+        let parts = [
+            "AND",
+            "((DOMAIN",
+            "example.test)",
+            "(DST-PORT",
+            ports.as_str(),
+            "REJECT",
+        ];
+        let rule = Conjunction::compile(&parts, Hit { line: 0, exit: 1 }).unwrap();
+        assert_eq!(rule.qualifier.ranges, vec![(442, 444)]);
+        assert!(rule.qualifier.matches(443, Network::Tcp));
+        assert!(!rule.qualifier.matches(445, Network::Tcp));
+        println!(
+            "POLICY_CONJUNCTION_PORT_UNION prior_ranges=402 ranges={} capacity={}",
+            rule.qualifier.ranges.len(),
+            rule.qualifier.ranges.capacity()
+        );
     }
 }

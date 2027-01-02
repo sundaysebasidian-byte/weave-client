@@ -442,3 +442,23 @@ fn indexed_conjunction_buckets_preserve_linear_first_match_oracle() {
         Some("DIRECT")
     );
 }
+
+#[test]
+fn normalized_port_union_preserves_first_hit_and_transport() {
+    use weave_core::Network::{Tcp, Udp};
+    let p = Policy::compile(
+        "AND,((NETWORK,UDP),(DST-PORT,443/442/444/444)),REJECT
+        DST-PORT,443/80/443,DIRECT
+        DST-PORT,80/443,REJECT
+        AND,((DOMAIN,late.test),(DST-PORT,443/442-444)),REJECT
+        MATCH,DIRECT",
+    )
+    .unwrap();
+    for port in [442, 443, 444] {
+        assert_eq!(p.route_network("name.test", port, Udp), Some("REJECT"));
+    }
+    assert_eq!(p.route_network("name.test", 443, Tcp), Some("DIRECT"));
+    assert_eq!(p.route_network("late.test", 443, Tcp), Some("DIRECT"));
+    assert_eq!(p.route_network("late.test", 444, Tcp), Some("REJECT"));
+    assert_eq!(p.route_network("late.test", 445, Tcp), Some("DIRECT"));
+}

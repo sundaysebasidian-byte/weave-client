@@ -87,6 +87,40 @@ impl Network {
     }
 }
 
+// Every range on a line shares its rule identity and transport. Normalize
+// that one union before it becomes lookup rows, without changing rule order.
+fn port_ranges(value: &str) -> Option<Vec<(u16, u16)>> {
+    let mut ranges: Vec<(u16, u16)> = Vec::new();
+    for range in value.split('/') {
+        let (first, last) = range.split_once('-').unwrap_or((range, range));
+        let first = first.parse().ok()?;
+        let last = last.parse().ok()?;
+        if first == 0 || first > last {
+            return None;
+        }
+        ranges.push((first, last));
+    }
+    if ranges.len() < 2 {
+        return Some(ranges);
+    }
+    ranges.sort_unstable();
+    let mut used = 0;
+    for i in 0..ranges.len() {
+        let (lo, hi) = ranges[i];
+        if used > 0 && lo <= ranges[used - 1].1.saturating_add(1) {
+            ranges[used - 1].1 = ranges[used - 1].1.max(hi);
+        } else {
+            ranges[used] = (lo, hi);
+            used += 1;
+        }
+    }
+    ranges.truncate(used);
+    if ranges.capacity() > used.saturating_mul(2) {
+        ranges.shrink_to_fit();
+    }
+    Some(ranges)
+}
+
 struct PortRule {
     lo: u16,
     hi: u16,
@@ -347,16 +381,10 @@ impl Policy {
                     hit,
                 }),
                 "DST-PORT" => {
-                    for range in value.split('/') {
-                        let (first, last) = range.split_once('-').unwrap_or((range, range));
-                        let first = first.parse().map_err(|_| bad)?;
-                        let last = last.parse().map_err(|_| bad)?;
-                        if first == 0 || first > last {
-                            return Err(bad);
-                        }
+                    for (lo, hi) in port_ranges(value).ok_or(bad)? {
                         policy.ports.push(PortRule {
-                            lo: first,
-                            hi: last,
+                            lo,
+                            hi,
                             network,
                             hit,
                         });
@@ -461,5 +489,48 @@ impl Policy {
 
     pub(crate) fn exit(&self, host: &Host, port: u16) -> &Exit {
         &self.lookup(host, port, Network::Tcp).1
+    }
+}
+
+#[cfg(test)]
+mod range_tests {
+    use super::*;
+
+    #[test]
+    fn union_preserves_every_port_and_rejects_invalid_ranges() {
+        let merged = port_ranges("65535/5-10/1-4/8-12/65534/20/20/19").unwrap();
+        assert_eq!(merged, vec![(1, 12), (19, 20), (65534, 65535)]);
+        for port in 1..=u16::MAX {
+            let expected = (1..=12).contains(&port)
+                || (19..=20).contains(&port)
+                || (65534..=65535).contains(&port);
+            assert_eq!(
+                merged.iter().any(|(lo, hi)| (*lo..=*hi).contains(&port)),
+                expected
+            );
+        }
+        for input in ["", "1/", "0", "9-8", "65536", "1-2-3", "1//2"] {
+            assert!(port_ranges(input).is_none(), "{input}");
+        }
+    }
+
+    #[test]
+    fn repeated_synthetic_range_tokens_do_not_expand_lookup_rows() {
+        let ranges = std::iter::repeat_n("1", 1000)
+            .collect::<Vec<_>>()
+            .join("/");
+        let line = format!("DST-PORT,{ranges},REJECT\n");
+        let mut config = line.repeat(512);
+        config.push_str("MATCH,DIRECT");
+        let policy = Policy::compile(&config).unwrap();
+        assert_eq!(policy.rules.ports.len(), 512);
+        assert_eq!(policy.route("name.test", 1), Some("REJECT"));
+        assert_eq!(policy.route("name.test", 2), Some("DIRECT"));
+        println!(
+            "POLICY_PORT_UNION_ROWS prior_rows=512000 rows={} capacity={} row_bytes={}",
+            policy.rules.ports.len(),
+            policy.rules.ports.capacity(),
+            std::mem::size_of::<PortRule>()
+        );
     }
 }

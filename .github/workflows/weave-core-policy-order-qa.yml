@@ -30,6 +30,7 @@ jobs:
         run: |
           rustc --version
           cargo fmt --check
+          cargo test --release --offline --locked --lib range_tests -- --nocapture
           cargo test --release --offline --locked --test policy --test check_cli
           cargo build --release --offline --locked --example weave_lab
           python3 validation/check_abi.py
