@@ -17,7 +17,8 @@ use std::time::Instant;
 /// IP identities require a matching iPAddress SAN and no TLS server_name.
 /// Do not redirect, resolve the name or retry in plaintext. Only return
 /// ConnectionRefused, HostUnreachable or NetworkUnreachable for a failed
-/// TCP connect before starting TLS or transmitting the request.
+/// TCP connect (including a cancelled dial) before starting TLS or
+/// transmitting the request.
 pub trait DnsTls: Send + Sync {
     fn request(
         &self,

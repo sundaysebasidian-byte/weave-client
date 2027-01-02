@@ -161,8 +161,10 @@ class Handler(socketserver.BaseRequestHandler):
                         self.server.count("bootstrap")
                         if sys.argv[1:] == ["android-loopback"]:
                             addr = socket.inet_aton("10.0.2.2")
-                        # The first two addresses are identical and refuse TCP.
-                        prefix = (struct.pack(">HHHIH", 0xc00c, 1, 1, 120, 4) + socket.inet_aton("127.0.0.2")) * 2
+                        # adb reverse listens on every loopback address. Use
+                        # the second, direct emulator run for a real refusal.
+                        if sys.argv[1:] != ["android"]:
+                            prefix = (struct.pack(">HHHIH", 0xc00c, 1, 1, 120, 4) + socket.inet_aton("127.0.0.2")) * 2
                     data = (q[:2] + b"\x81\x80\0\1\0" + bytes([3 if prefix else 1]) + q[8:] + prefix
                             + struct.pack(">HHHIH", 0xc00c, kind, 1, 120, len(addr)) + addr)
                     if not http:

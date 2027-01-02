@@ -9,8 +9,9 @@ extern "C" {
 // invalid input (old policy preserved), -2 for a failed start.
 int32_t weave_lab_apply(const uint8_t *bytes, size_t length);
 // Optional open_tls failure value only for a refused or unreachable TCP
-// endpoint before TLS starts. Never dereference, read, write or close it.
-// Use NULL on timeouts, untrusted peers, I/O errors or ambiguous failures.
+// endpoint, including a cancelled TCP dial before TLS starts. Never read,
+// write or close this marker. Use NULL on TLS timeouts, untrusted peers,
+// I/O errors after connect or ambiguous failures.
 void *weave_lab_tls_unreachable_v1(void);
 // One authenticated connection. Numeric IP and server name are NUL-terminated.
 // For a numeric server identity verify its iPAddress SAN and omit SNI.

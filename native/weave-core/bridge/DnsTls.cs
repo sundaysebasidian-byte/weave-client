@@ -81,7 +81,15 @@ public sealed class DnsTls
             client.NoDelay = true;
             try
             {
-                client.ConnectAsync(address, port, budget.Token).AsTask().GetAwaiter().GetResult();
+                // A refused TCP connection can outlast the DNS budget on
+                // Windows. Reserve time for TLS and an answer or another IP.
+                using var dial = new CancellationTokenSource(Math.Max(1, timeout / 2));
+                client.ConnectAsync(address, port, dial.Token).AsTask().GetAwaiter().GetResult();
+            }
+            catch (OperationCanceledException) when (!budget.IsCancellationRequested)
+            {
+                client.Dispose();
+                return weave_lab_tls_unreachable_v1();
             }
             catch (SocketException error) when (error.SocketErrorCode is
                 SocketError.ConnectionRefused or SocketError.HostUnreachable or SocketError.NetworkUnreachable)

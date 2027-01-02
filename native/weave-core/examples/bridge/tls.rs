@@ -423,8 +423,16 @@ fn encrypted_endpoints(tls: Callbacks, port: u16) {
         s.udp_queries + s.tcp_queries + b.udp_queries + b.tcp_queries,
         0
     );
-    assert_eq!((s.tls_alternate_attempts, b.tls_alternate_attempts), (2, 0));
-    println!("TLS_ALTERNATE attempts=2 opened=2 reused=2 bootstrap=1");
+    let attempts = if cfg!(target_os = "android") && fixture_ip() == LOCAL {
+        0
+    } else {
+        2
+    };
+    assert_eq!(
+        (s.tls_alternate_attempts, b.tls_alternate_attempts),
+        (attempts, 0)
+    );
+    println!("TLS_ALTERNATE attempts={attempts} opened=2 reused=2 bootstrap=1");
     resolver.trim_memory();
     let (s, b) = (resolver.stats(), resolver.bootstrap_stats().unwrap());
     assert_eq!(s.entries + b.entries + s.tls_idle + b.tls_idle, 0);
