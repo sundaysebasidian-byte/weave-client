@@ -1,4 +1,6 @@
 use super::{domain, network_key, numeric, Hit, Host, Network};
+use std::collections::{hash_map::Entry, HashMap};
+use std::hash::Hash;
 use std::net::IpAddr;
 
 enum Matcher {
@@ -12,9 +14,13 @@ enum Matcher {
 /// matcher with an optional port and/or transport qualifier.
 pub(super) struct Conjunction {
     matcher: Matcher,
+    qualifier: Qualifier,
+}
+
+struct Qualifier {
     ranges: Vec<(u16, u16)>,
     protocol: Option<Network>,
-    pub(super) hit: Hit,
+    hit: Hit,
 }
 
 impl Conjunction {
@@ -89,24 +95,31 @@ impl Conjunction {
         }
         Some(Self {
             matcher,
-            ranges,
-            protocol,
-            hit,
+            qualifier: Qualifier {
+                ranges,
+                protocol,
+                hit,
+            },
         })
     }
 
-    pub(super) fn matches(&self, host: &Host, port: u16, protocol: Network) -> bool {
-        if port == 0
-            || self.protocol.is_some_and(|expected| expected != protocol)
-            || (!self.ranges.is_empty()
-                && !self
-                    .ranges
-                    .iter()
-                    .any(|(lo, hi)| (*lo..=*hi).contains(&port)))
-        {
+    fn matches(&self, host: &Host, port: u16, protocol: Network) -> bool {
+        self.qualifier.matches(port, protocol) && self.matcher.matches(host)
+    }
+}
+
+impl Qualifier {
+    fn matches(&self, port: u16, protocol: Network) -> bool {
+        if port == 0 || self.protocol.is_some_and(|expected| expected != protocol) {
             return false;
         }
-        match (&self.matcher, host) {
+        self.ranges.is_empty() || self.ranges.iter().any(|(lo, hi)| (*lo..=*hi).contains(&port))
+    }
+}
+
+impl Matcher {
+    fn matches(&self, host: &Host) -> bool {
+        match (self, host) {
             (Matcher::Exact(value), Host::Name(name)) => name == value,
             (Matcher::Suffix(value), Host::Name(name)) => {
                 name == value
@@ -119,6 +132,166 @@ impl Conjunction {
                 addr.is_ipv4() == *v4 && numeric(*addr) & *mask == *key
             }
             _ => false,
+        }
+    }
+}
+
+const INDEX_MIN: usize = 256;
+
+/// Preserve the small-policy scan; large tables index the name or literal
+/// prefix first. Each bucket still checks qualifiers in original line order.
+#[derive(Default)]
+pub(super) struct Conjunctions {
+    linear: Vec<Conjunction>,
+    indexed: Option<Indexed>,
+}
+
+impl Conjunctions {
+    pub(super) fn push(&mut self, rule: Conjunction) {
+        self.linear.push(rule);
+    }
+
+    pub(super) fn finish(&mut self) {
+        let indexable = self
+            .linear
+            .iter()
+            .filter(|rule| !matches!(&rule.matcher, Matcher::Keyword(_)))
+            .take(INDEX_MIN)
+            .count();
+        if indexable < INDEX_MIN {
+            return;
+        }
+        let mut indexed = Indexed::default();
+        for rule in std::mem::take(&mut self.linear) {
+            indexed.insert(rule);
+        }
+        self.indexed = Some(indexed);
+    }
+
+    pub(super) fn consider(&self, host: &Host, port: u16, protocol: Network, best: &mut Hit) {
+        if let Some(indexed) = &self.indexed {
+            indexed.consider(host, port, protocol, best);
+            return;
+        }
+        for rule in &self.linear {
+            if rule.qualifier.hit.line >= best.line {
+                break;
+            }
+            if rule.matches(host, port, protocol) {
+                *best = rule.qualifier.hit;
+                break;
+            }
+        }
+    }
+}
+
+struct Bucket {
+    first: Qualifier,
+    rest: Vec<Qualifier>,
+}
+
+impl Bucket {
+    fn consider(&self, port: u16, protocol: Network, best: &mut Hit) {
+        for rule in std::iter::once(&self.first).chain(self.rest.iter()) {
+            if rule.hit.line >= best.line {
+                break;
+            }
+            if rule.matches(port, protocol) {
+                *best = rule.hit;
+                break;
+            }
+        }
+    }
+}
+
+fn add<K: Eq + Hash>(map: &mut HashMap<K, Bucket>, key: K, qualifier: Qualifier) {
+    match map.entry(key) {
+        Entry::Occupied(mut entry) => entry.get_mut().rest.push(qualifier),
+        Entry::Vacant(entry) => {
+            entry.insert(Bucket {
+                first: qualifier,
+                rest: Vec::new(),
+            });
+        }
+    }
+}
+
+#[derive(Default)]
+struct PrefixBuckets {
+    prefixes: Vec<(u128, HashMap<u128, Bucket>)>,
+}
+
+impl PrefixBuckets {
+    fn insert(&mut self, mask: u128, key: u128, qualifier: Qualifier) {
+        if let Some((_, entries)) = self.prefixes.iter_mut().find(|(m, _)| *m == mask) {
+            add(entries, key, qualifier);
+        } else {
+            let mut entries = HashMap::new();
+            add(&mut entries, key, qualifier);
+            self.prefixes.push((mask, entries));
+        }
+    }
+
+    fn consider(&self, ip: IpAddr, port: u16, protocol: Network, best: &mut Hit) {
+        let address = numeric(ip);
+        for (mask, entries) in &self.prefixes {
+            if let Some(bucket) = entries.get(&(address & mask)) {
+                bucket.consider(port, protocol, best);
+            }
+        }
+    }
+}
+
+#[derive(Default)]
+struct Indexed {
+    exact: HashMap<String, Bucket>,
+    suffix: HashMap<String, Bucket>,
+    keywords: Vec<(String, Qualifier)>,
+    v4: PrefixBuckets,
+    v6: PrefixBuckets,
+}
+
+impl Indexed {
+    fn insert(&mut self, rule: Conjunction) {
+        match rule.matcher {
+            Matcher::Exact(value) => add(&mut self.exact, value, rule.qualifier),
+            Matcher::Suffix(value) => add(&mut self.suffix, value, rule.qualifier),
+            Matcher::Keyword(value) => self.keywords.push((value, rule.qualifier)),
+            Matcher::Network { v4, mask, key } => {
+                let prefixes = if v4 { &mut self.v4 } else { &mut self.v6 };
+                prefixes.insert(mask, key, rule.qualifier);
+            }
+        }
+    }
+
+    fn consider(&self, host: &Host, port: u16, protocol: Network, best: &mut Hit) {
+        match host {
+            Host::Ip(ip) if ip.is_ipv4() => self.v4.consider(*ip, port, protocol, best),
+            Host::Ip(ip) => self.v6.consider(*ip, port, protocol, best),
+            Host::Name(name) => {
+                if let Some(bucket) = self.exact.get(name) {
+                    bucket.consider(port, protocol, best);
+                }
+                let mut tail = name.as_str();
+                loop {
+                    if let Some(bucket) = self.suffix.get(tail) {
+                        bucket.consider(port, protocol, best);
+                    }
+                    let Some((_, next)) = tail.split_once('.') else {
+                        break;
+                    };
+                    tail = next;
+                }
+                for (keyword, rule) in &self.keywords {
+                    if rule.hit.line >= best.line {
+                        break;
+                    }
+                    if name.contains(keyword) && rule.matches(port, protocol) {
+                        *best = rule.hit;
+                        break;
+                    }
+                }
+            }
         }
     }
 }

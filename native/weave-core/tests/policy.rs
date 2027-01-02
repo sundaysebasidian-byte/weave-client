@@ -374,3 +374,71 @@ fn literal_network_conjunctions_reject_resolution_or_wrong_family() {
         );
     }
 }
+
+#[test]
+fn indexed_conjunction_buckets_preserve_linear_first_match_oracle() {
+    use weave_core::Network::{Tcp, Udp};
+    let common = "SELECT,choice,DIRECT,REJECT
+        DOMAIN,primitive.test,REJECT
+        AND,((DOMAIN,primitive.test),(NETWORK,TCP)),DIRECT
+        AND,((DOMAIN-SUFFIX,local.test),(NETWORK,UDP)),REJECT
+        AND,((DOMAIN,child.local.test),(NETWORK,UDP)),DIRECT
+        AND,((DOMAIN,child.local.test),(DST-PORT,443),(NETWORK,TCP)),choice
+        AND,((DOMAIN,child.local.test),(DST-PORT,443),(NETWORK,TCP)),REJECT
+        AND,((DOMAIN-KEYWORD,frag),(NETWORK,UDP)),REJECT
+        AND,((DOMAIN,frag.test),(NETWORK,UDP)),DIRECT
+        AND,((IP-CIDR,192.0.2.0/24,no-resolve),(NETWORK,UDP)),REJECT
+        AND,((IP-CIDR,192.0.2.7/32,no-resolve),(NETWORK,UDP)),DIRECT
+        AND,((IP-CIDR,192.0.2.7/32,no-resolve),(DST-PORT,443),(NETWORK,TCP)),choice
+        AND,((IP-CIDR,192.0.2.7/32,no-resolve),(DST-PORT,443),(NETWORK,TCP)),REJECT
+        AND,((IP-CIDR6,2001:db8::/32,no-resolve),(NETWORK,UDP)),REJECT
+        AND,((IP-CIDR6,2001:db8::7/128,no-resolve),(NETWORK,UDP)),DIRECT
+        DST-PORT,8000,REJECT
+        AND,((DOMAIN,late.test),(DST-PORT,8000)),DIRECT";
+    let mut linear = Policy::compile(&format!("{common}\nMATCH,DIRECT")).unwrap();
+    let mut large = format!("{common}\n");
+    for n in 0..300 {
+        large.push_str(&format!(
+            "AND,((DOMAIN,filler{n}.test),(NETWORK,TCP)),REJECT\n"
+        ));
+    }
+    large.push_str("MATCH,DIRECT");
+    let mut indexed = Policy::compile(&large).unwrap();
+    for selected in ["DIRECT", "REJECT"] {
+        linear.select("choice", selected).unwrap();
+        indexed.select("choice", selected).unwrap();
+        for host in [
+            "primitive.test",
+            "child.local.test",
+            "other.local.test",
+            "notlocal.test",
+            "frag.test",
+            "late.test",
+            "192.0.2.7",
+            "192.0.2.8",
+            "192.0.3.7",
+            "2001:db8::7",
+            "2001:db8::8",
+            "2001:db9::7",
+            "unknown.test",
+        ] {
+            for protocol in [Tcp, Udp] {
+                for port in [1, 53, 442, 443, 444, 8000, 65535] {
+                    assert_eq!(
+                        indexed.route_network(host, port, protocol),
+                        linear.route_network(host, port, protocol),
+                        "{host}:{port} {protocol:?} {selected}"
+                    );
+                }
+            }
+        }
+    }
+    assert_eq!(
+        indexed.route_network("filler299.test", 443, Tcp),
+        Some("REJECT")
+    );
+    assert_eq!(
+        indexed.route_network("filler299.test", 443, Udp),
+        Some("DIRECT")
+    );
+}

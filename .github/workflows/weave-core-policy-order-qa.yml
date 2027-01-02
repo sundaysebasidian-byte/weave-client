@@ -30,3 +30,13 @@ jobs:
           cargo fmt --check
           cargo test --release --offline --locked --test policy --test check_cli
           cargo test --release --offline --locked --test policy_work -- --nocapture
+      - name: Compare frozen linear implementation on the same host
+        run: |
+          baseline=bed2c323acfa8ebd20dc77671a5f46cba6522669
+          git fetch --no-tags --depth 1 origin "$baseline"
+          test "$(git rev-parse FETCH_HEAD)" = "$baseline"
+          prior="$RUNNER_TEMP/weave-policy-linear"
+          mkdir -p "$prior"
+          git archive FETCH_HEAD native/weave-core | tar -x -C "$prior"
+          echo "POLICY_LINEAR_BASELINE $baseline"
+          cargo test --release --offline --locked --manifest-path "$prior/native/weave-core/Cargo.toml" --test policy_work -- --nocapture

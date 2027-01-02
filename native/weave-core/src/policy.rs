@@ -107,7 +107,7 @@ pub(crate) struct Rules {
     exact: HashMap<String, Hit>,
     suffix: HashMap<String, Hit>,
     keywords: Vec<(String, Hit)>,
-    conjunctions: Vec<conjunction::Conjunction>,
+    conjunctions: conjunction::Conjunctions,
     v4: Networks,
     v6: Networks,
     ports: Vec<PortRule>,
@@ -201,7 +201,7 @@ impl Policy {
             exact: HashMap::new(),
             suffix: HashMap::new(),
             keywords: Vec::new(),
-            conjunctions: Vec::new(),
+            conjunctions: conjunction::Conjunctions::default(),
             v4: Networks::default(),
             v6: Networks::default(),
             ports: Vec::new(),
@@ -382,6 +382,7 @@ impl Policy {
         if policy.default.line == usize::MAX || bootstrap.is_some() {
             return Err(InvalidLine(text.lines().count() + 1));
         }
+        policy.conjunctions.finish();
         Ok(Self {
             sockets: crate::sockets::Sockets::default(),
             choices: policy.initial(),
@@ -416,15 +417,7 @@ impl Policy {
                 }
             }
         }
-        for rule in &self.rules.conjunctions {
-            if rule.hit.line >= best.line {
-                break;
-            }
-            if rule.matches(host, port, protocol) {
-                best = rule.hit;
-                break;
-            }
-        }
+        self.rules.conjunctions.consider(host, port, protocol, &mut best);
         for &PortRule {
             lo,
             hi,
