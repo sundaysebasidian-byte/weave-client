@@ -13,14 +13,6 @@ concurrency:
   group: mac-scratch
   cancel-in-progress: true
 jobs:
-  earlier:
-    runs-on: ubuntu-latest
-    steps:
-      - run: |
-          gh run download 53175228547 -R "$GITHUB_REPOSITORY" -D a; cd a/*; ls
-          cat processes.csv
-          for f in $(ls *new*connected-{window-open,toured,window-closed,after-downloads}-WeaveMac.memory.txt | grep -v painted | head -4); do echo "=== $f"; cat "$f"; done
-          f=$(ls *new*window-closed-mihomo.memory.txt | head -1); echo "=== $f"; head -60 "$f"
   tests:
     runs-on: macos-15
     timeout-minutes: 20
@@ -69,6 +61,23 @@ jobs:
           gh run download "$GITHUB_RUN_ID" -n new-app -D "$RUNNER_TEMP/new"
           ditto -x -k "$(find "$RUNNER_TEMP/new" -name '*.zip')" "$RUNNER_TEMP/new"
           bash macos/test-background.sh "$RUNNER_TEMP/new/Weave.app" "$RUNNER_TEMP/e"; echo "exit $?"
+          for f in "$RUNNER_TEMP"/e/*.png; do sips -s format jpeg -s formatOptions 50 -Z 900 "$f" --out /tmp/x.jpg >/dev/null; printf "FIXTURE-%s " "$(basename "$f" .png)"; base64 -i /tmp/x.jpg | tr -d '\n'; echo; done
+        shell: bash {0}
+  qr:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        which: [old, new]
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: |
+          mkdir "$RUNNER_TEMP/a"
+          if [ "${{ matrix.which }}" = old ]; then gh release download macos-v0.5.1 -p '*.zip' -D "$RUNNER_TEMP/a"; else gh run download "$GITHUB_RUN_ID" -n new-app -D "$RUNNER_TEMP/a"; fi
+          ditto -x -k "$(find "$RUNNER_TEMP/a" -name '*.zip')" "$RUNNER_TEMP/a"
+          bash macos/scratch/qr.sh "$RUNNER_TEMP/a/Weave.app" "$RUNNER_TEMP/e" 2>&1
           for f in "$RUNNER_TEMP"/e/*.png; do sips -s format jpeg -s formatOptions 50 -Z 900 "$f" --out /tmp/x.jpg >/dev/null; printf "FIXTURE-%s " "$(basename "$f" .png)"; base64 -i /tmp/x.jpg | tr -d '\n'; echo; done
         shell: bash {0}
   measure:

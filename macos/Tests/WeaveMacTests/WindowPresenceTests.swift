@@ -24,8 +24,8 @@ struct WindowPresenceTests {
                 let low = try #require(woven.min()), high = try #require(woven.max())
                 #expect(low > 0.06, "\(palette) \(scheme) \(low)")
                 #expect(high - low < 0.06, "\(palette) \(scheme) \(low) \(high)")
-                #expect(try strengths(.idle, scheme).allSatisfy { $0 < 0.01 })
-                #expect(try strengths(.frayed, scheme).allSatisfy { $0 < 0.01 })
+                #expect(try strengths(.idle, scheme).max() ?? 1 < 0.01)
+                #expect(try strengths(.frayed, scheme).max() ?? 1 < 0.01)
             }
         }
     }
@@ -40,9 +40,10 @@ struct WindowPresenceTests {
         let bitmap = NSBitmapImageRep(cgImage: try #require(renderer.cgImage))
         func color(_ x: CGFloat, _ y: CGFloat) -> NSColor? { bitmap.colorAt(x: Int(x), y: Int(y))?.usingColorSpace(.sRGB) }
         let ground = try #require(color(1, 1))
-        return try stride(from: 0.0, to: 360, by: 2).map { degree in
-            let angle = degree * .pi / 180, radius = PowerRing.diameter / 2
-            let pixel = try #require(color((side / 2 + radius * cos(angle)) * scale, (side / 2 + radius * sin(angle)) * scale))
+        return try stride(from: CGFloat(0), to: 360, by: 2).map { degree in
+            let angle: CGFloat = degree * .pi / 180, radius = PowerRing.diameter / 2
+            let x: CGFloat = (side / 2 + radius * cos(angle)) * scale, y: CGFloat = (side / 2 + radius * sin(angle)) * scale
+            let pixel = try #require(color(x, y))
             return max(abs(pixel.redComponent - ground.redComponent), abs(pixel.greenComponent - ground.greenComponent),
                        abs(pixel.blueComponent - ground.blueComponent))
         }
