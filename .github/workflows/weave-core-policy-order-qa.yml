@@ -8,6 +8,7 @@ on:
       - 'native/weave-core/tests/policy.rs'
       - 'native/weave-core/src/main.rs'
       - 'native/weave-core/tests/check_cli.rs'
+      - 'native/weave-core/tests/policy_work.rs'
       - 'native/weave-core/README.md'
       - '.github/workflows/weave-core-policy-order-qa.yml'
 
@@ -28,3 +29,4 @@ jobs:
           rustc --version
           cargo fmt --check
           cargo test --release --offline --locked --test policy --test check_cli
+          cargo test --release --offline --locked --test policy_work -- --nocapture
