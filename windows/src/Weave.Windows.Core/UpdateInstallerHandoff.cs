@@ -14,6 +14,25 @@ internal readonly record struct UpdateInstallerExit(int? ExitCode)
     internal string? FeedbackKey => ExitCode switch { null => null, 0 => ZeroKey, _ => NonzeroKey };
 }
 
+// Read-only presentation. A missing owner is not proof that a prior
+// installation completed; an idle lock says only what was observed now.
+internal static class UpdateInstallerInspection
+{
+    internal const string ExitedKey = "已确认安装进程结束。请核对当前版本，再检查更新。";
+    internal const string IdleKey = "当前未检测到 Weave 安装锁。若刚完成安装，请核对当前版本。";
+
+    internal static string FeedbackKey(InstallerProcessState? owner, MachineMaintenanceState maintenance,
+        string? lastExactExit = null) => owner switch
+    {
+        InstallerProcessState.Running => UpdateInstallerExit.RunningKey,
+        InstallerProcessState.Unknown => UpdateInstallerExit.UnconfirmedKey,
+        _ when maintenance == MachineMaintenanceState.Active => UpdateInstallerExit.MaintenanceKey,
+        _ when maintenance != MachineMaintenanceState.Idle => UpdateInstallerExit.MaintenanceUnknownKey,
+        InstallerProcessState.Exited => lastExactExit ?? ExitedKey,
+        _ => lastExactExit ?? IdleKey
+    };
+}
+
 // One updater-owned process handle. Never stop the installer, guess a
 // replacement PID, claim descendant drain, or clean its stage while exit is
 // uncertain. A later explicit check may reconcile the exact retained handle.

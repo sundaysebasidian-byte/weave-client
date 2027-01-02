@@ -50,7 +50,9 @@ try {
         }
         if ($theme.uiThread -eq $theme.writerThread -or $theme.writes -ne 2 -or $theme.final -ne 'v3:0:light' -or
             -not $update.blockedLive -or -not $update.processExited -or -not $update.blockedMachine -or -not $update.cleared -or
-            -not $update.released -or -not $update.stageRemoved -or $update.installerRequiresExitAfter) { throw 'Native recovery proof HOLD' }
+            -not $update.released -or -not $update.stageRemoved -or $update.installerRequiresExitAfter -or
+            -not $update.activeInspectable -or -not $update.retainedInspectable -or -not $update.machineInspectable -or
+            -not $update.restartBlocked -or -not $update.unknownInspectable -or -not $update.idleNoClaim) { throw 'Native recovery proof HOLD' }
     }
     # The user's binary switch now has a native Toggle peer, not a stateless
     # Invoke. Record every actual transition even if the following one fails.
@@ -261,6 +263,18 @@ public static class WeaveThemeOwnedInput {
     }
     ([System.Windows.Automation.SelectionItemPattern](Find-Control 'Nav3').GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern)).Select()
     Start-Sleep -Milliseconds 500
+    # Real accessibility invoke after a fresh process, without any previous installer handle.
+    $inspect = Find-Control 'InspectWindowsInstallerButton'
+    if (-not $inspect -or -not $inspect.Current.IsEnabled) { throw 'Installer status action missing after restart' }
+    ([System.Windows.Automation.InvokePattern]$inspect.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)).Invoke()
+    $statusDeadline = [DateTime]::UtcNow.AddSeconds(5)
+    do {
+        $status = Find-Control 'WindowsInstallerStatusText'
+        if ($status -and $status.Current.Name -cin @('No Weave installation lock is detected now. If you just installed an update, verify the current version.','当前未检测到 Weave 安装锁。若刚完成安装，请核对当前版本。')) { break }
+        Start-Sleep -Milliseconds 100
+    } while ([DateTime]::UtcNow -lt $statusDeadline)
+    if (-not $status -or $status.Current.Name -cnotin @('No Weave installation lock is detected now. If you just installed an update, verify the current version.','当前未检测到 Weave 安装锁。若刚完成安装，请核对当前版本。')) { throw 'Fresh installer status made no exact idle observation' }
+    'PASS: fresh process installer-status accessibility action observed idle without claiming installation.' | Tee-Object (Join-Path $OutputDirectory 'installer-status-restart.txt')
     ([System.Windows.Automation.TogglePattern](Find-Control 'StunToggle').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)).Toggle()
     $deadline = [DateTime]::UtcNow.AddSeconds(10)
     while (-not (Test-Path $preferences) -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 100 }

@@ -15,6 +15,30 @@ public sealed class UpdateInstallerHandoffTests
         }
     }
 
+    [Fact]
+    public void InstallerStatusNeverInfersInstallationFromAnIdleLock()
+    {
+        var cases = new (InstallerProcessState? Owner, MachineMaintenanceState Machine, string Expected)[]
+        {
+            (null, MachineMaintenanceState.Idle, UpdateInstallerInspection.IdleKey),
+            (null, MachineMaintenanceState.Active, UpdateInstallerExit.MaintenanceKey),
+            (null, MachineMaintenanceState.Unknown, UpdateInstallerExit.MaintenanceUnknownKey),
+            (InstallerProcessState.Running, MachineMaintenanceState.Idle, UpdateInstallerExit.RunningKey),
+            (InstallerProcessState.Running, MachineMaintenanceState.Active, UpdateInstallerExit.RunningKey),
+            (InstallerProcessState.Unknown, MachineMaintenanceState.Idle, UpdateInstallerExit.UnconfirmedKey),
+            (InstallerProcessState.Exited, MachineMaintenanceState.Active, UpdateInstallerExit.MaintenanceKey),
+            (InstallerProcessState.Exited, MachineMaintenanceState.Unknown, UpdateInstallerExit.MaintenanceUnknownKey),
+            (InstallerProcessState.Exited, MachineMaintenanceState.Idle, UpdateInstallerInspection.ExitedKey)
+        };
+        foreach (var item in cases)
+            Assert.Equal(item.Expected, UpdateInstallerInspection.FeedbackKey(item.Owner, item.Machine));
+        Assert.Equal(UpdateInstallerExit.NonzeroKey, UpdateInstallerInspection.FeedbackKey(null,
+            MachineMaintenanceState.Idle, UpdateInstallerExit.NonzeroKey));
+        Assert.Equal(UpdateInstallerExit.MaintenanceKey, UpdateInstallerInspection.FeedbackKey(null,
+            MachineMaintenanceState.Active, UpdateInstallerExit.ZeroKey));
+        Assert.Contains("verify the current version", L.Translate(UpdateInstallerInspection.IdleKey, "en"));
+    }
+
     private static Task NoWait(ProcessStub process, CancellationToken token) => Task.CompletedTask;
 
     [Fact]
