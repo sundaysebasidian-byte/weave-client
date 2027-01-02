@@ -138,13 +138,13 @@ def measure(engine, tag, version, scale=False):
                 client.terminate()
 
 
-def run_engine(directory, reference, weave, port, mode, index, queue=None, batch=None, shallow=0, scale_only=False):
+def run_engine(directory, reference, weave, port, mode, index, queue=None, batch=None, shallow=None, scale_only=False):
     label = "weave" if mode == "weave" else f"mihomo-{mode}"
     tag = f"round={index} engine={label}"
     if queue:
         tag += f" rx_kib={queue[0]} depth={queue[1]}"
     if batch is not None:
-        tag += f" batch={batch} shallow={shallow}"
+        tag += f" batch={batch} shallow={shallow or 0}"
     path = directory / f"{mode}-{index}"
     path.mkdir()
     owned(path)
@@ -164,7 +164,7 @@ def run_engine(directory, reference, weave, port, mode, index, queue=None, batch
         with subprocess.Popen(args, cwd=path, text=True, stdin=subprocess.PIPE, stdout=stream,
                               stderr=stream, pass_fds=(fd,) if fd else (),
                               # The Windows runner has no IPv6 address before this isolated adapter exists.
-                              env=dict(os.environ, GOGC="50", SKIP_SYSTEM_IPV6_CHECK="true", WEAVE_UTUN_SHALLOW=str(shallow),
+                              env=dict(os.environ, GOGC="50", SKIP_SYSTEM_IPV6_CHECK="true", WEAVE_UTUN_SHALLOW=str(shallow or 0),
                                        HOME=str(path), **settings), **CHILD) as engine:
             try:
                 marker = b"DEVICE_READY" if mode == "weave" else b"Tun adapter listening at"
@@ -186,7 +186,7 @@ def run_engine(directory, reference, weave, port, mode, index, queue=None, batch
                 time.sleep(0.75)
                 print("TUN_BEGIN", tag, "idle_kib=" + str(memory(engine.pid)), flush=True)
                 losses = [] if scale_only else [f"{tag} ip={v}" for v in (4, 6) if not measure(engine, tag, v)]
-                if reference is not None or scale_only:
+                if reference is not None or scale_only or shallow is not None:
                     for version in (4, 6):
                         assert measure(engine, tag, version, scale=True)
                 if reference is not None and not measure(engine, tag, "dual"):
@@ -243,14 +243,14 @@ def main(directory):
                                                  queue=(rx,frames), batch=batch, scale_only=True))
                     configs = configs[5:] + configs[:5]
             elif sys.argv[1:] == ["--utun-adaptive"]:
-                shallow = [0, 1, 2, 4, 8, 64]
+                shallow = [0, 16, 32, 64]
                 index = 0
-                for _ in range(3):
+                for _ in range(4):
                     for count in shallow:
                         index += 1
                         losses.extend(run_engine(directory, None, weave, int(number), "weave", index,
                                                  batch=64, shallow=count))
-                    shallow = shallow[2:] + shallow[:2]
+                    shallow = shallow[1:] + shallow[:1]
             elif sys.argv[1:] == ["--utun-batch"]:
                 batches = [0, 8, 16, 32, 64]
                 index = 0
