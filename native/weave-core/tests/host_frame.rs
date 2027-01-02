@@ -177,7 +177,8 @@ fn version_two_mixed_lowering_and_refusal() {
             ],
         ),
     ];
-    let policy = b"RULE-SET,d,REJECT\nRULE-SET,i,DIRECT,no-resolve\nRULE-SET,c,REJECT\nMATCH,DIRECT";
+    let policy =
+        b"RULE-SET,d,REJECT\nRULE-SET,i,DIRECT,no-resolve\nRULE-SET,c,REJECT\nMATCH,DIRECT";
     let good = frame_v2(policy, sets);
     assert_eq!(check_host_frame_v2(&good), Ok(()));
     assert_eq!(
@@ -211,11 +212,20 @@ fn version_two_mixed_lowering_and_refusal() {
     }
     let mut trailing = good;
     trailing.push(0);
-    assert_eq!(check_host_frame_v2(&trailing), Err(HostFrameError::Malformed));
+    assert_eq!(
+        check_host_frame_v2(&trailing),
+        Err(HostFrameError::Malformed)
+    );
     for invalid in [
         vec![(3, "c", &["DOMAIN,exact.test"][..])],
-        vec![(2, "c", &["DOMAIN,exact.test"][..]), (0, "d", &["a.test"][..])],
-        vec![(0, "c", &["a.test"][..]), (2, "c", &["DOMAIN,exact.test"][..])],
+        vec![
+            (2, "c", &["DOMAIN,exact.test"][..]),
+            (0, "d", &["a.test"][..]),
+        ],
+        vec![
+            (0, "c", &["a.test"][..]),
+            (2, "c", &["DOMAIN,exact.test"][..]),
+        ],
     ] {
         assert_eq!(
             check_host_frame_v2(&frame_v2(b"MATCH,DIRECT", &invalid)),
@@ -255,7 +265,11 @@ fn version_two_same_budget_and_legacy_subset() {
     assert_eq!(
         check_host_frame_v2(&frame_v2(
             b"MATCH,DIRECT",
-            &[(2, "a", &entries), (2, "b", &entries), (2, "c", &entries[..1])]
+            &[
+                (2, "a", &entries),
+                (2, "b", &entries),
+                (2, "c", &entries[..1])
+            ]
         )),
         Err(HostFrameError::Budget)
     );
