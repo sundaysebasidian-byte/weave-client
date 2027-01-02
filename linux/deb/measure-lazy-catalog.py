@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import tempfile
 import time
+os.environ.update(GTK_A11Y="atspi",NO_AT_BRIDGE="0")
 import pyatspi
 
 BASE=Path("/fixture/perf-baseline")
@@ -22,9 +23,12 @@ def call(*args):
     return subprocess.run(args,check=True,text=True,capture_output=True,timeout=3).stdout.strip()
 def poll(check,deadline,detail):
     while time.monotonic()<deadline:
-        result=check()
-        if result:
-            return result
+        try:
+            result=check()
+            if result:
+                return result
+        except Exception:
+            pass
         time.sleep(.03)
     dump_accessible()
     raise RuntimeError(detail)
@@ -106,12 +110,13 @@ def catalog_visible():
     return nav_current("本地资料") and match("本地展示名称") is not None and match("资料001") is not None
 
 def dump_accessible():
-    for node in nodes():
+    all_nodes=nodes()
+    print("WEAVE_LAZY_ATSPI_NODE_COUNT",len(all_nodes),flush=True)
+    for node in all_nodes[:100]:
         try:
-            if showing(node):
-                print("WEAVE_LAZY_ATSPI",node.getRoleName(),repr(node.name),repr(node.description),flush=True)
-        except Exception:
-            continue
+            print("WEAVE_LAZY_ATSPI",node.getRoleName(),repr(node.name),repr(node.description),"showing",showing(node),"children",node.childCount,flush=True)
+        except Exception as exc:
+            print("WEAVE_LAZY_ATSPI_READ_ERROR",type(exc).__name__,flush=True)
 
 def mem(pid):
     data=Path(f"/proc/{pid}/smaps_rollup").read_text()
