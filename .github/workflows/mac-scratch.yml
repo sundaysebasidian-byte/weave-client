@@ -1,0 +1,38 @@
+# Temporary, not for main.
+name: mac scratch
+on:
+  push:
+    branches: [claude/macos-055-scratch]
+    paths: ['scratch/RUN']
+permissions:
+  contents: read
+  actions: read
+env:
+  GH_TOKEN: ${{ github.token }}
+concurrency:
+  group: mac-scratch-${{ github.sha }}
+jobs:
+  base:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { kind: states, nodes: 3000, stacks: '' }
+          - { kind: soak, nodes: 3000, stacks: '' }
+          - { kind: soak, nodes: 150, stacks: 1 }
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - shell: bash {0}
+        run: |
+          mkdir -p "$RUNNER_TEMP/old" "$RUNNER_TEMP/m"
+          gh release download macos-v0.5.4 -p '*.zip' -D "$RUNNER_TEMP/old"; ditto -x -k "$(find "$RUNNER_TEMP/old" -name '*.zip')" "$RUNNER_TEMP/old"
+          export MEASURE_NODES=${{ matrix.nodes }} SOAK_STACKS=${{ matrix.stacks }} SOAK_MINUTES=${{ matrix.stacks && 10 || 30 }}
+          if [[ ${{ matrix.kind }} == states ]]; then
+            MEASURE_TOUR=1 MEASURE_STATES="connected" MEASURE_SECONDS=10 MEASURE_CYCLES=8 MEASURE_DOWNLOADS=200 bash macos/measure-resources.sh "$RUNNER_TEMP/m" "Weave-a=$RUNNER_TEMP/old/Weave.app" "Weave-b=$RUNNER_TEMP/old/Weave.app"
+          else
+            awk '/^echo .app,state,process/ { while ((getline line < "scratch/soak.sh") > 0) print line; exit } { print }' macos/measure-resources.sh > macos/soak.sh
+            bash macos/soak.sh "$RUNNER_TEMP/m" "Weave-a=$RUNNER_TEMP/old/Weave.app"
+          fi
+          defaults read io.weave.client.macos

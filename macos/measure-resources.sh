@@ -118,6 +118,14 @@ measure() { # name state app
   sed -n '/MALLOC ZONE/,$p' "$out/$1-$2-$(basename "$(ps -o comm= -p "$pid" || echo gone)").memory.txt" 2>/dev/null || true
   screencapture -x "$out/$1-$2.png" || true
   echo "$1,$2,TOTAL,$sum_cpu,$sum_memory" | tee -a "$out/processes.csv"
+  classes "$1" "$2" "$pid"
+}
+classes() { # name state pid
+  local h="$out/$1-$2.heap.txt"
+  sudo heap -s "$3" > "$h" 2>&1 || true
+  local live; live="$(awk '/^All zones:/ && /bytes\)/ { print $0 }' "$h" | tail -1)"
+  echo "MAIN $1 $2 footprint=$(megabytes "$3") $(sudo footprint -p "$3" 2>/dev/null | awk '/phys_footprint_peak/ { print "peak=" $2 $3 }') $live"
+  grep -E 'PropertyList.Element  |NSConcreteData|  CFData|Swift Metadata|SVGAttribute  |methodCache|StringStorage|non-object from|CFString  ' "$h" | head -14 | cut -c1-120 | sed 's/^/    /'
 }
 megabytes() { # pid
   sudo footprint -p "$1" 2>/dev/null | awk '/Footprint:/ { for (i = 1; i < NF; i++) if ($i == "Footprint:") { v = $(i + 1); u = $(i + 2) } } END { if (u == "KB") v /= 1024; if (u == "GB") v *= 1024; printf "%.1f", v }' || true
