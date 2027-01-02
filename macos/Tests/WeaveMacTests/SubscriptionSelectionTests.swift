@@ -74,6 +74,107 @@ struct SubscriptionSelectionTests {
         #expect(homeEvents == previous)
         await model.shutdown()
     }
+    @Test func homeLibraryProjectionKeepsEveryRelevantHomePublication() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.close() }
+        let model = fixture.model()
+        try await settle(model)
+        let first = fixture.vault.subscriptions[0]
+        let second = fixture.vault.subscriptions[1]
+        let home = HomeModelObservation(model: model)
+        #expect(home.library.selectedSubscriptionID == first.id)
+        var libraryEvents = 0, homeEvents = 0, legacyEvents = 0, subscriptionEvents = 0
+        let observation = home.$library.dropFirst().sink { _ in libraryEvents += 1 }
+        let homeObservation = home.objectWillChange.sink { homeEvents += 1 }
+        let subscriptionObservation = model.$subscriptions.dropFirst().sink { _ in subscriptionEvents += 1 }
+        // Exact original HomeModelObservation inputs: compare the complete
+        // old event stream, not an assertion that could pass from another
+        // cache publisher while the subscription delivery itself is lost.
+        func changed<P: Publisher>(_ values: P) -> AnyPublisher<Void, Never> where P.Failure == Never {
+            values.dropFirst().map { _ in () }.eraseToAnyPublisher()
+        }
+        let legacy = Publishers.MergeMany([
+            changed(model.$subscriptions), changed(model.$selectedSubscriptionID),
+            changed(model.$selectedNodeName), changed(model.$selectedNodes),
+            changed(model.$tunEnabled), changed(model.$nodeCacheLoading),
+            changed(model.$routing), changed(model.preparingConnectionPublisher),
+            changed(model.preferences.$locked), model.core.objectWillChange.eraseToAnyPublisher()
+        ]).sink { _ in legacyEvents += 1 }
+        defer { observation.cancel(); homeObservation.cancel(); subscriptionObservation.cancel(); legacy.cancel() }
+
+        // The real vault update validates a changed synthetic payload. Its
+        // library summary remains equal (same ID/name/count/aliases), but the
+        // original subscription delivery must still invalidate Home exactly.
+        let initial = home.library
+        try await fixture.vault.update(original: first, name: first.name, source: first.source,
+                                       payload: Self.payload("Replacement"))
+        #expect(model.selectedSubscription?.payload != first.payload)
+        #expect(home.library == initial)
+        #expect(subscriptionEvents == 1)
+        #expect(libraryEvents == 0)
+        #expect(homeEvents == legacyEvents)
+        #expect(homeEvents > 0)
+        try await settle(model)
+        #expect(model.selectedNodes == ["Replacement"])
+        #expect(homeEvents == legacyEvents)
+
+        // A successful vault write with no Home display-field change.
+        try fixture.vault.modify(first.id) {
+            $0.checkedAt = Date(timeIntervalSince1970: 123)
+            $0.previous = $0.payload
+            $0.updateNote = "synthetic bookkeeping"
+        }
+        #expect(libraryEvents == 0)
+        #expect(subscriptionEvents == 2)
+        #expect(homeEvents == legacyEvents)
+        try fixture.vault.modify(second.id) {
+            var options = $0.settings
+            options.aliases["Beta"] = "External alias"
+            $0.options = options
+        }
+        try await settle(model)
+        #expect(libraryEvents == 0)
+        #expect(home.library.selectedAliases.isEmpty)
+        #expect(subscriptionEvents == 3)
+        #expect(homeEvents == legacyEvents)
+
+        model.selectSubscription(second.id)
+        #expect(libraryEvents == 1)
+        #expect(home.library.selectedSubscriptionID == second.id)
+        #expect(home.library.label("Beta") == "External alias")
+        #expect(homeEvents == legacyEvents)
+        try fixture.vault.modify(second.id) {
+            $0.name = "Renamed fixture"
+            $0.nodeCount = 2
+        }
+        #expect(libraryEvents == 2)
+        #expect(home.library.subscription?.name == "Renamed fixture")
+        #expect(home.library.subscription?.nodeCount == 2)
+        #expect(homeEvents == legacyEvents)
+
+        try fixture.vault.modify(second.id) {
+            var options = $0.settings
+            options.aliases["Beta"] = "Selected alias"
+            $0.options = options
+        }
+        #expect(libraryEvents == 3)
+        #expect(home.library.label("Beta") == "Selected alias")
+        #expect(homeEvents == legacyEvents)
+        try await settle(model)
+        #expect(libraryEvents == 3)
+
+        fixture.vault.remove(second)
+        #expect(libraryEvents == 4)
+        #expect(home.library.selectedSubscriptionID == second.id)
+        #expect(home.library.subscription == nil)
+        #expect(home.library.selectedAliases.isEmpty)
+        #expect(home.library.subscriptions.map(\.id) == [first.id])
+        #expect(homeEvents == legacyEvents)
+        try await settle(model)
+        #expect(homeEvents == legacyEvents)
+        await model.shutdown()
+    }
+
     @Test func mainPageGraphReceivesDirectModalChangesButNotUnrelatedModelPulses() async throws {
         let fixture = try await Fixture()
         defer { fixture.close() }

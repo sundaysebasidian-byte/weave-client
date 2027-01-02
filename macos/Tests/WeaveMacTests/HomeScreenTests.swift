@@ -164,6 +164,75 @@ struct HomeScreenTests {
         #expect(state(.stopped, owns: false).action == "连接")
     }
 
+    @Test func homeLibraryProjectionOwnsOnlyDisplayedFieldsAndSelectedAliases() {
+        let firstID = UUID(), secondID = UUID(), missingID = UUID()
+        let firstNode = "🇭🇰 Hong Kong", secondNode = "Tokyo"
+        var first = MacSubscription(id: firstID, name: "First", source: "https://example.invalid/fixture",
+            payload: String(repeating: "synthetic-current-a", count: 80_000),
+            nodeCount: 12, updatedAt: .distantPast)
+        first.previous = String(repeating: "synthetic-prior-a", count: 80_000)
+        var firstOptions = SubscriptionOptions()
+        firstOptions.aliases[firstNode] = "Primary alias"
+        firstOptions.account = ProfileAccount(user: "fixture-user", password: "fixture-password")
+        first.options = firstOptions
+        var second = MacSubscription(id: secondID, name: "Second", source: "file://fixture",
+            payload: "synthetic-second", nodeCount: 2, updatedAt: .distantPast)
+        var secondOptions = SubscriptionOptions()
+        secondOptions.aliases[secondNode] = "Other alias"
+        second.options = secondOptions
+
+        let original = HomeLibraryPresentation([first, second], selectedID: firstID)
+        let display = HomeDisplay(library: original, nodes: [firstNode, secondNode])
+        #expect(display.subscriptions.map(\.id) == [firstID, secondID])
+        #expect(display.subscriptions.map(\.name) == ["First", "Second"])
+        #expect(display.subscriptions.map(\.nodeCount) == [12, 2])
+        #expect(display.selectedSubscriptionID == firstID)
+        #expect(display.subscription?.name == "First")
+        #expect(original.selectedAliases == [firstNode: "Primary alias"])
+        #expect(original.label(firstNode) == "Primary alias")
+        #expect(original.label(secondNode) == ClashNodeNames.display(secondNode))
+        #expect(original.matchingNodes(display.nodes, query: "primary") == [firstNode])
+        #expect(original.matchingNodes(display.nodes, query: "Hong") == [firstNode])
+        #expect(original.matchingNodes(display.nodes, query: "other alias").isEmpty)
+        #expect(original.matchingNodes(display.nodes, query: "  ") == display.nodes)
+
+        // Different raw generations, source, account and unselected aliases
+        // are not Home display changes. This is value/ownership coverage,
+        // not a process-memory measurement.
+        var refreshed = first
+        refreshed.payload = String(repeating: "synthetic-current-b", count: 80_000)
+        refreshed.previous = String(repeating: "synthetic-prior-b", count: 80_000)
+        refreshed.source = "https://example.invalid/new-fixture"
+        refreshed.checkedAt = Date(timeIntervalSince1970: 123)
+        firstOptions.account = ProfileAccount(user: "different-fixture", password: "different-password")
+        refreshed.options = firstOptions
+        secondOptions.aliases[secondNode] = "Updated other alias"
+        second.options = secondOptions
+        #expect(HomeLibraryPresentation([refreshed, second], selectedID: firstID) == original)
+
+        firstOptions.aliases[firstNode] = "Changed alias"
+        refreshed.options = firstOptions
+        let renamed = HomeLibraryPresentation([refreshed, second], selectedID: firstID)
+        #expect(renamed != original)
+        #expect(renamed.label(firstNode) == "Changed alias")
+        refreshed.name = "Renamed"
+        refreshed.nodeCount = 13
+        let changedSummary = HomeLibraryPresentation([refreshed, second], selectedID: firstID)
+        #expect(changedSummary != renamed)
+        #expect(changedSummary.subscription?.name == "Renamed")
+        #expect(changedSummary.subscription?.nodeCount == 13)
+
+        let selectedSecond = HomeLibraryPresentation([refreshed, second], selectedID: secondID)
+        #expect(selectedSecond.selectedAliases == [secondNode: "Updated other alias"])
+        #expect(selectedSecond.label(firstNode) == ClashNodeNames.display(firstNode))
+        #expect(selectedSecond.matchingNodes(display.nodes, query: "updated") == [secondNode])
+        let stale = HomeLibraryPresentation([refreshed, second], selectedID: missingID)
+        #expect(stale.selectedSubscriptionID == missingID)
+        #expect(stale.subscription == nil)
+        #expect(stale.selectedAliases.isEmpty)
+        #expect(HomeLibraryPresentation([refreshed, second]).selectedAliases.isEmpty)
+    }
+
     @Test func readingsAreShortAndReadable() {
         #expect(HomeDisplay.rate(512) == "512 B/s")
         #expect(HomeDisplay.rate(218 * 1024) == "218 KB/s")
@@ -342,8 +411,9 @@ struct HomeScreenTests {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let subscription = MacSubscription(id: UUID(), name: "示例订阅", source: "", payload: "", nodeCount: 12,
                                            updatedAt: .distantPast)
-        var idle = HomeDisplay(message: "尚未连接", subscriptions: [subscription],
-                               selectedSubscriptionID: subscription.id, canToggle: true)
+        var idle = HomeDisplay(message: "尚未连接",
+                               library: HomeLibraryPresentation([subscription], selectedID: subscription.id),
+                               canToggle: true)
         var connected = idle
         connected.state = .tun
         connected.canStop = true
