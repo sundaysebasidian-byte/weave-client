@@ -96,11 +96,13 @@ public final class DnsTls {
             tls.startHandshake();
             long authenticated = System.nanoTime();
             tls.getOutputStream().write(request);
-            if (check != null) {
-                System.out.println("TUN_HANDSHAKE prepare_us=" + (ready - start)/1000
+            long sent = System.nanoTime();
+            if (check != null || sent - start >= TimeUnit.MILLISECONDS.toNanos(100)) {
+                String label = check == null ? "TLS_SLOW_OPEN" : "TUN_HANDSHAKE";
+                System.out.println(label + " prepare_us=" + (ready - start)/1000
                     + " connect_us=" + (connected - ready)/1000 + " wrap_us=" + (wrapped - connected)/1000
                     + " handshake_us=" + (authenticated - wrapped)/1000
-                    + " write_us=" + (System.nanoTime() - authenticated)/1000);
+                    + " write_us=" + (sent - authenticated)/1000);
             }
             return new DnsTls(tls);
         } catch (IOException | RuntimeException error) {

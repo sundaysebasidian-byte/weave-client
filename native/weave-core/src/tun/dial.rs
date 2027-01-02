@@ -4,6 +4,7 @@ use super::{
     packet::Flow,
     TunWaker,
 };
+use crate::ready::Signal;
 use crate::{
     policy::{Exit, Host},
     udp,
@@ -13,10 +14,6 @@ use crate::{
 use std::collections::VecDeque;
 use std::io::{self, ErrorKind};
 use std::net::TcpStream;
-#[cfg(windows)]
-pub(super) use std::net::UdpSocket as Signal;
-#[cfg(unix)]
-pub(super) use std::os::unix::net::UnixStream as Signal;
 use std::sync::{mpsc, Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Instant;
@@ -326,19 +323,7 @@ pub(super) struct Dialers {
 impl Dialers {
     pub fn start(shared: &Arc<Shared>, limit: usize) -> io::Result<Self> {
         let (done, results) = mpsc::channel();
-        #[cfg(unix)]
-        let (signal, notify) = Signal::pair()?;
-        #[cfg(windows)]
-        let (signal, notify) = {
-            let local = (std::net::Ipv4Addr::LOCALHOST, 0);
-            let signal = Signal::bind(local)?;
-            let notify = Signal::bind(local)?;
-            signal.connect(notify.local_addr()?)?;
-            notify.connect(signal.local_addr()?)?;
-            (signal, notify)
-        };
-        signal.set_nonblocking(true)?;
-        notify.set_nonblocking(true)?;
+        let (signal, notify) = crate::ready::channel()?;
         Ok(Self {
             shared: shared.clone(),
             dial: Workers::new(),
@@ -346,7 +331,7 @@ impl Dialers {
             done,
             results,
             signal,
-            notify: TunWaker(Arc::new(notify)),
+            notify,
             limit,
         })
     }
@@ -400,18 +385,7 @@ impl Dialers {
     }
 
     pub fn drain_signal(&self) -> io::Result<()> {
-        loop {
-            #[cfg(unix)]
-            let read = std::io::Read::read(&mut &self.signal, &mut [0; 256]);
-            #[cfg(windows)]
-            let read = self.signal.recv(&mut [0; 1]);
-            match read {
-                Ok(0) => return Err(ErrorKind::UnexpectedEof.into()),
-                Ok(_) => (),
-                Err(e) if e.kind() == ErrorKind::WouldBlock => return Ok(()),
-                Err(e) => return Err(e),
-            }
-        }
+        crate::ready::drain(&self.signal)
     }
 
     pub fn next(&mut self) -> Option<Completion> {

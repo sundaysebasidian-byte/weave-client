@@ -142,6 +142,7 @@ enum AddressMode {
 
 pub struct Resolver {
     pub(crate) sockets: crate::sockets::Sockets,
+    pub(crate) listener: Option<crate::ready::Waker>,
     upstreams: Vec<Upstream>,
     default: Route,
     routes: routes::Patterns<Route>,
@@ -160,6 +161,7 @@ impl Resolver {
     ) -> Option<Self> {
         Some(Self {
             sockets: crate::sockets::Sockets::default(),
+            listener: None,
             default: Route::new(0, mode)?,
             upstreams: vec![Upstream::new(server, options, tls)?],
             routes: routes::Patterns::default(),
@@ -198,14 +200,24 @@ impl Resolver {
     /// Only discard unused connections. A stream leased to a query is
     /// outside these pools, even while its TLS handshake is in progress.
     pub(crate) fn expire_idle(&self, now: Instant) -> Option<Instant> {
-        self.upstreams
+        if self.listener.is_some() {
+            // Rearm before scanning. A connection returned during the scan
+            // must wake the listener even if its endpoint was already visited.
+            self.state.lock().unwrap().expiry_scheduled = false;
+        }
+        let next = self
+            .upstreams
             .iter()
             .filter_map(|endpoint| match &endpoint.protocol {
                 Protocol::Encrypted(secure) => secure.expire(now),
                 Protocol::Tcp(idle) => idle.expire(now),
                 Protocol::Udp => None,
             })
-            .min()
+            .min();
+        if next.is_some() && self.listener.is_some() {
+            self.state.lock().unwrap().expiry_scheduled = true;
+        }
+        next
     }
 
     /// Release cached answers and idle streams on a host memory warning.
@@ -355,6 +367,11 @@ impl Resolver {
         match &result {
             Ok(answer) => state.insert(name, answer, Instant::now()),
             Err(_) => state.stats.errors += 1,
+        }
+        if let Some(wake) = &self.listener {
+            if !state.expiry_scheduled {
+                state.expiry_scheduled = wake.wake().is_ok();
+            }
         }
         if let Some(flight) = flight {
             flight.result.get_or_init(|| result.clone());

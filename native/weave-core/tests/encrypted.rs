@@ -1085,7 +1085,7 @@ fn tun_workers_pack_distinct_misses_without_crossing_a_split_route() {
 }
 
 #[test]
-fn silent_tun_releases_both_idle_tls_transports_without_flushing_answers() {
+fn silent_tun_and_mixed_listener_release_idle_tls_without_flushing_answers() {
     use std::time::Duration;
     let cfg = format!("DNS,127.0.0.1:9443,A,{DOT}\nDNS-MODE,redir-host\nDNS-POLICY,b.test,127.0.0.1:9443,A,{DOH}\nMATCH,REJECT");
     let p = Policy::compile_with_tls(&cfg, Some(Arc::new(Fixture("")))).unwrap();
@@ -1109,7 +1109,32 @@ fn silent_tun_releases_both_idle_tls_transports_without_flushing_answers() {
     ask(&mut tun, b'b');
     let initial = tun.dns_stats().unwrap();
     assert_eq!((initial.tls_idle, initial.entries), (2, 2));
+    use std::io::Write;
+    use std::net::{TcpListener, TcpStream};
+    let mixed = Policy::compile_with_tls(
+        &cfg.replace("MATCH,REJECT", "MATCH,DIRECT"),
+        Some(Arc::new(Fixture(""))),
+    )
+    .unwrap();
+    let core = weave_core::Core::bind(0, mixed, 4).unwrap();
+    let echo = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let port = echo.local_addr().unwrap().port();
+    for name in ["a.test", "b.test"] {
+        let mut socket = TcpStream::connect(core.addr()).unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(3)))
+            .unwrap();
+        write!(socket, "CONNECT {name}:{port} HTTP/1.1\r\n\r\n").unwrap();
+        let mut status = [0; 12];
+        socket.read_exact(&mut status).unwrap();
+        assert_eq!(&status, b"HTTP/1.1 200");
+        drop(echo.accept().unwrap());
+    }
+    assert_eq!(core.dns_stats().unwrap().tls_idle, 2);
     std::thread::sleep(Duration::from_secs(16));
+    let after = core.dns_stats().unwrap();
+    assert_eq!((after.tls_idle, after.entries), (0, 2));
+    core.stop().unwrap();
     let after = tun.dns_stats().unwrap();
     assert_eq!((after.tls_idle, after.entries), (0, 2));
     ask(&mut tun, b'c');

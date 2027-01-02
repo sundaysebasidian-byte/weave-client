@@ -57,6 +57,7 @@ pub(super) struct State {
     // Larger record sets are separately bounded and allocated only on use.
     other: HashMap<LocalKey, Arc<RecordAnswer>>,
     pub(super) record_flights: usize,
+    pub(super) expiry_scheduled: bool,
     pub(super) stats: DnsStats,
 }
 

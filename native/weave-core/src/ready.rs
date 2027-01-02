@@ -2,12 +2,69 @@
 #[cfg(windows)]
 #[path = "win_event.rs"]
 mod win_event;
-use std::io;
+use std::io::{self, ErrorKind};
 use std::net::TcpStream;
+#[cfg(windows)]
+pub(crate) use std::net::UdpSocket as Signal;
 #[cfg(unix)]
 use std::os::fd::{AsRawFd, RawFd};
+#[cfg(unix)]
+pub(crate) use std::os::unix::net::UnixStream as Signal;
 #[cfg(windows)]
 use std::os::windows::io::{AsRawSocket, RawSocket};
+use std::sync::Arc;
+
+/// Wakes a blocked owner without borrowing the tunnel on the signaling thread.
+#[derive(Clone)]
+pub struct Waker(Arc<Signal>);
+
+impl Waker {
+    pub fn wake(&self) -> io::Result<()> {
+        #[cfg(unix)]
+        let sent = std::io::Write::write_all(&mut &*self.0, &[1]);
+        #[cfg(windows)]
+        let sent = self.0.send(&[1]).map(|_| ());
+        match sent {
+            // There is already an unread wakeup on the other side.
+            Err(e) if e.kind() == ErrorKind::WouldBlock => Ok(()),
+            result => result,
+        }
+    }
+}
+
+pub(crate) fn channel() -> io::Result<(Signal, Waker)> {
+    #[cfg(unix)]
+    let (signal, notify) = Signal::pair()?;
+    #[cfg(windows)]
+    let (signal, notify) = {
+        let local = (std::net::Ipv4Addr::LOCALHOST, 0);
+        let signal = Signal::bind(local)?;
+        let notify = Signal::bind(local)?;
+        signal.connect(notify.local_addr()?)?;
+        notify.connect(signal.local_addr()?)?;
+        (signal, notify)
+    };
+    signal.set_nonblocking(true)?;
+    notify.set_nonblocking(true)?;
+    Ok((signal, Waker(Arc::new(notify))))
+}
+
+pub(crate) fn drain(signal: &Signal) -> io::Result<()> {
+    #[cfg(unix)]
+    let mut signal = signal;
+    loop {
+        #[cfg(unix)]
+        let read = std::io::Read::read(&mut signal, &mut [0; 256]);
+        #[cfg(windows)]
+        let read = signal.recv(&mut [0; 1]);
+        match read {
+            Ok(0) => return Err(ErrorKind::UnexpectedEof.into()),
+            Ok(_) => (),
+            Err(e) if e.kind() == ErrorKind::WouldBlock => return Ok(()),
+            Err(e) => return Err(e),
+        }
+    }
+}
 
 #[repr(C)]
 #[derive(Clone, Copy)]

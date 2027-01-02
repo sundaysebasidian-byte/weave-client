@@ -368,6 +368,12 @@ impl Policy {
         &self.exits[best.exit]
     }
 
+    pub(crate) fn watch_idle(&mut self, wake: &crate::ready::Waker) {
+        if let Some(resolver) = self.resolver.as_mut().filter(|r| r.has_streams()) {
+            resolver.listener = Some(wake.clone());
+        }
+    }
+
     pub fn resolver(&self) -> Option<&crate::Resolver> {
         self.resolver.as_ref()
     }

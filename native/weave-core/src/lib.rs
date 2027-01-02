@@ -35,6 +35,7 @@ const WINDOWS_POLL: Duration = Duration::from_secs(1);
 pub struct Core {
     addr: SocketAddr,
     shared: Arc<Shared>,
+    wake: ready::Waker,
     acceptor: Option<JoinHandle<io::Result<()>>>,
     relays: Vec<JoinHandle<io::Result<()>>>,
 }
@@ -155,7 +156,7 @@ impl Core {
 
     pub fn bind_with_relays(
         port: u16,
-        policy: Policy,
+        mut policy: Policy,
         limit: usize,
         relay_threads: usize,
     ) -> io::Result<Self> {
@@ -169,6 +170,9 @@ impl Core {
         }
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port))?;
         let addr = listener.local_addr()?;
+        listener.set_nonblocking(true)?;
+        let (signal, wake) = ready::channel()?;
+        policy.watch_idle(&wake);
         let shared = Shared::new(policy);
         let mut senders = Vec::new();
         let mut relays = Vec::new();
@@ -180,10 +184,11 @@ impl Core {
         let accept = shared.clone();
         let acceptor = thread::Builder::new()
             .name("weave-listen".into())
-            .spawn(move || accept_loop(listener, accept, limit, senders))?;
+            .spawn(move || accept_loop(listener, signal, accept, limit, senders))?;
         Ok(Self {
             addr,
             shared,
+            wake,
             acceptor: Some(acceptor),
             relays,
         })
@@ -206,8 +211,11 @@ impl Core {
         Ok(())
     }
 
-    pub fn apply_policy(&self, policy: Policy) {
+    pub fn apply_policy(&self, mut policy: Policy) {
+        policy.watch_idle(&self.wake);
         self.shared.replace_policy(policy);
+        // A pre-warmed policy may carry an earlier expiry.
+        let _ = self.wake.wake();
     }
 
     /// Release DNS cache storage and idle encrypted streams on memory pressure.
@@ -250,13 +258,8 @@ impl Core {
                 }
             }
         }
-        // Unblock the accept thread without polling while the VPN is idle.
         if !worker.is_finished() {
-            if let Err(e) = TcpStream::connect_timeout(&self.addr, Duration::from_secs(2)) {
-                if !worker.is_finished() && e.kind() != ErrorKind::ConnectionRefused {
-                    return Err(e);
-                }
-            }
+            self.wake.wake()?;
         }
         let accepted = worker.join().unwrap();
         let state = self.shared.state.lock().unwrap();
@@ -290,6 +293,7 @@ fn worker() -> thread::Builder {
 
 fn accept_loop(
     listener: TcpListener,
+    signal: ready::Signal,
     shared: Arc<Shared>,
     limit: usize,
     senders: Vec<Arc<relay::Sender>>,
@@ -300,8 +304,38 @@ fn accept_loop(
     } else {
         2
     };
-    for id in 0.. {
-        let (stream, _) = listener.accept()?;
+    let mut events = ready::Ready::default();
+    let incoming = events.watch(&listener);
+    let notify = events.watch(&signal);
+    let mut next = shared.expire_dns(Instant::now());
+    let mut id = 0;
+    loop {
+        let ms = next.map_or(-1, |end| {
+            end.saturating_duration_since(Instant::now()).as_millis() as i32 + 1
+        });
+        match events.wait(ms) {
+            Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+            result => result?,
+        }
+        if events.signaled(notify) {
+            ready::drain(&signal)?;
+            if shared.state.lock().unwrap().stopping {
+                return Ok(());
+            }
+        }
+        if events.signaled(notify) || next.is_some_and(|end| end <= Instant::now()) {
+            next = shared.expire_dns(Instant::now());
+        }
+        if !events.signaled(incoming) {
+            continue;
+        }
+        let (stream, _) = match listener.accept() {
+            Err(e) if e.kind() == ErrorKind::WouldBlock => continue,
+            result => result?,
+        };
+        // Accepted sockets inherit nonblocking mode on some platforms.
+        stream.set_nonblocking(false)?;
+        id += 1;
         let client = Arc::new(stream);
         {
             let mut state = shared.state.lock().unwrap();
@@ -361,7 +395,6 @@ fn accept_loop(
             shared.finish(id, Outcome::Failed);
         }
     }
-    unreachable!()
 }
 
 struct Handshake {
