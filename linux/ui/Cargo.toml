@@ -16,6 +16,7 @@ futures-util = { version = "=0.3.34", optional = true }
 
 [features]
 isolated-core-fixture = ["dep:weave-linux-core-runtime-check", "dep:futures-channel", "dep:futures-util"]
+isolated-installed-core-fixture = ["isolated-core-fixture", "weave-linux-core-runtime-check/installed-validation"]
 
 [profile.dev]
 debug = 0

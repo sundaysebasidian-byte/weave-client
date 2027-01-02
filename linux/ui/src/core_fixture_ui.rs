@@ -26,8 +26,12 @@ fn send_notice(tx: &futures_channel::mpsc::UnboundedSender<Notice>, session: &Fi
     tx.unbounded_send(Notice { source, kind, view: Some(session.presentation()), text, graceful }).is_ok()
 }
 
-fn worker(commands: mpsc::Receiver<Command>, notices: futures_channel::mpsc::UnboundedSender<Notice>) {
-    let mut session = match FixtureSession::new() {
+fn worker(commands: mpsc::Receiver<Command>, notices: futures_channel::mpsc::UnboundedSender<Notice>, installed:bool) {
+    #[cfg(feature="isolated-installed-core-fixture")]
+    let opened=if installed{FixtureSession::new_installed_for_acceptance()}else{FixtureSession::new()};
+    #[cfg(not(feature="isolated-installed-core-fixture"))]
+    let opened=if installed{Err("installed acceptance feature unavailable")}else{FixtureSession::new()};
+    let mut session = match opened {
         Ok(session) => session,
         Err(_) => {
             let _ = notices.unbounded_send(Notice { source: Source::Observation, kind: Kind::Error, view: None,
@@ -37,7 +41,9 @@ fn worker(commands: mpsc::Receiver<Command>, notices: futures_channel::mpsc::Unb
             return;
         }
     };
-    if !send_notice(&notices, &session, Kind::Initial, Source::Initial, "固定官方组件已校验；仅允许本机合成请求。", None) {
+    if installed{eprintln!("WEAVE_CORE_UI_INSTALLED_SOURCE_OK actual-installed-descriptor exact-saved-two-profiles");}
+    if !send_notice(&notices, &session, Kind::Initial, Source::Initial,
+        if installed{"已核验安装组件及两个已保存直连模板；仅允许本机合成请求。"}else{"固定官方组件已校验；仅允许本机合成请求。"}, None) {
         return;
     }
     loop {
@@ -75,7 +81,7 @@ fn worker(commands: mpsc::Receiver<Command>, notices: futures_channel::mpsc::Unb
             Action::Crash => session.crash_acceptance_child().map(|_| (Kind::Failed, "受控故障演练中，真实拥有的子进程退出。可重新启动。", None)),
             Action::Stop => session.stop().map(|graceful| (Kind::Stopped, "已确认拥有的核心子进程退出，监听已关闭。", Some(graceful))),
             Action::Shutdown => {
-                let graceful = if session.presentation().active.is_some() {
+                let mut graceful = if session.presentation().active.is_some() {
                     match session.stop() {
                         Ok(value) => Some(value),
                         Err(_) => {
@@ -85,6 +91,13 @@ fn worker(commands: mpsc::Receiver<Command>, notices: futures_channel::mpsc::Unb
                         }
                     }
                 } else { Some(true) };
+                #[cfg(feature="isolated-installed-core-fixture")]
+                if installed{
+                    match session.confirm_installed_fixture_cleanup(){
+                        Ok(())=>eprintln!("WEAVE_CORE_UI_INSTALLED_CLEANUP_OK exact-saved-profiles unchanged both-ports-free no-active-child"),
+                        Err(_)=>{graceful=None;let _=send_notice(&notices,&session,Kind::Error,Source::Observation,"安装组件清理或资料状态未确认。",None);}
+                    }
+                }
                 drop(session);
                 let _ = notices.unbounded_send(Notice { source: Source::Closed(Some(request.ticket)), kind: Kind::Closed, view: None,
                     text: "隔离验证已关闭", graceful });
@@ -227,10 +240,10 @@ fn cancel_start(state:&Rc<RefCell<State>>,controls:&Controls){
     display(state,controls);
 }
 
-pub fn build() -> (gtk::Box, Harness) {
+pub fn build(installed:bool) -> (gtk::Box, Harness) {
     let page = gtk::Box::new(gtk::Orientation::Vertical, 16);
     page.add_css_class("content");
-    page.append(&super::label("隔离核心实测", "page-title"));
+    page.append(&super::label(if installed{"安装组件隔离实测"}else{"隔离核心实测"}, "page-title"));
     page.append(&super::label("仅在专用无外网测试环境运行。没有用户订阅、系统代理、TUN 或真实外部连接。", "muted"));
     let card = super::card(12);
     let title = super::label("正在校验隔离环境…", "status-title");
@@ -241,8 +254,8 @@ pub fn build() -> (gtk::Box, Harness) {
     card.append(&profile_state);
     let profiles=gtk::Box::new(gtk::Orientation::Horizontal,8);
     profiles.set_homogeneous(true);
-    let select_a=gtk::Button::with_label("选择本机测试 A");
-    let select_b=gtk::Button::with_label("选择本机测试 B");
+    let select_a=gtk::Button::with_label(if installed{"选择已保存直连 A · 42424"}else{"选择本机测试 A"});
+    let select_b=gtk::Button::with_label(if installed{"选择已保存直连 B · 42425"}else{"选择本机测试 B"});
     profiles.append(&select_a); profiles.append(&select_b);
     card.append(&profiles);
     let primary = gtk::Box::new(gtk::Orientation::Horizontal, 8);
@@ -285,7 +298,7 @@ pub fn build() -> (gtk::Box, Harness) {
         window: glib::WeakRef::new() }));
     let (commands, requests) = mpsc::channel();
     let (notices_tx, mut notices_rx) = futures_channel::mpsc::unbounded();
-    thread::spawn(move || worker(requests, notices_tx));
+    thread::spawn(move || worker(requests, notices_tx, installed));
 
     for (button, action) in [(&controls.select_a,Action::SelectProfile(LocalTestProfile::A)),
         (&controls.select_b,Action::SelectProfile(LocalTestProfile::B)),

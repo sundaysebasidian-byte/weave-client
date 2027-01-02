@@ -1,5 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
+mode="${1:-extracted}"
+test "$#" -le 1
+case "$mode" in
+  extracted) ui=(env -u WEAVE_UI_INSTALLED_FIXTURE WEAVE_UI_SMOKE=core-ui WEAVE_UI_CORE_FIXTURE=1 /fixture/weave-linux-desktop);;
+  installed)
+    test "$(id -u)" = 10001
+    test "$(ls -1 /sys/class/net)" = lo
+    test ! -e /fixture/mihomo
+    test -x /usr/libexec/weave-linux-prototype/core/mihomo
+    ui=(env -u WEAVE_UI_CORE_FIXTURE WEAVE_UI_SMOKE=core-ui-installed WEAVE_UI_INSTALLED_FIXTURE=1 /fixture/weave-linux-installed-ui)
+    ;;
+  *) exit 1;;
+esac
 work="$(mktemp -d /tmp/weave-linux-smoke.XXXXXXXX)"
 pid=''
 cleanup() {
@@ -17,7 +30,7 @@ export GDK_BACKEND=x11
 export GSK_RENDERER=cairo
 mkdir -m 700 "$HOME"
 (umask 077; printf '%s\n' 'WEAVE_LINUX_SYNTHETIC_TEST_ONLY' >"$work/test-only")
-WEAVE_UI_SMOKE=core-ui WEAVE_UI_CORE_FIXTURE=1 /fixture/weave-linux-desktop >"$work/ui.log" 2>&1 &
+"${ui[@]}" >"$work/ui.log" 2>&1 &
 pid=$!
 ready=0
 for _ in $(seq 1 300); do
@@ -270,7 +283,7 @@ stage=pending-close
 # A second private native window proves that closing a submitted Start cannot
 # be overwritten by that operation's terminal cancellation receipt. The
 # existing established active-child close lifecycle above remains unchanged.
-WEAVE_UI_SMOKE=core-ui WEAVE_UI_CORE_FIXTURE=1 WEAVE_UI_CORE_PENDING_CLOSE_TEST=1 /fixture/weave-linux-desktop >"$work/pending-close.log" 2>&1 &
+WEAVE_UI_CORE_PENDING_CLOSE_TEST=1 "${ui[@]}" >"$work/pending-close.log" 2>&1 &
 pid=$!
 ready=0
 for _ in $(seq 1 240); do
@@ -293,3 +306,10 @@ for comm in /proc/[0-9]*/comm; do
   if grep -Fxq mihomo "$comm" 2>/dev/null; then echo "owned core survived pending GUI close" >&2; exit 1; fi
 done
 echo WEAVE_CORE_UI_PENDING_CLOSE_ACTUAL_GREEN no-stale-ready-owned-child-retired
+if [[ "$mode" == installed ]]; then
+  for log in "$work/ui.log" "$work/pending-close.log"; do
+    grep -Fxq "WEAVE_CORE_UI_INSTALLED_SOURCE_OK actual-installed-descriptor exact-saved-two-profiles" "$log"
+    grep -Fxq "WEAVE_CORE_UI_INSTALLED_CLEANUP_OK exact-saved-profiles unchanged both-ports-free no-active-child" "$log"
+  done
+  echo WEAVE_CORE_UI_INSTALLED_NATIVE_GREEN exact-installed-descriptor saved-profile-switch real-keyboard cancel-restart-close both-ports-free
+fi

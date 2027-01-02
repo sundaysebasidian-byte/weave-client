@@ -570,6 +570,8 @@ pub struct FixtureSession {
     origin: Origin,
     profiles: [FixedProfile; 2],
     invalid: PathBuf,
+    #[cfg(feature="installed-validation")]
+    installed_saved:Option<(weave_linux_foundation::local_workspace::TemplateStore,weave_linux_foundation::local_workspace::TemplateSnapshot)>,
 }
 
 impl FixtureSession {
@@ -592,7 +594,10 @@ impl FixtureSession {
         model.request(Request::Select(Some(LocalTestProfile::A.id())));
         let profiles = [FixedProfile { port: a, configuration: config_a },
                         FixedProfile { port: b, configuration: config_b }];
-        Ok(Self { child: None, model, core, workspace, origin, profiles, invalid })
+        Ok(Self { child: None, model, core, workspace, origin, profiles, invalid,
+            #[cfg(feature="installed-validation")]
+            installed_saved:None,
+        })
     }
     #[cfg(feature="installed-validation")]
     fn new_installed()->Result<(Self,weave_linux_foundation::local_workspace::TemplateStore,weave_linux_foundation::local_workspace::TemplateSnapshot)>{
@@ -620,7 +625,57 @@ impl FixtureSession {
         model.request(Request::Select(Some(LocalTestProfile::A.id())));
         let profiles=[FixedProfile{port:reviewed_a.port(),configuration:config_a},
             FixedProfile{port:reviewed_b.port(),configuration:config_b}];
-        Ok((Self{child:None,model,core,workspace,origin,profiles,invalid},store,saved))
+        Ok((Self{child:None,model,core,workspace,origin,profiles,invalid,installed_saved:Some((store.clone(),saved.clone()))},store,saved))
+    }
+    /// Explicit private installed GTK acceptance only; constructor retains
+    /// the exact two synthetic saved templates and their fixed descriptor.
+    #[cfg(feature="installed-validation")]
+    pub fn new_installed_for_acceptance()->FixtureResult<Self>{
+        let (session,_,_)=Self::new_installed()?;
+        session.revalidate_installed_saved()?;
+        Ok(session)
+    }
+    fn revalidate_installed_saved(&self)->Result<()> {
+        #[cfg(feature="installed-validation")]
+        if let Some((store,snapshot))=&self.installed_saved{
+            for profile in &self.profiles{
+                let exact=store.reviewed_template(snapshot,profile.port).map_err(|_|"installed saved template changed")?;
+                // Private workspace generated from the typed saved value only.
+                // Refuse a changed candidate before even local execution.
+                use std::os::unix::fs::{MetadataExt,OpenOptionsExt};
+                let encoded=exact.encode();
+                let before=fs::symlink_metadata(&profile.configuration).map_err(fail)?;
+                if !before.is_file()||before.uid()!=10001||before.mode()&0o077!=0||before.nlink()!=1
+                    ||before.len()!=encoded.len() as u64{return Err("installed saved template artifact changed");}
+                let file=fs::OpenOptions::new().read(true)
+                    .custom_flags(nix::libc::O_NOFOLLOW|nix::libc::O_NONBLOCK|nix::libc::O_CLOEXEC)
+                    .open(&profile.configuration).map_err(fail)?;
+                let opened=file.metadata().map_err(fail)?;
+                let same=|a:&fs::Metadata,b:&fs::Metadata|{
+                    a.dev()==b.dev()&&a.ino()==b.ino()&&a.mode()==b.mode()&&a.uid()==b.uid()
+                        &&a.nlink()==b.nlink()&&a.len()==b.len()&&a.mtime()==b.mtime()&&a.mtime_nsec()==b.mtime_nsec()
+                        &&a.ctime()==b.ctime()&&a.ctime_nsec()==b.ctime_nsec()
+                };
+                let mut raw=Vec::new();
+                (&file).take((weave_linux_foundation::fixture_config::MAX_FIXTURE_BYTES+1) as u64).read_to_end(&mut raw).map_err(fail)?;
+                let final_fd=file.metadata().map_err(fail)?;
+                let final_path=fs::symlink_metadata(&profile.configuration).map_err(fail)?;
+                if !same(&before,&opened)||!same(&opened,&final_fd)||!same(&final_fd,&final_path)
+                    ||raw!=encoded.as_bytes(){return Err("installed saved template artifact changed");}
+            }
+        }
+        Ok(())
+    }
+    #[cfg(feature="installed-validation")]
+    pub fn confirm_installed_fixture_cleanup(&self)->FixtureResult<()> {
+        if self.installed_saved.is_none(){return Err("installed fixture not selected");}
+        self.revalidate_installed_saved()?;
+        if self.child.is_some()||self.model.presentation().active.is_some(){
+            return Err("installed owned child remained active");
+        }
+        self.core.revalidate()?;
+        for profile in &self.profiles { require_port_free(profile.port)?; }
+        Ok(())
     }
     pub fn presentation(&self) -> Presentation { self.model.presentation() }
 
@@ -636,6 +691,7 @@ impl FixtureSession {
     /// through the existing model. Selection and actual new startup are separate.
     pub fn select_profile(&mut self, profile: LocalTestProfile) -> FixtureResult<()> {
         self.poll_exit()?;
+        self.revalidate_installed_saved()?;
         if self.selected_profile()? == profile {
             let view=self.model.presentation();
             if view.active.is_some_and(|active| active != profile.id()) || view.phase == Phase::Stopping {
@@ -650,6 +706,7 @@ impl FixtureSession {
         if !self.core.validate(&self.workspace.0, &fixed.configuration)? {
             return Err("fixed candidate configuration failed validation");
         }
+        self.revalidate_installed_saved()?;
         let effect = self.model.request(Request::Select(Some(profile.id())));
         match effect {
             Effect::Stop(attempt) if self.child.as_ref().map(|(owned, _)| *owned) == Some(attempt) => {
@@ -675,10 +732,20 @@ impl FixtureSession {
     }
     pub fn start_cancellable(&mut self,control:&StartControl,policy:StartPolicy)->FixtureResult<StartOutcome> {
         self.poll_exit()?;
+        self.revalidate_installed_saved()?;
         if self.child.is_some(){return Err("owned fixture already active");}
         let fixed=&self.profiles[self.selected_profile()?.index()];
         match launch(&mut self.model,&self.core,&self.workspace.0,&fixed.configuration,fixed.port,control,policy)? {
-            Some(child)=>{self.child=Some(child);Ok(StartOutcome::Ready)}
+            Some((attempt,mut child))=>{
+                if let Err(error)=self.revalidate_installed_saved(){
+                    if self.model.request(Request::Stop)!=Effect::Stop(attempt){return Err("installed saved template retirement identity changed");}
+                    child.stop()?;
+                    if !listener_closed(fixed.port){return Err("changed template listener remained active");}
+                    self.model.observe(Event::RuntimeEnded(attempt));
+                    return Err(error);
+                }
+                self.child=Some((attempt,child));Ok(StartOutcome::Ready)
+            }
             None=>Ok(StartOutcome::Cancelled),
         }
     }
@@ -715,6 +782,10 @@ impl FixtureSession {
     }
     pub fn verify(&mut self) -> FixtureResult<()> {
         self.poll_exit()?;
+        if self.revalidate_installed_saved().is_err(){
+            if self.child.is_some(){self.stop()?;}
+            return Err("installed saved template changed; owned child retired");
+        }
         let port=self.active_port()?;
         let result={
             let (_,child)=self.child.as_mut().ok_or("no owned fixture session")?;
@@ -724,6 +795,10 @@ impl FixtureSession {
         if self.core.revalidate().is_err(){
             self.stop()?;
             return Err("installed custody changed; owned child retired");
+        }
+        if self.revalidate_installed_saved().is_err(){
+            self.stop()?;
+            return Err("installed saved template changed; owned child retired");
         }
         result
     }

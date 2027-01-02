@@ -472,7 +472,8 @@ fn page(content: &gtk::Box) -> gtk::ScrolledWindow {
 fn build(app: &gtk::Application) {
     let smoke = std::env::var("WEAVE_UI_SMOKE").ok();
     #[cfg(feature = "isolated-core-fixture")]
-    let core_mode = smoke.as_deref() == Some("core-ui") && std::env::var_os("WEAVE_UI_CORE_FIXTURE").is_some();
+    let installed_core_mode=smoke.as_deref()==Some("core-ui-installed")&&std::env::var("WEAVE_UI_INSTALLED_FIXTURE").ok().as_deref()==Some("1");
+    let core_mode = installed_core_mode || (smoke.as_deref() == Some("core-ui") && std::env::var_os("WEAVE_UI_CORE_FIXTURE").is_some());
     let (prefs, pref_health) = match preferences_path().as_deref().map(Preferences::read_checked) {
         Some(Ok(Some(value))) => (value, PreferenceHealth::Readable),
         Some(Ok(None)) => (Preferences::default(), PreferenceHealth::Unconfigured),
@@ -575,7 +576,7 @@ fn build(app: &gtk::Application) {
     sidebar.append(&label("仅本地演示", "muted"));
     #[cfg(feature = "isolated-core-fixture")]
     let core_harness = if core_mode {
-        let (fixture_page, harness) = core_fixture_ui::build();
+        let (fixture_page, harness) = core_fixture_ui::build(installed_core_mode);
         stack.add_named(&page(&fixture_page), Some("core-fixture"));
         let nav = gtk::Button::with_label("隔离核心实测");
         nav.add_css_class("nav");
@@ -1115,13 +1116,16 @@ async fn wait_motion_frame(motion:&motion_ui::NativeMotion,target:f64)->motion_u
     }
 }
 fn main() -> glib::ExitCode {
-    if (std::env::var_os("WEAVE_UI_CORE_FIXTURE").is_some() || std::env::var("WEAVE_UI_SMOKE").ok().as_deref() == Some("core-ui"))
-        && (!cfg!(feature = "isolated-core-fixture")
-            || std::env::var_os("WEAVE_UI_CORE_FIXTURE").is_none()
-            || std::env::var("WEAVE_UI_SMOKE").ok().as_deref() != Some("core-ui")
-            || !smoke_root_valid())
-    {
-        eprintln!("Isolated core UI acceptance requires the compiled test feature and private fixture root.");
+    let smoke=std::env::var("WEAVE_UI_SMOKE").ok();
+    let extracted=std::env::var_os("WEAVE_UI_CORE_FIXTURE").is_some()||smoke.as_deref()==Some("core-ui");
+    let installed=std::env::var_os("WEAVE_UI_INSTALLED_FIXTURE").is_some()||smoke.as_deref()==Some("core-ui-installed");
+    let extracted_ok=cfg!(feature="isolated-core-fixture")&&std::env::var_os("WEAVE_UI_CORE_FIXTURE").is_some()
+        &&smoke.as_deref()==Some("core-ui")&&smoke_root_valid();
+    let installed_ok=cfg!(feature="isolated-installed-core-fixture")
+        &&std::env::var("WEAVE_UI_INSTALLED_FIXTURE").ok().as_deref()==Some("1")
+        &&smoke.as_deref()==Some("core-ui-installed")&&smoke_root_valid();
+    if (extracted&&installed)||(extracted&&!extracted_ok)||(installed&&!installed_ok){
+        eprintln!("Isolated core UI acceptance requires exactly one compiled test mode and private fixture root.");
         return glib::ExitCode::FAILURE;
     }
     if std::env::var_os("WEAVE_UI_SMOKE").is_some() && !smoke_root_valid() {
