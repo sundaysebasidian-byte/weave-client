@@ -74,14 +74,6 @@ fn main() {
     let lookup_rss = rss_kib();
     println!(
         "LOGIC_PROFILE {} {} {} {} {} {} {} {} {}",
-        args[0],
-        pairs,
-        bytes,
-        compile_ns,
-        lookup_ns,
-        compile_rss,
-        lookup_rss,
-        QUERIES,
-        matched
+        args[0], pairs, bytes, compile_ns, lookup_ns, compile_rss, lookup_rss, QUERIES, matched
     );
 }
