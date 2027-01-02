@@ -224,9 +224,63 @@ fn parallel(channels: &mut [TcpStream]) -> f64 {
     16.0 / start.elapsed().as_secs_f64()
 }
 
+fn open_udp(addr: SocketAddr) -> UdpSocket {
+    let local: IpAddr = if addr.is_ipv4() {
+        Ipv4Addr::UNSPECIFIED.into()
+    } else {
+        std::net::Ipv6Addr::UNSPECIFIED.into()
+    };
+    let socket = UdpSocket::bind((local, 0)).unwrap();
+    socket
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .unwrap();
+    socket.set_write_timeout(Some(LIMIT)).unwrap();
+    socket.connect(addr).unwrap();
+    socket
+}
+
+// Rotate one outstanding datagram across many live IPv4 and IPv6 paths.
+// This separates readiness cost from the eight-lane throughput measurement.
+fn udp_scale() {
+    let mut sockets = Vec::with_capacity(128);
+    let mut reply = [0; 128];
+    let mut setup = Vec::with_capacity(128);
+    for i in 0..128 {
+        let now = Instant::now();
+        let socket = open_udp(destination(if i % 2 == 0 { "4" } else { "6" }));
+        if !check_udp(&socket, &[i as u8; 64], &mut reply, "scale-open", i) {
+            println!("TUN_UDP_ABORT ip=dual stage=open lane={i}");
+            return hold_sample();
+        }
+        setup.push(now.elapsed().as_micros());
+        sockets.push(socket);
+    }
+    let mut samples = Vec::with_capacity(1024);
+    let mut data = [0x6b; 64];
+    for n in 0..1024 {
+        let lane = (n * 19) % sockets.len();
+        data[..4].copy_from_slice(&(n as u32).to_be_bytes());
+        data[4..8].copy_from_slice(&(lane as u32).to_be_bytes());
+        let now = Instant::now();
+        if !check_udp(&sockets[lane], &data, &mut reply, "scale", n) {
+            println!("TUN_UDP_ABORT ip=dual stage=scale lane={lane} sequence={n}");
+            return hold_sample();
+        }
+        samples.push(now.elapsed().as_micros());
+    }
+    let (s50, s95) = percentiles(&mut setup);
+    let (p50, p95) = percentiles(&mut samples);
+    let p99 = samples[samples.len() * 99 / 100];
+    println!("TUN_UDP_SCALE ip=dual open=128 samples=1024 setup_p50_us={s50} setup_p95_us={s95} p50_us={p50} p95_us={p95} p99_us={p99} verified=1152");
+    hold_sample();
+}
+
 fn measure(version: &str, scale: bool) {
     #[cfg(target_os = "android")]
     android::bind_client();
+    if version == "dual" {
+        return udp_scale();
+    }
     let addr = destination(version);
     let mut setup = Vec::new();
     let mut channels = Vec::new();
@@ -280,17 +334,7 @@ fn measure(version: &str, scale: bool) {
     darwin::counters(&channels[..8], version);
     let mut datagrams = Vec::new();
     for i in 0..8u8 {
-        let local: IpAddr = if addr.is_ipv4() {
-            Ipv4Addr::UNSPECIFIED.into()
-        } else {
-            std::net::Ipv6Addr::UNSPECIFIED.into()
-        };
-        let socket = UdpSocket::bind((local, 0)).unwrap();
-        socket
-            .set_read_timeout(Some(Duration::from_secs(2)))
-            .unwrap();
-        socket.set_write_timeout(Some(LIMIT)).unwrap();
-        socket.connect(addr).unwrap();
+        let socket = open_udp(addr);
         if !check_udp(&socket, &[i; 1200], &mut [0; 1300], "open", usize::from(i)) {
             println!("TUN_UDP_ABORT ip={version} stage=open lane={i}");
             return hold_sample();
@@ -371,6 +415,8 @@ fn main() {
         [mode, version] if mode == "measure" || mode == "scale" => {
             measure(version, mode == "scale")
         }
-        _ => panic!("tun_bench echo | measure 4|6, only with the isolated fixture"),
+        _ => {
+            panic!("tun_bench echo | measure 4|6|dual | scale 4|6, only with the isolated fixture")
+        }
     }
 }

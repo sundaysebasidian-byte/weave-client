@@ -112,7 +112,9 @@ def measure(engine, tag, version, scale=False):
             for line in client.stdout:
                 if line.strip() == "TUN_SAMPLE":
                     usage = memory(engine.pid)
-                    if scale:
+                    if version == "dual":
+                        print(f"TUN_UDP_SCALE_MEMORY {tag} ip=dual open_udp=128 rss_kib={usage}", flush=True)
+                    elif scale:
                         print(f"TUN_SCALE_MEMORY {tag} ip={version} open_tcp=128 rss_kib={usage}", flush=True)
                     else:
                         print(f"TUN_MEMORY {tag} ip={version} open_tcp=32 open_udp=8 rss_kib={usage}", flush=True)
@@ -120,6 +122,8 @@ def measure(engine, tag, version, scale=False):
                 key, row = line.strip().split(" ", 1)
                 if key == "TUN_SCALE":
                     verified = "verified_mib=16" in row.split()
+                if key == "TUN_UDP_SCALE":
+                    verified = "verified=1152" in row.split()
                 if key == "TUN_UDP":
                     trials = int(os.environ.get("WEAVE_TUN_UDP_TRIALS", "512"))
                     verified = f"verified={8+trials+2048}" in row.split()
@@ -185,6 +189,8 @@ def run_engine(directory, reference, weave, port, mode, index, queue=None, batch
                 if reference is not None or scale_only:
                     for version in (4, 6):
                         assert measure(engine, tag, version, scale=True)
+                if reference is not None and not measure(engine, tag, "dual"):
+                    losses.append(f"{tag} ip=dual")
                 if mode == "weave":
                     engine.communicate("stop\n", timeout=10)
                     assert engine.returncode == 0
@@ -204,6 +210,12 @@ def main(directory):
         raise RuntimeError("requires an isolated test runner")
     if SYSTEM == "Linux" and [name for _, name in socket.if_nameindex()] != ["lo"]:
         raise RuntimeError("start in a fresh network namespace")
+    if SYSTEM == "Darwin":
+        import resource
+        soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+        # Each active SOCKS UDP path holds both a control and a data socket.
+        if soft < 512:
+            resource.setrlimit(resource.RLIMIT_NOFILE, (512, hard))
     tune = sys.argv[1:] in (["--utun-queues"], ["--utun-batch"], ["--utun-adaptive"], ["--utun-scale"])
     if tune and SYSTEM != "Darwin":
         raise RuntimeError("utun queue comparison requires macOS")

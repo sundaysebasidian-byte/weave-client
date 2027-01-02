@@ -35,7 +35,9 @@ fn measure(bin: &Path, network: &str, engine: &Child, tag: &str, version: &str, 
         .spawn()
         .unwrap();
     let mut lines = BufReader::new(client.stdout.take().unwrap()).lines();
-    let keys: &[&str] = if scale {
+    let keys: &[&str] = if version == "dual" {
+        &["TUN_UDP_SCALE"]
+    } else if scale {
         &["TUN_SCALE"]
     } else {
         &["TUN_TCP", "TUN_UDP"]
@@ -45,15 +47,24 @@ fn measure(bin: &Path, network: &str, engine: &Child, tag: &str, version: &str, 
         let (actual, rest) = line.split_once(' ').unwrap();
         assert_eq!(key, actual);
         println!("{key} {tag} {rest}");
-        if key == "TUN_UDP" {
-            assert!(
-                rest.split_whitespace().any(|p| p == "verified=2568"),
-                "UDP loss"
-            );
-        }
+        let expected = match key {
+            "TUN_UDP" => "verified=2568",
+            "TUN_UDP_SCALE" => "verified=1152",
+            "TUN_SCALE" => "verified_mib=16",
+            _ => "verified_mib=8",
+        };
+        assert!(
+            rest.split_whitespace().any(|p| p == expected),
+            "incomplete {key}"
+        );
     }
     assert_eq!(lines.next().unwrap().unwrap(), "TUN_SAMPLE");
-    if scale {
+    if version == "dual" {
+        println!(
+            "TUN_UDP_SCALE_MEMORY {tag} ip=dual open_udp=128 rss_kib={}",
+            memory(engine)
+        );
+    } else if scale {
         println!(
             "TUN_SCALE_MEMORY {tag} ip={version} open_tcp=128 rss_kib={}",
             memory(engine)
@@ -148,6 +159,7 @@ pub fn run(lib: &str, files: &str, network: &str, mtu: &str) {
                     measure(&bin, network, &engine, &tag, version, scale);
                 }
             }
+            measure(&bin, network, &engine, &tag, "dual", false);
             assert!(engine.try_wait().unwrap().is_none());
             if weave {
                 drop(engine.stdin.take());
