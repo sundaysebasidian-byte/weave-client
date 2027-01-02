@@ -355,6 +355,9 @@ class WeaveVpnService : VpnService() {
     private val startOwnership = VpnStartOwnership()
     // Commands delivered during a manual stop must run after teardown, not race it.
     private var queuedStartAfterStop: Intent? = null
+    @Volatile private var updateStop: UpdatePauseTicket? = null
+    @Volatile private var updateRecoveryVeto = false
+    @Volatile private var manualDisarm: Job? = null
     private var revocationInProgress = false
     private var runtimeWorker: Job? = null
 
@@ -590,32 +593,79 @@ class WeaveVpnService : VpnService() {
         }
     }
 
-    private fun requestStop(startId: Int, forUpdate: Boolean = false): Int {
+    private fun requestUpdateStop(startId: Int, sessionId: Int): Int {
+        latestStartId = startId
+        if (sessionId < 0 || shutdownRequested || hasSystemManagedSession()) {
+            if (stopState.idle && !tunRoute.hasRoute && !startInProgress && lastSuccessfulRuntime == null) stopSelf(startId)
+            return START_NOT_STICKY
+        }
+        val generation = commandGeneration
+        serviceScope.launch {
+            val ticket = guard.claimUpdatePause(sessionId) ?: return@launch
+            val accepted = withContext(Dispatchers.Main.immediate) {
+                if (commandGeneration != generation || shutdownRequested || hasSystemManagedSession() || updateRecoveryVeto) {
+                    false
+                } else {
+                    requestStop(latestStartId, ticket)
+                    true
+                }
+            }
+            if (!accepted) guard.rejectUpdateStop(ticket)
+        }
+        return START_NOT_STICKY
+    }
+
+    private fun requestStop(startId: Int, ticket: UpdatePauseTicket? = null): Int {
         cancelDisconnect()
         val stopGeneration = synchronized(lifecycleLock) {
             queuedStartAfterStop = null
             latestStartId = startId
-            if (shutdownRequested) {
-                if (stopState.idle) stopSelf(startId)
-                return START_NOT_STICKY
+            if (ticket == null) {
+                // Explicit stop takes precedence even if the update worker already owns closing.
+                updateRecoveryVeto = true
+                updateStop = null
             }
-            stopState.request()
-            manualWifi.reset()
-            VpnRuntimeState.reportInstalledTunIpMode(null)
-            reloadPending = false
-            probeSubscriptionIds = emptySet()
-            ++commandGeneration
+            if (shutdownRequested) {
+                null
+            } else {
+                updateStop = ticket
+                stopState.request()
+                manualWifi.reset()
+                VpnRuntimeState.reportInstalledTunIpMode(null)
+                reloadPending = false
+                probeSubscriptionIds = emptySet()
+                ++commandGeneration
+            }
+        }
+        val disarm = if (ticket == null) {
+            val previous = manualDisarm
+            serviceScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+                previous?.join()
+                runCatching { settingsStore.setResumableConnection(false) }
+                guard.disconnected(revoked = false)
+            }.also { job ->
+                manualDisarm = job
+                job.start()
+            }
+        } else null
+        if (stopGeneration == null) {
+            if (stopState.idle && disarm != null) {
+                serviceScope.launch {
+                    disarm.join()
+                    withContext(Dispatchers.Main.immediate) {
+                        if (stopState.idle && latestStartId == startId) stopSelf(startId)
+                    }
+                }
+            }
+            return START_NOT_STICKY
         }
         automaticStart.changed()
         pathCheckJob?.cancel()
         networkRecoveryJob?.cancel()
         outboundRecoveryJob?.cancel()
         serviceScope.launch {
-            if (forUpdate) guard.pausedForUpdate() else {
-                runCatching { settingsStore.setResumableConnection(false) }
-                guard.disconnected(revoked = false)
-            }
-            shutdown("已断开", stopGeneration)
+            disarm?.join()
+            shutdown("已断开", stopGeneration, ticket = ticket)
         }
         return START_NOT_STICKY
     }
@@ -682,8 +732,25 @@ class WeaveVpnService : VpnService() {
         // explicit app actions. A null intent is also delivered on sticky app restarts.
         val platform = platformAlwaysOn()
         val explicitSystemStart = intent?.action == SERVICE_INTERFACE
+        val repeated = flags and (START_FLAG_REDELIVERY or START_FLAG_RETRY) != 0
+        val updateRecovery = intent?.action == ACTION_START && intent.getBooleanExtra(EXTRA_RECOVER_UPDATE, false)
+        val updateSessionId = intent?.getIntExtra(EXTRA_UPDATE_SESSION_ID, -1) ?: -1
+        val freshConnect = intent?.action == ACTION_START && !updateRecovery && !repeated
+        if (updateRecovery && (updateSessionId < 0 || updateRecoveryVeto ||
+                startOwnership.isSystemManaged(platform) || !guard.canRecoverUpdatePause(updateSessionId))
+        ) {
+            latestStartId = startId
+            if (stopState.idle && !startInProgress && !tunRoute.hasRoute && lastSuccessfulRuntime == null) stopSelf(startId)
+            return START_NOT_STICKY
+        }
         val systemManaged = synchronized(lifecycleLock) {
-            if ((explicitSystemStart || intent?.action == ACTION_START) && stopState.reopen()) revocationInProgress = false
+            if (freshConnect || explicitSystemStart) {
+                updateStop = null
+                updateRecoveryVeto = true
+            }
+            if ((explicitSystemStart || freshConnect || updateRecovery && !updateRecoveryVeto) &&
+                stopState.reopen()
+            ) revocationInProgress = false
             if (!shutdownRequested) startOwnership.observeStart(explicitSystemStart)
             startOwnership.isSystemManaged(platform)
         }
@@ -699,7 +766,14 @@ class WeaveVpnService : VpnService() {
         }
         val action = commandForSession(intent, systemManaged)
         if (explicitSystemStart || systemManaged) cancelDisconnect()
-        if (action == ACTION_STOP) return requestStop(startId, intent?.getBooleanExtra(EXTRA_FOR_UPDATE, false) == true)
+        if (intent?.getBooleanExtra(EXTRA_FOR_UPDATE, false) == true && intent.action == ACTION_STOP) {
+            if (systemManaged) {
+                latestStartId = startId
+                return START_STICKY  // Android owns this tunnel; never coerce it into an app stop.
+            }
+            return requestUpdateStop(startId, updateSessionId)
+        }
+        if (action == ACTION_STOP) return requestStop(startId)
         val reloading = action == ACTION_RELOAD || action == ACTION_RELOAD_IF_RUNNING
         val resume = when {
             systemManaged || explicitSystemStart -> null
@@ -708,8 +782,7 @@ class WeaveVpnService : VpnService() {
             action == null || action == ACTION_RECOVER_PROCESS -> ResumeTrigger.RECREATE
             else -> null
         }
-        val repeated = flags and (START_FLAG_REDELIVERY or START_FLAG_RETRY) != 0
-        val recoverStart = action == ACTION_START && (repeated || intent?.getBooleanExtra(EXTRA_RECOVER_UPDATE, false) == true)
+        val recoverStart = action == ACTION_START && (repeated || updateRecovery)
         val automatic = resume != null || explicitSystemStart || systemManaged || recoverStart
         if (!shutdownRequested && isManualConnect(action, systemManaged, recoverStart)) {
             val handle = (preferredUnderlyingNetwork ?: underlyingNetworkMonitor.currentNetworks().firstOrNull())?.networkHandle
@@ -725,8 +798,12 @@ class WeaveVpnService : VpnService() {
             if (shutdownRequested && !reloading) {
                 // Only a fresh explicit start can undo a stop. Neither an old boot broadcast
                 // nor a null sticky restart is a user request to reconnect.
-                if ((action == ACTION_START && !recoverStart) || explicitSystemStart) {
+                if (freshConnect || explicitSystemStart) {
                     queuedStartAfterStop = Intent(requireNotNull(intent))
+                    return@synchronized 0
+                }
+                if (updateRecovery && !updateRecoveryVeto && updateStop?.sessionId == updateSessionId) {
+                    if (queuedStartAfterStop == null) queuedStartAfterStop = Intent(requireNotNull(intent))
                     return@synchronized 0
                 }
                 return@synchronized -1
@@ -756,6 +833,7 @@ class WeaveVpnService : VpnService() {
                 ++commandGeneration
             }
             startInProgress = true
+            if (!updateRecovery && !reloading) updateRecoveryVeto = false
             1
         }
         if (alreadyRunningOrDone == -1) {
@@ -790,6 +868,7 @@ class WeaveVpnService : VpnService() {
             var finished = false
             try {
                 awaitPreviousTeardown()
+                if (freshConnect || explicitSystemStart) guard.retireUpdatePause()
                 if (resume == ResumeTrigger.RECREATE && !restoreTimer()) return@launchRuntimeWork
                 if (reloading) {
                     finished = true
@@ -797,7 +876,8 @@ class WeaveVpnService : VpnService() {
                 } else {
                     if (!shutdownRequested) {
                         finished = true
-                        startRuntime(automatic = automatic, resume = resume)
+                        startRuntime(automatic = automatic, resume = resume,
+                            updateRecoveryId = updateSessionId.takeIf { updateRecovery })
                     }
                 }
             } finally {
@@ -820,6 +900,8 @@ class WeaveVpnService : VpnService() {
             // Android's callback can race the consent check immediately before a retry.
             if (revocationInProgress) return
             revocationInProgress = true
+            updateRecoveryVeto = true
+            updateStop = null
             startOwnership.clear()
             queuedStartAfterStop = null
             stopState.request()
@@ -1318,7 +1400,11 @@ class WeaveVpnService : VpnService() {
         if (reserved) worker.start() else worker.cancel()
     }
 
-    private suspend fun startRuntime(automatic: Boolean = false, resume: ResumeTrigger? = null) {
+    private suspend fun startRuntime(
+        automatic: Boolean = false,
+        resume: ResumeTrigger? = null,
+        updateRecoveryId: Int? = null,
+    ) {
         VpnRuntimeState.update(ConnectionState.CONNECTING)
         uidAttributionCache.clear()
         // Stable stage identifiers survive R8 and never contain a server, node name or token.
@@ -1331,6 +1417,10 @@ class WeaveVpnService : VpnService() {
             val recoverable = resume == null || guard.permitsResume(resume)
             fun permitted(): Boolean {
                 if (prepare(this) != null) return false
+                if (updateRecoveryId != null) {
+                    return !updateRecoveryVeto && !startOwnership.isSystemManaged(platformAlwaysOn()) &&
+                        settingsStore.hasResumableConnection() && guard.canRecoverUpdatePause(updateRecoveryId)
+                }
                 if (resume == null || startOwnership.isSystemManaged(platformAlwaysOn())) return true
                 return recoverable && when (resume) {
                     ResumeTrigger.BOOT -> settingsStore.canResumeAfterBoot()
@@ -2044,14 +2134,14 @@ class WeaveVpnService : VpnService() {
         InetSocketAddress(android.net.InetAddresses.parseNumericAddress(host), portText.toInt())
     }.getOrNull()
 
-    private suspend fun stopSession() {
+    private suspend fun stopSession(forInstaller: Boolean = false) {
         shareGuide.close()
         HotspotShare.of(this).vpnStopped()
         controls.stop()
         try {
-            engine.stop()
+            if (forInstaller) engine.stopForInstaller() else engine.stop()
         } finally {
-            tunRoute.close()
+            if (forInstaller) tunRoute.closeForUpdate() else tunRoute.close()
         }
     }
 
@@ -2059,6 +2149,7 @@ class WeaveVpnService : VpnService() {
         message: String,
         generation: Long,
         state: ConnectionState = ConnectionState.DISCONNECTED,
+        ticket: UpdatePauseTicket? = null,
     ) {
         Log.i(LOG_TAG, "Shutting down runtime: $message")
         withContext(NonCancellable) {
@@ -2067,23 +2158,50 @@ class WeaveVpnService : VpnService() {
             oldWork?.join()
             outboundRecoveryJob?.join()
             if (commandGeneration != generation) return@withContext
-            stopSession()
+            val closed = try {
+                stopSession(forInstaller = ticket != null)
+                // Android can retain the former routing filter briefly after both descriptors
+                // close. Require the framework's confirmed absence before handing off.
+                ticket == null || (withTimeoutOrNull(4_000L) {
+                    while (!noPublishedVpnRoute(connectivityManager)) delay(150)
+                    true
+                } ?: false).also { if (!it) guard.rejectUpdateStop(ticket) }
+            } catch (failure: Exception) {
+                if (ticket == null) throw failure
+                // Unknown closure never launches the installer. Do not reopen automatically.
+                Log.w(LOG_TAG, "Cannot acknowledge update tunnel close: ${safeFailureCode(failure)}")
+                guard.rejectUpdateStop(ticket)
+                false
+            }
+            manualDisarm?.join()
+            if (commandGeneration != generation) return@withContext
+            fun ownsUpdate() = ticket != null && updateStop === ticket && !updateRecoveryVeto &&
+                commandGeneration == generation && !startOwnership.isSystemManaged(platformAlwaysOn())
+            if (closed && ticket != null && ownsUpdate()) guard.finishUpdatePause(ticket, ::ownsUpdate)
             withContext(Dispatchers.Main.immediate) finish@{
+                val recovery = if (closed && ticket != null && ownsUpdate() &&
+                    withContext(Dispatchers.IO) { settingsStore.hasResumableConnection() &&
+                        guard.canRecoverUpdatePause(ticket.sessionId) }
+                ) updateRecoveryIntent(this@WeaveVpnService, ticket.sessionId) else null
                 val candidate = synchronized(lifecycleLock) {
                     if (commandGeneration != generation) return@finish
-                    queuedStartAfterStop
+                    queuedStartAfterStop ?: recovery
                 }
                 // Binder can race onRevoke(), which increments the generation. Never call
                 // prepare() under the lifecycle lock or reuse its result for a changed command.
                 val consent = candidate != null && prepare(this@WeaveVpnService) == null
                 val restart = synchronized(lifecycleLock) {
                     if (commandGeneration != generation) return@finish
-                    val pending = candidate?.takeIf { consent && queuedStartAfterStop === it }
+                    val pending = candidate?.takeIf {
+                        consent && (queuedStartAfterStop === it || queuedStartAfterStop == null &&
+                            it === recovery && !updateRecoveryVeto)
+                    }
                     queuedStartAfterStop = null
+                    updateStop = null
                     lastSuccessfulRuntime = null
                     startInProgress = false
                     uidAttributionCache.clear()
-                    VpnRuntimeState.update(state, message)
+                    VpnRuntimeState.update(if (closed) state else ConnectionState.ERROR, message)
                     stopState.finish(restarting = pending != null)
                     if (pending != null) revocationInProgress = false
                     pending
@@ -2208,6 +2326,7 @@ class WeaveVpnService : VpnService() {
         private const val EXTRA_PROXY_DELETED = "proxy_deleted"
         private const val EXTRA_FOR_UPDATE = "for_update"
         private const val EXTRA_RECOVER_UPDATE = "recover_update"
+        private const val EXTRA_UPDATE_SESSION_ID = "update_session_id"
         private const val EXTRA_PROBE_SUBSCRIPTION_IDS = "probe_subscription_ids"
         internal const val CONNECTION_NOTIFICATION_CHANNEL_ID = "proxy_connection"
         private const val NOTIFICATION_ID = 1107
@@ -2319,15 +2438,14 @@ class WeaveVpnService : VpnService() {
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
 
-        fun start(context: Context) = start(context, recoverUpdate = false)
-
-        private fun start(context: Context, recoverUpdate: Boolean) {
-            ContextCompat.startForegroundService(
-                context,
-                Intent(context, WeaveVpnService::class.java).setAction(ACTION_START)
-                    .putExtra(EXTRA_RECOVER_UPDATE, recoverUpdate),
-            )
+        fun start(context: Context) {
+            ContextCompat.startForegroundService(context,
+                Intent(context, WeaveVpnService::class.java).setAction(ACTION_START))
         }
+
+        private fun updateRecoveryIntent(context: Context, sessionId: Int) =
+            Intent(context, WeaveVpnService::class.java).setAction(ACTION_START)
+                .putExtra(EXTRA_RECOVER_UPDATE, true).putExtra(EXTRA_UPDATE_SESSION_ID, sessionId)
 
         internal fun resume(context: Context, trigger: ResumeTrigger) {
             val action = when (trigger) {
@@ -2348,14 +2466,74 @@ class WeaveVpnService : VpnService() {
             return if (intent.getBooleanExtra(EXTRA_PROXY_DELETED, false)) ACTION_RELOAD_IF_RUNNING else null
         }
 
-        /** Closes the tunnel for the installer. The new version, or [resumeAfterFailedUpdate], brings it back. */
-        internal fun pauseForUpdate(context: Context) {
-            if (VpnRuntimeState.snapshot.value.state != ConnectionState.CONNECTED) return
-            context.startService(Intent(context, WeaveVpnService::class.java).setAction(ACTION_STOP).putExtra(EXTRA_FOR_UPDATE, true))
+        /** Authority is the VPN process, not the potentially stale UI mirror. */
+        internal fun updateRoute(context: Context): UpdateRoute {
+            val service = timerOwner?.get()
+            if (service != null) {
+                if (service.hasSystemManagedSession() || service.shutdownRequested && !service.stopState.idle) {
+                    return UpdateRoute.UNCONFIRMED
+                }
+                if (service.tunRoute.hasRoute || service.startInProgress || service.lastSuccessfulRuntime != null) {
+                    return UpdateRoute.APP
+                }
+            }
+            if (teardown?.isCompleted == false) return UpdateRoute.UNCONFIRMED
+            val manager = context.getSystemService(ConnectivityManager::class.java) ?: return UpdateRoute.UNCONFIRMED
+            return if (noPublishedVpnRoute(manager)) UpdateRoute.IDLE else UpdateRoute.UNCONFIRMED
         }
 
-        internal fun resumeAfterFailedUpdate(context: Context) {
-            if (ConnectionGuard(context).endUpdatePause() && prepare(context) == null) start(context, recoverUpdate = true)
+        private fun noPublishedVpnRoute(manager: ConnectivityManager): Boolean = manager.allNetworks.none {
+            manager.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) != false
+        }
+
+        /** The caller owns one install and may only launch it after its exact close ACK. */
+        internal suspend fun pauseForUpdate(context: Context, sessionId: Int): UpdateInstallPermit? {
+            val guard = ConnectionGuard(context)
+            val phase = withContext(Dispatchers.IO) { guard.updatePausePhase(sessionId) }
+            if (phase == UpdatePausePhase.PAUSED) return UpdateInstallPermit.TUN_CLOSED
+            if (phase == null) {
+                when (io.weave.client.core.ipc.CoreClient.queryUpdateRoute()) {
+                    UpdateRoute.IDLE -> return UpdateInstallPermit.IDLE.takeIf {
+                        withContext(Dispatchers.IO) { guard.isUpdatePauseIdle() }
+                    }
+                    UpdateRoute.UNCONFIRMED -> return null
+                    UpdateRoute.APP -> Unit
+                }
+                if (!withContext(Dispatchers.IO) { guard.reserveUpdatePause(sessionId) }) return null
+            }
+            if (withContext(Dispatchers.IO) { guard.updatePausePhase(sessionId) } == UpdatePausePhase.REQUESTED) {
+                val command = Intent(context, WeaveVpnService::class.java).setAction(ACTION_STOP)
+                    .putExtra(EXTRA_FOR_UPDATE, true).putExtra(EXTRA_UPDATE_SESSION_ID, sessionId)
+                if (context.startService(command) == null) return null
+            }
+            return withContext(Dispatchers.IO) {
+                withTimeoutOrNull(TEARDOWN_TIMEOUT_MS + 5_000L) {
+                    var current = guard.updatePausePhase(sessionId)
+                    while (current == UpdatePausePhase.REQUESTED || current == UpdatePausePhase.STOPPING) {
+                        delay(150)
+                        current = guard.updatePausePhase(sessionId)
+                    }
+                    UpdateInstallPermit.TUN_CLOSED.takeIf { current == UpdatePausePhase.PAUSED }
+                }
+            }
+        }
+
+        internal suspend fun canLaunchInstaller(
+            context: Context,
+            sessionId: Int,
+            permit: UpdateInstallPermit,
+        ): Boolean = when (permit) {
+            UpdateInstallPermit.IDLE ->
+                io.weave.client.core.ipc.CoreClient.queryUpdateRoute() == UpdateRoute.IDLE &&
+                    withContext(Dispatchers.IO) { ConnectionGuard(context).isUpdatePauseIdle() }
+            UpdateInstallPermit.TUN_CLOSED ->
+                withContext(Dispatchers.IO) { ConnectionGuard(context).updatePausePhase(sessionId) == UpdatePausePhase.PAUSED }
+        }
+
+        internal fun resumeAfterFailedUpdate(context: Context, sessionId: Int) {
+            if (ConnectionGuard(context).cancelUpdatePause(sessionId) && prepare(context) == null &&
+                RuntimeSettingsStore(context).hasResumableConnection()
+            ) ContextCompat.startForegroundService(context, updateRecoveryIntent(context, sessionId))
         }
 
         fun stop(context: android.content.Context, afterProxyDeletion: Boolean = false) {
