@@ -58,7 +58,7 @@ jobs:
     timeout-minutes: 355
     env:
       WEAVE_DEVICE_SECONDS: ${{ (contains(github.event.head_commit.message, '[live-test]') || contains(github.event.head_commit.message, '[live-utun]')) && '17280' || '60' }}
-    steps:
+    steps: &pump
       - *checkout
       - name: Drive the system adapter with long TCP, short TCP, UDP, DoT and DoH
         run: |
@@ -78,7 +78,7 @@ jobs:
     timeout-minutes: 355
     env:
       WEAVE_DEVICE_SECONDS: ${{ contains(github.event.head_commit.message, '[live-test]') && '17280' || '70' }}
-    steps:
+    steps: &vpn
       - *checkout
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
         with:
@@ -86,3 +86,31 @@ jobs:
           cmdline-tools-version: '15859902'
       - name: Drive VpnService, protected sockets and authenticated split DNS
         run: bash validation/android.sh --vpn
+
+  # Measure actual time in each device process. Never overlap segments per OS.
+  device-windows:
+    if: &devices contains(github.event.head_commit.message, '[device-day]') || contains(github.event.head_commit.message, '[device-trial]')
+    runs-on: windows-2025
+    timeout-minutes: 355
+    env: &duration
+      WEAVE_DEVICE_SECONDS: ${{ contains(github.event.head_commit.message, '[device-day]') && '17280' || '70' }}
+    strategy: &segments
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        segment: ${{ fromJSON(contains(github.event.head_commit.message, '[device-day]') && '[1,2,3,4,5]' || '[0]') }}
+    steps: *pump
+  device-macos:
+    if: *devices
+    runs-on: macos-26
+    timeout-minutes: 355
+    env: *duration
+    strategy: *segments
+    steps: *pump
+  device-android:
+    if: *devices
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    env: *duration
+    strategy: *segments
+    steps: *vpn
