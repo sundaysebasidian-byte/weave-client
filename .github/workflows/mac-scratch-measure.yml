@@ -10,38 +10,18 @@ permissions:
 env:
   GH_TOKEN: ${{ github.token }}
 jobs:
-  build:
-    runs-on: macos-15
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: perf/macos-memory-interaction-polish-e290ev
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.13'
-      - run: git log --oneline -1; bash macos/build-trial.sh "$RUNNER_TEMP/trial" > build.log 2>&1 || { tail -40 build.log; exit 1; }
-      - uses: actions/upload-artifact@v4
-        with:
-          name: new-app
-          path: ${{ runner.temp }}/trial/package.*/Weave-macos-arm64.zip
-          if-no-files-found: error
   measure:
-    needs: build
     strategy:
       fail-fast: false
       matrix:
         include:
           - { kind: states, nodes: 3000, minutes: 0, stacks: '' }
-          - { kind: soak, nodes: 600, minutes: 20, stacks: '' }
+          - { kind: soak, nodes: 600, minutes: 12, stacks: '' }
     runs-on: xcode-27
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/download-artifact@v4
-        with:
-          name: new-app
-          path: ${{ runner.temp }}/new
+      - run: gh run download "$(cat scratch/MEASURE)" -n new-app -D "$RUNNER_TEMP/new" && find "$RUNNER_TEMP/new" -name '*.zip'
       - shell: bash {0}
         run: |
           mkdir -p "$RUNNER_TEMP/old" "$RUNNER_TEMP/m"
