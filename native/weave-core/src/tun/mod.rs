@@ -43,6 +43,7 @@ pub struct TunStats {
     pub dns_questions: u64,
     pub link_control: u64,
     pub echo_replies: u64,
+    pub ignored_multicast: u64,
 }
 
 struct Output<'a> {
@@ -202,6 +203,7 @@ impl Tun {
         let now = Instant::now();
         match transport {
             Transport::LinkControl => out.stats.link_control += 1,
+            Transport::LocalGroup => out.stats.ignored_multicast += 1,
             Transport::Echo(data) if names::gateway(key.remote.ip()) => {
                 key.echo(out.frame, data);
                 out.stats.echo_replies += 1;
@@ -486,3 +488,5 @@ impl Engine {
         self.complete(now, out)
     }
 }
+#[cfg(test)]
+mod tests;

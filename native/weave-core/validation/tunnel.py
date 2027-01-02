@@ -25,7 +25,7 @@ LIMIT = 8
 
 class Stats(c.Structure):
     _fields_ = [(k, SIZE) for k in ("active_tcp", "active_udp", "connecting")] + [
-        (k, c.c_uint64) for k in "received emitted invalid rejected overloaded failed tcp_retransmits tcp_uploaded tcp_downloaded udp_sent udp_received udp_dropped dns_questions link_control echo_replies".split()]
+        (k, c.c_uint64) for k in "received emitted invalid rejected overloaded failed tcp_retransmits tcp_uploaded tcp_downloaded udp_sent udp_received udp_dropped dns_questions link_control echo_replies ignored_multicast".split()]
 
     def values(self):
         return {k: getattr(self, k) for k, _ in self._fields_}
@@ -39,7 +39,7 @@ class Engine:
         lib.weave_lab_tun_open_v2.restype = PTR
         lib.weave_lab_tun_apply_v2.argtypes = [PTR, PTR, SIZE, PTR]
         lib.weave_lab_tun_step.argtypes = [PTR, PTR, SIZE, U32, WRITE, PTR]
-        lib.weave_lab_tun_stats.argtypes = [PTR, c.POINTER(Stats)]
+        lib.weave_lab_tun_stats_v1.argtypes = [PTR, c.POINTER(Stats), SIZE]
         lib.weave_lab_tun_close.argtypes = [PTR]
         lib.weave_lab_tun_close.restype = None
         self.handle = lib.weave_lab_tun_open_v2(rules, len(rules), callbacks, 1500, 128)
@@ -54,7 +54,7 @@ class Engine:
 
     def stats(self):
         result = Stats()
-        assert self.lib.weave_lab_tun_stats(self.handle, c.byref(result)) == 0
+        assert self.lib.weave_lab_tun_stats_v1(self.handle, c.byref(result), c.sizeof(result)) == 0
         return result
 
     def close(self):

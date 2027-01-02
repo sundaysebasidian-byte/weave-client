@@ -167,7 +167,7 @@ JNIEXPORT jint JNICALL Java_io_weave_lab_VpnProbe_step(JNIEnv *env, jclass cls, 
 JNIEXPORT jlongArray JNICALL Java_io_weave_lab_VpnProbe_finish(JNIEnv *env, jclass cls, jlong handle) {
     weave_tun *t = (weave_tun *)(intptr_t)handle;
     weave_tun_stats s;
-    int rc = weave_lab_tun_stats(t, &s);
+    int rc = weave_lab_tun_stats_v1(t, &s, sizeof(s));
     weave_lab_tun_close(t);
     if (rc != 0) return NULL;
     jlong values[] = {(jlong)s.active_tcp, (jlong)s.connecting, (jlong)s.failed, (jlong)s.overloaded,

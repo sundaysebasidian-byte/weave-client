@@ -82,11 +82,20 @@ pub unsafe extern "C" fn weave_lab_tun_step(
 /// # Safety
 /// Live exclusive handle and aligned writable destination, with no overlap.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weave_lab_tun_stats(handle: *mut Tun, stats: *mut TunStats) -> i32 {
-    let (Some(tun), Some(out)) = (unsafe { handle.as_ref() }, unsafe { stats.as_mut() }) else {
+pub unsafe extern "C" fn weave_lab_tun_stats_v1(
+    handle: *mut Tun,
+    stats: *mut TunStats,
+    size: usize,
+) -> i32 {
+    let Some(tun) = (unsafe { handle.as_ref() }) else {
         return -1;
     };
-    *out = tun.stats();
+    if stats.is_null() || size != std::mem::size_of::<TunStats>() {
+        return -1;
+    }
+    unsafe {
+        stats.write(tun.stats());
+    }
     0
 }
 

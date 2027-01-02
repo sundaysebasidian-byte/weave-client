@@ -14,6 +14,7 @@ pub(super) struct Flow {
 }
 
 pub(super) enum Transport<'a> {
+    LocalGroup,
     LinkControl,
     Echo(&'a [u8]),
     Udp(&'a [u8]),
@@ -97,11 +98,22 @@ pub(super) fn parse(ip: &[u8]) -> Option<(Flow, Transport<'_>)> {
                 || ip[8] == 0
                 || word(ip, 6) & !0x4000 != 0
                 || check(ip.get(..h)?, 0) != 0
-                || ip[20..h].iter().any(|&b| b > 1)
             {
                 return None;
             }
             let addr = |n| IpAddr::V4(Ipv4Addr::new(ip[n], ip[n + 1], ip[n + 2], ip[n + 3]));
+            if addr(16).is_multicast() && matches!(ip[9], 2 | 17) {
+                return Some((
+                    Flow {
+                        client: SocketAddr::new(addr(12), 0),
+                        remote: SocketAddr::new(addr(16), 0),
+                    },
+                    Transport::LocalGroup,
+                ));
+            }
+            if ip[20..h].iter().any(|&b| b > 1) {
+                return None;
+            }
             (addr(12), addr(16), ip[9], &ip[h..])
         }
         6 if ip.len() >= 40 => {
@@ -113,6 +125,15 @@ pub(super) fn parse(ip: &[u8]) -> Option<(Flow, Transport<'_>)> {
                     <[u8; 16]>::try_from(&ip[n..n + 16]).unwrap(),
                 ))
             };
+            if addr(24).is_multicast() && matches!(ip[6], 0 | 17) {
+                return Some((
+                    Flow {
+                        client: SocketAddr::new(addr(8), 0),
+                        remote: SocketAddr::new(addr(24), 0),
+                    },
+                    Transport::LocalGroup,
+                ));
+            }
             let (mut next, mut data) = (ip[6], &ip[40..]);
             // Only padding in hop-by-hop or destination headers is safe to skip.
             for expected in [0, 60] {
@@ -342,7 +363,7 @@ mod tests {
             };
             let mut buf = Vec::new();
             match packet {
-                Transport::LinkControl | Transport::Echo(_) => panic!(),
+                Transport::LocalGroup | Transport::LinkControl | Transport::Echo(_) => panic!(),
                 Transport::Tcp(seg) => {
                     assert_eq!(seg.mss, Some(1460));
                     reverse.tcp(&mut buf, seg);

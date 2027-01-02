@@ -7,7 +7,7 @@ tools="$ANDROID_HOME/build-tools/36.0.0"
 sdk="$ANDROID_HOME/platforms/android-35/android.jar"
 dst="$PWD/target/vpn-test"
 mkdir -p "$dst"/{classes,lib/x86_64}
-javac -source 8 -target 8 -bootclasspath "$sdk" -d "$dst/classes" validation/vpn/VpnProbe.java bridge/DnsTls.java
+javac --release 8 -classpath "$sdk" -d "$dst/classes" validation/vpn/VpnProbe.java bridge/DnsTls.java
 "$tools/d8" --release --min-api 26 --lib "$sdk" --output "$dst" \
     "$dst"/classes/io/weave/lab/*.class "$dst"/classes/DnsTls.class
 "$tools/aapt2" link --manifest validation/vpn/AndroidManifest.xml -I "$sdk" -o "$dst/base.apk"

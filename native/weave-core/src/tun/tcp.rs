@@ -299,9 +299,11 @@ impl Session {
         if self.eof {
             return 0;
         }
+        // Bound the unacknowledged burst on the virtual leg. Filling an entire
+        // 64 KiB window at once caused drops on the macOS packet interface.
         self.peer_window
+            .min(self.mss * 10)
             .saturating_sub(self.download.len())
-            .min(self.mss * 32)
     }
 
     pub fn watch(&mut self, ready: &mut Ready) -> Instant {

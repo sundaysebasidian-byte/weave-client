@@ -30,7 +30,7 @@ typedef struct {
     size_t active_tcp, active_udp, connecting;
     uint64_t received, emitted, invalid, rejected, overloaded, failed;
     uint64_t tcp_retransmits, tcp_uploaded, tcp_downloaded;
-    uint64_t udp_sent, udp_received, udp_dropped, dns_questions, link_control, echo_replies;
+    uint64_t udp_sent, udp_received, udp_dropped, dns_questions, link_control, echo_replies, ignored_multicast;
 } weave_tun_stats;
 weave_tun *weave_lab_tun_open_v2(const uint8_t *, size_t, const weave_tls_callbacks *, size_t mtu, size_t limit);
 int32_t weave_lab_tun_apply_v2(weave_tun *, const uint8_t *, size_t, const weave_tls_callbacks *);
@@ -38,7 +38,7 @@ int32_t weave_lab_tun_apply_v2(weave_tun *, const uint8_t *, size_t, const weave
 // The writer receives borrowed frames and returns 0 on success. Do not re-enter.
 // Returns 0, -1 for invalid arguments, -2 on I/O error or -3 on writer error.
 int32_t weave_lab_tun_step(weave_tun *, const uint8_t *, size_t, uint32_t, weave_tun_writer, void *);
-int32_t weave_lab_tun_stats(weave_tun *, weave_tun_stats *);
+int32_t weave_lab_tun_stats_v1(weave_tun *, weave_tun_stats *, size_t size);
 void weave_lab_tun_close(weave_tun *);
 // Synthetic TLS fixture only. Uses a fresh lab instance, then stops it.
 int32_t weave_lab_probe_tls_v2(uint16_t port, const weave_tls_callbacks *tls);
