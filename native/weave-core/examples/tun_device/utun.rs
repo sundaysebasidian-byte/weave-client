@@ -40,6 +40,8 @@ struct Batch {
     bytes: Vec<u8>,
     stride: usize,
     sizes: [usize; MAX],
+    iov: [Io; MAX],
+    headers: [Message; MAX],
     used: usize,
     capacity: usize,
     calls: usize,
@@ -53,6 +55,20 @@ impl Batch {
             bytes: vec![0; (mtu + 4) * capacity],
             stride: mtu + 4,
             sizes: [0; MAX],
+            iov: [Io {
+                data: null_mut(),
+                len: 0,
+            }; MAX],
+            headers: [Message {
+                name: null_mut(),
+                name_len: 0,
+                iov: null_mut(),
+                count: 1,
+                control: null_mut(),
+                control_len: 0,
+                flags: 0,
+                len: 0,
+            }; MAX],
             used: 0,
             capacity,
             calls: 0,
@@ -101,31 +117,20 @@ impl Batch {
         if count == 0 {
             return Ok(());
         }
-        let mut iov = [Io {
-            data: null_mut(),
-            len: 0,
-        }; MAX];
-        let mut headers = [Message {
-            name: null_mut(),
-            name_len: 0,
-            iov: null_mut(),
-            count: 1,
-            control: null_mut(),
-            control_len: 0,
-            flags: 0,
-            len: 0,
-        }; MAX];
-        for (i, data) in self
-            .bytes
-            .chunks_exact_mut(self.stride)
-            .take(count)
+        // The batch can move between calls. Rebind each active slot before
+        // borrowing the arrays for XNU. Only flags and length are outputs.
+        let headers = &mut self.headers[..count];
+        for (i, ((header, io), data)) in headers
+            .iter_mut()
+            .zip(self.iov.iter_mut())
+            .zip(self.bytes.chunks_exact_mut(self.stride))
             .enumerate()
         {
-            iov[i] = Io {
-                data: data.as_mut_ptr(),
-                len: if receive { self.stride } else { self.sizes[i] },
-            };
-            headers[i].iov = &raw mut iov[i];
+            io.data = data.as_mut_ptr();
+            io.len = if receive { self.stride } else { self.sizes[i] };
+            header.iov = io;
+            header.flags = 0;
+            header.len = 0;
         }
         let fd = device.as_raw_fd();
         if receive {
