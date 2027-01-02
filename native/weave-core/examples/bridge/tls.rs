@@ -341,7 +341,7 @@ fn frame(ip: [u8; 4], port: u16, data: &[u8]) -> Vec<u8> {
 
 fn encrypted_tunnel(tls: Callbacks, port: u16, proto: &str, path: &str) {
     let ip = fixture_ip();
-    let cfg = format!("DNS,{ip}:{port},DUAL,{proto},resolver.test{path}\nDNS-REAL,+.real.test\nDNS-POLICY,real.test,{ip}:{port},DUAL,{proto},resolver.test{path}\nDOMAIN-SUFFIX,test,DIRECT\nMATCH,REJECT");
+    let cfg = format!("DNS,{ip}:{port},DUAL,{proto},resolver.test{path}\nDNS-REAL,+.real.test\nDNS-REAL,four.test\nDNS-REAL,ipv6.test\nDNS-POLICY,four.test,{ip}:{port},A,{proto},resolver.test{path}\nDNS-POLICY,ipv6.test,{ip}:{port},AAAA,{proto},resolver.test{path}\nDOMAIN-SUFFIX,test,DIRECT\nMATCH,REJECT");
     let policy =
         weave_core::Policy::compile_with_tls(&cfg, Some(std::sync::Arc::new(tls))).unwrap();
     let mut tun = weave_core::Tun::new(policy, 1500, 16).unwrap();
@@ -357,7 +357,9 @@ fn encrypted_tunnel(tls: Callbacks, port: u16, proto: &str, path: &str) {
         }
     });
     let start = Instant::now();
+    let mut elapsed = [0; 12];
     for i in 0..12u8 {
+        let began = Instant::now();
         let mut q = b"\0\x42\x01\0\0\x01\0\0\0\0\0\0\x04tunA\x04test\0\0\x01\0\x01".to_vec();
         q[16] += i;
         let mut address = None;
@@ -381,18 +383,21 @@ fn encrypted_tunnel(tls: Callbacks, port: u16, proto: &str, path: &str) {
             })
             .unwrap();
         }
+        elapsed[i as usize] = began.elapsed().as_micros();
     }
     server.join().unwrap();
-    let elapsed = start.elapsed().as_micros();
-    for kind in [1u8, 28] {
+    let total = start.elapsed().as_micros();
+    elapsed[1..].sort_unstable();
+    for (label, kind) in [(b"real", 1u8), (b"real", 28), (b"four", 1), (b"ipv6", 28)] {
         let mut question = b"\0\x42\x01\0\0\x01\0\0\0\0\0\0\x04real\x04test\0\0\x01\0\x01".to_vec();
+        question[13..17].copy_from_slice(label);
         question[24] = kind;
         let mut response = Vec::new();
         tun.input(&frame([198, 18, 0, 2], 53, &question), |data| {
             response.extend_from_slice(&data[28..])
         })
         .unwrap();
-        if kind == 28 {
+        if label == b"real" && kind == 28 {
             assert!(!response.is_empty());
         }
         let query_start = Instant::now();
@@ -414,18 +419,18 @@ fn encrypted_tunnel(tls: Callbacks, port: u16, proto: &str, path: &str) {
     let s = tun.dns_stats().unwrap();
     assert_eq!(
         (s.errors, s.udp_queries, s.tcp_queries, s.misses, s.hits),
-        (0, 0, 0, 13, 1)
+        (0, 0, 0, 15, 1)
     );
-    assert_eq!(s.dot_queries + s.doh_queries, 26);
+    assert_eq!(s.dot_queries + s.doh_queries, 28);
     assert_eq!(
         s.tls_opened + s.tls_reused + s.dot_pipelined + s.doh_pipelined,
-        26
+        28
     );
     assert!(s.tls_opened <= 2 && s.tls_reconnected == 0);
     let expected = if proto == "DOT" {
-        (1, 12, 13, 0)
+        (1, 14, 13, 0)
     } else {
-        (1, 13, 0, 12)
+        (1, 15, 0, 12)
     };
     assert_eq!(
         (s.tls_opened, s.tls_reused, s.dot_pipelined, s.doh_pipelined),
@@ -440,9 +445,9 @@ fn encrypted_tunnel(tls: Callbacks, port: u16, proto: &str, path: &str) {
             t.failed,
             t.udp_dropped
         ),
-        (12, 12, 14, 0, 0)
+        (12, 12, 16, 0, 0)
     );
-    println!("TLS_TUN {proto} domains=13 queries=26 real=2 opened={} reused={} pipelined={} udp=12 cleartext=0 virtual_us={elapsed}",s.tls_opened,s.tls_reused,s.dot_pipelined + s.doh_pipelined);
+    println!("TLS_TUN {proto} domains=15 queries=28 real=4 opened={} reused={} pipelined={} udp=12 cleartext=0 virtual_us={total} first_us={} warm_p50_us={} warm_max_us={}",s.tls_opened,s.tls_reused,s.dot_pipelined + s.doh_pipelined,elapsed[0],elapsed[6],elapsed[11]);
 }
 
 fn pair_latency(tls: Callbacks, port: u16, proto: &str, path: &str) {

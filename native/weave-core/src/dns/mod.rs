@@ -58,25 +58,36 @@ struct State {
 struct Upstream {
     server: SocketAddr,
     secure: Option<secure::Secure>,
+}
+
+// Address family is a query property. It must not split an authenticated pool.
+#[derive(Clone, Copy, Default)]
+struct Route {
+    endpoint: usize,
     kind: Option<u16>,
+}
+
+impl Route {
+    fn new(endpoint: usize, mode: &str) -> Option<Self> {
+        let kind = match mode {
+            "A" => Some(A),
+            "AAAA" => Some(AAAA),
+            "DUAL" => None,
+            _ => return None,
+        };
+        Some(Self { endpoint, kind })
+    }
 }
 
 impl Upstream {
     pub(crate) fn new(
         server: SocketAddr,
-        mode: &str,
         options: &[&str],
         tls: Option<Arc<dyn DnsTls>>,
     ) -> Option<Self> {
         if server.ip().is_unspecified() || server.ip().is_multicast() || server.port() == 0 {
             return None;
         }
-        let kind: Option<u16> = match mode {
-            "A" => Some(A),
-            "AAAA" => Some(AAAA),
-            "DUAL" => None,
-            _ => return None,
-        };
         Some(Self {
             server,
             secure: if options.is_empty() {
@@ -84,13 +95,11 @@ impl Upstream {
             } else {
                 Some(secure::Secure::parse(options, tls?)?)
             },
-            kind,
         })
     }
 
     fn same(&self, other: &Self) -> bool {
         self.server == other.server
-            && self.kind == other.kind
             && self.secure.as_ref().map(secure::Secure::identity)
                 == other.secure.as_ref().map(secure::Secure::identity)
     }
@@ -99,7 +108,8 @@ impl Upstream {
 pub struct Resolver {
     pub(crate) sockets: crate::sockets::Sockets,
     upstreams: Vec<Upstream>,
-    routes: routes::Patterns<usize>,
+    default: Route,
+    routes: routes::Patterns<Route>,
     real: routes::Patterns<()>,
     hosts: HashMap<String, Arc<[IpAddr]>>,
     state: Mutex<State>,
@@ -114,7 +124,8 @@ impl Resolver {
     ) -> Option<Self> {
         Some(Self {
             sockets: crate::sockets::Sockets::default(),
-            upstreams: vec![Upstream::new(server, mode, options, tls)?],
+            default: Route::new(0, mode)?,
+            upstreams: vec![Upstream::new(server, options, tls)?],
             routes: routes::Patterns::default(),
             real: routes::Patterns::default(),
             hosts: HashMap::new(),
@@ -197,13 +208,13 @@ impl Resolver {
         // Unrelated names can resolve while this query is waiting for the network.
         let result = flight
             .get_or_init(|| {
-                let upstream = &self.upstreams[self.routes.get(name).unwrap_or(0)];
+                let route = self.routes.get(name).unwrap_or(self.default);
                 Query {
-                    upstream,
+                    upstream: &self.upstreams[route.endpoint],
                     sockets: &self.sockets,
                     state: &self.state,
                 }
-                .query(name, deadline)
+                .query(name, route.kind, deadline)
                 .map_err(|e| e.kind())
             })
             .clone();
@@ -240,9 +251,9 @@ struct Query<'a> {
 }
 
 impl Query<'_> {
-    fn query(&self, name: &str, deadline: Instant) -> io::Result<Answer> {
+    fn query(&self, name: &str, kind: Option<u16>, deadline: Instant) -> io::Result<Answer> {
         let start = Instant::now();
-        let (ips, ttl, nxdomain) = if let Some(kind) = self.upstream.kind {
+        let (ips, ttl, nxdomain) = if let Some(kind) = kind {
             self.family(name, kind, deadline)?
         } else {
             let (v4, v6) = if let Some(secure) = &self.upstream.secure {

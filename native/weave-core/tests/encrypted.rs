@@ -511,3 +511,30 @@ fn dual_doh_reuses_a_persistent_peer_and_checks_each_response() {
         }
     }
 }
+
+#[test]
+fn per_route_address_families_share_one_authenticated_connection() {
+    for protocol in [DOT, DOH] {
+        let cfg = format!(
+            "DNS,127.0.0.1:9443,A,{protocol}\n\
+            DNS-POLICY,+.v6.test,127.0.0.1:9443,AAAA,{protocol}\n\
+            DNS-POLICY,dual.test,127.0.0.1:9443,DUAL,{protocol}\nMATCH,REJECT"
+        );
+        let p = Policy::compile_with_tls(&cfg, Some(Arc::new(Fixture("")))).unwrap();
+        let r = p.resolver().unwrap();
+        let v4 = std::net::IpAddr::V4(Ipv4Addr::LOCALHOST);
+        let v6 = std::net::IpAddr::V6(Ipv6Addr::LOCALHOST);
+        assert_eq!(&*r.resolve("a.test").unwrap(), &[v4]);
+        assert_eq!(&*r.resolve("b.v6.test").unwrap(), &[v6]);
+        assert_eq!(&*r.resolve("dual.test").unwrap(), &[v4, v6]);
+        assert_eq!(&*r.resolve("v6.test").unwrap(), &[v6]);
+        let s = r.stats();
+        println!(
+            "TLS_ROUTE protocol={protocol} open={} reused={} idle={}",
+            s.tls_opened, s.tls_reused, s.tls_idle
+        );
+        assert_eq!((s.tls_opened, s.tls_reused, s.tls_idle), (1, 3, 1));
+        assert_eq!(s.dot_queries + s.doh_queries, 5);
+        assert_eq!(s.dot_pipelined + s.doh_pipelined, 1);
+    }
+}

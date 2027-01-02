@@ -242,7 +242,7 @@ if __name__ == "__main__":
         if sys.argv[1:] == ["vpn"]:
             assert server.counts == {"authenticated": 2, "DoH1": 33, "DoH28": 33, "DoT1": 33, "DoT28": 33}
             sys.exit(0)
-        expected = 9 + 13 + 66 + CYCLES
+        expected = 9 + 14 + 66 + CYCLES
         handshakes = server.counts.pop("authenticated")
         span = 30 if CYCLES % 60 == 0 else 1
         assert 8 + CYCLES // span <= handshakes <= 38 + CYCLES // span

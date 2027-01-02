@@ -1,5 +1,5 @@
 //! Domain routing belongs to the policy generation, just like the cache.
-use super::{DnsTls, Resolver, Upstream};
+use super::{DnsTls, Resolver, Route, Upstream};
 use crate::policy::Host;
 use std::collections::HashMap;
 use std::net::IpAddr;
@@ -63,7 +63,7 @@ impl Resolver {
             }
             ["DNS-REAL", pattern] => self.real.insert(pattern, ()),
             ["DNS-POLICY", pattern, address, mode, options @ ..] => {
-                let candidate = Upstream::new(address.parse().ok()?, mode, options, tls)?;
+                let candidate = Upstream::new(address.parse().ok()?, options, tls)?;
                 let id = if let Some(index) = self
                     .upstreams
                     .iter()
@@ -77,7 +77,7 @@ impl Resolver {
                     self.upstreams.push(candidate);
                     self.upstreams.len() - 1
                 };
-                self.routes.insert(pattern, id)
+                self.routes.insert(pattern, Route::new(id, mode)?)
             }
             _ => None,
         }
