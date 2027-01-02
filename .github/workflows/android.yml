@@ -223,6 +223,34 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Exact signed-overlay admission also checks the official PR head tree.
+          # Fetch its object only for the managed production candidate path.
+          fetch-depth: ${{ github.event_name == 'pull_request' && github.repository_id == '1335945585' && github.repository_owner_id == '292981763' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'ux/android-daily-') && 2 || 1 }}
+      - name: Verify exact managed release checkout and signed-overlay source head before build
+        if: ${{ github.event_name == 'pull_request' && github.repository_id == '1335945585' && github.repository_owner_id == '292981763' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'ux/android-daily-') }}
+        shell: bash
+        env:
+          EXACT_PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          python3 -I -B - <<'WEAVE_RELEASE_SOURCE_PREFLIGHT'
+          import importlib.util, os
+          from pathlib import Path
+          source = Path(os.environ['GITHUB_WORKSPACE'])
+          spec = importlib.util.spec_from_file_location('provenance', source / 'tools/arm-managed-controller/checkout-provenance.py')
+          provenance = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(provenance)
+          head = os.environ['EXACT_PR_HEAD']
+          checkout, tree, parents = provenance.verify_checkout(source, head, os.environ)
+          # The final original producer repeats the official ordered-parent check.
+          # Production overlay separately requires the PR head tree to equal the
+          # tested merge tree: refresh the branch before spending native capacity.
+          head_tree = provenance.read_git(source, 'rev-parse', head + '^{tree}').decode('ascii').strip()
+          if head_tree != tree:
+              raise ValueError('exact release head tree differs from tested merge tree; integrate current main before build and native acceptance')
+          print('EXACT_MANAGED_RELEASE_SOURCE_PREFLIGHT_PASS', checkout, tree, head)
+          WEAVE_RELEASE_SOURCE_PREFLIGHT
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
         with:
           distribution: temurin
