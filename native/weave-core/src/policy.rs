@@ -126,6 +126,85 @@ fn port_ranges(value: &str) -> Option<Vec<(u16, u16)>> {
     Some(ranges)
 }
 
+fn intersect_ports(left: &[(u16, u16)], right: &[(u16, u16)]) -> Vec<(u16, u16)> {
+    let mut result = Vec::new();
+    let (mut i, mut j) = (0, 0);
+    while i < left.len() && j < right.len() {
+        let (a, b) = left[i];
+        let (c, d) = right[j];
+        let (lo, hi) = (a.max(c), b.min(d));
+        if lo <= hi {
+            result.push((lo, hi));
+        }
+        if b <= d {
+            i += 1;
+        }
+        if d <= b {
+            j += 1;
+        }
+    }
+    result
+}
+
+/// Match the product's flat port/network base rule plus at most one extra
+/// port and one extra transport. Conflicting constraints are valid but empty.
+/// Every operand is still validated, including those following a conflict.
+fn port_conjunction(parts: &[&str], hit: Hit) -> Option<Vec<PortRule>> {
+    if !matches!(parts.len(), 6 | 8) || parts[0] != "AND" {
+        return None;
+    }
+    let mut ranges: Option<Vec<(u16, u16)>> = None;
+    let mut protocol = None;
+    let mut conflict = false;
+    let mut extra_ports = false;
+    let mut extra_network = false;
+    let operands = &parts[1..parts.len() - 1];
+    for (i, pair) in operands.chunks_exact(2).enumerate() {
+        let kind = if i == 0 {
+            pair[0].strip_prefix("((")?
+        } else {
+            pair[0].strip_prefix('(')?
+        };
+        let value = if (i + 1) * 2 == operands.len() {
+            pair[1].strip_suffix("))")?
+        } else {
+            pair[1].strip_suffix(')')?
+        };
+        match kind {
+            "DST-PORT" if i == 0 || !extra_ports => {
+                extra_ports |= i != 0;
+                let next = port_ranges(value)?;
+                ranges = Some(match ranges {
+                    Some(ref prior) => intersect_ports(prior, &next),
+                    None => next,
+                });
+            }
+            "NETWORK" if i == 0 || !extra_network => {
+                extra_network |= i != 0;
+                let next = Network::parse(value)?;
+                conflict |= protocol.is_some_and(|prior| prior != next);
+                protocol = Some(next);
+            }
+            _ => return None,
+        }
+    }
+    if conflict {
+        return Some(Vec::new());
+    }
+    Some(
+        ranges
+            .unwrap_or_else(|| vec![(1, u16::MAX)])
+            .into_iter()
+            .map(|(lo, hi)| PortRule {
+                lo,
+                hi,
+                network: protocol,
+                hit,
+            })
+            .collect(),
+    )
+}
+
 struct PortRule {
     lo: u16,
     hi: u16,
@@ -491,17 +570,17 @@ impl Policy {
                 policy.conjunctions.push(rule);
                 continue;
             }
-            let mut network = None;
+            if parts[0] == "AND"
+                && matches!(parts.get(1).copied(), Some("((NETWORK" | "((DST-PORT"))
+            {
+                let hit = Hit {
+                    line: i,
+                    exit: *labels.get(parts.last().ok_or(bad)?).ok_or(bad)?,
+                };
+                policy.ports.extend(port_conjunction(&parts, hit).ok_or(bad)?);
+                continue;
+            }
             let (kind, value, label) = match parts.as_slice() {
-                ["AND", "((NETWORK", proto, "(DST-PORT", ports, label] => {
-                    network = Some(Network::parse(proto.strip_suffix(')').ok_or(bad)?).ok_or(bad)?);
-                    ("DST-PORT", ports.strip_suffix("))").ok_or(bad)?, *label)
-                }
-                ["AND", "((DST-PORT", ports, "(NETWORK", proto, label] => {
-                    let proto = proto.strip_suffix("))").ok_or(bad)?;
-                    network = Some(Network::parse(proto).ok_or(bad)?);
-                    ("DST-PORT", ports.strip_suffix(')').ok_or(bad)?, *label)
-                }
                 ["MATCH", label] => ("MATCH", "", *label),
                 ["IP-CIDR" | "IP-CIDR6", value, label, "no-resolve"] => (parts[0], *value, *label),
                 [kind, value, label] if *kind != "MATCH" => (*kind, *value, *label),
@@ -539,7 +618,7 @@ impl Policy {
                         policy.ports.push(PortRule {
                             lo,
                             hi,
-                            network,
+                            network: None,
                             hit,
                         });
                     }

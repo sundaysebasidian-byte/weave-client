@@ -660,3 +660,68 @@ fn detached_checked_manual_selection_refusals_are_atomic() {
         .iter()
         .all(|name| original.selected(name) == Some("REJECT")));
 }
+
+#[test]
+fn product_port_and_transport_repeated_base_conditions() {
+    use weave_core::Network;
+    let cases = [
+        (
+            "AND,((DST-PORT,1-100/300-500),(DST-PORT,50-400),(NETWORK,UDP)),REJECT",
+            "AND,((NETWORK,UDP),(DST-PORT,50-100/300-400)),REJECT",
+        ),
+        (
+            "AND,((NETWORK,UDP),(DST-PORT,1/443/65535),(NETWORK,UDP)),REJECT",
+            "AND,((NETWORK,UDP),(DST-PORT,1/443/65535)),REJECT",
+        ),
+        (
+            "AND,((DST-PORT,1-2),(DST-PORT,65535)),REJECT",
+            "",
+        ),
+        (
+            "AND,((NETWORK,TCP),(DST-PORT,443),(NETWORK,UDP)),REJECT",
+            "",
+        ),
+        (
+            "AND,((NETWORK,UDP),(NETWORK,UDP)),REJECT",
+            "NETWORK,UDP,REJECT",
+        ),
+        (
+            "AND,((DST-PORT,1/65535),(DST-PORT,1/65535)),REJECT",
+            "DST-PORT,1/65535,REJECT",
+        ),
+    ];
+    for (actual, reference) in cases {
+        let prefix = "DOMAIN,first.test,DIRECT\n";
+        let suffix = "\nDST-PORT,443,DIRECT\nMATCH,DIRECT";
+        let candidate = Policy::compile(&format!("{prefix}{actual}{suffix}")).unwrap();
+        let reference = Policy::compile(&format!("{prefix}{reference}{suffix}")).unwrap();
+        for network in [Network::Tcp, Network::Udp] {
+            for port in 1..=u16::MAX {
+                assert_eq!(
+                    candidate.route_network("other.test", port, network),
+                    reference.route_network("other.test", port, network)
+                );
+            }
+            assert_eq!(
+                candidate.route_network("first.test", 443, network),
+                Some("DIRECT")
+            );
+        }
+    }
+}
+
+#[test]
+fn port_transport_conflict_does_not_hide_malformed_operands() {
+    for bad in [
+        "AND,((NETWORK,TCP),(NETWORK,UDP),(DST-PORT,0)),REJECT",
+        "AND,((DST-PORT,1),(DST-PORT,2),(NETWORK,SCTP)),REJECT",
+        "AND,((DST-PORT,1),(DST-PORT,2),(DST-PORT,3)),REJECT",
+        "AND,((NETWORK,TCP),(NETWORK,UDP),(NETWORK,TCP)),REJECT",
+        "AND,((NETWORK,TCP),(NETWORK,UDP),(DOMAIN,example.test)),REJECT",
+        "AND,((NETWORK,TCP),(NETWORK,UDP)),missing",
+        "AND,((DST-PORT,1),(DST-PORT,2))),REJECT",
+        "AND,((NETWORK,TCP),(NETWORK,UDP),REJECT",
+    ] {
+        assert!(Policy::compile(&format!("{bad}\nMATCH,DIRECT")).is_err());
+    }
+}
