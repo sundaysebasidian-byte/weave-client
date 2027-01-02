@@ -1406,3 +1406,36 @@ fn selection_keeps_in_flight_tun_dns_and_its_cached_answer() {
         assert!(started.try_recv().is_err());
     }
 }
+
+#[test]
+fn one_use_domains_do_not_displace_frequent_answers() {
+    for protocol in [DOT, DOH] {
+        let p = policy(protocol, "");
+        let r = p.resolver().unwrap();
+        let popular: Vec<_> = (0..64).map(|i| format!("popular{i}.test")).collect();
+        for _ in 0..2 {
+            for name in &popular {
+                r.resolve(name).unwrap();
+            }
+        }
+        let mut samples = Vec::with_capacity(1024);
+        for wave in 0..16 {
+            for i in 0..256 {
+                r.resolve(&format!("once{wave}-{i}.test")).unwrap();
+            }
+            for name in &popular {
+                let start = Instant::now();
+                assert_eq!(r.resolve(name).unwrap().len(), 2);
+                samples.push(start.elapsed().as_nanos());
+            }
+        }
+        samples.sort_unstable();
+        let s = r.stats();
+        println!("DNS_SCAN {protocol} unique=4160 popular=64 hits={} misses={} entries={} opened={} reused={} p50_ns={} p95_ns={} p99_ns={}",s.hits,s.misses,s.entries,s.tls_opened,s.tls_reused,samples[511],samples[972],samples[1013]);
+        assert_eq!(
+            (s.hits, s.misses, s.entries, s.evictions),
+            (1088, 4160, 512, 3648)
+        );
+        assert_eq!((s.tls_opened, s.errors), (1, 0));
+    }
+}

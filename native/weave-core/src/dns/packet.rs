@@ -68,6 +68,33 @@ impl<'a> Cursor<'a> {
         Ok(u32::from_be_bytes(self.take(4)?.try_into().unwrap()))
     }
 
+    fn question(&mut self, name: &str) -> io::Result<()> {
+        // The first name cannot refer to an earlier name. Compare the
+        // validated query label by label without building another String.
+        for label in name.split('.') {
+            if self.take(1)?[0] as usize != label.len()
+                || !self
+                    .take(label.len())?
+                    .eq_ignore_ascii_case(label.as_bytes())
+            {
+                return Err(invalid());
+            }
+        }
+        if self.take(1)?[0] != 0 {
+            return Err(invalid());
+        }
+        Ok(())
+    }
+
+    fn owner<'n>(&mut self, question: &'n str) -> io::Result<std::borrow::Cow<'n, str>> {
+        if self.msg[self.pos..].starts_with(&[0xc0, 12]) {
+            self.pos += 2;
+            Ok(std::borrow::Cow::Borrowed(question))
+        } else {
+            self.name().map(std::borrow::Cow::Owned)
+        }
+    }
+
     fn name(&mut self) -> io::Result<String> {
         let mut limit = self.pos;
         let mut resume = None;
@@ -131,7 +158,8 @@ pub(super) fn decode(msg: &[u8], id: [u8; 2], name: &str, kind: u16) -> io::Resu
     let answers = r.word()? as usize;
     let authority = r.word()? as usize;
     let extra = r.word()? as usize;
-    if r.name()? != name || r.word()? != kind || r.word()? != IN {
+    r.question(name)?;
+    if r.word()? != kind || r.word()? != IN {
         return Err(invalid());
     }
     if flags & 0x0200 != 0 {
@@ -140,7 +168,7 @@ pub(super) fn decode(msg: &[u8], id: [u8; 2], name: &str, kind: u16) -> io::Resu
     let code = flags & 15;
     let mut records = Vec::new();
     for i in 0..answers + authority + extra {
-        let owner = r.name()?;
+        let owner = r.owner(name)?;
         let ty = r.word()?;
         let class = r.word()?;
         let ttl = r.long()?;
@@ -180,6 +208,19 @@ pub(super) fn decode(msg: &[u8], id: [u8; 2], name: &str, kind: u16) -> io::Resu
             }
             _ => continue,
         };
+        // A complete single-address answer cannot contain an alias or
+        // additional records. Avoid allocating the chain for this common case.
+        if let Data::Ip(ip) = data {
+            if code == 0
+                && answers == 1
+                && authority == 0
+                && extra == 0
+                && owner == name
+                && r.pos == msg.len()
+            {
+                return Ok(Reply::Answer(vec![ip], ttl));
+            }
+        }
         records.push((owner, data, ttl));
     }
     if r.pos != msg.len() {
@@ -202,7 +243,7 @@ pub(super) fn decode(msg: &[u8], id: [u8; 2], name: &str, kind: u16) -> io::Resu
                     if owner.is_empty()
                         || current == owner
                         || current
-                            .strip_suffix(owner)
+                            .strip_suffix(owner.as_ref())
                             .is_some_and(|prefix| prefix.ends_with('.')) =>
                 {
                     negative = Some(*seconds);
@@ -317,4 +358,39 @@ pub(crate) fn local_question(msg: &[u8]) -> Option<Question<'_>> {
         opt,
         udp_limit,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn compressed_single_address_still_requires_the_exact_question_and_end() {
+        let id = [13, 37];
+        for (kind, data) in [(A, &[127, 0, 0, 1][..]), (AAAA, &[1; 16][..])] {
+            let mut msg = question(id, "MiXeD.test", kind);
+            msg[2] = 0x81;
+            msg[7] = 1;
+            let owner = msg.len();
+            msg.extend([0xc0, 12]);
+            msg.extend(kind.to_be_bytes());
+            msg.extend([0, 1, 0, 0, 0, 20, 0, data.len() as u8]);
+            msg.extend(data);
+            assert!(
+                matches!(decode(&msg,id,"mixed.test",kind), Ok(Reply::Answer(ips,20)) if ips.len()==1)
+            );
+            assert!(decode(&msg, id, "mixe.dtest", kind).is_err());
+            msg.push(0);
+            assert!(decode(&msg, id, "mixed.test", kind).is_err());
+            msg.pop();
+            msg[11] = 1;
+            assert!(decode(&msg, id, "mixed.test", kind).is_err());
+            msg[11] = 0;
+            msg[owner + 1] = 18;
+            assert!(matches!(
+                decode(&msg, id, "mixed.test", kind),
+                Ok(Reply::Negative(0, false))
+            ));
+        }
+    }
 }

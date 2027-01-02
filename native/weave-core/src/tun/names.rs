@@ -136,6 +136,7 @@ pub(super) struct Names {
     pub overloaded: u64,
     hosts: HashMap<Arc<str>, u16>,
     leases: HashMap<u16, Lease>,
+    earliest: Option<Instant>,
 }
 impl Names {
     pub fn new() -> Self {
@@ -150,6 +151,7 @@ impl Names {
             overloaded: 0,
             hosts: HashMap::new(),
             leases: HashMap::new(),
+            earliest: None,
         }
     }
 
@@ -191,15 +193,25 @@ impl Names {
         };
         let name: Arc<str> = name.into();
         self.hosts.insert(name.clone(), id);
+        // All leases have the same duration. Renewals only move the
+        // deadline forward, so a full pool need not be scanned on each miss.
+        self.earliest.get_or_insert(until);
         self.leases.insert(id, Lease { name, until });
         Some(id)
     }
 
     fn expire(&mut self, now: Instant) {
+        if self.earliest.is_none_or(|at| now < at) {
+            return;
+        }
+        self.earliest = None;
         self.leases.retain(|_, lease| {
             if lease.until <= now {
                 self.hosts.remove(&lease.name);
                 return false;
+            }
+            if self.earliest.is_none_or(|at| lease.until < at) {
+                self.earliest = Some(lease.until);
             }
             true
         });
@@ -635,5 +647,38 @@ mod tests {
         assert!(names
             .host("198.18.0.4".parse().unwrap(), now + LEASE)
             .is_none());
+    }
+
+    #[test]
+    fn a_full_virtual_pool_keeps_renewed_mappings_and_handles_more_misses() {
+        let mut names = Names::new();
+        let now = Instant::now();
+        for i in 0..LIMIT {
+            names.assign(format!("first{i}.test"), now).unwrap();
+        }
+        let mut costs = Vec::with_capacity(LIMIT);
+        for i in 0..LIMIT {
+            let name = format!("miss{i}.test");
+            let start = Instant::now();
+            assert_eq!(names.assign(name, now), None);
+            costs.push(start.elapsed().as_nanos());
+        }
+        costs.sort_unstable();
+        println!(
+            "TUN_DNS_FULL leases={LIMIT} rejected={LIMIT} p50_ns={} p95_ns={} max_ns={}",
+            costs[LIMIT / 2 - 1],
+            costs[LIMIT * 95 / 100],
+            costs.last().unwrap()
+        );
+        let later = now + Duration::from_secs(30);
+        assert_eq!(names.assign("first0.test".into(), later), Some(FIRST));
+        let ip = "198.18.0.5".parse().unwrap();
+        assert!(matches!(names.host(ip,later), Some(Host::Name(name)) if name == "first1.test"));
+        assert!(names.assign("new.test".into(), now + LEASE).is_some());
+        assert_eq!(names.leases.len(), 3);
+        names.trim_memory(later + LEASE);
+        assert_eq!(names.leases.len(), 1);
+        names.trim_memory(now + LEASE * 2);
+        assert!(names.hosts.is_empty() && names.leases.is_empty());
     }
 }

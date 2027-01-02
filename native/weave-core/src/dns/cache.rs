@@ -3,12 +3,14 @@ use std::borrow::Borrow;
 use std::cmp::Ordering;
 use std::collections::{BinaryHeap, HashMap, HashSet};
 use std::hash::{Hash, Hasher};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::Arc;
 use std::time::Instant;
 
 struct Cached {
     name: Box<str>,
     answer: Answer,
+    reused: AtomicBool,
 }
 
 // Both indices own the same record and store only a pointer per slot.
@@ -53,6 +55,7 @@ impl Eq for ByExpiry {}
 pub(super) struct State {
     records: HashSet<ByName>,
     expires: BinaryHeap<ByExpiry>,
+    frequent: BinaryHeap<ByExpiry>,
     pub(super) flights: HashMap<Box<str>, Option<Arc<Flight>>>,
     // Larger record sets are separately bounded and allocated only on use.
     other: HashMap<LocalKey, Arc<RecordAnswer>>,
@@ -64,23 +67,38 @@ impl State {
     pub(super) fn trim_memory(&mut self) {
         self.records = HashSet::new();
         self.expires = BinaryHeap::new();
+        self.frequent = BinaryHeap::new();
         self.flights.shrink_to_fit();
         self.other = HashMap::new();
     }
 
-    fn remove_first(&mut self) {
-        let ByExpiry(record) = self.expires.pop().unwrap();
-        self.records.remove(record.name.as_ref());
+    fn evict(&mut self) {
+        // One-off names must not evict a whole working set. Defer promotion
+        // until pressure, keeping hits free of heap changes. Both heaps use
+        // the original DNS expiry and share the same total capacity.
+        let victim = loop {
+            let candidate = self.expires.pop().unwrap();
+            if !candidate.0.reused.load(Relaxed) {
+                break candidate;
+            }
+            if self.frequent.len() == CAPACITY / 2 {
+                let victim = self.frequent.pop().unwrap();
+                self.frequent.push(candidate);
+                break victim;
+            }
+            self.frequent.push(candidate);
+        };
+        self.records.remove(victim.0.name.as_ref());
+        self.stats.evictions += 1;
     }
 
     fn expire(&mut self, now: Instant) {
-        while self
-            .expires
-            .peek()
-            .is_some_and(|item| item.0.answer.expires <= now)
-        {
-            self.remove_first();
-            self.stats.expired += 1;
+        for heap in [&mut self.expires, &mut self.frequent] {
+            while heap.peek().is_some_and(|item| item.0.answer.expires <= now) {
+                let ByExpiry(record) = heap.pop().unwrap();
+                self.records.remove(record.name.as_ref());
+                self.stats.expired += 1;
+            }
         }
     }
 
@@ -135,9 +153,10 @@ impl State {
 
     pub(super) fn get(&mut self, name: &str, now: Instant) -> Option<Answer> {
         self.expire(now);
-        let hit = self.records.get(name)?.0.answer.clone();
+        let hit = &self.records.get(name)?.0;
+        hit.reused.store(true, Relaxed);
         self.stats.hits += 1;
-        Some(hit)
+        Some(hit.answer.clone())
     }
 
     // The TUN owner already coalesces by (name, type). Only address
@@ -171,12 +190,12 @@ impl State {
         }
         self.expire(now);
         if self.records.len() == CAPACITY {
-            self.remove_first();
-            self.stats.evictions += 1;
+            self.evict();
         }
         let record = Arc::new(Cached {
             name,
             answer: answer.clone(),
+            reused: AtomicBool::new(false),
         });
         self.expires.push(ByExpiry(record.clone()));
         self.records.insert(ByName(record));
@@ -235,5 +254,44 @@ mod tests {
         assert_eq!(cache.stats.evictions, 1);
         assert_eq!(cache.entries(a.expires), CAPACITY - 1);
         assert_eq!(cache.stats.expired, 1);
+    }
+
+    #[test]
+    fn promotion_respects_dns_expiry_and_both_indexes_stay_bounded() {
+        let mut cache = State::default();
+        let now = Instant::now();
+        let mut answer = Answer {
+            ips: Arc::from([Ipv4Addr::LOCALHOST.into()]),
+            expires: now + Duration::from_secs(1),
+            nxdomain: false,
+        };
+        cache.insert("popular.test".into(), &answer, now);
+        assert!(cache.get("popular.test", now).is_some());
+        answer.expires += Duration::from_secs(60);
+        for i in 1..=CAPACITY {
+            cache.insert(format!("first{i}.test").into(), &answer, now);
+        }
+        assert_eq!(cache.frequent.len(), 1);
+        assert!(cache.get("popular.test", now).is_some());
+        let later = now + Duration::from_secs(1);
+        assert!(cache.get("popular.test", later).is_none());
+        assert_eq!(cache.frequent.len(), 0);
+        assert_eq!((cache.stats.evictions, cache.stats.expired), (1, 1));
+        for i in 0..4 * CAPACITY {
+            let name = format!("warm{i}.test");
+            cache.insert(name.clone().into(), &answer, later);
+            assert!(cache.get(&name, later).is_some());
+            assert_eq!(cache.entries(later), CAPACITY);
+            assert_eq!(cache.frequent.len() + cache.expires.len(), CAPACITY);
+            assert!(cache.frequent.len() <= CAPACITY / 2);
+        }
+        assert_eq!(cache.frequent.len(), CAPACITY / 2);
+        cache.trim_memory();
+        assert_eq!(cache.entries(later), 0);
+        assert_eq!(
+            (cache.frequent.capacity(), cache.expires.capacity()),
+            (0, 0)
+        );
+        assert_eq!(Arc::strong_count(&answer.ips), 1);
     }
 }
