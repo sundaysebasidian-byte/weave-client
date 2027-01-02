@@ -11,7 +11,7 @@ import subprocess
 import threading
 import time
 from contextlib import contextmanager, ExitStack
-from collections import Counter
+from collections import Counter, deque
 
 WRITE = c.CFUNCTYPE(c.c_int32, c.c_void_p, c.c_void_p, c.c_size_t)
 PTR = c.c_void_p
@@ -270,23 +270,35 @@ def pump(engine, adapter):
         except Exception as error:
             errors.append(error)
     ignored = Counter()
-    sent = set()
+    sent = {}
     repeats = Counter()
+    history = deque(maxlen=18)
+
+    def trace(packet, direction):
+        v = packet[0] >> 4
+        off, proto = (40, packet[6]) if v == 6 else ((packet[0] & 15) * 4, packet[9])
+        if proto != 6:
+            return
+        seq, ack, header, flags, window = struct.unpack_from("!IIBBH", packet, off+4)
+        size = len(packet) - off - (header >> 4)*4
+        now = time.monotonic_ns() // 1000
+        history.append((direction, seq, ack, flags, window, size, now))
+        if direction == "out" and (size or flags & 3):
+            key = (v, packet[off:off+8], flags, size)
+            if key in sent:
+                repeats[(v, flags, size)] += 1
+                if sum(repeats.values()) <= 3:
+                    print("TUN_GAP", v, "delay_us", now - sent[key],
+                          "direction/seq/ack/flags/window/bytes/us_ago",
+                          [(*info, now-timestamp) for *info, timestamp in history], flush=True)
+            sent[key] = now
+
 
     @WRITE
     def send(_, data, n):
         try:
             packet = c.string_at(data, n)
-            v = packet[0] >> 4
-            off, proto = (40, packet[6]) if v == 6 else (20, packet[9])
-            if proto == 6:
-                flags = packet[off+13]
-                size = n - off - (packet[off+12] >> 4)*4
-                if size or flags & 3:
-                    key = (v, packet[off:off+8], flags, size)
-                    if key in sent:
-                        repeats[(v, flags, size)] += 1
-                    sent.add(key)
+            trace(packet, "out")
             return 0 if write(packet) else -1
         except OSError as error:
             errors.append(error)
@@ -303,6 +315,7 @@ def pump(engine, adapter):
                         break
                     if not frame:
                         break
+                    trace(frame, "in")
                     before = engine.stats()
                     engine.step(frame, 0, send)
                     after = engine.stats()
@@ -401,12 +414,13 @@ def traffic(version, tcp_port, udp_port):
         client.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         measure("tcp", version, client.sendall, lambda: exact(client, 64))
         payload = bytes(range(251))*1045
+        start = time.perf_counter()
         client.sendall(payload)
         client.shutdown(socket.SHUT_WR)
         assert exact(client, len(payload)) == payload
         assert exact(client, 6) == b"closed"
         assert client.recv(1) == b""
-    print(f"TUN_TRAFFIC v{version} tcp_bytes={len(payload)} udp={7+SAMPLES} max_udp=6153 half_close=ok", flush=True)
+    print(f"TUN_TRAFFIC v{version} tcp_bytes={len(payload)} bulk_ms={(time.perf_counter()-start)*1000:.1f} udp={7+SAMPLES} max_udp=6153 half_close=ok", flush=True)
     return len(payload)+64*SAMPLES
 
 
