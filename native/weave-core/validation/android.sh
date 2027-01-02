@@ -8,7 +8,7 @@ export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$bin/x86_64-linux-android26-cla
 export ANDROID_SERIAL=emulator-5554
 rustc -Vv
 rustup target add aarch64-linux-android x86_64-linux-android
-sdkmanager --install "ndk;$ndk" emulator platform-tools "$image" > "$RUNNER_TEMP/sdk.log"
+sdkmanager --install "ndk;$ndk" emulator platform-tools "$image" > "$RUNNER_TEMP/sdk.log" || { tail -c 1500 "$RUNNER_TEMP/sdk.log"; exit 1; }
 for target in aarch64-linux-android x86_64-linux-android; do
     cargo build --locked --offline --release --target "$target"
     cargo test --locked --offline --release --target "$target" --tests --no-run
@@ -16,7 +16,7 @@ done
 sudo setfacl -m "u:$(id -un):rw" /dev/kvm
 echo no | avdmanager create avd -n weave-lab -k "$image"
 "$ANDROID_HOME/emulator/emulator" @weave-lab -port 5554 -no-window -no-audio \
-    -no-snapshot -no-boot-anim -no-metrics -gpu swiftshader_indirect \
+    -no-snapshot -no-boot-anim -no-metrics -gpu swiftshader \
     -accel on -memory 3072 > "$RUNNER_TEMP/avd.log" 2>&1 &
 pid=$!
 trap 'adb emu kill || true' EXIT

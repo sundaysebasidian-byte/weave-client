@@ -12,6 +12,8 @@ use std::sync::{Arc, Condvar, Mutex, RwLock};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
+const WRITE_TIMEOUT: Duration = Duration::from_secs(6);
+
 pub struct Core {
     addr: SocketAddr,
     shared: Arc<Shared>,
@@ -222,24 +224,36 @@ fn session(shared: &Shared, id: u64, mut client: &TcpStream) -> io::Result<Optio
     drop(early);
     let up = input.buffer().len() as u64;
     for socket in [client, remote] {
-        socket.set_read_timeout(None)?;
-        socket.set_write_timeout(Some(Duration::from_secs(30)))?;
+        // Winsock can leave a synchronous recv pending across shutdown.
+        socket.set_read_timeout(cfg!(windows).then_some(Duration::from_secs(1)))?;
+        socket.set_write_timeout(Some(WRITE_TIMEOUT))?;
     }
     remote.write_all(input.buffer())?;
     drop(input);
     thread::scope(|scope| {
-        let upload = worker().spawn_scoped(scope, || copy(client, remote))?;
-        let download = copy(remote, client);
+        let upload = worker().spawn_scoped(scope, || copy(client, remote, shared))?;
+        let download = copy(remote, client, shared);
         Ok(Some((up + upload.join().unwrap()?, down + download?)))
     })
 }
 
-fn copy(mut source: &TcpStream, mut sink: &TcpStream) -> io::Result<u64> {
+fn copy(mut source: &TcpStream, mut sink: &TcpStream, shared: &Shared) -> io::Result<u64> {
     let result = (|| {
         let mut buf = [0; 32 * 1024];
         let mut count = 0;
         loop {
-            let n = source.read(&mut buf)?;
+            let n = match source.read(&mut buf) {
+                Err(e)
+                    if cfg!(windows)
+                        && matches!(e.kind(), ErrorKind::TimedOut | ErrorKind::WouldBlock) =>
+                {
+                    if shared.state.lock().unwrap().stopping {
+                        return Ok(count);
+                    }
+                    continue;
+                }
+                result => result?,
+            };
             if n == 0 {
                 return Ok(count);
             }
