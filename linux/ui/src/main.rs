@@ -559,12 +559,12 @@ fn build(app: &gtk::Application) {
     }
     app.add_action(&action);
     app.set_accels_for_action("app.local-config-preview", &["<Alt>o"]);
-    for (name,shortcut,action) in [("template-save","<Alt>s",0),("template-list","<Alt>m",1),("template-apply","<Alt>u",3),("template-port","<Alt>n",4),("template-create","<Alt>r",5),("template-replace","<Alt>e",6)] {
+    for (name,shortcut,action) in [("template-save","<Alt>s",0),("template-list","<Alt>m",1),("template-apply","<Alt>u",3),("template-port","<Alt>n",4),("template-create","<Alt>r",5),("template-replace","<Alt>e",6),("template-export","<Alt>x",7)] {
         let command=gio::SimpleAction::new(name,None);
         let stack=stack.clone();let diagnostics=diagnostics.clone();
         command.connect_activate(move |_,_| {
             if stack.visible_child_name().as_deref()==Some("diagnostics") {
-                match action {0=>diagnostics.activate_template_save(),1=>diagnostics.activate_template_list(),3=>diagnostics.activate_template_apply(),4=>diagnostics.focus_template_manual(),5=>diagnostics.review_template_create(),6=>diagnostics.review_template_replace(),_=>unreachable!()}
+                match action {0=>diagnostics.activate_template_save(),1=>diagnostics.activate_template_list(),3=>diagnostics.activate_template_apply(),4=>diagnostics.focus_template_manual(),5=>diagnostics.review_template_create(),6=>diagnostics.review_template_replace(),7=>diagnostics.activate_template_export(),_=>unreachable!()}
             }
         });
         app.add_action(&command);app.set_accels_for_action(&format!("app.{name}"),&[shortcut]);

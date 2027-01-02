@@ -57,6 +57,11 @@ pub enum LabelExportError {
     Snapshot(LocalError),
     Destination(LocalError),
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TemplateExportError{
+    Snapshot(LocalError),
+    Destination(LocalError),
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry {
@@ -366,6 +371,9 @@ pub fn read_label_file(path: &Path) -> Result<String> {
 /// A filesystem without hard-link support returns an error rather than
 /// silently replacing data. This never overwrites an existing destination.
 fn export_label_file(path: &Path, catalog: &Catalog) -> Result<()> {
+    export_bytes_file(path,catalog.export_labels().as_bytes(),"labels")
+}
+fn export_bytes_file(path:&Path,bytes:&[u8],kind:&str)->Result<()> {
     if !path.is_absolute() || path.file_name().is_none() { return Err(LocalError::UnsafePath); }
     let parent = path.parent().ok_or(LocalError::UnsafePath)?;
     let directory=fs::symlink_metadata(parent).map_err(|_| LocalError::Io)?;
@@ -377,10 +385,10 @@ fn export_label_file(path: &Path, catalog: &Catalog) -> Result<()> {
         Err(e) if missing(&e) => {},
         Err(_) => return Err(LocalError::Io),
     }
-    let temp = parent.join(format!(".weave-labels-{}-{}", std::process::id(), TEMP_NO.fetch_add(1, Ordering::Relaxed)));
+    let temp = parent.join(format!(".weave-{kind}-{}-{}", std::process::id(), TEMP_NO.fetch_add(1, Ordering::Relaxed)));
     let mut file = OpenOptions::new().write(true).create_new(true).mode(0o600)
         .open(&temp).map_err(|_| LocalError::Io)?;
-    let result = file.write_all(catalog.export_labels().as_bytes()).and_then(|_| file.sync_all())
+    let result = file.write_all(bytes).and_then(|_| file.sync_all())
         .and_then(|_| fs::hard_link(&temp, path));
     drop(file);
     let cleanup = fs::remove_file(&temp);
@@ -795,6 +803,45 @@ impl TemplateStore {
         if crate::fixture_config::FixtureConfig::parse(config.encode().as_bytes())!=Ok(config) {return Err(LocalError::Format);}
         Ok(config)
     }
+    /// A new local file only, under the exact cooperative saved-template
+    /// snapshot lock. The source and existing destination are never replaced.
+    pub fn checked_export_template(&self,expected:&TemplateSnapshot,port:u16,path:&Path)
+        ->std::result::Result<(),TemplateExportError>{
+        use TemplateExportError::{Snapshot,Destination};
+        let store=self.existing().map_err(Snapshot)?.ok_or(Snapshot(LocalError::MissingEntry))?;
+        let _lock=Self::acquire(&store).map_err(Snapshot)?;
+        let current=Self::read_snapshot(&store).map_err(Snapshot)?;
+        if &current!=expected{return Err(Snapshot(LocalError::Conflict));}
+        if !current.ports.contains(&port){return Err(Snapshot(LocalError::MissingEntry));}
+        let config=crate::fixture_config::FixtureConfig::from_port(port).map_err(|_|Snapshot(LocalError::Format))?;
+        let raw=config.encode();
+        if crate::fixture_config::FixtureConfig::parse(raw.as_bytes())!=Ok(config){return Err(Snapshot(LocalError::Format));}
+        let target=store.export_destination(path).map_err(|error|match error{
+            LabelExportError::Snapshot(e)=>Snapshot(e),
+            LabelExportError::Destination(e)=>Destination(e),
+        })?;
+        // Keep exported material outside the entire app state root, not
+        // merely outside this one template directory.
+        let app_dir=self.directory.parent().ok_or(Snapshot(LocalError::UnsafePath))?;
+        let app_dir=fs::canonicalize(app_dir).map_err(|_|Snapshot(LocalError::Io))?;
+        if target.starts_with(&app_dir){return Err(Destination(LocalError::UnsafePath));}
+        export_bytes_file(&target,raw.as_bytes(),"template").map_err(Destination)?;
+        // Completion is confirmed only by a private exact file readback.
+        let uncertain=Destination(LocalError::ExportUnconfirmed);
+        let before=fs::symlink_metadata(&target).map_err(|_|uncertain)?;
+        if !valid_private_metadata(&before,store.uid)||before.len()!=raw.len() as u64{return Err(uncertain);}
+        let file=OpenOptions::new().read(true).custom_flags(TEMPLATE_OPEN_FLAGS).open(&target).map_err(|_|uncertain)?;
+        let opened=file.metadata().map_err(|_|uncertain)?;
+        if !same_private_metadata(&before,&opened){return Err(uncertain);}
+        let mut actual=Vec::new();
+        (&file).take((crate::fixture_config::MAX_FIXTURE_BYTES+1) as u64).read_to_end(&mut actual).map_err(|_|uncertain)?;
+        let after=file.metadata().map_err(|_|uncertain)?;
+        let path_after=fs::symlink_metadata(&target).map_err(|_|uncertain)?;
+        if !same_private_metadata(&opened,&after)||!same_private_metadata(&after,&path_after)
+            ||actual!=raw.as_bytes(){return Err(uncertain);}
+        if Self::read_snapshot(&store).map_err(|_|uncertain)?!=current{return Err(uncertain);}
+        Ok(())
+    }
     pub fn mutate(&self,expected:&TemplateSnapshot,mutation:TemplateMutation)->Result<TemplateSnapshot> {
         // A missing-store delete or stale review never creates any files.
         let store=match self.existing()? {
@@ -909,6 +956,50 @@ mod tests {
         assert!(empty.ports().is_empty());
         assert_eq!(fs::read(dir.join("templates")).unwrap(),b"WEAVE_LOCAL_TEMPLATES_V1\n");
         assert_eq!(fs::read(labels.directory.join("catalog")).unwrap(),unchanged);
+    }
+    #[test]
+    fn typed_port_export_exact_private_no_overwrite_and_roundtrip(){
+        use crate::fixture_config::FixtureConfig;
+        use TemplateExportError::{Snapshot,Destination};
+        let root=TestDir::new();
+        let app=root.0.join("app");fs::create_dir(&app).unwrap();
+        let dir=app.join("template-data");
+        let out=root.0.join("exports");fs::create_dir(&out).unwrap();
+        let store=TemplateStore::new(dir.clone()).unwrap();
+        let empty=store.load().unwrap();let target=out.join("direct.yaml");
+        assert_eq!(store.checked_export_template(&empty,42424,&target),Err(Snapshot(LocalError::MissingEntry)));
+        assert!(!dir.exists()&&!target.exists());
+        let typed=FixtureConfig::from_port(42424).unwrap();
+        let saved=store.mutate(&empty,TemplateMutation::Save(typed)).unwrap();
+        assert_eq!(store.checked_export_template(&empty,42424,&target),Err(Snapshot(LocalError::Conflict)));
+        assert_eq!(store.checked_export_template(&saved,42,&target),Err(Snapshot(LocalError::MissingEntry)));
+        assert!(!target.exists());
+        assert_eq!(store.checked_export_template(&saved,42424,&app.join("unexpected.yaml")),Err(Destination(LocalError::UnsafePath)));
+        assert!(!app.join("unexpected.yaml").exists());
+        let lock=TemplateStore::acquire(&LocalStore::open(dir.clone()).unwrap()).unwrap();
+        assert_eq!(store.checked_export_template(&saved,42424,&target),Err(Snapshot(LocalError::Busy)));
+        drop(lock);
+        assert!(!target.exists());
+        let protected=out.join("protected.yaml");
+        fs::write(&protected,b"preserve").unwrap();
+        assert_eq!(store.checked_export_template(&saved,42424,&protected),Err(Destination(LocalError::AlreadyExists)));
+        let link=out.join("link.yaml");symlink(&protected,&link).unwrap();
+        assert_eq!(store.checked_export_template(&saved,42424,&link),Err(Destination(LocalError::AlreadyExists)));
+        assert_eq!(fs::read(&protected).unwrap(),b"preserve");
+        let unsafe_dir=root.0.join("unsafe");fs::create_dir(&unsafe_dir).unwrap();
+        fs::set_permissions(&unsafe_dir,fs::Permissions::from_mode(0o777)).unwrap();
+        assert_eq!(store.checked_export_template(&saved,42424,&unsafe_dir.join("bad.yaml")),Err(Destination(LocalError::UnsafePath)));
+        let alias=root.0.join("alias");symlink(&out,&alias).unwrap();
+        assert_eq!(store.checked_export_template(&saved,42424,&alias.join("wrong.yaml")),Err(Destination(LocalError::UnsafePath)));
+        store.checked_export_template(&saved,42424,&target).unwrap();
+        let bytes=fs::read(&target).unwrap();
+        assert_eq!(bytes,typed.encode().into_bytes());
+        assert_eq!(fs::metadata(&target).unwrap().mode()&0o777,0o600);
+        assert_eq!(FixtureConfig::parse_local_import(&bytes),Ok(typed));
+        assert_eq!(store.checked_export_template(&saved,42424,&target),Err(Destination(LocalError::AlreadyExists)));
+        assert_eq!(fs::read(&target).unwrap(),bytes);
+        assert_eq!(store.load().unwrap(),saved);
+        assert!(!fs::read_dir(&out).unwrap().any(|entry|entry.unwrap().file_name().to_string_lossy().starts_with(".weave-")));
     }
     #[test]
     fn typed_port_replace_atomic_cas_and_duplicate_refusal(){

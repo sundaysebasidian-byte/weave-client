@@ -3,7 +3,7 @@
 use gtk::{gio,glib,prelude::*};
 use std::{cell::{Cell,RefCell},path::PathBuf,rc::Rc};
 use weave_linux_foundation::{fixture_config::FixtureConfig,
-    local_workspace::{LocalError,TemplateMutation,TemplateSnapshot,TemplateStore}};
+    local_workspace::{LocalError,TemplateMutation,TemplateSnapshot,TemplateStore,TemplateExportError}};
 
 #[derive(Clone, Copy)]
 pub enum SavedPreview { Loading, Applied(FixtureConfig), Rejected, Cleared }
@@ -27,6 +27,9 @@ pub struct Templates {
     list:gtk::ComboBoxText,
     delete:gtk::Button,
     apply:gtk::Button,
+    export:gtk::Button,
+    export_status:gtk::Label,
+    export_dialog:Rc<RefCell<Option<gtk::FileChooserNative>>>,
     preflight:gtk::Button,
     preflight_status:gtk::Label,
     manual_panel:gtk::Expander,
@@ -58,6 +61,9 @@ impl Templates {
         actions.set_homogeneous(true);
         actions.append(&apply);actions.append(&delete);
         panel.append(&list);panel.append(&actions);
+        let export=gtk::Button::with_label("导出选中模板 (Alt+X)");
+        let export_status=super::label("仅导出直连端口的规范配置，保存为新文件，不覆盖任何文件。","muted");
+        panel.append(&export);panel.append(&export_status);
         let preflight=gtk::Button::with_label("检查选中模板与本机核心");
         let preflight_status=super::label("尚未联合检查。","muted");
         panel.append(&preflight);panel.append(&preflight_status);
@@ -85,7 +91,7 @@ impl Templates {
         let h=Self{store,preview:Rc::new(Cell::new(None)),external_preview_busy:Rc::new(Cell::new(false)),
             applied_port:Rc::new(Cell::new(None)),on_preview:Rc::new(on_preview),busy:Rc::new(Cell::new(false)),
             writing:Rc::new(Cell::new(false)),close_after:Rc::new(Cell::new(false)),window:Rc::new(glib::WeakRef::new()),
-            snapshot:Rc::new(RefCell::new(None)),delete_review:Rc::new(Cell::new(None)),save,manage,panel,list,delete,apply,preflight,preflight_status,manual_panel,manual_input,manual_create,manual_replace,manual_confirm,manual_status,manual_review:Rc::new(RefCell::new(None)),preflight_generation:Rc::new(Cell::new(0)),status};
+            snapshot:Rc::new(RefCell::new(None)),delete_review:Rc::new(Cell::new(None)),save,manage,panel,list,delete,apply,export,export_status,export_dialog:Rc::new(RefCell::new(None)),preflight,preflight_status,manual_panel,manual_input,manual_create,manual_replace,manual_confirm,manual_status,manual_review:Rc::new(RefCell::new(None)),preflight_generation:Rc::new(Cell::new(0)),status};
         {
             let this=h.clone();h.save.connect_clicked(move |_|this.save());
         }
@@ -97,6 +103,9 @@ impl Templates {
         }
         {
             let this=h.clone();h.apply.connect_clicked(move |_|this.apply());
+        }
+        {
+            let this=h.clone();h.export.connect_clicked(move |_|this.export_selected());
         }
         {
             let this=h.clone();h.preflight.connect_clicked(move |_|this.preflight());
@@ -119,6 +128,7 @@ impl Templates {
         {
             let this=h.clone();h.list.connect_changed(move |_|{
                 this.clear_manual();
+                this.export_status.set_text("仅导出直连端口的规范配置，保存为新文件，不覆盖任何文件。");
                 this.clear_preflight();
                 this.delete_review.set(None);
                 this.delete.set_label("删除选中模板 (Alt+D)");
@@ -140,6 +150,7 @@ impl Templates {
         self.delete.set_sensitive(ready&&self.panel.is_visible()&&self.selected().is_some());
         self.apply.set_sensitive(ready&&!self.external_preview_busy.get()&&self.panel.is_visible()&&self.selected().is_some());
         self.preflight.set_sensitive(ready&&!self.external_preview_busy.get()&&self.panel.is_visible()&&self.selected().is_some());
+        self.export.set_sensitive(ready&&!self.external_preview_busy.get()&&self.panel.is_visible()&&self.selected().is_some());
         let manual_available=ready&&!self.external_preview_busy.get()&&self.panel.is_visible()&&self.snapshot.borrow().is_some();
         self.manual_panel.set_sensitive(manual_available);
         let manual=manual_available&&self.manual_panel.is_expanded();
@@ -166,6 +177,7 @@ impl Templates {
         self.delete.emit_clicked();
     }
     pub fn activate_apply(&self){ self.apply.emit_clicked(); }
+    pub fn activate_export(&self){ self.export.emit_clicked(); }
     pub fn focus_manual(&self){
         if !self.manual_panel.is_sensitive(){return;}
         self.manual_panel.set_expanded(true);
@@ -421,6 +433,69 @@ impl Templates {
         assert_eq!(self.preflight_status.text().as_str(),"尚未联合检查。");
         assert!(!self.preflight.is_sensitive());
         eprintln!("WEAVE_SAVED_READINESS_STALE_CLEARED exact-snapshot unchanged-by-check");
+    }
+    fn export_selected(&self){
+        if self.busy.get()||!self.export.is_sensitive()||self.export_dialog.borrow().is_some(){return;}
+        let Some(port)=self.selected() else{return;};
+        let Some(store)=self.store.clone() else{return;};
+        let Some(expected)=self.snapshot.borrow().clone() else{return;};
+        let Some(parent)=self.export.root().and_then(|root|root.downcast::<gtk::Window>().ok()) else{return;};
+        self.clear_manual();
+        let dialog=gtk::FileChooserNative::new(Some("保存本地直连模板"),Some(&parent),gtk::FileChooserAction::Save,Some("保存新文件"),Some("取消"));
+        dialog.set_modal(true);
+        dialog.set_select_multiple(false);
+        let filter=gtk::FileFilter::new();
+        filter.set_name(Some("直连模板（.yaml）"));filter.add_pattern("*.yaml");dialog.add_filter(&filter);
+        if let Some(folder)=std::env::var_os("HOME").map(PathBuf::from).filter(|p|p.is_absolute()){
+            let _=dialog.set_current_folder(Some(&gio::File::for_path(folder)));
+        }
+        dialog.set_current_name("weave-local-direct.yaml");
+        self.export_status.set_text(&format!("将端口 {port} 导出为规范配置。只能创建新文件。"));
+        self.busy.set(true);self.controls();
+        *self.export_dialog.borrow_mut()=Some(dialog.clone());
+        let h=self.clone();
+        dialog.connect_response(move |dialog,response|{
+            let path=if response==gtk::ResponseType::Accept{
+                dialog.file().filter(|file|file.is_native()).and_then(|file|file.path())
+            }else{None};
+            dialog.hide();h.export_dialog.borrow_mut().take();
+            let Some(path)=path else{
+                h.busy.set(false);h.controls();
+                h.export_status.set_text(if response==gtk::ResponseType::Accept{"只接受明确选择的本机文件；未导出。"}else{"已取消；未创建任何文件。"});
+                if Self::smoke(){eprintln!("WEAVE_TEMPLATE_EXPORT_CANCELLED");}
+                return;
+            };
+            if Self::smoke(){
+                let root=PathBuf::from(std::env::var_os("WEAVE_SMOKE_ROOT").expect("guarded synthetic smoke root"));
+                assert_eq!(path,root.join("home/weave-local-direct.yaml"));
+                eprintln!("WEAVE_TEMPLATE_EXPORT_DESTINATION exact-synthetic-file");
+            }
+            h.begin_write();
+            h.export_status.set_text("正在核对所选模板并创建新文件…");
+            let task=h.clone();let store=store.clone();let expected=expected.clone();
+            glib::MainContext::default().spawn_local(async move{
+                let result=gio::spawn_blocking(move ||store.checked_export_template(&expected,port,&path)).await
+                    .unwrap_or(Err(TemplateExportError::Snapshot(LocalError::Io)));
+                task.busy.set(false);task.writing.set(false);
+                let close=task.close_after.replace(false);
+                match result{
+                    Ok(())=>{
+                        task.export_status.set_text("已创建并核对规范直连模板文件；未覆盖原有文件。");
+                        if Self::smoke(){eprintln!("WEAVE_TEMPLATE_EXPORT_NATIVE_OK port={port} exact-private-new-file");}
+                    }
+                    Err(TemplateExportError::Snapshot(error))=>{
+                        task.invalidate_list();task.clear_applied();
+                        task.export_status.set_text(&format!("模板无法确认：{}。请刷新。",error.message()));
+                    }
+                    Err(TemplateExportError::Destination(error))=>{
+                        task.export_status.set_text(&format!("导出未确认：{}。",error.message()));
+                    }
+                }
+                task.controls();
+                if close{if let Some(window)=task.window.upgrade(){window.close();}}
+            });
+        });
+        dialog.show();
     }
     fn clear_manual(&self){
         self.manual_review.borrow_mut().take();

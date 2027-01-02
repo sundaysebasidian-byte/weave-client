@@ -229,6 +229,7 @@ impl Diagnostics {
     pub fn activate_template_list(&self){self.templates.activate_list();}
     pub fn activate_template_delete(&self){self.templates.activate_delete();}
     pub fn activate_template_apply(&self){self.templates.activate_apply();}
+    pub fn activate_template_export(&self){self.templates.activate_export();}
     pub fn focus_template_manual(&self){self.templates.focus_manual();}
     pub fn review_template_create(&self){self.templates.activate_manual_create();}
     pub fn review_template_replace(&self){self.templates.activate_manual_replace();}
@@ -288,6 +289,7 @@ impl Diagnostics {
                 let test_root=std::path::PathBuf::from(std::env::var_os("WEAVE_SMOKE_ROOT").expect("guarded synthetic root"));
                 let marker=if path==test_root.join("weave-valid-template.yaml") { "verified" }
                     else if path==test_root.join("weave-reordered-template.yaml") { "verified-reordered" }
+                    else if path==test_root.join("home/weave-local-direct.yaml") { "verified-exported" }
                     else if path==test_root.join("weave-unsupported-template.yaml") { "unsupported" }
                     else if path==test_root.join("weave-oversize-template.yaml") { "too-large" }
                     else { "other" };

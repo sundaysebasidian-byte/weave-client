@@ -11,7 +11,8 @@ cleanup() {
 }
 trap cleanup EXIT
 trap 'rc=$?; echo "WEAVE_CONFIG_PREVIEW_FAILURE line=$LINENO status=$rc" >&2; if [[ -f "$work/preview.log" ]]; then cat "$work/preview.log" >&2; fi' ERR
-export XDG_CONFIG_HOME="$work/config" XDG_DATA_HOME="$work/data" XDG_CACHE_HOME="$work/cache" GSETTINGS_BACKEND=memory GDK_BACKEND=x11 WEAVE_SMOKE_ROOT="$work"
+mkdir -m 700 "$work/home"
+export HOME="$work/home" XDG_CONFIG_HOME="$work/config" XDG_DATA_HOME="$work/data" XDG_CACHE_HOME="$work/cache" GSETTINGS_BACKEND=memory GDK_BACKEND=x11 WEAVE_SMOKE_ROOT="$work"
 (umask 077; printf '%s\n' 'WEAVE_LINUX_SYNTHETIC_TEST_ONLY' >"$work/test-only")
 env -u GSK_RENDERER WEAVE_UI_SMOKE=config-preview "$binary" >"$work/preview.log" 2>&1 &
 pid=$!
@@ -351,16 +352,73 @@ wait_marker 'WEAVE_TEMPLATE_LIST_READY count=1'
 sleep .3
 xdotool key --clearmodifiers alt+u
 wait_marker 'WEAVE_TEMPLATE_APPLY_OK port=42427'
+exported="$HOME/weave-local-direct.yaml"
+test ! -e "$exported"
+open_export_chooser() {
+  xdotool windowfocus "$window"
+  xdotool key --clearmodifiers alt+x
+  save_chooser=''
+  for _ in $(seq 1 100); do
+    save_chooser="$(xdotool search --onlyvisible --name '^保存本地直连模板$' 2>/dev/null | head -n1 || true)"
+    [[ -n "$save_chooser" ]] && break
+    if ! kill -0 "$pid" 2>/dev/null; then cat "$work/preview.log"; return 1; fi
+    sleep .1
+  done
+  test -n "$save_chooser"
+  xdotool windowfocus "$save_chooser"
+  sleep .4
+}
+export_before="$(app_state)"
+open_export_chooser
+xdotool key --clearmodifiers Escape
+wait_marker WEAVE_TEMPLATE_EXPORT_CANCELLED
+test ! -e "$exported"
+test "$(app_state)" = "$export_before"
+open_export_chooser
+# Explicit native Save action in the isolated synthetic home, with the
+# displayed default name. No accepted overwrite or programmatic response.
+xdotool key --clearmodifiers Return
+sleep .6
+if xdotool search --onlyvisible --name '^保存本地直连模板$' 2>/dev/null | grep -Fxq "$save_chooser"; then
+  xdotool windowfocus "$save_chooser";xdotool key --clearmodifiers Return
+fi
+wait_marker 'WEAVE_TEMPLATE_EXPORT_DESTINATION exact-synthetic-file'
+wait_marker 'WEAVE_TEMPLATE_EXPORT_NATIVE_OK port=42427 exact-private-new-file'
+test "$(stat -c %a "$exported")" = 600
+cmp <(sed 's/mixed-port: 42424/mixed-port: 42427/' "$valid") "$exported"
+export_sha="$(sha256sum "$exported")"
+test "$(app_state)" = "$export_before"
+xdotool key --clearmodifiers alt+d
+wait_marker WEAVE_TEMPLATE_DELETE_REVIEW_OK
+xdotool key --clearmodifiers space
+wait_marker 'WEAVE_TEMPLATE_DELETE_OK count=0'
+cmp <(printf 'WEAVE_LOCAL_TEMPLATES_V1\n') "$template_file"
+# Actual reimport of the created canonical file through the same native chooser.
+select_file "$exported" verified verified-exported
+xdotool windowfocus "$window"
+xdotool key --clearmodifiers alt+s
+wait_marker 'WEAVE_TEMPLATE_SAVE_OK count=1'
+cmp <(printf 'WEAVE_LOCAL_TEMPLATES_V1\n42427\n') "$template_file"
+test "$(sha256sum "$exported")" = "$export_sha"
+close_app
+restart_app exported-reimported
+xdotool key --clearmodifiers alt+m
+wait_marker 'WEAVE_TEMPLATE_LIST_READY count=1'
+sleep .3
+xdotool key --clearmodifiers alt+u
+wait_marker 'WEAVE_TEMPLATE_APPLY_OK port=42427'
 xdotool key --clearmodifiers alt+d
 wait_marker WEAVE_TEMPLATE_DELETE_REVIEW_OK
 xdotool key --clearmodifiers space
 wait_marker 'WEAVE_TEMPLATE_DELETE_OK count=0'
 close_app
 cmp <(printf 'WEAVE_LOCAL_TEMPLATES_V1\n') "$template_file"
+test "$(sha256sum "$exported")" = "$export_sha"
+echo 'WEAVE_TEMPLATE_EXPORT_ROUNDTRIP_NATIVE_GREEN explicit-local-save cancel no-overwrite exact-canonical-private-file reimport-save-restart-apply-delete'
 echo 'WEAVE_TEMPLATE_MANUAL_NATIVE_GREEN actual-entry invalid-duplicate explicit-review-create-restart-apply replace-restart-apply-delete unchanged-v1'
 test "$(label_state)" = "$label_before"
 test "$(sha256sum "$valid" "$reordered" "$bad" "$large")" = "$input_before"
-for log in "$work/preview.log" "$work/saved-prior.log" "$work/deleted-prior.log" "$work/manual-created-prior.log" "$work/manual-replaced-prior.log"; do
+for log in "$work/preview.log" "$work/saved-prior.log" "$work/deleted-prior.log" "$work/manual-created-prior.log" "$work/manual-replaced-prior.log" "$work/exported-reimported-prior.log"; do
   grep '^WEAVE_TEMPLATE_' "$log"
 done
 echo 'WEAVE_TEMPLATE_NATIVE_GREEN verified-file explicit-save ordinary-close restart-list delete-review confirm-delete restart-empty unchanged-v1-and-input'
