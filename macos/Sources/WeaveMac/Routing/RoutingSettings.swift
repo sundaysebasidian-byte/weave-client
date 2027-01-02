@@ -101,8 +101,43 @@ struct CustomGroup: Codable, Hashable, Identifiable, Sendable {
         members + hops + (strategy == .manual ? selected.map { [$0] } ?? [] : [])
     }
 
+    /// Readiness only needs one permitted member and every required hop.
+    /// Actual routing still uses resolve(_:), preserving its order and cap.
     func usable(_ nodes: [UUID: [String]]) -> Bool {
-        !resolve(nodes).isEmpty && hops.allSatisfy { nodes[$0.subscription]?.contains($0.node) == true }
+        usable(nodes, displayLabel: ClashNodeNames.display)
+    }
+
+    // Internal label projection parameter makes the real short-circuit work
+    // observable in native tests without timing noise or extra caches.
+    func usable(_ nodes: [UUID: [String]], displayLabel: (String) -> String) -> Bool {
+        let chain = hops
+        guard chain.allSatisfy({ nodes[$0.subscription]?.contains($0.node) == true }) else { return false }
+        let fixed = strategy == .manual ? selected : nil
+        if let filter {
+            guard let names = nodes[filter.subscription] else { return false }
+            let include = NodeFilter.words(filter.include) ?? [], exclude = NodeFilter.words(filter.exclude) ?? []
+            func admitted(_ name: String) -> Bool {
+                // With no filter words, availableMembers() accepts the label
+                // regardless of its display normalization.
+                if include.isEmpty && exclude.isEmpty { return true }
+                let label = displayLabel(name)
+                return (include.isEmpty || NodeFilter.hides(label, words: include)) && !NodeFilter.hides(label, words: exclude)
+            }
+            if let fixed {
+                return fixed.subscription == filter.subscription && !chain.contains(fixed)
+                    && names.contains(fixed.node) && admitted(fixed.node)
+            }
+            return names.contains { name in
+                !chain.contains(NodeRef(subscription: filter.subscription, node: name)) && admitted(name)
+            }
+        }
+        if let fixed {
+            return !chain.contains(fixed) && members.contains(fixed)
+                && nodes[fixed.subscription]?.contains(fixed.node) == true
+        }
+        return members.contains { member in
+            !chain.contains(member) && nodes[member.subscription]?.contains(member.node) == true
+        }
     }
 }
 
