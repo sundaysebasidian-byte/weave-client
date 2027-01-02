@@ -99,6 +99,12 @@ def native_action(operation, required=False):
     receipt('native-ax',operation=operation,exit=proc.returncode,**{k:result[k] for k in ('status','pid','matches','visited','owned','trusted','dispatched','axResult')})
     owned=result['pid']==int(current) and result['matches']==1 and result['owned'] is True and result['trusted'] is True
     passed=proc.returncode==0 and result['status']=='pressed' and owned and result['dispatched'] is True
+    if operation in ('settings','about') and required:
+        coherent=(proc.returncode==0 and result['status']=='pressed' and result['axResult']==0) or (
+            proc.returncode==69 and result['status']=='press-failed' and result['axResult']==-25204)
+        if not (owned and result['dispatched'] is True and coherent):
+            raise RuntimeError('No verified owned navigation action dispatched')
+        return True
     if operation=='install' and required:
         # The old UI may terminate its process while returning the AX action reply.
         # An error after one verified dispatch is ambiguous, not a reason to press
@@ -110,7 +116,23 @@ def native_action(operation, required=False):
         return {'returnedSuccess':passed,'axResult':result['axResult'],'once':True}
     return passed
 
+navigation_complete=False
+def navigate_about():
+    global navigation_complete
+    if navigation_complete:
+        return
+    # The existing 0.5.0 app redesigned Settings into four tabs. Its
+    # real UpdateSettings button is only mounted in About, unlike 0.4.4.
+    # One actual owned activation of each; a following visible control
+    # is the independent witness of the previous action.
+    native_action('settings',required=True)
+    time.sleep(.4)
+    native_action('about',required=True)
+    time.sleep(.5)
+    navigation_complete=True
+
 def press():
+    navigate_about()
     return native_action('install',required=True)
 
 def feed():
@@ -146,9 +168,9 @@ def wait_stage():
     observation()
     feed()
     window('home')
-    action=controls('settings')
-    time.sleep(1.5)
-    receipt('auto-check',selectedSettings=action=='settings',visibleStatus=controls('read'))
+    navigate_about()
+    time.sleep(1.0)
+    receipt('auto-check',selectedSettingsAbout=True,visibleStatus=controls('read'))
     if ready():return
     result=controls('check')
     receipt('manual-check',pressed=result=='check')
@@ -183,7 +205,6 @@ def install():
     assert pref('update-checked') and pref('update-staged')==expected
     staged_manifest=manifest_file('staged-bundle.json',staged)
     assert staged_manifest==new_manifest
-    assert window('ready')
     preserved()
     receipt('client-download',publicZipSHA256=os.environ['RELEASE_SHA'],version=expected,verified=True,
             archivePurged=True,stagedVersionPreference=pref('update-staged'),
@@ -193,6 +214,8 @@ def install():
     receipt('automation',helper=allowed, method='typed owned native AX')
     if allowed!='true':
         raise RuntimeError('Existing accessibility permission unavailable. Do not approve or request it.')
+    navigate_about()
+    assert window('ready')  # actual About update page before single install dispatch
     result=press()
     receipt('installation-button',dispatchedOnce=result['once'],returnedSuccess=result['returnedSuccess'],axResult=result['axResult'])
     def new_pid():

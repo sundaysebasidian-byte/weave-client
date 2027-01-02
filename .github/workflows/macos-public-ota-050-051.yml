@@ -11,7 +11,7 @@ env:
   REPO: 'sundaysebasidian-byte/weave-client'
 jobs:
   previous-client:
-    if: github.repository_id == '1335945585' && github.repository_owner_id == '292981763' && github.actor_id == '292981763' && github.event.before == '663d8a1a86679222d1a333467f1270d3c6096083' && !github.event.created && !github.event.deleted && !github.event.forced && github.run_attempt == 1
+    if: github.repository_id == '1335945585' && github.repository_owner_id == '292981763' && github.actor_id == '292981763' && github.event.before == '1d36e5d00d567c895aad75b527d38c91b182c8ec' && !github.event.created && !github.event.deleted && !github.event.forced && github.run_attempt == 1
     runs-on: macos-26
     timeout-minutes: 10
     steps:

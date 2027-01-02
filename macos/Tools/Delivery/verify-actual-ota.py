@@ -12,8 +12,16 @@ assert len(json.loads(fresh))==download['bundleMembers']>0
 assert fresh==staged==installed and old==restored and old!=fresh
 assert hashlib.sha256(fresh).hexdigest()==download['bundleManifestSHA']
 automation=one('automation');assert automation['helper']=='true'
+nav=[]
+for op in ('settings','about'):
+    selected=[x for x in rows if x['stage']=='native-ax' and x['operation']==op];assert len(selected)==1
+    row=selected[0]
+    assert row['matches']==1 and row['owned'] is True and row['trusted'] is True and row['dispatched'] is True
+    assert (row['exit']==0 and row['status']=='pressed' and row['axResult']==0) or (row['exit']==69 and row['status']=='press-failed' and row['axResult']==-25204)
+    nav.append(row)
 press=[x for x in rows if x['stage']=='native-ax' and x['operation']=='install'];assert len(press)==1
 action=press[0]
+assert nav[0]['pid']==nav[1]['pid']==action['pid'] and rows.index(nav[0])<rows.index(nav[1])<rows.index(action)
 assert action['matches']==1 and action['owned'] is True and action['trusted'] is True and action['dispatched'] is True
 assert (action['exit']==0 and action['status']=='pressed' and action['axResult']==0) or (action['exit']==69 and action['status']=='press-failed' and action['axResult']!=0)
 button=one('installation-button')
