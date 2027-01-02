@@ -49,7 +49,11 @@ jobs:
           test "$(shasum -a 256 macos/Resources/mihomo | cut -d' ' -f1)" = "$(sed -n 's/^mihomo.darwin-arm64.sha256=//p' core-lock.properties)"
       - name: Regression tests
         if: steps.version.outputs.publish == 'true'
-        run: bash macos/test.sh --parallel --skip 'CoreInstallationTests|CoreServiceHostTests|ServiceMachineLeaseTests'
+        run: bash macos/test.sh --parallel --skip 'CoreInstallationTests|CoreServiceHostTests|ServiceMachineLeaseTests|BrokerTransportTests'
+      # Same native XPC suite and deadlines, without contention from other suites.
+      - name: Isolated authenticated XPC transport
+        if: steps.version.outputs.publish == 'true'
+        run: bash macos/test.sh --skip-build --filter BrokerTransportTests
       - name: Build and sign
         if: steps.version.outputs.publish == 'true'
         env:
