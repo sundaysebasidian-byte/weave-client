@@ -15,8 +15,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { kind: soak, nodes: 600, minutes: 10, stacks: '' }
-    runs-on: xcode-27
+          - { kind: states, nodes: 3000, minutes: 0, stacks: '', os: macos-26 }
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
