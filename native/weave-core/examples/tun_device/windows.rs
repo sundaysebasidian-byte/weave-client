@@ -1,5 +1,8 @@
 //! Only the disposable test runner supplies the pinned Wintun 0.14.1 library.
 use super::*;
+#[path = "windows/pressure.rs"]
+mod pressure;
+use pressure::Pressure;
 use std::{ffi::c_void, os::windows::io::BorrowedHandle, ptr};
 
 #[cfg(feature = "device-test")]
@@ -86,35 +89,14 @@ impl Ring {
 fn send(
     submit: &mut impl FnMut(&[u8]) -> io::Result<()>,
     packet: &[u8],
-    stalled: &mut usize,
+    pressure: &mut Pressure,
 ) -> io::Result<()> {
-    const ERROR_BUFFER_OVERFLOW: i32 = 111;
-    let mut deadline = None;
-    loop {
-        let error = match submit(packet) {
-            Ok(()) => {
-                #[cfg(feature = "device-test")]
-                trace("output", packet);
-                return Ok(());
-            }
-            Err(e) => e,
-        };
-        if error.raw_os_error() != Some(ERROR_BUFFER_OVERFLOW) {
-            return Err(error);
-        }
-        // Wintun has a read event but no send-space event. Give the driver
-        // a bounded turn to consume a burst before reporting ring pressure.
-        let now = std::time::Instant::now();
-        let end = deadline.get_or_insert_with(|| {
-            *stalled += 1;
-            now + Duration::from_millis(10)
-        });
-        if now >= *end {
-            return Err(error);
-        }
-        std::thread::yield_now();
-    }
+    pressure.send(|| submit(packet))?;
+    #[cfg(feature = "device-test")]
+    trace("output", packet);
+    Ok(())
 }
+
 fn checked(handle: Handle) -> io::Result<Handle> {
     if handle.is_null() {
         Err(io::Error::last_os_error())
@@ -213,7 +195,7 @@ fn drive(
     mut input: Input<'_>,
     mut submit: impl FnMut(&[u8]) -> io::Result<()>,
 ) -> io::Result<()> {
-    let mut stalled = 0;
+    let mut pressure = Pressure::default();
     #[cfg(feature = "device-test")]
     let mut other = std::collections::BTreeMap::new();
     println!("DEVICE_READY");
@@ -229,7 +211,7 @@ fn drive(
                     let mut sent = Ok(());
                     let result = tun.input(frame, |packet| {
                         if sent.is_ok() {
-                            sent = send(&mut submit, packet, &mut stalled);
+                            sent = send(&mut submit, packet, &mut pressure);
                         }
                     });
                     #[cfg(feature = "device-test")]
@@ -259,7 +241,7 @@ fn drive(
                 },
                 |packet| {
                     if sent.is_ok() {
-                        sent = send(&mut submit, packet, &mut stalled);
+                        sent = send(&mut submit, packet, &mut pressure);
                     }
                 },
             )?;
@@ -271,6 +253,11 @@ fn drive(
     timing::progress();
     #[cfg(feature = "device-test")]
     println!("LIVE_OTHER version/proto/service/destination/invalid {other:?}");
-    println!("DEVICE_RING backpressure={stalled} result={result:?}");
+    println!(
+        "DEVICE_RING backpressure={} max_us={} total_us={} result={result:?}",
+        pressure.stalls,
+        pressure.longest.as_micros(),
+        pressure.total.as_micros()
+    );
     result
 }

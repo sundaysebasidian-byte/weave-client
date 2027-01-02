@@ -254,18 +254,25 @@ def udp_counters():
         subprocess.run(["pktmon", "stop"], check=True)
 
 
+def prepare_limits():
+    import resource
+    # A SOCKS UDP flow requires a control stream and a datagram socket.
+    # At a 1024-fd soft limit the 509th path could not open its second fd.
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    needed = 4096 if FULL else 512
+    if soft != resource.RLIM_INFINITY and soft < needed:
+        resource.setrlimit(resource.RLIMIT_NOFILE, (needed, hard))
+    actual, _ = resource.getrlimit(resource.RLIMIT_NOFILE)
+    print(f"TUN_FDS original={soft} soft={actual} hard={hard}", flush=True)
+
+
 def main(directory):
     if SYSTEM != "Linux" and os.environ.get("GITHUB_ACTIONS") != "true":
         raise RuntimeError("requires an isolated test runner")
     if SYSTEM == "Linux" and [name for _, name in socket.if_nameindex()] != ["lo"]:
         raise RuntimeError("start in a fresh network namespace")
-    if SYSTEM == "Darwin":
-        import resource
-        soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
-        # Each active SOCKS UDP path holds both a control and a data socket.
-        needed = 4096 if FULL else 512
-        if soft < needed:
-            resource.setrlimit(resource.RLIMIT_NOFILE, (needed, hard))
+    if SYSTEM != "Windows":
+        prepare_limits()
     tune = sys.argv[1:] in (["--utun-queues"], ["--utun-batch"], ["--utun-adaptive"], ["--utun-scale"])
     if tune and SYSTEM != "Darwin":
         raise RuntimeError("utun queue comparison requires macOS")
