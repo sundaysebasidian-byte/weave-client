@@ -8,9 +8,13 @@ extern "C" {
 // Valid UTF-8 buffer, borrowed for the call. Returns loopback port, -1 for
 // invalid input (old policy preserved), -2 for a failed start.
 int32_t weave_lab_apply(const uint8_t *bytes, size_t length);
+// Optional open_tls failure value only for a refused or unreachable TCP
+// endpoint before TLS starts. Never dereference, read, write or close it.
+// Use NULL on timeouts, untrusted peers, I/O errors or ambiguous failures.
+void *weave_lab_tls_unreachable_v1(void);
 // One authenticated connection. Numeric IP and server name are NUL-terminated.
 // For a numeric server identity verify its iPAddress SAN and omit SNI.
-// Buffers are borrowed for one call. Open returns NULL on failure. Read returns
+// Buffers are borrowed for one call. Open returns NULL or the above marker on failure. Read returns
 // a byte count, 0 for EOF, or -1. Write returns 0 on success or -1 on failure.
 // Ownership can move between workers. Operations on a handle are serialized.
 // Each successful open has exactly one close, including on configuration changes.

@@ -3,8 +3,10 @@ package io.weave.lab;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.ConnectException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.NoRouteToHostException;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
 import java.security.KeyStore;
@@ -82,7 +84,13 @@ public final class DnsTls {
             }
             raw.setTcpNoDelay(true);
             long ready = System.nanoTime();
-            raw.connect(new InetSocketAddress(InetAddress.getByName(ip), port), remaining(deadline));
+            try {
+                raw.connect(new InetSocketAddress(InetAddress.getByName(ip), port), remaining(deadline));
+            } catch (ConnectException | NoRouteToHostException unreachable) {
+                raw.close();
+                // JNI distinguishes this pre-TLS refusal from a thrown exception.
+                return null;
+            }
             long connected = System.nanoTime();
             SSLSocket tls = (SSLSocket) factory.createSocket(raw, host, port, true);
             SSLParameters params = tls.getSSLParameters();

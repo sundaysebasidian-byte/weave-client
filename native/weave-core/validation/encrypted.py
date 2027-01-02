@@ -155,12 +155,15 @@ class Handler(socketserver.BaseRequestHandler):
                     else:
                         assert kind in (1, 28)
                         addr = socket.inet_aton("127.0.0.1") if kind == 1 else bytes(15) + b"\1"
+                    prefix = b""
                     if q[12:-4] == b"\x08resolver\x04test\0":
                         assert kind == 1 and not http and stream.requested == "resolver.test"
                         self.server.count("bootstrap")
                         if sys.argv[1:] == ["android-loopback"]:
                             addr = socket.inet_aton("10.0.2.2")
-                    data = (q[:2] + b"\x81\x80\0\1\0\1" + q[8:]
+                        # The first two addresses are identical and refuse TCP.
+                        prefix = (struct.pack(">HHHIH", 0xc00c, 1, 1, 120, 4) + socket.inet_aton("127.0.0.2")) * 2
+                    data = (q[:2] + b"\x81\x80\0\1\0" + bytes([3 if prefix else 1]) + q[8:] + prefix
                             + struct.pack(">HHHIH", 0xc00c, kind, 1, 120, len(addr)) + addr)
                     if not http:
                         response = struct.pack(">H", len(data)) + data
@@ -211,7 +214,10 @@ def linux(port, ca):
     def start(ip, number, name, data, length, ms):
         try:
             deadline = time.monotonic() + ms / 1000
-            raw = socket.create_connection((ip.decode(), number), ms / 1000)
+            try:
+                raw = socket.create_connection((ip.decode(), number), ms / 1000)
+            except ConnectionRefusedError:
+                return lib.weave_lab_tls_unreachable_v1()
             raw.settimeout(max(0.001, deadline - time.monotonic()))
             conn = ctx.wrap_socket(raw, server_hostname=name.decode())
             conn.settimeout(max(0.001, deadline - time.monotonic()))
@@ -248,6 +254,7 @@ def linux(port, ca):
 
     table = (c.c_void_p * 4)(*(c.cast(f, c.c_void_p) for f in (start, read, close, write)))
     lib = c.CDLL("target/release/examples/libweave_lab.so")
+    lib.weave_lab_tls_unreachable_v1.restype = c.c_void_p
     lib.weave_lab_probe_tls_v2.argtypes = [c.c_uint16, c.c_void_p]
     assert lib.weave_lab_probe_tls_v2(port, table) == 0 and not sessions
 

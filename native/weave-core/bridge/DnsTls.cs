@@ -28,6 +28,9 @@ public sealed class DnsTls
     [DllImport("weave_lab", CallingConvention = CallingConvention.Cdecl)]
     private static extern int weave_lab_probe_tls_v2(ushort port, ref Callbacks callbacks);
 
+    [DllImport("weave_lab", CallingConvention = CallingConvention.Cdecl)]
+    private static extern IntPtr weave_lab_tls_unreachable_v1();
+
     private readonly Start start;
     private readonly Receive receive = Read;
     private readonly End end = Close;
@@ -76,7 +79,16 @@ public sealed class DnsTls
         {
             using var budget = new CancellationTokenSource(timeout);
             client.NoDelay = true;
-            client.ConnectAsync(address, port, budget.Token).AsTask().GetAwaiter().GetResult();
+            try
+            {
+                client.ConnectAsync(address, port, budget.Token).AsTask().GetAwaiter().GetResult();
+            }
+            catch (SocketException error) when (error.SocketErrorCode is
+                SocketError.ConnectionRefused or SocketError.HostUnreachable or SocketError.NetworkUnreachable)
+            {
+                client.Dispose();
+                return weave_lab_tls_unreachable_v1();
+            }
             stream = new SslStream(client.GetStream(), false);
             var options = new SslClientAuthenticationOptions {
                 TargetHost = Marshal.PtrToStringAnsi(name),

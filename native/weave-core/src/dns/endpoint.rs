@@ -123,9 +123,13 @@ impl Query<'_> {
         }
     }
 
-    pub(super) fn endpoint(&self, name: &str, deadline: Instant) -> io::Result<SocketAddr> {
+    pub(super) fn endpoints(
+        &self,
+        name: &str,
+        deadline: Instant,
+    ) -> io::Result<(SocketAddr, Option<SocketAddr>)> {
         match self.upstream.server {
-            Server::Numeric(addr) => Ok(addr),
+            Server::Numeric(addr) => Ok((addr, None)),
             Server::Named(port) => {
                 let bootstrap = self.resolver.bootstrap.as_ref().unwrap();
                 let answer = bootstrap.lookup_before(name, deadline)?;
@@ -135,8 +139,108 @@ impl Query<'_> {
                     .copied()
                     .find(|&ip| usable(ip))
                     .ok_or(ErrorKind::NotFound)?;
-                Ok(SocketAddr::new(ip, port))
+                let alternate = answer
+                    .ips
+                    .iter()
+                    .copied()
+                    .filter(|&other| usable(other) && other != ip)
+                    .min_by_key(|other| other.is_ipv4() == ip.is_ipv4())
+                    .map(|other| SocketAddr::new(other, port));
+                Ok((SocketAddr::new(ip, port), alternate))
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Resolver, TlsStream};
+    use std::sync::Mutex;
+
+    struct Unavailable {
+        error: ErrorKind,
+        attempts: Mutex<Vec<(SocketAddr, Instant)>>,
+    }
+
+    impl DnsTls for Unavailable {
+        fn request(
+            &self,
+            peer: SocketAddr,
+            name: &str,
+            _: &[u8],
+            deadline: Instant,
+        ) -> io::Result<Box<dyn TlsStream>> {
+            assert_eq!(name, "resolver.test");
+            let mut attempts = self.attempts.lock().unwrap();
+            attempts.push((peer, deadline));
+            Err(if attempts.len() == 1 {
+                self.error
+            } else {
+                ErrorKind::NetworkUnreachable
+            }
+            .into())
+        }
+    }
+
+    #[test]
+    fn one_alternate_family_only_on_a_refused_or_unreachable_connect() {
+        for (error, alternate) in [
+            (ErrorKind::ConnectionRefused, true),
+            (ErrorKind::HostUnreachable, true),
+            (ErrorKind::NetworkUnreachable, true),
+            (ErrorKind::PermissionDenied, false),
+            (ErrorKind::InvalidData, false),
+            (ErrorKind::TimedOut, false),
+            (ErrorKind::ConnectionReset, false),
+            (ErrorKind::Other, false),
+        ] {
+            let tls = Arc::new(Unavailable {
+                error,
+                attempts: Mutex::default(),
+            });
+            let mut bootstrap = Resolver::new("127.0.0.1:53", "DUAL", &[], None, None).unwrap();
+            bootstrap.hosts.insert(
+                "resolver.test".into(),
+                Arc::from([
+                    [0, 0, 0, 0].into(),
+                    [127, 0, 0, 2].into(),
+                    [127, 0, 0, 2].into(),
+                    [127, 0, 0, 3].into(),
+                    Ipv6Addr::LOCALHOST.into(),
+                ]),
+            );
+            let resolver = Resolver::new(
+                "tls://resolver.test",
+                "A",
+                &[],
+                Some(tls.clone()),
+                Some(Box::new(bootstrap)),
+            )
+            .unwrap();
+            let reason = resolver.resolve("site.test").unwrap_err().kind();
+            let attempts = tls.attempts.lock().unwrap();
+            assert_eq!(attempts[0].0, "127.0.0.2:853".parse().unwrap());
+            assert_eq!(attempts.len(), 1 + usize::from(alternate));
+            if alternate {
+                assert_eq!(attempts[1].0, "[::1]:853".parse().unwrap());
+                assert_eq!(attempts[0].1, attempts[1].1);
+                assert_eq!(reason, ErrorKind::NetworkUnreachable);
+            } else {
+                assert_eq!(reason, error);
+            }
+            let s = resolver.stats();
+            assert_eq!(s.tls_alternate_attempts, u64::from(alternate));
+            assert_eq!(
+                (
+                    s.tls_opened,
+                    s.errors,
+                    s.entries,
+                    s.udp_queries,
+                    s.tcp_queries
+                ),
+                (0, 1, 0, 0, 0)
+            );
         }
     }
 }

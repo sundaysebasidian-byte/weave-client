@@ -30,6 +30,14 @@ fn timeout(deadline: Instant) -> io::Result<u32> {
     Ok(left.as_millis().max(1) as u32)
 }
 
+/// A process-local marker, never a live handle. Existing providers that
+/// return null for every failure retain their original fail-closed behavior.
+#[unsafe(no_mangle)]
+pub extern "C" fn weave_lab_tls_unreachable_v1() -> *mut c_void {
+    static UNREACHABLE: u8 = 0;
+    std::ptr::from_ref(&UNREACHABLE).cast_mut().cast()
+}
+
 impl DnsTls for Callbacks {
     fn request(
         &self,
@@ -51,6 +59,9 @@ impl DnsTls for Callbacks {
                 timeout(deadline)?,
             )
         };
+        if handle == weave_lab_tls_unreachable_v1() {
+            return Err(ErrorKind::HostUnreachable.into());
+        }
         if handle.is_null() {
             return Err(io::Error::other("TLS connection or request failed"));
         }
@@ -412,6 +423,8 @@ fn encrypted_endpoints(tls: Callbacks, port: u16) {
         s.udp_queries + s.tcp_queries + b.udp_queries + b.tcp_queries,
         0
     );
+    assert_eq!((s.tls_alternate_attempts, b.tls_alternate_attempts), (2, 0));
+    println!("TLS_ALTERNATE attempts=2 opened=2 reused=2 bootstrap=1");
     resolver.trim_memory();
     let (s, b) = (resolver.stats(), resolver.bootstrap_stats().unwrap());
     assert_eq!(s.entries + b.entries + s.tls_idle + b.tls_idle, 0);

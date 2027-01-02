@@ -44,6 +44,7 @@ pub struct DnsStats {
     pub tls_opened: u64,
     pub tls_reused: u64,
     pub tls_reconnected: u64,
+    pub tls_alternate_attempts: u64,
     pub tls_idle: usize,
     pub tls_active: usize,
     pub tls_peak: usize,

@@ -7,7 +7,7 @@ private var fixtureRoot: SecCertificate?
 
 private final class Signal<Value>: @unchecked Sendable {
     private let ready = DispatchSemaphore(value: 0)
-    private var value: Value?
+    private(set) var value: Value?
     func finish(_ result: Value) {
         value = result
         ready.signal()
@@ -16,6 +16,8 @@ private final class Signal<Value>: @unchecked Sendable {
         ready.wait(timeout: deadline) == .success ? value : nil
     }
 }
+
+private enum OpenResult { case ready, unreachable, failed }
 
 private func openTLS(_ ip: UnsafePointer<CChar>?, _ port: UInt16, _ name: UnsafePointer<CChar>?,
                      _ bytes: UnsafePointer<UInt8>?, _ length: UInt32, _ timeout: UInt32) -> UnsafeMutableRawPointer? {
@@ -55,17 +57,36 @@ private func openTLS(_ ip: UnsafePointer<CChar>?, _ port: UInt16, _ name: Unsafe
     let connection = NWConnection(host: NWEndpoint.Host(String(cString: ip!)),
                                   port: NWEndpoint.Port(rawValue: port)!,
                                   using: NWParameters(tls: tls, tcp: tcp))
-    let sent = Signal<Bool>()
-    if root != nil {
-        connection.stateUpdateHandler = { state in
-            switch state {
-            case .waiting(let error), .failed(let error):
-                fputs("TLS fixture network failure for \(host) \(error)\n", stderr)
-            default: break
+    let opening = Signal<OpenResult>()
+    let gate = NSLock()
+    connection.stateUpdateHandler = { state in
+        let result: OpenResult
+        switch state {
+        case .ready: result = .ready
+        case .waiting(let error), .failed(let error):
+            if root != nil { fputs("TLS fixture network failure for \(host) \(error)\n", stderr) }
+            switch error {
+            case .posix(.ECONNREFUSED), .posix(.ENETUNREACH), .posix(.EHOSTUNREACH):
+                result = .unreachable
+            default:
+                if case .waiting = state { return }
+                result = .failed
             }
+        default: return
         }
+        // Waiting and failure can both be reported for a single connection.
+        gate.lock()
+        defer { gate.unlock() }
+        if opening.value == nil { opening.finish(result) }
     }
     connection.start(queue: queue)
+    let connected = opening.wait(until: deadline)
+    connection.stateUpdateHandler = nil
+    guard connected == .ready else {
+        connection.cancel()
+        return connected == .unreachable ? weave_lab_tls_unreachable_v1() : nil
+    }
+    let sent = Signal<Bool>()
     connection.send(content: Data(bytes: bytes!, count: Int(length)), completion: .contentProcessed { error in
         sent.finish(error == nil)
     })

@@ -6,7 +6,7 @@ use super::stream::{self, invalid, read_frame, Pair};
 use super::{remaining, Query, IDLE};
 use batch::Admission;
 use http::http_answer;
-use std::io::{self, BufRead, BufReader, Read};
+use std::io::{self, BufRead, BufReader, ErrorKind, Read};
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, Condvar, Mutex};
@@ -15,7 +15,9 @@ use std::time::Instant;
 /// Connect to the numeric endpoint, verify the chain and the supplied DNS name or IP,
 /// then write the request. The reader must enforce the same absolute deadline.
 /// IP identities require a matching iPAddress SAN and no TLS server_name.
-/// Do not redirect, resolve the name or retry in plaintext.
+/// Do not redirect, resolve the name or retry in plaintext. Only return
+/// ConnectionRefused, HostUnreachable or NetworkUnreachable for a failed
+/// TCP connect before starting TLS or transmitting the request.
 pub trait DnsTls: Send + Sync {
     fn request(
         &self,
@@ -58,6 +60,7 @@ struct Counters {
     opened: AtomicU64,
     reused: AtomicU64,
     reconnected: AtomicU64,
+    alternate_attempts: AtomicU64,
     doh_pipelined: AtomicU64,
     dot_batched: AtomicU64,
     peak: AtomicUsize,
@@ -137,6 +140,7 @@ impl Secure {
         stats.tls_opened += c.opened.load(Relaxed);
         stats.tls_reused += c.reused.load(Relaxed);
         stats.tls_reconnected += c.reconnected.load(Relaxed);
+        stats.tls_alternate_attempts += c.alternate_attempts.load(Relaxed);
         stats.doh_pipelined += c.doh_pipelined.load(Relaxed);
         stats.dot_pipelined += c.dot_batched.load(Relaxed);
         stats.tls_idle += p.idle.len();
@@ -190,9 +194,25 @@ impl Secure {
     }
 
     fn open(&self, server: &Query<'_>, request: &[u8], deadline: Instant) -> io::Result<Session> {
-        let endpoint = server.endpoint(&self.name, deadline)?;
-        remaining(deadline)?;
-        let stream = self.tls.request(endpoint, &self.name, request, deadline)?;
+        let (endpoint, alternate) = server.endpoints(&self.name, deadline)?;
+        let connect = |addr| {
+            remaining(deadline)?;
+            self.tls.request(addr, &self.name, request, deadline)
+        };
+        let stream = match (connect(endpoint), alternate) {
+            (Err(e), Some(addr))
+                if matches!(
+                    e.kind(),
+                    ErrorKind::ConnectionRefused
+                        | ErrorKind::HostUnreachable
+                        | ErrorKind::NetworkUnreachable
+                ) =>
+            {
+                self.counters.alternate_attempts.fetch_add(1, Relaxed);
+                connect(addr)?
+            }
+            (result, _) => result?,
+        };
         self.counters.opened.fetch_add(1, Relaxed);
         Ok(Session {
             reader: BufReader::with_capacity(2048, stream),

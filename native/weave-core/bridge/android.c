@@ -91,7 +91,8 @@ static void *open_stream(const char *ip, uint16_t port, const char *host,
     if ((*env)->ExceptionCheck(env)) goto pop;
     jobject stream = (*env)->CallStaticObjectMethod(env, provider, start_tls,
         address, (jint)port, name, bytes, (jint)timeout);
-    if (!(*env)->ExceptionCheck(env) && stream) result = (*env)->NewGlobalRef(env, stream);
+    if (!(*env)->ExceptionCheck(env))
+        result = stream ? (*env)->NewGlobalRef(env, stream) : weave_lab_tls_unreachable_v1();
 pop:
     (*env)->PopLocalFrame(env, NULL);
 done:
