@@ -3,8 +3,9 @@
 
 No network access, elevated installation, service, or update/signature claims.
 The prototype's separate XDG configuration directory is never deleted.
-One explicit reviewed prior local version can be restored; no production
-auto-updater, signing or power-loss recovery is claimed.
+One explicit reviewed prior local version can be restored. A narrowly recognized
+interrupted replacement can be reviewed and recovered with the exact intended
+local bundle. No production auto-updater, signing or arbitrary recovery is claimed.
 """
 import argparse
 import contextlib
@@ -17,6 +18,7 @@ import re
 import stat
 import struct
 import tempfile
+import unicodedata
 import sys
 
 APP = "io.weave.client.linux.prototype"
@@ -34,10 +36,12 @@ class InstallError(Exception):
     pass
 
 
-def safe_directory(path, private=False):
+def safe_directory(path, private=False, create=True):
     try:
         info = path.lstat()
     except FileNotFoundError:
+        if not create:
+            raise InstallError("An expected installation directory is missing; existing files were preserved.")
         path.mkdir(parents=True, mode=0o700 if private else 0o755)
         info = path.lstat()
     if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid():
@@ -199,12 +203,13 @@ def decode_previous(raw):
 
 
 def path_for_desktop(path):
-    # Restrict executable/icon paths to a conservative, unambiguous ASCII
-    # subset for this preview. Spaces are supported and tested. Never pass an
-    # unverified path or a shell command into Exec.
+    # GLib/GIO supports literal UTF-8 desktop-entry paths. Keep a deliberately
+    # conservative subset: letters, marks, numbers and the same safe ASCII
+    # separators as before. Never normalize a filesystem name or admit a field
+    # code, quoting/escape character, control, bidi format, or shell token.
     value = str(path)
-    if not re.fullmatch(r"[A-Za-z0-9_ ./\-]+", value):
-        raise InstallError("This prototype installer requires a simple ASCII XDG data path (spaces are allowed).")
+    if not value or any(ch not in "_ ./-" and unicodedata.category(ch)[0] not in "LMN" for ch in value):
+        raise InstallError("The user data path must use letters, marks, numbers, spaces, underscores, dots, slashes or hyphens.")
     return value
 
 
@@ -248,15 +253,16 @@ class Installation:
             if operation != "install":
                 self.absent = True
                 return
-        safe_directory(base)
-        safe_directory(self.directory, private=True)
+        recovery = operation in ("review-interrupted", "recover-interrupted")
+        safe_directory(base, create=not recovery)
+        safe_directory(self.directory, private=True, create=not recovery)
         self.marker = self.directory / "owner"
         self.previous_path = self.directory / "previous-install.bin"
         if not existed:
             atomic_write(self.marker, MARKER, 0o600)
         if read_regular(self.marker, SMALL_LIMIT, missing_ok=True) != MARKER:
             raise InstallError("Existing directory does not belong to this prototype.")
-        safe_directory(self.applications)
+        safe_directory(self.applications, create=not recovery)
         self.files = {
             "binary": (self.directory / "weave-linux-desktop", 0o700, BINARY_LIMIT),
             "icon": (self.directory / "prototype-icon.svg", 0o600, SMALL_LIMIT),
@@ -265,10 +271,10 @@ class Installation:
         }
 
     @contextlib.contextmanager
-    def lock(self):
+    def lock(self, create=True):
         path = self.directory / "install.lock"
         try:
-            fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+            fd = os.open(path, os.O_RDWR | (os.O_CREAT if create else 0) | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
         except OSError as exc:
             raise InstallError("Unsafe installation lock.") from exc
         try:
@@ -378,13 +384,17 @@ class Installation:
                     atomic_write(path, before[name], mode)
             raise
 
+    def intended_snapshot(self, binary, icon):
+        desktop = desktop_entry(self.files["binary"][0], self.files["icon"][0])
+        after = {"binary": binary, "icon": icon, "desktop": desktop}
+        after["receipt"] = (json.dumps({"format": 1, "sha256": {name: digest(data) for name, data in after.items()}}, sort_keys=True) + "\n").encode()
+        return after
+
     def install(self, binary, icon):
         with self.lock():
             before = self.read_owned()
             prior_raw, _ = self.bound_previous(before)
-            desktop = desktop_entry(self.files["binary"][0], self.files["icon"][0])
-            after = {"binary": binary, "icon": icon, "desktop": desktop}
-            after["receipt"] = (json.dumps({"format": 1, "sha256": {name: digest(data) for name, data in after.items()}}, sort_keys=True) + "\n").encode()
+            after = self.intended_snapshot(binary, icon)
             if before != after:
                 previous = previous_snapshot(before, digest(after["receipt"])) if before["receipt"] is not None else None
                 self.transaction(before, after, prior_raw, previous)
@@ -420,6 +430,78 @@ class Installation:
             self.transaction(before, after, raw, next_previous)
         print("Restored reviewed previous local prototype; original current is now the previous version. Configuration retained.")
 
+    def interrupted_review(self, binary, icon):
+        # Caller owns the cooperative lock. The intended bundle must recreate
+        # the target receipt already bound to the certified prior. Every current
+        # member must be present, correctly owned/mode, and exactly one of the
+        # two known versions. Never "repair" arbitrary missing or changed data.
+        validate_host_elf(binary)
+        target = self.intended_snapshot(binary, icon)
+        raw = self.read_previous_raw()
+        if raw is None:
+            raise InstallError("No retained prior for interruption recovery.")
+        target_pin, prior = decode_previous(raw)
+        validate_host_elf(prior["binary"])
+        if target_pin != digest(target["receipt"]) or prior == target:
+            raise InstallError("The supplied intended bundle does not match the retained interruption target.")
+        if prior["desktop"] != target["desktop"]:
+            raise InstallError("The retained launcher differs from this exact local bundle format; existing files were preserved.")
+        actual = {}
+        roles = {}
+        for name in MEMBERS:
+            path, mode, limit = self.files[name]
+            data = read_regular(path, limit, missing_ok=True)
+            if data is None or stat.S_IMODE(path.lstat().st_mode) != mode:
+                raise InstallError("A current member is missing or has unexpected mode; existing files were preserved.")
+            old, new = data == prior[name], data == target[name]
+            if not (old or new):
+                raise InstallError("A current member matches neither known version; existing files were preserved.")
+            actual[name] = data
+            roles[name] = "shared" if old and new else "prior" if old else "intended"
+        if actual == target:
+            raise InstallError("The intended installation is already complete; use ordinary rollback if needed.")
+        # An interrupted write can leave the entire previous current intact
+        # after replacing the private prior journal, or a known mixed snapshot.
+        previous_pin = digest(raw)
+        observed_pin = digest(json.dumps({
+            "format": 1, "previous": previous_pin, "target": target_pin,
+            "members": {name: digest(actual[name]) for name in MEMBERS},
+        }, sort_keys=True, separators=(",", ":")).encode("ascii"))
+        return actual, prior, raw, roles, observed_pin, previous_pin
+
+    def review_interrupted(self, binary, icon):
+        if self.absent:
+            raise InstallError("No interrupted installation to review.")
+        with self.lock(create=False):
+            _, prior, _, roles, observed_pin, previous_pin = self.interrupted_review(binary, icon)
+            print("Recovery target binary SHA256: " + digest(prior["binary"]))
+            for name in MEMBERS:
+                print(f"Current {name}: {roles[name]}")
+            print("Observed interrupted state SHA256: " + observed_pin)
+            print("Retained prior snapshot SHA256: " + previous_pin)
+            print("Review only. Close Weave before recovery; configuration is retained and the interrupted prior journal will be retired.")
+
+    def recover_interrupted(self, binary, icon, observed_pin, previous_pin):
+        if self.absent:
+            raise InstallError("No interrupted installation to recover.")
+        with self.lock(create=False):
+            actual, prior, raw, _, expected, expected_previous = self.interrupted_review(binary, icon)
+            if observed_pin != expected or previous_pin != expected_previous:
+                raise InstallError("Reviewed interruption changed; review again. No files changed.")
+            # update() rechecks each member immediately and restores its
+            # recognized input on ordinary failure. A second interruption can
+            # still be reviewed because each changed member is one known value.
+            self.update(actual, prior)
+            if self.read_owned() != prior:
+                raise InstallError("Restored previous installation was not confirmed; retained journal preserved.")
+            # The old journal is bound to the abandoned intended receipt,
+            # not the recovered current. Do not pretend it is a new rollback
+            # snapshot, and do not remove it before current has been verified.
+            self.replace_previous(raw, None)
+            if self.read_owned() != prior or self.read_previous_raw() is not None:
+                raise InstallError("Recovery result could not be confirmed.")
+        print("Recovered reviewed previous local prototype; abandoned interruption journal retired. Configuration retained.")
+
     def uninstall(self):
         if self.absent:
             print("Not installed")
@@ -441,21 +523,30 @@ class Installation:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=("install", "uninstall", "status", "review-rollback", "rollback"))
+    parser.add_argument("operation", choices=("install", "uninstall", "status", "review-rollback", "rollback",
+                                              "review-interrupted", "recover-interrupted"))
     parser.add_argument("binary", nargs="?", type=Path)
     parser.add_argument("--current-receipt")
     parser.add_argument("--previous-snapshot")
+    parser.add_argument("--observed-state")
     args = parser.parse_args()
-    if (args.operation == "install") != (args.binary is not None):
-        parser.error("Provide the locally built ELF binary only for install.")
+    needs_binary = args.operation in ("install", "review-interrupted", "recover-interrupted")
+    if needs_binary != (args.binary is not None):
+        parser.error("Provide the locally built ELF only for install or the exact intended bundle for interruption review/recovery.")
     pins = (args.current_receipt, args.previous_snapshot)
+    recovery_pins = (args.observed_state, args.previous_snapshot)
+    def complete(values):
+        return all(type(pin) is str and re.fullmatch(r"[a-f0-9]{64}", pin) for pin in values)
     if args.operation == "rollback":
-        if not all(type(pin) is str and re.fullmatch(r"[a-f0-9]{64}", pin) for pin in pins):
+        if args.observed_state is not None or not complete(pins):
             parser.error("Rollback requires exact current receipt and previous snapshot SHA256 from review-rollback.")
-    elif any(pin is not None for pin in pins):
-        parser.error("Rollback confirmation pins are only for rollback.")
+    elif args.operation == "recover-interrupted":
+        if args.current_receipt is not None or not complete(recovery_pins):
+            parser.error("Interruption recovery requires exact observed state and retained prior snapshot SHA256 from review-interrupted.")
+    elif any(pin is not None for pin in (*pins, args.observed_state)):
+        parser.error("Review confirmation pins are only for their corresponding recovery operation.")
     try:
-        if args.operation == "install":
+        if needs_binary:
             # Read and validate the input before Installation may create
             # any local data directory, marker or lock.
             binary = read_regular(args.binary, BINARY_LIMIT, managed=False)
@@ -470,6 +561,10 @@ def main():
             installation.review_rollback()
         elif args.operation == "rollback":
             installation.rollback(*pins)
+        elif args.operation == "review-interrupted":
+            installation.review_interrupted(binary, icon)
+        elif args.operation == "recover-interrupted":
+            installation.recover_interrupted(binary, icon, *recovery_pins)
         else:
             installation.status()
     except (InstallError, OSError) as err:

@@ -22,6 +22,18 @@ new development bundle by the same command. To review the previous version:
   python3 install-local.py review-rollback
 Then explicitly use the shown pins:
   python3 install-local.py rollback --current-receipt CURRENT --previous-snapshot PRIOR
+If an upgrade was interrupted and ordinary status/install refuses a mixed
+installation, use the exact intended upgrade bundle already verified above,
+not a newly selected version. In that bundle's directory, review:
+  python3 install-local.py review-interrupted weave-linux-desktop
+After closing Weave, explicitly confirm the two shown pins:
+  python3 install-local.py recover-interrupted weave-linux-desktop --observed-state STATE --previous-snapshot PRIOR
+This restores only the exact retained previous installation when every current
+member is present and matches the known old or intended bytes, with the same
+launcher format. It retires the abandoned interruption journal after verifying
+the restored files. Missing, unknown, changed, or unsafe files are left alone.
+A completed replacement must use ordinary rollback instead. This is not
+arbitrary corruption or power-loss recovery, and it never changes configuration.
 For the current installation:
   python3 install-local.py status
   python3 install-local.py uninstall

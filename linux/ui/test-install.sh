@@ -9,7 +9,10 @@ cleanup() {
   rm -rf -- "$work"
 }
 trap cleanup EXIT
-export XDG_DATA_HOME="$work/data with space"
+# Exercise literal UTF-8 plus ordinary spaces in the real installed path.
+# Do not change the real user/session locale outside this test process.
+export LC_ALL=C.UTF-8
+export XDG_DATA_HOME="$work/数据 é 路径 with space"
 export XDG_CONFIG_HOME="$work/config"
 export XDG_CACHE_HOME="$work/cache"
 export GDK_BACKEND=x11
