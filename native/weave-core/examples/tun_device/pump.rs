@@ -101,7 +101,13 @@ fn run(
     println!("DEVICE_READY");
     while control.running(tun) {
         let mut drained = false;
-        for _ in 0..128 {
+        // Let upstream reads drain between bursts of interleaved uploads.
+        let budget = if tun.stats().active_tcp > 128 {
+            64
+        } else {
+            128
+        };
+        for _ in 0..budget {
             match (&device).read(&mut buffer) {
                 Ok(n) if n > offset => tun.input(&buffer[offset..n], &mut send)?,
                 Ok(_) => return Err(io::ErrorKind::UnexpectedEof.into()),

@@ -6,7 +6,8 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 const MAX: usize = 65535;
 pub const NORMAL: usize = 2 * 1024 * 1024 + MAX + 1;
-pub const BULK: usize = 8 * 1024 * 1024 + MAX + 1;
+pub const UPLOAD: usize = 4 * 1024 * 1024 + MAX + 1;
+pub const DOWNLOAD: usize = 16 * 1024 * 1024 + MAX + 1;
 const ALIGN: usize = 4;
 
 // The extra tail holds a complete packet that starts at the last aligned slot.
@@ -113,7 +114,8 @@ mod tests {
     #[test]
     fn wrap_full_and_release() {
         exercise::<NORMAL>();
-        exercise::<BULK>();
+        exercise::<UPLOAD>();
+        exercise::<DOWNLOAD>();
     }
 
     fn exercise<const N: usize>() {

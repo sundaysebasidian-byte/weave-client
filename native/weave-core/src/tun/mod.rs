@@ -445,10 +445,6 @@ impl Engine {
         out: &mut Output<'_>,
     ) -> bool {
         let (flow, network) = key;
-        if self.full() {
-            out.stats.overloaded += 1;
-            return false;
-        }
         let Some(host) = self.names.host(flow.remote.ip(), now) else {
             out.stats.rejected += 1;
             return false;
@@ -460,6 +456,10 @@ impl Engine {
         let policy = self.shared.policy.read().unwrap().clone();
         if !dial::allowed(&policy, &target, network) {
             out.stats.rejected += 1;
+            return false;
+        }
+        if self.full() {
+            out.stats.overloaded += 1;
             return false;
         }
         self.start(key, first, policy, Work::Dial(target), now, out)
@@ -582,7 +582,7 @@ impl Engine {
                 workers: &mut self.dialers,
             };
             let credit = if streams > 32 {
-                (self.upload_segments / streams).max(2) as u16
+                (self.upload_segments / streams).max(1) as u16
             } else {
                 u16::MAX
             };

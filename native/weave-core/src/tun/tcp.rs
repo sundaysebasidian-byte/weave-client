@@ -484,8 +484,12 @@ impl Session {
             && n == usize::from(self.local_mss)
             && n == data.len()
             && !self.input_fin;
-        // Coalesce bulk writes only until the next poll, PSH or partial frame.
-        let batch = full && self.remote.is_some() && self.upload.len() + n < WRITE_BATCH;
+        // Under one-segment credit, holding the last writable segment for a
+        // batch would advertise zero on every send, then reopen on every poll.
+        let batch = full
+            && (segments > 1 || n < window)
+            && self.remote.is_some()
+            && self.upload.len() + n < WRITE_BATCH;
         if !self.input_fin {
             if n > 0 {
                 let written = match &mut self.remote {

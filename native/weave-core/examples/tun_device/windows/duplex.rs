@@ -108,16 +108,21 @@ fn event() -> io::Result<OwnedHandle> {
 }
 
 pub(super) fn run(tun: &mut Tun, control: &Control, name: &[u16]) -> io::Result<()> {
-    // Hundreds of concurrent downloads can pin the driver's receive
-    // buffers while the corresponding application reads are still pending.
+    // Under 512 simultaneous 16 KiB writes, a single outstanding receive
+    // can hold up reclamation of the entire 8 MiB burst plus packet headers.
+    // The reverse ring peaked below 3 MiB in that same test.
     if std::env::var("WEAVE_TUN_SCALE").as_deref() == Ok("512") {
-        run_sized::<{ memory::BULK }>(tun, control, name)
+        run_sized::<{ memory::UPLOAD }, { memory::DOWNLOAD }>(tun, control, name)
     } else {
-        run_sized::<{ memory::NORMAL }>(tun, control, name)
+        run_sized::<{ memory::NORMAL }, { memory::NORMAL }>(tun, control, name)
     }
 }
 
-fn run_sized<const N: usize>(tun: &mut Tun, control: &Control, name: &[u16]) -> io::Result<()> {
+fn run_sized<const IN: usize, const OUT: usize>(
+    tun: &mut Tun,
+    control: &Control,
+    name: &[u16],
+) -> io::Result<()> {
     let mut id = Guid(0, 0, 0, [0; 8]);
     // SAFETY: one writable GUID. Its value identifies only this temporary adapter.
     if unsafe { CoCreateGuid(&mut id) } != 0 {
@@ -127,8 +132,8 @@ fn run_sized<const N: usize>(tun: &mut Tun, control: &Control, name: &[u16]) -> 
     let _adapter = Adapter(checked(unsafe {
         WintunCreateAdapter(name.as_ptr(), name.as_ptr(), (&raw const id).cast())
     })?);
-    let mut input = memory::Ring::<N>::new();
-    let mut output = memory::Ring::<N>::new();
+    let mut input = memory::Ring::<IN>::new();
+    let mut output = memory::Ring::<OUT>::new();
     let read = event()?;
     let wake = event()?;
     // Declare the device last: it must deregister the regions before either
@@ -136,12 +141,12 @@ fn run_sized<const N: usize>(tun: &mut Tun, control: &Control, name: &[u16]) -> 
     let device = OpenOptions::new().read(true).write(true).open(link(&id)?)?;
     let descriptors = [
         Descriptor {
-            size: memory::Ring::<N>::SIZE,
+            size: memory::Ring::<IN>::SIZE,
             region: input.address(),
             moved: read.as_raw_handle(),
         },
         Descriptor {
-            size: memory::Ring::<N>::SIZE,
+            size: memory::Ring::<OUT>::SIZE,
             region: output.address(),
             moved: wake.as_raw_handle(),
         },

@@ -183,6 +183,11 @@ fn admission_is_bounded_and_reset_frees_the_slot() {
     let next = segment(&response[0]).ack;
     assert_eq!(segment(&send(&mut tun, b, syn)[0]).flags, RST | ACK);
     assert_eq!(tun.stats().overloaded, 1);
+    // Ambient services outside the permitted routes are rejected even at capacity.
+    let mut packet = Vec::new();
+    from_client("198.18.0.255:137".parse().unwrap()).udp(&mut packet, b"other");
+    tun.input(&packet, |_| panic!()).unwrap();
+    assert_eq!((tun.stats().rejected, tun.stats().overloaded), (1, 1));
     assert!(send(
         &mut tun,
         a,
@@ -779,10 +784,16 @@ fn tcp_dns_reordered_tail_waits_for_the_missing_length_and_body() {
 
 #[test]
 fn remote_receive_credit_tracks_pressure_without_retracting_accepted_bytes() {
+    for count in [128, 512] {
+        check_receive_credit(count);
+    }
+}
+
+fn check_receive_credit(count: usize) {
     use std::io::Read;
     let server = std::net::TcpListener::bind((LOCAL, 0)).unwrap();
     let key = from_client(server.local_addr().unwrap());
-    let mut tun = Tun::new(Policy::compile("MATCH,DIRECT").unwrap(), 1500, 128).unwrap();
+    let mut tun = Tun::new(Policy::compile("MATCH,DIRECT").unwrap(), 1500, count).unwrap();
     assert!(send(&mut tun, key, hello()).is_empty());
     let reply = pump(&mut tun);
     let syn = segment(&reply);
@@ -802,7 +813,7 @@ fn remote_receive_credit_tracks_pressure_without_retracting_accepted_bytes() {
     assert_eq!(old, u16::MAX);
     data.seq = data.seq.wrapping_add(1460);
     let mut sessions = Vec::new();
-    for i in 0..127 {
+    for i in 1..count as u16 {
         let mut dns = from_client("198.18.0.2:53".parse().unwrap());
         dns.remote.set_port(14000 + i);
         let reply = send(&mut tun, dns, hello());
@@ -811,7 +822,7 @@ fn remote_receive_credit_tracks_pressure_without_retracting_accepted_bytes() {
         assert_eq!(tcp.window, u16::MAX);
         sessions.push((dns, tcp.ack));
     }
-    assert_eq!(tun.stats().active_tcp, 128);
+    assert_eq!(tun.stats().active_tcp, count);
     for _ in 0..48 {
         let reply = send(&mut tun, key, data);
         let ack = segment(&reply[0]);
@@ -823,7 +834,20 @@ fn remote_receive_credit_tracks_pressure_without_retracting_accepted_bytes() {
         remote.read_exact(&mut buf).unwrap();
         assert_eq!(buf, [9; 1460]);
     }
-    assert_eq!(old, (tcp::UPLOAD_SEGMENTS / 128) as u16 * 1460);
+    assert_eq!(old, (tcp::UPLOAD_SEGMENTS / count).max(1) as u16 * 1460);
+    if old == 1460 {
+        // Forward the last segment before acknowledging it. A writable peer
+        // should never see zero credit followed by a redundant window update.
+        let mut segment_data = Segment { flags: ACK, ..data };
+        for _ in 0..3 {
+            assert!(send(&mut tun, key, segment_data).is_empty());
+            segment_data.seq = segment_data.seq.wrapping_add(1460);
+            let reply = pump(&mut tun);
+            let ack = segment(&reply);
+            assert_eq!((ack.ack, ack.window), (segment_data.seq, 1460));
+        }
+        data.seq = segment_data.seq;
+    }
     for (dns, seq) in sessions {
         assert!(send(
             &mut tun,
