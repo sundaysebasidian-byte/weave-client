@@ -516,9 +516,7 @@ mod range_tests {
 
     #[test]
     fn repeated_synthetic_range_tokens_do_not_expand_lookup_rows() {
-        let ranges = std::iter::repeat_n("1", 1000)
-            .collect::<Vec<_>>()
-            .join("/");
+        let ranges = std::iter::repeat_n("1", 1000).collect::<Vec<_>>().join("/");
         let line = format!("DST-PORT,{ranges},REJECT\n");
         let mut config = line.repeat(512);
         config.push_str("MATCH,DIRECT");
