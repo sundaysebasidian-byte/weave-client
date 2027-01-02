@@ -25,6 +25,8 @@ struct AppShellTests {
             }
             #expect(window?.contentMinSize == NSSize(width: 900, height: 620))
             for _ in 0..<100 where presence.mainWindow == nil { try await Task.sleep(for: .milliseconds(20)) }
+            autoreleasepool { window?.contentView?.layoutSubtreeIfNeeded() }
+            #expect(window?.contentMinSize == NSSize(width: 900, height: 620))
             #expect(presence.mainWindow === window && !presence.closed)
             autoreleasepool { window?.close() }
             #expect(presence.closed && windows.main == nil)

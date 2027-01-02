@@ -28,6 +28,17 @@ final class AppNavigation: ObservableObject {
     }
 }
 
+/// Never smaller than its pages need. From macOS 26 on a hosting view that is told not to measure its
+/// content clears the limit of the window it is put into.
+final class MainWindow: NSWindow {
+    static let smallest = NSSize(width: 900, height: 620)
+
+    override var contentMinSize: NSSize {
+        get { super.contentMinSize }
+        set { super.contentMinSize = Self.smallest }
+    }
+}
+
 /// Makes the two windows when they are asked for and lets go of them when they close.
 @MainActor
 final class AppWindows: NSObject, NSWindowDelegate {
@@ -52,13 +63,13 @@ final class AppWindows: NSObject, NSWindowDelegate {
             .environmentObject(model).environmentObject(model.vault))
         // The window has limits of its own; measuring every page for them is work on each change.
         host.sizingOptions = []
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1080, height: 720),
-                              styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
-                              backing: .buffered, defer: true)
+        let window = MainWindow(contentRect: NSRect(x: 0, y: 0, width: 1080, height: 720),
+                                styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                                backing: .buffered, defer: true)
         window.title = "Weave"
         WeaveWindowChrome.style(window)
-        window.contentMinSize = NSSize(width: 900, height: 620)
         window.contentView = host
+        window.contentMinSize = MainWindow.smallest
         show(window, savedAs: "main")
         main = window
     }
