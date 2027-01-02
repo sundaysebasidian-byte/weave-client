@@ -130,6 +130,39 @@ class Diagnostics(unittest.TestCase):
                     j.retire()
                 self.assertFalse(j.cleanup["keychainRestored"])
 
+    def test_empty_export_and_typed_preference_comparison(self):
+        import plistlib
+        with patch.object(m, "command", return_value=completed(0, plistlib.dumps({}))):
+            self.assertIsNone(m.prefs())
+        self.assertEqual(m.preference_delta(None, {}), {
+            "missingPreferenceKeys":0, "extraPreferenceKeys":0, "changedPreferenceValues":0})
+        self.assertEqual(m.preference_delta({"one": True, "old":"x"}, {"one":1, "extra":"x"}), {
+            "missingPreferenceKeys":1, "extraPreferenceKeys":1, "changedPreferenceValues":1})
+
+    def test_preference_restore_waits_for_two_exact_typed_reads_and_writes_once(self):
+        with tempfile.TemporaryDirectory() as temp:
+            j, _ = self.fixture(temp)
+            j.prior_prefs, j.fixture_prefs = {"original": True}, True
+            rows = [{"original":1}, {"original":True}, {"original":1},
+                    {"original":True}, {"original":True}]
+            with patch.object(m, "prefs", side_effect=rows) as read, patch.object(m, "idle_product"), patch.object(m, "command", return_value=completed()) as cmd, patch.object(m.time, "sleep"):
+                j.restore_preferences()
+                self.assertEqual(read.call_count, 5)
+                self.assertEqual(cmd.call_count, 1)
+                self.assertEqual(cmd.call_args.args[0][:3], ["defaults", "import", m.DOMAIN])
+                self.assertEqual(j.rows[-1]["changedPreferenceValues"], 0)
+
+    def test_preference_mismatch_or_no_mutation_drift_cannot_pass(self):
+        for changed in (False, True):
+            j = self.fresh()
+            j.prior_prefs, j.fixture_prefs = None, changed
+            with patch.object(m,"idle_product"), patch.object(m,"prefs", return_value={"unexpected":True}), patch.object(m,"command", return_value=completed()) as cmd, patch.object(m.time,"monotonic",side_effect=[0,6]), patch.object(m.time,"sleep"):
+                with self.assertRaisesRegex(RuntimeError, "preference baseline not restored"):
+                    j.restore_preferences()
+                self.assertEqual(cmd.call_count, int(changed))
+                self.assertEqual(j.last_native["extraPreferenceKeys"],1)
+                self.assertNotIn("unexpected", str(j.last_native))
+
     def test_safe_diagnostics_only_fixed_fields(self):
         secret = "fake-secret/value-from-subprocess"
         j = self.fresh()

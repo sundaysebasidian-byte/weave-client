@@ -259,23 +259,46 @@ if action == "menu-open-main" || action == "menu-open-mini" {
     } && pressable($0) }
     guard entries.count == 1 else { fail("status item not unique") }
     let title = action == "menu-open-main" ? "打开 Weave" : "迷你窗口"
-    func visibleItems() -> [AXUIElement] {
-        let menus = all([bar]).filter { role($0) == kAXMenuRole }
-        return menus.flatMap { value($0,"AXVisibleChildren") as? [AXUIElement] ?? [] }.filter {
-            role($0) == kAXMenuItemRole && own($0) && labels($0).contains(title) && pressable($0) &&
+    // The same native accessibility element may be reachable through both
+    // AXChildren and AXVisibleChildren or more than one menu container. Count
+    // native identities, not occurrences; two different actionable matches
+    // are still an ambiguous failure. Never act on a hidden/unowned element.
+    func unique(_ nodes: [AXUIElement]) -> [AXUIElement] {
+        var result: [AXUIElement] = []
+        for e in nodes where own(e) {
+            if !result.contains(where: { CFEqual($0, e) }) { result.append(e) }
+        }
+        return result
+    }
+    func menuCensus() -> (menus: Int, visible: [AXUIElement], matches: [AXUIElement]) {
+        let menus = unique(all([bar]).filter { role($0) == kAXMenuRole })
+        let visible = unique(menus.flatMap { value($0,"AXVisibleChildren") as? [AXUIElement] ?? [] }).filter {
+            role($0) == kAXMenuItemRole && own($0) &&
                 (size($0)?.height ?? 0) > 0 && (size($0)?.width ?? 0) > 0
         }
+        let matches = visible.filter { labels($0).contains(title) && pressable($0) }
+        return (menus.count, visible, matches)
     }
-    guard visibleItems().isEmpty else { fail("preexisting open menu") }
+    let prior = menuCensus()
+    guard prior.matches.isEmpty else { fail("preexisting open menu") }
     let open = press(entries[0])
     guard accepted(open) else { fail("status open refused") }
     let until = Date().addingTimeInterval(4)
-    var items = visibleItems()
-    while items.isEmpty && Date() < until { Thread.sleep(forTimeInterval:0.08); items = visibleItems() }
-    guard items.count == 1 else { fail("visible exact menu action not unique") }
+    var census = menuCensus()
+    while census.matches.isEmpty && Date() < until {
+        Thread.sleep(forTimeInterval:0.08); census = menuCensus()
+    }
+    let items = census.matches
+    guard items.count == 1 else {
+        emit(["ok": false, "reason": "visible exact menu action not unique",
+              "menuOpen": open.rawValue, "visibleMenuCount": census.menus,
+              "visibleItemCount": census.visible.count, "visibleMatches": items.count])
+        exit(1)
+    }
     let result = press(items[0])
     emit(["ok": accepted(result), "pid": pid, "menuOpen": open.rawValue, "actionResult": result.rawValue,
-          "visibleMatches": items.count, "singlePress": true])
+          "visibleMatches": items.count, "visibleMenuCount": census.menus,
+          "visibleItemCount": census.visible.count, "singlePress": true])
     exit(accepted(result) ? 0 : 1)
 }
 fail("unknown action")

@@ -128,16 +128,7 @@ struct LightweightMacApp: App {
     var body: some Scene {
         let model = appDelegate.applicationModel
         Window("Weave", id: "main") {
-            if appDelegate.mainRequested {
-                ContentView()
-                    .environmentObject(model)
-                    .environmentObject(model.vault)
-                    .background(MainPresentationWitness(delegate: appDelegate))
-            } else {
-                // Defense in depth if a window is explicitly raised through a system
-                // route before the menu callback. There is no Canvas or main content here.
-                Button(L("打开 Weave")) { appDelegate.prepareMain() }.padding()
-            }
+            LightweightMainContent(delegate: appDelegate, model: model)
         }
         .windowStyle(.titleBar)
         .defaultSize(width: 1080, height: 720)
@@ -159,16 +150,7 @@ struct LightweightMacApp: App {
         }
 
         Window("Weave · " + L("迷你窗口"), id: "mini") {
-            if appDelegate.mainPresented {
-                MiniStatus(model: model)
-                    .environment(\.layoutDirection, model.preferences.language == .ar ? .rightToLeft : .leftToRight)
-            } else {
-                Button(L("打开 Weave")) {
-                    appDelegate.prepareMain()
-                    openWindow(id: "main")
-                    NSApp.activate(ignoringOtherApps: true)
-                }.padding()
-            }
+            LightweightMiniContent(delegate: appDelegate, model: model)
         }
         .windowResizability(.contentSize)
         .defaultLaunchBehavior(.suppressed)
@@ -176,11 +158,63 @@ struct LightweightMacApp: App {
 
         MenuBarExtra(isInserted: Binding(get: { appDelegate.menuInserted },
                                          set: { appDelegate.setMenuInserted($0) })) {
-            MenuBarMenu(model: model, lightweight: !appDelegate.mainPresented,
-                        prepareMain: { appDelegate.prepareMain() })
+            LightweightMenuContent(delegate: appDelegate, model: model)
         } label: {
             LightweightMenuLabel(delegate: appDelegate, model: model)
         }
+    }
+}
+
+// The Scene declarations may outlive their initial App.body evaluation.
+// Each lazy view explicitly observes the delegate: a captured initial Bool
+// must not leave a restored main window as a placeholder or a restored status
+// menu permanently in cold mode. The native main-window witness remains the
+// sole authority for allowing the mini scene and removing the cold menu.
+@available(macOS 15, *)
+private struct LightweightMainContent: View {
+    @ObservedObject var delegate: LightweightAppDelegate
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        if delegate.mainRequested {
+            ContentView()
+                .environmentObject(model)
+                .environmentObject(model.vault)
+                .background(MainPresentationWitness(delegate: delegate))
+        } else {
+            Button(L("打开 Weave")) { delegate.prepareMain() }.padding()
+        }
+    }
+}
+
+@available(macOS 15, *)
+private struct LightweightMiniContent: View {
+    @ObservedObject var delegate: LightweightAppDelegate
+    @ObservedObject var model: AppModel
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        if delegate.mainPresented {
+            MiniStatus(model: model)
+                .environment(\.layoutDirection, model.preferences.language == .ar ? .rightToLeft : .leftToRight)
+        } else {
+            Button(L("打开 Weave")) {
+                delegate.prepareMain()
+                openWindow(id: "main")
+                NSApp.activate(ignoringOtherApps: true)
+            }.padding()
+        }
+    }
+}
+
+@available(macOS 15, *)
+private struct LightweightMenuContent: View {
+    @ObservedObject var delegate: LightweightAppDelegate
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        MenuBarMenu(model: model, lightweight: !delegate.mainPresented,
+                    prepareMain: { delegate.prepareMain() })
     }
 }
 

@@ -70,7 +70,21 @@ def prefs():
         return None
     value = plistlib.loads(result.stdout)
     check(isinstance(value, dict), "invalid preference domain")
-    return value
+    # Foundation defines a domain with no keys as absent. The defaults CLI
+    # may export an empty dictionary after deleting a domain.
+    return value or None
+
+
+def preference_delta(expected, actual):
+    """Count differences without exposing names or values; preserve plist types."""
+    before, after = expected or {}, actual or {}
+    common = before.keys() & after.keys()
+    changed = sum(plistlib.dumps(before[k], fmt=plistlib.FMT_BINARY, sort_keys=True) !=
+                  plistlib.dumps(after[k], fmt=plistlib.FMT_BINARY, sort_keys=True)
+                  for k in common)
+    return {"missingPreferenceKeys": len(before.keys() - after.keys()),
+            "extraPreferenceKeys": len(after.keys() - before.keys()),
+            "changedPreferenceValues": changed}
 
 
 def idle_product():
@@ -83,13 +97,14 @@ def idle_product():
 # subprocess arguments, fixture paths, user preferences, or arbitrary exception text.
 SAFE_PHASES = frozenset(['actual-status-menu-mini', 'actual-status-menu-open', 'all-native-journeys', 'different-executable-first-ordinary', 'empty-vault-exit', 'empty-vault-ordinary-library-ready', 'empty-vault-seed', 'failure-retirement', 'initial', 'launch-services-reopen-main', 'locked-fixture-ordinary-window', 'locked-fixture-retirement', 'locked-keychain', 'malformed-override-exit', 'malformed-override-ordinary-fallback', 'malformed-override-ordinary-library-ready', 'malformed-override-remove', 'malformed-override-seed', 'ordinary-ui-opt-in', 'package-identity', 'preview-cold-before-any-menu', 'preview-cold-idle', 'preview-first-exit', 'preview-ordinary', 'preview-ordinary-idle', 'preview-ordinary-library-ready', 'preview-restored-main-mini-exit', 'real-preview-qualification', 'requalified-by-real-ordinary-launch', 'restored-main-same-pid', 'restored-mini-same-pid', 'restored-readable-fixture-cold', 'restored-readable-fixture-exit', 'restored-vault', 'retire-files', 'retire-keychain', 'retire-owned', 'retire-preferences', 'retire-proxy', 'settings-rail', 'setup-fresh-baseline', 'setup-keychain-create', 'setup-keychain-fixture', 'setup-observer-build', 'setup-observer-capability', 'setup-package-identity', 'setup-prefs', 'setup-seed', 'setup-support', 'synthetic-fixture', 'trial-cold-idle', 'trial-cold-with-prior-window-restoration', 'trial-first-exit', 'trial-ordinary-idle', 'trial-reopen-exit', 'trial-reopen-request', 'valid-empty-vault-ordinary-fallback', 'verify-vault'])
 SAFE_NATIVE_REASONS = frozenset(['AX or CG observation unavailable', 'CG census unavailable', 'cold app not found', 'force requires exact PID', 'lightweight setting not unique/visible', 'lost exact owned app or CG census', 'main readiness not observable', 'no status scope', 'no unique main window', 'not a fresh observable cold launch', 'preexisting open menu', 'settings rail not unique/visible', 'settings scroll not unique', 'settings scroll refused', 'status item not unique', 'status open refused', 'unique exact owned app missing', 'unknown action', 'unowned scroll', 'unowned status scope', 'visible exact menu action not unique', 'no native JSON', 'invalid native response'])
-SAFE_NATIVE_ACTIONS = frozenset(("capabilities", "pid", "state", "cg-state", "ready-main",
+SAFE_NATIVE_ACTIONS = frozenset(("preferences-verify", "capabilities", "pid", "state", "cg-state", "ready-main",
                                  "settings", "enable", "menu-open-main", "menu-open-mini",
                                  "watch-cold", "quit", "force-quit"))
 SAFE_NUMBERS = ("nativeExit", "axStatus", "visibleMain", "visibleMini", "readyMain",
                 "settingsRailMatches", "samples", "knownAX", "peakMain", "peakMini",
                 "peakAX", "finalAXStatus", "finalAXWindows", "axResult", "menuOpen",
-                "actionResult", "visibleMatches")
+                "actionResult", "visibleMatches", "visibleMenuCount", "visibleItemCount",
+                "missingPreferenceKeys", "extraPreferenceKeys", "changedPreferenceValues")
 SAFE_BOOLEANS = ("ok", "axTrusted", "cgAllowed", "axObserved", "singlePress")
 CLEANUP_FIELDS = ("ownedProcessRetired", "preferencesRestored", "keychainRestored",
                   "fixtureFilesRetired", "proxyBaselineUnchanged")
@@ -475,7 +490,8 @@ class Journey:
         row = self.native("menu-open-main", self.current, self.pid, allowed_failure=True)
         self.event("actual-status-menu-open", **row)
         check(native_pass(row), "main menu interaction rejected")
-        self.observe("restored-main-same-pid")
+        # Wait for the actual main library rail, not a sized placeholder.
+        self.observe("restored-main-same-pid", "ready-main", "readyMain")
         self.begin("actual-status-menu-mini")
         row = self.native("menu-open-mini", self.current, self.pid, allowed_failure=True)
         self.event("actual-status-menu-mini", **row)
@@ -537,6 +553,40 @@ class Journey:
         # Locked fixture is the last case. Do not answer or unlock a prompt.
         self.event("all-native-journeys", ok=True)
 
+    def restore_preferences(self):
+        # Exactly one scoped write when needed, only after process retirement.
+        # No daemon restart, broad deletion, repeated overwrites or trust change.
+        idle_product()
+        if self.fixture_prefs:
+            if self.prior_prefs is None:
+                # Avoid issuing a delete against an already absent domain.
+                if prefs() is not None:
+                    command(["defaults", "delete", DOMAIN])
+            else:
+                prior_file = self.work / "prior.plist"
+                prior_file.write_bytes(plistlib.dumps(self.prior_prefs))
+                command(["defaults", "import", DOMAIN, prior_file])
+        # The OS persists preference changes asynchronously. Observe two exact
+        # typed reads with a small bounded settle interval; never treat an
+        # unavailable read or non-empty unexpected domain as restored.
+        consecutive = 0
+        deadline = time.monotonic() + 5
+        while True:
+            delta = preference_delta(self.prior_prefs, prefs())
+            self.last_native = safe_native("preferences-verify", delta)
+            if not any(delta.values()):
+                consecutive += 1
+                if consecutive == 2:
+                    idle_product()
+                    self.event("preference-baseline-readback", **delta)
+                    return
+            else:
+                consecutive = 0
+            if time.monotonic() >= deadline:
+                break
+            time.sleep(.15)
+        raise RuntimeError("preference baseline not restored")
+
     def retire(self):
         # Restore only after all exact owned native processes are retired. Do
         # not delete a keychain or state while a protected prompt may be live.
@@ -578,14 +628,7 @@ class Journey:
         self.cleanup["keychainRestored"] = True
         self.begin("retire-preferences")
         check(hasattr(self, "prior_prefs"), "fixture baseline not observed")
-        if self.fixture_prefs:
-            if self.prior_prefs is None:
-                command(["defaults", "delete", DOMAIN])
-            else:
-                prior_file = self.work / "prior.plist"
-                prior_file.write_bytes(plistlib.dumps(self.prior_prefs))
-                command(["defaults", "import", DOMAIN, prior_file])
-        check(prefs() == self.prior_prefs, "preference baseline not restored")
+        self.restore_preferences()
         self.cleanup["preferencesRestored"] = True
         self.begin("retire-files")
         if self.created_support:
