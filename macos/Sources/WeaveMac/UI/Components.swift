@@ -600,7 +600,7 @@ struct WeaveIconMenu<Items: View>: View {
 struct ConfirmingButton: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let title: String
-    let action: () -> Bool
+    let action: @MainActor () -> Bool
     @State private var times = 0
     @State private var ticked = false
 

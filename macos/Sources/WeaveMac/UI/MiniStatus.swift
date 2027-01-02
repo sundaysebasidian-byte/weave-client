@@ -4,6 +4,7 @@ import SwiftUI
 /// Same session and trust boundary as the main window. This is an in-app
 /// floating utility window, with no shared container or extension entitlement.
 struct MiniStatus: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var model: AppModel
     @ObservedObject var exit: LiveMeter.ExitStatus
     @ObservedObject var manager: CoreServiceManager
@@ -36,7 +37,7 @@ struct MiniStatus: View {
                     Spacer(minLength: 0)
                     Button { model.toggleConnection() } label: {
                         Image(systemName: presentation.canStop ? "stop.fill" : "power")
-                            .contentTransition(.symbolEffect(.replace))
+                            .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
                             .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(Color.weaveOnPrimary)
                             .frame(width: 38, height: 38)

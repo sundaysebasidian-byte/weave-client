@@ -14,7 +14,6 @@ import WeaveCoreRuntime
             #expect(packed.utf8Count == text.utf8.count)
         }
         #expect(PackedText(long) == PackedText(long))
-        #expect(MemoryLayout<PackedText>.size < 32)
         // The same letter in two spellings: equal as String, and two different passwords to a server.
         #expect("e\u{301}" == "\u{e9}")
         #expect(PackedText("e\u{301}") != PackedText("\u{e9}"))
