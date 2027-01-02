@@ -1,4 +1,4 @@
-//! Only combine DoT queries that were already waiting for a busy endpoint.
+//! Only combine encrypted DNS queries that were already waiting for a busy endpoint.
 //! The first waiter owns the write. Other callers never share its TLS handle.
 use super::{invalid, packet, read_frame, remaining, stream, Permit, Reply, Secure, MAX_ACTIVE};
 use std::io::{self, ErrorKind};
@@ -6,7 +6,7 @@ use std::net::SocketAddr;
 use std::sync::mpsc;
 use std::time::Instant;
 
-const MAX_NAMES: usize = 8;
+pub(super) const MAX_NAMES: usize = 8;
 
 type Replies = (Reply, Option<Reply>);
 
@@ -41,39 +41,38 @@ impl Secure {
             let budget = remaining(deadline)?;
             p.waits += 1;
             let id = p.waits;
-            if self.path.is_none() {
-                if let Some(batch) = p
-                    .pending
-                    .last_mut()
-                    .filter(|b| b.followers.len() + 1 < MAX_NAMES && b.deadline <= deadline)
-                {
-                    let (tx, rx) = mpsc::channel();
-                    batch.followers.push(Follower {
-                        name: name.into(),
-                        kind,
-                        result: tx,
-                    });
-                    drop(p);
-                    let answers = rx
-                        .recv_timeout(remaining(deadline)?)
-                        .map_err(|_| ErrorKind::TimedOut)??;
-                    remaining(deadline)?;
-                    return Ok(Admission::Batched(answers));
-                }
-                p.pending.push(Batch {
-                    id,
-                    deadline,
-                    followers: Vec::new(),
+            // HTTP/1.1 delivers replies in order. Keep a smaller group so
+            // one slow response blocks fewer unrelated names.
+            let limit = if self.path.is_some() { 4 } else { MAX_NAMES };
+            if let Some(batch) = p
+                .pending
+                .last_mut()
+                .filter(|b| b.followers.len() + 1 < limit && b.deadline <= deadline)
+            {
+                let (tx, rx) = mpsc::channel();
+                batch.followers.push(Follower {
+                    name: name.into(),
+                    kind,
+                    result: tx,
                 });
+                drop(p);
+                let answers = rx
+                    .recv_timeout(remaining(deadline)?)
+                    .map_err(|_| ErrorKind::TimedOut)??;
+                remaining(deadline)?;
+                return Ok(Admission::Batched(answers));
             }
+            p.pending.push(Batch {
+                id,
+                deadline,
+                followers: Vec::new(),
+            });
             (p, _) = self
                 .available
                 .wait_timeout_while(p, budget, |pool| pool.active == MAX_ACTIVE)
                 .unwrap();
-            if self.path.is_none() {
-                let index = p.pending.iter().position(|b| b.id == id).unwrap();
-                followers = p.pending.remove(index).followers;
-            }
+            let index = p.pending.iter().position(|b| b.id == id).unwrap();
+            followers = p.pending.remove(index).followers;
             if p.active == MAX_ACTIVE {
                 return Err(ErrorKind::TimedOut.into());
             }
@@ -86,7 +85,7 @@ impl Secure {
             return Ok(Admission::Single(permit));
         }
 
-        let result = self.dot_batch(server, name, kind, deadline, &followers);
+        let result = self.exchange_batch(server, name, kind, deadline, &followers);
         let mut replies = match result {
             Ok(replies) => replies.into_iter(),
             Err(e) => {
@@ -101,14 +100,16 @@ impl Secure {
             (first, kind.is_none().then(|| replies.next().unwrap()))
         };
         let own = take(kind);
-        self.pool.lock().unwrap().dot_batched += followers.len() as u64;
+        if self.path.is_none() {
+            self.pool.lock().unwrap().dot_batched += followers.len() as u64;
+        }
         for f in followers {
             let _ = f.result.send(Ok(take(f.kind)));
         }
         Ok(Admission::Batched(own))
     }
 
-    fn dot_batch(
+    fn exchange_batch(
         &self,
         server: SocketAddr,
         name: &str,
@@ -129,6 +130,11 @@ impl Secure {
                 questions.push((host, qtype));
                 size += packet::question_len(host) + 2;
             }
+        }
+        if let Some(path) = &self.path {
+            let mut replies: Vec<_> = questions.iter().map(|_| Reply::Failure).collect();
+            self.http_questions(server, path, &questions, deadline, &mut replies)?;
+            return Ok(replies);
         }
         let mut request = Vec::with_capacity(size);
         let first = u16::from_be_bytes(crate::random::bytes()?);

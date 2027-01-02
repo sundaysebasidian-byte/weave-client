@@ -189,7 +189,15 @@ impl Secure {
             Admission::Batched((a, b)) => return Ok([a, b.unwrap()]),
         };
         if let Some(path) = &self.path {
-            return self.http_pair(server, path, name, deadline);
+            let mut replies = [Reply::Failure, Reply::Failure];
+            self.http_questions(
+                server,
+                path,
+                &[(name, packet::A), (name, packet::AAAA)],
+                deadline,
+                &mut replies,
+            )?;
+            return Ok(replies);
         }
         let pair = Pair::new(name)?;
         let mut session = self.start(server, &pair.request, deadline)?;
@@ -213,46 +221,65 @@ impl Secure {
         packet::push_question(out, [0; 2], name, kind);
     }
 
-    fn http_pair(
+    fn http_questions(
         &self,
         server: SocketAddr,
         path: &str,
-        name: &str,
+        questions: &[(&str, u16)],
         deadline: Instant,
-    ) -> io::Result<[Reply; 2]> {
-        let mut request = Vec::with_capacity(2 * (160 + path.len() + self.name.len() + name.len()));
-        self.push_http(&mut request, path, server.port(), name, packet::A);
-        let split = request.len();
-        self.push_http(&mut request, path, server.port(), name, packet::AAAA);
-        // Pipeline only known read-only DNS questions on a peer that has
-        // already accepted persistence. HTTP/1.1 replies must be in order.
-        let (first, mut next) = if let Some(mut session) = self.reuse(&request, deadline)? {
-            let (a, keep) = http_answer(&mut session, name, packet::A)?;
-            remaining(deadline)?;
-            if keep && !session.reader.fill_buf()?.is_empty() {
-                let (aaaa, keep) = http_answer(&mut session, name, packet::AAAA)?;
+        replies: &mut [Reply],
+    ) -> io::Result<()> {
+        let base = 160 + path.len() + self.name.len();
+        let mut request = Vec::with_capacity(questions.iter().map(|q| base + q.0.len()).sum());
+        let mut offsets = [0; 2 * batch::MAX_NAMES + 1];
+        for (i, &(name, kind)) in questions.iter().enumerate() {
+            self.push_http(&mut request, path, server.port(), name, kind);
+            offsets[i + 1] = request.len();
+        }
+        // RFC 9112 §9.3.2. Only known read-only DNS questions on a peer that
+        // already accepted persistence. Match each ordered reply before use.
+        let mut answered = 0;
+        if let Some(mut session) = self.reuse(&request, deadline)? {
+            let mut keep = true;
+            for (i, &(name, kind)) in questions.iter().enumerate() {
+                if i != 0
+                    && (!keep
+                        || !stream::reply_started(
+                            session.reader.fill_buf().map(|b| !b.is_empty()),
+                        )?)
+                {
+                    keep = false;
+                    break;
+                }
+                (replies[i], keep) = http_answer(&mut session, name, kind)?;
                 remaining(deadline)?;
-                self.finish(session, keep)?;
-                self.pool.lock().unwrap().doh_pipelined += 1;
-                return Ok([a, aaaa]);
+                answered += 1;
             }
-            // No bytes of the second reply arrived. Repeat only that
-            // unanswered question once, never a malformed or partial reply.
-            self.finish(session, false)?;
-            self.pool.lock().unwrap().reconnected += 1;
-            (a, self.open(server, &request[split..], deadline)?)
-        } else {
-            let mut session = self.open(server, &request[..split], deadline)?;
-            let (a, keep) = http_answer(&mut session, name, packet::A)?;
             self.finish(session, keep)?;
-            (a, self.start(server, &request[split..], deadline)?)
-        };
-        let (second, keep) = http_answer(&mut next, name, packet::AAAA)?;
-        remaining(deadline)?;
-        self.finish(next, keep)?;
-        Ok([first, second])
+            let mut p = self.pool.lock().unwrap();
+            p.doh_pipelined += (answered - 1) as u64;
+            if answered == questions.len() {
+                return Ok(());
+            }
+            p.reconnected += 1;
+        }
+        // Cold peer or a clean boundary before an unanswered request. Start
+        // with just that request. Never repeat a partial or malformed reply.
+        for i in answered..questions.len() {
+            let data = &request[offsets[i]..offsets[i + 1]];
+            let mut session = if i == answered {
+                self.open(server, data, deadline)?
+            } else {
+                self.start(server, data, deadline)?
+            };
+            let (name, kind) = questions[i];
+            let (reply, keep) = http_answer(&mut session, name, kind)?;
+            remaining(deadline)?;
+            self.finish(session, keep)?;
+            replies[i] = reply;
+        }
+        Ok(())
     }
-
     pub fn exchange(
         &self,
         server: SocketAddr,

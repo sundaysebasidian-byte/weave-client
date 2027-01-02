@@ -51,8 +51,53 @@ impl TlsStream for Reply {
     }
 }
 impl Fixture {
+    fn http_size(request: &[u8]) -> (usize, usize) {
+        let n = request.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
+        let length = std::str::from_utf8(&request[..n])
+            .unwrap()
+            .lines()
+            .find_map(|line| line.strip_prefix("Content-Length: "))
+            .unwrap()
+            .parse::<usize>()
+            .unwrap();
+        (n, length)
+    }
+
     fn response(&self, request: &[u8]) -> Vec<u8> {
         let dot = !request.starts_with(b"POST ");
+        if !dot && self.0.starts_with("combined") {
+            let mut rest = request;
+            let mut items = Vec::new();
+            while !rest.is_empty() {
+                let (n, len) = Self::http_size(rest);
+                let (current, next) = rest.split_at(n + len);
+                let label = current[n + 13];
+                let mode = if self.0 == "combined-close" && label == b'x' {
+                    "close"
+                } else {
+                    ""
+                };
+                let mut response = Fixture(mode).response(current);
+                if matches!(label, b'x'..=b'z') {
+                    *response.last_mut().unwrap() = label;
+                }
+                items.push(response);
+                rest = next;
+            }
+            if items.len() > 1 {
+                match self.0 {
+                    "combined-close" | "combined-eof" => items.truncate(1),
+                    "combined-reversed" => items.reverse(),
+                    "combined-duplicate" => items[1] = items[0].clone(),
+                    "combined-short" => {
+                        items.last_mut().unwrap().pop();
+                    }
+                    "combined-extra" => items.push(items[0].clone()),
+                    _ => (),
+                }
+            }
+            return items.concat();
+        }
         if dot && self.0.starts_with("combined") {
             let mut rest = request;
             let mut items = Vec::new();
@@ -115,14 +160,7 @@ impl Fixture {
             assert_eq!(split, request.len());
             &request[2..]
         } else {
-            let n = request.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
-            let length = std::str::from_utf8(&request[..n])
-                .unwrap()
-                .lines()
-                .find_map(|line| line.strip_prefix("Content-Length: "))
-                .unwrap()
-                .parse::<usize>()
-                .unwrap();
+            let (n, length) = Self::http_size(request);
             if request.len() > n + length {
                 let (first, second) = request.split_at(n + length);
                 let a = self.response(first);
@@ -511,10 +549,10 @@ fn unrelated_misses_share_a_bounded_handshake_budget() {
         let stats = r.stats();
         println!(
             "TLS_BURST mode={mode} queries={N} peak={peak} opened={} reused={} pipelined={} idle={}",
-            stats.tls_opened, stats.tls_reused, stats.dot_pipelined, stats.tls_idle
+            stats.tls_opened, stats.tls_reused, stats.dot_pipelined + stats.doh_pipelined, stats.tls_idle
         );
         assert_eq!(
-            stats.tls_opened + stats.tls_reused + stats.dot_pipelined,
+            stats.tls_opened + stats.tls_reused + stats.dot_pipelined + stats.doh_pipelined,
             N as u64
         );
         assert_eq!((stats.errors, stats.in_flight), (0, 0));
@@ -797,7 +835,7 @@ fn memory_pressure_frees_idle_tls_and_cache_without_interrupting_a_handshake() {
 }
 
 #[test]
-fn queued_dot_work_pairs_by_id_and_question_or_discards_the_whole_batch() {
+fn queued_work_uses_dot_ids_or_ordered_doh_and_never_mixes_answers() {
     use std::net::IpAddr;
     use std::sync::Barrier;
     use std::time::Duration;
@@ -806,6 +844,7 @@ fn queued_dot_work_pairs_by_id_and_question_or_discards_the_whole_batch() {
         mode: &'static str,
         open: Barrier,
         release: Barrier,
+        connections: std::sync::atomic::AtomicUsize,
     }
     impl DnsTls for Gate {
         fn request(
@@ -815,25 +854,49 @@ fn queued_dot_work_pairs_by_id_and_question_or_discards_the_whole_batch() {
             data: &[u8],
             deadline: Instant,
         ) -> io::Result<Box<dyn TlsStream>> {
-            self.open.wait();
-            self.release.wait();
+            if self
+                .connections
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+                < 4
+            {
+                self.open.wait();
+                self.release.wait();
+            } else {
+                assert!(matches!(self.mode, "combined-close" | "combined-eof"));
+                let (n, len) = Fixture::http_size(data);
+                assert_eq!(data.len(), n + len);
+                assert_eq!(
+                    data[n + 13],
+                    b'y',
+                    "must only reopen for the first unanswered question"
+                );
+            }
             Fixture(self.mode).request(endpoint, host, data, deadline)
         }
     }
-    for mode in [
-        "combined",
-        "combined-duplicate",
-        "combined-unknown",
-        "combined-kind",
-        "combined-short",
-        "combined-extra",
+    for (protocol, mode) in [
+        (DOT, "combined"),
+        (DOT, "combined-duplicate"),
+        (DOT, "combined-unknown"),
+        (DOT, "combined-kind"),
+        (DOT, "combined-short"),
+        (DOT, "combined-extra"),
+        (DOH, "combined"),
+        (DOH, "combined-reversed"),
+        (DOH, "combined-duplicate"),
+        (DOH, "combined-short"),
+        (DOH, "combined-extra"),
+        (DOH, "combined-close"),
+        (DOH, "combined-eof"),
     ] {
+        let resumed = matches!(mode, "combined-close" | "combined-eof");
         let gate = Arc::new(Gate {
             mode,
+            connections: 0.into(),
             open: Barrier::new(5),
             release: Barrier::new(5),
         });
-        let cfg = format!("DNS,127.0.0.1:9443,A,{DOT}\nDNS-POLICY,y.test,127.0.0.1:9443,AAAA,{DOT}\nDNS-POLICY,z.test,127.0.0.1:9443,DUAL,{DOT}\nMATCH,DIRECT");
+        let cfg = format!("DNS,127.0.0.1:9443,A,{protocol}\nDNS-POLICY,y.test,127.0.0.1:9443,AAAA,{protocol}\nDNS-POLICY,z.test,127.0.0.1:9443,DUAL,{protocol}\nMATCH,DIRECT");
         let policy = Policy::compile_with_tls(&cfg, Some(gate.clone())).unwrap();
         let r = policy.resolver().unwrap();
         std::thread::scope(|s| {
@@ -855,7 +918,7 @@ fn queued_dot_work_pairs_by_id_and_question_or_discards_the_whole_batch() {
             gate.release.wait();
             assert_eq!(waits, 3);
             let answers: Vec<_> = jobs.into_iter().map(|job| job.join().unwrap()).collect();
-            if mode == "combined" {
+            if mode == "combined" || resumed {
                 for (i, expected) in ["127.0.0.120", "::79", "127.0.0.122,::7a"]
                     .into_iter()
                     .enumerate()
@@ -878,12 +941,29 @@ fn queued_dot_work_pairs_by_id_and_question_or_discards_the_whole_batch() {
             ),
             (0, 0, 0, 0)
         );
-        assert_eq!((stats.tls_opened, stats.tls_reused), (4, 1));
+        if resumed {
+            assert_eq!(
+                (
+                    stats.tls_opened,
+                    stats.tls_reused,
+                    stats.tls_reconnected,
+                    stats.doh_pipelined
+                ),
+                (5, 3, 1, 0)
+            );
+            assert_eq!((stats.entries, stats.tls_idle), (7, 4));
+            continue;
+        }
+        assert_eq!(
+            (stats.tls_opened, stats.tls_reused),
+            (4, 1),
+            "{protocol} {mode}"
+        );
         if mode == "combined" {
             assert_eq!(
                 (
-                    stats.dot_queries,
-                    stats.dot_pipelined,
+                    stats.dot_queries + stats.doh_queries,
+                    stats.dot_pipelined + stats.doh_pipelined,
                     stats.entries,
                     stats.tls_idle
                 ),
