@@ -12,7 +12,7 @@ jobs:
       github.repository_owner_id == '292981763' &&
       github.actor_id == '292981763' &&
       github.ref == 'refs/heads/qa/linux-portable-fedora-arch-20270103' &&
-      github.event.before == 'f8f83f93c6292a1ad50b94c9455bb38a2d585f89' &&
+      github.event.before == '34305bf251892d1b11c4859a4633fba8f8e684c2' &&
       github.event.created == false && github.event.deleted == false &&
       github.event.forced == false && github.run_attempt == '1'
     runs-on: ubuntu-22.04
@@ -34,6 +34,7 @@ jobs:
           cargo tree --locked --no-default-features --manifest-path linux/ui/Cargo.toml >"$RUNNER_TEMP/linux-distro-dependencies"
           if grep -Fq 'weave-linux-core-runtime-check' "$RUNNER_TEMP/linux-distro-dependencies"; then exit 1; fi
       - name: Prepare scoped runtime fixture (no product dependencies changed)
+        id: fixture
         run: |
           set -euo pipefail
           out="$RUNNER_TEMP/linux-distro-fixture"
@@ -43,8 +44,8 @@ jobs:
           FROM ${BASE}
           ARG DISTRO
           RUN set -eu; case "$DISTRO" in \
-            fedora) dnf -y --setopt=install_weak_deps=False install gtk4 glib2 xorg-x11-server-Xvfb xorg-x11-xauth xdotool dbus-daemon dbus-x11 at-spi2-core python3-pyatspi google-noto-sans-cjk-fonts desktop-file-utils ImageMagick python3 shadow-utils procps-ng findutils diffutils; dnf clean all ;; \
-            arch) pacman -Syu --noconfirm --needed gtk4 glib2 xorg-server-xvfb xorg-xauth xdotool dbus at-spi2-core python-atspi noto-fonts-cjk desktop-file-utils imagemagick python shadow procps-ng findutils diffutils; pacman -Scc --noconfirm ;; \
+            fedora) dnf -y --setopt=install_weak_deps=False install gtk4 glib2 xorg-x11-server-Xvfb xorg-x11-xauth xdotool dbus-daemon dbus-x11 at-spi2-core python3-pyatspi google-noto-sans-cjk-fonts desktop-file-utils ImageMagick python3 shadow-utils procps-ng findutils diffutils gobject-introspection; dnf clean all ;; \
+            arch) pacman -Syu --noconfirm --needed gtk4 glib2 xorg-server-xvfb xorg-xauth xdotool dbus at-spi2-core python-atspi noto-fonts-cjk desktop-file-utils imagemagick python shadow procps-ng findutils diffutils gobject-introspection-runtime; pacman -Scc --noconfirm ;; \
             *) exit 64 ;; esac; useradd -m -u 10001 weave-test
           USER 10001:10001
           ENV HOME=/home/weave-test
@@ -126,25 +127,38 @@ jobs:
           PREFLIGHT
           bash -n "$out/preflight-runtime.sh"
           chmod 755 "$out/preflight-runtime.sh"
-      - name: Prepare both pinned runtime images and preflight tools before compilation
+      - name: Prepare and preflight pinned fedora runtime before compilation
+        id: preflight_fedora
         run: |
           set -euo pipefail
           out="$RUNNER_TEMP/linux-distro-fixture"
-          for distro in fedora arch; do
-            case "$distro" in
-              fedora) src=quay.io/fedora/fedora@sha256:22ef789684a1f43ee802769d541d98ba68dddea25bef429d80468cf87fa798d2 ;;
-              arch) src=docker.io/library/archlinux@sha256:2ae190ae22928877ca9c8c3b6f4843db3462597fea2c376958402e05715f731c ;;
-            esac
-            docker pull --platform linux/amd64 "$src"
-            digest="$(docker image inspect "$src" --format '{{index .RepoDigests 0}}')"
-            test "${digest##*@}" = "${src##*@}"
-            echo "WEAVE_DISTRO_BASE $distro $digest"
-            docker build --build-arg BASE="$digest" --build-arg DISTRO="$distro" -t "weave-$distro-r49-fixture" -f "$out/Dockerfile" "$out"
-            docker run --rm --network none --cap-drop ALL --security-opt=no-new-privileges --pids-limit 256 --memory 1200m \
-              --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=768m --mount "type=bind,source=$out,target=/fixture,readonly" \
-              "weave-$distro-r49-fixture" bash /fixture/preflight-runtime.sh "$distro"
-          done
+          src=quay.io/fedora/fedora@sha256:22ef789684a1f43ee802769d541d98ba68dddea25bef429d80468cf87fa798d2
+          docker pull --platform linux/amd64 "$src"
+          digest="$(docker image inspect "$src" --format '{{index .RepoDigests 0}}')"
+          test "${digest##*@}" = "${src##*@}"
+          echo "WEAVE_DISTRO_BASE fedora $digest"
+          docker build --build-arg BASE="$digest" --build-arg DISTRO=fedora -t weave-fedora-r49-fixture -f "$out/Dockerfile" "$out"
+          docker run --rm --network none --cap-drop ALL --security-opt=no-new-privileges --pids-limit 256 --memory 1200m \
+            --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=768m --mount "type=bind,source=$out,target=/fixture,readonly" \
+            weave-fedora-r49-fixture bash /fixture/preflight-runtime.sh fedora
+      - name: Prepare and preflight pinned arch runtime before compilation
+        id: preflight_arch
+        if: (success() || failure()) && steps.fixture.outcome == 'success'
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/linux-distro-fixture"
+          src=docker.io/library/archlinux@sha256:2ae190ae22928877ca9c8c3b6f4843db3462597fea2c376958402e05715f731c
+          docker pull --platform linux/amd64 "$src"
+          digest="$(docker image inspect "$src" --format '{{index .RepoDigests 0}}')"
+          test "${digest##*@}" = "${src##*@}"
+          echo "WEAVE_DISTRO_BASE arch $digest"
+          docker build --build-arg BASE="$digest" --build-arg DISTRO=arch -t weave-arch-r49-fixture -f "$out/Dockerfile" "$out"
+          docker run --rm --network none --cap-drop ALL --security-opt=no-new-privileges --pids-limit 256 --memory 1200m \
+            --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=768m --mount "type=bind,source=$out,target=/fixture,readonly" \
+            weave-arch-r49-fixture bash /fixture/preflight-runtime.sh arch
       - name: Build one shared stripped AMD64 binary and private portable archive
+        id: product
+        if: success() && steps.preflight_fedora.outcome == 'success' && steps.preflight_arch.outcome == 'success'
         run: |
           set -euo pipefail
           sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=25 -o Acquire::https::Timeout=25 update
@@ -169,7 +183,7 @@ jobs:
             --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=768m --mount "type=bind,source=$out,target=/fixture,readonly" \
             weave-fedora-r49-fixture bash /fixture/run-cross-distro.sh fedora | tee "$RUNNER_TEMP/weave-fedora-native.log"
       - name: Arch official weekly runtime, same verified x64 bundle
-        if: success() || failure()
+        if: (success() || failure()) && steps.product.outcome == 'success'
         run: |
           set -euo pipefail
           out="$RUNNER_TEMP/linux-distro-fixture"
