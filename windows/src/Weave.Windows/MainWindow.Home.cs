@@ -39,6 +39,9 @@ public sealed partial class MainWindow
         };
         HomeDetail.Text = detail;
         HomeDetail.Visibility = detail.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        UpdateHomeRecoveryAction(state, _model.Health, stopping is not null,
+            !_closed && !_shuttingDown && !_busy && _model.IsConnected &&
+            _model.ActiveConnection is not null && !_model.IsPreviewSession);
         UptimeValue.Visibility = stopping is null && state is 2 or 3 ? Visibility.Visible : Visibility.Collapsed;
         HomeWarning.Text = familyWarning;
         HomeWarning.Visibility = familyWarning.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -50,6 +53,34 @@ public sealed partial class MainWindow
         if (!Equals(ToolTipService.GetToolTip(HomeWarning), familyHelp)) ToolTipService.SetToolTip(HomeWarning, familyHelp);
         if (AutomationProperties.GetHelpText(HomeWarning) != (familyHelp ?? "")) AutomationProperties.SetHelpText(HomeWarning, familyHelp ?? "");
         HomeMetrics.Visibility = SessionRing.Visibility = state is 2 or 3 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    // One local, explicit action while the existing connection needs attention.
+    // It does not change routing, reconnect, or imply that a failed check proves
+    // the user's network is unavailable.
+    private void UpdateHomeRecoveryAction(int state, ConnectionHealthState health, bool stopping, bool canAct)
+    {
+        var text = !stopping && state == 3 ? health switch
+        {
+            ConnectionHealthState.TunUnconfirmed => L.T("检查系统代理"),
+            ConnectionHealthState.ProxyUnconfirmed or ConnectionHealthState.Unchecked => L.T("重新检测网络"),
+            _ => null,
+        } : null;
+        HomeRecoveryAction.Visibility = text is null ? Visibility.Collapsed : Visibility.Visible;
+        HomeRecoveryAction.IsEnabled = text is not null && canAct;
+        if (text is not null && !Equals(HomeRecoveryAction.Content, text))
+            HomeRecoveryAction.Content = text;
+    }
+
+    private void HomeRecoveryAction_Click(object sender, RoutedEventArgs e)
+    {
+        // A queued old click must not attach to a disconnected or preview
+        // session. The existing handlers capture a current diagnostic lease.
+        if (_closed || _shuttingDown || _busy || !_model.IsConnected || _model.IsPreviewSession ||
+            _model.ActiveConnection is null || _reconnectStopCancellation is not null) return;
+        if (_model.Health == ConnectionHealthState.TunUnconfirmed) CheckWindowsProxy_Click(sender, e);
+        else if (_model.Health is ConnectionHealthState.ProxyUnconfirmed or ConnectionHealthState.Unchecked)
+            RecheckNetwork_Click(sender, e);
     }
 
     // One round button: start, cancel, stop, or import when there is nothing to connect to.
