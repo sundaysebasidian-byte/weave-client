@@ -462,3 +462,90 @@ fn normalized_port_union_preserves_first_hit_and_transport() {
     assert_eq!(p.route_network("late.test", 444, Tcp), Some("REJECT"));
     assert_eq!(p.route_network("late.test", 445, Tcp), Some("DIRECT"));
 }
+
+#[test]
+fn explicit_clash_domain_patterns_preserve_exact_membership() {
+    // Pinned Mihomo Clash syntax: a bare name is exact, *. is one label,
+    // . is all strict descendants, and +. includes the name itself.
+    for (pattern, wanted) in [
+        ("example.test", [true, false, false, false]),
+        ("*.example.test", [false, true, false, false]),
+        (".example.test", [false, true, true, false]),
+        ("+.example.test", [true, true, true, false]),
+    ] {
+        let p = Policy::compile(&format!("CLASH-DOMAIN,{pattern},REJECT\nMATCH,DIRECT")).unwrap();
+        for (host, expected) in [
+            "example.test",
+            "a.example.test",
+            "a.b.example.test",
+            "notexample.test",
+        ]
+        .into_iter()
+        .zip(wanted)
+        {
+            assert_eq!(
+                p.route(host, 443),
+                Some(if expected { "REJECT" } else { "DIRECT" }),
+                "{pattern} {host}"
+            );
+        }
+    }
+}
+
+#[test]
+fn clash_pattern_lowering_keeps_source_order_and_legacy_suffix() {
+    let p = Policy::compile(
+        "DOMAIN,allow.example.test,DIRECT
+        CLASH-DOMAIN,*.example.test,REJECT
+        CLASH-DOMAIN,.strict.test,REJECT
+        DOMAIN,special.strict.test,DIRECT
+        CLASH-DOMAIN,+.both.test,REJECT
+        DOMAIN-SUFFIX,legacy.test,REJECT
+        DST-PORT,80,REJECT
+        MATCH,DIRECT",
+    )
+    .unwrap();
+    for (host, port, expected) in [
+        ("allow.example.test", 443, "DIRECT"),
+        ("a.example.test", 443, "REJECT"),
+        ("A.EXAMPLE.TEST.", 443, "REJECT"),
+        ("a.b.example.test", 443, "DIRECT"),
+        ("example.test", 443, "DIRECT"),
+        ("special.strict.test", 443, "REJECT"),
+        ("a.b.strict.test", 443, "REJECT"),
+        ("strict.test", 443, "DIRECT"),
+        ("both.test", 443, "REJECT"),
+        ("a.b.both.test", 443, "REJECT"),
+        ("legacy.test", 443, "REJECT"),
+        ("a.b.legacy.test", 443, "REJECT"),
+        ("a.b.example.test", 80, "REJECT"),
+        ("192.0.2.1", 443, "DIRECT"),
+    ] {
+        assert_eq!(p.route(host, port), Some(expected), "{host}:{port}");
+    }
+}
+
+#[test]
+fn unsupported_clash_domain_pattern_is_not_silently_widened() {
+    for pattern in [
+        "",
+        "*",
+        "*.",
+        "+.",
+        ".",
+        "example.test.",
+        "*.example.test.",
+        "a.*.test",
+        "*a.example.test",
+        "..example.test",
+        "127.0.0.1",
+        "*.127.0.0.1",
+        "bad label.test",
+    ] {
+        assert_eq!(
+            Policy::compile(&format!("CLASH-DOMAIN,{pattern},REJECT\nMATCH,DIRECT")).err(),
+            Some(InvalidLine(1)),
+            "{pattern}"
+        );
+    }
+}

@@ -31,3 +31,4 @@ jobs:
           rustc --version
           cargo fmt --check
           cargo clippy --offline --locked --all-targets -- -D warnings
+          cargo test --release --offline --locked --test policy --test check_cli

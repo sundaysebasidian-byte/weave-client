@@ -1,4 +1,5 @@
 mod conjunction;
+mod domain_pattern;
 mod groups;
 pub use groups::InvalidSelection;
 use groups::{Choice, Definition, Groups};
@@ -140,12 +141,37 @@ pub(crate) struct Rules {
     exits: Vec<(String, Exit)>,
     exact: HashMap<String, Hit>,
     suffix: HashMap<String, Hit>,
+    strict_suffix: HashMap<String, Hit>,
+    single_label: HashMap<String, Hit>,
     keywords: Vec<(String, Hit)>,
     conjunctions: conjunction::Conjunctions,
     v4: Networks,
     v6: Networks,
     ports: Vec<PortRule>,
     default: Hit,
+}
+
+impl Rules {
+    fn consider_domain_patterns(&self, name: &str, best: &mut Hit) {
+        if self.single_label.is_empty() && self.strict_suffix.is_empty() {
+            return;
+        }
+        let Some((_, parent)) = name.split_once('.') else {
+            return;
+        };
+        best.consider(self.single_label.get(parent));
+        if self.strict_suffix.is_empty() {
+            return;
+        }
+        let mut tail = parent;
+        loop {
+            best.consider(self.strict_suffix.get(tail));
+            let Some((_, next)) = tail.split_once('.') else {
+                break;
+            };
+            tail = next;
+        }
+    }
 }
 
 pub(crate) fn domain(input: &str) -> Option<String> {
@@ -234,6 +260,8 @@ impl Policy {
             ],
             exact: HashMap::new(),
             suffix: HashMap::new(),
+            strict_suffix: HashMap::new(),
+            single_label: HashMap::new(),
             keywords: Vec::new(),
             conjunctions: conjunction::Conjunctions::default(),
             v4: Networks::default(),
@@ -371,6 +399,16 @@ impl Policy {
                     };
                     index.entry(domain(value).ok_or(bad)?).or_insert(hit);
                 }
+                "CLASH-DOMAIN" => {
+                    let (kind, name) = domain_pattern::parse(value).ok_or(bad)?;
+                    let index = match kind {
+                        domain_pattern::Kind::Exact => &mut policy.exact,
+                        domain_pattern::Kind::Inclusive => &mut policy.suffix,
+                        domain_pattern::Kind::Strict => &mut policy.strict_suffix,
+                        domain_pattern::Kind::Single => &mut policy.single_label,
+                    };
+                    index.entry(name).or_insert(hit);
+                }
                 "DOMAIN-KEYWORD" if !value.is_empty() && value.is_ascii() => {
                     policy.keywords.push((value.to_ascii_lowercase(), hit));
                 }
@@ -434,6 +472,7 @@ impl Policy {
                     };
                     tail = next;
                 }
+                self.rules.consider_domain_patterns(name, &mut best);
                 for (keyword, hit) in &self.rules.keywords {
                     if hit.line >= best.line {
                         break;
