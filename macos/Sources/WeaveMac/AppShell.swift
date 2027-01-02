@@ -122,6 +122,9 @@ private struct MiniWindowContent: View {
     }
 }
 
+/// Keeps the signal from ending the app on the spot. Runs on any thread, so it does nothing else.
+private func heard(_ signal: Int32) {}
+
 @MainActor
 final class WeaveAppDelegate: NSObject, NSApplicationDelegate {
     private let model: AppModel
@@ -133,6 +136,7 @@ final class WeaveAppDelegate: NSObject, NSApplicationDelegate {
     private var menus: MainMenu?
     private var startup: Task<Void, Never>?
     private var terminating = false
+    private var endRequests: DispatchSourceSignal?
 
     init(prepared: LightweightPreparedStartup? = nil) {
         if let prepared { model = AppModel(vault: prepared.vault, preparedOverrideText: prepared.overrideText) }
@@ -162,8 +166,19 @@ final class WeaveAppDelegate: NSObject, NSApplicationDelegate {
             NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(lock), name: name, object: nil)
         }
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(didWake), name: NSWorkspace.didWakeNotification, object: nil)
+        quitWhenTold()
         if !startsClosed { windows.openMain() }
         startup = Task { [weak self] in await self?.openLibrary() }
+    }
+
+    /// Ended by another program, Weave still puts the system proxy back first; otherwise the Mac would be
+    /// left without a network. A handler, unlike ignoring the signal, is not passed on to the core.
+    private func quitWhenTold() {
+        signal(SIGTERM, heard)
+        let source = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+        source.setEventHandler { MainActor.assumeIsolated { NSApplication.shared.terminate(nil) } }
+        source.resume()
+        endRequests = source
     }
 
     private func openLibrary() async {

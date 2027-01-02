@@ -69,3 +69,8 @@ expect 'it opens normally after being quit without a window' 'dock window front'
 sleep 2
 tell 'keystroke "q" using command down'
 expect 'Command-Q quits' 'gone'
+start
+expect 'it opens once more' 'dock window front'
+sleep 2
+kill "$pid"
+expect 'a request to end from another program quits it in order' 'gone'
