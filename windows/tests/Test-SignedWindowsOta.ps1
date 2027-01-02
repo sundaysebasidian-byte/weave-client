@@ -198,7 +198,23 @@ try{
  Mark 'old-client-public-download-and-launch' @{version=$CurrentVersion;sha256=$CurrentSha;bytes=$CurrentBytes}
  # Only the exact staged executable and contemporaneous descendant processes
  # can own wizard input. Do not interact with UAC, unknown windows or global UI.
+ # The Win32 launch PID can be a stub. A process-scoped top-level UIA window
+ # is authoritative even if Process.MainWindowHandle has not selected it.
  $owned=@{};$owned[[uint32]$installerRoot.ProcessId]=$installerRoot.CreationDate
+ $seenNative=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+ $currentUser=[Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
+ $runnerSession=[Diagnostics.Process]::GetCurrentProcess().SessionId
+ Mark 'owned-wizard-context' @{runnerSession=$runnerSession;runnerAdminToken=$currentUser.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator);launchPid=$installerRoot.ProcessId;launchSession=$installerRoot.SessionId}
+ function Observe-OwnedWizard([string]$category,[hashtable]$facts){
+  $key=$category+' '+(ConvertTo-Json -InputObject $facts -Depth 4 -Compress)
+  if($seenNative.Count-lt60-and$seenNative.Add($key)){Mark $category $facts}
+ }
+ function Get-OwnedTopWindows([Diagnostics.Process]$p){
+  $null=$p.Handle
+  if($p.HasExited){return @()}
+  $condition=[System.Windows.Automation.PropertyCondition]::new($U::ProcessIdProperty,$p.Id)
+  @($U::RootElement.FindAll($S::Children,$condition)|Where-Object {$_.Current.ProcessId-eq$p.Id-and!$_.Current.IsOffscreen})
+ }
  $invoked=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
  $until=[DateTime]::UtcNow.AddMinutes(5)
  while([DateTime]::UtcNow-lt$until){
@@ -218,16 +234,35 @@ try{
    }
   }while($added)
   $live=@($processes|Where-Object {$owned.ContainsKey([uint32]$_.ProcessId)-and$owned[[uint32]$_.ProcessId]-eq$_.CreationDate})
+  # Diagnostic only: report direct, contemporaneous child names of an exact
+  # live owner even if the child is not eligible for native input.
+  foreach($child in $processes){
+   $parentKey=[uint32]$child.ParentProcessId
+   if(!$owned.ContainsKey($parentKey)){continue}
+   $parent=@($live|Where-Object {$_.ProcessId-eq$parentKey-and$_.CreationDate-eq$owned[$parentKey]})
+   if($parent.Count-eq1-and$child.CreationDate-ge$parent[0].CreationDate){
+    Observe-OwnedWizard 'owned-wizard-child' @{name=$child.Name;pid=$child.ProcessId;parentPid=$parentKey;session=$child.SessionId;eligible=$owned.ContainsKey([uint32]$child.ProcessId)}
+   }
+  }
   if($live.Count-eq0){$installerActive=$false;break}
   $actions=@()
   foreach($proc in $live){
    $p=Get-Process -Id $proc.ProcessId -ErrorAction SilentlyContinue
    if(!$p){continue}
    try{
-    $w=Window $p
-    if(!$w-or$w.Current.Name-notmatch 'Weave'-or$w.Current.Name-notmatch 'Setup'){continue}
+    # Only UIA top-level windows of the exact owned, still-live process.
+    # No input to other processes, secure desktop or any unrecognized caption.
+    $windows=@(Get-OwnedTopWindows $p)
+    $main=Window $p
+    if($main-and!(@($windows|Where-Object {[System.Windows.Automation.Automation]::Compare($_,$main)}).Count)){$windows+=@($main)}
+    Observe-OwnedWizard 'owned-wizard-windows' @{name=$proc.Name;pid=$p.Id;session=$p.SessionId;mainHandle=($p.MainWindowHandle-ne[IntPtr]::Zero);captions=@($windows|ForEach-Object {$_.Current.Name}|Select-Object -First 8)}
+    $eligible=@($windows|Where-Object {$_.Current.Name-match 'Weave'-and$_.Current.Name-match 'Setup'-and$_.Current.ProcessId-eq$p.Id})
+    if($eligible.Count-ne1){continue}
+    $w=$eligible[0]
     $condition=[System.Windows.Automation.PropertyCondition]::new($U::ControlTypeProperty,$T::Button)
-    foreach($button in $w.FindAll($S::Descendants,$condition)){
+    $buttons=@($w.FindAll($S::Descendants,$condition)|Where-Object {$_.Current.ProcessId-eq$p.Id})
+    Observe-OwnedWizard 'owned-wizard-buttons' @{pid=$p.Id;buttons=@($buttons|Select-Object -First 16|ForEach-Object {@{name=$_.Current.Name;enabled=$_.Current.IsEnabled;visible=!$_.Current.IsOffscreen}})}
+    foreach($button in $buttons){
      if($button.Current.ProcessId-ne$p.Id-or!$button.Current.IsEnabled-or$button.Current.IsOffscreen){continue}
      $label=$button.Current.Name.Replace('&','').Trim()
      if($label-in@('Next >','Next','Install','Finish')){
@@ -251,6 +286,7 @@ try{
   }
   Start-Sleep -Milliseconds 250
  }
+ Mark 'owned-wizard-terminal-observation' @{installerActive=$installerActive;invoked=@($invoked);oldGuiExited=$oldGui.HasExited}
  Need (!$installerActive-and$invoked.Contains('Install')) 'Owned interactive update wizard did not complete.'
  Need ($oldGui.WaitForExit(30000)-and$oldGui.ExitCode-eq0) 'Released app did not exit normally for update.'
  $newExe=Active-Gui $CurrentVersion
