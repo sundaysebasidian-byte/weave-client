@@ -192,6 +192,8 @@ impl Fixture {
         answer.extend([192, 12, 0, q[q.len() - 3], 0, 1, 0, 0, 0, 60]);
         if q[q.len() - 3] == 1 {
             answer.extend([0, 4, 127, 0, 0, 1]);
+        } else if q[q.len() - 3] == 16 {
+            answer.extend([0, 2, 1, b'x']);
         } else {
             answer.extend([0, 16]);
             answer.extend(Ipv6Addr::LOCALHOST.octets());
@@ -1038,27 +1040,37 @@ fn tun_workers_pack_distinct_misses_without_crossing_a_split_route() {
                 tun.input(&tun_question(id), |_| panic!()).unwrap();
                 started.recv_timeout(Duration::from_secs(1)).unwrap();
             }
-            for &id in b"xyzw" {
-                tun.input(&tun_question(id), |_| panic!()).unwrap();
+            for &id in b"xtyzw" {
+                let mut q = tun_question(id);
+                if id == b't' {
+                    q[41] = b'x';
+                    q[49] = 16;
+                }
+                tun.input(&q, |_| panic!()).unwrap();
             }
             *provider.released.lock().unwrap() = true;
             provider.ready.notify_all();
             let limit = Instant::now() + Duration::from_secs(2);
             let mut seen = std::collections::HashSet::new();
-            while seen.len() < 8 {
+            while seen.len() < 9 {
                 assert!(Instant::now() < limit, "{:?}", tun.dns_stats().unwrap());
                 tun.poll(Duration::from_millis(25), |frame| {
                     let id = frame[29];
                     assert!(seen.insert(id));
-                    assert_eq!(frame[41], id);
-                    let grouped = b"xyz".contains(&id);
+                    let host = if id == b't' { b'x' } else { id };
+                    assert_eq!(frame[41], host);
+                    let grouped = b"xtyz".contains(&id);
                     if grouped && mode != "combined" {
                         assert_eq!(frame[31] & 15, 2);
                         assert_eq!(frame[35], 0);
                     } else {
                         assert_eq!(frame[31] & 15, 0);
                         assert_eq!(frame[35], 1);
-                        assert_eq!(*frame.last().unwrap(), if grouped { id } else { 1 });
+                        if id == b't' {
+                            assert_eq!((frame[49], frame[55]), (16, 16));
+                            assert!(frame.ends_with(&[1, b'x']));
+                        }
+                        assert_eq!(*frame.last().unwrap(), if grouped { host } else { 1 });
                     }
                 })
                 .unwrap();
@@ -1070,15 +1082,15 @@ fn tun_workers_pack_distinct_misses_without_crossing_a_split_route() {
             );
             assert_eq!(
                 (s.udp_queries, s.tcp_queries, s.dot_queries + s.doh_queries),
-                (0, 0, 9)
+                (0, 0, 10)
             );
             if mode == "combined" {
                 assert_eq!(
                     (s.entries, s.errors, s.dot_pipelined + s.doh_pipelined),
-                    (8, 0, 3)
+                    (9, 0, 4)
                 );
             } else {
-                assert_eq!((s.entries, s.errors, s.tls_idle), (5, 3, 4));
+                assert_eq!((s.entries, s.errors, s.tls_idle), (5, 4, 4));
             }
         }
     }

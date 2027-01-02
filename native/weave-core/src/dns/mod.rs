@@ -318,11 +318,22 @@ impl Resolver {
         state.record_flights += 1;
         drop(state);
         let route = self.routes.get(&key.name).unwrap_or(self.default);
-        let result = Query {
+        let query = Query {
             upstream: &self.upstreams[route.endpoint],
             resolver: self,
-        }
-        .records(&key.name, kind, deadline);
+        };
+        let start = Instant::now();
+        let result = query
+            .exchange(&key.name, kind, deadline)
+            .and_then(|first| query.records(&key.name, kind, first, start, deadline));
+        self.publish_record(key, result)
+    }
+
+    fn publish_record(
+        &self,
+        key: &LocalKey,
+        result: io::Result<RecordAnswer>,
+    ) -> io::Result<LocalAnswer> {
         let mut state = self.state.lock().unwrap();
         state.record_flights -= 1;
         match result {
@@ -410,27 +421,33 @@ impl Resolver {
     /// wait to fill a group. If a direct dial raced us, use normal lookup.
     pub(crate) fn lookup_group(
         &self,
-        names: &[&str],
+        keys: &[&LocalKey],
         deadline: Instant,
-    ) -> Option<Vec<Option<Answer>>> {
+    ) -> Option<Vec<Option<LocalAnswer>>> {
         let start = Instant::now();
-        let mut families = Vec::with_capacity(names.len());
+        let mut questions = Vec::with_capacity(keys.len());
         let mut dual = 0;
-        let endpoint = self.routes.get(names[0]).unwrap_or(self.default).endpoint;
+        let endpoint = self
+            .routes
+            .get(&keys[0].name)
+            .unwrap_or(self.default)
+            .endpoint;
         let upstream = &self.upstreams[endpoint];
         let Protocol::Encrypted(secure) = &upstream.protocol else {
             unreachable!()
         };
-        for &name in names {
-            let family = self.routes.get(name).unwrap_or(self.default).kind;
-            dual += u64::from(family.is_none());
-            families.push((name, family));
+        for key in keys {
+            let kind = key
+                .record
+                .or_else(|| self.routes.get(&key.name).unwrap_or(self.default).kind);
+            dual += u64::from(kind.is_none());
+            questions.push((key.name.as_str(), kind));
         }
         let mut state = self.state.lock().unwrap();
-        if start >= deadline || !state.reserve(names, start) {
+        if start >= deadline || !state.reserve(keys, start) {
             return None;
         }
-        let count = names.len() as u64 + dual;
+        let count = keys.len() as u64 + dual;
         if secure.path.is_some() {
             state.stats.doh_queries += count;
         } else {
@@ -443,25 +460,31 @@ impl Resolver {
             upstream,
         };
         let mut replies = secure
-            .queued(&query, &families, deadline)
+            .queued(&query, &questions, deadline)
             .map(Vec::into_iter);
-        let mut answers = Vec::with_capacity(names.len());
-        for (name, kind) in families {
-            let result = match &mut replies {
+        let mut answers = Vec::with_capacity(keys.len());
+        for (key, (name, kind)) in keys.iter().zip(questions) {
+            let mut pop = || match &mut replies {
                 Err(e) => Err(e.kind().into()),
-                Ok(items) => {
-                    let first = items.next().unwrap();
-                    let parts = match kind {
-                        Some(family) => query.follow(first, family, deadline),
-                        None => combine(
-                            query.follow(first, A, deadline),
-                            query.follow(items.next().unwrap(), AAAA, deadline),
-                        ),
-                    };
-                    parts.map(|parts| answer(start, parts))
-                }
+                Ok(items) => Ok(items.next().unwrap()),
             };
-            answers.push(self.publish(name, result).ok());
+            let first = pop();
+            let result = if let Some(record) = key.record {
+                let result =
+                    first.and_then(|reply| query.records(name, record, reply, start, deadline));
+                self.publish_record(key, result)
+            } else {
+                let parts = match kind {
+                    Some(family) => first.and_then(|reply| query.follow(reply, family, deadline)),
+                    None => combine(
+                        first.and_then(|reply| query.follow(reply, A, deadline)),
+                        pop().and_then(|reply| query.follow(reply, AAAA, deadline)),
+                    ),
+                };
+                self.publish(name, parts.map(|parts| answer(start, parts)))
+                    .map(LocalAnswer::Addresses)
+            };
+            answers.push(result.ok());
         }
         Some(answers)
     }
@@ -531,13 +554,17 @@ impl Query<'_> {
         Ok(answer(start, parts))
     }
 
-    fn records(&self, name: &str, kind: u16, deadline: Instant) -> io::Result<RecordAnswer> {
-        let start = Instant::now();
+    fn records(
+        &self,
+        name: &str,
+        kind: u16,
+        mut reply: Reply,
+        start: Instant,
+        deadline: Instant,
+    ) -> io::Result<RecordAnswer> {
         let mut all = packet::records::Records::default();
         let mut ttl = 3600;
-        let mut owner = name;
         loop {
-            let reply = self.exchange(owner, kind, deadline)?;
             let Reply::Records(set, seconds) = reply else {
                 return Err(io::Error::other("DNS upstream error"));
             };
@@ -545,7 +572,7 @@ impl Query<'_> {
             all.extend(*set)?;
             match all.next() {
                 None => return Ok(RecordAnswer::new(start, ttl, all)),
-                Some(next) if next != name => owner = next,
+                Some(next) if next != name => reply = self.exchange(next, kind, deadline)?,
                 Some(_) => return Err(ErrorKind::InvalidData.into()),
             }
         }

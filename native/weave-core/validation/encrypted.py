@@ -304,13 +304,13 @@ if __name__ == "__main__":
             n = DEVICE or 33
             assert server.counts == {"authenticated": 2, "DoH1": n, "DoH28": n, "DoT1": n, "DoT28": n}
             sys.exit(0)
-        expected = 9 + 14 + 66 + 2 + 16 + 128 + CYCLES
+        expected = 9 + 14 + 66 + 2 + 16 + 128 + 32 + CYCLES
         handshakes = server.counts.pop("authenticated")
         span = 30 if CYCLES % 60 == 0 else 1
         assert 11 + CYCLES // span <= handshakes <= 49 + CYCLES // span
         for kind in RECORDS:
             for proto in ("DoH", "DoT"):
-                assert server.counts.pop(proto + str(kind)) == 1
+                assert server.counts.pop(proto + str(kind)) == (33 if kind == 65 else 1)
         assert server.counts == {"DoH1": expected+22, "DoH28": expected, "DoT1": expected+23, "DoT28": expected,
                                  "bootstrap": 1,
                                  "ip_authenticated": 4, "ip_rejected": 2, "ipv4_host": 2, "ipv6_host": 2,

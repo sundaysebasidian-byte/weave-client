@@ -100,20 +100,14 @@ impl Requests {
 
 impl Job {
     fn group(&self, resolver: &crate::Resolver) -> Option<(usize, usize)> {
-        let Work::Resolve(query) = &self.work else {
-            unreachable!()
-        };
-        if query.key.record.is_some() {
-            return None;
-        }
-        resolver.group(&query.key.name)
+        resolver.group(&self.question().name)
     }
 
-    fn name(&self) -> &str {
+    fn question(&self) -> &crate::dns::LocalKey {
         let Work::Resolve(query) = &self.work else {
             unreachable!()
         };
-        &query.key.name
+        &query.key
     }
 
     fn process(
@@ -125,12 +119,15 @@ impl Job {
     ) -> bool {
         let mut batch =
             if !more.is_empty() && Arc::ptr_eq(&self.policy, &shared.policy.read().unwrap()) {
-                let names: Vec<_> = std::iter::once(&self).chain(&more).map(Job::name).collect();
+                let questions: Vec<_> = std::iter::once(&self)
+                    .chain(&more)
+                    .map(Job::question)
+                    .collect();
                 // Successive arrivals have nondecreasing absolute deadlines.
                 self.policy
                     .resolver()
                     .unwrap()
-                    .lookup_group(&names, self.until)
+                    .lookup_group(&questions, self.until)
                     .map(Vec::into_iter)
             } else {
                 None
@@ -144,10 +141,7 @@ impl Job {
                 };
                 Ok(Connected::Dns(Resolved {
                     query,
-                    answer: results
-                        .next()
-                        .unwrap()
-                        .map(crate::dns::LocalAnswer::Addresses),
+                    answer: results.next().unwrap(),
                     generation: Arc::downgrade(&job.policy),
                 }))
             } else {

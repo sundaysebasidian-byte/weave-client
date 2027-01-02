@@ -141,21 +141,27 @@ impl State {
         Some(hit)
     }
 
-    // The TUN owner has already combined duplicate names. Reserve all
-    // misses under one lock, or leave them to normal cache and flight handling.
-    pub(super) fn reserve(&mut self, names: &[&str], now: Instant) -> bool {
+    // The TUN owner already coalesces by (name, type). Only address
+    // lookups can also be in flight on a direct outbound socket.
+    pub(super) fn reserve(&mut self, keys: &[&LocalKey], now: Instant) -> bool {
         self.expire(now);
-        if self.flights.len() + names.len() > CAPACITY
-            || names
-                .iter()
-                .any(|&name| self.records.contains(name) || self.flights.contains_key(name))
+        if self.flights.len() + self.record_flights + keys.len() > CAPACITY
+            || keys.iter().any(|key| {
+                key.record.is_none()
+                    && (self.records.contains(key.name.as_str())
+                        || self.flights.contains_key(key.name.as_str()))
+            })
         {
             return false;
         }
-        for &name in names {
-            self.flights.insert(name.into(), None);
+        for key in keys {
+            if key.record.is_some() {
+                self.record_flights += 1;
+            } else {
+                self.flights.insert(key.name.as_str().into(), None);
+            }
         }
-        self.stats.misses += names.len() as u64;
+        self.stats.misses += keys.len() as u64;
         true
     }
 

@@ -796,6 +796,60 @@ fn tun_burst(tls: Callbacks, port: u16, proto: &str, path: &str) {
         println!("TLS_TUN_BURST {proto} phase={phase} names=64 queries=128 opened={opened} reused={reused} pipelined={pipelined} idle={} p50_us={} p95_us={} max_us={}",s.tls_idle,times[31],times[60],times[63]);
     }
     tun_records(&mut tun, proto);
+    browser_burst(&mut tun, proto);
+}
+
+// Address and HTTPS questions for the same names must retain distinct
+// answers even when they share a connection and a single transport write.
+fn browser_burst(tun: &mut weave_core::Tun, proto: &str) {
+    let before = tun.dns_stats().unwrap();
+    let count = tun.stats().dns_questions;
+    let mut times = [None; 64];
+    let start = Instant::now();
+    for id in 0..64u8 {
+        let mut q = *b"\0\0\x01\0\0\x01\0\0\0\0\0\0\x04b000\x04test\0\0\x01\0\x01";
+        q[1] = id;
+        q[14..17].copy_from_slice(format!("{:03}", id / 2).as_bytes());
+        q[24] = [1, 65, 28, 65][id as usize % 4];
+        tun.input(&frame([198, 18, 0, 2], 53, &q), |_| {
+            panic!("unexpected cache hit")
+        })
+        .unwrap();
+    }
+    while tun.stats().dns_questions < count + 64 {
+        assert!(start.elapsed() < WAIT);
+        tun.poll(Duration::from_millis(50), |data| {
+            let answer = &data[28..];
+            let id = u16::from_be_bytes([answer[0], answer[1]]) as usize;
+            assert!(times[id].replace(start.elapsed().as_micros()).is_none());
+            assert_eq!(&answer[2..8], &[129, 128, 0, 1, 0, 1]);
+            assert_eq!(&answer[13..17], format!("b{:03}", id / 2).as_bytes());
+            let kind = [1, 65, 28, 65][id % 4];
+            assert_eq!((answer[24], answer[30]), (kind, kind));
+            match kind {
+                1 => assert!(answer.ends_with(&LOCAL.octets())),
+                28 => assert!(answer.ends_with(&std::net::Ipv6Addr::LOCALHOST.octets())),
+                _ => assert!(answer.ends_with(b"\0\x01\0\0\x01\0\x03\x02h2\0\x03\0\x02\x01\xbb")),
+            }
+        })
+        .unwrap();
+    }
+    let s = tun.dns_stats().unwrap();
+    let opened = s.tls_opened - before.tls_opened;
+    let reused = s.tls_reused - before.tls_reused;
+    let pipelined = s.dot_pipelined + s.doh_pipelined - before.dot_pipelined - before.doh_pipelined;
+    assert_eq!(
+        s.dot_queries + s.doh_queries - before.dot_queries - before.doh_queries,
+        96
+    );
+    assert_eq!(
+        (s.errors, s.tls_active, s.in_flight, s.entries),
+        (0, 0, 0, before.entries + 64)
+    );
+    assert_eq!(opened + reused + pipelined, 96);
+    let mut times = times.map(Option::unwrap);
+    times.sort_unstable();
+    println!("TLS_TUN_BROWSER {proto} names=32 queries=96 opened={opened} reused={reused} pipelined={pipelined} p50_us={} p95_us={} max_us={}",times[31],times[60],times[63]);
 }
 
 fn tun_records(tun: &mut weave_core::Tun, proto: &str) {
