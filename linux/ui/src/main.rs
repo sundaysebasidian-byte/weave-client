@@ -825,6 +825,7 @@ fn build(app: &gtk::Application) {
         return;
     }
 
+    catalog_harness.attach_close_guard(&window);
     tray.attach(&window,app);
     if matches!(smoke.as_deref(),Some("tray-host"|"tray-no-host")) {
         nav_settings.emit_clicked();
@@ -937,6 +938,10 @@ fn build(app: &gtk::Application) {
             }
             nav_catalog.emit_clicked();
             assert_eq!(stack.visible_child_name().as_deref(), Some("catalog"));
+            if target == "catalog-pending-close" {
+                catalog_harness.verify_pending_close(&window);
+                return;
+            }
             catalog_harness.verify(if target == "diagnostics-wayland" { "wide" } else { &target });
             nav_home.emit_clicked();
             assert!(!home.start.is_sensitive());

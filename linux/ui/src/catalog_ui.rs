@@ -21,12 +21,15 @@ struct State {
     previous_pending: Option<RestoreReview>,
     review_epoch: u64,
     file_busy: bool,
+    commit_pending: bool,
+    close_after_commit: bool,
+    window: glib::WeakRef<gtk::ApplicationWindow>,
     dialog: Option<gtk::FileChooserNative>,
     file_folder: Option<PathBuf>,
 }
 impl State {
     fn new(path: Option<PathBuf>) -> Self {
-        Self { path, store: None, snapshot: None, error: None, pending: None, remove_confirm: None, search: String::new(), visible_ids: Vec::new(), updating_list: false, previous_pending: None, review_epoch: 0, file_busy: false, dialog: None, file_folder: None }
+        Self { path, store: None, snapshot: None, error: None, pending: None, remove_confirm: None, search: String::new(), visible_ids: Vec::new(), updating_list: false, previous_pending: None, review_epoch: 0, file_busy: false, commit_pending: false, close_after_commit: false, window: glib::WeakRef::new(), dialog: None, file_folder: None }
     }
 }
 #[derive(Clone)]
@@ -116,6 +119,7 @@ fn sync_controls(s: &Rc<RefCell<State>>, w: &Widgets) {
     };
     w.add.set_sensitive(writable);
     w.name.set_sensitive(writable);
+    w.list.set_sensitive(!busy);
     w.search.set_sensitive(writable);
     w.clear_search.set_sensitive(writable && !w.search.text().is_empty());
     w.rename.set_sensitive(writable && selected);
@@ -226,6 +230,7 @@ fn render(s: &Rc<RefCell<State>>, w: &Widgets) {
 }
 
 fn reload(s: &Rc<RefCell<State>>, w: &Widgets) {
+    if s.borrow().file_busy { return; }
     clear_previous(s,w);
     clear_review(w);
     w.import_feedback.set_text("资料已刷新；请重新预览导入。");
@@ -260,11 +265,61 @@ fn prepare(s: &Rc<RefCell<State>>) -> Option<(LocalStore, Snapshot, Catalog)> {
     Some((state.store.clone()?, expected.clone(), expected.catalog().clone()))
 }
 
-fn persist(s: &Rc<RefCell<State>>, w: &Widgets, store: LocalStore, expected: Snapshot, candidate: Catalog, success: &str) -> bool {
-    let result = store.commit(&expected, &candidate);
-    let committed = result.is_ok();
-    finish_persist(s,w,result,success);
-    committed
+enum MutationFinish {
+    Add(String),
+    Rename(String),
+    Remove,
+    Import,
+}
+
+/// The immutable candidate and expected snapshot move to the existing bounded
+/// local worker. GTK receives the actual commit receipt, not an optimistic row.
+fn persist(s: &Rc<RefCell<State>>, w: &Widgets, store: LocalStore, expected: Snapshot, candidate: Catalog,
+           success: &'static str, completion: MutationFinish) {
+    if s.borrow().file_busy { return; }
+    clear_previous(s,w);
+    {
+        let mut st=s.borrow_mut();
+        st.file_busy=true;
+        st.commit_pending=true;
+        st.close_after_commit=false;
+        st.pending=None;
+        st.remove_confirm=None;
+    }
+    clear_review(w);
+    status(w, "正在保存本地资料…");
+    w.import_feedback.set_text("正在保存本地资料…");
+    sync_controls(s,w);
+    let s=s.clone();
+    let w=w.clone();
+    // A normal window close is deferred below. Retain application lifetime
+    // as well so the selected storage operation cannot disappear mid-commit.
+    let hold=s.borrow().window.upgrade().and_then(|window|window.application()).map(|app|app.hold());
+    glib::MainContext::default().spawn_local(async move {
+        let _hold=hold;
+        let result=gio::spawn_blocking(move||store.commit(&expected,&candidate)).await
+            .unwrap_or(Err(LocalError::Io));
+        let committed=result.is_ok();
+        let (close_requested, window)={
+            let mut st=s.borrow_mut();
+            st.file_busy=false;
+            st.commit_pending=false;
+            let close_requested=std::mem::take(&mut st.close_after_commit);
+            (close_requested,st.window.upgrade())
+        };
+        finish_persist(&s,&w,result,success);
+        match completion {
+            MutationFinish::Add(draft)=>w.name.set_text(if committed {""} else {&draft}),
+            MutationFinish::Rename(draft) if !committed=>w.name.set_text(&draft),
+            MutationFinish::Import=>w.import_feedback.set_text(w.status.text().as_str()),
+            _=>{},
+        }
+        if close_requested && committed {
+            if let Some(window)=window {window.close();}
+        }
+        // On refusal retain the visible draft and error; do not close the
+        // window on a failed commit merely because the user requested close.
+    });
 }
 
 fn finish_persist(s:&Rc<RefCell<State>>,w:&Widgets,result:Result<Snapshot,LocalError>,success:&str){
@@ -812,11 +867,7 @@ pub fn build(path: Option<PathBuf>) -> (gtk::Box, Harness) {
             let draft = w.name.text();
             match c.add(draft.as_str()) {
                 Ok(_) => {
-                    if persist(&s, &w, store, expected, c, "已添加本地展示名称") {
-                        w.name.set_text("");
-                    } else {
-                        w.name.set_text(draft.as_str());
-                    }
+                    persist(&s, &w, store, expected, c, "已添加本地展示名称", MutationFinish::Add(draft.to_string()));
                 }
                 Err(e) => status(&w, e.message()),
             }
@@ -831,9 +882,7 @@ pub fn build(path: Option<PathBuf>) -> (gtk::Box, Harness) {
             let draft = w.name.text();
             match c.rename(id, draft.as_str()) {
                 Ok(()) => {
-                    if !persist(&s, &w, store, expected, c, "已重命名") {
-                        w.name.set_text(draft.as_str());
-                    }
+                    persist(&s, &w, store, expected, c, "已重命名", MutationFinish::Rename(draft.to_string()));
                 }
                 Err(e) => status(&w, e.message()),
             }
@@ -843,6 +892,7 @@ pub fn build(path: Option<PathBuf>) -> (gtk::Box, Harness) {
         let s = state.clone();
         let w = w.clone();
         w.remove.clone().connect_clicked(move |_| {
+            if s.borrow().file_busy { return; }
             let Some(id) = selected_id(&s, &w) else { return; };
             if s.borrow().remove_confirm != Some(id) {
                 s.borrow_mut().remove_confirm = Some(id);
@@ -852,7 +902,7 @@ pub fn build(path: Option<PathBuf>) -> (gtk::Box, Harness) {
             }
             let Some((store, expected, mut c)) = prepare(&s) else { return; };
             match c.remove(id) {
-                Ok(()) => { persist(&s, &w, store, expected, c, "已移除选中资料"); }
+                Ok(()) => { persist(&s, &w, store, expected, c, "已移除选中资料", MutationFinish::Remove); }
                 Err(e) => status(&w, e.message()),
             }
         });
@@ -889,11 +939,11 @@ pub fn build(path: Option<PathBuf>) -> (gtk::Box, Harness) {
         let s = state.clone();
         let w = w.clone();
         w.apply.clone().connect_clicked(move |_| {
+            if s.borrow().file_busy { return; }
             let pending = s.borrow_mut().pending.take();
             let store = s.borrow().store.clone();
             if let (Some((snapshot, candidate)), Some(store)) = (pending, store) {
-                persist(&s, &w, store, snapshot, candidate, "已完整保存本地资料");
-                w.import_feedback.set_text(w.status.text().as_str());
+                persist(&s, &w, store, snapshot, candidate, "已完整保存本地资料", MutationFinish::Import);
             }
         });
     }
@@ -921,6 +971,50 @@ pub fn build(path: Option<PathBuf>) -> (gtk::Box, Harness) {
 }
 
 impl Harness {
+    pub fn attach_close_guard(&self, window: &gtk::ApplicationWindow) {
+        self.state.borrow().window.set(Some(window));
+        let state=self.state.clone();
+        let widgets=self.widgets.clone();
+        window.connect_close_request(move |_| {
+            if !state.borrow().commit_pending {return glib::Propagation::Proceed;}
+            state.borrow_mut().close_after_commit=true;
+            status(&widgets,"正在保存本地资料；成功后关闭窗口。");
+            glib::Propagation::Stop
+        });
+    }
+
+    pub fn verify_pending_close(&self, window: &gtk::ApplicationWindow) {
+        let w=&self.widgets;
+        assert!(self.names().is_empty());
+        // An independently held cooperative writer lock must refuse the save,
+        // not close the window or discard the draft on the pending-close path.
+        use std::os::unix::fs::OpenOptionsExt;
+        let dir=self.state.borrow().path.clone().expect("synthetic catalog directory");
+        let lock=std::fs::File::options().read(true).write(true).create_new(true).mode(0o600)
+            .open(dir.join("write.lock")).unwrap();
+        lock.try_lock().unwrap();
+        w.name.set_text("关闭时保留草稿");
+        w.add.emit_clicked();
+        assert!(self.state.borrow().commit_pending);
+        window.close();
+        assert!(self.state.borrow().close_after_commit && window.is_visible());
+        self.await_file_worker();
+        assert!(window.is_visible() && !self.state.borrow().close_after_commit);
+        assert_eq!(w.name.text().as_str(),"关闭时保留草稿");
+        assert!(self.names().is_empty() && !dir.join("catalog").exists() && !dir.join("catalog.previous").exists());
+        drop(lock);
+        eprintln!("WEAVE_CATALOG_CLOSE_REFUSAL_OK retained-window-draft-no-files");
+        w.name.set_text("关闭前保存");
+        w.add.emit_clicked();
+        // Same main-context turn: the worker cannot have delivered its reply.
+        assert!(self.state.borrow().commit_pending && self.state.borrow().file_busy);
+        assert!(!w.add.is_sensitive() && !w.rename.is_sensitive() && !w.apply.is_sensitive());
+        window.close();
+        assert!(self.state.borrow().close_after_commit && window.is_visible());
+        eprintln!("WEAVE_CATALOG_PENDING_CLOSE_DEFERRED actual-gtk-close-during-durable-worker");
+        // The real worker result, not this harness, performs the final close.
+    }
+
     fn names(&self) -> Vec<String> {
         self.state.borrow().snapshot.as_ref().map(|snapshot|
             snapshot.catalog().entries().iter().map(|e| e.name().to_owned()).collect()
@@ -946,6 +1040,7 @@ impl Harness {
                 assert_eq!(self.names(), Vec::<String>::new());
                 w.name.set_text("本地甲");
                 w.add.emit_clicked();
+                self.await_file_worker();
                 assert_eq!(self.names(), ["本地甲"]);
                 let first_row=w.list.row_at_index(0).expect("first synthetic row widget");
                 assert!(first_row.is_selectable() && first_row.is_focusable());
@@ -963,12 +1058,14 @@ impl Harness {
                 lock.try_lock().unwrap();
                 w.name.set_text("未保存的新增草稿");
                 w.add.emit_clicked();
+                self.await_file_worker();
                 assert_eq!(w.name.text().as_str(), "未保存的新增草稿");
                 assert_eq!(selected_id(&self.state, w), Some(id));
                 assert_eq!(self.names(), ["本地甲"]);
                 assert_eq!(disk(), prior);
                 w.name.set_text("未保存的重命名草稿");
                 w.rename.emit_clicked();
+                self.await_file_worker();
                 assert_eq!(w.name.text().as_str(), "未保存的重命名草稿");
                 assert_eq!(selected_id(&self.state, w), Some(id));
                 assert_eq!(disk(), prior);
@@ -982,6 +1079,7 @@ impl Harness {
                 let external = disk();
                 w.name.set_text("冲突时保留的草稿");
                 w.add.emit_clicked();
+                self.await_file_worker();
                 assert_eq!(w.name.text().as_str(), "冲突时保留的草稿");
                 assert!(self.state.borrow().snapshot.is_none());
                 assert_eq!(disk(), external);
@@ -992,15 +1090,19 @@ impl Harness {
                 assert_eq!(selected_id(&self.state, w), Some(id));
                 w.name.set_text("本地甲 更新");
                 w.rename.emit_clicked();
+                self.await_file_worker();
                 assert_eq!(self.names(), ["本地甲 更新"]);
                 // Ordinary successful add still clears the name entry.
                 w.name.set_text("正常新增验证");
                 w.add.emit_clicked();
+                self.await_file_worker();
                 assert!(w.name.text().is_empty());
                 assert_eq!(self.names(), ["本地甲 更新", "正常新增验证"]);
                 w.list.select_row(w.list.row_at_index(1).as_ref());
                 w.remove.emit_clicked();
+                self.await_file_worker();
                 w.remove.emit_clicked();
+                self.await_file_worker();
                 assert_eq!(self.names(), ["本地甲 更新"]);
                 eprintln!("WEAVE_CATALOG_DRAFT_RETENTION_OK lock-add lock-rename stale-add refresh successful-add");
                 w.import_tab.emit_clicked();
@@ -1017,13 +1119,16 @@ impl Harness {
                 w.import_text.buffer().set_text("WEAVE_LOCAL_LABELS_V1\n本地乙\n本地丙\n");
                 w.preview.emit_clicked();
                 w.apply.emit_clicked();
+                self.await_file_worker();
                 assert_eq!(self.names(), ["本地甲 更新", "本地乙", "本地丙"]);
                 w.library_tab.emit_clicked();
                 assert_eq!(w.tabs.visible_child_name().as_deref(), Some("library"));
                 w.list.select_row(w.list.row_at_index(1).as_ref());
                 w.remove.emit_clicked();
+                self.await_file_worker();
                 assert_eq!(self.names().len(), 3);
                 w.remove.emit_clicked();
+                self.await_file_worker();
                 assert_eq!(self.names(), ["本地甲 更新", "本地丙"]);
                 w.import_tab.emit_clicked();
                 w.export.emit_clicked();

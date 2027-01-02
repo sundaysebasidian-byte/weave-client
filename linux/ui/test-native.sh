@@ -4,9 +4,11 @@ set -euo pipefail
 binary="$(realpath linux/ui/target/debug/weave-linux-desktop)"
 work="$(mktemp -d "${TMPDIR:-/tmp}/weave-linux-smoke.XXXXXXXX")"
 pid=''
+close_work=''
 cleanup() {
   if [[ -n "$pid" ]]; then kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; fi
   rm -rf -- "$work"
+  if [[ -n "$close_work" ]]; then rm -rf -- "$close_work"; fi
 }
 trap cleanup EXIT
 export XDG_CONFIG_HOME="$work/config"
@@ -127,3 +129,19 @@ for mode in wide narrow wide-cairo paper catalog catalog-narrow catalog-import d
     test "$(find "$XDG_CONFIG_HOME/weave-linux-prototype/catalog-data" -maxdepth 1 -type f -name 'catalog.corrupt-*' | wc -l)" -eq 1
   fi
 done
+
+# A separate pristine synthetic root proves that a real normal close during
+# the pending GTK commit retains the selected durable save before final exit.
+close_work="$(mktemp -d "${TMPDIR:-/tmp}/weave-linux-smoke.XXXXXXXX")"
+(umask 077; printf '%s\n' 'WEAVE_LINUX_SYNTHETIC_TEST_ONLY' >"$close_work/test-only")
+env -u GSK_RENDERER XDG_CONFIG_HOME="$close_work/config" WEAVE_SMOKE_ROOT="$close_work" \
+  WEAVE_UI_SMOKE=catalog-pending-close timeout 15s "$binary" >"$close_work/close.log" 2>&1
+cat "$close_work/close.log"
+grep -Fxq 'WEAVE_CATALOG_CLOSE_REFUSAL_OK retained-window-draft-no-files' "$close_work/close.log"
+grep -Fxq 'WEAVE_CATALOG_PENDING_CLOSE_DEFERRED actual-gtk-close-during-durable-worker' "$close_work/close.log"
+catalog="$close_work/config/weave-linux-prototype/catalog-data/catalog"
+cmp <(printf 'WEAVE_LOCAL_CATALOG_V1\n1001\n1000\t关闭前保存\n') "$catalog"
+cmp <(printf 'WEAVE_LOCAL_CATALOG_V1\n1000\n') "$catalog.previous"
+test "$(stat -c %a "$catalog")" = 600
+test "$(stat -c %a "$catalog.previous")" = 600
+echo WEAVE_CATALOG_PENDING_CLOSE_NATIVE_GREEN exact-current-exact-previous-private-clean-exit
