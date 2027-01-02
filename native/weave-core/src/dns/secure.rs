@@ -1,6 +1,8 @@
 //! DNS framing is shared across hosts. The embedding supplies authenticated TLS.
+mod batch;
 use super::packet::{self, Reply};
 use super::remaining;
+use batch::Admission;
 use std::io::{self, BufRead, BufReader, ErrorKind, Read};
 use std::net::SocketAddr;
 use std::sync::{Arc, Condvar, Mutex};
@@ -25,8 +27,8 @@ pub trait TlsStream: Read + Send {
     fn send_next(&mut self, request: &[u8], deadline: Instant) -> io::Result<()>;
 }
 
-const MAX_ACTIVE: usize = 8;
-const MAX_IDLE: usize = 4;
+const MAX_ACTIVE: usize = 4;
+const MAX_IDLE: usize = MAX_ACTIVE;
 const IDLE: Duration = Duration::from_secs(15);
 struct Session {
     reader: BufReader<Box<dyn TlsStream>>,
@@ -39,6 +41,8 @@ struct Pool {
     reused: u64,
     reconnected: u64,
     doh_pipelined: u64,
+    dot_batched: u64,
+    pending: Vec<batch::Batch>,
     active: usize,
     peak: usize,
     waits: u64,
@@ -115,28 +119,11 @@ impl Secure {
         stats.tls_reused += p.reused;
         stats.tls_reconnected += p.reconnected;
         stats.doh_pipelined += p.doh_pipelined;
+        stats.dot_pipelined += p.dot_batched;
         stats.tls_idle += p.idle.len();
         stats.tls_active += p.active;
         stats.tls_peak = stats.tls_peak.max(p.peak);
         stats.tls_waits += p.waits;
-    }
-
-    fn acquire(&self, deadline: Instant) -> io::Result<Permit<'_>> {
-        let mut p = self.pool.lock().unwrap();
-        if p.active == MAX_ACTIVE {
-            p.waits += 1;
-            let budget = remaining(deadline)?;
-            (p, _) = self
-                .available
-                .wait_timeout_while(p, budget, |pool| pool.active == MAX_ACTIVE)
-                .unwrap();
-            if p.active == MAX_ACTIVE {
-                return Err(ErrorKind::TimedOut.into());
-            }
-        }
-        p.active += 1;
-        p.peak = p.peak.max(p.active);
-        Ok(Permit(self))
     }
 
     fn take(&self) -> Option<Session> {
@@ -205,7 +192,10 @@ impl Secure {
         name: &str,
         deadline: Instant,
     ) -> io::Result<[Reply; 2]> {
-        let _permit = self.acquire(deadline)?;
+        let _permit = match self.acquire(server, name, None, deadline)? {
+            Admission::Single(permit) => permit,
+            Admission::Batched((a, b)) => return Ok([a, b.unwrap()]),
+        };
         if let Some(path) = &self.path {
             return self.http_pair(server, path, name, deadline);
         }
@@ -318,7 +308,10 @@ impl Secure {
         kind: u16,
         deadline: Instant,
     ) -> io::Result<Reply> {
-        let _permit = self.acquire(deadline)?;
+        let _permit = match self.acquire(server, name, Some(kind), deadline)? {
+            Admission::Single(permit) => permit,
+            Admission::Batched((reply, _)) => return Ok(reply),
+        };
         let mut request = Vec::new();
         if let Some(path) = &self.path {
             request.reserve(160 + path.len() + self.name.len() + name.len());

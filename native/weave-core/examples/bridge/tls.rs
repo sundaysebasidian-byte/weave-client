@@ -583,37 +583,56 @@ fn pair_latency(tls: Callbacks, port: u16, proto: &str, path: &str) {
 // New names prevent the cache or identical-question coalescing from hiding load.
 fn burst(tls: Callbacks, port: u16, proto: &str, path: &str) {
     let ip = fixture_ip();
-    let cfg = format!("DNS,{ip}:{port},A,{proto},resolver.test{path}\nMATCH,REJECT");
+    let cfg = format!("DNS,{ip}:{port},A,{proto},resolver.test{path}\nDNS-POLICY,+.dual.test,{ip}:{port},DUAL,{proto},resolver.test{path}\nMATCH,REJECT");
     let policy =
         weave_core::Policy::compile_with_tls(&cfg, Some(std::sync::Arc::new(tls))).unwrap();
     let resolver = policy.resolver().unwrap();
-    let start = std::sync::Barrier::new(16);
-    let begin = Instant::now();
-    std::thread::scope(|tasks| {
-        for i in 0..16 {
-            let gate = &start;
-            tasks.spawn(move || {
-                gate.wait();
-                let result = resolver.resolve(&format!("burst{i}.test")).unwrap();
-                assert_eq!(result.as_ref(), &[LOCAL]);
-            });
-        }
-    });
-    let s = resolver.stats();
-    assert_eq!(
-        (
-            s.errors,
-            s.entries,
-            s.tls_active,
-            s.tls_opened + s.tls_reused
-        ),
-        (0, 16, 0, 16)
-    );
-    assert!(
-        s.tls_peak <= 8 && s.tls_idle <= 4 && s.tls_reused > 0 && s.tls_reconnected == 0,
-        "{s:?}"
-    );
-    println!("TLS_NATIVE_BURST {proto} queries=16 active_peak={} waited={} opened={} reused={} idle={} elapsed_us={}",s.tls_peak,s.tls_waits,s.tls_opened,s.tls_reused,s.tls_idle,begin.elapsed().as_micros());
+    for (suffix, n) in [("test", 1), ("dual.test", 2)] {
+        let before = resolver.stats();
+        let start = std::sync::Barrier::new(16);
+        let begin = Instant::now();
+        let mut times = std::thread::scope(|tasks| {
+            let mut jobs = Vec::new();
+            for i in 0..16 {
+                let gate = &start;
+                jobs.push(tasks.spawn(move || {
+                    gate.wait();
+                    let sent = Instant::now();
+                    let result = resolver.resolve(&format!("burst{i}.{suffix}")).unwrap();
+                    assert_eq!(result.len(), n);
+                    assert_eq!(result[0], std::net::IpAddr::V4(LOCAL));
+                    if n == 2 {
+                        assert_eq!(
+                            result[1],
+                            std::net::IpAddr::V6(std::net::Ipv6Addr::LOCALHOST)
+                        );
+                    }
+                    sent.elapsed().as_micros()
+                }));
+            }
+            jobs.into_iter()
+                .map(|t| t.join().unwrap())
+                .collect::<Vec<_>>()
+        });
+        times.sort_unstable();
+        let s = resolver.stats();
+        let opened = s.tls_opened - before.tls_opened;
+        let reused = s.tls_reused - before.tls_reused;
+        let pipelined =
+            s.dot_pipelined + s.doh_pipelined - before.dot_pipelined - before.doh_pipelined;
+        let queries = (16 * n) as u64;
+        assert_eq!((s.errors, s.entries, s.tls_active), (0, 16 * n, 0));
+        assert_eq!(opened + reused + pipelined, queries);
+        assert!(
+            s.tls_peak <= 4
+                && s.tls_opened <= 4
+                && s.tls_idle <= 4
+                && reused > 0
+                && s.tls_reconnected == 0,
+            "{s:?}"
+        );
+        println!("TLS_NATIVE_BURST {proto} queries={queries} active_peak={} waited={} opened={opened} reused={reused} pipelined={pipelined} idle={} elapsed_us={} p50_us={} max_us={}",s.tls_peak,s.tls_waits-before.tls_waits,s.tls_idle,begin.elapsed().as_micros(),times[7],times[15]);
+    }
 }
 
 #[cfg(all(feature = "device-test", not(target_os = "android")))]

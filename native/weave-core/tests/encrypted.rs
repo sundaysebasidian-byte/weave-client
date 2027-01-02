@@ -48,6 +48,40 @@ impl TlsStream for Reply {
 impl Fixture {
     fn response(&self, request: &[u8]) -> Vec<u8> {
         let dot = !request.starts_with(b"POST ");
+        if dot && self.0.starts_with("combined") {
+            let mut rest = request;
+            let mut items = Vec::new();
+            let mut ids = std::collections::HashSet::new();
+            while !rest.is_empty() {
+                let n = u16::from_be_bytes(rest[..2].try_into().unwrap()) as usize;
+                let (current, next) = rest.split_at(n + 2);
+                assert!(ids.insert(&current[2..4]));
+                let mut response = Fixture("").response(current);
+                if matches!(current[15], b'x'..=b'z') {
+                    *response.last_mut().unwrap() = current[15];
+                }
+                items.push(response);
+                rest = next;
+            }
+            assert!(items.len() <= 16);
+            items.reverse();
+            if items.len() > 1 {
+                match self.0 {
+                    "combined-duplicate" => items[1] = items[0].clone(),
+                    "combined-kind" => {
+                        let kind = 2 + 12 + b"\x01z\x04test\0".len();
+                        items[0][kind + 1] ^= 1;
+                    }
+                    "combined-unknown" => items[0][2] ^= 128,
+                    "combined-extra" => items.push(items[0].clone()),
+                    "combined-short" => {
+                        items.pop();
+                    }
+                    _ => (),
+                }
+            }
+            return items.concat();
+        }
         let q = if dot {
             let split = 2 + u16::from_be_bytes(request[..2].try_into().unwrap()) as usize;
             if split < request.len() {
@@ -387,7 +421,7 @@ impl DnsTls for Burst {
         // Model a non-local handshake; the response still checks all framing.
         std::thread::sleep(std::time::Duration::from_millis(40));
         self.live.fetch_sub(1, SeqCst);
-        Fixture("").request(endpoint, host, request, deadline)
+        Fixture("combined").request(endpoint, host, request, deadline)
     }
 }
 
@@ -421,12 +455,15 @@ fn unrelated_misses_share_a_bounded_handshake_budget() {
         let peak = provider.peak.load(std::sync::atomic::Ordering::SeqCst);
         let stats = r.stats();
         println!(
-            "TLS_BURST mode={mode} queries={N} peak={peak} opened={} reused={} idle={}",
-            stats.tls_opened, stats.tls_reused, stats.tls_idle
+            "TLS_BURST mode={mode} queries={N} peak={peak} opened={} reused={} pipelined={} idle={}",
+            stats.tls_opened, stats.tls_reused, stats.dot_pipelined, stats.tls_idle
         );
-        assert_eq!(stats.tls_opened + stats.tls_reused, N as u64);
+        assert_eq!(
+            stats.tls_opened + stats.tls_reused + stats.dot_pipelined,
+            N as u64
+        );
         assert_eq!((stats.errors, stats.in_flight), (0, 0));
-        assert!(peak <= 8 && stats.tls_peak <= 8);
+        assert!(peak <= 4 && stats.tls_peak <= 4);
         assert_eq!(stats.tls_active, 0);
         assert!(stats.tls_idle <= 4);
     }
@@ -700,4 +737,103 @@ fn memory_pressure_frees_idle_tls_and_cache_without_interrupting_a_handshake() {
         ),
         (2, 3, 2, 0)
     );
+}
+
+#[test]
+fn queued_dot_work_pairs_by_id_and_question_or_discards_the_whole_batch() {
+    use std::net::IpAddr;
+    use std::sync::Barrier;
+    use std::time::Duration;
+
+    struct Gate {
+        mode: &'static str,
+        open: Barrier,
+        release: Barrier,
+    }
+    impl DnsTls for Gate {
+        fn request(
+            &self,
+            endpoint: SocketAddr,
+            host: &str,
+            data: &[u8],
+            deadline: Instant,
+        ) -> io::Result<Box<dyn TlsStream>> {
+            self.open.wait();
+            self.release.wait();
+            Fixture(self.mode).request(endpoint, host, data, deadline)
+        }
+    }
+    for mode in [
+        "combined",
+        "combined-duplicate",
+        "combined-unknown",
+        "combined-kind",
+        "combined-short",
+        "combined-extra",
+    ] {
+        let gate = Arc::new(Gate {
+            mode,
+            open: Barrier::new(5),
+            release: Barrier::new(5),
+        });
+        let cfg = format!("DNS,127.0.0.1:9443,A,{DOT}\nDNS-POLICY,y.test,127.0.0.1:9443,AAAA,{DOT}\nDNS-POLICY,z.test,127.0.0.1:9443,DUAL,{DOT}\nMATCH,DIRECT");
+        let policy = Policy::compile_with_tls(&cfg, Some(gate.clone())).unwrap();
+        let r = policy.resolver().unwrap();
+        std::thread::scope(|s| {
+            for id in 0..4 {
+                s.spawn(move || {
+                    r.resolve(&format!("first{id}.test")).unwrap();
+                });
+            }
+            gate.open.wait();
+            let until = Instant::now() + Duration::from_secs(1);
+            let mut jobs = Vec::new();
+            for (i, name) in ["x.test", "y.test", "z.test"].into_iter().enumerate() {
+                jobs.push(s.spawn(move || r.resolve(name)));
+                while r.stats().tls_waits <= i as u64 && Instant::now() < until {
+                    std::thread::yield_now();
+                }
+            }
+            let waits = r.stats().tls_waits;
+            gate.release.wait();
+            assert_eq!(waits, 3);
+            let answers: Vec<_> = jobs.into_iter().map(|job| job.join().unwrap()).collect();
+            if mode == "combined" {
+                for (i, expected) in ["127.0.0.120", "::79", "127.0.0.122,::7a"]
+                    .into_iter()
+                    .enumerate()
+                {
+                    let ips: Vec<IpAddr> =
+                        expected.split(',').map(|ip| ip.parse().unwrap()).collect();
+                    assert_eq!(answers[i].as_deref().unwrap(), &ips);
+                }
+            } else {
+                assert!(answers.iter().all(Result::is_err), "{mode}: {answers:?}");
+            }
+        });
+        let stats = r.stats();
+        assert_eq!(
+            (
+                stats.udp_queries,
+                stats.tcp_queries,
+                stats.in_flight,
+                stats.tls_active
+            ),
+            (0, 0, 0, 0)
+        );
+        assert_eq!((stats.tls_opened, stats.tls_reused), (4, 1));
+        if mode == "combined" {
+            assert_eq!(
+                (
+                    stats.dot_queries,
+                    stats.dot_pipelined,
+                    stats.entries,
+                    stats.tls_idle
+                ),
+                (8, 3, 7, 4)
+            );
+        } else {
+            assert_eq!((stats.errors, stats.entries, stats.tls_idle), (3, 4, 3));
+        }
+    }
 }
