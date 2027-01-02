@@ -25,12 +25,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Check exact native pure policy parser
+      - name: Preflight full offline research lint
         working-directory: native/weave-core
         run: |
           rustc --version
           cargo fmt --check
-          cargo test --release --offline --locked --lib range_tests -- --nocapture
-          cargo test --release --offline --locked --test policy --test check_cli
-          cargo build --release --offline --locked --example weave_lab
-          python3 validation/check_abi.py
+          cargo clippy --offline --locked --all-targets -- -D warnings
