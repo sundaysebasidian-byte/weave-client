@@ -1,3 +1,4 @@
+mod common;
 use std::{
     fs::{self, File, Permissions},
     os::unix::fs::PermissionsExt,
@@ -5,7 +6,7 @@ use std::{
     process::{Command, Stdio},
     sync::{Mutex, MutexGuard},
     thread,
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant},
 };
 use weave_linux_foundation::local_workspace::{LocalError, LocalStore, RecoveryKind};
 
@@ -19,9 +20,7 @@ fn serial() -> MutexGuard<'static, ()> { TEST_SERIAL.lock().unwrap() }
 struct Fixture(PathBuf);
 impl Fixture {
     fn new() -> Self {
-        let dir=std::env::temp_dir().join(format!("weave-recovery-review-ipc-{}-{}",std::process::id(),
-            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
-        fs::create_dir(&dir).unwrap();Self(dir)
+        Self(common::unique_dir("weave-recovery-review-ipc"))
     }
     fn path(&self)->PathBuf {self.0.join("data")}
     fn store(&self)->LocalStore {LocalStore::open(self.path()).unwrap()}

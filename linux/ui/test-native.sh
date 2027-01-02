@@ -61,6 +61,9 @@ for mode in wide narrow wide-cairo paper catalog catalog-narrow catalog-import d
     pid=''
     continue
   fi
+  if [[ "$mode" == wide ]]; then
+    grep -Fxq 'WEAVE_CATALOG_DRAFT_RETENTION_OK lock-add lock-rename stale-add refresh successful-add' "$work/$mode.log"
+  fi
   if [[ "$mode" == diagnostics-repair ]]; then grep -Fq 'WEAVE_DIAGNOSTIC_PREFERENCES_REPAIR_OK' "$work/$mode.log"; fi
   if [[ "$mode" == diagnostics ]]; then grep -Fq 'WEAVE_PREFERENCE_FIELD_INTENT_OK' "$work/$mode.log"; fi
   if [[ "$mode" == diagnostics-invalid || "$mode" == diagnostics-repair ]]; then grep -Fq 'WEAVE_DIAGNOSTIC_INVALID_PREFERENCES_OK' "$work/$mode.log"; fi

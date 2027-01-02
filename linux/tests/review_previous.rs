@@ -1,10 +1,10 @@
+mod common;
 use weave_linux_foundation::local_workspace::{Catalog, LocalError, LocalStore, PreviousChange, MAX_ENTRIES};
 use std::{fs::{self,File,Permissions}, os::unix::fs::PermissionsExt, path::PathBuf};
 struct Dir(PathBuf);
 impl Dir {
     fn new()->Self{
-        let p=std::env::temp_dir().join(format!("weave-reviewed-{}-{}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
-        fs::create_dir(&p).unwrap();Self(p)
+        Self(common::unique_dir("weave-reviewed"))
     }
     fn path(&self)->PathBuf{self.0.join("data")}
     fn store(&self)->LocalStore{LocalStore::open(self.path()).unwrap()}

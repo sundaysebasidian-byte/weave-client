@@ -1,11 +1,11 @@
+mod common;
 use weave_linux_foundation::local_workspace::LocalStore;
 use std::{fs,path::PathBuf};
 struct Dir(PathBuf);
 impl Drop for Dir{fn drop(&mut self){let _=fs::remove_dir_all(&self.0);}}
 #[test]
 fn actual_missing_current_preserves_recoverable_previous_instead_of_showing_empty(){
-    let base=std::env::temp_dir().join(format!("weave-missing-current-{}-{}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
-    fs::create_dir(&base).unwrap();let root=Dir(base);
+    let root=Dir(common::unique_dir("weave-missing-current"));
     let p=root.0.join("isolated");let store=LocalStore::open(p.clone()).unwrap();
     let first=store.load().unwrap();let mut catalog=first.catalog().clone();
     catalog.add("保留的一份资料").unwrap();let a=store.commit(&first,&catalog).unwrap();

@@ -1,10 +1,16 @@
+mod common;
 use weave_linux_foundation::local_workspace::{LocalError,LocalStore};
-use std::{fs::{self,File},path::PathBuf,process::{self,Command},time::{Duration,Instant},thread};
+use std::{fs::{self,File},path::PathBuf,process::{self,Command},time::{Duration,Instant},thread,sync::{Mutex,MutexGuard}};
+// Real independent child processes must remain independent of product policy.
+ // Serializing only the parent IPC test cases avoids a sibling fork briefly
+ // inheriting an unrelated open flock before CLOEXEC closes it. No Busy
+ // retry/relaxation: each original assertion and real child stays intact.
+static TEST_SERIAL:Mutex<()>=Mutex::new(());
+fn serial()->MutexGuard<'static,()>{TEST_SERIAL.lock().unwrap()}
 struct Dir(PathBuf);
 impl Drop for Dir{fn drop(&mut self){let _=fs::remove_dir_all(&self.0);}}
 impl Dir{fn new()->Self{
- let p=std::env::temp_dir().join(format!("weave-catalog-history-ipc-{}-{}",process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
- fs::create_dir(&p).unwrap();Self(p)
+ Self(common::unique_dir("weave-catalog-history-ipc"))
 }}
 fn fixture()->(Dir,LocalStore){
  let d=Dir::new();let store=LocalStore::open(d.0.join("store")).unwrap();
@@ -42,6 +48,7 @@ fn private_child(){
 }
 #[test]
 fn separate_process_change_invalidates_review() {
+ let _serial=serial();
  let(d,s)=fixture();let current=s.load().unwrap();let review=s.review_previous(&current).unwrap();
  assert!(child(&d,"rewrite").status().unwrap().success());
  let actual=s.load().unwrap();assert_eq!(actual.catalog().entries()[0].name(),"Other process");
@@ -51,6 +58,7 @@ fn separate_process_change_invalidates_review() {
 }
 #[test]
 fn real_child_lock_retires_and_review_requires_fresh_bytes(){
+ let _serial=serial();
  let(d,s)=fixture();let current=s.load().unwrap();let review=s.review_previous(&current).unwrap();let mut worker=child(&d,"lock").spawn().unwrap();
  let deadline=Instant::now()+Duration::from_secs(3);
  while !d.0.join("ready").is_file() && Instant::now()<deadline {thread::sleep(Duration::from_millis(10))}
@@ -61,6 +69,7 @@ fn real_child_lock_retires_and_review_requires_fresh_bytes(){
 }
 #[test]
 fn independent_process_exit_releases_lock_without_writing_data(){
+ let _serial=serial();
  let(d,s)=fixture();let current=s.load().unwrap();
  let a=fs::read(d.0.join("store/catalog")).unwrap();let b=fs::read(d.0.join("store/catalog.previous")).unwrap();
  assert_eq!(child(&d,"crash").status().unwrap().code(),Some(17));

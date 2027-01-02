@@ -1,13 +1,12 @@
-use std::{fs::{self, File, Permissions}, os::unix::fs::{PermissionsExt, symlink}, path::PathBuf, time::{SystemTime, UNIX_EPOCH}};
+mod common;
+use std::{fs::{self, File, Permissions}, os::unix::fs::{PermissionsExt, symlink}, path::PathBuf};
 use weave_linux_foundation::local_workspace::{LocalError, LocalStore, LabelExportError, Snapshot, IMPORT_MAGIC};
 use LabelExportError::{Snapshot as Stale, Destination};
 
 struct Fixture(PathBuf);
 impl Fixture {
     fn new() -> Self {
-        let root=std::env::temp_dir().join(format!("weave-checked-export-{}-{}",std::process::id(),
-            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
-        fs::create_dir(&root).unwrap();Self(root)
+        Self(common::unique_dir("weave-checked-export"))
     }
     fn path(&self)->PathBuf {self.0.join("data")}
     fn store(&self)->LocalStore {LocalStore::open(self.path()).unwrap()}
@@ -104,4 +103,29 @@ fn unsafe_target_does_not_invalidate_valid_snapshot_and_lock_blocks_both_outputs
     assert_eq!(s.checked_export_file(&current,&out),Err(Stale(LocalError::Busy)));
     assert!(!out.exists());drop(lock);
     s.checked_export_file(&current,&out).unwrap();assert!(out.exists());assert_eq!(f.pair(),pair);
+}
+
+
+#[test]
+fn simultaneous_identical_clock_fixture_roots_are_private_and_distinct() {
+    use std::sync::{Arc, Barrier};
+    let barrier=Arc::new(Barrier::new(8));
+    let threads:Vec<_>=(0..8).map(|_| {
+        let barrier=barrier.clone();
+        std::thread::spawn(move || {
+            barrier.wait();
+            Fixture(common::unique_dir_at("weave-checked-export-fixed-clock", 123))
+        })
+    }).collect();
+    let roots:Vec<_>=threads.into_iter().map(|t|t.join().unwrap()).collect();
+    let unique:std::collections::HashSet<_>=roots.iter().map(|d|d.0.clone()).collect();
+    assert_eq!(unique.len(),8);
+    for (i,d) in roots.iter().enumerate() {
+        assert_eq!(fs::metadata(&d.0).unwrap().permissions().mode()&0o777,0o700);
+        fs::write(d.0.join("witness"),i.to_string()).unwrap();
+    }
+    for (i,d) in roots.iter().enumerate() {
+        assert_eq!(fs::read_to_string(d.0.join("witness")).unwrap(),i.to_string());
+    }
+    eprintln!("ACTUAL_SAME_CLOCK_PARALLEL_FIXTURES 8 private distinct");
 }
