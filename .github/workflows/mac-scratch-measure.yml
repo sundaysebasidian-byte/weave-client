@@ -37,7 +37,7 @@ jobs:
             bash macos/soak.sh "$RUNNER_TEMP/m" "Weave-new=$RUNNER_TEMP/new/Weave.app"
           fi
       - if: always()
-        run: sleep 3; cp "$RUNNER_TEMP"/m/*.csv "$RUNNER_TEMP"/ 2>/dev/null || true
+        run: scutil --proxy | tee -a "$RUNNER_TEMP/result.txt"; for s in "$(networksetup -listallnetworkservices | sed 1d)"; do echo "$s" | while read -r n; do networksetup -setwebproxystate "$n" off; networksetup -setsecurewebproxystate "$n" off; networksetup -setsocksfirewallproxystate "$n" off; done; done; sleep 1; cp "$RUNNER_TEMP"/m/*.csv "$RUNNER_TEMP"/ 2>/dev/null || true
       - if: always()
         uses: actions/upload-artifact@v4
         with:
