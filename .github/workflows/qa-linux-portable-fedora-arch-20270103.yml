@@ -1,0 +1,141 @@
+name: Linux portable Fedora and Arch X11 compatibility
+on:
+  push:
+    branches: [qa/linux-portable-fedora-arch-20270103]
+    paths: ['.github/workflows/qa-linux-portable-fedora-arch-20270103.yml']
+permissions:
+  contents: read
+jobs:
+  isolated-distros:
+    if: >-
+      github.repository_id == '1335945585' &&
+      github.repository_owner_id == '292981763' &&
+      github.actor_id == '292981763' &&
+      github.ref == 'refs/heads/qa/linux-portable-fedora-arch-20270103' &&
+      github.event.before == '9d7f433e97b4be510174710baa8206553e45d4c7' &&
+      github.event.created == false && github.event.deleted == false &&
+      github.event.forced == false && github.run_attempt == '1'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 35
+    env:
+      CARGO_BUILD_JOBS: 2
+      CARGO_PROFILE_RELEASE_STRIP: symbols
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 9d7f433e97b4be510174710baa8206553e45d4c7
+          persist-credentials: false
+      - name: Exact immutable R47 source
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 9d7f433e97b4be510174710baa8206553e45d4c7
+          test "$(git rev-parse 'HEAD^{tree}')" = 27089892f335407dce9df95f01be5cf917c61b66
+          test "$(uname -m)" = x86_64
+          cargo tree --locked --no-default-features --manifest-path linux/ui/Cargo.toml >"$RUNNER_TEMP/linux-distro-dependencies"
+          if grep -Fq 'weave-linux-core-runtime-check' "$RUNNER_TEMP/linux-distro-dependencies"; then exit 1; fi
+      - name: Build one shared stripped AMD64 binary and private portable archive
+        run: |
+          set -euo pipefail
+          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=25 -o Acquire::https::Timeout=25 update
+          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=25 -o Acquire::https::Timeout=25 install --no-install-recommends -y libgtk-4-dev
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/linux-distro-target"
+          cargo build --release --locked --no-default-features --manifest-path linux/ui/Cargo.toml
+          out="$RUNNER_TEMP/linux-distro-fixture"
+          mkdir -m 755 "$out"
+          python3 linux/portable/bundle.py build --repo "$PWD" --binary "$CARGO_TARGET_DIR/release/weave-linux-desktop" --source 9d7f433e97b4be510174710baa8206553e45d4c7 --packager 9d7f433e97b4be510174710baa8206553e45d4c7 --epoch "$(git show -s --format=%ct HEAD)" --output "$out/current.tar.gz"
+          sha256sum "$out/current.tar.gz" | cut -d ' ' -f1 >"$out/archive.sha256"
+          sha256sum "$CARGO_TARGET_DIR/release/weave-linux-desktop" | cut -d ' ' -f1 >"$out/elf.sha256"
+          python3 linux/portable/bundle.py verify "$out/current.tar.gz" --sha256 "$(cat "$out/archive.sha256")" --destination "$RUNNER_TEMP/linux-distro-verified"
+          cmp "$RUNNER_TEMP/linux-distro-verified/weave-linux-desktop" "$CARGO_TARGET_DIR/release/weave-linux-desktop"
+          cp --parents linux/portable/bundle.py linux/ui/test-install.sh linux/ui/test-install-transaction.py linux/ui/install-local.py linux/ui/test-a11y.sh linux/ui/test-a11y.py linux/ui/test-catalog-review-a11y.py "$out"
+          chmod -R a+rX "$out"
+          echo "WEAVE_SHARED_LINUX_PORTABLE $(cat "$out/archive.sha256") $(cat "$out/elf.sha256")"
+      - name: Prepare scoped runtime fixture (no product dependencies changed)
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/linux-distro-fixture"
+          cat >"$out/Dockerfile" <<'DOCKER'
+          ARG BASE
+          FROM ${BASE}
+          ARG DISTRO
+          RUN set -eu; case "$DISTRO" in \
+            fedora) dnf -y --setopt=install_weak_deps=False install gtk4 glib2 xorg-x11-server-Xvfb xorg-x11-xauth xdotool dbus-daemon dbus-x11 at-spi2-core python3-pyatspi google-noto-sans-cjk-fonts desktop-file-utils ImageMagick python3 shadow-utils procps-ng findutils; dnf clean all ;; \
+            arch) pacman -Syu --noconfirm --needed gtk4 glib2 xorg-server-xvfb xorg-xauth xdotool dbus at-spi2-core python-atspi noto-fonts-cjk desktop-file-utils imagemagick python shadow procps-ng findutils; pacman -Scc --noconfirm ;; \
+            *) exit 64 ;; esac; useradd -m -u 10001 weave-test
+          USER 10001:10001
+          ENV HOME=/home/weave-test
+          DOCKER
+          cat >"$out/run-cross-distro.sh" <<'RUNNER'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          distro="$1"
+          test "$(id -u)" = 10001
+          test "$(uname -m)" = x86_64
+          test "$(ls /sys/class/net)" = lo
+          . /etc/os-release
+          test "$ID" = "$distro"
+          echo "WEAVE_DISTRO_RUNTIME $ID ${VERSION_ID:-rolling} $(uname -m)"
+          if [[ "$distro" == fedora ]]; then rpm -q gtk4 glib2 python3-pyatspi xorg-x11-server-Xvfb; else pacman -Q gtk4 glib2 python-atspi xorg-server-xvfb; fi
+          export XDG_RUNTIME_DIR=/tmp/weave-runtime
+          mkdir -m 700 "$XDG_RUNTIME_DIR"
+          export GDK_BACKEND=x11 GSK_RENDERER=cairo
+          work="$(mktemp -d /tmp/weave-distro.XXXXXXXX)"
+          trap 'rm -rf -- "$work"' EXIT
+          mkdir -p "$work/source"
+          cp -R /fixture/linux "$work/source/"
+          python3 "$work/source/linux/portable/bundle.py" verify /fixture/current.tar.gz --sha256 "$(cat /fixture/archive.sha256)" --destination "$work/verified"
+          binary="$work/verified/weave-linux-desktop"
+          test "$(sha256sum "$binary" | cut -d ' ' -f1)" = "$(cat /fixture/elf.sha256)"
+          ldd "$binary" | tee "$work/dynamic-libraries.txt"
+          if grep -Fq 'not found' "$work/dynamic-libraries.txt"; then exit 1; fi
+          cd "$work/source"
+          export WEAVE_CURRENT_BINARY="$binary" WEAVE_CURRENT_INSTALLER="$work/verified/install-local.py"
+          dbus-run-session -- xvfb-run -a -s '-screen 0 1280x900x24' bash linux/ui/test-install.sh
+          mkdir -p linux/ui/target/debug
+          install -m 755 "$binary" linux/ui/target/debug/weave-linux-desktop
+          cmp "$binary" linux/ui/target/debug/weave-linux-desktop
+          dbus-run-session -- xvfb-run -a -s '-screen 0 1280x900x24' bash linux/ui/test-a11y.sh
+          echo "WEAVE_DISTRO_PORTABLE_NATIVE_OK $distro $(cat /fixture/archive.sha256) $(cat /fixture/elf.sha256) network-none rootless"
+          RUNNER
+          bash -n "$out/run-cross-distro.sh"
+          chmod 755 "$out/run-cross-distro.sh"
+      - name: Fedora 45 official runtime, same verified x64 bundle
+        run: |
+          set -euo pipefail
+          src=quay.io/fedora/fedora:45
+          docker pull --platform linux/amd64 "$src"
+          digest="$(docker image inspect "$src" --format '{{index .RepoDigests 0}}')"
+          [[ "$digest" =~ ^quay\.io/fedora/fedora@sha256:[0-9a-f]{64}$ ]]
+          echo "WEAVE_DISTRO_BASE fedora $digest"
+          out="$RUNNER_TEMP/linux-distro-fixture"
+          docker build --build-arg BASE="$digest" --build-arg DISTRO=fedora -t weave-fedora-r47-fixture -f "$out/Dockerfile" "$out"
+          docker run --rm --network none --cap-drop ALL --security-opt=no-new-privileges --pids-limit 256 --memory 1200m \
+            --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=768m --mount "type=bind,source=$out,target=/fixture,readonly" \
+            weave-fedora-r47-fixture bash /fixture/run-cross-distro.sh fedora | tee "$RUNNER_TEMP/weave-fedora-native.log"
+      - name: Arch official weekly runtime, same verified x64 bundle
+        if: success() || failure()
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/linux-distro-fixture"
+          test -f "$out/run-cross-distro.sh" -a -f "$out/current.tar.gz"
+          src=docker.io/library/archlinux:base-20261227.0.654923
+          docker pull --platform linux/amd64 "$src"
+          digest="$(docker image inspect "$src" --format '{{index .RepoDigests 0}}')"
+          [[ "$digest" =~ ^(docker\.io/library/)?archlinux@sha256:[0-9a-f]{64}$ ]]
+          echo "WEAVE_DISTRO_BASE arch $digest"
+          docker build --build-arg BASE="$digest" --build-arg DISTRO=arch -t weave-arch-r47-fixture -f "$out/Dockerfile" "$out"
+          docker run --rm --network none --cap-drop ALL --security-opt=no-new-privileges --pids-limit 256 --memory 1200m \
+            --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=768m --mount "type=bind,source=$out,target=/fixture,readonly" \
+            weave-arch-r47-fixture bash /fixture/run-cross-distro.sh arch | tee "$RUNNER_TEMP/weave-arch-native.log"
+      - name: Exact cross-distro native closure
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/linux-distro-fixture"
+          for distro in fedora arch; do
+            log="$RUNNER_TEMP/weave-$distro-native.log"
+            grep -Fx "WEAVE_DISTRO_PORTABLE_NATIVE_OK $distro $(cat "$out/archive.sha256") $(cat "$out/elf.sha256") network-none rootless" "$log"
+            grep -Fq WEAVE_LOCAL_INSTALL_OK "$log"
+            grep -Fxq WEAVE_ATSPI_NATIVE_CLOSE_OK "$log"
+            grep -Fxq WEAVE_CATALOG_REVIEW_NATIVE_TWO_PHASES_OK "$log"
+          done
+          echo 'WEAVE_CROSS_DISTRO_R47_ACTUAL_GREEN x64-only same-archive no-network no-production-core'
