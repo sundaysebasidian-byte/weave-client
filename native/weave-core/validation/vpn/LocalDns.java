@@ -26,7 +26,8 @@ import javax.net.ssl.SSLContext;
 // The client and server both run inside the disposable AVD. The two tests
 // use the exact same temporary certificate as the external loopback fixture.
 final class LocalDns implements AutoCloseable {
-    private final ServerSocket listener;
+    private final ServerSocket dot;
+    private final ServerSocket doh;
     private final ExecutorService workers = Executors.newFixedThreadPool(2);
     private final Future<Boolean> first;
     private final Future<Boolean> second;
@@ -48,18 +49,20 @@ final class LocalDns implements AutoCloseable {
         keys.init(identity, pass);
         SSLContext context = SSLContext.getInstance("TLS");
         context.init(keys.getKeyManagers(), null, null);
-        listener = context.getServerSocketFactory().createServerSocket(0, 2, InetAddress.getByName("127.0.0.1"));
-        listener.setSoTimeout(8000);
-        first = workers.submit(() -> serve(domains));
-        second = workers.submit(() -> serve(domains));
+        InetAddress addr = InetAddress.getByName("127.0.0.1");
+        dot = context.getServerSocketFactory().createServerSocket(0, 1, addr);
+        doh = context.getServerSocketFactory().createServerSocket(0, 1, addr);
+        first = workers.submit(() -> serve(dot, domains));
+        second = workers.submit(() -> serve(doh, domains));
     }
 
-    int port() { return listener.getLocalPort(); }
+    int dotPort() { return dot.getLocalPort(); }
+    int dohPort() { return doh.getLocalPort(); }
 
     void verify() throws Exception {
         boolean a = first.get(8, TimeUnit.SECONDS);
         boolean b = second.get(8, TimeUnit.SECONDS);
-        if (a == b) throw new AssertionError("expected one DoH and one DoT connection");
+        if (a || !b) throw new AssertionError("expected one DoH and one DoT connection");
     }
 
     private int postLength(DataInputStream in) throws IOException {
@@ -70,7 +73,7 @@ final class LocalDns implements AutoCloseable {
             if (n >= 4 && header.substring(n-4).equals("\r\n\r\n")) {
                 String[] lines = header.toString().split("\r\n");
                 if (!lines[0].equals("POST /dns-query HTTP/1.1") ||
-                    !lines[1].equals("Host: resolver.test:" + port())) throw new IOException("DoH route");
+                    !lines[1].equals("Host: resolver.test:" + dohPort())) throw new IOException("DoH route");
                 for (String line : lines) {
                     if (line.startsWith("Content-Length: ")) return Integer.parseInt(line.substring(16));
                 }
@@ -80,7 +83,8 @@ final class LocalDns implements AutoCloseable {
         throw new IOException("bad DoH request");
     }
 
-    private boolean serve(int domains) throws IOException {
+    private boolean serve(ServerSocket listener, int domains) throws IOException {
+        listener.setSoTimeout(8000);
         try (Socket tls = listener.accept()) {
             tls.setSoTimeout(8000);
             tls.setTcpNoDelay(true);
@@ -121,11 +125,15 @@ final class LocalDns implements AutoCloseable {
                 out.write(buffer.toByteArray());
             }
             return http;
+        } catch (IOException error) {
+            android.util.Log.e("WeaveTunTest", "Local TLS server", error);
+            throw error;
         }
     }
 
     public void close() throws IOException {
-        listener.close();
+        dot.close();
+        doh.close();
         workers.shutdownNow();
     }
 }

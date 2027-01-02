@@ -94,6 +94,7 @@ public final class DnsTls {
             }
             return tls;
         } catch (IOException | RuntimeException error) {
+            if (protectTls != null) System.out.println("TUN_HANDSHAKE failed=" + error.getClass().getSimpleName());
             raw.close();
             throw error;
         }

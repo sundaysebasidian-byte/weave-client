@@ -159,13 +159,13 @@ public final class VpnProbe extends Activity {
                         try {
                             Network network = waitForAdapter();
                             Log.i(TAG, "TUN_PROVIDER host-loopback");
-                            test(device.getFd(), network, "10.0.2.2", port, seconds);
+                            test(device.getFd(), network, "10.0.2.2", port, port, seconds);
                             require(secure.get() == 2, "expected one protected socket per encrypted upstream");
                             if (seconds == 0) {
                                 require(approved.get() == 6, "TCP, UDP and DNS protection");
                                 Log.i(TAG, "TUN_PROVIDER device-loopback");
                                 try (LocalDns peer = new LocalDns(getAssets(), DOMAINS)) {
-                                    test(device.getFd(), network, "127.0.0.1", peer.port(), seconds);
+                                    test(device.getFd(), network, "127.0.0.1", peer.dotPort(), peer.dohPort(), seconds);
                                     peer.verify();
                                 }
                             }
@@ -426,7 +426,7 @@ public final class VpnProbe extends Activity {
         }
     }
 
-    private static void test(int fd, Network net, String host, int port, int seconds) throws Exception {
+    private static void test(int fd, Network net, String host, int dotPort, int dohPort, int seconds) throws Exception {
         ExecutorService tasks = Executors.newFixedThreadPool(5);
         InetAddress local = InetAddress.getByName("127.0.0.1");
         try (DatagramSocket dns = new DatagramSocket(0, local);
@@ -476,8 +476,8 @@ public final class VpnProbe extends Activity {
             });
             String rules = "DNS,127.0.0.1:" + dns.getLocalPort() + ",A\nDNS-REAL,+.real.test"
                 + "\nDNS-REAL,+.doh.test\nDNS-REAL,+.dot.test"
-                + "\nDNS-POLICY,+.doh.test," + host + ":" + port + ",DUAL,DOH,resolver.test,/dns-query"
-                + "\nDNS-POLICY,+.dot.test," + host + ":" + port + ",DUAL,DOT,resolver.test"
+                + "\nDNS-POLICY,+.doh.test," + host + ":" + dohPort + ",DUAL,DOH,resolver.test,/dns-query"
+                + "\nDNS-POLICY,+.dot.test," + host + ":" + dotPort + ",DUAL,DOT,resolver.test"
                 + "\nDOMAIN,item.test,DIRECT\nMATCH,REJECT";
             long handle = open(rules.getBytes(StandardCharsets.US_ASCII));
             require(handle != 0, "engine open");
