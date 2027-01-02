@@ -143,7 +143,7 @@ impl Host {
 impl Policy {
     pub(crate) fn install_sockets(&mut self, sockets: crate::sockets::Sockets) {
         if let Some(resolver) = &mut self.resolver {
-            resolver.sockets = sockets.clone();
+            resolver.install_sockets(sockets.clone());
         }
         self.sockets = sockets;
     }
@@ -188,6 +188,7 @@ impl Policy {
         };
         let mut labels = HashMap::from([("DIRECT", 0), ("REJECT", 1)]);
         let mut in_rules = false;
+        let mut bootstrap = None;
         for (i, raw) in text.lines().enumerate() {
             let bad = InvalidLine(i + 1);
             let line = raw.trim();
@@ -198,13 +199,22 @@ impl Policy {
                 return Err(bad);
             }
             let parts = line.split(',').map(str::trim).collect::<Vec<_>>();
-            if let ["DNS", server, mode, options @ ..] = parts.as_slice() {
+            if let [kind @ ("DNS" | "DNS-BOOTSTRAP"), server, mode, options @ ..] = parts.as_slice()
+            {
                 if in_rules || policy.resolver.is_some() {
                     return Err(bad);
                 }
-                let endpoint = server.parse().map_err(|_| bad)?;
-                policy.resolver =
-                    Some(crate::Resolver::new(endpoint, mode, options, tls.clone()).ok_or(bad)?);
+                if *kind == "DNS-BOOTSTRAP" && bootstrap.is_some() {
+                    return Err(bad);
+                }
+                let resolver =
+                    crate::Resolver::new(server, mode, options, tls.clone(), bootstrap.take())
+                        .ok_or(bad)?;
+                if *kind == "DNS-BOOTSTRAP" {
+                    bootstrap = Some(Box::new(resolver));
+                } else {
+                    policy.resolver = Some(resolver);
+                }
                 continue;
             }
             if matches!(
@@ -317,7 +327,7 @@ impl Policy {
                 _ => return Err(bad),
             }
         }
-        if policy.default.line == usize::MAX {
+        if policy.default.line == usize::MAX || bootstrap.is_some() {
             return Err(InvalidLine(text.lines().count() + 1));
         }
         Ok(policy)

@@ -1,8 +1,9 @@
 //! Only combine encrypted DNS queries that were already waiting for a busy endpoint.
 //! The first waiter owns the write. Other callers never share its TLS handle.
-use super::{invalid, packet, read_frame, remaining, stream, Permit, Reply, Secure, MAX_ACTIVE};
+use super::{
+    invalid, packet, read_frame, remaining, stream, Permit, Query, Reply, Secure, MAX_ACTIVE,
+};
 use std::io::{self, ErrorKind};
-use std::net::SocketAddr;
 use std::sync::mpsc;
 use std::time::Instant;
 
@@ -39,7 +40,7 @@ impl Secure {
 
     pub(super) fn acquire(
         &self,
-        server: SocketAddr,
+        server: &Query<'_>,
         name: &str,
         kind: Option<u16>,
         deadline: Instant,
@@ -122,7 +123,7 @@ impl Secure {
     // same connection cap and deadline as individually submitted questions.
     pub(in crate::dns) fn queued(
         &self,
-        server: SocketAddr,
+        server: &Query<'_>,
         names: &[(&str, Option<u16>)],
         deadline: Instant,
     ) -> io::Result<Vec<Reply>> {
@@ -150,7 +151,7 @@ impl Secure {
 
     fn exchange_batch<'a>(
         &self,
-        server: SocketAddr,
+        server: &Query<'_>,
         names: impl Iterator<Item = (&'a str, Option<u16>)>,
         deadline: Instant,
     ) -> io::Result<Vec<Reply>> {

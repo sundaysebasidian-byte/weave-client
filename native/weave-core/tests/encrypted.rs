@@ -1141,3 +1141,160 @@ fn silent_tun_and_mixed_listener_release_idle_tls_without_flushing_answers() {
     assert_eq!(count, 3);
     assert_eq!(tun.dns_stats().unwrap().tls_opened, 3);
 }
+
+#[test]
+fn encrypted_urls_bootstrap_only_the_service_name_and_share_idle_streams() {
+    use std::net::UdpSocket;
+    use std::time::Duration;
+    let server = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    server
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .unwrap();
+    let upstream = server.local_addr().unwrap();
+    let text = format!(
+        "DNS-BOOTSTRAP,{upstream},A\n\
+         DNS,https://Resolver.Test:9443/dns-query,A\n\
+         DNS-POLICY,alias.test,https://resolver.test:9443/dns-query,AAAA\n\
+         DNS-POLICY,+.dot.test,tls://resolver.test:9443,A\n\
+         MATCH,REJECT"
+    );
+    let initial = Policy::compile_with_tls(&text, Some(Arc::new(Fixture("")))).unwrap();
+    let resolver = initial.resolver().unwrap();
+    let answer = server.try_clone().unwrap();
+    let worker = std::thread::spawn(move || {
+        let mut q = [0; 512];
+        let (size, source) = answer.recv_from(&mut q).unwrap();
+        assert_eq!(&q[12..size], b"\x08resolver\x04test\0\0\x01\0\x01");
+        let mut reply = q[..size].to_vec();
+        reply[2..4].copy_from_slice(&[0x81, 0x80]);
+        reply[7] = 1;
+        reply.extend([192, 12, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 127, 0, 0, 1]);
+        answer.send_to(&reply, source).unwrap();
+    });
+    for name in [
+        "content.test",
+        "alias.test",
+        "first.dot.test",
+        "second.dot.test",
+    ] {
+        let ips = resolver.resolve(name).unwrap();
+        assert_eq!(ips[0].is_ipv6(), name == "alias.test");
+    }
+    worker.join().unwrap();
+    let stats = resolver.stats();
+    assert_eq!(
+        (
+            stats.tls_opened,
+            stats.tls_reused,
+            stats.tls_idle,
+            stats.entries
+        ),
+        (2, 2, 2, 4)
+    );
+    assert_eq!(stats.udp_queries, 0);
+    let b = resolver.bootstrap_stats().unwrap();
+    assert_eq!((b.udp_queries, b.hits, b.entries), (1, 1, 1));
+    server.set_nonblocking(true).unwrap();
+    assert_eq!(
+        server.recv(&mut [0; 512]).unwrap_err().kind(),
+        ErrorKind::WouldBlock
+    );
+    let mut core = weave_core::Core::bind(0, initial, 8).unwrap();
+    core.reload_rules(&text).unwrap();
+    assert_eq!(core.dns_stats().unwrap().tls_idle, 2);
+    let other = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let changed = text.replace(
+        &upstream.to_string(),
+        &other.local_addr().unwrap().to_string(),
+    );
+    core.reload_rules(&changed).unwrap();
+    assert_eq!(core.dns_stats().unwrap().tls_idle, 0);
+    core.stop().unwrap();
+}
+
+#[test]
+fn url_identity_and_bootstrap_are_explicit() {
+    let compile = |text: &str| {
+        Policy::compile_with_tls(
+            &format!("{text}\nMATCH,REJECT"),
+            Some(Arc::new(Fixture(""))),
+        )
+    };
+    for text in [
+        "DNS,https://1.1.1.1/dns-query,DUAL",
+        "DNS,tls://[2001:db8::1],A",
+        "DNS,https://[::1]:8443/dns-query?profile=1,AAAA",
+        "DNS-BOOTSTRAP,tls://127.0.0.1:8853,A\nDNS,tls://resolver.test,A",
+        "DNS-BOOTSTRAP,127.0.0.1:5353,A,TCP\nDNS,https://dns.google/dns-query,DUAL",
+    ] {
+        assert!(compile(text).is_ok(), "{text}");
+        assert!(Policy::compile(&format!("{text}\nMATCH,REJECT")).is_err());
+    }
+    for text in [
+        "DNS,https://resolver.test/dns-query,A",
+        "DNS-BOOTSTRAP,tls://resolver.test,A\nDNS,tls://resolver.test,A",
+        "DNS-BOOTSTRAP,127.0.0.1:53,A",
+        "DNS-BOOTSTRAP,127.0.0.1:53,A\nDNS-BOOTSTRAP,127.0.0.2:53,A\nDNS,tls://resolver.test,A",
+        "DNS-BOOTSTRAP,127.0.0.1:53,A\nDNS,https://user@resolver.test/dns-query,A",
+        "DNS,https://1.1.1.1:0/dns-query,A",
+        "DNS,tls://[::1]:65536,A",
+        "DNS,tls://::1,A",
+        "DNS,tls://[1.1.1.1],A",
+        "DNS,https://1.1.1.1:+443,A",
+        "DNS,https://1.1.1.1:443:443/dns-query,A",
+        "DNS-BOOTSTRAP,1.1.1.1,A\nDNS,tls://bad_name.test,A",
+        "DNS,udp://1.1.1.1:53/dns-query,A",
+        "DNS-BOOTSTRAP,127.0.0.1:53,A\nDNS,udp://resolver.test,A",
+        "DNS,https://1.1.1.1/#x,A",
+        "DNS,https://1.1.1.1//other,A",
+        "DNS,tls://1.1.1.1/dns-query,A",
+        "DNS,tls://0.0.0.0,A",
+        "DNS,https://[ff02::1]/dns-query,A",
+        "DNS,https://1.1.1.1/dns-query,A,UDP",
+    ] {
+        assert!(compile(text).is_err(), "{text}");
+    }
+}
+
+#[test]
+fn failed_bootstrap_never_resolves_client_names_in_plaintext() {
+    use std::net::UdpSocket;
+    use std::time::Duration;
+    let server = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    server
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .unwrap();
+    let config = format!(
+        "DNS-BOOTSTRAP,udp://{},A\nDNS,tls://resolver.test:9443,A\nMATCH,REJECT",
+        server.local_addr().unwrap()
+    );
+    let policy = Policy::compile_with_tls(&config, Some(Arc::new(Fixture("")))).unwrap();
+    let resolver = policy.resolver().unwrap();
+    std::thread::scope(|scope| {
+        let reply = scope.spawn(|| {
+            let mut q = [0; 512];
+            let (size, source) = server.recv_from(&mut q).unwrap();
+            assert_eq!(&q[12..size], b"\x08resolver\x04test\0\0\x01\0\x01");
+            q[2..4].copy_from_slice(&[0x81, 0x80]);
+            q[7] = 1;
+            q[size..size + 16]
+                .copy_from_slice(&[192, 12, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 0, 0, 0, 0]);
+            server.send_to(&q[..size + 16], source).unwrap();
+        });
+        assert_eq!(
+            resolver.resolve("content.test").unwrap_err().kind(),
+            ErrorKind::NotFound
+        );
+        reply.join().unwrap();
+    });
+    let s = resolver.stats();
+    assert_eq!(
+        (s.entries, s.tls_opened, s.errors, s.tls_active),
+        (0, 0, 1, 0)
+    );
+    server.set_nonblocking(true).unwrap();
+    assert_eq!(
+        server.recv(&mut [0; 512]).unwrap_err().kind(),
+        ErrorKind::WouldBlock
+    );
+}

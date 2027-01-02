@@ -71,7 +71,7 @@ impl Resolver {
             }
             ["DNS-REAL", pattern] => self.real.insert(pattern, ()),
             ["DNS-POLICY", pattern, address, mode, options @ ..] => {
-                let candidate = Upstream::new(address.parse().ok()?, options, tls)?;
+                let candidate = Upstream::parse(address, options, tls, self.bootstrap.is_some())?;
                 let id = if let Some(index) = self
                     .upstreams
                     .iter()

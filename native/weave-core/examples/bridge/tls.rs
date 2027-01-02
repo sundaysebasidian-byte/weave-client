@@ -356,7 +356,51 @@ pub unsafe extern "C" fn weave_lab_probe_tls_v2(port: u16, tls: *const Callbacks
         println!("TLS_IP {proto} vpn=off v4=2 v6=2 opened=2 reused=2 mismatched_ip=rejected");
         println!("TLS_OK {proto} queries=18 hits=8 tcp=16 udp=1 wrong_name=rejected untrusted=rejected stall=bounded cleartext=0");
     }
+    encrypted_endpoints(unsafe { *tls }, port);
     weave_lab_stop()
+}
+
+fn encrypted_endpoints(tls: Callbacks, port: u16) {
+    let cfg = format!(
+        "DNS-BOOTSTRAP,{}:{port},A,DOT,resolver.test\n\
+         DNS,https://Resolver.Test:{port}/dns-query,A\n\
+         DNS-POLICY,*.dot.test,tls://resolver.test:{port},A\n\
+         MATCH,REJECT",
+        fixture_ip()
+    );
+    let policy =
+        weave_core::Policy::compile_with_tls(&cfg, Some(std::sync::Arc::new(tls))).unwrap();
+    let resolver = policy.resolver().unwrap();
+    for name in ["one.test", "two.test", "one.dot.test", "two.dot.test"] {
+        assert_eq!(
+            resolver.resolve(name).unwrap().as_ref(),
+            &[std::net::IpAddr::from(LOCAL)]
+        );
+    }
+    let s = resolver.stats();
+    let b = resolver.bootstrap_stats().unwrap();
+    assert_eq!(
+        (
+            s.tls_opened,
+            s.tls_reused,
+            s.doh_queries,
+            s.dot_queries,
+            s.entries
+        ),
+        (2, 2, 2, 2, 4)
+    );
+    assert_eq!(
+        (b.tls_opened, b.dot_queries, b.hits, b.entries),
+        (1, 1, 1, 1)
+    );
+    assert_eq!(
+        s.udp_queries + s.tcp_queries + b.udp_queries + b.tcp_queries,
+        0
+    );
+    resolver.trim_memory();
+    let (s, b) = (resolver.stats(), resolver.bootstrap_stats().unwrap());
+    assert_eq!(s.entries + b.entries + s.tls_idle + b.tls_idle, 0);
+    println!("TLS_URLS bootstrap=1 doh=2 dot=2 opened=3 reused=2 cleartext=0 trimmed=1");
 }
 
 // Build IPv4 datagrams independently of the packet parser under test.

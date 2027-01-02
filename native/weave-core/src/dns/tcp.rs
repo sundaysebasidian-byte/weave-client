@@ -88,7 +88,7 @@ impl Query<'_> {
     ) -> io::Result<[Reply; 2]> {
         let pair = stream::Pair::new(name)?;
         {
-            let mut state = self.state.lock().unwrap();
+            let mut state = self.resolver.state.lock().unwrap();
             state.stats.tcp_queries += 2;
             state.stats.tcp_pipelined += 1;
         }
@@ -107,7 +107,7 @@ impl Query<'_> {
     ) -> io::Result<Reply> {
         let mut request = Vec::new();
         stream::push(&mut request, id, name, kind);
-        self.state.lock().unwrap().stats.tcp_queries += 1;
+        self.resolver.state.lock().unwrap().stats.tcp_queries += 1;
         self.transaction(idle, &request, deadline, |reader| {
             stream::read_reply(reader, id, name, kind)
         })
@@ -127,7 +127,7 @@ impl Query<'_> {
                 .resume(request, deadline)
                 .and_then(|()| reader.fill_buf().map(|data| !data.is_empty()));
             if stream::reply_started(ready)? {
-                self.state.lock().unwrap().stats.tcp_reused += 1;
+                self.resolver.state.lock().unwrap().stats.tcp_reused += 1;
                 stream = Some(reader);
             }
         }
@@ -135,10 +135,11 @@ impl Query<'_> {
             reader
         } else {
             let socket = self
+                .resolver
                 .sockets
-                .tcp(self.upstream.server, remaining(deadline)?)?;
+                .tcp(self.upstream.server.numeric(), remaining(deadline)?)?;
             socket.set_nodelay(true)?;
-            self.state.lock().unwrap().stats.tcp_opened += 1;
+            self.resolver.state.lock().unwrap().stats.tcp_opened += 1;
             let mut connection = Connection { socket, deadline };
             connection.send(request, deadline)?;
             BufReader::with_capacity(2048, connection)

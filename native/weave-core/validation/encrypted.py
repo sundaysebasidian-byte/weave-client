@@ -155,6 +155,11 @@ class Handler(socketserver.BaseRequestHandler):
                     else:
                         assert kind in (1, 28)
                         addr = socket.inet_aton("127.0.0.1") if kind == 1 else bytes(15) + b"\1"
+                    if q[12:-4] == b"\x08resolver\x04test\0":
+                        assert kind == 1 and not http and stream.requested == "resolver.test"
+                        self.server.count("bootstrap")
+                        if sys.argv[1:] == ["android-loopback"]:
+                            addr = socket.inet_aton("10.0.2.2")
                     data = (q[:2] + b"\x81\x80\0\1\0\1" + q[8:]
                             + struct.pack(">HHHIH", 0xc00c, kind, 1, 120, len(addr)) + addr)
                     if not http:
@@ -302,10 +307,11 @@ if __name__ == "__main__":
         expected = 9 + 14 + 66 + 2 + 16 + 128 + CYCLES
         handshakes = server.counts.pop("authenticated")
         span = 30 if CYCLES % 60 == 0 else 1
-        assert 8 + CYCLES // span <= handshakes <= 46 + CYCLES // span
+        assert 11 + CYCLES // span <= handshakes <= 49 + CYCLES // span
         for kind in RECORDS:
             for proto in ("DoH", "DoT"):
                 assert server.counts.pop(proto + str(kind)) == 1
-        assert server.counts == {"DoH1": expected+20, "DoH28": expected, "DoT1": expected+20, "DoT28": expected,
+        assert server.counts == {"DoH1": expected+22, "DoH28": expected, "DoT1": expected+23, "DoT28": expected,
+                                 "bootstrap": 1,
                                  "ip_authenticated": 4, "ip_rejected": 2, "ipv4_host": 2, "ipv6_host": 2,
                                  "wrong.test": 2, "untrusted.test": 2, "stall.test": 2}

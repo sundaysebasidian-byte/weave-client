@@ -3,7 +3,7 @@ mod batch;
 mod http;
 use super::packet::{self, Reply};
 use super::stream::{self, invalid, read_frame, Pair};
-use super::{remaining, IDLE};
+use super::{remaining, Query, IDLE};
 use batch::Admission;
 use http::http_answer;
 use std::io::{self, BufRead, BufReader, Read};
@@ -166,16 +166,17 @@ impl Secure {
         Ok(None)
     }
 
-    fn start(&self, server: SocketAddr, request: &[u8], deadline: Instant) -> io::Result<Session> {
+    fn start(&self, server: &Query<'_>, request: &[u8], deadline: Instant) -> io::Result<Session> {
         if let Some(s) = self.reuse(request, deadline)? {
             return Ok(s);
         }
         self.open(server, request, deadline)
     }
 
-    fn open(&self, server: SocketAddr, request: &[u8], deadline: Instant) -> io::Result<Session> {
+    fn open(&self, server: &Query<'_>, request: &[u8], deadline: Instant) -> io::Result<Session> {
+        let endpoint = server.endpoint(&self.name, deadline)?;
         remaining(deadline)?;
-        let stream = self.tls.request(server, &self.name, request, deadline)?;
+        let stream = self.tls.request(endpoint, &self.name, request, deadline)?;
         self.pool.lock().unwrap().opened += 1;
         Ok(Session {
             reader: BufReader::with_capacity(2048, stream),
@@ -186,7 +187,7 @@ impl Secure {
 
     pub fn pair(
         &self,
-        server: SocketAddr,
+        server: &Query<'_>,
         name: &str,
         deadline: Instant,
     ) -> io::Result<[Reply; 2]> {
@@ -229,7 +230,7 @@ impl Secure {
 
     fn http_questions(
         &self,
-        server: SocketAddr,
+        server: &Query<'_>,
         path: &str,
         questions: &[(&str, u16)],
         deadline: Instant,
@@ -304,7 +305,7 @@ impl Secure {
     }
     pub fn exchange(
         &self,
-        server: SocketAddr,
+        server: &Query<'_>,
         id: [u8; 2],
         name: &str,
         kind: u16,

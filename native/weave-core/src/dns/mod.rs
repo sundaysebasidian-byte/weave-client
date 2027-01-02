@@ -1,5 +1,7 @@
 //! Opt-in stub resolver. A single bounded cache per policy generation, including split DNS.
 mod cache;
+mod endpoint;
+use endpoint::Server;
 mod packet;
 use cache::State;
 pub(crate) use packet::records::{supported as record_kind, RecordAnswer};
@@ -12,7 +14,7 @@ use packet::{Reply, A, AAAA};
 pub use secure::{DnsTls, TlsStream};
 use std::collections::HashMap;
 use std::io::{self, ErrorKind};
-use std::net::{IpAddr, SocketAddr};
+use std::net::IpAddr;
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -76,7 +78,7 @@ struct Flight {
 }
 
 struct Upstream {
-    server: SocketAddr,
+    server: Server,
     protocol: Protocol,
 }
 
@@ -106,24 +108,6 @@ impl Route {
 }
 
 impl Upstream {
-    pub(crate) fn new(
-        server: SocketAddr,
-        options: &[&str],
-        tls: Option<Arc<dyn DnsTls>>,
-    ) -> Option<Self> {
-        if server.ip().is_unspecified() || server.ip().is_multicast() || server.port() == 0 {
-            return None;
-        }
-        Some(Self {
-            server,
-            protocol: match options {
-                [] | ["UDP"] => Protocol::Udp,
-                ["TCP"] => Protocol::Tcp(tcp::Idle::default()),
-                _ => Protocol::Encrypted(Box::new(secure::Secure::parse(options, tls?)?)),
-            },
-        })
-    }
-
     fn same(&self, other: &Self) -> bool {
         self.server == other.server
             && match (&self.protocol, &other.protocol) {
@@ -144,6 +128,7 @@ pub struct Resolver {
     pub(crate) sockets: crate::sockets::Sockets,
     pub(crate) listener: Option<crate::ready::Waker>,
     upstreams: Vec<Upstream>,
+    bootstrap: Option<Box<Resolver>>,
     default: Route,
     routes: routes::Patterns<Route>,
     mode: Option<AddressMode>,
@@ -154,16 +139,18 @@ pub struct Resolver {
 
 impl Resolver {
     pub(crate) fn new(
-        server: SocketAddr,
+        server: &str,
         mode: &str,
         options: &[&str],
         tls: Option<Arc<dyn DnsTls>>,
+        bootstrap: Option<Box<Self>>,
     ) -> Option<Self> {
         Some(Self {
             sockets: crate::sockets::Sockets::default(),
             listener: None,
             default: Route::new(0, mode)?,
-            upstreams: vec![Upstream::new(server, options, tls)?],
+            upstreams: vec![Upstream::parse(server, options, tls, bootstrap.is_some())?],
+            bootstrap,
             routes: routes::Patterns::default(),
             mode: None,
             real: routes::Patterns::default(),
@@ -172,15 +159,42 @@ impl Resolver {
         })
     }
 
+    pub(crate) fn install_sockets(&mut self, sockets: crate::sockets::Sockets) {
+        if let Some(bootstrap) = &mut self.bootstrap {
+            bootstrap.sockets = sockets.clone();
+        }
+        self.sockets = sockets;
+    }
+
+    pub fn bootstrap_stats(&self) -> Option<DnsStats> {
+        self.bootstrap.as_ref().map(|resolver| resolver.stats())
+    }
+
     pub(crate) fn provider(&self) -> Option<Arc<dyn DnsTls>> {
-        self.upstreams.iter().find_map(|u| match &u.protocol {
-            Protocol::Encrypted(s) => Some(s.tls.clone()),
-            _ => None,
-        })
+        self.upstreams
+            .iter()
+            .find_map(|u| match &u.protocol {
+                Protocol::Encrypted(s) => Some(s.tls.clone()),
+                _ => None,
+            })
+            .or_else(|| self.bootstrap.as_ref()?.provider())
     }
 
     pub(crate) fn inherit_idle(&mut self, from: &Self) {
+        let bootstrap_unchanged = match (&mut self.bootstrap, &from.bootstrap) {
+            (Some(new), Some(old))
+                if new.default.kind == old.default.kind
+                    && new.upstreams[0].same(&old.upstreams[0]) =>
+            {
+                new.inherit_idle(old);
+                true
+            }
+            _ => false,
+        };
         for next in &mut self.upstreams {
+            if matches!(next.server, Server::Named(_)) && !bootstrap_unchanged {
+                continue;
+            }
             if let Some(previous) = from.upstreams.iter().find(|old| old.same(next)) {
                 if let (Protocol::Encrypted(new), Protocol::Encrypted(old)) =
                     (&mut next.protocol, &previous.protocol)
@@ -195,6 +209,7 @@ impl Resolver {
         self.upstreams
             .iter()
             .any(|u| !matches!(u.protocol, Protocol::Udp))
+            || self.bootstrap.as_ref().is_some_and(|r| r.has_streams())
     }
 
     /// Only discard unused connections. A stream leased to a query is
@@ -213,6 +228,7 @@ impl Resolver {
                 Protocol::Tcp(idle) => idle.expire(now),
                 Protocol::Udp => None,
             })
+            .chain(self.bootstrap.as_ref().and_then(|r| r.expire_idle(now)))
             .min();
         if next.is_some() && self.listener.is_some() {
             self.state.lock().unwrap().expiry_scheduled = true;
@@ -224,6 +240,9 @@ impl Resolver {
     /// Static host overrides, active queries and counters survive.
     pub fn trim_memory(&self) {
         self.state.lock().unwrap().trim_memory();
+        if let Some(bootstrap) = &self.bootstrap {
+            bootstrap.trim_memory();
+        }
         for upstream in &self.upstreams {
             match &upstream.protocol {
                 Protocol::Encrypted(secure) => secure.trim_memory(),
@@ -301,8 +320,7 @@ impl Resolver {
         let route = self.routes.get(&key.name).unwrap_or(self.default);
         let result = Query {
             upstream: &self.upstreams[route.endpoint],
-            sockets: &self.sockets,
-            state: &self.state,
+            resolver: self,
         }
         .records(&key.name, kind, deadline);
         let mut state = self.state.lock().unwrap();
@@ -353,8 +371,7 @@ impl Resolver {
         let route = self.routes.get(name).unwrap_or(self.default);
         let result = Query {
             upstream: &self.upstreams[route.endpoint],
-            sockets: &self.sockets,
-            state: &self.state,
+            resolver: self,
         }
         .query(name, route.kind, deadline);
         self.publish(name, result)
@@ -422,12 +439,11 @@ impl Resolver {
         }
         drop(state);
         let query = Query {
-            sockets: &self.sockets,
+            resolver: self,
             upstream,
-            state: &self.state,
         };
         let mut replies = secure
-            .queued(upstream.server, &families, deadline)
+            .queued(&query, &families, deadline)
             .map(Vec::into_iter);
         let mut answers = Vec::with_capacity(names.len());
         for (name, kind) in families {
@@ -473,9 +489,8 @@ fn answer(start: Instant, (ips, ttl, nxdomain): Family) -> Answer {
 }
 
 struct Query<'a> {
-    sockets: &'a crate::sockets::Sockets,
+    resolver: &'a Resolver,
     upstream: &'a Upstream,
-    state: &'a Mutex<State>,
 }
 
 impl Query<'_> {
@@ -491,7 +506,7 @@ impl Query<'_> {
                 }
                 Protocol::Encrypted(secure) => {
                     {
-                        let mut state = self.state.lock().unwrap();
+                        let mut state = self.resolver.state.lock().unwrap();
                         if secure.path.is_some() {
                             state.stats.doh_queries += 2;
                         } else {
@@ -499,7 +514,7 @@ impl Query<'_> {
                             state.stats.dot_pipelined += 1;
                         }
                     }
-                    let [a, b] = secure.pair(self.upstream.server, name, deadline)?;
+                    let [a, b] = secure.pair(self, name, deadline)?;
                     (self.follow(a, A, deadline), self.follow(b, AAAA, deadline))
                 }
                 Protocol::Udp => std::thread::scope(|scope| {
@@ -566,21 +581,21 @@ impl Query<'_> {
             }
             Protocol::Encrypted(secure) => {
                 let id = if secure.path.is_some() {
-                    self.state.lock().unwrap().stats.doh_queries += 1;
+                    self.resolver.state.lock().unwrap().stats.doh_queries += 1;
                     [0, 0]
                 } else {
-                    self.state.lock().unwrap().stats.dot_queries += 1;
+                    self.resolver.state.lock().unwrap().stats.dot_queries += 1;
                     crate::random::bytes()?
                 };
-                return secure.exchange(self.upstream.server, id, name, kind, deadline);
+                return secure.exchange(self, id, name, kind, deadline);
             }
             Protocol::Udp => (),
         }
         let id = crate::random::bytes()?;
         let q = packet::question(id, name, kind);
-        let udp = self.sockets.udp(self.upstream.server)?;
+        let udp = self.resolver.sockets.udp(self.upstream.server.numeric())?;
         udp.set_write_timeout(Some(remaining(deadline)?))?;
-        self.state.lock().unwrap().stats.udp_queries += 1;
+        self.resolver.state.lock().unwrap().stats.udp_queries += 1;
         udp.send(&q)?;
         let mut packet = [0; 513];
         loop {
@@ -627,7 +642,14 @@ mod tests {
     fn a_coalesced_query_can_leave_before_the_original_deadline() {
         let socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         socket.set_read_timeout(Some(TIMEOUT)).unwrap();
-        let resolver = Resolver::new(socket.local_addr().unwrap(), "A", &[], None).unwrap();
+        let resolver = Resolver::new(
+            &socket.local_addr().unwrap().to_string(),
+            "A",
+            &[],
+            None,
+            None,
+        )
+        .unwrap();
         let name = "pending.test";
         std::thread::scope(|scope| {
             let original = scope.spawn(|| resolver.resolve(name));
