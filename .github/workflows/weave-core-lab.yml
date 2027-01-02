@@ -211,7 +211,7 @@ jobs:
       - name: Compare utun packet handling on synthetic destinations
         run: |
           cargo build --offline --locked --release --example tun_bench --example tun_device
-          sudo -n env GITHUB_ACTIONS=true "$(command -v python3)" validation/tun_compare.py ${{ contains(github.event.head_commit.message, '[batch]') && '--utun-batch' || '--utun-queues' }}
+          sudo -n env GITHUB_ACTIONS=true "$(command -v python3)" validation/tun_compare.py ${{ contains(github.event.head_commit.message, '[adaptive]') && '--utun-adaptive' || contains(github.event.head_commit.message, '[batch]') && '--utun-batch' || '--utun-queues' }}
   tun-compare:
     if: contains(github.event.head_commit.message, '[tun-compare]')
     strategy:

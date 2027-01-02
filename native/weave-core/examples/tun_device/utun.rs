@@ -1,7 +1,7 @@
 //! macOS experiment only. The multi-message operations are in XNU's
 //! socket_private.h. The portable Tun API does not depend on these symbols.
 use std::ffi::c_void;
-use std::io::{self, ErrorKind};
+use std::io::{self, ErrorKind, Read, Write};
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd};
 use std::ptr::null_mut;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -60,8 +60,44 @@ impl Batch {
         }
     }
 
-    fn transfer(&mut self, device: BorrowedFd<'_>, receive: bool) -> io::Result<()> {
-        let count = if receive { self.capacity } else { self.used };
+    fn receive(&mut self, mut device: &std::fs::File, shallow: usize) -> io::Result<()> {
+        if shallow == 1 && self.used == 0 {
+            match device.read(&mut self.bytes[..self.stride]) {
+                Ok(n) if n > 4 => {
+                    self.used = 1;
+                    self.sizes[0] = n;
+                    self.frames += 1;
+                    self.calls += 1;
+                }
+                Ok(_) => return Err(ErrorKind::InvalidData.into()),
+                Err(e) if e.kind() == ErrorKind::WouldBlock => (),
+                Err(e) => return Err(e),
+            }
+            return Ok(());
+        }
+        let count = if self.used <= 1 && shallow > 1 {
+            shallow.min(self.capacity)
+        } else {
+            self.capacity
+        };
+        self.transfer(device.as_fd(), true, count)
+    }
+
+    fn flush(&mut self, mut device: &std::fs::File, direct: bool) -> io::Result<()> {
+        if direct && self.used == 1 {
+            let n = self.sizes[0];
+            if device.write(&self.bytes[..n])? != n {
+                return Err(ErrorKind::WriteZero.into());
+            }
+            self.frames += 1;
+            self.calls += 1;
+            self.used = 0;
+            return Ok(());
+        }
+        self.transfer(device.as_fd(), false, self.used)
+    }
+
+    fn transfer(&mut self, device: BorrowedFd<'_>, receive: bool, count: usize) -> io::Result<()> {
         if count == 0 {
             return Ok(());
         }
@@ -141,7 +177,7 @@ impl Batch {
 
     fn queue(&mut self, fd: BorrowedFd<'_>, packet: &[u8]) -> io::Result<()> {
         if self.used == self.capacity {
-            self.transfer(fd, false)?;
+            self.transfer(fd, false, self.used)?;
         }
         let start = self.used * self.stride;
         let slot = &mut self.bytes[start..start + self.stride];
@@ -163,11 +199,14 @@ pub fn run(
     count: usize,
 ) -> io::Result<()> {
     let fd = device.as_fd();
+    let shallow: usize = std::env::var("WEAVE_UTUN_SHALLOW")
+        .map(|v| v.parse().unwrap())
+        .unwrap_or(0);
     let mut input = Batch::new(mtu, count);
     let mut output = Batch::new(mtu, count);
     println!("DEVICE_READY");
     while !stop.load(Ordering::Relaxed) {
-        input.transfer(fd, true)?;
+        input.receive(device, shallow)?;
         let mut result = Ok(());
         let mut send = |packet: &[u8]| {
             if result.is_ok() {
@@ -186,10 +225,10 @@ pub fn run(
         };
         tun.poll_fd(fd, wait, &mut send)?;
         result?;
-        output.transfer(fd, false)?;
+        output.flush(device, shallow != 0)?;
     }
     println!(
-        "DEVICE_BATCH count={count} input={} read_calls={} output={} write_calls={}",
+        "DEVICE_BATCH count={count} shallow={shallow} input={} read_calls={} output={} write_calls={}",
         input.frames, input.calls, output.frames, output.calls
     );
     Ok(())

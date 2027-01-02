@@ -128,13 +128,13 @@ def measure(engine, tag, version):
                 client.terminate()
 
 
-def run_engine(directory, reference, weave, port, mode, index, queue=None, batch=None):
+def run_engine(directory, reference, weave, port, mode, index, queue=None, batch=None, shallow=0):
     label = "weave" if mode == "weave" else f"mihomo-{mode}"
     tag = f"round={index} engine={label}"
     if queue:
         tag += f" rx_kib={queue[0]} depth={queue[1]}"
     if batch is not None:
-        tag += f" batch={batch}"
+        tag += f" batch={batch} shallow={shallow}"
     path = directory / f"{mode}-{index}"
     path.mkdir()
     owned(path)
@@ -151,7 +151,7 @@ def run_engine(directory, reference, weave, port, mode, index, queue=None, batch
         with subprocess.Popen(args, cwd=path, text=True, stdin=subprocess.PIPE, stdout=stream,
                               stderr=stream, pass_fds=(fd,) if fd else (),
                               # The Windows runner has no IPv6 address before this isolated adapter exists.
-                              env=dict(os.environ, GOGC="50", SKIP_SYSTEM_IPV6_CHECK="true",
+                              env=dict(os.environ, GOGC="50", SKIP_SYSTEM_IPV6_CHECK="true", WEAVE_UTUN_SHALLOW=str(shallow),
                                        HOME=str(path)), **CHILD) as engine:
             try:
                 marker = b"DEVICE_READY" if mode == "weave" else b"Tun adapter listening at"
@@ -192,7 +192,7 @@ def main(directory):
         raise RuntimeError("requires an isolated test runner")
     if SYSTEM == "Linux" and [name for _, name in socket.if_nameindex()] != ["lo"]:
         raise RuntimeError("start in a fresh network namespace")
-    tune = sys.argv[1:] in (["--utun-queues"], ["--utun-batch"])
+    tune = sys.argv[1:] in (["--utun-queues"], ["--utun-batch"], ["--utun-adaptive"])
     if tune and SYSTEM != "Darwin":
         raise RuntimeError("utun queue comparison requires macOS")
     reference = None if tune else Path(os.environ["WEAVE_TEST_MIHOMO"]).resolve()
@@ -207,7 +207,16 @@ def main(directory):
             assert ready == "FIXTURE"
             engines = ["weave", "mixed", "gvisor"]
             losses = []
-            if sys.argv[1:] == ["--utun-batch"]:
+            if sys.argv[1:] == ["--utun-adaptive"]:
+                shallow = [0, 1, 2, 4, 8, 64]
+                index = 0
+                for _ in range(3):
+                    for count in shallow:
+                        index += 1
+                        losses.extend(run_engine(directory, None, weave, int(number), "weave", index,
+                                                 batch=64, shallow=count))
+                    shallow = shallow[2:] + shallow[:2]
+            elif sys.argv[1:] == ["--utun-batch"]:
                 batches = [0, 8, 16, 32, 64]
                 index = 0
                 for _ in range(3):
