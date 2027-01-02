@@ -54,6 +54,8 @@ private func openTLS(_ ip: UnsafePointer<CChar>?, _ port: UInt16, _ name: Unsafe
     }, queue)
     let tcp = NWProtocolTCP.Options()
     tcp.noDelay = true
+    // Keep an unanswered TCP SYN from consuming the entire two-second lookup.
+    tcp.connectionTimeout = 1
     let connection = NWConnection(host: NWEndpoint.Host(String(cString: ip!)),
                                   port: NWEndpoint.Port(rawValue: port)!,
                                   using: NWParameters(tls: tls, tcp: tcp))
@@ -66,8 +68,9 @@ private func openTLS(_ ip: UnsafePointer<CChar>?, _ port: UInt16, _ name: Unsafe
         case .waiting(let error), .failed(let error):
             if root != nil { fputs("TLS fixture network failure for \(host) \(error)\n", stderr) }
             switch error {
-            case .posix(.ECONNREFUSED), .posix(.ENETUNREACH), .posix(.EHOSTUNREACH):
+            case .posix(.ECONNREFUSED), .posix(.ENETUNREACH), .posix(.EHOSTUNREACH), .posix(.ETIMEDOUT):
                 result = .unreachable
+            case .tls: result = .failed
             default:
                 if case .waiting = state { return }
                 result = .failed
