@@ -219,15 +219,16 @@ def main(directory):
             engines = ["weave", "mixed", "gvisor"]
             losses = []
             if sys.argv[1:] == ["--utun-scale"]:
-                configs = [(1024,256,64), (2048,512,64), (4096,1024,64),
-                           (6144,1536,64), (6144,2048,64), (4096,1024,16)]
+                # Hold kernel receive bytes constant while varying depth and syscall batch.
+                configs = [(4096, frames, batch)
+                           for frames in (256, 384, 512, 1024) for batch in (16, 32, 64)]
                 index = 0
                 for _ in range(4):
                     for rx, frames, batch in configs:
                         index += 1
                         losses.extend(run_engine(directory, None, weave, int(number), "weave", index,
                                                  queue=(rx,frames), batch=batch, scale_only=True))
-                    configs = configs[1:] + configs[:1]
+                    configs = configs[5:] + configs[:5]
             elif sys.argv[1:] == ["--utun-adaptive"]:
                 shallow = [0, 1, 2, 4, 8, 64]
                 index = 0
