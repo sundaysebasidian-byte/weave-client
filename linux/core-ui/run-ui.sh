@@ -7,6 +7,8 @@ cleanup() {
   rm -rf -- "$work"
 }
 trap cleanup EXIT
+trap 'failure=$?; echo "WEAVE_CORE_UI_FAILURE_STAGE ${stage:-startup} exit=$failure" >&2; for log in "$work/ui.log" "$work/pending-close.log"; do if [[ -f "$log" ]]; then cat "$log"; fi; done; exit "$failure"' ERR
+stage=initial
 export HOME="$work/home"
 export XDG_CACHE_HOME="$work/cache"
 export XDG_CONFIG_HOME="$work/config"
@@ -109,6 +111,8 @@ echo WEAVE_CORE_UI_PROFILE_B_SCREEN_BEGIN
 base64 -w 120 "$work/profile-b.jpg"
 echo WEAVE_CORE_UI_PROFILE_B_SCREEN_END
 echo "WEAVE_CORE_UI_PROFILE_SWITCH_NATIVE_GREEN actual-x11 fixed-B-selected-old-retired-explicit-start-verified"
+stage=stop-before-held
+xdotool windowfocus "$window"
 xdotool key --clearmodifiers alt+s
 ready=0
 for _ in $(seq 1 120); do
@@ -116,9 +120,12 @@ for _ in $(seq 1 120); do
   sleep 0.1
 done
 test "$ready" = 1
+grep -Fq 'WEAVE_CORE_UI_LIFECYCLE_KEY stop sensitive=true' "$work/ui.log"
 old_started="$(grep -c '^WEAVE_CORE_UI_EVENT Started ' "$work/ui.log")"
+stage=held-start
 # Actual held readiness: fixed owned child and local listener exist, but
 # generation has not published ready. Native cancellation must reap it.
+xdotool windowfocus "$window"
 xdotool key --clearmodifiers alt+h
 ready=0
 for _ in $(seq 1 70); do
@@ -127,7 +134,10 @@ for _ in $(seq 1 70); do
   sleep 0.1
 done
 test "$ready" = 1
+grep -Fq 'WEAVE_CORE_UI_LIFECYCLE_KEY held sensitive=true' "$work/ui.log"
 test "$(grep -c '^WEAVE_CORE_UI_EVENT Started ' "$work/ui.log")" = "$old_started"
+stage=cancel-held-start
+xdotool windowfocus "$window"
 xdotool key --clearmodifiers alt+c
 ready=0
 for _ in $(seq 1 80); do
@@ -136,6 +146,7 @@ for _ in $(seq 1 80); do
   sleep 0.1
 done
 test "$ready" = 1
+grep -Fq 'WEAVE_CORE_UI_LIFECYCLE_KEY cancel sensitive=true' "$work/ui.log"
 grep -Fq 'WEAVE_CORE_UI_CANCEL_REQUEST_ACCEPTED' "$work/ui.log"
 grep -Fq 'WEAVE_RUST_CORE_START_CANCEL_OK owned-runtime-cleaned=true no-ready-published' "$work/ui.log"
 test "$(grep -c '^WEAVE_CORE_UI_EVENT Started ' "$work/ui.log")" = "$old_started"
@@ -143,6 +154,7 @@ for comm in /proc/[0-9]*/comm; do
   if grep -Fxq mihomo "$comm" 2>/dev/null; then echo "owned core survived startup cancellation" >&2; exit 1; fi
 done
 echo WEAVE_CORE_UI_START_CANCEL_NATIVE_GREEN actual-held-child-reaped no-stale-ready idle
+stage=restart-after-cancel
 old_verified="$(grep -c '^WEAVE_CORE_UI_EVENT Verified ' "$work/ui.log")"
 xdotool key --clearmodifiers alt+b
 ready=0
@@ -176,6 +188,7 @@ for comm in /proc/[0-9]*/comm; do
   if grep -Fxq mihomo "$comm" 2>/dev/null; then echo "owned core survived GUI close" >&2; exit 1; fi
 done
 echo "WEAVE_CORE_UI_GRACEFUL_CLOSE_OK real-x11-keyboard-stop-restart-close no-owned-core-left"
+stage=pending-close
 
 # A second private native window proves that closing a submitted Start cannot
 # be overwritten by that operation's terminal cancellation receipt. The

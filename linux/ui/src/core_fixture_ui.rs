@@ -366,11 +366,8 @@ impl Harness {
         for (name, shortcut, button) in [("fixture-select-a", "<Alt>j", self.controls.select_a.clone()),
                                         ("fixture-select-b", "<Alt>k", self.controls.select_b.clone()),
                                         ("fixture-start", "<Alt>b", self.controls.start.clone()),
-                                        ("fixture-held-start","<Alt>h",self.controls.start_held.clone()),
-                                        ("fixture-cancel-start","<Alt>c",self.controls.cancel.clone()),
                                         ("fixture-response-failure", "<Alt>f", self.controls.reject_response.clone()),
-                                        ("fixture-verify", "<Alt>v", self.controls.verify.clone()),
-                                        ("fixture-stop", "<Alt>s", self.controls.stop.clone())] {
+                                        ("fixture-verify", "<Alt>v", self.controls.verify.clone())] {
             let action = gtk::gio::SimpleAction::new(name, None);
             action.connect_activate(move |_, _| {
                 if button.is_sensitive() { button.emit_clicked(); }
@@ -378,6 +375,31 @@ impl Harness {
             app.add_action(&action);
             app.set_accels_for_action(&format!("app.{name}"), &[shortcut]);
         }
+        // Fixture lifecycle owns these keys before a focused widget or the
+        // ordinary template-save accelerator can consume the same Alt+S.
+        let lifecycle_keys=gtk::EventControllerKey::new();
+        lifecycle_keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+        {
+            let held=self.controls.start_held.clone();
+            let cancel=self.controls.cancel.clone();
+            let stop=self.controls.stop.clone();
+            lifecycle_keys.connect_key_pressed(move |_,key,_,state|{
+                use gtk::gdk::{Key,ModifierType};
+                let alt=state.contains(ModifierType::ALT_MASK)
+                    && !state.intersects(ModifierType::CONTROL_MASK|ModifierType::SHIFT_MASK|ModifierType::SUPER_MASK);
+                if !alt{return glib::Propagation::Proceed;}
+                let (button,label)=match key {
+                    Key::h|Key::H=>(&held,"held"),
+                    Key::c|Key::C=>(&cancel,"cancel"),
+                    Key::s|Key::S=>(&stop,"stop"),
+                    _=>return glib::Propagation::Proceed,
+                };
+                eprintln!("WEAVE_CORE_UI_LIFECYCLE_KEY {label} sensitive={}",button.is_sensitive());
+                if button.is_sensitive(){button.emit_clicked();}
+                glib::Propagation::Stop
+            });
+        }
+        window.add_controller(lifecycle_keys);
         let quit = gtk::gio::SimpleAction::new("fixture-close", None);
         let weak = window.downgrade();
         quit.connect_activate(move |_, _| {
