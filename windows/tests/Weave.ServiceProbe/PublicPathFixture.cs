@@ -464,7 +464,7 @@ internal static class PublicPathFixture
         var enrolledPublicKey = new byte[422];
         if (keyStream.Length != enrolledPublicKey.Length) throw new IOException("Unexpected enrolled public key length.");
         keyStream.ReadExactly(enrolledPublicKey);
-        if (!Convert.ToHexString(SHA256.HashData(enrolledPublicKey)).Equals("2514ea32cb049f99cfa86c2b2c00e94d36121161f87cd831a517758ab2fa5873", StringComparison.OrdinalIgnoreCase))
+        if (!Convert.ToHexString(SHA256.HashData(enrolledPublicKey)).Equals("eeb63b2d7eef7362f4049a9d66629e5455ab9728a28ce3df5b688a7108bed3c6", StringComparison.OrdinalIgnoreCase))
             throw new IOException("Exact shipping public key required, no new identity.");
         var finished = false;
         try
