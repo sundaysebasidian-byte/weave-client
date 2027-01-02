@@ -115,9 +115,8 @@ mod indexed {
 
         pub fn add(&mut self, key: Flow, peer: &Datagram) -> io::Result<()> {
             let (data, control) = peer.path.sockets();
-            self.queue.interest(data, 0, 1)?;
+            self.queue.datagram(data, control, true)?;
             if let Some(socket) = control {
-                self.queue.interest(socket, 0, 1)?;
                 self.owners.insert(socket.as_raw_fd() as usize, (key, true));
             }
             self.owners.insert(data.as_raw_fd() as usize, (key, false));
@@ -140,11 +139,7 @@ mod indexed {
         pub fn detach(&mut self, peer: &Datagram) -> io::Result<()> {
             self.forget(peer);
             let (data, control) = peer.path.sockets();
-            self.queue.interest(data, 1, 0)?;
-            if let Some(socket) = control {
-                self.queue.interest(socket, 1, 0)?;
-            }
-            Ok(())
+            self.queue.datagram(data, control, false)
         }
 
         pub fn watch(&mut self, ready: &mut Ready, end: Instant) -> Instant {

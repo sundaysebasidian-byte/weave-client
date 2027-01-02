@@ -1641,3 +1641,18 @@ fn text_alias_can_span_two_questions_and_udp_truncation_is_not_cached() {
     tun.reload_rules(&cfg).unwrap();
     assert_eq!(tun.dns_stats().unwrap().entries, 0);
 }
+
+#[cfg(unix)]
+#[test]
+fn a_full_wakeup_pipe_is_already_ready_and_allows_a_new_wakeup_after_drain() {
+    let mut tun = Tun::new(Policy::compile("MATCH,REJECT").unwrap(), 1500, 4).unwrap();
+    let waker = tun.waker();
+    for _ in 0..65536 {
+        waker.wake().unwrap();
+    }
+    let start = Instant::now();
+    tun.poll(WAIT, |_| panic!()).unwrap();
+    waker.wake().unwrap();
+    tun.poll(WAIT, |_| panic!()).unwrap();
+    assert!(start.elapsed() < WAIT);
+}

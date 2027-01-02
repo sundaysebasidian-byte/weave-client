@@ -52,6 +52,20 @@ impl Queue {
         )
     }
 
+    pub(crate) fn datagram(
+        &self,
+        data: &std::net::UdpSocket,
+        control: Option<&TcpStream>,
+        add: bool,
+    ) -> io::Result<()> {
+        let (old, next) = if add { (0, 1) } else { (1, 0) };
+        self.interest(data, old, next)?;
+        if let Some(tcp) = control {
+            self.interest(tcp, old, next)?;
+        }
+        Ok(())
+    }
+
     pub(crate) fn collect(&self, out: &mut Vec<usize>) -> io::Result<()> {
         let mut events = [Event::default(); 64];
         let n = self.wait(&mut events, Some(Instant::now()))?;

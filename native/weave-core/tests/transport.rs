@@ -531,3 +531,32 @@ fn stopping_with_pending_writes_releases_the_port() {
     sender.join().unwrap();
     assert!(TcpStream::connect_timeout(&old, Duration::from_millis(500)).is_err());
 }
+
+#[test]
+fn long_connect_headers_preserve_both_sides_pipelined_payloads() {
+    let (addr, worker) = fixture(listener(), |mut s| {
+        expect(&s, CONNECT);
+        let mut response = b"HTTP/1.1 200 OK\r\nX-Trace: ".to_vec();
+        response.extend([b'a'; 5900]);
+        response.extend(b"\r\n\r\n");
+        response.extend([0x52; 16385]);
+        s.write_all(&response).unwrap();
+        expect(&s, &[0x4c; 16387]);
+        s.shutdown(Shutdown::Write).unwrap();
+    });
+    let c = core(&format!("HTTP,fixture,{addr}\nMATCH,fixture"));
+    let mut client = open(&c);
+    let mut bytes = CONNECT[..CONNECT.len() - 2].to_vec();
+    bytes.extend(b"X-Trace: ");
+    bytes.extend([b'b'; 6820]);
+    bytes.extend(b"\r\n\r\n");
+    bytes.extend([0x4c; 16387]);
+    client.write_all(&bytes).unwrap();
+    client.shutdown(Shutdown::Write).unwrap();
+    expect(&client, OK);
+    expect(&client, &[0x52; 16385]);
+    assert_eq!(client.read(&mut [0]).unwrap(), 0);
+    worker.join().unwrap();
+    until(|| c.stats().completed == 1);
+    assert_eq!((c.stats().uploaded, c.stats().downloaded), (16387, 16385));
+}

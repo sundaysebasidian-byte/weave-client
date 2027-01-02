@@ -68,6 +68,20 @@ impl Queue {
         self.change(&changes[..count])
     }
 
+    pub(crate) fn datagram(
+        &self,
+        data: &std::net::UdpSocket,
+        control: Option<&TcpStream>,
+        add: bool,
+    ) -> io::Result<()> {
+        let flags = if add { ADD } else { DELETE };
+        let read = event(data, READ, flags, 0);
+        match control {
+            Some(tcp) => self.change(&[read, event(tcp, READ, flags, 0)]),
+            None => self.change(&[read]),
+        }
+    }
+
     pub(crate) fn collect(&self, out: &mut Vec<usize>) -> io::Result<()> {
         let mut events = [Event::default(); 64];
         let n = self.wait(&mut events, Some(Instant::now()))?;

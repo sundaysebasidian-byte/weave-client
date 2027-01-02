@@ -149,11 +149,19 @@ struct Engine {
 
 /// Wakes a blocked packet owner without borrowing the tunnel on the signaling thread.
 #[derive(Clone)]
-pub struct TunWaker(Arc<std::net::UdpSocket>);
+pub struct TunWaker(Arc<dial::Signal>);
 
 impl TunWaker {
     pub fn wake(&self) -> io::Result<()> {
-        self.0.send(&[1]).map(|_| ())
+        #[cfg(unix)]
+        let sent = std::io::Write::write_all(&mut &*self.0, &[1]);
+        #[cfg(windows)]
+        let sent = self.0.send(&[1]).map(|_| ());
+        match sent {
+            // There is already an unread wakeup on the other side.
+            Err(e) if e.kind() == ErrorKind::WouldBlock => Ok(()),
+            result => result,
+        }
     }
 }
 
@@ -206,7 +214,7 @@ impl Tun {
     }
 
     pub fn waker(&self) -> TunWaker {
-        TunWaker(self.engine.dialers.notify.clone())
+        self.engine.dialers.notify.clone()
     }
 
     pub fn stats(&self) -> TunStats {

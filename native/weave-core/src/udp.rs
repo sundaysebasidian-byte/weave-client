@@ -88,8 +88,9 @@ impl Path {
                 {
                     self.registered = false;
                 }
-                header.truncate(3);
-                wire::encode(header, &Host::Ip(remote.ip()), *port);
+                if !header.is_empty() {
+                    *header = wire::socks_header([0; 3], &Host::Ip(remote.ip()), *port);
+                }
             }
             *end = answer.expires;
             return Ok(true);
@@ -127,8 +128,12 @@ impl Path {
                         None,
                     ),
                 };
-                let mut header = vec![0, 0, 0];
-                wire::encode(&mut header, &Host::Ip(remote.ip()), remote.port());
+                let header = if id.is_some() {
+                    wire::socks_header([0; 3], &Host::Ip(remote.ip()), remote.port())
+                } else {
+                    // A direct TUN reply uses its original IP tuple.
+                    Vec::new()
+                };
                 (
                     Via::Direct {
                         target,

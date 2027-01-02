@@ -2,6 +2,7 @@
 use super::{
     names::{Real, Resolved},
     packet::Flow,
+    TunWaker,
 };
 use crate::{
     policy::{Exit, Host},
@@ -11,7 +12,11 @@ use crate::{
 };
 use std::collections::VecDeque;
 use std::io::{self, ErrorKind};
-use std::net::{Ipv4Addr, TcpStream, UdpSocket};
+use std::net::TcpStream;
+#[cfg(windows)]
+pub(super) use std::net::UdpSocket as Signal;
+#[cfg(unix)]
+pub(super) use std::os::unix::net::UnixStream as Signal;
 use std::sync::{mpsc, Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Instant;
@@ -119,7 +124,7 @@ impl Job {
         more: Vec<Job>,
         shared: &Shared,
         done: &mpsc::Sender<Completion>,
-        notify: &UdpSocket,
+        notify: &TunWaker,
     ) -> bool {
         let mut batch =
             if !more.is_empty() && Arc::ptr_eq(&self.policy, &shared.policy.read().unwrap()) {
@@ -164,7 +169,7 @@ impl Job {
             // An unbatched lookup can block on another request. Publish
             // completed work immediately. A full socket already signals it.
             if batch.is_none() || jobs.peek().is_none() {
-                let _ = notify.send(&[1]);
+                let _ = notify.wake();
             }
         }
         true
@@ -213,11 +218,11 @@ impl Job {
                 Ok(Connected::Stream(remote, prefix))
             }
             Network::Udp => {
-                let mut header = Vec::new();
-                if matches!(exit, Exit::Socks(..)) {
-                    header.extend([0; 3]);
-                    wire::encode(&mut header, &target.host, target.port);
-                }
+                let header = if matches!(exit, Exit::Socks(..)) {
+                    wire::socks_header([0; 3], &target.host, target.port)
+                } else {
+                    Vec::new()
+                };
                 let path =
                     udp::Path::open(shared, None, target.clone(), label, exit, &self.policy)?;
                 Ok(Connected::Datagram(path, target, header))
@@ -263,7 +268,7 @@ impl Workers {
         &mut self,
         name: &str,
         shared: Arc<Shared>,
-        notify: Arc<UdpSocket>,
+        notify: TunWaker,
         done: mpsc::Sender<Completion>,
     ) -> io::Result<()> {
         let requests = self.requests.clone();
@@ -313,18 +318,25 @@ pub(super) struct Dialers {
     dns: Workers,
     done: mpsc::Sender<Completion>,
     results: mpsc::Receiver<Completion>,
-    pub signal: UdpSocket,
-    pub notify: Arc<UdpSocket>,
+    pub signal: Signal,
+    pub notify: TunWaker,
     limit: usize,
 }
 
 impl Dialers {
     pub fn start(shared: &Arc<Shared>, limit: usize) -> io::Result<Self> {
         let (done, results) = mpsc::channel();
-        let signal = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))?;
-        let notify = Arc::new(UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))?);
-        notify.connect(signal.local_addr()?)?;
-        signal.connect(notify.local_addr()?)?;
+        #[cfg(unix)]
+        let (signal, notify) = Signal::pair()?;
+        #[cfg(windows)]
+        let (signal, notify) = {
+            let local = (std::net::Ipv4Addr::LOCALHOST, 0);
+            let signal = Signal::bind(local)?;
+            let notify = Signal::bind(local)?;
+            signal.connect(notify.local_addr()?)?;
+            notify.connect(signal.local_addr()?)?;
+            (signal, notify)
+        };
         signal.set_nonblocking(true)?;
         notify.set_nonblocking(true)?;
         Ok(Self {
@@ -334,7 +346,7 @@ impl Dialers {
             done,
             results,
             signal,
-            notify,
+            notify: TunWaker(Arc::new(notify)),
             limit,
         })
     }
@@ -389,7 +401,12 @@ impl Dialers {
 
     pub fn drain_signal(&self) -> io::Result<()> {
         loop {
-            match self.signal.recv(&mut [0; 1]) {
+            #[cfg(unix)]
+            let read = std::io::Read::read(&mut &self.signal, &mut [0; 256]);
+            #[cfg(windows)]
+            let read = self.signal.recv(&mut [0; 1]);
+            match read {
+                Ok(0) => return Err(ErrorKind::UnexpectedEof.into()),
                 Ok(_) => (),
                 Err(e) if e.kind() == ErrorKind::WouldBlock => return Ok(()),
                 Err(e) => return Err(e),

@@ -57,11 +57,16 @@ pub(crate) fn reader<'a>(
 ) -> io::Result<BufReader<Timed<'a>>> {
     stream.set_nodelay(true)?;
     stream.set_write_timeout(Some(HANDSHAKE))?;
-    Ok(BufReader::new(Timed {
-        stream,
-        deadline: Instant::now() + HANDSHAKE,
-        shared,
-    }))
+    // Most control messages fit in one small read. Long headers are
+    // assembled by header(), with the same independent 8192-byte limit.
+    Ok(BufReader::with_capacity(
+        512,
+        Timed {
+            stream,
+            deadline: Instant::now() + HANDSHAKE,
+            shared,
+        },
+    ))
 }
 
 fn bytes<const N: usize>(r: &mut impl Read) -> io::Result<[u8; N]> {
@@ -176,16 +181,23 @@ impl Protocol {
     pub(crate) fn ready(&self, mut out: &TcpStream, bound: SocketAddr) -> io::Result<()> {
         match self {
             Self::Http => out.write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n"),
-            Self::Socks => {
-                let mut response = vec![5, 0, 0];
-                encode(&mut response, &Host::Ip(bound.ip()), bound.port());
-                out.write_all(&response)
-            }
+            Self::Socks => out.write_all(&socks_header(
+                [5, 0, 0],
+                &Host::Ip(bound.ip()),
+                bound.port(),
+            )),
         }
     }
 }
 
-pub(crate) fn encode(buf: &mut Vec<u8>, host: &Host, port: u16) {
+pub(crate) fn socks_header(prefix: [u8; 3], host: &Host, port: u16) -> Vec<u8> {
+    let n = match host {
+        Host::Ip(IpAddr::V4(_)) => 10,
+        Host::Ip(IpAddr::V6(_)) => 22,
+        Host::Name(name) => 7 + name.len(),
+    };
+    let mut buf = Vec::with_capacity(n);
+    buf.extend(prefix);
     match host {
         Host::Ip(IpAddr::V4(v)) => {
             buf.push(1);
@@ -201,6 +213,7 @@ pub(crate) fn encode(buf: &mut Vec<u8>, host: &Host, port: u16) {
         }
     }
     buf.extend(port.to_be_bytes());
+    buf
 }
 
 pub(crate) fn dial(
@@ -271,10 +284,8 @@ pub(crate) fn upstream(
                 Host::Ip(ip) => SocketAddr::new(*ip, target.port).to_string(),
                 Host::Name(name) => format!("{name}:{}", target.port),
             };
-            write!(
-                stream,
-                "CONNECT {authority} HTTP/1.1\r\nHost: {authority}\r\n\r\n"
-            )?;
+            let request = format!("CONNECT {authority} HTTP/1.1\r\nHost: {authority}\r\n\r\n");
+            stream.write_all(request.as_bytes())?;
             let header = header(&mut input)?;
             let mut words = header.lines().next().ok_or_else(invalid)?.split(' ');
             if !matches!(words.next(), Some("HTTP/1.1" | "HTTP/1.0")) || words.next() != Some("200")
@@ -301,7 +312,8 @@ pub(crate) fn socks_request(
         return Err(invalid());
     }
     if let Some((user, password)) = auth {
-        let mut frame = vec![1, user.len() as u8];
+        let mut frame = Vec::with_capacity(3 + user.len() + password.len());
+        frame.extend([1, user.len() as u8]);
         frame.extend(user.as_bytes());
         frame.push(password.len() as u8);
         frame.extend(password.as_bytes());
@@ -310,8 +322,7 @@ pub(crate) fn socks_request(
             return Err(ErrorKind::PermissionDenied.into());
         }
     }
-    let mut request = vec![5, command, 0];
-    encode(&mut request, &target.host, target.port);
+    let request = socks_header([5, command, 0], &target.host, target.port);
     stream.write_all(&request)?;
     let [5, 0, 0, kind] = bytes(input)? else {
         return Err(invalid());
