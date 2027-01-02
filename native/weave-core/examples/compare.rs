@@ -1,6 +1,6 @@
 //! Four-way local measurements. All measurements sample only the proxy process.
 #![forbid(unsafe_code)]
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
@@ -139,6 +139,31 @@ fn tunnel(proxy: SocketAddr, dest: SocketAddr) -> TcpStream {
     socket
 }
 
+fn proxy_address(tcp: TcpListener, mixed: bool) -> io::Result<SocketAddr> {
+    let addr = tcp.local_addr()?;
+    if !mixed {
+        // Weave allocates a separate UDP port for each association.
+        return Ok(addr);
+    }
+    let mut last = match UdpSocket::bind(addr) {
+        Ok(_) => return Ok(addr),
+        Err(error) => error,
+    };
+    // Consecutive OS-assigned TCP ports can all overlap one Windows UDP reservation.
+    // Space the remaining candidates across the dynamic port range.
+    for step in 1..16 {
+        let port = 49152 + addr.port().wrapping_add(step * 1021) % 16384;
+        let candidate = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+        match TcpListener::bind(candidate)
+            .and_then(|listener| UdpSocket::bind(listener.local_addr()?))
+        {
+            Ok(_) => return Ok(candidate),
+            Err(error) => last = error,
+        }
+    }
+    Err(last)
+}
+
 fn start_proxy(
     program: &str,
     dir: &Path,
@@ -146,14 +171,8 @@ fn start_proxy(
     lines: &str,
     extra: &str,
 ) -> (Proxy, SocketAddr) {
-    // Windows can reserve a UDP port independently of TCP. Mihomo needs both.
-    let addr = (0..16)
-        .find_map(|_| {
-            let tcp = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-            let candidate = tcp.local_addr().unwrap();
-            UdpSocket::bind(candidate).ok().map(|_| candidate)
-        })
-        .expect("no loopback port available for both TCP and UDP");
+    let tcp = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let addr = proxy_address(tcp, label == "mihomo").expect("no suitable loopback test port");
     let mut cmd = Command::new(program);
     if label != "mihomo" {
         let path = dir.join("fixture.rules");
@@ -424,5 +443,18 @@ fn main() {
             let (label, binary) = engines[(offset + round - 1) % 4];
             measure(&args[binary], dir, label, round, dest, udp);
         }
+    }
+}
+
+#[test]
+fn a_udp_reservation_only_moves_the_mixed_listener() {
+    for mixed in [false, true] {
+        let tcp = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let original = tcp.local_addr().unwrap();
+        // Either this bind succeeds or the OS has already reserved the port.
+        let reservation = UdpSocket::bind(original);
+        let chosen = proxy_address(tcp, mixed).unwrap();
+        assert_eq!(chosen != original, mixed);
+        drop(reservation);
     }
 }
