@@ -770,4 +770,5 @@ fn tcp_only_handles_clean_idle_close_before_a_new_reply() {
         }
     });
     assert_eq!((r.stats().udp_queries, r.stats().tcp_queries), (0, 2));
+    assert_eq!((r.stats().tcp_opened, r.stats().tcp_reused), (2, 0));
 }

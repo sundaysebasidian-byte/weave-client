@@ -19,6 +19,20 @@ impl Read for Connection {
 }
 
 impl Connection {
+    fn resume(&mut self, request: &[u8], deadline: Instant) -> io::Result<()> {
+        // An idle close can surface as InvalidInput on macOS. Check for
+        // EOF first instead of treating arbitrary input errors as disconnects.
+        self.socket.set_nonblocking(true)?;
+        match self.socket.peek(&mut [0]) {
+            Ok(0) => return Err(ErrorKind::UnexpectedEof.into()),
+            Ok(_) => return Err(stream::invalid()),
+            Err(e) if e.kind() == ErrorKind::WouldBlock => (),
+            Err(e) => return Err(e),
+        }
+        self.socket.set_nonblocking(false)?;
+        self.send(request, deadline)
+    }
+
     fn send(&mut self, mut data: &[u8], deadline: Instant) -> io::Result<()> {
         self.deadline = deadline;
         while !data.is_empty() {
@@ -98,7 +112,7 @@ impl Query<'_> {
         if let Some(mut reader) = idle.and_then(Idle::take) {
             let ready = reader
                 .get_mut()
-                .send(request, deadline)
+                .resume(request, deadline)
                 .and_then(|()| reader.fill_buf().map(|data| !data.is_empty()));
             if stream::reply_started(ready)? {
                 self.state.lock().unwrap().stats.tcp_reused += 1;
