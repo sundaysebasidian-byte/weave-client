@@ -113,7 +113,11 @@ impl Qualifier {
         if port == 0 || self.protocol.is_some_and(|expected| expected != protocol) {
             return false;
         }
-        self.ranges.is_empty() || self.ranges.iter().any(|(lo, hi)| (*lo..=*hi).contains(&port))
+        self.ranges.is_empty()
+            || self
+                .ranges
+                .iter()
+                .any(|(lo, hi)| (*lo..=*hi).contains(&port))
     }
 }
 
