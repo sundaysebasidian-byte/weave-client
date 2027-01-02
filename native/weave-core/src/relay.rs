@@ -1,5 +1,5 @@
-//! A fixed set of poll loops owns established tunnels. Only blocked writes retain data.
-#[cfg(not(target_os = "macos"))]
+//! A fixed set of event loops owns established tunnels. Only blocked writes retain data.
+#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "android")))]
 use crate::ready::Ready;
 use crate::{Outcome, Shared};
 #[cfg(target_os = "macos")]
@@ -8,6 +8,12 @@ use crate::{Outcome, Shared};
 mod kqueue;
 #[cfg(target_os = "macos")]
 use kqueue::run;
+#[cfg(any(target_os = "linux", target_os = "android"))]
+#[allow(unsafe_code)]
+#[path = "epoll.rs"]
+mod epoll;
+#[cfg(any(target_os = "linux", target_os = "android"))]
+use epoll::run;
 use std::io::{self, ErrorKind, Read, Write};
 use std::net::{Shutdown, TcpStream};
 use std::os::unix::net::UnixStream as Signal;
@@ -67,9 +73,9 @@ impl Sender {
             remote,
             upload: Flow::new(up),
             download: Flow::new(down),
-            #[cfg(not(target_os = "macos"))]
+            #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "android")))]
             left: None,
-            #[cfg(not(target_os = "macos"))]
+            #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "android")))]
             right: None,
         });
         Ok(())
@@ -162,13 +168,13 @@ struct Tunnel {
     remote: Arc<TcpStream>,
     upload: Flow,
     download: Flow,
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "android")))]
     left: Option<usize>,
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "android")))]
     right: Option<usize>,
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "android")))]
 impl Tunnel {
     fn watch(&mut self, ready: &mut Ready) {
         self.left = ready.interest(
@@ -197,7 +203,7 @@ impl Tunnel {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "android")))]
 fn run(
     shared: &Shared,
     mut signal: Signal,

@@ -77,6 +77,7 @@ pub(super) struct Dialers {
     results: mpsc::Receiver<Completion>,
     threads: Vec<JoinHandle<()>>,
     pub signal: UdpSocket,
+    pub notify: Arc<UdpSocket>,
     in_flight: usize,
     limit: usize,
 }
@@ -130,6 +131,7 @@ impl Dialers {
             results,
             threads,
             signal,
+            notify,
             in_flight: 0,
             limit,
         })

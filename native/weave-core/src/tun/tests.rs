@@ -196,3 +196,15 @@ fn admission_is_bounded_and_reset_frees_the_slot() {
     assert_eq!(segment(&send(&mut tun, b, syn)[0]).flags, SYN | ACK);
     assert_eq!(tun.stats().active_tcp, 1);
 }
+
+#[test]
+fn adapter_wakes_the_owner_without_submitting_a_network_packet() {
+    let mut tun = Tun::new(Policy::compile("MATCH,REJECT").unwrap(), 1500, 1).unwrap();
+    let wake = tun.waker();
+    let start = Instant::now();
+    let notifier = thread::spawn(move || wake.wake().unwrap());
+    tun.poll(WAIT, |_| panic!()).unwrap();
+    notifier.join().unwrap();
+    assert!(start.elapsed() < WAIT);
+    assert_eq!(tun.stats().received, 0);
+}

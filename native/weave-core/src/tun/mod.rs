@@ -124,6 +124,16 @@ struct Engine {
     mtu: usize,
 }
 
+/// Wakes a blocked packet owner without borrowing the tunnel on the signaling thread.
+#[derive(Clone)]
+pub struct TunWaker(Arc<std::net::UdpSocket>);
+
+impl TunWaker {
+    pub fn wake(&self) -> io::Result<()> {
+        self.0.send(&[1]).map(|_| ())
+    }
+}
+
 pub struct Tun {
     engine: Engine,
     frame: Vec<u8>,
@@ -156,6 +166,10 @@ impl Tun {
             frame: Vec::with_capacity(mtu),
             stats: TunStats::default(),
         })
+    }
+
+    pub fn waker(&self) -> TunWaker {
+        TunWaker(self.engine.dialers.notify.clone())
     }
 
     pub fn stats(&self) -> TunStats {

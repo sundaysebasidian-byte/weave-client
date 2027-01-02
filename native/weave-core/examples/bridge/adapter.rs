@@ -2,7 +2,7 @@
 use super::{compile, tls::Callbacks};
 use std::ffi::c_void;
 use std::time::Duration;
-use weave_core::{Tun, TunStats};
+use weave_core::{Tun, TunStats, TunWaker};
 
 type Writer = unsafe extern "C" fn(*mut c_void, *const u8, usize) -> i32;
 
@@ -137,4 +137,37 @@ pub unsafe extern "C" fn weave_lab_tun_wait_fd(
         return -2;
     }
     rc
+}
+
+/// # Safety
+/// Obtain a waker before starting the event and packet threads.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn weave_lab_tun_waker(handle: *mut Tun) -> *mut TunWaker {
+    let Some(tun) = (unsafe { handle.as_ref() }) else {
+        return std::ptr::null_mut();
+    };
+    Box::into_raw(Box::new(tun.waker()))
+}
+
+/// # Safety
+/// Live waker, independently owned until all concurrent wake calls return.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn weave_lab_tun_wake(handle: *const TunWaker) -> i32 {
+    let Some(waker) = (unsafe { handle.as_ref() }) else {
+        return -1;
+    };
+    if waker.wake().is_ok() {
+        0
+    } else {
+        -2
+    }
+}
+
+/// # Safety
+/// Pass exactly one live waker with no outstanding calls.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn weave_lab_tun_waker_close(handle: *mut TunWaker) {
+    if !handle.is_null() {
+        drop(unsafe { Box::from_raw(handle) });
+    }
 }

@@ -42,6 +42,12 @@ int32_t weave_lab_tun_step(weave_tun *, const uint8_t *, size_t, uint32_t, weave
 // Poll the adapter descriptor and network sockets together. The caller owns fd.
 int32_t weave_lab_tun_wait_fd(weave_tun *, int fd, uint32_t, weave_tun_writer, void *);
 #endif
+// A separate event reader may wake the owner while it is in step(). Stop that
+// reader and release the waker before closing the tunnel.
+typedef struct weave_tun_waker weave_tun_waker;
+weave_tun_waker *weave_lab_tun_waker(weave_tun *);
+int32_t weave_lab_tun_wake(const weave_tun_waker *);
+void weave_lab_tun_waker_close(weave_tun_waker *);
 int32_t weave_lab_tun_stats_v1(weave_tun *, weave_tun_stats *, size_t size);
 void weave_lab_tun_close(weave_tun *);
 // Synthetic TLS fixture only. Uses a fresh lab instance, then stops it.
