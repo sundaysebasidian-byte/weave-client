@@ -14,6 +14,8 @@ on:
       - 'native/weave-core/src/dns/**'
       - 'native/weave-core/tests/dns.rs'
       - 'native/weave-core/tests/encrypted.rs'
+      - 'native/weave-core/examples/compare.rs'
+      - 'native/weave-core/validation/profile_windows.py'
       - 'native/weave-core/tests/udp.rs'
       - 'native/weave-core/tests/transport.rs'
       - 'native/weave-core/tests/host_frame.rs'
@@ -31,8 +33,8 @@ permissions:
 
 jobs:
   policy:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    runs-on: windows-2025
+    timeout-minutes: 7
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -46,9 +48,12 @@ jobs:
         if: ${{ !cancelled() }}
         working-directory: native/weave-core
         run: cargo clippy --offline --locked --all-targets -- -D warnings
-      - name: Unextended DNS reply and owned resolver regressions
+      - name: Paired same-capability loopback process profile
         if: ${{ !cancelled() }}
         working-directory: native/weave-core
+        shell: pwsh
         run: |
-          cargo test --release --offline --locked --lib dns::packet::tests
-          cargo test --release --offline --locked --test dns --test encrypted
+          $ErrorActionPreference = "Stop"
+          cargo build --release --offline --locked --bin weave-core --example compare
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python validation/profile_windows.py

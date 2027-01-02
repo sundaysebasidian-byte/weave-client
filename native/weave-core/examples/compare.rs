@@ -53,6 +53,49 @@ fn rss(pid: u32) -> u64 {
         / 1024
 }
 
+// Extra measurements only in the explicit owned Windows two-engine profile.
+static PROFILE_ACTIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn profile_enabled() -> bool {
+    PROFILE_ACTIVE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+fn sample(pid: u32, round: usize, label: &str, phase: &str) -> u64 {
+    #[cfg(windows)]
+    if profile_enabled() {
+        static ORIGIN: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+        let origin = ORIGIN.get_or_init(Instant::now);
+        let start = Instant::now();
+        // The PID is from the just-started benchmark-owned Child only.
+        let script = format!(
+            "$ErrorActionPreference='Stop'; $p=Get-Process -Id {pid}; $p.Refresh();              [Console]::WriteLine(('{{0}} {{1}} {{2}} {{3}} {{4}}' -f              $p.WorkingSet64,$p.PeakWorkingSet64,$p.PrivateMemorySize64,              $p.UserProcessorTime.Ticks,$p.PrivilegedProcessorTime.Ticks))"
+        );
+        let output = Command::new("powershell.exe")
+            .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        let text = String::from_utf8(output.stdout).unwrap();
+        let values: Vec<u64> = text.split_whitespace().map(|v| v.parse().unwrap()).collect();
+        let [working, peak, private, user, kernel] = values.as_slice() else {
+            panic!("unexpected process measurement shape");
+        };
+        assert!(*peak >= *working);
+        let end = Instant::now();
+        println!(
+            "PROFILE round={round} engine={label} phase={phase} working_kib={}              peak_working_kib={} private_kib={} user_100ns={user} kernel_100ns={kernel}              monotonic_us={} sample_window_us={}",
+            working / 1024,
+            peak / 1024,
+            private / 1024,
+            end.duration_since(*origin).as_micros(),
+            end.duration_since(start).as_micros()
+        );
+        return working / 1024;
+    }
+    let _ = (round, label, phase);
+    rss(pid)
+}
+
 #[cfg(any(target_os = "linux", target_os = "android"))]
 fn threads(pid: u32) -> usize {
     fs::read_dir(format!("/proc/{pid}/task")).unwrap().count()
@@ -347,7 +390,7 @@ fn udp_measure(proxy: SocketAddr, dest: SocketAddr, pid: u32, round: usize, labe
     for peer in &mut peers {
         peer.round_trip(0);
     }
-    let memory = rss(pid);
+    let memory = sample(pid, round, label, "udp16_open");
     let mut samples = Vec::with_capacity(1024);
     for i in 1..=1024 {
         let now = Instant::now();
@@ -366,6 +409,9 @@ fn udp_measure(proxy: SocketAddr, dest: SocketAddr, pid: u32, round: usize, labe
         }
     });
     let rate = 4096.0 / now.elapsed().as_secs_f64();
+    if profile_enabled() {
+        sample(pid, round, label, "udp16_after_load");
+    }
     println!("DATAGRAM round={round} engine={label} open16_kib={memory} p50_us={} p95_us={} echo_per_sec={rate:.0} verified=5136",samples[511],samples[972]);
 }
 
@@ -409,7 +455,7 @@ fn interop(rust: &str, reference: &str, dir: &Path, dest: SocketAddr, udp: Socke
 fn capacity(proxy: SocketAddr, dest: SocketAddr, pid: u32, round: usize, label: &str) {
     let mut peers: Vec<_> = (0..128).map(|_| tunnel(proxy, dest)).collect();
     sleep(SETTLE);
-    let open = rss(pid);
+    let open = sample(pid, round, label, "tcp128_open");
     let count = threads(pid);
     let mut request = [0xa5; 1024];
     let mut reply = [0u8; 1024];
@@ -441,7 +487,7 @@ fn capacity(proxy: SocketAddr, dest: SocketAddr, pid: u32, round: usize, label: 
         }
     }
     let rate = 512.0 / start.elapsed().as_secs_f64();
-    let used = rss(pid);
+    let used = sample(pid, round, label, "tcp128_after_load");
     println!("CAPACITY round={round} engine={label} open128_kib={open} used128_kib={used} threads128={count} tcp_p50_us={} tcp_p95_us={} batch_mib_s={rate:.2}", samples[511],samples[972]);
 }
 
@@ -540,7 +586,11 @@ fn measure(
     let lines = rules();
     let (child, addr) = start_proxy(program, dir, label, &lines, "");
     let pid = child.0.id();
-    let idle = rss(pid);
+    if profile_enabled() {
+        sample(pid, round, label, "idle_start");
+        sleep(Duration::from_secs(1));
+    }
+    let idle = sample(pid, round, label, "idle_end");
     for _ in 0..8 {
         drop(tunnel(addr, dest));
     }
@@ -554,7 +604,7 @@ fn measure(
     samples.sort_unstable();
     let mut sockets: Vec<_> = (0..32).map(|_| tunnel(addr, dest)).collect();
     sleep(SETTLE);
-    let loaded = rss(pid);
+    let loaded = sample(pid, round, label, "tcp32_open");
     const STREAMS: usize = 8;
     const BLOCK: usize = 64 * 1024;
     const BLOCKS: usize = 1024;
@@ -574,13 +624,20 @@ fn measure(
         }
     });
     let rate = (STREAMS * BLOCK * BLOCKS) as f64 / 1048576.0 / start.elapsed().as_secs_f64();
+    if profile_enabled() {
+        sample(pid, round, label, "tcp32_after_load");
+    }
     drop(sockets);
     sleep(SETTLE);
-    let after = rss(pid);
+    let after = sample(pid, round, label, "tcp32_closed");
     println!("RESULT round={round} engine={label} idle_kib={idle} open32_kib={loaded} after_kib={after} setup_p50_us={} setup_p95_us={} echo_mib_s={rate:.2}",samples[39],samples[75]);
     capacity(addr, dest, pid, round, label);
     sleep(SETTLE);
     udp_measure(addr, udp, pid, round, label);
+    if profile_enabled() {
+        sleep(SETTLE);
+        sample(pid, round, label, "all_closed");
+    }
 }
 
 #[path = "compare/select.rs"]
@@ -590,6 +647,30 @@ mod soak;
 
 fn main() {
     let args: Vec<_> = env::args().collect();
+    if let [_, flag, weave, reference, directory] = args.as_slice() {
+        if flag == "--profile" {
+            assert!(
+                cfg!(windows) && env::var_os("WEAVE_CORE_PROFILE_COMPARE").is_some(),
+                "profile is an explicit Windows QA mode"
+            );
+            PROFILE_ACTIVE.store(true, std::sync::atomic::Ordering::Relaxed);
+            let dir = Path::new(directory);
+            assert!(dir.is_absolute());
+            fs::create_dir(dir).unwrap();
+            let dest = echo();
+            let udp = udp_echo();
+            interop(weave, reference, dir, dest, udp);
+            let dest = comparison_echo();
+            for round in 1..=4 {
+                let engines = [("weave", weave), ("mihomo", reference)];
+                for offset in 0..2 {
+                    let (label, binary) = engines[(round - 1 + offset) % 2];
+                    measure(binary, dir, label, round, dest, udp);
+                }
+            }
+            return;
+        }
+    }
     if let [_, flag, program, directory, seconds] = args.as_slice() {
         if flag == "--sweep" {
             sweep(&args);
