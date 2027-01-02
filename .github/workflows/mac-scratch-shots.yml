@@ -21,7 +21,7 @@ jobs:
           grep -E 'error:|✘|recorded an issue|failed' test.log | sort -u | head -60; tail -3 test.log
           ls "$RUNNER_TEMP/ui" | wc -l
           cd "$RUNNER_TEMP/ui" && mkdir -p small
-          for f in routes-zh-Hans-*.png routes-removed-*.png checking-again-*.png checked-*.png subscriptions-zh-Hans-*.png settings-zh-Hans-*.png transfer-zh-Hans-*.png diagnostics-zh-Hans-*.png mini.png connected*light*.png connected*dark*.png tab-*.png sheet-nodes-*.png sheet-add-*.png; do
+          for f in routes-zh-CN-*.png routes-removed-*.png checking-again-*.png checked-*.png subscriptions-zh-CN-*.png settings-zh-CN-*.png transfer-zh-CN-*.png diagnostics-zh-CN-*.png mini.png connected*light*.png connected*dark*.png tab-*.png sheet-nodes-*.png sheet-add-*.png; do
             [[ -f $f ]] || continue
             sips -s format jpeg -s formatOptions 70 "$f" --out "small/${f%.png}.jpg" >/dev/null
           done
