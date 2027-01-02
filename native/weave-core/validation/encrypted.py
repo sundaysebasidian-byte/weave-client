@@ -140,6 +140,11 @@ class Handler(socketserver.BaseRequestHandler):
                         response = b"HTTP/1.1 200 OK\r\nContent-Type: application/dns-message\r\nAge: 7\r\n"
                         if kind == 1:
                             response += b"Content-Length: %d\r\n\r\n" % len(data) + data
+                        elif q[13:18] == b"burst":
+                            response = b"HTTP/1.1 103 Early Hints\r\nX_Trace: 1\r\n\r\n" + response
+                            response += b"Transfer-Encoding: chunked\r\nTrailer: Server-Timing\r\n\r\n"
+                            response += b'%x; key="dns;6"\r\n' % len(data) + data
+                            response += b"\r\n0;fin\r\nServer-Timing: dns\r\n\r\n"
                         else:
                             response += b"Transfer-Encoding: chunked\r\n\r\n%x\r\n" % len(data) + data + b"\r\n0\r\n\r\n"
                     if q[13:19] == b"single":

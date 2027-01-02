@@ -1,9 +1,11 @@
 //! DNS framing is shared across hosts. The embedding supplies authenticated TLS.
 mod batch;
+mod http;
 use super::packet::{self, Reply};
 use super::remaining;
-use super::stream::{self, invalid, read_body, read_frame, Pair};
+use super::stream::{self, invalid, read_frame, Pair};
 use batch::Admission;
+use http::http_answer;
 use std::io::{self, BufRead, BufReader, Read};
 use std::net::SocketAddr;
 use std::sync::{Arc, Condvar, Mutex};
@@ -34,6 +36,7 @@ const IDLE: Duration = Duration::from_secs(15);
 struct Session {
     reader: BufReader<Box<dyn TlsStream>>,
     since: Instant,
+    header: String,
 }
 #[derive(Default)]
 struct Pool {
@@ -171,6 +174,7 @@ impl Secure {
         Ok(Session {
             reader: BufReader::with_capacity(2048, stream),
             since: Instant::now(),
+            header: String::new(),
         })
     }
 
@@ -294,132 +298,5 @@ impl Secure {
             }
         }
         Ok(())
-    }
-}
-
-fn line<'a>(
-    reader: &mut impl BufRead,
-    budget: &mut usize,
-    line: &'a mut String,
-) -> io::Result<&'a mut str> {
-    line.clear();
-    *budget -= reader.take(*budget as u64).read_line(line)?;
-    if !line.ends_with("\r\n") {
-        return Err(invalid());
-    }
-    line.truncate(line.len() - 2);
-    Ok(line)
-}
-
-struct Freshness {
-    age: u32,
-    max_age: u32,
-}
-
-fn http_answer(session: &mut Session, name: &str, kind: u16) -> io::Result<(Reply, bool)> {
-    let (mut reply, fresh, keep) = response(&mut session.reader, name, kind)?;
-    match &mut reply {
-        Reply::Answer(_, ttl) | Reply::Negative(ttl, _) | Reply::Alias(_, ttl) => {
-            *ttl = (*ttl).min(fresh.max_age).saturating_sub(fresh.age)
-        }
-        Reply::Truncated => return Err(invalid()),
-        Reply::Failure => (),
-    }
-    Ok((reply, keep))
-}
-
-fn response(
-    mut reader: impl BufRead,
-    name: &str,
-    kind: u16,
-) -> io::Result<(Reply, Freshness, bool)> {
-    let decode = |body: &[u8]| packet::decode(body, [0; 2], name, kind);
-    let mut buf = String::with_capacity(64);
-    let mut budget = 16384;
-    let status = line(&mut reader, &mut budget, &mut buf)?;
-    if !status.starts_with("HTTP/1.1 200 ") {
-        return Err(invalid());
-    }
-    let mut length = None;
-    let mut keep = true;
-    let mut chunked = false;
-    let mut dns = false;
-    let mut age = None;
-    let mut max_age = u32::MAX;
-    loop {
-        let header = line(&mut reader, &mut budget, &mut buf)?;
-        if header.is_empty() {
-            break;
-        }
-        // All fields and directives consumed here are ASCII case insensitive.
-        header.make_ascii_lowercase();
-        let (key, value) = header.split_once(':').ok_or_else(invalid)?;
-        if !key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') || key.is_empty() {
-            return Err(invalid());
-        }
-        let value = value.trim_matches([' ', '\t']);
-        match key {
-            "content-type" if !dns && value == "application/dns-message" => dns = true,
-            "content-length" if length.is_none() && value.bytes().all(|b| b.is_ascii_digit()) => {
-                length = Some(value.parse().map_err(|_| invalid())?)
-            }
-            "transfer-encoding" if !chunked && value == "chunked" => chunked = true,
-            "age" if age.is_none() => age = Some(value.parse::<u32>().map_err(|_| invalid())?),
-            "connection" => keep &= !value.split(',').any(|k| k.trim() == "close"),
-            "cache-control" => {
-                for directive in value.split(',') {
-                    let directive = directive.trim();
-                    let (key, value) = directive.split_once('=').unwrap_or((directive, ""));
-                    match key.trim_end() {
-                        "no-cache" | "no-store" => max_age = 0,
-                        "max-age" => {
-                            let value = value.trim();
-                            let seconds = value
-                                .strip_prefix('"')
-                                .and_then(|s| s.strip_suffix('"'))
-                                .unwrap_or(value);
-                            max_age = max_age.min(seconds.parse::<u32>().unwrap_or(0));
-                        }
-                        _ => (),
-                    }
-                }
-            }
-            "content-type" | "content-length" | "transfer-encoding" | "content-encoding"
-            | "age" => return Err(invalid()),
-            _ => (),
-        }
-    }
-    if !dns || chunked == length.is_some() {
-        return Err(invalid());
-    }
-    let fresh = Freshness {
-        age: age.unwrap_or(0),
-        max_age,
-    };
-    if let Some(n) = length {
-        return Ok((read_body(&mut reader, n, decode)?, fresh, keep));
-    }
-    let mut body = Vec::new();
-    loop {
-        let size = line(&mut reader, &mut budget, &mut buf)?;
-        if !size.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return Err(invalid());
-        }
-        let n = u16::from_str_radix(size, 16).map_err(|_| invalid())? as usize;
-        if n == 0 {
-            if body.len() < 12 || !line(&mut reader, &mut budget, &mut buf)?.is_empty() {
-                return Err(invalid());
-            }
-            return Ok((decode(&body)?, fresh, keep));
-        }
-        let start = body.len();
-        if start + n > 65535 {
-            return Err(invalid());
-        }
-        body.resize(start + n, 0);
-        reader.read_exact(&mut body[start..])?;
-        if !line(&mut reader, &mut budget, &mut buf)?.is_empty() {
-            return Err(invalid());
-        }
     }
 }

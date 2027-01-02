@@ -32,6 +32,10 @@ struct Reply {
 }
 impl Read for Reply {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if self.mode == "hints" {
+            let n = buf.len().min(1);
+            return self.body.read(&mut buf[..n]);
+        }
         self.body.read(buf)
     }
 }
@@ -166,7 +170,13 @@ impl Fixture {
         } else {
             let headers = match self.0 {
                 "close" => format!("Connection: keep-alive, Close\r\nContent-Length: {n}"),
-                "chunked" => "Transfer-Encoding: chunked".to_string(),
+                "chunked" | "hints" | "invalid-ext" | "bad-trailer" | "huge-trailer"
+                | "bad-quote" | "trailer-cache" | "trailer-close" => {
+                    "Transfer-Encoding: chunked".to_string()
+                }
+                "control" => format!("X: 1\r2\r\nContent-Length: {n}"),
+                "bad-token" => format!("x name: 1\r\nContent-Length: {n}"),
+                "origin" => format!("Foo_Bar: 1\r\nContent-Length: {n}"),
                 "one-second" => format!("Cache-Control: max-age=1\r\nContent-Length: {n}"),
                 "stale" => format!("Age: 61\r\nContent-Length: {n}"),
                 "max-age" => {
@@ -182,10 +192,14 @@ impl Fixture {
                 "headers" => format!("X-Data: {}\r\nContent-Length: {n}", "A".repeat(17000)),
                 _ => format!("Content-Length: {n}"),
             };
-            let code = if self.0 == "redirect" {
-                "302 Found"
-            } else {
-                "200 OK"
+            let code = match self.0 {
+                "redirect" => "302 Found",
+                "origin" => "203 Non-Authoritative Information",
+                "switch" => "101 Switching Protocols\r\n\r\nHTTP/1.1 200 OK",
+                "range" => "206 Partial Content",
+                "hints" => "100 Continue\r\n\r\nHTTP/1.1 103 Early Hints\r\nX_Trace: 42\r\n\r\nHTTP/1.1 200 OK",
+                "bad-hint" => "103 Early Hints\r\nContent-Length: 0\r\n\r\nHTTP/1.1 200 OK",
+                _ => "200 OK",
             };
             let mime = if self.0 == "html" {
                 "text/html"
@@ -194,7 +208,35 @@ impl Fixture {
             };
             format!("HTTP/1.1 {code}\r\nContent-Type: {mime}\r\n{headers}\r\n\r\n").into_bytes()
         };
-        if self.0 == "chunked" {
+        if matches!(
+            self.0,
+            "hints"
+                | "invalid-ext"
+                | "bad-trailer"
+                | "huge-trailer"
+                | "bad-quote"
+                | "trailer-cache"
+                | "trailer-close"
+        ) {
+            let ext = match self.0 {
+                "invalid-ext" => ";=4",
+                "bad-quote" => ";q=\"ends\\\"",
+                _ => "; ext ; key = \"k;=\\\"\";id=xy",
+            };
+            response.extend(format!("{n:X}{ext}\r\n").as_bytes());
+            response.extend(answer);
+            response.extend(b"\r\n0;fin\r\n");
+            match self.0 {
+                "bad-trailer" => response.extend(b"Content-Length: 1\r\n"),
+                "trailer-cache" => response.extend(b"cAche-Control: no-store\r\n"),
+                "trailer-close" => response.extend(b"Connection: close\r\n"),
+                "huge-trailer" => {
+                    response.extend(format!("X: {}\r\n", "a".repeat(16300)).as_bytes())
+                }
+                _ => response.extend(b"Server-Timing: resolve;dur=12\r\nX_Trace: 1\r\n"),
+            }
+            response.extend(b"\r\n");
+        } else if self.0 == "chunked" {
             response.extend(b"1\r\n");
             response.push(answer[0]);
             response.extend(format!("\r\n{:x}\r\n", n - 1).as_bytes());
@@ -339,6 +381,17 @@ fn dns_failure_never_uses_cleartext_or_caches_an_error() {
                 "error",
                 "headers",
                 "redirect",
+                "bad-trailer",
+                "trailer-cache",
+                "trailer-close",
+                "huge-trailer",
+                "bad-quote",
+                "invalid-ext",
+                "bad-token",
+                "bad-hint",
+                "switch",
+                "control",
+                "range",
                 "html",
                 "ambiguous",
                 "large",
@@ -523,6 +576,8 @@ fn warm_dual_cost_includes_dns_decoding_and_cache_insertions() {
 #[test]
 fn dual_doh_reuses_a_persistent_peer_and_checks_each_response() {
     for mode in [
+        "hints",
+        "origin",
         "",
         "chunked",
         "close-between",
