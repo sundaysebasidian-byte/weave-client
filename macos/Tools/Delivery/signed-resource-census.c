@@ -1,0 +1,69 @@
+// Hosted QA only. Apple SDK/XNU proc_pid_rusage exposes the physical
+// footprint ledger. Read only the exact owned, verified fixture process;
+// never acquire a task port, elevate or modify permission/security state.
+#define _DARWIN_C_SOURCE 1
+#include <errno.h>
+#include <inttypes.h>
+#include <limits.h>
+#include <libproc.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/proc_info.h>
+#include <sys/resource.h>
+#include <unistd.h>
+
+static int env_is(const char *name, const char *value) {
+    const char *actual = getenv(name);
+    return actual && strcmp(actual, value) == 0;
+}
+static int exact_fixture_path(const char *expected, const char *root) {
+    if (!root) return 0;
+    char base[PATH_MAX], resolved[PATH_MAX];
+    int n = snprintf(base, sizeof(base), "%s/old/Weave.app/Contents/MacOS/WeaveMac", root);
+    return n > 0 && (size_t)n < sizeof(base) && realpath(base, resolved) && strcmp(expected,resolved)==0;
+}
+static int exact_owned_executable(int pid, const char *expected) {
+    char observed[PROC_PIDPATHINFO_MAXSIZE] = {0}, resolved[PATH_MAX];
+    if (proc_pidpath(pid, observed, (uint32_t)sizeof(observed)) <= 0 ||
+        !realpath(observed, resolved)) return -1;
+    return strcmp(expected, resolved) == 0;
+}
+static int unavailable(int error) {
+    printf("{\"ok\":false,\"osError\":%d}\n", error > 0 ? error : 0);
+    return 1;
+}
+int main(int argc, char **argv) {
+    if (argc != 3 || geteuid() == 0 || geteuid() != getuid() ||
+        !env_is("GITHUB_ACTIONS", "true") ||
+        !env_is("RUNNER_ENVIRONMENT", "github-hosted") ||
+        !env_is("GITHUB_REPOSITORY_ID", "1335945585") ||
+        !env_is("GITHUB_WORKFLOW", "macOS 0.5.2 to 0.5.3 public previous-client update") ||
+        !env_is("GITHUB_JOB", "previous-client")) return 64;
+    char *end = NULL;
+    errno = 0;
+    const long parsed = strtol(argv[1], &end, 10);
+    if (errno != 0 || !end || *end != '\0' || parsed <= 1 || parsed > INT_MAX) return 64;
+    const int pid = (int)parsed;
+    char expected[PATH_MAX];
+    if (!realpath(argv[2], expected) ||
+        !exact_fixture_path(expected, getenv("RUNNER_TEMP"))) return 64;
+    errno = 0;
+    const int before = exact_owned_executable(pid, expected);
+    if (before < 0) return unavailable(errno);
+    if (before != 1) return 64;
+    struct rusage_info_v0 data = {0};
+    errno = 0;
+    const int result = proc_pid_rusage(pid, RUSAGE_INFO_V0, (rusage_info_t *)&data);
+    const int error = errno;
+    errno = 0;
+    const int after = exact_owned_executable(pid, expected);
+    if (after < 0) return unavailable(errno);
+    if (after != 1) return 64;
+    if (result != 0) return unavailable(error);
+    if (!data.ri_resident_size || !data.ri_phys_footprint) return unavailable(0);
+    printf("{\"ok\":true,\"residentBytes\":%" PRIu64 ",\"physicalBytes\":%" PRIu64 "}\n",
+           (uint64_t)data.ri_resident_size, (uint64_t)data.ri_phys_footprint);
+    return 0;
+}
