@@ -952,3 +952,54 @@ for log in "$work/preview.log" "$work/saved-prior.log" "$work/deleted-prior.log"
 done
 echo 'WEAVE_TEMPLATE_NATIVE_GREEN verified-file explicit-save ordinary-close restart-list delete-review confirm-delete restart-empty unchanged-v1-and-input'
 echo 'WEAVE_TEMPLATE_APPLY_NATIVE_GREEN saved-selection exact-typed-preview unchanged-private-state clear-on-delete no-connection'
+
+# R46: ordinary list refresh must preserve the native selected target rather
+# than switch to the applied/first port. A vanished choice stays unselected.
+(umask 077; printf 'WEAVE_LOCAL_TEMPLATES_V1\n42435\n42436\n' >"$template_dir/.r46-external")
+mv -T -- "$template_dir/.r46-external" "$template_file"
+restart_app refresh-selection
+xdotool key --clearmodifiers alt+m
+wait_marker 'WEAVE_TEMPLATE_REFRESH_SELECTION selected=42435 apply=true delete=true export=true replace=false preflight=true'
+sleep .3
+xdotool key --clearmodifiers alt+u
+wait_marker 'WEAVE_TEMPLATE_APPLY_OK port=42435'
+refresh_before="$(app_state)"
+first_refresh='WEAVE_TEMPLATE_REFRESH_SELECTION selected=42435 apply=true delete=true export=true replace=false preflight=true'
+previous="$(grep -Fxc "$first_refresh" "$work/preview.log")"
+xdotool key --clearmodifiers alt+m
+wait_new_marker "$first_refresh" "$previous"
+sleep .3
+# reveal_manager focuses the actual native combo. Down moves from first to
+# second; observe the Gtk changed signal before the next refresh.
+xdotool key --clearmodifiers Down
+wait_marker 'WEAVE_TEMPLATE_COMBO_SELECTION selected=42436'
+test "$(app_state)" = "$refresh_before"
+xdotool key --clearmodifiers alt+m
+wait_marker 'WEAVE_TEMPLATE_REFRESH_SELECTION selected=42436 apply=true delete=true export=true replace=false preflight=true'
+test "$(app_state)" = "$refresh_before"
+sleep .3
+xdotool key --clearmodifiers alt+u
+wait_marker 'WEAVE_TEMPLATE_APPLY_OK port=42436'
+test "$(app_state)" = "$refresh_before"
+# Ensure replace is potentially available in this panel before losing target.
+xdotool key --clearmodifiers alt+n
+wait_marker WEAVE_TEMPLATE_MANUAL_ENTRY_FOCUSED
+(umask 077; printf 'WEAVE_LOCAL_TEMPLATES_V1\n42435\n' >"$template_dir/.r46-external")
+mv -T -- "$template_dir/.r46-external" "$template_file"
+missing_before="$(app_state)"
+xdotool key --clearmodifiers alt+m
+missing='WEAVE_TEMPLATE_REFRESH_SELECTION selected=none apply=false delete=false export=false replace=false preflight=false'
+wait_marker "$missing"
+test "$(app_state)" = "$missing_before"
+previous="$(grep -Fxc "$missing" "$work/preview.log")"
+xdotool key --clearmodifiers alt+m
+wait_new_marker "$missing" "$previous"
+test "$(app_state)" = "$missing_before"
+xdotool key --clearmodifiers alt+u
+sleep .2
+test "$(grep -Fxc 'WEAVE_TEMPLATE_APPLY_OK port=42435' "$work/preview.log")" = 1
+test "$(grep -Fxc 'WEAVE_TEMPLATE_APPLY_OK port=42436' "$work/preview.log")" = 1
+test "$(app_state)" = "$missing_before"
+close_app
+grep -E '^WEAVE_TEMPLATE_(REFRESH_SELECTION|COMBO_SELECTION|APPLY_OK)' "$work/preview.log"
+echo 'WEAVE_TEMPLATE_REFRESH_SELECTION_NATIVE_GREEN actual-keyboard retained-unapplied-choice missing-remains-unselected dependent-actions-disabled no-writes-no-execution'

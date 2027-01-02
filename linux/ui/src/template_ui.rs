@@ -232,6 +232,9 @@ impl Templates {
                 this.delete_review.set(None);
                 this.delete.set_label("删除选中模板 (Alt+D)");
                 this.controls();
+                if Self::smoke() {
+                    eprintln!("WEAVE_TEMPLATE_COMBO_SELECTION selected={}",this.selected().map(|port|port.to_string()).unwrap_or_else(||"none".to_string()));
+                }
             });
         }
         {
@@ -394,6 +397,9 @@ impl Templates {
         }
     }
     fn update_list(&self,snapshot:TemplateSnapshot) {
+        self.update_list_with_selection(snapshot,None);
+    }
+    fn update_list_with_selection(&self,snapshot:TemplateSnapshot,previous_selection:Option<Option<u16>>) {
         self.clear_recovery();self.recovery_panel.set_visible(true);
         self.recovery_open.set_label("审阅上一次有效版本 (Alt+Shift+R)");
         self.recovery_status.set_text("可审阅上一次有效版本；确认后保留当前版本作为新的上一份。");
@@ -413,12 +419,17 @@ impl Templates {
         }
         self.delete_review.set(None);
         self.delete.set_label("删除选中模板 (Alt+D)");
-        let selected=self.applied_port.get().filter(|port|ports.contains(port)).or_else(||ports.first().copied());
+        let selected=refreshed_selection(&ports,previous_selection,self.applied_port.get());
         if let Some(port)=selected{self.list.set_active_id(Some(&port.to_string()));}
+        else{self.list.set_active(None);}
         self.controls();
         if Self::smoke() {
             assert_eq!(self.list.active_id().as_deref().and_then(|id|id.parse::<u16>().ok()),selected);
             eprintln!("WEAVE_TEMPLATE_LIST_READY count={}",ports.len());
+            eprintln!("WEAVE_TEMPLATE_REFRESH_SELECTION selected={} apply={} delete={} export={} replace={} preflight={}",
+                selected.map(|port|port.to_string()).unwrap_or_else(||"none".to_string()),
+                self.apply.is_sensitive(),self.delete.is_sensitive(),self.export.is_sensitive(),
+                self.manual_replace.is_sensitive(),self.preflight.is_sensitive());
         }
     }
     fn invalidate_list(&self){
@@ -458,6 +469,8 @@ impl Templates {
     fn list(&self) {
         if self.busy.get() {return;}
         let Some(store)=self.store.clone() else {return;};
+        // Capture the exact selected port before the loading path clears the combo.
+        let previous_selection=self.snapshot.borrow().as_ref().map(|_|self.selected());
         self.panel.set_visible(true);
         self.manage.set_label("刷新已保存模板 (Alt+M)");
         self.busy.set(true);
@@ -470,8 +483,12 @@ impl Templates {
             match result {
                 Ok(snapshot)=>{
                     let count=snapshot.ports().len();
-                    h.update_list(snapshot);
-                    h.status.set_text(&format!("已保存 {count} 项直连端口模板。未启用连接。"));
+                    let removed=previous_selection.flatten().is_some_and(|port|!snapshot.ports().contains(&port));
+                    h.update_list_with_selection(snapshot,previous_selection);
+                    let message=if removed {
+                        format!("已保存 {count} 项直连端口模板；原选中模板已不存在，请重新选择。未启用连接。")
+                    }else{format!("已保存 {count} 项直连端口模板。未启用连接。")};
+                    h.status.set_text(&message);
                     h.reveal_manager();
                 }
                 Err(error)=>{
@@ -1419,5 +1436,27 @@ impl Templates {
                 glib::Propagation::Stop
             }else{glib::Propagation::Proceed}
         });
+    }
+}
+
+fn refreshed_selection(ports:&[u16],previous_selection:Option<Option<u16>>,applied:Option<u16>)->Option<u16>{
+    match previous_selection{
+        Some(previous)=>previous.filter(|port|ports.contains(port)),
+        None=>applied.filter(|port|ports.contains(port)).or_else(||ports.first().copied()),
+    }
+}
+
+#[cfg(test)]
+mod refresh_selection_tests{
+    use super::refreshed_selection;
+    #[test]
+    fn refresh_preserves_actual_choice_or_requires_new_choice(){
+        assert_eq!(refreshed_selection(&[7890,7891],Some(Some(7891)),Some(7890)),Some(7891));
+        assert_eq!(refreshed_selection(&[7890],Some(Some(7891)),Some(7890)),None);
+        assert_eq!(refreshed_selection(&[],Some(Some(7891)),Some(7890)),None);
+        assert_eq!(refreshed_selection(&[7890,7891],None,Some(7891)),Some(7891));
+        assert_eq!(refreshed_selection(&[7890],None,Some(7891)),Some(7890));
+        assert_eq!(refreshed_selection(&[],None,None),None);
+        assert_eq!(refreshed_selection(&[7890],Some(None),Some(7890)),None);
     }
 }
