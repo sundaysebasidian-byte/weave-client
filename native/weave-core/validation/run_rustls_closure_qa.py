@@ -19,7 +19,10 @@ if __name__ == "__main__":
             path = directory / name
             if not path.is_file() or not 0 < path.stat().st_size <= 8192:
                 raise RuntimeError("synthetic fixture size")
-        subprocess.run([str(binary)], env={
+        command = [str(binary)]
+        if os.name != "nt" and Path("/usr/bin/time").is_file():
+            command = ["/usr/bin/time", "-f", "WEAVE_RUSTLS_FIXTURE_PEAK_RSS_KIB %M", *command]
+        subprocess.run(command, env={
             **os.environ, "WEAVE_RUSTLS_QA_DIRECTORY": str(directory)
         }, check=True, timeout=20)
     if directory.exists():
