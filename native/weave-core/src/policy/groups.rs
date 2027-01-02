@@ -1,4 +1,4 @@
-use super::{HashMap, InvalidLine, Policy, Rules};
+use super::{HashMap, InvalidLine, Network, Policy, Rules};
 use std::collections::HashSet;
 
 /// A detached, explicit selection snapshot is bounded to 32 manual groups.
@@ -146,8 +146,12 @@ impl Rules {
 impl Policy {
     /// Return the immediate member, even when it is itself a selector.
     pub fn selected(&self, group: &str) -> Option<&str> {
+        self.selected_with_choices(group, &self.choices)
+    }
+
+    fn selected_with_choices(&self, group: &str, choices: &[Choice]) -> Option<&str> {
         let index = self.rules.groups.find(group)?;
-        Some(self.rules.name(self.choices[index].member))
+        Some(self.rules.name(choices[index].member))
     }
 
     fn selection(&self, group: &str, member: &str) -> Result<(usize, usize), InvalidSelection> {
@@ -174,15 +178,27 @@ impl Policy {
         Ok((self.choices[index].member != id).then_some((index, id)))
     }
 
-    /// Validate a whole manual choice batch and return a detached policy snapshot.
+    /// Validate a whole manual choice batch and return a read-only snapshot.
     /// Duplicate groups are refused even if the two values agree. Unknown
-    /// groups or non-immediate members reject the entire batch. No inputs are
-    /// borrowed by the returned policy; the original policy is unchanged.
-    /// This does not install a policy or perform network operations.
+    /// groups or non-immediate members reject the entire batch. The original
+    /// policy is borrowed, not cloned or installed. No network operations.
     pub fn with_checked_selections(
         &self,
         selections: &[(&str, &str)],
-    ) -> Result<Option<Self>, SelectionBatchError> {
+    ) -> Result<Option<SelectionSnapshot<'_>>, SelectionBatchError> {
+        Ok(self
+            .checked_choices(&self.choices, selections)?
+            .map(|choices| SelectionSnapshot {
+                source: self,
+                choices,
+            }))
+    }
+
+    fn checked_choices(
+        &self,
+        current: &[Choice],
+        selections: &[(&str, &str)],
+    ) -> Result<Option<Vec<Choice>>, SelectionBatchError> {
         if selections.len() > MAX_SELECTION_BATCH {
             return Err(SelectionBatchError::TooMany);
         }
@@ -205,20 +221,16 @@ impl Policy {
         }
         if validated
             .iter()
-            .all(|&(index, id)| self.choices[index].member == id)
+            .all(|&(index, id)| current[index].member == id)
         {
             return Ok(None);
         }
-        let mut choices = self.choices.clone();
+        let mut choices = current.to_vec();
         for (index, id) in validated {
             choices[index].member = id;
         }
         self.rules.resolve(&mut choices);
-        Ok(Some(Self {
-            sockets: self.sockets.clone(),
-            rules: self.rules.clone(),
-            choices,
-        }))
+        Ok(Some(choices))
     }
 
     /// Selection updates only the small routing snapshot, never the DNS cache,
@@ -248,5 +260,97 @@ impl Policy {
             rules: self.rules.clone(),
             choices,
         }))
+    }
+}
+
+/// A validated, read-only manual choice snapshot. It borrows the original
+/// policy and owns only its choices, so it cannot clone an installable
+/// policy's rule/connection ownership or be supplied to runtime install.
+///
+/// ```
+/// use weave_core::{Policy, SelectionSnapshot};
+/// let policy = Policy::compile("SELECT,g,REJECT,DIRECT\nMATCH,g").unwrap();
+/// let snapshot: SelectionSnapshot<'_> = policy
+///     .with_checked_selections(&[("g", "DIRECT")]).unwrap().unwrap();
+/// assert_eq!(snapshot.route("example.test", 443), Some("DIRECT"));
+/// assert_eq!(policy.selected("g"), Some("REJECT"));
+/// ```
+///
+/// ```compile_fail
+/// use weave_core::{Core, Policy};
+/// let policy = Policy::compile("SELECT,g,REJECT,DIRECT\nMATCH,g").unwrap();
+/// let snapshot = policy.with_checked_selections(&[("g", "DIRECT")]).unwrap().unwrap();
+/// let _install = Core::bind(0, snapshot, 1);
+/// ```
+///
+/// ```compile_fail
+/// use weave_core::Policy;
+/// let mut policy = Policy::compile("SELECT,g,REJECT,DIRECT\nMATCH,g").unwrap();
+/// let snapshot = policy.with_checked_selections(&[("g", "DIRECT")]).unwrap().unwrap();
+/// policy.select("g", "DIRECT").unwrap();
+/// assert_eq!(snapshot.selected("g"), Some("DIRECT"));
+/// ```
+pub struct SelectionSnapshot<'a> {
+    source: &'a Policy,
+    choices: Vec<Choice>,
+}
+
+impl<'a> SelectionSnapshot<'a> {
+    pub fn selected(&self, group: &str) -> Option<&str> {
+        self.source.selected_with_choices(group, &self.choices)
+    }
+
+    pub fn route(&self, host: &str, port: u16) -> Option<&str> {
+        self.route_network(host, port, Network::Tcp)
+    }
+
+    pub fn route_network(&self, host: &str, port: u16, network: Network) -> Option<&str> {
+        self.source
+            .route_with_choices(host, port, network, &self.choices)
+    }
+
+    pub fn with_checked_selections(
+        &self,
+        selections: &[(&str, &str)],
+    ) -> Result<Option<SelectionSnapshot<'a>>, SelectionBatchError> {
+        Ok(self
+            .source
+            .checked_choices(&self.choices, selections)?
+            .map(|choices| SelectionSnapshot {
+                source: self.source,
+                choices,
+            }))
+    }
+}
+
+#[cfg(test)]
+mod snapshot_tests {
+    use super::*;
+    use std::sync::Arc;
+
+    #[test]
+    fn borrowed_snapshot_does_not_share_installable_rules_ownership() {
+        let mut policy = Policy::compile("SELECT,g,REJECT,DIRECT\nMATCH,g").unwrap();
+        assert_eq!(Arc::strong_count(&policy.rules), 1);
+        {
+            let snapshot = policy
+                .with_checked_selections(&[("g", "DIRECT")])
+                .unwrap()
+                .unwrap();
+            assert_eq!(Arc::strong_count(&policy.rules), 1);
+            assert_eq!(snapshot.selected("g"), Some("DIRECT"));
+            assert_eq!(snapshot.route("example.test", 443), Some("DIRECT"));
+            let nested = snapshot
+                .with_checked_selections(&[("g", "REJECT")])
+                .unwrap()
+                .unwrap();
+            assert_eq!(nested.selected("g"), Some("REJECT"));
+            assert_eq!(Arc::strong_count(&policy.rules), 1);
+            assert_eq!(snapshot.selected("g"), Some("DIRECT"));
+            assert_eq!(policy.selected("g"), Some("REJECT"));
+        }
+        assert!(Arc::get_mut(&mut policy.rules).is_some());
+        assert!(policy.select("g", "DIRECT").unwrap());
+        assert_eq!(policy.route("example.test", 443), Some("DIRECT"));
     }
 }

@@ -4,7 +4,7 @@ mod groups;
 mod logical;
 mod materialized;
 use groups::{Choice, Definition, Groups};
-pub use groups::{InvalidSelection, SelectionBatchError, MAX_SELECTION_BATCH};
+pub use groups::{InvalidSelection, SelectionBatchError, SelectionSnapshot, MAX_SELECTION_BATCH};
 pub use materialized::{
     MaterializedClassicalRuleSet, MaterializedEntries, MaterializedError, MaterializedRuleSet,
 };
@@ -676,6 +676,16 @@ impl Policy {
     }
 
     pub(crate) fn lookup(&self, host: &Host, port: u16, protocol: Network) -> &(String, Exit) {
+        self.lookup_with_choices(host, port, protocol, &self.choices)
+    }
+
+    fn lookup_with_choices(
+        &self,
+        host: &Host,
+        port: u16,
+        protocol: Network,
+        choices: &[Choice],
+    ) -> &(String, Exit) {
         // The earliest rule wins even across indices. A longer suffix need not win.
         let mut best = self.rules.default;
         match host {
@@ -731,7 +741,7 @@ impl Policy {
                 break;
             }
         }
-        &self.rules.exits[self.rules.terminal(best.exit, &self.choices)]
+        &self.rules.exits[self.rules.terminal(best.exit, choices)]
     }
 
     pub(crate) fn watch_idle(&mut self, wake: &crate::ready::Waker) {
@@ -749,10 +759,20 @@ impl Policy {
     }
 
     pub fn route_network(&self, host: &str, port: u16, network: Network) -> Option<&str> {
+        self.route_with_choices(host, port, network, &self.choices)
+    }
+
+    fn route_with_choices(
+        &self,
+        host: &str,
+        port: u16,
+        network: Network,
+        choices: &[Choice],
+    ) -> Option<&str> {
         if port == 0 {
             return None;
         }
-        Some(&self.lookup(&Host::parse(host)?, port, network).0)
+        Some(&self.lookup_with_choices(&Host::parse(host)?, port, network, choices).0)
     }
 
     pub(crate) fn exit(&self, host: &Host, port: u16) -> &Exit {

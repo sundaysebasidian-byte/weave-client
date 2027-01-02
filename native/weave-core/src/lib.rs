@@ -15,7 +15,7 @@ mod sockets;
 pub use policy::{
     InvalidLine, InvalidSelection, MaterializedClassicalRuleSet, MaterializedEntries,
     MaterializedError, MaterializedRuleSet, Network, Policy, SelectionBatchError,
-    MAX_SELECTION_BATCH,
+    SelectionSnapshot, MAX_SELECTION_BATCH,
 };
 #[allow(unsafe_code)]
 mod ready;

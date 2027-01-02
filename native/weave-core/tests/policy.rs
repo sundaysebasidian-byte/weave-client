@@ -575,19 +575,27 @@ fn detached_checked_manual_selection_snapshot() {
                     let ordered = order.map(|i| batch[i]);
                     let result = original.with_checked_selections(&ordered).unwrap();
                     assert_eq!(result.is_some(), changed);
-                    let staged = result.as_ref().unwrap_or(&original);
                     for group in ["main", "child", "leaf"] {
-                        assert_eq!(staged.selected(group), sequential.selected(group));
+                        let actual = match &result {
+                            Some(staged) => staged.selected(group),
+                            None => original.selected(group),
+                        };
+                        assert_eq!(actual, sequential.selected(group));
                     }
                     for host in ["fixed.test", "other.test", "192.0.2.1", "2001:db8::1"] {
                         for network in [Network::Tcp, Network::Udp] {
-                            assert_eq!(
-                                staged.route_network(host, 443, network),
-                                sequential.route_network(host, 443, network)
-                            );
+                            let actual = match &result {
+                                Some(staged) => staged.route_network(host, 443, network),
+                                None => original.route_network(host, 443, network),
+                            };
+                            assert_eq!(actual, sequential.route_network(host, 443, network));
                         }
                     }
-                    assert!(staged.with_checked_selections(&ordered).unwrap().is_none());
+                    if let Some(staged) = result {
+                        assert!(staged.with_checked_selections(&ordered).unwrap().is_none());
+                    } else {
+                        assert!(original.with_checked_selections(&ordered).unwrap().is_none());
+                    }
                 }
             }
         }
