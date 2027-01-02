@@ -166,6 +166,34 @@ struct PaletteInkSurface {
     }
 }
 
+/// Raster coverage is sampled at twice the output density, then downsampled
+/// once. Output and temporary pixel backing each have an explicit aligned
+/// row-byte bound; no large/unbounded target or retained high-resolution image.
+struct PaletteRasterBufferPlan {
+    static let maxOutputBytes = 384 * 1024
+    static let factor = 2
+    let width: Int
+    let height: Int
+    let outputStride: Int
+    let sampleWidth: Int
+    let sampleHeight: Int
+    let sampleStride: Int
+
+    var outputBytes: Int { outputStride * height }
+    var sampleBytes: Int { sampleStride * sampleHeight }
+
+    static func make(width: Int, height: Int) -> Self? {
+        guard width > 0, height > 0, width <= 1536, height <= 384 else { return nil }
+        func aligned(_ pixels: Int) -> Int { ((pixels * 4 + 63) / 64) * 64 }
+        let sampleWidth = width * factor, sampleHeight = height * factor
+        let plan = Self(width: width, height: height, outputStride: aligned(width),
+                        sampleWidth: sampleWidth, sampleHeight: sampleHeight, sampleStride: aligned(sampleWidth))
+        guard plan.outputBytes <= maxOutputBytes,
+              plan.sampleBytes <= maxOutputBytes * factor * factor else { return nil }
+        return plan
+    }
+}
+
 /// At most one exact image for each of the five plain palettes. Each image
 /// is capped at 384 KiB (including actual row padding), not an unbounded
 /// resize history. Nothing is decoded for the four painting palettes or
@@ -183,7 +211,7 @@ final class PaletteStaticBitmapCache {
         let image: CGImage
     }
     private var images: [String: Entry] = [:]
-    static let maxImageBytes = 384 * 1024
+    static let maxImageBytes = PaletteRasterBufferPlan.maxOutputBytes
 
     var count: Int { images.count }
     var bytes: Int { images.values.reduce(0) { $0 + $1.image.bytesPerRow * $1.image.height } }

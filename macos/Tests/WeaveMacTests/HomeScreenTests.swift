@@ -13,6 +13,13 @@ struct HomeScreenTests {
     @Test func plainPaletteBitmapCacheIsBoundedExactAndReleasable() throws {
         let cache = PaletteStaticBitmapCache()
         let size = CGSize(width: 208, height: 64)
+        let plan = try #require(PaletteRasterBufferPlan.make(width: 416, height: 128))
+        #expect(plan.sampleWidth == 832 && plan.sampleHeight == 256)
+        #expect(plan.outputBytes <= PaletteRasterBufferPlan.maxOutputBytes)
+        #expect(plan.sampleBytes <= 4 * PaletteRasterBufferPlan.maxOutputBytes)
+        #expect(PaletteRasterBufferPlan.make(width: 1536, height: 384) == nil)
+        #expect(PaletteRasterBufferPlan.make(width: Int.max, height: 128) == nil)
+
         let first = try #require(cache.image(.light, size: size, scale: 2))
         let repeatImage = try #require(cache.image(.light, size: size, scale: 2))
         #expect(first === repeatImage)
