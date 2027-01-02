@@ -43,10 +43,12 @@ final class ContentPresentationModel: ObservableObject {
 }
 
 struct ContentView: View {
+    private let model: AppModel
     @StateObject private var presentation: ContentPresentationModel
     @State private var destination: MacDestination = .connection
 
     @MainActor init(model: AppModel) {
+        self.model = model
         _presentation = StateObject(wrappedValue: ContentPresentationModel(
             preferences: model.preferences, vault: model.vault, presence: .shared))
     }
@@ -64,7 +66,7 @@ struct ContentView: View {
                 Color.weaveCanvas
             case .main:
                 // Rebuilt when the palette or language changes so every colour and label is read again.
-                MainView(destination: $destination)
+                MainView(model: model, destination: $destination)
                     .id("\(state.palette.rawValue).\(state.language.rawValue)")
             }
         }
@@ -123,9 +125,40 @@ private struct LockView: View {
     }
 }
 
+/// Subscribe only to changes that can alter the main window's modal presentation.
+/// Ordinary connection, traffic and page-level state still go directly to each
+/// child view. Do not cache subscription/account payloads in a second owner.
+@MainActor
+final class MainModalPresentation: ObservableObject {
+    @Published private(set) var readyVersion: String?
+    private var changes = Set<AnyCancellable>()
+
+    convenience init(model: AppModel) {
+        self.init(initialState: model.updater.state,
+            pendingChanges: model.$pendingSubscriptionUpdate.dropFirst().map { _ in () }.eraseToAnyPublisher(),
+            accountChanges: model.$accountRequest.dropFirst().map { _ in () }.eraseToAnyPublisher(),
+            updateStates: model.updater.$state.eraseToAnyPublisher())
+    }
+
+    init(initialState: AppUpdater.State, pendingChanges: AnyPublisher<Void, Never>,
+         accountChanges: AnyPublisher<Void, Never>, updateStates: AnyPublisher<AppUpdater.State, Never>) {
+        readyVersion = Self.version(in: initialState)
+        pendingChanges.merge(with: accountChanges).sink { [weak self] in
+            self?.objectWillChange.send()
+        }.store(in: &changes)
+        updateStates.map { Self.version(in: $0) }.removeDuplicates().dropFirst().sink { [weak self] next in
+            self?.readyVersion = next
+        }.store(in: &changes)
+    }
+
+    nonisolated private static func version(in state: AppUpdater.State) -> String? {
+        if case let .ready(version) = state { version } else { nil }
+    }
+}
+
 private struct MainView: View {
-    @EnvironmentObject private var vault: SubscriptionVault
-    @EnvironmentObject private var model: AppModel
+    private let model: AppModel
+    @StateObject private var modals: MainModalPresentation
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var destination: MacDestination
     @State private var settingsTab = SettingsView.Tab.general
@@ -138,10 +171,16 @@ private struct MainView: View {
     @State private var reliefGeneration = 0
     @State private var lastRelievedGeneration = 0
 
+    @MainActor init(model: AppModel, destination: Binding<MacDestination>) {
+        self.model = model
+        _destination = destination
+        _modals = StateObject(wrappedValue: MainModalPresentation(model: model))
+    }
+
     var body: some View {
-        WeaveShell(destination: $destination, showUpdate: readyVersion == nil ? nil : { showUpdate = true }) {
+        WeaveShell(destination: $destination, showUpdate: modals.readyVersion == nil ? nil : { showUpdate = true }) {
             ZStack {
-                retainedPage(ConnectionView(exit: model.core.live.exit, manager: model.core.serviceManager, active: destination == .connection, addSubscription: add,
+                retainedPage(ConnectionView(model: model, exit: model.core.live.exit, manager: model.core.serviceManager, active: destination == .connection, addSubscription: add,
                                             open: { destination = $0 }, openConnectionSettings: {
                                                 settingsTab = .connection
                                                 destination = .settings
@@ -172,7 +211,7 @@ private struct MainView: View {
             lastRelievedGeneration = generation
             WindowPresence.returnFreedMemory()
         }
-        .safeAreaInset(edge: .top, spacing: 0) { notices }
+        .safeAreaInset(edge: .top, spacing: 0) { MainNotices() }
         .sheet(isPresented: $showGuide) {
             PermissionGuide().environmentObject(model)
         }
@@ -181,7 +220,7 @@ private struct MainView: View {
             model.preferences.permissionGuideShown = true
             showGuide = true
         }
-        .sheet(item: $model.pendingSubscriptionUpdate) { pending in
+        .sheet(item: Binding(get: { model.pendingSubscriptionUpdate }, set: { model.pendingSubscriptionUpdate = $0 })) { pending in
             SubscriptionUpdatePreview(pending: pending).environmentObject(model)
         }
         .sheet(isPresented: $showImporter) {
@@ -191,12 +230,8 @@ private struct MainView: View {
             ProfileAccountSheet().environmentObject(model)
         }
         .sheet(isPresented: $showUpdate) {
-            UpdateSheet(version: readyVersion ?? "") { model.updater.installAndRestart() }
+            UpdateSheet(version: modals.readyVersion ?? "") { model.updater.installAndRestart() }
         }
-    }
-
-    private var readyVersion: String? {
-        if case let .ready(version) = model.updater.state { version } else { nil }
     }
 
     private func add() {
@@ -204,10 +239,36 @@ private struct MainView: View {
         showImporter = true
     }
 
+    @ViewBuilder private func retainedPage<Content: View>(
+        _ content: @autoclosure () -> Content,
+        for item: MacDestination
+    ) -> some View {
+        if destination == item || residence.opened.contains(item) {
+            content()
+                // The painted themes draw their picture once behind every page.
+                .background(WeavePalette.current.art == nil ? Color.weaveCanvas : .clear)
+                .environment(\.weavePage, item)
+                .environment(\.pageShown, destination == item)
+                // Only the opacity moves, so a page never slides or resizes into place.
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.16)) { $0.opacity(destination == item ? 1 : 0) }
+                .allowsHitTesting(destination == item)
+                .disabled(destination != item)
+                .accessibilityHidden(destination != item)
+                .zIndex(destination == item ? 1 : 0)
+        }
+    }
+}
+
+/// Notice state can change without rebuilding the page graph above it.
+private struct MainNotices: View {
+    @EnvironmentObject private var vault: SubscriptionVault
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     private var blocked: Bool { model.core.blocking && (model.core.state == .stopped || model.core.state == .failed) }
     private var stale: Bool { model.reconnectNeeded && model.core.state.isConnected }
 
-    private var notices: some View {
+    var body: some View {
         VStack(spacing: 0) {
             if let error = vault.lastError {
                 NoticeBar(symbol: "exclamationmark.lock", text: L(error), failed: true) { EmptyView() }
@@ -238,25 +299,6 @@ private struct MainView: View {
                    value: [vault.lastError != nil, (model.selectionIssue ?? model.selectionNotice) != nil,
                            model.updater.installationIssue != nil, blocked, stale])
     }
-
-    @ViewBuilder private func retainedPage<Content: View>(
-        _ content: @autoclosure () -> Content,
-        for item: MacDestination
-    ) -> some View {
-        if destination == item || residence.opened.contains(item) {
-            content()
-                // The painted themes draw their picture once behind every page.
-                .background(WeavePalette.current.art == nil ? Color.weaveCanvas : .clear)
-                .environment(\.weavePage, item)
-                .environment(\.pageShown, destination == item)
-                // Only the opacity moves, so a page never slides or resizes into place.
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.16)) { $0.opacity(destination == item ? 1 : 0) }
-                .allowsHitTesting(destination == item)
-                .disabled(destination != item)
-                .accessibilityHidden(destination != item)
-                .zIndex(destination == item ? 1 : 0)
-        }
-    }
 }
 
 /// Something that needs attention, above every page.
@@ -285,8 +327,37 @@ struct NoticeBar<Actions: View>: View {
     }
 }
 
+/// Home's actual model dependencies. Keep the original model as the reader
+/// and action authority; do not retain a second HomeDisplay/subscription
+/// payload snapshot. Relevant will-change events remain synchronous, while
+/// unrelated transfer, editor, update and diagnostic publications no longer
+/// rebuild the whole Home layout (including while it is retained off-page).
+@MainActor
+final class HomeModelObservation: ObservableObject {
+    let model: AppModel
+    private var changes: AnyCancellable?
+
+    init(model: AppModel) {
+        self.model = model
+        func changed<P: Publisher>(_ values: P) -> AnyPublisher<Void, Never> where P.Failure == Never {
+            values.dropFirst().map { _ in () }.eraseToAnyPublisher()
+        }
+        let inputs: [AnyPublisher<Void, Never>] = [
+            changed(model.$subscriptions), changed(model.$selectedSubscriptionID),
+            changed(model.$selectedNodeName), changed(model.$selectedNodes),
+            changed(model.$tunEnabled), changed(model.$nodeCacheLoading),
+            changed(model.$routing), changed(model.preparingConnectionPublisher),
+            changed(model.preferences.$locked),
+            // The core publisher has no initial replay. Preserve the first
+            // real state/message/session change, not just later ones.
+            model.core.objectWillChange.eraseToAnyPublisher()
+        ]
+        changes = Publishers.MergeMany(inputs).sink { [weak self] _ in self?.objectWillChange.send() }
+    }
+}
+
 private struct ConnectionView: View {
-    @EnvironmentObject private var model: AppModel
+    @StateObject private var observation: HomeModelObservation
     @ObservedObject var exit: LiveMeter.ExitStatus
     @ObservedObject var manager: CoreServiceManager
     @ObservedObject private var presence = WindowPresence.shared
@@ -295,7 +366,21 @@ private struct ConnectionView: View {
     let open: @MainActor (MacDestination) -> Void
     let openConnectionSettings: @MainActor () -> Void
 
+    @MainActor init(model: AppModel, exit: LiveMeter.ExitStatus, manager: CoreServiceManager,
+                    active: Bool, addSubscription: @escaping @MainActor () -> Void,
+                    open: @escaping @MainActor (MacDestination) -> Void,
+                    openConnectionSettings: @escaping @MainActor () -> Void) {
+        _observation = StateObject(wrappedValue: HomeModelObservation(model: model))
+        _exit = ObservedObject(wrappedValue: exit)
+        _manager = ObservedObject(wrappedValue: manager)
+        self.active = active
+        self.addSubscription = addSubscription
+        self.open = open
+        self.openConnectionSettings = openConnectionSettings
+    }
+
     var body: some View {
+        let model = observation.model
         let core = model.core
         let live = core.live
         let presentation = model.connectionPresentation(latency: exit.latency)

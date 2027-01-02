@@ -99,5 +99,94 @@ class ResourceTests(unittest.TestCase):
         for item in (True,float("inf"),float("nan"),-1,30001,None):
             self.assertFalse(host.finite_timing(item))
 
+class FirstVisitTests(unittest.TestCase):
+    def test_exact_first_visit_roster_no_extra_nav(self):
+        j=host.HostJourney.__new__(host.HostJourney)
+        nav=[];samples=[];rows=[]
+        j.nav=lambda page,arm:(nav.append((page,arm)) or 12.0)
+        j.own_sample=lambda stage:(samples.append(stage) or {"stage":stage,"pid":123,"rssKiB":456})
+        j.event=lambda stage,**fields:rows.append({"stage":stage,**fields})
+        self.assertEqual(j.visit_tour("baseline"),[12.0]*len(host.TOUR))
+        self.assertEqual([p for p,_ in nav],list(host.TOUR))
+        self.assertEqual(samples,["baseline-first-visit-"+p for p in host.PAGES])
+        self.assertEqual([(r["page"],r["ordinal"]) for r in rows],list(zip(host.PAGES,range(1,len(host.PAGES)+1))))
+        self.assertTrue(all(r["pid"]==123 and r["rssKiB"]==456 for r in rows))
+
+class ScaleFixtureTests(unittest.TestCase):
+    def good_seed(self):
+        return dict(ok=True,providers=6,nodesPerProvider=500,sourceNodeCount=3000,
+                    expectedOfferedCounts=[500,500,500,499,450,500],
+                    currentPayloadBytes=276454,previousPayloadBytes=88722,
+                    plaintextBytes=370000,fixturePlainSHA256="a"*64)
+
+    def test_exact_scale_seed_scalar_and_adverse_controls(self):
+        seed=self.good_seed()
+        self.assertEqual(host.checked_scale_seed(seed),seed)
+        for fields in (
+            {"providers":True},{"sourceNodeCount":2999},{"nodesPerProvider":1000},
+            {"expectedOfferedCounts":[500]*6},{"expectedOfferedCounts":[500,500,500,499,450,True]},
+            {"currentPayloadBytes":276455},{"previousPayloadBytes":0},
+            {"plaintextBytes":365176},{"plaintextBytes":405177},
+            {"fixturePlainSHA256":"not-a-sha"},{"unexpected":"value"},{"ok":1},
+        ):
+            with self.subTest(fields=fields),self.assertRaises(RuntimeError):
+                host.checked_scale_seed(dict(seed,**fields))
+
+    def test_actual_read_only_ready_witness_requires_exact_owned_matches(self):
+        good={"ok":True,"nativeExit":0,"pid":22,"readyScaleHome":1,
+              "scaleChooserMatches":1,"enabledConnectMatches":1}
+        self.assertTrue(host.scale_home_ready(good,22))
+        for fields in ({"pid":23},{"ok":False},{"nativeExit":1},{"readyScaleHome":True},
+                       {"enabledConnectMatches":0},{"scaleChooserMatches":2}):
+            self.assertFalse(host.scale_home_ready(dict(good,**fields),22))
+
+    def test_source_bound_numerics_seed_modes_and_read_only_home_action(self):
+        path=Path(__file__).resolve()
+        probe=path.with_name("probe.swift").read_text()
+        self.assertIn("for provider in 1...6",probe)
+        self.assertIn("profile(provider, 500)",probe)
+        self.assertIn("profile(provider, 480)",probe)
+        self.assertIn('WEAVE_MAIN_HOST_SCALE_COMPARISON"] == "1"',probe)
+        self.assertIn('WEAVE_MAIN_HOST_CONNECTED_COMPARISON"] != "1"',probe)
+        self.assertIn('let nodes = (1...150).map',probe) # old ordinary/connected kept
+        self.assertIn('guard ["empty", "full"].contains(mode)',probe)
+        def name(provider,index):
+            return f"🇭🇰 Scale S{provider:02d} N{index:04d}"+(" Retired" if provider==5 and index%10==0 else "")+" x1"
+        def payload(provider,count):
+            return "proxies:\n"+"\n".join(f"  - {{name: '{name(provider,index)}', type: http, server: example.invalid, port: {10000+provider*600+index}}}" for index in range(1,count+1))+"\n"
+        self.assertEqual(sum(len(payload(p,500).encode()) for p in range(1,7)),host.SCALE_NUMERIC["currentPayloadBytes"])
+        self.assertEqual(sum(len(payload(p,480).encode()) for p in (2,5)),host.SCALE_NUMERIC["previousPayloadBytes"])
+        ready=probe.split('if action == "host-scale-ready" {',1)[1].split('if action == "host-connected-home" {',1)[0]
+        self.assertNotIn("AXUIElementPerformAction",ready)
+        self.assertNotIn("AXUIElementSetAttributeValue",ready)
+        self.assertNotIn("press(",ready)
+        self.assertIn('labels(e).contains("选择节点")',ready)
+        self.assertIn('labels(e).contains("Scale QA 01")',ready)
+        self.assertIn('labels(e).contains("连接")',ready)
+        self.assertIn('kAXEnabledAttribute',ready)
+
+    def test_actual_supplement_gate_keeps_unsafe_attempt_out(self):
+        source=Path(__file__).resolve().parents[2]/"test-launch.sh"
+        script=source.read_text()
+        match=re.search(r"<<'PY_FALLBACK'\n(.*?)\nPY_FALLBACK",script,re.S)
+        self.assertIsNotNone(match)
+        import tempfile,sys
+        with tempfile.TemporaryDirectory() as temp:
+            terminal=Path(temp)/"terminal.json"
+            def admit(row,status):
+                terminal.write_text(json.dumps(row))
+                return subprocess.run([sys.executable,"-c",match.group(1),str(terminal),str(status)],
+                                      capture_output=True,check=False).returncode==0
+            prior={"fixtureCleanupExact":True,"offlineFallbackEligible":True,
+                   "connectionAttempted":False,"actualConnectedComparisonComplete":False}
+            complete=dict(prior,offlineFallbackEligible=False,connectionAttempted=True,actualConnectedComparisonComplete=True)
+            self.assertTrue(admit(prior,2))
+            self.assertTrue(admit(complete,0))
+            self.assertFalse(admit(dict(prior,fixtureCleanupExact=False),2))
+            self.assertFalse(admit(dict(prior,connectionAttempted=True),2))
+            self.assertFalse(admit(dict(prior,offlineFallbackEligible=False),2))
+            self.assertFalse(admit(complete,2))
+            self.assertFalse(admit(dict(complete,fixtureCleanupExact=False),0))
+
 if __name__=="__main__":
     unittest.main()

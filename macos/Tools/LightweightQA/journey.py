@@ -104,13 +104,13 @@ SAFE_NATIVE_ACTIONS = frozenset(("preferences-verify", "capabilities", "pid", "s
                                  "settings", "enable", "menu-open-main", "menu-open-mini", "close-main",
                                  "watch-cold", "watch-ordinary", "keychain-status", "quit", "force-quit",
                                  "host-rail-connection", "host-rail-routes", "host-rail-subscriptions",
-                                 "host-rail-transfer", "host-rail-diagnostics", "host-rail-settings"))
+                                 "host-rail-transfer", "host-rail-diagnostics", "host-rail-settings", "host-connected-home"))
 SAFE_NUMBERS = ("nativeExit", "axStatus", "visibleMain", "visibleMini", "readyMain",
                 "settingsRailMatches", "samples", "knownAX", "peakMain", "peakMini",
                 "peakAX", "finalAXStatus", "finalAXWindows", "axResult", "menuOpen",
                 "actionResult", "visibleMatches", "visibleMenuCount", "visibleItemCount",
                 "missingPreferenceKeys", "extraPreferenceKeys", "changedPreferenceValues",
-                "keychainStatus", "regularDockSamples", "semanticMatches")
+                "keychainStatus", "regularDockSamples", "semanticMatches", "connectedHeadlineMatches", "disconnectActionMatches")
 SAFE_BOOLEANS = ("ok", "axTrusted", "cgAllowed", "axObserved", "singlePress",
                  "defaultUnlocked", "defaultReadable", "dockRegular", "dockAccessory", "semanticObserved")
 CLEANUP_FIELDS = ("ownedProcessRetired", "preferencesRestored", "keychainRestored",
@@ -718,6 +718,9 @@ class Journey:
             time.sleep(.15)
         raise RuntimeError("preference baseline not restored")
 
+    def before_retire_files(self):
+        """Ordinary fixtures do not own live network changes."""
+
     def retire(self):
         # Restore only after all exact owned native processes are retired. Do
         # not delete a keychain or state while a protected prompt may be live.
@@ -761,6 +764,10 @@ class Journey:
         check(hasattr(self, "prior_prefs"), "fixture baseline not observed")
         self.restore_preferences()
         self.cleanup["preferencesRestored"] = True
+        # Connected fixtures may still need their owned restoration journal.
+        # Retire independent keychain/preferences first, then require exact
+        # network state before deleting the fixture support directory.
+        self.before_retire_files()
         self.begin("retire-files")
         if self.created_support:
             check(self.support.is_dir() and not self.support.is_symlink(), "fixture support changed unexpectedly")

@@ -151,6 +151,9 @@ Apple 芯片，macOS 14+。标签 `macos-vX.Y.Z`。
 
 | 版本 | 日期 | 主要变化 |
 |---|---|---|
+| [v0.5.5](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/macos-v0.5.5) | 2027-01-02 | 隔离连接首页与主窗口弹窗的无关状态刷新；无排除节点时避免重复解析订阅，同时保留严格校验。原生回归验证首页忽略128次无关更新，未证明常驻内存下降。[分项说明](https://sundaysebasidian-byte.github.io/weave-client/quality-log.html#mac-v0-5-5-notes) |
+| [v0.5.4](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/macos-v0.5.4) | 2027-01-02 | 减少主窗口与菜单栏重复刷新，修正并发核心退出计时；两次托管实测点击及 CPU 结果不一致，暖重开较快但常驻内存没有显著下降。[分项说明](https://sundaysebasidian-byte.github.io/weave-client/quality-log.html#mac-v0-5-4-notes) |
+| [v0.5.3](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/macos-v0.5.3) | 2027-01-02 | macOS 15 及以上可选真正精简冷启动，安全不满足时保留普通可见路径；降低大型订阅暂存、节点排序与标签工作、独立回收隐藏页资源。[分项说明](https://sundaysebasidian-byte.github.io/weave-client/quality-log.html#mac-v0-5-3-notes) |
 | [v0.5.2](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/macos-v0.5.2) | 2027-01-02 | 关闭窗口后离开 Dock、只留菜单栏图标，连接在后台继续；修复选择二维码图片后崩溃；释放的内存直接还给系统，3000 个节点时关窗后应用占用 82→33 MB；连接按钮外圈改为完整圆环。[分项说明](https://sundaysebasidian-byte.github.io/weave-client/quality-log.html#mac-v0-5-2-notes) |
 | [v0.5.1](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/macos-v0.5.1) | 2027-01-02 | 订阅指纹直接读取已有内容，互传二维码按当前内容只生成一次。[分项说明](https://sundaysebasidian-byte.github.io/weave-client/quality-log.html#mac-v0-5-1-notes) |
 | [v0.5.0](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/macos-v0.5.0) | 2027-01-01 | 全部页面、弹窗和迷你窗口重做，补齐按下、选择、切换和完成时的反馈；同机对比 0.4.4，逛完所有页面后内存 86→56 MB，关窗后 77→54 MB。[分项说明](https://sundaysebasidian-byte.github.io/weave-client/quality-log.html#mac-v0-5-0-notes) |
