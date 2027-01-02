@@ -30,10 +30,7 @@ struct Networks {
 
 impl Networks {
     fn insert(&mut self, ip: IpAddr, length: u32, hit: Hit) -> Option<()> {
-        let bits: u32 = if ip.is_ipv4() { 32 } else { 128 };
-        let host_bits = bits.checked_sub(length)?;
-        let mask = u128::MAX.checked_shl(host_bits).unwrap_or(0);
-        let key = numeric(ip) & mask;
+        let (mask, key) = network_key(ip, length)?;
         if let Some((_, map)) = self.prefixes.iter_mut().find(|(m, _)| *m == mask) {
             map.entry(key).or_insert(hit);
         } else {
@@ -48,6 +45,13 @@ impl Networks {
             best.consider(entries.get(&(address & mask)));
         }
     }
+}
+
+fn network_key(ip: IpAddr, length: u32) -> Option<(u128, u128)> {
+    let bits: u32 = if ip.is_ipv4() { 32 } else { 128 };
+    let host_bits = bits.checked_sub(length)?;
+    let mask = u128::MAX.checked_shl(host_bits).unwrap_or(0);
+    Some((mask, numeric(ip) & mask))
 }
 
 fn numeric(ip: IpAddr) -> u128 {
@@ -103,7 +107,7 @@ pub(crate) struct Rules {
     exact: HashMap<String, Hit>,
     suffix: HashMap<String, Hit>,
     keywords: Vec<(String, Hit)>,
-    conjunctions: Vec<conjunction::DomainConjunction>,
+    conjunctions: Vec<conjunction::Conjunction>,
     v4: Networks,
     v6: Networks,
     ports: Vec<PortRule>,
@@ -294,16 +298,12 @@ impl Policy {
                 policy.groups = Groups::compile(std::mem::take(&mut definitions), &mut labels)?;
                 in_rules = true;
             }
-            if matches!(
-                parts.get(1).copied(),
-                Some("((DOMAIN" | "((DOMAIN-SUFFIX" | "((DOMAIN-KEYWORD")
-            ) && parts[0] == "AND"
-            {
+            if parts[0] == "AND" && conjunction::Conjunction::supports(parts.get(1).copied()) {
                 let hit = Hit {
                     line: i,
                     exit: *labels.get(parts.last().ok_or(bad)?).ok_or(bad)?,
                 };
-                let rule = conjunction::DomainConjunction::compile(&parts, hit).ok_or(bad)?;
+                let rule = conjunction::Conjunction::compile(&parts, hit).ok_or(bad)?;
                 policy.conjunctions.push(rule);
                 continue;
             }
@@ -414,15 +414,15 @@ impl Policy {
                         break;
                     }
                 }
-                for rule in &self.rules.conjunctions {
-                    if rule.hit.line >= best.line {
-                        break;
-                    }
-                    if rule.matches(name, port, protocol) {
-                        best = rule.hit;
-                        break;
-                    }
-                }
+            }
+        }
+        for rule in &self.rules.conjunctions {
+            if rule.hit.line >= best.line {
+                break;
+            }
+            if rule.matches(host, port, protocol) {
+                best = rule.hit;
+                break;
             }
         }
         for &PortRule {

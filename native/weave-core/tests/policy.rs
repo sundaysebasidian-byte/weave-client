@@ -296,7 +296,72 @@ fn unsupported_or_ambiguous_domain_conjunctions_fail_closed() {
         "AND,((DOMAIN,),(NETWORK,TCP)),REJECT",
         "AND,((DOMAIN-KEYWORD,fo(o),(NETWORK,TCP)),REJECT",
         "OR,((DOMAIN,foo.test),(NETWORK,TCP)),REJECT",
-        "AND,((IP-CIDR,127.0.0.0/8,no-resolve),(NETWORK,TCP)),REJECT",
+        "AND,((IP-CIDR,127.0.0.0/8),(NETWORK,TCP)),REJECT",
+    ] {
+        assert_eq!(
+            Policy::compile(&format!("{line}\nMATCH,DIRECT")).err(),
+            Some(InvalidLine(1)),
+            "{line}"
+        );
+    }
+}
+
+#[test]
+fn generated_literal_network_conjunctions_share_prefix_and_first_match_semantics() {
+    use weave_core::Network::{Tcp, Udp};
+    let policy = Policy::compile(
+        "IP-CIDR,192.0.2.1/32,DIRECT,no-resolve
+        AND,((IP-CIDR,192.0.2.99/24,no-resolve),(DST-PORT,443),(NETWORK,TCP)),REJECT
+        AND,((IP-CIDR6,2001:db8::1/32,no-resolve),(NETWORK,UDP)),REJECT
+        AND,((IP-CIDR,0.0.0.0/0,no-resolve),(DST-PORT,53)),REJECT
+        AND,((IP-CIDR6,::/0,no-resolve),(DST-PORT,853)),REJECT
+        AND,((IP-CIDR6,::1/128,no-resolve),(NETWORK,TCP)),REJECT
+        DST-PORT,8000,REJECT
+        AND,((IP-CIDR,198.51.100.0/24,no-resolve),(DST-PORT,8000)),DIRECT
+        MATCH,DIRECT",
+    )
+    .unwrap();
+    for (host, port, protocol, expected) in [
+        ("192.0.2.1", 443, Tcp, "DIRECT"),
+        ("192.0.2.0", 443, Tcp, "REJECT"),
+        ("192.0.2.255", 443, Tcp, "REJECT"),
+        ("192.0.3.0", 443, Tcp, "DIRECT"),
+        ("192.0.2.2", 443, Udp, "DIRECT"),
+        ("192.0.2.2", 444, Tcp, "DIRECT"),
+        ("2001:db8::1", 443, Udp, "REJECT"),
+        ("2001:db9::1", 443, Udp, "DIRECT"),
+        ("2001:db8::1", 443, Tcp, "DIRECT"),
+        ("127.0.0.1", 53, Udp, "REJECT"),
+        ("::1", 53, Udp, "DIRECT"),
+        ("::2", 853, Tcp, "REJECT"),
+        ("127.0.0.1", 853, Tcp, "DIRECT"),
+        ("::1", 443, Tcp, "REJECT"),
+        ("::2", 443, Tcp, "DIRECT"),
+        ("198.51.100.1", 8000, Tcp, "REJECT"),
+        ("n.example.test", 53, Udp, "DIRECT"),
+        ("n.example.test", 853, Tcp, "DIRECT"),
+    ] {
+        assert_eq!(
+            policy.route_network(host, port, protocol),
+            Some(expected),
+            "{host}:{port} {protocol:?}"
+        );
+    }
+}
+
+#[test]
+fn literal_network_conjunctions_reject_resolution_or_wrong_family() {
+    for line in [
+        "AND,((IP-CIDR,192.0.2.0/24),(DST-PORT,443)),REJECT",
+        "AND,((IP-CIDR,192.0.2.0/24,resolve),(DST-PORT,443)),REJECT",
+        "AND,((IP-CIDR,192.0.2.0/33,no-resolve),(NETWORK,TCP)),REJECT",
+        "AND,((IP-CIDR6,::1/129,no-resolve),(NETWORK,TCP)),REJECT",
+        "AND,((IP-CIDR,::1/32,no-resolve),(NETWORK,TCP)),REJECT",
+        "AND,((IP-CIDR6,192.0.2.0/32,no-resolve),(NETWORK,TCP)),REJECT",
+        "AND,((IP-CIDR,host.test/24,no-resolve),(NETWORK,TCP)),REJECT",
+        "AND,((IP-CIDR,192.0.2.0/24,no-resolve),(NETWORK,TCP),(NETWORK,UDP)),REJECT",
+        "AND,((IP-CIDR,192.0.2.0/24,no-resolve),(DST-PORT,0)),REJECT",
+        "AND,((IP-CIDR,192.0.2.0/24,no-resolve),(DST-PORT,443)),missing",
     ] {
         assert_eq!(
             Policy::compile(&format!("{line}\nMATCH,DIRECT")).err(),
