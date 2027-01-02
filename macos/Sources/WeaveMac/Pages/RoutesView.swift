@@ -239,9 +239,10 @@ final class ApplicationRuleIconCache: ObservableObject {
             let icon = NSWorkspace.shared.icon(forFile: path)
             guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 52, pixelsHigh: 52, bitsPerSample: 8,
                                                 samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
-                                                bytesPerRow: 0, bitsPerPixel: 0),
-                  let context = NSGraphicsContext(bitmapImageRep: bitmap) else { return icon }
+                                                bytesPerRow: 0, bitsPerPixel: 0) else { return icon }
+            // Before the context is made, which takes its two pixels to the point from this.
             bitmap.size = size
+            guard let context = NSGraphicsContext(bitmapImageRep: bitmap) else { return icon }
             NSGraphicsContext.saveGraphicsState()
             NSGraphicsContext.current = context
             icon.draw(in: NSRect(origin: .zero, size: size))

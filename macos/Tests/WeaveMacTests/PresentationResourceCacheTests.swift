@@ -49,4 +49,15 @@ struct PresentationResourceCacheTests {
         #expect(loaded.count == 35 && cache.count == 1)
     }
 
+    /// Kept small, and still as large in its row as the icon itself.
+    @Test func aSmallIconFillsItsFrame() throws {
+        let icon = ApplicationRuleIconCache.small("/System/Library/CoreServices/Finder.app")
+        #expect(icon.size == NSSize(width: 26, height: 26) && icon.representations.count == 1)
+        let bitmap = try #require(icon.representations.first as? NSBitmapImageRep)
+        #expect(bitmap.pixelsWide == 52 && bitmap.pixelsHigh == 52)
+        func inked(_ columns: Range<Int>, _ rows: Range<Int>) -> Bool {
+            columns.contains { x in rows.contains { y in (bitmap.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.5 } }
+        }
+        #expect(inked(0..<26, 0..<26) && inked(26..<52, 0..<26) && inked(0..<26, 26..<52) && inked(26..<52, 26..<52))
+    }
 }
