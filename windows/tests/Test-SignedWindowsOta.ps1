@@ -88,6 +88,8 @@ function Wait-Peer([Diagnostics.Process]$p,$property,[string]$value,[bool]$enabl
     if($scroll-and!$scrolled-and$matches.Count-eq1){
      $raw=$null
      if($matches[0].TryGetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern,[ref]$raw)){
+      $null=$p.Handle
+      Need (!$p.HasExited-and$matches[0].Current.ProcessId-eq$p.Id-and$matches[0].Current.IsEnabled) 'Owned scroll peer changed.'
       ([System.Windows.Automation.ScrollItemPattern]$raw).ScrollIntoView();$scrolled=$true
      }
     }
@@ -97,11 +99,19 @@ function Wait-Peer([Diagnostics.Process]$p,$property,[string]$value,[bool]$enabl
  }
  throw ('Owned native peer did not appear: '+$value)
 }
-function Invoke-Peer($peer){
+function Assert-OwnedLivePeer($peer,[Diagnostics.Process]$p){
+ # Retain the process handle and recheck the live UI peer immediately before
+ # input. A retired UI element or PID must not acquire a later process.
+ $null=$p.Handle
+ Need (!$p.HasExited-and$peer.Current.ProcessId-eq$p.Id-and$peer.Current.IsEnabled-and!$peer.Current.IsOffscreen) 'Native input owner is no longer current.'
+}
+function Invoke-OwnedPeer($peer,[Diagnostics.Process]$p){
+ Assert-OwnedLivePeer $peer $p
  ([System.Windows.Automation.InvokePattern]$peer.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)).Invoke()
 }
 function Select-Nav([Diagnostics.Process]$p,[string]$id){
  $peer=Wait-Peer $p $U::AutomationIdProperty $id $true 45 $false 'ControlType.RadioButton'
+ Assert-OwnedLivePeer $peer $p
  $pattern=[System.Windows.Automation.SelectionItemPattern]$peer.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern)
  $pattern.Select();Need ($pattern.Current.IsSelected) 'Owned native navigation failed.'
 }
@@ -131,6 +141,7 @@ try{
  [IO.File]::WriteAllText((Join-Path $data 'close-behavior.txt'),'exit')
  $vault=Join-Path $data 'subscriptions.bin'
  $oldGui=Start-Process -FilePath $oldExe -WorkingDirectory (Split-Path $oldExe -Parent) -PassThru
+ $null=$oldGui.Handle
  Select-Nav $oldGui 'Nav1'
  $null=Wait-Peer $oldGui $U::NameProperty '性能测量' $false
  $vaultHash=(Get-FileHash -LiteralPath $vault -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -145,18 +156,19 @@ try{
   if($scrollPeers[0].TryGetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern,[ref]$raw)){
    $scrollPattern=[System.Windows.Automation.ScrollPattern]$raw
    if($scrollPattern.Current.VerticallyScrollable){
+    Assert-OwnedLivePeer $scrollPeers[0] $oldGui
     $scrollPattern.SetScrollPercent([System.Windows.Automation.ScrollPattern]::NoScroll,100)
    }
   }
  }
  $check=Wait-Peer $oldGui $U::AutomationIdProperty 'ManualWindowsUpdateButton' $true 45 $true 'ControlType.Button'
- Invoke-Peer $check
+ Invoke-OwnedPeer $check $oldGui
  $null=Wait-Peer $oldGui $U::NameProperty "Update available: $CurrentVersion" $false
  $confirm=Wait-Peer $oldGui $U::NameProperty 'Download and install' $true 45 $false 'ControlType.Button'
  Mark 'old-client-offered-current' @{version=$CurrentVersion}
  $downloadAt=Get-Date
  $installerActive=$true # handoff may now be in flight, even if not yet observed
- Invoke-Peer $confirm
+ Invoke-OwnedPeer $confirm $oldGui
 
  # Prove the actual old client's staged public payload and its owned launch.
  $cache=Join-Path $data 'windows-updates'
@@ -220,7 +232,7 @@ try{
      $label=$button.Current.Name.Replace('&','').Trim()
      if($label-in@('Next >','Next','Install','Finish')){
       $key=if($label-in@('Next','Next >')){'Next'}else{$label}
-      if(!$invoked.Contains($key)){$actions+=@{peer=$button;action=$key}}
+      if(!$invoked.Contains($key)){$actions+=@{peer=$button;action=$key;process=$p;created=$proc.CreationDate}}
      }
     }
    }catch [System.Windows.Automation.ElementNotAvailableException]{}
@@ -229,7 +241,12 @@ try{
   if($actions.Count-eq1){
    $action=$actions[0]
    $null=$invoked.Add($action.action)
-   Invoke-Peer $action.peer
+   $pidKey=[uint32]$action.process.Id
+   $null=$action.process.Handle
+   $identity=@(Get-CimInstance Win32_Process -Filter "ProcessId=$pidKey")
+   Need ($identity.Count-eq1-and$identity[0].CreationDate-eq$action.created-and
+         $owned.ContainsKey($pidKey)-and$owned[$pidKey]-eq$action.created) 'Installer input process identity changed.'
+   Invoke-OwnedPeer $action.peer $action.process
    Mark 'owned-wizard-action' @{action=$action.action}
   }
   Start-Sleep -Milliseconds 250
@@ -242,7 +259,7 @@ try{
  while([DateTime]::UtcNow-lt$until){
   $found=@(Get-Process Weave.Windows -ErrorAction SilentlyContinue|Where-Object {$_.Path-ieq$newExe})
   Need ($found.Count-le1) 'Ambiguous new GUI relaunch.'
-  if($found.Count-eq1-and(Window $found[0])){$newGui=$found[0];break}
+  if($found.Count-eq1-and(Window $found[0])){$newGui=$found[0];$null=$newGui.Handle;break}
   Start-Sleep -Milliseconds 250
  }
  Need ($null-ne$newGui) 'Committed update did not relaunch the exact new GUI.'
