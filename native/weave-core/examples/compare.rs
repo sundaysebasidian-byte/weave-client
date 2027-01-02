@@ -76,7 +76,10 @@ fn sample(pid: u32, round: usize, label: &str, phase: &str) -> u64 {
             .unwrap();
         assert!(output.status.success());
         let text = String::from_utf8(output.stdout).unwrap();
-        let values: Vec<u64> = text.split_whitespace().map(|v| v.parse().unwrap()).collect();
+        let values: Vec<u64> = text
+            .split_whitespace()
+            .map(|v| v.parse().unwrap())
+            .collect();
         let [working, peak, private, user, kernel] = values.as_slice() else {
             panic!("unexpected process measurement shape");
         };

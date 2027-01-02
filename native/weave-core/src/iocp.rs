@@ -4,6 +4,7 @@ use crate::{Outcome, Shared};
 use std::collections::HashMap;
 use std::io::{self, ErrorKind, Read, Write};
 use std::net::{Shutdown, TcpStream};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -20,25 +21,37 @@ struct Tunnel {
     half_closed: bool,
 }
 
+#[derive(Default)]
+struct TrimState {
+    requested: AtomicBool,
+    #[cfg(test)]
+    attempts: std::sync::atomic::AtomicUsize,
+    #[cfg(test)]
+    scratch_bytes: std::sync::atomic::AtomicUsize,
+}
+
 pub(super) struct Sender {
     port: Arc<Port>,
     incoming: Arc<Mutex<Option<Vec<Tunnel>>>>,
+    trim: Arc<TrimState>,
 }
 
 impl Sender {
     pub fn start(shared: Arc<Shared>) -> io::Result<(Arc<Self>, JoinHandle<io::Result<()>>)> {
         let port = Arc::new(Port::new()?);
         let incoming = Arc::new(Mutex::new(Some(Vec::new())));
+        let trim = Arc::new(TrimState::default());
         let sender = Arc::new(Self {
             port: port.clone(),
             incoming: incoming.clone(),
+            trim: trim.clone(),
         });
         let worker = thread::Builder::new()
             .name("weave-iocp".into())
             .stack_size(256 * 1024)
             .spawn(move || {
                 let mut sessions = HashMap::new();
-                let result = run(&port, &shared, &incoming, &mut sessions);
+                let result = run(&port, &shared, &incoming, &trim, &mut sessions);
                 let queued = incoming.lock().unwrap().take().unwrap();
                 for t in sessions.into_values().chain(queued) {
                     shared.finish(t.id, Outcome::Failed);
@@ -46,6 +59,13 @@ impl Sender {
                 result
             })?;
         Ok((sender, worker))
+    }
+
+    // Best effort; normal incoming wake is also handled with an empty queue.
+    pub(crate) fn trim_idle(&self) {
+        if !self.trim.requested.swap(true, Ordering::AcqRel) && self.port.wake(false).is_err() {
+            self.trim.requested.store(false, Ordering::Release);
+        }
     }
 
     pub fn submit(
@@ -138,6 +158,7 @@ fn run(
     port: &Port,
     shared: &Shared,
     incoming: &Mutex<Option<Vec<Tunnel>>>,
+    trim: &TrimState,
     sessions: &mut HashMap<u64, Tunnel>,
 ) -> io::Result<()> {
     let mut scratch = Vec::new();
@@ -160,8 +181,29 @@ fn run(
         for event in events.drain(..) {
             match event {
                 Event::Incoming => {
-                    scratch.resize(128 * 1024, 0);
-                    for t in incoming.lock().unwrap().as_mut().unwrap().drain(..) {
+                    let mut queue = incoming.lock().unwrap();
+                    let tunnels = queue.as_mut().unwrap();
+                    let requested = trim.requested.swap(false, Ordering::AcqRel);
+                    if requested
+                        && sessions.is_empty()
+                        && outstanding == 0
+                        && tunnels.is_empty()
+                    {
+                        scratch = Vec::new();
+                        *sessions = HashMap::new();
+                        deadlines = Deadlines::new();
+                    }
+                    if !tunnels.is_empty() {
+                        scratch.resize(128 * 1024, 0);
+                    }
+                    #[cfg(test)]
+                    {
+                        trim.scratch_bytes.store(scratch.capacity(), Ordering::SeqCst);
+                        if requested {
+                            trim.attempts.fetch_add(1, Ordering::SeqCst);
+                        }
+                    }
+                    for t in tunnels.drain(..) {
                         let mut ok = true;
                         for side in 0..2 {
                             if port
@@ -236,4 +278,90 @@ fn run(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod trim_tests {
+    use super::*;
+    use crate::{Core, Policy};
+    use std::net::{Ipv4Addr, TcpListener};
+    use std::sync::atomic::Ordering::SeqCst;
+
+    fn until(mut condition: impl FnMut() -> bool) {
+        let start = Instant::now();
+        while !condition() {
+            assert!(start.elapsed() < Duration::from_secs(5));
+            thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    fn pair(core: &Core, listener: &TcpListener) -> (TcpStream, TcpStream) {
+        let mut client = TcpStream::connect(core.addr()).unwrap();
+        client.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        write!(
+            client,
+            "CONNECT {} HTTP/1.1\r\n\r\n",
+            listener.local_addr().unwrap()
+        )
+        .unwrap();
+        let mut reply = [0; 39];
+        client.read_exact(&mut reply).unwrap();
+        assert_eq!(&reply, b"HTTP/1.1 200 Connection Established\r\n\r\n");
+        let mut accepted = None;
+        until(|| match listener.accept() {
+            Ok((peer, _)) => {
+                accepted = Some(peer);
+                true
+            }
+            Err(error) if error.kind() == ErrorKind::WouldBlock => false,
+            Err(error) => panic!("owned listener error: {error}"),
+        });
+        let mut peer = accepted.unwrap();
+        peer.set_nonblocking(false).unwrap();
+        peer.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        client.write_all(b"q").unwrap();
+        let mut byte = [0; 1];
+        peer.read_exact(&mut byte).unwrap();
+        assert_eq!(byte, [b'q']);
+        peer.write_all(b"r").unwrap();
+        client.read_exact(&mut byte).unwrap();
+        assert_eq!(byte, [b'r']);
+        (client, peer)
+    }
+
+    fn finish(mut client: TcpStream, mut peer: TcpStream) {
+        client.shutdown(Shutdown::Write).unwrap();
+        assert_eq!(peer.read(&mut [0; 1]).unwrap(), 0);
+        peer.shutdown(Shutdown::Write).unwrap();
+        assert_eq!(client.read(&mut [0; 1]).unwrap(), 0);
+    }
+
+    #[test]
+    fn explicit_trim_keeps_active_relay_and_reclaims_only_idle_scratch() {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let core = Core::bind_with_relays(0, Policy::compile("MATCH,DIRECT").unwrap(), 8, 1)
+            .unwrap();
+        let sender = core.relay_senders[0].upgrade().unwrap();
+        let (client, peer) = pair(&core, &listener);
+        until(|| sender.trim.scratch_bytes.load(SeqCst) >= 128 * 1024);
+        let attempts = sender.trim.attempts.load(SeqCst);
+        core.trim_memory();
+        until(|| sender.trim.attempts.load(SeqCst) > attempts);
+        assert!(sender.trim.scratch_bytes.load(SeqCst) >= 128 * 1024);
+        finish(client, peer);
+        until(|| core.stats().completed == 1);
+
+        let attempts = sender.trim.attempts.load(SeqCst);
+        core.trim_memory();
+        until(|| sender.trim.attempts.load(SeqCst) > attempts);
+        assert_eq!(sender.trim.scratch_bytes.load(SeqCst), 0);
+
+        let (client, peer) = pair(&core, &listener);
+        until(|| sender.trim.scratch_bytes.load(SeqCst) >= 128 * 1024);
+        finish(client, peer);
+        until(|| core.stats().completed == 2);
+        drop(sender); // Do not hold the last sender across Core::stop.
+        core.stop().unwrap();
+    }
 }

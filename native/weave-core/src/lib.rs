@@ -43,6 +43,8 @@ pub struct Core {
     wake: ready::Waker,
     acceptor: Option<JoinHandle<io::Result<()>>>,
     relays: Vec<JoinHandle<io::Result<()>>>,
+    #[cfg(windows)]
+    relay_senders: Vec<std::sync::Weak<relay::Sender>>,
 }
 
 struct Shared {
@@ -195,6 +197,8 @@ impl Core {
             senders.push(sender);
             relays.push(handle);
         }
+        #[cfg(windows)]
+        let relay_senders = senders.iter().map(Arc::downgrade).collect();
         let accept = shared.clone();
         let acceptor = thread::Builder::new()
             .name("weave-listen".into())
@@ -205,6 +209,8 @@ impl Core {
             wake,
             acceptor: Some(acceptor),
             relays,
+            #[cfg(windows)]
+            relay_senders,
         })
     }
 
@@ -250,6 +256,12 @@ impl Core {
     /// Release DNS cache storage and idle encrypted streams on memory pressure.
     pub fn trim_memory(&self) {
         self.shared.trim_memory();
+        #[cfg(windows)]
+        for weak in &self.relay_senders {
+            if let Some(sender) = weak.upgrade() {
+                sender.trim_idle();
+            }
+        }
     }
 
     pub fn dns_stats(&self) -> Option<DnsStats> {
