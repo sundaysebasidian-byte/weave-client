@@ -180,7 +180,6 @@ pub unsafe extern "C" fn weave_lab_probe_tls_v2(port: u16, tls: *const Callbacks
         if cycle == 2 {
             start = Instant::now();
         }
-        let tick = Instant::now();
         let index = cycle.saturating_sub(2);
         let scope = if cycle < 2 { cycle } else { index / span };
         let proto = if scope % 2 == 0 { "DOT" } else { "DOH" };
@@ -250,8 +249,9 @@ pub unsafe extern "C" fn weave_lab_probe_tls_v2(port: u16, tls: *const Callbacks
                 total_opened += s.tls_opened;
                 total_reused += s.tls_reused;
             }
-            std::thread::sleep(Duration::from_secs(1).saturating_sub(tick.elapsed()));
             let n = cycle - 1;
+            // A fixed timeline prevents accumulated scheduler slack on macOS.
+            std::thread::sleep(Duration::from_secs(n.into()).saturating_sub(start.elapsed()));
             if n % 60 == 0 || n == cycles {
                 println!(
                     "TLS_LOAD seconds={} cycles={n} queries={} hits={n} tcp={} udp={n} opened={total_opened} reused={total_reused}",

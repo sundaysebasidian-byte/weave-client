@@ -8,8 +8,8 @@
 - 同一端口识别 SOCKS5 CONNECT 和 HTTP/1.0、HTTP/1.1 CONNECT。支持 IPv4、IPv6 和 ASCII 域名。可直连、拒绝、转给 SOCKS5 或 HTTP CONNECT 上游。SOCKS5 出站支持用户名和密码，协议本身不加密。
 - 策略保留第一条匹配的语义。域名按完整标签查表，IP 按已配置的前缀长度查表，关键词和端口范围顺序匹配。代理出口把域名交给上游。只有明确选择 DIRECT 的域名才会走本地解析。默认使用系统解析，配置 DNS 声明后改用研究解析器。代理失败不切换直连。
 - 自动检测同一 TCP 段中握手之后的数据，支持双向半关闭。配置先完整编译，成功后才替换。以请求握手解析完成时读取的策略为准，已经转发的连接不受新规则影响。停止会中断现有连接。
-- 命令行默认和实验动态库均限制 128 条并发连接。Rust 与命令行接口可显式调整，Windows 上限 512，其他系统上限 256。握手、系统解析和上游连接使用独立线程，Windows 会保留至多 4 个空闲握手线程，避免短连接反复创建线程。超额连接直接关闭。握手读取和单次阻塞写入有 6 秒超时，系统 DNS 解析时长由操作系统决定。停止等待会话排空有 8 秒上限。
-- [TCP 转发](src/relay.rs)按连接序号轮流接管。Windows 容量不超过 128 时默认用 2 个线程，容量更大时默认用 4 个。其他系统默认用 4 个，所有系统最多使用与容量相同的线程数。线程在套接字可读、可写、有新连接或写入超时后唤醒，空闲时不轮询。Unix 使用本地套接字对通知，Windows 使用 [I/O 完成端口](src/iocp.rs) 分批接收套接字通知，底层调用封装在 [port.rs](src/port.rs)。每个转发线程接收首条连接后分配 128 KiB 共用缓冲区，Unix 每轮每个方向最多读取一次。Windows 读满后每个方向一次处理至多 4 块，再交还事件队列。
+- 命令行默认和实验动态库均限制 128 条并发连接。Rust 与命令行接口可显式调整，Windows 和 macOS 上限 512，其他系统上限 256。握手、系统解析和上游连接使用独立线程，Windows 和 macOS 会保留至多 4 个空闲握手线程，避免短连接反复创建线程。超额连接直接关闭。握手读取和单次阻塞写入有 6 秒超时，系统 DNS 解析时长由操作系统决定。停止等待会话排空有 8 秒上限。
+- [TCP 转发](src/relay.rs)按连接序号轮流接管。Windows 和 macOS 容量不超过 128 时默认用 2 个线程，容量更大时默认用 4 个。其他系统默认用 4 个，所有系统最多使用与容量相同的线程数。线程在套接字可读、可写、有新连接或写入超时后唤醒，空闲时不轮询。Unix 使用本地套接字对通知，macOS 通过 [kqueue](src/kqueue.rs) 注册读写事件，Windows 使用 [I/O 完成端口](src/iocp.rs) 分批接收套接字通知，底层调用封装在 [port.rs](src/port.rs)。每个转发线程接收首条连接后分配 128 KiB 共用缓冲区，Unix 每轮每个方向最多读取一次。Windows 读满后每个方向一次处理至多 4 块，再交还事件队列。
 - 对端接收过慢时，仅保存该方向未写完的一块并暂停继续读取。另一个方向仍能独立传输，连续 6 秒写入无进展则断开。stats 中 tcp_backpressure 记录需要暂存的次数。若每条隧道都双向阻塞，128 条隧道的暂存数据上限为 32 MiB，另有共享缓冲区、操作系统套接字及其他进程开销。
 - 未实现 TUN、VPN 权限接管、加密代理协议、虚拟 DNS、进程识别、完整 Clash YAML、策略组或自动选路。当前不适合替换应用中的 Mihomo。没有测量实际电耗、蜂窝网络切换、长时间待机或真实订阅。
 
@@ -45,10 +45,10 @@ DNS,127.0.0.1:8443,DUAL,DOH,resolver.test,/dns-query
 ~~~
 
 - [Rust](src/dns/secure.rs) 负责查询、应答、别名、缓存、超时和错误处理。使用 [DoT 长度分帧](https://www.rfc-editor.org/rfc/rfc7858#section-3.3) 或 [DoH POST](https://www.rfc-editor.org/rfc/rfc8484#section-4.1)，DoH 使用 HTTP/1.1、零查询 ID 和 application/dns-message，接受 200 响应及明确长度或 chunked 分帧。拒绝重定向、冲突长度、压缩、分块扩展和尾部字段。响应头和分块元数据共限 16 KiB，单个 DNS 回复至多 65535 字节。
-- DoH 缓存从 DNS TTL 扣除 [Age](https://www.rfc-editor.org/rfc/rfc8484#section-5.1)，识别 no-store、no-cache 和 max-age=0。没有通用 HTTP 缓存。热更新时丢弃旧缓存。每次上游请求单独建 TLS 连接，查询与别名跟随共用 2 秒预算。尚未实现 HTTP/2、HTTP/3 或连接池。部分只接受 HTTP/2 的服务无法使用。
-- 由宿主实现 DnsTls 接口并调用 Policy::compile_with_tls，Core::apply_policy 更新已编译策略。C 接口为 [weave_lab_apply_tls](bridge/weave_lab.h)，回调表在调用时复制，函数与其宿主对象须至少保留至 stop 完成。单条连接的 open、read、close 由同一 Rust 工作线程调用，不同连接可能并行。应用须保持库和回调加载到工作线程退出。独立 Rust 命令行没有 TLS 宿主，传统 compile、reload、weave_lab_apply 也不会自动获取宿主。缺少 TLS 接口时加密配置编译失败。指定加密上游失败时不回落明文或系统 DNS。
+- DoH 缓存从 DNS TTL 扣除 [Age](https://www.rfc-editor.org/rfc/rfc8484#section-5.1)，识别 no-store、no-cache 和 max-age=0。没有通用 HTTP 缓存。热更新时丢弃旧缓存。每个解析器最多保留 4 条空闲连接。再次取用时淘汰空闲 15 秒以上的连接。每条连接一次只处理一个问题，完整校验响应后才归还。收到 Connection 关闭指示、异常分帧或多余数据会关闭连接。复用时若对端已关闭且未读到任何响应字节，允许重建一次，所有操作与别名跟随共用 2 秒预算。尚未实现 HTTP/2 或 HTTP/3。部分只接受 HTTP/2 的服务无法使用。
+- 由宿主实现 DnsTls 接口并调用 Policy::compile_with_tls，Core::apply_policy 更新已编译策略。C 接口为 [weave_lab_apply_tls_v2](bridge/weave_lab.h)，回调表在调用时复制，函数与其宿主对象须至少保留至 stop 完成。新增 write 回调，单条连接交由不同 Rust 工作线程依次使用，不同连接可能并行。应用须保持库和回调加载到工作线程退出。独立 Rust 命令行没有 TLS 宿主，传统 compile、reload、weave_lab_apply 也不会自动获取宿主。缺少 TLS 接口时加密配置编译失败。指定加密上游失败时不回落明文或系统 DNS。
 - [Windows](bridge/DnsTls.cs) 使用 .NET SslStream，[macOS](bridge/DnsTls.swift) 使用 Network.framework 和 SecTrust，[Android](bridge/DnsTls.java) 由 JNI 连接到 SSLSocket。实验宿主校验服务端证书链和域名。Python 在本地生成短期测试证书，测试根只在探针内生效，测试结束即释放，不修改系统信任库。Linux 的 TLS 夹具由 Python 标准库提供。未测公网服务、企业代理或真实 VPN 环境。Android 的套接字超时限制单次读取，严格的端到端中断仍受平台握手和调度影响。
-- [加密测试](validation/encrypted.py) 通过回环测试端点检验真实 TLS、A 和 AAAA、TCP 和 UDP、缓存、错域名、不受信任的根和无回复。Android 通过 adb reverse 访问本机夹具，证书域名和报文校验不变。验证通过需要宿主和服务器两端的请求数完全一致。只有测试进程可调用 weave_lab_probe_tls，它会做断言、切换策略和停止实例。
+- [加密测试](validation/encrypted.py) 通过回环测试端点检验真实 TLS、A 和 AAAA、TCP 和 UDP、缓存、错域名、不受信任的根和无回复。Android 通过 adb reverse 访问本机夹具，证书域名和报文校验不变。验证通过需要宿主和服务器两端的请求数完全一致。只有测试进程可调用 weave_lab_probe_tls_v2，它会做断言、切换策略和停止实例。
 
 ### UDP 研究范围
 
@@ -101,12 +101,12 @@ Rust 入口是 Policy 和 Core。跨语言实验独立在 [weave_lab.rs](example
 
 ### 与上一版及 Mihomo 同机对照
 
-在 Linux x64、macOS ARM64 或 Windows x64 上，先构建本目录的程序和示例。以下命令使用 Bash，在仓库根目录下的独立位置提取上轮 research.4 的研究代码。路径必须为空，当前仓库需要包含指定提交。Windows 将 python3 换成 python 即可。
+在 Linux x64、macOS ARM64 或 Windows x64 上，先构建本目录的程序和示例。以下命令使用 Bash，在仓库根目录下的独立位置提取上轮 research.5 的研究代码。路径必须为空，当前仓库需要包含指定提交。Windows 将 python3 换成 python 即可。
 
 ~~~sh
 previous=../../.weave-previous/native/weave-core
 mkdir -p "$previous"
-git archive f669618bffb4235a78b7ef0eaad6d43fdef0fec8 -- . | tar -x -C "$previous"
+git archive 06486b72bf763a0782d1c99df50d2366bd095936 -- . | tar -x -C "$previous"
 cargo build --offline --locked --release --bin weave-core --manifest-path "$previous/Cargo.toml"
 python3 validation/compare.py
 ~~~
@@ -114,7 +114,7 @@ python3 validation/compare.py
 脚本下载并校验 [Mihomo v1.19.35](https://github.com/MetaCubeX/mihomo/releases/tag/v1.19.35) 官方归档，校验值固定在脚本中。Android 用同版本官方独立程序。测试流量仅在回环传输，无外部测速服务。
 
 1. 本轮 Rust 和 Mihomo 分别充当上游和下游，通过 SOCKS5 CONNECT、UDP ASSOCIATE 和 HTTP CONNECT 六次交换数据并核对响应。
-2. 同机对照四种配置，依次编号为默认 Rust、Mihomo、上一版 Rust、额外线程配置。Windows 用 2 线程默认配置和 4 线程对照，其他平台用 4 线程默认配置和 8 线程对照。四轮分别按 1243、2314、3421、4132 的顺序运行，每次启动独立进程，平衡先后顺序。各组加载相同的 10000 条合成域名后缀规则、一个 IPv4 回环网段和兜底拒绝。Mihomo 设置 GOGC=50，DNS 服务和进程识别关闭。数据请求都匹配 IP 规则。
+2. 同机对照四种配置，依次编号为默认 Rust、Mihomo、上一版 Rust、额外线程配置。Windows 和 macOS 用 2 线程默认配置和 4 线程对照，其他平台用 4 线程默认配置和 8 线程对照。四轮分别按 1243、2314、3421、4132 的顺序运行，每次启动独立进程，平衡先后顺序。各组加载相同的 10000 条合成域名后缀规则、一个 IPv4 回环网段和兜底拒绝。Mihomo 设置 GOGC=50，DNS 服务和进程识别关闭。数据请求都匹配 IP 规则。
 3. 监听后和 32 条隧道建立后各等 750 毫秒，记录代理进程的常驻内存。Windows 读取工作集，macOS 使用 ps 的 RSS，Android 和 Linux 使用 VmRSS。8 次预热后独立测 80 次从 TCP 连接到收到首个 5 字节回声的时长。
 4. 32 条隧道中的 8 条并发收发，每条核对 1024 个 64 KiB 块。吞吐量只计发出的 512 MiB，计时包括回传与内容校验。全部关闭后等 750 毫秒再测内存。日志中的 RESULT 行逐轮列出原值。
 5. 另建 128 条隧道，等 750 毫秒记录内存和进程总线程数。依次轮流发 1024 次 1 KiB 回声，得到单个请求的往返分位数。随后每批在所有连接上各发一个 64 KiB 数据块并核对回声，共 64 批合计 512 MiB。再次测量全部连接仍打开时的常驻内存。CAPACITY 行列出两次读数、线程数、延迟和批量吞吐。
@@ -129,4 +129,10 @@ python3 validation/compare.py
 - Windows 执行 python validation/compare.py --sweep，或在研究分支提交说明中使用 [sweep]。以 1、2、3、4、8 个转发线程和 Mihomo 共 6 种配置重复 128 条测试 6 轮，平衡各自运行位置。
 - 研究分支提交说明带 [soak] 时在独立的 Windows、macOS 和 Android 作业各运行 1800 秒。本机可在构建后运行 target/release/examples/compare --soak target/release/weave-core target/soak 1800，最后一个目录参数应为尚不存在的目录。维持 120 条 TCP 隧道和 4 个 UDP 关联，每批逐一核对回声。约每秒建立一条短连接，使用 TTL 为零的本地普通 DNS 查询，每 15 秒热更新。每分钟采集独立内核进程内存、线程数和业务计数。停止前等待所有会话清零，核对完成数、错误数和 UDP 收发。整个作业失败时不会把部分采样当成通过。
 - 提交说明带 [wide] 时，Windows 分别用默认配置和 512 容量配置持续运行 900 秒。后者使用 4 个转发线程。长驻 507 条 TCP 和 4 个 UDP 关联，剩余一个位置循环处理短连接，记录工作集、进程私有提交内存、线程数和句柄数。通过 --soak-512 可在 Windows 复现。
-- 提交说明带 [tls-load] 时，平台语言测试在基本加密用例后执行 900 轮。每秒交替更新 DoT 和 DoH 策略，每轮解析两个域名，各查 A 和 AAAA，再检查一次命中。每轮通过两次 TCP 建连和一次 UDP 回声核对结果。一次完整测试额外发出 3600 条加密 DNS 查询。在 Linux 可执行 WEAVE_TLS_CYCLES=900 python3 validation/encrypted.py。此负载与普通 DNS 的 30 分钟混合测试分开计时。
+- 提交说明带 [tls-load] 时，平台语言测试在基本加密用例后执行 900 轮。每 30 轮交替更新 DoT 和 DoH 策略，每轮解析两个域名，各查 A 和 AAAA，再检查一次命中。每轮通过两次 TCP 建连和一次 UDP 回声核对结果。一次完整测试额外发出 3600 条加密 DNS 查询。在 Linux 可执行 WEAVE_TLS_CYCLES=900 python3 validation/encrypted.py。此负载与普通 DNS 的 30 分钟混合测试分开计时。
+
+### 三端分段稳定性测试
+
+[独立测试](../../.github/workflows/weave-core-endurance.yml)仅在研究分支显式指定 [trial] 或 [endurance] 时运行。前者每端预检 60 秒，后者在各端串行执行 5 段，每段 17280 秒，目标为每端累计 24 小时。由于[托管作业时限](https://docs.github.com/en/actions/reference/limits)，各段使用新机器和新进程，不能验证单进程跨 24 小时的资源增长。Android 使用 API 35 x86_64 模拟器，另行编译 ARM64。
+
+每段在同一机器上同时运行两份实例。第一份持续核对 120 条 TCP、4 个 UDP 关联、短连接、普通 DNS 和热更新，并每分钟记录该进程内存。第二份对接宿主 TLS，分别验证两种协议的证书和超时，再每秒解析两个新域名并验证缓存，按 30 轮切换协议。两份工作负载的重叠时间只计一次。仅计入同时出现 SOAK_OK、TLS_FIXTURE 和 ENDURANCE_OK 且作业通过的完整段。独立进程的内存采样不含宿主 TLS 或模拟器开销。
