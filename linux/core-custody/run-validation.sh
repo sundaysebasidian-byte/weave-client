@@ -87,10 +87,15 @@ validator=$!
 ready=0
 for _ in $(seq 1 60); do
   if grep -Fxq 'WEAVE_INSTALLED_VALIDATION_HANDLE_HELD no-execution' "$work/changed.log"; then ready=1; break; fi
-  if ! kill -0 "$validator" 2>/dev/null; then break; fi
+  # Parent deliberately has no CAP_KILL after entering this disposable
+  # container; kill -0 may report EPERM for the live non-root child.
   sleep .1
 done
-test "$ready" = 1
+if [[ "$ready" != 1 ]]; then
+  cat "$work/changed.log"
+  echo 'WEAVE_INSTALLED_VALIDATION_HANDLE_NOT_READY bounded-marker-wait' >&2
+  exit 1
+fi
 before="$(stat -c '%d:%i' "$path")"
 install -m 755 "$backup" "$path.r20-replacement"
 mv -T -- "$path.r20-replacement" "$path"
