@@ -1,5 +1,8 @@
 #![deny(unsafe_code)]
 
+#[cfg(target_vendor = "apple")]
+#[allow(unsafe_code)]
+mod darwin;
 mod policy;
 pub use policy::{InvalidLine, Network, Policy};
 #[allow(unsafe_code)]
@@ -265,7 +268,7 @@ fn session(shared: &Shared, id: u64, mut client: &TcpStream) -> io::Result<Optio
 
 fn copy(mut source: &TcpStream, mut sink: &TcpStream, shared: &Shared) -> io::Result<u64> {
     let result = (|| {
-        // Grow on the first full read instead of touching 64 KiB per idle tunnel.
+        // Only bulk traffic should pay for a 64 KiB buffer in each direction.
         const SMALL: usize = 2048;
         let mut buf = vec![0; SMALL];
         let mut count = 0;
@@ -279,8 +282,8 @@ fn copy(mut source: &TcpStream, mut sink: &TcpStream, shared: &Shared) -> io::Re
             }
             sink.write_all(&buf[..n])?;
             count += n as u64;
-            if n == SMALL && buf.len() == SMALL {
-                buf.resize(32 * 1024, 0);
+            if n == buf.len() && n < 64 * 1024 {
+                buf.resize(if n == SMALL { 8192 } else { 64 * 1024 }, 0);
             }
         }
     })();

@@ -47,6 +47,8 @@ fn connected(remote: SocketAddr) -> io::Result<UdpSocket> {
     } else {
         UdpSocket::bind((Ipv6Addr::UNSPECIFIED, 0))?
     };
+    #[cfg(target_vendor = "apple")]
+    crate::darwin::udp_send_buffer(&socket)?;
     socket.connect(remote)?;
     socket.set_nonblocking(true)?;
     Ok(socket)
@@ -161,6 +163,7 @@ impl Path {
 struct Association<'a> {
     shared: &'a Shared,
     id: u64,
+    control: &'a TcpStream,
     relay: UdpSocket,
     client: SocketAddr,
     paths: Vec<Path>,
@@ -186,20 +189,32 @@ impl Association<'_> {
             return Ok(None);
         }
         self.client = source;
-        let path = if let Some(i) = self
+        let index = if let Some(i) = self
             .paths
             .iter()
             .position(|p| p.matches(&target, label, exit))
         {
-            &mut self.paths[i]
+            i
         } else {
             if self.paths.len() >= MAX_PATHS {
                 return Ok(None);
             }
             let path = Path::open(self.shared, self.id, target, label, exit)?;
+            // DNS and the upstream handshake can finish after the client disconnects.
+            match self.control.peek(&mut [0]) {
+                Err(e) if e.kind() == ErrorKind::WouldBlock => (),
+                _ => return Ok(None),
+            }
             self.paths.push(path);
-            self.paths.last_mut().unwrap()
+            self.paths.len() - 1
         };
+        // Serialize the nonblocking send with reload, never the handshake.
+        let current = self.shared.policy.read().unwrap();
+        if !std::ptr::eq(policy, current.as_ref()) {
+            self.paths.clear();
+            return Ok(None);
+        }
+        let path = &mut self.paths[index];
         let data = if matches!(exit, Exit::Direct) {
             payload
         } else {
@@ -210,7 +225,7 @@ impl Association<'_> {
         Ok(Some(payload.len()))
     }
 
-    fn run(&mut self, control: &TcpStream) -> io::Result<Option<(u64, u64)>> {
+    fn run(&mut self) -> io::Result<Option<(u64, u64)>> {
         let mut ready = Ready::default();
         let mut generation = Weak::new();
         // Leave room to prepend an IPv6 source header to a full datagram.
@@ -219,7 +234,7 @@ impl Association<'_> {
         loop {
             self.paths.retain(|p| p.used.elapsed() < EXPIRE);
             ready.clear();
-            let client_control = ready.watch(control);
+            let client_control = ready.watch(self.control);
             let inbound = ready.watch(&self.relay);
             for path in &mut self.paths {
                 path.watch(&mut ready);
@@ -239,7 +254,7 @@ impl Association<'_> {
             if ready.signaled(client_control) || self.shared.state.lock().unwrap().stopping {
                 return Ok(Some((up, down)));
             }
-            let policy = self.shared.policy.read().unwrap().clone();
+            let policy = self.shared.policy.read().unwrap();
             // A reload must invalidate cached routes and late replies from old exits.
             if generation.as_ptr() != Arc::as_ptr(&policy) {
                 self.paths.clear();
@@ -275,7 +290,9 @@ impl Association<'_> {
                     Err(e) if e.kind() == ErrorKind::WouldBlock => continue,
                     r => r?,
                 };
-                match self.send(source, &buffer[..n], &policy) {
+                let snapshot = Arc::clone(&policy);
+                drop(policy);
+                match self.send(source, &buffer[..n], &snapshot) {
                     Ok(Some(bytes)) => {
                         self.shared.state.lock().unwrap().stats.udp_sent += 1;
                         up += bytes as u64;
@@ -300,14 +317,18 @@ pub(super) fn associate(
         return Ok(None);
     }
     let relay = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))?;
+    #[cfg(target_vendor = "apple")]
+    crate::darwin::udp_send_buffer(&relay)?;
     relay.set_nonblocking(true)?;
     Protocol::Socks.ready(control, relay.local_addr()?)?;
+    control.set_nonblocking(true)?;
     Association {
+        control,
         shared,
         id,
         relay,
         client: SocketAddr::new(peer, source.port),
         paths: Vec::new(),
     }
-    .run(control)
+    .run()
 }

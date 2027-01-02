@@ -1,3 +1,7 @@
+#[cfg(target_vendor = "apple")]
+#[path = "../src/darwin.rs"]
+mod darwin;
+
 use std::io::{ErrorKind, Read, Write};
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::thread;
@@ -22,6 +26,8 @@ fn until(done: impl Fn() -> bool) {
 
 fn socket() -> UdpSocket {
     let s = UdpSocket::bind((LOCAL, 0)).unwrap();
+    #[cfg(target_vendor = "apple")]
+    darwin::udp_send_buffer(&s).unwrap();
     s.set_read_timeout(Some(WAIT)).unwrap();
     s
 }
@@ -133,6 +139,8 @@ fn preserves_ipv4_ipv6_boundaries_and_control_lifetime() {
     let (ctrl, s) = association(&c, false);
     let a = socket();
     let b = UdpSocket::bind((Ipv6Addr::LOCALHOST, 0)).unwrap();
+    #[cfg(target_vendor = "apple")]
+    darwin::udp_send_buffer(&b).unwrap();
     b.set_read_timeout(Some(WAIT)).unwrap();
     for len in [0, 1, 512, 1200, 8192, 32768] {
         let bytes = vec![0xa5; len];
@@ -319,4 +327,32 @@ fn stop_closes_idle_associations_and_active_upstreams() {
     c.stop().unwrap();
     until(|| inner.stats().active == 0);
     assert_eq!(inner.stats().completed, 8);
+}
+
+#[test]
+fn reload_during_upstream_handshake_cancels_the_pending_datagram() {
+    let server = TcpListener::bind((LOCAL, 0)).unwrap();
+    let c = run(&format!(
+        "SOCKS5,x,{}\nMATCH,x",
+        server.local_addr().unwrap()
+    ));
+    let (_ctrl, s) = association(&c, false);
+    let dest = socket();
+    s.send(&packet(dest.local_addr().unwrap(), b"pending"))
+        .unwrap();
+    let (mut tcp, _) = server.accept().unwrap();
+    tcp.set_read_timeout(Some(WAIT)).unwrap();
+    expect(&tcp, [5, 1, 0]);
+    tcp.write_all(&[5, 0]).unwrap();
+    expect(&tcp, [5, 3, 0, 1, 0, 0, 0, 0, 0, 0]);
+    c.reload("MATCH,REJECT").unwrap();
+    let relay = socket();
+    let mut response = vec![5, 0, 0, 1, 127, 0, 0, 1];
+    response.extend(relay.local_addr().unwrap().port().to_be_bytes());
+    tcp.write_all(&response).unwrap();
+    until(|| c.stats().udp_sent + c.stats().udp_dropped > 0);
+    assert_eq!(c.stats().udp_sent, 0);
+    assert_eq!(tcp.read(&mut [0]).unwrap(), 0);
+    empty(&relay);
+    empty(&dest);
 }
