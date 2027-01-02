@@ -1,5 +1,8 @@
 //! Bounded, compile-only host frame. No file, fetch, or active instance access.
-use crate::{DnsTls, MaterializedEntries, MaterializedError, MaterializedRuleSet, Policy};
+use crate::{
+    DnsTls, MaterializedClassicalRuleSet, MaterializedEntries, MaterializedError,
+    MaterializedRuleSet, Policy,
+};
 use std::sync::Arc;
 
 const MAX_TEXT: usize = 8 * 1024 * 1024;
@@ -54,13 +57,14 @@ struct Set<'a> {
     entries: Vec<&'a str>,
 }
 
-fn scan(frame: &[u8], collect: bool) -> Result<(&str, Vec<Set<'_>>), HostFrameError> {
+fn scan(frame: &[u8], collect: bool, v2: bool) -> Result<(&str, Vec<Set<'_>>), HostFrameError> {
     use HostFrameError::{Budget, Malformed};
     if frame.len() > MAX_HOST_FRAME {
         return Err(Budget);
     }
     let mut c = Cursor(frame);
-    if c.take(4)? != b"WCP1" {
+    let magic = if v2 { b"WCP2" } else { b"WCP1" };
+    if c.take(4)? != magic {
         return Err(Malformed);
     }
     let len = c.u32()?;
@@ -79,11 +83,14 @@ fn scan(frame: &[u8], collect: bool) -> Result<(&str, Vec<Set<'_>>), HostFrameEr
     let mut result = Vec::new();
     let mut count = 0;
     let mut bytes = 0;
+    let max_kind = if v2 { 2 } else { 1 };
+    let mut classical = false;
     for index in 0..n {
         let kind = c.u8()?;
-        if kind > 1 {
+        if kind > max_kind || (classical && kind != 2) {
             return Err(Malformed);
         }
+        classical |= kind == 2;
         let size = c.u16()?;
         let entries = c.u32()?;
         if size == 0 || size > MAX_NAME || entries == 0 {
@@ -139,8 +146,8 @@ fn scan(frame: &[u8], collect: bool) -> Result<(&str, Vec<Set<'_>>), HostFrameEr
 /// Compile the same typed policy as the Rust API, then immediately discard it.
 /// The supplied TLS adapter, if any, is not called or retained.
 pub fn check_host_frame(frame: &[u8], tls: Option<Arc<dyn DnsTls>>) -> Result<(), HostFrameError> {
-    scan(frame, false)?;
-    let (text, sets) = scan(frame, true)?;
+    scan(frame, false, false)?;
+    let (text, sets) = scan(frame, true, false)?;
     let borrowed: Vec<_> = sets
         .iter()
         .map(|s| MaterializedRuleSet {
@@ -153,6 +160,37 @@ pub fn check_host_frame(frame: &[u8], tls: Option<Arc<dyn DnsTls>>) -> Result<()
         })
         .collect();
     Policy::compile_materialized_with_tls(text, &borrowed, tls)
+        .map(|_| ())
+        .map_err(HostFrameError::Materialized)
+}
+
+/// Explicit WCP2 admission, without a TLS adapter. The envelope is WCP1-shaped,
+/// with magic WCP2 and kind 2 for classical entries. All kind 2 sets follow
+/// kinds 0/1, preserving one-based materialization error positions.
+/// This checks and discards a policy; neither version accepts the other.
+pub fn check_host_frame_v2(frame: &[u8]) -> Result<(), HostFrameError> {
+    scan(frame, false, true)?;
+    let (text, sets) = scan(frame, true, true)?;
+    let mut ordinary = Vec::new();
+    let mut classical = Vec::new();
+    for set in &sets {
+        match set.kind {
+            0 | 1 => ordinary.push(MaterializedRuleSet {
+                name: set.name,
+                entries: if set.kind == 0 {
+                    MaterializedEntries::Domain(&set.entries)
+                } else {
+                    MaterializedEntries::IpCidr(&set.entries)
+                },
+            }),
+            2 => classical.push(MaterializedClassicalRuleSet {
+                name: set.name,
+                entries: &set.entries,
+            }),
+            _ => return Err(HostFrameError::Malformed),
+        }
+    }
+    Policy::compile_materialized_with_classical(text, &ordinary, &classical)
         .map(|_| ())
         .map_err(HostFrameError::Materialized)
 }

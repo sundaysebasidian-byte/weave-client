@@ -40,6 +40,9 @@ int32_t weave_lab_check_tls_v2(const uint8_t *bytes, size_t length, const weave_
 // non-line policy error. Non-null input/table must be valid readable immutable
 // memory for this call. No callback, listener, or instance change.
 int32_t weave_lab_check_frame_v1(const uint8_t *bytes, size_t length, const weave_tls_callbacks *tls);
+// Compile-only WCP2, same envelope/budget/error codes; kind 2 classical sets
+// follow kinds 0/1. No TLS table, no callback or instance change. WCP1 refused.
+int32_t weave_lab_check_frame_v2(const uint8_t *bytes, size_t length);
 // Reload rules on a running listener. Retain only matching idle TLS streams.
 // Use full apply instead if network or TLS trust changes. Same callback lifetime.
 // Returns 0, -1 for invalid input or -2 when not running.

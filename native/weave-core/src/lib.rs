@@ -7,7 +7,7 @@ mod dns;
 mod host_frame;
 mod listener;
 pub use dns::{DnsStats, DnsTls, Resolver, TlsStream};
-pub use host_frame::{check_host_frame, HostFrameError, MAX_HOST_FRAME};
+pub use host_frame::{check_host_frame, check_host_frame_v2, HostFrameError, MAX_HOST_FRAME};
 mod policy;
 #[allow(unsafe_code)]
 mod random;

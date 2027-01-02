@@ -66,3 +66,47 @@ assert calls == []
 assert lib.weave_lab_trim_memory_v1() == -2
 assert own_sockets() == before
 print("WEAVE_CORE_HOST_FRAME_GREEN vectors=15 prefix-truncation budget legacy callback-zero stopped socket-fds-unchanged")
+
+# WCP2 is an explicit separate API; old code/format must still refuse it.
+lib.weave_lab_check_frame_v2.argtypes = [ptr, size]
+lib.weave_lab_check_frame_v2.restype = i32
+
+
+def frame_v2(policy, sets=()):
+    return b"WCP2" + frame(policy, sets)[4:]
+
+
+def check_v2(data):
+    owned = ctypes.create_string_buffer(data)
+    return lib.weave_lab_check_frame_v2(ctypes.cast(owned, ptr), len(data))
+
+
+mixed = sets + [(2, b"c", [b"DOMAIN,example.test", b"DOMAIN-SUFFIX,local.test",
+                          b"DOMAIN-KEYWORD,example", b"IP-CIDR,198.51.100.0/24,no-resolve",
+                          b"IP-CIDR6,2001:db8::/32,no-resolve", b"DST-PORT,1-65535"])]
+good = frame_v2(b"RULE-SET,d,DIRECT\nRULE-SET,i,REJECT,no-resolve\nRULE-SET,c,REJECT\n" + match, mixed)
+v2_vectors = [
+    (good, 0),
+    (b"WCP2" + swift_golden[4:], 0),
+    (swift_golden, -1),
+    (good + b"\0", -1),
+    (frame_v2(match, [(3, b"c", [b"DOMAIN,example.test"])]), -1),
+    (frame_v2(match, [mixed[2], mixed[0]]), -1),
+    (frame_v2(match, [mixed[2], mixed[2]]), -1),
+    (frame_v2(match, [(2, b"c", [b"IP-CIDR,192.0.2.0/24"])]), -3),
+    (frame_v2(match, [(2, b"c", [b"PROCESS-NAME,test"])]), -3),
+    (frame_v2(b"RULE-SET,c,DIRECT,no-resolve\n" + match, mixed), 1),
+    (frame_v2(encrypted), 1),
+    (b"WCP2" + struct.pack("<I", 0xffffffff), -2),
+]
+for index, (payload, wanted) in enumerate(v2_vectors):
+    assert check_v2(payload) == wanted, index
+for n in range(len(good)):
+    assert check_v2(good[:n]) != 0, n
+assert check_v2(b"\0" * (MAX_FRAME + 1)) == -2
+assert lib.weave_lab_check_frame_v2(None, 1) == -1
+assert check(good) == -1
+assert calls == []
+assert lib.weave_lab_trim_memory_v1() == -2
+assert own_sockets() == before
+print("WEAVE_CORE_HOST_FRAME_V2_GREEN vectors=12 prefix-truncation budget legacy callback-zero stopped socket-fds-unchanged")
