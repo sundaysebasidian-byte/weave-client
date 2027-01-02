@@ -7,11 +7,13 @@ import Testing
 @Suite("Native authenticated XPC broker", .serialized) @MainActor
 struct BrokerTransportTests {
     @Test func nativeRequestsUseAuthenticatedPeerAndStructuredReplies() async throws {
-        try await withFixture { fixture async throws in
-            #expect(try await fixture.client.send(.status) == .state(.stopped, mixedPort: nil))
-            #expect(try await fixture.client.send(.start(provider: "proxies: []", node: nil)) == .state(.running, mixedPort: 8080))
-            #expect(try await fixture.client.send(.resolve(host: "example.invalid")) == .addresses(["8.8.8.8"]))
-            #expect(try await fixture.client.send(.stop) == .state(.stopped, mixedPort: nil))
+        let trace = NativeRequestTrace()
+        defer { trace.emit() }
+        try await withFixture(trace: trace) { fixture async throws in
+            #expect(try await tracedSend(.status, .status, trace, fixture) == .state(.stopped, mixedPort: nil))
+            #expect(try await tracedSend(.start(provider: "proxies: []", node: nil), .start, trace, fixture) == .state(.running, mixedPort: 8080))
+            #expect(try await tracedSend(.resolve(host: "example.invalid"), .resolve, trace, fixture) == .addresses(["8.8.8.8"]))
+            #expect(try await tracedSend(.stop, .stop, trace, fixture) == .state(.stopped, mixedPort: nil))
             #expect(fixture.peer.value?.userID == geteuid())
             #expect(fixture.peer.value?.processID == getpid())
         }
@@ -124,12 +126,90 @@ struct BrokerTransportTests {
         }
     }
 
+    // Diagnostic-only fixture trace: observe the exact unchanged request path and
+    // 3-second test timeout. No live destination, reply body, identity or payload is logged.
+    private enum NativeTracePhase: String, Sendable {
+        case fixture, primeStatus, status, start, resolve, stop
+        case serverStatus, serverStart, serverResolve, serverStop, serverOther
+
+        static func serverRequest(_ request: BrokerRequest) -> Self {
+            switch request {
+            case .status: return .serverStatus
+            case .start: return .serverStart
+            case .resolve: return .serverResolve
+            case .stop: return .serverStop
+            default: return .serverOther
+            }
+        }
+    }
+    private enum NativeTraceEvent: String, Sendable {
+        case begin, ready, listenerAccepted, sendBegin, sendSucceeded, sendTimedOut, sendFailed
+        case serverReceived, serverReturned
+    }
+    private final class NativeRequestTrace: @unchecked Sendable {
+        private struct Row: Encodable {
+            let phase: String
+            let event: String
+            let offsetMicroseconds: Int64
+        }
+        private let started = ContinuousClock().now
+        private let lock = NSLock()
+        private var rows: [Row] = []
+
+        func record(_ phase: NativeTracePhase, _ event: NativeTraceEvent) {
+            let elapsed = started.duration(to: ContinuousClock().now).components
+            let micros = elapsed.seconds * 1_000_000 + elapsed.attoseconds / 1_000_000_000_000
+            let row = Row(phase: phase.rawValue, event: event.rawValue, offsetMicroseconds: micros)
+            lock.withLock {
+                if rows.count < 64 { rows.append(row) }
+            }
+        }
+        func emit() {
+            // Emit once, outside all measured request intervals.
+            let snapshot = lock.withLock { rows }
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys]
+            if let bytes = try? encoder.encode(snapshot), let text = String(data: bytes, encoding: .utf8) {
+                print("WEAVE_XPC_TRACE " + text)
+            } else {
+                print("WEAVE_XPC_TRACE_UNAVAILABLE")
+            }
+        }
+    }
+
+    private func tracedSend(_ request: BrokerRequest, _ phase: NativeTracePhase,
+                            _ trace: NativeRequestTrace, _ fixture: Fixture) async throws -> BrokerReply {
+        trace.record(phase, .sendBegin)
+        do {
+            let reply = try await fixture.client.send(request)
+            trace.record(phase, .sendSucceeded)
+            return reply
+        } catch {
+            if let transport = error as? BrokerTransportError {
+                switch transport {
+                case .timedOut: trace.record(phase, .sendTimedOut)
+                default: trace.record(phase, .sendFailed)
+                }
+            } else {
+                trace.record(phase, .sendFailed)
+            }
+            throw error
+        }
+    }
+
     private func withFixture(serverRequirement: String? = nil, clientRequirement: String? = nil, timeout: TimeInterval = 3, prime: Bool = true,
+                             trace: NativeRequestTrace? = nil,
                              body: (Fixture) async throws -> Void) async throws {
-        let fixture = try Fixture(serverRequirement: serverRequirement, clientRequirement: clientRequirement, timeout: timeout)
+        trace?.record(.fixture, .begin)
+        let fixture = try Fixture(serverRequirement: serverRequirement, clientRequirement: clientRequirement, timeout: timeout, trace: trace)
+        trace?.record(.fixture, .ready)
         do {
             if prime {
-                _ = try await fixture.client.send(.status)
+                if let trace {
+                    _ = try await tracedSend(.status, .primeStatus, trace, fixture)
+                } else {
+                    _ = try await fixture.client.send(.status)
+                }
                 await fixture.session.reset()
             }
             try await body(fixture)
@@ -139,13 +219,15 @@ struct BrokerTransportTests {
     }
 
     @MainActor private final class Fixture {
-        let session = Session()
+        let session: Session
         let peer = PeerBox()
         let disconnections = CountBox()
         let server: BrokerListener
         let client: BrokerClient
 
-        init(serverRequirement: String?, clientRequirement: String?, timeout: TimeInterval) throws {
+        init(serverRequirement: String?, clientRequirement: String?, timeout: TimeInterval,
+             trace: NativeRequestTrace? = nil) throws {
+            session = Session(trace: trace)
             var code: SecCode?
             try #require(SecCodeCopySelf([], &code) == errSecSuccess)
             var staticCode: SecStaticCode?
@@ -158,6 +240,7 @@ struct BrokerTransportTests {
             let listener = NSXPCListener.anonymous()
             let session = self.session, peer = self.peer
             server = try BrokerListener(listener: listener, requirement: serverRequirement ?? ownRequirement) { identity in
+                trace?.record(.fixture, .listenerAccepted)
                 peer.set(identity)
                 return session
             }
@@ -211,6 +294,8 @@ struct BrokerTransportTests {
     }
 
     private actor Session: BrokerSession {
+        private let trace: NativeRequestTrace?
+        init(trace: NativeRequestTrace? = nil) { self.trace = trace }
         var requests: [BrokerRequest] = []
         var completed = 0
         var closed = false
@@ -223,7 +308,12 @@ struct BrokerTransportTests {
         func release() { queryHeld = false; startHeld = false }
         func handle(_ request: BrokerRequest) async -> BrokerReply {
             requests.append(request)
-            defer { completed += 1 }
+            let tracedPhase = trace.map { _ in NativeTracePhase.serverRequest(request) }
+            if let phase = tracedPhase { trace?.record(phase, .serverReceived) }
+            defer {
+                completed += 1
+                if let phase = tracedPhase { trace?.record(phase, .serverReturned) }
+            }
             do {
                 switch request {
                 case .status: return .state(.stopped, mixedPort: nil)

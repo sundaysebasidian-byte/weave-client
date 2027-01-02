@@ -1,0 +1,84 @@
+name: macOS XPC scheduling diagnostic
+on:
+  push:
+    branches: ['qa/macos-xpc-053-trace-20270102']
+    paths: ['macos/Tests/WeaveCoreBrokerTests/BrokerTransportTests.swift', '.github/workflows/macos-xpc-053-trace.yml']
+permissions:
+  contents: read
+jobs:
+  diagnostic:
+    if: github.repository_id == '1335945585' && github.repository_owner_id == '292981763' && github.actor_id == '292981763' && github.ref == 'refs/heads/qa/macos-xpc-053-trace-20270102' && github.event.before == '72c14d1a9f50d11ad772ed91bf48d35ef84d76f7' && !github.event.created && !github.event.deleted && !github.event.forced && github.run_attempt == 1
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Verify exact native fixture
+        run: |
+          test "$(uname -m)" = arm64
+          test "$(shasum -a 256 macos/Resources/mihomo | cut -d' ' -f1)" = "$(sed -n 's/^mihomo.darwin-arm64.sha256=//p' core-lock.properties)"
+          swift --version
+      - name: Compare isolated native request and original parallel regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/weave-xpc-diagnostic"
+          mkdir -p "$evidence"
+          isolated="$evidence/isolated.log"
+          parallel="$evidence/parallel.log"
+          set +e
+          bash macos/test.sh --filter nativeRequestsUseAuthenticatedPeerAndStructuredReplies 2>&1 | tee "$isolated"
+          first=("${PIPESTATUS[@]}")
+          set -e
+          parallel_status=125
+          parallel_tee=0
+          if grep -q '^WEAVE_XPC_TRACE ' "$isolated"; then
+            set +e
+            bash macos/test.sh --skip-build --parallel --skip 'CoreInstallationTests|CoreServiceHostTests|ServiceMachineLeaseTests' 2>&1 | tee "$parallel"
+            second=("${PIPESTATUS[@]}")
+            set -e
+            parallel_status="${second[0]}"
+            parallel_tee="${second[1]}"
+          else
+            : > "$parallel"
+          fi
+          python3 - "$evidence" "${first[0]}" "${first[1]}" "$parallel_status" "$parallel_tee" <<'PY'
+          import json,re,sys
+          from pathlib import Path
+          root=Path(sys.argv[1]); statuses=list(map(int,sys.argv[2:]))
+          phases={'fixture','primeStatus','status','start','resolve','stop','serverStatus','serverStart','serverResolve','serverStop','serverOther'}
+          events={'begin','ready','listenerAccepted','sendBegin','sendSucceeded','sendTimedOut','sendFailed','serverReceived','serverReturned'}
+          def read(name,expected,exit_code,tee_code):
+              # The original test command remains authoritative. Never include raw
+              # request payloads, replies, identities, error strings or log text.
+              text=(root/(name+'.log')).read_text(errors='replace')
+              matches=re.findall(r'^WEAVE_XPC_TRACE (\[.*\])$',text,re.M)
+              totals=re.findall(r'Test run with (\d+) tests? (passed|failed)',text)
+              result={'phase':name,'nativeExit':exit_code,'teeExit':tee_code,'expectedTests':expected,'traceAvailable':False,'tests':None,'outcome':None,'trace':[]}
+              if len(totals)==1:
+                  result['tests']=int(totals[0][0]);result['outcome']=totals[0][1]
+              if len(matches)==1:
+                  try:
+                      rows=json.loads(matches[0])
+                      valid=(type(rows) is list and 0<len(rows)<=64 and all(type(x) is dict and set(x)=={'phase','event','offsetMicroseconds'} and x['phase'] in phases and x['event'] in events and type(x['offsetMicroseconds']) is int and 0<=x['offsetMicroseconds']<=10**9 for x in rows))
+                      if valid:result.update(traceAvailable=True,trace=rows)
+                  except (ValueError,TypeError):pass
+              result['acceptance']=(exit_code==0 and tee_code==0 and result['tests']==expected and result['outcome']=='passed' and result['traceAvailable'])
+              return result
+          result={'scope':'diagnostic-only native same test binary; original deadlines unchanged; no signer/TUN/package','isolated':read('isolated',1,statuses[0],statuses[1]),'parallel':read('parallel',336,statuses[2],statuses[3])}
+          result['bothAccepted']=all(result[k]['acceptance'] for k in ('isolated','parallel'))
+          (root/'trace-results.json').write_text(json.dumps(result,sort_keys=True,indent=2)+'\n')
+          print('WEAVE_XPC_DIAGNOSTIC '+json.dumps(result,sort_keys=True),flush=True)
+          sys.exit(0 if result['bothAccepted'] else 1)
+          PY
+      - name: Preserve only fixed scalar phase evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Weave-macOS-053-XPC-native-trace
+          path: ${{ runner.temp }}/weave-xpc-diagnostic/trace-results.json
+          if-no-files-found: error
