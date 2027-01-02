@@ -91,6 +91,8 @@ open_chooser() {
   done
   test -n "$chooser"
   xdotool windowfocus "$chooser"
+  # Wait for the chooser's initial location/list focus to settle.
+  sleep .5
 }
 wait_result() {
   local expected="$1"
@@ -99,15 +101,28 @@ wait_result() {
     kill -0 "$pid"
     sleep .1
   done
+  echo "WEAVE_CONFIG_CHOOSER_STAGE timeout-$expected" >&2
   cat "$work/preview.log"
+  if command -v import >/dev/null && command -v convert >/dev/null && [[ -n "$chooser" ]]; then
+    if import -window "$chooser" "$work/failure.png" 2>/dev/null; then
+      convert "$work/failure.png" -strip -quality 70 "$work/failure.jpg"
+      echo WEAVE_CONFIG_CHOOSER_FAILURE_SCREEN_BEGIN
+      base64 -w 120 "$work/failure.jpg"
+      echo WEAVE_CONFIG_CHOOSER_FAILURE_SCREEN_END
+    fi
+  fi
   return 1
 }
 select_file() {
   local path="$1" expected="$2"
+  echo "WEAVE_CONFIG_CHOOSER_STAGE select-$expected"
   open_chooser
-  xdotool key --clearmodifiers ctrl+l
+  # GTK documents slash as the location-popup binding; unlike Ctrl+L,
+  # it does not toggle an already-visible location entry closed.
+  xdotool key --clearmodifiers slash
   sleep .2
-  xdotool type --clearmodifiers --delay 1 -- "$path"
+  xdotool key --clearmodifiers ctrl+a
+  xdotool type --clearmodifiers --delay 3 -- "$path"
   xdotool key --clearmodifiers Return
   # Some GTK versions move back to the file list on the first Enter.
   # Only activate the same still-visible chooser, and only if no result arrived.
@@ -118,10 +133,12 @@ select_file() {
     xdotool key --clearmodifiers Return
   fi
   wait_result "$expected"
+  sleep .3
 }
 select_file "$valid" verified
 select_file "$bad" unsupported
 select_file "$large" too-large
+echo WEAVE_CONFIG_CHOOSER_STAGE cancel
 open_chooser
 xdotool key --clearmodifiers Escape
 wait_result cancelled
