@@ -252,3 +252,49 @@ fn retransmit_a_gap_once_after_three_duplicate_acknowledgements() {
     assert_eq!(segment(&next[0]).ack, ack.seq.wrapping_add(Q.len() as u32));
     assert_eq!(tun.stats().dns_questions, 2);
 }
+
+// Darwin can repeat its FIN while advancing ACKs for the opposite direction.
+#[test]
+fn repeated_fin_carries_fresh_ack_after_half_close() {
+    let mut tun = Tun::new(Policy::compile("MATCH,REJECT").unwrap(), 1500, 1).unwrap();
+    let key = from_client("198.18.0.2:53".parse().unwrap());
+    let response = send(&mut tun, key, hello());
+    let syn = segment(&response[0]);
+    let request = Segment {
+        seq: syn.ack,
+        ack: syn.seq.wrapping_add(1),
+        flags: ACK | FIN | PSH,
+        window: 65535,
+        mss: None,
+        data: Q,
+    };
+    let response = send(&mut tun, key, request);
+    assert_eq!(response.len(), 2);
+    let fin = segment(&response[1]);
+    assert_eq!(fin.flags, ACK | FIN);
+    let again = Segment {
+        seq: fin.ack.wrapping_sub(1),
+        ack: fin.seq,
+        flags: ACK | FIN,
+        data: &[],
+        ..request
+    };
+    let reply = send(&mut tun, key, again);
+    assert_eq!(segment(&reply[0]).ack, fin.ack);
+    assert_eq!(tun.stats().active_tcp, 1);
+    let last = Segment {
+        ack: fin.seq.wrapping_add(1),
+        ..again
+    };
+    send(&mut tun, key, last);
+    let stats = tun.stats();
+    assert_eq!(
+        (
+            stats.active_tcp,
+            stats.tcp_retransmits,
+            stats.dns_questions,
+            stats.tcp_uploaded
+        ),
+        (0, 0, 1, Q.len() as u64)
+    );
+}

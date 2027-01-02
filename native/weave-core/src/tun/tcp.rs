@@ -274,9 +274,12 @@ impl Session {
         // A delayed ACK may accompany new, in-order data. Do not apply its
         // stale window or discard the new payload when sequence numbers wrap.
         let advance = seg.ack.wrapping_sub(self.oldest) as i32;
+        // A repeated FIN consumes its sequence number only once. In particular,
+        // Darwin can attach fresh cumulative ACKs to the already consumed FIN.
+        let repeated_fin = self.input_fin && seg.flags & FIN != 0 && skipped == seg.data.len() + 1;
         if seg.flags & ACK == 0
             || seg.flags & SYN != 0
-            || skipped > seg.data.len()
+            || skipped > seg.data.len() && !repeated_fin
             || advance > self.in_flight() as i32
             || advance < -(WINDOW as i32)
             || !self.established && advance != 0
@@ -294,7 +297,11 @@ impl Session {
         if advance >= 0 {
             self.accept_ack(seg, advance as usize, now, out);
         }
-        let data = &seg.data[skipped..];
+        let data = if repeated_fin {
+            &[]
+        } else {
+            &seg.data[skipped..]
+        };
         let n = data.len().min(usize::from(self.window()));
         if !self.input_fin {
             if n > 0 {
