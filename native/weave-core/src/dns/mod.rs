@@ -1,5 +1,7 @@
 //! Opt-in stub resolver. A single bounded cache per policy generation, including split DNS.
+mod cache;
 mod packet;
+use cache::State;
 pub(crate) use packet::{local_question, Question};
 mod routes;
 mod secure;
@@ -28,6 +30,7 @@ pub struct DnsStats {
     pub doh_queries: u64,
     pub doh_pipelined: u64,
     pub evictions: u64,
+    pub expired: u64,
     pub tls_opened: u64,
     pub tls_reused: u64,
     pub tls_reconnected: u64,
@@ -47,13 +50,6 @@ pub(crate) struct Answer {
 }
 
 type Flight = OnceLock<Result<Answer, ErrorKind>>;
-
-#[derive(Default)]
-struct State {
-    records: HashMap<String, Answer>,
-    flights: HashMap<String, Arc<Flight>>,
-    stats: DnsStats,
-}
 
 struct Upstream {
     server: SocketAddr,
@@ -134,9 +130,9 @@ impl Resolver {
     }
 
     pub fn stats(&self) -> DnsStats {
-        let state = self.state.lock().unwrap();
+        let mut state = self.state.lock().unwrap();
         let mut stats = DnsStats {
-            entries: state.records.len(),
+            entries: state.entries(Instant::now()),
             in_flight: state.flights.len(),
             ..state.stats
         };
@@ -170,17 +166,7 @@ impl Resolver {
 
     pub(crate) fn cached(&self, name: &str) -> Option<Answer> {
         self.fixed(name)
-            .or_else(|| Self::cached_record(&mut self.state.lock().unwrap(), name))
-    }
-
-    fn cached_record(state: &mut State, name: &str) -> Option<Answer> {
-        let hit = state
-            .records
-            .get(name)
-            .filter(|a| a.expires > Instant::now())?
-            .clone();
-        state.stats.hits += 1;
-        Some(hit)
+            .or_else(|| self.state.lock().unwrap().get(name, Instant::now()))
     }
 
     pub(crate) fn lookup_before(&self, name: &str, deadline: Instant) -> io::Result<Answer> {
@@ -188,10 +174,9 @@ impl Resolver {
             return Ok(answer);
         }
         let mut state = self.state.lock().unwrap();
-        if let Some(hit) = Self::cached_record(&mut state, name) {
+        if let Some(hit) = state.get(name, Instant::now()) {
             return Ok(hit);
         }
-        state.records.remove(name);
         let (flight, owner) = if let Some(existing) = state.flights.get(name).cloned() {
             state.stats.coalesced += 1;
             (existing, false)
@@ -200,7 +185,7 @@ impl Resolver {
                 return Err(ErrorKind::WouldBlock.into());
             }
             let flight = Arc::new(OnceLock::new());
-            state.flights.insert(name.to_owned(), flight.clone());
+            state.flights.insert(name.into(), flight.clone());
             state.stats.misses += 1;
             (flight, true)
         };
@@ -220,24 +205,10 @@ impl Resolver {
             .clone();
         if owner {
             let mut state = self.state.lock().unwrap();
-            state.flights.remove(name);
+            let (name, _) = state.flights.remove_entry(name).unwrap();
             match &result {
-                Ok(answer) if answer.expires > Instant::now() => {
-                    if state.records.len() == CAPACITY {
-                        let oldest = state
-                            .records
-                            .iter()
-                            .min_by_key(|(_, a)| a.expires)
-                            .unwrap()
-                            .0
-                            .clone();
-                        state.records.remove(&oldest);
-                        state.stats.evictions += 1;
-                    }
-                    state.records.insert(name.into(), answer.clone());
-                }
+                Ok(answer) => state.insert(name, answer, Instant::now()),
                 Err(_) => state.stats.errors += 1,
-                _ => (),
             }
         }
         Ok(result?)

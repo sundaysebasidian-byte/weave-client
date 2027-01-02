@@ -42,6 +42,46 @@ fn checked(handle: Handle) -> io::Result<Handle> {
     }
 }
 
+// Count ambient link services without retaining host addresses or payloads.
+#[cfg(feature = "device-test")]
+fn category(frame: &[u8]) -> (u8, u8, u16, &'static str) {
+    let (v, protocol, offset, destination) = match frame {
+        [first, ..] if first >> 4 == 4 && frame.len() >= 20 => {
+            let dest = if frame[18..20] == [255, 255] {
+                "broadcast"
+            } else if (224..240).contains(&frame[16]) {
+                "multicast"
+            } else {
+                "other"
+            };
+            (4, frame[9], usize::from(first & 15) * 4, dest)
+        }
+        [first, ..] if first >> 4 == 6 && frame.len() >= 40 => (
+            6,
+            frame[6],
+            40,
+            if frame[24] == 255 {
+                "multicast"
+            } else {
+                "other"
+            },
+        ),
+        _ => return (0, 0, 0, "short"),
+    };
+    let service = match protocol {
+        6 | 17 if frame.len() >= offset + 4 => {
+            let port = u16::from_be_bytes([frame[offset + 2], frame[offset + 3]]);
+            match port {
+                53 | 67 | 68 | 137 | 138 | 546 | 547 | 1900 | 3702 | 5353 | 5355 => port,
+                _ => 0,
+            }
+        }
+        1 | 58 if frame.len() > offset => frame[offset].into(),
+        _ => 0,
+    };
+    (v, protocol, service, destination)
+}
+
 pub(super) fn run(tun: &mut Tun, stop: &AtomicBool) -> io::Result<()> {
     let name: Vec<u16> = "WeaveBench\0".encode_utf16().collect();
     // SAFETY: the two nul-terminated name pointers are valid during creation.
@@ -87,6 +127,8 @@ pub(super) fn run(tun: &mut Tun, stop: &AtomicBool) -> io::Result<()> {
             }
             Ok(())
         });
+        #[cfg(feature = "device-test")]
+        let mut other = std::collections::BTreeMap::new();
         println!("DEVICE_READY");
         let result = (|| -> io::Result<()> {
             while !stop.load(Ordering::Relaxed) && !waiter.is_finished() {
@@ -105,10 +147,19 @@ pub(super) fn run(tun: &mut Tun, stop: &AtomicBool) -> io::Result<()> {
                         drained = true;
                         break;
                     }
-                    let result = tun.input(
-                        unsafe { std::slice::from_raw_parts(packet, n as usize) },
-                        &mut send,
-                    );
+                    let frame = unsafe { std::slice::from_raw_parts(packet, n as usize) };
+                    #[cfg(feature = "device-test")]
+                    let before = tun.stats();
+                    let result = tun.input(frame, &mut send);
+                    #[cfg(feature = "device-test")]
+                    {
+                        let after = tun.stats();
+                        if before.invalid != after.invalid || before.rejected != after.rejected {
+                            *other
+                                .entry((category(frame), after.invalid > before.invalid))
+                                .or_insert(0u64) += 1;
+                        }
+                    }
                     unsafe { WintunReleaseReceivePacket(ring.0, packet) };
                     result?;
                 }
@@ -123,6 +174,8 @@ pub(super) fn run(tun: &mut Tun, stop: &AtomicBool) -> io::Result<()> {
             }
             Ok(())
         })();
+        #[cfg(feature = "device-test")]
+        println!("LIVE_OTHER version/proto/service/destination/invalid {other:?}");
         finished.store(true, Ordering::Relaxed);
         drop(tx);
         waiter.join().unwrap()?;

@@ -132,6 +132,7 @@ impl Fixture {
             let headers = match self.0 {
                 "close" => format!("Connection: keep-alive, Close\r\nContent-Length: {n}"),
                 "chunked" => "Transfer-Encoding: chunked".to_string(),
+                "one-second" => format!("Cache-Control: max-age=1\r\nContent-Length: {n}"),
                 "stale" => format!("Age: 61\r\nContent-Length: {n}"),
                 "max-age" => {
                     format!("Age: 10\r\nCache-Control: private, max-age=10\r\nContent-Length: {n}")
@@ -537,4 +538,49 @@ fn per_route_address_families_share_one_authenticated_connection() {
         assert_eq!(s.dot_queries + s.doh_queries, 5);
         assert_eq!(s.dot_pipelined + s.doh_pipelined, 1);
     }
+}
+
+#[test]
+fn fresh_misses_do_not_keep_unrelated_expired_answers() {
+    let p = policy(DOH, "one-second");
+    let r = p.resolver().unwrap();
+    for i in 0..32 {
+        r.resolve(&format!("short-{i}.test")).unwrap();
+    }
+    assert_eq!(r.stats().entries, 32);
+    std::thread::sleep(std::time::Duration::from_millis(1050));
+    r.resolve("fresh.test").unwrap();
+    let stats = r.stats();
+    assert_eq!(
+        (stats.entries, stats.misses, stats.evictions, stats.expired),
+        (1, 33, 0, 32)
+    );
+}
+
+#[test]
+fn full_cache_churn_keeps_fresh_answers_and_one_stream() {
+    let p = policy(DOT, "");
+    let r = p.resolver().unwrap();
+    let mut times = Vec::with_capacity(4096);
+    for i in 0..4608 {
+        let host = format!("churn-{i}.test");
+        let start = Instant::now();
+        let ips = r.resolve(&host).unwrap();
+        if i >= 512 {
+            times.push(start.elapsed().as_nanos());
+        }
+        assert_eq!(ips.len(), 2);
+    }
+    r.resolve("churn-4607.test").unwrap();
+    times.sort_unstable();
+    let s = r.stats();
+    assert_eq!(
+        (s.entries, s.misses, s.hits, s.evictions),
+        (512, 4608, 1, 4096)
+    );
+    assert_eq!((s.tls_opened, s.tls_reused, s.tls_idle), (1, 4607, 1));
+    println!(
+        "TLS_CHURN names=4608 evictions={} full_p50_ns={} full_p95_ns={}",
+        s.evictions, times[2047], times[3891]
+    );
 }

@@ -49,9 +49,9 @@ def answer(q, data, address):
 def secure(udp, tcp, label):
     # First query is a miss. Request the second family on the other transport.
     q = question(label, 1)
-    start = time.monotonic_ns()
+    start = time.perf_counter_ns()
     answer(q, exchange(udp, q), b"\x7f\0\0\1")
-    elapsed = (time.monotonic_ns()-start)//1000
+    elapsed = (time.perf_counter_ns()-start)//1000
     q = question(label, 28)
     tcp.sendall(struct.pack("!H", len(q)) + q)
     n, = struct.unpack("!H", tunnel.exact(tcp, 2))
@@ -74,7 +74,7 @@ def drive(pid, seconds, tcp_port, udp_port):
             answer(q, exchange(udp, q), socket.inet_pton(udp.family, host))
             channels.append((udp, tcp, host, stack.enter_context(datagram(host, udp_port))))
         persistent = stack.enter_context(stream(channels[0][2], tcp_port))
-        origin = time.monotonic()
+        origin = time.perf_counter()
         samples = []
         for tick in range(seconds):
             payload = struct.pack("!I", tick) + bytes(range(251))*25
@@ -96,11 +96,11 @@ def drive(pid, seconds, tcp_port, udp_port):
                       f" dns={done*4+2} miss_p50_us={samples[(len(samples)-1)//2]}"
                       f" miss_p95_us={samples[(len(samples)*95-1)//100]} miss_max_us={samples[-1]}", flush=True)
                 samples.clear()
-            time.sleep(max(0, origin+done-time.monotonic()))
+            time.sleep(max(0, origin+done-time.perf_counter()))
         finish(persistent, b"closed")
         for _, tcp, _, _ in channels:
             finish(tcp)
-        elapsed = time.monotonic()-origin
+        elapsed = time.perf_counter()-origin
         assert elapsed >= seconds
         print(f"DEVICE_LOAD_ELAPSED seconds={elapsed:.3f}", flush=True)
 
