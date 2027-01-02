@@ -19,27 +19,32 @@ on run
   tell application "System Events" to tell process "WeaveMac"
     set frontmost to true
     set {x, y} to position of window 1
-    repeat with visit in {4, 5, 3, 2, 1}
-      click at {x + 100, y + 115 + 39 * visit}
-      delay 1.5
-      repeat with b in (every UI element of window 1 whose role is "AXButton") & (buttons of entire contents of window 1)
-        try
-          set t to (name of b as text) & "/" & (description of b as text)
-          if t contains "QR image" or t contains "二维码图片" then
-            log "page " & visit & " " & t
-            click b
-            return "clicked"
-          end if
-        end try
-      end repeat
-    end repeat
-    set l to {}
-    repeat with e in entire contents of window 1
+    click at {x + 100, y + 115 + 39 * 3}
+    delay 2
+    set seen to ""
+    set all to entire contents of window 1
+    repeat with e in all
       try
-        if role of e is "AXButton" then set end of l to (name of e as text) & "/" & (description of e as text)
+        if role of e is "AXButton" then
+          set t to ""
+          try
+            set t to t & (name of e as text)
+          end try
+          try
+            set t to t & "/" & (description of e as text)
+          end try
+          try
+            set t to t & "/" & (title of e as text)
+          end try
+          set seen to seen & "; " & t
+          if t contains "QR" then
+            click e
+            return "clicked " & t
+          end if
+        end if
       end try
     end repeat
-    return l
+    return seen
   end tell
 end run
 APPLE
@@ -55,7 +60,15 @@ osascript -e 'tell application "System Events"
 end tell'
 sleep 4; screencapture -x "$out/read-$turn.png"
 pid="$(pgrep -n -f "$app/Contents/MacOS/WeaveMac" || true)"; echo "turn $turn pid ${pid:-GONE}"
-osascript -e 'tell application "System Events" to tell process "WeaveMac" to get value of every text field of entire contents of window 1' -e 'return result' 2>&1 | cut -c1-400
+osascript -e 'tell application "System Events" to tell process "WeaveMac"
+set out to ""
+repeat with e in (get entire contents of window 1)
+try
+if role of e is in {"AXTextField", "AXStaticText"} then set out to out & " | " & (value of e as text)
+end try
+end repeat
+return out
+end tell' 2>&1 | cut -c1-900
 [[ -n "$pid" ]] && sudo footprint -p "$pid" | grep Footprint
 done
 ls "$HOME/Library/Logs/DiagnosticReports" | grep Weave

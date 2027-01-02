@@ -344,7 +344,8 @@ final class WeaveAppDelegate: NSObject, NSApplicationDelegate {
         // macOS can start an app without the window it was quit without, and the library is read behind it.
         Task {
             try? await Task.sleep(for: .seconds(3))
-            if WindowPresence.shared.mainWindow == nil, !terminating { WindowPresence.shared.open() }
+            let presence = WindowPresence.shared
+            if presence.mainWindow == nil, !presence.closed, !terminating { presence.open() }
         }
         for name in [NSWorkspace.screensDidSleepNotification, NSWorkspace.sessionDidResignActiveNotification] {
             NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(lock), name: name, object: nil)
