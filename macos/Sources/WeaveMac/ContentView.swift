@@ -328,22 +328,22 @@ struct NoticeBar<Actions: View>: View {
 }
 
 /// Home's actual model dependencies. Keep the original model as the reader
-/// and action authority; do not retain a second HomeDisplay/subscription
-/// payload snapshot. Relevant will-change events remain synchronous, while
-/// unrelated transfer, editor, update and diagnostic publications no longer
-/// rebuild the whole Home layout (including while it is retained off-page).
+/// and action authority. Retain only the rendered library summary, not a
+/// second subscription payload snapshot. Relevant events stay synchronous.
 @MainActor
 final class HomeModelObservation: ObservableObject {
     let model: AppModel
+    @Published private(set) var library: HomeLibraryPresentation
     private var changes: AnyCancellable?
+    private var libraryChanges: Set<AnyCancellable> = []
 
     init(model: AppModel) {
         self.model = model
+        library = HomeLibraryPresentation(model.subscriptions, selectedID: model.selectedSubscriptionID)
         func changed<P: Publisher>(_ values: P) -> AnyPublisher<Void, Never> where P.Failure == Never {
             values.dropFirst().map { _ in () }.eraseToAnyPublisher()
         }
         let inputs: [AnyPublisher<Void, Never>] = [
-            changed(model.$subscriptions), changed(model.$selectedSubscriptionID),
             changed(model.$selectedNodeName), changed(model.$selectedNodes),
             changed(model.$tunEnabled), changed(model.$nodeCacheLoading),
             changed(model.$routing), changed(model.preparingConnectionPublisher),
@@ -353,6 +353,31 @@ final class HomeModelObservation: ObservableObject {
             model.core.objectWillChange.eraseToAnyPublisher()
         ]
         changes = Publishers.MergeMany(inputs).sink { [weak self] _ in self?.objectWillChange.send() }
+
+        // Published sends its value before storage is updated. Consume the
+        // delivered value directly; avoid CombineLatest storing an entire
+        // raw subscription array merely to join it with the selected ID.
+        model.$subscriptions.dropFirst().sink { [weak self] subscriptions in
+            guard let self else { return }
+            self.updateLibrary(subscriptions, selectedID: self.library.selectedSubscriptionID)
+        }.store(in: &libraryChanges)
+        model.$selectedSubscriptionID.dropFirst().sink { [weak self] selectedID in
+            guard let self else { return }
+            self.updateLibrary(self.model.subscriptions, selectedID: selectedID)
+        }.store(in: &libraryChanges)
+    }
+
+    private func updateLibrary(_ subscriptions: [MacSubscription], selectedID: UUID?) {
+        let next = HomeLibraryPresentation(subscriptions, selectedID: selectedID)
+        if next != library {
+            // @Published emits the original will-change event for this delivery.
+            library = next
+        } else {
+            // A same-summary subscription update may change model-owned node
+            // content, cache state or action authority. Do not suppress the
+            // original synchronous Home invalidation for that publication.
+            objectWillChange.send()
+        }
     }
 }
 
@@ -387,7 +412,7 @@ private struct ConnectionView: View {
         HomeScreen(display: HomeDisplay(
             state: presentation.state, message: model.preparingConnection ? "正在连接" : core.message, since: core.connectedSince,
             reading: active && presence.visible ? LiveReading(latency: exit.latency) : live.reading,
-            subscriptions: model.subscriptions, selectedSubscriptionID: model.selectedSubscriptionID,
+            library: observation.library,
             nodes: model.selectedNodes, selectedNode: model.selectedNodeName, useTun: model.tunEnabled,
             canStop: presentation.canStop, canToggle: presentation.canToggle, disabledReason: presentation.disabledReason, coreAvailable: core.coreAvailable,
             needsService: model.tunEnabled && (manager.status != .enabled || manager.blockedBySystem),
