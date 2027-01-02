@@ -78,8 +78,7 @@ fn echo_client(stream: &mut (impl Read + Write)) -> QaResult<()> {
     Ok(())
 }
 
-#[cfg(not(feature = "tls"))]
-pub(super) fn matched() -> QaResult<()> {
+pub(super) fn matched_plain() -> QaResult<()> {
     let (listener, address) = listener()?;
     let server = thread::spawn(move || -> QaResult<()> {
         let mut stream = accept(listener)?;
@@ -307,7 +306,7 @@ mod tls {
 }
 
 #[cfg(feature = "tls")]
-pub(super) fn matched() -> QaResult<()> {
+pub(super) fn matched_tls() -> QaResult<()> {
     tls::exchange(false)
 }
 
