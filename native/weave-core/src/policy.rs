@@ -4,7 +4,9 @@ mod groups;
 mod materialized;
 pub use groups::InvalidSelection;
 use groups::{Choice, Definition, Groups};
-pub use materialized::{MaterializedEntries, MaterializedError, MaterializedRuleSet};
+pub use materialized::{
+    MaterializedClassicalRuleSet, MaterializedEntries, MaterializedError, MaterializedRuleSet,
+};
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
@@ -283,6 +285,21 @@ impl Policy {
         Self::compile_inner(text, tls, &mut prepared).map_err(MaterializedError::Policy)
     }
 
+    /// Compile already materialized classical subsets alongside the existing
+    /// static lists. Ordinary host frame and materialized APIs remain v1.
+    /// No DNS resolution, file or provider I/O is introduced by these entries.
+    pub fn compile_materialized_with_classical(
+        text: &str,
+        sets: &[MaterializedRuleSet<'_>],
+        classical: &[MaterializedClassicalRuleSet<'_>],
+    ) -> Result<Self, MaterializedError> {
+        if text.len() > 8 * 1024 * 1024 {
+            return Err(MaterializedError::Policy(InvalidLine(0)));
+        }
+        let mut prepared = materialized::Prepared::new_all(sets, classical)?;
+        Self::compile_inner(text, None, &mut prepared).map_err(MaterializedError::Policy)
+    }
+
     fn compile_inner(
         text: &str,
         tls: Option<std::sync::Arc<dyn crate::DnsTls>>,
@@ -425,6 +442,40 @@ impl Policy {
                                 &mut policy.v6
                             };
                             nets.insert(addr, length, hit).ok_or(bad)?;
+                        }
+                    }
+                    materialized::Taken::Classical(entries) => {
+                        use materialized::ClassicalEntry;
+                        for entry in entries {
+                            match entry {
+                                ClassicalEntry::Domain { suffix, name } => {
+                                    let index = if suffix {
+                                        &mut policy.suffix
+                                    } else {
+                                        &mut policy.exact
+                                    };
+                                    index.entry(name).or_insert(hit);
+                                }
+                                ClassicalEntry::Keyword(value) => {
+                                    policy.keywords.push((value, hit));
+                                }
+                                ClassicalEntry::Ip(addr, length) => {
+                                    let nets = if addr.is_ipv4() {
+                                        &mut policy.v4
+                                    } else {
+                                        &mut policy.v6
+                                    };
+                                    nets.insert(addr, length, hit).ok_or(bad)?;
+                                }
+                                ClassicalEntry::Port(lo, hi) => {
+                                    policy.ports.push(PortRule {
+                                        lo,
+                                        hi,
+                                        network: None,
+                                        hit,
+                                    });
+                                }
+                            }
                         }
                     }
                     materialized::Taken::Repeated => {}

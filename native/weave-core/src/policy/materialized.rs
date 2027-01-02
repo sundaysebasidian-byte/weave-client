@@ -1,6 +1,6 @@
 //! Already materialized, bounded host rule-set entries. This layer performs
 //! no provider downloads, file reads, DNS resolution or callbacks.
-use super::{domain_pattern, network_key, InvalidLine};
+use super::{domain, domain_pattern, network_key, InvalidLine};
 use std::collections::{HashMap, HashSet};
 use std::net::IpAddr;
 
@@ -20,6 +20,95 @@ pub struct MaterializedRuleSet<'a> {
     pub entries: MaterializedEntries<'a>,
 }
 
+/// Bounded, already normalized local classical entries. This separate input
+/// keeps the existing materialized enum and WCP1 format unchanged.
+pub struct MaterializedClassicalRuleSet<'a> {
+    pub name: &'a str,
+    pub entries: &'a [&'a str],
+}
+
+pub(super) enum ClassicalEntry {
+    Domain { suffix: bool, name: String },
+    Keyword(String),
+    Ip(IpAddr, u32),
+    Port(u16, u16),
+}
+
+impl ClassicalEntry {
+    fn parse(entry: &str) -> Option<Self> {
+        if !entry.bytes().all(|b| (32..=126).contains(&b)) {
+            return None;
+        }
+        let mut parts = entry.split(',');
+        let kind = parts.next()?;
+        let value = parts.next()?;
+        let option = parts.next();
+        if parts.next().is_some() {
+            return None;
+        }
+        match (kind, option) {
+            ("DOMAIN" | "DOMAIN-SUFFIX", None) if !value.ends_with('.') => {
+                Some(Self::Domain {
+                    suffix: kind == "DOMAIN-SUFFIX",
+                    name: domain(value)?,
+                })
+            }
+            ("DOMAIN-KEYWORD", None)
+                if (1..=128).contains(&value.len())
+                    && value.bytes().all(|b| {
+                        b.is_ascii_alphanumeric() || b"_.@!+-".contains(&b)
+                    }) =>
+            {
+                Some(Self::Keyword(value.to_ascii_lowercase()))
+            }
+            ("IP-CIDR" | "IP-CIDR6", Some("no-resolve")) => {
+                let (addr, length) = value.split_once('/')?;
+                let addr: IpAddr = addr.parse().ok()?;
+                if !length.bytes().all(|b| b.is_ascii_digit())
+                    || (length.len() > 1 && length.starts_with('0'))
+                {
+                    return None;
+                }
+                let len: u32 = length.parse().ok()?;
+                if (kind == "IP-CIDR") != addr.is_ipv4() {
+                    return None;
+                }
+                network_key(addr, len)?;
+                Some(Self::Ip(addr, len))
+            }
+            ("DST-PORT", None) => {
+                // One row per materialized entry; no union amplification.
+                let (lo, hi) = value.split_once('-').unwrap_or((value, value));
+                let number = |s: &str| {
+                    if !(1..=5).contains(&s.len())
+                        || !s.bytes().all(|b| b.is_ascii_digit())
+                    {
+                        return None;
+                    }
+                    s.parse::<u16>().ok()
+                };
+                let lo = number(lo)?;
+                let hi = number(hi)?;
+                (lo != 0 && lo <= hi).then_some(Self::Port(lo, hi))
+            }
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Kind {
+    Domain,
+    Ip,
+    Classical,
+}
+
+struct Input<'a> {
+    name: &'a str,
+    entries: &'a [&'a str],
+    kind: Kind,
+}
+
 /// One-based set and entry numbers, never raw names or configuration values.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MaterializedError {
@@ -35,11 +124,13 @@ pub enum MaterializedError {
 enum Set {
     Domain(Option<Vec<(domain_pattern::Kind, String)>>),
     Ip(Option<Vec<(IpAddr, u32)>>),
+    Classical(Option<Vec<ClassicalEntry>>),
 }
 
 pub(super) enum Taken {
     Domain(Vec<(domain_pattern::Kind, String)>),
     Ip(Vec<(IpAddr, u32)>),
+    Classical(Vec<ClassicalEntry>),
     Repeated,
 }
 
@@ -50,13 +141,39 @@ pub(super) struct Prepared<'a> {
 
 impl<'a> Prepared<'a> {
     pub(super) fn new(sets: &[MaterializedRuleSet<'a>]) -> Result<Self, MaterializedError> {
-        if sets.len() > MAX_SETS {
+        Self::new_all(sets, &[])
+    }
+
+    pub(super) fn new_all(
+        sets: &[MaterializedRuleSet<'a>],
+        classical: &[MaterializedClassicalRuleSet<'a>],
+    ) -> Result<Self, MaterializedError> {
+        if sets.len() > MAX_SETS || classical.len() > MAX_SETS - sets.len() {
             return Err(MaterializedError::TooManySets);
         }
+        let inputs = || {
+            sets.iter()
+                .map(|set| {
+                    let (kind, entries) = match set.entries {
+                        MaterializedEntries::Domain(entries) => (Kind::Domain, entries),
+                        MaterializedEntries::IpCidr(entries) => (Kind::Ip, entries),
+                    };
+                    Input {
+                        name: set.name,
+                        entries,
+                        kind,
+                    }
+                })
+                .chain(classical.iter().map(|set| Input {
+                    name: set.name,
+                    entries: set.entries,
+                    kind: Kind::Classical,
+                }))
+        };
         let mut names = HashSet::new();
         let mut total = 0usize;
         let mut bytes = 0usize;
-        for (index, set) in sets.iter().enumerate() {
+        for (index, set) in inputs().enumerate() {
             let index = index + 1;
             if set.name.is_empty()
                 || set.name.len() > 128
@@ -70,11 +187,7 @@ impl<'a> Prepared<'a> {
             if !names.insert(set.name) {
                 return Err(MaterializedError::DuplicateSet(index));
             }
-            let entries = match set.entries {
-                MaterializedEntries::Domain(entries) | MaterializedEntries::IpCidr(entries) => {
-                    entries
-                }
-            };
+            let entries = set.entries;
             if entries.is_empty() {
                 return Err(MaterializedError::InvalidSet(index));
             }
@@ -98,12 +211,13 @@ impl<'a> Prepared<'a> {
         // Check the entire shape and resource budget before allocating parsed
         // entries. No part of a malformed provider is published.
         let mut out = Self::default();
-        for (index, set) in sets.iter().enumerate() {
-            let (entries, mut prepared) = match set.entries {
-                MaterializedEntries::Domain(entries) => (entries, Set::Domain(Some(Vec::new()))),
-                MaterializedEntries::IpCidr(entries) => (entries, Set::Ip(Some(Vec::new()))),
+        for (index, set) in inputs().enumerate() {
+            let mut prepared = match set.kind {
+                Kind::Domain => Set::Domain(Some(Vec::new())),
+                Kind::Ip => Set::Ip(Some(Vec::new())),
+                Kind::Classical => Set::Classical(Some(Vec::new())),
             };
-            for (entry, value) in entries.iter().enumerate() {
+            for (entry, value) in set.entries.iter().enumerate() {
                 let bad = MaterializedError::InvalidEntry {
                     set: index + 1,
                     entry: entry + 1,
@@ -118,6 +232,9 @@ impl<'a> Prepared<'a> {
                         let len: u32 = len.parse().map_err(|_| bad)?;
                         network_key(addr, len).ok_or(bad)?;
                         values.push((addr, len));
+                    }
+                    Set::Classical(Some(values)) => {
+                        values.push(ClassicalEntry::parse(value).ok_or(bad)?);
                     }
                     _ => unreachable!("new prepared set owns its entries"),
                 }
@@ -135,6 +252,9 @@ impl<'a> Prepared<'a> {
                 Some(entries.take().map_or(Taken::Repeated, Taken::Domain))
             }
             (Set::Ip(entries), true) => Some(entries.take().map_or(Taken::Repeated, Taken::Ip)),
+            (Set::Classical(entries), false) => {
+                Some(entries.take().map_or(Taken::Repeated, Taken::Classical))
+            }
             _ => None,
         }
     }

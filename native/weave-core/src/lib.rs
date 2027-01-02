@@ -13,8 +13,8 @@ mod policy;
 mod random;
 mod sockets;
 pub use policy::{
-    InvalidLine, InvalidSelection, MaterializedEntries, MaterializedError, MaterializedRuleSet,
-    Network, Policy,
+    InvalidLine, InvalidSelection, MaterializedClassicalRuleSet, MaterializedEntries,
+    MaterializedError, MaterializedRuleSet, Network, Policy,
 };
 #[allow(unsafe_code)]
 mod ready;

@@ -7,6 +7,7 @@ on:
       - 'native/weave-core/src/policy/**'
       - 'native/weave-core/tests/policy.rs'
       - 'native/weave-core/tests/materialized.rs'
+      - 'native/weave-core/tests/classical.rs'
       - 'native/weave-core/src/lib.rs'
       - 'native/weave-core/src/host_frame.rs'
       - 'native/weave-core/src/wire.rs'
@@ -46,65 +47,23 @@ permissions:
   contents: read
 
 jobs:
-  audit:
+  policy:
     runs-on: ubuntu-24.04
-    timeout-minutes: 6
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Exact QA source formatting
-        working-directory: native/weave-core/validation/rustls-closure-qa
-        run: cargo fmt --check
-      - name: Current RustSec audit of exact registry lock
-        if: ${{ !cancelled() }}
+      - name: Exact formatting
         working-directory: native/weave-core
-        run: python3 validation/audit_rustls_closure_qa.py
-  native:
-    needs: audit
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, windows-2025]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
-    env:
-      AWS_LC_SYS_USE_SYSTEM: '0'
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - name: Fetch exact reviewed QA lock
-        working-directory: native/weave-core/validation/rustls-closure-qa
         run: |
           rustc --version
-          cargo --version
-          cargo fetch --locked
-      - name: Offline dependency-free default lint
-        env:
-          CARGO_TARGET_DIR: ${{ runner.temp }}/weave-rustls-plain-target
-        working-directory: native/weave-core/validation/rustls-closure-qa
-        run: cargo clippy --release --offline --locked --no-default-features -- -D warnings
-      - name: Measured default build
-        env:
-          CARGO_TARGET_DIR: ${{ runner.temp }}/weave-rustls-plain-target
-          WEAVE_QA_BUILD_VARIANT: plain
+          cargo fmt --check
+      - name: Offline native lint
+        if: ${{ !cancelled() }}
         working-directory: native/weave-core
-        run: python validation/build_rustls_closure_qa.py
-      - name: Offline explicitly enabled TLS lint
-        env:
-          CARGO_TARGET_DIR: ${{ runner.temp }}/weave-rustls-tls-target
-        working-directory: native/weave-core/validation/rustls-closure-qa
-        run: cargo clippy --release --offline --locked --no-default-features --features tls -- -D warnings
-      - name: Measured optional TLS build
-        env:
-          CARGO_TARGET_DIR: ${{ runner.temp }}/weave-rustls-tls-target
-          WEAVE_QA_BUILD_VARIANT: tls
+        run: cargo clippy --offline --locked --all-targets -- -D warnings
+      - name: Offline materialized classical and prior pure regressions
+        if: ${{ !cancelled() }}
         working-directory: native/weave-core
-        run: python validation/build_rustls_closure_qa.py
-      - name: Owned matched loopback and strict closure lifecycle
-        env:
-          WEAVE_QA_PLAIN_TARGET: ${{ runner.temp }}/weave-rustls-plain-target
-          WEAVE_QA_TLS_TARGET: ${{ runner.temp }}/weave-rustls-tls-target
-        working-directory: native/weave-core
-        run: python validation/run_rustls_closure_qa.py
+        run: cargo test --release --offline --locked --test classical --test materialized --test policy --test host_frame --test check_cli
