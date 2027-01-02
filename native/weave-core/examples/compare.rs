@@ -1,4 +1,4 @@
-//! Paired local measurements. All measurements sample only the proxy process.
+//! Four-way local measurements. All measurements sample only the proxy process.
 #![forbid(unsafe_code)]
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream, UdpSocket};
@@ -142,7 +142,7 @@ fn tunnel(proxy: SocketAddr, dest: SocketAddr) -> TcpStream {
 fn start_proxy(
     program: &str,
     dir: &Path,
-    rust: bool,
+    label: &str,
     lines: &str,
     extra: &str,
 ) -> (Proxy, SocketAddr) {
@@ -154,12 +154,14 @@ fn start_proxy(
             UdpSocket::bind(candidate).ok().map(|_| candidate)
         })
         .expect("no loopback port available for both TCP and UDP");
-    let label = if rust { "weave" } else { "mihomo" };
     let mut cmd = Command::new(program);
-    if rust {
+    if label != "mihomo" {
         let path = dir.join("fixture.rules");
         fs::write(&path, lines).unwrap();
         cmd.arg(path).arg(addr.port().to_string());
+        if label == "eight" {
+            cmd.arg("8");
+        }
     } else {
         let path = dir.join("fixture.yaml");
         let mut yaml=format!("mixed-port: {}\nallow-lan: false\nbind-address: 127.0.0.1\nmode: rule\nlog-level: error\nfind-process-mode: off\ndns:\n  enable: false\n{extra}rules:\n",addr.port());
@@ -271,9 +273,9 @@ fn interop(rust: &str, reference: &str, dir: &Path, dest: SocketAddr, udp: Socke
     let direct = "IP-CIDR,127.0.0.0/8,DIRECT,no-resolve\nMATCH,REJECT\n";
     for kind in ["SOCKS5", "HTTP"] {
         {
-            let (_inner, server) = start_proxy(reference, dir, false, direct, "");
+            let (_inner, server) = start_proxy(reference, dir, "mihomo", direct, "");
             let policy = format!("{kind},reference,{server}\nMATCH,reference\n");
-            let (_outer, front) = start_proxy(rust, dir, true, &policy, "");
+            let (_outer, front) = start_proxy(rust, dir, "weave", &policy, "");
             drop(tunnel(front, dest));
             println!("INTEROP weave -> mihomo {kind} OK");
             if kind == "SOCKS5" {
@@ -282,7 +284,7 @@ fn interop(rust: &str, reference: &str, dir: &Path, dest: SocketAddr, udp: Socke
             }
         }
         {
-            let (_inner, server) = start_proxy(rust, dir, true, direct, "");
+            let (_inner, server) = start_proxy(rust, dir, "weave", direct, "");
             let enable_udp = if kind == "SOCKS5" {
                 "    udp: true\n"
             } else {
@@ -293,7 +295,7 @@ fn interop(rust: &str, reference: &str, dir: &Path, dest: SocketAddr, udp: Socke
                 kind.to_ascii_lowercase(),
                 server.port()
             );
-            let (_outer, front) = start_proxy(reference, dir, false, "MATCH,rust\n", &nodes);
+            let (_outer, front) = start_proxy(reference, dir, "mihomo", "MATCH,rust\n", &nodes);
             drop(tunnel(front, dest));
             println!("INTEROP mihomo -> weave {kind} OK");
             if kind == "SOCKS5" {
@@ -351,13 +353,12 @@ fn measure(
     dest: SocketAddr,
     udp: SocketAddr,
 ) {
-    let rust = label != "mihomo";
     let mut lines = String::new();
     for i in 0..10_000 {
         lines.push_str(&format!("DOMAIN-SUFFIX,n{i}.test,REJECT\n"));
     }
     lines.push_str("IP-CIDR,127.0.0.0/8,DIRECT,no-resolve\nMATCH,REJECT\n");
-    let (child, addr) = start_proxy(program, dir, rust, &lines, "");
+    let (child, addr) = start_proxy(program, dir, label, &lines, "");
     let pid = child.0.id();
     sleep(SETTLE);
     let idle = rss(pid);
@@ -416,11 +417,12 @@ fn main() {
     let dest = echo();
     let udp = udp_echo();
     interop(&args[1], &args[2], dir, dest, udp);
-    let engines = ["weave", "mihomo", "previous"];
-    for round in 1..=3 {
-        for offset in 0..3 {
-            let i = (offset + round - 1) % 3;
-            measure(&args[i + 1], dir, engines[i], round, dest, udp);
+    let engines = [("weave", 1), ("mihomo", 2), ("previous", 3), ("eight", 1)];
+    // Balance position and immediate predecessor over the four rounds.
+    for round in 1..=4 {
+        for offset in [0, 1, 3, 2] {
+            let (label, binary) = engines[(offset + round - 1) % 4];
+            measure(&args[binary], dir, label, round, dest, udp);
         }
     }
 }

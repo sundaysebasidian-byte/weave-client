@@ -449,3 +449,25 @@ fn expect_closed(mut s: &TcpStream) {
         other => panic!("socket still active: {other:?}"),
     }
 }
+
+#[test]
+fn relay_count_is_bounded_and_eight_workers_can_share_the_listener() {
+    for count in [0, 9] {
+        assert!(
+            Core::bind_with_relays(0, Policy::compile("MATCH,DIRECT").unwrap(), 128, count)
+                .is_err()
+        );
+    }
+    assert!(Core::bind_with_relays(0, Policy::compile("MATCH,DIRECT").unwrap(), 2, 3).is_err());
+    let c = Core::bind_with_relays(0, Policy::compile("MATCH,DIRECT").unwrap(), 128, 8).unwrap();
+    let server = listener();
+    let mut pairs: Vec<_> = (0..16).map(|_| tunnel(&c, &server)).collect();
+    for (i, (client, peer)) in pairs.iter_mut().enumerate() {
+        peer.write_all(&[i as u8; 9]).unwrap();
+        expect(&*client, &[i as u8; 9]);
+    }
+    drop(pairs);
+    until(|| c.stats().completed == 16);
+    assert_eq!(c.stats().downloaded, 144);
+    c.stop().unwrap();
+}

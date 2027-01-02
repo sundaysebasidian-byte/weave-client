@@ -20,7 +20,6 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 const WINDOWS_POLL: Duration = Duration::from_secs(1);
-const RELAYS: usize = 4;
 
 pub struct Core {
     addr: SocketAddr,
@@ -101,7 +100,16 @@ pub struct Stats {
 
 impl Core {
     pub fn bind(port: u16, policy: Policy, limit: usize) -> io::Result<Self> {
-        if !(1..=256).contains(&limit) {
+        Self::bind_with_relays(port, policy, limit, 4.min(limit))
+    }
+
+    pub fn bind_with_relays(
+        port: u16,
+        policy: Policy,
+        limit: usize,
+        relay_threads: usize,
+    ) -> io::Result<Self> {
+        if !(1..=256).contains(&limit) || !(1..=8.min(limit)).contains(&relay_threads) {
             return Err(ErrorKind::InvalidInput.into());
         }
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port))?;
@@ -113,7 +121,7 @@ impl Core {
         });
         let mut senders = Vec::new();
         let mut relays = Vec::new();
-        for _ in 0..RELAYS.min(limit) {
+        for _ in 0..relay_threads {
             let (sender, handle) = relay::Sender::start(shared.clone())?;
             senders.push(sender);
             relays.push(handle);

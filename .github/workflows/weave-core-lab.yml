@@ -60,7 +60,7 @@ jobs:
               LD_LIBRARY_PATH="$PWD/target/release/examples" target/probe
               ;;
           esac
-      - name: Verify Mihomo interoperability and compare three engines
+      - name: Verify Mihomo interoperability and compare four configurations
         run: |
           cargo build --offline --locked --release --example compare
           cargo build --offline --locked --release --bin weave-core --manifest-path ../../.weave-previous/native/weave-core/Cargo.toml

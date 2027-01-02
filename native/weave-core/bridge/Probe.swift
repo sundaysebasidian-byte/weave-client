@@ -7,7 +7,7 @@ func apply(_ text: String) -> Int32 {
 }
 
 let port = apply("MATCH,REJECT")
-precondition(port > 0 && apply("MATCH,unknown") == -1)
+precondition(port > 0 && apply("DST-PORT,\(port),DIRECT\nMATCH,REJECT") == port)
 let fd = socket(AF_INET, SOCK_STREAM, 0)
 precondition(fd >= 0)
 var address = sockaddr_in()
@@ -23,12 +23,20 @@ let connected = withUnsafePointer(to: &address) { ptr in
 precondition(connected == 0)
 var timeout = timeval(tv_sec: 5, tv_usec: 0)
 precondition(setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size)) == 0)
-let request = "CONNECT 127.0.0.1:1 HTTP/1.1\r\n\r\n"
-precondition(request.withCString { Darwin.write(fd, $0, request.utf8.count) } == request.utf8.count)
-let expected = Array("HTTP/1.1 403 ".utf8)
-var response = [UInt8](repeating: 0, count: expected.count)
-precondition(recv(fd, &response, expected.count, MSG_WAITALL) == expected.count)
-precondition(response == expected)
+let request = "CONNECT 127.0.0.1:\(port) HTTP/1.1\r\n\r\n"
+func exchange(_ message: String, finish: Bool) {
+    precondition(request.withCString { Darwin.write(fd, $0, request.utf8.count) } == request.utf8.count)
+    if finish { precondition(shutdown(fd, SHUT_WR) == 0) }
+    let expected = Array(message.utf8)
+    var response = [UInt8](repeating: 0, count: expected.count)
+    precondition(recv(fd, &response, expected.count, MSG_WAITALL) == expected.count)
+    precondition(response == expected)
+}
+exchange("HTTP/1.1 200 Connection Established\r\n\r\n", finish: false)
+precondition(apply("MATCH,REJECT") == port && apply("MATCH,unknown") == -1)
+exchange("HTTP/1.1 403 Forbidden\r\n\r\n", finish: true)
+var last: UInt8 = 0
+precondition(recv(fd, &last, 1, 0) == 0)
 close(fd)
-precondition(apply("DST-PORT,1,REJECT\nMATCH,DIRECT") == port && weave_lab_stop() == 0)
+precondition(weave_lab_stop() == 0)
 print("BRIDGE Swift OK")

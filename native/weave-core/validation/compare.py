@@ -1,4 +1,4 @@
-"""Run the three-way, loopback-only benchmark on a host or disposable emulator."""
+"""Run the four-way, loopback-only benchmark on a host or disposable emulator."""
 import gzip
 import hashlib
 import io
@@ -57,9 +57,9 @@ def run(directory, os_name):
             subprocess.run(["adb", "push", binary, f"{guest}/{name}"], check=True)
             subprocess.run(["adb", "shell", "chmod", "700", f"{guest}/{name}"], check=True)
         subprocess.run(["adb", "shell", f"{guest}/compare", f"{guest}/weave-core",
-                        f"{guest}/mihomo", f"{guest}/previous", f"{guest}/lab-data"], check=True, timeout=240)
+                        f"{guest}/mihomo", f"{guest}/previous", f"{guest}/lab-data"], check=True, timeout=360)
     else:
-        subprocess.run([compare, weave, reference, previous, directory / "data"], check=True, timeout=240)
+        subprocess.run([compare, weave, reference, previous, directory / "data"], check=True, timeout=360)
 
 
 if __name__ == "__main__":

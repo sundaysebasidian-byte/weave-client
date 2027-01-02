@@ -13,14 +13,20 @@ public final class WeaveProbe {
         System.load(args[0]);
         System.load(args[1]);
         int port = policy("MATCH,REJECT");
-        if (port <= 0 || policy("MATCH,unknown") != -1) throw new AssertionError();
+        if (port <= 0 || policy("DST-PORT," + port + ",DIRECT\nMATCH,REJECT") != port) throw new AssertionError();
         try (Socket socket = new Socket("127.0.0.1", port)) {
             socket.setSoTimeout(5000);
-            socket.getOutputStream().write("CONNECT 127.0.0.1:1 HTTP/1.1\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
-            String status = new BufferedReader(new InputStreamReader(socket.getInputStream())).readLine();
-            if (!status.startsWith("HTTP/1.1 403 ")) throw new AssertionError(status);
+            byte[] request = ("CONNECT 127.0.0.1:" + port + " HTTP/1.1\r\n\r\n").getBytes(StandardCharsets.US_ASCII);
+            BufferedReader lines = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.US_ASCII));
+            socket.getOutputStream().write(request);
+            if (!"HTTP/1.1 200 Connection Established".equals(lines.readLine()) || !"".equals(lines.readLine())) throw new AssertionError();
+            if (policy("MATCH,REJECT") != port || policy("MATCH,unknown") != -1) throw new AssertionError();
+            socket.getOutputStream().write(request);
+            socket.shutdownOutput();
+            if (!"HTTP/1.1 403 Forbidden".equals(lines.readLine()) || !"".equals(lines.readLine()) || lines.readLine() != null)
+                throw new AssertionError();
         }
-        if (policy("DST-PORT,1,REJECT\nMATCH,DIRECT") != port || stop() != 0) throw new AssertionError();
+        if (stop() != 0) throw new AssertionError();
         System.out.println("BRIDGE Java JNI OK");
     }
 }
