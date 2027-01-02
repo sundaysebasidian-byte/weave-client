@@ -12,7 +12,7 @@ jobs:
       github.repository_owner_id == '292981763' &&
       github.actor_id == '292981763' &&
       github.ref == 'refs/heads/qa/linux-portable-fedora-arch-20270103' &&
-      github.event.before == '9d7f433e97b4be510174710baa8206553e45d4c7' &&
+      github.event.before == '61eeb3ec498ff06db093a966e8126ae21053d171' &&
       github.event.created == false && github.event.deleted == false &&
       github.event.forced == false && github.run_attempt == '1'
     runs-on: ubuntu-22.04
@@ -79,13 +79,28 @@ jobs:
           export XDG_RUNTIME_DIR=/tmp/weave-runtime
           mkdir -m 700 "$XDG_RUNTIME_DIR"
           export GDK_BACKEND=x11 GSK_RENDERER=cairo
-          work="$(mktemp -d /tmp/weave-distro.XXXXXXXX)"
+          # Keep the existing noexec /tmp policy; executable fixtures belong in the owned home.
+          umask 077
+          export TMPDIR="$HOME/weave-distro-tmp"
+          mkdir -m 700 "$TMPDIR"
+          work="$(mktemp -d "$TMPDIR/weave-distro.XXXXXXXX")"
           trap 'rm -rf -- "$work"' EXIT
           mkdir -p "$work/source"
           cp -R /fixture/linux "$work/source/"
           python3 "$work/source/linux/portable/bundle.py" verify /fixture/current.tar.gz --sha256 "$(cat /fixture/archive.sha256)" --destination "$work/verified"
           binary="$work/verified/weave-linux-desktop"
           test "$(sha256sum "$binary" | cut -d ' ' -f1)" = "$(cat /fixture/elf.sha256)"
+          python3 - "$binary" <<'CHECK'
+          import os, stat, sys
+          p = sys.argv[1]
+          mode = os.stat(p).st_mode
+          print("WEAVE_RUNTIME_MODE", oct(stat.S_IMODE(mode)),
+                "tmp_flags", os.statvfs("/tmp").f_flag,
+                "owned_work_flags", os.statvfs(p).f_flag)
+          assert stat.S_ISREG(mode) and stat.S_IMODE(mode) == 0o755
+          assert os.access(p, os.X_OK)
+          assert not os.statvfs(p).f_flag & os.ST_NOEXEC
+          CHECK
           ldd "$binary" | tee "$work/dynamic-libraries.txt"
           if grep -Fq 'not found' "$work/dynamic-libraries.txt"; then exit 1; fi
           cd "$work/source"
@@ -102,7 +117,7 @@ jobs:
       - name: Fedora 45 official runtime, same verified x64 bundle
         run: |
           set -euo pipefail
-          src=quay.io/fedora/fedora:45
+          src=quay.io/fedora/fedora@sha256:22ef789684a1f43ee802769d541d98ba68dddea25bef429d80468cf87fa798d2
           docker pull --platform linux/amd64 "$src"
           digest="$(docker image inspect "$src" --format '{{index .RepoDigests 0}}')"
           [[ "$digest" =~ ^quay\.io/fedora/fedora@sha256:[0-9a-f]{64}$ ]]
@@ -118,7 +133,7 @@ jobs:
           set -euo pipefail
           out="$RUNNER_TEMP/linux-distro-fixture"
           test -f "$out/run-cross-distro.sh" -a -f "$out/current.tar.gz"
-          src=docker.io/library/archlinux:base-20261227.0.654923
+          src=docker.io/library/archlinux@sha256:2ae190ae22928877ca9c8c3b6f4843db3462597fea2c376958402e05715f731c
           docker pull --platform linux/amd64 "$src"
           digest="$(docker image inspect "$src" --format '{{index .RepoDigests 0}}')"
           [[ "$digest" =~ ^(docker\.io/library/)?archlinux@sha256:[0-9a-f]{64}$ ]]
