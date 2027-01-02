@@ -2,6 +2,22 @@ import AppKit
 import SwiftUI
 
 @main
+enum WeaveEntryPoint {
+    @MainActor static func main() {
+        // App.main() owns the normal SwiftUI lifecycle. Select exactly one App before
+        // any Scene is constructed; macOS 14 and all existing installs keep the old path.
+        if #available(macOS 15, *) { _ = LightweightLaunchPolicy.currentBinaryIdentity() }
+        if #available(macOS 15, *),
+           LightweightLaunchPolicy.useColdStartup(defaults: .standard, supported: true),
+           let prepared = LightweightPreparedStartup.prepare() {
+            LightweightAppDelegate.installPreparedStartup(prepared)
+            LightweightMacApp.main()
+        } else {
+            WeaveMacApp.main()
+        }
+    }
+}
+
 struct WeaveMacApp: App {
     @NSApplicationDelegateAdaptor(WeaveAppDelegate.self) private var appDelegate
     @StateObject private var model: AppModel
@@ -13,7 +29,7 @@ struct WeaveMacApp: App {
         Localization.current = model.preferences.language
         WeavePalette.current = model.preferences.palette
         _model = StateObject(wrappedValue: model)
-        WeaveAppDelegate.model = model
+        WeaveAppDelegate.startupModel = model
     }
 
     var body: some Scene {
@@ -24,15 +40,32 @@ struct WeaveMacApp: App {
                 .onAppear {
                     let open = openWindow
                     WindowPresence.shared.openWith { open(id: "main") }
-                    WeaveAppDelegate.model = model
+                    appDelegate.model = model
                     model.preferences.apply()
-                    model.startAutomaticUpdates()
+                    // An explicitly opted-in cold launch that failed admission
+                    // or has a different binary uses the ordinary visible path.
+                    if #available(macOS 15, *), model.preferences.lightweightStartup, !model.launched {
+                        // Start the original periodic work after the visible witness below.
+                    } else { model.startAutomaticUpdates() }
                 }
                 .task {
                     // Long enough for the window to draw before the keychain can block it.
                     try? await Task.sleep(for: .milliseconds(300))
+                    if #available(macOS 15, *), model.preferences.lightweightStartup, !model.launched {
+                        // A new binary or failed read may need real Keychain consent.
+                        // Do not begin that interactive read in a hidden/covered window.
+                        while !LightweightMainVisibility.isVisible {
+                            do { try await Task.sleep(for: .milliseconds(50)) } catch { return }
+                        }
+                        guard !Task.isCancelled else { return }
+                        model.startAutomaticUpdates()
+                    }
                     let firstLaunch = !model.launched
                     model.openLibrary()
+                    if !Task.isCancelled {
+                        model.preferences.qualifyLightweightStartup(healthyLibrary: model.vault.isLoaded
+                            && !model.vault.isReadOnly && !model.subscriptions.isEmpty)
+                    }
                     guard firstLaunch, !Task.isCancelled, model.preferences.canStartInMenu,
                           model.vault.isLoaded, !model.vault.isReadOnly, !model.subscriptions.isEmpty,
                           let window = WindowPresence.shared.mainWindow, window.attachedSheet == nil,
@@ -74,10 +107,17 @@ struct WeaveMacApp: App {
     }
 }
 
-private struct MenuBarStatusLabel: View {
+struct MenuBarStatusLabel: View {
     @ObservedObject var model: AppModel
     @ObservedObject var exit: LiveMeter.ExitStatus
     @Environment(\.openWindow) private var openWindow
+    var registerOrdinaryOpener: Bool
+
+    init(model: AppModel, exit: LiveMeter.ExitStatus, registerOrdinaryOpener: Bool = true) {
+        _model = ObservedObject(wrappedValue: model)
+        _exit = ObservedObject(wrappedValue: exit)
+        self.registerOrdinaryOpener = registerOrdinaryOpener
+    }
 
     var body: some View {
         let state = model.connectionPresentation(latency: exit.latency)
@@ -86,6 +126,8 @@ private struct MenuBarStatusLabel: View {
               ? "point.3.filled.connected.trianglepath.dotted" : "point.3.connected.trianglepath.dotted")
             .accessibilityLabel(locked ? "Weave" : "Weave · " + L(state.headline))
             .onAppear {
+                // The cold scene installs its own lifecycle-qualified opener.
+                guard registerOrdinaryOpener else { return }
                 // The window may never have been up, when macOS restores an app closed without it.
                 let open = openWindow
                 WindowPresence.shared.openWith { open(id: "main") }
@@ -93,16 +135,21 @@ private struct MenuBarStatusLabel: View {
     }
 }
 
-private struct MenuBarMenu: View {
+struct MenuBarMenu: View {
     @ObservedObject var model: AppModel
     @ObservedObject var exit: LiveMeter.ExitStatus
     @ObservedObject var manager: CoreServiceManager
     @Environment(\.openWindow) private var openWindow
 
-    init(model: AppModel) {
+    var lightweight: Bool
+    var openMain: (() -> Void)?
+
+    init(model: AppModel, lightweight: Bool = false, openMain: (() -> Void)? = nil) {
         _model = ObservedObject(wrappedValue: model)
         _exit = ObservedObject(wrappedValue: model.core.live.exit)
         _manager = ObservedObject(wrappedValue: model.core.serviceManager)
+        self.lightweight = lightweight
+        self.openMain = openMain
     }
 
     var body: some View {
@@ -110,6 +157,10 @@ private struct MenuBarMenu: View {
         let presentation = model.connectionPresentation(latency: exit.latency)
         Text("Weave · " + L(model.preferences.locked ? "Weave 已上锁" : presentation.headline))
         if !model.preferences.locked {
+            if lightweight {
+                Text(L("精简模式"))
+                if model.pendingSubscriptionUpdate != nil { Text(L("有订阅更新待确认")) }
+            }
             if core.state.isConnected {
                 LiveRates(live: core.live)
                 if !model.reconnectNeeded { Text(model.compactExit) }
@@ -140,17 +191,21 @@ private struct MenuBarMenu: View {
             if model.reconnectNeeded, core.state.isConnected { Text(L("设置已改动，重新连接后生效")) }
             Divider()
             UpdateAction(model: model)
-            Button(L("迷你窗口")) {
-                openWindow(id: "mini")
-                NSApp.activate(ignoringOtherApps: true)
+            if !lightweight {
+                Button(L("迷你窗口")) {
+                    openWindow(id: "mini")
+                    NSApp.activate(ignoringOtherApps: true)
+                }
             }
         }
-        Button(L("打开 Weave")) { WindowPresence.shared.open() }
+        Button(L("打开 Weave")) {
+            if let openMain { openMain() } else { WindowPresence.shared.open() }
+        }
         Button(L("退出 Weave")) { NSApplication.shared.terminate(nil) }.keyboardShortcut("q")
     }
 }
 
-private struct UpdateAction: View {
+struct UpdateAction: View {
     @ObservedObject var model: AppModel
 
     var body: some View {
@@ -328,24 +383,37 @@ private struct LiveRates: View {
 }
 
 @MainActor
-final class WeaveAppDelegate: NSObject, NSApplicationDelegate {
-    /// The app's one model, known before any window is.
-    static weak var model: AppModel?
-    private var model: AppModel? { Self.model }
+class WeaveAppDelegate: NSObject, NSApplicationDelegate {
+    /// The app's one model, known before any window is; the alternate cold delegate
+    /// uses this same lifetime and lock/wake/menu/quit implementation.
+    static weak var startupModel: AppModel?
+    var model: AppModel? {
+        get { WeaveAppDelegate.startupModel }
+        set { WeaveAppDelegate.startupModel = newValue }
+    }
+    var isColdScene: Bool { false }
     private var terminating = false
     private weak var statusMenu: NSMenu?
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         guard let preferences = model?.preferences else { return }
-        WindowPresence.shared.manageDock(startingInMenu: preferences.canStartInMenu) { [weak preferences] in preferences?.menuBar == true }
+        let supported: Bool
+        if #available(macOS 15, *) { supported = true } else { supported = false }
+        let startInMenu = LightweightLaunchPolicy.startsInMenuForPresentation(
+            legacy: preferences.canStartInMenu, explicitColdPreference: preferences.lightweightStartup,
+            supported: supported, coldScene: isColdScene)
+        WindowPresence.shared.manageDock(startingInMenu: startInMenu) { [weak preferences] in preferences?.menuBar == true }
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // macOS can start an app without the window it was quit without, and the library is read behind it.
-        Task {
-            try? await Task.sleep(for: .seconds(3))
-            let presence = WindowPresence.shared
-            if presence.mainWindow == nil, !presence.closed, !terminating { presence.open() }
+        // The ordinary scene still recovers a missing restored window. A genuinely
+        // qualified cold scene must not be forced open by that ordinary timer.
+        if !isColdScene {
+            Task {
+                try? await Task.sleep(for: .seconds(3))
+                let presence = WindowPresence.shared
+                if presence.mainWindow == nil, !presence.closed, !terminating { presence.open() }
+            }
         }
         for name in [NSWorkspace.screensDidSleepNotification, NSWorkspace.sessionDidResignActiveNotification] {
             NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(lock), name: name, object: nil)

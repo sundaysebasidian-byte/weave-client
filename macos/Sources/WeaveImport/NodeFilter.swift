@@ -20,12 +20,18 @@ public enum NodeFilter {
     }
 
     /// The traffic multiplier a label states, such as `x2` or `0.5倍`; nil when it states none or two.
-    public static func multiplier(_ name: String) -> Double? {
-        // An ASCII word or a decimal fragment beside the number is usually a model or a version.
+    // NSRegularExpression is immutable and documented thread-safe. Compile
+    // this constant grammar once, only on the first relevant label.
+    private static let multiplierExpression: NSRegularExpression? = {
         let number = #"([0-9]{1,5}(?:\.[0-9]{1,4})?)"#
         let pattern = "(?<![A-Za-z0-9.])(?:\(number)\\s*[xX×倍]|[xX×]\\s*\(number))(?![A-Za-z0-9.])"
+        return try? NSRegularExpression(pattern: pattern)
+    }()
+
+    public static func multiplier(_ name: String) -> Double? {
+        // An ASCII word or a decimal fragment beside the number is usually a model or a version.
         guard name.contains(where: { "xX×倍".contains($0) }),
-              let expression = try? NSRegularExpression(pattern: pattern) else { return nil }
+              let expression = multiplierExpression else { return nil }
         var value: Double?
         for match in expression.matches(in: name, range: NSRange(name.startIndex..., in: name)) {
             let range = match.range(at: 1).location != NSNotFound ? match.range(at: 1) : match.range(at: 2)

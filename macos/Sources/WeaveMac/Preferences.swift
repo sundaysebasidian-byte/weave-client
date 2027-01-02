@@ -29,6 +29,7 @@ final class AppPreferences: ObservableObject {
     func setMenuBar(_ value: Bool) {
         guard value != menuBar else { return }
         if !value && startInMenu { startInMenu = false }
+        if !value && lightweightStartup { setLightweightStartup(false) }
         menuBar = value
         // The icon in the Dock is the way back to a closed window once this one is gone.
         WindowPresence.shared.updateDock()
@@ -38,6 +39,26 @@ final class AppPreferences: ObservableObject {
     }
     var canStartInMenu: Bool {
         menuBar && startInMenu && permissionGuideShown && !locked
+    }
+    /// Explicit cold-start choice; it is separate from the older open-then-close behavior.
+    /// Its effect begins at the next application launch.
+    @Published private(set) var lightweightStartup: Bool
+    var canEnableLightweightStartup: Bool { menuBar && permissionGuideShown && !appLock }
+    func setLightweightStartup(_ value: Bool) {
+        guard value != lightweightStartup, !value || canEnableLightweightStartup else { return }
+        lightweightStartup = value
+        defaults.set(value, forKey: LightweightLaunchPolicy.preferenceKey)
+        defaults.removeObject(forKey: LightweightLaunchPolicy.qualifiedBinaryKey)
+    }
+
+    /// Record the exact executable only after a successful full-mode library
+    /// opening or an explicit opt-in from the full Settings UI. An upgrade
+    /// remains opted in but must first use ordinary startup for Keychain consent.
+    func qualifyLightweightStartup(healthyLibrary: Bool,
+                                   binaryIdentity: () -> String? = { LightweightLaunchPolicy.currentBinaryIdentity() }) {
+        guard lightweightStartup, canEnableLightweightStartup, healthyLibrary,
+              let identity = binaryIdentity(), LightweightLaunchPolicy.validIdentity(identity) else { return }
+        defaults.set(identity, forKey: LightweightLaunchPolicy.qualifiedBinaryKey)
     }
     @Published var connectAtLaunch: Bool {
         didSet { defaults.set(connectAtLaunch, forKey: "weave.macos.connect-at-launch") }
@@ -70,6 +91,7 @@ final class AppPreferences: ObservableObject {
         palette = defaults.string(forKey: "weave.macos.palette").flatMap(WeavePalette.init(rawValue:)) ?? .system
         menuBar = defaults.object(forKey: "weave.macos.menu-bar") as? Bool ?? true
         startInMenu = defaults.bool(forKey: "weave.macos.start-in-menu")
+        lightweightStartup = defaults.bool(forKey: LightweightLaunchPolicy.preferenceKey)
         connectAtLaunch = defaults.bool(forKey: "weave.macos.connect-at-launch")
         updateHours = defaults.object(forKey: "weave.macos.subscription-hours") as? Int ?? 24
         reconnectOnFailure = defaults.bool(forKey: "weave.macos.reconnect-on-failure")
@@ -115,6 +137,7 @@ final class AppPreferences: ObservableObject {
     func setAppLock(_ enabled: Bool) async {
         guard enabled != appLock, await authenticate() else { return }
         appLock = enabled
+        if enabled { setLightweightStartup(false) }
         locked = false
         defaults.set(enabled, forKey: "weave.macos.app-lock")
     }

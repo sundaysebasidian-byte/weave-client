@@ -1,4 +1,4 @@
-import WeaveCoreRuntime
+@testable import WeaveCoreRuntime
 import Foundation
 import Testing
 @testable import WeaveMac
@@ -71,6 +71,51 @@ struct ClashProviderDocumentTests {
             _ = try ClashProviderSanitizer.sanitize("proxies: [{name: \(secret), type: socks5, password: [}")
             Issue.record("Malformed YAML was accepted")
         } catch { #expect(!error.localizedDescription.contains(secret)) }
+    }
+
+    @Test func nativeYAMLScannerBorrowsExactBytesAndRetainsCopiedParity() throws {
+        let values = [
+            "proxies: [{name: '0123', type: socks5, server: example.invalid, port: 1}]",
+            "proxies: [{name: '香港 🇭🇰', type: socks5, server: example.invalid, port: 1}]",
+            "proxies:\n- {name: A, type: socks5}\n- {name: B, type: socks5}\n",
+            "head: &origin {type: socks5, server: example.invalid, port: 1}\nproxies: [{<<: *origin, name: 'reused'}]",
+        ]
+        for input in values {
+            let work = try YAMLResourceLimits.scan(input)
+            let copied = try YAMLResourceLimits.scanCopied(input)
+            #expect(work.inputBytes == copied.inputBytes)
+            #expect(copied.explicitlyStagedBytes == input.utf8.count)
+            if input.isContiguousUTF8 {
+                #expect(work.borrowedContiguousStorage && work.explicitlyStagedBytes == 0)
+            }
+            let wrapped = try ClashProviderDocument(input)
+            #expect(!wrapped.names.isEmpty)
+        }
+        for input in ["", "proxies: [", "proxies: []\nproxies: []",
+                      "proxies: []\n---\nproxies: []"] {
+            func reason(_ operation: () throws -> YAMLResourceLimits.InputWork) -> String? {
+                do { _ = try operation(); return nil }
+                catch { return error.localizedDescription }
+            }
+            let reference = reason { try YAMLResourceLimits.scanCopied(input) }
+            #expect(reference != nil)
+            #expect(reason { try YAMLResourceLimits.scan(input) } == reference)
+        }
+    }
+
+    @Test func nativeMaximumPayloadAvoidsWholeInputCopyAndRejectsOverCap() throws {
+        let prefix = "proxies: [{name: original, type: socks5}]\n#"
+        let maximum = ClashProviderDocument.maxPayloadBytes
+        let input = prefix + String(repeating: "x", count: maximum - prefix.utf8.count)
+        #expect(input.isContiguousUTF8)
+        let copied = try YAMLResourceLimits.scanCopied(input)
+        let work = try YAMLResourceLimits.scan(input)
+        #expect(copied.inputBytes == maximum && copied.explicitlyStagedBytes == maximum)
+        #expect(work.inputBytes == maximum && work.explicitlyStagedBytes == 0 && work.borrowedContiguousStorage)
+        let over = input + "x"
+        #expect(throws: (any Error).self) { try YAMLResourceLimits.scan(over) }
+        #expect(throws: (any Error).self) { try YAMLResourceLimits.scanCopied(over) }
+        print("WEAVE_YAML_SCAN input_bytes=\(work.inputBytes) old_explicit_copy_bytes=\(copied.explicitlyStagedBytes) candidate_explicit_copy_bytes=\(work.explicitlyStagedBytes) same_native_guard=true")
     }
 
     @Test func fiveThousandNodesRemainComplete() throws {

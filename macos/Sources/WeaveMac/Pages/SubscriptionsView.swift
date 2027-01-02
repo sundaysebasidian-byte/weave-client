@@ -284,26 +284,20 @@ struct NodeSheet: View {
     @State private var sharing: SharedNode?
 
     private var names: [String] {
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        var all = model.nodes(of: subscription.id)
-        if !trimmed.isEmpty { all = all.filter { label($0).localizedCaseInsensitiveContains(trimmed) } }
-        if byDelay, model.testedSubscriptionID == subscription.id {
-            all = all.enumerated().sorted { first, second in
-                let a = rank(first.element), b = rank(second.element)
-                return a == b ? first.offset < second.offset : a < b
-            }.map(\.element)
-        }
-        return all
+        // Resolve the subscription once per projection, not once per node.
+        // Snapshots are local to this main-actor evaluation; no persistent
+        // result can retain stale aliases, delay values or actual node names.
+        let aliases = current.settings.aliases
+        let delays = model.nodeDelays
+        return NodeSheetProjection.names(model.nodes(of: subscription.id), query: query,
+                                         sortByDelay: byDelay && model.testedSubscriptionID == subscription.id,
+                                         label: { aliases[$0] ?? ClashNodeNames.display($0) },
+                                         delay: { delays[$0] })
     }
 
     private var current: MacSubscription { model.subscriptions.first { $0.id == subscription.id } ?? subscription }
 
     private func label(_ name: String) -> String { current.settings.aliases[name] ?? ClashNodeNames.display(name) }
-
-    private func rank(_ name: String) -> UInt32 {
-        guard let delay = model.nodeDelays[name], delay > 0 else { return .max }
-        return delay
-    }
 
     var body: some View {
         SheetFrame(title: subscription.name, verbatim: true, width: 500, accessory: {
@@ -353,13 +347,14 @@ struct NodeSheet: View {
 
     private func node(_ name: String?) -> some View {
         let selected = model.routing.mainGroup == nil && model.selectedSubscriptionID == subscription.id && model.selectedNodeName == name
+        let presentationLabel = name.map(label)
         return Button {
             model.selectSubscription(subscription.id)
             model.selectNode(name)
         } label: {
             HStack(spacing: 10) {
-                NodeMark(code: name.flatMap { ExitMonogram.of(label($0)) }, automatic: name == nil)
-                Text(name.map(label) ?? L("自动选择"))
+                NodeMark(code: presentationLabel.flatMap(ExitMonogram.of), automatic: name == nil)
+                Text(presentationLabel ?? L("自动选择"))
                     .font(.system(size: 13))
                     .lineLimit(1)
                 Spacer()
@@ -405,6 +400,34 @@ struct NodeSheet: View {
             edit(&options)
             value.options = options == SubscriptionOptions() ? nil : options
         }
+    }
+}
+
+/// Stateless node-sheet projection. Stable order and the original localised
+/// search are preserved, but resolve each retained delay once rather than at
+/// every comparison during sorting. The source names remain the action keys.
+enum NodeSheetProjection {
+    private struct Ranked {
+        let sourceIndex: Int
+        let name: String
+        let rank: UInt32
+    }
+
+    static func names(_ source: [String], query: String, sortByDelay: Bool,
+                      label: (String) -> String, delay: (String) -> UInt32?) -> [String] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        var matches = source
+        if !trimmed.isEmpty {
+            matches = matches.filter { label($0).localizedCaseInsensitiveContains(trimmed) }
+        }
+        guard sortByDelay else { return matches }
+        return matches.enumerated().map { index, name in
+            let measured = delay(name)
+            let rank = measured.flatMap { $0 > 0 ? $0 : nil } ?? .max
+            return Ranked(sourceIndex: index, name: name, rank: rank)
+        }.sorted { a, b in
+            a.rank == b.rank ? a.sourceIndex < b.sourceIndex : a.rank < b.rank
+        }.map(\.name)
     }
 }
 
