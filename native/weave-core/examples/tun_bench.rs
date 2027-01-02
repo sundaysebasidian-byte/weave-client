@@ -192,6 +192,32 @@ fn check_udp(
                     }
                     Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
                         eprintln!("TUN_UDP_EMPTY stage={stage} sequence={sequence}");
+                        // This trial remains failed. A *different* datagram
+                        // reveals whether earlier data was stuck in a queue.
+                        socket.set_nonblocking(false).unwrap();
+                        socket
+                            .set_read_timeout(Some(Duration::from_millis(500)))
+                            .unwrap();
+                        let marker = b"after-timeout";
+                        assert_eq!(socket.send(marker).unwrap(), marker.len());
+                        let mut released = false;
+                        for _ in 0..2 {
+                            match socket.recv(received) {
+                                Ok(n) if data == &received[..n] => {
+                                    timing::elapsed("after_marker", data);
+                                    released = true;
+                                }
+                                Ok(n) if &received[..n] == marker => {
+                                    eprintln!("TUN_UDP_MARKER stage={stage} sequence={sequence} released={released} delivered=true");
+                                    break;
+                                }
+                                Ok(_) => panic!("unexpected data after UDP timeout"),
+                                Err(e) => {
+                                    eprintln!("TUN_UDP_MARKER stage={stage} sequence={sequence} released={released} delivered=false error={e}");
+                                    break;
+                                }
+                            }
+                        }
                     }
                     Err(e) => panic!("{e}"),
                 }
