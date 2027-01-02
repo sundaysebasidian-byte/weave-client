@@ -1,4 +1,5 @@
 import Foundation
+import WeaveImport
 
 /// What the check page found. It belongs to the window rather than to the page, so looking at another
 /// tab or page for a while does not throw the answers away.
