@@ -23,8 +23,6 @@ jobs:
       - name: Validate native acceptance script syntax
         run: |
           bash -n linux/ui/test-native.sh
-          bash -n linux/ui/test-lazy-perf.sh
-          python3 -c 'import ast; ast.parse(open("linux/ui/measure-lazy-catalog.py").read())'
           bash -n linux/ui/test-install.sh
           bash -n linux/ui/test-wayland.sh
           bash -n linux/ui/test-motion.sh
@@ -47,8 +45,6 @@ jobs:
         run: dbus-run-session -- xvfb-run -a -s '-screen 0 1280x900x24' bash linux/ui/test-config-preview.sh
       - name: Actual AT-SPI accessibility and keyboard user journey
         run: dbus-run-session -- xvfb-run -a -s '-screen 0 1280x900x24' bash linux/ui/test-a11y.sh
-      - name: Matched ordinary release startup, catalog first visit and hidden idle
-        run: bash linux/ui/test-lazy-perf.sh
       - name: Exercise real GTK widgets and capture native display
         run: dbus-run-session -- xvfb-run -a -s '-screen 0 1280x900x24' bash linux/ui/test-native.sh
       - name: Actual finite brand transition, reversal and reduced-motion frames
@@ -122,7 +118,7 @@ jobs:
         run: |
           test "$(uname -m)" = aarch64
           sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=25 -o Acquire::https::Timeout=25 update
-          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=25 -o Acquire::https::Timeout=25 install --no-install-recommends -y libgtk-4-dev xvfb xauth xdotool xclip dbus-x11 at-spi2-core fonts-noto-cjk desktop-file-utils libglib2.0-bin python3-pyatspi
+          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=25 -o Acquire::https::Timeout=25 install --no-install-recommends -y libgtk-4-dev xvfb xauth xdotool xclip dbus-x11 at-spi2-core fonts-noto-cjk desktop-file-utils libglib2.0-bin
           pkg-config --modversion gtk4
       - name: Build and test native ARM64
         run: |
@@ -131,7 +127,5 @@ jobs:
           cargo test --locked --offline --manifest-path linux/Cargo.toml
       - name: Actual ARM64 typed offline preview and adverse fixtures
         run: dbus-run-session -- xvfb-run -a -s '-screen 0 1280x900x24' bash linux/ui/test-config-preview.sh
-      - name: Matched ordinary ARM64 release startup, catalog first visit and hidden idle
-        run: bash linux/ui/test-lazy-perf.sh
       - name: Native ARM64 user-local install and launcher
         run: dbus-run-session -- xvfb-run -a -s '-screen 0 1280x900x24' bash linux/ui/test-install.sh

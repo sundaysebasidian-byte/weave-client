@@ -970,48 +970,6 @@ pub fn build(path: Option<PathBuf>) -> (gtk::Box, Harness) {
     (page, Harness { state, widgets: w })
 }
 
-/// The catalog's full widgets and local-store load are needed only when its
-/// user-visible page is first opened. Retain the real instance afterwards,
-/// including pending edits and the existing window close guard.
-#[derive(Clone)]
-pub struct LazyHarness{
-    host:Rc<glib::WeakRef<gtk::Box>>,
-    path:Option<PathBuf>,
-    loaded:Rc<RefCell<Option<Harness>>>,
-    window:Rc<glib::WeakRef<gtk::ApplicationWindow>>,
-}
-pub fn lazy(path:Option<PathBuf>)->(gtk::Box,LazyHarness){
-    let host=gtk::Box::new(gtk::Orientation::Vertical,0);
-    let reference=glib::WeakRef::new();reference.set(Some(&host));
-    let harness=LazyHarness{host:Rc::new(reference),path,loaded:Rc::new(RefCell::new(None)),
-        window:Rc::new(glib::WeakRef::new())};
-    (host,harness)
-}
-impl LazyHarness{
-    pub fn ensure_visible(&self)->Option<Harness>{
-        if let Some(harness)=self.loaded.borrow().clone(){return Some(harness);}
-        let host=self.host.upgrade()?;
-        let (page,harness)=build(self.path.clone());
-        if let Some(window)=self.window.upgrade(){harness.attach_close_guard(&window);}
-        *self.loaded.borrow_mut()=Some(harness.clone());
-        host.append(&page);
-        if std::env::var_os("WEAVE_UI_SMOKE").is_some(){
-            eprintln!("WEAVE_CATALOG_LAZY_FIRST_BUILD actual-visible-page");
-        }
-        Some(harness)
-    }
-    pub fn attach_close_guard(&self,window:&gtk::ApplicationWindow){
-        self.window.set(Some(window));
-        if let Some(harness)=self.loaded.borrow().as_ref(){harness.attach_close_guard(window);}
-    }
-    pub fn verify(&self,target:&str){
-        self.ensure_visible().expect("mapped synthetic catalog").verify(target);
-    }
-    pub fn verify_pending_close(&self,window:&gtk::ApplicationWindow){
-        self.ensure_visible().expect("mapped synthetic catalog").verify_pending_close(window);
-    }
-}
-
 impl Harness {
     pub fn attach_close_guard(&self, window: &gtk::ApplicationWindow) {
         self.state.borrow().window.set(Some(window));

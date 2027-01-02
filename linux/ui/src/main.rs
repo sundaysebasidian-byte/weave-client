@@ -763,16 +763,8 @@ fn build(app: &gtk::Application) {
     profiles.append(&library);
     stack.add_named(&page(&profiles), Some("profiles"));
     let catalog_path = preferences_path().and_then(|p| p.parent().map(|p| p.join("catalog-data")));
-    let (catalog, catalog_harness) = catalog_ui::lazy(catalog_path);
+    let (catalog, catalog_harness) = catalog_ui::build(catalog_path);
     stack.add_named(&page(&catalog), Some("catalog"));
-    {
-        let harness=catalog_harness.clone();
-        stack.connect_visible_child_name_notify(move |stack|{
-            if stack.visible_child_name().as_deref()==Some("catalog"){
-                harness.ensure_visible();
-            }
-        });
-    }
 
     let settings = gtk::Box::new(gtk::Orientation::Vertical, 16);
     settings.add_css_class("content");
