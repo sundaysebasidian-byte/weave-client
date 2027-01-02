@@ -565,7 +565,7 @@ fn build(app: &gtk::Application) {
     }
     app.add_action(&action);
     app.set_accels_for_action("app.local-config-preview", &["<Alt>o"]);
-    for (name,shortcut,action) in [("template-save","<Alt>s",0),("template-list","<Alt>m",1),("template-apply","<Alt>u",3),("template-port","<Alt>n",4),("template-create","<Alt>r",5),("template-replace","<Alt>e",6),("template-export","<Alt>x",7),("template-undo","<Alt>z",8),("template-backup-import","<Alt>i",9),("template-backup-export","<Alt>b",10)] {
+    for (name,shortcut,action) in [("template-save","<Alt>s",0),("template-list","<Alt>m",1),("template-apply","<Alt>u",3),("template-port","<Alt>n",4),("template-create","<Alt>r",5),("template-replace","<Alt>e",6),("template-export","<Alt>x",7),("template-undo","<Alt>z",8),("template-backup-import","<Alt><Shift>i",9),("template-backup-export","<Alt><Shift>b",10)] {
         let command=gio::SimpleAction::new(name,None);
         let stack=stack.clone();let diagnostics=diagnostics.clone();
         command.connect_activate(move |_,_| {

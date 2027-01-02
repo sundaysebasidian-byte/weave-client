@@ -650,7 +650,7 @@ test ! -e "$bundle"
 before_bundle="$(app_state)"
 open_bundle_export() {
   xdotool windowfocus "$window"
-  xdotool key --clearmodifiers alt+b
+  xdotool key --clearmodifiers alt+shift+b
   bundle_dialog=''
   for _ in $(seq 1 100); do
     bundle_dialog="$(xdotool search --onlyvisible --name '^保存全部直连模板备份$' 2>/dev/null | head -n1 || true)"
@@ -687,7 +687,7 @@ after_bundle_delete="$(app_state)"
 select_backup() {
   local path="$1" marker="$2" previous chooser
   previous="$(grep -Fxc "$marker" "$work/preview.log" || true)"
-  xdotool windowfocus "$window";xdotool key --clearmodifiers alt+i
+  xdotool windowfocus "$window";xdotool key --clearmodifiers alt+shift+i
   chooser=''
   for _ in $(seq 1 100); do
     chooser="$(xdotool search --onlyvisible --name '^选择直连模板备份$' 2>/dev/null | head -n1 || true)"

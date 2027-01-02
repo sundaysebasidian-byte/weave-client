@@ -109,8 +109,8 @@ impl Templates {
         let export_status=super::label("仅导出直连端口的规范配置，保存为新文件，不覆盖任何文件。","muted");
         panel.append(&export);panel.append(&export_status);
         let backup_actions=gtk::Box::new(gtk::Orientation::Horizontal,8);backup_actions.set_homogeneous(true);
-        let backup_export=gtk::Button::with_label("导出全部直连模板 (Alt+B)");
-        let backup_import=gtk::Button::with_label("审阅备份导入 (Alt+I)");
+        let backup_export=gtk::Button::with_label("导出全部模板 (Alt+Shift+B)");
+        let backup_import=gtk::Button::with_label("审阅备份 (Alt+Shift+I)");
         backup_actions.append(&backup_export);backup_actions.append(&backup_import);panel.append(&backup_actions);
         let backup_status=super::label("仅备份本地端口，不含路径、凭据或连接。导入只合并缺少项。","muted");
         let backup_confirm=gtk::Button::with_label("确认合并备份（点击或空格）");
