@@ -13,103 +13,40 @@ concurrency:
   group: mac-scratch
   cancel-in-progress: true
 jobs:
-  tests:
-    runs-on: macos-15
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.13'
-      - run: |
-          swift build --package-path macos --build-tests > /tmp/build.log 2>&1; code=$?
-          grep -E "error:|warning:" -A4 /tmp/build.log | head -150; tail -3 /tmp/build.log; exit $code
-        shell: bash {0}
-      - if: '!cancelled()'
-        run: |
-          bash macos/test.sh --filter 'QRCodeImporterTests|WindowPresenceTests|LANTransferClientTests|PreferencesTests|RoutingTests' > /tmp/t.log 2>&1; code=$?
-          grep -vE "started" /tmp/t.log | tail -150; exit $code
-        shell: bash {0}
-      - if: '!cancelled()'
-        env:
-          WEAVE_UI_SNAPSHOT_DIR: /tmp/ui
-        run: |
-          GITHUB_EVENT_NAME=pull_request bash macos/test.sh --filter 'HomeScreenTests/snapshots' > /tmp/s.log 2>&1
-          grep -E "FIXTURE-(power|connected-(light|dark))|✘|error|✔" /tmp/s.log; true
-        shell: bash {0}
-  build:
-    runs-on: macos-15
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: bash macos/build-app.sh 2>&1 | tail -20
-      - uses: actions/upload-artifact@v4
-        with:
-          name: new-app
-          path: macos/build/package.*/Weave-macos-arm64.zip
-  background:
-    needs: build
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-15, macos-26]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: |
-          gh run download "$GITHUB_RUN_ID" -n new-app -D "$RUNNER_TEMP/new"
-          ditto -x -k "$(find "$RUNNER_TEMP/new" -name '*.zip')" "$RUNNER_TEMP/new"
-          bash macos/test-background.sh "$RUNNER_TEMP/new/Weave.app" "$RUNNER_TEMP/e"; echo "exit $?"
-          for f in "$RUNNER_TEMP"/e/*.png; do sips -s format jpeg -s formatOptions 50 -Z 900 "$f" --out /tmp/x.jpg >/dev/null; printf "FIXTURE-%s " "$(basename "$f" .png)"; base64 -i /tmp/x.jpg | tr -d '\n'; echo; done
-        shell: bash {0}
-  qr:
-    needs: build
-    strategy:
-      fail-fast: false
-      matrix:
-        which: [old, new]
-    runs-on: macos-15
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: |
-          mkdir "$RUNNER_TEMP/a"
-          if [ "${{ matrix.which }}" = old ]; then gh release download macos-v0.5.1 -p '*.zip' -D "$RUNNER_TEMP/a"; else gh run download "$GITHUB_RUN_ID" -n new-app -D "$RUNNER_TEMP/a"; fi
-          ditto -x -k "$(find "$RUNNER_TEMP/a" -name '*.zip')" "$RUNNER_TEMP/a"
-          bash macos/scratch/qr.sh "$RUNNER_TEMP/a/Weave.app" "$RUNNER_TEMP/e" 2>&1
-          for f in "$RUNNER_TEMP"/e/*.png; do sips -s format jpeg -s formatOptions 50 -Z 900 "$f" --out /tmp/x.jpg >/dev/null; printf "FIXTURE-%s " "$(basename "$f" .png)"; base64 -i /tmp/x.jpg | tr -d '\n'; echo; done
-        shell: bash {0}
   measure:
-    needs: build
     strategy:
       fail-fast: false
       matrix:
-        which: [old, new]
-        os: [macos-15, macos-26]
+        include:
+          - { os: xcode-27, which: new, tag: heap, set: MallocStackLogging=lite }
+          - { os: xcode-27, which: old, tag: old, set: '' }
+          - { os: xcode-27, which: new, tag: new, set: '' }
+          - { os: xcode-27, which: new, tag: space, set: MallocSpaceEfficient=1 }
+          - { os: xcode-27, which: new, tag: space1, set: MallocSpaceEfficient=1 MallocMaxMagazines=1 }
+          - { os: macos-26, which: new, tag: space, set: MallocSpaceEfficient=1 }
+          - { os: macos-26, which: new, tag: space1, set: MallocSpaceEfficient=1 MallocMaxMagazines=1 }
+          - { os: macos-15, which: old, tag: old, set: '' }
+          - { os: macos-15, which: new, tag: new, set: '' }
+          - { os: macos-15, which: new, tag: space, set: MallocSpaceEfficient=1 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: |
           mkdir "$RUNNER_TEMP/a"
-          if [ "${{ matrix.which }}" = old ]; then gh release download macos-v0.5.1 -p '*.zip' -D "$RUNNER_TEMP/a"; else gh run download "$GITHUB_RUN_ID" -n new-app -D "$RUNNER_TEMP/a"; fi
+          if [ "${{ matrix.which }}" = old ]; then gh release download macos-v0.5.1 -p '*.zip' -D "$RUNNER_TEMP/a"; else gh run download 53234016245 -n new-app -D "$RUNNER_TEMP/a"; fi
           ditto -x -k "$(find "$RUNNER_TEMP/a" -name '*.zip')" "$RUNNER_TEMP/a"
           mkdir "$RUNNER_TEMP/m"
-          MEASURE_TOUR=1 MEASURE_CYCLES=12 MEASURE_DOWNLOADS=200 MEASURE_STATES=connected MEASURE_SECONDS=10 bash macos/measure-resources.sh "$RUNNER_TEMP/m" \
-            "Weave-${{ matrix.which }}=$RUNNER_TEMP/a/Weave.app" > "$RUNNER_TEMP/m/log.txt" 2>&1; echo "exit $?"
+          export MEASURE_ENV="${{ matrix.set }}" MEASURE_TOUR=1 MEASURE_STATES=connected MEASURE_SECONDS=10
+          if [ "${{ matrix.tag }}" = heap ]; then
+            sed 's|^  echo "$1 $2 malloc zones:"|  bash "$PROBE" "$pid" "$out/$1-$2"\n&|' macos/measure-resources.sh > /tmp/m.sh; export PROBE="$PWD/macos/scratch/probe.sh"
+          else
+            export MEASURE_CYCLES=8; cp macos/measure-resources.sh /tmp/m.sh
+          fi
+          bash /tmp/m.sh "$RUNNER_TEMP/m" "Weave-${{ matrix.tag }}=$RUNNER_TEMP/a/Weave.app" > "$RUNNER_TEMP/m/log.txt" 2>&1; echo "exit $?"
         shell: bash {0}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: m-${{ matrix.which }}-${{ matrix.os }}
+          name: m-${{ matrix.tag }}-${{ matrix.os }}
           path: ${{ runner.temp }}/m
-  show:
-    needs: measure
-    if: always()
-    runs-on: ubuntu-latest
-    steps:
-      - run: |
-          gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -p 'm-*' -D a; cd a
-          for d in m-*; do echo "##### $d"; cat $d/log.txt; done
-          for d in m-*-macos-15; do for f in $d/*-{toured,window-closed,cycled-12}-WeaveMac.memory.txt; do echo "=== $f"; cat $f; done; head -150 $d/*.leaks.txt; done

@@ -149,11 +149,13 @@ quit() {
 echo 'app,state,process,cpu_percent,footprint_mb' > "$out/processes.csv"
 for item in "$@"; do
   name="${item%%=*}"; app="${item#*=}"
+  environment=(--env WEAVE_MEASURE=1)
+  for setting in ${MEASURE_ENV:-}; do environment+=(--env "$setting"); done
   for state in ${MEASURE_STATES:-idle connected}; do
     [[ "$state" == connected && "$name" != Weave* ]] && continue
     defaults write io.weave.client.macos weave.macos.connect-at-launch -bool "$([[ "$state" == connected ]] && echo true || echo false)"
     defaults write io.weave.client.macos weave.macos.palette "$([[ "$name" == *painted ]] && echo sunrise || echo system)"
-    open "$app"
+    open "${environment[@]}" "$app"
     sleep 35
     measure "$name" "$state-window-open" "$app"
     if [[ "$name" == Weave* ]]; then sample "$(pgrep -n -f "$app/Contents/MacOS/WeaveMac")" 5 -file "$out/$name-$state.sample.txt" >/dev/null 2>&1 || true; fi
@@ -176,7 +178,7 @@ for item in "$@"; do
     if [[ -n "${MEASURE_CYCLES:-}" && "$name" == Weave* ]]; then
       # Opening, visiting every page and closing again must come back to the same size.
       for (( cycle = 1; cycle <= MEASURE_CYCLES; cycle++ )); do
-        open "$app"; sleep 2; pages 0.6 "$name"
+        open "${environment[@]}" "$app"; sleep 2; pages 0.6 "$name"
         osascript -e 'tell application "System Events" to keystroke "w" using command down' || true
         sleep 2
         echo "$name cycle $cycle $(megabytes "$(pgrep -n -f "$app/Contents/MacOS/WeaveMac")")"
