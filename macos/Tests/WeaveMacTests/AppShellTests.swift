@@ -3,6 +3,7 @@ import CryptoKit
 import Foundation
 import SwiftUI
 import Testing
+import WeaveCoreRuntime
 @testable import WeaveMac
 
 /// The real windows and menus, without the app around them.
@@ -100,11 +101,13 @@ struct AppShellTests {
         let vault: SubscriptionVault
         let defaults: UserDefaults
         let proxy: SystemProxyManager
-        private let suite = "weave.tests.shell.\(UUID())"
+        private let suite: String
         private let folder: URL
 
         init() async throws {
             _ = NSApplication.shared
+            let suite = "weave.tests.shell.\(UUID())"
+            self.suite = suite
             folder = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
             defaults = try #require(UserDefaults(suiteName: suite))
             defaults.set(true, forKey: "weave.macos.permission-guide")
