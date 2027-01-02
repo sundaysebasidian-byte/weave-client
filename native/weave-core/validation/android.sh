@@ -45,14 +45,15 @@ fi
 export CARGO_TARGET_X86_64_LINUX_ANDROID_RUNNER="bash $PWD/validation/run-android.sh"
 cargo test --locked --offline --release --target x86_64-linux-android --tests -- --test-threads=1 --show-output
 mkdir -p target/java
-javac --release 8 -d target/java bridge/WeaveProbe.java
+javac --release 8 -d target/java bridge/WeaveProbe.java bridge/DnsTls.java
 "$ANDROID_HOME/build-tools/36.0.0/d8" --min-api 26 --output target/java \
-    --lib "$ANDROID_HOME/platforms/android-35/android.jar" target/java/WeaveProbe.class
+    --lib "$ANDROID_HOME/platforms/android-35/android.jar" target/java/WeaveProbe.class target/java/DnsTls.class
 out=target/x86_64-linux-android/release/examples
 guest=/data/local/tmp
 adb push target/java/classes.dex "$out/libweave_lab.so" "$out/libprobe.so" "$guest/"
 adb shell chmod 444 "$guest/classes.dex"
 adb shell "CLASSPATH=$guest/classes.dex app_process /system/bin WeaveProbe $guest/libweave_lab.so $guest/libprobe.so"
+python3 validation/encrypted.py android
 cargo build --offline --locked --release --example compare --target x86_64-linux-android
 cargo build --offline --locked --release --bin weave-core --target x86_64-linux-android \
     --manifest-path ../../.weave-previous/native/weave-core/Cargo.toml

@@ -1,0 +1,116 @@
+using System;
+using System.Net;
+using System.Net.Security;
+using System.Net.Sockets;
+using System.Runtime.InteropServices;
+using System.Security.Authentication;
+using System.Security.Cryptography.X509Certificates;
+using System.Threading;
+
+// Keep the instance alive through weave_lab_stop. Each stream has exactly one owner.
+public sealed class DnsTls
+{
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate IntPtr Start(IntPtr ip, ushort port, IntPtr name, IntPtr bytes, int length, int timeout);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate int Receive(IntPtr handle, IntPtr bytes, int length, int timeout);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate void End(IntPtr handle);
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Callbacks
+    {
+        public IntPtr Open, Read, Close;
+    }
+
+    [DllImport("weave_lab", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int weave_lab_probe_tls(ushort port, ref Callbacks callbacks);
+
+    private readonly Start start;
+    private readonly Receive receive = Read;
+    private readonly End end = Close;
+    private readonly X509Certificate2 testRoot;
+
+    public DnsTls() : this(null) {}
+    private DnsTls(X509Certificate2 root)
+    {
+        testRoot = root;
+        start = Open;
+    }
+
+    public Callbacks Table()
+    {
+        return new Callbacks {
+            Open = Marshal.GetFunctionPointerForDelegate(start),
+            Read = Marshal.GetFunctionPointerForDelegate(receive),
+            Close = Marshal.GetFunctionPointerForDelegate(end)
+        };
+    }
+
+    private IntPtr Open(IntPtr ip, ushort port, IntPtr name, IntPtr bytes, int length, int timeout)
+    {
+        var address = IPAddress.Parse(Marshal.PtrToStringAnsi(ip));
+        var client = new TcpClient(address.AddressFamily);
+        try
+        {
+            using var budget = new CancellationTokenSource(timeout);
+            client.ConnectAsync(address, port, budget.Token).AsTask().GetAwaiter().GetResult();
+            var stream = new SslStream(client.GetStream(), false);
+            var options = new SslClientAuthenticationOptions {
+                TargetHost = Marshal.PtrToStringAnsi(name),
+                EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13
+            };
+            if (testRoot != null)
+            {
+                var policy = new X509ChainPolicy {
+                    TrustMode = X509ChainTrustMode.CustomRootTrust,
+                    RevocationMode = X509RevocationMode.NoCheck,
+                    DisableCertificateDownloads = true
+                };
+                policy.CustomTrustStore.Add(testRoot);
+                options.CertificateChainPolicy = policy;
+            }
+            stream.AuthenticateAsClientAsync(options, budget.Token).GetAwaiter().GetResult();
+            byte[] buffer = new byte[length];
+            Marshal.Copy(bytes, buffer, 0, length);
+            stream.WriteAsync(buffer, 0, length, budget.Token).GetAwaiter().GetResult();
+            return GCHandle.ToIntPtr(GCHandle.Alloc(stream));
+        }
+        catch (Exception)
+        {
+            // Managed exceptions cannot leave a reverse P/Invoke callback.
+            client.Dispose();
+            return IntPtr.Zero;
+        }
+    }
+
+    private static int Read(IntPtr handle, IntPtr bytes, int length, int timeout)
+    {
+        var stream = (SslStream)GCHandle.FromIntPtr(handle).Target;
+        byte[] buffer = new byte[length];
+        try
+        {
+            using var budget = new CancellationTokenSource(timeout);
+            int n = stream.ReadAsync(buffer, 0, length, budget.Token).GetAwaiter().GetResult();
+            Marshal.Copy(buffer, 0, bytes, n);
+            return n;
+        }
+        catch (Exception) { return -1; }
+    }
+
+    private static void Close(IntPtr handle)
+    {
+        var owner = GCHandle.FromIntPtr(handle);
+        try { ((SslStream)owner.Target).Dispose(); }
+        finally { owner.Free(); }
+    }
+
+    public static void Test(ushort port, string ca)
+    {
+        using var root = X509CertificateLoader.LoadCertificateFromFile(ca);
+        var provider = new DnsTls(root);
+        var callbacks = provider.Table();
+        if (weave_lab_probe_tls(port, ref callbacks) != 0) throw new Exception("DNS TLS");
+        GC.KeepAlive(provider);
+    }
+}

@@ -1,0 +1,87 @@
+import Foundation
+import Network
+import Security
+
+// Only the standalone test process installs a private anchor, before the first request.
+private var fixtureRoot: SecCertificate?
+
+private final class Signal<Value>: @unchecked Sendable {
+    private let ready = DispatchSemaphore(value: 0)
+    private var value: Value?
+    func finish(_ result: Value) {
+        value = result
+        ready.signal()
+    }
+    func wait(until deadline: DispatchTime) -> Value? {
+        ready.wait(timeout: deadline) == .success ? value : nil
+    }
+}
+
+private func openTLS(_ ip: UnsafePointer<CChar>?, _ port: UInt16, _ name: UnsafePointer<CChar>?,
+                     _ bytes: UnsafePointer<UInt8>?, _ length: UInt32, _ timeout: UInt32) -> UnsafeMutableRawPointer? {
+    let deadline = DispatchTime.now() + .milliseconds(Int(timeout))
+    let host = String(cString: name!)
+    let tls = NWProtocolTLS.Options()
+    let options = tls.securityProtocolOptions
+    let queue = DispatchQueue.global(qos: .userInitiated)
+    sec_protocol_options_set_tls_server_name(options, host)
+    sec_protocol_options_set_min_tls_protocol_version(options, .TLSv12)
+    let root = fixtureRoot
+    sec_protocol_options_set_verify_block(options, { _, trustObject, complete in
+        let trust = sec_trust_copy_ref(trustObject).takeRetainedValue()
+        guard SecTrustSetPolicies(trust, SecPolicyCreateSSL(true, host as CFString)) == errSecSuccess,
+              SecTrustSetNetworkFetchAllowed(trust, false) == errSecSuccess else {
+            complete(false)
+            return
+        }
+        if let cert = root {
+            guard SecTrustSetAnchorCertificates(trust, [cert] as CFArray) == errSecSuccess,
+                  SecTrustSetAnchorCertificatesOnly(trust, true) == errSecSuccess else {
+                complete(false)
+                return
+            }
+        }
+        complete(SecTrustEvaluateWithError(trust, nil))
+    }, queue)
+    let connection = NWConnection(host: NWEndpoint.Host(String(cString: ip!)),
+                                  port: NWEndpoint.Port(rawValue: port)!,
+                                  using: NWParameters(tls: tls, tcp: NWProtocolTCP.Options()))
+    let sent = Signal<Bool>()
+    connection.start(queue: queue)
+    connection.send(content: Data(bytes: bytes!, count: Int(length)), completion: .contentProcessed { error in
+        sent.finish(error == nil)
+    })
+    guard sent.wait(until: deadline) == true else {
+        connection.cancel()
+        return nil
+    }
+    return Unmanaged.passRetained(connection).toOpaque()
+}
+
+private func readTLS(_ handle: UnsafeMutableRawPointer?, _ bytes: UnsafeMutablePointer<UInt8>?,
+                     _ length: UInt32, _ timeout: UInt32) -> Int32 {
+    let connection = Unmanaged<NWConnection>.fromOpaque(handle!).takeUnretainedValue()
+    let result = Signal<Data>()
+    connection.receive(minimumIncompleteLength: 1, maximumLength: Int(length)) { data, _, _, _ in
+        result.finish(data ?? Data())
+    }
+    // Never capture the borrowed Rust buffer in a callback that might outlive the deadline.
+    guard let data = result.wait(until: .now() + .milliseconds(Int(timeout))), !data.isEmpty else { return -1 }
+    data.copyBytes(to: bytes!, count: data.count)
+    return Int32(data.count)
+}
+
+private func closeTLS(_ handle: UnsafeMutableRawPointer?) {
+    Unmanaged<NWConnection>.fromOpaque(handle!).takeRetainedValue().cancel()
+}
+
+func dnsTLSCallbacks() -> weave_tls_callbacks {
+    weave_tls_callbacks(open_tls: openTLS, read_tls: readTLS, close_tls: closeTLS)
+}
+
+func probeTLS(_ port: UInt16, ca: String) throws {
+    let certificate = try Data(contentsOf: URL(fileURLWithPath: ca))
+    fixtureRoot = SecCertificateCreateWithData(nil, certificate as CFData)!
+    var table = dnsTLSCallbacks()
+    precondition(weave_lab_probe_tls(port, &table) == 0)
+}

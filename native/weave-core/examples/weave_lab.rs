@@ -1,5 +1,7 @@
 //! A single lab instance per library. Hosts own the input only for this call.
-use std::sync::Mutex;
+#[path = "bridge/tls.rs"]
+mod tls;
+use std::sync::{Arc, Mutex};
 use weave_core::{Core, Policy};
 
 static INSTANCE: Mutex<Option<Core>> = Mutex::new(None);
@@ -8,6 +10,19 @@ static INSTANCE: Mutex<Option<Core>> = Mutex::new(None);
 /// The host must supply a readable immutable byte slice for the duration of the call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weave_lab_apply(bytes: *const u8, length: usize) -> i32 {
+    unsafe { weave_lab_apply_tls(bytes, length, std::ptr::null()) }
+}
+
+/// # Safety
+/// The input buffer and optional callback table must be valid during the call.
+/// Functions must remain loaded until stop and support simultaneous native workers.
+/// Each stream is opened, read and closed on the same thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn weave_lab_apply_tls(
+    bytes: *const u8,
+    length: usize,
+    callbacks: *const tls::Callbacks,
+) -> i32 {
     if bytes.is_null() || length == 0 || length > 8 * 1024 * 1024 {
         return -1;
     }
@@ -16,16 +31,16 @@ pub unsafe extern "C" fn weave_lab_apply(bytes: *const u8, length: usize) -> i32
     let Ok(text) = std::str::from_utf8(data) else {
         return -1;
     };
-    let mut slot = INSTANCE.lock().unwrap();
-    if let Some(core) = slot.as_ref() {
-        if core.reload(text).is_err() {
-            return -1;
-        }
-        return core.addr().port().into();
-    }
-    let Ok(policy) = Policy::compile(text) else {
+    let tls =
+        unsafe { callbacks.as_ref() }.map(|value| Arc::new(*value) as Arc<dyn weave_core::DnsTls>);
+    let Ok(policy) = Policy::compile_with_tls(text, tls) else {
         return -1;
     };
+    let mut slot = INSTANCE.lock().unwrap();
+    if let Some(core) = slot.as_ref() {
+        core.apply_policy(policy);
+        return core.addr().port().into();
+    }
     let Ok(core) = Core::bind(0, policy, 128) else {
         return -2;
     };

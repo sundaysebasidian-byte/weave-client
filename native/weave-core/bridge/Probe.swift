@@ -40,3 +40,6 @@ precondition(recv(fd, &last, 1, 0) == 0)
 close(fd)
 precondition(weave_lab_stop() == 0)
 print("BRIDGE Swift OK")
+if CommandLine.arguments.count == 3 {
+    try probeTLS(UInt16(CommandLine.arguments[1])!, ca: CommandLine.arguments[2])
+}

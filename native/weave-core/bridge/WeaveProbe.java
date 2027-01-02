@@ -6,12 +6,18 @@ import java.nio.charset.StandardCharsets;
 public final class WeaveProbe {
     static native int apply(byte[] bytes);
     static native int stop();
+    static native int probeTls(int port);
 
     static int policy(String text) { return apply(text.getBytes(StandardCharsets.UTF_8)); }
 
     public static void main(String[] args) throws Exception {
         System.load(args[0]);
         System.load(args[1]);
+        if (args.length == 4) {
+            DnsTls.testRoot(args[3]);
+            if (probeTls(Integer.parseInt(args[2])) != 0) throw new AssertionError();
+            return;
+        }
         int port = policy("MATCH,REJECT");
         if (port <= 0 || policy("DST-PORT," + port + ",DIRECT\nMATCH,REJECT") != port) throw new AssertionError();
         try (Socket socket = new Socket("127.0.0.1", port)) {

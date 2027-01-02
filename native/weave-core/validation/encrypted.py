@@ -1,0 +1,198 @@
+"""Local encrypted DNS fixture. Test roots exist only in this temporary directory."""
+from collections import Counter
+import ctypes as c
+from pathlib import Path
+import platform
+import socket
+import socketserver
+import ssl
+import struct
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+
+def contexts(directory):
+    def openssl(*args):
+        result = subprocess.run(["openssl", *args], cwd=directory, capture_output=True)
+        if result.returncode:
+            raise RuntimeError(result.stderr.decode())
+
+    def context(cert):
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.load_cert_chain(directory / (cert + ".pem"), directory / "leaf.key")
+        return ctx
+
+    (directory / "extensions").write_text(
+        "basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\n"
+        "extendedKeyUsage=serverAuth\nsubjectAltName=DNS:resolver.test,DNS:stall.test,DNS:untrusted.test\n"
+    )
+    openssl("req", "-new", "-newkey", "rsa:2048", "-nodes", "-keyout", "leaf.key",
+            "-subj", "/CN=resolver.test", "-out", "leaf.csr")
+    for name in ("lab", "unknown"):
+        openssl("req", "-new", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2",
+                "-keyout", name + ".key", "-subj", "/CN=Weave Test " + name,
+                "-addext", "basicConstraints=critical,CA:TRUE", "-addext", "keyUsage=keyCertSign,cRLSign",
+                "-out", name + ".ca")
+        openssl("x509", "-req", "-in", "leaf.csr", "-CA", name + ".ca", "-CAkey", name + ".key",
+                "-set_serial", "42", "-days", "1", "-extfile", "extensions", "-out", name + ".pem")
+    openssl("x509", "-in", "lab.ca", "-outform", "DER", "-out", "lab.der")
+    good, untrusted = context("lab"), context("unknown")
+
+    def sni(sock, name, _context):
+        sock.requested = name
+        if name == "untrusted.test":
+            sock.context = untrusted
+
+    good.sni_callback = sni
+    return good
+
+
+class Handler(socketserver.BaseRequestHandler):
+    def handle(self):
+        raw = self.request
+        raw.settimeout(7)
+        stream = self.server.ctx.wrap_socket(raw, server_side=True, do_handshake_on_connect=False)
+        with stream:
+            try:
+                stream.do_handshake()
+            except (ssl.SSLError, ConnectionError):
+                self.server.count(getattr(stream, "requested", "missing"))
+                return
+            with stream.makefile("rb") as src:
+                first = src.read(2)
+                if stream.requested in ("wrong.test", "untrusted.test"):
+                    assert not first, "request disclosed after invalid certificate"
+                    self.server.count(stream.requested)
+                    return
+                http = first == b"PO"
+                if http:
+                    assert src.readline() == b"ST /dns-query HTTP/1.1\r\n"
+                    headers = dict(line.decode().strip().split(": ", 1)
+                                   for line in iter(src.readline, b"\r\n"))
+                    assert headers["Host"] == f"{stream.requested}:{self.server.server_port}"
+                    assert headers["Accept"] == headers["Content-Type"] == "application/dns-message"
+                    n = int(headers["Content-Length"])
+                else:
+                    n, = struct.unpack(">H", first)
+                q = src.read(n)
+                assert len(q) == n and q[2:12] == b"\1\0\0\1" + bytes(6)
+                if http:
+                    assert q[:2] == bytes(2)
+                if stream.requested == "stall.test":
+                    self.server.count(stream.requested)
+                    time.sleep(4)
+                    return
+                assert stream.requested == "resolver.test"
+                kind = q[-3]
+                assert kind in (1, 28)
+                self.server.count(("DoH" if http else "DoT") + str(kind))
+                addr = socket.inet_aton("127.0.0.1") if kind == 1 else bytes(15) + b"\1"
+                data = (q[:2] + b"\x81\x80\0\1\0\1" + q[8:]
+                        + struct.pack(">HHHIH", 0xc00c, kind, 1, 120, len(addr)) + addr)
+                if not http:
+                    response = struct.pack(">H", len(data)) + data
+                else:
+                    response = b"HTTP/1.1 200 OK\r\nContent-Type: application/dns-message\r\nAge: 7\r\n"
+                    if kind == 1:
+                        response += b"Content-Length: %d\r\n\r\n" % len(data) + data
+                    else:
+                        response += b"Transfer-Encoding: chunked\r\n\r\n%x\r\n" % len(data) + data + b"\r\n0\r\n\r\n"
+                stream.sendall(response[:1])
+                stream.sendall(response[1:])
+
+
+class Server(socketserver.ThreadingTCPServer):
+    daemon_threads = True
+
+    def __init__(self, directory):
+        super().__init__(("127.0.0.1", 0), Handler)
+        self.server_port = self.server_address[1]
+        self.ctx = contexts(directory)
+        self.counts = Counter()
+        self.lock = threading.Lock()
+
+    def count(self, key):
+        with self.lock:
+            self.counts[key] += 1
+
+    def handle_error(self, request, address):
+        self.count("server_error")
+        super().handle_error(request, address)
+
+
+def linux(port, ca):
+    ctx = ssl.create_default_context(cafile=str(ca))
+    sessions = {}
+
+    @c.CFUNCTYPE(c.c_void_p, c.c_char_p, c.c_uint16, c.c_char_p, c.c_void_p, c.c_uint32, c.c_uint32)
+    def start(ip, number, name, data, length, ms):
+        try:
+            deadline = time.monotonic() + ms / 1000
+            raw = socket.create_connection((ip.decode(), number), ms / 1000)
+            raw.settimeout(max(0.001, deadline - time.monotonic()))
+            conn = ctx.wrap_socket(raw, server_hostname=name.decode())
+            conn.settimeout(max(0.001, deadline - time.monotonic()))
+            conn.sendall(c.string_at(data, length))
+            sessions[id(conn)] = conn
+            return id(conn)
+        except OSError:
+            return None
+
+    @c.CFUNCTYPE(c.c_int32, c.c_void_p, c.c_void_p, c.c_uint32, c.c_uint32)
+    def read(handle, buf, length, ms):
+        sock = sessions[handle]
+        sock.settimeout(ms / 1000)
+        try:
+            data = sock.recv(length)
+            c.memmove(buf, data, len(data))
+            return len(data)
+        except OSError:
+            return -1
+
+    @c.CFUNCTYPE(None, c.c_void_p)
+    def close(handle):
+        sessions.pop(handle).close()
+
+    table = (c.c_void_p * 3)(*(c.cast(f, c.c_void_p) for f in (start, read, close)))
+    lib = c.CDLL("target/release/examples/libweave_lab.so")
+    lib.weave_lab_probe_tls.argtypes = [c.c_uint16, c.c_void_p]
+    assert lib.weave_lab_probe_tls(port, table) == 0 and not sessions
+
+
+def run(directory, server):
+    port = server.server_port
+    ca = directory / "lab.der"
+    if sys.argv[1:] == ["android"]:
+        guest = "/data/local/tmp"
+        mapping = "tcp:" + str(port)
+        subprocess.run(["adb", "reverse", mapping, mapping], check=True)
+        subprocess.run(["adb", "push", ca, guest + "/lab.der"], check=True)
+        command = ["adb", "shell", f"CLASSPATH={guest}/classes.dex", "app_process", "/system/bin",
+                   "WeaveProbe", guest + "/libweave_lab.so", guest + "/libprobe.so",
+                   str(port), guest + "/lab.der"]
+    elif platform.system() == "Windows":
+        command = ["pwsh", "-NoProfile", "-Command",
+                   '$ErrorActionPreference="Stop"; $env:PATH="$(Resolve-Path target/release/examples);$env:PATH"; '
+                   'Add-Type -Path bridge/Probe.cs,bridge/DnsTls.cs; '
+                   f"[DnsTls]::Test({port}, $env:WEAVE_TEST_CA)"]
+        import os
+        os.environ["WEAVE_TEST_CA"] = str(ca)
+    elif platform.system() == "Darwin":
+        command = ["target/probe", str(port), str(ca)]
+    else:
+        linux(port, directory / "lab.ca")
+        return
+    subprocess.run(command, check=True, timeout=90)
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as tmp, Server(Path(tmp)) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        run(Path(tmp), server)
+        server.shutdown()
+        print("TLS_FIXTURE", dict(server.counts), flush=True)
+        assert server.counts == {"DoH1": 9, "DoH28": 9, "DoT1": 9, "DoT28": 9,
+                                 "wrong.test": 2, "untrusted.test": 2, "stall.test": 2}

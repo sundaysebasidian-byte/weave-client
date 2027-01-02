@@ -93,7 +93,8 @@ jobs:
           cargo build --locked --offline --release --example weave_lab
           case "$RUNNER_OS" in
             macOS)
-              swiftc -import-objc-header bridge/weave_lab.h bridge/Probe.swift \
+              cp bridge/Probe.swift target/main.swift
+              swiftc -import-objc-header bridge/weave_lab.h target/main.swift bridge/DnsTls.swift \
                 -L target/release/examples -lweave_lab -o target/probe
               DYLD_LIBRARY_PATH="$PWD/target/release/examples" target/probe
               ;;
@@ -105,6 +106,14 @@ jobs:
               LD_LIBRARY_PATH="$PWD/target/release/examples" target/probe
               ;;
           esac
+      - name: Authenticate DoH and DoT with a temporary local certificate
+        run: |
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            python validation/encrypted.py
+          else
+            export DYLD_LIBRARY_PATH="$PWD/target/release/examples"
+            python3 validation/encrypted.py
+          fi
       - name: Verify Mihomo interoperability and compare four configurations
         run: |
           cargo build --offline --locked --release --example compare
