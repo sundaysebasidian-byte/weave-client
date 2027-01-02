@@ -15,14 +15,18 @@ enum ClashNodeNames {
     static func display(_ raw: String) -> String {
         let original = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !original.isEmpty else { return "未命名节点" }
-        let escapedPrefix = #"^(?:\\u[0-9A-Za-z]{4,12}|\\U[0-9A-Za-z]{8,12})+"#
-        let escaped = original.replacingOccurrences(
-            of: escapedPrefix,
-            with: "",
-            options: .regularExpression,
-        )
-        if escaped != original {
-            return display(escaped)
+        // The anchored pattern can only match a literal leading backslash.
+        // Ordinary and emoji-prefixed names need no regex operation.
+        if original.hasPrefix("\\") {
+            let escapedPrefix = #"^(?:\\u[0-9A-Za-z]{4,12}|\\U[0-9A-Za-z]{8,12})+"#
+            let escaped = original.replacingOccurrences(
+                of: escapedPrefix,
+                with: "",
+                options: .regularExpression,
+            )
+            if escaped != original {
+                return display(escaped)
+            }
         }
         var scalars = original.unicodeScalars[...]
         var removed = false

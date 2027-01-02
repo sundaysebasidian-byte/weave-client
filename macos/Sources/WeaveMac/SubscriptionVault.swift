@@ -51,6 +51,26 @@ final class SubscriptionVault: ObservableObject {
         }
     }
 
+    /// Cold admission uses a read-only key store and the existing nonempty
+    /// encrypted file. No directory creation, new key, file write, or error-state
+    /// commit: a failure discards this isolated vault and selects ordinary startup.
+    func loadExistingForColdStartup() -> Bool {
+        guard !isLoaded else { return false }
+        do {
+            let encrypted = try Data(contentsOf: fileURL)
+            let loadedKey = try keyStore.loadKey(createIfMissing: false)
+            let box = try AES.GCM.SealedBox(combined: encrypted)
+            let plaintext = try AES.GCM.open(box, using: loadedKey)
+            let values = try JSONDecoder().decode([MacSubscription].self, from: plaintext)
+            guard !values.isEmpty else { return false }
+            subscriptions = values
+            key = loadedKey
+            isReadOnly = false
+            isLoaded = true
+            return true
+        } catch { return false }
+    }
+
     func importTransfer(_ items: [TransferSubscription]) async throws {
         try requireWritable()
         let now = Date()

@@ -87,8 +87,11 @@ private struct MainView: View {
     @State private var showImporter = false
     @State private var showGuide = false
     @State private var showUpdate = false
-    /// Pages are built when first opened and keep their place for a while.
-    @State private var opened: Set<MacDestination> = []
+    /// Short-lived pages keep their place for 45 seconds of their own absence.
+    @State private var residence = PageResidence<MacDestination>(
+        pinned: [.connection, .diagnostics], interval: .seconds(45))
+    @State private var reliefGeneration = 0
+    @State private var lastRelievedGeneration = 0
 
     var body: some View {
         WeaveShell(destination: $destination, showUpdate: readyVersion == nil ? nil : { showUpdate = true }) {
@@ -105,14 +108,23 @@ private struct MainView: View {
                 retainedPage(SettingsView(active: destination == .settings, tab: $settingsTab), for: .settings)
             }
         }
-        .task(id: destination) {
-            opened.insert(destination)
-            // A page left alone gives its memory back. Diagnostics stays, as it holds results.
-            guard (try? await Task.sleep(for: .seconds(45))) != nil else { return }
-            let kept = opened.intersection([destination, .connection, .diagnostics])
-            guard kept != opened else { return }
-            opened = kept
-            try? await Task.sleep(for: .seconds(1))
+        .onChange(of: destination, initial: true) { _, next in
+            if !residence.visit(next, at: ContinuousClock().now).isEmpty { reliefGeneration += 1 }
+        }
+        .task(id: residence.nextDeadline) {
+            guard let deadline = residence.nextDeadline,
+                  (try? await ContinuousClock().sleep(until: deadline, tolerance: .milliseconds(100))) != nil,
+                  !Task.isCancelled else { return }
+            // A selection can arrive at the expiry boundary. Admit it before retiring hidden pages.
+            if !residence.visit(destination, at: ContinuousClock().now).isEmpty { reliefGeneration += 1 }
+        }
+        .task(id: reliefGeneration) {
+            guard reliefGeneration != lastRelievedGeneration else { return }
+            let generation = reliefGeneration
+            // Coalesce nearby retirements; never run memory relief from a cancelled task.
+            guard (try? await Task.sleep(for: .seconds(1))) != nil,
+                  !Task.isCancelled, generation == reliefGeneration else { return }
+            lastRelievedGeneration = generation
             WindowPresence.returnFreedMemory()
         }
         .safeAreaInset(edge: .top, spacing: 0) { notices }
@@ -186,7 +198,7 @@ private struct MainView: View {
         _ content: @autoclosure () -> Content,
         for item: MacDestination
     ) -> some View {
-        if destination == item || opened.contains(item) {
+        if destination == item || residence.opened.contains(item) {
             content()
                 // The painted themes draw their picture once behind every page.
                 .background(WeavePalette.current.art == nil ? Color.weaveCanvas : .clear)

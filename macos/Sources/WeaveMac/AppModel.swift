@@ -117,7 +117,7 @@ final class AppModel: ObservableObject {
     init(vault: SubscriptionVault? = nil, core: MihomoController? = nil, defaults: UserDefaults = .standard,
          ruleStore: RuleSetStore = RuleSetStore(), traffic: TrafficStore? = nil,
          overrideStore: SecretStore = SecretStore(service: "io.weave.client.macos.override"),
-         policyStore: PolicyStore = PolicyStore()) {
+         policyStore: PolicyStore = PolicyStore(), preparedOverrideText: String? = nil) {
         self.ruleStore = ruleStore
         self.overrideStore = overrideStore
         self.policyStore = policyStore
@@ -182,7 +182,7 @@ final class AppModel: ObservableObject {
                 if changed || self.nodeCacheTask == nil { self.rebuildNodeCache(values) }
             }
             .store(in: &cancellables)
-        if self.vault.isLoaded { readOverride() }
+        if self.vault.isLoaded { readOverride(prepared: preparedOverrideText) }
         policyPacks = policyStore.load()
         Task {
             await self.core.recoverSystemProxy()
@@ -200,8 +200,11 @@ final class AppModel: ObservableObject {
         connectAtLaunchIfNeeded()
     }
 
-    private func readOverride() {
-        configOverride = (try? JSONDecoder().decode(OverrideSettings.self, from: Data(overrideStore.read("config").utf8)))
+    private func readOverride(prepared: String? = nil) {
+        // A successful noninteracting startup read (including a genuinely absent
+        // item) must be used once, not reread using the ordinary interactive path.
+        let raw = prepared ?? overrideStore.read("config")
+        configOverride = (try? JSONDecoder().decode(OverrideSettings.self, from: Data(raw.utf8)))
             ?? OverrideSettings()
     }
 
