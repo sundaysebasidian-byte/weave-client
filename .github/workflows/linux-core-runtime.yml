@@ -3,9 +3,9 @@ name: Linux isolated Rust core-runtime integrity
 on:
   push:
     branches: ['feat/linux-foundation-20270101']
-    paths: ['linux/core-runtime/**', '.github/workflows/linux-core-runtime.yml']
+    paths: ['linux/core-runtime/**', 'linux/src/core_identity.rs', 'linux/core-fixture/upstream-lock.json', '.github/workflows/linux-core-runtime.yml']
   pull_request:
-    paths: ['linux/core-runtime/**', '.github/workflows/linux-core-runtime.yml']
+    paths: ['linux/core-runtime/**', 'linux/src/core_identity.rs', 'linux/core-fixture/upstream-lock.json', '.github/workflows/linux-core-runtime.yml']
 
 permissions:
   contents: read
@@ -29,13 +29,24 @@ jobs:
           rustc --version
           uname -m
           python3 - <<'PY'
-          import json
+          import json, re
           from pathlib import Path
           lock = json.loads(Path("linux/core-fixture/upstream-lock.json").read_text())
-          source = Path("linux/core-runtime/src/lib.rs").read_text()
-          for item in lock["archives"].values():
-              assert item["binary_sha256"] in source
-              assert str(item["binary_size"]) in source
+          source = Path("linux/src/core_identity.rs").read_text()
+          assert f'pub const VERSION: &str = "{lock["version"]}";' in source
+          assert f'pub const SOURCE_COMMIT: &str = "{lock["source_commit"]}";' in source
+          rows = re.findall(r'"(x86_64|aarch64)" => Some\(CoreIdentity \{\s*arch: "(x86_64|aarch64)",\s*bytes: (\d+),\s*sha256: "([0-9a-f]{64})",\s*elf_machine: (\d+)', source)
+          assert len(rows) == len(lock["archives"]) == 2
+          expected = {"x86_64": 62, "aarch64": 183}
+          assert {row[0] for row in rows} == set(lock["archives"])
+          for key, arch, size, digest, machine in rows:
+              assert key == arch and int(machine) == expected[key]
+              item = lock["archives"][key]
+              assert int(size) == item["binary_size"] and digest == item["binary_sha256"]
+          runtime = Path("linux/core-runtime/src/lib.rs").read_text()
+          ui = Path("linux/ui/src/core_custody.rs").read_text()
+          assert "core_identity::for_arch(std::env::consts::ARCH)" in runtime
+          assert "core_identity::for_arch(std::env::consts::ARCH)" in ui
           PY
       - name: Compile and test pinned Rust runtime fixture
         run: |
