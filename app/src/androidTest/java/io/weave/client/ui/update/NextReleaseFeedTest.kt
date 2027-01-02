@@ -69,6 +69,41 @@ class NextReleaseFeedTest {
         assertEquals(listOf(1, 2), requested)
         assertEquals("0.4.24", result.second?.version)
         assertEquals(146, result.second?.build)
+
+        // Exercise the actual conditional scanner against the same out-of-order feed.
+        // A cached first page must never hide a newer release found on a changed second page.
+        val scanner = NextReleaseFeed.ConditionalScanner()
+        val initial = scanner.latest("0.4.21", 143) { number, validator ->
+            assertNull(validator)
+            NextReleaseFeed.WirePage.Fresh(
+                (if (number == 1) first else second).toString(), "\"page-$number\"",
+            )
+        }
+        assertEquals(result.first, initial.first)
+        assertEquals(result.second?.version, initial.second?.version)
+        assertEquals(result.second?.build, initial.second?.build)
+        assertEquals(result.second?.digest, initial.second?.digest)
+        val visited = mutableListOf<Int>()
+        val changed = scanner.latest("0.4.21", 143) { number, validator ->
+            visited.add(number)
+            assertEquals("\"page-$number\"", validator)
+            if (number == 1) NextReleaseFeed.WirePage.Unchanged
+            else NextReleaseFeed.WirePage.Fresh(
+                JSONArray().put(stable("0.4.25", 148)).toString(), "\"changed\"",
+            )
+        }
+        assertEquals(listOf(1, 2), visited)
+        assertEquals("0.4.25", changed.second?.version)
+        assertEquals(148, changed.second?.build)
+        val failed = assertThrows(FeedFailure::class.java) {
+            runBlocking {
+                scanner.latest("0.4.21", 143) { number, _ ->
+                    if (number == 1) NextReleaseFeed.WirePage.Unchanged
+                    else throw FeedFailure("NETWORK")
+                }
+            }
+        }
+        assertEquals("NETWORK", failed.status)
     }
 
     @Test fun refusesToReportCurrentOrOfferAnUpdateFromATruncatedFeed() {
