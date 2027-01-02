@@ -10,9 +10,9 @@ on:
       - 'native/weave-core/src/lib.rs'
       - 'native/weave-core/src/host_frame.rs'
       - 'native/weave-core/src/wire.rs'
+      - 'native/weave-core/src/listener.rs'
+      - 'native/weave-core/tests/udp.rs'
       - 'native/weave-core/tests/transport.rs'
-      - 'native/weave-core/validation/TransportTlsFixture.cs'
-      - 'native/weave-core/validation/transport_tls_fixture.py'
       - 'native/weave-core/tests/host_frame.rs'
       - 'native/weave-core/validation/check_frame_abi.py'
       - 'native/weave-core/src/main.rs'
@@ -28,17 +28,24 @@ permissions:
 
 jobs:
   policy:
-    runs-on: windows-2025
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Owned standard TLS host lifecycle fixture
+      - name: Exact formatting
         working-directory: native/weave-core
-        shell: pwsh
         run: |
-          $ErrorActionPreference = "Stop"
-          $PSVersionTable.PSVersion
-          [System.Environment]::Version
-          python validation/transport_tls_fixture.py
+          rustc --version
+          cargo fmt --check
+      - name: Offline native lint
+        if: ${{ !cancelled() }}
+        working-directory: native/weave-core
+        run: cargo clippy --offline --locked --all-targets -- -D warnings
+      - name: Assigned SOCKS reply and existing local transport regressions
+        if: ${{ !cancelled() }}
+        working-directory: native/weave-core
+        run: |
+          cargo test --release --offline --locked --lib wire::socks_reply_tests
+          cargo test --release --offline --locked --test transport --test udp

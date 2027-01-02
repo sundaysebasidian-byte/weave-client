@@ -293,6 +293,45 @@ pub(crate) fn upstream(
     Ok(input.buffer().to_vec())
 }
 
+// Only a fully parsed, assigned upstream protocol reply may retain a specific
+// failure status. Malformed/unassigned failures stay generic.
+#[derive(Debug)]
+struct SocksReplyFailure(u8);
+
+impl std::fmt::Display for SocksReplyFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "SOCKS request refused ({})", self.0)
+    }
+}
+impl std::error::Error for SocksReplyFailure {}
+
+impl Protocol {
+    pub(crate) fn backend_failure(&self, out: &TcpStream, error: &io::Error) -> io::Result<()> {
+        let status = match self {
+            Self::Http => 1, // Preserve existing HTTP 502 on backend failure.
+            Self::Socks => error
+                .get_ref()
+                .and_then(|cause| cause.downcast_ref::<SocksReplyFailure>())
+                .map_or(1, |failure| failure.0),
+        };
+        self.reject(out, status)
+    }
+}
+
+fn socks_reply(input: &mut impl Read) -> io::Result<Target> {
+    let [5, status, 0, kind] = bytes(input)? else {
+        return Err(invalid());
+    };
+    if status > 8 {
+        return Err(invalid());
+    }
+    let bound = address(input, kind)?;
+    if status != 0 {
+        return Err(io::Error::other(SocksReplyFailure(status)));
+    }
+    Ok(bound)
+}
+
 pub(crate) fn socks_request(
     input: &mut impl Read,
     mut stream: &TcpStream,
@@ -318,10 +357,7 @@ pub(crate) fn socks_request(
     }
     let request = socks_header([5, command, 0], &target.host, target.port);
     stream.write_all(&request)?;
-    let [5, 0, 0, kind] = bytes(input)? else {
-        return Err(invalid());
-    };
-    address(input, kind)
+    socks_reply(input)
 }
 
 #[cfg(test)]
@@ -380,6 +416,69 @@ mod response_tests {
                 r.read_to_end(&mut tail).unwrap();
                 assert_eq!(tail, b"opaque");
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod socks_reply_tests {
+    use super::*;
+    use std::io::Cursor;
+
+    #[test]
+    fn assigned_address_forms_preserve_bound_port() {
+        let v4 = [5, 0, 0, 1, 127, 0, 0, 1, 1, 187];
+        let target = socks_reply(&mut Cursor::new(v4)).unwrap();
+        assert!(matches!(target.host, Host::Ip(ip) if ip == IpAddr::V4(Ipv4Addr::LOCALHOST)));
+        assert_eq!(target.port, 443);
+        let mut v6 = vec![5, 0, 0, 4];
+        v6.extend(Ipv6Addr::LOCALHOST.octets());
+        v6.extend(443u16.to_be_bytes());
+        let target = socks_reply(&mut Cursor::new(v6)).unwrap();
+        assert!(matches!(target.host, Host::Ip(ip) if ip == IpAddr::V6(Ipv6Addr::LOCALHOST)));
+        assert_eq!(target.port, 443);
+        let name = b"fixture.test";
+        let mut reply = vec![5, 0, 0, 3, name.len() as u8];
+        reply.extend(name);
+        reply.extend(443u16.to_be_bytes());
+        let target = socks_reply(&mut Cursor::new(reply)).unwrap();
+        assert!(matches!(target.host, Host::Name(name) if name == "fixture.test"));
+        assert_eq!(target.port, 443);
+    }
+
+    #[test]
+    fn assigned_failures_require_complete_valid_reply() {
+        for status in 1..=8 {
+            let frame = [5, status, 0, 1, 127, 0, 0, 1, 0, 0];
+            let err = match socks_reply(&mut Cursor::new(frame)) {
+                Ok(_) => panic!("failure was successful"),
+                Err(error) => error,
+            };
+            assert_eq!(
+                err.get_ref()
+                    .and_then(|e| e.downcast_ref::<SocksReplyFailure>())
+                    .map(|e| e.0),
+                Some(status)
+            );
+            for end in 0..frame.len() {
+                let err = match socks_reply(&mut Cursor::new(&frame[..end])) {
+                    Ok(_) => panic!("truncated was successful"),
+                    Err(error) => error,
+                };
+                assert!(
+                    err.get_ref()
+                        .and_then(|e| e.downcast_ref::<SocksReplyFailure>())
+                        .is_none()
+                );
+            }
+        }
+        for frame in [
+            [4, 2, 0, 1, 127, 0, 0, 1, 0, 0],
+            [5, 9, 0, 1, 127, 0, 0, 1, 0, 0],
+            [5, 2, 1, 1, 127, 0, 0, 1, 0, 0],
+            [5, 2, 0, 9, 127, 0, 0, 1, 0, 0],
+        ] {
+            assert!(socks_reply(&mut Cursor::new(frame)).is_err());
         }
     }
 }

@@ -707,3 +707,71 @@ fn connect_interim_then_refusal_does_not_connect_directly() {
     );
     c.stop().unwrap();
 }
+
+#[test]
+fn validated_upstream_socks_failure_reaches_socks_client_only() {
+    for status in [2, 3, 4, 5, 6, 7, 8, 9] {
+        let decoy = listener();
+        let port = decoy.local_addr().unwrap().port().to_be_bytes();
+        let (addr, worker) = fixture(listener(), move |mut peer| {
+            expect(&peer, &[5, 1, 0]);
+            peer.write_all(&[5, 0]).unwrap();
+            expect(&peer, &[5, 1, 0, 1, 127, 0, 0, 1, port[0], port[1]]);
+            peer.write_all(&[5, status, 0, 1, 0, 0, 0, 0, 0, 0])
+                .unwrap();
+        });
+        let c = core(&format!("SOCKS5,fixture,{addr}\nMATCH,fixture"));
+        let mut client = open(&c);
+        client
+            .write_all(&[5, 1, 0, 5, 1, 0, 1, 127, 0, 0, 1, port[0], port[1]])
+            .unwrap();
+        let expected = [
+            5,
+            0,
+            5,
+            if status <= 8 { status } else { 1 },
+            0,
+            1,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+        ];
+        expect(&client, &expected);
+        worker.join().unwrap();
+        decoy.set_nonblocking(true).unwrap();
+        assert_eq!(
+            decoy.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+        c.stop().unwrap();
+    }
+}
+
+#[test]
+fn upstream_socks_policy_refusal_preserves_http_bad_gateway() {
+    let decoy = listener();
+    let authority = decoy.local_addr().unwrap();
+    let port = authority.port().to_be_bytes();
+    let request = format!("CONNECT {authority} HTTP/1.1\r\nHost: {authority}\r\n\r\n");
+    let (addr, worker) = fixture(listener(), move |mut peer| {
+        expect(&peer, &[5, 1, 0]);
+        peer.write_all(&[5, 0]).unwrap();
+        expect(&peer, &[5, 1, 0, 1, 127, 0, 0, 1, port[0], port[1]]);
+        peer.write_all(&[5, 2, 0, 1, 0, 0, 0, 0, 0, 0])
+            .unwrap();
+    });
+    let c = core(&format!("SOCKS5,fixture,{addr}\nMATCH,fixture"));
+    let mut client = open(&c);
+    client.write_all(request.as_bytes()).unwrap();
+    expect(&client, b"HTTP/1.1 502 ");
+    worker.join().unwrap();
+    decoy.set_nonblocking(true).unwrap();
+    assert_eq!(
+        decoy.accept().unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+    c.stop().unwrap();
+}

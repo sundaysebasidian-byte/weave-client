@@ -257,8 +257,8 @@ fn session(
         let early = wire::upstream(exit, &target, &remote, shared)?;
         Ok((remote, early))
     };
-    let (remote, early) = open().inspect_err(|_| {
-        let _ = proto.reject(client, 1);
+    let (remote, early) = open().inspect_err(|error| {
+        let _ = proto.backend_failure(client, error);
     })?;
     drop(snapshot);
     remote.set_write_timeout(Some(wire::HANDSHAKE))?;
