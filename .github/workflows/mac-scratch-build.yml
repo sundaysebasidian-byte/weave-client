@@ -34,5 +34,5 @@ jobs:
       - if: always()
         shell: bash {0}
         run: |
-          WEAVE_UI_SNAPSHOT_DIR= bash macos/test.sh --parallel --filter 'AppShellTests|WindowPresenceTests|PreferencesTests|LightweightStartupTests|ContentPresentationTests|SubscriptionSelectionTests|HomeScreenTests|HomeNodeSearchTests|RoutingTests|MenuBarLabel|VaultOpening' > test.log 2>&1; echo "test exit $?"
+          WEAVE_UI_SNAPSHOT_DIR= bash macos/test.sh --parallel --filter 'AppShellTests|WindowPresenceTests|PreferencesTests|LightweightStartupTests|ContentPresentationTests|SubscriptionSelectionTests|HomeScreenTests|HomeNodeSearchTests|RoutingTests|MenuBarLabel|VaultOpening|PackedText|InteractionTests|SubscriptionVaultTests|CoreServiceConnectionTests|ConnectionSnapshot|LiveChanges|TrafficArchive' > test.log 2>&1; echo "test exit $?"
           grep -E 'error:|✘|recorded an issue|failed' test.log | sort -u | head -80; tail -5 test.log
