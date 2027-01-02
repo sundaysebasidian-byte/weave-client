@@ -208,21 +208,27 @@ class NetworkRecordsVpnTest {
             cancelUi = ActivityScenario.launch(MainActivity::class.java)
             NextInstallResults.clear()
             val apk = File(context.applicationInfo.sourceDir)
-            check(apk.isFile && apk.length() in 1..100_000_000L && context.applicationInfo.splitSourceDirs.isNullOrEmpty())
+            check(apk.isFile && context.applicationInfo.splitSourceDirs.isNullOrEmpty()) {
+                "Expected the test application's single installed APK"
+            }
+            val apkBytes = apk.length()
+            check(apkBytes in 1L..(128L * 1024 * 1024)) {
+                "Installed synthetic ARM64 fixture APK length out of fixture bounds: $apkBytes"
+            }
             @Suppress("DEPRECATION")
             val oldInstallTime = context.packageManager.getPackageInfo(pkg, 0).lastUpdateTime
             val session = try {
                 withContext(Dispatchers.IO) {
                     installer.createSession(PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
                         setAppPackageName(pkg)
-                        setSize(apk.length())
+                        setSize(apkBytes)
                         setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED)
                     }).also { id ->
                         realSession = id
                         installer.openSession(id).use { active ->
                             apk.inputStream().use { input ->
-                                active.openWrite("base.apk", 0, apk.length()).use { out ->
-                                    check(input.copyTo(out) == apk.length())
+                                active.openWrite("base.apk", 0, apkBytes).use { out ->
+                                    check(input.copyTo(out) == apkBytes)
                                     active.fsync(out)
                                 }
                             }
