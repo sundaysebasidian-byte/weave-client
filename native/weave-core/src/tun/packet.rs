@@ -37,16 +37,27 @@ fn word(data: &[u8], pos: usize) -> u16 {
     u16::from_be_bytes([data[pos], data[pos + 1]])
 }
 
+fn fold(mut s: u32) -> u16 {
+    s = (s & 65535) + (s >> 16);
+    (s + (s >> 16)) as u16
+}
+
 fn sum(bytes: &[u8]) -> u32 {
-    let mut chunks = bytes.chunks_exact(2);
-    let values: u32 = chunks.by_ref().map(|b| u32::from(word(b, 0))).sum();
-    values + u32::from(*chunks.remainder().first().unwrap_or(&0)) * 256
+    // RFC 1071 §2. Sum native words before swapping. Even the largest IP
+    // packet needs at most 46 bits for the accumulator.
+    let mut chunks = bytes.chunks_exact(4);
+    let total: u64 = chunks
+        .by_ref()
+        .map(|b| u64::from(u32::from_ne_bytes(b.try_into().unwrap())))
+        .sum();
+    let words = ((total & 65535) + (total >> 16)) as u32;
+    let mut tail = chunks.remainder().chunks_exact(2);
+    let pair = tail.next().map_or(0, |b| u32::from(word(b, 0)));
+    u32::from(fold(words).to_be()) + pair + u32::from(*tail.remainder().first().unwrap_or(&0)) * 256
 }
 
 fn check(bytes: &[u8], seed: u32) -> u16 {
-    let mut s = seed + sum(bytes);
-    s = (s & 65535) + (s >> 16);
-    !((s + (s >> 16)) as u16)
+    !fold(seed + sum(bytes))
 }
 
 fn pseudo(ip: &[u8], proto: u8, size: usize) -> u32 {
@@ -505,6 +516,34 @@ mod tests {
         "600000000018064020010db800000000000000000000000220010db80000000000000000000000019c4001bbfffffffd00000000600235e868d00000020405b4",
         "60000000000d114020010db800000000000000000000000220010db80000000000000000000000019c4001bb000dc8877765617665",
     ];
+
+    #[test]
+    fn checksum_matches_network_word_reference_for_unaligned_odd_and_full_packets() {
+        fn reference(data: &[u8], seed: u32) -> u16 {
+            let mut sum = seed;
+            for b in data.chunks(2) {
+                sum += u32::from(b[0]) * 256 + u32::from(*b.get(1).unwrap_or(&0));
+            }
+            while sum > 65535 {
+                sum = (sum & 65535) + (sum >> 16);
+            }
+            !(sum as u16)
+        }
+        let mut data = vec![255u8; 65539];
+        for pass in 0..2 {
+            if pass == 1 {
+                for (i, b) in data.iter_mut().enumerate() {
+                    *b = ((i * 47) ^ (i >> 8)) as u8;
+                }
+            }
+            for n in (0..=1550).chain([4095, 4096, 8999, 9000, 65532, 65533, 65534, 65535]) {
+                let offset = n % 4;
+                let slice = &data[offset..offset + n];
+                let seed = 0x12345 + n as u32;
+                assert_eq!(check(slice, seed), reference(slice, seed), "length={n}");
+            }
+        }
+    }
 
     #[test]
     fn independent_checksums_and_reset_wrap() {
