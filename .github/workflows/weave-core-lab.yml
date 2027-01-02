@@ -28,7 +28,7 @@ jobs:
       - name: Check out the previous TCP engine for same-run comparison
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: a0a675ebbd25b1af78800417f4f23139de61efa2
+          ref: 117935a3ce26a00c490a0ee9c6bf68d360c17f45
           path: .weave-previous
           persist-credentials: false
           sparse-checkout: native/weave-core
@@ -80,7 +80,7 @@ jobs:
       - name: Check out the previous TCP engine for same-run comparison
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: a0a675ebbd25b1af78800417f4f23139de61efa2
+          ref: 117935a3ce26a00c490a0ee9c6bf68d360c17f45
           path: .weave-previous
           persist-credentials: false
           sparse-checkout: native/weave-core

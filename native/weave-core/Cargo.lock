@@ -4,4 +4,4 @@ version = 4
 
 [[package]]
 name = "weave-core"
-version = "0.1.0-research.3"
+version = "0.1.0-research.4"

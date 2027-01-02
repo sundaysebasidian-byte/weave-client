@@ -2,28 +2,12 @@
 use crate::{ready::Ready, Outcome, Shared};
 use std::io::{self, ErrorKind, Read, Write};
 use std::net::{Shutdown, TcpStream};
-#[cfg(unix)]
 use std::os::unix::net::UnixStream as Signal;
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 const WRITE_TIMEOUT: Duration = Duration::from_secs(6);
-
-#[cfg(windows)]
-type Signal = TcpStream;
-
-#[cfg(windows)]
-fn signal_pair() -> io::Result<(Signal, Signal)> {
-    let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))?;
-    let sender = TcpStream::connect(listener.local_addr()?)?;
-    let (receiver, peer) = listener.accept()?;
-    if sender.local_addr()? != peer {
-        return Err(ErrorKind::InvalidData.into());
-    }
-    sender.set_nodelay(true)?;
-    Ok((sender, receiver))
-}
 
 pub(super) struct Sender {
     signal: Signal,
@@ -32,10 +16,7 @@ pub(super) struct Sender {
 
 impl Sender {
     pub fn start(shared: Arc<Shared>) -> io::Result<(Arc<Self>, JoinHandle<io::Result<()>>)> {
-        #[cfg(unix)]
         let (signal, receiver) = Signal::pair()?;
-        #[cfg(windows)]
-        let (signal, receiver) = signal_pair()?;
         let queue = Arc::new(Mutex::new(Some(Vec::new())));
         let sender = Arc::new(Self {
             signal,

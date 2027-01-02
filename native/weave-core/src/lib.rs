@@ -7,6 +7,10 @@ mod policy;
 pub use policy::{InvalidLine, Network, Policy};
 #[allow(unsafe_code)]
 mod ready;
+#[cfg(unix)]
+mod relay;
+#[cfg(windows)]
+#[path = "iocp.rs"]
 mod relay;
 mod udp;
 mod wire;

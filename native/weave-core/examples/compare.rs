@@ -347,7 +347,7 @@ fn capacity(proxy: SocketAddr, dest: SocketAddr, pid: u32, round: usize, label: 
     let start = Instant::now();
     let mut block = vec![0u8; 64 * 1024];
     let mut echoed = vec![0u8; block.len()];
-    for pass in 0..16u8 {
+    for pass in 0..64u8 {
         block[0] = pass;
         for (i, socket) in peers.iter_mut().enumerate() {
             block[1] = i as u8;
@@ -359,7 +359,7 @@ fn capacity(proxy: SocketAddr, dest: SocketAddr, pid: u32, round: usize, label: 
             assert!(echoed == block, "invalid response at tunnel {i}");
         }
     }
-    let rate = 128.0 / start.elapsed().as_secs_f64();
+    let rate = 512.0 / start.elapsed().as_secs_f64();
     let used = rss(pid);
     println!("CAPACITY round={round} engine={label} open128_kib={open} used128_kib={used} threads128={count} tcp_p50_us={} tcp_p95_us={} batch_mib_s={rate:.2}", samples[511],samples[972]);
 }
