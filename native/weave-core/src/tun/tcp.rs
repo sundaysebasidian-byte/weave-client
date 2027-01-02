@@ -158,9 +158,9 @@ impl Session {
     fn window(&self) -> u16 {
         self.credit - self.upload.len() as u16
     }
-    fn send(&self, seq: u32, flags: u8, data: &[u8], out: &mut Output<'_>) {
-        out.tcp(
-            self.flow,
+    fn send(&self, seq: u32, flags: u8, [data, tail]: [&[u8]; 2], out: &mut Output<'_>) {
+        self.flow.tcp_parts(
+            out.frame,
             Segment {
                 seq,
                 ack: self.next_in,
@@ -169,18 +169,23 @@ impl Session {
                 mss: (flags & SYN != 0).then_some(self.local_mss),
                 data,
             },
+            tail,
         );
+        out.send();
+    }
+    fn control(&self, seq: u32, flags: u8, out: &mut Output<'_>) {
+        self.send(seq, flags, [&[], &[]], out);
     }
     fn syn_ack(&self, out: &mut Output<'_>) {
-        self.send(self.oldest.wrapping_sub(1), SYN, &[], out);
+        self.control(self.oldest.wrapping_sub(1), SYN, out);
     }
     fn ack(&mut self, out: &mut Output<'_>) {
         self.ack_pending = false;
-        self.send(self.next_out(), 0, &[], out);
+        self.control(self.next_out(), 0, out);
     }
 
     pub fn reset(&self, out: &mut Output<'_>) {
-        self.send(self.next_out(), RST, &[], out);
+        self.control(self.next_out(), RST, out);
     }
 
     fn arm(&mut self, now: Instant) {
@@ -191,12 +196,16 @@ impl Session {
 
     fn segment(&self, offset: usize, limit: usize, out: &mut Output<'_>) -> usize {
         let (a, b) = self.download.as_slices();
-        let data = if offset < a.len() {
-            &a[offset..]
+        // Fill one MSS even when its data crosses the end of the ring.
+        // Copy each part straight to the packet and checksum it once.
+        let n = limit.min(self.mss);
+        let parts = if offset < a.len() {
+            let head = n.min(a.len() - offset);
+            [&a[offset..offset + head], &b[..n - head]]
         } else {
-            &b[offset - a.len()..]
+            let start = offset - a.len();
+            [&b[start..start + n], &[][..]]
         };
-        let n = data.len().min(self.mss).min(limit);
         self.send(
             self.oldest.wrapping_add(offset as u32),
             if offset + n == self.download.len() {
@@ -204,7 +213,7 @@ impl Session {
             } else {
                 0
             },
-            &data[..n],
+            parts,
             out,
         );
         n
@@ -228,7 +237,7 @@ impl Session {
             && self.sent == self.download.len()
             && self.peer_window > self.sent
         {
-            self.send(self.next_out(), FIN, &[], out);
+            self.control(self.next_out(), FIN, out);
             self.ack_pending = false;
             self.fin_sent = true;
         }
@@ -613,7 +622,7 @@ impl Session {
             self.retry = None;
             if self.in_flight() == 0 && self.established {
                 // Probe a zero receive window without consuming a sequence number.
-                self.send(self.oldest.wrapping_sub(1), 0, &[], out);
+                self.control(self.oldest.wrapping_sub(1), 0, out);
             } else {
                 if self.retries == 5 {
                     return Err(ErrorKind::TimedOut.into());
@@ -624,7 +633,7 @@ impl Session {
                     self.burst = self.mss;
                     self.segment(0, self.sent, out);
                 } else {
-                    self.send(self.oldest, FIN, &[], out);
+                    self.control(self.oldest, FIN, out);
                 }
                 out.stats.tcp_retransmits += 1;
                 self.retries += 1;
@@ -632,5 +641,59 @@ impl Session {
             self.arm(now);
         }
         Ok(!(self.fin_acked && self.upload_closed))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tun::packet::{parse, Transport};
+
+    #[test]
+    fn ring_wrap_is_not_a_tcp_segment_boundary() {
+        let mut frames = Vec::new();
+        let mut out = Output {
+            frame: &mut Vec::new(),
+            stats: &mut Default::default(),
+            emit: &mut |frame| frames.push(frame.to_vec()),
+        };
+        let flow = Flow {
+            client: "10.0.0.10:9001".parse().unwrap(),
+            remote: "192.0.2.1:9000".parse().unwrap(),
+        };
+        let syn = Segment {
+            seq: 5,
+            ack: 0,
+            flags: SYN,
+            window: 65535,
+            mss: Some(1200),
+            data: &[],
+        };
+        let now = Instant::now();
+        let mut s = Session::new(flow, syn, Backend::Dns, 1500, now, &mut out).unwrap();
+        s.oldest = u32::MAX - 500;
+        s.download = VecDeque::from(vec![7; 2048]);
+        s.download.drain(..1984);
+        s.download.extend([1; 1400]);
+        assert_eq!(s.download.as_slices().0.len(), 64);
+        s.transmit(now, &mut out);
+        s.segment(0, s.sent, &mut out);
+        assert_eq!(frames.len(), 4);
+        assert_eq!(frames[1], frames[3]);
+        let (_, Transport::Tcp(first)) = parse(&frames[1]).unwrap() else {
+            panic!()
+        };
+        let (_, Transport::Tcp(second)) = parse(&frames[2]).unwrap() else {
+            panic!()
+        };
+        assert_eq!(
+            (first.flags, first.seq, first.data.len()),
+            (ACK, u32::MAX - 500, 1200)
+        );
+        assert_eq!(
+            (second.flags, second.seq, second.data.len()),
+            (ACK | PSH, 699, 264)
+        );
+        assert_eq!([first.data, second.data].concat(), Vec::from(s.download));
     }
 }

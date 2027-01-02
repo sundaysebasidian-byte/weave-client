@@ -458,8 +458,12 @@ impl Flow {
     }
 
     pub fn tcp(self, out: &mut Vec<u8>, seg: Segment<'_>) {
+        self.tcp_parts(out, seg, &[]);
+    }
+
+    pub fn tcp_parts(self, out: &mut Vec<u8>, seg: Segment<'_>, tail: &[u8]) {
         let header = if seg.mss.is_some() { 24 } else { 20 };
-        let n = header + seg.data.len();
+        let n = header + seg.data.len() + tail.len();
         self.header(out, 6, n);
         out.extend(seg.seq.to_be_bytes());
         out.extend(seg.ack.to_be_bytes());
@@ -471,6 +475,9 @@ impl Flow {
             out.extend(mss.to_be_bytes());
         }
         out.extend_from_slice(seg.data);
+        if !tail.is_empty() {
+            out.extend_from_slice(tail);
+        }
         let h = self.ip_len();
         let c = check(&out[h..], pseudo(out, 6, n));
         out[h + 16..h + 18].copy_from_slice(&c.to_be_bytes());

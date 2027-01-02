@@ -68,10 +68,6 @@ impl Output<'_> {
         key.udp(self.frame, data);
         self.send();
     }
-    fn tcp(&mut self, key: Flow, seg: Segment<'_>) {
-        key.tcp(self.frame, seg);
-        self.send();
-    }
     fn reset(&mut self, key: Flow, peer: Segment<'_>) {
         key.reset(self.frame, peer);
         self.send();
