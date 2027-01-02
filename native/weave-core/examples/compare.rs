@@ -649,14 +649,23 @@ fn measure(
             child.0.stdin.as_mut().unwrap().write_all(action).unwrap();
             sleep(SETTLE);
             sample(pid, round, label, "after_action");
-            child.0.stdin.as_mut().unwrap().write_all(b"stop\n").unwrap();
+            child
+                .0
+                .stdin
+                .as_mut()
+                .unwrap()
+                .write_all(b"stop\n")
+                .unwrap();
             let start = Instant::now();
             loop {
                 if let Some(status) = child.0.try_wait().unwrap() {
                     assert!(status.success(), "owned trim profile child failed to stop");
                     break;
                 }
-                assert!(start.elapsed() < LIMIT, "owned trim profile child did not stop");
+                assert!(
+                    start.elapsed() < LIMIT,
+                    "owned trim profile child did not stop"
+                );
                 sleep(Duration::from_millis(20));
             }
         }

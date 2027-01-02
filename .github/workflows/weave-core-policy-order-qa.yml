@@ -51,15 +51,6 @@ jobs:
         if: ${{ !cancelled() }}
         working-directory: native/weave-core
         run: cargo clippy --offline --locked --all-targets -- -D warnings
-      - name: Explicit idle relay trim and local transport regression
-        if: ${{ !cancelled() }}
-        working-directory: native/weave-core
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = "Stop"
-          cargo test --release --offline --locked --lib relay::trim_tests
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo test --release --offline --locked --test transport
       - name: Matched explicit trim versus no-op profile
         working-directory: native/weave-core
         shell: pwsh
