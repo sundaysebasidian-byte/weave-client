@@ -1,0 +1,37 @@
+# Temporary, not for main.
+name: mac scratch menu
+on:
+  push:
+    branches: [claude/macos-0.4.2-background-lite-l7z5gv]
+    paths: ['.github/workflows/mac-scratch-menu.yml']
+permissions:
+  contents: read
+  actions: read
+env:
+  GH_TOKEN: ${{ github.token }}
+jobs:
+  menu:
+    runs-on: macos-26
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: |
+          mkdir "$RUNNER_TEMP/new"; gh run download 53236822856 -n new-app -D "$RUNNER_TEMP/new"
+          ditto -x -k "$(find "$RUNNER_TEMP/new" -name "*.zip")" "$RUNNER_TEMP/new"
+          sed -n '/^cat > "$w\/look.swift"/,/^swiftc -O "$w\/look.swift"/p' macos/test-background.sh > /tmp/look.sh
+          cat >> /tmp/look.sh <<'SH'
+          a="${1#*=}"
+          defaults write io.weave.client.macos weave.macos.start-in-menu -bool true
+          defaults write io.weave.client.macos weave.macos.connect-at-launch -bool true
+          for turn in 1 2; do
+            open "$a"; for i in {1..24}; do p="$(pgrep -n -f "$a/Contents/MacOS/WeaveMac" || true)"; echo "start $turn $i $("$w/look" "${p:-0}")"; sleep 0.4; done
+            sleep 8; echo "menu only $("$w/look" "$p") $(megabytes "$p") MB proxy $(scutil --proxy | awk '/HTTPPort/ { print $3 }')"; screencapture -x "$out/menu-$turn.png"
+            open "$a"; sleep 3; echo "reopened $("$w/look" "$p")"; screencapture -x "$out/reopened-$turn.png"
+            osascript -e 'tell application "System Events" to keystroke "q" using command down'; sleep 4; echo "quit $("$w/look" "$p") proxy $(scutil --proxy | awk '/HTTPPort/ { print $3 }')"
+          done
+          SH
+          sed 's/^          //' /tmp/look.sh > /tmp/look2.sh
+          awk '/^echo .app,state,process/ { while ((getline line < "/tmp/look2.sh") > 0) print line; exit } { print }' macos/measure-resources.sh > /tmp/m.sh
+          bash /tmp/m.sh "$RUNNER_TEMP/m" "Weave-new=$RUNNER_TEMP/new/Weave.app"; echo "exit $?"
+          for f in "$RUNNER_TEMP"/m/*.png; do sips -s format jpeg -s formatOptions 50 -Z 900 "$f" --out /tmp/x.jpg >/dev/null; printf "FIXTURE-%s " "$(basename "$f" .png)"; base64 -i /tmp/x.jpg | tr -d '\n'; echo; done
+        shell: bash {0}
