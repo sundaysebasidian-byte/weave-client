@@ -1,0 +1,21 @@
+# Temporary, not for main. 1798857197
+name: mac scratch show
+on:
+  push:
+    branches: [claude/macos-0.4.2-background-lite-l7z5gv]
+    paths: ['.github/workflows/mac-scratch-show.yml']
+permissions:
+  contents: read
+  actions: read
+env:
+  GH_TOKEN: ${{ github.token }}
+  RUN: 53235694999
+jobs:
+  show:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          gh run download $RUN -R "$GITHUB_REPOSITORY" -p 'm-*' -D a; cd a; ls
+          for d in m-*; do echo "##### $d"; cat $d/log.txt; done
+          for d in m-*-xcode-27; do for f in $d/*-{window-open,window-closed}-WeaveMac.memory.txt; do echo "=== $f"; cat $f; done; done
+          for f in m-heap*/*heap.txt m-heap*/*inverted.txt m-heap*/*tree.txt; do echo "=== $f"; head -400 $f | cut -c1-260; done
