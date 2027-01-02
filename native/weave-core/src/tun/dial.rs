@@ -1,5 +1,8 @@
 //! Never block the packet owner on resolution or a proxy handshake.
-use super::packet::Flow;
+use super::{
+    names::{Real, Resolved},
+    packet::Flow,
+};
 use crate::{
     policy::{Exit, Host},
     udp,
@@ -12,28 +15,50 @@ use std::sync::{mpsc, Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Instant;
 
+pub(super) enum Work {
+    Dial(Target),
+    Resolve(Real),
+}
+
 pub(super) struct Job {
     pub key: (Flow, Network),
     pub ticket: u64,
     pub policy: Arc<Policy>,
-    pub target: Target,
+    pub work: Work,
     pub until: Instant,
 }
 
 pub(super) enum Connected {
+    Dns(Resolved),
     Stream(TcpStream, Vec<u8>),
     Datagram(udp::Path, Target, Vec<u8>),
 }
 
 impl Job {
     fn connect(self, shared: &Shared) -> io::Result<Connected> {
-        if Instant::now() >= self.until
-            || !Arc::ptr_eq(&self.policy, &shared.policy.read().unwrap())
-        {
-            return Err(ErrorKind::Interrupted.into());
-        }
+        let valid = Instant::now() < self.until
+            && Arc::ptr_eq(&self.policy, &shared.policy.read().unwrap());
+        let target = match self.work {
+            Work::Resolve(query) => {
+                let answer = if valid {
+                    self.policy
+                        .resolver()
+                        .unwrap()
+                        .lookup_before(&query.name, self.until)
+                        .ok()
+                } else {
+                    None
+                };
+                return Ok(Connected::Dns(Resolved {
+                    query,
+                    answer,
+                    generation: Arc::downgrade(&self.policy),
+                }));
+            }
+            Work::Dial(target) if valid => target,
+            _ => return Err(ErrorKind::Interrupted.into()),
+        };
         let protocol = self.key.1;
-        let target = self.target;
         let (label, exit) = self.policy.lookup(&target.host, target.port, protocol);
         match protocol {
             Network::Tcp => {
@@ -137,15 +162,19 @@ impl Dialers {
         })
     }
 
-    pub fn submit(&mut self, job: Job) -> bool {
+    pub fn submit(&mut self, job: Job) -> Result<(), Work> {
         if self.in_flight == self.limit {
-            return false;
+            return Err(job.work);
         }
-        if self.submit.as_ref().unwrap().try_send(job).is_err() {
-            return false;
+        match self.submit.as_ref().unwrap().try_send(job) {
+            Ok(()) => {
+                self.in_flight += 1;
+                Ok(())
+            }
+            Err(mpsc::TrySendError::Full(job) | mpsc::TrySendError::Disconnected(job)) => {
+                Err(job.work)
+            }
         }
-        self.in_flight += 1;
-        true
     }
 
     pub fn drain_signal(&self) -> io::Result<()> {

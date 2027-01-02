@@ -31,7 +31,7 @@ pub(super) enum Reply {
     Failure,
     Answer(Vec<IpAddr>, u32),
     Alias(String, u32),
-    Negative(u32),
+    Negative(u32, bool),
 }
 
 fn invalid() -> io::Error {
@@ -216,7 +216,10 @@ pub(super) fn decode(msg: &[u8], id: [u8; 2], name: &str, kind: u16) -> io::Resu
         } else if code == 0 && negative.is_none() && current != name {
             return Ok(Reply::Alias(current.to_owned(), lifetime));
         } else {
-            return Ok(Reply::Negative(negative.unwrap_or(0).min(lifetime)));
+            return Ok(Reply::Negative(
+                negative.unwrap_or(0).min(lifetime),
+                code == 3,
+            ));
         }
     }
     Err(invalid())
@@ -228,6 +231,7 @@ pub(crate) struct Question<'a> {
     pub kind: u16,
     pub wire: &'a [u8],
     pub opt: Option<u16>,
+    pub udp_limit: usize,
 }
 
 pub(crate) fn local_question(msg: &[u8]) -> Option<Question<'_>> {
@@ -244,10 +248,11 @@ pub(crate) fn local_question(msg: &[u8]) -> Option<Question<'_>> {
         return None;
     }
     let wire = &msg[..r.pos];
+    let mut udp_limit = 512;
     let opt = match additional {
         0 => None,
         1 if r.take(1).ok()? == [0] && r.word().ok()? == 41 => {
-            r.word().ok()?;
+            udp_limit = usize::from(r.word().ok()?).clamp(512, 1232);
             let flags = r.long().ok()?;
             if flags >> 16 != 0 {
                 return None;
@@ -267,5 +272,6 @@ pub(crate) fn local_question(msg: &[u8]) -> Option<Question<'_>> {
         kind,
         wire,
         opt,
+        udp_limit,
     })
 }

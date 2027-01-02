@@ -189,6 +189,18 @@ impl Policy {
                     Some(crate::Resolver::new(endpoint, mode, options, tls.clone()).ok_or(bad)?);
                 continue;
             }
+            if matches!(parts[0], "DNS-HOST" | "DNS-REAL" | "DNS-POLICY") {
+                if in_rules {
+                    return Err(bad);
+                }
+                policy
+                    .resolver
+                    .as_mut()
+                    .ok_or(bad)?
+                    .configure(&parts, tls.clone())
+                    .ok_or(bad)?;
+                continue;
+            }
             if matches!(parts[0], "SOCKS5" | "HTTP") {
                 let [kind, name, addr, rest @ ..] = parts.as_slice() else {
                     return Err(bad);

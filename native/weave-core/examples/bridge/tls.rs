@@ -109,6 +109,16 @@ impl Drop for Stream {
 }
 
 const LOCAL: Ipv4Addr = Ipv4Addr::LOCALHOST;
+
+fn fixture_ip() -> Ipv4Addr {
+    if cfg!(target_os = "android") && std::env::var("WEAVE_EMULATOR_LOOPBACK").as_deref() == Ok("1")
+    {
+        // Android Emulator's alias for the host's 127.0.0.1, only for this test.
+        Ipv4Addr::new(10, 0, 2, 2)
+    } else {
+        LOCAL
+    }
+}
 const WAIT: Duration = Duration::from_secs(6);
 
 fn proxy(port: u16) -> TcpStream {
@@ -189,7 +199,8 @@ pub unsafe extern "C" fn weave_lab_probe_tls_v2(port: u16, tls: *const Callbacks
         let proto = if scope % 2 == 0 { "DOT" } else { "DOH" };
         let path = if proto == "DOH" { ",/dns-query" } else { "" };
         let apply = |name: &str, mode: &str| {
-            let text=format!("DNS,127.0.0.1:{port},{mode},{proto},{name}{path}\nDOMAIN-SUFFIX,test,DIRECT\nMATCH,REJECT");
+            let ip = fixture_ip();
+            let text=format!("DNS,{ip}:{port},{mode},{proto},{name}{path}\nDOMAIN-SUFFIX,test,DIRECT\nMATCH,REJECT");
             let bound = unsafe { weave_lab_apply_tls_v2(text.as_ptr(), text.len(), tls) };
             assert!(bound > 0);
             bound as u16
@@ -316,7 +327,8 @@ fn frame(ip: [u8; 4], port: u16, data: &[u8]) -> Vec<u8> {
 }
 
 fn encrypted_tunnel(tls: Callbacks, port: u16, proto: &str, path: &str) {
-    let cfg = format!("DNS,127.0.0.1:{port},DUAL,{proto},resolver.test{path}\nDOMAIN-SUFFIX,test,DIRECT\nMATCH,REJECT");
+    let ip = fixture_ip();
+    let cfg = format!("DNS,{ip}:{port},DUAL,{proto},resolver.test{path}\nDNS-REAL,+.real.test\nDNS-POLICY,real.test,{ip}:{port},DUAL,{proto},resolver.test{path}\nDOMAIN-SUFFIX,test,DIRECT\nMATCH,REJECT");
     let policy =
         weave_core::Policy::compile_with_tls(&cfg, Some(std::sync::Arc::new(tls))).unwrap();
     let mut tun = weave_core::Tun::new(policy, 1500, 16).unwrap();
@@ -358,16 +370,44 @@ fn encrypted_tunnel(tls: Callbacks, port: u16, proto: &str, path: &str) {
         }
     }
     server.join().unwrap();
+    let elapsed = start.elapsed().as_micros();
+    for kind in [1u8, 28] {
+        let mut question = b"\0\x42\x01\0\0\x01\0\0\0\0\0\0\x04real\x04test\0\0\x01\0\x01".to_vec();
+        question[24] = kind;
+        let mut response = Vec::new();
+        tun.input(&frame([198, 18, 0, 2], 53, &question), |data| {
+            response.extend_from_slice(&data[28..])
+        })
+        .unwrap();
+        if kind == 28 {
+            assert!(!response.is_empty());
+        }
+        let query_start = Instant::now();
+        while response.is_empty() {
+            assert!(query_start.elapsed() < WAIT);
+            tun.poll(Duration::from_millis(50), |data| {
+                response.extend_from_slice(&data[28..])
+            })
+            .unwrap();
+        }
+        assert_eq!(&response[..8], &[0, 66, 129, 128, 0, 1, 0, 1]);
+        assert_eq!(&response[12..question.len()], &question[12..]);
+        if kind == 1 {
+            assert!(response.ends_with(&LOCAL.octets()));
+        } else {
+            assert!(response.ends_with(&std::net::Ipv6Addr::LOCALHOST.octets()));
+        }
+    }
     let s = tun.dns_stats().unwrap();
     assert_eq!(
-        (s.errors, s.udp_queries, s.tcp_queries, s.misses),
-        (0, 0, 0, 12)
+        (s.errors, s.udp_queries, s.tcp_queries, s.misses, s.hits),
+        (0, 0, 0, 13, 1)
     );
-    assert_eq!(s.dot_queries + s.doh_queries, 24);
-    assert_eq!(s.tls_opened + s.tls_reused + s.dot_pipelined, 24);
+    assert_eq!(s.dot_queries + s.doh_queries, 26);
+    assert_eq!(s.tls_opened + s.tls_reused + s.dot_pipelined, 26);
     assert!(s.tls_opened <= 2 && s.tls_reconnected == 0);
     if proto == "DOT" {
-        assert_eq!((s.tls_opened, s.tls_reused, s.dot_pipelined), (1, 11, 12));
+        assert_eq!((s.tls_opened, s.tls_reused, s.dot_pipelined), (1, 12, 13));
     }
     let t = tun.stats();
     assert_eq!(
@@ -378,14 +418,15 @@ fn encrypted_tunnel(tls: Callbacks, port: u16, proto: &str, path: &str) {
             t.failed,
             t.udp_dropped
         ),
-        (12, 12, 12, 0, 0)
+        (12, 12, 14, 0, 0)
     );
-    println!("TLS_TUN {proto} domains=12 queries=24 opened={} reused={} pipelined={} udp=12 cleartext=0 elapsed_us={}",s.tls_opened,s.tls_reused,s.dot_pipelined,start.elapsed().as_micros());
+    println!("TLS_TUN {proto} domains=13 queries=26 real=2 opened={} reused={} pipelined={} udp=12 cleartext=0 virtual_us={elapsed}",s.tls_opened,s.tls_reused,s.dot_pipelined);
 }
 
 // New names prevent the cache or identical-question coalescing from hiding load.
 fn burst(tls: Callbacks, port: u16, proto: &str, path: &str) {
-    let cfg = format!("DNS,127.0.0.1:{port},A,{proto},resolver.test{path}\nMATCH,REJECT");
+    let ip = fixture_ip();
+    let cfg = format!("DNS,{ip}:{port},A,{proto},resolver.test{path}\nMATCH,REJECT");
     let policy =
         weave_core::Policy::compile_with_tls(&cfg, Some(std::sync::Arc::new(tls))).unwrap();
     let resolver = policy.resolver().unwrap();

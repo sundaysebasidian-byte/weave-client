@@ -559,3 +559,77 @@ fn partial_dual_stack_success_is_usable_but_not_cached() {
     });
     assert_eq!(p.resolver().unwrap().stats().entries, 0);
 }
+
+#[test]
+fn exact_and_closest_split_dns_share_a_cache_without_leaking_names() {
+    let base = socket();
+    let local = socket();
+    let branch = socket();
+    let cfg = format!("DNS,{},A\nDNS-POLICY,*.test,{},AAAA\nDNS-POLICY,+.deep.test,{},A\nDNS-POLICY,foo.deep.test,{},AAAA\nDNS-HOST,private.test,192.0.2.10,2001:db8::10\nMATCH,REJECT",base.local_addr().unwrap(),local.local_addr().unwrap(),branch.local_addr().unwrap(),local.local_addr().unwrap());
+    let p = Policy::compile(&cfg).unwrap();
+    let resolver = p.resolver().unwrap();
+    thread::scope(|jobs| {
+        for (s, expected) in [
+            (&base, vec!["test", "other.example"]),
+            (&local, vec!["a.test", "foo.deep.test"]),
+            (&branch, vec!["deep.test", "sub.deep.test"]),
+        ] {
+            jobs.spawn(move || {
+                for name in expected {
+                    let (q, from) = query(s);
+                    let mut wire = vec![];
+                    for label in name.split('.') {
+                        wire.push(label.len() as u8);
+                        wire.extend(label.as_bytes());
+                    }
+                    assert_eq!(q[12..q.len() - 5], wire);
+                    s.send_to(&positive(&q, 60), from).unwrap();
+                }
+            });
+        }
+        for _ in 0..2 {
+            for (host, v4) in [
+                ("test", true),
+                ("other.example", true),
+                ("a.test", false),
+                ("Foo.DEEP.test.", false),
+                ("deep.test", true),
+                ("sub.deep.test", true),
+            ] {
+                assert_eq!(resolver.resolve(host).unwrap()[0].is_ipv4(), v4, "{host}");
+            }
+            let ips = resolver.resolve("Private.test").unwrap();
+            assert_eq!(
+                ips.as_ref(),
+                &[
+                    "192.0.2.10".parse::<IpAddr>().unwrap(),
+                    "2001:db8::10".parse().unwrap()
+                ]
+            );
+        }
+    });
+    let s = resolver.stats();
+    assert_eq!((s.entries, s.hits, s.misses, s.udp_queries), (6, 6, 6, 6));
+}
+
+#[test]
+fn invalid_dns_selectors_cannot_change_resolution() {
+    for invalid in [
+        "DNS-REAL,*",
+        "DNS-REAL,+.",
+        "DNS-REAL,127.0.0.1",
+        "DNS-POLICY,*.test,127.0.0.1:0,A",
+        "DNS-POLICY,bar.test,127.0.0.1:53,A,DOT,example.test",
+        "DNS-POLICY,*.test,127.0.0.1:53,A\nDNS-POLICY,*.TEST,127.0.0.2:53,A",
+        "DNS-HOST,a.test",
+        "DNS-HOST,a.test,invalid",
+        "DNS-HOST,*.test,127.0.0.1",
+        "DNS-HOST,a.test,::1\nDNS-HOST,A.TEST,127.0.0.1",
+    ] {
+        assert!(
+            Policy::compile(&format!("DNS,127.0.0.1:53,A\n{invalid}\nMATCH,REJECT")).is_err(),
+            "{invalid}"
+        );
+    }
+    assert!(Policy::compile("DNS-REAL,+.example\nMATCH,REJECT").is_err());
+}

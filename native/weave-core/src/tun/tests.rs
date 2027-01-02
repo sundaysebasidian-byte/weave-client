@@ -298,3 +298,163 @@ fn repeated_fin_carries_fresh_ack_after_half_close() {
         (0, 0, 1, Q.len() as u64)
     );
 }
+
+fn dns_frame(name: &str, kind: u16) -> Vec<u8> {
+    let mut q = vec![0x1e, 0xce, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0];
+    for label in name.split('.') {
+        q.push(label.len() as u8);
+        q.extend(label.as_bytes());
+    }
+    q.push(0);
+    q.extend(kind.to_be_bytes());
+    q.extend([0, 1]);
+    q
+}
+
+fn local_lookup(tun: &mut Tun, host: &str, kind: u16) -> Option<Vec<u8>> {
+    let key = from_client("198.18.0.2:53".parse().unwrap());
+    let mut data = vec![];
+    key.udp(&mut data, &dns_frame(host, kind));
+    let mut received = None;
+    tun.input(&data, |packet| {
+        let (_, Transport::Udp(answer)) = packet::parse(packet).unwrap() else {
+            panic!()
+        };
+        assert_eq!(answer[..2], [0x1e, 0xce]);
+        received = Some(answer.to_vec());
+    })
+    .unwrap();
+    received
+}
+
+fn upstream_answer(server: &UdpSocket, flags: u8) {
+    let mut q = [0; 512];
+    let (n, peer) = server.recv_from(&mut q).unwrap();
+    let mut reply = q[..n].to_vec();
+    reply[2] = 0x81;
+    reply[3] = 0x80 | flags;
+    if flags == 0 {
+        reply[7] = 1;
+        reply.extend([192, 12, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 192, 0, 2, 20]);
+    }
+    server.send_to(&reply, peer).unwrap();
+}
+
+fn real_dns() -> (Tun, UdpSocket) {
+    let server = UdpSocket::bind((LOCAL, 0)).unwrap();
+    server.set_read_timeout(Some(WAIT)).unwrap();
+    let cfg=format!("DNS,{},A\nDNS-REAL,+.real.test\nDNS-REAL,*.lan\nDNS-HOST,localhost,127.0.0.1,::1\nMATCH,REJECT",server.local_addr().unwrap());
+    (
+        Tun::new(Policy::compile(&cfg).unwrap(), 1500, 4).unwrap(),
+        server,
+    )
+}
+
+#[test]
+fn real_dns_misses_do_not_block_the_adapter_and_hot_reload_revokes_answers() {
+    let (mut tun, server) = real_dns();
+    // The upstream will not answer until the adapter has served the next questions.
+    assert!(local_lookup(&mut tun, "a.real.test", 1).is_none());
+    let local = local_lookup(&mut tun, "localhost", 28).unwrap();
+    assert_eq!(
+        &local[local.len() - 16..],
+        &std::net::Ipv6Addr::LOCALHOST.octets()
+    );
+    for (id, host) in ["lan", "xreal.test", "lan.test"].iter().enumerate() {
+        let v = local_lookup(&mut tun, host, 1).unwrap();
+        assert_eq!(&v[v.len() - 4..], &[198, 18, 0, 4 + id as u8]);
+    }
+    upstream_answer(&server, 0);
+    let data = pump(&mut tun);
+    assert_eq!(&data[data.len() - 4..], &[192, 0, 2, 20]);
+    let hit = local_lookup(&mut tun, "A.Real.test", 1).unwrap();
+    assert_eq!(&hit[hit.len() - 4..], &[192, 0, 2, 20]);
+    let nodata = local_lookup(&mut tun, "a.real.test", 28).unwrap();
+    assert_eq!((nodata[3], nodata[7]), (0x80, 0));
+    assert!(local_lookup(&mut tun, "printer.lan", 1).is_none());
+    upstream_answer(&server, 3);
+    let negative = pump(&mut tun);
+    assert_eq!((negative[31], negative[35]), (0x83, 0));
+    assert!(local_lookup(&mut tun, "real.test", 1).is_none());
+    upstream_answer(&server, 0);
+    tun.apply_policy(Policy::compile("MATCH,REJECT").unwrap());
+    let stale = pump(&mut tun);
+    assert_eq!((stale[31], stale[35]), (0x82, 0));
+    assert_eq!(tun.stats().failed, 0);
+}
+
+#[test]
+fn real_dns_over_tcp_preserves_order_when_a_query_and_fin_arrive_together() {
+    let (mut tun, server) = real_dns();
+    let key = from_client("198.18.0.2:53".parse().unwrap());
+    let handshake = send(&mut tun, key, hello());
+    let syn = segment(&handshake[0]);
+    let q = dns_frame("real.test", 1);
+    let mut pipelined = (q.len() as u16).to_be_bytes().to_vec();
+    pipelined.extend(&q);
+    pipelined.extend(Q);
+    let request = Segment {
+        seq: syn.ack,
+        ack: syn.seq.wrapping_add(1),
+        flags: ACK | FIN,
+        window: 65000,
+        mss: None,
+        data: &pipelined,
+    };
+    let first = send(&mut tun, key, request);
+    assert_eq!(segment(&first[0]).flags, ACK);
+    upstream_answer(&server, 0);
+    let mut msgs = vec![];
+    let start = Instant::now();
+    while msgs.is_empty() {
+        assert!(start.elapsed() < WAIT);
+        tun.poll(Duration::from_millis(20), |p| msgs.push(p.to_vec()))
+            .unwrap();
+    }
+    let data = segment(&msgs[0]).data;
+    let end = usize::from(u16::from_be_bytes([data[0], data[1]])) + 2;
+    assert_eq!(&data[2..4], &[0x1e, 0xce]);
+    assert_eq!(&data[end - 4..end], &[192, 0, 2, 20]);
+    assert_eq!(&data[end + 2..end + 4], &[1, 2]);
+    assert_eq!(&data[data.len() - 4..], &[198, 18, 0, 4]);
+    assert_eq!(segment(&msgs[1]).flags, ACK | FIN);
+    assert_eq!(tun.stats().dns_questions, 2);
+}
+
+#[test]
+fn oversized_real_dns_rrset_is_truncated_only_for_udp() {
+    let ips = (1..=48)
+        .map(|i| format!("192.0.2.{i}"))
+        .collect::<Vec<_>>()
+        .join(",");
+    let cfg = format!("DNS,127.0.0.1:53,A\nDNS-HOST,full.test,{ips}\nMATCH,REJECT");
+    let mut tun = Tun::new(Policy::compile(&cfg).unwrap(), 1280, 4).unwrap();
+    let q = dns_frame("full.test", 1);
+    let hit = local_lookup(&mut tun, "full.test", 1).unwrap();
+    assert_eq!((hit[2], hit[7], hit.len()), (0x83, 0, q.len()));
+    let key = from_client("198.18.0.2:53".parse().unwrap());
+    let mut frame = vec![];
+    let mut edns = q.clone();
+    edns[11] = 1;
+    edns.extend([0, 0, 41, 4, 208, 0, 0, 0, 0, 0, 0]);
+    key.udp(&mut frame, &edns);
+    let mut answer = vec![];
+    tun.input(&frame, |p| answer.extend_from_slice(p)).unwrap();
+    assert_eq!((answer[30], answer[35]), (0x81, 48));
+    let handshake = send(&mut tun, key, hello());
+    let syn = segment(&handshake[0]);
+    let mut tcp = (q.len() as u16).to_be_bytes().to_vec();
+    tcp.extend(q);
+    let request = Segment {
+        seq: syn.ack,
+        ack: syn.seq.wrapping_add(1),
+        flags: ACK,
+        window: 65000,
+        mss: None,
+        data: &tcp,
+    };
+    let response = send(&mut tun, key, request);
+    let full = segment(&response[0]).data;
+    assert_eq!((full[4], full[9]), (0x81, 48));
+    assert_eq!(&full[full.len() - 4..], &[192, 0, 2, 48]);
+}

@@ -1,7 +1,7 @@
 //! The client TCP leg terminates at the adapter. The independent outbound
 //! socket supplies its own congestion control, retransmissions and routing.
 use super::{
-    names::Names,
+    names::{Dns, Response},
     packet::{Flow, Segment, ACK, FIN, PSH, RST, SYN},
     Output,
 };
@@ -25,6 +25,7 @@ pub(super) struct Session {
     remote: Option<TcpStream>,
     interest: Option<usize>,
     established: bool,
+    dns_ticket: Option<u64>,
     next_in: u32,
     oldest: u32,
     peer_window: usize,
@@ -68,6 +69,7 @@ impl Session {
             remote,
             interest: None,
             established: false,
+            dns_ticket: None,
             next_in: syn.seq.wrapping_add(1),
             oldest: u32::from_be_bytes(crate::random::bytes()?),
             peer_window: usize::from(syn.window),
@@ -169,7 +171,7 @@ impl Session {
         }
     }
 
-    fn flush(&mut self, names: &mut Names, now: Instant, out: &mut Output<'_>) -> io::Result<()> {
+    fn flush(&mut self, names: &mut Dns<'_>, now: Instant, out: &mut Output<'_>) -> io::Result<()> {
         if self.upload_closed {
             return Ok(());
         }
@@ -191,7 +193,10 @@ impl Session {
         } else {
             // Reserve enough space for the largest virtual answer before
             // consuming a pipelined DNS question.
-            while self.upload.len() >= 2 && self.download.len() <= WINDOW - 512 {
+            while self.dns_ticket.is_none()
+                && self.upload.len() >= 2
+                && self.download.len() <= WINDOW - 4096
+            {
                 let n = usize::from(u16::from_be_bytes([self.upload[0], self.upload[1]]));
                 if !(12..=WINDOW - 2).contains(&n) {
                     return Err(ErrorKind::InvalidData.into());
@@ -200,20 +205,49 @@ impl Session {
                     break;
                 }
                 let reply = names
-                    .reply(&self.upload.make_contiguous()[2..n + 2], now)
+                    .request(
+                        self.flow,
+                        crate::Network::Tcp,
+                        &self.upload.make_contiguous()[2..n + 2],
+                        now,
+                    )
                     .ok_or(ErrorKind::InvalidData)?;
                 self.upload.drain(..n + 2);
-                self.download.extend((reply.len() as u16).to_be_bytes());
-                self.download.extend(reply);
-                out.stats.dns_questions += 1;
+                match reply {
+                    Response::Ready(data) => self.dns_reply(data, out),
+                    Response::Waiting(ticket) => self.dns_ticket = Some(ticket),
+                }
             }
-            if self.input_fin && self.download.len() <= WINDOW - 512 {
+            if self.dns_ticket.is_none() && self.input_fin && self.download.len() <= WINDOW - 4096 {
                 if !self.upload.is_empty() {
                     return Err(ErrorKind::UnexpectedEof.into());
                 }
                 self.upload_closed = true;
                 self.eof = true;
             }
+        }
+        Ok(())
+    }
+
+    fn dns_reply(&mut self, data: Vec<u8>, out: &mut Output<'_>) {
+        self.download.extend((data.len() as u16).to_be_bytes());
+        self.download.extend(data);
+        out.stats.dns_questions += 1;
+    }
+
+    pub fn complete_dns(
+        &mut self,
+        ticket: u64,
+        data: Vec<u8>,
+        dns: &mut Dns<'_>,
+        now: Instant,
+        out: &mut Output<'_>,
+    ) -> io::Result<()> {
+        if self.dns_ticket == Some(ticket) {
+            self.dns_ticket = None;
+            self.dns_reply(data, out);
+            self.flush(dns, now, out)?;
+            self.transmit(now, out);
         }
         Ok(())
     }
@@ -255,7 +289,7 @@ impl Session {
     pub fn input(
         &mut self,
         seg: Segment<'_>,
-        names: &mut Names,
+        names: &mut Dns<'_>,
         now: Instant,
         out: &mut Output<'_>,
     ) -> io::Result<bool> {
@@ -364,7 +398,7 @@ impl Session {
         &mut self,
         ready: &Ready,
         buf: &mut [u8],
-        names: &mut Names,
+        names: &mut Dns<'_>,
         now: Instant,
         out: &mut Output<'_>,
     ) -> io::Result<bool> {

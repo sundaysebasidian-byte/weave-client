@@ -73,7 +73,7 @@ class Engine:
 class Dns(socketserver.BaseRequestHandler):
     def handle(self):
         q, server = self.request
-        assert q[12:] == b"\x04item\x04test\0\0\1\0\1"
+        assert q[12:17] == self.server.label and q[17:] == b"\x04test\0\0\1\0\1"
         self.server.names += 1
         server.sendto(q[:2] + b"\x81\x80\0\1\0\1" + q[8:] +
                       bytes([192, 12, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 127, 0, 0, 1]), self.client_address)
@@ -383,6 +383,14 @@ def traffic(version, tcp_port, udp_port):
     assert reply[:2] == q[:2] and reply[2:8] == b"\x81\x80\0\1\0\1" and reply[12:len(q)] == q[12:]
     addr = str(ipaddress.ip_address(reply[-width:]))
     print(f"TUN_DNS v{version} {addr}", flush=True)
+    real = q[:13] + b"real" + q[17:-4] + b"\0\1\0\1"
+    with socket.socket(family, socket.SOCK_DGRAM) as client:
+        client.settimeout(LIMIT)
+        client.connect((dns, 53))
+        client.send(real)
+        actual = client.recv(512)
+        assert actual[12:len(real)] == real[12:] and actual[-4:] == b"\x7f\0\0\1"
+    print(f"TUN_DNS_REAL v{version} split=ok", flush=True)
     with socket.create_connection((dns, 53), timeout=LIMIT) as client:
         frame = struct.pack("!H", len(q)) + q
         client.sendall(frame[:1])
@@ -423,9 +431,11 @@ def main():
             raise RuntimeError("desktop device test requires a disposable runner")
         adapter = stack.enter_context({"Linux": linux, "Darwin": macos, "Windows": windows}[system]())
         dns = stack.enter_context(fixture(socketserver.UDPServer, Dns))
+        other = stack.enter_context(fixture(socketserver.UDPServer, Dns))
+        dns.label, other.label = b"\4item", b"\4real"
         tcp = stack.enter_context(fixture(socketserver.ThreadingTCPServer, Tcp))
         udp = stack.enter_context(fixture(socketserver.UDPServer, Udp))
-        rules = f"DNS,127.0.0.1:{dns.server_address[1]},A\nDOMAIN,item.test,DIRECT\nMATCH,REJECT".encode()
+        rules = f"DNS,127.0.0.1:{dns.server_address[1]},A\nDNS-REAL,+.real.test\nDNS-POLICY,real.test,127.0.0.1:{other.server_address[1]},A\nDOMAIN,item.test,DIRECT\nMATCH,REJECT".encode()
         engine = Engine(rules)
         stack.callback(engine.close)
         assert engine.apply(b"MATCH,bad") == -1
@@ -439,7 +449,7 @@ def main():
         assert stats.active_tcp == stats.connecting == stats.failed == stats.overloaded == 0
         assert stats.tcp_uploaded == count + 4 * 29 and stats.tcp_downloaded == count + 12*BURSTS
         assert stats.udp_sent == stats.udp_received == 14+2*SAMPLES and stats.udp_dropped == 0
-        assert stats.dns_questions == 6 and dns.names == 1
+        assert stats.dns_questions == 8 and dns.names == other.names == 1
         assert engine.apply(b"MATCH,REJECT") == 0
         assert engine.stats().active_udp == 0
         print("TUN_DEVICE_OK", platform.system(), "ipv4 ipv6 dns tcp udp reload")

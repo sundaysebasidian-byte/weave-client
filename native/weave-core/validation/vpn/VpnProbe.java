@@ -134,6 +134,16 @@ public final class VpnProbe extends Activity {
             socket.setSoTimeout(WAIT);
             socket.connect(dns, 53);
             response = exchange(socket, q);
+            byte[] real = q.clone();
+            real[13] = 'r';
+            real[14] = 'e';
+            real[15] = 'a';
+            real[16] = 'l';
+            real[24] = 1;
+            byte[] actual = exchange(socket, real);
+            require(actual.length == 43 && Arrays.equals(Arrays.copyOfRange(actual, 39, 43),
+                new byte[]{127,0,0,1}), "real DNS");
+            Log.i(TAG, "TUN_DNS_REAL v" + (v6 ? 6 : 4));
         }
         require(response.length == q.length + (v6 ? 28 : 16) && response[7] == 1, "virtual DNS");
         InetAddress mapped = InetAddress.getByAddress(Arrays.copyOfRange(response,
@@ -185,16 +195,18 @@ public final class VpnProbe extends Activity {
             tcp.setSoTimeout(WAIT);
             udp.setSoTimeout(WAIT);
             Future<?> resolve = tasks.submit(() -> {
-                DatagramPacket query = new DatagramPacket(new byte[512], 512);
-                dns.receive(query);
-                require(query.getLength() == 27 && query.getData()[24] == 1, "A question");
-                byte[] answer = Arrays.copyOf(query.getData(), 43);
-                answer[2] = (byte)129;
-                answer[3] = (byte)128;
-                answer[7] = 1;
-                byte[] rr = {(byte)192,12,0,1,0,1,0,0,0,60,0,4,127,0,0,1};
-                System.arraycopy(rr, 0, answer, 27, rr.length);
-                dns.send(new DatagramPacket(answer, answer.length, query.getSocketAddress()));
+                for (int i = 0; i < 2; i++) {
+                    DatagramPacket query = new DatagramPacket(new byte[512], 512);
+                    dns.receive(query);
+                    require(query.getLength() == 27 && query.getData()[24] == 1, "A question");
+                    byte[] answer = Arrays.copyOf(query.getData(), 43);
+                    answer[2] = (byte)129;
+                    answer[3] = (byte)128;
+                    answer[7] = 1;
+                    byte[] rr = {(byte)192,12,0,1,0,1,0,0,0,60,0,4,127,0,0,1};
+                    System.arraycopy(rr, 0, answer, 27, rr.length);
+                    dns.send(new DatagramPacket(answer, answer.length, query.getSocketAddress()));
+                }
                 return null;
             });
             Future<?> datagrams = tasks.submit(() -> {
@@ -219,7 +231,7 @@ public final class VpnProbe extends Activity {
                 }
                 return null;
             });
-            String rules = "DNS,127.0.0.1:" + dns.getLocalPort() + ",A\nDOMAIN,item.test,DIRECT\nMATCH,REJECT";
+            String rules = "DNS,127.0.0.1:" + dns.getLocalPort() + ",A\nDNS-REAL,+.real.test\nDOMAIN,item.test,DIRECT\nMATCH,REJECT";
             long handle = open(rules.getBytes(StandardCharsets.US_ASCII));
             require(handle != 0, "engine open");
             AtomicBoolean stop = new AtomicBoolean();
@@ -245,7 +257,7 @@ public final class VpnProbe extends Activity {
                     Log.i(TAG, "TUN_STATS " + Arrays.toString(stats));
                 }
             }
-            long[] expected = {0, 0, 0, 0, 2L * SIZE + 116, 2L * SIZE + 2, 14, 14, 0, 6};
+            long[] expected = {0, 0, 0, 0, 2L * SIZE + 116, 2L * SIZE + 2, 14, 14, 0, 8};
             require(Arrays.equals(Arrays.copyOf(stats, expected.length), expected), "counts");
         } finally {
             tasks.shutdownNow();

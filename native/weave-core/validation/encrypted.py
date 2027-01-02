@@ -201,12 +201,15 @@ def linux(port, ca):
 def run(directory, server):
     port = server.server_port
     ca = directory / "lab.der"
-    if sys.argv[1:] == ["android"]:
+    if sys.argv[1:] in (["android"], ["android-loopback"]):
         guest = "/data/local/tmp"
-        mapping = "tcp:" + str(port)
-        subprocess.run(["adb", "reverse", mapping, mapping], check=True)
+        direct = sys.argv[1] == "android-loopback"
+        if not direct:
+            mapping = "tcp:" + str(port)
+            subprocess.run(["adb", "reverse", mapping, mapping], check=True)
         subprocess.run(["adb", "push", ca, guest + "/lab.der"], check=True)
-        command = ["adb", "shell", f"WEAVE_TLS_CYCLES={CYCLES}", f"CLASSPATH={guest}/classes.dex", "app_process", "/system/bin",
+        print("TLS_EMULATOR_TRANSPORT", "host-loopback" if direct else "adb-reverse", flush=True)
+        command = ["adb", "shell", f"WEAVE_EMULATOR_LOOPBACK={int(direct)}", f"WEAVE_TLS_CYCLES={CYCLES}", f"CLASSPATH={guest}/classes.dex", "app_process", "/system/bin",
                    "WeaveProbe", guest + "/libweave_lab.so", guest + "/libprobe.so",
                    str(port), guest + "/lab.der"]
     elif platform.system() == "Windows":
@@ -231,7 +234,7 @@ if __name__ == "__main__":
         finally:
             server.shutdown()
             print("TLS_FIXTURE", dict(server.counts), flush=True)
-        expected = 9 + 12 + CYCLES
+        expected = 9 + 13 + CYCLES
         handshakes = server.counts.pop("authenticated")
         span = 30 if CYCLES % 60 == 0 else 1
         assert 6 + CYCLES // span <= handshakes <= 38 + 2*CYCLES // span

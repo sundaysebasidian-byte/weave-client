@@ -12,8 +12,8 @@ use crate::{
     wire::{self, Target},
     Network, Policy, Shared,
 };
-use dial::{Connected, Dialers, Job};
-use names::Names;
+use dial::{Connected, Dialers, Job, Work};
+use names::{Dns, Names, Response};
 use packet::{Flow, Segment, Transport, ACK, RST, SYN};
 use std::collections::HashMap;
 use std::io::{self, ErrorKind};
@@ -343,13 +343,17 @@ impl Engine {
         let until = now + wire::HANDSHAKE;
         self.next = self.next.wrapping_add(1);
         let ticket = self.next;
-        if !self.dialers.submit(Job {
-            key,
-            ticket,
-            policy,
-            target,
-            until,
-        }) {
+        if self
+            .dialers
+            .submit(Job {
+                key,
+                ticket,
+                policy,
+                work: Work::Dial(target),
+                until,
+            })
+            .is_err()
+        {
             out.stats.overloaded += 1;
             return false;
         }
@@ -367,11 +371,18 @@ impl Engine {
 
     fn datagram(&mut self, key: Flow, data: &[u8], now: Instant, out: &mut Output<'_>) {
         if key.remote.port() == 53 {
-            if let Some(reply) = self.names.reply(data, now) {
-                out.stats.dns_questions += 1;
-                out.udp(key, &reply);
-            } else {
-                out.stats.invalid += 1;
+            let mut dns = Dns {
+                names: &mut self.names,
+                shared: &self.shared,
+                workers: &mut self.dialers,
+            };
+            match dns.request(key, Network::Udp, data, now) {
+                Some(Response::Ready(reply)) => {
+                    out.stats.dns_questions += 1;
+                    out.udp(key, &reply);
+                }
+                Some(Response::Waiting(_)) => (),
+                None => out.stats.invalid += 1,
             }
             return;
         }
@@ -412,7 +423,12 @@ impl Engine {
         out: &mut Output<'_>,
     ) -> io::Result<()> {
         if let Some(tcp) = self.tcp.get_mut(&key) {
-            match tcp.input(seg, &mut self.names, now, out) {
+            let mut dns = Dns {
+                names: &mut self.names,
+                shared: &self.shared,
+                workers: &mut self.dialers,
+            };
+            match tcp.input(seg, &mut dns, now, out) {
                 Ok(true) => return Ok(()),
                 Ok(false) => (),
                 Err(_) => {
@@ -453,6 +469,36 @@ impl Engine {
     fn complete(&mut self, now: Instant, out: &mut Output<'_>) -> io::Result<()> {
         while let Some(done) = self.dialers.next() {
             let id = done.key;
+            if let Ok(Connected::Dns(resolved)) = done.result {
+                let live = resolved.generation.as_ptr()
+                    == Arc::as_ptr(&self.shared.policy.read().unwrap());
+                let answer = resolved.answer.as_ref().filter(|_| live);
+                let data = resolved.query.reply(answer, now);
+                match id.1 {
+                    Network::Udp => {
+                        out.stats.dns_questions += 1;
+                        out.udp(id.0, &data);
+                    }
+                    Network::Tcp => {
+                        if let Some(tcp) = self.tcp.get_mut(&id.0) {
+                            let mut dns = Dns {
+                                names: &mut self.names,
+                                shared: &self.shared,
+                                workers: &mut self.dialers,
+                            };
+                            if tcp
+                                .complete_dns(done.ticket, data, &mut dns, now, out)
+                                .is_err()
+                            {
+                                out.stats.failed += 1;
+                                tcp.reset(out);
+                                self.tcp.remove(&id.0);
+                            }
+                        }
+                    }
+                }
+                continue;
+            }
             if !self
                 .pending
                 .get(&id)
@@ -578,16 +624,21 @@ impl Engine {
             }
             true
         });
-        self.tcp.retain(|_, tcp| {
-            match tcp.poll(ready, &mut self.buffer, &mut self.names, now, out) {
+        let mut dns = Dns {
+            names: &mut self.names,
+            shared: &self.shared,
+            workers: &mut self.dialers,
+        };
+        self.tcp.retain(
+            |_, tcp| match tcp.poll(ready, &mut self.buffer, &mut dns, now, out) {
                 Ok(keep) => keep,
                 Err(_) => {
                     out.stats.failed += 1;
                     tcp.reset(out);
                     false
                 }
-            }
-        });
+            },
+        );
         self.complete(now, out)
     }
 }

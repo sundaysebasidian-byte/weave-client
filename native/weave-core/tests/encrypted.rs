@@ -386,3 +386,31 @@ fn unrelated_misses_share_a_bounded_handshake_budget() {
         assert!(stats.tls_idle <= 4);
     }
 }
+
+#[test]
+fn identical_split_dns_routes_reuse_the_authenticated_endpoint() {
+    let cfg=format!("DNS,127.0.0.1:9443,DUAL,{DOT}\nDNS-POLICY,+.first.test,127.0.0.1:9443,DUAL,{DOT}\nDNS-POLICY,*.second.test,127.0.0.1:9443,DUAL,{DOT}\nDNS-POLICY,other.test,127.0.0.1:9443,A,{DOH}\nMATCH,REJECT");
+    let p = Policy::compile_with_tls(&cfg, Some(Arc::new(Fixture("")))).unwrap();
+    let r = p.resolver().unwrap();
+    for name in [
+        "base.test",
+        "first.test",
+        "a.second.test",
+        "b.first.test",
+        "other.test",
+    ] {
+        r.resolve(name).unwrap();
+    }
+    let s = r.stats();
+    assert_eq!(
+        (
+            s.dot_queries,
+            s.dot_pipelined,
+            s.doh_queries,
+            s.tls_opened,
+            s.tls_reused,
+            s.tls_idle
+        ),
+        (8, 4, 1, 2, 3, 2)
+    );
+}

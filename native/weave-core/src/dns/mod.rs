@@ -1,6 +1,7 @@
-//! Opt-in stub resolver. One upstream, one bounded cache per policy generation.
+//! Opt-in stub resolver. A single bounded cache per policy generation, including split DNS.
 mod packet;
-pub(crate) use packet::local_question;
+pub(crate) use packet::{local_question, Question};
+mod routes;
 mod secure;
 use packet::{Reply, A, AAAA};
 pub use secure::{DnsTls, TlsStream};
@@ -11,7 +12,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 const CAPACITY: usize = 512;
-const TIMEOUT: Duration = Duration::from_secs(2);
+pub(crate) const TIMEOUT: Duration = Duration::from_secs(2);
 
 #[derive(Clone, Copy, Default, Debug)]
 pub struct DnsStats {
@@ -41,6 +42,7 @@ pub struct DnsStats {
 pub(crate) struct Answer {
     pub ips: Arc<[IpAddr]>,
     pub expires: Instant,
+    pub nxdomain: bool,
 }
 
 type Flight = OnceLock<Result<Answer, ErrorKind>>;
@@ -52,14 +54,13 @@ struct State {
     stats: DnsStats,
 }
 
-pub struct Resolver {
+struct Upstream {
     server: SocketAddr,
     secure: Option<secure::Secure>,
     kind: Option<u16>,
-    state: Mutex<State>,
 }
 
-impl Resolver {
+impl Upstream {
     pub(crate) fn new(
         server: SocketAddr,
         mode: &str,
@@ -83,6 +84,37 @@ impl Resolver {
                 Some(secure::Secure::parse(options, tls?)?)
             },
             kind,
+        })
+    }
+
+    fn same(&self, other: &Self) -> bool {
+        self.server == other.server
+            && self.kind == other.kind
+            && self.secure.as_ref().map(secure::Secure::identity)
+                == other.secure.as_ref().map(secure::Secure::identity)
+    }
+}
+
+pub struct Resolver {
+    upstreams: Vec<Upstream>,
+    routes: routes::Patterns<usize>,
+    real: routes::Patterns<()>,
+    hosts: HashMap<String, Arc<[IpAddr]>>,
+    state: Mutex<State>,
+}
+
+impl Resolver {
+    pub(crate) fn new(
+        server: SocketAddr,
+        mode: &str,
+        options: &[&str],
+        tls: Option<Arc<dyn DnsTls>>,
+    ) -> Option<Self> {
+        Some(Self {
+            upstreams: vec![Upstream::new(server, mode, options, tls)?],
+            routes: routes::Patterns::default(),
+            real: routes::Patterns::default(),
+            hosts: HashMap::new(),
             state: Mutex::default(),
         })
     }
@@ -95,8 +127,10 @@ impl Resolver {
             ..state.stats
         };
         drop(state);
-        if let Some(secure) = &self.secure {
-            secure.stats(&mut stats);
+        for endpoint in &self.upstreams {
+            if let Some(secure) = &endpoint.secure {
+                secure.stats(&mut stats);
+            }
         }
         stats
     }
@@ -109,15 +143,39 @@ impl Resolver {
     }
 
     pub(crate) fn lookup(&self, name: &str) -> io::Result<Answer> {
-        let mut state = self.state.lock().unwrap();
-        if let Some(hit) = state
+        found(self.lookup_before(name, Instant::now() + TIMEOUT)?)
+    }
+
+    fn fixed(&self, name: &str) -> Option<Answer> {
+        self.hosts.get(name).map(|ips| Answer {
+            ips: ips.clone(),
+            expires: Instant::now() + Duration::from_secs(60),
+            nxdomain: false,
+        })
+    }
+
+    pub(crate) fn cached(&self, name: &str) -> Option<Answer> {
+        self.fixed(name)
+            .or_else(|| Self::cached_record(&mut self.state.lock().unwrap(), name))
+    }
+
+    fn cached_record(state: &mut State, name: &str) -> Option<Answer> {
+        let hit = state
             .records
             .get(name)
-            .filter(|a| a.expires > Instant::now())
-            .cloned()
-        {
-            state.stats.hits += 1;
-            return found(hit);
+            .filter(|a| a.expires > Instant::now())?
+            .clone();
+        state.stats.hits += 1;
+        Some(hit)
+    }
+
+    pub(crate) fn lookup_before(&self, name: &str, deadline: Instant) -> io::Result<Answer> {
+        if let Some(answer) = self.fixed(name) {
+            return Ok(answer);
+        }
+        let mut state = self.state.lock().unwrap();
+        if let Some(hit) = Self::cached_record(&mut state, name) {
+            return Ok(hit);
         }
         state.records.remove(name);
         let (flight, owner) = if let Some(existing) = state.flights.get(name).cloned() {
@@ -135,7 +193,15 @@ impl Resolver {
         drop(state);
         // Unrelated names can resolve while this query is waiting for the network.
         let result = flight
-            .get_or_init(|| self.query(name).map_err(|e| e.kind()))
+            .get_or_init(|| {
+                let upstream = &self.upstreams[self.routes.get(name).unwrap_or(0)];
+                Query {
+                    upstream,
+                    state: &self.state,
+                }
+                .query(name, deadline)
+                .map_err(|e| e.kind())
+            })
             .clone();
         if owner {
             let mut state = self.state.lock().unwrap();
@@ -159,49 +225,64 @@ impl Resolver {
                 _ => (),
             }
         }
-        found(result?)
+        Ok(result?)
     }
+}
 
-    fn query(&self, name: &str) -> io::Result<Answer> {
+struct Query<'a> {
+    upstream: &'a Upstream,
+    state: &'a Mutex<State>,
+}
+
+impl Query<'_> {
+    fn query(&self, name: &str, deadline: Instant) -> io::Result<Answer> {
         let start = Instant::now();
-        let deadline = start + TIMEOUT;
-        let (ips, ttl) = if let Some(kind) = self.kind {
+        let (ips, ttl, nxdomain) = if let Some(kind) = self.upstream.kind {
             self.family(name, kind, deadline)?
         } else {
-            let (v4, v6) = if let Some(dot) = self.secure.as_ref().filter(|s| s.path.is_none()) {
-                {
-                    let mut state = self.state.lock().unwrap();
-                    state.stats.dot_queries += 2;
-                    state.stats.dot_pipelined += 1;
-                }
-                let [a, b] = dot.pair(self.server, name, deadline)?;
-                (self.follow(a, A, deadline), self.follow(b, AAAA, deadline))
-            } else {
-                std::thread::scope(|scope| {
-                    let v6 = std::thread::Builder::new()
-                        .name("weave-aaaa".into())
-                        .stack_size(256 * 1024)
-                        .spawn_scoped(scope, || self.family(name, AAAA, deadline))?;
-                    let v4 = self.family(name, A, deadline);
-                    Ok::<_, io::Error>((v4, v6.join().unwrap()))
-                })?
-            };
+            let (v4, v6) =
+                if let Some(dot) = self.upstream.secure.as_ref().filter(|s| s.path.is_none()) {
+                    {
+                        let mut state = self.state.lock().unwrap();
+                        state.stats.dot_queries += 2;
+                        state.stats.dot_pipelined += 1;
+                    }
+                    let [a, b] = dot.pair(self.upstream.server, name, deadline)?;
+                    (self.follow(a, A, deadline), self.follow(b, AAAA, deadline))
+                } else {
+                    std::thread::scope(|scope| {
+                        let v6 = std::thread::Builder::new()
+                            .name("weave-aaaa".into())
+                            .stack_size(256 * 1024)
+                            .spawn_scoped(scope, || self.family(name, AAAA, deadline))?;
+                        let v4 = self.family(name, A, deadline);
+                        Ok::<_, io::Error>((v4, v6.join().unwrap()))
+                    })?
+                };
             match (v4, v6) {
-                (Ok((mut a, t)), Ok((b, u))) => {
+                (Ok((mut a, t, n4)), Ok((b, u, n6))) => {
                     a.extend(b);
-                    (a, t.min(u))
+                    (a, t.min(u), n4 && n6)
                 }
-                (Ok((ips, _)), Err(_)) | (Err(_), Ok((ips, _))) if !ips.is_empty() => (ips, 0),
+                (Ok((ips, ..)), Err(_)) | (Err(_), Ok((ips, ..))) if !ips.is_empty() => {
+                    (ips, 0, false)
+                }
                 (Err(e), _) | (_, Err(e)) => return Err(e),
             }
         };
         Ok(Answer {
             ips: ips.into(),
             expires: start + Duration::from_secs(ttl.into()),
+            nxdomain,
         })
     }
 
-    fn family(&self, name: &str, kind: u16, deadline: Instant) -> io::Result<(Vec<IpAddr>, u32)> {
+    fn family(
+        &self,
+        name: &str,
+        kind: u16,
+        deadline: Instant,
+    ) -> io::Result<(Vec<IpAddr>, u32, bool)> {
         self.follow(self.exchange(name, kind, deadline)?, kind, deadline)
     }
 
@@ -210,12 +291,14 @@ impl Resolver {
         mut reply: Reply,
         kind: u16,
         deadline: Instant,
-    ) -> io::Result<(Vec<IpAddr>, u32)> {
+    ) -> io::Result<(Vec<IpAddr>, u32, bool)> {
         let mut ttl = 3600;
         for depth in 0..=8 {
             match reply {
-                Reply::Answer(ips, seconds) => return Ok((ips, ttl.min(seconds))),
-                Reply::Negative(seconds) => return Ok((Vec::new(), ttl.min(seconds).min(60))),
+                Reply::Answer(ips, seconds) => return Ok((ips, ttl.min(seconds), false)),
+                Reply::Negative(seconds, nx) => {
+                    return Ok((Vec::new(), ttl.min(seconds).min(60), nx))
+                }
                 Reply::Alias(alias, seconds) if depth < 8 => {
                     ttl = ttl.min(seconds);
                     reply = self.exchange(&alias, kind, deadline)?;
@@ -228,7 +311,7 @@ impl Resolver {
     }
 
     fn exchange(&self, name: &str, kind: u16, deadline: Instant) -> io::Result<Reply> {
-        if let Some(secure) = &self.secure {
+        if let Some(secure) = &self.upstream.secure {
             let id = if secure.path.is_some() {
                 self.state.lock().unwrap().stats.doh_queries += 1;
                 [0, 0]
@@ -236,16 +319,16 @@ impl Resolver {
                 self.state.lock().unwrap().stats.dot_queries += 1;
                 crate::random::bytes()?
             };
-            return secure.exchange(self.server, id, name, kind, deadline);
+            return secure.exchange(self.upstream.server, id, name, kind, deadline);
         }
         let id = crate::random::bytes()?;
         let q = packet::question(id, name, kind);
-        let udp = if self.server.is_ipv4() {
+        let udp = if self.upstream.server.is_ipv4() {
             UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0))?
         } else {
             UdpSocket::bind((Ipv6Addr::UNSPECIFIED, 0))?
         };
-        udp.connect(self.server)?;
+        udp.connect(self.upstream.server)?;
         udp.set_write_timeout(Some(remaining(deadline)?))?;
         self.state.lock().unwrap().stats.udp_queries += 1;
         udp.send(&q)?;
@@ -266,7 +349,7 @@ impl Resolver {
             break;
         }
         self.state.lock().unwrap().stats.tcp_queries += 1;
-        let mut tcp = TcpStream::connect_timeout(&self.server, remaining(deadline)?)?;
+        let mut tcp = TcpStream::connect_timeout(&self.upstream.server, remaining(deadline)?)?;
         tcp.set_write_timeout(Some(remaining(deadline)?))?;
         let mut framed = (q.len() as u16).to_be_bytes().to_vec();
         framed.extend(q);

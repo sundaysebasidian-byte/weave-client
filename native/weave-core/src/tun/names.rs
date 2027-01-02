@@ -1,6 +1,9 @@
 //! Map virtual addresses back to names before routing. Never hand out one
 //! client's cached address to a different name while its lease is active.
-use crate::policy::Host;
+use super::dial::{Dialers, Job, Work};
+use super::packet::Flow;
+use crate::dns::{Answer, Question};
+use crate::{policy::Host, Network, Policy, Shared};
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::sync::Arc;
@@ -27,6 +30,7 @@ struct Lease {
 
 pub(super) struct Names {
     next: u16,
+    request_id: u64,
     hosts: HashMap<Arc<str>, u16>,
     leases: HashMap<u16, Lease>,
 }
@@ -34,6 +38,7 @@ impl Names {
     pub fn new() -> Self {
         Self {
             next: FIRST,
+            request_id: 0,
             hosts: HashMap::new(),
             leases: HashMap::new(),
         }
@@ -88,12 +93,13 @@ impl Names {
         Some(Host::Name(lease.name.to_string()))
     }
 
+    #[cfg(test)]
     pub fn reply(&mut self, message: &[u8], now: Instant) -> Option<Vec<u8>> {
-        let q = crate::dns::local_question(message)?;
-        let mut out = Vec::with_capacity(q.wire.len() + 39);
-        out.extend_from_slice(q.wire);
-        out[2] |= 0x80;
-        out[3] = 0x80 | (out[3] & 0x10);
+        Some(self.virtual_reply(crate::dns::local_question(message)?, now))
+    }
+
+    fn virtual_reply(&mut self, q: Question<'_>, now: Instant) -> Vec<u8> {
+        let mut out = header(q.wire);
         if matches!(q.kind, 1 | 28) {
             if let Some(id) = self.assign(q.name, now) {
                 out[7] = 1;
@@ -112,13 +118,140 @@ impl Names {
         } else if !matches!(q.kind, 64 | 65) {
             out[3] |= 4; // NOTIMP
         }
-        if let Some(flags) = q.opt {
-            out.extend([0, 0, 41, 4, 208, 0, 0]);
-            out.extend(flags.to_be_bytes());
-            out.extend([0, 0]);
-        }
-        Some(out)
+        extension(out, q.opt)
     }
+}
+
+fn header(wire: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(wire.len() + 39);
+    out.extend_from_slice(wire);
+    out[2] |= 0x80;
+    out[3] = 0x80 | (out[3] & 0x10);
+    out
+}
+
+fn extension(mut out: Vec<u8>, opt: Option<u16>) -> Vec<u8> {
+    if let Some(flags) = opt {
+        out.extend([0, 0, 41, 4, 208, 0, 0]);
+        out.extend(flags.to_be_bytes());
+        out.extend([0, 0]);
+    }
+    out
+}
+
+pub(super) struct Real {
+    pub name: String,
+    kind: u16,
+    wire: Vec<u8>,
+    opt: Option<u16>,
+    limit: usize,
+}
+
+impl Real {
+    fn new(q: Question<'_>, network: Network) -> Self {
+        Self {
+            name: q.name,
+            kind: q.kind,
+            wire: header(q.wire),
+            opt: q.opt,
+            limit: if network == Network::Udp {
+                q.udp_limit
+            } else {
+                4094
+            },
+        }
+    }
+
+    pub fn reply(self, answer: Option<&Answer>, now: Instant) -> Vec<u8> {
+        let mut out = self.wire;
+        if let Some(answer) = answer {
+            if answer.nxdomain {
+                out[3] |= 3;
+            }
+            let ttl = answer.expires.saturating_duration_since(now).as_secs() as u32;
+            let end = out.len();
+            let reserve = if self.opt.is_some() { 11 } else { 0 };
+            for &ip in answer
+                .ips
+                .iter()
+                .filter(|ip| ip.is_ipv4() == (self.kind == 1))
+            {
+                let n = if ip.is_ipv4() { 4 } else { 16 };
+                if out.len() + 12 + n + reserve > self.limit {
+                    // Truncate the entire RRset. A TCP retry can receive all records.
+                    out[2] |= 2;
+                    out[7] = 0;
+                    out.truncate(end);
+                    break;
+                }
+                out[7] += 1;
+                out.extend([192, 12, 0, self.kind as u8, 0, 1]);
+                out.extend(ttl.to_be_bytes());
+                out.extend([0, n as u8]);
+                match ip {
+                    IpAddr::V4(addr) => out.extend(addr.octets()),
+                    IpAddr::V6(addr) => out.extend(addr.octets()),
+                }
+            }
+        } else {
+            out[3] |= 2;
+        }
+        extension(out, self.opt)
+    }
+}
+
+pub(super) enum Response {
+    Ready(Vec<u8>),
+    Waiting(u64),
+}
+
+pub(super) struct Dns<'a> {
+    pub names: &'a mut Names,
+    pub shared: &'a Shared,
+    pub workers: &'a mut Dialers,
+}
+
+impl Dns<'_> {
+    pub fn request(
+        &mut self,
+        flow: Flow,
+        network: Network,
+        message: &[u8],
+        now: Instant,
+    ) -> Option<Response> {
+        let q = crate::dns::local_question(message)?;
+        let policy = self.shared.policy.read().unwrap();
+        let resolver = policy
+            .resolver()
+            .filter(|r| matches!(q.kind, 1 | 28) && r.real_address(&q.name));
+        let Some(resolver) = resolver else {
+            return Some(Response::Ready(self.names.virtual_reply(q, now)));
+        };
+        let query = Real::new(q, network);
+        if let Some(answer) = resolver.cached(&query.name) {
+            return Some(Response::Ready(query.reply(Some(&answer), now)));
+        }
+        self.names.request_id = self.names.request_id.wrapping_add(1);
+        let ticket = self.names.request_id;
+        let job = Job {
+            key: (flow, network),
+            ticket,
+            policy: policy.clone(),
+            work: Work::Resolve(query),
+            until: now + crate::dns::TIMEOUT,
+        };
+        match self.workers.submit(job) {
+            Ok(()) => Some(Response::Waiting(ticket)),
+            Err(Work::Resolve(query)) => Some(Response::Ready(query.reply(None, now))),
+            Err(_) => unreachable!(),
+        }
+    }
+}
+
+pub(super) struct Resolved {
+    pub query: Real,
+    pub answer: Option<Answer>,
+    pub generation: std::sync::Weak<Policy>,
 }
 
 #[cfg(test)]

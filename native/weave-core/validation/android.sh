@@ -65,6 +65,9 @@ if [[ "${1:-}" == --endurance ]]; then
     exit 0
 fi
 python3 validation/encrypted.py android
+if [[ "${WEAVE_TLS_CYCLES:-0}" == 0 ]]; then
+    python3 validation/encrypted.py android-loopback
+fi
 cargo build --offline --locked --release --bin weave-core --target x86_64-linux-android \
     --manifest-path ../../.weave-previous/native/weave-core/Cargo.toml
 python3 validation/compare.py android

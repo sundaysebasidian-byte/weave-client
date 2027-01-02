@@ -91,15 +91,19 @@ impl Secure {
         })
     }
 
+    pub fn identity(&self) -> (&str, Option<&str>) {
+        (&self.name, self.path.as_deref())
+    }
+
     pub fn stats(&self, stats: &mut super::DnsStats) {
         let p = self.pool.lock().unwrap();
-        stats.tls_opened = p.opened;
-        stats.tls_reused = p.reused;
-        stats.tls_reconnected = p.reconnected;
-        stats.tls_idle = p.idle.len();
-        stats.tls_active = p.active;
-        stats.tls_peak = p.peak;
-        stats.tls_waits = p.waits;
+        stats.tls_opened += p.opened;
+        stats.tls_reused += p.reused;
+        stats.tls_reconnected += p.reconnected;
+        stats.tls_idle += p.idle.len();
+        stats.tls_active += p.active;
+        stats.tls_peak = stats.tls_peak.max(p.peak);
+        stats.tls_waits += p.waits;
     }
 
     fn acquire(&self, deadline: Instant) -> io::Result<Permit<'_>> {
@@ -253,7 +257,7 @@ impl Secure {
         remaining(deadline)?;
         let mut reply = packet::decode(&body, id, name, kind)?;
         match &mut reply {
-            Reply::Answer(_, ttl) | Reply::Negative(ttl) | Reply::Alias(_, ttl) => {
+            Reply::Answer(_, ttl) | Reply::Negative(ttl, _) | Reply::Alias(_, ttl) => {
                 *ttl = ttl.saturating_sub(age)
             }
             Reply::Truncated => return Err(invalid()),
