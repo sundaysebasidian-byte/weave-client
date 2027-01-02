@@ -24,7 +24,9 @@ private func openTLS(_ ip: UnsafePointer<CChar>?, _ port: UInt16, _ name: Unsafe
     let tls = NWProtocolTLS.Options()
     let options = tls.securityProtocolOptions
     let queue = DispatchQueue.global(qos: .userInitiated)
-    sec_protocol_options_set_tls_server_name(options, host)
+    if case .name = NWEndpoint.Host(host) {
+        sec_protocol_options_set_tls_server_name(options, host)
+    }
     sec_protocol_options_set_min_tls_protocol_version(options, .TLSv12)
     let root = fixtureRoot
     sec_protocol_options_set_verify_block(options, { _, trustObject, complete in

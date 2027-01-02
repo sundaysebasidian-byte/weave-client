@@ -6,8 +6,9 @@ use std::net::SocketAddr;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-/// Connect to the numeric endpoint, verify the chain and the supplied DNS name,
+/// Connect to the numeric endpoint, verify the chain and the supplied DNS name or IP,
 /// then write the request. The reader must enforce the same absolute deadline.
+/// IP identities require a matching iPAddress SAN and no TLS server_name.
 /// Do not redirect, resolve the name or retry in plaintext.
 pub trait DnsTls: Send + Sync {
     fn request(
@@ -77,12 +78,11 @@ impl Secure {
             }
             _ => return None,
         };
-        let crate::policy::Host::Name(name) = crate::policy::Host::parse(name)? else {
-            return None;
+        let name = match crate::policy::Host::parse(name)? {
+            crate::policy::Host::Name(host) if !host.contains('_') => host,
+            crate::policy::Host::Ip(ip) => ip.to_string(),
+            _ => return None,
         };
-        if name.contains('_') {
-            return None;
-        }
         Some(Self {
             name,
             path,
@@ -257,7 +257,12 @@ impl Secure {
 
     fn push_http(&self, out: &mut Vec<u8>, path: &str, port: u16, name: &str, kind: u16) {
         use std::io::Write;
-        write!(out, "POST {path} HTTP/1.1\r\nHost: {}", self.name).unwrap();
+        write!(out, "POST {path} HTTP/1.1\r\nHost: ").unwrap();
+        if self.name.contains(':') {
+            write!(out, "[{}]", self.name).unwrap();
+        } else {
+            out.extend(self.name.as_bytes());
+        }
         if port != 443 {
             write!(out, ":{port}").unwrap();
         }

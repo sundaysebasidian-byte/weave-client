@@ -86,7 +86,9 @@ public final class DnsTls {
             long connected = System.nanoTime();
             SSLSocket tls = (SSLSocket) factory.createSocket(raw, host, port, true);
             SSLParameters params = tls.getSSLParameters();
-            params.setServerNames(Collections.singletonList(new SNIHostName(host)));
+            // Rust sends only a validated DNS name or a canonical IP literal.
+            boolean literal = host.indexOf(':') >= 0 || host.chars().allMatch(c -> c == '.' || (c >= '0' && c <= '9'));
+            params.setServerNames(literal ? Collections.emptyList() : Collections.singletonList(new SNIHostName(host)));
             params.setEndpointIdentificationAlgorithm("HTTPS");
             tls.setSSLParameters(params);
             tls.setSoTimeout(remaining(deadline));

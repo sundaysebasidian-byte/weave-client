@@ -41,7 +41,7 @@ def contexts(directory):
     (directory / "extensions").write_text(
         "basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\n"
         "subjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid\n"
-        "extendedKeyUsage=serverAuth\nsubjectAltName=DNS:resolver.test,DNS:stall.test,DNS:untrusted.test\n"
+        "extendedKeyUsage=serverAuth\nsubjectAltName=DNS:resolver.test,DNS:stall.test,DNS:untrusted.test,IP:127.0.0.1,IP:::1\n"
     )
     openssl("req", "-config", "lab.cnf", "-new", "-newkey", "rsa:2048", "-nodes", "-keyout", "leaf.key",
             "-subj", "/CN=resolver.test", "-out", "leaf.csr")
@@ -73,7 +73,7 @@ class Handler(socketserver.BaseRequestHandler):
             try:
                 stream.do_handshake()
             except (ssl.SSLError, ConnectionError):
-                self.server.count(getattr(stream, "requested", "missing"))
+                self.server.count(getattr(stream, "requested", "missing") or "ip_rejected")
                 return
             with stream.makefile("rb") as src:
                 if stream.requested in ("wrong.test", "untrusted.test"):
@@ -86,19 +86,32 @@ class Handler(socketserver.BaseRequestHandler):
                     return
                 if stream.requested == "resolver.test":
                     self.server.count("authenticated")
+                received = False
                 while True:
                     try:
                         first = src.read(2)
-                    except ConnectionResetError:
-                        return
+                    except (ssl.SSLError, ConnectionResetError) as error:
+                        if stream.requested is not None and not isinstance(error, ConnectionResetError):
+                            raise
+                        first = b""
                     if not first:
+                        if not received and stream.requested is None:
+                            self.server.count("ip_rejected")
                         return
+                    if not received and stream.requested is None:
+                        self.server.count("ip_authenticated")
+                    received = True
                     http = first == b"PO"
                     if http:
                         assert src.readline() == b"ST /dns-query HTTP/1.1\r\n"
                         headers = dict(line.decode().strip().split(": ", 1)
                                        for line in iter(src.readline, b"\r\n"))
-                        assert headers["Host"] == f"{stream.requested}:{self.server.server_port}"
+                        if stream.requested is None:
+                            port = self.server.server_port
+                            assert headers["Host"] in (f"127.0.0.1:{port}", f"[::1]:{port}")
+                            self.server.count("ipv6_host" if headers["Host"].startswith("[") else "ipv4_host")
+                        else:
+                            assert headers["Host"] == f"{stream.requested}:{self.server.server_port}"
                         assert "Connection" not in headers
                         assert headers["Accept"] == headers["Content-Type"] == "application/dns-message"
                         n = int(headers["Content-Length"])
@@ -112,7 +125,9 @@ class Handler(socketserver.BaseRequestHandler):
                         self.server.count(stream.requested)
                         time.sleep(4)
                         return
-                    assert stream.requested == "resolver.test"
+                    assert stream.requested in ("resolver.test", None)
+                    if stream.requested is None:
+                        assert q[13:16] == b"ip-", "request disclosed after invalid IP identity"
                     kind = q[-3]
                     assert kind in (1, 28)
                     self.server.count(("DoH" if http else "DoT") + str(kind))
@@ -253,5 +268,6 @@ if __name__ == "__main__":
         handshakes = server.counts.pop("authenticated")
         span = 30 if CYCLES % 60 == 0 else 1
         assert 8 + CYCLES // span <= handshakes <= 38 + CYCLES // span
-        assert server.counts == {"DoH1": expected+16, "DoH28": expected, "DoT1": expected+16, "DoT28": expected,
+        assert server.counts == {"DoH1": expected+20, "DoH28": expected, "DoT1": expected+20, "DoT28": expected,
+                                 "ip_authenticated": 4, "ip_rejected": 2, "ipv4_host": 2, "ipv6_host": 2,
                                  "wrong.test": 2, "untrusted.test": 2, "stall.test": 2}

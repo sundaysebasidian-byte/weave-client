@@ -325,7 +325,19 @@ pub unsafe extern "C" fn weave_lab_probe_tls_v2(port: u16, tls: *const Callbacks
         encrypted_tunnel(unsafe { *tls }, port, proto, path);
         pair_latency(unsafe { *tls }, port, proto, path);
         burst(unsafe { *tls }, port, proto, path);
-        for name in ["wrong.test", "untrusted.test", "stall.test"] {
+        for identity in ["127.0.0.1", "::1"] {
+            assert_eq!(apply(identity, "A"), bound);
+            for name in ["ip-first.test", "ip-second.test"] {
+                connect(bound, dest, name, true);
+                drop(listener.accept().unwrap());
+            }
+            let s = stats();
+            assert_eq!(
+                (s.tls_opened, s.tls_reused, s.entries, s.errors),
+                (1, 1, 2, 0)
+            );
+        }
+        for name in ["wrong.test", "untrusted.test", "127.0.0.2", "stall.test"] {
             assert_eq!(apply(name, "A"), bound);
             let start = Instant::now();
             connect(bound, dest, "item.test", false);
@@ -339,6 +351,7 @@ pub unsafe extern "C" fn weave_lab_probe_tls_v2(port: u16, tls: *const Callbacks
                     .contains(&start.elapsed()));
             }
         }
+        println!("TLS_IP {proto} vpn=off v4=2 v6=2 opened=2 reused=2 mismatched_ip=rejected");
         println!("TLS_OK {proto} queries=18 hits=8 tcp=16 udp=1 wrong_name=rejected untrusted=rejected stall=bounded cleartext=0");
     }
     weave_lab_stop()

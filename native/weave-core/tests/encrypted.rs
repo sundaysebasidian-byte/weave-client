@@ -191,9 +191,21 @@ fn secure_configuration_requires_provider_and_explicit_identity() {
     let s = "DNS,[::1]:853,A,DOT,resolver.test\nMATCH,DIRECT";
     assert!(Policy::compile(s).is_err());
     assert!(Policy::compile_with_tls(s, Some(Arc::new(Fixture("")))).is_ok());
+    for id in ["127.0.0.1", "::1", "2001:db8::2"] {
+        for option in [format!("DOT,{id}"), format!("DOH,{id},/dns-query")] {
+            let cfg = format!("DNS,127.0.0.1:443,A,{option}\nMATCH,DIRECT");
+            assert!(
+                Policy::compile_with_tls(&cfg, Some(Arc::new(Fixture("")))).is_ok(),
+                "{cfg}"
+            );
+        }
+    }
     for kind in [
         "DOT",
-        "DOT,127.0.0.1",
+        "DOT,127.1",
+        "DOT,127.0.0.1.",
+        "DOT,::g",
+        "DOT,[::1]",
         "DOT,bad_host.test",
         "DOH,resolver.test",
         "DOH,resolver.test,//x",
