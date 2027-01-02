@@ -88,7 +88,8 @@ final class WindowPresence: ObservableObject {
         }
     }
 
-    /// The allocator keeps what a large parse or a closed window freed until it is asked.
+    /// The allocator keeps what a large parse or a closed window freed until it is asked. From macOS 26 on it
+    /// cannot be asked; there MallocSpaceEfficient in Info.plist has it give memory back by itself.
     nonisolated static func returnFreedMemory() { malloc_zone_pressure_relief(nil, 0) }
 
     // MARK: Dock

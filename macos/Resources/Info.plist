@@ -37,6 +37,12 @@
     <string>0.5.2</string>
     <key>CFBundleVersion</key>
     <string>22</string>
+    <!-- The allocator gives freed memory back to macOS instead of keeping it for the next burst. -->
+    <key>LSEnvironment</key>
+    <dict>
+        <key>MallocSpaceEfficient</key>
+        <string>1</string>
+    </dict>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <key>LSApplicationCategoryType</key>

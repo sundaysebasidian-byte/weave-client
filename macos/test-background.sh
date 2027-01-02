@@ -40,6 +40,8 @@ start() {
 defaults write io.weave.client.macos weave.macos.permission-guide -bool true
 start
 expect 'the window opens' 'dock window front'
+ps eww -p "$pid" | grep 'MallocSpaceEfficient=1' >/dev/null || { echo 'FAIL freed memory is kept: Info.plist did not reach the allocator' >&2; exit 1; }
+echo 'PASS the allocator gives freed memory back'
 sleep 3
 tell "$close_button"
 expect 'the close button leaves only the menu bar item' 'no-dock no-window behind'

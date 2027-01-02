@@ -45,15 +45,16 @@ import CryptoKit
 import Foundation
 let hex = Array(CommandLine.arguments[1].utf8)
 let key = Data(stride(from: 0, to: hex.count, by: 2).map { UInt8(String(decoding: hex[$0..<$0 + 2], as: UTF8.self), radix: 16)! })
-let nodes = (1...150).map { "  - {name: 'Node \($0)', type: http, server: \(CommandLine.arguments[3]), port: 18999}" }
-let library: [[String: Any]] = [["id": UUID().uuidString, "name": "Sample", "source": "", "nodeCount": 150, "updatedAt": 0,
+let count = Int(CommandLine.arguments[4])!
+let nodes = (1...count).map { "  - {name: 'Node \($0)', type: http, server: \(CommandLine.arguments[3]), port: 18999}" }
+let library: [[String: Any]] = [["id": UUID().uuidString, "name": "Sample", "source": "", "nodeCount": count, "updatedAt": 0,
                                 "payload": "proxies:\n" + nodes.joined(separator: "\n") + "\n"]]
 let sealed = try AES.GCM.seal(JSONSerialization.data(withJSONObject: library), using: SymmetricKey(data: key))
 try sealed.combined!.write(to: URL(fileURLWithPath: CommandLine.arguments[2]))
 SWIFT
 mkdir -p "$library"
 address="$(ipconfig getifaddr en0 || echo 127.0.0.1)"
-swift "$w/seed.swift" "$key" "$library/subscriptions.enc" "$address"
+swift "$w/seed.swift" "$key" "$library/subscriptions.enc" "$address" "${MEASURE_NODES:-150}"
 # A keychain of its own, so that its password is known and the apps can be allowed without a prompt.
 security create-keychain -p measure "$w/measure.keychain"
 security set-keychain-settings "$w/measure.keychain"
@@ -149,13 +150,11 @@ quit() {
 echo 'app,state,process,cpu_percent,footprint_mb' > "$out/processes.csv"
 for item in "$@"; do
   name="${item%%=*}"; app="${item#*=}"
-  environment=(--env WEAVE_MEASURE=1)
-  for setting in ${MEASURE_ENV:-}; do environment+=(--env "$setting"); done
   for state in ${MEASURE_STATES:-idle connected}; do
     [[ "$state" == connected && "$name" != Weave* ]] && continue
     defaults write io.weave.client.macos weave.macos.connect-at-launch -bool "$([[ "$state" == connected ]] && echo true || echo false)"
     defaults write io.weave.client.macos weave.macos.palette "$([[ "$name" == *painted ]] && echo sunrise || echo system)"
-    open "${environment[@]}" "$app"
+    open "$app"
     sleep 35
     measure "$name" "$state-window-open" "$app"
     if [[ "$name" == Weave* ]]; then sample "$(pgrep -n -f "$app/Contents/MacOS/WeaveMac")" 5 -file "$out/$name-$state.sample.txt" >/dev/null 2>&1 || true; fi
@@ -178,7 +177,7 @@ for item in "$@"; do
     if [[ -n "${MEASURE_CYCLES:-}" && "$name" == Weave* ]]; then
       # Opening, visiting every page and closing again must come back to the same size.
       for (( cycle = 1; cycle <= MEASURE_CYCLES; cycle++ )); do
-        open "${environment[@]}" "$app"; sleep 2; pages 0.6 "$name"
+        open "$app"; sleep 2; pages 0.6 "$name"
         osascript -e 'tell application "System Events" to keystroke "w" using command down' || true
         sleep 2
         echo "$name cycle $cycle $(megabytes "$(pgrep -n -f "$app/Contents/MacOS/WeaveMac")")"
