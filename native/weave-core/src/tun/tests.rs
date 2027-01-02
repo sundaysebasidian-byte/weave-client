@@ -939,3 +939,110 @@ fn virtual_pool_broadcast_stays_on_the_link_even_with_a_default_route() {
     tun.input(&packet, |_| panic!()).unwrap();
     assert_eq!((tun.stats().link_control, tun.stats().rejected), (1, 1));
 }
+
+#[test]
+fn queued_sessions_preserve_socket_identity_across_resets_and_reuse() {
+    use std::io::Write;
+    let listener = std::net::TcpListener::bind((LOCAL, 0)).unwrap();
+    let mut tun = Tun::new(Policy::compile("MATCH,DIRECT").unwrap(), 1500, 48).unwrap();
+    let mut sessions = Vec::new();
+    for pass in 0..3u8 {
+        let mut seqs = [None; 48];
+        for i in 0..48u16 {
+            let mut key = from_client(listener.local_addr().unwrap());
+            key.remote.set_port(14000 + i);
+            assert!(send(&mut tun, key, hello()).is_empty());
+            let reply = pump(&mut tun);
+            let syn = segment(&reply);
+            let (socket, _) = listener.accept().unwrap();
+            let ack = Segment {
+                seq: syn.ack,
+                ack: syn.seq.wrapping_add(1),
+                flags: ACK,
+                window: 65535,
+                mss: None,
+                data: &[],
+            };
+            assert!(send(&mut tun, key, ack).is_empty());
+            sessions.push((key, ack, socket));
+        }
+        // Leave queued writes, reads and out-of-order deletions interspersed.
+        for i in (0..48).map(|n| (n * 17) % 48) {
+            let (key, ack, peer) = &mut sessions[i];
+            if i % 3 == usize::from(pass) {
+                assert!(send(&mut tun, *key, Segment { flags: RST, ..*ack }).is_empty());
+            } else {
+                assert!(send(&mut tun, *key, *ack).is_empty());
+                peer.write_all(&[pass, i as u8]).unwrap();
+            }
+        }
+        let mut seen = 0;
+        let start = Instant::now();
+        while seen < 32 {
+            tun.poll(Duration::from_millis(100), |raw| {
+                let (key, Transport::Tcp(msg)) = packet::parse(raw).unwrap() else {
+                    panic!()
+                };
+                let i = usize::from(key.remote.port() - 14000);
+                assert_eq!(key, sessions[i].0);
+                assert_eq!(msg.data, &[pass, i as u8]);
+                assert!(seqs[i].replace(msg.ack).is_none());
+                seen += 1;
+            })
+            .unwrap();
+            assert!(start.elapsed() < WAIT);
+        }
+        tun.trim_memory();
+        for (i, (key, ack, _)) in sessions.drain(..).enumerate() {
+            if let Some(seq) = seqs[i] {
+                assert!(send(
+                    &mut tun,
+                    key,
+                    Segment {
+                        flags: RST,
+                        seq,
+                        ..ack
+                    }
+                )
+                .is_empty());
+            }
+        }
+        assert_eq!(tun.stats().active_tcp, 0);
+        tun.poll(Duration::ZERO, |_| panic!("closed session"))
+            .unwrap();
+    }
+    assert_eq!((tun.stats().tcp_downloaded, tun.stats().failed), (192, 0));
+}
+
+#[test]
+fn only_the_outstanding_syn_wakes_after_the_stream_table_shrinks() {
+    let mut tun = Tun::new(Policy::compile("MATCH,REJECT").unwrap(), 1500, 32).unwrap();
+    let mut resets = Vec::new();
+    for i in 0..32 {
+        let mut key = from_client("198.18.0.2:53".parse().unwrap());
+        key.remote.set_port(15000 + i);
+        let syn = send(&mut tun, key, hello());
+        let seq = segment(&syn[0]).ack;
+        resets.push((
+            key,
+            Segment {
+                seq,
+                flags: RST,
+                ..hello()
+            },
+        ));
+    }
+    tun.poll(Duration::ZERO, |_| panic!()).unwrap();
+    let (survivor, rst) = resets.swap_remove(15);
+    for (key, reset) in resets {
+        assert!(send(&mut tun, key, reset).is_empty());
+    }
+    tun.trim_memory();
+    let retry = pump(&mut tun);
+    assert_eq!(packet::parse(&retry).unwrap().0, survivor);
+    assert_eq!(segment(&retry).flags, SYN | ACK);
+    assert_eq!(tun.stats().tcp_retransmits, 1);
+    assert!(send(&mut tun, survivor, rst).is_empty());
+    tun.poll(Duration::ZERO, |_| panic!()).unwrap();
+    assert_eq!(tun.stats().active_tcp, 0);
+}

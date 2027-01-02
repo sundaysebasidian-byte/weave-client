@@ -1,5 +1,6 @@
 //! The client TCP leg terminates at the adapter. The independent outbound
 //! socket supplies its own congestion control, retransmissions and routing.
+mod table;
 use super::{
     names::{Dns, Response},
     packet::{Flow, Segment, ACK, FIN, PSH, RST, SYN},
@@ -11,6 +12,7 @@ use std::collections::VecDeque;
 use std::io::{self, ErrorKind, Read, Write};
 use std::net::{Shutdown, TcpStream};
 use std::time::{Duration, Instant};
+pub(super) use table::Table;
 
 const WINDOW: usize = u16::MAX as usize;
 // Wintun and utun have dedicated queues. Leave room on smaller TUN
@@ -37,6 +39,10 @@ pub(super) struct Session {
     flow: Flow,
     remote: Option<TcpStream>,
     interest: Interest,
+    #[cfg(unix)]
+    queued: Option<u16>,
+    #[cfg(unix)]
+    notified: bool,
     established: bool,
     dns_ticket: Option<u64>,
     next_in: u32,
@@ -95,6 +101,10 @@ impl Session {
             flow,
             remote,
             interest: Interest::default(),
+            #[cfg(unix)]
+            queued: None,
+            #[cfg(unix)]
+            notified: false,
             established: false,
             dns_ticket: None,
             next_in: syn.seq.wrapping_add(1),
@@ -506,7 +516,7 @@ impl Session {
             .saturating_sub(self.download.len())
     }
 
-    pub fn watch(&mut self, ready: &mut Ready) -> io::Result<Instant> {
+    fn watch(&mut self, ready: &mut Ready) -> io::Result<()> {
         if self.established {
             if let Some(socket) = &self.remote {
                 ready.stream(
@@ -517,18 +527,22 @@ impl Session {
                 )?;
             }
         }
-        if self.ack_pending || self.batched {
-            return Ok(Instant::now());
-        }
-        Ok(self
-            .idle
-            .min(self.retry.unwrap_or(self.idle))
-            .min(self.reclaim.unwrap_or(self.idle)))
+        Ok(())
     }
 
-    pub fn poll(
+    fn immediate(&self) -> bool {
+        self.ack_pending || self.batched
+    }
+
+    fn deadline(&self) -> Instant {
+        self.idle
+            .min(self.retry.unwrap_or(self.idle))
+            .min(self.reclaim.unwrap_or(self.idle))
+    }
+
+    fn poll(
         &mut self,
-        ready: &Ready,
+        signaled: bool,
         buf: &mut [u8],
         names: &mut Dns<'_>,
         now: Instant,
@@ -537,7 +551,6 @@ impl Session {
         if now >= self.idle {
             return Err(ErrorKind::TimedOut.into());
         }
-        let signaled = ready.stream_signaled(&self.interest);
         // A full frame was held only for coalescing. Attempt one nonblocking
         // flush before asking the OS to watch for actual write backpressure.
         if self.batched || signaled {

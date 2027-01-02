@@ -83,6 +83,15 @@ impl Ready {
         Ok(())
     }
 
+    #[cfg(unix)]
+    pub fn stream_events(&self) -> Option<&[usize]> {
+        #[cfg(any(target_os = "linux", target_os = "android", target_os = "macos"))]
+        if let Some(streams) = &self.streams {
+            return Some(&streams.signaled);
+        }
+        None
+    }
+
     #[cfg(windows)]
     pub fn start_network(&mut self, signal: &std::net::UdpSocket) -> io::Result<()> {
         if self.network.is_none() {

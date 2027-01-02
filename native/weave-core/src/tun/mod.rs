@@ -140,7 +140,7 @@ struct Engine {
     fragments: fragment::Groups,
     fragment_id: u32,
     udp: HashMap<Flow, Datagram>,
-    tcp: HashMap<Flow, tcp::Session>,
+    tcp: tcp::Table,
     ready: Ready,
     buffer: Vec<u8>,
     next: u64,
@@ -184,7 +184,7 @@ impl Tun {
                 fragments: fragment::Groups::default(),
                 fragment_id: u32::from_ne_bytes(crate::random::bytes()?),
                 udp: HashMap::new(),
-                tcp: HashMap::new(),
+                tcp: tcp::Table::default(),
                 ready: Ready::default(),
                 buffer: vec![0; 65535],
                 next: 0,
@@ -222,11 +222,7 @@ impl Tun {
     /// Reserved TCP queue bytes plus payloads waiting for a missing segment. Excludes sockets,
     /// shared scratch space, DNS state and allocator metadata.
     pub fn tcp_buffer_bytes(&self) -> usize {
-        self.engine
-            .tcp
-            .values()
-            .map(tcp::Session::buffer_bytes)
-            .sum()
+        self.engine.tcp.buffer_bytes()
     }
 
     /// Run on the packet owner in response to host memory pressure. Retains
@@ -235,10 +231,7 @@ impl Tun {
         let e = &mut self.engine;
         e.shared.trim_memory();
         e.names.trim_memory(Instant::now());
-        for stream in e.tcp.values_mut() {
-            stream.trim_memory();
-        }
-        e.tcp.shrink_to_fit();
+        e.tcp.trim_memory();
         e.udp.shrink_to_fit();
         e.pending.shrink_to_fit();
     }
@@ -605,7 +598,7 @@ impl Engine {
         }
         if key.remote.port() == 53 && !self.full() {
             let dns = tcp::Session::new(key, seg, tcp::Backend::Dns, self.mtu, now, out)?;
-            self.tcp.insert(key, dns);
+            self.tcp.insert(dns);
         } else if key.remote.port() == 53 {
             out.stats.overloaded += 1;
             out.reset(key, seg);
@@ -671,7 +664,7 @@ impl Engine {
                         now,
                         out,
                     )?;
-                    self.tcp.insert(key, tcp);
+                    self.tcp.insert(tcp);
                 }
                 (First::Udp(messages), Ok(Connected::Datagram(path, target, header))) => {
                     let mut udp = Datagram {
@@ -729,11 +722,7 @@ impl Engine {
             udp.path.watch(ready)?;
             end = end.min(udp.until);
         }
-        #[cfg(any(target_os = "linux", target_os = "android", target_os = "macos"))]
-        ready.streams(self.tcp.len())?;
-        for tcp in self.tcp.values_mut() {
-            end = end.min(tcp.watch(ready)?);
-        }
+        end = self.tcp.watch(ready, start, end)?;
         let left = end.saturating_duration_since(Instant::now());
         let millis = left.as_nanos().div_ceil(1_000_000);
         #[cfg(unix)]
@@ -798,16 +787,7 @@ impl Engine {
             shared: &self.shared,
             workers: &mut self.dialers,
         };
-        self.tcp.retain(
-            |_, tcp| match tcp.poll(ready, &mut self.buffer, &mut dns, now, out) {
-                Ok(keep) => keep,
-                Err(_) => {
-                    out.stats.failed += 1;
-                    tcp.reset(out);
-                    false
-                }
-            },
-        );
+        self.tcp.poll(ready, &mut self.buffer, &mut dns, now, out);
         self.complete(now, out)
     }
 }
