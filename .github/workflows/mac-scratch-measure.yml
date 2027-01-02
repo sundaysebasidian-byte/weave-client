@@ -15,7 +15,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { kind: states, nodes: 3000, minutes: 0, stacks: '', os: macos-26 }
+          - { kind: soak, nodes: 600, minutes: 10, stacks: '', os: xcode-27 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     steps:
@@ -33,5 +33,5 @@ jobs:
             for f in "$RUNNER_TEMP"/m/Weave-new-connected-{toured,window-closed}-WeaveMac.memory.txt; do echo "--- $(basename "$f")"; sed -n '/REGION TYPE/,/^$/p' "$f" | cut -c1-120 | head -50; done
           else
             awk '/^echo .app,state,process/ { while ((getline line < "scratch/soak.sh") > 0) print line; exit } { print }' macos/measure-resources.sh > macos/soak.sh
-            bash macos/soak.sh "$RUNNER_TEMP/m" "Weave-old=$RUNNER_TEMP/old/Weave.app" "Weave-new=$RUNNER_TEMP/new/Weave.app"
+            bash macos/soak.sh "$RUNNER_TEMP/m" "Weave-new=$RUNNER_TEMP/new/Weave.app"
           fi
