@@ -65,7 +65,8 @@ int32_t weave_lab_tun_trim_memory_v1(weave_tun *);
 int32_t weave_lab_tun_step(weave_tun *, const uint8_t *, size_t, uint32_t, weave_tun_writer, void *);
 #ifdef __APPLE__
 #if defined(__ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__)
-// Connected utun control socket only, before the pump starts.
+// Connected utun control socket only, before the pump starts. On success
+// the writer must handle complete UDP reply packets up to 65575 bytes.
 int32_t weave_lab_tun_prepare_utun(weave_tun *, int fd);
 #endif
 #endif

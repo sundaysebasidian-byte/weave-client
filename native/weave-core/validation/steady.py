@@ -15,6 +15,8 @@ import encrypted
 import tunnel
 from tun_compare import SYSTEM, BIN, CHILD, memory, owned
 
+LARGE_PER_FAMILY = 1024 if SYSTEM == "Darwin" else 0
+
 
 def question(label, kind):
     name = b"".join(bytes([len(part)]) + part.encode("ascii") for part in label.split("."))
@@ -75,7 +77,7 @@ def fragment_stats():
     for proto in ("ip", "ip6"):
         report = subprocess.run(["netstat", "-s", "-p", proto], capture_output=True, text=True)
         for line in report.stdout.splitlines():
-            if any(term in line for term in ("fragment", "reassembled", "dropped due to")):
+            if any(term in line for term in ("fragment", "reassembled", "dropped (", "dropped after", "exceeded limit")):
                 print(f"DEVICE_KERNEL {proto}", line.strip(), flush=True)
 
 
@@ -88,6 +90,15 @@ def drive(pid, seconds, tcp_port, udp_port):
             q = question("item.test", kind)
             answer(q, exchange(udp, q), socket.inet_pton(udp.family, host))
             channels.append((udp, tcp, host, stack.enter_context(datagram(host, udp_port))))
+        if LARGE_PER_FAMILY:
+            started = time.perf_counter()
+            for index in range(LARGE_PER_FAMILY):
+                for family, (_, _, _, peer) in enumerate(channels):
+                    data = struct.pack("!II", index, family) + bytes(range(251))*24 + bytes(121)
+                    assert exchange(peer, data) == data
+            print(f"DEVICE_LARGE_UDP ipv4={LARGE_PER_FAMILY} ipv6={LARGE_PER_FAMILY} bytes={len(data)}"
+                  f" elapsed_ms={(time.perf_counter()-started)*1000:.2f}", flush=True)
+            fragment_stats()
         persistent = stack.enter_context(stream(channels[0][2], tcp_port))
         origin = time.perf_counter()
         samples = []
@@ -157,7 +168,8 @@ def main(root):
             command = encrypted.windows_provider(port)
         else:
             command = [sys.executable, __file__, "--linux-provider", str(port), str(root/"lab.ca")]
-        env.update(WEAVE_TEST_TUN=str(fd), WEAVE_PLAIN_PORT=str(dns.server_address[1]))
+        env.update(WEAVE_TEST_TUN=str(fd), WEAVE_PLAIN_PORT=str(dns.server_address[1]),
+                   WEAVE_EXPECT_DATAGRAMS=str((seconds + LARGE_PER_FAMILY) * 2))
         log = root / "device.log"
         with log.open("wb") as output, subprocess.Popen(
             command, env=env, stdin=subprocess.PIPE, stdout=output, stderr=output, **options
@@ -189,7 +201,7 @@ def main(root):
             assert engine.returncode == 0
         assert server.counts == {"authenticated": 2, "DoH1": seconds, "DoH28": seconds,
                                  "DoT1": seconds, "DoT28": seconds}
-        assert dns.names >= 1 and udp.names == seconds * 2
+        assert dns.names >= 1 and udp.names == (seconds + LARGE_PER_FAMILY) * 2
     print(f"DEVICE_LOAD_OK platform={SYSTEM} seconds={seconds} authenticated=2 messages={4*seconds}", flush=True)
 
 

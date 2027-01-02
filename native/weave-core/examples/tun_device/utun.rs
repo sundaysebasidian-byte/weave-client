@@ -175,14 +175,27 @@ impl Batch {
         Ok(())
     }
 
-    fn queue(&mut self, fd: BorrowedFd<'_>, packet: &[u8]) -> io::Result<()> {
-        if self.used == self.capacity {
-            self.transfer(fd, false, self.used)?;
+    fn queue(&mut self, mut device: &std::fs::File, packet: &[u8]) -> io::Result<()> {
+        let size = 4 + packet.len();
+        let family = if packet[0] >> 4 == 4 { 2u32 } else { 30 };
+        if self.used == self.capacity || size > self.stride {
+            self.transfer(device.as_fd(), false, self.used)?;
+        }
+        if size > self.stride {
+            // Avoid provisioning 64 maximum-length UDP slots for rare large packets.
+            let n = device.write_vectored(&[
+                io::IoSlice::new(&family.to_be_bytes()),
+                io::IoSlice::new(packet),
+            ])?;
+            if n != size {
+                return Err(ErrorKind::WriteZero.into());
+            }
+            self.frames += 1;
+            self.calls += 1;
+            return Ok(());
         }
         let start = self.used * self.stride;
         let slot = &mut self.bytes[start..start + self.stride];
-        let size = 4 + packet.len();
-        let family = if packet[0] >> 4 == 4 { 2u32 } else { 30 };
         slot[..4].copy_from_slice(&family.to_be_bytes());
         slot[4..size].copy_from_slice(packet);
         self.sizes[self.used] = size;
@@ -227,7 +240,7 @@ pub fn run(
             #[cfg(feature = "device-test")]
             fragment(packet, &mut outgoing);
             if result.is_ok() {
-                result = output.queue(fd, packet);
+                result = output.queue(device, packet);
             }
         };
         for i in 0..input.used {

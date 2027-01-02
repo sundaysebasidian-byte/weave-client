@@ -1191,3 +1191,71 @@ fn dns_waiter_limit_reports_overload_then_releases_all_slots() {
     assert_eq!(tun.stats().dns_questions, 1028);
     assert_eq!(tun.dns_stats().unwrap().coalesced, 1024);
 }
+
+#[test]
+fn local_whole_udp_opt_in_preserves_mtu_for_input_and_default_output() {
+    let reference = (0..6153).map(|i| (i % 251) as u8).collect::<Vec<_>>();
+    for dest in ["127.0.0.1:0", "[::1]:0"] {
+        for whole in [false, true] {
+            let echo = UdpSocket::bind(dest).unwrap();
+            echo.set_read_timeout(Some(WAIT)).unwrap();
+            let target = echo.local_addr().unwrap();
+            let flow = Flow {
+                client: target,
+                remote: if target.is_ipv4() {
+                    "10.0.0.1:9001"
+                } else {
+                    "[fd57::1]:9001"
+                }
+                .parse()
+                .unwrap(),
+            };
+            let mut tun = Tun::new(Policy::compile("MATCH,DIRECT").unwrap(), 1500, 8).unwrap();
+            if whole {
+                tun.allow_whole_udp_replies();
+            }
+            let mut frame = Vec::new();
+            flow.udp(&mut frame, &reference);
+            tun.input(&frame, |_| panic!()).unwrap();
+            assert_eq!(tun.stats().invalid, 1);
+            let task = thread::spawn(move || {
+                let mut buf = [0; 8192];
+                let (n, peer) = echo.recv_from(&mut buf).unwrap();
+                assert_eq!(n, 6153);
+                echo.send_to(&buf[..n], peer).unwrap();
+            });
+            flow.split_udp(&mut frame, &reference, 1500, 35, |piece| {
+                tun.input(piece, |_| panic!()).unwrap();
+            });
+            let mut replies = Vec::new();
+            let start = Instant::now();
+            while replies.is_empty() {
+                assert!(start.elapsed() < WAIT, "{:?}", tun.stats());
+                tun.poll(Duration::from_millis(20), |p| replies.push(p.to_vec()))
+                    .unwrap();
+            }
+            task.join().unwrap();
+            assert_eq!(tun.stats().udp_received, 1);
+            if whole {
+                assert_eq!(replies.len(), 1);
+                let (key, Transport::Udp(data)) = packet::parse(&replies[0]).unwrap() else {
+                    panic!()
+                };
+                assert_eq!(key, flow);
+                assert_eq!(data, reference);
+                assert!(tun.frame.capacity() > 1500);
+                tun.trim_memory();
+                assert_eq!(tun.frame.capacity(), 1500);
+            } else {
+                assert_eq!(replies.len(), 5);
+                for fragment in replies {
+                    assert!(fragment.len() <= 1500);
+                    assert!(matches!(
+                        packet::parse(&fragment),
+                        Some((_, Transport::Fragment(_)))
+                    ));
+                }
+            }
+        }
+    }
+}

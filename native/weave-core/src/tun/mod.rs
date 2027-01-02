@@ -147,6 +147,7 @@ struct Engine {
     limit: usize,
     upload_segments: usize,
     mtu: usize,
+    udp_reply_limit: usize,
 }
 
 /// Wakes a blocked packet owner without borrowing the tunnel on the signaling thread.
@@ -191,6 +192,7 @@ impl Tun {
                 limit,
                 upload_segments: tcp::UPLOAD_SEGMENTS,
                 mtu,
+                udp_reply_limit: mtu,
             },
             frame: Vec::with_capacity(mtu),
             stats: TunStats::default(),
@@ -235,6 +237,8 @@ impl Tun {
         e.tcp.trim_memory();
         e.udp.shrink_to_fit();
         e.pending.shrink_to_fit();
+        self.frame.clear();
+        self.frame.shrink_to(e.mtu);
     }
 
     pub fn dns_stats(&self) -> Option<crate::DnsStats> {
@@ -339,14 +343,24 @@ impl Tun {
         )
     }
 
+    /// Opt in only when injecting into a local stack that accepts a complete
+    /// IP packet up to 65,575 bytes. The input MTU and TCP segments stay fixed.
+    /// Adapters with MTU-sized output slots keep the default fragmentation.
+    #[cfg(any(target_os = "macos", test))]
+    fn allow_whole_udp_replies(&mut self) {
+        self.engine.udp_reply_limit = 40 + usize::from(u16::MAX);
+    }
+
     /// Configure queue limits on a connected macOS utun control socket once
-    /// before starting the packet pump. Does not modify addresses or routes.
+    /// before starting the packet pump. Emit must accept complete local UDP
+    /// replies (up to 65,575 bytes). Does not modify addresses or routes.
     #[cfg(target_os = "macos")]
     pub fn prepare_utun(&mut self, device: BorrowedFd<'_>) -> io::Result<()> {
         self.prepare_utun_queue(device, 4096, tcp::UPLOAD_SEGMENTS)
     }
 
-    /// Match TCP upload credit to the host's utun queue. Configure before input.
+    /// Same whole-packet output contract as prepare_utun, with explicit
+    /// queue sizes for matching TCP upload credit to the host's utun queue.
     #[cfg(target_os = "macos")]
     pub fn prepare_utun_queue(
         &mut self,
@@ -376,6 +390,9 @@ impl Tun {
             pending,
         )?;
         self.engine.upload_segments = pending as usize;
+        // The upstream socket has already reassembled the reply. Repeating
+        // this on XNU can lose a complete echo even if all fragments arrive.
+        self.allow_whole_udp_replies();
         Ok(())
     }
 
@@ -774,7 +791,7 @@ impl Engine {
             }
             match udp.path.tunnel_recv(&udp.target, &mut self.buffer) {
                 Ok(data) if data.len() <= if key.client.is_ipv4() { 65507 } else { 65527 } => {
-                    if data.len() + 8 + key.ip_len() <= self.mtu {
+                    if data.len() + 8 + key.ip_len() <= self.udp_reply_limit {
                         out.udp(*key, data);
                     } else {
                         self.fragment_id = self.fragment_id.wrapping_add(1);

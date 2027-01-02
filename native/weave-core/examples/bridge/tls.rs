@@ -696,6 +696,10 @@ fn live_tun(tls: Callbacks, port: u16, fd: &str) -> i32 {
         .unwrap()
         .parse()
         .unwrap();
+    let datagrams: u64 = std::env::var("WEAVE_EXPECT_DATAGRAMS")
+        .unwrap()
+        .parse()
+        .unwrap();
     let rules = format!(
         "DNS,127.0.0.1:{dns},A\n\
          DNS-REAL,+.dot.test\nDNS-REAL,+.doh.test\n\
@@ -722,8 +726,8 @@ fn live_tun(tls: Callbacks, port: u16, fd: &str) -> i32 {
         s.overloaded,
         s.udp_dropped,
     ) != (0, 0, 0, 0, 0)
-        || s.udp_sent != cycles * 2
-        || s.udp_received != cycles * 2
+        || s.udp_sent != datagrams
+        || s.udp_received != datagrams
         || s.dns_questions != cycles * 4 + 2
         || (dns.errors, dns.dot_queries, dns.doh_queries, dns.tls_opened)
             != (0, cycles * 2, cycles * 2, 2)
