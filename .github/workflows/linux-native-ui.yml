@@ -3,9 +3,9 @@ name: Linux native UI integrity
 on:
   push:
     branches: ['feat/linux-foundation-20270101']
-    paths: ['linux/ui/**', '.github/workflows/linux-native-ui.yml']
+    paths: ['linux/ui/**', 'linux/portable/**', '.github/workflows/linux-native-ui.yml']
   pull_request:
-    paths: ['linux/ui/**', '.github/workflows/linux-native-ui.yml']
+    paths: ['linux/ui/**', 'linux/portable/**', '.github/workflows/linux-native-ui.yml']
 
 permissions:
   contents: read
@@ -24,6 +24,8 @@ jobs:
         run: |
           bash -n linux/ui/test-native.sh
           bash -n linux/ui/test-install.sh
+          bash -n linux/portable/test-bundle.sh
+          python3 -c 'import ast; ast.parse(open("linux/portable/bundle.py").read())'
           bash -n linux/ui/test-wayland.sh
           bash -n linux/ui/test-motion.sh
           bash -n linux/ui/test-a11y.sh
@@ -73,7 +75,7 @@ jobs:
       - name: User-local install, distinct candidate upgrade and real freedesktop launch
         env:
           WEAVE_PREVIOUS_BINARY: ${{ runner.temp }}/weave-previous-binary
-        run: dbus-run-session -- xvfb-run -a -s '-screen 0 1280x900x24' bash linux/ui/test-install.sh
+        run: dbus-run-session -- xvfb-run -a -s '-screen 0 1280x900x24' bash linux/portable/test-bundle.sh
 
   compatibility:
     runs-on: ubuntu-22.04
@@ -151,4 +153,4 @@ jobs:
       - name: Native ARM64 previous/current rollback and actual launcher
         env:
           WEAVE_PREVIOUS_BINARY: ${{ runner.temp }}/weave-previous-binary
-        run: dbus-run-session -- xvfb-run -a -s '-screen 0 1280x900x24' bash linux/ui/test-install.sh
+        run: dbus-run-session -- xvfb-run -a -s '-screen 0 1280x900x24' bash linux/portable/test-bundle.sh

@@ -15,9 +15,9 @@ export XDG_CACHE_HOME="$work/cache"
 export GDK_BACKEND=x11
 mkdir -m 700 "$XDG_CONFIG_HOME"
 printf '%s' 'synthetic config retained' >"$XDG_CONFIG_HOME/fixture"
-installer=linux/ui/install-local.py
+installer="${WEAVE_CURRENT_INSTALLER:-linux/ui/install-local.py}"
 python3 -I -B linux/ui/test-install-transaction.py
-binary="$(realpath linux/ui/target/debug/weave-linux-desktop)"
+binary="$(realpath "${WEAVE_CURRENT_BINARY:-linux/ui/target/debug/weave-linux-desktop}")"
 desktop="$XDG_DATA_HOME/applications/io.weave.client.linux.prototype.desktop"
 installed="$XDG_DATA_HOME/weave-linux-prototype/weave-linux-desktop"
 previous="$XDG_DATA_HOME/weave-linux-prototype/previous-install.bin"
