@@ -173,6 +173,73 @@ fn unassigned_virtual_ips_and_domain_without_a_resolver_never_dial() {
 }
 
 #[test]
+fn a_lost_final_ack_does_not_occupy_a_live_socket_slot() {
+    use std::io::{Read, Write};
+    let server = std::net::TcpListener::bind((LOCAL, 0)).unwrap();
+    let key = from_client(server.local_addr().unwrap());
+    let next = from_client("198.18.0.2:53".parse().unwrap());
+    for body in [&[][..], b"tail"] {
+        let mut tun = Tun::new(Policy::compile("MATCH,DIRECT").unwrap(), 1500, 1).unwrap();
+        assert!(send(&mut tun, key, hello()).is_empty());
+        let welcome = pump(&mut tun);
+        let syn = segment(&welcome);
+        let (mut peer, _) = server.accept().unwrap();
+        peer.set_read_timeout(Some(WAIT)).unwrap();
+        let fin = Segment {
+            seq: syn.ack,
+            ack: syn.seq.wrapping_add(1),
+            flags: FIN | ACK,
+            window: 4096,
+            mss: None,
+            data: &[],
+        };
+        assert_eq!(segment(&send(&mut tun, key, fin)[0]).flags, ACK);
+        assert_eq!(peer.read(&mut [0]).unwrap(), 0);
+        peer.write_all(body).unwrap();
+        if !body.is_empty() {
+            assert_eq!(segment(&pump(&mut tun)).data, body);
+        }
+        drop(peer);
+        let end = pump(&mut tun);
+        let close = segment(&end);
+        assert_eq!(close.flags, FIN | ACK);
+        let mut ack = Segment {
+            flags: ACK,
+            seq: fin.seq.wrapping_add(1),
+            ack: close.seq,
+            ..fin
+        };
+        if !body.is_empty() {
+            assert_eq!(tun.stats().active_tcp, 1);
+            assert_eq!(segment(&send(&mut tun, next, hello())[0]).flags, RST | ACK);
+            assert!(send(&mut tun, key, ack).is_empty());
+        }
+        assert_eq!((tun.stats().active_tcp, tun.tcp_buffer_bytes()), (0, 0));
+        let reply = send(&mut tun, next, hello());
+        assert_eq!(segment(&reply[0]).flags, SYN | ACK);
+        // Keep the new session established while the first FIN is retransmitted.
+        let welcome = segment(&reply[0]);
+        assert!(send(
+            &mut tun,
+            next,
+            Segment {
+                seq: welcome.ack,
+                ack: welcome.seq.wrapping_add(1),
+                ..ack
+            }
+        )
+        .is_empty());
+        let resent = pump(&mut tun);
+        assert_eq!(resent, end);
+        assert_eq!(tun.stats().tcp_retransmits, 1);
+        ack.ack = ack.ack.wrapping_add(1);
+        assert!(send(&mut tun, key, ack).is_empty());
+        assert_eq!(tun.stats().active_tcp, 1);
+        assert_eq!(tun.stats().failed, 0);
+    }
+}
+
+#[test]
 fn admission_is_bounded_and_reset_frees_the_slot() {
     let mut tun = Tun::new(Policy::compile("MATCH,REJECT").unwrap(), 1500, 1).unwrap();
     let a = from_client("198.18.0.2:53".parse().unwrap());

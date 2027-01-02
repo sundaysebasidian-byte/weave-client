@@ -66,6 +66,7 @@ pub(super) struct Session {
     eof: bool,
     fin_sent: bool,
     fin_acked: bool,
+    detached: bool,
     retry: Option<Instant>,
     retries: u8,
     idle: Instant,
@@ -129,6 +130,7 @@ impl Session {
             eof: false,
             fin_sent: false,
             fin_acked: false,
+            detached: false,
             retry: None,
             retries: 0,
             idle: now + IDLE,
@@ -137,6 +139,10 @@ impl Session {
         session.syn_ack(output);
         session.arm(now);
         Ok(session)
+    }
+
+    pub fn awaiting_final_ack(&self) -> bool {
+        self.fin_sent && self.upload_closed && self.download.is_empty() && self.remote.is_some()
     }
 
     pub fn buffer_bytes(&self) -> usize {

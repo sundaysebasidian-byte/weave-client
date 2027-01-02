@@ -34,6 +34,7 @@ const PENDING_BYTES: usize = 1024 * 1024;
 #[derive(Debug, Default, Clone, Copy)]
 #[repr(C)]
 pub struct TunStats {
+    /// Data sessions. Excludes detached FIN retransmission state.
     pub active_tcp: usize,
     pub active_udp: usize,
     pub connecting: usize,
@@ -174,7 +175,7 @@ impl Tun {
                 fragments: fragment::Groups::default(),
                 fragment_id: u32::from_ne_bytes(crate::random::bytes()?),
                 udp: datagrams::Table::default(),
-                tcp: tcp::Table::default(),
+                tcp: tcp::Table::new(limit),
                 ready: Ready::default(),
                 buffer: vec![0; 65535],
                 next: 0,
@@ -587,7 +588,12 @@ impl Engine {
                 u16::MAX
             };
             match tcp.input(seg, credit, &mut dns, now, out) {
-                Ok(true) => return Ok(()),
+                Ok(true) => {
+                    if tcp.awaiting_final_ack() {
+                        self.tcp.detach(&key);
+                    }
+                    return Ok(());
+                }
                 Ok(false) => (),
                 Err(_) => {
                     out.stats.failed += 1;

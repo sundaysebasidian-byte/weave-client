@@ -8,6 +8,8 @@ use std::os::fd::AsRawFd;
 #[derive(Default)]
 pub(in crate::tun) struct Table {
     peers: Vec<Session>,
+    detached: usize,
+    limit: usize,
     flows: HashMap<Flow, usize>,
     #[cfg(unix)]
     index: Option<Index>,
@@ -25,7 +27,7 @@ struct Index {
 impl Index {
     fn schedule(&mut self, slot: usize, peer: &mut Session) {
         if peer.queued.is_none() {
-            // At most 512 live sessions, each with at most one pending visit.
+            // One pending visit per entry, including at most 512 closing records.
             peer.queued = Some(self.changed.len() as u16);
             self.changed.push(slot);
         }
@@ -112,8 +114,36 @@ impl Index {
 }
 
 impl Table {
+    pub fn new(limit: usize) -> Self {
+        Self {
+            limit,
+            ..Self::default()
+        }
+    }
+
     pub fn len(&self) -> usize {
-        self.peers.len()
+        self.peers.len() - self.detached
+    }
+
+    // A missing last ACK must not pin an upstream or its buffers. Keep the
+    // original TCP sequence space and timer until the FIN is acknowledged.
+    // If this separate allowance fills, retain the regular admission bound.
+    pub fn detach(&mut self, key: &Flow) {
+        if self.detached == self.limit {
+            return;
+        }
+        let peer = &mut self.peers[self.flows[key]];
+        #[cfg(unix)]
+        if let Some(index) = &mut self.index {
+            index
+                .sockets
+                .remove(&(peer.remote.as_ref().unwrap().as_raw_fd() as usize));
+        }
+        peer.interest = Default::default();
+        peer.remote = None;
+        peer.trim_memory();
+        peer.detached = true;
+        self.detached += 1;
     }
 
     pub fn buffer_bytes(&self) -> usize {
@@ -163,6 +193,7 @@ impl Table {
             index.unregister(slot, &mut self.peers);
         }
         let peer = self.peers.swap_remove(slot);
+        self.detached -= usize::from(peer.detached);
         self.flows.remove(&peer.flow);
         if let Some(moved) = self.peers.get(slot) {
             *self.flows.get_mut(&moved.flow).unwrap() = slot;
@@ -226,6 +257,9 @@ impl Table {
                 let notified = std::mem::take(&mut peer.notified);
                 if !step(peer, notified) {
                     self.remove_slot(slot);
+                } else if peer.awaiting_final_ack() {
+                    let key = peer.flow;
+                    self.detach(&key);
                 }
             }
             return;
@@ -233,7 +267,10 @@ impl Table {
         for slot in (0..self.peers.len()).rev() {
             let peer = &mut self.peers[slot];
             if !step(peer, ready.stream_signaled(&peer.interest)) {
-                self.remove_slot(slot)
+                self.remove_slot(slot);
+            } else if peer.awaiting_final_ack() {
+                let key = peer.flow;
+                self.detach(&key);
             }
         }
     }
